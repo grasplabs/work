@@ -260,16 +260,20 @@ const sealedRelease = async (
 };
 
 /**
- * What `draft`, a draft of `app`, holds (`draftSource`) and the release it
- * seals to (`sealedRelease`); null for a draft that holds nothing.
+ * What `draft`, a draft of `app`, holds (`draftSource`, of `files` where
+ * they were read already) and the release it seals to (`sealedRelease`);
+ * null for a draft that holds nothing.
  */
 const sealedDraft = async (
   env: Env,
   app: AppId,
   draft: DraftState,
-  sealer?: Sealer
+  {
+    sealer,
+    files,
+  }: { sealer?: Sealer; files?: ReadonlyMap<string, string> } = {}
 ) => {
-  const source = await draftSource(env, app, draft);
+  const source = await draftSource(env, app, draft, files);
   return source === null
     ? null
     : {
@@ -288,15 +292,17 @@ const sealedDraft = async (
  * The release `draft`, a draft of `app`, seals to (`sealedRelease`), the very one
  * its calls run on: what a review of the draft reads its manifest from
  * (app-review.ts), and the draft's gate its pages' references and its
- * server check's registration (app-gate.ts). Null for a draft that holds
+ * server check's registration (app-gate.ts). Of the draft's `files`,
+ * where its caller read them already. Null for a draft that holds
  * nothing; throws as the seal does.
  */
 export const draftRelease = async (
   env: Env,
   app: AppId,
-  draft: DraftState
+  draft: DraftState,
+  files?: ReadonlyMap<string, string>
 ): Promise<Release | null> => {
-  const drafted = await sealedDraft(env, app, draft);
+  const drafted = await sealedDraft(env, app, draft, { files });
   return drafted?.release ?? null;
 };
 
@@ -469,7 +475,7 @@ export const draftBuildRun = async (
   draft: DraftState,
   sealer: Sealer
 ): Promise<{ release: Release; run: BuildRun } | null> => {
-  const drafted = await sealedDraft(env, app, draft, sealer);
+  const drafted = await sealedDraft(env, app, draft, { sealer });
   if (drafted === null) {
     return null;
   }

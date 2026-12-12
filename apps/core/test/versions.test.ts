@@ -13,8 +13,12 @@ import {
   readAppVersion,
   readWorkflowDefinition,
   readWorkflowVersion,
+  releaseDefinitionOf,
 } from "../src/versions.ts";
-import { createWorkflowResource } from "../src/workflow-resources.ts";
+import {
+  createWorkflowResource,
+  versionContract,
+} from "../src/workflow-resources.ts";
 import { definitionOf } from "./app-definitions.ts";
 import { greetingOf } from "./json-workflow-apps.ts";
 import { person } from "./sealed-apps.ts";
@@ -198,6 +202,63 @@ describe("reading a version", { timeout: 60_000 }, () => {
       missing: "workflow.version_not_found",
       definitionOfBuilt: "read",
       definitionOfEarlier: "version.outdated",
+    });
+  });
+
+  it("refuses what changed in storage since it was read, however often it was read before", async () => {
+    const owner = await person("builder");
+    const made = await createApp(env, owner, { name: `Desk ${unique()}` });
+    const app = appIdSchema.parse(made.id);
+    const valid = definitionText(definitionOf({}));
+    const hash = await sha256Hex(valid);
+    await storedAppVersion(app, 1, owner.userId, valid, hash);
+    const { id: workflow } = await createWorkflowResource(
+      env,
+      owner,
+      `flow-${unique()}`
+    );
+    await publishDefinition(env, owner, workflow, greetingOf(undefined, "v1"));
+    // A release of the version, as a call of the App by ID reads its
+    // definition (apps.ts `releaseFunctionsOf`), and a start of the
+    // workflow its contract.
+    const sealedWith = (definitionHash: string) => ({
+      manifest: { resourceId: app, resourceVersion: 1, definitionHash },
+    });
+    const reads = async () => ({
+      release: await endOf(
+        async () => await releaseDefinitionOf(env, sealedWith(hash))
+      ),
+      contract: await endOf(
+        async () => await versionContract(env, workflow, 1)
+      ),
+    });
+    const before = [await reads(), await reads()];
+    const another = await endOf(
+      async () => await releaseDefinitionOf(env, sealedWith("0".repeat(64)))
+    );
+    // As storage could, past the trigger that keeps a version's definition.
+    const trigger = await env.DB.prepare(
+      "SELECT sql FROM sqlite_master WHERE type = 'trigger' AND name = 'app_versions_definition_immutable'"
+    ).first<{ sql: string }>();
+    if (trigger === null) {
+      throw new Error("No trigger app_versions_definition_immutable");
+    }
+    await env.DB.batch([
+      env.DB.prepare("DROP TRIGGER app_versions_definition_immutable"),
+      env.DB.prepare(
+        "UPDATE app_versions SET definition = ? WHERE app_id = ? AND version = 1"
+      ).bind(`${valid} `, app),
+      env.DB.prepare(trigger.sql),
+    ]);
+    await alteredVersion(workflow, "contract = contract || ' '", []);
+
+    expect({ before, another, after: await reads() }).toStrictEqual({
+      before: [
+        { release: "read", contract: "read" },
+        { release: "read", contract: "read" },
+      ],
+      another: "internal",
+      after: { release: "internal", contract: "workflow.version_corrupt" },
     });
   });
 });

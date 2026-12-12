@@ -112,9 +112,15 @@ import {
   isOutdated,
   readAppVersion,
   readStored,
+  releaseDefinitionOf,
   storedDefinition,
+  versionColumns,
 } from "./versions.ts";
-import type { StoredDefinition } from "./versions.ts";
+import type {
+  AppVersionRow,
+  StoredDefinition,
+  VersionRow,
+} from "./versions.ts";
 
 // The App registry and each App's code. The registry and the versions are
 // rows in the core database. A version is its code and its definition. Its
@@ -177,7 +183,6 @@ const liveLabelSql = sql<
 
 /** An App's row as it is read (`AppRow`), to select or return. */
 export const appColumns = { ...getTableColumns(apps), liveLabel: liveLabelSql };
-export type VersionRow = typeof appVersions.$inferSelect;
 
 /** A tree as a version stores it. */
 const storedTreeSchema = z.record(z.string(), z.string());
@@ -539,21 +544,23 @@ export const versionTree = async (
 };
 
 /**
- * The definition of `row`, a version's, that a draft and the commit of
- * it build on (its base, its parent, the version live): none for a
- * version whose definition an earlier Grasp stored (versions.ts,
- * `version.outdated`). Such a version's draft starts its definition anew,
- * as an App's first draft does, and publishing it replaces the version:
- * nothing else would let its builders go on.
+ * Version `version` of App `app` as a draft and the commit of it build on
+ * it (its base, its parent, the version live): its row, and its
+ * definition (`readAppVersion`), none for one an earlier Grasp stored
+ * (versions.ts, `version.outdated`). Such a version's draft starts its
+ * definition anew, as an App's first draft does, and publishing it
+ * replaces the version: nothing else would let its builders go on.
  */
-const baseDefinitionOf = async (
-  row: VersionRow
-): Promise<StoredDefinition | null> => {
+const baseVersionOf = async (
+  env: Env,
+  app: AppId,
+  version: number
+): Promise<{ row: VersionRow; definition: StoredDefinition | null }> => {
   try {
-    return await readStored(row);
+    return await readAppVersion(env, app, version);
   } catch (error) {
     if (isOutdated(error)) {
-      return null;
+      return { row: await findVersion(env, app, version), definition: null };
     }
     throw error;
   }
@@ -561,37 +568,31 @@ const baseDefinitionOf = async (
 
 /**
  * The definition of version `version` of App `app` a draft builds on
- * (`baseDefinitionOf`): none for no version.
+ * (`baseVersionOf`): none for no version.
  */
 export const definitionToBuildOn = async (
   env: Env,
   app: AppId,
   version: number | null
-): Promise<StoredDefinition | null> =>
-  version === null
-    ? null
-    : await baseDefinitionOf(await findVersion(env, app, version));
+): Promise<StoredDefinition | null> => {
+  if (version === null) {
+    return null;
+  }
+  const { definition } = await baseVersionOf(env, app, version);
+  return definition;
+};
 
 /**
  * The stable IDs `release`'s schema is applied by (app-definition.ts,
  * `schemaIdsOf`): its version's definition's, only while that is the
- * definition the release was sealed with (`definitionHash`).
+ * definition the release was sealed with (versions.ts
+ * `releaseDefinitionOf`).
  */
 export const releaseIdsOf = async (
   env: Env,
   release: Pick<Release, "manifest" | "app">
-): Promise<SchemaIds> => {
-  const app = appIdSchema.parse(release.manifest.resourceId);
-  const { definition } = await readAppVersion(
-    env,
-    app,
-    release.manifest.resourceVersion
-  );
-  if (definition.hash !== release.manifest.definitionHash) {
-    throw new Error("A release names another definition than its version's");
-  }
-  return schemaIdsOf(definition.definition, release.app.schema);
-};
+): Promise<SchemaIds> =>
+  schemaIdsOf(await releaseDefinitionOf(env, release), release.app.schema);
 
 /**
  * The paths of the functions `release` serves by stable ID
@@ -602,23 +603,16 @@ export const releaseIdsOf = async (
 export const releaseFunctionsOf = async (
   env: Env,
   release: Pick<Release, "manifest" | "app">
-): Promise<ReadonlyMap<string, string>> => {
-  const app = appIdSchema.parse(release.manifest.resourceId);
-  const { definition } = await readAppVersion(
-    env,
-    app,
-    release.manifest.resourceVersion
-  );
-  if (definition.hash !== release.manifest.definitionHash) {
-    throw new Error("A release names another definition than its version's");
-  }
-  return functionIdsOf(definition.definition, release.app);
-};
+): Promise<ReadonlyMap<string, string>> =>
+  functionIdsOf(await releaseDefinitionOf(env, release), release.app);
 
 /** A version as it is stored: its tree (the hash of its code) and its definition. */
 export interface StoredVersion extends Tree {
   definition: StoredDefinition;
 }
+
+/** A version a commit is made over, as a draft builds on it (`baseVersionOf`). */
+type BaseVersion = Awaited<ReturnType<typeof baseVersionOf>>;
 
 /**
  * The definitions a commit over `latest` carries function IDs from,
@@ -629,19 +623,16 @@ export interface StoredVersion extends Tree {
 const carriedDefinitions = async (
   env: Env,
   app: AppId,
-  latest: VersionRow | undefined
+  latest: BaseVersion | undefined
 ): Promise<AppDefinition[]> => {
   if (latest === undefined) {
     return [];
   }
   const { currentVersion } = await findApp(env, app);
-  const rows = [latest];
-  if (currentVersion !== null && currentVersion !== latest.version) {
-    rows.push(await findVersion(env, app, currentVersion));
+  const read = [latest.definition];
+  if (currentVersion !== null && currentVersion !== latest.row.version) {
+    read.push(await definitionToBuildOn(env, app, currentVersion));
   }
-  const read = await Promise.all(
-    rows.map(async (row) => await baseDefinitionOf(row))
-  );
   return read.flatMap((stored) => (stored === null ? [] : [stored.definition]));
 };
 
@@ -784,12 +775,13 @@ export const storedVersion = async (
   };
 };
 
-/** Whether `stored` is exactly the version `row`: its code and its definition. */
+/** Whether `stored` is exactly the version `latest`: its code and its definition. */
 const sameVersion = (
   stored: StoredVersion,
-  row: Pick<VersionRow, "tree" | "definitionHash"> | undefined
+  latest: BaseVersion | undefined
 ): boolean =>
-  stored.tree === row?.tree && stored.definition.hash === row.definitionHash;
+  stored.tree === latest?.row.tree &&
+  stored.definition.hash === latest.definition?.hash;
 
 /** Stores a tree under its hash, before any version row names it. */
 export const storeTree = async (
@@ -1098,11 +1090,12 @@ export const applyChanges = (
   );
   // The App's limits first, which `server/_generated/` doesn't count
   // toward: nothing past them is read for what it declares.
-  for (const [path, source] of Object.entries(definitionSources(definition))) {
+  const sources = definitionSources(definition);
+  for (const [path, source] of Object.entries(sources)) {
     files.set(path, source);
   }
   checkLimits(files, before);
-  withGeneratedCode(files, definition);
+  withGeneratedCode(files, definition, sources);
   checkPaths(files.keys(), added);
   const generated = [...generatedPaths].flatMap((path): [string, string][] => {
     const content = files.get(path);
@@ -1182,7 +1175,7 @@ export const draftVersion = async (
   }: Pick<DraftCommit, "parent" | "files" | "definition">
 ): Promise<StoredVersion> => {
   const latest =
-    parent === null ? undefined : await findVersion(env, app.id, parent);
+    parent === null ? undefined : await baseVersionOf(env, app.id, parent);
   return await storedVersion(
     env,
     app.id,
@@ -1208,7 +1201,7 @@ export const commitDraft = async (
 ): Promise<AppVersion> => {
   const { id: appId } = await editableApp(env, by, app);
   const latest =
-    parent === null ? undefined : await findVersion(env, appId, parent);
+    parent === null ? undefined : await baseVersionOf(env, appId, parent);
   const carried = await carriedDefinitions(env, appId, latest);
   const committed = definition ?? emptyDefinition();
   // Imported here, not at the top: bindings reach back into this module.
@@ -1222,7 +1215,7 @@ export const commitDraft = async (
   const { tree, json } = stored;
   refuseAppWorkflows(files.keys());
   await storeTree(env, appId, { tree, json });
-  const row: VersionRow = {
+  const row: AppVersionRow = {
     appId,
     version,
     parent,
@@ -1294,7 +1287,7 @@ export const listVersions = async (
       ? undefined
       : appErrors.parse("app.invalid", appVersionSchema, before);
   const rows = await drizzle(env.DB)
-    .select()
+    .select(versionColumns)
     .from(appVersions)
     .where(
       and(
@@ -1439,8 +1432,13 @@ export const requireContentUnrevoked = async (
   app: AppId,
   version: number
 ): Promise<void> => {
-  const row = await findVersion(env, app, version);
-  await requireUnrevokedContent(env, app, row);
+  await findVersion(env, app, version);
+  const row = await drizzle(env.DB).get<{ unrevoked: number }>(
+    sql`SELECT ${contentUnrevokedSql(app, version)} AS unrevoked`
+  );
+  if (row?.unrevoked !== 1) {
+    throw versionErrors.create("version.content_revoked");
+  }
 };
 
 /**
@@ -1843,10 +1841,13 @@ export const appKind: DraftKind = {
     new Map(
       Object.entries(await versionFiles(env, appIdSchema.parse(app), version))
     ),
-  // None for a version a draft builds no definition on (`baseDefinitionOf`).
+  // None for a version a draft builds no definition on (`baseVersionOf`).
   versionDefinition: async (env, app, version) => {
-    const row = await findVersion(env, appIdSchema.parse(app), version);
-    const built = await baseDefinitionOf(row);
+    const built = await definitionToBuildOn(
+      env,
+      appIdSchema.parse(app),
+      version
+    );
     return built?.text ?? null;
   },
   versions: {

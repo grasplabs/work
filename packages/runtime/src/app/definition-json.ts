@@ -19,11 +19,7 @@ import type {
 import { AppDefinitionError } from "./app-definition-error.ts";
 import { canRegisterAt } from "./app-functions.ts";
 import { brainOperations, filesOperations } from "./binding-checks.ts";
-import type {
-  AppDefinition,
-  DefinedBindings,
-  DefinedWorkflow,
-} from "./definition-types.ts";
+import type { AppDefinition, DefinedWorkflow } from "./definition-types.ts";
 import {
   compactDescriptor,
   compactDescriptorZod,
@@ -350,27 +346,47 @@ const textOf = (value: unknown): string => {
   return canonicalJson(value as Json);
 };
 
-/** `bindings` as the text holds them: each descriptor written. */
-const bindingsWritten = ({ workflows, ...held }: DefinedBindings): unknown => ({
-  ...held,
-  ...(workflows === undefined
-    ? {}
-    : {
-        workflows: mapped(workflows, (workflow) => ({
-          ...workflow,
-          args: written(workflow.args),
-          returns: written(workflow.returns),
-          events: mapped(workflow.events, (event) => ({
-            ...event,
-            data: written(event.data),
-          })),
-          decisions: mapped(workflow.decisions, (decision) => ({
-            value: written(decision.value),
-            context: written(decision.context),
-          })),
-        })),
-      }),
-});
+/**
+ * `definition` with each descriptor it holds (its fields' types and its
+ * workflow bindings' contracts) mapped by `each`: what its text and its
+ * one form are built from.
+ */
+const descriptorsMapped = (
+  definition: AppDefinition,
+  each: (descriptor: ValueDescriptor) => unknown
+): unknown => {
+  const { workflows, ...held } = definition.bindings;
+  return {
+    ...definition,
+    bindings: {
+      ...held,
+      ...(workflows === undefined
+        ? {}
+        : {
+            workflows: mapped(workflows, (workflow) => ({
+              ...workflow,
+              args: each(workflow.args),
+              returns: each(workflow.returns),
+              events: mapped(workflow.events, (event) => ({
+                ...event,
+                data: each(event.data),
+              })),
+              decisions: mapped(workflow.decisions, (decision) => ({
+                value: each(decision.value),
+                context: each(decision.context),
+              })),
+            })),
+          }),
+    },
+    tables: definition.tables.map((table) => ({
+      ...table,
+      fields: table.fields.map((field) => ({
+        ...field,
+        type: each(field.type),
+      })),
+    })),
+  };
+};
 
 /**
  * A definition's text, as Grasp stores, hashes and compares it: canonical
@@ -381,17 +397,7 @@ const bindingsWritten = ({ workflows, ...held }: DefinedBindings): unknown => ({
  * those would reorder the code it generates.
  */
 export const definitionText = (definition: AppDefinition): string =>
-  textOf({
-    ...definition,
-    bindings: bindingsWritten(definition.bindings),
-    tables: definition.tables.map((table) => ({
-      ...table,
-      fields: table.fields.map((field) => ({
-        ...field,
-        type: written(field.type),
-      })),
-    })),
-  });
+  textOf(descriptorsMapped(definition, written));
 
 /** `data`'s JSON, or undefined for data JSON can't hold. */
 const jsonOf = (data: unknown): string | undefined => {
@@ -426,10 +432,115 @@ export const parseDefinition = (data: unknown): AppDefinition => {
 };
 
 /**
- * `definition` in its one form, its text read back (`definitionText`):
- * what code is generated and declared from, so equal definitions
- * generate the same code however the keys of their values came in (an
- * object default's, say).
+ * `value` as its canonical JSON (`textOf`) reads back, built in memory:
+ * each plain object's members, but those undefined, in canonical order,
+ * and what is `placed` as it is.
+ */
+const ordered = (value: unknown, placed?: WeakSet<object>): unknown => {
+  if (
+    typeof value === "object" &&
+    value !== null &&
+    placed?.has(value) === true
+  ) {
+    return value;
+  }
+  if (Array.isArray(value)) {
+    return value.map((item) => ordered(item, placed));
+  }
+  if (isPlainObject(value)) {
+    return Object.fromEntries(
+      Object.entries(value)
+        .filter(([, member]) => member !== undefined)
+        .toSorted(byKey)
+        .map(([key, member]) => [key, ordered(member, placed)])
+    );
+  }
+  return value;
+};
+
+/**
+ * `compact` as its text (`descriptorText`) reads back, built in memory:
+ * in canonical order but for an object type's fields, each nested
+ * descriptor so too.
+ */
+const orderedCompact = (compact: CompactDescriptor): Record<string, unknown> =>
+  Object.fromEntries(
+    Object.entries(compact)
+      .filter(([, member]) => member !== undefined)
+      .toSorted(byKey)
+      .map(([key, member]): [string, unknown] => {
+        if (
+          key === "fields" &&
+          compact.kind === "object" &&
+          isPlainObject(member)
+        ) {
+          // SAFETY: an object type's fields are descriptors.
+          // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- see SAFETY
+          const fields = member as Record<string, CompactDescriptor>;
+          return [key, mapped(fields, (field) => orderedCompact(field))];
+        }
+        if (
+          (key === "item" && compact.kind === "array") ||
+          (key === "value" && compact.kind === "record")
+        ) {
+          // SAFETY: an array's item and a record's value are descriptors.
+          // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- see SAFETY
+          return [key, orderedCompact(member as CompactDescriptor)];
+        }
+        if (
+          key === "members" &&
+          compact.kind === "union" &&
+          Array.isArray(member)
+        ) {
+          return [
+            key,
+            // SAFETY: a union's members are descriptors.
+            // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- see SAFETY
+            (member as CompactDescriptor[]).map((one) => orderedCompact(one)),
+          ];
+        }
+        return [key, ordered(member)];
+      })
+  );
+
+/**
+ * `definition`'s data as its text (`definitionText`) holds it, built in
+ * memory, with no JSON between: what parsing its text answers, each
+ * descriptor in its compact form.
+ */
+const canonicalData = (definition: AppDefinition): unknown => {
+  // Each descriptor's compact form, in its order already: placed as it is,
+  // so an object type's fields keep theirs.
+  const placed = new WeakSet<object>();
+  return ordered(
+    descriptorsMapped(definition, (descriptor) => {
+      const compact = orderedCompact(compactDescriptor(descriptor));
+      placed.add(compact);
+      return compact;
+    }),
+    placed
+  );
+};
+
+/**
+ * `definition` in its one form, as its text (`definitionText`) reads
+ * back, built in memory once: what code is generated and declared from,
+ * so equal definitions generate the same code however the keys of their
+ * values came in (an object default's, say). Each descriptor is read
+ * again from its compact form; the rest of the definition was checked as
+ * it was read or made (`checkedForm` for one made in memory).
  */
 export const canonicalDefinition = (definition: AppDefinition): AppDefinition =>
-  parseDefinition(JSON.parse(definitionText(definition)));
+  // SAFETY: a definition's data, as its text holds it, is what its
+  // schema reads.
+  // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- see SAFETY
+  fullForm(canonicalData(definition) as z.output<typeof definitionSchema>);
+
+/**
+ * `definition`, made in memory (by an operation), in its one form
+ * (`canonicalDefinition`), its data checked as `parseDefinition` checks
+ * data read: its size, and its structure. Throws `AppDefinitionError`
+ * for one that isn't a definition.
+ */
+export const checkedForm = (definition: AppDefinition): AppDefinition =>
+  parseDefinition(canonicalData(definition));

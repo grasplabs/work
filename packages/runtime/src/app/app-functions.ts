@@ -104,11 +104,13 @@ const checkPath = (segments: readonly string[], where: string): string => {
  * under `server/`, then the export's name), each export read once.
  * Exports that aren't server functions are passed over.
  */
-export const exportedFunctions = (modules: unknown): Map<string, unknown> => {
+export const exportedFunctions = (
+  modules: unknown
+): Map<string, AnyFunction> => {
   if (!isPlainObject(modules)) {
     return refuse("An App's server modules are a map of module namespaces.");
   }
-  const found = new Map<string, unknown>();
+  const found = new Map<string, AnyFunction>();
   for (const module of Object.keys(modules).toSorted()) {
     const where = `server/${module}.ts`;
     const namespace: unknown = modules[module];
@@ -142,14 +144,11 @@ export const exportedFunctions = (modules: unknown): Map<string, unknown> => {
  */
 export const registeredFunctions = (
   schema: unknown,
-  found: ReadonlyMap<string, unknown>
+  found: ReadonlyMap<string, AnyFunction>
 ): Map<string, AnyFunction> => {
   const functions = new Map<string, AnyFunction>();
-  const paths = new Map<unknown, string>();
+  const paths = new Map<AnyFunction, string>();
   for (const [path, value] of found) {
-    if (!isServerFunction(value)) {
-      continue;
-    }
     const known = paths.get(value);
     if (known !== undefined) {
       refuse(

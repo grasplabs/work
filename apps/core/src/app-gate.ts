@@ -20,6 +20,7 @@ import { drizzle } from "drizzle-orm/durable-sqlite";
 import { z } from "zod";
 
 import { generatedPaths } from "./app-definition.ts";
+import { sealedCheck } from "./app-releases.ts";
 import type { Release } from "./app-releases.ts";
 import { appKind } from "./apps.ts";
 import { batchesOf, callSplitting, ultraciteBatch } from "./batches.ts";
@@ -788,9 +789,11 @@ export const gate = async (
       const sealed = await release();
       // Its migrations ran on their fixtures as it sealed: one that
       // failed fails the server check, as it would refuse the publish.
+      // Its code type-checked as it sealed: the server check's own.
       return {
         manifest: sealed.app,
         evidence: sealed.manifest.migrationEvidence,
+        checked: sealedCheck,
       };
     } catch (error) {
       if (!sealRefused(error)) {
