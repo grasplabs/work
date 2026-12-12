@@ -471,12 +471,11 @@ export const blueprintFiles = (): Record<string, string> =>
   filesIn(path.join(testBlueprintsDir, "hello", "files"));
 
 /**
- * A definition package of an App of `files` that binds no workflow but
- * packages the greeting's version, as core exports one: its files, and
- * the manifest its seal reads first, inspected as core inspects it
- * (app-inspection.ts): its server entry (`serverEntrySource`) over its
- * code, the host's modules and the stand-in references it lends
- * (`symbolicModules`).
+ * A definition package of an App of `files` that binds no workflow, as
+ * core exports one: its files, and the manifest its seal reads first,
+ * inspected as core inspects it (app-inspection.ts): its server entry
+ * (`serverEntrySource`) over its code, the host's modules and the
+ * stand-in references it lends (`symbolicModules`).
  */
 export const appDefinition = async (
   files: Record<string, string>
@@ -518,12 +517,15 @@ export const appDefinition = async (
     pathToFileURL(path.join(dir, serverEntryPath)).href
   );
   const registered = z.object({ default: z.unknown() }).parse(loaded).default;
+  const base = definitionOf(files);
   return {
-    ...definitionOf(files),
+    ...base,
     app: {
-      ...definitionOf(files).app,
+      ...base.app,
       manifest: canonicalText(inspectApp(registered).manifest),
       workflows: {},
     },
+    workflows: {},
+    unresolved: [],
   };
 };
