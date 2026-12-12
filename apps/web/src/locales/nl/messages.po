@@ -19469,7 +19469,7 @@ msgstr "Het concept is intussen gewijzigd"
 
 #: src/workflows/workflow-flow.tsx
 msgid "The draft changed where you were editing. Refresh to review the latest draft, then make your change again."
-msgstr "Het deel van het concept dat je bewerkte is gewijzigd. Vernieuw de pagina, bekijk het nieuwste concept en voer je wijziging opnieuw door."
+msgstr "Het deel van het concept dat je bewerkte is gewijzigd. Vernieuw om het nieuwste concept te bekijken en voer je wijziging daarna opnieuw door."
 
 #: src/workflows/workflow-flow.tsx
 msgid "The draft couldn't be checked just now."

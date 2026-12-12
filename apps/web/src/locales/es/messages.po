@@ -19469,7 +19469,7 @@ msgstr "El borrador cambió mientras tanto"
 
 #: src/workflows/workflow-flow.tsx
 msgid "The draft changed where you were editing. Refresh to review the latest draft, then make your change again."
-msgstr "La parte del borrador que estabas editando ha cambiado. Actualiza la página para revisar la última versión y vuelve a hacer el cambio."
+msgstr "La parte del borrador que estabas editando ha cambiado. Actualiza para revisar el borrador más reciente y vuelve a hacer el cambio."
 
 #: src/workflows/workflow-flow.tsx
 msgid "The draft couldn't be checked just now."

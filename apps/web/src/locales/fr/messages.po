@@ -19469,7 +19469,7 @@ msgstr "Le brouillon a changé entre-temps"
 
 #: src/workflows/workflow-flow.tsx
 msgid "The draft changed where you were editing. Refresh to review the latest draft, then make your change again."
-msgstr "La partie du brouillon que vous modifiiez a changé. Actualisez la page pour vérifier la dernière version, puis refaites votre modification."
+msgstr "La partie du brouillon que vous modifiiez a changé. Actualisez pour vérifier le dernier brouillon, puis refaites votre modification."
 
 #: src/workflows/workflow-flow.tsx
 msgid "The draft couldn't be checked just now."
