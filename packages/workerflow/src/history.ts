@@ -14,10 +14,9 @@
 // event is delivered, so the history copies no value of the run's: a
 // step's name, count, config and event type (fixed when the step is first
 // reached), a completed step's result (fixed once it succeeded), the
-// run's params, and its output (fixed once it completed). A restart that
-// clears any of these forgets the events that read them in the same write
-// (forgetHistoryIn). Each row is a few dozen bytes, one per change the
-// journal keeps a row for, or per status change.
+// run's params, and its output (fixed once it completed). Each row is a
+// few dozen bytes, one per change the journal keeps a row for, or per
+// status change.
 //
 //   history   one row per event: its ID, when, its type, which step and
 //             attempt it is of, and what it copied (`detail`)
@@ -29,9 +28,8 @@
 // A sensitive step's output is redacted as its event is built: no observer
 // gets it, the history never held it, and the raw result stays in the
 // step's journal row for the run's own replay and the host's inspection.
-// The IDs come from AUTOINCREMENT, so none is ever handed out again, not
-// even after a restart forgot the events it ran again: a cursor only ever
-// moves forward.
+// The IDs come from AUTOINCREMENT, so none is ever handed out again: a
+// cursor only ever moves forward.
 import { decode, streamResultOf } from "./codec.ts";
 import type {
   WorkflowError,
@@ -122,17 +120,16 @@ export const createHistory = (sql: SqlStorage): void => {
       attempt INTEGER,
       detail TEXT
     );
-    -- A restart forgets the events of the steps it runs again.
+    -- A step's events, by its ordinal.
     CREATE INDEX IF NOT EXISTS history_by_step
       ON history (ordinal) WHERE ordinal IS NOT NULL;
 
     -- A status the run changes to. 'queued' is written by the run object
-    -- itself (run.ts): a restart from a step queues the run again without
-    -- telling observers, as the reference does. A rolling back that ends
-    -- tells how before the run's own end; every way out of rolling back
-    -- writes how it went (a termination can't cut it short, as on the
-    -- reference), and a termination with nothing to roll back tells of no
-    -- rolling back, as the reference doesn't either.
+    -- itself (run.ts). A rolling back that ends tells how before the run's
+    -- own end; every way out of rolling back writes how it went (a
+    -- termination can't cut it short, as on the reference), and a
+    -- termination with nothing to roll back tells of no rolling back, as
+    -- the reference doesn't either.
     CREATE TRIGGER IF NOT EXISTS history_status
     AFTER UPDATE OF status ON run
     WHEN old.status IS NOT new.status AND new.status <> 'queued'
@@ -220,26 +217,12 @@ export const createHistory = (sql: SqlStorage): void => {
 };
 
 /**
- * Records that the run was queued and started: at its creation, and at a
- * restart from its start, as the reference does. In the caller's write.
+ * Records that the run was queued and started, at its creation. In the
+ * caller's write.
  */
 export const recordStartIn = (sql: SqlStorage): void => {
   sql.exec(
     `INSERT INTO history (at, type) VALUES (${now}, 'workflow_queued'), (${now}, 'workflow_started')`
-  );
-};
-
-/**
- * Forgets what a restart runs again, in its write: from the start, every
- * event; from a step, the run's own events but its queueing and start (the
- * events of the steps it forgets go with them, run.ts). The IDs forgotten
- * are never handed out again.
- */
-export const forgetHistoryIn = (sql: SqlStorage, fromStart: boolean): void => {
-  sql.exec(
-    fromStart
-      ? "DELETE FROM history"
-      : "DELETE FROM history WHERE ordinal IS NULL AND type NOT IN ('workflow_queued', 'workflow_started')"
   );
 };
 
@@ -584,8 +567,7 @@ export const maxHistoryRecords = 500;
  * What a record reads of its step as it stands now (whether a failed
  * attempt was its last) is told once the step has ended: read while the
  * step is still deciding whether to try again, a failed attempt reads as
- * one it tries again, and a later read can find it was the last. A
- * restart forgets the events of what it runs again, with their records.
+ * one it tries again, and a later read can find it was the last.
  */
 export interface ReadableHistoryRecord {
   readonly unreadable: false;

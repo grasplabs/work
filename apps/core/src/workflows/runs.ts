@@ -1,6 +1,5 @@
 import { platformLimits } from "@grasp-os/shared/platform-limits";
 import type { WorkflowRunStatus } from "@grasp-os/shared/workflow-resources";
-import { workflowErrors } from "@grasp-os/shared/workflows";
 import type { WorkflowRun } from "@grasp-os/shared/workflows";
 import type { InstanceStatus } from "@grasp-os/workerflow/contracts";
 
@@ -69,27 +68,7 @@ export interface EngineStatus {
    * nothing later can be newer.
    */
   sequence?: number;
-  /**
-   * For a run that ended having rolled back (its steps' compensations,
-   * spec 10.7.3), how that went, from the engine's own record of it.
-   */
-  rollback?: "complete" | "errored";
-  /**
-   * For a run rolling back, why: its failure (with the code it failed
-   * with, if any) or a cancellation, from the engine's own record.
-   */
-  compensation?: { cause: "failure" | "cancellation"; code: string | null };
 }
-
-/**
- * What a run whose compensation failed ends with (spec 10.7.3): failed,
- * as `workflow.compensation_failed`, whatever it failed with or was ended
- * by; both failures stay in its history, its step's and its compensation's.
- */
-export const compensationFailedError = {
-  code: "workflow.compensation_failed",
-  message: workflowErrors.create("workflow.compensation_failed").message,
-};
 
 /**
  * The most runs mail, or connector events, start of one workflow in an

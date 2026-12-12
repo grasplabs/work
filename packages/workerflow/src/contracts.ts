@@ -8,10 +8,10 @@
 // timeouts, sleeps and event waits, persisted and replayed; step results
 // are structured values (codec.ts) or byte streams (streams.ts), and a
 // step may be `sensitive`, and may register a rollback. An instance can be
-// paused, resumed, terminated (rolling back, too), restarted (from a step,
-// too) and deleted (instance.ts); created and deleted in batches, and
-// started by a schedule's occurrence (binding.ts); an ended run is kept
-// for its retention, then purged (retention.ts).
+// paused, resumed, terminated (rolling back, too) and deleted
+// (instance.ts); created and deleted in batches, and started by a
+// schedule's occurrence (binding.ts); an ended run is kept for its
+// retention, then purged (retention.ts).
 
 /** What a run's definition is given when it runs. */
 export interface WorkflowEvent<Params = unknown> {
@@ -299,8 +299,8 @@ export interface WorkflowStep {
     ) => Promise<T>);
   /**
    * Resolves once `duration` has passed since this sleep was first
-   * reached. The deadline is journaled then: no replay, restart or
-   * eviction moves it. Nothing of the run stays in memory meanwhile.
+   * reached. The deadline is journaled then: no replay or eviction
+   * moves it. Nothing of the run stays in memory meanwhile.
    */
   sleep: (name: string, duration: WorkflowDuration) => Promise<void>;
   /** As `sleep`, to a point in time; one already past resolves at once. */
@@ -383,8 +383,7 @@ export interface WorkflowDefinition<Params = unknown> {
    * What identifies the steps `run` calls and their order, as the host
    * computes it from the code it resolved (a hash of a sealed JSON
    * workflow's steps, say); opaque to the engine. A run keeps the one its
-   * definition had when it first ran (taken again once a restart forgot
-   * every step), and an activation whose definition has another (absent
+   * definition had when it first ran, and an activation whose definition has another (absent
    * counts as one too) ends the run with a WorkflowReplayMismatchError
    * before any of it runs, rolling back nothing: a deploy that renamed,
    * reordered or removed a step under a running run, though its version
@@ -453,15 +452,6 @@ export type InstanceStatus =
     }
   /** Ended by `terminate`. */
   | { readonly status: "terminated"; readonly rollback?: RollbackOutcome };
-
-/** Where `restart` starts the run again from: a step it has started. */
-export interface RestartFrom {
-  readonly name: string;
-  /** Which occurrence of the name, from 1; 1 when left out. */
-  readonly count?: number;
-  /** The step's type, when names are shared across types; `do` when left out. */
-  readonly type?: "do" | "sleep" | "waitForEvent";
-}
 
 /** A step's config as observers are told it: its values in milliseconds. */
 export interface WorkflowStepEventConfig {

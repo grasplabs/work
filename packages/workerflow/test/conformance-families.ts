@@ -40,7 +40,6 @@ export const families = [
   "status",
   "pause-resume",
   "termination-deletion",
-  "restart",
   "rollbacks",
   "subscriptions",
   "schedules",

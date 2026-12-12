@@ -178,7 +178,7 @@ import { engineStepOf } from "./sealed-steps.ts";
 //   within a step's size and a value's depth: the host fills in no
 //   slot, so a placeholder there is data. Every refusal fails the run.
 //   Arguments a correct build sends, its slots filled, may still nest
-//   past what a call takes (`requireArgumentsDepth`): the run's data put them
+//   past what a call takes (`sealedBuildLimits.callDepth`): the run's data put them
 //   there, which no save can check, so that is the step's own failure
 //   (`workflow.arguments_too_deep`), which a catch may take, not
 //   tampering.
@@ -510,7 +510,8 @@ const maxPassedBytes = 2 * platformLimits.stepPayloadBytes + 64;
  * `value` as plain JSON, with its size in UTF-16 code units, if it is
  * plain JSON within `maxPassedBytes` and `maxDepth` (a call's depth by
  * default): written once by the bounded writer, so nothing larger is
- * walked, then read back from that text. `undefined` otherwise.
+ * walked, then read back from that text, which is JSON as the writer
+ * wrote it. `undefined` otherwise.
  */
 const boundedJson = (
   value: unknown,
@@ -524,10 +525,13 @@ const boundedJson = (
   if (!written.ok) {
     return undefined;
   }
-  const parsed = z.json().safeParse(JSON.parse(written.text));
-  return parsed.success
-    ? { value: parsed.data, size: written.text.length }
-    : undefined;
+  return {
+    // SAFETY: the text is JSON the bounded writer wrote, so it parses
+    // back to JSON.
+    // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- see SAFETY
+    value: JSON.parse(written.text) as Json,
+    size: written.text.length,
+  };
 };
 
 /** A run of a sealed build, as its activation loaded it (`sealedRunFrom`). */
@@ -1175,9 +1179,12 @@ const stateRecordSchema = z.looseObject({
 const isList = (value: Json): value is readonly Json[] => Array.isArray(value);
 
 /**
- * How deep a sealed literal nests: none for a scalar, one past its
- * deepest item for a list or an object. A literal is the build's, within
- * a definition's data depth, so the recursion is bounded.
+ * How deep `value` nests: none for a scalar, one past its deepest item for
+ * a list or an object, as the bounded writer counts it (`writeJson`'s
+ * `maxDepth` refuses a value whose nesting is past it). Read of a sealed
+ * literal, the build's, within a definition's data depth, and of
+ * arguments the bounded writer already read back (`boundedJson`), so the
+ * recursion is bounded.
  */
 const nestingOf = (value: Json): number => {
   if (typeof value !== "object" || value === null) {
@@ -1190,20 +1197,6 @@ const nestingOf = (value: Json): number => {
     }
   }
   return 1 + deepest;
-};
-
-/**
- * Throws `workflow.arguments_too_deep` for sealed arguments `sent` nested
- * past a call's depth (`boundedJson`'s, `sealedBuildLimits.callDepth`;
- * within its size already, so depth is all it can refuse): matched, so only
- * their slots, the run's data, can nest them so deep.
- */
-const requireArgumentsDepth = (sent: Json): void => {
-  if (boundedJson(sent) === undefined) {
-    throw workflowResourceErrors.create("workflow.arguments_too_deep", {
-      maxDepth: sealedBuildLimits.callDepth,
-    });
-  }
 };
 
 /**
@@ -1265,7 +1258,7 @@ const matched = (
   }
   if ("slot" in template) {
     // An evaluation's result, never deeper than a value may nest.
-    if (boundedJson(sent, valueDepth) === undefined) {
+    if (nestingOf(sent) > valueDepth) {
       throw tampering(`${path} nests deeper than an expression's result may.`);
     }
     return sent;
@@ -2877,7 +2870,13 @@ class SealedRun implements SealedRunKind {
           "connection"
         );
       }
-      requireArgumentsDepth(args.value);
+      // Matched, so only their slots, the run's data, can nest them past
+      // a call's depth: the step's own failure, not tampering.
+      if (nestingOf(args.value) > sealedBuildLimits.callDepth) {
+        throw workflowResourceErrors.create("workflow.arguments_too_deep", {
+          maxDepth: sealedBuildLimits.callDepth,
+        });
+      }
       // Before its audit: a call refused as tried leaves no evidence of one
       // that went out.
       if (triedOnceCalls.has(template.call.name)) {

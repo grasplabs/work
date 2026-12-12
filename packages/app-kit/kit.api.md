@@ -3310,15 +3310,6 @@ type WorkflowRunView<Returns> = {
   readonly status: "queued" | "running" | "waiting" | "paused";
   readonly finishedAt: null;
 }) | (ObservedRun & {
-  readonly status: "compensating";
-  readonly finishedAt: null;
-  readonly activity: "running" | "waiting" | "paused";
-} & ({
-  readonly cause: "failure";
-  readonly originalError: Readonly<AppErrorPayload>;
-} | {
-  readonly cause: "cancellation";
-})) | (ObservedRun & {
   readonly status: "completed";
   readonly finishedAt: number;
   readonly result: Returns;

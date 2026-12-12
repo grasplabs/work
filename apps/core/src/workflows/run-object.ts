@@ -13,12 +13,9 @@ import { projectCandidateRun } from "./candidate-runs.ts";
 import { runPinned } from "./dispatcher.ts";
 import { pinOf } from "./engine.ts";
 import type { RunPin } from "./engine.ts";
-import { newAiCalls } from "./host.ts";
-import type { AiCalls } from "./host.ts";
 import { sharesReleased } from "./quotas.ts";
 import { projectResourceRun, settleResourceControls } from "./resource-runs.ts";
 import { acceptRunFollower, tellRunFollowers } from "./run-followers.ts";
-import type { EngineStatus } from "./runs.ts";
 import type { StepError } from "./sealed-isolate.ts";
 import type { RunModelCalls, SentCalls } from "./sealed-run.ts";
 
@@ -328,14 +325,6 @@ export class WorkflowRuns extends WorkflowRun<Env> {
   }
 
   /**
-   * The run's AI calls, kept in memory across its activations (host.ts,
-   * `AiCalls`): an activation that starts after another gave up on an
-   * attempt finds the call that attempt still has out. Gone with the
-   * object, as the call is.
-   */
-  readonly #aiCalls: AiCalls = newAiCalls();
-
-  /**
    * The run's status as the object reads it for itself, from its own
    * journal. `status` is the RPC entry point core's lookups call
    * (engine.ts), and the object never goes through it.
@@ -383,7 +372,6 @@ export class WorkflowRuns extends WorkflowRun<Env> {
             keepFailedTask: (task) => {
               keepFailedTaskIn(this.ctx.storage.sql, task);
             },
-            aiCalls: this.#aiCalls,
             leaseOf: (key, attempt) => this.#leaseOf(key, attempt),
             ...(this.#activation === undefined
               ? {}
@@ -447,22 +435,15 @@ export class WorkflowRuns extends WorkflowRun<Env> {
    * Marks an independent workflow's run stopped (resource-runs.ts,
    * `stopResourceRun`) (`#markCancelled`): from then on no attempt of it
    * holds, and should its request not terminate
-   * it, the object does on its next alarm, seconds on. Unless the run is
-   * rolling back, which a stop doesn't cut short (spec 10.7.3): then
-   * nothing is marked. Decided and marked from the run's own journal with
-   * no await between, so no rollback starts in between. `ended` for a run
+   * it, the object does on its next alarm, seconds on. Decided and marked
+   * from the run's own journal with no await between. `ended` for a run
    * that has ended, `missing` for one the engine has no journal of: neither
    * is marked.
    */
-  async markStopped(): Promise<
-    "marked" | "rolling_back" | "ended" | "missing"
-  > {
+  async markStopped(): Promise<"marked" | "ended" | "missing"> {
     const live = this.#live();
     if (live === undefined) {
       return "missing";
-    }
-    if (live.status === "rollingBack") {
-      return "rolling_back";
     }
     if (
       live.status === "complete" ||
@@ -687,24 +668,16 @@ export class WorkflowRuns extends WorkflowRun<Env> {
     const live = this.#live();
     // A run marked stopped (`markStopped`) that fails before its
     // termination lands, its attempts refused from the stop on, ended
-    // by the stop: cancelled, not failed. Unless
-    // its journal says it rolled back: then how its compensation went is
-    // what it ended with (spec 10.7.3), a failed one
-    // `workflow.compensation_failed`, never masked as a cancel. No
-    // definition Grasp builds registers a compensation yet (GRA-984), so
-    // no real path reaches that case to test it.
+    // by the stop: cancelled, not failed.
     const marked = cancelMarkIn(this.ctx.storage.sql) !== undefined;
-    const rolledBack =
-      live !== undefined && "rollback" in live && live.rollback !== undefined;
-    const stoppedEnd = marked && latest.status === "errored" && !rolledBack;
+    const stoppedEnd = marked && latest.status === "errored";
     const engine = {
       status: stoppedEnd ? "terminated" : latest.status,
       at: latest.timestamp,
       sequence: latest.sequence,
-      ...this.#compensationOf(latest.status),
     } as const;
     // Its notification of its end, the once its failure is read: a later
-    // one (how a rollback went) finds its row ended, and changes nothing.
+    // one finds its row ended, and changes nothing.
     const failure =
       latest.status === "errored" && live?.status === "errored" && !stoppedEnd
         ? live.error
@@ -740,38 +713,6 @@ export class WorkflowRuns extends WorkflowRun<Env> {
     if (run !== undefined) {
       await this.#sharesReleased(run, marked);
     }
-  }
-
-  /**
-   * The run's compensation as its journal has it now (spec 10.7.3): while
-   * it rolls back, why (its failure and the code it failed with, or a
-   * cancellation); once it ended having rolled back, how that went. Read
-   * from the run's own journal, and given only with a notification of the
-   * same state (`notified`): a rollback's end only with an end, its cause
-   * only while it rolls back, so a late notification never carries what a
-   * newer state says.
-   */
-  #compensationOf(
-    notified: RunNotification["status"]
-  ): Pick<EngineStatus, "rollback" | "compensation"> {
-    const live = this.#live();
-    if (live?.status !== notified) {
-      return {};
-    }
-    const rollback =
-      live !== undefined && "rollback" in live ? live.rollback : undefined;
-    const cause = this.rollbackCause();
-    return {
-      ...(rollback === undefined ? {} : { rollback: rollback.status }),
-      ...(cause === undefined
-        ? {}
-        : {
-            compensation:
-              cause.cause === "terminated"
-                ? { cause: "cancellation", code: null }
-                : { cause: "failure", code: cause.error.code ?? null },
-          }),
-    };
   }
 
   /**
