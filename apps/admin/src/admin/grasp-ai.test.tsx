@@ -201,13 +201,16 @@ describe("an organization's Grasp's AI", () => {
       saveOff: button("Save limit")?.disabled,
     };
     await typeInto(limitInput(), "250", "input");
-    const over = { warned: says(warning) };
+    const over = {
+      warned: says(warning),
+      said: says("A whole number of US dollars"),
+    };
     await press(button("Save limit"));
 
     expect({ under, fraction, over, given }).toStrictEqual({
       under: { warned: true, saveOn: true },
       fraction: { said: true, saveOff: true },
-      over: { warned: false },
+      over: { warned: false, said: false },
       given: [{ type: "grasp_ai.limit", payload: { limitUsd: 250 } }],
     });
   });

@@ -259,9 +259,11 @@ const LimitChoice = ({
           step={1}
           value={limit}
         />
-        <FieldError
-          match={true}
-        >{`A whole number of US dollars, from 1 to ${dollarsWhole(graspAi.maxMonthlyLimitUsd)}.`}</FieldError>
+        {changed && !valid ? (
+          <FieldError
+            match={true}
+          >{`A whole number of US dollars, from 1 to ${dollarsWhole(graspAi.maxMonthlyLimitUsd)}.`}</FieldError>
+        ) : null}
       </Field>
       <Text color="muted" size="sm">
         {`This month its use of Grasp’s AI came to ${dollars(ai.spentUsd)} of ${dollarsWhole(ai.limitUsd)}${ai.limitChosen ? "" : ", the default limit"}. Past its limit, its calls on Grasp’s AI are refused until the next month.`}
