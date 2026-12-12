@@ -7,10 +7,7 @@ import {
 } from "@tanstack/react-router";
 import type { ReactNode } from "react";
 
-import {
-  InterviewsFrame,
-  InterviewsPlaceholders,
-} from "../brain/interviews-loading.tsx";
+import { InterviewsFrame } from "../brain/interviews-loading.tsx";
 import { readInterviews } from "../brain/interviews-read.ts";
 import { InterviewsPanel } from "../brain/interviews.tsx";
 import { shellStatus } from "../core-connection.ts";
@@ -71,13 +68,6 @@ const InterviewsAlone = () => {
   );
 };
 
-/** The page while it is read, in its frame. */
-const InterviewsAloneLoading = () => (
-  <AloneFrame>
-    <InterviewsPlaceholders />
-  </AloneFrame>
-);
-
 export const Route = createFileRoute("/onboarding/interviews")({
   beforeLoad: async ({ context: { core }, location }) => {
     const [{ connected, identity }, behind] = await Promise.all([
@@ -116,7 +106,9 @@ export const Route = createFileRoute("/onboarding/interviews")({
     }
     return { identity };
   },
-  pendingComponent: InterviewsAloneLoading,
+  // No loading state of its own, as the setup has none: what stands in a
+  // route's place comes with the app's start (vite.config.ts), and the
+  // onboarding's frame (Stephen's field, the logos) is too heavy for it.
   component: InterviewsAlone,
   loader: async ({ abortController, context: { core } }) =>
     await readInterviews(core, abortController.signal),

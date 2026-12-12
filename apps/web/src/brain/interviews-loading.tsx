@@ -37,12 +37,12 @@ export const useFigureNames = () => {
   };
 };
 
-/** The page's placeholders while it is read: the figures' and a table's, for whichever frame it stands in. */
-export const InterviewsPlaceholders = () => {
+/** The page while it is read: the figures' and a table's placeholders. */
+export const InterviewsLoading = () => {
   const { t } = useLingui();
   const names = useFigureNames();
   return (
-    <>
+    <InterviewsFrame>
       <StatGroup
         aria-label={t`The interviews at a glance`}
         columns={3}
@@ -56,13 +56,6 @@ export const InterviewsPlaceholders = () => {
       <SettingsGroup loading title="">
         <LoadingLines lines={5} />
       </SettingsGroup>
-    </>
+    </InterviewsFrame>
   );
 };
-
-/** The page while it is read, in its frame. */
-export const InterviewsLoading = () => (
-  <InterviewsFrame>
-    <InterviewsPlaceholders />
-  </InterviewsFrame>
-);
