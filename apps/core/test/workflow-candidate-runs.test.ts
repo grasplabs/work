@@ -1186,6 +1186,13 @@ describe("a draft's test run keeping and attaching run files", () => {
           args: { name: "note.txt", type: "text/plain", text: "Hé" },
         },
         {
+          id: "another",
+          type: "call",
+          files: "runFiles",
+          action: "write",
+          args: { name: "another.txt", type: "text/plain", text: "Hé" },
+        },
+        {
           id: "note",
           type: "call",
           files: "runFiles",
@@ -1216,7 +1223,7 @@ describe("a draft's test run keeping and attaching run files", () => {
         },
       ],
       status:
-        '(note.file.file === written.file ? "same" : "different") + " " + written.name + " " + written.type + " " + written.size + " " + written.sha256 + " " + note.text',
+        '(note.file.file === written.file && another.file !== written.file ? "distinct" : "wrong") + " " + written.name + " " + written.type + " " + written.size + " " + written.sha256 + " " + note.text',
     });
     const start = async (result: unknown) =>
       await startCandidateRun(env, ada, workflow.id, {
@@ -1238,7 +1245,13 @@ describe("a draft's test run keeping and attaching run files", () => {
       size: 1,
       sha256: await sha256Hex("x"),
     };
-    const answers = { write, read: { file, text: "Hé" }, delete: null };
+    // A real read counts the BOM in the file metadata but strips it from text.
+    const text = "\uFEFFHé";
+    const answers = {
+      write,
+      read: { file: { ...file, size: 6, sha256: await sha256Hex(text) }, text },
+      delete: null,
+    };
     const invalid = await Promise.all(
       [
         { read: { text: "Hé" } },
@@ -1246,6 +1259,12 @@ describe("a draft's test run keeping and attaching run files", () => {
         { list: [{ ...file, sha256: "wrong" }] },
         { delete: false },
         { rename: null },
+        {
+          read: {
+            file: { ...file, sha256: await sha256Hex("\uFFFD") },
+            text: "\uD800",
+          },
+        },
         { read: { file: { ...file, size: 2 }, text: "Hé" } },
         { read: { file: { ...file, sha256: write.sha256 }, text: "Hé" } },
         {
@@ -1274,10 +1293,10 @@ describe("a draft's test run keeping and attaching run files", () => {
       ),
       calls: await callsOf(runId),
     }).toStrictEqual({
-      invalid: Array.from({ length: 8 }, () => "workflow.resource_invalid"),
+      invalid: Array.from({ length: 9 }, () => "workflow.resource_invalid"),
       complete: {
         status: "completed",
-        output: { status: `same note.txt text/plain 3 ${file.sha256} Hé` },
+        output: { status: `distinct note.txt text/plain 3 ${file.sha256} Hé` },
       },
       missingList: { status: "failed", code: "workflow.candidate_unfixtured" },
       missing: { status: "failed", code: "workflow.candidate_unfixtured" },

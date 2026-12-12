@@ -380,6 +380,17 @@ const refOf = async (file: string, name: string, text: string) => ({
 });
 
 describe("a workflow run's own files", () => {
+  it("keeps a test write's file ID across retries and gives the next write its own ID", async () => {
+    const write = await refOf(crypto.randomUUID(), note.name, note.text);
+    const run = async (key: string) =>
+      await candidateFilesAnswer("write", note, { write }, key);
+    const first = await run("first");
+    const again = await run("first");
+    const second = await run("second");
+    expect(again).toStrictEqual(first);
+    expect(fieldOf(second, "file")).not.toBe(fieldOf(first, "file"));
+  });
+
   it("refuses unknown test actions and writes that cannot be text files", async () => {
     const write = {
       file: crypto.randomUUID(),
@@ -389,13 +400,16 @@ describe("a workflow run's own files", () => {
       sha256: "0".repeat(64),
     };
     expect({
-      // @ts-expect-error A call outside the typed SDK.
-      unknown: await outcome(candidateFilesAnswer("constructor", {}, {})),
+      unknown: await outcome(
+        // @ts-expect-error A call outside the typed SDK.
+        candidateFilesAnswer("constructor", {}, {}, "unknown")
+      ),
       nul: await outcome(
         candidateFilesAnswer(
           "write",
           { name: write.name, type: write.type, text: "a\0b" },
-          { write }
+          { write },
+          "write"
         )
       ),
     }).toStrictEqual({

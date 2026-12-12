@@ -694,7 +694,7 @@ export const workflowBuildApi: AgentApi = {
       name: "workflowBuildStartTest",
       callers: ["code"],
       description:
-        "Test-runs the draft at `revision` (it must pass) with `args`, calling nothing: `fixtures[alias].result` answers each call of binding `alias` (`ai` for the model; `<alias>/<function ID>` for an App function). For files, give a result per action inside that result object (read: { file, text } with matching UTF-8 size and SHA-256 and no NUL, write: a file reference, list: an array of references, delete: null). Reads use the requested ID. Writes use only the fixture ID and derive metadata from the call. Missing answers fail when called, so supply delete: null explicitly.",
+        "Test-runs the draft at `revision` (it must pass) with `args`, calling nothing: `fixtures[alias].result` answers each call of binding `alias` (`ai` for the model; `<alias>/<function ID>` for an App function). For files, give a result per action inside that result object (read: { file, text } with matching UTF-8 size and SHA-256 and no NUL, write: a file reference, list: an array of references, delete: null). Reads use the requested ID. Each write gets a distinct test ID, stable across retries, and derives metadata from the call. Missing answers fail when called, so supply delete: null explicitly.",
       parameters: obj({
         workflow: workflowParameter,
         revision: int({ minimum: 0 }),

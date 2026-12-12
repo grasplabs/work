@@ -7,7 +7,7 @@ import type {
   AttachmentBytes,
   AttachmentEntry,
 } from "@grasp-os/shared/connector-attachments";
-import { sha256HexOfBytes, toHex } from "@grasp-os/shared/encoding";
+import { sha256Hex, sha256HexOfBytes, toHex } from "@grasp-os/shared/encoding";
 import type { Json } from "@grasp-os/shared/json";
 import { platformLimits } from "@grasp-os/shared/platform-limits";
 import {
@@ -122,6 +122,8 @@ import { inList } from "../db/d1.ts";
 export type FilesCallOperation = FilesAction;
 
 const utf8 = new TextEncoder();
+const decodedText = (bytes: Uint8Array) =>
+  new TextDecoder("utf-8", { fatal: true, ignoreBOM: false }).decode(bytes);
 
 // A Word or Excel document is named with its extension, never another's.
 const keptFileSchema = z
@@ -709,10 +711,7 @@ const read = async (
   ) {
     throw runFileErrors.create("file.not_readable");
   }
-  const text = new TextDecoder("utf-8", {
-    fatal: true,
-    ignoreBOM: false,
-  }).decode(await wholeFile(env, row));
+  const text = decodedText(await wholeFile(env, row));
   const output = { file: refJson(row), text };
   // As the step records it: JSON, its text escaped, within a step's
   // payload, which escaping can take a text of `callBytes` past.
@@ -784,6 +783,24 @@ const parsed = <Schema extends z.ZodType>(
   return result.data;
 };
 
+/**
+ * The ID a test run's stand-in for the file its call `key` keeps has: a
+ * UUID, as every run file's is, so a later step's files call names it as
+ * it would a real one, made from the call's own key, so the same call
+ * again (a replay, a retry) answers the same ID. No file has it: a test
+ * run keeps none, and its files calls are answered from its fixtures.
+ */
+export const candidateFileId = async (key: string): Promise<string> => {
+  const hex = await sha256Hex(`candidate-file:${key}`);
+  return [
+    hex.slice(0, 8),
+    hex.slice(8, 12),
+    `4${hex.slice(13, 16)}`,
+    `8${hex.slice(17, 20)}`,
+    hex.slice(20, 32),
+  ].join("-");
+};
+
 const validTextFile = (bytes: Uint8Array, type: RunFileType): boolean =>
   isRunFileText(bytes) && runFileTypeOfBytes(bytes, type);
 
@@ -821,28 +838,32 @@ const requiredAnswer = <T>(answer: T | undefined): T => {
 
 /**
  * Answer a test call without storage. A read uses the requested ID, a
- * write takes only its ID from the fixture, and delete needs explicit null.
+ * write gets a stable ID for its own call, and delete needs explicit null.
  */
 export const candidateFilesAnswer = async (
   operation: FilesCallOperation,
   args: Json,
-  fixture: Json
+  fixture: Json,
+  key: string
 ): Promise<Json> => {
   const answers = parsed(filesFixtureSchema, fixture);
   switch (operation) {
     case "read": {
       const { file } = parsed(argumentSchemas.read, args);
       const answer = requiredAnswer(answers.read);
-      return { file: { ...answer.file, file }, text: answer.text };
+      return {
+        file: { ...answer.file, file },
+        text: decodedText(utf8.encode(answer.text)),
+      };
     }
     case "write": {
       const { name, type, bytes } = writeFileOf(args);
-      const { file } = requiredAnswer(answers.write);
+      requiredAnswer(answers.write);
       if (!validTextFile(bytes, type)) {
         throw fileErrors.create("file.content_mismatch");
       }
       return {
-        file,
+        file: await candidateFileId(key),
         name,
         type,
         size: bytes.length,

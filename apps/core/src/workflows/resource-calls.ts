@@ -5,7 +5,7 @@ import {
   attachmentsProperty,
 } from "@grasp-os/shared/connector-attachments";
 import type { AttachmentBytes } from "@grasp-os/shared/connector-attachments";
-import { sha256Hex, sha256HexOfBytes } from "@grasp-os/shared/encoding";
+import { sha256HexOfBytes } from "@grasp-os/shared/encoding";
 import { isExpectedError } from "@grasp-os/shared/errors";
 import { functionErrors } from "@grasp-os/shared/functions";
 import { connectionIdSchema, permissionIdSchema } from "@grasp-os/shared/ids";
@@ -56,6 +56,7 @@ import { markOutsideData } from "./run-evidence.ts";
 import {
   attachRunFiles,
   callFiles,
+  candidateFileId,
   candidateFilesAnswer,
   keepFile,
 } from "./run-files.ts";
@@ -410,24 +411,6 @@ const requireTakesFiles = (
   if (call.from !== undefined && operation.takesFiles !== true) {
     throw callInvalid("from: This operation attaches no files.");
   }
-};
-
-/**
- * The ID a test run's stand-in for the file its call `key` keeps has: a
- * UUID, as every run file's is, so a later step's files call names it as
- * it would a real one, made from the call's own key, so the same call
- * again (a replay, a retry) answers the same ID. No file has it: a test
- * run keeps none, and its files calls are answered from its fixtures.
- */
-const candidateFileId = async (key: string): Promise<string> => {
-  const hex = await sha256Hex(`candidate-file:${key}`);
-  return [
-    hex.slice(0, 8),
-    hex.slice(8, 12),
-    `4${hex.slice(13, 16)}`,
-    `8${hex.slice(17, 20)}`,
-    hex.slice(20, 32),
-  ].join("-");
 };
 
 /**
@@ -947,7 +930,7 @@ const candidateAnswer = async (
     }
     case "grasp.files": {
       return boundedAnswer(
-        await candidateFilesAnswer(call.operation, call.arguments, answer),
+        await candidateFilesAnswer(call.operation, call.arguments, answer, key),
         "output"
       );
     }
