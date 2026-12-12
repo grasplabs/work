@@ -15,11 +15,13 @@ import { DocumentEditor } from "./document-editor.tsx";
 import { DocumentTitle } from "./document-title.tsx";
 import { DocumentEditorHandle } from "./editor-handle.ts";
 import type { DocumentAi } from "./editor-handle.ts";
+import { DocumentRibbon } from "./ribbon.tsx";
 
 // The document editor as a page uses it: Markdown in, drawn as the
-// document it says, each change back out as Markdown; the format bar,
-// shown only when asked for (`Aa`), writing into it; read only, the same
-// document with no bar and nothing that writes; its title, wrapping as
+// document it says, each change back out as Markdown; the page's ribbon,
+// drawn outside it and acting on it through the handle, writing into it
+// and asking Grasp; read only, the same document with nothing that
+// writes; its title, wrapping as
 // it grows, Enter going on into the body; and Grasp's writing help on a
 // scripted `documentAi`: a rewrite shown as a diff until accepted (one
 // step Undo takes back) or discarded, and a check's underlines applied
@@ -84,6 +86,31 @@ const draw = (props: Parameters<typeof DocumentEditor>[0]) => {
   act(() => {
     root?.render(
       <I18nProvider i18n={i18n}>
+        <DocumentEditor {...props} />
+      </I18nProvider>
+    );
+  });
+};
+
+/** The editor under the page's ribbon, both acting through one handle, as a page draws them. */
+const drawWithRibbon = (
+  props: Parameters<typeof DocumentEditor>[0] & {
+    handle: DocumentEditorHandle;
+  }
+) => {
+  const host = document.createElement("div");
+  document.body.append(host);
+  root = createRoot(host);
+  act(() => {
+    root?.render(
+      <I18nProvider i18n={i18n}>
+        <DocumentRibbon
+          fullWidth={false}
+          handle={props.handle}
+          onFullWidthChange={() => {
+            // The page's width is the page's.
+          }}
+        />
         <DocumentEditor {...props} />
       </I18nProvider>
     );
@@ -215,55 +242,81 @@ describe(DocumentEditor, () => {
     });
   });
 
-  it("hides its format bar until it is asked for", () => {
-    draw({ ariaLabel: "Instructions", value: "Price it" });
-    expect({
-      written: textbox()?.getAttribute("contenteditable"),
-      bar: document.querySelector('[data-slot="document-editor-toolbar"]'),
-    }).toStrictEqual({ written: "true", bar: null });
-  });
-
-  it("writes with its format bar and hands each change back as Markdown", () => {
+  it("writes from the page's ribbon, docked outside it, and hands each change back as Markdown", () => {
     const changes: string[] = [];
-    draw({
+    const handle = new DocumentEditorHandle();
+    drawWithRibbon({
       ariaLabel: "Instructions",
       value: "Price it",
-      showToolbar: true,
+      handle,
       onValueChange: (markdown) => {
         changes.push(markdown);
       },
     });
-    const bar = document.querySelector('[data-slot="document-editor-toolbar"]');
+    const ribbon = document.querySelector('[data-slot="document-ribbon"]');
     act(() => {
       button("Insert a divider")?.click();
     });
     act(() => {
       button("Undo")?.click();
     });
+    act(() => {
+      handle.editor?.commands.selectAll();
+    });
+    act(() => {
+      button("Underline")?.click();
+    });
     expect({
-      bar: bar?.getAttribute("role"),
+      ribbon: ribbon?.getAttribute("role"),
       written: textbox()?.getAttribute("contenteditable"),
       changes: changes.map((markdown) => markdown.includes("---")),
       last: changes.at(-1),
     }).toStrictEqual({
-      bar: "toolbar",
+      ribbon: "toolbar",
       written: "true",
-      changes: [true, false],
-      last: "Price it",
+      changes: [true, false, false],
+      last: "<u>Price it</u>",
     });
   });
 
-  it("shows a document read only without its format bar", () => {
+  it("asks Grasp and checks the writing from the ribbon, where there is writing help", async () => {
+    const { ai, asked } = scripted({});
+    const handle = new DocumentEditorHandle();
+    drawWithRibbon({
+      ariaLabel: "Plan",
+      value: "We will try to grow revenue.",
+      ai,
+      handle,
+      documentTitle: "Plan",
+    });
+    act(() => {
+      handle.editor?.commands.setTextSelection({ from: 1, to: 29 });
+    });
+    act(() => {
+      pressable("Ask AI")?.click();
+    });
+    const prompt = document.querySelector(
+      '[data-slot="document-editor-ai-prompt"]'
+    );
+    act(() => {
+      pressable("Check writing")?.click();
+    });
+    await settle();
+    expect({
+      prompt: prompt !== null,
+      checked: asked.checks.map(({ documentTitle }) => documentTitle),
+    }).toStrictEqual({ prompt: true, checked: ["Plan"] });
+  });
+
+  it("shows a document read only", () => {
     draw({ ariaLabel: "Instructions", value: SOURCE, editable: false });
     expect({
       written: textbox()?.getAttribute("contenteditable"),
       readOnly: textbox()?.getAttribute("aria-readonly"),
-      bar: document.querySelector('[data-slot="document-editor-toolbar"]'),
       heading: textbox()?.querySelector("h1")?.textContent,
     }).toStrictEqual({
       written: "false",
       readOnly: "true",
-      bar: null,
       heading: "Quote a tender",
     });
   });

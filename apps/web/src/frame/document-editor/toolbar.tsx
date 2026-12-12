@@ -9,47 +9,35 @@ import { Input } from "@grasp-os/ui/components/input";
 import { Toggle } from "@grasp-os/ui/components/toggle";
 import {
   BoldIcon,
-  ListChecksIcon,
   ChevronDownIcon,
   CodeIcon,
   Icon,
   ItalicIcon,
-  ListIcon,
   LinkIcon,
-  MinusIcon,
-  RedoIcon,
-  TableIcon,
   TextIcon,
-  UndoIcon,
+  UnderlineIcon,
 } from "@grasp-os/ui/lib/icons";
 import type { IconData } from "@grasp-os/ui/lib/icons";
 import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
-import { useEditorState } from "@tiptap/react";
 import type { ChainedCommands, Editor } from "@tiptap/react";
 import { useState } from "react";
 import type { MouseEvent } from "react";
 
-import {
-  HighlighterIcon,
-  NumberedListIcon,
-  QuoteIcon,
-  StrikethroughIcon,
-} from "./icons.ts";
+import { HighlighterIcon, StrikethroughIcon } from "./icons.ts";
 import { editorStyles } from "./styles.ts";
 
-// The document editor's format bar, after Tiptap's Simple Editor: one
-// calm row stuck to the top of the page as it scrolls, shown only while
-// the document may be written. Undo and Redo; the block's kind (text or
-// a heading); the lists; the marks; then a quote, a table and a divider.
-// Quiet ghost controls between hairlines; a press keeps the caret and the
-// selection in the document. The bubble bar (bubble-bar.tsx) shares its
-// marks and its link field.
+// The parts the document editor's bars share: the ribbon docked under the
+// page's bar (ribbon.tsx) and the bubble over a selection (bubble-bar.tsx).
+// What they read of the editor, a mark's toggle, the marks, the block's
+// kind, and the link's field. Quiet ghost controls; a press keeps the
+// caret and the selection in the document.
 
 /** What the bars need to know of the editor, read again on each change. */
 export const readFormat = ({ editor }: { editor: Editor }) => ({
   bold: editor.isActive("bold"),
   italic: editor.isActive("italic"),
+  underline: editor.isActive("underline"),
   strike: editor.isActive("strike"),
   code: editor.isActive("code"),
   highlight: editor.isActive("highlight"),
@@ -98,7 +86,7 @@ export const Mark = ({
   </Toggle>
 );
 
-/** The marks every bar offers: bold, italic, strike, code and highlight. */
+/** The marks every bar offers: bold, italic, underline, strike, code and highlight. */
 export const Marks = ({
   editor,
   state,
@@ -120,6 +108,12 @@ export const Marks = ({
         label={t`Italic`}
         onPress={runOn(editor, (chain) => chain.toggleItalic())}
         pressed={state.italic}
+      />
+      <Mark
+        icon={UnderlineIcon}
+        label={t`Underline`}
+        onPress={runOn(editor, (chain) => chain.toggleUnderline())}
+        pressed={state.underline}
       />
       <Mark
         icon={StrikethroughIcon}
@@ -214,12 +208,13 @@ export const LinkMark = ({
   );
 };
 
-const Divider = () => (
+/** A hairline between a bar's groups. */
+export const Divider = () => (
   <span aria-hidden="true" {...stylex.props(editorStyles.divider)} />
 );
 
 /** The block's kind: Text, or a heading of its level. */
-const BlockKind = ({
+export const BlockKind = ({
   editor,
   heading,
 }: {
@@ -263,103 +258,5 @@ const BlockKind = ({
         ))}
       </DropdownMenuContent>
     </DropdownMenu>
-  );
-};
-
-/** The sticky format bar over the document (see the file's head). */
-export const Toolbar = ({ editor }: { editor: Editor }) => {
-  const { t } = useLingui();
-  const state = useEditorState({ editor, selector: readFormat });
-  const [linking, setLinking] = useState(false);
-  return (
-    <div
-      aria-label={t`Formatting`}
-      data-slot="document-editor-toolbar"
-      onMouseDown={keepSelection}
-      role="toolbar"
-      tabIndex={-1}
-      {...stylex.props(editorStyles.toolbar)}
-    >
-      <Button
-        aria-label={t`Undo`}
-        onClick={runOn(editor, (chain) => chain.undo())}
-        size="icon-xs"
-        variant="ghost"
-      >
-        <Icon icon={UndoIcon} />
-      </Button>
-      <Button
-        aria-label={t`Redo`}
-        onClick={runOn(editor, (chain) => chain.redo())}
-        size="icon-xs"
-        variant="ghost"
-      >
-        <Icon icon={RedoIcon} />
-      </Button>
-      <Divider />
-      <BlockKind editor={editor} heading={state.heading} />
-      <Divider />
-      <Mark
-        icon={ListIcon}
-        label={t`Bulleted list`}
-        onPress={runOn(editor, (chain) => chain.toggleBulletList())}
-        pressed={state.bullets}
-      />
-      <Mark
-        icon={NumberedListIcon}
-        label={t`Numbered list`}
-        onPress={runOn(editor, (chain) => chain.toggleOrderedList())}
-        pressed={state.numbers}
-      />
-      <Mark
-        icon={ListChecksIcon}
-        label={t`Checklist`}
-        onPress={runOn(editor, (chain) => chain.toggleTaskList())}
-        pressed={state.tasks}
-      />
-      <Divider />
-      <Marks editor={editor} state={state} />
-      {linking ? (
-        <LinkField
-          onDone={(href) => {
-            setLinking(false);
-            putLink(editor, href);
-          }}
-        />
-      ) : (
-        <LinkMark
-          active={state.link}
-          editor={editor}
-          onAsk={() => {
-            setLinking(true);
-          }}
-        />
-      )}
-      <Divider />
-      <Mark
-        icon={QuoteIcon}
-        label={t`Quote`}
-        onPress={runOn(editor, (chain) => chain.toggleBlockquote())}
-        pressed={state.quote}
-      />
-      <Button
-        aria-label={t`Insert a table`}
-        onClick={runOn(editor, (chain) =>
-          chain.insertTable({ rows: 3, cols: 3, withHeaderRow: true })
-        )}
-        size="icon-xs"
-        variant="ghost"
-      >
-        <Icon icon={TableIcon} />
-      </Button>
-      <Button
-        aria-label={t`Insert a divider`}
-        onClick={runOn(editor, (chain) => chain.setHorizontalRule())}
-        size="icon-xs"
-        variant="ghost"
-      >
-        <Icon icon={MinusIcon} />
-      </Button>
-    </div>
   );
 };

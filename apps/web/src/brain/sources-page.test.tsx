@@ -19,7 +19,7 @@ import type {
 } from "@grasp-os/shared/brain-sources";
 import { brainImageTypes } from "@grasp-os/shared/brain-sources";
 import { uploadMaxBytes, uploadTypes } from "@grasp-os/shared/uploads";
-import { SidebarProvider } from "@grasp-os/ui/components/sidebar";
+import { SidebarProvider, useSidebar } from "@grasp-os/ui/components/sidebar";
 import { durations } from "@grasp-os/ui/lib/tokens.values";
 import { i18n } from "@lingui/core";
 import { I18nProvider } from "@lingui/react";
@@ -48,6 +48,9 @@ import {
 
 import { formatDate, formatDateTime } from "../format.ts";
 import { clearBinaryCache } from "../frame/artifact-viewer/binary-cache.ts";
+import { exportMarkdownToDocx } from "../frame/artifact-viewer/export-docx.ts";
+import { WorkspaceTabsProvider } from "../frame/artifact-viewer/workspace-tabs.ts";
+import { useArtifactOpen } from "./artifact-open.ts";
 import { SourcesPage } from "./sources-page.tsx";
 import { searchOf, sourcesSearchOf, viewOf } from "./sources-view.ts";
 
@@ -107,10 +110,17 @@ const texts: Record<string, string> = {
   "u-sheet@1": "Item,Cost\nDesk,120\nChair,80",
   "u-pdf@1": "Contract\nThe lease runs five years.",
   "u-pic@1": "A chart of the year's revenue",
+  "u-word@1": "company-policy.docx\nLeave\nEveryone takes 25 days.",
 };
 
 /** The files core keeps as they came, by `<id>@<version>`. */
 const originals: Record<string, BrainOriginalFile> = {
+  "u-word@1": {
+    url: "/api/brain/uploads/u-word/1",
+    fileName: "company-policy.docx",
+    mediaType: uploadTypes.docx,
+    bytes: 4096,
+  },
   "u-pdf@1": {
     url: "/api/brain/uploads/u-pdf/1",
     fileName: "Contract.pdf",
@@ -266,6 +276,22 @@ const MemoriesStandIn = () => {
 /** A refusal core meant, with its code, as core sends one (no code: core out of reach). */
 const refusedBy = (message: string): Error =>
   Object.assign(new Error(message), { code: "auth.forbidden" });
+
+/** Whether the App shell's sidebar is folded, as its own state says. */
+const SidebarState = () => (
+  <output data-slot="sidebar-state">{useSidebar().state}</output>
+);
+
+/** The App shell's sidebar, as its state says: `expanded` or `collapsed`. */
+const sidebarShown = () =>
+  document.querySelector('[data-slot="sidebar-state"]')?.textContent;
+
+/** The Brain's layout: the files open kept as tabs, the sidebar folded while one is. */
+const BrainShell = () => (
+  <WorkspaceTabsProvider full={useArtifactOpen()}>
+    <Outlet />
+  </WorkspaceTabsProvider>
+);
 
 /** Shows the page on a faked core, answering as `faked` says. */
 const shown = async ({
@@ -462,6 +488,15 @@ const shown = async ({
       if (uploadRefusal !== undefined) {
         throw refusedBy(uploadRefusal);
       }
+      // A Word file the person uploaded is theirs to write too.
+      if (uploadId === "u-word") {
+        return {
+          source: { producer: "upload" as const, id: "u-word" },
+          readers: { kind: "me" as const },
+          mayAddVersion: true,
+          deletes: "erase" as const,
+        };
+      }
       return uploadId === handbook.id
         ? {
             source: handbook,
@@ -523,7 +558,7 @@ const shown = async ({
       action: (session: { brainSources: typeof brainSources }) => Promise<T>
     ): Promise<T> => await action({ brainSources }),
   };
-  const rootRoute = createRootRoute({ component: Outlet });
+  const rootRoute = createRootRoute({ component: BrainShell });
   // The page as its route shows it: what it shows in the address.
   const Page = () => {
     const navigate = useNavigate();
@@ -570,6 +605,7 @@ const shown = async ({
       <I18nProvider i18n={i18n}>
         {/* The App shell's, which the workspace's bar holds the sidebar's button of. */}
         <SidebarProvider>
+          <SidebarState />
           <RouterProvider router={router} />
         </SidebarProvider>
       </I18nProvider>
@@ -1303,6 +1339,57 @@ describe(SourcesPage, () => {
     }).toStrictEqual({ opened: true, closed: "", listed: true });
   });
 
+  it("keeps each file opened as a tab, the sidebar folded while one is open: Back keeps them, a tab chosen opens its file, and closing the last leads to the shelf, the sidebar back", async () => {
+    const { router } = await shown();
+    const before = sidebarShown();
+    await press("Handbook");
+    const folded = sidebarShown();
+    await click(labelled("Back to sources"));
+    await press("Board minutes");
+    const tabNames = () =>
+      [
+        ...document.querySelectorAll<HTMLElement>(
+          `${WORKSPACE} [data-slot="artifact-workspace-tab"]`
+        ),
+      ].map((each) => ({
+        name: each.querySelector("button")?.textContent,
+        shown: each.dataset.shown === "true",
+      }));
+    const both = tabNames();
+    await click(
+      document.querySelector<HTMLElement>(
+        `${WORKSPACE} [data-slot="artifact-workspace-tab"]:not([data-shown]) button`
+      )
+    );
+    const backTo = panel().includes("Invoices are paid on Fridays.");
+    await click(labelled("Close Handbook"));
+    const left = tabNames();
+    await click(labelled("Close Board minutes"));
+
+    expect({
+      before,
+      folded,
+      both,
+      backTo,
+      left,
+      shelf: router.state.location.pathname,
+      open: document.querySelector(WORKSPACE) !== null,
+      after: sidebarShown(),
+    }).toStrictEqual({
+      before: "expanded",
+      folded: "collapsed",
+      both: [
+        { name: "Handbook", shown: false },
+        { name: "Board minutes", shown: true },
+      ],
+      backTo: true,
+      left: [{ name: "Board minutes", shown: true }],
+      shelf: "/brain/sources",
+      open: false,
+      after: "expanded",
+    });
+  });
+
   it("opens a source in the Artifact workspace as the whole page: its mark, title once and version, its raw text, download and details from its menu, its versions and what the Brain learned in its inspector, closed until asked for", async () => {
     const downloads: string[] = [];
     vi.stubGlobal(
@@ -1334,9 +1421,11 @@ describe(SourcesPage, () => {
     const title = workspace?.querySelector<HTMLTextAreaElement>(
       'textarea[aria-label="Title"]'
     )?.value;
-    const crumbs = document.querySelector(
-      `${WORKSPACE} nav[aria-label="Breadcrumb"]`
-    )?.textContent;
+    const tabs = [
+      ...document.querySelectorAll<HTMLElement>(
+        `${WORKSPACE} nav[aria-label="Open files"] [aria-current="page"]`
+      ),
+    ].map((each) => each.textContent);
     const preview = workspace?.querySelector("article")?.textContent ?? "";
     await chooseExport("Download Markdown (.md)");
     await showDetails();
@@ -1365,7 +1454,7 @@ describe(SourcesPage, () => {
       quiet,
       detailsClosed,
       title,
-      crumbs: crumbs?.startsWith("Sources/Handbook"),
+      tabs,
       mark: workspace?.querySelector<HTMLElement>("[data-format]")?.dataset
         .format,
       badge: panel().includes("v2"),
@@ -1382,7 +1471,7 @@ describe(SourcesPage, () => {
       quiet: [],
       detailsClosed: true,
       title: "Handbook",
-      crumbs: true,
+      tabs: ["Handbook"],
       mark: "document",
       badge: true,
       preview: true,
@@ -1522,6 +1611,60 @@ describe(SourcesPage, () => {
       viewer: { pdf: true, editable: false, writingTools: false },
       read: { pdf: false, text: true, editable: false },
       back: true,
+    });
+  });
+
+  it("opens a Word file core kept as a document written in place, its ribbon under the bar, saved as its next version as a Word file, its own layout a choice away", async () => {
+    const word = await exportMarkdownToDocx(
+      "",
+      "## Leave\n\nEveryone takes **25 days**."
+    );
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: RequestInfo | URL) => {
+        const url = input instanceof Request ? input.url : String(input);
+        await Promise.resolve();
+        return url.startsWith("/api/brain/uploads/u-word/")
+          ? new Response(word, {
+              headers: { "content-type": uploadTypes.docx },
+            })
+          : Response.json({ export: null });
+      })
+    );
+    const { calls } = await shown({
+      alsoListed: [
+        listed({ producer: "upload", id: "u-word" }, "company-policy.docx"),
+      ],
+    });
+    await press("company-policy.docx");
+    await drawn('[contenteditable="true"]');
+    const document_ = document.querySelector(
+      `${WORKSPACE} [contenteditable="true"]`
+    );
+    const opened = {
+      title: labelled("Title")?.textContent,
+      heading: document_?.querySelector("h2")?.textContent,
+      bold: document_?.querySelector("strong")?.textContent,
+      ribbon:
+        document.querySelector(`${WORKSPACE} [data-slot="document-ribbon"]`) !==
+        null,
+    };
+    await typeTitle("Leave policy");
+    await click(workspaceButton("Save"));
+    const saved = calls.filter((call) => call.startsWith("uploadVersion"));
+    // Read again once saved, as core's fake gives the same file back.
+    await drawn('[contenteditable="true"]');
+    await chooseIn("More, company-policy", "Original Word layout");
+    await drawn('[data-viewer="docx"]');
+
+    expect({ opened, saved }).toStrictEqual({
+      opened: {
+        title: "company-policy",
+        heading: "Leave",
+        bold: "25 days",
+        ribbon: true,
+      },
+      saved: ["uploadVersion u-word Leave policy.docx"],
     });
   });
 

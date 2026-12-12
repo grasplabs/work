@@ -2,36 +2,72 @@ import type { DocumentAiApi } from "@grasp-os/shared/document-ai";
 import type { Editor } from "@tiptap/react";
 
 // What a page holds of the document editor it draws (document-editor.tsx)
-// to act on it from its own bar: Check writing, Import, the title's Enter
-// into the body. Made once by the page, as the editor's other holders are
-// (extensions.ts, slash.ts); the editor puts itself in it while drawn.
+// to act on it from its own bar: the ribbon (ribbon.tsx), Ask AI, Check
+// writing, Import, the title's Enter into the body. Made once by the page,
+// as the editor's other holders are (extensions.ts, slash.ts); the editor
+// puts itself in it while drawn, and the ribbon, drawn outside the editor,
+// hears it come and go (`subscribe`).
 //
 //   const [handle] = useState(() => new DocumentEditorHandle());
+//   <DocumentRibbon handle={handle} … />
 //   <DocumentEditor handle={handle} … />
-//   <Button onClick={() => handle.check()}>Check writing</Button>
 
 /** Writing help for the document: `session.documentAi`, or a test's script. */
 export type DocumentAi = DocumentAiApi;
 
-/** What the drawn editor hands its handle: itself, and its check. */
+/** What the drawn editor hands its handle: itself, its check, and its prompt where it has writing help. */
 interface Attached {
   editor: Editor;
   check: () => void;
+  askAi: (() => void) | undefined;
 }
 
 export class DocumentEditorHandle {
   #attached: Attached | null = null;
+  readonly #listeners = new Set<() => void>();
 
   /** Puts the drawn editor in the handle; done by the editor itself. */
   attach(attached: Attached): void {
+    // Told only when what a bar shows changes: the editor, or whether it has writing help.
+    const changed =
+      this.#attached?.editor !== attached.editor ||
+      (this.#attached.askAi === undefined) !== (attached.askAi === undefined);
     this.#attached = attached;
+    if (changed) {
+      this.#tell();
+    }
   }
 
   /** Takes it out as the editor goes; done by the editor itself. */
   detach(editor: Editor): void {
     if (this.#attached?.editor === editor) {
       this.#attached = null;
+      this.#tell();
     }
+  }
+
+  /** Hears the editor come and go, as `useSyncExternalStore` asks; gives what stops it. */
+  readonly subscribe = (listener: () => void): (() => void) => {
+    this.#listeners.add(listener);
+    return () => {
+      this.#listeners.delete(listener);
+    };
+  };
+
+  #tell(): void {
+    for (const listener of this.#listeners) {
+      listener();
+    }
+  }
+
+  /** Whether the drawn editor has writing help: Ask AI is offered. */
+  get canAskAi(): boolean {
+    return this.#attached?.askAi !== undefined;
+  }
+
+  /** Opens Grasp's prompt at the caret, as ⌘J and Space on an empty line do. */
+  askAi(): void {
+    this.#attached?.askAi?.();
   }
 
   /** The editor drawn now, if any. */

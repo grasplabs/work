@@ -94,10 +94,12 @@ import {
 } from "@grasp-os/ui/components/toggle-group";
 import {
   CableIcon,
+  FilePenIcon,
   Icon,
   LinkIcon,
   PlusIcon,
   SearchIcon,
+  SheetIcon,
   TrashIcon,
   UploadIcon,
 } from "@grasp-os/ui/lib/icons";
@@ -1513,8 +1515,11 @@ const SourcePanel = ({
   onChanged,
   onDeleted,
   onClose,
+  newMenu,
 }: {
   source: BrainSourceRef;
+  /** `+` in its bar: the new files the page offers. */
+  newMenu: readonly DropdownMenuMoreItem[];
   /** The version to show: the newest they may read when left out. */
   version: number | undefined;
   /** A version was picked in its list. */
@@ -1708,6 +1713,7 @@ const SourcePanel = ({
         )
       }
       menu={menu}
+      newMenu={newMenu}
       onChoose={onChoose}
       onClose={onClose}
       onDetailsChange={setDetails}
@@ -1717,6 +1723,7 @@ const SourcePanel = ({
       {...(writable ? { save, saveFile } : {})}
       scope={scope}
       shown={shown}
+      tab={{ id: `source:${keyOf(source)}`, kind: "source" }}
       title={title}
       unavailable={aboutOf(versions)}
       versions={listedVersions}
@@ -2705,6 +2712,7 @@ export const SourcesPage = ({
   /** Shows another shelf, or opens or closes a source. */
   onView: (view: SourcesView) => void;
 }) => {
+  const { t } = useLingui();
   const { shelf, team, open: opened, compose } = view;
   // What the address shows now, for an action that finishes later: the
   // person may have opened another source or shelf meanwhile, which stays.
@@ -2768,6 +2776,19 @@ export const SourcesPage = ({
   const startDocument = () => {
     onView({ ...shelfNow(), compose: true });
   };
+  // `+` in an open file's bar: a new document, or files imported.
+  const newMenu: DropdownMenuMoreItem[] = [
+    { label: t`New document`, icon: FilePenIcon, onSelect: startDocument },
+    // Spreadsheets written in Grasp come next: shown, not chosen yet.
+    { label: t`New spreadsheet`, icon: SheetIcon, disabled: true },
+    {
+      label: t`Import file…`,
+      icon: UploadIcon,
+      onSelect: () => {
+        setImporting({ open: true, files: [] });
+      },
+    },
+  ];
   const createDocument = useCreateDocument((source) => {
     relist();
     open(source);
@@ -2871,6 +2892,7 @@ export const SourcesPage = ({
       {compose === true ? (
         <NewSourceDocument
           create={createDocument}
+          newMenu={newMenu}
           onClose={close}
           teams={teams}
         />
@@ -2880,6 +2902,7 @@ export const SourcesPage = ({
           connectedNames={connectedNames}
           key={`${keyOf(opened.source)}#${opening}`}
           listed={kept.find((each) => sameSource(each.source, opened.source))}
+          newMenu={newMenu}
           onChanged={changed}
           onChoose={(version) => {
             open(opened.source, version);

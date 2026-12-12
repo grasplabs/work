@@ -54,12 +54,12 @@ import {
   ArtifactPage,
 } from "../frame/artifact-viewer/renderers.tsx";
 import { SharePopover } from "../frame/artifact-viewer/share-popover.tsx";
-import { WritingTools } from "../frame/artifact-viewer/writing-tools.tsx";
 import { DocumentEditor } from "../frame/document-editor/document-editor.tsx";
 import { useDocumentImport } from "../frame/document-editor/document-import.tsx";
 import { DocumentTitle } from "../frame/document-editor/document-title.tsx";
 import { DocumentEditorHandle } from "../frame/document-editor/editor-handle.ts";
 import type { DocumentAi } from "../frame/document-editor/editor-handle.ts";
+import { DocumentRibbon } from "../frame/document-editor/ribbon.tsx";
 import { useDocumentAi } from "../frame/document-editor/use-document-ai.ts";
 import {
   isSkillName,
@@ -694,15 +694,15 @@ const Writer = ({
   on,
   ai,
   handle,
-  toolbar,
+  fullWidth,
 }: {
   composer: Composer;
   busy: boolean;
   on: SkillActions;
   ai: DocumentAi;
   handle: DocumentEditorHandle;
-  /** Whether the format bar shows (`Aa`). */
-  toolbar: boolean;
+  /** The column runs the canvas's whole width (the ribbon's Full width). */
+  fullWidth: boolean;
 }) => {
   const { t } = useLingui();
   const when = useId();
@@ -731,7 +731,7 @@ const Writer = ({
     );
   }
   return (
-    <ArtifactPage>
+    <ArtifactPage fullWidth={fullWidth}>
       <div {...stylex.props(styles.lead)}>
         <DocumentTitle
           ariaLabel={t`Skill name`}
@@ -782,7 +782,6 @@ const Writer = ({
             change({ body });
           }}
           placeholder={t`Write the steps. Type / for headings, lists, tables and more.`}
-          showToolbar={toolbar}
           value={composer.body}
         />
       )}
@@ -1425,14 +1424,14 @@ const Canvas = ({
   on,
   ai,
   handle,
-  toolbar,
+  fullWidth,
 }: {
   view: SkillView;
   busy: boolean;
   on: SkillActions;
   ai: DocumentAi;
   handle: DocumentEditorHandle;
-  toolbar: boolean;
+  fullWidth: boolean;
 }) => {
   const { t } = useLingui();
   if (view.kind === "loading") {
@@ -1468,9 +1467,9 @@ const Canvas = ({
       ai={ai}
       busy={busy}
       composer={view.composer}
+      fullWidth={fullWidth}
       handle={handle}
       on={on}
-      toolbar={toolbar}
     />
   );
 };
@@ -1488,8 +1487,14 @@ export const SkillArtifact = ({
   failed,
   on,
   onClose,
+  tab,
+  newMenu,
 }: {
   view: SkillView;
+  /** Its tab among the files open. */
+  tab: { id: string; kind: "skill" };
+  /** `+`: the new skill the page offers. */
+  newMenu: readonly DropdownMenuMoreItem[];
   admin: boolean;
   teams: readonly SkillTeam[];
   shares: readonly OwnSkillShare[];
@@ -1503,7 +1508,7 @@ export const SkillArtifact = ({
   const ai = useDocumentAi();
   // oxlint-disable-next-line react/hook-use-state -- made once, never replaced
   const [handle] = useState(() => new DocumentEditorHandle());
-  const [toolbar, setToolbar] = useState(false);
+  const [fullWidth, setFullWidth] = useState(false);
   const [details, setDetails] = useState(false);
   const [confirming, setConfirming] = useState<Confirming>();
   const imports = useDocumentImport(handle);
@@ -1574,8 +1579,17 @@ export const SkillArtifact = ({
             i18n,
           }),
         ]}
+        newMenu={newMenu}
+        ribbon={
+          writing ? (
+            <DocumentRibbon
+              fullWidth={fullWidth}
+              handle={handle}
+              onFullWidthChange={setFullWidth}
+            />
+          ) : undefined
+        }
         searchable
-        sectionLabel={t`Skills`}
         share={
           known ? (
             <ShareSkill
@@ -1588,18 +1602,8 @@ export const SkillArtifact = ({
           ) : undefined
         }
         surface="document"
+        tab={tab}
         title={title}
-        tools={
-          writing ? (
-            <WritingTools
-              onCheck={() => {
-                handle.check();
-              }}
-              onToolbarChange={setToolbar}
-              toolbar={toolbar}
-            />
-          ) : undefined
-        }
       >
         {imports.picker}
         {failed === undefined ? null : (
@@ -1610,9 +1614,9 @@ export const SkillArtifact = ({
         <Canvas
           ai={ai}
           busy={busy}
+          fullWidth={fullWidth}
           handle={handle}
           on={on}
-          toolbar={toolbar}
           view={view}
         />
       </ArtifactWorkspace>

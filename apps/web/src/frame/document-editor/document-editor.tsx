@@ -23,7 +23,6 @@ import { markdownOf } from "./markdown.ts";
 import { SlashMenu, useKindWords } from "./slash-menu.tsx";
 import { SlashHolder } from "./slash.ts";
 import { editorStyles } from "./styles.ts";
-import { Toolbar } from "./toolbar.tsx";
 
 // The document editor: one flowing document written in place and kept as
 // Markdown, on Tiptap (extensions.ts), after Damsko's DocumentEditor
@@ -33,8 +32,9 @@ import { Toolbar } from "./toolbar.tsx";
 // Markdown pasted in, `/` for the kinds of block (slash-menu.tsx), a
 // bubble over a selection (bubble-bar.tsx), a handle in the gutter to add
 // or move a block (block-handle.tsx) and the outline's ticks on the right
-// edge (floating-outline.tsx); the format bar (toolbar.tsx) only when the
-// page asks for it (`showToolbar`). With writing help (`ai`), Grasp writes
+// edge (floating-outline.tsx). Its format bar is the page's own ribbon
+// (ribbon.tsx), docked under the page's bar, which acts on it through the
+// `handle`. With writing help (`ai`), Grasp writes
 // and rewrites in place (⌘J, Space on an empty line, `/ai`, Ask AI: the
 // prompt, ai-command.tsx; its diff, ai-diff.tsx) and checks the writing
 // (⇧⌘K: ai-checker.tsx). Read only, it is the same page without the bars.
@@ -52,7 +52,7 @@ export interface DocumentEditorProps {
   /** Runs with the whole document as Markdown after each change. */
   onValueChange?: (markdown: string) => void;
   /**
-   * Whether it may be written: the format bar, the bubble and `/` only then.
+   * Whether it may be written: the bubble, the handle and `/` only then.
    * @default true
    */
   editable?: boolean;
@@ -65,11 +65,6 @@ export interface DocumentEditorProps {
   placeholder?: string;
   /** Its name, said to a screen reader ("Instructions"). */
   ariaLabel: string;
-  /**
-   * The format bar over the document, as the page's `Aa` asks for it.
-   * @default false
-   */
-  showToolbar?: boolean;
   /** Writing help: Grasp writes, rewrites and checks in place. None, none of it. */
   ai?: DocumentAi | undefined;
   /** The document's title, as the writing help is told it; its `ariaLabel` when left out. */
@@ -281,7 +276,6 @@ export const DocumentEditor = ({
   rewriting = false,
   placeholder,
   ariaLabel,
-  showToolbar = false,
   ai,
   documentTitle,
   handle,
@@ -375,7 +369,11 @@ export const DocumentEditor = ({
   // The page acts on the editor through its handle while it is drawn.
   useEffect(() => {
     if (editor !== null && handle !== undefined) {
-      handle.attach({ editor, check: checker.handleRun });
+      handle.attach({
+        editor,
+        check: checker.handleRun,
+        askAi: helped === undefined ? undefined : writer.handleOpen,
+      });
     }
   });
   useEffect(() => {
@@ -414,9 +412,6 @@ export const DocumentEditor = ({
       ref={frame}
       {...stylex.props(editorStyles.frame)}
     >
-      {editor !== null && writable && showToolbar ? (
-        <Toolbar editor={editor} />
-      ) : null}
       <Status onUndo={undo} rewriting={rewriting} undoable={undoable} />
       <EditorContent editor={editor} />
       {editor === null ? null : <FloatingOutline editor={editor} />}

@@ -670,15 +670,12 @@ describe("the skills page", () => {
     });
   });
 
-  it("closes the workspace onto the library with Back, Skills and Escape, its tab kept", async () => {
+  it("closes the workspace onto the library with Back and Escape, its tab kept", async () => {
     await shown({ admin: false });
     await tab("Mine");
     await press(card("Plan a trip"));
     await back();
     const afterBack = workspace();
-    await press(card("Plan a trip"));
-    await press(buttons("Skills", workspace() ?? document)[0]);
-    const afterClose = workspace();
     await press(card("Plan a trip"));
     await act(async () => {
       workspace()?.dispatchEvent(
@@ -689,12 +686,10 @@ describe("the skills page", () => {
     await settle();
     expect({
       afterBack,
-      afterClose,
       afterEscape: workspace(),
       tab: chosenTab()?.textContent,
     }).toStrictEqual({
       afterBack: null,
-      afterClose: null,
       afterEscape: null,
       tab: "Mine",
     });

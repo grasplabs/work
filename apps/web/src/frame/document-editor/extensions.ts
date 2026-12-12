@@ -31,7 +31,8 @@ import { editorStyles } from "./styles.ts";
 // What the document editor (document-editor.tsx) writes with, and how it
 // reads and writes Markdown (@tiptap/markdown), after Damsko's own editor
 // (grasplabs/ui, document-editor/extensions.ts): StarterKit's headings 1
-// to 3, lists, quote, code, rule, bold, italic, strike and links; a
+// to 3, lists, quote, code, rule, bold, italic, underline (`<u>…</u>`),
+// strike and links; a
 // checklist (`- [ ]`), highlight (`==…==`), GitHub's tables, a callout
 // written as GitHub's alert (`> [!NOTE]`) and a collapsible section
 // written as GitHub's `<details>`, opened by `>>> `. Each node wears the
@@ -309,7 +310,6 @@ export const editorExtensions = ({
   check,
 }: EditorHolders): AnyExtension[] => [
   StarterKit.configure({
-    underline: false,
     heading: {
       levels: [1, 2, 3],
       HTMLAttributes: { class: classOf(editorStyles.heading) },

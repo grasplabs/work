@@ -22,6 +22,7 @@ import { NoteReveal } from "../brain/note-reveal.tsx";
 import { readBrain } from "../brain/read-brain.ts";
 import { useChatBarShown } from "../chat/global-chat.tsx";
 import { useShownPage } from "../current-page.ts";
+import { WorkspaceTabsProvider } from "../frame/artifact-viewer/workspace-tabs.ts";
 import { PageNotLoaded } from "../frame/page-states.tsx";
 import { SiteHeader } from "../frame/site-header.tsx";
 import type { Crumb } from "../frame/site-header.tsx";
@@ -159,11 +160,12 @@ const BrainLayout = () => {
     crumbs = [{ label: brainLabel, to: "/brain" }, { label: t`Interviews` }];
   }
   // While a file is open, the workspace is the page from edge to edge, its
-  // bar the card's top row; Grasp's chat stays beside it. The page stays
-  // where it is in the tree either way, so closing the file finds it as it
-  // was left.
+  // bar the card's top row, the app's sidebar folded away; Grasp's chat
+  // stays beside it. The files open stay as tabs while the Brain is, from
+  // Sources to Skills and back (workspace-tabs.ts). The page stays where it
+  // is in the tree either way, so closing the file finds it as it was left.
   return (
-    <>
+    <WorkspaceTabsProvider full={artifactOpen}>
       {artifactOpen ? null : (
         <SiteHeader
           actions={
@@ -187,7 +189,7 @@ const BrainLayout = () => {
           {artifactOpen ? null : <NoteReveal />}
         </div>
       </div>
-    </>
+    </WorkspaceTabsProvider>
   );
 };
 

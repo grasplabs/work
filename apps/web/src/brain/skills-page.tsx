@@ -24,6 +24,7 @@ import { Text } from "@grasp-os/ui/components/text";
 import {
   EyeIcon,
   CheckIcon,
+  FilePenIcon,
   Icon,
   PlusIcon,
   SearchIcon,
@@ -660,6 +661,10 @@ const Library = ({
 /** What is open over the library: a skill of it by its key, or a new skill being written. */
 export type SkillOpen = { kind: "skill"; key: string } | { kind: "new" };
 
+/** What is open, as its tab among the files open in the workspace. */
+const tabIdOf = (opened: SkillOpen): string =>
+  opened.kind === "new" ? "skill:new" : `skill:${opened.key}`;
+
 /** The editor's fields for the person's own `skill`: from its text once read; held while it is read. */
 const composerFromText = (
   skill: ListedSkill,
@@ -1054,9 +1059,20 @@ export const SkillsPage = ({
           admin={admin}
           busy={busy}
           failed={failed}
+          newMenu={[
+            {
+              label: t`New skill`,
+              icon: FilePenIcon,
+              onSelect: () => {
+                setDraft(undefined);
+                show({ kind: "new" });
+              },
+            },
+          ]}
           on={on}
           onClose={close}
           shares={data?.shares ?? []}
+          tab={{ id: tabIdOf(opened), kind: "skill" }}
           teams={data?.teams ?? []}
           view={view}
         />

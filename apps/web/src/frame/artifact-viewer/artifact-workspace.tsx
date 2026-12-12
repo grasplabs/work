@@ -1,6 +1,12 @@
 import { appShellVars } from "@grasp-os/ui/blocks/app-shell-01/app-shell-01.stylex";
 import { Button } from "@grasp-os/ui/components/button";
-import { DropdownMenuMore } from "@grasp-os/ui/components/dropdown-menu";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuMore,
+  DropdownMenuTrigger,
+} from "@grasp-os/ui/components/dropdown-menu";
 import type { DropdownMenuMoreItem } from "@grasp-os/ui/components/dropdown-menu";
 import { Input } from "@grasp-os/ui/components/input";
 import { SidebarTrigger } from "@grasp-os/ui/components/sidebar";
@@ -12,6 +18,7 @@ import {
 import {
   ArrowLeftIcon,
   ChevronDownIcon,
+  PlusIcon,
   ChevronUpIcon,
   ScanIcon,
   Icon,
@@ -24,42 +31,52 @@ import {
 } from "@grasp-os/ui/lib/icons";
 import {
   colors,
+  duration,
   font,
   media,
+  radius,
   size as sizes,
   space,
 } from "@grasp-os/ui/lib/tokens.stylex";
 import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
-import { useEffect, useRef, useState } from "react";
+import { Fragment, useEffect, useRef, useState } from "react";
 import type { KeyboardEvent, ReactNode, RefObject } from "react";
 
 import { formatPercent } from "../../format.ts";
 import { highlights, matchesIn, zoomStep } from "./find.ts";
 import type { Zoom } from "./find.ts";
 import type { ArtifactHeading } from "./format.ts";
+import { workspaceTabMarker } from "./workspace-tab.stylex.ts";
+import { useWorkspaceTab, useWorkspaceTabs } from "./workspace-tabs.ts";
+import type { WorkspaceTabKind } from "./workspace-tabs.ts";
 
-// A file open as the whole page, the Artifact workspace: what Brain ›
+// A file open as the whole window, the Artifact workspace: what Brain ›
 // Sources, Skills and Memories open a document, a skill or a memory in,
-// from edge to edge of the App shell's card, as #2503's Artifact viewer
-// stands in its shell (`grasplabs/ui`, artifact-viewer). One quiet bar,
-// the page's own: Back and an editorial breadcrumb (the section it was
-// opened from, then the file's mark, name and a quiet badge); at its
-// end, the views it has, the outline, the page's own one or two actions
-// (whether it is saved, and Save while it has changes), its writing tools
-// (`Aa` and Check writing, on a document written in place), Export ▾
+// from edge to edge of the App shell's card, the app's sidebar folded away
+// while it is (workspace-tabs.ts), as #2503's Artifact viewer stands in its
+// shell (`grasplabs/ui`, artifact-viewer). One quiet bar of the shell's
+// height, the page's own: the sidebar's button where the sidebar is folded
+// away, Back (to the shelf the file came from, its tabs kept), then the
+// files open as tabs (workspace-tabs.ts), each its mark and its name, the
+// one shown a calm pill, a × on the others as the pointer is over them, a
+// hairline between them; and `+` for a new file where the page offers one
+// (New document, Import file…). At its end, the views it has, the outline,
+// the page's own one or two actions (Save while it has changes), Export ▾
 // (export-menu.tsx), Share (share-popover.tsx), and one "…" holding the
-// rest: what may be done to the file, and Details (the inspector).
-// Every icon button is the bar's smallest (`icon-xs`). Find is the ⌘F
-// key, a button only where a page asks for it; zoom only where a page asks (a PDF, slides, a wide
+// rest: what may be done to the file, and Details (the inspector). Every
+// icon button is the bar's smallest (`icon-xs`). Under the bar, docked
+// flush, the page's ribbon while its document is written in place
+// (document-editor/ribbon.tsx). Find is the ⌘F key, a button only where a
+// page asks for it; zoom only where a page asks (a PDF, slides, a wide
 // table). It keeps the room the shell lays over the card's top corners:
-// the sidebar's button where the sidebar is folded away, the chat's at
-// the end. Under it, what the page draws (renderers.tsx, or a page's own
-// editor): a `document` is paper from edge to edge, its column centred;
-// a `canvas` is the muted ground fixed-size pages stand on. The outline
-// opens on its left and the inspector on its right, each only while
-// open. Find marks its matches with the browser's highlights. Narrow, the
-// zoom folds into the "…" too (container queries on its own width).
+// the chat's button at the end. Under it, what the page draws
+// (renderers.tsx, or a page's own editor): a `document` is paper from edge
+// to edge, its column centred; a `canvas` is the muted ground fixed-size
+// pages stand on; a viewer of its own fills it edge to edge. The outline
+// opens on its left and the inspector on its right, each only while open.
+// Find marks its matches with the browser's highlights. Narrow, the zoom
+// folds into the "…" too (container queries on its own width).
 
 /** Narrower than this, the quiet controls fold into the menu and the side panes lie over the canvas. */
 const NARROW = "@container artifact-workspace (width < 48rem)";
@@ -103,6 +120,8 @@ const styles = stylex.create({
       [media.forcedColors]: "CanvasText",
     },
   },
+  // The bar, and the ribbon docked flush under it.
+  head: { display: "flex", flexDirection: "column", minWidth: 0 },
   // The sidebar's button, as the App shell's bar shows it: on a narrow
   // window, or while the sidebar is folded away.
   trigger: {
@@ -139,20 +158,92 @@ const styles = stylex.create({
     gap: space["1"],
     flexShrink: 0,
   },
-  // The breadcrumb: the section, a quiet slash, then the file.
-  crumbs: {
+  // The files open, as tabs: they scroll sideways where there are many.
+  tabs: {
+    display: "flex",
+    alignItems: "center",
+    gap: space["1"],
+    minWidth: 0,
+    flexShrink: 1,
+    overflowX: "auto",
+    overflowY: "hidden",
+    scrollbarWidth: "none",
+  },
+  // One tab: its name and mark, then its × (shown as the pointer is over it).
+  tab: {
+    display: "flex",
+    alignItems: "center",
+    flexShrink: 0,
+    maxWidth: "15rem",
+    minWidth: 0,
+    height: sizes.controlSm,
+    paddingInlineEnd: space["1"],
+    borderRadius: radius.md,
+    cornerShape: radius.shape,
+    backgroundColor: {
+      default: "transparent",
+      ":hover": colors.accent,
+    },
+    transitionProperty: "background-color",
+    transitionDuration: duration.mark,
+    transitionTimingFunction: duration.ease,
+  },
+  // The tab shown: a calm pill.
+  tabShown: {
+    backgroundColor: {
+      default: colors.muted,
+      ":hover": colors.muted,
+      [media.forcedColors]: "Highlight",
+    },
+  },
+  tabButton: {
     display: "flex",
     alignItems: "center",
     gap: space["2"],
     minWidth: 0,
-  },
-  slash: {
-    flexShrink: 0,
+    height: "100%",
+    paddingInlineStart: space["2"],
+    paddingInlineEnd: space["1"],
+    margin: 0,
+    borderWidth: 0,
+    borderRadius: radius.md,
+    cornerShape: radius.shape,
+    backgroundColor: "transparent",
+    cursor: "pointer",
     fontFamily: font.sans,
     fontSize: font.textSm,
     lineHeight: font.textSmLine,
-    color: colors.subtleForeground,
-    userSelect: "none",
+    color: colors.mutedForeground,
+    outline: {
+      default: "none",
+      ":focus-visible": `2px solid ${colors.ring}`,
+    },
+    outlineOffset: "-2px",
+  },
+  tabButtonShown: { color: colors.foreground, fontWeight: font.weightMedium },
+  // The × of a tab not shown waits for the pointer, or focus.
+  tabClose: {
+    display: "flex",
+    flexShrink: 0,
+    opacity: {
+      default: 1,
+      [media.hover]: {
+        default: 0,
+        [stylex.when.ancestor(":hover", workspaceTabMarker)]: 1,
+        ":focus-within": 1,
+      },
+    },
+    transitionProperty: "opacity",
+    transitionDuration: duration.mark,
+    transitionTimingFunction: duration.ease,
+  },
+  tabCloseShown: { opacity: 1 },
+  // A whisper between two tabs, neither shown.
+  whisper: {
+    flexShrink: 0,
+    width: sizes.hairline,
+    height: space["4"],
+    backgroundColor: colors.border,
   },
   mark: { display: "flex", flexShrink: 0, alignItems: "center" },
   name: {
@@ -160,11 +251,6 @@ const styles = stylex.create({
     overflow: "hidden",
     textOverflow: "ellipsis",
     whiteSpace: "nowrap",
-    fontFamily: font.sans,
-    fontSize: font.textSm,
-    lineHeight: font.textSmLine,
-    fontWeight: font.weightMedium,
-    color: colors.foreground,
   },
   badge: { display: "flex", flexShrink: 0 },
   rule: {
@@ -326,19 +412,24 @@ export interface ArtifactInspector {
 
 /** Every prop an ArtifactWorkspace takes. */
 export interface ArtifactWorkspaceProps {
-  /** The file's name, in the breadcrumb and as the workspace's name. */
+  /** The file's name, on its tab and as the workspace's name. */
   title: string;
   /** Its mark, before its name (a source's format, a skill's tile). */
   icon?: ReactNode;
-  /** A quiet pill after its name ("v2", "Draft", "Only you"). */
+  /** A quiet pill after its tabs ("v2", "Draft", "Only you"). */
   badge?: ReactNode;
-  /** The section it was opened from, first in the breadcrumb ("Skills"): a way back. */
-  sectionLabel?: string;
+  /**
+   * Which file it is, for its tab among the files open (workspace-tabs.ts):
+   * one tab per `id`. Left out, it shows as its one tab.
+   */
+  tab?: { id: string; kind: WorkspaceTabKind };
+  /** `+` in the bar: the new files the page offers (New document, Import file…). */
+  newMenu?: readonly DropdownMenuMoreItem[];
   /** The "…": what may be done to the file, before Details. */
   overflowMenu?: readonly DropdownMenuMoreItem[];
   /** Back's name: where it leads ("Back to sources"). */
   backLabel: string;
-  /** Back, the section, and Escape outside a field: the workspace closes. */
+  /** Back, and Escape outside a field: the workspace closes onto its shelf, its tabs kept. */
   onClose: () => void;
   /**
    * `document`: paper from edge to edge, for prose, notes and skills.
@@ -368,8 +459,8 @@ export interface ArtifactWorkspaceProps {
   viewer?: boolean;
   /** The page's own one or two actions, at the bar's end (Saved, Save, Try in chat). */
   actions?: ReactNode;
-  /** The document's writing tools after them (`Aa`, Check writing). */
-  tools?: ReactNode;
+  /** Docked flush under the bar: the document's ribbon while it is written in place. */
+  ribbon?: ReactNode;
   /** Export ▾ (export-menu.tsx). */
   exportMenu?: ReactNode;
   /** Share (share-popover.tsx). */
@@ -529,21 +620,174 @@ const Outline = ({
   );
 };
 
-/** Where the file is: Back, the section it came from, then its mark, name and badge. */
-const Breadcrumb = ({
+/** The file this workspace shows, as its own tab. */
+interface OwnTab {
+  id: string;
+  title: string;
+  icon?: ReactNode;
+}
+
+/** One tab: its mark and name, which go to it; its × where tabs are kept. */
+const TabItem = ({
+  tab,
+  shown,
+  onGo,
+  onClose,
+}: {
+  tab: OwnTab;
+  shown: boolean;
+  onGo: () => void;
+  /** Closes it: none where tabs aren't kept. */
+  onClose: (() => void) | undefined;
+}) => {
+  const { t } = useLingui();
+  const { title } = tab;
+  return (
+    // A middle click closes it, as a browser's tab.
+    <span
+      data-shown={shown || undefined}
+      data-slot="artifact-workspace-tab"
+      onAuxClick={(event) => {
+        if (event.button === 1 && onClose !== undefined) {
+          event.preventDefault();
+          onClose();
+        }
+      }}
+      {...stylex.props(
+        styles.tab,
+        shown && styles.tabShown,
+        workspaceTabMarker
+      )}
+    >
+      <button
+        aria-current={shown ? "page" : undefined}
+        onClick={onGo}
+        title={title}
+        type="button"
+        {...stylex.props(styles.tabButton, shown && styles.tabButtonShown)}
+      >
+        {tab.icon === undefined ? null : (
+          <span {...stylex.props(styles.mark)}>{tab.icon}</span>
+        )}
+        <span {...stylex.props(styles.name)}>{title}</span>
+      </button>
+      {onClose === undefined ? null : (
+        <span {...stylex.props(styles.tabClose, shown && styles.tabCloseShown)}>
+          <Button
+            aria-label={t`Close ${title}`}
+            onClick={onClose}
+            size="icon-xs"
+            variant="ghost"
+          >
+            <Icon icon={XIcon} />
+          </Button>
+        </span>
+      )}
+    </span>
+  );
+};
+
+/**
+ * The files open, as tabs (workspace-tabs.ts): this workspace's own the one
+ * shown, and the others kept open beside it; its own alone where no tabs
+ * are kept.
+ */
+const TabStrip = ({ own }: { own: OwnTab }) => {
+  const { t } = useLingui();
+  const tabs = useWorkspaceTabs();
+  const kept: readonly OwnTab[] = tabs?.tabs ?? [];
+  // Its own, drawn as it is now, in its place, or at the end until it is kept.
+  const shown = kept.some((each) => each.id === own.id)
+    ? kept.map((each) => (each.id === own.id ? own : each))
+    : [...kept, own];
+  return (
+    <nav aria-label={t`Open files`} {...stylex.props(styles.tabs)}>
+      {shown.map((tab, index) => {
+        const isOwn = tab.id === own.id;
+        const before = shown[index - 1];
+        const whisper = before !== undefined && !isOwn && before.id !== own.id;
+        return (
+          <Fragment key={tab.id}>
+            {whisper ? (
+              <span aria-hidden="true" {...stylex.props(styles.whisper)} />
+            ) : null}
+            <TabItem
+              onClose={
+                tabs === null
+                  ? undefined
+                  : () => {
+                      tabs.close(tab.id);
+                    }
+              }
+              onGo={() => {
+                tabs?.activate(tab.id);
+              }}
+              shown={isOwn}
+              tab={tab}
+            />
+          </Fragment>
+        );
+      })}
+    </nav>
+  );
+};
+
+/** `+`: the new files the page offers, where it offers any. */
+const NewMenu = ({
+  items,
+}: {
+  items: readonly DropdownMenuMoreItem[] | undefined;
+}) => {
+  const { t } = useLingui();
+  if (items === undefined || items.length === 0) {
+    return null;
+  }
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger asChild>
+        <Button aria-label={t`New`} size="icon-xs" variant="ghost">
+          <Icon icon={PlusIcon} />
+        </Button>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="start">
+        {items.map((item) => (
+          <DropdownMenuItem
+            disabled={item.disabled}
+            icon={item.icon}
+            key={item.label}
+            onSelect={() => {
+              item.onSelect?.();
+            }}
+          >
+            {item.label}
+          </DropdownMenuItem>
+        ))}
+      </DropdownMenuContent>
+    </DropdownMenu>
+  );
+};
+
+/**
+ * The bar's start: the sidebar's button where it is folded away, Back,
+ * the files open as tabs (this workspace's own kept among them), `+`, and
+ * the file's badge.
+ */
+const BarStart = ({
   title,
   icon,
   badge,
-  sectionLabel,
+  tab,
+  newMenu,
   backLabel,
   onClose,
 }: Pick<
   ArtifactWorkspaceProps,
-  "title" | "icon" | "badge" | "sectionLabel" | "backLabel" | "onClose"
+  "title" | "icon" | "badge" | "tab" | "newMenu" | "backLabel" | "onClose"
 >) => {
-  const { t } = useLingui();
+  useWorkspaceTab(tab === undefined ? undefined : { ...tab, title, icon });
   return (
-    <nav aria-label={t`Breadcrumb`} {...stylex.props(styles.crumbs)}>
+    <div {...stylex.props(styles.start)}>
+      <SidebarTrigger style={styles.trigger} />
       <Button
         aria-label={backLabel}
         onClick={onClose}
@@ -552,26 +796,18 @@ const Breadcrumb = ({
       >
         <Icon icon={ArrowLeftIcon} />
       </Button>
-      {sectionLabel === undefined ? null : (
-        <>
-          <Button onClick={onClose} size="sm" variant="ghost">
-            {sectionLabel}
-          </Button>
-          <span aria-hidden="true" {...stylex.props(styles.slash)}>
-            /
-          </span>
-        </>
-      )}
-      {icon === undefined ? null : (
-        <span {...stylex.props(styles.mark)}>{icon}</span>
-      )}
-      <span aria-current="page" title={title} {...stylex.props(styles.name)}>
-        {title}
-      </span>
+      <TabStrip
+        own={{
+          id: tab?.id ?? "artifact-workspace",
+          title,
+          ...(icon === undefined ? {} : { icon }),
+        }}
+      />
+      <NewMenu items={newMenu} />
       {badge === undefined ? null : (
         <span {...stylex.props(styles.badge)}>{badge}</span>
       )}
-    </nav>
+    </div>
   );
 };
 
@@ -746,7 +982,8 @@ export const ArtifactWorkspace = ({
   title,
   icon,
   badge,
-  sectionLabel,
+  tab,
+  newMenu,
   overflowMenu,
   backLabel,
   onClose,
@@ -760,7 +997,7 @@ export const ArtifactWorkspace = ({
   zoomable = false,
   viewer = false,
   actions,
-  tools,
+  ribbon,
   exportMenu,
   share,
   inspector,
@@ -896,60 +1133,60 @@ export const ArtifactWorkspace = ({
       tabIndex={-1}
       {...stylex.props(styles.root, grounds[surface])}
     >
-      <div {...stylex.props(styles.bar)}>
-        <div {...stylex.props(styles.start)}>
-          <SidebarTrigger style={styles.trigger} />
-          <Breadcrumb
+      <div {...stylex.props(styles.head)}>
+        <div {...stylex.props(styles.bar)}>
+          <BarStart
             backLabel={backLabel}
             badge={badge}
             icon={icon}
+            newMenu={newMenu}
             onClose={onClose}
-            sectionLabel={sectionLabel}
+            tab={tab}
             title={title}
           />
+          <div {...stylex.props(styles.end)}>
+            <ModeSwitch mode={mode} modes={modes} onModeChange={onModeChange} />
+            {hasOutline ? (
+              <Button
+                aria-label={t`Outline`}
+                aria-pressed={outlineOpen}
+                onClick={() => {
+                  setOutlineOpen(!outlineOpen);
+                }}
+                size="icon-xs"
+                variant="ghost"
+              >
+                <Icon icon={ListIcon} />
+              </Button>
+            ) : null}
+            {searchable && findOpen ? (
+              <FindBar
+                count={ranges.length}
+                current={current}
+                field={field}
+                onChange={setFind}
+                onClose={closeFind}
+                onMove={moveMatch}
+                value={find}
+              />
+            ) : null}
+            {searchable && showFindButton && !findOpen ? (
+              <FindButton onOpen={openFind} />
+            ) : null}
+            {zoomable ? <ZoomControls {...zooming} /> : null}
+            {actions}
+            {exportMenu}
+            {share}
+            {more.length === 0 ? null : (
+              <DropdownMenuMore
+                aria-label={t`More, ${title}`}
+                items={more}
+                size="icon-xs"
+              />
+            )}
+          </div>
         </div>
-        <div {...stylex.props(styles.end)}>
-          <ModeSwitch mode={mode} modes={modes} onModeChange={onModeChange} />
-          {hasOutline ? (
-            <Button
-              aria-label={t`Outline`}
-              aria-pressed={outlineOpen}
-              onClick={() => {
-                setOutlineOpen(!outlineOpen);
-              }}
-              size="icon-xs"
-              variant="ghost"
-            >
-              <Icon icon={ListIcon} />
-            </Button>
-          ) : null}
-          {searchable && findOpen ? (
-            <FindBar
-              count={ranges.length}
-              current={current}
-              field={field}
-              onChange={setFind}
-              onClose={closeFind}
-              onMove={moveMatch}
-              value={find}
-            />
-          ) : null}
-          {searchable && showFindButton && !findOpen ? (
-            <FindButton onOpen={openFind} />
-          ) : null}
-          {zoomable ? <ZoomControls {...zooming} /> : null}
-          {actions}
-          {tools}
-          {exportMenu}
-          {share}
-          {more.length === 0 ? null : (
-            <DropdownMenuMore
-              aria-label={t`More, ${title}`}
-              items={more}
-              size="icon-xs"
-            />
-          )}
-        </div>
+        {ribbon}
       </div>
       <div {...stylex.props(styles.body)}>
         {hasOutline && outlineOpen ? (

@@ -1,4 +1,5 @@
 import type { BrainOriginalFile } from "@grasp-os/shared/brain-sources";
+import { uploadTypes } from "@grasp-os/shared/uploads";
 import { FileCodeIcon, ImageIcon, TableIcon } from "@grasp-os/ui/lib/icons";
 import { useLingui } from "@lingui/react/macro";
 import { Suspense } from "react";
@@ -27,8 +28,9 @@ import { stemOf } from "./source-document.ts";
 // An upload drawn as it came, on Brain › Sources (source-artifact.tsx):
 // its viewer (frame/artifact-viewer/viewers/), loaded the first time a
 // file of its kind opens, and what that viewer adds to Export. A Word
-// file's text is taken on as a Grasp document from the file itself
-// (`wordMarkdownOf`), through mammoth, as the editor's Import reads one.
+// file is written in place as a Grasp document read from the file itself
+// (`wordMarkdownOf`), through mammoth, as the editor's Import reads one,
+// and saved as a Word file again (`wordFileOf`).
 
 /** Which of a spreadsheet's kinds a file of `mediaType` is. */
 const sheetKindOf = (mediaType: string): SheetFileKind => {
@@ -252,6 +254,29 @@ export const wordMarkdownOf = async (
       arrayBuffer: structuredClone(bytes),
     });
     return documentMarkdownOfHtml(value);
+  } catch {
+    return undefined;
+  }
+};
+
+/**
+ * A document written in place over a Word file, as a Word file again
+ * (export-docx.ts): its body as Word's, named by its title (`fallback`'s
+ * stem where it has none); none where it can't be written. Outside any
+ * component: the React Compiler doesn't compile `try`.
+ */
+export const wordFileOf = async (
+  heading: string,
+  body: string,
+  fallback: string
+): Promise<File | undefined> => {
+  try {
+    const { docxNameOf, exportMarkdownToDocx } =
+      await import("../frame/artifact-viewer/export-docx.ts");
+    const bytes = await exportMarkdownToDocx("", body);
+    return new File([bytes], docxNameOf(heading.trim() || stemOf(fallback)), {
+      type: uploadTypes.docx,
+    });
   } catch {
     return undefined;
   }

@@ -24,7 +24,7 @@ import { saveBlob } from "./save-file.ts";
 // with docx and loaded only when chosen (export-menu.tsx imports this
 // module when asked). The Markdown is read as the document editor reads
 // it (document-json.ts), so what Word shows is what the page shows: its
-// title, headings 1 to 4, paragraphs, bold, italic, struck, code and
+// title, headings 1 to 4, paragraphs, bold, italic, underlined, struck, code and
 // highlighted words and links, bulleted, numbered and check lists (nested
 // too), quotes, callouts, collapsible sections (open), code blocks, rules
 // and tables. Word's own styles carry the look; no colour of the page's.
@@ -73,6 +73,7 @@ const runsOf = (
       text: node.text,
       bold: allBold || marks.has("bold"),
       italics: marks.has("italic"),
+      ...(marks.has("underline") ? { underline: {} } : {}),
       strike: marks.has("strike"),
       ...(code ? { font: CODE_FONT } : {}),
       ...(marks.has("highlight") ? { highlight: HighlightColor.YELLOW } : {}),

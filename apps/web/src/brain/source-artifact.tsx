@@ -45,12 +45,12 @@ import { SharePopover } from "../frame/artifact-viewer/share-popover.tsx";
 import { viewerKindOfMedia } from "../frame/artifact-viewer/viewer-preload.ts";
 import type { ViewerKind } from "../frame/artifact-viewer/viewer-preload.ts";
 import { ViewerHandle } from "../frame/artifact-viewer/viewers/viewer-handle.ts";
-import { WritingTools } from "../frame/artifact-viewer/writing-tools.tsx";
 import { DocumentEditor } from "../frame/document-editor/document-editor.tsx";
 import { useDocumentImport } from "../frame/document-editor/document-import.tsx";
 import { DocumentTitle } from "../frame/document-editor/document-title.tsx";
 import { DocumentEditorHandle } from "../frame/document-editor/editor-handle.ts";
 import type { DocumentAi } from "../frame/document-editor/editor-handle.ts";
+import { DocumentRibbon } from "../frame/document-editor/ribbon.tsx";
 import { useDocumentAi } from "../frame/document-editor/use-document-ai.ts";
 import { SourceMark, sourceFormat } from "./source-card/source-mark.tsx";
 import type { SourceFormat } from "./source-card/source-mark.tsx";
@@ -65,35 +65,38 @@ import {
   SourceTextSheet,
   SourceViewer,
   useViewerExports,
+  wordFileOf,
   wordMarkdownOf,
 } from "./source-viewer.tsx";
 
 // One source open in the Artifact workspace (frame/artifact-viewer), the
-// whole of Brain › Sources while it is: `Sources /` its mark, its title
-// and version in the bar's breadcrumb; at its end whether it is saved
-// (Save while it has changes), the writing tools while it is written in
-// place (`Aa`, Check writing), Export ▾, Share, and one "…" for the rest
-// (Import, Details, its raw text, and what may be done to an upload). A
-// page of prose or text is a document: its title once, in the serif,
-// wrapping as long as it is, and its body in the document editor, with
-// Grasp's writing help, written in place when the person may add a
-// version of the upload, the newest is shown and it is a document of
-// text (Markdown or plain text, or one written in Grasp); else the same
-// page read only. A file core keeps as it came (a PDF, a Word, Excel or
+// whole window while it is: its tab among the files open, its mark, title
+// and version; at the bar's end Save while it has changes, Export ▾, Share,
+// and one "…" for the rest (Import, Details, its raw text, the Word file's
+// own layout, and what may be done to an upload). A page of prose or text
+// is a document: its title once, in the serif, wrapping as long as it is,
+// and its body in the document editor, with Grasp's writing help and the
+// ribbon docked under the bar (document-editor/ribbon.tsx), written in place
+// when the person may add a version of the upload, the newest is shown and
+// it is a document of text (Markdown or plain text, or one written in
+// Grasp) or a Word file; else the same page read only. A Word file core
+// keeps opens as a document at once: read from the file itself through
+// mammoth, its name the title, written in place and saved as its next
+// version as a Word file again (export-docx.ts); "Original Word layout" in
+// the "…" draws the file as Word laid it out (docx-preview), until Edit
+// document. Any other file core keeps as it came (a PDF, an Excel or
 // PowerPoint file, a CSV, a picture) is drawn as it came, in its viewer
 // (source-viewer.tsx), never written in place but for a spreadsheet's
-// cells, saved as its next version; "What the Brain read" in the "…"
-// shows the text the Brain read from it and what it learned, until Back
-// to file. A Word file's text may be taken on as a Grasp document (Edit
-// as Grasp Doc), saved as its next version. With no file kept, a PDF's or
-// a Word file's text shows read only, a table in the workbook's grid,
-// read only, and slides laid out on the canvas, zoomed; a table or slides
-// may also be shown as they are. The
-// inspector, closed until asked for, lists what is known of it (its
-// format, who it answers for, when it was added, its version), what may
-// be done to an upload, and what the Brain learned from the version shown.
-// `NewSourceDocument` is the same page
-// for a document not saved yet, with whom it is for under its title.
+// cells, saved as its next version; "What the Brain read" in the "…" shows
+// the text the Brain read from it and what it learned, until Back to file.
+// With no file kept, a PDF's text shows read only, a table in the
+// workbook's grid, read only, and slides laid out on the canvas, zoomed; a
+// table or slides may also be shown as they are. The inspector, closed
+// until asked for, lists what is known of it (its format, who it answers
+// for, when it was added, its version), what may be done to an upload, and
+// what the Brain learned from the version shown. `NewSourceDocument` is the
+// same page for a document not saved yet, with whom it is for under its
+// title.
 
 const styles = stylex.create({
   stack: { display: "flex", flexDirection: "column", gap: space["6"] },
@@ -161,15 +164,6 @@ const isText = (
   originalFile === undefined
     ? textFormats.has(format.id)
     : textTypes.has(originalFile.mediaType.split(";")[0]?.trim() ?? "");
-
-/** Whether a source came as a Word file. */
-const isWord = (
-  originalFile: BrainOriginalFile | undefined,
-  format: SourceFormat
-): boolean =>
-  originalFile === undefined
-    ? format.id === "word"
-    : /\.docx$/iu.test(originalFile.fileName);
 
 /** The version's text for the canvas: loading while it is read, why it isn't there, or the text. */
 export type SourceSaid =
@@ -274,7 +268,7 @@ const DocumentPage = ({
   editable,
   under,
   after,
-  toolbar,
+  fullWidth,
   ai,
   handle,
   onHeadingChange,
@@ -287,8 +281,8 @@ const DocumentPage = ({
   under?: ReactNode;
   /** After the body: what the Brain learned from a file's text. */
   after?: ReactNode;
-  /** Whether the format bar shows (`Aa`). */
-  toolbar: boolean;
+  /** The column runs the canvas's whole width (the ribbon's Full width). */
+  fullWidth: boolean;
   ai: DocumentAi | undefined;
   handle: DocumentEditorHandle;
   onHeadingChange: (heading: string) => void;
@@ -297,7 +291,7 @@ const DocumentPage = ({
   const { t } = useLingui();
   const untitled = t`Untitled document`;
   return (
-    <ArtifactPage>
+    <ArtifactPage fullWidth={fullWidth}>
       <div {...stylex.props(styles.lead)}>
         <DocumentTitle
           ariaLabel={t`Title`}
@@ -318,7 +312,6 @@ const DocumentPage = ({
         editable={editable}
         handle={handle}
         onValueChange={onBodyChange}
-        showToolbar={toolbar}
         value={body}
       />
       {after}
@@ -333,8 +326,10 @@ export interface SourceAccess {
 }
 
 /**
- * The page's own bar for a document: whether it is saved and Save while
- * it has changes; then, while it is written in place, its writing tools.
+ * The page's own bar for a document: Save while it has changes; and,
+ * while it is written in place, the ribbon docked under the bar, which says
+ * whether it is saved, the page's width its Full width. A file drawn as it
+ * came (a spreadsheet) says whether it is saved in the bar, before Save.
  */
 const useDocumentBar = ({
   dirty,
@@ -342,7 +337,6 @@ const useDocumentBar = ({
   saved,
   writing,
   handle,
-  ai,
   onSave,
 }: {
   dirty: boolean;
@@ -350,43 +344,46 @@ const useDocumentBar = ({
   saved: boolean;
   writing: boolean;
   handle: DocumentEditorHandle;
-  ai: DocumentAi | undefined;
   onSave: () => void;
 }) => {
   const { t } = useLingui();
-  const [toolbar, setToolbar] = useState(false);
+  const [fullWidth, setFullWidth] = useState(false);
   let status: ReactNode = null;
   if (saving) {
     status = <span {...stylex.props(styles.saved)}>{t`Saving…`}</span>;
   } else if (!dirty && saved) {
     status = <span {...stylex.props(styles.saved)}>{t`Saved`}</span>;
   }
+  const save =
+    dirty && !saving ? (
+      <Button onClick={onSave} size="sm">
+        {t`Save`}
+      </Button>
+    ) : null;
+  if (writing) {
+    return {
+      fullWidth,
+      actions: save ?? undefined,
+      ribbon: (
+        <DocumentRibbon
+          fullWidth={fullWidth}
+          handle={handle}
+          onFullWidthChange={setFullWidth}
+          status={status}
+        />
+      ),
+    };
+  }
   return {
-    toolbar,
+    fullWidth,
     actions:
-      status === null && !dirty ? undefined : (
+      status === null && save === null ? undefined : (
         <>
           {status}
-          {dirty && !saving ? (
-            <Button onClick={onSave} size="sm">
-              {t`Save`}
-            </Button>
-          ) : null}
+          {save}
         </>
       ),
-    tools: writing ? (
-      <WritingTools
-        onCheck={
-          ai === undefined
-            ? undefined
-            : () => {
-                handle.check();
-              }
-        }
-        onToolbarChange={setToolbar}
-        toolbar={toolbar}
-      />
-    ) : undefined,
+    ribbon: undefined,
   };
 };
 
@@ -507,8 +504,10 @@ const useDocumentDraft = ({
   // Saved once here: the bar says so until the next change.
   const [saved, setSaved] = useState(false);
   const editing = save !== undefined && read !== undefined && !raw;
-  const heading = draft?.heading ?? read?.heading ?? stemOf(fallbackTitle);
-  const body = draft?.body ?? read?.body ?? "";
+  // What was typed while it may be written; else what was read.
+  const typed = editing ? draft : undefined;
+  const heading = typed?.heading ?? read?.heading ?? stemOf(fallbackTitle);
+  const body = typed?.body ?? read?.body ?? "";
   const dirty =
     editing &&
     draft !== undefined &&
@@ -541,10 +540,6 @@ const useDocumentDraft = ({
     },
     handleBodyChange: (next: string) => {
       setDraft({ heading, body: next });
-    },
-    /** Takes on `next` as written, to be saved (a Word file's text). */
-    adopt: (next: Draft) => {
-      setDraft(next);
     },
   };
 };
@@ -591,15 +586,33 @@ const useVersionBadge = (
   ) : undefined;
 };
 
-/** Edit as Grasp Doc in the "…", where `offered`: a Word file's text taken on. */
-const useTakeOn = (
-  offered: boolean,
-  onTake: () => void
+/** "Original Word layout" in the "…", for a Word file shown as a document: the file as Word laid it out, or back to the document. */
+const useWordLayoutItem = (
+  shown: boolean,
+  laidOut: boolean,
+  onLaidOut: (laidOut: boolean) => void
 ): DropdownMenuMoreItem[] => {
   const { t } = useLingui();
-  return offered
-    ? [{ label: t`Edit as Grasp Doc`, icon: FilePenIcon, onSelect: onTake }]
-    : [];
+  if (!shown) {
+    return [];
+  }
+  return [
+    laidOut
+      ? {
+          label: t`Edit document`,
+          icon: FilePenIcon,
+          onSelect: () => {
+            onLaidOut(false);
+          },
+        }
+      : {
+          label: t`Original Word layout`,
+          icon: FileDocIcon,
+          onSelect: () => {
+            onLaidOut(true);
+          },
+        },
+  ];
 };
 
 /**
@@ -776,19 +789,19 @@ const SourceDetails = ({
 
 /**
  * The viewer of the file core keeps, by its type, and the file it draws:
- * none while what the Brain read from it is asked for, or its text is
- * taken on, or it can't be shown.
+ * none while what the Brain read from it is asked for, or a Word file is
+ * written in place, or it can't be shown.
  */
 const fileDrawnOf = ({
   originalFile,
   unavailable,
   brainRead,
-  asDocument,
+  asWord,
 }: {
   originalFile: BrainOriginalFile | undefined;
   unavailable: ReactNode;
   brainRead: boolean;
-  asDocument: boolean;
+  asWord: boolean;
 }) => {
   const kind =
     originalFile === undefined
@@ -801,7 +814,7 @@ const fileDrawnOf = ({
       originalFile === undefined ||
       unavailable !== undefined ||
       brainRead ||
-      asDocument
+      asWord
         ? undefined
         : { kind, file: originalFile },
   };
@@ -833,11 +846,130 @@ const canvasOf = ({
   };
 };
 
+/** A Word file read as a document: while it is read, its body as Markdown, or that it couldn't be. */
+type WordRead =
+  | { state: "loading" }
+  | { state: "ready"; body: string }
+  | { state: "failed" };
+
 /**
- * How a source is shown: a file core keeps drawn as it came, in its
- * viewer, unless what the Brain read from it is asked for or its text is
- * taken on; else its text as a document, a table's workbook or slides,
- * laid out or as it is.
+ * The Word file at `url` read as a document through mammoth
+ * (`wordMarkdownOf`), once per file; none without one.
+ */
+const useWordDocument = (url: string | undefined): WordRead | undefined => {
+  const [read, setRead] = useState<{ url: string; read: WordRead }>();
+  useEffect(() => {
+    if (url === undefined) {
+      return holdNothing;
+    }
+    let left = false;
+    void (async () => {
+      const body = await wordMarkdownOf(url);
+      if (!left) {
+        setRead({
+          url,
+          read:
+            body === undefined ? { state: "failed" } : { state: "ready", body },
+        });
+      }
+    })();
+    return () => {
+      left = true;
+    };
+  }, [url]);
+  if (url === undefined) {
+    return undefined;
+  }
+  return read?.url === url ? read.read : { state: "loading" };
+};
+
+/** The document a Word file was read as: its name the title, all it says the body. */
+const wordDocumentOf = (
+  word: WordRead | undefined,
+  fileName: string | undefined
+): SourceDocument | undefined =>
+  word?.state === "ready"
+    ? { heading: stemOf(fileName ?? ""), body: word.body, fileName: undefined }
+    : undefined;
+
+/**
+ * What the canvas waits on: a Word file written in place, while it is read
+ * (its body then, where the Brain's text isn't there yet); else the
+ * Brain's text.
+ */
+const saidShown = (
+  asWord: boolean,
+  word: WordRead | undefined,
+  said: SourceSaid
+): SourceSaid => {
+  if (!asWord || said.state === "text") {
+    return said;
+  }
+  return word?.state === "ready"
+    ? { state: "text", text: word.body }
+    : { state: "loading" };
+};
+
+/** The address of the Word file core keeps: none for any other file, or one that can't be shown. */
+const wordUrlOf = (
+  originalFile: BrainOriginalFile | undefined,
+  unavailable: ReactNode
+): string | undefined =>
+  originalFile !== undefined &&
+  unavailable === undefined &&
+  viewerKindOfMedia(originalFile.mediaType) === "docx"
+    ? originalFile.url
+    : undefined;
+
+/** The document shown: a Word file's as mammoth read it, else the source's text, split. */
+const documentOf = ({
+  asWord,
+  word,
+  fileName,
+  isDocument,
+  text,
+  title,
+}: {
+  asWord: boolean;
+  word: WordRead | undefined;
+  fileName: string | undefined;
+  isDocument: boolean;
+  text: string | undefined;
+  title: string;
+}): SourceDocument | undefined => {
+  if (asWord) {
+    return wordDocumentOf(word, fileName);
+  }
+  return isDocument && text !== undefined
+    ? splitSourceDocument(text, title)
+    : undefined;
+};
+
+/**
+ * Whether the document shown is written in place, and Export takes it away
+ * as written now: a document of text, a Word file's, or a Word file's
+ * text where core kept no file (saved as Markdown); never what the Brain
+ * read from a file.
+ */
+const writingOf = ({
+  read,
+  writes,
+  brainRead,
+}: {
+  read: SourceDocument | undefined;
+  writes: boolean;
+  brainRead: boolean;
+}) => ({
+  written: read !== undefined && writes,
+  writable: !brainRead && writes,
+});
+
+/**
+ * How a source is shown: a Word file core keeps written in place, read
+ * from the file itself, unless its own layout is asked for; any other file
+ * core keeps drawn as it came, in its viewer; what the Brain read from one
+ * when asked for; else its text as a document, a table's workbook or
+ * slides, laid out or as it is.
  */
 const useSourceView = ({
   format,
@@ -855,34 +987,45 @@ const useSourceView = ({
   const [mode, setMode] = useState("laid");
   // A document's text as it is, from the "…".
   const [rawText, setRawText] = useState(false);
-  // A Word file's text taken on as a document written in Grasp.
-  const [asDocument, setAsDocument] = useState(false);
+  // A Word file as Word laid it out, from the "…".
+  const [wordLayout, setWordLayout] = useState(false);
   // What the Brain read from a file drawn as it came, from the "…".
   const [brainRead, setBrainRead] = useState(false);
+  const word = useWordDocument(wordUrlOf(originalFile, unavailable));
+  // Written in place unless its layout or what the Brain read is asked for,
+  // or it couldn't be read: then it is drawn as it came.
+  const asWord =
+    word !== undefined && !wordLayout && !brainRead && word.state !== "failed";
   const { kind, drawnFile } = fileDrawnOf({
     originalFile,
     unavailable,
     brainRead,
-    asDocument,
+    asWord,
   });
   const viewing = drawnFile !== undefined;
-  // A file's text, asked for or taken on, is read as a document.
-  const layout = brainRead || asDocument ? "prose" : layoutOf(format);
+  // What the Brain read from a file, and a Word file written in place, are read as a document.
+  const layout = brainRead || asWord ? "prose" : layoutOf(format);
   const isDocument = !viewing && (layout === "prose" || layout === "plain");
   const raw = isDocument ? rawText : mode === "raw";
-  const text = said.state === "text" ? said.text : undefined;
-  const textFile = isText(originalFile, format);
-  const read =
-    isDocument && text !== undefined
-      ? splitSourceDocument(text, title)
-      : undefined;
+  const shownSaid = saidShown(asWord, word, said);
+  const text = shownSaid.state === "text" ? shownSaid.text : undefined;
+  const read = documentOf({
+    asWord,
+    word,
+    fileName: originalFile?.fileName,
+    isDocument,
+    text,
+    title,
+  });
+  // A Word file's text, where core kept no file, is written in place too, saved as Markdown.
+  const wordText = originalFile === undefined && format.id === "word";
   return {
     mode,
     handleModeChange: setMode,
     rawText,
     setRawText,
-    asDocument,
-    setAsDocument,
+    wordLayout,
+    setWordLayout,
     brainRead,
     setBrainRead,
     kind,
@@ -891,14 +1034,18 @@ const useSourceView = ({
     layout,
     isDocument,
     raw,
+    said: shownSaid,
     text,
     read,
-    textFile,
-    // A document of text, read: Export takes it away as written now.
-    written: read !== undefined && textFile,
+    asWord,
+    // A Word file core keeps, either way it may be shown.
+    wordFile: word !== undefined && word.state !== "failed",
     outline: viewing ? [] : outlineOf(layout, raw, text),
-    // Only a document of text is written in place; a Word file's, once taken on.
-    writable: textFile || asDocument,
+    ...writingOf({
+      read,
+      writes: isText(originalFile, format) || asWord || wordText,
+      brainRead,
+    }),
     ...canvasOf({ drawnFile, layout, raw }),
   };
 };
@@ -939,61 +1086,28 @@ const titleShown = (
 ): string => (view.isDocument && !view.brainRead ? heading : title);
 
 /**
- * Edit as Grasp Doc in the "…", where `offered` (a Word file the person
- * may write the next version of) and it is shown as it came or as its
- * text: a file core keeps is read again from the file itself, as Word
- * laid it out; else the Brain's text is taken on as it is.
+ * Saves a Word file written in place as its next version, a Word file
+ * again (`wordFileOf`), through `saveFile`; none where it can't be saved.
  */
-const useWordTakeOn = ({
-  offered,
-  view,
-  originalFile,
-  title,
-  onAdopt,
-}: {
-  offered: boolean;
-  view: ReturnType<typeof useSourceView>;
-  originalFile: BrainOriginalFile | undefined;
-  title: string;
-  onAdopt: (draft: Draft) => void;
-}) => {
+const useWordSave = (
+  on: boolean,
+  originalFile: BrainOriginalFile | undefined,
+  saveFile: ((file: File) => Promise<boolean>) | undefined
+): ((heading: string, body: string) => Promise<boolean>) | undefined => {
   const { t } = useLingui();
-  // A Word file being read to be taken on.
-  const [taking, setTaking] = useState(false);
-  const failed = t`Grasp couldn't read this Word file. Try again in a moment.`;
-  const { text, setAsDocument, setBrainRead } = view;
-  return useTakeOn(
-    offered &&
-      !view.writable &&
-      !taking &&
-      text !== undefined &&
-      (view.viewing || view.read !== undefined) &&
-      !view.raw,
-    () => {
-      if (view.kind !== "docx" || originalFile === undefined) {
-        setAsDocument(true);
-        return;
-      }
-      setTaking(true);
-      void (async () => {
-        const body = await wordMarkdownOf(originalFile.url);
-        setTaking(false);
-        if (body === undefined) {
-          toast.error(failed);
-          return;
-        }
-        onAdopt({
-          heading:
-            text === undefined
-              ? stemOf(title)
-              : splitSourceDocument(text, title).heading,
-          body,
-        });
-        setBrainRead(false);
-        setAsDocument(true);
-      })();
+  if (!on || originalFile === undefined || saveFile === undefined) {
+    return undefined;
+  }
+  return async (heading, body) => {
+    const file = await wordFileOf(heading, body, originalFile.fileName);
+    if (file === undefined) {
+      toast.error(
+        t`Grasp couldn't write this Word file. Try again in a moment.`
+      );
+      return false;
     }
-  );
+    return await saveFile(file);
+  };
 };
 
 /** What a source's inspector shows, as `SourceArtifact` takes it. */
@@ -1031,6 +1145,8 @@ export const SourceArtifact = ({
   saveFile,
   originalFile,
   access,
+  tab,
+  newMenu,
   ...facts
 }: SourceFacts & {
   /** Its name: its first line, or what wrote it until that is read. */
@@ -1061,6 +1177,10 @@ export const SourceArtifact = ({
   originalFile?: BrainOriginalFile | undefined;
   /** Who it answers for, for Share. */
   access?: SourceAccess | undefined;
+  /** Its tab among the files open. */
+  tab: { id: string; kind: "source" };
+  /** `+`: the new files the page offers. */
+  newMenu?: readonly DropdownMenuMoreItem[];
 }) => {
   const { t } = useLingui();
   const ai = useDocumentAi();
@@ -1076,10 +1196,13 @@ export const SourceArtifact = ({
     title,
   });
   const modes = useModes(view.viewing ? "prose" : view.layout);
+  // A Word file written in place is saved as a Word file; any other document as Markdown.
+  const saveWord = useWordSave(view.asWord, originalFile, saveFile);
+  const saveDocument = view.asWord ? saveWord : save;
   const doc = useDocumentDraft({
     read: view.read,
     fallbackTitle: title,
-    save: view.writable ? save : undefined,
+    save: view.writable ? saveDocument : undefined,
     raw: view.raw,
   });
   const sheet = useSheetSave({
@@ -1093,8 +1216,13 @@ export const SourceArtifact = ({
     view.rawText,
     view.setRawText
   );
+  const wordItem = useWordLayoutItem(
+    view.wordFile && !view.brainRead && !view.raw,
+    view.wordLayout,
+    view.setWordLayout
+  );
   const brainItem = useBrainReadItem(
-    view.kind !== undefined && !view.asDocument,
+    view.kind !== undefined,
     view.brainRead,
     view.setBrainRead
   );
@@ -1103,14 +1231,6 @@ export const SourceArtifact = ({
   const bar = useDocumentBar({
     ...barStateOf(view.viewing, sheet, doc),
     handle,
-    ai,
-  });
-  const takeOn = useWordTakeOn({
-    offered: save !== undefined && isWord(originalFile, format),
-    view,
-    originalFile,
-    title,
-    onAdopt: doc.adopt,
   });
   const markdownLabel = useMarkdownLabel(view.kind);
   const exports = useViewerExports(view.exportKind, viewerHandle, title);
@@ -1134,7 +1254,6 @@ export const SourceArtifact = ({
         />
       }
       share={<SourceShare access={access} title={shownTitle} />}
-      tools={bar.tools}
       backLabel={t`Back to sources`}
       badge={versionBadge}
       icon={<SourceMark format={format} />}
@@ -1154,19 +1273,21 @@ export const SourceArtifact = ({
       }}
       mode={view.mode}
       modes={modes}
+      newMenu={newMenu}
       onClose={onClose}
       onModeChange={view.handleModeChange}
       outline={view.outline}
       overflowMenu={[
         ...(doc.editing ? [imports.item] : []),
-        ...takeOn,
+        ...wordItem,
         ...brainItem,
         ...rawItem,
         ...menu,
       ]}
+      ribbon={bar.ribbon}
       searchable={!view.drawn}
-      sectionLabel={t`Sources`}
       surface={view.surface}
+      tab={tab}
       title={shownTitle}
       viewer={view.drawn}
       zoomable={view.zoomable}
@@ -1180,16 +1301,16 @@ export const SourceArtifact = ({
               ai={ai}
               body={doc.body}
               editable={doc.editing}
+              fullWidth={bar.fullWidth}
               handle={handle}
               heading={doc.heading}
               onBodyChange={doc.handleBodyChange}
               onHeadingChange={doc.handleHeadingChange}
-              toolbar={bar.toolbar}
             />
           }
           layout={view.layout}
           raw={view.raw}
-          said={said}
+          said={view.said}
           sheet={viewerHandle}
           title={title}
           unavailable={unavailable}
@@ -1270,8 +1391,11 @@ export const NewSourceDocument = ({
   teams,
   create,
   onClose,
+  newMenu,
 }: {
   teams: readonly Team[];
+  /** `+`: the new files the page offers. */
+  newMenu?: readonly DropdownMenuMoreItem[];
   create: (
     heading: string,
     body: string,
@@ -1287,7 +1411,7 @@ export const NewSourceDocument = ({
   const [audience, setAudience] = useState("me");
   const [saving, setSaving] = useState(false);
   const imports = useDocumentImport(handle);
-  const [toolbar, setToolbar] = useState(false);
+  const [fullWidth, setFullWidth] = useState(false);
   const ready =
     !saving && (draft.heading.trim() !== "" || draft.body.trim() !== "");
   const commit = () => {
@@ -1320,29 +1444,28 @@ export const NewSourceDocument = ({
           format={sourceFormat({ title: "a.md", origin: "document" })}
         />
       }
+      newMenu={newMenu}
       onClose={onClose}
       overflowMenu={[imports.item]}
-      sectionLabel={t`Sources`}
-      surface="document"
-      title={draft.heading.trim() === "" ? t`Untitled document` : draft.heading}
-      tools={
-        <WritingTools
-          onCheck={() => {
-            handle.check();
-          }}
-          onToolbarChange={setToolbar}
-          toolbar={toolbar}
+      ribbon={
+        <DocumentRibbon
+          fullWidth={fullWidth}
+          handle={handle}
+          onFullWidthChange={setFullWidth}
         />
       }
+      surface="document"
+      tab={{ id: "source:new", kind: "source" }}
+      title={draft.heading.trim() === "" ? t`Untitled document` : draft.heading}
     >
       {imports.picker}
       <DocumentPage
         ai={ai}
         body={draft.body}
         editable
+        fullWidth={fullWidth}
         handle={handle}
         heading={draft.heading}
-        toolbar={toolbar}
         onBodyChange={(body) => {
           setDraft({ ...draft, body });
         }}

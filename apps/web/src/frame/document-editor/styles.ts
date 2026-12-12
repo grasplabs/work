@@ -13,17 +13,11 @@ import * as stylex from "@stylexjs/stylex";
 // The look of the document editor (document-editor.tsx): what is written
 // wears these styles as each node's class (extensions.ts hands them to
 // Tiptap), so the page reads as an editorial document in light and dark
-// alike; then the sticky format bar, the bubble over a selection and the
-// slash menu. Every value is one of Damsko's tokens.
+// alike; then the ribbon docked under the page's bar, the bubble over a
+// selection and the slash menu. Every value is one of Damsko's tokens.
 
 const grow = stylex.keyframes({
   from: { opacity: 0, transform: "scale(0.97)" },
-  to: { opacity: 1, transform: "none" },
-});
-
-// The format bar comes down from the page's top as it is asked for.
-const slideIn = stylex.keyframes({
-  from: { opacity: 0, transform: "translateY(-0.5rem)" },
   to: { opacity: 1, transform: "none" },
 });
 
@@ -275,20 +269,21 @@ export const editorStyles = stylex.create({
     color: colors.foreground,
   },
   detailsBody: { gridColumn: "2" },
-  // The format bar: sticky at the top of the page as it scrolls, quiet,
-  // come down from it as it is asked for.
-  toolbar: {
-    animationName: { default: slideIn, [media.reducedMotion]: "none" },
-    animationDuration: duration.ui,
-    animationTimingFunction: duration.ease,
-    position: "sticky",
-    insetBlockStart: 0,
-    zIndex: 1,
+  // The ribbon: one calm row of 36px docked flush under the page's bar,
+  // its groups between hairlines, Grasp's writing help and whether it is
+  // saved at its end; it scrolls sideways where the page is narrow.
+  ribbon: {
     display: "flex",
-    flexWrap: "wrap",
     alignItems: "center",
     gap: space["1"],
-    paddingBlock: space["2"],
+    boxSizing: "border-box",
+    minWidth: 0,
+    height: `calc(${space["8"]} + ${space["1"]})`,
+    paddingInline: sizes.appShellPageInline,
+    overflowX: "auto",
+    overflowY: "hidden",
+    scrollbarWidth: "none",
+    whiteSpace: "nowrap",
     backgroundColor: colors.card,
     borderBlockEndWidth: sizes.hairline,
     borderBlockEndStyle: "solid",
@@ -297,6 +292,14 @@ export const editorStyles = stylex.create({
       [media.forcedColors]: "CanvasText",
     },
   },
+  ribbonGroup: {
+    display: "flex",
+    alignItems: "center",
+    gap: space["1"],
+    flexShrink: 0,
+  },
+  // Its end: Grasp's writing help, the page's width and whether it is saved.
+  ribbonEnd: { marginInlineStart: "auto" },
   divider: {
     width: sizes.hairline,
     height: space["5"],

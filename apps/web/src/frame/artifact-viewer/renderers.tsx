@@ -49,6 +49,8 @@ const styles = stylex.create({
       "@container artifact-workspace (width < 48rem)": space["4"],
     },
   },
+  // Full width: the column runs the canvas's whole width, its room kept.
+  wide: { maxWidth: "none" },
   slides: {
     display: "flex",
     flexDirection: "column",
@@ -102,8 +104,17 @@ const styles = stylex.create({
 });
 
 /** An editorial column at a reading measure: what a page of prose, or a page's own editor, stands in. */
-export const ArtifactPage = ({ children }: { children: ReactNode }) => (
-  <article {...stylex.props(styles.page)}>{children}</article>
+export const ArtifactPage = ({
+  children,
+  fullWidth = false,
+}: {
+  children: ReactNode;
+  /** The column runs the canvas's whole width (the ribbon's Full width). @default false */
+  fullWidth?: boolean;
+}) => (
+  <article {...stylex.props(styles.page, fullWidth && styles.wide)}>
+    {children}
+  </article>
 );
 
 /**
