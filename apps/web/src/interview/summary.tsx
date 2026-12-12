@@ -34,9 +34,14 @@ const sentenceStarts = (text: string): number[] => {
   return starts;
 };
 
+/** The sentences a lead-in may take: the one that says a summary follows, and a thanks before it. */
+const leadSentences = 2;
+
 /**
- * The summary as he says it, cut where it shows: a lead-in sentence that only says a summary
- * follows, and a point for each sentence after it, each with where it starts in `text`.
+ * The summary as he says it, cut where it shows: a lead-in that only says a summary follows (with
+ * the thanks he may say before it), and a point for each sentence after it, each with where it
+ * starts in `text`. A long thanks first ("Thanks Jakob, that was a really clear picture. Here's
+ * your summary.") stood as two points to agree to (2026-12-04, 12-10).
  */
 export const summaryPoints = (
   text: string
@@ -49,13 +54,16 @@ export const summaryPoints = (
     start,
     end: starts[at + 1] ?? text.length,
   }));
-  const [first, ...rest] = sentences;
-  if (
-    first !== undefined &&
-    rest.length > 0 &&
-    leadsIn.test(text.slice(first.start, first.end))
-  ) {
-    return { lead: first, points: rest };
+  const leadEnd = sentences
+    .slice(0, Math.min(leadSentences, sentences.length - 1))
+    .findIndex(({ start, end }) => leadsIn.test(text.slice(start, end)));
+  const [first] = sentences;
+  const last = sentences[leadEnd];
+  if (first !== undefined && last !== undefined) {
+    return {
+      lead: { start: first.start, end: last.end },
+      points: sentences.slice(leadEnd + 1),
+    };
   }
   return { lead: null, points: sentences };
 };
