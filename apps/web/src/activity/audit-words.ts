@@ -293,6 +293,14 @@ const words: readonly { action: string; text: MessageDescriptor }[] = [
   { action: "team.member.removed", text: msg`Took someone off a team` },
   { action: "team", text: msg`Changed a team` },
   {
+    action: "workflow.decision.prepared",
+    text: msg`Prepared a decision for review`,
+  },
+  {
+    action: "workflow.decision.asked",
+    text: msg`Asked people for a decision`,
+  },
+  {
     action: "workflow.decision",
     text: msg`A decision was put to people, or answered`,
   },

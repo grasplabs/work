@@ -11,6 +11,13 @@ const reads = (action: string, detail: Record<string, string | number>) =>
   detailWords({ action, detail }) ?? said(action);
 
 describe("an audit entry's words", () => {
+  it("distinguish preparing a decision from asking people to review it", () => {
+    expect(said("workflow.decision.prepared")).toBe(
+      "Prepared a decision for review"
+    );
+    expect(said("workflow.decision.asked")).toBe("Asked people for a decision");
+  });
+
   it("say what was done to an upload into the Brain, each in its own words", () => {
     const uploadActions = [
       "brain.upload.added",
