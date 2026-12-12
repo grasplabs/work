@@ -121,7 +121,6 @@ import type {
   InstanceStatus,
   RollbackOutcome,
   WorkflowDefinition,
-  WorkflowError,
 } from "./contracts.ts";
 import { errorRecord, namedError, parseError } from "./errors.ts";
 import {
@@ -1644,31 +1643,6 @@ export abstract class WorkflowRun<Env = unknown> extends DurableObject<Env> {
   }
 
   /**
-   * Why a run rolling back rolls back: its definition failed (`errored`,
-   * with that failure, which the run ends with), or it was terminated with
-   * `rollback: true` (`terminated`); undefined for a run that isn't rolling
-   * back. What a host projects a compensation's cause from.
-   */
-  protected rollbackCause():
-    | { readonly cause: "errored"; readonly error: WorkflowError }
-    | { readonly cause: "terminated" }
-    | undefined {
-    const run = this.#run();
-    if (run?.status !== "rollingBack") {
-      return undefined;
-    }
-    return run.rollback_end === "terminated"
-      ? { cause: "terminated" }
-      : {
-          cause: "errored",
-          error:
-            run.error === null
-              ? { name: "Error", message: "" }
-              : parseError(run.error),
-        };
-  }
-
-  /**
    * Where the run is, and the greatest control fence it took
    * (`ControlFence`, null before any came with a control), read together
    * in one turn; undefined when there is no run. What a host settles its
@@ -2359,7 +2333,7 @@ export abstract class WorkflowRun<Env = unknown> extends DurableObject<Env> {
       await this.#compensate(activation, resolved);
       return;
     }
-    // Held while it runs, so a restart can end it (`restartActivation`).
+    // Held while it runs, so `restartActivation` or `terminate` can end it.
     this.#running = activation;
     const settlement = await Promise.race([
       activation.execute(resolved),
@@ -2609,13 +2583,16 @@ export abstract class WorkflowRun<Env = unknown> extends DurableObject<Env> {
       // or the purge, without waiting for a step still out to answer.
       this.#running?.supersede();
     }
-    if (outcome === "ended") {
-      // A terminate sent again, after one whose purge alarm failed to be
-      // set once its end was written (the caller heard an error), repairs
-      // that alarm, as a repeated start or resume does.
+    if (outcome === "ended" || outcome === "rolling_back") {
+      // A terminate sent again, after one whose rollback or purge alarm
+      // failed to be set once its transition was written (the caller heard
+      // an error), repairs that alarm and ends any activation still out.
       const run = this.#run();
       if (run !== undefined) {
         await this.#ensureWake(run);
+      }
+      if (outcome === "rolling_back") {
+        this.#running?.supersede();
       }
     }
     return outcome;
