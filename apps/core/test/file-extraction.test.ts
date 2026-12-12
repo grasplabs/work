@@ -5,8 +5,13 @@ import { zipSync } from "fflate";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { z } from "zod";
 
-import { localExtractor } from "../src/files/extract.ts";
+import {
+  extractionsAtOnce,
+  extractionTurnWaitMs,
+  localExtractor,
+} from "../src/files/extract.ts";
 import { extractorAsset } from "../src/files/extractor/asset.ts";
+import { lookAgainMs } from "../src/load-slots.ts";
 import { outcome } from "./sign-in.ts";
 
 // Core's extractor (src/files/extract.ts), as every file core reads goes
@@ -82,6 +87,77 @@ export default class extends WorkerEntrypoint {
     loading.mockRestore();
   }
   return started;
+};
+
+/**
+ * Core's Loader, each isolate's calls held until the test answers them
+ * (`answer`) or fails them as the runtime would (`fail`), in the order the
+ * isolates were loaded; `loaded(count)` settles once that many were.
+ */
+const heldLoader = () => {
+  const held: { answer: () => void; fail: (error: Error) => void }[] = [];
+  const waiting: { count: number; reached: () => void }[] = [];
+  const loader: WorkerLoader = {
+    get: (name, getCode) => env.LOADER.get(name, getCode),
+    load: (code) => {
+      const turn = Promise.withResolvers<null>();
+      held.push({
+        answer: () => {
+          turn.resolve(null);
+        },
+        fail: (error) => {
+          turn.reject(error);
+        },
+      });
+      for (const { count, reached } of waiting) {
+        if (held.length >= count) {
+          reached();
+        }
+      }
+      const stub = env.LOADER.load(code);
+      return new Proxy(stub, {
+        get: (target, name, receiver): unknown => {
+          if (name !== "getEntrypoint") {
+            return Reflect.get(target, name, receiver);
+          }
+          return (...args: Parameters<WorkerStub["getEntrypoint"]>) => {
+            const entrypoint = target.getEntrypoint(...args);
+            return new Proxy(entrypoint, {
+              get: (on, method): unknown => {
+                const run: unknown = Reflect.get(on, method, on);
+                if (typeof method !== "string" || typeof run !== "function") {
+                  return run;
+                }
+                return async (...callArgs: unknown[]): Promise<unknown> => {
+                  await turn.promise;
+                  const answered: unknown = await Reflect.apply(
+                    run,
+                    on,
+                    callArgs
+                  );
+                  return answered;
+                };
+              },
+            });
+          };
+        },
+      });
+    },
+  };
+  const loaded = async (count: number): Promise<void> => {
+    if (held.length >= count) {
+      return;
+    }
+    const { promise, resolve } = Promise.withResolvers<null>();
+    waiting.push({
+      count,
+      reached: () => {
+        resolve(null);
+      },
+    });
+    await promise;
+  };
+  return { loader, held, loaded };
 };
 
 /** Text as the bytes of a file. */
@@ -374,6 +450,62 @@ export default class extends WorkerEntrypoint {
       env: [],
       processEnv: [],
     });
+  });
+
+  it("reads as many files at once as it has turns, the next in a turn given back, and is busy when none comes in time", async () => {
+    // Read once first, so the extractor's code is in hand and the files
+    // below wait only on their turns.
+    await extracted("warm.md", bytesOf("# Warm"), "md");
+    const { loader, held, loaded } = heldLoader();
+    const extract = localExtractor({ ...env, LOADER: loader });
+    const read = async (name: string): Promise<string> =>
+      await outcome(
+        extract({
+          name,
+          mediaType: uploadTypes.md,
+          bytes: bytesOf(`# ${name}`),
+        })
+      );
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
+    try {
+      const reading = Array.from(
+        { length: extractionsAtOnce },
+        async (_, at) => await read(`held-${String(at)}.md`)
+      );
+      await loaded(extractionsAtOnce);
+      const next = read("next.md");
+      await vi.advanceTimersByTimeAsync(lookAgainMs * 5);
+      const whileAllHeld = held.length;
+      // The first stopped over its limits: its turn is given back all the same.
+      held[0]?.fail(new Error("Worker exceeded CPU time limit."));
+      const [stopped] = reading;
+      const first = await stopped;
+      await vi.advanceTimersByTimeAsync(lookAgainMs);
+      await loaded(extractionsAtOnce + 1);
+      // Every turn held again: one more waits, and is busy once its wait is over.
+      const late = read("late.md");
+      await vi.advanceTimersByTimeAsync(extractionTurnWaitMs + lookAgainMs);
+      const busy = await late;
+      const loadedInAll = held.length;
+      for (const each of held) {
+        each.answer();
+      }
+      expect({
+        whileAllHeld,
+        first,
+        read: await Promise.all([...reading.slice(1), next]),
+        busy,
+        loadedInAll,
+      }).toStrictEqual({
+        whileAllHeld: extractionsAtOnce,
+        first: "upload.too_complex",
+        read: Array.from({ length: extractionsAtOnce }, () => "ok"),
+        busy: "ExtractorUnavailableError: The extractor has no place free in the sandbox",
+        loadedInAll: extractionsAtOnce + 1,
+      });
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("is served among core's static assets", async () => {

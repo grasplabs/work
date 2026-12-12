@@ -7,6 +7,7 @@ import { z } from "zod";
 import { recallAs } from "../src/brain-next.ts";
 import { deleteBrainUpload } from "../src/brain-uploads.ts";
 import { inJurisdiction } from "../src/durable-objects.ts";
+import { extractionsAtOnce } from "../src/files/extract.ts";
 import { removeDocument, shareDocument } from "../src/onboarding/documents.ts";
 import { onboardingStore } from "../src/onboarding/store-stub.ts";
 import { retryErasures } from "../src/person-erasure.ts";
@@ -369,6 +370,83 @@ const within = async <T>(promise: Promise<T>, why: string): Promise<T> => {
   }
 };
 
+/**
+ * Cloudflare's Loader as one request meets it: at most four distinct
+ * Dynamic Workers with calls in flight, and a fresh one past them refused
+ * (plain workerd enforces none). Every call is held until `heldUntil`
+ * Dynamic Workers have calls in flight at once, so calls sent together
+ * meet whatever the timing, then let go. Counts the isolates asked for
+ * and the most that ever had calls in flight at once.
+ */
+const cloudflareLoader = (heldUntil: number) => {
+  const real = env.LOADER;
+  const inFlight = new Map<object, number>();
+  const together = Promise.withResolvers<null>();
+  const seen = { isolates: 0, most: 0 };
+  const counted = async (worker: object, call: () => Promise<unknown>) => {
+    const calls = inFlight.get(worker) ?? 0;
+    if (calls === 0 && inFlight.size >= 4) {
+      throw new Error("Too many Dynamic Workers in flight in this request");
+    }
+    inFlight.set(worker, calls + 1);
+    seen.most = Math.max(seen.most, inFlight.size);
+    if (inFlight.size >= heldUntil) {
+      together.resolve(null);
+    }
+    try {
+      await together.promise;
+      return await call();
+    } finally {
+      const left = (inFlight.get(worker) ?? 1) - 1;
+      if (left === 0) {
+        inFlight.delete(worker);
+      } else {
+        inFlight.set(worker, left);
+      }
+    }
+  };
+  /** `stub`, each call of its entrypoints counted as `worker`'s. */
+  const countedStub = (worker: object, stub: WorkerStub): WorkerStub =>
+    new Proxy(stub, {
+      get: (target, name, receiver): unknown => {
+        if (name !== "getEntrypoint") {
+          return Reflect.get(target, name, receiver);
+        }
+        return (...args: Parameters<WorkerStub["getEntrypoint"]>) => {
+          const entrypoint = target.getEntrypoint(...args);
+          return new Proxy(entrypoint, {
+            get: (on, method): unknown => {
+              const run: unknown = Reflect.get(on, method, on);
+              if (typeof method !== "string" || typeof run !== "function") {
+                return run;
+              }
+              return async (...callArgs: unknown[]): Promise<unknown> =>
+                await counted(worker, async (): Promise<unknown> => {
+                  const answered: unknown = await Reflect.apply(
+                    run,
+                    on,
+                    callArgs
+                  );
+                  return answered;
+                });
+            },
+          });
+        };
+      },
+    });
+  const loader: WorkerLoader = {
+    get: (name, getCode) => {
+      seen.isolates += 1;
+      return countedStub({}, real.get(name, getCode));
+    },
+    load: (code) => {
+      seen.isolates += 1;
+      return countedStub({}, real.load(code));
+    },
+  };
+  return { loader, seen };
+};
+
 /** Core's env, but `binding` as `replaced`. */
 const envWith = <K extends keyof Env>(binding: K, replaced: Env[K]): Env =>
   new Proxy(env, {
@@ -557,6 +635,64 @@ describe("documents shared in the onboarding", { timeout: 60_000 }, () => {
         other: "document.unsupported",
       },
       sent: files.length,
+    });
+  });
+
+  it("are all taken when several are shared at once, as the step sends them", async () => {
+    const { api: admin } = await signedInApi(idp, "admin");
+    const run = crypto.randomUUID();
+    const files = [
+      { name: `handbook-${run}.docx`, bytes: draft },
+      {
+        name: `delayed-shipment-${run}.md`,
+        bytes: fileOf("# Delayed shipment\n\nSupport tells the customer."),
+      },
+      {
+        name: `leadership-${run}.txt`,
+        bytes: fileOf("Leadership meeting: claims go to ClaimsPro."),
+      },
+      {
+        name: `prices-${run}.csv`,
+        bytes: fileOf("Product,Price\nBasic,10\n"),
+      },
+      { name: `teams-${run}.csv`, bytes: fileOf("Team,Lead\nOps,Ada\n") },
+    ];
+    // One browser connection is one request on Cloudflare, however many
+    // files go over it. Each call held until as many extract at once as
+    // core ever lets them.
+    const { LOADER: loader } = env;
+    const cloudflare = cloudflareLoader(extractionsAtOnce);
+    env.LOADER = cloudflare.loader;
+    let result: string[];
+    try {
+      ({ result } = await answering(
+        files.map(() => answer(reading)),
+        async () =>
+          await Promise.all(
+            files.map(
+              async (file) =>
+                await outcome(
+                  admin.onboarding.shareDocument({ locale: "en", ...file })
+                )
+            )
+          )
+      ));
+    } finally {
+      env.LOADER = loader;
+    }
+    const listedNow = await admin.onboarding.documents();
+    expect({
+      result,
+      listed: files.map(({ name }) =>
+        listedNow.some((each) => each.name === name)
+      ),
+      seen: cloudflare.seen,
+    }).toStrictEqual({
+      result: files.map(() => "ok"),
+      listed: files.map(() => true),
+      // Each file read twice, its own isolate each time: once for its
+      // reading, once as the Brain keeps it.
+      seen: { isolates: files.length * 2, most: extractionsAtOnce },
     });
   });
 
