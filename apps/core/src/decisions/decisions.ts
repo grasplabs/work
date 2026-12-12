@@ -1,5 +1,5 @@
 import type { AuditActor, AuditEntry } from "@grasp-os/shared/audit";
-import { actorOf, createAuditEvent } from "@grasp-os/shared/audit";
+import { actorOf } from "@grasp-os/shared/audit";
 import {
   decisionErrors,
   decisionLimits,
@@ -31,10 +31,8 @@ import { z } from "zod";
 import {
   auditedBatch,
   outboxed,
-  outboxedEventWhere,
   outboxedIfChanged,
   outboxedWhere,
-  storedEvent,
 } from "../audit-outbox.ts";
 import { mayAct, organizationId } from "../auth/auth.ts";
 import { signInConfig } from "../auth/config.ts";
@@ -237,7 +235,7 @@ interface DecisionColumns {
 const databaseNow = sql`CAST((julianday('now') - 2440587.5) * 86400000 AS INTEGER)`;
 
 /** Only a committed ask is visible, including in historical projections. */
-export const publishedDecision = sql`${workflowDecisions.status} <> 'prepared'`;
+export const publishedDecision = sql`${workflowDecisions.status} NOT IN ('prepared', 'refused')`;
 
 /**
  * That a decision can still be answered at `now`, as a condition on
@@ -718,7 +716,10 @@ export const askDecision = async (
   requireLease: () => void
 ): Promise<void> => {
   const row = await runDecision(env, run, decision);
-  // A replay after losing the close reply must still fail the ask.
+  // A replay after losing the refusal reply must still fail the ask.
+  if (row.status === "refused") {
+    throw workflowResourceErrors.create(authority.code);
+  }
   if (row.status === "closed") {
     await tellDecisionFollowers(env, run.runId);
     throw workflowResourceErrors.create(authority.code);
@@ -746,7 +747,6 @@ export const askDecision = async (
     recipients,
     listed: whom !== undefined,
   });
-  const refusal = createAuditEvent(authority.receipt, "core");
   const liveDecision = and(eq(workflowDecisions.id, row.id), liveRunOf(run));
   const timely = sql`${workflowDecisions.expiresAt} > ${databaseNow}`;
   const denied = and(
@@ -776,33 +776,23 @@ export const askDecision = async (
       db,
       whom === undefined ? entry : { ...entry, provenance: whom }
     ),
-    // A catch can keep the run alive. Withdraw only an outstanding ask,
-    // never a preparation or an answer that won the race.
-    outboxedEventWhere(
-      db,
-      refusal,
-      exists(
-        db
-          .select({ one: sql`1` })
-          .from(workflowDecisions)
-          .where(denied)
-      )
-    ),
+    // A catch can keep the run alive. Withdraw an open ask, or keep
+    // a refused preparation private. Only the transition earns a receipt,
+    // even after a lost reply and an outbox drain.
     db
       .update(workflowDecisions)
-      .set({ status: "closed" })
-      .where(
-        and(
-          eq(workflowDecisions.id, row.id),
-          eq(workflowDecisions.status, "open"),
-          storedEvent(refusal.id)
-        )
-      ),
+      .set({
+        status: sql`CASE WHEN ${workflowDecisions.status} = 'prepared' THEN 'refused' ELSE 'closed' END`,
+      })
+      .where(denied),
+    outboxedIfChanged(db, {
+      ...authority.receipt,
+      detail: { ...authority.receipt.detail, decision: row.id },
+    }),
     db
       .select({
         status: workflowDecisions.status,
         timely: sql<number>`${timely}`.as("timely"),
-        refused: sql<number>`${storedEvent(refusal.id)}`.as("refused"),
       })
       .from(workflowDecisions)
       .where(liveDecision),
@@ -814,7 +804,7 @@ export const askDecision = async (
     await tellDecisionFollowers(env, run.runId);
     throw workflowResourceErrors.create(authority.code);
   }
-  if (current.refused) {
+  if (current.status === "refused") {
     throw workflowResourceErrors.create(authority.code);
   }
   if (current.timely && current.status === "open") {
@@ -1089,7 +1079,9 @@ const statusOf = ({
   decision,
   goesOn,
 }: DecisionWithRun): DecisionView["status"] =>
-  decision.status === "prepared" || (decision.status === "open" && !goesOn)
+  decision.status === "prepared" ||
+  decision.status === "refused" ||
+  (decision.status === "open" && !goesOn)
     ? "closed"
     : decision.status;
 

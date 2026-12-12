@@ -51,7 +51,7 @@ import { withRespond } from "../src/workflows/run-waits.ts";
 import { repairWakes } from "../src/workflows/wakes.ts";
 import { allEvents } from "./audit-events.ts";
 import { countingRequests, losingAskReply } from "./database-requests.ts";
-import { resumed, stopped, whileEngineRefuses } from "./runs.ts";
+import { resumed, statusOnce, stopped, whileEngineRefuses } from "./runs.ts";
 import { outcome, unique } from "./sign-in.ts";
 import { reached } from "./teams-door.ts";
 import { publishDefinition } from "./workflow-publishing.ts";
@@ -360,7 +360,7 @@ const openedBy = async (runId: string): Promise<string> =>
   await vi.waitFor(
     async () => {
       const [decision] = await decisionsOf(runId);
-      if (decision === undefined || decision.status === "prepared") {
+      if (decision === undefined || decision.status !== "open") {
         throw new Error("No decision yet");
       }
       return decision.id;
@@ -1524,6 +1524,61 @@ describe("durability of a JSON workflow's decision", () => {
       await terminateResourceRun(env, owner, workflow.id, runId);
     }
   );
+
+  it("keeps a refused preparation private with one receipt after a lost reply and drain", async () => {
+    const { admin, owner, reviewer, workflow, approval } =
+      await approvalWorkflow({
+        steps: [{ ...hold, for: "1 hour" }, ...approvalSteps()],
+      });
+    const runId = await started(owner, workflow.id, 5000);
+    await expect(statusOnce(runId, "waiting")).resolves.toBe("waiting");
+    const run = await callingRunOf(env, workflow.id, runId);
+    if (!run) {
+      throw new Error("Expected a live run");
+    }
+    const { decision } = await prepareRunDecision(
+      env,
+      { ...run, createdAt: Date.now() },
+      "review",
+      "review:task",
+      {
+        binding: "invoiceApproval",
+        recipients: [reviewer.userId],
+        prompt: "Approve the invoice?",
+        input: { amount: 10 },
+      }
+    );
+    const replay = await reviewReplay(workflow.id, runId, decision);
+    await revokeBinding(
+      env,
+      admin,
+      { type: "workflow", id: workflow.id },
+      approval.id
+    );
+    await expect(replay(losingAskReply())).rejects.toThrow("Lost ask reply");
+    const receipts = ["prepared", "workflow.call_denied"];
+    await expect(receiptsOf(runId)).resolves.toStrictEqual(receipts);
+    await expect(replay(env)).rejects.toMatchObject({
+      code: "workflow.call_denied",
+    });
+    expect({
+      receipts: await receiptsOf(runId),
+      asks: await asksOf(decision),
+      read: await outcome(decisionFor(env, reviewer, decision)),
+      waits: await withRespond(
+        env,
+        runId,
+        [{ kind: "decision", id: decision }],
+        reviewer
+      ),
+    }).toStrictEqual({
+      receipts,
+      asks: [],
+      read: "decision.not_found",
+      waits: [],
+    });
+    await terminateResourceRun(env, owner, workflow.id, runId);
+  });
 
   it("delivers a committed ask after losing its reply, with one message and no failure receipt", async () => {
     const other = await person("user");

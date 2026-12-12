@@ -2204,6 +2204,16 @@ class SealedRun implements SealedRunKind {
   #failureOfStep(step: string, error: StepError): Failure {
     const sealed = this.#stepOf(step);
     const task = sealed?.task;
+    // An ask may already be visible, even if this attempt failed reading
+    // it back. Only a definite refusal leaves no outstanding ask. Decide
+    // here from the journal so engine retries and replays agree.
+    if (
+      sealed?.kind === "ask" &&
+      error.code !== "workflow.call_denied" &&
+      error.code !== "brain.revoked"
+    ) {
+      return notCaught();
+    }
     return task === undefined || (sealed?.kind === "task" && isEventWait(task))
       ? notCaught()
       : failureOf(error, task, false);
