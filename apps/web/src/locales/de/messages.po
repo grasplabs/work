@@ -9326,6 +9326,10 @@ msgstr "Ich konnte aus {signIn} nicht lesen, wer wo arbeitet. Verbinden Sie es n
 msgid "I couldn’t read this one"
 msgstr "Diese konnte ich nicht lesen"
 
+#: src/routes/setup.tsx
+msgid "I couldn’t save that you’ve finished. Try again in a moment."
+msgstr "Ich konnte nicht speichern, dass Sie fertig sind. Versuchen Sie es gleich noch einmal."
+
 #: src/onboarding/forget-teams.tsx
 msgid "I erase everything your Brain keeps of your teams, every earlier version too, for everyone. Your list of teams and people stays as it is, and the next time you confirm it, your Brain gets it again. This can’t be undone."
 msgstr "Ich lösche alles, was Ihr Brain von Ihren Teams aufbewahrt, auch jede frühere Fassung, für alle. Ihre Liste der Teams und Personen bleibt, wie sie ist, und wenn Sie sie das nächste Mal bestätigen, bekommt Ihr Brain sie wieder. Das lässt sich nicht rückgängig machen."
@@ -21015,6 +21019,7 @@ msgstr "Versuchen"
 #: src/interview/route.tsx
 #: src/onboarding/company-step.tsx
 #: src/onboarding/document-shelf.tsx
+#: src/routes/setup.tsx
 #: src/settings/sign-in-settings.tsx
 #: src/workflows/run-detail.tsx
 #: src/workflows/workflow-triggers.tsx

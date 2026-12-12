@@ -126,6 +126,16 @@ const gateNow = async () => {
   return gate;
 };
 
+/** Why a sign-in was refused, as the page it is sent back to reads it; none when it wasn't. */
+const refusedWith = (attempt: { location: string | null }) =>
+  new URL(attempt.location ?? "", "https://x.test").searchParams.get("error");
+
+/** Why the gate opened, and as whom, from what was on record meanwhile. */
+const openings = (events: AuditEvent[]) =>
+  events
+    .filter(({ action }) => action === "onboarding.gate.opened")
+    .map(({ actor, detail }) => [actor.type, detail.reason]);
+
 describe("while the company is onboarding", () => {
   afterEach(reopen);
 
@@ -306,6 +316,32 @@ describe("a deployment staff added with an onboarding", () => {
       untouched: true,
       atStart: { member: false, admin: true, since: made },
       opened: true,
+    });
+  });
+
+  it("opens a deployment that starts closed, whose gate nobody read yet, on Grasp's go or a flow with no onboarding, on record each time", async () => {
+    const made = new Date(Date.now() - 86_400_000).toISOString();
+    const startsClosed = { ...env, ONBOARDING_CLOSED_FROM: made };
+    const commands = adminCommands(startsClosed);
+
+    await env.DB.prepare("DELETE FROM onboarding_gate").run();
+    const go = await auditedDuring(async () => {
+      await commands.open();
+    });
+    const afterGo = await adminSnapshot(startsClosed);
+    await env.DB.prepare("DELETE FROM onboarding_gate").run();
+    const none = await auditedDuring(async () => {
+      await commands.setFlow(flowPresets.none);
+    });
+    const afterNone = await adminSnapshot(startsClosed);
+    await commands.setFlow(null);
+
+    expect({
+      go: [afterGo.gate.open, openings(go)],
+      none: [afterNone.gate.open, openings(none)],
+    }).toStrictEqual({
+      go: [true, [["staff", "go"]]],
+      none: [true, [["staff", "no_onboarding"]]],
     });
   });
 });
@@ -504,16 +540,6 @@ describe("Grasp's go", () => {
     });
   });
 });
-
-/** Why a sign-in was refused, as the page it is sent back to reads it; none when it wasn't. */
-const refusedWith = (attempt: { location: string | null }) =>
-  new URL(attempt.location ?? "", "https://x.test").searchParams.get("error");
-
-/** Why the gate opened, and as whom, from what was on record meanwhile. */
-const openings = (events: AuditEvent[]) =>
-  events
-    .filter(({ action }) => action === "onboarding.gate.opened")
-    .map(({ actor, detail }) => [actor.type, detail.reason]);
 
 /** The configured admin, on a connection of their own. */
 const asAdmin = async () => {

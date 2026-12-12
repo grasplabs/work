@@ -32,18 +32,48 @@ export const goGiven = async (
 };
 
 /**
- * Where someone goes past the last screen: in, or waiting for Grasp's go
- * where the company's flow opens only on it and core doesn't say it was
- * given, asked again now rather than as the page loaded. Staff go in.
+ * Tells core the admin finished `screens`: whether it kept them, which
+ * it says once it did.
+ */
+export const finishKept = async (
+  core: Pick<CoreConnection, "withSession">,
+  screens: readonly SetupStepId[]
+): Promise<boolean> => {
+  try {
+    await core.withSession(
+      async (session) => await session.onboarding.finishSteps([...screens])
+    );
+    return true;
+  } catch {
+    return false;
+  }
+};
+
+/**
+ * Where someone goes past the last screen, having finished `screens`:
+ * in, or waiting for Grasp's go where the company's flow opens only on
+ * it and core doesn't say it was given, asked again now rather than as
+ * the page loaded. Staff go in. There, they wait only once core kept the
+ * finish (`not_kept` otherwise, and they stay to try again): nothing
+ * after it would tell core. Anywhere else a finish core didn't hear is
+ * said again from where they land, which sends them back to finish.
  */
 export const pastLastScreen = async (
   core: Pick<CoreConnection, "withSession">,
-  { onGo, staff }: { onGo: boolean; staff: boolean }
-): Promise<"in" | "wait"> => {
-  if (!onGo || staff || (await goGiven(core))) {
+  {
+    onGo,
+    staff,
+    screens,
+  }: { onGo: boolean; staff: boolean; screens: readonly SetupStepId[] }
+): Promise<"in" | "wait" | "not_kept"> => {
+  const kept = await finishKept(core, screens);
+  if (!onGo || staff) {
     return "in";
   }
-  return "wait";
+  if (!kept) {
+    return "not_kept";
+  }
+  return (await goGiven(core)) ? "in" : "wait";
 };
 
 /**

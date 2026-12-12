@@ -8,7 +8,7 @@ import { expect } from "@playwright/test";
 import { adminCommand, adminSnapshot } from "./admin-steering.ts";
 import { test } from "./csp.ts";
 import { apiOf, signInAs, signInConfiguredAdmin, signInTo } from "./people.ts";
-import { installReadingClock, lineOf, readInto, readUntil } from "./speech.ts";
+import { installReadingClock, lineOf, readInto, readOnto } from "./speech.ts";
 import { workbookOf } from "./staff-workbook.ts";
 
 // A company's own onboarding flow, end to end: a flow of the AI step
@@ -123,15 +123,7 @@ test("an admin whose company's Grasp opens only on Grasp's go finishes, waits si
     // On Grasp's go, the page's next look takes them to the platform by
     // itself, on the same session.
     await adminCommand({ type: "onboarding.gate.open", payload: {} });
-    await readUntil(
-      page,
-      async () => {
-        await page.waitForURL((url) => url.pathname === "/", {
-          timeout: 1000,
-        });
-      },
-      2 * lookAgainMs
-    );
+    await readOnto(page, "/", 2 * lookAgainMs);
     await expect(waiting).toHaveCount(0);
   } finally {
     await adminCommand({ type: "onboarding.flow", payload: { flow: null } });

@@ -370,7 +370,10 @@ export type GateOpening = "go" | "finished" | "no_onboarding";
 
 /**
  * Opens the gate to everyone in the company: on Grasp's go, unless
- * `reason` says the company's flow opened it. On record with why. Every
+ * `reason` says the company's flow opened it. On record with why. A
+ * deployment that starts closed has its gate kept first, as closed since
+ * it was made, so the opening has a row to open and the gate reads open
+ * after it, as closing keeps it before it closes. Every
  * session for an interview alone ends in the same batch, where the gate
  * is open after it: whoever had one signs in again, and joins as a
  * member. `firstTime` opens only a gate never opened before, in the same
@@ -383,6 +386,7 @@ export const openGate = async (
   reason: GateOpening = "go",
   { firstTime = false }: { firstTime?: boolean } = {}
 ): Promise<void> => {
+  await stored(env);
   const db = drizzle(env.DB);
   const results = await auditedBatch(env, db, [
     db
@@ -469,7 +473,5 @@ export const openAsFinished = async (
   env: Env,
   by: AuditActor
 ): Promise<void> => {
-  // A deployment that starts closed has its gate kept before it opens.
-  await stored(env);
   await openGate(env, by, "finished", { firstTime: true });
 };

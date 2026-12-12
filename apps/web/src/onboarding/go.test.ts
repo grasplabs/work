@@ -6,17 +6,34 @@ import { tabOn } from "../test-core.ts";
 import { pastLastScreen, waitsForGo } from "./go.ts";
 
 // Where the setup leaves someone who finished a flow that opens only on
-// Grasp's go (go.ts): waiting, as core says now, never Grasp's staff, and
-// never over a screen asked for by name.
+// Grasp's go (go.ts): waiting, as core says now, only once core kept the
+// finish, never Grasp's staff, and never over a screen asked for by name.
 
 const onGo: OnboardingFlow = { ...flowPresets.setup, opens: "go" };
 const path = flowScreens(onGo);
 
-/** The tab's connection to a core that answers whether the onboarding is behind them with `behind`. */
-const answering = (behind: () => Promise<boolean>) => {
-  const asked = { times: 0 };
+/**
+ * The tab's connection to a core that keeps a finish or fails it
+ * (`kept`), and answers whether the onboarding is behind them with
+ * `behind`: what it was told, and how often it was asked.
+ */
+const answering = (
+  behind: () => Promise<boolean>,
+  kept: () => Promise<void> = async () => {
+    await Promise.resolve();
+  }
+) => {
+  const asked: { times: number; finished: string[][] } = {
+    times: 0,
+    finished: [],
+  };
   const core = tabOn({
     onboarding: {
+      finishSteps: async (screens: string[]) => {
+        asked.finished.push(screens);
+        await kept();
+        return { done: screens };
+      },
       behind: async () => {
         asked.times += 1;
         return await behind();
@@ -26,28 +43,42 @@ const answering = (behind: () => Promise<boolean>) => {
   return { core, asked };
 };
 
+const outOfReach = async (): Promise<never> =>
+  await Promise.reject(new Error("The onboarding is out of reach."));
+
 describe("past the last screen of a flow that opens on Grasp's go", () => {
   it.each([
     { core: "says the go was given", behind: true, to: "in" },
     { core: "says it wasn't", behind: false, to: "wait" },
-  ])("goes $to where core, asked again now, $core", async ({ behind, to }) => {
-    const { core, asked } = answering(
-      async () => await Promise.resolve(behind)
-    );
+  ])(
+    "goes $to once core kept the finish, where core, asked again now, $core",
+    async ({ behind, to }) => {
+      const { core, asked } = answering(
+        async () => await Promise.resolve(behind)
+      );
+      await expect(
+        pastLastScreen(core, { onGo: true, staff: false, screens: path })
+      ).resolves.toBe(to);
+      expect(asked).toStrictEqual({ times: 1, finished: [path] });
+    }
+  );
+
+  it("waits where asking core whether the go was given fails", async () => {
+    const { core } = answering(outOfReach);
     await expect(
-      pastLastScreen(core, { onGo: true, staff: false })
-    ).resolves.toBe(to);
-    expect(asked.times).toBe(1);
+      pastLastScreen(core, { onGo: true, staff: false, screens: path })
+    ).resolves.toBe("wait");
   });
 
-  it("waits where asking core fails", async () => {
-    const { core } = answering(
-      async () =>
-        await Promise.reject(new Error("The onboarding is out of reach."))
+  it("stays to try again, asking nothing more, where core didn't keep the finish", async () => {
+    const { core, asked } = answering(
+      async () => await Promise.resolve(false),
+      outOfReach
     );
     await expect(
-      pastLastScreen(core, { onGo: true, staff: false })
-    ).resolves.toBe("wait");
+      pastLastScreen(core, { onGo: true, staff: false, screens: path })
+    ).resolves.toBe("not_kept");
+    expect(asked.times).toBe(0);
   });
 
   it.each([
@@ -57,11 +88,27 @@ describe("past the last screen of a flow that opens on Grasp's go", () => {
       onGo: false,
       staff: false,
     },
-  ])("lets $who in without asking", async ({ onGo: go, staff }) => {
-    const { core, asked } = answering(async () => await Promise.resolve(false));
-    await expect(pastLastScreen(core, { onGo: go, staff })).resolves.toBe("in");
-    expect(asked.times).toBe(0);
-  });
+  ])(
+    "lets $who in without asking, whether or not core kept the finish",
+    async ({ onGo: go, staff }) => {
+      const kept = answering(async () => await Promise.resolve(false));
+      const lost = answering(
+        async () => await Promise.resolve(false),
+        outOfReach
+      );
+      const past = await Promise.all(
+        [kept, lost].map(
+          async ({ core }) =>
+            await pastLastScreen(core, { onGo: go, staff, screens: path })
+        )
+      );
+      expect({
+        past,
+        asked: [kept.asked.times, lost.asked.times],
+        told: kept.asked.finished,
+      }).toStrictEqual({ past: ["in", "in"], asked: [0, 0], told: [path] });
+    }
+  );
 });
 
 describe("the setup showing the wait for Grasp's go", () => {

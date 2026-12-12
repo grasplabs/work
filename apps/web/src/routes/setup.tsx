@@ -36,11 +36,12 @@ import { loadCoreStatus } from "../core-connection.ts";
 import { CoreTimeoutError, timeoutMs } from "../core.ts";
 import type { Session } from "../core.ts";
 import { PageError } from "../frame/page-states.tsx";
+import { TopError } from "../frame/top-error.tsx";
 import { loadFromCore, notLoadedText } from "../load-from-core.tsx";
 import { CalmFrame } from "../onboarding/calm-frame.tsx";
 import type { Ways } from "../onboarding/calm-frame.tsx";
 import { poses } from "../onboarding/field/poses.ts";
-import { pastLastScreen, waitsForGo } from "../onboarding/go.ts";
+import { finishKept, pastLastScreen, waitsForGo } from "../onboarding/go.ts";
 import { keptKey, writeKept } from "../onboarding/kept.ts";
 import { todayInUtc } from "../onboarding/send-plan.ts";
 import { SetupStepBody } from "../onboarding/setup-steps.tsx";
@@ -120,13 +121,8 @@ const notePlace = async (
   core: ReturnType<typeof useCore>,
   finished: SetupStep[]
 ): Promise<void> => {
-  try {
-    await core.withSession(
-      async (session) => await session.onboarding.finishSteps(finished)
-    );
-  } catch {
-    // Said again with the next screen.
-  }
+  // Said again with the next screen.
+  await finishKept(core, finished);
 };
 
 /**
@@ -255,6 +251,8 @@ const Setup = () => {
       finishedNow,
       asked: asked !== undefined,
     });
+  // The last screen's finish, where core didn't keep it: they stay to try again.
+  const [finishFailed, setFinishFailed] = useState(false);
   // The screen after this one; past the last, every screen is finished
   // and the admin is in the platform, or waits for Grasp's go, as core
   // says now (`pastLastScreen`).
@@ -264,10 +262,17 @@ const Setup = () => {
       await turnTo(next);
       return;
     }
-    await notePlace(core, [...path]);
-    if (
-      (await pastLastScreen(core, { onGo, staff: identity.staff })) === "wait"
-    ) {
+    setFinishFailed(false);
+    const past = await pastLastScreen(core, {
+      onGo,
+      staff: identity.staff,
+      screens: path,
+    });
+    if (past === "not_kept") {
+      setFinishFailed(true);
+      return;
+    }
+    if (past === "wait") {
       setFinishedNow(true);
       await navigate({ to: "/setup", replace: true });
       return;
@@ -306,6 +311,19 @@ const Setup = () => {
       pose={poses[step]}
     >
       {/* The next step's lines fetched ahead, this one's remembered for the next time through, and Stephen answering what was done. */}
+      <TopError
+        action={{
+          label: t`Try again`,
+          run: onward,
+        }}
+        onClose={() => {
+          setFinishFailed(false);
+        }}
+      >
+        {finishFailed
+          ? t`I couldn’t save that you’ve finished. Try again in a moment.`
+          : null}
+      </TopError>
       <StepVoice
         key={step}
         next={path[index + 1]}
