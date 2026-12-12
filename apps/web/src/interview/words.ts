@@ -35,7 +35,10 @@ export interface LoopWords {
   openQuestionNote: (question: string) => string;
   /** His first line asked that open question again. */
   askedAgainNote: string;
-  /** It opens again as they switched the language on screen: the conversation before was in another. */
+  /**
+   * It opens again as they switched the language on screen: the conversation before was in another.
+   * Core's context it follows names the new language and gives his closing lines in it.
+   */
   languageNote: string;
   /** It opens again as they asked to type from now on: typed, without sound. */
   typedNote: string;
@@ -87,7 +90,7 @@ export const useLoopWords = (locale: Locale): LoopWords => {
       `Your question that was open when the conversation before ended: "${question}"`,
     askedAgainNote: "Your first line asked that question again.",
     languageNote:
-      "They just switched the language on screen, to the one named above. The conversation before was in another language.",
+      "They just switched the language on screen, to the one named above, and your own lines above are in it. The conversation before was in another language.",
     typedNote:
       "They asked to type from now on: they now type their answers and read yours.",
     timeUpNote: "The time for this interview is up.",
