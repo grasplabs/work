@@ -5,7 +5,12 @@ import type { WorkflowDuration } from "@grasp-os/workerflow/contracts";
 import { afterEach, beforeAll, describe, expect, it } from "vite-plus/test";
 
 import { revokeBinding } from "../src/binding-approvals.ts";
-import { keyMarkerOf } from "../src/workflows/host.ts";
+import {
+  countedStep,
+  keyMarkerOf,
+  waitKeyOf,
+  waitStep,
+} from "../src/workflows/host.ts";
 import { endLiveResourceRuns } from "./json-workflow-apps.ts";
 import { connectModels } from "./model-provider.ts";
 import { admittedFreely } from "./runs.ts";
@@ -62,6 +67,30 @@ const retrySteps = (tries: Tries, part: "decide" | "run"): number =>
       key.includes(`:retry:`) &&
       key.endsWith(`:${part}`)
   ).length;
+
+// The engine permits repeated names. Exercise the quota boundary directly
+// because sealed workflows reject a repeated name before admission.
+describe("workflow step quotas", () => {
+  it("resumes the second occurrence of a step at its own quota position", async () => {
+    const step = countedStep(retryingEngine().step, 2);
+    const attempts: unknown[] = [];
+    const record = async (context?: unknown) => {
+      attempts.push(context);
+      return await Promise.resolve(null);
+    };
+    await step.do("fetch", {}, record);
+    const second = step.roundsOf("fetch", {}, record);
+    const busy = waitStep(await waitKeyOf("fetch"), "busy", 1);
+    await second();
+    await step.sleep(busy, 1000);
+    await second(`${busy}:run`);
+    expect(attempts).toMatchObject([
+      { stepOrdinal: 1 },
+      { stepOrdinal: 2 },
+      { stepOrdinal: 2 },
+    ]);
+  });
+});
 
 // The ways a catch, a raise, a retry or a sleep can fail a sealed run's
 // security, each refused or held by the host: code going on past a
@@ -413,7 +442,7 @@ return ${taskStep("fetch", '(() => { rounds += 1; if (rounds < 2) throw new Erro
 
   it("keeps the original quota position when replaying provider and connector holds", async () => {
     for (const marker of [
-      keyMarkerOf(Date.now(), { provider: "test", trouble: "refused" }),
+      keyMarkerOf(1_700_000_000_000, { provider: "test", trouble: "refused" }),
       { "$grasp:throttled": 1000 },
     ]) {
       const journal = new Map<string, Journaled>([

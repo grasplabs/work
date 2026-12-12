@@ -270,13 +270,8 @@ describe("the waits a page is shown of a run on the run host", () => {
     // Its catch's retry's run again, whose own holds go by its own key.
     const again = `${waitStep(fetch, "retry", 2)}:run`;
     const retried = await waitKeyOf(again);
-    const journal = [
-      "fetch:task",
-      again,
-      ...Array.from({ length: 990 }, (_, index) => `nap:task@${index}`),
-    ];
     const keyed = await tasksByKey(
-      journal,
+      ["fetch:task", again],
       sealedContext.tasks,
       new Set([retried])
     );

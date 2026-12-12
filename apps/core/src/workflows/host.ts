@@ -1011,7 +1011,7 @@ export const modelCallLimitOf = (env: Env): number =>
  * run again), each a place of its own. Counted over every replay, so each
  * step keeps its place.
  */
-const countedStep = (step: RunStep, stepLimit: number) => {
+export const countedStep = (step: RunStep, stepLimit: number) => {
   let own = 0;
   let params = false;
   /** The step's place among the run's own steps; none for core's own. */
