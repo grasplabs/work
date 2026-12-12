@@ -400,13 +400,12 @@ describe("the chats window", () => {
     expect(dialog()?.querySelector("mark")?.textContent).toBe("lease");
   });
 
-  it("moves its highlight with the arrows, from New chat down the chats and back, and closes on Escape", async () => {
+  it("opens with no row highlighted, moves the highlight with the arrows from New chat down the chats and back, and closes on Escape", async () => {
     await shown();
     await openWindow({ key: "k", ctrlKey: true });
-    await vi.waitFor(() => {
-      expect(highlighted()).toBe("new");
-    });
+    expect(highlighted()).toBeUndefined();
 
+    await press({ key: "ArrowDown" });
     await press({ key: "ArrowDown" });
     await press({ key: "ArrowDown" });
     expect(highlighted()).toBe("lease");
@@ -419,7 +418,7 @@ describe("the chats window", () => {
     });
   });
 
-  it("marks the chat open on the page as the current one, and no other", async () => {
+  it("tells a screen reader which chat is open on the page, and no other", async () => {
     setActiveChat("lease");
     await shown();
     await openWindow({ key: "k", ctrlKey: true });

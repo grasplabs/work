@@ -439,9 +439,9 @@ const styles = stylex.create({
     paddingInlineEnd: space[5],
   },
   largeList: { padding: space[2] },
-  // Its rows at the regular weight, the open one alone at the medium (`largeCurrent`). Their fill
-  // comes at once under the pointer or the keys and fades as it leaves, as the palette goes; no
-  // row moves.
+  // Its rows at the regular weight, all of them: the open one (`current`) is said, not drawn, so
+  // nothing at rest looks pointed at. Their fill comes at once under the pointer or the keys and
+  // fades as it leaves, as the palette goes; no row moves.
   largeItem: {
     paddingInline: space[3],
     fontWeight: font.weightNormal,
@@ -451,13 +451,6 @@ const styles = stylex.create({
       ":is([data-highlighted])": "0s",
     },
     transitionTimingFunction: duration.ease,
-  },
-  // The open one: the medium weight on a card, its hairline edge, as an outline row marks its
-  // own: not a fill, which is the highlight's alone, so the two never read as one, and the
-  // highlight's fill lies inside the edge while both are on it.
-  largeCurrent: {
-    fontWeight: font.weightMedium,
-    boxShadow: `inset 0 0 0 ${size.hairline} ${colors.border}`,
   },
   // One line to a row: words longer than it end in an ellipsis.
   largeWords: {
@@ -1274,8 +1267,7 @@ export const CommandItem = ({
           styles.notCurrent,
           large && listStyles.menuItem,
           large && styles.largeItem,
-          current && styles.current,
-          large && current && styles.largeCurrent,
+          current && !large && styles.current,
           large && listStyles.cut,
           state.highlighted && listStyles.itemHighlighted,
           state.disabled && !state.pending && listStyles.itemDisabled,
@@ -1508,6 +1500,9 @@ const CommandRoot = ({
     };
   };
   const { root, rows, handleFieldKeys, opened } = useRowActions(find);
+  // The words in the field, held by the page or here.
+  const [queryHere, setQueryHere] = useState(defaultInputValue ?? "");
+  const query = inputValue ?? queryHere;
   const run = (value: string, details: CommandActionDetails) =>
     runAction(
       () => onAction?.(value, details),
@@ -1533,16 +1528,15 @@ const CommandRoot = ({
       items={items}
       defaultQuery={defaultInputValue}
       query={inputValue}
-      onQueryChange={
-        onInputValueChange === undefined
-          ? undefined
-          : (next: string) => {
-              onInputValueChange(next);
-            }
-      }
+      onQueryChange={(next: string) => {
+        setQueryHere(next);
+        onInputValueChange?.(next);
+      }}
       filter={filter ? undefined : false}
       status={loading ? "loading" : "idle"}
-      autoHighlight
+      // A large palette opens calm, no row pointed at, until an arrow or the pointer picks one;
+      // typing highlights the best match there too, so Enter runs it.
+      autoHighlight={!large || query.trim() !== ""}
       loop
       onAction={run}
       pendingAnnouncement={catalog.action.loading}
@@ -1625,9 +1619,10 @@ export interface CommandDialogProps extends Omit<CommandProps, "style"> {
    * quick jump: wider, of a fixed height, and centred, together, as a centred panel must not change
    * height and a tall fixed one at the top looks wrong. Few, many or no results, and loading, leave
    * it and its search field where they are. Its rows read at the interface's text size, a menu's
-   * height, at the regular weight with the `current` one at the medium on a hairline card; the
-   * typed words are marked in them (with `filter={false}` too), and a row its foot cuts says
-   * there is more. On a phone a sheet, as `default`.
+   * height, all at the regular weight (the `current` one is said to a screen reader, not drawn);
+   * no row is highlighted until an arrow, the pointer or typing picks one; the typed words are
+   * marked in them (with `filter={false}` too), and a row its foot cuts says there is more. On a
+   * phone a sheet, as `default`.
    * @default "default"
    */
   size?: "default" | "lg";

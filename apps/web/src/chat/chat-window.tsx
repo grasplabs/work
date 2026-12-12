@@ -656,9 +656,9 @@ const rowWaitFrames = 120;
 
 /**
  * Highlights chat `chatId`'s row once the window lists it, as the arrows
- * would: Damsko's CommandDialog takes no row to highlight (its Command
- * highlights the first), so the search field is given an arrow down a
- * frame at a time until it is that row. Then `done`.
+ * would: Damsko's CommandDialog takes no row to highlight (a large one
+ * opens on none), so the search field is given an arrow down a frame at
+ * a time until it is that row. Then `done`.
  */
 const useBackToRow = (
   chatId: string | undefined,
