@@ -13,6 +13,7 @@ import type {
   WorkflowDraft,
   WorkflowDraftOutdated,
 } from "@grasp-os/shared/workflow-resources";
+import type { WorkflowDocument } from "@grasp-os/workflow-schema/format";
 
 import type { Acting } from "./auth/identity.ts";
 import type { ChatWriter, Live, Who } from "./draft-store.ts";
@@ -192,13 +193,17 @@ const shown = async (
   } = {}
 ): Promise<WorkflowDraft> => {
   let problems: WorkflowDefinitionProblem[];
+  // Checked once: the diagram is drawn from the document the check passed.
+  let document: WorkflowDocument | undefined;
   try {
     if (permitted instanceof Error) {
       throw permitted;
     }
-    problems = boundedProblems(
-      await definitionProblems(env, by, source, id, { read: permitted })
-    );
+    const checked = await definitionProblems(env, by, source, id, {
+      read: permitted,
+    });
+    problems = boundedProblems(checked.problems);
+    ({ document } = checked);
   } catch (error) {
     const slow = workflowResourceErrors.codeOf(error) === "workflow.build_slow";
     (slow ? log.warn : log.error)("workflow.draft_unchecked", {
@@ -212,7 +217,8 @@ const shown = async (
     revision,
     source,
     problems,
-    diagram: problems.length === 0 ? await drawnFor(env, by, id, source) : null,
+    diagram:
+      document === undefined ? null : await drawnFor(env, by, id, document),
     ...(outdated === undefined ? {} : { outdated }),
   };
 };
@@ -263,25 +269,22 @@ interface Edit {
 }
 
 /**
- * Saves `source` over `revision` into the draft of the workflow `input`
- * names for `by`: as their own checkpoint, or the turn of `chat`'s
- * agent's; a text that is the live version's again is no change
+ * Saves `source` over `revision` into `drafted`, the draft of a workflow
+ * `by` may write (`workflowDrafted`, checked by the caller before
+ * anything of the text is read): as their own checkpoint, or the turn of
+ * `chat`'s agent's; a text that is the live version's again is no change
  * (draft-store.ts). The text is kept canonical (`canonicalDraft`), or as
- * written when it isn't JSON, problems and all. Who
- * may write it is checked last, right before the write is sent
- * (`workflowDrafted`), then `admit`, if given. Checked once saved, it
- * answers the draft as the editor shows it, and as its builders see it.
+ * written when it isn't JSON, problems and all. `admit`, if given, is
+ * the last check before the write. Checked once saved, it answers the
+ * draft as the editor shows it, and as its builders see it.
  */
 const saveText = async (
   env: Env,
   by: Acting,
-  input: unknown,
+  drafted: Drafted,
   { revision, source: given }: { revision: number; source: string },
   { chat, admit }: Edit
 ): Promise<WorkflowDraft> => {
-  if (typeof input !== "string") {
-    throw workflowResourceErrors.create("workflow.resource_unavailable");
-  }
   // Each App function it calls named as its App names it now: the hint
   // its code's member is named by (workflow-app-functions.ts).
   const named = await withCurrentFunctionNames(env, by, given);
@@ -292,7 +295,6 @@ const saveText = async (
     workflowDraftEditSchema,
     { revision, source: canonicalDraft(named.source) }
   );
-  const drafted = await workflowDrafted(env, by, input);
   // The chat's agent's turn and code step, before `admit`, which stays
   // the last check before the write.
   const writer = await chat?.({ kind: "workflow", id: drafted.subject.id });
@@ -303,7 +305,7 @@ const saveText = async (
     definition: source,
     ...(writer === undefined ? {} : { chat: writer }),
   });
-  return await shown(env, by, input, draft.revision, source, {
+  return await shown(env, by, drafted.subject.id, draft.revision, source, {
     permitted: named.permitted,
   });
 };
@@ -326,7 +328,9 @@ export const editWorkflowDraft = async (
     workflowDraftEditSchema,
     input
   );
-  return await saveText(env, by, workflowInput, edited, edit);
+  // Who may write it first: nothing of the text is read for anyone else.
+  const drafted = await workflowDrafted(env, by, workflowInput);
+  return await saveText(env, by, drafted, edited, edit);
 };
 
 /**
@@ -357,7 +361,7 @@ export const editWorkflowStep = async (
   const saved = await saveText(
     env,
     by,
-    drafted.subject.id,
+    drafted,
     { revision, source: applyStepEdit(read.source, step) },
     edit
   );

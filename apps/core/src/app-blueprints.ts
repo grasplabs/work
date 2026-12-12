@@ -218,7 +218,7 @@ const createShippedWorkflows = async (
   // publish.
   for (const { definition } of named) {
     // oxlint-disable-next-line no-await-in-loop -- a few, one at a time
-    const problems = await definitionProblems(
+    const { problems } = await definitionProblems(
       env,
       undefined,
       definition,

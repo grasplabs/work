@@ -586,14 +586,16 @@ describe("a workflow's draft", () => {
 
     await expect(
       definitionProblems(env, undefined, source, `blueprint-${unique()}`)
-    ).resolves.toStrictEqual([
-      {
-        code: "workflow.too_large",
-        message: "A workflow is at most 1 MiB of UTF-8.",
-        pointer: "",
-        remedy: "Make the workflow smaller: move large constants into data.",
-      },
-    ]);
+    ).resolves.toStrictEqual({
+      problems: [
+        {
+          code: "workflow.too_large",
+          message: "A workflow is at most 1 MiB of UTF-8.",
+          pointer: "",
+          remedy: "Make the workflow smaller: move large constants into data.",
+        },
+      ],
+    });
   });
 
   it("keeps text whose problems would outgrow its row, with a short problem in their place", async () => {
@@ -729,6 +731,59 @@ describe("a workflow's draft", () => {
       read: "role.forbidden",
       edit: "role.forbidden",
       publish: "role.forbidden",
+    });
+  });
+
+  it("refuses a save by someone without a role in the workflow before reading any App it names", async () => {
+    const ada = await person("builder");
+    const outsider = await person("builder");
+    const workflow = await workflowOf(ada);
+    const source = canonicalText({
+      ...JSON.parse(definitionOf()),
+      bindings: {
+        apps: {
+          notes: {
+            app: crypto.randomUUID(),
+            functions: { fn_1: "notes.old" },
+          },
+        },
+      },
+    });
+    let appReads = 0;
+    const counting = {
+      ...env,
+      DB: new Proxy(env.DB, {
+        get: (target, property): unknown =>
+          property === "prepare"
+            ? (sql: string) => {
+                if (sql.includes('from "apps"')) {
+                  appReads += 1;
+                }
+                return target.prepare(sql);
+              }
+            : Reflect.get(target, property),
+      }),
+    };
+    const refused = await outcome(
+      editWorkflowDraft(counting, outsider, workflow.id, {
+        revision: 0,
+        source,
+      })
+    );
+    const readByOutsider = appReads;
+    // Its builder's save of the same text reads the App it names.
+    await editWorkflowDraft(counting, ada, workflow.id, {
+      revision: 0,
+      source,
+    });
+    expect({
+      refused,
+      readByOutsider,
+      readByBuilder: appReads > readByOutsider,
+    }).toStrictEqual({
+      refused: "workflow.resource_unavailable",
+      readByOutsider: 0,
+      readByBuilder: true,
     });
   });
 

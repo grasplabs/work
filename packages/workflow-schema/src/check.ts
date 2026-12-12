@@ -417,7 +417,7 @@ interface Walk {
   /** Every binding, by alias, as the host binds it. */
   readonly bindings: Readonly<Record<string, CatalogBinding>>;
   /** Every step's ID, nested ones included: an expression's roots. */
-  readonly stepIds: readonly string[];
+  readonly stepIds: ReadonlySet<string>;
   /** The steps with a result, by ID. */
   readonly resultSteps: ReadonlySet<string>;
   readonly params: ReadonlySet<string>;
@@ -485,7 +485,7 @@ const refusalOf = (
   place: Place
 ): { message: string; remedy: string } | undefined => {
   const [first] = read.path;
-  if (walk.stepIds.includes(read.root)) {
+  if (walk.stepIds.has(read.root)) {
     if (!walk.resultSteps.has(read.root)) {
       return {
         message: `\`${read.root}\` has no result to read: only a call, generate, decide or waitForEvent step has one.`,
@@ -1326,6 +1326,9 @@ const checkSteps = (
     );
     return;
   }
+  // Passed as it is, not copied for each step: `checkStep` runs to its end
+  // before the next step adds to it, nothing keeps it, and a nested list
+  // copies it for its own.
   const ran = new Set(place.steps);
   for (const [index, step] of steps.entries()) {
     walk.count += 1;
@@ -1333,7 +1336,7 @@ const checkSteps = (
       walk,
       step,
       join(pointer, index),
-      { ...place, steps: new Set(ran) },
+      { ...place, steps: ran },
       (inner, at, around) => {
         checkSteps(walk, inner, at, around, depth + 1);
       }
@@ -1434,6 +1437,24 @@ const holdsValue = (descriptor: ValueDescriptor): boolean => {
   return false;
 };
 
+/**
+ * Every step's ID in `document`, nested ones included, and those of the
+ * steps with a result: one walk of its steps.
+ */
+const stepIdsOf = (
+  document: WorkflowDocument
+): Pick<Walk, "stepIds" | "resultSteps"> => {
+  const stepIds = new Set<string>();
+  const resultSteps = new Set<string>();
+  for (const { step } of eachStep(document.steps)) {
+    stepIds.add(step.id);
+    if (resultStepTypes.has(step.type)) {
+      resultSteps.add(step.id);
+    }
+  }
+  return { stepIds, resultSteps };
+};
+
 /** Checks `json`, a workflow's document as parsed JSON. */
 export const checkWorkflow = (json: unknown): CheckResult => {
   const shape = shapeProblems(json);
@@ -1446,16 +1467,10 @@ export const checkWorkflow = (json: unknown): CheckResult => {
   // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- see SAFETY
   const document = json as WorkflowDocument;
   const params = document.params ?? {};
-  const ids = eachStep(document.steps).map(({ step }) => step.id);
   const walk: Walk = {
     document,
     bindings: bindingsOf(document),
-    stepIds: [...new Set(ids)],
-    resultSteps: new Set(
-      eachStep(document.steps).flatMap(({ step }) =>
-        resultStepTypes.has(step.type) ? [step.id] : []
-      )
-    ),
+    ...stepIdsOf(document),
     params: new Set(
       Object.entries(params)
         .filter(([, param]) => !isSensitive(param))
