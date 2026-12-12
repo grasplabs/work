@@ -37,6 +37,29 @@ describe(summaryPoints, () => {
     ]);
   });
 
+  it("keeps a thanks before the lead-in out of the points", () => {
+    const thanked =
+      "Thanks Sam, that was a really clear picture of your week. Here's your summary. You plan the routes. You check the orders.";
+    const { lead, points } = summaryPoints(thanked);
+    const said = (from: { start: number; end: number }) =>
+      thanked.slice(from.start, from.end).trim();
+    expect(lead === null ? null : said(lead)).toBe(
+      "Thanks Sam, that was a really clear picture of your week. Here's your summary."
+    );
+    expect(points.map(said)).toStrictEqual([
+      "You plan the routes.",
+      "You check the orders.",
+    ]);
+  });
+
+  it("takes a point that says what someone does together with someone for no lead-in", () => {
+    const { lead, points } = summaryPoints(
+      "Du planst die Touren zusammen mit Sam. Du prüfst die Aufträge."
+    );
+    expect(lead).toBeNull();
+    expect(points).toHaveLength(2);
+  });
+
   it("makes every sentence a point when none only leads in", () => {
     const { lead, points } = summaryPoints(
       "You plan the routes. You check the orders."
