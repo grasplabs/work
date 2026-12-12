@@ -18,6 +18,11 @@ export interface Directory {
   apps: ReadonlyMap<string, App>;
   /** Agents' names, where the page read them (the audit trail, for admins). */
   agents?: ReadonlyMap<string, string>;
+  /**
+   * Integrations' names by provider ID, where the page read the catalog
+   * (the Inbox's requests, `integrationNames`).
+   */
+  integrations?: ReadonlyMap<string, string>;
 }
 
 /**

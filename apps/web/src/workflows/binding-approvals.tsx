@@ -146,7 +146,9 @@ export const targetWords = (
       return i18n._(msg`Answered by ${deciders}`);
     }
     case "brain": {
-      return i18n._(msg`The Brain, as each run's person may read it`);
+      return i18n._(
+        msg`What everyone in the company may read in the Brain, read only`
+      );
     }
     case "event": {
       if (target.permissionId !== undefined) {

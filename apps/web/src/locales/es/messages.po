@@ -115,6 +115,10 @@ msgstr "{account} · Solo tú"
 msgid "{account} on {name}"
 msgstr "{account} en {name}"
 
+#: src/apps/resource-bindings.tsx
+msgid "{account} on {name}, {resource}"
+msgstr "{account} en {name}, {resource}"
+
 #: src/frame/ui-words.tsx
 msgid "{action} {count} {unit}?"
 msgstr "¿{action}: {count} {unit}?"
@@ -3538,10 +3542,6 @@ msgstr "Artículo"
 msgid "As"
 msgstr "Como"
 
-#: src/inbox/request-details.tsx
-msgid "as {binding}"
-msgstr "como {binding}"
-
 #: src/settings/stephen-settings.tsx
 msgid "As for Stephen"
 msgstr "Como para Stephen"
@@ -4251,10 +4251,6 @@ msgstr "Cancelar"
 #: src/frame/ui-words.tsx
 msgid "Cancel dictation"
 msgstr "Cancelar el dictado"
-
-#: src/apps/app-access-requests.tsx
-msgid "Capital letters, digits and underscores, starting with a letter, such as CRM."
-msgstr "Mayúsculas, dígitos y guiones bajos, empezando por una letra, como CRM."
 
 #: src/settings/erasures.tsx
 msgid "Cards about them without the address they signed in with can remain. Those built from documents go when an admin deletes those documents, and those an App wrote go when that App’s data is reset."
@@ -11558,7 +11554,6 @@ msgstr "Indica en JSON cada campo de entrada del flujo de trabajo y el lugar del
 msgid "Name each of the workflow's input fields and the place in the message its value comes from, as JSON, such as {example}. Each place is a path (a JSON Pointer)."
 msgstr "Indica en JSON cada campo de entrada del flujo de trabajo y el lugar del mensaje del que sale su valor, como {example}. Cada lugar es una ruta (un JSON Pointer)."
 
-#: src/apps/app-access-requests.tsx
 #: src/apps/app-workflows.tsx
 msgid "Name in the App's code"
 msgstr "Nombre en el código de la aplicación"
@@ -11570,6 +11565,14 @@ msgstr "Nombre no mostrado"
 #: src/apps/release-controls.tsx
 msgid "Name of the hold, such as a case reference"
 msgstr "Nombre de la retención, como una referencia del caso"
+
+#: src/apps/app-access-requests.tsx
+msgid "Name of this access"
+msgstr "Nombre de este acceso"
+
+#: src/inbox/request-details.tsx
+msgid "Name of this access: {binding}"
+msgstr "Nombre de este acceso: {binding}"
 
 #: src/agents/agent-templates.ts
 msgid "Name people only for what they did, never to blame."
@@ -18114,6 +18117,10 @@ msgstr "Detalles técnicos"
 msgid "Tell me again"
 msgstr "Cuéntamelo otra vez"
 
+#: src/apps/app-access-requests.tsx
+msgid "Tells this access apart from the App's other access. Capital letters, digits and underscores, starting with a letter, such as CRM."
+msgstr "Distingue este acceso de los demás accesos de la aplicación. Mayúsculas, dígitos y guiones bajos, empezando por una letra, como CRM."
+
 #: src/frame/ui-words.tsx
 msgid "Terminal"
 msgstr "Terminal"
@@ -18495,12 +18502,12 @@ msgid "The App starts no workflow of its own."
 msgstr "La aplicación no inicia ningún flujo de trabajo propio."
 
 #: src/apps/resource-bindings.tsx
-msgid "The App's actions reach a model, a connector or knowledge only through a binding an admin approves here. Declaring one grants nothing, and revoking a binding stops the next request through it."
-msgstr "Las acciones de la aplicación llegan a un modelo, un conector o conocimiento solo mediante una vinculación que un administrador aprueba aquí. Declarar uno no concede nada, y revocar una vinculación detiene la siguiente solicitud a través de ella."
+msgid "The App's actions reach a model, a connector or the Brain only through a binding an admin approves here. Declaring one grants nothing, and revoking a binding stops the next request through it."
+msgstr "Las acciones de la aplicación llegan a un modelo, un conector o el Cerebro solo mediante una vinculación que un administrador aprueba aquí. Declarar uno no concede nada, y revocar una vinculación detiene la siguiente solicitud a través de ella."
 
 #: src/apps/resource-bindings.tsx
-msgid "The App's actions reach a model, a connector or knowledge only through a binding an admin of your organization approves."
-msgstr "Las acciones de la aplicación llegan a un modelo, un conector o conocimiento solo mediante una vinculación que aprueba un administrador de tu organización."
+msgid "The App's actions reach a model, a connector or the Brain only through a binding an admin of your organization approves."
+msgstr "Las acciones de la aplicación llegan a un modelo, un conector o el Cerebro solo mediante una vinculación que aprueba un administrador de tu organización."
 
 #: src/apps/access-view.tsx
 #: src/apps/draft-changes.tsx
@@ -18586,10 +18593,6 @@ msgstr "El Brain guarda lo que los agentes leen a través de estas conexiones qu
 #: src/brain/sources-page.tsx
 msgid "The Brain may keep, for you alone, some of what an agent reads for you through this connection, while it stays connected."
 msgstr "El cerebro puede guardar, solo para ti, parte de lo que un agente lee para ti a través de esta conexión, mientras siga conectada."
-
-#: src/workflows/binding-approvals.tsx
-msgid "The Brain, as each run's person may read it"
-msgstr "El Cerebro, tal como puede leerlo la persona de cada ejecución"
 
 #: src/brain/brain-section.tsx
 msgid "The Brain's pages"
@@ -18679,6 +18682,10 @@ msgstr "La empresa aún no tiene skills propias."
 #: src/agents/agent-share.tsx
 msgid "The company's admins may take {name} on"
 msgstr "Los administradores de la empresa pueden adoptar a {name}"
+
+#: src/apps/brain-grant-name.ts
+msgid "The company's Brain"
+msgstr "El Cerebro de la empresa"
 
 #: src/agents/agent-templates.ts
 msgid "The company's documents and knowledge."
@@ -18999,6 +19006,7 @@ msgstr "No se pudo quitar la fijación de {who}. Inténtalo de nuevo."
 msgid "The places picked from {label} were changed in the meantime. These are the ones picked now: pick again if you still want to change them."
 msgstr "Los lugares elegidos de {label} cambiaron mientras tanto. Estos son los elegidos ahora: elige de nuevo si aún quieres cambiarlos."
 
+#: src/apps/app-access-requests.tsx
 #: src/apps/resource-bindings.tsx
 msgid "The platform's statistics"
 msgstr "Las estadísticas de la plataforma"
@@ -22019,6 +22027,10 @@ msgstr "Qué recibe cada ejecución del mensaje"
 #: src/routes/_shell.settings.instructions.tsx
 msgid "What every chat in the company starts with. Only admins change them."
 msgstr "Con lo que empieza cada chat de la empresa. Solo los administradores las cambian."
+
+#: src/workflows/binding-approvals.tsx
+msgid "What everyone in the company may read in the Brain, read only"
+msgstr "Lo que todos en la empresa pueden leer en el Cerebro, solo lectura"
 
 #: src/brain/opportunity-drafts.ts
 msgid "What five or more of the team were seen doing:"

@@ -6,7 +6,6 @@ import {
 } from "@grasp-os/shared/permissions";
 import type {
   Permission,
-  PermissionObject,
   PermissionRequest,
 } from "@grasp-os/shared/permissions";
 import { Alert, AlertDescription } from "@grasp-os/ui/components/alert";
@@ -59,9 +58,12 @@ import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 import { useEffect, useId, useState } from "react";
 
+import { workflowNamed } from "../activity/pending.tsx";
+import { connectionName } from "../connections/connection-name.ts";
 import { integrationsOf } from "../connections/integrations.ts";
 import type { Integration } from "../connections/integrations.ts";
 import type { Session } from "../core.ts";
+import { readTeams } from "../directory.ts";
 import { formatDateTime, formatList } from "../format.ts";
 import { LoadingLines, NotLoadedState } from "../frame/page-states.tsx";
 import { loadFromCore } from "../load-from-core.tsx";
@@ -69,12 +71,13 @@ import type { Loaded } from "../load-from-core.tsx";
 import { useCoreAction } from "../use-core-action.ts";
 import { useCore } from "../use-core.ts";
 import { buildsApp } from "./app-role.ts";
+import { brainGrantName } from "./brain-grant-name.ts";
 
 // Asking for a permission for an App's App outside chat, on its
 // Integrations tab (`permissions.request`), and the App's requests still
 // waiting for an admin. Core takes a request only from the App's builders,
 // and only for what the App may hold: a connection, by the tools it may
-// call, under a name its code reaches it by. A request
+// call, under a name that tells it apart from the App's other access. A request
 // allows nothing until an admin grants it, from what they review; this
 // page only asks. The connections offered are those the person sees; core
 // refuses any the App can't hold (a connection that isn't there) with its
@@ -101,7 +104,15 @@ interface Askable {
 /** What the section reads: the App's requests, and the names to show them by. */
 interface Read extends Askable {
   requested: Permission[];
+  /** Teams' names by ID, where a request to read the Brain names teams. */
+  teams: ReadonlyMap<string, string>;
 }
+
+/** Whether any of `requested` is to read the Brain of teams. */
+const namesTeams = (requested: readonly Permission[]): boolean =>
+  requested.some(
+    ({ object }) => object.type === "platform" && object.teams !== undefined
+  );
 
 const nonName = /[^A-Z0-9_]+/gu;
 const nameEnds = /^_+|_+$/gu;
@@ -127,10 +138,7 @@ const readAskable = async (session: Session): Promise<Askable> => {
         .filter(({ status }) => status !== "disconnected")
         .map((connection) => ({
           id: connection.id,
-          label:
-            connection.accountName === null
-              ? integration.name
-              : `${integration.name} · ${connection.accountName}`,
+          label: connectionName(integration.name, connection.accountName),
           source: connection.source,
           provider: connection.provider,
           offered: connection.offeredTools,
@@ -145,17 +153,38 @@ const styles = stylex.create({
   tools: { maxHeight: "15rem" },
 });
 
-/** How a request names what it asks for, by the names the person sees. */
+/**
+ * How a request names what it asks for, in the words the person knows it
+ * by: a connection as the dialog offers it, a workflow by its name, the
+ * Brain with its teams (`brainGrantName`), the platform's statistics.
+ */
 const objectName = (
-  object: PermissionObject,
-  read: Askable,
-  words: { connection: string }
+  { object, actions, workflowNames }: Permission,
+  read: Read,
+  words: { connection: string; statistics: string }
 ): string => {
-  if (object.type === "connection") {
-    const found = read.connections.find(({ id }) => id === object.connectionId);
-    return found === undefined ? words.connection : found.label;
+  switch (object.type) {
+    case "connection": {
+      const { connectionId } = object;
+      const found = read.connections.find(({ id }) => id === connectionId);
+      return found === undefined ? words.connection : found.label;
+    }
+    case "workflow": {
+      return workflowNamed(object.workflowId, workflowNames);
+    }
+    case "platform": {
+      return actions.includes("brain")
+        ? brainGrantName(object.teams ?? [], read.teams)
+        : words.statistics;
+    }
+    case "app": {
+      // Never an App's: only agents and workflows call an App's functions.
+      return object.appId;
+    }
+    default: {
+      return object satisfies never;
+    }
   }
-  return object.type;
 };
 
 /** The tools of the connection chosen, to tick those the App may call. */
@@ -345,7 +374,7 @@ const AskDialog = ({
               />
             )}
             <Field data-invalid={binding !== "" && !named}>
-              <FieldLabel>{t`Name in the App's code`}</FieldLabel>
+              <FieldLabel>{t`Name of this access`}</FieldLabel>
               <Input
                 maxLength={64}
                 onValueChange={setBinding}
@@ -353,7 +382,7 @@ const AskDialog = ({
               />
               {binding === "" || named ? (
                 <FieldDescription>
-                  {t`Capital letters, digits and underscores, starting with a letter, such as CRM.`}
+                  {t`Tells this access apart from the App's other access. Capital letters, digits and underscores, starting with a letter, such as CRM.`}
                 </FieldDescription>
               ) : (
                 <FieldError match>
@@ -401,7 +430,10 @@ const RequestsView = ({
   const { t } = useLingui();
   const [asking, setAsking] = useState(false);
   const { requested } = read;
-  const unnamed = { connection: t`A connection` };
+  const unnamed = {
+    connection: t`A connection`,
+    statistics: t`The platform's statistics`,
+  };
   return (
     <Card size="sm" asChild>
       <section aria-label={t`Access waiting for an admin`}>
@@ -436,7 +468,7 @@ const RequestsView = ({
                 <TableRow>
                   <TableHead>{t`Asked for`}</TableHead>
                   <TableHead>{t`To`}</TableHead>
-                  <TableHead>{t`Name in the App's code`}</TableHead>
+                  <TableHead>{t`Name of this access`}</TableHead>
                   <TableHead>{t`Asked`}</TableHead>
                 </TableRow>
               </TableHeader>
@@ -444,7 +476,7 @@ const RequestsView = ({
                 {requested.map((permission) => (
                   <TableRow key={permission.id}>
                     <TableCell rowHeader>
-                      {objectName(permission.object, read, unnamed)}
+                      {objectName(permission, read, unnamed)}
                     </TableCell>
                     <TableCell wrap>{formatList(permission.actions)}</TableCell>
                     <TableCell>{permission.binding}</TableCell>
@@ -498,7 +530,11 @@ export const AppAccessRequests = ({ app }: { app: ViewedApp }) => {
             ),
             readAskable(session),
           ]);
-          return { requested, ...askable };
+          // Teams by name only where a request names them.
+          const teams = namesTeams(requested)
+            ? await readTeams(session)
+            : new Map<string, string>();
+          return { requested, teams, ...askable };
         },
         left.signal
       );

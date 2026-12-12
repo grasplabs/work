@@ -69,7 +69,8 @@ export const summaryOf = ({
 
 /**
  * Where a connection trigger listens, as its reader may see it (core's
- * `ConnectionLabel`): by its account (`named`); as the asker's own, by
+ * `ConnectionLabel`): by its integration and its account (`named`, its
+ * `account` as `connectionName` words both); as the asker's own, by
  * that person (`asker`), or as someone's own (`someone`), never by the
  * account; as disconnected; or `unknown`, where core gave no label
  * (connect didn't answer). Never by its ID, which means nothing to whoever

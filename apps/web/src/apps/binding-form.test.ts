@@ -21,7 +21,10 @@ const brain = (
   binding: null,
   choices: {
     kind: "brain",
-    permissions: permissions.map((permissionId) => ({ permissionId })),
+    permissions: permissions.map((permissionId) => ({
+      permissionId,
+      teams: [],
+    })),
     truncated: false,
   },
 });

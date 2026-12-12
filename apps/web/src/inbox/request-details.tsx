@@ -26,11 +26,12 @@ const styles = stylex.create({
 });
 
 /**
- * What has to be read of a permission request before deciding it: as
- * which binding its code asks, when a schedule next runs, the version of
- * its App the grant trusts, and who asked. A line with nothing to say is
- * left out, and a trigger's name in code ("START") on its ask to start its
- * workflow with it, as #2503 has it: its title says it starts the workflow.
+ * What has to be read of a permission request before deciding it: the
+ * name that tells it apart from its holder's other access (`binding`),
+ * when a schedule next runs, the version of its App the grant trusts, and
+ * who asked. A line with nothing to say is left out, and a trigger's name
+ * ("START") on its ask to start its workflow with it, as #2503 has it: its
+ * title says it starts the workflow.
  */
 export const RequestDetails = ({
   request,
@@ -48,7 +49,7 @@ export const RequestDetails = ({
     <div {...stylex.props(styles.details)}>
       {triggerStartOf(request) === undefined ? (
         <Text size="sm" color="muted">
-          <Trans>as {binding}</Trans>
+          <Trans>Name of this access: {binding}</Trans>
         </Text>
       ) : null}
       {nextRun === undefined ? null : (

@@ -111,8 +111,12 @@ const changedFor = async (person: Person) => {
   );
 };
 
-/** A connection core labels by `name`, its account. */
-const namedAs = (name: string): ConnectionLabel => ({ kind: "named", name });
+/** A Microsoft 365 connection core labels by `account`, its account. */
+const namedAs = (account: string): ConnectionLabel => ({
+  kind: "named",
+  provider: "microsoft",
+  account,
+});
 
 /** The trigger holding a permission, if a trigger does. */
 const triggerOf = ({ subject }: Pick<Permission, "subject">): string =>

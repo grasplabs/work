@@ -393,6 +393,7 @@ describe("connector resource bindings", { timeout: 120_000 }, () => {
             account: connection?.accountName ?? null,
             name: "Microsoft 365",
           },
+          teams: null,
         },
         choices: null,
       },

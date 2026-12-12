@@ -73,7 +73,7 @@ describe("an App's resource review", { timeout: 120_000 }, () => {
           // The App's own grant to read the Brain, and no other.
           choices: {
             kind: "brain",
-            permissions: [{ permissionId: permission }],
+            permissions: [{ permissionId: permission, teams: [] }],
             truncated: false,
           },
         },
@@ -242,7 +242,8 @@ describe("an App's resource review", { timeout: 120_000 }, () => {
     expect({
       states: statesOf(builders),
       choices: builders.resources.map(({ choices }) => choices),
-      // The bound target named, for builders too: neither names a connection.
+      // The bound target named, for builders too: neither names a
+      // connection, and the Brain's grant reads the company alone.
       labels: builders.resources.map(({ binding }) => binding?.label),
       member: await failure(
         async () => await reviewResourceBindings(env, member, desk.sealed.app)
@@ -254,9 +255,43 @@ describe("an App's resource review", { timeout: 120_000 }, () => {
     }).toStrictEqual({
       states: { ai: "served", brain: "served" },
       choices: [null, null],
-      labels: [{ connection: null }, { connection: null }],
+      labels: [
+        { connection: null, teams: null },
+        { connection: null, teams: [] },
+      ],
       member: "app.not_found",
       otherBuilder: "app.not_found",
+    });
+  });
+
+  // Last: once a grant names a team, every App's provenance walk runs.
+  it("names the teams a Brain grant reads, as an admin is offered it and as it is bound, for its builders too", async () => {
+    const desk = await deskApp();
+    const { sealed, admin, permission } = desk;
+    const team = crypto.randomUUID();
+    await env.DB.prepare("UPDATE permissions SET teams = ? WHERE id = ?")
+      .bind(JSON.stringify([team]), permission)
+      .run();
+    const offered = await reviewResourceBindings(env, admin, sealed.app);
+    await bindDesk(desk);
+    // Its builder, in the team, as one who asked for it must be.
+    const builder = { ...sealed.owner, teams: [{ id: team, name: "HR" }] };
+    const bound = await reviewResourceBindings(env, builder, sealed.app);
+    const brainOf = (review: typeof offered) =>
+      review.resources.find(({ alias }) => alias === "brain");
+    expect({
+      offered: brainOf(offered)?.choices,
+      bound: brainOf(bound)?.binding?.label,
+      choices: brainOf(bound)?.choices,
+    }).toStrictEqual({
+      offered: {
+        kind: "brain",
+        permissions: [{ permissionId: permission, teams: [team] }],
+        truncated: false,
+      },
+      bound: { connection: null, teams: [team] },
+      // Builders get no choices: the label alone names the teams.
+      choices: null,
     });
   });
 });

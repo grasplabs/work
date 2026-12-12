@@ -138,6 +138,16 @@ export interface PlatformChoice {
 }
 
 /**
+ * One of the App's permissions to read the Brain, as a brain permission's
+ * choice, with the teams it reads beyond what everyone in the company may
+ * read, by ID: none for the company alone. Binding one that names teams
+ * closes the App to everyone outside them.
+ */
+export interface BrainChoice extends PlatformChoice {
+  teams: string[];
+}
+
+/**
  * What an admin may bind a declared permission to now, by its kind:
  *
  * - `model`: the models the deployment allows;
@@ -155,7 +165,7 @@ export interface PlatformChoice {
 export type BindingChoices = { truncated: boolean } & (
   | { kind: "model"; models: string[] }
   | { kind: "connector"; permissions: ConnectorChoice[] }
-  | { kind: "brain"; permissions: PlatformChoice[] }
+  | { kind: "brain"; permissions: BrainChoice[] }
   | { kind: "grasp"; permissions: PlatformChoice[] }
 );
 
@@ -169,6 +179,12 @@ export interface BindingLabel {
    * their own connections; null otherwise, and for other kinds.
    */
   connection: { account: string | null; name: string } | null;
+  /**
+   * A brain binding's permission's teams, by ID, as its choice names them
+   * (`BrainChoice`): none for the company alone; null for other kinds, and
+   * a permission no longer found.
+   */
+  teams: string[] | null;
 }
 
 /**

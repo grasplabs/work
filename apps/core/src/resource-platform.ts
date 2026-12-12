@@ -2,6 +2,7 @@ import type { AppId, PermissionId } from "@grasp-os/shared/ids";
 import { and, desc, eq, isNull, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 
+import { shownTeamsOf } from "./brain-grant-teams.ts";
 import { permissions } from "./db/core/schema.ts";
 
 // The App's `{ type: "platform" }` permissions, as a `grasp` or brain
@@ -42,19 +43,23 @@ export const platformGrantOf = async (
 
 /**
  * App `app`'s own active permissions of `action`, newest first, at most
- * `limit`: what a binding may name.
+ * `limit`, each with the teams it names (none but a Brain grant's): what
+ * a binding may name.
  */
 export const platformGrantsOf = async (
   env: Env,
   app: AppId,
   action: PlatformAction,
   limit: number
-): Promise<string[]> => {
+): Promise<{ permissionId: string; teams: string[] }[]> => {
   const rows = await drizzle(env.DB)
-    .select({ id: permissions.id })
+    .select({ id: permissions.id, teams: permissions.teams })
     .from(permissions)
     .where(ownActive(app, action))
     .orderBy(desc(permissions.grantedAt))
     .limit(limit);
-  return rows.map(({ id }) => id);
+  return rows.map(({ id, teams }) => ({
+    permissionId: id,
+    teams: shownTeamsOf(teams),
+  }));
 };
