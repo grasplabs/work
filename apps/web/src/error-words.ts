@@ -388,6 +388,7 @@ const words: Readonly<Record<string, MessageDescriptor>> = {
   "connect.tool_off": msg`This action isn't allowed on this connection yet, so it wasn't done. Whoever manages the connection can allow it on its page under Connectors: an admin for a shared connection, its owner for a personal one.`,
   "connect.tool_not_read_only": msg`This action is set to Read, but it can change something, so it wasn't done. Whoever manages the connection can set it to Write on its page under Connectors.`,
   "connect.never": msg`Grasp never deletes, shares, forwards, changes rules or settings, or makes payments, so this wasn't done.`,
+  "connect.confirmation_required": msg`This action changes who can see or reach something, and nobody was there to confirm it, so it wasn't done. Do it from a chat or an App, where you can confirm it, or leave out what it sets about access.`,
   "connect.app_reads_limited": msg`An admin has limited who can use this service through Grasp, and you aren't included, so nothing was read. An admin can add you on its page under Connectors.`,
   "connect.resource_not_pointed": msg`You have access to other parts of this service, not this one, so nothing was read.`,
   "connect.mailbox_not_pointed": msg`This isn't your mailbox and you haven't been given access to it through Grasp, so nothing was done. An admin can give you access.`,

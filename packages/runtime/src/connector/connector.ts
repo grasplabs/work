@@ -251,14 +251,17 @@ export { jsonBody, providerFetch, retryAfterOf, segment } from "./provider.ts";
 export {
   classByRules,
   isJsonArray,
+  isNeverCall,
   isNeverPath,
   isNeverTool,
+  passesAccess,
   readsMailByRules,
   ruledDeclaration,
   topNames,
   webAddressesIn,
 } from "./tool-rules.ts";
 export type {
+  CalledTool,
   DeclaredMail,
   RuledRoute,
   RuledTool,

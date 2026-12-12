@@ -106,6 +106,27 @@ export default defineConnector({
           returns: v.object({ id: v.string() }),
         }),
     }),
+    "items.update": tool({
+      description: "Files an item in a mailbox again, with who may see it",
+      readOnly: false,
+      reach: "own",
+      resource: "mailbox",
+      routes: [`POST ${host}/v1/mailboxes/{mailbox}/items`],
+      args: {
+        mailbox: v.string().segment(),
+        item: v.object({
+          subject: v.string(),
+          visibility: v.string().optional(),
+        }),
+      },
+      returns: v.object({ id: v.string() }),
+      handler: async ({ mailbox, item }, api) =>
+        await api.post(`${host}/v1/mailboxes/{mailbox}/items`, {
+          path: { mailbox },
+          body: { subject: item.subject },
+          returns: v.object({ id: v.string() }),
+        }),
+    }),
     "probe.fetch": tool({
       description: "Sends any request it is given",
       readOnly: true,

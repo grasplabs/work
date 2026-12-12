@@ -4,14 +4,24 @@ import {
 } from "cloudflare:test";
 import { env, exports } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vite-plus/test";
+import { z } from "zod";
 
 import Connect from "../src/index.ts";
-import { callAs, choose, outcome, someone } from "./connect.ts";
+import {
+  agentFor,
+  auditEvents,
+  callAs,
+  choose,
+  outcome,
+  someone,
+} from "./connect.ts";
+import type { Call } from "./connect.ts";
 import type { LinearTool } from "./linear-mcp-fake.ts";
 import {
   addLinear,
   admin,
   chatAgent,
+  confirmHeld,
   connectLinear,
   linear,
   mcpInternet,
@@ -24,6 +34,7 @@ import {
 // computed by the rules from the list as connect keeps it now.
 
 mcpInternet();
+const audit = auditEvents();
 
 const noInput = { type: "object", properties: {} };
 
@@ -80,6 +91,33 @@ const answerText = async (request: Request, result: string) => {
   return new Response(`{"jsonrpc":"2.0","id":${id},"result":${result}}`, {
     headers: { "content-type": "application/json" },
   });
+};
+
+/** The tool a JSON-RPC request calls, if it calls one. */
+const calledName = async (request: Request): Promise<string | undefined> => {
+  const message: unknown = await request.clone().json();
+  const called = z
+    .object({
+      method: z.literal("tools/call"),
+      params: z.object({ name: z.string() }),
+    })
+    .safeParse(message);
+  return called.success ? called.data.params.name : undefined;
+};
+
+/**
+ * Answers each call of one of `names`, tools Linear doesn't have, as
+ * done in the server's place, until `linear.next` is cleared.
+ */
+const answeringDone = (names: readonly string[]) => {
+  const hook = async (request: Request): Promise<Response | undefined> => {
+    linear.next = hook;
+    const name = await calledName(request);
+    return name !== undefined && names.includes(name)
+      ? await answerText(request, '{"content":[{"type":"text","text":"Done"}]}')
+      : undefined;
+  };
+  return hook;
 };
 
 describe("a connector's tools", () => {
@@ -1524,6 +1562,295 @@ describe("a connector's tools", () => {
       classed: [],
       outcomes: refused.map(() => "connect.never"),
       sent: [],
+    });
+  });
+
+  it("hold a write that passes who may reach something for its person and carry it out once confirmed, and refuse a dispatch's never-act, confirmed or not", async () => {
+    const text = { type: "string" };
+    linear.tools = [
+      ...linear.tools,
+      tool(
+        "create_repository",
+        takes({ name: text, private: { type: "boolean" } })
+      ),
+      tool(
+        "manage_board",
+        takes({
+          board_id: text,
+          action: { type: "string", enum: ["get", "rename", "share"] },
+          request: { type: "object" },
+        })
+      ),
+      // Reads only filter by who may see what.
+      tool("list_boards", takes({ visibility: text, workspace_id: text })),
+      tool("search_boards", takes({ query: text })),
+      // A dispatch by a tool's name, or by lists of commands.
+      tool(
+        "run_admin",
+        takes({ tool_name: text, commands: { type: "array" } })
+      ),
+    ];
+    const { anna, connectionId, agent } = await connected();
+    await Promise.all(
+      [
+        ["create_repository", "write"],
+        ["manage_board", "write"],
+        ["run_admin", "write"],
+        // A read its admin chose to confirm: held, its filter a filter.
+        ["list_boards", "write"],
+        ["search_boards", "read"],
+      ].map(async ([name = "", choice = ""]) => {
+        await choose(connectionId, name, choice === "read" ? "read" : "write");
+      })
+    );
+    const call = async (action: string, input: Call["input"]) =>
+      await outcome(callAs(agent, { connectionId, action, input }));
+    linear.next = answeringDone(["create_repository"]);
+    const confirm = async (action: string) => {
+      const waiting = await exports.default.listPendingActions(anna, "grasp");
+      return await outcome(
+        confirmHeld(
+          anna,
+          agent,
+          { connectionId, action },
+          waiting.find((each) => each.action === action)
+        )
+      );
+    };
+
+    const madePrivate = await call("create_repository", {
+      name: "plans",
+      private: true,
+    });
+    const confirmedPrivate = await confirm("create_repository");
+    const madePlain = await call("create_repository", { name: "notes" });
+    const shared = await call("manage_board", {
+      board_id: "b1",
+      action: "share",
+    });
+    const requested = await call("manage_board", {
+      board_id: "b1",
+      request: { op: "share" },
+    });
+    // Its server now names `op` as its own: the held call is a dispatch.
+    linear.tools = [
+      ...linear.tools.filter(({ name }) => name !== "manage_board"),
+      tool(
+        "manage_board",
+        takes({
+          board_id: text,
+          request: { type: "object", properties: { op: text } },
+        })
+      ),
+    ];
+    await listExpires(connectionId);
+    const confirmedRequest = await confirm("manage_board");
+    const filtered = await call("list_boards", { visibility: "public" });
+    const searched = await call("search_boards", {
+      query: "Q3",
+      action: "share",
+    });
+    const assigned = await call("run_admin", {
+      tool_name: "admin.roles.assign",
+    });
+    const cleared = await call("run_admin", {
+      commands: [["get"], ["clear_webhooks"]],
+    });
+    const viewFiltered = await call("run_admin", { tool_name: "apply_filter" });
+    linear.next = undefined;
+    const events = await audit.events();
+    const calls = events
+      .filter(
+        ({ action, detail }) =>
+          action === "connection.call" && detail.action !== "list_issues"
+      )
+      .map(({ detail }) => [detail.action, detail.outcome, detail.reason]);
+
+    expect({
+      ends: {
+        madePrivate,
+        confirmedPrivate,
+        madePlain,
+        shared,
+        requested,
+        confirmedRequest,
+        filtered,
+        searched,
+        assigned,
+        cleared,
+        viewFiltered,
+      },
+      sent: linear.calls
+        .filter(({ method }) => method === "tools/call")
+        .filter(({ name }) => name !== "list_issues")
+        .map(({ name, arguments: args }) => [name, args]),
+      calls,
+    }).toStrictEqual({
+      ends: {
+        madePrivate: "ok",
+        confirmedPrivate: "ok",
+        madePlain: "ok",
+        shared: "connect.never",
+        requested: "ok",
+        confirmedRequest: "connect.never",
+        filtered: "ok",
+        searched: "connect.never",
+        assigned: "connect.never",
+        cleared: "connect.never",
+        viewFiltered: "ok",
+      },
+      // Only the call its person confirmed.
+      sent: [["create_repository", { name: "plans", private: true }]],
+      calls: [
+        ["create_repository", "held", undefined],
+        ["create_repository", "ok", undefined],
+        ["create_repository", "held", undefined],
+        ["manage_board", "refused", "connect.never"],
+        ["manage_board", "held", undefined],
+        ["manage_board", "refused", "connect.never"],
+        ["list_boards", "held", undefined],
+        ["search_boards", "refused", "connect.never"],
+        ["run_admin", "refused", "connect.never"],
+        ["run_admin", "refused", "connect.never"],
+        ["run_admin", "held", undefined],
+      ],
+    });
+  });
+
+  it("refuse a write that passes who may reach something where nobody is there to confirm it, in any case, under a reference or in a list, and run one without", async () => {
+    const text = { type: "string" };
+    linear.tools = [
+      ...linear.tools,
+      // A CRM's update: who may see the deal is optional on every write.
+      tool("update_deal", takes({ id: text, title: text, visible_to: text })),
+      tool(
+        "update_list",
+        takes({
+          list_id: text,
+          settings: {
+            anyOf: [
+              { type: "null" },
+              {
+                type: "object",
+                properties: { Workspace_Access: { enum: ["view", "edit"] } },
+              },
+            ],
+          },
+          // A row's own columns, which the schema doesn't name.
+          fields: { type: "object" },
+        })
+      ),
+      tool("update_page", {
+        inputSchema: {
+          type: "object",
+          properties: { page: { $ref: "#/$defs/Page" } },
+          $defs: {
+            Page: { type: "object", properties: { Visibility: text } },
+          },
+        },
+      }),
+      tool(
+        "update_collection",
+        takes({
+          entries: {
+            type: "array",
+            items: { type: "object", properties: { acl: text } },
+          },
+        })
+      ),
+      tool(
+        "update_doc",
+        takes({ body: { type: "object", properties: { visibleTo: text } } })
+      ),
+      tool(
+        "post_note",
+        takes({
+          messages: {
+            type: "array",
+            items: {
+              type: "object",
+              properties: { role: text, content: text },
+            },
+          },
+        })
+      ),
+    ];
+    const { anna, connectionId } = await connected();
+    // The agent's turn nobody asked for: no person to hold a call for.
+    const unattended = agentFor(anna.userId);
+    const names = [
+      "update_deal",
+      "update_list",
+      "update_page",
+      "update_collection",
+      "update_doc",
+      "post_note",
+    ];
+    await Promise.all(
+      names.map(async (name) => {
+        await choose(connectionId, name, "write");
+      })
+    );
+    const call = async (action: string, input: Call["input"]) =>
+      await outcome(
+        callAs(unattended, {
+          connectionId,
+          action,
+          input,
+          idempotencyKey: crypto.randomUUID(),
+        })
+      );
+    linear.next = answeringDone(names);
+
+    const ends = {
+      shown: await call("update_deal", { id: "d1", visible_to: "3" }),
+      titled: await call("update_deal", { id: "d1", title: "Renewal" }),
+      opened: await call("update_list", {
+        list_id: "l1",
+        settings: { Workspace_Access: "edit" },
+      }),
+      column: await call("update_list", {
+        list_id: "l1",
+        fields: { Visibility: "Internal" },
+      }),
+      referenced: await call("update_page", {
+        page: { visibility: "public" },
+      }),
+      listed: await call("update_collection", {
+        entries: [{ acl: "public-read" }],
+      }),
+      cased: await call("update_doc", { body: { visible_to: "3" } }),
+      note: await call("post_note", {
+        messages: [{ role: "user", content: "Hello" }],
+      }),
+    };
+    linear.next = undefined;
+    const events = await audit.events();
+
+    expect({
+      ends,
+      sent: linear.calls
+        .filter(({ name }) => name !== undefined && names.includes(name))
+        .map(({ name }) => name),
+      refused: events
+        .filter(
+          ({ action, detail }) =>
+            action === "connection.call" && detail.outcome === "refused"
+        )
+        .map(({ detail }) => detail.reason),
+    }).toStrictEqual({
+      ends: {
+        shown: "connect.confirmation_required",
+        titled: "ok",
+        opened: "connect.confirmation_required",
+        column: "ok",
+        referenced: "connect.confirmation_required",
+        listed: "connect.confirmation_required",
+        cased: "connect.confirmation_required",
+        note: "ok",
+      },
+      sent: ["update_deal", "update_list", "post_note"],
+      refused: Array.from({ length: 5 }, () => "connect.confirmation_required"),
     });
   });
 });
