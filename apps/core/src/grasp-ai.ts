@@ -2,7 +2,6 @@ import { graspAiErrors } from "@grasp-os/shared/admin-command";
 import type { AdminGraspAi } from "@grasp-os/shared/admin-snapshot";
 import {
   aiProviders,
-  graspAi,
   platformRouteOf,
 } from "@grasp-os/shared/ai-providers";
 import type { AiProviderRoutes } from "@grasp-os/shared/ai-providers";
@@ -162,8 +161,8 @@ export const setGraspAiLimit = async (
     kind: graspAiLimitKind,
     value: limitValue(limitUsd),
     action: "grasp_ai.limit_set",
-    // The default while none was set.
-    from: sql`coalesce(${storedField(graspAiLimitKind, "$.limitUsd")}, ${graspAi.monthlyLimitUsd})`,
+    // None while nobody set one, as for the model: the default.
+    from: storedField(graspAiLimitKind, "$.limitUsd"),
     to: limitUsd,
   });
 };

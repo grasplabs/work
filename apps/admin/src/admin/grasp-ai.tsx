@@ -100,11 +100,11 @@ const fallbackWords = (ai: AdminGraspAi): string | null => {
     offered === undefined
       ? "its Grasp no longer offers it"
       : `Grasp has no ${providerName(offered.provider)} key there`;
-  const now =
-    ai.model === null
-      ? "it has no model on Grasp’s AI there now"
-      : `its calls go to the default, ${nameOf(ai, ai.model)}`;
-  return `Staff chose ${nameOf(ai, ai.chosen)} for it, but ${why}: ${now}. Choose another to keep it off the default.`;
+  const chose = `Staff chose ${nameOf(ai, ai.chosen)} for it, but ${why}`;
+  // With no model at all there is nothing else to choose.
+  return ai.model === null
+    ? `${chose}: it has no model on Grasp’s AI there now.`
+    : `${chose}: its calls go to the default, ${nameOf(ai, ai.model)}. Choose another to keep it off the default.`;
 };
 
 /** The model Grasp's AI runs on for it: what can be chosen, by provider, with prices and where each runs. */
@@ -116,10 +116,15 @@ const ModelChoice = ({
   ai: AdminGraspAi;
 }) => {
   const { busy, failure, give } = useCommand(clientId);
-  // The model picked and not saved yet; none while the page shows what runs.
+  // The model picked and not saved yet; none while the page shows what is
+  // set: what staff chose, even where it can't run (so choosing what runs
+  // instead, the default included, is a change), else what runs.
   const [draft, setDraft] = useState<string | null>(null);
-  const shown = draft ?? ai.model ?? "";
-  const picked = ai.models.find((each) => each.model === shown);
+  const shown = draft ?? ai.chosen ?? ai.model ?? "";
+  const listed = ai.models.some((each) => each.model === shown);
+  const picked = ai.models.find(
+    (each) => each.model === shown && each.keyed
+  );
   const fallback = fallbackWords(ai);
   const changed = draft !== null && draft !== ai.chosen;
   return (
@@ -137,6 +142,12 @@ const ModelChoice = ({
               No model can run on Grasp’s AI there
             </NativeSelectOption>
           ) : null}
+          {/* What is set but not offered now, shown as it is rather than as the first offered. */}
+          {shown === "" || listed ? null : (
+            <NativeSelectOption disabled value={shown}>
+              {`${shown}: not offered now`}
+            </NativeSelectOption>
+          )}
           {providersOf(ai).map((provider) => {
             const models = ai.models.filter(
               (each) => each.provider === provider

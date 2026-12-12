@@ -1,6 +1,7 @@
 import { graspAi } from "@grasp-os/shared/ai-providers";
 import type { AuditActor } from "@grasp-os/shared/audit";
 import type { BrainModelSpend } from "@grasp-os/shared/brain-report";
+import { log } from "@grasp-os/shared/log";
 import type { ModelMonthSpend } from "@grasp-os/shared/models";
 import { modelSpendListed } from "@grasp-os/shared/models";
 import type { Authority } from "@grasp-os/shared/permissions";
@@ -575,9 +576,11 @@ export const graspAiLimit = async (
   } catch {
     stored = undefined;
   }
-  return stored === undefined
-    ? { limitUsd: graspAi.monthlyLimitUsd, chosen: false }
-    : { limitUsd: stored, chosen: true };
+  if (stored === undefined) {
+    log.warn("grasp_ai_limit.unreadable", {});
+    return { limitUsd: graspAi.monthlyLimitUsd, chosen: false };
+  }
+  return { limitUsd: stored, chosen: true };
 };
 
 /** The organization's use of Grasp's AI in `month` against its limit (`graspAiLimit`). */

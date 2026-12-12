@@ -14,6 +14,8 @@
  * with no provider connected. Then the conformance every provider's route
  * passes, and what the organization's admins do with their keys.
  */
+import type { Api, Model } from "@earendil-works/pi-ai";
+import { ANTHROPIC_MODELS } from "@earendil-works/pi-ai/providers/anthropic.models";
 import { normalizeContext } from "@earendil-works/pi-ai/utils/transcript";
 import { adminCommandPath } from "@grasp-os/shared/admin-command";
 import { adminSnapshotPurpose } from "@grasp-os/shared/admin-snapshot";
@@ -50,11 +52,13 @@ import {
 import { z } from "zod";
 
 import {
+  graspAiModelsOf,
   graspAiOf,
   graspModelStanding,
   usableModels,
 } from "../src/ai-model-choice.ts";
 import { modelUsage } from "../src/db/core/schema.ts";
+import { pricedModelOf } from "../src/model-catalog.ts";
 import { graspAiMonth, monthSpend, spendMonth } from "../src/model-spend.ts";
 import { modelFailureOf, models, modelSettings } from "../src/models.ts";
 import type { ModelCall } from "../src/models.ts";
@@ -2274,6 +2278,10 @@ describe("AI providers", { timeout: 60_000 }, () => {
         await by.api.aiProviders.setSource("grasp");
         const { spentUsd } = await graspAiMonth(env, spendMonth(env));
         const limitUsd = Math.ceil(spentUsd) + 10;
+        // Set to the default where nobody had set one: a change from none.
+        const atDefault = await auditedDuring(async () => {
+          await adminCommands().setGraspLimit(graspAi.monthlyLimitUsd);
+        });
         const set = await auditedDuring(async () => {
           await adminCommands().setGraspLimit(limitUsd);
         });
@@ -2306,6 +2314,7 @@ describe("AI providers", { timeout: 60_000 }, () => {
         );
 
         expect({
+          atDefault: changesIn(atDefault).map(({ detail }) => detail),
           set: changesIn(set).map(({ detail }) => detail),
           under: under.text,
           atLimit,
@@ -2319,6 +2328,7 @@ describe("AI providers", { timeout: 60_000 }, () => {
           raised: changesIn(raised).map(({ detail }) => detail),
           after: raisedAnswer.text,
         }).toStrictEqual({
+          atDefault: [{ from: null, to: graspAi.monthlyLimitUsd }],
           set: [{ from: graspAi.monthlyLimitUsd, to: limitUsd }],
           under: "Under it.",
           atLimit: "model.grasp_limit_reached",
@@ -2390,6 +2400,47 @@ describe("AI providers", { timeout: 60_000 }, () => {
           noKey: graspAi.models[0],
           noKeyAtAll: undefined,
           standing: { refused: "no_key" },
+        });
+      });
+
+      it("offers only the catalog's models the gateway can route for their provider, at finite list prices", () => {
+        const anthropicModels: Readonly<Record<string, Model<Api>>> =
+          ANTHROPIC_MODELS;
+        const [base] = Object.values(anthropicModels).filter(
+          (each) => each.api === "anthropic-messages" && each.cost.input > 0
+        );
+        const choice = { model: "anthropic/a-model", name: "A model" };
+        const offered = (change: Partial<Model<Api>>) =>
+          base === undefined
+            ? "no catalog"
+            : pricedModelOf("anthropic", choice, { ...base, ...change }) !==
+              undefined;
+        const priced = (input: number, output: number) =>
+          base === undefined
+            ? "no catalog"
+            : offered({ cost: { ...base.cost, input, output } });
+
+        expect({
+          asListed: offered({}),
+          apiTheProviderHasNoEndpointFor: offered({ api: "openai-completions" }),
+          apiNoAdapterTakes: offered({ api: "google-generative-ai" }),
+          infiniteInput: priced(Number.POSITIVE_INFINITY, 15),
+          notANumberOutput: priced(3, Number.NaN),
+          free: priced(0, 0),
+          everyListedOneRoutes: graspAiModelsOf().every(
+            (each) =>
+              each.inputUsd > 0 &&
+              Number.isFinite(each.inputUsd) &&
+              Number.isFinite(each.outputUsd)
+          ),
+        }).toStrictEqual({
+          asListed: true,
+          apiTheProviderHasNoEndpointFor: false,
+          apiNoAdapterTakes: false,
+          infiniteInput: false,
+          notANumberOutput: false,
+          free: false,
+          everyListedOneRoutes: true,
         });
       });
     });

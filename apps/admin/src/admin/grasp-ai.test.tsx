@@ -215,15 +215,66 @@ describe("an organization's Grasp's AI", () => {
     });
   });
 
-  it("says plainly that the model staff chose can't run there, why, and what its calls go to instead", async () => {
-    await openAiUse(graspAiOf({ chosen: gpt.model }));
+  it("says plainly that the model staff chose can't run there, why, and what its calls go to instead, shows it as chosen, and saves the default picked over it", async () => {
+    const given = await openAiUse(graspAiOf({ chosen: gpt.model }));
     await until(() => modelSelect() !== null);
+    const atFirst = {
+      said: says(
+        "Staff chose GPT-5.5 for it, but Grasp has no OpenAI key there: its calls go to the default, Claude Sonnet 5.5. Choose another to keep it off the default."
+      ),
+      shown: modelSelect()?.value,
+      saveOff: button("Save model")?.disabled,
+    };
 
-    expect(
-      says(
-        "Staff chose GPT-5.5 for it, but Grasp has no OpenAI key there: its calls go to the default, Claude Sonnet 5.5."
-      )
-    ).toBeTruthy();
+    await typeInto(modelSelect(), sonnet.model, "change");
+    await press(button("Save model"));
+
+    expect({ atFirst, given }).toStrictEqual({
+      atFirst: { said: true, shown: gpt.model, saveOff: true },
+      given: [{ type: "grasp_ai.model", payload: { model: sonnet.model } }],
+    });
+  });
+
+  it("shows a chosen model its Grasp no longer offers as chosen, out of use, and asks for no other choice where nothing can run", async () => {
+    const retired = "anthropic/claude-opus-1";
+    await openAiUse(graspAiOf({ chosen: retired }));
+    await until(() => modelSelect() !== null);
+    const selected = modelSelect()?.selectedOptions[0];
+    const retiredShown = {
+      said: says(
+        `Staff chose ${retired} for it, but its Grasp no longer offers it: its calls go to the default, Claude Sonnet 5.5.`
+      ),
+      shown: modelSelect()?.value,
+      words: selected?.textContent,
+      disabled: selected?.disabled,
+    };
+
+    await openAiUse(
+      graspAiOf({
+        chosen: gpt.model,
+        model: null,
+        defaultModel: null,
+        models: [{ ...sonnet, keyed: false }, gpt],
+      })
+    );
+    await until(() => says("Staff chose GPT-5.5"));
+
+    expect({
+      retiredShown,
+      nothingRuns: says(
+        "Staff chose GPT-5.5 for it, but Grasp has no OpenAI key there: it has no model on Grasp’s AI there now."
+      ),
+      askedToChoose: says("Choose another"),
+    }).toStrictEqual({
+      retiredShown: {
+        said: true,
+        shown: retired,
+        words: `${retired}: not offered now`,
+        disabled: true,
+      },
+      nothingRuns: true,
+      askedToChoose: false,
+    });
   });
 
   it("says a Grasp of an earlier release can't take a choice yet, and what it runs on", async () => {
