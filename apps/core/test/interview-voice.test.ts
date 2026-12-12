@@ -24,9 +24,9 @@ import {
   signedInAs,
 } from "./interview-link.ts";
 import type { Device } from "./interview-link.ts";
-import { carrying, plan } from "./platform-providers.ts";
+import { carrying, plan, release } from "./platform-providers.ts";
 import { clientOrigin } from "./sign-in-config.ts";
-import { outcome, routed, unique } from "./sign-in.ts";
+import { callAuth, outcome, routed, unique } from "./sign-in.ts";
 
 // An interview held as one live conversation with Grasp's ElevenLabs agent
 // (src/onboarding/voice.ts), opened and closed over core's connection
@@ -1121,6 +1121,50 @@ describe("an interview as a live conversation", { timeout: 60_000 }, () => {
       opened: 0,
     });
   });
+
+  it.each([
+    ["withdraw", "interview.withdrawn"],
+    ["delete", "interview.deleted"],
+    ["restart", "interview.deleted"],
+    ["sign out", "interview.sign_in"],
+  ] as const)(
+    "releases the listening and hands out no token when they %s while the conversation opens",
+    async (action, refusal) => {
+      const { link, person } = await openedFor();
+      const before = await tokensAsked();
+      const held = unique();
+      await plan(platformElevenLabsKey, [{ release: held }]);
+      const opening = outcome(join(link));
+      try {
+        await expect
+          .poll(tokensAsked, { timeout: 5000 })
+          .toHaveLength(before.length + 1);
+        const other = interviewOf(link);
+        if (action === "sign out") {
+          const response = await callAuth("/sign-out", link.cookie, {});
+          await response.body?.cancel();
+        } else if (action === "withdraw") {
+          await other.withdraw();
+        } else {
+          await other.delete();
+          if (action === "restart") {
+            await participate(link);
+          }
+        }
+      } finally {
+        await release(held);
+      }
+      // The session ending can reach the connection (4401) before the
+      // call answers. In either order, wait for the hold to be released.
+      const result = await opening;
+      const ended = action === "sign out" && result.includes("4401");
+      expect(ended ? "interview.sign_in" : result).toBe(refusal);
+      const store = onboardingStore(env);
+      await expect
+        .poll(async () => await store.voiceSaid(`link:${person}:heard`))
+        .toBe(0);
+    }
+  );
 
   it("refuses an answer to write down, as an older page sends it, also with the pass of a conversation it opened", async () => {
     const link = await opened();
