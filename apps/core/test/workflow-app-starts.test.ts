@@ -37,7 +37,14 @@ import type {
 import { workflowSchemaUrl } from "@grasp-os/workflow-schema/format";
 import { runDurableObjectAlarm, runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
-import { describe, expect, it, vi } from "vite-plus/test";
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vite-plus/test";
 
 import { chatAgentId } from "../src/agent-scope.ts";
 import { invocationFor } from "../src/app-functions.ts";
@@ -87,7 +94,7 @@ import {
 import { allEvents } from "./audit-events.ts";
 import { objectSchema } from "./json-workflow-apps.ts";
 import { brainAway, keptFromTheBrain } from "./kept-state.ts";
-import { sleeping, woken } from "./runs.ts";
+import { runObject, sleeping, woken } from "./runs.ts";
 import { outcome, unique } from "./sign-in.ts";
 import { applied } from "./store-schemas.ts";
 import { idleStep, publishDefinition } from "./workflow-publishing.ts";
@@ -409,6 +416,9 @@ const sealedManifest = async (app: string) => {
   return { parsed, hash };
 };
 
+/** The stores of the fixtures the running test made, settled after it. */
+const storesMade: OpenStore[] = [];
+
 interface Fixture {
   readonly admin: Identity;
   /** Builds the App and the workflow. */
@@ -459,6 +469,7 @@ const fixture = async (
   const sealed = await sealedManifest(app);
   const storeId = await storeOfNewApp(env, ada);
   const store = await openStore(env, storeId);
+  storesMade.push(store);
   await store.applySchema(applied(manifestText(manifest.schema)));
   const workflow = await workflowOf(ada, waits);
   const bindingId = await standInBinding(app, "followUp", workflow.id, ada);
@@ -704,7 +715,112 @@ const killedDispatch: OutboxConsumer = async (entry) => {
 const dispatch: OutboxConsumer = async (entry) =>
   await dispatchStartIntent(env, entry);
 
+// Each test settles what it started. A commit's starts are handed over by
+// its store's alarm a second after it, and a run is activated by its own
+// alarm, neither of which a test waited for: from the middle of this file
+// on, the runtime fired those alarms only once the tests stopped, and
+// about 60 runs (26 of them started by the last three tests' commits)
+// then ran at once as the file's clean-up began. Their work kept the
+// isolate busy past the clean-up hook's 10 s on CI (start-each-file.ts,
+// GRA-2607). Running them all after each test instead took one test's
+// hook past 10 s in turn, so what a test leaves is stopped, not run: a
+// test that means a start delivered or a run to go on does so itself.
+
+/** The runs there were as the running test began. */
+let runsBefore = new Set<string>();
+
+/** Every independent run core has a record of. */
+const runIds = async (): Promise<Set<string>> => {
+  const { results } = await env.DB.prepare(
+    "SELECT id FROM workflow_resource_runs"
+  ).all<{ id: string }>();
+  return new Set(results.map(({ id }) => id));
+};
+
+/** Takes no start: one a test left owed is given up, never run. */
+const givenUp: OutboxConsumer = async () =>
+  await Promise.resolve({ undeliverable: "test.ended" });
+
+/**
+ * Gives up every start the store still owes, those backing off too (its
+ * drain's clock a day on), leaving its alarm nothing to hand over.
+ */
+const nothingOwed = async (store: OpenStore): Promise<void> => {
+  await drainWith(store, givenUp, Date.now() + 24 * hour);
+  const entries = await outboxOf(store);
+  expect(entries.filter(({ settled_at }) => settled_at === null)).toStrictEqual(
+    []
+  );
+};
+
+/** How a run rests: ended, paused, or waiting with nothing to run. */
+const resting = new Set([
+  "complete",
+  "errored",
+  "terminated",
+  "paused",
+  "waiting",
+]);
+
+/**
+ * Run `id` at rest, and core told of where it is: a queued one is
+ * terminated before it runs anything, a running one goes on to its end or
+ * its wait.
+ */
+const atRest = async (id: string): Promise<void> => {
+  const engine = runEngine(env);
+  await vi.waitFor(
+    async () => {
+      const live = await engine.status(id);
+      // A start the engine never took: nothing runs.
+      if (live === undefined) {
+        return;
+      }
+      if (live.status === "queued") {
+        await engine.terminate(id);
+      }
+      const [owed] = await runInDurableObject(
+        runObject(id),
+        (_instance, state) =>
+          state.storage.sql
+            .exec<{ count: number }>(
+              "SELECT count(*) AS count FROM notifications"
+            )
+            .toArray()
+      );
+      // The status in the failure, not just that it doesn't rest.
+      expect({
+        status: live.status,
+        rests: resting.has(live.status),
+        owed: owed?.count,
+      }).toMatchObject({ rests: true, owed: 0 });
+    },
+    { timeout: 30_000, interval: 50 }
+  );
+};
+
+/** Has each test of the block settle what it started, as it ends. */
+const settledAfterEach = (): void => {
+  beforeEach(async () => {
+    runsBefore = await runIds();
+  });
+  afterEach(async () => {
+    for (const store of storesMade.splice(0)) {
+      // oxlint-disable-next-line no-await-in-loop -- one store after the other
+      await nothingOwed(store);
+    }
+    const started = [...(await runIds())].filter((id) => !runsBefore.has(id));
+    await Promise.all(
+      started.map(async (id) => {
+        await atRest(id);
+      })
+    );
+  });
+};
+
 describe("an action starting a workflow", () => {
+  settledAfterEach();
+
   it("resolves once the start is admitted, as the App for the person calling, and the same call again recovers the same start", async () => {
     const fx = await fixture(true);
     const key = `kick-${unique()}`;
@@ -1046,6 +1162,8 @@ describe("an action starting a workflow", () => {
 });
 
 describe("App code starting a workflow it didn't declare", () => {
+  settledAfterEach();
+
   it("is refused by the host, whatever it sends, and starts nothing", async () => {
     // Another workflow Ada binds to the App, which the App never declared.
     const fx = await fixture(false, async ({ admin, ada, app }) => {
@@ -1084,6 +1202,8 @@ describe("App code starting a workflow it didn't declare", () => {
 });
 
 describe("a mutation starting a workflow after it commits", () => {
+  settledAfterEach();
+
   it("starts it once from the store's outbox, as the person the mutation acted for, and a retried mutation stages nothing more", async () => {
     const fx = await fixture();
     const key = `submit-${unique()}`;
@@ -1488,6 +1608,8 @@ const countingDb = (writes: RegExp, bound: number[]): D1Database =>
   });
 
 describe("what a start rechecks, and records", () => {
+  settledAfterEach();
+
   it("admits the start an agent's call in its chat staged, the most a start's admission checks, in one statement within D1's bound values", async () => {
     const fx = await fixture();
     const { agent } = await agentOf(fx);
