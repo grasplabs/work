@@ -12,8 +12,10 @@ import type {
   BrainSearchPack,
   BrainSourceListed,
   BrainSourceRef,
+  BrainSharedUploadsAfter,
   BrainSourcesAfter,
   BrainSourcesFilter,
+  BrainUploadMaker,
   BrainSyncStatus,
   BrainUploadReaders,
 } from "@grasp-os/shared/brain-sources";
@@ -88,19 +90,36 @@ const teams = [{ id: "t-1", name: "Finance" }];
 /** When each listed source was added. */
 const addedAt = "2026-11-10T09:00:00.000Z";
 
+/** Who core says made `source`: as given, else its reader for their own upload. */
+const madeByOf = (
+  source: BrainSourceRef,
+  personal: boolean,
+  madeBy: BrainUploadMaker | undefined
+): BrainUploadMaker | undefined => {
+  if (madeBy !== undefined) {
+    return madeBy;
+  }
+  return source.producer === "upload" && personal ? { kind: "you" } : undefined;
+};
+
 const listed = (
   source: BrainSourceRef,
   firstLine: string,
   versions = 1,
-  personal = false
-): BrainSourceListed => ({
-  source,
-  version: versions,
-  addedAt,
-  firstLine,
-  scope: personal ? { kind: "own" } : { kind: "company" },
-  versions,
-});
+  personal = false,
+  madeBy?: BrainUploadMaker
+): BrainSourceListed => {
+  const maker = madeByOf(source, personal, madeBy);
+  return {
+    source,
+    version: versions,
+    addedAt,
+    firstLine,
+    scope: personal ? { kind: "own" } : { kind: "company" },
+    versions,
+    ...(maker === undefined ? {} : { madeBy: maker }),
+  };
+};
 
 /** When the source read through a connection was last read. */
 const lastReadAt = "2026-11-12T10:00:00.000Z";
@@ -324,6 +343,26 @@ const DocumentsRoute = () => {
   );
 };
 
+/**
+ * Documents' lines as they read: each cell's words, and for when, the
+ * time it says (its words depend on today).
+ */
+const documentLines = (): string[][] =>
+  [...document.querySelectorAll<HTMLElement>('a[href^="/documents?id="]')].map(
+    (line) =>
+      [...line.children].map((cell) =>
+        cell instanceof HTMLTimeElement
+          ? cell.dateTime
+          : cell.textContent.trim()
+      )
+  );
+
+/** One of Documents' tabs, by its words. */
+const documentsTab = (words: string): HTMLElement | undefined =>
+  [...document.querySelectorAll<HTMLElement>("nav a")].find(
+    (each) => each.textContent.trim() === words
+  );
+
 /** Shows the page on a faked core, answering as `faked` says. */
 const shown = async ({
   refusal,
@@ -539,6 +578,31 @@ const shown = async ({
             deletes: handbookDeletes,
           }
         : null;
+    },
+    // What others shared with the person: one upload Ada shared with
+    // everyone.
+    sharedWithMe: async (after?: BrainSharedUploadsAfter | null) => {
+      await Promise.resolve();
+      calls.push(
+        `sharedWithMe${after === undefined || after === null ? "" : ` after ${after.id}`}`
+      );
+      if (refusal !== undefined) {
+        throw refusedBy(refusal);
+      }
+      return {
+        uploads: empty
+          ? []
+          : [
+              {
+                source: shared,
+                name: "Travel policy.md",
+                madeBy: "Ada",
+                scope: { kind: "company" as const },
+                uploadedAt: addedAt,
+              },
+            ],
+        next: null,
+      };
     },
     // One upload shared with a team: what an admin's listing shows.
     sharedUploads: async () => {
@@ -1845,16 +1909,20 @@ describe(SourcesPage, () => {
     });
   });
 
-  it("lists on Documents the uploads the person may read, newest first, by name with who may read each, and opens one in the workspace", async () => {
+  it("lists on Documents the uploads the person may read, newest first, a line each with its name, who may read it, who made it and when, and opens one in the workspace", async () => {
     const { calls, router } = await shown({
       page: "documents",
       alsoListed: [
-        listed({ producer: "upload", id: "u-word" }, "company-policy.docx"),
+        listed(
+          { producer: "upload", id: "u-word" },
+          "company-policy.docx",
+          1,
+          false,
+          { kind: "member", name: "Ada" }
+        ),
       ],
     });
-    const rows = [
-      ...document.querySelectorAll('[data-slot="item-group"] li'),
-    ].map((each) => each.textContent);
+    const lines = documentLines();
     await click(
       [...document.querySelectorAll<HTMLElement>("a")].find((each) =>
         each.textContent.includes("company-policy")
@@ -1864,22 +1932,44 @@ describe(SourcesPage, () => {
 
     expect({
       listed: calls.filter((call) => call.startsWith("list")),
-      rows: rows.map((row) => [
-        row.includes("Handbook"),
-        row.includes("company-policy"),
-        row.includes(".docx"),
-        row.includes("Board minutes"),
-        row.includes("Only you") || row.includes("Everyone"),
-      ]),
+      lines,
       opened: { ...router.state.location.search },
     }).toStrictEqual({
       listed: ['list {"producers":["upload"]}'],
-      rows: [
-        [true, false, false, false, true],
-        [false, true, false, false, true],
+      lines: [
+        ["Handbook", "Only you", "You", addedAt],
+        ["company-policy", "Everyone", "Ada", addedAt],
       ],
       opened: { id: "u-word" },
     });
+  });
+
+  it("shows on Documents' Shared with me what others shared with the person, by who made each, as its own address, and goes back to Recent", async () => {
+    const { calls, router } = await shown({ page: "documents" });
+    await click(documentsTab("Shared with me"));
+    const sharedLines = documentLines();
+    const there = { ...router.state.location.search };
+    await click(documentsTab("Recent"));
+
+    expect({
+      sharedLines,
+      there,
+      back: { ...router.state.location.search },
+      asked: calls.filter((call) => call.startsWith("sharedWithMe")),
+    }).toStrictEqual({
+      sharedLines: [["Travel policy", "Everyone", "Ada", addedAt]],
+      there: { shelf: "shared" },
+      back: {},
+      asked: ["sharedWithMe"],
+    });
+  });
+
+  it("says on Documents' Shared with me when nothing is shared with the person yet", async () => {
+    await shown({ page: "documents", at: "?shelf=shared", empty: true });
+
+    expect(document.body.textContent).toContain(
+      "Nothing has been shared with you yet."
+    );
   });
 
   it("writes a new document from Documents' New, the cursor in its title, for only its writer at first, and opens the document it became", async () => {

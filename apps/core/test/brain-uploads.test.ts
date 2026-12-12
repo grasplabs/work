@@ -4,6 +4,7 @@ import { brainUploadFilePath } from "@grasp-os/shared/brain-sources";
 import type {
   BrainSharedUploadsAfter,
   BrainSourceRef,
+  BrainSourcesAfter,
   BrainUploadReaders,
 } from "@grasp-os/shared/brain-sources";
 import { uploadMaxBytes } from "@grasp-os/shared/uploads";
@@ -382,6 +383,20 @@ const store = async (statement: string) => {
   await runInDurableObject(sharedStore(), (_store, state) => {
     state.storage.sql.exec(statement);
   });
+};
+
+/** Uploads a file named `name` as `by`, for `readers`: its upload's id. */
+const uploadAs = async (
+  by: Person,
+  name: string,
+  readers: BrainUploadReaders
+): Promise<string> => {
+  const { source } = await by.api.brainSources.upload(
+    fileOf(`${name} ${word()}`, name),
+    readers,
+    crypto.randomUUID()
+  );
+  return source.id;
 };
 
 describe("uploading a file straight into the Brain", () => {
@@ -2050,6 +2065,116 @@ describe("uploading a file straight into the Brain", () => {
           )
           .map(({ id }) => id)
       );
+    }
+  );
+
+  it(
+    "lists to a member what others shared with them and they may read now, newest first, by its name and who made it: never their own, a team's they aren't in or one removed, and a team's no more once they leave it",
+    slow,
+    async () => {
+      const [uploader, reader] = await Promise.all([
+        signedInApi(idp, "user"),
+        signedInApi(idp, "user"),
+      ]);
+      const together = await teamOf(uploader, reader);
+      const apart = await teamOf(uploader);
+      const forAll = await uploadAs(uploader, "Handbook.vtt", everyone);
+      const forTeam = await uploadAs(
+        uploader,
+        "Rota.vtt",
+        teamReaders(together)
+      );
+      const elsewhere = await uploadAs(
+        uploader,
+        "Payroll.vtt",
+        teamReaders(apart)
+      );
+      const theirOwn = await uploadAs(uploader, "Diary.vtt", me);
+      const readersOwn = await uploadAs(reader, "Mine.vtt", everyone);
+      const removed = await uploadAs(uploader, "Old.vtt", everyone);
+      await uploader.api.brainSources.deleteUpload(removed);
+      const ours = new Set([
+        forAll,
+        forTeam,
+        elsewhere,
+        theirOwn,
+        readersOwn,
+        removed,
+      ]);
+      const sharedWith = async (person: Person) => {
+        const { uploads } = await person.api.brainSources.sharedWithMe();
+        return uploads.flatMap(({ source, name, madeBy, scope }) =>
+          ours.has(source.id)
+            ? [{ id: source.id, name, madeBy, scope: scope.kind }]
+            : []
+        );
+      };
+      const before = await sharedWith(reader);
+      await leave(together, reader);
+      const after = await sharedWith(reader);
+      const by = uploader.person.name;
+
+      expect({ before, after }).toStrictEqual({
+        before: [
+          { id: forTeam, name: "Rota.vtt", madeBy: by, scope: "team" },
+          { id: forAll, name: "Handbook.vtt", madeBy: by, scope: "company" },
+        ],
+        after: [
+          { id: forAll, name: "Handbook.vtt", madeBy: by, scope: "company" },
+        ],
+      });
+    }
+  );
+
+  it(
+    "says in the listing who made each upload: its reader for their own, shared or not, and anyone else by name",
+    slow,
+    async () => {
+      const [uploader, reader] = await Promise.all([
+        signedInApi(idp, "user"),
+        signedInApi(idp, "user"),
+      ]);
+      const theirs = await uploader.api.brainSources.upload(
+        fileOf(`Handbook ${word()}`, "Handbook.vtt"),
+        everyone,
+        crypto.randomUUID()
+      );
+      const sharedOwn = await reader.api.brainSources.upload(
+        fileOf(`Rota ${word()}`, "Rota.vtt"),
+        everyone,
+        crypto.randomUUID()
+      );
+      const ownOnly = await reader.api.brainSources.upload(
+        fileOf(`Diary ${word()}`, "Diary.vtt"),
+        me,
+        crypto.randomUUID()
+      );
+      const wanted = new Map([
+        [theirs.source.id, "theirs"],
+        [sharedOwn.source.id, "sharedOwn"],
+        [ownOnly.source.id, "ownOnly"],
+      ]);
+      const madeBy: Record<string, unknown> = {};
+      let after: BrainSourcesAfter | null | undefined;
+      do {
+        // oxlint-disable-next-line no-await-in-loop -- each page starts where the last ended
+        const page = await reader.api.brainSources.list(after, {
+          producers: ["upload"],
+        });
+        for (const listed of page.sources) {
+          const key = wanted.get(listed.source.id);
+          if (key !== undefined) {
+            madeBy[key] = listed.madeBy;
+          }
+        }
+        after = page.next;
+      } while (after !== null && Object.keys(madeBy).length < wanted.size);
+
+      expect(madeBy).toStrictEqual({
+        theirs: { kind: "member", name: uploader.person.name },
+        sharedOwn: { kind: "you" },
+        ownOnly: { kind: "you" },
+      });
     }
   );
 

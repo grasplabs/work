@@ -9,6 +9,7 @@ import type {
   BrainSearchMemory,
   BrainSearchPack,
   BrainSourceListed,
+  BrainUploadMaker,
   BrainSourcePage,
   BrainSourceRef,
   BrainSourcesAfter,
@@ -20,6 +21,7 @@ import type {
   BrainSourceText,
   BrainSourceVersionPage,
   BrainSharedUploadPage,
+  BrainSharedWithMePage,
   BrainSharedUploadsAfter,
   BrainUpload,
   BrainUploadFile,
@@ -54,6 +56,7 @@ import {
   deleteBrainUpload,
   sharedReadersOf,
   sharedUploadsFor,
+  sharedWithMeFor,
   uploadToBrain,
   uploadVersionToBrain,
 } from "./brain-uploads.ts";
@@ -130,9 +133,39 @@ const scopeOf = (
     : { kind: "shared" };
 };
 
+/**
+ * Who made `listed`, for an upload: the reader when it is in their own
+ * store or theirs in core's record, else its uploader by name while they
+ * are an active member; nothing for any other source, or where core
+ * can't say.
+ */
+const madeByOf = (
+  { source, personal }: ListedSource,
+  uploads: Awaited<ReturnType<typeof sharedReadersOf>>,
+  reader: string
+): BrainUploadMaker | undefined => {
+  if (source.producer !== "upload") {
+    return undefined;
+  }
+  if (personal) {
+    return { kind: "you" };
+  }
+  const upload = uploads.get(source.id);
+  if (upload === undefined) {
+    return undefined;
+  }
+  if (upload.uploadedBy === reader) {
+    return { kind: "you" };
+  }
+  return upload.uploaderName === null
+    ? undefined
+    : { kind: "member", name: upload.uploaderName };
+};
+
 const listedOf = (
   { source, version, addedAt, firstLine, versions, readAt }: ListedSource,
-  scope: BrainSourceScope
+  scope: BrainSourceScope,
+  madeBy: BrainUploadMaker | undefined
 ): BrainSourceListed => ({
   source,
   version,
@@ -141,6 +174,7 @@ const listedOf = (
   scope,
   versions,
   ...(readAt === undefined ? {} : { readAt: readAt.toISOString() }),
+  ...(madeBy === undefined ? {} : { madeBy }),
 });
 
 /**
@@ -242,7 +276,11 @@ export class BrainSourcesRpc extends CoreRpcTarget implements BrainSourcesApi {
       );
       return {
         sources: sources.map((listed) =>
-          listedOf(listed, scopeOf(listed, uploads))
+          listedOf(
+            listed,
+            scopeOf(listed, uploads),
+            madeByOf(listed, uploads, person.userId)
+          )
         ),
         next:
           next === null
@@ -488,6 +526,15 @@ export class BrainSourcesRpc extends CoreRpcTarget implements BrainSourcesApi {
     return await withPerson(
       this.#check,
       async (person) => await sharedUploadsFor(this.#env, person, after)
+    );
+  }
+
+  async sharedWithMe(
+    after?: BrainSharedUploadsAfter | null
+  ): Promise<BrainSharedWithMePage> {
+    return await withPerson(
+      this.#check,
+      async (person) => await sharedWithMeFor(this.#env, person, after)
     );
   }
 }

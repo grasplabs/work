@@ -86,6 +86,16 @@ export interface BrainSourcesFilter {
  * opens with none), who else it answers for (`scope`), and how many of
  * its versions they may read.
  */
+/**
+ * Who made an upload, as a list names them: the person reading (`you`),
+ * or a member by their name. Left out where core can't say, or may not:
+ * a source that isn't an upload, or one whose uploader is no longer an
+ * active member.
+ */
+export type BrainUploadMaker =
+  | { kind: "you" }
+  | { kind: "member"; name: string };
+
 export interface BrainSourceListed {
   source: BrainSourceRef;
   version: number;
@@ -93,6 +103,8 @@ export interface BrainSourceListed {
   firstLine: string;
   scope: BrainSourceScope;
   versions: number;
+  /** Who made it, for an upload: see `BrainUploadMaker`. */
+  madeBy?: BrainUploadMaker;
   /**
    * When its current version was last read where it lives (ISO 8601), for
    * a source whose producer said: what an agent read through a
@@ -385,6 +397,27 @@ export interface BrainSharedUploadPage {
 }
 
 /**
+ * An upload someone else shared with the person, with a team they are in
+ * or with everyone: its file's name, who made it (null once they are no
+ * longer an active member), who may read it, as a listed source says it,
+ * and when it was shared.
+ */
+export interface BrainSharedWithMe {
+  source: BrainSourceRef;
+  name: string;
+  madeBy: string | null;
+  scope: Extract<BrainSourceScope, { kind: "team" | "company" }>;
+  /** ISO 8601. */
+  uploadedAt: string;
+}
+
+/** A page of what others shared with the person, newest first, and where the next starts: null at the last. */
+export interface BrainSharedWithMePage {
+  uploads: BrainSharedWithMe[];
+  next: BrainSharedUploadsAfter | null;
+}
+
+/**
  * A memory of what a version changed: one it added (current, or history
  * since), an earlier one a memory of it replaced (`ended`), or, for the
  * current version, an earlier one no longer in its text (`out`); one it
@@ -488,6 +521,13 @@ export interface BrainSourcesApi {
   sharedUploads: (
     after?: BrainSharedUploadsAfter | null
   ) => Promise<BrainSharedUploadPage>;
+  /**
+   * A page of the uploads others shared with the person, that they may
+   * read now and are in use, newest first, after `after`.
+   */
+  sharedWithMe: (
+    after?: BrainSharedUploadsAfter | null
+  ) => Promise<BrainSharedWithMePage>;
 }
 
 /**

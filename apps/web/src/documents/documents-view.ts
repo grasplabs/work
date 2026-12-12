@@ -1,5 +1,6 @@
-// What the Documents page shows, as its address says it: the first screen,
-// one document open in the workspace at a version (`id`, `version`), or a
+// What the Documents page shows, as its address says it: the first screen
+// on Recent or on what others shared with the person (`shelf`), one
+// document open in the workspace at a version (`id`, `version`), or a
 // new document being written (`new`). A document is an upload of the
 // Brain's (`upload:<id>`), so the address names its upload alone. Read
 // from the address strictly, so a link that names something malformed
@@ -8,15 +9,19 @@
 
 /** What the page shows. */
 export type DocumentsView =
-  | { kind: "home" }
+  | { kind: "home"; shelf: DocumentsShelf }
   | { kind: "open"; id: string; version?: number }
   | { kind: "new" };
+
+/** The list the first screen shows: what changed last, or what others shared with them. */
+export type DocumentsShelf = "recent" | "shared";
 
 /** The address's search, as the route keeps it. */
 export interface DocumentsSearch {
   id?: string;
   version?: number;
   new?: "document";
+  shelf?: "shared";
 }
 
 /** A version as the address writes it: a whole number from 1. */
@@ -42,7 +47,10 @@ export const documentsSearchOf = (
     const version = versionOf(search.version);
     return version === undefined ? { id } : { id, version };
   }
-  return search.new === "document" ? { new: "document" } : {};
+  if (search.new === "document") {
+    return { new: "document" };
+  }
+  return search.shelf === "shared" ? { shelf: "shared" } : {};
 };
 
 /** What `search` shows. */
@@ -52,7 +60,10 @@ export const documentsViewOf = (search: DocumentsSearch): DocumentsView => {
       ? { kind: "open", id: search.id }
       : { kind: "open", id: search.id, version: search.version };
   }
-  return search.new === "document" ? { kind: "new" } : { kind: "home" };
+  if (search.new === "document") {
+    return { kind: "new" };
+  }
+  return { kind: "home", shelf: search.shelf ?? "recent" };
 };
 
 /** The address's search for `view`. */
@@ -62,5 +73,8 @@ export const documentsSearchFor = (view: DocumentsView): DocumentsSearch => {
       ? { id: view.id }
       : { id: view.id, version: view.version };
   }
-  return view.kind === "new" ? { new: "document" } : {};
+  if (view.kind === "new") {
+    return { new: "document" };
+  }
+  return view.shelf === "shared" ? { shelf: "shared" } : {};
 };

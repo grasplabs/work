@@ -4,10 +4,12 @@ import {
 } from "@grasp-os/shared/brain-sources";
 import type {
   BrainSearchPack,
-  BrainSourceListed,
+  BrainSharedUploadsAfter,
+  BrainSharedWithMePage,
   BrainSourcePage,
   BrainSourceRef,
   BrainSourcesAfter,
+  BrainUploadMaker,
 } from "@grasp-os/shared/brain-sources";
 import { Button } from "@grasp-os/ui/components/button";
 import {
@@ -34,6 +36,7 @@ import {
   ItemTitle,
 } from "@grasp-os/ui/components/item";
 import { PageHeader } from "@grasp-os/ui/components/page-header";
+import { TabsLink, TabsNav } from "@grasp-os/ui/components/tabs";
 import { Text } from "@grasp-os/ui/components/text";
 import {
   FileDocIcon,
@@ -47,7 +50,13 @@ import {
   SheetIcon,
 } from "@grasp-os/ui/lib/icons";
 import type { IconData } from "@grasp-os/ui/lib/icons";
-import { space } from "@grasp-os/ui/lib/tokens.stylex";
+import {
+  colors,
+  duration,
+  font,
+  media,
+  space,
+} from "@grasp-os/ui/lib/tokens.stylex";
 import { Trans, useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 import { Link } from "@tanstack/react-router";
@@ -65,9 +74,14 @@ import {
 } from "../brain/sources-page.tsx";
 import type { Read } from "../brain/sources-page.tsx";
 import { ErrorText } from "../error-text.tsx";
-import { formatSince } from "../format.ts";
+import {
+  formatDate,
+  formatDateTime,
+  formatDayMonth,
+  formatTime,
+} from "../format.ts";
 import { useCore } from "../use-core.ts";
-import type { DocumentsView } from "./documents-view.ts";
+import type { DocumentsShelf, DocumentsView } from "./documents-view.ts";
 
 // Documents: where people make, write and find their working files,
 // beside the Brain, which is where they see what the company knows and
@@ -78,14 +92,17 @@ import type { DocumentsView } from "./documents-view.ts";
 // as Brain › Sources imports one. New → Document opens a blank page with
 // the cursor in its title; New → Spreadsheet makes an empty workbook only
 // they read and opens it, its first cell chosen. A document opens in the
-// Artifact workspace, written in place by whoever may write it. Recent is
-// what changed last; folders and pins come once they are real
-// (build-plan.md, outside the repo).
+// Artifact workspace, written in place by whoever may write it. Under
+// the search, two lists, each its own address: Recent, what changed
+// last, and Shared with me, what others shared with them (core's
+// `sharedWithMe`), a line each with who may read it, who made it and
+// when. Folders and pins come once they are real (build-plan.md,
+// outside the repo).
 
 const styles = stylex.create({
   // The page's own pane that scrolls, round its column.
   pane: { flexGrow: 1, minHeight: 0, overflowY: "auto" },
-  // One calm column: the head, the search, then Recent.
+  // One calm column: the head, the search, then the shelf.
   page: {
     display: "flex",
     flexDirection: "column",
@@ -99,8 +116,64 @@ const styles = stylex.create({
     paddingBottom: space["24"],
   },
   section: { display: "flex", flexDirection: "column", gap: space["2"] },
+  shelf: { display: "flex", flexDirection: "column", gap: space["3"] },
   start: { alignSelf: "flex-start" },
   gone: { display: "none" },
+  // A list of documents: lines on hairlines, nothing round them.
+  lines: { listStyle: "none", margin: 0, padding: 0 },
+  lineItem: {
+    borderBottomWidth: 1,
+    borderBottomStyle: "solid",
+    borderBottomColor: colors.border,
+  },
+  // One line: name, who may read it, who made it, when; narrow, the name
+  // and when alone. Its quiet words turn ink while a pointer is on it.
+  line: {
+    display: "grid",
+    gridTemplateColumns: {
+      default: "minmax(0, 1fr) 9rem 9rem 6.5rem",
+      [media.maxMd]: "minmax(0, 1fr) auto",
+    },
+    alignItems: "center",
+    columnGap: space["4"],
+    minHeight: "3rem",
+    color: {
+      default: colors.mutedForeground,
+      [media.hover]: {
+        default: colors.mutedForeground,
+        ":hover": colors.foreground,
+      },
+    },
+    fontSize: font.textXs,
+    lineHeight: font.textXsLine,
+    textDecorationLine: "none",
+    transitionProperty: "color",
+    transitionDuration: duration.hover,
+    transitionTimingFunction: duration.ease,
+    outlineOffset: space["1"],
+  },
+  name: {
+    display: "flex",
+    alignItems: "center",
+    gap: space["3"],
+    minWidth: 0,
+    color: colors.foreground,
+    fontSize: font.textSm,
+    lineHeight: font.textSmLine,
+  },
+  mark: { display: "flex", flexShrink: 0, color: colors.mutedForeground },
+  cut: {
+    minWidth: 0,
+    overflow: "hidden",
+    textOverflow: "ellipsis",
+    whiteSpace: "nowrap",
+  },
+  wide: { display: { default: "block", [media.maxMd]: "none" } },
+  when: {
+    textAlign: "end",
+    whiteSpace: "nowrap",
+    fontVariantNumeric: "tabular-nums",
+  },
 });
 
 /** A team the person is in, whom a new document may be for. */
@@ -198,33 +271,121 @@ const useRecent = (listing: number) => {
   return { current, loadingMore, loadMore };
 };
 
-/** One document of Recent: its mark and name, who may read it and when it last changed. */
-const DocumentRow = ({ listed }: { listed: BrainSourceListed }) => {
+/**
+ * When a line says something changed, as of `now`: the time alone today,
+ * the day and month this year, the date before.
+ */
+const shortWhen = (at: string, now: Date = new Date()): string => {
+  const then = new Date(at);
+  if (then.toDateString() === now.toDateString()) {
+    return formatTime(at);
+  }
+  return then.getFullYear() === now.getFullYear()
+    ? formatDayMonth(at)
+    : formatDate(at);
+};
+
+/** When a line says something changed, short; whole on hover, and to a screen reader as the time it is. */
+const When = ({ at }: { at: string }) => (
+  <time dateTime={at} title={formatDateTime(at)} {...stylex.props(styles.when)}>
+    {shortWhen(at)}
+  </time>
+);
+
+/**
+ * One document as one line: its kind and name, who may read it, who made
+ * it and when, the whole line its link. Narrow, the name and when alone.
+ */
+const DocumentLine = ({
+  id,
+  fileName,
+  audience,
+  madeBy,
+  at,
+}: {
+  id: string;
+  /** Its file's name, as its first line says it. */
+  fileName: string;
+  audience: string;
+  /** Who made it, as the list names them: empty where core can't say. */
+  madeBy: string;
+  at: string;
+}) => {
   const { t } = useLingui();
-  const scopeLabel = useScopeLabel();
-  const name =
-    listed.firstLine === "" ? t`Untitled document` : nameOf(listed.firstLine);
   return (
-    <Item asChild showChevron={false} size="sm">
-      <Link search={{ id: listed.source.id }} to="/documents">
-        <ItemMedia>
-          <Icon icon={markOf(listed.firstLine)} />
-        </ItemMedia>
-        <ItemContent>
-          <ItemTitle>{name}</ItemTitle>
-          <ItemDescription>
-            {`${scopeLabel(listed.scope)} · ${formatSince(listed.addedAt)}`}
-          </ItemDescription>
-        </ItemContent>
+    <li {...stylex.props(styles.lineItem)}>
+      <Link search={{ id }} to="/documents" {...stylex.props(styles.line)}>
+        <span {...stylex.props(styles.name)}>
+          <span {...stylex.props(styles.mark)}>
+            <Icon icon={markOf(fileName)} />
+          </span>
+          <span {...stylex.props(styles.cut)}>
+            {fileName === "" ? t`Untitled document` : nameOf(fileName)}
+          </span>
+        </span>
+        <span {...stylex.props(styles.cut, styles.wide)}>{audience}</span>
+        <span {...stylex.props(styles.cut, styles.wide)}>{madeBy}</span>
+        <When at={at} />
       </Link>
-    </Item>
+    </li>
   );
 };
 
-/** What changed last among the documents the person may read, newest first, with Show more while there is more. */
+/** Who made a listed document, as its line names them. */
+const useMadeBy = () => {
+  const { t } = useLingui();
+  return (madeBy: BrainUploadMaker | undefined): string => {
+    if (madeBy === undefined) {
+      return "";
+    }
+    return madeBy.kind === "you"
+      ? t({
+          message: "You",
+          context: "who made a document: the person reading",
+        })
+      : madeBy.name;
+  };
+};
+
+/** A list's lines, or what to say while it has none, and Show more while there is more. */
+const Lines = ({
+  lines,
+  empty,
+  more,
+}: {
+  lines: ReactNode[];
+  empty: ReactNode;
+  more: { onMore: () => void; loading: boolean } | undefined;
+}) => (
+  <>
+    {lines.length === 0 ? (
+      <Text color="muted" size="sm">
+        {empty}
+      </Text>
+    ) : (
+      <ul {...stylex.props(styles.lines)}>{lines}</ul>
+    )}
+    {more === undefined ? null : (
+      <Button
+        disabled={more.loading}
+        onClick={() => {
+          more.onMore();
+        }}
+        size="sm"
+        style={styles.start}
+        variant="ghost"
+      >
+        <Trans>Show more</Trans>
+      </Button>
+    )}
+  </>
+);
+
+/** What changed last among the documents the person may read, newest first. */
 const Recent = ({ listing }: { listing: number }) => {
   const { current, loadingMore, loadMore } = useRecent(listing);
-  const heading = useId();
+  const scopeLabel = useScopeLabel();
+  const madeByOf = useMadeBy();
   if (current.state === "loading") {
     return null;
   }
@@ -233,36 +394,163 @@ const Recent = ({ listing }: { listing: number }) => {
   }
   const { sources, next } = current.data;
   return (
-    <section aria-labelledby={heading} {...stylex.props(styles.section)}>
-      <Heading id={heading} level={2} size="2xs">
-        <Trans context="the documents changed last">Recent</Trans>
-      </Heading>
-      {sources.length === 0 ? (
-        <Text color="muted" size="sm">
-          <Trans>
-            No documents yet. Start one with New, or import files in Brain ›
-            Sources.
-          </Trans>
-        </Text>
+    <Lines
+      empty={
+        <Trans>
+          No documents yet. Start one with New, or import files in Brain ›
+          Sources.
+        </Trans>
+      }
+      lines={sources.map((listed) => (
+        <DocumentLine
+          at={listed.addedAt}
+          audience={scopeLabel(listed.scope)}
+          fileName={listed.firstLine}
+          id={listed.source.id}
+          key={keyOf(listed.source)}
+          madeBy={madeByOf(listed.madeBy)}
+        />
+      ))}
+      more={
+        next === null
+          ? undefined
+          : {
+              loading: loadingMore,
+              onMore: () => {
+                loadMore(next);
+              },
+            }
+      }
+    />
+  );
+};
+
+/**
+ * What others shared with the person, newest first, a page at a time:
+ * read from the start for each `listing`, the next page on asking, and a
+ * page that answers once they were read again dropped, as Recent does.
+ */
+const useSharedWithMe = (listing: number) => {
+  const core = useCore();
+  const [listed, setListed] = useState<{
+    listing: number;
+    read: Read<BrainSharedWithMePage>;
+  }>();
+  const [loadingMore, setLoadingMore] = useState(false);
+  useEffect(() => {
+    let left = false;
+    void (async () => {
+      const read = await readFrom(
+        core,
+        async (sources) => await sources.sharedWithMe(null)
+      );
+      if (!left) {
+        setListed({ listing, read });
+      }
+    })();
+    return () => {
+      left = true;
+    };
+  }, [core, listing]);
+  const current: Read<BrainSharedWithMePage> =
+    listed?.listing === listing ? listed.read : { state: "loading" };
+  const loadMore = (next: BrainSharedUploadsAfter) => {
+    setLoadingMore(true);
+    void (async () => {
+      const answer = await readFrom(
+        core,
+        async (sources) => await sources.sharedWithMe(next)
+      );
+      setLoadingMore(false);
+      setListed((before) =>
+        before?.listing === listing &&
+        before.read.state === "ready" &&
+        answer.state === "ready"
+          ? {
+              listing,
+              read: {
+                state: "ready",
+                data: {
+                  uploads: [
+                    ...before.read.data.uploads,
+                    ...answer.data.uploads,
+                  ],
+                  next: answer.data.next,
+                },
+              },
+            }
+          : before
+      );
+    })();
+  };
+  return { current, loadingMore, loadMore };
+};
+
+/** The documents others shared with the person, newest first, by who made each. */
+const SharedWithMe = ({ listing }: { listing: number }) => {
+  const { current, loadingMore, loadMore } = useSharedWithMe(listing);
+  const scopeLabel = useScopeLabel();
+  if (current.state === "loading") {
+    return null;
+  }
+  if (current.state === "refused") {
+    return <ErrorText>{current.message}</ErrorText>;
+  }
+  const { uploads, next } = current.data;
+  return (
+    <Lines
+      empty={<Trans>Nothing has been shared with you yet.</Trans>}
+      lines={uploads.map((upload) => (
+        <DocumentLine
+          at={upload.uploadedAt}
+          audience={scopeLabel(upload.scope)}
+          fileName={upload.name}
+          id={upload.source.id}
+          key={keyOf(upload.source)}
+          madeBy={upload.madeBy ?? ""}
+        />
+      ))}
+      more={
+        next === null
+          ? undefined
+          : {
+              loading: loadingMore,
+              onMore: () => {
+                loadMore(next);
+              },
+            }
+      }
+    />
+  );
+};
+
+/** Recent or Shared with me, each its own address, and the list it names. */
+const Shelf = ({
+  shelf,
+  listing,
+}: {
+  shelf: DocumentsShelf;
+  listing: number;
+}) => {
+  const { t } = useLingui();
+  return (
+    <section {...stylex.props(styles.shelf)}>
+      <TabsNav aria-label={t`Documents`} variant="line">
+        <TabsLink asChild current={shelf === "recent"}>
+          <Link search={{}} to="/documents">
+            {t({ message: "Recent", context: "the documents changed last" })}
+          </Link>
+        </TabsLink>
+        <TabsLink asChild current={shelf === "shared"}>
+          <Link search={{ shelf: "shared" }} to="/documents">
+            {t`Shared with me`}
+          </Link>
+        </TabsLink>
+      </TabsNav>
+      {shelf === "recent" ? (
+        <Recent listing={listing} />
       ) : (
-        <ItemGroup separated>
-          {sources.map((listed) => (
-            <DocumentRow key={keyOf(listed.source)} listed={listed} />
-          ))}
-        </ItemGroup>
-      )}
-      {next === null ? null : (
-        <Button
-          disabled={loadingMore}
-          onClick={() => {
-            loadMore(next);
-          }}
-          size="sm"
-          style={styles.start}
-          variant="ghost"
-        >
-          <Trans>Show more</Trans>
-        </Button>
+        <SharedWithMe listing={listing} />
       )}
     </section>
   );
@@ -500,8 +788,15 @@ export const DocumentsPage = ({
     setListing((before) => before + 1);
   };
   const search = useSearch();
+  // The shelf last shown, which closing a document goes back to.
+  const [shelf, setShelf] = useState<DocumentsShelf>(
+    view.kind === "home" ? view.shelf : "recent"
+  );
+  if (view.kind === "home" && view.shelf !== shelf) {
+    setShelf(view.shelf);
+  }
   const home = () => {
-    onView({ kind: "home" });
+    onView({ kind: "home", shelf });
   };
   const create = useCreateNew((source) => {
     relist();
@@ -581,7 +876,11 @@ export const DocumentsPage = ({
             title={<Trans>Documents</Trans>}
           />
           {search.field}
-          {search.searching ? search.found : <Recent listing={listing} />}
+          {search.searching ? (
+            search.found
+          ) : (
+            <Shelf listing={listing} shelf={shelf} />
+          )}
         </div>
       </div>
     </>

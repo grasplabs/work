@@ -6822,7 +6822,6 @@ msgstr "Document gemaakt"
 #: src/brain/brain.ts
 #: src/documents/documents-page.tsx
 #: src/frame/app-sidebar.tsx
-#: src/routes/_shell.documents.tsx
 msgid "Documents"
 msgstr "Documenten"
 
@@ -13556,6 +13555,10 @@ msgstr "Niets gewijzigd."
 msgid "Nothing found"
 msgstr "Niets gevonden"
 
+#: src/documents/documents-page.tsx
+msgid "Nothing has been shared with you yet."
+msgstr "Er is nog niets met je gedeeld."
+
 #: src/workflows/traces.tsx
 msgid "Nothing has happened yet."
 msgstr "Er is nog niets gebeurd."
@@ -17779,6 +17782,10 @@ msgstr "Gedeeld met een team waar je niet meer in zit."
 #: src/brain/memories-page.tsx
 msgid "Shared with everyone."
 msgstr "Gedeeld met iedereen."
+
+#: src/documents/documents-page.tsx
+msgid "Shared with me"
+msgstr "Gedeeld met mij"
 
 #: src/brain/memories-page.tsx
 msgid "Shared with team {team}."
@@ -24604,6 +24611,11 @@ msgstr "Jij"
 
 #: src/brain/memories-page.tsx
 msgctxt "the person themselves, as the Brain names them"
+msgid "You"
+msgstr "Jij"
+
+#: src/documents/documents-page.tsx
+msgctxt "who made a document: the person reading"
 msgid "You"
 msgstr "Jij"
 
