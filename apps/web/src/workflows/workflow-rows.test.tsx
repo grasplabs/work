@@ -16,10 +16,9 @@ import { afterEach, describe, expect, it } from "vite-plus/test";
 import type { OverviewRow } from "./overview.ts";
 import { WorkflowRows } from "./workflow-rows.tsx";
 
-// The Workflows page's table: a row a workflow, what needs the reader
-// first, each saying how it stands now, whose it is, how its last 7 days
-// went, when it last ran and what starts it next, and opening the workflow
-// within Grasp.
+// The Workflows page: the workflows as Damsko Items in three sections,
+// each row one link to its workflow with what it asks of the reader as a
+// Badge inside it.
 
 Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
 
@@ -51,9 +50,14 @@ const rows = [
       { kind: "email", name: "returns", nextAt: null, blocked: null },
     ],
   }),
-  row("Expenses", { paused: true, owner: "Grace Hopper", triggers: [] }),
-  row("Intake", {
+  row("Expenses", {
     phase: "building",
+    paused: true,
+    owner: "Grace Hopper",
+    triggers: [],
+  }),
+  row("Intake", {
+    phase: "needsYou",
     blocked: { kind: "email", why: "waiting" },
     triggers: [{ kind: "email", name: null, nextAt: null, blocked: "waiting" }],
   }),
@@ -64,46 +68,29 @@ const rows = [
     version: null,
     lastRun: null,
   }),
-  row("Ledger", { runs: null, lastRun: null, triggers: [] }),
-  row("Claims", {
-    phase: "building",
-    blocked: { kind: "schedule", why: "refused" },
-    triggers: [
-      {
-        kind: "schedule",
-        name: null,
-        nextAt: "2030-01-07T08:00:00.000Z",
-        blocked: "refused",
-      },
-    ],
-  }),
-  row("Payroll", {
-    triggers: [
-      {
-        kind: "schedule",
-        name: null,
-        nextAt: "2031-03-03T08:00:00.000Z",
-        blocked: null,
-      },
-      {
-        kind: "schedule",
-        name: null,
-        nextAt: "2030-02-04T08:00:00.000Z",
-        blocked: null,
-      },
-    ],
-  }),
 ];
 
 let root: Root | undefined;
 
-/** The table, as the Workflows page shows it to an admin or not; where the router stands is returned. */
-const shown = async ({ admin = false }: { admin?: boolean } = {}) => {
+const shown = async ({
+  admin = false,
+  list = rows,
+}: {
+  admin?: boolean;
+  list?: readonly OverviewRow[];
+} = {}) => {
   const rootRoute = createRootRoute();
   const index = createRoute({
     getParentRoute: () => rootRoute,
     path: "/",
-    component: () => <WorkflowRows admin={admin} builds rows={rows} />,
+    component: () => (
+      <WorkflowRows
+        admin={admin}
+        aside={<a href="/workflows/runs">Every run</a>}
+        builds
+        rows={list}
+      />
+    ),
   });
   const page = createRoute({
     getParentRoute: () => rootRoute,
@@ -128,20 +115,36 @@ const shown = async ({ admin = false }: { admin?: boolean } = {}) => {
   return router;
 };
 
-/** The table's row of the workflow called `name`, cell by cell. */
-const cellsOf = (name: string): string[] => {
-  const found = [...document.querySelectorAll("tbody tr")].find(
-    (each) => each.querySelector("th")?.textContent === name
+/** A workflow's link: its title, stretched over its row. */
+const linkOf = (id: string): HTMLAnchorElement => {
+  const link = document.querySelector<HTMLAnchorElement>(
+    `a[data-workflow-row="${id}"]`
   );
-  if (found === undefined) {
-    throw new TypeError(`No row for ${name}`);
+  if (link === null) {
+    throw new TypeError(`No row for ${id}`);
   }
-  return [...found.querySelectorAll("th, td")].map(
-    (cell) => cell.textContent ?? ""
-  );
+  return link;
 };
 
-describe("the Workflows page's table", () => {
+/** A workflow's whole row: its mark, its words and its end. */
+const rowText = (id: string): string =>
+  linkOf(id).closest('[data-slot="item"]')?.textContent ?? "";
+
+/** The section headed `title`. */
+const sectionOf = (title: string): HTMLElement | null =>
+  [...document.querySelectorAll<HTMLElement>("section[aria-labelledby]")].find(
+    (section) =>
+      document.querySelector(
+        `[id="${section.getAttribute("aria-labelledby") ?? ""}"]`
+      )?.textContent === title
+  ) ?? null;
+
+/** Whether the section headed `title` holds the way to every run. */
+const asideIn = (title: string): boolean =>
+  (sectionOf(title)?.querySelector('a[href="/workflows/runs"]') ?? null) !==
+  null;
+
+describe("the Workflows page", () => {
   afterEach(() => {
     act(() => {
       root?.unmount();
@@ -150,111 +153,129 @@ describe("the Workflows page's table", () => {
     document.body.innerHTML = "";
   });
 
-  it("heads its columns and lists the workflows in the order given, each opening its page", async () => {
-    await shown();
-
-    expect(
-      [...document.querySelectorAll("thead th")].map((each) => each.textContent)
-    ).toStrictEqual([
-      "Workflow",
-      "Now",
-      "Owner",
-      "Last 7 days",
-      "Last run",
-      "Next",
-    ]);
-    expect(
-      [...document.querySelectorAll("tbody th a")].map((link) =>
-        link.getAttribute("href")
-      )
-    ).toStrictEqual(rows.map(({ id }) => `/workflows/${id}`));
-  });
-
-  it("says how each workflow stands now, and what it asks of the reader", async () => {
-    await shown();
-
-    expect(rows.map(({ name }) => cellsOf(name)[1])).toStrictEqual([
-      "Needs a fix",
-      "Needs you1 waiting for a decision",
-      "On",
-      "Paused",
-      "Waiting for an admin to allow its email trigger",
-      "Not live yet",
-      "On, not used yet",
-      "Its trigger can't start it",
-      "On",
-    ]);
-  });
-
-  it("gives each workflow's owner, its last 7 days with what failed, and its last run", async () => {
-    await shown();
-
-    expect(cellsOf("Complaints").slice(2, 4)).toStrictEqual([
-      "Ada Lovelace",
-      "12 done · 2 failed",
-    ]);
-    expect(cellsOf("Refunds")[3]).toBe("3 of yours done");
-    expect(cellsOf("Billing").slice(2, 5)).toStrictEqual([
-      "",
-      "0 done",
-      "No runs yet",
-    ]);
-  });
-
-  it("says what starts each workflow next", async () => {
-    await shown();
-
-    expect(rows.map(({ name }) => cellsOf(name)[5])).toStrictEqual([
-      "",
-      "",
-      "On each email to archive, and 1 more",
-      "When resumed",
-      "When an admin allows it",
-      "",
-      "By hand",
-      "",
-      expect.stringMatching(/2030.*, and 1 more$/u),
-    ]);
-  });
-
-  it("tells an admin a trigger waiting for one starts when they allow it", async () => {
+  it("puts first what needs the reader, each with its ask", async () => {
     await shown({ admin: true });
 
-    expect(cellsOf("Intake")[5]).toBe("When you allow it");
-  });
-
-  it("stacks each workflow as a card with the same facts", async () => {
-    await shown();
-    const card = [
-      ...document.querySelectorAll('[aria-label="Workflows"] a'),
-    ].find(
-      (each) =>
-        each.closest("table") === null &&
-        each.textContent?.startsWith("Complaints")
+    expect(sectionOf("Needs your attention")?.textContent).toContain(
+      "Complaints"
     );
-
-    // The card's link carries its name; its facts describe it.
-    const described = card?.getAttribute("aria-describedby");
-    const facts =
-      described === null || described === undefined
-        ? ""
-        : (document.querySelector(`#${described}`)?.textContent ?? "");
-
-    expect(card?.getAttribute("href")).toBe("/workflows/wf-complaints");
-    expect(facts).toContain("Needs a fix");
-    expect(facts).toContain("Owner Ada Lovelace");
-    expect(facts).toContain("Last 7 days 12 done · 2 failed");
+    expect({
+      complaints: /2 failed · 12 done.*Inspect/u.test(rowText("wf-complaints")),
+      refunds: /1 waiting for a decision · 3 of yours done.*Review/u.test(
+        rowText("wf-refunds")
+      ),
+      intake: /Waiting for an admin to allow its email trigger.*Allow/u.test(
+        rowText("wf-intake")
+      ),
+    }).toStrictEqual({ complaints: true, refunds: true, intake: true });
   });
 
-  it("opens a workflow from its row, within Grasp", async () => {
+  it("keeps section headings clean and puts status dots inside the phase filter pills", async () => {
+    await shown();
+
+    for (const title of ["Needs your attention", "Live", "Paused & drafts"]) {
+      const section = sectionOf(title);
+      const head = section?.querySelector("h2, h3, h4");
+      expect(head?.querySelector('[aria-hidden="true"]')).toBeNull();
+      // The only badges are the rows' asks: none beside the title.
+      const badges = [
+        ...(section?.querySelectorAll('[data-slot="badge"]') ?? []),
+      ];
+      expect(
+        badges.filter((badge) => badge.closest('[data-slot="item"]') === null)
+      ).toStrictEqual([]);
+    }
+    const tabs = [
+      ...document.querySelectorAll<HTMLButtonElement>('[role="tab"]'),
+    ];
+    expect(
+      tabs.map((tab) => tab.querySelector('[aria-hidden="true"]') !== null)
+    ).toStrictEqual([false, true, true, true]);
+  });
+
+  it("says each live, paused and draft workflow in one line, with its end", async () => {
+    await shown({ admin: true });
+
+    expect(sectionOf("Live")?.textContent).toContain("Archive");
+    expect(sectionOf("Paused & drafts")?.textContent).toContain("Expenses");
+    expect({
+      archive:
+        /On each email to archive, and 1 more · Ada Lovelace12 done/u.test(
+          rowText("wf-archive")
+        ),
+      expenses: rowText("wf-expenses").includes("Paused · Grace Hopper"),
+      billing: /Not live yet.*Draft/u.test(rowText("wf-billing")),
+    }).toStrictEqual({ archive: true, expenses: true, billing: true });
+  });
+
+  it("keeps every row one link, with nothing pressable inside it", async () => {
+    await shown({ admin: true });
+
+    for (const link of document.querySelectorAll("a[data-workflow-row]")) {
+      expect(link.querySelector("a, button")).toBeNull();
+      expect(
+        link.closest('[data-slot="item"]')?.querySelector("button")
+      ).toBeNull();
+    }
+  });
+
+  it("shows one phase at a time from the filters", async () => {
+    await shown();
+
+    const tabs = [
+      ...document.querySelectorAll<HTMLButtonElement>('[role="tab"]'),
+    ];
+    expect(tabs.map((tab) => tab.textContent)).toStrictEqual([
+      "All",
+      "Needs you",
+      "Live",
+      "Paused",
+    ]);
+    const running = tabs.find((tab) => tab.textContent === "Live");
+    act(() => {
+      running?.click();
+    });
+
+    expect(running?.getAttribute("aria-selected")).toBe("true");
+    expect(sectionOf("Live")).not.toBeNull();
+    expect(sectionOf("Needs your attention")).toBeNull();
+    expect(sectionOf("Paused & drafts")).toBeNull();
+  });
+
+  it("keeps the way to every run on the line of whichever heading shows first, and over an empty page", async () => {
+    await shown();
+    const first = asideIn("Needs your attention");
+    act(() => {
+      [...document.querySelectorAll<HTMLButtonElement>('[role="tab"]')]
+        .find((tab) => tab.textContent === "Paused")
+        ?.click();
+    });
+    const filtered = asideIn("Paused & drafts");
+    act(() => {
+      root?.unmount();
+    });
+    document.body.replaceChildren();
+    await shown({ list: [] });
+
+    expect({
+      first,
+      filtered,
+      ways: document.querySelectorAll('a[href="/workflows/runs"]').length,
+    }).toStrictEqual({ first: true, filtered: true, ways: 1 });
+  });
+
+  it("shows no filters where every workflow stands in one phase", async () => {
+    await shown({ list: [row("Archive", {})] });
+
+    expect(document.querySelector('[role="tablist"]')).toBeNull();
+    expect(sectionOf("Live")?.textContent).toContain("Archive");
+  });
+
+  it("opens a workflow from its row", async () => {
     const router = await shown();
 
     await act(async () => {
-      document
-        .querySelector<HTMLAnchorElement>(
-          'tbody th a[href="/workflows/wf-archive"]'
-        )
-        ?.click();
+      linkOf("wf-archive").click();
       await Promise.resolve();
     });
 

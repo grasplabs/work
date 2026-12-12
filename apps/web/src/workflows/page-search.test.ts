@@ -44,6 +44,16 @@ describe("the workflows pages' addresses", () => {
     }).toStrictEqual({ bad: {}, good: { status: "failed" } });
   });
 
+  it("opens a run beside the runs only with the workflow it is a run of", () => {
+    expect({
+      alone: searchAt("/page?run=r-1", runsSearchOf),
+      both: searchAt("/page?run=r-1&of=w-1&status=failed", runsSearchOf),
+    }).toStrictEqual({
+      alone: {},
+      both: { status: "failed", run: "r-1", of: "w-1" },
+    });
+  });
+
   it("drops a view or section a workflow's page doesn't have, so it opens on its page", () => {
     expect({
       bad: searchAt("/page?view=bogus&section=bogus", workflowSearchOf),
