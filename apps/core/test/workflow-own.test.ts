@@ -15,7 +15,7 @@ import { shareWorkflowResource } from "../src/workflow-members.ts";
 import { workflowActivity, workflowFiles } from "../src/workflow-own.ts";
 import { createWorkflowResource } from "../src/workflow-resources.ts";
 import { greetingOf } from "./json-workflow-apps.ts";
-import { recordedQueries } from "./query-plans.ts";
+import { planOf, recordedQueries } from "./query-plans.ts";
 import { seedResourceRun } from "./runs.ts";
 import { unique } from "./sign-in.ts";
 import { publishDefinition } from "./workflow-publishing.ts";
@@ -216,6 +216,15 @@ describe("a workflow's own files and activity", () => {
       const files = await workflowFiles(env, ada, workflow.id);
       expect(files.map((file) => file.id)).toStrictEqual([newer, older]);
     });
+    const pages = queries.filter(({ query }) =>
+      query.includes("workflow_run_files")
+    );
+    expect(pages).toHaveLength(2);
+    const plans = await Promise.all(pages.map(planOf));
+    for (const plan of plans) {
+      expect(plan.join("\n")).toContain("workflow_run_files_newest_idx");
+      expect(plan.join("\n")).not.toContain("TEMP B-TREE");
+    }
     expect(
       queries.filter(
         ({ query, values }) =>
@@ -225,16 +234,21 @@ describe("a workflow's own files and activity", () => {
     ).toHaveLength(1);
   });
 
-  it("fails the listing when evidence is unavailable", async () => {
+  it("requires evidence only until the list is full", async () => {
     const { ada, workflow } = await greeting();
-    const run = await ran(workflow.id, ada, Date.now());
-    await writeFile(workflow.id, run, Date.now());
+    const now = Date.now();
+    const unchecked = await ran(workflow.id, ada, now);
+    await writeFile(workflow.id, unchecked, now);
+    let availablePages = 0;
     const database = new Proxy(env.DB, {
       get(target, key): unknown {
         if (key === "prepare") {
           return (query: string) => {
             if (query.includes("run_chat_sources")) {
-              throw new Error("Evidence store unavailable");
+              if (availablePages === 0) {
+                throw new Error("Evidence store unavailable");
+              }
+              availablePages -= 1;
             }
             return target.prepare(query);
           };
@@ -246,6 +260,31 @@ describe("a workflow's own files and activity", () => {
     await expect(
       workflowFiles({ ...env, DB: database }, ada, workflow.id)
     ).rejects.toThrow("Could not verify workflow file access");
+
+    // One refused file pushes the last allowed file onto the next page.
+    // Its run was checked on page one. Only the older run needs a new check.
+    const refused = await ran(workflow.id, ada, now);
+    await env.DB.prepare(
+      "INSERT INTO run_chat_sources (run_id, source_id, workspace_id, chat_id, agent_id, person_id) VALUES (?, '', '', '', '', '')"
+    )
+      .bind(refused)
+      .run();
+    await writeFile(workflow.id, refused, now + 101);
+    const allowed = await ran(workflow.id, ada, now);
+    const ids = await Promise.all(
+      Array.from(
+        { length: 100 },
+        async (_, index) =>
+          await writeFile(workflow.id, allowed, now + index + 1)
+      )
+    );
+    availablePages = 1;
+    const files = await workflowFiles(
+      { ...env, DB: database },
+      ada,
+      workflow.id
+    );
+    expect(files.map((file) => file.id)).toStrictEqual(ids.toReversed());
   });
 
   it("includes recent revocations of older approvals and breaks timestamp ties by ID", async () => {

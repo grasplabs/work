@@ -335,8 +335,11 @@ const waitingRuns = (db: Db, seen: SQL, now: Date) => {
     .limit(pageAndOne);
 };
 
-/** Select the displayed rows in index order. D1 batches all three groups
- * in one transaction so a transition can neither skip nor repeat a run. */
+/**
+ * A status filter reads one group. Without a filter, read waiting runs,
+ * failures and the rest in one D1 transaction so a run changing groups
+ * cannot be skipped or repeated.
+ */
 const listedRuns = async (
   db: Db,
   scope: RunScope,

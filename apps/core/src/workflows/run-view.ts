@@ -144,10 +144,9 @@ const runsSeen = (scope: RunScope, workflow: SQL): SQL | undefined => {
 };
 
 /**
- * That a run is one `scope` sees, as a condition on its row, for a read
- * that finds its runs some other way (from the open decisions,
- * workflows/overview.ts): which workflow it is of is checked, never looked
- * up. Undefined when the scope holds none.
+ * Check visibility on each run found through open decisions or an ordered
+ * run index. Unary + keeps SQLite from looking up runs by workflow instead.
+ * Returns undefined for an empty scope.
  */
 export const seenBy = (scope: RunScope): SQL | undefined =>
   runsSeen(scope, sql`+${workflowResourceRuns.workflowResourceId}`);

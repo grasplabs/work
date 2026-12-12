@@ -18,6 +18,7 @@ import {
 } from "./db/core/schema.ts";
 import { requireWorkflowRole } from "./workflow-resources.ts";
 import { runsEvidence } from "./workflows/resource-reads.ts";
+import type { EvidenceState } from "./workflows/resource-reads.ts";
 import { retentionCutoff } from "./workflows/retention.ts";
 
 // A workflow's own files and activity (GRA-515), for its page: the files
@@ -98,13 +99,13 @@ export const workflowFiles = async (
       )
       .orderBy(desc(files.finishedAt), desc(files.id))
       .limit(pageSize);
-  const holds = new Map<string, boolean>();
+  const evidence = new Map<string, EvidenceState>();
   const listed: WorkflowFile[] = [];
   let after: { at: Date; id: string } | undefined;
   while (listed.length < pageSize) {
     // oxlint-disable-next-line no-await-in-loop -- a page at a time, as filled
     const rows = await pageAfter(after);
-    const pending = rows.filter(({ runId }) => !holds.has(runId));
+    const pending = rows.filter(({ runId }) => !evidence.has(runId));
     if (pending.length > 0) {
       // runsEvidence deduplicates runs within the page.
       // oxlint-disable-next-line no-await-in-loop -- fill past refused runs a page at a time
@@ -116,20 +117,19 @@ export const workflowFiles = async (
           principal: principalId,
         }))
       );
-      for (const { runId } of pending) {
-        const state = states.get(runId);
-        if (state === undefined || state === "unchecked") {
-          throw new Error("Could not verify workflow file access.");
-        }
-        holds.set(runId, state === "holds");
+      for (const [runId, state] of states) {
+        evidence.set(runId, state);
       }
     }
     for (const row of rows) {
-      if (
-        row.finishedAt !== null &&
-        listed.length < pageSize &&
-        holds.get(row.runId) === true
-      ) {
+      if (listed.length === pageSize) {
+        return listed;
+      }
+      const state = evidence.get(row.runId);
+      if (state === undefined || state === "unchecked") {
+        throw new Error("Could not verify workflow file access.");
+      }
+      if (row.finishedAt !== null && state === "holds") {
         listed.push({
           id: row.id,
           runId: row.runId,
