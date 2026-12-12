@@ -136,7 +136,14 @@ export const useWorkflowEditing = (
   const inFlight = useRef(false);
   const only = async <T>(fallback: T, run: () => Promise<T>): Promise<T> =>
     await exclusive(inFlight, setSaving, fallback, run);
-  const current = later(saved, draft);
+  // At one revision the text is the same: a check that drew it wins over
+  // one that couldn't run, read again by `check`.
+  const current =
+    saved?.revision === draft.revision &&
+    saved.diagram !== null &&
+    draft.diagram === null
+      ? saved
+      : later(saved, draft);
   // Someone else wrote it since the page's own last change: its history
   // would undo theirs.
   const own = history.at === current.revision;
@@ -283,6 +290,16 @@ export const useWorkflowEditing = (
         return fresh === undefined
           ? { ok: false }
           : await make(fresh, held.change);
+      });
+    },
+    /**
+     * Reads the draft again, which core checks at each read: for a draft
+     * whose check couldn't run (`uncheckedProblemCode`). Its undo and redo
+     * stay.
+     */
+    check: async () => {
+      await only(undefined, async () => {
+        await reread();
       });
     },
     /**
