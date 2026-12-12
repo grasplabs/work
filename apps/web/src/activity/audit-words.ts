@@ -419,7 +419,6 @@ const words: readonly { action: string; text: MessageDescriptor }[] = [
     action: "improvement.signals.read",
     text: msg`Read what could be improved`,
   },
-  { action: "statistics.read", text: msg`Read an App's statistics` },
   { action: "brain.recall", text: msg`Recalled from the Brain` },
   {
     action: "brain.who_knows",

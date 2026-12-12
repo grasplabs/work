@@ -60,7 +60,6 @@ const deepValidator = (() => {
 
 const files: TestApp = testApp(
   {
-    name: "Notes",
     tables: {
       notes: {
         fields: { title: "v.string().min(1).max(200)" },

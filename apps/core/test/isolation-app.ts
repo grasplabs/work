@@ -125,7 +125,6 @@ export const builtInPathsSource = `() => {
 export const isolationFiles = (label = "one"): TestApp =>
   testApp(
     {
-      name: "Isolation",
       tables: {
         notes: {
           fields: { title: "v.string().min(1).max(200)" },

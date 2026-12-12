@@ -34,6 +34,8 @@ export const schemaLimits = Object.freeze({
   indexesPerTable: 32,
   /** Fields in one index. */
   fieldsPerIndex: indexMaxFields,
+  /** Text fields one search index covers. */
+  fieldsPerSearchIndex: 8,
 } as const);
 
 /** A table, field or index name, checked; `what` says which, for the message. */

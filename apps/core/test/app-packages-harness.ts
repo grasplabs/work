@@ -308,7 +308,6 @@ export const packageModuleOf = async (
 export const appFiles = (page: string, server: string): TestApp =>
   testApp(
     {
-      name: "Charts",
       tables: {
         points: {
           fields: { n: "v.number()" },

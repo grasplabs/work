@@ -1,4 +1,5 @@
 import { checkExpression } from "@grasp-os/runtime/check";
+import { canonicalText } from "@grasp-os/shared/json";
 import { permissionErrors } from "@grasp-os/shared/permissions";
 import { workflowResourceErrors } from "@grasp-os/shared/workflow-resources";
 import {
@@ -27,7 +28,12 @@ import { mockIdp } from "./idp.ts";
 import { fakeProvider } from "./model-provider.ts";
 import type { ProviderReply } from "./model-provider.ts";
 import { signedInApi, unique } from "./sign-in.ts";
-import { checkerDown, idleStep, publishAs } from "./workflow-publishing.ts";
+import {
+  checkerDown,
+  idleStep,
+  olderDefinition,
+  publishAs,
+} from "./workflow-publishing.ts";
 
 // the `workflowBuild` API and the `workflows` API' independent runs in a chat's
 // code: the chat's agent building an independent workflow for its person,
@@ -89,7 +95,7 @@ const objectSchema = (fields: Record<string, unknown>) => ({
 
 /** A definition that passes and ends with `status`. */
 const definitionOf = (status = "done"): string =>
-  JSON.stringify({
+  canonicalText({
     $schema: workflowSchemaUrl,
     args: objectSchema({ who: { kind: "string" } }),
     returns: objectSchema({ status: { kind: "string" } }),
@@ -299,7 +305,7 @@ describe("the agent building an independent workflow", () => {
     const { person, chat } = await setUp([]);
     const made = await person.api.workflowResources.create(`down-${unique()}`);
     // An expression no check has met: only the type checker can check it.
-    const source = JSON.stringify({
+    const source = canonicalText({
       ...JSON.parse(definitionOf()),
       result: { status: { $expr: `args.who + "${unique()}"` } },
     });
@@ -343,6 +349,34 @@ describe("the agent building an independent workflow", () => {
     });
   });
 
+  it("reads a draft an older Grasp wrote as its live version's definition, told so", async () => {
+    const { person, chat } = await setUp([]);
+    const made = await person.api.workflowResources.create(`older-${unique()}`);
+    const live = definitionOf("live");
+    await publishAs(person, made.id, live);
+    const { revision } = await person.api.workflowResources.draft(made.id);
+    await person.api.workflowResources.edit(made.id, {
+      revision,
+      source: olderDefinition,
+    });
+    await fakeProvider(
+      codeStep(
+        `return await tools.workflowBuildDraft({ workflow: ${JSON.stringify(made.id)} });`
+      ),
+      says("It starts from the live version.")
+    );
+
+    await chat.ask("Read the workflow");
+
+    const [result] = await codeResults(chat.stub, chat.chat.id);
+    expect(returned(result?.text)).toStrictEqual({
+      revision: revision + 1,
+      source: live,
+      problems: [],
+      outdated: "live",
+    });
+  });
+
   it("drafts a model step from the catalog it reads, one step at a time as the canvas does, which publishes as a catalog binding, not code", async () => {
     const name = `expenses-${unique()}`;
     const { admin, person, chat } = await setUp([]);
@@ -357,7 +391,7 @@ describe("the agent building an independent workflow", () => {
       args: objectSchema({ claim: { kind: "string" } }),
       returns: objectSchema({ summary: { kind: "string" } }),
       result: { summary: { $expr: "assess.summary" } },
-      permissions: { ai: { contract: judge } },
+      bindings: { model: { contract: judge } },
       steps: [
         {
           id: "assess",

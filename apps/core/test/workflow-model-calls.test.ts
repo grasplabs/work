@@ -49,7 +49,7 @@ import {
 } from "./workflow-calls.ts";
 import { publishDefinition } from "./workflow-publishing.ts";
 
-// The calls of grasp-workflow/2 workflows on the run host (sealed-run.ts,
+// The calls of workflow/1 workflows on the run host (sealed-run.ts,
 // resource-calls.ts and resource-authority.ts), from their threat model:
 // a call reaches only the target its start froze; authority revoked while
 // a run runs stops its next call; a replay repeats no effect; a sensitive
@@ -443,7 +443,7 @@ describe("model calls", () => {
         "INSERT INTO apps (id, name, description, owner_id, created_at) VALUES (?, 'App', '', ?, ?)"
       ).bind(app, ada.userId, Date.now()),
       env.DB.prepare(
-        "INSERT INTO app_versions (app_id, version, tree, files, author_id, created_at) VALUES (?, 1, 'tree', 0, ?, ?)"
+        "INSERT INTO app_versions (app_id, version, tree, definition, definition_hash, files, author_id, created_at) VALUES (?, 1, 'tree', '{}', 'hash', 0, ?, ?)"
       ).bind(app, ada.userId, Date.now()),
     ]);
     const appGrant = await startOf(
@@ -533,7 +533,7 @@ describe("model calls", () => {
         "INSERT INTO apps (id, name, description, owner_id, created_at) VALUES (?, 'App', '', ?, ?)"
       ).bind(app, ada.userId, Date.now()),
       env.DB.prepare(
-        "INSERT INTO app_versions (app_id, version, tree, files, author_id, created_at) VALUES (?, 1, 'tree', 0, ?, ?)"
+        "INSERT INTO app_versions (app_id, version, tree, definition, definition_hash, files, author_id, created_at) VALUES (?, 1, 'tree', '{}', 'hash', 0, ?, ?)"
       ).bind(app, ada.userId, Date.now()),
       env.DB.prepare(
         "INSERT INTO app_members (app_id, member_type, member_id, role, added_by, added_at) VALUES (?, 'person', ?, 'user', ?, ?)"

@@ -45,7 +45,6 @@ const idp = mockSessionIdp();
 
 const files: TestApp = testApp(
   {
-    name: "Payroll",
     tables: {
       salaries: {
         fields: { person: "v.string()", amount: "v.number()" },

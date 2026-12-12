@@ -25,6 +25,7 @@ import type {
   ResourceAdapter,
   ServedBinding,
 } from "./resource-adapter.ts";
+import { brainContractId } from "./resource-declarations.ts";
 import { platformGrantOf } from "./resource-platform.ts";
 
 // A brain resource (resource-bindings.ts): `ctx.brain.recall`,
@@ -39,9 +40,6 @@ import { platformGrantOf } from "./resource-platform.ts";
 // code remembers and forgets in its own word, for its users, and its
 // entity reads read that too for a person on its page who uses it now
 // (brain-app-writes.ts, threat model on GRA-1883).
-
-/** The contract every brain binding serves. */
-const brainContract = "grasp.brain@1";
 
 /**
  * Notes with the invocation (`sources`) each connection whose data the
@@ -124,9 +122,9 @@ const served = async (
   env: Env,
   permissionId: PermissionId
 ): Promise<ServedBinding> => ({
-  contractId: brainContract,
+  contractId: brainContractId,
   fingerprint: await sha256Hex(
-    canonicalJson({ contract: brainContract, permissionId })
+    canonicalJson({ contract: brainContractId, permissionId })
   ),
   call: async (caller, { method, args }, context) => {
     const brainCaller = {

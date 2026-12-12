@@ -113,7 +113,7 @@ const replyWorkflow = async (aliases: readonly string[] = ["replies"]) => {
           $expr: `reply${aliases.length}.timedOut ? "" : reply${aliases.length}.event.data.subject`,
         },
       },
-      permissions: {
+      bindings: {
         events: Object.fromEntries(
           aliases.map((alias) => [alias, { contract: emailReplyContract }])
         ),

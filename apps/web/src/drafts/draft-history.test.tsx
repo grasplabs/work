@@ -900,7 +900,6 @@ const workflowVersionOf = (number: number): WorkflowResourceVersion => ({
   version: number,
   contractVersion: `1.${number}.0`,
   label: `26.10.${number}`,
-  profile: "grasp-workflow/2",
   definitionHash: "definition",
   contractHash: "contract",
   manifestHash: "manifest",

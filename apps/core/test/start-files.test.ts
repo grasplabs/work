@@ -62,16 +62,15 @@ const files = ({
 } = {}): TestApp =>
   testApp(
     {
-      name: "Reviews",
       tables: {
         notes: {
           fields: { title: "v.string()" },
           access: { read: "appMembers", write: "appMembers" },
         },
       },
-      permissions: [
-        `permission.files({ operations: ${operations} })`,
-        `permission.workflow("review", { args: v.object({ doc: ${doc} }), returns: v.object({ status: v.string() }) })`,
+      bindings: [
+        `binding.files({ operations: ${operations} })`,
+        `binding.workflow("review", { args: v.object({ doc: ${doc} }), returns: v.object({ status: v.string() }) })`,
         ...workflows,
       ],
       ...(bound === undefined
@@ -86,9 +85,9 @@ const files = ({
     {
       "server/review.ts": `import { v } from "@grasp-os/sdk";
 import { action, mutation } from "@server/_generated/server";
-import { permissions } from "../grasp.config.ts";
+import { bindings } from "../grasp.config.ts";
 
-export const review = permissions.review;
+export const review = bindings.review;
 
 /** Starts the review now, with the file the page names. */
 export const startReview = action({
@@ -1030,7 +1029,7 @@ describe("a page's start handing its run a file", { timeout: 120_000 }, () => {
       bound: { workflowId: fixture.workflow },
       workflows: extras.map(
         (name) =>
-          `permission.workflow("${name}", { args: v.object({ note: v.string() }), returns: v.null() })`
+          `binding.workflow("${name}", { args: v.object({ note: v.string() }), returns: v.null() })`
       ),
     });
     const { version } = await commitApp(fixture.builder.api, fixture.app, many);

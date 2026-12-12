@@ -1,4 +1,4 @@
-import { declaredPermission } from "@grasp-os/runtime/host";
+import { declaredBinding } from "@grasp-os/runtime/host";
 import type {
   FunctionManifest,
   WorkflowQueryName,
@@ -303,8 +303,7 @@ export const invocationFor = (
       app,
       userId: by.userId,
       roles: async () => admitted ?? (await authorize()),
-      declared:
-        declaredPermission(release.app, "people", "people") !== undefined,
+      declared: declaredBinding(release.app, "people", "people") !== undefined,
       actor: delegateActorOf(authority),
       requestId,
     }),
@@ -699,7 +698,7 @@ const answeredPeople = async (
         userId: by.userId,
         roles: async () => await Promise.resolve(roles),
         declared:
-          declaredPermission(release.app, "people", "people") !== undefined,
+          declaredBinding(release.app, "people", "people") !== undefined,
         // An agent's read is the agent's, for its person; any other is the
         // App's page's.
         actor:

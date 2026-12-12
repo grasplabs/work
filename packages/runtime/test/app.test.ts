@@ -1,6 +1,7 @@
 import { canonicalText } from "@grasp-os/shared/json";
 import { describe, expect, test } from "vite-plus/test";
 
+import { readBindingDeclaration } from "../src/app/binding-read.ts";
 import { defineSchema } from "../src/app/define-schema.ts";
 import { defineTable } from "../src/app/define-table.ts";
 import {
@@ -10,9 +11,8 @@ import {
   registerApp,
 } from "../src/app/host.ts";
 import type { ServerModules } from "../src/app/host.ts";
-import { AppError, defineApp, permission } from "../src/app/index.ts";
+import { AppError, defineApp, binding } from "../src/app/index.ts";
 import type { AppConfig, WorkflowEventReference } from "../src/app/index.ts";
-import { readPermissionDeclaration } from "../src/app/permission-read.ts";
 import { runFunction } from "../src/app/runner.ts";
 import { serverModule } from "../src/app/server.ts";
 import { v } from "../src/common/values.ts";
@@ -82,7 +82,7 @@ const LooseAppError = AppError as new (
 ) => AppError;
 
 /** The Notes registration. */
-const registration: Registration = { name: "Notes" };
+const registration: Registration = {};
 
 /** Notes' server modules: `server/notes.ts`. */
 const notesModules: ServerModules = { notes: { list, create, send } };
@@ -121,8 +121,8 @@ const looseNotes = (changes: object) =>
  * string arrives only as data.
  */
 const connectorOf = (contract: string) =>
-  readPermissionDeclaration({
-    "~permission": "connections",
+  readBindingDeclaration({
+    "~binding": "connectors",
     alias: "mail",
     contract,
     actions: ["send"],
@@ -145,20 +145,20 @@ const eventOf = <Workflow extends string>(
 });
 
 describe("what a function may use", () => {
-  test("is the App's: the manifest lists its permissions once, by alias, and no function narrows them", () => {
-    const mail = permission.connection("mail", {
+  test("is the App's: the manifest lists its bindings once, by alias, and no function narrows them", () => {
+    const mail = binding.connector("mail", {
       contract: "microsoft-365.users@1",
       actions: ["sendMail"],
     });
-    const files = permission.files({ operations: ["upload"] });
-    const followUp = permission.workflow("followUp", {
+    const files = binding.files({ operations: ["upload"] });
+    const followUp = binding.workflow("followUp", {
       args: v.object({}),
       returns: v.null(),
     });
     const { manifest } = inspectApp(
       notes({
-        permissions: {
-          connections: [mail],
+        bindings: {
+          connectors: [mail],
           files,
           workflows: [followUp],
           people: true,
@@ -166,10 +166,10 @@ describe("what a function may use", () => {
       })
     );
     expect({
-      permissions: Object.fromEntries(
-        Object.entries(manifest.permissions).map(([alias, declared]) => [
+      bindings: Object.fromEntries(
+        Object.entries(manifest.bindings).map(([alias, declared]) => [
           alias,
-          declared["~permission"],
+          declared["~binding"],
         ])
       ),
       fn: Object.keys(manifest.functions["notes.send"] ?? {}).toSorted(),
@@ -177,8 +177,8 @@ describe("what a function may use", () => {
         canonicalText(readAppManifest(JSON.stringify(manifest))) ===
         canonicalText(manifest),
     }).toStrictEqual({
-      permissions: {
-        mail: "connections",
+      bindings: {
+        mail: "connectors",
         files: "files",
         followUp: "workflows",
         people: "people",
@@ -242,14 +242,14 @@ describe("what a function may use", () => {
   });
 });
 
-describe("permissions", () => {
+describe("bindings", () => {
   test("are frozen all the way down, and the config read once as it is defined, so nothing checked can change before registration", () => {
-    const brain = permission.brain({ operations: ["recall"] });
-    const connection = permission.connection("mail", {
+    const brain = binding.brain({ operations: ["recall"] });
+    const connection = binding.connector("mail", {
       contract: "microsoft-365.users@1",
       actions: ["sendMail"],
     });
-    const ai = permission.ai({ maxOutputTokens: 100 });
+    const ai = binding.model({ maxOutputTokens: 100 });
     expect({
       operation: Reflect.set(brain.operations, 0, "remember"),
       added: Reflect.set(brain.operations, 1, "remember"),
@@ -268,33 +268,30 @@ describe("permissions", () => {
     ]);
 
     const config = {
-      name: "Notes",
       answers: [{ table: "notes", field: "rank", value: 0 }],
     };
     const defined = defineApp(config);
     Object.assign(config, {
-      name: "Changed",
       answers: [{ table: "notes", field: "colour", value: 1 }],
     });
     const { manifest } = inspectApp(registerParts(defined, notesModules));
-    expect({ name: manifest.name, answers: manifest.answers }).toStrictEqual({
-      name: "Notes",
-      answers: [{ table: "notes", field: "rank", value: 0 }],
-    });
+    expect(manifest.answers).toStrictEqual([
+      { table: "notes", field: "rank", value: 0 },
+    ]);
   });
 
   test("a manifest read back refuses a Brain declaration with no operations or one it can't have, never reading it as all", () => {
     const { manifest } = inspectApp(
       notes({
-        permissions: { brain: permission.brain({ operations: ["recall"] }) },
+        bindings: { brain: binding.brain({ operations: ["recall"] }) },
       })
     );
     const withOperations = (operations: unknown): string => {
-      // SAFETY: a plain copy of the manifest, whose permissions are objects.
+      // SAFETY: a plain copy of the manifest, whose bindings are objects.
       const data = structuredClone(manifest) as {
-        permissions: Record<string, object>;
+        bindings: Record<string, object>;
       };
-      data.permissions.brain = { ...data.permissions.brain, operations };
+      data.bindings.brain = { ...data.bindings.brain, operations };
       return refusal(() => readAppManifest(JSON.stringify(data)));
     };
     expect([
@@ -305,76 +302,77 @@ describe("permissions", () => {
       withOperations(["entities"]),
     ]).toStrictEqual([
       expect.stringMatching(
-        /^A permission lists between 1 and \d+ operations\.$/u
+        /^A binding lists between 1 and \d+ operations\.$/u
       ),
-      "A permission lists operations it can't have.",
-      "A permission lists operations it can't have.",
-      "A permission lists `skills.read` twice.",
-      "A permission lists operations it can't have.",
+      "A binding lists operations it can't have.",
+      "A binding lists operations it can't have.",
+      "A binding lists `skills.read` twice.",
+      "A binding lists operations it can't have.",
     ]);
   });
 
   test("each kind sits under its own key, each alias once", () => {
-    const mail = permission.connection("mail", {
+    const mail = binding.connector("mail", {
       contract: "microsoft-365.users@1",
       actions: ["sendMail"],
     });
-    const ai = permission.ai({ maxOutputTokens: 100 });
-    const followUp = permission.workflow("mail", {
+    const ai = binding.model({ maxOutputTokens: 100 });
+    const followUp = binding.workflow("mail", {
       args: v.object({}),
       returns: v.null(),
     });
     const { manifest } = inspectApp(
-      notes({ permissions: { ai, connections: [mail], people: true } })
+      notes({ bindings: { model: ai, connectors: [mail], people: true } })
     );
     expect({
-      permissions: Object.keys(manifest.permissions).toSorted(),
+      bindings: Object.keys(manifest.bindings).toSorted(),
       readBack:
         canonicalText(readAppManifest(JSON.stringify(manifest))) ===
         canonicalText(manifest),
     }).toStrictEqual({
-      permissions: ["ai", "mail", "people"],
+      bindings: ["ai", "mail", "people"],
       readBack: true,
     });
     expect(
       [
-        // A kind the App can't hold.
-        refusal(() => looseNotes({ permissions: { model: ai } })),
+        // A kind the App can't hold, and the superseded kinds.
+        refusal(() => looseNotes({ bindings: { grasp: ai } })),
+        refusal(() => looseNotes({ bindings: { ai } })),
         // A declaration under another kind's key.
-        refusal(() => looseNotes({ permissions: { connections: [ai] } })),
-        refusal(() => looseNotes({ permissions: { ai: mail } })),
+        refusal(() => looseNotes({ bindings: { connectors: [ai] } })),
+        refusal(() => looseNotes({ bindings: { model: mail } })),
         // One where a list goes, and a list where one goes.
-        refusal(() => looseNotes({ permissions: { connections: mail } })),
-        refusal(() => looseNotes({ permissions: { ai: [ai] } })),
-        // A declaration `permission` didn't make.
-        refusal(() =>
-          looseNotes({ permissions: { connections: [{ ...mail }] } })
-        ),
-        refusal(() => looseNotes({ permissions: { people: "yes" } })),
+        refusal(() => looseNotes({ bindings: { connectors: mail } })),
+        refusal(() => looseNotes({ bindings: { model: [ai] } })),
+        // A declaration `binding` didn't make.
+        refusal(() => looseNotes({ bindings: { connectors: [{ ...mail }] } })),
+        refusal(() => looseNotes({ bindings: { people: "yes" } })),
         // The superseded keys.
         refusal(() => looseNotes({ uses: [] })),
         refusal(() => looseNotes({ people: true })),
+        refusal(() => looseNotes({ permissions: {} })),
+        refusal(() => looseNotes({ name: "Notes" })),
       ].map((message) => message.length > 0)
-    ).toStrictEqual([true, true, true, true, true, true, true, true, true]);
+    ).toStrictEqual(Array.from({ length: 12 }, () => true));
     expect(
       refusal(() =>
-        notes({ permissions: { connections: [mail], workflows: [followUp] } })
+        notes({ bindings: { connectors: [mail], workflows: [followUp] } })
       )
     ).toContain("alias `mail`");
   });
 
   test("the fixed aliases are each one kind's", () => {
-    const connection = permission.connection("ai", {
+    const connection = binding.connector("ai", {
       contract: "microsoft-365.users@1",
       actions: ["sendMail"],
     });
     expect(
-      refusal(() => notes({ permissions: { connections: [connection] } }))
-    ).toContain("`ai` is the alias of the App's `ai` permission");
+      refusal(() => notes({ bindings: { connectors: [connection] } }))
+    ).toContain("`ai` is the alias of the App's `model` binding");
     expect(
       refusal(() =>
-        readPermissionDeclaration({
-          "~permission": "ai",
+        readBindingDeclaration({
+          "~binding": "model",
           alias: "writer",
           maxOutputTokens: 10,
         })
@@ -382,54 +380,27 @@ describe("permissions", () => {
     ).toContain("always `ai`");
   });
 
-  test("the platform's own functions are `grasp`'s, exactly", () => {
-    const grasp = permission.grasp();
-    const shape = structuredClone(grasp.functions["statistics.read"]);
-    expect({
-      read:
-        JSON.stringify(readPermissionDeclaration(structuredClone(grasp))) ===
-        JSON.stringify(grasp),
-      alias: grasp.alias,
-      paths: Object.keys(grasp.functions),
-    }).toStrictEqual({
-      read: true,
-      alias: "grasp",
-      paths: ["statistics.read"],
-    });
-    // A manifest can't widen the platform's functions under its alias.
-    expect(
-      refusal(() =>
-        readPermissionDeclaration({
-          "~permission": "grasp",
-          alias: "grasp",
-          functions: { "statistics.write": shape },
-        })
-      )
-    ).toContain("grasp");
-  });
-
   test("an App never declares another App's functions, in code or in a manifest", () => {
-    const grasp = permission.grasp();
     expect({
       // No constructor for it: Apps don't call each other.
-      inCode: Object.hasOwn(permission, "app"),
+      inCode: Object.hasOwn(binding, "app"),
       // A manifest that names another App's functions is no declaration
-      // this SDK reads: no `apps` kind, and `grasp` only as the platform's.
+      // this SDK reads: no `apps` kind, and no `grasp` either.
       asApps: refusal(() =>
-        readPermissionDeclaration({
-          "~permission": "apps",
+        readBindingDeclaration({
+          "~binding": "apps",
           alias: "crm",
-          functions: grasp.functions,
+          functions: {},
         })
       ).includes("isn't one this SDK knows"),
-      underAnotherAlias: refusal(() =>
-        readPermissionDeclaration({
-          "~permission": "grasp",
-          alias: "crm",
-          functions: grasp.functions,
+      asGrasp: refusal(() =>
+        readBindingDeclaration({
+          "~binding": "grasp",
+          alias: "grasp",
+          functions: {},
         })
-      ).includes("always `grasp`"),
-    }).toStrictEqual({ inCode: false, asApps: true, underAnotherAlias: true });
+      ).includes("isn't one this SDK knows"),
+    }).toStrictEqual({ inCode: false, asApps: true, asGrasp: true });
   });
 });
 
@@ -445,7 +416,7 @@ describe("inspection", () => {
         manifest.schema,
         manifest.schema.tables.notes?.access,
         manifest.functions["notes.create"],
-        manifest.permissions,
+        manifest.bindings,
       ].every((part) => Object.isFrozen(part))
     ).toBeTruthy();
     // A caller that ignores the read-only type: its copy changes, not the App.
@@ -592,17 +563,17 @@ const shapeOf = (client: object) => ({
   frozen: Object.isFrozen(client),
 });
 
-describe("the App's permissions in a function's context", () => {
-  const mail = permission.connection("mail", {
+describe("the App's bindings in a function's context", () => {
+  const mail = binding.connector("mail", {
     contract: "microsoft-365.users@1",
     actions: ["sendMail"],
   });
-  const followUp = permission.workflow("followUp", {
+  const followUp = binding.workflow("followUp", {
     args: v.object({ title: v.string().trim() }),
     returns: v.object({ done: v.boolean() }),
   });
 
-  test("an action has every permission the App declares, the Brain's reads, and nothing else", async () => {
+  test("an action has every binding the App declares, the Brain's reads, and nothing else", async () => {
     const reach = server.action({
       args: {},
       returns: v.array(v.string()),
@@ -615,7 +586,7 @@ describe("the App's permissions in a function's context", () => {
         ].flat(),
     });
     const registered = notes(
-      { permissions: { connections: [mail], workflows: [followUp] } },
+      { bindings: { connectors: [mail], workflows: [followUp] } },
       { notes: { list, reach } }
     );
     const { channel } = recordingChannel();
@@ -643,7 +614,7 @@ describe("the App's permissions in a function's context", () => {
         ),
     });
     const registered = notes(
-      { permissions: { connections: [mail], workflows: [followUp] } },
+      { bindings: { connectors: [mail], workflows: [followUp] } },
       { notes: { stage, read } }
     );
     const { channel } = recordingChannel();
@@ -656,7 +627,7 @@ describe("the App's permissions in a function's context", () => {
   });
 
   test("each declared action is a member that sends its declared name, and nothing else is a member", async () => {
-    const tools = permission.connection("tools", {
+    const tools = binding.connector("tools", {
       contract: "composio.tools@1",
       actions: ["send-mail", "LIST_ROWS"],
     });
@@ -664,14 +635,11 @@ describe("the App's permissions in a function's context", () => {
       args: {},
       handler: async (ctx) => {
         const connections = loose(ctx.connections);
-        const grasp = loose(Reflect.get(ctx, "grasp"));
         await connections.tools.sendMail({ to: "ada" });
-        await grasp.statistics.read({ days: 1 });
         return {
           connections: shapeOf(connections),
           tools: shapeOf(connections.tools),
-          grasp: shapeOf(grasp),
-          statistics: shapeOf(grasp.statistics),
+          grasp: Reflect.has(ctx, "grasp"),
           inherited: ["constructor", "toString", "__proto__", "call"].map(
             (name) => typeof Reflect.get(connections.tools, name)
           ),
@@ -680,10 +648,7 @@ describe("the App's permissions in a function's context", () => {
     });
     const registered = notes(
       {
-        permissions: {
-          connections: [tools],
-          grasp: permission.grasp(),
-        },
+        bindings: { connectors: [tools] },
       },
       { notes: { reach } }
     );
@@ -693,13 +658,11 @@ describe("the App's permissions in a function's context", () => {
     ).resolves.toStrictEqual({
       connections: { own: ["tools"], prototype: null, frozen: true },
       tools: { own: ["sendMail", "LIST_ROWS"], prototype: null, frozen: true },
-      grasp: { own: ["statistics"], prototype: null, frozen: true },
-      statistics: { own: ["read"], prototype: null, frozen: true },
+      grasp: false,
       inherited: ["undefined", "undefined", "undefined", "undefined"],
     });
     expect(calls).toStrictEqual([
       ["permission", "tools", "call", ["send-mail", { to: "ada" }]],
-      ["permission", "grasp", "call", ["statistics.read", { days: 1 }]],
     ]);
   });
 
@@ -719,8 +682,8 @@ describe("the App's permissions in a function's context", () => {
     });
     const registered = notes(
       {
-        permissions: {
-          brain: permission.brain({ operations: ["recall", "skills.select"] }),
+        bindings: {
+          brain: binding.brain({ operations: ["recall", "skills.select"] }),
         },
       },
       { notes: { reach } }
@@ -751,8 +714,8 @@ describe("the App's permissions in a function's context", () => {
     });
     const registered = notes(
       {
-        permissions: {
-          brain: permission.brain({
+        bindings: {
+          brain: binding.brain({
             operations: ["recall", "skills.read", "entities.get"],
           }),
         },
@@ -779,7 +742,7 @@ describe("the App's permissions in a function's context", () => {
   test("a connection can't list two actions with one member", () => {
     expect(
       refusal(() =>
-        permission.connection("tools", {
+        binding.connector("tools", {
           contract: "composio.tools@1",
           actions: ["send-mail", "sendMail"],
         })
@@ -791,7 +754,7 @@ describe("the App's permissions in a function's context", () => {
     const refused = ["then", "toJSON", "toString", "valueOf", "to-JSON"].map(
       (action) =>
         refusal(() =>
-          permission.connection("tools", {
+          binding.connector("tools", {
             contract: "composio.tools@1",
             actions: [action],
           })
@@ -846,7 +809,7 @@ describe("the App's permissions in a function's context", () => {
     // Typed by the config, as the generated `server/_generated/server` is.
     const granted = serverModule(
       schema,
-      defineApp({ name: "Notes", permissions: { workflows: [followUp] } })
+      defineApp({ bindings: { workflows: [followUp] } })
     );
     const notify = granted.mutation({
       args: {},
@@ -912,7 +875,7 @@ describe("the App's permissions in a function's context", () => {
       },
     });
     const registered = notes(
-      { permissions: { workflows: [followUp] } },
+      { bindings: { workflows: [followUp] } },
       { notes: { notify, forged, carried } }
     );
     const { calls, channel } = recordingChannel();
@@ -968,21 +931,21 @@ describe("the App's permissions in a function's context", () => {
 
   test("a workflow reads back as declared, and shares no alias", () => {
     const { manifest } = inspectApp(
-      notes({ permissions: { workflows: [followUp] } })
+      notes({ bindings: { workflows: [followUp] } })
     );
-    const declared = manifest.permissions.followUp;
+    const declared = manifest.bindings.followUp;
     expect({
-      kind: declared?.["~permission"],
-      args: declared?.["~permission"] === "workflows" ? declared.args : null,
+      kind: declared?.["~binding"],
+      args: declared?.["~binding"] === "workflows" ? declared.args : null,
       readBack:
         canonicalText(readAppManifest(JSON.stringify(manifest))) ===
         canonicalText(manifest),
       sameAlias: refusal(() =>
         notes({
-          permissions: {
+          bindings: {
             workflows: [followUp],
-            connections: [
-              permission.connection("followUp", {
+            connectors: [
+              binding.connector("followUp", {
                 contract: "microsoft-365.users@1",
                 actions: ["sendMail"],
               }),
@@ -1000,19 +963,19 @@ describe("the App's permissions in a function's context", () => {
 
   test("a workflow's args are there, or their default, when a start leaves them out", () => {
     const optional = refusal(() =>
-      permission.workflow("followUp", {
+      binding.workflow("followUp", {
         args: v.string().optional(),
         returns: v.null(),
       })
     );
-    const defaulted = permission.workflow("followUp", {
+    const defaulted = binding.workflow("followUp", {
       args: v.string().default("Today"),
       returns: v.null(),
     });
     // Declared without what a run returns, it is refused, whatever
     // the types let through.
     const noReturns = refusal(() =>
-      Reflect.apply(permission.workflow, permission, [
+      Reflect.apply(binding.workflow, binding, [
         "followUp",
         { args: v.object({}) },
       ])
@@ -1024,46 +987,46 @@ describe("the App's permissions in a function's context", () => {
     }).toStrictEqual({ optional: true, defaulted: "default", noReturns: true });
   });
 
-  test("a manifest can't file a permission under another alias, or make one out of something else", () => {
+  test("a manifest can't file a binding under another alias, or make one out of something else", () => {
     const { manifest } = inspectApp(
-      notes({ permissions: { workflows: [followUp], people: true } })
+      notes({ bindings: { workflows: [followUp], people: true } })
     );
     const altered = (
-      change: (permissions: Record<string, unknown>) => void
+      change: (bindings: Record<string, unknown>) => void
     ): string => {
-      // SAFETY: a plain copy of the manifest, whose permissions are objects.
+      // SAFETY: a plain copy of the manifest, whose bindings are objects.
       const copy = structuredClone(manifest) as {
-        permissions: Record<string, unknown>;
+        bindings: Record<string, unknown>;
       };
-      change(copy.permissions);
+      change(copy.bindings);
       return refusal(() => readAppManifest(JSON.stringify(copy)));
     };
     expect({
       // A workflow under an alias that isn't its own.
-      renamed: altered((permissions) => {
-        permissions.other = permissions.followUp;
-        delete permissions.followUp;
+      renamed: altered((bindings) => {
+        bindings.other = bindings.followUp;
+        delete bindings.followUp;
       }).includes("isn't filed under its alias"),
       // A workflow without what a run returns.
       noReturns:
-        altered((permissions) => {
+        altered((bindings) => {
           // SAFETY: the workflow declaration, an object with its returns.
           const { returns: _returns, ...withoutReturns } =
             // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- see SAFETY
-            permissions.followUp as { returns: unknown };
-          permissions.followUp = withoutReturns;
+            bindings.followUp as { returns: unknown };
+          bindings.followUp = withoutReturns;
         }).length > 0,
       // `people` that declares more than itself.
-      widenedPeople: altered((permissions) => {
-        permissions.people = {
-          "~permission": "people",
+      widenedPeople: altered((bindings) => {
+        bindings.people = {
+          "~binding": "people",
           alias: "people",
           teams: ["all"],
         };
       }).includes("declares nothing but itself"),
       // A kind no App holds.
-      unknownKind: altered((permissions) => {
-        permissions.crm = { "~permission": "apps", alias: "crm" };
+      unknownKind: altered((bindings) => {
+        bindings.crm = { "~binding": "apps", alias: "crm" };
       }).includes("isn't one this SDK knows"),
     }).toStrictEqual({
       renamed: true,

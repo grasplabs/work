@@ -53,7 +53,6 @@ export const Route = createFileRoute("/")({ component: Counter });
 const counterApp = (): TestApp =>
   testApp(
     {
-      name: "Counter",
       tables: {
         clicks: {
           fields: { at: "v.number()" },

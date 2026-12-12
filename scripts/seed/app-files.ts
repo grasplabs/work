@@ -30,14 +30,14 @@ export const appDefinition = (
   workflows: ReadonlyMap<string, string> = new Map()
 ): AppDefinition => {
   const board = boards[seed.name];
-  let definition = emptyDefinition(seed.name);
+  let definition = emptyDefinition();
   for (const operation of board === undefined ? [] : boardOperations(board)) {
     definition = applyOperation(definition, operation);
   }
   for (const { alias, declared, decision } of seed.workflows) {
     definition = applyOperation(definition, {
-      op: "addPermission",
-      permission: `permission.workflow(${JSON.stringify(alias)}, { args: ${declared.args}, returns: ${declared.returns} })`,
+      op: "addBinding",
+      binding: `binding.workflow(${JSON.stringify(alias)}, { args: ${declared.args}, returns: ${declared.returns} })`,
     });
     const workflowId = workflows.get(alias);
     if (decision === undefined && workflowId === undefined) {

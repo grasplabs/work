@@ -204,7 +204,7 @@ const createShippedWorkflows = async (
   blueprint: string,
   shipped: readonly BlueprintWorkflow[]
 ): Promise<ShippedWorkflow[]> => {
-  // A grasp-workflow/2 document names no workflow: each copy's is
+  // A workflow/1 document names no workflow: each copy's is
   // published as the release wrote it, under a name of its own.
   const named = shipped.map(({ alias, binding, definition }) => ({
     alias,
@@ -326,10 +326,26 @@ export const markBlueprint = async (
     found.id,
     version
   );
-  // Without the workflow versions it binds: each App created from it
-  // binds workflows of its own (`BlueprintWorkflow`), never this App's.
-  const { workflowBindings: _bound, ...definition } =
-    versionDefinition.definition;
+  // Without the workflows it binds: each App created from it binds
+  // workflows of its own (`BlueprintWorkflow`), never this App's.
+  const held = versionDefinition.definition;
+  const definition: AppDefinition =
+    held.bindings.workflows === undefined
+      ? held
+      : {
+          ...held,
+          bindings: {
+            ...held.bindings,
+            workflows: Object.fromEntries(
+              Object.entries(held.bindings.workflows).map(
+                ([alias, { workflow: _bound, ...declared }]) => [
+                  alias,
+                  declared,
+                ]
+              )
+            ),
+          },
+        };
   const db = drizzle(env.DB);
   const marked = async () =>
     await db
@@ -502,21 +518,29 @@ export const createFromBlueprint = async (
     shipped
   );
   // The copy's first version binds each workflow it got that its code
-  // declares, as a version binds one (`workflowBindings`): what its
-  // activation binds, and keeps bound (app-workflow-bindings.ts).
-  const declared = workflows.filter(({ alias }) =>
-    definition.permissions.some(
-      (held) => held.alias === alias && held["~permission"] === "workflows"
-    )
-  );
+  // declares, as a version binds one (`bindings.workflows.<alias>.workflow`):
+  // what its activation binds, and keeps bound (app-workflow-bindings.ts).
+  const declared = definition.bindings.workflows ?? {};
+  const got = workflows.filter(({ alias }) => Object.hasOwn(declared, alias));
   const bound: AppDefinition =
-    declared.length === 0
+    got.length === 0
       ? definition
       : {
           ...definition,
-          workflowBindings: declared
-            .map(({ alias, workflowId }) => ({ alias, workflowId }))
-            .toSorted((a, b) => (a.alias < b.alias ? -1 : 1)),
+          bindings: {
+            ...definition.bindings,
+            workflows: Object.fromEntries(
+              Object.entries(declared).map(([alias, held]) => {
+                const copy = got.find((workflow) => workflow.alias === alias);
+                return [
+                  alias,
+                  copy === undefined
+                    ? held
+                    : { ...held, workflow: copy.workflowId },
+                ];
+              })
+            ),
+          },
         };
   let tree: Awaited<ReturnType<typeof storedVersion>>;
   try {

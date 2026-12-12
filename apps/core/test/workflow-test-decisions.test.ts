@@ -98,7 +98,7 @@ const definitionOf = (
         sensitive: false,
       },
     },
-    permissions: { decisions: { invoiceApproval: { contract } } },
+    bindings: { decisions: { invoiceApproval: { contract } } },
     steps,
   });
 
@@ -126,15 +126,14 @@ const optionsOf = ({
 const filesWith = (tests: Record<string, string> = {}): TestApp =>
   testApp(
     {
-      name: "Invoices",
       tables: {
         invoices: {
           fields: { amount: "v.number()" },
           access: { read: "appMembers", write: "appMembers" },
         },
       },
-      permissions: [
-        'permission.workflow("approval", {\n  args: v.object({ amount: v.number() }),\n  returns: v.object({ status: v.string() }),\n})',
+      bindings: [
+        'binding.workflow("approval", {\n  args: v.object({ amount: v.number() }),\n  returns: v.object({ status: v.string() }),\n})',
       ],
       // Its decision, as the version bound asks it.
       contracts: {
@@ -152,9 +151,9 @@ const filesWith = (tests: Record<string, string> = {}): TestApp =>
     },
     {
       "server/invoices.ts": `import { v } from "@grasp-os/sdk";
-import { permissions } from "../grasp.config.ts";
+import { bindings } from "../grasp.config.ts";
 
-export const approval = permissions.approval;
+export const approval = bindings.approval;
 `,
 
       ...tests,

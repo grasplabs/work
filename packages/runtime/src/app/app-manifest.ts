@@ -6,13 +6,14 @@ import { hasExactly, isOverBytes, refuser } from "../common/declaration.ts";
 import { readDescriptor } from "../common/value-read.ts";
 import { schemaOf } from "../common/value-schema.ts";
 import type { AnySchema } from "../common/value-schema.ts";
+import { aliasedKinds } from "./app-bindings.ts";
 import { AppDefinitionError } from "./app-definition-error.ts";
 import type { AppConfig, AppManifest } from "./app-types.ts";
 import { defineApp, inspectApp, registerApp } from "./app.ts";
+import { readBindingDeclaration } from "./binding-read.ts";
+import type { AppBinding } from "./binding-types.ts";
 import { defineMigration } from "./migration.ts";
 import type { Migration } from "./migration.ts";
-import { readPermissionDeclaration } from "./permission-read.ts";
-import type { AppPermission } from "./permission-types.ts";
 import { readSchemaManifest } from "./schema-manifest-read.ts";
 import type { FunctionKind, Visibility } from "./server-function.ts";
 import { builderNames } from "./server-modules.ts";
@@ -28,12 +29,12 @@ import { serverModule } from "./server.ts";
 // again, through the same constructors App code uses: its schema through
 // `readSchemaManifest`, each function through `serverModule(schema)` with
 // schemas rebuilt from its descriptors and a handler that runs nothing,
-// each permission through `permission`, each migration through `defineMigration`
+// each binding through `binding`, each migration through `defineMigration`
 // (its handler running nothing too), and the App through `defineApp` and
 // `registerApp`. What that
 // registration's inspection makes must then be exactly the manifest read,
 // canonically: anything a declaration couldn't have made (a path no
-// module's export makes, a key no declaration has, a permission filed
+// module's export makes, a key no declaration has, a binding filed
 // under another alias, a descriptor out of bounds) is refused.
 // There is no other path from text to an `AppManifest`.
 
@@ -212,35 +213,34 @@ const migrationsFrom = (input: unknown): Migration[] =>
   });
 
 /**
- * The manifest's `permissions`, each read back through `permission` and
- * filed under its own alias, as a config lists them, by kind:
- * `defineApp` refuses any declaration under a key that isn't its kind.
+ * The manifest's `bindings`, each read back through `binding` and filed
+ * under its own alias, as a config lists them, by kind: `defineApp`
+ * refuses any declaration under a key that isn't its kind.
  */
-const permissionsFrom = (input: unknown): Record<string, unknown> => {
-  const permissions: Record<string, unknown> = {};
-  const listed: Record<string, AppPermission[]> = {
-    connections: [],
-    workflows: [],
-  };
-  for (const [alias, entry] of entriesOf(input, "permissions")) {
-    const declared = readPermissionDeclaration(entry);
+const bindingsFrom = (input: unknown): Record<string, unknown> => {
+  const bindings: Record<string, unknown> = {};
+  const listed = new Map<string, AppBinding[]>(
+    [...aliasedKinds].map((kind) => [kind, []])
+  );
+  for (const [alias, entry] of entriesOf(input, "bindings")) {
+    const declared = readBindingDeclaration(entry);
     if (declared.alias !== alias) {
-      refuse(`Permission \`${alias}\` isn't filed under its alias.`);
+      refuse(`Binding \`${alias}\` isn't filed under its alias.`);
     }
-    const kind = declared["~permission"];
-    const list = Object.hasOwn(listed, kind) ? listed[kind] : undefined;
+    const kind = declared["~binding"];
+    const list = listed.get(kind);
     if (list === undefined) {
-      permissions[kind] = kind === "people" ? true : declared;
+      bindings[kind] = kind === "people" ? true : declared;
     } else {
       list.push(declared);
     }
   }
-  for (const [kind, list] of Object.entries(listed)) {
+  for (const [kind, list] of listed) {
     if (list.length > 0) {
-      permissions[kind] = list;
+      bindings[kind] = list;
     }
   }
-  return permissions;
+  return bindings;
 };
 
 /**
@@ -263,12 +263,12 @@ export const readAppManifest = (text: string): AppManifest => {
   } catch {
     return refuse("The App's manifest isn't JSON.");
   }
-  const keys = ["name", "schema", "functions", "permissions", "migrations"];
+  const keys = ["schema", "functions", "bindings", "migrations"];
   // `answers` only where it declares any.
   const answers = isPlainObject(data) && Object.hasOwn(data, "answers");
   if (!hasExactly(data, [...keys, ...(answers ? ["answers"] : [])])) {
     return refuse(
-      "An App's manifest is `{ name, schema, functions, permissions, migrations, answers? }`."
+      "An App's manifest is `{ schema, functions, bindings, migrations, answers? }`."
     );
   }
   const { schema } = readSchemaManifest(JSON.stringify(data.schema));
@@ -291,8 +291,7 @@ export const readAppManifest = (text: string): AppManifest => {
     // checks one App code declares.
     // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- see SAFETY
     {
-      name: data.name,
-      permissions: permissionsFrom(data.permissions),
+      bindings: bindingsFrom(data.bindings),
       ...(answers ? { answers: data.answers } : {}),
     } as AppConfig
   );

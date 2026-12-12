@@ -982,7 +982,6 @@ export const Route = createFileRoute("/")({ component: Notes });
   it("builds a page of a data table and a field for every kind of value, typed by what each binds", async () => {
     const tasks = testApp(
       {
-        name: "Tasks",
         tables: {
           tasks: {
             fields: {
@@ -1003,9 +1002,9 @@ export const Route = createFileRoute("/")({ component: Notes });
             access: { read: "appMembers", write: "appBuilders" },
           },
         },
-        permissions: [
-          'permission.files({ operations: ["upload", "read"] })',
-          'permission.links({ origins: ["https://example.com"] })',
+        bindings: [
+          'binding.files({ operations: ["upload", "read"] })',
+          'binding.links({ origins: ["https://example.com"] })',
         ],
       },
       {
@@ -1066,7 +1065,7 @@ export const rename = mutation({
 import { useForm, useMutation } from "@grasp-os/sdk/react";
 import { DataTable } from "@grasp-os/app-kit/components/data-table";
 import { CheckboxField, DateField, FileField, Form, FormError, MultiSelectField, NumberField, RelationField, SelectField, SubmitButton, TextareaField, TextField } from "@grasp-os/app-kit/form";
-import { api, permissions } from "@server/_generated/api";
+import { api, bindings } from "@server/_generated/api";
 
 function Tasks() {
   const rename = useMutation(api.tasks.rename);
@@ -1098,7 +1097,7 @@ function Tasks() {
         <CheckboxField form={form} label="Urgent" name="urgent" />
         <RelationField form={form} label="Owner" name="owner" query={api.tasks.people} args={(search) => ({ search })} lookup={{ query: api.tasks.person, args: (id) => ({ id }) }} optionLabel={(person) => person.name} />
         <TextareaField form={form} label="Notes" name="notes" />
-        <FileField form={form} label="Brief" name="brief" resource={permissions.files} />
+        <FileField form={form} label="Brief" name="brief" resource={bindings.files} />
         <FormError form={form} />
         <SubmitButton form={form}>Add task</SubmitButton>
       </Form>

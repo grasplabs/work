@@ -1,5 +1,5 @@
 /**
- * What the tests of grasp-workflow/2 workflows' calls share
+ * What the tests of workflow/1 workflows' calls share
  * (workflow-calls.test.ts and the workflow-*.test.ts beside it): people,
  * permissions and published workflows of their own, their runs, and what
  * those runs' calls left behind.
@@ -101,7 +101,7 @@ export const granted = async (
 };
 
 export interface Draft {
-  permissions?: Record<string, unknown>;
+  bindings?: Record<string, unknown>;
   params?: Record<string, unknown>;
   steps: readonly unknown[];
   /** What the run's `status` ends as: an expression, the text `done` if none. */
@@ -110,7 +110,7 @@ export interface Draft {
 
 /** A definition: its input `{ who }`, its output `{ status }`. */
 export const definitionOf = ({
-  permissions = {},
+  bindings = {},
   params = {},
   steps,
   status,
@@ -121,7 +121,7 @@ export const definitionOf = ({
     returns: objectSchema({ status: { kind: "string" } }),
     result: { status: status === undefined ? "done" : { $expr: status } },
     params,
-    permissions,
+    bindings,
     steps,
   });
 
@@ -338,8 +338,8 @@ export const mailingWorkflow = async (
     },
   };
   const { workflow, executable } = await published(by, {
-    permissions: {
-      connections: {
+    bindings: {
+      connectors: {
         mail: { contract: key },
         ...(sharing === undefined ? {} : { [sharing]: { contract: key } }),
       },
@@ -429,7 +429,7 @@ export const greetingWorkflow = async (
   const key = `summary-${unique()}`;
   await publishCatalogContract(env, admin, { key, kind: "model" });
   const { workflow, executable } = await published(by, {
-    permissions: { ai: { contract: key } },
+    bindings: { model: { contract: key } },
     steps: [...before, greetStep(), pause, ...after],
     status: "greet.line",
   });

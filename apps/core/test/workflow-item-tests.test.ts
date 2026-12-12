@@ -62,12 +62,12 @@ const person = async (role: Role): Promise<Identity> => {
 const definitionOf = (
   label: string,
   {
-    permissions,
+    bindings,
     who = { kind: "string" },
     steps = [passing("echo", label)],
     status = { $expr: "args.who" },
   }: {
-    permissions?: Record<string, unknown>;
+    bindings?: Record<string, unknown>;
     who?: Record<string, unknown>;
     steps?: unknown[];
     status?: unknown;
@@ -78,7 +78,7 @@ const definitionOf = (
     args: objectSchema({ who }),
     returns: objectSchema({ status: { kind: "string" } }),
     result: { status },
-    ...(permissions === undefined ? {} : { permissions }),
+    ...(bindings === undefined ? {} : { bindings }),
     steps,
   });
 
@@ -110,7 +110,7 @@ const mailContract = async (admin: Identity): Promise<string> => {
 
 /** The draft's way with an item: it mails who it is for, through `mail`. */
 const mailing = (key: string) => ({
-  permissions: { connections: { mail: { contract: key } } },
+  bindings: { connectors: { mail: { contract: key } } },
   steps: [
     {
       id: "send",

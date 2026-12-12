@@ -184,7 +184,7 @@ const appTitles = async (
   by: Reader,
   document: WorkflowDocument
 ): Promise<Map<string, DiagramApp>> => {
-  const called = Object.entries(document.permissions?.apps ?? {});
+  const called = Object.entries(document.bindings?.apps ?? {});
   const titleOf = new Map<string, DiagramApp>();
   await Promise.all(
     [...new Set(called.map(([, { app }]) => app))].map(async (app) => {
@@ -225,7 +225,7 @@ export const drawnFor = async (
     return workflowDiagram(document, none);
   }
   const declared = new Map(
-    Object.entries(document.permissions?.connections ?? {}).map(
+    Object.entries(document.bindings?.connectors ?? {}).map(
       ([alias, { contract }]) => [alias, contract]
     )
   );

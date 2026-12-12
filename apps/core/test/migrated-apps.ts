@@ -31,7 +31,6 @@ export const notesOfFields = (
 ): TestApp =>
   testApp(
     {
-      name: "Notes",
       tables: {
         notes: { fields, access: { read: "owner", write: "owner" } },
       },

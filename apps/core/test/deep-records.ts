@@ -21,7 +21,6 @@ export const fieldDepth = valueDepth - 1;
  */
 export const deepFiles: TestApp = testApp(
   {
-    name: "Deep",
     tables: {
       deep: {
         // A leaf in `fieldDepth - 1` arrays: `fieldDepth` levels, as deep

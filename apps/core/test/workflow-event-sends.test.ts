@@ -3,7 +3,7 @@ import {
   defineApp,
   defineSchema,
   defineTable,
-  permission,
+  binding,
   v,
 } from "@grasp-os/runtime/app";
 import type { WorkflowEventReference } from "@grasp-os/runtime/app";
@@ -101,14 +101,14 @@ const schema = defineSchema({
   }),
 });
 /** The workflow the App binds, with the event it sends a run, as the workflow has it. */
-const review = permission.workflow("review", {
+const review = binding.workflow("review", {
   args: v.object({ jobId: v.string() }),
   returns: v.object({ status: v.string() }),
   events: { jobEvents: { type: completed, data: jobData } },
   listens: { job: ["jobEvents"] },
 });
 /** Another workflow the App declares, with an event of its own. */
-const archive = permission.workflow("archive", {
+const archive = binding.workflow("archive", {
   args: v.object({ jobId: v.string() }),
   returns: v.object({ status: v.string() }),
   events: {
@@ -121,8 +121,7 @@ const archive = permission.workflow("archive", {
 
 /** The App's config: the workflows it declares. */
 const config = defineApp({
-  name: "Jobs",
-  permissions: { workflows: [review, archive] },
+  bindings: { workflows: [review, archive] },
 });
 
 const { mutation } = serverModule(schema, config);
@@ -313,7 +312,7 @@ const definitionOf = (
           'job.timedOut ? "" : job.event.source + " " + job.event.data.jobId',
       },
     },
-    permissions: { events: { jobEvents: { contract }, ...more } },
+    bindings: { events: { jobEvents: { contract }, ...more } },
     steps: [
       {
         id: "job",
@@ -352,14 +351,11 @@ const sealedManifest = async (app: string) => {
     sdkVersion: "1.0.0",
     uiVersion: "1.0.0",
     compilerVersion: "1.0.0",
-    dependencyLockHash: zeros,
-    target: "app",
     dataStoreBindings: [],
     artifacts: [{ path: "server.js", sha256: zeros, bytes: 0 }],
-    bindings: [],
     verificationReportHash: zeros,
     migrationEvidence: [],
-    artifactTrust: "unreviewed",
+    pages: [],
   });
   const text = canonicalText(parsed);
   const hash = await sha256Hex(text);
@@ -419,7 +415,7 @@ const fixture = async (
       "INSERT INTO apps (id, name, description, owner_id, created_at) VALUES (?, 'Jobs', '', ?, ?)"
     ).bind(app, ada.userId, Date.now()),
     env.DB.prepare(
-      "INSERT INTO app_versions (app_id, version, tree, files, author_id, created_at) VALUES (?, 1, 'tree', 0, ?, ?)"
+      "INSERT INTO app_versions (app_id, version, tree, definition, definition_hash, files, author_id, created_at) VALUES (?, 1, 'tree', '{}', 'hash', 0, ?, ?)"
     ).bind(app, ada.userId, Date.now()),
     env.DB.prepare(
       "INSERT INTO app_members (app_id, member_type, member_id, role, added_by, added_at) VALUES (?, 'person', ?, 'user', ?, ?)"

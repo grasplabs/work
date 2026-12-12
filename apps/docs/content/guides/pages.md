@@ -215,11 +215,10 @@ export const Gauge = ({
 An App that answers with a model asks it in an action, with `ctx.ai.generate`, and shows the conversation as the registry's examples do: each turn a `Message`, the person's words in a `Bubble`, and the answer as `Markdown` in a `ghost` bubble, which draws headings, lists, tables, links and fenced code (through the code block) from the model's text.
 
 ```ts grasp.config.ts
-import { defineApp, permission } from "@grasp-os/sdk";
+import { binding, defineApp } from "@grasp-os/sdk";
 
 export default defineApp({
-  name: "Tasks",
-  permissions: { ai: permission.ai({ maxOutputTokens: 2000 }) },
+  bindings: { model: binding.model({ maxOutputTokens: 2000 }) },
 });
 ```
 

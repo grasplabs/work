@@ -95,7 +95,7 @@ const deciding = async (builder: Acting, reviewer: Acting): Promise<string> => {
       args: objectSchema({ who: { kind: "string" } }),
       returns: objectSchema({ status: { kind: "string" } }),
       result: { status: "done" },
-      permissions: { decisions: { approval: { contract } } },
+      bindings: { decisions: { approval: { contract } } },
       steps: [
         {
           id: "ask",

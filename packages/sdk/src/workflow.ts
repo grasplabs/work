@@ -9,7 +9,7 @@ export {
   v,
   WorkflowError,
 } from "@grasp-os/runtime/workflow";
-// What only the code generated from a grasp-workflow/2 document calls.
+// What only the code generated from a workflow/1 document calls.
 export { caughtError, itemsOf, own, parse } from "@grasp-os/runtime/workflow";
 export type {
   AiMembers,
@@ -47,5 +47,5 @@ export type {
   WorkflowCtx,
   WorkflowDefinition,
   WorkflowEvent,
-  WorkflowPermissions,
+  WorkflowBindings,
 } from "@grasp-os/runtime/workflow";

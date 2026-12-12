@@ -723,7 +723,6 @@ describe("previewing an App's draft", { timeout: 120_000 }, () => {
     // would, over a table the shown build lacks, and no page left.
     const passing = testApp(
       {
-        name: "Notes",
         tables: {
           notes: {
             fields: { title: "v.string().min(1).max(200)" },
@@ -734,7 +733,7 @@ describe("previewing an App's draft", { timeout: 120_000 }, () => {
             access: { read: "appMembers", write: "appMembers" },
           },
         },
-        permissions: ["permission.ai({ maxOutputTokens: 100 })"],
+        bindings: ["binding.model({ maxOutputTokens: 100 })"],
       },
       {
         ...released.files,
@@ -1109,7 +1108,6 @@ describe("opening an App's draft as it changes", { timeout: 180_000 }, () => {
       app,
       testApp(
         {
-          name: "Notes",
           tables: {
             notes: {
               fields: {
@@ -1119,7 +1117,7 @@ describe("opening an App's draft as it changes", { timeout: 180_000 }, () => {
               access: { read: "appMembers", write: "appMembers" },
             },
           },
-          permissions: ["permission.ai({ maxOutputTokens: 100 })"],
+          bindings: ["binding.model({ maxOutputTokens: 100 })"],
         },
         {
           ...released.files,
@@ -1381,11 +1379,7 @@ describe("opening an App's draft as it changes", { timeout: 180_000 }, () => {
 
   it("notes of each replaced build only the modules the build kept doesn't use, so many changes keep its notes small and the preview current", async () => {
     const builder = await signedInApi(idp, "builder");
-    const app = await newApp(
-      builder,
-      "Parts",
-      testApp({ name: "Parts" }, partsFiles(60))
-    );
+    const app = await newApp(builder, "Parts", testApp({}, partsFiles(60)));
     for (const changed of [1, 2, 3, 4, 5, 6]) {
       // oxlint-disable-next-line no-await-in-loop -- one change after another
       await writeDraft(builder, app, partsFiles(60, changed));
@@ -1930,11 +1924,7 @@ export const Route = createFileRoute("/")({ component: Desk });
       state.storage.kv.delete("built");
     });
     // The same files, with no table for the notes they read: refused.
-    await writeDraft(
-      builder,
-      app,
-      testApp({ name: "Notes" }, notesFiles("released").files)
-    );
+    await writeDraft(builder, app, testApp({}, notesFiles("released").files));
     const opened = await apps.preview.open(app);
 
     expect({

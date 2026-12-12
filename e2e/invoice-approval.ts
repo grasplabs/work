@@ -6,7 +6,7 @@ import { workflowSchemaUrl } from "@grasp-os/workflow-schema/format";
  * e2e/model-scripts.ts): the run's args name the invoice and who
  * approves it, the approver decides through the release's own approval
  * contract (`grasp/approval`), and the run ends with whether they
- * approved and what they said. A grasp-workflow/2 document: a decision's
+ * approved and what they said. A workflow/1 document: a decision's
  * result may be a timeout (with no timeout of its own, at the run's
  * deadline), so its expressions read `timedOut` before the answer.
  */
@@ -39,7 +39,7 @@ export const invoiceApproval = (): string =>
           $expr: 'approve.timedOut ? "" : (approve.payload?.comment ?? "")',
         },
       },
-      permissions: {
+      bindings: {
         decisions: { approval: { contract: "grasp/approval" } },
       },
       steps: [

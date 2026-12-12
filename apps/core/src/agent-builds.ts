@@ -766,7 +766,7 @@ export const buildingAs = async (
 export const saveDraftChanges = async (
   env: Env,
   writer: DraftWriter,
-  { id, name }: Pick<App, "id" | "name">,
+  { id }: Pick<App, "id">,
   {
     draft,
     files,
@@ -789,7 +789,7 @@ export const saveDraftChanges = async (
     let own = definition;
     if (own === undefined) {
       const held = await draftDefinition(env, id, draft);
-      own = held?.definition ?? emptyDefinition(name);
+      own = held?.definition ?? emptyDefinition();
     }
     // Changed in place (`applyChanges`): the draft as it is written, its
     // TypeScript fixed and formatted first (`tidied`).
@@ -882,7 +882,7 @@ export const planBasisOf = async (
  */
 export const draftDefinitions = async (
   env: Env,
-  { id, name }: Pick<App, "id" | "name">,
+  { id }: Pick<App, "id">,
   revision?: number
 ): Promise<
   | { problem: string }
@@ -901,7 +901,7 @@ export const draftDefinitions = async (
   let current: AppDefinition;
   try {
     const held = await draftDefinition(env, id, draft);
-    current = held?.definition ?? emptyDefinition(name);
+    current = held?.definition ?? emptyDefinition();
   } catch (error) {
     const refusal = definitionRefusal(error);
     if (refusal === undefined) {
@@ -2277,14 +2277,14 @@ const definitionOperations = {
       search: opt(bool()),
     },
   },
-  addPermission: {
-    description: `Adds something the App reaches outside itself, written as code declares it: \`permission.ai({ maxOutputTokens: 2000 })\`, \`permission.connection("mail", { contract: "microsoft-365.users.messages@1", actions: ["list"] })\`, \`permission.workflow("triage", { args: v.object({...}), returns: v.object({...}) })\`, \`permission.grasp()\` (the platform's statistics), \`permission.brain({...})\`, \`permission.files({ operations: [...] })\`, \`permission.links({ origins: [...] })\`, or \`people\` (reading the organization's people). Every server function may then use it, as its kind allows (\`ctx.connections.<alias>\`, \`ctx.ai\`, \`ctx.workflows.<alias>\`). It grants nothing: an admin binds or grants each.`,
+  addBinding: {
+    description: `Adds something the App reaches outside itself, written as code declares it: \`binding.model({ maxOutputTokens: 2000 })\`, \`binding.connector("mail", { contract: "microsoft-365.users.messages@1", actions: ["list"] })\`, \`binding.workflow("triage", { args: v.object({...}), returns: v.object({...}) })\`, \`binding.brain({...})\`, \`binding.files({ operations: [...] })\`, \`binding.links({ origins: [...] })\`, or \`people\` (reading the organization's people). Every server function may then use it, as its kind allows (\`ctx.connections.<alias>\`, \`ctx.ai\`, \`ctx.workflows.<alias>\`). It grants nothing: an admin binds or grants each.`,
     parameters: {
-      permission: str({ minLength: 1, maxLength: 20_000 }),
+      binding: str({ minLength: 1, maxLength: 20_000 }),
     },
   },
   bindWorkflow: {
-    description: `Binds workflow \`workflow\` under the App's workflow permission \`alias\` (added first with \`addPermission\`), with this draft: declares the events its pages and mutations send, the listen tasks waiting on them and the decisions people answer, as the workflow's live version has them, so \`workflows.<alias>\` in \`@server/_generated/api\` names them, and binds the workflow once the App version this draft becomes is published, in the same step. Its starts run the workflow's live version, so bind only what the person asked for. Bind it again to declare what a new version of the workflow added. \`events\`, \`listens\` and \`decisions\`, each optional, declare only those of the live version by name (a listen task only with its declared events): leave out what the App no longer uses, so the workflow can drop it once this is published.`,
+    description: `Binds workflow \`workflow\` under the App's workflow binding \`alias\` (added first with \`addBinding\`), with this draft: declares the events its pages and mutations send, the listen tasks waiting on them and the decisions people answer, as the workflow's live version has them, so \`workflows.<alias>\` in \`@server/_generated/api\` names them, and binds the workflow once the App version this draft becomes is published, in the same step. Its starts run the workflow's live version, so bind only what the person asked for. Bind it again to declare what a new version of the workflow added. \`events\`, \`listens\` and \`decisions\`, each optional, declare only those of the live version by name (a listen task only with its declared events): leave out what the App no longer uses, so the workflow can drop it once this is published.`,
     parameters: {
       alias: str({ minLength: 1, maxLength: 64 }),
       workflow: str({ minLength: 1, maxLength: 256 }),
@@ -2304,8 +2304,8 @@ const definitionOperations = {
   renameFunction: {
     description: `Renames a query or mutation, keeping its stable ID, so the workflows calling it keep calling it under its new name. Each one the code exports gets an ID as it is committed, and one gone loses it: code alone can't tell a rename from a function removed and another added, so say a rename with this, and move or rename the export in the code to the new path in the same turn.`,
     parameters: {
-      function: functionParameter("Its path now."),
-      name: functionParameter("Its new path."),
+      from: functionParameter("Its path now."),
+      to: functionParameter("Its new path."),
     },
   },
   removeTable: {
@@ -2327,8 +2327,8 @@ const definitionOperations = {
       search: opt(bool()),
     },
   },
-  removePermission: {
-    description: `Removes a permission the App declares, by its alias (\`people\` for reading the organization's people). Server code that still uses it stops building.`,
+  removeBinding: {
+    description: `Removes a binding the App declares, by its alias (\`people\` for reading the organization's people). Server code that still uses it stops building.`,
     parameters: {
       alias: str({ minLength: 1, maxLength: 64 }),
     },
@@ -2582,7 +2582,7 @@ export const buildFileCapabilities: readonly Capability[] = [
   defineCapability({
     name: "changeDefinition",
     callers: ["model"],
-    description: `Makes up to ${maxDefinitionOperations} of the definition tools' changes as one change of the App's definition: \`changes\`, each a tool's input without \`app\`, with \`op\` the tool's name (\`{ op: "addField", table: "notes", name: "due", type: "v.timestamp().optional()" }\`). Each is checked as its own tool checks it, in order, each on the definition the ones before it left, and they are saved together, or none of them when any is refused. Answers as the tools do, for all of them at once: \`ok: false\` with the \`problem\` saves nothing; otherwise the \`plan\` of what it does to the App's records, and what its pages compile to now. For a new App's tables, fields, indexes, access and permissions in one call.`,
+    description: `Makes up to ${maxDefinitionOperations} of the definition tools' changes as one change of the App's definition: \`changes\`, each a tool's input without \`app\`, with \`op\` the tool's name (\`{ op: "addField", table: "notes", name: "due", type: "v.timestamp().optional()" }\`). Each is checked as its own tool checks it, in order, each on the definition the ones before it left, and they are saved together, or none of them when any is refused. Answers as the tools do, for all of them at once: \`ok: false\` with the \`problem\` saves nothing; otherwise the \`plan\` of what it does to the App's records, and what its pages compile to now. For a new App's tables, fields, indexes, access and bindings in one call.`,
     parameters: obj({ app: appParameter, changes: definitionChanges }),
     returns: definitionAnswer,
     run: async (call, { app, changes }, turn) =>
@@ -2693,14 +2693,14 @@ lay a page out with Tailwind's layout classes on plain elements
   \`optionLabel\`, and optionally \`lookup={{ query: api.people.get, args: (id) => ({ id }) }}\`,
   a query of one record that names the value it starts with, shown as
   its ID otherwise) and \`FileField\` (\`v.file()\`: \`resource\`, the App's
-  files permission declaring \`upload\`, \`permissions.files\` from \`@server/_generated/api\`; the form doesn't submit while it
+  files binding declaring \`upload\`, \`bindings.files\` from \`@server/_generated/api\`; the form doesn't submit while it
   uploads). Wrap the fields in \`Form\`, with \`FormError\` and
   \`SubmitButton\`: a page's frame submits no \`<form>\` itself.
 - The data table's and the fields' own words follow the page's language
   (English, German, Dutch, Spanish, French); pass \`text\` to say them
   otherwise.
-What the App is, its definition (its name, its tables with their
-fields, indexes, access and row rules, and its permissions: data Grasp
+What the App is, its definition (its tables with their
+fields, indexes, access and row rules, and its bindings: data Grasp
 keeps with each version, no file), changes only through the definition tools
 (\`changeDefinition\`, \`addTable\`, …; \`tools.buildDefine\` in code), which write \`grasp.config.ts\` and
 \`server/schema.ts\` from it; \`tools.buildWrite\` and \`writeFile\` refuse both. What it does is its functions
@@ -2711,7 +2711,7 @@ the file's path is the API (\`server/tasks.ts\`'s \`list\` is
 from \`@server/_generated/server\`; pages call them through
 \`@server/_generated/api\`, and take the tables' types with
 \`import type { Doc, Id } from "@server/_generated/dataModel"\`.
-Every function may use what the App's permissions declare, as its kind
+Every function may use what the App's bindings declare, as its kind
 allows (an action reaches connections, AI and the Brain; a mutation
 stages workflow starts; a query only reads), and calls the App's other
 functions by reference (\`ctx.runQuery(internal.tasks.count, {})\`):
@@ -2720,8 +2720,8 @@ reads and writes is the tables' access and row rules.
 An App holds no workflows,
 and a write under \`workflows/\` is refused: for something that runs on
 its own or takes steps, build an independent workflow with
-\`workflowBuild*\`, add it to the App's permissions
-(\`addPermission\`, \`permission.workflow("alias", { args, returns })\`,
+\`workflowBuild*\`, add it to the App's bindings
+(\`addBinding\`, \`binding.workflow("alias", { args, returns })\`,
 started with \`ctx.workflows.alias.start(args)\`) and bind it in the
 App's draft under that alias (\`bindWorkflow\`).
 
@@ -2760,7 +2760,7 @@ anyone else with a role). Decide who may see or do what with it, on the server
 (\`user.id\` for "my requests", "assigned to me",
 \`user.roles.includes("builder")\` for what only builders do; never a
 read of a table only builders may read). Reading other members needs the App to
-declare it (\`addPermission\` with \`people\`), which its reviewer sees;
+declare it (\`addBinding\` with \`people\`), which its reviewer sees;
 only then \`ctx.people\` reads them: \`find(ids)\`,
 \`search(query, { limit?, cursor? })\` (at least 2 letters or digits)
 and \`team(teamId, { limit?, cursor? })\`, at most 100 a read, each
@@ -2782,10 +2782,9 @@ this. For the rest, read Grasp's
 docs (\`searchDocs\`, \`readDocs\`).
 
 A connection's declared actions are typed methods of its alias:
-\`permission.connection("mail", { contract: "microsoft-365.users.messages@1", actions: ["list"] })\`
+\`binding.connector("mail", { contract: "microsoft-365.users.messages@1", actions: ["list"] })\`
 is called as \`await ctx.connections.mail.list({ ... })\` from an action
-(a name with \`-\` in camel case: \`send-mail\` as \`sendMail\`), and
-\`permission.grasp()\` as \`await ctx.grasp.statistics.read({ ... })\`.
+(a name with \`-\` in camel case: \`send-mail\` as \`sendMail\`).
 There's no \`.call(name, args)\`.
 
 Never write a URL, key or token into code: the App reaches other
@@ -2934,7 +2933,7 @@ systems only through its connections.`,
       name: "buildRequestPermission",
       callers: ["code"],
       description:
-        'Asks for a permission the App needs, as its builders do: an admin grants it or not, and it allows nothing until then. `binding` is the name the App\'s code reaches it by, such as `MAIL`. To recall the Brain (`ctx.brain.recall`, declared as `permission.brain({ operations: ["recall"] })`), or to select and read its skills (`ctx.brain.skills.select` and `.read`, operations `"skills.select"` and `"skills.read"`), or to read its entities (`ctx.brain.entities.get` and `.find`, operations `"entities.get"` and `"entities.find"`, as everyone in the company may read them), or to remember and forget in the App\'s own name (`ctx.brain.remember` and `.forget`, operations `"remember"` and `"forget"`, read back only through the App\'s own entity reads, by whoever uses the App), it asks for `{ type: "platform" }` with actions `["brain"]`. A recall answers what everyone in the company may read, never anyone\'s own content. To recall teams\' content too, name those teams by ID (`{ type: "platform", teams: ["<team id>"] }`): a recall then also answers, of them, the teams the person it is for is in, and the App can be shared only with people in all of them; its skills stay the company\'s. An App that recalls can\'t be shared with a guest. Today everything in the Brain is one person\'s own: nothing readable by the whole company or by a team, so a recall returns an empty pack, with teams named or not: say so, and never build a feature that depends on it finding something. A write is refused, saying why, unless a person calls from the App\'s page (never an agent or a workflow), every table is read by everyone who uses the App (no owner\'s, person\'s or team\'s rows; builders\' alone refuse a builder), and nothing it can reach is narrower than the company (a personal connection, a team\'s part of the Brain, another App): design an App that remembers that way.',
+        'Asks for a permission the App needs, as its builders do: an admin grants it or not, and it allows nothing until then. `binding` is the name the App\'s code reaches it by, such as `MAIL`. To recall the Brain (`ctx.brain.recall`, declared as `binding.brain({ operations: ["recall"] })`), or to select and read its skills (`ctx.brain.skills.select` and `.read`, operations `"skills.select"` and `"skills.read"`), or to read its entities (`ctx.brain.entities.get` and `.find`, operations `"entities.get"` and `"entities.find"`, as everyone in the company may read them), or to remember and forget in the App\'s own name (`ctx.brain.remember` and `.forget`, operations `"remember"` and `"forget"`, read back only through the App\'s own entity reads, by whoever uses the App), it asks for `{ type: "platform" }` with actions `["brain"]`. A recall answers what everyone in the company may read, never anyone\'s own content. To recall teams\' content too, name those teams by ID (`{ type: "platform", teams: ["<team id>"] }`): a recall then also answers, of them, the teams the person it is for is in, and the App can be shared only with people in all of them; its skills stay the company\'s. An App that recalls can\'t be shared with a guest. Today everything in the Brain is one person\'s own: nothing readable by the whole company or by a team, so a recall returns an empty pack, with teams named or not: say so, and never build a feature that depends on it finding something. A write is refused, saying why, unless a person calls from the App\'s page (never an agent or a workflow), every table is read by everyone who uses the App (no owner\'s, person\'s or team\'s rows; builders\' alone refuse a builder), and nothing it can reach is narrower than the company (a personal connection, a team\'s part of the Brain, another App): design an App that remembers that way.',
       parameters: obj({
         app: appParameter,
         request: obj({

@@ -18,7 +18,7 @@ const childOf = (value: unknown, token: string): unknown => {
 
 /**
  * The fields of the step at JSON Pointer `pointer` (RFC 6901) in
- * grasp-workflow/2 text `source`, its `id` aside: what the step's panel
+ * workflow/1 text `source`, its `id` aside: what the step's panel
  * shows of it. Undefined when the text isn't JSON or names no step there.
  */
 export const stepFieldsAt = (

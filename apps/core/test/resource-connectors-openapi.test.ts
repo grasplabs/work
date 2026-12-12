@@ -36,17 +36,16 @@ const recordedNext =
 const dealsFiles = (status: string) =>
   testApp(
     {
-      name: "Deals",
-      permissions: [
-        'permission.connection("crm", {\n  contract: "pipedrive.deals@1",\n  actions: ["list"],\n})',
+      bindings: [
+        'binding.connector("crm", {\n  contract: "pipedrive.deals@1",\n  actions: ["list"],\n})',
       ],
     },
     {
       "server/deals.ts": `import { v } from "@grasp-os/sdk";
 import { action } from "@server/_generated/server";
-import { permissions } from "../grasp.config.ts";
+import { bindings } from "../grasp.config.ts";
 
-export const crm = permissions.crm;
+export const crm = bindings.crm;
 
 /** A pipeline's deals with a status, as Pipedrive listed them. */
 export const titles = action({

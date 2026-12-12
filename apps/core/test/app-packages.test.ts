@@ -1898,11 +1898,11 @@ export const Route = createFileRoute("/")({
     const revoked = await outcome(filesManifest(env, files.files, first.app));
 
     expect({
-      registered: registered.name,
+      registered: Object.keys(registered.functions).length > 0,
       theirs,
       revoked,
     }).toStrictEqual({
-      registered: "Charts",
+      registered: true,
       theirs: "version.build_failed",
       revoked: "version.build_failed",
     });

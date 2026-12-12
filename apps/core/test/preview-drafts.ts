@@ -56,26 +56,25 @@ type Person = Awaited<ReturnType<typeof signedInApi>>;
 export const notesFiles = (marker: string): TestApp =>
   testApp(
     {
-      name: "Notes",
       tables: {
         notes: {
           fields: { title: "v.string().min(1).max(200)" },
           access: { read: "appMembers", write: "appMembers" },
         },
       },
-      permissions: ["permission.ai({ maxOutputTokens: 100 })"],
+      bindings: ["binding.model({ maxOutputTokens: 100 })"],
     },
     {
       "server/notes.ts": `import { paginationOptionsValidator, paginationResultValidator, v } from "@grasp-os/sdk";
 import { action, doc, mutation, query } from "@server/_generated/server";
-import { permissions } from "../grasp.config.ts";
+import { bindings } from "../grasp.config.ts";
 
 // ${marker}
 
 // oxlint-disable-next-line promise/avoid-new, no-promise-executor-return -- a wait the tests time calls by
 const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
-export const writer = permissions.ai;
+export const writer = bindings.ai;
 
 export const create = mutation({
   args: { title: v.string().min(1).max(200) },
@@ -287,7 +286,7 @@ export const notesApp = async (builder: Person): Promise<AppId> => {
 /** An App with no tables, and one page. */
 export const deskFiles = (marker = "Desk"): TestApp =>
   testApp(
-    { name: "Desk" },
+    {},
     {
       "src/routes/index.tsx": `import { createFileRoute } from "@tanstack/react-router";
 

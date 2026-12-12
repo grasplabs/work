@@ -22,11 +22,11 @@ This guide builds a Tasks App: a list of tasks people add and complete.
 
 ## The definition
 
-The definition is what the App is, as data: its name, its tables and their fields, indexes and access, and the permissions it needs. Every table and field has an ID of its own, so renaming one never loses what refers to it. It is no file: Grasp keeps it with each version of the App, beside its files.
+The definition is what the App is, as data: its tables and their fields, indexes and access, and its bindings: what it reaches outside itself, such as a model, a connection or a workflow it starts. Its name isn't part of it: you rename an App in its settings. Every table and field has an ID of its own, so renaming one never loses what refers to it. It is no file: Grasp keeps it with each version of the App, beside its files.
 
 Each type in it says what `v` says, as JSON, in the same words, and leaves out whatever is false: `v.string().trim().max(200).optional()` is `{ "kind": "string", "trim": true, "max": 200, "optional": true }`, `v.string().url()` is `{ "kind": "string", "url": true }` and `v.json()` is `{ "kind": "json" }`. Workflows declare their args, returns, state and parameters the same way.
 
-You don't write it by hand. Grasp changes it with its definition tools, in a chat or on the App's page: `addTable`, `addField`, `changeField`, `renameField`, `renameTable`, `setAccess`, `addIndex` and `addPermission`. Each change is checked whole, and Grasp tells you what it does to the records the App already holds.
+You don't write it by hand. Grasp changes it with its definition tools, in a chat or on the App's page: `addTable`, `addField`, `changeField`, `renameField`, `renameTable`, `setAccess`, `addIndex`, `addBinding`, `removeTable`, `removeField`, `removeIndex`, `removeBinding`, `bindWorkflow`, `moveField` and `renameFunction`, or several at once with `changeDefinition`. Each change is checked whole, and Grasp tells you what it does to the records the App already holds.
 
 Each query and mutation the App's code exports has an ID in the definition too, given as a draft's write brings it and kept from version to version by its path (`server/tasks.ts`'s `create` is `tasks.create`): what a workflow calls it by. Renaming one in code reads as one removed and another added, so `renameFunction` says the rename, keeping its ID, and the workflows calling it keep calling it under the new name. Publishing a version that removes a function a workflow calls, or changes what it takes or answers so the workflow's calls no longer fit, is refused, naming the workflow.
 
@@ -53,14 +53,12 @@ export default defineSchema({
 
 ## The config
 
-`grasp.config.ts` is the App's name and the permissions it needs, generated from the definition too:
+`grasp.config.ts` is the App's bindings, generated from the definition too. The Tasks App reaches nothing outside itself yet, so it declares none:
 
 ```ts grasp.config.ts
 import { defineApp } from "@grasp-os/sdk";
 
-export default defineApp({
-  name: "Tasks",
-});
+export default defineApp({});
 ```
 
 ## Server functions

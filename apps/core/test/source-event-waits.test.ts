@@ -169,7 +169,7 @@ const paymentWorkflow = async (
     JSON.stringify({
       $schema: workflowSchemaUrl,
       args: objectSchema({ invoice: { kind: "string" } }),
-      permissions: { events: { payments: { contract } } },
+      bindings: { events: { payments: { contract } } },
       steps: [
         { id: "linger", type: "wait", for: "1 hour" },
         { ...awaitPaid, eventType: types.length === 1 ? paid : types },
@@ -1541,7 +1541,7 @@ describe("publishing and approving a wait on a webhook source's events", () => {
           JSON.stringify({
             $schema: workflowSchemaUrl,
             args: objectSchema({ invoice: { kind: "string" } }),
-            permissions: { events: { payments: { contract } } },
+            bindings: { events: { payments: { contract } } },
             steps: [{ ...awaitPaid, ...change }],
           })
         );

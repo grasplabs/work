@@ -30,10 +30,10 @@ type Person = Awaited<ReturnType<typeof signedInApi>>;
 const released = deskFiles("Released");
 const { "src/routes/index.tsx": _page, ...unpageed } = released.files;
 
-/** The App's definition, as a builder's second version renames it. */
-const renamed = redefined(released, (definition) => ({
+/** The App's definition, as a builder's second version changes it. */
+const changed = redefined(released, (definition) => ({
   ...definition,
-  name: "Desk 2",
+  bindings: { ...definition.bindings, people: {} },
 }));
 
 /** A server file the draft adds. */
@@ -63,7 +63,7 @@ describe("an App's draft files, for the App's code view", () => {
     await drafts.discard({ kind: "app", id: app }, written);
     const discarded = await drafts.files({ kind: "app", id: app });
     // A version committed, not live: the draft stays over the live one.
-    await commitApp(builder.api, app, renamed);
+    await commitApp(builder.api, app, changed);
     const committed = await drafts.files({ kind: "app", id: app });
 
     expect({ before, first, second, discarded, committed }).toStrictEqual({
@@ -103,7 +103,6 @@ describe("an App's draft files, for the App's code view", () => {
   it("say a draft changes the App when it changes only its definition's IDs, no file", async () => {
     const builder = await signedInApi(idp, "builder");
     const notesApp = testApp({
-      name: "Notes",
       tables: { notes: { fields: { title: "v.string()" } } },
     });
     const { id } = await builder.api.apps.create({ name: "Notes" });

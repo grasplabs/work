@@ -1,6 +1,7 @@
 import { z } from "zod";
 
 import { defineErrorFamily } from "./errors.ts";
+import { resourceAliasPattern } from "./function-limits.ts";
 import { releaseArtifacts } from "./packages.ts";
 
 // A sealed release of an App (spec 16): the immutable manifest that pins
@@ -9,11 +10,10 @@ import { releaseArtifacts } from "./packages.ts";
 // every invocation runs from it, never from source again: a source edit
 // makes a new version and a new manifest, never a change to a sealed one.
 //
-// The manifest grants nothing. Its store bindings are routing, its
-// resource bindings identify contracts, and whether anyone may use any of
-// it is decided against current grants on every call. Its trust is never
-// a field its source can set: a sealed manifest always says `unreviewed`,
-// and approval or revocation is the host's own record of its hash.
+// The manifest grants nothing. Its store binding is routing, and whether
+// anyone may use any of it is decided against current grants on every
+// call. Its trust is never a field of it: approval or revocation is the
+// host's own record of its hash.
 
 /**
  * The format of `ReleaseManifest`, of the check evidence it names and of
@@ -21,12 +21,13 @@ import { releaseArtifacts } from "./packages.ts";
  * changes with it: 11 since those seal the workflow each binding names,
  * not a version it pinned; 12 since the files of an App's packages are
  * artifacts of their own, by address, which its modules import, never
- * code inside them). A release sealed in another format is
+ * code inside them; 13 since an App's manifest holds `bindings` by
+ * `~binding`, and no name, and the release lists its pages). A release sealed in another format is
  * refused as such (`version.outdated`), sealing it again
  * included, since its manifest is stored for good: a new version
  * replaces it, and none is read as this.
  */
-export const releaseFormatVersion = 12;
+export const releaseFormatVersion = 13;
 
 const sha256Schema = z.string().regex(/^[0-9a-f]{64}$/u);
 
@@ -51,20 +52,11 @@ export const releaseArtifactSchema = z.strictObject({
 
 /** A store a release reads and writes, as the host bound it. */
 export const dataStoreBindingSchema = z.strictObject({
-  alias: z.string().regex(/^[A-Za-z][A-Za-z0-9_]{0,63}$/u),
+  alias: z.string().regex(resourceAliasPattern),
   storeId: z.string().min(1).max(128),
   schemaVersion: z.int().min(1),
   schemaHash: sha256Schema,
   functionManifestHash: sha256Schema,
-});
-
-/** A resource a release calls, as an approved binding identifies it. */
-export const resourceBindingSchema = z.strictObject({
-  alias: z.string().regex(/^[A-Za-z][A-Za-z0-9_]{0,63}$/u),
-  resourceId: z.string().min(1).max(128),
-  resourceVersion: z.int().min(1),
-  contractId: z.string().min(1).max(256),
-  fingerprint: sha256Schema,
 });
 
 /** Why a migration's fixture failed as the host ran it (see below). */
@@ -131,9 +123,8 @@ export const releaseManifestSchema = z.strictObject({
   /** The version of the kit App pages are built with (`@grasp-os/app-kit`). */
   uiVersion: z.string().min(1).max(128),
   compilerVersion: z.string().min(1).max(128),
-  dependencyLockHash: sha256Schema,
-  target: z.enum(["app", "workflow", "store"]),
-  dataStoreBindings: z.array(dataStoreBindingSchema).max(16),
+  /** The App's one store, if it has one. */
+  dataStoreBindings: z.array(dataStoreBindingSchema).max(1),
   artifacts: z
     .array(releaseArtifactSchema)
     .min(1)
@@ -145,15 +136,14 @@ export const releaseManifestSchema = z.strictObject({
         new Set(artifacts.map(({ path }) => path)).size === artifacts.length,
       { message: "Two artifacts can't share a path" }
     ),
-  bindings: z.array(resourceBindingSchema).max(64),
   verificationReportHash: sha256Schema,
   /** One per explicit migration the App declares, in its order. */
   migrationEvidence: z.array(migrationEvidenceSchema).max(16),
-  /** Addresses of the pages built in this release, in routeTree order (absent on older releases). */
-  pages: z.array(z.string()).optional(),
-  // Always `unreviewed` as sealed: trust is never the manifest's to say
-  // (revocation is the host's record).
-  artifactTrust: z.literal("unreviewed"),
+  /**
+   * The route paths of the pages built in this release, as TanStack's
+   * generator names them, in its order: `[]` for an App with no pages.
+   */
+  pages: z.array(z.string()),
 });
 
 export type ReleaseManifest = z.infer<typeof releaseManifestSchema>;
@@ -188,7 +178,6 @@ export const checkEvidenceSchema = z.strictObject({
   }),
   /** What it was checked with. */
   profile: z.strictObject({
-    target: z.enum(["app", "workflow", "store"]),
     compilerVersion: z.string().min(1).max(128),
     sdkVersion: z.string().min(1).max(128),
     uiVersion: z.string().min(1).max(128),

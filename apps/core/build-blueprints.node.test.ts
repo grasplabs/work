@@ -10,6 +10,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 
 import {
+  applyOperation,
   definitionSources,
   definitionText,
   emptyDefinition,
@@ -31,7 +32,7 @@ import {
 const made: string[] = [];
 
 /** The definition every fixture's built-in has, unless `beside` says otherwise. */
-const fixtureDefinition = emptyDefinition("Fixture");
+const fixtureDefinition = emptyDefinition();
 
 /**
  * A folder of one built-in, `id`, with `files` by path, `manifest` added
@@ -83,8 +84,8 @@ const build = (dir: string): string => {
 /** The config and schema `fixtureDefinition` generates, which a built-in must hold. */
 const schema = definitionSources(fixtureDefinition);
 
-/** A permission on what the platform offers: its statistics, unless `actions` say otherwise. */
-const onPlatform = (binding = "STATS", actions = ["statistics"]) => ({
+/** A permission on what the platform offers: its Brain, unless `actions` say otherwise. */
+const onPlatform = (binding = "BRAIN", actions = ["brain"]) => ({
   object: { type: "platform" },
   actions,
   binding,
@@ -197,7 +198,15 @@ describe("the built-in blueprints' build", () => {
     [
       "a config its definition doesn't generate",
       {
-        "definition.json": definitionText(emptyDefinition("Another")),
+        "definition.json": definitionText(
+          applyOperation(
+            emptyDefinition(),
+            { op: "addBinding", binding: "people" },
+            () => {
+              throw new Error("No ID to give");
+            }
+          )
+        ),
       },
       "grasp.config.ts",
     ],
@@ -234,7 +243,7 @@ describe("the built-in blueprints' build", () => {
 
   it("embeds the workflows a built-in ships, their definitions' text, and the contracts they bind", () => {
     const definition =
-      '{"$schema":"https://grasp.work/schemas/grasp-workflow/2.json","steps":[{"id":"pause","type":"wait","for":"1 hour"}]}';
+      '{"$schema":"https://joingrasp.app/schemas/workflow.v1.json","steps":[{"id":"pause","type":"wait","for":"1 hour"}]}';
     const contract = { key: "fixture/greeter", kind: "model" };
     const out = build(
       fixture(
@@ -308,12 +317,15 @@ describe("the built-in blueprints' build", () => {
   });
 
   it.each([
-    ["an action the platform doesn't have", [onPlatform("STATS", ["delete"])]],
+    [
+      "an action the platform doesn't have",
+      [onPlatform("BRAIN", ["statistics"])],
+    ],
     [
       "more than one action on the platform",
-      [onPlatform("STATS", ["statistics", "brain"])],
+      [onPlatform("BRAIN", ["brain", "brain"])],
     ],
-    ["a binding name twice", [onPlatform(), onPlatform("STATS", ["brain"])]],
+    ["a binding name twice", [onPlatform(), onPlatform("BRAIN", ["brain"])]],
     ["a platform binding name", [onPlatform("DB")]],
     [
       "a Knowledge collection, which nothing grants any more",

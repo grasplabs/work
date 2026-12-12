@@ -34,7 +34,7 @@ import {
   started,
 } from "./workflow-calls.ts";
 
-// The calls of grasp-workflow/2 workflows on the run host (sealed-run.ts,
+// The calls of workflow/1 workflows on the run host (sealed-run.ts,
 // resource-calls.ts and resource-authority.ts), from their threat model:
 // a call reaches only the target its start froze; authority revoked while
 // a run runs stops its next call; a replay repeats no effect; a sensitive
@@ -338,7 +338,7 @@ describe("a step's own timeout", () => {
     const key = `summary-${unique()}`;
     await publishCatalogContract(env, admin, { key, kind: "model" });
     const { workflow } = await published(by, {
-      permissions: { ai: { contract: key } },
+      bindings: { model: { contract: key } },
       steps: [greetStep("greet", "2 seconds")],
       status: "greet.line",
     });

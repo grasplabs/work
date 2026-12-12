@@ -7,7 +7,7 @@ import { frozenData } from "./workflow-data.ts";
 import { WorkflowError } from "./workflow-error.ts";
 import type { CaughtError, Read } from "./workflow-steps.ts";
 
-// What only the code generated from a grasp-workflow/2 document calls
+// What only the code generated from a workflow/1 document calls
 // (@grasp-os/workflow-schema's generate.ts), from `@grasp-os/sdk/workflow`:
 // no workflow is written against them.
 

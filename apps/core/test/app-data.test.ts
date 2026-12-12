@@ -40,7 +40,6 @@ const idp = mockIdp();
 
 const files: TestApp = testApp(
   {
-    name: "Notes",
     tables: {
       notes: {
         fields: {

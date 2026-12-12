@@ -289,7 +289,7 @@ describe("Grasp's staff as admins", () => {
         ],
         {
           status: { $expr: '"done"' },
-          permissions: { decisions: { check: { contract: approvalContract } } },
+          bindings: { decisions: { check: { contract: approvalContract } } },
         }
       )
     );

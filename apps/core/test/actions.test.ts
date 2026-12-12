@@ -3,7 +3,7 @@ import {
   defineApp,
   defineSchema,
   defineTable,
-  permission,
+  binding,
   v,
 } from "@grasp-os/runtime/app";
 import {
@@ -75,7 +75,7 @@ const schema = defineSchema({
   }),
 });
 
-const mail = permission.connection("mail", {
+const mail = binding.connector("mail", {
   contract: "microsoft-365.users@1",
   actions: ["sendMail"],
 });
@@ -89,25 +89,21 @@ const mailTo = (to: string) => ({
     toRecipients: [{ emailAddress: { address: to } }],
   },
 });
-const ai = permission.ai({ maxOutputTokens: 200 });
-const brain = permission.brain({ operations: ["recall"] });
-// The platform's functions, which serve only the paths they declare.
-const grasp = permission.grasp();
+const ai = binding.model({ maxOutputTokens: 200 });
+const brain = binding.brain({ operations: ["recall"] });
 
 /** A workflow the App declares, which no function here starts. */
-const followUp = permission.workflow("followUp", {
+const followUp = binding.workflow("followUp", {
   args: v.object({ who: v.string() }),
   returns: v.object({ status: v.string() }),
 });
 
 /** The App's config: its permissions, which every function may use. */
 const config = defineApp({
-  name: "Notes",
-  permissions: {
-    connections: [mail],
-    ai,
+  bindings: {
+    connectors: [mail],
+    model: ai,
     brain,
-    grasp,
     workflows: [followUp],
   },
 });
@@ -781,7 +777,7 @@ describe("the one admission", () => {
     };
     let provided = 0;
     const resources = bindingsOf({
-      ai: bound("ai", null, async () => {
+      ai: bound("model", null, async () => {
         provided += 1;
         return await Promise.resolve({ summary: "short" });
       }),
@@ -1091,7 +1087,7 @@ const mailBinding = (
 ) =>
   bindingsOf({
     mail: bound(
-      "connections",
+      "connectors",
       "microsoft-365.users@1",
       async (_method, args, context) => await answer(args, context)
     ),
@@ -1200,11 +1196,11 @@ describe("resources", () => {
       none: await send(),
       otherContract: await send(
         bindingsOf({
-          mail: bound("connections", "microsoft-365.users@2", messageSent),
+          mail: bound("connectors", "microsoft-365.users@2", messageSent),
         })
       ),
       otherKind: await send(
-        bindingsOf({ mail: bound("ai", null, messageSent) })
+        bindingsOf({ mail: bound("model", null, messageSent) })
       ),
     }).toStrictEqual({
       none: "permission.unavailable",
@@ -1288,12 +1284,6 @@ describe("resources", () => {
         async (channel) =>
           await channel.permission("followUp", "call", ["send", {}])
       ),
-      // A platform function the declaration doesn't serve, past the
-      // client, which has no member for it.
-      undeclaredFunction: await attempt(
-        async (channel) =>
-          await channel.permission("grasp", "call", ["statistics.write", {}])
-      ),
       reached,
     }).toStrictEqual({
       skills: {
@@ -1306,7 +1296,6 @@ describe("resources", () => {
       undeclaredAction: "permission.not_allowed",
       undeclaredAlias: "permission.not_allowed",
       workflowAsResource: "permission.not_allowed",
-      undeclaredFunction: "permission.not_allowed",
       reached: false,
     });
   });
@@ -1366,7 +1355,7 @@ describe("resources", () => {
         { text: "long" },
         {
           resources: bindingsOf({
-            ai: bound("ai", null, async () => await Promise.resolve(answer)),
+            ai: bound("model", null, async () => await Promise.resolve(answer)),
           }),
         }
       );
@@ -1423,7 +1412,7 @@ const cancellable = () => {
 describe("what an action's invocation keeps", () => {
   /** Mail refused for a busy model budget, before anything was sent. */
   const busy = bindingsOf({
-    mail: bound("connections", "microsoft-365.users@1", async () => {
+    mail: bound("connectors", "microsoft-365.users@1", async () => {
       await Promise.resolve();
       throw functionErrors.create("permission.budget_busy");
     }),
@@ -1491,7 +1480,7 @@ describe("what an action's invocation keeps", () => {
 const rateLimited = () => {
   const reached = { requests: 0 };
   const resources = bindingsOf({
-    ai: bound("ai", null, async () => {
+    ai: bound("model", null, async () => {
       reached.requests += 1;
       await Promise.resolve();
       throw functionErrors.create("permission.rate_limited", {
@@ -1665,14 +1654,10 @@ describe("cancelling a streaming action", () => {
     const fixture = await notes();
     const { sink, signal, cancel } = cancellable();
     let sent = 0;
-    const mailBound = bound(
-      "connections",
-      "microsoft-365.users@1",
-      async () => {
-        sent += 1;
-        return await Promise.resolve({});
-      }
-    );
+    const mailBound = bound("connectors", "microsoft-365.users@1", async () => {
+      sent += 1;
+      return await Promise.resolve({});
+    });
     // Resolving the binding is the last step before the request is sent.
     const resources: ResourceBindings = async (declaration, byDefault) => {
       cancel();
@@ -1696,7 +1681,7 @@ describe("cancelling a streaming action", () => {
     const { sink, signal, cancel } = cancellable();
     let sent = 0;
     const resources = bindingsOf({
-      mail: bound("connections", "microsoft-365.users@1", async () => {
+      mail: bound("connectors", "microsoft-365.users@1", async () => {
         sent += 1;
         cancel();
         await scheduler.wait(50);
@@ -1721,7 +1706,7 @@ describe("cancelling a streaming action", () => {
     const { sink, signal, cancel } = cancellable();
     let sent = 0;
     const resources = bindingsOf({
-      mail: bound("connections", "microsoft-365.users@1", async () => {
+      mail: bound("connectors", "microsoft-365.users@1", async () => {
         sent += 1;
         cancel();
         await scheduler.wait(100);
@@ -1747,7 +1732,7 @@ describe("cancelling a streaming action", () => {
     const { sink, signal, cancel } = cancellable();
     let settled = false;
     const resources = bindingsOf({
-      mail: bound("connections", "microsoft-365.users@1", async () => {
+      mail: bound("connectors", "microsoft-365.users@1", async () => {
         cancel();
         await scheduler.wait(300);
         settled = true;
@@ -1802,7 +1787,7 @@ describe("cancelling a streaming action", () => {
     const fixture = await notes();
     let settled = false;
     const resources = bindingsOf({
-      mail: bound("connections", "microsoft-365.users@1", async () => {
+      mail: bound("connectors", "microsoft-365.users@1", async () => {
         await scheduler.wait(800);
         settled = true;
         return {};
@@ -1827,7 +1812,7 @@ describe("cancelling a streaming action", () => {
     const { sink, signal, cancel } = cancellable();
     let settled = false;
     const resources = bindingsOf({
-      mail: bound("connections", "microsoft-365.users@1", async () => {
+      mail: bound("connectors", "microsoft-365.users@1", async () => {
         cancel();
         await scheduler.wait(5000);
         settled = true;
@@ -1897,7 +1882,7 @@ describe("one call's budget", () => {
   it("bounds the resource requests one call makes", async () => {
     const fixture = await notes();
     const resources = bindingsOf({
-      mail: bound("connections", "microsoft-365.users@1", messageSent),
+      mail: bound("connectors", "microsoft-365.users@1", messageSent),
     });
     const send = async (requests: number) =>
       codeOf(
@@ -1928,7 +1913,7 @@ const keySent = async (fixture: Fixture, path: string): Promise<string> => {
       idempotencyKey: "same",
       resources: bindingsOf({
         mail: bound(
-          "connections",
+          "connectors",
           "microsoft-365.users@1",
           async (_method, _args, context) => {
             seen.push(context.idempotencyKey);
@@ -2112,7 +2097,7 @@ describe("failures across the host's boundary", () => {
           {
             resources: bindingsOf({
               mail: bound(
-                "connections",
+                "connectors",
                 "microsoft-365.users@1",
                 async () => await Promise.reject(failure)
               ),
@@ -2321,7 +2306,7 @@ describe("evidence of a refused use", () => {
   it("is kept once per call, for the first use refused, before App code hears of it, naming only what the manifest has", async () => {
     const fixture = await notes();
     const resources = bindingsOf({
-      mail: bound("connections", "microsoft-365.users@1", messageSent),
+      mail: bound("connectors", "microsoft-365.users@1", messageSent),
     });
     /** What a call of sendMail kept, its code asking `asks` and swallowing each refusal. */
     const kept = async (
@@ -2378,18 +2363,11 @@ describe("evidence of a refused use", () => {
       async (channel) =>
         await channel.permission("mail", "call", ["delete", {}])
     );
-    // The platform's functions, asked for one they don't serve: declared,
-    // so refused as the request, never as a missing alias.
-    const platform = await kept(
-      async (channel) =>
-        await channel.permission("grasp", "call", ["statistics.write", {}])
-    );
     expect({
       loop,
       noFunction: noFunction.heard,
       workflow: workflow.heard,
       request: request.heard,
-      platform: platform.heard,
     }).toStrictEqual({
       loop: {
         result: "ok",
@@ -2424,14 +2402,6 @@ describe("evidence of a refused use", () => {
         {
           function: "actions.sendMail",
           use: { kind: "permission", name: "mail" },
-          reason: "request_not_allowed",
-          errorCode: "permission.not_allowed",
-        },
-      ],
-      platform: [
-        {
-          function: "actions.sendMail",
-          use: { kind: "permission", name: "grasp" },
           reason: "request_not_allowed",
           errorCode: "permission.not_allowed",
         },
@@ -2489,7 +2459,7 @@ describe("evidence of a refused use", () => {
       {
         within: 20_000,
         resources: bindingsOf({
-          mail: bound("connections", "microsoft-365.users@1", messageSent),
+          mail: bound("connectors", "microsoft-365.users@1", messageSent),
         }),
         refusedUse: async () => {
           await Promise.withResolvers<null>().promise;
@@ -2599,7 +2569,6 @@ describe("evidence of a refused use", () => {
     const fixture = await appWith(
       testApp(
         {
-          name: "Vault",
           tables: {
             vault: {
               fields: { secret: "v.string()" },
@@ -2692,7 +2661,6 @@ export const stamp = mutation({
     const fixture = await appWith(
       testApp(
         {
-          name: "Desk",
           tables: {
             // Its builders' alone: a member is refused by the store, as
             // the host lets every function reach it.
@@ -2934,7 +2902,6 @@ export const both = action({
     const fixture = await appWith(
       testApp(
         {
-          name: "Notes",
           tables: {
             notes: {
               fields: { title: "v.string()" },

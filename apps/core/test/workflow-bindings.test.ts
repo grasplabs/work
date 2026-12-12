@@ -152,17 +152,17 @@ const nullValue = {
 const modelKey = () => `summary-${unique()}`;
 
 /**
- * A grasp-workflow/2 document running `steps` through `permissions`, with
+ * A workflow/1 document running `steps` through `permissions`, with
  * `params`, on input `{ who }`, ending with `{ status }`.
  */
 const documentOf = ({
   steps = [],
-  permissions = {},
+  bindings = {},
   params = {},
   status = "done",
 }: {
   steps?: unknown[];
-  permissions?: Record<string, unknown>;
+  bindings?: Record<string, unknown>;
   params?: Record<string, unknown>;
   status?: string;
 }): string =>
@@ -172,7 +172,7 @@ const documentOf = ({
     returns: objectSchema({ status: { kind: "string" } }),
     result: { status },
     params,
-    permissions,
+    bindings,
     steps: steps.length > 0 ? steps : [idleStep],
   });
 
@@ -232,8 +232,8 @@ const definitionOf = ({
                   },
           }),
     },
-    permissions: {
-      ...(model === undefined ? {} : { ai: { contract: model } }),
+    bindings: {
+      ...(model === undefined ? {} : { model: { contract: model } }),
       ...(events === undefined
         ? {}
         : { events: { jobEvents: { contract: events } } }),
@@ -359,7 +359,7 @@ const appOf = async (owner: Person): Promise<string> => {
       "INSERT INTO apps (id, name, description, owner_id, created_at) VALUES (?, 'App', '', ?, ?)"
     ).bind(app, owner.userId, Date.now()),
     env.DB.prepare(
-      "INSERT INTO app_versions (app_id, version, tree, files, author_id, created_at) VALUES (?, 1, 'tree', 0, ?, ?)"
+      "INSERT INTO app_versions (app_id, version, tree, definition, definition_hash, files, author_id, created_at) VALUES (?, 1, 'tree', '{}', 'hash', 0, ?, ?)"
     ).bind(app, owner.userId, Date.now()),
   ]);
   return app;
@@ -799,7 +799,7 @@ describe("approving a workflow's binding", () => {
       ada,
       workflow.id,
       documentOf({
-        permissions: { connections: { mail: { contract: key } } },
+        bindings: { connectors: { mail: { contract: key } } },
         steps: [
           {
             id: "send",
@@ -1197,7 +1197,7 @@ describe("bindings waiting on an admin", () => {
       ada,
       workflow.id,
       documentOf({
-        permissions: { connections: { mail: { contract: mailKey } } },
+        bindings: { connectors: { mail: { contract: mailKey } } },
         steps: [
           {
             id: "send",
@@ -1921,7 +1921,7 @@ describe("what a start freezes", () => {
       ada,
       workflow.id,
       documentOf({
-        permissions: {
+        bindings: {
           events: Object.fromEntries(
             aliases.map((alias) => [alias, { contract: key }])
           ),
@@ -2682,8 +2682,8 @@ describe("an App's data policy through workflows", () => {
         {
           subject: { type: "app", appId: appIdSchema.parse(live) },
           object: { type: "platform" },
-          actions: ["statistics"],
-          binding: `STATISTICS_${unique().toUpperCase()}`,
+          actions: ["brain"],
+          binding: `BRAIN_${unique().toUpperCase()}`,
         },
       ],
       trigger: [
@@ -2995,8 +2995,8 @@ describe("an App's data policy through workflows", () => {
     await granted(ada, admin, {
       subject: { type: "app", appId: appIdSchema.parse(reader) },
       object: { type: "platform" },
-      actions: ["statistics"],
-      binding: `STATISTICS_${unique().toUpperCase()}`,
+      actions: ["brain"],
+      binding: `BRAIN_${unique().toUpperCase()}`,
     });
 
     await expect(

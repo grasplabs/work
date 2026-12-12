@@ -1,6 +1,7 @@
 import type { IndexRead } from "@grasp-os/compiler";
 import {
   canonicalDefinition,
+  definedDeclarations,
   definitionManifest,
   definitionSources,
   generatedFiles,
@@ -223,8 +224,8 @@ export const functionIdsOf = (
 ): ReadonlyMap<string, string> => {
   const exported = new Set(exportedFunctionPaths(app));
   return new Map(
-    (definition.functions ?? []).flatMap(({ id, name }) =>
-      exported.has(name) ? [[id, name] as const] : []
+    definition.functions.flatMap(({ id, path }) =>
+      exported.has(path) ? [[id, path] as const] : []
     )
   );
 };
@@ -534,10 +535,6 @@ const modelTableOf = (table: DefinedTable): DataModelTable => {
   };
 };
 
-/** A permission's alias or kind: text, as every declaration's is. */
-const textOf = (value: unknown): string =>
-  typeof value === "string" ? value : "";
-
 /**
  * `definition`'s data model, as the workspace's Data view shows it: from
  * its one form (`canonicalDefinition`), so each field's code reads as the
@@ -547,9 +544,9 @@ export const dataModelOf = (declared: AppDefinition): DataModel => {
   const definition = canonicalDefinition(declared);
   return {
     tables: definition.tables.map(modelTableOf),
-    permissions: definition.permissions.map((permission) => ({
-      alias: textOf(permission.alias),
-      kind: textOf(permission["~permission"]),
+    bindings: definedDeclarations(definition).map((binding) => ({
+      alias: binding.alias,
+      kind: binding["~binding"],
     })),
   };
 };
@@ -647,7 +644,7 @@ export const definitionOperationSchema: z.ZodType<DraftOperation> =
       fields: z.array(text).min(1),
       search: z.boolean().optional(),
     }),
-    z.strictObject({ op: z.literal("addPermission"), permission: text }),
+    z.strictObject({ op: z.literal("addBinding"), binding: text }),
     z.strictObject({ op: z.literal("removeTable"), table: text }),
     z.strictObject({
       op: z.literal("removeField"),
@@ -660,7 +657,7 @@ export const definitionOperationSchema: z.ZodType<DraftOperation> =
       name: text.optional(),
       search: z.boolean().optional(),
     }),
-    z.strictObject({ op: z.literal("removePermission"), alias: text }),
+    z.strictObject({ op: z.literal("removeBinding"), alias: text }),
     z.strictObject({
       op: z.literal("bindWorkflow"),
       alias: text,
@@ -677,8 +674,8 @@ export const definitionOperationSchema: z.ZodType<DraftOperation> =
     }),
     z.strictObject({
       op: z.literal("renameFunction"),
-      function: text,
-      name: text,
+      from: text,
+      to: text,
     }),
   ]);
 
@@ -706,23 +703,26 @@ export const personDefinitionOperationsSchema = z.union([
 const setDefinitionOp = z.object({ op: z.literal("setDefinition") });
 
 /**
- * A permission declared as `permission.<kind>(…)`, and its alias where
- * the declaration starts with it quoted.
+ * A binding declared as `binding.<kind>(…)`, and its alias where the
+ * declaration starts with it quoted.
  */
-const declaredPermission =
-  /^\s*permission\.(?<kind>ai|brain|connection|files|grasp|links|workflow)\s*\(\s*(?:["'`](?<alias>[\w-]{1,64})["'`])?/u;
+const declaredBinding =
+  /^\s*binding\.(?<kind>model|brain|connector|files|links|workflow)\s*\(\s*(?:["'`](?<alias>[\w-]{1,64})["'`])?/u;
 
 /**
- * What an audit names of the permission an `addPermission` declares: its
- * quoted alias, else its kind (`people` for reading people); never any
- * of its code.
+ * What an audit names of the binding an `addBinding` declares: its
+ * quoted alias, else its kind's fixed alias (`ai` for the model, `people`
+ * for reading people); never any of its code.
  */
-const permissionNamed = (permission: string): string | null => {
-  if (permission.trim() === "people") {
+const bindingNamed = (binding: string): string | null => {
+  if (binding.trim() === "people") {
     return "people";
   }
-  const groups = declaredPermission.exec(permission)?.groups;
-  return groups?.alias ?? groups?.kind ?? null;
+  const groups = declaredBinding.exec(binding)?.groups;
+  if (groups?.alias !== undefined) {
+    return groups.alias;
+  }
+  return groups?.kind === "model" ? "ai" : (groups?.kind ?? null);
 };
 
 /**
@@ -744,9 +744,9 @@ const singleDetail = (operation: unknown): Record<string, string | null> => {
     table = data.name;
   }
   let alias: string | null = null;
-  if (data.op === "addPermission") {
-    alias = permissionNamed(data.permission);
-  } else if (data.op === "removePermission" || data.op === "bindWorkflow") {
+  if (data.op === "addBinding") {
+    alias = bindingNamed(data.binding);
+  } else if (data.op === "removeBinding" || data.op === "bindWorkflow") {
     alias = data.alias.slice(0, 64);
   }
   const bound: Record<string, string> =

@@ -1,11 +1,11 @@
-import { canonicalText, isPlainObject } from "@grasp-os/shared/json";
+import { isPlainObject } from "@grasp-os/shared/json";
 
 import { readDescriptor } from "../common/value-read.ts";
 import { schemaOf } from "../common/value-schema.ts";
-import { refuse } from "./permission-checks.ts";
-import { peopleDeclaration, permissionAliases } from "./permission-types.ts";
-import type { AnyPermission, AppPermission } from "./permission-types.ts";
-import { permission } from "./permission.ts";
+import { refuse } from "./binding-checks.ts";
+import { peopleDeclaration, bindingAliases } from "./binding-types.ts";
+import type { AnyBinding, AppBinding } from "./binding-types.ts";
+import { binding } from "./binding.ts";
 
 /** `descriptor`, data a manifest holds, as the schema it describes. */
 const schemaFrom = (descriptor: unknown) =>
@@ -22,72 +22,60 @@ const mappedEntries = (
       )
     : record;
 
-/** Refuses `alias` for a permission whose alias is `fixed`. */
+/** Refuses `alias` for a binding whose alias is `fixed`. */
 const fixedAlias = (alias: unknown, fixed: string): void => {
   if (alias !== fixed) {
-    refuse(`A permission of this kind is always \`${fixed}\`.`);
+    refuse(`A binding of this kind is always \`${fixed}\`.`);
   }
 };
 
 /**
  * The declaration `data` describes, as a manifest holds it, declared
- * again through `permission`: it passes exactly the checks a declaration
+ * again through `binding`: it passes exactly the checks a declaration
  * in code does, and anything else (an unknown kind or key, a value out of
- * bounds) throws `PermissionDefinitionError` or `ValueDefinitionError`.
+ * bounds) throws `BindingDefinitionError` or `ValueDefinitionError`.
  * Only the host reads declarations back (host.ts).
  */
-export const readPermissionDeclaration = (data: unknown): AppPermission => {
+export const readBindingDeclaration = (data: unknown): AppBinding => {
   if (!isPlainObject(data)) {
-    return refuse("A permission declaration is an object.");
+    return refuse("A binding declaration is an object.");
   }
-  const { "~permission": kind, alias, ...config } = data;
+  const { "~binding": kind, alias, ...config } = data;
   if (typeof alias !== "string") {
-    return refuse("A permission declaration has an alias.");
+    return refuse("A binding declaration has an alias.");
   }
-  // Each constructor refuses keys its kind hasn't; `~permission` and the
+  // Each constructor refuses keys its kind hasn't; `~binding` and the
   // alias are read here, the rest is its config.
   // SAFETY: each constructor checks its config at run time.
   // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- see SAFETY
   const loose = config as never;
   if (
-    kind === "ai" ||
+    kind === "model" ||
     kind === "brain" ||
     kind === "files" ||
     kind === "links"
   ) {
-    fixedAlias(alias, permissionAliases[kind]);
+    fixedAlias(alias, bindingAliases[kind]);
     const constructors = {
-      ai: permission.ai,
-      brain: permission.brain,
-      files: permission.files,
-      links: permission.links,
+      model: binding.model,
+      brain: binding.brain,
+      files: binding.files,
+      links: binding.links,
     } as const;
     // SAFETY: each constructor checks its config at run time, as above.
     // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- see SAFETY
-    const construct = constructors[kind] as (config: never) => AnyPermission;
+    const construct = constructors[kind] as (config: never) => AnyBinding;
     return construct(loose);
   }
-  if (kind === "connections") {
-    return permission.connection(alias, loose);
+  if (kind === "connectors") {
+    return binding.connector(alias, loose);
   }
   if (kind === "people") {
-    fixedAlias(alias, permissionAliases.people);
+    fixedAlias(alias, bindingAliases.people);
     if (Object.keys(config).length > 0) {
       return refuse("`people` declares nothing but itself.");
     }
     return peopleDeclaration;
-  }
-  if (kind === "grasp") {
-    // The platform's own, exactly: a manifest whose `grasp` declares
-    // anything else is no declaration `permission.grasp` makes.
-    fixedAlias(alias, permissionAliases.grasp);
-    const grasp = permission.grasp();
-    if (
-      canonicalText(config) !== canonicalText({ functions: grasp.functions })
-    ) {
-      return refuse("`grasp` declares exactly the platform's own functions.");
-    }
-    return grasp;
   }
   if (kind === "workflows") {
     const { args, returns, events, decisions, ...rest } = config;
@@ -113,7 +101,7 @@ export const readPermissionDeclaration = (data: unknown): AppPermission => {
           : decision
       ),
     } as never;
-    return permission.workflow(alias, workflowConfig);
+    return binding.workflow(alias, workflowConfig);
   }
-  return refuse("A permission declaration's kind isn't one this SDK knows.");
+  return refuse("A binding declaration's kind isn't one this SDK knows.");
 };

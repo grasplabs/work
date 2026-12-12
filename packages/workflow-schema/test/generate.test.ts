@@ -261,9 +261,9 @@ describe("generating a workflow", () => {
     );
     const { source, tasks } = generated({
       ...document,
-      permissions: {
-        ...document.permissions,
-        ...withEventWaits().permissions,
+      bindings: {
+        ...document.bindings,
+        ...withEventWaits().bindings,
       },
     });
     const steps = ctxCallSteps(source);
@@ -300,9 +300,9 @@ describe("generating a workflow", () => {
     );
   });
 
-  it("declares exactly the permissions its steps use, by alias, with their actions and types", () => {
+  it("declares exactly the bindings its steps use, by alias, with their actions and types", () => {
     expect(generated(withDecisions(decision())).source).toContain(
-      'permissions: { ai: true, connections: { mail: { send: "mail.send" } }, decisions: ["approvers"] },'
+      'bindings: { model: true, connectors: { mail: { send: "mail.send" } }, decisions: ["approvers"] },'
     );
     expect(generated(withEventWaits(eventWait())).source).toContain(
       'events: { replies: ["grasp.reply.received"] }'
@@ -316,10 +316,10 @@ describe("generating a workflow", () => {
           connection: "crm",
           action: "notes.add",
         }),
-        permissions: {
-          ...everyStep().permissions,
-          connections: {
-            ...everyStep().permissions.connections,
+        bindings: {
+          ...everyStep().bindings,
+          connectors: {
+            ...everyStep().bindings.connectors,
             crm: { contract: "acme.crm@1" },
           },
         },
@@ -338,10 +338,10 @@ describe("generating a workflow", () => {
           connection: "gmail",
           action: "gmail.users.messages.list",
         }),
-        permissions: {
-          ...everyStep().permissions,
-          connections: {
-            ...everyStep().permissions.connections,
+        bindings: {
+          ...everyStep().bindings,
+          connectors: {
+            ...everyStep().bindings.connectors,
             gmail: { contract: "google-workspace.gmail.users.messages@1" },
           },
         },
@@ -360,10 +360,10 @@ describe("generating a workflow", () => {
           connection: "excel",
           action: "drives.items.workbook.tables.rows.itemAt.range.update",
         }),
-        permissions: {
-          ...everyStep().permissions,
-          connections: {
-            ...everyStep().permissions.connections,
+        bindings: {
+          ...everyStep().bindings,
+          connectors: {
+            ...everyStep().bindings.connectors,
             excel: {
               contract:
                 "microsoft-365.drives.items.workbook.tables.rows.itemAt.range@1",
@@ -445,7 +445,7 @@ describe("generating a workflow", () => {
     expect(workflow).toStrictEqual({ output: true });
   });
 
-  it("seals an event wait's permission, types and timeout, its match recorded in an enter step", () => {
+  it("seals an event wait's binding, types and timeout, its match recorded in an enter step", () => {
     const plain = generated(withEventWaits(eventWait()));
     expect(plain.tasks.find(({ id }) => id === "reply")).toMatchObject({
       kind: "listen",
@@ -640,12 +640,12 @@ describe("generating a workflow", () => {
 
   it("generates the same module from the same document, whatever its titles say", () => {
     const document = withLoops(decision());
-    const { permissions } = withDecisions();
-    const first = generated({ ...document, permissions });
-    const again = generated({ ...document, permissions });
+    const { bindings } = withDecisions();
+    const first = generated({ ...document, bindings });
+    const again = generated({ ...document, bindings });
     const renamed = generated({
       ...document,
-      permissions,
+      bindings,
       steps: retitled(document.steps),
     });
     expect(again).toStrictEqual(first);

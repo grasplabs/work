@@ -235,7 +235,7 @@ const definitionOf = (mail: string, guarded = false): string =>
     }),
     returns: objectSchema({ status: { kind: "string" } }),
     result: { status: guarded ? "caught" : { $expr: "read.content" } },
-    permissions: { connections: { mail: { contract: mail } } },
+    bindings: { connectors: { mail: { contract: mail } } },
     steps: guarded
       ? [
           {
@@ -396,7 +396,7 @@ const boardsDefinitionOf = (boards: string): string =>
     args: objectSchema({ board: { kind: "string" } }),
     returns: objectSchema({ next: { kind: "string" } }),
     result: { next: { $expr: "list.next" } },
-    permissions: { connections: { boards: { contract: boards } } },
+    bindings: { connectors: { boards: { contract: boards } } },
     steps: [
       {
         id: "list",

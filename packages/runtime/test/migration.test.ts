@@ -51,7 +51,7 @@ const deriveCategory = defineMigration({
 /** Notes registered with `migrations`, and no server functions. */
 const notes = (migrations: readonly unknown[]): unknown =>
   registerApp({
-    config: defineApp({ name: "Notes" }),
+    config: defineApp({}),
     schema,
     modules: {},
     migrations,

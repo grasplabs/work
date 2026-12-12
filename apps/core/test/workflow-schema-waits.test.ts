@@ -89,7 +89,7 @@ const eventWorkflow = async ({ browser = false } = {}) => {
     JSON.stringify({
       $schema: workflowSchemaUrl,
       args: objectOf({ who: { kind: "string" } }),
-      permissions: { events: { replies: { contract } } },
+      bindings: { events: { replies: { contract } } },
       steps: [
         { id: "linger", type: "wait", for: "1 hour" },
         {
@@ -306,8 +306,8 @@ const replyingWorkflow = async () => {
     JSON.stringify({
       $schema: workflowSchemaUrl,
       args: objectOf({ who: { kind: "string" } }),
-      permissions: {
-        connections: { mail: { contract: mailKey } },
+      bindings: {
+        connectors: { mail: { contract: mailKey } },
         events: { replies: { contract: reply.contract.key } },
       },
       steps: [
@@ -414,7 +414,7 @@ const readState = {
   },
 };
 
-describe("a grasp-workflow/2 event wait's generated code on the run host", () => {
+describe("a workflow/1 event wait's generated code on the run host", () => {
   let listening: Listening;
 
   beforeAll(async () => {
@@ -441,7 +441,7 @@ describe("a grasp-workflow/2 event wait's generated code on the run host", () =>
         workflow.id,
         JSON.stringify({
           $schema: workflowSchemaUrl,
-          permissions: { events: { replies: { contract } } },
+          bindings: { events: { replies: { contract } } },
           steps: [
             {
               id: "reply",
@@ -809,7 +809,7 @@ describe("a grasp-workflow/2 event wait's generated code on the run host", () =>
 // binding `replies`, which its mail gives as its Reply-To, sealed as any
 // argument the isolate fills in, and the wait on `replies` after it,
 // which takes the reply.
-describe("a grasp-workflow/2 run's inbox on the run host", () => {
+describe("a workflow/1 run's inbox on the run host", () => {
   afterAll(endLiveResourceRuns);
 
   it("mails its reply address as the Reply-To, and its wait on that binding takes the reply", async () => {
@@ -853,7 +853,7 @@ describe("a grasp-workflow/2 run's inbox on the run host", () => {
         },
       },
       {
-        connections: { mail: { contract: "composio.mail@1" } },
+        connectors: { mail: { contract: "composio.mail@1" } },
         events: { replies: { contract: "grasp/email-reply" } },
       }
     );
@@ -932,7 +932,7 @@ const version = async (schema: Record<string, unknown>, value: unknown) =>
       schema: objectOf({ read: { kind: "string" } }),
       value: { read: { $expr: "typeof state.count" } },
     },
-    declared.permissions,
+    declared.bindings,
     { count: schema }
   );
 
@@ -941,7 +941,7 @@ const version = async (schema: Record<string, unknown>, value: unknown) =>
 // succeeded, and read by the workflow's next run as `state.<key>`, the
 // snapshot its start froze. Each test has a workflow of its own, so its
 // state starts empty.
-describe("a grasp-workflow/2 workflow's state on the run host", () => {
+describe("a workflow/1 workflow's state on the run host", () => {
   // Its workflows bind a model, as every sealed workflow does: approved
   // only once the organization has one, whichever tests ran before.
   beforeAll(async () => {
@@ -1167,7 +1167,7 @@ describe("a grasp-workflow/2 workflow's state on the run host", () => {
         schema: objectOf({ last: { kind: "string" } }),
         value: { last: { $expr: 'state.last ?? "none"' } },
       },
-      declared.permissions,
+      declared.bindings,
       declared.state,
       rowsOf({ kind: "string" })
     );

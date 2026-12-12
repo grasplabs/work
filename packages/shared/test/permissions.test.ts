@@ -55,7 +55,11 @@ describe("permission requests", () => {
     const workflow = { type: "workflow", workflowId: "w" };
     // A workflow is a resource of its own, never named through an App.
     const appsWorkflow = { type: "workflow", appId: "a", workflowId: "w" };
-    expect(isValid({ object: platform, actions: ["statistics"] })).toBeTruthy();
+    // The platform's statistics are gone with the `grasp` binding (D6).
+    expect([
+      isValid({ object: platform, actions: ["brain"] }),
+      isValid({ object: platform, actions: ["statistics"] }),
+    ]).toStrictEqual([true, false]);
     expect(isValid({ object: workflow, actions: ["start"] })).toBeTruthy();
     expect(isValid({ object: platform, actions: ["delete"] })).toBeFalsy();
     expect(isValid({ object: workflow, actions: ["write"] })).toBeFalsy();
@@ -96,7 +100,7 @@ describe("permissions a blueprint declares", () => {
   // names the same thing for whoever creates from it.
   it("are only what the platform offers, for the company, never a collection", () => {
     expect({
-      platform: declared({ type: "platform" }, ["statistics"]),
+      platform: declared({ type: "platform" }, ["brain"]),
       teams: declared({ type: "platform", teams: ["t"] }, ["brain"]),
       collection: declared({ type: "collection", collectionId: "c" }, ["read"]),
     }).toStrictEqual({ platform: true, teams: false, collection: false });

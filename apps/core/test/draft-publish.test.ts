@@ -210,7 +210,6 @@ const until = async (query: string, app: AppId): Promise<void> => {
 const notesWithTests = (suite: string): TestApp =>
   testApp(
     {
-      name: "Notes",
       tables: {
         notes: {
           fields: { title: "v.string().min(1).max(200)" },
@@ -327,7 +326,7 @@ describe("publishing an App's draft", { timeout: 180_000 }, () => {
     const builder = await signedInApi(idp, "builder");
     const app = await appOf(builder);
     const notes = testApp(
-      { name: "Desk", tables: { notes: { fields: { title: "v.string()" } } } },
+      { tables: { notes: { fields: { title: "v.string()" } } } },
       deskSaying("Approve")
     );
     await publishing(builder, app, notes);

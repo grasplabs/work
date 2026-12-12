@@ -1,5 +1,5 @@
 import type { AppDefinition } from "@grasp-os/runtime/definition";
-import { declaredPermission, descriptorFromText } from "@grasp-os/runtime/host";
+import { declaredBinding, descriptorFromText } from "@grasp-os/runtime/host";
 import type {
   AppManifest,
   BoundWorkflowDecision,
@@ -30,7 +30,7 @@ import type { ResolvedCatalogContract } from "./workflow-catalog.ts";
 // pages start, at the workflow's live version, and whose runs they read,
 // each at the version it is of. The events, listen
 // tasks and decisions the App's references name are the App's own
-// declaration (`permission.workflow`), never resolved from the binding.
+// declaration (`binding.workflow`), never resolved from the binding.
 //
 // What a version has of them (`versionEventContract`) is read for binding
 // it: each decision binding read from the catalog contract the version
@@ -270,22 +270,32 @@ export const versionEventContract = async (
 };
 
 /**
+ * Each workflow `definition` binds, by alias in order: the ID its
+ * workflow binding records (`bindings.workflows.<alias>.workflow`, written
+ * by the draft's `bindWorkflow`). None for an alias that binds nothing.
+ */
+export const boundWorkflowsOf = (
+  definition: AppDefinition
+): WorkflowBindingExtras[] =>
+  Object.entries(definition.bindings.workflows ?? {})
+    .toSorted(([a], [b]) => (a < b ? -1 : 1))
+    .flatMap(([alias, { workflow }]) =>
+      workflow === undefined ? [] : [{ alias, workflowId: workflow }]
+    );
+
+/**
  * The workflow each workflow `manifest` declares is bound to once the
  * version whose definition is `definition` is current, by alias, for its
- * seal: what the definition records (`workflowBindings`, written by the
- * draft's `bindWorkflow`). A declared alias it binds nothing under, and a
- * binding the App's code doesn't declare, resolve to nothing. A claim
- * until the version is made current, which checks each again
- * (app-workflow-bindings.ts, `versionBindingChanges`).
+ * seal: what the definition records (`boundWorkflowsOf`). A declared
+ * alias it binds nothing under, and a binding the App's code doesn't
+ * declare, resolve to nothing. A claim until the version is made current,
+ * which checks each again (app-workflow-bindings.ts,
+ * `versionBindingChanges`).
  */
 export const sealedWorkflowBindings = (
   manifest: AppManifest,
   definition: AppDefinition
 ): WorkflowBindingExtras[] =>
-  (definition.workflowBindings ?? [])
-    .filter(
-      ({ alias }) =>
-        declaredPermission(manifest, alias, "workflows") !== undefined
-    )
-    .toSorted((a, b) => (a.alias < b.alias ? -1 : 1))
-    .map(({ alias, workflowId }) => ({ alias, workflowId }));
+  boundWorkflowsOf(definition).filter(
+    ({ alias }) => declaredBinding(manifest, alias, "workflows") !== undefined
+  );

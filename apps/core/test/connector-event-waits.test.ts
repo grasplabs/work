@@ -293,7 +293,7 @@ const mailWorkflow = async (
     JSON.stringify({
       $schema: workflowSchemaUrl,
       args: objectSchema({ conversation: { kind: "string" } }),
-      permissions: { events: { mail: { contract } } },
+      bindings: { events: { mail: { contract } } },
       steps: [
         ...(lingers ? [{ id: "linger", type: "wait", for: "1 hour" }] : []),
         {
@@ -1884,7 +1884,7 @@ describe("a personal connection's consent", () => {
       JSON.stringify({
         $schema: workflowSchemaUrl,
         args: objectSchema({ conversation: { kind: "string" } }),
-        ...(bound ? { permissions: { events: { mail: { contract } } } } : {}),
+        ...(bound ? { bindings: { events: { mail: { contract } } } } : {}),
         steps: [{ id: "linger", type: "wait", for: "1 hour" }],
       });
     await publishDefinition(env, admin, workflow.id, definition(false));
@@ -2188,7 +2188,7 @@ const approving = async (
     workflow.id,
     JSON.stringify({
       $schema: workflowSchemaUrl,
-      permissions: { events: { mail: { contract: taking } } },
+      bindings: { events: { mail: { contract: taking } } },
       steps: [idleStep],
     })
   );

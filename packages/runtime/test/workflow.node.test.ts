@@ -9,7 +9,7 @@ import { AppError, defineWorkflow, v } from "../src/workflow/workflow.ts";
 
 // The workflow runtime, from its threat model (workflow.ts): data a
 // handler reads is frozen JSON with no prototype, on a first run and on a
-// replay; `ctx`'s members are only what `permissions` declares, frozen,
+// replay; `ctx`'s members are only what `bindings` declares, frozen,
 // with no prototype and no `Proxy`; and every call journals itself under
 // its step, by names that are the same on every replay, with no enter
 // step for flow.
@@ -19,7 +19,7 @@ interface Made {
   readonly binding: string;
   readonly operation: Json;
   readonly args: Json;
-  /** A connection call's files permissions, when it sent any. */
+  /** A connection call's files bindings, when it sent any. */
   readonly files?: Json;
 }
 
@@ -181,9 +181,9 @@ const engineOf = ({
   return { engine, names, made, journal };
 };
 
-const permissions = {
-  ai: true,
-  connections: {
+const bindings = {
+  model: true,
+  connectors: {
     mail: { send: "mail.send", readAttachment: "mail.read-attachment" },
   },
   decisions: ["finance"],
@@ -199,7 +199,7 @@ const readsOf = async () => {
   const seen: unknown[] = [];
   const workflow = defineWorkflow({
     args: v.object({ who: v.string() }),
-    permissions,
+    bindings,
     handler: async (ctx, args) => {
       const sent: unknown = await ctx.connections.mail.send(
         { to: args.who },
@@ -266,7 +266,7 @@ describe("a workflow's data", () => {
   it("reads a caught failure as frozen data with no prototype, its code and message only", async () => {
     let caught: unknown;
     const workflow = defineWorkflow({
-      permissions,
+      bindings,
       handler: async (ctx) => {
         try {
           await ctx.connections.mail.send({}, { step: "send" });
@@ -413,7 +413,7 @@ const probes: readonly (readonly string[])[] = [
 const declaredCtx = async (): Promise<unknown> => {
   let held: unknown;
   const workflow = defineWorkflow({
-    permissions: { connections: { mail: { send: "mail.send" } } },
+    bindings: { connectors: { mail: { send: "mail.send" } } },
     handler: async (ctx) => {
       held = ctx;
       return null;
@@ -424,7 +424,7 @@ const declaredCtx = async (): Promise<unknown> => {
 };
 
 describe("a workflow's ctx", () => {
-  it("has no member its permissions don't declare", async () => {
+  it("has no member its bindings don't declare", async () => {
     const ctx = await declaredCtx();
     expect(
       probes.filter((path) => read(ctx, ...path) !== undefined)
@@ -454,7 +454,7 @@ describe("a workflow's ctx", () => {
 
   it("makes each call as the declared action, its dotted name a path of members", async () => {
     const workflow = defineWorkflow({
-      permissions,
+      bindings,
       handler: async (ctx) => {
         await ctx.connections.mail.readAttachment({ id: 1 }, { step: "read" });
         await ctx.ai.generate(
@@ -482,7 +482,7 @@ describe("a workflow's ctx", () => {
   it("calls an App's function by its stable ID through its alias, its path a path of members", async () => {
     let apps: unknown;
     const workflow = defineWorkflow({
-      permissions: {
+      bindings: {
         apps: {
           notes: { "notes.create": "fn-create", "notes.titles": "fn-titles" },
         },
@@ -530,7 +530,7 @@ describe("a workflow's ctx", () => {
     "refuses a call with %s before anything is journaled",
     async (_case, options) => {
       const workflow = defineWorkflow({
-        permissions,
+        bindings,
         handler: async (ctx): Promise<unknown> =>
           await Reflect.apply(ctx.connections.mail.send, undefined, [
             {},
@@ -548,7 +548,7 @@ describe("a workflow's ctx", () => {
   it("has only the files and Brain actions its steps take, as frozen members, the Brain's skills under `skills`", async () => {
     let held: unknown;
     const workflow = defineWorkflow({
-      permissions: {
+      bindings: {
         files: { runFiles: ["read"] },
         brain: { handbook: ["recall", "skills.select"] },
       },
@@ -595,10 +595,10 @@ describe("a workflow's ctx", () => {
     });
   });
 
-  it("calls files and Brain actions through their permission, and sends a connection's files permissions only when it names them", async () => {
+  it("calls files and Brain actions through their binding, and sends a connection's files bindings only when it names them", async () => {
     const workflow = defineWorkflow({
-      permissions: {
-        connections: {
+      bindings: {
+        connectors: {
           mail: { readAttachment: "mail.readAttachment", send: "mail.send" },
         },
         files: { runFiles: ["read"] },
@@ -656,9 +656,9 @@ describe("a workflow's ctx", () => {
     ]);
   });
 
-  it("refuses files permissions that aren't names, before anything is journaled", async () => {
+  it("refuses files bindings that aren't names, before anything is journaled", async () => {
     const workflow = defineWorkflow({
-      permissions: { connections: { mail: { send: "mail.send" } } },
+      bindings: { connectors: { mail: { send: "mail.send" } } },
       handler: async (ctx): Promise<unknown> =>
         await Reflect.apply(ctx.connections.mail.send, undefined, [
           {},
@@ -674,7 +674,7 @@ describe("a workflow's ctx", () => {
 
   it("refuses a call started while another runs", async () => {
     const workflow = defineWorkflow({
-      permissions,
+      bindings,
       handler: async (ctx) =>
         await Promise.all([
           ctx.connections.mail.send({}, { step: "one" }),
@@ -695,7 +695,7 @@ const generatedLike = defineWorkflow({
     last: v.string(),
     badge: v.object({ tone: v.string().default("plain") }),
   },
-  permissions,
+  bindings,
   handler: async (ctx, args) => {
     let sent = 0;
     for (const page of args.pages) {
@@ -781,7 +781,7 @@ describe("a workflow's journal", () => {
 
   it("uses no run of a step for a call that fails before it journals anything", async () => {
     const workflow = defineWorkflow({
-      permissions,
+      bindings,
       handler: async (ctx) => {
         for (const args of [{ late: 1n }, { id: 1 }, { id: 2 }]) {
           try {
@@ -802,7 +802,7 @@ describe("a workflow's journal", () => {
   it("throws on from every catch a failure the run host says no catch may take", async () => {
     let went = false;
     const workflow = defineWorkflow({
-      permissions,
+      bindings,
       handler: async (ctx) => {
         try {
           await ctx.connections.mail.send({}, { step: "send" });

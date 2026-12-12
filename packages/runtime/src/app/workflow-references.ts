@@ -15,7 +15,7 @@ declare const waitType: unique symbol;
  * and mutations' references, each a name too; nothing else at run time.
  * Its types (the args a run takes, what a completed run returns and the
  * waits it can be held at) live in phantom members only, printed from
- * the App's own declaration (`permission.workflow`). It holds no binding
+ * the App's own declaration (`binding.workflow`). It holds no binding
  * and grants nothing: the host resolves each name in the App's release
  * and the binding in force. What `useWorkflow` needs beyond the names
  * (each event's type and data, the listen tasks, each decision's value
@@ -94,7 +94,7 @@ export type WorkflowWaitOf<Reference> =
     : never;
 
 /**
- * The most a workflow permission declares: events, listen tasks and
+ * The most a workflow binding declares: events, listen tasks and
  * decisions, and the longest listen task's path; an event's type is
  * `isEventType`'s, as a run's inbox takes one. The declaration refuses
  * more, and the client reads no more, so what one makes the other reads.

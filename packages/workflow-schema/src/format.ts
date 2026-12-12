@@ -12,19 +12,19 @@ import {
 } from "@grasp-os/shared/workflows";
 
 import type {
+  Binding,
+  Bindings,
   Expression,
   Param,
-  Permission,
-  Permissions,
   Step,
   TryStep,
   WorkflowDocument,
 } from "./schema.ts";
 
-// grasp-workflow/2: a workflow as JSON, the stored form of a workflow on
+// workflow/1: a workflow as JSON, the stored form of a workflow on
 // `@grasp-os/sdk/workflow`, in the App SDK's words: what starts a run is
 // its `args`, what it ends with its `returns` (and its `result`), what it
-// may reach its `permissions`, each kind by alias as an App's are. One
+// may reach its `bindings`, each kind by alias as an App's are. One
 // step is one `ctx` call; a step's ID is an identifier, and an expression
 // reads its result by it (`invoice.id`). The canvas draws it and the agent
 // edits it step by step; what runs, is sealed and is exported is the
@@ -39,14 +39,12 @@ import type {
  * names it as its `$schema`, the common way (as a tsconfig.json or a
  * package.json does), so an editor checks it as it is written.
  */
-export const workflowSchemaUrl =
-  "https://grasp.work/schemas/grasp-workflow/2.json";
-
-/** The format's name and version, as a published version records it. */
-export const definitionFormat = "grasp-workflow/2";
+export { workflowSchemaUrl } from "@grasp-os/shared/definition-formats";
 
 export type {
-  AppPermission,
+  AppBinding,
+  Binding,
+  Bindings,
   CallStep,
   ConnectionCallStep,
   DecideStep,
@@ -56,8 +54,6 @@ export type {
   GenerateStep,
   IfStep,
   Param,
-  Permission,
-  Permissions,
   RaiseStep,
   Retry,
   StateWrites,
@@ -77,9 +73,9 @@ export interface ValueRecord {
  * The root an expression reads a run's reply addresses by:
  * `inbox.<alias>`, the address (the organization's inbox with `+` and a
  * token of its own, `acme+r-<token>@joingrasp.email`) of event
- * permission `<alias>`, whose contract takes email replies, as the run's
+ * binding `<alias>`, whose contract takes email replies, as the run's
  * `ctx.inbox` has it. Typically a mail call's `replyTo`, and a later
- * `waitForEvent` on the same permission takes the reply. A string, or
+ * `waitForEvent` on the same binding takes the reply. A string, or
  * `undefined` where the run has none: a deployment with no inbox set, or
  * one whose auth secret rotated since the run started.
  */
@@ -137,102 +133,99 @@ export const isPlain = (param: Param): boolean => param.sensitive === false;
 export const isSensitive = (param: Param): boolean => !isPlain(param);
 
 /**
- * The kinds of permission a workflow declares, each by alias under its
- * key, as an App's `permissions` are: `ai` is the workflow's one model,
- * whose alias is `ai`; `connections`, `decisions` and `events` are the
+ * The kinds of binding a workflow declares, each by alias under its key,
+ * as an App's `bindings` are: `model` is the workflow's one model, whose
+ * alias is `ai` (`ctx.ai`); `connectors`, `decisions` and `events` are the
  * catalog's connectors, decision contracts and event contracts; `files`
- * are the run's own files and `brain` the Brain, which a
- * `call` step reaches as `ctx.files.<alias>` and `ctx.brain.<alias>`;
- * `apps` are Apps whose queries and mutations it calls, each by the App's
- * ID and each function's stable ID (`AppPermission`).
+ * are the run's own files and `brain` the Brain, which a `call` step
+ * reaches as `ctx.files.<alias>` and `ctx.brain.<alias>`; `apps` are Apps
+ * whose queries and mutations it calls, each by the App's ID and each
+ * function's stable ID (`AppBinding`).
  */
-const permissionKinds = [
-  "ai",
+const bindingKinds = [
+  "model",
   "apps",
-  "connections",
+  "connectors",
   "decisions",
   "events",
   "files",
   "brain",
 ] as const;
-export type PermissionKind = (typeof permissionKinds)[number];
+export type BindingKind = (typeof bindingKinds)[number];
 
-/** The alias of the workflow's one `ai` permission. */
+/** The alias of the workflow's one `model` binding, as `ctx.ai`. */
 export const aiAlias = "ai";
 
 /**
- * The alias a `call` step names the Brain by with no `brain` permission
+ * The alias a `call` step names the Brain by with no `brain` binding
  * declared under it: the Brain's reads of what everyone in the company
  * may read, with no grant (GRA-2228), as `ctx.brain.brain.<action>`.
- * A permission declared under it, of any kind, wins.
+ * A binding declared under it, of any kind, wins.
  */
 export const brainDefaultAlias = "brain";
 
-/** A permission held by alias: its kind, its alias, and what it binds. */
-export interface AliasedPermission {
-  readonly kind: Exclude<PermissionKind, "ai" | "apps">;
+/** A binding held by alias: its kind, its alias, and what the host binds. */
+export interface AliasedBinding {
+  readonly kind: Exclude<BindingKind, "model" | "apps">;
   readonly alias: string;
-  readonly binding: Binding;
+  readonly binding: CatalogBinding;
 }
 
-/** The permissions of one kind held by alias, each binding as `bound`. */
+/** The bindings of one kind held by alias, each bound as `bound`. */
 const held = (
-  kind: AliasedPermission["kind"],
-  entries: Readonly<Record<string, Permission>> | undefined,
+  kind: AliasedBinding["kind"],
+  entries: Readonly<Record<string, Binding>> | undefined,
   bound: CatalogBindingKind
-): AliasedPermission[] =>
-  Object.entries(entries ?? {}).map(([alias, permission]) => ({
+): AliasedBinding[] =>
+  Object.entries(entries ?? {}).map(([alias, binding]) => ({
     kind,
     alias,
-    binding: { kind: bound, ...permission },
+    binding: { kind: bound, ...binding },
   }));
 
 /**
- * Every permission `permissions` holds by alias, in the order of their
- * kinds: all but `ai`, whose alias is fixed (`aiAlias`).
+ * Every binding `bindings` holds by alias, in the order of their kinds:
+ * all but `model`, whose alias is fixed (`aiAlias`).
  */
-export const aliasedPermissions = (
-  permissions: Permissions
-): AliasedPermission[] => [
-  ...held("connections", permissions.connections, "connector"),
-  ...held("decisions", permissions.decisions, "decision"),
-  ...held("events", permissions.events, "event"),
-  ...held("files", permissions.files, "files"),
-  ...held("brain", permissions.brain, "brain"),
+export const aliasedBindings = (bindings: Bindings): AliasedBinding[] => [
+  ...held("connectors", bindings.connectors, "connector"),
+  ...held("decisions", bindings.decisions, "decision"),
+  ...held("events", bindings.events, "event"),
+  ...held("files", bindings.files, "files"),
+  ...held("brain", bindings.brain, "brain"),
 ];
 
 /**
- * A permission as the host binds it: its kind, its contract and its
- * label. Every permission of every kind is one, by its alias
- * (`bindingsOf`).
+ * A binding as the host binds it: its catalog kind, its contract and its
+ * label. Every binding of every kind is one, by its alias (`bindingsOf`).
  */
-export interface Binding {
+export interface CatalogBinding {
   readonly kind: CatalogBindingKind;
   readonly contract: string;
   readonly title?: string;
 }
 
 /**
- * Every permission of `document`, by alias, as the host binds it: the
- * `ai` permission as `ai`, a model. The check refuses one alias under two
+ * Every binding of `document`, by alias, as the host binds it: the
+ * `model` binding as `ai`, a model. The check refuses one alias under two
  * kinds, so each alias is one binding.
  */
 export const bindingsOf = (
-  document: Pick<WorkflowDocument, "permissions">
-): Readonly<Record<string, Binding>> => {
-  const permissions = document.permissions ?? {};
-  const bindings = new Map<string, Binding>();
-  if (permissions.ai !== undefined) {
-    bindings.set(aiAlias, { kind: "model", ...permissions.ai });
+  document: Pick<WorkflowDocument, "bindings">
+): Readonly<Record<string, CatalogBinding>> => {
+  const bindings = document.bindings ?? {};
+  const bound = new Map<string, CatalogBinding>();
+  if (bindings.model !== undefined) {
+    bound.set(aiAlias, { kind: "model", ...bindings.model });
   }
-  for (const { alias, binding } of aliasedPermissions(permissions)) {
-    bindings.set(alias, binding);
+  for (const { alias, binding } of aliasedBindings(bindings)) {
+    bound.set(alias, binding);
   }
-  return Object.fromEntries(bindings);
+  return Object.fromEntries(bound);
 };
 
 /**
- * What a `call` step on a `files` permission does with the run's own
+ * What a `call` step on a `files` binding does with the run's own
  * files, as `ctx.files.<alias>.<action>` names it: reads a text file whole
  * (`{ file }`: `{ file: <ref>, text }`), writes one (`{ name, type, text }`:
  * its ref), lists them (`{}`: refs) or deletes one (`{ file }`).
@@ -241,7 +234,7 @@ export const filesActions = ["read", "write", "list", "delete"] as const;
 export type FilesAction = (typeof filesActions)[number];
 
 /**
- * What a `call` step on a `brain` permission does, as
+ * What a `call` step on a `brain` binding does, as
  * `ctx.brain.<alias>.<action>` names it, of what everyone in the company
  * may read, whoever the run acts for, as an App's action does: `recall`
  * recalls what bears on a question (`{ question, budget: { tokens },
@@ -311,7 +304,7 @@ export const formatLimits = {
   idLength: 64,
   titleLength: 200,
   params: maxWorkflowParams,
-  /** Permissions in all, every kind's. */
+  /** Bindings in all, every kind's. */
   bindings: 64,
   /** The keys one step keeps in its workflow's state, as the host seals them. */
   stateKeys: 64,
@@ -349,7 +342,7 @@ export const stateDeclarationDescription = `What the workflow keeps between its 
 
 /** What an event wait is, to whoever writes one: the schema's description. */
 export const waitForEventDescription =
-  "Waits for an event sent to the run: `events` names an event permission and `eventType` one or a list of the types its contract admits. To wait for a webhook event or a connection's event about this run's own thing (a payment for the invoice it sent, a reply to its mail, say), give `match: { field, equals }`: `field` a JSON Pointer into the event's data (`/invoice`), `equals` the text, number or boolean it must be, usually an expression (`{ $expr: \"send.invoice\" }`); Grasp matches it, and an event that came up to a day before the wait is taken first. An event wait names its `timeout`, at most a year, and its result is `{ timedOut: false, event: { id, type, source, subject?, time, data } }`, or `{ timedOut: true }` when no event came in time: a timeout is no failure, so read `<id>.timedOut` before `<id>.event.data`. To wait for a reply to the run's mail, give the mail `inbox.<events>` (the run's reply address for that permission, or `undefined` when it has none) as its reply-to address, then wait on the same permission. Any failure of an event wait fails the run; no `try` catches it: its permission revoked, the run's person no longer active, or a test run's wait limit. The run checks its permission again on every replay, so a catch would let a replay after a revocation take a path the run never took.";
+  "Waits for an event sent to the run: `events` names an event binding and `eventType` one or a list of the types its contract admits. To wait for a webhook event or a connection's event about this run's own thing (a payment for the invoice it sent, a reply to its mail, say), give `match: { field, equals }`: `field` a JSON Pointer into the event's data (`/invoice`), `equals` the text, number or boolean it must be, usually an expression (`{ $expr: \"send.invoice\" }`); Grasp matches it, and an event that came up to a day before the wait is taken first. An event wait names its `timeout`, at most a year, and its result is `{ timedOut: false, event: { id, type, source, subject?, time, data } }`, or `{ timedOut: true }` when no event came in time: a timeout is no failure, so read `<id>.timedOut` before `<id>.event.data`. To wait for a reply to the run's mail, give the mail `inbox.<events>` (the run's reply address for that binding, or `undefined` when it has none) as its reply-to address, then wait on the same binding. Any failure of an event wait fails the run; no `try` catches it: its permission revoked, the run's person no longer active, or a test run's wait limit. The run checks its permission again on every replay, so a catch would let a replay after a revocation take a path the run never took.";
 
 /**
  * Who a decision asks: a person or a team by ID, or everyone with a role,
@@ -446,7 +439,7 @@ export const reservedStepIds: ReadonlySet<string> = new Set([
 
 /**
  * A parameter's name: an identifier, so code reads it as `params.<name>`.
- * Like a step's ID and a permission's alias, a stable key, never changed
+ * Like a step's ID and a binding's alias, a stable key, never changed
  * once made: a parameter is renamed by its `label`.
  */
 export const paramNamePattern = workflowParamNamePattern.source;
@@ -631,8 +624,7 @@ export const memberPathsOf = (
   }
   return new Map(
     [...actions].map(([alias, called]) => {
-      const contract =
-        document.permissions?.connections?.[alias]?.contract ?? "";
+      const contract = document.bindings?.connectors?.[alias]?.contract ?? "";
       const group = contractGroup.exec(contract)?.groups?.group;
       const prefix = group === undefined ? undefined : `${group}.`;
       const stripped = [...called].map(

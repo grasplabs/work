@@ -31,7 +31,7 @@ import { routed, signedInApi, unique } from "./sign-in.ts";
 import { testBinding } from "./test-env.ts";
 import { idleStep, publishDefinition } from "./workflow-publishing.ts";
 
-// grasp-workflow/2 proved end to end (GRA-1132, spec 13.10): each step
+// workflow/1 proved end to end (GRA-1132, spec 13.10): each step
 // kind that needs no outside system, and the calls of a model and a
 // connector, in a definition published as a builder publishes it, started
 // as a person starts it, run by the real engine, and read back as the
@@ -47,23 +47,21 @@ interface Shape {
   /** The run's steps. */
   readonly steps: unknown[];
   /** Its permissions, by kind. */
-  readonly permissions?: Record<string, unknown>;
+  readonly bindings?: Record<string, unknown>;
   /** Its args' properties: `{ who }` unless given. */
   readonly args?: Record<string, unknown>;
   /** What its output's `status` is. */
   readonly status: unknown;
 }
 
-/** A grasp-workflow/2 definition of `shape`, its output `{ status }`. */
+/** A workflow/1 definition of `shape`, its output `{ status }`. */
 const definitionOf = (shape: Shape): string =>
   JSON.stringify({
     $schema: workflowSchemaUrl,
     args: objectSchema(shape.args ?? { who: { kind: "string" } }),
     returns: objectSchema({ status: { kind: "string" } }),
     result: { status: shape.status },
-    ...(shape.permissions === undefined
-      ? {}
-      : { permissions: shape.permissions }),
+    ...(shape.bindings === undefined ? {} : { bindings: shape.bindings }),
     steps: shape.steps,
   });
 
@@ -297,7 +295,7 @@ const enveloped = (text: string): string =>
  */
 export const stepProofs = (where: string): void => {
   describe(
-    `grasp-workflow/2's steps and calls, end to end ${where}`,
+    `workflow/1's steps and calls, end to end ${where}`,
     {
       timeout: 180_000,
     },
@@ -428,7 +426,7 @@ export const stepProofs = (where: string): void => {
  */
 export const callProofs = (where: string): void => {
   describe(
-    `grasp-workflow/2's steps and calls, end to end ${where}`,
+    `workflow/1's steps and calls, end to end ${where}`,
     {
       timeout: 180_000,
     },
@@ -446,7 +444,7 @@ export const callProofs = (where: string): void => {
           kind: "model",
         });
         const workflow = await published(by, {
-          permissions: { ai: { contract } },
+          bindings: { model: { contract } },
           steps: [
             {
               id: "greet",
@@ -521,7 +519,7 @@ export const callProofs = (where: string): void => {
           },
         });
         const workflow = await published(builder.identity, {
-          permissions: { connections: { mail: { contract: key } } },
+          bindings: { connectors: { mail: { contract: key } } },
           args: {
             mailbox: { kind: "string" },
             message: { kind: "string" },

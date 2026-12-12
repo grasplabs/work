@@ -5,17 +5,6 @@ import { namePattern } from "../common/declaration.ts";
 import { descriptorOf } from "../common/sealed-descriptors.ts";
 import type { AnySchema } from "../common/value-schema.ts";
 import type { Infer, InferInput } from "../common/value-types.ts";
-import { v } from "../common/values.ts";
-import type {
-  BoundWorkflowDecision,
-  BoundWorkflowEvent,
-} from "./bound-workflows.ts";
-import type {
-  ConnectorAction,
-  ConnectorContract,
-} from "./connector-contracts.ts";
-import type { FilesOperation } from "./file-link-references.ts";
-import { graspFunctions } from "./grasp-functions.ts";
 import {
   brainOperations,
   checkedAlias,
@@ -30,57 +19,63 @@ import {
   filesOperations,
   known,
   refuse,
-} from "./permission-checks.ts";
-import { permissionAliases } from "./permission-types.ts";
+} from "./binding-checks.ts";
+import { bindingAliases } from "./binding-types.ts";
 import type {
-  AiConfig,
-  AiPermission,
+  ModelConfig,
+  ModelBinding,
   BrainConfig,
   BrainOperation,
-  BrainPermission,
-  ConnectionConfig,
-  ConnectionPermission,
-  FilesPermission,
-  GraspPermission,
-  LinksPermission,
+  BrainBinding,
+  ConnectorConfig,
+  ConnectorBinding,
+  FilesBinding,
+  LinksBinding,
   WorkflowConfig,
-  WorkflowPermission,
-} from "./permission-types.ts";
+  WorkflowBinding,
+} from "./binding-types.ts";
+import type {
+  BoundWorkflowDecision,
+  BoundWorkflowEvent,
+} from "./bound-workflows.ts";
+import type {
+  ConnectorAction,
+  ConnectorContract,
+} from "./connector-contracts.ts";
+import type { FilesOperation } from "./file-link-references.ts";
 import { workflowReferenceLimits } from "./workflow-references.ts";
 
-// `permission`: how an App says what it can reach outside itself,
-// as an admin thinks of it. Eight permissions, each listed under
-// its own key of the App's `permissions` (app.ts):
+// `binding`: how an App says what it needs outside itself. Seven kinds,
+// each listed under its own key of the App's `bindings` (app.ts):
 //
-// - `ai`: answers from the workspace's model (`ctx.ai.generate`);
-// - `connections`: some actions of a connection, through connect
+// - `model`: answers from the workspace's model (`ctx.ai.generate`);
+// - `connectors`: some actions of a connector, through connect
 //   (`ctx.connections.<alias>`);
 // - `brain`: recalling from the Brain, and selecting and reading its
 //   skills, of what everyone in the company may read (`ctx.brain.recall`,
 //   `ctx.brain.skills`);
 // - `workflows`: independent workflows the App starts
-//   (`ctx.workflows.<alias>.start`);
-// - `grasp`: the platform's own read-only functions, such as its
-//   statistics (`permission.grasp`, `ctx.grasp`). An App never calls
-//   another App: Apps that belong together are one App, and a workflow
-//   moves data between Apps;
-// - `people`: the organization's members (`ctx.people`), a flag on the
-//   App's `permissions`, never a declaration;
+//   (`ctx.workflows.<alias>.start`). An App never calls another App: Apps
+//   that belong together are one App, and a workflow moves data between
+//   Apps;
+// - `people`: the organization's members (`ctx.people`), `people: true`
+//   in the App's `bindings`, which its manifest holds as the one `people`
+//   declaration (`peopleDeclaration`);
 // - `files`: what the App's pages may do with files;
 //
 // and `links`, the exact origins the App's pages may link to, which
 // grants no network access at all.
 //
-// A declaration is a requirement, never a grant: it names an adapter
-// contract and an alias, and the host binds it to an approved target,
-// under the App's grants, or refuses. It holds no ID, key or token, and
-// building one reaches nothing. The App's permissions are the only list:
-// any of its functions may use what they declare, as its kind allows
+// A binding is a requirement, never a grant: it names an adapter contract
+// and an alias, and the host binds it to an approved target, under the
+// App's bindings, or refuses. It holds no ID, key or token, and
+// building one reaches nothing. The App's bindings are the only list: any
+// of its functions may use what they declare, as its kind allows
 // (server.ts), and the host checks every call against them. Only an
 // action reaches the network; a mutation stages starts of the App's
 // workflows for after it commits; a query reaches nothing.
 
-/** `record`, a workflow permission's `what`: an object of at most `max`. */
+/** `record`, a workflow binding's `what`: an object of at most `max`. */
 const checkedRecord = (
   record: unknown,
   what: string,
@@ -107,7 +102,7 @@ const checkedName = (name: string): string =>
         `\`${name}\` isn't an event's or a decision's alias: a letter, then letters, digits or underscores, at most 64.`
       );
 
-/** A workflow permission's `events`, as data. */
+/** A workflow binding's `events`, as data. */
 const checkedEvents = (events: unknown): Record<string, BoundWorkflowEvent> =>
   Object.fromEntries(
     checkedRecord(events, "events", workflowReferenceLimits.events).map(
@@ -127,7 +122,7 @@ const checkedEvents = (events: unknown): Record<string, BoundWorkflowEvent> =>
     )
   );
 
-/** A workflow permission's `decisions`, as data. */
+/** A workflow binding's `decisions`, as data. */
 const checkedDecisions = (
   decisions: unknown
 ): Record<string, BoundWorkflowDecision> =>
@@ -149,7 +144,7 @@ const checkedDecisions = (
   );
 
 /**
- * A workflow permission's `listens`, as data: each task's path with the
+ * A workflow binding's `listens`, as data: each task's path with the
  * events of `events` it listens for, each once, in name order.
  */
 const checkedListens = (
@@ -181,15 +176,15 @@ const checkedListens = (
   );
 
 /**
- * Permission declarations. Each answers a frozen declaration
- * to list under its key of the App's `permissions`; the host binds it.
+ * Binding declarations. Each answers a frozen declaration to list under
+ * its key of the App's `bindings`; the host binds it.
  */
-export const permission = Object.freeze({
+export const binding = Object.freeze({
   /**
    * Answers from the workspace's model, each at most `maxOutputTokens`
    * long. An App holds one (`ctx.ai`).
    */
-  ai: (config: AiConfig): AiPermission => {
+  model: (config: ModelConfig): ModelBinding => {
     const checked = checkedConfig(config, ["maxOutputTokens"]);
     const { maxOutputTokens } = checked;
     if (
@@ -200,16 +195,16 @@ export const permission = Object.freeze({
     ) {
       return refuse("`maxOutputTokens` is a whole number, 1 to 100 000.");
     }
-    // SAFETY: built from what was checked, as `AiPermission` holds it.
+    // SAFETY: built from what was checked, as `ModelBinding` holds it.
     // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- see SAFETY
     return declared({
-      "~permission": "ai",
-      alias: permissionAliases.ai,
+      "~binding": "model",
+      alias: bindingAliases.model,
       maxOutputTokens,
-    }) as AiPermission;
+    }) as ModelBinding;
   },
-  /** Some of a connection's actions, by its contract (`ctx.connections.<alias>`). */
-  connection: <
+  /** Some of a connector's actions, by its contract (`ctx.connections.<alias>`). */
+  connector: <
     const Alias extends string,
     const Contract extends ConnectorContract,
     const Actions extends readonly [
@@ -218,19 +213,19 @@ export const permission = Object.freeze({
     ],
   >(
     alias: Alias,
-    config: ConnectionConfig<Contract, Actions>
-  ): ConnectionPermission<Alias, Contract, Actions> => {
+    config: ConnectorConfig<Contract, Actions>
+  ): ConnectorBinding<Alias, Contract, Actions> => {
     const checked = checkedConfig(config, ["contract", "actions"]);
     // SAFETY: built from what was checked of the arguments the type is
     // inferred from: the alias given, and lists holding exactly the names
     // given, in order.
     // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- see SAFETY
     return declared({
-      "~permission": "connections",
+      "~binding": "connectors",
       alias: checkedAlias(alias),
       contract: checkedContract(checked.contract),
       actions: checkedActions(checked.actions),
-    }) as ConnectionPermission<Alias, Contract, Actions>;
+    }) as ConnectorBinding<Alias, Contract, Actions>;
   },
   /**
    * The Brain: `operations: ["recall"]` (`ctx.brain.recall`), and its
@@ -245,27 +240,26 @@ export const permission = Object.freeze({
     const Operations extends readonly [BrainOperation, ...BrainOperation[]],
   >(
     config: BrainConfig<Operations>
-  ): BrainPermission<Operations> => {
+  ): BrainBinding<Operations> => {
     const checked = checkedConfig(config, ["operations"]);
     // SAFETY: built from what was checked of the arguments the type is
     // inferred from: lists holding exactly the names given, in order.
     // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- see SAFETY
     return declared({
-      "~permission": "brain",
-      alias: permissionAliases.brain,
+      "~binding": "brain",
+      alias: bindingAliases.brain,
       operations: known(
         checkedList(checked.operations, "operations", brainOperations),
         brainOperations
       ),
-    }) as BrainPermission<Operations>;
+    }) as BrainBinding<Operations>;
   },
   /**
    * An independent workflow the App starts with `args`, a completed run
-   * returning `returns`: listed
-   * in the App's `permissions.workflows`, started by its actions and
-   * staged by its mutations. Only ever what
-   * the App's builders bind under the alias, started through the App's
-   * own permission; never the engine.
+   * returning `returns`: listed in the App's `bindings.workflows`, started
+   * by its actions and staged by its mutations. Only ever what the App's
+   * builders bind under the alias, started through the App's own
+   * permission; never the engine.
    */
   workflow: <
     const Alias extends string,
@@ -274,7 +268,7 @@ export const permission = Object.freeze({
   >(
     alias: Alias,
     config: WorkflowConfig<Args, Returns>
-  ): WorkflowPermission<Alias, InferInput<Args>, Infer<Returns>> => {
+  ): WorkflowBinding<Alias, InferInput<Args>, Infer<Returns>> => {
     const checked = checkedConfig(config, [
       "args",
       "returns",
@@ -296,7 +290,7 @@ export const permission = Object.freeze({
     // inferred from: the alias given and the schemas' descriptors.
     // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- see SAFETY
     return declaredWorkflow({
-      "~permission": "workflows",
+      "~binding": "workflows",
       alias: checkedAlias(alias),
       // The descriptors, as data: what the host checks a start against.
       args: structuredClone(args),
@@ -304,34 +298,8 @@ export const permission = Object.freeze({
       events,
       listens: checkedListens(checked.listens, events),
       decisions: checkedDecisions(checked.decisions),
-    }) as WorkflowPermission<Alias, InferInput<Args>, Infer<Returns>>;
+    }) as WorkflowBinding<Alias, InferInput<Args>, Infer<Returns>>;
   },
-  /**
-   * The platform's own read-only functions (`graspFunctions`), such as the
-   * runs of Apps' workflows. An App holds one (`ctx.grasp`); an admin
-   * binds it to the platform's statistics permission they grant the App.
-   */
-  grasp: (): GraspPermission =>
-    // SAFETY: built from the platform's own functions, each with the
-    // descriptors of its arguments and return, as `GraspPermission` holds
-    // them.
-    // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- see SAFETY
-    declared({
-      "~permission": "grasp",
-      alias: permissionAliases.grasp,
-      functions: Object.fromEntries(
-        Object.entries(graspFunctions).map(
-          ([path, { kind, args, returns }]) => [
-            path,
-            {
-              kind,
-              args: structuredClone(descriptorOf(v.object(args))),
-              returns: structuredClone(descriptorOf(returns)),
-            },
-          ]
-        )
-      ),
-    }) as GraspPermission,
   /**
    * What the App's pages may do with files through the host: upload,
    * read, attach, delete. Never a function's.
@@ -340,19 +308,19 @@ export const permission = Object.freeze({
     const Operations extends readonly [FilesOperation, ...FilesOperation[]],
   >(config: {
     readonly operations: Operations;
-  }): FilesPermission<Operations> => {
+  }): FilesBinding<Operations> => {
     const checked = checkedConfig(config, ["operations"]);
     // SAFETY: built from what was checked of the arguments the type is
     // inferred from: the operations given, in order.
     // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- see SAFETY
     return declaredForBrowser({
-      "~permission": "files",
-      alias: permissionAliases.files,
+      "~binding": "files",
+      alias: bindingAliases.files,
       operations: known(
         checkedList(checked.operations, "operations", filesOperations),
         filesOperations
       ),
-    }) as FilesPermission<Operations>;
+    }) as FilesBinding<Operations>;
   },
   /**
    * The exact HTTPS origins the App's pages may link to. It grants no
@@ -360,15 +328,15 @@ export const permission = Object.freeze({
    */
   links: <const Origins extends readonly [string, ...string[]]>(config: {
     readonly origins: Origins;
-  }): LinksPermission<Origins> => {
+  }): LinksBinding<Origins> => {
     const checked = checkedConfig(config, ["origins"]);
     // SAFETY: built from what was checked of the arguments the type is
     // inferred from: the origins given, in order.
     // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- see SAFETY
     return declaredForBrowser({
-      "~permission": "links",
-      alias: permissionAliases.links,
+      "~binding": "links",
+      alias: bindingAliases.links,
       origins: checkedOrigins(checked.origins),
-    }) as LinksPermission<Origins>;
+    }) as LinksBinding<Origins>;
   },
 });

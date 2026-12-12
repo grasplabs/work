@@ -70,7 +70,6 @@ export const add = mutation({
 export const tallyFiles = (label: string): TestApp =>
   testApp(
     {
-      name: "Tally",
       tables: {
         tally: {
           fields: { added: "v.boolean()" },

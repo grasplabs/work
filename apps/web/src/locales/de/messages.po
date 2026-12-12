@@ -8721,10 +8721,6 @@ msgstr "Grasp ist noch nicht für alle geöffnet: Die Admins Ihres Unternehmens 
 msgid "Grasp isn't open yet. Try again later."
 msgstr "Grasp ist noch nicht geöffnet. Versuchen Sie es später noch einmal."
 
-#: src/apps/draft-changes.tsx
-msgid "Grasp itself"
-msgstr "Grasp selbst"
-
 #: src/connections/add-connector.tsx
 #: src/connections/connect-dialog.tsx
 msgid "Grasp keeps it sealed and never shows it again."
@@ -14118,10 +14114,6 @@ msgid "Permission {permission}"
 msgstr "Berechtigung {permission}"
 
 #: src/apps/resource-bindings.tsx
-msgid "Permission for the platform's statistics"
-msgstr "Berechtigung für die Plattformstatistiken"
-
-#: src/apps/resource-bindings.tsx
 msgid "Permission to read the Brain"
 msgstr "Berechtigung, das Gehirn zu lesen"
 
@@ -14288,10 +14280,6 @@ msgstr "Planet"
 #: src/brain/brain-atlas.ts
 msgid "Plans and goals"
 msgstr "Pläne und Ziele"
-
-#: src/activity/pending.tsx
-msgid "Platform statistics. This App can read run and signal counts for every App, and may show them to anyone who uses it"
-msgstr "Plattformstatistiken. Diese App kann die Anzahl der Ausführungen und Signale jeder App lesen und sie allen zeigen, die sie nutzen"
 
 #: src/activity/type-labels.ts
 msgid "Platform update"
@@ -14655,10 +14643,6 @@ msgstr "Ein Wissensdokument gelesen"
 #: src/activity/audit-words.ts
 msgid "Read a snapshot of the workspace"
 msgstr "Eine Momentaufnahme des Workspace gelesen"
-
-#: src/activity/audit-words.ts
-msgid "Read an App's statistics"
-msgstr "Die Statistiken einer App gelesen"
 
 #: src/activity/audit-words.ts
 msgid "Read an email attachment"
@@ -18497,10 +18481,6 @@ msgid "The App has no permission to read the Brain. Grant one first."
 msgstr "Die App hat keine Berechtigung, das Gehirn zu lesen. Erteilen Sie zuerst eine."
 
 #: src/apps/resource-bindings.tsx
-msgid "The App has no permission to read the platform's statistics. Grant one first."
-msgstr "Die App hat keine Berechtigung, die Plattformstatistiken zu lesen. Erteilen Sie zuerst eine."
-
-#: src/apps/resource-bindings.tsx
 msgid "The App has too many connectors to check them all on this page, so this binding wasn't checked. Its next request is checked as always."
 msgstr "Die App hat zu viele Konnektoren, um sie auf dieser Seite alle zu prüfen, daher wurde diese Bindung nicht geprüft. Ihre nächste Anfrage wird wie immer geprüft."
 
@@ -18576,6 +18556,10 @@ msgstr "Die Kette des Prüfprotokolls ist unterbrochen"
 #: src/brain/sources-page.tsx
 msgid "The best part of its passage"
 msgstr "Der beste Teil seines Abschnitts"
+
+#: src/apps/draft-changes.tsx
+msgid "The Brain"
+msgstr "Das Gehirn"
 
 #: src/brain/learned-section.tsx
 msgid "The Brain hasn't learned anything from this version."
@@ -19020,11 +19004,6 @@ msgstr "Die Festlegung für {who} konnte nicht aufgehoben werden. Versuchen Sie 
 #: src/connections/sync-places.tsx
 msgid "The places picked from {label} were changed in the meantime. These are the ones picked now: pick again if you still want to change them."
 msgstr "Die aus {label} ausgewählten Orte wurden inzwischen geändert. Diese sind jetzt ausgewählt: Wählen Sie erneut, wenn Sie sie noch ändern möchten."
-
-#: src/apps/app-access-requests.tsx
-#: src/apps/resource-bindings.tsx
-msgid "The platform's statistics"
-msgstr "Die Statistiken der Plattform"
 
 #: src/pages/frame-failure.tsx
 msgid "The preview didn't start"
@@ -19913,6 +19892,14 @@ msgstr "Dieses Dokument ist nicht mehr da. Laden Sie die Seite neu."
 #: src/error-words.ts
 msgid "This doesn't work in a preview: it can't use connections, other Apps, workflows or the Brain. Publish the App to try it."
 msgstr "Das funktioniert in einer Vorschau nicht: Sie kann keine Verbindungen, anderen Apps, Workflows oder das Brain nutzen. Veröffentlichen Sie die App, um es auszuprobieren."
+
+#: src/workflows/workflow-flow.tsx
+msgid "This draft was made by an older version of Grasp, so it now starts from an empty workflow. Ask Grasp in the chat to build it again."
+msgstr "Dieser Entwurf wurde mit einer älteren Version von Grasp erstellt und beginnt deshalb jetzt mit einem leeren Workflow. Bitten Sie Grasp im Chat, ihn neu zu erstellen."
+
+#: src/workflows/workflow-flow.tsx
+msgid "This draft was made by an older version of Grasp, so it now starts from the live version. Ask Grasp in the chat to make your changes again."
+msgstr "Dieser Entwurf wurde mit einer älteren Version von Grasp erstellt und beginnt deshalb jetzt mit der Live-Version. Bitten Sie Grasp im Chat, Ihre Änderungen erneut vorzunehmen."
 
 #: src/error-words.ts
 msgid "This earlier version is no longer available."

@@ -12,7 +12,7 @@ import type {
   DefinitionOperation,
   FrozenJson,
 } from "@grasp-os/runtime/definition";
-import { declaredPermission, ownFiles } from "@grasp-os/runtime/host";
+import { declaredBinding, ownFiles } from "@grasp-os/runtime/host";
 import type { WorkflowEventContract } from "@grasp-os/runtime/host";
 
 // An App's definition as a test writes it, and the code generated from
@@ -47,17 +47,16 @@ export interface TableSpec {
   };
 }
 
-/** What a test's App is: its name, tables, permissions and answers. */
+/** What a test's App is: its tables, bindings and answers. */
 export interface AppSpec {
-  readonly name: string;
   readonly tables?: Readonly<Record<string, TableSpec>>;
-  /** Each a `permission.*(…)` expression, or `people`. */
-  readonly permissions?: readonly string[];
+  /** Each a `binding.*(…)` expression, or `people`. */
+  readonly bindings?: readonly string[];
   /**
-   * The events, listen tasks and decisions of each workflow permission,
+   * The events, listen tasks and decisions of each workflow binding,
    * by alias, as the version bound has them: written as the host writes
    * them from that version (`setWorkflowContract`), never in the
-   * permission's own expression.
+   * binding's own expression.
    */
   readonly contracts?: Readonly<Record<string, WorkflowEventContract>>;
   /**
@@ -123,7 +122,7 @@ const contractOperations = (spec: AppSpec): DefinitionOperation[] =>
 
 /** The definition `spec` describes, its IDs taken from names, so it is the same each time. */
 export const definitionOf = (spec: AppSpec): AppDefinition => {
-  let definition = emptyDefinition(spec.name);
+  let definition = emptyDefinition();
   const apply = (operation: DefinitionOperation): void => {
     definition = applied(definition, operation);
   };
@@ -161,8 +160,8 @@ export const definitionOf = (spec: AppSpec): AppDefinition => {
       ...(table.sensitive === true ? { sensitive: true } : {}),
     });
   }
-  for (const permission of spec.permissions ?? []) {
-    apply({ op: "addPermission", permission });
+  for (const binding of spec.bindings ?? []) {
+    apply({ op: "addBinding", binding });
   }
   for (const operation of contractOperations(spec)) {
     apply(operation);
@@ -389,7 +388,7 @@ export const boundIn = (
   redefined(app, (definition) => {
     let changed = definition;
     for (const [alias, workflowId] of Object.entries(bound)) {
-      const held = declaredPermission(
+      const held = declaredBinding(
         definitionManifest(changed),
         alias,
         "workflows"

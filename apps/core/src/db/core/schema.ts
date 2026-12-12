@@ -1359,10 +1359,9 @@ export const blueprints = sqliteTable(
     tree: text().notNull(),
     /**
      * Its App definition (`app_versions.definition`): a marked one's
-     * version's, a built-in's from the release. Nullable only as the
-     * column was added: every row is written with one.
+     * version's, a built-in's from the release.
      */
-    definition: text(),
+    definition: text().notNull(),
     appId: text("app_id").references(() => apps.id),
     version: integer(),
     /**
@@ -1468,15 +1467,14 @@ export const appVersions = sqliteTable(
     tree: text().notNull(),
     /**
      * The version's App definition (@grasp-os/runtime's definition-types.ts), as its
-     * text (`definitionText`): its name, tables with their stable IDs, access and
-     * permissions, from which its `grasp.config.ts` and `server/schema.ts`
+     * text (`definitionText`): its tables with their stable IDs, access and
+     * bindings, from which its `grasp.config.ts` and `server/schema.ts`
      * were generated as it was committed. Written once, never changed (a
-     * trigger refuses it). Nullable only as the column was added; a version
-     * without one is refused.
+     * trigger refuses it).
      */
-    definition: text(),
+    definition: text().notNull(),
     /** The SHA-256 of `definition`, which its sealed release names. */
-    definitionHash: text("definition_hash"),
+    definitionHash: text("definition_hash").notNull(),
     files: integer().notNull(),
     authorId: text("author_id").notNull(),
     createdAt: timestamp("created_at").notNull(),
@@ -1627,12 +1625,13 @@ export const sdkReleasePins = sqliteTable(
 
 /**
  * What a sealed release binds, by alias (spec 16.1): the store it reads and
- * writes, which only the host chose when it sealed the release, or, for a
- * workflow version (`resource_id` a workflow resource's), the exact version
- * of another workflow it runs (`kind` `workflow`, `schema_hash` that
- * version's contract hash, workflow-resources.ts). A workflow version's
- * catalog binding names its contract key: the single binding inventory
- * (spec 24).
+ * writes, which only the host chose when it sealed the release, and each
+ * binding it declares that an admin binds (`model`, `connector`, `brain`),
+ * by the contract it asks for (`target_id`, `contract_id`) and its
+ * declaration's hash (`schema_hash`, app-releases.ts); or, for a workflow
+ * version (`resource_id` a workflow resource's), each catalog binding by
+ * its contract key and fingerprint (workflow-resources.ts): the single
+ * binding inventory (spec 24).
  * Routing, not a grant: whoever calls is authorized on every call. Also
  * how a store finds the releases that still rely on it: it can't be
  * deleted while one does (data-stores.ts), and retention deletes a
@@ -1874,7 +1873,7 @@ export const appResourceBindings = sqliteTable(
       .references(() => apps.id),
     alias: text().notNull(),
     kind: text({
-      enum: ["model", "connector", "brain", "grasp"],
+      enum: ["model", "connector", "brain"],
     }).notNull(),
     target: text().notNull(),
     declarationHash: text("declaration_hash").notNull(),
@@ -3634,9 +3633,9 @@ export const clientConnectors = sqliteTable("client_connectors", {
  * and never changed. `version` counts publications from 1;
  * `contract_version` is the semantic version publication gives its
  * contract, unique per workflow, so a semantic version always names the
- * same content. `definition` is its definition exactly as published (at
- * most the format's 1 MiB), `profile_version` its format
- * (`grasp-workflow/2`), `contract` the canonical JSON of its input, output
+ * same content. `definition` is its definition's canonical JSON, as
+ * published (at most the format's 1 MiB), its `$schema` its format,
+ * `contract` the canonical JSON of its input, output
  * and parameter schemas, and `manifest` the canonical JSON of what the
  * version pins: its definition, contract, build and the exact versions its
  * bindings resolved to (also in `sdk_resource_bindings`), each with its
@@ -3656,9 +3655,8 @@ export const workflowResourceVersions = sqliteTable(
      */
     contractVersion: text("contract_version").notNull(),
     definition: text().notNull(),
-    /** The SHA-256 of its definition's canonical JSON. */
+    /** The SHA-256 of `definition`. */
     definitionHash: text("definition_hash").notNull(),
-    profileVersion: text("profile_version").notNull(),
     contract: text().notNull(),
     contractHash: text("contract_hash").notNull(),
     manifest: text().notNull(),

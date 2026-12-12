@@ -97,7 +97,7 @@ const listening = (
     args: { kind: "object", fields: {} },
     returns: { kind: "object", fields: {} },
     result: {},
-    permissions: { events: { [binding]: { contract } } },
+    bindings: { events: { [binding]: { contract } } },
     steps: [
       {
         id: "listen",

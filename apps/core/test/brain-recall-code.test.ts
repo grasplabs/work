@@ -382,16 +382,13 @@ const refusal = z.object({ failed: z.unknown() });
 const askApp = (declared = true) =>
   testApp(
     {
-      name: "Ask",
       tables: {
         notes: {
           fields: { title: "v.string()" },
           access: { read: "owner", write: "owner" },
         },
       },
-      permissions: declared
-        ? ['permission.brain({ operations: ["recall"] })']
-        : [],
+      bindings: declared ? ['binding.brain({ operations: ["recall"] })'] : [],
     },
     {
       "server/brain.ts": `import { v } from "@grasp-os/sdk";
@@ -509,7 +506,7 @@ const recallingWorkflow = async (
       result: { $expr: "recalled" },
       ...(byDefault
         ? {}
-        : { permissions: { brain: { [alias]: { contract: key } } } }),
+        : { bindings: { brain: { [alias]: { contract: key } } } }),
       steps: [
         // A pause before the recall or the run's output, for a test to act
         // in.
@@ -1362,7 +1359,6 @@ describe("recall, as an App, a workflow and a chat reach it", setUpTime, () => {
 const notesApp = () =>
   testApp(
     {
-      name: "Notes",
       tables: {
         notes: {
           fields: { title: "v.string()" },
@@ -1396,10 +1392,8 @@ const functionIdOf = async (app: string, name: string): Promise<string> => {
   )
     .bind(app)
     .first<{ definition: string }>();
-  const { functions = [] } = readDefinition(
-    JSON.parse(row?.definition ?? "null")
-  );
-  const found = functions.find((fn) => fn.name === name);
+  const { functions } = readDefinition(JSON.parse(row?.definition ?? "null"));
+  const found = functions.find((fn) => fn.path === name);
   if (found === undefined) {
     throw new Error(`No function ${name}`);
   }
@@ -1473,7 +1467,7 @@ const passedOn = (joined: unknown) => {
 const recallingThen = async (
   by: Member,
   admin: Member,
-  then: { permissions: Record<string, unknown>; steps: unknown[] }
+  then: { bindings: Record<string, unknown>; steps: unknown[] }
 ) => {
   const key = `brain-${unique()}`;
   await publishCatalogContract(env, admin, { key, kind: "brain" });
@@ -1488,9 +1482,9 @@ const recallingThen = async (
         kind: "object",
         fields: { question: { kind: "string" }, tokens: { kind: "number" } },
       },
-      permissions: {
+      bindings: {
         brain: { docs: { contract: key } },
-        ...then.permissions,
+        ...then.bindings,
       },
       steps: [
         {
@@ -1715,7 +1709,7 @@ describe("what code recalls, passed on", setUpTime, () => {
     }
     const create = await functionIdOf(notes.app, "notes.create");
     const workflow = await recallingThen(bob, admin, {
-      permissions: {
+      bindings: {
         apps: {
           notes: { app: notes.app, functions: { [create]: "notes.create" } },
         },
@@ -1774,7 +1768,7 @@ describe("what code recalls, passed on", setUpTime, () => {
       response: JSON.stringify(v.null().descriptor),
     });
     const workflow = await recallingThen(bob, admin, {
-      permissions: { decisions: { review: { contract } } },
+      bindings: { decisions: { review: { contract } } },
       steps: [
         {
           id: "asked",
@@ -1828,14 +1822,13 @@ describe("what code recalls, passed on", setUpTime, () => {
 const keepApp = () =>
   testApp(
     {
-      name: "Keep",
       tables: {
         notes: {
           fields: { title: "v.string()" },
           access: { read: "appMembers", write: "appMembers" },
         },
       },
-      permissions: ['permission.brain({ operations: ["recall"] })'],
+      bindings: ['binding.brain({ operations: ["recall"] })'],
     },
     {
       "server/keep.ts": `import { v } from "@grasp-os/sdk";
@@ -1937,7 +1930,7 @@ const callingWorkflow = async (
     JSON.stringify({
       $schema: workflowSchemaUrl,
       args: { kind: "object", fields: { question: { kind: "string" } } },
-      permissions: {
+      bindings: {
         apps: { keep: { app, functions: { [fn]: name } } },
       },
       steps: [
@@ -2452,12 +2445,6 @@ describe("an App whose grant names teams", setUpTime, () => {
       asked(
         brainGrant({ type: "workflow", workflowId: workflow.id }, [teams.adas])
       )
-    ).rejects.toMatchObject({ code: "permission.invalid" });
-    await expect(
-      asked({
-        ...brainGrant({ type: "app", appId: app.app }, [teams.adas]),
-        actions: ["statistics"],
-      })
     ).rejects.toMatchObject({ code: "permission.invalid" });
     await expect(
       asked(

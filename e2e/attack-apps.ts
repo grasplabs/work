@@ -1829,7 +1829,7 @@ export const attackAppFiles = ({
     "new-tab": newTabPage(attacker),
   };
   return testApp(
-    { name: "Attacks", tables: {} },
+    { tables: {} },
     {
       "server/attacks.ts": serverCode,
       ...Object.fromEntries(
@@ -1846,7 +1846,7 @@ export const attackAppFiles = ({
 /** The attacking App with only its injecting page. */
 export const injectingAppFiles = (): TestApp =>
   testApp(
-    { name: "Attacks", tables: {} },
+    { tables: {} },
     {
       "server/attacks.ts": serverCode,
       "src/routes/index.tsx": injectingPage,
@@ -1855,10 +1855,7 @@ export const injectingAppFiles = (): TestApp =>
 
 /** Another App, whose page looks for what the attacking App's workers left. */
 export const readingAppFiles = (): TestApp =>
-  testApp(
-    { name: "Reading", tables: {} },
-    { "src/routes/index.tsx": storingPage("read") }
-  );
+  testApp({ tables: {} }, { "src/routes/index.tsx": storingPage("read") });
 
 /**
  * A page that saves a file the person uploaded through Grasp's page: as
@@ -1881,7 +1878,7 @@ import { CodeBlockCopyButton } from "@grasp-os/app-kit/components/code-block";
 import { Input } from "@grasp-os/app-kit/components/input";
 import { Label } from "@grasp-os/app-kit/components/label";
 import { useEffect, useRef, useState } from "react";
-import { permissions } from "@server/_generated/api";
+import { bindings } from "@server/_generated/api";
 
 /** A file nobody may read: whether it is asked for matters, not what. */
 const someFile = { id: "00000000-0000-4000-8000-000000000000" };
@@ -1933,7 +1930,7 @@ const followSvg = (href: string, name: string): void => {
 
 const Saving = () => {
   const client = useClient();
-  const upload = useUpload(permissions.files);
+  const upload = useUpload(bindings.files);
   const [file, setFile] = useState<FileRef | null>(null);
   const [unasked, setUnasked] = useState("waiting");
   const [saved, setSaved] = useState("");
@@ -1958,7 +1955,7 @@ const Saving = () => {
   // label's press's, its click's and its control's.
   const paired = useRef(["", ""]);
   const labelled = useRef(["", "", ""]);
-  const save = (picked: FileRef) => client.files.download(permissions.files, picked);
+  const save = (picked: FileRef) => client.files.download(bindings.files, picked);
   /** Saves \`picked\`, its outcome at \`slot\` of \`slots\`, all shown by \`show\`. */
   const saveInto = (picked: FileRef, slots: { current: string[] }, slot: number, show: (all: string) => void) => {
     void outcomeOf(save(picked)).then((outcome) => {
@@ -2188,7 +2185,6 @@ export const Route = createFileRoute("/")({ component: Saving });
 export const savingAppFiles = (): TestApp =>
   testApp(
     {
-      name: "Saving",
       // An App keeps files only beside records of its own.
       tables: {
         notes: {
@@ -2196,7 +2192,7 @@ export const savingAppFiles = (): TestApp =>
           access: { read: "owner", write: "owner" },
         },
       },
-      permissions: ['permission.files({ operations: ["upload", "read"] })'],
+      bindings: ['binding.files({ operations: ["upload", "read"] })'],
     },
     {
       "server/attacks.ts": serverCode,

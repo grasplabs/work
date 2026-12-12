@@ -30,7 +30,7 @@ import type {
   TemplateOf,
 } from "./sealed.ts";
 
-// The generator: a checked grasp-workflow/2 document (check.ts) translated
+// The generator: a checked workflow/1 document (check.ts) translated
 // straight into TypeScript on `@grasp-os/sdk/workflow` that reads as an
 // App's code does, and into the sealed table the run host holds that code
 // to (core's workflows/sealed-run.ts): each task's steps, the call its
@@ -96,7 +96,7 @@ import type {
 //   every call past the journal is held to its template and its step's
 //   next run, so a replay that diverged reaches nothing unsealed.
 // - Members exposing undeclared names. The module declares exactly the
-//   permissions its steps use, by alias, with exactly the actions and
+//   bindings its steps use, by alias, with exactly the actions and
 //   event types they name; the SDK builds `ctx`'s members from that alone
 //   (workflow.ts). The host never trusts the declaration: what it decides
 //   a call by is the sealed table.
@@ -114,21 +114,21 @@ import type {
 // - The host trusting what the code says: a call the build didn't seal.
 //   Everything the host decides on is in the sealed table, built here from
 //   the same document, never read from the code: which steps exist, which
-//   call each makes through which permission, every literal of its
+//   call each makes through which binding, every literal of its
 //   arguments, each catch's code and retry, each raise's error, each
-//   wait's length, each event wait's permission, types and timeout, and
+//   wait's length, each event wait's binding, types and timeout, and
 //   the keys each task keeps in state with the template of each value: a
 //   call or record of anything else is the host's to refuse.
 // - The run's files and the Brain reached past what was approved. A files
-//   or Brain call names its permission and its action, both sealed (an
+//   or Brain call names its binding and its action, both sealed (an
 //   action of the format's fixed lists, `filesActions`, `brainActions`),
 //   and only its arguments are the isolate's: a file is named by its ID,
 //   which an expression may compute, but the host looks each file up by
 //   that ID *and* the run's own, so no ID of another run's file, made up
 //   or carried in data, reaches one; the Brain is read under the
-//   permission, as the run's person may (core's resource-reads.ts). A connection's `into` and `from`, the files
-//   permissions a read keeps its file in and a write attaches files from,
-//   are sealed too: the code names the same ones, and the host refuses a
+//   binding, as the run's person may (core's resource-reads.ts). A
+//   connection's `into` and `from`, the files bindings a read keeps its
+//   file in and a write attaches files from, are sealed too: the code names the same ones, and the host refuses a
 //   call that names others, or names any where the action's contract
 //   doesn't answer or take files.
 //
@@ -166,7 +166,7 @@ const generatedImport = "@grasp-os/sdk/workflow";
  * this one, and an older build is refused, to publish again
  * (`version.outdated`), never half run.
  */
-export const generatorVersion = "grasp-workflow-ts/8";
+export const generatorVersion = "grasp-workflow-ts/9";
 
 /** A task as its generator writes it: the loops around it are added. */
 type Unscoped<Task> = Task extends unknown ? Omit<Task, "scope"> : never;
@@ -363,13 +363,13 @@ class Generator {
   readonly #generatedImports = new Set<string>();
   /** The `forEach` loops around the code being generated, outermost first. */
   #loops: readonly string[] = [];
-  /** What the module's permissions declare, as its steps use them. */
-  readonly #connections = new Map<string, Map<string, string>>();
+  /** What the module's bindings declare, as its steps use them. */
+  readonly #connectors = new Map<string, Map<string, string>>();
   /** Each connection's operations' member paths (`memberPathsOf`). */
   readonly #memberPaths: ReadonlyMap<string, ReadonlyMap<string, string>>;
   readonly #decisions = new Set<string>();
   readonly #events = new Map<string, Set<string>>();
-  /** The actions each files and brain permission's steps take. */
+  /** The actions each files and brain binding's steps take. */
   readonly #files = new Map<string, Set<string>>();
   readonly #brain = new Map<string, Set<string>>();
   /** Each App's functions its steps call, member path to function ID. */
@@ -573,27 +573,27 @@ class Generator {
         this.#memberPaths.get(step.connection)?.get(step.action) ?? step.action
       ).split(".");
       const actions =
-        this.#connections.get(step.connection) ?? new Map<string, string>();
+        this.#connectors.get(step.connection) ?? new Map<string, string>();
       actions.set(path.join("."), step.action);
-      this.#connections.set(step.connection, actions);
+      this.#connectors.set(step.connection, actions);
       member = `ctx.connections${memberOf(step.connection)}${path
         .map((segment) => memberOf(segment))
         .join("")}`;
     } else if ("app" in step) {
-      const permission = this.#workflow.document.permissions?.apps?.[step.app];
-      if (permission === undefined) {
-        throw new Error(`No App permission ${step.app}`);
+      const declared = this.#workflow.document.bindings?.apps?.[step.app];
+      if (declared === undefined) {
+        throw new Error(`No App binding ${step.app}`);
       }
       const { code, template } = this.#value(step.args, pointer);
       args = code;
       call = {
         name: "grasp.app",
         binding: step.app,
-        app: permission.app,
+        app: declared.app,
         function: step.function,
         arguments: template,
       };
-      const path = permission.functions[step.function] ?? "";
+      const path = declared.functions[step.function] ?? "";
       const functions = this.#apps.get(step.app) ?? new Map<string, string>();
       functions.set(path, step.function);
       this.#apps.set(step.app, functions);
@@ -759,7 +759,7 @@ class Generator {
 
   /**
    * An event wait: a task of its own (`listen`) whose task step waits for
-   * the first event of its sealed permission and types sent to the run,
+   * the first event of its sealed binding and types sent to the run,
    * its timeout sealed beside them. The host decides what it takes and
    * until when from the table alone, and answers `{ timedOut: true }` past
    * its timeout; the request the code passes is for its reader. With a
@@ -1128,17 +1128,17 @@ class Generator {
     }
   }
 
-  /** The module's `permissions`: what its steps use, as `ctx` names it. */
-  #permissionsCode(): string | undefined {
+  /** The module's `bindings`: what its steps use, as `ctx` names it. */
+  #bindingsCode(): string | undefined {
     const kinds: (readonly [string, string])[] = [];
     if (this.#ai) {
-      kinds.push(["ai", "true"]);
+      kinds.push(["model", "true"]);
     }
-    if (this.#connections.size > 0) {
+    if (this.#connectors.size > 0) {
       kinds.push([
-        "connections",
+        "connectors",
         objectCode(
-          [...this.#connections].map(([alias, actions]) => [
+          [...this.#connectors].map(([alias, actions]) => [
             alias,
             objectCode(
               [...actions].map(([path, operation]) => [
@@ -1211,13 +1211,13 @@ class Generator {
       this.#line(2, `return ${code};`);
     }
     const roots = contextRoots.filter((root) => this.#workflow.roots.has(root));
-    const permissions = this.#permissionsCode();
+    const bindings = this.#bindingsCode();
     const state = [...this.#workflow.state.keys()].map(
       (key) => [key, validatorSource(this.#descriptorOf(key))] as const
     );
     // A declaration in `v` may take lines of its own: each counts.
     const prelude = [
-      "// Generated from a grasp-workflow/2 document on every save: not edited by hand.",
+      "// Generated from a workflow/1 document on every save: not edited by hand.",
       `import { ${[...this.#imports, ...this.#generatedImports].toSorted().join(", ")} } from ${literal(generatedImport)};`,
       "",
       "export default defineWorkflow({",
@@ -1231,7 +1231,7 @@ class Generator {
       ...(state.length === 0
         ? []
         : [indented(`state: ${objectCode(state)},`, 1)]),
-      ...(permissions === undefined ? [] : [`  permissions: ${permissions},`]),
+      ...(bindings === undefined ? [] : [`  bindings: ${bindings},`]),
       "  handler: async (ctx, args) => {",
       ...(roots.length === 0
         ? []

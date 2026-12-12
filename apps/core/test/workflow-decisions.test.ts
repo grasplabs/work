@@ -45,7 +45,7 @@ import { outcome, unique } from "./sign-in.ts";
 import { reached } from "./teams-door.ts";
 import { publishDefinition } from "./workflow-publishing.ts";
 
-// The decision step in JSON workflows (grasp-workflow/2's `decision`, the
+// The decision step in JSON workflows (workflow/1's `decision`, the
 // run host's `step.decision`, resource-decisions.ts and the decision
 // service in src/decisions/), from its threat model: only the
 // person the binding allows answers, never the run's own person, and only
@@ -162,7 +162,7 @@ const definitionOf = (
         sensitive: false,
       },
     },
-    permissions: { decisions: { invoiceApproval: { contract } } },
+    bindings: { decisions: { invoiceApproval: { contract } } },
     steps,
   });
 

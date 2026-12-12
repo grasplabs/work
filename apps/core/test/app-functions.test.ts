@@ -44,10 +44,9 @@ import type { Fixture } from "./sealed-apps.ts";
 // caller's call could leave for another's in that isolate is
 // app-invocation-isolation.test.ts's.
 
-const notesFiles = (label = "Notes"): TestApp =>
+const notesFiles = (): TestApp =>
   testApp(
     {
-      name: label,
       tables: {
         notes: {
           fields: {
@@ -797,7 +796,7 @@ describe("a page's call, by a function's name", { timeout: 120_000 }, () => {
       bump: referenceTo(notes.release, "notes.bump"),
     };
     // Version 2 renames `get`'s argument and takes `bump` out of its API.
-    let files = notesFiles("Notes, renamed");
+    let files = notesFiles();
     const serverCode = files.files["server/notes.ts"] ?? "";
     const get = `export const get = query({
   args: { id: v.id("notes") },
@@ -893,7 +892,6 @@ describe("what a function answers", { timeout: 120_000 }, () => {
  */
 const undeclaredReturnFiles: TestApp = testApp(
   {
-    name: "Greetings",
     tables: {
       notes: {
         fields: { title: "v.string()" },
@@ -947,7 +945,6 @@ export const flood = query({ args: {}, handler: () => "x".repeat(2 * 1024 * 1024
  */
 const diceFiles: TestApp = testApp(
   {
-    name: "Dice",
     tables: {
       rolls: {
         fields: { uuid: "v.string()" },
@@ -1445,7 +1442,6 @@ describe("a mutation's time and randomness", { timeout: 120_000 }, () => {
  */
 const titlesFiles: TestApp = testApp(
   {
-    name: "Titles",
     tables: {
       titles: {
         fields: { title: "v.string()" },

@@ -65,7 +65,6 @@ const versionTwo: WorkflowResourceVersion = {
   version: 2,
   contractVersion: "1.0.0",
   label: "26.11.2",
-  profile: "grasp-workflow/2",
   definitionHash: "definition",
   contractHash: "contract",
   manifestHash: "manifest",

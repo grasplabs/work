@@ -21,7 +21,7 @@ import type { z } from "zod";
 
 import {
   aiAlias,
-  aliasedPermissions,
+  aliasedBindings,
   bindingsOf,
   brainDefaultAlias,
   eachStep,
@@ -36,7 +36,7 @@ import {
   guardNamesOf,
 } from "./format.ts";
 import type {
-  Binding,
+  CatalogBinding,
   Descriptor,
   ExpressionRoot,
   StateWrites,
@@ -47,7 +47,7 @@ import type {
 import { workflowSchema } from "./schema.ts";
 import type { Rule } from "./schema.ts";
 
-// Checking a workflow in grasp-workflow/2: first its depth, without
+// Checking a workflow in workflow/1: first its depth, without
 // recursion, then against its Zod schema (schema.ts), each refusal a
 // problem with the code and remedy its rule declares, then for what no
 // schema says, and nothing more:
@@ -58,12 +58,12 @@ import type { Rule } from "./schema.ts";
 //   list around it (exactly what JavaScript's block scope gives the
 //   generated `const`s) and that have one (`resultStepTypes`), declared
 //   parameters that aren't sensitive, `error` only in a catch,
-//   `inbox.<alias>` only of a declared event permission (whether its
+//   `inbox.<alias>` only of a declared event binding (whether its
 //   contract takes email replies is publication's to check, against the
 //   catalog), and `output` (the step's own result) only in a step's
 //   `state`; `state` it reads anywhere, a key no run kept yet
 //   `undefined`;
-// - each permission's alias once, whatever its kind, and never `ai` but
+// - each binding's alias once, whatever its kind, and never `ai` but
 //   for the workflow's one model;
 // - at most one `try` whose catch retries around any step, so the host
 //   knows which policy a failure is retried by;
@@ -74,7 +74,7 @@ import type { Rule } from "./schema.ts";
 //   only a run can reach;
 // - a sensitive parameter only as a whole argument of a connector call,
 //   which the host fills in and the run's code never sees;
-// - each step's permission declared, of the kind the step calls;
+// - each step's binding declared, of the kind the step calls;
 // - a raise's code the workflow's own, never in a platform namespace;
 // - every value's schema (args, returns, answers, state, parameters) a
 //   compact descriptor the SDK reads (`descriptorFromCompact`), defaults
@@ -127,10 +127,10 @@ export type ProblemCode =
   | "workflow.duplicate"
   | "workflow.too_many_steps"
   | "workflow.lists_too_deep"
-  | "workflow.unknown_permission"
-  | "workflow.permission_kind"
+  | "workflow.unknown_binding"
+  | "workflow.binding_kind"
   | "workflow.duplicate_alias"
-  | "workflow.too_many_permissions"
+  | "workflow.too_many_bindings"
   | "workflow.retry_nested"
   | "workflow.unreadable"
   | "workflow.sensitive"
@@ -414,8 +414,8 @@ const shapeProblems = (json: unknown): Problem[] => {
 
 interface Walk {
   readonly document: WorkflowDocument;
-  /** Every permission, by alias, as the host binds it. */
-  readonly bindings: Readonly<Record<string, Binding>>;
+  /** Every binding, by alias, as the host binds it. */
+  readonly bindings: Readonly<Record<string, CatalogBinding>>;
   /** Every step's ID, nested ones included: an expression's roots. */
   readonly stepIds: readonly string[];
   /** The steps with a result, by ID. */
@@ -477,7 +477,7 @@ const problem = (
  * Why `read` may not be read where it stands, if it may not: a step that
  * has no result, or didn't run before it in its list or a list around it,
  * or a parameter not declared or sensitive, or an inbox of no event
- * permission.
+ * binding.
  */
 const refusalOf = (
   walk: Walk,
@@ -507,8 +507,8 @@ const refusalOf = (
     if (binding?.kind !== "event") {
       return {
         message:
-          "`inbox.<alias>` reads the reply address of a declared event permission.",
-        remedy: "Name an event permission the workflow declares.",
+          "`inbox.<alias>` reads the reply address of a declared event binding.",
+        remedy: "Name an event binding the workflow declares.",
       };
     }
   }
@@ -710,40 +710,40 @@ const checkDuration = (
   }
 };
 
-/** What the Brain's alias binds when no permission is declared under it. */
-const brainByDefault: Binding = { kind: "brain", contract: "" };
+/** What the Brain's alias binds when no binding is declared under it. */
+const brainByDefault: CatalogBinding = { kind: "brain", contract: "" };
 
 /**
- * The permission `alias`, at `pointer`, names, if it is of one of
+ * The binding `alias`, at `pointer`, names, if it is of one of
  * `kinds`; `under` says where the step's kind is declared.
  */
-const permissionFor = (
+const bindingFor = (
   walk: Walk,
   alias: string,
-  kinds: readonly Binding["kind"][],
+  kinds: readonly CatalogBinding["kind"][],
   under: string,
   pointer: string
-): Binding | undefined => {
+): CatalogBinding | undefined => {
   const declared = Object.hasOwn(walk.bindings, alias)
     ? walk.bindings[alias]
     : undefined;
-  // An App's permission is no binding (`bindingsOf`), but holds its alias
+  // An App's binding is none `bindingsOf` returns, but holds its alias
   // all the same: none of these steps calls it. (One a binding shares is
   // refused as a duplicate alias already.)
   if (
     declared === undefined &&
-    Object.hasOwn(walk.document.permissions?.apps ?? {}, alias)
+    Object.hasOwn(walk.document.bindings?.apps ?? {}, alias)
   ) {
     problem(
       walk,
       pointer,
-      "workflow.permission_kind",
-      `\`${alias}\` is an App permission; this step calls ${kinds.join(" or ")}.`,
-      `Name a permission under \`permissions.${under}\`.`
+      "workflow.binding_kind",
+      `\`${alias}\` is an App binding; this step calls ${kinds.join(" or ")}.`,
+      `Name a binding under \`bindings.${under}\`.`
     );
     return undefined;
   }
-  // The Brain's reads, by its own alias, need no declaration: a permission
+  // The Brain's reads, by its own alias, need no declaration: a binding
   // declared under it, of any kind, wins.
   const binding =
     declared === undefined &&
@@ -755,9 +755,9 @@ const permissionFor = (
     problem(
       walk,
       pointer,
-      "workflow.unknown_permission",
-      `No permission is named \`${alias}\`.`,
-      `Declare it under \`permissions.${under}\`, or name one that is.`
+      "workflow.unknown_binding",
+      `No binding is named \`${alias}\`.`,
+      `Declare it under \`bindings.${under}\`, or name one that is.`
     );
     return undefined;
   }
@@ -765,9 +765,9 @@ const permissionFor = (
     problem(
       walk,
       pointer,
-      "workflow.permission_kind",
-      `\`${alias}\` is a ${binding.kind} permission; this step calls ${kinds.join(" or ")}.`,
-      `Name a permission under \`permissions.${under}\`.`
+      "workflow.binding_kind",
+      `\`${alias}\` is a ${binding.kind} binding; this step calls ${kinds.join(" or ")}.`,
+      `Name a binding under \`bindings.${under}\`.`
     );
     return undefined;
   }
@@ -928,8 +928,8 @@ const checkRaise = (
 };
 
 /**
- * A call of an App's function: its App declared under `permissions.apps`,
- * and the function one that permission lists by its ID, so a run calls
+ * A call of an App's function: its App declared under `bindings.apps`,
+ * and the function one that binding lists by its ID, so a run calls
  * only what the document declares and an admin may grant.
  */
 const checkAppCall = (
@@ -937,40 +937,40 @@ const checkAppCall = (
   step: Extract<Step, { type: "call"; app: string }>,
   pointer: string
 ): void => {
-  const apps = walk.document.permissions?.apps ?? {};
-  const permission = Object.hasOwn(apps, step.app) ? apps[step.app] : undefined;
-  if (permission === undefined) {
+  const apps = walk.document.bindings?.apps ?? {};
+  const declared = Object.hasOwn(apps, step.app) ? apps[step.app] : undefined;
+  if (declared === undefined) {
     problem(
       walk,
       join(pointer, "app"),
-      "workflow.unknown_permission",
-      `No App permission is named \`${step.app}\`.`,
-      "Declare the App under `permissions.apps`, or name one that is."
+      "workflow.unknown_binding",
+      `No App binding is named \`${step.app}\`.`,
+      "Declare the App under `bindings.apps`, or name one that is."
     );
     return;
   }
-  if (!Object.hasOwn(permission.functions, step.function)) {
+  if (!Object.hasOwn(declared.functions, step.function)) {
     problem(
       walk,
       join(pointer, "function"),
-      "workflow.unknown_permission",
+      "workflow.unknown_binding",
       `\`${step.app}\` lists no function \`${step.function}\`.`,
-      `List the function by its ID under \`permissions.apps.${step.app}.functions\`.`
+      `List the function by its ID under \`bindings.apps.${step.app}.functions\`.`
     );
   }
 };
 
 /**
- * Refuses two functions of one App permission whose paths are one
+ * Refuses two functions of one App binding whose paths are one
  * member, or one a member of the other (`notes` and `notes.create`), as
  * `ctx.apps.<alias>` reads them: each function is one member; two App
- * permissions of one App, whose functions would then be two members of
+ * bindings of one App, whose functions would then be two members of
  * one grant; and more functions in all than a test run answers.
  */
 const checkAppMembers = (walk: Walk): void => {
-  const apps = walk.document.permissions?.apps ?? {};
+  const apps = walk.document.bindings?.apps ?? {};
   const aliasOf = new Map<string, string>();
-  // What a test run answers: each permission of every other kind (`ai`
+  // What a test run answers: each binding of every other kind (`model`
   // among them), and each App function, so a workflow that publishes can
   // always be test-run.
   const bound = Object.keys(walk.bindings).length;
@@ -983,20 +983,20 @@ const checkAppMembers = (walk: Walk): void => {
     } else {
       problem(
         walk,
-        join("/permissions/apps", alias, "app"),
+        join("/bindings/apps", alias, "app"),
         "workflow.duplicate",
         `\`${first}\` names this App already.`,
         `List every function of the App under \`${first}\`.`
       );
     }
   }
-  // Past it on the other permissions alone, `checkAliases` says so.
+  // Past it on the other bindings alone, `checkAliases` says so.
   if (count > maxCandidateFixtures && bound <= maxCandidateFixtures) {
     problem(
       walk,
-      "/permissions/apps",
+      "/bindings/apps",
       "workflow.out_of_bounds",
-      `A workflow holds at most ${maxCandidateFixtures} permissions and App functions in all, as a test run answers them.`,
+      `A workflow holds at most ${maxCandidateFixtures} bindings and App functions in all, as a test run answers them.`,
       "Call fewer functions, or split the work across workflows."
     );
   }
@@ -1012,7 +1012,7 @@ const checkAppMembers = (walk: Walk): void => {
       if (clashes) {
         problem(
           walk,
-          join("/permissions/apps", alias, "functions", id),
+          join("/bindings/apps", alias, "functions", id),
           "workflow.duplicate",
           `Two of \`${alias}\`'s functions would be the same member, \`${path}\`.`,
           "List each function once, by its own path."
@@ -1031,11 +1031,11 @@ const checkCall = (
 ): void => {
   const connection = "connection" in step;
   if (connection) {
-    permissionFor(
+    bindingFor(
       walk,
       step.connection,
       ["connector"],
-      "connections",
+      "connectors",
       join(pointer, "connection")
     );
     const member =
@@ -1069,18 +1069,18 @@ const checkCall = (
     actions.set(member, step.action);
     walk.members.set(step.connection, actions);
     // Where a read keeps its file and where a write's attachments come
-    // from: each a files permission of the workflow's. Whether the action
+    // from: each a files binding of the workflow's. Whether the action
     // answers or takes files is its contract's, checked as it publishes.
     for (const key of ["into", "from"] as const) {
       const files = step[key];
       if (files !== undefined) {
-        permissionFor(walk, files, ["files"], "files", join(pointer, key));
+        bindingFor(walk, files, ["files"], "files", join(pointer, key));
       }
     }
   } else if ("files" in step) {
-    permissionFor(walk, step.files, ["files"], "files", join(pointer, "files"));
+    bindingFor(walk, step.files, ["files"], "files", join(pointer, "files"));
   } else if ("brain" in step) {
-    permissionFor(walk, step.brain, ["brain"], "brain", join(pointer, "brain"));
+    bindingFor(walk, step.brain, ["brain"], "brain", join(pointer, "brain"));
   } else if ("app" in step) {
     checkAppCall(walk, step, pointer);
   }
@@ -1114,13 +1114,13 @@ const checkGenerate = (
   pointer: string,
   place: Place
 ): void => {
-  if (walk.document.permissions?.ai === undefined) {
+  if (walk.document.bindings?.model === undefined) {
     problem(
       walk,
       pointer,
-      "workflow.unknown_permission",
+      "workflow.unknown_binding",
       "A generate step asks the workflow's model, and it declares none.",
-      "Declare its model under `permissions.ai`."
+      "Declare its model under `bindings.model`."
     );
   }
   checkDuration(walk, step.timeout, join(pointer, "timeout"));
@@ -1223,7 +1223,7 @@ const checkStep = (
     case "decide": {
       // The schema holds the recipients' and prompt's literals to their
       // shapes; what an expression gives the host holds as it decides.
-      permissionFor(
+      bindingFor(
         walk,
         step.decision,
         ["decision"],
@@ -1248,8 +1248,8 @@ const checkStep = (
     }
     case "waitForEvent": {
       // Whether its contract admits each type is publication's to check,
-      // against the catalog, as every permission's contract is.
-      permissionFor(
+      // against the catalog, as every binding's contract is.
+      bindingFor(
         walk,
         step.events,
         ["event"],
@@ -1370,22 +1370,22 @@ const checkRetryNames = (walk: Walk): void => {
  * binding of the run.
  */
 const checkAliases = (walk: Walk): void => {
-  const permissions = walk.document.permissions ?? {};
-  const seen = new Set<string>(permissions.ai === undefined ? [] : [aiAlias]);
-  const aliased = aliasedPermissions(permissions);
+  const bindings = walk.document.bindings ?? {};
+  const seen = new Set<string>(bindings.model === undefined ? [] : [aiAlias]);
+  const aliased = aliasedBindings(bindings);
   // The schema bounds each kind; the run binds them all together, and the
   // host looks up no more contracts than this for one document.
   const count = aliased.length + seen.size;
   if (count > formatLimits.bindings) {
     problem(
       walk,
-      "/permissions",
-      "workflow.too_many_permissions",
-      `The workflow declares ${count} permissions, every kind's together (\`ai\` is one); at most ${formatLimits.bindings} are allowed.`,
-      "Drop the permissions its steps don't use, or split the workflow."
+      "/bindings",
+      "workflow.too_many_bindings",
+      `The workflow declares ${count} bindings, every kind's together (\`model\` is one); at most ${formatLimits.bindings} are allowed.`,
+      "Drop the bindings its steps don't use, or split the workflow."
     );
   }
-  const apps = Object.keys(permissions.apps ?? {}).map((alias) => ({
+  const apps = Object.keys(bindings.apps ?? {}).map((alias) => ({
     kind: "apps",
     alias,
   }));
@@ -1393,10 +1393,10 @@ const checkAliases = (walk: Walk): void => {
     if (seen.has(alias) || alias === aiAlias) {
       problem(
         walk,
-        join("/permissions", kind, alias),
+        join("/bindings", kind, alias),
         "workflow.duplicate_alias",
-        `\`${alias}\` names another permission already${alias === aiAlias ? ": `ai` is the workflow's model" : ""}.`,
-        "Give each permission an alias of its own."
+        `\`${alias}\` names another binding already${alias === aiAlias ? ": `ai` is the workflow's model" : ""}.`,
+        "Give each binding an alias of its own."
       );
     }
     seen.add(alias);

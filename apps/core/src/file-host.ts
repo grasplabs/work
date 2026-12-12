@@ -66,14 +66,14 @@ import { recordFiles } from "./store-references.ts";
 //   record visibility.
 // - A file is read through a guessed, replayed or forged reference: an ID
 //   is a random UUID and grants nothing. Every read is decided now, from
-//   the reader's current roles, through the resource the file was
+//   the reader's current roles, through the files binding the file was
 //   uploaded through. Missing, deleted, someone else's and unreadable
 //   answer the same `file.not_found`. No URL carries the right to read:
 //   the channel takes the person's session and their page's lease on
 //   every request.
 // - A record holds a file its writer may not use: a commit that adds a
 //   file to a record checks it is published, the writer's own upload, and
-//   uploaded through a resource that declares `attach` (`index`), in the
+//   uploaded through a files binding that declares `attach` (`index`), in the
 //   commit's transaction; a file the record held already stays held,
 //   whoever writes the record now. A call's arguments are checked the
 //   same way before it runs (`usable`), so a mutation that returns early
@@ -286,9 +286,10 @@ const chunkSize = (size: number, index: number): number =>
     ? fileLimits.chunkBytes
     : size - fileLimits.chunkBytes * (chunksOf(size) - 1);
 
-const ids = (fileId: unknown, resource: unknown) => ({
+/** A file's ID and the alias of the files binding it is reached through. */
+const ids = (fileId: unknown, alias: unknown) => ({
   fileId: fileErrors.parse("file.not_found", fileIdSchema, fileId),
-  resource: fileErrors.parse("file.invalid", fileResourceSchema, resource),
+  alias: fileErrors.parse("file.invalid", fileResourceSchema, alias),
 });
 
 /**
@@ -465,22 +466,22 @@ export class FileHost {
   }
 
   /**
-   * The upload `fileId` of `principal` through `resource`, its time
+   * The upload `fileId` of `principal` through `alias`, its time
    * checked: one past it is refused as expired.
    */
   #ownUpload(
     storeId: StoreId,
     principal: string,
     fileId: unknown,
-    resource: unknown
+    alias: unknown
   ): FileRow {
-    const checked = ids(fileId, resource);
+    const checked = ids(fileId, alias);
     this.#store.bind(storeIdSchema.parse(storeId));
     const row = this.#row(checked.fileId);
     if (
       row === undefined ||
       row.ownerId !== principal ||
-      row.resource !== checked.resource
+      row.resource !== checked.alias
     ) {
       throw notFound();
     }
@@ -570,7 +571,7 @@ export class FileHost {
   }
 
   /**
-   * Starts an upload for `principal` through `resource`: its name, type,
+   * Starts an upload for `principal` through `alias`: its name, type,
    * size and hash, each checked before any byte (`beginUploadSchema`),
    * past which nothing arrives, within the quotas (`#withinQuotas`). Its
    * `key`, the page's for this one upload, makes a start sent again after
@@ -580,14 +581,10 @@ export class FileHost {
   begin(
     storeId: StoreId,
     principal: string,
-    resource: unknown,
+    given: unknown,
     input: unknown
   ): UploadState {
-    const alias = fileErrors.parse(
-      "file.invalid",
-      fileResourceSchema,
-      resource
-    );
+    const alias = fileErrors.parse("file.invalid", fileResourceSchema, given);
     const declared = fileErrors.parse("file.invalid", beginUploadSchema, input);
     return this.#storage.transactionSync(() => {
       this.#store.bind(storeIdSchema.parse(storeId));
@@ -648,11 +645,11 @@ export class FileHost {
   status(
     storeId: StoreId,
     principal: string,
-    resource: unknown,
+    alias: unknown,
     fileId: unknown
   ): UploadState {
     return this.#storage.transactionSync(() =>
-      this.#stateOf(this.#ownUpload(storeId, principal, fileId, resource))
+      this.#stateOf(this.#ownUpload(storeId, principal, fileId, alias))
     );
   }
 
@@ -666,14 +663,14 @@ export class FileHost {
   admitChunk(
     storeId: StoreId,
     principal: string,
-    resource: unknown,
+    alias: unknown,
     fileId: unknown,
     index: number,
     size: number,
     sha256?: string
   ): string | null {
     return this.#storage.transactionSync(() => {
-      const row = this.#ownUpload(storeId, principal, fileId, resource);
+      const row = this.#ownUpload(storeId, principal, fileId, alias);
       if (row.state !== "uploading") {
         throw fileErrors.create("file.cancelled");
       }
@@ -822,14 +819,14 @@ export class FileHost {
   async publishable(
     storeId: StoreId,
     principal: string,
-    resource: unknown,
+    alias: unknown,
     fileId: unknown
   ): Promise<Publishable | UploadState> {
     for (;;) {
       const now = Date.now();
       const found = this.#storage.transactionSync(
         (): Publishable | UploadState | FinishClaim => {
-          const row = this.#ownUpload(storeId, principal, fileId, resource);
+          const row = this.#ownUpload(storeId, principal, fileId, alias);
           if (row.state !== "uploading") {
             return this.#stateOf(row);
           }
@@ -902,14 +899,14 @@ export class FileHost {
   publish(
     storeId: StoreId,
     principal: { userId: string; staff: boolean },
-    resource: unknown,
+    alias: unknown,
     fileId: unknown,
     verified: boolean,
     claim: string
   ): UploadState {
     // Whatever it answers, this finish's check is over.
     try {
-      return this.#published(storeId, principal, resource, fileId, verified);
+      return this.#published(storeId, principal, alias, fileId, verified);
     } finally {
       if (typeof fileId === "string") {
         this.#endClaim(fileId, claim);
@@ -921,14 +918,14 @@ export class FileHost {
   #published(
     storeId: StoreId,
     { userId: principal, staff }: { userId: string; staff: boolean },
-    resource: unknown,
+    alias: unknown,
     fileId: unknown,
     verified: boolean
   ): UploadState {
     // A rejection is written, then refused once its transaction committed:
     // thrown inside, it would undo the deletion it refuses with.
     const state = this.#storage.transactionSync((): UploadState | null => {
-      const row = this.#ownUpload(storeId, principal, fileId, resource);
+      const row = this.#ownUpload(storeId, principal, fileId, alias);
       if (row.state === "deleted") {
         throw fileErrors.create("file.cancelled");
       }
@@ -961,11 +958,11 @@ export class FileHost {
   cancel(
     storeId: StoreId,
     principal: string,
-    resource: unknown,
+    alias: unknown,
     fileId: unknown
   ): UploadState {
     return this.#storage.transactionSync(() => {
-      const row = this.#ownUpload(storeId, principal, fileId, resource);
+      const row = this.#ownUpload(storeId, principal, fileId, alias);
       if (row.state === "uploading") {
         return this.#stateOf(
           this.#move(row, { state: "deleted", how: "cancelled" })
@@ -1039,22 +1036,22 @@ export class FileHost {
   }
 
   /**
-   * File `fileId`, uploaded through `resource`, if `reader` may read it
+   * File `fileId`, uploaded through `alias`, if `reader` may read it
    * now (see the header): what it is, and its recorded chunks to read.
    * `file.not_found` otherwise, the same however it isn't readable.
    */
   async content(
     storeId: StoreId,
     reader: FileReader,
-    resource: unknown,
+    alias: unknown,
     fileId: unknown
   ): Promise<FileContent> {
-    const checked = ids(fileId, resource);
+    const checked = ids(fileId, alias);
     this.#store.bind(storeIdSchema.parse(storeId));
     const row = this.#row(checked.fileId);
     if (
       row?.state !== "published" ||
-      row.resource !== checked.resource ||
+      row.resource !== checked.alias ||
       !(await this.#readable(reader, row)) ||
       // Deleted while it was checked: no longer there to read.
       this.#row(checked.fileId)?.state !== "published"
@@ -1080,7 +1077,7 @@ export class FileHost {
    * `content` answers, for a start that hands it to a workflow run
    * (core's workflow-starts.ts). `file.not_found` otherwise, the same
    * however it isn't readable: a file still uploading, deleted, uploaded
-   * through another resource, or not the reader's to read.
+   * through another binding, or not the reader's to read.
    */
   async readableThrough(
     storeId: StoreId,
@@ -1128,7 +1125,7 @@ export class FileHost {
   }
 
   /**
-   * Deletes `principal`'s file `fileId`, uploaded through `resource`: a
+   * Deletes `principal`'s file `fileId`, uploaded through `alias`: a
    * tombstone at once, its bytes purged after. Refused while a record
    * holds it (`file.referenced`). Deleting a deleted file answers as the
    * first deletion did; a key the person used for another file is
@@ -1139,11 +1136,11 @@ export class FileHost {
   delete(
     storeId: StoreId,
     { userId: principal, staff }: { userId: string; staff: boolean },
-    resource: unknown,
+    alias: unknown,
     fileId: unknown,
     key?: string
   ): void {
-    const checked = ids(fileId, resource);
+    const checked = ids(fileId, alias);
     this.#storage.transactionSync(() => {
       this.#store.bind(storeIdSchema.parse(storeId));
       if (key !== undefined) {
@@ -1169,7 +1166,7 @@ export class FileHost {
       if (
         row === undefined ||
         row.ownerId !== principal ||
-        row.resource !== checked.resource ||
+        row.resource !== checked.alias ||
         row.state === "uploading"
       ) {
         throw notFound();

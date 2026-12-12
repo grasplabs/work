@@ -186,6 +186,9 @@ jobs:
       #   check:app-kit: packages/app-kit against the registry's files it
       #     pins by hash, but for its listed changes; no network
       #     (scripts/app-kit-sync.ts).
+      #   check:definition-schemas: the definitions' published JSON Schemas
+      #     (apps/schemas/public/schemas/) are what their Zod schemas write
+      #     (scripts/definition-schemas.ts).
       #   check:kit-changelog: the kit's changelog names the surface report
       #     committed beside it (scripts/check-kit-changelog.ts);
       #     e2e-build, below, checks that the report is the one the build
@@ -193,7 +196,8 @@ jobs:
       - run: |
           checks=(check:migrations check:secrets check:docs check:product-name
             check:wrangler-configs check:vite-plus-oxc check:runtime-boundary
-            check:snowball check:ui check:app-kit check:kit-changelog)
+            check:snowball check:ui check:app-kit check:kit-changelog
+            check:definition-schemas)
           pids=()
           for check in "${checks[@]}"; do
             node --run "$check" > "$RUNNER_TEMP/$check.log" 2>&1 &

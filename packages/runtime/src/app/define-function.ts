@@ -5,7 +5,7 @@ import { descriptorOf } from "../common/sealed-descriptors.ts";
 import type { AnySchema } from "../common/value-schema.ts";
 import type { Infer, ObjectOutput, ValueShape } from "../common/value-types.ts";
 import { v } from "../common/values.ts";
-import type { Grant } from "./ctx-workflows.ts";
+import type { Binding } from "./ctx-workflows.ts";
 import { serverFunctions } from "./handlers.ts";
 import type { SchemaDefinition } from "./schema-types.ts";
 import type {
@@ -43,13 +43,13 @@ export interface MutationDefinition<
   Shape extends ValueShape,
   Returns extends AnySchema | undefined,
   Result,
-  Grants extends Grant,
+  Bindings extends Binding,
 > {
   readonly args: Shape;
   /** What it answers; without it, what its handler answers. */
   readonly returns?: Returns;
   readonly handler: (
-    ctx: MutationCtx<Tables, Grants>,
+    ctx: MutationCtx<Tables, Bindings>,
     args: ObjectOutput<Shape>
   ) => Result | Promise<Result>;
 }
@@ -59,7 +59,7 @@ export interface ActionDefinition<
   Shape extends ValueShape,
   Returns extends AnySchema | undefined,
   Result,
-  Grants extends Grant,
+  Bindings extends Binding,
 > {
   readonly args: Shape;
   /** What it answers; without it, what its handler answers. */
@@ -67,7 +67,7 @@ export interface ActionDefinition<
   /** Declared only by a streaming action (`StreamActionDefinition`). */
   readonly stream?: undefined;
   readonly handler: (
-    ctx: ActionCtx<Grants>,
+    ctx: ActionCtx<Bindings>,
     args: ObjectOutput<Shape>
   ) => Result | Promise<Result>;
 }
@@ -81,7 +81,7 @@ export interface StreamActionDefinition<
   Shape extends ValueShape,
   Returns extends AnySchema | undefined,
   Result,
-  Grants extends Grant,
+  Bindings extends Binding,
   Stream extends AnySchema,
 > {
   readonly args: Shape;
@@ -90,7 +90,7 @@ export interface StreamActionDefinition<
   /** Its progress snapshots: each one whole, bounded like a result. */
   readonly stream: Stream;
   readonly handler: (
-    ctx: StreamActionCtx<Grants, Infer<Stream>>,
+    ctx: StreamActionCtx<Bindings, Infer<Stream>>,
     args: ObjectOutput<Shape>
   ) => Result | Promise<Result>;
 }

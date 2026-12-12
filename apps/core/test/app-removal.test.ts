@@ -736,8 +736,8 @@ describe("removing an App", slow, () => {
         {
           subject: { type: "app", appId: app },
           object: { type: "platform" },
-          actions: ["statistics"],
-          binding: "STATS",
+          actions: ["brain"],
+          binding: "BRAIN",
         },
         {
           app: async (id, role) => await appFor(env, by, id, role),

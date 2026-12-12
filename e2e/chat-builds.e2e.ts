@@ -21,7 +21,6 @@ import { apiOf, peopleIn } from "./people.ts";
  */
 const invoices = testApp(
   {
-    name: "Invoice desk",
     tables: {
       invoices: {
         fields: { total: "v.number()" },
@@ -71,7 +70,7 @@ test("a builder publishes the draft a chat built from the App's workspace, which
     const { version } = await publishApp(
       api,
       app.id,
-      testApp({ name: "Invoice desk" }, { "src/routes/index.tsx": appPage })
+      testApp({}, { "src/routes/index.tsx": appPage })
     );
     // Shared with a colleague, who uses the live version.
     await api.apps.members.add(app.id, {

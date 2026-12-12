@@ -16,7 +16,7 @@ import { resumed, runInstance, sleeping, stopped, woken } from "./runs.ts";
 import { unique } from "./sign-in.ts";
 import { publishDefinition } from "./workflow-publishing.ts";
 
-// Typed failures of grasp-workflow/2 runs, published and started as a
+// Typed failures of workflow/1 runs, published and started as a
 // builder would, from their threat model. A catch takes only a failure
 // of a step in its own `try` list, or a raise there, filtered by the
 // error's code and its `when`; anything it doesn't take goes on

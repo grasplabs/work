@@ -156,12 +156,12 @@ const styles = stylex.create({
 /**
  * How a request names what it asks for, in the words the person knows it
  * by: a connection as the dialog offers it, a workflow by its name, the
- * Brain with its teams (`brainGrantName`), the platform's statistics.
+ * Brain with its teams (`brainGrantName`).
  */
 const objectName = (
-  { object, actions, workflowNames }: Permission,
+  { object, workflowNames }: Permission,
   read: Read,
-  words: { connection: string; statistics: string }
+  words: { connection: string }
 ): string => {
   switch (object.type) {
     case "connection": {
@@ -173,9 +173,7 @@ const objectName = (
       return workflowNamed(object.workflowId, workflowNames);
     }
     case "platform": {
-      return actions.includes("brain")
-        ? brainGrantName(object.teams ?? [], read.teams)
-        : words.statistics;
+      return brainGrantName(object.teams ?? [], read.teams);
     }
     case "app": {
       // Never an App's: only agents and workflows call an App's functions.
@@ -432,7 +430,6 @@ const RequestsView = ({
   const { requested } = read;
   const unnamed = {
     connection: t`A connection`,
-    statistics: t`The platform's statistics`,
   };
   return (
     <Card size="sm" asChild>

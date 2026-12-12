@@ -8,7 +8,7 @@ import {
   kitModuleName,
   workflowSdkModules,
 } from "@grasp-os/compiler";
-import { declaredPermission, manifestText } from "@grasp-os/runtime/host";
+import { declaredBinding, manifestText } from "@grasp-os/runtime/host";
 import {
   appTestTimeoutMs,
   maxAppTestName,
@@ -1003,7 +1003,7 @@ class FixtureSession extends TestTarget {
         identity.principal,
         identity.name,
         identity.role,
-        declaredPermission(this.#release.app, "people", "people") !== undefined
+        declaredBinding(this.#release.app, "people", "people") !== undefined
       ),
       actor: { type: "person", userId: identity.principal },
       // The test's store holds no one's data: nothing to record.

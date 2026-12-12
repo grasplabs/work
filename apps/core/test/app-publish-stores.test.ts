@@ -54,9 +54,8 @@ import { failure, person, sweptAway } from "./sealed-apps.ts";
 // one and binds to every later version, so the App's data outlives its
 // versions.
 
-/** The Notes App's definition, named `title`, its tables `notes` and `more`. */
-const notesSpec = (title: string, more: AppSpec["tables"] = {}): AppSpec => ({
-  name: title,
+/** The Notes App's definition: its tables `notes` and `more`. */
+const notesSpec = (more: AppSpec["tables"] = {}): AppSpec => ({
   tables: {
     notes: {
       fields: { title: "v.string().min(1).max(200)" },
@@ -66,9 +65,11 @@ const notesSpec = (title: string, more: AppSpec["tables"] = {}): AppSpec => ({
   },
 });
 
+/** The Notes App, its server code saying `title`, so each title is another version. */
 const notesFiles = (title = "Notes"): TestApp =>
-  testApp(notesSpec(title), {
-    "server/notes.ts": `import { v } from "@grasp-os/sdk";
+  testApp(notesSpec(), {
+    "server/notes.ts": `// ${title}
+import { v } from "@grasp-os/sdk";
 import { mutation, query } from "@server/_generated/server";
 
 export const create = mutation({
@@ -89,7 +90,7 @@ export const titles = query({
   });
 
 const emptyFiles: TestApp = testApp(
-  { name: "Hello", tables: {} },
+  { tables: {} },
   {
     "server/hello.ts": `import { v } from "@grasp-os/sdk";
 import { query } from "@server/_generated/server";
@@ -181,7 +182,6 @@ const evolvingFiles = (
   const fields = `title: v.string().min(1).max(200), ${extra}`;
   return testApp(
     {
-      name: "Notes",
       tables: {
         notes: {
           fields: {
@@ -680,12 +680,12 @@ describe("a store's definitions", { timeout: 120_000 }, () => {
   it("are recorded once each, numbered, and bound by each version", async () => {
     const { owner, app } = await appWith(notesFiles());
     await makeLive(env, owner, app, 1);
-    // The same schema and functions under another name: one definition.
+    // The same schema and functions in other code: one definition.
     await commitDefined(env, owner, app, notesFiles("Notes 2"));
     await makeLive(env, owner, app, 2);
     // Another table: a second definition.
     const widened = testApp(
-      notesSpec("Notes 3", { tags: { fields: { name: "v.string()" } } }),
+      notesSpec({ tags: { fields: { name: "v.string()" } } }),
       notesFiles("Notes 3").files
     );
     await commitDefined(env, owner, app, widened);
@@ -755,7 +755,6 @@ const teamRenamedMigration = async (
 ) => {
   const first = testApp(
     {
-      name: "Tickets",
       tables: {
         tickets: {
           fields: { title: "v.string()", team: "v.string()" },

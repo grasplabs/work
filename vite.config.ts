@@ -59,6 +59,9 @@ const generated = [
   // What App pages can import from the kit, as the compiler's build
   // writes it (packages/compiler/build.ts).
   "packages/app-kit/kit.api.md",
+  // The definitions' published JSON Schemas, as their generator writes
+  // them (scripts/definition-schemas.ts).
+  "apps/schemas/public/schemas/**",
   // The Snowball project's own stemmers, as its release ships them
   // (scripts/brain-snowball.ts).
   "packages/brain-next/src/snowball/**",

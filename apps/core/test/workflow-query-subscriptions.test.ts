@@ -49,24 +49,23 @@ const idp = mockIdp();
 const files = (declares?: WorkflowEventContract): TestApp =>
   testApp(
     {
-      name: "Requests",
       tables: {
         requests: {
           fields: { who: "v.string()" },
           access: { read: "appMembers", write: "appMembers" },
         },
       },
-      permissions: [
-        'permission.workflow("followUp", {\n  args: v.object({ who: v.string().trim().min(1) }),\n  returns: v.object({ status: v.string() }),\n})',
+      bindings: [
+        'binding.workflow("followUp", {\n  args: v.object({ who: v.string().trim().min(1) }),\n  returns: v.object({ status: v.string() }),\n})',
       ],
       ...(declares === undefined ? {} : { contracts: { followUp: declares } }),
     },
     {
       "server/requests.ts": `import { v } from "@grasp-os/sdk";
 import { action } from "@server/_generated/server";
-import { permissions } from "../grasp.config.ts";
+import { bindings } from "../grasp.config.ts";
 
-export const followUp = permissions.followUp;
+export const followUp = bindings.followUp;
 
 export const kickOff = action({
   args: { who: v.string() },
@@ -98,14 +97,14 @@ const objectSchema = (fields: Record<string, unknown>) => ({
 const documentOf = (
   steps: unknown[],
   status: unknown,
-  permissions: Record<string, unknown> = {}
+  bindings: Record<string, unknown> = {}
 ): string =>
   JSON.stringify({
     $schema: workflowSchemaUrl,
     args: objectSchema({ who: { kind: "string" } }),
     returns: objectSchema({ status: { kind: "string" } }),
     result: { status },
-    permissions,
+    bindings,
     steps,
   });
 

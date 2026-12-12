@@ -100,7 +100,6 @@ export const Route = createFileRoute("/")({ component: Writer });
 export const writerAppFiles = (): TestApp =>
   testApp(
     {
-      name: "Writer",
       tables: {
         drafts: {
           fields: { text: "v.string().max(2000)" },

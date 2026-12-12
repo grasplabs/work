@@ -71,7 +71,7 @@ const contract = {
 
 const { manifest } = inspectApp(
   registerApp({
-    config: defineApp({ name: "Jobs" }),
+    config: defineApp({}),
     schema,
     modules: {
       jobs: {
@@ -236,7 +236,7 @@ const notesManifest = (() => {
   const fields = { title: v.string(), category: v.string() };
   return inspectApp(
     registerApp({
-      config: defineApp({ name: "Notes" }),
+      config: defineApp({}),
       schema: defineSchema({
         notes: defineTable(fields).access({ read: "owner", write: "owner" }),
       }),

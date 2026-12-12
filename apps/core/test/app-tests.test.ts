@@ -41,7 +41,6 @@ import { watchStore } from "./store-watch-sockets.ts";
 
 const appFiles: TestApp = testApp(
   {
-    name: "Notes",
     tables: {
       notes: {
         fields: { title: "v.string().min(1).max(200)" },
@@ -52,12 +51,12 @@ const appFiles: TestApp = testApp(
         access: { read: "appMembers", write: "appBuilders" },
       },
     },
-    permissions: ['permission.brain({ operations: ["recall"] })'],
+    bindings: ['binding.brain({ operations: ["recall"] })'],
   },
   {
     "server/notes.ts": `import { AppError, v } from "@grasp-os/sdk";
 import { action, internalQuery, mutation, query } from "@server/_generated/server";
-import { permissions } from "../grasp.config.ts";
+import { bindings } from "../grasp.config.ts";
 
 export const create = mutation({
   args: { title: v.string().min(1).max(200) },
@@ -91,7 +90,7 @@ export const setMotto = mutation({
   handler: async (ctx, args) => await ctx.db.insert("mottos", args),
 });
 
-export const help = permissions.brain;
+export const help = bindings.brain;
 
 export const searchHelp = action({
   args: { text: v.string().min(1) },
@@ -327,7 +326,6 @@ describe("an App's tests", { timeout: 180_000 }, () => {
     const built = await appWith(
       testApp(
         {
-          name: "Deals",
           tables: {
             deals: {
               fields: { title: "v.string()", team: "v.string()" },
@@ -397,7 +395,6 @@ export default appTest(schema, {
     const built = await appWith(
       testApp(
         {
-          name: "Ledger",
           tables: {
             entries: {
               fields: { text: "v.string()" },

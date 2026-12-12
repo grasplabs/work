@@ -36,7 +36,7 @@ import { markOutsideData, outsideMarked } from "./run-evidence.ts";
 // - Reaching outside systems through the App. A workflow calls an App's
 //   queries and mutations, never its actions: only an action reaches
 //   connections, models or the Brain (the SDK's
-//   `isActionPermission`), and a workflow's own calls of those are
+//   `isActionBinding`), and a workflow's own calls of those are
 //   approved per version, as catalog bindings. A mutation may still
 //   start the workflows the App holds a grant to start, or notify
 //   people, as the App does for anyone using it: on the App's own

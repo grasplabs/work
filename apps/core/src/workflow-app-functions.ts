@@ -1,14 +1,14 @@
 import type { FunctionManifest } from "@grasp-os/runtime/host";
 import { isExpectedError } from "@grasp-os/shared/errors";
+import { canonicalText } from "@grasp-os/shared/json";
 import { checkWorkflow } from "@grasp-os/workflow-schema/check";
-import { formatLimits } from "@grasp-os/workflow-schema/format";
-import type { Permissions } from "@grasp-os/workflow-schema/format";
+import type { Bindings } from "@grasp-os/workflow-schema/format";
 
 import { loadRelease } from "./app-releases.ts";
 import { releaseFunctionsOf, usableApp } from "./apps.ts";
 import type { Acting } from "./auth/identity.ts";
 
-// What a workflow's App permissions (`permissions.apps`, GRA-1663) name,
+// What a workflow's App bindings (`bindings.apps`, GRA-1663) name,
 // as each App's current version has it, for whoever saves or publishes
 // the workflow: the queries and mutations it gives a stable ID.
 // Publication refuses a function an App doesn't give (anymore), and the
@@ -60,20 +60,20 @@ const callableFunctionsOf = async (
   }
 };
 
-/** Each App permission's callable functions, by ID, by its alias. */
+/** Each App binding's callable functions, by ID, by its alias. */
 export type PermittedFunctions = ReadonlyMap<
   string,
   ReadonlyMap<string, FunctionManifest>
 >;
 
 /**
- * Each App permission's callable functions, by its alias, as `by` may use
+ * Each App binding's callable functions, by its alias, as `by` may use
  * them: each App read once, however many aliases name it.
  */
 export const permittedFunctionsOf = async (
   env: Env,
   by: Acting | undefined,
-  apps: Permissions["apps"]
+  apps: Bindings["apps"]
 ): Promise<PermittedFunctions> => {
   const reads = new Map<
     string,
@@ -99,19 +99,16 @@ const isObject = (value: unknown): value is Record<string, unknown> =>
 
 /**
  * `source`, a workflow's document as text, with each App function's path
- * hint (`permissions.apps.<alias>.functions.<id>`) as the App's current
+ * hint (`bindings.apps.<alias>.functions.<id>`) as the App's current
  * version names that function, for `by`: so after a rename, the next save
  * shows, and the next build calls, the function by its new name, while
  * what is called stays its ID. The text as given when nothing changed, or
- * when it isn't a document with App permissions. When a name changed, the
- * document is written again as `JSON.stringify` writes it, two spaces
- * deep, or compact where that would take it past a definition's bound
- * (`formatLimits.bytes`): drafts are written by the chat, never kept for
- * their layout, and JSON keeps every value (a number as it reads back),
- * so only the layout of the text changes, and only on a rename.
+ * when it isn't a document with App bindings. When a name changed, the
+ * document is written again as its canonical JSON (`canonicalText`), as
+ * a draft is saved (workflow-editor.ts).
  *
  * Only a document that passes the format's check is read for its Apps:
- * one of another shape, or past its limits (64 permissions and App
+ * one of another shape, or past its limits (64 bindings and App
  * functions in all, one alias an App), reads none, and its save answers
  * its problems. Each App is read once, and what it read is answered
  * (`permitted`) for the save's check to read none again. Apps that
@@ -132,8 +129,8 @@ export const withCurrentFunctionNames = async (
   }
   const checked = checkWorkflow(parsed);
   const apps =
-    isObject(parsed) && isObject(parsed.permissions)
-      ? parsed.permissions.apps
+    isObject(parsed) && isObject(parsed.bindings)
+      ? parsed.bindings.apps
       : undefined;
   if (!checked.ok || !isObject(apps)) {
     return { source };
@@ -143,7 +140,7 @@ export const withCurrentFunctionNames = async (
     permitted = await permittedFunctionsOf(
       env,
       by,
-      checked.workflow.document.permissions?.apps
+      checked.workflow.document.bindings?.apps
     );
   } catch (error) {
     return {
@@ -152,8 +149,8 @@ export const withCurrentFunctionNames = async (
     };
   }
   let renamed = false;
-  for (const [alias, permission] of Object.entries(apps)) {
-    const functions = isObject(permission) ? permission.functions : undefined;
+  for (const [alias, binding] of Object.entries(apps)) {
+    const functions = isObject(binding) ? binding.functions : undefined;
     if (!isObject(functions)) {
       continue;
     }
@@ -167,12 +164,5 @@ export const withCurrentFunctionNames = async (
   if (!renamed) {
     return { source, permitted };
   }
-  const pretty = JSON.stringify(parsed, null, 2);
-  return {
-    source:
-      new TextEncoder().encode(pretty).byteLength <= formatLimits.bytes
-        ? pretty
-        : JSON.stringify(parsed),
-    permitted,
-  };
+  return { source: canonicalText(parsed), permitted };
 };

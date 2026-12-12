@@ -85,7 +85,7 @@ const liveDefinition = (model: string, more: unknown[] = []): string =>
       },
       portalKey: { label: secrets.sensitive, type: { kind: "string" } },
     },
-    permissions: { ai: { contract: model } },
+    bindings: { model: { contract: model } },
     args: objectSchema({ amount: { kind: "string" } }),
     returns: objectSchema({ status: { kind: "string" } }),
     result: { status: "done" },
@@ -249,7 +249,6 @@ const nestedAppsOf = (
 const notes = () =>
   testApp(
     {
-      name: "Notes",
       tables: {
         notes: {
           fields: { title: "v.string()" },
@@ -280,9 +279,7 @@ const onlyFunctionOf = async (app: string): Promise<string> => {
   )
     .bind(app)
     .first<{ definition: string }>();
-  const { functions = [] } = readDefinition(
-    JSON.parse(row?.definition ?? "null")
-  );
+  const { functions } = readDefinition(JSON.parse(row?.definition ?? "null"));
   const [only] = functions;
   if (only === undefined) {
     throw new Error("Expected the App to have a function");
@@ -553,7 +550,7 @@ describe("a step's app in a workflow's drawing", () => {
         args: objectSchema({}),
         returns: objectSchema({}),
         result: {},
-        permissions: {
+        bindings: {
           apps: { notes: { app, functions: { [titles]: "notes.titles" } } },
         },
         steps: [{ id: "listed", type: "call", app: "notes", function: titles }],

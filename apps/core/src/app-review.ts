@@ -1,7 +1,7 @@
 import { appCodeFiles } from "@grasp-os/compiler";
 import {
-  declaredPermission,
-  declaredPermissions,
+  declaredBinding,
+  declaredBindings,
   descriptorFromText,
   ownFiles,
 } from "@grasp-os/runtime/host";
@@ -185,14 +185,13 @@ const handsFilesOf = async (
   { app: manifest, workflows }: Pick<Release, "app" | "workflows">
 ): Promise<boolean> => {
   const readsFiles =
-    declaredPermission(manifest, "files", "files")?.operations.includes(
-      "read"
-    ) === true;
+    declaredBinding(manifest, "files", "files")?.operations.includes("read") ===
+    true;
   if (!readsFiles) {
     return false;
   }
   if (
-    declaredPermissions(manifest, "workflows").some(({ args }) =>
+    declaredBindings(manifest, "workflows").some(({ args }) =>
       takesStartFiles(args)
     )
   ) {
@@ -338,7 +337,7 @@ const manifestReviewOf = async (
       migrations: migrationsOf(release, previous, serverChanged),
       handsFilesToWorkflows: await handsFilesOf(env, release),
       readsPeople:
-        declaredPermission(release.app, "people", "people") !== undefined,
+        declaredBinding(release.app, "people", "people") !== undefined,
       rowRules: rowRulesOf(release.app),
     };
   } catch (error) {

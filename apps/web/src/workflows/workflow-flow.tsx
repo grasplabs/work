@@ -4,6 +4,7 @@ import type {
 } from "@grasp-os/shared/workflow-diagrams";
 import type {
   WorkflowDraft,
+  WorkflowDraftOutdated,
   WorkflowPublishedDiagram,
 } from "@grasp-os/shared/workflow-resources";
 import type { TriggerKind } from "@grasp-os/shared/workflow-triggers";
@@ -382,6 +383,23 @@ const Caption = ({ drawn }: { drawn: boolean }) => {
   );
 };
 
+/**
+ * Why the draft isn't the one its builders last saw: an older Grasp wrote
+ * it, in a format this one no longer reads, so it starts from the live
+ * version or an empty workflow (`outdated`). Shown whether it passes or
+ * not, apart from `Caption`.
+ */
+const OutdatedNote = ({ outdated }: { outdated: WorkflowDraftOutdated }) => {
+  const { t } = useLingui();
+  return (
+    <p {...stylex.props(styles.caption)}>
+      {outdated === "live"
+        ? t`This draft was made by an older version of Grasp, so it now starts from the live version. Ask Grasp in the chat to make your changes again.`
+        : t`This draft was made by an older version of Grasp, so it now starts from an empty workflow. Ask Grasp in the chat to build it again.`}
+    </p>
+  );
+};
+
 /** Nothing to draw: `words`, in the middle of the room the canvas would take. */
 const Nothing = ({ words, run }: { words: string; run?: ReactNode }) => (
   <div {...stylex.props(styles.nothing)}>
@@ -457,6 +475,9 @@ export const WorkflowFlow = ({
   const { step, open, close } = useOpenStep(diagram);
   return (
     <div {...stylex.props(styles.flow)}>
+      {draft.outdated === undefined ? null : (
+        <OutdatedNote outdated={draft.outdated} />
+      )}
       {draft.diagram === null ? <Caption drawn={diagram !== null} /> : null}
       {diagram === null ? (
         // Nothing passed yet, as a new workflow starts: its builders

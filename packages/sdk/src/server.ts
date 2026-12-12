@@ -17,7 +17,7 @@ export type {
   FunctionKind,
   FunctionReference,
   FunctionReturn,
-  Grant,
+  Binding,
   Group,
   MutationCtx,
   NotifyReceipt,

@@ -1,20 +1,18 @@
-// Compile-time guarantees of permissions (spec 12): a connection names a
+// Compile-time guarantees of bindings (spec 12): a connector names a
 // generated contract of the release (the SDK's connector catalog,
 // `connector-catalog.gen.ts`) and some of its actions, and
 // each declared action is then a member, `ctx.connections.<alias>.<action>(args)`,
 // whose arguments and answer come from the contract alone, without a cast
-// or a generic argument, and an undeclared one isn't a member; the
-// platform's functions are members of their namespace
-// (`ctx.grasp.statistics.read(args)`), typed by what `permission.grasp()`
-// declares of them; `ctx.ai`, `ctx.brain` and `ctx.grasp` are there
-// only for an action of an App that declares them. This file is
+// or a generic argument, and an undeclared one isn't a member; `ctx.ai`
+// and `ctx.brain` are there only for an action of an App that declares
+// them. This file is
 // type-checked by `vp check` and never run: every `@ts-expect-error`
 // below must stay an error.
 import { expectTypeOf } from "vite-plus/test";
 
 import { defineSchema } from "../src/app/define-schema.ts";
 import { defineTable } from "../src/app/define-table.ts";
-import { defineApp, permission } from "../src/app/index.ts";
+import { defineApp, binding } from "../src/app/index.ts";
 import type {
   BrainCard,
   BrainPack,
@@ -28,20 +26,20 @@ import type { ActionCtx } from "../src/app/server.ts";
 import type { JsonValue } from "../src/common/value-descriptor.ts";
 import { v } from "../src/common/values.ts";
 
-const mail = permission.connection("mail", {
+const mail = binding.connector("mail", {
   contract: "microsoft-365.users.messages@1",
   actions: ["create", "list"],
 });
 
 const { action } = serverModule(
   defineSchema({ notes: defineTable({ title: v.string() }) }),
-  defineApp({ name: "Mail", permissions: { connections: [mail] } })
+  defineApp({ bindings: { connectors: [mail] } })
 );
-const gmail = permission.connection("gmail", {
+const gmail = binding.connector("gmail", {
   contract: "google-workspace.gmail.users.messages@1",
   actions: ["send"],
 });
-const labels = permission.connection("labels", {
+const labels = binding.connector("labels", {
   contract: "google-workspace.gmail.users.labels@1",
   actions: ["list"],
 });
@@ -118,14 +116,14 @@ action({
 
 // Refused: a contract the release doesn't generate.
 // @ts-expect-error -- not a generated contract
-permission.connection("x", { contract: "grasp.mail@1", actions: ["send"] });
+binding.connector("x", { contract: "grasp.mail@1", actions: ["send"] });
 // Refused: an action its contract doesn't have, though another one does.
-permission.connection("other", {
+binding.connector("other", {
   contract: "microsoft-365.users.messages@1",
   // @ts-expect-error -- Google's mail has labels; Microsoft's hasn't
   actions: ["labels"],
 });
-permission.connection("other", {
+binding.connector("other", {
   contract: "microsoft-365.users.events@1",
   // @ts-expect-error -- `list` is the messages', not the events'
   actions: ["list"],
@@ -174,7 +172,7 @@ expectTypeOf(sent.id).toBeNumber();
 // A Composio toolkit's contract (`composio.<toolkit>@1`): its tools change
 // without a release, so it isn't in the catalog and its calls are untyped
 // JSON, checked by the host against the contract its binding pinned.
-const crm = permission.connection("crm", {
+const crm = binding.connector("crm", {
   contract: "composio.hubspot@1",
   actions: ["HUBSPOT_LIST_CONTACTS"],
 });
@@ -194,7 +192,7 @@ expectTypeOf(crmCtx.connections.crm).not.toHaveProperty(
 
 // An action name with `-` is a camel-case member; the host still gets
 // the name as declared.
-const tools = permission.connection("tools", {
+const tools = binding.connector("tools", {
   contract: "composio.tools@1",
   actions: ["send-mail", "get-v2"],
 });
@@ -205,43 +203,24 @@ expectTypeOf(
 expectTypeOf(toolsCtx.connections.tools.getV2).toBeFunction();
 expectTypeOf(toolsCtx.connections.tools).not.toHaveProperty("send-mail");
 
-permission.connection("old", {
+binding.connector("old", {
   // @ts-expect-error -- Composio contracts are generated at version 1 only
   contract: "composio.hubspot@2",
   actions: ["X"],
 });
-permission.connection("lookalike", {
+binding.connector("lookalike", {
   // @ts-expect-error -- not a Composio contract: a family of no native connector
   contract: "hubspot.crm@1",
   actions: ["X"],
 });
 
 // Apps don't call each other: there's no declaration of another App's
-// functions.
-expectTypeOf(permission).not.toHaveProperty("app");
-
-// The platform's own read-only functions, under `grasp`.
-const grasp = permission.grasp();
-declare const graspCtx: ActionCtx<typeof grasp>;
-const runs = await graspCtx.grasp.statistics.read({
-  measure: "platform.workflow_runs",
-  days: 30,
-  apps: ["app_1"],
-  groupBy: ["app"],
-});
-expectTypeOf(runs.groups[0]?.count).toEqualTypeOf<number | undefined>();
-// Only the platform's functions are members, and there's no `call`.
-expectTypeOf(graspCtx.grasp.statistics).not.toHaveProperty("write");
-expectTypeOf(graspCtx.grasp).not.toHaveProperty("call");
-await graspCtx.grasp.statistics.read({
-  // @ts-expect-error -- only the measures the platform publishes
-  measure: "invoices_booked",
-  days: 30,
-  apps: ["app_1"],
-});
+// functions, and the platform's own `grasp` is gone.
+expectTypeOf(binding).not.toHaveProperty("app");
+expectTypeOf(binding).not.toHaveProperty("grasp");
 
 // AI: text, or the value of the `output` a request asks for.
-const ai = permission.ai({ maxOutputTokens: 500 });
+const ai = binding.model({ maxOutputTokens: 500 });
 declare const aiCtx: ActionCtx<typeof ai>;
 expectTypeOf(
   aiCtx.ai.generate({ prompt: "Hi" })
@@ -254,7 +233,7 @@ expectTypeOf(
 ).resolves.toEqualTypeOf<{ tags: string[] }>();
 
 // The Brain: the operations it declares, and no other.
-const brain = permission.brain({ operations: ["recall"] });
+const brain = binding.brain({ operations: ["recall"] });
 declare const brainCtx: ActionCtx<typeof brain>;
 expectTypeOf(
   brainCtx.brain.recall({ question: "leave", budget: { tokens: 800 } })
@@ -274,7 +253,7 @@ await brainCtx.brain.recall({
   person: "someone",
 });
 // The Brain's skills: only the operations declared, each its own shapes.
-const skillsBrain = permission.brain({
+const skillsBrain = binding.brain({
   operations: ["skills.select", "skills.read"],
 });
 declare const skillsCtx: ActionCtx<typeof skillsBrain>;
@@ -290,11 +269,11 @@ expectTypeOf(
 await skillsCtx.brain.skills.read({ skill: { scope: "grasp", name: "x" } });
 expectTypeOf(skillsCtx.brain).not.toHaveProperty("recall");
 expectTypeOf(brainCtx.brain).not.toHaveProperty("skills");
-const selectOnly = permission.brain({ operations: ["skills.select"] });
+const selectOnly = binding.brain({ operations: ["skills.select"] });
 declare const selectCtx: ActionCtx<typeof selectOnly>;
 expectTypeOf(selectCtx.brain.skills).not.toHaveProperty("read");
 // Entities: each its own shapes, under the operations declared.
-const entitiesBrain = permission.brain({ operations: ["entities.get"] });
+const entitiesBrain = binding.brain({ operations: ["entities.get"] });
 declare const entitiesCtx: ActionCtx<typeof entitiesBrain>;
 expectTypeOf(
   entitiesCtx.brain.entities.get({ entity: "e" })

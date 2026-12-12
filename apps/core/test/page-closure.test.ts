@@ -22,7 +22,7 @@ const idp = mockIdp();
 const entryBudget = 1024 * 1024;
 
 const files = testApp(
-  { name: "Closure", tables: {} },
+  { tables: {} },
   {
     // An App of spec 8's layout with nothing to call: what is measured is
     // the pages, which call nothing of it.

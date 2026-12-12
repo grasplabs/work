@@ -1,4 +1,6 @@
 import { v } from "@grasp-os/runtime/app";
+import { sha256Hex } from "@grasp-os/shared/encoding";
+import { canonicalText } from "@grasp-os/shared/json";
 import type { Role } from "@grasp-os/shared/roles";
 import { workflowSchemaUrl } from "@grasp-os/workflow-schema/format";
 import { env } from "cloudflare:workers";
@@ -75,15 +77,15 @@ const newTeam = async (): Promise<string> => {
 
 interface Draft {
   status?: string;
-  permissions?: Record<string, unknown>;
+  bindings?: Record<string, unknown>;
   steps?: unknown[];
   instructions?: string;
 }
 
-/** A grasp-workflow/2 definition's text: a greeting, by default. */
+/** A workflow/1 definition's text: a greeting, by default. */
 const definitionOf = ({
   status = "done",
-  permissions = {},
+  bindings = {},
   steps = [idleStep],
   instructions = "Greet the person.",
 }: Draft = {}): string =>
@@ -99,7 +101,7 @@ const definitionOf = ({
         sensitive: false,
       },
     },
-    permissions,
+    bindings,
     steps,
   });
 
@@ -191,7 +193,6 @@ describe("publishing a version", () => {
       resourceId: workflow.id,
       version: 1,
       contractVersion: "1.0.0",
-      profile: "grasp-workflow/2",
       bindings: [],
       author: ada.userId,
     });
@@ -213,9 +214,27 @@ describe("publishing a version", () => {
       current: current.currentVersion,
       versions: versions.map(({ version }) => version),
     }).toStrictEqual({ current: 2, versions: [2, 1] });
-    await expect(workflowDefinition(env, ada, workflow.id, 1)).resolves.toBe(
-      definitionOf()
-    );
+    // Kept as its canonical JSON, as an App's definition is, and hashed
+    // as that very text. Its format is its definition's `$schema`: no
+    // profile beside it.
+    const stored = await env.DB.prepare(
+      "SELECT definition, definition_hash FROM workflow_resource_versions WHERE workflow_resource_id = ? AND version = 1"
+    )
+      .bind(workflow.id)
+      .first<{ definition: string; definition_hash: string }>();
+    expect({
+      stored: stored?.definition,
+      hash: stored?.definition_hash,
+      published: first.definitionHash,
+      read: await workflowDefinition(env, ada, workflow.id, 1),
+      profile: Object.hasOwn(first, "profile"),
+    }).toStrictEqual({
+      stored: canonicalText(JSON.parse(definitionOf())),
+      hash: await sha256Hex(stored?.definition ?? ""),
+      published: stored?.definition_hash,
+      read: canonicalText(JSON.parse(definitionOf())),
+      profile: false,
+    });
     const events = await allEvents();
     const published = events.filter(
       ({ action, target }) =>
@@ -301,8 +320,8 @@ describe("publishing a version", () => {
     }
     const holding = (count: number) =>
       definitionOf({
-        permissions: {
-          ai: { contract: model },
+        bindings: {
+          model: { contract: model },
           events: Object.fromEntries(
             events
               .slice(0, count)
@@ -314,7 +333,7 @@ describe("publishing a version", () => {
     const published = await publish(admin, workflow.id, holding(63));
     await expect(
       problemCodes(publish(admin, workflow.id, holding(64)))
-    ).resolves.toStrictEqual(["workflow.too_many_permissions /permissions"]);
+    ).resolves.toStrictEqual(["workflow.too_many_bindings /bindings"]);
     expect(
       published.bindings.map(({ contractId }) => contractId).toSorted()
     ).toStrictEqual([model, ...events.slice(0, 63)].toSorted());

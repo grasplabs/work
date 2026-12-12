@@ -64,7 +64,7 @@ const cancelQuietly = async (transfer: UploadTransfer): Promise<void> => {
  * `bytesTotal`) and `upload` and `cancel`.
  *
  * ```tsx
- * const upload = useUpload(permissions.files);
+ * const upload = useUpload(bindings.files);
  * const attach = useMutation(api.notes.attachFile);
  * // In a handler:
  * const file = await upload.upload(picked);

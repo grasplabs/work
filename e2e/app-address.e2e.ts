@@ -34,7 +34,7 @@ import { origin } from "./stack.ts";
  * reached Grasp's own address.
  */
 const keeping = testApp(
-  { name: "Keeper", tables: {} },
+  { tables: {} },
   {
     "src/routes/index.tsx": `import { createFileRoute } from "@tanstack/react-router";
 import { Button } from "@grasp-os/app-kit/components/button";

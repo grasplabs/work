@@ -3,7 +3,7 @@ import {
   defineApp,
   defineSchema,
   defineTable,
-  permission,
+  binding,
   v,
 } from "@grasp-os/runtime/app";
 import {
@@ -108,7 +108,7 @@ const schema = defineSchema({
 });
 
 /** The workflow the App declares, by the alias its builders bind. */
-const followUp = permission.workflow("followUp", {
+const followUp = binding.workflow("followUp", {
   // Started with no input, it takes its declared default.
   args: v.object({ who: v.string().trim().min(1) }).default({ who: "Anyone" }),
   returns: v.object({ status: v.string() }),
@@ -116,8 +116,7 @@ const followUp = permission.workflow("followUp", {
 
 /** The App's config: the one workflow it declares. */
 const config = defineApp({
-  name: "Requests",
-  permissions: { workflows: [followUp] },
+  bindings: { workflows: [followUp] },
 });
 
 const { query, mutation, action } = serverModule(schema, config);
@@ -394,14 +393,11 @@ const sealedManifest = async (app: string) => {
     sdkVersion: "1.0.0",
     uiVersion: "1.0.0",
     compilerVersion: "1.0.0",
-    dependencyLockHash: zeros,
-    target: "app",
     dataStoreBindings: [],
     artifacts: [{ path: "server.js", sha256: zeros, bytes: 0 }],
-    bindings: [],
     verificationReportHash: zeros,
     migrationEvidence: [],
-    artifactTrust: "unreviewed",
+    pages: [],
   });
   const text = canonicalText(parsed);
   const hash = await sha256Hex(text);
@@ -454,7 +450,7 @@ const fixture = async (
       "INSERT INTO apps (id, name, description, owner_id, created_at) VALUES (?, 'Requests', '', ?, ?)"
     ).bind(app, ada.userId, Date.now()),
     env.DB.prepare(
-      "INSERT INTO app_versions (app_id, version, tree, files, author_id, created_at) VALUES (?, 1, 'tree', 0, ?, ?)"
+      "INSERT INTO app_versions (app_id, version, tree, definition, definition_hash, files, author_id, created_at) VALUES (?, 1, 'tree', '{}', 'hash', 0, ?, ?)"
     ).bind(app, ada.userId, Date.now()),
     env.DB.prepare(
       "INSERT INTO app_members (app_id, member_type, member_id, role, added_by, added_at) VALUES (?, 'person', ?, 'user', ?, ?)"
@@ -465,7 +461,7 @@ const fixture = async (
   const store = await openStore(env, storeId);
   await store.applySchema(applied(manifestText(manifest.schema)));
   const workflow = await workflowOf(ada, waits);
-  const binding = await standInBinding(app, "followUp", workflow.id, ada);
+  const bindingId = await standInBinding(app, "followUp", workflow.id, ada);
   const asked = await requestPermission(
     env,
     ada,
@@ -487,7 +483,7 @@ const fixture = async (
     app,
     workflowId: workflow.id,
     permissionId: asked.id,
-    bindingId: binding,
+    bindingId,
     store,
     release: {
       manifest: sealed.parsed,
@@ -1982,7 +1978,7 @@ describe("what a start rechecks, and records", () => {
   it("recovers an action's start under its key after an App upgrade that changed nothing of the start", async () => {
     const fx = await fixture();
     await env.DB.prepare(
-      "INSERT INTO app_versions (app_id, version, tree, files, author_id, created_at) VALUES (?, 2, 'tree', 0, ?, ?)"
+      "INSERT INTO app_versions (app_id, version, tree, definition, definition_hash, files, author_id, created_at) VALUES (?, 2, 'tree', '{}', 'hash', 0, ?, ?)"
     )
       .bind(fx.app, fx.ada.userId, Date.now())
       .run();

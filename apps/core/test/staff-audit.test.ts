@@ -64,7 +64,6 @@ const surfacesOf = (events: readonly AuditEvent[]): unknown[] =>
 /** An App whose page writes notes. */
 const notesApp: TestApp = testApp(
   {
-    name: "Notes",
     tables: {
       notes: {
         fields: { title: "v.string().min(1).max(200)" },

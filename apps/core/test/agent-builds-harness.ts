@@ -34,7 +34,7 @@ export const rates = (at: number): string =>
 export const appName = "Invoice desk";
 
 /** The Ledger's definition, which its first version got: empty, as it has pages alone. */
-export const ledgerDefinition = testApp({ name: "Ledger" });
+export const ledgerDefinition = testApp({});
 
 /** A page whose button is restyled, which the design system's class checks refuse. */
 export const restyled = `import { Button } from "@grasp-os/app-kit/components/button";

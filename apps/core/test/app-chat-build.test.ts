@@ -86,7 +86,7 @@ export const move = mutation({
 /** A config written by hand, as a model that guessed would write it. */
 const handwritten = `import { defineApp } from "@grasp-os/sdk";
 
-export default defineApp({ name: "Board" });
+export default defineApp({});
 `;
 
 /** The board's one page: four columns of cards. */

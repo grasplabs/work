@@ -33,12 +33,15 @@ export type SealedBuild = z.infer<typeof sealedBuildSchema>;
 const manifestBuildSchema = z.object({ build: sealedBuildSchema });
 
 /**
- * The format of a version's manifest, and of a test run's: 3 since a
- * Brain call step recalls or reads skills, never searches or reads a
- * source (`brainActions`); 2 when the contract it seals named what a run
- * takes and answers `args` and `returns`.
+ * The format of a version's manifest, and of a test run's: 4 since it
+ * names no profile (the definition's `$schema` says its format), its
+ * contract's version is `contractVersion`, and its build holds no copy of
+ * the definition nor a source map; 3 since a Brain call step recalls or
+ * reads skills, never searches or reads a source (`brainActions`); 2 when
+ * the contract it seals named what a run takes and answers `args` and
+ * `returns`.
  */
-export const workflowManifestFormat = 3;
+export const workflowManifestFormat = 4;
 
 /** What a manifest says of its format, before anything else. */
 const manifestFormatSchema = z.object({

@@ -51,7 +51,7 @@ export const hasExactly = (
   Object.keys(value).length === keys.length &&
   keys.every((key) => Object.hasOwn(value, key));
 
-/** A name a declaration gives: a table's, or a permission's alias. */
+/** A name a declaration gives: a table's, or a binding's alias. */
 export const namePattern = /^[A-Za-z][A-Za-z0-9_]{0,63}$/u;
 
 /** A SHA-256 in lower-case hex: a fingerprint, a schema hash, an address. */

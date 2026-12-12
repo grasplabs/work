@@ -125,24 +125,23 @@ const files = (
 ): TestApp =>
   testApp(
     {
-      name: "Invoices",
       tables: {
         invoices: {
           fields: { amount: "v.number()" },
           access: { read: "appMembers", write: "appMembers" },
         },
       },
-      permissions: [
-        'permission.workflow("review", {\n  args: v.object({ amount: v.number() }),\n  returns: v.object({ status: v.string() }),\n})',
+      bindings: [
+        'binding.workflow("review", {\n  args: v.object({ amount: v.number() }),\n  returns: v.object({ status: v.string() }),\n})',
       ],
       contracts: { review: declares },
     },
     {
       "server/invoices.ts": `import { v } from "@grasp-os/sdk";
 import { query } from "@server/_generated/server";
-import { permissions } from "../grasp.config.ts";
+import { bindings } from "../grasp.config.ts";
 
-export const review = permissions.review;
+export const review = bindings.review;
 
 export const count = query({
   args: {},
@@ -179,7 +178,7 @@ const definitionOf = (contract: string, looped = false): string => {
     args: objectDocument({ amount: { kind: "number" } }),
     returns: objectDocument({ status: { kind: "string" } }),
     result: { status: "done" },
-    permissions: { decisions: { approval: { contract } } },
+    bindings: { decisions: { approval: { contract } } },
     steps: looped
       ? [
           {
@@ -260,7 +259,7 @@ const eventDefinitionOf = (contract: string): string =>
     args: objectDocument({ amount: { kind: "number" } }),
     returns: objectDocument({ status: { kind: "string" } }),
     result: { status: "done" },
-    permissions: { events: { jobEvents: { contract } } },
+    bindings: { events: { jobEvents: { contract } } },
     steps: [
       {
         id: "awaitJob",

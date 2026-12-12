@@ -247,7 +247,7 @@ const appVersion = async (
   version: number
 ): Promise<void> => {
   await env.DB.prepare(
-    "INSERT INTO app_versions (app_id, version, tree, files, author_id, created_at) VALUES (?, ?, 'tree', 0, ?, ?)"
+    "INSERT INTO app_versions (app_id, version, tree, definition, definition_hash, files, author_id, created_at) VALUES (?, ?, 'tree', '{}', 'hash', 0, ?, ?)"
   )
     .bind(app, version, author.userId, Date.now())
     .run();
@@ -457,8 +457,8 @@ describe("a person starting a workflow", () => {
         "UPDATE workflow_resource_versions SET manifest = ?, manifest_hash = ? WHERE workflow_resource_id = ? AND version = 1"
       ).bind(earlier, await sha256Hex(earlier), workflow.id),
       env.DB.prepare(
-        // Back as migration 0345 left it: only a version's label changes.
-        "CREATE TRIGGER workflow_resource_versions_immutable_update BEFORE UPDATE OF workflow_resource_id, version, contract_version, definition, definition_hash, profile_version, contract, contract_hash, manifest, manifest_hash, author_id, created_at, seal_id ON workflow_resource_versions BEGIN SELECT RAISE(ABORT, 'workflow_resource_versions are immutable'); END"
+        // Back as migration 0346 left it: only a version's label changes.
+        "CREATE TRIGGER workflow_resource_versions_immutable_update BEFORE UPDATE OF workflow_resource_id, version, contract_version, definition, definition_hash, contract, contract_hash, manifest, manifest_hash, author_id, created_at, seal_id ON workflow_resource_versions BEGIN SELECT RAISE(ABORT, 'workflow_resource_versions are immutable'); END"
       ),
     ]);
     expect({
@@ -533,7 +533,7 @@ describe("a person starting a workflow", () => {
             returns: objectSchema({ line: { kind: "string" } }),
           },
         ],
-        { permissions: { ai: { contract: key } } }
+        { bindings: { model: { contract: key } } }
       )
     );
     const refused = await outcome(
@@ -1352,18 +1352,18 @@ describe("permissions of independent resources", () => {
         actions: ["mail.send"],
         binding: "MAIL",
       }),
-      workflowPlatform: await askPermission(ada, {
-        subject,
+      triggerPlatform: await askPermission(ada, {
+        subject: { type: "trigger", triggerId: trigger.id },
         object: { type: "platform" },
-        actions: ["statistics"],
-        binding: "STATS",
+        actions: ["brain"],
+        binding: "BRAIN",
       }),
     }).toStrictEqual({
       notBuilder: "workflow.resource_unavailable",
       notInWorkflow: "workflow.resource_unavailable",
       triggerReads: "permission.invalid",
       triggerConnects: "permission.invalid",
-      workflowPlatform: "permission.invalid",
+      triggerPlatform: "permission.invalid",
     });
   });
 

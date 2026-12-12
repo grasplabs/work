@@ -7,7 +7,7 @@ import {
 } from "node:fs";
 import path from "node:path";
 
-import { definitionPackageFormatVersion } from "@grasp-os/shared/definition-packages";
+import { packageSchemaUrl } from "@grasp-os/shared/definition-formats";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 import { parse } from "yaml";
 import { z } from "zod";
@@ -543,28 +543,17 @@ export default defineMigration({
     });
 
     it("refuses a package of another format by its format, saying how to recover", async () => {
-      const current = definitionOf();
-      const older = { ...current, formatVersion: 1 };
+      const other = "https://joingrasp.app/schemas/package.v2.json";
       let message = "packaged";
       try {
-        await packaged(older, scratch().out);
+        await packaged({ ...definitionOf(), $schema: other }, scratch().out);
       } catch (error) {
         message =
           error instanceof PackagingError ? error.message : String(error);
       }
-      let newer = "packaged";
-      try {
-        await packaged(
-          { ...current, formatVersion: definitionPackageFormatVersion + 1 },
-          scratch().out
-        );
-      } catch (error) {
-        newer = error instanceof PackagingError ? error.message : String(error);
-      }
-      expect({ message, newer }).toStrictEqual({
-        message: `The package is format 1; this checkout reads format ${definitionPackageFormatVersion}. Export the App's definition again.`,
-        newer: `The package is format ${definitionPackageFormatVersion + 1}; this checkout reads format ${definitionPackageFormatVersion}. Update this checkout to package it.`,
-      });
+      expect(message).toBe(
+        `The package's format is ${other}; this checkout reads ${packageSchemaUrl}. Export the App's definition again, or package it with the Grasp that exported it.`
+      );
     });
 
     it("meets the kit's peers only from the kit, never from an App's own versions", async () => {
@@ -654,10 +643,7 @@ export default defineMigration({
           )
         ),
         notAPackage: await refusalOf(
-          packaged(
-            { formatVersion: definitionPackageFormatVersion },
-            scratch().out
-          )
+          packaged({ $schema: packageSchemaUrl }, scratch().out)
         ),
       }).toStrictEqual({
         nonEmpty: "refused",

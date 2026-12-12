@@ -69,9 +69,9 @@ export interface CallOptions extends StepOptions {
 
 /**
  * A connection call's options: besides a call's, where a read that
- * answers a file keeps it (`into`, a files permission, its answer naming
+ * answers a file keeps it (`into`, a files binding, its answer naming
  * the kept file instead of its content) and where a write's attachments
- * come from (`from`, a files permission, its `attachments` naming run
+ * come from (`from`, a files binding, its `attachments` naming run
  * files by ID). The build seals both; its run host refuses a call that
  * names others.
  */
@@ -121,7 +121,7 @@ export interface FilesActions {
 }
 
 /**
- * What a brain permission's steps do, by action, with the same requests
+ * What a brain binding's steps do, by action, with the same requests
  * and answers as an App's action (`brain-recall.ts`): recall what everyone
  * in the company may read, whoever the run acts for; select and read its
  * skills (`skills.select`, `skills.read`); and read entities

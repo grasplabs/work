@@ -20,7 +20,7 @@ import type {
   GenerateRequest,
   StepOptions,
 } from "./workflow-steps.ts";
-import type { WorkflowPermissions } from "./workflow.ts";
+import type { WorkflowBindings } from "./workflow.ts";
 
 // The journal a workflow's handler runs on: the `ctx` whose every call is
 // a step of its own, journaled under its step's name, on the engine the
@@ -136,7 +136,7 @@ const deadlineOf = (until: number): { output: null; until: number } => {
 };
 
 /**
- * A connection call's files permissions (`into`, `from`), as the call
+ * A connection call's files bindings (`into`, `from`), as the call
  * sends them beside its arguments: none for any other call, and only
  * aliases. The host holds them to the build's.
  */
@@ -151,7 +151,7 @@ const filesOf = (
     (into !== undefined && typeof into !== "string") ||
     (from !== undefined && typeof from !== "string")
   ) {
-    throw invalidCall("A call's `into` and `from` name files permissions");
+    throw invalidCall("A call's `into` and `from` name files bindings");
   }
   return {
     ...(into === undefined ? {} : { into }),
@@ -160,7 +160,7 @@ const filesOf = (
 };
 
 interface JournalConfig {
-  readonly permissions: WorkflowPermissions;
+  readonly bindings: WorkflowBindings;
   readonly state: Readonly<Record<string, AnySchema>>;
   readonly params: unknown;
 }
@@ -185,7 +185,7 @@ const fitted = (schema: AnySchema, value: unknown, what: string): Json => {
  */
 export const journaledCtx = (
   engine: WorkflowEngine,
-  { permissions, state, params }: JournalConfig
+  { bindings, state, params }: JournalConfig
 ): {
   ctx: object;
   recordResult: (step: string, result: unknown) => Promise<Json>;
@@ -295,7 +295,7 @@ export const journaledCtx = (
             if (method === undefined) {
               throw new WorkflowError(
                 "workflow.invalid_step_call",
-                `This workflow has no permission named ${alias}.`
+                `This workflow has no binding named ${alias}.`
               );
             }
             const output = jsonValue(
@@ -315,24 +315,24 @@ export const journaledCtx = (
     };
 
   const connections = membersOf(
-    Object.entries(permissions.connections ?? {}).map(([alias, actions]) => [
+    Object.entries(bindings.connectors ?? {}).map(([alias, actions]) => [
       alias,
       pathMembers(actions, (operation) => call(alias, operation)),
     ])
   );
 
   // An App's functions, each by its path, each call sending the function's
-  // stable ID through the App permission's alias: the host holds it to
+  // stable ID through the App binding's alias: the host holds it to
   // the sealed call, whose App and function the document gave.
   const apps = membersOf(
-    Object.entries(permissions.apps ?? {}).map(([alias, functions]) => [
+    Object.entries(bindings.apps ?? {}).map(([alias, functions]) => [
       alias,
       pathMembers(functions, (id) => call(alias, id)),
     ])
   );
 
   /**
-   * The members of each files permission: exactly the actions its steps
+   * The members of each files binding: exactly the actions its steps
    * take, each a call of that action through its alias.
    */
   const actionMembers = (
@@ -344,10 +344,10 @@ export const journaledCtx = (
         membersOf(actions.map((action) => [action, call(alias, action)])),
       ])
     );
-  const files = actionMembers(permissions.files);
+  const files = actionMembers(bindings.files);
   // The Brain's actions by path: `skills.select` as `skills.select`.
   const brain = membersOf(
-    Object.entries(permissions.brain ?? {}).map(([alias, actions]) => [
+    Object.entries(bindings.brain ?? {}).map(([alias, actions]) => [
       alias,
       pathMembers(
         Object.fromEntries(actions.map((action) => [action, action])),
@@ -357,7 +357,7 @@ export const journaledCtx = (
   );
 
   const ai =
-    permissions.ai === true
+    bindings.model === true
       ? membersOf([
           [
             "generate",
@@ -426,7 +426,7 @@ export const journaledCtx = (
   };
 
   const decisions = membersOf(
-    (permissions.decisions ?? []).map((alias) => [
+    (bindings.decisions ?? []).map((alias) => [
       alias,
       membersOf([["ask", ask]]),
     ])
@@ -458,7 +458,7 @@ export const journaledCtx = (
   };
 
   const events = membersOf(
-    Object.keys(permissions.events ?? {}).map((alias) => [
+    Object.keys(bindings.events ?? {}).map((alias) => [
       alias,
       membersOf([["waitFor", waitFor]]),
     ])

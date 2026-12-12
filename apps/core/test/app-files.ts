@@ -42,7 +42,6 @@ import { signedInApi } from "./sign-in.ts";
 
 export const files: TestApp = testApp(
   {
-    name: "Notes",
     tables: {
       notes: {
         fields: {
@@ -60,8 +59,8 @@ export const files: TestApp = testApp(
         access: { read: "appMembers", write: "appMembers" },
       },
     },
-    permissions: [
-      'permission.files({\n  operations: ["upload", "read", "attach", "delete"],\n})',
+    bindings: [
+      'binding.files({\n  operations: ["upload", "read", "attach", "delete"],\n})',
     ],
   },
   {
@@ -187,11 +186,11 @@ export const unpin = mutation({
 
     "src/routes/index.tsx": `import { createFileRoute } from "@tanstack/react-router";
 import { useFile, useUpload } from "@grasp-os/sdk/react";
-import { permissions } from "@server/_generated/api";
+import { bindings } from "@server/_generated/api";
 
 function Notes() {
-  const upload = useUpload(permissions.files);
-  const shown = useFile(permissions.files, upload.status === "completed" ? upload.file : "skip");
+  const upload = useUpload(bindings.files);
+  const shown = useFile(bindings.files, upload.status === "completed" ? upload.file : "skip");
   return <p>{upload.status} {shown?.name ?? ""}</p>;
 }
 
@@ -265,8 +264,8 @@ const apiOf = (release: Release) => ({
   ),
 });
 
-/** The App's `permissions`, as its pages import them from `@server/_generated/api`. */
-export const permissions = {
+/** The App's `bindings`, as its pages import them from `@server/_generated/api`. */
+export const bindings = {
   files: {
     kind: "files",
     alias: "files",

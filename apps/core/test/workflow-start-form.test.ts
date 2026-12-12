@@ -45,7 +45,7 @@ const person = async (role: Role): Promise<Identity> => {
 };
 
 /**
- * A grasp-workflow/2 definition whose input is an object of `fields`, its
+ * A workflow/1 definition whose input is an object of `fields`, its
  * one step titled `version`, so each version's document differs.
  */
 const definitionOf = (

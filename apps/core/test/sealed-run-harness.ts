@@ -58,7 +58,7 @@ import { publishDefinition } from "./workflow-publishing.ts";
 // The run host's harness for a sealed build's run (sealed-run.ts), shared
 // by the tests that run a module of their own against a real published
 // workflow's sealed build: sealed-run*.test.ts, and the runs of
-// grasp-workflow/2's generated code (workflow-schema-runs.test.ts,
+// workflow/1's generated code (workflow-schema-runs.test.ts,
 // workflow-schema-waits.test.ts).
 
 /** The model the organization chose, the one the model binding names. */
@@ -179,9 +179,9 @@ export const sealedWorkflow = async (extra: readonly unknown[] = []) => {
       returns: objectOf({ status: { kind: "string" } }),
       result: { status: "done" },
       params: { token: { label: "Token", type: { kind: "string" } } },
-      permissions: {
-        connections: { mail: { contract: mailKey } },
-        ai: { contract: modelKey },
+      bindings: {
+        connectors: { mail: { contract: mailKey } },
+        model: { contract: modelKey },
       },
       steps: [
         { id: "linger", type: "wait", for: "1 hour" },
@@ -897,7 +897,7 @@ export const decisionWorkflow = async () => {
         approved: { $expr: "!review.timedOut && review.approved" },
         by: { $expr: 'review.timedOut ? "" : review.by' },
       },
-      permissions: { decisions: { approval: { contract } } },
+      bindings: { decisions: { approval: { contract } } },
       steps: [
         { id: "linger", type: "wait", for: "1 hour" },
         {

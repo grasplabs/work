@@ -148,8 +148,8 @@ describe("the release's general contracts", { timeout: 60_000 }, () => {
     const workflow = await publishedWorkflow(builder, () =>
       definitionOf(checkedTasks, {
         status: checkedStatus,
-        permissions: {
-          ai: { contract: modelStepContract },
+        bindings: {
+          model: { contract: modelStepContract },
           decisions: { check: { contract: approvalContract } },
         },
       })

@@ -65,7 +65,6 @@ export const titles = query({
 const notes = (): TestApp =>
   testApp(
     {
-      name: "Notes",
       tables: {
         notes: {
           fields: { title: "v.string().min(1).max(200)" },
@@ -88,8 +87,8 @@ const committed = async (app: string) => {
 
 /** The IDs App `app`'s latest version gives its functions, by path. */
 const idsOf = async (app: string): Promise<Map<string, string>> => {
-  const { functions = [] } = await committed(app);
-  return new Map(functions.map(({ id, name }) => [name, id]));
+  const { functions } = await committed(app);
+  return new Map(functions.map(({ id, path }) => [path, id]));
 };
 
 /** The ID App `app`'s latest version gives function `name`. */
@@ -374,7 +373,7 @@ export const create = mutation({
 });
 `,
       },
-      { op: "renameFunction", function: "notes.create", name: "notes.add" }
+      { op: "renameFunction", from: "notes.create", to: "notes.add" }
     );
     // Made current, the grants stand: they are of the access.
     const admin = await signedInApi(idp, "admin");
@@ -584,7 +583,7 @@ import { query } from "@server/_generated/server";
       app,
       first,
       { "server/notes.ts": notesCode("add") },
-      { op: "renameFunction", function: "notes.create", name: "notes.add" }
+      { op: "renameFunction", from: "notes.create", to: "notes.add" }
     );
     await published(builder, app, renamed);
 
@@ -743,8 +742,8 @@ export const stamp = action({
     await requestGranted(idp, builder, {
       subject: { type: "app", appId: app },
       object: { type: "platform" },
-      actions: ["statistics"],
-      binding: "STATISTICS_READ",
+      actions: ["brain"],
+      binding: "BRAIN",
     });
 
     const { output } = await admin.api.dataPolicy.read(starter.id);
@@ -772,8 +771,8 @@ export const list = query({
         app,
         source,
         { "server/notes.ts": listed },
-        { op: "renameFunction", function: "notes.titles", name: "notes.list" },
-        { op: "renameFunction", function: "notes.create", name: "notes.titles" }
+        { op: "renameFunction", from: "notes.titles", to: "notes.list" },
+        { op: "renameFunction", from: "notes.create", to: "notes.titles" }
       )
     );
     // `titles`' ID renamed away to a path no code exports: the code still
@@ -784,7 +783,7 @@ export const list = query({
         app,
         source,
         {},
-        { op: "renameFunction", function: "notes.titles", name: "notes.gone" }
+        { op: "renameFunction", from: "notes.titles", to: "notes.gone" }
       )
     );
     // The rename tool refuses a path held already; a definition given
@@ -795,11 +794,11 @@ export const list = query({
         {
           ...latest,
           functions: (latest.functions ?? []).flatMap((fn) => {
-            if (fn.name === "notes.titles") {
+            if (fn.path === "notes.titles") {
               return [];
             }
-            return fn.name === "notes.create"
-              ? [{ ...fn, name: "notes.titles" }]
+            return fn.path === "notes.create"
+              ? [{ ...fn, path: "notes.titles" }]
               : [fn];
           }),
         },

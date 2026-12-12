@@ -137,11 +137,6 @@ export const brainTeamsSchema = z
  * What the platform itself offers an App, as a permission's object, one
  * action per permission (its stub does that one thing):
  *
- * - `statistics`: the measures the platform publishes of Apps' runs
- *   (`platformMeasures` in `@grasp-os/shared/platform-measures`), which an App
- *   reads only once an admin grants it this, and then only of Apps whose
- *   runs the person it acts for may see. An App's own statistics need no
- *   permission.
  * - `brain`: reading the company Brain, and only reading: recall, reads of
  *   its evidence and of its open questions (gaps). Apps, runs and agents
  *   share this one permission, and start without it. A grant never
@@ -171,7 +166,7 @@ const platformObjectSchema = z.strictObject({
  * `read`, writing with `write`: core's agent-apps.ts), one of an App's
  * functions, for an independent workflow (`function`, the stable ID the
  * App's definition gives it, with the one action `call`: core's
- * workflows/app-calls.ts), or the platform's own statistics.
+ * workflows/app-calls.ts), or the platform's own Brain.
  */
 export const permissionObjectSchema = z.discriminatedUnion("type", [
   z.strictObject({
@@ -209,12 +204,12 @@ const connectionActionPattern = /^[A-Za-z][\w.-]{0,63}$/u;
 /** The actions of workflows and the platform, fixed by the platform. */
 const platformActions = {
   workflow: ["read", "start", "send"],
-  platform: ["statistics", "brain"],
+  platform: ["brain"],
 } as const;
 
 /**
  * What a platform permission's one action is: each is a binding of its
- * own kind in an App's env (statistics, the Brain).
+ * own kind in an App's env (the Brain).
  */
 export const platformActionSchema = z.enum(platformActions.platform);
 export type PlatformAction = z.infer<typeof platformActionSchema>;
@@ -356,9 +351,6 @@ const platformBindingNames: ReadonlySet<string> = new Set([
   // The month model spend counts in, which tests set (core's
   // src/model-spend.ts).
   "SPEND_MONTH",
-  // The platform's statistics (core's src/statistics.ts), next to its permissions.
-  "STATISTICS",
-  "STATISTICS_READ_LIMITS",
   // Each sync source's index (connect's src/sync-index.ts).
   "SYNC_INDEX",
   // The client's own Teams bot (connect's src/channels.ts).
@@ -483,7 +475,7 @@ export type PermissionRequest = z.input<typeof permissionRequestSchema>;
  * A permission a blueprint declares (a built-in's `blueprint.json`, or
  * what its App asked for as it was marked): a request without its
  * subject, which is every App created from it. Only what the platform
- * offers (its statistics, the Brain): the thing that names
+ * offers (the Brain): the thing that names
  * the same for whoever creates from it, where a connection is someone's
  * or set up for one App, and a workflow or exports name an App its
  * creator may not see.
@@ -513,7 +505,7 @@ export const blueprintWorkflowMaxLength = 256 * 1024;
 /**
  * An independent workflow a built-in blueprint ships (core's
  * app-blueprints.ts): each App created from it gets a workflow of its
- * creator's own, published from `definition` (grasp-workflow/2 JSON)
+ * creator's own, published from `definition` (workflow/1 JSON)
  * and bound to the App under `alias`, and asks, under `binding`, for the
  * permission to start it. Never a grant: the request waits for an admin,
  * and each of the version's catalog bindings for an admin's approval.

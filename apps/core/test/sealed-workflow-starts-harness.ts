@@ -25,23 +25,22 @@ import { publishDefinition } from "./workflow-publishing.ts";
 export const files = (): TestApp =>
   testApp(
     {
-      name: "Requests",
       tables: {
         requests: {
           fields: { who: "v.string()" },
           access: { read: "appMembers", write: "appMembers" },
         },
       },
-      permissions: [
-        'permission.workflow("followUp", {\n  args: v.object({ who: v.string().trim().min(1) }),\n  returns: v.object({ status: v.string() }),\n})',
+      bindings: [
+        'binding.workflow("followUp", {\n  args: v.object({ who: v.string().trim().min(1) }),\n  returns: v.object({ status: v.string() }),\n})',
       ],
     },
     {
       "server/requests.ts": `import { v } from "@grasp-os/sdk";
 import { action, mutation } from "@server/_generated/server";
-import { permissions } from "../grasp.config.ts";
+import { bindings } from "../grasp.config.ts";
 
-export const followUp = permissions.followUp;
+export const followUp = bindings.followUp;
 
 export const submit = mutation({
   args: { who: v.string() },

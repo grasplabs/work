@@ -11,6 +11,28 @@ Each entry:
 
 A change of behaviour alone needs an entry too, with the hash of the entry below it.
 
+## Permissions are bindings, and each kind has one name
+
+Surface: 3fb97b68c3570e9b
+
+- An App's declarations are bindings: before `import { permission } from "@grasp-os/sdk"` and `permission.connection("mail", { contract, actions })` → after `import { binding } from "@grasp-os/sdk"` and `binding.connector("mail", { contract, actions })`; `permission.ai(...)` → `binding.model(...)`; `permission.brain`, `.workflow`, `.files` and `.links` → `binding.brain`, `.workflow`, `.files` and `.links`.
+- `defineApp({ permissions })` → `defineApp({ bindings })`, each kind under its one name: before `defineApp({ permissions: { ai: …, connections: [mail] } })` → after `defineApp({ bindings: { model: …, connectors: [mail] } })`.
+- `permissions` from `@server/_generated/api` → `bindings`: before `import { permissions } from "@server/_generated/api"` and `useUpload(permissions.files)` → after `import { bindings } from "@server/_generated/api"` and `useUpload(bindings.files)`. The same for `client.files.download(bindings.files, file)` and `client.links.open(bindings.links, { url })`.
+- A workflow's declarations are bindings too: `defineWorkflow({ permissions })` → `defineWorkflow({ bindings })`, with `ai` → `model` and `connections` → `connectors`.
+- Behaviour: `ctx.ai`, `ctx.connections.<alias>`, `ctx.brain`, `ctx.files` and `ctx.workflows` are called as before. A declaration grants nothing: an admin still grants each.
+
+## An App's name is no longer part of its config
+
+Surface: 3fb97b68c3570e9b
+
+- `defineApp` takes no `name`: before `defineApp({ name: "Tasks", bindings })` → after `defineApp({ bindings })`, and `defineApp({})` for an App that declares nothing. The App's name is its settings', where it is renamed.
+
+## The platform statistics binding is gone
+
+Surface: 3fb97b68c3570e9b
+
+- `permission.grasp()` and `ctx.grasp.statistics.read(...)` are removed, with no replacement: before `defineApp({ permissions: { grasp: permission.grasp() } })` → after nothing declared, and no call of `ctx.grasp`.
+
 ## A mutation's `ctx.sendEvent` is awaited, and its refusal can be caught
 
 Surface: e204e0d8bac13bf0

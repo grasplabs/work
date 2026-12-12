@@ -34,17 +34,16 @@ const someBoard = () => `board-${crypto.randomUUID()}`;
 const boardsFiles = () =>
   testApp(
     {
-      name: "Boards",
-      permissions: [
-        'permission.connection("boards", {\n  contract: "sample-key.boards.items@1",\n  actions: ["list"],\n})',
+      bindings: [
+        'binding.connector("boards", {\n  contract: "sample-key.boards.items@1",\n  actions: ["list"],\n})',
       ],
     },
     {
       "server/boards.ts": `import { v } from "@grasp-os/sdk";
 import { action } from "@server/_generated/server";
-import { permissions } from "../grasp.config.ts";
+import { bindings } from "../grasp.config.ts";
 
-export const boards = permissions.boards;
+export const boards = bindings.boards;
 
 /** The board's items, as the app answered them. */
 export const items = action({

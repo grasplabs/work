@@ -10,7 +10,6 @@ import type { AppSpec, TestApp } from "../apps/core/test/app-definitions.ts";
 
 /** The Notes App's definition: its notes, and the files they attach. */
 const notesSpec = {
-  name: "Notes",
   tables: {
     notes: {
       fields: {
@@ -22,8 +21,8 @@ const notesSpec = {
       indexes: { by_updated: ["_updatedAt"] },
     },
   },
-  permissions: [
-    'permission.files({ operations: ["upload", "read", "attach", "delete"] })',
+  bindings: [
+    'binding.files({ operations: ["upload", "read", "attach", "delete"] })',
   ],
 } satisfies AppSpec;
 
@@ -119,7 +118,7 @@ import { Button } from "@grasp-os/app-kit/components/button";
 import { Input } from "@grasp-os/app-kit/components/input";
 import { Label } from "@grasp-os/app-kit/components/label";
 import { useState } from "react";
-import { api, permissions } from "@server/_generated/api";
+import { api, bindings } from "@server/_generated/api";
 import type { Note } from "./note-editor.tsx";
 
 /** One attached file: its preview, name and size, to download or remove. */
@@ -132,7 +131,7 @@ const Attachment = ({
   file: FileRef;
   onOutcome: (outcome: string) => void;
 }) => {
-  const shown = useFile(permissions.files, file);
+  const shown = useFile(bindings.files, file);
   const client = useClient();
   const detach = useMutation(api.notes.detachFile);
   // Deleted: the row is gone too once the note's change reaches the list.
@@ -150,7 +149,7 @@ const Attachment = ({
       return;
     }
     try {
-      await client.files.delete(permissions.files, file);
+      await client.files.delete(bindings.files, file);
       onOutcome(\`Removed \${shown.name}.\`);
     } catch (error) {
       onOutcome(\`Removed from the note, not deleted: \${error instanceof GraspError ? error.message : "it failed"}\`);
@@ -158,7 +157,7 @@ const Attachment = ({
   };
   const download = async () => {
     try {
-      await client.files.download(permissions.files, file);
+      await client.files.download(bindings.files, file);
     } catch (error) {
       onOutcome(\`Not downloaded: \${error instanceof GraspError ? error.message : "it failed"}\`);
     }
@@ -188,7 +187,7 @@ const Attachment = ({
  * its preview.
  */
 export const Attachments = ({ note }: { note: Note }) => {
-  const upload = useUpload(permissions.files);
+  const upload = useUpload(bindings.files);
   const attach = useMutation(api.notes.attachFile);
   const [outcome, setOutcome] = useState("");
   const send = async (picked: File) => {
@@ -403,7 +402,7 @@ import { Button } from "@grasp-os/app-kit/components/button";
 import { Input } from "@grasp-os/app-kit/components/input";
 import { Label } from "@grasp-os/app-kit/components/label";
 import { useState } from "react";
-import { permissions } from "@server/_generated/api";
+import { bindings } from "@server/_generated/api";
 
 /** One file, or none while hidden. */
 const Shown = ({
@@ -415,7 +414,7 @@ const Shown = ({
   hidden: boolean;
   renders: number;
 }) => {
-  const shown = useFile(permissions.files, hidden ? "skip" : file);
+  const shown = useFile(bindings.files, hidden ? "skip" : file);
   if (hidden) {
     return <p>The file is hidden</p>;
   }
@@ -434,7 +433,7 @@ const Shown = ({
 
 /** A file uploaded, then shown. */
 const Notes = () => {
-  const upload = useUpload(permissions.files);
+  const upload = useUpload(bindings.files);
   const client = useClient();
   const [file, setFile] = useState<FileRef | null>(null);
   const [hidden, setHidden] = useState(false);
@@ -472,7 +471,7 @@ const Notes = () => {
       <Button
         onClick={() => {
           if (file !== null) {
-            client.files.delete(permissions.files, file).then(
+            client.files.delete(bindings.files, file).then(
               () => {
                 setDeletion("deleted");
               },
@@ -512,7 +511,7 @@ const linksPage = `import { createFileRoute } from "@tanstack/react-router";
 import { GraspError, useClient } from "@grasp-os/sdk/react";
 import { Button } from "@grasp-os/app-kit/components/button";
 import { useState } from "react";
-import { permissions } from "@server/_generated/api";
+import { bindings } from "@server/_generated/api";
 
 /**
  * A page that opens its help site on a click, opens it a while after
@@ -523,7 +522,7 @@ const Notes = () => {
   const [outcome, setOutcome] = useState("waiting");
   const open = async (url: string) => {
     try {
-      await client.links.open(permissions.links, { url });
+      await client.links.open(bindings.links, { url });
       setOutcome("opened");
     } catch (error) {
       setOutcome(error instanceof GraspError ? error.code : "failed");
@@ -560,9 +559,9 @@ export const linksFiles = (): TestApp =>
   testApp(
     {
       ...notesSpec,
-      permissions: [
-        ...notesSpec.permissions,
-        'permission.links({ origins: ["https://help.example.com"] })',
+      bindings: [
+        ...notesSpec.bindings,
+        'binding.links({ origins: ["https://help.example.com"] })',
       ],
     },
     withFiles(notesAppFiles(), {

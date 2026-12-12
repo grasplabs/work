@@ -10,24 +10,24 @@ import type {
 } from "./connector-contracts.ts";
 import type { FilesOperation } from "./file-link-references.ts";
 
-/** The kinds of permission an action reaches through `ctx`. */
-export type PermissionKind = "ai" | "connections" | "brain" | "grasp";
+/** The kinds of binding an action reaches through `ctx`. */
+export type ActionBindingKind = "model" | "connectors" | "brain";
 
 /**
- * The fixed alias of each permission an App holds at most once: what the
- * host binds it under, never chosen by the App.
+ * The fixed alias of each binding an App holds at most once: what the
+ * host binds it under and `ctx` names it by (`ctx.ai`, `ctx.brain`),
+ * never chosen by the App.
  */
-export const permissionAliases = Object.freeze({
-  ai: "ai",
+export const bindingAliases = Object.freeze({
+  model: "ai",
   brain: "brain",
-  grasp: "grasp",
   files: "files",
   links: "links",
   people: "people",
 } as const);
 
-/** What an `ai` permission may say. */
-export interface AiConfig {
+/** What a `model` binding may say. */
+export interface ModelConfig {
   /**
    * The most tokens one answer may take, all its asks together: a whole
    * number, 1 to 100 000.
@@ -35,8 +35,8 @@ export interface AiConfig {
   readonly maxOutputTokens: number;
 }
 
-/** What a connection permission may say. */
-export interface ConnectionConfig<
+/** What a connector binding may say. */
+export interface ConnectorConfig<
   Contract extends ConnectorContract,
   Actions extends readonly ConnectorAction<Contract>[],
 > {
@@ -67,41 +67,33 @@ export type BrainOperation =
   | "remember"
   | "forget";
 
-/** What a `brain` permission may say. */
+/** What a `brain` binding may say. */
 export interface BrainConfig<Operations extends readonly BrainOperation[]> {
   readonly operations: Operations;
 }
 
-/** One of the platform's functions as a declaration holds it: data only. */
-interface GraspFunctionShape {
-  readonly kind: "query";
-  /** The object descriptor of its arguments. */
-  readonly args: ValueDescriptor;
-  readonly returns: ValueDescriptor;
-}
-
 interface DeclarationBase<Kind extends string, Alias extends string> {
-  readonly "~permission": Kind;
+  readonly "~binding": Kind;
   readonly alias: Alias;
 }
 
-/** An `ai` permission: answers from the workspace's model. */
-export interface AiPermission extends DeclarationBase<"ai", "ai"> {
+/** A `model` binding: answers from the workspace's model, as `ctx.ai`. */
+export interface ModelBinding extends DeclarationBase<"model", "ai"> {
   readonly maxOutputTokens: number;
 }
 
-/** A connection permission: some of a connector contract's actions. */
-export interface ConnectionPermission<
+/** A connector binding: some of a connector contract's actions. */
+export interface ConnectorBinding<
   Alias extends string = string,
   Contract extends string = string,
   Actions extends readonly string[] = readonly string[],
-> extends DeclarationBase<"connections", Alias> {
+> extends DeclarationBase<"connectors", Alias> {
   readonly contract: Contract;
   readonly actions: Actions;
 }
 
 /**
- * A `brain` permission: recall from the Brain what everyone in the
+ * A `brain` binding: recall from the Brain what everyone in the
  * company may read and, when the permission an admin binds it to names
  * teams, what those teams may read, of the teams the person a call acts
  * for is in; select and read its skills, and read its entities, of only
@@ -111,63 +103,53 @@ export interface ConnectionPermission<
  * App's own permission to read the Brain, for exactly the operations
  * declared.
  */
-export interface BrainPermission<
+export interface BrainBinding<
   Operations extends readonly BrainOperation[] = readonly BrainOperation[],
 > extends DeclarationBase<"brain", "brain"> {
   readonly operations: Operations;
 }
 
 /**
- * A `grasp` permission: the platform's own read-only functions
- * (`graspFunctions`), which an admin binds to the platform's statistics
- * permission they grant the App.
- */
-export interface GraspPermission extends DeclarationBase<"grasp", "grasp"> {
-  readonly functions: Readonly<Record<string, GraspFunctionShape>>;
-}
-
-/**
- * A `files` permission: what the App's pages may do
+ * A `files` binding: what the App's pages may do
  * with files, through the host. Browser-facing: no function reaches it.
  */
-export interface FilesPermission<
+export interface FilesBinding<
   Operations extends readonly FilesOperation[] = readonly FilesOperation[],
 > extends DeclarationBase<"files", "files"> {
   readonly operations: Operations;
 }
 
 /**
- * A `links` permission: the exact HTTPS origins the
+ * A `links` binding: the exact HTTPS origins the
  * App's pages may link to. It grants no network access at all.
  */
-export interface LinksPermission<
+export interface LinksBinding<
   Origins extends readonly string[] = readonly string[],
 > extends DeclarationBase<"links", "links"> {
   readonly origins: Origins;
 }
 
-/** A permission the App's pages use, never its functions. */
-export type BrowserPermission = FilesPermission | LinksPermission;
+/** A binding the App's pages use, never its functions. */
+export type BrowserBinding = FilesBinding | LinksBinding;
 
 /**
- * The organization's people (`ctx.people`, `usePeople`), as a manifest
- * holds `permissions.people: true`: a flag in a config, never a
- * declaration App code makes.
+ * The organization's people (`ctx.people`, `usePeople`): what a config's
+ * `bindings.people: true` declares, as a manifest holds it.
  */
-export type PeoplePermission = DeclarationBase<"people", "people">;
+export type PeopleBinding = DeclarationBase<"people", "people">;
 
-/** The one `people` permission, as a manifest holds it. */
-export const peopleDeclaration: PeoplePermission = Object.freeze({
-  "~permission": "people",
-  alias: permissionAliases.people,
+/** The one `people` binding, as a manifest holds it. */
+export const peopleDeclaration: PeopleBinding = Object.freeze({
+  "~binding": "people",
+  alias: bindingAliases.people,
 });
 
 /**
- * A workflow permission: an independent workflow the App
+ * A workflow binding: an independent workflow the App
  * starts, by an alias of its own (`ctx.workflows.<alias>.start`): an
  * action starts it right away, and a mutation stages its start for after
  * it commits. Like
- * every permission it grants nothing: the
+ * every binding it grants nothing: the
  * host starts the version the App's builders bound under the alias,
  * through the App's own `start` permission on that workflow, acting for
  * the person the call acts for, and checks both again as each start is
@@ -181,7 +163,7 @@ export const peopleDeclaration: PeoplePermission = Object.freeze({
  * they name in it; binding a version whose events, decisions or listens
  * differ is refused until the App declares them (bound-workflows.ts).
  */
-export interface WorkflowPermission<
+export interface WorkflowBinding<
   Alias extends string = string,
   Args = unknown,
   Returns = unknown,
@@ -208,7 +190,7 @@ export interface WorkflowPermission<
   readonly "~returns"?: Returns;
 }
 
-/** One event a workflow permission declares. */
+/** One event a workflow binding declares. */
 export interface WorkflowEventConfig {
   /** The CloudEvents type the workflow's event binding admits. */
   readonly type: string;
@@ -216,7 +198,7 @@ export interface WorkflowEventConfig {
   readonly data: AnySchema;
 }
 
-/** One decision a workflow permission declares. */
+/** One decision a workflow binding declares. */
 export interface WorkflowDecisionConfig {
   /** The value a response carries. */
   readonly value: AnySchema;
@@ -224,7 +206,7 @@ export interface WorkflowDecisionConfig {
   readonly context: AnySchema;
 }
 
-/** What a workflow permission says. */
+/** What a workflow binding says. */
 export interface WorkflowConfig<
   Args extends AnySchema,
   Returns extends AnySchema,
@@ -241,16 +223,12 @@ export interface WorkflowConfig<
   readonly decisions?: Readonly<Record<string, WorkflowDecisionConfig>>;
 }
 
-/** Any permission an action reaches through `ctx`. */
-export type AnyPermission =
-  | AiPermission
-  | ConnectionPermission
-  | BrainPermission
-  | GraspPermission;
+/** Any binding an action reaches through `ctx`. */
+export type AnyBinding = ModelBinding | ConnectorBinding | BrainBinding;
 
-/** Any permission an App declares, as its manifest holds it by alias. */
-export type AppPermission =
-  | AnyPermission
-  | BrowserPermission
-  | WorkflowPermission
-  | PeoplePermission;
+/** Any binding an App declares, as its manifest holds it by alias. */
+export type AppBinding =
+  | AnyBinding
+  | BrowserBinding
+  | WorkflowBinding
+  | PeopleBinding;

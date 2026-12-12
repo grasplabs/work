@@ -1,7 +1,7 @@
 {
   "name": "@grasp-os/workflow-schema",
   "private": true,
-  "description": "grasp-workflow/2: the JSON form of a workflow on @grasp-os/sdk/workflow, its Zod schema, its checks, and its translation to TypeScript on defineWorkflow and the sealed table the run host holds it to",
+  "description": "workflow/1: the JSON form of a workflow on @grasp-os/sdk/workflow, its Zod schema, its checks, and its translation to TypeScript on defineWorkflow and the sealed table the run host holds it to",
   "license": "AGPL-3.0-only",
   "type": "module",
   "sideEffects": false,
@@ -10,6 +10,7 @@
     "./expression-scope": "./src/expression-scope.ts",
     "./format": "./src/format.ts",
     "./generate": "./src/generate.ts",
+    "./schema": "./src/schema.ts",
     "./sealed": "./src/sealed.ts"
   },
   "dependencies": {

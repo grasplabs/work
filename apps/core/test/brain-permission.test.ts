@@ -20,26 +20,23 @@ const newAgent = () => ({
 });
 
 describe("the Brain's permission", setUpTime, () => {
-  it("is never granted to an agent, which reads the Brain with none, and nor is any other offer of the platform", async () => {
+  it("is never granted to an agent, which reads the Brain with none", async () => {
     const admin = await signedInApi(idp, "admin");
     const agent = newAgent();
-    const asked = async (action: "brain" | "statistics") =>
-      await outcome(
-        admin.api.permissions.request({
-          subject: agent,
-          object: { type: "platform" },
-          actions: [action],
-          binding: "PLATFORM",
-        })
-      );
+    const asked = await outcome(
+      admin.api.permissions.request({
+        subject: agent,
+        object: { type: "platform" },
+        actions: ["brain"],
+        binding: "PLATFORM",
+      })
+    );
     const env = await envOf(actingFor(agent, admin.userId));
     expect({
-      brain: await asked("brain"),
-      statistics: await asked("statistics"),
+      brain: asked,
       stubs: Object.keys(env),
     }).toStrictEqual({
       brain: "permission.invalid",
-      statistics: "permission.invalid",
       stubs: [],
     });
   });

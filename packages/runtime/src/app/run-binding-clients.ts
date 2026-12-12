@@ -2,17 +2,14 @@ import { isPlainObject } from "@grasp-os/shared/json";
 
 import { memberName, membersOf } from "../common/member-names.ts";
 import { descriptorOf } from "../common/sealed-descriptors.ts";
+import type { AnyBinding, AppBinding } from "./binding-types.ts";
 import type { FunctionChannel } from "./function-channel.ts";
-import {
-  defaultPermission,
-  isActionPermission,
-} from "./manifest-permissions.ts";
-import type { AnyPermission, AppPermission } from "./permission-types.ts";
+import { defaultBinding, isActionBinding } from "./manifest-bindings.ts";
 
-// The clients an action reaches the App's permissions through
-// (`ctx.ai`, `ctx.brain`, `ctx.connections.<alias>`, `ctx.grasp`),
-// built from the App's sealed declarations as frozen objects with no
-// prototype: each declared action, operation or function a member, and
+// The clients an action reaches the App's bindings through (`ctx.ai`,
+// `ctx.brain`, `ctx.connections.<alias>`), built from the App's sealed
+// declarations as frozen objects with no prototype: each declared action
+// or operation a member, and
 // nothing else. Never a `Proxy`, so a name is a member only
 // if it was declared.
 //
@@ -22,7 +19,7 @@ import type { AnyPermission, AppPermission } from "./permission-types.ts";
 //   (`permission(alias, "call", [action, args])`), and the host decides
 //   every call there and then, against the release's sealed manifest:
 //   the alias is declared, the action is among its actions, an admin bound
-//   the permission and granted what it reaches, and the arguments and the
+//   the binding and granted what it reaches, and the arguments and the
 //   answer fit the contract the binding pinned. App code that builds its
 //   own client, rewrites the channel's arguments or calls the channel
 //   directly reaches nothing more than these members do.
@@ -60,7 +57,7 @@ const generateOf =
 
 /**
  * The members of `names`, each a call of `call` with its own name first:
- * a connection's actions (`send-mail` as `sendMail`, member-names.ts).
+ * a connector's actions (`send-mail` as `sendMail`, member-names.ts).
  */
 const callsOf = (
   names: readonly string[],
@@ -72,33 +69,6 @@ const callsOf = (
       async (...args: unknown[]): Promise<unknown> => await call(name, ...args),
     ])
   );
-
-/**
- * `ctx.grasp`: the platform's functions its declaration lists, by path,
- * each a member of its namespace, the part of the path before its first
- * `.`: `statistics.read` as `statistics.read(args)`.
- */
-const graspOf = (
-  paths: readonly string[],
-  call: (...args: unknown[]) => Promise<unknown>
-): Readonly<Record<string, unknown>> => {
-  const namespaces = new Map<string, [string, unknown][]>();
-  for (const path of paths) {
-    const [namespace = ""] = path.split(".", 1);
-    const functions = namespaces.get(namespace) ?? [];
-    functions.push([
-      path.slice(namespace.length + 1),
-      async (...args: unknown[]): Promise<unknown> => await call(path, ...args),
-    ]);
-    namespaces.set(namespace, functions);
-  }
-  return membersOf(
-    [...namespaces].map(([namespace, functions]) => [
-      namespace,
-      membersOf(functions),
-    ])
-  );
-};
 
 /**
  * `ctx.brain`: its declared operations, each a call of its own name,
@@ -131,57 +101,53 @@ const brainOf = (
   ]);
 };
 
-/** The client of `permission`, over `channel`. */
+/** The client of `declared`, over `channel`. */
 const clientOf = (
-  permission: AnyPermission,
+  declared: AnyBinding,
   channel: FunctionChannel
 ): Readonly<Record<string, unknown>> => {
   const call =
     (method: string) =>
     async (...args: unknown[]): Promise<unknown> =>
-      await channel.permission(permission.alias, method, args);
-  const kind = permission["~permission"];
-  if (kind === "ai") {
+      await channel.permission(declared.alias, method, args);
+  const kind = declared["~binding"];
+  if (kind === "model") {
     return membersOf([["generate", generateOf(call("generate"))]]);
   }
   if (kind === "brain") {
-    return brainOf(permission.operations, call);
+    return brainOf(declared.operations, call);
   }
-  if (kind === "grasp") {
-    return graspOf(Object.keys(permission.functions), call("call"));
-  }
-  return callsOf(permission.actions, call("call"));
+  return callsOf(declared.actions, call("call"));
 };
 
 /**
- * The App's permissions as an action's context holds them: `ai`,
- * `brain` and `grasp` when declared, and the connections by
- * alias; and the Brain's reads when it declares none
- * (`defaultPermission`).
+ * The App's bindings as an action's context holds them: the model
+ * (`ctx.ai`) and the Brain under their fixed aliases when declared, and
+ * the connectors by alias (`ctx.connections`); and the Brain's reads
+ * when it declares none (`defaultBinding`).
  */
-export const permissionsOf = (
-  permissions: readonly AppPermission[],
+export const bindingClientsOf = (
+  bindings: readonly AppBinding[],
   channel: FunctionChannel
 ): Record<string, unknown> => {
   const connections: [string, unknown][] = [];
   const clients: Record<string, unknown> = {};
-  const byDefault = defaultPermission(
-    Object.fromEntries(permissions.map((declared) => [declared.alias, true])),
+  const byDefault = defaultBinding(
+    Object.fromEntries(bindings.map((declared) => [declared.alias, true])),
     "brain"
   );
   if (byDefault !== undefined) {
     clients.brain = clientOf(byDefault, channel);
   }
-  for (const declared of permissions) {
-    if (!isActionPermission(declared)) {
+  for (const declared of bindings) {
+    if (!isActionBinding(declared)) {
       continue;
     }
-    const kind = declared["~permission"];
     const client = clientOf(declared, channel);
-    if (kind === "connections") {
+    if (declared["~binding"] === "connectors") {
       connections.push([declared.alias, client]);
     } else {
-      clients[kind] = client;
+      clients[declared.alias] = client;
     }
   }
   return { ...clients, connections: membersOf(connections) };

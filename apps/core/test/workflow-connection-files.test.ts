@@ -242,8 +242,8 @@ const definitionOf = (
       sha256: { $expr: "kept.file.sha256" },
       text: { $expr: "text.text" },
     },
-    permissions: {
-      connections: {
+    bindings: {
+      connectors: {
         attachments: { contract: mail.attachments },
         mail: { contract: mail.mail },
       },

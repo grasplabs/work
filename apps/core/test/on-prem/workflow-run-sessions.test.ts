@@ -52,7 +52,7 @@ describe("an independent JSON workflow's runs on-prem", runTime, () => {
           },
         ],
         {
-          permissions: { ai: { contract: key } },
+          bindings: { model: { contract: key } },
           status: { $expr: '"Total " + extract.total * 2' },
         }
       )

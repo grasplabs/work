@@ -176,10 +176,10 @@ const helloActions = (
     .filter(({ target }) => target?.id === "hello")
     .map(({ action }) => action);
 
-/** A permission to read the platform's statistics. */
-const statistics: DeclaredPermission = {
+/** A permission to recall from the platform's Brain. */
+const brainGrant: DeclaredPermission = {
   object: { type: "platform" },
-  actions: ["statistics"],
+  actions: ["brain"],
   binding: "NOTES",
 };
 
@@ -199,7 +199,7 @@ const greeter = (contract: string): string =>
     args: objectSchema({ who: { kind: "string" } }),
     returns: objectSchema({ line: { kind: "string" } }),
     result: { line: { $expr: "greet.line" } },
-    permissions: { ai: { contract } },
+    bindings: { model: { contract } },
     steps: [
       {
         id: "greet",
@@ -797,7 +797,7 @@ describe("the built-in blueprints", () => {
     await reinstall();
     const admin = await signedInApi(idp, "admin");
     const builder = await signedInApi(idp, "builder");
-    const declared = statistics;
+    const declared = brainGrant;
     const declaring = releaseWith({ permissions: [declared] });
     // Another release: every isolate installs it again.
     await expect(fingerprintOf(declaring)).resolves.not.toBe(
@@ -854,7 +854,7 @@ describe("the built-in blueprints", () => {
     await reinstall();
     const admin = await signedInApi(idp, "admin");
     const builder = await signedInApi(idp, "builder");
-    const declaring = releaseWith({ permissions: [statistics] });
+    const declaring = releaseWith({ permissions: [brainGrant] });
     await expect(install(declaring)).resolves.toBeTruthy();
     const created = await builder.api.apps.blueprints.create("hello", {
       name: "Granted",
@@ -875,7 +875,7 @@ describe("the built-in blueprints", () => {
               ...hello().files,
               [greetings]: `${hello().files[greetings]}\n// Changed.\n`,
             },
-            permissions: [statistics],
+            permissions: [brainGrant],
           })
         )
       ).resolves.toBeTruthy();
@@ -1130,7 +1130,7 @@ describe("the built-in blueprints", () => {
 
   it("are installed again as blueprints, with no App of the previous install left, by the first install after the migrations that make them records", async () => {
     const builder = await signedInApi(idp, "builder");
-    const declared = statistics;
+    const declared = brainGrant;
     const declaring = releaseWith({ permissions: [declared] });
     // As the previous releases left a deployment: the built-in an App owned
     // by Grasp, with a version and its own request, no blueprint row (the
@@ -1142,14 +1142,14 @@ describe("the built-in blueprints", () => {
         "INSERT INTO apps (id, name, description, owner_id, created_at) VALUES (?, 'Hello', '', 'grasp', 0)"
       ).bind(previous),
       env.DB.prepare(
-        "INSERT INTO app_versions (app_id, version, tree, files, author_id, created_at) VALUES (?, 1, 'tree', 1, 'grasp', 0)"
+        "INSERT INTO app_versions (app_id, version, tree, definition, definition_hash, files, author_id, created_at) VALUES (?, 1, 'tree', '{}', 'hash', 1, 'grasp', 0)"
       ).bind(previous),
       env.DB.prepare("DELETE FROM blueprints WHERE id = 'hello'"),
     ]);
     await storedGrant(
       { type: "app", id: previous },
       { type: "platform", id: "platform" },
-      ["statistics"],
+      ["brain"],
       "NOTES",
       "requested"
     );
@@ -1159,7 +1159,7 @@ describe("the built-in blueprints", () => {
     const kept = await storedGrant(
       { type: "app", id: other },
       { type: "platform", id: "platform" },
-      ["statistics"],
+      ["brain"],
       "NOTES",
       "requested"
     );

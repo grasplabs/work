@@ -12,19 +12,18 @@ import type {
 import type { MemberName } from "../common/member-names.ts";
 import type { ValueSchema } from "../common/value-descriptor.ts";
 import type { AnySchema } from "../common/value-schema.ts";
-import type { Infer, ObjectInput } from "../common/value-types.ts";
-import type { ContractAction } from "./connector-contracts.ts";
-import type { GraspFunctions } from "./grasp-functions.ts";
+import type { Infer } from "../common/value-types.ts";
 import type {
   BrainOperation,
-  BrainPermission,
-  ConnectionPermission,
-} from "./permission-types.ts";
+  BrainBinding,
+  ConnectorBinding,
+} from "./binding-types.ts";
+import type { ContractAction } from "./connector-contracts.ts";
 
 /** What `ctx.ai` is. */
 export interface AiClient {
   /**
-   * One answer to `prompt`, within the permission's token bound and the
+   * One answer to `prompt`, within the binding's token bound and the
    * App's budget: text, or a value of `output` when given, which the
    * model is told the shape of and the host checks the answer against.
    */
@@ -44,7 +43,7 @@ export interface AiClient {
  * its own (`MemberName`), taking that action's arguments and answering
  * its answer, as the contract's catalog entry types them
  * (`ConnectorCatalog`; any JSON for a Composio tool). Connect checks both
- * against the contract the binding serves. An action the permission
+ * against the contract the binding serves. An action the binding
  * doesn't declare isn't a member.
  */
 export type ConnectionClient<
@@ -123,39 +122,14 @@ interface BrainCalls {
 export type BrainClient<Operations extends readonly BrainOperation[]> =
   BrainMembersOf<BrainCalls, Operations[number]>;
 
-/** The paths of the platform's functions: `<namespace>.<function>`. */
-type GraspPath = Extract<keyof GraspFunctions, string>;
-
-/** The namespace of path `Path`: what comes before its first `.`. */
-type GraspNamespace<Path> = Path extends `${infer Namespace}.${string}`
-  ? Namespace
-  : never;
-
-/**
- * What `ctx.grasp` is: each of the platform's functions as a member of
- * its namespace, `statistics.read` as `ctx.grasp.statistics.read(args)`,
- * taking its arguments and answering its return.
- */
-export type GraspClient = {
-  readonly [Namespace in GraspNamespace<GraspPath>]: {
-    readonly [
-      Path in GraspPath as Path extends `${Namespace}.${infer Name}`
-        ? Name
-        : never
-    ]: (
-      args: ObjectInput<GraspFunctions[Path]["args"]>
-    ) => Promise<Infer<GraspFunctions[Path]["returns"]>>;
-  };
-};
-
-/** What `ctx.connections.<alias>` is for `Permission`. */
-export type ConnectionClientOf<Permission> =
-  Permission extends ConnectionPermission<string, infer Contract, infer Actions>
+/** What `ctx.connections.<alias>` is for `Binding`. */
+export type ConnectionClientOf<Binding> =
+  Binding extends ConnectorBinding<string, infer Contract, infer Actions>
     ? ConnectionClient<Contract, Actions>
     : never;
 
-/** What `ctx.brain` is for `Permission`. */
-export type BrainClientOf<Permission> =
-  Permission extends BrainPermission<infer Operations>
+/** What `ctx.brain` is for `Binding`. */
+export type BrainClientOf<Binding> =
+  Binding extends BrainBinding<infer Operations>
     ? BrainClient<Operations>
     : never;

@@ -1,4 +1,4 @@
-/** What the tests of grasp-workflow/2 runs on the run host share (workflow-schema-*.test.ts). */
+/** What the tests of workflow/1 runs on the run host share (workflow-schema-*.test.ts). */
 import { appModuleName, generatedWorkflowEntry } from "@grasp-os/compiler";
 import { checkWorkflow } from "@grasp-os/workflow-schema/check";
 import { generateWorkflow } from "@grasp-os/workflow-schema/generate";
@@ -9,7 +9,7 @@ import { buildGeneratedWorkflow } from "../src/pages.ts";
 import type { HostedSealedRun } from "../src/workflows/sealed-run.ts";
 import type { Sealed } from "./sealed-run-harness.ts";
 
-// grasp-workflow/2's generated code, run end to end on the run host
+// workflow/1's generated code, run end to end on the run host
 // (sealed-run.ts) with the sealed table its generator made: a real
 // published workflow's run, its bindings approved and its sensitive token
 // set, its build's module and table in place of the old generator's. So
@@ -18,14 +18,14 @@ import type { Sealed } from "./sealed-run-harness.ts";
 // sensitive value put in by the host, the model asked, the waits slept,
 // the `if` taken, the raise failing the run and the catch taking it.
 
-/** The permissions and the sensitive token of `sealedWorkflow`'s workflow. */
+/** The bindings and the sensitive token of `sealedWorkflow`'s workflow. */
 export const declared = {
   params: {
     token: { label: "Token", type: { kind: "string" }, sensitive: true },
   },
-  permissions: {
-    connections: { mail: { contract: "composio.mail@1" } },
-    ai: { contract: "summary" },
+  bindings: {
+    connectors: { mail: { contract: "composio.mail@1" } },
+    model: { contract: "summary" },
   },
   /** What the workflow keeps between runs: what the state tests write. */
   state: {
@@ -69,15 +69,15 @@ export const generatedPath = generatedWorkflowEntry;
 export const generated = async (
   steps: unknown[],
   output?: { schema: unknown; value: unknown },
-  permissions: Record<string, unknown> = declared.permissions,
+  bindings: Record<string, unknown> = declared.bindings,
   state: Record<string, unknown> = declared.state,
   input: unknown = greeted
 ) => {
   const result = checkWorkflow({
-    $schema: "https://grasp.work/schemas/grasp-workflow/2.json",
+    $schema: "https://joingrasp.app/schemas/workflow.v1.json",
     args: input,
     params: declared.params,
-    permissions,
+    bindings,
     state,
     ...(output === undefined
       ? {}

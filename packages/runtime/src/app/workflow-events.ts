@@ -7,7 +7,7 @@ import type { argsType } from "./function-references.ts";
  * A generated reference to one event a workflow the App declares:
  * `workflows.<workflow>.events.<alias>`. Its name, and nothing else at
  * run time; the type of its data lives in a phantom member, from the
- * App's own declaration (`permission.workflow`). It grants nothing: the
+ * App's own declaration (`binding.workflow`). It grants nothing: the
  * host resolves the alias in the App's release, checks the data with
  * that event's own descriptor, and checks every send against the run,
  * the binding and the person.

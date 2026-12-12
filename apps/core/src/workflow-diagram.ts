@@ -7,12 +7,12 @@ import type {
 import { checkWorkflow } from "@grasp-os/workflow-schema/check";
 import { stepListsOf } from "@grasp-os/workflow-schema/format";
 import type {
-  Permissions,
+  Bindings,
   Step,
   WorkflowDocument,
 } from "@grasp-os/workflow-schema/format";
 
-// A workflow's diagram, drawn from its checked grasp-workflow/2 document:
+// A workflow's diagram, drawn from its checked workflow/1 document:
 // each step by its stable ID, in order, with every list of steps it holds,
 // whether a run takes it or not. It reads the document's structure only:
 // nothing is evaluated, and what a step says through an expression is
@@ -41,7 +41,7 @@ const appOf = (step: Step, known: StepApps): DiagramApp | null => {
 
 /** What a step does, as its literal fields say it. */
 /** The document's App permissions, by alias, as a step's detail reads them. */
-type AppsOf = Permissions["apps"];
+type AppsOf = Bindings["apps"];
 
 const detailOf = (step: Step, apps: AppsOf): string | null => {
   switch (step.type) {
@@ -153,7 +153,7 @@ export const workflowDiagram = (
         tasks: tasksOf(
           document.steps,
           "/steps",
-          document.permissions?.apps,
+          document.bindings?.apps,
           known
         ),
       };

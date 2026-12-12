@@ -38,11 +38,11 @@ const linkedFiles = (origins: readonly string[] | null = declared) =>
   testApp(
     {
       ...notesSpec,
-      permissions: [
+      bindings: [
         ...(origins === null
           ? []
-          : [`permission.links({ origins: ${JSON.stringify(origins)} })`]),
-        'permission.files({ operations: ["read"] })',
+          : [`binding.links({ origins: ${JSON.stringify(origins)} })`]),
+        'binding.files({ operations: ["read"] })',
       ],
     },
     notesFiles.files

@@ -33,10 +33,8 @@ import { appWith, artifactKey, putArtifact, seal } from "./sealed-apps.ts";
 // What app-releases*.test.ts share: the Apps they seal and how they read
 // and rewrite a sealed release.
 
-/** Notes, laid out as spec 8 has an App: its schema, functions and registration. */
-/** The Notes App's definition, named `label`. */
-export const notesSpec = (label = "Notes"): AppSpec => ({
-  name: label,
+/** The Notes App's definition. */
+export const notesSpec = (): AppSpec => ({
   tables: {
     notes: {
       fields: {
@@ -49,9 +47,14 @@ export const notesSpec = (label = "Notes"): AppSpec => ({
   },
 });
 
+/**
+ * Notes, laid out as spec 8 has an App: its schema, functions and
+ * registration, its values saying `label`, so each label is another version.
+ */
 export const notesFiles = (label = "Notes"): TestApp =>
-  testApp(notesSpec(label), {
-    "values.ts": `import { v } from "@grasp-os/sdk";
+  testApp(notesSpec(), {
+    "values.ts": `// ${label}
+import { v } from "@grasp-os/sdk";
 
 export const noteFields = {
   title: v.string().trim().min(1).max(200),
@@ -124,7 +127,7 @@ export const builds = async (): Promise<number> => {
 /** A table-less App: nothing to store, so no store binding. */
 export const tablelessFiles = (): TestApp =>
   testApp(
-    { name: "Hello", tables: {} },
+    { tables: {} },
     {
       "server/hello.ts": `import { v } from "@grasp-os/sdk";
 import { query } from "@server/_generated/server";
@@ -217,7 +220,6 @@ export const recordEvidence = async (
     schemaHash: manifest.schemaHash ?? null,
   };
   evidence.profile = {
-    target: manifest.target ?? null,
     compilerVersion: manifest.compilerVersion ?? null,
     sdkVersion: manifest.sdkVersion ?? null,
     uiVersion: manifest.uiVersion ?? null,

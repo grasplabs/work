@@ -11,7 +11,7 @@ Your App's logic runs in server functions. There are three kinds, and each can d
 | --- | --- | --- | --- |
 | `query` | yes | no | no |
 | `mutation` | yes | yes, all at once when it returns | only once it commits: starts workflows (`ctx.workflows`), sends their runs events (`ctx.sendEvent`) and tells people (`ctx.notifyPeople`) |
-| `action` | through queries | through mutations | through its permissions |
+| `action` | through queries | through mutations | through its bindings |
 
 Grasp enforces this at run time, and the types enforce it as you write: a query has no way to write, and a mutation has no way to call out, only to stage what happens once it commits.
 
@@ -103,7 +103,7 @@ Never deep-merge parsed or outside data, such as text a person sent or a webhook
 
 ## Actions
 
-An action has no `ctx.db`. It composes the App's queries and mutations, each its own call, and reaches outside the App only through the permissions your App declares in `grasp.config.ts`, such as a connection or a workflow it starts.
+An action has no `ctx.db`. It composes the App's queries and mutations, each its own call, and reaches outside the App only through the bindings your App declares in `grasp.config.ts`, such as a connection or a workflow it starts.
 
 ```ts server/imports.ts
 import { v } from "@grasp-os/sdk";
@@ -125,7 +125,7 @@ export const addAll = action({
 
 An action isn't atomic: each mutation it runs commits on its own. When a change depends on what you read, read and write in one mutation instead.
 
-Each action a connection declares is a typed method of `ctx.connections.<alias>`: with `actions: ["send"]` you call `await ctx.connections.mail.send({ ... })`, and an action the connection doesn't declare isn't there. A name with `-` becomes camel case (`send-mail` is `sendMail`). The platform's functions sit under their namespace, such as `await ctx.grasp.statistics.read({ ... })`.
+Each action a connection declares is a typed method of `ctx.connections.<alias>`: with `actions: ["send"]` you call `await ctx.connections.mail.send({ ... })`, and an action the connection doesn't declare isn't there. A name with `-` becomes camel case (`send-mail` is `sendMail`).
 
 ### Streaming actions
 
@@ -197,7 +197,7 @@ Not part of an App: in a chat, the agent finds a connection's tools by searching
 
 ## What a function may use
 
-Every function of your App may use what the App's permissions declare, as its kind allows: an action reaches connections, AI and the Brain and starts workflows, a mutation starts workflows, sends their runs events and tells people once it commits, and a query only reads. An admin approves the App's AI, connections, Brain and workflows before they serve anything; `people`, `files` and `links` serve as declared. Functions call each other by reference, internal ones included. What each caller reads and writes is decided by the tables' access and row rules, whichever function reads or writes.
+Every function of your App may use what the App's bindings declare, as its kind allows: an action reaches connections, AI and the Brain and starts workflows, a mutation starts workflows, sends their runs events and tells people once it commits, and a query only reads. An admin approves the App's AI, connections, Brain and workflows before they serve anything; `people`, `files` and `links` serve as declared. Functions call each other by reference, internal ones included. What each caller reads and writes is decided by the tables' access and row rules, whichever function reads or writes.
 
 ## Recalling from the Brain
 
@@ -221,12 +221,11 @@ export const ask = action({
 Declare the Brain in `grasp.config.ts` only for more: to remember and forget (below), or to recall what some teams may read. A declaration then decides: the App reaches the operations it lists, and nothing of the Brain until an admin binds it to the App's permission to read the Brain. A version that declares the Brain doesn't also read it by default.
 
 ```ts grasp.config.ts
-import { defineApp, permission } from "@grasp-os/sdk";
+import { binding, defineApp } from "@grasp-os/sdk";
 
 export default defineApp({
-  name: "Tasks",
-  permissions: {
-    brain: permission.brain({
+  bindings: {
+    brain: binding.brain({
       operations: [
         "recall",
         "skills.select",

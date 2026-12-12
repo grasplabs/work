@@ -16,7 +16,7 @@ import {
   withLoops,
 } from "./fixtures.ts";
 
-// Checking grasp-workflow/2: its Zod schema, each rule refusing with its
+// Checking workflow/1: its Zod schema, each rule refusing with its
 // own code, then only what a schema can't say. Each way a document can be
 // wrong, refused with where it is.
 
@@ -46,7 +46,7 @@ const mailing = (id: string, subject: unknown) => ({
 });
 
 /**
- * `everyStep` with an App permission `alias` listing `functions`, then a
+ * `everyStep` with an App binding `alias` listing `functions`, then a
  * call with `call`'s fields.
  */
 const callingApp = (
@@ -57,8 +57,8 @@ const callingApp = (
   const document = followedBy({ id: "noted", type: "call", ...call });
   return {
     ...document,
-    permissions: {
-      ...document.permissions,
+    bindings: {
+      ...document.bindings,
       apps: { [alias]: { app: "app-1", functions } },
     },
   };
@@ -130,10 +130,10 @@ describe("checking a workflow", () => {
     ).toStrictEqual(Array.from({ length: 7 }, () => "ok"));
   });
 
-  it("refuses a document of another format, and v1's words", () => {
+  it("refuses a document of another format, and older words", () => {
     expect(
       codesAt({
-        $schema: "https://grasp.work/schemas/grasp-workflow/1.json",
+        $schema: "https://grasp.work/schemas/grasp-workflow/2.json",
         steps: [],
       })
     ).toStrictEqual({ "/$schema": "workflow.version" });
@@ -141,12 +141,12 @@ describe("checking a workflow", () => {
       codesAt({
         $schema: workflowSchemaUrl,
         input: { kind: "object", fields: {} },
-        bindings: {},
+        permissions: {},
         steps: [],
       })
     ).toStrictEqual({
       "/input": "workflow.unknown_property",
-      "/bindings": "workflow.unknown_property",
+      "/permissions": "workflow.unknown_property",
     });
     expect(
       codesOf(
@@ -169,7 +169,7 @@ describe("checking a workflow", () => {
     expect(codesOf(neither)).toBe("ok");
   });
 
-  it("refuses two steps of one ID, and a permission of another kind or none", () => {
+  it("refuses two steps of one ID, and a binding of another kind or none", () => {
     expect(codesAt(followedBy(mailing("send", "again")))).toStrictEqual({
       "/steps/5/id": "workflow.duplicate_id",
     });
@@ -182,7 +182,7 @@ describe("checking a workflow", () => {
           action: "mail.send",
         })
       )
-    ).toStrictEqual({ "/steps/5/connection": "workflow.unknown_permission" });
+    ).toStrictEqual({ "/steps/5/connection": "workflow.unknown_binding" });
     expect(
       codesAt(
         withDecisions({
@@ -192,10 +192,10 @@ describe("checking a workflow", () => {
           action: "mail.send",
         })
       )
-    ).toStrictEqual({ "/steps/5/connection": "workflow.permission_kind" });
-    const { ai: _ai, ...noModel } = everyStep().permissions;
-    expect(codesAt({ ...everyStep(), permissions: noModel })).toStrictEqual({
-      "/steps/2": "workflow.unknown_permission",
+    ).toStrictEqual({ "/steps/5/connection": "workflow.binding_kind" });
+    const { model: _model, ...noModel } = everyStep().bindings;
+    expect(codesAt({ ...everyStep(), bindings: noModel })).toStrictEqual({
+      "/steps/2": "workflow.unknown_binding",
     });
   });
 
@@ -205,13 +205,13 @@ describe("checking a workflow", () => {
     ]);
   });
 
-  it("holds every kind's permissions together to one limit, `ai` one of them", () => {
+  it("holds every kind's bindings together to one limit, `model` one of them", () => {
     const document = everyStep();
     // `everyStep` holds two: `ai` and the `mail` connection.
     const withEvents = (count: number) => ({
       ...document,
-      permissions: {
-        ...document.permissions,
+      bindings: {
+        ...document.bindings,
         events: Object.fromEntries(
           Array.from({ length: count }, (_, index) => [
             `replies${index}`,
@@ -225,11 +225,11 @@ describe("checking a workflow", () => {
       over: codesAt(withEvents(63)),
     }).toStrictEqual({
       most: "ok",
-      over: { "/permissions": "workflow.too_many_permissions" },
+      over: { "/bindings": "workflow.too_many_bindings" },
     });
   });
 
-  it("calls an App's function only by an ID its App permission lists, never a prototype's name", () => {
+  it("calls an App's function only by an ID its App binding lists, never a prototype's name", () => {
     const listed = { "fn-create": "notes.create", "fn-list": "notes.list" };
     expect({
       listed: codesOf(
@@ -282,26 +282,25 @@ describe("checking a workflow", () => {
       ),
     }).toStrictEqual({
       listed: "ok",
-      unlisted: { "/steps/5/function": "workflow.unknown_permission" },
-      undeclaredApp: { "/steps/5/app": "workflow.unknown_permission" },
-      connection: { "/steps/5/app": "workflow.unknown_permission" },
+      unlisted: { "/steps/5/function": "workflow.unknown_binding" },
+      undeclaredApp: { "/steps/5/app": "workflow.unknown_binding" },
+      connection: { "/steps/5/app": "workflow.unknown_binding" },
       prototypeId: {
-        "/permissions/apps/notes/functions/constructor":
-          "workflow.invalid_name",
+        "/bindings/apps/notes/functions/constructor": "workflow.invalid_name",
         "/steps/5/function": "workflow.invalid_name",
       },
       prototypePath: {
-        "/permissions/apps/notes/functions/fn-create": "workflow.invalid_name",
+        "/bindings/apps/notes/functions/fn-create": "workflow.invalid_name",
       },
       sameMember: {
-        "/permissions/apps/notes/functions/fn-b": "workflow.duplicate",
+        "/bindings/apps/notes/functions/fn-b": "workflow.duplicate",
       },
       shadowed: {
-        "/permissions/apps/notes/functions/fn-b": "workflow.duplicate",
+        "/bindings/apps/notes/functions/fn-b": "workflow.duplicate",
       },
       sensitive: { "/steps/5/args/title/$expr": "workflow.sensitive" },
       sharedAlias: {
-        "/permissions/connections/mail": "workflow.duplicate_alias",
+        "/bindings/connectors/mail": "workflow.duplicate_alias",
       },
     });
   });
@@ -313,10 +312,10 @@ describe("checking a workflow", () => {
     );
     const twice = {
       ...listed,
-      permissions: {
-        ...listed.permissions,
+      bindings: {
+        ...listed.bindings,
         apps: {
-          ...listed.permissions.apps,
+          ...listed.bindings.apps,
           others: { app: "app-1", functions: { "fn-list": "notes.list" } },
         },
       },
@@ -332,14 +331,14 @@ describe("checking a workflow", () => {
     // 66 in all, across two Apps.
     const many = {
       ...one,
-      permissions: {
-        ...one.permissions,
-        apps: { ...one.permissions.apps, crm: { app: "app-2", functions } },
+      bindings: {
+        ...one.bindings,
+        apps: { ...one.bindings.apps, crm: { app: "app-2", functions } },
       },
     };
     expect({ twice: codesAt(twice), many: codesAt(many) }).toStrictEqual({
-      twice: { "/permissions/apps/others/app": "workflow.duplicate" },
-      many: { "/permissions/apps": "workflow.out_of_bounds" },
+      twice: { "/bindings/apps/others/app": "workflow.duplicate" },
+      many: { "/bindings/apps": "workflow.out_of_bounds" },
     });
   });
 
@@ -348,15 +347,15 @@ describe("checking a workflow", () => {
     expect(
       codesAt({
         ...document,
-        permissions: {
-          ...document.permissions,
+        bindings: {
+          ...document.bindings,
           decisions: { mail: { contract: "grasp.approvals@1" } },
           events: { ai: { contract: "grasp.replies@1" } },
         },
       })
     ).toMatchObject({
-      "/permissions/decisions/mail": "workflow.duplicate_alias",
-      "/permissions/events/ai": "workflow.duplicate_alias",
+      "/bindings/decisions/mail": "workflow.duplicate_alias",
+      "/bindings/events/ai": "workflow.duplicate_alias",
     });
   });
 
@@ -453,7 +452,7 @@ describe("checking a workflow", () => {
     ).toStrictEqual({ "/steps/5/instructions/$expr": "workflow.sensitive" });
   });
 
-  it("lets `inbox.<alias>` read only a declared event permission's reply address", () => {
+  it("lets `inbox.<alias>` read only a declared event binding's reply address", () => {
     expect(codesAt(reading("inbox.mail"))).toStrictEqual({
       "/steps/5/args/subject/$expr": "workflow.unreadable",
     });
@@ -462,13 +461,13 @@ describe("checking a workflow", () => {
     ).toBe("ok");
   });
 
-  it("holds a decision to its permission, and an event wait to its permission and a timeout", () => {
+  it("holds a decision to its binding, and an event wait to its binding and a timeout", () => {
     expect(
       codesAt(withDecisions(decision({ decision: "mail" })))
-    ).toStrictEqual({ "/steps/5/decision": "workflow.permission_kind" });
+    ).toStrictEqual({ "/steps/5/decision": "workflow.binding_kind" });
     expect(
       codesAt(withEventWaits(eventWait({ events: "mail" })))
-    ).toStrictEqual({ "/steps/5/events": "workflow.permission_kind" });
+    ).toStrictEqual({ "/steps/5/events": "workflow.binding_kind" });
     const { timeout: _timeout, ...endless } = eventWait();
     expect(codesAt(withEventWaits(endless))).toStrictEqual({
       "/steps/5": "workflow.missing_property",
@@ -707,14 +706,14 @@ describe("checking a workflow", () => {
     });
   });
 
-  it("refuses `state` on a permission as a property it doesn't have, and names each alias's own problem", () => {
+  it("refuses `state` on a binding as a property it doesn't have, and names each alias's own problem", () => {
     const document = everyStep();
     expect({
-      permission: codesAt({
+      binding: codesAt({
         ...document,
-        permissions: {
-          ...document.permissions,
-          connections: { mail: { contract: "composio.mail@1", state: {} } },
+        bindings: {
+          ...document.bindings,
+          connectors: { mail: { contract: "composio.mail@1", state: {} } },
         },
       }),
       into: codesAt(
@@ -735,8 +734,8 @@ describe("checking a workflow", () => {
         })
       ),
     }).toStrictEqual({
-      permission: {
-        "/permissions/connections/mail/state": "workflow.unknown_property",
+      binding: {
+        "/bindings/connectors/mail/state": "workflow.unknown_property",
       },
       into: { "/steps/5/into": "workflow.invalid_alias" },
       from: { "/steps/5/from": "workflow.invalid_alias" },
@@ -825,7 +824,7 @@ describe("checking a workflow", () => {
       `{"$schema":"${workflowSchemaUrl}","steps":[{"id":"w","type":"wait","for":"1 minute","__proto__":1}]}`
     );
     const exprWithProto: unknown = JSON.parse(
-      `{"$schema":"${workflowSchemaUrl}","permissions":{"ai":{"contract":"grasp/ai"}},"steps":[{"id":"g","type":"generate","instructions":"hi","input":{"__proto__":1,"$expr":"\\"hi\\""},"returns":{"kind":"string"}}]}`
+      `{"$schema":"${workflowSchemaUrl}","bindings":{"model":{"contract":"grasp/ai"}},"steps":[{"id":"g","type":"generate","instructions":"hi","input":{"__proto__":1,"$expr":"\\"hi\\""},"returns":{"kind":"string"}}]}`
     );
     const detailsWithProtoExpr: unknown = JSON.parse(
       `{"$schema":"${workflowSchemaUrl}","steps":[{"id":"r","type":"raise","error":{"code":"x.y","message":"boom","details":{"__proto__":{"$expr":"args.x"}}}}]}`
@@ -838,7 +837,7 @@ describe("checking a workflow", () => {
     );
     const overMaxValue = {
       $schema: workflowSchemaUrl,
-      permissions: { ai: { contract: "grasp/ai" } },
+      bindings: { model: { contract: "grasp/ai" } },
       steps: [
         {
           id: "g",
@@ -870,7 +869,7 @@ describe("checking a workflow", () => {
   it("reports missing required union properties as missing_property rather than wrong_type", () => {
     const missingGenerate = {
       $schema: workflowSchemaUrl,
-      permissions: { ai: { contract: "grasp/ai" } },
+      bindings: { model: { contract: "grasp/ai" } },
       steps: [{ id: "g", type: "generate", returns: { kind: "string" } }],
     };
     const missingWaitEvent = withEventWaits({

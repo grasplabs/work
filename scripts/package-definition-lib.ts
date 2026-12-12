@@ -76,10 +76,8 @@ import {
   generatedServerFolder,
   readAppManifest,
 } from "@grasp-os/runtime/host";
-import {
-  definitionPackageFormatVersion,
-  definitionPackageSchema,
-} from "@grasp-os/shared/definition-packages";
+import { packageSchemaUrl } from "@grasp-os/shared/definition-formats";
+import { definitionPackageSchema } from "@grasp-os/shared/definition-packages";
 import type { DefinitionPackage } from "@grasp-os/shared/definition-packages";
 import { graspLockSchema } from "@grasp-os/shared/packages";
 import type { GraspLock } from "@grasp-os/shared/packages";
@@ -393,21 +391,19 @@ export interface PackagingInput {
 }
 
 /** Just the format a package says it has, to refuse another one by name. */
-const formatSchema = z.object({ formatVersion: z.int() });
+const formatSchema = z.object({ $schema: z.string() });
 
-/** The package `definition`, of the format this checkout reads, or a refusal. */
+/**
+ * The package `definition`, of the format this checkout reads, or a
+ * refusal. The format stays `package.v1.json` while Grasp is developed
+ * (D4), so a package of another can't say whether it is older or newer:
+ * it is refused by its `$schema`, with both ways to recover.
+ */
 const readDefinition = (definition: unknown): DefinitionPackage => {
   const format = formatSchema.safeParse(definition);
-  if (
-    format.success &&
-    format.data.formatVersion !== definitionPackageFormatVersion
-  ) {
-    const remedy =
-      format.data.formatVersion < definitionPackageFormatVersion
-        ? "Export the App's definition again."
-        : "Update this checkout to package it.";
+  if (format.success && format.data.$schema !== packageSchemaUrl) {
     return refuse(
-      `The package is format ${format.data.formatVersion}; this checkout reads format ${definitionPackageFormatVersion}. ${remedy}`
+      `The package's format is ${format.data.$schema}; this checkout reads ${packageSchemaUrl}. Export the App's definition again, or package it with the Grasp that exported it.`
     );
   }
   const parsed = definitionPackageSchema.safeParse(definition);

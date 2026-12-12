@@ -103,7 +103,7 @@ const sealedCallSchema = z.discriminatedUnion("name", [
     operation: z.string().min(1).max(256),
     arguments: argumentsTemplateSchema,
     /**
-     * The files permission a read that answers a file keeps it in, as a
+     * The files binding a read that answers a file keeps it in, as a
      * file of the run, and the one a write's attachments are run files of:
      * the build's choice alone, which the call's code must name the same.
      */
@@ -111,14 +111,14 @@ const sealedCallSchema = z.discriminatedUnion("name", [
     from: aliasSchema.optional(),
   }),
   z.strictObject({
-    /** One call on the run's own files, through a files permission. */
+    /** One call on the run's own files, through a files binding. */
     name: z.literal("grasp.files"),
     binding: aliasSchema,
     operation: z.enum(filesActions),
     arguments: templateSchema,
   }),
   z.strictObject({
-    /** One recall of the Brain, through a brain permission. */
+    /** One recall of the Brain, through a brain binding. */
     name: z.literal("grasp.brain"),
     binding: aliasSchema,
     operation: z.enum(brainActions),
@@ -135,7 +135,7 @@ const sealedCallSchema = z.discriminatedUnion("name", [
   z.strictObject({
     // One of an App's queries or mutations (core's workflows/app-calls.ts):
     // the App by its ID and the function by its stable ID, both the
-    // document's, never the isolate's; `binding` is the App permission's
+    // document's, never the isolate's; `binding` is the App binding's
     // alias the isolate calls it through.
     name: z.literal("grasp.app"),
     binding: aliasSchema,

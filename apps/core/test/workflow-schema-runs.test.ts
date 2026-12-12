@@ -152,7 +152,7 @@ const decided = {
   },
 };
 
-describe("a grasp-workflow/2 workflow's generated code on the run host", () => {
+describe("a workflow/1 workflow's generated code on the run host", () => {
   let sealed: Sealed;
 
   beforeAll(async () => {
@@ -293,7 +293,7 @@ describe("a grasp-workflow/2 workflow's generated code on the run host", () => {
         },
       ],
       undefined,
-      declared.permissions,
+      declared.bindings,
       declared.state,
       rowsOf({ kind: "string" })
     );
@@ -349,7 +349,7 @@ describe("a grasp-workflow/2 workflow's generated code on the run host", () => {
         },
       ],
       undefined,
-      declared.permissions,
+      declared.bindings,
       declared.state,
       rowsOf(
         objectOf({
@@ -424,7 +424,7 @@ describe("a grasp-workflow/2 workflow's generated code on the run host", () => {
         schema: { kind: "array", item: { kind: "string" } },
         value: { $expr: "args.rows" },
       },
-      declared.permissions,
+      declared.bindings,
       declared.state,
       rowsOf({ kind: "string" })
     );
@@ -486,7 +486,7 @@ describe("a grasp-workflow/2 workflow's generated code on the run host", () => {
         },
       ],
       undefined,
-      declared.permissions,
+      declared.bindings,
       declared.state,
       rowsOf({ kind: "string" })
     );
@@ -553,7 +553,7 @@ describe("a grasp-workflow/2 workflow's generated code on the run host", () => {
         },
       ],
       undefined,
-      declared.permissions,
+      declared.bindings,
       declared.state,
       rowsOf({
         kind: "object",
@@ -611,7 +611,7 @@ describe("a grasp-workflow/2 workflow's generated code on the run host", () => {
         },
       ],
       undefined,
-      declared.permissions,
+      declared.bindings,
       declared.state,
       objectOf({
         first: { kind: "string" },
@@ -654,7 +654,7 @@ describe("a grasp-workflow/2 workflow's generated code on the run host", () => {
         },
       ],
       undefined,
-      declared.permissions,
+      declared.bindings,
       declared.state,
       rowsOf({ kind: "string" })
     );
@@ -807,7 +807,7 @@ describe("a grasp-workflow/2 workflow's generated code on the run host", () => {
 // A try's retry around a call that fails each time it is tried: its mail
 // server is unavailable. The catch's and the retry's `when` decide on the
 // run host, where the try is written.
-describe("a grasp-workflow/2 workflow's retries on the run host", () => {
+describe("a workflow/1 workflow's retries on the run host", () => {
   let failing: Sealed;
 
   beforeAll(async () => {
@@ -911,7 +911,7 @@ describe("a grasp-workflow/2 workflow's retries on the run host", () => {
 // enter step records, `from` exactly the first of them, the run's own
 // person never answering, a timeout answering `{ timedOut: true }`, and
 // a decision in each item of a loop under that item's keys.
-describe("a grasp-workflow/2 decision's generated code on the run host", () => {
+describe("a workflow/1 decision's generated code on the run host", () => {
   let reviewed: Reviewed;
 
   beforeAll(async () => {

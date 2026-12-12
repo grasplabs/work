@@ -54,16 +54,17 @@ import type { Fixture } from "./sealed-apps.ts";
 // and that a deleted release's version runs again only once published
 // again.
 
-const files = (label: string): TestApp =>
+/** Notes, its label `label`, declaring `bindings` (none unless given). */
+const files = (label: string, bindings: string[] = []): TestApp =>
   testApp(
     {
-      name: "Notes",
       tables: {
         notes: {
           fields: { title: "v.string()" },
           access: { read: "owner", write: "owner" },
         },
       },
+      bindings,
     },
     {
       "server/notes.ts": `import { v } from "@grasp-os/sdk";
@@ -268,6 +269,50 @@ describe("retention", { timeout: 120_000 }, () => {
       first: false,
       second: true,
       third: false,
+    });
+  });
+
+  it("records the bindings a release declares as rows beside its store's, and deletes them with it", async () => {
+    const fixture = await appWith(
+      files("bound", [
+        "binding.model({ maxOutputTokens: 100 })",
+        'binding.connector("boards", {\n  contract: "sample-key.boards.items@1",\n  actions: ["list"],\n})',
+      ])
+    );
+    const { owner, app } = fixture;
+    const { manifestHash } = await seal(fixture);
+    const rows = async () => {
+      const { results } = await env.DB.prepare(
+        "SELECT alias, kind, contract_id AS contract, manifest_hash AS manifest FROM sdk_resource_bindings WHERE resource_id = ? AND resource_version = 1 ORDER BY kind"
+      )
+        .bind(app)
+        .all<{
+          alias: string;
+          kind: string;
+          contract: string | null;
+          manifest: string;
+        }>();
+      return results;
+    };
+    const sealed = await rows();
+    await setArchived(env, owner, app, true);
+    await removeApp(env, owner, app);
+    await sweepsAt(new Date());
+    expect({
+      sealed: sealed.map(({ alias, kind, contract, manifest }) => [
+        alias,
+        kind,
+        contract !== null,
+        manifest === manifestHash,
+      ]),
+      reaped: await rows(),
+    }).toStrictEqual({
+      sealed: [
+        ["boards", "connector", true, true],
+        ["ai", "model", true, true],
+        ["default", "store", false, true],
+      ],
+      reaped: [],
     });
   });
 });

@@ -1,5 +1,16 @@
 import type {
-  Grant,
+  AiClient,
+  BrainClient,
+  BrainClientOf,
+  ConnectionClientOf,
+} from "./binding-clients.ts";
+import type {
+  ModelBinding,
+  BrainBinding,
+  ConnectorBinding,
+} from "./binding-types.ts";
+import type {
+  Binding,
   RunHandle,
   SendEvent,
   Workflows,
@@ -12,21 +23,8 @@ import type {
   FunctionReturn,
   SingleAnswer,
 } from "./function-references.ts";
-import type { brainReads } from "./manifest-permissions.ts";
+import type { brainReads } from "./manifest-bindings.ts";
 import type { PeopleDirectory, User } from "./people.ts";
-import type {
-  AiClient,
-  BrainClient,
-  BrainClientOf,
-  ConnectionClientOf,
-  GraspClient,
-} from "./permission-clients.ts";
-import type {
-  AiPermission,
-  BrainPermission,
-  ConnectionPermission,
-  GraspPermission,
-} from "./permission-types.ts";
 import type { AnyTables } from "./server-function.ts";
 
 /**
@@ -93,44 +91,40 @@ type Present<Key extends string, Value> = [Value] extends [never]
   ? unknown
   : Readonly<Record<Key, Value>>;
 
-/** The `ai` permission among `Grants`, as `ctx.ai`. */
-type AiOf<Grants extends Grant> = [Extract<Grants, AiPermission>] extends [
-  never,
-]
+/** The `model` binding among `Bindings`, as `ctx.ai`. */
+type AiOf<Bindings extends Binding> = [
+  Extract<Bindings, ModelBinding>,
+] extends [never]
   ? never
   : AiClient;
 
 /**
- * `ctx.brain`: the declared `brain` permission's operations, or the
- * Brain's reads when `Grants` declare none (`brainByDefault`).
+ * `ctx.brain`: the declared `brain` binding's operations, or the
+ * Brain's reads when `Bindings` declare none (`brainByDefault`).
  */
-type BrainOf<Grants extends Grant> = Readonly<
+type BrainOf<Bindings extends Binding> = Readonly<
   Record<
     "brain",
-    [Extract<Grants, BrainPermission>] extends [never]
+    [Extract<Bindings, BrainBinding>] extends [never]
       ? BrainClient<typeof brainReads>
-      : BrainClientOf<Extract<Grants, BrainPermission>>
+      : BrainClientOf<Extract<Bindings, BrainBinding>>
   >
 >;
 
 /**
- * What an action reaches through the App's permissions (`Grants`): `ai`,
- * `grasp` (the platform's own functions) when declared, the connections
- * by alias, and `brain` always (`BrainOf`).
+ * What an action reaches through the App's bindings (`Bindings`): `ai`
+ * when it declares a model, the connectors by alias, and `brain` always
+ * (`BrainOf`).
  */
-type PermissionClients<Grants extends Grant> = {
-  /** Each of the App's connections, by alias. */
+type BindingClients<Bindings extends Binding> = {
+  /** Each of the App's connectors, by alias. */
   readonly connections: {
     readonly [
-      Connection in Extract<Grants, ConnectionPermission> as Connection["alias"]
+      Connection in Extract<Bindings, ConnectorBinding> as Connection["alias"]
     ]: ConnectionClientOf<Connection>;
   };
-} & Present<"ai", AiOf<Grants>> &
-  Present<
-    "grasp",
-    [Extract<Grants, GraspPermission>] extends [never] ? never : GraspClient
-  > &
-  BrainOf<Grants>;
+} & Present<"ai", AiOf<Bindings>> &
+  BrainOf<Bindings>;
 
 /** `ctx.auth`: who the call is for, as Convex's `ctx.auth` answers it. */
 export interface Auth {
@@ -152,7 +146,7 @@ export interface CallerCtx {
   readonly auth: Auth;
   /**
    * The organization's members, read-only, for an App that declares it
-   * (`app({ permissions: { people: true } })`; `permission.denied` otherwise): by ID, by
+   * (`defineApp({ bindings: { people: true } })`; `permission.denied` otherwise): by ID, by
    * name or email, or by team, at most 100 a read, each with only their
    * name, email and teams. A guest's call is refused it
    * (`permission.denied`).
@@ -172,7 +166,7 @@ export interface QueryCtx<Tables extends AnyTables> extends CallerCtx {
  */
 export interface MutationCtx<
   Tables extends AnyTables,
-  Grants extends Grant = never,
+  Bindings extends Binding = never,
 > extends CallerCtx {
   readonly db: DatabaseWriter<Tables>;
   readonly runQuery: RunQuery;
@@ -182,7 +176,7 @@ export interface MutationCtx<
    * transaction, and started from the store's outbox exactly once. A
    * mutation that fails, is rolled back or is superseded starts nothing.
    */
-  readonly workflows: Workflows<Grants, void>;
+  readonly workflows: Workflows<Bindings, void>;
   /**
    * Tells people about what the mutation did, once it has committed
    * (`NotifyPeople`): checked as it is staged (`permission.invalid_args`
@@ -205,12 +199,12 @@ export interface MutationCtx<
    * success is the local commit, never the run taking the event, which
    * the host checks again as it delivers.
    */
-  readonly sendEvent: SendEvent<Grants>;
+  readonly sendEvent: SendEvent<Bindings>;
 }
 
 /**
- * What an action's handler has besides the App's permissions
- * (`PermissionClients`): the App's functions, its workflows and the
+ * What an action's handler has besides the App's bindings
+ * (`BindingClients`): the App's functions, its workflows and the
  * platform's notifications.
  *
  * An action is not atomic across its calls. A query it runs and a
@@ -229,7 +223,7 @@ export interface MutationCtx<
  * anew. Keep what an action changes, and in what order, a function of its
  * input.
  */
-interface ActionBaseCtx<Grants extends Grant = never> extends CallerCtx {
+interface ActionBaseCtx<Bindings extends Binding = never> extends CallerCtx {
   readonly runQuery: RunQuery;
   readonly runMutation: RunMutation;
   readonly runAction: RunAction;
@@ -242,7 +236,7 @@ interface ActionBaseCtx<Grants extends Grant = never> extends CallerCtx {
    * function of the args: starts made at once, in whichever order they
    * happen to land (`Promise.race`), can swap places on the second call.
    */
-  readonly workflows: Workflows<Grants, RunHandle>;
+  readonly workflows: Workflows<Bindings, RunHandle>;
   /**
    * Tells people now (`NotifyPeople`), resolving once they are told: how
    * many were. Called again under the same idempotency key, it tells
@@ -255,21 +249,21 @@ interface ActionBaseCtx<Grants extends Grant = never> extends CallerCtx {
 }
 
 /**
- * What an action's handler has: the App's functions, permissions and
+ * What an action's handler has: the App's functions, bindings and
  * workflows. No database: what it reads and writes goes through the App's
  * queries and mutations, each committed on its own.
  */
-export type ActionCtx<Grants extends Grant = never> = ActionBaseCtx<Grants> &
-  PermissionClients<Grants>;
+export type ActionCtx<Bindings extends Binding = never> =
+  ActionBaseCtx<Bindings> & BindingClients<Bindings>;
 
 /**
  * What a streaming action's handler has: an action's
  * context, and `emit`.
  */
 export type StreamActionCtx<
-  Grants extends Grant = never,
+  Bindings extends Binding = never,
   Progress = unknown,
-> = ActionCtx<Grants> & StreamEmit<Progress>;
+> = ActionCtx<Bindings> & StreamEmit<Progress>;
 
 /** A streaming action's `emit`. */
 interface StreamEmit<Progress> {

@@ -133,13 +133,16 @@ describe("sealing a release", { timeout: 120_000 }, () => {
       sourceTreeHash: tree,
       definitionHash,
       schemaHash: schema,
-      target: "app",
-      bindings: [],
-      artifactTrust: "unreviewed",
       dataStoreBindings: [
         { alias: "default", storeId: fixture.store, schemaHash: schema },
       ],
     });
+    // What the format before this one carried and nothing read.
+    expect(
+      ["target", "bindings", "artifactTrust", "dependencyLockHash"].filter(
+        (key) => Object.hasOwn(release.manifest, key)
+      )
+    ).toStrictEqual([]);
     expect(release.manifest.artifacts.map(({ path }) => path)).toStrictEqual(
       expect.arrayContaining([
         ".grasp/contracts.json",
@@ -243,11 +246,7 @@ describe("sealing a release", { timeout: 120_000 }, () => {
     );
     const second = await seal(fixture, 2);
     const firstAgain = await loadRelease(env, fixture.app, 1);
-    expect([firstAgain.manifestHash, firstAgain.app.name]).toStrictEqual([
-      first.manifestHash,
-      "Notes",
-    ]);
-    expect(second.app.name).toBe("Notes, renamed");
+    expect(firstAgain.manifestHash).toBe(first.manifestHash);
     expect([
       second.manifestHash === first.manifestHash,
       second.manifest.sourceTreeHash === first.manifest.sourceTreeHash,
@@ -820,7 +819,6 @@ describe(
           schemaHash: await schemaHash(release.app.schema),
         },
         profile: {
-          target: "app",
           compilerVersion: manifest.compilerVersion,
           sdkVersion: manifest.sdkVersion,
           uiVersion: manifest.uiVersion,

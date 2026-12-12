@@ -2,28 +2,30 @@ import { refuser } from "../common/declaration.ts";
 import { readDescriptor } from "../common/value-read.ts";
 import { schemaOf } from "../common/value-schema.ts";
 import type { AnySchema } from "../common/value-schema.ts";
+import { aliasedKinds } from "./app-bindings.ts";
 import { AppDefinitionError } from "./app-definition-error.ts";
 import { refuseClashingPaths } from "./app-functions.ts";
-import type { App, AppManifest, AppPermissions } from "./app-types.ts";
+import type { App, AppManifest, AppBindings } from "./app-types.ts";
 import { defineApp, inspectApp, registerApp } from "./app.ts";
+import { readBindingDeclaration } from "./binding-read.ts";
+import { bindingAliases } from "./binding-types.ts";
+import type { AppBinding } from "./binding-types.ts";
 import { defineSchema } from "./define-schema.ts";
 import { defineTable } from "./define-table.ts";
 import { canonicalDefinition, parseDefinition } from "./definition-json.ts";
-import { peoplePermission } from "./definition-types.ts";
 import type {
   AppDefinition,
   DefinedField,
   DefinedRule,
   DefinedTable,
 } from "./definition-types.ts";
-import { readPermissionDeclaration } from "./permission-read.ts";
 import type { AnyTable, SchemaDefinition } from "./schema-types.ts";
 import type { RowRule, TableAccess } from "./table-access.ts";
 
 // A definition is checked whole, by declaring it as code would
 // (`definitionApp`): the builders check every name, type, index, rule and
-// permission exactly as they check code, so a definition that reads is
-// one the generated files declare.
+// binding exactly as they check code, so a definition that reads is one
+// the generated files declare.
 
 const refuse: (message: string) => never = refuser(AppDefinitionError);
 
@@ -148,30 +150,43 @@ const tableOf = (table: DefinedTable): AnyTable => {
   return declared.access(accessOf(table));
 };
 
-/** The definition's permissions, by kind, as `defineApp` takes them. */
-const definedPermissions = (definition: AppDefinition): AppPermissions => {
-  const permissions: Record<string, unknown> = {};
-  const listed = new Map<string, unknown[]>();
-  for (const data of definition.permissions) {
-    if (data["~permission"] === peoplePermission) {
-      permissions.people = true;
-      continue;
+/**
+ * Each binding `definition` declares, as code declares it: read back
+ * through `binding` (binding-read.ts), which checks it as it checks a
+ * declaration in code. A bound workflow's ID isn't part of a declaration.
+ */
+export const definedDeclarations = (definition: AppDefinition): AppBinding[] =>
+  Object.entries(definition.bindings).flatMap(([kind, held]) => {
+    if (held === undefined) {
+      return [];
     }
-    const declared = readPermissionDeclaration(data);
-    const kind = declared["~permission"];
-    if (kind === "connections" || kind === "workflows") {
-      const list = listed.get(kind) ?? [];
-      list.push(declared);
-      listed.set(kind, list);
-      permissions[kind] = list;
-    } else if (permissions[kind] === undefined) {
-      permissions[kind] = declared;
+    const entries: [unknown, Readonly<Record<string, unknown>>][] =
+      aliasedKinds.has(kind)
+        ? Object.entries(held)
+        : [[Reflect.get(bindingAliases, kind), held]];
+    return entries.map(([alias, config]) => {
+      const { workflow: _bound, ...declared } = config;
+      return readBindingDeclaration({ ...declared, "~binding": kind, alias });
+    });
+  });
+
+/** The definition's bindings, by kind, as `defineApp` takes them. */
+const definedBindings = (definition: AppDefinition): AppBindings => {
+  const bindings: Record<string, unknown> = {};
+  const listed: Record<string, unknown[]> = {};
+  for (const declared of definedDeclarations(definition)) {
+    const kind = declared["~binding"];
+    if (kind === "people") {
+      bindings.people = true;
+    } else if (aliasedKinds.has(kind)) {
+      listed[kind] = [...(listed[kind] ?? []), declared];
+      bindings[kind] = listed[kind];
     } else {
-      refuse(`The App holds one \`${kind}\` permission.`);
+      bindings[kind] = declared;
     }
   }
   // `defineApp` checks every kind and declaration at run time.
-  return permissions;
+  return bindings;
 };
 
 /** The definition's answers, their table and field named. */
@@ -185,29 +200,6 @@ export const answersOf = (definition: AppDefinition) =>
     };
   });
 
-/**
- * Refuses a recorded workflow binding under an alias no workflow
- * permission of the definition has, or two under one alias.
- */
-const requireDeclaredBindings = (definition: AppDefinition): void => {
-  const bound = new Set<string>();
-  for (const { alias } of definition.workflowBindings ?? []) {
-    if (bound.has(alias)) {
-      refuse(`Two workflow versions are bound as \`${alias}\`.`);
-    }
-    bound.add(alias);
-    if (
-      !definition.permissions.some(
-        (held) => held.alias === alias && held["~permission"] === "workflows"
-      )
-    ) {
-      refuse(
-        `The definition binds a workflow as \`${alias}\`, which it doesn't declare.`
-      );
-    }
-  }
-};
-
 /** The App a definition declares: its config and its schema, as code would. */
 const definitionApp = (
   declared: AppDefinition
@@ -217,17 +209,15 @@ const definitionApp = (
   for (const table of definition.tables) {
     requireUniqueIds(table.fields, `fields of \`${table.name}\``);
   }
-  const functions = definition.functions ?? [];
-  requireUniqueIds(functions, "functions");
-  const named = new Set<string>();
-  for (const { name } of functions) {
-    if (named.has(name)) {
-      refuse(`Two functions are named \`${name}\`.`);
+  requireUniqueIds(definition.functions, "functions");
+  const paths = new Set<string>();
+  for (const { path } of definition.functions) {
+    if (paths.has(path)) {
+      refuse(`Two functions have path \`${path}\`.`);
     }
-    named.add(name);
+    paths.add(path);
   }
-  refuseClashingPaths(named);
-  requireDeclaredBindings(definition);
+  refuseClashingPaths(paths);
   const tables: Record<string, AnyTable> = {};
   for (const table of definition.tables) {
     if (Object.hasOwn(tables, table.name)) {
@@ -240,8 +230,7 @@ const definitionApp = (
   }
   const answers = answersOf(definition);
   const config = defineApp({
-    name: definition.name,
-    permissions: definedPermissions(definition),
+    bindings: definedBindings(definition),
     ...(answers.length === 0 ? {} : { answers }),
   });
   // SAFETY: `defineSchema` checks the tables, and their references, at

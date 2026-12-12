@@ -40,19 +40,18 @@ export const connectionTo = (
   contract = "microsoft-365.users.messages@1",
   actions = `["create", "list"]`
 ): string =>
-  `permission.connection("${alias}", { contract: "${contract}", actions: ${actions} })`;
+  `binding.connector("${alias}", { contract: "${contract}", actions: ${actions} })`;
 
 /** The Mailer's definition, holding `permissions`. */
-export const mailerDefinition = (permissions: readonly string[]): TestApp =>
+export const mailerDefinition = (bindings: readonly string[]): TestApp =>
   testApp({
-    name: "Mailer",
     tables: {
       notes: {
         fields: { title: "v.string()" },
         access: { read: "owner", write: "owner" },
       },
     },
-    permissions,
+    bindings,
   });
 
 /** An App whose actions draft and list mail through Microsoft 365. */
@@ -63,9 +62,9 @@ export const mailFiles = (
   withFiles(mailerDefinition([connectionTo("mail", contract, actions)]), {
     "server/mail.ts": `import { v } from "@grasp-os/sdk";
 import { action } from "@server/_generated/server";
-import { permissions } from "../grasp.config.ts";
+import { bindings } from "../grasp.config.ts";
 
-export const mail = permissions.mail;
+export const mail = bindings.mail;
 
 export const draft = action({
   args: { to: v.string().email(), subject: v.string().min(1) },
@@ -154,22 +153,21 @@ export const unknownContractFiles = (): TestApp =>
 export const archiveFiles = (): TestApp =>
   testApp(
     {
-      name: "Mailer",
       tables: {
         notes: {
           fields: { title: "v.string()" },
           access: { read: "owner", write: "owner" },
         },
       },
-      permissions: [connectionTo("mail"), connectionTo("archive")],
+      bindings: [connectionTo("mail"), connectionTo("archive")],
     },
     {
       ...mailFiles().files,
       "server/archive.ts": `import { v } from "@grasp-os/sdk";
 import { action } from "@server/_generated/server";
-import { permissions } from "../grasp.config.ts";
+import { bindings } from "../grasp.config.ts";
 
-export const archive = permissions.archive;
+export const archive = bindings.archive;
 
 export const archived = action({
   args: {},
@@ -187,7 +185,7 @@ export const archived = action({
 /** The Mailer's files once it no longer declares its mail connection. */
 export const undeclaredMailFiles = (): TestApp =>
   testApp(
-    { name: "Mailer" },
+    {},
     {
       "server/mail.ts": `import { v } from "@grasp-os/sdk";
 import { query } from "@server/_generated/server";
@@ -558,23 +556,22 @@ export const crmRules = (listIsRead = true) => [
 export const crmFiles = (): TestApp =>
   testApp(
     {
-      name: "Contacts",
       tables: {
         notes: {
           fields: { title: "v.string()" },
           access: { read: "owner", write: "owner" },
         },
       },
-      permissions: [
-        'permission.connection("crm", {\n  contract: "composio.crm@1",\n  actions: ["CRM_LIST_CONTACTS", "CRM_CREATE_CONTACT"],\n})',
+      bindings: [
+        'binding.connector("crm", {\n  contract: "composio.crm@1",\n  actions: ["CRM_LIST_CONTACTS", "CRM_CREATE_CONTACT"],\n})',
       ],
     },
     {
       "server/crm.ts": `import { v } from "@grasp-os/sdk";
 import { action } from "@server/_generated/server";
-import { permissions } from "../grasp.config.ts";
+import { bindings } from "../grasp.config.ts";
 
-export const crm = permissions.crm;
+export const crm = bindings.crm;
 
 export const contacts = action({
   args: {},
@@ -613,26 +610,25 @@ export const create = action({
 export const twoCrmFiles = (): TestApp =>
   testApp(
     {
-      name: "Two CRMs",
       tables: {
         notes: {
           fields: { title: "v.string()" },
           access: { read: "owner", write: "owner" },
         },
       },
-      permissions: [
-        'permission.connection("crm", {\n  contract: "composio.crm@1",\n  actions: ["CRM_LIST_CONTACTS"],\n})',
-        'permission.connection("backup", {\n  contract: "composio.crm@1",\n  actions: ["CRM_LIST_CONTACTS"],\n})',
+      bindings: [
+        'binding.connector("crm", {\n  contract: "composio.crm@1",\n  actions: ["CRM_LIST_CONTACTS"],\n})',
+        'binding.connector("backup", {\n  contract: "composio.crm@1",\n  actions: ["CRM_LIST_CONTACTS"],\n})',
       ],
     },
     {
       "server/crm.ts": `import { v } from "@grasp-os/sdk";
 import { action } from "@server/_generated/server";
-import { permissions } from "../grasp.config.ts";
+import { bindings } from "../grasp.config.ts";
 
-export const crm = permissions.crm;
+export const crm = bindings.crm;
 
-export const backup = permissions.backup;
+export const backup = bindings.backup;
 
 export const contacts = action({
   args: {},

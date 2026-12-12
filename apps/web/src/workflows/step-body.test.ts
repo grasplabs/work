@@ -7,7 +7,7 @@ import { stepFieldsAt } from "./step-body.ts";
 // that isn't JSON or a key reached only through a prototype.
 
 const source = JSON.stringify({
-  $schema: "https://grasp.work/schemas/grasp-workflow/2.json",
+  $schema: "https://joingrasp.app/schemas/workflow.v1.json",
   steps: [
     { id: "first", type: "wait", for: "1 minute" },
     {

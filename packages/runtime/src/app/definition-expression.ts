@@ -9,9 +9,9 @@ import { literalKey, literalValue } from "../common/expression-lowering.ts";
 import { parseExpression } from "../common/oxc-parse.ts";
 import { unsafeKeys } from "../common/value-descriptor.ts";
 
-// What a definition tool is handed for a type or a permission: the
+// What a definition tool is handed for a type or a binding: the
 // expression an author would write in code, `v.string().max(200)` or
-// `permission.connection("mail", { … })`, which the generated files show
+// `binding.connector("mail", { … })`, which the generated files show
 // back. It is read with oxc's parser (oxc-parse.ts), as TypeScript, and
 // evaluated over the SDK's own builders, which check it exactly as they
 // check code, so a type the tools take is one code could declare, and

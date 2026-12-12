@@ -4,20 +4,16 @@
 // `@ts-expect-error` below must stay an error.
 import { expectTypeOf } from "vite-plus/test";
 
-import type {
-  AliasedPermission,
-  DecideStep,
-  Expression,
-} from "../src/format.ts";
+import type { AliasedBinding, DecideStep, Expression } from "../src/format.ts";
 
 // An expression is an object of its one key.
 expectTypeOf<Expression>().toEqualTypeOf<{ $expr: string }>();
 // @ts-expect-error -- no key but `$expr`
 const _withOther: Expression = { $expr: "args.who", other: 1 };
 
-// What `aliasedPermissions` holds by alias: never an App's.
-expectTypeOf<AliasedPermission["kind"]>().toEqualTypeOf<
-  "connections" | "decisions" | "events" | "files" | "brain"
+// What `aliasedBindings` holds by alias: never an App's.
+expectTypeOf<AliasedBinding["kind"]>().toEqualTypeOf<
+  "connectors" | "decisions" | "events" | "files" | "brain"
 >();
 
 // A decision's recipients and prompt, as the schema takes them.

@@ -13,6 +13,7 @@ import {
 } from "@grasp-os/runtime/definition";
 import type { AppDefinition } from "@grasp-os/runtime/definition";
 import {
+  actionBindings,
   contractFingerprints,
   contractsFormatVersion,
   generatedPaths,
@@ -109,6 +110,8 @@ import {
   releaseRevocationSql,
   requireInForceIn,
 } from "./release-in-force.ts";
+import { targetKindOf } from "./resource-adapter.ts";
+import { declarationHash, declaredContract } from "./resource-declarations.ts";
 import {
   artifactKey,
   generationsOf,
@@ -164,8 +167,8 @@ import { readAppVersion, storedDefinition } from "./versions.ts";
 //   store for the App and it is live; loading requires both to agree. A
 //   store ID enters that table only as it is minted, so a store serves
 //   one App for good.
-// - A release vouches for itself: its trust is always `unreviewed` in the
-//   manifest; revocation is the host's record (`sdk_release_manifests`).
+// - A release vouches for itself: its trust is never the manifest's;
+//   revocation is the host's record (`sdk_release_manifests`).
 //
 // - Someone seals an App they don't build: `sealRelease` checks itself
 //   that `by` builds the App before anything else, its store's creation
@@ -736,12 +739,10 @@ const manifestOf = (
   } catch {
     throw versionErrors.create("version.manifest_corrupt");
   }
-  // An App's release, binding one store at most (the one the host chose).
+  // The App's own release, as canonical text.
   if (
     manifest.resourceId !== key.app ||
     manifest.resourceVersion !== key.version ||
-    manifest.target !== "app" ||
-    manifest.dataStoreBindings.length > 1 ||
     canonicalText(manifest) !== text
   ) {
     throw versionErrors.create("version.manifest_corrupt");
@@ -1144,7 +1145,7 @@ export const sealedPages = async (
     }
     return kept;
   };
-  return { artifact, pages: manifest.pages ?? [], read, kitFile, generation };
+  return { artifact, pages: manifest.pages, read, kitFile, generation };
 };
 
 /** A draft release as its sealed entry keeps it (draft-seals.ts). */
@@ -1191,9 +1192,6 @@ export const loadDraftRelease = async (
     readPackages,
   };
 };
-
-/** The empty dependency lock: server code imports no packages. */
-const emptyLock = "{}";
 
 /** The App needs a store: its schema has tables. */
 const needsStore = (app: AppManifest): boolean =>
@@ -1739,12 +1737,8 @@ const packageRelease = async (
     sdkVersion: sdk.version,
     uiVersion: kit.version,
     compilerVersion,
-    dependencyLockHash: await sha256Hex(emptyLock),
-    target: "app",
     dataStoreBindings: store === null ? [] : [store],
-    bindings: [],
     migrationEvidence: evidence,
-    artifactTrust: "unreviewed",
   } as const;
   const report = await checkEvidenceText(
     identity,
@@ -1950,7 +1944,7 @@ const requireFunctionIds = (
   definition: AppDefinition,
   exported: readonly string[]
 ): void => {
-  const given = new Set((definition.functions ?? []).map(({ name }) => name));
+  const given = new Set(definition.functions.map(({ path }) => path));
   const missing = exported.filter(
     (path) => isFunctionPath(path) && !given.has(path)
   );
@@ -2018,6 +2012,18 @@ export const sealRelease = async (
       tests,
     });
   const { manifest, final, sdk, schema } = built;
+  // Each binding the version declares that an admin binds (a model, a
+  // connector, the Brain), by the contract it asks for and its
+  // declaration's hash, as a workflow version's are recorded: what a
+  // query finds an App's waiting bindings by.
+  const declared = await Promise.all(
+    actionBindings(manifest).map(async (declaration) => ({
+      alias: declaration.alias,
+      kind: targetKindOf(declaration),
+      contractId: declaredContract(declaration),
+      fingerprint: await declarationHash(declaration),
+    }))
+  );
 
   // Referenced and uploaded first, so a manifest never names a missing
   // artifact; then the row, only while every reference stands
@@ -2096,6 +2102,21 @@ export const sealRelease = async (
                   AND function_manifest_hash = ${store.functionManifestHash})`,
             }),
           ]),
+      ...declared.map(({ alias, kind, contractId, fingerprint }) =>
+        db.insert(sdkResourceBindings).values({
+          resourceId: app,
+          resourceVersion: version,
+          alias,
+          kind,
+          // A contract, by its key: what serves it is an approval's
+          // (resource-bindings.ts), never this row's.
+          targetId: contractId,
+          targetVersion: null,
+          contractId,
+          schemaHash: fingerprint,
+          manifestHash: hash,
+        })
+      ),
       outboxed(db, {
         actor: request.by.actor ?? actorOf(request.by),
         action: "app.release.sealed",

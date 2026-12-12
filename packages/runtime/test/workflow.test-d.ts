@@ -9,25 +9,25 @@ import type {
   BrainSkill,
   ConnectionMembers,
   WorkflowCtx,
-  WorkflowPermissions,
+  WorkflowBindings,
 } from "../src/workflow/workflow.ts";
 
-const permissions = {
-  ai: true,
-  connections: {
+const bindings = {
+  model: true,
+  connectors: {
     mail: { send: "mail.send", "send-invite": "mail.send-invite" },
     github: { "issues.create": "issues.create" },
   },
   decisions: ["finance"],
   events: { stripe: ["invoice.paid", "invoice.failed"] },
   brain: { handbook: ["recall", "skills.select", "entities.get"] },
-} as const satisfies WorkflowPermissions;
+} as const satisfies WorkflowBindings;
 
 const params = {
   threshold: { label: "Above", type: v.number().default(100) },
 };
 
-declare const ctx: WorkflowCtx<typeof permissions, typeof params>;
+declare const ctx: WorkflowCtx<typeof bindings, typeof params>;
 
 // Every declared action is a member, by its dotted path, `-` in camel case.
 expectTypeOf(ctx.connections.mail.send).toBeFunction();
@@ -58,7 +58,7 @@ expectTypeOf(ctx.connections.github.repos).toBeObject();
 // @ts-expect-error -- no such decision
 expectTypeOf(ctx.decisions.legal).toBeObject();
 
-// An event wait takes only the types its permission declares.
+// An event wait takes only the types its binding declares.
 void ctx.events.stripe.waitFor(
   { type: "invoice.paid", timeout: "3 days" },
   { step: "paid" }
@@ -75,7 +75,7 @@ void ctx.connections.mail.send({ to: "ada" });
 
 // A workflow with no model has no `ai`.
 declare const noModel: WorkflowCtx<
-  { connections: { mail: { send: "mail.send" } } },
+  { connectors: { mail: { send: "mail.send" } } },
   Record<never, never>
 >;
 expectTypeOf(noModel.ai).toEqualTypeOf<undefined>();

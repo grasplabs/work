@@ -53,7 +53,6 @@ describe("an App's definition", { timeout: 120_000 }, () => {
     // rules, indexes and a search index, a sensitive one, permissions and
     // an answer.
     const spec: AppSpec = {
-      name: "Desk",
       tables: {
         notes: {
           fields: {
@@ -83,9 +82,9 @@ describe("an App's definition", { timeout: 120_000 }, () => {
           access: { read: "appBuilders", write: "appBuilders" },
         },
       },
-      permissions: [
-        "permission.ai({ maxOutputTokens: 500 })",
-        'permission.links({ origins: ["https://help.example.com"] })',
+      bindings: [
+        "binding.model({ maxOutputTokens: 500 })",
+        'binding.links({ origins: ["https://help.example.com"] })',
         "people",
       ],
       answers: [{ table: "notes", field: "priority", value: "low" }],
@@ -602,7 +601,7 @@ describe(
       expect({
         unnamed,
         named: named?.definition.functions?.some(
-          ({ name }) => name === "notes.list"
+          ({ path }) => path === "notes.list"
         ),
         uses,
       }).toMatchObject({

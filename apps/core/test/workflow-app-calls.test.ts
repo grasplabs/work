@@ -41,7 +41,7 @@ import { refusal, signedInApi, unique } from "./sign-in.ts";
 import { storedGrant } from "./stored-grants.ts";
 import { publishDefinition } from "./workflow-publishing.ts";
 
-// A grasp-workflow/2 workflow calling an App's functions through
+// A workflow/1 workflow calling an App's functions through
 // `ctx.apps.<alias>.<path>` (GRA-1663), through its public interfaces:
 // published, granted, started and read as a builder does. Starts from the
 // ways it can fail: a function the workflow didn't declare or wasn't
@@ -76,7 +76,6 @@ export const titles = query({
 const notes = (): TestApp =>
   testApp(
     {
-      name: "Notes",
       tables: {
         notes: {
           fields: { title: "v.string().min(1).max(200)" },
@@ -99,8 +98,8 @@ const committed = async (app: string) => {
 
 /** The ID App `app`'s latest version gives function `name`. */
 const idOf = async (app: string, name: string): Promise<string> => {
-  const { functions = [] } = await committed(app);
-  const found = functions.find((fn) => fn.name === name);
+  const { functions } = await committed(app);
+  const found = functions.find((fn) => fn.path === name);
   if (found === undefined) {
     throw new Error(`No function ${name}`);
   }
@@ -165,7 +164,7 @@ const writingNotes = (
       note: { $expr: "made" },
       titles: { $expr: "listed" },
     },
-    permissions: {
+    bindings: {
       apps: {
         notes: {
           app,
@@ -273,13 +272,13 @@ const problemsOf = (error: unknown): unknown =>
 const hintsOf = (text: string): unknown =>
   z
     .object({
-      permissions: z.object({
+      bindings: z.object({
         apps: z.object({
           notes: z.object({ functions: z.record(z.string(), z.string()) }),
         }),
       }),
     })
-    .parse(JSON.parse(text)).permissions.apps.notes.functions;
+    .parse(JSON.parse(text)).bindings.apps.notes.functions;
 
 /**
  * Waiting run `runId` going on past its wait: its `made` call of function
@@ -613,7 +612,7 @@ export const create = mutation({
 });
 `,
       },
-      { op: "renameFunction", function: "notes.create", name: "notes.add" }
+      { op: "renameFunction", from: "notes.create", to: "notes.add" }
     );
     await published(builder, app, renamed);
 
@@ -642,7 +641,7 @@ export const create = mutation({
     expect(problemsOf(refused)).toStrictEqual({
       code: "workflow.definition_invalid",
       problems: [
-        `workflow.app_function_unavailable /permissions/apps/notes/functions/${other.titles}`,
+        `workflow.app_function_unavailable /bindings/apps/notes/functions/${other.titles}`,
       ],
     });
   });
@@ -727,14 +726,14 @@ export const create = mutation({
     };
     const document = z
       .looseObject({
-        permissions: z.object({ apps: z.record(z.string(), z.unknown()) }),
+        bindings: z.object({ apps: z.record(z.string(), z.unknown()) }),
       })
       .parse(JSON.parse(writingNotes(app, create, titles)));
     // Past the limit: 64 event permissions beside the App's functions.
     const overLimit = JSON.stringify({
       ...document,
-      permissions: {
-        ...document.permissions,
+      bindings: {
+        ...document.bindings,
         events: Object.fromEntries(
           Array.from({ length: 64 }, (_, index) => [
             `replies${index}`,
@@ -746,9 +745,9 @@ export const create = mutation({
     // The same App under a second alias.
     const repeated = JSON.stringify({
       ...document,
-      permissions: {
+      bindings: {
         apps: {
-          ...document.permissions.apps,
+          ...document.bindings.apps,
           again: { app, functions: { [titles]: "notes.titles" } },
         },
       },
@@ -786,7 +785,7 @@ export const create = mutation({
         app,
         source,
         { "server/notes.ts": notesCode("add") },
-        { op: "renameFunction", function: "notes.create", name: "notes.add" }
+        { op: "renameFunction", from: "notes.create", to: "notes.add" }
       )
     );
     const after = await save(writingNotes(app, create, titles));
@@ -830,7 +829,7 @@ export const create = mutation({
         rolled.app,
         rolled.source,
         { "server/notes.ts": notesCode("add") },
-        { op: "renameFunction", function: "notes.create", name: "notes.add" }
+        { op: "renameFunction", from: "notes.create", to: "notes.add" }
       )
     );
     const admin = await signedInApi(idp, "admin");

@@ -75,7 +75,7 @@ import { signedInApi } from "./sign-in.ts";
 const idp = mockIdp();
 
 const files = testApp(
-  { name: "Sealed pages", tables: {} },
+  { tables: {} },
   {
     "src/routes/index.tsx": `import { createFileRoute } from "@tanstack/react-router";
 
@@ -206,7 +206,7 @@ const own = (marker: string): TestSource =>
 
 /** A page and a server function, as a builder's checks pass them. */
 const withHello = testApp(
-  { name: "Sealed pages", tables: {} },
+  { tables: {} },
   {
     "src/routes/index.tsx": `import { createFileRoute } from "@tanstack/react-router";
 
@@ -1386,15 +1386,16 @@ export const Route = createFileRoute("/")({ component: Desk });
   });
 
   it("seals and serves what its files build to, not a build rewritten in R2's cache", async () => {
-    const { builder, app, id } = await published();
+    const { builder, app, id } = await published(withHello);
     // The next version builds to what the first did, so sealing it asks
     // the cache for the builds the first left there.
     const { version } = await commitApp(builder.api, app, {
-      "src/routes/index.tsx": `${files.files["src/routes/index.tsx"]}\n`,
+      "src/routes/index.tsx": `${withHello.files["src/routes/index.tsx"]}\n`,
     });
     const poisoned = {
       pages: await poisonCache("Desk"),
-      server: await poisonCache("Sealed pages"),
+      // Its server function, by name, in its code and its manifest.
+      server: await poisonCache("hello"),
     };
     await makeLive(env, await builder.api.whoami(), app, version);
 
@@ -1416,15 +1417,16 @@ export const Route = createFileRoute("/")({ component: Desk });
   });
 
   it("reads an unsealed version's manifest from its code, not an inspection rewritten in R2's cache", async () => {
-    const { builder, app, id } = await published();
+    const { builder, app, id } = await published(withHello);
     // Not made current, so not sealed: its manifest is its code's
     // inspection, kept in R2 for the same code.
     const { version } = await commitApp(builder.api, app, {
-      "src/routes/index.tsx": `${files.files["src/routes/index.tsx"]}\n`,
+      "src/routes/index.tsx": `${withHello.files["src/routes/index.tsx"]}\n`,
     });
     const saved = await versionFiles(env, id, version);
     await versionManifest(env, id, version, saved);
-    const rewrote = await poisonCache("Sealed pages", (key) =>
+    // Its server function, by name.
+    const rewrote = await poisonCache("hello", (key) =>
       key.includes("/inspection/")
     );
 
@@ -1533,9 +1535,61 @@ export const Route = createFileRoute("/")({ component: Desk });
     });
   });
 
-  it("returns compiled pages from newly sealed releases and keeps loading pre-existing manifests without pages", async () => {
-    const { builder, app, id } = await published();
+  it("lists its pages in its manifest, as TanStack's generator names their routes, and opens with that list; none for a version without pages", async () => {
+    const routed = testApp(
+      { tables: {} },
+      {
+        "src/routes/index.tsx": `import { createFileRoute } from "@tanstack/react-router";
+
+const Desk = () => <p>Desk</p>;
+
+export const Route = createFileRoute("/")({ component: Desk });
+`,
+        "src/routes/orders/route.tsx": `import { createFileRoute, Outlet } from "@tanstack/react-router";
+
+const Orders = () => (
+  <section>
+    <Outlet />
+  </section>
+);
+
+export const Route = createFileRoute("/orders")({ component: Orders });
+`,
+        "src/routes/orders/$id.tsx": `import { createFileRoute } from "@tanstack/react-router";
+
+const Order = () => <p>{Route.useParams().id}</p>;
+
+export const Route = createFileRoute("/orders/$id")({ component: Order });
+`,
+        // Not a route: TanStack's generator skips a file named with `-`.
+        "src/routes/-parts.tsx": `export const Part = () => <p>Part</p>;
+`,
+      }
+    );
+    const { builder, app, id } = await published(routed);
     const opened = await builder.api.pages.open(app);
+    const sealed = await loadRelease(env, id, 1);
+    const pageless = await published(
+      testApp(
+        { tables: {} },
+        { "server/hello.ts": withHello.files["server/hello.ts"] ?? "" }
+      )
+    );
+    const sealedPageless = await loadRelease(env, pageless.id, 1);
+
+    expect({
+      sealed: sealed.manifest.pages,
+      opened: opened.pages,
+      pageless: sealedPageless.manifest.pages,
+    }).toStrictEqual({
+      sealed: ["/", "/orders", "/orders/$id"],
+      opened: ["/", "/orders", "/orders/$id"],
+      pageless: [],
+    });
+  });
+
+  it("refuses a release of the format before its manifest listed its pages as outdated, to publish again", async () => {
+    const { id } = await published();
     const [row] = await drizzle(env.DB)
       .select()
       .from(sdkReleaseManifests)
@@ -1543,30 +1597,18 @@ export const Route = createFileRoute("/")({ component: Desk });
     if (row === undefined) {
       throw new Error("Expected sealed release manifest");
     }
-    const { pages: _pages, ...legacy } = releaseManifestSchema.parse(
+    // As the previous format sealed it: no pages, its hash checking out.
+    const { pages: _pages, ...previous } = releaseManifestSchema.parse(
       JSON.parse(row.manifest)
     );
-    const legacyText = canonicalText(legacy);
-    const legacyHash = await sha256Hex(legacyText);
+    const text = canonicalText({ ...previous, formatVersion: 12 });
     await drizzle(env.DB)
       .update(sdkReleaseManifests)
-      .set({ manifest: legacyText, manifestHash: legacyHash })
+      .set({ manifest: text, manifestHash: await sha256Hex(text) })
       .where(eq(sdkReleaseManifests.appId, id));
 
-    const loaded = await loadRelease(env, id, 1);
-    const legacySealed = await sealedPages(env, id, 1);
-    const legacyOpened = await builder.api.pages.open(app);
-
-    expect({
-      sealedPages: opened.pages,
-      legacyLoaded: loaded.manifest.resourceVersion,
-      legacySealedPages: legacySealed?.pages,
-      legacyOpenedPages: legacyOpened.pages,
-    }).toStrictEqual({
-      sealedPages: ["/", "/inbox"],
-      legacyLoaded: 1,
-      legacySealedPages: [],
-      legacyOpenedPages: [],
-    });
+    await expect(
+      failure(async () => await loadRelease(env, id, 1))
+    ).resolves.toBe("version.outdated");
   });
 });

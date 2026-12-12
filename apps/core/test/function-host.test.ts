@@ -303,7 +303,7 @@ const secret = internalQuery({
 /** Notes, with the functions `notes` exports. */
 const notesAppOf = (notes: Readonly<Record<string, unknown>>) =>
   registerApp({
-    config: defineApp({ name: "Notes" }),
+    config: defineApp({}),
     schema,
     modules: { notes },
     migrations: [],

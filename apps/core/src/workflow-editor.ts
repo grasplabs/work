@@ -1,4 +1,5 @@
 import { draftErrors } from "@grasp-os/shared/drafts";
+import { canonicalText } from "@grasp-os/shared/json";
 import { errorFields, log } from "@grasp-os/shared/log";
 import type { ChatSubject } from "@grasp-os/shared/subject";
 import {
@@ -10,6 +11,7 @@ import {
 import type {
   WorkflowDefinitionProblem,
   WorkflowDraft,
+  WorkflowDraftOutdated,
 } from "@grasp-os/shared/workflow-resources";
 
 import type { Acting } from "./auth/identity.ts";
@@ -43,7 +45,7 @@ import { drawnFor } from "./workflows/step-apps.ts";
 //   revision it read, and the second of two made from one read is
 //   refused (`draft.conflict`), never merged (drafts.ts).
 // - Text that doesn't pass: saved all the same, as a draft may be
-//   incomplete, with what the profile and the catalog say of it, read
+//   incomplete, with what the format and the catalog say of it, read
 //   afresh each time (`definitionProblems`), and drawn as a diagram only
 //   while it has no problems. A publish or a test run checks it again.
 // - A check that can't run: the edit is saved first, and its check comes
@@ -122,18 +124,38 @@ export const workflowDrafted = async (
 };
 
 /**
- * The draft of `drafted` and its text: its definition
- * (`workflowDraftDefinition`).
+ * The draft of `drafted` and its text: its definition, and whether an
+ * older Grasp wrote it (`workflowDraftDefinition`).
  */
 const readText = async (
   env: Env,
   drafted: Drafted
-): Promise<{ revision: number; source: string }> => {
+): Promise<{
+  revision: number;
+  source: string;
+  outdated?: WorkflowDraftOutdated;
+}> => {
   const draft = await stateOfObject(drafted);
   return {
     revision: draft.revision,
-    source: await workflowDraftDefinition(env, drafted.subject.id, draft),
+    ...(await workflowDraftDefinition(env, drafted.subject.id, draft)),
   };
+};
+
+/**
+ * `text` as a draft keeps it: its canonical JSON when it parses as JSON,
+ * so equal definitions have one text, as a version's stored one does
+ * (versions.ts, `workflowDefinitionText`); as written otherwise, problems
+ * and all, for the agent to see and fix.
+ */
+const canonicalDraft = (text: string): string => {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(text);
+  } catch {
+    return text;
+  }
+  return canonicalText(parsed);
 };
 
 /** What a draft whose check couldn't run is answered with (`shown`). */
@@ -161,7 +183,13 @@ const shown = async (
   id: string,
   revision: number,
   source: string,
-  permitted?: PermittedFunctions | Error
+  {
+    permitted,
+    outdated,
+  }: {
+    permitted?: PermittedFunctions | Error;
+    outdated?: WorkflowDraftOutdated;
+  } = {}
 ): Promise<WorkflowDraft> => {
   let problems: WorkflowDefinitionProblem[];
   try {
@@ -185,6 +213,7 @@ const shown = async (
     source,
     problems,
     diagram: problems.length === 0 ? await drawnFor(env, by, id, source) : null,
+    ...(outdated === undefined ? {} : { outdated }),
   };
 };
 
@@ -192,7 +221,9 @@ const shown = async (
  * The text of `workflow`'s draft, as `requireWorkflowRole` read it for
  * one of its builders, at exactly `revision`, for a test run of
  * it (workflows/candidate-runs.ts): `draft.conflict` once the draft moved
- * past it. Whether it passes is the run's to check.
+ * past it. It is the text the page and the agent read, an older Grasp's
+ * draft fallen back as `workflowDraftDefinition` does. Whether it passes
+ * is the run's to check.
  */
 export const draftText = async (
   env: Env,
@@ -216,8 +247,10 @@ export const workflowDraft = async (
   input: unknown
 ): Promise<WorkflowDraft> => {
   const drafted = await workflowDrafted(env, by, input);
-  const { revision, source } = await readText(env, drafted);
-  return await shown(env, by, drafted.subject.id, revision, source);
+  const { revision, source, outdated } = await readText(env, drafted);
+  return await shown(env, by, drafted.subject.id, revision, source, {
+    outdated,
+  });
 };
 
 /**
@@ -233,7 +266,8 @@ interface Edit {
  * Saves `source` over `revision` into the draft of the workflow `input`
  * names for `by`: as their own checkpoint, or the turn of `chat`'s
  * agent's; a text that is the live version's again is no change
- * (draft-store.ts). The text is kept as written, problems and all. Who
+ * (draft-store.ts). The text is kept canonical (`canonicalDraft`), or as
+ * written when it isn't JSON, problems and all. Who
  * may write it is checked last, right before the write is sent
  * (`workflowDrafted`), then `admit`, if given. Checked once saved, it
  * answers the draft as the editor shows it, and as its builders see it.
@@ -256,7 +290,7 @@ const saveText = async (
   const { source } = workflowResourceErrors.parse(
     "workflow.resource_invalid",
     workflowDraftEditSchema,
-    { revision, source: named.source }
+    { revision, source: canonicalDraft(named.source) }
   );
   const drafted = await workflowDrafted(env, by, input);
   // The chat's agent's turn and code step, before `admit`, which stays
@@ -269,7 +303,9 @@ const saveText = async (
     definition: source,
     ...(writer === undefined ? {} : { chat: writer }),
   });
-  return await shown(env, by, input, draft.revision, source, named.permitted);
+  return await shown(env, by, input, draft.revision, source, {
+    permitted: named.permitted,
+  });
 };
 
 /**

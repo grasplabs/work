@@ -1,0 +1,474 @@
+{
+  "$id": "https://joingrasp.app/schemas/workflow.v1.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "$schema": {
+      "type": "string",
+      "const": "https://joingrasp.app/schemas/workflow.v1.json"
+    },
+    "args": {
+      "$ref": "#/$defs/__schema0"
+    },
+    "returns": {
+      "$ref": "#/$defs/__schema0"
+    },
+    "result": {
+      "$ref": "#/$defs/__schema2"
+    },
+    "params": {},
+    "bindings": {
+      "type": "object",
+      "properties": {
+        "model": {
+          "type": "object",
+          "properties": {
+            "contract": {
+              "type": "string"
+            },
+            "title": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "contract"
+          ],
+          "additionalProperties": false
+        },
+        "apps": {},
+        "connectors": {},
+        "decisions": {},
+        "events": {},
+        "files": {},
+        "brain": {}
+      },
+      "additionalProperties": false
+    },
+    "state": {
+      "description": "What the workflow keeps between its runs: `{ \"<key>\": <descriptor> }`, at most 64 keys, each a letter then letters, digits and `_`, each with a value's schema as `args` has one, such as `{ \"kind\": \"number\", \"integer\": true }`. A `call` or `generate` step's `state` writes these keys alone, and every expression reads them as `state.<key>`."
+    },
+    "steps": {
+      "maxItems": 200,
+      "type": "array",
+      "items": {}
+    }
+  },
+  "required": [
+    "$schema",
+    "steps"
+  ],
+  "additionalProperties": false,
+  "title": "Grasp workflow definition",
+  "description": "A workflow's definition, workflow/1: its args, returns, parameters, bindings, state and steps. This schema says the shape, for editors and agents; Grasp's own check of a workflow stays the authority, and refuses what breaks a rule not written here (references to steps and bindings, expressions, sensitive defaults, names that collide).",
+  "$defs": {
+    "__schema0": {
+      "description": "A value's schema, as `v` declares it: `{ \"kind\": \"string\", \"max\": 200 }` is `v.string().max(200)`. Add `\"nullable\": true`, `\"optional\": true` or `\"default\": <value>` as `.nullable()`, `.optional()` and `.default(value)`; leave out whatever is false.",
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "string"
+            },
+            "nullable": {
+              "type": "boolean",
+              "const": true
+            },
+            "optional": {
+              "type": "boolean",
+              "const": true
+            },
+            "default": {
+              "$ref": "#/$defs/__schema1"
+            },
+            "trim": {
+              "type": "boolean",
+              "const": true
+            },
+            "email": {
+              "type": "boolean",
+              "const": true
+            },
+            "datetime": {
+              "type": "boolean",
+              "const": true
+            },
+            "date": {
+              "type": "boolean",
+              "const": true
+            },
+            "url": {
+              "type": "boolean",
+              "const": true
+            },
+            "segment": {
+              "type": "boolean",
+              "const": true
+            },
+            "min": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 9007199254740991
+            },
+            "max": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 9007199254740991
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "number"
+            },
+            "nullable": {
+              "type": "boolean",
+              "const": true
+            },
+            "optional": {
+              "type": "boolean",
+              "const": true
+            },
+            "default": {
+              "$ref": "#/$defs/__schema1"
+            },
+            "integer": {
+              "type": "boolean",
+              "const": true
+            },
+            "min": {
+              "type": "number"
+            },
+            "max": {
+              "type": "number"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "enum": [
+                "boolean",
+                "null",
+                "json",
+                "duration",
+                "file",
+                "model",
+                "money",
+                "person",
+                "schedule",
+                "template",
+                "timestamp"
+              ]
+            },
+            "nullable": {
+              "type": "boolean",
+              "const": true
+            },
+            "optional": {
+              "type": "boolean",
+              "const": true
+            },
+            "default": {
+              "$ref": "#/$defs/__schema1"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "literal"
+            },
+            "nullable": {
+              "type": "boolean",
+              "const": true
+            },
+            "optional": {
+              "type": "boolean",
+              "const": true
+            },
+            "default": {
+              "$ref": "#/$defs/__schema1"
+            },
+            "value": {
+              "type": [
+                "null",
+                "boolean",
+                "number",
+                "string"
+              ]
+            }
+          },
+          "required": [
+            "kind",
+            "value"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "enum"
+            },
+            "nullable": {
+              "type": "boolean",
+              "const": true
+            },
+            "optional": {
+              "type": "boolean",
+              "const": true
+            },
+            "default": {
+              "$ref": "#/$defs/__schema1"
+            },
+            "values": {
+              "minItems": 1,
+              "type": "array",
+              "items": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 256
+              }
+            }
+          },
+          "required": [
+            "kind",
+            "values"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "id"
+            },
+            "nullable": {
+              "type": "boolean",
+              "const": true
+            },
+            "optional": {
+              "type": "boolean",
+              "const": true
+            },
+            "default": {
+              "$ref": "#/$defs/__schema1"
+            },
+            "tableName": {
+              "type": "string",
+              "pattern": "^[A-Za-z][A-Za-z0-9_]{0,63}$"
+            },
+            "onDelete": {
+              "type": "string",
+              "const": "cascade"
+            }
+          },
+          "required": [
+            "kind",
+            "tableName"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "object"
+            },
+            "nullable": {
+              "type": "boolean",
+              "const": true
+            },
+            "optional": {
+              "type": "boolean",
+              "const": true
+            },
+            "default": {
+              "$ref": "#/$defs/__schema1"
+            },
+            "fields": {}
+          },
+          "required": [
+            "kind",
+            "fields"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "array"
+            },
+            "nullable": {
+              "type": "boolean",
+              "const": true
+            },
+            "optional": {
+              "type": "boolean",
+              "const": true
+            },
+            "default": {
+              "$ref": "#/$defs/__schema1"
+            },
+            "item": {
+              "$ref": "#/$defs/__schema0"
+            },
+            "min": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 9007199254740991
+            },
+            "max": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 9007199254740991
+            }
+          },
+          "required": [
+            "kind",
+            "item"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "union"
+            },
+            "nullable": {
+              "type": "boolean",
+              "const": true
+            },
+            "optional": {
+              "type": "boolean",
+              "const": true
+            },
+            "default": {
+              "$ref": "#/$defs/__schema1"
+            },
+            "members": {
+              "minItems": 1,
+              "maxItems": 64,
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/__schema0"
+              }
+            }
+          },
+          "required": [
+            "kind",
+            "members"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "record"
+            },
+            "nullable": {
+              "type": "boolean",
+              "const": true
+            },
+            "optional": {
+              "type": "boolean",
+              "const": true
+            },
+            "default": {
+              "$ref": "#/$defs/__schema1"
+            },
+            "value": {
+              "$ref": "#/$defs/__schema0"
+            }
+          },
+          "required": [
+            "kind",
+            "value"
+          ],
+          "additionalProperties": false
+        }
+      ]
+    },
+    "__schema1": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "number"
+        },
+        {
+          "type": "boolean"
+        },
+        {
+          "type": "null"
+        },
+        {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/__schema1"
+          }
+        },
+        {
+          "type": "object",
+          "propertyNames": {
+            "type": "string"
+          },
+          "additionalProperties": {
+            "$ref": "#/$defs/__schema1"
+          }
+        }
+      ]
+    },
+    "__schema2": {
+      "anyOf": [
+        {
+          "type": [
+            "null",
+            "boolean",
+            "number",
+            "string"
+          ]
+        },
+        {
+          "maxItems": 1024,
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/__schema2"
+          }
+        },
+        {}
+      ]
+    }
+  }
+}

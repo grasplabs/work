@@ -1,0 +1,291 @@
+{
+  "$id": "https://joingrasp.app/schemas/package.v1.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "$schema": {
+      "type": "string",
+      "const": "https://joingrasp.app/schemas/package.v1.json"
+    },
+    "app": {
+      "type": "object",
+      "properties": {
+        "version": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 9007199254740991
+        },
+        "provenance": {
+          "type": "object",
+          "properties": {
+            "manifestHash": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{64}$"
+            },
+            "sourceTreeHash": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{64}$"
+            },
+            "definitionHash": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{64}$"
+            },
+            "contractHash": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{64}$"
+            },
+            "schemaHash": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{64}$"
+            },
+            "sdkVersion": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 128
+            },
+            "uiVersion": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 128
+            },
+            "compilerVersion": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 128
+            },
+            "generated": {
+              "type": "object",
+              "propertyNames": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 512
+              },
+              "additionalProperties": {
+                "type": "string",
+                "pattern": "^[0-9a-f]{64}$"
+              }
+            }
+          },
+          "required": [
+            "manifestHash",
+            "sourceTreeHash",
+            "definitionHash",
+            "contractHash",
+            "schemaHash",
+            "sdkVersion",
+            "uiVersion",
+            "compilerVersion",
+            "generated"
+          ],
+          "additionalProperties": false
+        },
+        "files": {
+          "type": "object",
+          "propertyNames": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 512
+          },
+          "additionalProperties": {
+            "type": "string"
+          }
+        },
+        "definition": {
+          "$ref": "#/$defs/__schema0"
+        },
+        "manifest": {
+          "type": "string",
+          "minLength": 1
+        },
+        "store": {
+          "anyOf": [
+            {
+              "type": "object",
+              "properties": {
+                "alias": {
+                  "type": "string",
+                  "pattern": "^[A-Za-z][A-Za-z0-9_]{0,63}$"
+                },
+                "schemaVersion": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 9007199254740991
+                },
+                "functionManifestHash": {
+                  "type": "string",
+                  "pattern": "^[0-9a-f]{64}$"
+                }
+              },
+              "required": [
+                "alias",
+                "schemaVersion",
+                "functionManifestHash"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "bindings": {
+          "type": "object",
+          "propertyNames": {
+            "type": "string",
+            "pattern": "^[A-Za-z][A-Za-z0-9_]{0,63}$"
+          },
+          "additionalProperties": {
+            "type": "string",
+            "enum": [
+              "model",
+              "connectors",
+              "brain",
+              "files",
+              "links"
+            ]
+          }
+        },
+        "workflows": {
+          "type": "object",
+          "propertyNames": {
+            "type": "string",
+            "pattern": "^[A-Za-z][A-Za-z0-9_]{0,63}$"
+          },
+          "additionalProperties": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 256,
+                "pattern": "^workspace\\/[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\\/(?:0|[1-9]\\d*)\\.(?:0|[1-9]\\d*)\\.(?:0|[1-9]\\d*)$"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        }
+      },
+      "required": [
+        "version",
+        "provenance",
+        "files",
+        "definition",
+        "manifest",
+        "store",
+        "bindings",
+        "workflows"
+      ],
+      "additionalProperties": false
+    },
+    "workflows": {
+      "type": "object",
+      "propertyNames": {
+        "type": "string",
+        "maxLength": 256,
+        "pattern": "^workspace\\/[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\\/(?:0|[1-9]\\d*)\\.(?:0|[1-9]\\d*)\\.(?:0|[1-9]\\d*)$"
+      },
+      "additionalProperties": {
+        "type": "object",
+        "properties": {
+          "provenance": {
+            "type": "object",
+            "properties": {
+              "manifestHash": {
+                "type": "string",
+                "pattern": "^[0-9a-f]{64}$"
+              },
+              "definitionHash": {
+                "type": "string",
+                "pattern": "^[0-9a-f]{64}$"
+              },
+              "buildHash": {
+                "type": "string",
+                "pattern": "^[0-9a-f]{64}$"
+              }
+            },
+            "required": [
+              "manifestHash",
+              "definitionHash",
+              "buildHash"
+            ],
+            "additionalProperties": false
+          },
+          "files": {
+            "type": "object",
+            "propertyNames": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 512
+            },
+            "additionalProperties": {
+              "type": "string"
+            }
+          },
+          "bindings": {
+            "type": "object",
+            "propertyNames": {
+              "type": "string",
+              "pattern": "^[A-Za-z][A-Za-z0-9_]{0,63}$"
+            },
+            "additionalProperties": {
+              "type": "string",
+              "enum": [
+                "connector",
+                "model",
+                "decision",
+                "event",
+                "brain",
+                "files"
+              ]
+            }
+          }
+        },
+        "required": [
+          "provenance",
+          "files",
+          "bindings"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "unresolved": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "alias": {
+            "type": "string",
+            "pattern": "^[A-Za-z][A-Za-z0-9_]{0,63}$"
+          },
+          "reason": {
+            "type": "string",
+            "enum": [
+              "unbound",
+              "missing",
+              "forbidden"
+            ]
+          }
+        },
+        "required": [
+          "alias",
+          "reason"
+        ],
+        "additionalProperties": false
+      }
+    }
+  },
+  "required": [
+    "$schema",
+    "app",
+    "workflows",
+    "unresolved"
+  ],
+  "additionalProperties": false,
+  "title": "Grasp definition package",
+  "description": "An App's sealed release and the workflow versions it binds, as portable source. This schema describes the shape for editors and agents; Grasp's own check of a package stays the authority.",
+  "$defs": {
+    "__schema0": {
+      "$ref": "app.v1.json"
+    }
+  }
+}

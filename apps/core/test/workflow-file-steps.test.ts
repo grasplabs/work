@@ -110,7 +110,7 @@ const filesWorkflow = async (
               fields.map(([name, [, source]]) => [name, { $expr: source }])
             ),
           }),
-      permissions: { files: { runFiles: { contract: key } } },
+      bindings: { files: { runFiles: { contract: key } } },
       steps,
     })
   );
