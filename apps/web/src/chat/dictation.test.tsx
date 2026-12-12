@@ -396,6 +396,45 @@ describe("one dictation", () => {
     });
   });
 
+  it("goes on as long as someone talks, every word arriving, though the stretch outlasts the line's wait many times over", async () => {
+    const { fake, dictation, told, mic, line } = await listening();
+    const sentBefore = line.sent;
+    const more =
+      "are late this month and which of them we should chase first before the quarter closes on Friday so that finance can plan".split(
+        " "
+      );
+    let said = "Which invoices";
+    for (const word of more) {
+      said = `${said} ${word}`;
+      // A word a quarter of the line's wait apart: long enough to wrap in any box.
+      vi.advanceTimersByTime(lineReadyMs / 4);
+      fake.speak();
+      line.options.onPartial(said);
+    }
+    const before = {
+      problems: [...told.problems],
+      sent: line.sent - sentBefore,
+      stopped: mic.stopped,
+      closed: line.closed,
+    };
+    await dictation.finish();
+
+    expect({
+      before,
+      last: told.heard.at(-1),
+      count: told.heard.length,
+    }).toStrictEqual({
+      before: {
+        problems: [],
+        sent: more.length,
+        stopped: false,
+        closed: false,
+      },
+      last: said,
+      count: more.length + 1,
+    });
+  });
+
   it("stops when the line goes down mid-way and doesn't come back in time", async () => {
     const { told, mic, line } = await listening();
 

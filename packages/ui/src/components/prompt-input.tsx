@@ -2526,6 +2526,44 @@ const useTypedQuiet = (
   }, [card, dictating, value]);
 };
 
+/**
+ * While a dictation listens, what it heard last stays in view: its words come after the text, and
+ * once they take the text past its height the text scrolls on with them, unless it was scrolled
+ * back to read.
+ */
+const useHeardInView = (
+  card: { current: HTMLElement | null },
+  dictating: boolean
+) => {
+  useEffect(() => {
+    const editor = card.current?.querySelector<HTMLElement>(
+      '[data-slot="prompt-input-textarea"]'
+    );
+    if (!dictating || editor === null || editor === undefined) {
+      return nothing;
+    }
+    // How tall the text was as the last words came: at its end then, it follows the new ones.
+    let end = 0;
+    const follow = () => {
+      if (editor.scrollTop + editor.clientHeight >= end - 1) {
+        editor.scrollTop = editor.scrollHeight;
+      }
+      end = editor.scrollHeight;
+    };
+    follow();
+    const heard = new MutationObserver(follow);
+    heard.observe(editor, {
+      attributeFilter: ["data-interim"],
+      characterData: true,
+      childList: true,
+      subtree: true,
+    });
+    return () => {
+      heard.disconnect();
+    };
+  }, [card, dictating]);
+};
+
 /** A length as computed ("8px"), in pixels; 0 for one that is not ("normal"). */
 // oxlint-disable-next-line unicorn/prefer-number-coercion -- a length reads "8px", which Number() makes NaN
 const px = (value: string) => Number.parseFloat(value) || 0;
@@ -3353,6 +3391,7 @@ export const PromptInput = ({
   const row = useRowFit(compact && !loading, card, dictating);
   const { tall } = row;
   useTypedQuiet(card, dictating, current);
+  useHeardInView(card, dictating);
   const success = useSuccessCount(status, words.succeeded);
   const drags = useFileDrags(form, takeFiles, globalDrop);
   const focusWatch = useTakeoverFocus(editorShown, form, controller);
@@ -3866,7 +3905,11 @@ export const PromptInputTextarea = ({
             styles.editor,
             compact && styles.compactEditor,
             state.empty && interim === "" && styles.placeholder,
-            state.empty && compact && styles.compactPlaceholder,
+            // Only the placeholder is cut to one line: what a dictation hears wraps as words do.
+            state.empty &&
+              interim === "" &&
+              compact &&
+              styles.compactPlaceholder,
             styles.typedQuiet,
             form?.dictating === true && styles.interim,
             scrollbarHidden,

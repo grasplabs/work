@@ -1194,6 +1194,36 @@ describe("AI providers in connect", () => {
       await expect(upstream?.closed).resolves.toBe(1000);
     });
 
+    it("keeps the socket open both ways while someone talks, past the time the provider had to accept it", async () => {
+      vi.useFakeTimers();
+      try {
+        const response = await connect().fetch(await upgrade());
+        const core = response.webSocket;
+        core?.accept();
+        const heard: string[] = [];
+        core?.addEventListener("message", (event) => {
+          heard.push(String(event.data));
+        });
+        const [upstream] = upstreams;
+
+        // Half a minute of talking, inside the grant's minute.
+        vi.advanceTimersByTime(30_000);
+        core?.send('{"type":"input_audio.append"}');
+        upstream?.socket.send('{"type":"transcription.text.delta"}');
+
+        await vi.waitFor(() => {
+          expect({ got: upstream?.got, heard }).toStrictEqual({
+            got: ['{"type":"input_audio.append"}'],
+            heard: ['{"type":"transcription.text.delta"}'],
+          });
+        });
+        core?.close(1000, "Done");
+        await expect(upstream?.closed).resolves.toBe(1000);
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
     it("closes core's end when OpenAI's closes, and says a provider that won't upgrade refused", async () => {
       const response = await connect().fetch(await upgrade());
       const core = response.webSocket;
