@@ -431,7 +431,8 @@ const Microphone = ({
 }) => {
   const { t } = useLingui();
   return speech === undefined ? (
-    <PromptInputSpeechButton disabled tooltip={unavailable} />
+    // Never listening: the same button as before, whose own state a press may have left on.
+    <PromptInputSpeechButton disabled listening={false} tooltip={unavailable} />
   ) : (
     <PromptInputSpeechButton {...speech} tooltip={t`Dictate`} />
   );
