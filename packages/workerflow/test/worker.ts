@@ -1163,13 +1163,40 @@ export const definitions: Record<string, WorkflowDefinition> = {
       ]);
     },
   },
-  // A step whose callback starts another that fails and parks for a
+  "nested-replay": {
+    run: async (event, step) => {
+      const first = await step.do(
+        "outer",
+        { retries: { limit: 1, delay: 0 } },
+        async (parent) => {
+          const value = await step.do(
+            "shared",
+            { retries: { limit: 1, delay: 50 } },
+            (child) => {
+              if (child.attempt === 1) {
+                throw namedError("FlakyError", "retry the child");
+              }
+              return child.step.count;
+            }
+          );
+          if (parent.attempt === 1) {
+            await checkpoint(event.instanceId, "before parent retry");
+            throw namedError("FlakyError", "retry the parent");
+          }
+          return value;
+        }
+      );
+      await step.waitForEvent("resume", { type: "go" });
+      return [first, await step.do("shared", (context) => context.step.count)];
+    },
+  },
+  // A step whose callback starts another that fails and schedules a
   // retry an hour away, then returns without it; then two sleeps, each a
   // suspension of its own.
   "nested-retry": {
     run: async (_event, step) => {
       await step.do("outer", async () => {
-        // Left to park: the outer step's outcome doesn't wait for it.
+        // Detached: the outer step's outcome doesn't wait for it.
         void step
           .do("inner", { retries: { limit: 1, delay: "1 hour" } }, () => {
             throw namedError("FlakyError", "attempt 1 failed");
@@ -1388,6 +1415,7 @@ const leased = (
       },
       async (context) => {
         attempt = context;
+        await checkpoint(id, "before lease");
         read("started", context);
         await checkpoint(id, "lease");
         read("after the checkpoint", context);

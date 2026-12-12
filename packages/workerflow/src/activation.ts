@@ -16,10 +16,11 @@
 // in the write that fails it: whatever it answers later is dropped, and
 // only the step's latest attempt can journal an outcome. A failed attempt
 // with retries left journals when the next is due, as an absolute time;
-// one due later parks the step. Once the definition has gone quiet (a
+// one due later parks a top-level step. A nested retry waits inside its
+// parent attempt, which cannot suspend. Once the definition has gone quiet (a
 // macrotask after the last park or return) and every step still out is
 // parked, the activation suspends until the earliest of them, as a wait
-// does. Nothing of the run stays in memory between attempts.
+// does. Nothing of the run stays in memory between activations.
 //
 // An attempt the runtime cut off before its outcome was journaled (its
 // object restarted or evicted, its activation taken over) failed nothing
@@ -153,6 +154,7 @@ import {
   stepKey,
 } from "./identity.ts";
 import {
+  nestedOccurrence,
   readAttempt,
   readAttemptEnds,
   readConsumedEvent,
@@ -306,7 +308,7 @@ type Settled = Exclude<Landing, { ask: Asking }>;
 /** What comes next for a step, in this activation. */
 type Next =
   | { claim: Claim }
-  | { park: number }
+  | { park: number; retry?: true }
   | Exclude<Landing, "retry">
   | null;
 
@@ -377,6 +379,9 @@ type Delay = { ms: number } | { error: string };
  */
 interface AttemptScope {
   live: boolean;
+  claim: Claim;
+  children?: Map<string, number>;
+  retries?: AbortController;
 }
 
 /** How a run's rolling back came out: what its run's status says of it. */
@@ -1258,7 +1263,7 @@ export class Activation {
             );
           }
           if (now < retryAt) {
-            return { park: retryAt };
+            return { park: retryAt, retry: true };
           }
         } else if (after?.state !== "running") {
           throw new Error(
@@ -1670,7 +1675,7 @@ export class Activation {
     // stopped), but nothing it answers is looked at again, and nothing it
     // calls of the step API once the attempt has an outcome is answered.
     const context = contextOf(identity, claim, config);
-    const scope: AttemptScope = { live: true };
+    const scope: AttemptScope = { live: true, claim };
     // Ends with the attempt (its answer, its timeout): a stream still being
     // uploaded then stops reading, and stores nothing more.
     const attemptEnded = Promise.withResolvers<true>();
@@ -1701,6 +1706,7 @@ export class Activation {
       );
     } finally {
       scope.live = false;
+      scope.retries?.abort();
       attemptEnded.resolve(true);
     }
     if ("timedOut" in answer) {
@@ -1769,7 +1775,7 @@ export class Activation {
     const answer = await answerWithin(
       async () =>
         await attempts.run(
-          { live: false },
+          { live: false, claim },
           async () => await delay({ ctx, error: rebuild(asking.error) })
         ),
       delayFunctionTimeoutMs,
@@ -1853,6 +1859,30 @@ export class Activation {
       );
       return { failed: said.error };
     });
+  }
+
+  // Replaying a settled parent skips its callback, so the definition must
+  // skip the slots its children took. A retried parent instead finds each
+  // child by its ordinal within that callback, independent of other parents.
+  #readDo(name: string): { identity: StepIdentity; step: StepRow | undefined } {
+    const { sql } = this.#storage;
+    const parent = attempts.getStore();
+    if (parent?.live === true) {
+      parent.children ??= new Map();
+      const count = (parent.children.get(name) ?? 0) + 1;
+      parent.children.set(name, count);
+      const key = `${this.#run.execution_uid}:nested:${parent.claim.ordinal}:${count}:${name}`;
+      const occurrence = nestedOccurrence(sql, key, name);
+      const identity: StepIdentity = { type: "do", name, occurrence, key };
+      return { identity, step: readStep(sql, identity) };
+    }
+    for (;;) {
+      const identity = this.#occurrence("do", name);
+      const step = readStep(sql, identity);
+      if (step?.nested !== 1) {
+        return { identity, step };
+      }
+    }
   }
 
   /** The next occurrence of `name` among steps of `type`, from 1. */
@@ -2082,19 +2112,46 @@ export class Activation {
     }
     assertStepName(name);
     const { work, config } = readCall(rest);
-    const identity = this.#occurrence("do", name);
     // Its outcome, if journaled, is owed from this turn on (`#owe`).
     const read = this.#write(() => {
-      const step = readStep(this.#storage.sql, identity);
+      const parent = attempts.getStore();
+      // An older child key doesn't say which parent called it. Never risk
+      // issuing that effect again under a fresh key on a parent retry.
+      if (
+        parent !== undefined &&
+        parent.claim.attempt > 1 &&
+        this.#storage.sql
+          .exec(
+            "SELECT 1 FROM steps WHERE type = 'do' AND name = ? AND nested = 1 AND ordinal > ? AND idempotency_key GLOB ? LIMIT 1",
+            name,
+            parent.claim.ordinal,
+            `${this.#run.execution_uid}:do:*`
+          )
+          .toArray().length > 0
+      ) {
+        return null;
+      }
+      const { identity, step } = this.#readDo(name);
       const settles =
         (step?.state === "succeeded" && step.value !== null) ||
         (step?.state === "failed" && step.error !== null);
-      return { journaled: step, owed: settles ? this.#owe(identity) : null };
+      return {
+        identity,
+        journaled: step,
+        owed: settles ? this.#owe(identity) : null,
+      };
     });
     if (read === failed) {
       return await this.#never();
     }
-    const { journaled, owed } = read;
+    if (read === null) {
+      return await this.#halt(
+        replayMismatch(
+          `the nested do ${JSON.stringify(name)} has no recorded parent`
+        )
+      );
+    }
+    const { identity, journaled, owed } = read;
     // Checked whatever state the step is in, as a wait's are: a step
     // configured otherwise isn't the step the journal holds.
     if (journaled !== undefined && journaled.config !== config.journal) {
@@ -2129,15 +2186,40 @@ export class Activation {
     return await this.#attempts(identity, config, work);
   }
 
-  /**
-   * The step's next attempt, and each after it that is due at once, to
-   * the step's outcome; a retry due later parks the step.
-   */
+  // A caller out at its effect prevents suspension. Wait within its
+  // attempt, cancelling a detached retry as soon as the caller ends.
+  async #waitForAttempt(
+    next: Extract<Next, { park: number }>,
+    name: string
+  ): Promise<void> {
+    const parent = attempts.getStore();
+    if (parent === undefined) {
+      return await this.#park(next.park);
+    }
+    if (next.retry !== true) {
+      return await this.#halt(waitInStep("do", name));
+    }
+    parent.retries ??= new AbortController();
+    try {
+      await scheduler.wait(Math.max(0, next.park - this.#now()), {
+        signal: parent.retries.signal,
+      });
+    } catch (error) {
+      if (parent.live) {
+        throw error;
+      }
+    }
+  }
+
+  /** The step's attempts to its outcome, parking a top-level retry due later. */
   async #attempts(
     identity: StepIdentity,
     config: StepConfig,
     work: StepWork
   ): Promise<unknown> {
+    if (hasEnded(attempts.getStore())) {
+      return undefined;
+    }
     const next = this.#write(() => this.#nextAttempt(identity, config));
     if (next === failed) {
       return await this.#never();
@@ -2146,7 +2228,8 @@ export class Activation {
       return await this.#refuse();
     }
     if ("park" in next) {
-      return await this.#park(next.park);
+      await this.#waitForAttempt(next, identity.name);
+      return await this.#attempts(identity, config, work);
     }
     let journaled: Landing | Landed | null;
     if ("claim" in next) {
@@ -2583,11 +2666,11 @@ export class Activation {
   async #replayDo(name: string, rest: unknown[]): Promise<unknown> {
     assertStepName(name);
     const call = readCall(rest);
-    const identity = this.#occurrence("do", name);
-    const row = this.#write(() => readStep(this.#storage.sql, identity));
-    if (row === failed || row === undefined) {
+    const read = this.#write(() => this.#readDo(name));
+    if (read === failed || read.step === undefined) {
       return await this.#never();
     }
+    const { identity, step: row } = read;
     if (row.config !== call.config.journal) {
       return await this.#halt(
         replayMismatch(

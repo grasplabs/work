@@ -321,8 +321,11 @@ export interface WorkflowStep {
    * as that step would stay out at its effect while it waits.
    *
    * `do` steps may run side by side, and a step's callback may call `do`
-   * itself while its attempt is out; a call from a callback whose attempt
-   * has ended (it timed out and went on) is never answered.
+   * itself while its attempt is out. Each parent identifies its children by
+   * name and call order across retries. A nested retry waits inside its
+   * parent's timeout. Once that attempt ends, detached retries stop and
+   * calls from its callback are never answered. A nested attempt requiring
+   * a fresh activation ends the run with a WorkflowParallelWaitError.
    */
   waitForEvent: <Payload = unknown>(
     name: string,

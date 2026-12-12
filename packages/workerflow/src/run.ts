@@ -138,6 +138,7 @@ import { eventAttributesOf, eventMatches, readEventMatch } from "./identity.ts";
 import type { Schedule } from "./identity.ts";
 import {
   createJournal,
+  ensureStepKeyIndex,
   hasJournal,
   isTombstoned,
   JournalSchemaError,
@@ -1445,6 +1446,8 @@ export abstract class WorkflowRun<Env = unknown> extends DurableObject<Env> {
     return hasJournal(sql) ? readRun(sql) : undefined;
   }
 
+  #stepKeyIndexReady = false;
+
   /**
    * The lease of a step's attempt, as the step's callback was told it
    * (`ctx.idempotencyKey`, `ctx.attempt`), while it still holds: for the
@@ -1460,7 +1463,14 @@ export abstract class WorkflowRun<Env = unknown> extends DurableObject<Env> {
     attempt: number
   ): AttemptLease | undefined {
     const { sql } = this.ctx.storage;
-    return hasJournal(sql) ? readAttemptLease(sql, key, attempt) : undefined;
+    if (!hasJournal(sql)) {
+      return undefined;
+    }
+    if (!this.#stepKeyIndexReady) {
+      ensureStepKeyIndex(sql);
+      this.#stepKeyIndexReady = true;
+    }
+    return readAttemptLease(sql, key, attempt);
   }
 
   /**

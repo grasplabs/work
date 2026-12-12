@@ -3,9 +3,10 @@
 // lets that attempt's code act. It holds while the attempt is the step's
 // latest, not ended, of an activation that still holds the run; not once
 // the attempt has its outcome, has timed out, or the run was taken over.
+import { runInDurableObject } from "cloudflare:test";
 import { describe, expect, it } from "vite-plus/test";
 
-import { ended, newId, until, workflow } from "./helpers.ts";
+import { ended, newId, runObject, until, workflow } from "./helpers.ts";
 import { hold, leasesOf } from "./outside.ts";
 import type { LeaseReading } from "./outside.ts";
 
@@ -16,6 +17,38 @@ const readAt = async (id: string, at: string): Promise<LeaseReading> =>
   );
 
 describe("an attempt's lease", () => {
+  it("finds the live attempt on first access to a long journal created without the key index", async () => {
+    const id = newId();
+    const before = hold(id, "before lease");
+    await workflow("leased").create({ id, params: { duration: "1 minute" } });
+    await before.held;
+    await runInDurableObject(runObject("leased", id), (_, state) => {
+      const { sql } = state.storage;
+      sql.exec("DROP INDEX steps_do_key");
+      sql.exec(`WITH RECURSIVE past(n) AS (
+        SELECT 1 UNION ALL SELECT n + 1 FROM past WHERE n < 5000
+      ) INSERT INTO steps (type, name, occurrence, idempotency_key, state, attempt)
+        SELECT 'do', 'past', n, 'past-' || n, 'succeeded', 1 FROM past`);
+    });
+    before.release();
+    await ended("leased", id);
+    expect(
+      leasesOf(id).map((reading) => reading.lease?.generation)
+    ).toStrictEqual([1, 1, undefined]);
+    const rows = await runInDurableObject(
+      runObject("leased", id),
+      (_, state) => {
+        const cursor = state.storage.sql.exec(
+          "SELECT ordinal FROM steps WHERE type = 'do' AND idempotency_key = ?",
+          "past-5000"
+        );
+        cursor.one();
+        return cursor.rowsRead;
+      }
+    );
+    expect(rows).toBeLessThan(10);
+  });
+
   it("holds while the attempt runs, with its generation and deadline, and not once its outcome is journaled", async () => {
     const id = newId();
     const checkpoint = hold(id, "lease");

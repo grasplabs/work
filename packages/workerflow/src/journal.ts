@@ -54,6 +54,13 @@ export class JournalSchemaError extends Error {
  */
 export const journalSchemaVersion = 14;
 
+// Also used by runs created before this index, on their first lease read.
+export const ensureStepKeyIndex = (sql: SqlStorage): void => {
+  sql.exec(
+    "CREATE INDEX IF NOT EXISTS steps_do_key ON steps (idempotency_key) WHERE type = 'do'"
+  );
+};
+
 /** The index each sender's share of the inbox is counted by. */
 const senderIndex =
   "CREATE INDEX IF NOT EXISTS events_sender ON events (sender) WHERE sender IS NOT NULL AND reserved = 0";
@@ -531,6 +538,7 @@ export const createJournal = (sql: SqlStorage): void => {
     CREATE INDEX IF NOT EXISTS steps_pending
       ON steps (state) WHERE state IN ('waiting', 'retrying');
   `);
+  ensureStepKeyIndex(sql);
   createSettledOrder(sql);
   createStreamChunks(sql);
   createHistory(sql);
@@ -747,6 +755,24 @@ export const readStep = (
     )
     .toArray()[0];
 
+// A parent retry reaches its own children again. New children take a fresh
+// slot among all steps of that name, even when parents run side by side.
+export const nestedOccurrence = (
+  sql: SqlStorage,
+  key: string,
+  name: string
+): number =>
+  sql
+    .exec<{ occurrence: number }>(
+      `SELECT COALESCE(
+       (SELECT occurrence FROM steps WHERE type = 'do' AND idempotency_key = ?),
+       (SELECT COALESCE(MAX(occurrence), 0) + 1 FROM steps WHERE type = 'do' AND name = ?)
+     ) AS occurrence`,
+      key,
+      name
+    )
+    .one().occurrence;
+
 const attemptColumns =
   "ordinal, attempt, generation, started_at, deadline, ended_at, ended, error, retry_at";
 
@@ -898,14 +924,19 @@ export const readMatchingEvent = (
   deadline: number
 ): EventRow | undefined => {
   const types = [...new Set(match.map((entry) => entry.type))];
-  const rows = sql.exec<EventRow>(
-    `SELECT ${eventColumns} FROM events WHERE consumed_by IS NULL AND accepted_at < ? AND type IN (${types.map(() => "?").join(", ")}) ORDER BY seq`,
+  const rows = sql.exec<Pick<EventRow, "seq" | "type" | "attributes">>(
+    `SELECT seq, type, attributes FROM events WHERE consumed_by IS NULL AND accepted_at < ? AND type IN (${types.map(() => "?").join(", ")}) ORDER BY seq`,
     deadline,
     ...types
   );
   for (const row of rows) {
     if (eventMatches(match, row.type, row.attributes)) {
-      return row;
+      return sql
+        .exec<EventRow>(
+          `SELECT ${eventColumns} FROM events WHERE seq = ?`,
+          row.seq
+        )
+        .one();
     }
   }
   return undefined;

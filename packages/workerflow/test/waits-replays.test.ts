@@ -267,7 +267,50 @@ describe("waits raced or awaited together", () => {
     expect(effectsOf(id, "slow")).toHaveLength(1);
   });
 
-  it("take no step called from inside another's callback, which a replay never reaches again, for a replay that strayed", async () => {
+  it("reuses a retried child on parent retry and skips it when replay reaches a same-name step", async () => {
+    const id = newId();
+    await workflow("nested-replay").create({ id });
+    const { journal } = await suspendedOn("nested-replay", id, "resume");
+    expect(journal.steps).toMatchObject([
+      { name: "outer", attempt: 2 },
+      { name: "shared", nested: 1, attempt: 2 },
+      { name: "resume", state: "waiting" },
+    ]);
+    await send("nested-replay", id, { type: "go" });
+    await expect(ended("nested-replay", id)).resolves.toStrictEqual({
+      status: "complete",
+      output: [1, 2],
+    });
+    const after = await journalOf("nested-replay", id);
+    expect(after.activations).toMatchObject([
+      { ended: "suspended" },
+      { ended: "settled" },
+    ]);
+    expect(after.steps[3]).toMatchObject({
+      name: "shared",
+      nested: 0,
+      occurrence: 2,
+    });
+  });
+
+  it("refuses to repeat an effect when a retried parent's journal predates scoped child keys", async () => {
+    const id = newId();
+    const before = hold(id, "before parent retry");
+    await workflow("nested-replay").create({ id });
+    await before.held;
+    await runInDurableObject(runObject("nested-replay", id), (_, state) => {
+      state.storage.sql.exec(
+        "UPDATE steps SET idempotency_key = (SELECT execution_uid FROM run) || ':do:1:shared' WHERE nested = 1"
+      );
+    });
+    before.release();
+    await expect(ended("nested-replay", id)).resolves.toMatchObject({
+      status: "errored",
+      error: { name: "WorkflowReplayMismatchError" },
+    });
+  });
+
+  it("leaves a detached child retry behind when its parent returns and the definition replays", async () => {
     const id = newId();
     await workflow("nested-retry").create({ id });
 
@@ -277,6 +320,7 @@ describe("waits raced or awaited together", () => {
     expect(status).toStrictEqual({ status: "complete", output: "done" });
     expect(steps.find(({ name }) => name === "inner")).toMatchObject({
       state: "retrying",
+      attempt: 1,
       nested: 1,
     });
   });
