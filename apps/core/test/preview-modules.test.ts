@@ -1369,8 +1369,10 @@ describe(
       const { app } = await deskDraft(builder);
       const frame = await framed(await builder.api.apps.preview.open(app));
       const own = modulePartsOf(pageModuleOf(frame));
-      // Spend every request the person may make before the cold burst so
-      // even a single upfront charge would return 429.
+      // Nothing kept: advance past module checks FIRST, then spend every
+      // request token at that timestamp so even a single upfront charge
+      // during the 40-request cold burst would return 429.
+      pastModuleChecks();
       const host = appHost(env, appIdSchema.parse(app));
       for (let spent = 0; spent <= platformLimits.browserRequestBurst;) {
         // oxlint-disable-next-line no-await-in-loop -- until none is left
@@ -1378,9 +1380,6 @@ describe(
           ? spent + 1
           : Infinity;
       }
-      // Nothing kept: each ask reads who asks, all at once, as an App's
-      // chunks are asked for as its frame opens.
-      pastModuleChecks();
       const statuses = await Promise.all(
         Array.from(
           { length: 2 * platformLimits.browserRequestBurst },
@@ -1495,6 +1494,44 @@ describe(
         });
       } finally {
         Reflect.set(env.FILES, "get", get);
+        Reflect.set(env.DB, "batch", batch);
+      }
+    });
+
+    it("throttles unrecognized module paths up front for an uncached caller not yet in callerRefusals", async () => {
+      const builder = await signedInApi(idp, "builder");
+      const { app } = await deskDraft(builder);
+      const frame = await framed(await builder.api.apps.preview.open(app));
+      pastModuleChecks();
+      const host = appHost(env, appIdSchema.parse(app));
+      for (let spent = 0; spent <= platformLimits.browserRequestBurst;) {
+        // oxlint-disable-next-line no-await-in-loop -- until none is left
+        spent = (await host.admitRequest(builder.userId))
+          ? spent + 1
+          : Infinity;
+      }
+      let batches = 0;
+      const batch = env.DB.batch.bind(env.DB);
+      Reflect.set(
+        env.DB,
+        "batch",
+        async (statements: D1PreparedStatement[]) => {
+          batches += 1;
+          return await batch(statements);
+        }
+      );
+      try {
+        const response = await fromFrame(
+          `${new URL(frame.page.entry).origin}/_app/not-a-module`,
+          frame.cookie
+        );
+        await response.body?.cancel();
+
+        expect({ status: response.status, batches }).toStrictEqual({
+          status: 429,
+          batches: 0,
+        });
+      } finally {
         Reflect.set(env.DB, "batch", batch);
       }
     });

@@ -2491,6 +2491,18 @@ const appModuleResponse = async (
  * in one read; any other is read once the asker is in. A file gone drops
  * what stands for it only as often as `gate` lets it (`mayDrop`).
  */
+/** Whether `url` has the shape of a draft module or package asset (and no query string). */
+const isDraftModuleOrAssetUrl = (url: URL): boolean => {
+  if (url.href.includes("?")) {
+    return false;
+  }
+  const asset = packageAssetPath.exec(url.pathname)?.groups;
+  if (asset?.type !== undefined && isPackageAssetType(asset.type)) {
+    return true;
+  }
+  return modulePath.test(url.pathname);
+};
+
 export const pageModuleResponse = async (
   env: Env,
   owner: ModuleOwner,
@@ -2508,14 +2520,18 @@ export const pageModuleResponse = async (
       (await admittedNotFound(gate))
     );
   }
-  return (
-    (await packageFileResponse(env, owner, url, gate)) ??
-    (await whenAdmitted(
-      gate,
-      async () =>
-        (await packageAssetResponse(env, owner.app, url, gate)) ??
-        (await appModuleResponse(env, owner.app, url, gate))
-    ))
+  const packaged = await packageFileResponse(env, owner, url, gate);
+  if (packaged !== null) {
+    return packaged;
+  }
+  if (!isDraftModuleOrAssetUrl(url)) {
+    return await admittedNotFound(gate);
+  }
+  return await whenAdmitted(
+    gate,
+    async () =>
+      (await packageAssetResponse(env, owner.app, url, gate)) ??
+      (await appModuleResponse(env, owner.app, url, gate))
   );
 };
 

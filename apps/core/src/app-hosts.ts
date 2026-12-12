@@ -928,9 +928,9 @@ const callerRefusals = new RecentChecks(moduleChecksMax, callerRefusalMs);
 const assetCheckConcurrency = 6;
 
 /**
- * Max concurrent uncounted reads of who asks per session at an address,
+ * Max concurrent uncounted reads of who asks per user at an address,
  * in this isolate: above the modules any frame asks for at once. Past it,
- * each is counted first, as for a session found refused.
+ * each is counted first, as for a user found refused.
  */
 const callerCheckConcurrency = 64;
 
@@ -1726,10 +1726,10 @@ const recordGateChecks = (
 
 /**
  * Whether an uncached check must charge `AppHost.admitRequest` before
- * reading D1: its session was found refused a moment ago, its asker
- * probed an unserved asset, or either reads too many at once.
- * `callerRefusedKey` only while who asks is to be read. `held`: those of
- * the two kept now, kept again if it asks past its requests.
+ * reading D1: `admitFirst` (unrecognized `/_app/*` path), this user was
+ * found refused on this host recently, its asker probed an unserved asset,
+ * or either reads too many at once. `refresh` extends any held refusal or
+ * probe marker when the caller is rate-limited.
  */
 const upfrontAdmit = (
   callerRefusedKey: string | undefined,
