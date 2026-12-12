@@ -86,6 +86,8 @@ export interface PreviewUpdatesHost {
   reset: (why: PreviewReset) => void;
   /** The frame shows the build `at` names now: what its calls name. */
   moved: (at: PreviewAt) => void;
+  /** The frame shows a build it was handed now, of these pages (`PreviewRefresh.pages`). */
+  pages?: (pages: readonly string[]) => void;
 }
 
 /**
@@ -467,6 +469,7 @@ export class PreviewUpdates {
     if (moved) {
       this.#host.moved(shownAt(update));
     }
+    this.#host.pages?.(update.pages);
     // Once an update shows without a problem of its own, what the newest
     // revision's push says (`#shownHealth`): one it reported as it came in
     // keeps the problem being fixed.

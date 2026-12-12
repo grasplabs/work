@@ -1008,6 +1008,7 @@ const deskOfVersion1: PreviewBundle = {
     kit: [],
     kitOpened: 0,
     packages: {},
+    pages: ["/"],
     appVersion: 1,
   },
 };

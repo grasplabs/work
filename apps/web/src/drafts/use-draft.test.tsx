@@ -133,6 +133,7 @@ const fakeDrafts = (revision: number) => {
             kit: [],
             kitOpened: 0,
             packages: {},
+            pages: ["/"],
           },
         },
       });

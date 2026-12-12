@@ -58,6 +58,7 @@ export const DraftPreview = ({
   focused = false,
   onFocused,
   onCalled,
+  onPages,
   startWhy = "opened",
 }: {
   app: string;
@@ -87,6 +88,8 @@ export const DraftPreview = ({
   onFocused?: () => void;
   /** Told of each call of its page answered (`PreviewFrame`). */
   onCalled?: () => void;
+  /** Told the pages of the build it shows (`PreviewFrame`). */
+  onPages?: (pages: readonly string[]) => void;
   /** Why its frame starts (`PreviewStartReason`): what its start logs. */
   startWhy?: PreviewStartReason;
 }) => {
@@ -107,6 +110,7 @@ export const DraftPreview = ({
         at={at}
         startWhy={startWhy}
         {...(onCalled === undefined ? {} : { onCalled })}
+        {...(onPages === undefined ? {} : { onPages })}
         key={`${app}:${point ?? ""}:${version ?? ""}`}
         point={point}
         version={version}

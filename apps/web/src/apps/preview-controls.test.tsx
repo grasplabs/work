@@ -9,23 +9,81 @@ import {
   RouterProvider,
 } from "@tanstack/react-router";
 import { act, useState } from "react";
+import type { ReactNode } from "react";
 import { createRoot } from "react-dom/client";
 import type { Root } from "react-dom/client";
 import { afterEach, describe, expect, it } from "vite-plus/test";
 
-import { PreviewControls, usePreviewWidth } from "./preview-controls.tsx";
+import type { ReadOnlyShown } from "./app-workspace.tsx";
+import {
+  PreviewControls,
+  usePreviewControls,
+  usePreviewWidth,
+} from "./preview-controls.tsx";
 
 // The preview's controls in the App's bar (preview-controls.tsx), as a
 // builder uses them: the page shown, found by name or by an address typed,
 // a page that takes a value, the places gone to, and how wide it is drawn,
-// kept in the address.
+// kept in the address; and the pages listed, as the workspace holds them,
+// those of the build its frame shows.
 
 Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
 
 let root: Root | undefined;
 
-/** The App's pages, as its route files name them. */
+/** The App's pages, as its build names them. */
 const pages = ["/", "/orders", "/orders/$orderId"];
+
+/** What a page asked of core: anything at all. */
+const asked: string[] = [];
+
+/** A core that records whatever is asked of it, and answers nothing. */
+const core = {
+  session: async (): Promise<never> => {
+    asked.push("session");
+    await Promise.resolve();
+    throw new Error("Nothing is asked of core here.");
+  },
+  withSession: async (): Promise<never> => {
+    asked.push("withSession");
+    await Promise.resolve();
+    throw new Error("Nothing is asked of core here.");
+  },
+};
+
+/** `Bar`, at `/apps/desk`, over `core`. */
+const rendered = async (Bar: () => ReactNode) => {
+  const rootRoute = createRootRoute();
+  const shell = createRoute({ getParentRoute: () => rootRoute, id: "_shell" });
+  const page = createRoute({
+    getParentRoute: () => shell,
+    path: "apps/$app",
+    component: Bar,
+    validateSearch: (search: Record<string, unknown>) => ({
+      width:
+        search.width === "phone" || search.width === "tablet"
+          ? search.width
+          : undefined,
+    }),
+  });
+  const router = createRouter({
+    routeTree: rootRoute.addChildren([shell.addChildren([page])]),
+    history: createMemoryHistory({ initialEntries: ["/apps/desk"] }),
+    context: { core },
+  });
+  const host = document.createElement("div");
+  document.body.append(host);
+  await act(async () => {
+    root = createRoot(host);
+    root.render(
+      <I18nProvider i18n={i18n}>
+        <RouterProvider router={router} />
+      </I18nProvider>
+    );
+    await router.load();
+  });
+  return router;
+};
 
 /** The controls, at `/apps/desk`, over a preview that goes where it is sent. */
 const shown = async (given: readonly string[] = pages) => {
@@ -53,35 +111,7 @@ const shown = async (given: readonly string[] = pages) => {
       </>
     );
   };
-  const rootRoute = createRootRoute();
-  const shell = createRoute({ getParentRoute: () => rootRoute, id: "_shell" });
-  const page = createRoute({
-    getParentRoute: () => shell,
-    path: "apps/$app",
-    component: Bar,
-    validateSearch: (search: Record<string, unknown>) => ({
-      width:
-        search.width === "phone" || search.width === "tablet"
-          ? search.width
-          : undefined,
-    }),
-  });
-  const router = createRouter({
-    routeTree: rootRoute.addChildren([shell.addChildren([page])]),
-    history: createMemoryHistory({ initialEntries: ["/apps/desk"] }),
-  });
-  const host = document.createElement("div");
-  document.body.append(host);
-  await act(async () => {
-    root = createRoot(host);
-    root.render(
-      <I18nProvider i18n={i18n}>
-        <RouterProvider router={router} />
-      </I18nProvider>
-    );
-    await router.load();
-  });
-  return router;
+  return await rendered(Bar);
 };
 
 /** Takes the controls down. */
@@ -91,6 +121,7 @@ const takenDown = (): void => {
   });
   root = undefined;
   document.body.replaceChildren();
+  asked.length = 0;
 };
 
 /** Lets what was started land. */
@@ -153,6 +184,61 @@ const type = async (text: string) => {
     await Promise.resolve();
   });
   await settled();
+};
+
+/** A button that says `name`, and `does` as it is pressed. */
+const says = (name: string, does: () => void) => (
+  <button onClick={does} type="button">
+    {name}
+  </button>
+);
+
+/**
+ * The workspace's bar over its preview (app-workspace.tsx), as its frame
+ * says the pages of the build it shows: the draft's, or a checkpoint's
+ * once History shows one.
+ */
+const workspace = async () =>
+  await rendered(() => {
+    const [point, setPoint] = useState<ReadOnlyShown>();
+    const { controls, onPages } = usePreviewControls(
+      { id: "desk" },
+      { theirs: false, shown: point, start: undefined }
+    );
+    return (
+      <>
+        {says("Draft built", () => {
+          onPages(["/", "/orders", "/orders/$id"]);
+        })}
+        {says("Show checkpoint 2", () => {
+          setPoint({ point: 2 });
+        })}
+        {says("Checkpoint opened", () => {
+          onPages(["/", "/invoices"]);
+        })}
+        {says("Back to the draft", () => {
+          setPoint(undefined);
+        })}
+        <PreviewControls {...controls} />
+      </>
+    );
+  });
+
+/** Presses the button that says `name`. */
+const pressNamed = async (name: string) => {
+  await press(
+    [...document.querySelectorAll("button")].find(
+      (each) => each.textContent?.trim() === name
+    )
+  );
+};
+
+/** The pages the picker lists now, each its name and path. */
+const picked = async (): Promise<string[]> => {
+  await press(button("Page: "));
+  const listed = options();
+  await press(button("Page: "));
+  return listed;
 };
 
 describe("the preview's controls", () => {
@@ -238,6 +324,30 @@ describe("the preview's controls", () => {
     await press(button("Page: "));
 
     expect(document.querySelector('[data-slot="command-group"]')).toBeNull();
+  });
+
+  it("lists the pages of the build its frame shows, a checkpoint's while one shows, and asks core for nothing", async () => {
+    await workspace();
+    const before = await picked();
+    await pressNamed("Draft built");
+    const draft = await picked();
+    await pressNamed("Show checkpoint 2");
+    const opening = await picked();
+    await pressNamed("Checkpoint opened");
+    const checkpoint = await picked();
+    await pressNamed("Back to the draft");
+    const back = await picked();
+
+    expect({ before, draft, opening, checkpoint, back, asked }).toStrictEqual({
+      before: [],
+      draft: ["Home/", "Orders/orders", "Orders/orders/…"],
+      // Never the draft's pages under a checkpoint, while it opens.
+      opening: [],
+      checkpoint: ["Home/", "Invoices/invoices"],
+      back: [],
+      // The pages come with the build: no file of the App is read.
+      asked: [],
+    });
   });
 
   it("draws the preview as wide as picked, kept in the address", async () => {

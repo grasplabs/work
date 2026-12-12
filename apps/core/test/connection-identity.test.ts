@@ -54,6 +54,7 @@ const built = (revision: number) => ({
     kit: [],
     kitOpened: 0,
     packages: {},
+    pages: ["/"],
   },
 });
 

@@ -46,6 +46,7 @@ const refreshAt = (
   kit,
   kitOpened: kit.length,
   packages,
+  pages: ["/"],
   ...(appVersion === undefined ? {} : { appVersion }),
 });
 

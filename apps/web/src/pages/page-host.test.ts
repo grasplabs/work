@@ -677,7 +677,7 @@ describe("where in the App a frame is, as the page carries it", () => {
     let acts = 1;
     const target = previewTarget(
       linkAsAda(async () => await Promise.resolve("open")),
-      { ...bundle, revision: 1 },
+      { ...bundle, revision: 1, pages: ["/"] },
       {
         ...atRoot,
         moved: (href, push) => {
@@ -715,7 +715,7 @@ const previewOver = () => {
   const reporting = { at: 1 };
   const target = previewTarget(
     linkAsAda(async () => await Promise.resolve("open")),
-    { ...bundle, revision: 1 },
+    { ...bundle, revision: 1, pages: ["/"] },
     atRoot,
     (reason) => {
       stopped.push(reason);
@@ -800,6 +800,7 @@ const pagesAt = (revision: number): PreviewRefresh => ({
   kit: [],
   kitOpened: 0,
   packages: {},
+  pages: ["/"],
 });
 
 /** The build of the draft at `revision`, as the watch tells it. */
@@ -988,7 +989,7 @@ const previewLosing = async (readOnly: boolean) => {
   const { target } = source.connect(
     link,
     readOnly
-      ? { ...bundle, revision: 1 }
+      ? { ...bundle, revision: 1, pages: ["/"] }
       : { ...bundle, revision: 1, refresh: pagesAt(1) },
     (reason) => {
       stopped.push(reason);

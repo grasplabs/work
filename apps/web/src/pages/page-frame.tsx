@@ -42,7 +42,12 @@ import { LeaveConfirmDialog } from "./leave-confirm-dialog.tsx";
 import { frameLocation, locationHold, pageAt } from "./location-hold.ts";
 import type { LocationHold } from "./location-hold.ts";
 import { runPreview, runPage } from "./page-host.ts";
-import type { DraftTellings, FrameLocation, PageState } from "./page-host.ts";
+import type {
+  DraftTellings,
+  FrameLocation,
+  PageState,
+  PreviewListeners,
+} from "./page-host.ts";
 
 /**
  * What a frame's page asks the person to confirm: a decision's answer,
@@ -266,7 +271,7 @@ const start = (
   leaveGuard: (guarded: boolean) => void,
   tellings: DraftTellings,
   why: PreviewStartReason,
-  called: () => void
+  listeners: PreviewListeners
 ): (() => void) =>
   preview === undefined
     ? runPage(frame, core, app, onState, onOpened, confirm, confirmLink, {
@@ -286,7 +291,7 @@ const start = (
         onOpened,
         why,
         tellings,
-        called
+        listeners
       );
 
 /**
@@ -307,7 +312,7 @@ const startAsking = (
   leaveGuard: (guarded: boolean) => void,
   tellings: DraftTellings,
   why: PreviewStartReason,
-  called: () => void
+  listeners: PreviewListeners
 ): (() => void) => {
   const questions = frameQuestions<FrameQuestion>(onAsk, Date.now, pausedFor);
   const stop = start(
@@ -327,7 +332,7 @@ const startAsking = (
     leaveGuard,
     tellings,
     why,
-    called
+    listeners
   );
   return () => {
     questions.end();
@@ -351,6 +356,8 @@ interface FrameProps extends FrameSource {
   why: PreviewStartReason;
   /** With `preview`: told of each call of its page answered, which may have written its test data. */
   onCalled?: (() => void) | undefined;
+  /** With `preview`: told the pages of the build it shows (`PreviewListeners.pages`). */
+  onPages?: ((pages: readonly string[]) => void) | undefined;
   title: string;
   onState: (state: PageState) => void;
   onOpened: (appName: string) => void;
@@ -377,6 +384,7 @@ const Frame = ({
   told,
   why,
   onCalled,
+  onPages,
   title,
   onState,
   onOpened,
@@ -392,6 +400,10 @@ const Frame = ({
   useEffect(() => {
     calledTo.current = onCalled;
   }, [onCalled]);
+  const pagesTo = useRef(onPages);
+  useEffect(() => {
+    pagesTo.current = onPages;
+  }, [onPages]);
   // Read by the start, not a reason to start again: one object for the
   // frame's whole life, which each newer telling is passed on through.
   const tellings = useRef<DraftTellings>({
@@ -430,8 +442,13 @@ const Frame = ({
             onGuard,
             tellings.current,
             why,
-            () => {
-              calledTo.current?.();
+            {
+              called: () => {
+                calledTo.current?.();
+              },
+              pages: (pages) => {
+                pagesTo.current?.(pages);
+              },
             }
           )
         : undefined,
@@ -655,6 +672,7 @@ const FramedPage = ({
   told,
   startWhy = "opened",
   onCalled,
+  onPages,
   title,
   bar,
   embedded,
@@ -678,6 +696,8 @@ const FramedPage = ({
   startWhy?: PreviewStartReason;
   /** The App's preview's: told of each call of its page answered (`FrameProps`). */
   onCalled?: (() => void) | undefined;
+  /** The App's preview's: told the pages of the build it shows (`FrameProps`). */
+  onPages?: ((pages: readonly string[]) => void) | undefined;
   title: string;
   bar: FrameBar;
   embedded: boolean;
@@ -934,6 +954,7 @@ const FramedPage = ({
           key={attempt.count}
           why={attempt.why}
           {...(onCalled === undefined ? {} : { onCalled })}
+          onPages={onPages}
           onOpened={setAppName}
           onState={changeState}
           title={title}
@@ -1054,6 +1075,7 @@ export const PreviewFrame = ({
   onStatus,
   startWhy = "opened",
   onCalled,
+  onPages,
   ref,
 }: {
   app: string;
@@ -1075,6 +1097,8 @@ export const PreviewFrame = ({
   startWhy?: PreviewStartReason;
   /** Told of each call of its page answered, which may have written its test data. */
   onCalled?: () => void;
+  /** Told the pages of the build it shows, as it opens and with each write it takes. */
+  onPages?: (pages: readonly string[]) => void;
   /** What the page around it does that would drop it (`FrameGuard`). */
   ref?: Ref<FrameGuard> | undefined;
 }) => {
@@ -1101,6 +1125,7 @@ export const PreviewFrame = ({
       title={t`Your version of the App`}
       startWhy={startWhy}
       {...(onCalled === undefined ? {} : { onCalled })}
+      {...(onPages === undefined ? {} : { onPages })}
       told={latest ? told : undefined}
       {...(at === undefined ? {} : { at })}
       {...(onMoved === undefined ? {} : { onMoved })}

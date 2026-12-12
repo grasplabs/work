@@ -1235,6 +1235,8 @@ const buildFailureDetails = (
 /** An App's pages, built: what a frame runs. */
 export interface BuiltPage {
   code: FrameCode;
+  /** Each page's address, as its route tree names it, `/` first (@grasp-os/compiler's route-tree.ts `RouteTree.pages`). */
+  pages: string[];
   /** `code`'s hash under its profile (`pageArtifact`): what an admin approves. */
   artifact: string;
   /** The key of the manifest of its packages, as its build read it (`WithManifest`): null for none. */
@@ -1407,6 +1409,7 @@ export const framedPages = async (
   // mounted (page-host.ts).
   return {
     code,
+    pages: build.pages,
     artifact: await pageArtifact(profile, {
       ...code,
       modules: await moduleHashes(code.modules),

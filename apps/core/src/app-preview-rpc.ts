@@ -382,7 +382,7 @@ export class AppPreviewRpc extends CoreRpcTarget implements AppPreviewApi {
     const draft = await this.#readOnlyDraft(id, at);
     const files = await filesOf(this.#env, appKind, id, draft);
     // A file of its packages gone again: unchecked for now, in plain words.
-    const { artifact, staged } = await withPackagesKept(
+    const { artifact, staged, pages } = await withPackagesKept(
       this.#env,
       async () =>
         await withPackageFileRetry(this.#env, async () => {
@@ -390,7 +390,10 @@ export class AppPreviewRpc extends CoreRpcTarget implements AppPreviewApi {
             files,
             references: async () => await draftReferences(this.#env, id, draft),
           });
-          return await stagedPreview(this.#env, id, built, { updates: false });
+          return {
+            ...(await stagedPreview(this.#env, id, built, { updates: false })),
+            pages: built.pages,
+          };
         })
     );
     return {
@@ -403,6 +406,7 @@ export class AppPreviewRpc extends CoreRpcTarget implements AppPreviewApi {
         updates: false,
         kind,
       }),
+      pages,
       ...(staged ? { cold: true } : {}),
     };
   }

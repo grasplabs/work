@@ -40,7 +40,7 @@ import { previewAccessMs } from "./page-frame.ts";
 // it either.
 
 /** Raised with each change of what a kept build holds: one of another format is none. */
-const previewResultFormat = 10;
+const previewResultFormat = 11;
 
 /** Where the object keeps the last build that built. */
 const resultKey = "built";

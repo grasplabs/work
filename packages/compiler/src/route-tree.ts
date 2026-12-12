@@ -2,7 +2,12 @@ import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 
-import { Generator, getConfig } from "@tanstack/router-generator";
+import {
+  Generator,
+  getConfig,
+  inferFullPath,
+  removeTrailingSlash,
+} from "@tanstack/router-generator";
 import type { RouteNode } from "@tanstack/router-generator";
 
 import { errorDiagnostic } from "./diagnostic.ts";
@@ -32,6 +37,11 @@ export interface RouteTree {
    * plugin does in a project, so the build compiles what the tree routes.
    */
   routes: Record<string, string>;
+  /**
+   * Each page's address, as the generator names its route (`pagesOf`), in
+   * order, `/` first: none if the generator refused.
+   */
+  pages: string[];
   diagnostics: Diagnostic[];
 }
 
@@ -59,9 +69,29 @@ const generatorProblem = (error: unknown, root: string): Diagnostic => {
 };
 
 /**
+ * The address of each of `nodes`, the routes the generator placed, as it
+ * names its full path (`inferFullPath`), without the slash an index's
+ * ends with, as a link to it is written: a file's own route, and a
+ * directory's (`orders/route.tsx`, `layout`), the page at its path, listed
+ * once beside an `index.tsx` of the same. Never the root, a pathless
+ * layout (`_auth.tsx`, whose pages are at their own paths), or a node that
+ * is no route of its own (a lazy, loader or component file).
+ */
+const pagesOf = (nodes: readonly RouteNode[]): string[] =>
+  [
+    ...new Set(
+      nodes
+        .filter(
+          ({ _fsRouteType: type }) => type === "static" || type === "layout"
+        )
+        .map((node) => removeTrailingSlash(inferFullPath(node)) || "/")
+    ),
+  ].toSorted();
+
+/**
  * The route tree of `files`' pages (`src/routes/**`), as TanStack's
- * generator makes it, and why the generator refused them or a page
- * exports no route.
+ * generator makes it, the address of each page in it, and why the
+ * generator refused them or a page exports no route.
  */
 export const routeTree = async (
   files: Readonly<Record<string, string>>
@@ -112,6 +142,7 @@ export const routeTree = async (
       return {
         source: undefined,
         routes: {},
+        pages: [],
         diagnostics: [generatorProblem(error, root)],
       };
     }
@@ -146,6 +177,7 @@ export const routeTree = async (
     return {
       source,
       routes: rewritten,
+      pages: pagesOf(nodes),
       diagnostics: errors,
     };
   } finally {

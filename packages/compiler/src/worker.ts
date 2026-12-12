@@ -174,6 +174,8 @@ export type PageBuild =
       addresses: Record<string, string>;
       /** The route tree's module, which the frame's runtime routes by. */
       entry: string;
+      /** Each page's address, as the route tree names it (route-tree.ts `RouteTree.pages`). */
+      pages: string[];
       /** What the frame loads, from `entry`. */
       closure: PageClosure;
       css: string;
@@ -1036,6 +1038,7 @@ const buildPagesIncrementally = async (
       ok: true,
       ...(await addressModules(modules, entryAddresses(approved))),
       entry,
+      pages: tree.pages,
       closure: pageClosure(entry, imports, approved, preview),
       css,
       calls,
