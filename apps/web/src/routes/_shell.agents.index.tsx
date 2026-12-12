@@ -1,7 +1,5 @@
 import { isAdmin } from "@grasp-os/shared/roles";
 import { AppShellPage } from "@grasp-os/ui/blocks/app-shell-01/app-shell-01";
-import { Button } from "@grasp-os/ui/components/button";
-import { Icon, PlusIcon } from "@grasp-os/ui/lib/icons";
 import { useLingui } from "@lingui/react/macro";
 import { createFileRoute } from "@tanstack/react-router";
 
@@ -92,8 +90,8 @@ const AgentsPage = () => {
 
 /**
  * The Agents page before its agents arrive: its crumbs, then the library's
- * agents skeleton, its grid of portrait cards on the page's own paper, with
- * New agent in its place, as people may make their own until an admin
+ * agents skeleton, its grid of desk cards, with New agent's card first in
+ * its place, as people may make their own until an admin
  * turns that off (`ownAgentsDefault`), which the page knows only once it
  * has loaded. The
  * tabs stand in their place for the company's admins, who have them on the
@@ -110,12 +108,6 @@ const AgentsLoading = () => {
       <SiteHeader crumbs={[{ label: t`Agents` }]} />
       <AppShellPage>
         <AgentsSkeleton
-          actions={
-            <Button size="sm">
-              <Icon icon={PlusIcon} />
-              {t`New agent`}
-            </Button>
-          }
           cards={4}
           toolbar={admin ? <AgentTabsWaiting tab={tab} /> : undefined}
         />

@@ -3,7 +3,7 @@ import type { LayoutStyle } from "@grasp-os/ui/lib/utils";
 import * as stylex from "@stylexjs/stylex";
 import { useEffect, useRef, useState } from "react";
 
-import type { FigureState } from "./body.ts";
+import type { FigureState, OrbMotion } from "./body.ts";
 import { mountAura, mountFigure } from "./live.ts";
 import type { LiveFigure } from "./live.ts";
 import { paletteColours, restingColours } from "./look.ts";
@@ -11,9 +11,10 @@ import type { AgentFigureLook } from "./look.ts";
 
 // An agent's figure: lit and dithered, in a shape and a palette of its own
 // (look.ts), in one of five poses: asleep, idle, listening, thinking, done.
-// Stephen's look (`stephensLook`) has one eye in its orb's middle, alive
-// (eye.ts): it follows the pointer on a spring, glances, blinks, and takes
-// each state as a mood. It paints cells on a small 2D canvas, scaled up
+// `alive`, an orb's surface turns in its own `motion` (solid.ts): Stephen's
+// silk, or another agent's own, and it drains to grey as it falls asleep.
+// A look with an eye (eye.ts) follows the pointer on a spring, glances,
+// blinks, and takes each state as a mood. It paints cells on a small 2D canvas, scaled up
 // crisp: no WebGL, so a page of any number holds no GPU context. Every
 // figure on the page shares one frame loop, steps only while it is in view
 // and the tab is shown, and repaints only when a cell changed. With reduced
@@ -23,11 +24,12 @@ import type { AgentFigureLook } from "./look.ts";
 // from the old library, a product part of the agents (it draws Grasp's own
 // figures, which no other product has).
 
-/** icon 16 in a row's icon box, xs 24 and sm 48 for a list, md 72, lg 128, xl 200, hero 360 pixels. */
+/** icon 16 in a row's icon box, xs 24 and sm 48 for a list, card 60, md 72, lg 128, xl 200, hero 360 pixels. */
 export type AgentFigureSize =
   | "icon"
   | "xs"
   | "sm"
+  | "card"
   | "md"
   | "lg"
   | "xl"
@@ -37,6 +39,7 @@ const pixels: Record<AgentFigureSize, number> = {
   icon: 16,
   xs: 24,
   sm: 48,
+  card: 60,
   md: 72,
   lg: 128,
   xl: 200,
@@ -64,6 +67,8 @@ const styles = stylex.create({
   icon: { width: "16px", height: "16px" },
   xs: { width: "24px", height: "24px" },
   sm: { width: "48px", height: "48px" },
+  // An agent's orb on its card in the Agents grid.
+  card: { width: "60px", height: "60px" },
   md: { width: "72px", height: "72px" },
   lg: { width: "128px", height: "128px" },
   xl: { width: "200px", height: "200px" },
@@ -140,14 +145,21 @@ export interface AgentFigureProps {
    */
   still?: boolean;
   /**
-   * Stephen alive in a conversation, without his eye: his orb turns, faster as he listens, thinks
-   * and speaks, a thought goes round it while he thinks, his light follows `voiceOf`, and he
-   * eases into each pose, slowest into sleep. Set once, as it mounts.
+   * An orb alive, as Stephen in a conversation or an agent on its card: its surface turns in its
+   * `motion`, faster as it listens, thinks and speaks, a thought goes round it while it thinks, its
+   * light follows `voiceOf`, and it eases into each pose, slowest into sleep. Its size never
+   * changes. Set once, as it mounts.
    * @default false
    */
   alive?: boolean;
   /** How loud the voice an alive figure follows is now, 0 to 1: asked every frame. Set once, as it mounts. */
   voiceOf?: () => number;
+  /**
+   * How an alive orb's surface moves: `motionOf(agent.id)` gives each agent its own. Set once, as
+   * it mounts.
+   * @default "silk"
+   */
+  motion?: OrbMotion;
   /** Its name, when nothing beside it says it: then an image with that name. Left out, it is decoration. */
   "aria-label"?: string;
   /** Where it sits. */
@@ -163,6 +175,7 @@ export const AgentFigure = ({
   still: stillGiven,
   alive = false,
   voiceOf,
+  motion = "silk",
   "aria-label": label,
   style,
 }: AgentFigureProps) => {
@@ -171,7 +184,7 @@ export const AgentFigure = ({
   const canvas = useRef<HTMLCanvasElement>(null);
   const [live, setLive] = useState<LiveFigure | null>(null);
   // Mounted once per size; a new look or pose reaches the live figure without mounting it again.
-  const firstSeen = useRef({ look, state, alive, voiceOf });
+  const firstSeen = useRef({ look, state, alive, voiceOf, motion });
   useEffect(() => {
     const element = canvas.current;
     const first = firstSeen.current;
@@ -188,6 +201,7 @@ export const AgentFigure = ({
       still,
       eye: first.look.eye === true,
       alive: first.alive,
+      motion: first.motion,
       ...(first.voiceOf === undefined ? {} : { voiceOf: first.voiceOf }),
     });
     setLive(made);
@@ -212,6 +226,7 @@ export const AgentFigure = ({
       data-palette={look.palette}
       data-eye={eye ? "" : undefined}
       data-state={state}
+      data-motion={alive ? motion : undefined}
       {...(label === undefined
         ? { "aria-hidden": true }
         : { role: "img", "aria-label": label })}

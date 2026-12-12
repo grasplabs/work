@@ -4821,6 +4821,11 @@ msgstr "Sélectionnée"
 msgid "Chosen teams"
 msgstr "Équipes choisies"
 
+#: src/agents/agent-look.tsx
+#: src/agents/new-agent.tsx
+msgid "Clay"
+msgstr "Argile"
+
 #: src/activity/audit-log.tsx
 #: src/brain/sources-page.tsx
 msgid "Clear"
@@ -6794,6 +6799,8 @@ msgctxt "what the Brain remembers about something"
 msgid "Duration"
 msgstr "Durée"
 
+#: src/agents/agent-look.tsx
+#: src/agents/new-agent.tsx
 #: src/settings/backdrop-settings.tsx
 msgid "Dusk"
 msgstr "Crépuscule"
@@ -8302,6 +8309,10 @@ msgstr "Donner une valeur"
 #: src/agents/agent-apps-card.tsx
 msgid "Give back"
 msgstr "Rendre"
+
+#: src/agents/agents-overview.tsx
+msgid "Give it a name and a job."
+msgstr "Donnez-lui un nom et une mission."
 
 #: src/connections/add-connector.tsx
 msgid "Give it a name of at most 80 characters."
@@ -11704,7 +11715,6 @@ msgstr "Nouveau"
 
 #: src/agents/agents-overview.tsx
 #: src/agents/new-agent.tsx
-#: src/routes/_shell.agents.index.tsx
 #: src/routes/_shell.agents.new.tsx
 msgid "New agent"
 msgstr "Nouvel agent"
@@ -15851,6 +15861,11 @@ msgstr "S'exécute sans demander, sauf si un chat visiterait une adresse web"
 #: src/agents/setup/words.ts
 msgid "Runs your company's workflows."
 msgstr "Lance les workflows de votre entreprise."
+
+#: src/agents/agent-look.tsx
+#: src/agents/new-agent.tsx
+msgid "Sage"
+msgstr "Sauge"
 
 #: src/brain/rests-on.ts
 msgctxt "what something known rests on: people said it"
