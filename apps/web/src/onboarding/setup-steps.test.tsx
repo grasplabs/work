@@ -301,14 +301,6 @@ describe("the welcome", () => {
 });
 
 describe("the documents and places the admin comes back to", () => {
-  it("shows the places chosen for the documents as noted", () => {
-    const sharePoint: SetupChoices = { ...noChoices, sources: ["sharepoint"] };
-    // Said after its name; the helper puts a space between the name and the words after it.
-    expect(said("sources", { choices: sharePoint })).toMatch(
-      /SharePoint ?, noted/u
-    );
-  });
-
   it("lists the documents shared before, each one the admin can remove", () => {
     const handbook: OnboardingDocument = {
       id: "handbook",

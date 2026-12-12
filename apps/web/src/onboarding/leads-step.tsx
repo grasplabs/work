@@ -80,8 +80,18 @@ const openUpTo = 30;
 /** The most rows one team shows before a press shows the rest. */
 const rowsShown = 150;
 
+// The list takes the room the step leaves it (CalmStep's `fills`), so it alone scrolls: everything
+// between the step and the list may be as short as that leaves it.
 const styles = stylex.create({
-  stack: { display: "grid", gap: space[4] },
+  stack: {
+    display: "flex",
+    flexDirection: "column",
+    gap: space[4],
+    minHeight: 0,
+  },
+  card: { minHeight: 0 },
+  // The card's one child: the toolbar as tall as it is, the list what is left.
+  inside: { display: "flex", flexDirection: "column", minHeight: 0 },
   toolbar: {
     display: "grid",
     gap: space[3],
@@ -94,11 +104,14 @@ const styles = stylex.create({
     gap: space[3],
     paddingInline: space[1],
   },
+  // It holds what is laid out absolutely in its rows (each checkbox's hidden input), so they scroll
+  // with it and end where it ends; placed by the room around, the rows far down stretched it.
   list: {
+    position: "relative",
     margin: 0,
     padding: 0,
     listStyle: "none",
-    maxHeight: "min(32rem, 60svh)",
+    maxHeight: "32rem",
     overflowY: "auto",
     scrollbarWidth: "thin",
   },
@@ -402,9 +415,9 @@ const PeopleList = ({
         other: "# leads",
       })}`;
   return (
-    <Card padding="none">
+    <Card padding="none" style={styles.card}>
       {/* One child: the card parts its children by a few pixels, which showed as a strip over the first team. */}
-      <div>
+      <div {...stylex.props(styles.inside)}>
         <div {...stylex.props(styles.toolbar)}>
           <InputGroup>
             <InputGroupAddon>
@@ -439,7 +452,11 @@ const PeopleList = ({
             </Text>
           </div>
         </div>
-        <ul aria-label={t`People`} {...stylex.props(styles.list)}>
+        <ul
+          aria-label={t`People`}
+          data-fills-room
+          {...stylex.props(styles.list)}
+        >
           {missing.length === 0 ? null : (
             <li {...stylex.props(styles.person)}>
               <span {...stylex.props(styles.missingIcon)}>
@@ -639,6 +656,7 @@ export const LeadsStep = ({ data, onward }: StepProps) => {
   return (
     <CalmStep
       body={words.body}
+      fills
       end={
         nobody ? (
           <Button

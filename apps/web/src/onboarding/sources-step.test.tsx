@@ -1,5 +1,8 @@
 // @vitest-environment happy-dom
-import type { ListedConnection } from "@grasp-os/shared/connect";
+import type {
+  ListedConnection,
+  OfferedCatalog,
+} from "@grasp-os/shared/connect";
 import type { OnboardingView } from "@grasp-os/shared/onboarding";
 import { setupChoicesSchema } from "@grasp-os/shared/onboarding-choices";
 import type {
@@ -29,8 +32,10 @@ import { steps } from "./setup.ts";
 // Where the documents live, a place pressed by mistake: pressed again, a
 // place Grasp can't connect here is no longer noted, and a name asked for
 // under "Something else" no longer asked for, as Dropbox and Box already
-// were; what core is asked to keep says so. Core's answers are faked, and
-// Grasp connects to nothing here.
+// were; what core is asked to keep says so. A place Grasp connects here
+// glows only once connect lists it connected, not as it is pressed and its
+// sign-in opens. Core's answers are faked, and Grasp connects to nothing
+// here.
 
 Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
 
@@ -131,13 +136,15 @@ const Step = ({ given }: { given: SetupData }) => {
 
 /**
  * The sources step, showing `given`, with `connected` the connections core
- * lists; what core is asked to keep. `live`, the step shows what core kept
- * once it is read again; else it keeps showing `given`'s choices.
+ * lists and `offered` the catalog; what core is asked to keep. `live`, the
+ * step shows what core kept once it is read again; else it keeps showing
+ * `given`'s choices.
  */
 const shown = async (
   given: SetupData = data,
   connected: ListedConnection[] = [],
-  live = false
+  live = false,
+  offered: OfferedCatalog["entries"] = []
 ): Promise<SetupChoicesInput[]> => {
   // The voice refused, as when it can't be reached: no line goes out to be spoken.
   vi.stubGlobal(
@@ -162,8 +169,9 @@ const shown = async (
           saveChoices: (next: SetupChoicesInput) => Promise<SetupChoices>;
         };
         connections: {
-          catalog: () => Promise<{ entries: never[] }>;
+          catalog: () => Promise<{ entries: OfferedCatalog["entries"] }>;
           list: () => Promise<ListedConnection[]>;
+          catalogTools: () => Promise<never[]>;
         };
       }) => Promise<T>
     ): Promise<T> =>
@@ -180,10 +188,12 @@ const shown = async (
             return await Promise.resolve(live ? held.choices : choices);
           },
         },
-        // Grasp offers nothing to sign in to here: every place is one to note, unless already connected.
+        // Grasp offers only what `offered` holds to sign in to here: every other place is one to
+        // note, unless already connected.
         connections: {
-          catalog: async () => await Promise.resolve({ entries: [] }),
+          catalog: async () => await Promise.resolve({ entries: offered }),
           list: async () => await Promise.resolve(connected),
+          catalogTools: async () => await Promise.resolve([]),
         },
       }),
   };
@@ -353,6 +363,149 @@ describe("what each place on the sources step says", () => {
       before: heard({ name: "Box", pressed: "false" }),
       asked: heard({ name: "Box, requested", pressed: "true" }),
       again: heard({ name: "Box", pressed: "false" }),
+    });
+  });
+});
+
+/** An app as the catalog offers it: a connector anyone signs in to. */
+const offeredConnector = (
+  id: string,
+  name: string
+): OfferedCatalog["entries"][number] => ({
+  source: "connector",
+  id,
+  name,
+  categories: [],
+  toolCount: null,
+  logo: null,
+  description: null,
+  group: "Other",
+  auth: "managed",
+  offered: true,
+});
+
+const catalog = [
+  offeredConnector("notion", "Notion"),
+  offeredConnector("linear", "Linear"),
+];
+
+/** The app `id`, connected for everyone. */
+const connectedFor = (id: string, name: string): ListedConnection => ({
+  id: `${id}-1`,
+  source: "connector",
+  provider: id,
+  name,
+  scope: "shared",
+  status: "active",
+  ownerUserId: null,
+  connectedBy: "ada",
+  connectedByName: "Ada",
+  accountName: null,
+  createdAt: "2026-11-20T09:00:00Z",
+});
+
+/** What a screen reader hears of each place named `name`, pressable or not. */
+const heardOf = (name: string): string[] =>
+  [
+    ...document.querySelectorAll<HTMLElement>(
+      '[aria-label="Where your documents live"] [data-slot="item"]'
+    ),
+  ]
+    .map((each) => {
+      const copy = each.cloneNode(true);
+      if (copy instanceof Element) {
+        for (const hidden of copy.querySelectorAll('[aria-hidden="true"]')) {
+          hidden.remove();
+        }
+      }
+      return (copy.textContent ?? "").replaceAll(/\s+/gu, " ").trim();
+    })
+    .filter((said) => said === name || said.startsWith(`${name},`));
+
+/** Whether a dialog is open over the step. */
+const dialogOpen = (): boolean =>
+  document.querySelector('[role="dialog"]') !== null;
+
+describe("a place Grasp connects here, on the sources step", () => {
+  afterEach(() => {
+    act(() => {
+      root?.unmount();
+      stopSpeaking();
+    });
+    root = undefined;
+    document.body.replaceChildren();
+    vi.unstubAllGlobals();
+  });
+
+  it("stays as it was when its sign-in is closed unfinished, and can be tried again", async () => {
+    const kept = await shown(
+      { ...data, choices: { sources: [], sourcesWanted: [], hr: null } },
+      [],
+      true,
+      catalog
+    );
+    await pressPlace("Notion");
+    const opened = dialogOpen();
+    await act(async () => {
+      document.dispatchEvent(
+        new KeyboardEvent("keydown", { key: "Escape", bubbles: true })
+      );
+      await Promise.resolve();
+    });
+    await settled();
+    const closed = { dialog: dialogOpen(), heard: heardOf("Notion") };
+    await pressPlace("Notion");
+    expect({ opened, closed, again: dialogOpen(), kept }).toStrictEqual({
+      opened: true,
+      closed: { dialog: false, heard: ["Notion"] },
+      again: true,
+      kept: [{ sources: ["notion"], sourcesWanted: [], hr: null }],
+    });
+  });
+
+  it("says it is connected once connect lists it, as an app asked for by name", async () => {
+    await shown(
+      {
+        ...data,
+        choices: { sources: ["notion"], sourcesWanted: ["Linear"], hr: null },
+      },
+      [connectedFor("notion", "Notion"), connectedFor("linear", "Linear")],
+      false,
+      catalog
+    );
+    expect({
+      notion: heardOf("Notion"),
+      linear: heardOf("Linear"),
+    }).toStrictEqual({
+      notion: ["Notion, connected"],
+      linear: ["Linear, connected"],
+    });
+  });
+
+  it("is neither noted nor asked for while it isn't connected, as a place Grasp doesn't connect is", async () => {
+    await shown(
+      {
+        ...data,
+        choices: {
+          sources: ["notion", "confluence"],
+          sourcesWanted: ["Linear", "Basecamp"],
+          hr: null,
+        },
+      },
+      [],
+      false,
+      catalog
+    );
+    expect({
+      notion: heardOf("Notion"),
+      linear: heardOf("Linear"),
+      confluence: heardOf("Confluence"),
+      basecamp: heardOf("Basecamp"),
+    }).toStrictEqual({
+      notion: ["Notion"],
+      linear: ["Linear"],
+      confluence: ["Confluence, noted"],
+      basecamp: ["Basecamp, requested"],
     });
   });
 });

@@ -110,12 +110,17 @@ export const useSaveChoices = () => {
 };
 
 /** The integrations last read while this page is open: coming back, what is connected shows at once. */
-let lastRead: Integration[] = [];
+let lastRead: Integration[] | null = null;
 
-/** The integrations Grasp offers here, with what is connected: the ones last read, or none, while they load. */
-export const useIntegrations = (): Integration[] => {
+/**
+ * The integrations Grasp offers here, with what is connected, as connect lists them: the ones
+ * last read while they load again, or null before any were read.
+ */
+export const useIntegrations = (): Integration[] | null => {
   const core = useCore();
-  const [integrations, setIntegrations] = useState<Integration[]>(lastRead);
+  const [integrations, setIntegrations] = useState<Integration[] | null>(
+    lastRead
+  );
   useEffect(() => {
     const left = new AbortController();
     const read = async (): Promise<void> => {
@@ -188,7 +193,7 @@ export const SourcesStep = ({ data, onward }: StepProps) => {
   const listed = sourcesFor(signIn, data.view.context, noted);
   const wanted = choices.sourcesWanted;
   const integrationOf = (source: DocumentSource) =>
-    integrations.find(
+    integrations?.find(
       ({ source: kind, id }) =>
         kind === source.integration.source && id === source.integration.id
     );
@@ -273,7 +278,7 @@ export const SourcesStep = ({ data, onward }: StepProps) => {
   );
   // An app asked for by name that the catalog holds: its logo, and its sign-in where it connects.
   const integrationNamed = (name: string): Integration | undefined =>
-    integrations.find(
+    integrations?.find(
       (each) => each.name.toLocaleLowerCase() === name.toLocaleLowerCase()
     );
   const connectableNamed = (name: string): Integration | undefined => {
@@ -303,14 +308,18 @@ export const SourcesStep = ({ data, onward }: StepProps) => {
     left = null;
   }
   useLeaving(left);
-  // What became of a place, said to a screen reader after its name; its tile glows with it.
+  // What became of a place, said to a screen reader after its name; its tile glows with it. One
+  // Grasp connects here glows only once connect lists it connected: noted as it was pressed, its
+  // sign-in may never have finished (the window closed, the way back taken), and it is pressed
+  // again to try again. Nothing glows before connect said what it has.
   const stateOfRow = (source: DocumentSource): string | null => {
-    if (!noted.includes(source.id)) {
+    if (!noted.includes(source.id) || integrations === null) {
       return null;
     }
-    return isConnected(source)
-      ? t({ context: "setup", message: "connected" })
-      : t`noted`;
+    if (isConnected(source)) {
+      return t({ context: "setup", message: "connected" });
+    }
+    return connectable(source) === undefined ? t`noted` : null;
   };
   return (
     <CalmStep
@@ -396,11 +405,18 @@ export const SourcesStep = ({ data, onward }: StepProps) => {
               integration !== undefined &&
               (stateOf(integration) === "shared" ||
                 stateOf(integration) === "personal");
+            // Asked for, it glows as asked for; one that connects here, only once it is connected.
+            let state: string | null = null;
+            if (connected) {
+              state = t({ context: "setup", message: "connected" });
+            } else if (integrations !== null && toConnect === undefined) {
+              state = t`requested`;
+            }
             return (
               <Item
                 size="sm"
-                status="complete"
-                statusText={t`requested`}
+                status={state === null ? undefined : "complete"}
+                statusText={state ?? undefined}
                 key={name}
                 // One that connects opens its sign-in; any other not connected, pressed again, is no
                 // longer asked for.
@@ -442,7 +458,7 @@ export const SourcesStep = ({ data, onward }: StepProps) => {
         <TopError>{failure}</TopError>
       </div>
       <ConnectorSearch
-        integrations={integrations}
+        integrations={integrations ?? []}
         onAsk={async (name) => {
           await ask(name);
         }}
