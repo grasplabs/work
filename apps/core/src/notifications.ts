@@ -22,6 +22,7 @@ import {
   lt,
   lte,
   ne,
+  not,
   notExists,
   or,
   sql,
@@ -524,27 +525,10 @@ const cursorSchema = z
   .object({ at: z.iso.datetime(), id: z.string().max(64) })
   .optional();
 
-/**
- * A page of the person's notifications, the latest or those older than
- * `before`, and how many of all they can see are unread: two reads of the
- * person's index, in its order (time, then ID), joined to each App by its
- * key.
- */
-export const listNotifications = async (
-  env: Env,
-  person: Identity,
-  before?: unknown
-): Promise<NotificationPage> => {
-  const cursor = cursorSchema.safeParse(before);
-  if (!cursor.success) {
-    throw notificationErrors.create("notification.invalid");
-  }
-  const after =
-    cursor.data === undefined
-      ? undefined
-      : sql`(${notifications.updatedAt}, ${notifications.id}) < (${new Date(cursor.data.at).getTime()}, ${cursor.data.id})`;
+/** Both lists apply the same visibility rules, including to older urgent notices. */
+const notificationQueries = (env: Env, person: Identity) => {
   const db = drizzle(env.DB);
-  const [rows, [unread]] = await db.batch([
+  const rows = (condition?: SQL) =>
     db
       .select({
         id: notifications.id,
@@ -593,19 +577,63 @@ export const listNotifications = async (
       .leftJoin(brainGapStates, gapStateOn)
       .leftJoin(triggerResources, triggerOn)
       .leftJoin(workflowResources, workflowOn)
-      .where(and(visibleTo(env, person), after))
-      .orderBy(desc(notifications.updatedAt), desc(notifications.id))
-      // One past the page: whether more follow.
-      .limit(listedNotifications + 1),
-    db
-      .select({ count: count() })
-      .from(notifications)
-      .leftJoin(apps, appOn)
-      .leftJoin(brainRecords, gapOn)
-      .leftJoin(brainGapStates, gapStateOn)
-      .leftJoin(triggerResources, triggerOn)
-      .leftJoin(workflowResources, workflowOn)
-      .where(and(visibleTo(env, person), isNull(notifications.readAt))),
+      .where(and(visibleTo(env, person), condition))
+      .orderBy(desc(notifications.updatedAt), desc(notifications.id));
+  const unread = db
+    .select({ count: count() })
+    .from(notifications)
+    .leftJoin(apps, appOn)
+    .leftJoin(brainRecords, gapOn)
+    .leftJoin(brainGapStates, gapStateOn)
+    .leftJoin(triggerResources, triggerOn)
+    .leftJoin(workflowResources, workflowOn)
+    .where(and(visibleTo(env, person), isNull(notifications.readAt)));
+  return { db, rows, unread };
+};
+
+/** One page of ordinary notices, plus every open question and urgent notice.
+ * Keep these sets disjoint so neither buries the other. The feed orders them. */
+export const waitingNotifications = async (env: Env, person: Identity) => {
+  const queries = notificationQueries(env, person);
+  const priority = inList(notifications.type, [
+    "gap_asked",
+    ...sourceTypes,
+    "package_revoked",
+  ]);
+  const [recent, important, [unread]] = await queries.db.batch([
+    queries.rows(not(priority)).limit(listedNotifications),
+    queries.rows(priority),
+    queries.unread,
+  ]);
+  return {
+    notifications: [...important, ...recent].flatMap(notificationOf),
+    unread: unread?.count ?? 0,
+  };
+};
+
+/**
+ * A page of the person's notifications, the latest or those older than
+ * `before`, and how many of all they can see are unread: two reads of the
+ * person's index, in its order (time, then ID), joined to each App by its
+ * key.
+ */
+export const listNotifications = async (
+  env: Env,
+  person: Identity,
+  before?: unknown
+): Promise<NotificationPage> => {
+  const cursor = cursorSchema.safeParse(before);
+  if (!cursor.success) {
+    throw notificationErrors.create("notification.invalid");
+  }
+  const after =
+    cursor.data === undefined
+      ? undefined
+      : sql`(${notifications.updatedAt}, ${notifications.id}) < (${new Date(cursor.data.at).getTime()}, ${cursor.data.id})`;
+  const queries = notificationQueries(env, person);
+  const [rows, [unread]] = await queries.db.batch([
+    queries.rows(after).limit(listedNotifications + 1),
+    queries.unread,
   ]);
   return {
     notifications: rows.slice(0, listedNotifications).flatMap(notificationOf),

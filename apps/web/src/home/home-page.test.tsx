@@ -287,6 +287,19 @@ describe("Home", () => {
     });
   });
 
+  it("warns that Home is incomplete when a source fails with nothing else waiting", async () => {
+    await openHome({
+      items: [],
+      unread: [{ part: "notifications", code: "internal.unexpected" }],
+    });
+    const text = document.body.textContent;
+    expect(text).toContain(
+      "Part of Home couldn't be loaded, so some items may be missing. Reload the page to try again."
+    );
+    expect(text).not.toContain("You're all clear for today");
+    expect(text).not.toContain("There are no open tasks at the moment.");
+  });
+
   it("says the day is clear, with what waits for later and Bring back", async () => {
     const { asked } = await openHome({
       items: [appMessage("note-2", "Invoices overdue")],

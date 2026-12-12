@@ -1,9 +1,9 @@
+import type { BindingTarget } from "@grasp-os/shared/binding-approvals";
 import { brainGapTextMaxLength } from "@grasp-os/shared/brain-records";
 import type {
   BindingApprovalItem,
   OpenQuestionItem,
 } from "@grasp-os/shared/waiting";
-import type { WorkflowBindingTarget } from "@grasp-os/shared/workflow-resources";
 import { Button } from "@grasp-os/ui/components/button";
 import {
   Field,
@@ -15,8 +15,8 @@ import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 import { useState } from "react";
 
+import { PendingBindingList } from "../binding-approvals.tsx";
 import { DecisionCard } from "../inbox/decision-card.tsx";
-import { PendingBindingList } from "../workflows/binding-approvals.tsx";
 import { HomeAnswers } from "./home-answers.tsx";
 import { cardStyles } from "./home-card-styles.ts";
 import type { CardAct } from "./home-card.tsx";
@@ -26,7 +26,7 @@ import { EveryonesBody, OutcomeBody } from "./home-outcome-body.tsx";
 
 // The body of something to decide or answer: whether a change whose
 // answer was lost happened, a workflow's decision, a question the Brain
-// asked, the bindings of a workflow's version, a sign-in or a skill to
+// asked, the bindings of an App or workflow version, a sign-in or a skill to
 // review on its own page, and someone else's lost answer, for an admin to
 // follow up (the lost answers in home-outcome-body.tsx).
 
@@ -73,7 +73,7 @@ const QuestionBody = ({
   );
 };
 
-/** A workflow version's bindings, each approved for the version shown; the card stays while one still waits. */
+/** An App or workflow version's bindings, each approved for the version shown; the card stays while one still waits. */
 const BindingsBody = ({
   act,
   subject,
@@ -82,26 +82,29 @@ const BindingsBody = ({
   subject: BindingApprovalItem;
 }) => {
   const { t } = useLingui();
-  const { workflow, version, bindings } = subject.pending;
-  const { name } = workflow;
-  const approve = async (alias: string, target: WorkflowBindingTarget) => {
+  const { pending } = subject;
+  const { name, type, id } = pending.subject;
+  const approve = async (alias: string, target: BindingTarget) => {
     await act.settle(
       async (session) => {
-        await session.workflowResources.approveBinding(workflow.id, {
-          alias,
-          target,
-          reviewed: { version },
-        });
+        await session.bindingApprovals.approve(
+          { type, id },
+          {
+            alias,
+            target,
+            reviewed: { version: pending.version },
+          }
+        );
       },
       t`Approved: ${alias} of ${name}.`,
-      bindings.length > 1
+      pending.bindings.length > 1
     );
   };
   return (
     <PendingBindingList
-      bindings={bindings}
+      pending={pending}
       busy={act.busy}
-      elsewhere={workflow.id}
+      elsewhere
       onApprove={approve}
     />
   );

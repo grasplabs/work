@@ -35,7 +35,7 @@ import type {
   WaitingVerdict,
 } from "@grasp-os/shared/waiting";
 import { waitUntil } from "cloudflare:workers";
-import { and, eq, isNull, lt, lte, or, sql } from "drizzle-orm";
+import { and, eq, isNull, lte, or } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import type { DrizzleD1Database } from "drizzle-orm/d1";
 import type { z } from "zod";
@@ -46,6 +46,7 @@ import type { ConnectionsRpc } from "./connections.ts";
 import { homeItemState } from "./db/core/schema.ts";
 import type { DecisionsRpc } from "./decisions/rpc.ts";
 import type { HeldStartsRpc } from "./held-starts-rpc.ts";
+import { waitingNotifications } from "./notifications.ts";
 import type { NotificationsRpc } from "./notifications.ts";
 import type { PendingActionsRpc } from "./pending-actions.ts";
 import type { PermissionsRpc } from "./permissions-rpc.ts";
@@ -96,6 +97,7 @@ export interface WaitingSources {
 
 /** Who reads the feed: whom each item is for follows from it. */
 interface Reader {
+  env: Env;
   person: Identity;
   /** The item waits on the reader themself. */
   forMe: { type: "person"; userId: string };
@@ -179,31 +181,12 @@ const requestItems = async (
   };
 };
 
-/** A question still open must stay in the feed past the first page. */
-const readNotifications = async (notifications: NotificationsRpc) => {
-  const page = await notifications.list();
-  const listed = [...page.notifications];
-  const append = async (more: boolean): Promise<void> => {
-    const last = listed.at(-1);
-    if (!more || last === undefined) {
-      return;
-    }
-    const next = await notifications.list({ id: last.id, at: last.at });
-    if (next.notifications.length > 0) {
-      listed.push(...next.notifications);
-      await append(next.more);
-    }
-  };
-  await append(page.more);
-  return { notifications: listed, unread: page.unread };
-};
-
 /** The person's notifications: questions they were asked, schedules of theirs that stopped, workflows changed under their triggers, sources connect stopped hearing or began leaving out for their triggers, what core found of their approved packages, and what Apps told them. */
 const notificationItems = async (
-  { notifications, connections }: WaitingSources,
-  { forMe }: Reader
+  { connections }: WaitingSources,
+  { env, person, forMe }: Reader
 ): Promise<PartRead> => {
-  const page = await readNotifications(notifications);
+  const page = await waitingNotifications(env, person);
   // Named by their accounts as the person may see them: read only when a
   // source connect stopped hearing or began leaving out is among them.
   const named = page.notifications.some(
@@ -593,20 +576,15 @@ const withSources = async (
   }
 };
 
-/** How long a row of what a person set aside is kept after it last changed. */
-const keptStateMs = 30 * 24 * 3_600_000;
-
-/** A row of `home_item_state` that no longer counts: a snooze that ran out, or one too old. */
+/** Only a snooze has a deadline. Reading a notice and dismissing it are
+ * separate choices: a read notice stays dismissed until explicitly reopened. */
 const stale = (now: number) =>
-  or(
-    and(
-      eq(homeItemState.status, "snoozed"),
-      or(
-        isNull(homeItemState.snoozeUntil),
-        lte(homeItemState.snoozeUntil, new Date(now))
-      )
-    ),
-    lt(homeItemState.updatedAt, new Date(now - keptStateMs))
+  and(
+    eq(homeItemState.status, "snoozed"),
+    or(
+      isNull(homeItemState.snoozeUntil),
+      lte(homeItemState.snoozeUntil, new Date(now))
+    )
   );
 
 /** Deletes `userId`'s rows that no longer count. */
@@ -642,14 +620,11 @@ const itemStatesOf = async (
       updatedAt: homeItemState.updatedAt,
     })
     .from(homeItemState)
-    .where(eq(homeItemState.userId, userId))
-    .limit(homeItemLimits.maxStoredStatesPerUser);
+    .where(eq(homeItemState.userId, userId));
   const states: WaitingFeed["itemStates"] = {};
   let anyStale = false;
   for (const { itemId, status, snoozeUntil, updatedAt } of rows) {
-    if (updatedAt.getTime() < now - keptStateMs) {
-      anyStale = true;
-    } else if (status === "dismissed") {
+    if (status === "dismissed") {
       states[itemId] = { status, updatedAt: updatedAt.toISOString() };
     } else if (snoozeUntil === null || snoozeUntil.getTime() <= now) {
       anyStale = true;
@@ -696,12 +671,13 @@ const kindOf = (itemId: string): string => {
 
 /** Everything that waits on `person`, each part read on its own. */
 const feedOf = async (
-  db: DrizzleD1Database,
+  env: Env,
   given: WaitingSources,
   person: Identity
 ): Promise<WaitingFeed> => {
   const sources = { ...given, connections: askedOnce(given.connections) };
   const reader: Reader = {
+    env,
     person,
     forMe: { type: "person", userId: person.userId },
     admin: isAdmin(person.role),
@@ -714,7 +690,7 @@ const feedOf = async (
           await readPart(part, async () => await parts[part](sources, reader))
       )
     ),
-    itemStatesOf(db, person.userId, now),
+    itemStatesOf(drizzle(env.DB), person.userId, now),
   ]);
   const readAt = new Date().toISOString();
   const items: WaitingItem[] = [];
@@ -752,13 +728,13 @@ const itemIdOf = (input: unknown): string => {
 
 /** What the person may do about what waits on them. */
 export class WaitingRpc extends CoreRpcTarget implements WaitingApi {
-  readonly #db: DrizzleD1Database;
+  readonly #env: Env;
   readonly #check: SessionCheck;
   readonly #sources: WaitingSources;
 
   constructor(env: Env, check: SessionCheck, sources: WaitingSources) {
     super();
-    this.#db = drizzle(env.DB);
+    this.#env = env;
     this.#check = check;
     this.#sources = sources;
   }
@@ -766,7 +742,7 @@ export class WaitingRpc extends CoreRpcTarget implements WaitingApi {
   async list(): Promise<WaitingFeed> {
     return await withPerson(
       this.#check,
-      async (person) => await feedOf(this.#db, this.#sources, person)
+      async (person) => await feedOf(this.#env, this.#sources, person)
     );
   }
 
@@ -836,7 +812,7 @@ export class WaitingRpc extends CoreRpcTarget implements WaitingApi {
         throw waitingErrors.create("waiting.invalid_item");
       }
       const { itemId } = parsed.data;
-      await this.#db
+      await drizzle(this.#env.DB)
         .delete(homeItemState)
         .where(
           and(
@@ -848,41 +824,29 @@ export class WaitingRpc extends CoreRpcTarget implements WaitingApi {
     });
   }
 
-  /**
-   * Sets `itemId` aside for `userId` (snoozed until `until`, or dismissed
-   * for null), once what ran out is pruned, and only while they keep
-   * fewer than the most of other items: the check is part of the write.
-   */
+  /** Sets one personal snooze or dismissal, replacing the previous choice. */
   async #set(
     userId: string,
     itemId: string,
     now: number,
     until: number | null
   ): Promise<void> {
-    const db = this.#db;
-    const status = until === null ? "dismissed" : "snoozed";
-    const [, written] = await db.batch([
+    const db = drizzle(this.#env.DB);
+    const state = {
+      status: until === null ? "dismissed" : "snoozed",
+      snoozeUntil: until === null ? null : new Date(until),
+      updatedAt: new Date(now),
+    } as const;
+    await db.batch([
       pruned(db, userId, now),
       db
         .insert(homeItemState)
-        .select(
-          sql`SELECT ${userId}, ${itemId}, ${status}, ${until}, ${now} WHERE (
-            SELECT count(*) FROM ${homeItemState}
-            WHERE ${homeItemState.userId} = ${userId} AND ${homeItemState.itemId} <> ${itemId}
-          ) < ${homeItemLimits.maxStoredStatesPerUser}`
-        )
+        .values({ userId, itemId, ...state })
         .onConflictDoUpdate({
           target: [homeItemState.userId, homeItemState.itemId],
-          set: {
-            status,
-            snoozeUntil: until === null ? null : new Date(until),
-            updatedAt: new Date(now),
-          },
+          set: state,
         }),
     ]);
-    if (written.meta.changes === 0) {
-      throw waitingErrors.create("waiting.state_limit_reached");
-    }
   }
 
   async settle(verdict: WaitingVerdict): Promise<WaitingSettled> {

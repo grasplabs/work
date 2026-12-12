@@ -1,3 +1,5 @@
+import { bindingErrors } from "@grasp-os/shared/binding-approvals";
+import type { BindingSubject } from "@grasp-os/shared/binding-approvals";
 import { brainGapErrors } from "@grasp-os/shared/brain-records";
 import type { Identity } from "@grasp-os/shared/rpc";
 import type {
@@ -7,7 +9,6 @@ import type {
   WaitingVerdict,
 } from "@grasp-os/shared/waiting";
 import { waitingErrors } from "@grasp-os/shared/waiting";
-import { workflowResourceErrors } from "@grasp-os/shared/workflow-resources";
 import { SidebarProvider } from "@grasp-os/ui/components/sidebar";
 import { i18n } from "@lingui/core";
 import { I18nProvider } from "@lingui/react";
@@ -82,8 +83,10 @@ export const openHome = async ({
   refuse,
   item,
   setAside = {},
+  unread = [],
 }: {
   items: WaitingItem[];
+  unread?: WaitingFeed["unread"];
   /** What the person set aside already, by item ID. */
   setAside?: Record<string, HomeItemStateEntry>;
   who?: Identity;
@@ -103,7 +106,7 @@ export const openHome = async ({
   const snoozed: unknown[] = [];
   const dismissed: unknown[] = [];
   const reopened: unknown[] = [];
-  const approved: { id: string; input: unknown }[] = [];
+  const approved: { subject: BindingSubject; input: unknown }[] = [];
   const answers: string[] = [];
   const asked = {
     answers,
@@ -118,7 +121,7 @@ export const openHome = async ({
     readAt: `2026-11-17T09:${String((reads += 1) % 60).padStart(2, "0")}:00.000Z`,
     items: listed,
     itemStates: Object.fromEntries(states),
-    unread: [],
+    unread,
     unreadNotifications: 0,
   });
   /** Keeps what the person set aside, as core answers it. */
@@ -159,17 +162,21 @@ export const openHome = async ({
         await Promise.resolve();
       },
     },
-    workflowResources: {
-      approveBinding: async (id: string, input: { alias: string }) => {
-        asked.approveBinding.push({ id, input });
+    bindingApprovals: {
+      approve: async (subject: BindingSubject, input: { alias: string }) => {
+        asked.approveBinding.push({ subject, input });
         await Promise.resolve();
         if (refusing === "approveBinding") {
           refusing = undefined;
-          throw workflowResourceErrors.create("workflow.binding_conflict");
+          throw bindingErrors.create("binding.conflict");
         }
         // The binding approved waits no more; the version, while one does.
         listed = listed.flatMap((each): WaitingItem[] => {
-          if (each.kind !== "bindingApproval") {
+          if (
+            each.kind !== "bindingApproval" ||
+            each.pending.subject.type !== subject.type ||
+            each.pending.subject.id !== subject.id
+          ) {
             return [each];
           }
           const bindings = each.pending.bindings.filter(

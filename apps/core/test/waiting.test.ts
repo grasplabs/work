@@ -34,7 +34,7 @@ import {
 // reads (marks failures read); a verdict that isn't one is taken.
 // What a person sets aside of it (snoozed, dismissed): another person
 // reads or changes it; a dismissal settles what waits on a decision; a
-// snooze outlives its time, or rows pile up past their bound.
+// snooze outlives its time, or a dismissed notice comes back by itself.
 
 const idp = mockIdp();
 
@@ -98,11 +98,15 @@ const keptAlready = async (userId: string, prefix: string, count: number) => {
 const appMessageFor = async (userId: string): Promise<string> => {
   const id = crypto.randomUUID();
   const now = Date.now();
-  await env.DB.prepare(
-    "INSERT INTO notifications (id, person_id, type, app_id, title, created_at, updated_at) VALUES (?, ?, 'app_message', ?, 'Shipped', ?, ?)"
-  )
-    .bind(id, userId, crypto.randomUUID(), now, now)
-    .run();
+  const app = crypto.randomUUID();
+  await env.DB.batch([
+    env.DB.prepare(
+      "INSERT INTO apps (id, name, description, owner_id, created_at) VALUES (?, 'Orders', '', ?, ?)"
+    ).bind(app, userId, now),
+    env.DB.prepare(
+      "INSERT INTO notifications (id, person_id, type, app_id, title, created_at, updated_at) VALUES (?, ?, 'app_message', ?, 'Shipped', ?, ?)"
+    ).bind(id, userId, app, now, now),
+  ]);
   return id;
 };
 
@@ -490,10 +494,30 @@ describe("what waits", slow, () => {
     }).toStrictEqual({ ann: {}, ben: [{ itemId, status: "snoozed" }] });
   });
 
-  it("keeps a stopped source ahead of a full page of newer messages for its person", async () => {
-    const { api, userId } = await signedInApi(idp, "builder");
+  it("keeps open questions and urgent notices alongside one page of recent messages", async () => {
+    const { api, userId } = await signedInApi(idp, "admin");
     const app = crypto.randomUUID();
     const stopped = crypto.randomUUID();
+    const source = crypto.randomUUID();
+    const gap = crypto.randomUUID();
+    const asked = crypto.randomUUID();
+    await api.brain.addRecords([
+      {
+        type: "source",
+        id: source,
+        kind: "interview",
+        title: "Orders",
+        date: "2026-10-20",
+      },
+      {
+        type: "gap",
+        id: gap,
+        question: "Who signs?",
+        owner: "Finance",
+        sourceId: source,
+        about: [],
+      },
+    ]);
     const now = Date.now();
     await env.DB.batch([
       env.DB.prepare(
@@ -502,24 +526,42 @@ describe("what waits", slow, () => {
       env.DB.prepare(
         "INSERT INTO notifications (id, person_id, type, connection_id, event_type, created_at, updated_at) VALUES (?, ?, 'events_dropped', ?, 'new_mail', ?, ?)"
       ).bind(stopped, userId, crypto.randomUUID(), now - 1, now - 1),
-      ...Array.from({ length: listedNotifications }, () =>
+      env.DB.prepare(
+        "INSERT INTO notifications (id, person_id, type, gap_id, created_at, updated_at, read_at) VALUES (?, ?, 'gap_asked', ?, ?, ?, ?)"
+      ).bind(asked, userId, gap, now - 1, now - 1, now),
+      ...Array.from({ length: listedNotifications + 1 }, () =>
         env.DB.prepare(
           "INSERT INTO notifications (id, person_id, type, app_id, title, created_at, updated_at) VALUES (?, ?, 'app_message', ?, 'Shipped', ?, ?)"
         ).bind(crypto.randomUUID(), userId, app, now, now)
       ),
     ]);
-    const { items } = await api.waiting.list();
+    const { items, unreadNotifications } = await api.waiting.list();
     const notices = items.filter((item) => "notification" in item);
-    expect(notices).toHaveLength(listedNotifications + 1);
+    expect(notices).toHaveLength(listedNotifications + 2);
     expect(notices[0]).toMatchObject({
       id: `droppedEvents:${stopped}`,
       urgent: true,
     });
+    expect(notices.find(({ kind }) => kind === "openQuestion")).toMatchObject({
+      id: `openQuestion:${asked}`,
+      notification: { question: "Who signs?", read: true },
+    });
+    expect(unreadNotifications).toBe(listedNotifications + 2);
+    // Even when a full page cannot be rendered, the question still waits.
+    await env.DB.prepare(
+      "UPDATE notifications SET title = NULL WHERE app_id = ?"
+    )
+      .bind(app)
+      .run();
+    const waiting = await api.waiting.list();
+    expect(
+      waiting.items.filter((item) => "notification" in item).map(({ id }) => id)
+    ).toStrictEqual([`droppedEvents:${stopped}`, `openQuestion:${asked}`]);
   });
 
   it("dismisses a notice for its person alone, read as it goes, until they reopen it", async () => {
     const [ann, ben] = await Promise.all([
-      signedInApi(idp, "user"),
+      signedInApi(idp, "builder"),
       signedInApi(idp, "user"),
     ]);
     const notification = await appMessageFor(ann.userId);
@@ -544,6 +586,21 @@ describe("what waits", slow, () => {
       listed: dismissed,
       read: true,
     });
+
+    // No new notification has led to another markRead. The notice still exists.
+    const old = Date.now() - 31 * dayMs;
+    await env.DB.batch([
+      env.DB.prepare(
+        "UPDATE home_item_state SET updated_at = ? WHERE user_id = ? AND item_id = ?"
+      ).bind(old, ann.userId, itemId),
+      env.DB.prepare("UPDATE notifications SET read_at = ? WHERE id = ?").bind(
+        old,
+        notification
+      ),
+    ]);
+    const later = await ann.api.waiting.list();
+    expect(later.items.map(({ id }) => id)).toContain(itemId);
+    expect(later.itemStates[itemId]?.status).toBe("dismissed");
 
     await ann.api.waiting.reopen({ itemId });
     await ann.api.waiting.reopen({ itemId });
@@ -660,22 +717,19 @@ describe("what waits", slow, () => {
     ]);
   });
 
-  it("lets go of a snooze that ran out and of what was set aside over thirty days ago", async () => {
+  it("lets go of a snooze that ran out on the next read or write", async () => {
     const person = await signedInApi(idp, "user");
     const now = Date.now();
     await env.DB.batch([
       env.DB.prepare(
         "INSERT INTO home_item_state (user_id, item_id, status, snooze_until, updated_at) VALUES (?, 'heldWrite:ran-out', 'snoozed', ?, ?)"
       ).bind(person.userId, now - 1000, now - hourMs),
-      env.DB.prepare(
-        "INSERT INTO home_item_state (user_id, item_id, status, snooze_until, updated_at) VALUES (?, 'appMessage:old', 'dismissed', NULL, ?)"
-      ).bind(person.userId, now - 31 * dayMs),
     ]);
     await person.api.waiting.snooze({
       itemId: "heldWrite:on",
       snoozeUntil: fromNow(hourMs),
     });
-    // The write pruned them already; the read lists none of them either.
+    // The write pruned the expired snooze.
     await expect(keptFor(person.userId)).resolves.toStrictEqual([
       { itemId: "heldWrite:on", status: "snoozed" },
     ]);
@@ -698,57 +752,23 @@ describe("what waits", slow, () => {
     );
   });
 
-  it("keeps at most so many items set aside a person, counting none that ran out", async () => {
+  it("lists all reminders while adding a new one and rescheduling an existing one", async () => {
     const person = await signedInApi(idp, "user");
-    const most = homeItemLimits.maxStoredStatesPerUser;
-    await keptAlready(person.userId, "heldWrite:kept", most);
+    const count = 501;
+    await keptAlready(person.userId, "heldWrite:kept", count);
     const later = fromNow(hourMs);
-    const atMost = await Promise.all([
-      outcome(
-        person.api.waiting.snooze({
-          itemId: "heldWrite:new",
-          snoozeUntil: later,
-        })
-      ),
-      outcome(
-        person.api.waiting.dismiss({
-          itemId: "appMessage:new",
-          kind: "appMessage",
-        })
-      ),
-      // One kept already changes in place.
-      outcome(
-        person.api.waiting.snooze({
-          itemId: "heldWrite:kept-0",
-          snoozeUntil: later,
-        })
-      ),
-    ]);
-    // One that ran out makes room.
-    await env.DB.prepare(
-      "UPDATE home_item_state SET snooze_until = ? WHERE user_id = ? AND item_id = 'heldWrite:kept-1'"
-    )
-      .bind(Date.now() - 1000, person.userId)
-      .run();
-    const roomMade = await outcome(
-      person.api.waiting.snooze({ itemId: "heldWrite:new", snoozeUntil: later })
-    );
-    const kept = await keptFor(person.userId);
-    expect({
-      atMost,
-      roomMade,
-      count: kept.length,
-      ranOut: kept.some(({ itemId }) => itemId === "heldWrite:kept-1"),
-    }).toStrictEqual({
-      atMost: [
-        "waiting.state_limit_reached",
-        "waiting.state_limit_reached",
-        "ok",
-      ],
-      roomMade: "ok",
-      count: most,
-      ranOut: false,
+    const added = await person.api.waiting.snooze({
+      itemId: "heldWrite:new",
+      snoozeUntil: later,
     });
+    const moved = await person.api.waiting.snooze({
+      itemId: "heldWrite:kept-0",
+      snoozeUntil: later,
+    });
+    const { itemStates } = await person.api.waiting.list();
+    expect(Object.keys(itemStates)).toHaveLength(count + 1);
+    expect(itemStates["heldWrite:new"]).toStrictEqual(added);
+    expect(itemStates["heldWrite:kept-0"]).toStrictEqual(moved);
   });
 
   it("refuses what isn't a verdict, and a verdict a kind settled on its own page doesn't take", async () => {

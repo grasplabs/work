@@ -183,6 +183,9 @@ describe(BrainQuestions, () => {
     };
 
     await press("Answer");
+    expect(document.body.textContent).toContain(
+      "Everyone in the company reads your answer, with your name."
+    );
     await write("About 400.");
     await press("Send answer");
 

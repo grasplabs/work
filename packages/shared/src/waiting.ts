@@ -45,8 +45,6 @@ export const waitingErrors = defineErrorFamily({
     "Snooze time must be between one minute and thirty days from now.",
   "waiting.not_dismissible":
     "This item requires a decision and cannot be dismissed.",
-  "waiting.state_limit_reached":
-    "Too many snoozed or dismissed items. Reopen or settle some items first.",
 });
 
 /** Who an item waits on: the person themself, or an admin. */
@@ -249,7 +247,6 @@ export const homeItemLimits = {
   minSnoozeMs: 60_000,
   /** Thirty days. */
   maxSnoozeMs: 30 * 24 * 3_600_000,
-  maxStoredStatesPerUser: 500,
 } as const;
 
 /**
@@ -403,7 +400,7 @@ export interface WaitingApi {
   /**
    * Sets an item aside for the person alone until `snoozeUntil`, in place
    * of whatever it was set aside as. Refused past the bounds of
-   * `homeItemLimits` (`waiting.invalid_snooze`, `waiting.state_limit_reached`).
+   * `homeItemLimits` (`waiting.invalid_snooze`).
    */
   snooze: (
     input: z.input<typeof snoozeItemSchema>

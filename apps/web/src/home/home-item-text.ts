@@ -276,12 +276,14 @@ export const itemText = (
       return noticeText(subject);
     }
     case "bindingApproval": {
-      const { workflow } = subject.pending;
-      const { name } = workflow;
+      const { id, name, type } = subject.pending.subject;
       return {
         title: t`Approve what ${name} reaches`,
         context: name,
-        target: { kind: "independentWorkflow", workflow: workflow.id },
+        target:
+          type === "app"
+            ? { kind: "app", app: id, place: "connections" }
+            : { kind: "independentWorkflow", workflow: id },
       };
     }
     case "skillShare": {

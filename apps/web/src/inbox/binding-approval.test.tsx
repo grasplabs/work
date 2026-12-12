@@ -1,12 +1,13 @@
 // @vitest-environment happy-dom
+import type { BindingSubject } from "@grasp-os/shared/binding-approvals";
 import type { BindingApprovalItem } from "@grasp-os/shared/waiting";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
 import { admin } from "../home/home-fixtures.ts";
 import { closeHome, openHome, press, said } from "../home/home-harness.tsx";
 
-// A workflow's bindings that wait on an admin, on Home, against core's
-// workflowResources as the page reaches them over RPC, faked: each binding
+// An App or workflow's bindings that wait on an admin, on Home, against core's
+// bindingApprovals as the page reaches them over RPC, faked: each binding
 // core offers targets for is approved with exactly the chosen target, for
 // the version shown; a connector it offers none for leads to the
 // workflow's page, where such kinds are offered targets, and a binding
@@ -16,15 +17,21 @@ import { closeHome, openHome, press, said } from "../home/home-harness.tsx";
 
 Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
 
-const item: BindingApprovalItem = {
+const workflow = { type: "workflow", id: "workflow-quotes" } as const;
+
+/** What waits on `subject`, named `name`. */
+const itemOf = (
+  subject: BindingSubject,
+  name: string
+): BindingApprovalItem => ({
   kind: "bindingApproval",
-  id: "bindingApproval:workflow-quotes:2",
+  id: `bindingApproval:${subject.type}:${subject.id}:2`,
   at: null,
   urgent: true,
   waitsOn: { type: "admin" },
   verdicts: [],
   pending: {
-    workflow: { id: "workflow-quotes", name: "Quotes" },
+    subject: { ...subject, name },
     version: 2,
     bindings: [
       {
@@ -56,7 +63,8 @@ const item: BindingApprovalItem = {
       },
     ],
   },
-};
+});
+const item = itemOf(workflow, "Quotes");
 
 /** The button named `name`. */
 const button = (name: string): HTMLButtonElement | undefined =>
@@ -78,7 +86,7 @@ const choose = async (target: string) => {
   );
 };
 
-describe("a workflow's bindings on Home", () => {
+describe("App and workflow bindings on Home", () => {
   afterEach(() => {
     closeHome();
   });
@@ -95,13 +103,13 @@ describe("a workflow's bindings on Home", () => {
       approved: asked.approveBinding,
       kept:
         document.querySelector(
-          '[data-home-item="bindingApproval:workflow-quotes:2"]'
+          '[data-home-item="bindingApproval:workflow:workflow-quotes:2"]'
         ) !== null,
       done: document.body.textContent.includes("Approve what Quotes reaches"),
     }).toStrictEqual({
       approved: [
         {
-          id: "workflow-quotes",
+          subject: workflow,
           input: {
             alias: "summary",
             target: { kind: "model", model: "anthropic/claude" },
@@ -132,6 +140,30 @@ describe("a workflow's bindings on Home", () => {
       approve: [undefined, undefined],
       grant: true,
       leads: ["/workflows/workflow-quotes?view=settings&section=files"],
+    });
+  });
+
+  it("leads to an App's settings for a connector it offers no target for, and says a binding nothing serves needs the App's grant", async () => {
+    await openHome({
+      items: [itemOf({ type: "app", id: "app-orders" }, "Orders")],
+      who: admin,
+    });
+
+    expect({
+      title: document.body.textContent.includes("Approve what Orders reaches"),
+      grant: document.body.textContent.includes(
+        "Nothing this App has access to can be used for this. Give the App the access it needs, or try again later."
+      ),
+      leads: [...document.querySelectorAll("a")]
+        .filter(
+          (link) =>
+            link.textContent.trim() === "Approve it on the App's settings"
+        )
+        .map((link) => link.getAttribute("href")),
+    }).toStrictEqual({
+      title: true,
+      grant: true,
+      leads: ["/apps/app-orders/settings?section=connections"],
     });
   });
 

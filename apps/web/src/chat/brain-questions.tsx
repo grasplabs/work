@@ -3,7 +3,11 @@ import { brainGapTextMaxLength } from "@grasp-os/shared/brain-records";
 import { isAdmin } from "@grasp-os/shared/roles";
 import type { Identity } from "@grasp-os/shared/rpc";
 import { Button } from "@grasp-os/ui/components/button";
-import { Field, FieldLabel } from "@grasp-os/ui/components/field";
+import {
+  Field,
+  FieldDescription,
+  FieldLabel,
+} from "@grasp-os/ui/components/field";
 import { Text } from "@grasp-os/ui/components/text";
 import { Textarea } from "@grasp-os/ui/components/textarea";
 import { space } from "@grasp-os/ui/lib/tokens.stylex";
@@ -103,6 +107,7 @@ const Question = ({
         <div {...stylex.props(styles.question)}>
           <Field name={`answer-${gap.id}`}>
             <FieldLabel>{t`Your answer`}</FieldLabel>
+            <FieldDescription>{t`Everyone in the company reads your answer, with your name.`}</FieldDescription>
             <Textarea
               disabled={busy}
               maxLength={brainGapTextMaxLength}

@@ -3532,9 +3532,8 @@ export const notifications = sqliteTable(
 /**
  * What a person set aside of what waits on them (waiting-rpc.ts): an item
  * of their feed, by its ID there, snoozed until a time or dismissed. Only
- * theirs, never read for anyone else. A snooze that ran out, and any row
- * last changed over 30 days ago, goes the next time they read or write
- * here; at most `homeItemLimits.maxStoredStatesPerUser` are kept a person.
+ * theirs, never read for anyone else. Expired snoozes are pruned on read
+ * or write. Dismissals stay until the person changes them.
  */
 export const homeItemState = sqliteTable(
   "home_item_state",

@@ -426,7 +426,6 @@ const words: Readonly<Record<string, MessageDescriptor>> = {
   "waiting.invalid_item": msg`That isn't an item of what waits.`,
   "waiting.invalid_snooze": msg`Snooze time must be between one minute and thirty days from now.`,
   "waiting.not_dismissible": msg`This item requires a decision and cannot be dismissed.`,
-  "waiting.state_limit_reached": msg`Too many snoozed or dismissed items. Reopen or settle some items first.`,
   "brain.source_erased": msg`This was erased from the Brain and can't be added again.`,
   "brain.source_removed": msg`This was removed from the Brain, so it can't be added again.`,
   "brain.source_change_taken": msg`This change was already made with different content, so nothing changed.`,

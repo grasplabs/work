@@ -239,7 +239,6 @@ const areaCodes: [string, string][] = [
     "waiting.invalid_item": true,
     "waiting.invalid_snooze": true,
     "waiting.not_dismissible": true,
-    "waiting.state_limit_reached": true,
   }),
   ...personCodes(brainSourceErrors, {
     "brain.source_erased": true,

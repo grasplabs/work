@@ -130,12 +130,14 @@ const packageNotice = ({ notification }: PackageNoticeItem): ItemDetails => {
 };
 
 const bindingApproval = ({ pending }: BindingApprovalItem): ItemDetails => {
-  const { workflow, version, bindings } = pending;
-  const { name } = workflow;
+  const { subject, version, bindings } = pending;
+  const { name } = subject;
   const count = bindings.length;
   return {
     paragraphs: [
-      t`Version ${version} of ${name} is live, but nothing starts it until an admin approves what it reaches: each model and connection it calls, and the Brain.`,
+      subject.type === "app"
+        ? t`Version ${version} of ${name} is live, but its actions can't use what they declare until an admin approves what each reaches: each model and connection, and the Brain.`
+        : t`Version ${version} of ${name} is live, but nothing starts it until an admin approves what it reaches: each model and connection it calls, and the Brain.`,
     ],
     facts: [
       { label: t`Version`, value: String(version) },
