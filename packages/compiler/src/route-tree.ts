@@ -82,7 +82,8 @@ const pagesOf = (nodes: readonly RouteNode[]): string[] =>
     ...new Set(
       nodes
         .filter(
-          ({ _fsRouteType: type }) => type === "static" || type === "layout"
+          ({ _fsRouteType: type, isNonPath }) =>
+            (type === "static" || type === "layout") && isNonPath !== true
         )
         .map((node) => removeTrailingSlash(inferFullPath(node)) || "/")
     ),

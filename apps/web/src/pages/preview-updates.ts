@@ -436,6 +436,9 @@ export class PreviewUpdates {
     this.#troubled = false;
     let answer = await this.#load(update);
     this.#trying = undefined;
+    if (this.#closed) {
+      return false;
+    }
     if (answer === "failed" && anew) {
       // A module no write changed may not evaluate twice (one defining a
       // custom element, say), and the browser keeps that error at its
@@ -454,6 +457,9 @@ export class PreviewUpdates {
       }
       answer =
         (await this.#load(this.#applied)) === "applied" ? "failed" : "reset";
+      if (this.#closed) {
+        return false;
+      }
     }
     if (answer === "reset") {
       this.#reset("frame");
@@ -469,7 +475,7 @@ export class PreviewUpdates {
     if (moved) {
       this.#host.moved(shownAt(update));
     }
-    this.#host.pages?.(update.pages);
+    this.#host.pages?.(update.pages ?? []);
     // Once an update shows without a problem of its own, what the newest
     // revision's push says (`#shownHealth`): one it reported as it came in
     // keeps the problem being fixed.

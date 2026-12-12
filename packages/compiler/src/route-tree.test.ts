@@ -159,4 +159,16 @@ export const Route = createFileRoute(path)({});
     expect(tree.source).toBeUndefined();
     expect(tree.diagnostics[0]?.message ?? "").not.toContain("routes-");
   });
+
+  it("leaves a route-group layout out of the page list", async () => {
+    const tree = await routeTree({
+      "src/routes/__root.tsx": root,
+      "src/routes/(group)/route.tsx": route("/(group)"),
+      "src/routes/(group)/about.tsx": route("/(group)/about"),
+    });
+    expect({
+      diagnostics: tree.diagnostics,
+      pages: tree.pages,
+    }).toStrictEqual({ diagnostics: [], pages: ["/about"] });
+  });
 });

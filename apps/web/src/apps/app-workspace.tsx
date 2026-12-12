@@ -1400,9 +1400,14 @@ const Building = ({
   // The frame of the team's version, while it shows: Reload asks it first.
   const frame = useRef<FrameGuard>(null);
   const start = usePageLinked(app.id);
+  const pageless =
+    !settingUp &&
+    shown === undefined &&
+    previewed !== undefined &&
+    hasNoPage(app, previewed);
   const { controls, width, at, onMoved, onPages, reloads } = usePreviewControls(
     app,
-    { theirs, shown, start }
+    { theirs, shown, start, resets, pageless }
   );
   const { startWhy, cameBack, focusTaken } = usePreviewStarts({
     theirs,

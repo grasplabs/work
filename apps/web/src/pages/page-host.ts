@@ -1098,7 +1098,9 @@ export const previewPage = (
           })
         );
         listeners.pages?.(
-          bundle.refresh === undefined ? bundle.pages : bundle.refresh.pages
+          (bundle.refresh === undefined
+            ? bundle.pages
+            : bundle.refresh.pages) ?? []
         );
         if (bundle.refresh === undefined || tellings === undefined) {
           return {

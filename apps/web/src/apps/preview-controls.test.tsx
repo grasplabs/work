@@ -201,9 +201,11 @@ const says = (name: string, does: () => void) => (
 const workspace = async () =>
   await rendered(() => {
     const [point, setPoint] = useState<ReadOnlyShown>();
+    const [theirs, setTheirs] = useState(false);
+    const [pageless, setPageless] = useState(false);
     const { controls, onPages } = usePreviewControls(
       { id: "desk" },
-      { theirs: false, shown: point, start: undefined }
+      { theirs, shown: point, start: undefined, pageless }
     );
     return (
       <>
@@ -218,6 +220,15 @@ const workspace = async () =>
         })}
         {says("Back to the draft", () => {
           setPoint(undefined);
+        })}
+        {says("See theirs", () => {
+          setTheirs(true);
+        })}
+        {says("See mine", () => {
+          setTheirs(false);
+        })}
+        {says("Drop all pages", () => {
+          setPageless(true);
         })}
         <PreviewControls {...controls} />
       </>
@@ -347,6 +358,39 @@ describe("the preview's controls", () => {
       back: [],
       // The pages come with the build: no file of the App is read.
       asked: [],
+    });
+  });
+
+  it("clears stale pages across live toggles, quick switches, reloads and pageless drafts", async () => {
+    await workspace();
+    await pressNamed("Draft built");
+    await pressNamed("See theirs");
+    await pressNamed("See mine");
+    const afterTheirs = await picked();
+
+    await pressNamed("Draft built");
+    await pressNamed("Show checkpoint 2");
+    await pressNamed("Back to the draft");
+    const afterQuickSwitch = await picked();
+
+    await pressNamed("Draft built");
+    await press(button("Reload"));
+    const afterReload = await picked();
+
+    await pressNamed("Draft built");
+    await pressNamed("Drop all pages");
+    const afterPageless = await picked();
+
+    expect({
+      afterTheirs,
+      afterQuickSwitch,
+      afterReload,
+      afterPageless,
+    }).toStrictEqual({
+      afterTheirs: [],
+      afterQuickSwitch: [],
+      afterReload: [],
+      afterPageless: [],
     });
   });
 
