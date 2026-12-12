@@ -10,7 +10,14 @@ import type { Identity } from "@grasp-os/shared/rpc";
 import type { WorkflowResourceRun } from "@grasp-os/shared/workflow-resources";
 import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
-import { afterEach, beforeAll, describe, expect, it, vi } from "vite-plus/test";
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vite-plus/test";
 import { z } from "zod";
 
 import { revokeBinding } from "../src/binding-approvals.ts";
@@ -25,7 +32,11 @@ import { resourceRunFor } from "../src/workflows/resource-runs.ts";
 import { modelCallsIn } from "../src/workflows/run-object.ts";
 import { standInBinding, standInLive } from "./apps.ts";
 import { mockIdp } from "./idp.ts";
-import { answeringProvider } from "./model-provider.ts";
+import {
+  answeringProvider,
+  fakeProviderFor,
+  testModel,
+} from "./model-provider.ts";
 import { withQuotas } from "./quota-limits.ts";
 import { runObject, woken } from "./runs.ts";
 import { signedInApi, unique } from "./sign-in.ts";
@@ -113,7 +124,7 @@ const modelCallCount = async (runId: string) =>
   );
 
 describe("model calls", () => {
-  beforeAll(chooseModel);
+  beforeEach(chooseModel);
   afterEach(() => {
     vi.restoreAllMocks();
   });
@@ -362,16 +373,31 @@ describe("model calls", () => {
     });
   });
 
-  it.each([500, 502, 503])(
-    "keeps the send charged after an ambiguous HTTP %i",
-    async (status) => {
+  it.each([
+    [408, allowedModel, "insufficient_quota", "model.rate_limited"],
+    [409, allowedModel, "insufficient_quota", "model.rate_limited"],
+    [500, allowedModel, "api_error", "model.provider_unavailable"],
+    [502, allowedModel, "api_error", "model.provider_unavailable"],
+    [503, testModel, "overloaded_error", "model.provider_unavailable"],
+    [529, testModel, "api_error", "model.provider_unavailable"],
+    [529, allowedModel, "overloaded_error", "model.provider_unavailable"],
+    [
+      529,
+      "openai-compatible/claude",
+      "overloaded_error",
+      "model.provider_unavailable",
+    ],
+  ] as const)(
+    "keeps the send charged after an ambiguous HTTP %i from %s with %s",
+    async (status, model, errorType, code) => {
       const admin = await person("admin");
       const ada = await person("builder");
-      const { workflow } = await greetingWorkflow(ada, admin);
-      const provider = await providerAnswering(
-        { status, errorType: "api_error" },
+      const provider = await fakeProviderFor(
+        [model],
+        { status, errorType },
         answer('{"line":"Never sent"}')
       );
+      const { workflow } = await greetingWorkflow(ada, admin, { model });
       const runId = await started(ada, workflow.id);
       const run = await ended(ada, workflow.id, runId);
       expect({
@@ -379,7 +405,7 @@ describe("model calls", () => {
         requests: provider.requests.length,
         charged: await modelCallCount(runId),
       }).toStrictEqual({
-        end: { status: "failed", code: "model.provider_unavailable" },
+        end: { status: "failed", code },
         requests: 1,
         charged: 1,
       });
@@ -387,22 +413,22 @@ describe("model calls", () => {
   );
 
   it.each([
-    [429, "rate_limit_error", "limiting"],
-    [503, "overloaded_error", "not_answering"],
+    [429, "rate_limit_error", "limiting", allowedModel, "mistral"],
+    [529, "overloaded_error", "not_answering", testModel, "anthropic"],
   ] as const)(
     "waits after HTTP %i with %s and counts only the successful request",
-    async (status, errorType, trouble) => {
+    async (status, errorType, trouble, model, providerName) => {
       const admin = await person("admin");
       const ada = await person("builder");
-      const { workflow } = await greetingWorkflow(ada, admin);
       const provider = { working: false };
       const fake = await answeringProvider(
         () =>
           provider.working
             ? answer('{"line":"Hello Ada"}')
             : { status, errorType, headers: { "retry-after": "1" } },
-        { models: [allowedModel] }
+        { models: [model] }
       );
+      const { workflow } = await greetingWorkflow(ada, admin, { model });
       const runId = await started(ada, workflow.id);
       const held = await providerWaitOf(ada, workflow.id, runId);
       // The provider accepts requests again without an admin intervening.
@@ -412,12 +438,13 @@ describe("model calls", () => {
         held,
         charged: await modelCallCount(runId),
         end: endOf(run),
-        // One request per try, each sent once.
+        answers: fake.answered().length,
         tries: fake.requests.length >= 2,
       }).toStrictEqual({
         charged: 1,
-        held: { provider: "mistral", trouble },
+        held: { provider: providerName, trouble },
         end: { status: "completed", output: { status: "Hello Ada" } },
+        answers: 1,
         tries: true,
       });
     }

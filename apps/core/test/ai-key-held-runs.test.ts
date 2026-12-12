@@ -19,7 +19,7 @@ import {
   startedBy,
 } from "./json-workflow-apps.ts";
 import type { Person } from "./json-workflow-apps.ts";
-import { answeringProvider } from "./model-provider.ts";
+import { answeringProvider, testModel } from "./model-provider.ts";
 import type { ProviderReply } from "./model-provider.ts";
 import { withQuotas } from "./quota-limits.ts";
 import { runObject } from "./runs.ts";
@@ -53,7 +53,7 @@ const failures: Readonly<Record<ProviderTrouble, ProviderReply>> = {
       error: { type: "authentication_error", message: "invalid api key" },
     },
   },
-  not_answering: { status: 503, errorType: "overloaded_error" },
+  not_answering: { status: 529, errorType: "overloaded_error" },
   // An account at its spending limit: never waited out as a rate limit,
   // which the gateway retries within the attempt when its wait fits.
   limiting: {
@@ -92,20 +92,15 @@ const heldWorkflow = async (
 ) => {
   const admin = await signedIn("admin");
   const builder = await signedIn("builder");
+  const model = shows === "not_answering" ? testModel : askedModel;
   const fake = await answeringProvider(
     () => {
       provider.asked += 1;
       return provider.working ? answer : failures[shows];
     },
-    { models: [askedModel] }
+    { models: [model] }
   );
-  const { id } = await askingWorkflow(
-    admin,
-    builder,
-    tasks,
-    askedModel,
-    status
-  );
+  const { id } = await askingWorkflow(admin, builder, tasks, model, status);
   return { admin, builder, fake, id };
 };
 

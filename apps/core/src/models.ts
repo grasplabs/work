@@ -946,6 +946,24 @@ const refusalOf = (text: string): ProviderRefusal => {
   };
 };
 
+/**
+ * Only Anthropic's own overload response establishes a refusal among
+ * server errors. Other endpoints can return the same body.
+ */
+const requestFateOf = (
+  { provider }: Way,
+  status: number,
+  refusal: ProviderRefusal
+): RequestFate => {
+  if (provider === "anthropic" && status === 529 && refusal.overloaded) {
+    return "refused";
+  }
+  // Timeouts and conflicts may describe work already in progress.
+  return status >= 400 && status < 500 && status !== 408 && status !== 409
+    ? "refused"
+    : "maybe_billed";
+};
+
 /** A `retry-after` in whole seconds, as opposed to a date. */
 const wholeSecondsPattern = /^\d+$/u;
 
@@ -1124,14 +1142,11 @@ const open = async (
       // too, at OpenAI) fails the same way however long it waits.
       response.rateLimited =
         failure.kind === "rate_limited" ? failure.retryAfterSeconds : undefined;
-      // An unavailable endpoint alone says nothing about billing. Only
-      // an explicit overload refusal establishes it took no work on.
-      if (
-        answered.status < 500 ||
-        (answered.status === 503 && refusal.overloaded)
-      ) {
-        response.requests[request] = "refused";
-      }
+      response.requests[request] = requestFateOf(
+        route.way,
+        answered.status,
+        refusal
+      );
       response.refusal = refusal;
       return answered;
     }

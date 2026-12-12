@@ -35,8 +35,8 @@ import {
 // An independent workflow's run in its object, and the ways it could
 // outlive what it should:
 //
-// - What core keeps in the object beside the engine's journal (the
-//   attempts that sent a call tried once, and what one failed with)
+// - What core keeps in the object beside the engine's journal (each
+//   step's model send and any failure recorded for it)
 //   outliving the run: it goes with the run's purge, only
 //   the start's tombstone left, so nothing of a removed run is read again.
 // - A page's cancel lost on the way to the engine (the engine refusing
@@ -83,7 +83,7 @@ const receiptOf = async (run: string) =>
 describe("an independent workflow's run object", { timeout: 60_000 }, () => {
   afterEach(endLiveResourceRuns);
 
-  it("keeps which attempts sent a call tried once and what one failed with, and drops them with the run's purge", async () => {
+  it("keeps each step's latest model send and failure until the run is purged", async () => {
     const builder = await signedIn("builder");
     const { id } = await publishedWorkflow(builder, greetingTasks("1 hour"));
     const run = await startedBy(builder, id);
