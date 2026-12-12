@@ -23586,8 +23586,12 @@ msgstr "El agente de tu chat pidió iniciar este flujo por ti. Nada se ejecuta h
 msgid "your company"
 msgstr "tu empresa"
 
-#: src/interview/start.tsx
 #: src/routes/setup.tsx
+msgid "Your company"
+msgstr "Tu empresa"
+
+#: src/interview/start.tsx
+msgctxt "the person interviewed"
 msgid "Your company"
 msgstr "Tu empresa"
 

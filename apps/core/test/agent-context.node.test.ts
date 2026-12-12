@@ -176,8 +176,8 @@ describe("what the agent is told as a conversation begins", () => {
       ],
       de: [
         "- Your summary's first sentence: Danke, hier ist meine Zusammenfassung.",
-        "- The question your summary ends on: Stimmt das so, oder möchten Sie etwas ändern?",
-        "- Your goodbye: Vielen Dank, Sanne. Über diesen Link können Sie noch sieben Tage lang alles ändern oder löschen. Eine gute Woche noch.",
+        "- The question your summary ends on: Stimmt das so, oder möchtest du etwas ändern?",
+        "- Your goodbye: Vielen Dank, Sanne. Über diesen Link kannst du noch sieben Tage lang alles ändern oder löschen. Eine gute Woche noch.",
       ],
     });
   });

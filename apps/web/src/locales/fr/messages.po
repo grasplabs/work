@@ -23586,8 +23586,12 @@ msgstr "L'agent de votre conversation a demandé à lancer ce workflow pour vous
 msgid "your company"
 msgstr "votre entreprise"
 
-#: src/interview/start.tsx
 #: src/routes/setup.tsx
+msgid "Your company"
+msgstr "Votre entreprise"
+
+#: src/interview/start.tsx
+msgctxt "the person interviewed"
 msgid "Your company"
 msgstr "Votre entreprise"
 

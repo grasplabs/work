@@ -354,7 +354,11 @@ export const Consent = ({
   const { t } = useLingui();
   const title = useTitleSize();
   const minutes = budgetMinutes;
-  const company = named === undefined || named === "" ? t`Your company` : named;
+  // Not the setup's "Your company": German speaks to the person interviewed with "du", to an admin with "Sie".
+  const company =
+    named === undefined || named === ""
+      ? t({ message: "Your company", context: "the person interviewed" })
+      : named;
   // One sentence for translators; it stands on two lines where the window has room for both.
   const lines = t`Hi ${name}, got a few minutes
 to talk about your work?`.split("\n");

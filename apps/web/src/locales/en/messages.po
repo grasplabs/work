@@ -23586,8 +23586,12 @@ msgstr "Your chat's agent asked to start this workflow for you. Nothing runs unt
 msgid "your company"
 msgstr "your company"
 
-#: src/interview/start.tsx
 #: src/routes/setup.tsx
+msgid "Your company"
+msgstr "Your company"
+
+#: src/interview/start.tsx
+msgctxt "the person interviewed"
 msgid "Your company"
 msgstr "Your company"
 

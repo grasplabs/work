@@ -23586,8 +23586,12 @@ msgstr "De agent van je chat wil deze workflow voor je starten. Er draait niets 
 msgid "your company"
 msgstr "jullie bedrijf"
 
-#: src/interview/start.tsx
 #: src/routes/setup.tsx
+msgid "Your company"
+msgstr "Je bedrijf"
+
+#: src/interview/start.tsx
+msgctxt "the person interviewed"
 msgid "Your company"
 msgstr "Je bedrijf"
 
