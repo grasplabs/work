@@ -23,7 +23,7 @@ import type { Integration } from "../connections/integrations.ts";
 import { formatList } from "../format.ts";
 import { TopError } from "../frame/top-error.tsx";
 import { isLocale } from "../i18n.ts";
-import { loadFromCore } from "../load-from-core.tsx";
+import { loadFromCore, notLoadedText } from "../load-from-core.tsx";
 import { useCoreAction } from "../use-core-action.ts";
 import { useCore } from "../use-core.ts";
 import { CalmStep } from "./calm-frame.tsx";
@@ -109,18 +109,19 @@ export const useSaveChoices = () => {
   return { save, busy, failure };
 };
 
-/** The integrations last read while this page is open: coming back, what is connected shows at once. */
-let lastRead: Integration[] | null = null;
-
 /**
- * The integrations Grasp offers here, with what is connected, as connect lists them: the ones
- * last read while they load again, or null before any were read.
+ * The integrations Grasp offers here, with what is connected, as connect lists them: null until
+ * connect has answered, and while it can't (then `failure` says why; the page read anew reads them
+ * again).
  */
-export const useIntegrations = (): Integration[] | null => {
+export const useIntegrations = (): {
+  integrations: Integration[] | null;
+  failure: string | undefined;
+} => {
   const core = useCore();
-  const [integrations, setIntegrations] = useState<Integration[] | null>(
-    lastRead
-  );
+  const { i18n } = useLingui();
+  const [integrations, setIntegrations] = useState<Integration[] | null>(null);
+  const [failure, setFailure] = useState<string>();
   useEffect(() => {
     const left = new AbortController();
     const read = async (): Promise<void> => {
@@ -133,18 +134,23 @@ export const useIntegrations = (): Integration[] | null => {
           ]),
         left.signal
       );
-      if (!left.signal.aborted && loaded.state === "ready") {
+      if (left.signal.aborted) {
+        return;
+      }
+      if (loaded.state === "ready") {
         const [catalog, connections] = loaded.data;
-        lastRead = integrationsOf(catalog.entries, connections);
-        setIntegrations(lastRead);
+        setIntegrations(integrationsOf(catalog.entries, connections));
+        setFailure(undefined);
+      } else {
+        setFailure(notLoadedText(loaded, i18n));
       }
     };
     void read();
     return () => {
       left.abort();
     };
-  }, [core]);
-  return integrations;
+  }, [core, i18n]);
+  return { integrations, failure };
 };
 
 /** Where the setup goes back to once a connection's sign-in is done. */
@@ -185,8 +191,12 @@ export const SourcesStep = ({ data, onward }: StepProps) => {
   // An app's sign-in that came back without connecting: said over the step, with the way on.
   const returned = useConnectionReturn();
   const [returnClosed, setReturnClosed] = useState(false);
-  const integrations = useIntegrations();
-  const [connecting, setConnecting] = useState<Integration | null>(null);
+  const { integrations, failure: notRead } = useIntegrations();
+  // The app whose sign-in is open, and what is kept of the choice once that sign-in starts.
+  const [connecting, setConnecting] = useState<{
+    integration: Integration;
+    onLeaving: () => Promise<void>;
+  } | null>(null);
   const [searching, setSearching] = useState(false);
   const kinds = kindsOf(useContextWords(data));
   const noted = choices.sources;
@@ -219,14 +229,29 @@ export const SourcesStep = ({ data, onward }: StepProps) => {
     return integration;
   };
   const answer = useAnswer([connectAnswer]);
+  // Nothing is pressed before connect has said what connects here.
   const press = async (source: DocumentSource) => {
-    if (busy) {
+    if (busy || integrations === null) {
       return;
     }
-    const toConnect = connectable(source) ?? null;
+    const toConnect = connectable(source);
+    // One that connects opens its sign-in, and is noted only once that starts: closed unfinished,
+    // it is as it was.
+    if (toConnect !== undefined) {
+      answer(connectAnswer);
+      setConnecting({
+        integration: toConnect,
+        onLeaving: async () => {
+          if (!noted.includes(source.id)) {
+            await save({ ...choices, sources: [...noted, source.id] });
+          }
+        },
+      });
+      return;
+    }
     // Noted with nothing to connect, pressed again: no longer noted, as a named place pressed again
     // is no longer asked for (a tile pressed by mistake).
-    if (noted.includes(source.id) && toConnect === null) {
+    if (noted.includes(source.id)) {
       await save({
         ...choices,
         sources: noted.filter((id) => id !== source.id),
@@ -235,15 +260,7 @@ export const SourcesStep = ({ data, onward }: StepProps) => {
       answer(null);
       return;
     }
-    const kept =
-      noted.includes(source.id) ||
-      (await save({ ...choices, sources: [...noted, source.id] }));
-    if (kept) {
-      if (toConnect !== null) {
-        answer(connectAnswer);
-      }
-      setConnecting(toConnect);
-    }
+    await save({ ...choices, sources: [...noted, source.id] });
   };
   const isAsked = (name: string): boolean =>
     wanted.some((each) => each.toLowerCase() === name.toLowerCase());
@@ -424,10 +441,18 @@ export const SourcesStep = ({ data, onward }: StepProps) => {
                   ? {}
                   : {
                       onClick: () => {
+                        if (integrations === null) {
+                          return;
+                        }
                         if (toConnect === undefined) {
                           void toggleAsked(name);
                         } else {
-                          setConnecting(toConnect);
+                          setConnecting({
+                            integration: toConnect,
+                            onLeaving: async () => {
+                              // Asked for already.
+                            },
+                          });
                         }
                       },
                     })}
@@ -456,6 +481,7 @@ export const SourcesStep = ({ data, onward }: StepProps) => {
           </Item>
         </ItemGrid>
         <TopError>{failure}</TopError>
+        <TopError>{notRead ?? null}</TopError>
       </div>
       <ConnectorSearch
         integrations={integrations ?? []}
@@ -468,10 +494,18 @@ export const SourcesStep = ({ data, onward }: StepProps) => {
             stateOf(integration) !== "shared" &&
             stateOf(integration) !== "personal" &&
             canConnect(integration, identity);
-          await ask(integration.name);
+          // One that connects is asked for only once its sign-in starts: closed unfinished, nothing
+          // is left of it.
           if (toConnect) {
             answer(connectAnswer);
-            setConnecting(integration);
+            setConnecting({
+              integration,
+              onLeaving: async () => {
+                await ask(integration.name);
+              },
+            });
+          } else {
+            await ask(integration.name);
           }
         }}
         open={searching}
@@ -494,7 +528,10 @@ export const SourcesStep = ({ data, onward }: StepProps) => {
       {connecting === null ? null : (
         <ConnectDialog
           identity={identity}
-          integration={connecting}
+          integration={connecting.integration}
+          onLeaving={async () => {
+            await connecting.onLeaving();
+          }}
           onOpenChange={(open) => {
             if (!open) {
               setConnecting(null);

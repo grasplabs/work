@@ -43,7 +43,7 @@ import { space } from "@grasp-os/ui/lib/tokens.stylex";
 import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 import { useRouter } from "@tanstack/react-router";
-import { useEffect, useId, useRef, useState } from "react";
+import { createContext, use, useEffect, useId, useRef, useState } from "react";
 import type { ReactNode } from "react";
 
 import type { Session } from "../core.ts";
@@ -188,8 +188,12 @@ const styles = stylex.create({
  * dialog has its own; otherwise it is said in the page's words for its
  * code.
  */
+/** What the page that opened the dialog keeps once its sign-in starts (ConnectDialog's `onLeaving`). */
+const Leaving = createContext<(() => Promise<void>) | undefined>(undefined);
+
 const useSignInStart = () => {
   const core = useCore();
+  const leaving = use(Leaving);
   const [attempt, setAttempt] = useState(0);
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState<string>();
@@ -217,6 +221,10 @@ const useSignInStart = () => {
     setSupport(undefined);
     try {
       const started = await core.withSession(action);
+      if (current()) {
+        // What led here is kept only now the sign-in has started: closed unfinished, nothing is.
+        await leaving?.();
+      }
       if (current()) {
         // Still busy: the browser leaves for the provider.
         goTo(started);
@@ -1401,9 +1409,15 @@ export const ConnectDialog = ({
   returnTo,
   open,
   onOpenChange,
+  onLeaving,
 }: {
   integration: Integration;
   identity: Identity;
+  /**
+   * Runs once the sign-in has started, before the browser leaves for it: what the page keeps of
+   * the choice that led here, so a dialog closed unfinished leaves nothing behind.
+   */
+  onLeaving?: () => Promise<void>;
   again?: ListedConnection;
   /**
    * Opened to enter the company's client of a built-in again, in place of
@@ -1426,26 +1440,28 @@ export const ConnectDialog = ({
 }) => (
   <Dialog onOpenChange={onOpenChange} open={open}>
     <DialogContent>
-      {/* Only while open, so each opening starts afresh. */}
-      {open && integration.source !== "composio" ? (
-        <NativeConnect
-          again={again}
-          identity={identity}
-          integration={integration}
-          newClient={newClient}
-          returnTo={
-            returnTo ?? returnToOf(integration.key, again !== undefined)
-          }
-        />
-      ) : null}
-      {open && integration.source === "composio" ? (
-        <ToolkitConnect
-          integration={integration}
-          replacing={replacing}
-          returnTo={returnTo ?? returnToOf(integration.key)}
-          startFrom={startFrom}
-        />
-      ) : null}
+      <Leaving value={onLeaving}>
+        {/* Only while open, so each opening starts afresh. */}
+        {open && integration.source !== "composio" ? (
+          <NativeConnect
+            again={again}
+            identity={identity}
+            integration={integration}
+            newClient={newClient}
+            returnTo={
+              returnTo ?? returnToOf(integration.key, again !== undefined)
+            }
+          />
+        ) : null}
+        {open && integration.source === "composio" ? (
+          <ToolkitConnect
+            integration={integration}
+            replacing={replacing}
+            returnTo={returnTo ?? returnToOf(integration.key)}
+            startFrom={startFrom}
+          />
+        ) : null}
+      </Leaving>
     </DialogContent>
   </Dialog>
 );

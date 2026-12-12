@@ -68,6 +68,12 @@ import {
 /** Where a step's list takes the room left and scrolls in itself (CalmStep's `fills`). */
 const fillsRoom = ":has([data-fills-room])";
 
+/**
+ * A window tall enough for a list to take the room left and still show rows under the bar, the
+ * step's title and the foot; on a shorter one (split screen, a phone on its side) the room scrolls.
+ */
+const tall = "@media (min-height: 40rem)";
+
 const styles = stylex.create({
   // Exactly the window's height: what is taller scrolls inside it, never the page as well.
   window: {
@@ -107,7 +113,7 @@ const styles = stylex.create({
     alignItems: "center",
     flexGrow: 1,
     // Never taller than its room where a list takes what is left: the list scrolls, not the room.
-    minHeight: { default: "auto", [fillsRoom]: 0 },
+    minHeight: { default: "auto", [tall]: { default: "auto", [fillsRoom]: 0 } },
     paddingInline: space[4],
     paddingBlockStart: { default: space[16], [media.maxSm]: space[8] },
     // Room under the step for what scrolls under the foot; where nothing does, the list has it.
@@ -123,7 +129,7 @@ const styles = stylex.create({
     flexDirection: "column",
     width: "100%",
     maxWidth: "40rem",
-    minHeight: { default: "auto", [fillsRoom]: 0 },
+    minHeight: { default: "auto", [tall]: { default: "auto", [fillsRoom]: 0 } },
   },
   // A page of wide tables (the interviews' alone): the room's width, the page's own Container its measure.
   columnWide: { maxWidth: "none" },
@@ -496,6 +502,11 @@ const useMiddle = (
     }
     let settled = false;
     const place = (): void => {
+      // A list that takes the room left starts under the bar: lowered, it would only be shorter.
+      if (room.querySelector("[data-fills-room]") !== null) {
+        setTop(0);
+        return;
+      }
       const foot = room.nextElementSibling;
       const footHeight =
         foot instanceof HTMLElement && foot.tagName === "FOOTER"

@@ -134,18 +134,32 @@ const Step = ({ given }: { given: SetupData }) => {
   );
 };
 
+/** The sign-ins the step started, by the app each is for. */
+const started: string[] = [];
+
 /**
  * The sources step, showing `given`, with `connected` the connections core
- * lists and `offered` the catalog; what core is asked to keep. `live`, the
- * step shows what core kept once it is read again; else it keeps showing
- * `given`'s choices.
+ * lists and `offered` the catalog, which connect answers once `answered`
+ * settles; at `at`; what core is asked to keep. `live`, the step shows what
+ * core kept once it is read again; else it keeps showing `given`'s choices.
  */
 const shown = async (
   given: SetupData = data,
-  connected: ListedConnection[] = [],
-  live = false,
-  offered: OfferedCatalog["entries"] = []
+  {
+    connected = [],
+    live = false,
+    offered = [],
+    answered = Promise.resolve(),
+    at = "/",
+  }: {
+    connected?: ListedConnection[];
+    live?: boolean;
+    offered?: OfferedCatalog["entries"];
+    answered?: Promise<unknown>;
+    at?: string;
+  } = {}
 ): Promise<SetupChoicesInput[]> => {
+  started.length = 0;
   // The voice refused, as when it can't be reached: no line goes out to be spoken.
   vi.stubGlobal(
     "fetch",
@@ -172,6 +186,7 @@ const shown = async (
           catalog: () => Promise<{ entries: OfferedCatalog["entries"] }>;
           list: () => Promise<ListedConnection[]>;
           catalogTools: () => Promise<never[]>;
+          start: (input: { provider: string }) => Promise<{ url: string }>;
         };
       }) => Promise<T>
     ): Promise<T> =>
@@ -191,15 +206,27 @@ const shown = async (
         // Grasp offers only what `offered` holds to sign in to here: every other place is one to
         // note, unless already connected.
         connections: {
-          catalog: async () => await Promise.resolve({ entries: offered }),
-          list: async () => await Promise.resolve(connected),
+          catalog: async () => {
+            await answered;
+            return { entries: offered };
+          },
+          list: async () => {
+            await answered;
+            return connected;
+          },
           catalogTools: async () => await Promise.resolve([]),
+          start: async ({ provider }) => {
+            started.push(provider);
+            return await Promise.resolve({
+              url: "https://sign-in.example.test/",
+            });
+          },
         },
       }),
   };
   const router = createRouter({
     routeTree: createRootRoute({ component: () => <Step given={given} /> }),
-    history: createMemoryHistory(),
+    history: createMemoryHistory({ initialEntries: [at] }),
     context: { core },
   });
   const host = document.createElement("div");
@@ -284,7 +311,7 @@ describe("a place pressed again on the sources step", () => {
           hr: null,
         },
       },
-      [wiki]
+      { connected: [wiki] }
     );
     const connected = placePress("Acme Wiki");
     // Pressed where a person would, if it can be.
@@ -353,7 +380,7 @@ describe("what each place on the sources step says", () => {
   });
 
   it("names its state once, and Box and Dropbox say whether they are asked for as they are pressed", async () => {
-    await shown(data, [], true);
+    await shown(data, { live: true });
     const before = placesHeard();
     await pressPlace("Box");
     const asked = placesHeard();
@@ -422,6 +449,32 @@ const heardOf = (name: string): string[] =>
     })
     .filter((said) => said === name || said.startsWith(`${name},`));
 
+/** Presses Escape, as a person closes a dialog. */
+const pressEscape = async (): Promise<void> => {
+  await act(async () => {
+    document.dispatchEvent(
+      new KeyboardEvent("keydown", { key: "Escape", bubbles: true })
+    );
+    await Promise.resolve();
+  });
+  await settled();
+};
+
+/** Presses the button named `name`. */
+const pressButton = async (name: string): Promise<void> => {
+  const button = [...document.querySelectorAll<HTMLElement>("button")].find(
+    (each) => each.textContent?.trim() === name
+  );
+  if (button === undefined) {
+    throw new TypeError(`No button ${name}`);
+  }
+  await act(async () => {
+    button.click();
+    await Promise.resolve();
+  });
+  await settled();
+};
+
 /** Whether a dialog is open over the step. */
 const dialogOpen = (): boolean =>
   document.querySelector('[role="dialog"]') !== null;
@@ -435,32 +488,124 @@ describe("a place Grasp connects here, on the sources step", () => {
     root = undefined;
     document.body.replaceChildren();
     vi.unstubAllGlobals();
+    vi.restoreAllMocks();
   });
 
-  it("stays as it was when its sign-in is closed unfinished, and can be tried again", async () => {
+  it("keeps nothing when its sign-in is closed unfinished, and is noted once a sign-in starts", async () => {
+    const sentTo = vi
+      .spyOn(window.location, "assign")
+      .mockImplementation(() => {});
     const kept = await shown(
       { ...data, choices: { sources: [], sourcesWanted: [], hr: null } },
-      [],
-      true,
-      catalog
+      { live: true, offered: catalog }
     );
     await pressPlace("Notion");
     const opened = dialogOpen();
+    await pressEscape();
+    const closed = {
+      dialog: dialogOpen(),
+      heard: heardOf("Notion"),
+      kept: [...kept],
+    };
+    await pressPlace("Notion");
+    await pressButton("Sign in to Notion");
+    expect({
+      opened,
+      closed,
+      kept,
+      started,
+      sentTo: sentTo.mock.calls,
+    }).toStrictEqual({
+      opened: true,
+      closed: { dialog: false, heard: ["Notion"], kept: [] },
+      kept: [{ sources: ["notion"], sourcesWanted: [], hr: null }],
+      started: ["notion"],
+      sentTo: [["https://sign-in.example.test/"]],
+    });
+  });
+
+  it("leaves nothing behind when an app picked under Something else isn't signed in to", async () => {
+    const kept = await shown(
+      { ...data, choices: { sources: [], sourcesWanted: [], hr: null } },
+      { live: true, offered: catalog }
+    );
+    await pressPlace("Something else");
+    const linear = [
+      ...document.querySelectorAll<HTMLElement>('[role="option"]'),
+    ].find((each) => each.textContent?.includes("Linear"));
     await act(async () => {
-      document.dispatchEvent(
-        new KeyboardEvent("keydown", { key: "Escape", bubbles: true })
-      );
+      linear?.click();
       await Promise.resolve();
     });
     await settled();
-    const closed = { dialog: dialogOpen(), heard: heardOf("Notion") };
-    await pressPlace("Notion");
-    expect({ opened, closed, again: dialogOpen(), kept }).toStrictEqual({
+    const opened = dialogOpen();
+    await pressEscape();
+    expect({
+      found: linear !== undefined,
+      opened,
+      closed: dialogOpen(),
+      heard: heardOf("Linear"),
+      kept,
+    }).toStrictEqual({
+      found: true,
       opened: true,
-      closed: { dialog: false, heard: ["Notion"] },
-      again: true,
-      kept: [{ sources: ["notion"], sourcesWanted: [], hr: null }],
+      closed: false,
+      heard: [],
+      kept: [],
     });
+  });
+
+  it("is neither pressed nor drawn chosen before connect answers", async () => {
+    const answer = Promise.withResolvers<boolean>();
+    const kept = await shown(
+      {
+        ...data,
+        choices: {
+          sources: ["confluence"],
+          sourcesWanted: ["Basecamp"],
+          hr: null,
+        },
+      },
+      { offered: catalog, answered: answer.promise }
+    );
+    const waiting = {
+      confluence: heardOf("Confluence"),
+      basecamp: heardOf("Basecamp"),
+    };
+    await pressPlace("Notion");
+    const pressedEarly = { dialog: dialogOpen(), kept: [...kept] };
+    await act(async () => {
+      answer.resolve(true);
+      await answer.promise;
+    });
+    await settled();
+    expect({
+      waiting,
+      pressedEarly,
+      answered: {
+        confluence: heardOf("Confluence"),
+        basecamp: heardOf("Basecamp"),
+      },
+    }).toStrictEqual({
+      waiting: { confluence: ["Confluence"], basecamp: ["Basecamp"] },
+      pressedEarly: { dialog: false, kept: [] },
+      answered: {
+        confluence: ["Confluence, noted"],
+        basecamp: ["Basecamp, requested"],
+      },
+    });
+  });
+
+  it("says a sign-in that came back unfinished didn't connect, and draws nothing connected", async () => {
+    const kept = await shown(
+      { ...data, choices: { sources: [], sourcesWanted: [], hr: null } },
+      { offered: catalog, at: "/?connectionError=connection.provider_refused" }
+    );
+    expect({
+      said: document.body.textContent?.includes("The app didn't connect"),
+      heard: heardOf("Notion"),
+      kept,
+    }).toStrictEqual({ said: true, heard: ["Notion"], kept: [] });
   });
 
   it("says it is connected once connect lists it, as an app asked for by name", async () => {
@@ -469,9 +614,13 @@ describe("a place Grasp connects here, on the sources step", () => {
         ...data,
         choices: { sources: ["notion"], sourcesWanted: ["Linear"], hr: null },
       },
-      [connectedFor("notion", "Notion"), connectedFor("linear", "Linear")],
-      false,
-      catalog
+      {
+        connected: [
+          connectedFor("notion", "Notion"),
+          connectedFor("linear", "Linear"),
+        ],
+        offered: catalog,
+      }
     );
     expect({
       notion: heardOf("Notion"),
@@ -492,9 +641,7 @@ describe("a place Grasp connects here, on the sources step", () => {
           hr: null,
         },
       },
-      [],
-      false,
-      catalog
+      { offered: catalog }
     );
     expect({
       notion: heardOf("Notion"),
