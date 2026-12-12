@@ -1,15 +1,17 @@
 import { useRef } from "react";
 
 import { leaveToSignIn, signInAddress } from "../../core.ts";
+import type { SignInStart } from "../../core.ts";
 import { useGone } from "../../use-gone.ts";
 
 /**
  * Where the sign-in page leaves for at a press, asked of core then
  * (`ask`), and the leaving itself once core has answered (`leave`).
  * Nothing leaves once the page has gone: a person who went Back meanwhile
- * stays where they went. A refused sign-in comes back to `errorTo`.
+ * stays where they went. A refused sign-in comes back to `errorTo`; after
+ * one, the IdP is asked for its account picker (`pickAccount`).
  */
-export const useLeave = (returnTo: string, errorTo = returnTo) => {
+export const useLeave = (start: SignInStart) => {
   const gone = useGone();
   const asked = useRef<{
     address: Promise<string | null>;
@@ -20,7 +22,7 @@ export const useLeave = (returnTo: string, errorTo = returnTo) => {
     asked.current = {
       address: (async () => {
         try {
-          return await signInAddress(provider, returnTo, errorTo);
+          return await signInAddress(provider, start);
         } catch {
           return null;
         }

@@ -1,5 +1,6 @@
 import { internalErrors } from "@grasp-os/shared/errors";
 import type { CoreApi } from "@grasp-os/shared/rpc";
+import { accountPickerPrompt } from "@grasp-os/shared/sign-in";
 import { t } from "@lingui/core/macro";
 import { newWebSocketRpcSession } from "capnweb";
 import type { RpcStub } from "capnweb";
@@ -258,6 +259,21 @@ export const retrying = async <T>(
 /** The signed-in person's API, as a connection hands it out. */
 export type Session = Awaited<ReturnType<RpcStub<CoreApi>["authenticate"]>>;
 
+/** Where a sign-in comes back to, and what it asks the IdP for. */
+export interface SignInStart {
+  /** A path of this site the IdP sends the person back to, signed in. */
+  returnTo?: string;
+  /** Where a refused sign-in comes back to, with `error=<code>`: `returnTo` unless told. */
+  errorTo?: string;
+  /**
+   * The IdP's account picker (`accountPickerPrompt`): for the attempt
+   * after a refused one, so the person can choose another account rather
+   * than be signed in again, at once, with the one the IdP's own session
+   * holds. A first sign-in asks for nothing.
+   */
+  pickAccount?: boolean;
+}
+
 /**
  * Asks core to start signing in with the IdP `providerId`: core answers
  * with the IdP's address, and the IdP sends the person back to `returnTo`
@@ -267,8 +283,7 @@ export type Session = Awaited<ReturnType<RpcStub<CoreApi>["authenticate"]>>;
  */
 export const signInAddress = async (
   providerId: string,
-  returnTo = "/",
-  errorTo = returnTo
+  { returnTo = "/", errorTo = returnTo, pickAccount = false }: SignInStart = {}
 ): Promise<string> => {
   const response = await fetch("/api/auth/sign-in/sso", {
     method: "POST",
@@ -277,6 +292,9 @@ export const signInAddress = async (
       providerId,
       callbackURL: returnTo,
       errorCallbackURL: errorTo,
+      ...(pickAccount
+        ? { additionalParams: { prompt: accountPickerPrompt } }
+        : {}),
     }),
   });
   const body: unknown = await response.json();

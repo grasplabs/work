@@ -257,6 +257,8 @@ const SignIn = ({
           </TopError>
           <SignInOptions
             error={undefined}
+            // The refusal shows above, in the interview's own words.
+            pickAccount={error !== undefined}
             fit
             // Whoever signs in here may not be who typed it: what anyone
             // typed in Grasp on this browser and didn't send goes.

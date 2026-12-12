@@ -15,6 +15,8 @@ const messages: Readonly<Record<SignInErrorCode, MessageDescriptor>> = {
   guest_not_allowed: msg`Guest accounts can't sign in here. Sign in with your work account.`,
   domain_not_allowed: msg`This account's email address isn't one of your company's. Sign in with your work account.`,
   email_unverified: msg`That account's email address isn't verified.`,
+  // A Microsoft account without a mailbox, mostly: Google always sends one.
+  email_missing: msg`This account has no email address, so Grasp can't sign you in with it. Ask your IT admin to add an email address to the account, or sign in with an account that has a mailbox.`,
   staff_access_off: msg`This organization doesn't let Grasp staff sign in right now.`,
   not_open_yet: msg`Grasp isn't open for everyone yet: your company's admins are still setting it up. If you were invited to an interview, open the link you were sent.`,
   "account not linked": msg`This email address already belongs to an account that signs in another way. Sign in that way, or ask an admin.`,

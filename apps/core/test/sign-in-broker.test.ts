@@ -45,7 +45,7 @@ import {
 // - An on-prem install calling a Grasp host: it never does.
 
 const idp = createIdp();
-const { routerSecrets, map, outbound, throughBroker, refusedAtIdp } =
+const { routerSecrets, map, outbound, atIdp, throughBroker, refusedAtIdp } =
   mockBroker(idp);
 
 const acme = hostedEnv("acme");
@@ -82,7 +82,7 @@ const offered = (coreEnv: Env): string[] => {
 const signInThroughBroker = async (
   providerId: string,
   claims: Claims,
-  at: { coreEnv: Env; origin: string } = acmeAt
+  at: { coreEnv: Env; origin: string; pickAccount?: boolean } = acmeAt
 ) => {
   const beforeStart = outbound.length;
   const started = await startSignIn(providerId, at);
@@ -316,6 +316,46 @@ describe("a Grasp-hosted organization, through the sign-in broker", () => {
       location: response.headers.get("location"),
       session: sessionOf(response),
     }).toStrictEqual({ location: "/?error=access_denied", session: undefined });
+  });
+
+  it.each([
+    ["Entra", "microsoft", () => entraPerson(acmeTenant)],
+    ["Google", "google", () => googlePerson()],
+  ])(
+    "has the broker ask %s for its account picker on the sign-in after a refused one alone",
+    async (_case, providerId, person) => {
+      const first = await signInThroughBroker(providerId, person());
+      const again = await signInThroughBroker(providerId, person(), {
+        ...acmeAt,
+        pickAccount: true,
+      });
+
+      expect({
+        atBroker: [first, again].map(({ started }) =>
+          started.authorizationUrl.searchParams.getAll("prompt")
+        ),
+        atIdp: atIdp.map((asked) => asked.searchParams.getAll("prompt")),
+        signedIn: [first.session, again.session].map(
+          (session) => session !== undefined
+        ),
+      }).toStrictEqual({
+        atBroker: [[], ["select_account"]],
+        atIdp: [[], ["select_account"]],
+        signedIn: [true, true],
+      });
+    }
+  );
+
+  it("tells someone whose Microsoft account has no email address so, through the broker, with nobody signed in", async () => {
+    const { response, session } = await signInThroughBroker(
+      "microsoft",
+      entraPerson(acmeTenant, "acme.test", { email: undefined })
+    );
+
+    expect({ error: errorOf(response), session }).toStrictEqual({
+      error: "email_missing",
+      session: undefined,
+    });
   });
 
   it("offers nothing without its router secret, where an on-prem install offers each provider it has an app of its own and its secret for", () => {

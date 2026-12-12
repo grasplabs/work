@@ -144,15 +144,16 @@ const coreOn = (
   return { core, asked };
 };
 
-/** The page opened at `/interviews` on `core`, until `ready` says so. */
+/** The page opened at `at` (`/interviews`) on `core`, until `ready` says so. */
 const opened = async (
   core: CoreConnection,
   ready: () => boolean,
-  what: string
+  what: string,
+  at = interviewPagePath
 ): Promise<void> => {
   const router = createRouter({
     routeTree: rootRoute.addChildren([interviewsRoute]),
-    history: createMemoryHistory({ initialEntries: [interviewPagePath] }),
+    history: createMemoryHistory({ initialEntries: [at] }),
     context: { core },
   });
   const host = document.createElement("div");
@@ -179,12 +180,13 @@ const opened = async (
   );
 };
 
-/** Signed out, until the page asks to sign in. */
-const openedSignedOut = async (): Promise<void> => {
+/** Signed out, at `at`, until the page asks to sign in. */
+const openedSignedOut = async (at?: string): Promise<void> => {
   await opened(
     coreOn(false, signInFirst).core,
     () => button("Sign in with Microsoft") !== undefined,
-    "the sign-in"
+    "the sign-in",
+    at
   );
 };
 
@@ -197,7 +199,10 @@ const unmounted = (): void => {
   document.body.replaceChildren();
 };
 
-const startSchema = z.looseObject({ callbackURL: z.string() });
+const startSchema = z.looseObject({
+  callbackURL: z.string(),
+  additionalParams: z.unknown().optional(),
+});
 
 describe("the interviews' page", () => {
   beforeEach(() => {
@@ -249,10 +254,29 @@ describe("the interviews' page", () => {
     expect({
       offered,
       backTo: started.map((body) => startSchema.parse(body).callbackURL),
+      askedOfIdp: started.map(
+        (body) => startSchema.parse(body).additionalParams
+      ),
     }).toStrictEqual({
       offered: { company: true, staff: false },
       backTo: [interviewPagePath],
+      askedOfIdp: [undefined],
     });
+  });
+
+  it("asks the IdP for its account picker on the sign-in after a refused one", async () => {
+    await openedSignedOut(`${interviewPagePath}?error=guest_not_allowed`);
+    await act(async () => {
+      button("Sign in with Microsoft")?.click();
+      await Promise.resolve();
+    });
+    await vi.waitFor(() => {
+      expect(left).toStrictEqual(["https://idp.test/authorize"]);
+    });
+
+    expect(
+      started.map((body) => startSchema.parse(body).additionalParams)
+    ).toStrictEqual([{ prompt: "select_account" }]);
   });
 
   it("forgets nothing anyone typed when its sign-in is only shown, and the page opened again", async () => {

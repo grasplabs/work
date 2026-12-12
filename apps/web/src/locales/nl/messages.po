@@ -19407,6 +19407,10 @@ msgstr "Denkt veel langer na. Voor moeilijke problemen."
 msgid "This account can't read your company directory, so nothing changed. Connect it again with an admin account."
 msgstr "Dit account kan de directory van je bedrijf niet lezen, dus er is niets gewijzigd. Koppel het opnieuw met een beheerdersaccount."
 
+#: src/sign-in-errors.ts
+msgid "This account has no email address, so Grasp can't sign you in with it. Ask your IT admin to add an email address to the account, or sign in with an account that has a mailbox."
+msgstr "Dit account heeft geen e-mailadres, dus Grasp kan je er niet mee aanmelden. Vraag je IT-beheerder om een e-mailadres aan het account toe te voegen, of meld je aan met een account dat een mailbox heeft."
+
 #: src/error-words.ts
 msgid "This account isn't from your company. Connect your work account."
 msgstr "Dit account is niet van je bedrijf. Koppel je werkaccount."

@@ -144,12 +144,15 @@ const WaysIn = ({
   const [tries, setTries] = useState(0);
   const [failed, setFailed] = useState(false);
   // A refused staff sign-in comes back to staff's own page, not the company's.
-  const { ask, leave } = useLeave(
+  const { ask, leave } = useLeave({
     returnTo,
-    staff
+    errorTo: staff
       ? `${signInPath}?by=staff&returnTo=${encodeURIComponent(returnTo)}`
-      : returnTo
-  );
+      : returnTo,
+    // The page shows why the last sign-in was refused: this one lets the
+    // person choose another account at the IdP.
+    pickAccount: error !== undefined,
+  });
   const notice = ((): SignInNotice | undefined => {
     if (!connected) {
       return {

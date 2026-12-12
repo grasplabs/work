@@ -47,11 +47,33 @@ const identityProviderSignInErrors = [
   "discovery_failed",
 ] as const;
 
+/**
+ * Core's own code for a verified ID token that carries no email address,
+ * such as a Microsoft account with no mailbox. Better Auth's SSO plugin
+ * refuses that token before core's checks run, as `invalid_provider`, the
+ * code it also sends for a provider it can't use; core's callback tells
+ * the two apart (core's auth/routes.ts).
+ */
+export const emailMissing = "email_missing";
+
 /** Every code a failed sign-in comes back with. */
 export type SignInErrorCode =
   | SignInRefusal
+  | typeof emailMissing
   | (typeof betterAuthSignInErrors)[number]
   | (typeof identityProviderSignInErrors)[number];
+
+/**
+ * The one thing a sign-in may ask the identity provider for beyond the
+ * sign-in itself: its account picker (OpenID Connect's
+ * `prompt=select_account`, which Entra and Google both honour). The
+ * sign-in page asks for it on the attempt after a refused one, so the
+ * person can choose another account rather than be signed in again, at
+ * once, with the one the IdP's own session holds and Grasp refused. Core
+ * passes on no other `prompt`, and the router's sign-in broker no other
+ * value: never `none`, which would sign in without the IdP's page.
+ */
+export const accountPickerPrompt = "select_account";
 
 /**
  * The browser and system a session signed in from, as its user agent

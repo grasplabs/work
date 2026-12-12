@@ -33,17 +33,21 @@ const logos = new Map([
  * A button for each way to sign in here, the first the page's one action,
  * and why the last sign-in was refused, if it was. The IdP sends the
  * person back to `returnTo`; `onLeave` is called the moment the page
- * leaves for it.
+ * leaves for it. After a refused sign-in the IdP is asked for its account
+ * picker, so the person can choose another account.
  */
 export const SignInOptions = ({
   options,
   error,
+  pickAccount,
   returnTo,
   fit = false,
   onLeave,
 }: {
   options: SignInOption[];
   error: string | undefined;
+  /** The last sign-in was refused, whether this shows why or the page does: `error` is set unless told. */
+  pickAccount?: boolean;
   returnTo?: string;
   /** The buttons at their own width, in the middle, as a calm screen has its one button. */
   fit?: boolean;
@@ -51,6 +55,7 @@ export const SignInOptions = ({
 }) => {
   const { t } = useLingui();
   const gone = useGone();
+  const afterRefusal = pickAccount ?? error !== undefined;
   return (
     <div {...stylex.props(styles.options, fit && styles.fit)}>
       <ErrorText>
@@ -63,7 +68,10 @@ export const SignInOptions = ({
           // the person has moved on from this page.
           onClick={async () => {
             const left = gone();
-            const address = await signInAddress(providerId, returnTo);
+            const address = await signInAddress(providerId, {
+              returnTo,
+              pickAccount: afterRefusal,
+            });
             if (!left.aborted) {
               onLeave?.();
               leaveToSignIn(address);

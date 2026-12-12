@@ -12,6 +12,7 @@ import { clientDomain } from "@grasp-os/shared/names";
 import type { Stage } from "@grasp-os/shared/names";
 import { oauthRelayOrigin } from "@grasp-os/shared/oauth-relay";
 import { newClientIdSchema } from "@grasp-os/shared/router";
+import { accountPickerPrompt } from "@grasp-os/shared/sign-in";
 import {
   brokerAuthorizationEndpoint,
   brokerCallbackUri,
@@ -52,6 +53,12 @@ import { routeCache } from "./route-cache.ts";
 // - Forged identities: ID tokens are signed with the router's own key
 //   (`RELAY_SIGNING_KEY`), carry only the claims the IdP verified, and
 //   name the IdP, and for Entra the tenant, in their issuer.
+// - A client's authorization request as a way to change the broker's own
+//   at the IdP: only its state and login hint pass through, as printable
+//   text, and its `prompt` only as the IdP's account picker
+//   (`accountPickerPrompt`), which the deployment's sign-in page asks for
+//   after a refused sign-in. Any other prompt, `none` above all, which
+//   would sign in without the IdP's page, starts nothing.
 // - Leaks: codes and flows are encrypted, so no claim rides a URL in the
 //   clear; nothing of a code, a claim or a secret is logged.
 //
@@ -411,6 +418,20 @@ const passedOf = (
     : undefined;
 };
 
+/**
+ * The `prompt` a client passes on to the IdP: null when it sends none,
+ * undefined when it sends anything but the account picker, once.
+ */
+const promptOf = (params: URLSearchParams): string | null | undefined => {
+  const values = params.getAll("prompt");
+  if (values.length === 0) {
+    return null;
+  }
+  return values.length === 1 && values[0] === accountPickerPrompt
+    ? accountPickerPrompt
+    : undefined;
+};
+
 /** The provider id of `redirectUri` when it is client `label`'s own SSO callback. */
 const providerOfRedirect = (
   stage: Stage,
@@ -431,8 +452,10 @@ const providerOfRedirect = (
  * Starts a sign-in for client `client_id` through `upstream`: checks the
  * client is in the map and `redirect_uri` is its own callback, seals the
  * flow in a cookie, and sends the browser to the IdP with the broker's
- * own state, PKCE challenge and nonce. A request it refuses gets a plain
- * page and goes nowhere: only a checked redirect URI is ever sent to.
+ * own state, PKCE challenge and nonce, and the client's login hint and
+ * account picker (`promptOf`) if it asked for them. A request it refuses
+ * gets a plain page and goes nowhere: only a checked redirect URI is ever
+ * sent to.
  */
 const authorize = async (
   broker: SignInBroker,
@@ -460,6 +483,7 @@ const authorize = async (
   }
   const state = passedOf(params, "state");
   const loginHint = passedOf(params, "login_hint");
+  const prompt = promptOf(params);
   const challenge = oneOf(params, "code_challenge");
   if (
     providerOfRedirect(broker.stage, label, redirectUri) === undefined ||
@@ -470,6 +494,7 @@ const authorize = async (
     !challengePattern.test(challenge) ||
     typeof state !== "string" ||
     loginHint === undefined ||
+    prompt === undefined ||
     // OpenID Connect has a nonce a client sends come back in its ID
     // token; the deployments' client sends none, so one is refused rather
     // than dropped.
@@ -511,6 +536,7 @@ const authorize = async (
     code_challenge: await oauth.calculatePKCECodeChallenge(verifier),
     code_challenge_method: "S256",
     ...(loginHint === null ? {} : { login_hint: loginHint }),
+    ...(prompt === null ? {} : { prompt }),
   })) {
     target.searchParams.set(name, value);
   }

@@ -19407,6 +19407,10 @@ msgstr "Thinks much longer. For hard problems."
 msgid "This account can't read your company directory, so nothing changed. Connect it again with an admin account."
 msgstr "This account can't read your company directory, so nothing changed. Connect it again with an admin account."
 
+#: src/sign-in-errors.ts
+msgid "This account has no email address, so Grasp can't sign you in with it. Ask your IT admin to add an email address to the account, or sign in with an account that has a mailbox."
+msgstr "This account has no email address, so Grasp can't sign you in with it. Ask your IT admin to add an email address to the account, or sign in with an account that has a mailbox."
+
 #: src/error-words.ts
 msgid "This account isn't from your company. Connect your work account."
 msgstr "This account isn't from your company. Connect your work account."

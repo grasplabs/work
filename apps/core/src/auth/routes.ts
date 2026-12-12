@@ -1,4 +1,5 @@
 import { requestErrors } from "@grasp-os/shared/errors";
+import { emailMissing } from "@grasp-os/shared/sign-in";
 import { z } from "zod";
 
 import { errorResponse } from "../errors.ts";
@@ -90,12 +91,32 @@ const codeRefusal = async (response: Response): Promise<Response> => {
 };
 
 /**
- * The callback's redirect without `error_description`: the IdP's, the
- * broker's or Better Auth's own words for a refusal, which would stay in
- * the address bar and the history. The sign-in page shows a fixed message
- * for the `error` code alone (apps/web sign-in-errors.ts).
+ * Better Auth's SSO plugin's own refusal of a verified ID token with no
+ * email address: `invalid_provider`, the code it also sends for a
+ * provider it can't use, told apart only by its description. Core's
+ * providers name no UserInfo endpoint and the plugin refuses a token
+ * without a subject before (`id_token_subject_missing`), so it means the
+ * email alone here.
  */
-const withoutDescription = (response: Response, origin: string): Response => {
+const noEmail = { error: "invalid_provider", description: "missing_user_info" };
+
+/**
+ * The callback's redirect as the sign-in page reads it: without
+ * `error_description`, the IdP's, the broker's or Better Auth's own words
+ * for a refusal, which would stay in the address bar and the history; the
+ * page shows a fixed message for the `error` code alone (apps/web
+ * sign-in-errors.ts). A token with no email address comes back as core's
+ * own `email_missing` (`noEmail`), so the person is told what to do about
+ * it. Only for the plugin's own refusal: when the IdP itself sent an
+ * `error` (`returned`), the code is its, passed on as it is. The code is
+ * decided from the person's own token, before any account is looked up,
+ * and says only what that token lacked, nothing of who has an account.
+ */
+const callbackAnswer = (
+  response: Response,
+  returned: URL,
+  origin: string
+): Response => {
   const location = response.headers.get("location");
   if (location === null) {
     return response;
@@ -103,6 +124,13 @@ const withoutDescription = (response: Response, origin: string): Response => {
   const target = new URL(location, origin);
   if (!target.searchParams.has("error_description")) {
     return response;
+  }
+  if (
+    !returned.searchParams.has("error") &&
+    target.searchParams.get("error") === noEmail.error &&
+    target.searchParams.get("error_description") === noEmail.description
+  ) {
+    target.searchParams.set("error", emailMissing);
   }
   target.searchParams.delete("error_description");
   const cleaned = new Response(response.body, response);
@@ -152,7 +180,11 @@ export const handleAuthRequest = async (
     return await codeRefusal(await auth.handler(request));
   }
   if (callbackPath.test(path)) {
-    return withoutDescription(await auth.handler(request), config.origin);
+    return callbackAnswer(
+      await auth.handler(request),
+      new URL(request.url),
+      config.origin
+    );
   }
   return await auth.handler(request);
 };
