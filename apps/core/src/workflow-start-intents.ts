@@ -360,13 +360,15 @@ const reconcileStart = async (
         JSON.stringify(["workflow.start_intent", app, principal, key])
       )
     );
-    // A lost audit acknowledgement can leave the event in either store.
-    // Never reconstruct an event already logged with a different time.
-    const pending = await db.get<{ kept: number }>(
-      sql`SELECT ${storedEvent(id)} AS kept`
-    );
-    if (pending.kept === 1 || (await auditLog(env).hasEvent(id))) {
-      return false;
+    // A previous audit write always leaves its outcome on the lease first.
+    // Only a repair has to look for an event whose reply was lost.
+    if (entry.pendingRefusal !== undefined) {
+      const pending = await db.get<{ kept: number }>(
+        sql`SELECT ${storedEvent(id)} AS kept`
+      );
+      if (pending.kept === 1 || (await auditLog(env).hasEvent(id))) {
+        return false;
+      }
     }
     const event = createAuditEvent(disposition, "core");
     requireLive(entry.signal);
@@ -399,7 +401,6 @@ export const dispatchStartIntent = async (
   env: Env,
   entry: OutboxEntry
 ): Promise<"delivered" | { undeliverable: string }> => {
-  entry.reconcileOnTimeout?.();
   const read =
     entry.intent.kind === "workflow.start"
       ? workflowStartIntentSchema.safeParse(entry.intent.data)
@@ -417,6 +418,7 @@ export const dispatchStartIntent = async (
     );
     return undeliverable("outbox.unreadable");
   }
+  entry.reconcileOnTimeout?.();
   const { appVersion, principal, alias, input, agent } = read.data;
   const authority: Authority = {
     subject: { type: "app", appId: app.data },

@@ -2482,14 +2482,23 @@ describe("what a start rechecks, and records", () => {
     const fx = await fixture();
     const repair = entryOf(fx, fx.bob, { attempts: defaultMaxAttempts });
     const { db, lost } = losingDb(/insert into "audit_outbox"/iu);
+    let pendingRefusal: string | undefined;
     await expect(
-      dispatchStartIntent({ ...env, DB: db }, repair)
+      dispatchStartIntent(
+        { ...env, DB: db },
+        {
+          ...repair,
+          rememberRefusal: (code) => {
+            pendingRefusal = code;
+          },
+        }
+      )
     ).rejects.toBeInstanceOf(UnconfirmedDeliveryError);
     expect(lost()).toBe(1);
     const before = await allEvents();
-    await expect(dispatchStartIntent(env, repair)).resolves.toStrictEqual({
-      undeliverable: "outbox.attempts_exhausted",
-    });
+    await expect(
+      dispatchStartIntent(env, { ...repair, pendingRefusal })
+    ).resolves.toStrictEqual({ undeliverable: "outbox.attempts_exhausted" });
     const after = await allEvents();
     const relevant = (events: typeof before) =>
       events.filter(
@@ -2505,7 +2514,11 @@ describe("what a start rechecks, and records", () => {
 
   it("records an unreadable intent, and one whose last attempt fails, as it gives them up", async () => {
     const fx = await fixture(true);
+    let reconcile = false;
     const unreadable = await dispatched(env, {
+      reconcileOnTimeout: () => {
+        reconcile = true;
+      },
       id: `${unique()}:1:0`,
       intent: { kind: "workflow.start", data: { app: fx.app } },
       attempts: 0,
@@ -2529,6 +2542,7 @@ describe("what a start rechecks, and records", () => {
     );
     expect({
       unreadable,
+      reconcile,
       unreadableAudited: unreadableEvents.some(
         (event) => event.action === "workflow.start_intent.unreadable"
       ),
@@ -2537,6 +2551,7 @@ describe("what a start rechecks, and records", () => {
       abandoned,
     }).toStrictEqual({
       unreadable: { undeliverable: "outbox.unreadable" },
+      reconcile: false,
       unreadableAudited: true,
       early: "workflow.run_limit",
       last: { undeliverable: "outbox.attempts_exhausted" },
