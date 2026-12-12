@@ -92,25 +92,27 @@ export const CardFailure = ({
 }: {
   reason: string;
   busy: boolean;
-  onRetry: () => void;
+  onRetry: (() => void) | undefined;
 }) => {
   const { t } = useLingui();
   return (
     <div {...stylex.props(cardStyles.body)}>
       <Alert live="assertive" variant="destructive">
         <AlertDescription>{reason}</AlertDescription>
-        <AlertAction>
-          <Button
-            disabled={busy}
-            onClick={() => {
-              onRetry();
-            }}
-            size="sm"
-            variant="outline"
-          >
-            {t`Retry`}
-          </Button>
-        </AlertAction>
+        {onRetry === undefined ? null : (
+          <AlertAction>
+            <Button
+              disabled={busy}
+              onClick={() => {
+                onRetry();
+              }}
+              size="sm"
+              variant="outline"
+            >
+              {t`Retry`}
+            </Button>
+          </AlertAction>
+        )}
       </Alert>
     </div>
   );

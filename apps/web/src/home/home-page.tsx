@@ -105,7 +105,8 @@ export const HomePage = ({
   const onBack = async (item: HomeItem) => {
     setDeparted((was) => was.filter((left) => left.item.id !== item.id));
     await readAgain();
-    setSaid(t`Back on Home: ${item.title}`);
+    const { title } = item;
+    setSaid(t`Back on Home: ${title}`);
   };
   // A row picked: its card comes into view, with a ring for a moment.
   useEffect(() => {
@@ -132,6 +133,7 @@ export const HomePage = ({
                 arriving={arriving}
                 name={name}
                 open={countOpenHomeItems(read.feed)}
+                complete={notLoaded.length === 0}
               />
               {reportReady ? report : null}
               {rows.length === 0 ? null : (
@@ -154,9 +156,10 @@ export const HomePage = ({
                   <AlertDescription>{notLoaded.join(" ")}</AlertDescription>
                 </Alert>
               )}
-              {cards.length === 0 ? (
+              {cards.length === 0 && notLoaded.length === 0 ? (
                 <HomeEmpty />
-              ) : (
+              ) : null}
+              {cards.length > 0 && (
                 <ul
                   aria-label={t`Cards`}
                   ref={stream}

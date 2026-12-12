@@ -23989,167 +23989,38 @@ msgstr "Ajuster à la taille"
 msgid "Zurich"
 msgstr "Zurich"
 
-#: src/brain/brain-atlas.ts
-msgid "{conversations, plural, one {# conversation} other {# conversations}}"
-msgstr "{conversations, plural, one {# conversation} other {# conversations}}"
-
-#: src/brain/brain.ts
-msgid "{count, plural, one {# employee interviewed} other {# employees interviewed}}"
-msgstr "{count, plural, one {# employé interrogé} other {# employés interrogés}}"
-
-#: src/brain/activity-page.tsx
-msgid "{count, plural, one {# interview in week {week}} other {# interviews in week {week}}}"
-msgstr "{count, plural, one {# entretien en semaine {week}} other {# entretiens en semaine {week}}}"
-
-#: src/brain/thinking/use-thinking.ts
-msgid "{count, plural, one {Adding up the hours of # workflow} other {Adding up the hours of # workflows}}"
-msgstr "{count, plural, one {Addition des heures de # workflow} other {Addition des heures de # workflows}}"
-
 #: src/home/home-held-write-body.tsx
 msgid "{count, plural, one {It attaches one file: {attached}.} other {It attaches # files: {attached}.}}"
 msgstr "{count, plural, one {Il joint un fichier : {attached}.} other {Il joint # fichiers : {attached}.}}"
-
-#: src/brain/thinking/use-thinking.ts
-msgid "{count, plural, one {Reading # workflow} other {Reading # workflows}}"
-msgstr "{count, plural, one {Lecture de # workflow} other {Lecture de # workflows}}"
 
 #: src/workflows/figures.tsx
 msgid "{days, plural, one {runs started today} other {runs started in the last # days}}"
 msgstr "{days, plural, one {exécutions lancées aujourd’hui} other {exécutions lancées ces # derniers jours}}"
 
-#: src/brain/brain-atlas.ts
-msgid "{documents, plural, one {# document} other {# documents}}"
-msgstr "{documents, plural, one {# document} other {# documents}}"
-
 #: src/workflows/workflow-rows.tsx
 msgid "{failed, plural, one {# failed} other {# failed}}"
 msgstr "{failed, plural, one {# échouée} other {# échouées}}"
-
-#: src/brain/brain.ts
-msgid "{gaps, plural, one {# gap} other {# gaps}}"
-msgstr "{gaps, plural, one {# lacune} other {# lacunes}}"
-
-#: src/brain/brain-atlas.ts
-msgid "{goals, plural, one {# goal} other {# goals}}"
-msgstr "{goals, plural, one {# objectif} other {# objectifs}}"
 
 #: src/routes/_shell.workflows.runs.tsx
 msgctxt "filter: \"Place is All\""
 msgid "{label} is"
 msgstr "{label} :"
 
-#: src/brain/brain-atlas.ts
-msgid "{name} is invited but not interviewed yet."
-msgstr "{name} est invitée, mais pas encore interviewée."
-
-#: src/brain/brain-atlas.ts
-msgid "{name} is named, but not seen in use yet."
-msgstr "{name} est cité, mais pas encore vu en usage."
-
 #: src/home/home-item-text.ts
 msgid "{name} waits for your answer"
 msgstr "{name} attend votre réponse"
-
-#: src/brain/region-marks.tsx
-msgid "{open, plural, one {# open question} other {# open questions}}"
-msgstr "{open, plural, one {# question ouverte} other {# questions ouvertes}}"
 
 #: src/home/home-greeting.tsx
 msgid "{open, plural, one {One thing is waiting for you.} other {# things are waiting for you.}}"
 msgstr "{open, plural, one {Une chose vous attend.} other {# choses vous attendent.}}"
 
-#: src/brain/brain-section.tsx
-msgid "{open} still open"
-msgstr "{open} encore ouvertes"
-
-#: src/brain/activity-page.tsx
-msgid "{owner}: “{answer}”"
-msgstr "{owner} : « {answer} »"
-
-#: src/brain/activity-page.tsx
-msgid "{people, plural, one {{team}: # person} other {{team}: # people}}"
-msgstr "{people, plural, one {{team} : # personne} other {{team} : # personnes}}"
-
-#: src/brain/brain-atlas.ts
-msgid "{teams, plural, one {# team} other {# teams}}"
-msgstr "{teams, plural, one {# équipe} other {# équipes}}"
-
-#: src/brain/brain.ts
-msgid "{teams, plural, one {# team} other {# teams}}, {statements, plural, one {# statement} other {# statements}}, {candidates, plural, one {# workflow} other {# workflows}}"
-msgstr "{teams, plural, one {# équipe} other {# équipes}}, {statements, plural, one {# propos} other {# propos}}, {candidates, plural, one {# workflow} other {# workflows}}"
-
-#: src/brain/brain-atlas.ts
-msgid "{uninterviewed} of {total} not interviewed yet"
-msgstr "{uninterviewed} sur {total} pas encore interviewées"
-
-#: src/brain/brain-atlas.ts
-msgid "{unnamed} of {total} seen in use, never named"
-msgstr "{unnamed} sur {total} vues en usage, jamais citées"
-
-#: src/brain/brain-atlas.ts
-msgid "{unseen} of {total} named, not seen in use"
-msgstr "{unseen} sur {total} citées, pas vues en usage"
-
 #: src/workflows/workflow-rows.tsx
 msgid "{waiting, plural, one {# waiting for a decision} other {# waiting for a decision}}"
 msgstr "{waiting, plural, one {# en attente d'une décision} other {# en attente d'une décision}}"
 
-#: src/brain/brain-atlas.ts
-msgid "{work, plural, one {# piece of work} other {# pieces of work}}"
-msgstr "{work, plural, one {# travail} other {# travaux}}"
-
-#: src/brain/activity-page.tsx
-#: src/brain/brain-pending.tsx
-#: src/brain/brain-section.tsx
-#: src/routes/_shell.brain.tsx
-msgctxt "the brain's log"
-msgid "Activity"
-msgstr "Activité"
-
 #: src/routes/_shell.workflows.runs.tsx
 msgid "All"
 msgstr "Tout"
-
-#: src/error-words.ts
-msgid "An admin hasn't approved this version of the App to use its data yet."
-msgstr "Un administrateur n’a pas encore autorisé cette version de l’application à utiliser ses données."
-
-#: src/pages/frame-failure.tsx
-msgid "An admin turned off this version of the App, so the page was stopped. Someone who builds it can publish another version from History."
-msgstr "Un administrateur a désactivé cette version de l’application : la page a donc été arrêtée. Une personne qui la crée peut publier une autre version depuis Historique."
-
-#: src/error-words.ts
-msgid "An admin turned off this version of the App."
-msgstr "Un administrateur a désactivé cette version de l’application."
-
-#: src/pages/frame-failure.tsx
-msgid "An admin turned off this version of the App. Someone who builds it can publish another version from History."
-msgstr "Un administrateur a désactivé cette version de l’application. Une personne qui la crée peut publier une autre version depuis Historique."
-
-#: src/error-words.ts
-msgid "An admin turned off this version of the App. Someone who builds it can publish another version."
-msgstr "Un administrateur a désactivé cette version de l’application. Une personne qui la crée peut publier une autre version."
-
-#: src/brain/activity-page.tsx
-msgid "Answered: {title}"
-msgstr "Répondu : {title}"
-
-#: src/inbox/request-details.tsx
-msgid "as {binding}"
-msgstr "en tant que {binding}"
-
-#: src/brain/activity-page.tsx
-msgctxt "a question of the brain"
-msgid "Ask"
-msgstr "Demander"
-
-#: src/brain/activity-page.tsx
-msgid "Asked: {title}"
-msgstr "Demandé : {title}"
-
-#: src/brain/activity-page.tsx
-msgid "Asking failed: {reason}"
-msgstr "Impossible de poser la question : {reason}"
 
 #: src/home/home-list-foot.tsx
 msgid "Back at {back}"
@@ -24177,17 +24048,9 @@ msgstr "Faire revenir"
 msgid "Bring back: {title}"
 msgstr "Faire revenir : {title}"
 
-#: src/apps/app-access-requests.tsx
-msgid "Capital letters, digits and underscores, starting with a letter, such as CRM."
-msgstr "Majuscules, chiffres et tirets bas, en commençant par une lettre, par exemple CRM."
-
 #: src/home/home-page.tsx
 msgid "Cards"
 msgstr "Cartes"
-
-#: src/brain/activity-page.tsx
-msgid "Closed without an answer"
-msgstr "Fermée sans réponse"
 
 #: src/home/home-greeting.tsx
 msgid "Come back later, or I'll let you know as soon as something needs you."
@@ -24215,25 +24078,9 @@ msgstr "Ignorer : {title}"
 msgid "Dismissed: {title}"
 msgstr "Ignoré : {title}"
 
-#: src/brain/activity-page.tsx
-msgid "Earlier"
-msgstr "Plus tôt"
-
 #: src/home/home-list-foot.tsx
 msgid "For later"
 msgstr "Pour plus tard"
-
-#: src/brain/brain.ts
-msgid "Gap"
-msgstr "Lacune"
-
-#: src/brain/brain.ts
-msgid "Gap noticed: {question}"
-msgstr "Lacune repérée : {question}"
-
-#: src/brain/brain.ts
-msgid "Gaps"
-msgstr "Lacunes"
 
 #: src/home/home-greeting.tsx
 msgctxt "the day's greeting, before the name"
@@ -24250,22 +24097,6 @@ msgctxt "the day's greeting, before the name"
 msgid "Good morning"
 msgstr "Bonjour"
 
-#: src/interview/api.ts
-msgid "Grasp couldn't do this just now. Try again in a moment."
-msgstr "Grasp n’a pas pu faire cela pour le moment. Réessayez dans un instant."
-
-#: src/apps/draft-changes.tsx
-msgid "Grasp itself"
-msgstr "Grasp lui-même"
-
-#: src/error-words.ts
-msgid "Grasp sends no email here, so it can't remind you. This link stays open: come back when it suits you."
-msgstr "Grasp n’envoie pas d’e-mail ici et ne peut donc pas vous envoyer de rappel. Ce lien reste ouvert : revenez quand cela vous convient."
-
-#: src/interview/words.ts
-msgid "How you do the work is shared in your company as how your team works, never as what you said. What you think of it is only counted anonymously: it shows once five or more people across the company say the same, never with your name or your team."
-msgstr "La façon dont vous faites le travail est partagée dans votre entreprise comme la façon dont votre équipe travaille, jamais comme ce que vous avez dit. Ce que vous en pensez compte seulement de façon anonyme : cela n’apparaît que lorsque cinq personnes ou plus dans toute l’entreprise disent la même chose, jamais avec votre nom ni votre équipe."
-
 #: src/home/home-later-menu.tsx
 msgid "In 1 hour"
 msgstr "Dans 1 heure"
@@ -24279,10 +24110,6 @@ msgctxt "a workflow's"
 msgid "Last run"
 msgstr "Dernière exécution"
 
-#: src/brain/activity-page.tsx
-msgid "Last week"
-msgstr "La semaine dernière"
-
 #: src/home/home-later-menu.tsx
 msgctxt "puts a card on Home off until later"
 msgid "Later"
@@ -24292,10 +24119,6 @@ msgstr "Plus tard"
 msgctxt "how many cards on Home are put off until later"
 msgid "Later ({count})"
 msgstr "Plus tard ({count})"
-
-#: src/workflows/workflow-diagram.tsx
-msgid "Leaves this list"
-msgstr "Quitte cette liste"
 
 #: src/workflows/workflow-rows.tsx
 msgctxt "how a workflow stands"
@@ -24332,17 +24155,9 @@ msgstr "Aucun compte indiqué"
 msgid "No runs match these filters."
 msgstr "Aucune exécution ne correspond à ces filtres."
 
-#: src/brain/brain-atlas.ts
-msgid "Nobody is named yet to approve a new tool."
-msgstr "Personne n’est encore désigné pour approuver un nouvel outil."
-
 #: src/apps/resource-bindings.tsx
 msgid "None of the App's permissions on a connection serves {contract} with every action it declares. Grant one first."
 msgstr "Aucune des autorisations de l’application sur une connexion ne sert {contract} avec toutes les actions qu’elle déclare. Accordez-en une d’abord."
-
-#: src/brain/brain-atlas.ts
-msgid "Not confirmed by the board yet"
-msgstr "Pas encore confirmée par la direction"
 
 #: src/apps/resource-bindings.tsx
 msgid "Not every choice could be checked, and none of those checked can serve it. Reload the page to check again."
@@ -24371,33 +24186,17 @@ msgctxt "how a workflow stands: it runs"
 msgid "On"
 msgstr "Actif"
 
-#: src/brain/brain-activity.tsx
-msgid "Pages it changed"
-msgstr "Pages modifiées"
-
 #: src/inbox/read-waiting.ts
 msgid "Part of Home couldn't be loaded, so some items may be missing. Reload the page to try again."
 msgstr "Une partie de l’accueil n’a pas pu être chargée, certains éléments peuvent donc manquer. Rechargez la page pour réessayer."
 
 #: src/apps/resource-bindings.tsx
-msgid "Permission for the platform's statistics"
-msgstr "Autorisation pour les statistiques de la plateforme"
-
-#: src/apps/resource-bindings.tsx
 msgid "Permission to read the Brain"
 msgstr "Autorisation de lire le Cerveau"
-
-#: src/activity/pending.tsx
-msgid "Platform statistics. This App can read run and signal counts for every App, and may show them to anyone who uses it"
-msgstr "Statistiques de la plateforme. Cette application peut lire le nombre d’exécutions et de signaux de chaque application, et les montrer à quiconque l’utilise"
 
 #: src/workflows/figures.tsx
 msgid "ran without asking anyone"
 msgstr "se sont déroulées sans rien demander à personne"
-
-#: src/activity/audit-words.ts
-msgid "Read an App's statistics"
-msgstr "A lu les statistiques d’une application"
 
 #: src/apps/resource-bindings.tsx
 msgid "Replace the binding of {alias}"
@@ -24416,10 +24215,6 @@ msgstr "Réessayer"
 msgid "Running"
 msgstr "En production"
 
-#: src/brain/activity-page.tsx
-msgid "Sent to the {owner} on {day}"
-msgstr "Envoyée à {owner} le {day}"
-
 #: src/workflows/runs.tsx
 msgid "Showing the first {runsPageSize} runs of more."
 msgstr "Affichage des {runsPageSize} premières exécutions sur davantage."
@@ -24432,10 +24227,6 @@ msgstr "Le report doit être compris entre une minute et trente jours à partir 
 msgid "Snoozed until {when}: {title}"
 msgstr "Reporté jusqu’au {when} : {title}"
 
-#: src/routes/interview.tsx
-msgid "That account can't open this interview. Sign in with the work account your link was sent to."
-msgstr "Ce compte ne peut pas ouvrir cet entretien. Connectez-vous avec le compte professionnel auquel votre lien a été envoyé."
-
 #: src/error-words.ts
 msgid "That isn't an item of what waits."
 msgstr "Ce n’est pas un élément de ce qui vous attend."
@@ -24445,26 +24236,6 @@ msgid "The App has no permission to read the Brain. Grant one first."
 msgstr "L’application n'a aucune autorisation de lire le Cerveau. Accordez-en une d'abord."
 
 #: src/apps/resource-bindings.tsx
-msgid "The App has no permission to read the platform's statistics. Grant one first."
-msgstr "L’application n'a aucune autorisation de lire les statistiques de la plateforme. Accordez-en une d'abord."
-
-#: src/apps/resource-bindings.tsx
-msgid "The App's actions reach a model, a connector or knowledge only through a binding an admin approves here. Declaring one grants nothing, and revoking a binding stops the next request through it."
-msgstr "Les actions de l’application n'atteignent un modèle, un connecteur ou des connaissances que par une liaison qu'un admin approuve ici. Déclarer une ressource n'accorde rien, et révoquer une liaison arrête la requête suivante qui passe par elle."
-
-#: src/apps/resource-bindings.tsx
-msgid "The App's actions reach a model, a connector or knowledge only through a binding an admin of your organization approves."
-msgstr "Les actions de l’application n'atteignent un modèle, un connecteur ou des connaissances que par une liaison qu'approuve un admin de votre organisation."
-
-#: src/brain/brain-atlas.ts
-msgid "The board"
-msgstr "La direction"
-
-#: src/workflows/binding-approvals.tsx
-msgid "The Brain, as each run's person may read it"
-msgstr "Le Cerveau, tel que la personne de chaque exécution peut le lire"
-
-#: src/apps/resource-bindings.tsx
 msgid "The current version declares it differently from the version its binding was approved for. Bind it again to approve what it declares now."
 msgstr "La version actuelle la déclare autrement que la version pour laquelle sa liaison a été approuvée. Liez-la à nouveau pour approuver ce qu'elle déclare maintenant."
 
@@ -24472,17 +24243,9 @@ msgstr "La version actuelle la déclare autrement que la version pour laquelle s
 msgid "The current version of this App no longer asks for this. Reload the page."
 msgstr "La version actuelle de cette application ne le demande plus. Rechargez la page."
 
-#: src/brain/brain-atlas.ts
-msgid "The monthly budget for AI is not set yet."
-msgstr "Le budget mensuel pour l’IA n’est pas encore fixé."
-
 #: src/home/home-greeting.tsx
 msgid "The most urgent comes first."
 msgstr "Le plus urgent vient en premier."
-
-#: src/apps/resource-bindings.tsx
-msgid "The platform's statistics"
-msgstr "Les statistiques de la plateforme"
 
 #: src/workflows/figures.tsx
 msgid "The runs, in figures"
@@ -24505,29 +24268,12 @@ msgid "This deployment allows no model."
 msgstr "Ce déploiement n'autorise aucun modèle."
 
 #: src/error-words.ts
-msgid "This has the same changes as a version an admin turned off, so it can't be published. Ask Grasp in the chat to change it."
-msgstr "Ceci contient les mêmes modifications qu’une version désactivée par un administrateur : elle ne peut donc pas être publiée. Demandez à Grasp dans le chat de la modifier."
-
-#: src/error-words.ts
 msgid "This item requires a decision and cannot be dismissed."
 msgstr "Cet élément demande une décision et ne peut pas être ignoré."
 
 #: src/error-words.ts
-#: src/routes/interview.tsx
-msgid "This link doesn't work. Ask whoever sent it for a new one."
-msgstr "Ce lien ne fonctionne pas. Demandez-en un nouveau à la personne qui l’a envoyé."
-
-#: src/error-words.ts
 msgid "This setting no longer exists. Reload the page."
 msgstr "Ce réglage n’existe plus. Rechargez la page."
-
-#: src/brain/activity-page.tsx
-msgid "This week"
-msgstr "Cette semaine"
-
-#: src/error-words.ts
-msgid "This workflow has to be published again after a Grasp update. Someone who builds it can do that."
-msgstr "Ce workflow doit être republié après une mise à jour de Grasp. Une personne qui le crée peut le faire."
 
 #: src/error-words.ts
 msgid "Too many snoozed or dismissed items. Reopen or settle some items first."
@@ -24538,10 +24284,6 @@ msgctxt "puts a card set aside back on Home"
 msgid "Undo"
 msgstr "Annuler"
 
-#: src/routes/interview.tsx
-msgid "Use the work account your link was sent to."
-msgstr "Utilisez le compte professionnel auquel votre lien a été envoyé."
-
 #: src/workflows/files-and-apps.tsx
 msgid "Version {version} declares no binding to approve."
 msgstr "La version {version} ne déclare aucune liaison à approuver."
@@ -24550,45 +24292,17 @@ msgstr "La version {version} ne déclare aucune liaison à approuver."
 msgid "Version {version}, which runs now"
 msgstr "Version {version}, celle qui s'exécute maintenant"
 
-#: src/brain/brain.ts
-msgid "Vision holds the board’s goals, Teams how each team works, Workflows the time-consuming work that could be automated, Tools the apps in use, Gaps what is still unknown, and Sources every conversation and document, word for word."
-msgstr "Vision réunit les objectifs de la direction, Équipes la façon dont chaque équipe travaille, Workflows le travail chronophage qui pourrait être automatisé, Outils les apps utilisées, Lacunes ce qui reste inconnu, et Sources chaque conversation et document, mot pour mot."
-
-#: src/error-words.ts
-msgid "Voice input is used up for today on this link. Type your answer; voice is back tomorrow."
-msgstr "La saisie vocale est épuisée pour aujourd’hui sur ce lien. Tapez votre réponse ; la voix revient demain."
-
 #: src/routes/_shell.workflows.runs.tsx
 msgid "Waiting for a decision"
 msgstr "En attente d’une décision"
-
-#: src/brain/activity-page.tsx
-msgid "Waiting for an answer"
-msgstr "En attente d’une réponse"
-
-#: src/brain/activity-page.tsx
-msgid "Waits on the {owner}, nobody asked yet"
-msgstr "Attend {owner}, personne n’a encore été sollicité"
-
-#: src/error-words.ts
-msgid "We have no email address to remind you at. This link stays open: come back when it suits you."
-msgstr "Nous n’avons pas d’adresse e-mail pour vous envoyer un rappel. Ce lien reste ouvert : revenez quand cela vous convient."
 
 #: src/apps/resource-bindings.tsx
 msgid "What it is bound to has changed since the binding was approved. Bind it again once you've checked it still fits."
 msgstr "Ce à quoi elle est liée a changé depuis l'approbation de la liaison. Liez-la à nouveau une fois que vous avez vérifié que cela convient toujours."
 
-#: src/brain/brain-activity.tsx
-msgid "What the brain kept"
-msgstr "Ce que le cerveau a retenu"
-
 #: src/home/home-held-write-body.tsx
 msgid "What this came through can no longer be read, so it can't be confirmed. Decline it, and ask for it again."
 msgstr "Ce par quoi cela est arrivé ne peut plus être lu, cela ne peut donc pas être confirmé. Refusez-le, puis redemandez-le."
-
-#: src/brain/activity-page.tsx
-msgid "What was said is on the work it was about"
-msgstr "Ce qui a été dit figure sur le travail concerné"
 
 #: src/workflows/runs.tsx
 msgctxt "column: when a run happened"
@@ -24607,26 +24321,6 @@ msgstr "À la reprise"
 msgid "When you allow it"
 msgstr "Quand vous l'autorisez"
 
-#: src/brain/brain.ts
-msgctxt "a kind of note in the brain: work worth turning into a workflow"
-msgid "Workflow"
-msgstr "Workflow"
-
-#: src/brain/brain.ts
-msgctxt "a group of notes in the brain: work worth turning into workflows"
-msgid "Workflows"
-msgstr "Workflows"
-
-#: src/brain/brain.ts
-msgctxt "note property: the workflows a source spoke about"
-msgid "Workflows"
-msgstr "Workflows"
-
-#: src/brain/brain.ts
-msgctxt "note property: the workflows a tool or team is part of"
-msgid "Workflows"
-msgstr "Workflows"
-
 #: src/workflows/workflow-rows.tsx
 msgid "You haven't run it yet"
 msgstr "Vous ne l'avez pas encore lancé"
@@ -24634,7 +24328,3 @@ msgstr "Vous ne l'avez pas encore lancé"
 #: src/home/home-greeting.tsx
 msgid "You're all clear for today"
 msgstr "Tout est fait pour aujourd’hui"
-
-#: src/error-words.ts
-msgid "Your interview isn't open yet. Come back to this link once it is."
-msgstr "Votre entretien n’est pas encore ouvert. Revenez sur ce lien dès qu’il le sera."

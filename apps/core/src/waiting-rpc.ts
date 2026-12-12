@@ -179,12 +179,31 @@ const requestItems = async (
   };
 };
 
-/** The latest page of the person's notifications: questions they were asked, schedules of theirs that stopped, workflows changed under their triggers, sources connect stopped hearing or began leaving out for their triggers, what core found of their approved packages, and what Apps told them. */
+/** A question still open must stay in the feed past the first page. */
+const readNotifications = async (notifications: NotificationsRpc) => {
+  const page = await notifications.list();
+  const listed = [...page.notifications];
+  const append = async (more: boolean): Promise<void> => {
+    const last = listed.at(-1);
+    if (!more || last === undefined) {
+      return;
+    }
+    const next = await notifications.list({ id: last.id, at: last.at });
+    if (next.notifications.length > 0) {
+      listed.push(...next.notifications);
+      await append(next.more);
+    }
+  };
+  await append(page.more);
+  return { notifications: listed, unread: page.unread };
+};
+
+/** The person's notifications: questions they were asked, schedules of theirs that stopped, workflows changed under their triggers, sources connect stopped hearing or began leaving out for their triggers, what core found of their approved packages, and what Apps told them. */
 const notificationItems = async (
   { notifications, connections }: WaitingSources,
   { forMe }: Reader
 ): Promise<PartRead> => {
-  const page = await notifications.list();
+  const page = await readNotifications(notifications);
   // Named by their accounts as the person may see them: read only when a
   // source connect stopped hearing or began leaving out is among them.
   const named = page.notifications.some(
@@ -241,6 +260,7 @@ const notificationItems = async (
           return {
             ...base,
             kind: "stoppedEvents",
+            urgent: true,
             id: `stoppedEvents:${notification.id}`,
             verdicts: [],
             notification,
@@ -251,6 +271,7 @@ const notificationItems = async (
           return {
             ...base,
             kind: "droppedEvents",
+            urgent: true,
             id: `droppedEvents:${notification.id}`,
             verdicts: [],
             notification,
@@ -262,6 +283,7 @@ const notificationItems = async (
           return {
             ...base,
             kind: "packageNotice",
+            urgent: notification.type === "package_revoked",
             id: `packageNotice:${notification.id}`,
             verdicts: [],
             notification,

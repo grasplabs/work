@@ -81,6 +81,22 @@ const snooze = async (id: string) => {
   );
 };
 
+const writeAnswer = async (text: string) => {
+  const box = card(question.id).querySelector("textarea");
+  if (box === null) {
+    throw new Error("Missing answer field");
+  }
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(
+      HTMLTextAreaElement.prototype,
+      "value"
+    )?.set?.call(box, text);
+    box.dispatchEvent(new Event("input", { bubbles: true }));
+    await Promise.resolve();
+  });
+  return box;
+};
+
 describe("Home", () => {
   afterEach(() => {
     closeHome();
@@ -282,6 +298,7 @@ describe("Home", () => {
         },
       },
     });
+    expect(asked.markRead).toBe(0);
     const clear = {
       says: [
         "You're all clear for today",
@@ -300,6 +317,44 @@ describe("Home", () => {
       reopened: [{ itemId: "appMessage:note-2" }],
       after: { home: 1, sidebar: 1 },
     });
+  });
+
+  it("names the audience and publishes the edited answer after a refusal", async () => {
+    const { asked } = await openHome({
+      items: [question],
+      refuse: "brain.gap_invalid",
+    });
+    const body = card(question.id);
+    expect(body.textContent).toContain(
+      "Everyone in the company reads your answer, with your name."
+    );
+    const box = await writeAnswer("Sales");
+    await press(buttonIn(body, "Answer"));
+    await vi.waitFor(() => {
+      expect(body.querySelector('[role="alert"]')).toBeTruthy();
+    });
+    expect(box.value).toBe("Sales");
+    await writeAnswer("Finance");
+    await press(buttonIn(body, "Answer"));
+    await vi.waitFor(() => {
+      expect(said()).toContain("Answered:");
+    });
+    expect(asked.answers).toStrictEqual(["Sales", "Finance"]);
+  });
+
+  it("keeps the person's words when another answer closed the question first", async () => {
+    await openHome({ items: [question], refuse: "brain.gap_closed" });
+    const box = await writeAnswer("Finance");
+    await press(buttonIn(card(question.id), "Answer"));
+    await vi.waitFor(() => {
+      expect(card(question.id).textContent).toContain(
+        "This question is already closed."
+      );
+    });
+    expect([
+      box.value,
+      off(buttonIn(card(question.id), "Answer")),
+    ]).toStrictEqual(["Finance", true]);
   });
 
   it("marks what it shows read once opened", async () => {

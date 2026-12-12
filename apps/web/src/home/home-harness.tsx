@@ -1,3 +1,4 @@
+import { brainGapErrors } from "@grasp-os/shared/brain-records";
 import type { Identity } from "@grasp-os/shared/rpc";
 import type {
   HomeItemStateEntry,
@@ -86,7 +87,11 @@ export const openHome = async ({
   /** What the person set aside already, by item ID. */
   setAside?: Record<string, HomeItemStateEntry>;
   who?: Identity;
-  refuse?: "settle" | "approveBinding";
+  refuse?:
+    | "settle"
+    | "approveBinding"
+    | "brain.gap_invalid"
+    | "brain.gap_closed";
   /** The card picked by the address (`?item=`). */
   item?: string;
 }) => {
@@ -99,7 +104,9 @@ export const openHome = async ({
   const dismissed: unknown[] = [];
   const reopened: unknown[] = [];
   const approved: { id: string; input: unknown }[] = [];
+  const answers: string[] = [];
   const asked = {
+    answers,
     settle: settled,
     snooze: snoozed,
     dismiss: dismissed,
@@ -172,6 +179,24 @@ export const openHome = async ({
             ? []
             : [{ ...each, pending: { ...each.pending, bindings } }];
         });
+        return {};
+      },
+    },
+    brain: {
+      answerGap: async (id: string, text: string) => {
+        answers.push(text);
+        await Promise.resolve();
+        if (
+          refusing === "brain.gap_invalid" ||
+          refusing === "brain.gap_closed"
+        ) {
+          const code = refusing;
+          refusing = undefined;
+          throw brainGapErrors.create(code);
+        }
+        listed = listed.filter(
+          (each) => each.kind !== "openQuestion" || each.notification.gap !== id
+        );
         return {};
       },
     },
