@@ -154,10 +154,15 @@ const draftOf = (
   }
   const { anyOf, type } = schema;
   if (Object.hasOwn(schema, "const")) {
-    const value = schema.const;
+    const value = schema.const ?? null;
+    if (value === null) {
+      // The one value null: read as `type: "null"` is, so a union holds it
+      // as nullable either way.
+      return base("null");
+    }
     return isList(value) || isRecord(value)
       ? undefined
-      : base("literal", { value: value ?? null });
+      : base("literal", { value });
   }
   if (isList(schema.enum)) {
     const values = schema.enum;

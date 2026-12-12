@@ -3,7 +3,7 @@ import { isPlainObject } from "@grasp-os/shared/json";
 import { assignableWith } from "./descriptor-assignable.ts";
 import type { Check } from "./descriptor-assignable.ts";
 import { allowsNull } from "./schema-fields.ts";
-import { pairedMembers } from "./union-members.ts";
+import { pairedMembers, sameMembers } from "./union-members.ts";
 import type { Told } from "./union-members.ts";
 import type { ValueDescriptor } from "./value-descriptor.ts";
 
@@ -103,7 +103,7 @@ const childAt = (
  * union's included, each nullable where the union it is in is; a
  * descriptor of another kind alone.
  */
-const membersOf = (descriptor: ValueDescriptor): ValueDescriptor[] =>
+export const membersOf = (descriptor: ValueDescriptor): ValueDescriptor[] =>
   descriptor.kind === "union"
     ? descriptor.members.flatMap((member) =>
         member.kind === "union" && member.nullable
@@ -136,13 +136,20 @@ const kindOf = (descriptor: ValueDescriptor): string | undefined => {
   return jsonKinds[descriptor.kind];
 };
 
-/** `descriptor`, a member of a union, as a caller tells it apart. */
-const told = (descriptor: ValueDescriptor): Told<ValueDescriptor> => {
+/**
+ * `descriptor`, a member of a union, as a caller tells it apart, as
+ * `member`: the one reading of a union's members and tags, which the
+ * string rules of a contract are paired by too.
+ */
+export const told = <Member>(
+  descriptor: ValueDescriptor,
+  member: Member
+): Told<Member> => {
   const tags = new Map<string, readonly string[]>();
   if (descriptor.kind === "object") {
     for (const [name, field] of Object.entries(descriptor.fields)) {
       if (field.presence === "required" && !field.nullable) {
-        if (field.kind === "literal" && field.value !== null) {
+        if (field.kind === "literal") {
           tags.set(name, [JSON.stringify(field.value)]);
         } else if (field.kind === "enum") {
           tags.set(
@@ -153,7 +160,7 @@ const told = (descriptor: ValueDescriptor): Told<ValueDescriptor> => {
       }
     }
   }
-  return { member: descriptor, kind: kindOf(descriptor), tags };
+  return { member, kind: kindOf(descriptor), tags };
 };
 
 /**
@@ -166,7 +173,10 @@ export const partners = (
   from: ValueDescriptor,
   to: ValueDescriptor
 ): [ValueDescriptor, ValueDescriptor | undefined][] | undefined =>
-  pairedMembers(membersOf(from).map(told), membersOf(to).map(told));
+  pairedMembers(
+    membersOf(from).map((member) => told(member, member)),
+    membersOf(to).map((member) => told(member, member))
+  );
 
 /**
  * `answer` as a caller reading what `read` declared reads it, at any
@@ -216,9 +226,9 @@ const sortedKeys = (_key: string, value: unknown): unknown =>
       )
     : value;
 
-/** The members of `union` as one text: what a caller sends of each. */
-const membersText = (union: ValueDescriptor): string =>
-  JSON.stringify(membersOf(asSent(union)), sortedKeys);
+/** The members of `union`, each as text: what a caller sends of it. */
+const membersText = (union: ValueDescriptor): string[] =>
+  membersOf(asSent(union)).map((member) => JSON.stringify(member, sortedKeys));
 
 /**
  * Whether every value `from` normalizes to is one `to` accepts, as
@@ -232,7 +242,7 @@ export const servedBy: Check = assignableWith((from, to, check) => {
   }
   const pairs = partners(from, to);
   if (pairs === undefined) {
-    return membersText(from) === membersText(to);
+    return sameMembers(membersText(from), membersText(to));
   }
   return pairs.every(
     ([member, partner]) =>

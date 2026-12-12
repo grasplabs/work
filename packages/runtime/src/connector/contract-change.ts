@@ -5,13 +5,15 @@ import type { Json } from "@grasp-os/shared/json";
 import {
   asRead,
   asSent,
+  membersOf as descriptorMembers,
   partners,
   servedBy,
   stillAnswers,
   stillTakes,
+  told,
 } from "../common/descriptor-change.ts";
 import { allowsNull } from "../common/schema-fields.ts";
-import { pairedMembers } from "../common/union-members.ts";
+import { pairedMembers, sameMembers } from "../common/union-members.ts";
 import type { Told } from "../common/union-members.ts";
 import type { ValueDescriptor } from "../common/value-descriptor.ts";
 import { annotationKeywords } from "./contract-schema-check.ts";
@@ -467,172 +469,192 @@ const residualWords: Readonly<
 };
 
 /**
- * The schemas a value of `schema` is one of: a union's members, at any
- * depth, and a schema of several types as one schema of each, null aside
- * (it holds no string), as the reader reads them.
+ * The schemas a value of `schema` is one of, in the order the reader
+ * reads them (contract-schema.ts): a union's members at any depth, and a
+ * schema of several types as one schema of each, null aside (the reader
+ * holds it as nullable, and it holds no string). Nothing is decided here
+ * of what tells them apart: they are only matched, one by one, to the
+ * members of the descriptor read from the same schema (`membersAt`).
  */
-const membersOf = (schema: Json | undefined): Schema[] => {
+const schemaMembers = (schema: Json | undefined): Schema[] => {
   if (!isRecord(schema)) {
     return [];
   }
   const { anyOf, type } = schema;
   if (isList(anyOf)) {
-    return anyOf.flatMap(membersOf);
+    return anyOf.flatMap(schemaMembers);
   }
   if (isList(type) && !Object.hasOwn(schema, "const") && !isList(schema.enum)) {
-    return type.flatMap((each) => membersOf({ ...schema, type: each }));
+    return type.flatMap((each) => schemaMembers({ ...schema, type: each }));
   }
-  return type === "null" ? [] : [schema];
+  const isNull =
+    type === "null" ||
+    (Object.hasOwn(schema, "const") && (schema.const ?? null) === null);
+  return isNull ? [] : [schema];
 };
 
-/** The JSON kind a caller tests a value of `schema`, one type, by, if one. */
-const kindOf = (schema: Schema): string | undefined => {
-  if (Object.hasOwn(schema, "const")) {
-    const value = schema.const ?? null;
-    return value === null ? "null" : typeof value;
+/** A member of a place read: its schema, and its descriptor. */
+interface Member {
+  readonly schema: Schema;
+  readonly descriptor: ValueDescriptor;
+}
+
+/**
+ * The members of a place, each its descriptor's member (descriptor-change.ts,
+ * `membersOf`, null aside) with the schema it was read from; undefined
+ * when the two don't line up one by one, which nothing can then prove.
+ */
+const membersAt = (place: ReadSide): Member[] | undefined => {
+  const descriptors = descriptorMembers(place.descriptor).filter(
+    ({ kind }) => kind !== "null"
+  );
+  const schemas = schemaMembers(place.schema);
+  if (schemas.length !== descriptors.length) {
+    return undefined;
   }
-  if (isList(schema.enum)) {
-    return "string";
-  }
-  const { type } = schema;
-  if (type === "integer") {
-    return "number";
-  }
-  // No type: any JSON.
-  return typeof type === "string" ? type : undefined;
+  return descriptors.flatMap((descriptor, index) => {
+    const schema = schemas[index];
+    return schema === undefined ? [] : [{ schema, descriptor }];
+  });
 };
 
-/** `schema`, a member of a union, as a caller tells it apart. */
-const told = (schema: Schema): Told<Schema> => {
-  const tags = new Map<string, readonly string[]>();
-  const { properties, required } = schema;
-  if (schema.type === "object" && isRecord(properties) && isList(required)) {
-    for (const name of required.filter((each) => typeof each === "string")) {
-      const field = Object.hasOwn(properties, name)
-        ? properties[name]
-        : undefined;
-      if (isRecord(field) && Object.hasOwn(field, "const")) {
-        const value = field.const ?? null;
-        if (value !== null) {
-          tags.set(name, [JSON.stringify(value)]);
-        }
-      } else if (isRecord(field) && isList(field.enum)) {
-        tags.set(
-          name,
-          field.enum.map((value) => JSON.stringify(value))
-        );
-      }
-    }
-  }
-  return { member: schema, kind: kindOf(schema), tags };
-};
+/** `members` as their callers tell them apart: by their descriptors alone. */
+const toldOf = (members: readonly Member[]): Told<Member>[] =>
+  members.map((member) => told(member.descriptor, member));
+
+const unmatched =
+  "has string rules where its shapes don't line up, so nothing of it can be proved";
 
 /**
  * The string constraints `narrow` holds tighter than `wide` for a value of
- * `wide`, which `narrow` must take. Where either is a union, each member
- * of `wide` is compared with the member of `narrow` told apart the same
- * way (union-members.ts); one with none, or two members of other kinds,
- * are the descriptors' to judge. A union whose members can't be told
- * apart is the same members or a break.
+ * `wide`, which `narrow` must take. Each member of `wide` is compared with
+ * the member of `narrow` its descriptor pairs it with (descriptor-change.ts,
+ * the one reading of what tells members apart). Where nothing pairs them,
+ * it is a break, unless what is compared provably holds nothing tighter:
+ * each such place says why.
  */
 const residualBreaks = (
-  narrow: Json | undefined,
-  wide: Json | undefined,
+  narrow: ReadSide,
+  wide: ReadSide,
   path: string,
   side: "input" | "output"
 ): Found[] => {
-  if (!holdsResidual(narrow) && !holdsResidual(wide)) {
+  // No string rule on either side: nothing here can be tighter.
+  if (!holdsResidual(narrow.schema) && !holdsResidual(wide.schema)) {
     return [];
   }
-  const narrowMembers = membersOf(narrow);
-  const wideMembers = membersOf(wide);
-  const [narrowOnly] = narrowMembers;
-  const [wideOnly] = wideMembers;
-  if (
-    narrowMembers.length === 1 &&
-    wideMembers.length === 1 &&
-    narrowOnly !== undefined &&
-    wideOnly !== undefined
-  ) {
-    // Of another kind, it is the descriptors' to judge.
-    return kindOf(narrowOnly) === kindOf(wideOnly)
-      ? // oxlint-disable-next-line no-use-before-define -- a schema nests in itself
-        placeBreaks(narrowOnly, wideOnly, path, side)
-      : [];
+  // `narrow` takes or reads any JSON: it holds no string rule.
+  if (narrow.descriptor.kind === "json") {
+    return [];
   }
-  const wideTold = wideMembers.map(told);
-  const narrowTold = narrowMembers.map(told);
+  const narrowMembers = membersAt(narrow);
+  const wideMembers = membersAt(wide);
+  if (narrowMembers === undefined || wideMembers === undefined) {
+    return [{ path, why: unmatched }];
+  }
+  // `wide` is null alone: nothing but null is sent or answered here, and
+  // null holds no string.
+  if (wideMembers.length === 0) {
+    return [];
+  }
+  const wideTold = toldOf(wideMembers);
+  const narrowTold = toldOf(narrowMembers);
   const pairs = pairedMembers(wideTold, narrowTold);
-  if (pairs === undefined) {
-    // A union of either side whose members can't be told apart is the
-    // same members or a break; a member alone is no union, and one the
-    // other's can't be paired with is the descriptors' to judge.
-    const untoldSide = [wideTold, narrowTold].some(
-      (members) =>
-        members.length > 1 && pairedMembers(members, members) === undefined
+  if (pairs !== undefined) {
+    return pairs.flatMap(([member, partner]) =>
+      partner === undefined
+        ? [{ path, why: unmatched }]
+        : // oxlint-disable-next-line no-use-before-define -- a schema nests in itself
+          placeBreaks(partner, member, path, side)
     );
-    const same =
-      wideMembers.map((member) => canonicalJson(member)).join(",") ===
-      narrowMembers.map((member) => canonicalJson(member)).join(",");
-    return untoldSide && !same ? [{ path, why: untold }] : [];
   }
-  return pairs.flatMap(([member, partner]) =>
-    partner === undefined
-      ? []
-      : // oxlint-disable-next-line no-use-before-define -- a schema nests in itself
-        placeBreaks(partner, member, path, side)
+  // The same members hold the same rules.
+  const same = sameMembers(
+    wideMembers.map(({ schema }) => canonicalJson(schema)),
+    narrowMembers.map(({ schema }) => canonicalJson(schema))
   );
+  if (same) {
+    return [];
+  }
+  const untoldUnionAt = [wideTold, narrowTold].some(
+    (members) =>
+      members.length > 1 && pairedMembers(members, members) === undefined
+  );
+  return [{ path, why: untoldUnionAt ? untold : unmatched }];
 };
 
+/** A member's child place: its schema there, with its descriptor. */
+const childOf = (
+  schema: Json | undefined,
+  descriptor: ValueDescriptor
+): ReadSide => ({ schema: schema ?? null, descriptor });
+
 /**
- * The string constraints `narrow` holds tighter than `wide`, two members
- * of one shape: at the place itself when `narrow` is a string (a string
- * rule constrains nothing else), then at each property both name, an
- * array's items and a map's values. A property only one names is the
+ * The string constraints `narrow` holds tighter than `wide`, two paired
+ * members: at the place itself when `narrow` is a string (a string rule
+ * constrains nothing else), then at each property both name, an array's
+ * items and a map's values. A property only one names is the
  * descriptors' to judge: a caller sends none `wide` doesn't name, and an
  * answer's field gone is a break of its own (`undeclared`).
  */
 const placeBreaks = (
-  narrow: Schema,
-  wide: Schema,
+  narrow: Member,
+  wide: Member,
   path: string,
   side: "input" | "output"
 ): Found[] => {
   const found: Found[] =
-    narrow.type === "string"
-      ? tightened(narrow, wide).map((keyword) => ({
+    narrow.schema.type === "string"
+      ? tightened(narrow.schema, wide.schema).map((keyword) => ({
           path,
           why: residualWords[side][keyword],
         }))
       : [];
-  if (narrow.type === "object" && wide.type === "object") {
-    const narrowProperties = narrow.properties;
-    const wideProperties = wide.properties;
-    if (isRecord(narrowProperties) && isRecord(wideProperties)) {
-      for (const name of Object.keys(narrowProperties).toSorted(byCodeUnits)) {
-        if (Object.hasOwn(wideProperties, name)) {
-          found.push(
-            ...residualBreaks(
-              narrowProperties[name],
-              wideProperties[name],
-              `${path}.${name}`,
-              side
-            )
-          );
-        }
+  const tight = narrow.descriptor;
+  const loose = wide.descriptor;
+  if (tight.kind === "object" && loose.kind === "object") {
+    const tightProperties = isRecord(narrow.schema.properties)
+      ? narrow.schema.properties
+      : {};
+    const looseProperties = isRecord(wide.schema.properties)
+      ? wide.schema.properties
+      : {};
+    for (const name of Object.keys(tight.fields).toSorted(byCodeUnits)) {
+      const tightField = tight.fields[name];
+      const looseField = Object.hasOwn(loose.fields, name)
+        ? loose.fields[name]
+        : undefined;
+      if (tightField !== undefined && looseField !== undefined) {
+        found.push(
+          ...residualBreaks(
+            childOf(tightProperties[name], tightField),
+            childOf(looseProperties[name], looseField),
+            `${path}.${name}`,
+            side
+          )
+        );
       }
     }
+  }
+  if (tight.kind === "record" && loose.kind === "record") {
     found.push(
       ...residualBreaks(
-        narrow.additionalProperties,
-        wide.additionalProperties,
+        childOf(narrow.schema.additionalProperties, tight.value),
+        childOf(wide.schema.additionalProperties, loose.value),
         `${path}{}`,
         side
       )
     );
   }
-  if (narrow.type === "array" && wide.type === "array") {
-    found.push(...residualBreaks(narrow.items, wide.items, `${path}[]`, side));
+  if (tight.kind === "array" && loose.kind === "array") {
+    found.push(
+      ...residualBreaks(
+        childOf(narrow.schema.items, tight.item),
+        childOf(wide.schema.items, loose.item),
+        `${path}[]`,
+        side
+      )
+    );
   }
   return found;
 };
@@ -648,17 +670,17 @@ const inputBreaks = (before: ReadSide, after: ReadSide): Found[] => [
         inputWords
       )),
   // A caller sends what `before` took: `after` may not take less.
-  ...residualBreaks(after.schema, before.schema, "input", "input"),
+  ...residualBreaks(after, before, "input", "input"),
 ];
 
 /**
  * The fields of an answer `before` declares and `after` doesn't, at each
  * place both have: a field both name, an array's items, a map's values,
- * and a union's member paired with the member of `after` told apart the
- * same way (union-members.ts). Leaving out an optional field serves the
- * callers of `before`, but forgets what it promised of it: a later
- * version could answer it again as something else, and serve `after`'s
- * callers while breaking `before`'s. So it is a break, and every version
+ * and each member of a union of `after` paired with the member of
+ * `before` it answers as (union-members.ts). Leaving out an optional
+ * field serves the callers of `before`, but forgets what it promised of
+ * it: a later version could answer it again as something else, and serve
+ * `after`'s callers while breaking `before`'s. So it is a break, and every version
  * of a major promises at least what the first did. A member gone is no
  * forgetting: a later version answering it again answers what `after`
  * didn't, a break of its own. A union whose members can't be told apart
@@ -670,8 +692,10 @@ const undeclared = (
   path: string
 ): Found[] => {
   if (before.kind === "union" || after.kind === "union") {
-    return (partners(before, after) ?? []).flatMap(([member, partner]) =>
-      partner === undefined ? [] : undeclared(member, partner, path)
+    // From each member of `after` to the one of `before` it answers as, so
+    // a tag narrowed to some of its values still finds what it promised.
+    return (partners(after, before) ?? []).flatMap(([now, was]) =>
+      was === undefined ? [] : undeclared(was, now, path)
     );
   }
   if (before.kind === "object" && after.kind === "object") {
@@ -719,7 +743,7 @@ const outputBreaks = (before: ReadSide, after: ReadSide): Found[] => {
     ),
     // A caller relies on what `before` promised: `after` may not promise
     // less.
-    ...residualBreaks(before.schema, after.schema, "output", "output"),
+    ...residualBreaks(before, after, "output", "output"),
   ];
 };
 

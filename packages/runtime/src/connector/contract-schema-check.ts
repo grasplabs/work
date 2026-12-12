@@ -99,11 +99,13 @@ const ownAdmissible = (schema: Schema): boolean => {
   const keysKnown = Object.keys(schema).every(
     (key) => enforced.has(key) || annotationKeywords.has(key)
   );
+  const typeList = isList(type) ? type : [type];
+  // A type named twice says nothing more, and the reader would read it
+  // once for each: nested, twice as often at every level.
   const typesKnown =
     type === undefined ||
-    (isList(type) ? type : [type]).every(
-      (each) => typeof each === "string" && types.has(each)
-    );
+    (typeList.every((each) => typeof each === "string" && types.has(each)) &&
+      new Set(typeList).size === typeList.length);
   const formatKnown =
     format === undefined ||
     (typeof format === "string" && Object.hasOwn(formats, format));

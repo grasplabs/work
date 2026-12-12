@@ -94,6 +94,10 @@ const answers = (v: Schema): RecordedContract =>
 const readable = (schema: Schema): boolean =>
   readContractSchema(JSON.stringify(schema)) !== undefined;
 
+/** What a binding reads `schema` as. */
+const read = (schema: Schema) =>
+  readContractSchema(JSON.stringify(schema))?.descriptor;
+
 /** Eight arrays of `leaf` apart only in their bounds, four deep. */
 const arrays = (leaf: Schema): Schema => {
   let schema = leaf;
@@ -415,7 +419,10 @@ const rows: readonly Row[] = [
     a: takes({ anyOf: [text({ pattern: "^a" }), { type: "boolean" }] }),
     b: takes({ anyOf: [text({ pattern: "^a" }), number, { type: "boolean" }] }),
     forth: [],
-    back: ["list input.v: takes less than it did"],
+    back: [
+      "list input.v: takes less than it did",
+      "list input.v: has string rules where its shapes don't line up, so nothing of it can be proved",
+    ],
   },
   {
     name: "a nullable object reordered while a pattern is added in it",
@@ -489,12 +496,9 @@ const rows: readonly Row[] = [
         object({ x: text({ pattern: "^x" }) }, ["x"]),
       ],
     }),
-    forth: [
-      "list input.v: its members can't be told apart, so any change needs a new major",
-    ],
-    back: [
-      "list input.v: its members can't be told apart, so any change needs a new major",
-    ],
+    // A union's members are one choice whatever their order.
+    forth: [],
+    back: [],
   },
   {
     name: "a union's object answered alone, nullable, without an optional field",
@@ -514,8 +518,14 @@ const rows: readonly Row[] = [
     name: "a string with a pattern answered as an object",
     a: answers(text({ pattern: "^a" })),
     b: answers(object({})),
-    forth: ["list output.v: may answer what it didn't"],
-    back: ["list output.v: may answer what it didn't"],
+    forth: [
+      "list output.v: may answer what it didn't",
+      "list output.v: has string rules where its shapes don't line up, so nothing of it can be proved",
+    ],
+    back: [
+      "list output.v: may answer what it didn't",
+      "list output.v: has string rules where its shapes don't line up, so nothing of it can be proved",
+    ],
   },
   {
     name: "an input object made a map",
@@ -1306,7 +1316,7 @@ const rows: readonly Row[] = [
     back: [],
   },
   {
-    name: "an answer's objects with an optional tag, reordered",
+    name: "an answer's objects with an optional tag, reordered, one given a pattern",
     a: answers({
       anyOf: [
         object({ kind: { const: "a" }, x: text() }, ["x"]),
@@ -1315,7 +1325,7 @@ const rows: readonly Row[] = [
     }),
     b: answers({
       anyOf: [
-        object({ kind: { const: "b" }, y: text() }, ["y"]),
+        object({ kind: { const: "b" }, y: text({ pattern: "^y" }) }, ["y"]),
         object({ kind: { const: "a" }, x: text() }, ["x"]),
       ],
     }),
@@ -1327,7 +1337,7 @@ const rows: readonly Row[] = [
     ],
   },
   {
-    name: "an answer's objects with a nullable tag, reordered",
+    name: "an answer's objects with a nullable tag, reordered, one given a pattern",
     a: answers({
       anyOf: [
         object({ kind: { anyOf: [{ const: "a" }, nothing] }, x: text() }, [
@@ -1342,10 +1352,13 @@ const rows: readonly Row[] = [
     }),
     b: answers({
       anyOf: [
-        object({ kind: { anyOf: [{ const: "b" }, nothing] }, y: text() }, [
-          "kind",
-          "y",
-        ]),
+        object(
+          {
+            kind: { anyOf: [{ const: "b" }, nothing] },
+            y: text({ pattern: "^y" }),
+          },
+          ["kind", "y"]
+        ),
         object({ kind: { anyOf: [{ const: "a" }, nothing] }, x: text() }, [
           "kind",
           "x",
@@ -1420,6 +1433,402 @@ const rows: readonly Row[] = [
     }),
     forth: [],
     back: ["list output.v: may be null now"],
+  },
+  {
+    name: "an input's object, its tag a union of one constant, become a tagged union whose member holds a format",
+    a: takes(
+      object({ kind: { anyOf: [{ const: "a" }] }, email: text() }, [
+        "kind",
+        "email",
+      ])
+    ),
+    b: takes({
+      anyOf: [
+        object({ kind: { const: "a" }, email: text({ format: "email" }) }, [
+          "kind",
+          "email",
+        ]),
+        object({ kind: { const: "b" }, count: number }, ["kind", "count"]),
+      ],
+    }),
+    forth: ["list input.v.email: must be in a format it didn't have to"],
+    back: [
+      "list input.v: takes less than it did",
+      "list input.v: has string rules where its shapes don't line up, so nothing of it can be proved",
+    ],
+  },
+  {
+    name: "an answer's tagged union whose member holds a format become one object, its tag a union of one constant",
+    a: answers({
+      anyOf: [
+        object({ kind: { const: "a" }, email: text({ format: "email" }) }, [
+          "kind",
+          "email",
+        ]),
+        object({ kind: { const: "b" }, count: number }, ["kind", "count"]),
+      ],
+    }),
+    b: answers(
+      object({ kind: { anyOf: [{ const: "a" }] }, email: text() }, [
+        "kind",
+        "email",
+      ])
+    ),
+    forth: ["list output.v.email: may no longer be in the format it promised"],
+    back: [
+      "list output.v: may answer what it didn't",
+      "list output.v: has string rules where its shapes don't line up, so nothing of it can be proved",
+    ],
+  },
+  {
+    name: "an answer's two tag fields, each a union of one constant on another side, a format dropped",
+    a: answers({
+      anyOf: [
+        object(
+          {
+            kind: { anyOf: [{ const: "a" }] },
+            type: { const: "x" },
+            email: text({ format: "email" }),
+          },
+          ["kind", "type", "email"]
+        ),
+        object(
+          {
+            kind: { anyOf: [{ const: "b" }] },
+            type: { const: "y" },
+            count: number,
+          },
+          ["kind", "type", "count"]
+        ),
+      ],
+    }),
+    b: answers({
+      anyOf: [
+        object(
+          {
+            kind: { const: "a" },
+            type: { anyOf: [{ const: "x" }] },
+            email: text(),
+          },
+          ["kind", "type", "email"]
+        ),
+        object(
+          {
+            kind: { const: "b" },
+            type: { anyOf: [{ const: "y" }] },
+            count: number,
+          },
+          ["kind", "type", "count"]
+        ),
+      ],
+    }),
+    forth: ["list output.v.email: may no longer be in the format it promised"],
+    back: [],
+  },
+  {
+    name: "an answer's tagged union narrowed to its member tagged by an enum",
+    a: answers({
+      anyOf: [
+        object({ kind: { enum: ["a", "b"] }, x: text() }, ["kind", "x"]),
+        object({ kind: { const: "c" }, y: text() }, ["kind", "y"]),
+      ],
+    }),
+    b: answers(
+      object({ kind: { enum: ["a", "b"] }, x: text() }, ["kind", "x"])
+    ),
+    forth: [],
+    back: ["list output.v: may answer what it didn't"],
+  },
+  {
+    name: "an answer's object tagged by an enum narrowed to one of its values",
+    a: answers(
+      object({ kind: { enum: ["a", "b"] }, x: text() }, ["kind", "x"])
+    ),
+    b: answers(object({ kind: { const: "a" }, x: text() }, ["kind", "x"])),
+    forth: [],
+    back: ["list output.v.kind: may answer what it didn't"],
+  },
+  {
+    name: "an input's object tagged by a constant widened to an enum",
+    a: takes(object({ kind: { const: "a" }, x: text() }, ["kind", "x"])),
+    b: takes(object({ kind: { enum: ["a", "b"] }, x: text() }, ["kind", "x"])),
+    forth: [],
+    back: ["list input.v.kind: takes less than it did"],
+  },
+  {
+    name: "an input's object tagged by an enum given a member",
+    a: takes(object({ kind: { enum: ["a", "b"] }, x: text() }, ["kind", "x"])),
+    b: takes({
+      anyOf: [
+        object({ kind: { enum: ["a", "b"] }, x: text() }, ["kind", "x"]),
+        object({ kind: { const: "c" }, y: text() }, ["kind", "y"]),
+      ],
+    }),
+    forth: [],
+    back: ["list input.v: takes less than it did"],
+  },
+  {
+    name: "an answer's member tagged by an enum, its pattern dropped as its union narrows to it",
+    a: answers({
+      anyOf: [
+        object({ kind: { enum: ["a", "b"] }, x: text({ pattern: "^a" }) }, [
+          "kind",
+          "x",
+        ]),
+        object({ kind: { const: "c" }, y: text() }, ["kind", "y"]),
+      ],
+    }),
+    b: answers(
+      object({ kind: { enum: ["a", "b"] }, x: text() }, ["kind", "x"])
+    ),
+    forth: ["list output.v.x: may no longer match the pattern it promised"],
+    back: [
+      "list output.v: may answer what it didn't",
+      "list output.v: has string rules where its shapes don't line up, so nothing of it can be proved",
+    ],
+  },
+  {
+    name: "an answer's string beside any JSON, reordered",
+    a: answers({ anyOf: [{}, text({ pattern: "^a" })] }),
+    b: answers({ anyOf: [text({ pattern: "^a" }), {}] }),
+    forth: [],
+    back: [],
+  },
+  {
+    name: "an input's tagged union given any JSON beside it",
+    a: takes({ anyOf: [tagged("a", "x"), tagged("b", "y")] }),
+    b: takes({ anyOf: [tagged("a", "x"), tagged("b", "y"), {}] }),
+    forth: [
+      "list input.v: its members can't be told apart, so any change needs a new major",
+    ],
+    back: [
+      "list input.v: its members can't be told apart, so any change needs a new major",
+    ],
+  },
+  {
+    name: "an input's object tagged by an enum split in two, one given a pattern",
+    a: takes(object({ kind: { enum: ["a", "b"] }, x: text() }, ["kind", "x"])),
+    b: takes({
+      anyOf: [
+        object({ kind: { const: "a" }, x: text() }, ["kind", "x"]),
+        object({ kind: { const: "b" }, x: text({ pattern: "^x" }) }, [
+          "kind",
+          "x",
+        ]),
+      ],
+    }),
+    forth: [
+      "list input.v: takes less than it did",
+      "list input.v: has string rules where its shapes don't line up, so nothing of it can be proved",
+    ],
+    back: [],
+  },
+  {
+    name: "an input of null alone given objects that can't be told apart, one holding a pattern",
+    a: takes(nothing),
+    b: takes({
+      anyOf: [
+        nothing,
+        object({ x: text({ pattern: "^x" }) }),
+        object({ y: text() }),
+      ],
+    }),
+    forth: [],
+    back: [
+      "list input.v: its members can't be told apart, so any change needs a new major",
+    ],
+  },
+  {
+    name: "a nullable answer written with a constant null or as a type",
+    a: answers({ type: ["string", "null"], pattern: "^a" }),
+    b: answers({ anyOf: [text({ pattern: "^a" }), { const: null }] }),
+    forth: [],
+    back: [],
+  },
+  {
+    name: "an answer's objects tagged by a number and by a string, reordered",
+    a: answers({
+      anyOf: [
+        object({ kind: { const: 1 }, x: text({ pattern: "^a" }) }, [
+          "kind",
+          "x",
+        ]),
+        object({ kind: { const: "1" }, y: text() }, ["kind", "y"]),
+      ],
+    }),
+    b: answers({
+      anyOf: [
+        object({ kind: { const: "1" }, y: text() }, ["kind", "y"]),
+        object({ kind: { const: 1 }, x: text({ pattern: "^a" }) }, [
+          "kind",
+          "x",
+        ]),
+      ],
+    }),
+    forth: [],
+    back: [],
+  },
+  {
+    name: "an input's objects tagged by a boolean and by a string, one given a pattern",
+    a: takes({
+      anyOf: [
+        object({ kind: { const: true }, x: text() }, ["kind", "x"]),
+        object({ kind: { const: "true" }, y: text() }, ["kind", "y"]),
+      ],
+    }),
+    b: takes({
+      anyOf: [
+        object({ kind: { const: true }, x: text({ pattern: "^a" }) }, [
+          "kind",
+          "x",
+        ]),
+        object({ kind: { const: "true" }, y: text() }, ["kind", "y"]),
+      ],
+    }),
+    forth: ["list input.v.x: must match a pattern it didn't have to"],
+    back: [],
+  },
+  {
+    name: "an answer's objects told apart by their second tag field alone, reordered",
+    a: answers({
+      anyOf: [
+        object(
+          {
+            kind: { const: "a" },
+            type: { const: "x" },
+            v: text({ pattern: "^a" }),
+          },
+          ["kind", "type", "v"]
+        ),
+        object({ type: { const: "y" }, w: text() }, ["type", "w"]),
+      ],
+    }),
+    b: answers({
+      anyOf: [
+        object({ type: { const: "y" }, w: text() }, ["type", "w"]),
+        object(
+          {
+            kind: { const: "a" },
+            type: { const: "x" },
+            v: text({ pattern: "^a" }),
+          },
+          ["kind", "type", "v"]
+        ),
+      ],
+    }),
+    forth: [],
+    back: [],
+  },
+  {
+    name: "an input's tagged union taking any JSON instead",
+    a: takes({ anyOf: [tagged("a", "x"), tagged("b", "y")] }),
+    b: takes({}),
+    forth: [],
+    back: [
+      "list input.v: its members can't be told apart, so any change needs a new major",
+    ],
+  },
+  {
+    name: "an input's tagged union holding a pattern taking any JSON instead",
+    a: takes({
+      anyOf: [tagged("a", "x", text({ pattern: "^a" })), tagged("b", "y")],
+    }),
+    b: takes({}),
+    forth: [],
+    back: [
+      "list input.v: its members can't be told apart, so any change needs a new major",
+      "list input.v: has string rules where its shapes don't line up, so nothing of it can be proved",
+    ],
+  },
+  {
+    name: "an answer's tagged union holding a pattern answering any JSON instead",
+    a: answers({
+      anyOf: [tagged("a", "x", text({ pattern: "^a" })), tagged("b", "y")],
+    }),
+    b: answers({}),
+    forth: [
+      "list output.v: its members can't be told apart, so any change needs a new major",
+      "list output.v: has string rules where its shapes don't line up, so nothing of it can be proved",
+    ],
+    back: [],
+  },
+  {
+    name: "an input's union that can't be told apart, holding a pattern, taking any JSON instead",
+    a: takes({
+      anyOf: [object({ x: text({ pattern: "^a" }) }), object({ y: text() })],
+    }),
+    b: takes({}),
+    forth: [],
+    back: [
+      "list input.v: its members can't be told apart, so any change needs a new major",
+    ],
+  },
+  {
+    name: "an answer's union that can't be told apart answering any JSON instead",
+    a: answers({ anyOf: [object({ x: text() }), object({ y: text() })] }),
+    b: answers({}),
+    forth: [
+      "list output.v: its members can't be told apart, so any change needs a new major",
+    ],
+    back: [],
+  },
+  {
+    name: "an answer's string beside any JSON, its pattern changed",
+    a: answers({ anyOf: [{}, text({ pattern: "^a" })] }),
+    b: answers({ anyOf: [{}, text({ pattern: "^b" })] }),
+    forth: [
+      "list output.v: its members can't be told apart, so any change needs a new major",
+    ],
+    back: [
+      "list output.v: its members can't be told apart, so any change needs a new major",
+    ],
+  },
+  {
+    name: "an answer's map given a string beside it",
+    a: answers(map(text({ pattern: "^a" }))),
+    b: answers({ anyOf: [map(text({ pattern: "^a" })), text()] }),
+    forth: [
+      "list output.v: may answer what it didn't",
+      "list output.v: has string rules where its shapes don't line up, so nothing of it can be proved",
+    ],
+    back: [],
+  },
+  {
+    name: "an answer's map become tagged objects",
+    a: answers(map(text())),
+    b: answers({ anyOf: [tagged("a", "x"), tagged("b", "y")] }),
+    forth: [
+      "list output.v: its members can't be told apart, so any change needs a new major",
+    ],
+    back: [
+      "list output.v: its members can't be told apart, so any change needs a new major",
+    ],
+  },
+  {
+    name: "an answer's tagged objects become ones that can't be told apart",
+    a: answers({ anyOf: [tagged("a", "x"), tagged("b", "y")] }),
+    b: answers({
+      anyOf: [object({ x: text() }, ["x"]), object({ y: text() }, ["y"])],
+    }),
+    forth: [
+      "list output.v: its members can't be told apart, so any change needs a new major",
+    ],
+    back: [
+      "list output.v: its members can't be told apart, so any change needs a new major",
+    ],
+  },
+  {
+    name: "an input's tagged objects become ones that can't be told apart",
+    a: takes({ anyOf: [tagged("a", "x"), tagged("b", "y")] }),
+    b: takes({
+      anyOf: [object({ x: text() }, ["x"]), object({ y: text() }, ["y"])],
+    }),
+    forth: [
+      "list input.v: its members can't be told apart, so any change needs a new major",
+    ],
+    back: [
+      "list input.v: its members can't be told apart, so any change needs a new major",
+    ],
   },
   {
     name: "an answer's union narrowed to a member of another kind",
@@ -1644,6 +2053,26 @@ describe(contractBreaks, () => {
     expect(
       breaks(takes(many(text())), takes(many(text({ pattern: "^a" }))))
     ).toStrictEqual(["list input.v.x: must match a pattern it didn't have to"]);
+  });
+
+  test("a constant null reads as null does", () => {
+    expect(read({ const: null })).toStrictEqual(read(nothing));
+    expect(read({ anyOf: [text(), { const: null }] })).toStrictEqual(
+      read({ type: ["string", "null"] })
+    );
+  });
+
+  test("a type named twice can't be read, at once however deep", () => {
+    let nested: Schema = text();
+    for (let level = 0; level < 30; level += 1) {
+      nested = { type: ["array", "array"], items: nested };
+    }
+    for (const v of [{ type: ["string", "string"] }, nested]) {
+      expect(readable(object({ v }, ["v"]))).toBeFalsy();
+      expect(breaks(takes(v), takes(v))).toStrictEqual([
+        "list input: can't be read, so nothing of it can be proved",
+      ]);
+    }
   });
 
   test("a schema is compared as it was read, however its object answers again", () => {
