@@ -3821,6 +3821,7 @@ const agentVoice = async (
 
 /** What core reads of a conversation that ended (`agentConversation`): nothing it said. */
 const agentConversationSchema = z.object({
+  conversation_id: z.string(),
   agent_id: z.string(),
   status: z.string(),
   metadata: z.object({ call_duration_secs: z.number().min(0) }),
@@ -3828,8 +3829,6 @@ const agentConversationSchema = z.object({
 
 /** How a conversation with one of Grasp's own voice agents stands, as its provider says. */
 export interface AgentConversation {
-  /** The agent that held it. */
-  agent: string;
   /** `initiated`, `in-progress`, `processing`, `done` or `failed`, as ElevenLabs names them. */
   status: string;
   /** How long it ran, in seconds. */
@@ -3880,12 +3879,17 @@ const agentConversation = async (
     if (!answered.ok) {
       await answered.body?.cancel();
     }
-    if (!read.success) {
+    // A reply about another call or agent cannot free this call's slot
+    // or give back any of its listening.
+    if (
+      !read.success ||
+      read.data.conversation_id !== conversation ||
+      read.data.agent_id !== ref.id
+    ) {
       log.warn("model.agent_conversation_unread", { status: answered.status });
       return undefined;
     }
     return {
-      agent: read.data.agent_id,
       status: read.data.status,
       seconds: read.data.metadata.call_duration_secs,
     };
