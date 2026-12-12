@@ -683,6 +683,25 @@ describe("a dispatch's value, both ways", () => {
       [{ action: "POST /v1/{payments}" }, true],
       // A resource as sent, trimmed.
       [{ action: "create", resource: " webhook " }, true],
+      // A backslash, read as URL parsers read it, a URL by its pathname.
+      [
+        { method: "POST", url: "https:\\\\api.example.com\\v1\\set_admin" },
+        true,
+      ],
+      [{ method: "POST", url: "https:/\\host\\v1\\make_public" }, true],
+      [{ method: "POST", url: "//api.example.com\\v1\\set_admin" }, true],
+      [{ method: "POST", path: "/v1\\users\\123\\set_admin" }, true],
+      [{ action: "POST /v1\\users\\123\\set_admin" }, true],
+      [
+        {
+          method: "POST",
+          url: "https://api.example.com/v1%5cusers%5c123%5cset_admin",
+        },
+        true,
+      ],
+      [{ method: "POST", url: "//pay.example.com/v1/items" }, false],
+      [{ method: "POST", url: "https:\\\\pay.example.com\\v1\\items" }, false],
+      [{ method: "POST", path: "/v1\\items\\123" }, false],
     ];
     expect(
       rows.filter(([input, refused]) => isNeverCall(write, input) !== refused)
@@ -857,6 +876,97 @@ describe("a call's input, however deep", () => {
       levelsByNever: 3,
       levelsByAccess: 3,
     });
+  });
+
+  it("refuses or holds a call whose schema's levels multiply past its budget", () => {
+    let resolved = 0;
+    // Counts each time a level reads the wide object's properties.
+    const wide: Json = new Proxy(
+      {
+        properties: Object.fromEntries(
+          Array.from({ length: 200 }, (_, index) => [`field${index}`, text])
+        ),
+      },
+      {
+        get: (target, key) => {
+          if (key === "properties") {
+            resolved += 1;
+          }
+          const value: unknown = Reflect.get(target, key);
+          return value;
+        },
+      }
+    );
+    // Twelve levels: `one` is the next or a schema of its own that refers
+    // to itself, `zero` the next, each with the wide object, so every
+    // object of the tree below has a set of schemas of its own.
+    const defs: Record<string, Json> = { wide };
+    for (let at = 0; at <= 12; at += 1) {
+      const withWide = { allOf: [{ $ref: "#/$defs/wide" }] };
+      defs[`c${at}`] =
+        at === 12
+          ? withWide
+          : {
+              ...withWide,
+              properties: {
+                one: {
+                  anyOf: [
+                    { $ref: `#/$defs/c${at + 1}` },
+                    { $ref: `#/$defs/s${at}` },
+                  ],
+                },
+                zero: { $ref: `#/$defs/c${at + 1}` },
+              },
+            };
+      defs[`s${at}`] = {
+        ...withWide,
+        properties: {
+          one: { $ref: `#/$defs/s${at}` },
+          zero: { $ref: `#/$defs/s${at}` },
+        },
+      };
+    }
+    const tool = writeTaking({ $ref: "#/$defs/c0", $defs: defs });
+    const tree = (depth: number): Json =>
+      depth === 0 ? {} : { one: tree(depth - 1), zero: tree(depth - 1) };
+    const input = tree(12);
+    const never = isNeverCall(tool, input);
+    const byNever = resolved;
+    const access = passesAccess(tool, input);
+    // The budget reads 100,000 entries, the wide object 200 of them each
+    // time: no more than 500 times a walk, not once for each of its 8,191
+    // objects.
+    expect({
+      never,
+      access,
+      withinBudget: byNever <= 500 && resolved - byNever <= 500,
+    }).toStrictEqual({ never: true, access: true, withinBudget: true });
+  });
+
+  it("finds a key declared at the same depth whichever order a property lists its schemas", () => {
+    const wrapped = (layers: number, inner: Json): Json =>
+      layers === 0 ? inner : { anyOf: [wrapped(layers - 1, inner)] };
+    const declaresAction = taking({ action: text });
+    const near = wrapped(5, declaresAction);
+    const far = wrapped(30, near);
+    const both = (y: Json[], x: Json[]): CalledTool =>
+      writeTaking({
+        allOf: [
+          taking({ y: y[0] ?? {}, x: x[0] ?? {} }),
+          taking({ y: y[1] ?? {}, x: x[1] ?? {} }),
+        ],
+      });
+    const tools = [
+      both([near, far], [far, near]),
+      both([far, near], [near, far]),
+    ];
+    const inputs: Json[] = [
+      { y: { action: "delete_user" }, x: {} },
+      { x: {}, y: { action: "delete_user" } },
+    ];
+    expect(
+      tools.flatMap((tool) => inputs.map((input) => isNeverCall(tool, input)))
+    ).toStrictEqual([true, true, true, true]);
   });
 
   it("reads a key outside plain ASCII under a pattern of symbols as the caller's data", () => {

@@ -1844,18 +1844,40 @@ const decodedPath = (path: string): string =>
   );
 
 /**
+ * The path a passed route names: its pathname, for a full `http` or
+ * `https` URL, with either slash as URL parsers read them
+ * (`https://api.example.com/v1/payments?x=1`,
+ * `https:\\api.example.com\v1`), or one relative to its scheme
+ * (`//api.example.com/v1/items`); else as passed.
+ */
+const routePathOf = (route: string): string => {
+  if (!/^(?:https?:[/\\]|[/\\]{2})/iu.test(route)) {
+    return route;
+  }
+  try {
+    return new URL(route, "https://route.invalid").pathname;
+  } catch {
+    return route;
+  }
+};
+
+/**
  * Whether a path a call passes (`POST /v1/payments`, a sibling `path`)
  * names what Grasp never does, by the rule of a route's path
- * (`isNeverPath`), its query and fragment left out
- * (`/v1/deals/search?filter_id=42`), its percent-encoded ASCII decoded
- * (`decodedPath`), each segment whole, as a path a call passes has no
- * parameters (`/v1/{payments}`); and `filter` only beside a word for
+ * (`isNeverPath`), a URL's by its pathname (`routePathOf`), its query and
+ * fragment left out (`/v1/deals/search?filter_id=42`), its
+ * percent-encoded ASCII decoded (`decodedPath`), each segment whole and
+ * split at either slash, as URL parsers read a backslash
+ * (`/v1\users\1\set_admin`) and a path a call passes has no parameters
+ * (`/v1/{payments}`); and `filter` only beside a word for
  * mail, as in a dispatch's value (`nameOnlyParts`): Jira's
  * `/rest/api/3/filter` is a saved search, Gmail's
  * `/gmail/v1/users/me/settings/filters` is refused.
  */
 const isNeverRunPath = (path: string): boolean => {
-  const pieces = decodedPath(path.replace(/[?#].*$/su, "")).split("/");
+  const pieces = decodedPath(routePathOf(path).replace(/[?#].*$/su, "")).split(
+    /[/\\]/u
+  );
   const mail = pieces.some((piece) =>
     allWordsOf(piece).some((word) => mailWords.has(word))
   );
@@ -1990,16 +2012,37 @@ const maxCallDepth = 128;
 const maxSchemaNesting = 32;
 
 /**
+ * How many levels of more than one schema one call resolves
+ * (`levelsOf`), and how many schemas and declarations they read in all
+ * (`Level`'s `entries`), so a schema whose sets of nodes multiply with
+ * its input's depth can't run a Worker out of time or memory. A call past
+ * either is refused, or held, as one past `maxCallDepth` is. Far past
+ * what a real schema needs: every level any input could reach of the
+ * largest measured (the Linear MCP server's `save_issue`, 7.7 KB) is 4
+ * combined and 212 entries; of the built-ins, 77 (Microsoft 365's
+ * `users.sendMail`) and the generated CRM's 159 (`persons.create`), none
+ * combined. At the densest of those, a schema of the 64 KiB connect
+ * serves would read about 5,500.
+ */
+const maxCombinedLevels = 1000;
+const maxResolvedEntries = 100_000;
+
+/**
  * The schemas that `nodes` stand for at one level of a call's input:
  * each, and what it names by `$ref` within `root` (`referenced`), `anyOf`,
- * `oneOf` and `allOf`, each once, as deep as `maxSchemaNesting`.
+ * `oneOf` and `allOf`, each once, as deep as `maxSchemaNesting`. Walked
+ * breadth first, so each is reached at its least depth and the same
+ * schemas are found whatever the order of `nodes` (`levelsOf` keys them
+ * as a set); and how many it read, each time it was reached.
  */
-const schemasOf = (root: Json, nodes: readonly Json[]): JsonRecord[] => {
+const schemasOf = (
+  root: Json,
+  nodes: readonly Json[]
+): { found: JsonRecord[]; read: number } => {
   const found: JsonRecord[] = [];
   const seen = new Set<Json>();
   const pending: [Json | undefined, number][] = nodes.map((node) => [node, 0]);
-  for (let next = pending.pop(); next !== undefined; next = pending.pop()) {
-    const [node, depth] = next;
+  for (const [node, depth] of pending) {
     if (!isRecord(node) || seen.has(node) || depth > maxSchemaNesting) {
       continue;
     }
@@ -2014,7 +2057,7 @@ const schemasOf = (root: Json, nodes: readonly Json[]): JsonRecord[] => {
       }
     }
   }
-  return found;
+  return { found, read: pending.length };
 };
 
 /** The schemas `list`, a keyword's value, holds: one, or a list of them. */
@@ -2039,6 +2082,12 @@ interface Level {
   others: readonly Json[];
   /** The schemas of a list's items, `items` and `prefixItems`. */
   items: readonly Json[];
+  /**
+   * What resolving it read: each schema, as often as it was reached, and
+   * each declaration in them, as a call's budget counts it
+   * (`maxResolvedEntries`).
+   */
+  entries: number;
 }
 
 /**
@@ -2052,12 +2101,15 @@ const levelOf = (root: Json, nodes: readonly Json[]): Level => {
   const patternNames = new Set<string>();
   const others: Json[] = [];
   const items: Json[] = [];
-  for (const schema of schemasOf(root, nodes)) {
+  const { found, read } = schemasOf(root, nodes);
+  let entries = read;
+  for (const schema of found) {
     const { properties, patternProperties, additionalProperties } = schema;
     for (const [property, inner] of isRecord(properties)
       ? Object.entries(properties)
       : []) {
       const joined = joinedOf(property);
+      entries += 1;
       if (inner !== undefined && joined !== "") {
         const list = named.get(joined) ?? [];
         list.push(inner);
@@ -2067,6 +2119,7 @@ const levelOf = (root: Json, nodes: readonly Json[]): Level => {
     for (const [pattern, inner] of isRecord(patternProperties)
       ? Object.entries(patternProperties)
       : []) {
+      entries += 1;
       // A pattern of symbols alone (`^.*$`) names no key by its words.
       if (joinedOf(pattern) !== "") {
         patternNames.add(joinedOf(pattern));
@@ -2076,16 +2129,18 @@ const levelOf = (root: Json, nodes: readonly Json[]): Level => {
       }
     }
     if (isRecord(additionalProperties)) {
+      entries += 1;
       others.push(additionalProperties);
     }
     for (const each of [
       ...schemaList(schema.items),
       ...schemaList(schema.prefixItems),
     ]) {
+      entries += 1;
       items.push(each);
     }
   }
-  return { named, patternNames, others, items };
+  return { named, patternNames, others, items, entries };
 };
 
 /**
@@ -2098,7 +2153,9 @@ const levelOf = (root: Json, nodes: readonly Json[]): Level => {
  * to itself (`{ $ref: "#" }`) resolves as many levels as the schema has
  * nodes, not one per object.
  */
-const levelsOf = (root: Json): ((nodes: readonly Json[]) => Level) => {
+const levelsOf = (
+  root: Json
+): ((nodes: readonly Json[]) => Level | undefined) => {
   const ids = new Map<Json, number>();
   const idOf = (node: Json): number => {
     const known = ids.get(node);
@@ -2110,16 +2167,28 @@ const levelsOf = (root: Json): ((nodes: readonly Json[]) => Level) => {
   };
   const single = new Map<Json, Level>();
   const several = new Map<string, Level>();
+  let combined = 0;
+  let entries = 0;
   const cached = <Key>(
     levels: Map<Key, Level>,
     key: Key,
     nodes: readonly Json[]
-  ): Level => {
+  ): Level | undefined => {
     const known = levels.get(key);
     if (known !== undefined) {
       return known;
     }
+    if (nodes.length > 1) {
+      combined += 1;
+      if (combined > maxCombinedLevels) {
+        return undefined;
+      }
+    }
     const level = levelOf(root, nodes);
+    entries += level.entries;
+    if (entries > maxResolvedEntries) {
+      return undefined;
+    }
     levels.set(key, level);
     return level;
   };
@@ -2187,22 +2256,6 @@ const routeKeys: ReadonlySet<string> = new Set([
   "url",
 ]);
 
-/**
- * The path a sibling route names: its pathname, for a full `http` or
- * `https` URL (`https://api.example.com/v1/payments?x=1`), else as
- * passed.
- */
-const routePathOf = (route: string): string => {
-  if (!/^https?:\/\//iu.test(route)) {
-    return route;
-  }
-  try {
-    return new URL(route).pathname;
-  } catch {
-    return route;
-  }
-};
-
 /** Sibling keys of a verb's dispatch that name what it acts on. */
 const entityKeys: ReadonlySet<string> = new Set(["entity", "resource"]);
 
@@ -2226,9 +2279,7 @@ const pairsNever = (at: JsonRecord, dispatched: readonly string[]): boolean => {
   const verbs = dispatched.map((value) => value.trim());
   return (
     (verbs.some((verb) => writeMethods.has(verb.toUpperCase())) &&
-      siblings(routeKeys).some((route) =>
-        isNeverRunPath(routePathOf(route))
-      )) ||
+      siblings(routeKeys).some(isNeverRunPath)) ||
     verbs.some(
       (verb) =>
         /^[A-Za-z]+$/u.test(verb) &&
@@ -2338,6 +2389,9 @@ export const isNeverCall = (tool: CalledTool, input: Json): boolean => {
       return true;
     }
     const level = levelAt(next.schemas);
+    if (level === undefined) {
+      return true;
+    }
     if (isJsonArray(at)) {
       for (const each of at) {
         pending.push({
@@ -2388,6 +2442,9 @@ export const passesAccess = (
       return true;
     }
     const level = levelAt(nodes);
+    if (level === undefined) {
+      return true;
+    }
     if (isJsonArray(at)) {
       for (const each of at) {
         pending.push([each, level.items, false, depth + 1]);
