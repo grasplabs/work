@@ -580,12 +580,43 @@ export const later = (ms: number): void => {
   at = Math.max(at, Date.now()) + ms;
 };
 
-/** Runs the sync as the clock does, at the fake clock's time, on `given`. */
-export const syncOn = async (given: Env): Promise<void> => {
+/** Core's environment `given` with connect failing each read of a page of `connectionId`'s syncs from a cursor `failing` names. */
+export const readsFailing = (
+  given: Env,
+  connectionId: string,
+  failing: (cursor: string | null) => boolean
+): Env => ({
+  ...given,
+  CONNECT: new Proxy(given.CONNECT, {
+    get: (target, property) => {
+      const value: unknown = Reflect.get(target, property);
+      if (typeof value !== "function") {
+        return value;
+      }
+      if (property === "readSyncPage") {
+        return async (asked: {
+          connectionId: string;
+          cursor: string | null;
+        }) => {
+          if (asked.connectionId === connectionId && failing(asked.cursor)) {
+            throw new Error("Connect did not answer");
+          }
+          const read: unknown = await Reflect.apply(value, target, [asked]);
+          return read;
+        };
+      }
+      return (...args: unknown[]): unknown =>
+        Reflect.apply(value, target, args);
+    },
+  }),
+});
+
+/** Runs the sync as the clock does, at the fake clock's time, on `given`, with `spending` to spend if given. */
+export const syncOn = async (given: Env, spending?: Budget): Promise<void> => {
   await parkOthers();
   vi.useFakeTimers({ toFake: ["Date"], now: clockAt() });
   try {
-    await runSync(given);
+    await runSync(given, spending);
   } finally {
     vi.useRealTimers();
   }

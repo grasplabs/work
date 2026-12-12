@@ -69,6 +69,11 @@ import { acmeTenant, otherTenant } from "./sign-in-config.ts";
 import { signedInApi, signedInWithRole, unique } from "./sign-in.ts";
 import { startedChat } from "./started-chats.ts";
 import { holdsNothing } from "./stored-skills.ts";
+import {
+  syncedConnectionOf,
+  syncedReaders,
+  syncedSourceOf,
+} from "./synced-readers.ts";
 import { conversationTurn } from "./teams-door.ts";
 import { connectDb } from "./test-env.ts";
 import { idleStep } from "./workflow-publishing.ts";
@@ -926,9 +931,12 @@ const plantWorld = async () => {
   // reach nobody. Its twin, the stale list: first shared with the
   // outsider too, then with the holder alone; its only version is the
   // first, which the outsider was among the readers of.
-  const readersId = await add(`Lease terms ${sharedWord} ${readersMarker}`, {
-    kind: "readers",
-    readers: [
+  // Each copied through the holder's own connection, which native sync
+  // reads now (test/synced-readers.ts).
+  const through = await syncedConnectionOf(holder);
+  const readersId = await add(
+    `Lease terms ${sharedWord} ${readersMarker}`,
+    syncedReaders(through, [
       accountOf(holderApi.person),
       { kind: "link" },
       {
@@ -937,19 +945,21 @@ const plantWorld = async () => {
         tenant: acmeTenant,
         group: `group-${readersMarker}`,
       },
-    ],
-  });
+    ]),
+    syncedSourceOf(through)
+  );
   const staleReadersId = await add(
     `Lease draft ${sharedWord} ${staleReadersMarker}`,
-    {
-      kind: "readers",
-      readers: [accountOf(outsiderPerson), accountOf(holderApi.person)],
-    }
+    syncedReaders(through, [
+      accountOf(outsiderPerson),
+      accountOf(holderApi.person),
+    ]),
+    syncedSourceOf(through)
   );
   await changeSourceReaders(env, {
     source: staleReadersId,
     change: crypto.randomUUID(),
-    readers: { kind: "readers", readers: [accountOf(holderApi.person)] },
+    readers: syncedReaders(through, [accountOf(holderApi.person)]),
   });
   // A file native sync copied from the holder's own drive (GRA-1758),
   // only theirs to read at the source: in their own store, in their
@@ -971,10 +981,10 @@ const plantWorld = async () => {
   ownerIds.push(syncId);
   const goneSyncId = await add(
     `Supplier offer ${sharedWord} ${goneSyncMarker}`,
-    {
-      kind: "readers",
-      readers: [accountOf(outsiderPerson), accountOf(holderApi.person)],
-    },
+    syncedReaders(syncConnection, [
+      accountOf(outsiderPerson),
+      accountOf(holderApi.person),
+    ]),
     { producer: "sync", id: `${syncConnection}/1/${unique()}` }
   );
   await eraseSource(env, {
@@ -1038,29 +1048,27 @@ const plantWorld = async () => {
   ]);
   const staleGroupId = await add(
     `Lease annex ${sharedWord} ${staleGroupMarker}`,
-    {
-      kind: "readers",
-      readers: [
-        {
-          kind: "group",
-          provider: "microsoft",
-          tenant: acmeTenant,
-          group: staleGroup,
-        },
-        {
-          kind: "group",
-          provider: "microsoft",
-          tenant: acmeTenant,
-          group: directoryStaleGroup,
-        },
-        {
-          kind: "group",
-          provider: "microsoft",
-          tenant: otherTenant,
-          group: directoryOtherTenantGroup,
-        },
-      ],
-    }
+    syncedReaders(through, [
+      {
+        kind: "group",
+        provider: "microsoft",
+        tenant: acmeTenant,
+        group: staleGroup,
+      },
+      {
+        kind: "group",
+        provider: "microsoft",
+        tenant: acmeTenant,
+        group: directoryStaleGroup,
+      },
+      {
+        kind: "group",
+        provider: "microsoft",
+        tenant: otherTenant,
+        group: directoryOtherTenantGroup,
+      },
+    ]),
+    syncedSourceOf(through)
   );
   // A claim of how a staff-list team works, from its interviews, from
   // the first person who told it (GRA-1741, GRA-1987): every member

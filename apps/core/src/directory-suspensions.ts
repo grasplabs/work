@@ -113,7 +113,8 @@ export const suspendedAt = async (env: Env, now: Date): Promise<string[]> => {
 /**
  * The statements that suspend and lift `kind`'s tied members as the read's
  * rows say, each only while `holds` does (the read's claim), stamped `now`
- * (auth/bans.ts). In order: each lifting recorded, then made; each
+ * and, as when the ban was set or lifted, `changedAt`, taken right before
+ * the batch, after the read's I/O (auth/bans.ts). In order: each lifting recorded, then made; each
  * suspension recorded, then made, and the suspended members' sessions
  * ended; each suspension the last-admin rule withheld recorded. Each is a
  * statement over everyone at once, whatever their number, in the read's
@@ -126,7 +127,8 @@ export const suspensionStatements = (
   db: DrizzleD1Database,
   kind: DirectoryKind,
   holds: SQL,
-  now: Date
+  now: Date,
+  changedAt: Date
 ): BatchItem<"sqlite">[] => {
   const user = sql`${members.userId}`;
   const ours = and(eq(members.organizationId, organizationId), holds);
@@ -167,7 +169,8 @@ export const suspensionStatements = (
     db,
     "directory",
     membersWhere(tiedTo(kind, user, true)),
-    now
+    now,
+    changedAt
   );
   const { banning, statements: suspend } = banStatements(
     db,
@@ -175,7 +178,8 @@ export const suspensionStatements = (
     membersWhere(
       sql`${disabled} AND (${members.role} <> 'admin' OR ${anotherAdminStays})`
     ),
-    now
+    now,
+    changedAt
   );
   return [
     recorded("member.unsuspended", lifting(user)),

@@ -2416,6 +2416,13 @@
       "when": 1797056990539,
       "tag": "0344_release_pins_holds_only",
       "breakpoints": true
+    },
+    {
+      "idx": 345,
+      "version": "6",
+      "when": 1797063188309,
+      "tag": "0345_sync_reader_pairs",
+      "breakpoints": true
     }
   ]
 }

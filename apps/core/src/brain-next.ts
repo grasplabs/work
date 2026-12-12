@@ -159,6 +159,7 @@ import { drizzle } from "drizzle-orm/d1";
 import { z } from "zod";
 
 import { memberFrom, memberOf, memberReads } from "./auth/identity.ts";
+import type { Member } from "./auth/identity.ts";
 import { erasureBegun } from "./brain-hand-overs.ts";
 import {
   forgetOwnStoreHealth,
@@ -174,6 +175,7 @@ import { organizationTimeZone } from "./company-day.ts";
 import {
   activeAudiences,
   audiencesRead,
+  connectionOwnersNow,
   sharedPlacesRead,
 } from "./connection-audiences.ts";
 import type { AudienceRow } from "./connection-audiences.ts";
@@ -203,6 +205,13 @@ import {
   readerPrincipalsOf,
   signInAccountsRead,
 } from "./source-readers.ts";
+import {
+  heldPairsOf,
+  keptPairsOf,
+  liveOf,
+  pairedConnectionsOf,
+  pairPrincipalOf,
+} from "./synced-pairs.ts";
 
 // The Brain, as core reaches it (@grasp-os/brain-next). The Brain knows no
 // people or teams: core names them as principals, a person by their user
@@ -312,9 +321,13 @@ const sourceReadersSchema = z.discriminatedUnion("kind", [
   }),
   // Those the system an item lives in lists as its readers (GRA-1761),
   // each named as a group no other reader's name can be, an account by
-  // its token (source-readers.ts), short enough for one.
+  // its token (source-readers.ts), short enough for one, while the
+  // person's own connection it was copied through still reads it
+  // (synced-pairs.ts): only for what native sync copies through it
+  // (`sync`).
   z.strictObject({
     kind: z.literal("readers"),
+    connectionId: connectionIdSchema,
     readers: z.array(
       sourceReaderSchema.refine(
         (reader) =>
@@ -913,17 +926,10 @@ const accessOf = (
   }
 };
 
-/**
- * The Brain's access for `readers`, a copied list's accounts by their
- * tokens, minted where a list names one first (source-readers.ts).
- */
-const accessFor = async (
-  env: Pick<Env, "DB" | "BETTER_AUTH_SECRET">,
-  readers: SourceReaders
+/** The Brain's access for `readers` other than a copied list's. */
+const otherAccessOf = async (
+  readers: Exclude<SourceReaders, { kind: "readers" }>
 ): Promise<Access> => {
-  if (readers.kind === "readers") {
-    return accessOf(readers, await readerPrincipalsOf(env, readers.readers));
-  }
   if (readers.kind === "place") {
     return {
       kind: "audience",
@@ -935,6 +941,59 @@ const accessFor = async (
     };
   }
   return accessOf(readers);
+};
+
+/**
+ * The Brain's access for `readers` of `source`, a copied list's accounts
+ * by their tokens, minted where a list names one first (source-readers.ts),
+ * with the readers kept for the file's pairs (`pairs`, synced-pairs.ts),
+ * which the write keeps alone once the Brain has it (`keepPairs`).
+ */
+const accessFor = async (
+  env: Pick<Env, "DB" | "BETTER_AUTH_SECRET">,
+  readers: SourceReaders,
+  source: SourceRef
+): Promise<{ access: Access; pairs?: string[] }> => {
+  if (readers.kind === "readers") {
+    // Each reader paired with the connection the list was copied through
+    // (synced-pairs.ts), each kept for the file before the list reaches
+    // the Brain (`readerPrincipalsOf`): only someone who holds the reader
+    // reads it, and only while the connection is live. None is nobody.
+    const pairs = await readerPrincipalsOf(env, readers.readers, {
+      connectionId: readers.connectionId,
+      source: sourceKeyOf(source),
+    });
+    return {
+      access: accessOf(
+        readers,
+        await Promise.all(
+          pairs.map(
+            async (principal) =>
+              await pairPrincipalOf(readers.connectionId, principal)
+          )
+        )
+      ),
+      pairs,
+    };
+  }
+  return { access: await otherAccessOf(readers) };
+};
+
+/**
+ * Keeps, of the readers kept for the file `source` (synced-pairs.ts), only
+ * `pairs`, those of the list the Brain now holds it for (none for one it
+ * holds for no pair, or doesn't hold): after the Brain's write, so until
+ * then the readers of its version before stay. Only for what sync keeps
+ * of a person's own connection, the only source a pair names.
+ */
+const keepPairs = async (
+  env: Pick<Env, "DB">,
+  source: SourceRef,
+  pairs: readonly string[] = []
+): Promise<void> => {
+  if (source.producer === "sync") {
+    await keptPairsOf(drizzle(env.DB), sourceKeyOf(source), pairs);
+  }
 };
 
 /**
@@ -979,72 +1038,6 @@ const withPlaces = async (
 };
 
 /**
- * The member `personId`'s own groups: their teams as core counts them
- * now, the company, and the members reading as themselves
- * (`membersGroup`), with the shared connections' audiences as core
- * keeps them now. Refused once they have no current membership.
- *
- * With `asThemselves`, also the groups of the accounts they proved are
- * theirs (`accountGroups`, source-readers.ts): those they sign in with,
- * read in the same batch, and the suite accounts they connected as their
- * own, as connect has them now. Only for a person reading as themselves:
- * an account is the person, and code acting for them reads no more of
- * what an item's own list gives them than their own store.
- */
-const memberGroupsOf = async (
-  env: ReaderEnv,
-  personId: string,
-  asThemselves = false
-): Promise<{
-  person: string;
-  groups: string[];
-  audiences: readonly HeldAudience[];
-  accountGroups: string[];
-  sourceGroups: string[];
-}> => {
-  const id = checked(idSchema, personId);
-  // One snapshot: their teams, the audiences, the places picked on the
-  // connections, their sign-in accounts and the groups the directory
-  // lists them in, as one batch reads them.
-  const db = drizzle(env.DB);
-  const [
-    [membership, memberTeams, audiences, places, signIns, directory],
-    connected,
-  ] = await Promise.all([
-    db.batch([
-      ...memberReads(env, db, id),
-      audiencesRead(db),
-      sharedPlacesRead(db),
-      signInAccountsRead(db, id),
-      directoryGroupsRead(db, id),
-    ]),
-    asThemselves ? env.CONNECT.personalAccounts(id) : [],
-  ]);
-  const member = memberFrom(id, membership, memberTeams);
-  if (member === undefined) {
-    throw permissionErrors.create("permission.person_inactive");
-  }
-  const held = asThemselves
-    ? await heldPrincipalsOf(env, member.userId, {
-        signIns,
-        connected,
-        directory,
-      })
-    : { accounts: [], groups: [] };
-  return {
-    person: member.userId,
-    groups: [
-      ...member.teams.map(({ id: teamId }) => teamGroup(teamId)),
-      companyGroup,
-      membersGroup,
-    ],
-    audiences: await withPlaces(await activeAudiences(env, audiences), places),
-    accountGroups: held.accounts,
-    sourceGroups: held.groups,
-  };
-};
-
-/**
  * `groups`, with the group of each shared connection whose audience
  * is one of them (GRA-1831): `company` for everyone, a team's for that
  * team. So what agents read through it reaches exactly as far as a
@@ -1081,67 +1074,185 @@ const withConnections = (
   };
 };
 
+/** A member's own groups: their teams, the company and the members reading as themselves. */
+const ownGroupsOf = (member: Pick<Member, "teams">): string[] => [
+  ...member.teams.map(({ id: teamId }) => teamGroup(teamId)),
+  companyGroup,
+  membersGroup,
+];
+
+/**
+ * The member `personId`'s own groups: their teams as core counts them
+ * now, the company, and the members reading as themselves
+ * (`membersGroup`), with the shared connections' audiences as core
+ * keeps them now. Refused once they have no current membership.
+ *
+ * With `asThemselves`, also the pairs they hold (`pairs`,
+ * synced-pairs.ts): of each file a person's own connection shared, while
+ * that connection is live, its readers among the accounts they proved
+ * are theirs (source-readers.ts: those they sign in with, read in the
+ * same batch, and the suite accounts they connected as their own, as
+ * connect has them now), those accounts' tenants and the provider groups
+ * they provably hold. A copied list is kept for its pairs alone, so its
+ * readers' own groups open nothing, and are not held. Only for a person
+ * reading the shared store as themselves: an account is the person, and
+ * code acting for them reads no more of what an item's own list gives
+ * them than their own store. As many pairs as the bound of groups leaves
+ * room for after their own groups and the places picked on shared
+ * connections (`readerGroupsOf`).
+ *
+ * Connect is asked once, for the connections of the audiences and those
+ * of the pairs together; where it fails, the read fails.
+ */
+const memberGroupsOf = async (
+  env: ReaderEnv,
+  personId: string,
+  asThemselves = false
+): Promise<{
+  person: string;
+  groups: string[];
+  audiences: readonly HeldAudience[];
+  pairs: string[];
+}> => {
+  const id = checked(idSchema, personId);
+  // One snapshot: their teams, the audiences, the places picked on the
+  // connections, their sign-in accounts and the groups the directory
+  // lists them in, as one batch reads them.
+  const db = drizzle(env.DB);
+  const [
+    [membership, memberTeams, audiences, places, signIns, directory],
+    connected,
+  ] = await Promise.all([
+    db.batch([
+      ...memberReads(env, db, id),
+      audiencesRead(db),
+      sharedPlacesRead(db),
+      signInAccountsRead(db, id),
+      directoryGroupsRead(db, id),
+    ]),
+    asThemselves ? env.CONNECT.personalAccounts(id) : [],
+  ]);
+  const member = memberFrom(id, membership, memberTeams);
+  if (member === undefined) {
+    throw permissionErrors.create("permission.person_inactive");
+  }
+  const held = asThemselves
+    ? await heldPrincipalsOf(env, member.userId, {
+        signIns,
+        connected,
+        directory,
+      })
+    : { accounts: [], groups: [] };
+  const principals = [...held.accounts, ...held.groups];
+  // Pairs pair a reader of their own: none for code reading for them,
+  // whose principals are none.
+  const paired = await pairedConnectionsOf(db, principals, Date.now());
+  const owners = await connectionOwnersNow(env, [
+    ...new Set([
+      ...audiences.map(({ connectionId }) => connectionId),
+      ...paired.map(({ connectionId }) => connectionId),
+    ]),
+  ]);
+  const groups = ownGroupsOf(member);
+  const withPlaceGroups = await withPlaces(
+    activeAudiences(owners, audiences),
+    places
+  );
+  // The room the bound leaves after their own groups and the places, as
+  // a reader holds them (`readerGroupsOf`, `asHeld`).
+  const shared = withConnections(groups, withPlaceGroups);
+  const pairs = await heldPairsOf(
+    db,
+    member.userId,
+    liveOf(paired, owners),
+    principals,
+    readerGroupsMax - new Set(shared.groups).size - shared.places.length
+  );
+  return {
+    person: member.userId,
+    groups,
+    audiences: withPlaceGroups,
+    pairs,
+  };
+};
+
 /**
  * A person's groups as their reader holds them: their own (`own`: teams,
- * the company, connections, the accounts they proved and their tenants),
- * each once, then the groups of theirs at a provider that sources name
- * (`sourceGroups`, sorted: source-readers.ts `heldPrincipalsOf`), as many
+ * the company, connections), each once, then the rest (`more`: the
+ * places picked on shared connections, then the pairs they hold), as many
  * as there is room for beside them (`readerGroupsMax`). Past it, only the
- * last of those provider groups are left out: what is shared with them
- * alone isn't read, and everything else is, so a person in more groups
- * that sources name than a reader holds keeps the rest of their search. A
+ * last of the rest are left out, and logged, with counts alone: what is
+ * shared with them alone isn't read, and everything else is, so a person
+ * who holds more than a reader can keeps the rest of their search. A
  * person whose own groups pass the bound is refused, as before.
  */
-const asHeld = (
-  own: readonly string[],
-  sourceGroups: readonly string[]
-): string[] => {
+const asHeld = (own: readonly string[], more: readonly string[]): string[] => {
   const held = [...new Set(own)];
-  return [
-    ...held,
-    ...sourceGroups.slice(0, Math.max(0, readerGroupsMax - held.length)),
-  ];
+  const room = Math.max(0, readerGroupsMax - held.length);
+  if (more.length > room) {
+    log.warn("brain.reader_groups_left_out", {
+      room,
+      left: more.length - room,
+    });
+  }
+  return [...held, ...more.slice(0, room)];
 };
 
 /**
  * The reader's groups from `groups` (their own, before the connections')
- * and `audiences` (withConnections), with `accountGroups` and the provider
- * groups sources name (`sourceGroups`), as a reader holds them (`asHeld`):
- * their own first, then the provider groups, then the places picked on
- * shared connections, last. So past the bound, only the last places go
- * unread, for those whose audiences hold more of them than fit: a bulk
- * grant an admin made, which an admin can narrow. Never what a source
- * shares with a group of the person's own, which nothing else gives them.
+ * and `audiences` (withConnections), with the pairs they hold (`pairs`,
+ * memberGroupsOf), as a reader holds them (`asHeld`): their own first,
+ * then the places picked on shared connections, then the pairs, last. A
+ * place is the company's grant to an audience, which an admin sees and
+ * can narrow; the pairs grow with every person's own connection that
+ * shares with them, so past the bound, the last of those go unread
+ * (memberGroupsOf reads no more of them than fit).
  */
 const readerGroupsOf = (
   groups: readonly string[],
   audiences: readonly HeldAudience[],
-  accountGroups: readonly string[] = [],
-  sourceGroups: readonly string[] = []
+  pairs: readonly string[] = []
 ): string[] => {
   const shared = withConnections(groups, audiences);
-  return asHeld(
-    [...shared.groups, ...accountGroups],
-    [...sourceGroups, ...shared.places]
-  );
+  return asHeld(shared.groups, [...shared.places, ...pairs]);
 };
 
 /**
  * The member `personId` as the Brain's reader: the person, their teams as
  * core counts them now, the company, the members reading as themselves
  * (`membersGroup`), and the shared connections whose audience holds
- * them (`withConnections`). Refused once they have no current membership.
+ * them (`withConnections`), with the pairs they hold. Refused once they
+ * have no current membership.
  */
 const personReaderOf = async (
   env: ReaderEnv,
   personId: string
 ): Promise<PersonReader> => {
-  const { person, groups, audiences, accountGroups, sourceGroups } =
-    await memberGroupsOf(env, personId, true);
-  return {
-    person,
-    groups: readerGroupsOf(groups, audiences, accountGroups, sourceGroups),
-  };
+  const { person, groups, audiences, pairs } = await memberGroupsOf(
+    env,
+    personId,
+    true
+  );
+  return { person, groups: readerGroupsOf(groups, audiences, pairs) };
+};
+
+/**
+ * The member `personId` as the reader of their own store alone: the
+ * person, their teams as core counts them now, the company and the
+ * members reading as themselves. Refused once they have no current
+ * membership. Nothing their own store holds is for a shared connection's
+ * audience or a pair (`keptIn`), so neither is read, and connect is not
+ * asked: their own store answers them while connect doesn't.
+ */
+const ownReaderOf = async (
+  env: ReaderEnv,
+  personId: string
+): Promise<PersonReader> => {
+  const member = await memberOf(env, checked(idSchema, personId));
+  if (member === undefined) {
+    throw permissionErrors.create("permission.person_inactive");
+  }
+  return { person: member.userId, groups: ownGroupsOf(member) };
 };
 
 /**
@@ -1172,14 +1283,14 @@ const readerOf = async (
   reach: Reach,
   teams: readonly string[] = []
 ): Promise<Reader> => {
-  const { person, groups, audiences, accountGroups, sourceGroups } =
-    await memberGroupsOf(env, personId, reach === "person");
+  const { person, groups, audiences, pairs } = await memberGroupsOf(
+    env,
+    personId,
+    reach === "person"
+  );
   switch (reach) {
     case "person": {
-      return {
-        person,
-        groups: readerGroupsOf(groups, audiences, accountGroups, sourceGroups),
-      };
+      return { person, groups: readerGroupsOf(groups, audiences, pairs) };
     }
     case "teams": {
       // Never what members read as themselves alone (`membersGroup`).
@@ -1229,15 +1340,17 @@ const refuseOtherConnectionReaders = (
     );
   }
   // What native sync copies from a place picked on a shared connection
-  // (GRA-1719), and only that, is for the place's group: keyed under the
+  // (GRA-1719), and only that, is for the place's group; what it copies
+  // through a person's own connection, and only that, for its readers'
+  // pairs with that connection (synced-pairs.ts): each keyed under the
   // connection (brain-sync.ts `keyOf`).
   if (
-    readers.kind === "place" &&
+    (readers.kind === "place" || readers.kind === "readers") &&
     (source.producer !== "sync" ||
       !source.id.startsWith(`${readers.connectionId}/`))
   ) {
     throw new Error(
-      "Refused: only what native sync copies from a shared connection's picked place is for that place, keyed under the connection"
+      "Refused: only what native sync copies through a connection is for that connection's place or readers, keyed under the connection"
     );
   }
 };
@@ -1263,6 +1376,28 @@ const sourceRefusalOf = (error: unknown): unknown => {
     return brainSourceErrors.create("brain.source_removed");
   }
   return error;
+};
+
+/**
+ * `error` as `sourceRefusalOf` gives it, once the readers kept for the
+ * file `source` (`pairs`, `accessFor`) are gone where an erasure closed
+ * its key: the Brain holds it for no one, now or later, so the readers
+ * this write named before it would otherwise stay with no file.
+ */
+const refusedWithPairs = async (
+  env: Pick<Env, "DB">,
+  source: SourceRef,
+  pairs: readonly string[] | undefined,
+  error: unknown
+): Promise<unknown> => {
+  const refused = sourceRefusalOf(error);
+  if (
+    pairs !== undefined &&
+    brainSourceErrors.codeOf(refused) === "brain.source_erased"
+  ) {
+    await keepPairs(env, source);
+  }
+  return refused;
 };
 
 /** How the Brain draws memories from what `said` says was said. */
@@ -1369,7 +1504,7 @@ export const addSource = async (
   if (problem !== undefined) {
     throw brainSourceErrors.create(problem);
   }
-  const access = await accessFor(env, readers);
+  const { access, pairs } = await accessFor(env, readers, source);
   const key = sourceKeyOf(source);
   const extract =
     said === undefined ? {} : { extract: await extractOf(env, said) };
@@ -1395,7 +1530,13 @@ export const addSource = async (
         )
     ));
   } catch (error) {
-    throw sourceRefusalOf(error);
+    throw await refusedWithPairs(env, source, pairs, error);
+  }
+  // A newer version the Brain holds keeps the readers its write kept: those
+  // this write named that it doesn't stay until the file's next write, which
+  // fails closed (a pair whose connection holds no such file reads nothing).
+  if (pairs !== undefined && newer !== true) {
+    await keepPairs(env, source, pairs);
   }
   return { source, version, ...(newer === true ? { newer } : {}) };
 };
@@ -1452,7 +1593,7 @@ export const changeSourceReaders = async (
     );
   }
   refuseOtherConnectionReaders(source, readers);
-  const access = await accessFor(env, readers);
+  const { access, pairs } = await accessFor(env, readers, source);
   const extract =
     said === undefined || narrowOnly === true
       ? {}
@@ -1469,6 +1610,13 @@ export const changeSourceReaders = async (
           ...(readAt === undefined ? {} : { readAt: readAt.getTime() }),
         })
     );
+    // The readers the Brain now holds it for, none where it holds it no
+    // more; a newer version keeps the readers its write kept. A source
+    // keeps its kind of readers for life (`keptIn`): only a copied list's
+    // has any.
+    if (pairs !== undefined && made?.newer !== true) {
+      await keepPairs(env, source, made === null ? [] : pairs);
+    }
     return made === null
       ? null
       : {
@@ -1477,7 +1625,7 @@ export const changeSourceReaders = async (
           ...(made.newer === true ? { newer: made.newer } : {}),
         };
   } catch (error) {
-    throw sourceRefusalOf(error);
+    throw await refusedWithPairs(env, source, pairs, error);
   }
 };
 
@@ -2045,13 +2193,16 @@ export interface SourcePage {
  * The shared connections whose audience holds the member
  * `personId` now, as their own reader does (`personReaderOf`): those
  * whose kept reads every read of theirs may return (GRA-1831), by ID.
- * Refused once they are no longer a member.
+ * Their pairs name no shared connection, so they are not read: the
+ * accounts connect holds for them are not asked. Refused once they are
+ * no longer a member.
  */
 export const readableConnectionsOf = async (
   env: ReaderEnv,
   personId: string
 ): Promise<string[]> => {
-  const { groups } = await personReaderOf(env, personId);
+  const { groups: own, audiences } = await memberGroupsOf(env, personId);
+  const { groups } = withConnections(own, audiences);
   return groups.flatMap((group) =>
     group.startsWith(connectionPrefix)
       ? [group.slice(connectionPrefix.length)]
@@ -2305,6 +2456,19 @@ export const eraseSource = async (
     return;
   }
   await brain(env).eraseSource(request);
+};
+
+/**
+ * Erases what sync kept of an item as `eraseSource` erases a source, and
+ * then the readers kept for its pairs (synced-pairs.ts): nothing of it is
+ * held for them any more. Safe to repeat.
+ */
+export const eraseSyncedSource = async (
+  env: BrainEnv & Pick<Env, "DB">,
+  erased: { source: SourceRef; readers: SourceReaders; reason: ErasureReason }
+): Promise<void> => {
+  await eraseSource(env, erased);
+  await keepPairs(env, erased.source);
 };
 
 const sourceRemovalSchema = z.strictObject({
@@ -2861,7 +3025,7 @@ export const readInstructionFilesAs = async (
   // An instruction file is never a team's, so its reader is the person,
   // the company and the App they build, if any: not the teams core counts
   // them in.
-  const { person } = await personReaderOf(env, personId);
+  const { person } = await ownReaderOf(env, personId);
   const groups =
     app === undefined ? [companyGroup] : [companyGroup, appGroup(app)];
   const reader = { person, groups };
@@ -3314,7 +3478,7 @@ export const erasedForGoodAs = async (
   if (refs.length === 0 && pins.length === 0) {
     return { sources: [], memories: [] };
   }
-  const own = ownBrainOf(env, await readerOf(env, personId, "person"));
+  const own = ownBrainOf(env, await ownReaderOf(env, personId));
   if (own === undefined) {
     throw new Error("A member reads as a person");
   }
@@ -5073,7 +5237,7 @@ export const rememberAs = async (
     rememberedSchema,
     remembered
   );
-  const reader = await personReaderOf(env, personId);
+  const reader = await ownReaderOf(env, personId);
   const { person } = reader;
   const store = ownBrain(env, person);
   let added: Awaited<ReturnType<Brain["addMemories"]>>;
@@ -5130,7 +5294,7 @@ export const ownWordAs = async (
   entity: string,
   ids: readonly string[]
 ): Promise<string[] | null> => {
-  const reader = await personReaderOf(env, personId);
+  const reader = await ownReaderOf(env, personId);
   const store = ownBrain(env, reader.person);
   const asked = new Set(ids);
   const found = new Map<string, string>();
@@ -5228,7 +5392,7 @@ export const ownEntityAs = async (
   entity: string
 ): Promise<OwnEntity | null> => {
   const id = checked(entityIdSchema, entity);
-  const reader = await personReaderOf(env, personId);
+  const reader = await ownReaderOf(env, personId);
   const store = ownBrain(env, reader.person);
   const read = await store.readEntity({ entity: id, reader });
   if (read === null) {
@@ -5255,7 +5419,7 @@ export const ownEntityIdAs = async (
   env: BrainEnv & ReaderEnv,
   personId: string
 ): Promise<EntityId | null> => {
-  const reader = await personReaderOf(env, personId);
+  const reader = await ownReaderOf(env, personId);
   return await ownBrain(env, reader.person).ownEntity({ reader });
 };
 
@@ -5273,7 +5437,7 @@ export const profileAs = async (
   personId: string,
   budget: { tokens: number }
 ): Promise<{ memories: RecalledMemory[] }> => {
-  const reader = await personReaderOf(env, personId);
+  const reader = await ownReaderOf(env, personId);
   const { memories } = await ownBrain(env, reader.person).readProfile({
     reader,
     budget,
@@ -5317,7 +5481,7 @@ export const forgetAs = async (
   memory: string
 ): Promise<MemoryChangeOutcome> => {
   const id = checked(memoryIdSchema, memory);
-  const reader = await personReaderOf(env, personId);
+  const reader = await ownReaderOf(env, personId);
   try {
     const retired = await ownBrain(env, reader.person).retireMemory({
       memory: id,
@@ -5801,8 +5965,12 @@ export const confirmAs = async (
   memory: StoredMemoryPlace | Readonly<Record<string, unknown>>
 ): Promise<MemoryChangeOutcome> => {
   const { store, memory: id } = checked(memoryPlaceSchema, memory);
-  // The person on their own Brain page: both stores (`"person"` reach).
-  const reader = await personReaderOf(env, personId);
+  // The person on their own Brain page: both stores (`"person"` reach),
+  // their own read without connect (`ownReaderOf`).
+  const reader = await (store === "own" ? ownReaderOf : personReaderOf)(
+    env,
+    personId
+  );
   try {
     return await storeNamed(env, reader, store).confirmMemory({
       memory: id,
@@ -5858,8 +6026,12 @@ export const correctAs = async (
   correction: Correction | Readonly<Record<string, unknown>>
 ): Promise<RememberedMemory | null> => {
   const { wrong, right, change } = checked(correctionSchema, correction);
-  // The person on their own Brain page: both stores (`"person"` reach).
-  const reader = await personReaderOf(env, personId);
+  // The person on their own Brain page: both stores (`"person"` reach),
+  // their own read without connect (`ownReaderOf`).
+  const reader = await (wrong.store === "own" ? ownReaderOf : personReaderOf)(
+    env,
+    personId
+  );
   const store = storeNamed(env, reader, wrong.store);
   const [read, entity] = await Promise.all([
     keptMemory(store, reader, wrong.entity, wrong.memory),
@@ -6098,7 +6270,9 @@ export const publishAs = async (
   share: Share | Readonly<Record<string, unknown>>
 ): Promise<Shared | null> => {
   const { memory, shown, audience, change } = checked(shareSchema, share);
-  const reader = await personReaderOf(env, personId);
+  // Their own memory, read in their own store, and their teams and the
+  // company: nothing of connect's (`ownReaderOf`).
+  const reader = await ownReaderOf(env, personId);
   const group =
     audience === "company" ? companyGroup : teamGroup(audience.team);
   // Their teams as core counts them now, and the company.
@@ -6192,7 +6366,7 @@ export const unpublishAs = async (
   memory: string
 ): Promise<RetiredMemory | null> => {
   const id = checked(memoryIdSchema, memory);
-  const { person } = await personReaderOf(env, personId);
+  const { person } = await ownReaderOf(env, personId);
   try {
     return await brain(env).retireWritten({
       memory: id,

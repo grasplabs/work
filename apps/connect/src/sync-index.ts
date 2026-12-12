@@ -383,7 +383,9 @@ export type Refusal = "stale" | "listing";
  * its commit keeps them all (`emptyListing`). For the last page of a
  * listing or relist that saw every record of its place, and some, that
  * it does (`complete`): its commit deletes what the listing didn't see
- * (`endsComplete`). Or why nothing was staged: a
+ * (`endsComplete`), and when that listing began (`began`, its first
+ * page's `readAt`, as its commit sets `listed_at`). Or why nothing was
+ * staged: a
  * `Refusal`, a listing's page leading back to a checkpoint the listing
  * already reached (`cycle`), or a page of a source erased here (`erased`).
  */
@@ -396,6 +398,7 @@ export type StageOutcome =
       deleted: string[];
       emptyListing?: number;
       complete?: true;
+      began?: number;
     }
   | { outcome: Refusal | "cycle" | "erased" };
 
@@ -936,7 +939,8 @@ const commitRecords = (
  * its commit will end it (`commitRecords`, `finishFull`): one that saw no
  * record ([empty]), how many records the index holds that it keeps
  * (`emptyListing`); one that saw every record of its place, and some,
- * that it does (`complete`). What this counts is what the commit keeps:
+ * that it does (`complete`), with when it began (`began`, [listed]: what
+ * the commit sets `listed_at` to). What this counts is what the commit keeps:
  * nothing else moves the index's records but a commit, and one since, or
  * an abandoned listing or an erase, makes this page stale.
  */
@@ -947,18 +951,21 @@ const stagedEnd = (
     from: string | null;
     hasMore: boolean;
     whole: boolean;
+    readAt: number;
   }
-): { emptyListing?: number; complete?: true } => {
+): { emptyListing?: number; complete?: true; began?: number } => {
   if (page.stream === "changes" || page.hasMore) {
     return {};
   }
   const current = stateOf(tx);
   const seen = (page.from === null ? 0 : current.seen) + stagedCount(tx);
   const kept = seen === 0 ? keptCount(tx) : 0;
+  // [listed]: its first page began it; a later one, the state its first set.
+  const began = page.from === null ? page.readAt : current.listingBegan;
   return {
     ...(kept > 0 ? { emptyListing: kept } : {}),
     ...(endsComplete(page, page.from !== null && current.relistCut, seen)
-      ? { complete: true as const }
+      ? { complete: true as const, ...(began === null ? {} : { began }) }
       : {}),
   };
 };

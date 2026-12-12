@@ -32,7 +32,6 @@ import {
   ownPlace,
   placesListing,
   syncErrors,
-  syncFeedSchema,
   syncItemSchema,
 } from "@grasp-os/shared/sync";
 import type {
@@ -47,7 +46,7 @@ import { uploadTypes } from "@grasp-os/shared/uploads";
 import type { UploadMediaType } from "@grasp-os/shared/uploads";
 import { connectorEventSchema } from "@grasp-os/shared/workflows";
 import { clockLeaseMs, clockPeriods } from "@grasp-os/workerflow/clock";
-import { and, asc, eq, isNotNull, lt, sql } from "drizzle-orm";
+import { and, asc, eq, getTableColumns, isNotNull, lt, sql } from "drizzle-orm";
 import type { SQL, SQLWrapper } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import type { DrizzleD1Database } from "drizzle-orm/d1";
@@ -70,13 +69,15 @@ import {
   addSource,
   changeSourceReaders,
   eraseOwnGroup,
-  eraseSource,
+  eraseSyncedSource,
   eventsPerAddMax,
   principalMaxLength,
   recordEvents,
   sourceTextProblem,
 } from "./brain-next.ts";
 import type { ObservedStep, SourceReaders, SourceRef } from "./brain-next.ts";
+import { brainSyncsTaken, feedOfType } from "./brain-syncs-taken.ts";
+import type { Routes, Taken } from "./brain-syncs-taken.ts";
 import {
   brainSyncCatchUps,
   brainSyncDisconnects,
@@ -86,6 +87,8 @@ import {
   brainSyncSources,
   connectionAudiences,
   connectionBrainErasures,
+  syncReaderPairs,
+  users,
 } from "./db/core/schema.ts";
 import { inList } from "./db/d1.ts";
 import { insertWhere, value } from "./db/insert-where.ts";
@@ -497,15 +500,6 @@ const readerKeyOf = (reader: SourceReader): string | undefined => {
 };
 
 /**
- * How a sync's items are placed on a person's own connection: all of them
- * in its owner's own store (`owner`: a declared sync of mail or of a
- * calendar, whatever an item names), or each file by who may open it at
- * the source (`readers`: a native sync's, and a declared sync of the
- * person's own drive). A constant of the sync, never read from a page.
- */
-type Routes = "owner" | "readers";
-
-/**
  * Where `item` goes and who reads it. Of a place picked on a shared
  * connection, the shared store, for the place's group. Of a person's own
  * connection, its owner's own store for a sync of `owner` routes, and for
@@ -558,11 +552,14 @@ const planOf = (
   if (keys.every((key) => key === owner)) {
     return own;
   }
-  // Only ever hashed into a change key: no row keeps a reader.
+  // Only ever hashed into a change key: no row keeps a reader. Read only
+  // while this connection is live (synced-pairs.ts); "paired" in the key,
+  // so a copy given its readers before they were paired is given them
+  // again at its next read.
   return {
     store: "shared",
-    readers: { kind: "readers", readers },
-    readersKey: JSON.stringify(keys),
+    readers: { kind: "readers", connectionId: source.connectionId, readers },
+    readersKey: JSON.stringify(["paired", ...keys]),
   };
 };
 
@@ -868,7 +865,7 @@ const finishLeaving = async (applying: Applying, row: Item): Promise<Item> => {
     return row;
   }
   spend(budget, row.leavingStore === "own" ? 2 : 1);
-  await eraseSource(env, {
+  await eraseSyncedSource(env, {
     source: sourceRefOf(row.leaving),
     readers: addedReaders(applying, row.leavingStore),
     reason: "deleted",
@@ -1710,6 +1707,23 @@ const namesOnly = (page: SyncPage): boolean =>
   page.items.every((item) => item.gone || item.content === null);
 
 /**
+ * What the end of a listing or relist that named everything sets: when it
+ * began (`listingBegan`, stored before any item carried its number), as
+ * when the source was listed last, and none under way. Never the time of
+ * the page that ends it: a page applied and then not committed (a budget
+ * or a failure) already gave its items the listing's number, so a retry's
+ * read is no start of it. One that doesn't know when it began (begun by
+ * a release before this, or a restart's that cleared it) sets no time:
+ * what its source shared waits for the next.
+ */
+const listedOf = (
+  source: Pick<Source, "listingBegan">
+): Pick<typeof brainSyncSources.$inferInsert, "listedAt" | "listingBegan"> =>
+  source.listingBegan === null
+    ? { listingBegan: null }
+    : { listedAt: source.listingBegan, listingBegan: null };
+
+/**
  * Where a relist's page moves it: on while there is more; a names-only
  * listing that ended goes on to fetch what it noted (`relistCatchUp`), at
  * once; a full listing that ended ends the relist until its next day. A
@@ -1747,7 +1761,7 @@ const relistMoved = async (
       relistAt: new Date(now),
     };
   }
-  return await endedRelist(source, now);
+  return { ...(await endedRelist(source, now)), ...listedOf(source) };
 };
 
 /**
@@ -1944,12 +1958,15 @@ const settle = async (
 const commit = async (applying: Applying, page: SyncPage): Promise<void> => {
   const { write, source } = applying;
   const now = Date.now();
+  // A listing that ended named all the source holds.
+  const listed = source.listingOpen && !page.more ? listedOf(source) : {};
   const cursorMoved =
     applying.stream === "changes"
       ? {
           cursor: page.cursor,
           listingOpen: source.listingOpen && page.more,
           dueAt: new Date(page.more ? now : now + pollMs),
+          ...listed,
         }
       : await relistMoved(applying, page, now);
   // Before the cursor moves, which gives up the lease that fences it.
@@ -1981,6 +1998,7 @@ const release = async (
       Source,
       | "cursor"
       | "listing"
+      | "listingBegan"
       | "listingOpen"
       | "lastError"
       | "relistCursor"
@@ -2224,10 +2242,17 @@ export const syncForStaff = async (
 /**
  * Starts `applying`'s daily relist, unless a listing is under way already
  * (the first, or a restart's), which is one: then the relist waits for
- * its next day. A relist is a listing of its own number, from the start.
+ * its next day. A relist is a listing of its own number, from the start,
+ * which begins now: stored in the write that takes the number, before
+ * any item (its own or a changes page's) can carry it. It stays due from
+ * `due`, when it was claimed as due (`claimNext`), not its daily time: a
+ * page stopped by the budget, or a run that died, leaves it due at once.
  * Whether it started.
  */
-const startRelist = async (applying: Applying): Promise<boolean> => {
+const startRelist = async (
+  applying: Applying,
+  due: number
+): Promise<boolean> => {
   const { db, write, budget, source } = applying;
   const now = Date.now();
   spend(budget, 1);
@@ -2249,7 +2274,9 @@ const startRelist = async (applying: Applying): Promise<boolean> => {
           relistCatchUp: false,
           relistCursor: null,
           listing: source.listing + 1,
-          relistSince: source.relistAt,
+          listingBegan: new Date(now),
+          relistAt: new Date(due),
+          relistSince: new Date(due),
         },
         sourceRowOf(source, source.place)
       )
@@ -2291,6 +2318,8 @@ const finishRelist = async (applying: Applying): Promise<void> => {
         brainSyncSources,
         {
           ...(await endedRelist(source, Date.now())),
+          // Its listing named everything, and all it noted is fetched.
+          ...listedOf(source),
           leaseId: null,
           leaseUntil: null,
         },
@@ -2313,10 +2342,43 @@ const nativeKindOf = (source: Source): Kind => {
 };
 
 /**
+ * Records when `applying`'s listing began, at its first page, before the
+ * page is applied: a source's first listing, or one a restart or a place
+ * listed again opened, has no start until then (a relist's is written as
+ * it takes its number: `startRelist`). Written once for its number: a
+ * page applied but not committed, read again, keeps the start of the
+ * first read, since its items already carry the number. One begun by a
+ * release before this, from a cursor, has none, and ends with no time.
+ */
+const beginListing = async (applying: Applying): Promise<void> => {
+  const { write, budget, source } = applying;
+  if (
+    applying.stream !== "changes" ||
+    !source.listingOpen ||
+    source.cursor !== null ||
+    source.listingBegan !== null
+  ) {
+    return;
+  }
+  spend(budget, 1);
+  const [begun] = await write
+    .update(
+      brainSyncSources,
+      { listingBegan: applying.readAt },
+      sourceRowOf(source, source.place)
+    )
+    .returning();
+  if (begun === undefined) {
+    throw new SyncStoppedError("lost");
+  }
+  applying.source = begun;
+};
+
+/**
  * Reads the next page of `source`'s `stream`, which this run holds, and
  * applies it; a read that failed leaves the cursor where it was, due
  * again when the provider asked or at the next run; a "restart" lists it
- * again from the start.
+ * again from the start. `due`: when `stream` was due as it was claimed.
  */
 const syncPage = async (
   env: Env,
@@ -2324,7 +2386,8 @@ const syncPage = async (
   source: Source,
   leaseId: string,
   budget: Budget,
-  stream: Stream
+  stream: Stream,
+  due: number
 ): Promise<void> => {
   const applying: Applying = {
     env,
@@ -2364,7 +2427,7 @@ const syncPage = async (
         overdueMs: overdue,
       });
     }
-    if (!source.relisting && !(await startRelist(applying))) {
+    if (!source.relisting && !(await startRelist(applying, due))) {
       return;
     }
     if (applying.source.relistCatchUp) {
@@ -2408,7 +2471,10 @@ const syncPage = async (
       // Listed again from the next run on, not at once: a source that
       // answers "restart" to every read spends one read a run, never the
       // run's budget. The changes' own listing is a full one: a relist
-      // under way gives way to it.
+      // under way gives way to it, and begins at its first page
+      // (`beginListing`). A relist's own begins again now, with its
+      // number: a changes page may give an item that number before the
+      // relist's next page is read.
       await release(
         applying,
         now + pollMs,
@@ -2416,13 +2482,19 @@ const syncPage = async (
           ? {
               cursor: null,
               listing: listing + 1,
+              listingBegan: null,
               listingOpen: true,
               relisting: false,
               relistCursor: null,
               relistAt: new Date(await nextRelistAt(source, now)),
               lastError: code,
             }
-          : { relistCursor: null, listing: listing + 1, lastError: code }
+          : {
+              relistCursor: null,
+              listing: listing + 1,
+              listingBegan: new Date(now),
+              lastError: code,
+            }
       );
       return;
     }
@@ -2440,6 +2512,7 @@ const syncPage = async (
   if (applying.mode === "names" && !namesOnly(page)) {
     applying.mode = "page";
   }
+  await beginListing(applying);
   await apply(applying, page);
   await commit(applying, page);
 };
@@ -2484,6 +2557,8 @@ const newSourceRow = (
   lastErrorAt: null,
   picksVersion: null,
   throttled: 0,
+  listedAt: null,
+  listingBegan: null,
 });
 
 /**
@@ -2551,6 +2626,8 @@ const sourceStatement = (
       cursor: sql`CASE WHEN ${brainSyncSources.dropped} = 1 THEN NULL ELSE ${brainSyncSources.cursor} END`,
       listing: sql`CASE WHEN ${brainSyncSources.dropped} = 1 THEN ${brainSyncSources.listing} + 1 ELSE ${brainSyncSources.listing} END`,
       listingOpen: sql`CASE WHEN ${brainSyncSources.dropped} = 1 THEN 1 ELSE ${brainSyncSources.listingOpen} END`,
+      // Its new listing begins at its first page (`syncPage`).
+      listingBegan: sql`CASE WHEN ${brainSyncSources.dropped} = 1 THEN NULL ELSE ${brainSyncSources.listingBegan} END`,
     },
   });
 
@@ -3015,7 +3092,7 @@ const eraseDroppedPlace = async (
     const ids = rows.map(({ itemId }) => itemId);
     const erase = async (key: string, store: Store) => {
       spend(budget, store === "own" ? 2 : 1);
-      await eraseSource(env, {
+      await eraseSyncedSource(env, {
         source: sourceRefOf(key),
         readers: readersIn(source, store),
         reason: "deleted",
@@ -3151,6 +3228,26 @@ const completeDroppedPlaces = async (
 };
 
 /**
+ * When the relist of the source row `row` (an alias, as SQL) is due: at
+ * `relist_at`; or, for a person's own file sync with no listing or relist
+ * under way whose last listing began no later than their ban was last set
+ * or lifted (`users.ban_changed_at`, auth/bans.ts), from then, if sooner.
+ * Never so for a source whose last read failed (an error after its last
+ * success, as `syncForStaff` counts it): it waits the `relist_at` its
+ * failure released (`release`), its backoff, whatever the ban says, or the
+ * same source would be claimed again at once until the run's budget is
+ * gone and no other had its turn.
+ */
+const relistDueOf = (row: SQL): SQL => {
+  const changed = sql`(SELECT ${users.banChangedAt} FROM ${users} WHERE ${users.id} = ${row}.person_id)`;
+  return sql`CASE WHEN ${row}.kind = 'file' AND ${row}.place <> ${placesListing}
+      AND ${row}.relisting = 0 AND ${row}.listing_open = 0
+      AND (${row}.last_error_at IS NULL OR ${row}.last_error_at <= ${row}.last_success_at)
+      AND coalesce(${row}.listed_at, 0) <= ${changed}
+    THEN min(${row}.relist_at, ${changed}) ELSE ${row}.relist_at END`;
+};
+
+/**
  * Claims the next source to read, unless its connection was closed by a
  * disconnect, another run holds it, or it is a shared connection's with
  * no audience (`audienced`: nothing is kept for nobody, so nothing is
@@ -3160,13 +3257,17 @@ const completeDroppedPlaces = async (
  * relist is never held up for good by changes that came due after it
  * (with more sources than a run reads, changes alone would fill every
  * run and the relist's day would pass), and a change waits behind no
- * relist page that came due after it.
+ * relist page that came due after it. A person's own file sync whose last
+ * listing began no later than their ban was last set or lifted relists
+ * from then, its time of day aside (`relistDueOf`): what it shared reads
+ * again only from a listing that began after the lift (synced-pairs.ts).
+ * With `due`, when the stream it reads was due.
  */
 const claimNext = async (
   db: Database,
   budget: Budget,
   leaseId: string
-): Promise<{ source: Source; stream: Stream } | undefined> => {
+): Promise<{ source: Source; stream: Stream; due: number } | undefined> => {
   const now = Date.now();
   spend(budget, 1);
   const [claimed] = await db
@@ -3174,7 +3275,7 @@ const claimNext = async (
     .set({ leaseId, leaseUntil: new Date(now + leaseMs) })
     .where(
       sql`rowid = (SELECT rowid FROM ${brainSyncSources} AS due
-        WHERE (due.due_at <= ${now} OR due.relist_at <= ${now})
+        WHERE (due.due_at <= ${now} OR ${relistDueOf(sql`due`)} <= ${now})
           AND due.dropped = 0
           -- Never a declared sync's: connect reads it (\`applyBrainPages\`).
           AND due.kind IS NOT NULL
@@ -3187,28 +3288,33 @@ const claimNext = async (
           -- lets through: it is the company's, and goes on.
           AND ${mayAct(sql`due.person_id`)}
         ORDER BY CASE
-            WHEN due.due_at <= ${now} AND due.relist_at <= ${now} THEN min(due.due_at, due.relist_at)
+            WHEN due.due_at <= ${now} AND ${relistDueOf(sql`due`)} <= ${now} THEN min(due.due_at, ${relistDueOf(sql`due`)})
             WHEN due.due_at <= ${now} THEN due.due_at
-            ELSE due.relist_at
+            ELSE ${relistDueOf(sql`due`)}
           END,
           due.due_at > ${now},
           due.connection_id, due.feed, due.place
         LIMIT 1)`
     )
-    .returning();
+    .returning({
+      ...getTableColumns(brainSyncSources),
+      relistDue: sql<number>`${relistDueOf(sql`${brainSyncSources}`)}`,
+    });
   if (claimed === undefined) {
     return undefined;
   }
+  const { relistDue, ...source } = claimed;
   // The cursor that has waited longest; its changes on a tie.
-  const changesAt = claimed.dueAt.getTime();
-  const relistAt = claimed.relistAt.getTime();
+  const changesAt = source.dueAt.getTime();
   const changesDue = changesAt <= now;
+  const stream =
+    changesDue && (relistDue > now || changesAt <= relistDue)
+      ? "changes"
+      : "relist";
   return {
-    source: claimed,
-    stream:
-      changesDue && (relistAt > now || changesAt <= relistAt)
-        ? "changes"
-        : "relist",
+    source,
+    stream,
+    due: stream === "changes" ? changesAt : relistDue,
   };
 };
 
@@ -3377,7 +3483,7 @@ const stepSyncErasure = async (
     for (const key of keys) {
       spend(budget, 1);
       // oxlint-disable-next-line no-await-in-loop -- within the budget
-      await eraseSource(env, {
+      await eraseSyncedSource(env, {
         source: sourceRefOf(key),
         readers: { kind: "none" },
         reason: "deleted",
@@ -3419,6 +3525,11 @@ const stepSyncErasure = async (
     write.delete(
       brainSyncItems,
       sql`${brainSyncItems.connectionId} = ${connectionId}`
+    ),
+    // Which readers its files named: nothing it shared is kept any more.
+    write.delete(
+      syncReaderPairs,
+      sql`${syncReaderPairs.connectionId} = ${connectionId}`
     ),
     write.update(
       brainSyncDisconnects,
@@ -3618,13 +3729,6 @@ const completeSyncErasures = async (
 //   page is acked only once its batch is written; one taken and not acked
 //   is taken again and applied again, which changes nothing done.
 
-/** The sync a declared sync's type names, `<connector>/<sync>`: its name, as core keeps its feed. */
-const feedOfType = (type: string): string | undefined => {
-  const at = type.indexOf("/");
-  const feed = syncFeedSchema.safeParse(at === -1 ? "" : type.slice(at + 1));
-  return feed.success ? feed.data : undefined;
-};
-
 /** A record of a declared sync of Brain items: an item without its content. */
 const brainRecordSchema = syncItemSchema.options[0]
   .omit({ content: true, gone: true })
@@ -3652,6 +3756,8 @@ interface BrainPage {
   more: boolean;
   /** Whether it ends a listing that saw every record of its place, and some. */
   complete: boolean;
+  /** When the listing it ends began, on connect's clock, where it ends a complete one. */
+  began: number | undefined;
   /** Each part's event's ID at connect, by its part. */
   events: Map<number, string>;
   /** When connect put the first of its parts in its outbox, on connect's clock. */
@@ -3701,6 +3807,7 @@ const pagesOf = (
       stream: payload.data.stream,
       more: payload.data.more,
       complete: payload.data.complete,
+      began: payload.data.began,
       events: new Map(),
       createdAt,
       records: [],
@@ -4307,7 +4414,19 @@ const applyBrainPage = async (
   await settle(
     applying,
     applicable,
-    { listingOpen: source.listingOpen && !swept },
+    {
+      listingOpen: source.listingOpen && !swept,
+      // A listing or relist connect tells complete named every record of
+      // the place, each changed one in its pages, applied before this:
+      // listed when it began, as connect read its first page. One that
+      // doesn't say sets no time.
+      ...(page.stream === "listing" &&
+      !page.more &&
+      page.complete &&
+      page.began !== undefined
+        ? { listedAt: new Date(page.began) }
+        : {}),
+    },
     sequenceWrite(write, page)
   );
   return "applied";
@@ -4378,54 +4497,6 @@ const applyTaken = async (
     );
     throw error;
   }
-};
-
-/**
- * A declared sync core takes: the kind of its items as a person's steps
- * name them (`stepped`), whether its places are those a person's own
- * account lists (a mailbox's folders), which connect's whole listing of
- * them names (`listed`, followed as picks are: `syncAtConnect`), and how
- * its items on a person's own connection are placed (`routes`, `planOf`):
- * a person's own drive by who may open each file, every other its
- * owner's alone.
- */
-interface Taken {
-  kind: Kind;
-  listed: boolean;
-  routes: Routes;
-  /**
-   * Its versions are whole numbers that only grow (`ordered`), so a read
-   * of content behind the version a page names is told from one past it
-   * (`whereRead`).
-   */
-  versions?: "ordered";
-}
-
-/**
- * The declared syncs of Brain items core takes (`syncBrainSources`), each
- * by its type (`<connector>/<sync>`): exactly those whose native sync
- * was cut over to them, so connect reads no sync for the Brain that a
- * native sync still reads. Goes when the last native sync is removed,
- * and core takes every declared sync of Brain items.
- */
-const brainSyncsTaken: Readonly<Record<string, Taken>> = {
-  "microsoft-365/libraries": { kind: "file", listed: false, routes: "owner" },
-  "microsoft-365/calendar": { kind: "event", listed: false, routes: "owner" },
-  "microsoft-365/mail": { kind: "mail", listed: true, routes: "owner" },
-  "google-workspace/calendar": {
-    kind: "event",
-    listed: false,
-    routes: "owner",
-  },
-  // Drive's `version`: "A monotonically increasing version number for the
-  // file", an int64 (https://developers.google.com/workspace/drive/api/reference/rest/v3/files).
-  "google-workspace/drive": {
-    kind: "file",
-    listed: false,
-    routes: "readers",
-    versions: "ordered",
-  },
-  "google-workspace/gmail": { kind: "mail", listed: false, routes: "owner" },
 };
 
 /**
@@ -4731,23 +4802,24 @@ export const runSync = async (env: Env, given?: Budget): Promise<void> => {
       if (claimed === undefined) {
         return;
       }
-      const { source, stream } = claimed;
+      const { source, stream, due } = claimed;
       try {
         // oxlint-disable-next-line no-await-in-loop -- one source at a time
         await (source.place === placesListing
           ? listPlaces(env, db, source, leaseId, budget)
-          : syncPage(env, db, source, leaseId, budget, stream));
+          : syncPage(env, db, source, leaseId, budget, stream, due));
       } catch (error) {
         if (stoppedFor(error, "budget")) {
           log.info("brain.sync.budget_spent", {
             connectionId: source.connectionId,
           });
           // What was done is in its rows: the page is read again next run,
-          // still due since when it was, so it keeps its turn.
+          // still due since when it was claimed as due (a relist a ban
+          // made due, too: `relistDueOf`), so it keeps its turn.
           // oxlint-disable-next-line no-await-in-loop -- ends the run
           await release(
             { write: pageWritesOf(db, source, leaseId), source, stream },
-            (stream === "changes" ? source.dueAt : source.relistAt).getTime()
+            due
           );
           return;
         }

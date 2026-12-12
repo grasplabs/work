@@ -7,7 +7,7 @@ import {
   waitOnExecutionContext,
 } from "cloudflare:test";
 import { env } from "cloudflare:workers";
-import { describe, expect, it, vi } from "vite-plus/test";
+import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import { z } from "zod";
 
 import {
@@ -59,6 +59,11 @@ import {
   whoami,
   withSignIn,
 } from "./sign-in.ts";
+import {
+  syncedConnectionOf,
+  syncedReaders,
+  syncedSourceOf,
+} from "./synced-readers.ts";
 import { conversationTurn } from "./teams-door.ts";
 import { connectDb, testBinding } from "./test-env.ts";
 
@@ -210,12 +215,27 @@ const erasedBy = async (
   await runMinuteTasks();
 };
 
+/**
+ * The person's own connection every list here is copied through, which
+ * native sync reads at any time these tests reach (test/synced-readers.ts),
+ * of someone nothing here erases.
+ */
+let through = "";
+
+/** Makes `through` once, before the first test of the suites here (a sign-in needs the provider mock each test sets up). */
+const connectThrough = async (): Promise<void> => {
+  if (through === "") {
+    const { userId } = await signedInWithRole(idp, "user");
+    through = await syncedConnectionOf(userId);
+  }
+};
+
 /** An item kept with `marker` for `readers`. */
 const sharedItem = async (
   marker: string,
   readers: SourceReaders
 ): Promise<SourceRef> => {
-  const source: SourceRef = { producer: "upload", id: crypto.randomUUID() };
+  const source = syncedSourceOf(through);
   await addSource(env, {
     source,
     change: crypto.randomUUID(),
@@ -572,12 +592,12 @@ const entraGroup = (group: string): SourceReader => ({
   group,
 });
 
-const readersOf = (...readers: SourceReader[]): SourceReaders => ({
-  kind: "readers",
-  readers,
-});
+const readersOf = (...readers: SourceReader[]): SourceReaders =>
+  syncedReaders(through, readers);
 
 describe("readers copied from the source", () => {
+  beforeEach(connectThrough, setUpTime.timeout);
+
   it(
     "lets exactly the eleven people a file is shared with read it, by the accounts they proved are theirs",
     setUpTime,
@@ -927,6 +947,12 @@ describe("readers copied from the source", () => {
       await admin.api.members.erase(leaver.userId, String(leaverClaims.name));
       await runMinuteTasks();
       const tokensHeld = await tokensHold(local);
+      // A pair of a file's reader with the connection it came through
+      // names an account by its token (synced-pairs.ts): none names one
+      // forgotten.
+      const pairsOfForgotten = await env.DB.prepare(
+        "SELECT count(*) AS count FROM sync_reader_pairs WHERE principal LIKE 'account:%' AND substr(principal, 9) NOT IN (SELECT token FROM source_reader_tokens)"
+      ).first<number>("count");
       // Someone new, given the same address.
       const newcomer = { userId: await newcomerAt(admin, address) };
       const laterMarker = uniqueWord();
@@ -937,6 +963,7 @@ describe("readers copied from the source", () => {
         exported,
         heldBefore,
         tokensHeld,
+        pairsOfForgotten,
         newcomerOld: await finds(newcomer.userId, old, oldMarker),
         newcomerLater: await finds(newcomer.userId, later, laterMarker),
         colleagueOld: await finds(colleague.userId, old, oldMarker),
@@ -945,6 +972,7 @@ describe("readers copied from the source", () => {
         exported: "done",
         heldBefore: { tables: [], objects: [] },
         tokensHeld: false,
+        pairsOfForgotten: 0,
         newcomerOld: false,
         newcomerLater: true,
         colleagueOld: true,
@@ -2065,7 +2093,7 @@ describe("readers copied from the source", () => {
   );
 
   it("refuses a reader's ID that could name another, and other readers for one person's own source", async () => {
-    const source: SourceRef = { producer: "upload", id: crypto.randomUUID() };
+    const source = syncedSourceOf(through);
     const colon = await outcome(
       addSource(env, {
         source,
@@ -2096,6 +2124,8 @@ describe("readers copied from the source", () => {
 });
 
 describe("groups copied from the source", () => {
+  beforeEach(connectThrough, setUpTime.timeout);
+
   it(
     "lets the members of a Microsoft group, nested ones too, read what it is shared with, by their own connection's read, and nobody else",
     setUpTime,
@@ -2823,6 +2853,8 @@ const suspendedAt = async (userId: string, at: number | null) => {
 };
 
 describe("the groups of a suspended member", () => {
+  beforeEach(connectThrough, setUpTime.timeout);
+
   let minute = 0;
   /** One run of the clock's task, a minute after the last. */
   const readOnce = async (): Promise<void> => {

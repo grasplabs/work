@@ -6,6 +6,7 @@ import { and, eq, inArray, isNull, ne, not, or, sql } from "drizzle-orm";
 import type { SQL } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import type { DrizzleD1Database } from "drizzle-orm/d1";
+import type { SQLiteColumn } from "drizzle-orm/sqlite-core";
 
 import { providerIds, signInConfig } from "./auth/config.ts";
 import {
@@ -16,6 +17,7 @@ import {
   signInAddresses,
   sourceReaderGroups,
   sourceReaderTokens,
+  syncReaderPairs,
 } from "./db/core/schema.ts";
 import { inList } from "./db/d1.ts";
 import { insertWhere, value } from "./db/insert-where.ts";
@@ -178,8 +180,11 @@ const groupPrincipal = (
 ): string =>
   `${groupPrefix}${provider}:${comparable(tenant)}:${comparable(group)}`;
 
+/** What names an account's token as the Brain's group. */
+const tokenPrefix = "account:";
+
 /** The Brain's group of an account by its token. */
-const tokenPrincipal = (token: string): string => `account:${token}`;
+const tokenPrincipal = (token: string): string => `${tokenPrefix}${token}`;
 
 /**
  * The Brain's group of `reader` where it names no account: a group's or
@@ -213,7 +218,7 @@ export const plainPrincipalOf = (reader: SourceReader): string | undefined => {
  * (person-erasure.ts). Better Auth's own writes of `accounts` carry it in
  * a trigger (migration 0272).
  */
-export const erasureBegan = (userId: string): SQL =>
+export const erasureBegan = (userId: string | SQLiteColumn | SQL): SQL =>
   sql`EXISTS (SELECT 1 FROM ${personErasures} WHERE ${personErasures.userId} = ${userId})`;
 
 /**
@@ -242,11 +247,20 @@ export const keepSignInAddress = async (
  * the producer of a list (brain-next.ts `addSource`, `changeSourceReaders`):
  * one batch however long the list, each statement binding the list as one
  * value, as D1 binds at most 100 a query ("Maximum bound parameters per
- * query", Cloudflare's D1 limits).
+ * query", Cloudflare's D1 limits). The list is the file `source`'s (its
+ * key in the Brain), copied through the person's own connection
+ * `connectionId`: the same batch keeps each reader of it
+ * (`sync_reader_pairs`), before the list reaches the Brain, which keeps
+ * it for the readers' pairs with the connection (synced-pairs.ts). A
+ * batch that fails keeps none of it; one whose Brain call fails after
+ * leaves readers the file's next list or erase takes out (brain-next.ts
+ * `keepPairs`), which give nobody anything the Brain doesn't hold for
+ * them meanwhile.
  */
 export const readerPrincipalsOf = async (
   env: Pick<Env, "DB" | "BETTER_AUTH_SECRET">,
-  readers: readonly SourceReader[]
+  readers: readonly SourceReader[],
+  { connectionId, source }: { connectionId: string; source: string }
 ): Promise<string[]> => {
   const keys = await keysOf(
     env,
@@ -272,9 +286,24 @@ export const readerPrincipalsOf = async (
         .where(sql`true`)
     )
     .onConflictDoNothing();
+  // The pairs: of the readers named by a group or a tenant, and of those
+  // named by an account's token, once minted (after it in the batch).
+  const plainPairs = db
+    .insert(syncReaderPairs)
+    .select(
+      db
+        .select({
+          connectionId: value(connectionId, "connection_id"),
+          source: value(source, "source"),
+          principal: sql<string>`value`.as("principal"),
+        })
+        .from(sql`json_each(${JSON.stringify(plain)})`)
+        .where(sql`true`)
+    )
+    .onConflictDoNothing();
   if (keys.length === 0) {
-    if (named.length > 0) {
-      await nameGroups;
+    if (plain.length > 0) {
+      await db.batch([nameGroups, plainPairs]);
     }
     return plain;
   }
@@ -299,6 +328,23 @@ export const readerPrincipalsOf = async (
       .from(sourceReaderTokens)
       .where(inList(sourceReaderTokens.key, keys)),
     nameGroups,
+    plainPairs,
+    db
+      .insert(syncReaderPairs)
+      .select(
+        db
+          .select({
+            connectionId: value(connectionId, "connection_id"),
+            source: value(source, "source"),
+            principal:
+              sql<string>`${tokenPrefix} || ${sourceReaderTokens.token}`.as(
+                "principal"
+              ),
+          })
+          .from(sourceReaderTokens)
+          .where(inList(sourceReaderTokens.key, keys))
+      )
+      .onConflictDoNothing(),
   ]);
   return [
     ...new Set([...tokens.map(({ token }) => tokenPrincipal(token)), ...plain]),
@@ -635,27 +681,37 @@ export const keptAccountKeysOf = async (
     ...kept.addresses.map((account) => ({ provider: "google", account })),
   ]);
 
+/** The tokens `forgetTokens` deletes: those `userId` claimed, and those nobody claimed of `keptKeys`. */
+const forgottenTokens = (userId: string, keptKeys: readonly string[]) =>
+  or(
+    eq(sourceReaderTokens.person, userId),
+    and(
+      isNull(sourceReaderTokens.person),
+      inList(sourceReaderTokens.key, keptKeys)
+    )
+  );
+
 /**
  * Deletes the tokens the person `userId` claimed, and those nobody claimed
  * of the accounts core keeps of them (`keptKeys`, `keptAccountKeysOf`), for
  * their erasure, in the batch that deletes their accounts
  * (person-erasure.ts `identity`): by what core stored, never by connect or
  * the sign-in config now. A token a colleague claimed stays theirs,
- * whatever address of the person's was stale.
+ * whatever address of the person's was stale. Each pair of such a token
+ * (`sync_reader_pairs`, synced-pairs.ts) goes first, in the same batch:
+ * a token nobody holds names nothing any more, and a pair of it is kept
+ * for no one.
  */
 export const forgetTokens = (
   db: DrizzleD1Database,
   userId: string,
   keptKeys: readonly string[]
 ) =>
-  db
-    .delete(sourceReaderTokens)
-    .where(
-      or(
-        eq(sourceReaderTokens.person, userId),
-        and(
-          isNull(sourceReaderTokens.person),
-          inList(sourceReaderTokens.key, keptKeys)
-        )
-      )
-    );
+  [
+    db
+      .delete(syncReaderPairs)
+      .where(
+        sql`${syncReaderPairs.principal} IN (SELECT ${tokenPrefix} || ${sourceReaderTokens.token} FROM ${sourceReaderTokens} WHERE ${forgottenTokens(userId, keptKeys)})`
+      ),
+    db.delete(sourceReaderTokens).where(forgottenTokens(userId, keptKeys)),
+  ] as const;

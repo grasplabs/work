@@ -29,6 +29,11 @@ import {
   whoami,
   withSignIn,
 } from "./sign-in.ts";
+import {
+  syncedConnectionOf,
+  syncedReaders,
+  syncedSourceOf,
+} from "./synced-readers.ts";
 
 // A member's Entra groups proved by the company's directory connection
 // (GRA-2146; the threat model is on the issue), so a file shared with a
@@ -109,17 +114,28 @@ const entraGroup = (id: unknown, tenant = acmeTenant): SourceReader => ({
   group: String(id),
 });
 
+/**
+ * The person's own connection every file here is copied through, which
+ * native sync reads at any time these tests reach (test/synced-readers.ts):
+ * made with the first file.
+ */
+let through = "";
+
 /** An item kept with `marker` for `readers`: a file the source shares with them. */
 const sharedWith = async (
   marker: string,
   ...readers: SourceReader[]
 ): Promise<SourceRef> => {
-  const source: SourceRef = { producer: "upload", id: crypto.randomUUID() };
+  if (through === "") {
+    const { userId } = await member();
+    through = await syncedConnectionOf(userId);
+  }
+  const source = syncedSourceOf(through);
   await addSource(env, {
     source,
     change: crypto.randomUUID(),
     text: `Budget review ${marker}`,
-    readers: { kind: "readers", readers },
+    readers: syncedReaders(through, readers),
   });
   return source;
 };

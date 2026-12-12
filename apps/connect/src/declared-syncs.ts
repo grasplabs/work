@@ -29,6 +29,7 @@ import { readerProofMaxAgeMs } from "@grasp-os/shared/source-readers";
 import {
   syncContentRequestSchema,
   syncErrors,
+  syncReaderSchema,
   syncWithholdRequestSchema,
 } from "@grasp-os/shared/sync";
 import { syncItemLimits } from "@grasp-os/shared/sync-limits";
@@ -248,8 +249,8 @@ const utf8Length = (text: string): number =>
  * The most bytes of a part's JSON around its records and IDs: the widest
  * sequence, part numbers no wider than a page's records and IDs, as each
  * part holds one at least, and a page of the Brain's widest stream,
- * whether more follow, whether it ends a complete listing and its source,
- * a UUID (`brainPagePartSchema`). All ASCII.
+ * whether more follow, whether it ends a complete listing, when that
+ * began, and its source, a UUID (`brainPagePartSchema`). All ASCII.
  */
 const partBaseLength = utf8Length(
   JSON.stringify({
@@ -261,6 +262,7 @@ const partBaseLength = utf8Length(
     stream: "deletions",
     more: false,
     complete: false,
+    began: Number.MAX_SAFE_INTEGER,
     source: "00000000-0000-0000-0000-000000000000",
   } satisfies BrainPagePart)
 );
@@ -325,6 +327,41 @@ const partOfRecord = (
 };
 
 /**
+ * Whether core keeps `record`, a Brain item of a person's own connection
+ * whose own account its readers name as `own`, for readers paired with the
+ * connection (core's brain-sync.ts `planOf`, synced-pairs.ts): a file of
+ * its own, not part of another item, whose readers name someone besides
+ * that account. Mail, events, attachments and a file only its owner opens
+ * stay in the owner's own store, which keeps no pairs.
+ */
+const paired = (
+  sync: DeclaredEvent,
+  record: Record<string, Json>,
+  own: string | null
+): boolean => {
+  const { kind, readers } = record;
+  if (
+    kind !== "file" ||
+    own === null ||
+    partOfRecord(sync, record) !== null ||
+    !Array.isArray(readers)
+  ) {
+    return false;
+  }
+  const owner = own.normalize("NFC").toLowerCase();
+  return readers.some((each) => {
+    const reader = syncReaderSchema.safeParse(each);
+    if (!reader.success || reader.data.kind === "link") {
+      return false;
+    }
+    return !(
+      reader.data.kind === "account" &&
+      reader.data.id.normalize("NFC").toLowerCase() === owner
+    );
+  });
+};
+
+/**
  * What the index hashes of `record` (`recordHash`), so a record is sent
  * again when what core places it by changes: the record, and for a Brain
  * item of a person's own connection that names its readers, the
@@ -333,18 +370,33 @@ const partOfRecord = (
  * confirms the account's address, or confirms another after a rename,
  * sends each such item again, at the latest with the daily relist, to
  * cross to the store it now goes to.
+ *
+ * And, for an item core keeps for paired readers (`paired`), how it keeps
+ * them (`readers`): since it keeps each shared file for its readers paired
+ * with the connection (core's synced-pairs.ts), every such item indexed
+ * before is sent again once, at its source's next relist, so core pairs
+ * its readers. Core re-reads no content for it: an item at the version it
+ * holds only has its readers given again. No other item's hash changes,
+ * so nothing else is sent again.
  */
 const hashedOf = (
   sync: DeclaredEvent,
   connection: HashedBy,
   record: Record<string, Json>
-): Json =>
-  sync.declared.record === "brainItem" &&
-  connection.ownerUserId !== null &&
-  record.readers !== undefined &&
-  record.readers !== null
-    ? { record, ownReader: ownReaderOf(connection) }
-    : record;
+): Json => {
+  if (
+    sync.declared.record !== "brainItem" ||
+    connection.ownerUserId === null ||
+    record.readers === undefined ||
+    record.readers === null
+  ) {
+    return record;
+  }
+  const ownReader = ownReaderOf(connection);
+  return paired(sync, record, ownReader)
+    ? { record, ownReader, readers: "paired" }
+    : { record, ownReader };
+};
 
 /** One poll's page of a source, staged in its index: what events.ts keeps, and the commit. */
 export interface SyncRead {
@@ -594,7 +646,10 @@ export const relistReadAt = async (
  * it ends a listing that saw every record of its place, and some, and the
  * source that read it.
  */
-type BrainTold = Pick<BrainPagePart, "stream" | "more" | "complete" | "source">;
+type BrainTold = Pick<
+  BrainPagePart,
+  "stream" | "more" | "complete" | "began" | "source"
+>;
 
 /**
  * What a page of `source`, read from `stream` with `hasMore` after it,
@@ -602,15 +657,19 @@ type BrainTold = Pick<BrainPagePart, "stream" | "more" | "complete" | "source">;
  * whether more follow, whether it ends a listing that saw every record of
  * its place, and some (`complete`: as its index deletes what that listing
  * didn't see, sync-index.ts `endsComplete`, core may take out what it
- * didn't name), and the source itself (`BrainTold`), so core knows a
- * source started again, its index erased, from the one it applied pages
- * of; nothing for a workflow's, whose triggers get its records alone
+ * didn't name) and when that listing began (`began`), and the source
+ * itself (`BrainTold`), so core knows a source started again, its index
+ * erased, from the one it applied pages of; nothing for a workflow's, whose triggers get its records alone
  * (`recordsChangedSchema`).
  */
 const toldOf = (
   source: Pick<EventSource, "consumer" | "id">,
   stream: IndexStream | "deletions",
-  { hasMore, complete }: { hasMore: boolean; complete: boolean }
+  {
+    hasMore,
+    complete,
+    began,
+  }: { hasMore: boolean; complete: boolean; began?: number }
 ): BrainTold | undefined => {
   if (source.consumer !== "brain") {
     return undefined;
@@ -619,6 +678,7 @@ const toldOf = (
     stream: stream === "relist" ? "listing" : stream,
     more: hasMore,
     complete,
+    ...(complete && began !== undefined ? { began } : {}),
     source: source.id,
   };
 };
@@ -1002,6 +1062,7 @@ export const readSyncPage = async (
   const brain = toldOf(source, began.stream, {
     hasMore: page.hasMore,
     complete: staged.complete === true,
+    ...(staged.began === undefined ? {} : { began: staged.began }),
   });
   // A listing's end is told the Brain even where nothing it saw changed,
   // so core knows the listing ended (`brainPagePartSchema`): its relist's

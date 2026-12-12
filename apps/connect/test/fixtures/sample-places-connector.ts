@@ -97,6 +97,7 @@ const NotePage = v.object({
       version: v.string(),
       title: v.string(),
       sharedWith: v.array(v.string()).optional(),
+      mail: v.boolean().optional(),
     })
   ),
   next: v.string().nullable(),
@@ -105,15 +106,16 @@ const NotePage = v.object({
 /** A note's text, as the app answers it. */
 const NoteText = v.object({ text: v.string() });
 
-/** An item of the app's as the Brain's syncs read it, its readers the accounts of `sharedWith`, else unsaid. */
+/** An item of the app's as the Brain's syncs read it, its readers the accounts of `sharedWith`, else unsaid: a file, or a mail where `mail`. */
 const brainRecord = (
   id: string,
   title: string,
   version = "v1",
-  sharedWith?: string[]
+  sharedWith?: string[],
+  mail = false
 ) => ({
   id,
-  kind: "file" as const,
+  kind: mail ? ("mail" as const) : ("file" as const),
   version,
   changedAt: "2026-12-01T09:00:00Z",
   title,
@@ -321,8 +323,8 @@ export default defineConnector({
           returns: NotePage,
         });
         return {
-          records: notes.map(({ id, version, title, sharedWith }) =>
-            brainRecord(id, title, version, sharedWith)
+          records: notes.map(({ id, version, title, sharedWith, mail }) =>
+            brainRecord(id, title, version, sharedWith, mail)
           ),
           checkpoint: next ?? "end",
           hasMore: next !== null,

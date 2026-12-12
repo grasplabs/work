@@ -38,12 +38,15 @@ type UserId = string | SQLiteColumn | SQL;
  * still are one). Then every session of theirs ends. `banning` is that
  * condition, of a user id, as SQL: for the statements that keep what the
  * ban takes away, and its event, which go before these in the same batch.
+ * `changedAt`, the time taken right before that batch, is their
+ * `banChangedAt` (`liftStatement` says why).
  */
 export const banStatements = (
   db: DrizzleD1Database,
   reason: BanReason,
   whom: SQL,
   at: Date,
+  changedAt: Date,
   allowed: SQL = sql`1`
 ) => {
   const banning = (
@@ -64,6 +67,7 @@ export const banStatements = (
           banReason: reason,
           banExpires: null,
           bannedAt: at,
+          banChangedAt: changedAt,
           disconnectedAt: null,
           updatedAt: at,
         })
@@ -87,12 +91,26 @@ export const banStatements = (
  * own, never an admin's removal that overtook it. `lifting` is that
  * condition, of a user id, as SQL, for the event that goes before it in
  * the same batch.
+ *
+ * Both write `changedAt`, the time taken right before their batch (not
+ * the `at` of a read whose I/O came first), as `banChangedAt`: what their
+ * own connections shared counts only from a listing that began after it
+ * (synced-pairs.ts), so it reads again only once every file's readers
+ * were read after the lift, whatever was unshared or deleted while their
+ * sync waited, whichever run or page of connect's ends a listing begun
+ * before. Nothing of a sync changes here, under a run that may hold it: a
+ * listing under way goes on, and counts for nothing; a native file sync
+ * relists from the next run after it (brain-sync.ts `relistDueOf`); a
+ * declared sync's relist is connect's, at its own time of day. On the
+ * person, not their sources: a source made after it (a Drive connected
+ * meanwhile) is held to it too.
  */
 export const liftStatement = (
   db: DrizzleD1Database,
   reason: BanReason,
   whom: SQL,
-  at: Date
+  at: Date,
+  changedAt: Date
 ) => {
   const lifting = (userId: UserId): SQL => sql`(${userId} IN (${whom})
     AND EXISTS (
@@ -109,6 +127,7 @@ export const liftStatement = (
         banReason: null,
         banExpires: null,
         bannedAt: null,
+        banChangedAt: changedAt,
         updatedAt: at,
       })
       .where(lifting(users.id)),

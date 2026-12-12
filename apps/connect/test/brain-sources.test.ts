@@ -4,6 +4,7 @@ import type {
   EventListener,
 } from "@grasp-os/shared/connect";
 import { connectionIdSchema } from "@grasp-os/shared/ids";
+import type { Json } from "@grasp-os/shared/json";
 import { syncErrors } from "@grasp-os/shared/sync";
 import type { SyncContentRequest } from "@grasp-os/shared/sync";
 import { runInDurableObject } from "cloudflare:test";
@@ -26,6 +27,7 @@ import {
   pollIntervalMs,
 } from "../src/events.ts";
 import { recordHash, syncIndex } from "../src/sync-index.ts";
+import { ownReaderOf } from "../src/sync.ts";
 import {
   addConnection,
   auditEvents,
@@ -101,6 +103,9 @@ let notePages = someNotes();
 /** The notes shared with others, each with the accounts it names its readers. */
 let sharedNotes: Record<string, string[]> = {};
 
+/** The notes the app answers as mail. */
+let mailNotes = new Set<string>();
+
 /** Whether the app rate limits its notes, for an hour, as an hour's quota spent. */
 let notesLimited = false;
 
@@ -135,6 +140,7 @@ const { sent } = fakeInternet(async (request, url) => {
         ...(sharedNotes[id] === undefined
           ? {}
           : { sharedWith: sharedNotes[id] }),
+        ...(mailNotes.has(id) ? { mail: true } : {}),
       })),
       next: page?.next ?? null,
     });
@@ -502,6 +508,41 @@ const endsOf = async (connection: string, count: number) => {
   return ends;
 };
 
+/**
+ * Each part of `count` runs a minute apart, as core reads when a listing
+ * it ends began: its stream, whether more of it follow, and when it began
+ * after the first run that told a part (null where it says none).
+ */
+const beginningsOf = async (connection: string, count: number) => {
+  const told: [string, boolean, number | null][] = [];
+  let first: number | undefined;
+  for (let at = 0; at < count; at += 1) {
+    vi.setSystemTime(Date.now() + pollIntervalMs);
+    // oxlint-disable-next-line no-await-in-loop -- a run at a time
+    await syncBrain([connection]);
+    // oxlint-disable-next-line no-await-in-loop -- a run at a time
+    const taken = await exports.default.takeBrainPages();
+    // oxlint-disable-next-line no-await-in-loop -- a run at a time
+    await exports.default.ackBrainPages({
+      done: idsOf(taken),
+      failed: [],
+      triggered: [],
+      expired: [],
+      rejected: [],
+    });
+    for (const { event } of taken) {
+      first ??= Date.now();
+      const { payload } = brainEventSchema.parse(JSON.parse(event));
+      told.push([
+        payload.stream,
+        payload.more,
+        payload.began === undefined ? null : payload.began - first,
+      ]);
+    }
+  }
+  return told;
+};
+
 /** Runs of core's clock (`run`) a minute apart, `count` of them, every part taken in order. */
 const runs = async (connection: string, count: number) => {
   const told: ReturnType<typeof partsOf> = [];
@@ -662,6 +703,7 @@ describe("the Brain's sources", () => {
   beforeEach(async () => {
     notePages = someNotes();
     sharedNotes = {};
+    mailNotes = new Set();
     notesLimited = false;
     await env.DB.batch([
       env.DB.prepare("DELETE FROM event_sources"),
@@ -1628,6 +1670,101 @@ describe("the Brain's sources", () => {
     });
   });
 
+  it("hands the Brain again at the next relist each file shared beyond its owner as an index written before core paired readers holds it, and no private file and no mail", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    const personal = await connected("personal");
+    const connection = z
+      .object({
+        provider: z.string(),
+        accountId: z.string().nullable(),
+        verifiedEmail: z.string().nullable(),
+      })
+      .parse(
+        await env.DB.prepare(
+          "SELECT provider, account_id AS accountId, verified_email AS verifiedEmail FROM connections WHERE id = ?"
+        )
+          .bind(personal)
+          .first()
+      );
+    // A file shared with a colleague, one only its owner opens, and a
+    // mail to a colleague.
+    sharedNotes = {
+      n1: ["colleague"],
+      n2: [String(connection.accountId)],
+      n3: ["colleague"],
+    };
+    mailNotes = new Set(["n3"]);
+    // The listing, each record as it was handed to the Brain.
+    const handed = new Map<string, Json>();
+    for (let at = 0; at < 2; at += 1) {
+      vi.setSystemTime(Date.now() + pollIntervalMs);
+      // oxlint-disable-next-line no-await-in-loop -- a run at a time
+      await syncBrain([personal]);
+      // oxlint-disable-next-line no-await-in-loop -- a run at a time
+      const taken = await exports.default.takeBrainPages();
+      // oxlint-disable-next-line no-await-in-loop -- a run at a time
+      await exports.default.ackBrainPages({
+        done: idsOf(taken),
+        failed: [],
+        triggered: [],
+        expired: [],
+        rejected: [],
+      });
+      for (const { event } of taken) {
+        const { records } = z
+          .object({
+            payload: z.object({
+              records: z.array(z.json()),
+            }),
+          })
+          .parse(JSON.parse(event)).payload;
+        for (const record of records) {
+          handed.set(z.object({ id: z.string() }).parse(record).id, record);
+        }
+      }
+    }
+    // Each as the release before this one hashed it into the index: the
+    // record and the account it names the connection's by.
+    const before = await Promise.all(
+      ["n1", "n2", "n3"].map(async (id) => [
+        id,
+        await recordHash({
+          record: handed.get(id) ?? null,
+          ownReader: ownReaderOf(connection),
+        }),
+      ])
+    );
+    await runInDurableObject(
+      syncIndex(env, { connectionId: personal, feed: notes, place: "" }),
+      (_instance, state) => {
+        for (const [id, hash] of before) {
+          state.storage.sql.exec(
+            "UPDATE records SET hash = ? WHERE id = ?",
+            hash,
+            id
+          );
+        }
+      }
+    );
+    await pastRelistTime(personal);
+
+    expect({
+      handed: [...handed.keys()],
+      relisted: await runs(personal, 6),
+      again: await (async () => {
+        await pastRelistTime(personal);
+        return await runs(personal, 6);
+      })(),
+    }).toStrictEqual({
+      handed: ["n1", "n2", "n3"],
+      relisted: [
+        ["listing", true, ["n1"], []],
+        ["listing", false, [], []],
+      ],
+      again: [["listing", false, [], []]],
+    });
+  });
+
   it("commits an item core withholds from the page it took with no hash, still readable, and hands it again at the relist, and none it names by another page's sequence", async () => {
     vi.useFakeTimers({ toFake: ["Date"] });
     const personal = await connected("personal");
@@ -1728,6 +1865,25 @@ describe("the Brain's sources", () => {
       whole: [
         ["listing", false, true, []],
         ["deletions", false, false, ["n2", "n3"]],
+      ],
+    });
+  });
+
+  it("tells a complete listing's end when it began, as its first page was read a run before its last, and a relist's as its own first, never another page", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    const personal = await connected("personal");
+    const listing = await beginningsOf(personal, 2);
+    notePages = { first: { ids: ["n1"], next: null } };
+    await pastRelistTime(personal);
+    const relist = await beginningsOf(personal, 3);
+    expect({ listing, relist }).toStrictEqual({
+      listing: [
+        ["listing", true, null],
+        ["listing", false, 0],
+      ],
+      relist: [
+        ["listing", false, 0],
+        ["deletions", false, null],
       ],
     });
   });
