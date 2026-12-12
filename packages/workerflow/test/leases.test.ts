@@ -6,7 +6,11 @@
 import { runInDurableObject } from "cloudflare:test";
 import { describe, expect, it } from "vite-plus/test";
 
-import { journalSchemaVersion } from "../src/journal.ts";
+import {
+  journalSchemaVersion,
+  nestedOccurrence,
+  readAttemptLease,
+} from "../src/journal.ts";
 import { ended, newId, runObject, until, workflow } from "./helpers.ts";
 import { hold, leasesOf } from "./outside.ts";
 import type { LeaseReading } from "./outside.ts";
@@ -45,30 +49,53 @@ describe("an attempt's lease", () => {
     const before = hold(id, "before lease");
     await workflow("leased").create({ id, params: { duration: "1 minute" } });
     await before.held;
-    await runInDurableObject(runObject("leased", id), (_, state) => {
-      const { sql } = state.storage;
-      sql.exec(`WITH RECURSIVE past(n) AS (
+    const lookups = await runInDurableObject(
+      runObject("leased", id),
+      (_, state) => {
+        const { sql } = state.storage;
+        sql.exec(`WITH RECURSIVE past(n) AS (
         SELECT 1 UNION ALL SELECT n + 1 FROM past WHERE n < 5000
       ) INSERT INTO steps (type, name, occurrence, idempotency_key, state, attempt)
         SELECT 'do', 'past', n, 'past-' || n, 'succeeded', 1 FROM past`);
-    });
+        const { key } = sql
+          .exec<{ key: string }>(
+            "SELECT idempotency_key AS key FROM steps WHERE state = 'running'"
+          )
+          .one();
+        const reads: { rowsRead: number }[] = [];
+        const measured = new Proxy(sql, {
+          get(target, property): unknown {
+            if (property !== "exec") {
+              return Reflect.get(target, property);
+            }
+            return (query: string, ...bindings: SqlStorageValue[]) => {
+              const cursor = target.exec(query, ...bindings);
+              reads.push(cursor);
+              return cursor;
+            };
+          },
+        });
+        return {
+          lease: readAttemptLease(measured, key, 1),
+          expired: readAttemptLease(measured, "past-5000", 1),
+          existing: nestedOccurrence(measured, "past-5000", "past", 0),
+          next: nestedOccurrence(measured, "new", "past", 0),
+          rows: reads.reduce((total, cursor) => total + cursor.rowsRead, 0),
+        };
+      }
+    );
     before.release();
     await ended("leased", id);
     expect(
       leasesOf(id).map((reading) => reading.lease?.generation)
     ).toStrictEqual([1, 1, undefined]);
-    const rows = await runInDurableObject(
-      runObject("leased", id),
-      (_, state) => {
-        const cursor = state.storage.sql.exec(
-          "SELECT ordinal FROM steps WHERE type = 'do' AND idempotency_key = ?",
-          "past-5000"
-        );
-        cursor.one();
-        return cursor.rowsRead;
-      }
-    );
-    expect(rows).toBeLessThan(10);
+    expect(lookups).toMatchObject({
+      lease: { generation: 1 },
+      expired: undefined,
+      existing: 5000,
+      next: 5001,
+    });
+    expect(lookups.rows).toBeLessThan(20);
   });
 
   it("holds while the attempt runs, with its generation and deadline, and not once its outcome is journaled", async () => {

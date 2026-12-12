@@ -258,6 +258,21 @@ export interface WorkflowStep {
    * bytes it returns is read to its end within the attempt and kept; the
    * step then returns, on every replay, a fresh stream of those bytes.
    *
+   * Steps may run side by side, and a callback may call `do` itself.
+   * Keep each child's name, order among children of that name and config
+   * stable across parent retries. A new name identifies a new child.
+   * Changing a reused child's config ends the run with a
+   * WorkflowReplayMismatchError. A retried parent waits for a child still
+   * running and replays its success or exhausted failure without resetting
+   * its retries.
+   *
+   * A nested retry waits inside its parent's timeout. Once that attempt
+   * ends, detached retries stop and calls from its callback are never
+   * answered. A child whose timeout exceeds the remaining handler budget
+   * runs up to the earlier of the parent and handler deadlines. With no
+   * time left, `do` throws a WorkflowTimeoutError the parent can catch,
+   * without starting or journaling a new child attempt.
+   *
    * A step started with a rollback is rolled back when the run is: when
    * its definition throws, or it is terminated with `rollback: true`.
    * Rollbacks run in the reverse order their steps started in, each with
@@ -319,16 +334,6 @@ export interface WorkflowStep {
    * waiting, until the earliest of them. A sleep or a wait called from
    * inside a step's callback ends the run with a WorkflowParallelWaitError,
    * as that step would stay out at its effect while it waits.
-   *
-   * `do` steps may run side by side, and a step's callback may call `do`
-   * itself while its attempt is out. Each parent identifies its children by
-   * name and call order across retries, even for parallel calls or deeper
-   * nesting. A retried parent waits for a child still running and replays
-   * its success or exhausted failure. It never resets the child's retries.
-   * A nested retry waits inside its parent's timeout. Once that attempt
-   * ends, detached retries stop and calls from its callback are never
-   * answered. A child whose timeout exceeds the remaining handler budget
-   * runs up to the earlier of the parent and handler deadlines.
    */
   waitForEvent: <Payload = unknown>(
     name: string,

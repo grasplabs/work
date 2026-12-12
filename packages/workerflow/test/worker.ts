@@ -1163,22 +1163,36 @@ export const definitions: Record<string, WorkflowDefinition> = {
       ]);
     },
   },
-  "nested-budget": {
+  "nested-config": {
     run: async ({ instanceId }, step) =>
       await step.do(
         "outer",
-        once,
-        async () =>
+        { retries: { limit: 1, delay: 0 } },
+        async (parent) => {
           await step.do(
             "inner",
-            once,
+            { timeout: parent.attempt * 30_000 },
             async (context) => await effect(instanceId, "inner", context)
-          )
+          );
+          throw namedError("FlakyError", "retry the parent");
+        }
       ),
+  },
+  "nested-budget": {
+    run: async ({ instanceId }, step) =>
+      await step.do("outer", once, async () => {
+        await checkpoint(instanceId, "before-inner");
+        return await step.do(
+          "inner",
+          once,
+          async (context) => await effect(instanceId, "inner", context)
+        );
+      }),
   },
   "nested-slots": {
     run: async ({ instanceId }, step) => {
       const parent = step.do("outer", async () => {
+        await checkpoint(instanceId, "before-child");
         const child = await step.do(
           "shared",
           async (context) => await effect(instanceId, "child", context)
@@ -1186,15 +1200,15 @@ export const definitions: Record<string, WorkflowDefinition> = {
         await checkpoint(instanceId, "after-child");
         return child;
       });
-      // With a short handler budget this call parks before the child starts.
+      await checkpoint(instanceId, "before-first");
       const first = step.do(
         "shared",
         async (context) => await effect(instanceId, "first", context)
       );
+      await checkpoint(instanceId, "after-first");
       const child = await parent;
       const last = await step.do(
         "shared",
-        { timeout: 500 },
         async (context) => await effect(instanceId, "last", context)
       );
       return [await first, child, last];

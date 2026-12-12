@@ -23,6 +23,7 @@ import {
 } from "./helpers.ts";
 import { effectsOf, hold } from "./outside.ts";
 import { instance, send, statusOf, labels, witnessed } from "./waits.ts";
+import { budgetedHandlerMs } from "./worker.ts";
 
 describe("a replay that strays from its journal", () => {
   it.each([
@@ -268,6 +269,39 @@ describe("waits raced or awaited together", () => {
     expect(effectsOf(id, "slow")).toHaveLength(1);
   });
 
+  it("ends a run when a retried parent changes its child's config", async () => {
+    const id = newId();
+    await workflow("nested-config").create({ id });
+    await expect(ended("nested-config", id)).resolves.toMatchObject({
+      status: "errored",
+      error: { name: "WorkflowReplayMismatchError" },
+    });
+    expect(effectsOf(id, "inner")).toHaveLength(1);
+  });
+
+  it("times out without starting a child once the handler budget is spent", async () => {
+    const id = newId();
+    const before = hold(id, "before-inner");
+    await workflow("nested-budget", env.BUDGETED_RUNS).create({ id });
+    await before.held;
+    await runObject("nested-budget", id, env.BUDGETED_RUNS).advanceClockBy(
+      2 * budgetedHandlerMs
+    );
+    before.release();
+    await expect(
+      ended("nested-budget", id, env.BUDGETED_RUNS)
+    ).resolves.toMatchObject({
+      status: "errored",
+      error: {
+        name: "WorkflowTimeoutError",
+        message: "Execution timed out at its deadline",
+      },
+    });
+    expect(effectsOf(id, "inner")).toHaveLength(0);
+    const journal = await journalOf("nested-budget", id, env.BUDGETED_RUNS);
+    expect(journal.steps).toMatchObject([{ name: "outer", state: "failed" }]);
+  });
+
   it("reports the time the handler budget allowed a nested attempt", async () => {
     const id = newId();
     const child = hold(id, "inner");
@@ -292,10 +326,24 @@ describe("waits raced or awaited together", () => {
     });
   });
 
-  it("keeps a parked call's slot when a child and a shorter call share its name", async () => {
+  it("keeps a paused call's slot when a child and a later call share its name", async () => {
     const id = newId();
-    await workflow("nested-slots", env.BUDGETED_RUNS).create({ id });
-    const status = await ended("nested-slots", id, env.BUDGETED_RUNS);
+    const beforeFirst = hold(id, "before-first");
+    const beforeChild = hold(id, "before-child");
+    const afterFirst = hold(id, "after-first");
+    const afterChild = hold(id, "after-child");
+    await workflow("nested-slots").create({ id });
+    await Promise.all([beforeFirst.held, beforeChild.held]);
+    const run = await instance("nested-slots", id);
+    await run.pause();
+    beforeFirst.release();
+    await afterFirst.held;
+    afterFirst.release();
+    beforeChild.release();
+    await afterChild.held;
+    await run.resume();
+    afterChild.release();
+    const status = await ended("nested-slots", id);
     expect(effectsOf(id).map(({ label }) => label)).toStrictEqual([
       "child",
       "last",
@@ -387,9 +435,19 @@ describe("waits raced or awaited together", () => {
       { name: "shared", occurrence: 1, attempt: 1 },
       { name: "shared", occurrence: 2, attempt: 1 },
     ]);
-    expect(new Set(journal.attempts.map(({ deadline }) => deadline)).size).toBe(
-      1
+    const [outer, ...nested] = journal.attempts;
+    const [activation] = journal.activations;
+    if (!outer || !activation) {
+      throw new Error("Missing outer attempt or activation");
+    }
+    const latest = Math.min(
+      outer.deadline,
+      activation.started_at + budgetedHandlerMs
     );
+    for (const attempt of nested) {
+      expect(attempt.deadline).toBeLessThanOrEqual(latest);
+      expect(attempt.deadline).toBe(nested[0]?.deadline);
+    }
   });
 
   it("wakes a nested retry when the host advances the run clock", async () => {
