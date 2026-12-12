@@ -158,7 +158,7 @@ export const repairWakes = async (
             retries: wake.retries,
           });
           await settle(db, wake.id);
-          return;
+          return true;
         }
         await db
           .update(workflowRunWakes)
@@ -186,7 +186,11 @@ export const repairWakes = async (
           wake: wake.id,
           ...errorFields(error),
         });
+        return false;
       }
-    }
+      return true;
+    },
+    // Retry, read, settle, audit and its three drain queries.
+    { queriesPerRow: 7, concurrency: 4 }
   );
 };

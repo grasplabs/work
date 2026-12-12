@@ -11,7 +11,10 @@ import type { Role } from "@grasp-os/shared/roles";
 import type { Identity } from "@grasp-os/shared/rpc";
 import type { ConnectorEvent } from "@grasp-os/shared/workflows";
 import { decode } from "@grasp-os/workerflow/codec";
-import { workflowSchemaUrl } from "@grasp-os/workflow-schema/format";
+import {
+  formatLimits,
+  workflowSchemaUrl,
+} from "@grasp-os/workflow-schema/format";
 import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { sql } from "drizzle-orm";
@@ -44,6 +47,10 @@ import {
 } from "../src/workflow-resources.ts";
 import { startWorkflow } from "../src/workflow-starts.ts";
 import {
+  countedWork,
+  triggerStartQueries,
+} from "../src/workflows/clock-batch.ts";
+import {
   listenersOf,
   pumpConnectorEvents,
   startQueries,
@@ -68,6 +75,7 @@ import { keptPerStatement } from "../src/workflows/kept-events.ts";
 import { stampedEventRun, stampedMail } from "../src/workflows/mail-stamps.ts";
 import { callingRunOf } from "../src/workflows/resource-authority.ts";
 import { triggeredRunsPerHour } from "../src/workflows/runs.ts";
+import { startDueScheduleTriggers } from "../src/workflows/schedule-triggers.ts";
 import { refusingCallsOf } from "./agent-chat.ts";
 import { allEvents } from "./audit-events.ts";
 import { consentCode, graphControlUrl } from "./connect-providers.ts";
@@ -3122,11 +3130,13 @@ const measuredAlarm = async (stub: DurableObjectStub<Clock>) => {
   };
 };
 
-const dueSchedules = async () => {
-  const admin = await person("admin");
-  const workflowId = await triggeredWorkflow(admin);
-  return await Promise.all(
-    Array.from({ length: 10 }, async () => {
+const schedulesFor = async (
+  admin: Identity,
+  workflowId: string,
+  count: number
+) =>
+  await Promise.all(
+    Array.from({ length: count }, async () => {
       const trigger = await createTriggerResource(env, admin, {
         kind: "schedule",
         workflowId,
@@ -3150,9 +3160,125 @@ const dueSchedules = async () => {
       return trigger.id;
     })
   );
+
+const dueSchedules = async () => {
+  const admin = await person("admin");
+  return await schedulesFor(admin, await triggeredWorkflow(admin), 10);
+};
+
+const dueAt = async (ids: string[], at: number) => {
+  await env.DB.prepare(
+    "UPDATE trigger_schedules SET next_at = ? WHERE trigger_id IN (SELECT value FROM json_each(?))"
+  )
+    .bind(at, JSON.stringify(ids))
+    .run();
 };
 
 describe("the workflow clock", () => {
+  it("reserves a full start after cheap schedules and finishes the deferred starts once", async () => {
+    const admin = await person("admin");
+    const contract = await mailContract(admin);
+    const workflow = await createWorkflowResource(
+      env,
+      admin,
+      `bound-${unique()}`
+    );
+    const aliases = Array.from(
+      { length: formatLimits.bindings },
+      (_, index) => `mail${index}`
+    );
+    await publishDefinition(
+      env,
+      admin,
+      workflow.id,
+      JSON.stringify({
+        $schema: workflowSchemaUrl,
+        args: objectSchema({ subject: { kind: "string" } }),
+        bindings: {
+          events: Object.fromEntries(
+            aliases.map((alias) => [alias, { contract }])
+          ),
+        },
+        steps: [idleStep],
+      })
+    );
+    const permissionId = await granted(admin, {
+      subject: { type: "workflow", workflowId: workflow.id },
+      object: { type: "connection", connectionId: await connection() },
+      actions: [readAction],
+    });
+    for (const alias of aliases) {
+      // oxlint-disable-next-line no-await-in-loop -- approve each alias on the same workflow
+      await approveBinding(
+        env,
+        admin,
+        { type: "workflow", id: workflow.id },
+        {
+          alias,
+          target: { kind: "event", permissionId },
+          reviewed: { version: 1 },
+        }
+      );
+    }
+    const groups = await Promise.all(Array.from({ length: 3 }, dueSchedules));
+    const cheap = groups.flat();
+    const expensive = await schedulesFor(admin, workflow.id, 4);
+    const now = Date.now();
+    await dueAt(cheap, now - 1000);
+    await dueAt(expensive, now);
+    const first = countedWork(env);
+    const next = await startDueScheduleTriggers(first.counted, new Date(now));
+    expect(next).toStrictEqual(new Date(now + 5000));
+    const firstStarts = await Promise.all(
+      [...cheap, ...expensive].map(startedBy)
+    );
+    expect(firstStarts.reduce((sum, runs) => sum + runs, 0)).toBeGreaterThan(
+      cheap.length
+    );
+    const second = countedWork(env);
+    await expect(
+      startDueScheduleTriggers(second.counted, next)
+    ).resolves.toBeUndefined();
+    expect(Math.max(first.spent(), second.spent())).toBeLessThanOrEqual(1000);
+    const all = [...cheap, ...expensive];
+    await expect(Promise.all(all.map(startedBy))).resolves.toStrictEqual(
+      all.map(() => 1)
+    );
+  });
+
+  it("leaves room for routing and an extra audited write on the last connector turn", () => {
+    const lastTurn = triggerStartQueries + 2 + drainQueries;
+    expect(
+      4 + (startQueries - 1) + lastTurn + 2 * deliveryQueries
+    ).toBeLessThan(1000);
+  });
+
+  it("backs off a page of broken schedules and still reaches a healthy row behind another failure", async () => {
+    const admin = await person("admin");
+    const ids = await schedulesFor(admin, await triggeredWorkflow(admin), 52);
+    const broken = ids.slice(0, 51);
+    const healthy = ids.slice(51);
+    await env.DB.prepare(
+      "UPDATE trigger_resources SET schedule_input = NULL WHERE id IN (SELECT value FROM json_each(?))"
+    )
+      .bind(JSON.stringify(broken))
+      .run();
+    const now = Date.now();
+    await dueAt(broken, now - 1000);
+    await dueAt(healthy, now);
+    await expect(
+      startDueScheduleTriggers(env, new Date(now))
+    ).resolves.toBeUndefined();
+    await expect(Promise.all(healthy.map(startedBy))).resolves.toStrictEqual([
+      0,
+    ]);
+    await startDueScheduleTriggers(env, new Date(now + 30_000));
+    await dueAt(broken, now + 86_400_000);
+    await expect(Promise.all(healthy.map(startedBy))).resolves.toStrictEqual([
+      1,
+    ]);
+  });
+
   it("drains overlapping schedules, wakes, starts and connector events within each alarm's D1 allowance", async () => {
     const groups = await Promise.all(Array.from({ length: 5 }, dueSchedules));
     const schedules = groups.flat();

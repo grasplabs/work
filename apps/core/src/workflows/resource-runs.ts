@@ -810,14 +810,18 @@ export const repairResourceStarts = async (
     async (counted, row) => {
       try {
         await repairStart(counted, row, now);
+        return true;
       } catch (error) {
         log.error("workflow.resource_run_repair_failed", {
           runId: row.id,
           ...errorFields(error),
         });
       }
+      return false;
     },
-    1
+    // A repair reuses the frozen receipt. Even abandonment settles only
+    // a cancel and one pending pause or resume, including their drains.
+    { queriesPerRow: 64 }
   );
 };
 

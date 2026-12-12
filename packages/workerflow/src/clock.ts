@@ -6,8 +6,8 @@ import { DurableObject } from "cloudflare:workers";
 // Workers can't have one). Each task has its own durable state: when it is
 // next due, whether it is running and since when, and how it last ended.
 // The one alarm is set for the earliest time any task is due, so the clock
-// wakes when a task needs it, not on every minute. One that fails, hangs or
-// is slow holds up no other, a duplicate or late alarm runs nothing twice,
+// wakes when a task needs it, not on every minute. Tasks in one group run concurrently,
+// clocks with isolated tasks await each group,
 // and an activation that dies part way, evicted or crashed, is picked up by
 // the watchdog alarm it armed before it started anything.
 //
@@ -138,23 +138,15 @@ const timeSaid = (said: unknown): number | undefined =>
     ? said.getTime()
     : undefined;
 
-/**
- * Starts `tasks` on `env` for time `at`, each on its own, and returns at
- * once: `settle` is called as each ends, kept alive by `waitUntil`. The
- * alarm doesn't wait for them, so a slow one delays no other task's next
- * run: it keeps its lease, and the alarms after it leave it be until it
- * settles or its lease is over.
- */
-const startClaimed = <E>(
+const runClaimed = async <E>(
   env: E,
   tasks: readonly ClockTask<E>[],
   at: number,
   settle: (task: ClockTask<E>, ending: Ending) => unknown,
-  report: ClockReport,
-  waitUntil: (promise: Promise<unknown>) => void
-): void => {
-  for (const task of tasks) {
-    const run = async (): Promise<void> => {
+  report: ClockReport
+): Promise<void> => {
+  await Promise.all(
+    tasks.map(async (task) => {
       let ending: Ending;
       try {
         ending = {
@@ -170,9 +162,8 @@ const startClaimed = <E>(
       } catch (error) {
         report("clock.settle_failed", task.name, error);
       }
-    };
-    waitUntil(run());
-  }
+    })
+  );
 };
 
 /** A Worker's clock (see the header comment): it extends this with its tasks. */
@@ -212,6 +203,9 @@ export abstract class ClockObject<E> extends DurableObject<E> {
    */
   async ensure(): Promise<void> {
     const armed = await this.ctx.storage.getAlarm();
+    if (this.#awaitingGroup) {
+      return;
+    }
     const next = this.#nextAlarm(Date.now());
     if (armed === null || next < armed) {
       await this.ctx.storage.setAlarm(next);
@@ -230,6 +224,8 @@ export abstract class ClockObject<E> extends DurableObject<E> {
     };
   }
 
+  #awaitingGroup = false;
+
   /**
    * Starts one group of due tasks no live activation runs, each on
    * its own, then arms the alarm for the earliest task due next. The
@@ -238,25 +234,37 @@ export abstract class ClockObject<E> extends DurableObject<E> {
    * over, and that one runs what's due then.
    */
   override async alarm(): Promise<void> {
+    if (this.#awaitingGroup) {
+      return;
+    }
     const now = Date.now();
-    await this.ctx.storage.setAlarm(now + clockLeaseMs);
+    this.#awaitingGroup = this.clockTasks.some(
+      (task) => task.ownAlarm === true
+    );
     try {
-      startClaimed(
+      await this.ctx.storage.setAlarm(now + clockLeaseMs);
+      // On a clock with isolated tasks even the shared group must finish
+      // before another alarm takes the next group. Leave the watchdog
+      // armed throughout. Other clocks keep running tasks independently.
+      const group = runClaimed(
         this.env,
         this.#claim(now),
         now,
         async (task, ending) => {
           this.#settle(task, now, ending);
-          await this.#armEarliest();
+          if (!this.#awaitingGroup) {
+            await this.#armEarliest();
+          }
         },
-        this.report,
-        (promise) => {
-          this.ctx.waitUntil(promise);
-        }
+        this.report
       );
+      if (this.#awaitingGroup) {
+        await group;
+      } else {
+        this.ctx.waitUntil(group);
+      }
     } finally {
-      // Armed for the next before any task ends: the claimed ones hold
-      // their leases, so it doesn't run them again meanwhile.
+      this.#awaitingGroup = false;
       await this.#armEarliest();
     }
   }
@@ -388,7 +396,7 @@ export abstract class ClockObject<E> extends DurableObject<E> {
       nextSlotAfter(task.period, Math.max(started, now)),
       now,
       minuteMs,
-      said === undefined ? slot : Math.min(slot, said),
+      said === undefined ? slot : Math.min(slot, Math.max(started + 1, said)),
       ending.failed ? 1 : 0,
       task.name,
       started

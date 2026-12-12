@@ -27,7 +27,7 @@ import {
   refusedForNow,
   startWorkflow,
 } from "../workflow-starts.ts";
-import { rowsPerAlarm, runDue } from "./clock-batch.ts";
+import { rowsPerAlarm, runDue, triggerStartQueries } from "./clock-batch.ts";
 
 // Starting the runs of independent schedule triggers (platform
 // specification 15.1, 15.2; trigger-resources.ts) from core's clock, every
@@ -148,7 +148,12 @@ const tryNow = (now: Date) =>
   sql`(${triggerSchedules.attempts} = 0 OR ${triggerSchedules.lastAttemptAt} IS NULL OR ${triggerSchedules.lastAttemptAt} + MIN(1 << MIN(${triggerSchedules.attempts} - 1, ${maxBackoffDoublings}), ${maxBackoffMinutes}) * ${minuteMs} <= ${now.getTime()})`;
 
 /** That `schedule` is still as it was read, as SQL. */
-const asRead = (schedule: DueSchedule) =>
+const asRead = (
+  schedule: Pick<
+    DueSchedule,
+    "triggerId" | "nextAt" | "failedStarts" | "attempts"
+  >
+) =>
   and(
     eq(triggerSchedules.triggerId, schedule.triggerId),
     eq(triggerSchedules.nextAt, schedule.nextAt),
@@ -502,18 +507,33 @@ export const startDueScheduleTriggers = async (
     due,
     (row) => row.nextAt ?? now,
     async (counted, { nextAt, cron, timeZone, input, ...schedule }) => {
-      if (
-        nextAt !== null &&
-        cron !== null &&
-        timeZone !== null &&
-        input !== null
-      ) {
+      if (nextAt === null) {
+        return false;
+      }
+      try {
+        if (cron === null || timeZone === null || input === null) {
+          throw new Error("Incomplete schedule");
+        }
         await startScheduled(
           counted,
           { ...schedule, nextAt, cron, timeZone, input },
           now
         );
+        return true;
+      } catch (error) {
+        log.error("trigger.schedule.failed", {
+          trigger: schedule.triggerId,
+          ...errorFields(error),
+        });
+        // Even moving on after admission can throw. Back off this exact
+        // occurrence without counting a failed start or losing its receipt.
+        await drizzle(counted.DB)
+          .update(triggerSchedules)
+          .set({ attempts: schedule.attempts + 1, lastAttemptAt: now })
+          .where(asRead({ ...schedule, nextAt }));
+        return false;
       }
-    }
+    },
+    { queriesPerRow: triggerStartQueries }
   );
 };

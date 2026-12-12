@@ -17,7 +17,7 @@ import type {
   DeliveredConnectorEvent,
 } from "@grasp-os/shared/workflows";
 
-import { countingQueries, queriesPerInvocationMax } from "../db/d1.ts";
+import { queriesPerInvocationMax } from "../db/d1.ts";
 import { classesOn } from "../tool-classes.ts";
 import { countedWork } from "./clock-batch.ts";
 import {
@@ -220,13 +220,12 @@ interface Read {
 // event's triggers is one query for the whole minute (`connectorTakers`),
 // and a stamped event's stamp read 3 (`stampQueries`). Each turn is
 // charged what it made and the drains it started, at their most, and none
-// starts once the share is spent: at most 299 and one turn's most. By the
-// code, not measured, the costliest turn is a stamped event's start
-// refused as stale, its grant revoked as it was admitted: about 20
-// queries and three drains' 9, so about 30. The delivery's worst minute
-// is then its own 4 queries (whom connect listens for, which events have
-// a use), 299 and 30 here, and routing's 190 (its share and one more
-// routing at its most): about 525 of the 1,000.
+// starts once the share is spent: at most 299 and one turn's most.
+// A stamped start refused as stale can make about 20 fixed queries
+// and start three drains. Allow a full triggerStartQueries for the last
+// turn, including 64 bindings, fixed work and drains. With four queries
+// for listeners and event use and routing's 190, the alarm needs at most
+// 4 + 299 + 320 + 190 = 813. Earlier turns already paid for their bindings.
 
 /** The minute's share of an invocation's D1 queries, for trigger starts. */
 export const startQueries = (queriesPerInvocationMax * 3) / 10;
@@ -370,11 +369,7 @@ const routedOne = async (
   each: Read,
   stamped: Stamped | undefined
 ): Promise<{ done: boolean; queries: number }> => {
-  const counting = countingQueries(env.DB);
-  const counted = new Proxy(env, {
-    get: (target, key): unknown =>
-      key === "DB" ? counting.db : Reflect.get(target, key),
-  });
+  const { counted, spent } = countedWork(env);
   try {
     const run =
       stamped ?? (await stampedEventRun(counted, each.read.delivered));
@@ -383,10 +378,10 @@ const routedOne = async (
       each.read.event,
       run?.runId
     );
-    return { done: outcome !== "retry", queries: counting.queries() };
+    return { done: outcome !== "retry", queries: spent() };
   } catch (error) {
     log.error("workflow.event_route_failed", errorFields(error));
-    return { done: false, queries: counting.queries() };
+    return { done: false, queries: spent() };
   }
 };
 

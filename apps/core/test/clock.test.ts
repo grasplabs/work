@@ -11,8 +11,7 @@ import { env } from "cloudflare:workers";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
 import { clock, clockStarter } from "../src/clock-start.ts";
-import { clockTasks } from "../src/clock.ts";
-import type { Clock } from "../src/clock.ts";
+import { Clock, clockTasks } from "../src/clock.ts";
 import { inJurisdiction } from "../src/durable-objects.ts";
 import { questionEmbedderOf } from "../src/embedder.ts";
 import worker from "../src/index.ts";
@@ -46,9 +45,8 @@ const stub = (): DurableObjectStub<Clock> =>
   inJurisdiction(env, env.CLOCK).getByName(everyTaskClock);
 
 /**
- * Runs the clock's alarm as Cloudflare does, then waits for the tasks it
- * started to settle, which the alarm doesn't wait for: all of them but
- * `running`, the ones a test keeps running.
+ * Runs the clock's alarms as Cloudflare does. Only `running`, the tasks
+ * a test left leased, may still be unsettled at the end.
  */
 const alarm = async (running: readonly string[] = []): Promise<void> => {
   // Armed first if nothing armed it, as a request arms core's own clock:
@@ -433,23 +431,40 @@ describe("the client's clock", () => {
     // the test lets it go.
     const name = "speech.spoken_lines";
     const gate = Promise.withResolvers<boolean>();
+    const reading = Promise.withResolvers<boolean>();
     const read = env.FILES.get.bind(env.FILES);
     const hung = vi
       .spyOn(env.FILES, "get")
       .mockImplementation(async (key, options) => {
         if (key === "spoken-lines-sweep.json") {
+          reading.resolve(true);
           await gate.promise;
         }
         return await read(key, options);
       });
     try {
-      await alarm([name]);
+      // Start the alarm in the object so the test can evict it while
+      // the handler still awaits the shared group.
+      await runInDurableObject(stub(), async (_, state) => {
+        const running = new Clock(state, env);
+        state.waitUntil(running.alarm());
+        await reading.promise;
+        await vi.waitFor(() => {
+          expect(
+            running
+              .tasks()
+              .filter((task) => task.runningSince !== null)
+              .map((task) => task.name)
+          ).toStrictEqual([name]);
+        });
+      });
       // Its object dies with the run in flight, as an eviction or a
       // restart ends it: nothing settles the run.
       await runInDurableObject(stub(), (_, state) => {
         state.abort("evicted");
       }).catch(() => "evicted");
     } finally {
+      gate.resolve(true);
       hung.mockRestore();
     }
     const died = await runsByTask();
@@ -473,49 +488,74 @@ describe("the client's clock", () => {
       after: { [name]: 1 },
       schedule: { dueAt: slotStart("day", now), outcome: "ok", failures: 0 },
     });
-    // What the dead run still waited on, let go.
-    gate.resolve(true);
     reached = now + clockLeaseMs;
   });
 
-  it("runs the other tasks on time while one is slow, and arms the next without waiting for it", async () => {
+  it("awaits shared and isolated groups in due order while keeping the crash watchdog armed", async () => {
     const now = freshTime();
     at(now);
-    // The onboarding's store answers nothing until the test lets it go.
+    const order: string[] = [];
+    const entered = Promise.withResolvers<boolean>();
     const gate = Promise.withResolvers<boolean>();
-    const slowOne = "onboarding.brain_erasures";
-    const others = minutes.filter((name) => name !== slowOne);
-    await whileOnboarding(
-      async () => {
-        await gate.promise;
-      },
-      async () => {
-        const before = await runsByTask();
-        await alarm([slowOne]);
-        const armed = await alarmAt();
-
-        // A minute on, the minute's other tasks run again; the slow one
-        // still runs.
-        at(now + clockPeriods.minute);
-        await alarm([slowOne]);
-
-        const slow = await stateOf(slowOne);
-        expect({
-          armed,
-          others: ranSince(before, await runsByTask(), others),
-          stillRunning: slow?.runningSince !== null,
-        }).toStrictEqual({
-          armed: nextSlot("minute", now),
-          others: each(others, 2),
-          stillRunning: true,
-        });
-        gate.resolve(true);
-      }
-    );
-    await vi.waitFor(async () => {
-      await expect(stateOf(slowOne)).resolves.toMatchObject({
-        runningSince: null,
-      });
+    const isolated = Promise.withResolvers<boolean>();
+    const release = Promise.withResolvers<boolean>();
+    class GroupClock extends Clock {
+      protected override readonly clockTasks = [
+        {
+          name: "shared",
+          period: "minute",
+          run: async () => {
+            order.push("shared");
+            entered.resolve(true);
+            await gate.promise;
+            return new Date(0);
+          },
+        },
+        {
+          name: "alone",
+          period: "minute",
+          ownAlarm: true,
+          run: async () => {
+            order.push("alone");
+            isolated.resolve(true);
+            await release.promise;
+          },
+        },
+        {
+          name: "next",
+          period: "minute",
+          ownAlarm: true,
+          run: async () => {
+            order.push("next");
+            await Promise.resolve(true);
+          },
+        },
+      ] as const;
+    }
+    const group = inJurisdiction(env, env.CLOCK).getByName(crypto.randomUUID());
+    await runInDurableObject(group, async (_, state) => {
+      const groupClock = new GroupClock(state, env);
+      const first = groupClock.alarm();
+      await entered.promise;
+      await groupClock.ensure();
+      await groupClock.alarm();
+      await expect(state.storage.getAlarm()).resolves.toBe(now + clockLeaseMs);
+      gate.resolve(true);
+      await first;
+      expect(groupClock.tasks().map((task) => task.outcome)).toStrictEqual([
+        "ok",
+      ]);
+      vi.setSystemTime(now + 1000);
+      const second = groupClock.alarm();
+      await isolated.promise;
+      await expect(state.storage.getAlarm()).resolves.toBe(
+        now + 1000 + clockLeaseMs
+      );
+      release.resolve(true);
+      await second;
+      await groupClock.alarm();
+      expect(order).toStrictEqual(["shared", "alone", "next"]);
+      await state.storage.deleteAlarm();
     });
   });
 
