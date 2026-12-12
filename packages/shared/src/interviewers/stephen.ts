@@ -9,7 +9,7 @@ import type { InterviewLocale as Locale } from "../onboarding.ts";
 export const SPEAKS: Record<Locale, string> = {
   en: "English.",
   nl: 'Dutch, in plain words anyone follows. Say "je". Dutch with English names of systems in it is normal: keep those names as they are. But never an English phrase of your own in a Dutch sentence: "out of ten" is "van de tien", "got it" is "helder".',
-  de: 'German, in plain words. Say "Sie". Never an English phrase of your own in a German sentence: "out of ten" is "von zehn", "got it" is "verstanden".',
+  de: 'German, in plain words. Say "du", never "Sie". Never an English phrase of your own in a German sentence: "out of ten" is "von zehn", "got it" is "verstanden".',
   fr: 'French, in plain words. Say "vous". Never an English phrase of your own in a French sentence: "out of ten" is "sur dix", "got it" is "compris".',
   es: 'Spanish from Spain, in plain words. Say "tú". Never an English phrase of your own in a Spanish sentence: "out of ten" is "de cada diez", "got it" is "entendido".',
 };
@@ -74,9 +74,9 @@ export const CLOSING_LINES: Record<
   },
   de: {
     opens: "Danke, hier ist meine Zusammenfassung.",
-    asks: "Stimmt das so, oder möchten Sie etwas ändern?",
+    asks: "Stimmt das so, oder möchtest du etwas ändern?",
     goodbye:
-      "Vielen Dank, {name}. Über diesen Link können Sie noch sieben Tage lang alles ändern oder löschen. Eine gute Woche noch.",
+      "Vielen Dank, {name}. Über diesen Link kannst du noch sieben Tage lang alles ändern oder löschen. Eine gute Woche noch.",
   },
   fr: {
     opens: "Merci, voici mon résumé.",

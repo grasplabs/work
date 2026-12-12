@@ -1602,6 +1602,21 @@ const notJoined = (told: LoopWords, joined: Refused | null): void => {
 };
 
 /**
+ * His first line asks the first part's question: an employee's week, a lead's anchor (what the team
+ * takes care of). He never calls part for it (his prompt), so the page is there as it opens.
+ */
+const openFirstPart = (): void => {
+  if (progressNow().phase === "open") {
+    update((progress) =>
+      steered(progress, {
+        phase: kindNow() === "lead" ? "anchor" : "week",
+        wants: progress.wants,
+      })
+    );
+  }
+};
+
+/**
  * The conversation is opened, at the start or again where it stood: with
  * their voice, or without sound for whoever types or has no microphone
  * here. When none can be had the bar at the top says why; nothing goes on
@@ -1684,6 +1699,7 @@ const converse = async (): Promise<void> => {
   }
   unstuck();
   joinedLive(joined, count);
+  openFirstPart();
 };
 
 /**
