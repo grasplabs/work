@@ -17,6 +17,7 @@ import { publishCatalogContract } from "../src/workflow-catalog.ts";
 import { setWorkflowParams } from "../src/workflow-params.ts";
 import { createWorkflowResource } from "../src/workflow-resources.ts";
 import { writeWorkflowState } from "../src/workflow-state.ts";
+import { aiWaitStarted } from "../src/workflows/ai-waits.ts";
 import {
   startDetailsPerSweep,
   sweepRunDetails,
@@ -540,6 +541,56 @@ describe("JSON run retention", { timeout: 60_000 }, () => {
       // All but the one admitted last.
       first: starts.slice(startDetailsPerSweep),
       second: [],
+    });
+  });
+
+  it("drops what a run that ended while it waited on its AI key waited for, with its details", async () => {
+    const builder = await signedIn("builder");
+    const { id } = await publishedWorkflow(builder, greetingTasks());
+    const runId = crypto.randomUUID();
+    await env.DB.batch([
+      env.DB.prepare(
+        "INSERT INTO workflow_start_receipts (id, invoker_type, invoker_id, idempotency_key, workflow_resource_id, workflow_resource_version, manifest_hash, principal_id, authority_generation, input_hash, created_at) VALUES (?, 'person', ?, ?, ?, 1, 'manifest', ?, 0, 'input', ?)"
+      ).bind(
+        runId,
+        builder.acting.userId,
+        unique(),
+        id,
+        builder.acting.userId,
+        Date.now()
+      ),
+      env.DB.prepare(
+        "INSERT INTO workflow_resource_runs (id, workflow_resource_id, version, manifest_hash, build_hash, principal_id, status, created_at) VALUES (?, ?, 1, 'manifest', 'build', ?, 'running', ?)"
+      ).bind(runId, id, builder.acting.userId, Date.now()),
+    ]);
+    await aiWaitStarted(
+      env,
+      { runId },
+      "ask:task",
+      { provider: "anthropic", trouble: "refused" },
+      Date.now()
+    );
+    // Cancelled while it waited: no key replacement came to prune it.
+    await env.DB.prepare(
+      "UPDATE workflow_resource_runs SET status = 'cancelled', ended_at = ? WHERE id = ?"
+    )
+      .bind(Date.now(), runId)
+      .run();
+    const waits = async (): Promise<number | undefined> => {
+      const row = await env.DB.prepare(
+        "SELECT COUNT(*) AS n FROM workflow_ai_waits WHERE run_id = ?"
+      )
+        .bind(runId)
+        .first<{ n: number }>();
+      return row?.n;
+    };
+    const before = await waits();
+    const later = daysOn(1);
+    await sweepWorkflowStartDetails(env, later, later);
+
+    expect({ before, after: await waits() }).toStrictEqual({
+      before: 1,
+      after: 0,
     });
   });
 });

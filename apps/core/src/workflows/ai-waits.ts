@@ -46,7 +46,8 @@ import type { Wake } from "./wakes.ts";
 //   `provablyUnbilled`); any other failure fails it (sealed-run.ts, `#sent`).
 // - A forged or stray wake of its type costs the run one try.
 // - A row of a run that ended (cancelled, or failed past its hold) is
-//   never shown, and is pruned with the next wake.
+//   never shown, and is pruned with the next wake, or else with its run's
+//   details (retention.ts).
 
 /** What a held step's provider showed, as its row keeps it. */
 const troubleSchema = z.enum(providerTroubles);

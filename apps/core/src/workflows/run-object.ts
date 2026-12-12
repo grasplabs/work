@@ -1,4 +1,3 @@
-import type { AuditActor } from "@grasp-os/shared/audit";
 import { errorFields, log } from "@grasp-os/shared/log";
 import type {
   DefinitionIdentity,
@@ -412,8 +411,8 @@ export class WorkflowRuns extends WorkflowRun<Env> {
   }
 
   /**
-   * Marks the run stopped in its object (`markStopped`), with who stopped
-   * it and when, kept with the run until the object terminated it. From
+   * Marks the run stopped in its object (`markStopped`), kept with the
+   * run until the object terminated it. From
    * then on no attempt of the run holds (`#leaseOf`), so every fenced call
    * of it is refused at once, in this object, with no read of core's
    * database, whatever happens to the rest of the stop. A second stop
@@ -421,27 +420,23 @@ export class WorkflowRuns extends WorkflowRun<Env> {
    * run, the object does on its next alarm (`alarm`), which is armed
    * here.
    */
-  async #markCancelled(
-    runId: string,
-    actor: AuditActor,
-    at: number
-  ): Promise<void> {
+  async #markCancelled(): Promise<void> {
     const { sql } = this.ctx.storage;
+    // Created with its row, in one go: an object whose table is older,
+    // with the run, actor and time it no longer keeps, has its row, so
+    // never inserts here again.
     sql.exec(
-      `CREATE TABLE IF NOT EXISTS ${cancelTable} (run_id TEXT NOT NULL, actor TEXT NOT NULL, at INTEGER NOT NULL, settled INTEGER NOT NULL DEFAULT 0, due INTEGER NOT NULL)`
+      `CREATE TABLE IF NOT EXISTS ${cancelTable} (settled INTEGER NOT NULL DEFAULT 0, due INTEGER NOT NULL)`
     );
     if (cancelMarkIn(sql) === undefined) {
       sql.exec(
-        `INSERT INTO ${cancelTable} (run_id, actor, at, due) VALUES (?, ?, ?, ?)`,
-        runId,
-        JSON.stringify(actor),
-        at,
+        `INSERT INTO ${cancelTable} (due) VALUES (?)`,
         Date.now() + cancelRepairMs
       );
     }
     const mark = cancelMarkIn(sql);
     if (mark === undefined) {
-      throw new Error(`Run ${runId}'s stop wasn't kept`);
+      throw new Error("The run's stop wasn't kept");
     }
     // Armed for the stop's repair, should its request not finish it; the
     // engine's own alarms keep it (`extraAlarm`).
@@ -449,7 +444,7 @@ export class WorkflowRuns extends WorkflowRun<Env> {
   }
 
   /**
-   * Marks an independent workflow's run stopped by `actor` (resource-runs.ts,
+   * Marks an independent workflow's run stopped (resource-runs.ts,
    * `stopResourceRun`) (`#markCancelled`): from then on no attempt of it
    * holds, and should its request not terminate
    * it, the object does on its next alarm, seconds on. Unless the run is
@@ -459,11 +454,9 @@ export class WorkflowRuns extends WorkflowRun<Env> {
    * that has ended, `missing` for one the engine has no journal of: neither
    * is marked.
    */
-  async markStopped(
-    runId: string,
-    actor: AuditActor,
-    at: number
-  ): Promise<"marked" | "rolling_back" | "ended" | "missing"> {
+  async markStopped(): Promise<
+    "marked" | "rolling_back" | "ended" | "missing"
+  > {
     const live = this.#live();
     if (live === undefined) {
       return "missing";
@@ -478,7 +471,7 @@ export class WorkflowRuns extends WorkflowRun<Env> {
     ) {
       return "ended";
     }
-    await this.#markCancelled(runId, actor, at);
+    await this.#markCancelled();
     return "marked";
   }
 
