@@ -25,7 +25,7 @@ import {
   servers,
   sent,
 } from "./mcp-connectors-harness.ts";
-import { steeredDb } from "./racing-db.ts";
+import { leaseTaken, steeredDb } from "./racing-db.ts";
 import { retryable } from "./tool-calls.ts";
 
 // A connector made from an MCP server's URL (GRA-1375), end to end in
@@ -422,10 +422,6 @@ const markedEvents = async (connectionId: string) => {
       action === "connection.needs_reauth" && target?.id === connectionId
   );
 };
-
-/** A call taking its connection's lease, to renew it or ask about its key. */
-const leaseTaken =
-  /^update "connection_tokens" set "refresh_until" = \?.* returning /su;
 
 /** Requests that reached Linear's token endpoint. */
 const tokenRequests = (): number =>
