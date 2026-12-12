@@ -85,6 +85,20 @@ describe(functionBreak, () => {
     }
   });
 
+  test("serves itself where a union of objects takes a field a caller may leave out", () => {
+    const either = fn(
+      {
+        either: v.union(
+          v.object({ status: v.string().default("open") }),
+          v.object({ count: v.number() })
+        ),
+      },
+      null
+    );
+
+    expect(functionBreak(either, either)).toBeUndefined();
+  });
+
   test("lets a field be added to an answer inside a record, a union or deeper", () => {
     const answers: [AnySchema, AnySchema][] = [
       [
@@ -121,6 +135,34 @@ describe(functionBreak, () => {
         fn({}, v.record(v.object({ at: v.number() })))
       )
     ).toMatch(/answer/u);
+  });
+
+  test("refuses a field added that another member of the union declares as another type, at any depth", () => {
+    // A caller seeing `n` can't tell which member it reads: the one that
+    // declares `n` promised a number.
+    const read = v.union(
+      v.object({ a: v.object({}) }),
+      v.object({ a: v.object({ x: v.string(), n: v.number() }) })
+    );
+    const answered = v.union(
+      v.object({ a: v.object({ n: v.string() }) }),
+      v.object({ a: v.object({ x: v.string(), n: v.number() }) })
+    );
+    expect(functionBreak(fn({}, read), fn({}, answered))).toMatch(/answer/u);
+  });
+
+  test("lets a nullable answer narrow to what it was, or to null", () => {
+    const answers: [AnySchema, AnySchema][] = [
+      [
+        v.union(v.string(), v.number(), v.null()),
+        v.union(v.string(), v.null()),
+      ],
+      [v.union(v.string(), v.number(), v.null()), v.null()],
+      [v.union(v.string(), v.null()), v.null()],
+    ];
+    for (const [read, answered] of answers) {
+      expect(functionBreak(fn({}, read), fn({}, answered))).toBeUndefined();
+    }
   });
 
   test("lets through what serves every call the workflow makes", () => {

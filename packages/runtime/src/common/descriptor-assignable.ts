@@ -1,6 +1,6 @@
-import { allowsNull } from "../common/schema-fields.ts";
-import type { ValueDescriptor } from "../common/value-descriptor.ts";
-import { validateValue } from "../common/value-interpreter.ts";
+import { allowsNull } from "./schema-fields.ts";
+import type { ValueDescriptor } from "./value-descriptor.ts";
+import { validateValue } from "./value-interpreter.ts";
 
 // Whether every value one descriptor normalizes to is one another accepts:
 // how a field's or a function's changed descriptor is checked against the
@@ -10,7 +10,17 @@ import { validateValue } from "../common/value-interpreter.ts";
 // alone, without running anything.
 
 /** The check itself, handed to each kind's rule for what it holds. */
-type Check = (from: ValueDescriptor, to: ValueDescriptor) => boolean;
+export type Check = (from: ValueDescriptor, to: ValueDescriptor) => boolean;
+
+/**
+ * How a check compares a union on either side (`from` or `to`, past
+ * their nulls), with the check itself for what the members hold.
+ */
+export type UnionCheck = (
+  from: ValueDescriptor,
+  to: ValueDescriptor,
+  check: Check
+) => boolean;
 
 /** Whether `inner`'s bounds lie within `outer`'s (a missing bound is none). */
 const within = (
@@ -121,32 +131,54 @@ const scalarAssignable = (
 };
 
 /**
- * Whether every value `from` normalizes to is one `to` accepts (and so
- * normalizes again without loss of meaning). Nullability and each kind's
- * constraints are compared; anything not proved is false.
+ * The check, comparing unions by `unions`: whether every value `from`
+ * normalizes to is one `to` accepts (and so normalizes again without
+ * loss of meaning). Nullability and each kind's constraints are compared;
+ * anything not proved is false.
  */
-export const assignable: Check = (from, to) => {
-  // Any JSON takes every value a descriptor normalizes to, null included:
-  // their keys and depth are held to the same rules.
-  if (to.kind === "json") {
-    return true;
-  }
-  if (from.nullable && !allowsNull(to)) {
-    return false;
-  }
-  if (from.kind === "union") {
-    return from.members.every((member) => assignable(member, to));
-  }
-  if (from.kind === "literal") {
-    return accepts(to, from.value);
-  }
-  if (to.kind === "union") {
-    return to.members.some((member) => assignable(from, member));
-  }
-  // Booleans, null and the semantic kinds have no constraints to narrow.
-  return (
-    containerAssignable(from, to, assignable) ??
-    scalarAssignable(from, to) ??
-    to.kind === from.kind
-  );
+export const assignableWith = (unions: UnionCheck): Check => {
+  const check: Check = (from, to) => {
+    // Any JSON takes every value a descriptor normalizes to, null
+    // included: their keys and depth are held to the same rules.
+    if (to.kind === "json") {
+      return true;
+    }
+    if (from.nullable && !allowsNull(to)) {
+      return false;
+    }
+    // A null is its one value, so anything that allows null takes it: a
+    // union holds its null as `nullable`, never as a member.
+    if (from.kind === "null") {
+      return allowsNull(to);
+    }
+    // A constant is one value, which `to` takes or not, union or not.
+    if (from.kind === "literal") {
+      return accepts(to, from.value);
+    }
+    if (from.kind === "union" || to.kind === "union") {
+      return unions(from, to, check);
+    }
+    // Booleans, null and the semantic kinds have no constraints to narrow.
+    return (
+      containerAssignable(from, to, check) ??
+      scalarAssignable(from, to) ??
+      to.kind === from.kind
+    );
+  };
+  return check;
 };
+
+/**
+ * Whether every value `from` normalizes to is one `to` accepts, a union's
+ * values each to some member of the other.
+ */
+export const assignable: Check = assignableWith((from, to, check) => {
+  if (from.kind === "union") {
+    return from.members.every((member) => check(member, to));
+  }
+  // Its null is taken: what is left goes to one member.
+  const value: ValueDescriptor = { ...from, nullable: false };
+  return (
+    to.kind === "union" && to.members.some((member) => check(value, member))
+  );
+});
