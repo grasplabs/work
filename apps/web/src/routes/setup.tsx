@@ -56,6 +56,7 @@ import {
   settledAs,
   stepIndex,
   partOf,
+  setupFinished,
   stepShown,
   steps,
   suitesFor,
@@ -157,15 +158,20 @@ const useKept = (userId: string, index: number, path: SetupPath) => {
   };
 };
 
-/** The frame's arrows on a step: back a step, and on as far as they went. */
+/**
+ * The frame's ways on a step: back a step, on as far as they went, and,
+ * once the setup is finished, to its last screen (`toEnd`).
+ */
 const waysOf = (
   index: number,
   reached: number,
   path: SetupPath,
-  go: (step: SetupStep) => void
+  go: (step: SetupStep) => void,
+  toEnd: (() => void) | undefined
 ): Ways => {
   const { back, on } = waysFrom(index, reached, path);
   return {
+    onEnd: toEnd,
     onBack:
       back === undefined
         ? undefined
@@ -245,6 +251,21 @@ const Setup = () => {
   const onGo = data !== null && flowOpening(data.flow) === "go";
   // Past the last screen of a flow that opens only on Grasp's go, in this visit.
   const [finishedNow, setFinishedNow] = useState(false);
+  // Every screen finished: they came back to change something, and go
+  // straight back to the last screen, the setup opened without a step
+  // (the wait for Grasp's go, or the flow's last screen), skipping the
+  // screens between; on that last screen itself, only where the wait
+  // comes after it.
+  const finished =
+    data !== null && (finishedNow || setupFinished(data.place, path));
+  const toEnd =
+    finished && (onGo || index < path.length - 1)
+      ? () => {
+          void smoothly(async () => {
+            await navigate({ to: "/setup" });
+          });
+        }
+      : undefined;
   const waiting =
     data !== null &&
     waitsForGo({ ...data, staff: identity.staff }, path, {
@@ -293,6 +314,12 @@ const Setup = () => {
     return (
       <WaitingForGo
         interviews={flowInterviews(data.flow)}
+        onBack={() => {
+          const lastScreen = path.at(-1);
+          if (lastScreen !== undefined) {
+            go(lastScreen);
+          }
+        }}
         userId={identity.userId}
       />
     );
@@ -300,7 +327,7 @@ const Setup = () => {
   return (
     <CalmFrame
       userId={identity.userId}
-      ways={waysOf(index, furthest, path, go)}
+      ways={waysOf(index, furthest, path, go, toEnd)}
       progress={progressOf(partOf(step, path), partNames)}
       screen={step}
       // The story covers the frame and has its own bar.

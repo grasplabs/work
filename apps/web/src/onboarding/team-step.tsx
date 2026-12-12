@@ -15,7 +15,12 @@ import { CalmStep } from "./calm-frame.tsx";
 import { MessageCompose } from "./message-compose.tsx";
 import { roundsOf } from "./plan.ts";
 import { SendPlanForm, useSendWords } from "./send-plan-form.tsx";
-import { choiceHolds, choiceShown, replanOf } from "./send-plan.ts";
+import {
+  choiceHolds,
+  choiceShown,
+  replanOf,
+  unchangedFrom,
+} from "./send-plan.ts";
 import type { SendChoice } from "./send-plan.ts";
 import { refreshWhileBusy, useRefresh } from "./step-parts.ts";
 import type { StepProps } from "./step-parts.ts";
@@ -30,7 +35,9 @@ import { planDraft } from "./visit.ts";
 // later from here: until the team is told the setup isn't finished, and
 // every page leads back to this step. Without a staff list there is no day
 // to plan yet: the letter alone, and Grasp's staff plan the day with the
-// admin.
+// admin. Once a link went out the day had its effect: the step says so and
+// goes on without the plan (a team held back is sent from the interviews'
+// page), and a plan left as it was is not saved again.
 
 /** Wide enough for the message and the plan side by side. */
 const wide = "@media (width >= 72rem)";
@@ -196,6 +203,11 @@ export const TeamStep = ({
     if (!holds || busy || refreshing) {
       return;
     }
+    // As it was saved: nothing to save again.
+    if (unchangedFrom(choice, view.plan)) {
+      await onward();
+      return;
+    }
     const saved = await run(
       async (session) =>
         await session.onboarding.savePlan(
@@ -210,18 +222,25 @@ export const TeamStep = ({
   // No staff list yet: core plans no day without one. The message still goes; Grasp's staff plan
   // the day with the admin once the teams are set up.
   const planned = view.roster !== null;
+  // A link went out: the day had its effect, and stays as it is.
+  const told = data.links.some((link) => link.path !== null);
+  let body = t`Send your team this message first. Grasp’s staff pick the interview day with you.`;
+  let spoken = t`We’re nearly there. Before I reach out to anyone, it helps if they hear about me from you first. People open up a lot more when they know why I’m asking. So send them this message yourself, and Grasp’s team will plan the day I start together with you.`;
+  if (told) {
+    body = t`The interview links have gone out, so their day can’t be changed anymore. You can still copy your message to the team.`;
+    spoken = t`The interview links have already gone out, so the day stays as it is. Your message to the team is still here if you need it.`;
+  } else if (planned) {
+    body = t`Pick the day the interview links go out. Send your team this message first.`;
+    spoken = t`We’re nearly there. Before I reach out to anyone, it helps if they hear about me from you first. People open up a lot more when they know why I’m asking. So send them this message yourself, and then pick the day I can start.`;
+  }
   return (
     <CalmStep
-      body={
-        planned
-          ? t`Pick the day the interview links go out. Send your team this message first.`
-          : t`Send your team this message first. Grasp’s staff pick the interview day with you.`
-      }
+      body={body}
       end={
         <Button
-          disabled={planned && !holds}
+          disabled={planned && !told && !holds}
           onClick={() => {
-            if (planned) {
+            if (planned && !told) {
               void send();
             } else {
               void onward();
@@ -233,11 +252,7 @@ export const TeamStep = ({
           {t`Continue`}
         </Button>
       }
-      spoken={
-        planned
-          ? t`We’re nearly there. Before I reach out to anyone, it helps if they hear about me from you first. People open up a lot more when they know why I’m asking. So send them this message yourself, and then pick the day I can start.`
-          : t`We’re nearly there. Before I reach out to anyone, it helps if they hear about me from you first. People open up a lot more when they know why I’m asking. So send them this message yourself, and Grasp’s team will plan the day I start together with you.`
-      }
+      spoken={spoken}
       title={t`Schedule the interviews`}
     >
       <div {...stylex.props(styles.stack)}>
@@ -266,7 +281,7 @@ export const TeamStep = ({
           value={message}
         />
         {/* The plan's column: Grasp's note over the plan, so the plan stays beside the message. */}
-        {planned || !view.agreed ? (
+        {(planned && !told) || !view.agreed ? (
           <div {...stylex.props(styles.side)}>
             {/* Planned links wait for Grasp's agreements: said here, not only once one won't go. */}
             {view.agreed ? null : (
@@ -274,7 +289,7 @@ export const TeamStep = ({
                 {t`Grasp is still putting the agreements in place. The links go out at the time you pick, or as soon as that is done if it’s later.`}
               </Text>
             )}
-            {planned ? (
+            {planned && !told ? (
               <SendPlanForm
                 choice={choice}
                 onChange={choose}

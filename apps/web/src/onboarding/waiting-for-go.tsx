@@ -15,7 +15,9 @@ import { goGiven } from "./go.ts";
 // in the setup's calm frame, as a member waits on /waiting. The page asks
 // again by itself whether Grasp gave its go, and takes them in once core
 // says so; a look that fails, or comes back once they left the page, does
-// nothing. The frame's way out signs them out.
+// nothing. The frame's foot leads back to the setup's screens, whatever
+// they want to change there: the setup stays finished, and the way to the
+// end on each screen leads back here. The frame's way out signs them out.
 
 /** How often the page asks whether Grasp gave its go. */
 export const lookAgainMs = 30_000;
@@ -23,10 +25,13 @@ export const lookAgainMs = 30_000;
 export const WaitingForGo = ({
   userId,
   interviews,
+  onBack,
 }: {
   userId: string;
   /** Whether the company's flow interviews its people: only then is there anything to follow. */
   interviews: boolean;
+  /** Back to the setup's last screen, as on any of its screens. */
+  onBack: () => void;
 }) => {
   const { t } = useLingui();
   const core = useCore();
@@ -49,7 +54,7 @@ export const WaitingForGo = ({
     };
   }, [core]);
   return (
-    <CalmFrame userId={userId}>
+    <CalmFrame userId={userId} ways={{ onBack }}>
       <CalmStep
         body={
           interviews

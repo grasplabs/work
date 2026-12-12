@@ -17206,6 +17206,10 @@ msgstr "Omitir por ahora"
 msgid "Skip leads marked lost or not interested."
 msgstr "Omite los leads marcados como perdidos o no interesados."
 
+#: src/onboarding/calm-frame.tsx
+msgid "Skip to the end"
+msgstr "Ir al final"
+
 #: src/frame/ui-words.tsx
 msgid "Skipped {name}"
 msgstr "{name} omitida"
@@ -18969,6 +18973,14 @@ msgstr "La entrada no es JSON."
 #: src/interview/words.ts
 msgid "The interview could not start. Try again."
 msgstr "La entrevista no ha podido empezar. Vuelve a intentarlo."
+
+#: src/onboarding/team-step.tsx
+msgid "The interview links have already gone out, so the day stays as it is. Your message to the team is still here if you need it."
+msgstr "Los enlaces de las entrevistas ya se enviaron, así que el día se queda como está. Tu mensaje para el equipo sigue aquí por si lo necesitas."
+
+#: src/onboarding/team-step.tsx
+msgid "The interview links have gone out, so their day can’t be changed anymore. You can still copy your message to the team."
+msgstr "Los enlaces de las entrevistas ya se enviaron, así que su día ya no se puede cambiar. Puedes seguir copiando tu mensaje para el equipo."
 
 #: src/interview/page.tsx
 msgid "The interviews are over."

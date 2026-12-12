@@ -172,6 +172,16 @@ export const reachedByPlace = (
   return first === -1 ? Math.max(path.length - 1, 0) : first;
 };
 
+/**
+ * Whether the admin finished every screen of `path`, as core keeps it:
+ * their setup is finished. Going back to a screen then changes what they
+ * entered there and never undoes it (core takes no screen away).
+ */
+export const setupFinished = (
+  place: SetupPlace,
+  path: SetupPath = steps
+): boolean => path.every((step) => place.done.includes(step));
+
 /** The screens finished by an admin who went as far as `reached`: every one before it. */
 export const finishedAt = (
   reached: number,

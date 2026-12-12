@@ -8,6 +8,7 @@ import {
   createRouter,
   Outlet,
   RouterProvider,
+  useNavigate,
 } from "@tanstack/react-router";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
@@ -26,7 +27,8 @@ import { setVoiceOn } from "../voice/voice.ts";
 import { lookAgainMs, WaitingForGo } from "./waiting-for-go.tsx";
 
 // The admin waiting for Grasp's go (waiting-for-go.tsx): what the page
-// says, with and without the interviews; and that it takes them in only
+// says, with and without the interviews; its way back to the setup's
+// screens; and that it takes them in only
 // on a look at which core says the go was given, never on one that fails
 // or says it wasn't, nor on one that comes back once they left the page.
 // The page's timer is faked: every look is a tick the test moves to.
@@ -77,7 +79,23 @@ const waiting = async (
     createRoute({
       getParentRoute: () => top,
       path: "/setup",
-      component: () => <WaitingForGo interviews={interviews} userId="one" />,
+      component: () => {
+        const navigate = useNavigate();
+        return (
+          <WaitingForGo
+            interviews={interviews}
+            onBack={() => {
+              void navigate({ to: "/setup/about" });
+            }}
+            userId="one"
+          />
+        );
+      },
+    }),
+    createRoute({
+      getParentRoute: () => top,
+      path: "/setup/about",
+      component: () => <p>The last screen</p>,
     }),
     createRoute({
       getParentRoute: () => top,
@@ -113,7 +131,9 @@ const waiting = async (
     says: (words: string) => document.body.textContent?.includes(words),
     button: (name: string) =>
       [...document.querySelectorAll("button")].find(
-        (each) => each.textContent?.trim() === name
+        (each) =>
+          each.textContent?.trim() === name ||
+          each.getAttribute("aria-label") === name
       ),
   };
 };
@@ -143,6 +163,19 @@ describe("an admin waiting for Grasp's go", () => {
       ),
       interviews: page.button("See how the interviews are going") !== undefined,
     }).toStrictEqual({ title: true, body: true, interviews: true });
+  });
+
+  it("goes back to the setup's screens by the foot's Back, as on any of its screens", async () => {
+    const page = await waiting([]);
+    await act(async () => {
+      page.button("Back")?.click();
+      await vi.advanceTimersByTimeAsync(0);
+    });
+    await settled();
+    expect({ at: page.at(), looks: page.looks.asked }).toStrictEqual({
+      at: "/setup/about",
+      looks: 0,
+    });
   });
 
   it("is told only that Grasp will say when, with nothing to follow, where nobody is interviewed", async () => {

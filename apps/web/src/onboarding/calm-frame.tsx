@@ -234,10 +234,15 @@ const tool = {
   select: "sm",
 } as const;
 
-/** Where the arrows lead: back a step, and on as far as they went before. */
+/**
+ * Where the foot leads: back a step, on as far as they went before, and,
+ * once the setup is finished, straight to its last screen.
+ */
 export interface Ways {
   onBack?: (() => void) | undefined;
   onNext?: (() => void) | undefined;
+  /** To the setup's last screen, from a screen they went back to once it was finished. */
+  onEnd?: (() => void) | undefined;
 }
 
 /**
@@ -414,11 +419,13 @@ export const StepFoot = ({
 /** The track along the page's foot: back and the part they're in, the step's way on, the line. */
 const Track = ({
   onBack,
+  onEnd,
   progress,
   setSlot,
   covered,
 }: {
   onBack: (() => void) | undefined;
+  onEnd: (() => void) | undefined;
   progress: SetupProgress | undefined;
   setSlot: (slot: HTMLElement | null) => void;
   /** Under a screen of a step's own: its way back is that screen's. */
@@ -454,6 +461,12 @@ const Track = ({
                 {t`Step ${step} of ${total}`} · {progress.name}
               </Text>
             </span>
+          )}
+          {/* A finished setup: back to its last screen, without the steps between. */}
+          {onEnd === undefined ? null : (
+            <Button onClick={onEnd} size="sm" variant="ghost">
+              {t`Skip to the end`}
+            </Button>
           )}
         </>
       }
@@ -623,6 +636,7 @@ export const CalmFrame = ({
                 <Track
                   covered={covered}
                   onBack={ways?.onBack}
+                  onEnd={ways?.onEnd}
                   progress={progress}
                   setSlot={setSlot}
                 />

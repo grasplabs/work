@@ -9,6 +9,7 @@ import {
   momentOf,
   planOf,
   replanOf,
+  unchangedFrom,
 } from "./send-plan.ts";
 
 // From the prototype's `lib/send-plan.test.ts`.
@@ -140,6 +141,33 @@ describe("a plan saved again", () => {
         14
       ).later
     ).toStrictEqual({ north: moved, south: moved, east: moved });
+  });
+
+  it("is unchanged only as it was saved, the teams held in any order, and never where nothing was", () => {
+    const shown = choiceOfPlan(saved);
+    expect({
+      same: unchangedFrom(shown, saved),
+      reordered: unchangedFrom(
+        { ...shown, held: shown.held.toReversed() },
+        saved
+      ),
+      otherDay: unchangedFrom({ ...shown, day: "2026-10-07" }, saved),
+      otherHour: unchangedFrom({ ...shown, time: "10:00" }, saved),
+      oneHeldLess: unchangedFrom(
+        { ...shown, held: shown.held.slice(1) },
+        saved
+      ),
+      laterMoved: unchangedFrom({ ...shown, heldDay: "2026-10-20" }, saved),
+      none: unchangedFrom(firstChoice("2026-10-05"), null),
+    }).toStrictEqual({
+      same: true,
+      reordered: true,
+      otherDay: false,
+      otherHour: false,
+      oneHeldLess: false,
+      laterMoved: false,
+      none: false,
+    });
   });
 
   it("runs the usual days when there was no plan", () => {

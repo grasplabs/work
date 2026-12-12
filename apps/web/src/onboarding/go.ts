@@ -7,6 +7,7 @@ import type {
 
 import { readWithin } from "../core-connection.ts";
 import type { CoreConnection } from "../core-connection.ts";
+import { setupFinished } from "./setup.ts";
 
 // Where the company's Grasp opens only on Grasp's go (core's
 // onboarding/gate.ts), its admin who finished every screen waits in the
@@ -103,4 +104,4 @@ export const waitsForGo = (
   !behind &&
   !staff &&
   !asked &&
-  (finishedNow || path.every((screen) => place.done.includes(screen)));
+  (finishedNow || setupFinished(place, path));

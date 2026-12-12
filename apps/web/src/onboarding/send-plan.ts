@@ -164,6 +164,29 @@ export const choiceOfPlan = (plan: {
 };
 
 /**
+ * Whether `choice` is the plan `saved` before, as the screen shows it:
+ * nothing to save again. So going on past a plan whose first day has
+ * passed, unchanged, saves nothing core would refuse as in the past.
+ */
+export const unchangedFrom = (
+  choice: SendChoice,
+  saved: Parameters<typeof choiceOfPlan>[0] | null
+): boolean => {
+  if (saved === null) {
+    return false;
+  }
+  const shown = choiceOfPlan(saved);
+  return (
+    choice.day === shown.day &&
+    choice.time === shown.time &&
+    choice.heldDay === shown.heldDay &&
+    choice.heldTime === shown.heldTime &&
+    choice.held.length === shown.held.length &&
+    choice.held.every((team) => shown.held.includes(team))
+  );
+};
+
+/**
  * What the screen starts from: the choice a saved plan was made from, or
  * the first one. A team held before that no longer takes part, switched
  * off or gone from the list since, is held no more.

@@ -158,11 +158,16 @@ const shown = async (
     /** The page's catalog: none reads the English in the code. */
     messages?: Messages;
   } = {}
-): Promise<{ saved: PlanInput[]; confirmed: () => number }> => {
+): Promise<{
+  saved: PlanInput[];
+  confirmed: () => number;
+  wentOn: () => number;
+}> => {
   i18n.loadAndActivate({ locale: language, messages });
   browserIn(browser);
   const saved: PlanInput[] = [];
   let confirms = 0;
+  let onwards = 0;
   let loads = 0;
   const core = {
     withSession: async <T,>(
@@ -202,7 +207,10 @@ const shown = async (
           message={null}
           onMessage={() => {}}
           onSettle={() => {}}
-          onward={async () => {}}
+          onward={async () => {
+            onwards += 1;
+            await Promise.resolve();
+          }}
           path={steps}
           settled={[]}
           step={step}
@@ -226,7 +234,7 @@ const shown = async (
     await router.load();
   });
   await settled();
-  return { saved, confirmed: () => confirms };
+  return { saved, confirmed: () => confirms, wentOn: () => onwards };
 };
 
 /** The field named `name`. */
@@ -647,6 +655,55 @@ describe("the team step's confirmation", () => {
       offered: [true, true, false],
       said: true,
       later: { ops: null },
+    });
+  });
+
+  it("goes on saving nothing where the plan is as it was saved, though its first day has passed", async () => {
+    // Saved last week, its links held back by the agreements: core refuses a first day in the past.
+    const planned: SetupData = {
+      ...data,
+      view: { ...view, plan: { start: "2026-11-16", days: 14 } },
+    };
+    const { saved, wentOn } = await shown("en", ["en-GB"], {
+      given: planned,
+    });
+    await press("Continue");
+    expect({ saved, wentOn: wentOn(), error: error() }).toStrictEqual({
+      saved: [],
+      wentOn: 1,
+      error: undefined,
+    });
+  });
+
+  it("says the day can't change once a link went out, offers none to pick, and goes on saving nothing", async () => {
+    const told: SetupData = {
+      ...data,
+      view: { ...view, plan: { start: "2026-11-16", days: 14 } },
+      links: [
+        {
+          person: "ana",
+          name: "Ana",
+          team: "Sales",
+          email: "ana@acme.test",
+          path: "/interview",
+          fresh: false,
+          mailFailed: false,
+        },
+      ],
+    };
+    const { saved, wentOn } = await shown("en", ["en-GB"], { given: told });
+    const says = document.body.textContent?.includes(
+      "The interview links have gone out, so their day can’t be changed anymore."
+    );
+    const offered =
+      button("Other day") !== undefined ||
+      document.querySelector('input[aria-label="Other day"]') !== null;
+    await press("Continue");
+    expect({ says, offered, saved, wentOn: wentOn() }).toStrictEqual({
+      says: true,
+      offered: false,
+      saved: [],
+      wentOn: 1,
     });
   });
 

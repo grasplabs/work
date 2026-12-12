@@ -17206,6 +17206,10 @@ msgstr "Skip for now"
 msgid "Skip leads marked lost or not interested."
 msgstr "Skip leads marked lost or not interested."
 
+#: src/onboarding/calm-frame.tsx
+msgid "Skip to the end"
+msgstr "Skip to the end"
+
 #: src/frame/ui-words.tsx
 msgid "Skipped {name}"
 msgstr "Skipped {name}"
@@ -18969,6 +18973,14 @@ msgstr "The input isn't JSON."
 #: src/interview/words.ts
 msgid "The interview could not start. Try again."
 msgstr "The interview could not start. Try again."
+
+#: src/onboarding/team-step.tsx
+msgid "The interview links have already gone out, so the day stays as it is. Your message to the team is still here if you need it."
+msgstr "The interview links have already gone out, so the day stays as it is. Your message to the team is still here if you need it."
+
+#: src/onboarding/team-step.tsx
+msgid "The interview links have gone out, so their day can’t be changed anymore. You can still copy your message to the team."
+msgstr "The interview links have gone out, so their day can’t be changed anymore. You can still copy your message to the team."
 
 #: src/interview/page.tsx
 msgid "The interviews are over."
