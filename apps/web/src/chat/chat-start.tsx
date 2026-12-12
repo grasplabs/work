@@ -1,7 +1,10 @@
 import type { Blueprint } from "@grasp-os/shared/apps";
 import type { ChatMake, ChatPlanKind } from "@grasp-os/shared/chat";
 import type { Opportunity } from "@grasp-os/shared/opportunities";
+import { canBuild } from "@grasp-os/shared/roles";
+import { Heading } from "@grasp-os/ui/components/heading";
 import { SidebarTrigger, useSidebar } from "@grasp-os/ui/components/sidebar";
+import { Suggestion, Suggestions } from "@grasp-os/ui/components/suggestion";
 import { Text } from "@grasp-os/ui/components/text";
 import {
   colors,
@@ -14,7 +17,11 @@ import {
 } from "@grasp-os/ui/lib/tokens.stylex";
 import { Trans, useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
-import { useRouteContext, useRouter } from "@tanstack/react-router";
+import {
+  useNavigate,
+  useRouteContext,
+  useRouter,
+} from "@tanstack/react-router";
 import type { AnyRoute } from "@tanstack/react-router";
 import { useEffect, useRef } from "react";
 
@@ -24,6 +31,7 @@ import type { Loaded } from "../load-from-core.tsx";
 import { examplesFor } from "../make/examples.ts";
 import type { MakeExample } from "../make/examples.ts";
 import { BlueprintIdeas, WorkflowIdeas } from "../make/make-ideas.tsx";
+import { useMinute } from "../use-minute.ts";
 import { useLook } from "./backdrop-look.ts";
 import { Backdrop } from "./backdrop/backdrop.tsx";
 import { preloadThread } from "./chat-body.tsx";
@@ -34,15 +42,15 @@ import {
   ModelsUnavailableNotice,
   unavailableText,
 } from "./models-unavailable.tsx";
+import { SandMark } from "./sand-mark/sand-mark.tsx";
 import { useAsk } from "./use-ask.ts";
 
-// Chat's own page (routes/_shell.index.tsx): where to start. The question
-// "What should we look at today?", centred, with the box to ask in, on
-// the person's background (their look, backdrop-look.ts, chosen in
-// Settings › Appearance; sand until they choose), with no bar over the
-// page, as on #2503.
+// Chat's own page (routes/_shell.index.tsx): where to start, with the box
+// to ask in, centred, with no bar over the page, as on #2503.
 // Make something comes here too (`make`, from `?make=app` or
-// `?make=workflow`): what to get done, how to say it and
+// `?make=workflow`), on the person's background (their look,
+// backdrop-look.ts, chosen in Settings › Appearance; sand until they
+// choose): what to get done, how to say it and
 // ideas to start from under the box (make/make-ideas.tsx), the blueprints for
 // an App, a few starting sentences for a workflow; the first question
 // starts the chat with what to make (`ChatMake`), which the chat keeps.
@@ -51,8 +59,23 @@ import { useAsk } from "./use-ask.ts";
 // and send: nothing is asked until they do. Asking starts a new chat in
 // Grasp's one chat (global-chat.tsx), which opens full screen over the
 // page with the answer coming in, as on every other page.
+// Plain Chat's start, with nothing to make and no brief, is Grasp's home,
+// in the page's own scheme, on a wide green wash: Grasp's mark drawn in
+// still sand (sand-mark/), and under it the greeting by the time of day
+// and the person's name; then the box, one line until what is typed needs
+// more, in the middle of the page, and a row of ways to begin under that
+// (Home).
 
 const NARROW = media.maxSm;
+
+// Home's wash, from the back: sea across the whole width from the top,
+// fading by the page's middle (pine on a dark ground); a mint bloom on the
+// start side and a sea one on the end side, out to the page's edges; and
+// over the mark a little lime in sea, a sage light, never yellow.
+const washWide = `radial-gradient(120% 82% at 50% 0%, light-dark(color-mix(in oklch, ${colors.brandSea} 22%, transparent), color-mix(in oklch, ${colors.brandPine} 26%, transparent)) 0%, transparent 100%)`;
+const washStart = `radial-gradient(56% 70% at 6% 34%, light-dark(color-mix(in oklch, ${colors.brandMint} 8%, transparent), color-mix(in oklch, ${colors.brandPine} 16%, transparent)) 0%, transparent 100%)`;
+const washEnd = `radial-gradient(56% 70% at 94% 26%, light-dark(color-mix(in oklch, ${colors.brandSea} 18%, transparent), color-mix(in oklch, ${colors.brandMint} 5%, transparent)) 0%, transparent 100%)`;
+const washHeart = `radial-gradient(40% 36% at 50% 24%, light-dark(color-mix(in oklch, color-mix(in oklch, ${colors.brandLime} 45%, ${colors.brandSea}) 26%, transparent), color-mix(in oklch, ${colors.brandMint} 8%, transparent)) 0%, transparent 100%)`;
 
 const styles = stylex.create({
   // The whole screen: as tall as the page, its column in the middle.
@@ -80,9 +103,6 @@ const styles = stylex.create({
     minWidth: 0,
     fontFamily: font.sans,
   },
-  // With nothing under the box, #2503 keeps the room of the row under it
-  // all the same (one gap): the column stands as high as it does there.
-  bare: { paddingBottom: `calc(${space["10"]} + ${space["8"]})` },
   title: {
     margin: 0,
     fontFamily: font.serif,
@@ -97,6 +117,9 @@ const styles = stylex.create({
   },
   // The box, and under it why nothing can be asked yet, across the column.
   ask: { display: "grid", gap: space["2"], width: "100%", minWidth: 0 },
+  // On Home, one line, narrower than the column: a focused bar under the
+  // greeting rather than a band across the page.
+  homeAsk: { maxWidth: "38rem" },
   box: { maxWidth: "100%" },
   // Making something: how to say it, then the ideas, under the box.
   below: {
@@ -107,6 +130,54 @@ const styles = stylex.create({
     width: "100%",
     minWidth: 0,
   },
+  // Home: the page's ground, under its green wash.
+  home: {
+    flexGrow: 1,
+    minHeight: "100%",
+    display: "flex",
+    flexDirection: "column",
+    backgroundColor: colors.background,
+    backgroundImage: `${washHeart}, ${washStart}, ${washEnd}, ${washWide}`,
+  },
+  // Home's column, as tall as the screen, in three rows: the mark and the
+  // greeting at the foot of the first, the box in the second and what is
+  // under it at the head of the third. The first and last share what room
+  // is left, so the box stands in the middle of the page (a little above
+  // it, by the column's padding at its foot); where the window is too low
+  // for that, the first row keeps the mark and greeting whole and the box
+  // goes only as far down as they need, never past the window.
+  homeColumn: {
+    display: "grid",
+    gridTemplateColumns: "minmax(0, 1fr)",
+    gridTemplateRows: "1fr auto 1fr",
+    alignItems: "start",
+    justifyItems: "center",
+    flexGrow: 1,
+    flexBasis: 0,
+    minHeight: 0,
+    gap: space["6"],
+    maxWidth: "52rem",
+  },
+  // The mark, and the greeting under it, centred also when a long name
+  // takes it onto a second line.
+  hero: {
+    display: "grid",
+    justifyItems: "center",
+    alignSelf: "end",
+    width: "100%",
+    minWidth: 0,
+    textAlign: "center",
+  },
+  // The mark's room: smaller on a lower window, so the page fits it whole.
+  mark: {
+    width: "100%",
+    maxWidth: "40rem",
+    height: "clamp(9rem, calc(40vh - 7rem), 17rem)",
+  },
+  // The greeting's room over the box; its type is Heading's.
+  greeting: { marginBlockEnd: space["2"] },
+  // The ways to begin, under the box, in the middle.
+  begin: { justifySelf: "center" },
   // With no bar over the page: the sidebar's way back, floating at its
   // top corner, raised: a control of its own that reads over the sand.
   trigger: {
@@ -148,16 +219,85 @@ const Ideas = ({
   );
 };
 
-/** The page's question: what to look at, or, making something, what to get done. */
-const Greeting = ({ making }: { making: boolean }) => (
+/** Making something, the page's question: what to get done. */
+const Greeting = () => (
   <h1 id="new-chat" {...stylex.props(styles.title)}>
-    {making ? (
-      <Trans>What do you want to get done?</Trans>
-    ) : (
-      <Trans>What should we look at today?</Trans>
-    )}
+    <Trans>What do you want to get done?</Trans>
   </h1>
 );
+
+/** The part of the day an hour falls in, for the greeting. */
+const partOfDay = (hour: number): "morning" | "afternoon" | "evening" => {
+  if (hour >= 5 && hour < 12) {
+    return "morning";
+  }
+  return hour >= 12 && hour < 18 ? "afternoon" : "evening";
+};
+
+/**
+ * Home's greeting: the part of the day, and the person's first name where
+ * they have one, as a page's title (Damsko's serif, at a page title's
+ * size), so the box under it stays what the page is about.
+ */
+const HomeGreeting = ({ fullName }: { fullName: string }) => {
+  const { t } = useLingui();
+  const part = partOfDay(useMinute().getHours());
+  const name = fullName.trim().split(/\s+/u)[0] ?? "";
+  const greetings = {
+    morning: name === "" ? t`Good morning` : t`Good morning, ${name}`,
+    afternoon: name === "" ? t`Good afternoon` : t`Good afternoon, ${name}`,
+    evening: name === "" ? t`Good evening` : t`Good evening, ${name}`,
+  };
+  return (
+    <Heading id="new-chat" level={1} size="lg" style={styles.greeting}>
+      {greetings[part]}
+    </Heading>
+  );
+};
+
+/**
+ * Ways to begin, under Home's box: two that fill the box with a sentence
+ * to finish, and, for who builds, Make something's two ways in.
+ */
+const WaysToBegin = ({
+  builds,
+  onPick,
+}: {
+  builds: boolean;
+  onPick: (text: string) => void;
+}) => {
+  const { t } = useLingui();
+  const navigate = useNavigate();
+  return (
+    <Suggestions aria-label={t`Ways to begin`} style={styles.begin}>
+      <Suggestion
+        onClick={onPick}
+        suggestion={t`Catch me up on what happened this week.`}
+      >
+        <Trans>Catch me up</Trans>
+      </Suggestion>
+      <Suggestion onClick={onPick} suggestion={t`Help me write an email about`}>
+        <Trans>Draft an email</Trans>
+      </Suggestion>
+      {builds ? (
+        <>
+          <Suggestion
+            onClick={() => {
+              void navigate({ to: "/", search: { make: "app" } });
+            }}
+            suggestion={t`Build an App`}
+          />
+          <Suggestion
+            onClick={() => {
+              void navigate({ to: "/", search: { make: "workflow" } });
+            }}
+            suggestion={t`Automate a process`}
+          />
+        </>
+      ) : null}
+    </Suggestions>
+  );
+};
 
 /** Under the box, making something: how to say it, then the ideas to start from. */
 const Making = ({
@@ -278,35 +418,65 @@ export const ChatStart = ({
       onText(briefOf(read, kind, i18n));
     }
   });
-  return (
-    <>
-      {/* The frame's control, outside the backdrop, as #2503's frame draws
-          its menu button over the page: in the page's own mode, never
-          turned dark with what stands on a scene. */}
-      {away ? (
-        <span {...stylex.props(styles.trigger)}>
-          <SidebarTrigger />
-        </span>
-      ) : null}
-      <Backdrop clear={column} variant={look}>
-        <section aria-labelledby="new-chat" {...stylex.props(styles.screen)}>
-          <div
-            ref={column}
-            {...stylex.props(styles.column, make === undefined && styles.bare)}
-          >
-            <Greeting making={make !== undefined} />
-            <div {...stylex.props(styles.ask)}>
-              <Composer
-                placeholder={t`Ask anything, or describe a process`}
-                style={styles.box}
-                {...(unavailable === undefined ? {} : { unavailable })}
-                {...composer}
-              />
-              <ModelsUnavailableNotice
-                onRetry={retry}
-                why={modelsUnavailable}
+  // The frame's control, outside the backdrop, as #2503's frame draws its
+  // menu button over the page: in the page's own mode, never turned dark
+  // with what stands on a scene.
+  const trigger = away ? (
+    <span {...stylex.props(styles.trigger)}>
+      <SidebarTrigger />
+    </span>
+  ) : null;
+  const home = make === undefined && opportunityId === undefined;
+  const box = (
+    <div {...stylex.props(styles.ask, home && styles.homeAsk)}>
+      <Composer
+        // On Home one row (the add menu, the text, the model, the
+        // microphone and Send) that opens into the card once the words
+        // need more than its line.
+        compact={home}
+        placeholder={t`Ask anything, or describe a process`}
+        style={styles.box}
+        {...(unavailable === undefined ? {} : { unavailable })}
+        {...composer}
+      />
+      <ModelsUnavailableNotice onRetry={retry} why={modelsUnavailable} />
+    </div>
+  );
+  if (home) {
+    return (
+      <>
+        {trigger}
+        <div {...stylex.props(styles.home)}>
+          <section aria-labelledby="new-chat" {...stylex.props(styles.screen)}>
+            <div
+              ref={column}
+              {...stylex.props(styles.column, styles.homeColumn)}
+            >
+              <div {...stylex.props(styles.hero)}>
+                <SandMark style={styles.mark} />
+                <HomeGreeting fullName={identity.name} />
+              </div>
+              {box}
+              <WaysToBegin
+                builds={canBuild(identity.role)}
+                onPick={(text) => {
+                  onText(text);
+                }}
               />
             </div>
+          </section>
+        </div>
+      </>
+    );
+  }
+  return (
+    <>
+      {trigger}
+      <Backdrop clear={column} variant={look}>
+        <section aria-labelledby="new-chat" {...stylex.props(styles.screen)}>
+          <div ref={column} {...stylex.props(styles.column)}>
+            <Greeting />
+            {box}
             {make === undefined ? null : (
               <Making
                 ideas={ideas}

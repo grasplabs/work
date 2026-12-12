@@ -3841,6 +3841,10 @@ msgstr "Audit trail"
 msgid "Aurora"
 msgstr "Aurora"
 
+#: src/chat/chat-start.tsx
+msgid "Automate a process"
+msgstr "Automate a process"
+
 #: src/settings/ai-providers.tsx
 msgid "Automatic: {modelName}"
 msgstr "Automatic: {modelName}"
@@ -4063,6 +4067,10 @@ msgstr "Brussels"
 msgid "Budget for AI set"
 msgstr "Budget for AI set"
 
+#: src/chat/chat-start.tsx
+msgid "Build an App"
+msgstr "Build an App"
+
 #: src/chat/build-progress.tsx
 msgid "Build it"
 msgstr "Build it"
@@ -4280,6 +4288,14 @@ msgstr "Cases a week: about {cases} ({low} if everyone worked like the quietest 
 #: src/brain/opportunity-drafts.ts
 msgid "Cases a week: about {cases} ({low} in a quiet week to {high} in a busy one)."
 msgstr "Cases a week: about {cases} ({low} in a quiet week to {high} in a busy one)."
+
+#: src/chat/chat-start.tsx
+msgid "Catch me up"
+msgstr "Catch me up"
+
+#: src/chat/chat-start.tsx
+msgid "Catch me up on what happened this week."
+msgstr "Catch me up on what happened this week."
 
 #: src/frame/ui-words.tsx
 msgctxt "an alert in an answer"
@@ -6701,6 +6717,10 @@ msgstr "Draft a workflow for the opportunity “{title}”."
 msgid "Draft an App for the opportunity “{title}”."
 msgstr "Draft an App for the opportunity “{title}”."
 
+#: src/chat/chat-start.tsx
+msgid "Draft an email"
+msgstr "Draft an email"
+
 #: src/agents/agent-brief.ts
 msgid "Draft anything that should be sent or changed."
 msgstr "Draft anything that should be sent or changed."
@@ -8385,6 +8405,30 @@ msgstr "Goes one way or the other on a rule."
 msgid "Good"
 msgstr "Good"
 
+#: src/chat/chat-start.tsx
+msgid "Good afternoon"
+msgstr "Good afternoon"
+
+#: src/chat/chat-start.tsx
+msgid "Good afternoon, {name}"
+msgstr "Good afternoon, {name}"
+
+#: src/chat/chat-start.tsx
+msgid "Good evening"
+msgstr "Good evening"
+
+#: src/chat/chat-start.tsx
+msgid "Good evening, {name}"
+msgstr "Good evening, {name}"
+
+#: src/chat/chat-start.tsx
+msgid "Good morning"
+msgstr "Good morning"
+
+#: src/chat/chat-start.tsx
+msgid "Good morning, {name}"
+msgstr "Good morning, {name}"
+
 #: src/onboarding/leads-step.tsx
 msgid "Good, I’ll start with the leads you selected."
 msgstr "Good, I’ll start with the leads you selected."
@@ -9007,6 +9051,10 @@ msgstr "Header name"
 #: src/agents/agent-templates.ts
 msgid "Help desk"
 msgstr "Help desk"
+
+#: src/chat/chat-start.tsx
+msgid "Help me write an email about"
+msgstr "Help me write an email about"
 
 #. A time zone, by its city
 #: src/settings/time-zone-field.tsx
@@ -21871,6 +21919,10 @@ msgstr "Way of collecting"
 msgid "Ways of collecting"
 msgstr "Ways of collecting"
 
+#: src/chat/chat-start.tsx
+msgid "Ways to begin"
+msgstr "Ways to begin"
+
 #: src/error-words.ts
 msgid "We have no email address to remind you at. Your interview stays open: come back when it suits you."
 msgstr "We have no email address to remind you at. Your interview stays open: come back when it suits you."
@@ -22251,7 +22303,6 @@ msgid "What should we call your agent?"
 msgstr "What should we call your agent?"
 
 #: src/chat/backdrop/preview.tsx
-#: src/chat/chat-start.tsx
 msgid "What should we look at today?"
 msgstr "What should we look at today?"
 
