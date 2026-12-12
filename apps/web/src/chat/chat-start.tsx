@@ -261,9 +261,11 @@ const HomeGreeting = ({ fullName }: { fullName: string }) => {
  */
 const WaysToBegin = ({
   builds,
+  hasDraft,
   onPick,
 }: {
   builds: boolean;
+  hasDraft: boolean;
   onPick: (text: string) => void;
 }) => {
   const { t } = useLingui();
@@ -271,12 +273,17 @@ const WaysToBegin = ({
   return (
     <Suggestions aria-label={t`Ways to begin`} style={styles.begin}>
       <Suggestion
+        disabled={hasDraft}
         onClick={onPick}
         suggestion={t`Catch me up on what happened this week.`}
       >
         <Trans>Catch me up</Trans>
       </Suggestion>
-      <Suggestion onClick={onPick} suggestion={t`Help me write an email about`}>
+      <Suggestion
+        disabled={hasDraft}
+        onClick={onPick}
+        suggestion={t`Help me write an email about`}
+      >
         <Trans>Draft an email</Trans>
       </Suggestion>
       {builds ? (
@@ -459,6 +466,7 @@ export const ChatStart = ({
               {box}
               <WaysToBegin
                 builds={canBuild(identity.role)}
+                hasDraft={typed !== ""}
                 onPick={(text) => {
                   onText(text);
                 }}

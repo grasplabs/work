@@ -684,6 +684,12 @@ describe("Chat's page from Make something", () => {
     });
     document.body.replaceChildren();
     const { asked } = await shown();
+    const starters = [...document.querySelectorAll("button")].filter((button) =>
+      ["Catch me up", "Draft an email"].includes(button.textContent)
+    );
+    expect(starters).toHaveLength(2);
+    await press(starters[0]);
+    await press(starters[1]);
     const back = box().textContent;
     await act(async () => {
       box().closest("form")?.requestSubmit();
