@@ -2799,6 +2799,40 @@ describe(AppWorkspace, () => {
     });
   });
 
+  it("confirms a completed publish and asks for a reload when the page cannot refresh", async () => {
+    const fake = fakeApps({ currentVersion: null });
+    const revisions: number[] = [];
+    const { router } = await opened(
+      fake.apps,
+      builder,
+      "chat-published",
+      async () => await Promise.resolve(watching()),
+      undefined,
+      async () => await Promise.resolve(draftOf("invoice-desk")),
+      async (_app, revision) => {
+        revisions.push(revision);
+        return await Promise.resolve(fake.published(1));
+      },
+      async () => await Promise.resolve(changesOf())
+    );
+    await settled();
+    await press(publishButton());
+    const refresh = vi
+      .spyOn(router, "invalidate")
+      .mockRejectedValueOnce(new Error("Cannot refresh"));
+    await press(panelButton("Publish"));
+    refresh.mockRestore();
+    expect({
+      revisions,
+      panel: panel() !== null,
+      toasts: toasts(),
+    }).toStrictEqual({
+      revisions: [1],
+      panel: false,
+      toasts: ["Invoices is live. Reload the page to see the changes."],
+    });
+  });
+
   it("starts the check as Publish is pointed at, so the dialog it opens finds it done and reads nothing again", async () => {
     const asked: string[] = [];
     await opened(

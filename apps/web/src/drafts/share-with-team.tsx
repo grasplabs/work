@@ -442,6 +442,18 @@ interface Shared {
   liveLabel: string | null;
 }
 
+/** Once core made the version live, a failed refresh cannot undo it. */
+const refreshedAfterPublish = async (
+  router: ReturnType<typeof useRouter>
+): Promise<boolean> => {
+  try {
+    await router.invalidate({ sync: true });
+    return true;
+  } catch {
+    return false;
+  }
+};
+
 /**
  * Publishes it: its changes (as `review` read them) or, with none, its
  * version as it is (`versionToPublish`); `onPublished` and a toast once done; why not
@@ -470,8 +482,11 @@ const usePublishing = (
         async (session) => await session.drafts.publish(subject, revision)
       );
       onPublished();
-      await router.invalidate({ sync: true });
-      toast.success(t`${name} is live`);
+      if (await refreshedAfterPublish(router)) {
+        toast.success(t`${name} is live`);
+      } else {
+        toast.warning(t`${name} is live. Reload the page to see the changes.`);
+      }
     },
     {
       // A new draft can arrive while the previous publish still shows its tick.

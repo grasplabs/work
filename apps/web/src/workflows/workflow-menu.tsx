@@ -97,12 +97,16 @@ const MenuTrigger = ({
     waiting > 0
       ? t`${plural(waiting, { one: "Workflow menu, # thing waiting for you", other: "Workflow menu, # things waiting for you" })}`
       : t`Workflow menu`;
+  // Keep the tooltip mounted as the last answer goes and the button
+  // becomes icon-only, so a focused trigger keeps its place.
+  const name = label === undefined ? menu : t`${label} · ${menu}`;
   const count =
     waiting > 0 ? <Badge size="sm">{formatNumber(waiting)}</Badge> : null;
   return (
     <DropdownMenuTrigger asChild>
       <Button
-        aria-label={label === undefined ? menu : t`${label} · ${menu}`}
+        aria-label={name}
+        tooltip={name}
         size={label === undefined && waiting === 0 ? "icon-sm" : "sm"}
         variant="ghost"
       >

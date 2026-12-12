@@ -614,8 +614,9 @@ describe("a workflow's runs beside its canvas", () => {
     await answer("Approve");
     const whileRead = card();
     // The person goes on to the workflow menu before the page is read again.
+    const menu = toggle();
     await act(async () => {
-      toggle().focus();
+      menu.focus();
       await Promise.resolve();
     });
     await act(async () => {
@@ -626,8 +627,14 @@ describe("a workflow's runs beside its canvas", () => {
     expect({
       whileRead,
       card: card(),
-      focus: document.activeElement === toggle(),
-    }).toStrictEqual({ whileRead: null, card: null, focus: true });
+      focus: document.activeElement === menu,
+      name: menu.getAttribute("aria-label"),
+    }).toStrictEqual({
+      whileRead: null,
+      card: null,
+      focus: true,
+      name: "Workflow menu",
+    });
   });
 
   it("leave focus where the person put it when the page can't be read again after an answer, and say so with Try again", async () => {
