@@ -1,4 +1,4 @@
-import type { ModelEffort } from "@grasp-os/shared/models";
+import type { ModelEffort, ModelEfforts } from "@grasp-os/shared/models";
 import { Button } from "@grasp-os/ui/components/button";
 import {
   DropdownMenu,
@@ -7,7 +7,6 @@ import {
   DropdownMenuLabel,
   DropdownMenuRadioGroup,
   DropdownMenuRadioItem,
-  DropdownMenuSeparator,
   DropdownMenuSub,
   DropdownMenuSubContent,
   DropdownMenuSubTrigger,
@@ -32,15 +31,9 @@ import {
 } from "@grasp-os/ui/components/prompt-input";
 import type { PromptInputSpeechButtonProps } from "@grasp-os/ui/components/prompt-input";
 import { Spinner } from "@grasp-os/ui/components/spinner";
-import {
-  BrainIcon,
-  Icon,
-  MicIcon,
-  SquareIcon,
-  UsersIcon,
-} from "@grasp-os/ui/lib/icons";
+import { Icon, MicIcon, SquareIcon, UsersIcon } from "@grasp-os/ui/lib/icons";
 import type { IconData } from "@grasp-os/ui/lib/icons";
-import { colors, font, space } from "@grasp-os/ui/lib/tokens.stylex";
+import { colors, font } from "@grasp-os/ui/lib/tokens.stylex";
 import type { LayoutStyle } from "@grasp-os/ui/lib/utils";
 import { msg, select } from "@lingui/core/macro";
 import { Trans, useLingui } from "@lingui/react/macro";
@@ -77,8 +70,8 @@ import { isEffort } from "./model-choice.ts";
 // line (or Shift+Enter), and closes to the row again once they fit. At its
 // start the + menu (files or photos, also pasted or dropped; a mention;
 // Dictate); at its end the model that answers, by its short name, quiet,
-// whose menu lists the models and, beside it, how hard the chosen one
-// thinks; then one ink circle: Dictate while nothing is typed or attached
+// whose menu lists the models, each that thinks with how hard in a submenu
+// beside it; then one ink circle: Dictate while nothing is typed or attached
 // (dictation.ts), Send once something is, Stop while Grasp answers (its
 // status from the chat: chat-states.ts), and what the page adds. While
 // Grasp answers the box still takes a question, which core queues for it
@@ -97,12 +90,6 @@ import { isEffort } from "./model-choice.ts";
 // (frame/brands.ts), else Damsko's first letter.
 
 const styles = stylex.create({
-  // What a menu row says after its name: quiet, a step after it.
-  aside: {
-    marginInlineStart: space["2"],
-    color: colors.mutedForeground,
-    fontWeight: font.weightNormal,
-  },
   // A thinking level: its name, and what it means on a quiet line under it.
   level: { display: "grid", gap: "1px" },
   levelWords: {
@@ -174,7 +161,7 @@ const effortNames = {
   max: msg({ message: "Max", context: "thinking effort" }),
 } as const;
 
-/** What each effort means, on a quiet line under its name in the Thinking menu. */
+/** What each effort means, on a quiet line under its name in a model's levels. */
 const effortWords = {
   low: msg({ message: "Quickest answer", context: "thinking effort" }),
   medium: msg({
@@ -186,12 +173,91 @@ const effortWords = {
   max: msg({ message: "Most thorough, slowest", context: "thinking effort" }),
 } as const;
 
+/** Where a model doesn't think. */
+const noLevels: readonly ModelEffort[] = [];
+
+/** The efforts `model` takes, least first: none for one that doesn't think. */
+const levelsOf = (
+  efforts: Readonly<Record<string, ModelEfforts>>,
+  model: string
+): readonly ModelEffort[] =>
+  Object.hasOwn(efforts, model)
+    ? (efforts[model]?.levels ?? noLevels)
+    : noLevels;
+
+/**
+ * A model that thinks, in the Model menu: a click picks it as it is (its
+ * effort carried over where it takes it, else its default), and hovering
+ * it, a tap or the arrow toward it open how hard it thinks beside the menu,
+ * on whichever side has room (to the left in the docked chat at the
+ * window's edge), a level there picking the model at that level. The
+ * chosen one says its level quietly at its end, by its check.
+ */
+const ThinkingModel = ({
+  each,
+  chosen,
+  effort,
+  levels,
+  onPick,
+  onLevel,
+}: {
+  each: string;
+  chosen: boolean;
+  effort: ModelEffort | undefined;
+  levels: readonly ModelEffort[];
+  onPick: () => void;
+  onLevel: (effort: ModelEffort) => void;
+}) => {
+  const { t } = useLingui();
+  const shown = shortModelName(each);
+  return (
+    <DropdownMenuSub>
+      <DropdownMenuSubTrigger
+        checked={chosen}
+        detail={
+          chosen && effort !== undefined ? t(effortNames[effort]) : undefined
+        }
+        icon={makerMark(makerOf(each))}
+        onSelect={onPick}
+      >
+        {shown}
+      </DropdownMenuSubTrigger>
+      <DropdownMenuSubContent>
+        <DropdownMenuRadioGroup
+          onValueChange={(next) => {
+            if (isEffort(next) && levels.includes(next)) {
+              onLevel(next);
+            }
+          }}
+          value={chosen ? (effort ?? null) : null}
+        >
+          <DropdownMenuLabel>{t`How hard it thinks`}</DropdownMenuLabel>
+          {levels.map((level) => (
+            <DropdownMenuRadioItem
+              closeOnSelect
+              key={level}
+              label={t(effortNames[level])}
+              value={level}
+            >
+              <span {...stylex.props(styles.level)}>
+                <span>{t(effortNames[level])}</span>
+                <span {...stylex.props(styles.levelWords)}>
+                  {t(effortWords[level])}
+                </span>
+              </span>
+            </DropdownMenuRadioItem>
+          ))}
+        </DropdownMenuRadioGroup>
+      </DropdownMenuSubContent>
+    </DropdownMenuSub>
+  );
+};
+
 /**
  * Which model answers the next question, and how hard it thinks first: a
  * quiet trigger with the model's short name, whose menu lists the models,
- * each with its maker's mark, and, for one that thinks, how hard in a
- * submenu beside it, on whichever side has room (to the left in the
- * docked chat at the window's edge).
+ * each with its maker's mark; one that thinks opens its levels beside it
+ * (`ThinkingModel`), one that doesn't is a plain choice.
  */
 const ModelPicker = ({
   models,
@@ -204,18 +270,20 @@ const ModelPicker = ({
   models: readonly string[];
   model: string;
   onModel: (model: string) => void;
-  efforts: readonly ModelEffort[];
+  efforts: Readonly<Record<string, ModelEfforts>>;
   effort: ModelEffort | undefined;
-  onEffort: ((effort: ModelEffort) => void) | undefined;
+  onEffort: ((model: string, effort: ModelEffort) => void) | undefined;
 }) => {
   const { t } = useLingui();
+  // Held here, as a model that thinks is picked from its submenu's trigger,
+  // which closes nothing itself.
+  const [open, setOpen] = useState(false);
   const name = shortModelName(model);
-  const thinks = efforts.length > 0 && onEffort !== undefined;
   return (
-    <DropdownMenu>
+    <DropdownMenu onOpenChange={setOpen} open={open}>
       <PromptInputMenuChip
         aria-label={
-          thinks && effort !== undefined
+          effort !== undefined && levelsOf(efforts, model).length > 0
             ? t`Model: ${name}, thinking ${select(effort, {
                 low: "low",
                 medium: "medium",
@@ -237,12 +305,30 @@ const ModelPicker = ({
         >
           <DropdownMenuLabel>{t`Models`}</DropdownMenuLabel>
           {models.map((each) => {
-            const mark = makerMark(makerOf(each));
+            const levels = levelsOf(efforts, each);
+            if (levels.length > 0 && onEffort !== undefined) {
+              return (
+                <ThinkingModel
+                  chosen={each === model}
+                  each={each}
+                  effort={effort}
+                  key={each}
+                  levels={levels}
+                  onLevel={(level) => {
+                    onEffort(each, level);
+                  }}
+                  onPick={() => {
+                    onModel(each);
+                    setOpen(false);
+                  }}
+                />
+              );
+            }
             const shown = shortModelName(each);
             return (
               <DropdownMenuRadioItem
                 closeOnSelect
-                icon={mark}
+                icon={makerMark(makerOf(each))}
                 key={each}
                 label={shown}
                 value={each}
@@ -252,48 +338,6 @@ const ModelPicker = ({
             );
           })}
         </DropdownMenuRadioGroup>
-        {thinks ? (
-          <>
-            <DropdownMenuSeparator />
-            <DropdownMenuSub>
-              <DropdownMenuSubTrigger icon={BrainIcon}>
-                {t({ message: "Thinking", context: "how hard a model thinks" })}
-                {effort === undefined ? null : (
-                  <span {...stylex.props(styles.aside)}>
-                    {t(effortNames[effort])}
-                  </span>
-                )}
-              </DropdownMenuSubTrigger>
-              <DropdownMenuSubContent>
-                <DropdownMenuRadioGroup
-                  onValueChange={(next) => {
-                    if (isEffort(next) && efforts.includes(next)) {
-                      onEffort(next);
-                    }
-                  }}
-                  value={effort ?? null}
-                >
-                  <DropdownMenuLabel>{t`How hard it thinks`}</DropdownMenuLabel>
-                  {efforts.map((each) => (
-                    <DropdownMenuRadioItem
-                      closeOnSelect
-                      key={each}
-                      label={t(effortNames[each])}
-                      value={each}
-                    >
-                      <span {...stylex.props(styles.level)}>
-                        <span>{t(effortNames[each])}</span>
-                        <span {...stylex.props(styles.levelWords)}>
-                          {t(effortWords[each])}
-                        </span>
-                      </span>
-                    </DropdownMenuRadioItem>
-                  ))}
-                </DropdownMenuRadioGroup>
-              </DropdownMenuSubContent>
-            </DropdownMenuSub>
-          </>
-        ) : null}
       </DropdownMenuContent>
     </DropdownMenu>
   );
@@ -528,8 +572,8 @@ interface ModelShown {
   models: readonly string[] | undefined;
   model: string | undefined;
   onModel: ((model: string) => void) | undefined;
-  efforts: readonly ModelEffort[];
-  onEffort: ((effort: ModelEffort) => void) | undefined;
+  efforts: Readonly<Record<string, ModelEfforts>>;
+  onEffort: ((model: string, effort: ModelEffort) => void) | undefined;
 }
 
 /** Whether the box shows the Model selector: models offered, one picked, and a way to pick. */
@@ -542,7 +586,8 @@ const showsModelPicker = ({ models, model, onModel }: ModelShown): boolean =>
 /** Whether the box shows how hard the model thinks, in its Model selector. */
 export const showsThinking = (shown: ModelShown): boolean =>
   showsModelPicker(shown) &&
-  shown.efforts.length > 0 &&
+  shown.model !== undefined &&
+  levelsOf(shown.efforts, shown.model).length > 0 &&
   shown.onEffort !== undefined;
 
 /** The model to answer with, to pick. */
@@ -557,9 +602,9 @@ const Answerer = ({
   models: readonly string[];
   model: string | undefined;
   onModel: ((model: string) => void) | undefined;
-  efforts: readonly ModelEffort[];
+  efforts: Readonly<Record<string, ModelEfforts>>;
   effort: ModelEffort | undefined;
-  onEffort: ((effort: ModelEffort) => void) | undefined;
+  onEffort: ((model: string, effort: ModelEffort) => void) | undefined;
 }) =>
   showsModelPicker({ models, model, onModel, efforts, onEffort }) &&
   model !== undefined &&
@@ -691,8 +736,8 @@ const BoxMentions = () => {
   return <PromptInputMention triggers={triggers} />;
 };
 
-/** Where the model doesn't think, or nobody picks how hard. */
-const noLevels: readonly ModelEffort[] = [];
+/** Where no model thinks, or nobody picks how hard. */
+const noEfforts: Readonly<Record<string, ModelEfforts>> = {};
 
 /** Where nothing is mentioned. */
 const noMentions: readonly BoxMention[] = [];
@@ -874,7 +919,7 @@ export const Composer = ({
   models: offered,
   model,
   onModel,
-  efforts = noLevels,
+  efforts = noEfforts,
   effort,
   onEffort,
   unavailable,
@@ -915,13 +960,14 @@ export const Composer = ({
   model?: string;
   onModel?: (model: string) => void;
   /**
-   * The efforts `model` takes, least first, and the one the question
-   * names; none for a model that doesn't think, which shows the model
-   * alone.
+   * The efforts each of `models` takes (`chats.offered()`), the one the
+   * question names, and what picks a model at an effort; none for a model
+   * that doesn't think, which is a plain choice in the menu, and the box
+   * then shows the model alone.
    */
-  efforts?: readonly ModelEffort[];
+  efforts?: Readonly<Record<string, ModelEfforts>>;
   effort?: ModelEffort;
-  onEffort?: (effort: ModelEffort) => void;
+  onEffort?: (model: string, effort: ModelEffort) => void;
   /** Why core can't say which models there are, while it can't: a question held for them goes unsent. */
   unavailable?: string;
   /** Grasp's answer in this chat while it hasn't ended: none otherwise. */

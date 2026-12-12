@@ -436,17 +436,33 @@ const press = async (element: Element | null | undefined): Promise<void> => {
   });
 };
 
-/** A model in the open menu, by its short name. */
-const modelItem = (name: string): Element | undefined =>
-  [...document.querySelectorAll('[role="menuitemradio"]')].find(
-    (each) => each.textContent === name
-  );
+/** The models in the open menu, each by what its row says, and whether it opens levels beside it. */
+const modelRows = (): [string | null, boolean][] =>
+  [
+    ...document.querySelectorAll(
+      '[data-slot="dropdown-menu-content"] > [role="group"] > [role="menuitemradio"], [data-slot="dropdown-menu-sub-trigger"]'
+    ),
+  ].map((each) => [each.textContent, each.hasAttribute("aria-haspopup")]);
 
-/** The row that opens how hard the chosen model thinks, if it does. */
-const thinking = (): Element | null =>
-  document.querySelector('[role="menuitem"][aria-haspopup="menu"]');
+/** A model's row in the open menu, by its short name at its start. */
+const modelRow = (name: string): Element | undefined =>
+  [
+    ...document.querySelectorAll(
+      '[role="menuitemradio"], [data-slot="dropdown-menu-sub-trigger"]'
+    ),
+  ].find((each) => each.textContent?.startsWith(name));
 
-/** The levels in the open Thinking menu: each its name, then what it means. */
+/** Clicks with a mouse, as a person picks a model that thinks by its row. */
+const clickWithMouse = async (element: Element | undefined): Promise<void> => {
+  await act(async () => {
+    element?.dispatchEvent(
+      new MouseEvent("click", { bubbles: true, cancelable: true, detail: 1 })
+    );
+    await Promise.resolve();
+  });
+};
+
+/** The levels in a model's open submenu: each its name, then what it means. */
 const levelItems = (): Element[] =>
   [...document.querySelectorAll('[role="menuitemradio"]')].filter((each) =>
     ["Low", "Medium", "High", "Extra high", "Max"].some((level) =>
@@ -694,12 +710,23 @@ describe("Chat's page from Make something", () => {
     });
   });
 
-  it("greets the person by the time of day over the box, and under it offers ways to begin, a sentence to finish filling the box", async () => {
+  it("greets the person by the time of day over the box, and under it offers ways to begin, one asking at once in a new chat, never through the box", async () => {
     vi.useFakeTimers({ toFake: ["Date"], now: new Date(2026, 11, 12, 19, 30) });
-    const { asked } = await shown();
+    const { asked, nameOf } = await shown();
     const ways = [
       ...document.querySelectorAll('[aria-label="Ways to begin"] button'),
     ];
+    // Every text the box holds while the question goes.
+    const field = box();
+    const held: string[] = [];
+    const watching = new MutationObserver(() => {
+      held.push(field.textContent ?? "");
+    });
+    watching.observe(field, {
+      childList: true,
+      characterData: true,
+      subtree: true,
+    });
 
     await act(async () => {
       ways
@@ -707,12 +734,16 @@ describe("Chat's page from Make something", () => {
         ?.dispatchEvent(new MouseEvent("click", { bubbles: true }));
       await Promise.resolve();
     });
+    await settled();
+    watching.disconnect();
 
     expect({
       greeting: document.querySelector("h1")?.textContent,
       ways: ways.map((way) => way.textContent),
-      box: box().textContent,
+      held: held.filter((text) => text !== ""),
+      box: field.textContent,
       asked,
+      open: nameOf(activeChat() ?? ""),
     }).toStrictEqual({
       greeting: "Good evening, user-1",
       ways: [
@@ -721,8 +752,14 @@ describe("Chat's page from Make something", () => {
         "Build an App",
         "Automate a process",
       ],
-      box: "Catch me up on what happened this week.",
-      asked: [],
+      held: [],
+      box: "",
+      asked: [
+        "create Catch me up on what happened this week and what needs my attention. null",
+        "send chat-1 Catch me up on what happened this week and what needs my attention.",
+      ],
+      // The chat it made opens, over the page.
+      open: "chat-1",
     });
   });
 
@@ -1229,7 +1266,7 @@ describe("Chat's page from Make something", () => {
     });
   });
 
-  it("asks with the model and how hard it thinks picked in one control, and with them again once the page is loaded anew", async () => {
+  it("asks with the model and how hard it thinks picked in one menu, a model that thinks opening its levels beside its row, and with them again once the page is loaded anew", async () => {
     const offer = {
       models: Promise.resolve(["mistral/mistral-large", "anthropic/claude"]),
       efforts: {
@@ -1243,14 +1280,23 @@ describe("Chat's page from Make something", () => {
     const atFirst = modelControl()?.getAttribute("aria-label");
     const trigger = modelControl()?.textContent;
     await press(modelControl());
-    const levelsOfDefault = thinking();
-    await press(modelItem("Claude"));
-    const closedOnPick = modelItem("Claude") === undefined;
-    await press(modelControl());
-    await press(thinking());
+    const rows = modelRows();
+    // Enter on Claude's row, as a tap or hovering it does, opens its levels.
+    await press(modelRow("Claude"));
     const levels = levelItems();
     await press(levels.find((each) => levelName(each) === "Max"));
+    const closedOnLevel = modelRow("Claude") === undefined;
     const chosen = modelControl()?.getAttribute("aria-label");
+    await press(modelControl());
+    const rowsOnceChosen = modelRows();
+    const levelsOfChosen = await (async () => {
+      await press(modelRow("Claude"));
+      return levelItems().map((each) => [
+        levelName(each),
+        each.getAttribute("aria-checked"),
+      ]);
+    })();
+    await press(modelControl());
     await asks("Think hard.");
     // Loaded anew: the choice is the person's in this browser.
     act(() => {
@@ -1260,24 +1306,40 @@ describe("Chat's page from Make something", () => {
     const again = await shown(undefined, undefined, offer);
     const reloaded = modelControl()?.getAttribute("aria-label");
     await asks("And again.");
+    // Back to the model that doesn't think, then Claude by a click on its
+    // row: picked in one click, at its own default.
+    await press(modelControl());
+    await press(modelRow("Mistral Large"));
+    await press(modelControl());
+    await clickWithMouse(modelRow("Claude"));
+    const closedOnClick = modelRow("Claude") === undefined;
+    const clicked = modelControl()?.getAttribute("aria-label");
 
     expect({
       atFirst,
       trigger,
-      levelsOfDefault,
-      closedOnPick,
+      rows,
       levels: levels.map((each) => [levelName(each), each.textContent]),
+      closedOnLevel,
       chosen,
+      rowsOnceChosen,
+      levelsOfChosen,
       sent: first.askedWith,
       reloaded,
       sentAgain: again.askedWith,
+      closedOnClick,
+      clicked,
     }).toStrictEqual({
       // The default model doesn't think: the control names it alone, by
       // its short name.
       atFirst: "Model: Mistral Large. Change model",
       trigger: "Mistral Large",
-      levelsOfDefault: null,
-      closedOnPick: true,
+      // Only the model that thinks opens levels; no row says one until it
+      // is the chosen model.
+      rows: [
+        ["Mistral Large", false],
+        ["Claude", true],
+      ],
       // Each level says what it means under its name.
       levels: [
         ["Low", "LowQuickest answer"],
@@ -1285,10 +1347,25 @@ describe("Chat's page from Make something", () => {
         ["High", "HighThinks it through first"],
         ["Max", "MaxMost thorough, slowest"],
       ],
+      // A level picks its model at that level, and closes the menu.
+      closedOnLevel: true,
       chosen: "Model: Claude, thinking max. Change model or thinking",
+      // The chosen model says its level at its row's end.
+      rowsOnceChosen: [
+        ["Mistral Large", false],
+        ["ClaudeMax", true],
+      ],
+      levelsOfChosen: [
+        ["Low", "false"],
+        ["Medium", "false"],
+        ["High", "false"],
+        ["Max", "true"],
+      ],
       sent: [{ model: "anthropic/claude", effort: "max" }],
       reloaded: "Model: Claude, thinking max. Change model or thinking",
       sentAgain: [{ model: "anthropic/claude", effort: "max" }],
+      closedOnClick: true,
+      clicked: "Model: Claude, thinking medium. Change model or thinking",
     });
   });
 

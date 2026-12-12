@@ -36,6 +36,7 @@ import { isValidElement, useId } from "react";
 import type {
   ComponentProps,
   ElementType,
+  MouseEvent,
   ReactElement,
   ReactNode,
 } from "react";
@@ -44,7 +45,7 @@ import { useI18n } from "./i18n";
 import { CheckIcon, ChevronRightIcon, Icon, LoaderIcon } from "./icons";
 import type { IconData } from "./icons";
 import { menuStyles, scrollbarHidden } from "./styles";
-import { colors, media, size } from "./tokens.stylex";
+import { colors, font, media, size } from "./tokens.stylex";
 import { popup } from "./tokens.values";
 import {
   announce,
@@ -90,6 +91,13 @@ const styles = stylex.create({
       default: `min(${size.popupWidth}, ${BESIDE})`,
       ":is([data-over])": `min(${size.popupWidth}, ${OVER})`,
     },
+  },
+  // What a submenu's trigger holds now (a model's level), quiet, at the row's end before its check.
+  detail: {
+    flexShrink: 0,
+    color: { default: colors.mutedForeground, [media.forcedColors]: "inherit" },
+    fontWeight: font.weightNormal,
+    whiteSpace: "nowrap",
   },
   // A submenu's trigger is lit while the keys or the pointer are on it, and while it is open.
   subHighlighted: {
@@ -524,20 +532,53 @@ interface SubTriggerPartProps {
   children: ReactNode;
   icon?: IconData;
   disabled?: boolean;
+  onSelect?: () => void;
+  checked?: boolean;
+  detail?: string;
   style?: LayoutStyle;
 }
 
-/** The item that opens its submenu, with a chevron pointing the way it opens. */
+/**
+ * Whether a click on a submenu's trigger chooses it: one made with a mouse or pen. A tap opens its
+ * submenu, as a touch has no hover to open it with, and so do Enter and Space, whose click comes
+ * with no pointer (detail 0).
+ */
+const choosesBy = (event: MouseEvent) =>
+  event.detail > 0 &&
+  !(
+    event.nativeEvent instanceof PointerEvent &&
+    event.nativeEvent.pointerType === "touch"
+  );
+
+/**
+ * The item that opens its submenu, with a chevron pointing the way it opens. With `onSelect` it is a
+ * choice too: hovering it opens its submenu, and a click with a mouse or pen runs `onSelect` in
+ * place of opening it, UI SDK's own press skipped (`preventDefault`).
+ */
 export const MenuSubTriggerPart = ({
   kind,
   children,
   icon,
   disabled,
+  onSelect,
+  checked = false,
+  detail,
   style,
 }: SubTriggerPartProps) => (
   <MenuSubTrigger
     disabled={disabled}
+    aria-current={checked ? "true" : undefined}
     render={slotted("div", `${kind}-sub-trigger`)}
+    onClick={
+      onSelect === undefined
+        ? undefined
+        : (event: MouseEvent) => {
+            if (disabled !== true && choosesBy(event)) {
+              event.preventDefault();
+              onSelect();
+            }
+          }
+    }
     className={(state: MenuTriggerState) =>
       className(
         menuStyles.item,
@@ -558,6 +599,14 @@ export const MenuSubTriggerPart = ({
     >
       {children}
     </span>
+    {detail === undefined ? null : (
+      <span {...stylex.props(styles.detail)}>{detail}</span>
+    )}
+    {checked ? (
+      <span aria-hidden="true" {...stylex.props(menuStyles.check)}>
+        <Icon icon={CheckIcon} />
+      </span>
+    ) : null}
     <span aria-hidden="true" {...stylex.props(menuStyles.chevron)}>
       <Icon icon={ChevronRightIcon} />
     </span>

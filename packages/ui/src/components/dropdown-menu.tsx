@@ -303,6 +303,20 @@ export interface DropdownMenuSubTriggerProps {
    * @default false
    */
   disabled?: boolean;
+  /**
+   * Makes the item a choice too ("GPT-5.5", whose submenu holds its levels): a click with a mouse
+   * or pen runs this rather than open the submenu, which hovering, a tap, Enter, Space and the arrow
+   * toward it still open. The menu stays open: close it through DropdownMenu's `open`.
+   */
+  onSelect?: () => void;
+  /**
+   * The choice is the one made: a check before the chevron, as a chosen radio item carries, and
+   * said as current.
+   * @default false
+   */
+  checked?: boolean;
+  /** What the choice holds now ("Low"), quiet at the row's end. */
+  detail?: string;
   /** Layout only. */
   style?: LayoutStyle;
 }

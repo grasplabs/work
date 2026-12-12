@@ -26,7 +26,7 @@
   },
   {
     "path": "src/components/dropdown-menu.tsx",
-    "reason": "A radio item in a menu takes an icon before its words (a model's maker's mark), its words then flush where an icon's row's words start rather than behind an empty gutter, and its chosen one carries a check, as a checked item does, not a dot.",
+    "reason": "A radio item in a menu takes an icon before its words (a model's maker's mark), its words then flush where an icon's row's words start rather than behind an empty gutter, and its chosen one carries a check, as a checked item does, not a dot. A submenu's trigger can be a choice too (onSelect: a click with a mouse or pen chooses it, hovering, a tap and the keys open its submenu), carry the chosen check (checked) and say what it holds now, quiet at its end (detail): a model whose submenu holds its thinking levels.",
     "since": "2026-12-11"
   },
   {
@@ -71,7 +71,7 @@
   },
   {
     "path": "src/lib/menu.tsx",
-    "reason": "A radio item in a menu takes an icon before its words (a model's maker's mark), its words then flush where an icon's row's words start rather than behind an empty gutter, and its chosen one carries a check, as a checked item does, not a dot.",
+    "reason": "A radio item in a menu takes an icon before its words (a model's maker's mark), its words then flush where an icon's row's words start rather than behind an empty gutter, and its chosen one carries a check, as a checked item does, not a dot. A submenu's trigger can be a choice too (onSelect: a click with a mouse or pen chooses it, hovering, a tap and the keys open its submenu), carry the chosen check (checked) and say what it holds now, quiet at its end (detail): a model whose submenu holds its thinking levels.",
     "since": "2026-12-11"
   },
   {

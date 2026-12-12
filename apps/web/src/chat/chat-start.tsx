@@ -60,7 +60,8 @@ import { useAsk } from "./use-ask.ts";
 // choose), with no bar over the page, as on #2503. Plain Chat's start,
 // with nothing to make and no brief, is Grasp's home: the time of day and
 // the person's name over the box, and under it a few quiet ways to begin,
-// left on the box's own line. Asking glides the box down to the foot of
+// left on the box's own line: two ask at once, the others open Make
+// something. Asking glides the box down to the foot of
 // the chat it opens (`glide.box`, styles.css) as the greeting and the ways
 // to begin fade with the page.
 // Make something comes here too (`make`, from `?make=app` or
@@ -78,6 +79,11 @@ const NARROW = media.maxSm;
 const REDUCED = media.reducedMotion;
 // A way to begin under the pointer, or in focus: its icon in ink with its words.
 const STARTER_LIT = ":is(:hover, :focus-visible)";
+// A starter's fill and ink come in the frame the pointer arrives and go in
+// this, as the sidebar's rows do, so the fill never trails the pointer.
+const STARTER_LEAVE = "70ms";
+// The box's own text size: 16px on a phone or a touch screen.
+const TYPING = media.maxSmOrCoarse;
 
 const styles = stylex.create({
   // The whole screen: as tall as the page, its column in the middle.
@@ -156,29 +162,35 @@ const styles = stylex.create({
     alignItems: "center",
     gap: space["3"],
     maxWidth: "100%",
-    height: space["10"],
+    // A step under the box's row, for words the box's own size.
+    height: `calc(${space["8"]} + ${space["1"]})`,
     paddingInline: space["4"],
     borderWidth: 0,
     borderRadius: radius.lg,
     cornerShape: radius.shape,
     backgroundColor: {
       default: "transparent",
-      [STARTER_LIT]: `color-mix(in oklch, ${colors.foreground} 5%, transparent)`,
+      [STARTER_LIT]: `color-mix(in oklch, ${colors.foreground} 6%, transparent)`,
     },
     // The icon's ink: quiet at rest, the words' own once the row is lit.
     color: {
       default: colors.mutedForeground,
       [STARTER_LIT]: colors.foreground,
     },
+    // The words as the box writes what is typed, at its weight.
     fontFamily: font.sans,
-    fontSize: font.textBase,
-    lineHeight: font.textBaseLine,
-    letterSpacing: font.trackingUi,
+    fontSize: { default: size.messageText, [TYPING]: size.inputTextTouch },
+    lineHeight: size.messageTextLine,
+    fontWeight: font.weightNormal,
     textAlign: "start",
     whiteSpace: "nowrap",
     cursor: "pointer",
     transitionProperty: "background-color, color",
-    transitionDuration: { default: duration.hover, [REDUCED]: "0s" },
+    transitionDuration: {
+      default: STARTER_LEAVE,
+      [STARTER_LIT]: "0s",
+      [REDUCED]: "0s",
+    },
     transitionTimingFunction: duration.ease,
   },
   // The words a step stronger than the icon at rest, in ink once lit.
@@ -190,7 +202,11 @@ const styles = stylex.create({
       [stylex.when.ancestor(STARTER_LIT)]: colors.foreground,
     },
     transitionProperty: "color",
-    transitionDuration: { default: duration.hover, [REDUCED]: "0s" },
+    transitionDuration: {
+      default: STARTER_LEAVE,
+      [stylex.when.ancestor(STARTER_LIT)]: "0s",
+      [REDUCED]: "0s",
+    },
     transitionTimingFunction: duration.ease,
   },
   box: { maxWidth: "100%" },
@@ -306,15 +322,16 @@ const Starter = ({
 );
 
 /**
- * Ways to begin, under Home's box: two that fill the box with a sentence
- * to finish, and, for who builds, Make something's two ways in.
+ * Ways to begin, under Home's box: two that ask at once, in a new chat,
+ * a question whole on its own, never written into the box; and, for who
+ * builds, Make something's two ways in.
  */
 const WaysToBegin = ({
   builds,
-  onPick,
+  onAsk,
 }: {
   builds: boolean;
-  onPick: (text: string) => void;
+  onAsk: (question: string) => void;
 }) => {
   const { t } = useLingui();
   const navigate = useNavigate();
@@ -323,7 +340,9 @@ const WaysToBegin = ({
       <Starter
         icon={HouseIcon}
         onClick={() => {
-          onPick(t`Catch me up on what happened this week.`);
+          onAsk(
+            t`Catch me up on what happened this week and what needs my attention.`
+          );
         }}
       >
         <Trans>Catch me up</Trans>
@@ -331,7 +350,9 @@ const WaysToBegin = ({
       <Starter
         icon={MailIcon}
         onClick={() => {
-          onPick(t`Help me write an email about`);
+          onAsk(
+            t`Help me draft an email. Ask me who it is for and what it should say.`
+          );
         }}
       >
         <Trans>Draft an email</Trans>
@@ -441,7 +462,7 @@ export const ChatStart = ({
   const away = isMobile || state === "collapsed";
   const unavailable = unavailableText(modelsUnavailable);
   const goToChat = useGoToChat();
-  const { composer } = useAsk(
+  const { composer, ask } = useAsk(
     undefined,
     offered?.models,
     offered?.efforts,
@@ -520,8 +541,10 @@ export const ChatStart = ({
             {home ? (
               <WaysToBegin
                 builds={canBuild(identity.role)}
-                onPick={(text) => {
-                  onText(text);
+                onAsk={(question) => {
+                  // Asked for the person, not from the box: what they
+                  // typed stays theirs, and goes with the chat it opens.
+                  void ask(question);
                 }}
               />
             ) : null}

@@ -4323,8 +4323,8 @@ msgid "Catch me up"
 msgstr "Praat me bij"
 
 #: src/chat/chat-start.tsx
-msgid "Catch me up on what happened this week."
-msgstr "Praat me bij over wat er deze week is gebeurd."
+msgid "Catch me up on what happened this week and what needs my attention."
+msgstr "Praat me bij over wat er deze week is gebeurd en wat mijn aandacht nodig heeft."
 
 #: src/frame/ui-words.tsx
 msgctxt "an alert in an answer"
@@ -9088,8 +9088,8 @@ msgid "Help desk"
 msgstr "Helpdesk"
 
 #: src/chat/chat-start.tsx
-msgid "Help me write an email about"
-msgstr "Help me een e-mail te schrijven over"
+msgid "Help me draft an email. Ask me who it is for and what it should say."
+msgstr "Help me een e-mail op te stellen. Vraag me voor wie hij is en wat erin moet staan."
 
 #. A time zone, by its city
 #: src/settings/time-zone-field.tsx
@@ -19470,7 +19470,6 @@ msgctxt "a model at work"
 msgid "Thinking"
 msgstr "Denkt na"
 
-#: src/chat/composer.tsx
 #: src/frame/ui-words.tsx
 msgctxt "how hard a model thinks"
 msgid "Thinking"

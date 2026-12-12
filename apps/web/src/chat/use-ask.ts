@@ -388,7 +388,7 @@ export const useAsk = (
     readChoice(identity.userId)
   );
   const shown = resolveChoice(models ?? [], efforts, choice);
-  const { model, effort, levels } = shown;
+  const { model, effort } = shown;
   const choose = (chosen: ModelChoice): void => {
     setChoice(chosen);
     writeChoice(identity.userId, chosen);
@@ -665,10 +665,10 @@ export const useAsk = (
       onModel: (chosen: string) => {
         choose(switchModel(efforts, shown, chosen));
       },
-      efforts: levels,
+      efforts,
       effort,
-      onEffort: (chosen: ModelEffort) => {
-        choose({ model, effort: chosen });
+      onEffort: (chosenModel: string, chosen: ModelEffort) => {
+        choose({ model: chosenModel, effort: chosen });
       },
       busy: busy || otherOnItsWay,
       failure: fileProblem ?? failure ?? returnedWhy,

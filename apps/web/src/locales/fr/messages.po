@@ -4323,8 +4323,8 @@ msgid "Catch me up"
 msgstr "Fais-moi le point"
 
 #: src/chat/chat-start.tsx
-msgid "Catch me up on what happened this week."
-msgstr "Fais-moi le point sur ce qui s’est passé cette semaine."
+msgid "Catch me up on what happened this week and what needs my attention."
+msgstr "Fais-moi le point sur ce qui s’est passé cette semaine et sur ce qui demande mon attention."
 
 #: src/frame/ui-words.tsx
 msgctxt "an alert in an answer"
@@ -9088,8 +9088,8 @@ msgid "Help desk"
 msgstr "Service d’aide"
 
 #: src/chat/chat-start.tsx
-msgid "Help me write an email about"
-msgstr "Aide-moi à écrire un e-mail à propos de"
+msgid "Help me draft an email. Ask me who it is for and what it should say."
+msgstr "Aide-moi à rédiger un e-mail. Demande-moi à qui il s’adresse et ce qu’il doit dire."
 
 #. A time zone, by its city
 #: src/settings/time-zone-field.tsx
@@ -19470,7 +19470,6 @@ msgctxt "a model at work"
 msgid "Thinking"
 msgstr "Réflexion"
 
-#: src/chat/composer.tsx
 #: src/frame/ui-words.tsx
 msgctxt "how hard a model thinks"
 msgid "Thinking"
