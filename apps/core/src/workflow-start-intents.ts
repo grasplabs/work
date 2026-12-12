@@ -23,7 +23,6 @@ import { chatAuthority, chatContext } from "./agent-scope.ts";
 import { loadRelease } from "./app-releases.ts";
 import { appStartFiles } from "./app-start-files.ts";
 import { startAppBinding } from "./app-workflow-bindings.ts";
-import { auditLog } from "./audit-log.ts";
 import {
   auditedBatch,
   outboxed,
@@ -167,7 +166,7 @@ const startAsApp = async (
   env: Env,
   authority: Authority,
   alias: string,
-  request: { args: Json; key: string },
+  request: { args: Json; key: string; kind: "commit" | "action" },
   agent: CallingAgent | null,
   requireGoing?: () => void,
   lastDecision = true
@@ -182,7 +181,7 @@ const startAsApp = async (
     env,
     authority,
     alias,
-    request,
+    { args: request.args, key: request.key },
     notedOf(agent),
     agent === null
       ? undefined
@@ -199,14 +198,12 @@ const startAsApp = async (
           appId,
           async () => await loadRelease(env, appId, appVersion),
           {
-            // Which code chose its files: told by the key core derived.
-            kind: request.key.startsWith(coreStartKey("after-commit", ""))
-              ? "commit"
-              : "action",
+            kind: request.kind,
             agent: agent?.agentId ?? null,
           }
         ),
-    lastDecision
+    lastDecision,
+    request.kind === "commit" ? "intent" : "start"
   );
 };
 
@@ -229,7 +226,7 @@ export const appWorkflowStarts = (
             env,
             authority,
             alias,
-            { args: input, key: coreStartKey("action", key) },
+            { kind: "action", args: input, key: coreStartKey("action", key) },
             agent,
             requireGoing,
             lastDecision
@@ -328,41 +325,33 @@ const permanentRefusal = (error: unknown): string | undefined => {
 
 const exhausted = "outbox.attempts_exhausted";
 
-/** Check the outbox first: a drain can move the event into the log between reads. */
-const auditRecorded = async (env: Env, id: string): Promise<boolean> => {
-  const pending = await drizzle(env.DB).get<{ kept: number }>(
-    sql`SELECT ${storedEvent(id)} AS kept`
-  );
-  return pending.kept === 1 || (await auditLog(env).hasEvent(id));
-};
+// A timed-out write may land and drain just before the retry inserts.
+// The log accepts the same ID again only with identical content.
+const intentEvent = (
+  entry: OutboxEntry,
+  id: string,
+  disposition: AuditEntry
+) => ({
+  ...createAuditEvent(disposition, "core"),
+  id,
+  at: new Date(entry.createdAt).toISOString(),
+});
 
 const auditUnreadable = async (env: Env, entry: OutboxEntry): Promise<void> => {
   log.error("workflow.start_intent_unreadable", { entry: entry.id });
   requireLive(entry.signal);
   const action = "workflow.start_intent.unreadable";
   const id = uuidFromHash(await sha256Hex(JSON.stringify([action, entry.id])));
-  if (await auditRecorded(env, id)) {
-    return;
-  }
   const db = drizzle(env.DB);
-  const event = createAuditEvent(
-    {
-      actor: { type: "system" },
-      action,
-      target: { type: "outbox_entry", id: entry.id },
-      detail: { entry: entry.id },
-    },
-    "core"
-  );
-  // A concurrent drain can clear D1 after both attempts checked the log.
-  // Use the commit time so even those deliveries have identical content.
-  const at =
-    entry.createdAt === undefined
-      ? event.at
-      : new Date(entry.createdAt).toISOString();
+  const event = intentEvent(entry, id, {
+    actor: { type: "system" },
+    action,
+    target: { type: "outbox_entry", id: entry.id },
+    detail: { entry: entry.id },
+  });
   requireLive(entry.signal);
   await auditedBatch(env, db, [
-    outboxedEventWhere(db, { ...event, id, at }, not(storedEvent(id))),
+    outboxedEventWhere(db, event, not(storedEvent(id))),
   ]);
 };
 
@@ -392,19 +381,14 @@ const reconcileStart = async (
         JSON.stringify(["workflow.start_intent", app, principal, key])
       )
     );
-    // A previous audit write always leaves its outcome on the lease first.
-    // Only a repair has to look for an event whose reply was lost.
-    if (entry.pendingRefusal !== undefined && (await auditRecorded(env, id))) {
-      return false;
-    }
-    const event = createAuditEvent(disposition, "core");
+    const event = intentEvent(entry, id, disposition);
     requireLive(entry.signal);
     // A concurrent hand-over may have committed since the first read.
     const [admitted] = await auditedBatch(env, db, [
       receipt,
       outboxedEventWhere(
         db,
-        { ...event, id },
+        event,
         sql`${not(storedEvent(id))} AND ${notExists(receipt)}`
       ),
     ]);
@@ -472,7 +456,7 @@ export const dispatchStartIntent = async (
           env,
           authority,
           alias,
-          { args: input, key },
+          { kind: "commit", args: input, key },
           agent,
           () => {
             requireLive(entry.signal);
@@ -482,6 +466,7 @@ export const dispatchStartIntent = async (
       });
       return "delivered";
     } catch (error) {
+      requireLive(entry.signal);
       refusal = error;
     }
   }

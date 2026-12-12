@@ -1493,6 +1493,7 @@ const entryOf = (
     agent?: CallingAgent;
   } = {}
 ) => ({
+  createdAt: 1_700_000_000_000,
   id: options.id ?? `${unique()}:1:0`,
   intent: {
     kind: "workflow.start" as const,
@@ -2478,6 +2479,56 @@ describe("what a start rechecks, and records", () => {
     ).resolves.toHaveLength(1);
   });
 
+  it("keeps one refusal when a timed-out audit lands after its retry drained", async () => {
+    const fx = await fixture();
+    const entry = entryOf(fx, fx.bob);
+    entry.intent.data = appWorkflowStarts(env, appAuthority(fx, fx.bob)).intent(
+      "followUp",
+      { who: 42 }
+    );
+    const timedOut = new AbortController();
+    let pendingRefusal: string | undefined;
+    const refused = { undeliverable: "workflow.start_invalid" };
+    const db = racingDb(async () => {
+      // The first batch is in flight when the next lease takes over.
+      timedOut.abort();
+      await expect(
+        dispatchStartIntent(env, { ...entry, attempts: 1, pendingRefusal })
+      ).resolves.toStrictEqual(refused);
+      await expect(
+        detailsOf("workflow.start_intent.refused", fx.app)
+      ).resolves.toHaveLength(1);
+    }, /insert into "audit_outbox"/iu);
+    await expect(
+      dispatchStartIntent(
+        { ...env, DB: db },
+        {
+          ...entry,
+          signal: timedOut.signal,
+          rememberRefusal: (code) => {
+            pendingRefusal = code;
+          },
+        }
+      )
+    ).resolves.toStrictEqual(refused);
+    expect(timedOut.signal.aborted).toBeTruthy();
+    const events = await allEvents();
+    expect(
+      events.filter(
+        ({ action: name, target }) =>
+          name === "audit.gap" ||
+          (name === "workflow.start.refused" && target?.id === fx.workflowId) ||
+          (name === "workflow.start_intent.refused" && target?.id === fx.app)
+      )
+    ).toMatchObject([
+      {
+        action: "workflow.start_intent.refused",
+        at: new Date(entry.createdAt).toISOString(),
+        detail: { entry: entry.id, reason: refused.undeliverable },
+      },
+    ]);
+  });
+
   it("reconciles an abandonment whose audit reply was lost without appending a conflicting duplicate", async () => {
     const fx = await fixture();
     const repair = entryOf(fx, fx.bob, { attempts: defaultMaxAttempts });
@@ -2506,10 +2557,13 @@ describe("what a start rechecks, and records", () => {
           name === "audit.gap" ||
           (name === "workflow.start_intent.abandoned" && target?.id === fx.app)
       );
+    expect(relevant(before)).toMatchObject([
+      {
+        action: "workflow.start_intent.abandoned",
+        at: new Date(repair.createdAt).toISOString(),
+      },
+    ]);
     expect(relevant(after)).toStrictEqual(relevant(before));
-    await expect(
-      detailsOf("workflow.start_intent.abandoned", fx.app)
-    ).resolves.toHaveLength(1);
   });
 
   it("keeps one unreadable audit across a lost write reply and a retry after the drain", async () => {
@@ -2563,6 +2617,7 @@ describe("what a start rechecks, and records", () => {
         reconcile = true;
       },
       id: `${unique()}:1:0`,
+      createdAt: Date.now(),
       intent: { kind: "workflow.start", data: { app: fx.app } },
       attempts: 0,
       signal: new AbortController().signal,
@@ -2694,8 +2749,13 @@ describe("what a start rechecks, and records", () => {
       dispatchStartIntent(env, { ...entry, attempts: 1 })
     ).resolves.toStrictEqual({ undeliverable: "workflow.start_invalid" });
     await expect(
+      detailsOf("workflow.start_intent.refused", fx.app)
+    ).resolves.toMatchObject([
+      { entry: entry.id, reason: "workflow.start_invalid" },
+    ]);
+    await expect(
       detailsOf("workflow.start.refused", fx.workflowId)
-    ).resolves.toMatchObject([{ reason: "workflow.start_invalid" }]);
+    ).resolves.toStrictEqual([]);
   });
 
   it("stops before auditing a stale final decision when the admission batch outlives the hand-over", async () => {

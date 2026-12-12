@@ -354,23 +354,20 @@ export const coreStartKey = (
   key: string
 ): string => `${coreStartKeyPrefix}${kind}:${key}`;
 
-/** A timed-out dispatch must stop before any refusal write, too. */
+// An App dispatch can outlive its lease. Only the reconciled intent
+// records its outcome, since a later hand-over can still admit the start.
+type RefusalAudit = "start" | "intent";
+
 const refusalWriter =
-  (
-    env: Env,
-    actor: AuditActor,
-    workflowId: string,
-    key: string,
-    beforeAdmit?: () => void
-  ) =>
+  (env: Env, actor: AuditActor, workflowId: string, audit: RefusalAudit) =>
   async (
     detail: Record<string, AuditDetailValue>,
     reason: string
   ): Promise<void> => {
-    const db = drizzle(env.DB);
-    if (key.startsWith(coreStartKey("after-commit", ""))) {
-      beforeAdmit?.();
+    if (audit === "intent") {
+      return;
     }
+    const db = drizzle(env.DB);
     await auditedBatch(env, db, [
       outboxed(db, {
         actor,
@@ -1244,8 +1241,9 @@ const requireOwnKey = (invoker: StartInvoker, key: string): void => {
  * for a workflow that doesn't exist), `workflow.version_not_found`,
  * `workflow.start_invalid`, `workflow.trigger_unavailable`,
  * `workflow.binding_unapproved`, `workflow.params_invalid` or
- * `workflow.start_denied`, each refusal audited (`workflow.start.refused`;
- * a stale one only on its `lastDecision`). A new start is admitted only
+ * `workflow.start_denied`, audited by the intent for a committed App start,
+ * otherwise by `workflow.start.refused` (a stale one only on its
+ * `lastDecision`). A new start is admitted only
  * while it still holds (`admitWorkflowStart`).
  */
 export const decideWorkflowStart = async (
@@ -1263,7 +1261,7 @@ export const decideWorkflowStart = async (
    * refusal of a decision gone stale is audited only then.
    */
   lastDecision = true,
-  beforeAdmit?: () => void
+  refusalAudit: RefusalAudit = "start"
 ): Promise<StartDecision> => {
   const {
     args: input,
@@ -1279,7 +1277,7 @@ export const decideWorkflowStart = async (
   }
   requireOwnKey(invoker, key);
   const rule = await ruleOf(env, invoker, id);
-  const refuse = refusalWriter(env, rule.actor, id, key, beforeAdmit);
+  const refuse = refusalWriter(env, rule.actor, id, refusalAudit);
   if (invoker.type !== "person") {
     // Code and triggers learn nothing of a workflow they may not start:
     // their own rule first, and then any refusal is `start_denied`.
@@ -1621,7 +1619,8 @@ export const admitWorkflowStart = async (
    * Whether no try decides it again after this one (`decidedAgain`): a
    * refusal of authority that changed since, stale, is audited only then.
    */
-  lastDecision = true
+  lastDecision = true,
+  refusalAudit: RefusalAudit = "start"
 ): Promise<WorkflowStart> => {
   const id = authorization.id ?? crypto.randomUUID();
   const createdAt = new Date();
@@ -1759,8 +1758,7 @@ export const admitWorkflowStart = async (
     env,
     authorization.actor,
     authorization.workflowId,
-    authorization.key,
-    beforeAdmit
+    refusalAudit
   );
   if (admitted !== undefined) {
     try {
@@ -1802,7 +1800,8 @@ export const startWorkflow = async (
    * stale refusal is audited only then. A caller that doesn't decide
    * again leaves it true.
    */
-  lastDecision = true
+  lastDecision = true,
+  refusalAudit: RefusalAudit = "start"
 ): Promise<WorkflowStart> => {
   const decision = await decideWorkflowStart(
     env,
@@ -1811,7 +1810,7 @@ export const startWorkflow = async (
     request,
     files,
     lastDecision,
-    beforeAdmit
+    refusalAudit
   );
   let start: WorkflowStart;
   if ("start" in decision) {
@@ -1825,7 +1824,8 @@ export const startWorkflow = async (
         also,
         noted,
         beforeAdmit,
-        lastDecision
+        lastDecision,
+        refusalAudit
       );
     } catch (error) {
       if (copiedFor !== undefined) {
