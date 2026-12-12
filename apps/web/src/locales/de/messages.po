@@ -21647,7 +21647,7 @@ msgstr "Dieses Tool kann etwas ändern und lässt sich daher nicht auf Lesen set
 
 #: src/connections/app/words.ts
 msgid "This tool now makes changes. Turn it on to allow changes after confirmation."
-msgstr "Dieses Tool nimmt jetzt Änderungen vor. Aktiviere es, um Änderungen nach Bestätigung zu erlauben."
+msgstr "Dieses Tool nimmt jetzt Änderungen vor. Aktivieren Sie es, um Änderungen nach Bestätigung zu erlauben."
 
 #: src/error-words.ts
 msgid "This tool only reads, so on your own connection it can be set to Read or Never."
