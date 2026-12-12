@@ -64,6 +64,11 @@ const schema = defineSchema({
     .access({ read: "owner", write: "owner" }),
   // Read by the App's members, written by no one: its write access is none.
   ledger: defineTable({ entry: v.string() }).access({ read: "appMembers" }),
+  // Arbitrary JSON field for patch depth checks.
+  payloads: defineTable({ data: v.json() }).access({
+    read: "owner",
+    write: "owner",
+  }),
 });
 
 const { query, mutation, action, internalQuery, doc } = serverModule(schema);
@@ -1825,5 +1830,50 @@ describe("App code misusing its channel", () => {
       value: valueOf(result),
       stored: idsOf(page).length,
     }).toStrictEqual({ value: "2", stored: 1 });
+  });
+
+  it("refuses a 31-level nested JSON patch as data.invalid with exhaustion parity", async () => {
+    const fixture = await notes();
+    const { owner } = fixture;
+    // 31 array wrappers around a scalar: passes the channel depth limit (34)
+    // and reaches the value interpreter's depth limit (32) under `{ data }`.
+    let deep: Json = "x";
+    for (let level = 0; level < 31; level += 1) {
+      deep = [deep];
+    }
+    const result = await hostFunctionCall(
+      hosted(
+        misusing(async (channel) => {
+          const id = await channel.write({
+            kind: "insert",
+            table: "payloads",
+            fields: { data: "ok" },
+          });
+          if (typeof id !== "string") {
+            throw new TypeError("Expected an inserted id");
+          }
+          await channel.write({
+            kind: "patch",
+            table: "payloads",
+            id,
+            fields: { extra: 1, data: deep },
+            unset: [],
+          });
+        })
+      ),
+      withUser(invocationOf(fixture, owner)),
+      { path: "notes.create", kind: "mutation" },
+      { title: "deep" }
+    );
+    expect(result).toMatchObject({
+      ok: false,
+      error: {
+        code: "data.invalid",
+        details: {
+          table: "payloads",
+          issues: ["The value is too large to check."],
+        },
+      },
+    });
   });
 });

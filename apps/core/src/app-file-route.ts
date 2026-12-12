@@ -434,7 +434,7 @@ const readerOf = (
   release: Release,
   version: number
 ): (() => Promise<FileReader>) => {
-  const hashed = schemaHash(release.app.schema);
+  let hashed: Promise<string> | undefined;
   return async (): Promise<FileReader> => {
     // The session, as it is now: a sign-out or a revoked session ends
     // a download between chunks.
@@ -452,7 +452,7 @@ const readerOf = (
     return {
       principal: now.userId,
       roles: await functionRoles(env, now, app),
-      schemaHash: await hashed,
+      schemaHash: await (hashed ??= schemaHash(release.app.schema)),
     };
   };
 };

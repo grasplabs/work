@@ -698,7 +698,7 @@ interface CheckedTable {
   readonly fields: Readonly<Record<string, ValueDescriptorLike>>;
   /** The whole record's fields, with their defaults: an insert, a replacement. */
   readonly whole: ValueSchema<unknown, unknown>;
-  /** Each field's value as a patch sets it (`presentField`). */
+  /** Each field as a one-field strict object a patch checks (`presentField`). */
   readonly present: ReadonlyMap<string, ValueSchema<unknown, unknown>>;
 }
 
@@ -776,7 +776,7 @@ const compiledOf = (manifest: AppManifest): Compiled => {
       present: new Map(
         Object.entries(table.fields).map(([field, descriptor]) => [
           field,
-          schemaOfDescriptor(presentField(descriptor)),
+          schemaOfDescriptor(objectOf({ [field]: presentField(descriptor) })),
         ])
       ),
     });
@@ -1604,16 +1604,25 @@ const validPatch = (
         ];
   const checked: Record<string, unknown> = {};
   for (const key of keys) {
-    const result = table.present.get(key)?.["~standard"].validate(fields[key]);
-    if (result?.issues !== undefined) {
-      issues.push(
-        ...result.issues.map(({ path, message }) => ({
-          path: [key, ...path],
-          message,
-        }))
-      );
-    } else if (result !== undefined) {
-      checked[key] = result.value;
+    if (issues.length >= valueLimits.issues) {
+      break;
+    }
+    const schema = table.present.get(key);
+    if (schema === undefined) {
+      continue;
+    }
+    const result = schema["~standard"].validate({ [key]: fields[key] });
+    if (result.issues !== undefined) {
+      // Exhaustion replaces every earlier issue, matching one whole-object check.
+      if (result.issues[0]?.code === "value.too_complex") {
+        throw dataErrors.create("data.invalid", {
+          table: name,
+          issues: issuesOf(result.issues),
+        });
+      }
+      issues.push(...result.issues);
+    } else if (issues.length === 0) {
+      Object.assign(checked, result.value);
     }
   }
   if (issues.length > 0) {
