@@ -480,7 +480,8 @@ const opened = async (
   const Page = () => {
     // This test's own router, never the app's registered route tree.
     const loaded: unknown = useRouterState<AnyRouter>({
-      select: ({ matches }) => matches.at(-1)?.loaderData,
+      select: ({ matches }) =>
+        matches.find((each) => isApp(each.loaderData))?.loaderData,
     });
     // At the App's own address, Draft or Live and the view as it says,
     // as the app's route reads them, so its links move between them.
@@ -513,6 +514,11 @@ const opened = async (
     );
   };
   page.update({ component: Page });
+  const appPages = createRoute({
+    getParentRoute: () => page,
+    path: "/pages/$",
+    component: () => null,
+  });
   // Somewhere else in the shell, to leave the workspace for.
   const elsewhere = createRoute({
     getParentRoute: () => shell,
@@ -520,7 +526,12 @@ const opened = async (
     component: () => null,
   });
   const router = createRouter({
-    routeTree: rootRoute.addChildren([shell.addChildren([page, elsewhere])]),
+    routeTree: rootRoute.addChildren([
+      shell.addChildren([
+        width === undefined ? page : page.addChildren([appPages]),
+        elsewhere,
+      ]),
+    ]),
     history: createMemoryHistory({
       initialEntries: [
         width === undefined
@@ -1522,6 +1533,39 @@ describe(AppWorkspace, () => {
       },
       point: { tab: [], more: [["Reload"]] },
       version: { tab: [], more: [["Reload"]] },
+    });
+  });
+
+  it("moves the preview to a linked App page with its search and hash without leaking workspace search params", async () => {
+    socketsTo(new PreviewingCore(undefined, deskOfVersion1));
+    const { router } = await opened(
+      fakeApps().apps,
+      builder,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      "draft",
+      undefined,
+      "tablet"
+    );
+    await settled();
+    const selector = '[role="group"][aria-label="Preview"] a';
+    const initial = document.querySelector(selector)?.getAttribute("href");
+
+    await act(async () => {
+      await router.navigate({
+        href: "/apps/invoice-desk/pages/settings?tab=billing#top",
+      });
+    });
+    await settled();
+    const linked = document.querySelector(selector)?.getAttribute("href");
+
+    expect({ initial, linked }).toStrictEqual({
+      initial: "/apps/invoice-desk/draft",
+      linked: "/apps/invoice-desk/draft/settings?tab=billing#top",
     });
   });
 

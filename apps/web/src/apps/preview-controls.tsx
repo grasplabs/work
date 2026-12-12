@@ -307,6 +307,13 @@ export const usePreviewControls = (
 ) => {
   const width = usePreviewWidth();
   const [at, setAt] = useState(start);
+  const [seenStart, setSeenStart] = useState(start);
+  if (start !== seenStart) {
+    setSeenStart(start);
+    if (start !== undefined) {
+      setAt(start);
+    }
+  }
   const [reloads, setReloads] = useState(0);
   const pages = useAppPages(
     app.id,
