@@ -18,7 +18,7 @@ import { bindingAliases, peopleDeclaration } from "./binding-types.ts";
 import type { AppBinding } from "./binding-types.ts";
 import { binding } from "./binding.ts";
 import type { WorkflowEventContract } from "./bound-workflows.ts";
-import { definitionManifest, readDefinition } from "./definition-app.ts";
+import { checkedDefinition, readDefinition } from "./definition-app.ts";
 import {
   evaluateExpression,
   ExpressionError,
@@ -862,19 +862,15 @@ const applied = (
 };
 
 /**
- * `definition` after `operation` (see the header), checked whole, with
- * new IDs from `newId`. Throws for an operation that can't be made, or
+ * `definition` after `operation` (see the header), in its one form and
+ * checked whole (`checkedDefinition`), with new IDs from `newId`. Throws for an operation that can't be made, or
  * that would leave the definition incoherent, saying why.
  */
 export const applyOperation = (
   definition: AppDefinition,
   operation: DefinitionOperation,
   newId: () => string = () => crypto.randomUUID()
-): AppDefinition => {
-  const next = applied(definition, operation, newId);
-  definitionManifest(next);
-  return next;
-};
+): AppDefinition => checkedDefinition(applied(definition, operation, newId));
 
 /** The errors the builders refuse a definition with: what was wrong. */
 const definitionErrors = [

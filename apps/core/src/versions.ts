@@ -1,16 +1,18 @@
 import { definitionText, readDefinition } from "@grasp-os/runtime/definition";
 import type { AppDefinition } from "@grasp-os/runtime/definition";
 import { versionErrors } from "@grasp-os/shared/app-releases";
+import type { ReleaseManifest } from "@grasp-os/shared/app-releases";
 import { appErrors, appVersionSchema } from "@grasp-os/shared/apps";
 import { sha256Hex } from "@grasp-os/shared/encoding";
 import { messageOf } from "@grasp-os/shared/errors";
+import { appIdSchema } from "@grasp-os/shared/ids";
 import type { AppId } from "@grasp-os/shared/ids";
-import { canonicalJson } from "@grasp-os/shared/json";
+import { canonicalJson, deepFreeze } from "@grasp-os/shared/json";
 import { log } from "@grasp-os/shared/log";
 import { workflowResourceErrors } from "@grasp-os/shared/workflow-resources";
 import { checkWorkflow } from "@grasp-os/workflow-schema/check";
 import type { CheckedWorkflow } from "@grasp-os/workflow-schema/check";
-import { and, eq } from "drizzle-orm";
+import { and, eq, getTableColumns } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import { z } from "zod";
 
@@ -49,6 +51,39 @@ export const outdated = () => versionErrors.create("version.outdated");
 export const isOutdated = (error: unknown): boolean =>
   versionErrors.codeOf(error) === "version.outdated";
 
+/** How many reads of each kind one isolate keeps (`keptByHash`). */
+const keptMax = 16;
+
+/**
+ * Reads of a version's stored text, kept by that text's SHA-256, as
+ * app-releases.ts keeps verified releases (`verified`): equal hashes are
+ * equal text, so equal reads. Asked only once the text was read and
+ * checked against the hash its row holds, which every read still does,
+ * so a text changed in storage is refused before anything kept is
+ * answered. A read that throws keeps nothing; one kept is frozen, so no
+ * reader changes what another is answered.
+ */
+const keptByHash = <Read>(): ((hash: string, read: () => Read) => Read) => {
+  const kept = new Map<string, Read>();
+  return (hash, read) => {
+    const warm = kept.get(hash);
+    if (warm !== undefined) {
+      kept.delete(hash);
+      kept.set(hash, warm);
+      return warm;
+    }
+    const fresh = deepFreeze(read());
+    kept.set(hash, fresh);
+    if (kept.size > keptMax) {
+      const [oldest] = kept.keys();
+      if (oldest !== undefined) {
+        kept.delete(oldest);
+      }
+    }
+    return fresh;
+  };
+};
+
 /**
  * A definition as Grasp holds it: itself, its text (`definitionText`,
  * one text for equal definitions, which is what is stored and compared)
@@ -68,6 +103,9 @@ export const storedDefinition = async (
   return { definition, text, hash: await sha256Hex(text) };
 };
 
+/** The App definitions versions store, as read (`keptByHash`). */
+const appDefinitions = keptByHash<AppDefinition>();
+
 /**
  * The definition a version's row, a chat's draft or a blueprint holds,
  * read and checked whole: the one reader of a stored definition. Checked
@@ -84,42 +122,80 @@ export const readStored = async (stored: {
 }): Promise<StoredDefinition> => {
   const { definition: text, definitionHash } = stored;
   const hash = await sha256Hex(text);
-  if (definitionHash !== undefined && hash !== definitionHash) {
-    throw new Error("A stored definition doesn't match its hash");
-  }
-  try {
-    return { definition: readDefinition(JSON.parse(text)), text, hash };
-  } catch (error) {
-    if (definitionHash === undefined) {
+  if (definitionHash === undefined) {
+    try {
+      return { definition: readDefinition(JSON.parse(text)), text, hash };
+    } catch (error) {
       throw appErrors.create("app.definition_invalid", {
         issues: [messageOf(error)],
       });
     }
   }
-  throw outdated();
+  if (hash !== definitionHash) {
+    throw new Error("A stored definition doesn't match its hash");
+  }
+  try {
+    // A version's, read once per isolate (`appDefinitions`).
+    const definition = appDefinitions(hash, () =>
+      readDefinition(JSON.parse(text))
+    );
+    return { definition, text, hash };
+  } catch {
+    throw outdated();
+  }
 };
 
 /** An App version's row. */
 export type AppVersionRow = typeof appVersions.$inferSelect;
 
-/** One of an App's versions, which must exist (`app.version_not_found`). */
+/**
+ * An App version's row as `findVersion` reads it: every column but its
+ * definition and that definition's hash, which only `readAppVersion`
+ * reads, and checks.
+ */
+export type VersionRow = Omit<AppVersionRow, "definition" | "definitionHash">;
+
+/** The columns of a version's row `findVersion` reads (`VersionRow`). */
+export const versionColumns = (() => {
+  const {
+    definition: _definition,
+    definitionHash: _definitionHash,
+    ...rest
+  } = getTableColumns(appVersions);
+  return rest;
+})();
+
+/** Refused: no such version of the App. */
+const appVersionNotFound = () => appErrors.create("app.version_not_found");
+
+/**
+ * The condition that finds version `input` of App `app`
+ * (`app.version_not_found` for a version no number names).
+ */
+const appVersionWhere = (app: AppId, input: unknown) => {
+  const version = appVersionSchema.safeParse(input);
+  if (!version.success) {
+    throw appVersionNotFound();
+  }
+  return and(eq(appVersions.appId, app), eq(appVersions.version, version.data));
+};
+
+/**
+ * One of an App's versions, which must exist (`app.version_not_found`):
+ * its row, but for its definition (`VersionRow`).
+ */
 export const findVersion = async (
   env: Env,
   app: AppId,
   input: unknown
-): Promise<AppVersionRow> => {
-  const version = appVersionSchema.safeParse(input);
-  const row = version.success
-    ? await drizzle(env.DB)
-        .select()
-        .from(appVersions)
-        .where(
-          and(eq(appVersions.appId, app), eq(appVersions.version, version.data))
-        )
-        .get()
-    : undefined;
-  if (!row) {
-    throw appErrors.create("app.version_not_found");
+): Promise<VersionRow> => {
+  const row = await drizzle(env.DB)
+    .select(versionColumns)
+    .from(appVersions)
+    .where(appVersionWhere(app, input))
+    .get();
+  if (row === undefined) {
+    throw appVersionNotFound();
   }
   return row;
 };
@@ -141,8 +217,43 @@ export const readAppVersion = async (
   app: AppId,
   version: unknown
 ): Promise<AppVersionRead> => {
-  const row = await findVersion(env, app, version);
+  const row = await drizzle(env.DB)
+    .select()
+    .from(appVersions)
+    .where(appVersionWhere(app, version))
+    .get();
+  if (row === undefined) {
+    throw appVersionNotFound();
+  }
   return { row, definition: await readStored(row) };
+};
+
+/**
+ * The definition `release` was sealed with (`definitionHash`), its
+ * version's, read (`readAppVersion`): only while that is still the
+ * version's definition. What a release's stable IDs are read from
+ * (apps.ts `releaseIdsOf`, `releaseFunctionsOf`), on every call of an App
+ * by ID.
+ */
+export const releaseDefinitionOf = async (
+  env: Env,
+  release: {
+    readonly manifest: Pick<
+      ReleaseManifest,
+      "resourceId" | "resourceVersion" | "definitionHash"
+    >;
+  }
+): Promise<AppDefinition> => {
+  const { resourceId, resourceVersion, definitionHash } = release.manifest;
+  const { definition } = await readAppVersion(
+    env,
+    appIdSchema.parse(resourceId),
+    resourceVersion
+  );
+  if (definition.hash !== definitionHash) {
+    throw new Error("A release names another definition than its version's");
+  }
+  return definition.definition;
 };
 
 /**
@@ -217,33 +328,90 @@ const currentManifest = async (row: DefinitionRow): Promise<unknown> => {
   return read;
 };
 
+/** The workflow definitions versions store, as checked (`keptByHash`). */
+const workflowDefinitions = keptByHash<CheckedWorkflow>();
+
 /**
- * `row`'s definition as JSON, once its manifest is of this Grasp's format
- * (`currentManifest`) and its stored text checked against its hash
- * (`workflow.version_corrupt` otherwise).
+ * That `row`'s manifest is of this Grasp's format (`currentManifest`) and
+ * its stored definition matches its hash (`workflow.version_corrupt`
+ * otherwise).
  */
-const hashedDefinition = async (row: DefinitionRow): Promise<unknown> => {
+const requireHashed = async (row: DefinitionRow): Promise<void> => {
   await currentManifest(row);
   if ((await sha256Hex(row.definition)) !== row.definitionHash) {
     throw corrupt(row, "definition");
   }
-  try {
-    return JSON.parse(row.definition);
-  } catch {
-    throw outdated();
-  }
 };
 
 /**
- * A definition whose hash checked out, parsed as this release reads one:
- * `version.outdated` for one an earlier Grasp stored.
+ * `row`'s definition, its hash checked (`requireHashed`), parsed and
+ * checked as this release reads one, once per isolate
+ * (`workflowDefinitions`): `version.outdated` for one an earlier Grasp
+ * stored.
  */
-const checkedDefinition = (parsed: unknown): CheckedWorkflow => {
-  const checked = checkWorkflow(parsed);
-  if (!checked.ok) {
-    throw outdated();
+const checkedDefinition = (row: DefinitionRow): CheckedWorkflow =>
+  workflowDefinitions(row.definitionHash, () => {
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(row.definition);
+    } catch {
+      throw outdated();
+    }
+    const checked = checkWorkflow(parsed);
+    if (!checked.ok) {
+      throw outdated();
+    }
+    return checked.workflow;
+  });
+
+/**
+ * A version's contract, as stored (workflow-resources.ts writes it): the
+ * SDK descriptors of what a run takes (`args`) and answers (`returns`),
+ * its parameters' descriptors, labels and sensitivity, and its listen
+ * tasks, by task ID, each with the event binding it listens through and
+ * the types its filters name: what an App binding it may be held at, and
+ * sent (bound-workflow-events.ts).
+ */
+const storedContractSchema = z.strictObject({
+  args: z.json(),
+  returns: z.json(),
+  listens: z.record(
+    z.string(),
+    z.strictObject({ alias: z.string(), types: z.array(z.string()) })
+  ),
+  params: z.record(
+    z.string(),
+    z.strictObject({
+      descriptor: z.json(),
+      label: z.string(),
+      sensitive: z.boolean(),
+    })
+  ),
+});
+export type StoredContract = z.infer<typeof storedContractSchema>;
+
+/** The workflow contracts versions store, as read (`keptByHash`). */
+const workflowContracts = keptByHash<StoredContract>();
+
+/**
+ * The contract `row`, a workflow's version, stores, checked against its
+ * hash (`workflow.version_corrupt` otherwise) and parsed once per isolate
+ * (`workflowContracts`): what a start, a form and an App binding the
+ * workflow read of it (workflow-resources.ts `versionContract`,
+ * bound-workflows.ts).
+ */
+export const readContract = async (
+  row: Pick<
+    WorkflowVersionRow,
+    "workflowResourceId" | "version" | "contract" | "contractHash"
+  >
+): Promise<StoredContract> => {
+  if ((await sha256Hex(row.contract)) !== row.contractHash) {
+    throw corrupt(row, "contract");
   }
-  return checked.workflow;
+  return workflowContracts(row.contractHash, () =>
+    storedContractSchema.parse(JSON.parse(row.contract))
+  );
 };
 
 /**
@@ -256,9 +424,9 @@ const checkedDefinition = (parsed: unknown): CheckedWorkflow => {
 export const readWorkflowRow = async (
   row: WorkflowVersionRow
 ): Promise<WorkflowVersionRead> => {
-  const parsed = await hashedDefinition(row);
+  await requireHashed(row);
   requireSeal(row.sealId);
-  const checked = checkedDefinition(parsed);
+  const checked = checkedDefinition(row);
   const build = buildOf(row.manifest);
   return { row, definition: row.definition, checked, build };
 };
@@ -327,6 +495,7 @@ export const readWorkflowDefinition = async (
   if (row === undefined) {
     throw versionNotFound();
   }
-  checkedDefinition(await hashedDefinition(row));
+  await requireHashed(row);
+  checkedDefinition(row);
   return row.definition;
 };

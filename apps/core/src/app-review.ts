@@ -314,13 +314,14 @@ const manifestReviewOf = async (
   env: Env,
   found: Pick<App, "id">,
   draft: DraftState,
+  files: ReadonlyMap<string, string>,
   before:
     | { version: number; files: Readonly<Record<string, string>> }
     | undefined,
   serverChanged: boolean
 ): Promise<ManifestReview> => {
   try {
-    const release = await draftRelease(env, found.id, draft);
+    const release = await draftRelease(env, found.id, draft, files);
     if (release === null) {
       return {
         migrations: [],
@@ -384,17 +385,43 @@ const definitionReviewOf = async (
   }
 };
 
+/** The files a review compares: the draft's, and the live version's. */
+interface ReviewFiles {
+  readonly files: ReadonlyMap<string, string>;
+  /** None while no version is live. */
+  readonly live: ReadonlyMap<string, string>;
+}
+
+/**
+ * The files App `found`'s `draft` and its live version hold, read once
+ * for its whole review (`reviewChanges`, `reviewDraft`).
+ */
+export const reviewFiles = async (
+  env: Env,
+  found: Pick<App, "id" | "currentVersion">,
+  draft: DraftState
+): Promise<ReviewFiles> => {
+  const { id, currentVersion } = found;
+  const [files, live] = await Promise.all([
+    filesOf(env, appKind, id, draft),
+    currentVersion === null ? {} : versionFiles(env, id, currentVersion),
+  ]);
+  return { files, live: new Map(Object.entries(live)) };
+};
+
 /**
  * What publishing App `found`'s `draft` would change against its live
  * version, for `by`, one of its builders (see the header): its server
  * code, what its manifest declares, and the access the App asks for that
- * no admin granted yet, as the permissions API shows it to `by`.
+ * no admin granted yet, as the permissions API shows it to `by`. Of
+ * their files, as `reviewFiles` read them (`read`).
  */
 export const reviewDraft = async (
   env: Env,
   by: Member,
   found: Pick<App, "id" | "currentVersion">,
-  draft: DraftState
+  draft: DraftState,
+  read: ReviewFiles
 ): Promise<
   Pick<
     AppReview,
@@ -409,15 +436,13 @@ export const reviewDraft = async (
   >
 > => {
   const { currentVersion: current } = found;
-  const files = ownFiles(
-    Object.fromEntries(await filesOf(env, appKind, found.id, draft))
-  );
+  const files = ownFiles(Object.fromEntries(read.files));
   const before =
     current === null
       ? undefined
       : {
           version: current,
-          files: ownFiles(await versionFiles(env, found.id, current)),
+          files: ownFiles(Object.fromEntries(read.live)),
         };
   const fileChanges = differences(
     new Map(Object.entries(before?.files ?? {})),
@@ -451,6 +476,7 @@ export const reviewDraft = async (
     env,
     found,
     draft,
+    read.files,
     before,
     server !== null ||
       fileChanges.some(
@@ -495,14 +521,9 @@ export const reviewChanges = async (
   const found = await appFor(env, by, app, "builder");
   const { id, currentVersion } = found;
   const draft = await draftOf(env, id);
-  const files = await filesOf(env, appKind, id, draft);
-  const live = new Map(
-    currentVersion === null
-      ? []
-      : Object.entries(await versionFiles(env, id, currentVersion))
-  );
+  const read = await reviewFiles(env, found, draft);
   const [review, next] = await Promise.all([
-    reviewDraft(env, by, found, draft),
+    reviewDraft(env, by, found, draft, read),
     nextLabel(env, { kind: "app", id }, new Date()),
   ]);
   return {
@@ -511,7 +532,7 @@ export const reviewChanges = async (
     live: currentVersion,
     liveLabel: found.liveLabel,
     next,
-    files: diffFiles(live, files),
+    files: diffFiles(read.live, read.files),
   };
 };
 

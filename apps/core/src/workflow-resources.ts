@@ -104,11 +104,12 @@ import { triggersDeleted } from "./triggers-deleted.ts";
 import {
   workflowDefinitionText,
   isOutdated,
+  readContract,
   readWorkflowDefinition,
   readWorkflowRow,
   readWorkflowVersion,
 } from "./versions.ts";
-import type { WorkflowVersionRead } from "./versions.ts";
+import type { StoredContract, WorkflowVersionRead } from "./versions.ts";
 import { permittedFunctionsOf } from "./workflow-app-functions.ts";
 import type { PermittedFunctions } from "./workflow-app-functions.ts";
 import {
@@ -779,31 +780,6 @@ const manifestMaxBytes = 64 * 1024;
 
 const bytesOf = (text: string): number =>
   new TextEncoder().encode(text).byteLength;
-
-/**
- * A version's contract, as stored: the SDK descriptors of what a run
- * takes (`args`) and answers (`returns`), its parameters' descriptors,
- * labels and sensitivity, and its listen tasks, by task ID, each with the
- * event binding it listens through and the types its filters name: what
- * an App binding it may be held at, and sent (bound-workflow-events.ts).
- */
-const storedContractSchema = z.strictObject({
-  args: z.json(),
-  returns: z.json(),
-  listens: z.record(
-    z.string(),
-    z.strictObject({ alias: z.string(), types: z.array(z.string()) })
-  ),
-  params: z.record(
-    z.string(),
-    z.strictObject({
-      descriptor: z.json(),
-      label: z.string(),
-      sensitive: z.boolean(),
-    })
-  ),
-});
-type StoredContract = z.infer<typeof storedContractSchema>;
 
 /** `text` read as JSON, or undefined when it isn't. */
 const parsedJson = (text: string): unknown => {
@@ -1686,16 +1662,12 @@ export type VersionContract = StoredContract;
 
 /**
  * The contract of `read`, a version read (versions.ts), checked against
- * its hash (`workflow.version_corrupt` otherwise).
+ * its hash (`workflow.version_corrupt` otherwise): versions.ts
+ * `readContract`.
  */
 export const checkedContract = async ({
   row,
-}: WorkflowVersionRead): Promise<VersionContract> => {
-  if ((await sha256Hex(row.contract)) !== row.contractHash) {
-    throw corrupt(row.workflowResourceId, row.version);
-  }
-  return storedContractSchema.parse(JSON.parse(row.contract));
-};
+}: WorkflowVersionRead): Promise<VersionContract> => await readContract(row);
 
 /**
  * The contract of version `version` of workflow `id`, read

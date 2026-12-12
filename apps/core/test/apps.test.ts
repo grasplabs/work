@@ -7,7 +7,6 @@ import { ownFiles } from "@grasp-os/runtime/host";
 import { appLimits } from "@grasp-os/shared/app-limits";
 import { appErrors } from "@grasp-os/shared/apps";
 import { sha256Hex } from "@grasp-os/shared/encoding";
-import { appIdSchema } from "@grasp-os/shared/ids";
 import { canonicalJson } from "@grasp-os/shared/json";
 import { releaseMonthPrefix } from "@grasp-os/shared/release-id";
 import type { Role } from "@grasp-os/shared/roles";
@@ -16,10 +15,10 @@ import { describe, expect, it, vi } from "vite-plus/test";
 import { z } from "zod";
 
 import { operationDetail } from "../src/app-definition.ts";
-import { reviewDraft } from "../src/app-review.ts";
+import { reviewDraft, reviewFiles } from "../src/app-review.ts";
 import { appKind, findApp } from "../src/apps.ts";
 import { memberOf } from "../src/auth/identity.ts";
-import { findVersion, readStored } from "../src/versions.ts";
+import { readStored } from "../src/versions.ts";
 import {
   appOf,
   definitionInput,
@@ -34,6 +33,7 @@ import {
   appVersionsOf,
   publishDefined,
   racingDb,
+  storedVersionRow,
 } from "./apps.ts";
 import { mockIdp } from "./idp.ts";
 import { auditedDuring, outcome, signedInApi } from "./sign-in.ts";
@@ -368,13 +368,21 @@ export const Route = createFileRoute("/")({ component: Page });
     const reviewOf = async (
       definition: AppDefinition,
       changes: Record<string, string> = {}
-    ) =>
-      await reviewDraft(env, by, live, {
+    ) => {
+      const draft = {
         base: 1,
         changes,
         definition: definitionText(definition),
         revision: 0,
-      });
+      };
+      return await reviewDraft(
+        env,
+        by,
+        live,
+        draft,
+        await reviewFiles(env, live, draft)
+      );
+    };
     const [swappedReview, filesOnly, renamedReview] = await Promise.all([
       reviewOf(swapped),
       reviewOf(two, { "AGENTS.md": "# Notes\n" }),
@@ -431,7 +439,7 @@ export const Route = createFileRoute("/")({ component: Page });
     const { api, userId } = await appsApi("builder");
     const app = await newApp(api.apps);
     await storedUnchecked(app.id, userId, first.files, "{not-json");
-    const outdatedRow = await findVersion(env, app.id, 1);
+    const outdatedRow = await storedVersionRow(app.id, 1);
     if (outdatedRow === undefined) {
       throw new Error("Expected version 1 row");
     }
@@ -664,7 +672,7 @@ export const Route = createFileRoute("/")({ component: Page });
     await api.drafts.publish(subject, revision + 1);
     const stored = await Promise.all(
       [1, 2].map(async (version) => {
-        const row = await findVersion(env, appIdSchema.parse(app.id), version);
+        const row = await storedVersionRow(app.id, version);
         return row.definition;
       })
     );

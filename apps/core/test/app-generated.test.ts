@@ -12,7 +12,7 @@ import type { Acting } from "../src/auth/identity.ts";
 import { findVersion } from "../src/versions.ts";
 import { definitionOf, redefined, withFiles } from "./app-definitions.ts";
 import { notesFiles } from "./app-releases-harness.ts";
-import { commitDefined } from "./apps.ts";
+import { commitDefined, storedVersionRow } from "./apps.ts";
 import { gateVerdict } from "./draft-verdicts.ts";
 import { appWith, artifactKey, failure, person, seal } from "./sealed-apps.ts";
 
@@ -63,7 +63,7 @@ const storedAsIs = async (
 ): Promise<void> => {
   const json = canonicalJson(files);
   const tree = await sha256Hex(json);
-  const { definition, definitionHash } = await findVersion(env, app, of);
+  const { definition, definitionHash } = await storedVersionRow(app, of);
   await env.FILES.put(`apps/${app}/trees/${tree}.json`, json);
   await env.DB.prepare(
     "INSERT INTO app_versions (app_id, version, parent, tree, definition, definition_hash, files, author_id, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0)"
@@ -229,7 +229,7 @@ export const hello = query({ args: {}, returns: v.string(), handler: () => "hell
     const changed = definitionOf({
       bindings: ['binding.links({ origins: ["https://help.example.com"] })'],
     });
-    const first = await findVersion(env, app, 1);
+    const first = await storedVersionRow(app, 1);
     const stored = readDefinition(JSON.parse(first.definition ?? "null"));
     const text = definitionText({
       ...stored,
