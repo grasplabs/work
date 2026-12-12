@@ -15,6 +15,7 @@ import { answerMeter } from "./answer-meter.ts";
 import type { Measured } from "./answer-meter.ts";
 import { interviewCall, isRefused } from "./api.ts";
 import type { Refused } from "./api.ts";
+import { secondsLeft } from "./countdown.tsx";
 import type { DotSign } from "./dot-signs.ts";
 import { openEar } from "./ear.ts";
 import type { Ear } from "./ear.ts";
@@ -47,6 +48,7 @@ import {
   openingEvent,
   steered,
   ticked,
+  timeUpSecondsLeft,
   withLine,
   withSpoken,
   withoutStranger,
@@ -828,14 +830,14 @@ const usedNow = (): { now: InterviewProgress; minutes: number } => {
  * to to add something.
  */
 const mayCheckIn = (): boolean => {
-  const { now, minutes } = usedNow();
+  const now = progressNow();
   return (
     live !== null &&
     !toldTimeUp &&
     !liveSumsUp &&
     now.phase !== "readback" &&
     !now.adding &&
-    minutes < budgetMinutes
+    secondsLeft(now, heldSince ?? Date.now()) > timeUpSecondsLeft
   );
 };
 

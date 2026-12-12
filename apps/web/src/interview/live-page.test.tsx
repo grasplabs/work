@@ -747,13 +747,13 @@ describe("the interview page in its live conversation", () => {
       expect(checkIns()).toStrictEqual([]);
     });
 
-    it("tells him nothing once the minutes have run out, even in the moment before the page says so", async () => {
-      // Almost 20 minutes passed before this conversation: his first line, past 15, is a check-in's.
+    it("stops check-ins when the time reserved for the summary starts, even before the next tick", async () => {
+      // Just before the last two and a half minutes, his first line is due a check-in.
       // The countdown ticks a whole second after the conversation opened: at his line it still has
       // most of a second left.
-      await opened({ ...underWay, startedAt: now - 20 * minute + 2700 });
+      await opened({ ...underWay, startedAt: now - 17.5 * minute + 2700 });
       const before = checkIns().length;
-      // Eight tenths of a second on, the 20 minutes are over; the countdown says so at its next second.
+      // Eight tenths of a second later, the time for his summary has started.
       await after(800);
       await calls(partFunction, { part: "you" });
       expect({ before, after: checkIns().length }).toStrictEqual({
