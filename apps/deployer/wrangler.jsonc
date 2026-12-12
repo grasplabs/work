@@ -226,6 +226,15 @@
       "store_id": "account-secrets-store",
       "secret_name": "ELEVENLABS_API_KEY",
     },
+    // Grasp's logo.dev secret key, for the logos of connectors made from a
+    // URL, which every organization's connect gets as a shared secret
+    // (src/deploy/context.ts, connect's src/logo-dev.ts). Optional: until
+    // it is in the store, those connectors are drawn by their first letter.
+    {
+      "binding": "LOGO_DEV_SECRET_KEY",
+      "store_id": "account-secrets-store",
+      "secret_name": "LOGO_DEV_SECRET_KEY",
+    },
     // The onboarding's own OAuth apps at Google and Microsoft, the
     // directory's for its staff import and the documents' for picking
     // files in Drive and SharePoint (connect's src/providers.ts), which
@@ -426,6 +435,11 @@
           "binding": "ELEVENLABS_API_KEY",
           "store_id": "account-secrets-store",
           "secret_name": "ELEVENLABS_API_KEY_STAGING",
+        },
+        {
+          "binding": "LOGO_DEV_SECRET_KEY",
+          "store_id": "account-secrets-store",
+          "secret_name": "LOGO_DEV_SECRET_KEY_STAGING",
         },
         {
           "binding": "GOOGLE_DIRECTORY_CLIENT_ID",

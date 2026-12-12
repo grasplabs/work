@@ -64,6 +64,34 @@ export const Logo = ({ src }: { src: string }) => (
   </ItemMedia>
 );
 
+/**
+ * An app's logo as core serves it (`Integration.logo`), on the middle of
+ * its tile: one it has none for, or that doesn't load, makes way for the
+ * file icon.
+ */
+const ServedLogo = ({ src }: { src: string | null }) => {
+  const [missing, setMissing] = useState<string>();
+  if (src === null || src === missing) {
+    return (
+      <ItemMedia variant="icon">
+        <Icon icon={FileIcon} />
+      </ItemMedia>
+    );
+  }
+  return (
+    <ItemMedia align="center">
+      <img
+        alt=""
+        onError={() => {
+          setMissing(src);
+        }}
+        src={src}
+        {...stylex.props(styles.logo)}
+      />
+    </ItemMedia>
+  );
+};
+
 /** Keeps what the admin chose, and reads core again so every step shows it. */
 export const useSaveChoices = () => {
   const router = useRouter();
@@ -389,14 +417,7 @@ export const SourcesStep = ({ data, onward }: StepProps) => {
                     })}
                 variant="outline"
               >
-                {integration?.logo === undefined ||
-                integration.logo === null ? (
-                  <ItemMedia variant="icon">
-                    <Icon icon={FileIcon} />
-                  </ItemMedia>
-                ) : (
-                  <Logo src={integration.logo} />
-                )}
+                <ServedLogo src={integration?.logo ?? null} />
                 <ItemContent>
                   <ItemTitle>{name}</ItemTitle>
                 </ItemContent>

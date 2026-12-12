@@ -31,6 +31,12 @@ interface __BaseEnv_Env {
    */
   COMPOSIO_API_KEY?: string;
   /**
+   * Grasp's logo.dev secret key (`sk_…`, src/logo-dev.ts): the logos of
+   * connectors made from a URL. Without it, they have none and the page
+   * draws their first letter.
+   */
+  LOGO_DEV_SECRET_KEY?: string;
+  /**
    * The client's own Teams bot (src/channels.ts): its Entra app ID, the
    * client's tenant the app is registered in, and its client secret. Set
    * by hand on staging until the console seals them per client. While any

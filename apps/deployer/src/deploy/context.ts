@@ -69,16 +69,24 @@ const onboardingAppSecrets = [
 ] as const;
 type OnboardingAppSecret = (typeof onboardingAppSecrets)[number];
 
+/**
+ * Grasp's logo.dev secret key: the logos of connectors made from a URL
+ * (connect's src/logo-dev.ts). Connect goes without it, drawing them by
+ * their first letter, so a deploy never waits on it.
+ */
+const logoDevSecret = "LOGO_DEV_SECRET_KEY";
+
 /** The secrets every client shares, as their bindings are named. */
 type SharedSecret =
   | "COMPOSIO_API_KEY"
   | "APP_OAUTH_CLIENTS"
+  | typeof logoDevSecret
   | OnboardingAppSecret
   | PlatformKeySecret;
 
 /**
  * Which Worker gets which shared secret: connect connects people's
- * accounts and reaches Composio; core gets none. It signs people in
+ * accounts and reaches Composio and logo.dev; core gets none. It signs people in
  * through the router's sign-in broker, which alone holds Grasp's Entra
  * and Google apps' secrets (apps/router's sign-in-broker.ts): a core that
  * still holds them from a release before loses them on its next deploy,
@@ -104,6 +112,7 @@ const sharedSecrets: Readonly<Record<string, readonly SharedSecret[]>> = {
   connect: [
     "COMPOSIO_API_KEY",
     "APP_OAUTH_CLIENTS",
+    logoDevSecret,
     ...onboardingAppSecrets,
     ...platformKeySecrets,
   ],
@@ -173,7 +182,8 @@ const isOnboardingApp = (name: SharedSecret): name is OnboardingAppSecret =>
 
 /**
  * A shared secret's value, its stand-in while the store has none, or
- * undefined for one of Grasp's AI provider keys the store doesn't have:
+ * undefined for one of Grasp's AI provider keys, the onboarding's apps or
+ * logo.dev's key that the store doesn't have:
  * connect then goes without it, and a platform feature whose provider has
  * no key says it isn't configured yet, never served by another provider.
  * A deploy never waits on one; Platform's Readiness names a key the
@@ -183,7 +193,7 @@ const sharedSecret = async (
   env: Env,
   name: SharedSecret
 ): Promise<string | undefined> => {
-  if (isPlatformKey(name) || isOnboardingApp(name)) {
+  if (isPlatformKey(name) || isOnboardingApp(name) || name === logoDevSecret) {
     return await optionalStoreSecret(env, name);
   }
   const standIn = optionalSharedSecrets[name];

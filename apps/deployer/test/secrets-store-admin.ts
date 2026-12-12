@@ -77,6 +77,8 @@ export const adminSecrets = (tokens: {
   [env.GOOGLE_DOCUMENTS_CLIENT_SECRET, ""],
   [env.MICROSOFT_DOCUMENTS_CLIENT_ID, ""],
   [env.MICROSOFT_DOCUMENTS_CLIENT_SECRET, ""],
+  // logo.dev's key likewise (test/deploy-context.test.ts).
+  [env.LOGO_DEV_SECRET_KEY, ""],
   // Empty, as a store nobody put it in reads: a test of the alerts'
   // Discord webhook sets it (apps/admin/test/alerts.test.ts).
   [env.DISCORD_ALERTS_WEBHOOK, ""],
