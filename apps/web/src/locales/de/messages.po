@@ -2020,6 +2020,11 @@ msgstr "Eine Seite, die Ihr Team öffnet"
 msgid "A paused workflow starts no new runs until it is resumed."
 msgstr "Ein pausierter Workflow startet keine neuen Ausführungen, bis er fortgesetzt wird."
 
+#. Under a step of an answer that stopped because someone turned off a permission it used.
+#: src/chat/answer-steps.tsx
+msgid "A permission this step used was turned off while it ran."
+msgstr "Eine Berechtigung, die dieser Schritt nutzte, wurde während des Laufs ausgeschaltet."
+
 #: src/brain/opportunities-page.tsx
 msgid "A person approves"
 msgstr "Eine Person gibt frei"
@@ -7274,11 +7279,6 @@ msgctxt "a tool's state"
 msgid "Error"
 msgstr "Fehler"
 
-#. The technical text of why a step of an answer didn't work.
-#: src/chat/answer-steps.tsx
-msgid "Error details"
-msgstr "Fehlerdetails"
-
 #: src/settings/ai-providers.tsx
 #: src/settings/org-card.tsx
 msgid "European Union"
@@ -8708,6 +8708,11 @@ msgstr "Grasp konnte diese Änderung gerade nicht festhalten, deshalb wurde nich
 msgid "Grasp couldn't remove its own access at these apps. Until someone removes it there, it may still work."
 msgstr "Grasp konnte seinen eigenen Zugriff bei diesen Apps nicht entfernen. Bis jemand ihn dort entfernt, funktioniert er womöglich noch."
 
+#. Under a step of an answer that didn't work because the place Grasp runs it failed or restarted: nothing the person did.
+#: src/chat/answer-steps.tsx
+msgid "Grasp couldn't run this step right now."
+msgstr "Grasp konnte diesen Schritt gerade nicht ausführen."
+
 #: src/guest-sign-in.tsx
 msgid "Grasp couldn't send the code. Try again."
 msgstr "Grasp konnte den Code nicht senden. Versuchen Sie es noch einmal."
@@ -9664,7 +9669,6 @@ msgctxt "a model's tokens"
 msgid "Input"
 msgstr "Eingabe"
 
-#: src/chat/answer-steps.tsx
 #: src/frame/ui-words.tsx
 msgctxt "what a tool was given"
 msgid "Input"
@@ -10945,11 +10949,6 @@ msgstr "Standort"
 #: src/frame/sign-in/sign-in.tsx
 msgid "Log in to Grasp"
 msgstr "Bei Grasp anmelden"
-
-#: src/chat/answer-steps.tsx
-msgctxt "what a code step logged"
-msgid "Logged"
-msgstr "Protokolliert"
 
 #: src/settings/org-card.tsx
 msgid "Logo"
@@ -13993,10 +13992,6 @@ msgstr "Ein Teil des archivierten Audit-Trails kann nicht gelesen werden. Wähle
 msgid "Part of the brain not found"
 msgstr "Teil des Brains nicht gefunden"
 
-#: src/chat/answer-steps.tsx
-msgid "Part of what came back was left out, to fit what the model reads."
-msgstr "Ein Teil der Rückgabe wurde weggelassen, damit sie in das passt, was das Modell liest."
-
 #: src/inbox/outcome-details.tsx
 msgid "Part of what was sent is cut short above. Show it all, or exactly what was sent, before you say it didn't happen."
 msgstr "Ein Teil des Gesendeten ist oben gekürzt. Zeigen Sie alles oder genau das Gesendete an, bevor Sie sagen, dass es nicht geschehen ist."
@@ -15536,11 +15531,6 @@ msgctxt "inbox item kind"
 msgid "Result"
 msgstr "Ergebnis"
 
-#: src/chat/answer-steps.tsx
-msgctxt "what a tool gave back"
-msgid "Result"
-msgstr "Ergebnis"
-
 #: src/brain/brain.ts
 msgid "Result: not measured yet"
 msgstr "Ergebnis: noch nicht gemessen"
@@ -16860,7 +16850,6 @@ msgid "Show key"
 msgstr "Schlüssel anzeigen"
 
 #: src/agents/agent-overview.tsx
-#: src/chat/answer-steps.tsx
 #: src/chat/approval-parts.tsx
 #: src/chat/held-writes.tsx
 #: src/connections/app/words.ts
@@ -16871,7 +16860,6 @@ msgstr "Weniger anzeigen"
 #: src/brain/learned-section.tsx
 #: src/brain/memories-page.tsx
 #: src/brain/sources-page.tsx
-#: src/chat/answer-steps.tsx
 #: src/chat/approval-parts.tsx
 #: src/connections/app/words.ts
 #: src/drafts/draft-history.tsx
@@ -20476,6 +20464,11 @@ msgstr "Dieser Start wartet nicht mehr auf Sie: Er wurde bestätigt, abgelehnt o
 #: src/error-words.ts
 msgid "This step failed too many times, so the run stopped."
 msgstr "Dieser Schritt ist zu oft fehlgeschlagen, daher wurde die Ausführung gestoppt."
+
+#. Under a step of an answer that ran past its time.
+#: src/chat/answer-steps.tsx
+msgid "This step took too long, so Grasp stopped it."
+msgstr "Dieser Schritt hat zu lange gedauert, deshalb hat Grasp ihn angehalten."
 
 #: src/error-words.ts
 msgid "This step waited too long because too many other workflow steps were running, so it stopped. Try again later."

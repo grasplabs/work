@@ -2020,6 +2020,11 @@ msgstr "Een pagina die je team opent"
 msgid "A paused workflow starts no new runs until it is resumed."
 msgstr "Een gepauzeerde workflow start geen nieuwe runs tot je hem hervat."
 
+#. Under a step of an answer that stopped because someone turned off a permission it used.
+#: src/chat/answer-steps.tsx
+msgid "A permission this step used was turned off while it ran."
+msgstr "Een toestemming die deze stap gebruikte, is uitgezet terwijl hij liep."
+
 #: src/brain/opportunities-page.tsx
 msgid "A person approves"
 msgstr "Een persoon keurt goed"
@@ -7274,11 +7279,6 @@ msgctxt "a tool's state"
 msgid "Error"
 msgstr "Fout"
 
-#. The technical text of why a step of an answer didn't work.
-#: src/chat/answer-steps.tsx
-msgid "Error details"
-msgstr "Details van de fout"
-
 #: src/settings/ai-providers.tsx
 #: src/settings/org-card.tsx
 msgid "European Union"
@@ -8708,6 +8708,11 @@ msgstr "Grasp kon deze wijziging nu niet vastleggen, dus er is niets gewijzigd. 
 msgid "Grasp couldn't remove its own access at these apps. Until someone removes it there, it may still work."
 msgstr "Grasp kon zijn eigen toegang bij deze apps niet verwijderen. Tot iemand die daar verwijdert, werkt die misschien nog."
 
+#. Under a step of an answer that didn't work because the place Grasp runs it failed or restarted: nothing the person did.
+#: src/chat/answer-steps.tsx
+msgid "Grasp couldn't run this step right now."
+msgstr "Grasp kon deze stap nu niet uitvoeren."
+
 #: src/guest-sign-in.tsx
 msgid "Grasp couldn't send the code. Try again."
 msgstr "Grasp kon de code niet versturen. Probeer het opnieuw."
@@ -9664,7 +9669,6 @@ msgctxt "a model's tokens"
 msgid "Input"
 msgstr "Invoer"
 
-#: src/chat/answer-steps.tsx
 #: src/frame/ui-words.tsx
 msgctxt "what a tool was given"
 msgid "Input"
@@ -10945,11 +10949,6 @@ msgstr "Locatie"
 #: src/frame/sign-in/sign-in.tsx
 msgid "Log in to Grasp"
 msgstr "Inloggen bij Grasp"
-
-#: src/chat/answer-steps.tsx
-msgctxt "what a code step logged"
-msgid "Logged"
-msgstr "Gelogd"
 
 #: src/settings/org-card.tsx
 msgid "Logo"
@@ -13993,10 +13992,6 @@ msgstr "Een deel van de gearchiveerde audittrail kan niet worden gelezen. Kies N
 msgid "Part of the brain not found"
 msgstr "Onderdeel van de brain niet gevonden"
 
-#: src/chat/answer-steps.tsx
-msgid "Part of what came back was left out, to fit what the model reads."
-msgstr "Een deel van wat terugkwam is weggelaten, zodat het past in wat het model leest."
-
 #: src/inbox/outcome-details.tsx
 msgid "Part of what was sent is cut short above. Show it all, or exactly what was sent, before you say it didn't happen."
 msgstr "Een deel van wat is verstuurd is hierboven ingekort. Toon alles, of precies wat is verstuurd, voordat je zegt dat het niet is gebeurd."
@@ -15536,11 +15531,6 @@ msgctxt "inbox item kind"
 msgid "Result"
 msgstr "Resultaat"
 
-#: src/chat/answer-steps.tsx
-msgctxt "what a tool gave back"
-msgid "Result"
-msgstr "Resultaat"
-
 #: src/brain/brain.ts
 msgid "Result: not measured yet"
 msgstr "Resultaat: nog niet gemeten"
@@ -16860,7 +16850,6 @@ msgid "Show key"
 msgstr "Sleutel tonen"
 
 #: src/agents/agent-overview.tsx
-#: src/chat/answer-steps.tsx
 #: src/chat/approval-parts.tsx
 #: src/chat/held-writes.tsx
 #: src/connections/app/words.ts
@@ -16871,7 +16860,6 @@ msgstr "Minder tonen"
 #: src/brain/learned-section.tsx
 #: src/brain/memories-page.tsx
 #: src/brain/sources-page.tsx
-#: src/chat/answer-steps.tsx
 #: src/chat/approval-parts.tsx
 #: src/connections/app/words.ts
 #: src/drafts/draft-history.tsx
@@ -20476,6 +20464,11 @@ msgstr "Deze start wacht niet meer op je: hij is bevestigd, geweigerd of verlope
 #: src/error-words.ts
 msgid "This step failed too many times, so the run stopped."
 msgstr "Deze stap is te vaak mislukt, dus de run is gestopt."
+
+#. Under a step of an answer that ran past its time.
+#: src/chat/answer-steps.tsx
+msgid "This step took too long, so Grasp stopped it."
+msgstr "Deze stap duurde te lang, dus Grasp heeft hem gestopt."
 
 #: src/error-words.ts
 msgid "This step waited too long because too many other workflow steps were running, so it stopped. Try again later."

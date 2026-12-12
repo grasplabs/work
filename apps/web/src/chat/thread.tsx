@@ -438,11 +438,7 @@ const useCallStep = (): ((
             "A step of Grasp's code that used one of the person's connections, by its name: Used Outlook.",
         });
   };
-  return (
-    { id, method, target, summary, outcome, reason },
-    held,
-    sourceNames
-  ) => {
+  return ({ id, method, summary, outcome }, held, sourceNames) => {
     const [api] = method.split(".");
     const words =
       (api === "connections" ? usedOf(summary, sourceNames) : undefined) ??
@@ -453,7 +449,6 @@ const useCallStep = (): ((
       label: words,
       active: words,
       status: callStatusOf(outcome, held),
-      input: JSON.stringify({ method, target, summary, reason }, null, 2),
       from: "tool",
       result: undefined,
       calls: [],
@@ -494,7 +489,6 @@ const useAnswerSteps = (): ((
             label: summary(step.call, finished),
             active: summary(step.call, false),
             status,
-            input: JSON.stringify(step.call.input, null, 2),
             from: "tool",
             result: result?.text,
             calls: [],
@@ -511,7 +505,6 @@ const useAnswerSteps = (): ((
           label: finished ? ran : running,
           active: status === "writing" ? t`Writing a code step` : running,
           status,
-          input: step.code.code,
           from: "code",
           result: result?.text,
           calls: context.tools

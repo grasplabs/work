@@ -26,7 +26,7 @@
 //
 // A line straight inside a Trace is a step: a step apart from the next, its first TraceIcon in a
 // seat at its start (the mark's width and space-3), so words that wrap stay clear of it, and the
-// dots running down from its mark to the next step's mark. A line inside a TraceCollapsibleTrigger
+// a hairline running down from its mark to the next step's mark. A line inside a TraceCollapsibleTrigger
 // is the trigger's words, the original's activity line: its mark beside its title, a space-2 apart,
 // at the text's own weight and line, muted until the pointer is on it or it is open, as tall as a
 // small control. The trigger's words stand on the column's edge, where the panel's lines and
@@ -287,8 +287,9 @@ const styles = stylex.create({
     top: { default: null, ":first-child": space["1"] },
   },
   // The joining line, from under a step's first mark to the next step's, clear of both by
-  // space-1: a line of square pixels, as wide as they are tall, one in every space-1, faint ahead
-  // of the work and drawn in muted ink once the step is done. None under the last row.
+  // space-1: one hairline in the border's ink, the same under every step, there to be felt more
+  // than seen. A border rather than a fill, so it lands on a whole device pixel at any zoom. None
+  // under the last row.
   join: {
     position: "absolute",
     display: {
@@ -296,25 +297,21 @@ const styles = stylex.create({
       ":is([data-slot=trace-line]:has(> [data-slot=trace-icon]:first-child):not(:last-child) > *)":
         "block",
     },
-    insetInlineStart: `calc(${size.iconSm} / 2 - ${size.hairline})`,
+    insetInlineStart: `calc(${size.iconSm} / 2 - ${size.hairline} / 2)`,
     top: `calc(${space["2"]} + 1lh - ${LEADING} + ${space["1"]})`,
     bottom: `calc(${space["1"]} - ${space["2"]} - ${LEADING})`,
-    width: `calc(${size.hairline} * 2)`,
-    backgroundImage: `linear-gradient(transparent ${size.hairline}, currentColor ${size.hairline} calc(${size.hairline} * 3), transparent 0)`,
-    backgroundSize: `100% ${space["1"]}`,
-    color: { default: colors.agentIndicatorRest, [FORCED]: "GrayText" },
+    borderInlineStartWidth: size.hairline,
+    borderInlineStartStyle: "solid",
+    borderInlineStartColor: { default: colors.border, [FORCED]: "GrayText" },
     forcedColorAdjust: "none",
   },
   joinSm: {
     top: `calc(${space["1"]} + 1lh - ${LEADING} + ${space["1"]})`,
     bottom: `calc(-1 * ${LEADING})`,
   },
-  joinDone: {
-    color: { default: colors.mutedForeground, [FORCED]: "CanvasText" },
-  },
   // The status mark: a dot in the mark's ink, faint while the step waits. An even size, as its seat
-  // (icon-sm) and the joining line (two hairlines) are: an odd dot stands half a pixel off the
-  // line's middle.
+  // (icon-sm) is: an odd dot stands half a pixel off the seat's middle, where the joining line
+  // runs.
   dot: {
     width: `calc(${space["1"]} + ${space["1"]} / 2)`,
     height: `calc(${space["1"]} + ${space["1"]} / 2)`,
@@ -568,11 +565,7 @@ export const TraceLine = ({ children, status, style }: TraceLineProps) => {
       {step && (
         <span
           aria-hidden="true"
-          {...stylex.props(
-            styles.join,
-            small && styles.joinSm,
-            status === undefined && styles.joinDone
-          )}
+          {...stylex.props(styles.join, small && styles.joinSm)}
         />
       )}
     </span>

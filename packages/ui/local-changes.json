@@ -60,6 +60,11 @@
     "since": "2026-12-10"
   },
   {
+    "path": "src/components/trace.tsx",
+    "reason": "The line joining a step's mark to the next is one hairline in the border's ink, the same under every step, rather than a column of square dots that turns to muted ink once the step is done: under an answer the steps read as quiet reasoning, and the line is there to be felt more than seen.",
+    "since": "2026-12-12"
+  },
+  {
     "path": "src/lib/i18n.tsx",
     "reason": "speechButton.unmute, the name of a voice's mute while it is off; and voice.close as Type instead, for the words button that gives the text back.",
     "since": "2026-11-26"

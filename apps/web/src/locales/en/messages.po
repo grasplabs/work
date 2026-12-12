@@ -2020,6 +2020,11 @@ msgstr "A page your team opens"
 msgid "A paused workflow starts no new runs until it is resumed."
 msgstr "A paused workflow starts no new runs until it is resumed."
 
+#. Under a step of an answer that stopped because someone turned off a permission it used.
+#: src/chat/answer-steps.tsx
+msgid "A permission this step used was turned off while it ran."
+msgstr "A permission this step used was turned off while it ran."
+
 #: src/brain/opportunities-page.tsx
 msgid "A person approves"
 msgstr "A person approves"
@@ -7274,11 +7279,6 @@ msgctxt "a tool's state"
 msgid "Error"
 msgstr "Error"
 
-#. The technical text of why a step of an answer didn't work.
-#: src/chat/answer-steps.tsx
-msgid "Error details"
-msgstr "Error details"
-
 #: src/settings/ai-providers.tsx
 #: src/settings/org-card.tsx
 msgid "European Union"
@@ -8708,6 +8708,11 @@ msgstr "Grasp couldn't record this change just now, so nothing changed. Try agai
 msgid "Grasp couldn't remove its own access at these apps. Until someone removes it there, it may still work."
 msgstr "Grasp couldn't remove its own access at these apps. Until someone removes it there, it may still work."
 
+#. Under a step of an answer that didn't work because the place Grasp runs it failed or restarted: nothing the person did.
+#: src/chat/answer-steps.tsx
+msgid "Grasp couldn't run this step right now."
+msgstr "Grasp couldn't run this step right now."
+
 #: src/guest-sign-in.tsx
 msgid "Grasp couldn't send the code. Try again."
 msgstr "Grasp couldn't send the code. Try again."
@@ -9664,7 +9669,6 @@ msgctxt "a model's tokens"
 msgid "Input"
 msgstr "Input"
 
-#: src/chat/answer-steps.tsx
 #: src/frame/ui-words.tsx
 msgctxt "what a tool was given"
 msgid "Input"
@@ -10945,11 +10949,6 @@ msgstr "Location"
 #: src/frame/sign-in/sign-in.tsx
 msgid "Log in to Grasp"
 msgstr "Log in to Grasp"
-
-#: src/chat/answer-steps.tsx
-msgctxt "what a code step logged"
-msgid "Logged"
-msgstr "Logged"
 
 #: src/settings/org-card.tsx
 msgid "Logo"
@@ -13993,10 +13992,6 @@ msgstr "Part of the archived audit trail can't be read. Choose Check now under I
 msgid "Part of the brain not found"
 msgstr "Part of the brain not found"
 
-#: src/chat/answer-steps.tsx
-msgid "Part of what came back was left out, to fit what the model reads."
-msgstr "Part of what came back was left out, to fit what the model reads."
-
 #: src/inbox/outcome-details.tsx
 msgid "Part of what was sent is cut short above. Show it all, or exactly what was sent, before you say it didn't happen."
 msgstr "Part of what was sent is cut short above. Show it all, or exactly what was sent, before you say it didn't happen."
@@ -15536,11 +15531,6 @@ msgctxt "inbox item kind"
 msgid "Result"
 msgstr "Result"
 
-#: src/chat/answer-steps.tsx
-msgctxt "what a tool gave back"
-msgid "Result"
-msgstr "Result"
-
 #: src/brain/brain.ts
 msgid "Result: not measured yet"
 msgstr "Result: not measured yet"
@@ -16860,7 +16850,6 @@ msgid "Show key"
 msgstr "Show key"
 
 #: src/agents/agent-overview.tsx
-#: src/chat/answer-steps.tsx
 #: src/chat/approval-parts.tsx
 #: src/chat/held-writes.tsx
 #: src/connections/app/words.ts
@@ -16871,7 +16860,6 @@ msgstr "Show less"
 #: src/brain/learned-section.tsx
 #: src/brain/memories-page.tsx
 #: src/brain/sources-page.tsx
-#: src/chat/answer-steps.tsx
 #: src/chat/approval-parts.tsx
 #: src/connections/app/words.ts
 #: src/drafts/draft-history.tsx
@@ -20476,6 +20464,11 @@ msgstr "This start is no longer waiting for you: it was confirmed, declined or e
 #: src/error-words.ts
 msgid "This step failed too many times, so the run stopped."
 msgstr "This step failed too many times, so the run stopped."
+
+#. Under a step of an answer that ran past its time.
+#: src/chat/answer-steps.tsx
+msgid "This step took too long, so Grasp stopped it."
+msgstr "This step took too long, so Grasp stopped it."
 
 #: src/error-words.ts
 msgid "This step waited too long because too many other workflow steps were running, so it stopped. Try again later."
