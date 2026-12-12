@@ -25,6 +25,7 @@ import {
 import { versionFiles } from "../src/apps.ts";
 import { memberOf } from "../src/auth/identity.ts";
 import { appVersions } from "../src/db/core/schema.ts";
+import { appHost } from "../src/durable-objects.ts";
 import { decideDependency } from "../src/packages/requests.ts";
 import { resolveDependencies } from "../src/packages/resolve.ts";
 import { versionPages } from "../src/pages.ts";
@@ -533,7 +534,7 @@ export const Route = createFileRoute("/")({ component: Desk });
     });
   });
 
-  it("seals a package's stylesheet and the image it points at with its release, as its modules are, and serves both from the release's own to its published frame, the stylesheet imported before the page's CSS", async () => {
+  it("seals a package's stylesheet and the image it points at with its release, as its modules are, and serves both from the release's own to its published frame, the stylesheet imported before the page's CSS, counting neither among its person's requests", async () => {
     const builder = await signedInApi(idp, "builder");
     const { id: app } = await builder.api.apps.create({
       name: "Sealed styles",
@@ -597,12 +598,33 @@ export const Route = createFileRoute("/")({ component: Desk });
         text: await response.text(),
       };
     };
+    const image = new URL(
+      `${svgSha}.svg`,
+      new URL(stylesheet, frame?.page.entry)
+    ).href;
+    const served = {
+      stylesheet: await fetched(stylesheet),
+      image: await fetched(image),
+    };
+    // Asked for again at once, with nothing kept of who asks or where they
+    // stand, and every request the person may make of the App's pages spent.
+    pastModuleChecks();
+    const host = appHost(env, appIdSchema.parse(app));
+    for (let spent = 0; spent <= platformLimits.browserRequestBurst;) {
+      // oxlint-disable-next-line no-await-in-loop -- until none is left
+      spent = (await host.admitRequest(builder.userId)) ? spent + 1 : Infinity;
+    }
+    const again = await Promise.all(
+      [stylesheet, image].map(async (address) => {
+        const { status } = await fetched(address);
+        return status;
+      })
+    );
+
     expect({
       sealed: [...(await sealedAt("css")), ...(await sealedAt("svg"))],
-      stylesheet: await fetched(stylesheet),
-      image: await fetched(
-        new URL(`${svgSha}.svg`, new URL(stylesheet, frame?.page.entry)).href
-      ),
+      ...served,
+      again,
     }).toStrictEqual({
       sealed: ["css", "svg"],
       stylesheet: {
@@ -611,6 +633,7 @@ export const Route = createFileRoute("/")({ component: Desk });
         text: `.styled{background:url("./${svgSha}.svg")}`,
       },
       image: { status: 200, type: "image/svg+xml", text: svg },
+      again: [200, 200],
     });
   });
 

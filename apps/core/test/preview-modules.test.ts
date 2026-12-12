@@ -33,6 +33,7 @@ import { release } from "./apps.ts";
 import { mockIdp } from "./idp.ts";
 import {
   appModulesOf,
+  enteredFrame,
   fromFrame,
   kitFilesStarted,
   kitOf,
@@ -1361,6 +1362,118 @@ describe(
       }
 
       expect([...new Set(statuses)]).toStrictEqual([200]);
+    });
+
+    it("loads a frame's modules all asked at once, before any check of its asker is kept, without counting them among the person's requests", async () => {
+      const builder = await signedInApi(idp, "builder");
+      const { app } = await deskDraft(builder);
+      const frame = await framed(await builder.api.apps.preview.open(app));
+      const own = modulePartsOf(pageModuleOf(frame));
+      // Nothing kept: each ask reads who asks, all at once, as an App's
+      // chunks are asked for as its frame opens.
+      pastModuleChecks();
+      const statuses = await Promise.all(
+        Array.from(
+          { length: 2 * platformLimits.browserRequestBurst },
+          async () => await asked(frame, own)
+        )
+      );
+
+      expect({
+        answers: [...new Set(statuses)],
+        mayAskMore: await appHost(env, appIdSchema.parse(app)).admitRequest(
+          builder.userId
+        ),
+      }).toStrictEqual({ answers: [200], mayAskMore: true });
+    });
+
+    it("loads the modules a frame asks for once it entered on the read of who asks its entry made, counting none", async () => {
+      const builder = await signedInApi(idp, "builder");
+      const { app } = await deskDraft(builder);
+      const own = modulePartsOf(
+        pageModuleOf(await framed(await builder.api.apps.preview.open(app)))
+      );
+      // Past what its first frame's modules kept: only the entry reads who
+      // asks from here.
+      pastModuleChecks();
+      const frame = await enteredFrame(
+        await builder.api.apps.preview.open(app)
+      );
+      // Every request the person may make of the App's pages spent, and a
+      // read of who asks would refuse them now.
+      const host = appHost(env, appIdSchema.parse(app));
+      for (let spent = 0; spent <= platformLimits.browserRequestBurst;) {
+        // oxlint-disable-next-line no-await-in-loop -- until none is left
+        spent = (await host.admitRequest(builder.userId))
+          ? spent + 1
+          : Infinity;
+      }
+      await callAuth("/sign-out", builder.session, {});
+      const response = await fromFrame(
+        `${frame.address}${modulePath(own)}`,
+        frame.cookie
+      );
+      await response.body?.cancel();
+
+      expect(response.status).toBe(200);
+    });
+
+    it("reads who asks for a refused session's modules asked all at once no more often than its requests allow, then reads nothing at all", async () => {
+      const builder = await signedInApi(idp, "builder");
+      const { app } = await deskDraft(builder);
+      const frame = await framed(await builder.api.apps.preview.open(app));
+      const own = modulePartsOf(pageModuleOf(frame));
+      await callAuth("/sign-out", builder.session, {});
+      pastModuleChecks();
+      let files = 0;
+      let batches = 0;
+      const get = env.FILES.get.bind(env.FILES);
+      const batch = env.DB.batch.bind(env.DB);
+      Reflect.set(
+        env.FILES,
+        "get",
+        async (key: string, options?: R2GetOptions) => {
+          files += 1;
+          return await get(key, options);
+        }
+      );
+      Reflect.set(
+        env.DB,
+        "batch",
+        async (statements: D1PreparedStatement[]) => {
+          batches += 1;
+          return await batch(statements);
+        }
+      );
+      try {
+        const atOnce = await Promise.all(
+          Array.from(
+            { length: 2 * platformLimits.browserRequestBurst },
+            async () => await asked(frame, own)
+          )
+        );
+        const readAtOnce = batches;
+        const again = await asked(frame, own);
+
+        expect({
+          files,
+          answers: [...new Set(atOnce)].toSorted((a, b) => a - b),
+          refusedWithinBurst:
+            atOnce.filter((status) => status === 403).length <=
+            platformLimits.browserRequestBurst,
+          again,
+          readAgain: batches - readAtOnce,
+        }).toStrictEqual({
+          files: 0,
+          answers: [403, 429],
+          refusedWithinBurst: true,
+          again: 429,
+          readAgain: 0,
+        });
+      } finally {
+        Reflect.set(env.FILES, "get", get);
+        Reflect.set(env.DB, "batch", batch);
+      }
     });
 
     it("lets a module found gone drop its build's manifest only as often as its person may ask", async () => {
