@@ -480,31 +480,48 @@ const Notices = ({
 }) => {
   const { identity } = Route.useRouteContext();
   const { t } = useLingui();
+  const navigate = useNavigate({ from: "/connectors/" });
   return (
     <>
-      {connectionError === undefined ? null : (
-        <PageBanner
-          cause={`connection-error:${connectionError}:${support.connectionReason ?? ""}`}
-          key={connectionError}
-          variant="destructive"
-        >
+      {/* Closed, the failed flow leaves the address, so the next one shows. */}
+      <PageBanner
+        cause="connection-error"
+        key={connectionError}
+        onClose={() => {
+          void navigate({
+            replace: true,
+            search: (last) => ({
+              ...last,
+              connectionError: undefined,
+              connectionReason: undefined,
+              connectionRelease: undefined,
+              connectionVersion: undefined,
+            }),
+          });
+        }}
+        shows={connectionError !== undefined}
+        variant="destructive"
+      >
+        {connectionError === undefined ? null : (
           <AlertTitle>{connectionErrorMessage(connectionError)}</AlertTitle>
-          {isAdmin(identity.role) ? (
-            <SupportDetails
-              {...supportOf({
-                reason: support.connectionReason,
-                release: support.connectionRelease,
-                version: support.connectionVersion,
-              })}
-            />
-          ) : null}
-        </PageBanner>
-      )}
-      {unlisted ? (
-        <PageBanner cause="connectors-unlisted" variant="warning">
-          <AlertTitle>{t`Some connectors can't be loaded right now. Try again in a few minutes.`}</AlertTitle>
-        </PageBanner>
-      ) : null}
+        )}
+        {connectionError !== undefined && isAdmin(identity.role) ? (
+          <SupportDetails
+            {...supportOf({
+              reason: support.connectionReason,
+              release: support.connectionRelease,
+              version: support.connectionVersion,
+            })}
+          />
+        ) : null}
+      </PageBanner>
+      <PageBanner
+        cause="connectors-unlisted"
+        shows={unlisted}
+        variant="warning"
+      >
+        <AlertTitle>{t`Some connectors can't be loaded right now. Try again in a few minutes.`}</AlertTitle>
+      </PageBanner>
       <RevocationsByHand
         nameOf={(provider) =>
           integrations.find(

@@ -99,18 +99,21 @@ import type { AppRead } from "./use-app-read.ts";
  * again. Nothing while none failed.
  */
 const RefreshFailed = ({
+  part,
   reads,
 }: {
+  /** Which part of the settings it is about, for its banner's cause. */
+  part: string;
   reads: readonly (AppRead<unknown> | undefined)[];
 }) => {
   const { t } = useLingui();
   const failed = reads.flatMap((read) => read?.refresh ?? []);
-  const [first] = failed;
-  if (first === undefined) {
-    return null;
-  }
   return (
-    <PageBanner cause="app-refresh-failed" variant="warning">
+    <PageBanner
+      cause={`app-refresh-failed:${part}`}
+      shows={failed.length > 0}
+      variant="warning"
+    >
       <AlertTitle>{t`Couldn't refresh. This may be out of date.`}</AlertTitle>
       <AlertAction>
         <Button
@@ -135,10 +138,13 @@ const RefreshFailed = ({
  * unless the section notes that once for all its reads (`notedAbove`).
  */
 export const Read = <T,>({
+  part,
   read,
   notedAbove = false,
   children,
 }: {
+  /** Which part of the settings it reads, for its note's cause. */
+  part: string;
   read: AppRead<T> | undefined;
   notedAbove?: boolean;
   children: (data: T) => ReactElement;
@@ -152,7 +158,7 @@ export const Read = <T,>({
   }
   return (
     <>
-      {notedAbove ? null : <RefreshFailed reads={[read]} />}
+      {notedAbove ? null : <RefreshFailed part={part} reads={[read]} />}
       {children(read.data)}
     </>
   );
@@ -379,7 +385,7 @@ const AppInstructions = ({ app }: { app: ViewedApp }) => {
           </WithInfo>
         </CardHeader>
         <CardContent>
-          <Read read={read}>
+          <Read part="instructions" read={read}>
             {(saved) => (
               <InstructionFileEditor
                 description={t`How this App is built and what to keep in mind when changing it.`}
@@ -716,7 +722,7 @@ const General = ({
     isAdmin(identity.role) ? readGeneralAsAdmin : readGeneralAsMember
   );
   return (
-    <Read read={read}>
+    <Read part="general" read={read}>
       {(loaded) => (
         <GeneralForm
           app={app}
@@ -840,8 +846,8 @@ const Connections = ({
   );
   return (
     <div {...stylex.props(styles.sections)}>
-      <RefreshFailed reads={[declared, used, resources]} />
-      <Read notedAbove read={declared}>
+      <RefreshFailed part="connections" reads={[declared, used, resources]} />
+      <Read notedAbove part="connections" read={declared}>
         {({ integrations, catalog }) => (
           <AppIntegrations
             app={app}
@@ -860,7 +866,7 @@ const Connections = ({
             </CardTitle>
           </CardHeader>
           <CardContent>
-            <Read notedAbove read={used}>
+            <Read notedAbove part="connections" read={used}>
               {(integrations) =>
                 integrations.length === 0 ? (
                   <Text size="sm" color="muted">
@@ -885,7 +891,7 @@ const Connections = ({
         </section>
       </Card>
       <AppAccessRequests app={app} />
-      <Read notedAbove read={resources}>
+      <Read notedAbove part="connections" read={resources}>
         {(page) => <ResourceBindings decides={decides} page={page} />}
       </Read>
       <AppWorkflows app={app} />
@@ -908,7 +914,7 @@ const Webhooks = ({
   const read = useAppRead(app.id, readWebhooks);
   return (
     <AppWebhooks app={app.id}>
-      <Read read={read}>
+      <Read part="webhooks" read={read}>
         {(listed) => <WebhookList identity={identity} webhooks={listed} />}
       </Read>
     </AppWebhooks>

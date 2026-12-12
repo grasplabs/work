@@ -502,6 +502,9 @@ const Beside = ({
   );
 };
 
+/** Why a part of what waits couldn't be read: each has its own banner, closed on its own. */
+const notLoadedStates = ["offline", "missing", "refused"] as const;
+
 /** The page's own column: what waits under the top room. */
 const PageColumn = ({ children }: { children: ReactNode }) => (
   <div {...stylex.props(inboxStyles.column)}>{children}</div>
@@ -515,6 +518,7 @@ const PageColumn = ({ children }: { children: ReactNode }) => (
 const ListColumn = ({
   list,
   failed,
+  notLoaded,
   selected,
   onOpen,
   onChoose,
@@ -523,12 +527,15 @@ const ListColumn = ({
 }: {
   list: readonly InboxItem[];
   failed: readonly string[];
+  /** The parts that couldn't be read, whose banners say why by what kept them. */
+  notLoaded: readonly Loaded<unknown>[];
   selected: InboxItem | undefined;
   onOpen: (id: string, focus: boolean) => void;
   onChoose: () => void;
   foot: ReactNode;
   tail: ReactNode;
 }) => {
+  const { i18n } = useLingui();
   if (list.length === 0) {
     return (
       <PageColumn>
@@ -541,15 +548,27 @@ const ListColumn = ({
   return (
     <PageColumn>
       <div {...stylex.props(inboxStyles.list)}>
-        {failed.map((text) => (
-          <PageBanner
-            cause={`inbox-not-loaded:${text}`}
-            key={text}
-            variant="warning"
-          >
-            <AlertDescription>{text}</AlertDescription>
-          </PageBanner>
-        ))}
+        {notLoadedStates.map((state) => {
+          const texts = [
+            ...new Set(
+              notLoaded.flatMap((part) =>
+                part.state === state ? (notLoadedText(part, i18n) ?? []) : []
+              )
+            ),
+          ];
+          return (
+            <PageBanner
+              cause={`inbox-not-loaded:${state}`}
+              key={state}
+              shows={texts.length > 0}
+              variant="warning"
+            >
+              {texts.map((text) => (
+                <AlertDescription key={text}>{text}</AlertDescription>
+              ))}
+            </PageBanner>
+          );
+        })}
         {foot}
         <ItemList
           list={list}
@@ -756,6 +775,7 @@ const ToDo = ({
       <ListColumn
         failed={failed}
         foot={foot}
+        notLoaded={notLoaded}
         list={list}
         onChoose={forget}
         onOpen={open}

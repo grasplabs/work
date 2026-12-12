@@ -3,7 +3,8 @@ import { useSyncExternalStore } from "react";
 // The page banners this person closed (page-banner.tsx), by their cause:
 // kept in this browser (local storage), as the chat's layout is
 // (chat-layout.ts), so a closed banner stays closed across pages and
-// reloads, and a banner with a new cause shows.
+// reloads while its cause lasts. Once a page sees the cause gone, the mark
+// goes too, so the cause's next occurrence shows again.
 
 const storageKey = "grasp.banners.closed";
 
@@ -30,6 +31,18 @@ const current = (): ReadonlySet<string> => {
 
 const listeners = new Set<() => void>();
 
+const keep = (next: ReadonlySet<string>): void => {
+  closed = next;
+  try {
+    localStorage.setItem(storageKey, JSON.stringify([...next]));
+  } catch {
+    // See `read`: it lasts until the page reloads.
+  }
+  for (const listener of listeners) {
+    listener();
+  }
+};
+
 const subscribe = (listener: () => void): (() => void) => {
   listeners.add(listener);
   return () => {
@@ -39,14 +52,13 @@ const subscribe = (listener: () => void): (() => void) => {
 
 /** Keeps the banner of `cause` closed for this person, in this browser. */
 export const closeBanner = (cause: string): void => {
-  closed = new Set([...current(), cause]);
-  try {
-    localStorage.setItem(storageKey, JSON.stringify([...closed]));
-  } catch {
-    // See `read`: it stays closed until the page reloads.
-  }
-  for (const listener of listeners) {
-    listener();
+  keep(new Set([...current(), cause]));
+};
+
+/** Forgets that the banner of `cause` was closed: its cause is gone, so its next occurrence shows. */
+export const forgetClosedBanner = (cause: string): void => {
+  if (current().has(cause)) {
+    keep(new Set([...current()].filter((each) => each !== cause)));
   }
 };
 

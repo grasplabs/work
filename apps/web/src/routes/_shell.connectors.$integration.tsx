@@ -83,32 +83,25 @@ const Notices = ({
   const { t } = useLingui();
   const whyNoConnectOf = useWhyNoConnect();
   const app = integration.name;
-  const notices: string[] = [];
-  if (catalog.state === "ready") {
-    const why = whyNoConnectOf(integration, identity);
-    if (why !== undefined) {
-      notices.push(why);
-    }
-    if (!integration.listed) {
-      notices.push(
-        t`The catalog doesn't list ${app}, so its tools can't be shown.`
-      );
-    }
-  } else {
-    notices.push(
-      t`The catalog of connectors couldn't be read, so this page shows only what your accounts say about it.`
-    );
-  }
+  const read = catalog.state === "ready";
+  const why = read ? whyNoConnectOf(integration, identity) : undefined;
   return (
     <>
-      {notices.map((notice) => (
-        <PageBanner
-          cause={`connector-notice:${integration.id}:${notice}`}
-          key={notice}
-        >
-          <AlertTitle>{notice}</AlertTitle>
-        </PageBanner>
-      ))}
+      <PageBanner
+        cause={`connector-no-connect:${integration.id}`}
+        shows={why !== undefined}
+      >
+        <AlertTitle>{why}</AlertTitle>
+      </PageBanner>
+      <PageBanner
+        cause={`connector-unlisted:${integration.id}`}
+        shows={read && !integration.listed}
+      >
+        <AlertTitle>{t`The catalog doesn't list ${app}, so its tools can't be shown.`}</AlertTitle>
+      </PageBanner>
+      <PageBanner cause="connectors-catalog-unread" shows={!read}>
+        <AlertTitle>{t`The catalog of connectors couldn't be read, so this page shows only what your accounts say about it.`}</AlertTitle>
+      </PageBanner>
       {tools === undefined ? null : (
         <PartNotLoaded page={tools} what={t`${app}'s tools`} />
       )}
