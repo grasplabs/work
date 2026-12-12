@@ -100,9 +100,12 @@ const jumpTo = (index: number) => {
 const QualityReview = ({ interview, refresh }: DetailProps) => {
   const { review, reviewStatus, findings } = interview;
   const [error, setError] = useState<string | null>(null);
+  const [retrying, setRetrying] = useState(false);
   const retry = async () => {
+    setRetrying(true);
     setError(null);
     const result = await requestLab({ action: "review", id: interview.id });
+    setRetrying(false);
     if (result.type === "error") {
       setError(result.message);
       return;
@@ -112,9 +115,17 @@ const QualityReview = ({ interview, refresh }: DetailProps) => {
   return (
     <PagePart
       title="Quality review"
+      description={
+        interview.grader === null ? undefined : `Graded by ${interview.grader}`
+      }
       action={
         reviewStatus === "failed" || reviewStatus === "unavailable" ? (
-          <Button variant="outline" size="sm" onClick={retry}>
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={retry}
+            disabled={retrying}
+          >
             Run review again
           </Button>
         ) : null
@@ -169,8 +180,11 @@ const QualityReview = ({ interview, refresh }: DetailProps) => {
 };
 
 const Notes = ({ notes }: { notes: LabDetail["notes"] }) =>
-  notes.map((note) => (
-    <div key={`${note.author}-${note.at}`} {...stylex.props(styles.note)}>
+  notes.map((note, position) => (
+    <div
+      key={`${note.author}-${note.at}-${position}`}
+      {...stylex.props(styles.note)}
+    >
       <Text
         size="xs"
         color="muted"
@@ -415,6 +429,18 @@ export const InterviewDetail = ({ interview, refresh }: DetailProps) => {
           <Transcript interview={interview} refresh={refresh} />
         </>
       )}
+      {interview.access.length > 0 ? (
+        <PagePart
+          title="Recent staff access"
+          description="Latest 10 actions in the past 30 days."
+        >
+          {interview.access.map(({ at, staff, action }, position) => (
+            <PartNote
+              key={`${at}-${staff}-${action}-${position}`}
+            >{`${formatTime(new Date(at))} UTC · ${staff} · ${action}`}</PartNote>
+          ))}
+        </PagePart>
+      ) : null}
     </AdminPage>
   );
 };

@@ -333,7 +333,7 @@ describe("lines said at the speech endpoint", { timeout: 60_000 }, () => {
 
     const asked = await askedFor(text);
     // No tone leads a line: a tag changed his delivery line by line. A
-    // Dutch one is led by its accent alone (spoken-lines.ts), never said.
+    // Dutch one is led by its accent alone (shared/interview-speech.ts), never said.
     expect(asked.map(({ input }) => input)).toStrictEqual([
       text,
       `[Netherlands Dutch accent] ${text}`,

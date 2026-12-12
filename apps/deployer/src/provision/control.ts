@@ -4,7 +4,7 @@
  * from its Setup (src/hosting/placement.ts), in its stage's one shared
  * destination. No account is adopted or created for a client.
  */
-import type { Staff } from "@grasp-os/shared/deployer/access-token";
+import type { Staff } from "@grasp-os/shared/access-token";
 import { clientDomain } from "@grasp-os/shared/deployer/client-domain";
 import { clientIdProblem } from "@grasp-os/shared/deployer/client-id";
 import type { ProvisionInput } from "@grasp-os/shared/deployer/organizations";

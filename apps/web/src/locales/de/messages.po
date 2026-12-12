@@ -6191,6 +6191,11 @@ msgstr "Wird gelöscht"
 msgid "Deleting this would also delete more than {linkedMax} linked records. Delete some of those first."
 msgstr "Wenn Sie das löschen, würden auch mehr als {linkedMax} verknüpfte Einträge gelöscht. Löschen Sie zuerst einige davon."
 
+#: src/interview/closed.tsx
+#: src/interview/research.tsx
+msgid "Deleting your interview withdraws consent and immediately erases the lab’s copy of your interview and feedback. This can’t be undone."
+msgstr "Wenn du dein Interview löschst, widerrufst du deine Einwilligung und das Labor löscht sofort seine Kopie deines Interviews und deines Feedbacks. Das lässt sich nicht rückgängig machen."
+
 #: src/frame/ui-words.tsx
 msgctxt "a tool's state"
 msgid "Denied"
@@ -6950,6 +6955,10 @@ msgstr "Ein Workflow wird bearbeitet"
 msgid "Effort"
 msgstr "Aufwand"
 
+#: src/interview/research.tsx
+msgid "ElevenLabs processes your voice or text. Mistral reviews the transcript. The lab saves no audio. Providers may keep separate copies for up to 30 days after processing."
+msgstr "ElevenLabs verarbeitet deine Stimme oder deinen Text. Mistral prüft das Transkript. Das Labor speichert kein Audio. Die Anbieter können eigene Kopien nach der Verarbeitung bis zu 30 Tage aufbewahren."
+
 #: src/brain/interview-links.tsx
 #: src/chat/draft-card.tsx
 #: src/routes/_shell.settings.profile.tsx
@@ -7654,10 +7663,6 @@ msgstr "Den Audit-Trail exportiert"
 #: src/apps/app-export.tsx
 msgid "Exporting"
 msgstr "Wird exportiert"
-
-#: src/interview/research.tsx
-msgid "External providers process your voice or text during the interview. Grasp uses external AI providers to review the interview. The lab keeps no audio."
-msgstr "Externe Anbieter verarbeiten während des Interviews deine Sprache oder deinen Text. Grasp nutzt externe KI-Anbieter, um das Interview auszuwerten. Das Forschungslabor speichert keine Tonaufnahmen."
 
 #: src/agents/setup/words.ts
 msgid "Extra high"
@@ -18131,8 +18136,8 @@ msgid "Taking long? Try again"
 msgstr "Dauert es lange? Erneut versuchen"
 
 #: src/interview/research.tsx
-msgid "Taking part is optional. Grasp researchers can read the transcript, facts and feedback you submit. Nothing goes to your employer or the Brain."
-msgstr "Die Teilnahme ist freiwillig. Das Forschungsteam von Grasp kann dein eingereichtes Transkript, deine Angaben und dein Feedback lesen. Nichts davon geht an deinen Arbeitgeber oder das Gehirn."
+msgid "Taking part is optional. Grasp researchers can read your transcript, facts and feedback as you go. Nothing goes to your employer or the Brain."
+msgstr "Die Teilnahme ist freiwillig. Das Forschungsteam von Grasp kann dein Transkript, die Fakten und dein Feedback während des Interviews lesen. Nichts davon geht an deinen Arbeitgeber oder das Brain."
 
 #: src/routes/_shell.connect-microsoft.tsx
 msgid "Taking you to the Microsoft sign-in…"
@@ -20233,9 +20238,6 @@ msgid "This link isn’t one Grasp sent. Write to Grasp in the chat app for a ne
 msgstr "Diesen Link hat Grasp nicht gesendet. Schreiben Sie Grasp in der Chat-App, um einen neuen zu erhalten."
 
 #: src/interview/api.ts
-msgid "This link may be invalid, expired or already opened in another browser. Try the original link in the browser you first used."
-msgstr "Dieser Link ist möglicherweise ungültig, abgelaufen oder bereits in einem anderen Browser geöffnet worden. Versuche es mit dem ursprünglichen Link in dem Browser, den du zuerst verwendet hast. Wenn du keinen Zugriff mehr hast, kannst du deine Einwilligung über info@joingrasp.com widerrufen."
-
 #: src/interview/lab.tsx
 msgid "This link may be invalid, expired or already opened in another browser. Try the original link in the browser you first used. To withdraw without access, contact info@joingrasp.com."
 msgstr "Dieser Link ist möglicherweise ungültig, abgelaufen oder bereits in einem anderen Browser geöffnet worden. Versuche es mit dem ursprünglichen Link in dem Browser, den du zuerst verwendet hast. Wenn du keinen Zugriff mehr hast, kannst du deine Einwilligung über info@joingrasp.com widerrufen."
@@ -23003,11 +23005,6 @@ msgstr "Stattdessen zurückziehen"
 msgid "Withdraw invitation"
 msgstr "Einladung zurückziehen"
 
-#: src/interview/closed.tsx
-#: src/interview/research.tsx
-msgid "Withdrawing or deleting your interview immediately erases your interview and feedback. Neither action can be undone."
-msgstr "Wenn du deine Teilnahme widerrufst oder dein Interview löschst, werden das Interview und dein Feedback sofort gelöscht. Beides lässt sich nicht rückgängig machen."
-
 #: src/activity/audit-words.ts
 msgid "Withdrew a held write to an App, as something its chat read was erased"
 msgstr "Eine zurückgehaltene Änderung in einer App zurückgezogen, weil etwas gelöscht wurde, das ihr Chat gelesen hat"
@@ -23830,6 +23827,10 @@ msgstr "Die Dateien Ihres Exports"
 msgid "Your instructions"
 msgstr "Ihre Anweisungen"
 
+#: src/interview/page.tsx
+msgid "Your interview has been deleted from the lab."
+msgstr "Dein Interview wurde aus dem Labor gelöscht."
+
 #: src/error-words.ts
 msgid "Your interview is already open in another window. Close it there, then try again."
 msgstr "Ihr Interview ist schon in einem anderen Fenster geöffnet. Schließen Sie es dort und versuchen Sie es dann noch einmal."
@@ -23855,8 +23856,8 @@ msgid "Your last conversation is still closing. Try again in a minute."
 msgstr "Ihr letztes Gespräch wird noch beendet. Versuchen Sie es in einer Minute noch einmal."
 
 #: src/interview/closed.tsx
-msgid "Your link expires and your research data is erased on {date}."
-msgstr "Am {date} läuft dein Link ab und deine Forschungsdaten werden gelöscht."
+msgid "Your link expires and the lab deletes your interview on {date}."
+msgstr "Am {date} läuft dein Link ab und das Labor löscht dein Interview."
 
 #: src/interview/transcript-looks.tsx
 msgid "Your message"

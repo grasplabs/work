@@ -152,7 +152,7 @@ const useClosingNote = (readOnly: boolean): string => {
   const research = useResearch();
   if (research !== null) {
     const date = formatDateTime(research.expiresAt);
-    return t`Your link expires and your research data is erased on ${date}.`;
+    return t`Your link expires and the lab deletes your interview on ${date}.`;
   }
   return readOnly
     ? t`What you approved is saved. The 7 days to add something or delete it have passed.`
@@ -321,7 +321,7 @@ export const DeleteInterview = ({
             <AlertDialogDescription>
               {research === null
                 ? t`Everything you told me is removed for good and cannot be brought back. Is only something wrong? Then put it right with “Add it” instead.`
-                : t`Withdrawing or deleting your interview immediately erases your interview and feedback. Neither action can be undone.`}
+                : t`Deleting your interview withdraws consent and immediately erases the lab’s copy of your interview and feedback. This can’t be undone.`}
             </AlertDialogDescription>
             {research !== null || onWithdraw === undefined ? null : (
               <AlertDialogDescription>
@@ -331,7 +331,7 @@ export const DeleteInterview = ({
           </AlertDialogHeader>
           <AlertDialogFooter>
             <AlertDialogCancel>{t`Keep my interview`}</AlertDialogCancel>
-            {onWithdraw === undefined ? null : (
+            {research !== null || onWithdraw === undefined ? null : (
               <AlertDialogAction onClick={onWithdraw} variant="outline">
                 {t`Withdraw instead`}
               </AlertDialogAction>

@@ -52,6 +52,7 @@ export interface EarOptions {
 
 /** What an ear hears, in the order it hears it: for each stretch `stretch-start`, `partial`s, `stretch-end`, then `final` or `unheard`. */
 export type EarEvent =
+  | { type: "speaking" }
   /** Someone speaks. `live`: its words come as they speak. */
   | { type: "stretch-start"; stretch: number; at: number; live: boolean }
   /** What is heard so far of the stretch, all of it: it takes the place of the last. */
@@ -353,6 +354,24 @@ export const openEar = async (options: EarOptions): Promise<Ear | null> => {
 
   const wary = (): boolean => options.wary?.() === true;
 
+  const detectSpeech = (
+    at: typeof stretch,
+    speaks: boolean,
+    now: number
+  ): void => {
+    // A voice dips between syllables: three loud moments close together are enough.
+    at.loud = speaks ? at.loud + 1 : Math.max(0, at.loud - 0.5);
+    if (at.loud >= 3 && at.spokeAt === 0) {
+      at.spokeAt = now;
+    }
+    const steady = looked(at, { speaks, wary: !at.talking && wary(), now });
+    if (steady && !at.talking) {
+      begin(now);
+    } else if (localOnly && at.talking && speaks) {
+      tell({ type: "speaking" });
+    }
+  };
+
   /** One look at the microphone. */
   const tick = (speaks: boolean): void => {
     if (closed || deaf) {
@@ -364,15 +383,7 @@ export const openEar = async (options: EarOptions): Promise<Ear | null> => {
       restart();
     }
     const at = stretch;
-    // A voice dips between syllables: three loud moments close together are enough.
-    at.loud = speaks ? at.loud + 1 : Math.max(0, at.loud - 0.5);
-    if (at.loud >= 3 && at.spokeAt === 0) {
-      at.spokeAt = now;
-    }
-    const steady = looked(at, { speaks, wary: !at.talking && wary(), now });
-    if (steady && !at.talking) {
-      begin(now);
-    }
+    detectSpeech(at, speaks, now);
     const pause = options.pause?.() ?? pauseMs;
     const fellQuiet =
       now - at.lastLoud > pause && now - at.spokeAt > stretchLeastMs;

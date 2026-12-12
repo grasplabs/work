@@ -105,7 +105,7 @@
     "./dependencies": "./src/dependencies.ts",
     "./module-addresses": "./src/module-addresses.ts",
     "./deployer": "./src/deployer/deployer.ts",
-    "./deployer/access-token": "./src/deployer/access-token.ts",
+    "./access-token": "./src/access-token.ts",
     "./deployer/client-domain": "./src/deployer/client-domain.ts",
     "./deployer/core-address": "./src/deployer/core-address.ts",
     "./deployer/failure-code": "./src/deployer/failure-code.ts",

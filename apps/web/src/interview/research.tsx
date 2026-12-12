@@ -34,13 +34,13 @@ export const ResearchConsent = ({
     <Page wide>
       <Words
         title={t`Help Grasp improve its AI interviewer`}
-        line={t`Taking part is optional. Grasp researchers can read the transcript, facts and feedback you submit. Nothing goes to your employer or the Brain.`}
+        line={t`Taking part is optional. Grasp researchers can read your transcript, facts and feedback as you go. Nothing goes to your employer or the Brain.`}
       />
       <Text>
         <Trans>
-          External providers process your voice or text during the interview.
-          Grasp uses external AI providers to review the interview. The lab
-          keeps no audio.
+          ElevenLabs processes your voice or text. Mistral reviews the
+          transcript. The lab saves no audio. Providers may keep separate copies
+          for up to 30 days after processing.
         </Trans>
       </Text>
       <Text>
@@ -52,8 +52,8 @@ export const ResearchConsent = ({
       </Text>
       <Text>
         <Trans>
-          Withdrawing or deleting your interview immediately erases your
-          interview and feedback. Neither action can be undone.
+          Deleting your interview withdraws consent and immediately erases the
+          lab’s copy of your interview and feedback. This can’t be undone.
         </Trans>
       </Text>
       <Text>

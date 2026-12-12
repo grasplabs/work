@@ -1,10 +1,12 @@
+import { staffOfToken } from "@grasp-os/shared/access-token";
+import type { AccessApplication } from "@grasp-os/shared/access-token";
 /**
  * The deployer's interface (`@grasp-os/shared/deployer`): the one way in
  * to the deploy pipeline, as the `Deployer` entrypoint the admin alone
  * binds (apps/admin/wrangler.jsonc, `DEPLOYER`). This Worker has no
  * route and no workers.dev address, so nothing else reaches it. Each read
  * and act verifies the staff member's forwarded Access token here, where
- * it happens (`staffOfToken`, @grasp-os/shared/deployer/access-token): a
+ * it happens (`staffOfToken`, @grasp-os/shared/access-token): a
  * read takes a token of the admin's pages, or of its MCP for the grid
  * alone, an act only one of its pages, so an outside MCP client's sign-in
  * reads what the MCP shows and never acts. It
@@ -29,8 +31,6 @@ import type {
   ReadQuery,
   ReadRefused,
 } from "@grasp-os/shared/deployer";
-import { staffOfToken } from "@grasp-os/shared/deployer/access-token";
-import type { AccessApplication } from "@grasp-os/shared/deployer/access-token";
 import type { Channel } from "@grasp-os/shared/deployer/channel-ids";
 import { clientIdSchema } from "@grasp-os/shared/deployer/client-id";
 import { ifStored } from "@grasp-os/shared/deployer/secrets-store";

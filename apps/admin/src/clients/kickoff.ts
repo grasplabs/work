@@ -15,6 +15,7 @@
  * questions it left, never what was said.
  */
 import "@tanstack/react-start/server-only";
+import type { Staff } from "@grasp-os/shared/access-token";
 import {
   adminKickoffAskSchema,
   adminKickoffPath,
@@ -27,7 +28,6 @@ import type {
 } from "@grasp-os/shared/admin-kickoff";
 import { hkdfHmacKey } from "@grasp-os/shared/client-secrets";
 import { deadline, whenAborted } from "@grasp-os/shared/deadline";
-import type { Staff } from "@grasp-os/shared/deployer/access-token";
 import { toHex } from "@grasp-os/shared/encoding";
 import { log } from "@grasp-os/shared/log";
 import {

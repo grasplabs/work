@@ -1,9 +1,10 @@
+import { staffOfToken } from "@grasp-os/shared/access-token";
 import {
   policy,
   interviewDirectives,
 } from "@grasp-os/shared/content-security-policy";
-import { staffOfToken } from "@grasp-os/shared/deployer/access-token";
 import { randomToken, sha256Hex } from "@grasp-os/shared/encoding";
+import { strictTransportSecurity } from "@grasp-os/shared/http";
 import {
   labCommandSchema,
   labRetentionDays,
@@ -15,7 +16,7 @@ import { speechPath, speechRequestMaxBytes } from "@grasp-os/shared/voice";
 import { WorkerEntrypoint } from "cloudflare:workers";
 import { z } from "zod";
 
-import { originOf } from "./settings.ts";
+import { originOf, labLocation } from "./settings.ts";
 import type { Settings } from "./settings.ts";
 import type { InterviewLab } from "./store.ts";
 
@@ -147,15 +148,19 @@ export default {
     const url = new URL(request.url);
     const reply = await serve(request, env, url).catch((error: unknown) => {
       const code = interviewErrors.codeOf(error);
-      return code ? refusal(403, code) : refusal(503, "interview.voice_busy");
+      return code ? refusal(403, code) : refusal(503, "internal.unexpected");
     });
     const answer = new Response(reply.body, reply);
     const { headers } = answer;
     headers.set("cache-control", "private, no-store");
     headers.set(
       "content-security-policy",
-      policy(interviewDirectives(url.origin, []))
+      policy(interviewDirectives(url.origin, labLocation))
     );
+    headers.set("cross-origin-opener-policy", "same-origin");
+    if (url.protocol === "https:") {
+      headers.set("strict-transport-security", strictTransportSecurity);
+    }
     headers.set("referrer-policy", "no-referrer");
     headers.set("x-content-type-options", "nosniff");
     headers.set("x-robots-tag", "noindex, nofollow");

@@ -1,10 +1,6 @@
 import { randomToken } from "@grasp-os/shared/encoding";
-import { labNotice } from "@grasp-os/shared/interview-lab";
-import type {
-  LabCommand,
-  LabInvite,
-  LabService,
-} from "@grasp-os/shared/interview-lab";
+import { labNotice, isLabService } from "@grasp-os/shared/interview-lab";
+import type { LabCommand, LabInvite } from "@grasp-os/shared/interview-lab";
 import type { InterviewSave } from "@grasp-os/shared/interview-links";
 import { reset, runDurableObjectAlarm } from "cloudflare:test";
 import { env, exports } from "cloudflare:workers";
@@ -39,11 +35,6 @@ const save: InterviewSave = {
   },
 };
 
-const isLabService = (binding: unknown): binding is LabService =>
-  typeof binding === "object" &&
-  binding !== null &&
-  typeof Reflect.get(binding, "manage") === "function";
-
 const manage = async (command: LabCommand) => {
   const admin: unknown = Reflect.get(env, "INTERVIEW_LAB");
   if (!isLabService(admin)) {
@@ -74,7 +65,7 @@ interface Browser {
 
 const post = async (
   { id, cookie }: Browser,
-  endpoint: "session" | "interview",
+  endpoint: "session" | "interview" | "speech",
   body: unknown,
   requestOrigin: string | null = origin
 ) => {
@@ -117,6 +108,17 @@ const claim = async () => {
 
 describe("Interview lab sessions", () => {
   beforeEach(reset);
+
+  it("isolates the participant window and permits only the research workspace for conversation", async () => {
+    const page = await exports.default.fetch(`${origin}/`);
+    await page.body?.cancel();
+    expect(page.headers.get("cross-origin-opener-policy")).toBe("same-origin");
+    expect(page.headers.get("strict-transport-security")).toContain("max-age=");
+    const policy = page.headers.get("content-security-policy");
+    expect(policy).toContain("wss://api.eu.residency.elevenlabs.io");
+    expect(policy).toContain("wss://livekit.rtc.eu.residency.elevenlabs.io");
+    expect(policy).not.toContain("wss://api.elevenlabs.io");
+  });
 
   it("sets a protected browser cookie without claiming the invitation on a link preview", async () => {
     const { id, token } = await create();
@@ -345,6 +347,42 @@ describe("Interview lab sessions", () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+
+  it("speaks the guide and opens a typed conversation through the Worker's regional fetch", async () => {
+    const browser = await claim();
+    const line = { interview: {}, language: "en", text: "Hi", stream: true };
+    await refused(
+      await post(browser, "speech", line),
+      "interview.not_participating"
+    );
+    await success(
+      await post(browser, "interview", {
+        action: "participate",
+        input: labNotice,
+      })
+    );
+    const speech = await post(browser, "speech", line);
+    expect(speech.status).toBe(200);
+    await expect(speech.text()).resolves.toContain("SUQz");
+    const joined = await post(browser, "interview", {
+      action: "openVoice",
+      input: {
+        event: "start",
+        locale: "en",
+        facts: [],
+        phase: "open",
+        minutes: 0,
+        adding: false,
+        before: [],
+        textOnly: true,
+      },
+    });
+    await expect(success(joined)).resolves.toMatchObject({
+      location: "eu-residency",
+      signedUrl:
+        "wss://api.eu.residency.elevenlabs.io/v1/convai/conversation?agent_id=agent_test&conversation_signature=signed",
+    });
   });
 
   it("keeps staff notes and credentials private", async () => {

@@ -11,7 +11,7 @@
  * operation as that runner and releases the client when it's done,
  * whether it worked or not.
  */
-import type { Staff } from "@grasp-os/shared/deployer/access-token";
+import type { Staff } from "@grasp-os/shared/access-token";
 import { coreConfigShape } from "@grasp-os/shared/deployment-config";
 import { log } from "@grasp-os/shared/log";
 import type { WorkflowDefinition } from "@grasp-os/workerflow/contracts";

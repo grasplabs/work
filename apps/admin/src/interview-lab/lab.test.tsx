@@ -38,6 +38,8 @@ const interview: LabDetail = {
   ...row,
   agent: "test",
   build: "build",
+  grader: "mistral-large-4-0",
+  access: [],
   consentAt: 120,
   feedback: "It felt repetitive.",
   notes: [],
@@ -72,7 +74,8 @@ const interview: LabDetail = {
 };
 
 const click = async (name: string) => {
-  const scope = document.querySelector('[role="dialog"]') ?? document;
+  const scope =
+    document.querySelector('[role="dialog"], [role="alertdialog"]') ?? document;
   const button = [...scope.querySelectorAll("button")].find(
     (element) =>
       (element.getAttribute("aria-label") ?? element.textContent.trim()) ===

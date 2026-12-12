@@ -1,6 +1,3 @@
-export { alignedWordsOf } from "@grasp-os/shared/interview-speech";
-export type { Alignment } from "@grasp-os/shared/interview-speech";
-
 // The voice models the model gateway offers (models.ts) for Grasp's own
 // speech and listening (@grasp-os/shared/platform-ai), beside the text
 // models of pi's catalog: our own small catalog, as pi's has no voice

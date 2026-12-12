@@ -320,15 +320,19 @@ const Over = () => {
 
 /** They deleted it; or, while what the Brain kept of it is still being removed, they are told that instead. */
 const Deleted = ({ removing }: { removing: boolean }) => {
+  const research = useResearch();
   const { t } = useLingui();
+  const confirmation = removing
+    ? t`Deleted. What the Brain kept of it is being removed.`
+    : t`Deleted. Nothing you said is kept.`;
   return (
     <Page>
       <Words
         live
         title={
-          removing
-            ? t`Deleted. What the Brain kept of it is being removed.`
-            : t`Deleted. Nothing you said is kept.`
+          research === null
+            ? confirmation
+            : t`Your interview has been deleted from the lab.`
         }
       />
     </Page>

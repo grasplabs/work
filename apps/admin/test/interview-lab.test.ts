@@ -1,6 +1,8 @@
+import { isLabService } from "@grasp-os/shared/interview-lab";
+import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vite-plus/test";
 
-import { mockAccess } from "../../deployer/test/access.ts";
+import { accessJwt, mockAccess } from "../../deployer/test/access.ts";
 import { manageInterview } from "../src/interview-lab/manage.ts";
 import { callServerFn } from "./pages.ts";
 
@@ -9,6 +11,24 @@ mockAccess();
 // A link grants access to the participant. Only staff can issue it, and
 // neither the list nor a later read may disclose it to another caller.
 describe("Interview Lab", () => {
+  it("checks the staff pages audience again at the lab binding", async () => {
+    const service: unknown = env.INTERVIEW_LAB;
+    if (!isLabService(service)) {
+      throw new Error("Missing lab binding");
+    }
+    const email = "staff@grasp.test";
+    const list = { action: "list" } as const;
+    await expect(service.manage("", list)).resolves.toMatchObject({
+      type: "error",
+    });
+    await expect(
+      service.manage(await accessJwt(email, { application: "mcp" }), list)
+    ).resolves.toMatchObject({ type: "error" });
+    await expect(
+      service.manage(await accessJwt(email), list)
+    ).resolves.toMatchObject({ type: "list" });
+  });
+
   it("issues a personal link once and keeps the interview behind staff Access", async () => {
     const created = await callServerFn(manageInterview, {
       action: "create",

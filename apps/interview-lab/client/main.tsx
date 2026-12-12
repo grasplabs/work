@@ -15,15 +15,17 @@ import type { ResearchInvite } from "../../web/src/interview/research.tsx";
 const id = new URLSearchParams(location.search).get("i") ?? "";
 const token = location.hash.slice(1);
 
-const post = async <T,>(path: string, data: unknown): Promise<T> => {
+const post = async <T,>(
+  path: string,
+  data: unknown,
+  persist = false
+): Promise<T> => {
   const body = JSON.stringify(data);
   const response = await fetch(path, {
     method: "POST",
     headers: { "content-type": "application/json", "x-interview-id": id },
     body,
-    keepalive:
-      document.visibilityState === "hidden" &&
-      new Blob([body]).size < 64 * 1024,
+    keepalive: persist && new Blob([body]).size < 64 * 1024,
     signal: AbortSignal.timeout(30_000),
   });
   const result: unknown = await response.json();
@@ -40,7 +42,13 @@ const post = async <T,>(path: string, data: unknown): Promise<T> => {
 };
 
 const call = async <T,>(action: keyof InterviewApi, input?: unknown) =>
-  await post<T>("/api/interview", { action, input });
+  // pagehide can precede visibilitychange. Keep final saves and voice
+  // releases eligible to finish even while the document is still visible.
+  await post<T>(
+    "/api/interview",
+    { action, input },
+    action === "closeVoice" || action === "save"
+  );
 const api: InterviewApi = {
   open: async () => await call("open"),
   save: async (input) => await call("save", input),

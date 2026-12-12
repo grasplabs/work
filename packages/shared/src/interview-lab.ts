@@ -6,7 +6,7 @@ import { interviewKindSchema, interviewLocaleSchema } from "./onboarding.ts";
 
 // The lab's staff interface. Only the private service binding accepts these
 // commands. A participant never sees a staff id, note or review.
-export const labNotice = 2;
+export const labNotice = 3;
 // Compare changes across one annual cycle. Invites without consent lapse
 // sooner. Neither opening a link nor editing a transcript renews a deadline.
 export const labRetentionDays = 365;
@@ -53,6 +53,8 @@ export interface LabRow extends LabInvite {
   review: InterviewReview | null;
 }
 export interface LabDetail extends LabRow {
+  grader: string | null;
+  access: { at: number; staff: string; action: string }[];
   build: string;
   agent: string;
   consentAt: number | null;
@@ -74,3 +76,8 @@ export type LabResult =
 export interface LabService {
   manage: (accessToken: string, command: LabCommand) => Promise<LabResult>;
 }
+
+export const isLabService = (service: unknown): service is LabService =>
+  typeof service === "object" &&
+  service !== null &&
+  typeof Reflect.get(service, "manage") === "function";

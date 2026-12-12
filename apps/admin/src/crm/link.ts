@@ -8,7 +8,7 @@
  * something.
  */
 import "@tanstack/react-start/server-only";
-import type { Staff } from "@grasp-os/shared/deployer/access-token";
+import type { Staff } from "@grasp-os/shared/access-token";
 import { z } from "zod";
 
 import { setOrgLink } from "../admin/org-links.ts";

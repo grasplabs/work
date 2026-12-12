@@ -46,6 +46,8 @@ import { useInterviewWords } from "./words.ts";
 
 /** From this wide the transcript has room beside the stage. */
 export const besideQuery = "(min-width: 80rem)";
+const compact = "@container interview (max-height: 40rem)";
+const short = "@container interview (max-height: 32rem)";
 const beside = `@media ${besideQuery}`;
 
 // Each word comes out of a soft blur as it fades in, slower than it takes him to say the next,
@@ -67,8 +69,23 @@ const stream = stylex.create({
 });
 
 const styles = stylex.create({
+  // Keep the question above the editor when a phone is sideways or its
+  // keyboard takes half the screen. The orb remains the pause button.
+  typed: {
+    flexDirection: { default: "column", [short]: "row" },
+    justifyContent: "center",
+    gap: { default: space["5"], [compact]: space["2"] },
+  },
+  typedOrb: {
+    zoom: { default: 1, [compact]: 0.55, [short]: 0.45 },
+    flexShrink: 0,
+  },
   // Typed: what he says around his question, then the question, one under the other.
-  asked: { display: "flex", flexDirection: "column", gap: space["3"] },
+  asked: {
+    display: "flex",
+    flexDirection: "column",
+    gap: { default: space["3"], [short]: space["1"] },
+  },
   // The stage takes the window; the transcript, when open, a column at its end.
   room: {
     display: "grid",
@@ -78,7 +95,14 @@ const styles = stylex.create({
     boxSizing: "border-box",
     width: "100%",
     paddingInline: { default: space["4"], [media.sm]: space["10"] },
-    paddingBlockEnd: { default: space["3"], [media.sm]: space["6"] },
+    paddingBlockEnd: {
+      default: space["3"],
+      [media.sm]: space["6"],
+      [short]: space["2"],
+    },
+    // Even with a keyboard and an error bar together, both the question
+    // and the bottom of the composer must be reachable.
+    overflowY: "auto",
   },
   // The stage stays where it stood, in the middle of the window: the transcript takes the room
   // at its end, and the same room is left at its start, so opening it moves nothing.
@@ -120,7 +144,7 @@ const styles = stylex.create({
     flexDirection: "column",
     alignItems: "center",
     flexGrow: 1,
-    minHeight: 0,
+    minHeight: { default: 0, [short]: "7rem" },
     overflowY: "auto",
     paddingBlock: {
       default: space["6"],
@@ -144,6 +168,7 @@ const styles = stylex.create({
   },
   leadGone: { flexBasis: 0 },
   question: {
+    minWidth: 0,
     display: "flex",
     flexDirection: "column",
     alignItems: "center",
@@ -167,6 +192,7 @@ const styles = stylex.create({
     minHeight: 0,
     maxHeight: "100%",
     gridTemplateRows: "minmax(0, 1fr)",
+    gridTemplateColumns: "minmax(0, 1fr)",
     alignItems: "stretch",
   },
   layer: {
@@ -214,7 +240,7 @@ const styles = stylex.create({
   // The room their words take over the box as they talk (heard.tsx: three lines and a half, and
   // its gap), less what the stage and the box keep already: the line over it never runs under them.
   heardRoom: {
-    flexShrink: 0,
+    flexShrink: { default: 0, [short]: 1 },
     height: `calc(3.5 * ${font.textBaseLine} + ${space["3"]} - ${space["6"]})`,
   },
   // Paused, the box's place keeps the box's height: the orb above it stays where it stood.
@@ -229,8 +255,16 @@ const watchHeight = (
 ): (() => void) => {
   const watch = new ResizeObserver(() => {
     tell(element.offsetHeight);
+    // In landscape the keyboard can leave less than a question and a
+    // multiline answer. Keep the focused editor and its Send button together.
+    if (element.contains(document.activeElement)) {
+      element.scrollIntoView({ block: "nearest" });
+    }
   });
   watch.observe(element);
+  if (element.parentElement !== null) {
+    watch.observe(element.parentElement);
+  }
   return () => {
     watch.disconnect();
   };
@@ -379,11 +413,17 @@ const Asking = ({
     <div {...stylex.props(styles.stack, summing && styles.stackSumming)}>
       <div
         aria-hidden={summing}
-        {...stylex.props(styles.layer, summing && styles.stepsBack)}
+        {...stylex.props(
+          styles.layer,
+          !talking && styles.typed,
+          summing && styles.stepsBack
+        )}
       >
-        <OrbPress label={t`Pause`} onPress={summing ? undefined : onPause}>
-          <StephenOrb {...(opening ? { doing: "idle" as const } : {})} />
-        </OrbPress>
+        <div {...stylex.props(!talking && styles.typedOrb)}>
+          <OrbPress label={t`Pause`} onPress={summing ? undefined : onPause}>
+            <StephenOrb {...(opening ? { doing: "idle" as const } : {})} />
+          </OrbPress>
+        </div>
         {talking || summing || loop.line === "" || shown === null ? null : (
           <div
             aria-live="polite"

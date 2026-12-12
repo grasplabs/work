@@ -18,13 +18,14 @@ test("staff issue one personal link, find the participant and confirm revocation
   await participant.click();
   await expect(page.getByRole("heading", { name })).toBeVisible();
   await page.getByRole("button", { name: "Revoke link" }).click();
-  await dialog.getByRole("button", { name: "Cancel" }).click();
-  await expect(dialog).toBeHidden();
+  const confirmation = page.getByRole("alertdialog");
+  await confirmation.getByRole("button", { name: "Cancel" }).click();
+  await expect(confirmation).toBeHidden();
   await page.getByRole("button", { name: "Revoke link" }).click();
-  await dialog.getByRole("button", { name: "Revoke link" }).click();
+  await confirmation.getByRole("button", { name: "Revoke link" }).click();
   await expect(page.getByText("Revoked", { exact: true })).toBeVisible();
   await page.getByRole("button", { name: "Delete interview" }).click();
-  await dialog.getByRole("button", { name: "Delete interview" }).click();
+  await confirmation.getByRole("button", { name: "Delete interview" }).click();
   await expect(page.getByRole("button", { name: "New invite" })).toBeVisible();
   await expect(participant).toHaveCount(0);
 });

@@ -61,7 +61,7 @@ describe("lab speech", () => {
     expect({ url, ...options }).toMatchObject({
       url: "https://api.eu.residency.elevenlabs.io/v1/text-to-speech/3svOJAOhuPHXwQC2H5eq/with-timestamps?enable_logging=false&output_format=mp3_44100_128",
       method: "POST",
-      redirect: "error",
+      redirect: "manual",
       headers: { "xi-api-key": keys.LAB_ELEVENLABS_KEY },
     });
     expect(options?.signal).toBeInstanceOf(AbortSignal);

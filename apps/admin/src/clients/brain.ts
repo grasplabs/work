@@ -8,6 +8,7 @@
  * of it is kept here: the page reads it as it opens and after an action.
  */
 import "@tanstack/react-start/server-only";
+import type { Staff } from "@grasp-os/shared/access-token";
 import {
   brainActionAnswerSchema,
   brainActionPath,
@@ -26,7 +27,6 @@ import type {
   BrainErasureAnswer,
   BrainReport,
 } from "@grasp-os/shared/brain-report";
-import type { Staff } from "@grasp-os/shared/deployer/access-token";
 import { z } from "zod";
 
 import { adminCallerOf } from "./admin-call.ts";

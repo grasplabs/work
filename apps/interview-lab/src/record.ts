@@ -21,6 +21,7 @@ export interface StudyInterview {
   state: LabProgress;
   notes: LabDetail["notes"];
   review: LabDetail["review"];
+  grader: string | null;
   findings: LabDetail["findings"];
   reviewStatus: LabDetail["reviewStatus"];
   reviewAt: number | null;
@@ -54,9 +55,14 @@ export const rowOf = (record: StudyInterview): LabRow => ({
   ...progressStats(record.state),
 });
 
-export const detailOf = (record: StudyInterview): LabDetail => ({
+export const detailOf = (
+  record: StudyInterview,
+  access: LabDetail["access"]
+): LabDetail => ({
+  access,
   ...rowOf(record),
   build: record.build,
+  grader: record.grader,
   agent: record.agent,
   consentAt: record.state.consentAt,
   progress: record.state.progress,

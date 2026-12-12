@@ -5,8 +5,8 @@
  * model R19, CO1, CO5): what the admin's gate checks every request with
  * (apps/admin's src/access.ts), and what the deployer checks every
  * forwarded token with where it reads and acts (apps/deployer's
- * src/deployer.ts). One check, so a fix to it is made once. Only the
- * admin and the deployer import it.
+ * src/deployer.ts). One check, so a fix to it is made once. Interview Lab also verifies
+ * the pages audience at its private staff entrypoint.
  *
  * The admin has two applications, each with its own tag (`aud`): its
  * pages', on its whole hostname, and its MCP's, on `/mcp` alone, which

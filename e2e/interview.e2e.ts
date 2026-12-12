@@ -387,6 +387,7 @@ test("someone goes through the screens before the interview in Dutch, and talks 
   const staff = await signInStaff();
   const run = crypto.randomUUID().slice(0, 8);
   const person = `lotte-${run}`;
+  await page.setViewportSize({ width: 375, height: 667 });
   const link = await invited(staff, person, "Lotte");
   await voiceless(page);
   const told: Record<string, string> = {};
@@ -413,11 +414,19 @@ test("someone goes through the screens before the interview in Dutch, and talks 
   // The agent is told the language they chose, and they talk in it.
   await throughTheGuide(page, {
     ready: page.getByRole("button", { name: "Ik ben er klaar voor" }),
-    first: page.getByText("Hoi Lotte, ik ben Stephen. Wat doe je het meest?"),
+    first: page.getByRole("heading", { name: "Wat doe je het meest?" }),
   });
+  await expect(page.getByText("Hoi Lotte, ik ben Stephen.")).toBeVisible();
   const answer = page.getByLabel("Je antwoord");
   await answer.fill("Ik controleer facturen in Exact.");
-  await answer.press("Enter");
+  // A phone in landscape with the keyboard open. Clicking would scroll a
+  // hidden submit button into view, so check both controls before sending.
+  await page.setViewportSize({ width: 667, height: 320 });
+  const send = page.getByRole("button", { name: /^Verzenden/u });
+  await expect(answer).toBeInViewport({ ratio: 1 });
+  await expect(send).toBeInViewport({ ratio: 1 });
+  await send.click();
+  await page.setViewportSize({ width: 375, height: 667 });
   await expect(
     page.getByRole("heading", {
       name: "Wat doe je als eerste met een factuur?",

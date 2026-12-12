@@ -221,15 +221,10 @@ const called = async <T>(
     return await withTimeout(call(interview), callTimeoutMs);
   } catch (error) {
     const refusal = refusalOf(error);
-    if (
-      "lab" in here &&
-      (refusal.code === "interview.not_found" ||
-        refusal.code === "interview.sign_in" ||
-        refusal.code === "interview.deleted")
-    ) {
+    if ("lab" in here && refusal.code === "interview.closed") {
       return {
         ...refusal,
-        message: t`This link may be invalid, expired or already opened in another browser. Try the original link in the browser you first used.`,
+        message: t`This link may be invalid, expired or already opened in another browser. Try the original link in the browser you first used. To withdraw without access, contact info@joingrasp.com.`,
       };
     }
     return refusal;

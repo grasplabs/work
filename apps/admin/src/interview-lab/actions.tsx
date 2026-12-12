@@ -1,5 +1,15 @@
 import type { LabDetail } from "@grasp-os/shared/interview-lab";
 import { Alert, AlertTitle } from "@grasp-os/ui/components/alert";
+import {
+  AlertDialog,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogHeader,
+  AlertDialogFooter,
+  AlertDialogDescription,
+  AlertDialogTitle,
+  AlertDialogTrigger,
+} from "@grasp-os/ui/components/alert-dialog";
 import { Button } from "@grasp-os/ui/components/button";
 import {
   Dialog,
@@ -51,7 +61,7 @@ export const ConfirmAction = ({
     }
   };
   return (
-    <Dialog
+    <AlertDialog
       open={open}
       onOpenChange={(next) => {
         if (!busy) {
@@ -59,43 +69,39 @@ export const ConfirmAction = ({
           setError(null);
         }
       }}
-      dismissible={!busy}
     >
-      <DialogTrigger asChild>
+      <AlertDialogTrigger asChild>
         <Button size="sm" variant={deleting ? "ghost" : "outline"}>
           {label}
         </Button>
-      </DialogTrigger>
-      <DialogContent showCloseButton={!busy}>
-        <DialogHeader>
-          <DialogTitle>
+      </AlertDialogTrigger>
+      <AlertDialogContent>
+        <AlertDialogHeader>
+          <AlertDialogTitle>
             {deleting
               ? `Delete the interview with ${interview.name}?`
               : `Revoke the link for ${interview.name}?`}
-          </DialogTitle>
-          <DialogDescription>
+          </AlertDialogTitle>
+          <AlertDialogDescription>
             {deleting
               ? "This permanently removes the link, transcript, facts, feedback, review and staff notes. This can’t be undone."
               : "The participant will lose access immediately. Staff can still read the interview until it is deleted."}
-          </DialogDescription>
-        </DialogHeader>
+          </AlertDialogDescription>
+        </AlertDialogHeader>
         {error === null ? null : (
-          <DialogBody>
-            <Alert variant="destructive">
-              <AlertTitle>{error}</AlertTitle>
-            </Alert>
-          </DialogBody>
+          <Alert variant="destructive">
+            <AlertTitle>{error}</AlertTitle>
+          </Alert>
         )}
-        <DialogFooter>
-          <Button
-            variant="outline"
+        <AlertDialogFooter>
+          <AlertDialogCancel
             disabled={busy}
             onClick={() => {
               setOpen(false);
             }}
           >
             Cancel
-          </Button>
+          </AlertDialogCancel>
           <Button
             disabled={busy}
             variant="destructive"
@@ -105,9 +111,9 @@ export const ConfirmAction = ({
           >
             {label}
           </Button>
-        </DialogFooter>
-      </DialogContent>
-    </Dialog>
+        </AlertDialogFooter>
+      </AlertDialogContent>
+    </AlertDialog>
   );
 };
 

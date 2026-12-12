@@ -11,7 +11,7 @@ import {
 } from "@grasp-os/ui/lib/tokens.stylex";
 import { iconVars, pixel } from "@grasp-os/ui/lib/vars.stylex";
 import * as stylex from "@stylexjs/stylex";
-import { useState } from "react";
+import { useState, useSyncExternalStore } from "react";
 import type { ReactNode } from "react";
 
 import { GraspLogo } from "../connections/brand-logos.ts";
@@ -30,13 +30,32 @@ import { StartOver } from "../onboarding/start-over.tsx";
 // A calm screen with nothing of its own to draw (the sign-in, a notice)
 // stands on Stephen's living field instead, as the setup's screens do.
 
+// A phone keyboard can shrink just the visual viewport, leaving svh and media
+// queries unchanged. Keep pinch zoom independent of the page layout.
+const visibleHeight = () => {
+  const viewport = window.visualViewport;
+  return viewport?.scale === 1 ? viewport.height : null;
+};
+
+const watchViewport = (resize: () => void) => {
+  const viewport = window.visualViewport;
+  viewport?.addEventListener("resize", resize);
+  return () => viewport?.removeEventListener("resize", resize);
+};
+
+const touch = "@media (pointer: coarse) and (min-width: 23rem)";
+const short = "@container interview (max-height: 32rem)";
+
 const styles = stylex.create({
+  visible: (height: number) => ({ maxHeight: height }),
   frame: {
     display: "grid",
     gridTemplateColumns: "minmax(0, 1fr)",
     gridTemplateRows: "auto auto 1fr",
     boxSizing: "border-box",
     height: "100svh",
+    containerType: "size",
+    containerName: "interview",
     overflow: "hidden",
     // Stephen's field lies under the page, inside the frame.
     isolation: "isolate",
@@ -52,11 +71,24 @@ const styles = stylex.create({
     alignItems: "center",
     justifyContent: "space-between",
     gap: space["3"],
-    height: { default: "4rem", [media.sm]: "5rem" },
+    alignSelf: "start",
+    minHeight: { default: "4rem", [media.sm]: "5rem", [short]: "3rem" },
     paddingInline: { default: space["4"], [media.sm]: space["10"] },
   },
   // The header's controls: one quiet family, one gap.
-  end: { display: "flex", alignItems: "center", gap: space["1"] },
+  end: {
+    display: "flex",
+    alignItems: "center",
+    flexWrap: "wrap",
+    justifyContent: "flex-end",
+    columnGap: { default: space["1"], [touch]: space["3"] },
+    // Damsko extends each touch target halfway into the gap.
+    "--tap-room-inline": {
+      default: `calc(${space["1"]} / 2)`,
+      [touch]: `calc(${space["3"]} / 2)`,
+    },
+    rowGap: space["3"],
+  },
   // Over the texture, the mark and the controls stand on a soft patch of the page's own ground, so
   // no dot lies behind them and their words keep their contrast, the red of an alarm too.
   clear: {
@@ -83,7 +115,7 @@ const styles = stylex.create({
   strip: {
     gridColumn: "1 / -1",
     gridRow: "2",
-    height: { default: "6rem", [media.sm]: "8rem" },
+    height: { default: "6rem", [media.sm]: "8rem", [short]: "3rem" },
   },
   // The calm dither: mint light falling from the top, seen through the system's one pixel (a 2px
   // square in every 3px), at the texture's faint strength, on the ground under it. Decoration:
@@ -199,6 +231,7 @@ export const Frame = ({
   // The screen it opened on is there at once; after a change (a pause, back from it), each fades in.
   const [seen, setSeen] = useState({ scene, moved: false });
   const alarmed = useAlarmed();
+  const height = useSyncExternalStore(watchViewport, visibleHeight, () => null);
   if (seen.scene !== scene) {
     setSeen({ scene, moved: true });
   }
@@ -255,7 +288,9 @@ export const Frame = ({
   // Always on his field, so a screen that changes to or from the conversation never takes the
   // page out from under him (React lost track of it when it did).
   return (
-    <div {...stylex.props(styles.frame)}>
+    <div
+      {...stylex.props(styles.frame, height !== null && styles.visible(height))}
+    >
       <StephenField pose={pose ?? aside}>{screen}</StephenField>
     </div>
   );

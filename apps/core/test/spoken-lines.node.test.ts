@@ -1,6 +1,5 @@
+import { shownWordsOf, spokenOf } from "@grasp-os/shared/interview-speech";
 import { describe, expect, it } from "vite-plus/test";
-
-import { shownWordsOf, spokenOf } from "../src/onboarding/spoken-lines.ts";
 
 // The accent tag a Dutch line is led by: sent to the voice, never shown.
 describe("spoken lines", () => {

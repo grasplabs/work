@@ -11,8 +11,9 @@ import {
 import type { SpeechStreamEvent } from "@grasp-os/shared/voice";
 import { z } from "zod";
 
-const stephenUrl =
-  "https://api.eu.residency.elevenlabs.io/v1/text-to-speech/3svOJAOhuPHXwQC2H5eq/with-timestamps?enable_logging=false&output_format=mp3_44100_128";
+import { elevenHost } from "./settings.ts";
+
+const stephenUrl = `https://${elevenHost}/v1/text-to-speech/3svOJAOhuPHXwQC2H5eq/with-timestamps?enable_logging=false&output_format=mp3_44100_128`;
 
 const spokenSchema = z.object({
   audio_base64: z.base64().min(1),
@@ -62,7 +63,7 @@ export const labSpeech = async (
   try {
     const response = await fetch(stephenUrl, {
       method: "POST",
-      redirect: "error",
+      redirect: "manual",
       signal: AbortSignal.any([request.signal, AbortSignal.timeout(12_000)]),
       headers: { "content-type": "application/json", "xi-api-key": key },
       body: JSON.stringify({

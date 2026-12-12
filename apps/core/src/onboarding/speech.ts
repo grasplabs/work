@@ -3,6 +3,7 @@ import type { AuditActor } from "@grasp-os/shared/audit";
 import { toBase64 } from "@grasp-os/shared/encoding";
 import { authErrors, requestErrors } from "@grasp-os/shared/errors";
 import type { CodedError } from "@grasp-os/shared/errors";
+import { shownWordsOf, spokenOf } from "@grasp-os/shared/interview-speech";
 import { log } from "@grasp-os/shared/log";
 import { modelErrors } from "@grasp-os/shared/models";
 import { isAdmin, roleErrors } from "@grasp-os/shared/roles";
@@ -35,7 +36,6 @@ import {
   interviewRefusal,
   noCallerRefusal,
 } from "./interview-responses.ts";
-import { shownWordsOf, spokenOf } from "./spoken-lines.ts";
 import { onboardingStore } from "./store-stub.ts";
 import { adminWho } from "./store.ts";
 import type { Took } from "./store.ts";

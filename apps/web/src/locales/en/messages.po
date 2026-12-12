@@ -6191,6 +6191,11 @@ msgstr "Deleting"
 msgid "Deleting this would also delete more than {linkedMax} linked records. Delete some of those first."
 msgstr "Deleting this would also delete more than {linkedMax} linked records. Delete some of those first."
 
+#: src/interview/closed.tsx
+#: src/interview/research.tsx
+msgid "Deleting your interview withdraws consent and immediately erases the lab’s copy of your interview and feedback. This can’t be undone."
+msgstr "Deleting your interview withdraws consent and immediately erases the lab’s copy of your interview and feedback. This can’t be undone."
+
 #: src/frame/ui-words.tsx
 msgctxt "a tool's state"
 msgid "Denied"
@@ -6950,6 +6955,10 @@ msgstr "Editing a workflow"
 msgid "Effort"
 msgstr "Effort"
 
+#: src/interview/research.tsx
+msgid "ElevenLabs processes your voice or text. Mistral reviews the transcript. The lab saves no audio. Providers may keep separate copies for up to 30 days after processing."
+msgstr "ElevenLabs processes your voice or text. Mistral reviews the transcript. The lab saves no audio. Providers may keep separate copies for up to 30 days after processing."
+
 #: src/brain/interview-links.tsx
 #: src/chat/draft-card.tsx
 #: src/routes/_shell.settings.profile.tsx
@@ -7654,10 +7663,6 @@ msgstr "Exported the audit trail"
 #: src/apps/app-export.tsx
 msgid "Exporting"
 msgstr "Exporting"
-
-#: src/interview/research.tsx
-msgid "External providers process your voice or text during the interview. Grasp uses external AI providers to review the interview. The lab keeps no audio."
-msgstr "External providers process your voice or text during the interview. Grasp uses external AI providers to review the interview. The lab keeps no audio."
 
 #: src/agents/setup/words.ts
 msgid "Extra high"
@@ -18131,8 +18136,8 @@ msgid "Taking long? Try again"
 msgstr "Taking long? Try again"
 
 #: src/interview/research.tsx
-msgid "Taking part is optional. Grasp researchers can read the transcript, facts and feedback you submit. Nothing goes to your employer or the Brain."
-msgstr "Taking part is optional. Grasp researchers can read the transcript, facts and feedback you submit. Nothing goes to your employer or the Brain."
+msgid "Taking part is optional. Grasp researchers can read your transcript, facts and feedback as you go. Nothing goes to your employer or the Brain."
+msgstr "Taking part is optional. Grasp researchers can read your transcript, facts and feedback as you go. Nothing goes to your employer or the Brain."
 
 #: src/routes/_shell.connect-microsoft.tsx
 msgid "Taking you to the Microsoft sign-in…"
@@ -20233,9 +20238,6 @@ msgid "This link isn’t one Grasp sent. Write to Grasp in the chat app for a ne
 msgstr "This link isn’t one Grasp sent. Write to Grasp in the chat app for a new one."
 
 #: src/interview/api.ts
-msgid "This link may be invalid, expired or already opened in another browser. Try the original link in the browser you first used."
-msgstr "This link may be invalid, expired or already opened in another browser. Try the original link in the browser you first used."
-
 #: src/interview/lab.tsx
 msgid "This link may be invalid, expired or already opened in another browser. Try the original link in the browser you first used. To withdraw without access, contact info@joingrasp.com."
 msgstr "This link may be invalid, expired or already opened in another browser. Try the original link in the browser you first used. To withdraw without access, contact info@joingrasp.com."
@@ -23003,11 +23005,6 @@ msgstr "Withdraw instead"
 msgid "Withdraw invitation"
 msgstr "Withdraw invitation"
 
-#: src/interview/closed.tsx
-#: src/interview/research.tsx
-msgid "Withdrawing or deleting your interview immediately erases your interview and feedback. Neither action can be undone."
-msgstr "Withdrawing or deleting your interview immediately erases your interview and feedback. Neither action can be undone."
-
 #: src/activity/audit-words.ts
 msgid "Withdrew a held write to an App, as something its chat read was erased"
 msgstr "Withdrew a held write to an App, as something its chat read was erased"
@@ -23830,6 +23827,10 @@ msgstr "Your export's files"
 msgid "Your instructions"
 msgstr "Your instructions"
 
+#: src/interview/page.tsx
+msgid "Your interview has been deleted from the lab."
+msgstr "Your interview has been deleted from the lab."
+
 #: src/error-words.ts
 msgid "Your interview is already open in another window. Close it there, then try again."
 msgstr "Your interview is already open in another window. Close it there, then try again."
@@ -23855,8 +23856,8 @@ msgid "Your last conversation is still closing. Try again in a minute."
 msgstr "Your last conversation is still closing. Try again in a minute."
 
 #: src/interview/closed.tsx
-msgid "Your link expires and your research data is erased on {date}."
-msgstr "Your link expires and your research data is erased on {date}."
+msgid "Your link expires and the lab deletes your interview on {date}."
+msgstr "Your link expires and the lab deletes your interview on {date}."
 
 #: src/interview/transcript-looks.tsx
 msgid "Your message"

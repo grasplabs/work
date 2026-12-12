@@ -17,7 +17,7 @@
  * `/live` is where staff's open pages hear what changed (src/live.ts).
  */
 import "@tanstack/react-start/server-only";
-import type { Staff } from "@grasp-os/shared/deployer/access-token";
+import type { Staff } from "@grasp-os/shared/access-token";
 import handler from "@tanstack/react-start/server-entry";
 import { env as workerEnv } from "cloudflare:workers";
 

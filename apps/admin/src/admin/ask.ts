@@ -27,8 +27,8 @@ import type {
 } from "@earendil-works/pi-ai";
 import { OPENAI_MODELS } from "@earendil-works/pi-ai/providers/openai.models";
 import { normalizeContext } from "@earendil-works/pi-ai/utils/transcript";
+import type { Staff } from "@grasp-os/shared/access-token";
 import { platformRouteOf } from "@grasp-os/shared/ai-providers";
-import type { Staff } from "@grasp-os/shared/deployer/access-token";
 import { ifStored, storeSecret } from "@grasp-os/shared/deployer/secrets-store";
 import { log } from "@grasp-os/shared/log";
 import { z } from "zod";

@@ -1,3 +1,4 @@
+import type { Staff } from "@grasp-os/shared/access-token";
 /**
  * A client's settings, as staff change them on its page: its
  * sign-in (its record's `signIn`, which every deploy makes core's
@@ -17,7 +18,6 @@
  * audited first, on its own, as a change outside the deployer's database is.
  */
 import { hkdfHmacKey } from "@grasp-os/shared/client-secrets";
-import type { Staff } from "@grasp-os/shared/deployer/access-token";
 import { teamsBotSchema } from "@grasp-os/shared/deployer/organizations";
 import type {
   SettingsErrorCode,

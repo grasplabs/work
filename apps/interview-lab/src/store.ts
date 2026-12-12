@@ -21,7 +21,12 @@ import {
   saveProgress,
   sessionOf,
 } from "./progress.ts";
-import { agentsOf, evaluateInterview, joinInterview } from "./providers.ts";
+import {
+  agentsOf,
+  evaluateInterview,
+  grader,
+  joinInterview,
+} from "./providers.ts";
 import { detailOf, rowOf } from "./record.ts";
 import type { StudyInterview } from "./record.ts";
 import { originOf, reviewConfig, voiceConfig } from "./settings.ts";
@@ -87,6 +92,8 @@ export interface Participant {
 }
 
 export class InterviewLab extends DurableObject<Settings> {
+  #reviewing: string | null = null;
+
   constructor(ctx: DurableObjectState, env: Settings) {
     super(ctx, env);
     ctx.storage.sql.exec(`CREATE TABLE IF NOT EXISTS interviews(
@@ -94,7 +101,9 @@ export class InterviewLab extends DurableObject<Settings> {
     );
     CREATE INDEX IF NOT EXISTS expiry ON interviews(expires);
     CREATE INDEX IF NOT EXISTS due ON interviews(review) WHERE review IS NOT NULL;
-    CREATE TABLE IF NOT EXISTS access_log(at INTEGER NOT NULL, staff TEXT NOT NULL, action TEXT NOT NULL, interview TEXT);`);
+    CREATE TABLE IF NOT EXISTS access_log(at INTEGER NOT NULL, staff TEXT NOT NULL, action TEXT NOT NULL, interview TEXT);
+    CREATE INDEX IF NOT EXISTS recent_access ON access_log(interview,at);
+    CREATE INDEX IF NOT EXISTS log_age ON access_log(at);`);
   }
 
   #arm() {
@@ -125,6 +134,7 @@ export class InterviewLab extends DurableObject<Settings> {
     this.ctx.storage.kv.delete(id);
     this.ctx.storage.kv.delete(`row:${id}`);
     this.ctx.storage.sql.exec("DELETE FROM interviews WHERE id=?", id);
+    this.ctx.storage.sql.exec("DELETE FROM access_log WHERE interview=?", id);
   }
 
   #read(id: string) {
@@ -148,6 +158,10 @@ export class InterviewLab extends DurableObject<Settings> {
 
   #log(staff: string, action: string, id: string | null) {
     this.ctx.storage.sql.exec(
+      "DELETE FROM access_log WHERE at<?",
+      Date.now() - 30 * day
+    );
+    this.ctx.storage.sql.exec(
       "INSERT INTO access_log VALUES(?,?,?,?)",
       Date.now(),
       staff,
@@ -167,7 +181,9 @@ export class InterviewLab extends DurableObject<Settings> {
         ? agentsOf(config)
         : new Map<string, string>();
     if (command.action === "list") {
-      this.#log(staff, "list", null);
+      if (command.before === undefined) {
+        this.#log(staff, "list", null);
+      }
       const page = this.ctx.storage.sql
         .exec<{ id: string; seq: number }>(
           "SELECT id,seq FROM interviews WHERE seq<? AND expires>? ORDER BY seq DESC LIMIT ?",
@@ -227,6 +243,7 @@ export class InterviewLab extends DurableObject<Settings> {
       state: emptyProgress(),
       notes: [],
       review: null,
+      grader: null,
       findings: [],
       reviewStatus: "pending",
       reviewAt: null,
@@ -255,7 +272,17 @@ export class InterviewLab extends DurableObject<Settings> {
     this.#log(staff, action, id);
     switch (command.action) {
       case "read": {
-        return { type: "detail", interview: detailOf(record) };
+        const access = this.ctx.storage.sql
+          .exec<{ at: number; staff: string; action: string }>(
+            "SELECT at,staff,action FROM access_log WHERE interview=? ORDER BY at DESC LIMIT 10",
+            id
+          )
+          .toArray();
+        const interview = detailOf(record, access);
+        if (this.#reviewing === id) {
+          interview.reviewStatus = "pending";
+        }
+        return { type: "detail", interview };
       }
       case "revoke": {
         record.revoked = true;
@@ -288,7 +315,11 @@ export class InterviewLab extends DurableObject<Settings> {
         break;
       }
       case "review": {
-        if (record.state.completedAt === null || record.reviewAt !== null) {
+        if (
+          record.state.completedAt === null ||
+          record.reviewAt !== null ||
+          this.#reviewing === id
+        ) {
           return {
             type: "error",
             message: "Wait for the interview and its review to finish.",
@@ -404,6 +435,7 @@ export class InterviewLab extends DurableObject<Settings> {
             previous?.lines[line]?.text === state.progress.lines[line]?.text)
       );
       record.review = null;
+      record.grader = null;
       record.findings = [];
       record.reviewStatus = record.reviewAttempts >= 3 ? "failed" : "pending";
       record.reviewAt = null;
@@ -528,6 +560,10 @@ export class InterviewLab extends DurableObject<Settings> {
       .toArray();
     const record = next && this.#read(next.id);
     if (!record?.state.progress) {
+      if (record) {
+        record.reviewAt = null;
+        this.#write(record);
+      }
       this.#arm();
       return;
     }
@@ -537,38 +573,46 @@ export class InterviewLab extends DurableObject<Settings> {
     record.reviewStatus = "failed";
     record.reviewAttempts += 1;
     this.#write(record);
-    const config = await reviewConfig(this.env);
-    const live = this.#read(record.id);
-    if (
-      !live ||
-      live.reviewAttempts !== record.reviewAttempts ||
-      reviewInput(live.state) !== reviewInput(record.state)
-    ) {
-      return;
+    // Alarms are serialized. While this object is live, show the in-flight
+    // review and refuse manual retries. After eviction staff can retry.
+    this.#reviewing = record.id;
+    try {
+      const config = await reviewConfig(this.env);
+      const live = this.#read(record.id);
+      if (
+        !live ||
+        live.reviewAttempts !== record.reviewAttempts ||
+        reviewInput(live.state) !== reviewInput(record.state)
+      ) {
+        return;
+      }
+      const result =
+        config.LAB_MISTRAL_KEY === undefined
+          ? null
+          : await evaluateInterview(
+              config,
+              record.invite.kind,
+              record.state.progress
+            ).catch(() => null);
+      const current = this.#read(record.id);
+      if (
+        !current ||
+        current.reviewAttempts !== record.reviewAttempts ||
+        reviewInput(current.state) !== reviewInput(record.state)
+      ) {
+        return;
+      }
+      current.reviewStatus =
+        config.LAB_MISTRAL_KEY === undefined ? "unavailable" : "failed";
+      if (result) {
+        current.review = result.review;
+        current.grader = grader;
+        current.findings = result.findings;
+        current.reviewStatus = "ready";
+      }
+      this.#write(current);
+    } finally {
+      this.#reviewing = null;
     }
-    const result =
-      config.LAB_MISTRAL_KEY === undefined
-        ? null
-        : await evaluateInterview(
-            config,
-            record.invite.kind,
-            record.state.progress
-          ).catch(() => null);
-    const current = this.#read(record.id);
-    if (
-      !current ||
-      current.reviewAttempts !== record.reviewAttempts ||
-      reviewInput(current.state) !== reviewInput(record.state)
-    ) {
-      return;
-    }
-    current.reviewStatus =
-      config.LAB_MISTRAL_KEY === undefined ? "unavailable" : "failed";
-    if (result) {
-      current.review = result.review;
-      current.findings = result.findings;
-      current.reviewStatus = "ready";
-    }
-    this.#write(current);
   }
 }

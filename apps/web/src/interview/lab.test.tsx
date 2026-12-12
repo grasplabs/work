@@ -140,7 +140,7 @@ describe("lab participation", () => {
     const { api, asked } = fakeInterview({
       open: async () => {
         if (asked.length === 1) {
-          throw refusedWith("interview.not_found");
+          throw refusedWith("interview.closed");
         }
         return await Promise.resolve({
           ...session,
@@ -158,7 +158,7 @@ describe("lab participation", () => {
     expect(document.body.textContent).toContain("How was talking to Stephen?");
   });
 
-  it("withdraws a submitted interview and immediately ends access", async () => {
+  it("deletes a submitted interview and immediately ends access", async () => {
     const { api, asked } = fakeInterview({
       open: async () =>
         await Promise.resolve({
@@ -169,8 +169,7 @@ describe("lab participation", () => {
             told: true,
           },
         }),
-      withdraw: async () =>
-        await Promise.resolve({ withdrawn: true, at: "2026-12-10T10:00:00Z" }),
+      delete: async () => await Promise.resolve({ deleted: true }),
     });
     await render(api);
     await press("Delete my interview");
@@ -183,13 +182,11 @@ describe("lab participation", () => {
       await Promise.resolve();
     });
     expect(document.body.textContent).toContain("immediately erases");
-    await press("Withdraw instead");
-    expect(asked.map(({ method }) => method)).toStrictEqual([
-      "open",
-      "withdraw",
-    ]);
+    expect(document.body.textContent).not.toContain("Withdraw instead");
+    await press("Delete it");
+    expect(asked.map(({ method }) => method)).toStrictEqual(["open", "delete"]);
     expect(document.body.textContent).toContain(
-      "Deleted. Nothing you said is kept."
+      "Your interview has been deleted from the lab."
     );
   });
 

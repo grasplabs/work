@@ -12,7 +12,11 @@ import {
 } from "../src/providers.ts";
 
 const env = {
-  LAB_AGENTS: JSON.stringify({ pilot: "agent_new" }),
+  LAB_AGENTS: JSON.stringify({
+    recordingEnabled: false,
+    providerRetentionDays: 30,
+    agents: { pilot: "agent_new" },
+  }),
   LAB_ELEVENLABS_KEY: "voice-key",
   LAB_MISTRAL_KEY: "review-key",
 };
@@ -86,6 +90,21 @@ describe("lab providers", () => {
     vi.unstubAllGlobals();
   });
 
+  it.each([
+    {},
+    { recordingEnabled: true, providerRetentionDays: 0 },
+    { recordingEnabled: false, providerRetentionDays: 31 },
+  ])("requires confirmation of research processing limits (%j)", (settings) => {
+    expect(
+      agentsOf({
+        LAB_AGENTS: JSON.stringify({
+          ...settings,
+          agents: { pilot: "agent_new" },
+        }),
+      }).size
+    ).toBe(0);
+  });
+
   it.each([productionInterviewAgent, "agent_bad&query=1"])(
     "refuses invalid agent %s before asking for credentials",
     async (agent) => {
@@ -93,7 +112,13 @@ describe("lab providers", () => {
       expect(agentsOf(env).get("pilot")).toBe("agent_new");
 
       expect(
-        agentsOf({ LAB_AGENTS: JSON.stringify({ pilot: agent }) }).size
+        agentsOf({
+          LAB_AGENTS: JSON.stringify({
+            recordingEnabled: false,
+            providerRetentionDays: 30,
+            agents: { pilot: agent },
+          }),
+        }).size
       ).toBe(0);
       await expect(
         joinInterview(env, invite, agent, open, "pass")
@@ -125,7 +150,7 @@ describe("lab providers", () => {
       ),
       expect.objectContaining({
         headers: { "xi-api-key": "voice-key" },
-        redirect: "error",
+        redirect: "manual",
       })
     );
   });
@@ -186,6 +211,7 @@ describe("lab providers", () => {
     });
     const payload = z
       .object({
+        model: z.literal("mistral-large-4-0"),
         response_format: z.object({ type: z.string() }),
         messages: z.tuple([z.unknown(), z.object({ content: z.string() })]),
       })
