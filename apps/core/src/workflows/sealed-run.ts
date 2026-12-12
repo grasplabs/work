@@ -56,7 +56,13 @@ import {
   takeFixtureDecision,
 } from "./fixture-decisions.ts";
 import type { FixtureDecisionRun } from "./fixture-decisions.ts";
-import { forIsolate, isCoreMarker, settle, unbilledAiWaitOf } from "./host.ts";
+import {
+  forIsolate,
+  isCoreMarker,
+  settle,
+  staleAttempt,
+  unbilledAiWaitOf,
+} from "./host.ts";
 import type {
   DecisionsKept,
   DecisionWait,
@@ -481,7 +487,13 @@ export interface RunModelCalls {
   count: () => number;
   /** Keeps one, with its call's key: each time it is kept, as made. */
   keep: (key: string) => void;
+  /** Gives back the one kept with `key`: its call provably billed nothing. */
+  release: (key: string) => void;
 }
+
+/** The key `attempt`'s model call is kept under (`RunModelCalls`). */
+const modelCallKeyOf = (effect: Effect, attempt: StepAttempt): string =>
+  `${effect.key}:${attempt.number}:${attempt.generation}`;
 
 /**
  * The most a call's arguments may take as JSON: two of what a step records
@@ -2028,14 +2040,18 @@ class SealedRun implements SealedRunKind {
   /**
    * Writes what `attempt`'s state step keeps (`#stateChecked`) in its
    * workflow's state, as the host records the step: only for an attempt
-   * whose record the host and this run accepted, its lease held, never a
-   * failed, refused, caught or held one. Under the step's idempotency key,
+   * whose record the host and this run accepted, its lease held
+   * (`stillHolds`, read again as it writes), never a failed, refused,
+   * caught or held one. Under the step's idempotency key,
    * the same on every attempt, round and replay, so it lands once
    * (workflow-state.ts). A test run writes nothing. The write's refusal
    * fails the step: after its call took effect, as
    * `workflow.failed_after_effect`.
    */
-  async stepRecording(attempt: StepAttempt): Promise<StepError | undefined> {
+  async stepRecording(
+    attempt: StepAttempt,
+    stillHolds: () => boolean
+  ): Promise<StepError | undefined> {
     const values = this.#keeps.get(attempt);
     const { calling, runId } = this.run;
     if (
@@ -2064,6 +2080,14 @@ class SealedRun implements SealedRunKind {
       return this.#effected.has(attempt)
         ? failedAfterEffect
         : forIsolate(error);
+    }
+    // Its lease, read again past the awaits above: an attempt the engine
+    // gave up on, or of a run stopped, writes nothing. This narrows the
+    // window to the write's one D1 round trip but can't close it: the
+    // lease lives in the run's object, the state in D1, so no one
+    // statement checks both.
+    if (!stillHolds()) {
+      return staleAttempt();
     }
     try {
       await writeWorkflowState(
@@ -2935,14 +2959,17 @@ class SealedRun implements SealedRunKind {
         effect
       );
     } catch (error) {
-      // Provably billed nothing: a later attempt may ask again. Any other
-      // failure is kept as the attempt's own (`attemptFailed`).
+      // Provably billed nothing: a later attempt may ask again, its model
+      // call given back, so a run waiting on its key never runs out of
+      // them. Any other failure is kept as the attempt's own
+      // (`attemptFailed`).
       if (
         once &&
         call.name === "grasp.model" &&
         unbilledAiWaitOf(error) !== undefined
       ) {
         marks.unmarkSent(attempt.key, attempt.number);
+        this.#memory.modelCalls.release(modelCallKeyOf(effect, attempt));
       }
       throw error;
     }
@@ -2986,9 +3013,7 @@ class SealedRun implements SealedRunKind {
       }
       case "grasp.model": {
         const parts = modelArgumentsSchema.parse(value);
-        this.#reserveModelCall(
-          `${effect.key}:${attempt.number}:${attempt.generation}`
-        );
+        this.#reserveModelCall(modelCallKeyOf(effect, attempt));
         try {
           return await this.#madeOrServed(
             task,

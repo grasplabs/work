@@ -191,17 +191,19 @@ export const sentCallsIn = (sql: SqlStorage): SentCalls => ({
  */
 const modelCallsTable = "grasp_action_model_calls";
 
+/** Whether `modelCallsTable` is there: none before the run's first call. */
+const modelCallsThere = (sql: SqlStorage): boolean =>
+  sql
+    .exec(
+      "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?",
+      modelCallsTable
+    )
+    .toArray().length > 0;
+
 /** The model calls the run made, kept with it (`modelCallsTable`). */
 export const modelCallsIn = (sql: SqlStorage): RunModelCalls => ({
   count: () => {
-    const there =
-      sql
-        .exec(
-          "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?",
-          modelCallsTable
-        )
-        .toArray().length > 0;
-    if (!there) {
+    if (!modelCallsThere(sql)) {
       return 0;
     }
     const [row] = sql
@@ -218,6 +220,11 @@ export const modelCallsIn = (sql: SqlStorage): RunModelCalls => ({
       `CREATE TABLE IF NOT EXISTS ${modelCallsTable} (id INTEGER PRIMARY KEY AUTOINCREMENT, key TEXT NOT NULL)`
     );
     sql.exec(`INSERT INTO ${modelCallsTable} (key) VALUES (?)`, key);
+  },
+  release: (key) => {
+    if (modelCallsThere(sql)) {
+      sql.exec(`DELETE FROM ${modelCallsTable} WHERE key = ?`, key);
+    }
   },
 });
 

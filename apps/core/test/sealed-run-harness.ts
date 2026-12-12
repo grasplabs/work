@@ -507,6 +507,12 @@ export const memoryOfTest = (): SealedRunMemory => {
       keep: (key) => {
         models.push(key);
       },
+      release: (key) => {
+        const at = models.indexOf(key);
+        if (at !== -1) {
+          models.splice(at, 1);
+        }
+      },
     },
   };
 };

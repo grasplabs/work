@@ -311,10 +311,11 @@ const waitMarkerOf = (
   attempt: StepAttempt,
   settled: Settled<unknown>,
   waits: NamedWaits,
-  maxWaitMs: number
+  maxWaitMs: number,
+  now: number
 ) => {
   if (attempt.aiTrouble !== undefined) {
-    return keyMarkerOf(Date.now(), attempt.aiTrouble);
+    return keyMarkerOf(now, attempt.aiTrouble);
   }
   const named = attempt.namedWaitMs;
   const sleepMs = Math.max(named ?? 0, askAgainSeconds(waits.rounds) * 1000);
@@ -1202,6 +1203,13 @@ export const forIsolate = (error: unknown): StepError => {
 };
 
 /**
+ * What an attempt the engine gave up on is refused with, as its step is
+ * recorded (`RunKind.stepRecording`): `execution.stale_attempt`.
+ */
+export const staleAttempt = (): StepError =>
+  forIsolate(executionErrors.create("execution.stale_attempt"));
+
+/**
  * What a step failed with as the engine journaled it (`forIsolate`), a
  * step's timeout included, however the engine named it: so a sealed run
  * reads a failure the same fresh and replayed.
@@ -1425,10 +1433,14 @@ export interface RunKind {
    * Asked as `attempt`'s step is about to be recorded, its record accepted
    * (`attemptSettled`) and past every check of the host's, its lease held
    * and its code done: a sealed run writes what the step keeps in its
-   * workflow's state (sealed-run.ts). The failure it answers fails the
-   * step instead. Without it, the step is recorded as it is.
+   * workflow's state (sealed-run.ts), only while `stillHolds` answers
+   * true. The failure it answers fails the step instead. Without it, the
+   * step is recorded as it is.
    */
-  stepRecording?: (attempt: StepAttempt) => Promise<StepError | undefined>;
+  stepRecording?: (
+    attempt: StepAttempt,
+    stillHolds: () => boolean
+  ) => Promise<StepError | undefined>;
   /**
    * Hears how step `step`, one it let start (`stepRefusal`), ended, fresh
    * or replayed, as every activation reaches it, in order: what it
@@ -2006,7 +2018,8 @@ export class RunHost extends RpcTarget {
             attempt,
             result,
             named,
-            quotaLimits(this.#env).workflowQueuedStepMs
+            quotaLimits(this.#env).workflowQueuedStepMs,
+            this.#now()
           );
           if (waits !== undefined) {
             return waits;
@@ -2047,7 +2060,13 @@ export class RunHost extends RpcTarget {
         // between the two can't lose it: at least once, as a stop before
         // the result is stored runs the step, and audits it, again.
         if (current) {
-          const refused = await this.#kind.stepRecording?.(attempt);
+          // Its lease checked again as its state is written and as it is
+          // audited: past the awaits since `current` was read, the engine
+          // may have given up on it, or its run been stopped.
+          const stillHolds = () => this.#stillHolds(attempt);
+          const refused =
+            (await this.#kind.stepRecording?.(attempt, stillHolds)) ??
+            (stillHolds() ? undefined : staleAttempt());
           if (refused !== undefined) {
             failed = refused;
             this.#kind.attemptFailed?.(attempt, refused);
@@ -2691,7 +2710,16 @@ export class RunHost extends RpcTarget {
    * so a call that lands late is judged as its own attempt is now.
    */
   #holds(attempt: StepAttempt): boolean {
-    if (attempt.over || this.#now() >= attempt.deadline) {
+    return !attempt.over && this.#stillHolds(attempt);
+  }
+
+  /**
+   * `#holds`, but for an attempt whose function has returned
+   * (`StepAttempt.over`): its deadline hasn't passed, and the engine's
+   * journal still has it holding its lease, under its generation.
+   */
+  #stillHolds(attempt: StepAttempt): boolean {
+    if (this.#now() >= attempt.deadline) {
       return false;
     }
     const lease = this.#hooks.leaseOf(attempt.key, attempt.number);

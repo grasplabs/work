@@ -385,7 +385,7 @@ const memoryOfTest = (): SealedRunMemory => {
       },
       failureOf: (key, attempt) => failures.get(`${attempt}:${key}`),
     },
-    modelCalls: { count: () => 0, keep: () => {} },
+    modelCalls: { count: () => 0, keep: () => {}, release: () => {} },
   };
 };
 

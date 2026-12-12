@@ -1,8 +1,10 @@
 import type { ProviderTrouble } from "@grasp-os/shared/ai-providers";
+import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
 import { wakeAiWaits } from "../src/workflows/ai-waits.ts";
+import { modelCallsIn } from "../src/workflows/run-object.ts";
 import { mockIdp } from "./idp.ts";
 import {
   askedModel,
@@ -19,6 +21,8 @@ import {
 import type { Person } from "./json-workflow-apps.ts";
 import { answeringProvider } from "./model-provider.ts";
 import type { ProviderReply } from "./model-provider.ts";
+import { withQuotas } from "./quota-limits.ts";
+import { runObject } from "./runs.ts";
 
 // A JSON workflow's model call when the organization's own AI provider
 // fails it: it refuses the key (401/403), it isn't answering (5xx, an
@@ -28,7 +32,8 @@ import type { ProviderReply } from "./model-provider.ts";
 // ways it can fail come first: it waits for good, unseen; it waits on
 // after the key is replaced, for someone to restart it; it keeps showing
 // the wait once its call failed for another reason; it waits past any
-// deadline. The provider behind connect is the outside system
+// deadline; it spends none of the run's model calls on its tries; its hold
+// runs out on the run's clock. The provider behind connect is the outside system
 // (test/model-provider.ts); the rest is real, down to the engine's durable
 // waits and wakes.
 //
@@ -133,6 +138,17 @@ const withEnv = async <T>(
   } finally {
     env[name] = before;
   }
+};
+
+/**
+ * Moves run `runId`'s clock `ms` on, as an App's test moves its run's
+ * (workerflow's `advanceClock`, which refuses any other run): the offset
+ * workerflow's run-time.ts keeps in the run's object.
+ */
+const movedOn = async (runId: string, ms: number): Promise<void> => {
+  await runInDurableObject(runObject(runId), (_object, state) => {
+    state.storage.kv.put("workerflow_clock_offset_ms", ms);
+  });
 };
 
 describe(
@@ -260,6 +276,64 @@ describe(
         held: { status: "running", provider: "mistral", trouble: "limiting" },
         shows: "limiting",
         done: { status: "completed", output: { status: "Hello Ada" } },
+      });
+    });
+
+    it("spends none of the run's model calls on the tries it waited, the provider refusing the key unbilled, and completes once it answers", async () => {
+      const result = await withEnv(
+        "WORKFLOW_OFF_WAIT_MS",
+        "50",
+        async () =>
+          await withQuotas({ lineageModelRequests: 2 }, async () => {
+            // Refused for five rounds, then answering: past the run's two
+            // model calls, had its tries spent them.
+            const provider = {
+              asked: 0,
+              get working() {
+                return this.asked > 5;
+              },
+            };
+            const { builder, id } = await heldWorkflow(provider, "refused");
+            const runId = await startedBy(builder, id);
+            const run = await endedRun(builder, id, runId);
+            const modelCalls = await runInDurableObject(
+              runObject(runId),
+              (_object, state) => modelCallsIn(state.storage.sql).count()
+            );
+            return { status: run.status, asked: provider.asked, modelCalls };
+          })
+      );
+
+      expect(result).toStrictEqual({
+        status: "completed",
+        asked: 6,
+        modelCalls: 1,
+      });
+    });
+
+    it("fails the run once its clock moved past the hold, as a test's run's clock moves", async () => {
+      const run = await withEnv(
+        "WORKFLOW_AI_KEY_HOLD_MS",
+        "600000",
+        async () => {
+          const { builder, id } = await heldWorkflow(
+            { working: false, asked: 0 },
+            "refused"
+          );
+          const runId = await startedBy(builder, id);
+          await waitingFor(builder, id, runId);
+          // Past the ten minutes' hold on the run's clock, a moment on the
+          // wall's; within the most a model call's timeout may be (models.ts),
+          // which its attempt's deadline, moved on with it, sets.
+          await movedOn(runId, 12 * 60_000);
+          await endedRun(builder, id, runId);
+          return await runFor(builder, id, runId);
+        }
+      );
+
+      expect({ status: run.status, code: run.error?.code }).toStrictEqual({
+        status: "failed",
+        code: "model.provider_key_failed",
       });
     });
 
