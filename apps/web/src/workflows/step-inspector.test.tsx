@@ -101,14 +101,12 @@ const taskOf = (id: string, kind: string, index: number): DiagramTask => ({
   detail: null,
   guarded: false,
   app: null,
-  next: { kind: "continue" },
   scopes:
     kind === "if"
       ? (["then", "else"] as const).map((scope) => ({
           kind: scope,
           name: null,
           guarded: false,
-          next: null,
           tasks: [],
         }))
       : [],
