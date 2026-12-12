@@ -462,6 +462,73 @@ describe("a workflow's Flow", () => {
     }).toStrictEqual({ drawn: ["Greet"], said: true });
   });
 
+  it("draws its builders the live version while the draft has never passed, and says so", async () => {
+    await shown(
+      <WorkflowFlow
+        catalog={new Map()}
+        draft={draftOf(2, ["greet", "later"], false)}
+        live={{ version: 1, diagram: { tasks: [task("greet", 0)] } }}
+        trigger={null}
+      />
+    );
+
+    expect({
+      drawn: drawn(),
+      said: document.body.textContent.includes(
+        "The draft doesn't pass yet: ask Grasp in the chat to fix it. Its live version shows meanwhile."
+      ),
+    }).toStrictEqual({ drawn: ["Greet"], said: true });
+  });
+
+  it("says a draft whose check couldn't run wasn't checked, and draws it once a check again passes", async () => {
+    const passing = draftOf(2, ["greet", "later"]);
+    const unchecked: WorkflowDraft = {
+      ...passing,
+      diagram: null,
+      problems: [
+        {
+          code: "definition.unchecked",
+          message:
+            "Saved, but not checked yet: the check couldn't run just now.",
+          pointer: "",
+          remedy: "Read the draft again in a moment to check it.",
+        },
+      ],
+    };
+    await shown(
+      <WorkflowFlow
+        catalog={new Map()}
+        draft={unchecked}
+        live={{ version: 1, diagram: { tasks: [task("greet", 0)] } }}
+        store={storeOf(passing).store}
+        trigger={null}
+      />
+    );
+    const before = {
+      drawn: drawn(),
+      said: document.body.textContent.includes(
+        "The draft couldn't be checked just now. Its live version shows meanwhile."
+      ),
+      blamed: document.body.textContent.includes("ask Grasp in the chat"),
+    };
+    await act$(() => {
+      [...document.querySelectorAll("button")]
+        .find((each) => each.textContent === "Check again")
+        ?.click();
+    });
+
+    expect({
+      before,
+      after: {
+        drawn: drawn(),
+        said: document.body.textContent.includes("couldn't be checked"),
+      },
+    }).toStrictEqual({
+      before: { drawn: ["Greet"], said: true, blamed: false },
+      after: { drawn: ["Greet", "Later"], said: false },
+    });
+  });
+
   it("draws someone who uses it the live version, and opens a step to read, with no fields", async () => {
     const live: WorkflowPublishedDiagram = {
       version: 3,

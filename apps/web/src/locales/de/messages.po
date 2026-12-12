@@ -4771,6 +4771,10 @@ msgctxt "inbox item kind"
 msgid "Check a workflow"
 msgstr "Workflow prüfen"
 
+#: src/workflows/workflow-flow.tsx
+msgid "Check again"
+msgstr "Erneut prüfen"
+
 #: src/settings/audit-chain.tsx
 msgid "Check now"
 msgstr "Jetzt prüfen"
@@ -10365,6 +10369,10 @@ msgstr "Sein Host und Port sind die eine Adresse, die Grasp in Ihrem Netzwerk er
 #: src/connections/request-app-dialog.tsx
 msgid "Its link"
 msgstr "Ihr Link"
+
+#: src/workflows/workflow-flow.tsx
+msgid "Its live version shows meanwhile."
+msgstr "Bis dahin wird die Live-Version angezeigt."
 
 #: src/chat/delete-chat-dialog.tsx
 msgid "Its messages are deleted for good, and every change its agent holds for you is rejected. What the agent did stays in the audit log."
@@ -19291,6 +19299,10 @@ msgstr "Die Dokumente konnten nicht geladen werden. Laden Sie die Seite neu."
 #: src/workflows/workflow-flow.tsx
 msgid "The draft changed meanwhile"
 msgstr "Der Entwurf hat sich inzwischen geändert"
+
+#: src/workflows/workflow-flow.tsx
+msgid "The draft couldn't be checked just now."
+msgstr "Der Entwurf konnte gerade nicht geprüft werden."
 
 #: src/workflows/workflow-flow.tsx
 msgid "The draft doesn't pass yet: ask Grasp in the chat to fix it."

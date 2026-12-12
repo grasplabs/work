@@ -397,6 +397,7 @@ const BuilderViews = ({
   view,
   draft,
   latest,
+  live,
   trigger,
   run,
   workflow,
@@ -411,6 +412,8 @@ const BuilderViews = ({
   draft: Loaded<WorkflowDraft> | undefined;
   /** Its draft as written last, on this page. */
   latest: WorkflowDraft | undefined;
+  /** Its live version drawn, shown while the draft has no drawing. */
+  live: Loaded<WorkflowPublishedDiagram | null> | undefined;
   /** What starts it: its first trigger's kind, null by hand, unset while unread. */
   trigger: TriggerKind | null | undefined;
   /** Run, on the canvas's toolbar, in the face asked for. */
@@ -449,6 +452,7 @@ const BuilderViews = ({
               busy={busy}
               catalog={catalog}
               draft={latest ?? draft.data}
+              live={live?.state === "ready" ? live.data : undefined}
               onTriggers={onTriggers}
               run={run}
               store={store}
@@ -695,6 +699,7 @@ const WorkflowResourceView = ({
           catalog={read.catalog}
           draft={draft}
           latest={latest}
+          live={read.published}
           names={names}
           onTriggers={() => {
             open({ view: "settings", section: "triggers" });
@@ -936,9 +941,10 @@ export const Route = createFileRoute("/_shell/workflows/$workflow")({
     const triggers: Loaded<WorkflowTrigger[]> | undefined = manages
       ? triggersRead
       : undefined;
-    // Its builders see the draft drawn; anyone else, what runs.
+    // What runs: anyone else sees it drawn; its builders see the draft,
+    // and this while the draft has no drawing.
     const published: Loaded<WorkflowPublishedDiagram | null> | undefined =
-      role !== undefined && role !== "builder" ? publishedRead : undefined;
+      role === undefined ? undefined : publishedRead;
     // Not read is not read yet: the page reads it again as it follows it.
     const shared =
       role === "builder" && sharedRead.state === "ready"

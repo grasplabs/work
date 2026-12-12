@@ -2,6 +2,7 @@ import type {
   DiagramTask,
   WorkflowDiagram,
 } from "@grasp-os/shared/workflow-diagrams";
+import { uncheckedProblemCode } from "@grasp-os/shared/workflow-resources";
 import type {
   WorkflowDraft,
   WorkflowPublishedDiagram,
@@ -165,23 +166,49 @@ const StepPanel = ({
   );
 };
 
+/** Where the drawing comes from (`useDrawn`). */
+type DrawnFrom = "draft" | "earlier" | "live" | "none";
+
 /**
- * Why the drawing may be behind, while the draft doesn't pass: the Flow
- * then still draws it as it last passed here, when it has (`drawn`).
+ * Why the drawing may be behind, while the draft has none: it doesn't
+ * pass, or its check couldn't run just now, which is no fault of the
+ * draft's (`onCheck` reads it again). The Flow then draws it as it last
+ * passed here, or else its live version (`from`).
  */
 const Caption = ({
-  drawn,
+  from,
+  problems,
+  onCheck,
   undo,
 }: {
-  drawn: boolean;
+  from: DrawnFrom;
+  problems: WorkflowDraft["problems"];
+  onCheck: () => void;
   /** Undoes the builder's own last change, which may be what broke it. */
   undo?: () => void;
 }) => {
   const { t } = useLingui();
+  const unchecked = problems.some(({ code }) => code === uncheckedProblemCode);
+  let shown = "";
+  if (from === "earlier") {
+    shown = ` ${t`Its steps show as they last passed.`}`;
+  } else if (from === "live") {
+    shown = ` ${t`Its live version shows meanwhile.`}`;
+  }
   return (
     <p {...stylex.props(styles.caption)}>
-      {t`The draft doesn't pass yet: ask Grasp in the chat to fix it.`}
-      {drawn ? ` ${t`Its steps show as they last passed.`}` : null}
+      {unchecked
+        ? t`The draft couldn't be checked just now.`
+        : t`The draft doesn't pass yet: ask Grasp in the chat to fix it.`}
+      {shown}
+      {unchecked ? (
+        <>
+          {" "}
+          <Button onClick={onCheck} size="xs" variant="outline">
+            {t`Check again`}
+          </Button>
+        </>
+      ) : null}
       {undo === undefined ? null : (
         <>
           {" "}
@@ -208,15 +235,28 @@ const Nothing = ({ words, run }: { words: string; run?: ReactNode }) => (
 );
 
 /**
- * The diagram to draw: the draft's, or, while it has problems and none,
- * the one drawn last on this page.
+ * The diagram to draw and where it comes from: the draft's; while it has
+ * none, the one drawn last on this page; before any was, its live
+ * version's (`live`), so a workflow whose draft doesn't pass still shows
+ * what runs.
  */
-const useDrawn = (draft: WorkflowDraft): WorkflowDiagram | null => {
+const useDrawn = (
+  draft: WorkflowDraft,
+  live: WorkflowPublishedDiagram | null | undefined
+): { diagram: WorkflowDiagram | null; from: DrawnFrom } => {
   const [drawn, setDrawn] = useState(draft.diagram);
   if (draft.diagram !== null && draft.diagram !== drawn) {
     setDrawn(draft.diagram);
   }
-  return draft.diagram ?? drawn;
+  if (draft.diagram !== null) {
+    return { diagram: draft.diagram, from: "draft" };
+  }
+  if (drawn !== null) {
+    return { diagram: drawn, from: "earlier" };
+  }
+  return live === undefined || live === null
+    ? { diagram: null, from: "none" }
+    : { diagram: live.diagram, from: "live" };
 };
 
 /** Every step of `tasks`, nested ones too, in order. */
@@ -352,6 +392,7 @@ const HistoryTools = ({
 export const WorkflowFlow = ({
   store,
   draft: given,
+  live,
   trigger,
   run,
   catalog,
@@ -361,6 +402,8 @@ export const WorkflowFlow = ({
   /** Where a change of the draft is saved: none, and it is read only. */
   store?: DraftStore;
   draft: WorkflowDraft;
+  /** Its live version drawn, shown while the draft has no drawing yet; null before one is live. */
+  live?: WorkflowPublishedDiagram | null;
   trigger: TriggerKind | null | undefined;
   /** Run, which starts its live version by hand, in the face asked for; none before one is live. */
   run?: (face: RunFace) => ReactNode;
@@ -374,7 +417,7 @@ export const WorkflowFlow = ({
   const editing = useWorkflowEditing(store, given);
   const edits = store !== undefined;
   const { draft } = editing;
-  const diagram = useDrawn(draft);
+  const { diagram, from } = useDrawn(draft, live);
   const { chosen, step, open, openId, close } = useOpenStep(diagram);
   const endingOf = useEndingWords();
   const locked = busy || editing.saving || !edits;
@@ -564,7 +607,11 @@ export const WorkflowFlow = ({
       )}
       {draft.diagram === null ? (
         <Caption
-          drawn={diagram !== null}
+          from={from}
+          onCheck={() => {
+            void editing.check();
+          }}
+          problems={draft.problems}
           undo={
             editing.canUndo && !locked
               ? () => {
