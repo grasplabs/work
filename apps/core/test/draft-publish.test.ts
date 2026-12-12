@@ -19,6 +19,7 @@ import { allEvents } from "./audit-events.ts";
 import { agentWriting } from "./draft-writers.ts";
 import { mockIdp } from "./idp.ts";
 import { revisionOf } from "./live-version.ts";
+import { categorized, launchFixture, narrowed } from "./migrated-apps.ts";
 import { outcome, signedInApi, unique } from "./sign-in.ts";
 import { startedChat } from "./started-chats.ts";
 import { storedGrant } from "./stored-grants.ts";
@@ -1131,6 +1132,56 @@ describe(
         passed: false,
         atThePage: true,
         refused: "app.draft_failed",
+      });
+    });
+
+    it("fails the check of a draft whose migration fails on its fixtures, naming it, as publishing refuses it, and its review says so", async () => {
+      const builder = await signedInApi(idp, "builder");
+      const app = await appOf(builder);
+      const subject = { kind: "app", id: app } as const;
+      const first = categorized("v.string()");
+      await publishing(builder, app, first);
+      // Its fixture expects a launch note to come out general.
+      const revision = await writeDraft(
+        builder,
+        app,
+        await narrowed(
+          first,
+          categorized('v.enum(["launch", "general"])'),
+          launchFixture("general")
+        )
+      );
+
+      const check = await builder.api.drafts.check(subject);
+      const { migrations } = await builder.api.apps.review(app);
+      const refused = await outcome(
+        builder.api.drafts.publish(subject, revision)
+      );
+
+      const failed = "Migration `narrowing` failed on fixture 1";
+      expect({
+        passed: check.passed,
+        named: check.problems.some(({ message }) => message.includes(failed)),
+        migrations: migrations?.map(({ failure, ...migration }) => ({
+          ...migration,
+          failed: failure?.includes(failed) === true,
+        })),
+        refused,
+        versions: await versionsOf(builder, app),
+      }).toStrictEqual({
+        passed: false,
+        named: true,
+        migrations: [
+          {
+            name: "narrowing",
+            table: "notes",
+            change: "added",
+            fixtures: 1,
+            failed: true,
+          },
+        ],
+        refused: "app.draft_failed",
+        versions: [1],
       });
     });
 

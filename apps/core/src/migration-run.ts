@@ -910,22 +910,38 @@ const failedEvidence = (
   );
 
 /**
+ * The fixture `evidence` blames, counted from 1 as its author reads them;
+ * null when none is to blame, or none failed.
+ */
+const failedFixture = ({ failure }: MigrationEvidence): number | null =>
+  failure === null || failure.fixture === null ? null : failure.fixture + 1;
+
+/**
  * `version.migration_fixtures_failed` for `evidence`: the migration, the
- * fixture (counted from 1, as its author reads them; null when none is to
- * blame) and why. Fixtures are the App's own data, so this is safe to
- * show whoever publishes the version.
+ * fixture (`failedFixture`) and why. Fixtures are the App's own data, so
+ * this is safe to show whoever publishes the version.
  */
 const fixturesFailedError = (evidence: MigrationEvidence): Error =>
   versionErrors.create("version.migration_fixtures_failed", {
     migration: evidence.migration,
-    fixture:
-      evidence.failure?.fixture === null ||
-      evidence.failure?.fixture === undefined
-        ? null
-        : evidence.failure.fixture + 1,
+    fixture: failedFixture(evidence),
     reason: evidence.failure?.reason ?? null,
     issues: [...(evidence.failure?.issues ?? [])],
   });
+
+/**
+ * What `fixturesFailedError` says of `evidence`, a migration whose
+ * fixtures failed, its details in words: the migration, the fixture and
+ * why, as a draft's check names it before it is published (app-gate.ts).
+ */
+export const fixturesFailedMessage = (evidence: MigrationEvidence): string => {
+  const fixture = failedFixture(evidence);
+  const where = fixture === null ? "" : ` on fixture ${fixture}`;
+  const issues = evidence.failure?.issues ?? [];
+  const why = issues.length === 0 ? "" : `: ${issues.join("; ")}`;
+  const said = `${fixturesFailedError(evidence).message} Migration \`${evidence.migration}\` failed${where} (${evidence.failure?.reason ?? "unknown"})${why}`;
+  return said.endsWith(".") ? said : `${said}.`;
+};
 
 /**
  * Refuses publishing a version while any of its migrations failed on its

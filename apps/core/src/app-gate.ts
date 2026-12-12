@@ -701,7 +701,7 @@ export interface GateRun {
  * | pages type check | ok, type errors | yes |
  * | pages type check | `rule: "check"` (tsrs stopped, crashed, answer unread), checker away | no |
  * | pages | checked on stand-ins (`standIn`) while the seal refuses the server code | yes |
- * | server check | ok, none, failed (type errors, undeclared functions, a seal refusal of the draft's own) | yes |
+ * | server check | ok, none, failed (type errors, undeclared functions, a migration's fixtures failing, a seal refusal of the draft's own) | yes |
  * | server check | `version.inspection_failed`, stopped, `rule: "check"`, threw | no |
  * | lint | ok, none, failed (Ultracite's findings) | yes |
  * | lint | a file stopped at its bounds alone (`unlinted`), a batch thrown (deadline, crash) | no |
@@ -786,7 +786,12 @@ export const gate = async (
   const inspection = async (): Promise<DraftInspection> => {
     try {
       const sealed = await release();
-      return { manifest: sealed.app };
+      // Its migrations ran on their fixtures as it sealed: one that
+      // failed fails the server check, as it would refuse the publish.
+      return {
+        manifest: sealed.app,
+        evidence: sealed.manifest.migrationEvidence,
+      };
     } catch (error) {
       if (!sealRefused(error)) {
         throw error;

@@ -23,13 +23,14 @@ import type { Draft } from "@grasp-os/shared/drafts";
 import { canonicalText } from "@grasp-os/shared/json";
 import { errorFields, log } from "@grasp-os/shared/log";
 import type { Identity } from "@grasp-os/shared/rpc";
-import { and, eq } from "drizzle-orm";
+import { and, eq, isNull } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import { z } from "zod";
 
 import {
   defineInDraft,
   draftDefinitions,
+  planBasisOf,
   saveDraftChanges,
 } from "./agent-builds.ts";
 import {
@@ -62,8 +63,10 @@ import { inList } from "./db/d1.ts";
 import { draftRelease } from "./draft-runs.ts";
 import type { DraftState } from "./draft-store.ts";
 import { filesOf, nextLabel } from "./drafts.ts";
+import { fixturesFailedMessage } from "./migration-run.ts";
 import { buildAppCode, buildPages } from "./pages.ts";
 import { permissionsOpenTo } from "./permissions-open.ts";
+import { jsonOf } from "./request-body.ts";
 import { takesFile } from "./workflows/start-files.ts";
 
 // What is App-only about an App's draft, for its builders (`apps.review`,
@@ -89,9 +92,29 @@ import { takesFile } from "./workflows/start-files.ts";
 const boundContractSchema = z.object({ args: z.json() });
 
 /**
+ * Whether a stored workflow contract declares a file in its args. Returns
+ * `false` when the JSON is malformed, doesn't match the contract shape, or
+ * its `args` value isn't a readable descriptor: one broken workflow never
+ * blanks the rest of the review.
+ */
+const contractTakesFile = (contract: string): boolean => {
+  const parsed = boundContractSchema.safeParse(jsonOf(contract));
+  if (!parsed.success) {
+    return false;
+  }
+  try {
+    return takesFile(descriptorFromText(JSON.stringify(parsed.data.args)));
+  } catch {
+    return false;
+  }
+};
+
+/**
  * Whether the live version of any workflow the draft of an App binds once
  * live takes a file in its args, as that version's contract says: what
- * its release seals (`sealed`, bound-workflows.ts).
+ * its release seals (`sealed`, bound-workflows.ts). A workflow deleted,
+ * or whose contract doesn't read, takes none: one workflow never blanks
+ * the rest of the review.
  */
 const boundTakesFile = async (
   env: Env,
@@ -110,23 +133,14 @@ const boundTakesFile = async (
       workflowResources,
       and(
         eq(workflowResources.id, workflowResourceVersions.workflowResourceId),
-        eq(workflowResources.currentVersion, workflowResourceVersions.version)
+        eq(workflowResources.currentVersion, workflowResourceVersions.version),
+        isNull(workflowResources.deletedAt)
       )
     )
     .where(inList(workflowResourceVersions.workflowResourceId, workflows));
-  for (const row of rows) {
-    const parsed =
-      row.contract === null
-        ? undefined
-        : boundContractSchema.safeParse(JSON.parse(row.contract));
-    if (
-      parsed?.success === true &&
-      takesFile(descriptorFromText(JSON.stringify(parsed.data.args)))
-    ) {
-      return true;
-    }
-  }
-  return false;
+  return rows.some(
+    (row) => row.contract !== null && contractTakesFile(row.contract)
+  );
 };
 
 /**
@@ -190,34 +204,41 @@ const handsFilesOf = async (
 };
 
 /**
- * The explicit migrations of the draft (`next`, its manifest) the live
- * version (`previous`, none while none is) doesn't have as they are (see
- * `AppReview.migrations`), read from each one's App manifest, so
+ * The explicit migrations of the draft (`next`, the release it seals to)
+ * the live version (`previous`, none while none is) doesn't have as they
+ * are (see `AppReview.migrations`), read from each one's App manifest, so
  * wherever and however they are declared or registered. A migration
  * declared the same counts as modified when the server code changed
  * (`serverChanged`): its transform may run any of it.
  */
 const migrationsOf = (
-  next: AppManifest,
+  next: Pick<Release, "app" | "manifest">,
   previous: AppManifest | undefined,
   serverChanged: boolean
 ): NonNullable<AppReview["migrations"]> => {
   const had = previous?.migrations ?? {};
   const listed: NonNullable<AppReview["migrations"]> = [];
-  for (const declared of Object.values(next.migrations)) {
+  for (const declared of Object.values(next.app.migrations)) {
     const old = Object.hasOwn(had, declared.name)
       ? had[declared.name]
       : undefined;
     const { name, table } = declared;
-    // A draft's fixtures run only as it is published, sealed.
-    const fixtures = declared.fixtures.length;
+    // Its fixtures ran as the draft sealed (migration-run.ts
+    // `migrationEvidence`), as they run again as it is published.
+    const failed = next.manifest.migrationEvidence.find(
+      (evidence) => evidence.migration === name && !evidence.passed
+    );
+    const fixtures = {
+      fixtures: declared.fixtures.length,
+      failure: failed === undefined ? null : fixturesFailedMessage(failed),
+    };
     if (old === undefined) {
-      listed.push({ name, table, change: "added", fixtures });
+      listed.push({ name, table, change: "added", ...fixtures });
     } else if (
       canonicalText(old) !== canonicalText(declared) ||
       serverChanged
     ) {
-      listed.push({ name, table, change: "modified", fixtures });
+      listed.push({ name, table, change: "modified", ...fixtures });
     }
   }
   return listed;
@@ -312,7 +333,7 @@ const manifestReviewOf = async (
         ? undefined
         : await versionManifest(env, found.id, before.version, before.files);
     return {
-      migrations: migrationsOf(release.app, previous, serverChanged),
+      migrations: migrationsOf(release, previous, serverChanged),
       handsFilesToWorkflows: await handsFilesOf(env, release),
       readsPeople:
         declaredPermission(release.app, "people", "people") !== undefined,
@@ -332,10 +353,10 @@ const manifestReviewOf = async (
 /**
  * Whether `draft`'s definition (its own, or its base's) differs from the
  * live version's (none while none is), and what publishing it does to the
- * App's records (`plan`, the store's plan of the move from the live
- * version's): null when the definition can't be read. A draft that holds
- * its base's starts with none of its answers, as publishing it commits it
- * (apps.ts, `draftOwnDefinition`).
+ * App's records (`plan`, the store's plan of the move from what it holds,
+ * with what the draft migrates: `planBasisOf`): null when the definition
+ * can't be read. A draft that holds its base's starts with none of its
+ * answers, as publishing it commits it (apps.ts, `draftOwnDefinition`).
  */
 const definitionReviewOf = async (
   env: Env,
@@ -352,7 +373,7 @@ const definitionReviewOf = async (
     return {
       changed,
       plan: definitionPlan(
-        live?.definition ?? null,
+        await planBasisOf(env, found.id, draft),
         draftOwnDefinition(draft, own.definition)
       ),
     };
@@ -541,7 +562,7 @@ export const draftDataModel = async (
   }
   return {
     model: dataModelOf(held.own),
-    plan: definitionPlan(held.before, held.own),
+    plan: definitionPlan(held.basis, held.own),
     uses: await indexUses(env, found.id, held.files),
   };
 };

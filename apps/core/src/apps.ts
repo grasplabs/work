@@ -1225,6 +1225,33 @@ export interface DraftCommit {
 }
 
 /**
+ * What committing a draft of `app` over `parent` would store
+ * (`commitDraft`), worked out without committing it: its tree, and its
+ * definition (`definition`, or a new App's empty one) with the function
+ * IDs it carries (`storedVersion`). What a publish checks before it
+ * commits (app-publish.ts).
+ */
+export const draftVersion = async (
+  env: Env,
+  app: Pick<App, "id" | "name">,
+  {
+    parent,
+    files,
+    definition,
+  }: Pick<DraftCommit, "parent" | "files" | "definition">
+): Promise<StoredVersion> => {
+  const latest =
+    parent === null ? undefined : await findVersion(env, app.id, parent);
+  return await storedVersion(
+    env,
+    app.id,
+    new Map(files),
+    definition ?? emptyDefinition(app.name),
+    await carriedDefinitions(env, app.id, latest)
+  );
+};
+
+/**
  * Commits the App's draft (`DraftCommit`) as its next version, by
  * `by`, one of its builders publishing it (app-publish.ts): not live
  * yet, which the publish makes it. Its files were built as they were
@@ -1404,46 +1431,76 @@ export const requireUnrevoked = async (
 };
 
 /**
- * That `version` of `app` doesn't hold exactly what a version whose
- * release an admin revoked holds, its files and its definition alike, as
- * SQL: held in the statement that makes the version live, so a revocation
- * landing at any time before refuses it.
+ * Whether a version of `app` whose release an admin revoked holds exactly
+ * `tree` and `definitionHash` (SQL, or values), its files and its
+ * definition alike, as SQL.
  */
-const contentUnrevokedSql = (app: AppId, version: number) =>
-  sql`NOT EXISTS (SELECT 1 FROM app_versions AS this
-    JOIN app_versions AS revoked
-      ON revoked.app_id = this.app_id
-      AND revoked.tree = this.tree
-      AND revoked.definition_hash IS this.definition_hash
+const revokedContentSql = (
+  app: AppId,
+  { tree, definitionHash }: { tree: SQL; definitionHash: SQL }
+) =>
+  sql`EXISTS (SELECT 1 FROM app_versions AS revoked
     JOIN sdk_release_manifests AS manifest
       ON manifest.app_id = revoked.app_id
       AND manifest.version = revoked.version
-    WHERE this.app_id = ${app} AND this.version = ${version}
+    WHERE revoked.app_id = ${app}
+      AND revoked.tree = ${tree}
+      AND revoked.definition_hash IS ${definitionHash}
       AND ${releaseRevocationSql(sql.raw("manifest"))} = 'version')`;
 
 /**
- * Refuses `version` of `app` when it holds exactly what a version whose
- * release an admin revoked holds, its files and its definition alike
- * (`version.content_revoked`, `contentUnrevokedSql`): the exact revoked
+ * That `version` of `app` doesn't hold exactly what a version whose
+ * release an admin revoked holds (`revokedContentSql`), as SQL: held in
+ * the statement that makes the version live, so a revocation landing at
+ * any time before refuses it.
+ */
+const contentUnrevokedSql = (app: AppId, version: number) =>
+  sql`NOT EXISTS (SELECT 1 FROM app_versions AS this
+    WHERE this.app_id = ${app} AND this.version = ${version}
+      AND ${revokedContentSql(app, {
+        tree: sql`this.tree`,
+        definitionHash: sql`this.definition_hash`,
+      })})`;
+
+/**
+ * Refuses content, `tree` and `definitionHash`, that is exactly what a
+ * version of `app` whose release an admin revoked holds, its files and
+ * its definition alike (`version.content_revoked`): the exact revoked
  * code isn't published again as a new version, from a checkpoint or a
  * version restored. Code changed in the least is another version's: a
  * guard against bringing the same back by accident, not a review of it.
- * Checked before its build for a clear refusal, and held again as it goes
- * live.
+ * Checked for a draft before it is committed (app-publish.ts), and for a
+ * version before its build (`requireContentUnrevoked`); held again as it
+ * goes live (`contentUnrevokedSql`).
+ */
+export const requireUnrevokedContent = async (
+  env: Env,
+  app: AppId,
+  { tree, definitionHash }: { tree: string; definitionHash: string | null }
+): Promise<void> => {
+  const row = await drizzle(env.DB).get<{ revoked: number }>(
+    sql`SELECT ${revokedContentSql(app, {
+      tree: sql`${tree}`,
+      definitionHash: sql`${definitionHash}`,
+    })} AS revoked`
+  );
+  if (row?.revoked === 1) {
+    throw versionErrors.create("version.content_revoked");
+  }
+};
+
+/**
+ * Refuses `version` of `app` when it holds exactly what a version whose
+ * release an admin revoked holds (`requireUnrevokedContent`): checked
+ * before its build for a clear refusal, and as a version is restored.
  */
 export const requireContentUnrevoked = async (
   env: Env,
   app: AppId,
   version: number
 ): Promise<void> => {
-  const row = await drizzle(env.DB)
-    .select({ id: apps.id })
-    .from(apps)
-    .where(and(eq(apps.id, app), sql`NOT ${contentUnrevokedSql(app, version)}`))
-    .get();
-  if (row !== undefined) {
-    throw versionErrors.create("version.content_revoked");
-  }
+  const row = await findVersion(env, app, version);
+  await requireUnrevokedContent(env, app, row);
 };
 
 /**
@@ -1607,11 +1664,13 @@ export const activateVersion = async (
   const previous = found.currentVersion;
   // No workflow bound to one of the App's functions loses it, or finds it
   // changed so its calls no longer fit (app-function-bindings.ts).
+  const functionIds = await releaseFunctionsOf(env, release);
   const served = await requireBoundFunctionsServed(
     env,
     appId,
     previous,
-    release
+    release,
+    functionIds
   );
   // What the version binds of its workflows, as its release sealed it,
   // checked now and bound in the same batch (app-workflow-bindings.ts).
@@ -1780,7 +1839,13 @@ export const activateVersion = async (
       throw versionErrors.create("version.unpublished");
     }
     // A workflow bound since to a function it doesn't serve: named.
-    await requireBoundFunctionsServed(env, appId, previous, release);
+    await requireBoundFunctionsServed(
+      env,
+      appId,
+      previous,
+      release,
+      functionIds
+    );
     // A workflow it binds deleted, or no longer the person's to bind.
     await bindingsOf();
     // What is left is a conflict: the base moved.

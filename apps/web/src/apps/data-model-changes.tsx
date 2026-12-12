@@ -88,6 +88,36 @@ const lineOf = (
   asks?: PlanField
 ): PlanLine => ({ key, tone, text, ...(asks === undefined ? {} : { asks }) });
 
+/** A check of the plan's: its field, and what its records may hold. */
+type PlanCheck = DefinitionPlan["checks"][number];
+
+/**
+ * That the records of a check's field need a value: those that lack it,
+ * hold null in it, or either.
+ */
+const needsValue = ({ table, field, absent, nulls }: PlanCheck) => {
+  if (absent && nulls) {
+    return msg`Records in ${table} that lack ${field} or hold null in it need a value before this can be published.`;
+  }
+  return nulls
+    ? msg`Records in ${table} that hold null in ${field} need a value before this can be published.`
+    : msg`Records in ${table} that lack ${field} need a value before this can be published.`;
+};
+
+/**
+ * The value the records of a check's field get: those that lack it, hold
+ * null in it, or either.
+ */
+const getsValue = ({ table, field, answer, absent, nulls }: PlanCheck) => {
+  const value = valueText(answer);
+  if (absent && nulls) {
+    return msg`Records in ${table} that lack ${field} or hold null in it get “${value}”.`;
+  }
+  return nulls
+    ? msg`Records in ${table} that hold null in ${field} get “${value}”.`
+    : msg`Records in ${table} that lack ${field} get “${value}”.`;
+};
+
 /** What `plan` does, line by line, in the page's language. */
 export const planLines = (plan: DefinitionPlan, i18n: I18n): PlanLine[] => [
   ...plan.addedTables.map((table) =>
@@ -123,23 +153,17 @@ export const planLines = (plan: DefinitionPlan, i18n: I18n): PlanLine[] => [
       )
     )
   ),
-  ...plan.checks.map(({ table, field, answer }) => {
-    if (answer === null) {
+  ...plan.checks.map((check) => {
+    const { table, field } = check;
+    if (!check.answered) {
       return lineOf(
         `check:${table}.${field}`,
         "needs",
-        i18n._(
-          msg`Records in ${table} that lack ${field} need a value before this can be published.`
-        ),
+        i18n._(needsValue(check)),
         { table, field }
       );
     }
-    const value = valueText(answer);
-    return lineOf(
-      `check:${table}.${field}`,
-      "added",
-      i18n._(msg`Records in ${table} that lack ${field} get “${value}”.`)
-    );
+    return lineOf(`check:${table}.${field}`, "added", i18n._(getsValue(check)));
   }),
   ...plan.keptTables.map((table) =>
     lineOf(
@@ -579,8 +603,8 @@ export const useModelChanges = ({
     // A value is asked for only where the App's records need one: the
     // plan from the version people use.
     const unanswered = previewed.plan.checks.some(
-      ({ table, field, answer }) =>
-        answer === null && table === target?.table && field === target.field
+      ({ table, field, answered: given }) =>
+        !given && table === target?.table && field === target.field
     );
     // A value is asked only for a field every record must hold: records
     // that leave an optional one out, or no longer fit it, keep without.

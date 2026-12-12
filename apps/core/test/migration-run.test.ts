@@ -507,12 +507,15 @@ describe("an explicit migration", { timeout: 120_000 }, () => {
       table: "derive_category",
       change: "added",
       fixtures: 1,
+      failure: null,
     });
     expect(review.migrations).toContainEqual({
       name: "writes-managed",
       table: "writes_managed",
       change: "added",
       fixtures: 1,
+      failure:
+        "A change to the App's existing data failed its check, so it wasn't published. Ask Grasp in the chat to fix it. Migration `writes-managed` failed on fixture 1 (invalid_output): _id: The object has a key that isn't declared.",
     });
     expect(review.migrations).toHaveLength(Object.keys(handlers).length);
   });

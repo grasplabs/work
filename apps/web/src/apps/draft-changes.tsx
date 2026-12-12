@@ -139,12 +139,19 @@ export const DataChanges = ({
   return (
     <div {...stylex.props(styles.tight)}>
       <PlanList lines={lines} />
-      {migrations.map(({ name, table }) => (
+      {migrations.map(({ name, table, failure }) => (
         <Text key={name} size="sm" color="muted">
-          <Trans>
-            The migration {name} rewrites every record of {table} once your team
-            has this version.
-          </Trans>
+          {failure === null ? (
+            <Trans>
+              The migration {name} rewrites every record of {table} once your
+              team has this version.
+            </Trans>
+          ) : (
+            <Trans>
+              The migration {name} of {table} failed on its test records, so
+              this can&apos;t be published. Ask Grasp in the chat to fix it.
+            </Trans>
+          )}
         </Text>
       ))}
     </div>

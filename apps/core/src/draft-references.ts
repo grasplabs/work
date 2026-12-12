@@ -5,6 +5,7 @@ import {
 } from "@grasp-os/compiler";
 import { ownFiles, generatedPaths } from "@grasp-os/runtime/host";
 import type { AppManifest } from "@grasp-os/runtime/host";
+import type { MigrationEvidence } from "@grasp-os/shared/app-releases";
 import { isExpectedError } from "@grasp-os/shared/errors";
 import type { AppId } from "@grasp-os/shared/ids";
 
@@ -97,11 +98,16 @@ export const withReferencesText = async (
 
 /**
  * How inspecting a draft's server code went (`inspectDraft`): what it
- * registers, or the expected error it was refused with (it doesn't
- * build, its registration threw, or the sandbox ended it).
+ * registers, with what running its migrations on their fixtures found
+ * as its seal ran them (`evidence`, app-gate.ts; none from an inspection
+ * alone), or the expected error it was refused with (it doesn't build,
+ * its registration threw, or the sandbox ended it).
  */
 export type DraftInspection =
-  | { readonly manifest: AppManifest }
+  | {
+      readonly manifest: AppManifest;
+      readonly evidence?: readonly MigrationEvidence[];
+    }
   | { readonly failed: Error };
 
 /**

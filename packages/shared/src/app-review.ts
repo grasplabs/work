@@ -46,7 +46,8 @@ export interface AppReview {
    * its table, whoever owns it, once the version runs on the App's
    * store. Null when its manifest can't be read (its code doesn't build
    * or inspect): it may then rewrite any table. Each says how many
-   * fixtures publishing runs it on: one that fails refuses the publish.
+   * fixtures publishing runs it on, and whether they passed as the draft
+   * sealed: one that fails refuses the publish.
    */
   migrations:
     | {
@@ -54,6 +55,11 @@ export interface AppReview {
         table: string;
         change: "added" | "modified";
         fixtures: number;
+        /**
+         * Why its fixtures failed as the draft sealed, naming the fixture
+         * (core's words); null when they all passed.
+         */
+        failure: string | null;
       }[]
     | null;
   /**

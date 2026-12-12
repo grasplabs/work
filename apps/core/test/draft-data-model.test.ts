@@ -6,7 +6,7 @@ import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vite-plus/test";
 
 import { loadRelease } from "../src/app-releases.ts";
-import { boundIn } from "./app-definitions.ts";
+import { boundIn, publishApp, writeApp } from "./app-definitions.ts";
 import { release } from "./apps.ts";
 import { allEvents } from "./audit-events.ts";
 import { mockIdp } from "./idp.ts";
@@ -16,6 +16,7 @@ import {
   jobWaitingOf,
   requestsApp,
 } from "./json-workflow-apps.ts";
+import { categorized, narrowed } from "./migrated-apps.ts";
 import { notesFiles } from "./notes-client-app.ts";
 import { calledAs } from "./sealed-apps.ts";
 import { signedInApi, unique } from "./sign-in.ts";
@@ -263,10 +264,28 @@ describe(
         left: [previewed, answered].map((each) => each.ok && each.revision),
       }).toStrictEqual({
         // The note the App holds lacks the category: checked, unanswered.
-        previewed: [{ table: "notes", field: "category", answer: null }],
+        previewed: [
+          {
+            table: "notes",
+            field: "category",
+            answer: null,
+            answered: false,
+            absent: true,
+            nulls: false,
+          },
+        ],
         previewedFields: ["title", "body", "category"],
         unchangedFields: ["title", "body"],
-        answered: [{ table: "notes", field: "category", answer: "general" }],
+        answered: [
+          {
+            table: "notes",
+            field: "category",
+            answer: "general",
+            answered: true,
+            absent: true,
+            nulls: false,
+          },
+        ],
         // Only the change made was saved.
         revisions: [start + 1],
         left: [start, start + 1],
@@ -375,6 +394,112 @@ describe(
         ],
         // The removal, the field added, and the rename and retype as one.
         revisions: [start + 3],
+      });
+    });
+
+    it("counts null as the answer for the records a required field that takes null checks", async () => {
+      const { builder, app } = await notesWithANote();
+
+      const added = await defined(builder.api, app, {
+        op: "addField",
+        table: "notes",
+        name: "category",
+        type: "v.string().nullable()",
+        answer: null,
+      });
+
+      expect(added.ok && added.plan.checks).toStrictEqual([
+        {
+          table: "notes",
+          field: "category",
+          answer: null,
+          answered: true,
+          absent: true,
+          nulls: false,
+        },
+      ]);
+    });
+
+    it("plans a field narrowed by a migration of its table as its publish applies it, and refuses it without one, as its check does", async () => {
+      const builder = await signedInApi(idp, "builder");
+      const { id: app } = await builder.api.apps.create({ name: "Notes" });
+      const subject = { kind: "app", id: app } as const;
+      const first = categorized("v.string()");
+      const second = categorized('v.enum(["launch", "general"])');
+      await publishApp(builder.api, app, first);
+      await writeApp(builder.api, app, second);
+      const planned = async () => {
+        const { plan } = await builder.api.apps.review(app);
+        const model = await builder.api.apps.dataModel(app);
+        const check = await builder.api.drafts.check(subject);
+        return {
+          reviewed: plan?.refused,
+          modelled: model.plan.refused,
+          passed: check.passed,
+          named: check.problems.map(({ message }) =>
+            message.includes("`category`")
+          ),
+        };
+      };
+
+      const unmigrated = await planned();
+      const { files } = await narrowed(first, second);
+      await writeApp(builder.api, app, {
+        "server/migrations/narrowing.ts":
+          files["server/migrations/narrowing.ts"] ?? "",
+      });
+      const migrated = await planned();
+
+      const refused = [
+        { table: "notes", field: "category", reason: "field_changed" },
+      ];
+      expect({ unmigrated, migrated }).toStrictEqual({
+        unmigrated: {
+          reviewed: refused,
+          modelled: refused,
+          passed: false,
+          named: [true],
+        },
+        // Its records are rewritten by the migration, which publishing
+        // runs from the schema the store holds.
+        migrated: { reviewed: [], modelled: [], passed: true, named: [] },
+      });
+    });
+
+    it("refuses, as its publish would, a table added under the name of one the App's store keeps", async () => {
+      const { builder, app } = await notesWithANote();
+      const subject = { kind: "app", id: app } as const;
+      const published = async () => {
+        const { revision } = await builder.api.drafts.get(subject);
+        await builder.api.drafts.publish(subject, revision);
+      };
+      const tags = {
+        op: "addTable",
+        name: "tags",
+        fields: { label: "v.string()" },
+      };
+      // Published, then left out: the store keeps it, and its records.
+      await defined(builder.api, app, tags);
+      await published();
+      await defined(builder.api, app, { op: "removeTable", table: "tags" });
+      await published();
+
+      // Under a new ID, as a table added anew takes one.
+      const added = await defined(builder.api, app, tags);
+      const { plan } = await builder.api.apps.review(app);
+      const check = await builder.api.drafts.check(subject);
+
+      const refused = [{ table: "tags", reason: "name_taken" }];
+      expect({
+        added: added.ok && added.plan.refused,
+        reviewed: plan?.refused,
+        passed: check.passed,
+        named: check.problems.map(({ message }) => message.includes("`tags`")),
+      }).toStrictEqual({
+        added: refused,
+        reviewed: refused,
+        passed: false,
+        named: [true],
       });
     });
 

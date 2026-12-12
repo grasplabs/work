@@ -131,10 +131,18 @@ export interface DefinitionPlan {
   /** Fields every record still fits: nothing to check. */
   widenedFields: PlanField[];
   /**
-   * Fields every record is checked against, and the value a record
-   * lacking one takes (`answer`, JSON): null until the draft gives one.
+   * Fields every record is checked against: records may lack one
+   * (`absent`) or hold null in it (`nulls`), which its type no longer
+   * takes. `answer` (JSON) is the value those records take once the
+   * draft gives one (`answered`): null is an answer too, for a field
+   * that takes it.
    */
-  checks: (PlanField & { answer: unknown })[];
+  checks: (PlanField & {
+    answer: unknown;
+    answered: boolean;
+    absent: boolean;
+    nulls: boolean;
+  })[];
   /** Tables the schema left out: kept with their records, never dropped. */
   keptTables: string[];
   /** Fields the schema left out: kept in every record, never dropped. */

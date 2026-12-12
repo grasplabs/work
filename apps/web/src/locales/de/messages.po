@@ -14932,12 +14932,28 @@ msgid "Records"
 msgstr "Datensätze"
 
 #: src/apps/data-model-changes.tsx
+msgid "Records in {table} that hold null in {field} get “{value}”."
+msgstr "Datensätze in {table} mit null in {field} bekommen „{value}“."
+
+#: src/apps/data-model-changes.tsx
+msgid "Records in {table} that hold null in {field} need a value before this can be published."
+msgstr "Datensätze in {table} mit null in {field} brauchen einen Wert, bevor dies veröffentlicht werden kann."
+
+#: src/apps/data-model-changes.tsx
 msgid "Records in {table} that lack {field} get “{value}”."
 msgstr "Datensätze in {table} ohne {field} bekommen „{value}“."
 
 #: src/apps/data-model-changes.tsx
 msgid "Records in {table} that lack {field} need a value before this can be published."
 msgstr "Datensätze in {table} ohne {field} brauchen einen Wert, bevor dies veröffentlicht werden kann."
+
+#: src/apps/data-model-changes.tsx
+msgid "Records in {table} that lack {field} or hold null in it get “{value}”."
+msgstr "Datensätze in {table} ohne {field} oder mit null darin bekommen „{value}“."
+
+#: src/apps/data-model-changes.tsx
+msgid "Records in {table} that lack {field} or hold null in it need a value before this can be published."
+msgstr "Datensätze in {table} ohne {field} oder mit null darin brauchen einen Wert, bevor dies veröffentlicht werden kann."
 
 #: src/interview/words.ts
 msgid "Recurring work"
@@ -18918,6 +18934,10 @@ msgstr "Die Nachricht wird jetzt gelöscht, ebenso das, was ich darin markiert h
 #: src/interview/composer.tsx
 msgid "The microphone is not available here. Type your answer."
 msgstr "Das Mikrofon ist hier nicht verfügbar. Tippen Sie Ihre Antwort."
+
+#: src/apps/draft-changes.tsx
+msgid "The migration {name} of {table} failed on its test records, so this can't be published. Ask Grasp in the chat to fix it."
+msgstr "Die Migration {name} von {table} ist an ihren Testdatensätzen gescheitert, daher kann dies nicht veröffentlicht werden. Bitten Sie Grasp im Chat, sie zu korrigieren."
 
 #: src/apps/draft-changes.tsx
 msgid "The migration {name} rewrites every record of {table} once your team has this version."

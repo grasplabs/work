@@ -674,6 +674,10 @@ describe("an App's data model, changed in its workspace", () => {
                 field: "status",
                 answer:
                   "answer" in operation ? (operation.answer ?? null) : null,
+                answered:
+                  "answer" in operation && operation.answer !== undefined,
+                absent: true,
+                nulls: false,
               },
             ],
           },
@@ -950,7 +954,16 @@ describe("an App's data model, changed in its workspace", () => {
           model: withField(model, text(operation.name, true)),
           plan: {
             ...nothingPlanned,
-            checks: [{ table: "notes", field: operation.name, answer: null }],
+            checks: [
+              {
+                table: "notes",
+                field: operation.name,
+                answer: null,
+                answered: false,
+                absent: true,
+                nulls: false,
+              },
+            ],
           },
         };
       }
@@ -1131,7 +1144,16 @@ describe("an App's data model, changed in its workspace", () => {
             ...nothingPlanned,
             checks:
               operation.field === "status"
-                ? [{ table: "notes", field: "status", answer: null }]
+                ? [
+                    {
+                      table: "notes",
+                      field: "status",
+                      answer: null,
+                      answered: false,
+                      absent: true,
+                      nulls: false,
+                    },
+                  ]
                 : [],
           },
         };
@@ -1164,6 +1186,82 @@ describe("an App's data model, changed in its workspace", () => {
         "v.number().max(10).nullable().default(0)",
         "v.string().max(100).optional()",
       ],
+    });
+  });
+
+  it("asks nothing more of a field its records' answer is null for, and says which records hold null", async () => {
+    const model = notesModel();
+    const score: DataModelField = {
+      id: "id-score",
+      name: "score",
+      type: { kind: "number", integer: false, min: null, max: null },
+      required: true,
+      code: "v.number()",
+      nullable: false,
+      defaultCode: null,
+    };
+    const sent = await shown(withField(model, score), (operation, held) => {
+      if (operation.op !== "changeField") {
+        throw new Error(`Not asked for: ${operation.op}`);
+      }
+      // The notes lacking status take null, which it takes: answered.
+      // Those holding null in score, which no longer takes it, need one.
+      const check =
+        operation.field === "status"
+          ? { answer: null, answered: true, absent: true, nulls: false }
+          : {
+              answer: operation.answer ?? null,
+              answered: operation.answer !== undefined,
+              absent: false,
+              nulls: true,
+            };
+      return {
+        ok: true,
+        model: held,
+        plan: {
+          ...nothingPlanned,
+          checks: [{ table: "notes", field: operation.field, ...check }],
+        },
+      };
+    });
+
+    await showFields();
+    await openField("status");
+    await type("Most characters", "100");
+    await press(button("Save"));
+    const answered = {
+      asked: document.body.textContent.includes(
+        "What should the ones without status get?"
+      ),
+      said: document.body.textContent.includes(
+        "Records in notes that lack status get “null”."
+      ),
+      blocked: button("Make the change")?.hasAttribute("disabled"),
+    };
+    await press(button("Make the change"));
+    await openField("score");
+    await type("Highest", "10");
+    await press(button("Save"));
+    await type("Value for score", "5");
+    await press(button("Make the change"));
+    await press(button("1 change to publish"));
+
+    expect({
+      answered,
+      heldNull: document.body.textContent.includes(
+        "Records in notes that hold null in score get “5”."
+      ),
+      made: sent
+        .filter(({ preview }) => !preview)
+        .flatMap(({ operation }) => operationsIn(operation))
+        .map((operation) =>
+          operation.op === "changeField" ? operation.answer : operation.op
+        ),
+    }).toStrictEqual({
+      answered: { asked: false, said: true, blocked: false },
+      heldNull: true,
+      // Only score's records were asked a value.
+      made: [undefined, 5],
     });
   });
 

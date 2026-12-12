@@ -14932,12 +14932,28 @@ msgid "Records"
 msgstr "Records"
 
 #: src/apps/data-model-changes.tsx
+msgid "Records in {table} that hold null in {field} get “{value}”."
+msgstr "Records in {table} that hold null in {field} get “{value}”."
+
+#: src/apps/data-model-changes.tsx
+msgid "Records in {table} that hold null in {field} need a value before this can be published."
+msgstr "Records in {table} that hold null in {field} need a value before this can be published."
+
+#: src/apps/data-model-changes.tsx
 msgid "Records in {table} that lack {field} get “{value}”."
 msgstr "Records in {table} that lack {field} get “{value}”."
 
 #: src/apps/data-model-changes.tsx
 msgid "Records in {table} that lack {field} need a value before this can be published."
 msgstr "Records in {table} that lack {field} need a value before this can be published."
+
+#: src/apps/data-model-changes.tsx
+msgid "Records in {table} that lack {field} or hold null in it get “{value}”."
+msgstr "Records in {table} that lack {field} or hold null in it get “{value}”."
+
+#: src/apps/data-model-changes.tsx
+msgid "Records in {table} that lack {field} or hold null in it need a value before this can be published."
+msgstr "Records in {table} that lack {field} or hold null in it need a value before this can be published."
 
 #: src/interview/words.ts
 msgid "Recurring work"
@@ -18918,6 +18934,10 @@ msgstr "The message is deleted now, and so is what I marked in it. If something 
 #: src/interview/composer.tsx
 msgid "The microphone is not available here. Type your answer."
 msgstr "The microphone is not available here. Type your answer."
+
+#: src/apps/draft-changes.tsx
+msgid "The migration {name} of {table} failed on its test records, so this can't be published. Ask Grasp in the chat to fix it."
+msgstr "The migration {name} of {table} failed on its test records, so this can't be published. Ask Grasp in the chat to fix it."
 
 #: src/apps/draft-changes.tsx
 msgid "The migration {name} rewrites every record of {table} once your team has this version."

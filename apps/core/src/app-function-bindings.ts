@@ -105,13 +105,17 @@ const boundFunctionsOf = async (
       ORDER BY live.name, held.resource`
   );
 
-/** The public functions `release` serves by stable ID. */
-const servedOf = async (
-  env: Env,
-  release: Release
-): Promise<ReadonlyMap<string, FunctionManifest>> => {
+/**
+ * The public functions `release` serves by stable ID, of the paths `ids`
+ * gives them (apps.ts `releaseFunctionsOf`, app-definition.ts
+ * `functionIdsOf`).
+ */
+const servedOf = (
+  release: Pick<Release, "app">,
+  ids: ReadonlyMap<string, string>
+): ReadonlyMap<string, FunctionManifest> => {
   const served = new Map<string, FunctionManifest>();
-  for (const [id, path] of await releaseFunctionsOf(env, release)) {
+  for (const [id, path] of ids) {
     const fn = Object.hasOwn(release.app.functions, path)
       ? release.app.functions[path]
       : undefined;
@@ -146,7 +150,7 @@ const currentServed = async (
     const release = await loadRelease(env, app, version);
     const ids = await releaseFunctionsOf(env, release);
     return {
-      byId: await servedOf(env, release),
+      byId: servedOf(release, ids),
       idAt: new Map([...ids].map(([id, path]) => [path, id])),
     };
   } catch (error) {
@@ -162,17 +166,20 @@ const currentServed = async (
  * version current now, null for none) while a workflow is bound to a
  * function `next` doesn't serve, or serves so the workflow's calls no
  * longer fit (`functionBreak`): `version.functions_in_use`, naming each
- * workflow and function. Answers the IDs of the functions `next` serves
- * as checked, for the statement that makes it current
- * (`boundFunctionsServedSql`).
+ * workflow and function. `ids` gives `next`'s functions their stable IDs
+ * by path: its version's (apps.ts `releaseFunctionsOf`), or, for a draft
+ * not committed yet, those its commit would give (app-publish.ts).
+ * Answers the IDs of the functions `next` serves as checked, for the
+ * statement that makes it current (`boundFunctionsServedSql`).
  */
 export const requireBoundFunctionsServed = async (
   env: Env,
   app: AppId,
   previous: number | null,
-  next: Release
+  next: Pick<Release, "app">,
+  ids: ReadonlyMap<string, string>
 ): Promise<string[]> => {
-  const after = await servedOf(env, next);
+  const after = servedOf(next, ids);
   const bound = await boundFunctionsOf(env, app);
   // Worked out whatever is bound now: the IDs answered are all a grant
   // landing before the switch may name (`boundFunctionsServedSql`).
@@ -257,10 +264,8 @@ export const requireAppFunction = async (
   if (currentVersion === null) {
     throw functionIssue("The App has no current version, so no functions yet.");
   }
-  const served = await servedOf(
-    env,
-    await loadRelease(env, app, currentVersion)
-  );
+  const release = await loadRelease(env, app, currentVersion);
+  const served = servedOf(release, await releaseFunctionsOf(env, release));
   const fn = served.get(id);
   if (fn === undefined) {
     throw functionIssue("The App's current version gives no function this ID.");
