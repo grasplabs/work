@@ -1395,35 +1395,6 @@ export const blueprints = sqliteTable(
 );
 
 /**
- * Where an App created from a blueprint came from (src/app-blueprints.ts):
- * the blueprint, the version of its App a marked one was (null for a
- * built-in), the tree it was copied from, and that tree's code as it was
- * taken, stored under the App as a version's tree is, for an
- * update to be merged over. Written in the batch that creates the App
- * from the blueprint, and moved on to a built-in's newer code only in the
- * batch that commits an update a builder accepted, and deleted, which
- * detaches the App, when a release removes the built-in. Unlike
- * `apps.blueprint`, a label a creator may give any App, this is core's
- * record, which only a built-in's updates read.
- */
-export const appOrigins = sqliteTable("app_origins", {
-  appId: text("app_id")
-    .primaryKey()
-    .references(() => apps.id),
-  blueprintId: text("blueprint_id").notNull(),
-  blueprintVersion: integer("blueprint_version"),
-  tree: text().notNull(),
-  code: text().notNull(),
-  /**
-   * The blueprint's definition the App last took, as `tree` its code: what
-   * an update merges the App's definition over. Nullable only as the
-   * column was added: every row is written with one.
-   */
-  definition: text(),
-  createdAt: timestamp("created_at").notNull(),
-});
-
-/**
  * Every committed version of an App, never deleted, and never changed but
  * its publishing `status`. `tree` is
  * the SHA-256 of the version's files, its code, which are stored under it

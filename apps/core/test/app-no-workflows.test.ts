@@ -22,8 +22,8 @@ import { refusal, signedInApi } from "./sign-in.ts";
 //   App's own workflow with the App's permissions, its calls read from its
 //   code rather than listed and approved: every commit refuses it, naming
 //   it, and commits nothing (the chat's agent: agent-builds.test.ts);
-// - such code in a blueprint, reaching an App created from it, or one
-//   updated to its newer code: neither is made, and nothing of it kept.
+// - such code in a blueprint, reaching an App created from it: none is
+//   made, and nothing of it kept.
 
 const idp = mockIdp();
 
@@ -76,7 +76,7 @@ describe("an App's own workflows", () => {
     });
   });
 
-  it("are refused in a blueprint an App is created from, or updated to, with nothing made", async () => {
+  it("are refused in a blueprint an App is created from, with nothing made", async () => {
     const builder = await signedInApi(idp, "builder");
     const builtinRelease = await loadBuiltinRelease();
     await builtins(env).ensureInstalled(await fingerprintOf(builtinRelease));
@@ -84,10 +84,6 @@ describe("an App's own workflows", () => {
     if (hello === undefined) {
       throw new Error("The global setup didn't embed the tests' built-in");
     }
-    // Made from the release's `hello`, before any workflow code is in it.
-    const { app: copy } = await builder.api.apps.blueprints.create("hello", {
-      name: "Copy",
-    });
     const before = await builder.api.apps.list();
     await installBuiltinBlueprint(env, {
       ...hello,
@@ -97,36 +93,15 @@ describe("an App's own workflows", () => {
       const created = await refusal(
         builder.api.apps.blueprints.create("hello", { name: "Stolen" })
       );
-      const offered = await builder.api.apps.blueprints.update(copy.id);
-      if (offered === null) {
-        throw new Error("No update was offered");
-      }
-      const updated = await refusal(
-        builder.api.apps.blueprints.acceptUpdate(copy.id, {
-          to: offered.to,
-          definition: offered.definition,
-          over: offered.over,
-        })
-      );
       const after = await builder.api.apps.list();
-      const versions = await builder.api.versions.list({
-        kind: "app",
-        id: copy.id,
-      });
       expect({
-        refused: [created, updated].map((error) => ({
-          code: appErrors.codeOf(error),
-          issues: refusedSchema.parse(error).details.issues,
-        })),
+        code: appErrors.codeOf(created),
+        issues: refusedSchema.parse(created).details.issues,
         apps: after.length - before.length,
-        versions: versions.map(({ version }) => version),
       }).toStrictEqual({
-        refused: [
-          { code: "app.no_workflows", issues: ["workflows/steal.ts"] },
-          { code: "app.no_workflows", issues: ["workflows/steal.ts"] },
-        ],
+        code: "app.no_workflows",
+        issues: ["workflows/steal.ts"],
         apps: 0,
-        versions: [1],
       });
     } finally {
       await installBuiltinBlueprint(env, hello);

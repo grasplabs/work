@@ -583,25 +583,6 @@ describe("publishing an App's draft", { timeout: 180_000 }, () => {
     }).toStrictEqual({ files, preview: "ok" });
   });
 
-  it("keeps a blueprint App on its first version once the built-in it came from is removed", async () => {
-    const builder = await signedInApi(idp, "builder");
-    const app = await fromBlueprint(builder);
-    const subject = { kind: "app", id: app } as const;
-    const files = await builder.api.drafts.files(subject);
-    // As removing the built-in detaches its copies.
-    await env.DB.prepare("DELETE FROM app_origins WHERE app_id = ?")
-      .bind(app)
-      .run();
-    const after = await builder.api.drafts.files(subject);
-    const { revision } = await builder.api.drafts.get(subject);
-    const made = await builder.api.drafts.publish(subject, revision);
-
-    expect({ files: after, made: made.version }).toStrictEqual({
-      files,
-      made: 1,
-    });
-  });
-
   it("discards back to the base the draft stores, never onto a version a publish built and never made live", async () => {
     const builder = await signedInApi(idp, "builder");
     const app = await appOf(builder);

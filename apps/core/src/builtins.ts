@@ -27,14 +27,10 @@ import { ensureReleaseContract } from "./workflow-catalog.ts";
 // A release may ship no built-in blueprint, and its built-ins are the
 // whole set: one an earlier release installed that this one no longer
 // ships is removed, so nobody creates from code no release vouches for
-// any more. Apps created from it keep their code and are detached from it
-// (their origins deleted). No release ships another built-in under a
-// removed one's id (`ids.json`, build-blueprints.ts), so a deployment
-// that skips the release that removed it, and so never detached its
-// Apps, is never offered unrelated code as their update either. A
-// rollback to a release that ships it installs it again; the Apps it
-// detached stay detached, as that release ships the code they took or
-// older. The catalog contracts it published stay: a workflow may bind
+// any more. Apps created from it keep their code. No release ships
+// another built-in under a removed one's id (`ids.json`,
+// build-blueprints.ts). A rollback to a release that ships it installs it
+// again. The catalog contracts it published stay: a workflow may bind
 // one, and a contract is published once and never changed.
 //
 // One object does the installing, the `Builtins` singleton. It keeps the

@@ -18,12 +18,10 @@ export const rpcParamNames: ParamNames = {
     "test": ["provider","model"],
   },
   "AppBlueprintsRpc": {
-    "acceptUpdate": ["app","accepted"],
     "create": ["blueprint","input"],
     "list": [],
     "mark": ["app","version"],
     "unmark": ["blueprint"],
-    "update": ["app"],
   },
   "AppDataRpc": {
     "export": ["app","table"],

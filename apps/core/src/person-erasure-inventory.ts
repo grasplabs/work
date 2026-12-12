@@ -428,7 +428,6 @@ export const erasureInventory: Readonly<Record<string, ErasureClass>> = {
   // for a minute at most, swept after. Erasing them deletes theirs at once
   // rather than wait out the minute.
   "core.app_frame_codes": { erased: "apps" },
-  "core.app_origins": noPerson,
   "core.app_test_fixtures": noPerson,
   "core.business_store_versions": noPerson,
   "core.channel_signals": noPerson,
