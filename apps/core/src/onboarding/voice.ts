@@ -55,8 +55,8 @@ import { maxSessionSeconds } from "./transcription.ts";
 //   its close alone gives nothing back: it is only when core asks, and
 //   again from the alarm or as the next one opens on the link. Each is
 //   charged at least a minute, however short it ran. An opening needs a
-//   conversation ID to settle by. One ElevenLabs knows nothing of (a
-//   failed join) is given back whole once it is too old to start.
+//   conversation ID to settle by. A missing call can be refunded only
+//   between the last possible join and the last possible end.
 // - Hold more than its share of the agent. A link has one conversation
 //   at a time (another window's is refused while it still runs at
 //   ElevenLabs), and a deployment `deploymentConversations` at once, of
@@ -283,11 +283,10 @@ const signedUrlAt = (
  * Gives back what each of `held`, conversations of `who`'s, didn't use
  * of what it was charged, as ElevenLabs reports it: only once it is over
  * there, only when Grasp's agent held it, and only what it didn't run,
- * charging at least `chargedAtLeast`. One ElevenLabs knows nothing of
- * gives back all it held once it is old enough never to start
- * (`releaseUnjoined`), and counts as live until then. A conversation still going, or one that can't be
- * read, keeps all it held: the alarm asks again even if the page never
- * closes it or opens another. Answers the holds ElevenLabs reports over (`over`), and those it
+ * charging at least `chargedAtLeast`. A missing reply after a call
+ * could have ended is no proof it never started (`settleMissing`).
+ * The alarm checks unresolved calls even if the page never returns.
+ * Answers the holds that ended (`over`), and those the provider
  * knows nothing of yet whose token may still join them (`unjoined`): those
  * still count against the deployment's share of the agent, but don't keep
  * the link from its next conversation, as a spoken join that failed goes
@@ -297,7 +296,8 @@ const signedUrlAt = (
 export const settle = async (
   env: Env,
   who: string,
-  held: readonly { hold: string; conversation: string }[]
+  held: readonly { hold: string; conversation: string }[],
+  now?: string
 ): Promise<{ over: string[]; unjoined: string[] }> => {
   const { agent } = platformAi;
   const settled = await Promise.all(
@@ -310,10 +310,12 @@ export const settle = async (
         return { over: [], unjoined: [] };
       }
       if (read === "missing") {
-        // Never started: over only once it is too old to start, as its
-        // token may still join it until then.
-        const released = await onboardingStore(env).releaseUnjoined(who, hold);
-        return released
+        const settledMissing = await onboardingStore(env).settleMissing(
+          who,
+          hold,
+          now
+        );
+        return settledMissing
           ? { over: [hold], unjoined: [] }
           : { over: [], unjoined: [hold] };
       }

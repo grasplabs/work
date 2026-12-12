@@ -453,7 +453,8 @@ export interface OnboardingHooks {
   /** How a close that outlasted the page is settled through the model gateway. */
   settleConversation: (
     who: string,
-    held: { hold: string; conversation: string }
+    held: { hold: string; conversation: string },
+    now: string
   ) => Promise<void>;
 }
 
@@ -587,9 +588,9 @@ const closingPrefix = "voice_closing:";
 const checkCloseMs = 60_000;
 
 /**
- * How long a conversation ElevenLabs knows nothing of keeps its hold: the
- * token it was opened with may still join it before then; after that it
- * never started (a join that failed), and all it held is given back.
+ * How long a missing conversation's token could still join it. Only
+ * after that, while the call could still be live, can a missing reply
+ * distinguish a failed join from a call the provider no longer keeps.
  */
 const unjoinedSeconds = 10 * 60;
 
@@ -6093,22 +6094,26 @@ export class Onboarding extends CoreObject {
   }
 
   /**
-   * Gives back all of what was held for the conversation `hold`, which
-   * ElevenLabs knows nothing of (a join that failed), once it is older
-   * than `unjoinedSeconds`: the token it was opened with may still join
-   * it before then. Whether it was given back: until then it still counts
-   * as live (`reserveListening`).
+   * A missing call stays held while its token can still join it. After
+   * that, only a call that could still run and was never reported ended
+   * can be refunded as a failed join. Otherwise keep its full charge.
+   * Returns whether the hold was settled.
    */
-  releaseUnjoined(
+  settleMissing(
     who: string,
     hold: string,
     now: string = new Date().toISOString()
   ): boolean {
+    const time = Date.parse(now);
     return this.#settle(
       who,
       hold,
-      0,
-      lt(voiceConversations.at, secondsBefore(Date.parse(now), unjoinedSeconds))
+      (held) =>
+        held.endedAt === null && time < settleBy(held.at) ? 0 : held.seconds,
+      and(
+        isNotNull(voiceConversations.conversation),
+        lt(voiceConversations.at, secondsBefore(time, unjoinedSeconds))
+      )
     );
   }
 
@@ -6199,10 +6204,15 @@ export class Onboarding extends CoreObject {
         this.ctx.storage.kv.delete(key);
         return { next: second?.[1] };
       }
-      // A late reply can still correct the original day's use. Back off
-      // as the call ages, down to one check a day during a long outage.
-      const late = now - settleBy(held.at);
-      const check = now + Math.min(86_400_000, Math.max(checkCloseMs, late));
+      // Give the provider one more call lifetime to report the duration.
+      // After that, keep the full charge and stop asking.
+      const due = settleBy(held.at);
+      const expires = due + liveSeconds * 1000;
+      if (now >= expires) {
+        this.#settle(held.who, hold, held.seconds);
+        return { next: second?.[1] };
+      }
+      const check = Math.min(expires, now + Math.max(checkCloseMs, now - due));
       this.ctx.storage.kv.put(key, check);
       return {
         next: Math.min(second?.[1] ?? check, check),
@@ -6213,10 +6223,11 @@ export class Onboarding extends CoreObject {
       await this.#alarmBy(Math.max(now, next));
     }
     if (call !== undefined) {
-      await this.#settleConversation(call.who, {
-        hold: call.hold,
-        conversation: call.conversation,
-      });
+      await this.#settleConversation(
+        call.who,
+        { hold: call.hold, conversation: call.conversation },
+        new Date(now).toISOString()
+      );
     }
   }
 
@@ -6256,7 +6267,12 @@ export class Onboarding extends CoreObject {
   }
 
   /** Settles `hold` (`settleListening`), only when it also meets `when`. */
-  #settle(who: string, hold: string, used: number, when?: SQL): boolean {
+  #settle(
+    who: string,
+    hold: string,
+    charge: number | ((held: typeof voiceConversations.$inferSelect) => number),
+    when?: SQL
+  ): boolean {
     return this.ctx.storage.transactionSync(() => {
       const [held] = this.#db
         .delete(voiceConversations)
@@ -6273,6 +6289,7 @@ export class Onboarding extends CoreObject {
         return false;
       }
       this.ctx.storage.kv.delete(closingPrefix + hold);
+      const used = typeof charge === "number" ? charge : charge(held);
       const back =
         held.seconds - Math.min(held.seconds, Math.max(Math.ceil(used), 0));
       if (back <= 0) {

@@ -66,8 +66,8 @@ const hooksOf = (own: Env): OnboardingHooks => ({
     await arrangeTeams(own, async () => await brainTeams(own));
   },
   makeDeck: deckMakerOf(own),
-  settleConversation: async (who, held) => {
-    await settle(own, who, [held]);
+  settleConversation: async (who, held, now) => {
+    await settle(own, who, [held], now);
   },
 });
 

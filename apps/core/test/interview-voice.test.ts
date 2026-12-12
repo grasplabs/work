@@ -845,16 +845,29 @@ describe("an interview as a live conversation", { timeout: 60_000 }, () => {
       at(0)
     );
     await store.conversationOpened(who, "unjoined", `conv_${unique()}`, at(0));
-    await store.releaseUnjoined(who, "unjoined", at(9));
+    await store.settleMissing(who, "unjoined", at(9));
     const young = await store.voiceSaid(who, at(9));
     const usedYoung = await conversationsUsed();
-    await store.releaseUnjoined(who, "unjoined", at(11));
+    await store.settleMissing(who, "unjoined", at(11));
     expect({
       young,
       usedYoung: usedYoung - usedBefore,
       old: await store.voiceSaid(who, at(11)),
       used: (await conversationsUsed()) - usedBefore,
     }).toStrictEqual({ young: longest, usedYoung: longest, old: 0, used: 0 });
+
+    // A provider can remove the record of a call that did run. At the
+    // last possible end, missing no longer means the join failed.
+    const held = { hold: "missing", seconds: longest, budget: room };
+    await store.reserveListening(who, held, at(0));
+    await store.conversationOpened(who, held.hold, `conv_${unique()}`, at(0));
+    await plan(platformElevenLabsKey, [notFound]);
+    await store.settleNextClose(Date.parse(at(40)));
+    expect({
+      seconds: await store.voiceSaid(who, at(40)),
+      billed: (await conversationsUsed()) - usedBefore,
+      pending: await store.heldConversations(who, held.hold),
+    }).toStrictEqual({ seconds: longest, billed: longest, pending: [] });
   });
 
   it("holds one conversation of an interview side by side, settles each once, and tells one that only waits on its holds from one whose day is spent", async () => {
@@ -918,6 +931,9 @@ describe("an interview as a live conversation", { timeout: 60_000 }, () => {
       { ...held, hold: "while" },
       at(31)
     );
+    const before = await conversationsRead();
+    await plan(platformElevenLabsKey, [{ status: 503, body: {} }]);
+    await store.settleNextClose(Date.parse(at(40)));
     const ended = await store.reserveListening(
       who,
       { ...held, hold: "after" },
@@ -927,6 +943,16 @@ describe("an interview as a live conversation", { timeout: 60_000 }, () => {
       stillRunning: { refused: "elsewhere" },
       ended: { day: at(0).slice(0, 10) },
     });
+    // With no final duration after another full lifetime, the original
+    // charge stands and even a replay asks the provider nothing more.
+    await store.settleNextClose(Date.parse(at(80)));
+    await store.settleNextClose(Date.parse(at(81)));
+    const reads = await conversationsRead();
+    expect({
+      reads: reads.length - before.length,
+      pending: await store.heldConversations(who, "late"),
+      seconds: await store.voiceSaid(who, at(81)),
+    }).toStrictEqual({ reads: 1, pending: [], seconds: 2 * longest });
   });
 
   it("counts a conversation held just before midnight as live after it, and asks ElevenLabs how it stands, until it is over", async () => {
