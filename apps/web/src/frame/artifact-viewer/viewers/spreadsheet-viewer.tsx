@@ -1,4 +1,3 @@
-import "@univerjs/preset-sheets-core/lib/index.css";
 import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 import {
@@ -57,6 +56,11 @@ import {
   xlsxOfSnapshot,
 } from "./workbook-bridge.ts";
 import type { ReadWorkbook } from "./workbook-bridge.ts";
+
+// As text, with this chunk: the build keeps one stylesheet of the app's
+// own (lean-parts.ts), and Univer's rules, some of them global, hold only
+// while a grid is on the page (`showUniverStyles`).
+import univerStyles from "@univerjs/preset-sheets-core/lib/index.css?inline";
 
 /** A workbook as Univer's facade gives it. */
 type FWorkbook = ReturnType<FUniver["createWorkbook"]>;
@@ -547,6 +551,32 @@ const editedOf = async (
   };
 };
 
+/** Univer's stylesheet, made the first time a grid shows. */
+let univerSheet: CSSStyleSheet | undefined;
+/** How many grids are on the page. */
+let gridsShown = 0;
+
+/** Univer's stylesheet on the page while a grid is; how to take it off again. */
+const showUniverStyles = (): (() => void) => {
+  if (univerSheet === undefined) {
+    univerSheet = new CSSStyleSheet();
+    univerSheet.replaceSync(univerStyles);
+  }
+  const sheet = univerSheet;
+  gridsShown += 1;
+  if (gridsShown === 1) {
+    document.adoptedStyleSheets = [...document.adoptedStyleSheets, sheet];
+  }
+  return () => {
+    gridsShown -= 1;
+    if (gridsShown === 0) {
+      document.adoptedStyleSheets = document.adoptedStyleSheets.filter(
+        (each) => each !== sheet
+      );
+    }
+  };
+};
+
 /**
  * Univer, mounted in `host` with the workbook read, its actions in the
  * page's handle; how to take it all down, or none where Univer couldn't
@@ -566,7 +596,9 @@ const mountSheet = ({
   const { className } = stylex.props(styles.mount);
   mount.className = className ?? "";
   host.append(mount);
+  let hideStyles = holdNothing;
   try {
+    hideStyles = showUniverStyles();
     const dark = isDark();
     const { univer, univerAPI } = createUniver({
       locale: read.language,
@@ -638,10 +670,12 @@ const mountSheet = ({
       queueMicrotask(() => {
         univer.dispose();
         mount.remove();
+        hideStyles();
       });
     };
   } catch {
     mount.remove();
+    hideStyles();
     return undefined;
   }
 };
