@@ -240,11 +240,13 @@ A `call` step reaches the run's own files through a `files` binding: `read` (a t
 
 Its result names the kept file (`invoice.file`) in place of its content, which a later step reads (`{ "files": "runFiles", "action": "read", "args": { "file": { "$expr": "invoice.file.file" } } }`) or attaches.
 
-In a draft test run, give each files action its own answer under `fixtures[alias].result`. For example, `{ "runFiles": { "result": { "list": [], "delete": null } } }` answers both actions on `runFiles`. Grasp checks all supplied answers before starting, once for the whole test when testing recent items. Calling an action without an answer fails the run, so even `delete` needs an explicit `null`.
+In a draft test run, give each files action its own answer under `fixtures[alias].result`. For example, `{ "runFiles": { "result": { "list": [], "delete": null } } }` answers both actions on `runFiles`. Grasp checks all supplied file answers before starting, once for the whole test when testing recent items. Calling an action without an answer fails the run, so even `delete` needs an explicit `null`.
 
-A file reference contains `file` (a UUID), `name`, `type` (the media type), `size` in bytes and `sha256` (64 lowercase hexadecimal digits).
+A file reference contains `file` (a UUID), `name`, `type` (the media type), `size` in bytes and `sha256` (64 lowercase hexadecimal digits). Word files need a `.docx` extension and Excel files need `.xlsx`. Text files need no particular extension.
 
-- For `read`, supply `{ file, text }` with a full reference whose size and SHA-256 match the UTF-8 bytes of the text. The text must be well-formed and contain no NUL characters. A leading byte order mark counts toward the size and hash and is removed from the returned text. The result uses the requested file ID, so the fixture can use a placeholder UUID.
+Use well-formed UTF-8 text for read answers and writes. Grasp rejects text that contains a NUL character or starts with a binary file signature such as `%PDF-`.
+
+- For `read`, supply `{ file, text }` with a full reference whose size and SHA-256 match the UTF-8 bytes of the text. A leading byte order mark counts toward the size and hash and is removed from the returned text. The result uses the requested file ID, so the fixture can use a placeholder UUID.
 - For `write`, supply a full text file reference. Each write gets its own test UUID, stable across retries. The result takes the name and type from the call and computes the size and SHA-256 from the written text.
 - For `list`, supply an array of references. Test calls store no files, so writes and deletes leave the list and read answers unchanged.
 
