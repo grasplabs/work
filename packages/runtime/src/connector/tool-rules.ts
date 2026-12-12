@@ -1861,18 +1861,16 @@ const isDispatchKey = (key: string): boolean =>
   readingsOf(key).some((words) => dispatchKeys.has(words.join(" ")));
 
 /**
- * The longest a dispatch's value is read: longer than any tool's name or
- * a vendor's method id (`gmail.users.settings.filters.create`), a path
- * too. Prose is no dispatch by its white space already.
+ * The longest a dispatch's value, or a route's segment, is read: longer
+ * than a tool's name, a vendor's method id or a file's name (255 at
+ * most). A longer one is refused unread.
  */
 const maxActionLength = 256;
 
 /**
  * `path` with its percent-encoded ASCII decoded (`/v1/%70ayments`), once,
- * as a server decodes a path before routing it. An encoding that isn't
- * one (`/reports/100%`), or one of a byte outside ASCII, is left as it
- * is: no never-word needs it, and refusing it would refuse a path a
- * server takes as written.
+ * as a server decodes a path before routing it. A `%` that encodes
+ * nothing (`/reports/100%`) is left as it is.
  */
 const decodedPath = (path: string): string =>
   path.replaceAll(/%(?<hex>[0-7][\dA-Fa-f])/gu, (_, hex: string) =>
@@ -1880,57 +1878,65 @@ const decodedPath = (path: string): string =>
   );
 
 /**
- * The path a passed route names: for an `http` or `https` URL with an
- * authority, two slashes of either kind after its scheme, as URL parsers
- * read them (`https://api.example.com/v1/payments?x=1`,
- * `https:\\api.example.com\v1`), its pathname; for a scheme and one
- * slash, what follows it, a path whole (`http:/payments/123`). Any other
- * value, one led by two slashes too (`//payments/123`), is a path as a
- * request takes it, never a host: a client joining it to its base asks
- * for `/payments/123`.
+ * A route a call passes, in the one form it is read in, from its text as
+ * sent, never by a URL parser, which reads some spellings otherwise
+ * (`https:///payments` takes `payments` for its host): a path led by one
+ * `/`, or `http(s)://`, a host of letters, digits, dots and hyphens, a
+ * port or none, and such a path or none; its query and fragment unread.
  */
-const routePathOf = (route: string): string => {
-  if (!/^https?:[/\\]{2}/iu.test(route)) {
-    return route.replace(/^https?:(?=[/\\])/iu, "");
+const strictRoute =
+  /^(?:(?<path>\/[^?#]*)|https?:\/\/[A-Za-z\d.-]+(?::\d+)?(?<urlPath>\/[^?#]*)?)(?:[?#].*)?$/isu;
+
+/**
+ * What a route's path isn't read with: a backslash, an empty segment
+ * (`//`), or an encoding of `.`, `/`, `\` or a byte outside ASCII.
+ */
+const unreadPath = /\\|\/\/|%(?:2[EFef]|5[Cc]|[89A-Fa-f][\dA-Fa-f])/u;
+
+/**
+ * The segments of a route a call passes (`strictRoute`), decoded
+ * (`decodedPath`), or undefined where it isn't read: not in that form,
+ * text outside plain ASCII, `unreadPath`, a `.` or `..` segment, or one
+ * longer than `maxActionLength`.
+ */
+const routeSegmentsOf = (route: string): string[] | undefined => {
+  const groups = strictRoute.exec(route)?.groups;
+  const path = groups?.path ?? groups?.urlPath ?? "/";
+  if (groups === undefined || !plainName.test(path) || unreadPath.test(path)) {
+    return undefined;
   }
-  try {
-    return new URL(route).pathname;
-  } catch {
-    return route;
-  }
+  const segments = path.split("/").slice(1).map(decodedPath);
+  return segments.some(
+    (segment) =>
+      segment === "." || segment === ".." || segment.length > maxActionLength
+  )
+    ? undefined
+    : segments;
 };
 
 /**
- * Whether a path a call passes (`POST /v1/payments`, a sibling `path`)
- * names what Grasp never does, by the rule of a route's path
- * (`isNeverPath`), a URL's by its pathname (`routePathOf`), its query and
- * fragment left out (`/v1/deals/search?filter_id=42`), its
- * percent-encoded ASCII decoded (`decodedPath`), each segment whole and
- * split at either slash, as URL parsers read a backslash
- * (`/v1\users\1\set_admin`) and a path a call passes has no parameters
- * (`/v1/{payments}`); and `filter` only beside a word for
- * mail, as in a dispatch's value (`nameOnlyParts`): Jira's
+ * Whether a route a call passes (`POST /v1/payments`, a sibling `path` or
+ * `url`) names what Grasp never does, by the rule of a route's path
+ * (`isNeverPath`), segment by segment, each whole, as a path a call
+ * passes has no parameters (`/v1/{payments}`); and `filter` only beside a
+ * word for mail, as in a dispatch's value (`nameOnlyParts`): Jira's
  * `/rest/api/3/filter` is a saved search, Gmail's
- * `/gmail/v1/users/me/settings/filters` is refused. A segment longer than
- * `maxActionLength` isn't read, and is refused: a whole path may be long
- * (a folder path, an encoded id), but no name or id a vendor takes runs
- * that long in one segment (stores cap a file's name at 255 characters).
+ * `/gmail/v1/users/me/settings/filters` is refused. A route not in the
+ * form it is read in (`routeSegmentsOf`) is refused unread.
  */
-const isNeverRunPath = (path: string): boolean => {
-  const pieces = decodedPath(routePathOf(path).replace(/[?#].*$/su, "")).split(
-    /[/\\]/u
-  );
-  if (pieces.some((piece) => piece.length > maxActionLength)) {
+const isNeverRunPath = (route: string): boolean => {
+  const segments = routeSegmentsOf(route);
+  if (segments === undefined) {
     return true;
   }
-  const mail = pieces.some((piece) =>
-    allWordsOf(piece).some((word) => mailWords.has(word))
+  const mail = segments.some((segment) =>
+    allWordsOf(segment).some((word) => mailWords.has(word))
   );
   const parts = mail
     ? neverParts
     : neverParts.filter((part) => !nameOnlyParts.includes(part));
-  return pieces.some((piece) =>
-    namesNever(piece, parts, neverStarts, neverEnds, nameChangeAt)
+  return segments.some((segment) =>
+    namesNever(segment, parts, neverStarts, neverEnds, nameChangeAt)
   );
 };
 
@@ -1942,49 +1948,54 @@ const writeMethods: ReadonlySet<string> = new Set([
   "PUT",
 ]);
 
-/**
- * An HTTP request line as a dispatch's value (`POST /v1/payments`): a
- * method as HTTP spells it, in capitals, then one path.
- */
-const requestLine =
-  /^(?<method>DELETE|GET|HEAD|OPTIONS|PATCH|POST|PUT) +(?<path>\/\S*)$/u;
+/** A value led by an HTTP method and white space, a request line or not. */
+const methodFirst = /^(?:DELETE|GET|HEAD|OPTIONS|PATCH|POST|PUT)\s/iu;
 
 /**
- * Whether `value`, one string of a dispatch's, names a never-act: a name
- * (`isNeverAct`), a path's percent-encoding decoded (`decodedPath`), or a
- * request line by its method, and a write's by its path too
- * (`isNeverRunPath`: `POST /v1/payments`). A read's path isn't: a
- * GET reads whatever its path names (`GET /me/drive/sharedWithMe`), as a
- * declared read held to GET does. A request line's or a path's query and
- * fragment are left out before its length is weighed, so padding there
- * hides nothing.
+ * An HTTP request line: a method in any case, spaces or tabs, one target,
+ * and an HTTP version or none (`POST /v1/payments HTTP/1.1`).
+ */
+const requestLine =
+  /^(?<method>DELETE|GET|HEAD|OPTIONS|PATCH|POST|PUT)[ \t]+(?<target>\S+)(?:[ \t]+HTTP\/\d\.\d)?$/iu;
+
+/**
+ * Whether `value`, one string of a dispatch's, names a never-act. A
+ * request line is read whatever its length: by its method, and a write's
+ * by its target (`isNeverRunPath`: `POST /v1/payments`); a read's target
+ * only for its form, as a GET reads whatever its path names. A value led
+ * by a method that is no request line, a route not read
+ * (`routeSegmentsOf`) and a value longer than `maxActionLength` are
+ * refused unread. A route is read as a name (`isNeverAct`), its segments
+ * decoded; any other value with white space is free text.
  */
 const isNeverValue = (value: Json): boolean => {
   const sent = typeof value === "string" ? value.trim() : "";
-  const trimmed = /^(?:[A-Z]+ +)?\//u.test(sent)
-    ? sent.replace(/[?#].*$/su, "")
-    : sent;
-  if (trimmed === "" || trimmed.length > maxActionLength) {
-    return false;
-  }
-  const line = requestLine.exec(trimmed)?.groups;
-  if (line !== undefined) {
-    const method = line.method ?? "";
+  if (methodFirst.test(sent)) {
+    const line = requestLine.exec(sent)?.groups;
+    const method = line?.method?.toUpperCase() ?? "";
+    const target = line?.target ?? "";
     return (
+      line === undefined ||
       isNeverAct(method) ||
-      (writeMethods.has(method) && isNeverRunPath(line.path ?? ""))
+      (writeMethods.has(method)
+        ? isNeverRunPath(target)
+        : routeSegmentsOf(target) === undefined)
     );
   }
-  return (
-    !/\s/u.test(trimmed) &&
-    isNeverAct(trimmed.startsWith("/") ? decodedPath(trimmed) : trimmed)
-  );
+  if (sent.length > maxActionLength) {
+    return true;
+  }
+  if (/^(?:[/\\]|https?:)/iu.test(sent)) {
+    const segments = routeSegmentsOf(sent);
+    return segments === undefined || isNeverAct(`/${segments.join("/")}`);
+  }
+  return sent !== "" && !/\s/u.test(sent) && isNeverAct(sent);
 };
 
 /**
  * Whether a dispatch's `value`, as sent, names an act Grasp never does
  * (`isNeverValue`): a string, a list of them, or a list of such lists
- * (`actions: [["share"]]`), each trimmed and read up to `maxActionLength`.
+ * (`actions: [["share"]]`), each trimmed, refused past `maxActionLength`.
  * A request line (`POST /v1/payments`) is read by its method and a
  * write's path; any other value with white space is free text, no
  * dispatch. An object in it is walked by `isNeverCall`, its dispatch keys
@@ -2075,24 +2086,29 @@ const maxResolvedEntries = 100_000;
 /**
  * The schemas that `nodes` stand for at one level of a call's input:
  * each, and what it names by `$ref` within `root` (`referenced`), `anyOf`,
- * `oneOf` and `allOf`, each once, as deep as `maxSchemaNesting`. Walked
- * breadth first, so each is reached at its least depth and the same
- * schemas are found whatever the order of `nodes` (`levelsOf` keys them
- * as a set); and how many it read, each time it was reached.
+ * `oneOf` and `allOf`, each once. Walked breadth first, so each is
+ * reached at its least depth and the same schemas are found whatever the
+ * order of `nodes` (`levelsOf` keys them as a set); and how many it read,
+ * each time it was reached. Undefined where they can't be read: a schema
+ * deeper than `maxSchemaNesting`, or a `$ref` whose percent-encoding
+ * doesn't decode, as a key there may be declared.
  */
 const schemasOf = (
   parse: (schema: JsonRecord) => Parsed,
   nodes: readonly Json[]
-): { found: Parsed[]; read: number } => {
+): { found: Parsed[]; read: number } | undefined => {
   const found: Parsed[] = [];
   const seen = new Set<Json>();
   const pending: [Json | undefined, number][] = nodes.map((node) => [node, 0]);
   for (const [node, depth] of pending) {
-    if (!isRecord(node) || seen.has(node) || depth > maxSchemaNesting) {
+    if (!isRecord(node) || seen.has(node)) {
       continue;
     }
-    seen.add(node);
     const parsed = parse(node);
+    if (depth > maxSchemaNesting || parsed.unreadable) {
+      return undefined;
+    }
+    seen.add(node);
     found.push(parsed);
     for (const each of parsed.within) {
       pending.push([each, depth + 1]);
@@ -2136,7 +2152,22 @@ interface Parsed {
   additional: Json | undefined;
   /** Its `items` and `prefixItems`. */
   items: readonly Json[];
+  /** Its `$ref`'s percent-encoding doesn't decode. */
+  unreadable: boolean;
 }
+
+/** Whether `ref`, if one, decodes as a URI fragment (`referenced`). */
+const decodes = (ref: Json | undefined): boolean => {
+  if (typeof ref !== "string") {
+    return true;
+  }
+  try {
+    decodeURIComponent(ref);
+    return true;
+  } catch {
+    return false;
+  }
+};
 
 /** What `schema`, within `root`, declares (`Parsed`). */
 const parsedOf = (root: Json, schema: JsonRecord): Parsed => {
@@ -2154,6 +2185,7 @@ const parsedOf = (root: Json, schema: JsonRecord): Parsed => {
       ? additionalProperties
       : undefined,
     items: [...schemaList(schema.items), ...schemaList(schema.prefixItems)],
+    unreadable: !decodes(schema.$ref),
   };
 };
 
@@ -2183,17 +2215,22 @@ interface Level {
  * What the schemas `nodes` stand for (`schemasOf`) declare at one level
  * of a call's input (`Level`). An untyped map's keys (`additionalProperties`
  * `true`, absent, or not an object schema) are the caller's data, and
- * nothing under them is declared.
+ * nothing under them is declared. Undefined where they can't be read
+ * (`schemasOf`).
  */
 const levelOf = (
   parse: (schema: JsonRecord) => Parsed,
   nodes: readonly Json[]
-): Level => {
+): Level | undefined => {
   const named = new Map<string, Json[]>();
   const patternNames = new Set<string>();
   const others: Json[] = [];
   const items: Json[] = [];
-  const { found, read } = schemasOf(parse, nodes);
+  const schemas = schemasOf(parse, nodes);
+  if (schemas === undefined) {
+    return undefined;
+  }
+  const { found, read } = schemas;
   let entries = read;
   for (const schema of found) {
     for (const [joined, inner] of schema.properties) {
@@ -2290,6 +2327,9 @@ const levelsOf = (
       }
     }
     const level = levelOf(parse, nodes);
+    if (level === undefined) {
+      return undefined;
+    }
     entries += level.entries;
     if (entries > maxResolvedEntries) {
       return undefined;

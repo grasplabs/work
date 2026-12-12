@@ -510,7 +510,6 @@ describe("a call's dispatch", () => {
       [write, { action: "get", resource: "payments" }],
       [write, { action: "send", resource: "invoices@acme.test" }],
       [write, { action: "Share the deck with the team" }],
-      [write, { action: "share".repeat(52) }],
       [write, { action: "rename", name: "Q3" }],
       [write, { method: "chat.postMessage" }],
       [write, { title: "Share the deck and delete the draft" }],
@@ -683,7 +682,8 @@ describe("a dispatch's value, both ways", () => {
       [{ action: "POST /v1/{payments}" }, true],
       // A resource as sent, trimmed.
       [{ action: "create", resource: " webhook " }, true],
-      // A backslash, read as URL parsers read it, a URL by its pathname.
+      // A route not in the one form it is read in is refused unread: a
+      // backslash, an empty segment, a scheme without two slashes.
       [
         { method: "POST", url: "https:\\\\api.example.com\\v1\\set_admin" },
         true,
@@ -699,10 +699,8 @@ describe("a dispatch's value, both ways", () => {
         },
         true,
       ],
-      [{ method: "POST", url: "https:\\\\pay.example.com\\v1\\items" }, false],
-      [{ method: "POST", path: "/v1\\items\\123" }, false],
-      // A path is never a host: two slashes of either kind lead a path, and
-      // a scheme with one slash is followed by its path.
+      [{ method: "POST", url: "https:\\\\pay.example.com\\v1\\items" }, true],
+      [{ method: "POST", path: "/v1\\items\\123" }, true],
       [{ action: "POST //payments/123" }, true],
       [{ action: "POST //set_admin" }, true],
       [{ method: "POST", path: "//payments/123" }, true],
@@ -711,9 +709,58 @@ describe("a dispatch's value, both ways", () => {
       [{ method: "POST", path: "//gmail/v1/users/me/settings/filters" }, true],
       [{ method: "POST", url: "http:/payments/123" }, true],
       [{ method: "POST", url: "http:\\payments\\123" }, true],
-      // A path's segment too long to read, and a long path of short ones.
+      [{ method: "POST", url: "https:///payments/123" }, true],
+      [{ method: "POST", url: "https://\\payments/123" }, true],
+      [{ method: "POST", url: "https:drive_make_public" }, true],
+      // A `.` or `..` segment, as written or encoded, and text outside plain
+      // ASCII (a Cyrillic е, a zero-width space).
+      [
+        {
+          method: "POST",
+          url: "https://api.example.com/v1/items/%2e%2e/confirm",
+        },
+        true,
+      ],
+      [
+        { method: "POST", url: "https://api.example.com/v1/items/../confirm" },
+        true,
+      ],
+      [
+        {
+          method: "POST",
+          url: "https://api.example.com/v1/items\\..\\confirm",
+        },
+        true,
+      ],
+      [{ method: "POST", url: "https://api.example.com/v1/d\u0435lete" }, true],
+      [
+        { method: "POST", url: "https://api.example.com/v1/pay\u200Bments" },
+        true,
+      ],
+      // A host that isn't letters, digits, dots and hyphens and a port.
+      [{ method: "POST", url: "https://example.com:abc/v1/items" }, true],
+      [{ method: "POST", url: "https://[::1/v1/items" }, true],
+      [{ method: "POST", url: "https://user@/v1/items" }, true],
+      // A request line: a method in any case, spaces or tabs, a URL or a
+      // path, an HTTP version; read whatever its length, segment by segment.
+      [{ action: "POST https://api.example.com/v1/payments" }, true],
+      [{ action: "POST /v1/payments HTTP/1.1" }, true],
+      [{ action: "post /v1/payments" }, true],
+      [{ action: "POST\t/v1/payments" }, true],
+      [{ action: "DELETE /v1/items HTTP/1.1" }, true],
+      [{ action: `POST /${"a/".repeat(130)}payments` }, true],
+      [{ action: `POST /${"a".repeat(257)}` }, true],
+      [{ action: "GET /v1/items HTTP/1.1" }, false],
+      [{ action: "POST /v1/items?payments=1" }, false],
+      [{ action: `POST /${"ab/".repeat(200)}items` }, false],
+      // A path's segment too long to read, a value too long to read, and a
+      // long path of short ones.
       [{ method: "POST", path: `/v1/${"a".repeat(257)}` }, true],
+      [{ action: "share".repeat(52) }, true],
+      [{ action: `${"x".repeat(243)}_delete` }, true],
       [{ method: "POST", path: `/${"ab/".repeat(200)}items` }, false],
+      [{ method: "POST", path: "/v1/items?payments=1" }, false],
+      [{ method: "POST", path: "/v1/mailboxes/ann%40acme.test/items" }, false],
     ];
     expect(
       rows.filter(([input, refused]) => isNeverCall(write, input) !== refused)
@@ -984,6 +1031,41 @@ describe("a call's input, however deep", () => {
     expect(
       tools.flatMap((tool) => inputs.map((input) => isNeverCall(tool, input)))
     ).toStrictEqual([true, true, true, true]);
+  });
+
+  it("refuses or holds a call whose schema can't be read: nested past 32 or a $ref that doesn't decode", () => {
+    const chain = (hops: number): CalledTool => {
+      const defs: Record<string, Json> = {
+        [`d${hops}`]: taking({ action: text }),
+      };
+      for (let at = 0; at < hops; at += 1) {
+        defs[`d${at}`] = { $ref: `#/$defs/d${at + 1}` };
+      }
+      return writeTaking({
+        type: "object",
+        properties: { request: { $ref: "#/$defs/d0" } },
+        $defs: defs,
+      });
+    };
+    const undecoded = writeTaking({
+      type: "object",
+      properties: { request: { $ref: "#/$defs/%E0%A4%A" } },
+      $defs: {},
+    });
+    const share = { request: { action: "share" } };
+    expect({
+      deepNever: isNeverCall(chain(33), share),
+      deepAccess: passesAccess(chain(33), share),
+      undecodedNever: isNeverCall(undecoded, { request: { title: "Q3" } }),
+      undecodedAccess: passesAccess(undecoded, { request: { title: "Q3" } }),
+      readNever: isNeverCall(chain(31), { request: { action: "list" } }),
+    }).toStrictEqual({
+      deepNever: true,
+      deepAccess: true,
+      undecodedNever: true,
+      undecodedAccess: true,
+      readNever: false,
+    });
   });
 
   it("reads a key outside plain ASCII under a pattern of symbols as the caller's data", () => {
