@@ -324,11 +324,11 @@ export const pressOffer = async (
     return { line: pressed ? "alreadyAnswered" : "startGone" };
   }
   const workflow = offer.workflowName;
-  const person = await memberOf(env, offer.userId);
-  if (person === undefined) {
-    return { line: "startRefused", workflow };
-  }
   try {
+    const person = await memberOf(env, offer.userId);
+    if (person === undefined) {
+      return { line: "startRefused", workflow };
+    }
     // The version live as it is admitted, which the start checks the
     // input against; decided again while a decision goes stale.
     const start = await decidedAgain(

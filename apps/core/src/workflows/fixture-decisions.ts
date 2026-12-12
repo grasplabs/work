@@ -369,12 +369,16 @@ const openDecisionOf = async (
     // Its latest: opened last, and of two opened in the same millisecond
     // (a fixed test clock), the later run of its task, compared as a
     // number ("10" sorts before "9" as text).
+    const iterationOf = (step: string): number => {
+      const value = Number(itemOf(step));
+      return Number.isFinite(value) ? value : -1;
+    };
     const found =
       item === undefined
         ? asked.toSorted(
             (a, b) =>
               b.openedAt.getTime() - a.openedAt.getTime() ||
-              Number(itemOf(b.step)) - Number(itemOf(a.step))
+              iterationOf(b.step) - iterationOf(a.step)
           )[0]
         : asked.find(({ step }) => itemOf(step) === item);
     if (found?.status === "open") {

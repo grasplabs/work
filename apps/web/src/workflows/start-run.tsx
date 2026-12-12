@@ -38,7 +38,7 @@ import { space } from "@grasp-os/ui/lib/tokens.stylex";
 import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 import { useRouter } from "@tanstack/react-router";
-import { useEffect, useId, useState } from "react";
+import { useCallback, useEffect, useId, useState } from "react";
 import type { ReactElement } from "react";
 
 import { changeFailureText } from "../core-dropped-error.ts";
@@ -346,14 +346,29 @@ const StartDialog = ({
     setBusy(false);
   };
 
-  /** Reads whom a field that takes a person may name; why not, if it can't. */
-  const readWhom = async (): Promise<void> => {
-    try {
-      setPeople(await readPeople());
-    } catch (error) {
-      setFailure(failureText(error));
+  // Whom a field that takes a person may name: read only while open on a
+  // form that names someone (including if a live update adds one in place).
+  useEffect(() => {
+    let stopped = false;
+    if (open && takesPerson) {
+      const read = async (): Promise<void> => {
+        try {
+          const given = await readPeople();
+          if (!stopped) {
+            setPeople(given);
+          }
+        } catch (error) {
+          if (!stopped) {
+            setFailure(failureText(error));
+          }
+        }
+      };
+      void read();
     }
-  };
+    return () => {
+      stopped = true;
+    };
+  }, [open, takesPerson, readPeople]);
 
   const formId = `${ids}-form`;
   const runId = started?.runId;
@@ -366,10 +381,6 @@ const StartDialog = ({
           setFailure(undefined);
           setUnapproved(false);
           setProblem(undefined);
-          // Whom it may name, read only now, for a form that names someone.
-          if (takesPerson) {
-            void readWhom();
-          }
         }
       }}
       open={open}
@@ -547,6 +558,17 @@ export const StartIndependentRun = ({
     };
   }, [core, workflow, live]);
 
+  const readPeople = useCallback(
+    async (): Promise<WorkflowStartPeople | null> =>
+      await core.withSession(
+        async (session) =>
+          await session.workflowResources.startPeople(workflow),
+        undefined,
+        { repeatable: true }
+      ),
+    [core, workflow]
+  );
+
   // In a toolbar, after a separator that stands only while it does.
   const placed = (button: ReactElement): ReactElement =>
     face === "icon" ? (
@@ -593,14 +615,7 @@ export const StartIndependentRun = ({
       version={version}
       fields={startFieldsOf(form?.args)}
       sketch={inputSketchOf(form?.args)}
-      readPeople={async (): Promise<WorkflowStartPeople | null> =>
-        await core.withSession(
-          async (session) =>
-            await session.workflowResources.startPeople(workflow),
-          undefined,
-          { repeatable: true }
-        )
-      }
+      readPeople={readPeople}
       face={face}
       onFiles={onFiles}
       onOpenRun={onOpenRun}

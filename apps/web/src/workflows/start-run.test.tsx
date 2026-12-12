@@ -14,7 +14,7 @@ import {
   Outlet,
   RouterProvider,
 } from "@tanstack/react-router";
-import { act } from "react";
+import { act, useState } from "react";
 import type { ReactNode } from "react";
 import { createRoot } from "react-dom/client";
 import type { Root } from "react-dom/client";
@@ -65,7 +65,7 @@ const form: WorkflowStartForm = {
  */
 const shown = async (
   page: () => ReactNode,
-  given: WorkflowStartForm | Error,
+  given: WorkflowStartForm | Error | (() => WorkflowStartForm),
   refusals: Error[] = [],
   people: WorkflowStartPeople | null = null
 ) => {
@@ -78,7 +78,7 @@ const shown = async (
       if (given instanceof Error) {
         throw given;
       }
-      return given;
+      return typeof given === "function" ? given() : given;
     },
     startPeople: async () => {
       await Promise.resolve();
@@ -507,6 +507,66 @@ describe("starting a workflow by hand", () => {
       refused: true,
       shownFiles: ["files"],
       dialog: undefined,
+    });
+  });
+
+  it("loads people when a new live version adds a person field while the Run dialog is open", async () => {
+    let currentForm: WorkflowStartForm = form;
+    const personForm: WorkflowStartForm = {
+      version: 4,
+      args: {
+        type: "object",
+        properties: {
+          approver: { type: "string", "x-grasp-value": { kind: "person" } },
+        },
+        required: ["approver"],
+        additionalProperties: false,
+      },
+    };
+    const Page = () => {
+      const [live, setLive] = useState(3);
+      return (
+        <>
+          <button
+            onClick={() => {
+              currentForm = personForm;
+              setLive(4);
+            }}
+            type="button"
+          >
+            Publish v4
+          </button>
+          <StartIndependentRun live={live} workflow="workflow-1" />
+        </>
+      );
+    };
+    const { peopleRead } = await shown(Page, () => currentForm, [], {
+      people: [{ id: "user-ada", name: "Ada Lovelace" }],
+      teams: [{ id: "team-finance", name: "Finance" }],
+    });
+    await press("Run");
+    const beforePublish = peopleRead.times;
+    await press("Publish v4");
+    await click(choiceButtons()[0]);
+
+    expect({
+      beforePublish,
+      afterPublish: peopleRead.times,
+      headings: groupHeadings(),
+      offered: [...document.querySelectorAll('[role="option"]')].map((each) =>
+        each.textContent.trim()
+      ),
+    }).toStrictEqual({
+      beforePublish: 0,
+      afterPublish: 1,
+      headings: ["People", "Teams", "Roles"],
+      offered: [
+        "Ada Lovelace",
+        "Finance",
+        "Everyone with the Admin role",
+        "Everyone with the Builder role",
+        "Everyone with the User role",
+      ],
     });
   });
 });

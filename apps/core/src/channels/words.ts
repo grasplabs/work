@@ -865,8 +865,8 @@ const lines = {
   /** A press whose start failed for now, not for good: it may be pressed again. */
   startNotNow: {
     en: "I couldn't start {workflow} just now. Press Start again in a moment.",
-    nl: "Ik kon {workflow} nu niet starten. Druk zo meteen nog eens op Start.",
-    de: "Ich konnte {workflow} gerade nicht starten. Drücken Sie gleich noch einmal auf Starten.",
+    nl: "Ik kon {workflow} nu niet starten. Druk zo meteen nog eens op Starten.",
+    de: "Ich konnte {workflow} gerade nicht starten. Klicken Sie gleich noch einmal auf Starten.",
     fr: "Je n’ai pas pu lancer {workflow} pour le moment. Appuyez à nouveau sur Lancer dans un instant.",
     es: "No he podido iniciar {workflow} ahora mismo. Vuelve a pulsar Iniciar en un momento.",
   },
