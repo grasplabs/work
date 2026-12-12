@@ -21,7 +21,6 @@ const genuine = (): SealedTable => {
   return sealedTableSchema.parse(
     structuredClone({
       tasks: generation.tasks,
-      expressions: generation.expressions,
       workflow: generation.workflow,
       params: generation.params,
     })
@@ -99,14 +98,18 @@ describe("a sealed table", () => {
         changed(stop, "error", { code: "workflow.failed" })
       ),
       tableKey: { ...genuine(), limits: { maxSteps: 1 } },
-      expressionStage: {
-        ...genuine(),
-        expressions: genuine().expressions.map((expression) =>
-          expression.slot === 0
-            ? { ...expression, stage: "taskInputFrom" }
-            : expression
-        ),
-      },
+      // Only a connection call's arguments may name a sensitive parameter.
+      paramInState: withTask("send", (send) => ({
+        ...send,
+        state: {
+          kept: { template: { param: "token" }, value: { kind: "string" } },
+        },
+      })),
+      // Only a call's attempts have a timeout of their own.
+      timeoutOfWait: withTask("linger", (linger) => ({
+        ...linger,
+        timeoutMs: 1000,
+      })),
     };
     expect(
       Object.entries(forged).flatMap(([name, table]) =>

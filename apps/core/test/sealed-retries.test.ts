@@ -32,7 +32,6 @@ const retrying = (
   backoff: "constant" | "linear" | "exponential",
   more: Partial<NonNullable<Try["catch"]["retry"]>> = {}
 ): Try["catch"] => ({
-  variable: "error",
   retry: { attempts: 5, delayMs: 1000, backoff, ...more },
 });
 
@@ -105,17 +104,11 @@ describe("a sealed run's retry decision", () => {
     expect({
       alone: pick([outer]),
       // A catch further in with a `when` may not take it: the retry runs.
-      conditionalInside: pick([
-        tryOf("inner", { variable: "error", when: 0 }),
-        outer,
-      ]),
+      conditionalInside: pick([tryOf("inner", { when: 0 }), outer]),
       // One further in with no conditions takes it whatever the code says.
-      takenInside: pick([tryOf("inner", { variable: "error" }), outer]),
+      takenInside: pick([tryOf("inner", {}), outer]),
       // One further in for another code doesn't.
-      otherCodeInside: pick([
-        tryOf("inner", { variable: "error", code: "data.conflict" }),
-        outer,
-      ]),
+      otherCodeInside: pick([tryOf("inner", { code: "data.conflict" }), outer]),
       ofItsCode: pick([
         tryOf("outer", {
           ...retrying("constant"),
@@ -125,7 +118,7 @@ describe("a sealed run's retry decision", () => {
       ofAnotherCode: pick([
         tryOf("outer", { ...retrying("constant"), code: "data.conflict" }),
       ]),
-      none: pick([tryOf("inner", { variable: "error", when: 0 })]),
+      none: pick([tryOf("inner", { when: 0 })]),
     }).toStrictEqual({
       alone: "outer",
       conditionalInside: "outer",

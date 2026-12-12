@@ -133,7 +133,7 @@ import { drawnFor } from "./workflows/step-apps.ts";
 //   the one the call names by its host-minted ID, which the caller must
 //   build; its owner is whoever created it, never anything the definition
 //   says: a grasp-workflow/2 document names no workflow, and its semantic
-//   version is the one publication gives it (`writeVersion`).
+//   version is the one publication gives it (`buildVersion`).
 // - "latest" and ranges. A binding to another workflow names an exact
 //   `namespace/name/semver` contract; anything else isn't in the catalog,
 //   so the definition is refused. What it resolves to is recorded once, at
@@ -173,10 +173,9 @@ import { drawnFor } from "./workflows/step-apps.ts";
 //   (`(workflow_resource_id, version)` and its semantic version are unique,
 //   and the database refuses any update, deletion or insert over either
 //   or over a version's rowid, whatever the conflict clause: migrations
-//   0080 and 0101); a publication retried on the same current version
-//   with the same definition answers the version it wrote
-//   (`savedPublication`), so a retried publication is the same
-//   publication.
+//   0080 and 0101); a publish whose batch's answer was lost is answered,
+//   tried again, as the publish it is (workflow-publish.ts,
+//   `retriedBatch`).
 // - A version running other code than its definition's. Publication
 //   generates SDK TypeScript from the checked definition, compiles it and
 //   seals it into the version's manifest, by hash (workflow-builds.ts):
@@ -1399,7 +1398,7 @@ type PinnedContract = Pick<
 >;
 
 /**
- * Where a version's manifest seals what its bindings pinned (`writeVersion`,
+ * Where a version's manifest seals what its bindings pinned (`buildVersion`,
  * `PinnedBinding`): read for its review and its export alike.
  */
 const manifestBindingsSchema = z.object({
@@ -2292,9 +2291,7 @@ export type ExportedWorkflowVersion =
       readonly manifestHash: string;
       readonly definitionHash: string;
       readonly buildHash: string;
-      /** Its definition exactly as published, its hash checked. */
-      readonly definition: string;
-      /** The TypeScript generated from it. */
+      /** The TypeScript generated from its definition. */
       readonly files: Readonly<Record<string, string>>;
       /** The exact versions of the workflows it binds, and its catalog kinds. */
       readonly bindings: readonly ExportedBinding[];
@@ -2364,17 +2361,6 @@ export const exportedWorkflowVersion = async (
   if (!pinned.success) {
     throw corrupt(workflow.id, version);
   }
-  const bindings: ExportedBinding[] = [];
-  for (const binding of pinned.data.bindings) {
-    const catalogKind = catalogBindingKinds.find(
-      (kind) => kind === binding.kind
-    );
-    if (catalogKind === undefined) {
-      throw corrupt(workflow.id, version);
-    } else {
-      bindings.push({ alias: binding.alias, kind: catalogKind });
-    }
-  }
   return {
     status: "found",
     name: workflow.name,
@@ -2383,9 +2369,8 @@ export const exportedWorkflowVersion = async (
     manifestHash: row.manifestHash,
     definitionHash: row.definitionHash,
     buildHash: loaded.hash,
-    definition: row.definition,
     files: { [generatedWorkflowEntry]: loaded.source },
-    bindings,
+    bindings: pinned.data.bindings.map(({ alias, kind }) => ({ alias, kind })),
   };
 };
 

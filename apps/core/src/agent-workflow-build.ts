@@ -552,7 +552,6 @@ const draftAnswer = obj(
         code: str(),
         message: str(),
         pointer: str(),
-        taskId: opt(str()),
         remedy: str(),
       })
     ),

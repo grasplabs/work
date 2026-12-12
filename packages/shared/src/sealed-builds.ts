@@ -10,7 +10,7 @@ const day = 86_400_000;
 export const sealedBuildLimits = {
   /** Tasks in one sealed table. */
   tasks: 10_000,
-  /** Expressions in one sealed table. */
+  /** Expressions in one workflow, each generated into its build's code. */
   expressions: 10_000,
   /**
    * Entries of one array or object of a call's template, where anything in
@@ -21,8 +21,8 @@ export const sealedBuildLimits = {
   /** Characters of one key of such an object. */
   templateKeyLength: 1024,
   /**
-   * Characters of a JSON Pointer a build seals (its task and expression
-   * tables, and what it reports unsupported). A definition may hold
+   * Characters of a JSON Pointer a build seals (its task table, and what
+   * it reports unsupported). A definition may hold
    * longer ones: a generator refuses a construct at one, so nothing
    * sealed fails to load.
    */

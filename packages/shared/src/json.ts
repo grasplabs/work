@@ -119,6 +119,18 @@ export const canonicalText = (value: unknown): string => {
 export const jsonPointerPattern = /^(?:\/(?:[^~/]|~[01])*)*$/u;
 
 /**
+ * The reference tokens of JSON Pointer `pointer` (RFC 6901), unescaped:
+ * none for the whole document (`""`).
+ */
+export const pointerTokens = (pointer: string): string[] =>
+  pointer === ""
+    ? []
+    : pointer
+        .slice(1)
+        .split("/")
+        .map((token) => token.replaceAll("~1", "/").replaceAll("~0", "~"));
+
+/**
  * The value at JSON Pointer `pointer` in `document` (RFC 6901, section 4),
  * or undefined where there is none: an object's own member by name, an
  * array's element by its index in decimal without leading zeros.
@@ -131,8 +143,7 @@ export const valueAtPointer = (
     return undefined;
   }
   let value: Json | undefined = document;
-  for (const raw of pointer.split("/").slice(1)) {
-    const token = raw.replaceAll("~1", "/").replaceAll("~0", "~");
+  for (const token of pointerTokens(pointer)) {
     if (value === undefined || value === null || typeof value !== "object") {
       return undefined;
     }

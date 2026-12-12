@@ -27,14 +27,13 @@ const step = (
   detail: null,
   guarded: false,
   app: null,
-  next: { kind: "continue" },
   scopes,
 });
 
 const scope = (
   kind: DiagramScope["kind"],
   tasks: DiagramTask[]
-): DiagramScope => ({ kind, name: null, guarded: false, next: null, tasks });
+): DiagramScope => ({ kind, name: null, guarded: false, tasks });
 
 const each = (id: string, tasks: DiagramTask[]) =>
   step(id, "forEach", [scope("each", tasks)]);

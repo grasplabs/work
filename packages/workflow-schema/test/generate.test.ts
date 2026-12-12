@@ -412,7 +412,6 @@ describe("generating a workflow", () => {
         },
       },
       greet: { call: { name: "grasp.model", binding: "ai" } },
-      known: { kind: "switch", steps: [] },
       pause: { steps: ["enter", "task"], call: { name: "grasp.sleepUntil" } },
       guarded: {
         kind: "try",
@@ -433,6 +432,8 @@ describe("generating a workflow", () => {
         },
       },
     });
+    // An `if` has no task: its flow is the code's.
+    expect(byId.known).toBeUndefined();
     expect(byId.stop).toStrictEqual({
       id: "stop",
       kind: "raise",
@@ -452,8 +453,7 @@ describe("generating a workflow", () => {
       timeoutMs: 259_200_000,
       listen: {
         binding: "replies",
-        strategy: "any",
-        filters: [{ type: "grasp.reply.received", attributes: [] }],
+        filters: [{ type: "grasp.reply.received" }],
       },
     });
     const matching = generated(
@@ -486,11 +486,16 @@ describe("generating a workflow", () => {
       guard: ["pages", "rows"],
       mailed: ["pages", "rows"],
     });
-    expect(tasks.find(({ id }) => id === "rows")).toMatchObject({
-      kind: "for",
-      steps: [],
-      loop: { each: "item", while: aSlot },
-    });
+    // A loop is sealed as what it is, and where: its flow is the code's.
+    const rows = tasks.find(({ id }) => id === "rows");
+    expect(rows).toMatchObject({ kind: "for", steps: [] });
+    expect(Object.keys(rows ?? {}).toSorted()).toStrictEqual([
+      "id",
+      "kind",
+      "pointer",
+      "scope",
+      "steps",
+    ]);
   });
 
   it("seals what a call keeps in state, and keeps it from its result in its own record", () => {
@@ -524,7 +529,7 @@ describe("generating a workflow", () => {
   });
 
   it("decides a retry's `when` where its try is written, so it reads that loop's `item`", () => {
-    const { source, expressions } = generated(
+    const { source } = generated(
       followedBy({
         id: "pagesLoop",
         type: "forEach",
@@ -565,10 +570,8 @@ describe("generating a workflow", () => {
     expect({
       declaredBeforeInnerLoop: declared !== -1 && declared < inner,
       passed: source.includes('{ step: "mailedRow", retry: pageRetries }'),
-      // One `when` a retrying try, sealed once: this one and `everyStep`'s.
-      whens: expressions.filter(({ pointer }) =>
-        pointer.endsWith("/catch/retry/when")
-      ).length,
+      // One guard a retrying try, declared once: this one and `everyStep`'s.
+      whens: source.split("Retries = (error: CaughtError)").length - 1,
     }).toStrictEqual({
       declaredBeforeInnerLoop: true,
       passed: true,

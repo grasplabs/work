@@ -128,7 +128,6 @@ const definitionAt = (revision: number, passes: boolean): WorkflowDraft => ({
             detail: "1 minute",
             guarded: false,
             app: null,
-            next: { kind: "continue" },
             scopes: [],
           },
         ],

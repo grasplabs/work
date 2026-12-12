@@ -22,11 +22,7 @@ import {
   taskAtLine,
 } from "@grasp-os/workflow-schema/generate";
 import { sealedTableSchema } from "@grasp-os/workflow-schema/sealed";
-import type {
-  SealedExpression,
-  SealedTable,
-  SealedTask,
-} from "@grasp-os/workflow-schema/sealed";
+import type { SealedTable, SealedTask } from "@grasp-os/workflow-schema/sealed";
 import { and, eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import { z } from "zod";
@@ -46,7 +42,7 @@ import {
 // type-checked and compiled into
 // JavaScript by the App compiler, as App code is, and sealed with the
 // version: the original JSON, the generated code, the compiled module, the
-// expression table it names its expressions from, a source map and the SDK
+// table of tasks the host holds it to, a source map and the SDK
 // modules it was compiled against, each a content-addressed artifact
 // (sealed-artifacts.ts, as an App release's) named by the version's
 // manifest. A run loads exactly those bytes, every hash checked;
@@ -93,7 +89,7 @@ import {
 
 /** Where the definition, exactly as published, is among the artifacts. */
 const definitionArtifact = "source/workflow.json";
-/** The tasks and the expression table the generated module names. */
+/** The tasks the generated module is held to. */
 const tasksArtifact = "tasks.json";
 /** Where each task's statement is in the generated module. */
 const sourceMapArtifact = "source-map.json";
@@ -259,7 +255,6 @@ export const compileWorkflow = async (
         z.json().parse(
           structuredClone({
             tasks: generated.tasks,
-            expressions: generated.expressions,
             workflow: generated.workflow,
             params: generated.params,
           })
@@ -386,7 +381,6 @@ export interface LoadedBuild {
   /** The SDK modules it was compiled against, by flat name. */
   readonly sdk: Readonly<Record<string, string>>;
   readonly tasks: readonly SealedTask[];
-  readonly expressions: readonly SealedExpression[];
   /** Whether the workflow has an output, evaluated in `workflow:output`. */
   readonly workflow: SealedTable["workflow"];
   /** The parameters its code reads: those not sensitive. */
@@ -591,10 +585,6 @@ const verifiedBuild = async (
   ) {
     throw corrupt(id, version, "contents");
   }
-  // Each slot is its index, so the table is read by number only.
-  if (tasks.expressions.some(({ slot }, index) => slot !== index)) {
-    throw corrupt(id, version, "expression table");
-  }
   // Shared by every load of the version in this isolate: frozen, so no
   // caller changes what another runs.
   return Object.freeze({
@@ -604,9 +594,6 @@ const verifiedBuild = async (
     tasks: Object.freeze(tasks.tasks.map((task) => Object.freeze(task))),
     workflow: Object.freeze(tasks.workflow),
     params: Object.freeze(tasks.params),
-    expressions: Object.freeze(
-      tasks.expressions.map((expression) => Object.freeze(expression))
-    ),
     source,
   });
 };

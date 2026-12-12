@@ -1,9 +1,12 @@
 import { memberName } from "@grasp-os/runtime/host";
 import type { CompactDescriptor } from "@grasp-os/runtime/host";
+import type { Duration } from "@grasp-os/runtime/workflow";
 import { decidersPattern } from "@grasp-os/shared/decisions";
 import { functionPathMaxSegments } from "@grasp-os/shared/function-limits";
+import type { Json } from "@grasp-os/shared/json";
 import { lazy } from "@grasp-os/shared/lazy";
 import { platformLimits } from "@grasp-os/shared/platform-limits";
+import type { CatalogBindingKind } from "@grasp-os/shared/workflow-resources";
 import {
   maxWorkflowParams,
   workflowParamNamePattern,
@@ -32,15 +35,6 @@ export const workflowSchemaUrl =
 
 /** The format's name and version, as a published version records it. */
 export const definitionFormat = "grasp-workflow/2";
-
-/** JSON, as the format's values hold it. */
-export type Json =
-  | null
-  | boolean
-  | number
-  | string
-  | readonly Json[]
-  | { readonly [key: string]: Json };
 
 /** A JSON object of values, as `Value` holds one. */
 export interface ValueRecord {
@@ -102,12 +96,6 @@ export type Value =
 export const isValueList = (value: Value): value is readonly Value[] =>
   Array.isArray(value);
 
-/** A time span, as the SDK takes one: `"30 minutes"`, `"3 days"`. */
-export type Duration = `${number} ${DurationUnit}${"" | "s"}`;
-
-export const durationUnits = ["second", "minute", "hour", "day", "week"];
-export type DurationUnit = "second" | "minute" | "hour" | "day" | "week";
-
 /**
  * A value's schema, as `v` declares it, in the compact form an SDK value
  * descriptor is written by hand in (`@grasp-os/runtime/host`'s
@@ -150,7 +138,7 @@ export const isSensitive = (param: Param): boolean => !isPlain(param);
  * `apps` are Apps whose queries and mutations it calls, each by the App's
  * ID and each function's stable ID (`AppPermission`).
  */
-export const permissionKinds = [
+const permissionKinds = [
   "ai",
   "apps",
   "connections",
@@ -160,21 +148,6 @@ export const permissionKinds = [
   "brain",
 ] as const;
 export type PermissionKind = (typeof permissionKinds)[number];
-
-/**
- * What a permission reaches, as the host's catalog, the sealed table and
- * the run's bindings name it: the kind each permission is, by alias
- * (`bindingsOf`).
- */
-export const bindingKinds = [
-  "connector",
-  "model",
-  "decision",
-  "event",
-  "files",
-  "brain",
-] as const;
-export type BindingKind = (typeof bindingKinds)[number];
 
 /** The alias of the workflow's one `ai` permission. */
 export const aiAlias = "ai";
@@ -235,7 +208,7 @@ export interface AliasedPermission {
 const held = (
   kind: Exclude<PermissionKind, "ai">,
   entries: Readonly<Record<string, Permission>> | undefined,
-  bound: BindingKind
+  bound: CatalogBindingKind
 ): AliasedPermission[] =>
   Object.entries(entries ?? {}).map(([alias, permission]) => ({
     kind,
@@ -263,7 +236,7 @@ export const aliasedPermissions = (
  * (`bindingsOf`).
  */
 export interface Binding {
-  readonly kind: BindingKind;
+  readonly kind: CatalogBindingKind;
   readonly contract: string;
   readonly title?: string;
 }
@@ -605,27 +578,6 @@ export const formatLimits = {
   matchFieldLength: 256,
 } as const;
 
-const unitMs: Readonly<Record<DurationUnit, number>> = {
-  second: 1000,
-  minute: 60_000,
-  hour: 3_600_000,
-  day: 86_400_000,
-  week: 604_800_000,
-};
-
-const isUnit = (unit: string): unit is DurationUnit =>
-  durationUnits.includes(unit);
-
-/** A duration in milliseconds: the schema checked its shape. */
-export const durationMs = (duration: Duration): number => {
-  const [count = "", unit = ""] = duration.split(" ");
-  const singular = unit.replace(/s$/u, "");
-  if (!isUnit(singular)) {
-    throw new Error(`Not a duration: ${duration}`);
-  }
-  return Number(count) * unitMs[singular];
-};
-
 /**
  * What a `forEach` is, to whoever writes one: the schema's description,
  * with what bounds it from the platform's limits: the steps one run takes
@@ -738,7 +690,6 @@ export const reservedStepIds: ReadonlySet<string> = new Set([
   "args",
   "params",
   "run",
-  "result",
   "ctx",
   "thrown",
   "defineWorkflow",
@@ -758,15 +709,6 @@ export const reservedStepIds: ReadonlySet<string> = new Set([
  * once made: a parameter is renamed by its `label`.
  */
 export const paramNamePattern = workflowParamNamePattern.source;
-
-/**
- * A key of a workflow's state, as the host keeps it and an expression
- * reads it (`state.<key>`).
- */
-export const stateKeyPattern = "^[A-Za-z][A-Za-z0-9_]{0,63}$";
-
-/** A permission's alias, as the host's bindings take it and `ctx.<kind>.<alias>` reads it. */
-export const aliasPattern = "^[A-Za-z][A-Za-z0-9_]{0,63}$";
 
 /**
  * A connection's action, as `ctx.connections.<alias>.<action>` calls it:

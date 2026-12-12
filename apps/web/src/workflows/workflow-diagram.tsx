@@ -1,5 +1,4 @@
 import type {
-  DiagramNext,
   DiagramScope,
   DiagramTask,
   TraceState,
@@ -72,22 +71,6 @@ const styles = stylex.create({
   view: { display: "flex", flexDirection: "column", gap: space["2"] },
 });
 
-/** Where a task or case goes once done, in words; nothing for "next". */
-const NextText = ({ next }: { next: DiagramNext | null }) => {
-  const { t } = useLingui();
-  if (next === null || next.kind === "continue") {
-    return null;
-  }
-  if (next.kind === "end") {
-    return <Badge size="sm">{t`Ends the workflow`}</Badge>;
-  }
-  if (next.kind === "exit") {
-    return <Badge size="sm">{t`Leaves this list`}</Badge>;
-  }
-  const { task } = next;
-  return <Badge size="sm">{t`Then ${task}`}</Badge>;
-};
-
 /** How a run's journal left a task, in words. */
 const StateBadge = ({ state }: { state: TraceState | undefined }) => {
   const { t } = useLingui();
@@ -121,7 +104,6 @@ const ScopeHeading = ({ scope }: { scope: DiagramScope }) => {
   return (
     <div {...stylex.props(styles.line)}>
       <span {...stylex.props(styles.muted)}>{heading}</span>
-      <NextText next={scope.next} />
     </div>
   );
 };
@@ -180,7 +162,6 @@ const TaskItem = ({ task, marks }: { task: DiagramTask; marks: Marks }) => {
           {task.guarded ? (
             <Badge size="sm">{t`Only if its condition holds`}</Badge>
           ) : null}
-          <NextText next={task.next} />
           <StateBadge state={state} />
           {attempts > 1 ? (
             <Badge size="sm">

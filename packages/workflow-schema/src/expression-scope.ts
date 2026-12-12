@@ -21,9 +21,9 @@ import type {
 // `state`), is already refused there. Its roots are the format's
 // (`expressionRoots`), each typed here.
 //
-// A step whose result the document doesn't type (a decision's, an event
-// wait's) is `any`: the check passes what reads it rather than refuse what
-// it can't know.
+// What the document doesn't type is `any`: a decision's payload, an event
+// wait's data, a loop's `item` and a step's own `output`. The check passes
+// what reads it rather than refuse what it can't know.
 //
 // The SDK's types written here as text (`caughtErrorType` and the rest,
 // exported for it) are held to the SDK's own declarations by a test of
@@ -229,20 +229,6 @@ const typeOf = (descriptor: ValueDescriptor): string =>
 const objectType = (fields: readonly (readonly [string, string])[]): string =>
   `{ ${fields.map(([name, type]) => `readonly ${JSON.stringify(name)}: ${type};`).join(" ")} }`;
 
-/** The value at JSON Pointer `pointer` of `document`. */
-const at = (document: unknown, pointer: string): unknown => {
-  let value = document;
-  for (const token of pointer.split("/").slice(1)) {
-    const key = token.replaceAll("~1", "/").replaceAll("~0", "~");
-    const next: unknown =
-      typeof value === "object" && value !== null && Object.hasOwn(value, key)
-        ? Reflect.get(value, key)
-        : undefined;
-    value = next;
-  }
-  return value;
-};
-
 /**
  * The type of each of the format's roots (`expressionRoots`) in
  * `checked`: a type of every one, so the compiler's check knows each root
@@ -356,13 +342,10 @@ export const expressionTypeRequest = (
     string,
     { source: string; guards?: readonly string[] }
   > = {};
-  for (const pointer of checked.code.keys()) {
-    const source = sourceOf(at(checked.document, pointer));
-    if (source !== undefined) {
-      const held = guardsAt(guards, pointer).map((guard) => guard.source);
-      expressions[pointer] =
-        held.length === 0 ? { source } : { source, guards: held };
-    }
+  for (const [pointer, { source }] of checked.expressions) {
+    const held = guardsAt(guards, pointer).map((guard) => guard.source);
+    expressions[pointer] =
+      held.length === 0 ? { source } : { source, guards: held };
   }
   return {
     scope: {

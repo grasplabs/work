@@ -7,13 +7,6 @@ import type { RunAiProviderWait } from "./workflows.ts";
 // runs nothing. What a run did is laid over it from the run's own journal
 // (`WorkflowRunTrace`), never guessed from the diagram.
 
-/** Where a task goes once it is done: its `then`. */
-export type DiagramNext =
-  | { kind: "continue" }
-  | { kind: "exit" }
-  | { kind: "end" }
-  | { kind: "task"; task: string };
-
 /**
  * The app a `call` step acts in, as far as the person reading the diagram
  * may know it: a connection's catalog entry (its source and ID, never the
@@ -45,7 +38,6 @@ export interface DiagramTask {
   guarded: boolean;
   /** The app a `call` step acts in, where it is known ({@link DiagramApp}); null otherwise. */
   app: DiagramApp | null;
-  next: DiagramNext;
   scopes: DiagramScope[];
 }
 
@@ -59,8 +51,6 @@ export interface DiagramScope {
   name: string | null;
   /** Whether a case's `when`, or a loop's `while`, decides at run time. */
   guarded: boolean;
-  /** Where a case goes when it is chosen. */
-  next: DiagramNext | null;
   tasks: DiagramTask[];
 }
 

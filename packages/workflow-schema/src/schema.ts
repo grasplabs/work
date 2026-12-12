@@ -6,17 +6,20 @@ import {
   appErrorCodePattern,
   appErrorMessageMaxLength,
   functionPathMaxLength,
+  resourceAliasPattern,
 } from "@grasp-os/shared/function-limits";
 import { identifierMaxLength } from "@grasp-os/shared/identifier";
+import { jsonPointerPattern } from "@grasp-os/shared/json";
 import {
   eventTypePattern,
   sealedBuildLimits,
 } from "@grasp-os/shared/sealed-builds";
 import { stableIdPattern } from "@grasp-os/shared/store-limits";
+import { durationPattern } from "@grasp-os/shared/workflow-durations";
+import { workflowStateKeyPattern } from "@grasp-os/shared/workflow-resources";
 
 import {
   actionPattern,
-  aliasPattern,
   forEachDescription,
   formatLimits,
   functionPathPattern,
@@ -25,23 +28,20 @@ import {
   reservedStepIds,
   stateDeclarationDescription,
   stateDescription,
-  stateKeyPattern,
   stepIdPattern,
   waitForEventDescription,
   workflowSchemaUrl,
 } from "./format.ts";
 
 // grasp-workflow/2's JSON Schema (draft 2020-12): the format's definition,
-// published as is and checked with a standard validator (check.ts), never
-// with checks of our own. What a schema can't say (IDs unique, references
+// which a document is checked against with a standard validator
+// (check.ts), never with checks of our own. What a schema can't say (IDs unique, references
 // to steps that ran, a permission of the step's kind) check.ts adds after
 // it.
 //
 // Steps are told apart by `type` (`if`/`then` on its constant), so a
 // problem names the step's own properties rather than every kind's, and a
 // step kind joins the format as one more `$defs` entry and `allOf` branch.
-
-const durationPattern = `^[1-9][0-9]{0,8} (?:second|minute|hour|day|week)s?$`;
 
 const ref = (name: string) => ({ $ref: `#/$defs/${name}` });
 
@@ -232,7 +232,7 @@ const stepKinds = {
               type: "string",
               minLength: 2,
               maxLength: formatLimits.matchFieldLength,
-              pattern: "^(?:/(?:[^~/]|~[01])*)+$",
+              pattern: jsonPointerPattern.source,
             },
             equals: ref("value"),
           },
@@ -310,7 +310,7 @@ export const stepTypes = Object.keys(stepKinds);
 const byAlias = (permission: Schema): Schema => ({
   type: "object",
   maxProperties: formatLimits.bindings,
-  propertyNames: { pattern: aliasPattern },
+  propertyNames: { pattern: resourceAliasPattern.source },
   additionalProperties: permission,
 });
 
@@ -386,7 +386,7 @@ export const workflowSchema: Schema = {
     ...Object.fromEntries(
       Object.entries(stepKinds).map(([type, schema]) => [`${type}Step`, schema])
     ),
-    alias: { type: "string", pattern: aliasPattern },
+    alias: { type: "string", pattern: resourceAliasPattern.source },
     // A type a run's inbox takes; whether the permission's contract admits
     // it is publication's to check.
     eventType: {
@@ -408,7 +408,7 @@ export const workflowSchema: Schema = {
     // Never a name an expression can't read: `state.<key>` reads every key.
     stateKey: {
       type: "string",
-      pattern: stateKeyPattern,
+      pattern: workflowStateKeyPattern.source,
       not: { enum: ["constructor", "prototype", "__proto__"] },
     },
     expression: {
