@@ -3861,6 +3861,10 @@ msgstr "Registro de auditoría"
 msgid "Aurora"
 msgstr "Aurora"
 
+#: src/chat/chat-start.tsx
+msgid "Automate a process"
+msgstr "Automatizar un proceso"
+
 #: src/settings/ai-providers.tsx
 msgid "Automatic: {modelName}"
 msgstr "Automático: {modelName}"
@@ -4088,6 +4092,10 @@ msgstr "Bruselas"
 msgid "Budget for AI set"
 msgstr "Presupuesto para IA fijado"
 
+#: src/chat/chat-start.tsx
+msgid "Build an App"
+msgstr "Crear una App"
+
 #: src/chat/build-progress.tsx
 msgid "Build it"
 msgstr "Constrúyelo"
@@ -4309,6 +4317,14 @@ msgstr "Casos por semana: unos {cases} ({low} según quien menos casos lleva a {
 #: src/brain/opportunity-drafts.ts
 msgid "Cases a week: about {cases} ({low} in a quiet week to {high} in a busy one)."
 msgstr "Casos por semana: unos {cases} ({low} en una semana tranquila a {high} en una cargada)."
+
+#: src/chat/chat-start.tsx
+msgid "Catch me up"
+msgstr "Ponme al día"
+
+#: src/chat/chat-start.tsx
+msgid "Catch me up on what happened this week."
+msgstr "Ponme al día de lo que ha pasado esta semana."
 
 #: src/frame/ui-words.tsx
 msgctxt "an alert in an answer"
@@ -6731,6 +6747,10 @@ msgstr "Haz un borrador de workflow para la oportunidad «{title}»."
 msgid "Draft an App for the opportunity “{title}”."
 msgstr "Haz un borrador de App para la oportunidad «{title}»."
 
+#: src/chat/chat-start.tsx
+msgid "Draft an email"
+msgstr "Redactar un correo"
+
 #: src/agents/agent-brief.ts
 msgid "Draft anything that should be sent or changed."
 msgstr "Redacta todo lo que haya que enviar o cambiar."
@@ -8416,6 +8436,30 @@ msgstr "Va por un camino u otro según una regla."
 msgid "Good"
 msgstr "Bien"
 
+#: src/chat/chat-start.tsx
+msgid "Good afternoon"
+msgstr "Buenas tardes"
+
+#: src/chat/chat-start.tsx
+msgid "Good afternoon, {name}"
+msgstr "Buenas tardes, {name}"
+
+#: src/chat/chat-start.tsx
+msgid "Good evening"
+msgstr "Buenas noches"
+
+#: src/chat/chat-start.tsx
+msgid "Good evening, {name}"
+msgstr "Buenas noches, {name}"
+
+#: src/chat/chat-start.tsx
+msgid "Good morning"
+msgstr "Buenos días"
+
+#: src/chat/chat-start.tsx
+msgid "Good morning, {name}"
+msgstr "Buenos días, {name}"
+
 #: src/onboarding/leads-step.tsx
 msgid "Good, I’ll start with the leads you selected."
 msgstr "Bien, empezaré por los responsables que has marcado."
@@ -9042,6 +9086,10 @@ msgstr "Nombre de la cabecera"
 #: src/agents/agent-templates.ts
 msgid "Help desk"
 msgstr "Mesa de ayuda"
+
+#: src/chat/chat-start.tsx
+msgid "Help me write an email about"
+msgstr "Ayúdame a escribir un correo sobre"
 
 #. A time zone, by its city
 #: src/settings/time-zone-field.tsx
@@ -21851,6 +21899,10 @@ msgstr "Forma de recopilar"
 #: src/brain/brain.ts
 msgid "Ways of collecting"
 msgstr "Formas de recopilar"
+
+#: src/chat/chat-start.tsx
+msgid "Ways to begin"
+msgstr "Formas de empezar"
 
 #: src/error-words.ts
 msgid "We have no email address to remind you at. This link stays open: come back when it suits you."

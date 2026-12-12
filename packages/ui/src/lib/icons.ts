@@ -67,6 +67,7 @@ import {
   ComputerTerminal01Icon,
   ContrastIcon as HugeContrastIcon,
   Copy01Icon,
+  CubeIcon as HugeCubeIcon,
   Cursor02Icon,
   DashboardSquare01Icon,
   Database01Icon,
@@ -415,6 +416,8 @@ export const CoinsIcon: IconData = Coins01Icon;
 export const ContrastIcon: IconData = HugeContrastIcon;
 /** Copy to the clipboard. Copy01Icon. */
 export const CopyIcon: IconData = Copy01Icon;
+/** An app or modular building block. CubeIcon. */
+export const CubeIcon: IconData = HugeCubeIcon;
 /** A source of records: a table, a database. Database01Icon. */
 export const DatabaseIcon: IconData = Database01Icon;
 /** A column of money. Dollar01Icon. */

@@ -100,9 +100,9 @@
  * browser's own cross-fade of the window, as long as a panel or a dialog
  * opening (Damsko's ui time), on the ease of what is already on screen
  * changing (Damsko's ease-in-out), opacity alone: no part grows or glides
- * into place, and the window takes no press or scroll while it fades, so
- * it is kept short. The window fades whole, no
- * part of it named apart: what stands alike before and after (the frame,
+ * into place but the box Chat's start asks in (below), and the window
+ * takes no press or scroll while it fades, so it is kept short. The window
+ * fades whole, but for that box: what stands alike before and after (the frame,
  * the sidebar, the chat's bar) shows no change, what changes fades, and
  * whatever lies over the page (a dialog, the search, the onboarding's
  * picture) stays over it. A sidebar level that comes in moves as it
@@ -119,9 +119,117 @@
   animation-timing-function: var(--damsko-ease-in-out);
 }
 
+/*
+ * The one part named apart: the box Chat's start asks in (chat/glide.stylex.ts
+ * `box`). Asking opens the chat's page, whose box stands at its foot, so it
+ * glides from the middle down to it in the same time as the fade, on the
+ * ease of what arrives, rather than fade out in one place and in at
+ * another, two boxes on screen at once. Its words empty as it is sent, so
+ * the box that lands is the one it was. Kept its own height as it goes:
+ * stretched, its edge and its words would blur.
+ */
+::view-transition-group(chat-box) {
+  animation-duration: var(--damsko-duration-ui);
+  animation-timing-function: var(--damsko-ease);
+}
+
+::view-transition-old(chat-box),
+::view-transition-new(chat-box) {
+  animation-duration: var(--damsko-duration-ui);
+  animation-timing-function: var(--damsko-ease-in-out);
+  block-size: 100%;
+  object-fit: none;
+  object-position: center bottom;
+}
+
+/*
+ * The chat going full screen and back beside the page (chat/chat-layout.ts
+ * `expandChat`) is one view transition of its own type, so the move is one
+ * gesture: the chat's card grows from its place beside the page over the
+ * page, or back, on the interface's time and the ease of what arrives;
+ * what it shows cross-fades in it at its own size, held at the card's end
+ * and top, where its head's buttons stay, never stretched; and its box
+ * glides apart from it, between the docked chat's foot and the column's,
+ * as wide as it is at each moment and round at its ends, never cut flat.
+ * The page under it fades with the window.
+ */
+:root:active-view-transition-type(chat-expand) [data-slot="app-shell-panels"] {
+  view-transition-name: chat-panel;
+}
+
+:root:active-view-transition-type(chat-expand)
+  [data-slot="app-shell-panels"]
+  [data-slot="chat-footer"]
+  fieldset:has([contenteditable]) {
+  view-transition-name: chat-panel-box;
+}
+
+::view-transition-group(chat-panel),
+::view-transition-group(chat-panel-box) {
+  animation-duration: var(--damsko-duration-ui);
+  animation-timing-function: var(--damsko-ease);
+}
+
+::view-transition-group(chat-panel-box) {
+  overflow: clip;
+  border-radius: calc(var(--damsko-space-2) + var(--damsko-space-4));
+}
+
+::view-transition-old(chat-panel),
+::view-transition-new(chat-panel),
+::view-transition-old(chat-panel-box),
+::view-transition-new(chat-panel-box) {
+  animation-duration: var(--damsko-duration-ui);
+  animation-timing-function: var(--damsko-ease-in-out);
+  block-size: 100%;
+  object-fit: none;
+}
+
+::view-transition-old(chat-panel),
+::view-transition-new(chat-panel) {
+  object-position: right top;
+}
+
+:root:dir(rtl)::view-transition-old(chat-panel),
+:root:dir(rtl)::view-transition-new(chat-panel) {
+  object-position: left top;
+}
+
+::view-transition-old(chat-panel-box),
+::view-transition-new(chat-panel-box) {
+  object-position: center;
+}
+
+/*
+ * Going full screen the box only widens: it shows its new self alone, cut
+ * round to its width at each moment, so its ends open out to the column's
+ * edges, rather than a narrow box and a wide one fading through each other.
+ */
+:root:active-view-transition-type(
+    chat-grow
+  )::view-transition-old(chat-panel-box) {
+  animation: none;
+  opacity: 0;
+}
+
+:root:active-view-transition-type(
+    chat-grow
+  )::view-transition-new(chat-panel-box) {
+  animation: none;
+}
+
 @media (prefers-reduced-motion: reduce) {
   ::view-transition-old(root),
-  ::view-transition-new(root) {
+  ::view-transition-new(root),
+  ::view-transition-group(chat-box),
+  ::view-transition-old(chat-box),
+  ::view-transition-new(chat-box),
+  ::view-transition-group(chat-panel),
+  ::view-transition-old(chat-panel),
+  ::view-transition-new(chat-panel),
+  ::view-transition-group(chat-panel-box),
+  ::view-transition-old(chat-panel-box),
+  ::view-transition-new(chat-panel-box) {
     animation: none;
   }
 }

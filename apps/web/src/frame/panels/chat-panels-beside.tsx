@@ -88,6 +88,9 @@ export const ChatPanelsBeside = ({
         // is the panels' own to say (crowded), and a crowded chat may
         // still float.
         covered={panels.covered}
+        // Going full screen or back in the chat's own view transition, the
+        // panels take their new place at once: the transition draws the way.
+        morph={panels.morph}
         // Full screen the chat has no bar (chat-panel.tsx), so no line
         // under one either.
         headLine={!panels.covered}

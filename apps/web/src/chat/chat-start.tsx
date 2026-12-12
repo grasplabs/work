@@ -1,10 +1,21 @@
 import type { Blueprint } from "@grasp-os/shared/apps";
 import type { ChatMake, ChatPlanKind } from "@grasp-os/shared/chat";
 import type { Opportunity } from "@grasp-os/shared/opportunities";
+import { canBuild } from "@grasp-os/shared/roles";
 import { SidebarTrigger, useSidebar } from "@grasp-os/ui/components/sidebar";
 import { Text } from "@grasp-os/ui/components/text";
 import {
+  CubeIcon,
+  HouseIcon,
+  Icon,
+  MailIcon,
+  RepeatIcon,
+} from "@grasp-os/ui/lib/icons";
+import type { IconData } from "@grasp-os/ui/lib/icons";
+import { focusRing } from "@grasp-os/ui/lib/styles";
+import {
   colors,
+  duration,
   font,
   media,
   radius,
@@ -14,9 +25,14 @@ import {
 } from "@grasp-os/ui/lib/tokens.stylex";
 import { Trans, useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
-import { useRouteContext, useRouter } from "@tanstack/react-router";
+import {
+  useNavigate,
+  useRouteContext,
+  useRouter,
+} from "@tanstack/react-router";
 import type { AnyRoute } from "@tanstack/react-router";
 import { useEffect, useRef } from "react";
+import type { ReactNode } from "react";
 
 import { briefOf, useStartFrom } from "../brain/opportunity-drafts.ts";
 import type { Session } from "../core.ts";
@@ -24,11 +40,13 @@ import type { Loaded } from "../load-from-core.tsx";
 import { examplesFor } from "../make/examples.ts";
 import type { MakeExample } from "../make/examples.ts";
 import { BlueprintIdeas, WorkflowIdeas } from "../make/make-ideas.tsx";
+import { useMinute } from "../use-minute.ts";
 import { useLook } from "./backdrop-look.ts";
 import { Backdrop } from "./backdrop/backdrop.tsx";
 import { preloadThread } from "./chat-body.tsx";
 import { useGoToChat } from "./chat-link.ts";
 import { Composer } from "./composer.tsx";
+import { glide } from "./glide.stylex.ts";
 import { useGlobalChat } from "./global-chat.tsx";
 import {
   ModelsUnavailableNotice,
@@ -36,11 +54,15 @@ import {
 } from "./models-unavailable.tsx";
 import { useAsk } from "./use-ask.ts";
 
-// Chat's own page (routes/_shell.index.tsx): where to start. The question
-// "What should we look at today?", centred, with the box to ask in, on
-// the person's background (their look, backdrop-look.ts, chosen in
-// Settings › Appearance; sand until they choose), with no bar over the
-// page, as on #2503.
+// Chat's own page (routes/_shell.index.tsx): where to start, centred, with
+// the box to ask in, on the person's background (their look,
+// backdrop-look.ts, chosen in Settings › Appearance; sand until they
+// choose), with no bar over the page, as on #2503. Plain Chat's start,
+// with nothing to make and no brief, is Grasp's home: the time of day and
+// the person's name over the box, and under it a few quiet ways to begin,
+// left on the box's own line. Asking glides the box down to the foot of
+// the chat it opens (`glide.box`, styles.css) as the greeting and the ways
+// to begin fade with the page.
 // Make something comes here too (`make`, from `?make=app` or
 // `?make=workflow`): what to get done, how to say it and
 // ideas to start from under the box (make/make-ideas.tsx), the blueprints for
@@ -53,6 +75,9 @@ import { useAsk } from "./use-ask.ts";
 // page with the answer coming in, as on every other page.
 
 const NARROW = media.maxSm;
+const REDUCED = media.reducedMotion;
+// A way to begin under the pointer, or in focus: its icon in ink with its words.
+const STARTER_LIT = ":is(:hover, :focus-visible)";
 
 const styles = stylex.create({
   // The whole screen: as tall as the page, its column in the middle.
@@ -95,8 +120,79 @@ const styles = stylex.create({
     overflowWrap: "anywhere",
     color: colors.foreground,
   },
+  // Home: the greeting, the box and the ways to begin as one narrower
+  // column, closer together than a page making something.
+  home: { gap: space["4"], maxWidth: "42.5rem" },
+  // The greeting's room over the box, a little more than the column's gap.
+  greeting: { marginBlockEnd: space["3"] },
   // The box, and under it why nothing can be asked yet, across the column.
-  ask: { display: "grid", gap: space["2"], width: "100%", minWidth: 0 },
+  // Asking opens the chat's page, where the box glides down to its foot
+  // as the page fades (`glide.box`, styles.css), rather than fade out here
+  // and in at another place.
+  ask: {
+    display: "grid",
+    gap: space["2"],
+    width: "100%",
+    minWidth: 0,
+    viewTransitionName: glide.box,
+  },
+  // The ways to begin: borderless rows, one under the other, on the box's
+  // own line: each icon under the box's +, its words where the box's
+  // words start.
+  starters: {
+    display: "grid",
+    justifyItems: "start",
+    gap: `calc(${space["1"]} / 2)`,
+    width: "100%",
+    minWidth: 0,
+    margin: 0,
+    padding: 0,
+    listStyle: "none",
+  },
+  // Each row's room: as wide as its words, never past the column.
+  starterItem: { display: "flex", maxWidth: "100%", minWidth: 0 },
+  starter: {
+    display: "inline-flex",
+    alignItems: "center",
+    gap: space["3"],
+    maxWidth: "100%",
+    height: space["10"],
+    paddingInline: space["4"],
+    borderWidth: 0,
+    borderRadius: radius.lg,
+    cornerShape: radius.shape,
+    backgroundColor: {
+      default: "transparent",
+      [STARTER_LIT]: `color-mix(in oklch, ${colors.foreground} 5%, transparent)`,
+    },
+    // The icon's ink: quiet at rest, the words' own once the row is lit.
+    color: {
+      default: colors.mutedForeground,
+      [STARTER_LIT]: colors.foreground,
+    },
+    fontFamily: font.sans,
+    fontSize: font.textBase,
+    lineHeight: font.textBaseLine,
+    letterSpacing: font.trackingUi,
+    textAlign: "start",
+    whiteSpace: "nowrap",
+    cursor: "pointer",
+    transitionProperty: "background-color, color",
+    transitionDuration: { default: duration.hover, [REDUCED]: "0s" },
+    transitionTimingFunction: duration.ease,
+  },
+  // The words a step stronger than the icon at rest, in ink once lit.
+  starterWords: {
+    overflow: "hidden",
+    textOverflow: "ellipsis",
+    color: {
+      default: `color-mix(in oklch, ${colors.foreground} 72%, ${colors.mutedForeground})`,
+      [stylex.when.ancestor(STARTER_LIT)]: colors.foreground,
+    },
+    transitionProperty: "color",
+    transitionDuration: { default: duration.hover, [REDUCED]: "0s" },
+    transitionTimingFunction: duration.ease,
+  },
   box: { maxWidth: "100%" },
   // Making something: how to say it, then the ideas, under the box.
   below: {
@@ -158,6 +254,111 @@ const Greeting = ({ making }: { making: boolean }) => (
     )}
   </h1>
 );
+
+/** The part of the day an hour falls in, for the greeting. */
+const partOfDay = (hour: number): "morning" | "afternoon" | "evening" => {
+  if (hour >= 5 && hour < 12) {
+    return "morning";
+  }
+  return hour >= 12 && hour < 18 ? "afternoon" : "evening";
+};
+
+/**
+ * Home's greeting: the part of the day, and the person's first name where
+ * they have one, in the page's serif title.
+ */
+const HomeGreeting = ({ fullName }: { fullName: string }) => {
+  const { t } = useLingui();
+  const part = partOfDay(useMinute().getHours());
+  const name = fullName.trim().split(/\s+/u)[0] ?? "";
+  const greetings = {
+    morning: name === "" ? t`Good morning` : t`Good morning, ${name}`,
+    afternoon: name === "" ? t`Good afternoon` : t`Good afternoon, ${name}`,
+    evening: name === "" ? t`Good evening` : t`Good evening, ${name}`,
+  };
+  return (
+    <h1 id="new-chat" {...stylex.props(styles.title, styles.greeting)}>
+      {greetings[part]}
+    </h1>
+  );
+};
+
+/** One way to begin: a quiet row, its icon the one the sidebar gives what it opens. */
+const Starter = ({
+  icon,
+  onClick,
+  children,
+}: {
+  icon: IconData;
+  onClick: () => void;
+  children: ReactNode;
+}) => (
+  <li {...stylex.props(styles.starterItem)}>
+    <button
+      type="button"
+      onClick={onClick}
+      {...stylex.props(stylex.defaultMarker(), styles.starter, focusRing)}
+    >
+      <Icon icon={icon} />
+      <span {...stylex.props(styles.starterWords)}>{children}</span>
+    </button>
+  </li>
+);
+
+/**
+ * Ways to begin, under Home's box: two that fill the box with a sentence
+ * to finish, and, for who builds, Make something's two ways in.
+ */
+const WaysToBegin = ({
+  builds,
+  onPick,
+}: {
+  builds: boolean;
+  onPick: (text: string) => void;
+}) => {
+  const { t } = useLingui();
+  const navigate = useNavigate();
+  return (
+    <ul aria-label={t`Ways to begin`} {...stylex.props(styles.starters)}>
+      <Starter
+        icon={HouseIcon}
+        onClick={() => {
+          onPick(t`Catch me up on what happened this week.`);
+        }}
+      >
+        <Trans>Catch me up</Trans>
+      </Starter>
+      <Starter
+        icon={MailIcon}
+        onClick={() => {
+          onPick(t`Help me write an email about`);
+        }}
+      >
+        <Trans>Draft an email</Trans>
+      </Starter>
+      {builds ? (
+        <>
+          <Starter
+            icon={CubeIcon}
+            onClick={() => {
+              void navigate({ to: "/", search: { make: "app" } });
+            }}
+          >
+            <Trans>Build an App</Trans>
+          </Starter>
+          <Starter
+            icon={RepeatIcon}
+            onClick={() => {
+              void navigate({ to: "/", search: { make: "workflow" } });
+            }}
+          >
+            <Trans>Automate a process</Trans>
+          </Starter>
+        </>
+      ) : null}
+    </ul>
+  );
+};
 
 /** Under the box, making something: how to say it, then the ideas to start from. */
 const Making = ({
@@ -278,6 +479,7 @@ export const ChatStart = ({
       onText(briefOf(read, kind, i18n));
     }
   });
+  const home = make === undefined && opportunityId === undefined;
   return (
     <>
       {/* The frame's control, outside the backdrop, as #2503's frame draws
@@ -292,9 +494,17 @@ export const ChatStart = ({
         <section aria-labelledby="new-chat" {...stylex.props(styles.screen)}>
           <div
             ref={column}
-            {...stylex.props(styles.column, make === undefined && styles.bare)}
+            {...stylex.props(
+              styles.column,
+              make === undefined && styles.bare,
+              home && styles.home
+            )}
           >
-            <Greeting making={make !== undefined} />
+            {home ? (
+              <HomeGreeting fullName={identity.name} />
+            ) : (
+              <Greeting making={make !== undefined} />
+            )}
             <div {...stylex.props(styles.ask)}>
               <Composer
                 placeholder={t`Ask anything, or describe a process`}
@@ -307,6 +517,14 @@ export const ChatStart = ({
                 why={modelsUnavailable}
               />
             </div>
+            {home ? (
+              <WaysToBegin
+                builds={canBuild(identity.role)}
+                onPick={(text) => {
+                  onText(text);
+                }}
+              />
+            ) : null}
             {make === undefined ? null : (
               <Making
                 ideas={ideas}

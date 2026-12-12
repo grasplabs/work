@@ -1,4 +1,5 @@
 import { useSyncExternalStore } from "react";
+import { flushSync } from "react-dom";
 
 import type { PanelPlacement } from "../frame/panels/float-window.tsx";
 import type { PanelPosition } from "../frame/panels/floating.ts";
@@ -90,6 +91,12 @@ const current = (): ChatLayout => {
 
 const listeners = new Set<() => void>();
 
+const tell = (): void => {
+  for (const listener of listeners) {
+    listener();
+  }
+};
+
 const update = (changes: Partial<ChatLayout>): void => {
   layout = { ...current(), ...changes };
   try {
@@ -97,10 +104,15 @@ const update = (changes: Partial<ChatLayout>): void => {
   } catch {
     // See `read`: it lasts until the page reloads.
   }
-  for (const listener of listeners) {
-    listener();
-  }
+  tell();
 };
+
+/**
+ * Whether the chat is going full screen or back in its own view
+ * transition now (`expandChat`): never kept, as nothing of it outlasts
+ * the move.
+ */
+let morphing = false;
 
 const subscribe = (listener: () => void): (() => void) => {
   listeners.add(listener);
@@ -115,6 +127,14 @@ export const chatPlacement = (): ChatPlacement => current().placement;
 /** The chat's layout now. */
 export const useChatLayout = (): ChatLayout =>
   useSyncExternalStore(subscribe, current);
+
+/**
+ * Whether the chat's move in or out of full screen is drawn by its own
+ * view transition now: the panels then take their new place at once
+ * (frame/panels `morph`), and the transition draws the way there.
+ */
+export const useChatMorphing = (): boolean =>
+  useSyncExternalStore(subscribe, () => morphing);
 
 /** Opens the chat `placement`, or where it last was; moves it, when open. */
 export const openChat = (placement?: ChatPlacement): void => {
@@ -141,9 +161,54 @@ export const heightenChat = (height: number): void => {
   update({ height });
 };
 
-/** Takes the chat full screen, or back to where it was. */
+/**
+ * Whether this browser draws the chat's move as one view transition of
+ * its own type (styles.css `chat-expand`), and motion is wanted: under
+ * reduced motion, or in a browser without them, the panels move as they
+ * always do, at once where motion is reduced.
+ */
+const morphs = (): boolean =>
+  "startViewTransition" in document &&
+  globalThis.CSS?.supports?.("selector(:active-view-transition-type(a))") &&
+  !matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+/** Moves the chat in or out of full screen inside its own view transition. */
+const morph = async (expanded: boolean): Promise<void> => {
+  const transition = document.startViewTransition({
+    // The new place is drawn at once, inside the transition's update, so
+    // it is what the transition moves to.
+    update: () => {
+      morphing = true;
+      flushSync(() => {
+        update({ expanded });
+      });
+    },
+    // Growing, the box shows only its new self, cut round to its width at
+    // each moment (styles.css `chat-grow`), never two boxes at once.
+    types: ["chat-expand", expanded ? "chat-grow" : "chat-shrink"],
+  });
+  try {
+    await transition.finished;
+  } catch {
+    // Skipped (another transition began): the chat stands in its new place all the same.
+  } finally {
+    morphing = false;
+    tell();
+  }
+};
+
+/**
+ * Takes the chat full screen, or back to where it was: as one gesture,
+ * the chat's card growing over the page or back beside it and its box
+ * gliding between the two places (styles.css `chat-expand`), all in the
+ * interface's time.
+ */
 export const expandChat = (expanded: boolean): void => {
-  update({ expanded });
+  if (expanded === current().expanded || !morphs()) {
+    update({ expanded });
+    return;
+  }
+  void morph(expanded);
 };
 
 /** Forgets the layout, as for someone else signing in on this browser. */

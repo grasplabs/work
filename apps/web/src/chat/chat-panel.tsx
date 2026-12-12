@@ -34,6 +34,7 @@ import {
   openChat,
   resizeChat,
   useChatLayout,
+  useChatMorphing,
 } from "./chat-layout.ts";
 import { chatLink } from "./chat-link.ts";
 import { useChatMenu, useRenameChat } from "./chat-more.tsx";
@@ -355,6 +356,11 @@ export interface ChatPanels {
   onHeightChange: (height: number) => void;
   /** Whether it covers the page, full screen. */
   covered: boolean;
+  /**
+   * Whether its move in or out of full screen is drawn by its own view
+   * transition now (chat-layout.ts `expandChat`).
+   */
+  morph: boolean;
   /** Closes the chat; undefined where it stays open (about the page's subject). */
   onClose: (() => void) | undefined;
 }
@@ -363,6 +369,7 @@ export interface ChatPanels {
 export const useChatPanels = (): ChatPanels => {
   const { stage, keptOpen, presence, roomBeside, available } = useGlobalChat();
   const layout = useChatLayout();
+  const morph = useChatMorphing();
   const openHere = useOpenChat();
   // Where the page allows both, and there is room beside it (not a phone).
   const movable =
@@ -396,6 +403,7 @@ export const useChatPanels = (): ChatPanels => {
     height: layout.height ?? undefined,
     onHeightChange: heightenChat,
     covered: stage.card && layout.expanded,
+    morph,
     onClose: keptOpen ? undefined : closeChat,
   };
 };

@@ -467,6 +467,9 @@ interface PanelsProps {
   min: number;
   max: number;
   covered: boolean;
+  /** Whether the host draws the move in or out of `covered` itself, in a view transition of its
+   * own: the panels then take their new place at once, with no steps of their own between. */
+  morph?: boolean;
   /** Whether the shell is narrow, as AppShell has read it: no floating window on a phone. */
   narrow: boolean;
   /** Beside the page, or over it as a window (AppShell's `panelPlacement`). */
@@ -735,16 +738,32 @@ export type Cover = "docked" | "lifting" | "covering" | "covered" | "docking";
  * while the panels are out; otherwise "docked". */
 export const ShellCoverContext = createContext<Cover>("docked");
 
-const useCover = (wanted: boolean, side: RefObject<HTMLDivElement | null>) => {
+/** The step after `cover` toward being over the page (`wanted`) or beside it, or there at once
+ * when the host draws the move (`morph`). */
+const nextCover = (cover: Cover, wanted: boolean, morph: boolean): Cover => {
+  if (wanted) {
+    if (morph) {
+      return "covered";
+    }
+    return cover === "docked" ? "lifting" : "covering";
+  }
+  return morph || cover === "lifting" ? "docked" : "docking";
+};
+
+const useCover = (
+  wanted: boolean,
+  side: RefObject<HTMLDivElement | null>,
+  morph: boolean
+) => {
   const [cover, setCover] = useState<Cover>(wanted ? "covered" : "docked");
   if (wanted && (cover === "docked" || cover === "docking")) {
-    setCover(cover === "docked" ? "lifting" : "covering");
+    setCover(nextCover(cover, wanted, morph));
   }
   if (
     !wanted &&
     (cover === "lifting" || cover === "covering" || cover === "covered")
   ) {
-    setCover(cover === "lifting" ? "docked" : "docking");
+    setCover(nextCover(cover, wanted, morph));
   }
   useEffect(() => {
     const steps: Partial<Record<Cover, () => () => void>> = {
@@ -1015,6 +1034,7 @@ export const Panels = ({
   min,
   max,
   covered,
+  morph,
   aside,
   resizeLabel,
   onWidthChange,
@@ -1056,7 +1076,7 @@ export const Panels = ({
   const crowded = crowdedOf(phase, tight, float.on);
   // Full screen by the host's word: the page's side takes the whole column (its card the panels'
   // ground), and the two move there and back as the panels' coming and going do.
-  const cover = useCover(covered && !crowded, side);
+  const cover = useCover(covered && !crowded, side, morph === true);
   const full = cover === "covering" || cover === "covered";
   const resting = phase === "open";
   // At rest beside the page: only then can the gutter resize them.

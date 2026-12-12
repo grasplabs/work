@@ -54,7 +54,6 @@ import type { ReactNode } from "react";
 import { makerMark } from "../frame/brands.ts";
 import { useNarrow } from "../onboarding/use-narrow.ts";
 import { useAdmin } from "../use-admin.ts";
-import { DictationHeard } from "../voice/dictation-heard.tsx";
 import { loadVoiceHill } from "../voice/voice-hill-load.ts";
 import { FileCards } from "./chat-files.tsx";
 import type { CardFile } from "./chat-files.tsx";
@@ -1008,7 +1007,6 @@ export const Composer = ({
       accent={look.accent}
       compact={compact}
       controller={controller}
-      heard={DictationHeard}
       voiceField={loadVoiceHill}
       disabled={noProvider}
       edge={look.edge}

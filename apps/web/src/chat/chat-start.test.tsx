@@ -694,6 +694,38 @@ describe("Chat's page from Make something", () => {
     });
   });
 
+  it("greets the person by the time of day over the box, and under it offers ways to begin, a sentence to finish filling the box", async () => {
+    vi.useFakeTimers({ toFake: ["Date"], now: new Date(2026, 11, 12, 19, 30) });
+    const { asked } = await shown();
+    const ways = [
+      ...document.querySelectorAll('[aria-label="Ways to begin"] button'),
+    ];
+
+    await act(async () => {
+      ways
+        .find((way) => way.textContent === "Catch me up")
+        ?.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+      await Promise.resolve();
+    });
+
+    expect({
+      greeting: document.querySelector("h1")?.textContent,
+      ways: ways.map((way) => way.textContent),
+      box: box().textContent,
+      asked,
+    }).toStrictEqual({
+      greeting: "Good evening, user-1",
+      ways: [
+        "Catch me up",
+        "Draft an email",
+        "Build an App",
+        "Automate a process",
+      ],
+      box: "Catch me up on what happened this week.",
+      asked: [],
+    });
+  });
+
   it("keeps what is typed for a new chat when the page is left or loaded again, and lets it go once sent", async () => {
     await shown();
     await act(async () => {

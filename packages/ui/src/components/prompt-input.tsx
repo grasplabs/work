@@ -101,7 +101,6 @@ import {
 } from "react";
 import type {
   ClipboardEvent,
-  ComponentType,
   DragEvent,
   FocusEvent,
   KeyboardEvent,
@@ -146,7 +145,6 @@ import {
 import { popup } from "../lib/tokens.values";
 import {
   announce,
-  assignRef,
   className,
   isBlank,
   isDevelopment,
@@ -341,11 +339,6 @@ export interface PromptInputProps {
    * reaches from the bar's foot to its top, so what it draws can rise from the card's edge.
    */
   voiceField?: () => Promise<StartVoiceField>;
-  /**
-   * A product's own drawing of what a dictation hears, over the text, in place of the lighter
-   * words after it. The editor still holds those words, unseen, for the room they take.
-   */
-  heard?: ComponentType<PromptInputHeardProps>;
   /** The form's name, said as the person enters it ("Message the assistant"). */
   "aria-label"?: string;
   /** Layout only: where it sits and how wide it is. It stands at most `prompt-input-width` wide. */
@@ -357,14 +350,6 @@ export type StartVoiceField = (
   canvas: HTMLCanvasElement,
   options: VoiceFieldOptions
 ) => VoiceField;
-
-/** What a product's drawing of a dictation's words is given. */
-export interface PromptInputHeardProps {
-  /** The text's own element, which the words are drawn over. */
-  editor: HTMLDivElement | null;
-  /** What the dictation has heard but not settled on. */
-  interim: string;
-}
 
 /** Every prop a PromptInputHeader takes. */
 export interface PromptInputHeaderProps {
@@ -900,6 +885,10 @@ const REDUCED = media.reducedMotion;
 const HOVER = media.hover;
 // A capsule opened into a card: a step less round than the capsule's 48px row (24px), 22px.
 const CARD_CORNER = `calc(${radius.promptInputRadius} - 2px)`;
+// The capsule's own corner: half its 48px row (its 8px and half its 32px controls), so its ends are
+// true half circles and its corner eases to the card's 22px and back with no jump, as a corner
+// written as radius.full (thousands of pixels) never could.
+const CAPSULE_CORNER = `calc(${space["2"]} + ${space["4"]})`;
 // The tray tucked over a capsule: its top corners a step tighter than the card's.
 const TRAY_CORNER = `calc(${radius.promptInputRadius} - ${space["1"]} - 2px)`;
 const TYPING = media.maxSmOrCoarse;
@@ -980,7 +969,7 @@ const styles = stylex.create({
   },
   // A capsule's box: as round as it is tall, its ends true half circles. A squircle's corner reads
   // boxy at a capsule's size, so its corners are round arcs.
-  roomCapsule: { borderRadius: radius.full, cornerShape: "round" },
+  roomCapsule: { borderRadius: CAPSULE_CORNER, cornerShape: "round" },
   // A one-row card opened into a card, a step less round than its capsule, its corners round arcs.
   roomTall: { borderRadius: CARD_CORNER, cornerShape: "round" },
   // The working light, behind the card so only what reaches past its top edge shows: three soft
@@ -1224,16 +1213,20 @@ const styles = stylex.create({
     // A capsule: 32px controls 8px from its edge, 48px tall, as round as it is tall, its ends true
     // half circles (round arcs: a squircle's corner reads boxy at this size).
     padding: space["2"],
-    borderRadius: radius.full,
+    borderRadius: CAPSULE_CORNER,
     cornerShape: "round",
-    // Flat and calm: a hairline edge and a contact shadow hardly there, never a lift. Writing in
-    // it, the edge itself steps just slightly darker, crisp one pixel, with no dark highlight or halo.
+    // Flat and calm: a hairline edge and a one-pixel contact shadow in the faintest shade, barely
+    // there and never a halo under it, in light and dark alike. Writing in it, the edge itself steps
+    // just slightly darker, crisp one pixel, with no dark highlight or halo.
     boxShadow: {
-      default: `inset 0 0 0 ${size.hairline} ${colors.border}, 0 1px 2px ${colors.shadowColorSoft}`,
-      ":has([contenteditable=true]:focus)": `inset 0 0 0 ${size.hairline} ${colors.inputBorderFocus}, 0 1px 2px ${colors.shadowColorSoft}`,
+      default: `inset 0 0 0 ${size.hairline} ${colors.border}, 0 1px 1px ${colors.shadowColorFaint}`,
+      ":has([contenteditable=true]:focus)": `inset 0 0 0 ${size.hairline} ${colors.inputBorderFocus}, 0 1px 1px ${colors.shadowColorFaint}`,
     },
-    transitionProperty: "box-shadow, background-color",
+    // Opening into a card and closing back, the corner eases as the edge does on focus; under reduced
+    // motion it is simply the other shape.
+    transitionProperty: "box-shadow, background-color, border-radius",
     transitionDuration: { default: duration.hover, [REDUCED]: "0s" },
+    transitionTimingFunction: duration.ease,
   },
   // The words no longer fit their line: the text takes the row, the tools and Submit go under it,
   // and the capsule opens into a card a step less round.
@@ -1384,8 +1377,6 @@ const styles = stylex.create({
       color: `color-mix(in oklch, ${colors.mutedForeground} 60%, transparent)`,
     },
   },
-  // Drawn over the text by the product (`heard`): held here unseen, for the room it takes.
-  interimUnder: { "::after": { color: "transparent" } },
   // The resting row is one line at every width: a placeholder too long for it ends in an ellipsis.
   compactPlaceholder: {
     overflow: "hidden",
@@ -1948,9 +1939,8 @@ interface PromptInputContextValue {
   setDictating: (dictating: boolean) => void;
   /** Tells the light over the card how loud the voice is now, 0 to 1 (at each frame, no render). */
   heardAt: (level: number) => void;
-  /** The product's own drawing of a voice, and of a dictation's words, when it has them. */
+  /** The product's own drawing of a voice, when it has one. */
   voiceField: (() => Promise<StartVoiceField>) | undefined;
-  heard: ComponentType<PromptInputHeardProps> | undefined;
   /** Sets what cancels the dictation that listens now: Escape anywhere in the form runs it. */
   setCancelDictation: (cancel: (() => void) | null) => void;
   /** The text's length now, a token as its label, and the most it may be. */
@@ -3312,7 +3302,6 @@ export const PromptInput = ({
   disabled = false,
   compact = false,
   voiceField,
-  heard,
   "aria-label": label,
   style,
 }: PromptInputProps) => {
@@ -3578,7 +3567,6 @@ export const PromptInput = ({
           setDictating,
           heardAt,
           voiceField,
-          heard,
           setCancelDictation,
           length,
           maxLength,
@@ -3841,9 +3829,6 @@ export const PromptInputTextarea = ({
   const controller = form?.controller;
   const compact = form?.compact === true;
   const interim = form?.interim ?? "";
-  // The text's own element, for a product's drawing of what a dictation hears, over it.
-  const [box, setBox] = useState<HTMLDivElement | null>(null);
-  const Heard = form?.heard;
   // Here, the text stands in the body; gone, a takeover does.
   useEffect(() => {
     setShown?.(true);
@@ -3870,10 +3855,7 @@ export const PromptInputTextarea = ({
       aria-describedby={describedBy === "" ? undefined : describedBy}
       placeholder={placeholder}
       onKeyDown={onKeyDown}
-      ref={(element: HTMLDivElement | null) => {
-        assignRef(ref, element);
-        setBox(element);
-      }}
+      ref={ref}
       render={(props: Record<string, unknown>, state: { empty: boolean }) => (
         <div
           {...props}
@@ -3887,9 +3869,6 @@ export const PromptInputTextarea = ({
             state.empty && compact && styles.compactPlaceholder,
             styles.typedQuiet,
             form?.dictating === true && styles.interim,
-            form?.dictating === true &&
-              Heard !== undefined &&
-              styles.interimUnder,
             scrollbarHidden,
             style
           )}
@@ -3898,14 +3877,7 @@ export const PromptInputTextarea = ({
     />
   );
   if (form?.loading !== true) {
-    return (
-      <>
-        {editor}
-        {form?.dictating === true && Heard !== undefined ? (
-          <Heard editor={box} interim={interim} />
-        ) : null}
-      </>
-    );
+    return editor;
   }
   // While the page loads the text keeps its box, not drawn, a quiet line in its words' place.
   return (
