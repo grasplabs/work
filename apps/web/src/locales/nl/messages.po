@@ -20,6 +20,10 @@ msgstr "“{word}” is al toegevoegd."
 msgid "(opens in a new tab)"
 msgstr "(opent in een nieuw tabblad)"
 
+#: src/frame/document-editor/ai-checker.tsx
+msgid "(remove)"
+msgstr "(verwijderen)"
+
 #: src/brain/brain-source-contents.tsx
 msgctxt "a number that changed: what it was before"
 msgid "(was {before})"
@@ -479,6 +483,10 @@ msgstr "{count, plural, one {# regel} other {# regels}}"
 msgid "{count, plural, one {# run} other {# runs}}"
 msgstr "{count, plural, one {# run} other {# runs}}"
 
+#: src/frame/document-editor/ai-checker.tsx
+msgid "{count, plural, one {# suggestion} other {# suggestions}}"
+msgstr "{count, plural, one {# suggestie} other {# suggesties}}"
+
 #: src/brain/brain.ts
 msgid "{count, plural, one {# team, with its roles} other {# teams, with their roles}}"
 msgstr "{count, plural, one {# team, met de rollen} other {# teams, met hun rollen}}"
@@ -543,7 +551,11 @@ msgstr "{count, plural, one {Company Brain, alleen lezen. Deze App kan oproepen 
 msgid "{count, plural, one {Dropped # event of a connection disconnected before a workflow took it} other {Dropped # events of a connection disconnected before a workflow took them}}"
 msgstr "{count, plural, one {# gebeurtenis laten vallen van een verbinding die werd verbroken voordat een workflow de gebeurtenis aannam} other {# gebeurtenissen laten vallen van een verbinding die werd verbroken voordat een workflow ze aannam}}"
 
-#: src/brain/skills-page.tsx
+#: src/frame/document-editor/ai-checker.tsx
+msgid "{count, plural, one {Fixed # mistake} other {Fixed # mistakes}}"
+msgstr "{count, plural, one {# fout verbeterd} other {# fouten verbeterd}}"
+
+#: src/brain/skill-artifact.tsx
 msgid "{count, plural, one {From your last run of {workflow}, version {version}, which succeeded on {ended}.} other {From your last # runs of {workflow}, version {version}, which all succeeded, the latest on {ended}.}}"
 msgstr "{count, plural, one {Uit je laatste run van {workflow}, versie {version}, die slaagde op {ended}.} other {Uit je laatste # runs van {workflow}, versie {version}, die allemaal slaagden, de laatste op {ended}.}}"
 
@@ -598,6 +610,10 @@ msgstr "{count, plural, one {Dit is geen e-mailadres:} other {Dit zijn geen e-ma
 #: src/workflows/run-detail.tsx
 msgid "{count, plural, one {This run started without # kept value: it came from something that has since been removed.} other {This run started without # kept values: they came from something that has since been removed.}}"
 msgstr "{count, plural, one {Deze run is gestart zonder # bewaarde waarde: die kwam uit iets wat inmiddels is verwijderd.} other {Deze run is gestart zonder # bewaarde waarden: die kwamen uit iets wat inmiddels is verwijderd.}}"
+
+#: src/brain/upload-files-dialog.tsx
+msgid "{count, plural, one {Upload # file} other {Upload # files}}"
+msgstr "{count, plural, one {# bestand uploaden} other {# bestanden uploaden}}"
 
 #: src/connections/workflows-using.tsx
 msgid "{count, plural, one {Used by # workflow} other {Used by # workflows}}"
@@ -795,6 +811,14 @@ msgstr "{inserted, plural, one {# record toegevoegd.} other {# records toegevoeg
 #: src/brain/brain.ts
 msgid "{invited, plural, one {Stakeholders of {interviewed} of # invited team} other {Stakeholders of {interviewed} of # invited teams}}"
 msgstr "{invited, plural, one {Stakeholders van {interviewed} van # uitgenodigd team} other {Stakeholders van {interviewed} van # uitgenodigde teams}}"
+
+#: src/brain/sources-page.tsx
+msgid "{items, plural, one {# item} other {# items}}"
+msgstr "{items, plural, one {# item} other {# items}}"
+
+#: src/brain/sources-page.tsx
+msgid "{items, plural, one {Reading it for the first time: # item so far} other {Reading it for the first time: # items so far}}"
+msgstr "{items, plural, one {Wordt voor het eerst gelezen: tot nu toe # item} other {Wordt voor het eerst gelezen: tot nu toe # items}}"
 
 #: src/frame/ui-words.tsx
 msgid "{jumpLabel}, new messages"
@@ -1025,10 +1049,6 @@ msgstr "{name} (optioneel)"
 msgid "{name} {value}"
 msgstr "{name} {value}"
 
-#: src/brain/skills-page.tsx
-msgid "{name} and every version of it are deleted for good, with a share of it that waits. You can't use its name again."
-msgstr "{name} en alle versies ervan worden definitief verwijderd, net als een openstaand deelverzoek ervoor. Je kunt de naam niet opnieuw gebruiken."
-
 #: src/settings/teams.tsx
 msgid "{name} couldn't be deleted. Try again."
 msgstr "{name} kon niet worden verwijderd. Probeer het opnieuw."
@@ -1229,6 +1249,10 @@ msgstr "{names} gebruiken het"
 msgid "{needs, plural, one {# needs you} other {# need you}}"
 msgstr "{needs, plural, one {# wacht op jou} other {# wachten op jou}}"
 
+#: src/frame/artifact-viewer/renderers.tsx
+msgid "{number} / {total}"
+msgstr "{number} / {total}"
+
 #: src/brain/opportunity-drafts.ts
 msgid "{number}. {step} (a person approves this step)"
 msgstr "{number}. {step} (een persoon keurt deze stap goed)"
@@ -1277,6 +1301,10 @@ msgstr "{owed, plural, one {Alle links zijn verstuurd. # wacht nog op jou.} othe
 msgctxt "a group of questions, under who can answer them"
 msgid "{owner} can answer"
 msgstr "{owner} kan antwoorden"
+
+#: src/frame/artifact-viewer/viewers/docx-viewer.tsx
+msgid "{pageCount, plural, one {# page} other {# pages}}"
+msgstr "{pageCount, plural, one {# pagina} other {# pagina's}}"
 
 #: src/frame/ui-words.tsx
 msgid "{passed} passed"
@@ -1469,6 +1497,11 @@ msgstr "{share} van de vragen beantwoord · 30 dagen"
 msgid "{shown, plural, one {# connector shown} other {# connectors shown}}"
 msgstr "{shown, plural, one {# connector getoond} other {# connectoren getoond}}"
 
+#: src/frame/artifact-viewer/artifact-workspace.tsx
+#: src/frame/artifact-viewer/viewers/pdf-viewer.tsx
+msgid "{shown} / {count}"
+msgstr "{shown} / {count}"
+
 #: src/workflows/listed-count.tsx
 msgid "{shown} entries or more"
 msgstr "{shown} regels of meer"
@@ -1546,6 +1579,10 @@ msgstr "{status, select, drawn {{workflow} (uitgetekend)} designed {{workflow} (
 msgid "{status, select, drawn {Drawn as a workflow} designed {Designed as a workflow} testing {Testing as a workflow} other {Running as a workflow}}"
 msgstr "{status, select, drawn {Uitgetekend als workflow} designed {Ontworpen als workflow} testing {In test als workflow} other {Live als workflow}}"
 
+#: src/brain/brain-section.tsx
+msgid "{stopped, plural, one {# connection needs attention} other {# connections need attention}}"
+msgstr "{stopped, plural, one {# koppeling vraagt aandacht} other {# koppelingen vragen aandacht}}"
+
 #: src/activity/pending.tsx
 msgid "{subject}: {actions} on {object}"
 msgstr "{subject}: {actions} op {object}"
@@ -1593,19 +1630,19 @@ msgstr "{team} geïnterviewd"
 msgid "{team} says the same"
 msgstr "{team} zegt hetzelfde"
 
-#: src/brain/skills-page.tsx
+#: src/brain/skill-artifact.tsx
 msgid "{team}, not added yet"
 msgstr "{team}, nog niet toegevoegd"
 
-#: src/brain/skills-page.tsx
+#: src/brain/skill-artifact.tsx
 msgid "{team}, version {version}"
 msgstr "{team}, versie {version}"
 
-#: src/brain/skills-page.tsx
+#: src/brain/skill-artifact.tsx
 msgid "{team}, version {version}; a new version is on its way"
 msgstr "{team}, versie {version}; er is een nieuwe versie onderweg"
 
-#: src/brain/skills-page.tsx
+#: src/brain/skill-artifact.tsx
 msgid "{team}, version {version}; being taken out of use"
 msgstr "{team}, versie {version}; wordt buiten gebruik gesteld"
 
@@ -1629,6 +1666,10 @@ msgstr "{teams, plural, one {Interviews met medewerkers uit # team} other {Inter
 #: src/brain/brain.ts
 msgid "{teams, plural, one {Named by # team. Not seen in use yet, so its use is reported, not observed.} other {Named by # teams. Not seen in use yet, so its use is reported, not observed.}}"
 msgstr "{teams, plural, one {Genoemd door # team. Nog niet in gebruik gezien, dus het gebruik is opgegeven, niet gemeten.} other {Genoemd door # teams. Nog niet in gebruik gezien, dus het gebruik is opgegeven, niet gemeten.}}"
+
+#: src/brain/skill-artifact.tsx
+msgid "{title} and every version of it are deleted for good, with a share of it that waits. You can't use its name again."
+msgstr "{title} en elke versie ervan worden definitief verwijderd, net als een deelverzoek dat nog wacht. Je kunt de naam niet opnieuw gebruiken."
 
 #: src/inbox/items.ts
 msgid "{title} on {connection}"
@@ -1787,6 +1828,11 @@ msgstr "{who} kon niet uit {name} worden gehaald. Probeer het opnieuw."
 msgid "{who}, {when}"
 msgstr "{who}, {when}"
 
+#: src/frame/artifact-viewer/viewers/image-viewer.tsx
+msgctxt "a picture's width and height in pixels"
+msgid "{width} × {height}"
+msgstr "{width} × {height}"
+
 #: src/frame/ui-words.tsx
 msgid "{words}?"
 msgstr "{words}?"
@@ -1935,10 +1981,6 @@ msgstr "Er een formulier wordt verstuurd"
 msgid "A former member"
 msgstr "Een voormalig lid"
 
-#: src/brain/sources-page.tsx
-msgid "A gap: this connection can’t tell Grasp what changed in it, so Grasp sees only what is done there through Grasp."
-msgstr "Een gat: deze verbinding kan Grasp niet vertellen wat er veranderd is, dus Grasp ziet alleen wat er via Grasp gedaan wordt."
-
 #: src/workflows/resource-params.tsx
 msgid "A JSON value"
 msgstr "Een JSON-waarde"
@@ -2069,10 +2111,6 @@ msgctxt "what an opportunity could become"
 msgid "A skill"
 msgstr "Een skill"
 
-#: src/brain/skills-page.tsx
-msgid "A SKILL.md: a name of lowercase letters, digits and hyphens, and a description of when to use it, then the steps. Saving a skill of a name you have already makes its next version."
-msgstr "Een SKILL.md: een naam van kleine letters, cijfers en koppeltekens, en een beschrijving van wanneer je hem gebruikt, dan de stappen. Sla je een skill op met een naam die je al hebt, dan wordt dat de volgende versie."
-
 #: src/onboarding/people-add.tsx
 msgid "A staff list as a CSV or Excel file, a row per person"
 msgstr "Een personeelslijst als CSV- of Excel-bestand, een rij per persoon"
@@ -2090,8 +2128,9 @@ msgid "A system's word"
 msgstr "Het woord van een systeem"
 
 #: src/brain/sources-page.tsx
-msgid "A team can read this upload."
-msgstr "Een team kan deze upload lezen."
+#: src/brain/upload-files-dialog.tsx
+msgid "A team"
+msgstr "Een team"
 
 #: src/apps/app-settings.tsx
 msgid "A team it is no longer shared with"
@@ -2172,6 +2211,10 @@ msgstr "Over {subjects}"
 msgid "About teams"
 msgstr "Over teams"
 
+#: src/brain/source-artifact.tsx
+msgid "About the source “{title}”: "
+msgstr "Over de bron ‘{title}’: "
+
 #. Folder of the statements about tools
 #: src/brain/brain.ts
 msgid "About tools"
@@ -2189,6 +2232,7 @@ msgstr "Zo’n twee weken later ronden we af, als ik iedereen heb gesproken."
 msgid "About, by ID"
 msgstr "Over, op ID"
 
+#: src/frame/document-editor/ai-diff.tsx
 #: src/frame/ui-words.tsx
 msgid "Accept"
 msgstr "Accepteren"
@@ -2254,6 +2298,10 @@ msgstr "Accounteigenaar"
 msgid "Action"
 msgstr "Actie"
 
+#: src/frame/document-editor/ai-command.tsx
+msgid "Action items"
+msgstr "Actiepunten"
+
 #: src/apps/app-workflows.tsx
 #: src/apps/resource-bindings.tsx
 msgid "Actions"
@@ -2296,6 +2344,10 @@ msgctxt "what a workflow did lately"
 msgid "Activity"
 msgstr "Activiteit"
 
+#: src/frame/artifact-viewer/viewers/viewer-parts.tsx
+msgid "Actual size"
+msgstr "Werkelijke grootte"
+
 #: src/interview/start.tsx
 msgid "Actually, let’s start now"
 msgstr "Laten we toch nu beginnen"
@@ -2335,6 +2387,10 @@ msgstr "{name} toevoegen"
 #: src/activity/audit-event.tsx
 msgid "Add {section}"
 msgstr "{section} toevoegen"
+
+#: src/frame/document-editor/block-handle.tsx
+msgid "Add a block below"
+msgstr "Blok eronder toevoegen"
 
 #: src/inbox/decision-card.tsx
 msgid "Add a comment"
@@ -2472,6 +2528,11 @@ msgstr "Voeg realistische testgegevens toe aan de App, een paar records per tabe
 msgid "Add search"
 msgstr "Zoeken toevoegen"
 
+#: src/brain/skill-artifact.tsx
+#: src/brain/skills-page.tsx
+msgid "Add skill"
+msgstr "Skill toevoegen"
+
 #: src/chat/draft-card.tsx
 msgid "Add task"
 msgstr "Taak toevoegen"
@@ -2500,9 +2561,10 @@ msgstr "Trigger toevoegen"
 msgid "Add to message"
 msgstr "Aan bericht toevoegen"
 
-#: src/brain/skills-page.tsx
-msgid "Add to your skills"
-msgstr "Toevoegen aan je skills"
+#: src/brain/upload-files-dialog.tsx
+msgctxt "uploading files into the Brain"
+msgid "Add to the Brain"
+msgstr "Toevoegen aan het Brain"
 
 #: src/apps/app-webhooks.tsx
 msgid "Add webhook"
@@ -2521,6 +2583,7 @@ msgid "Add your teams and people first."
 msgstr "Voeg eerst je teams en mensen toe."
 
 #: src/agents/setup/apps-picker.tsx
+#: src/brain/source-artifact.tsx
 msgid "Added"
 msgstr "Toegevoegd"
 
@@ -2582,19 +2645,19 @@ msgstr "Records aan het Brain toegevoegd"
 msgid "Added someone to a team"
 msgstr "Iemand aan een team toegevoegd"
 
-#: src/brain/skills-page.tsx
+#: src/brain/skill-artifact.tsx
 msgid "Added to the company's skills, and since taken out of use."
 msgstr "Toegevoegd aan de skills van het bedrijf, en sindsdien niet meer in gebruik."
 
-#: src/brain/skills-page.tsx
+#: src/brain/skill-artifact.tsx
 msgid "Added to the company's skills."
 msgstr "Toegevoegd aan de skills van het bedrijf."
 
-#: src/brain/skills-page.tsx
+#: src/brain/skill-artifact.tsx
 msgid "Added to the team's skills, and since taken out of use."
 msgstr "Toegevoegd aan de skills van het team, en sindsdien niet meer in gebruik."
 
-#: src/brain/skills-page.tsx
+#: src/brain/skill-artifact.tsx
 msgid "Added to the team's skills."
 msgstr "Toegevoegd aan de skills van het team."
 
@@ -2696,7 +2759,6 @@ msgstr "Agent niet gevonden"
 
 #: src/agents/agents-overview.tsx
 #: src/agents/tabs.tsx
-#: src/brain/sources-page.tsx
 #: src/frame/app-sidebar.tsx
 #: src/routes/_shell.agents.$agent.tsx
 #: src/routes/_shell.agents.index.tsx
@@ -2751,6 +2813,18 @@ msgctxt "inbox item kind"
 msgid "AI tool"
 msgstr "AI-tool"
 
+#: src/frame/artifact-viewer/sheet-ribbon.tsx
+msgid "Align centre"
+msgstr "Centreren"
+
+#: src/frame/artifact-viewer/sheet-ribbon.tsx
+msgid "Align left"
+msgstr "Links uitlijnen"
+
+#: src/frame/artifact-viewer/sheet-ribbon.tsx
+msgid "Align right"
+msgstr "Rechts uitlijnen"
+
 #: src/routes/_shell.workflows.runs.tsx
 msgid "All"
 msgstr "Alles"
@@ -2765,6 +2839,11 @@ msgctxt "every link that is out"
 msgid "All"
 msgstr "Alle"
 
+#: src/brain/sources-page.tsx
+msgctxt "every source the person may read"
+msgid "All"
+msgstr "Alles"
+
 #: src/inbox/sidebar-inbox.tsx
 msgctxt "inbox filter, short"
 msgid "All"
@@ -2777,6 +2856,10 @@ msgstr "Alle ({total})"
 #: src/agents/setup/apps-picker.tsx
 msgid "All apps"
 msgstr "Alle apps"
+
+#: src/frame/artifact-viewer/sheet-ribbon.tsx
+msgid "All borders"
+msgstr "Alle randen"
 
 #: src/chat/chat-window.tsx
 #: src/chat/sidebar-chats.tsx
@@ -2795,6 +2878,10 @@ msgstr "Alle runs"
 #: src/frame/ui-words.tsx
 msgid "All steps done"
 msgstr "Alle stappen klaar"
+
+#: src/brain/sources-page.tsx
+msgid "All teams"
+msgstr "Alle teams"
 
 #: src/inbox/item-detail.tsx
 msgctxt "let a workflow's trigger start it"
@@ -2893,6 +2980,10 @@ msgstr "Een beheerder koppelt dit"
 #: src/connections/integration-facts.ts
 msgid "An admin connects this for everyone."
 msgstr "Een beheerder koppelt dit voor iedereen."
+
+#: src/brain/skill-artifact.tsx
+msgid "An admin decides whether it is added for them."
+msgstr "Een beheerder beslist of hij voor hen wordt toegevoegd."
 
 #: src/workflows/workflow-triggers.tsx
 msgid "An admin declined or withdrew this trigger, so it starts nothing."
@@ -3227,6 +3318,10 @@ msgstr "Elk type"
 msgid "Anyone in the company can make agents of their own."
 msgstr "Iedereen in het bedrijf kan eigen agents maken."
 
+#: src/brain/upload-files-dialog.tsx
+msgid "Anyone in your company"
+msgstr "Iedereen in je bedrijf"
+
 #: src/agents/setup/audience-step.tsx
 msgid "Anyone in your company."
 msgstr "Iedereen in je bedrijf."
@@ -3273,7 +3368,12 @@ msgstr "Applicatie"
 msgid "Applications"
 msgstr "Applicaties"
 
+#: src/frame/document-editor/ai-checker.tsx
+msgid "Apply"
+msgstr "Toepassen"
+
 #: src/apps/app-webhooks.tsx
+#: src/brain/skill-artifact.tsx
 #: src/brain/skills-page.tsx
 #: src/chat/approval-parts.tsx
 #: src/chat/package-requests.tsx
@@ -3355,15 +3455,15 @@ msgstr "Goedgekeurd over {left} s"
 msgid "Approved packages"
 msgstr "Pakketten goedgekeurd"
 
-#: src/brain/skills-page.tsx
+#: src/brain/skill-artifact.tsx
 msgid "Approved, but a later decision on this skill came before it was added."
 msgstr "Goedgekeurd, maar een latere beslissing over deze skill kwam eerder dan dat hij werd toegevoegd."
 
-#: src/brain/skills-page.tsx
+#: src/brain/skill-artifact.tsx
 msgid "Approved, but not added to the company's skills yet."
 msgstr "Goedgekeurd, maar nog niet toegevoegd aan de skills van het bedrijf."
 
-#: src/brain/skills-page.tsx
+#: src/brain/skill-artifact.tsx
 msgid "Approved, but not added to the team's skills yet."
 msgstr "Goedgekeurd, maar nog niet toegevoegd aan de skills van het team."
 
@@ -3384,23 +3484,23 @@ msgstr "Goedgekeurd: {title}"
 msgid "Approver for new tools named"
 msgstr "Goedkeurder voor nieuwe tools benoemd"
 
-#: src/brain/skills-page.tsx
+#: src/brain/skill-artifact.tsx
 msgid "Approving it replaces Grasp's own skill {name} for everyone."
 msgstr "Met goedkeuring vervangt hij Grasps eigen skill {name} voor iedereen."
 
-#: src/brain/skills-page.tsx
+#: src/brain/skill-artifact.tsx
 msgid "Approving it replaces Grasp's own skill {name} for the members of {team}."
 msgstr "Met goedkeuring vervangt hij Grasps eigen skill {name} voor de leden van {team}."
 
-#: src/brain/skills-page.tsx
+#: src/brain/skill-artifact.tsx
 msgid "Approving it replaces the company's own skill {name} for everyone."
 msgstr "Met goedkeuring vervangt hij de eigen skill {name} van het bedrijf voor iedereen."
 
-#: src/brain/skills-page.tsx
+#: src/brain/skill-artifact.tsx
 msgid "Approving it replaces the company's own skill {name} for the members of {team}."
 msgstr "Met goedkeuring vervangt hij de eigen skill {name} van het bedrijf voor de leden van {team}."
 
-#: src/brain/skills-page.tsx
+#: src/brain/skill-artifact.tsx
 msgid "Approving it replaces the team {team}'s own skill {name} for its members."
 msgstr "Met goedkeuring vervangt hij de eigen skill {name} van het team {team} voor de leden ervan."
 
@@ -3577,6 +3677,11 @@ msgstr "Een persoon vragen · Goedkeuren of kiezen"
 msgid "Ask again"
 msgstr "Opnieuw vragen"
 
+#: src/frame/document-editor/bubble-bar.tsx
+#: src/frame/document-editor/ribbon.tsx
+msgid "Ask AI"
+msgstr "AI vragen"
+
 #: src/workflows/canvas/workflow-canvas.tsx
 msgctxt "a workflow step"
 msgid "Ask AI"
@@ -3603,6 +3708,7 @@ msgid "Ask for “{name}”"
 msgstr "‘{name}’ aanvragen"
 
 #: src/chat/chat-subject.ts
+#: src/frame/document-editor/ai-diff.tsx
 msgid "Ask for a change"
 msgstr "Vraag om een wijziging"
 
@@ -3626,6 +3732,26 @@ msgstr "Vraag de app aan die je nodig hebt, dan kan een beheerder hem toevoegen.
 #: src/settings/composer-settings.tsx
 msgid "Ask Grasp"
 msgstr "Vraag het Grasp"
+
+#: src/frame/document-editor/slash-menu.tsx
+msgid "Ask Grasp AI"
+msgstr "Grasp AI vragen"
+
+#: src/frame/document-editor/ai-command.tsx
+msgid "Ask Grasp to write"
+msgstr "Grasp laten schrijven"
+
+#: src/frame/document-editor/ai-command.tsx
+msgid "Ask Grasp to write or edit"
+msgstr "Grasp laten schrijven of bewerken"
+
+#: src/frame/document-editor/ai-command.tsx
+msgid "Ask Grasp to write or edit…"
+msgstr "Vraag Grasp om te schrijven of te bewerken…"
+
+#: src/frame/document-editor/ai-command.tsx
+msgid "Ask Grasp: “{instruction}”"
+msgstr "Grasp vragen: ‘{instruction}’"
 
 #: src/brain/work-knowledge.tsx
 msgid "Ask more people"
@@ -3672,7 +3798,7 @@ msgstr "Gevraagd"
 msgid "Asked by {asker}"
 msgstr "Aangevraagd door {asker}"
 
-#: src/brain/skills-page.tsx
+#: src/brain/skill-artifact.tsx
 msgid "Asked by {asker} on {asked}"
 msgstr "Gevraagd door {asker} op {asked}"
 
@@ -3800,6 +3926,10 @@ msgstr "Athene"
 msgid "Attached a file to a chat"
 msgstr "Een bestand aan een chat toegevoegd"
 
+#: src/brain/source-artifact.tsx
+msgid "Audience"
+msgstr "Doelgroep"
+
 #: src/settings/sections.ts
 msgid "Audit trail"
 msgstr "Audittrail"
@@ -3856,6 +3986,14 @@ msgstr "Terug"
 msgid "Back 10 seconds"
 msgstr "10 seconden terug"
 
+#: src/brain/source-artifact.tsx
+msgid "Back to document"
+msgstr "Terug naar document"
+
+#: src/brain/source-artifact.tsx
+msgid "Back to file"
+msgstr "Terug naar bestand"
+
 #: src/frame/ui-words.tsx
 msgid "Back to reference {number}"
 msgstr "Terug naar verwijzing {number}"
@@ -3863,6 +4001,14 @@ msgstr "Terug naar verwijzing {number}"
 #: src/frame/ui-words.tsx
 msgid "Back to reference {number}-{mark}"
 msgstr "Terug naar verwijzing {number}-{mark}"
+
+#: src/brain/skill-artifact.tsx
+msgid "Back to skills"
+msgstr "Terug naar skills"
+
+#: src/brain/source-artifact.tsx
+msgid "Back to sources"
+msgstr "Terug naar bronnen"
 
 #: src/apps/app-workspace.tsx
 msgid "Back to your version"
@@ -3949,6 +4095,10 @@ msgstr "{name} blokkeren"
 msgid "Block tools"
 msgstr "Tools blokkeren"
 
+#: src/frame/document-editor/toolbar.tsx
+msgid "Block type: {shown}"
+msgstr "Bloktype: {shown}"
+
 #: src/connections/app/words.ts
 msgid "Blocked"
 msgstr "Geblokkeerd"
@@ -3971,6 +4121,11 @@ msgctxt "inbox: something waits on this item"
 msgid "Blocks work"
 msgstr "Houdt werk op"
 
+#: src/frame/artifact-viewer/sheet-ribbon.tsx
+msgctxt "a cell's fill"
+msgid "Blue"
+msgstr "Blauw"
+
 #: src/brain/brain-atlas.ts
 msgid "Board"
 msgstr "Directie"
@@ -3978,6 +4133,16 @@ msgstr "Directie"
 #: src/brain/goals-editor.tsx
 msgid "Board goals"
 msgstr "Doelen van de directie"
+
+#: src/frame/artifact-viewer/sheet-ribbon.tsx
+#: src/frame/document-editor/ribbon.tsx
+#: src/frame/document-editor/toolbar.tsx
+msgid "Bold"
+msgstr "Vet"
+
+#: src/frame/artifact-viewer/sheet-ribbon.tsx
+msgid "Borders"
+msgstr "Randen"
 
 #: src/apps/app-workflows.tsx
 #: src/apps/resource-bindings.tsx
@@ -4053,6 +4218,15 @@ msgstr "Bouwt Apps en workflows, en vraagt de rechten die nodig zijn."
 #: src/activity/audit-words.ts
 msgid "Built approved packages"
 msgstr "Goedgekeurde pakketten gebouwd"
+
+#: src/frame/document-editor/ribbon.tsx
+#: src/frame/document-editor/slash-menu.tsx
+msgid "Bulleted list"
+msgstr "Lijst met opsommingstekens"
+
+#: src/frame/document-editor/ai-command.tsx
+msgid "Bullets"
+msgstr "Opsomming"
 
 #: src/workflows/workflow-settings.tsx
 msgid "Business process"
@@ -4133,6 +4307,10 @@ msgstr "Een model aangeroepen"
 msgid "Called another App"
 msgstr "Een andere app aangeroepen"
 
+#: src/frame/document-editor/slash-menu.tsx
+msgid "Callout"
+msgstr "Opvallend blok"
+
 #: src/activity/pending.tsx
 msgid "Calls {path} of {app}. Each run can read or change whatever that function reads or changes in the App, as the person it runs for"
 msgstr "Roept {path} van {app} aan. Elke run kan lezen of wijzigen wat die functie in de app leest of wijzigt, als de persoon voor wie hij loopt"
@@ -4183,7 +4361,8 @@ msgstr "Kan nu niet worden getoond."
 #: src/brain/interview-links.tsx
 #: src/brain/interview-teams.tsx
 #: src/brain/memories-page.tsx
-#: src/brain/sources-page.tsx
+#: src/brain/skill-artifact.tsx
+#: src/brain/upload-files-dialog.tsx
 #: src/chat/answer-words.tsx
 #: src/chat/brain-questions.tsx
 #: src/chat/chat-window.tsx
@@ -4191,6 +4370,7 @@ msgstr "Kan nu niet worden getoond."
 #: src/connections/add-connector.tsx
 #: src/connections/request-app-dialog.tsx
 #: src/drafts/share-with-team.tsx
+#: src/frame/document-editor/ai-diff.tsx
 #: src/frame/ui-words.tsx
 #: src/inbox/decision-confirmation.tsx
 #: src/interview/transcript.tsx
@@ -4516,6 +4696,11 @@ msgstr "Bezig met wijzigen"
 msgid "Changing the App's definition"
 msgstr "Wijzigt de definitie van de App"
 
+#: src/brain/source-viewer.tsx
+msgctxt "a part of a workbook"
+msgid "charts"
+msgstr "grafieken"
+
 #: src/agents/agent-templates.ts
 msgid "Chase unpaid invoices"
 msgstr "Openstaande facturen najagen"
@@ -4619,6 +4804,10 @@ msgstr "Controleer de factuurgegevens: een geldig e-mailadres, de bedrijfsnaam o
 msgid "Check the connection, then try again."
 msgstr "Controleer de verbinding en probeer het opnieuw."
 
+#: src/frame/document-editor/ribbon.tsx
+msgid "Check writing"
+msgstr "Tekst controleren"
+
 #: src/activity/audit-words.ts
 msgid "Checked the audit trail's chain"
 msgstr "De keten van het auditlogboek gecontroleerd"
@@ -4643,6 +4832,15 @@ msgstr "De App wordt gecontroleerd…"
 #: src/frame/page-states.tsx
 msgid "Checking whether Grasp can be reached"
 msgstr "Controleren of Grasp bereikbaar is"
+
+#: src/frame/document-editor/ai-checker.tsx
+msgid "Checking…"
+msgstr "Controleren…"
+
+#: src/frame/document-editor/ribbon.tsx
+#: src/frame/document-editor/slash-menu.tsx
+msgid "Checklist"
+msgstr "Checklist"
 
 #: src/drafts/draft-history.tsx
 msgid "Checkpoints"
@@ -4735,6 +4933,7 @@ msgstr "Documenten kiezen"
 msgid "Choose every {one} shown"
 msgstr "Elke getoonde {one} kiezen"
 
+#: src/brain/upload-files-dialog.tsx
 #: src/frame/ui-words.tsx
 msgid "Choose files"
 msgstr "Kies bestanden"
@@ -4787,6 +4986,10 @@ msgstr "Gekozen"
 #: src/settings/stephen-audience.tsx
 msgid "Chosen teams"
 msgstr "Gekozen teams"
+
+#: src/frame/document-editor/ai-checker.tsx
+msgid "Clarity & tone"
+msgstr "Duidelijkheid en toon"
 
 #: src/activity/audit-log.tsx
 #: src/brain/sources-page.tsx
@@ -4875,6 +5078,12 @@ msgstr "Sluiten"
 msgid "Close {name}"
 msgstr "{name} sluiten"
 
+#: src/frame/artifact-viewer/artifact-workspace.tsx
+msgid "Close {title}"
+msgstr "{title} sluiten"
+
+#: src/frame/artifact-viewer/artifact-workspace.tsx
+#: src/frame/artifact-viewer/viewers/pdf-viewer.tsx
 #: src/inbox/report-viewer.tsx
 msgid "Close find"
 msgstr "Zoeken sluiten"
@@ -4913,7 +5122,8 @@ msgstr "Sluit op {close}"
 msgid "Closing the books and producing the numbers leadership looks at."
 msgstr "De boeken afsluiten en de cijfers maken waar de directie naar kijkt."
 
-#: src/brain/sources-page.tsx
+#: src/frame/document-editor/ribbon.tsx
+#: src/frame/document-editor/toolbar.tsx
 #: src/guest-sign-in.tsx
 #: src/inbox/report-viewer.tsx
 msgid "Code"
@@ -4924,6 +5134,10 @@ msgctxt "an app's workspace view"
 msgid "Code"
 msgstr "Code"
 
+#: src/frame/document-editor/slash-menu.tsx
+msgid "Code block"
+msgstr "Codeblok"
+
 #: src/apps/app-code.tsx
 msgid "Code of {file}"
 msgstr "Code van {file}"
@@ -4931,6 +5145,14 @@ msgstr "Code van {file}"
 #: src/inbox/report-viewer.tsx
 msgid "Code of {name}"
 msgstr "Code van {name}"
+
+#: src/brain/source-artifact.tsx
+msgid "Code of {title}"
+msgstr "Code van {title}"
+
+#: src/frame/document-editor/slash-menu.tsx
+msgid "Collapsible section"
+msgstr "Inklapbare sectie"
 
 #: src/brain/interviews-loading.tsx
 msgid "Colleagues talked"
@@ -4969,6 +5191,11 @@ msgstr "Opmerking"
 msgid "Comment (optional)"
 msgstr "Opmerking (optioneel)"
 
+#: src/brain/source-viewer.tsx
+msgctxt "a part of a workbook"
+msgid "comments"
+msgstr "opmerkingen"
+
 #: src/connections/groups.ts
 msgctxt "kind of app"
 msgid "Commerce"
@@ -4979,9 +5206,23 @@ msgstr "Verkoop"
 msgid "Company"
 msgstr "Bedrijf"
 
+#: src/brain/skill-artifact.tsx
+msgctxt "a skill's audience"
+msgid "Company"
+msgstr "Bedrijf"
+
+#: src/brain/sources-page.tsx
+msgctxt "sources everyone in the company may read"
+msgid "Company"
+msgstr "Bedrijf"
+
 #: src/apps/apps-overview.tsx
 msgid "Company apps"
 msgstr "Apps van het bedrijf"
+
+#: src/frame/document-editor/ai-checker.tsx
+msgid "Company Brain"
+msgstr "Brain van het bedrijf"
 
 #: src/activity/pending.tsx
 msgid "Company Brain, read only. This can recall and look up what everyone in the company may read, its entities and their memories included, never a team's or anyone's own content. It can never write to the Brain. Every read is recorded"
@@ -5012,6 +5253,11 @@ msgstr "Composio bewaart de sleutel in zijn cloud. Grasp gebruikt hem alleen voo
 #: src/workflows/workflow-flow.tsx
 msgid "Condition"
 msgstr "Voorwaarde"
+
+#: src/brain/source-viewer.tsx
+msgctxt "a part of a workbook"
+msgid "conditional formatting"
+msgstr "voorwaardelijke opmaak"
 
 #: src/activity/type-labels.ts
 msgid "Configuration"
@@ -5126,6 +5372,7 @@ msgstr "Aanbieder koppelen"
 msgid "Connect a provider your company already uses. You pay them directly."
 msgstr "Koppel een aanbieder waar je bedrijf al mee werkt. Je betaalt hen rechtstreeks."
 
+#: src/brain/sources-page.tsx
 #: src/connections/app/words.ts
 #: src/onboarding/place-picker.tsx
 msgid "Connect again"
@@ -5225,6 +5472,10 @@ msgstr "Verbonden voor jou"
 #: src/settings/ai-providers.tsx
 msgid "Connected providers"
 msgstr "Gekoppelde aanbieders"
+
+#: src/brain/sources-page.tsx
+msgid "Connected systems"
+msgstr "Gekoppelde systemen"
 
 #: src/brain/brain.ts
 msgid "Connected, direct"
@@ -5328,6 +5579,10 @@ msgstr "Koppelt met inloggegevens"
 msgid "Consent"
 msgstr "Toestemming"
 
+#: src/frame/document-editor/ai-checker.tsx
+msgid "Consistency"
+msgstr "Consistentie"
+
 #: src/brain/memories-page.tsx
 msgctxt "what the Brain remembers about something"
 msgid "Contact"
@@ -5391,6 +5646,10 @@ msgstr "Doorgaan met {provider}"
 msgid "Continue with Grasp staff"
 msgstr "Doorgaan als Grasp-medewerker"
 
+#: src/frame/document-editor/ai-command.tsx
+msgid "Continue writing"
+msgstr "Verder schrijven"
+
 #: src/apps/resource-bindings.tsx
 msgid "Contract"
 msgstr "Contract"
@@ -5420,6 +5679,7 @@ msgid "Copenhagen"
 msgstr "Kopenhagen"
 
 #: src/chat/chat-more.tsx
+#: src/frame/artifact-viewer/share-popover.tsx
 #: src/frame/ui-words.tsx
 #: src/routes/_shell.settings.members.tsx
 #: src/settings/event-sources.tsx
@@ -5427,6 +5687,14 @@ msgstr "Kopenhagen"
 #: src/settings/invitations.tsx
 msgid "Copied"
 msgstr "Gekopieerd"
+
+#: src/frame/artifact-viewer/export-menu.tsx
+msgid "Copied as Markdown"
+msgstr "Gekopieerd als Markdown"
+
+#: src/frame/artifact-viewer/export-menu.tsx
+msgid "Copied as rich text"
+msgstr "Gekopieerd als opgemaakte tekst"
 
 #: src/brain/sources-page.tsx
 msgctxt "a source of the Brain"
@@ -5458,8 +5726,13 @@ msgid "Copy {label}"
 msgstr "{label} kopiëren"
 
 #: src/chat/chat-more.tsx
+#: src/frame/artifact-viewer/export-menu.tsx
 msgid "Copy as Markdown"
 msgstr "Kopiëren als Markdown"
+
+#: src/frame/artifact-viewer/export-menu.tsx
+msgid "Copy as rich text"
+msgstr "Kopiëren als opgemaakte tekst"
 
 #: src/routes/_shell.settings.members.tsx
 #: src/settings/guests.tsx
@@ -5476,7 +5749,10 @@ msgid "Copy it now: it won't be shown again. If you lose it, you'll have to make
 msgstr "Kopieer het nu: het wordt niet nog eens getoond. Raak je het kwijt, dan moet je een nieuwe maken."
 
 #: src/brain/interview-links.tsx
+#: src/brain/skill-artifact.tsx
+#: src/brain/sources-page.tsx
 #: src/drafts/share-with-team.tsx
+#: src/frame/artifact-viewer/share-popover.tsx
 msgid "Copy link"
 msgstr "Link kopiëren"
 
@@ -5525,6 +5801,7 @@ msgstr "URL van {name} kopiëren"
 #: src/chat/chat-more.tsx
 #: src/copy.ts
 #: src/drafts/share-with-team.tsx
+#: src/frame/artifact-viewer/export-menu.tsx
 #: src/routes/_shell.settings.members.tsx
 #: src/settings/guests.tsx
 msgid "Copying didn't work"
@@ -5644,6 +5921,10 @@ msgstr "Meer laden lukte niet. Probeer het opnieuw"
 msgid "Couldn't make it"
 msgstr "Kon niet worden gemaakt"
 
+#: src/brain/sources-page.tsx
+msgid "Couldn’t read how your connections sync. Reload the page to try again."
+msgstr "Kon niet lezen hoe je koppelingen synchroniseren. Laad de pagina opnieuw om het nog eens te proberen."
+
 #: src/apps/app-settings.tsx
 msgid "Couldn't refresh. This may be out of date."
 msgstr "Kon niet vernieuwen. Dit is misschien niet meer actueel."
@@ -5672,13 +5953,21 @@ msgstr "Kon niet delen"
 msgid "Couldn't stop sharing"
 msgstr "Kon delen niet stoppen"
 
-#: src/brain/sources-page.tsx
+#: src/brain/upload-files-dialog.tsx
 msgid "Couldn't upload"
 msgstr "Uploaden mislukt"
+
+#: src/brain/source-artifact.tsx
+msgid "Create document"
+msgstr "Document maken"
 
 #: src/chat/draft-card.tsx
 msgid "Create event"
 msgstr "Afspraak maken"
+
+#: src/brain/skill-artifact.tsx
+msgid "Create skill"
+msgstr "Skill maken"
 
 #: src/apps/app-data-model.tsx
 msgid "Create table"
@@ -5751,6 +6040,11 @@ msgstr "CSV, met het archief"
 msgid "Currency"
 msgstr "Valuta"
 
+#: src/frame/artifact-viewer/sheet-ribbon.tsx
+msgctxt "a number format"
+msgid "Currency"
+msgstr "Valuta"
+
 #: src/routes/_shell.settings.billing.tsx
 msgid "Current plan"
 msgstr "Huidig abonnement"
@@ -5812,8 +6106,18 @@ msgctxt "files of an App"
 msgid "Data model"
 msgstr "Gegevensmodel"
 
+#: src/brain/source-viewer.tsx
+msgctxt "a part of a workbook"
+msgid "data validation"
+msgstr "gegevensvalidatie"
+
 #: src/apps/field-kinds.tsx
 msgctxt "a kind of field"
+msgid "Date"
+msgstr "Datum"
+
+#: src/frame/artifact-viewer/sheet-ribbon.tsx
+msgctxt "a number format"
 msgid "Date"
 msgstr "Datum"
 
@@ -5899,7 +6203,12 @@ msgstr "Beslissing niet gevonden"
 msgid "Decisions and open questions in mail and chats."
 msgstr "Beslissingen en open vragen in mail en chats."
 
+#: src/frame/artifact-viewer/viewers/pptx-viewer.tsx
+msgid "Deck controls"
+msgstr "Bediening van de presentatie"
+
 #: src/agents/agent-share.tsx
+#: src/brain/skill-artifact.tsx
 #: src/brain/skills-page.tsx
 #: src/chat/approval-parts.tsx
 #: src/inbox/approval-request.tsx
@@ -5916,7 +6225,7 @@ msgstr "Afwijzen"
 msgid "Decline: {what}"
 msgstr "Weigeren: {what}"
 
-#: src/brain/skills-page.tsx
+#: src/brain/skill-artifact.tsx
 #: src/frame/ui-words.tsx
 msgid "Declined"
 msgstr "Afgewezen"
@@ -5967,7 +6276,6 @@ msgstr "Definitie"
 #: src/agents/agent-overview.tsx
 #: src/agents/agent-page.tsx
 #: src/apps/app-remove.tsx
-#: src/brain/skills-page.tsx
 #: src/brain/sources-page.tsx
 #: src/chat/chat-more.tsx
 #: src/chat/chat-window.tsx
@@ -5996,12 +6304,15 @@ msgstr "‘{title}’ verwijderen?"
 
 #: src/agents/agent-page.tsx
 #: src/apps/app-remove.tsx
-#: src/brain/skills-page.tsx
 #: src/settings/event-sources.tsx
 #: src/settings/teams.tsx
 #: src/workflows/delete-workflow.tsx
 msgid "Delete {name}?"
 msgstr "{name} verwijderen?"
+
+#: src/brain/skill-artifact.tsx
+msgid "Delete {title}?"
+msgstr "{title} verwijderen?"
 
 #: src/onboarding/forget-kickoff.tsx
 msgid "Delete conversation"
@@ -6009,11 +6320,15 @@ msgstr "Gesprek wissen"
 
 #: src/agents/agent-page.tsx
 #: src/apps/app-remove.tsx
-#: src/brain/skills-page.tsx
+#: src/brain/skill-artifact.tsx
 #: src/brain/sources-page.tsx
 #: src/settings/chat-accounts.tsx
 msgid "Delete for good"
 msgstr "Definitief verwijderen"
+
+#: src/brain/sources-page.tsx
+msgid "Delete for good…"
+msgstr "Definitief verwijderen…"
 
 #: src/interview/closed.tsx
 msgid "Delete it"
@@ -6026,6 +6341,10 @@ msgstr "Sleutel verwijderen"
 #: src/interview/closed.tsx
 msgid "Delete my interview"
 msgstr "Mijn interview verwijderen"
+
+#: src/brain/skill-artifact.tsx
+msgid "Delete skill"
+msgstr "Skill verwijderen"
 
 #: src/settings/ai-providers.tsx
 msgid "Delete the {label} key?"
@@ -6070,6 +6389,10 @@ msgstr "Je gesprekken in chat-apps verwijderen?"
 #: src/interview/closed.tsx
 msgid "Delete your interview?"
 msgstr "Je interview verwijderen?"
+
+#: src/brain/sources-page.tsx
+msgid "Delete…"
+msgstr "Verwijderen…"
 
 #: src/settings/ai-providers.tsx
 msgid "Deleted"
@@ -6195,6 +6518,8 @@ msgstr "Desktop"
 
 #: src/activity/audit-event.tsx
 #: src/activity/audit-log.tsx
+#: src/brain/skill-artifact.tsx
+#: src/brain/source-artifact.tsx
 #: src/chat/approval-parts.tsx
 #: src/inbox/approval-request.tsx
 #: src/routes/_shell.brain.$noteId.tsx
@@ -6378,6 +6703,10 @@ msgstr "Werkte niet"
 msgid "Directory"
 msgstr "Directory"
 
+#: src/frame/document-editor/ai-diff.tsx
+msgid "Discard"
+msgstr "Weggooien"
+
 #: src/drafts/draft-history.tsx
 msgid "Discard all unpublished changes"
 msgstr "Alle niet-gepubliceerde wijzigingen verwijderen"
@@ -6386,6 +6715,7 @@ msgstr "Alle niet-gepubliceerde wijzigingen verwijderen"
 msgid "Discard all unpublished changes?"
 msgstr "Alle niet-gepubliceerde wijzigingen verwijderen?"
 
+#: src/brain/skill-artifact.tsx
 #: src/drafts/draft-history.tsx
 msgid "Discard changes"
 msgstr "Wijzigingen verwijderen"
@@ -6428,6 +6758,7 @@ msgstr "Ontkoppelen"
 msgid "Dismiss"
 msgstr "Sluiten"
 
+#: src/brain/skill-artifact.tsx
 #: src/brain/skills-page.tsx
 msgctxt "a skill proposed to you"
 msgid "Dismiss"
@@ -6452,6 +6783,10 @@ msgctxt "the chat box's edge"
 msgid "Dither"
 msgstr "Dither"
 
+#: src/frame/document-editor/slash-menu.tsx
+msgid "Divider"
+msgstr "Scheidingslijn"
+
 #: src/workflows/canvas/workflow-canvas.tsx
 msgctxt "a workflow step that acts in an app"
 msgid "Do"
@@ -6470,13 +6805,11 @@ msgid "Dock beside the page"
 msgstr "Naast de pagina zetten"
 
 #: src/brain/sources-page.tsx
-msgctxt "a source of the Brain"
-msgid "Document"
-msgstr "Document"
+msgid "Document created"
+msgstr "Document gemaakt"
 
 #: src/agents/agent-documents.tsx
 #: src/brain/brain.ts
-#: src/brain/sources-page.tsx
 msgid "Documents"
 msgstr "Documenten"
 
@@ -6534,6 +6867,7 @@ msgstr "klaar"
 
 #: src/apps/blueprints.tsx
 #: src/drafts/share-with-team.tsx
+#: src/frame/document-editor/ai-checker.tsx
 #: src/frame/ui-words.tsx
 #: src/routes/_shell.workflows.runs.tsx
 #: src/settings/add-connection/words.ts
@@ -6590,6 +6924,10 @@ msgstr "Gedaan in een run"
 msgid "Done right"
 msgstr "Wanneer het goed is"
 
+#: src/frame/document-editor/document-editor.tsx
+msgid "Done: {item}"
+msgstr "Klaar: {item}"
+
 #: src/onboarding/forget-kickoff.tsx
 msgid "Done. Nothing from our first conversation was kept."
 msgstr "Gewist. Er is niets van ons eerste gesprek bewaard."
@@ -6636,13 +6974,45 @@ msgstr "Downloaden als pdf"
 msgid "Download CSV"
 msgstr "CSV downloaden"
 
+#: src/brain/source-viewer.tsx
+msgid "Download CSV (.csv)"
+msgstr "CSV downloaden (.csv)"
+
 #: src/frame/ui-words.tsx
 msgid "Download diagram"
 msgstr "Diagram downloaden"
 
+#: src/brain/source-viewer.tsx
+msgid "Download Excel (.xlsx)"
+msgstr "Excel downloaden (.xlsx)"
+
+#: src/frame/artifact-viewer/export-menu.tsx
+msgid "Download extracted text (.md)"
+msgstr "Uitgelezen tekst downloaden (.md)"
+
+#: src/brain/source-viewer.tsx
+msgid "Download JSON (.json)"
+msgstr "JSON downloaden (.json)"
+
+#: src/frame/artifact-viewer/export-menu.tsx
+msgid "Download Markdown (.md)"
+msgstr "Markdown downloaden (.md)"
+
+#: src/frame/artifact-viewer/export-menu.tsx
+msgid "Download original ({originalName})"
+msgstr "Origineel downloaden ({originalName})"
+
+#: src/brain/source-artifact.tsx
+msgid "Download outline (.md)"
+msgstr "Overzicht downloaden (.md)"
+
 #: src/frame/ui-words.tsx
 msgid "Download table"
 msgstr "Tabel downloaden"
+
+#: src/frame/artifact-viewer/export-menu.tsx
+msgid "Download Word (.docx)"
+msgstr "Word downloaden (.docx)"
 
 #: src/activity/audit-words.ts
 msgid "Downloaded a file"
@@ -6652,9 +7022,23 @@ msgstr "Een bestand gedownload"
 msgid "Draft"
 msgstr "Concept"
 
+#: src/brain/skill-artifact.tsx
+msgctxt "a skill"
+msgid "Draft"
+msgstr "Concept"
+
+#: src/brain/skill-card/skill-card.tsx
+msgctxt "a skill's miniature sheet"
+msgid "Draft"
+msgstr "Concept"
+
 #: src/agents/agent-templates.ts
 msgid "Draft a short, polite reply to each urgent message."
 msgstr "Schrijf voor elk dringend bericht een kort, beleefd antwoord als concept."
+
+#: src/frame/document-editor/ai-command.tsx
+msgid "Draft a table"
+msgstr "Tabel opstellen"
 
 #: src/brain/opportunity-drafts.ts
 msgid "Draft a workflow for the opportunity “{title}”."
@@ -6690,10 +7074,6 @@ msgstr "Conceptherinneringen"
 msgid "Draft replies"
 msgstr "Conceptantwoorden"
 
-#: src/brain/skills-page.tsx
-msgid "Drafted from your own runs of a workflow that keep succeeding. Only you see them, and none is used until you add it to your skills."
-msgstr "Opgesteld uit je eigen runs van een workflow die steeds slagen. Alleen jij ziet ze, en geen enkele wordt gebruikt tot je hem aan je skills toevoegt."
-
 #: src/settings/stephen-settings.tsx
 msgid "Drafts, events and files of their own, after they press a card."
 msgstr "Hun eigen concepten, afspraken en bestanden, nadat ze op een kaart drukken."
@@ -6718,6 +7098,18 @@ msgstr "Schijf"
 #: src/frame/ui-words.tsx
 msgid "Drop files here, or"
 msgstr "Sleep bestanden hierheen, of"
+
+#: src/brain/upload-files-dialog.tsx
+msgid "Drop files here, or <0>browse</0>"
+msgstr "Zet bestanden hier neer of <0>blader</0>"
+
+#: src/brain/sources-page.tsx
+msgid "Drop files to import into Sources"
+msgstr "Zet bestanden hier neer om ze in Bronnen te importeren"
+
+#: src/brain/upload-files-dialog.tsx
+msgid "Drop more files, or add another"
+msgstr "Zet meer bestanden neer of voeg er een toe"
 
 #: src/frame/ui-words.tsx
 msgid "Drop to add"
@@ -6760,6 +7152,10 @@ msgstr "Duur"
 #: src/settings/backdrop-settings.tsx
 msgid "Dusk"
 msgstr "Schemer"
+
+#: src/frame/document-editor/ai-command.tsx
+msgid "Dutch"
+msgstr "Nederlands"
 
 #: src/settings/erasures.tsx
 msgid "Each area is erased on its own. One that fails is tried again until it is done, even after you close this."
@@ -6820,7 +7216,6 @@ msgstr "Rand"
 
 #: src/agents/agent-overview.tsx
 #: src/agents/agent-page.tsx
-#: src/brain/skills-page.tsx
 msgid "Edit"
 msgstr "Bewerken"
 
@@ -6849,6 +7244,10 @@ msgstr "Toegang bewerken"
 #: src/settings/billing-card.tsx
 msgid "Edit billing information"
 msgstr "Factuurgegevens bewerken"
+
+#: src/brain/source-artifact.tsx
+msgid "Edit document"
+msgstr "Document bewerken"
 
 #: src/agents/agent-overview.tsx
 msgid "Edit instructions"
@@ -6998,6 +7397,10 @@ msgstr "Beëindigt de workflow"
 msgid "Ends the workflow: at the end it says what it gives back, in a lane it stops and says why."
 msgstr "Beëindigt de workflow: aan het eind zegt het wat het teruggeeft, in een baan stopt het en zegt het waarom."
 
+#: src/frame/document-editor/ai-command.tsx
+msgid "English"
+msgstr "Engels"
+
 #: src/error-words.ts
 msgid "Enter a company name of up to 80 characters, on one line."
 msgstr "Voer een bedrijfsnaam in van hooguit 80 tekens, op één regel."
@@ -7074,6 +7477,11 @@ msgid "Entries through {purged} were removed when their retention ended; they st
 msgstr "Items tot en met {purged} zijn verwijderd toen hun bewaartermijn afliep; de keten sluit nog aan."
 
 #: src/settings/erasures.tsx
+msgid "Erase"
+msgstr "Wissen"
+
+#: src/brain/sources-page.tsx
+msgctxt "an upload"
 msgid "Erase"
 msgstr "Wissen"
 
@@ -7233,6 +7641,10 @@ msgstr "Groenblijvend"
 msgid "Every {days} at {time}"
 msgstr "Elke {days} om {time}"
 
+#: src/brain/skill-artifact.tsx
+msgid "Every agent in your company uses it."
+msgstr "Elke agent in je bedrijf gebruikt hem."
+
 #: src/settings/apps-address.tsx
 msgid "Every App opens at an address below this one"
 msgstr "Elke app opent op een adres onder dit adres"
@@ -7307,10 +7719,6 @@ msgstr "Alle records en alle bestanden erin zijn voorgoed weg en de huidige vers
 msgid "Every row is checked first. If one is wrong, nothing is added."
 msgstr "Elke rij wordt eerst gecontroleerd. Klopt er één niet, dan wordt niets toegevoegd."
 
-#: src/brain/skills-page.tsx
-msgid "Every team's skills"
-msgstr "Skills van alle teams"
-
 #: src/apps/reset-test-data.tsx
 msgid "Every test record goes, for everyone who builds this App. The App's live data isn't touched."
 msgstr "Alle testrecords verdwijnen, voor iedereen die deze App bouwt. De live gegevens van de App blijven ongemoeid."
@@ -7345,20 +7753,23 @@ msgstr "Elk woord helpt {who} hier beter in te worden."
 #: src/agents/setup/words.ts
 #: src/brain/interview-rows.ts
 #: src/brain/memories-page.tsx
+#: src/brain/source-artifact.tsx
 #: src/brain/sources-page.tsx
+#: src/brain/upload-files-dialog.tsx
 #: src/connections/app/words.ts
 #: src/onboarding/leads-step.tsx
 #: src/settings/stephen-audience.tsx
 msgid "Everyone"
 msgstr "Iedereen"
 
+#: src/brain/sources-page.tsx
+msgctxt "a source everyone in the company may read"
+msgid "Everyone"
+msgstr "Iedereen"
+
 #: src/onboarding/team-step.tsx
 msgid "Everyone at {company}"
 msgstr "Iedereen bij {company}"
-
-#: src/brain/sources-page.tsx
-msgid "Everyone can read this upload."
-msgstr "Iedereen kan deze upload lezen."
 
 #: src/onboarding/plan-story.tsx
 msgid "Everyone else gets their own link as soon as their lead has talked with me, and can do the chat whenever it suits them."
@@ -7417,6 +7828,10 @@ msgstr "Iedereen in dit team kan alles lezen in de plekken die je kiest, wat hun
 #: src/connections/connection-audience.tsx
 msgid "Everyone in this team will be able to use {label} in their own chats, with everything it reaches, whatever their own permissions there, change things through it once they confirm each change, be given Apps that use it, and find in the Brain what came from it, including what was kept before. To open only part of it, connect an account that reaches only that part, or have each person connect their own."
 msgstr "Iedereen in dit team kan {label} gebruiken in hun eigen chats, met alles wat het bereikt, wat hun eigen rechten daar ook zijn, er dingen mee wijzigen zodra ze elke wijziging bevestigen, Apps krijgen die het gebruiken, en in het Brain vinden wat eruit kwam, ook wat eerder is bewaard. Wil je maar een deel ervan openen, koppel dan een account dat alleen dat deel bereikt, of laat ieder zijn eigen account koppelen."
+
+#: src/brain/sources-page.tsx
+msgid "Everyone in your company can read it, and Grasp answers with it in their chats."
+msgstr "Iedereen in je bedrijf kan hem lezen, en Grasp antwoordt ermee in hun chats."
 
 #: src/drafts/share-with-team.tsx
 msgid "Everyone it is shared with can open it once it is published."
@@ -7485,6 +7900,10 @@ msgstr "Alles wat het Brain ervan heeft bewaard, wordt voorgoed gewist, en vanaf
 msgid "Everything the Brain kept from it is erased for good."
 msgstr "Alles wat het Brain ervan heeft bewaard, wordt voorgoed gewist."
 
+#: src/brain/sources-page.tsx
+msgid "Everything the Brain may answer with for you, each marked with who else it answers for."
+msgstr "Alles waarmee het brein jou mag antwoorden, elk gemarkeerd met wie het er verder mee antwoordt."
+
 #: src/interview/guide.tsx
 msgid "Everything we say, right here to read back."
 msgstr "Alles wat we zeggen, direct terug te lezen."
@@ -7552,6 +7971,7 @@ msgstr "Verloopt morgen om {time}"
 #: src/activity/audit-log.tsx
 #: src/brain/own-export.tsx
 #: src/export/export-menu.tsx
+#: src/frame/artifact-viewer/export-menu.tsx
 msgid "Export"
 msgstr "Exporteren"
 
@@ -7566,6 +7986,14 @@ msgstr "Exporteren als CSV"
 #: src/frame/ui-words.tsx
 msgid "Export CSV"
 msgstr "CSV exporteren"
+
+#: src/brain/source-viewer.tsx
+msgid "Export current page (.png)"
+msgstr "Huidige pagina exporteren (.png)"
+
+#: src/brain/source-viewer.tsx
+msgid "Export current slide (.png)"
+msgstr "Huidige dia exporteren (.png)"
 
 #: src/apps/app-definition.tsx
 msgid "Export definition"
@@ -7586,6 +8014,10 @@ msgstr "Het auditlogboek geëxporteerd"
 #: src/apps/app-definition.tsx
 msgid "Exporting"
 msgstr "Wordt geëxporteerd"
+
+#: src/brain/skills-page.tsx
+msgid "Extend Grasp with company playbooks and tool-specific skills"
+msgstr "Breid Grasp uit met de playbooks van je bedrijf en skills voor je tools"
 
 #: src/agents/setup/words.ts
 msgid "Extra high"
@@ -7717,10 +8149,6 @@ msgstr "Velden"
 msgid "Fields to search"
 msgstr "Velden om te doorzoeken"
 
-#: src/brain/sources-page.tsx
-msgid "File"
-msgstr "Bestand"
-
 #: src/apps/field-kinds.tsx
 msgctxt "a kind of field"
 msgid "File"
@@ -7772,6 +8200,14 @@ msgstr "Bestanden die de runs hebben geschreven"
 #: src/frame/ui-words.tsx
 msgid "Files to send"
 msgstr "Bestanden om te versturen"
+
+#: src/brain/upload-files-dialog.tsx
+msgid "Files to upload"
+msgstr "Bestanden om te uploaden"
+
+#: src/frame/artifact-viewer/sheet-ribbon.tsx
+msgid "Fill colour"
+msgstr "Opvulkleur"
 
 #: src/connections/connect-dialog.tsx
 msgid "Fill in {label}."
@@ -7827,9 +8263,14 @@ msgstr "Zoek een record op zijn ID"
 msgid "Find every invoice more than 14 days past its due date."
 msgstr "Zoek elke factuur die meer dan 14 dagen over de vervaldatum is."
 
+#: src/frame/artifact-viewer/artifact-workspace.tsx
 #: src/inbox/report-viewer.tsx
 msgid "Find in the file"
 msgstr "Zoeken in het bestand"
+
+#: src/frame/artifact-viewer/viewers/pdf-viewer.tsx
+msgid "Find in the PDF"
+msgstr "Zoeken in de pdf"
 
 #: src/agents/agent-templates.ts
 msgid "Find leads with no contact in the last 7 days."
@@ -7895,6 +8336,7 @@ msgstr "Eerst je werk in grote lijnen, daarna zoomen we in op één onderdeel. W
 msgid "First, let me quickly show you how everything works. You can just talk to me like you would to a colleague."
 msgstr "Eerst laat ik je heel even zien hoe alles werkt. Je kunt gewoon tegen me praten, zoals je tegen een collega zou doen."
 
+#: src/frame/artifact-viewer/artifact-workspace.tsx
 #: src/inbox/report-viewer.tsx
 msgid "Fit"
 msgstr "Passend"
@@ -7903,9 +8345,17 @@ msgstr "Passend"
 msgid "Fit and center"
 msgstr "Passend maken en centreren"
 
+#: src/frame/artifact-viewer/viewers/pdf-viewer.tsx
+msgid "Fit page"
+msgstr "Hele pagina"
+
 #: src/workflows/canvas/workflow-canvas.tsx
 msgid "Fit to the screen"
 msgstr "Passend in beeld"
+
+#: src/frame/artifact-viewer/viewers/pdf-viewer.tsx
+msgid "Fit width"
+msgstr "Passend in breedte"
 
 #: src/settings/stephen-card.tsx
 msgid "Five or more people asked Stephen “{wording}” and he didn't know. Ask the {role} for the answer, so he knows it from now on."
@@ -7914,6 +8364,14 @@ msgstr "Vijf of meer mensen vroegen Stephen “{wording}” en hij wist het niet
 #: src/settings/stephen-card.tsx
 msgid "Five or more people asked Stephen “{wording}” and he didn't know. Who in the company can answer it, so he knows it from now on?"
 msgstr "Vijf of meer mensen vroegen Stephen “{wording}” en hij wist het niet. Wie in het bedrijf kan het beantwoorden, zodat hij het voortaan weet?"
+
+#: src/frame/document-editor/ai-checker.tsx
+msgid "Fix all grammar"
+msgstr "Alle grammatica verbeteren"
+
+#: src/frame/document-editor/ai-command.tsx
+msgid "Fix grammar"
+msgstr "Grammatica verbeteren"
 
 #: src/drafts/share-with-team.tsx
 msgid "Fix these problems the check found, so it can be published:"
@@ -8018,7 +8476,7 @@ msgstr "Schrijf voor elke lead een kort opvolgbericht als concept, dat verdergaa
 msgid "For every connection, a person's own too"
 msgstr "Voor elke verbinding, ook iemands eigen verbinding"
 
-#: src/brain/skills-page.tsx
+#: src/brain/skill-artifact.tsx
 msgid "For everyone in the company"
 msgstr "Voor iedereen in het bedrijf"
 
@@ -8050,7 +8508,7 @@ msgstr "Voor het bedrijf"
 msgid "For the company. You choose who may use it."
 msgstr "Voor het bedrijf. Jij kiest wie het mag gebruiken."
 
-#: src/brain/skills-page.tsx
+#: src/brain/skill-artifact.tsx
 msgid "For the team {team}"
 msgstr "Voor het team {team}"
 
@@ -8082,6 +8540,19 @@ msgstr "Iets vergeten? Voeg het toe"
 msgid "Forgotten, kept as history"
 msgstr "Vergeten, bewaard als geschiedenis"
 
+#: src/brain/source-artifact.tsx
+msgid "Format"
+msgstr "Formaat"
+
+#: src/frame/document-editor/bubble-bar.tsx
+msgid "Format the selection"
+msgstr "Selectie opmaken"
+
+#: src/frame/artifact-viewer/sheet-ribbon.tsx
+#: src/frame/document-editor/ribbon.tsx
+msgid "Formatting"
+msgstr "Opmaak"
+
 #: src/connections/groups.ts
 msgctxt "kind of app"
 msgid "Forms and surveys"
@@ -8106,6 +8577,26 @@ msgstr "Heeft een nieuw beveiligingsadvies voor goedgekeurde pakketten gevonden"
 #: src/brain/brain.ts
 msgid "Found in {source}"
 msgstr "Gevonden in {source}"
+
+#: src/frame/artifact-viewer/sheet-ribbon.tsx
+msgid "Freeze"
+msgstr "Blokkeren"
+
+#: src/frame/artifact-viewer/sheet-ribbon.tsx
+msgid "Freeze the first column"
+msgstr "Eerste kolom blokkeren"
+
+#: src/frame/artifact-viewer/sheet-ribbon.tsx
+msgid "Freeze the top row"
+msgstr "Bovenste rij blokkeren"
+
+#: src/frame/artifact-viewer/sheet-ribbon.tsx
+msgid "Freeze up to the selection"
+msgstr "Blokkeren tot aan de selectie"
+
+#: src/frame/document-editor/ai-command.tsx
+msgid "French"
+msgstr "Frans"
 
 #: src/brain/memories-page.tsx
 msgctxt "what the Brain remembers about something"
@@ -8182,6 +8673,10 @@ msgstr "Uit wat je team zei, versie {version}"
 msgid "From your {suite}, your documents and what people asked for."
 msgstr "Uit jullie {suite}, jullie documenten en wat mensen aanvroegen."
 
+#: src/frame/document-editor/ai-checker.tsx
+msgid "From your Brain: {source}"
+msgstr "Uit je Brain: {source}"
+
 #: src/connections/recommended-apps.tsx
 msgid "From your documents and what people asked for."
 msgstr "Uit jullie documenten en wat mensen aanvroegen."
@@ -8202,6 +8697,10 @@ msgstr "Volledige fout"
 #: src/frame/panels/head.tsx
 msgid "Full screen"
 msgstr "Volledig scherm"
+
+#: src/frame/document-editor/ribbon.tsx
+msgid "Full width"
+msgstr "Volledige breedte"
 
 #: src/workflows/workflow-flow.tsx
 msgid "Function"
@@ -8228,6 +8727,11 @@ msgstr "Het intrekken van de toegang van een ontkoppeld account bij de provider 
 msgid "Gave up sending an App's event to a webhook"
 msgstr "Heeft het versturen van een gebeurtenis van een app naar een webhook opgegeven"
 
+#: src/frame/artifact-viewer/sheet-ribbon.tsx
+msgctxt "a number format"
+msgid "General"
+msgstr "Standaard"
+
 #: src/workflows/settings-sections.ts
 msgctxt "a workflow's settings section"
 msgid "General"
@@ -8237,6 +8741,10 @@ msgstr "Algemeen"
 msgctxt "an app's settings section"
 msgid "General"
 msgstr "Algemeen"
+
+#: src/frame/document-editor/ai-command.tsx
+msgid "German"
+msgstr "Duits"
 
 #: src/settings/add-connection/words.ts
 msgid "Get a key from {name}"
@@ -8356,6 +8864,21 @@ msgstr "Goed, laten we deze koppelen."
 msgid "Good, now I have a clear picture of who works where."
 msgstr "Mooi, nu weet ik wie waar werkt."
 
+#: src/brain/source-artifact.tsx
+msgctxt "a file's kind"
+msgid "Google Docs"
+msgstr "Google Docs"
+
+#: src/brain/source-artifact.tsx
+msgctxt "a file's kind"
+msgid "Google Sheets"
+msgstr "Google Sheets"
+
+#: src/brain/source-artifact.tsx
+msgctxt "a file's kind"
+msgid "Google Slides"
+msgstr "Google Slides"
+
 #: src/onboarding/document-visitors.tsx
 msgid "Got a checklist? Toss it in!"
 msgstr "Een checklist? Gooi hem erin!"
@@ -8429,6 +8952,10 @@ msgstr "Grasp kan de directory van je bedrijf niet meer lezen. Een beheerder moe
 msgid "Grasp can reach it"
 msgstr "Grasp kan erbij"
 
+#: src/brain/source-artifact.tsx
+msgid "Grasp can show this kind of file, but not edit it."
+msgstr "Grasp kan dit soort bestand tonen, maar niet bewerken."
+
 #: src/core-dropped-error.ts
 #: src/core.ts
 #: src/load-from-core.tsx
@@ -8465,6 +8992,10 @@ msgstr "Grasp kan het netwerk van je bedrijf nog niet bereiken, dus dit kan niet
 msgid "Grasp can't read slides yet. Save them as a PDF and add that instead."
 msgstr "Grasp kan nog geen dia’s lezen. Sla ze op als pdf en voeg die toe."
 
+#: src/brain/sources-page.tsx
+msgid "Grasp can’t read this connection any more. Connect it again to pick up where it stopped."
+msgstr "Grasp kan deze koppeling niet meer lezen. Koppel hem opnieuw om verder te gaan waar het stopte."
+
 #: src/error-words.ts
 msgid "Grasp can't read this file: it may be damaged or too complex. Check that it opens, save it again, then upload it."
 msgstr "Grasp kan dit bestand niet lezen: het is misschien beschadigd of te ingewikkeld. Controleer of het opent, sla het opnieuw op en upload het dan."
@@ -8472,6 +9003,10 @@ msgstr "Grasp kan dit bestand niet lezen: het is misschien beschadigd of te inge
 #: src/error-words.ts
 msgid "Grasp can't read this file: it's too large or complex. Try a smaller or simpler file."
 msgstr "Grasp kan dit bestand niet lezen: het is te groot of te complex. Probeer een kleiner of eenvoudiger bestand."
+
+#: src/brain/upload-files-dialog.tsx
+msgid "Grasp can't read this kind of file"
+msgstr "Grasp kan dit soort bestand niet lezen"
 
 #: src/error-words.ts
 msgid "Grasp can't read this kind of file. Add a PDF, a Word, Excel or PowerPoint file, a web page or a text file."
@@ -8563,9 +9098,17 @@ msgstr "Grasp kon dit niet afronden omdat de eigen toegang van Grasp werd geweig
 msgid "Grasp couldn't get an answer from the AI model. Try again."
 msgstr "Grasp kon geen antwoord van het AI-model krijgen. Probeer het opnieuw."
 
+#: src/frame/artifact-viewer/viewers/viewer-parts.tsx
+msgid "Grasp couldn't open this file here. Download the original from Export, or try again in a moment."
+msgstr "Grasp kon dit bestand hier niet openen. Download het origineel via Exporteren, of probeer het zo nog eens."
+
 #: src/error-words.ts
 msgid "Grasp couldn't reach this chat for a while, so the answer stopped."
 msgstr "Grasp kon deze chat een tijdje niet bereiken, dus het antwoord is gestopt."
+
+#: src/frame/document-editor/document-import.tsx
+msgid "Grasp couldn't read {name}. Try a .docx, .md or .txt file."
+msgstr "Grasp kon {name} niet lezen. Probeer een .docx-, .md- of .txt-bestand."
 
 #: src/settings/directory-reads.tsx
 msgid "Grasp couldn’t read the list of accounts deleted in your directory, so nobody was suspended for them. Grasp tries again at the next daily read."
@@ -8607,6 +9150,15 @@ msgstr "Grasp kon je niet afmelden"
 msgid "Grasp couldn't sign you out. Try again."
 msgstr "Grasp kon je niet afmelden. Probeer het opnieuw."
 
+#: src/brain/source-artifact.tsx
+#: src/brain/sources-page.tsx
+msgid "Grasp couldn't write this spreadsheet. Try again in a moment."
+msgstr "Grasp kon deze spreadsheet niet opslaan. Probeer het zo nog eens."
+
+#: src/brain/source-artifact.tsx
+msgid "Grasp couldn't write this Word file. Try again in a moment."
+msgstr "Grasp kon dit Word-bestand niet schrijven. Probeer het zo nog eens."
+
 #: src/settings/chat-accounts.tsx
 msgid "Grasp deletes what it keeps of every conversation you had with Stephen in a chat app, and what your Brain kept from them. He starts afresh the next time you write. The messages stay in the chat app itself. This can't be undone."
 msgstr "Grasp verwijdert wat het bewaart van elk gesprek dat je met Stephen in een chat-app had, en wat je Brain eruit heeft onthouden. De volgende keer dat je schrijft, begint hij opnieuw. De berichten blijven in de chat-app zelf staan. Dit kan niet ongedaan worden gemaakt."
@@ -8646,6 +9198,10 @@ msgstr "Grasp heeft het even druk. Je interview opent zo vanzelf."
 #: src/onboarding/waiting-for-go.tsx
 msgid "Grasp is now processing your team’s interviews as they come in. Grasp will let you know when you can start using it."
 msgstr "Grasp verwerkt nu de interviews van je team zodra ze binnenkomen. Grasp laat je weten wanneer je ermee aan de slag kunt."
+
+#: src/frame/document-editor/document-editor.tsx
+msgid "Grasp is rewriting"
+msgstr "Grasp herschrijft"
 
 #: src/error-words.ts
 msgid "Grasp is still answering in this chat. Wait for it to finish, or stop it."
@@ -8692,6 +9248,10 @@ msgstr "Grasp zelf"
 #: src/connections/connect-dialog.tsx
 msgid "Grasp keeps it sealed and never shows it again."
 msgstr "Grasp bewaart het verzegeld en toont het nooit meer."
+
+#: src/brain/source-viewer.tsx
+msgid "Grasp keeps its values, formulas, formats and layout, but the new version won't have its {parts}. The file as it came stays as the version before."
+msgstr "Grasp houdt de waarden, formules, opmaak en indeling, maar de nieuwe versie heeft geen {parts}. Het bestand zoals het binnenkwam blijft de vorige versie."
 
 #: src/settings/erasures.tsx
 msgid "Grasp keeps no copy of it, so type it in full."
@@ -8749,6 +9309,10 @@ msgstr "Grasp bereikt alleen wat je koppelt."
 #: src/settings/directory-reads.tsx
 msgid "Grasp reads your directory once a day, and keeps members, their teams and their suspensions as it says."
 msgstr "Grasp leest je directory één keer per dag uit en houdt leden, hun teams en hun schorsingen bij zoals die er staan."
+
+#: src/brain/upload-files-dialog.tsx
+msgid "Grasp reads your files and makes them searchable for whoever you share them with."
+msgstr "Grasp leest je bestanden en maakt ze doorzoekbaar voor wie je ze mee deelt."
 
 #: src/inbox/decision-confirmation.tsx
 msgid "Grasp records this answer only once you confirm it here. Check what is asked and what you answer."
@@ -8879,6 +9443,10 @@ msgstr "Herinnering van Grasp"
 msgid "Grasp's safety check for code packages is behind, so nothing can be added right now. Try again later."
 msgstr "De veiligheidscontrole van Grasp voor codepakketten loopt achter, dus er kan nu niets toegevoegd worden. Probeer het later opnieuw."
 
+#: src/frame/document-editor/ai-diff.tsx
+msgid "Grasp's suggestion"
+msgstr "Suggestie van Grasp"
+
 #: src/settings/staff-access.tsx
 msgid "Grasp's team can sign in as an admin to help with your setup and support. Everything they do is in your audit log."
 msgstr "Het team van Grasp kan inloggen als beheerder om te helpen met je inrichting en support. Alles wat ze doen staat in je audittrail."
@@ -8904,6 +9472,16 @@ msgstr "Helder, dan gaan we verder in het Nederlands."
 #: src/onboarding/setup-steps.tsx
 msgid "Great, we’re using our built-in system. The AI is ready."
 msgstr "Helder, we gebruiken ons eigen systeem. De AI staat klaar."
+
+#: src/frame/artifact-viewer/sheet-ribbon.tsx
+msgctxt "a cell's fill"
+msgid "Green"
+msgstr "Groen"
+
+#: src/frame/artifact-viewer/sheet-ribbon.tsx
+msgctxt "a cell's fill"
+msgid "Grey"
+msgstr "Grijs"
 
 #: src/settings/backdrop-settings.tsx
 msgid "Grid"
@@ -8970,6 +9548,25 @@ msgstr "Hij stopt overal buiten Grasp met antwoorden en zegt dat één keer tege
 #: src/connections/add-connector.tsx
 msgid "Header name"
 msgstr "Headernaam"
+
+#: src/frame/document-editor/document-editor.tsx
+msgid "Heading"
+msgstr "Kop"
+
+#: src/frame/document-editor/slash-menu.tsx
+#: src/frame/document-editor/toolbar.tsx
+msgid "Heading 1"
+msgstr "Kop 1"
+
+#: src/frame/document-editor/slash-menu.tsx
+#: src/frame/document-editor/toolbar.tsx
+msgid "Heading 2"
+msgstr "Kop 2"
+
+#: src/frame/document-editor/slash-menu.tsx
+#: src/frame/document-editor/toolbar.tsx
+msgid "Heading 3"
+msgstr "Kop 3"
 
 #: src/agents/agent-templates.ts
 msgid "Help desk"
@@ -9056,6 +9653,10 @@ msgstr "Sleutel verbergen"
 msgid "Hide password"
 msgstr "Wachtwoord verbergen"
 
+#: src/frame/document-editor/document-editor.tsx
+msgid "Hide section"
+msgstr "Sectie verbergen"
+
 #: src/settings/event-source-activity.tsx
 msgid "Hide what {name} received"
 msgstr "Verbergen wat {name} heeft ontvangen"
@@ -9077,6 +9678,11 @@ msgstr "Hoog"
 #: src/apps/field-editor.tsx
 msgid "Highest"
 msgstr "Hoogste"
+
+#: src/frame/document-editor/ribbon.tsx
+#: src/frame/document-editor/toolbar.tsx
+msgid "Highlight"
+msgstr "Markeren"
 
 #: src/workflows/business-process.tsx
 msgctxt "business process"
@@ -9206,9 +9812,9 @@ msgstr "Hoe ze het zouden merken: {notice}."
 msgid "How they would notice: not said yet."
 msgstr "Hoe ze het zouden merken: nog niet gezegd."
 
-#: src/brain/skills-page.tsx
-msgid "How things are done here: guidance that never grants access."
-msgstr "Hoe het hier gaat: handleidingen die nooit toegang geven."
+#: src/brain/skill-artifact.tsx
+msgid "How things are done here. It never grants access."
+msgstr "Hoe het hier gaat. Het geeft nooit toegang."
 
 #: src/apps/app-settings.tsx
 msgid "How this App is built and what to keep in mind when changing it."
@@ -9233,10 +9839,6 @@ msgstr "Hoe ziet het bedrijf dat het gehaald is?"
 #: src/interview/start.tsx
 msgid "How you work:"
 msgstr "Werkprocessen:"
-
-#: src/brain/sources-page.tsx
-msgid "How your connections feed the Brain"
-msgstr "Hoe je koppelingen het brein voeden"
 
 #: src/settings/sign-in-settings.tsx
 msgid "How your people sign in"
@@ -9402,14 +10004,25 @@ msgstr "Vind je het antwoord niet, zeg dat dan en zeg wie het misschien weet."
 msgid "If you were invited, a code is on its way to you. It works for five minutes."
 msgstr "Als je bent uitgenodigd, is er een code naar je onderweg. Die werkt vijf minuten."
 
+#: src/frame/document-editor/ai-checker.tsx
+msgid "Ignore"
+msgstr "Negeren"
+
 #: src/apps/app-data.tsx
 msgid "Import"
 msgstr "Importeren"
 
+#: src/frame/document-editor/document-import.tsx
+msgid "Import .docx / .md…"
+msgstr ".docx / .md importeren…"
+
 #: src/brain/sources-page.tsx
-msgctxt "a source of the Brain"
-msgid "Import"
-msgstr "Import"
+msgid "Import file…"
+msgstr "Bestand importeren…"
+
+#: src/brain/upload-files-dialog.tsx
+msgid "Import files"
+msgstr "Bestanden importeren"
 
 #: src/apps/app-data.tsx
 msgid "Import from CSV"
@@ -9431,6 +10044,14 @@ msgstr "Importeer je medewerkers"
 msgctxt "an alert in an answer"
 msgid "Important"
 msgstr "Belangrijk"
+
+#: src/frame/document-editor/document-import.tsx
+msgid "Imported {name}"
+msgstr "{name} geïmporteerd"
+
+#: src/frame/document-editor/ai-command.tsx
+msgid "Improve"
+msgstr "Verbeteren"
 
 #: src/settings/directory-placement.tsx
 msgid "In {team} from the directory."
@@ -9561,6 +10182,22 @@ msgstr "Invoer"
 msgid "Input, as JSON"
 msgstr "Invoer, als JSON"
 
+#: src/frame/document-editor/slash-menu.tsx
+msgid "Insert a block"
+msgstr "Blok invoegen"
+
+#: src/frame/document-editor/ribbon.tsx
+msgid "Insert a divider"
+msgstr "Scheidingslijn invoegen"
+
+#: src/frame/document-editor/ribbon.tsx
+msgid "Insert a table"
+msgstr "Tabel invoegen"
+
+#: src/frame/document-editor/ai-diff.tsx
+msgid "Insert below"
+msgstr "Eronder invoegen"
+
 #: src/activity/audit-words.ts
 msgid "Installed Grasp's skills with a release"
 msgstr "De skills van Grasp met een release geïnstalleerd"
@@ -9575,6 +10212,7 @@ msgstr "Instructie"
 #: src/agents/agent-section.tsx
 #: src/agents/setup/instructions-step.tsx
 #: src/apps/app-settings.tsx
+#: src/brain/skill-artifact.tsx
 #: src/settings/sections.ts
 #: src/workflows/workflow-flow.tsx
 msgid "Instructions"
@@ -9943,6 +10581,12 @@ msgstr "Hij werkt in geen enkele app."
 #: src/brain/memories-page.tsx
 msgid "It's wrong"
 msgstr "Dit klopt niet"
+
+#: src/frame/artifact-viewer/sheet-ribbon.tsx
+#: src/frame/document-editor/ribbon.tsx
+#: src/frame/document-editor/toolbar.tsx
+msgid "Italic"
+msgstr "Cursief"
 
 #: src/frame/ui-words.tsx
 msgid "item"
@@ -10321,6 +10965,14 @@ msgstr "Taal: {language}"
 msgid "Language: {name}"
 msgstr "Taal: {name}"
 
+#: src/frame/document-editor/ai-command.tsx
+msgid "Languages"
+msgstr "Talen"
+
+#: src/brain/upload-files-dialog.tsx
+msgid "Larger than {limit}"
+msgstr "Groter dan {limit}"
+
 #: src/frame/ui-words.tsx
 msgid "Last 30 days"
 msgstr "Laatste 30 dagen"
@@ -10616,9 +11268,14 @@ msgstr "link"
 #: src/apps/app-own-link.tsx
 #: src/apps/app-settings.tsx
 #: src/brain/interview-links.tsx
+#: src/frame/document-editor/toolbar.tsx
 #: src/settings/chat-accounts.tsx
 msgid "Link"
 msgstr "Link"
+
+#: src/frame/document-editor/toolbar.tsx
+msgid "Link address"
+msgstr "Linkadres"
 
 #: src/brain/interview-links.tsx
 #: src/brain/note-actions.tsx
@@ -10883,6 +11540,10 @@ msgctxt "searching for suggestions"
 msgid "Looking"
 msgstr "Zoekt"
 
+#: src/frame/document-editor/ai-checker.tsx
+msgid "Looking great — no issues found"
+msgstr "Ziet er goed uit — geen problemen gevonden"
+
 #: src/agents/setup/words.ts
 msgid "Looks things up online."
 msgstr "Zoekt dingen online op."
@@ -10908,6 +11569,11 @@ msgstr "Kleine letters en cijfers, met enkele streepjes ertussen; niet de naam v
 #: src/apps/field-editor.tsx
 msgid "Lowest"
 msgstr "Laagste"
+
+#: src/brain/source-viewer.tsx
+msgctxt "a part of a workbook"
+msgid "macros"
+msgstr "macro's"
 
 #: src/agents/manual-agent.tsx
 msgid "Made"
@@ -11025,6 +11691,10 @@ msgstr "Maak een App van de blueprint {name}."
 msgid "Make it"
 msgstr "Maken"
 
+#: src/frame/document-editor/ai-diff.tsx
+msgid "Make it shorter, more direct…"
+msgstr "Korter, directer…"
+
 #: src/agents/agents-overview.tsx
 msgid "Make one for a job, such as chasing unpaid invoices."
 msgstr "Maak er een voor een taak, zoals het opvolgen van onbetaalde facturen."
@@ -11085,6 +11755,10 @@ msgstr "{app} beheren"
 msgid "Manage {label}"
 msgstr "{label} beheren"
 
+#: src/brain/sources-page.tsx
+msgid "Manage shared uploads…"
+msgstr "Gedeelde uploads beheren…"
+
 #: src/brain/brain-lists.tsx
 msgctxt "a link on the Brain's list of tools, as a screen reader says it"
 msgid "Manage the connection to {tool}"
@@ -11106,6 +11780,11 @@ msgstr "Markeer als verstuurd"
 #: src/brain/interview-links.tsx
 msgid "Mark selected as sent"
 msgstr "Markeer selectie als verstuurd"
+
+#: src/brain/source-artifact.tsx
+msgctxt "a file's kind"
+msgid "Markdown"
+msgstr "Markdown"
 
 #: src/export/export-menu.tsx
 msgid "Markdown (.md)"
@@ -11151,10 +11830,6 @@ msgstr "Gemiddeld"
 msgid "Meeting prep"
 msgstr "Vergadervoorbereiding"
 
-#: src/brain/sources-page.tsx
-msgid "Meetings"
-msgstr "Vergaderingen"
-
 #: src/connections/app/words.ts
 msgctxt "a group of an app's tools"
 msgid "Meetings"
@@ -11183,7 +11858,6 @@ msgstr "Leden zien het bij Connectoren."
 
 #: src/brain/brain-section.tsx
 #: src/brain/memories-page.tsx
-#: src/brain/sources-page.tsx
 msgctxt "the Brain's memories page"
 msgid "Memories"
 msgstr "Herinneringen"
@@ -11197,6 +11871,10 @@ msgctxt "folder of the tools named in interviews"
 msgid "Mentioned"
 msgstr "Genoemd"
 
+#: src/frame/artifact-viewer/sheet-ribbon.tsx
+msgid "Merge cells"
+msgstr "Cellen samenvoegen"
+
 #: src/frame/ui-words.tsx
 msgid "Mermaid diagram"
 msgstr "Mermaid-diagram"
@@ -11209,7 +11887,6 @@ msgstr "Acties bij bericht"
 msgid "Message other people"
 msgstr "Andere mensen berichten sturen"
 
-#: src/brain/sources-page.tsx
 #: src/chat/chat-body.tsx
 #: src/chat/thread.tsx
 msgid "Messages"
@@ -11408,8 +12085,15 @@ msgid "More workflows spent less."
 msgstr "Meer workflows gaven minder uit."
 
 #: src/apps/app-card/app-card.tsx
+#: src/brain/skill-card/skill-card.tsx
+#: src/brain/source-card/source-card.tsx
+#: src/frame/artifact-viewer/artifact-workspace.tsx
 msgid "More, {title}"
 msgstr "Meer, {title}"
+
+#: src/brain/sources-page.tsx
+msgid "More, sources"
+msgstr "Meer, bronnen"
 
 #: src/agents/agent-templates.ts
 msgid "Morning brief"
@@ -11586,6 +12270,10 @@ msgstr "Even pauze? Klik op mij."
 msgid "Need a quick break? Just click on me—and we’ll pick up right where we left off. Click on me again to carry on."
 msgstr "Heb je even een pauze nodig? Klik dan gewoon op mij—dan pakken we het daarna weer op waar we gebleven waren. Klik nog een keer op mij om verder te gaan."
 
+#: src/brain/skill-artifact.tsx
+msgid "Needs {connections}"
+msgstr "Heeft {connections} nodig"
+
 #: src/chat/plan-card.tsx
 msgid "Needs {name} connected"
 msgstr "Heeft {name} gekoppeld nodig"
@@ -11605,6 +12293,11 @@ msgid "needs attention"
 msgstr "vraagt aandacht"
 
 #: src/brain/interview-links.tsx
+msgid "Needs attention"
+msgstr "Vraagt aandacht"
+
+#: src/brain/sources-page.tsx
+msgctxt "a connection whose sync stopped"
 msgid "Needs attention"
 msgstr "Vraagt aandacht"
 
@@ -11660,6 +12353,7 @@ msgid "Never started: {refusal}"
 msgstr "Nooit gestart: {refusal}"
 
 #: src/agents/setup/schedule-step.tsx
+#: src/frame/artifact-viewer/artifact-workspace.tsx
 msgid "New"
 msgstr "Nieuw"
 
@@ -11693,6 +12387,10 @@ msgstr "Nieuw doel van de directie"
 msgid "New chat"
 msgstr "Nieuwe chat"
 
+#: src/brain/sources-page.tsx
+msgid "New document"
+msgstr "Nieuw document"
+
 #: src/apps/field-editor.tsx
 msgid "New field"
 msgstr "Nieuw veld"
@@ -11721,6 +12419,15 @@ msgstr "Nieuw bericht"
 msgid "New option"
 msgstr "Nieuwe optie"
 
+#: src/brain/skill-artifact.tsx
+#: src/brain/skills-page.tsx
+msgid "New skill"
+msgstr "Nieuwe skill"
+
+#: src/brain/sources-page.tsx
+msgid "New spreadsheet"
+msgstr "Nieuwe spreadsheet"
+
 #: src/apps/app-data-model.tsx
 msgid "New table"
 msgstr "Nieuwe tabel"
@@ -11728,10 +12435,6 @@ msgstr "Nieuwe tabel"
 #: src/settings/teams.tsx
 msgid "New team"
 msgstr "Nieuw team"
-
-#: src/brain/sources-page.tsx
-msgid "New version"
-msgstr "Nieuwe versie"
 
 #: src/activity/audit-log.tsx
 msgid "Newer"
@@ -11762,6 +12465,8 @@ msgctxt "what starts a workflow next"
 msgid "Next"
 msgstr "Volgende"
 
+#: src/frame/artifact-viewer/artifact-workspace.tsx
+#: src/frame/artifact-viewer/viewers/pdf-viewer.tsx
 #: src/inbox/report-viewer.tsx
 msgid "Next match"
 msgstr "Volgende treffer"
@@ -11770,6 +12475,7 @@ msgstr "Volgende treffer"
 msgid "Next month"
 msgstr "Volgende maand"
 
+#: src/frame/artifact-viewer/viewers/pdf-viewer.tsx
 #: src/frame/ui-words.tsx
 msgid "Next page"
 msgstr "Volgende pagina"
@@ -11794,10 +12500,18 @@ msgstr "Volgende run {when} ({zone})"
 msgid "Next run: {next}"
 msgstr "Volgende run: {next}"
 
+#: src/frame/artifact-viewer/viewers/pptx-viewer.tsx
+msgid "Next slide"
+msgstr "Volgende dia"
+
 #: src/brain/memories-page.tsx
 msgctxt "what the Brain remembers about something"
 msgid "Next step"
 msgstr "Volgende stap"
+
+#: src/frame/document-editor/ai-checker.tsx
+msgid "Next suggestion"
+msgstr "Volgende suggestie"
 
 #: src/agents/setup/schedule-step.tsx
 msgid "Next times"
@@ -11902,6 +12616,14 @@ msgstr "Geen audio-opslag:"
 msgid "No billing details yet"
 msgstr "Nog geen factuurgegevens"
 
+#: src/frame/document-editor/slash-menu.tsx
+msgid "No block called “{query}”"
+msgstr "Geen blok met de naam ‘{query}’"
+
+#: src/frame/artifact-viewer/sheet-ribbon.tsx
+msgid "No borders"
+msgstr "Geen randen"
+
 #: src/workflows/business-process.tsx
 msgid "No business process"
 msgstr "Geen bedrijfsproces"
@@ -12003,6 +12725,10 @@ msgstr "Geen bestanden"
 msgid "No files changed."
 msgstr "Geen bestanden gewijzigd."
 
+#: src/frame/artifact-viewer/sheet-ribbon.tsx
+msgid "No fill"
+msgstr "Geen opvulling"
+
 #: src/brain/sources-page.tsx
 msgid "No first line"
 msgstr "Geen eerste regel"
@@ -12049,6 +12775,8 @@ msgstr "Niet meer aangeboden"
 msgid "No longer waits for you"
 msgstr "Wacht niet meer op je"
 
+#: src/frame/artifact-viewer/artifact-workspace.tsx
+#: src/frame/artifact-viewer/viewers/pdf-viewer.tsx
 #: src/frame/ui-words.tsx
 #: src/inbox/report-viewer.tsx
 msgid "No matches"
@@ -12161,6 +12889,14 @@ msgstr "Nog niet gedraaid; de eerste keer is {when}."
 msgid "No runs yet."
 msgstr "Nog geen runs."
 
+#: src/brain/skills-page.tsx
+msgid "No skill is called or described as “{searched}”"
+msgstr "Geen skill heet of omschrijft zich als ‘{searched}’"
+
+#: src/brain/skills-page.tsx
+msgid "No skills yet"
+msgstr "Nog geen skills"
+
 #: src/frame/ui-words.tsx
 msgid "No stack frames"
 msgstr "Geen stackframes"
@@ -12188,10 +12924,6 @@ msgstr "Geen tabellen"
 #: src/apps/app-data-model.tsx
 msgid "No tables yet"
 msgstr "Nog geen tabellen"
-
-#: src/brain/skills-page.tsx
-msgid "No team has a skill of its own yet."
-msgstr "Nog geen enkel team heeft eigen skills."
 
 #: src/brain/brain-lists.tsx
 msgctxt "the pieces of work no team is named for"
@@ -12369,9 +13101,9 @@ msgstr "Niemand gebruikt het in een chat tot je kiest wie het mag, en Apps en wo
 msgid "Nobody yet"
 msgstr "Nog niemand"
 
-#: src/brain/skills-page.tsx
-msgid "Nobody's agents use {name} from then on. Its versions stay as history, and a new approved share of its name brings it back."
-msgstr "Daarna gebruikt geen enkele agent {name} meer. De versies blijven als geschiedenis bewaard, en een nieuw goedgekeurd deelverzoek met deze naam brengt hem terug."
+#: src/brain/skill-artifact.tsx
+msgid "Nobody's agents use {title} from then on. Its versions stay as history, and a new approved share of its name brings it back."
+msgstr "Vanaf dan gebruikt geen enkele agent {title} meer. De versies blijven bewaard als geschiedenis, en een nieuw goedgekeurd deelverzoek onder deze naam brengt hem terug."
 
 #: src/workflows/workflow-settings.tsx
 msgid "None"
@@ -12429,6 +13161,7 @@ msgstr "Geen PNG-, JPEG- of WebP-afbeelding"
 msgid "Not added"
 msgstr "Niet toegevoegd"
 
+#: src/brain/skill-artifact.tsx
 #: src/brain/skills-page.tsx
 msgid "Not added yet"
 msgstr "Nog niet toegevoegd"
@@ -12662,6 +13395,10 @@ msgstr "Nu even niet"
 msgid "Not saved"
 msgstr "Niet opgeslagen"
 
+#: src/brain/skill-artifact.tsx
+msgid "Not saved yet"
+msgstr "Nog niet opgeslagen"
+
 #: src/interview/composer.tsx
 msgid "Not saved yet. Trying again."
 msgstr "Nog niet opgeslagen. Nieuwe poging volgt."
@@ -12834,6 +13571,10 @@ msgstr "Er wordt nog niets bewaard."
 msgid "Nothing is made until you say Build it. You can change any of it first."
 msgstr "Er wordt niets gemaakt tot je op Bouwen klikt. Je kunt eerst alles aanpassen."
 
+#: src/brain/skills-page.tsx
+msgid "Nothing is proposed to you right now."
+msgstr "Er is je nu niets voorgesteld."
+
 #: src/inbox/items.ts
 msgid "Nothing is sent or changed on {connection} until you approve it, with exactly what is shown."
 msgstr "Er wordt niets verzonden of gewijzigd op {connection} totdat je het goedkeurt, met precies wat wordt getoond."
@@ -12842,6 +13583,10 @@ msgstr "Er wordt niets verzonden of gewijzigd op {connection} totdat je het goed
 msgid "Nothing is shared until you’ve reviewed and approved it."
 msgstr "Er wordt niets gedeeld voordat je het hebt nagelezen en goedgekeurd."
 
+#: src/brain/sources-page.tsx
+msgid "Nothing is shared with everyone yet"
+msgstr "Nog niets is met iedereen gedeeld"
+
 #: src/guest-sign-in.tsx
 msgid "Nothing is shared with you yet"
 msgstr "Er is nog niets met je gedeeld"
@@ -12849,6 +13594,10 @@ msgstr "Er is nog niets met je gedeeld"
 #: src/routes/guest.tsx
 msgid "Nothing is shared with you yet."
 msgstr "Er is nog niets met je gedeeld."
+
+#: src/brain/sources-page.tsx
+msgid "Nothing is shared with your teams yet"
+msgstr "Nog niets is met je teams gedeeld"
 
 #: src/settings/add-connection/words.ts
 msgid "Nothing matches “{query}”."
@@ -12877,6 +13626,10 @@ msgstr "Niets nieuws: er is geen beheerder nodig."
 #: src/brain/memories-page.tsx
 msgid "Nothing of this kind you may read yet"
 msgstr "Nog niets van deze soort dat jij mag lezen"
+
+#: src/brain/sources-page.tsx
+msgid "Nothing only you may read yet"
+msgstr "Nog niets dat alleen jij mag lezen"
 
 #: src/brain/opportunities-page.tsx
 msgid "Nothing proposed yet"
@@ -13017,6 +13770,20 @@ msgstr "Cijfer"
 msgctxt "a kind of field"
 msgid "Number"
 msgstr "Getal"
+
+#: src/frame/artifact-viewer/sheet-ribbon.tsx
+msgctxt "a number format"
+msgid "Number"
+msgstr "Getal"
+
+#: src/frame/artifact-viewer/sheet-ribbon.tsx
+msgid "Number format"
+msgstr "Getalnotatie"
+
+#: src/frame/document-editor/ribbon.tsx
+#: src/frame/document-editor/slash-menu.tsx
+msgid "Numbered list"
+msgstr "Genummerde lijst"
 
 #: src/agents/agent-look.tsx
 #: src/agents/new-agent.tsx
@@ -13290,6 +14057,10 @@ msgstr "Alleen de naam van een verwijderde workflow kan vrijgegeven worden."
 msgid "Only admins can change teams."
 msgstr "Alleen beheerders kunnen teams wijzigen."
 
+#: src/brain/sources-page.tsx
+msgid "Only an admin can erase an upload shared with a team or everyone."
+msgstr "Alleen een beheerder kan een upload wissen die met een team of iedereen is gedeeld."
+
 #: src/apps/app-settings.tsx
 msgid "Only an admin resets an App’s data: every record goes for good, and its current version runs again with no records."
 msgstr "Alleen een beheerder reset de gegevens van een App: alle records zijn voorgoed weg en de huidige versie draait opnieuw zonder records."
@@ -13324,7 +14095,19 @@ msgstr "Alleen de bouwers openen het, en de triggers gaan niet af, tot het met h
 msgid "Only its last four characters are shown again."
 msgstr "Alleen de laatste vier tekens worden nog getoond."
 
-#: src/brain/sources-page.tsx
+#: src/brain/source-artifact.tsx
+msgid "Only its text was kept, so it opens as a document you can read."
+msgstr "Alleen de tekst is bewaard, dus het opent als document dat je kunt lezen."
+
+#: src/brain/source-artifact.tsx
+msgid "Only its text was kept, so this spreadsheet opens as a document you can read."
+msgstr "Alleen de tekst is bewaard, dus deze spreadsheet opent als document dat je kunt lezen."
+
+#: src/brain/source-artifact.tsx
+msgid "Only its text was kept, so this spreadsheet opens read only, without its formulas or formatting."
+msgstr "Alleen de tekst is bewaard, dus deze spreadsheet opent alleen-lezen, zonder formules of opmaak."
+
+#: src/brain/upload-files-dialog.tsx
 msgid "Only me"
 msgstr "Alleen ik"
 
@@ -13400,6 +14183,8 @@ msgstr "Alleen als iemand het vraagt"
 msgid "Only whoever made it"
 msgstr "Alleen wie hem maakte"
 
+#: src/brain/skill-artifact.tsx
+#: src/brain/source-artifact.tsx
 #: src/connections/app/words.ts
 msgid "Only you"
 msgstr "Alleen jij"
@@ -13416,8 +14201,8 @@ msgid "Only you"
 msgstr "Alleen jij"
 
 #: src/brain/sources-page.tsx
-msgid "Only you can read this upload."
-msgstr "Alleen jij kunt deze upload lezen."
+msgid "Only you can read it. Grasp answers with it in your own chats."
+msgstr "Alleen jij kunt hem lezen. Grasp antwoordt ermee in je eigen chats."
 
 #: src/connections/connect-dialog.tsx
 #: src/connections/connected-toast.tsx
@@ -13449,10 +14234,28 @@ msgstr "Alleen jij ziet hem. Vertel Grasp in de chat wat er moet veranderen en d
 msgid "Only you see this"
 msgstr "Alleen jij ziet dit"
 
+#: src/brain/sources-page.tsx
+msgid "Only you. Nobody else sees these, admins included."
+msgstr "Alleen jij. Niemand anders ziet deze, ook beheerders niet."
+
+#: src/brain/skill-artifact.tsx
+msgid "Only your agents use it. Share it for your company's or a team's agents to use it too; an admin adds it for them."
+msgstr "Alleen jouw agents gebruiken hem. Deel hem zodat ook de agents van je bedrijf of een team hem gebruiken; een beheerder voegt hem voor hen toe."
+
 #: src/apps/apps-overview.tsx
 #: src/chat/sidebar-chats.tsx
 #: src/connections/request-app-dialog.tsx
 #: src/inbox/item-detail.tsx
+msgid "Open"
+msgstr "Openen"
+
+#: src/brain/skills-page.tsx
+msgctxt "a skill"
+msgid "Open"
+msgstr "Openen"
+
+#: src/brain/sources-page.tsx
+msgctxt "a source"
 msgid "Open"
 msgstr "Openen"
 
@@ -13491,6 +14294,10 @@ msgstr "Chat openen"
 msgid "Open external link?"
 msgstr "Externe link openen?"
 
+#: src/frame/artifact-viewer/artifact-workspace.tsx
+msgid "Open files"
+msgstr "Geopende bestanden"
+
 #: src/workflows/unapproved-start.tsx
 msgid "Open Files and apps"
 msgstr "Bestanden en apps openen"
@@ -13504,6 +14311,10 @@ msgstr "Volledige pagina openen"
 #: src/apps/preview-controls.tsx
 msgid "Open in a new tab"
 msgstr "Openen in een nieuw tabblad"
+
+#: src/frame/artifact-viewer/share-popover.tsx
+msgid "Open in chat"
+msgstr "Openen in chat"
 
 #: src/agents/agent-templates.ts
 msgid "Open invoices in the accounting system, with their due dates."
@@ -13592,9 +14403,33 @@ msgstr "Grasp voor het hele bedrijf geopend"
 msgid "Opening {provider}"
 msgstr "{provider} wordt geopend"
 
+#: src/frame/artifact-viewer/viewers/pptx-viewer.tsx
+msgid "Opening the deck"
+msgstr "Presentatie openen"
+
+#: src/brain/source-viewer.tsx
+msgid "Opening the file"
+msgstr "Bestand openen"
+
 #: src/brain/note-reveal.tsx
 msgid "Opening the note"
 msgstr "De notitie gaat open"
+
+#: src/frame/artifact-viewer/viewers/pdf-viewer.tsx
+msgid "Opening the PDF"
+msgstr "Pdf openen"
+
+#: src/frame/artifact-viewer/viewers/image-viewer.tsx
+msgid "Opening the picture"
+msgstr "Afbeelding openen"
+
+#: src/frame/artifact-viewer/viewers/spreadsheet-viewer.tsx
+msgid "Opening the spreadsheet"
+msgstr "Spreadsheet openen"
+
+#: src/frame/artifact-viewer/viewers/docx-viewer.tsx
+msgid "Opening the Word file"
+msgstr "Word-bestand openen"
 
 #: src/interview/route.tsx
 msgid "Opening your conversation…"
@@ -13682,6 +14517,10 @@ msgstr "Organisatie"
 msgid "Organization name"
 msgstr "Naam van de organisatie"
 
+#: src/brain/source-artifact.tsx
+msgid "Original Word layout"
+msgstr "Oorspronkelijke Word-opmaak"
+
 #. A time zone, by its city
 #: src/settings/time-zone-field.tsx
 msgid "Oslo"
@@ -13721,6 +14560,10 @@ msgstr "Overige bestanden"
 msgid "Other teams"
 msgstr "Andere teams"
 
+#: src/brain/sources-page.tsx
+msgid "Others can read it too: it was shared with them."
+msgstr "Anderen kunnen hem ook lezen: hij is met hen gedeeld."
+
 #: src/workflows/workflow-diagram.tsx
 msgid "Otherwise"
 msgstr "Anders"
@@ -13732,6 +14575,11 @@ msgstr "Ons eerste gesprek is verwijderd. Ik ben nog bezig de rest te wissen—d
 #: src/chat/approval-parts.tsx
 msgid "Outcome unknown"
 msgstr "Uitkomst onbekend"
+
+#: src/frame/artifact-viewer/artifact-workspace.tsx
+#: src/frame/document-editor/floating-outline.tsx
+msgid "Outline"
+msgstr "Overzicht"
 
 #: src/connections/descriptions.ts
 msgid "Outlook mail and calendars, and files in OneDrive and SharePoint."
@@ -13754,6 +14602,10 @@ msgstr "Uitvoer"
 #: src/frame/ui-words.tsx
 msgid "Output cleared"
 msgstr "Uitvoer gewist"
+
+#: src/frame/artifact-viewer/sheet-ribbon.tsx
+msgid "Outside borders"
+msgstr "Buitenranden"
 
 #: src/settings/stephen-card.tsx
 msgid "Outside Grasp"
@@ -13829,13 +14681,25 @@ msgstr "Pakketten van {name} zijn ingetrokken als malware"
 msgid "Page {current} of {count}"
 msgstr "Pagina {current} van {count}"
 
+#: src/frame/artifact-viewer/viewers/pdf-viewer.tsx
+msgid "Page {number}"
+msgstr "Pagina {number}"
+
 #: src/frame/ui-words.tsx
 msgid "Page {page}"
 msgstr "Pagina {page}"
 
+#: src/frame/artifact-viewer/viewers/pdf-viewer.tsx
+msgid "Page {page} / {count}"
+msgstr "Pagina {page} / {count}"
+
 #: src/apps/preview-controls.tsx
 msgid "Page: {name}"
 msgstr "Pagina: {name}"
+
+#: src/frame/artifact-viewer/viewers/pdf-viewer.tsx
+msgid "Pages"
+msgstr "Pagina's"
 
 #: src/apps/draft-changes.tsx
 msgctxt "files of an App"
@@ -13845,6 +14709,11 @@ msgstr "Pagina’s"
 #: src/frame/ui-words.tsx
 msgid "Pages of {label}"
 msgstr "Pagina’s van {label}"
+
+#: src/frame/artifact-viewer/viewers/docx-viewer.tsx
+#: src/frame/artifact-viewer/viewers/pdf-viewer.tsx
+msgid "Pages of {title}"
+msgstr "Pagina's van {title}"
 
 #: src/activity/audit-log.tsx
 msgid "Pages of events"
@@ -13916,6 +14785,10 @@ msgstr "Plakken"
 #: src/onboarding/setup-steps.tsx
 msgid "Paste a key from your company’s provider here. You pay them directly, and I’ll check that it works."
 msgstr "Plak hier een sleutel van de aanbieder van je bedrijf. Je betaalt hen rechtstreeks, en ik controleer of hij werkt."
+
+#: src/frame/document-editor/toolbar.tsx
+msgid "Paste a link"
+msgstr "Plak een link"
 
 #: src/onboarding/setup-steps.tsx
 msgid "Paste an API key from your provider. You pay them directly."
@@ -14003,29 +14876,46 @@ msgstr "Betaalmaatje"
 msgid "PDF"
 msgstr "PDF"
 
-#: src/brain/sources-page.tsx
-msgid "PDF, Word, Excel or transcripts, up to {size}."
-msgstr "PDF, Word, Excel of transcripten, tot {size}."
+#: src/brain/source-artifact.tsx
+msgctxt "a file's kind"
+msgid "PDF"
+msgstr "PDF"
+
+#: src/frame/artifact-viewer/viewers/pdf-viewer.tsx
+msgid "PDF controls"
+msgstr "Bediening van de pdf"
 
 #: src/agents/agent-documents.tsx
 msgid "PDF, Word, Excel, Markdown, text, CSV or JSON, up to 10 MB each."
 msgstr "PDF, Word, Excel, Markdown, tekst, CSV of JSON, elk tot 10 MB."
+
+#: src/brain/upload-files-dialog.tsx
+msgid "PDF, Word, Excel, PowerPoint, text or pictures, up to {limit}"
+msgstr "PDF, Word, Excel, PowerPoint, tekst of afbeeldingen, tot {limit}"
 
 #: src/frame/ui-words.tsx
 msgctxt "a table row's state"
 msgid "pending"
 msgstr "in afwachting"
 
+#: src/brain/skills-page.tsx
+msgctxt "a skill's share"
+msgid "Pending"
+msgstr "In afwachting"
+
 #: src/frame/ui-words.tsx
 msgctxt "a tool's state"
 msgid "Pending"
 msgstr "In afwachting"
 
+#: src/brain/skill-artifact.tsx
+msgid "Pending approval"
+msgstr "Wacht op goedkeuring"
+
 #: src/routes/_shell.settings.members.tsx
 msgid "people"
 msgstr "personen"
 
-#: src/brain/sources-page.tsx
 #: src/chat/mentions.tsx
 #: src/onboarding/leads-step.tsx
 #: src/people/people-teams-picker.tsx
@@ -14052,6 +14942,14 @@ msgstr "Mensen kunnen deze starten door het hem te vragen. De eigenaar van een w
 msgid "People in {name}"
 msgstr "Mensen in {name}"
 
+#: src/brain/upload-files-dialog.tsx
+msgid "People in one team"
+msgstr "Mensen in één team"
+
+#: src/brain/sources-page.tsx
+msgid "People in this team can read it, and Grasp answers with it in their chats."
+msgstr "Mensen in dit team kunnen hem lezen, en Grasp antwoordt ermee in hun chats."
+
 #: src/routes/_shell.settings.members.tsx
 msgid "People outside your organization, invited to what is shared with them. They reach nothing else."
 msgstr "Mensen buiten je organisatie, uitgenodigd voor wat met hen gedeeld wordt. Verder bereiken ze niets."
@@ -14068,6 +14966,11 @@ msgstr "Mensen om aan te vinken"
 #: src/routes/_shell.settings.workspace.tsx
 msgid "People's own agents"
 msgstr "Eigen agents van mensen"
+
+#: src/frame/artifact-viewer/sheet-ribbon.tsx
+msgctxt "a number format"
+msgid "Percent"
+msgstr "Percentage"
 
 #: src/activity/type-labels.ts
 msgid "Permission"
@@ -14172,6 +15075,24 @@ msgstr "Gekozen in de chat"
 msgid "Picked up {name}, position {position} of {total}."
 msgstr "{name} opgepakt, positie {position} van {total}."
 
+#: src/brain/source-artifact.tsx
+msgctxt "a file's kind"
+msgid "Picture"
+msgstr "Afbeelding"
+
+#: src/frame/artifact-viewer/viewers/image-viewer.tsx
+msgid "Picture {title}"
+msgstr "Afbeelding {title}"
+
+#: src/frame/artifact-viewer/viewers/image-viewer.tsx
+msgid "Picture controls"
+msgstr "Bediening van de afbeelding"
+
+#: src/brain/source-viewer.tsx
+msgctxt "a part of a workbook"
+msgid "pictures"
+msgstr "afbeeldingen"
+
 #: src/brain/brain.ts
 msgctxt "a kind of note in the brain: work worth turning into a workflow"
 msgid "Piece of work"
@@ -14205,6 +15126,11 @@ msgstr "Aan het eind vastzetten"
 msgid "Pin to the start"
 msgstr "Aan het begin vastzetten"
 
+#: src/brain/source-viewer.tsx
+msgctxt "a part of a workbook"
+msgid "pivot tables"
+msgstr "draaitabellen"
+
 #: src/settings/backdrop-settings.tsx
 msgid "Pixel sand"
 msgstr "Pixelzand"
@@ -14236,6 +15162,11 @@ msgstr "Met de hand ingedeeld"
 #: src/onboarding/place-picker.tsx
 msgid "Places"
 msgstr "Plekken"
+
+#: src/brain/source-artifact.tsx
+msgctxt "a file's kind"
+msgid "Plain text"
+msgstr "Platte tekst"
 
 #: src/routes/_shell.settings.billing.tsx
 msgid "Plan"
@@ -14283,6 +15214,11 @@ msgctxt "where a sound is at"
 msgid "Position"
 msgstr "Positie"
 
+#: src/brain/source-artifact.tsx
+msgctxt "a file's kind"
+msgid "PowerPoint deck"
+msgstr "PowerPoint-presentatie"
+
 #. A time zone, by its city
 #: src/settings/time-zone-field.tsx
 msgid "Prague"
@@ -14302,6 +15238,10 @@ msgstr "Vergaderingen voorbereiden"
 msgid "Preparing the preview"
 msgstr "De preview wordt voorbereid"
 
+#: src/frame/artifact-viewer/viewers/pptx-viewer.tsx
+msgid "Present"
+msgstr "Presenteren"
+
 #: src/frame/ui-words.tsx
 msgctxt "ranges of dates to pick"
 msgid "Presets"
@@ -14315,6 +15255,10 @@ msgstr "Ingedrukt houden: {words}"
 msgid "Press Enter to add it."
 msgstr "Druk op Enter om het toe te voegen."
 
+#: src/frame/document-editor/document-editor.tsx
+msgid "Press Space for AI, or '/' for commands…"
+msgstr "Druk op spatie voor AI, of ‘/’ voor opdrachten…"
+
 #: src/frame/ui-words.tsx
 msgid "Press Space or Enter to pick it up, the arrow keys to move it, Space or Enter to put it down, or Escape to put it back."
 msgstr "Druk op spatie of Enter om het op te pakken, op de pijltjestoetsen om het te verplaatsen, op spatie of Enter om het neer te zetten, of op Escape om het terug te zetten."
@@ -14325,6 +15269,11 @@ msgstr "Drukt op \"{words}\""
 
 #: src/apps/preview-controls.tsx
 #: src/inbox/report-viewer.tsx
+msgid "Preview"
+msgstr "Voorbeeld"
+
+#: src/brain/source-artifact.tsx
+msgctxt "a view of a file"
 msgid "Preview"
 msgstr "Voorbeeld"
 
@@ -14366,6 +15315,8 @@ msgstr "Vorige"
 msgid "Previous hash"
 msgstr "Vorige hash"
 
+#: src/frame/artifact-viewer/artifact-workspace.tsx
+#: src/frame/artifact-viewer/viewers/pdf-viewer.tsx
 #: src/inbox/report-viewer.tsx
 msgid "Previous match"
 msgstr "Vorige treffer"
@@ -14374,9 +15325,18 @@ msgstr "Vorige treffer"
 msgid "Previous month"
 msgstr "Vorige maand"
 
+#: src/frame/artifact-viewer/viewers/pdf-viewer.tsx
 #: src/frame/ui-words.tsx
 msgid "Previous page"
 msgstr "Vorige pagina"
+
+#: src/frame/artifact-viewer/viewers/pptx-viewer.tsx
+msgid "Previous slide"
+msgstr "Vorige dia"
+
+#: src/frame/document-editor/ai-checker.tsx
+msgid "Previous suggestion"
+msgstr "Vorige suggestie"
 
 #: src/brain/memories-page.tsx
 msgctxt "what the Brain remembers about something"
@@ -14387,6 +15347,10 @@ msgstr "Prijs"
 msgid "Privacy"
 msgstr "Privacy"
 
+#: src/brain/upload-files-dialog.tsx
+msgid "Private to your own chats"
+msgstr "Alleen in je eigen chats"
+
 #: src/drafts/share-with-team.tsx
 msgid "Problems"
 msgstr "Problemen"
@@ -14395,6 +15359,10 @@ msgstr "Problemen"
 msgctxt "a kind of thing the Brain remembers"
 msgid "Products"
 msgstr "Producten"
+
+#: src/frame/document-editor/ai-command.tsx
+msgid "Professional"
+msgstr "Professioneel"
 
 #: src/routes/_shell.settings.profile.tsx
 #: src/settings/sections.ts
@@ -14431,13 +15399,23 @@ msgctxt "a link Grasp proposed that nobody confirmed yet"
 msgid "Proposed"
 msgstr "Voorgesteld"
 
+#: src/brain/skill-artifact.tsx
 #: src/brain/skills-page.tsx
-msgid "Proposed for you"
-msgstr "Voorgesteld voor jou"
+msgctxt "a skill"
+msgid "Proposed"
+msgstr "Voorgesteld"
 
 #: src/activity/audit-words.ts
 msgid "Proposed packages"
 msgstr "Pakketten voorgesteld"
+
+#: src/brain/skill-artifact.tsx
+msgid "Proposed to you, not added yet"
+msgstr "Aan je voorgesteld, nog niet toegevoegd"
+
+#: src/brain/skill-artifact.tsx
+msgid "Proposed to you. Nobody uses it until it is added."
+msgstr "Aan jou voorgesteld. Niemand gebruikt hem tot hij is toegevoegd."
 
 #: src/settings/ai-providers.tsx
 msgid "Providers"
@@ -14539,6 +15517,10 @@ msgstr "Vragen"
 msgid "Queued"
 msgstr "In de wachtrij"
 
+#: src/frame/document-editor/ai-command.tsx
+msgid "Quick actions"
+msgstr "Snelle acties"
+
 #: src/agents/setup/thinking-step.tsx
 msgid "Quick and careful. Good for most jobs."
 msgstr "Snel en zorgvuldig. Goed voor de meeste taken."
@@ -14546,6 +15528,11 @@ msgstr "Snel en zorgvuldig. Goed voor de meeste taken."
 #: src/brain/interview-teams.tsx
 msgid "Quiet"
 msgstr "Stil"
+
+#: src/frame/document-editor/ribbon.tsx
+#: src/frame/document-editor/slash-menu.tsx
+msgid "Quote"
+msgstr "Citaat"
 
 #: src/agents/agent-templates.ts
 msgid "Quote the document's own words for numbers and dates."
@@ -14582,6 +15569,11 @@ msgstr "Liever typen? Klik op de knop die onderaan je scherm is aangegeven, dan 
 #: src/interview/guide.tsx
 msgid "Rather type? Press here."
 msgstr "Liever typen? Klik hier."
+
+#: src/brain/source-artifact.tsx
+msgctxt "a view of a file"
+msgid "Raw"
+msgstr "Onbewerkt"
 
 #: src/settings/stephen-settings.tsx
 msgid "Reach others"
@@ -14769,6 +15761,10 @@ msgstr "{path} in de docs lezen"
 msgid "Reading it kept failing, so your triggers there start nothing new for now. Grasp keeps trying; if it doesn't come back, check the connection."
 msgstr "Het lezen bleef mislukken, dus je triggers daar starten voorlopig niets nieuws. Grasp blijft het proberen; als het niet terugkomt, controleer dan de verbinding."
 
+#: src/brain/skill-artifact.tsx
+msgid "Reading the instructions…"
+msgstr "Instructies lezen…"
+
 #: src/connections/sync-places.tsx
 msgid "Reading the places"
 msgstr "Plekken worden gelezen"
@@ -14780,6 +15776,14 @@ msgstr "De plekken die {label} kan openen worden gelezen…"
 #: src/settings/event-sources.tsx
 msgid "Reading the runs…"
 msgstr "Runs lezen…"
+
+#: src/brain/skill-artifact.tsx
+msgid "Reading the skill…"
+msgstr "Skill lezen…"
+
+#: src/brain/source-artifact.tsx
+msgid "Reading the source"
+msgstr "Bron wordt gelezen"
 
 #: src/chat/thread.tsx
 msgid "Reading the workspace"
@@ -14891,7 +15895,6 @@ msgid "records"
 msgstr "records"
 
 #: src/apps/app-data-model.tsx
-#: src/brain/sources-page.tsx
 msgctxt "a table's records"
 msgid "Records"
 msgstr "Records"
@@ -14924,6 +15927,11 @@ msgstr "Records in {table} zonder {field} of met null erin hebben een waarde nod
 msgid "Recurring work"
 msgstr "Terugkerend werk"
 
+#: src/frame/artifact-viewer/sheet-ribbon.tsx
+msgctxt "a cell's fill"
+msgid "Red"
+msgstr "Rood"
+
 #: src/brain/gap-actions.tsx
 msgid "Redact it"
 msgstr "Weglakken"
@@ -14939,6 +15947,11 @@ msgstr "Dit antwoord weglakken?"
 #: src/connections/redirect-address.tsx
 msgid "Redirect URL"
 msgstr "Redirect-URL"
+
+#: src/frame/artifact-viewer/sheet-ribbon.tsx
+#: src/frame/document-editor/ribbon.tsx
+msgid "Redo"
+msgstr "Opnieuw"
 
 #: src/frame/ui-words.tsx
 msgid "Redone"
@@ -15004,6 +16017,7 @@ msgstr "Vandaag herinnerd"
 #: src/apps/app-webhooks.tsx
 #: src/apps/data-model-changes.tsx
 #: src/apps/field-editor.tsx
+#: src/brain/skill-artifact.tsx
 #: src/drafts/share-access.tsx
 #: src/interview/transcript-looks.tsx
 #: src/interview/transcript.tsx
@@ -15038,6 +16052,7 @@ msgid "Remove {model} from favourites"
 msgstr "{model} uit favorieten verwijderen"
 
 #: src/activity/audit-event.tsx
+#: src/brain/upload-files-dialog.tsx
 #: src/chat/chat-files.tsx
 #: src/frame/ui-words.tsx
 #: src/onboarding/document-shelf.tsx
@@ -15247,6 +16262,14 @@ msgctxt "a saved key"
 msgid "Replace"
 msgstr "Vervangen"
 
+#: src/brain/sources-page.tsx
+msgid "Replace file"
+msgstr "Bestand vervangen"
+
+#: src/brain/sources-page.tsx
+msgid "Replace file…"
+msgstr "Bestand vervangen…"
+
 #: src/onboarding/ai-choice.tsx
 #: src/settings/ai-providers.tsx
 msgid "Replace key"
@@ -15454,17 +16477,26 @@ msgstr "Resultaten"
 msgid "Resume"
 msgstr "Hervatten"
 
-#: src/brain/skills-page.tsx
+#: src/brain/skill-artifact.tsx
 msgid "Retire"
 msgstr "Buiten gebruik stellen"
 
-#: src/brain/skills-page.tsx
-msgid "Retire {name} for {team}?"
-msgstr "{name} voor {team} buiten gebruik stellen?"
+#: src/brain/skill-artifact.tsx
+msgid "Retire {title} for {team}?"
+msgstr "{title} uit gebruik nemen voor {team}?"
 
+#: src/brain/skill-artifact.tsx
+msgid "Retire {title}?"
+msgstr "{title} uit gebruik nemen?"
+
+#: src/brain/skill-artifact.tsx
+msgid "Retire skill"
+msgstr "Skill buiten gebruik stellen"
+
+#: src/brain/skill-artifact.tsx
 #: src/brain/skills-page.tsx
-msgid "Retire {name}?"
-msgstr "{name} buiten gebruik stellen?"
+msgid "Retiring"
+msgstr "Wordt uit gebruik genomen"
 
 #: src/chat/answer-steps.tsx
 msgid "Retried"
@@ -15566,6 +16598,10 @@ msgstr "{title} herformuleren"
 #: src/brain/goals-editor.tsx
 msgid "Reword the goal"
 msgstr "Doel herformuleren"
+
+#: src/frame/document-editor/document-editor.tsx
+msgid "Rewritten by Grasp"
+msgstr "Herschreven door Grasp"
 
 #: src/frame/ui-words.tsx
 msgid "Right arrow for more"
@@ -15688,11 +16724,6 @@ msgstr "Geschiedenis"
 #: src/workflows/start-run.tsx
 msgid "Run isn't available: {unread}"
 msgstr "Uitvoeren is niet beschikbaar: {unread}"
-
-#: src/brain/sources-page.tsx
-msgctxt "a source of the Brain"
-msgid "Run log"
-msgstr "Runlog"
 
 #: src/brain/brain.ts
 msgid "Run logs"
@@ -15905,7 +16936,8 @@ msgstr "Zand"
 #: src/apps/field-editor.tsx
 #: src/brain/goals-editor.tsx
 #: src/brain/interview-links.tsx
-#: src/brain/skills-page.tsx
+#: src/brain/skill-artifact.tsx
+#: src/brain/source-artifact.tsx
 #: src/frame/ui-words.tsx
 #: src/onboarding/company-step.tsx
 #: src/settings/billing-card.tsx
@@ -15919,6 +16951,10 @@ msgstr "Opslaan"
 msgid "Save {name} as a blueprint"
 msgstr "{name} opslaan als blueprint"
 
+#: src/brain/source-viewer.tsx
+msgid "Save a new version without some of this workbook?"
+msgstr "Een nieuwe versie opslaan zonder een deel van deze werkmap?"
+
 #: src/apps/access-view.tsx
 msgid "Save access"
 msgstr "Toegang opslaan"
@@ -15930,6 +16966,10 @@ msgstr "Opslaan als blueprint"
 #: src/inbox/report-row.tsx
 msgid "Save as PDF"
 msgstr "Opslaan als pdf"
+
+#: src/frame/artifact-viewer/export-menu.tsx
+msgid "Save as PDF…"
+msgstr "Opslaan als pdf…"
 
 #: src/settings/team-members-dialog.tsx
 msgid "Save changes"
@@ -15943,6 +16983,10 @@ msgstr "Eerst opslaan"
 msgid "Save link"
 msgstr "Link opslaan"
 
+#: src/brain/source-viewer.tsx
+msgid "Save new version"
+msgstr "Nieuwe versie opslaan"
+
 #: src/brain/memories-page.tsx
 msgid "Save the correction"
 msgstr "Correctie opslaan"
@@ -15952,6 +16996,7 @@ msgid "Save the places"
 msgstr "Plekken opslaan"
 
 #: src/apps/blueprints.tsx
+#: src/brain/source-artifact.tsx
 #: src/frame/ui-words.tsx
 #: src/settings/ai-providers.tsx
 msgid "Saved"
@@ -15962,6 +17007,10 @@ msgctxt "a setting saved"
 msgid "Saved"
 msgstr "Opgeslagen"
 
+#: src/brain/skill-artifact.tsx
+msgid "Saved as {finalName}"
+msgstr "Opgeslagen als {finalName}"
+
 #: src/apps/app-data-model.tsx
 #: src/apps/field-editor.tsx
 msgid "Saved as {named}"
@@ -15970,6 +17019,10 @@ msgstr "Opgeslagen als {named}"
 #: src/apps/blueprints.tsx
 msgid "Saved as a blueprint"
 msgstr "Opgeslagen als blueprint"
+
+#: src/brain/sources-page.tsx
+msgid "Saved as a new version"
+msgstr "Opgeslagen als nieuwe versie"
 
 #: src/activity/audit-words.ts
 msgid "Saved instructions"
@@ -16009,6 +17062,10 @@ msgstr "Opslaan"
 #: src/chat/thread.tsx
 msgid "Saving to memory"
 msgstr "Opslaan in het geheugen"
+
+#: src/brain/source-artifact.tsx
+msgid "Saving…"
+msgstr "Opslaan…"
 
 #: src/agents/agent-overview.tsx
 msgid "Say in plain words what it should do, as to a new colleague."
@@ -16059,6 +17116,10 @@ msgstr "Plan de interviews"
 #: src/workflows/trigger-description.ts
 msgid "Schedule trigger"
 msgstr "Schematrigger"
+
+#: src/brain/skill-artifact.tsx
+msgid "Scope"
+msgstr "Zichtbaar voor"
 
 #: src/apps/apps-overview.tsx
 #: src/brain/sources-page.tsx
@@ -16152,6 +17213,10 @@ msgstr "Mensen, teams en rollen zoeken"
 msgid "Search providers"
 msgstr "Aanbieders zoeken"
 
+#: src/brain/skills-page.tsx
+msgid "Search skills"
+msgstr "Skills zoeken"
+
 #: src/apps/apps-overview.tsx
 msgid "Search the Apps"
 msgstr "Zoek in de apps"
@@ -16195,10 +17260,6 @@ msgstr "Zoeken…"
 #: src/activity/audit-words.ts
 msgid "Searched knowledge"
 msgstr "In kennis gezocht"
-
-#: src/brain/sources-page.tsx
-msgid "Searched live, nothing kept."
-msgstr "Live doorzocht, niets bewaard."
 
 #: src/chat/thread.tsx
 msgid "Searched the App's files for {text}"
@@ -16256,6 +17317,10 @@ msgstr "Zoeken in je chats is nu niet beschikbaar. Je chats zijn er allemaal nog
 #: src/settings/event-sources.tsx
 msgid "Secret revoked"
 msgstr "Geheim ingetrokken"
+
+#: src/frame/document-editor/document-editor.tsx
+msgid "Section title"
+msgstr "Sectietitel"
 
 #: src/settings/sections.ts
 msgid "Security"
@@ -16328,6 +17393,10 @@ msgstr "Selecteer {name}"
 #: src/brain/interview-teams.tsx
 msgid "Select every team a reminder can go to"
 msgstr "Selecteer elk team waar een herinnering naartoe kan"
+
+#: src/frame/document-editor/block-handle.tsx
+msgid "Select the block, or drag it to move it"
+msgstr "Selecteer het blok, of sleep het om het te verplaatsen"
 
 #: src/brain/interview-links.tsx
 #: src/chat/draft-card.tsx
@@ -16558,7 +17627,9 @@ msgid "Shape"
 msgstr "Vorm"
 
 #: src/brain/memories-page.tsx
+#: src/brain/skill-artifact.tsx
 #: src/drafts/share-with-team.tsx
+#: src/frame/artifact-viewer/share-popover.tsx
 msgid "Share"
 msgstr "Delen"
 
@@ -16591,19 +17662,19 @@ msgstr "Verslag delen"
 msgid "Share this memory?"
 msgstr "Deze herinnering delen?"
 
-#: src/brain/skills-page.tsx
+#: src/brain/skill-artifact.tsx
 msgid "Share this version instead"
 msgstr "Deel in plaats daarvan deze versie"
 
-#: src/brain/skills-page.tsx
-msgid "Share with a team"
-msgstr "Met een team delen"
+#: src/brain/skill-artifact.tsx
+msgid "Share with {named}"
+msgstr "Delen met {named}"
 
 #: src/brain/memories-page.tsx
 msgid "Share with others: {statement}"
 msgstr "Delen met anderen: {statement}"
 
-#: src/brain/skills-page.tsx
+#: src/brain/skill-artifact.tsx
 msgid "Share with the company"
 msgstr "Met het bedrijf delen"
 
@@ -16614,6 +17685,11 @@ msgstr "Delen met je team"
 #: src/brain/memories-page.tsx
 msgid "Share…"
 msgstr "Delen…"
+
+#: src/brain/sources-page.tsx
+msgctxt "a source others may read too"
+msgid "Shared"
+msgstr "Gedeeld"
 
 #: src/brain/memories-page.tsx
 msgid "Shared {when}"
@@ -16626,6 +17702,15 @@ msgstr "Een document voor de onboarding gedeeld"
 #: src/apps/apps-overview.tsx
 msgid "Shared apps"
 msgstr "Gedeelde apps"
+
+#: src/brain/sources-page.tsx
+msgctxt "a synced file whose readers follow where it lives"
+msgid "Shared as in its system"
+msgstr "Gedeeld zoals in het eigen systeem"
+
+#: src/brain/sources-page.tsx
+msgid "Shared connections"
+msgstr "Gedeelde koppelingen"
 
 #: src/settings/stephen-settings.tsx
 msgid "Shared mailboxes, colleagues' calendars and the company's files."
@@ -16659,9 +17744,9 @@ msgstr "Gedeeld met team {team}."
 msgid "Shared. It shows under the same name for those you shared it with."
 msgstr "Gedeeld. Wie het mag lezen, ziet het onder dezelfde naam."
 
-#: src/brain/skills-page.tsx
-msgid "Shares waiting for you"
-msgstr "Deelverzoeken die op jou wachten"
+#: src/brain/skill-artifact.tsx
+msgid "Shares"
+msgstr "Deelverzoeken"
 
 #: src/agents/agent-share.tsx
 msgid "Sharing"
@@ -16677,10 +17762,19 @@ msgctxt "an app's settings section"
 msgid "Sharing"
 msgstr "Delen"
 
+#: src/brain/sources-page.tsx
+msgctxt "a new workbook's first sheet"
+msgid "Sheet1"
+msgstr "Blad1"
+
 #: src/connections/app/words.ts
 msgctxt "Google's spreadsheets, a group of tools"
 msgid "Sheets"
 msgstr "Spreadsheets"
+
+#: src/frame/document-editor/ai-command.tsx
+msgid "Shorter"
+msgstr "Korter"
 
 #: src/agents/new-agent.tsx
 msgid "Should it work on its own?"
@@ -16807,6 +17901,10 @@ msgstr "Zijbalk tonen of verbergen"
 msgid "Show password"
 msgstr "Wachtwoord tonen"
 
+#: src/frame/document-editor/document-editor.tsx
+msgid "Show section"
+msgstr "Sectie tonen"
+
 #: src/frame/ui-words.tsx
 msgid "Show the choices"
 msgstr "Toon de keuzes"
@@ -16827,13 +17925,13 @@ msgstr "Voorbeeld tonen"
 msgid "Show the time zones"
 msgstr "Tijdzones tonen"
 
-#: src/brain/sources-page.tsx
-msgid "Show the whole text"
-msgstr "De hele tekst tonen"
-
 #: src/inbox/report-viewer.tsx
 msgid "Show these shortcuts"
 msgstr "Deze sneltoetsen tonen"
+
+#: src/frame/artifact-viewer/viewers/image-viewer.tsx
+msgid "Show transparency"
+msgstr "Transparantie tonen"
 
 #: src/settings/event-source-activity.tsx
 msgid "Show what {name} received"
@@ -17044,10 +18142,27 @@ msgstr "Omvang gewijzigd naar {people}"
 msgid "Size changed to unknown"
 msgstr "Omvang gewijzigd naar onbekend"
 
+#: src/brain/skill-artifact.tsx
+msgid "Skill"
+msgstr "Skill"
+
 #: src/inbox/inbox-kind.tsx
 msgctxt "inbox item kind: a skill someone asked to share with the company"
 msgid "Skill"
 msgstr "Skill"
+
+#: src/brain/skill-card/skill-card.tsx
+msgctxt "a skill's miniature sheet"
+msgid "Skill · v{inUse}"
+msgstr "Skill · v{inUse}"
+
+#: src/brain/skill-artifact.tsx
+msgid "Skill name"
+msgstr "Naam van de skill"
+
+#: src/brain/skills-page.tsx
+msgid "Skills"
+msgstr "Skills"
 
 #: src/brain/brain-section.tsx
 #: src/brain/skills-page.tsx
@@ -17098,6 +18213,27 @@ msgstr "Overgeslagen: een ander pad van de workflow was eerder klaar."
 msgctxt "what a carousel's slide is"
 msgid "slide"
 msgstr "dia"
+
+#: src/frame/artifact-viewer/viewers/pptx-viewer.tsx
+msgid "Slide {number}"
+msgstr "Dia {number}"
+
+#: src/frame/artifact-viewer/viewers/pptx-viewer.tsx
+msgid "Slide {number} / {count}"
+msgstr "Dia {number} / {count}"
+
+#: src/frame/artifact-viewer/viewers/pptx-viewer.tsx
+msgid "Slide {number} of {count}"
+msgstr "Dia {number} van {count}"
+
+#: src/frame/artifact-viewer/renderers.tsx
+msgid "Slide {number} of {total}"
+msgstr "Dia {number} van {total}"
+
+#: src/frame/artifact-viewer/renderers.tsx
+#: src/frame/artifact-viewer/viewers/pptx-viewer.tsx
+msgid "Slides"
+msgstr "Dia’s"
 
 #: src/settings/composer-settings.tsx
 msgctxt "the chat box's edge"
@@ -17331,6 +18467,11 @@ msgstr "Sorteert nieuwe mail en schrijft antwoorden voor op wat dringend is."
 msgid "Source"
 msgstr "Bron"
 
+#: src/brain/source-artifact.tsx
+msgctxt "a view of a file"
+msgid "Source"
+msgstr "Bron"
+
 #: src/frame/ui-words.tsx
 msgctxt "where a citation comes from"
 msgid "Source"
@@ -17369,6 +18510,10 @@ msgstr "Bronnen hebben geen status"
 msgid "Sources you may read"
 msgstr "Bronnen die je mag lezen"
 
+#: src/frame/document-editor/ai-command.tsx
+msgid "Spanish"
+msgstr "Spaans"
+
 #: src/frame/ui-words.tsx
 msgctxt "the other voice's turn"
 msgid "Speaking"
@@ -17378,6 +18523,10 @@ msgstr "Spreekt"
 msgctxt "how fast a sound plays"
 msgid "Speed"
 msgstr "Snelheid"
+
+#: src/frame/document-editor/ai-checker.tsx
+msgid "Spelling & grammar"
+msgstr "Spelling en grammatica"
 
 #: src/settings/ai-spend.tsx
 msgid "Spend"
@@ -17406,6 +18555,15 @@ msgstr "Ziet stilgevallen leads en schrijft een opvolgbericht voor."
 #: src/agents/agent-templates.ts
 msgid "Spots leads that went quiet and drafts a follow-up."
 msgstr "Ziet leads die stil zijn gevallen en schrijft een opvolgbericht voor."
+
+#: src/brain/source-artifact.tsx
+msgctxt "a file's kind"
+msgid "Spreadsheet"
+msgstr "Spreadsheet"
+
+#: src/brain/sources-page.tsx
+msgid "Spreadsheet created"
+msgstr "Spreadsheet gemaakt"
 
 #: src/frame/ui-words.tsx
 msgid "Stack frames"
@@ -17566,6 +18724,7 @@ msgstr "Uitspraken"
 #: src/apps/app-settings.tsx
 #: src/brain/interview-links.tsx
 #: src/brain/interview-teams.tsx
+#: src/brain/skill-artifact.tsx
 #: src/routes/_shell.workflows.runs.tsx
 #: src/workflows/resource-runs.tsx
 msgid "Status"
@@ -17786,6 +18945,12 @@ msgstr "Stopt met"
 msgid "Stored encrypted. Only the last four characters remain visible."
 msgstr "Versleuteld opgeslagen. Alleen de laatste vier tekens blijven zichtbaar."
 
+#: src/frame/artifact-viewer/sheet-ribbon.tsx
+#: src/frame/document-editor/ribbon.tsx
+#: src/frame/document-editor/toolbar.tsx
+msgid "Strikethrough"
+msgstr "Doorgehaald"
+
 #: src/chat/draft-card.tsx
 msgctxt "an email's field"
 msgid "Subject"
@@ -17814,6 +18979,10 @@ msgstr "Suggesties"
 #: src/agents/agent-templates.ts
 msgid "Summarise documents"
 msgstr "Documenten samenvatten"
+
+#: src/frame/document-editor/ai-command.tsx
+msgid "Summarize above"
+msgstr "Bovenstaande samenvatten"
 
 #: src/interview/summary.tsx
 msgid "Summary"
@@ -17899,19 +19068,31 @@ msgstr "Wissel naar licht"
 msgid "Switch to your own keys"
 msgstr "Overstappen op je eigen sleutels"
 
+#: src/brain/sources-page.tsx
+msgid "Synced {synced}"
+msgstr "Gesynchroniseerd op {synced}"
+
 #: src/frame/person-menu.tsx
 #: src/frame/ui-words.tsx
 msgid "System"
 msgstr "Systeem"
+
+#: src/frame/document-editor/slash-menu.tsx
+msgid "Table"
+msgstr "Tabel"
 
 #: src/frame/ui-words.tsx
 msgctxt "a table in a text"
 msgid "Table"
 msgstr "Tabel"
 
+#: src/brain/source-artifact.tsx
+msgctxt "a view of a file"
+msgid "Table"
+msgstr "Tabel"
+
 #: src/apps/app-data-model.tsx
 #: src/apps/app-data.tsx
-#: src/brain/sources-page.tsx
 msgid "Tables"
 msgstr "Tabellen"
 
@@ -18000,6 +19181,8 @@ msgstr "taken"
 #: src/brain/brain.ts
 #: src/brain/interview-links.tsx
 #: src/brain/interview-teams.tsx
+#: src/brain/sources-page.tsx
+#: src/brain/upload-files-dialog.tsx
 #: src/onboarding/people-add.tsx
 msgid "Team"
 msgstr "Team"
@@ -18010,14 +19193,15 @@ msgid "Team"
 msgstr "Team"
 
 #: src/brain/memories-page.tsx
-#: src/brain/sources-page.tsx
+#: src/brain/source-artifact.tsx
 #: src/connections/connection-audience.tsx
 msgid "Team {name}"
 msgstr "Team {name}"
 
+#: src/brain/skill-artifact.tsx
 #: src/brain/sources-page.tsx
-msgid "Team {team} can read this upload."
-msgstr "Team {team} kan deze upload lezen."
+msgid "Team {team}"
+msgstr "Team {team}"
 
 #: src/brain/sources-page.tsx
 msgid "Team {teamName}"
@@ -18051,6 +19235,10 @@ msgstr "Teamomvang onbekend"
 msgid "Team size unknown."
 msgstr "Teamomvang onbekend."
 
+#: src/brain/sources-page.tsx
+msgid "Team upload"
+msgstr "Teamupload"
+
 #: src/agents/setup/audience-step.tsx
 #: src/brain/brain.ts
 #: src/brain/interview-teams.tsx
@@ -18065,6 +19253,11 @@ msgstr "Teams"
 
 #: src/brain/memories-page.tsx
 msgctxt "a kind of thing the Brain remembers"
+msgid "Teams"
+msgstr "Teams"
+
+#: src/brain/sources-page.tsx
+msgctxt "sources a team of the person's may read"
 msgid "Teams"
 msgstr "Teams"
 
@@ -18172,13 +19365,14 @@ msgctxt "a file's kind"
 msgid "Text"
 msgstr "Tekst"
 
-#: src/apps/field-kinds.tsx
-msgctxt "a kind of field"
+#: src/frame/document-editor/slash-menu.tsx
+#: src/frame/document-editor/toolbar.tsx
+msgctxt "a kind of block"
 msgid "Text"
 msgstr "Tekst"
 
-#: src/brain/sources-page.tsx
-msgctxt "a version of a source's text"
+#: src/apps/field-kinds.tsx
+msgctxt "a kind of field"
 msgid "Text"
 msgstr "Tekst"
 
@@ -18245,6 +19439,10 @@ msgstr "Dat kon niet worden opgeschreven. Zeg het nog een keer, of typ het."
 #: src/onboarding/ai-choice.tsx
 msgid "That didn’t go through. Try again."
 msgstr "Dat is niet gelukt. Probeer het opnieuw."
+
+#: src/frame/artifact-viewer/export-menu.tsx
+msgid "That didn't work. Try again in a moment."
+msgstr "Dat lukte niet. Probeer het zo opnieuw."
 
 #: src/onboarding/step-voice.tsx
 msgid "That didn’t work. You can see what happened at the top."
@@ -18395,9 +19593,13 @@ msgstr "De agent heeft iets opgezocht"
 msgid "The agent's name, job or picture can't be used. Check them and try again."
 msgstr "De naam, taak of afbeelding van de agent kan niet worden gebruikt. Controleer ze en probeer het opnieuw."
 
-#: src/brain/skills-page.tsx
-msgid "The agents of {team}'s members no longer use {name}. Its versions stay as history, and a new approved share of its name with the team brings it back."
-msgstr "De agents van de leden van {team} gebruiken {name} niet meer. De versies blijven als geschiedenis bewaard, en een nieuw goedgekeurd deelverzoek met deze naam voor het team brengt hem terug."
+#: src/brain/skill-artifact.tsx
+msgid "The agents of {team}'s members no longer use {title}. Its versions stay as history, and a new approved share of its name with the team brings it back."
+msgstr "De agents van de leden van {team} gebruiken {title} niet meer. De versies blijven bewaard als geschiedenis, en een nieuw goedgekeurd deelverzoek onder deze naam met het team brengt hem terug."
+
+#: src/brain/skill-artifact.tsx
+msgid "The agents of this team's members use it."
+msgstr "De agents van de leden van dit team gebruiken hem."
 
 #: src/error-words.ts
 msgid "The AI model couldn't take this request. If it keeps happening, contact Grasp support."
@@ -18550,6 +19752,14 @@ msgstr "De keten van het auditlogboek is gebroken"
 msgid "The best part of its passage"
 msgstr "Het beste deel van de passage"
 
+#: src/brain/sources-page.tsx
+msgid "The Brain answers with these for everyone in the company. A file synced from a shared connection is read by whoever may read it where it lives."
+msgstr "Hiermee antwoordt het brein iedereen in het bedrijf. Een bestand dat via een gedeelde koppeling is gesynchroniseerd, lezen alleen zij die het mogen lezen op de plek waar het staat."
+
+#: src/brain/sources-page.tsx
+msgid "The Brain answers with these only for a team’s members. You see the teams you’re in."
+msgstr "Hiermee antwoordt het brein alleen de leden van een team. Je ziet de teams waarin je zit."
+
 #: src/brain/learned-section.tsx
 msgid "The Brain hasn't learned anything from this version."
 msgstr "Het Brain heeft nog niets uit deze versie geleerd."
@@ -18573,10 +19783,6 @@ msgstr "Het Brain bewaart nog niets wat alleen jij mag lezen, dus je export beva
 #: src/brain/sources-page.tsx
 msgid "The Brain keeps what agents read through these connections an admin shared, for the people the admin chose. It is what each system said when it was read, not kept up to date."
 msgstr "Het Brain bewaart wat agents lezen via deze verbindingen die een admin deelde, voor de mensen die de admin koos. Het is wat elk systeem zei toen het werd gelezen, en wordt niet bijgewerkt."
-
-#: src/brain/sources-page.tsx
-msgid "The Brain may keep, for you alone, some of what an agent reads for you through this connection, while it stays connected."
-msgstr "Het brein bewaart mogelijk, alleen voor jou, een deel van wat een agent via deze koppeling voor jou leest, zolang die gekoppeld blijft."
 
 #: src/brain/brain-section.tsx
 msgid "The Brain's pages"
@@ -18678,10 +19884,6 @@ msgstr "De documenten en kennis van het bedrijf."
 #: src/error-words.ts
 msgid "The company's first agent can't be deleted."
 msgstr "De eerste agent van het bedrijf kan niet worden verwijderd."
-
-#: src/brain/skills-page.tsx
-msgid "The company's skills"
-msgstr "Skills van het bedrijf"
 
 #: src/brain/sources-page.tsx
 msgctxt "a source of the Brain"
@@ -18837,6 +20039,10 @@ msgstr "De invoervelden zijn geen JSON."
 #: src/workflows/workflow-triggers.tsx
 msgid "The input isn't JSON."
 msgstr "De invoer is geen JSON."
+
+#: src/brain/skill-artifact.tsx
+msgid "The instructions of a team's skill can't be opened here yet. Its members' agents use them."
+msgstr "De instructies van de skill van een team kun je hier nog niet openen. De agents van de teamleden gebruiken ze."
 
 #: src/error-words.ts
 #: src/interview/words.ts
@@ -19206,6 +20412,14 @@ msgstr "De workflowrun die dit vroeg, is afgelopen, dus deze beslissing is geslo
 #: src/error-words.ts
 msgid "The workflow stopped with an error of its own."
 msgstr "De workflow is gestopt met een eigen fout."
+
+#: src/error-words.ts
+msgid "The writing assistant can't work on this. Choose a shorter passage, or say what to change."
+msgstr "De schrijfassistent kan hier niet mee werken. Kies een korter stuk tekst of zeg wat je wilt veranderen."
+
+#: src/error-words.ts
+msgid "The writing assistant couldn't finish this. Try again in a moment."
+msgstr "De schrijfassistent kon dit niet afmaken. Probeer het zo opnieuw."
 
 #: src/error-words.ts
 msgid "Their data is still being erased. Try again in a minute."
@@ -19999,9 +21213,21 @@ msgstr "Dit is een goed moment om me wat context te geven. Een procesbeschrijvin
 msgid "This is an old Office file. Save it as .docx, .xlsx or PDF and add it again."
 msgstr "Dit is een oud Office-bestand. Sla het op als .docx, .xlsx of pdf en voeg het opnieuw toe."
 
+#: src/brain/sources-page.tsx
+msgid "This is an older version. Open the newest version to edit it."
+msgstr "Dit is een oudere versie. Open de nieuwste versie om die te bewerken."
+
 #: src/chat/thread.tsx
 msgid "This is answered once you decide on the change."
 msgstr "Dit wordt beantwoord zodra je over de wijziging hebt beslist."
+
+#: src/brain/sources-page.tsx
+msgid "This is kept in sync from {system}, so it can't be edited here."
+msgstr "Dit wordt gesynchroniseerd vanuit {system}, dus je kunt het hier niet bewerken."
+
+#: src/brain/sources-page.tsx
+msgid "This is kept in sync from another app, so it can't be edited here."
+msgstr "Dit wordt gesynchroniseerd vanuit een andere app, dus je kunt het hier niet bewerken."
 
 #: src/error-words.ts
 msgid "This is no longer in the Brain."
@@ -20368,6 +21594,10 @@ msgstr "Deze dienst kan nog niet worden gekoppeld: Grasp moet hem nog instellen.
 msgid "This service isn't switched on for Grasp yet, so it couldn't be read. Connecting again won't fix it. Contact Grasp support."
 msgstr "Deze dienst staat nog niet aan voor Grasp, dus er kon niets worden gelezen. Opnieuw koppelen helpt niet. Neem contact op met Grasp-support."
 
+#: src/brain/sources-page.tsx
+msgid "This service isn’t switched on for Grasp yet, so nothing new is read. Contact Grasp support."
+msgstr "Deze dienst staat nog niet aan voor Grasp, dus er wordt niets nieuws gelezen. Neem contact op met Grasp-support."
+
 #: src/error-words.ts
 msgid "This service works in a way Grasp doesn't support yet, so nothing was done. Connecting it again won't help: contact Grasp support."
 msgstr "Deze dienst werkt op een manier die Grasp nog niet ondersteunt, dus er is niets gedaan. Opnieuw koppelen helpt niet: neem contact op met Grasp-support."
@@ -20379,6 +21609,14 @@ msgstr "Deze instelling bestaat niet meer. Laad de pagina opnieuw."
 #: src/error-words.ts
 msgid "This share was withdrawn or replaced. Share it again if you still want to."
 msgstr "Dit delen is ingetrokken of vervangen. Deel het opnieuw als je dat nog wilt."
+
+#: src/brain/skill-artifact.tsx
+msgid "This skill has no instructions yet."
+msgstr "Deze skill heeft nog geen instructies."
+
+#: src/brain/skill-artifact.tsx
+msgid "This skill isn't in your library anymore."
+msgstr "Deze skill staat niet meer in je bibliotheek."
 
 #: src/error-words.ts
 msgid "This skill or version no longer exists."
@@ -20647,6 +21885,11 @@ msgctxt "how search found a memory"
 msgid "Through what you asked about"
 msgstr "Via waar je naar vroeg"
 
+#: src/frame/artifact-viewer/viewers/pdf-viewer.tsx
+#: src/frame/artifact-viewer/viewers/pptx-viewer.tsx
+msgid "Thumbnails"
+msgstr "Miniaturen"
+
 #: src/onboarding/leads-step.tsx
 msgid "Tick at least one person to take part, or skip this for now."
 msgstr "Vink minstens één persoon aan die meedoet, of sla dit voor nu over."
@@ -20712,6 +21955,10 @@ msgstr "Tijdlijn"
 msgctxt "an alert in an answer"
 msgid "Tip"
 msgstr "Tip"
+
+#: src/brain/source-artifact.tsx
+msgid "Title"
+msgstr "Titel"
 
 #: src/apps/app-access-requests.tsx
 msgid "To"
@@ -20905,10 +22152,13 @@ msgstr "De maandafsluiting bijhouden"
 msgid "Transcript"
 msgstr "Transcript"
 
-#: src/brain/sources-page.tsx
-msgctxt "a source of the Brain"
-msgid "Transcript"
-msgstr "Transcript"
+#: src/frame/document-editor/ai-command.tsx
+msgid "Translate"
+msgstr "Vertalen"
+
+#: src/frame/document-editor/ai-command.tsx
+msgid "Translate into"
+msgstr "Vertalen naar"
 
 #: src/agents/agent-look.tsx
 #: src/agents/new-agent.tsx
@@ -20969,6 +22219,7 @@ msgstr "Proberen"
 #: src/connections/sync-places.tsx
 #: src/drafts/draft-history.tsx
 #: src/drafts/share-with-team.tsx
+#: src/frame/document-editor/ai-diff.tsx
 #: src/frame/page-states.tsx
 #: src/frame/part-not-loaded.tsx
 #: src/frame/ui-words.tsx
@@ -20985,6 +22236,10 @@ msgstr "Proberen"
 #: src/workflows/workflow-triggers.tsx
 msgid "Try again"
 msgstr "Opnieuw proberen"
+
+#: src/brain/skill-artifact.tsx
+msgid "Try in chat"
+msgstr "Probeer in chat"
 
 #: src/chat/chat-window.tsx
 msgid "Try the search again"
@@ -21003,6 +22258,10 @@ msgstr "Opnieuw proberen…"
 #: src/agents/agent-templates.ts
 msgid "Turn a full inbox into a short list of what needs a person today."
 msgstr "Maak van een volle inbox een korte lijst van wat vandaag een mens nodig heeft."
+
+#: src/frame/document-editor/bubble-bar.tsx
+msgid "Turn into: {kindName}"
+msgstr "Omzetten naar: {kindName}"
 
 #: src/onboarding/calm-frame.tsx
 msgid "Turn my voice off"
@@ -21095,9 +22354,17 @@ msgctxt "inbox item kind"
 msgid "Unconfirmed change"
 msgstr "Onbevestigde wijziging"
 
+#: src/frame/artifact-viewer/sheet-ribbon.tsx
+#: src/frame/document-editor/ribbon.tsx
+#: src/frame/document-editor/toolbar.tsx
+msgid "Underline"
+msgstr "Onderstrepen"
+
 #: src/agents/agent-wakes.tsx
 #: src/chat/saved-memory.tsx
 #: src/drafts/share-with-team.tsx
+#: src/frame/artifact-viewer/sheet-ribbon.tsx
+#: src/frame/document-editor/ribbon.tsx
 #: src/frame/ui-words.tsx
 #: src/settings/workspace-name.tsx
 msgid "Undo"
@@ -21123,6 +22390,10 @@ msgctxt "take an answer back before it counts"
 msgid "Undo"
 msgstr "Ongedaan maken"
 
+#: src/frame/document-editor/document-editor.tsx
+msgid "Undo rewrite"
+msgstr "Herschrijven ongedaan maken"
+
 #: src/frame/ui-words.tsx
 msgid "Undone"
 msgstr "Ongedaan gemaakt"
@@ -21130,6 +22401,10 @@ msgstr "Ongedaan gemaakt"
 #: src/settings/erasures.tsx
 msgid "Unfinished runs (stopped) and decision confirmations"
 msgstr "Onafgemaakte runs (gestopt) en beslissingsbevestigingen"
+
+#: src/frame/artifact-viewer/sheet-ribbon.tsx
+msgid "Unfreeze"
+msgstr "Blokkering opheffen"
 
 #: src/settings/ai-providers.tsx
 msgid "United States"
@@ -21196,6 +22471,23 @@ msgstr "Vink uit wie niet geïnterviewd moet worden. Markeer per team de teamlei
 msgid "Until a read succeeds, nobody joins, moves or is suspended through the directory."
 msgstr "Tot een uitlezing lukt, komt er via de directory niemand bij, verhuist niemand en wordt niemand geschorst."
 
+#: src/brain/source-artifact.tsx
+#: src/brain/sources-page.tsx
+msgid "Untitled document"
+msgstr "Naamloos document"
+
+#: src/frame/document-editor/floating-outline.tsx
+msgid "Untitled heading"
+msgstr "Kop zonder titel"
+
+#: src/brain/skill-artifact.tsx
+msgid "Untitled skill"
+msgstr "Naamloze skill"
+
+#: src/brain/sources-page.tsx
+msgid "Untitled spreadsheet"
+msgstr "Naamloze spreadsheet"
+
 #: src/interview/guide.tsx
 msgid "Up here you’ll see a few buttons. With this one, you can switch languages anytime, even right in the middle of our conversation. Whatever’s easiest for you to speak in."
 msgstr "Hierboven zie je een paar knoppen. Met deze kun je van taal wisselen, ook gewoon midden in het gesprek. Net wat voor jou het makkelijkst praat."
@@ -21221,7 +22513,7 @@ msgstr "Updates"
 msgid "Updating the App's existing data failed, so nothing was published. Ask Grasp in the chat to fix it, then publish again."
 msgstr "Het bijwerken van de bestaande gegevens van de app is mislukt, dus er is niets gepubliceerd. Vraag Grasp in de chat om het te verbeteren en publiceer dan opnieuw."
 
-#: src/brain/sources-page.tsx
+#: src/brain/upload-files-dialog.tsx
 msgid "Upload"
 msgstr "Uploaden"
 
@@ -21231,16 +22523,24 @@ msgid "Upload"
 msgstr "Upload"
 
 #: src/brain/sources-page.tsx
-msgid "Upload a file"
-msgstr "Bestand uploaden"
+msgid "Upload a file for a team you’re in, and the Brain answers with it for its members."
+msgstr "Upload een bestand voor een team waarin je zit, en het brein antwoordt er de leden mee."
+
+#: src/brain/sources-page.tsx
+msgid "Upload a file for everyone, or ask an admin to share a connection with the company."
+msgstr "Upload een bestand voor iedereen, of vraag een beheerder een koppeling met het bedrijf te delen."
+
+#: src/brain/sources-page.tsx
+msgid "Upload a file just for you, or connect an account of your own."
+msgstr "Upload een bestand alleen voor jezelf, of koppel een eigen account."
+
+#: src/brain/sources-page.tsx
+msgid "Upload a file or connect a system, and what the Brain learns from it shows here."
+msgstr "Upload een bestand of koppel een systeem, en wat het brein ervan leert, verschijnt hier."
 
 #: src/onboarding/documents-step.tsx
 msgid "Upload documents about how you work"
 msgstr "Upload documenten over hoe jullie werken"
-
-#: src/brain/sources-page.tsx
-msgid "Upload new version"
-msgstr "Nieuwe versie uploaden"
 
 #: src/onboarding/company-step.tsx
 msgid "Upload your staff list"
@@ -21251,8 +22551,8 @@ msgid "Uploaded a file into the Brain"
 msgstr "Heeft een bestand naar het Brain geüpload"
 
 #: src/brain/sources-page.tsx
-msgid "Uploaded by {uploaderName}, {uploaded}"
-msgstr "Geüpload door {uploaderName}, {uploaded}"
+msgid "Uploaded by {uploaderName} · {uploaded}"
+msgstr "Geüpload door {uploaderName} · {uploaded}"
 
 #: src/activity/audit-words.ts
 msgid "Uploaded to knowledge"
@@ -21267,13 +22567,10 @@ msgid "Uploading, {percent}%"
 msgstr "Uploaden, {percent}%"
 
 #: src/brain/sources-page.tsx
+#: src/brain/upload-files-dialog.tsx
 #: src/onboarding/document-shelf.tsx
 msgid "Uploading…"
 msgstr "Wordt geüpload…"
-
-#: src/brain/sources-page.tsx
-msgid "Uploads shared with a team or everyone, which only an admin can erase."
-msgstr "Uploads die met een team of iedereen gedeeld zijn en die alleen een beheerder kan wissen."
 
 #: src/chat/connection-requests.tsx
 msgid "Use {name} in this chat"
@@ -21299,6 +22596,10 @@ msgstr "Apps gebruiken"
 msgid "Use capital letters, digits and underscores, starting with a letter, and not a name the platform uses itself."
 msgstr "Gebruik hoofdletters, cijfers en underscores, beginnend met een letter, en geen naam die het platform zelf gebruikt."
 
+#: src/brain/skill-artifact.tsx
+msgid "Use letters and digits in the name."
+msgstr "Gebruik letters en cijfers in de naam."
+
 #: src/onboarding/ai-choice.tsx
 msgid "Use our built-in system"
 msgstr "Ons eigen systeem gebruiken"
@@ -21306,6 +22607,10 @@ msgstr "Ons eigen systeem gebruiken"
 #: src/onboarding/setup-steps.tsx
 msgid "Use our built-in system, or your own API key."
 msgstr "Gebruik ons eigen systeem, of je eigen API-sleutel."
+
+#: src/brain/skills-page.tsx
+msgid "Use the {title} skill: "
+msgstr "Gebruik de skill {title}: "
 
 #: src/workflows/resource-params.tsx
 msgid "Use the default"
@@ -21374,6 +22679,10 @@ msgctxt "what the Brain remembers about something"
 msgid "Uses"
 msgstr "Gebruikt"
 
+#: src/brain/skill-artifact.tsx
+msgid "Uses {tools}"
+msgstr "Gebruikt {tools}"
+
 #: src/settings/roles.ts
 msgid "Uses the Apps and workflows shared with them, and chats with Grasp."
 msgstr "Gebruikt de Apps en workflows die met hen gedeeld zijn, en chat met Grasp."
@@ -21383,8 +22692,18 @@ msgstr "Gebruikt de Apps en workflows die met hen gedeeld zijn, en chat met Gras
 msgid "UTC"
 msgstr "UTC"
 
+#: src/brain/source-artifact.tsx
+msgctxt "a source's version, short"
+msgid "v{shown}"
+msgstr "v{shown}"
+
 #: src/workflows/resource-runs.tsx
 #: src/workflows/version-source.tsx
+msgid "v{version}"
+msgstr "v{version}"
+
+#: src/brain/skill-artifact.tsx
+msgctxt "a skill's version, short"
 msgid "v{version}"
 msgstr "v{version}"
 
@@ -21442,6 +22761,7 @@ msgstr "Geverifieerd"
 msgid "Verified through {entries}"
 msgstr "Geverifieerd tot en met {entries}"
 
+#: src/brain/source-artifact.tsx
 #: src/inbox/items.ts
 #: src/workflows/resource-runs.tsx
 #: src/workflows/version-source.tsx
@@ -21453,7 +22773,7 @@ msgid "version {version}"
 msgstr "versie {version}"
 
 #: src/brain/brain.ts
-#: src/brain/skills-page.tsx
+#: src/brain/skill-artifact.tsx
 #: src/brain/sources-page.tsx
 #: src/drafts/share-with-team.tsx
 msgid "Version {version}"
@@ -21471,19 +22791,23 @@ msgstr "Versie {version} van {name} is live, maar niets start haar totdat een ad
 msgid "Version {version} ran this. Only builders see this."
 msgstr "Versie {version} voerde dit uit. Alleen bouwers zien dit."
 
-#: src/brain/sources-page.tsx
-msgid "Version {version}, added {added}"
-msgstr "Versie {version}, toegevoegd op {added}"
+#: src/brain/source-artifact.tsx
+msgid "Version {version}, {added}"
+msgstr "Versie {version}, {added}"
+
+#: src/brain/skill-artifact.tsx
+msgid "Version {version}, in use"
+msgstr "Versie {version}, in gebruik"
 
 #: src/workflows/files-and-apps.tsx
 msgid "Version {version}, which runs now"
 msgstr "Versie {version}, die nu draait"
 
-#: src/brain/skills-page.tsx
+#: src/brain/skill-artifact.tsx
 msgid "Version {version}; a new version is on its way"
 msgstr "Versie {version}; er is een nieuwe versie onderweg"
 
-#: src/brain/skills-page.tsx
+#: src/brain/skill-artifact.tsx
 msgid "Version {version}; being taken out of use"
 msgstr "Versie {version}; wordt buiten gebruik gesteld"
 
@@ -21491,7 +22815,6 @@ msgstr "Versie {version}; wordt buiten gebruik gesteld"
 msgid "Version to review: {version}"
 msgstr "Te beoordelen versie: {version}"
 
-#: src/brain/sources-page.tsx
 #: src/drafts/draft-history.tsx
 msgid "Versions"
 msgstr "Versies"
@@ -21500,6 +22823,10 @@ msgstr "Versies"
 #: src/settings/time-zone-field.tsx
 msgid "Vienna"
 msgstr "Wenen"
+
+#: src/frame/artifact-viewer/artifact-workspace.tsx
+msgid "View"
+msgstr "Weergave"
 
 #: src/frame/ui-words.tsx
 msgctxt "a table's view settings"
@@ -21530,6 +22857,14 @@ msgstr "Bekijken op de kaart"
 #: src/connections/permissions/permission-choice.tsx
 msgid "View only"
 msgstr "Alleen bekijken"
+
+#: src/brain/source-artifact.tsx
+msgid "View raw text"
+msgstr "Ruwe tekst bekijken"
+
+#: src/brain/sources-page.tsx
+msgid "View versions"
+msgstr "Versies bekijken"
 
 #: src/activity/audit-words.ts
 msgid "Viewed something as Grasp staff"
@@ -21662,11 +22997,15 @@ msgid "Waiting for a person"
 msgstr "Wacht op een persoon"
 
 #: src/apps/app-webhooks.tsx
-#: src/brain/skills-page.tsx
+#: src/brain/skill-artifact.tsx
 #: src/connections/app-of.tsx
 #: src/workflows/workflow-triggers.tsx
 msgid "Waiting for an admin"
 msgstr "Wacht op een beheerder"
+
+#: src/brain/skill-artifact.tsx
+msgid "Waiting for an admin of {named}"
+msgstr "Wacht op een beheerder van {named}"
 
 #: src/workflows/trigger-block.ts
 msgid "Waiting for an admin to allow its connection trigger"
@@ -21684,9 +23023,17 @@ msgstr "Wacht tot een beheerder het schema toestaat"
 msgid "Waiting for an admin to allow its webhook"
 msgstr "Wacht tot een beheerder de webhook toestaat"
 
+#: src/brain/skill-artifact.tsx
+msgid "Waiting for an admin to approve it"
+msgstr "Wacht tot een beheerder hem goedkeurt"
+
 #: src/workflows/files-and-apps.tsx
 msgid "Waiting for an admin's approval"
 msgstr "Wacht op goedkeuring van een beheerder"
+
+#: src/brain/sources-page.tsx
+msgid "Waiting for its first read."
+msgstr "Wacht op de eerste keer lezen."
 
 #: src/brain/work-knowledge.tsx
 msgid "Waiting for more voices"
@@ -21874,11 +23221,6 @@ msgstr "We zijn er bijna. Voordat ik iemand benader, helpt het als ze eerst van 
 #: src/onboarding/team-step.tsx
 msgid "We’re nearly there. Before I reach out to anyone, it helps if they hear about me from you first. People open up a lot more when they know why I’m asking. So send them this message yourself, and then pick the day I can start."
 msgstr "We zijn er bijna. Voordat ik iemand benader, helpt het als ze eerst van jou over mij horen. Mensen vertellen veel meer als ze weten waarom ik het vraag. Stuur ze dit bericht dus zelf, en kies daarna de dag waarop ik kan beginnen."
-
-#: src/brain/sources-page.tsx
-msgctxt "a kind of source of the Brain"
-msgid "Web pages"
-msgstr "Webpagina's"
 
 #: src/workflows/trigger-description.ts
 msgid "Webhook trigger"
@@ -22243,6 +23585,10 @@ msgstr "Wat het Brain uit deze versie leerde"
 msgid "What the Brain learns from sources and from what you tell it shows here."
 msgstr "Wat het Brain leert uit bronnen en uit wat jij het vertelt, staat hier."
 
+#: src/brain/source-artifact.tsx
+msgid "What the Brain read"
+msgstr "Wat het Brain las"
+
 #: src/brain/memories-page.tsx
 #: src/brain/sources-page.tsx
 msgid "What the Brain remembers"
@@ -22387,10 +23733,6 @@ msgstr "Wat had het beter gemaakt?"
 msgid "What you approved is saved. The 7 days to add something or delete it have passed."
 msgstr "Wat je hebt goedgekeurd is opgeslagen. De 7 dagen om iets toe te voegen of het te verwijderen zijn voorbij."
 
-#: src/brain/skills-page.tsx
-msgid "What you asked to share"
-msgstr "Wat je wilde delen"
-
 #: src/agents/setup/schedule-step.tsx
 msgid "What you get each time"
 msgstr "Wat je elke keer krijgt"
@@ -22442,10 +23784,6 @@ msgstr "Wanneer {where, select, named {{account}} asker {het eigen account van {
 msgid "When an admin allows it"
 msgstr "Zodra een beheerder het toestaat"
 
-#: src/brain/sources-page.tsx
-msgid "When an agent reads for you through an account you connected yourself, the Brain keeps what it read for you alone, while that account stays connected: one Gmail message or attachment, one OneNote page, or the answer of a read in another app, the company’s records included. Everything else agents search live when you ask, and the Brain keeps nothing of it."
-msgstr "Als een agent voor jou leest via een account dat je zelf hebt gekoppeld, bewaart het brein wat die las alleen voor jou, zolang dat account gekoppeld blijft: één Gmail-bericht of -bijlage, één OneNote-pagina, of het antwoord van een leesactie in een andere app, de gegevens van het bedrijf inbegrepen. Al het andere doorzoeken agents live als je het vraagt, en het brein bewaart er niets van."
-
 #: src/workflows/canvas/workflow-canvas.tsx
 msgid "When an email arrives"
 msgstr "Als er een e-mail binnenkomt"
@@ -22457,6 +23795,10 @@ msgstr "Wanneer er een e-mail op zijn eigen adres binnenkomt"
 #: src/agents/agent-templates.ts
 msgid "When asked"
 msgstr "Op verzoek"
+
+#: src/brain/skill-artifact.tsx
+msgid "When Grasp uses this"
+msgstr "Wanneer Grasp dit gebruikt"
 
 #: src/workflows/canvas/workflow-canvas.tsx
 #: src/workflows/workflow-flow.tsx
@@ -22503,6 +23845,10 @@ msgstr "Wanneer de interviewlinks verstuurd worden"
 msgid "When the linked record is deleted"
 msgstr "Als het gelinkte record wordt verwijderd"
 
+#: src/brain/skill-artifact.tsx
+msgid "When to use it, in one sentence."
+msgstr "Wanneer je hem gebruikt, in één zin."
+
 #: src/interview/start.tsx
 msgid "When works better for you?"
 msgstr "Wanneer komt het je beter uit?"
@@ -22537,6 +23883,10 @@ msgstr "Waar staat de kennis van je organisatie?"
 msgctxt "the card that follows one item across workflows"
 msgid "Where is it"
 msgstr "Waar is het"
+
+#: src/brain/skill-artifact.tsx
+msgid "Where it comes from"
+msgstr "Waar hij vandaan komt"
 
 #: src/settings/ai-spend.tsx
 msgid "Where it went this month"
@@ -22663,6 +24013,10 @@ msgstr "Wie kan ze wijzigen?"
 msgid "Who can open it"
 msgstr "Wie de app kan openen"
 
+#: src/brain/source-artifact.tsx
+msgid "Who can read it"
+msgstr "Wie het kan lezen"
+
 #: src/apps/app-data-model.tsx
 msgid "Who can see and change its records"
 msgstr "Wie de records kan zien en wijzigen"
@@ -22698,6 +24052,10 @@ msgstr "Wie het doet"
 msgid "Who gets it"
 msgstr "Wie het krijgt"
 
+#: src/frame/artifact-viewer/share-popover.tsx
+msgid "Who has access"
+msgstr "Wie er toegang heeft"
+
 #: src/agents/new-agent.tsx
 msgid "Who may ask it"
 msgstr "Wie het mag vragen"
@@ -22706,7 +24064,7 @@ msgstr "Wie het mag vragen"
 msgid "Who may ask it?"
 msgstr "Wie mag hem iets vragen?"
 
-#: src/brain/sources-page.tsx
+#: src/brain/upload-files-dialog.tsx
 msgctxt "a file uploaded into the Brain"
 msgid "Who may read it"
 msgstr "Wie het mag lezen"
@@ -22748,6 +24106,14 @@ msgstr "Wie hem bereikt in {name}"
 msgid "Who sees which rows"
 msgstr "Wie welke rijen ziet"
 
+#: src/brain/sources-page.tsx
+msgid "Who the Brain answers for"
+msgstr "Voor wie het brein antwoordt"
+
+#: src/brain/sources-page.tsx
+msgid "Who the Brain may answer with each source for."
+msgstr "Wie het brein met elke bron mag antwoorden."
+
 #: src/drafts/sharing.tsx
 msgid "Who to share with couldn't be read. Try again in a moment."
 msgstr "Met wie je kunt delen kon niet worden gelezen. Probeer het zo opnieuw."
@@ -22759,6 +24125,10 @@ msgstr "Wie het gebruikt"
 #: src/apps/draft-changes.tsx
 msgid "whoever added the row"
 msgstr "wie de rij heeft toegevoegd"
+
+#: src/brain/sources-page.tsx
+msgid "Whoever may open it where it lives can read it here too."
+msgstr "Wie hem mag openen waar hij staat, kan hem hier ook lezen."
 
 #: src/connections/sync-places.tsx
 msgid "Whoever you let use {label} will be able to read everything in the places you pick, whatever their permissions in {label}."
@@ -22859,6 +24229,15 @@ msgstr "Een wachtende run gewekt waarvan de wekker niet was aangekomen"
 msgid "Word"
 msgstr "Woord"
 
+#: src/brain/source-artifact.tsx
+msgctxt "a file's kind"
+msgid "Word document"
+msgstr "Word-document"
+
+#: src/frame/artifact-viewer/viewers/docx-viewer.tsx
+msgid "Word file controls"
+msgstr "Bediening van het Word-bestand"
+
 #: src/apps/app-building/app-building.tsx
 msgctxt "who writes an app's words"
 msgid "Words"
@@ -22932,7 +24311,6 @@ msgid "Workflow start"
 msgstr "Workflowstart"
 
 #: src/brain/goals-editor.tsx
-#: src/brain/sources-page.tsx
 #: src/chat/mentions.tsx
 #: src/frame/app-sidebar.tsx
 #: src/inbox/report-view.tsx
@@ -23018,19 +24396,27 @@ msgctxt "settings group"
 msgid "Workspace"
 msgstr "Werkruimte"
 
+#: src/frame/artifact-viewer/sheet-ribbon.tsx
+msgid "Wrap text"
+msgstr "Tekstterugloop"
+
 #: src/connections/app/words.ts
 #: src/connections/permissions/action-list.tsx
 msgctxt "what a tool may do"
 msgid "Write"
 msgstr "Schrijven"
 
-#: src/brain/skills-page.tsx
-msgid "Write a skill"
-msgstr "Skill schrijven"
-
 #: src/agents/agent-templates.ts
 msgid "Write a summary"
 msgstr "Samenvatting schrijven"
+
+#: src/brain/skills-page.tsx
+msgid "Write down how something is done here, and Grasp follows it."
+msgstr "Schrijf op hoe iets hier gaat, en Grasp volgt het."
+
+#: src/frame/document-editor/document-editor.tsx
+msgid "Write here, or type / for headings, lists and more."
+msgstr "Schrijf hier, of typ / voor koppen, lijsten en meer."
 
 #: src/agents/agent-overview.tsx
 msgid "Write instructions"
@@ -23047,6 +24433,14 @@ msgstr "Mail, afspraken en bestanden schrijven"
 #: src/agents/agent-templates.ts
 msgid "Write one sentence on what each message is about."
 msgstr "Schrijf per bericht één zin over waar het over gaat."
+
+#: src/frame/document-editor/ai-checker.tsx
+msgid "Write something first, then check it."
+msgstr "Schrijf eerst iets en controleer het dan."
+
+#: src/brain/skill-artifact.tsx
+msgid "Write the steps. Type / for headings, lists, tables and more."
+msgstr "Schrijf de stappen. Typ / voor koppen, lijsten, tabellen en meer."
 
 #: src/agents/agent-templates.ts
 msgid "Write the weekly report"
@@ -23073,9 +24467,17 @@ msgstr "{file} schrijven"
 msgid "Writing a code step"
 msgstr "Schrijft een codestap"
 
+#: src/frame/document-editor/ai-checker.tsx
+msgid "Writing check"
+msgstr "Tekstcontrole"
+
 #: src/frame/ui-words.tsx
 msgid "Writing it down"
 msgstr "Wordt opgeschreven"
+
+#: src/frame/document-editor/ai-diff.tsx
+msgid "Writing…"
+msgstr "Schrijven…"
 
 #: src/workflows/files-and-apps.tsx
 msgid "Written"
@@ -23093,6 +24495,11 @@ msgstr "Geschreven in een document"
 #: src/chat/thread.tsx
 msgid "Wrote {file}"
 msgstr "{file} geschreven"
+
+#: src/frame/artifact-viewer/sheet-ribbon.tsx
+msgctxt "a cell's fill"
+msgid "Yellow"
+msgstr "Geel"
 
 #: src/apps/field-editor.tsx
 #: src/chat/approval-parts.tsx
@@ -23166,6 +24573,10 @@ msgstr "Je mag deze gegevens niet wijzigen."
 msgid "You aren't allowed to start this workflow, or your access just changed. Reload the page, then try again."
 msgstr "Je mag deze workflow niet starten, of je toegang is net veranderd. Laad de pagina opnieuw en probeer het dan nog eens."
 
+#: src/brain/skills-page.tsx
+msgid "You aren't in a team yet."
+msgstr "Je zit nog niet in een team."
+
 #: src/error-words.ts
 msgid "You aren't one of the people asked to answer this."
 msgstr "Je bent niet een van de mensen die dit moeten beantwoorden."
@@ -23210,6 +24621,10 @@ msgstr "Je kunt deze herinnering niet meer lezen."
 #: src/brain/learned-section.tsx
 msgid "You can no longer read what the Brain learned from this version."
 msgstr "Je kunt niet meer lezen wat het Brain uit deze versie leerde."
+
+#: src/brain/sources-page.tsx
+msgid "You can read this file, but you can't save a new version of it."
+msgstr "Je kunt dit bestand lezen, maar je kunt er geen nieuwe versie van opslaan."
 
 #: src/error-words.ts
 msgid "You can share a skill only with a team you're in."
@@ -23578,6 +24993,10 @@ msgstr "Het AI-account van je bedrijf heeft zijn limiet bereikt. Een beheerder k
 msgid "Your company’s name"
 msgstr "De naam van je bedrijf"
 
+#: src/brain/sources-page.tsx
+msgid "Your company’s settings for this service don’t allow Grasp to read it. Ask whoever manages it at your company to allow Grasp."
+msgstr "De instellingen van je bedrijf voor deze dienst staan niet toe dat Grasp hem leest. Vraag wie hem bij je bedrijf beheert om Grasp toe te staan."
+
 #: src/error-words.ts
 #: src/inbox/items.ts
 msgid "Your company's settings for this service don't allow Grasp to read it. Connecting again won't fix it. Ask whoever manages it at your company to allow Grasp."
@@ -23598,6 +25017,10 @@ msgstr "De inlog van je bedrijf heeft eerst je toestemming nodig. Log opnieuw in
 #: src/interview/route.tsx
 msgid "Your company’s sign-in records it, like every sign-in."
 msgstr "De aanmelding van je bedrijf legt dit vast, zoals elke aanmelding."
+
+#: src/brain/sources-page.tsx
+msgid "Your connections"
+msgstr "Je koppelingen"
 
 #: src/error-words.ts
 msgid "Your conversations are being deleted. If any remain, try again in a moment."
@@ -23720,10 +25143,6 @@ msgstr "Je inrichting is klaar"
 msgid "Your sign-in, which your admin changes"
 msgstr "Je login, die je beheerder wijzigt"
 
-#: src/brain/skills-page.tsx
-msgid "Your skills"
-msgstr "Je skills"
-
 #: src/onboarding/company-step.tsx
 msgid "Your staff list is in"
 msgstr "Je personeelslijst staat erin"
@@ -23748,10 +25167,6 @@ msgstr "Je team gebruikt het"
 #: src/brain/skills-page.tsx
 msgid "Your teams have no skills of their own yet."
 msgstr "Je teams hebben nog geen eigen skills."
-
-#: src/brain/skills-page.tsx
-msgid "Your teams' skills"
-msgstr "Skills van je teams"
 
 #: src/onboarding/send-plan-form.tsx
 msgid "Your time ({zone})"
@@ -23819,6 +25234,7 @@ msgid "Yours"
 msgstr "Van jou"
 
 #: src/brain/atlas-overlays.tsx
+#: src/frame/artifact-viewer/artifact-workspace.tsx
 #: src/workflows/canvas/workflow-canvas.tsx
 msgid "Zoom"
 msgstr "Zoom"
@@ -23828,6 +25244,8 @@ msgid "Zoom {percent}%"
 msgstr "Zoom {percent}%"
 
 #: src/brain/atlas-overlays.tsx
+#: src/frame/artifact-viewer/artifact-workspace.tsx
+#: src/frame/artifact-viewer/viewers/viewer-parts.tsx
 #: src/frame/ui-words.tsx
 #: src/inbox/report-viewer.tsx
 #: src/workflows/canvas/workflow-canvas.tsx
@@ -23835,12 +25253,18 @@ msgid "Zoom in"
 msgstr "Inzoomen"
 
 #: src/brain/atlas-overlays.tsx
+#: src/frame/artifact-viewer/artifact-workspace.tsx
+#: src/frame/artifact-viewer/viewers/viewer-parts.tsx
 #: src/frame/ui-words.tsx
 #: src/inbox/report-viewer.tsx
 #: src/workflows/canvas/workflow-canvas.tsx
 msgid "Zoom out"
 msgstr "Uitzoomen"
 
+#: src/frame/artifact-viewer/artifact-workspace.tsx
+#: src/frame/artifact-viewer/viewers/docx-viewer.tsx
+#: src/frame/artifact-viewer/viewers/image-viewer.tsx
+#: src/frame/artifact-viewer/viewers/pptx-viewer.tsx
 #: src/inbox/report-viewer.tsx
 msgid "Zoom to fit"
 msgstr "Zoomen naar passend"
