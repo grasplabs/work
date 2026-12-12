@@ -110,6 +110,8 @@ export const workflowResourceErrors = defineErrorFamily({
     "This run failed because a step's input is too complex. Ask Grasp in the chat to fix the workflow.",
   "workflow.branch_cancelled":
     "Skipped: another path of the workflow finished first.",
+  "workflow.loop_limit":
+    "This run visited too many items across its loops. Split the work into smaller runs.",
   "workflow.collection_invalid":
     "This run failed because a step got more than 1,000 items, or something that isn't a list. Ask Grasp in the chat to fix the workflow.",
   "workflow.run_unavailable": "This run no longer exists.",

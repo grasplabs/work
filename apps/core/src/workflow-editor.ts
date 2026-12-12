@@ -146,7 +146,7 @@ const readText = async (
 /**
  * `text` as a draft keeps it: its canonical JSON when it parses as JSON,
  * so equal definitions have one text, as a version's stored one does
- * (versions.ts, `workflowDefinitionText`); as written otherwise, problems
+ * (`CheckedWorkflow.text`); as written otherwise, problems
  * and all, for the agent to see and fix.
  */
 const canonicalDraft = (text: string): string => {

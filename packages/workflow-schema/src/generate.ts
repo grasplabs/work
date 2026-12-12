@@ -102,8 +102,8 @@ import type {
 //   a call by is the sealed table.
 // - Code that loops or reaches past the SDK. The only loop statement is a
 //   `forEach`'s `for … of` over its items (`itemsOf`: a list of at most
-//   the platform's 1,000), each item's steps one at a time and every one
-//   counted against the run's step ceiling. The module imports
+//   the platform's 1,000), each item charged against a shared budget
+//   even when no step runs. The module imports
 //   `@grasp-os/sdk/workflow`, its helpers for generated code included,
 //   and nothing else (the compiler
 //   refuses any other import of generated code all the same).
@@ -158,6 +158,7 @@ import type {
 
 /** The SDK the generated module imports. */
 const generatedImport = "@grasp-os/sdk/workflow";
+const loopImport = "loopItems as $loopItems";
 
 /**
  * The generator, as a build names what made it. A build seals the SDK its
@@ -166,7 +167,7 @@ const generatedImport = "@grasp-os/sdk/workflow";
  * this one, and an older build is refused, to publish again
  * (`version.outdated`), never half run.
  */
-export const generatorVersion = "grasp-workflow-ts/9";
+export const generatorVersion = "grasp-workflow-ts/10";
 
 /** A task as its generator writes it: the loops around it are added. */
 type Unscoped<Task> = Task extends unknown ? Omit<Task, "scope"> : never;
@@ -900,7 +901,7 @@ class Generator {
         pointer: step.pointer,
         steps: [],
       });
-      this.#generatedImports.add("itemsOf");
+      this.#generatedImports.add(loopImport);
       const list = `itemsOf(${bare(items)})`;
       if (around.length === 0) {
         this.#line(inner, `for (const ${loopItem} of ${list}) {`);
@@ -1233,6 +1234,9 @@ class Generator {
         : [indented(`state: ${objectCode(state)},`, 1)]),
       ...(bindings === undefined ? [] : [`  bindings: ${bindings},`]),
       "  handler: async (ctx, args) => {",
+      ...(this.#generatedImports.has(loopImport)
+        ? ["    const itemsOf = $loopItems();"]
+        : []),
       ...(roots.length === 0
         ? []
         : [`    const { ${roots.join(", ")} } = ctx;`]),

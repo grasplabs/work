@@ -93,6 +93,9 @@ export const caughtError = (thrown: unknown): CaughtError => {
     return caughtOf(thrown.code, thrown.message, thrown.details);
   }
   if (thrown instanceof WorkflowError) {
+    if (thrown.code === "workflow.loop_limit") {
+      throw thrown;
+    }
     return caughtOf(thrown.code, thrown.message);
   }
   return caughtOf(expressionFailed, "The expression failed.");

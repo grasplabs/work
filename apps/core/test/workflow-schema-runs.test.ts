@@ -89,6 +89,34 @@ const guarded = (
   },
 });
 
+const items = (count: number) => ({
+  $expr: JSON.stringify(Array.from({ length: count }, () => 0)),
+});
+
+/** 100 outer visits, 9,800 empty inner visits and 98 skipped calls.
+ * Exactly two items remain for the steps that follow. */
+const almostAllItems = () => [
+  {
+    id: "batches",
+    type: "forEach",
+    items: items(100),
+    do: [{ id: "empty", type: "forEach", items: items(98), do: [] }],
+  },
+  {
+    id: "skipping",
+    type: "forEach",
+    items: items(98),
+    do: [
+      {
+        ...fail,
+        id: "skipped",
+        if: { $expr: "item > 0" },
+        args: { to: "a", subject: "never" },
+      },
+    ],
+  },
+];
+
 /**
  * `guarded` in each page of a loop, around a loop over the page's rows:
  * where the try is written, `item` is the page, which says to retry;
@@ -405,6 +433,7 @@ describe("a workflow/1 workflow's generated code on the run host", () => {
   it("replays a loop stopped after its first item's call: the same items, that call not made again, nothing refused", async () => {
     const { source, sealed: withTable } = await generated(
       [
+        ...almostAllItems(),
         {
           id: "rows",
           type: "forEach",
@@ -635,6 +664,32 @@ describe("a workflow/1 workflow's generated code on the run host", () => {
     });
   });
 
+  it("counts even a failing while guard and stops beyond the shared loop limit through a catch", async () => {
+    const { source, sealed: withTable } = await generated([
+      ...almostAllItems(),
+      {
+        id: "early",
+        type: "forEach",
+        items: { $expr: "[0, 1, 2]" },
+        while: { $expr: "item > 0" },
+        do: [],
+      },
+      {
+        id: "attempt",
+        type: "try",
+        try: [
+          { id: "last", type: "forEach", items: { $expr: "[0, 1]" }, do: [] },
+        ],
+        catch: {},
+      },
+    ]);
+    const ran = await ranAs(await waitingRun(sealed), source, {
+      engine: retryingEngine(),
+      sealed: withTable,
+    });
+    expect(ran).toMatchObject({ ended: "workflow.loop_limit", tampered: [] });
+  });
+
   it("ends a loop that reaches the run's step ceiling, saying to split the work", async () => {
     const { source, sealed: withTable } = await generated(
       [
@@ -852,9 +907,10 @@ describe("a workflow/1 workflow's retries on the run host", () => {
           retry: "error.code.length",
         }),
       ]),
-      retryReadsThePage: await ranWith(
-        inPages({ catch: 'error.code !== ""', retry: "item.again" })
-      ),
+      retryReadsThePage: await ranWith([
+        ...almostAllItems(),
+        ...inPages({ catch: 'error.code !== ""', retry: "item.again" }),
+      ]),
       catchReadsThePage: await ranWith(inPages({ catch: "item.again" })),
       // Its retry would hold, but its catch wouldn't take the failure: no
       // round is tried first, and the run fails with it.

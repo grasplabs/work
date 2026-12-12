@@ -7,6 +7,7 @@ const workflowErrorCodes = [
   "workflow.invalid_param",
   "workflow.invalid_model_output",
   "workflow.collection_invalid",
+  "workflow.loop_limit",
 ] as const;
 type WorkflowErrorCode = (typeof workflowErrorCodes)[number];
 

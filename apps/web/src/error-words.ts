@@ -222,6 +222,7 @@ const words: Readonly<Record<string, MessageDescriptor>> = {
   "workflow.arguments_too_deep": msg`This run failed because a step's input is too complex. Ask Grasp in the chat to fix the workflow.`,
   "workflow.branch_cancelled": msg`Skipped: another path of the workflow finished first.`,
   "workflow.collection_invalid": msg`This run failed because a step got more than 1,000 items, or something that isn't a list. Ask Grasp in the chat to fix the workflow.`,
+  "workflow.loop_limit": msg`This run visited too many items across its loops. Ask Grasp in the chat to split the work into smaller runs.`,
   "workflow.decision_unavailable": msg`This decision no longer exists, or you can't see it.`,
   "workflow.run_limit": msg`Too many runs of this workflow are already going for this person. Wait for one to finish, or stop one.`,
   "workflow.event_unconsented": msg`This run can't wait for events of a personal connection until its owner approves this workflow's use of it. Ask the connection's owner to approve it.`,

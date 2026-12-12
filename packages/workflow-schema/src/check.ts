@@ -11,7 +11,7 @@ import {
   descriptorFromCompact,
   schemaFromDescriptor,
 } from "@grasp-os/runtime/host";
-import { isPlainObject } from "@grasp-os/shared/json";
+import { canonicalJson, isPlainObject } from "@grasp-os/shared/json";
 import type { Json } from "@grasp-os/shared/json";
 import { sealedBuildLimits } from "@grasp-os/shared/sealed-builds";
 import { passedBound, plainDataBounds } from "@grasp-os/shared/value-bounds";
@@ -122,6 +122,7 @@ export type ProblemCode =
   | "workflow.invalid_state_key"
   | "workflow.undeclared_state_key"
   | "workflow.state_type"
+  | "workflow.result_type"
   | "workflow.invalid"
   | "workflow.duplicate_id"
   | "workflow.duplicate"
@@ -162,6 +163,8 @@ export interface CheckedCode {
 
 /** A workflow that passed every check, and what generating it takes. */
 export interface CheckedWorkflow {
+  /** The exact canonical JSON parsed for generation and stored by a version. */
+  readonly text: string;
   readonly document: WorkflowDocument;
   /** Each expression, by the pointer of its `{ $expr }`. */
   readonly expressions: ReadonlyMap<string, CheckedCode>;
@@ -369,6 +372,23 @@ const problemsOf = (issue: Issue, at: readonly PropertyKey[]): Problem[] => {
   return said("workflow.invalid", "Write it as the format describes it.");
 };
 
+/** After the depth check, before Zod records can silently drop a key. */
+const unsupportedField = (value: unknown): string[] | undefined => {
+  if (typeof value !== "object" || value === null) {
+    return undefined;
+  }
+  if (Object.hasOwn(value, "__proto__")) {
+    return ["__proto__"];
+  }
+  for (const [key, member] of Object.entries(value)) {
+    const path = unsupportedField(member);
+    if (path !== undefined) {
+      return [key, ...path];
+    }
+  }
+  return undefined;
+};
+
 /**
  * What is wrong with `json`'s shape: too deep or too large to be applied
  * a schema to (Zod recurses), or what its schema refuses, the first
@@ -397,6 +417,17 @@ const shapeProblems = (json: unknown): Problem[] => {
         pointer: "",
         message: "Not a workflow document: too large, or not JSON.",
         remedy: "Send the workflow as parsed JSON.",
+      },
+    ];
+  }
+  const path = unsupportedField(json);
+  if (path !== undefined) {
+    return [
+      {
+        code: "workflow.unknown_property",
+        pointer: pointerOf(path),
+        message: "A workflow cannot hold a field named `__proto__`.",
+        remedy: "Rename or remove the field.",
       },
     ];
   }
@@ -1455,17 +1486,61 @@ const stepIdsOf = (
   return { stepIds, resultSteps };
 };
 
+/** Literal results must fit before any step can run. Expressions are checked at run time. */
+const checkResult = (walk: Walk): ValueDescriptor | undefined => {
+  const { document } = walk;
+  const returns = compiledSchema(
+    walk,
+    document.returns ?? noReturns,
+    document.returns === undefined ? "" : "/returns"
+  );
+  if (document.result !== undefined) {
+    if (returns !== undefined && isLiteral(document.result)) {
+      const unfit = unfitOf(returns, document.result);
+      if (unfit !== undefined) {
+        problem(
+          walk,
+          "/result",
+          "workflow.result_type",
+          `The result doesn't match \`returns\`: ${unfit}`,
+          "Change the result or its declared schema."
+        );
+      }
+    }
+    checkValue(
+      walk,
+      document.result,
+      "/result",
+      {
+        steps: new Set(
+          document.steps.flatMap(({ id, type }) =>
+            resultStepTypes.has(type) ? [id] : []
+          )
+        ),
+        error: false,
+        item: false,
+        output: false,
+        retrying: false,
+      },
+      false
+    );
+  }
+  return returns?.descriptor;
+};
+
 /** Checks `json`, a workflow's document as parsed JSON. */
 export const checkWorkflow = (json: unknown): CheckResult => {
   const shape = shapeProblems(json);
   if (shape.length > 0) {
     return { ok: false, problems: shape.slice(0, maxProblems) };
   }
-  // SAFETY: the format's schema, which WorkflowDocument is inferred from,
-  // accepted it whole, and transforms nothing. The document is kept as
-  // written rather than as the schema's copy, which orders its keys anew.
+  // SAFETY: the schema accepted this JSON without transforms. Generate
+  // from the same key order and number representation a version reads.
   // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- see SAFETY
-  const document = json as WorkflowDocument;
+  const text = canonicalJson(json as Json);
+  // SAFETY: canonical JSON preserves the shape accepted by workflowSchema.
+  // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- see SAFETY
+  const document = JSON.parse(text) as WorkflowDocument;
   const params = document.params ?? {};
   const walk: Walk = {
     document,
@@ -1545,30 +1620,7 @@ export const checkWorkflow = (json: unknown): CheckResult => {
       "Split it into workflows of their own."
     );
   }
-  const returns = checkSchema(
-    walk,
-    document.returns ?? noReturns,
-    document.returns === undefined ? "" : "/returns"
-  );
-  if (document.result !== undefined) {
-    checkValue(
-      walk,
-      document.result,
-      "/result",
-      {
-        steps: new Set(
-          document.steps.flatMap(({ id, type }) =>
-            resultStepTypes.has(type) ? [id] : []
-          )
-        ),
-        error: false,
-        item: false,
-        output: false,
-        retrying: false,
-      },
-      false
-    );
-  }
+  const returns = checkResult(walk);
   if (walk.expressions.size > sealedBuildLimits.expressions) {
     problem(
       walk,
@@ -1584,6 +1636,7 @@ export const checkWorkflow = (json: unknown): CheckResult => {
   return {
     ok: true,
     workflow: {
+      text,
       document,
       expressions: walk.expressions,
       placeholders: walk.placeholders,
