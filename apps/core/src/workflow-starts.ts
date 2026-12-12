@@ -723,7 +723,7 @@ const frozenBindings = async (
   id: string,
   version: number
 ): Promise<{ text: string; required: Required }> => {
-  const versions = await bindingsOf(env, id, version);
+  const versions = await bindingsOf(env, id, [version]);
   const declared = versions.get(version) ?? [];
   const frozen: Record<string, unknown>[] = [];
   const required: Required = { approvals: [], permissions: [] };

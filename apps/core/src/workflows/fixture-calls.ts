@@ -83,7 +83,7 @@ const requireModelBinding = async (
   run: FixtureDecisionRun,
   alias: string
 ): Promise<void> => {
-  const versions = await bindingsOf(env, run.workflowId, run.version);
+  const versions = await bindingsOf(env, run.workflowId, [run.version]);
   const declared = versions.get(run.version) ?? [];
   const binding = declared.find((each) => each.alias === alias);
   if (binding?.kind !== "model") {

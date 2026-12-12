@@ -19,7 +19,7 @@ import {
   workflowCatalogContracts,
 } from "../db/core/schema.ts";
 import { inList } from "../db/d1.ts";
-import { checkedDocument, workflowDiagram } from "../workflow-diagram.ts";
+import { workflowDiagram } from "../workflow-diagram.ts";
 import type { StepApps } from "../workflow-diagram.ts";
 
 // Which app each `call` step of a workflow acts in, for the person
@@ -211,16 +211,16 @@ const appTitles = async (
 };
 
 /**
- * The diagram of `source`, a document of workflow `id`, as `by` reads it:
- * each `call` step with the app it acts in, as far as they may know it.
+ * The diagram of `document`, a checked document of workflow `id` (none for
+ * text that doesn't pass the format), as `by` reads it: each `call` step
+ * with the app it acts in, as far as they may know it.
  */
 export const drawnFor = async (
   env: Env,
   by: Reader,
   id: string,
-  source: string
+  document: WorkflowDocument | undefined
 ): Promise<WorkflowDiagram> => {
-  const document = checkedDocument(source);
   if (document === undefined) {
     return workflowDiagram(document, none);
   }

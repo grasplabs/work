@@ -127,12 +127,16 @@ export const withCurrentFunctionNames = async (
   } catch {
     return { source };
   }
-  const checked = checkWorkflow(parsed);
   const apps =
     isObject(parsed) && isObject(parsed.bindings)
       ? parsed.bindings.apps
       : undefined;
-  if (!checked.ok || !isObject(apps)) {
+  // Text that names no App is checked only by its save, never here too.
+  if (!isObject(apps)) {
+    return { source };
+  }
+  const checked = checkWorkflow(parsed);
+  if (!checked.ok) {
     return { source };
   }
   let permitted: PermittedFunctions;

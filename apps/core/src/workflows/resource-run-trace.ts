@@ -17,6 +17,7 @@ import type { Acting } from "../auth/identity.ts";
 import { workflowStartReceipts } from "../db/core/schema.ts";
 import type { LoadedBuild } from "../workflow-builds.ts";
 import { loadWorkflowBuild } from "../workflow-builds.ts";
+import { checkedDocument } from "../workflow-diagram.ts";
 import {
   requireWorkflowRole,
   workflowDefinition,
@@ -555,7 +556,12 @@ export const resourceRunTrace = async (
     workflow.id,
     run.version
   );
-  const diagram = await drawnFor(env, by, workflow.id, definition);
+  const diagram = await drawnFor(
+    env,
+    by,
+    workflow.id,
+    checkedDocument(definition)
+  );
   // Past its retention, or once swept, no more of it is shown than of its
   // result (resource-runs.ts): the engine may still hold its journal a
   // moment longer, on its own clock.
