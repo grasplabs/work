@@ -197,12 +197,13 @@ test("a person asks in a new chat, follows the answer, renames it, and finds it 
   await expect(rowOf(chats, title)).toBeVisible();
 
   // Found by what was said in it, which its title no longer holds, with
-  // the line it was said in under the title; a word nobody said finds
-  // nothing.
+  // the line it was said in under the title, and the typed words marked:
+  // the one its title holds there, the one only said in the line; a word
+  // nobody said finds nothing.
   const search = chats.getByRole("combobox", { name: "Search chats" });
   await search.fill(`ben ${tag}`);
   await expect(rowOf(chats, title)).toContainText(`Send Ben invoice ${tag}.`);
-  await expect(rowOf(chats, title).locator("mark")).toHaveText("Ben");
+  await expect(rowOf(chats, title).locator("mark")).toHaveText([tag, "Ben"]);
   await search.fill(`never said ${tag}`);
   await expect(chats.getByRole("option")).toHaveCount(0);
   await expect(chats).toContainText("No chat has that.");
