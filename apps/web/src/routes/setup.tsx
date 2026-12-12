@@ -31,7 +31,7 @@ import {
   useNavigate,
   useRouter,
 } from "@tanstack/react-router";
-import { useEffect, useState } from "react";
+import { useEffect, useState, useSyncExternalStore } from "react";
 
 import { loadCoreStatus } from "../core-connection.ts";
 import { CoreTimeoutError, timeoutMs } from "../core.ts";
@@ -70,6 +70,8 @@ import type {
 } from "../onboarding/setup.ts";
 import { smoothly } from "../onboarding/smoothly.ts";
 import { StepVoice } from "../onboarding/step-voice.tsx";
+import { unsavedIn } from "../onboarding/unsaved.ts";
+import { draftsChanged } from "../onboarding/visit.ts";
 import { WaitingForGo } from "../onboarding/waiting-for-go.tsx";
 import { returnPathOf, signInErrorSearch } from "../sign-in-errors.ts";
 import { useCore } from "../use-core.ts";
@@ -202,34 +204,53 @@ const progressOf = (
       };
 
 /**
+ * Whether the admin holds a change on a step that core doesn't have, from
+ * the drafts the steps keep, read again as one is kept (unsaved.ts).
+ */
+const useUnsaved = (data: Loaded | null, today: string): boolean =>
+  useSyncExternalStore(
+    draftsChanged.subscribe,
+    () => data !== null && unsavedIn(data, today)
+  );
+
+/**
  * The setup's end in this visit: whether it shows the wait for Grasp's go
  * (`waiting`); the way straight to the end from a screen of a finished
- * setup (`toEnd`, `skipsToEnd`) and back from the wait to the flow's last
- * screen (`toLast`); and `wait`, past the last screen of a flow that opens
- * only on the go, kept for this path alone, with what core has read anew.
+ * setup (`toEnd`, `skipsToEnd`) where the setup opened without a step
+ * (`landing`) shows another, never while a change is held unsaved; back
+ * from the wait to the flow's last screen (`toLast`); and `wait`, past the
+ * last screen of a flow that opens only on the go, kept for this path
+ * alone, with what core has read anew.
  */
 const useEnd = ({
   data,
   path,
-  index,
+  step,
+  landing,
   staff,
   asked,
+  today,
   go,
 }: {
   data: Loaded | null;
   path: SetupPath;
-  index: number;
+  step: SetupStep;
+  landing: SetupStep;
   staff: boolean;
   asked: SetupStep | undefined;
+  today: string;
   go: (step: SetupStep) => void;
 }) => {
   const navigate = useNavigate();
   const router = useRouter();
+  const unsaved = useUnsaved(data, today);
   const [finishedOn, setFinishedOn] = useState<string | null>(null);
   const finishedNow = finishedOn === path.join(",");
   const seen = data === null ? null : { ...data, staff };
   const toEnd =
-    seen !== null && skipsToEnd(seen, path, { index, finishedNow })
+    seen !== null &&
+    !unsaved &&
+    skipsToEnd(seen, path, { on: step, landing, finishedNow })
       ? () => {
           void smoothly(async () => {
             await navigate({ to: "/setup" });
@@ -274,8 +295,11 @@ const Setup = () => {
   const plan = data?.view.plan ?? null;
   const placed = reachedByPlace(data?.place ?? null, path);
   const ai = data?.ai ?? null;
-  // Opened without a step, it goes on where they were; never past the AI step while no model is ready for calls.
-  const step = stepShown(asked, reachedOf(placed, { plan }, path), ai, path);
+  // Opened without a step, it goes on where they were (`landing`); never past the AI step while no model is ready for calls.
+  const reached = reachedOf(placed, { plan }, path);
+  const step = stepShown(asked, reached, ai, path);
+  const landing = stepShown(undefined, reached, ai, path);
+  const today = todayInUtc();
   const at = stepIndex(step, path);
   // Off the path (it can't be, once shown): the first screen.
   const index = Math.max(0, at);
@@ -306,9 +330,11 @@ const Setup = () => {
   const end = useEnd({
     data,
     path,
-    index,
+    step,
+    landing,
     staff: identity.staff,
     asked,
+    today,
     go,
   });
   // Past the last screen, every screen is finished and the admin is in
@@ -402,7 +428,7 @@ const Setup = () => {
           path={path}
           settled={kept.settled}
           step={step}
-          today={todayInUtc()}
+          today={today}
         />
       </StepVoice>
     </CalmFrame>

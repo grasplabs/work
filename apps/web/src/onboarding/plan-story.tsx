@@ -29,6 +29,7 @@ import {
   voiceClock,
 } from "../voice/voice.ts";
 import {
+  footParts,
   SkipToEnd,
   Sound,
   useBackWay,
@@ -105,7 +106,6 @@ const styles = stylex.create({
     paddingBlockEnd: { default: space[6], [media.maxSm]: space[4] },
     paddingInline: { default: space[8], [media.maxSm]: space[4] },
   },
-  footStart: { display: "flex", alignItems: "center" },
   footEnd: {
     display: "flex",
     flexDirection: "row-reverse",
@@ -518,7 +518,7 @@ const Back = () => {
     return <span />;
   }
   return (
-    <span {...stylex.props(styles.footStart)}>
+    <span {...stylex.props(footParts.start)}>
       {back === undefined ? null : (
         <Button
           aria-label={t`Back`}

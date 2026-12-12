@@ -107,17 +107,22 @@ export const waitsForGo = (
   (finishedNow || setupFinished(place, path));
 
 /**
- * Whether a screen of the setup offers its way straight to the end, the
+ * Whether the screen `on` offers the setup's way straight to its end, the
  * setup opened without a step: only once every screen is finished, and
- * not on the screen that is that end already, the flow's last, unless the
- * setup shows the wait for Grasp's go after it (`waitsForGo`). So never on
- * the last screen for staff, or once Grasp gave its go.
+ * only where that leads elsewhere, to the wait for Grasp's go
+ * (`waitsForGo`) or to another screen than this one (`landing`, the one
+ * the setup shows without a step: setup.ts `stepShown`). So never on the
+ * flow's last screen for staff or once Grasp gave its go, nor on the AI
+ * step where the setup holds them while no model answers.
  */
 export const skipsToEnd = (
   seen: Parameters<typeof waitsForGo>[0],
   path: readonly SetupStepId[],
-  { index, finishedNow }: { index: number; finishedNow: boolean }
+  {
+    on,
+    landing,
+    finishedNow,
+  }: { on: SetupStepId; landing: SetupStepId; finishedNow: boolean }
 ): boolean =>
   (finishedNow || setupFinished(seen.place, path)) &&
-  (index < path.length - 1 ||
-    waitsForGo(seen, path, { finishedNow, asked: false }));
+  (on !== landing || waitsForGo(seen, path, { finishedNow, asked: false }));

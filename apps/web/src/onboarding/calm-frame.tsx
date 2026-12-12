@@ -74,6 +74,16 @@ const fillsRoom = ":has([data-fills-room])";
  */
 const tall = "@media (min-height: 40rem)";
 
+/** The start of a step's foot: back, where they are, and the way to the end; the plan's story's too. */
+export const footParts = stylex.create({
+  start: {
+    display: "flex",
+    alignItems: "center",
+    gap: space[2],
+    whiteSpace: "nowrap",
+  },
+});
+
 const styles = stylex.create({
   // Exactly the window's height: what is taller scrolls inside it, never the page as well.
   window: {
@@ -180,12 +190,6 @@ const styles = stylex.create({
     paddingBlockEnd: { default: space[6], [media.maxSm]: space[4] },
     paddingInline: { default: space[8], [media.maxSm]: space[4] },
     backgroundImage: `linear-gradient(to top, ${colors.background} 55%, transparent)`,
-  },
-  footStart: {
-    display: "flex",
-    alignItems: "center",
-    gap: space[2],
-    whiteSpace: "nowrap",
   },
   footEnd: {
     display: "flex",
@@ -315,24 +319,6 @@ const EndWay = createContext<(() => void) | undefined>(undefined);
 /** The way straight to the setup's end, where there is one. */
 export const useEndWay = (): (() => void) | undefined => useContext(EndWay);
 
-/** Where a step says it holds changes it hasn't saved. */
-const Unsaved = createContext<((held: boolean) => void) | undefined>(undefined);
-
-/**
- * A step says whether it `held` changes it hasn't saved: while it does,
- * the foot offers no way straight to the end, which would leave them
- * behind; its own way on saves them and goes on.
- */
-export const useUnsavedChanges = (held: boolean): void => {
-  const hold = useContext(Unsaved);
-  useEffect(() => {
-    hold?.(held);
-    return () => {
-      hold?.(false);
-    };
-  }, [hold, held]);
-};
-
 /** Straight to the setup's last screen, from a screen they went back to once it was finished. */
 export const SkipToEnd = ({ onEnd }: { onEnd: () => void }) => {
   const { t } = useLingui();
@@ -426,7 +412,7 @@ export const StepFoot = ({
   const enter = useEnterGoesOn();
   return (
     <footer inert={inert} {...stylex.props(styles.foot)}>
-      <nav aria-label={label} {...stylex.props(styles.footStart)}>
+      <nav aria-label={label} {...stylex.props(footParts.start)}>
         {start}
       </nav>
       <div ref={endRef} {...stylex.props(styles.footEnd)}>
@@ -627,65 +613,56 @@ export const CalmFrame = ({
   children: ReactNode;
 }) => {
   const [slot, setSlot] = useState<HTMLElement | null>(null);
-  // A step holding changes it hasn't saved: no way straight to the end meanwhile.
-  const [unsaved, setUnsaved] = useState(false);
-  const onEnd = unsaved ? undefined : ways?.onEnd;
   const { setRoom, setBlock, top } = useMiddle(!wide);
   // A page without steps (the waiting page) keeps its buttons where they are.
   const tracked = ways !== undefined || progress !== undefined;
   return (
     <EndPlace.Provider value={tracked ? slot : null}>
-      <Unsaved.Provider value={setUnsaved}>
-        <EndWay.Provider value={onEnd}>
-          <BackWay.Provider value={ways?.onBack}>
-            <div {...stylex.props(styles.window)}>
-              <StephenField pose={pose}>
-                {/* Every error is said here, at the very top, above the bar: it never covers the page.
+      <EndWay.Provider value={ways?.onEnd}>
+        <BackWay.Provider value={ways?.onBack}>
+          <div {...stylex.props(styles.window)}>
+            <StephenField pose={pose}>
+              {/* Every error is said here, at the very top, above the bar: it never covers the page.
                 Covered, the screen over it says them in its own. */}
-                {covered ? null : <TopErrorBar />}
-                <header inert={covered} {...stylex.props(styles.bar)}>
-                  <span {...stylex.props(styles.mark)}>
-                    <Icon icon={GraspLogo} label="Grasp" />
-                  </span>
-                  <div {...stylex.props(styles.tools)}>
-                    {language ? <LanguagePicker /> : null}
-                    <Sound />
-                    <LightDarkButton owner={userId} size={tool.button} />
-                    <StartOver size={tool.button} />
-                    <Leave />
-                  </div>
-                </header>
-                <div {...stylex.props(styles.scroll)}>
-                  <main
-                    key={screen}
-                    ref={setRoom}
-                    {...stylex.props(styles.main)}
-                  >
-                    <div
-                      ref={setBlock}
-                      {...stylex.props(
-                        styles.column,
-                        wide ? styles.columnWide : styles.lowered(top)
-                      )}
-                    >
-                      {children}
-                    </div>
-                  </main>
-                  {tracked ? (
-                    <Track
-                      covered={covered}
-                      onBack={ways?.onBack}
-                      onEnd={onEnd}
-                      progress={progress}
-                      setSlot={setSlot}
-                    />
-                  ) : null}
+              {covered ? null : <TopErrorBar />}
+              <header inert={covered} {...stylex.props(styles.bar)}>
+                <span {...stylex.props(styles.mark)}>
+                  <Icon icon={GraspLogo} label="Grasp" />
+                </span>
+                <div {...stylex.props(styles.tools)}>
+                  {language ? <LanguagePicker /> : null}
+                  <Sound />
+                  <LightDarkButton owner={userId} size={tool.button} />
+                  <StartOver size={tool.button} />
+                  <Leave />
                 </div>
-              </StephenField>
-            </div>
-          </BackWay.Provider>
-        </EndWay.Provider>
-      </Unsaved.Provider>
+              </header>
+              <div {...stylex.props(styles.scroll)}>
+                <main key={screen} ref={setRoom} {...stylex.props(styles.main)}>
+                  <div
+                    ref={setBlock}
+                    {...stylex.props(
+                      styles.column,
+                      wide ? styles.columnWide : styles.lowered(top)
+                    )}
+                  >
+                    {children}
+                  </div>
+                </main>
+                {tracked ? (
+                  <Track
+                    covered={covered}
+                    onBack={ways?.onBack}
+                    onEnd={ways?.onEnd}
+                    progress={progress}
+                    setSlot={setSlot}
+                  />
+                ) : null}
+              </div>
+            </StephenField>
+          </div>
+        </BackWay.Provider>
+      </EndWay.Provider>
     </EndPlace.Provider>
   );
 };

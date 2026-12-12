@@ -10,7 +10,7 @@ import { TopError } from "../frame/top-error.tsx";
 import { chooseLocale, isLocale } from "../i18n.ts";
 import { AiChoice, aiKeyForm, firstWay, useChooseGrasp } from "./ai-choice.tsx";
 import type { AiWay } from "./ai-choice.tsx";
-import { CalmStep, useUnsavedChanges } from "./calm-frame.tsx";
+import { CalmStep } from "./calm-frame.tsx";
 import { CompanyStep } from "./company-step.tsx";
 import { DocumentsStep } from "./documents-step.tsx";
 import { ForgetKickoff } from "./forget-kickoff.tsx";
@@ -25,6 +25,8 @@ import { useRefresh } from "./step-parts.ts";
 import type { StepProps } from "./step-parts.ts";
 import { useAnswer, useLeaving } from "./step-voice.tsx";
 import { TeamStep } from "./team-step.tsx";
+import { aiFrom } from "./unsaved.ts";
+import { aiDraft } from "./visit.ts";
 
 export type { SetupData, StepProps } from "./step-parts.ts";
 export { directoryProblemOf } from "./company-step.tsx";
@@ -117,9 +119,11 @@ const Welcome = ({ data, onward }: StepProps) => {
 const Ai = ({ data, askedFor, path, go, onward }: StepProps) => {
   const { t } = useLingui();
   const { ai } = data;
-  const [way, setWay] = useState<AiWay>(() => firstWay(ai));
-  // Another way picked and not taken yet: the setup doesn't skip past it to its end.
-  useUnsavedChanges(way !== firstWay(ai));
+  // Picked and not taken yet, it is as they left it (visit.ts).
+  const from = ai === null ? "" : aiFrom(ai);
+  const [way, setWay] = useState<AiWay>(
+    () => (ai === null ? undefined : aiDraft.of(from)) ?? firstWay(ai)
+  );
   const answer = useAnswer([ownKey]);
   // Left with a way that works: our own system, or a key of their own that answered (the setup
   // holds them here until one does). Core couldn't say: nothing to answer.
@@ -206,6 +210,9 @@ const Ai = ({ data, askedFor, path, go, onward }: StepProps) => {
           } else if (next !== "own") {
             // Clicked back before he answered: nothing to answer.
             answer(null);
+          }
+          if (ai !== null) {
+            aiDraft.keep(from, next);
           }
           setWay(next);
         }}

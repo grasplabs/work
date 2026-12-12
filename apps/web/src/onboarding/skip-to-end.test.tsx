@@ -1,0 +1,333 @@
+// @vitest-environment happy-dom
+import type { AiProvidersListing } from "@grasp-os/shared/ai-providers";
+import type { OnboardingView, Roster } from "@grasp-os/shared/onboarding";
+import { noChoices } from "@grasp-os/shared/onboarding-choices";
+import { noContext } from "@grasp-os/shared/onboarding-context";
+import { flowScreens, flowSteps } from "@grasp-os/shared/onboarding-flow";
+import type {
+  FlowStep,
+  OnboardingFlow,
+  SetupStepId,
+} from "@grasp-os/shared/onboarding-flow";
+import type { Identity } from "@grasp-os/shared/rpc";
+import { i18n } from "@lingui/core";
+import { I18nProvider } from "@lingui/react";
+import {
+  createMemoryHistory,
+  createRootRouteWithContext,
+  createRoute,
+  createRouter,
+  Outlet,
+  RouterProvider,
+} from "@tanstack/react-router";
+import { act } from "react";
+import { createRoot } from "react-dom/client";
+import type { Root } from "react-dom/client";
+import { afterEach, beforeEach, describe, expect, it } from "vite-plus/test";
+
+import type { CoreConnection } from "../core-connection.ts";
+import { Route as SetupRoute } from "../routes/setup.tsx";
+import { tabOn } from "../test-core.ts";
+import { setVoiceOn } from "../voice/voice.ts";
+import { aiDraft, orgDraft } from "./visit.ts";
+
+// The setup's way straight to its end, once every screen is finished
+// (routes/setup.tsx), on the page itself over a fake core: a change made
+// on a step and not saved keeps it away, on that step and on any other
+// the admin goes to, until the step's own Continue saves it.
+
+Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
+
+let root: Root | undefined;
+
+const roster: Roster = {
+  teams: [
+    { id: "sales", name: "Sales", lead: "ana", does: "", off: false },
+    { id: "ops", name: "Ops", lead: "bo", does: "", off: false },
+  ],
+  people: [
+    {
+      id: "ana",
+      name: "Ana",
+      email: "ana@acme.test",
+      team: "sales",
+      title: "",
+      away: false,
+    },
+    {
+      id: "bo",
+      name: "Bo",
+      email: "bo@acme.test",
+      team: "ops",
+      title: "",
+      away: false,
+    },
+  ],
+};
+
+const view: OnboardingView = {
+  roster,
+  plan: null,
+  progress: null,
+  agreed: true,
+  paused: false,
+  kickoff: null,
+  teamsInBrain: null,
+  sponsor: null,
+  context: noContext,
+  waiting: 0,
+  mailSends: true,
+  mailDomain: "mail.example.test",
+  mailHeld: null,
+};
+
+/** A company that opens as its admin finishes, with the screens of `on`. */
+const flowOf = (on: readonly FlowStep[]): OnboardingFlow => ({
+  on: true,
+  steps: flowSteps.map((id) => ({ id, on: on.includes(id) })),
+  grasp: {
+    kickoff: false,
+    agreements: { processing: false, assessment: false, council: false },
+  },
+  opens: "finished",
+});
+
+/** The welcome, its staff list, the leads, the team, and the plan's story. */
+const withTeam = flowOf(["welcome", "company", "leads", "interviews", "about"]);
+
+/** Grasp's AI with no model answering yet, its own system offered. */
+const noModel: AiProvidersListing = {
+  source: "own",
+  grasp: {
+    available: true,
+    model: { model: "anthropic/claude-sonnet-5-5", name: "Claude Sonnet 5.5" },
+    whereItRuns: "Anthropic, United States",
+    month: { spentUsd: 0, limitUsd: 100, reached: false },
+  },
+  providers: [],
+  offered: [],
+  choice: null,
+  small: { chosen: null, usable: false, automatic: null },
+  platform: [],
+};
+
+const admin: Identity = {
+  userId: "ada",
+  email: "ada@acme.test",
+  name: "Ada",
+  role: "admin",
+  teams: [],
+  staff: false,
+  expiresAt: "2099-01-01T00:00:00.000Z",
+};
+
+/** One turn of the page's timers, and what it renders. */
+const turn = async (): Promise<void> => {
+  await act(async () => {
+    const { promise, resolve } = Promise.withResolvers<boolean>();
+    setTimeout(() => {
+      resolve(true);
+    }, 0);
+    await promise;
+  });
+};
+
+/** Lets every pending promise and render settle: a read of core, a fade, and the screen it brings. */
+const settled = async (): Promise<void> => {
+  await turn();
+  await turn();
+  await turn();
+  await turn();
+  await turn();
+};
+
+/**
+ * The setup at `/setup?step=…` (`at`), every screen of `flow` finished,
+ * on a core that keeps the leads confirmed and reads them back, with no
+ * model answering where it says so (`ai`): how often it was asked to,
+ * and where the page is.
+ */
+const opened = async (
+  flow: OnboardingFlow,
+  at: SetupStepId,
+  ai?: AiProvidersListing
+) => {
+  let current = view;
+  const asked = { confirms: 0 };
+  const core = tabOn({
+    whoami: async () => await Promise.resolve(admin),
+    ...(ai === undefined
+      ? {}
+      : {
+          aiProviders: { list: async () => await Promise.resolve(ai) },
+          chats: { offered: async () => await Promise.resolve({ models: [] }) },
+        }),
+    onboarding: {
+      view: async () => await Promise.resolve(current),
+      links: async () => await Promise.resolve([]),
+      documents: async () => await Promise.resolve([]),
+      choices: async () => await Promise.resolve(noChoices),
+      directory: async () => await Promise.resolve(null),
+      directoryAccounts: async () => await Promise.resolve([]),
+      documentPlaces: async () => await Promise.resolve(null),
+      review: async () => await Promise.resolve({ differences: [], mapped: 0 }),
+      place: async () => await Promise.resolve({ done: flowScreens(flow) }),
+      flow: async () => await Promise.resolve(flow),
+      behind: async () => await Promise.resolve(true),
+      finishSteps: async (done: string[]) => await Promise.resolve({ done }),
+      confirmRoster: async (picks: Roster) => {
+        asked.confirms += 1;
+        current = { ...current, roster: picks };
+        return await Promise.resolve(current);
+      },
+    },
+  });
+  const top = createRootRouteWithContext<{ core: CoreConnection }>()({
+    component: Outlet,
+  });
+  // SAFETY: what the generated route tree does to place the setup's route
+  // under the root (routeTree.gen.ts).
+  // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- see SAFETY
+  const setup = SetupRoute.update({
+    id: "/setup",
+    path: "/setup",
+    getParentRoute: () => top,
+  } as never);
+  const router = createRouter({
+    routeTree: top.addChildren([
+      setup,
+      createRoute({
+        getParentRoute: () => top,
+        path: "/",
+        component: () => <p>The platform</p>,
+      }),
+    ]),
+    history: createMemoryHistory({ initialEntries: [`/setup?step=${at}`] }),
+    context: { core },
+  });
+  const host = document.createElement("div");
+  document.body.append(host);
+  await act(async () => {
+    root = createRoot(host);
+    root.render(
+      <I18nProvider i18n={i18n}>
+        <RouterProvider router={router} />
+      </I18nProvider>
+    );
+    await router.load();
+  });
+  await settled();
+  return {
+    asked,
+    step: () =>
+      new URLSearchParams(router.state.location.searchStr).get("step"),
+    forwardTo: async (step: "ai" | "leads") => {
+      await act(async () => {
+        await router.navigate({ to: "/setup", search: { step } });
+      });
+      await settled();
+    },
+  };
+};
+
+/** The button named `name`, by its label or its words. */
+const button = (name: string): HTMLButtonElement | undefined =>
+  [...document.querySelectorAll("button")].find(
+    (each) =>
+      (each.getAttribute("aria-label") ?? each.textContent?.trim()) === name
+  );
+
+const press = async (name: string): Promise<void> => {
+  await act(async () => {
+    button(name)?.click();
+    await Promise.resolve();
+  });
+  await settled();
+};
+
+/** Picks the AI step's way at `index`: our own system first, then a key of their own. */
+const pick = async (index: number): Promise<void> => {
+  await act(async () => {
+    const way = document.querySelectorAll<HTMLElement>('[role="radio"]')[index];
+    way?.click();
+    await Promise.resolve();
+  });
+  await settled();
+};
+
+/** Whether the foot offers the way straight to the end. */
+const offered = (): boolean => button("Skip to the end") !== undefined;
+
+describe("the way straight to the end of a finished setup", () => {
+  beforeEach(() => {
+    // Stephen keeps quiet: nothing here asks core to say a line.
+    setVoiceOn(false);
+    i18n.loadAndActivate({ locale: "en", messages: {} });
+  });
+
+  afterEach(() => {
+    act(() => {
+      root?.unmount();
+    });
+    root = undefined;
+    document.body.replaceChildren();
+    // Nothing drafted against a core a test after this one has.
+    orgDraft.keep("forgotten", roster);
+    aiDraft.keep("forgotten", "grasp");
+  });
+
+  it("stays away while a lead changed is not confirmed, on the step and on the one before it, and is back once Continue confirms it", async () => {
+    const page = await opened(withTeam, "leads");
+    const before = offered();
+    await press("Ana leads the team");
+    const changed = { step: page.step(), offered: offered() };
+    await press("Back");
+    const back = { step: page.step(), offered: offered() };
+    await page.forwardTo("leads");
+    const again = {
+      lead: button("Ana leads the team")?.getAttribute("aria-pressed"),
+      offered: offered(),
+    };
+    await press("Continue");
+    expect({
+      before,
+      changed,
+      back,
+      again,
+      confirmed: { step: page.step(), offered: offered() },
+      confirms: page.asked.confirms,
+    }).toStrictEqual({
+      before: true,
+      changed: { step: "leads", offered: false },
+      back: { step: "company", offered: false },
+      again: { lead: "false", offered: false },
+      confirmed: { step: "team", offered: true },
+      confirms: 1,
+    });
+  });
+
+  it("is not offered on the AI step the setup holds them on while no model answers, nor on the one before once a way is picked there", async () => {
+    const page = await opened(
+      flowOf(["welcome", "ai", "about"]),
+      "ai",
+      noModel
+    );
+    const held = offered();
+    await press("Back");
+    const untouched = { step: page.step(), offered: offered() };
+    await page.forwardTo("ai");
+    // Our own system, picked again: it is no model answering yet.
+    await pick(1);
+    await pick(0);
+    await press("Back");
+    expect({
+      held,
+      untouched,
+      picked: { step: page.step(), offered: offered() },
+    }).toStrictEqual({
+      held: false,
+      untouched: { step: "welcome", offered: true },
+      picked: { step: "welcome", offered: false },
+    });
+  });
+});

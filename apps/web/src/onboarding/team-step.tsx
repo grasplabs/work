@@ -12,13 +12,14 @@ import { useState } from "react";
 import { formatList } from "../format.ts";
 import { TopError } from "../frame/top-error.tsx";
 import { useCoreAction } from "../use-core-action.ts";
-import { CalmStep, useUnsavedChanges } from "./calm-frame.tsx";
+import { CalmStep } from "./calm-frame.tsx";
 import { MessageCompose } from "./message-compose.tsx";
 import { roundsOf } from "./plan.ts";
 import { SendPlanForm, useSendWords } from "./send-plan-form.tsx";
 import {
   choiceHolds,
   choiceShown,
+  heldAmong,
   replanOf,
   unchangedFrom,
 } from "./send-plan.ts";
@@ -26,6 +27,7 @@ import type { SendChoice } from "./send-plan.ts";
 import { refreshWhileBusy, useRefresh } from "./step-parts.ts";
 import type { StepProps } from "./step-parts.ts";
 import { useAnswer } from "./step-voice.tsx";
+import { firstDayFixed } from "./unsaved.ts";
 import { planDraft } from "./visit.ts";
 
 // Tell the team, and plan the interviews: the message the admin sends
@@ -41,7 +43,7 @@ import { planDraft } from "./visit.ts";
 // that a team held back with no day of its own gets one with Grasp's
 // staff, and goes on without the plan. A plan left as it was is not saved
 // again; one changed and not saved yet keeps the setup from skipping past
-// it to its end.
+// it to its end (unsaved.ts).
 
 /** Wide enough for the message and the plan side by side. */
 const wide = "@media (width >= 72rem)";
@@ -205,18 +207,6 @@ const useNextWords = (
   return heldCount === 0 ? first : `${first} ${later}`;
 };
 
-/**
- * Whether the plan's first day is fixed: a link went out, and that day has
- * passed, so core takes no plan from it (`onboarding.past`).
- */
-const firstDayFixed = (
-  { links, view }: Pick<StepProps["data"], "links" | "view">,
-  today: string
-): boolean =>
-  view.plan !== null &&
-  view.plan.start < today &&
-  links.some((link) => link.path !== null);
-
 /** The teams of `teams` the saved plan holds back with no day of their own, by name. */
 const unplannedOf = (
   plan: OnboardingView["plan"],
@@ -257,17 +247,16 @@ export const TeamStep = ({
         (person) => person.team === team.id && !person.away
       ).length,
     }));
-  // What they set before stands; else the next working day at nine, every team. Changed and not sent yet, it is as they left it.
+  const teamIds = teams.map((team) => team.id);
+  // What they set before stands; else the next working day at nine, every team. Changed and not
+  // sent yet, it is as they left it: either for the teams that take part now.
   const from = JSON.stringify(view.plan);
-  const [choice, setChoice] = useState(
-    () =>
-      planDraft.of(from) ??
-      choiceShown(
-        view.plan,
-        today,
-        teams.map((team) => team.id)
-      )
-  );
+  const [choice, setChoice] = useState(() => {
+    const drafted = planDraft.of(from);
+    return drafted === undefined
+      ? choiceShown(view.plan, today, teamIds)
+      : heldAmong(drafted, teamIds);
+  });
   // A day picked shows as picked: he says nothing of it (Ruben: no fluff).
   const answer = useAnswer([copied]);
   const choose = (next: SendChoice) => {
@@ -278,7 +267,6 @@ export const TeamStep = ({
   const [wrong, setWrong] = useState({ first: false, later: false });
   // Sent, it stays busy until every step reads what core now has, so it can't be pressed twice.
   const [refreshing, setRefreshing] = useState(false);
-  const teamIds = teams.map((team) => team.id);
   const next = useNextWords(choice, teams, view.roster, today);
   const holds = !wrong.first && !wrong.later && choiceHolds(choice, teamIds);
   const send = async () => {
@@ -307,8 +295,6 @@ export const TeamStep = ({
   // A link went out and its day has passed: it had its effect, and stays as it is.
   const fixed = firstDayFixed(data, today);
   const asked = planned && !fixed;
-  // Changed and not saved: the setup doesn't skip past it to its end.
-  useUnsavedChanges(asked && !unchangedFrom(choice, view.plan, teamIds));
   const { body, spoken } = useTeamWords({
     planned,
     fixed,

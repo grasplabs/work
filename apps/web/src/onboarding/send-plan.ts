@@ -163,6 +163,15 @@ export const choiceOfPlan = (plan: {
   };
 };
 
+/** `choice` for the `teams` that take part now: one held that no longer does, switched off or gone from the list since, is held no more. */
+export const heldAmong = (
+  choice: SendChoice,
+  teams: readonly string[]
+): SendChoice => ({
+  ...choice,
+  held: choice.held.filter((team) => teams.includes(team)),
+});
+
 /**
  * Whether `choice` is the plan `saved` before, as the screen shows it to
  * the `teams` that take part now (`choiceShown`): nothing to save again.
@@ -178,8 +187,8 @@ export const unchangedFrom = (
   if (saved === null) {
     return false;
   }
-  const shown = choiceOfPlan(saved);
-  const held = shown.held.filter((team) => teams.includes(team));
+  const shown = heldAmong(choiceOfPlan(saved), teams);
+  const { held } = shown;
   return (
     choice.day === shown.day &&
     choice.time === shown.time &&
@@ -192,8 +201,7 @@ export const unchangedFrom = (
 
 /**
  * What the screen starts from: the choice a saved plan was made from, or
- * the first one. A team held before that no longer takes part, switched
- * off or gone from the list since, is held no more.
+ * the first one, for the `teams` that take part now (`heldAmong`).
  */
 export const choiceShown = (
   plan: {
@@ -202,14 +210,9 @@ export const choiceShown = (
     later?: Record<string, string | null>;
   } | null,
   today: string,
-  teams: string[]
-): SendChoice => {
-  const before = plan === null ? firstChoice(today) : choiceOfPlan(plan);
-  return {
-    ...before,
-    held: before.held.filter((team) => teams.includes(team)),
-  };
-};
+  teams: readonly string[]
+): SendChoice =>
+  heldAmong(plan === null ? firstChoice(today) : choiceOfPlan(plan), teams);
 
 /**
  * The plan a choice makes over a plan saved before: what the admin did
