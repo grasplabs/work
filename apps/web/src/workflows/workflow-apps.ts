@@ -1,7 +1,5 @@
-import type {
-  WorkflowBindingApproval,
-  WorkflowVersionBinding,
-} from "@grasp-os/shared/workflow-resources";
+import type { BindingApproval } from "@grasp-os/shared/binding-approvals";
+import type { WorkflowVersionBinding } from "@grasp-os/shared/workflow-resources";
 import type { ConnectionWorkflows } from "@grasp-os/shared/workflows";
 
 import type { Integration } from "../connections/integrations.ts";
@@ -44,7 +42,7 @@ export const workflowAppsOf = ({
   uses: readonly ConnectionWorkflows[];
   currentVersion: number | null;
   bindings: readonly WorkflowVersionBinding[];
-  approvals: readonly WorkflowBindingApproval[];
+  approvals: readonly BindingApproval[];
 }): WorkflowApps => {
   // Each with only its connections that serve it: how it stands is theirs,
   // never another account's of the same app this workflow doesn't use.

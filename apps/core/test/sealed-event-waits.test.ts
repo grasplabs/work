@@ -10,10 +10,7 @@ import { env } from "cloudflare:workers";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vite-plus/test";
 import { z } from "zod";
 
-import {
-  approveWorkflowBinding,
-  revokeWorkflowBinding,
-} from "../src/workflow-bindings.ts";
+import { approveBinding, revokeBinding } from "../src/binding-approvals.ts";
 import { generatedModule } from "../src/workflow-builds.ts";
 import { publishCatalogContract } from "../src/workflow-catalog.ts";
 import { createWorkflowResource } from "../src/workflow-resources.ts";
@@ -171,11 +168,16 @@ const eventWorkflow = async () => {
   const approvals: Record<string, string> = {};
   for (const alias of ["jobEvents", "otherEvents"]) {
     // oxlint-disable-next-line no-await-in-loop -- two approvals, in turn
-    const approval = await approveWorkflowBinding(env, admin, workflow.id, {
-      alias,
-      target: { kind: "event" },
-      reviewed: { version: 1 },
-    });
+    const approval = await approveBinding(
+      env,
+      admin,
+      { type: "workflow", id: workflow.id },
+      {
+        alias,
+        target: { kind: "event" },
+        reviewed: { version: 1 },
+      }
+    );
     approvals[alias] = approval.id;
   }
   return { admin, workflow, approvals };
@@ -724,7 +726,12 @@ try {
       const took = await ranAs(runId, guarded, {
         engine: inboxEngine(runId, kept),
       });
-      await revokeWorkflowBinding(env, admin, workflow.id, approvals.jobEvents);
+      await revokeBinding(
+        env,
+        admin,
+        { type: "workflow", id: workflow.id },
+        approvals.jobEvents
+      );
       const replayed = await ranAs(runId, guarded, {
         engine: inboxEngine(runId, kept),
       });

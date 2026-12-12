@@ -34,6 +34,7 @@ import { setArchived } from "../src/app-status.ts";
 import { appFor } from "../src/apps.ts";
 import { drainAuditOutboxes } from "../src/audit-drains.ts";
 import { teamsOf } from "../src/auth/identity.ts";
+import { approveBinding } from "../src/binding-approvals.ts";
 import {
   addSource,
   eraseSource,
@@ -59,9 +60,7 @@ import {
   requestPermission,
   revokePermission,
 } from "../src/permissions.ts";
-import { approveResourceBinding } from "../src/resource-bindings.ts";
 import { createTriggerResource } from "../src/trigger-resources.ts";
-import { approveWorkflowBinding } from "../src/workflow-bindings.ts";
 import { publishCatalogContract } from "../src/workflow-catalog.ts";
 import { editWorkflowDraft, workflowDraft } from "../src/workflow-editor.ts";
 import { shareWorkflowResource } from "../src/workflow-members.ts";
@@ -533,11 +532,16 @@ const recallingWorkflow = async (
     admin,
     brainGrant({ type: "workflow", workflowId: workflow.id })
   );
-  await approveWorkflowBinding(env, admin, workflow.id, {
-    alias,
-    target: { kind: "brain", permissionId },
-    reviewed: { version: 1 },
-  });
+  await approveBinding(
+    env,
+    admin,
+    { type: "workflow", id: workflow.id },
+    {
+      alias,
+      target: { kind: "brain", permissionId },
+      reviewed: { version: 1 },
+    }
+  );
   return { workflow, permissionId };
 };
 
@@ -638,12 +642,16 @@ describe("recall, as an App, a workflow and a chat reach it", setUpTime, () => {
       brainGrant({ type: "app", appId: app.app }),
       app.release.manifest.resourceVersion
     );
-    await approveResourceBinding(env, admin, {
-      app: app.app,
-      alias: "brain",
-      target: { kind: "brain", permissionId: appGrant },
-      reviewed: { version: 1 },
-    });
+    await approveBinding(
+      env,
+      admin,
+      { type: "app", id: app.app },
+      {
+        alias: "brain",
+        target: { kind: "brain", permissionId: appGrant },
+        reviewed: { version: 1 },
+      }
+    );
     // The workflow.
     const { workflow } = await recallingWorkflow(ada, admin);
     // The chat: its code, the turn's own recall before the question
@@ -714,12 +722,16 @@ describe("recall, as an App, a workflow and a chat reach it", setUpTime, () => {
       brainGrant({ type: "app", appId: app.app }),
       app.release.manifest.resourceVersion
     );
-    await approveResourceBinding(env, admin, {
-      app: app.app,
-      alias: "brain",
-      target: { kind: "brain", permissionId: grant },
-      reviewed: { version: 1 },
-    });
+    await approveBinding(
+      env,
+      admin,
+      { type: "app", id: app.app },
+      {
+        alias: "brain",
+        target: { kind: "brain", permissionId: grant },
+        reviewed: { version: 1 },
+      }
+    );
 
     const asked = async (question: string) =>
       textsOf(await askedOf(app, ada, { question, tokens: 4000 }));
@@ -778,12 +790,16 @@ describe("recall, as an App, a workflow and a chat reach it", setUpTime, () => {
       brainGrant({ type: "app", appId: app.app }),
       app.release.manifest.resourceVersion
     );
-    await approveResourceBinding(env, admin, {
-      app: app.app,
-      alias: "brain",
-      target: { kind: "brain", permissionId },
-      reviewed: { version: 1 },
-    });
+    await approveBinding(
+      env,
+      admin,
+      { type: "app", id: app.app },
+      {
+        alias: "brain",
+        target: { kind: "brain", permissionId },
+        reviewed: { version: 1 },
+      }
+    );
 
     const pack = z
       .object({
@@ -819,12 +835,16 @@ describe("recall, as an App, a workflow and a chat reach it", setUpTime, () => {
       brainGrant({ type: "app", appId: app.app }),
       app.release.manifest.resourceVersion
     );
-    await approveResourceBinding(env, admin, {
-      app: app.app,
-      alias: "brain",
-      target: { kind: "brain", permissionId },
-      reviewed: { version: 1 },
-    });
+    await approveBinding(
+      env,
+      admin,
+      { type: "app", id: app.app },
+      {
+        alias: "brain",
+        target: { kind: "brain", permissionId },
+        reviewed: { version: 1 },
+      }
+    );
     // Shared with Uma as its owner shares any App.
     await addMember(env, ada, app.app, {
       type: "person",
@@ -891,12 +911,16 @@ describe("recall, as an App, a workflow and a chat reach it", setUpTime, () => {
       brainGrant({ type: "app", appId: app.app }),
       app.release.manifest.resourceVersion
     );
-    await approveResourceBinding(env, admin, {
-      app: app.app,
-      alias: "brain",
-      target: { kind: "brain", permissionId },
-      reviewed: { version: 1 },
-    });
+    await approveBinding(
+      env,
+      admin,
+      { type: "app", id: app.app },
+      {
+        alias: "brain",
+        target: { kind: "brain", permissionId },
+        reviewed: { version: 1 },
+      }
+    );
     const before = textsOf(await askedOf(app, ada, asks));
     await revokePermission(env, admin, permissionId);
     // A workflow whose grant is revoked after its binding was approved.
@@ -924,12 +948,16 @@ describe("recall, as an App, a workflow and a chat reach it", setUpTime, () => {
       brainGrant({ type: "app", appId: app.app }),
       app.release.manifest.resourceVersion
     );
-    await approveResourceBinding(env, admin, {
-      app: app.app,
-      alias: "brain",
-      target: { kind: "brain", permissionId },
-      reviewed: { version: 1 },
-    });
+    await approveBinding(
+      env,
+      admin,
+      { type: "app", id: app.app },
+      {
+        alias: "brain",
+        target: { kind: "brain", permissionId },
+        reviewed: { version: 1 },
+      }
+    );
     const { workflow } = await recallingWorkflow(ada, admin);
     const tooLong = `${word} `.repeat(2001).slice(0, 2001);
     const asked = [
@@ -1506,11 +1534,16 @@ const recallingThen = async (
     admin,
     brainGrant({ type: "workflow", workflowId: workflow.id })
   );
-  await approveWorkflowBinding(env, admin, workflow.id, {
-    alias: "docs",
-    target: { kind: "brain", permissionId },
-    reviewed: { version: 1 },
-  });
+  await approveBinding(
+    env,
+    admin,
+    { type: "workflow", id: workflow.id },
+    {
+      alias: "docs",
+      target: { kind: "brain", permissionId },
+      reviewed: { version: 1 },
+    }
+  );
   return workflow;
 };
 
@@ -1780,11 +1813,16 @@ describe("what code recalls, passed on", setUpTime, () => {
         },
       ],
     });
-    await approveWorkflowBinding(env, admin, workflow.id, {
-      alias: "review",
-      target: { kind: "decision", deciders: [`person:${reviewer.userId}`] },
-      reviewed: { version: 1 },
-    });
+    await approveBinding(
+      env,
+      admin,
+      { type: "workflow", id: workflow.id },
+      {
+        alias: "review",
+        target: { kind: "decision", deciders: [`person:${reviewer.userId}`] },
+        reviewed: { version: 1 },
+      }
+    );
     await shareWorkflowResource(env, bob, workflow.id, {
       type: "person",
       id: uma.userId,
@@ -1880,12 +1918,16 @@ const boundToTeams = async (
     brainGrant({ type: "app", appId: app.app }, teams),
     app.release.manifest.resourceVersion
   );
-  await approveResourceBinding(env, admin, {
-    app: app.app,
-    alias: "brain",
-    target: { kind: "brain", permissionId },
-    reviewed: { version: 1 },
-  });
+  await approveBinding(
+    env,
+    admin,
+    { type: "app", id: app.app },
+    {
+      alias: "brain",
+      target: { kind: "brain", permissionId },
+      reviewed: { version: 1 },
+    }
+  );
   return permissionId;
 };
 
@@ -2492,12 +2534,16 @@ describe("code's recall beside team claims", setUpTime, () => {
       brainGrant({ type: "app", appId: app.app }),
       app.release.manifest.resourceVersion
     );
-    await approveResourceBinding(env, admin, {
-      app: app.app,
-      alias: "brain",
-      target: { kind: "brain", permissionId: appGrant },
-      reviewed: { version: 1 },
-    });
+    await approveBinding(
+      env,
+      admin,
+      { type: "app", id: app.app },
+      {
+        alias: "brain",
+        target: { kind: "brain", permissionId: appGrant },
+        reviewed: { version: 1 },
+      }
+    );
     const { workflow } = await recallingWorkflow(ada, admin);
     const { stub, chat, ask } = await chatOf(
       ada.userId,

@@ -91,12 +91,18 @@ const dealsApp = async () => {
     binding: "CRM",
   });
   await admin.api.permissions.grant(requested.id, { version: 1 });
-  await admin.api.resourceBindings.approve({
-    app: created.id,
-    alias: "crm",
-    target: { kind: "connector", permissionId: requested.id },
-    reviewed: { version: 1 },
-  });
+  await admin.api.bindingApprovals.approve(
+    { type: "app", id: created.id },
+    {
+      alias: "crm",
+      target: {
+        kind: "connector",
+        permissionId: requested.id,
+        contract: "pipedrive.deals@1",
+      },
+      reviewed: { version: 1 },
+    }
+  );
   return {
     builder,
     app: created.id,

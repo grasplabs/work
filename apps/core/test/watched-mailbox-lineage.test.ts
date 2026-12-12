@@ -362,15 +362,18 @@ const watchingWorkflow = async (
     actions: ["users.sendMail"],
     binding: `MAIL_${unique().toUpperCase()}`,
   });
-  await admin.api.workflowResources.approveBinding(workflow, {
-    alias: "mail",
-    target: {
-      kind: "connector",
-      permissionId,
-      contract: "microsoft-365.users@1",
-    },
-    reviewed: { version: 1 },
-  });
+  await admin.api.bindingApprovals.approve(
+    { type: "workflow", id: workflow },
+    {
+      alias: "mail",
+      target: {
+        kind: "connector",
+        permissionId,
+        contract: "microsoft-365.users@1",
+      },
+      reviewed: { version: 1 },
+    }
+  );
   const trigger = await triggerOn(admin, workflow, watched.id, named);
   let other: string | undefined;
   if (second) {
@@ -892,15 +895,18 @@ describe(
         actions: [gmailSend.tool],
         binding: `MAIL_${unique().toUpperCase()}`,
       });
-      await admin.api.workflowResources.approveBinding(workflow, {
-        alias: "mail",
-        target: {
-          kind: "connector",
-          permissionId,
-          contract: gmailSend.contract,
-        },
-        reviewed: { version: 1 },
-      });
+      await admin.api.bindingApprovals.approve(
+        { type: "workflow", id: workflow },
+        {
+          alias: "mail",
+          target: {
+            kind: "connector",
+            permissionId,
+            contract: gmailSend.contract,
+          },
+          reviewed: { version: 1 },
+        }
+      );
       await triggerOn(admin, workflow, watched.id);
       await runMinuteTasks();
       const mailSubject = `Ping ${crypto.randomUUID()}`;

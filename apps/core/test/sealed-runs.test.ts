@@ -13,7 +13,7 @@ import {
 } from "vite-plus/test";
 import { z } from "zod";
 
-import { revokeWorkflowBinding } from "../src/workflow-bindings.ts";
+import { revokeBinding } from "../src/binding-approvals.ts";
 import { generatedModule } from "../src/workflow-builds.ts";
 import {
   exportedWorkflowVersion,
@@ -777,10 +777,10 @@ return { before, after: await late };
     );
     const revokedRun = await waitingRun(revoking);
     const goneRun = await waitingRun(revoking);
-    await revokeWorkflowBinding(
+    await revokeBinding(
       serving,
       revoking.admin,
-      revoking.workflow.id,
+      { type: "workflow", id: revoking.workflow.id },
       revoking.approval.id
     );
     const revoked = await ranAs(revokedRun, call);
@@ -1391,7 +1391,12 @@ describe("a sealed run's decisions on the run host", () => {
       {
         engine: decidingEngine(revoked, async (decision) => {
           await answerAs(builder, decision, { approved: true });
-          await revokeWorkflowBinding(env, admin, workflow.id, approval.id);
+          await revokeBinding(
+            env,
+            admin,
+            { type: "workflow", id: workflow.id },
+            approval.id
+          );
         }),
       }
     );
@@ -1409,10 +1414,10 @@ describe("a sealed run's decisions on the run host", () => {
             ...steps,
             do: async (name, config, fn) => {
               if (name === "review:task#ask") {
-                await revokeWorkflowBinding(
+                await revokeBinding(
                   env,
                   unasked.admin,
-                  unasked.workflow.id,
+                  { type: "workflow", id: unasked.workflow.id },
                   unasked.approval.id
                 );
               }

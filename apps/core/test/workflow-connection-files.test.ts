@@ -10,9 +10,9 @@ import { describe, expect, it, vi } from "vite-plus/test";
 import { z } from "zod";
 
 import { appFor } from "../src/apps.ts";
+import { approveBinding } from "../src/binding-approvals.ts";
 import { requireResourceRole } from "../src/permission-resources.ts";
 import { grantPermission, requestPermission } from "../src/permissions.ts";
-import { approveWorkflowBinding } from "../src/workflow-bindings.ts";
 import { publishCatalogContract } from "../src/workflow-catalog.ts";
 import { createWorkflowResource } from "../src/workflow-resources.ts";
 import { startWorkflow } from "../src/workflow-starts.ts";
@@ -402,11 +402,16 @@ const filingWorkflow = async () => {
       actions: [action],
       binding: `MAIL_${unique().toUpperCase().replaceAll("-", "_")}`,
     });
-    await approveWorkflowBinding(env, admin, workflow.id, {
-      alias,
-      target: { kind: "connector", permissionId, contract },
-      reviewed: { version: 1 },
-    });
+    await approveBinding(
+      env,
+      admin,
+      { type: "workflow", id: workflow.id },
+      {
+        alias,
+        target: { kind: "connector", permissionId, contract },
+        reviewed: { version: 1 },
+      }
+    );
   };
   await bind(
     "attachments",
@@ -414,11 +419,16 @@ const filingWorkflow = async () => {
     "microsoft-365.users.messages.attachments@1"
   );
   await bind("mail", "users.sendMail", "microsoft-365.users@1");
-  await approveWorkflowBinding(env, admin, workflow.id, {
-    alias: "runFiles",
-    target: { kind: "files" },
-    reviewed: { version: 1 },
-  });
+  await approveBinding(
+    env,
+    admin,
+    { type: "workflow", id: workflow.id },
+    {
+      alias: "runFiles",
+      target: { kind: "files" },
+      reviewed: { version: 1 },
+    }
+  );
   return { admin, builder, workflow, mailbox, connectionId };
 };
 

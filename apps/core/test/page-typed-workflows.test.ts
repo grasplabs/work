@@ -3,7 +3,7 @@ import { env } from "cloudflare:workers";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 import { z } from "zod";
 
-import { approveWorkflowBinding } from "../src/workflow-bindings.ts";
+import { approveBinding } from "../src/binding-approvals.ts";
 import { publishCatalogContract } from "../src/workflow-catalog.ts";
 import { createWorkflowResource } from "../src/workflow-resources.ts";
 import { repairResourceTerminations } from "../src/workflows/resource-runs.ts";
@@ -191,11 +191,16 @@ describe(
         workflow.id,
         askingOf(key, "role:admin")
       );
-      await approveWorkflowBinding(env, admin.acting, workflow.id, {
-        alias: "approval",
-        target: { kind: "decision", deciders: ["role:admin"] },
-        reviewed: { version: 1 },
-      });
+      await approveBinding(
+        env,
+        admin.acting,
+        { type: "workflow", id: workflow.id },
+        {
+          alias: "approval",
+          target: { kind: "decision", deciders: ["role:admin"] },
+          reviewed: { version: 1 },
+        }
+      );
       const { app, reference } = await boundApp({
         sharing: { admin, builder, workflow },
         declares: approvalDeclared,
@@ -271,11 +276,16 @@ describe(
         workflow.id,
         askingOf(key, "role:admin")
       );
-      await approveWorkflowBinding(env, admin.acting, workflow.id, {
-        alias: "approval",
-        target: { kind: "decision", deciders: ["role:admin"] },
-        reviewed: { version: 1 },
-      });
+      await approveBinding(
+        env,
+        admin.acting,
+        { type: "workflow", id: workflow.id },
+        {
+          alias: "approval",
+          target: { kind: "decision", deciders: ["role:admin"] },
+          reviewed: { version: 1 },
+        }
+      );
       const { app, reference } = await boundApp({
         sharing: { admin, builder, workflow },
         declares: approvalDeclared,

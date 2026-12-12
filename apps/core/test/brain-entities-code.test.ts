@@ -20,6 +20,7 @@ import type { Release } from "../src/app-releases.ts";
 import { appFor } from "../src/apps.ts";
 import { drainAuditOutboxes } from "../src/audit-drains.ts";
 import { teamsOf } from "../src/auth/identity.ts";
+import { approveBinding } from "../src/binding-approvals.ts";
 import {
   erasePersonShared,
   eraseSource,
@@ -38,8 +39,6 @@ import {
 import { inJurisdiction } from "../src/durable-objects.ts";
 import { requireResourceRole } from "../src/permission-resources.ts";
 import { grantPermission, requestPermission } from "../src/permissions.ts";
-import { approveResourceBinding } from "../src/resource-bindings.ts";
-import { approveWorkflowBinding } from "../src/workflow-bindings.ts";
 import { publishCatalogContract } from "../src/workflow-catalog.ts";
 import { editWorkflowDraft, workflowDraft } from "../src/workflow-editor.ts";
 import { workflowFiles } from "../src/workflow-own.ts";
@@ -260,12 +259,16 @@ const appOf = async (owner: Member, admin: Member, teams?: string[]) => {
     brainGrant({ type: "app", appId: fixture.app }, teams),
     release.manifest.resourceVersion
   );
-  await approveResourceBinding(env, admin, {
-    app: fixture.app,
-    alias: "brain",
-    target: { kind: "brain", permissionId },
-    reviewed: { version: 1 },
-  });
+  await approveBinding(
+    env,
+    admin,
+    { type: "app", id: fixture.app },
+    {
+      alias: "brain",
+      target: { kind: "brain", permissionId },
+      reviewed: { version: 1 },
+    }
+  );
   return { ...fixture, release };
 };
 
@@ -505,11 +508,16 @@ const entitiesWorkflow = async (
     admin,
     brainGrant({ type: "workflow", workflowId: workflow.id })
   );
-  await approveWorkflowBinding(env, admin, workflow.id, {
-    alias: "docs",
-    target: { kind: "brain", permissionId },
-    reviewed: { version: 1 },
-  });
+  await approveBinding(
+    env,
+    admin,
+    { type: "workflow", id: workflow.id },
+    {
+      alias: "docs",
+      target: { kind: "brain", permissionId },
+      reviewed: { version: 1 },
+    }
+  );
   return workflow;
 };
 
@@ -1537,11 +1545,16 @@ const readThenWorkflow = async (
     admin,
     brainGrant({ type: "workflow", workflowId: workflow.id })
   );
-  await approveWorkflowBinding(env, admin, workflow.id, {
-    alias: "docs",
-    target: { kind: "brain", permissionId },
-    reviewed: { version: 1 },
-  });
+  await approveBinding(
+    env,
+    admin,
+    { type: "workflow", id: workflow.id },
+    {
+      alias: "docs",
+      target: { kind: "brain", permissionId },
+      reviewed: { version: 1 },
+    }
+  );
   return workflow;
 };
 
@@ -1674,11 +1687,16 @@ describe(
           },
         ],
       });
-      await approveWorkflowBinding(env, admin.acting, workflow.id, {
-        alias: "runFiles",
-        target: { kind: "files" },
-        reviewed: { version: 1 },
-      });
+      await approveBinding(
+        env,
+        admin.acting,
+        { type: "workflow", id: workflow.id },
+        {
+          alias: "runFiles",
+          target: { kind: "files" },
+          reviewed: { version: 1 },
+        }
+      );
       // A run that read a card nobody erases, its file older, and with
       // copies of it a whole page of files (100) besides hers.
       const kept = await written(`Bert ${unique()}`);
@@ -1796,11 +1814,16 @@ describe(
         inputTokens: 1,
         outputTokens: 1,
       });
-      await approveWorkflowBinding(env, admin, workflow.id, {
-        alias: "ai",
-        target: { kind: "model", model: askedModel },
-        reviewed: { version: 1 },
-      });
+      await approveBinding(
+        env,
+        admin,
+        { type: "workflow", id: workflow.id },
+        {
+          alias: "ai",
+          target: { kind: "model", model: askedModel },
+          reviewed: { version: 1 },
+        }
+      );
       const runId = await startedRun(ada, workflow.id, {
         entity: anna.card,
         name: unique(),
@@ -1849,15 +1872,20 @@ describe(
         binding: `MAIL_${unique().toUpperCase().replaceAll("-", "_")}`,
       });
       const serving = servingMail();
-      await approveWorkflowBinding(serving, admin, workflow.id, {
-        alias: "mail",
-        target: {
-          kind: "connector",
-          permissionId,
-          contract: "composio.mail@1",
-        },
-        reviewed: { version: 1 },
-      });
+      await approveBinding(
+        serving,
+        admin,
+        { type: "workflow", id: workflow.id },
+        {
+          alias: "mail",
+          target: {
+            kind: "connector",
+            permissionId,
+            contract: "composio.mail@1",
+          },
+          reviewed: { version: 1 },
+        }
+      );
       const runId = await startedRun(
         ada,
         workflow.id,
@@ -1946,16 +1974,26 @@ const askingAboutCard = async (by: Member, admin: Member, reviewer: Member) => {
     admin,
     brainGrant({ type: "workflow", workflowId: workflow.id })
   );
-  await approveWorkflowBinding(env, admin, workflow.id, {
-    alias: "docs",
-    target: { kind: "brain", permissionId },
-    reviewed: { version: 1 },
-  });
-  await approveWorkflowBinding(env, admin, workflow.id, {
-    alias: "review",
-    target: { kind: "decision", deciders: [`person:${reviewer.userId}`] },
-    reviewed: { version: 1 },
-  });
+  await approveBinding(
+    env,
+    admin,
+    { type: "workflow", id: workflow.id },
+    {
+      alias: "docs",
+      target: { kind: "brain", permissionId },
+      reviewed: { version: 1 },
+    }
+  );
+  await approveBinding(
+    env,
+    admin,
+    { type: "workflow", id: workflow.id },
+    {
+      alias: "review",
+      target: { kind: "decision", deciders: [`person:${reviewer.userId}`] },
+      reviewed: { version: 1 },
+    }
+  );
   return workflow;
 };
 

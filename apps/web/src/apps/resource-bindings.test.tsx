@@ -1,10 +1,12 @@
 // @vitest-environment happy-dom
-import { permissionIdSchema } from "@grasp-os/shared/ids";
 import type {
-  BindingApproval,
+  AppBindingApproval,
+  BindingApprovalInput,
+  BindingSubject,
   DeclaredResource,
-  ResourceBinding,
-} from "@grasp-os/shared/resource-bindings";
+  PendingBindings,
+} from "@grasp-os/shared/binding-approvals";
+import { permissionIdSchema } from "@grasp-os/shared/ids";
 import { i18n } from "@lingui/core";
 import { I18nProvider } from "@lingui/react";
 import {
@@ -21,31 +23,32 @@ import { afterEach, describe, expect, it } from "vite-plus/test";
 import { ResourceBindings } from "./resource-bindings.tsx";
 import type { ResourcesPage } from "./resource-bindings.tsx";
 
-// An App's declared resources in its settings, as an admin binds and
+// An App's declared resources in its settings, as an admin approves and
 // revokes them and its builder reads them, against core's
-// `resourceBindings` faked at the session: what each approval and revoke
+// `bindingApprovals` faked at the session: what each approval and revoke
 // sends, and the page as core reviews it after. Who may approve and
-// revoke, and what a request does with a binding, are core's tests
-// (apps/core/test/resource-bindings.test.ts); the review offers choices
-// to admins alone (resource-bindings-review.test.ts).
+// revoke, and what a request does with an approval, are core's tests
+// (apps/core/test/resource-bindings.test.ts); what waits is offered to
+// admins alone (resource-bindings-review.test.ts).
 
 Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
 
 let root: Root | undefined;
 
 const app = "app-1";
+const subject = { type: "app", id: app } as const;
 const model = "mistral/mistral-large-2512";
 
-/** The binding of `ai` to the model, as core lists it. */
-const bound: ResourceBinding = {
+/** The approval of `ai` to the model, as core lists it. */
+const bound: AppBindingApproval = {
   id: "binding-1",
-  appId: app,
+  subject,
   alias: "ai",
   kind: "model",
   target: { kind: "model", model },
   contractId: "ai",
-  fingerprint: "f",
   declarationHash: "h",
+  fingerprint: "f",
   reviewedVersion: 1,
   status: "active",
   approvedBy: "admin-1",
@@ -54,34 +57,40 @@ const bound: ResourceBinding = {
   revokedAt: null,
 };
 
-/** The App's `ai`, bound or not, with the choices of an admin (`admin`) or none. */
-const aiOf = (
-  binding: ResourceBinding | null,
-  admin: boolean
-): DeclaredResource => ({
+/** The App's `ai`, approved or not. */
+const aiOf = (approval: AppBindingApproval | null): DeclaredResource => ({
   alias: "ai",
   kind: "model",
   contract: null,
   actions: [],
   operations: [],
   maxOutputTokens: 200,
-  state: binding === null ? "unbound" : "served",
-  binding:
-    binding === null
+  state: approval === null ? "unbound" : "served",
+  approval:
+    approval === null
       ? null
-      : { ...binding, label: { connection: null, teams: null } },
-  choices: admin ? { truncated: false, kind: "model", models: [model] } : null,
+      : { ...approval, label: { connection: null, teams: null } },
 });
+
+/** The App's live version while its `ai` waits, as core offers it to an admin. */
+const waiting: PendingBindings = {
+  subject: { ...subject, name: "Orders" },
+  version: 1,
+  bindings: [
+    {
+      alias: "ai",
+      kind: "model",
+      contractId: "ai",
+      offered: [{ target: { kind: "model", model }, label: model }],
+    },
+  ],
+};
 
 const hr = "team-hr";
 const finance = "team-finance";
 
-/**
- * The App's `brain`, bound to its grant that reads HR's too, offered that
- * grant first, then one that reads Finance's and Legal's (no longer
- * listed), then one of the company alone.
- */
-const brainOf = (admin: boolean): DeclaredResource => ({
+/** The App's `brain`, approved to its grant that reads HR's too. */
+const brain: DeclaredResource = {
   alias: "brain",
   kind: "brain",
   contract: null,
@@ -89,7 +98,7 @@ const brainOf = (admin: boolean): DeclaredResource => ({
   operations: ["recall"],
   maxOutputTokens: null,
   state: "served",
-  binding: {
+  approval: {
     ...bound,
     id: "binding-brain",
     alias: "brain",
@@ -100,37 +109,35 @@ const brainOf = (admin: boolean): DeclaredResource => ({
     },
     label: { connection: null, teams: [hr] },
   },
-  choices: admin
-    ? {
-        truncated: false,
-        kind: "brain",
-        permissions: [
-          { permissionId: "permission-hr", teams: [hr] },
-          { permissionId: "permission-two", teams: [finance, "team-legal"] },
-          { permissionId: "permission-company", teams: [] },
-        ],
-      }
-    : null,
-});
+};
+
+/** What the page asked core: an approval, or "revoke <ID>". */
+type Asked = { subject: BindingSubject; input: BindingApprovalInput } | string;
 
 /** The section for an admin (`admin`) or the App's builder: what core was asked to do. */
 const shown = async (
   admin: boolean,
-  first: ResourceBinding | null,
+  first: AppBindingApproval | null,
   others: DeclaredResource[] = []
-): Promise<(BindingApproval | string)[]> => {
-  const asked: (BindingApproval | string)[] = [];
-  let binding = first;
+): Promise<Asked[]> => {
+  const asked: Asked[] = [];
+  let approval = first;
   const session = {
-    resourceBindings: {
-      approve: async (approval: BindingApproval) => {
-        asked.push(approval);
-        binding = bound;
+    bindingApprovals: {
+      approve: async (
+        to: BindingSubject,
+        input: BindingApprovalInput
+      ): Promise<AppBindingApproval> => {
+        asked.push({ subject: to, input });
+        approval = bound;
         return await Promise.resolve(bound);
       },
-      revoke: async (id: string): Promise<ResourceBinding> => {
+      revoke: async (
+        _of: BindingSubject,
+        id: string
+      ): Promise<AppBindingApproval> => {
         asked.push(`revoke ${id}`);
-        binding = null;
+        approval = null;
         return await Promise.resolve({
           ...bound,
           status: "revoked",
@@ -151,11 +158,10 @@ const shown = async (
       review: {
         app,
         version: 1,
-        resources: [aiOf(binding, admin), ...others],
+        resources: [aiOf(approval), ...others],
         undeclared: [],
-        truncated: false,
       },
-      connections: [],
+      pending: admin && approval === null ? [waiting] : [],
       teams: new Map([
         [hr, "HR"],
         [finance, "Finance"],
@@ -219,14 +225,17 @@ describe("an App's declared resources", () => {
     document.body.replaceChildren();
   });
 
-  it("are bound by an admin to a model, for the version reviewed, and revoked only once confirmed", async () => {
+  it("are approved by an admin, for the version reviewed, from what waits, and revoked only once confirmed", async () => {
     const asked = await shown(true, null);
-    const before = { unbound: said().includes(unbound) };
-    await press("Bind ai");
-    const afterBind = {
+    const before = {
+      unbound: said().includes(unbound),
+      waiting: said().includes("Waiting for your approval"),
+    };
+    await press("Approve ai");
+    const afterApproving = {
       bound: said().includes("Bound to"),
       unbound: said().includes(unbound),
-      replace: buttons().includes("Replace the binding of ai"),
+      waiting: said().includes("Waiting for your approval"),
     };
     await press("Revoke the binding of ai");
     const confirming = asked.length;
@@ -237,7 +246,7 @@ describe("an App's declared resources", () => {
 
     expect({
       before,
-      afterBind,
+      afterApproving,
       confirming,
       asked,
       after: {
@@ -245,16 +254,18 @@ describe("an App's declared resources", () => {
         bound: said().includes("Bound to"),
       },
     }).toStrictEqual({
-      before: { unbound: true },
-      afterBind: { bound: true, unbound: false, replace: true },
+      before: { unbound: true, waiting: true },
+      afterApproving: { bound: true, unbound: false, waiting: false },
       // Asked first: nothing revoked until the admin confirms.
       confirming: 1,
       asked: [
         {
-          app,
-          alias: "ai",
-          target: { kind: "model", model },
-          reviewed: { version: 1 },
+          subject,
+          input: {
+            alias: "ai",
+            target: { kind: "model", model },
+            reviewed: { version: 1 },
+          },
         },
         "revoke binding-1",
       ],
@@ -262,43 +273,17 @@ describe("an App's declared resources", () => {
     });
   });
 
-  it("name a Brain grant by its teams' names, as offered to an admin and as bound, never by its ID", async () => {
-    await shown(true, bound, [brainOf(true)]);
-    const select = document.querySelector<HTMLElement>(
-      '[aria-label="Bind brain"] [role="combobox"]'
-    );
-    const choice = select?.textContent.trim();
-    await act(async () => {
-      select?.click();
-      const { promise, resolve } = Promise.withResolvers<boolean>();
-      setTimeout(() => {
-        resolve(true);
-      }, 0);
-      await promise;
-    });
-    const options = [...document.querySelectorAll('[role="option"]')].map(
-      (each) => each.textContent.trim()
-    );
+  it("name a Brain grant approved by its teams' names, never by its ID", async () => {
+    await shown(true, bound, [brain]);
 
     expect({
-      choice,
-      options,
       bound: said().includes("Bound toThe company's Brain and HR"),
       // Never as "Permission <ID>", which says nothing of what it reads.
       ids: said().includes("Permission permission-"),
-    }).toStrictEqual({
-      choice: "The company's Brain and HR",
-      options: [
-        "The company's Brain and HR",
-        "The company's Brain, Finance, and team-legal",
-        "The company's Brain",
-      ],
-      bound: true,
-      ids: false,
-    });
+    }).toStrictEqual({ bound: true, ids: false });
   });
 
-  it("show the App's builder how each is bound, with nothing to bind or revoke", async () => {
+  it("show the App's builder how each is bound, with nothing to approve or revoke", async () => {
     await shown(false, bound);
 
     expect({

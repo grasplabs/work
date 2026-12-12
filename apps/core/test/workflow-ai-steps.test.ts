@@ -154,16 +154,22 @@ describe("the release's general contracts", { timeout: 60_000 }, () => {
         },
       })
     );
-    await admin.api.workflowResources.approveBinding(workflow.id, {
-      alias: "ai",
-      target: { kind: "model", model: askedModel },
-      reviewed: { version: 1 },
-    });
-    await admin.api.workflowResources.approveBinding(workflow.id, {
-      alias: "check",
-      target: { kind: "decision", deciders: ["role:admin"] },
-      reviewed: { version: 1 },
-    });
+    await admin.api.bindingApprovals.approve(
+      { type: "workflow", id: workflow.id },
+      {
+        alias: "ai",
+        target: { kind: "model", model: askedModel },
+        reviewed: { version: 1 },
+      }
+    );
+    await admin.api.bindingApprovals.approve(
+      { type: "workflow", id: workflow.id },
+      {
+        alias: "check",
+        target: { kind: "decision", deciders: ["role:admin"] },
+        reviewed: { version: 1 },
+      }
+    );
     const provider = await fakeProviderFor([askedModel], {
       text: '{"line": "Hello, Ada"}',
       inputTokens: 10,

@@ -36,6 +36,12 @@ import { activeMember, organizationId } from "./auth/auth.ts";
 import { isStaffUser } from "./auth/identity.ts";
 import type { Acting } from "./auth/identity.ts";
 import {
+  approvalServing,
+  declarationOfPinned,
+  listensAsApproved,
+} from "./binding-approvals.ts";
+import { orgReads, requireTargetServes } from "./binding-targets.ts";
+import {
   permissions,
   triggerResources,
   workflowResources,
@@ -51,11 +57,6 @@ import { conversation } from "./durable-objects.ts";
 import { allowingPermissionSql } from "./permissions.ts";
 import { releaseRevocationSql } from "./release-in-force.ts";
 import { readWorkflowRow } from "./versions.ts";
-import {
-  approvalServing,
-  listensAsApproved,
-  requireTargetServes,
-} from "./workflow-bindings.ts";
 import { frozenParams } from "./workflow-params.ts";
 import { isPaused } from "./workflow-pause.ts";
 import {
@@ -167,7 +168,7 @@ import type { StateSnapshot } from "./workflows/state-snapshots.ts";
 //   fingerprint), and its target; the admitting statement requires each
 //   approval and the permission it names still active
 //   (`workflow.binding_unapproved` when there is none, or its target can't
-//   serve it now, workflow-bindings.ts's own answer). An approval is of
+//   serve it now, binding-targets.ts's own answer). An approval is of
 //   the declaration, never of a version: it serves every version that
 //   declares the alias exactly so (`servesBinding`), so a builder may
 //   publish new code under the same declaration and use it with no admin
@@ -702,8 +703,9 @@ interface Required {
  */
 const requiredSql = (id: string, required: string): SQL =>
   sql`(NOT EXISTS (SELECT 1 FROM json_each(${required}, '$.approvals') AS needed
-      WHERE NOT EXISTS (SELECT 1 FROM workflow_binding_approvals AS approval
-        WHERE approval.id = needed.value AND approval.workflow_resource_id = ${id}
+      WHERE NOT EXISTS (SELECT 1 FROM binding_approvals AS approval
+        WHERE approval.id = needed.value AND approval.subject_type = 'workflow'
+          AND approval.subject_id = ${id}
           AND approval.status = 'active'))
     AND NOT EXISTS (SELECT 1 FROM json_each(${required}, '$.permissions') AS needed
       WHERE NOT EXISTS (SELECT 1 FROM permissions AS held
@@ -727,9 +729,15 @@ const frozenBindings = async (
   const declared = versions.get(version) ?? [];
   const frozen: Record<string, unknown>[] = [];
   const required: Required = { approvals: [], permissions: [] };
+  // What the organization allows, read once for every binding's target.
+  const org = orgReads(env);
   for (const binding of declared) {
     // oxlint-disable-next-line no-await-in-loop -- one point lookup per binding
-    const approval = await approvalServing(env, id, binding);
+    const approval = await approvalServing(
+      env,
+      { type: "workflow", id },
+      declarationOfPinned(binding)
+    );
     if (approval === undefined) {
       throw workflowResourceErrors.create("workflow.binding_unapproved", {
         issues: [`${binding.alias}: No approval serves its contract.`],
@@ -740,7 +748,13 @@ const frozenBindings = async (
     let served: EventListen | undefined;
     try {
       // oxlint-disable-next-line no-await-in-loop -- one target per binding
-      served = await requireTargetServes(env, id, binding, approval.target);
+      served = await requireTargetServes(
+        env,
+        org,
+        id,
+        binding,
+        approval.target
+      );
     } catch (error) {
       if (isExpectedError(error)) {
         throw workflowResourceErrors.create("workflow.binding_unapproved", {

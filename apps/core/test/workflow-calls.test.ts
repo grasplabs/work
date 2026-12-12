@@ -2,13 +2,10 @@ import { maxAttemptTimeoutMs } from "@grasp-os/shared/workflows";
 import { env } from "cloudflare:workers";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vite-plus/test";
 
+import { approveBinding, revokeBinding } from "../src/binding-approvals.ts";
 import { personOf } from "../src/connections.ts";
 import { revokePermission } from "../src/permissions.ts";
 import { resolveUnknownOutcome } from "../src/unknown-outcomes.ts";
-import {
-  approveWorkflowBinding,
-  revokeWorkflowBinding,
-} from "../src/workflow-bindings.ts";
 import { publishCatalogContract } from "../src/workflow-catalog.ts";
 import {
   shareWorkflowResource,
@@ -182,10 +179,10 @@ describe("connector calls", () => {
       byConnection.serving
     );
     // The runs sleep before their call: their starts stand.
-    await revokeWorkflowBinding(
+    await revokeBinding(
       env,
       admin,
-      byApproval.workflow.id,
+      { type: "workflow", id: byApproval.workflow.id },
       byApproval.approval.id
     );
     await revokePermission(env, admin, byPermission.permissionId);
@@ -342,11 +339,16 @@ describe("a step's own timeout", () => {
       steps: [greetStep("greet", "2 seconds")],
       status: "greet.line",
     });
-    await approveWorkflowBinding(env, admin, workflow.id, {
-      alias: "ai",
-      target: { kind: "model", model: allowedModel },
-      reviewed: { version: 1 },
-    });
+    await approveBinding(
+      env,
+      admin,
+      { type: "workflow", id: workflow.id },
+      {
+        alias: "ai",
+        target: { kind: "model", model: allowedModel },
+        reviewed: { version: 1 },
+      }
+    );
     // The model never answers: only the attempt's timeout ends the call.
     const provider = await providerAnswering({ hang: true });
     const startedAt = Date.now();

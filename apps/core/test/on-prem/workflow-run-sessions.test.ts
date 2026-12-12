@@ -64,11 +64,14 @@ describe("an independent JSON workflow's runs on-prem", runTime, () => {
       inputTokens: 10,
       outputTokens: 5,
     });
-    await admin.api.workflowResources.approveBinding(id, {
-      alias: "ai",
-      target: { kind: "model", model: extractionModel },
-      reviewed: { version: 1 },
-    });
+    await admin.api.bindingApprovals.approve(
+      { type: "workflow", id },
+      {
+        alias: "ai",
+        target: { kind: "model", model: extractionModel },
+        reviewed: { version: 1 },
+      }
+    );
     const run = await endedRun(builder, id, await startedBy(builder, id));
     expect({ status: run.status, output: run.result }).toStrictEqual({
       status: "completed",

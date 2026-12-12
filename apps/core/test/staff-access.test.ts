@@ -295,11 +295,14 @@ describe("Grasp's staff as admins", () => {
     );
     const deciding = async (person: string) =>
       await outcome(
-        admin.api.workflowResources.approveBinding(workflow.id, {
-          alias: "check",
-          target: { kind: "decision", deciders: [`person:${person}`] },
-          reviewed: { version: 1 },
-        })
+        admin.api.bindingApprovals.approve(
+          { type: "workflow", id: workflow.id },
+          {
+            alias: "check",
+            target: { kind: "decision", deciders: [`person:${person}`] },
+            reviewed: { version: 1 },
+          }
+        )
       );
     const sharing = async (person: string) =>
       await outcome(
@@ -320,7 +323,7 @@ describe("Grasp's staff as admins", () => {
         member: await sharing(admin.userId),
       },
     }).toStrictEqual({
-      decider: { staff: "workflow.binding_invalid", member: "ok" },
+      decider: { staff: "binding.invalid", member: "ok" },
       shared: { staff: "workflow.resource_invalid", member: "ok" },
     });
   });

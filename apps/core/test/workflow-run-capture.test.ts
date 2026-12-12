@@ -10,6 +10,7 @@ import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vite-plus/test";
 
+import { approveBinding } from "../src/binding-approvals.ts";
 import { recallAs } from "../src/brain-next.ts";
 import { setConnectionAudience } from "../src/connection-audiences.ts";
 import {
@@ -18,7 +19,6 @@ import {
 } from "../src/connection-capture-key.ts";
 import { inJurisdiction } from "../src/durable-objects.ts";
 import { createTriggerResource } from "../src/trigger-resources.ts";
-import { approveWorkflowBinding } from "../src/workflow-bindings.ts";
 import { publishCatalogContract } from "../src/workflow-catalog.ts";
 import { setWorkflowParams } from "../src/workflow-params.ts";
 import { startWorkflow } from "../src/workflow-starts.ts";
@@ -181,11 +181,16 @@ const searching = async (
     binding: `MAIL_${unique().toUpperCase().replaceAll("-", "_")}`,
   });
   const serving = servingSearch();
-  await approveWorkflowBinding(serving, admin, workflow.id, {
-    alias: "mail",
-    target: { kind: "connector", permissionId, contract: "composio.mail@1" },
-    reviewed: { version: 1 },
-  });
+  await approveBinding(
+    serving,
+    admin,
+    { type: "workflow", id: workflow.id },
+    {
+      alias: "mail",
+      target: { kind: "connector", permissionId, contract: "composio.mail@1" },
+      reviewed: { version: 1 },
+    }
+  );
   return { workflow, executable, serving };
 };
 

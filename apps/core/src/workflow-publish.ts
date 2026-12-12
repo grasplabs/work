@@ -59,7 +59,7 @@ import {
 //   does; each owner other than them is told (`triggersFollowing`).
 // - New access without an admin: an approval is of one binding (alias,
 //   kind, contract key and fingerprint), whichever version declares it
-//   (workflow-bindings.ts), so going live copies nothing: a version that
+//   (binding-approvals.ts), so going live copies nothing: a version that
 //   declares a binding no active approval serves waits for an admin's,
 //   and its starts are refused until then; a revoked one stays revoked
 //   for every version, an earlier one published again included.
@@ -190,7 +190,7 @@ const activate = async (
     ...unusedKeptDeleted(
       db,
       bindingConnectionsSql(
-        sql`approval.workflow_resource_id = ${workflow.id} AND approval.status = 'active'`
+        sql`approval.subject_type = 'workflow' AND approval.subject_id = ${workflow.id} AND approval.status = 'active'`
       )
     ),
   ] as const;

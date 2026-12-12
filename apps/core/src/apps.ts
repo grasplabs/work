@@ -87,9 +87,9 @@ import {
 import type { Acting, Member } from "./auth/identity.ts";
 import {
   appMembers,
+  appReleaseStores,
   appVersions,
   apps,
-  sdkResourceBindings,
 } from "./db/core/schema.ts";
 import { isUniqueViolation, retriedBatch } from "./db/d1.ts";
 import type { DraftState } from "./draft-store.ts";
@@ -1341,10 +1341,9 @@ export const diffFiles = (
  */
 const runnableReleaseSql = (app: AppId, version: number) =>
   sql`${releaseInForceSql(app, version)}
-    AND NOT EXISTS (SELECT 1 FROM sdk_resource_bindings AS bound
-      WHERE bound.resource_id = ${app} AND bound.resource_version = ${version}
-        AND bound.kind = 'store'
-        AND NOT ${liveStoreSql(sql`bound.target_id`, Date.now())})`;
+    AND NOT EXISTS (SELECT 1 FROM app_release_stores AS bound
+      WHERE bound.app_id = ${app} AND bound.version = ${version}
+        AND NOT ${liveStoreSql(sql`bound.store_id`, Date.now())})`;
 
 /**
  * Refuses `version` of `app` once its release is out of force
@@ -1453,14 +1452,13 @@ const requireRunnableRelease = async (
 ): Promise<void> => {
   await requireInForce(env, app, version);
   const goneStore = await drizzle(env.DB)
-    .select({ store: sdkResourceBindings.targetId })
-    .from(sdkResourceBindings)
+    .select({ store: appReleaseStores.storeId })
+    .from(appReleaseStores)
     .where(
       and(
-        eq(sdkResourceBindings.resourceId, app),
-        eq(sdkResourceBindings.resourceVersion, version),
-        eq(sdkResourceBindings.kind, "store"),
-        sql`NOT ${liveStoreSql(sql`${sdkResourceBindings.targetId}`, Date.now())}`
+        eq(appReleaseStores.appId, app),
+        eq(appReleaseStores.version, version),
+        sql`NOT ${liveStoreSql(sql`${appReleaseStores.storeId}`, Date.now())}`
       )
     )
     .get();

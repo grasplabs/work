@@ -128,11 +128,14 @@ export const approvalWorkflow = async (
     `approval-${unique()}`
   );
   await publishAs(builder, id, approvalOf(contract, asking));
-  await admin.api.workflowResources.approveBinding(id, {
-    alias: "approval",
-    target: { kind: "decision", deciders: [asking.from] },
-    reviewed: { version: 1 },
-  });
+  await admin.api.bindingApprovals.approve(
+    { type: "workflow", id },
+    {
+      alias: "approval",
+      target: { kind: "decision", deciders: [asking.from] },
+      reviewed: { version: 1 },
+    }
+  );
   return id;
 };
 

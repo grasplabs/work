@@ -12,10 +12,10 @@ import { describe, expect, it, vi } from "vite-plus/test";
 import { z } from "zod";
 
 import { appFor } from "../src/apps.ts";
+import { approveBinding } from "../src/binding-approvals.ts";
 import { personOf } from "../src/connections.ts";
 import { requireResourceRole } from "../src/permission-resources.ts";
 import { grantPermission, requestPermission } from "../src/permissions.ts";
-import { approveWorkflowBinding } from "../src/workflow-bindings.ts";
 import { publishCatalogContract } from "../src/workflow-catalog.ts";
 import { editWorkflowDraft, workflowDraft } from "../src/workflow-editor.ts";
 import { createWorkflowResource } from "../src/workflow-resources.ts";
@@ -308,15 +308,20 @@ const readingWorkflow = async (guarded = false) => {
     actions: ["users.messages.attachments.get"],
     binding: `MAIL_${unique().toUpperCase().replaceAll("-", "_")}`,
   });
-  await approveWorkflowBinding(env, admin, workflow.id, {
-    alias: "mail",
-    target: {
-      kind: "connector",
-      permissionId,
-      contract: "microsoft-365.users.messages.attachments@1",
-    },
-    reviewed: { version: 1 },
-  });
+  await approveBinding(
+    env,
+    admin,
+    { type: "workflow", id: workflow.id },
+    {
+      alias: "mail",
+      target: {
+        kind: "connector",
+        permissionId,
+        contract: "microsoft-365.users.messages.attachments@1",
+      },
+      reviewed: { version: 1 },
+    }
+  );
   return { builder, workflow, mailbox };
 };
 

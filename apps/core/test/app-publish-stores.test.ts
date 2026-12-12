@@ -499,7 +499,7 @@ describe(
       await sweptAway(app, 1);
       const back = await restoredAndPublished(env, owner, app, 1);
       const bound = await env.DB.prepare(
-        "SELECT DISTINCT target_id AS store FROM sdk_resource_bindings WHERE resource_id = ? AND kind = 'store'"
+        "SELECT DISTINCT store_id AS store FROM app_release_stores WHERE app_id = ?"
       )
         .bind(app)
         .all<{ store: string }>();
@@ -703,7 +703,7 @@ describe("a store's definitions", { timeout: 120_000 }, () => {
         tree: string;
       }>();
     const bound = await env.DB.prepare(
-      "SELECT resource_version AS version, target_version AS definition FROM sdk_resource_bindings WHERE target_id = ? ORDER BY resource_version"
+      "SELECT version, store_version AS definition FROM app_release_stores WHERE store_id = ? ORDER BY version"
     )
       .bind(store)
       .all<{ version: number; definition: number }>();

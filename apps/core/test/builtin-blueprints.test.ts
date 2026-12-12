@@ -950,11 +950,14 @@ describe("the built-in blueprints", () => {
       inputTokens: 1,
       outputTokens: 1,
     });
-    await admin.api.workflowResources.approveBinding(workflow.id, {
-      alias: "ai",
-      target: { kind: "model", model: testModel },
-      reviewed: { version: 1 },
-    });
+    await admin.api.bindingApprovals.approve(
+      { type: "workflow", id: workflow.id },
+      {
+        alias: "ai",
+        target: { kind: "model", model: testModel },
+        reviewed: { version: 1 },
+      }
+    );
     const started = await startAppBinding(
       env,
       authorityOf(created.app.id, builder.userId),

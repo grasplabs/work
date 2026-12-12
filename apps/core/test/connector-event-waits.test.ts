@@ -20,6 +20,7 @@ import { z } from "zod";
 import { invoiceMail } from "../../connect/test/fixtures/graph-events.ts";
 import { drainAuditOutboxes } from "../src/audit-drains.ts";
 import { isOutboxWrite } from "../src/audit-outbox.ts";
+import { approveBinding, revokeBinding } from "../src/binding-approvals.ts";
 import { personOf } from "../src/connections.ts";
 import { countingQueries as countingOf } from "../src/db/d1.ts";
 import { workspace } from "../src/durable-objects.ts";
@@ -33,10 +34,6 @@ import {
 import { retryErasures } from "../src/person-erasure.ts";
 import { personalWorkspaceId } from "../src/personal-workspace.ts";
 import { createTriggerResource } from "../src/trigger-resources.ts";
-import {
-  approveWorkflowBinding,
-  revokeWorkflowBinding,
-} from "../src/workflow-bindings.ts";
 import { publishCatalogContract } from "../src/workflow-catalog.ts";
 import { shareWorkflowResource } from "../src/workflow-members.ts";
 import {
@@ -319,11 +316,16 @@ const mailWorkflow = async (
     },
     actions,
   });
-  const approval = await approveWorkflowBinding(env, admin, workflow.id, {
-    alias: "mail",
-    target: { kind: "event", permissionId: grant },
-    reviewed: { version: 1 },
-  });
+  const approval = await approveBinding(
+    env,
+    admin,
+    { type: "workflow", id: workflow.id },
+    {
+      alias: "mail",
+      target: { kind: "event", permissionId: grant },
+      reviewed: { version: 1 },
+    }
+  );
   return {
     admin,
     workflow,
@@ -876,10 +878,10 @@ describe("waits on a connection's events", () => {
     const racing = interleaving(
       { pattern: / AS held$/u, bound: mailing.workflow.id },
       async () => {
-        await revokeWorkflowBinding(
+        await revokeBinding(
           env,
           admin,
-          mailing.workflow.id,
+          { type: "workflow", id: mailing.workflow.id },
           mailing.approval
         );
       }
@@ -919,10 +921,10 @@ describe("waits on a connection's events", () => {
     const listening = await listenedAt(mailing.connectionId);
     const runId = await waitingRun(mailing, "conv-1");
     await delivered(mail(mailing.connectionId, "conv-1"));
-    await revokeWorkflowBinding(
+    await revokeBinding(
       env,
       admin,
-      mailing.workflow.id,
+      { type: "workflow", id: mailing.workflow.id },
       mailing.approval
     );
     await delivered(mail(mailing.connectionId, "conv-2"));
@@ -1146,7 +1148,7 @@ describe("waits on a connection's events", () => {
     const admin = await person("admin");
     const mailing = await mailWorkflow(admin, await connection());
     await env.DB.prepare(
-      "UPDATE workflow_binding_approvals SET event_listen = ? WHERE id = ?"
+      "UPDATE binding_approvals SET event_listen = ? WHERE id = ?"
     )
       .bind(
         JSON.stringify({
@@ -1910,11 +1912,16 @@ describe("a personal connection's consent", () => {
       object: { type: "connection", connectionId },
       actions: [readAction],
     });
-    await approveWorkflowBinding(env, admin, workflow.id, {
-      alias: "mail",
-      target: { kind: "event", permissionId: grant },
-      reviewed: { version: 2 },
-    });
+    await approveBinding(
+      env,
+      admin,
+      { type: "workflow", id: workflow.id },
+      {
+        alias: "mail",
+        target: { kind: "event", permissionId: grant },
+        reviewed: { version: 2 },
+      }
+    );
     await delivered(mail(connectionId, "conv-1", { owner: owner.userId }));
 
     expect({
@@ -1985,18 +1992,39 @@ describe("a personal connection's consent", () => {
       payload:
         (await payloadIn(owner, mailing.connectionId, event.id)) !== undefined,
     };
-    await approveWorkflowBinding(env, admin, mailing.workflow.id, {
-      alias: "mail",
-      target: { kind: "event", permissionId: mailing.grant },
-      reviewed: { version: 1 },
-    });
+    const replacing = await approveBinding(
+      env,
+      admin,
+      { type: "workflow", id: mailing.workflow.id },
+      {
+        alias: "mail",
+        target: { kind: "event", permissionId: mailing.grant },
+        reviewed: { version: 1 },
+      }
+    );
+    // The owner's consent was theirs to give: the approval that replaces
+    // theirs carries none of it.
+    const consents = await env.DB.prepare(
+      "SELECT id, status, owner_consented_by AS consentedBy FROM binding_approvals WHERE subject_type = 'workflow' AND subject_id = ? ORDER BY status DESC"
+    )
+      .bind(mailing.workflow.id)
+      .all<{ id: string; status: string; consentedBy: string | null }>();
     expect({
       before,
+      consents: consents.results,
       listened: await listenedAt(mailing.connectionId),
       kept: await keptCount(mailing.connectionId),
       payload: await payloadIn(owner, mailing.connectionId, event.id),
     }).toStrictEqual({
       before: { kept: 1, payload: true },
+      consents: [
+        {
+          id: mailing.approval,
+          status: "revoked",
+          consentedBy: owner.userId,
+        },
+        { id: replacing.id, status: "active", consentedBy: null },
+      ],
       listened: [],
       kept: 0,
       payload: undefined,
@@ -2020,10 +2048,10 @@ describe("a personal connection's consent", () => {
         return event;
       })
     );
-    await revokeWorkflowBinding(
+    await revokeBinding(
       env,
       owner,
-      approved.workflow.id,
+      { type: "workflow", id: approved.workflow.id },
       approved.approval
     );
     await revokePermission(env, owner, grantedOnly.grant);
@@ -2094,11 +2122,16 @@ describe("a personal connection's consent", () => {
       inbox: await inboxOf(laterRun),
     };
     // The owner approves the version live now: its runs wait again.
-    await approveWorkflowBinding(env, owner, mailing.workflow.id, {
-      alias: "mail",
-      target: { kind: "event", permissionId: mailing.grant },
-      reviewed: { version: 2 },
-    });
+    await approveBinding(
+      env,
+      owner,
+      { type: "workflow", id: mailing.workflow.id },
+      {
+        alias: "mail",
+        target: { kind: "event", permissionId: mailing.grant },
+        reviewed: { version: 2 },
+      }
+    );
     const approvedRun = await waitingRun(mailing, "conv-3", owner, 2);
     await reachesWait(mailing, approvedRun, "conv-3");
     await delivered(
@@ -2194,11 +2227,16 @@ const approving = async (
   );
   return await outcomeOf(
     (async () => {
-      await approveWorkflowBinding(env, admin, workflow.id, {
-        alias: "mail",
-        target: await target(workflow.id),
-        reviewed: { version: 1 },
-      });
+      await approveBinding(
+        env,
+        admin,
+        { type: "workflow", id: workflow.id },
+        {
+          alias: "mail",
+          target: await target(workflow.id),
+          reviewed: { version: 1 },
+        }
+      );
     })()
   );
 };
@@ -2258,11 +2296,11 @@ describe("approving a wait on a connection's events", () => {
         permissionId: await grantOn(admin, id, shared),
       })),
     }).toStrictEqual({
-      notReading: "workflow.binding_invalid",
-      othersGrant: "workflow.binding_invalid",
-      disconnected: "workflow.binding_invalid",
-      source: "workflow.binding_invalid",
-      none: "workflow.binding_invalid",
+      notReading: "binding.invalid",
+      othersGrant: "binding.invalid",
+      disconnected: "binding.invalid",
+      source: "binding.invalid",
+      none: "binding.invalid",
       reading: "fulfilled",
     });
   });
@@ -2298,7 +2336,7 @@ describe("approving a wait on a connection's events", () => {
       aMailbox: await approving(admin, onPart("inbox"), files),
       aDrive: await approving(admin, onPart("b!drive-1"), files),
     }).toStrictEqual({
-      aMailbox: "workflow.binding_invalid",
+      aMailbox: "binding.invalid",
       aDrive: "fulfilled",
     });
   });
@@ -2696,11 +2734,16 @@ describe("what one delivery hands, past its bound and its refusals", () => {
         bound: JSON.stringify([await keptIdOf(connectionId, event.id)]),
       },
       async () => {
-        await approveWorkflowBinding(env, owner, staying.workflow.id, {
-          alias: "mail",
-          target: { kind: "event", permissionId: staying.grant },
-          reviewed: { version: 1 },
-        });
+        await approveBinding(
+          env,
+          owner,
+          { type: "workflow", id: staying.workflow.id },
+          {
+            alias: "mail",
+            target: { kind: "event", permissionId: staying.grant },
+            reviewed: { version: 1 },
+          }
+        );
       }
     );
     await sweepEventWaits(sweeping);

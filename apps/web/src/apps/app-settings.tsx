@@ -803,16 +803,18 @@ const readDeclared = async (session: Session, app: string) => {
   return { integrations, catalog };
 };
 
-/** The App's declared resources and their bindings, the teams to name them by, and an admin's connections. */
+/** The App's declared resources and their approvals, the teams to name them by, and for an admin what waits. */
 const readResources =
   (decides: boolean) =>
   async (session: Session, app: string): Promise<ResourcesPage> => {
-    const [review, connections, teams] = await Promise.all([
-      session.resourceBindings.review(app),
-      decides ? session.connections.list() : [],
+    const [review, pending, teams] = await Promise.all([
+      session.bindingApprovals.review(app),
+      decides
+        ? session.bindingApprovals.pendingOf({ type: "app", id: app })
+        : [],
       readTeams(session),
     ]);
-    return { review, connections, teams };
+    return { review, pending, teams };
   };
 
 const readResourcesAsAdmin = readResources(true);

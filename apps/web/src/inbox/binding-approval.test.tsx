@@ -1,8 +1,9 @@
 // @vitest-environment happy-dom
 import { setTimeout as sleep } from "node:timers/promises";
 
+import { bindingErrors } from "@grasp-os/shared/binding-approvals";
+import type { BindingSubject } from "@grasp-os/shared/binding-approvals";
 import type { BindingApprovalItem } from "@grasp-os/shared/waiting";
-import { workflowResourceErrors } from "@grasp-os/shared/workflow-resources";
 import { i18n } from "@lingui/core";
 import { I18nProvider } from "@lingui/react";
 import {
@@ -22,12 +23,13 @@ import { ItemDetail } from "./item-detail.tsx";
 import { inboxItems } from "./items.ts";
 import type { Waiting } from "./waiting.ts";
 
-// A workflow's bindings that wait on an admin, in the inbox, against core's
-// workflowResources as the page reaches them over RPC, faked: each binding
-// core offers targets for is approved with exactly the chosen target, for
-// the version shown; a connector it offers none for leads to the
-// workflow's page, where such kinds are offered targets, and a binding
-// nothing serves says it needs a grant; neither offers anything to press.
+// An App's or a workflow's bindings that wait on an admin, in the inbox,
+// against core's bindingApprovals as the page reaches them over RPC,
+// faked: each binding core offers targets for is approved with exactly the
+// chosen target, for the version shown; a connector it offers none for
+// leads to the subject's own page, where such kinds are offered targets,
+// and a binding nothing serves says it needs a grant; neither offers
+// anything to press.
 // Opened in place of an item just answered, Approve waits a moment; once
 // an approval is through or refused, the inbox is told it landed.
 
@@ -37,15 +39,21 @@ let root: Root | undefined;
 
 const readAt = "2026-10-30T12:00:00.000Z";
 
-const item: BindingApprovalItem = {
+const workflow = { type: "workflow", id: "workflow-quotes" } as const;
+
+/** What waits on `subject`, named `name`. */
+const itemOf = (
+  subject: BindingSubject,
+  name: string
+): BindingApprovalItem => ({
   kind: "bindingApproval",
-  id: "bindingApproval:workflow-quotes:2",
+  id: `bindingApproval:${subject.type}:${subject.id}:2`,
   at: null,
   urgent: true,
   waitsOn: { type: "admin" },
   verdicts: [],
   pending: {
-    workflow: { id: "workflow-quotes", name: "Quotes" },
+    subject: { ...subject, name },
     version: 2,
     bindings: [
       {
@@ -77,7 +85,7 @@ const item: BindingApprovalItem = {
       },
     ],
   },
-};
+});
 
 /**
  * The item's detail, with what core was asked to approve: `arriving` in
@@ -86,14 +94,19 @@ const item: BindingApprovalItem = {
 const shown = async ({
   arriving = false,
   refused = false,
-}: { arriving?: boolean; refused?: boolean } = {}) => {
-  const approved: { id: string; input: unknown }[] = [];
-  const workflowResources = {
-    approveBinding: async (id: string, input: unknown) => {
+  item = itemOf(workflow, "Quotes"),
+}: {
+  arriving?: boolean;
+  refused?: boolean;
+  item?: BindingApprovalItem;
+} = {}) => {
+  const approved: { subject: unknown; input: unknown }[] = [];
+  const bindingApprovals = {
+    approve: async (subject: unknown, input: unknown) => {
       await Promise.resolve();
-      approved.push({ id, input });
+      approved.push({ subject, input });
       if (refused) {
-        throw workflowResourceErrors.create("workflow.binding_conflict");
+        throw bindingErrors.create("binding.conflict");
       }
       return {};
     },
@@ -101,9 +114,9 @@ const shown = async ({
   const core = {
     withSession: async <T,>(
       action: (session: {
-        workflowResources: typeof workflowResources;
+        bindingApprovals: typeof bindingApprovals;
       }) => Promise<T>
-    ): Promise<T> => await action({ workflowResources }),
+    ): Promise<T> => await action({ bindingApprovals }),
   };
   const waiting = {
     held: { state: "ready", data: [] },
@@ -181,7 +194,7 @@ const button = (name: string): HTMLButtonElement | undefined =>
     (each) => each.getAttribute("aria-label") === name
   );
 
-describe("a workflow's bindings in the inbox", () => {
+describe("an App's or a workflow's bindings in the inbox", () => {
   afterEach(() => {
     act(() => {
       root?.unmount();
@@ -214,7 +227,7 @@ describe("a workflow's bindings in the inbox", () => {
       title: "Approve what Quotes reaches",
       approved: [
         {
-          id: "workflow-quotes",
+          subject: workflow,
           input: {
             alias: "summary",
             target: { kind: "model", model: "anthropic/claude" },
@@ -244,6 +257,29 @@ describe("a workflow's bindings in the inbox", () => {
       approve: [undefined, undefined],
       grant: true,
       leads: ["/workflows/workflow-quotes?view=settings&section=files"],
+    });
+  });
+
+  it("leads to an App's settings for a connector it offers no target for, and says a binding nothing serves needs the App's grant", async () => {
+    const { title } = await shown({
+      item: itemOf({ type: "app", id: "app-orders" }, "Orders"),
+    });
+
+    expect({
+      title,
+      grant: document.body.textContent.includes(
+        "Nothing this App has access to can be used for this. Give the App the access it needs, or try again later."
+      ),
+      leads: [...document.querySelectorAll("a")]
+        .filter(
+          (link) =>
+            link.textContent.trim() === "Approve it on the App's settings"
+        )
+        .map((link) => link.getAttribute("href")),
+    }).toStrictEqual({
+      title: "Approve what Orders reaches",
+      grant: true,
+      leads: ["/apps/app-orders/settings?section=connections"],
     });
   });
 

@@ -1,6 +1,7 @@
 import type { AiProvidersApi } from "./ai-providers.ts";
 import type { AppsApi } from "./apps.ts";
 import type { AuditApi } from "./audit-log.ts";
+import type { BindingApprovalsApi } from "./binding-approvals.ts";
 import type { BoardReportApi } from "./board-report.ts";
 import type { BrainMemoriesApi } from "./brain-memories.ts";
 import type { BrainSourcesApi } from "./brain-sources.ts";
@@ -31,7 +32,6 @@ import type { OrgSettingsApi } from "./org-settings.ts";
 import type { OrganizationApi } from "./organization.ts";
 import type { PagesApi } from "./pages.ts";
 import type { PermissionsApi } from "./permissions.ts";
-import type { ResourceBindingsApi } from "./resource-bindings.ts";
 import type { Role } from "./roles.ts";
 import type { SessionsApi } from "./sign-in.ts";
 import type { SignalsApi } from "./signals.ts";
@@ -117,10 +117,11 @@ export interface SessionApi {
   /** Permissions of Apps and agents. */
   readonly permissions: PermissionsApi;
   /**
-   * Which provider serves each resource an App's actions declare: approved
-   * and revoked by admins only, listed for admins and the App's builders.
+   * What serves each binding an App or a workflow declares: approved and
+   * revoked by admins only, listed for admins and those who may read the
+   * App's or workflow's settings.
    */
-  readonly resourceBindings: ResourceBindingsApi;
+  readonly bindingApprovals: BindingApprovalsApi;
   /**
    * The App registry and each App's code: the Apps the person owns or that
    * are shared with them, and every App for admins.

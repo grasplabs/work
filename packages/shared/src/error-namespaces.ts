@@ -22,6 +22,7 @@ export const familyNamespaces = [
   "app_data",
   "audit",
   "auth",
+  "binding",
   "brain",
   "capability",
   "channel",

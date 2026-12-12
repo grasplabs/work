@@ -6,13 +6,13 @@ import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
+import { approveBinding } from "../src/binding-approvals.ts";
 import {
   answerDecision,
   confirmDecision,
   decisionFor,
   reviewDecision,
 } from "../src/decisions/decisions.ts";
-import { approveWorkflowBinding } from "../src/workflow-bindings.ts";
 import { publishCatalogContract } from "../src/workflow-catalog.ts";
 import { setWorkflowParams } from "../src/workflow-params.ts";
 import { createWorkflowResource } from "../src/workflow-resources.ts";
@@ -406,11 +406,16 @@ describe("JSON run retention", { timeout: 60_000 }, () => {
       workflow.id,
       approvalDefinition(contract)
     );
-    await approveWorkflowBinding(env, admin.acting, workflow.id, {
-      alias: "approval",
-      target: { kind: "decision", deciders: [`person:${reviewer.userId}`] },
-      reviewed: { version: 1 },
-    });
+    await approveBinding(
+      env,
+      admin.acting,
+      { type: "workflow", id: workflow.id },
+      {
+        alias: "approval",
+        target: { kind: "decision", deciders: [`person:${reviewer.userId}`] },
+        reviewed: { version: 1 },
+      }
+    );
     await setWorkflowParams(env, owner.acting, workflow.id, {
       values: { reviewer: `person:${reviewer.userId}` },
       expectedRevision: 0,

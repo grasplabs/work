@@ -331,11 +331,14 @@ const seedWorkflow = async (
     if (teamId === undefined) {
       throw new Error(`No team ${decision.team}`);
     }
-    await adminSession.api.workflowResources.approveBinding(created.id, {
-      alias: decision.binding,
-      target: { kind: "decision", deciders: [`team:${teamId}`] },
-      reviewed: { version: 1 },
-    });
+    await adminSession.api.bindingApprovals.approve(
+      { type: "workflow", id: created.id },
+      {
+        alias: decision.binding,
+        target: { kind: "decision", deciders: [`team:${teamId}`] },
+        reviewed: { version: 1 },
+      }
+    );
     const { revision } = await resources.params(created.id);
     await resources.setParams(created.id, {
       values: { [decision.param]: `team:${teamId}` },

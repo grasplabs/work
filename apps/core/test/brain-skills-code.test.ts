@@ -14,6 +14,7 @@ import { callAppFunction } from "../src/app-functions.ts";
 import { addMember } from "../src/app-members.ts";
 import type { Release } from "../src/app-releases.ts";
 import { appFor } from "../src/apps.ts";
+import { approveBinding } from "../src/binding-approvals.ts";
 import { addOwnSkill } from "../src/brain-next.ts";
 import { installShippedSkills, selectSkillsFor } from "../src/brain-skills.ts";
 import {
@@ -29,13 +30,11 @@ import {
   requestPermission,
   revokePermission,
 } from "../src/permissions.ts";
-import { approveResourceBinding } from "../src/resource-bindings.ts";
 import {
   approveShare,
   saveOwnSkill,
   shareOwnSkill,
 } from "../src/skill-shares.ts";
-import { approveWorkflowBinding } from "../src/workflow-bindings.ts";
 import { publishCatalogContract } from "../src/workflow-catalog.ts";
 import { shareWorkflowResource } from "../src/workflow-members.ts";
 import { createWorkflowResource } from "../src/workflow-resources.ts";
@@ -186,12 +185,16 @@ const boundAppOf = async (owner: Member, admin: Member) => {
     brainGrant({ type: "app", appId: app.app }),
     app.release.manifest.resourceVersion
   );
-  await approveResourceBinding(env, admin, {
-    app: app.app,
-    alias: "brain",
-    target: { kind: "brain", permissionId },
-    reviewed: { version: 1 },
-  });
+  await approveBinding(
+    env,
+    admin,
+    { type: "app", id: app.app },
+    {
+      alias: "brain",
+      target: { kind: "brain", permissionId },
+      reviewed: { version: 1 },
+    }
+  );
   return { ...app, permissionId };
 };
 
@@ -316,18 +319,28 @@ const skillsWorkflow = async (
     brainGrant({ type: "workflow", workflowId: workflow.id })
   );
   if (bind) {
-    await approveWorkflowBinding(env, admin, workflow.id, {
-      alias: "docs",
-      target: { kind: "brain", permissionId },
-      reviewed: { version: 1 },
-    });
+    await approveBinding(
+      env,
+      admin,
+      { type: "workflow", id: workflow.id },
+      {
+        alias: "docs",
+        target: { kind: "brain", permissionId },
+        reviewed: { version: 1 },
+      }
+    );
   }
   if (holdFor !== undefined) {
-    await approveWorkflowBinding(env, admin, workflow.id, {
-      alias: "go",
-      target: { kind: "decision", deciders: [`person:${holdFor.userId}`] },
-      reviewed: { version: 1 },
-    });
+    await approveBinding(
+      env,
+      admin,
+      { type: "workflow", id: workflow.id },
+      {
+        alias: "go",
+        target: { kind: "decision", deciders: [`person:${holdFor.userId}`] },
+        reviewed: { version: 1 },
+      }
+    );
   }
   return { workflow, permissionId };
 };

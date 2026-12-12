@@ -4,7 +4,7 @@ import { workflowErrors } from "@grasp-os/shared/workflows";
 import type { WorkflowDuration } from "@grasp-os/workerflow/contracts";
 import { afterEach, beforeAll, describe, expect, it } from "vite-plus/test";
 
-import { revokeWorkflowBinding } from "../src/workflow-bindings.ts";
+import { revokeBinding } from "../src/binding-approvals.ts";
 import { endLiveResourceRuns } from "./json-workflow-apps.ts";
 import { connectModels } from "./model-provider.ts";
 import { admittedFreely } from "./runs.ts";
@@ -182,10 +182,10 @@ describe("a sealed run's catches, raises, retries and sleeps on the run host", (
     const revoking = await sealedWorkflow();
     const swallowing = await waitingRun(revoking);
     const rejecting = await waitingRun(revoking);
-    await revokeWorkflowBinding(
+    await revokeBinding(
       serving,
       revoking.admin,
-      revoking.workflow.id,
+      { type: "workflow", id: revoking.workflow.id },
       revoking.approval.id
     );
     const swallowed = await ranAs(

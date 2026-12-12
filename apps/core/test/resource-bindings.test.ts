@@ -3,18 +3,19 @@ import { env } from "cloudflare:workers";
 import { and, eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import { beforeEach, describe, expect, it } from "vite-plus/test";
-import { z } from "zod";
+import { ZodError, z } from "zod";
 
 import { callAppFunction } from "../src/app-functions.ts";
-import { appMembers, appResourceBindings } from "../src/db/core/schema.ts";
+import {
+  approveBinding,
+  listBindings,
+  revokeBinding,
+} from "../src/binding-approvals.ts";
+import { appMembers, bindingApprovals } from "../src/db/core/schema.ts";
 import { revokeRelease } from "../src/release-retention.ts";
+import { reviewAppBindings } from "../src/resource-bindings.ts";
 import {
-  approveResourceBinding,
-  listResourceBindings,
-  reviewResourceBindings,
-  revokeResourceBinding,
-} from "../src/resource-bindings.ts";
-import {
+  active,
   answer,
   approveModel,
   auditedFor,
@@ -29,10 +30,21 @@ import {
   requestFor,
   sealedApp,
   sentText,
+  subjectOf,
   writerApproval,
 } from "./resource-bindings-harness.ts";
 import { failure, person } from "./sealed-apps.ts";
 import { adminCallSecret } from "./test-env.ts";
+
+/** "unreadable" where `work` fails as a stored row doesn't parse, or its error. */
+const unreadable = async (work: () => Promise<unknown>): Promise<unknown> => {
+  try {
+    await work();
+    return "read";
+  } catch (error) {
+    return error instanceof ZodError ? "unreadable" : error;
+  }
+};
 
 // An App's declared resources reach real providers only through bindings
 // an admin approved, and the live grant each names, through core's
@@ -100,7 +112,7 @@ describe("resource bindings", { timeout: 120_000 }, () => {
     const admin = await person("admin");
     const refused = await failure(
       async () =>
-        await approveResourceBinding(env, admin, writerApproval(tooLong))
+        await approveBinding(env, admin, subjectOf(tooLong), writerApproval)
     );
     const sealed = await sealedApp(modelFiles(65_536));
     await approveModel(sealed);
@@ -110,14 +122,14 @@ describe("resource bindings", { timeout: 120_000 }, () => {
     const tagged = await call(withProvider, sealed, "assist.tag", {
       text: "Notes",
     });
-    const bindings = await listResourceBindings(env, admin, tooLong.app);
+    const bindings = await listBindings(env, admin, subjectOf(tooLong));
     expect({
       refused,
       bound: bindings.length,
       tagged: outcomeOf(tagged),
       sent: provider.requests.map(({ body }) => body),
     }).toStrictEqual({
-      refused: "permission.model_too_small",
+      refused: "binding.model_too_small",
       bound: 0,
       tagged: { tags: ["launch"] },
       sent: [expect.objectContaining({ max_tokens: 32_768 })],
@@ -195,7 +207,12 @@ describe("resource bindings", { timeout: 120_000 }, () => {
       // oxlint-disable-next-line no-await-in-loop -- until the first request is out
       await scheduler.wait(10);
     }
-    await revokeResourceBinding(env, await person("admin"), binding.id);
+    await revokeBinding(
+      env,
+      await person("admin"),
+      subjectOf(sealed),
+      binding.id
+    );
     gate.resolve(null);
     const result = await running;
     expect({
@@ -253,10 +270,15 @@ describe("resource bindings", { timeout: 120_000 }, () => {
 
   it("are approved by admins only, never builders", async () => {
     const sealed = await sealedApp(modelFiles());
-    const approval = writerApproval(sealed);
     await expect(
       failure(
-        async () => await approveResourceBinding(env, sealed.owner, approval)
+        async () =>
+          await approveBinding(
+            env,
+            sealed.owner,
+            subjectOf(sealed),
+            writerApproval
+          )
       )
     ).resolves.toBe("role.forbidden");
   });
@@ -264,11 +286,13 @@ describe("resource bindings", { timeout: 120_000 }, () => {
   it("bind only what the reviewed version declares, to what may serve it", async () => {
     const sealed = await sealedApp(modelFiles());
     const admin = await person("admin");
-    const approval = writerApproval(sealed);
     const refusal = async (change: object) =>
       await failure(
         async () =>
-          await approveResourceBinding(env, admin, { ...approval, ...change })
+          await approveBinding(env, admin, subjectOf(sealed), {
+            ...writerApproval,
+            ...change,
+          })
       );
     expect({
       undeclared: await refusal({ alias: "mailer" }),
@@ -280,31 +304,38 @@ describe("resource bindings", { timeout: 120_000 }, () => {
       }),
       notCurrent: await refusal({ reviewed: { version: 2 } }),
     }).toStrictEqual({
-      undeclared: "permission.undeclared",
-      otherKind: "permission.undeclared",
-      notAllowed: "permission.target_invalid",
-      notCurrent: "app.conflict",
+      undeclared: "binding.undeclared",
+      otherKind: "binding.invalid",
+      notAllowed: "binding.invalid",
+      notCurrent: "binding.conflict",
     });
   });
 
-  it("replace an alias's binding when approved again, audited", async () => {
+  it("replace a declaration's approval when approved again, audited", async () => {
     const sealed = await sealedApp(modelFiles());
     const admin = await person("admin");
-    const first = await approveResourceBinding(
+    const first = await approveBinding(
       env,
       admin,
-      writerApproval(sealed)
+      subjectOf(sealed),
+      writerApproval
     );
-    const second = await approveResourceBinding(
+    const second = await approveBinding(
       env,
       admin,
-      writerApproval(sealed)
+      subjectOf(sealed),
+      writerApproval
     );
-    const listed = await listResourceBindings(env, sealed.owner, sealed.app);
-    expect(listed.map(({ id, status }) => ({ id, status }))).toStrictEqual([
-      { id: second.id, status: "active" },
-      { id: first.id, status: "revoked" },
-    ]);
+    const listed = await listBindings(env, sealed.owner, subjectOf(sealed));
+    const replaced = await drizzle(env.DB)
+      .select({ status: bindingApprovals.status })
+      .from(bindingApprovals)
+      .where(eq(bindingApprovals.id, first.id))
+      .get();
+    expect({ listed: listed.map(({ id }) => id), replaced }).toStrictEqual({
+      listed: [second.id],
+      replaced: { status: "revoked" },
+    });
     const approved = await auditedFor(
       "app.resource_binding.approved",
       sealed.app
@@ -314,77 +345,68 @@ describe("resource bindings", { timeout: 120_000 }, () => {
       sealed.app
     );
     expect({
-      approved: approved.map(({ detail }) => detail?.binding),
+      approved: approved.map(({ detail }) => detail?.approval),
       revoked: revoked.map(({ detail }) => detail),
     }).toStrictEqual({
       approved: [first.id, second.id],
       revoked: [
-        expect.objectContaining({ binding: first.id, replacedBy: second.id }),
+        expect.objectContaining({ approval: first.id, replacedBy: second.id }),
       ],
     });
   });
 
-  it("leave out a binding whose target no longer parses, as one to another App an older version wrote", async () => {
+  it("fail loudly on an approval whose target doesn't parse, in its lists and its requests", async () => {
     const sealed = await sealedApp(modelFiles());
     const admin = await person("admin");
-    const binding = await approveResourceBinding(
-      env,
-      admin,
-      writerApproval(sealed)
-    );
-    // Written by the version before, while this one deployed: past the
-    // migration that removed the rest.
-    const stale = crypto.randomUUID();
-    await env.DB.prepare(
-      `INSERT INTO app_resource_bindings (id, app_id, alias, kind, target,
-        declaration_hash, contract_id, fingerprint, reviewed_version, status,
-        approved_by, approved_at)
-       VALUES (?, ?, 'crm', 'app', ?, 'hash', 'app:crm', 'fingerprint', 1, 'active', ?, 0)`
-    )
-      .bind(
-        stale,
-        sealed.app,
-        JSON.stringify({ kind: "app", appId: "crm" }),
-        admin.userId
-      )
-      .run();
-    const listed = await listResourceBindings(env, admin, sealed.app);
-    const review = await reviewResourceBindings(env, admin, sealed.app);
+    await approveModel(sealed);
+    // Damaged as it is stored: no approval writes a target of no kind.
+    await drizzle(env.DB)
+      .update(bindingApprovals)
+      .set({ target: JSON.stringify({ kind: "app", appId: "crm" }) })
+      .where(active(sealed.app));
+    const { providerEnv: withProvider } = await providerEnv([
+      answer("Never sent."),
+    ]);
     expect({
-      listed: listed.map(({ id }) => id),
-      undeclared: review.undeclared.map(({ id }) => id),
-      revoked: await failure(
-        async () => await revokeResourceBinding(env, admin, stale)
+      listed: await unreadable(
+        async () => await listBindings(env, admin, subjectOf(sealed))
+      ),
+      reviewed: await unreadable(
+        async () => await reviewAppBindings(env, admin, sealed.app)
+      ),
+      requested: outcomeOf(
+        await call(withProvider, sealed, "assist.draft", { prompt: "Hi" })
       ),
     }).toStrictEqual({
-      listed: [binding.id],
-      undeclared: [],
-      revoked: "permission.binding_not_found",
+      listed: "unreadable",
+      reviewed: "unreadable",
+      requested: { failed: "internal.unexpected" },
     });
   });
 
   it("are revoked by admins only, while they are admins", async () => {
     const sealed = await sealedApp(modelFiles());
     const admin = await person("admin");
-    const binding = await approveResourceBinding(
+    const binding = await approveBinding(
       env,
       admin,
-      writerApproval(sealed)
+      subjectOf(sealed),
+      writerApproval
     );
-    const byBuilder = await failure(
-      async () => await revokeResourceBinding(env, sealed.owner, binding.id)
-    );
+    const byBuilder = await failure(async () => {
+      await revokeBinding(env, sealed.owner, subjectOf(sealed), binding.id);
+    });
     // An admin demoted since their session was checked changes nothing.
     await env.DB.prepare("UPDATE members SET role = 'member' WHERE user_id = ?")
       .bind(admin.userId)
       .run();
-    const byDemoted = await failure(
-      async () => await revokeResourceBinding(env, admin, binding.id)
-    );
+    const byDemoted = await failure(async () => {
+      await revokeBinding(env, admin, subjectOf(sealed), binding.id);
+    });
     const still = await drizzle(env.DB)
-      .select({ status: appResourceBindings.status })
-      .from(appResourceBindings)
-      .where(eq(appResourceBindings.id, binding.id))
+      .select({ status: bindingApprovals.status })
+      .from(bindingApprovals)
+      .where(eq(bindingApprovals.id, binding.id))
       .get();
     expect({ byBuilder, byDemoted, still }).toStrictEqual({
       byBuilder: "role.forbidden",
@@ -443,24 +465,19 @@ describe("resource bindings", { timeout: 120_000 }, () => {
       approveModel(sealed),
       approveModel(sealed),
     ]);
-    const active = await drizzle(env.DB)
-      .select({ id: appResourceBindings.id })
-      .from(appResourceBindings)
-      .where(
-        and(
-          eq(appResourceBindings.appId, sealed.app),
-          eq(appResourceBindings.status, "active")
-        )
-      );
+    const approved = await drizzle(env.DB)
+      .select({ id: bindingApprovals.id })
+      .from(bindingApprovals)
+      .where(active(sealed.app));
     const settled = [one, two].map((outcome) =>
       outcome?.status === "fulfilled"
         ? "approved"
         : codeOfError(outcome?.reason)
     );
     expect({
-      active: active.length,
+      active: approved.length,
       settled: settled.every(
-        (each) => each === "approved" || each === "app.conflict"
+        (each) => each === "approved" || each === "binding.conflict"
       ),
       approved: settled.includes("approved"),
     }).toStrictEqual({ active: 1, settled: true, approved: true });
@@ -474,12 +491,12 @@ describe("resource bindings", { timeout: 120_000 }, () => {
       .run();
     const refused = await failure(
       async () =>
-        await approveResourceBinding(env, admin, writerApproval(sealed))
+        await approveBinding(env, admin, subjectOf(sealed), writerApproval)
     );
     const rows = await drizzle(env.DB)
-      .select({ id: appResourceBindings.id })
-      .from(appResourceBindings)
-      .where(eq(appResourceBindings.appId, sealed.app));
+      .select({ id: bindingApprovals.id })
+      .from(bindingApprovals)
+      .where(eq(bindingApprovals.subjectId, sealed.app));
     expect({ refused, rows: rows.length }).toStrictEqual({
       refused: "role.forbidden",
       rows: 0,
@@ -645,26 +662,27 @@ describe("resource bindings", { timeout: 120_000 }, () => {
     }).toStrictEqual({ outcome: "first|permission.denied", sent: 1 });
   });
 
-  it("answer two racing revocations with the binding as it is", async () => {
+  it("answer two racing revocations alike, recording one", async () => {
     const sealed = await sealedApp(modelFiles());
     const binding = await approveModel(sealed);
     const admins = [await person("admin"), await person("admin")];
-    // Both read it active before either writes.
-    const [one, two] = await Promise.all(
+    const settled = await Promise.all(
       admins.map(
-        async (admin) => await revokeResourceBinding(env, admin, binding.id)
+        async (admin) =>
+          await failure(async () => {
+            await revokeBinding(env, admin, subjectOf(sealed), binding.id);
+          })
       )
     );
-    // Revoking it twice records it once: the loser reads it again.
+    // Revoking it twice records it once: the loser changes nothing.
     const revoked = await auditedFor(
       "app.resource_binding.revoked",
       sealed.app
     );
-    expect({
-      one: one?.status,
-      two: two?.status,
-      recorded: revoked.length,
-    }).toStrictEqual({ one: "revoked", two: "revoked", recorded: 1 });
+    expect({ settled, recorded: revoked.length }).toStrictEqual({
+      settled: ["ok", "ok"],
+      recorded: 1,
+    });
   });
 
   it("bind the Brain only to the App's own grant to read it", async () => {
@@ -673,8 +691,7 @@ describe("resource bindings", { timeout: 120_000 }, () => {
     const refusal = async (permissionId: string) =>
       await failure(
         async () =>
-          await approveResourceBinding(env, admin, {
-            app: sealed.app,
+          await approveBinding(env, admin, subjectOf(sealed), {
             alias: "brain",
             target: { kind: "brain", permissionId },
             reviewed: { version: 1 },
@@ -684,8 +701,8 @@ describe("resource bindings", { timeout: 120_000 }, () => {
       anotherApps: await refusal(other.permission),
       none: await refusal(crypto.randomUUID()),
     }).toStrictEqual({
-      anotherApps: "permission.target_invalid",
-      none: "permission.target_invalid",
+      anotherApps: "binding.invalid",
+      none: "binding.invalid",
     });
   });
 });

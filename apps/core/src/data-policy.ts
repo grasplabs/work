@@ -66,7 +66,7 @@ interface Widened {
  * connections and Brain teams; an App's or a workflow's first read of the
  * Brain by default (resource-brain.ts); and an admin's approval of a
  * workflow's event binding, which may let outsiders send its runs events
- * (workflow-bindings.ts). Each grows an App's reach without an admin
+ * (binding-approvals.ts). Each grows an App's reach without an admin
  * judging that App. Not counted: what the Brain kept of a connection,
  * read through a Brain read already counted (`markBrainOutsideRead`);
  * and a share with a guest (`guestsIn`), a builder's own visible act on

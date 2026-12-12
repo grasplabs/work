@@ -47,7 +47,7 @@ import { takesPageAnswers } from "./workflows/exact-values.ts";
 // what a call passes and returns, or of each event type's data; a
 // connector's operation may instead carry a native connector's own JSON
 // Schemas, as connect confirms them (connector-schemas.ts). A workflow's validation resolves its bindings'
-// contract keys here; an admin's approval (workflow-bindings.ts) then names
+// contract keys here; an admin's approval (binding-approvals.ts) then names
 // what serves each. Threat model, and how each is closed:
 //
 // - A contract changing under the versions that pinned it: a key is

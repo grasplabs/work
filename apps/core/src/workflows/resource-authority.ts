@@ -1,4 +1,5 @@
 import { versionErrors } from "@grasp-os/shared/app-releases";
+import { bindingTargetSchema } from "@grasp-os/shared/binding-approvals";
 import {
   appIdSchema,
   runIdSchema,
@@ -9,7 +10,6 @@ import type { Json } from "@grasp-os/shared/json";
 import type { Authority, WorkContext } from "@grasp-os/shared/permissions";
 import {
   catalogBindingKinds,
-  workflowBindingTargetSchema,
   workflowResourceErrors,
 } from "@grasp-os/shared/workflow-resources";
 import { brainDefaultAlias } from "@grasp-os/workflow-schema/format";
@@ -38,7 +38,7 @@ import { accountOf } from "./quotas.ts";
 // - the approval its start froze for the alias is still active: an
 //   approval is of a declaration (alias, kind, contract, fingerprint),
 //   and serves whichever version declares the alias exactly so
-//   (workflow-bindings.ts, `servesBinding`);
+//   (binding-approvals.ts, `servesBinding`);
 // - the permission that approval names (a connector's or an operation's)
 //   is still active and still the workflow's own;
 // - for a start by code, the `start` grant that let it start still holds:
@@ -63,7 +63,7 @@ const catalogBindingSchema = z.strictObject({
   contractId: z.string().min(1).max(256),
   fingerprint: z.string().min(1).max(128),
   approval: z.string().min(1).max(128),
-  target: workflowBindingTargetSchema,
+  target: bindingTargetSchema,
 });
 
 /** A catalog binding of a run's start, its approval and target frozen. */
@@ -286,9 +286,9 @@ export const requireCallAuthority = async (
             AND held.subject_type = 'workflow' AND held.subject_id = ${id})`;
   const approvalHolds = byDefault
     ? sql`1`
-    : sql`EXISTS (SELECT 1 FROM workflow_binding_approvals AS approval
+    : sql`EXISTS (SELECT 1 FROM binding_approvals AS approval
         WHERE approval.id = ${binding.approval}
-          AND approval.workflow_resource_id = ${id}
+          AND approval.subject_type = 'workflow' AND approval.subject_id = ${id}
           AND approval.alias = ${binding.alias}
           AND approval.status = 'active')`;
   const { holds } = await drizzle(env.DB).get<{ holds: number }>(

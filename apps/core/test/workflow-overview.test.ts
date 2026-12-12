@@ -3,7 +3,7 @@ import { failedRunDays } from "@grasp-os/shared/workflows";
 import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vite-plus/test";
 
-import { revokeWorkflowBinding } from "../src/workflow-bindings.ts";
+import { revokeBinding } from "../src/binding-approvals.ts";
 import {
   connectHubspot,
   connectingAdmin,
@@ -385,10 +385,10 @@ describe("the Workflows page", buildTime, () => {
       ])
     ).resolves.toStrictEqual([[workflow.id], []]);
 
-    await revokeWorkflowBinding(
+    await revokeBinding(
       env,
       by.identity,
-      workflow.id,
+      { type: "workflow", id: workflow.id },
       workflow.approval
     );
     await expect(workflowsUsing(asAdmin, hubspot)).resolves.toStrictEqual([]);

@@ -1,8 +1,11 @@
 // @vitest-environment happy-dom
 import type { App, ViewedApp } from "@grasp-os/shared/apps";
+import type {
+  AppBindingsReview,
+  PendingBindings,
+} from "@grasp-os/shared/binding-approvals";
 import type { ListedConnection } from "@grasp-os/shared/connect";
 import { appIdSchema } from "@grasp-os/shared/ids";
-import type { ResourceBindingsReview } from "@grasp-os/shared/resource-bindings";
 import type { Identity } from "@grasp-os/shared/rpc";
 import type { SubjectMember } from "@grasp-os/shared/subject-members";
 import { Button } from "@grasp-os/ui/components/button";
@@ -129,9 +132,9 @@ const fakeCore = (role: ViewedApp["role"]) => {
     organization: {
       teams: async () => await Promise.resolve([]),
     },
-    // Its current version declares `ai`, bound to nothing yet.
-    resourceBindings: {
-      review: async (): Promise<ResourceBindingsReview> =>
+    // Its current version declares `ai`, approved for nothing yet.
+    bindingApprovals: {
+      review: async (): Promise<AppBindingsReview> =>
         await Promise.resolve({
           app: app.id,
           version: 1,
@@ -144,13 +147,13 @@ const fakeCore = (role: ViewedApp["role"]) => {
               operations: [],
               maxOutputTokens: 200,
               state: "unbound",
-              binding: null,
-              choices: null,
+              approval: null,
             },
           ],
           undeclared: [],
-          truncated: false,
         }),
+      pendingOf: async (): Promise<PendingBindings[]> =>
+        await Promise.resolve([]),
     },
   };
 };
@@ -188,7 +191,7 @@ const opened = async (
   section?: AppSettingsSection,
   role: Identity["role"] = "user"
 ) => {
-  const { apps, permissions, connections, organization, resourceBindings } =
+  const { apps, permissions, connections, organization, bindingApprovals } =
     fake;
   const core = {
     withSession: async <T,>(
@@ -197,7 +200,7 @@ const opened = async (
         permissions: typeof permissions;
         connections: typeof connections;
         organization: typeof organization;
-        resourceBindings: typeof resourceBindings;
+        bindingApprovals: typeof bindingApprovals;
       }) => Promise<T>
     ): Promise<T> =>
       await action({
@@ -205,7 +208,7 @@ const opened = async (
         permissions,
         connections,
         organization,
-        resourceBindings,
+        bindingApprovals,
       }),
     // A section that didn't load reads again once core is back: never, here.
     connected: false,

@@ -8,8 +8,9 @@ import { and, desc, eq, isNotNull, lt, or, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 
 import type { Acting } from "./auth/identity.ts";
+import { ofSubject } from "./binding-approvals.ts";
 import {
-  workflowBindingApprovals,
+  bindingApprovals,
   workflowResourceRuns,
   workflowResourceVersions,
   workflowRunFiles,
@@ -136,7 +137,7 @@ export const workflowActivity = async (
 ): Promise<WorkflowActivity[]> => {
   const workflow = await requireWorkflowRole(env, by, id, "user");
   const db = drizzle(env.DB);
-  const approvals = workflowBindingApprovals;
+  const approvals = bindingApprovals;
   const runs = workflowResourceRuns;
   const [versions, bindings, runRows] = await db.batch([
     db
@@ -152,7 +153,7 @@ export const workflowActivity = async (
     db
       .select()
       .from(approvals)
-      .where(eq(approvals.workflowResourceId, workflow.id))
+      .where(ofSubject({ type: "workflow", id: workflow.id }))
       .orderBy(desc(approvals.approvedAt))
       .limit(pageSize),
     db

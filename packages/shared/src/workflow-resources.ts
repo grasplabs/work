@@ -2,7 +2,6 @@ import { z } from "zod";
 
 import type { BusinessProcess } from "./business-processes.ts";
 import { askLine } from "./chat.ts";
-import { connectorContractIdSchema } from "./connect.ts";
 import { defineErrorFamily } from "./errors.ts";
 import type { EventSourcesApi } from "./event-sources.ts";
 import { chatIdSchema, identifierSchema, workspaceIdSchema } from "./ids.ts";
@@ -159,12 +158,8 @@ export const workflowResourceErrors = defineErrorFamily({
     "That isn't a contract the host catalog can hold.",
   "workflow.contract_exists":
     "The catalog already has this contract key: a contract never changes, so publish another key.",
-  "workflow.binding_invalid":
-    "This can't be used here. Choose another option, and check that the workflow has the access it needs.",
   "workflow.binding_unapproved":
     "This workflow can't start until an admin approves what it uses. Ask an admin to approve it under the workflow's Settings › Files and apps.",
-  "workflow.binding_conflict":
-    "Someone else changed this at the same time. Reload the page, then try again.",
   "workflow.params_invalid":
     "The workflow doesn't accept these settings. Check them and try again.",
   "workflow.params_conflict":
@@ -458,141 +453,6 @@ export interface CatalogContractEntry {
   fingerprint: string;
   publishedBy: string;
   publishedAt: string;
-}
-
-/** Most people, teams and roles one decision binding names. */
-export const decisionDecidersMax = 16;
-
-/** Who answers a decision binding: people, teams or an organization role. */
-const deciderSchema = z.string().regex(/^(?:person|team|role):[\w.-]{1,128}$/u);
-
-/**
- * What an admin binds a workflow's alias to, by its kind:
- *
- * - `model`: one model the deployment allows, through the model gateway;
- * - `connector`: one of the workflow's own connection permissions, and the
- *   contract connect generates for that connection (`<connector>.<family>@1`
- *   or `composio.<toolkit>@1`) whose actions serve the catalog contract;
- * - `decision`: who answers it;
- * - `event`: that the workflow may listen for and emit the contract's
- *   types. Who may send each is the contract's (`browser`, `ingress`)
- *   and the host's checks on every send, never this approval's.
- */
-export const workflowBindingTargetSchema = z.discriminatedUnion("kind", [
-  z.strictObject({
-    kind: z.literal("model"),
-    model: z
-      .string()
-      .min(3)
-      .max(200)
-      .regex(/^[a-z0-9-]+\/\S+$/u),
-  }),
-  z.strictObject({
-    kind: z.literal("connector"),
-    permissionId: identifierSchema,
-    contract: connectorContractIdSchema,
-  }),
-  z.strictObject({
-    kind: z.literal("decision"),
-    deciders: z.array(deciderSchema).min(1).max(decisionDecidersMax),
-  }),
-  // An event binding, and for one whose contract takes types from a
-  // webhook source, the event source whose events reach it (core's
-  // event-sources.ts): only that one's, only as those types. For one
-  // whose contract takes a connection's own events, the workflow's own
-  // grant to read the connection, on the part of it whose events reach
-  // it (core's workflows/event-waits.ts). At most one of the two.
-  z
-    .strictObject({
-      kind: z.literal("event"),
-      source: identifierSchema.optional(),
-      permissionId: identifierSchema.optional(),
-    })
-    .refine(
-      ({ source, permissionId }) =>
-        source === undefined || permissionId === undefined,
-      { message: "Name a webhook source or a connection's grant, not both." }
-    ),
-  // The Brain, through the workflow's own `{ type: "platform" }`
-  // permission to read it (`brain`), read only: its runs recall what
-  // everyone in the company may read, as the company alone, never a
-  // team's or anyone's own content (core's brain-recall.ts).
-  z.strictObject({
-    kind: z.literal("brain"),
-    permissionId: identifierSchema,
-  }),
-  // The run's own files (GRA-724): what its actions write and read back,
-  // its own alone, gone with its details. Nothing outside the run serves
-  // it, so there is nothing to name: the admin approves that the version
-  // keeps run files at all.
-  z.strictObject({ kind: z.literal("files") }),
-]);
-export type WorkflowBindingTarget = z.infer<typeof workflowBindingTargetSchema>;
-
-/**
- * An admin's approval of a workflow's binding: the alias, its target, and
- * the version of the workflow they reviewed, whose declaration of the
- * alias (kind, contract key, fingerprint) is what they approve. The
- * approval is of that declaration, never of the version: it serves every
- * version that declares the alias exactly so.
- */
-export const workflowBindingApprovalSchema = z.strictObject({
-  alias: z.string().regex(/^[A-Za-z][A-Za-z0-9_]{0,63}$/u),
-  target: workflowBindingTargetSchema,
-  reviewed: z.strictObject({ version: z.int().min(1) }),
-});
-
-/** An approved binding of a workflow's alias. */
-export interface WorkflowBindingApproval {
-  id: string;
-  alias: string;
-  kind: CatalogBindingKind;
-  contractId: string;
-  fingerprint: string;
-  target: WorkflowBindingTarget;
-  /**
-   * The version the admin reviewed as they approved it: a record of what
-   * they saw. The approval serves every version that declares the
-   * binding.
-   */
-  reviewedVersion: number;
-  status: "active" | "revoked";
-  approvedBy: string;
-  approvedAt: string;
-}
-
-/**
- * An active approval as a workflow's listing names it: with what its
- * target names, as an offer of the same target is named
- * (`PendingWorkflowBindings`): a connector's grant
- * by its binding name, a model by its ID;
- * empty where the target names nothing, or its grant is gone.
- */
-export interface ListedWorkflowBindingApproval extends WorkflowBindingApproval {
-  label: string;
-}
-
-/**
- * A version of a workflow whose catalog bindings an admin hasn't approved,
- * so its starts are refused (`workflow.binding_unapproved`): each binding,
- * with the targets core can offer now that would serve it, each checked as
- * an approval is. A decision is offered none: the admin names its
- * deciders. Across workflows (`pendingBindings`) only what is quick to
- * read is offered (models, events, files, the Brain); a connector is
- * offered on the workflow's own read
- * (`pendingBindingsOf`).
- */
-export interface PendingWorkflowBindings {
-  workflow: { id: string; name: string };
-  version: number;
-  bindings: {
-    alias: string;
-    kind: CatalogBindingKind;
-    /** The catalog contract it calls. */
-    contractId: string;
-    /** Each target offered, with what it names (`ListedWorkflowBindingApproval`). */
-    offered: { target: WorkflowBindingTarget; label: string }[];
-  }[];
 }
 
 const paramNameSchema = z.string().regex(/^[A-Za-z][A-Za-z0-9_]{0,63}$/u);
@@ -1456,27 +1316,6 @@ export interface WorkflowResourcesApi {
   state: (id: string) => Promise<WorkflowState>;
   /** Empties what it keeps between its runs; for builders and admins, audited. */
   resetState: (id: string) => Promise<WorkflowState>;
-  /** Its active approvals, each named, for anyone with a role. */
-  bindings: (id: string) => Promise<ListedWorkflowBindingApproval[]>;
-  /** Approves a binding; for the organization's admins. */
-  approveBinding: (
-    id: string,
-    input: unknown
-  ) => Promise<WorkflowBindingApproval>;
-  /** Revokes a binding approval; for the organization's admins. */
-  revokeBinding: (id: string, approval: string) => Promise<void>;
-  /**
-   * The live versions of workflows whose bindings
-   * no admin approved, at most 50, each with the targets core can offer;
-   * for the organization's admins.
-   */
-  pendingBindings: () => Promise<PendingWorkflowBindings[]>;
-  /**
-   * Its live version, when its bindings no admin approved, with the
-   * targets core can offer, of every kind; for the organization's own
-   * admins.
-   */
-  pendingBindingsOf: (id: string) => Promise<PendingWorkflowBindings[]>;
   /**
    * The workflows App `app` binds, by alias: for the App's builders,
    * archived or not.

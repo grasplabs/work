@@ -8,6 +8,7 @@ import { workflowSchemaUrl } from "@grasp-os/workflow-schema/format";
 import { env } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vite-plus/test";
 
+import { approveBinding, revokeBinding } from "../src/binding-approvals.ts";
 import { teamsAdapter } from "../src/channels/teams.ts";
 import { refreshDailySignals } from "../src/daily-signals.ts";
 import {
@@ -18,10 +19,6 @@ import {
   waitingDecisions,
 } from "../src/decisions/decisions.ts";
 import { listSignals } from "../src/signals-rpc.ts";
-import {
-  approveWorkflowBinding,
-  revokeWorkflowBinding,
-} from "../src/workflow-bindings.ts";
 import { publishCatalogContract } from "../src/workflow-catalog.ts";
 import { editWorkflowDraft, workflowDraft } from "../src/workflow-editor.ts";
 import { shareWorkflowResource } from "../src/workflow-members.ts";
@@ -240,11 +237,16 @@ const approvalWorkflow = async ({
     definitionOf(contract, steps, status)
   );
   const [version] = await workflowVersions(env, owner, workflow.id);
-  const approval = await approveWorkflowBinding(env, admin, workflow.id, {
-    alias: "invoiceApproval",
-    target: { kind: "decision", deciders: await deciders(reviewer) },
-    reviewed: { version: 1 },
-  });
+  const approval = await approveBinding(
+    env,
+    admin,
+    { type: "workflow", id: workflow.id },
+    {
+      alias: "invoiceApproval",
+      target: { kind: "decision", deciders: await deciders(reviewer) },
+      reviewed: { version: 1 },
+    }
+  );
   await setWorkflowParams(env, owner, workflow.id, {
     values: { reviewer: `person:${reviewer.userId}` },
     expectedRevision: 0,
@@ -369,7 +371,7 @@ const receiptsOf = async (runId: string) => {
  * Revokes `approval`, workflow `id`'s decision binding, by `admin`, in the
  * write that keeps its run's decision: as an admin's revocation landing
  * after the open last looked at the binding and before the run asks
- * anyone, which no call of `revokeWorkflowBinding` can be timed to hit.
+ * anyone, which no call of `revokeBinding` can be timed to hit.
  */
 const revokedAsOpened = async (
   id: string,
@@ -378,7 +380,7 @@ const revokedAsOpened = async (
 ): Promise<void> => {
   const trigger = `revoke_as_opened_${unique().replaceAll("-", "_")}`;
   await env.DB.prepare(
-    `CREATE TRIGGER ${trigger} AFTER INSERT ON workflow_decisions WHEN NEW.resource_run_id IN (SELECT id FROM workflow_resource_runs WHERE workflow_resource_id = '${id}') BEGIN UPDATE workflow_binding_approvals SET status = 'revoked', revoked_by = '${admin.userId}', revoked_at = ${Date.now()} WHERE id = '${approval}'; END`
+    `CREATE TRIGGER ${trigger} AFTER INSERT ON workflow_decisions WHEN NEW.resource_run_id IN (SELECT id FROM workflow_resource_runs WHERE workflow_resource_id = '${id}') BEGIN UPDATE binding_approvals SET status = 'revoked', revoked_by = '${admin.userId}', revoked_at = ${Date.now()} WHERE id = '${approval}'; END`
   ).run();
 };
 
@@ -1074,10 +1076,10 @@ describe("authority behind a JSON workflow's decision", () => {
       },
       { timeout: 20_000, interval: 100 }
     );
-    await revokeWorkflowBinding(
+    await revokeBinding(
       env,
       waits.admin,
-      waits.workflow.id,
+      { type: "workflow", id: waits.workflow.id },
       waits.approval.id
     );
     await confirmedAnswer(waits.reviewer, decision, { approved: true });
@@ -1116,7 +1118,12 @@ describe("authority behind a JSON workflow's decision", () => {
       steps: [hold, ...approvalSteps()],
     });
     const runId = await started(owner, workflow.id, 5000);
-    await revokeWorkflowBinding(env, admin, workflow.id, approval.id);
+    await revokeBinding(
+      env,
+      admin,
+      { type: "workflow", id: workflow.id },
+      approval.id
+    );
     const run = await ended(owner, workflow.id, runId);
     expect({
       end: endOf(run),

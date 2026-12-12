@@ -4,7 +4,7 @@ import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
-import { approveWorkflowBinding } from "../src/workflow-bindings.ts";
+import { approveBinding } from "../src/binding-approvals.ts";
 import { publishCatalogContract } from "../src/workflow-catalog.ts";
 import { runEngine } from "../src/workflows/engine.ts";
 import {
@@ -571,11 +571,16 @@ describe(
             ],
           }),
       });
-      await approveWorkflowBinding(env, bound.admin.acting, bound.workflow, {
-        alias: "replies",
-        target: { kind: "event" },
-        reviewed: { version: 1 },
-      });
+      await approveBinding(
+        env,
+        bound.admin.acting,
+        { type: "workflow", id: bound.workflow },
+        {
+          alias: "replies",
+          target: { kind: "event" },
+          reviewed: { version: 1 },
+        }
+      );
       const { id: reads } = await bound.builder.api.permissions.request({
         subject: { type: "workflow", workflowId: bound.workflow },
         object: { type: "platform" },
@@ -583,11 +588,16 @@ describe(
         binding: `BRAIN_${unique().replaceAll(/\W/gu, "_").toUpperCase()}`,
       });
       await grantReviewed(bound.admin.api, reads);
-      await approveWorkflowBinding(env, bound.admin.acting, bound.workflow, {
-        alias: "docs",
-        target: { kind: "brain", permissionId: reads },
-        reviewed: { version: 1 },
-      });
+      await approveBinding(
+        env,
+        bound.admin.acting,
+        { type: "workflow", id: bound.workflow },
+        {
+          alias: "docs",
+          target: { kind: "brain", permissionId: reads },
+          reviewed: { version: 1 },
+        }
+      );
       const page = await pageAsking(bound.builder, bound.app, bound.reference);
       const runId = await page.start();
       await until(async () => (await liveStatus(runId)) === "waiting");

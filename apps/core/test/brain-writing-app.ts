@@ -17,11 +17,11 @@ import { callAppFunction, callPageFunction } from "../src/app-functions.ts";
 import { sealRelease } from "../src/app-releases.ts";
 import { appFor, createApp } from "../src/apps.ts";
 import { teamsOf } from "../src/auth/identity.ts";
+import { approveBinding } from "../src/binding-approvals.ts";
 import { admitCall } from "../src/call-admission.ts";
 import type { AdmittedCall } from "../src/call-admission.ts";
 import { requireResourceRole } from "../src/permission-resources.ts";
 import { grantPermission, requestPermission } from "../src/permissions.ts";
-import { approveResourceBinding } from "../src/resource-bindings.ts";
 import { testApp } from "./app-definitions.ts";
 import type { TableSpec } from "./app-definitions.ts";
 import { commitDefined } from "./apps.ts";
@@ -196,12 +196,16 @@ export const brainGranted = async (
   await grantPermission(env, admin, asked.id, {
     version: app.resourceVersion,
   });
-  await approveResourceBinding(env, admin, {
-    app: app.app,
-    alias: "brain",
-    target: { kind: "brain", permissionId: asked.id },
-    reviewed: { version: 1 },
-  });
+  await approveBinding(
+    env,
+    admin,
+    { type: "app", id: app.app },
+    {
+      alias: "brain",
+      target: { kind: "brain", permissionId: asked.id },
+      reviewed: { version: 1 },
+    }
+  );
   return asked.id;
 };
 

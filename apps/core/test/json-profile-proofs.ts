@@ -8,9 +8,9 @@ import { describe, expect, it, vi } from "vite-plus/test";
 import { z } from "zod";
 
 import { appFor } from "../src/apps.ts";
+import { approveBinding } from "../src/binding-approvals.ts";
 import { requireResourceRole } from "../src/permission-resources.ts";
 import { grantPermission, requestPermission } from "../src/permissions.ts";
-import { approveWorkflowBinding } from "../src/workflow-bindings.ts";
 import { publishCatalogContract } from "../src/workflow-catalog.ts";
 import { createWorkflowResource } from "../src/workflow-resources.ts";
 import { startWorkflow } from "../src/workflow-starts.ts";
@@ -464,11 +464,16 @@ export const callProofs = (where: string): void => {
           inputTokens: 100,
           outputTokens: 20,
         });
-        await approveWorkflowBinding(env, admin, workflow.id, {
-          alias: "ai",
-          target: { kind: "model", model: allowedModel },
-          reviewed: { version: 1 },
-        });
+        await approveBinding(
+          env,
+          admin,
+          { type: "workflow", id: workflow.id },
+          {
+            alias: "ai",
+            target: { kind: "model", model: allowedModel },
+            reviewed: { version: 1 },
+          }
+        );
         const runId = await started(by, workflow.id);
         await restarted(runId);
         const run = await ended(by, workflow.id, runId);
@@ -556,15 +561,20 @@ export const callProofs = (where: string): void => {
         await grantPermission(env, admin.identity, asked.id, {
           version: null,
         });
-        await approveWorkflowBinding(env, admin.identity, workflow.id, {
-          alias: "mail",
-          target: {
-            kind: "connector",
-            permissionId: asked.id,
-            contract: "microsoft-365.users.messages.attachments@1",
-          },
-          reviewed: { version: 1 },
-        });
+        await approveBinding(
+          env,
+          admin.identity,
+          { type: "workflow", id: workflow.id },
+          {
+            alias: "mail",
+            target: {
+              kind: "connector",
+              permissionId: asked.id,
+              contract: "microsoft-365.users.messages.attachments@1",
+            },
+            reviewed: { version: 1 },
+          }
+        );
         // Microsoft Graph, the one outside system here, holds the attachment.
         await providers().fetch(graphAttachmentUrl, {
           method: "POST",

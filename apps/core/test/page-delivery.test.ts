@@ -1712,8 +1712,8 @@ describe("page delivery", { timeout: 60_000 }, () => {
 
     let approval = "";
     const events = await auditedDuring(async () => {
-      ({ id: approval } = await admin.api.workflowResources.approveBinding(
-        workflow,
+      ({ id: approval } = await admin.api.bindingApprovals.approve(
+        { type: "workflow", id: workflow },
         approving
       ));
     });

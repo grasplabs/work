@@ -7,6 +7,7 @@ import type { Identity } from "@grasp-os/shared/rpc";
 import { workflowSchemaUrl } from "@grasp-os/workflow-schema/format";
 import { env } from "cloudflare:workers";
 
+import { approveBinding } from "../src/binding-approvals.ts";
 import { createEventSource } from "../src/event-sources.ts";
 import {
   emailReplyContract,
@@ -14,7 +15,6 @@ import {
   releaseContracts,
 } from "../src/release-contracts.ts";
 import { createTriggerResource } from "../src/trigger-resources.ts";
-import { approveWorkflowBinding } from "../src/workflow-bindings.ts";
 import {
   ensureReleaseContract,
   publishCatalogContract,
@@ -198,6 +198,11 @@ export const eventsFed = async (
   from: "source" | "reply" | "app"
 ): Promise<{ workflow: string }> => {
   const { workflow, approval } = await eventsWaiting(admin, from);
-  await approveWorkflowBinding(env, admin, workflow, approval);
+  await approveBinding(
+    env,
+    admin,
+    { type: "workflow", id: workflow },
+    approval
+  );
   return { workflow };
 };

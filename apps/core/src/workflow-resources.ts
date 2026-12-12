@@ -768,7 +768,7 @@ export const listWorkflowResources = async (
 /**
  * A binding as publication resolved it: a host catalog contract by its key
  * and fingerprint, whose serving resource an approval names
- * (workflow-bindings.ts).
+ * (binding-approvals.ts).
  */
 export interface PinnedBinding {
   alias: string;
@@ -1642,23 +1642,18 @@ export const bindingsOf = async (
         eq(sdkResourceBindings.resourceId, id),
         versions === undefined
           ? undefined
-          : inList(sdkResourceBindings.resourceVersion, versions),
-        inArray(sdkResourceBindings.kind, [...catalogBindingKinds])
+          : inList(sdkResourceBindings.resourceVersion, versions)
       )
     )
     .orderBy(asc(sdkResourceBindings.alias));
   const byVersion = new Map<number, PinnedBinding[]>();
   for (const row of rows) {
-    // Filtered above: an App's store binding is never a workflow's.
-    if (row.kind === "store") {
-      continue;
-    }
     const list = byVersion.get(row.resourceVersion) ?? [];
     list.push({
       alias: row.alias,
       kind: row.kind,
-      // The contract key the version declared: `target_id` names the
-      // store an approval resolved instead, while one does.
+      // The contract key the version declared, which `target_id` names
+      // too.
       contractId: row.contractId ?? row.targetId,
       fingerprint: row.schemaHash,
     });
@@ -1819,9 +1814,8 @@ const buildVersion = async (
           alias: binding.alias,
           kind: binding.kind,
           // A catalog contract, by its key: what serves it is an
-          // approval's (workflow-bindings.ts), never this row's.
+          // approval's (binding-approvals.ts), never this row's.
           targetId: binding.contractId,
-          targetVersion: null,
           contractId: binding.contractId,
           schemaHash: binding.fingerprint,
           manifestHash,

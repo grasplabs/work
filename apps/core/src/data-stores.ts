@@ -95,7 +95,7 @@ import type {
 // - A store is deleted under a sealed release that may still run on it (a
 //   current version, one of its last kept releases, a pinned run, an open
 //   page's lease): refused (`data.store_bound`) while any release its App
-//   keeps is bound to it (`sdk_resource_bindings`, whose rows retention
+//   keeps is bound to it (`app_release_stores`, whose rows retention
 //   deletes with their release), read in the statement that marks the
 //   store closing, before its object is touched; a seal's binding in turn
 //   requires the store live and not closing (app-releases.ts), so of the
@@ -498,15 +498,15 @@ const managedBy = async (
 };
 
 /**
- * That some sealed release is bound to store `id` (`sdk_resource_bindings`):
+ * That some sealed release is bound to store `id` (`app_release_stores`):
  * a retained version of its App, which may still run (as current, a
  * pinned run or an open page's lease), or is one of its last kept.
  * Retention deletes a release's bindings with it (release-retention.ts),
  * so a binding is there exactly while its release is kept.
  */
 const boundSql = (id: StoreId): SQL =>
-  sql`EXISTS (SELECT 1 FROM sdk_resource_bindings AS bound
-    WHERE bound.kind = 'store' AND bound.target_id = ${id})`;
+  sql`EXISTS (SELECT 1 FROM app_release_stores AS bound
+    WHERE bound.store_id = ${id})`;
 
 /**
  * Marks store `id` closing at `now` for the deletion `owner`, in one

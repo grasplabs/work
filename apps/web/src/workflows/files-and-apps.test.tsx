@@ -1,10 +1,10 @@
 // @vitest-environment happy-dom
 import type {
-  PendingWorkflowBindings,
-  ListedWorkflowBindingApproval,
-  WorkflowBindingTarget,
-  WorkflowResourceVersion,
-} from "@grasp-os/shared/workflow-resources";
+  BindingTarget,
+  ListedBindingApproval,
+  PendingBindings,
+} from "@grasp-os/shared/binding-approvals";
+import type { WorkflowResourceVersion } from "@grasp-os/shared/workflow-resources";
 import { i18n } from "@lingui/core";
 import { I18nProvider } from "@lingui/react";
 import {
@@ -36,14 +36,14 @@ let root: Root | undefined;
 
 const workflow = "workflow-quotes";
 
-const crmTarget: WorkflowBindingTarget = {
+const crmTarget: BindingTarget = {
   kind: "connector",
   permissionId: "permission-crm",
   contract: "composio.hubspot@1",
 };
 
 /** What version 2 declares that waits, before anything is approved. */
-const waiting: PendingWorkflowBindings["bindings"] = [
+const waiting: PendingBindings["bindings"] = [
   {
     alias: "approval",
     kind: "decision",
@@ -89,36 +89,44 @@ const versionTwo: WorkflowResourceVersion = {
 };
 
 /** An admin's active approval of `crm` for version 2, as core lists it. */
-const crmApproval = (id: string): ListedWorkflowBindingApproval => ({
+const crmApproval = (id: string): ListedBindingApproval => ({
   id,
+  subject: { type: "workflow", id: workflow },
   label: "HUBSPOT: composio.hubspot@1",
   alias: "crm",
   kind: "connector",
   contractId: "crm-contacts",
-  fingerprint: "fingerprint",
+  declarationHash: "fingerprint",
+  fingerprint: null,
   target: crmTarget,
   reviewedVersion: 2,
   status: "active",
   approvedBy: "user-grace",
   approvedAt: "2026-11-04T09:00:00.000Z",
+  revokedBy: null,
+  revokedAt: null,
 });
 
 /** An admin's active approval of `approval` for `version`, answered by `deciders`. */
 const decisionApproval = (
   version: number,
   deciders: string[]
-): ListedWorkflowBindingApproval => ({
+): ListedBindingApproval => ({
   id: `approval-decision-${version}`,
+  subject: { type: "workflow", id: workflow },
   label: "",
   alias: "approval",
   kind: "decision",
   contractId: "invoice-approval",
-  fingerprint: "fingerprint-approval",
+  declarationHash: "fingerprint-approval",
+  fingerprint: null,
   target: { kind: "decision", deciders },
   reviewedVersion: version,
   status: "active",
   approvedBy: "user-grace",
   approvedAt: "2026-11-04T09:00:00.000Z",
+  revokedBy: null,
+  revokedAt: null,
 });
 
 /**
@@ -128,13 +136,13 @@ const decisionApproval = (
  * cold catalog can take seconds.
  */
 const fakeCore = (
-  initial: ListedWorkflowBindingApproval[] = [],
+  initial: ListedBindingApproval[] = [],
   people = [
     { userId: "user-ada", name: "Ada Lovelace", email: "ada@acme.test" },
   ]
 ) => {
-  const approved: { id: string; input: { alias: string } }[] = [];
-  const revoked: { id: string; approval: string }[] = [];
+  const approved: { subject: unknown; input: { alias: string } }[] = [];
+  const revoked: { subject: unknown; approval: string }[] = [];
   const active = [...initial];
   const asked: string[] = [];
   const firstCatalog = Promise.withResolvers<boolean>();
@@ -142,13 +150,16 @@ const fakeCore = (
   const workflowResources = {
     knowledge: async () => await Promise.resolve([]),
     files: async () => await Promise.resolve([]),
+  };
+  const bindingApprovals = {
     // As core answers them now: its active approvals, for version 2.
-    bindings: async () => await Promise.resolve([...active]),
-    pendingBindingsOf: async (
-      id: string
-    ): Promise<PendingWorkflowBindings[]> => {
+    list: async () => await Promise.resolve([...active]),
+    pendingOf: async (subject: {
+      type: "workflow";
+      id: string;
+    }): Promise<PendingBindings[]> => {
       await Promise.resolve();
-      asked.push("pendingBindingsOf");
+      asked.push("pendingOf");
       const done = new Set(
         active
           .filter(({ reviewedVersion }) => reviewedVersion === 2)
@@ -159,15 +170,15 @@ const fakeCore = (
         ? []
         : [
             {
-              workflow: { id, name: "Quotes" },
+              subject: { ...subject, name: "Quotes" },
               version: 2,
               bindings: left,
             },
           ];
     },
-    approveBinding: async (id: string, input: { alias: string }) => {
+    approve: async (subject: unknown, input: { alias: string }) => {
       await Promise.resolve();
-      approved.push({ id, input });
+      approved.push({ subject, input });
       const approval = {
         ...crmApproval(`approval-${input.alias}-${approved.length}`),
         alias: input.alias,
@@ -175,9 +186,9 @@ const fakeCore = (
       active.push(approval);
       return approval;
     },
-    revokeBinding: async (id: string, approval: string) => {
+    revoke: async (subject: unknown, approval: string) => {
       await Promise.resolve();
-      revoked.push({ id, approval });
+      revoked.push({ subject, approval });
       const at = active.findIndex((each) => each.id === approval);
       if (at !== -1) {
         active.splice(at, 1);
@@ -186,6 +197,7 @@ const fakeCore = (
   };
   const session = {
     workflowResources,
+    bindingApprovals,
     connections: {
       catalog: async () => {
         catalogReads += 1;
@@ -309,7 +321,9 @@ const button = (name: string): HTMLButtonElement | undefined =>
  */
 const listed = (alias: string): string[] | undefined => {
   const row = [
-    ...document.querySelectorAll('[aria-label="Bindings of version 2"] > li'),
+    ...document.querySelectorAll(
+      '[aria-label="Bindings of version 26.11.2"] > li'
+    ),
   ].find((each) => each.querySelector("code")?.textContent === alias);
   return row === undefined
     ? undefined
@@ -406,7 +420,7 @@ describe("a workflow's Files and apps tab", () => {
       unpicked: true,
       approved: [
         {
-          id: workflow,
+          subject: { type: "workflow", id: workflow },
           input: {
             alias: "approval",
             target: {
@@ -417,7 +431,7 @@ describe("a workflow's Files and apps tab", () => {
           },
         },
         {
-          id: workflow,
+          subject: { type: "workflow", id: workflow },
           input: {
             alias: "crm",
             target: crmTarget,
@@ -594,7 +608,12 @@ describe("a workflow's Files and apps tab", () => {
           "Waiting for an admin's approval",
         ],
       },
-      revoked: [{ id: workflow, approval: "approval-crm-first" }],
+      revoked: [
+        {
+          subject: { type: "workflow", id: workflow },
+          approval: "approval-crm-first",
+        },
+      ],
       after: [
         "crm",
         "connector: crm-contacts",

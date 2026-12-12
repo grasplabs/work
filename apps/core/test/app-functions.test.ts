@@ -16,6 +16,7 @@ import type { Release } from "../src/app-releases.ts";
 import { admitCall } from "../src/call-admission.ts";
 import {
   appMembers,
+  appReleaseStores,
   sdkReleaseManifests,
   sdkResourceBindings,
 } from "../src/db/core/schema.ts";
@@ -1864,6 +1865,10 @@ const rewriteSdk = async (
     .update(sdkResourceBindings)
     .set({ manifestHash: hash })
     .where(eq(sdkResourceBindings.resourceId, notes.app));
+  await drizzle(env.DB)
+    .update(appReleaseStores)
+    .set({ manifestHash: hash })
+    .where(eq(appReleaseStores.appId, notes.app));
 };
 
 /** A bundled module's final export list. */

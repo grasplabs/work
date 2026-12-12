@@ -1,11 +1,12 @@
-import type { ListedConnection } from "@grasp-os/shared/connect";
 import type {
-  BindingChoices,
+  AppBindingApproval,
+  AppBindingsReview,
+  BindingApproval,
   BindingState,
+  BindingTarget,
   DeclaredResource,
-  ResourceBinding,
-  ResourceBindingsReview,
-} from "@grasp-os/shared/resource-bindings";
+  PendingBindings,
+} from "@grasp-os/shared/binding-approvals";
 import { Alert, AlertDescription } from "@grasp-os/ui/components/alert";
 import {
   AlertDialog,
@@ -26,17 +27,9 @@ import {
   CardHeader,
   CardTitle,
 } from "@grasp-os/ui/components/card";
-import { Field, FieldLabel } from "@grasp-os/ui/components/field";
-import { Form } from "@grasp-os/ui/components/form";
 import { KeyValueList } from "@grasp-os/ui/components/key-value";
 import type { KeyValueItem } from "@grasp-os/ui/components/key-value";
 import { SectionHeader } from "@grasp-os/ui/components/section-header";
-import {
-  Select,
-  SelectContent,
-  SelectTrigger,
-  SelectValue,
-} from "@grasp-os/ui/components/select";
 import { Separator } from "@grasp-os/ui/components/separator";
 import {
   Table,
@@ -53,29 +46,29 @@ import { msg } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 import { useRouter } from "@tanstack/react-router";
-import { useId, useState } from "react";
+import { useId } from "react";
 
+import { PendingBindingList } from "../binding-approvals.tsx";
 import { changeThenRefresh } from "../change-then-refresh.ts";
 import type { Session } from "../core.ts";
 import { formatList } from "../format.ts";
 import { WithInfo } from "../frame/info-tip.tsx";
 import { useCoreAction } from "../use-core-action.ts";
-import { firstChoice, formKey, noChoice, targetOf } from "./binding-form.ts";
 import { brainGrantName } from "./brain-grant-name.ts";
 
 // What an App's actions reach through its declared resources (core's
 // resource-bindings.ts): the models, integrations and the Brain
-// its current version declares, whether a binding serves each now and,
-// when it doesn't, why. An admin binds each one to something that may
-// serve it, and replaces or revokes a binding. Core decides who may (the
-// organization's admins, never builders) and checks every choice again;
-// the page only offers the controls to those core gives choices to.
+// its current version declares, whether an approval serves each now and,
+// when it doesn't, why. An admin approves what serves each one that
+// waits, as the inbox and a workflow's page do (binding-approvals.tsx),
+// and revokes an approval. Core decides who may (the organization's
+// admins, never builders) and checks every approval again.
 
-/** An App's resources, with the teams and an admin's connections to name them by. */
+/** An App's resources, what of them waits, and the teams to name them by. */
 export interface ResourcesPage {
-  review: ResourceBindingsReview;
-  /** The connections the viewer can see, to name connection permissions. */
-  connections: ListedConnection[];
+  review: AppBindingsReview;
+  /** Its live version, while bindings of it wait: for an admin alone. */
+  pending: PendingBindings[];
   /**
    * Teams' names by ID, to name a Brain permission's teams (`organization.teams`);
    * a team not here is named by its ID.
@@ -94,7 +87,6 @@ const kindLabels: Readonly<
 const stateLabels: Readonly<Record<BindingState, MessageDescriptor>> = {
   served: msg`Bound`,
   unbound: msg`Not bound`,
-  declaration_changed: msg`Not served`,
   contract_changed: msg`Not served`,
   grant_lost: msg`Not served`,
   unchecked: msg`Not checked`,
@@ -104,8 +96,7 @@ const stateLabels: Readonly<Record<BindingState, MessageDescriptor>> = {
 const stateReasons: Readonly<Partial<Record<BindingState, MessageDescriptor>>> =
   {
     unbound: msg`The App can't use this until an admin connects it.`,
-    declaration_changed: msg`The current version declares it differently from the version its binding was approved for. Bind it again to approve what it declares now.`,
-    contract_changed: msg`What it is bound to has changed since the binding was approved. Bind it again once you've checked it still fits.`,
+    contract_changed: msg`What it is bound to has changed since the binding was approved. Revoke it and approve it again once you've checked it still fits.`,
     grant_lost: msg`This no longer works: its access was withdrawn, or the AI model is no longer allowed.`,
     unchecked: msg`The App has too many connectors to check them all on this page, so this binding wasn't checked. Its next request is checked as always.`,
   };
@@ -142,8 +133,8 @@ const useConnectorName = () => {
 const useBoundTo = (teams: ReadonlyMap<string, string>) => {
   const { t } = useLingui();
   const connectorName = useConnectorName();
-  return (binding: NonNullable<DeclaredResource["binding"]>): string => {
-    const { target, label } = binding;
+  return (approval: NonNullable<DeclaredResource["approval"]>): string => {
+    const { target, label } = approval;
     if (target.kind === "model") {
       return target.model;
     }
@@ -165,188 +156,17 @@ const useBoundTo = (teams: ReadonlyMap<string, string>) => {
   };
 };
 
-/** One labelled select, of `items`. */
-const Choice = ({
-  label,
-  items,
-  value,
-  onChange,
-  placeholder,
-}: {
-  label: string;
-  items: { value: string; label: string }[];
-  /** The value chosen, or null for none yet. */
-  value: string | null;
-  onChange: (value: string) => void;
-  placeholder?: string;
-}) => (
-  <Field>
-    <FieldLabel>{label}</FieldLabel>
-    <Select
-      items={items}
-      onValueChange={(chosen) => {
-        if (chosen !== null) {
-          onChange(chosen);
-        }
-      }}
-      value={value}
-    >
-      <SelectTrigger>
-        <SelectValue placeholder={placeholder} />
-      </SelectTrigger>
-      <SelectContent />
-    </Select>
-  </Field>
-);
-
-/** Why nothing can be chosen for a resource yet, by its kind. */
-const NothingToChoose = ({
-  resource,
-  truncated,
-}: {
-  resource: DeclaredResource;
-  truncated: boolean;
-}) => {
-  const { t } = useLingui();
-  const { contract } = resource;
-  if (truncated) {
-    // Some were never checked: that none is listed doesn't mean none exists.
-    return (
-      <Text size="sm" color="muted">
-        {t`Not every choice could be checked, and none of those checked can serve it. Reload the page to check again.`}
-      </Text>
-    );
-  }
-  const reasons: Readonly<Record<DeclaredResource["kind"], string>> = {
-    model: t`This deployment allows no model.`,
-    connector: t`None of the App's permissions on a connection serves ${contract} with every action it declares. Grant one first.`,
-    brain: t`The App has no permission to read the Brain. Grant one first.`,
-  };
-  return (
-    <Text size="sm" color="muted">
-      {reasons[resource.kind]}
-    </Text>
-  );
-};
-
-/** An admin's choice of what serves `resource`, and the approval of it. */
-const BindForm = ({
+/** Revoking `approval` of `app`'s `alias`, once confirmed, as disconnecting is. */
+const Revoke = ({
   app,
-  version,
-  resource,
-  choices,
-  connections,
-  teams,
+  alias,
+  approval,
   busy,
   decide,
 }: {
   app: string;
-  version: number;
-  resource: DeclaredResource;
-  choices: BindingChoices;
-  connections: ListedConnection[];
-  teams: ReadonlyMap<string, string>;
-  busy: boolean;
-  decide: Decide;
-}) => {
-  const { t } = useLingui();
-  const connectorName = useConnectorName();
-  const { alias, binding } = resource;
-  const [picked, setPicked] = useState(() => firstChoice(choices));
-  if (noChoice(choices)) {
-    return (
-      <NothingToChoose resource={resource} truncated={choices.truncated} />
-    );
-  }
-  const submit = () => {
-    const target = targetOf(choices, picked);
-    if (target === undefined) {
-      return;
-    }
-    void decide(
-      async (session) =>
-        await session.resourceBindings.approve({
-          app,
-          alias,
-          target,
-          reviewed: { version },
-        })
-    );
-  };
-  return (
-    <Form
-      aria-label={t`Bind ${alias}`}
-      onSubmit={(event) => {
-        event.preventDefault();
-        submit();
-      }}
-    >
-      {choices.kind === "model" ? (
-        <Choice
-          items={choices.models.map((model) => ({
-            value: model,
-            label: model,
-          }))}
-          label={t`Model`}
-          onChange={setPicked}
-          value={picked}
-        />
-      ) : null}
-      {choices.kind === "connector" ? (
-        <Choice
-          items={choices.permissions.map(
-            ({ permissionId, connectionId, resource: limit }) => {
-              const found = connections.find(({ id }) => id === connectionId);
-              return {
-                value: permissionId,
-                label:
-                  found === undefined
-                    ? t`Connection ${connectionId}`
-                    : connectorName(found.name, found.accountName, limit),
-              };
-            }
-          )}
-          label={t`Connection`}
-          onChange={setPicked}
-          value={picked}
-        />
-      ) : null}
-      {choices.kind === "brain" ? (
-        <Choice
-          items={choices.permissions.map(({ permissionId, teams: reads }) => ({
-            value: permissionId,
-            label: brainGrantName(reads, teams),
-          }))}
-          label={t`Permission to read the Brain`}
-          onChange={setPicked}
-          value={picked}
-        />
-      ) : null}
-      {choices.truncated ? (
-        <Text size="sm" color="muted">
-          {t`Not every choice could be checked: some may be missing from the list.`}
-        </Text>
-      ) : null}
-      <div>
-        <Button disabled={busy} size="sm" type="submit" variant="outline">
-          {binding === null
-            ? t`Bind ${alias}`
-            : t`Replace the binding of ${alias}`}
-        </Button>
-      </div>
-    </Form>
-  );
-};
-
-/** Revoking `binding` of `alias`, once confirmed, as disconnecting is. */
-const Revoke = ({
-  alias,
-  binding,
-  busy,
-  decide,
-}: {
   alias: string;
-  binding: ResourceBinding;
+  approval: BindingApproval;
   busy: boolean;
   decide: Decide;
 }) => {
@@ -374,10 +194,12 @@ const Revoke = ({
           <AlertDialogCancel />
           <AlertDialogAction
             onClick={() => {
-              void decide(
-                async (session) =>
-                  await session.resourceBindings.revoke(binding.id)
-              );
+              void decide(async (session) => {
+                await session.bindingApprovals.revoke(
+                  { type: "app", id: app },
+                  approval.id
+                );
+              });
             }}
             variant="destructive"
           >
@@ -394,7 +216,7 @@ const useFacts = (teams: ReadonlyMap<string, string>) => {
   const { t } = useLingui();
   const boundTo = useBoundTo(teams);
   return (resource: DeclaredResource): KeyValueItem[] => {
-    const { contract, actions, operations, binding } = resource;
+    const { contract, actions, operations, approval } = resource;
     const tokens = resource.maxOutputTokens;
     const facts: (KeyValueItem | null)[] = [
       contract === null
@@ -417,40 +239,38 @@ const useFacts = (teams: ReadonlyMap<string, string>) => {
             label: t`Output`,
             value: t`At most ${tokens} tokens an answer`,
           },
-      binding === null
+      approval === null
         ? null
         : {
             id: "bound",
             label: t`Bound to`,
-            value: boundTo(binding),
-            mono: binding.target.kind === "model",
+            value: boundTo(approval),
+            mono: approval.target.kind === "model",
           },
     ];
     return facts.filter((fact) => fact !== null);
   };
 };
 
-/** One declared resource: what it is, how it is bound, and for admins the controls. */
+/** One declared resource: what it is, how it is bound, and for admins Revoke. */
 const ResourcePart = ({
   app,
-  version,
   resource,
-  connections,
   teams,
+  decides,
   busy,
   decide,
 }: {
   app: string;
-  version: number;
   resource: DeclaredResource;
-  connections: ListedConnection[];
   teams: ReadonlyMap<string, string>;
+  decides: boolean;
   busy: boolean;
   decide: Decide;
 }) => {
   const { t, i18n } = useLingui();
   const facts = useFacts(teams);
-  const { alias, kind, state, binding, choices } = resource;
+  const { alias, kind, state, approval } = resource;
   const reason = stateReasons[state];
   // Named by its heading, so a screen reader lists each resource by its alias.
   const headingId = useId();
@@ -458,10 +278,11 @@ const ResourcePart = ({
     <section aria-labelledby={headingId} {...stylex.props(styles.resource)}>
       <SectionHeader
         actions={
-          binding === null || choices === null ? undefined : (
+          approval === null || !decides ? undefined : (
             <Revoke
               alias={alias}
-              binding={binding}
+              app={app}
+              approval={approval}
               busy={busy}
               decide={decide}
             />
@@ -496,30 +317,20 @@ const ResourcePart = ({
           <AlertDescription>{i18n._(reason)}</AlertDescription>
         </Alert>
       )}
-      {choices === null ? null : (
-        <BindForm
-          app={app}
-          busy={busy}
-          choices={choices}
-          connections={connections}
-          decide={decide}
-          resource={resource}
-          teams={teams}
-          version={version}
-        />
-      )}
     </section>
   );
 };
 
-/** Bindings of aliases the current version no longer declares. */
+/** Approvals of declarations the current version no longer makes. */
 const Undeclared = ({
+  app,
   bindings,
   decides,
   busy,
   decide,
 }: {
-  bindings: ResourceBinding[];
+  app: string;
+  bindings: AppBindingApproval[];
   decides: boolean;
   busy: boolean;
   decide: Decide;
@@ -554,7 +365,8 @@ const Undeclared = ({
                     {decides ? (
                       <Revoke
                         alias={binding.alias}
-                        binding={binding}
+                        app={app}
+                        approval={binding}
                         busy={busy}
                         decide={decide}
                       />
@@ -584,7 +396,7 @@ export const ResourceBindings = ({
   const { t } = useLingui();
   const router = useRouter();
   const { busy, failure, run } = useCoreAction();
-  const { review, connections, teams } = page;
+  const { review, pending, teams } = page;
   const { app, version, resources, undeclared } = review;
   const decide: Decide = async (change) => {
     await run(async (session) => {
@@ -598,6 +410,17 @@ export const ResourceBindings = ({
       );
     });
   };
+  const approve =
+    (reviewed: number) =>
+    async (alias: string, target: BindingTarget): Promise<void> => {
+      await decide(
+        async (session) =>
+          await session.bindingApprovals.approve(
+            { type: "app", id: app },
+            { alias, target, reviewed: { version: reviewed } }
+          )
+      );
+    };
   return (
     <>
       <Card size="sm" asChild>
@@ -616,6 +439,18 @@ export const ResourceBindings = ({
           </CardHeader>
           <CardContent>
             <div {...stylex.props(styles.body)}>
+              {pending.map((each) => (
+                <div key={each.version} {...stylex.props(styles.resource)}>
+                  <Text as="p" size="sm" weight="medium">
+                    {t`Waiting for your approval`}
+                  </Text>
+                  <PendingBindingList
+                    busy={busy}
+                    onApprove={approve(each.version)}
+                    pending={each}
+                  />
+                </div>
+              ))}
               {version === null || resources.length === 0 ? (
                 <Text size="sm" color="muted">
                   {t`The App's current version declares no resource for its actions.`}
@@ -629,14 +464,11 @@ export const ResourceBindings = ({
                   <ResourcePart
                     app={app}
                     busy={busy}
-                    connections={connections}
                     decide={decide}
-                    // Another version, declaration, binding or set of offers
-                    // starts its forms afresh, on the newest choice.
-                    key={formKey(app, version, resource)}
+                    decides={decides}
+                    key={resource.alias}
                     resource={resource}
                     teams={teams}
-                    version={version}
                   />,
                 ])
               )}
@@ -651,6 +483,7 @@ export const ResourceBindings = ({
       </Card>
       {undeclared.length === 0 ? null : (
         <Undeclared
+          app={app}
           bindings={undeclared}
           busy={busy}
           decide={decide}

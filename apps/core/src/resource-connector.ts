@@ -175,32 +175,6 @@ const boundActions = (
   return bound;
 };
 
-/** One of the App's active connection permissions, as its row reads. */
-export interface ConnectionGrantRow {
-  readonly id: string;
-  readonly objectId: string;
-  readonly resource: string | null;
-  readonly actions: string;
-}
-
-/** `row` as a binding reads it; undefined when its actions don't read. */
-const grantOf = (row: ConnectionGrantRow): ConnectionGrant | undefined => {
-  const actions = actionsSchema.safeParse(JSON.parse(row.actions));
-  const permissionId = permissionIdSchema.safeParse(row.id);
-  const connectionId = connectionIdSchema.safeParse(row.objectId);
-  return actions.success && permissionId.success && connectionId.success
-    ? {
-        permissionId: permissionId.data,
-        connection: {
-          type: "connection",
-          connectionId: connectionId.data,
-          ...(row.resource === null ? {} : { resource: row.resource }),
-        },
-        actions: actions.data,
-      }
-    : undefined;
-};
-
 /**
  * What a connection serves of `contract`, for a review: `unchecked` when
  * its provider can't be reached (a Composio server that is down), so one
@@ -224,24 +198,23 @@ const reviewedContractOf = async (
 
 /**
  * Asks connect what connections serve, for one review of an App's
- * resources: each connection's contract at most once, however many
- * declarations or permissions name it, and at most `limit` asks in all.
- * `truncated` says whether the limit left something unasked. A connection
- * whose provider can't be reached is `unchecked` (`reviewedContractOf`).
+ * bindings or one read of what its bindings may be approved with: each
+ * connection's contract at most once, however many declarations or
+ * permissions name it, and at most `limit` asks in all; past it, and for
+ * a connection whose provider can't be reached, `unchecked`
+ * (`reviewedContractOf`).
  */
-export const contractReader = (env: Env, limit: number) => {
+export const contractReader = (env: Env, limit: number): ContractAsks => {
   const asked = new Map<
     string,
     Promise<ConnectorContract | undefined | typeof unchecked>
   >();
-  let truncated = false;
-  const asks: ContractAsks = {
+  return {
     contractOf: async (connectionId, contract) => {
       const key = JSON.stringify([connectionId, contract]);
       let served = asked.get(key);
       if (served === undefined) {
         if (asked.size >= limit) {
-          truncated = true;
           return unchecked;
         }
         served = reviewedContractOf(env, contract, connectionId);
@@ -249,39 +222,6 @@ export const contractReader = (env: Env, limit: number) => {
       }
       return await served;
     },
-  };
-  return {
-    /** For the adapter's bind, within the same review. */
-    asks,
-    /**
-     * Whether `row`, already read as one of the App's active connection
-     * permissions, binds `declaration` exactly as the adapter would: its
-     * connection serves the declared contract and the permission allows
-     * the tool of every declared action. Undefined when the limit left it
-     * unasked.
-     */
-    serves: async (
-      row: ConnectionGrantRow,
-      declaration: DeclarationOf<"connector">
-    ): Promise<boolean | undefined> => {
-      const grant = grantOf(row);
-      if (grant === undefined) {
-        return false;
-      }
-      const contract = await asks.contractOf(
-        grant.connection.connectionId,
-        declaration.contract
-      );
-      if (contract === unchecked) {
-        return undefined;
-      }
-      return (
-        contract !== undefined &&
-        boundActions(declaration, contract.actions, grant) !== undefined
-      );
-    },
-    /** Whether the limit left something unasked. */
-    truncated: (): boolean => truncated,
   };
 };
 
@@ -436,15 +376,24 @@ const fingerprintOf = async (
 
 export const connectorAdapter: ResourceAdapter<"connector"> = {
   bind: async (env, app, declaration, target, asks) => {
-    const grant = await connectionGrant(env, app, target.permissionId);
+    // An App's connector target names the contract it declares, and no
+    // other: an approval serves only what was declared.
+    const grant =
+      target.contract === declaration.contract
+        ? await connectionGrant(
+            env,
+            app,
+            permissionIdSchema.parse(target.permissionId)
+          )
+        : undefined;
     const { connectionId } = grant?.connection ?? {};
     // A review shares and bounds what it asks connect; a request asks live.
     const answered =
       connectionId === undefined
         ? undefined
         : await (asks === undefined
-            ? contractOf(env, declaration.contract, connectionId)
-            : asks.contractOf(connectionId, declaration.contract));
+            ? contractOf(env, target.contract, connectionId)
+            : asks.contractOf(connectionId, target.contract));
     if (answered === unchecked) {
       return unchecked;
     }
@@ -456,13 +405,13 @@ export const connectorAdapter: ResourceAdapter<"connector"> = {
     const fingerprint =
       actions === undefined
         ? undefined
-        : await fingerprintOf(declaration.contract, actions);
+        : await fingerprintOf(target.contract, actions);
     return grant === undefined ||
       actions === undefined ||
       fingerprint === undefined
       ? undefined
       : {
-          contractId: declaration.contract,
+          contractId: target.contract,
           fingerprint,
           tools: [...actions.values()].map(({ raw }) => raw.tool),
           call: async (caller, { args }, context, pin) =>

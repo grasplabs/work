@@ -6,11 +6,8 @@ import { afterAll, beforeAll, describe, expect, it } from "vite-plus/test";
 import { z } from "zod";
 
 import { createApp } from "../src/apps.ts";
+import { approveBinding, revokeBinding } from "../src/binding-approvals.ts";
 import { releaseContracts } from "../src/release-contracts.ts";
-import {
-  approveWorkflowBinding,
-  revokeWorkflowBinding,
-} from "../src/workflow-bindings.ts";
 import {
   ensureReleaseContract,
   publishCatalogContract,
@@ -102,11 +99,16 @@ const eventWorkflow = async ({ browser = false } = {}) => {
       ],
     })
   );
-  const approved = await approveWorkflowBinding(env, admin, workflow.id, {
-    alias: "replies",
-    target: { kind: "event" },
-    reviewed: { version: 1 },
-  });
+  const approved = await approveBinding(
+    env,
+    admin,
+    { type: "workflow", id: workflow.id },
+    {
+      alias: "replies",
+      target: { kind: "event" },
+      reviewed: { version: 1 },
+    }
+  );
   return { admin, by, workflow, approval: approved };
 };
 
@@ -336,16 +338,26 @@ const replyingWorkflow = async () => {
     actions: ["mail.send"],
     binding: `MAIL_${unique().toUpperCase().replaceAll("-", "_")}`,
   });
-  await approveWorkflowBinding(serving, admin, workflow.id, {
-    alias: "mail",
-    target: { kind: "connector", permissionId, contract: "composio.mail@1" },
-    reviewed: { version: 1 },
-  });
-  await approveWorkflowBinding(env, admin, workflow.id, {
-    alias: "replies",
-    target: { kind: "event" },
-    reviewed: { version: 1 },
-  });
+  await approveBinding(
+    serving,
+    admin,
+    { type: "workflow", id: workflow.id },
+    {
+      alias: "mail",
+      target: { kind: "connector", permissionId, contract: "composio.mail@1" },
+      reviewed: { version: 1 },
+    }
+  );
+  await approveBinding(
+    env,
+    admin,
+    { type: "workflow", id: workflow.id },
+    {
+      alias: "replies",
+      target: { kind: "event" },
+      reviewed: { version: 1 },
+    }
+  );
   return { by, workflow, mail, replyType: reply.type };
 };
 
@@ -713,10 +725,10 @@ describe("a workflow/1 event wait's generated code on the run host", () => {
     const bare = await generated([replyWait()], undefined, replies);
     const caughtRun = await waitingRun(revoked);
     const bareRun = await waitingRun(revoked);
-    await revokeWorkflowBinding(
+    await revokeBinding(
       env,
       revoked.admin,
-      revoked.workflow.id,
+      { type: "workflow", id: revoked.workflow.id },
       revoked.approval.id
     );
     const asked: Asked = [];
@@ -776,10 +788,10 @@ describe("a workflow/1 event wait's generated code on the run host", () => {
       });
     const ranAgain: string[] = [];
     const replayed = await replay(ranAgain);
-    await revokeWorkflowBinding(
+    await revokeBinding(
       env,
       revoked.admin,
-      revoked.workflow.id,
+      { type: "workflow", id: revoked.workflow.id },
       revoked.approval.id
     );
     const ranRevoked: string[] = [];

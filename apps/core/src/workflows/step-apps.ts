@@ -1,3 +1,4 @@
+import { bindingTargetSchema } from "@grasp-os/shared/binding-approvals";
 import { isExpectedError } from "@grasp-os/shared/errors";
 import { errorFields, log } from "@grasp-os/shared/log";
 import type { Identity } from "@grasp-os/shared/rpc";
@@ -5,7 +6,6 @@ import type {
   DiagramApp,
   WorkflowDiagram,
 } from "@grasp-os/shared/workflow-diagrams";
-import { workflowBindingTargetSchema } from "@grasp-os/shared/workflow-resources";
 import type { WorkflowDocument } from "@grasp-os/workflow-schema/format";
 import { and, eq, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
@@ -15,7 +15,7 @@ import type { Acting } from "../auth/identity.ts";
 import { catalogListing, connectionOwnersOf } from "../connections.ts";
 import {
   permissions,
-  workflowBindingApprovals,
+  bindingApprovals,
   workflowCatalogContracts,
 } from "../db/core/schema.ts";
 import { inList } from "../db/d1.ts";
@@ -92,36 +92,37 @@ const connectionApps = async (
   }
   const approved = await drizzle(env.DB)
     .select({
-      alias: workflowBindingApprovals.alias,
-      contractId: workflowBindingApprovals.contractId,
-      target: workflowBindingApprovals.target,
+      alias: bindingApprovals.alias,
+      contractId: bindingApprovals.contractId,
+      target: bindingApprovals.target,
     })
-    .from(workflowBindingApprovals)
+    .from(bindingApprovals)
     // The declaration's fingerprint is its key's: a key's contract never
     // changes (workflow-catalog.ts).
     .innerJoin(
       workflowCatalogContracts,
       and(
-        eq(workflowCatalogContracts.key, workflowBindingApprovals.contractId),
+        eq(workflowCatalogContracts.key, bindingApprovals.contractId),
         eq(
           workflowCatalogContracts.fingerprint,
-          workflowBindingApprovals.fingerprint
+          bindingApprovals.declarationHash
         )
       )
     )
     .where(
       and(
-        eq(workflowBindingApprovals.workflowResourceId, id),
-        eq(workflowBindingApprovals.kind, "connector"),
+        eq(bindingApprovals.subjectType, "workflow"),
+        eq(bindingApprovals.subjectId, id),
+        eq(bindingApprovals.kind, "connector"),
         // Written out, not bound, as `servesBinding` has it: the index of
         // active approvals is then used.
-        eq(workflowBindingApprovals.status, sql`'active'`),
-        inList(workflowBindingApprovals.alias, [...declared.keys()])
+        eq(bindingApprovals.status, sql`'active'`),
+        inList(bindingApprovals.alias, [...declared.keys()])
       )
     );
   const permissionOf = new Map<string, string>();
   for (const { alias, contractId, target } of approved) {
-    const parsed = workflowBindingTargetSchema.safeParse(JSON.parse(target));
+    const parsed = bindingTargetSchema.safeParse(JSON.parse(target));
     if (
       declared.get(alias) === contractId &&
       parsed.data?.kind === "connector"
