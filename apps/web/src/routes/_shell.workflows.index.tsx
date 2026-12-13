@@ -6,6 +6,7 @@ import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 import { createFileRoute, Link } from "@tanstack/react-router";
 
+import { calmPageStyles } from "../frame/calm-page-styles.ts";
 import { CalmPage } from "../frame/calm-page.tsx";
 import { LoadingLines, PageNotLoaded } from "../frame/page-states.tsx";
 import { MakeSomethingLink } from "../make/make-link.tsx";
@@ -60,7 +61,11 @@ const Workflows = () => {
   }
   return (
     <CalmPage>
-      <PageHeader actions={<WorkflowsActions />} title={t`Workflows`} />
+      <PageHeader
+        style={calmPageStyles.heading}
+        actions={<WorkflowsActions />}
+        title={t`Workflows`}
+      />
       <WorkflowRows
         admin={isAdmin(identity.role)}
         aside={<RunsLink />}
@@ -79,7 +84,11 @@ const WorkflowsPending = () => {
   const { t } = useLingui();
   return (
     <CalmPage>
-      <PageHeader actions={<WorkflowsActions />} title={t`Workflows`} />
+      <PageHeader
+        style={calmPageStyles.heading}
+        actions={<WorkflowsActions />}
+        title={t`Workflows`}
+      />
       <div {...stylex.props(styles.aside)}>
         <RunsLink />
       </div>

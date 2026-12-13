@@ -1,3 +1,4 @@
+import { appShellVars } from "@grasp-os/ui/blocks/app-shell-01/app-shell-01.stylex";
 import { visuallyHidden } from "@grasp-os/ui/lib/styles";
 import { media, space } from "@grasp-os/ui/lib/tokens.stylex";
 import { useLingui } from "@lingui/react/macro";
@@ -17,6 +18,7 @@ import { onArticle } from "../brain/note-page.tsx";
 import { NoteReveal } from "../brain/note-reveal.tsx";
 import { readBrain } from "../brain/read-brain.ts";
 import { useShownPage } from "../current-page.ts";
+import { calmPageStyles } from "../frame/calm-page-styles.ts";
 import { PageCrumbs } from "../frame/page-crumbs.tsx";
 import { PageNotLoaded } from "../frame/page-states.tsx";
 import type { Crumb } from "../frame/site-header.tsx";
@@ -96,7 +98,14 @@ const crumbsTo = (
 };
 
 const noteBarStyles = stylex.create({
+  note: { containerType: "inline-size" },
   row: {
+    // The 44rem column and its 64px gutter already clear the chat button
+    // once there is another 40px on each side.
+    [appShellVars.barEndRoom]: {
+      default: null,
+      "@container (width >= calc(44rem + 144px))": "0px",
+    },
     boxSizing: "border-box",
     display: "flex",
     flexShrink: 0,
@@ -140,9 +149,15 @@ const BrainLayout = () => {
     ? crumbsTo(note, folderTree(brain.notes), atlas, brainLabel).slice(0, -1)
     : undefined;
   return (
-    <div {...stylex.props(isMap ? brainStyles.canvasBody : brainStyles.body)}>
+    <div
+      {...stylex.props(
+        isMap
+          ? brainStyles.canvasBody
+          : [brainStyles.body, calmPageStyles.clearance]
+      )}
+    >
       {/* The brain, a part or a note; and over them, the layer that carries the brain's dots into a note's page. */}
-      <div {...stylex.props(brainStyles.page)}>
+      <div {...stylex.props(brainStyles.page, note && noteBarStyles.note)}>
         {/* The map's heading, for a screen reader: the map itself shows where you are. */}
         {isMap ? <h1 {...stylex.props(visuallyHidden)}>{brainLabel}</h1> : null}
         {!isMap && noteId === undefined ? <BrainCrumb /> : null}
@@ -150,7 +165,9 @@ const BrainLayout = () => {
           <div {...stylex.props(noteBarStyles.row)}>
             <PageCrumbs crumbs={noteCrumbs ?? []} />
             {onArticle(note) ? null : (
-              <div {...stylex.props(noteBarStyles.actions)}>
+              <div
+                {...stylex.props(noteBarStyles.actions, calmPageStyles.heading)}
+              >
                 <NoteActions note={note} workspace={workspace} />
               </div>
             )}

@@ -103,7 +103,7 @@
  * into place but the box Chat's start asks in (below), and the window
  * takes no press or scroll while it fades, so it is kept short. The window
  * fades whole, but for that box: what stands alike before and after (the frame,
- * the sidebar, the chat's bar) shows no change, what changes fades, and
+ * the sidebar) shows no change, what changes fades, and
  * whatever lies over the page (a dialog, the search, the onboarding's
  * picture) stays over it. A sidebar level that comes in moves as it
  * always does, under the fade. On the first page the window fades from

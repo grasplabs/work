@@ -35,13 +35,14 @@ import {
   SettingsIcon,
   UndoIcon,
 } from "@grasp-os/ui/lib/icons";
-import { size, space } from "@grasp-os/ui/lib/tokens.stylex";
+import { space } from "@grasp-os/ui/lib/tokens.stylex";
 import { Trans, useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 import { Link, useRouter } from "@tanstack/react-router";
 import { useState } from "react";
 
 import { changeThenRefresh } from "../change-then-refresh.ts";
+import { CalmPage } from "../frame/calm-page.tsx";
 import { useCoreAction } from "../use-core-action.ts";
 import { ProcessTile } from "../workflows/business-process.tsx";
 import { AppCard, AppCardGrid, NewAppCard } from "./app-card/app-card.tsx";
@@ -81,30 +82,16 @@ const styles = stylex.create({
     columnGap: space[4],
     rowGap: space[3],
   },
-  // The room between the bar and the cards: with the tab panel's own 16px,
+  // The grid row spans the page column, so the bar measures that width.
+  // With the tab panel's own 16px, the margin below the bar gives us
   // the page gap (24px), as the Apps page's skeleton lays it.
-  barRoom: { marginBlockEnd: space[2] },
+  barRoom: { containerType: "inline-size", marginBlockEnd: space[2] },
   // The slim search stands on the baseline beside the tabs' words; on a
   // narrow page it spans the column, its edges the cards'.
   search: {
     width: "100%",
     maxWidth: { default: "15rem", [BAR_NARROW]: "none" },
     marginBlockEnd: { default: space[2], [BAR_NARROW]: 0 },
-  },
-  // The page as wide as the pane, its sides and foot the pane's room and its
-  // top clear of the corner controls, as the reference's app shell gives
-  // every page (one width through the product). The bar measures its width
-  // (BAR_NARROW).
-  page: {
-    containerType: "inline-size",
-    display: "flex",
-    flexDirection: "column",
-    gap: space[6],
-    width: "100%",
-    boxSizing: "border-box",
-    paddingInline: space[6],
-    paddingTop: `calc(${size.appShellBar} + ${space[3]})`,
-    paddingBottom: space[8],
   },
 });
 
@@ -333,7 +320,7 @@ export const AppsOverview = ({
   };
   const build = <BuildNewApp />;
   return (
-    <div {...stylex.props(styles.page)}>
+    <CalmPage>
       {/* Nothing at the header's end: New app is the gallery's first card. */}
       <PageHeader
         // What the Apps are, once there are some; with none, the empty state says so.
@@ -368,27 +355,29 @@ export const AppsOverview = ({
           }}
           value={tab}
         >
-          <div {...stylex.props(styles.bar, styles.barRoom)}>
-            <TabsList aria-label={t`Apps`} variant="line">
-              {REACHES.map((reach) => (
-                <TabsTrigger key={reach} value={reach}>
-                  {tabName[reach]}
-                </TabsTrigger>
-              ))}
-            </TabsList>
-            <InputGroup size="sm" style={styles.search}>
-              <InputGroupAddon>
-                <Icon icon={SearchIcon} />
-              </InputGroupAddon>
-              <InputGroupInput
-                aria-label={t`Search the Apps`}
-                onValueChange={(value: string) => {
-                  setQuery(value);
-                }}
-                placeholder={t`Search`}
-                value={query}
-              />
-            </InputGroup>
+          <div {...stylex.props(styles.barRoom)}>
+            <div {...stylex.props(styles.bar)}>
+              <TabsList aria-label={t`Apps`} variant="line">
+                {REACHES.map((reach) => (
+                  <TabsTrigger key={reach} value={reach}>
+                    {tabName[reach]}
+                  </TabsTrigger>
+                ))}
+              </TabsList>
+              <InputGroup size="sm" style={styles.search}>
+                <InputGroupAddon>
+                  <Icon icon={SearchIcon} />
+                </InputGroupAddon>
+                <InputGroupInput
+                  aria-label={t`Search the Apps`}
+                  onValueChange={(value: string) => {
+                    setQuery(value);
+                  }}
+                  placeholder={t`Search`}
+                  value={query}
+                />
+              </InputGroup>
+            </div>
           </div>
           {REACHES.map((reach) => (
             <TabsContent key={reach} value={reach}>
@@ -402,6 +391,6 @@ export const AppsOverview = ({
           ))}
         </Tabs>
       )}
-    </div>
+    </CalmPage>
   );
 };

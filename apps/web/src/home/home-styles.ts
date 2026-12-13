@@ -17,15 +17,13 @@ export const homeStyles = stylex.create({
     minWidth: 0,
     minHeight: 0,
   },
-  // The page scrolls on its own, with room for the chat's
-  // box and a notice over it at its foot, so the last card is never under
-  // them.
+  // Home scrolls on its own, with the shell's usual room below the last card.
   pane: {
     flexGrow: 1,
     minHeight: 0,
     overflowY: "auto",
     paddingBlockStart: space["7"],
-    paddingBlockEnd: `calc(${space["24"]} + ${space["24"]})`,
+    paddingBlockEnd: size.appShellPageRoomBelow,
     paddingInline: space["6"],
   },
   // The page's own frame: the pane's whole width, which the page queries

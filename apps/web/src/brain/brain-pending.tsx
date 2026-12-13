@@ -1,4 +1,3 @@
-import { Container } from "@grasp-os/ui/components/container";
 import { PageHeader } from "@grasp-os/ui/components/page-header";
 import { Skeleton } from "@grasp-os/ui/components/skeleton";
 import { Icon, SearchIcon } from "@grasp-os/ui/lib/icons";
@@ -13,6 +12,7 @@ import { iconVars } from "@grasp-os/ui/lib/vars.stylex";
 import * as stylex from "@stylexjs/stylex";
 
 import { useOpenedAt } from "../current-page.ts";
+import { calmPageStyles } from "../frame/calm-page-styles.ts";
 import { BrainCrumb } from "./brain-crumb.tsx";
 import { brainStyles } from "./brain-styles.ts";
 import { InterviewsLoading } from "./interviews-loading.tsx";
@@ -26,8 +26,6 @@ import { PageSkeletonList } from "./page-skeletons.tsx";
 // waits blank.
 
 const styles = stylex.create({
-  // A pane of its own that scrolls, as the Brain's pages have.
-  pane: { flexGrow: 1, minHeight: 0, overflowY: "auto" },
   // A note's page, in its reading column with room before it for a gutter.
   notePage: {
     boxSizing: "border-box",
@@ -121,7 +119,7 @@ const useBrainPage = (): BrainPage => {
 
 /** A note's page before it arrives: its title, then its text. */
 const NotePending = () => (
-  <div {...stylex.props(styles.pane)}>
+  <div {...stylex.props(brainStyles.pane)}>
     <div aria-busy="true" {...stylex.props(styles.notePage)}>
       <PageHeader loading title="" />
       <div aria-hidden="true" {...stylex.props(styles.paragraphs)}>
@@ -152,8 +150,8 @@ const BrainBody = ({ page }: { page: BrainPage }) => {
     return <InterviewsLoading />;
   }
   return (
-    <div {...stylex.props(styles.pane)}>
-      <Container size="lg">
+    <div {...stylex.props(brainStyles.pane)}>
+      <div {...stylex.props(brainStyles.wideColumn)}>
         {page === "memory" || page === "opportunities" ? (
           // Its kinds of record as tabs under the title, its records as Items.
           <PageSkeletonList
@@ -193,7 +191,7 @@ const BrainBody = ({ page }: { page: BrainPage }) => {
             }
           />
         ) : null}
-      </Container>
+      </div>
     </div>
   );
 };
@@ -207,7 +205,9 @@ export const BrainPending = () => {
   return (
     <div
       {...stylex.props(
-        page === "map" ? brainStyles.canvasBody : brainStyles.body
+        page === "map"
+          ? brainStyles.canvasBody
+          : [brainStyles.body, calmPageStyles.clearance]
       )}
     >
       <div {...stylex.props(brainStyles.page)}>

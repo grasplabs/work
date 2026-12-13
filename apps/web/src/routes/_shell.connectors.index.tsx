@@ -84,6 +84,7 @@ import { RequestedApps } from "../connections/requested-apps.tsx";
 import { RevocationsByHand } from "../connections/revocations-by-hand.tsx";
 import { SupportDetails, supportOf } from "../connections/support-details.tsx";
 import { formatNumber } from "../format.ts";
+import { calmPageStyles } from "../frame/calm-page-styles.ts";
 import { CalmPage } from "../frame/calm-page.tsx";
 import { PageBanner } from "../frame/page-banner.tsx";
 import { PageNotLoaded } from "../frame/page-states.tsx";
@@ -882,6 +883,7 @@ const Integrations = () => {
       <CalmPage>
         <div {...stylex.props(styles.column)}>
           <PageHeader
+            style={calmPageStyles.heading}
             actions={
               <div {...stylex.props(styles.actions)}>
                 <Search q={q} />

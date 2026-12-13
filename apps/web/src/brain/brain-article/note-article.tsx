@@ -46,7 +46,6 @@ const styles = stylex.create({
     maxWidth: `calc(12 * ${space["16"]})`,
     marginInline: "auto",
     paddingTop: space["8"],
-    paddingBottom: space["24"],
     paddingInline: { default: space["6"], [media.md]: space["12"] },
   },
   // Too narrow for the side: its tabs fold in at the foot of the article instead.
@@ -76,7 +75,7 @@ const styles = stylex.create({
     width: `calc(6 * ${space["16"]})`,
     overflowY: "auto",
     paddingTop: space["3"],
-    paddingBottom: space["24"],
+    paddingBottom: space["5"],
     paddingInline: space["5"],
     backgroundColor: colors.muted,
     borderInlineStartWidth: size.hairline,

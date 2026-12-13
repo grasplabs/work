@@ -24,7 +24,7 @@ const Chat = () => {
 };
 
 export const Route = createFileRoute("/_shell/chats/$chatId")({
-  // The chat is the page: no docked chat or idle bar beside it.
+  // The chat is the page, so it needs no chat panel beside it.
   staticData: { chat: chatPresence.hidden },
   // Deferred: the page never waits for it.
   loader: ({ context: { core }, params: { chatId } }) => ({

@@ -28,7 +28,6 @@ import {
 import { Badge } from "@grasp-os/ui/components/badge";
 import { Button } from "@grasp-os/ui/components/button";
 import { Card } from "@grasp-os/ui/components/card";
-import { Container } from "@grasp-os/ui/components/container";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -67,6 +66,7 @@ import { formatDate } from "../format.ts";
 import { loadFromCore, notLoadedText } from "../load-from-core.tsx";
 import type { Loaded } from "../load-from-core.tsx";
 import { useCore } from "../use-core.ts";
+import { brainStyles } from "./brain-styles.ts";
 import { skillOf, useStartFrom } from "./opportunity-drafts.ts";
 
 // Skills (GRA-1754, GRA-1844): the person's own, which they write, edit
@@ -134,8 +134,6 @@ The steps.
 `;
 
 const styles = stylex.create({
-  // A page of the brain: its own pane that scrolls, round the library's page column.
-  pane: { flexGrow: 1, minHeight: 0, overflowY: "auto" },
   section: { display: "flex", flexDirection: "column", gap: space["3"] },
   stack: { display: "flex", flexDirection: "column", gap: space["2"] },
   unread: {
@@ -1160,9 +1158,8 @@ export const SkillsPage = ({
   const editorBusy = busy || reading !== null;
 
   return (
-    // A page of the brain: the title in the serif, in the library's page column.
-    <div {...stylex.props(styles.pane)}>
-      <Container size="lg">
+    <div {...stylex.props(brainStyles.pane)}>
+      <div {...stylex.props(brainStyles.wideColumn)}>
         <PageHeader
           description={
             <Trans>
@@ -1354,7 +1351,7 @@ export const SkillsPage = ({
             });
           }}
         />
-      </Container>
+      </div>
     </div>
   );
 };
