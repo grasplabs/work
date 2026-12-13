@@ -28,6 +28,7 @@ import { Route as ShellAgentsAgentRouteImport } from './routes/_shell.agents.$ag
 import { Route as ShellAgentsNewRouteImport } from './routes/_shell.agents.new'
 import { Route as ShellAppsIndexRouteImport } from './routes/_shell.apps.index'
 import { Route as ShellAppsAppRouteImport } from './routes/_shell.apps.$app'
+import { Route as ShellAppsNewRouteImport } from './routes/_shell.apps.new'
 import { Route as ShellBrainIndexRouteImport } from './routes/_shell.brain.index'
 import { Route as ShellBrainNoteIdRouteImport } from './routes/_shell.brain.$noteId'
 import { Route as ShellBrainInterviewsRouteImport } from './routes/_shell.brain.interviews'
@@ -154,6 +155,11 @@ const ShellAppsIndexRoute = ShellAppsIndexRouteImport.update({
 const ShellAppsAppRoute = ShellAppsAppRouteImport.update({
   id: '/apps/$app',
   path: '/apps/$app',
+  getParentRoute: () => ShellRoute,
+} as any)
+const ShellAppsNewRoute = ShellAppsNewRouteImport.update({
+  id: '/apps/new',
+  path: '/apps/new',
   getParentRoute: () => ShellRoute,
 } as any)
 const ShellBrainIndexRoute = ShellBrainIndexRouteImport.update({
@@ -344,6 +350,7 @@ export interface FileRoutesByFullPath {
   '/agents/$agent': typeof ShellAgentsAgentRoute
   '/agents/new': typeof ShellAgentsNewRoute
   '/apps/$app': typeof ShellAppsAppRouteWithChildren
+  '/apps/new': typeof ShellAppsNewRoute
   '/brain/$noteId': typeof ShellBrainNoteIdRoute
   '/brain/interviews': typeof ShellBrainInterviewsRoute
   '/brain/memories': typeof ShellBrainMemoriesRoute
@@ -395,6 +402,7 @@ export interface FileRoutesByTo {
   '/agents/$agent': typeof ShellAgentsAgentRoute
   '/agents/new': typeof ShellAgentsNewRoute
   '/apps/$app': typeof ShellAppsAppRouteWithChildren
+  '/apps/new': typeof ShellAppsNewRoute
   '/brain/$noteId': typeof ShellBrainNoteIdRoute
   '/brain/interviews': typeof ShellBrainInterviewsRoute
   '/brain/memories': typeof ShellBrainMemoriesRoute
@@ -450,6 +458,7 @@ export interface FileRoutesById {
   '/_shell/agents/$agent': typeof ShellAgentsAgentRoute
   '/_shell/agents/new': typeof ShellAgentsNewRoute
   '/_shell/apps/$app': typeof ShellAppsAppRouteWithChildren
+  '/_shell/apps/new': typeof ShellAppsNewRoute
   '/_shell/brain/$noteId': typeof ShellBrainNoteIdRoute
   '/_shell/brain/interviews': typeof ShellBrainInterviewsRoute
   '/_shell/brain/memories': typeof ShellBrainMemoriesRoute
@@ -505,6 +514,7 @@ export interface FileRouteTypes {
     | '/agents/$agent'
     | '/agents/new'
     | '/apps/$app'
+    | '/apps/new'
     | '/brain/$noteId'
     | '/brain/interviews'
     | '/brain/memories'
@@ -556,6 +566,7 @@ export interface FileRouteTypes {
     | '/agents/$agent'
     | '/agents/new'
     | '/apps/$app'
+    | '/apps/new'
     | '/brain/$noteId'
     | '/brain/interviews'
     | '/brain/memories'
@@ -610,6 +621,7 @@ export interface FileRouteTypes {
     | '/_shell/agents/$agent'
     | '/_shell/agents/new'
     | '/_shell/apps/$app'
+    | '/_shell/apps/new'
     | '/_shell/brain/$noteId'
     | '/_shell/brain/interviews'
     | '/_shell/brain/memories'
@@ -793,6 +805,13 @@ declare module '@tanstack/react-router' {
       path: '/apps/$app'
       fullPath: '/apps/$app'
       preLoaderRoute: typeof ShellAppsAppRouteImport
+      parentRoute: typeof ShellRoute
+    }
+    '/_shell/apps/new': {
+      id: '/_shell/apps/new'
+      path: '/apps/new'
+      fullPath: '/apps/new'
+      preLoaderRoute: typeof ShellAppsNewRouteImport
       parentRoute: typeof ShellRoute
     }
     '/_shell/brain/': {
@@ -1111,6 +1130,7 @@ interface ShellRouteChildren {
   ShellAgentsAgentRoute: typeof ShellAgentsAgentRoute
   ShellAgentsNewRoute: typeof ShellAgentsNewRoute
   ShellAppsAppRoute: typeof ShellAppsAppRouteWithChildren
+  ShellAppsNewRoute: typeof ShellAppsNewRoute
   ShellChatsChatIdRoute: typeof ShellChatsChatIdRoute
   ShellConnectorsIntegrationRoute: typeof ShellConnectorsIntegrationRoute
   ShellWorkflowsWorkflowRoute: typeof ShellWorkflowsWorkflowRoute
@@ -1133,6 +1153,7 @@ const ShellRouteChildren: ShellRouteChildren = {
   ShellAgentsAgentRoute: ShellAgentsAgentRoute,
   ShellAgentsNewRoute: ShellAgentsNewRoute,
   ShellAppsAppRoute: ShellAppsAppRouteWithChildren,
+  ShellAppsNewRoute: ShellAppsNewRoute,
   ShellChatsChatIdRoute: ShellChatsChatIdRoute,
   ShellConnectorsIntegrationRoute: ShellConnectorsIntegrationRoute,
   ShellWorkflowsWorkflowRoute: ShellWorkflowsWorkflowRoute,

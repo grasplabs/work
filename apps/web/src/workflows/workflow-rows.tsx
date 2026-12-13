@@ -1,16 +1,7 @@
 import type { TriggerKind } from "@grasp-os/shared/workflow-triggers";
 import { Badge } from "@grasp-os/ui/components/badge";
 import type { BadgeVariant } from "@grasp-os/ui/components/badge";
-import { Button } from "@grasp-os/ui/components/button";
 import { Card } from "@grasp-os/ui/components/card";
-import {
-  Empty,
-  EmptyContent,
-  EmptyDescription,
-  EmptyHeader,
-  EmptyMedia,
-  EmptyTitle,
-} from "@grasp-os/ui/components/empty";
 import {
   Item,
   ItemContent,
@@ -409,7 +400,6 @@ const page = stylex.create({
  */
 export const WorkflowRows = ({
   rows,
-  builds,
   admin,
   aside,
 }: {
@@ -418,8 +408,6 @@ export const WorkflowRows = ({
    * its card's end, whichever phase is shown; on a line of its own over the empty state.
    */
   aside: ReactNode;
-  /** Whether the reader may make a workflow; else they are told who does. */
-  builds: boolean;
   /** Whether the reader is an admin, who allows a trigger. */
   admin: boolean;
   /** In the order of their phases (overview.ts). */
@@ -432,26 +420,7 @@ export const WorkflowRows = ({
     return (
       <>
         <div {...stylex.props(page.aside)}>{aside}</div>
-        <Empty>
-          <EmptyHeader>
-            <EmptyMedia icon={WorkflowIcon} />
-            <EmptyTitle>{t`No workflows yet`}</EmptyTitle>
-            <EmptyDescription>
-              {builds
-                ? t`Workflows are made in chat: describe what should run on its own, and Grasp builds it.`
-                : t`A workflow does routine work on its own, such as reading the invoices that arrive by email. Your admin or Grasp sets them up; one shared with you shows here.`}
-            </EmptyDescription>
-          </EmptyHeader>
-          {builds ? (
-            <EmptyContent>
-              <Button asChild variant="outline">
-                <Link search={{}} to="/">
-                  {t`Open Chat`}
-                </Link>
-              </Button>
-            </EmptyContent>
-          ) : null}
-        </Empty>
+        <Text>{t`No workflows yet`}</Text>
       </>
     );
   }

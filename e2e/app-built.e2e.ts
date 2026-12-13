@@ -7,7 +7,7 @@ import { peopleIn } from "./people.ts";
 import { toastSaying } from "./said.ts";
 import { openSideChat } from "./side-chat.ts";
 
-// An App, end to end, as a builder makes one: Make something, what they
+// An App, end to end, as a builder makes one: New app, what they
 // want to get done, Grasp's plan, Build it, and the chat building it (the
 // stack's scripted model proposes a page the team opens, then reads the
 // deployment's docs, writes the App's files and says it's ready, e2e/
@@ -45,17 +45,17 @@ test("a builder makes an App from what they want done, shares it with their team
   const page = await pageOf(builder);
   const core = coreAnswers(page);
 
-  // Build new app: Chat's page, what they want done, and Grasp's plan
-  // for it in the chat. Nothing is made until Build it; then Grasp builds
-  // it in the chat, ticking off what it does, and offers to open the App,
-  // where the same chat docks beside it.
+  // The gallery opens a dedicated chat for planning the App. Only Build it
+  // creates the App and hands the conversation over to its workspace.
   await page.goto("/apps");
-  await page.getByRole("link", { name: "Build new app" }).click();
-  await expect(page).toHaveURL(/\/\?make=app$/u);
-  await expect(
-    page.getByRole("heading", { name: "What do you want to get done?" })
-  ).toBeVisible();
-  const ask = page.getByRole("textbox", { name: "Your question" });
+  await page
+    .getByRole("link", {
+      name: "New app Describe it and Grasp builds it.",
+      exact: true,
+    })
+    .click();
+  await expect(page).toHaveURL(/\/apps\/new$/u);
+  const ask = page.getByRole("textbox", { name: "New app", exact: true });
   await ask.fill(opener);
   await ask.press("Enter");
   const plan = page.getByRole("region", {

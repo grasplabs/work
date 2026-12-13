@@ -36,6 +36,9 @@ export const subjectWords = {
   placeholder: msg`Say what should change`,
 } satisfies Record<string, MessageDescriptor>;
 
+/** New app has its own draft and chat before there is an App to be its subject. */
+export const newAppSlot = "make:app";
+
 /** The tab's slot for `subject`'s chat. */
 export const slotOf = ({ kind, id }: ChatSubject): ChatSlot => `${kind}:${id}`;
 

@@ -2213,10 +2213,6 @@ msgctxt "what an opportunity could become"
 msgid "A workflow"
 msgstr "A workflow"
 
-#: src/workflows/workflow-rows.tsx
-msgid "A workflow does routine work on its own, such as reading the invoices that arrive by email. Your admin or Grasp sets them up; one shared with you shows here."
-msgstr "A workflow does routine work on its own, such as reading the invoices that arrive by email. Your admin or Grasp sets them up; one shared with you shows here."
-
 #: src/activity/audit-event.tsx
 #: src/apps/app-settings.tsx
 #: src/workflows/workflow-settings.tsx
@@ -3670,6 +3666,7 @@ msgstr "Approving it replaces the team {team}'s own skill {name} for its members
 #: src/agents/setup/review-step.tsx
 #: src/apps/app-section.tsx
 #: src/apps/apps-overview.tsx
+#: src/apps/new-app-workspace.tsx
 #: src/chat/mentions.tsx
 #: src/frame/app-sidebar.tsx
 #: src/routes/_shell.apps.$app_.settings.tsx
@@ -4435,13 +4432,21 @@ msgstr "Build a short weekly summary of our key metrics"
 msgid "Build an App"
 msgstr "Build an App"
 
+#: src/chat/chat-body.tsx
+msgid "Build an App for supplier invoices: each one's amount, due date and who approves it, and which still wait for a yes."
+msgstr "Build an App for supplier invoices: each one's amount, due date and who approves it, and which still wait for a yes."
+
+#: src/chat/chat-body.tsx
+msgid "Build an App that lists every open quote with its client, value, owner and next step, so none goes quiet."
+msgstr "Build an App that lists every open quote with its client, value, owner and next step, so none goes quiet."
+
+#: src/chat/chat-body.tsx
+msgid "Build an App to onboard new hires: each person's start date, their checklist, and who owns each item on it."
+msgstr "Build an App to onboard new hires: each person's start date, their checklist, and who owns each item on it."
+
 #: src/chat/build-progress.tsx
 msgid "Build it"
 msgstr "Build it"
-
-#: src/apps/apps-overview.tsx
-msgid "Build new app"
-msgstr "Build new app"
 
 #: src/chat/home-starters.ts
 msgid "Build your first App"
@@ -5987,6 +5992,10 @@ msgctxt "pick up an answer cut off"
 msgid "Continue"
 msgstr "Continue"
 
+#: src/apps/new-app-workspace.tsx
+msgid "Continue in chat."
+msgstr "Continue in chat."
+
 #. placeholder {0}: suiteNames[suite]
 #: src/onboarding/company-step.tsx
 msgid "Continue with {0}"
@@ -6868,6 +6877,14 @@ msgstr "Describe it and Grasp builds it."
 #: src/apps/app-start.tsx
 msgid "Describe the App"
 msgstr "Describe the App"
+
+#: src/chat/global-chat.tsx
+msgid "Describe the App you need"
+msgstr "Describe the App you need"
+
+#: src/apps/new-app-workspace.tsx
+msgid "Describe your App in chat to get a plan you can review."
+msgstr "Describe your App in chat to get a plan you can review."
 
 #: src/brain/opportunities-page.tsx
 msgid "Described in the team's interviews, and seen in its activity."
@@ -13045,6 +13062,8 @@ msgid "New agent"
 msgstr "New agent"
 
 #: src/apps/apps-overview.tsx
+#: src/apps/new-app-workspace.tsx
+#: src/chat/global-chat.tsx
 msgid "New app"
 msgstr "New app"
 
@@ -14567,6 +14586,10 @@ msgstr "Onboard a new hire"
 msgid "Onboard a new hire: laptop, accounts and a first-week plan."
 msgstr "Onboard a new hire: laptop, accounts and a first-week plan."
 
+#: src/chat/chat-body.tsx
+msgid "Onboard new hires"
+msgstr "Onboard new hires"
+
 #: src/settings/erasures.tsx
 msgid "Onboarding interview"
 msgstr "Onboarding interview"
@@ -14847,7 +14870,7 @@ msgstr "Open a web page"
 msgid "Open as a page"
 msgstr "Open as a page"
 
-#: src/workflows/workflow-rows.tsx
+#: src/apps/new-app-workspace.tsx
 msgid "Open Chat"
 msgstr "Open Chat"
 
@@ -17130,6 +17153,10 @@ msgstr "Review"
 msgid "Review in Inbox"
 msgstr "Review in Inbox"
 
+#: src/apps/new-app-workspace.tsx
+msgid "Review the plan in chat."
+msgstr "Review the plan in chat."
+
 #: src/workflows/item-test.tsx
 msgid "Revision {draftRevision} on it"
 msgstr "Revision {draftRevision} on it"
@@ -17729,10 +17756,6 @@ msgstr "Say this one is right: {statement}"
 #: src/chat/chat-subject.ts
 msgid "Say what should change"
 msgstr "Say what should change"
-
-#: src/apps/apps-overview.tsx
-msgid "Say what you want to build, and Grasp builds it."
-msgstr "Say what you want to build, and Grasp builds it."
 
 #: src/workflows/step-inspector.tsx
 msgid "Say why the run stops."
@@ -19211,6 +19234,10 @@ msgstr "Start a workflow on a schedule or when something arrives."
 #: src/agents/agent-templates.ts
 msgid "Start each day knowing the few things that matter most."
 msgstr "Start each day knowing the few things that matter most."
+
+#: src/chat/chat-body.tsx
+msgid "Start from an idea"
+msgstr "Start from an idea"
 
 #: src/home/home-action-body.tsx
 msgid "Start it"
@@ -22911,6 +22938,14 @@ msgstr "Tools your company built with Grasp, ready to open."
 msgid "Total cost"
 msgstr "Total cost"
 
+#: src/chat/chat-body.tsx
+msgid "Track invoice approvals"
+msgstr "Track invoice approvals"
+
+#: src/chat/chat-body.tsx
+msgid "Track open quotes"
+msgstr "Track open quotes"
+
 #: src/make/examples.ts
 msgid "Track the month-end close"
 msgstr "Track the month-end close"
@@ -25242,10 +25277,6 @@ msgctxt "a kind of thing the Brain remembers"
 msgid "Workflows"
 msgstr "Workflows"
 
-#: src/workflows/workflow-rows.tsx
-msgid "Workflows are made in chat: describe what should run on its own, and Grasp builds it."
-msgstr "Workflows are made in chat: describe what should run on its own, and Grasp builds it."
-
 #: src/settings/event-sources.tsx
 msgid "Workflows it starts"
 msgstr "Workflows it starts"
@@ -25276,6 +25307,7 @@ msgctxt "a step's state"
 msgid "Working"
 msgstr "Working"
 
+#: src/apps/new-app-workspace.tsx
 #: src/chat/thread.tsx
 msgid "Working on it"
 msgstr "Working on it"

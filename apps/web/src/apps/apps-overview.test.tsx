@@ -31,7 +31,7 @@ import { AppsOverview } from "./apps-overview.tsx";
 // the Apps in three tabs by how core says the person reaches each, their
 // own, shared with them by name and the company's, read in one call; a
 // search over their names; for who builds, New app as the gallery's first
-// card, and Build new app before there is any App.
+// card, even before there is any App.
 
 Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
 
@@ -317,12 +317,6 @@ const search = async (value: string): Promise<void> => {
     await Promise.resolve();
   });
 };
-
-/** Where Build new app leads, before there is any App; none if it isn't there. */
-const makeLink = (): string | null | undefined =>
-  [...document.querySelectorAll("a")]
-    .find((link) => link.textContent === "Build new app")
-    ?.getAttribute("href");
 
 /** The gallery's New app card in the tab shown: what it says and where it leads; null if none. */
 const newAppCard = () => {
@@ -617,43 +611,35 @@ describe(AppsOverview, () => {
     });
   });
 
-  it("offers Build new app to who builds alone, also before there is any App, and tells only who builds what to do", async () => {
+  it("opens My apps with just the New app card for a builder making their first App", async () => {
     await shown([], "builder");
-    const builder = {
-      makeLink: makeLink(),
-      said: document.body.textContent.includes("No Apps yet"),
-      // No Apps to promise as ready to open.
-      described: document.body.textContent.includes("ready to open"),
-      told: document.body.textContent.includes(
-        "Say what you want to build, and Grasp builds it."
-      ),
-    };
-    act(() => {
-      root?.unmount();
-    });
-    document.body.replaceChildren();
-    await shown([], "user");
 
-    const user = {
-      makeLink: makeLink(),
-      said: document.body.textContent.includes("No Apps yet"),
-      told: document.body.textContent.includes(
-        "Say what you want to build, and Grasp builds it."
-      ),
-    };
-
-    expect({ builder, user }).toStrictEqual({
-      builder: {
-        makeLink: "/?make=app",
-        said: true,
-        described: false,
-        told: true,
+    expect({
+      tabs: tabs(),
+      card: newAppCard(),
+      gallery: document.querySelector('[role="tabpanel"]')?.textContent,
+    }).toStrictEqual({
+      tabs: [
+        { says: "My apps", shown: true },
+        { says: "Shared apps", shown: false },
+        { says: "Company apps", shown: false },
+      ],
+      card: {
+        says: "New appDescribe it and Grasp builds it.",
+        to: "/apps/new",
+        first: true,
       },
-      user: { makeLink: undefined, said: true, told: false },
+      gallery: "New appDescribe it and Grasp builds it.",
     });
   });
 
-  it("offers New app, not Build new app, as the gallery's first card to who builds, on their own and the company's Apps, not while searching", async () => {
+  it("tells a reader there are no Apps yet", async () => {
+    await shown([], "user");
+
+    expect(document.body.textContent).toContain("No Apps yet");
+  });
+
+  it("offers New app as the gallery's first card to who builds, on their own and the company's Apps, not while searching", async () => {
     await shown([
       overview("Invoices", "2026-10-01T08:00:00.000Z", true),
       overview("Expenses", "2026-10-02T08:00:00.000Z", true, {
@@ -664,15 +650,12 @@ describe(AppsOverview, () => {
     ]);
     const card = {
       says: "New appDescribe it and Grasp builds it.",
-      to: "/?make=app",
+      to: "/apps/new",
       first: true,
     };
-    const header = {
-      makeLink: makeLink(),
-      says: document.body.textContent.includes(
-        "Tools your company built with Grasp, ready to open."
-      ),
-    };
+    const header = document.body.textContent.includes(
+      "Tools your company built with Grasp, ready to open."
+    );
     const mine = newAppCard();
     await showTab("Shared apps");
     const shared = newAppCard();
@@ -688,7 +671,7 @@ describe(AppsOverview, () => {
     const searching = newAppCard();
 
     expect({ header, mine, shared, company, searching }).toStrictEqual({
-      header: { makeLink: undefined, says: true },
+      header: true,
       mine: card,
       shared: null,
       company: { card, said: true },

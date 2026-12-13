@@ -69,7 +69,6 @@ const Workflows = () => {
       <WorkflowRows
         admin={isAdmin(identity.role)}
         aside={<RunsLink />}
-        builds={canBuild(identity.role)}
         rows={page.overview.data}
       />
     </CalmPage>

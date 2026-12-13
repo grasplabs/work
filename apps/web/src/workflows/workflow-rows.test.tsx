@@ -87,7 +87,6 @@ const shown = async ({
       <WorkflowRows
         admin={admin}
         aside={<a href="/workflows/runs">Every run</a>}
-        builds
         rows={list}
       />
     ),
@@ -256,6 +255,7 @@ describe("the Workflows page", () => {
     });
     document.body.replaceChildren();
     await shown({ list: [] });
+    expect(document.body.textContent).toContain("No workflows yet");
 
     expect({
       first,

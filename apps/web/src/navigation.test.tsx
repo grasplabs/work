@@ -357,6 +357,16 @@ const open = async (text: string): Promise<void> => {
   await settled();
 };
 
+/** Opens Apps and waits for the gallery's New app card. */
+const openApps = async (): Promise<void> => {
+  await open("Apps");
+  await vi.waitFor(() => {
+    expect(
+      document.querySelector('[role="tabpanel"] a[href="/apps/new"]')
+    ).toBeInstanceOf(HTMLAnchorElement);
+  });
+};
+
 /** Takes the page away. */
 const unmounted = (): void => {
   act(() => {
@@ -380,10 +390,7 @@ describe("going from page to page", () => {
     await vi.waitFor(() => {
       expect(asked).toStrictEqual(["apps.overview"]);
     });
-    await open("Apps");
-    await vi.waitFor(() => {
-      expect(document.body.textContent).toContain("No Apps yet");
-    });
+    await openApps();
     expect(asked).toStrictEqual(["apps.overview"]);
   });
 
@@ -394,10 +401,7 @@ describe("going from page to page", () => {
       expect(asked).toStrictEqual(["apps.overview"]);
     });
     await settled();
-    await open("Apps");
-    await vi.waitFor(() => {
-      expect(document.body.textContent).toContain("No Apps yet");
-    });
+    await openApps();
     expect(asked).toStrictEqual(["apps.overview", "apps.overview"]);
   });
 
@@ -508,10 +512,7 @@ describe("going from page to page", () => {
     await pastReadAhead();
     expect(asked).toStrictEqual([]);
     // Opened, the page is read as it is for anyone.
-    await open("Apps");
-    await vi.waitFor(() => {
-      expect(document.body.textContent).toContain("No Apps yet");
-    });
+    await openApps();
     expect(asked).toStrictEqual(["apps.overview"]);
   });
 });
