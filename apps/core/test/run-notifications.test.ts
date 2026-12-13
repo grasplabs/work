@@ -63,9 +63,9 @@ describe("failed runs", slow, () => {
       sorts: plans.flat().filter((step) => step.includes("TEMP B-TREE")),
     }).toStrictEqual({
       // A page, its unread count, an older page and its count, marking
-      // read and dropping old ones.
-      lists: 6,
-      byIndex: [true, true, true, true, true, true],
+      // read, dropping old ones and pruning their Home dismissals.
+      lists: 7,
+      byIndex: [true, true, true, true, true, true, true],
       scans: [],
       sorts: [],
     });

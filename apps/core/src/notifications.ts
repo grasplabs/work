@@ -22,6 +22,7 @@ import {
   lt,
   lte,
   ne,
+  not,
   notExists,
   or,
   sql,
@@ -37,6 +38,7 @@ import {
   apps,
   brainGapStates,
   brainRecords,
+  homeItemState,
   notifications,
   triggerResources,
   workflowResources,
@@ -218,7 +220,7 @@ export const eventsStopNoticed = (
 export type EventsDropNotice = Omit<EventsStopNotice, "reason">;
 
 /**
- * The statement that tells `personId` connect began leaving out records
+ * The batch statements that tell `personId` connect began leaving out records
  * of a source their triggers listen to, once (by its ID) for as long as
  * its row is kept, only while they are a member of the organization, and
  * only while they have no unread notice of it: one whose records fit and
@@ -226,30 +228,44 @@ export type EventsDropNotice = Omit<EventsStopNotice, "reason">;
  * dropped {@link keptReadMs} on, and the same episode then tells them
  * once more, on purpose (connector-source-notices.ts).
  */
-export const eventsDropNoticed = (
+export const eventsDropNoticeStatements = (
   env: Pick<Env, "SIGN_IN">,
   db: DrizzleD1Database,
   notice: EventsDropNotice
 ) =>
-  notificationWhere(
-    db,
-    {
-      id: notice.id,
-      personId: notice.personId,
-      type: "events_dropped",
-      createdAt: notice.at,
-      connectionId: notice.connection,
-      eventType: notice.type,
-      eventResource: notice.resource,
-    },
-    sql`${activeMember(env, notice.personId)}
+  [
+    notificationWhere(
+      db,
+      {
+        id: notice.id,
+        personId: notice.personId,
+        type: "events_dropped",
+        createdAt: notice.at,
+        connectionId: notice.connection,
+        eventType: notice.type,
+        eventResource: notice.resource,
+      },
+      sql`${activeMember(env, notice.personId)}
         AND NOT EXISTS (SELECT 1 FROM ${notifications} WHERE ${notifications.personId} = ${notice.personId}
           AND ${notifications.type} = 'events_dropped'
           AND ${notifications.connectionId} = ${notice.connection}
           AND ${notifications.eventType} = ${notice.type}
           AND ${notifications.eventResource} IS ${notice.resource}
           AND ${notifications.readAt} IS NULL)`
-  ).onConflictDoNothing({ target: notifications.id });
+    ).onConflictDoNothing({ target: notifications.id }),
+    // Keep this directly after the insert. A replay or a poll suppressed
+    // by an unread notice changes no rows and must keep the dismissal.
+    db
+      .delete(homeItemState)
+      .where(
+        and(
+          sql`changes() > 0`,
+          eq(homeItemState.userId, notice.personId),
+          eq(homeItemState.itemId, `droppedEvents:${notice.id}`),
+          eq(homeItemState.status, "dismissed")
+        )
+      ),
+  ] as const;
 
 /** The notifications about a source connect reads for the person's triggers. */
 const sourceTypes = ["events_stopped", "events_dropped"] as const;
@@ -524,27 +540,10 @@ const cursorSchema = z
   .object({ at: z.iso.datetime(), id: z.string().max(64) })
   .optional();
 
-/**
- * A page of the person's notifications, the latest or those older than
- * `before`, and how many of all they can see are unread: two reads of the
- * person's index, in its order (time, then ID), joined to each App by its
- * key.
- */
-export const listNotifications = async (
-  env: Env,
-  person: Identity,
-  before?: unknown
-): Promise<NotificationPage> => {
-  const cursor = cursorSchema.safeParse(before);
-  if (!cursor.success) {
-    throw notificationErrors.create("notification.invalid");
-  }
-  const after =
-    cursor.data === undefined
-      ? undefined
-      : sql`(${notifications.updatedAt}, ${notifications.id}) < (${new Date(cursor.data.at).getTime()}, ${cursor.data.id})`;
+/** Both lists apply the same visibility rules, including to older urgent notices. */
+const notificationQueries = (env: Env, person: Identity) => {
   const db = drizzle(env.DB);
-  const [rows, [unread]] = await db.batch([
+  const rows = (condition?: SQL) =>
     db
       .select({
         id: notifications.id,
@@ -593,19 +592,63 @@ export const listNotifications = async (
       .leftJoin(brainGapStates, gapStateOn)
       .leftJoin(triggerResources, triggerOn)
       .leftJoin(workflowResources, workflowOn)
-      .where(and(visibleTo(env, person), after))
-      .orderBy(desc(notifications.updatedAt), desc(notifications.id))
-      // One past the page: whether more follow.
-      .limit(listedNotifications + 1),
-    db
-      .select({ count: count() })
-      .from(notifications)
-      .leftJoin(apps, appOn)
-      .leftJoin(brainRecords, gapOn)
-      .leftJoin(brainGapStates, gapStateOn)
-      .leftJoin(triggerResources, triggerOn)
-      .leftJoin(workflowResources, workflowOn)
-      .where(and(visibleTo(env, person), isNull(notifications.readAt))),
+      .where(and(visibleTo(env, person), condition))
+      .orderBy(desc(notifications.updatedAt), desc(notifications.id));
+  const unread = db
+    .select({ count: count() })
+    .from(notifications)
+    .leftJoin(apps, appOn)
+    .leftJoin(brainRecords, gapOn)
+    .leftJoin(brainGapStates, gapStateOn)
+    .leftJoin(triggerResources, triggerOn)
+    .leftJoin(workflowResources, workflowOn)
+    .where(and(visibleTo(env, person), isNull(notifications.readAt)));
+  return { db, rows, unread };
+};
+
+/** One page of ordinary notices, plus every open question and urgent notice.
+ * Keep these sets disjoint so neither buries the other. The feed orders them. */
+export const waitingNotifications = async (env: Env, person: Identity) => {
+  const queries = notificationQueries(env, person);
+  const priority = inList(notifications.type, [
+    "gap_asked",
+    ...sourceTypes,
+    "package_revoked",
+  ]);
+  const [recent, important, [unread]] = await queries.db.batch([
+    queries.rows(not(priority)).limit(listedNotifications),
+    queries.rows(priority),
+    queries.unread,
+  ]);
+  return {
+    notifications: [...important, ...recent].flatMap(notificationOf),
+    unread: unread?.count ?? 0,
+  };
+};
+
+/**
+ * A page of the person's notifications, the latest or those older than
+ * `before`, and how many of all they can see are unread: two reads of the
+ * person's index, in its order (time, then ID), joined to each App by its
+ * key.
+ */
+export const listNotifications = async (
+  env: Env,
+  person: Identity,
+  before?: unknown
+): Promise<NotificationPage> => {
+  const cursor = cursorSchema.safeParse(before);
+  if (!cursor.success) {
+    throw notificationErrors.create("notification.invalid");
+  }
+  const after =
+    cursor.data === undefined
+      ? undefined
+      : sql`(${notifications.updatedAt}, ${notifications.id}) < (${new Date(cursor.data.at).getTime()}, ${cursor.data.id})`;
+  const queries = notificationQueries(env, person);
+  const [rows, [unread]] = await queries.db.batch([
+    queries.rows(after).limit(listedNotifications + 1),
+    queries.unread,
   ]);
   return {
     notifications: rows.slice(0, listedNotifications).flatMap(notificationOf),
@@ -673,6 +716,29 @@ export const markNotificationsRead = async (
                 )
               )
           )
+        )
+      )
+    ),
+    // A dismissal lasts as long as its notice. Only look for orphans if
+    // the preceding statement actually dropped notices in this batch.
+    db.delete(homeItemState).where(
+      and(
+        sql`changes() > 0`,
+        eq(homeItemState.userId, person.userId),
+        eq(homeItemState.status, "dismissed"),
+        notExists(
+          db
+            .select({ id: notifications.id })
+            .from(notifications)
+            .where(
+              and(
+                eq(notifications.personId, person.userId),
+                eq(
+                  notifications.id,
+                  sql`substr(${homeItemState.itemId}, instr(${homeItemState.itemId}, ':') + 1)`
+                )
+              )
+            )
         )
       )
     ),

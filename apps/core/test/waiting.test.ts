@@ -1,6 +1,9 @@
+import { identifierMaxLength } from "@grasp-os/shared/ids";
+import { listedNotifications } from "@grasp-os/shared/notifications";
+import { homeItemLimits } from "@grasp-os/shared/waiting";
 import type { WaitingFeed, WaitingKind } from "@grasp-os/shared/waiting";
 import { env } from "cloudflare:workers";
-import { afterEach, describe, expect, it } from "vite-plus/test";
+import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
 import { chatOf, codeStep, says } from "./agent-chat.ts";
 import { endEarlierChatGrants, outlook, standInLive } from "./apps.ts";
@@ -30,6 +33,10 @@ import {
 // it); a verdict given through the feed reaches past the checks of its
 // kind's own call, or skips its record; reading the feed changes what it
 // reads (marks failures read); a verdict that isn't one is taken.
+// What a person sets aside of it (snoozed, dismissed): another person
+// reads or changes it; a dismissal settles what waits on a decision; a
+// snooze outlives its time, a dismissal outlives its notice or its owner,
+// or a forged ID creates state for a notice the person never received.
 
 const idp = mockIdp();
 
@@ -56,6 +63,81 @@ const itemsOf = async <Kind extends WaitingKind>(
 const requestsOf = async (person: Person, permission: string) => {
   const requests = await itemsOf(person, "permissionRequest");
   return requests.filter(({ request }) => request.id === permission);
+};
+
+/** `ms` from now, as ISO 8601. */
+const fromNow = (ms: number): string => new Date(Date.now() + ms).toISOString();
+
+/** Any time core wrote, as ISO 8601. */
+const anyTime: unknown = expect.any(String);
+
+const hourMs = 3_600_000;
+const dayMs = 24 * hourMs;
+
+/** The rows of what `userId` set aside, as core keeps them. */
+const keptFor = async (userId: string) => {
+  const { results } = await env.DB.prepare(
+    "SELECT item_id, status FROM home_item_state WHERE user_id = ? ORDER BY item_id"
+  )
+    .bind(userId)
+    .all<{ item_id: string; status: string }>();
+  return results.map(({ item_id: itemId, status }) => ({ itemId, status }));
+};
+
+/** Sets rows aside for `userId` directly: `count` snoozed for a day, by `prefix-<n>`. */
+const keptAlready = async (userId: string, prefix: string, count: number) => {
+  const now = Date.now();
+  await env.DB.batch(
+    Array.from({ length: count }, (_, index) =>
+      env.DB.prepare(
+        "INSERT INTO home_item_state (user_id, item_id, status, snooze_until, updated_at) VALUES (?, ?, 'snoozed', ?, ?)"
+      ).bind(userId, `${prefix}-${index}`, now + dayMs, now)
+    )
+  );
+};
+
+/** An unread notification of an App's for `userId`: its ID. */
+const appMessageFor = async (userId: string): Promise<string> => {
+  const id = crypto.randomUUID();
+  const now = Date.now();
+  const app = crypto.randomUUID();
+  await env.DB.batch([
+    env.DB.prepare(
+      "INSERT INTO apps (id, name, description, owner_id, created_at) VALUES (?, 'Orders', '', ?, ?)"
+    ).bind(app, userId, now),
+    env.DB.prepare(
+      "INSERT INTO notifications (id, person_id, type, app_id, title, created_at, updated_at) VALUES (?, ?, 'app_message', ?, 'Shipped', ?, ?)"
+    ).bind(id, userId, app, now, now),
+  ]);
+  return id;
+};
+
+/** Whether core keeps notification `id` as read. */
+const isRead = async (id: string): Promise<boolean> =>
+  (await env.DB.prepare("SELECT read_at FROM notifications WHERE id = ?")
+    .bind(id)
+    .first<{ read_at: number | null }>("read_at")) !== null;
+
+/** Core's env with connect's calls, by method name, noted in `connect`. */
+const countingConnect = (base: Env = env) => {
+  const connect: string[] = [];
+  const counted: Env = {
+    ...base,
+    CONNECT: new Proxy(base.CONNECT, {
+      get: (target, name): unknown => {
+        const value: unknown = Reflect.get(target, name);
+        // An RPC stub's method, called on the stub: never its `bind`,
+        // which the stub would take for a method of connect's.
+        return typeof value === "function"
+          ? (...args: unknown[]): unknown => {
+              connect.push(String(name));
+              return Reflect.apply(value, target, args);
+            }
+          : value;
+      },
+    }),
+  };
+  return { counted, connect };
 };
 
 /** A chat of `person`'s whose agent, granted mail, holds a mail for them to approve. */
@@ -113,6 +195,34 @@ describe("what waits", slow, () => {
       input: JSON.stringify(invoiceMail),
       others: 0,
       admin: [],
+    });
+
+    // Named by its connection as the catalog names it, connect asked for
+    // the catalog and the connections once for the whole feed.
+    const { counted, connect } = countingConnect();
+    const { core } = await openRpc(person.session, { coreEnv: counted });
+    const { items } = await core.authenticate().waiting.list();
+    const [catalog, connections] = await Promise.all([
+      person.api.connections.catalog(),
+      person.api.connections.list(),
+    ]);
+    const listed = connections.find(({ id }) => id === mail.id);
+    const entry = catalog.entries.find(
+      ({ source, id }) => source === listed?.source && id === listed.provider
+    );
+    expect({
+      source: items.find(({ id }) => id === held?.id)?.source,
+      catalog: connect.filter((name) => name === "catalog").length,
+      connections: connect.filter((name) => name === "listConnections").length,
+    }).toStrictEqual({
+      source: {
+        id: listed?.provider,
+        name: entry?.name ?? listed?.name,
+        logo: entry?.logo ?? null,
+        account: listed?.accountName,
+      },
+      catalog: 1,
+      connections: 1,
     });
 
     const id = held?.action.id ?? "";
@@ -278,24 +388,7 @@ describe("what waits", slow, () => {
     const admin = await signedInWithRole(idp, "admin");
     const builder = await signedInApi(idp, "builder");
     const { db, asked } = countingRequests();
-    const connect: string[] = [];
-    const counted: Env = {
-      ...env,
-      DB: db,
-      CONNECT: new Proxy(env.CONNECT, {
-        get: (target, name): unknown => {
-          const value: unknown = Reflect.get(target, name);
-          // An RPC stub's method, called on the stub: never its `bind`,
-          // which the stub would take for a method of connect's.
-          return typeof value === "function"
-            ? (...args: unknown[]): unknown => {
-                connect.push(String(name));
-                return Reflect.apply(value, target, args);
-              }
-            : value;
-        },
-      }),
-    };
+    const { counted, connect } = countingConnect({ ...env, DB: db });
     const { core } = await openRpc(admin.session, { coreEnv: counted });
     const api = core.authenticate();
     /** What one read of the feed asked of connect and of the Apps. */
@@ -356,6 +449,426 @@ describe("what waits", slow, () => {
       quiet: { requests: [], catalog: false, apps: false },
       requested: { reviewed: [1], catalog: false, apps: true },
     });
+  });
+
+  it("sets an item aside for the person alone until they reopen it, however often", async () => {
+    const [ann, ben] = await Promise.all([
+      signedInApi(idp, "user"),
+      signedInApi(idp, "user"),
+    ]);
+    // An unknown outcome's ID holds its key as JSON.
+    const key = {
+      subject: { type: "workflow", workflowId: "workflow-1" },
+      connectionId: "c-1",
+      action: "mail.send",
+      idempotencyKey: "k".repeat(identifierMaxLength),
+    };
+    const itemId = `unknownOutcome:${JSON.stringify([key, 5])}`;
+    const tooLong = { ...key, idempotencyKey: `${key.idempotencyKey}x` };
+    const until = fromNow(hourMs);
+
+    await expect(
+      outcome(
+        ann.api.waiting.snooze({
+          itemId: `unknownOutcome:${JSON.stringify([tooLong, 5])}`,
+          snoozeUntil: until,
+        })
+      )
+    ).resolves.toBe("waiting.invalid_item");
+    const snoozed = await ann.api.waiting.snooze({
+      itemId,
+      snoozeUntil: until,
+    });
+    // Ben's own: neither reads nor changes Ann's.
+    await ben.api.waiting.reopen({ itemId });
+    await ben.api.waiting.snooze({ itemId, snoozeUntil: fromNow(dayMs) });
+    const [annFeed, benFeed] = await Promise.all([
+      ann.api.waiting.list(),
+      ben.api.waiting.list(),
+    ]);
+    expect({
+      snoozed,
+      ann: annFeed.itemStates[itemId],
+      ben: benFeed.itemStates[itemId]?.status,
+      annKept: await keptFor(ann.userId),
+    }).toStrictEqual({
+      snoozed: {
+        status: "snoozed",
+        snoozeUntil: until,
+        updatedAt: anyTime,
+      },
+      ann: snoozed,
+      ben: "snoozed",
+      annKept: [{ itemId, status: "snoozed" }],
+    });
+
+    await ann.api.waiting.reopen({ itemId });
+    await ann.api.waiting.reopen({ itemId });
+    const { itemStates } = await ann.api.waiting.list();
+    expect({
+      ann: itemStates,
+      ben: await keptFor(ben.userId),
+    }).toStrictEqual({ ann: {}, ben: [{ itemId, status: "snoozed" }] });
+  });
+
+  it("keeps open questions and urgent notices alongside one page of recent messages", async () => {
+    const { api, userId } = await signedInApi(idp, "admin");
+    const app = crypto.randomUUID();
+    const stopped = crypto.randomUUID();
+    const source = crypto.randomUUID();
+    const gap = crypto.randomUUID();
+    const asked = crypto.randomUUID();
+    await api.brain.addRecords([
+      {
+        type: "source",
+        id: source,
+        kind: "interview",
+        title: "Orders",
+        date: "2026-10-20",
+      },
+      {
+        type: "gap",
+        id: gap,
+        question: "Who signs?",
+        owner: "Finance",
+        sourceId: source,
+        about: [],
+      },
+    ]);
+    const now = Date.now();
+    await env.DB.batch([
+      env.DB.prepare(
+        "INSERT INTO apps (id, name, description, owner_id, created_at) VALUES (?, 'Orders', '', ?, ?)"
+      ).bind(app, userId, now),
+      env.DB.prepare(
+        "INSERT INTO notifications (id, person_id, type, connection_id, event_type, created_at, updated_at) VALUES (?, ?, 'events_dropped', ?, 'new_mail', ?, ?)"
+      ).bind(stopped, userId, crypto.randomUUID(), now - 1, now - 1),
+      env.DB.prepare(
+        "INSERT INTO notifications (id, person_id, type, gap_id, created_at, updated_at, read_at) VALUES (?, ?, 'gap_asked', ?, ?, ?, ?)"
+      ).bind(asked, userId, gap, now - 1, now - 1, now),
+      ...Array.from({ length: listedNotifications + 1 }, () =>
+        env.DB.prepare(
+          "INSERT INTO notifications (id, person_id, type, app_id, title, created_at, updated_at) VALUES (?, ?, 'app_message', ?, 'Shipped', ?, ?)"
+        ).bind(crypto.randomUUID(), userId, app, now, now)
+      ),
+    ]);
+    const { items, unreadNotifications } = await api.waiting.list();
+    const notices = items.filter((item) => "notification" in item);
+    expect(notices).toHaveLength(listedNotifications + 2);
+    expect(notices[0]).toMatchObject({
+      id: `droppedEvents:${stopped}`,
+      urgent: true,
+    });
+    expect(notices.find(({ kind }) => kind === "openQuestion")).toMatchObject({
+      id: `openQuestion:${asked}`,
+      notification: { question: "Who signs?", read: true },
+    });
+    expect(unreadNotifications).toBe(listedNotifications + 2);
+    // Even when a full page cannot be rendered, the question still waits.
+    await env.DB.prepare(
+      "UPDATE notifications SET title = NULL WHERE app_id = ?"
+    )
+      .bind(app)
+      .run();
+    const waiting = await api.waiting.list();
+    expect(
+      waiting.items.filter((item) => "notification" in item).map(({ id }) => id)
+    ).toStrictEqual([`droppedEvents:${stopped}`, `openQuestion:${asked}`]);
+  });
+
+  it("dismisses a notice for its person alone, read as it goes, until they reopen it", async () => {
+    const [ann, ben] = await Promise.all([
+      signedInApi(idp, "builder"),
+      signedInApi(idp, "user"),
+    ]);
+    const notification = await appMessageFor(ann.userId);
+    const itemId = `appMessage:${notification}`;
+
+    // A foreign, absent or wrongly named notice gets the same refusal.
+    await expect(
+      Promise.all([
+        outcome(ben.api.waiting.dismiss({ itemId, kind: "appMessage" })),
+        outcome(
+          ann.api.waiting.dismiss({
+            itemId: "appMessage:unknown",
+            kind: "appMessage",
+          })
+        ),
+        outcome(
+          ann.api.waiting.dismiss({
+            itemId: `droppedEvents:${notification}`,
+            kind: "droppedEvents",
+          })
+        ),
+      ])
+    ).resolves.toStrictEqual([
+      "waiting.invalid_item",
+      "waiting.invalid_item",
+      "waiting.invalid_item",
+    ]);
+    const unreadAfterBen = !(await isRead(notification));
+    const dismissed = await ann.api.waiting.dismiss({
+      itemId,
+      kind: "appMessage",
+    });
+    const { itemStates } = await ann.api.waiting.list();
+    expect({
+      unreadAfterBen,
+      dismissed,
+      listed: itemStates[itemId],
+      read: await isRead(notification),
+    }).toStrictEqual({
+      unreadAfterBen: true,
+      dismissed: { status: "dismissed", updatedAt: anyTime },
+      listed: dismissed,
+      read: true,
+    });
+
+    // No new notification has led to another markRead. The notice still exists.
+    const old = Date.now() - 31 * dayMs;
+    await env.DB.batch([
+      env.DB.prepare(
+        "UPDATE home_item_state SET updated_at = ? WHERE user_id = ? AND item_id = ?"
+      ).bind(old, ann.userId, itemId),
+      env.DB.prepare("UPDATE notifications SET read_at = ? WHERE id = ?").bind(
+        old,
+        notification
+      ),
+    ]);
+    const later = await ann.api.waiting.list();
+    expect(later.items.map(({ id }) => id)).toContain(itemId);
+    expect(later.itemStates[itemId]?.status).toBe("dismissed");
+
+    await ann.api.waiting.reopen({ itemId });
+    await ann.api.waiting.reopen({ itemId });
+    expect({
+      ann: await keptFor(ann.userId),
+      ben: await keptFor(ben.userId),
+    }).toStrictEqual({ ann: [], ben: [] });
+  });
+
+  it("drops the dismissal with a read notice and clears all Home choices on removal", async () => {
+    const admin = await signedInApi(idp, "admin");
+    const member = await signedInApi(idp, "builder");
+    const old = await appMessageFor(member.userId);
+    const current = await appMessageFor(member.userId);
+    const adminNotice = await appMessageFor(admin.userId);
+    const itemId = `appMessage:${current}`;
+    const reminder = "heldWrite:later";
+    await member.api.waiting.dismiss({
+      itemId: `appMessage:${old}`,
+      kind: "appMessage",
+    });
+    await member.api.waiting.dismiss({ itemId, kind: "appMessage" });
+    await member.api.waiting.snooze({
+      itemId: reminder,
+      snoozeUntil: fromNow(hourMs),
+    });
+    await admin.api.waiting.dismiss({
+      itemId: `appMessage:${adminNotice}`,
+      kind: "appMessage",
+    });
+    await env.DB.prepare("UPDATE notifications SET read_at = ? WHERE id = ?")
+      .bind(Date.now() - 31 * dayMs, old)
+      .run();
+    await member.api.notifications.markRead([], new Date().toISOString());
+    const feed = await member.api.waiting.list();
+    expect(
+      feed.items
+        .filter((item) => item.kind === "appMessage")
+        .map(({ id }) => id)
+    ).toStrictEqual([itemId]);
+    await expect(keptFor(member.userId)).resolves.toStrictEqual([
+      { itemId, status: "dismissed" },
+      { itemId: reminder, status: "snoozed" },
+    ]);
+    await expect(
+      outcome(
+        member.api.waiting.dismiss({
+          itemId: `appMessage:${old}`,
+          kind: "appMessage",
+        })
+      )
+    ).resolves.toBe("waiting.invalid_item");
+
+    await admin.api.members.remove(member.userId);
+    expect({
+      member: await keptFor(member.userId),
+      admin: await keptFor(admin.userId),
+    }).toStrictEqual({
+      member: [],
+      admin: [{ itemId: `appMessage:${adminNotice}`, status: "dismissed" }],
+    });
+  });
+
+  it("dismisses notices alone: what waits on a decision is only snoozed", async () => {
+    const person = await signedInApi(idp, "user");
+    const notices = [
+      ["stoppedSchedule", "trigger_stopped"],
+      ["workflowChanged", "trigger_workflow_changed"],
+      ["packageNotice", "package_revoked"],
+      ["packageNotice", "package_advisory"],
+      ["stoppedEvents", "events_stopped"],
+      ["droppedEvents", "events_dropped"],
+      ["appMessage", "app_message"],
+    ] as const;
+    const now = Date.now();
+    await env.DB.batch(
+      notices.map(([, type]) =>
+        env.DB.prepare(
+          "INSERT INTO notifications (id, person_id, type, created_at, updated_at) VALUES (?, ?, ?, ?, ?)"
+        ).bind(`${person.userId}-${type}`, person.userId, type, now, now)
+      )
+    );
+    const decisions = [
+      "heldWrite",
+      "heldStart",
+      "unknownOutcome",
+      "permissionRequest",
+      "decision",
+      "openQuestion",
+      "signInAgain",
+      "bindingApproval",
+      "skillShare",
+    ] as const;
+    const dismissed = await Promise.all(
+      notices.map(
+        async ([kind, type]) =>
+          await outcome(
+            person.api.waiting.dismiss({
+              itemId: `${kind}:${person.userId}-${type}`,
+              kind,
+            })
+          )
+      )
+    );
+    const refused = await Promise.all(
+      [
+        ...decisions.map((kind) => ({
+          itemId: `${kind}:${crypto.randomUUID()}`,
+          kind,
+        })),
+        // A notice's kind, naming another item.
+        { itemId: `heldWrite:${crypto.randomUUID()}`, kind: "appMessage" },
+      ].map(
+        async (input) =>
+          await outcome(
+            person.api.waiting.dismiss(
+              // SAFETY: invalid on purpose: anything a client can send, as
+              // Cap'n Web checks no types, so core must.
+              // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- see SAFETY
+              input as never
+            )
+          )
+      )
+    );
+    const kept = await keptFor(person.userId);
+    expect({
+      dismissed,
+      refused,
+      kept: kept.map(({ itemId, status }) => [
+        itemId.slice(0, itemId.indexOf(":")),
+        status,
+      ]),
+    }).toStrictEqual({
+      dismissed: notices.map(() => "ok"),
+      refused: [...decisions, "mismatch"].map(() => "waiting.not_dismissible"),
+      kept: notices
+        .map(([kind]) => kind)
+        .toSorted()
+        .map((kind) => [kind, "dismissed"]),
+    });
+  });
+
+  it("snoozes between one minute and thirty days on, an item named by any printable ID", async () => {
+    const person = await signedInApi(idp, "user");
+    const snoozing = async (itemId: string, snoozeUntil: string) =>
+      await outcome(person.api.waiting.snooze({ itemId, snoozeUntil }));
+    const conflict = "conflict:store-1:record-1#title";
+    await expect(
+      Promise.all([
+        snoozing("heldWrite:soon", fromNow(30_000)),
+        snoozing("heldWrite:past", fromNow(-hourMs)),
+        snoozing("heldWrite:far", fromNow(31 * dayMs)),
+        snoozing("heldWrite:not-a-time", "tomorrow"),
+        snoozing("", fromNow(hourMs)),
+        snoozing("heldWrite:line\nbreak", fromNow(hourMs)),
+        snoozing(
+          `heldWrite:${"x".repeat(homeItemLimits.maxItemIdLength)}`,
+          fromNow(hourMs)
+        ),
+        snoozing(conflict, fromNow(hourMs)),
+        snoozing("heldWrite:a-month", fromNow(29 * dayMs)),
+      ])
+    ).resolves.toStrictEqual([
+      "waiting.invalid_snooze",
+      "waiting.invalid_snooze",
+      "waiting.invalid_snooze",
+      "waiting.invalid_snooze",
+      "waiting.invalid_item",
+      "waiting.invalid_item",
+      "waiting.invalid_item",
+      "ok",
+      "ok",
+    ]);
+    await expect(keptFor(person.userId)).resolves.toStrictEqual([
+      { itemId: conflict, status: "snoozed" },
+      { itemId: "heldWrite:a-month", status: "snoozed" },
+    ]);
+  });
+
+  it("lets go of a snooze that ran out on the next read or write", async () => {
+    const person = await signedInApi(idp, "user");
+    const now = Date.now();
+    await env.DB.batch([
+      env.DB.prepare(
+        "INSERT INTO home_item_state (user_id, item_id, status, snooze_until, updated_at) VALUES (?, 'heldWrite:ran-out', 'snoozed', ?, ?)"
+      ).bind(person.userId, now - 1000, now - hourMs),
+    ]);
+    await person.api.waiting.snooze({
+      itemId: "heldWrite:on",
+      snoozeUntil: fromNow(hourMs),
+    });
+    // The write pruned the expired snooze.
+    await expect(keptFor(person.userId)).resolves.toStrictEqual([
+      { itemId: "heldWrite:on", status: "snoozed" },
+    ]);
+
+    await env.DB.prepare(
+      "INSERT INTO home_item_state (user_id, item_id, status, snooze_until, updated_at) VALUES (?, 'heldWrite:ran-out', 'snoozed', ?, ?)"
+    )
+      .bind(person.userId, now - 1000, now - hourMs)
+      .run();
+    const { itemStates } = await person.api.waiting.list();
+    expect(Object.keys(itemStates)).toStrictEqual(["heldWrite:on"]);
+    // A read prunes after it answers.
+    await vi.waitFor(
+      async () => {
+        await expect(keptFor(person.userId)).resolves.toStrictEqual([
+          { itemId: "heldWrite:on", status: "snoozed" },
+        ]);
+      },
+      { timeout: 10_000 }
+    );
+  });
+
+  it("lists all reminders while adding a new one and rescheduling an existing one", async () => {
+    const person = await signedInApi(idp, "user");
+    const count = 501;
+    await keptAlready(person.userId, "heldWrite:kept", count);
+    const later = fromNow(hourMs);
+    const added = await person.api.waiting.snooze({
+      itemId: "heldWrite:new",
+      snoozeUntil: later,
+    });
+    const moved = await person.api.waiting.snooze({
+      itemId: "heldWrite:kept-0",
+      snoozeUntil: later,
+    });
+    const { itemStates } = await person.api.waiting.list();
+    expect(Object.keys(itemStates)).toHaveLength(count + 1);
+    expect(itemStates["heldWrite:new"]).toStrictEqual(added);
+    expect(itemStates["heldWrite:kept-0"]).toStrictEqual(moved);
   });
 
   it("refuses what isn't a verdict, and a verdict a kind settled on its own page doesn't take", async () => {

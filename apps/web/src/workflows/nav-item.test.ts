@@ -3,47 +3,59 @@ import {
   workflowIdSchema,
   workflowResourceIdSchema,
 } from "@grasp-os/shared/ids";
+import type { WaitingItem } from "@grasp-os/shared/waiting";
 import { describe, expect, it } from "vite-plus/test";
 
-import type { InboxItem } from "../inbox/items.ts";
 import { workflowsWaitingIn } from "./nav-item.tsx";
 
-// The sidebar's Workflows count, from what its Inbox view read of what
-// waits: each workflow whose runs wait for the person's answer, once.
+// The sidebar's Workflows count, from the open items of what waits that
+// its Home row counts: each workflow whose runs wait for the person's
+// answer, once.
 
 const at = "2026-10-14T09:00:00.000Z";
 
-/** An item of what waits, as the inbox lists it. */
-const item = (id: string, source: InboxItem["source"]): InboxItem => ({
-  id,
-  kind: source.type === "decision" ? "decision" : "signInAgain",
-  title: id,
-  context: id,
-  body: [],
-  facts: [],
-  date: at,
+/** A decision a run of `workflow` waits for the person to answer. */
+const decision = (id: string, workflow: string): WaitingItem => ({
+  kind: "decision",
+  id: `decision:${id}`,
+  at,
   urgent: true,
-  source,
+  waitsOn: { type: "person", userId: "user-1" },
+  verdicts: [],
+  decision: {
+    id,
+    workflowResource: {
+      id: workflowResourceIdSchema.parse(workflow),
+      name: workflow,
+    },
+    workflow: workflowIdSchema.parse(workflow),
+    run: runIdSchema.parse(`run-${id}`),
+    description: "Approve this invoice?",
+    status: "open",
+    expiresAt: at,
+    revision: `revision-${id}`,
+  },
 });
 
-/** A decision a run of `workflow` waits for the person to answer. */
-const decision = (id: string, workflow: string): InboxItem =>
-  item(`decision:${id}`, {
-    type: "decision",
-    decision: {
-      id,
-      workflowResource: {
-        id: workflowResourceIdSchema.parse(workflow),
-        name: workflow,
-      },
-      workflow: workflowIdSchema.parse(workflow),
-      run: runIdSchema.parse(`run-${id}`),
-      description: "Approve this invoice?",
-      status: "open",
-      expiresAt: at,
-      revision: `revision-${id}`,
-    },
-  });
+/** A start an agent asked for: something to approve, of no workflow's decision. */
+const heldStart = (id: string): WaitingItem => ({
+  kind: "heldStart",
+  id: `heldStart:${id}`,
+  at,
+  urgent: false,
+  waitsOn: { type: "person", userId: "user-1" },
+  verdicts: ["confirm", "decline"],
+  start: {
+    id,
+    workflow: "wf-1",
+    workflowName: "Invoices",
+    args: {},
+    argsHash: "hash",
+    chatId: "chat-1",
+    requestedAt: at,
+    expiresAt: at,
+  },
+});
 
 describe("the sidebar's Workflows count", () => {
   it("counts each workflow that waits for the person once, however many of its runs ask", () => {
@@ -51,14 +63,12 @@ describe("the sidebar's Workflows count", () => {
       decision("d1", "invoices"),
       decision("d2", "invoices"),
       decision("d3", "onboarding"),
-      item("signIn:c1", { type: "reconnect", integration: "microsoft" }),
+      heldStart("s1"),
     ];
 
     expect({
       waiting: workflowsWaitingIn(items),
-      none: workflowsWaitingIn([
-        item("signIn:c1", { type: "reconnect", integration: "microsoft" }),
-      ]),
+      none: workflowsWaitingIn([heldStart("s1")]),
       unknown: workflowsWaitingIn(),
     }).toStrictEqual({ waiting: 2, none: 0, unknown: undefined });
   });

@@ -6,8 +6,8 @@ import { test } from "./csp.ts";
 import { saidOf, toItem } from "./inbox.ts";
 import { apiOf, peopleIn } from "./people.ts";
 
-// The Activity page: an admin grants one App's permission request in the
-// Inbox and declines another, finds the approval in the audit log with
+// The Activity page: an admin grants one App's permission request on
+// Home and declines another, finds the approval in the audit log with
 // its details, and exports what the log's filters match. Search, export
 // and the grant themselves are core's tests, a grant refused once another
 // version was published since the list was read among them
@@ -47,7 +47,7 @@ test("an admin approves a permission request, finds it in the audit log, and exp
     core[Symbol.dispose]();
   }
   const page = await pageOf(admin);
-  // An admin's permission requests wait in the Inbox, among other tests'.
+  // An admin's permission requests wait on Home, among other tests'.
   await page.goto("/inbox");
   const reading = await toItem(
     page,

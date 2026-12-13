@@ -7,7 +7,7 @@ import { timeoutMs } from "../core.ts";
 import { withSessionOn } from "../test-core.ts";
 import { readWaiting } from "./read-waiting.ts";
 
-// What waits for the person, read for the inbox, which marks the
+// What waits for the person, read for Home, which marks the
 // notifications it lists as read: a change made as the page reads, which
 // must never keep the page loading. Core is faked at its session.
 
@@ -44,6 +44,7 @@ const feed: WaitingFeed = {
       },
     },
   ],
+  itemStates: {},
   unread: [],
   unreadNotifications: 1,
 };
@@ -69,11 +70,12 @@ const said = async (code: string): Promise<unknown> => {
     CoreConnection,
     "withSession"
   >;
-  const { notifications } = await readWaiting(core, identity);
-  return notifications.state === "refused" ? notifications.message : null;
+  const read = await readWaiting(core, identity);
+  const [part] = read.state === "ready" ? read.data.notRead : [];
+  return part?.state === "refused" ? part.message : null;
 };
 
-describe("what waits, read for the inbox", () => {
+describe("what waits, read for Home", () => {
   afterEach(() => {
     vi.useRealTimers();
   });
@@ -101,9 +103,7 @@ describe("what waits, read for the inbox", () => {
 
     let read = "still loading";
     void (async () => {
-      ({
-        notifications: { state: read },
-      } = await readWaiting(core, identity));
+      ({ state: read } = await readWaiting(core, identity));
     })();
     await vi.advanceTimersByTimeAsync(timeoutMs + 1000);
 
@@ -115,7 +115,7 @@ describe("what waits, read for the inbox", () => {
       await said("internal.unexpected"),
       await said("request.forbidden"),
     ]).toStrictEqual([
-      "Part of your inbox couldn't be loaded, so some items may be missing. Reload the page to try again.",
+      "Part of Home couldn't be loaded, so some items may be missing. Reload the page to try again.",
       "You don't have access to this.",
     ]);
   });

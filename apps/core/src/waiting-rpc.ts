@@ -13,26 +13,43 @@ import type { Permission } from "@grasp-os/shared/permissions";
 import { isAdmin } from "@grasp-os/shared/roles";
 import type { Identity } from "@grasp-os/shared/rpc";
 import {
+  dismissItemSchema,
+  homeItemIdSchema,
+  homeItemLimits,
+  reopenItemSchema,
+  snoozeItemSchema,
   waitingErrors,
   waitingParts,
   waitingVerdictSchema,
 } from "@grasp-os/shared/waiting";
 import type {
+  HomeItemSource,
+  HomeItemStateEntry,
   StoppedEventsItem,
   WaitingApi,
   WaitingFeed,
   WaitingItem,
+  WaitingKind,
   WaitingPart,
   WaitingSettled,
   WaitingVerdict,
 } from "@grasp-os/shared/waiting";
+import { waitUntil } from "cloudflare:workers";
+import { and, eq, exists, isNull, lte, or } from "drizzle-orm";
+import { drizzle } from "drizzle-orm/d1";
+import type { DrizzleD1Database } from "drizzle-orm/d1";
 import type { z } from "zod";
 
 import type { AppsRpc } from "./apps-rpc.ts";
+import { activeMember } from "./auth/auth.ts";
 import type { BindingApprovalsRpc } from "./binding-approvals-rpc.ts";
 import type { ConnectionsRpc } from "./connections.ts";
+import { homeItemState, notifications } from "./db/core/schema.ts";
+import { inList } from "./db/d1.ts";
+import { insertWhere } from "./db/insert-where.ts";
 import type { DecisionsRpc } from "./decisions/rpc.ts";
 import type { HeldStartsRpc } from "./held-starts-rpc.ts";
+import { waitingNotifications } from "./notifications.ts";
 import type { NotificationsRpc } from "./notifications.ts";
 import type { PendingActionsRpc } from "./pending-actions.ts";
 import type { PermissionsRpc } from "./permissions-rpc.ts";
@@ -55,6 +72,13 @@ import type { UnknownOutcomesRpc } from "./unknown-outcomes.ts";
 // who answers for its App; a share of a skill on the organization's
 // admins. Not audited: reading it shows a person what
 // they may already see, as the parts do.
+//
+// The one thing it keeps is what each person set aside of their own feed
+// (`home_item_state`): an item snoozed until a time, or a notice
+// dismissed, by the item's ID. Only theirs, by the session's person, and
+// it settles nothing: what the item is about still waits until settled
+// through its own call. Not audited either: it changes nothing anyone but
+// that person sees.
 
 /** The namespaces the feed is read from and acts through: the session's own. */
 export interface WaitingSources {
@@ -65,7 +89,7 @@ export interface WaitingSources {
   permissions: PermissionsRpc;
   apps: AppsRpc;
   notifications: NotificationsRpc;
-  connections: ConnectionsRpc;
+  connections: Pick<ConnectionsRpc, "list" | "catalog">;
   decisions: DecisionsRpc;
   heldStarts: HeldStartsRpc;
   /** Apps' and workflows' bindings that wait on an admin (`bindingApprovals.pending`). */
@@ -76,6 +100,7 @@ export interface WaitingSources {
 
 /** Who reads the feed: whom each item is for follows from it. */
 interface Reader {
+  env: Env;
   person: Identity;
   /** The item waits on the reader themself. */
   forMe: { type: "person"; userId: string };
@@ -159,12 +184,12 @@ const requestItems = async (
   };
 };
 
-/** The latest page of the person's notifications: questions they were asked, schedules of theirs that stopped, workflows changed under their triggers, sources connect stopped hearing or began leaving out for their triggers, what core found of their approved packages, and what Apps told them. */
+/** The person's notifications: questions they were asked, schedules of theirs that stopped, workflows changed under their triggers, sources connect stopped hearing or began leaving out for their triggers, what core found of their approved packages, and what Apps told them. */
 const notificationItems = async (
-  { notifications, connections }: WaitingSources,
-  { forMe }: Reader
+  { connections }: WaitingSources,
+  { env, person, forMe }: Reader
 ): Promise<PartRead> => {
-  const page = await notifications.list();
+  const page = await waitingNotifications(env, person);
   // Named by their accounts as the person may see them: read only when a
   // source connect stopped hearing or began leaving out is among them.
   const named = page.notifications.some(
@@ -221,6 +246,7 @@ const notificationItems = async (
           return {
             ...base,
             kind: "stoppedEvents",
+            urgent: true,
             id: `stoppedEvents:${notification.id}`,
             verdicts: [],
             notification,
@@ -231,6 +257,7 @@ const notificationItems = async (
           return {
             ...base,
             kind: "droppedEvents",
+            urgent: true,
             id: `droppedEvents:${notification.id}`,
             verdicts: [],
             notification,
@@ -242,6 +269,7 @@ const notificationItems = async (
           return {
             ...base,
             kind: "packageNotice",
+            urgent: notification.type === "package_revoked",
             id: `packageNotice:${notification.id}`,
             verdicts: [],
             notification,
@@ -452,49 +480,281 @@ const ordered = (items: WaitingItem[], readAt: string): WaitingItem[] =>
       a.id.localeCompare(b.id)
   );
 
+/**
+ * The person's connections and the catalog, each asked of connect at most
+ * once for one read of the feed, however many parts need them.
+ */
+const askedOnce = (
+  connections: WaitingSources["connections"]
+): WaitingSources["connections"] => {
+  let listed: ReturnType<typeof connections.list> | undefined;
+  let catalog: ReturnType<typeof connections.catalog> | undefined;
+  return {
+    list: async () => await (listed ??= connections.list()),
+    catalog: async () => await (catalog ??= connections.catalog()),
+  };
+};
+
+/** The connection a connector's item is about; undefined for any other item. */
+const connectionOf = (item: WaitingItem): string | undefined => {
+  switch (item.kind) {
+    case "heldWrite": {
+      return item.action.connectionId;
+    }
+    case "unknownOutcome": {
+      return item.outcome.key.connectionId;
+    }
+    case "signInAgain": {
+      return item.connection.id;
+    }
+    case "stoppedEvents":
+    case "droppedEvents": {
+      return item.notification.connection;
+    }
+    case "heldStart":
+    case "permissionRequest":
+    case "openQuestion":
+    case "stoppedSchedule":
+    case "workflowChanged":
+    case "packageNotice":
+    case "appMessage":
+    case "bindingApproval":
+    case "decision":
+    case "skillShare": {
+      return undefined;
+    }
+    default: {
+      return item satisfies never;
+    }
+  }
+};
+
+/**
+ * `items`, each connector's with the connection it is about as the person
+ * may see it (`source`), read only when one is among them. Where the
+ * connections can't be read, the items go without: their part says so.
+ */
+const withSources = async (
+  items: WaitingItem[],
+  connections: WaitingSources["connections"]
+): Promise<WaitingItem[]> => {
+  if (items.every((item) => connectionOf(item) === undefined)) {
+    return items;
+  }
+  try {
+    const [listed, catalog] = await Promise.all([
+      connections.list(),
+      connections.catalog(),
+    ]);
+    const entries = new Map(
+      catalog.entries.map((entry) => [`${entry.source}:${entry.id}`, entry])
+    );
+    const sources = new Map(
+      listed.map((connection): [string, HomeItemSource] => {
+        const entry = entries.get(
+          `${connection.source}:${connection.provider}`
+        );
+        return [
+          connection.id,
+          {
+            id: connection.provider,
+            name: entry?.name ?? connection.name,
+            logo: entry?.logo ?? null,
+            account: connection.accountName,
+          },
+        ];
+      })
+    );
+    return items.map((item) => {
+      const connection = connectionOf(item);
+      const source =
+        connection === undefined ? undefined : sources.get(connection);
+      return source === undefined ? item : { ...item, source };
+    });
+  } catch (error) {
+    if (!isExpectedError(error)) {
+      log.error("waiting.sources_failed", errorFields(error));
+    }
+    return items;
+  }
+};
+
+/** Only a snooze has a deadline. Reading a notice and dismissing it are
+ * separate choices. Dismissals are cleaned up with their notices. */
+const stale = (now: number) =>
+  and(
+    eq(homeItemState.status, "snoozed"),
+    or(
+      isNull(homeItemState.snoozeUntil),
+      lte(homeItemState.snoozeUntil, new Date(now))
+    )
+  );
+
+/** Deletes `userId`'s rows that no longer count. */
+const pruned = (db: DrizzleD1Database, userId: string, now: number) =>
+  db
+    .delete(homeItemState)
+    .where(and(eq(homeItemState.userId, userId), stale(now)));
+
+/** As {@link pruned}, logging a failure rather than throwing it. */
+const pruneQuietly = async (
+  db: DrizzleD1Database,
+  userId: string,
+  now: number
+): Promise<void> => {
+  try {
+    await pruned(db, userId, now);
+  } catch (error) {
+    log.warn("home.item_states_prune_failed", errorFields(error));
+  }
+};
+
+/** What `userId` set aside, as of `now`, by item ID; prunes what ran out without waiting for it. */
+const itemStatesOf = async (
+  db: DrizzleD1Database,
+  userId: string,
+  now: number
+): Promise<WaitingFeed["itemStates"]> => {
+  const rows = await db
+    .select({
+      itemId: homeItemState.itemId,
+      status: homeItemState.status,
+      snoozeUntil: homeItemState.snoozeUntil,
+      updatedAt: homeItemState.updatedAt,
+    })
+    .from(homeItemState)
+    .where(eq(homeItemState.userId, userId));
+  const states: WaitingFeed["itemStates"] = {};
+  let anyStale = false;
+  for (const { itemId, status, snoozeUntil, updatedAt } of rows) {
+    if (status === "dismissed") {
+      states[itemId] = { status, updatedAt: updatedAt.toISOString() };
+    } else if (snoozeUntil === null || snoozeUntil.getTime() <= now) {
+      anyStale = true;
+    } else {
+      states[itemId] = {
+        status,
+        snoozeUntil: snoozeUntil.toISOString(),
+        updatedAt: updatedAt.toISOString(),
+      };
+    }
+  }
+  if (anyStale) {
+    // After the answer, best effort: the next read or write prunes again
+    // what this misses.
+    waitUntil(pruneQuietly(db, userId, now));
+  }
+  return states;
+};
+
+/** Every kind of item, to name one in a log by its ID alone. */
+const kinds: Record<WaitingKind, true> = {
+  heldWrite: true,
+  heldStart: true,
+  unknownOutcome: true,
+  permissionRequest: true,
+  openQuestion: true,
+  stoppedSchedule: true,
+  workflowChanged: true,
+  packageNotice: true,
+  stoppedEvents: true,
+  droppedEvents: true,
+  appMessage: true,
+  bindingApproval: true,
+  signInAgain: true,
+  decision: true,
+  skillShare: true,
+};
+
+/** The kind an item's ID names, for a log: never the rest of the ID. */
+const kindOf = (itemId: string): string => {
+  const kind = itemId.slice(0, itemId.indexOf(":"));
+  return Object.hasOwn(kinds, kind) ? kind : "unknown";
+};
+
 /** Everything that waits on `person`, each part read on its own. */
 const feedOf = async (
-  sources: WaitingSources,
+  env: Env,
+  given: WaitingSources,
   person: Identity
 ): Promise<WaitingFeed> => {
+  const sources = { ...given, connections: askedOnce(given.connections) };
   const reader: Reader = {
+    env,
     person,
     forMe: { type: "person", userId: person.userId },
     admin: isAdmin(person.role),
   };
-  const read = await Promise.all(
-    waitingParts.map(
-      async (part) =>
-        await readPart(part, async () => await parts[part](sources, reader))
-    )
-  );
+  const now = Date.now();
+  const [read, itemStates] = await Promise.all([
+    Promise.all(
+      waitingParts.map(
+        async (part) =>
+          await readPart(part, async () => await parts[part](sources, reader))
+      )
+    ),
+    itemStatesOf(drizzle(env.DB), person.userId, now),
+  ]);
   const readAt = new Date().toISOString();
   const items: WaitingItem[] = [];
   const unread: WaitingFeed["unread"] = [];
-  let notifications: PartRead["notifications"];
+  let counts: PartRead["notifications"];
   for (const result of read) {
     if ("code" in result) {
       unread.push(result);
     } else {
       items.push(...result.items);
-      notifications ??= result.notifications;
+      counts ??= result.notifications;
     }
   }
   return {
     readAt,
-    items: ordered(items, readAt),
+    items: ordered(await withSources(items, sources.connections), readAt),
+    itemStates,
     unread,
-    unreadNotifications: notifications?.unreadNotifications ?? 0,
+    unreadNotifications: counts?.unreadNotifications ?? 0,
   };
+};
+
+/** The item an input to set one aside names, or `waiting.invalid_item`. */
+const itemIdOf = (input: unknown): string => {
+  const parsed = homeItemIdSchema.safeParse(
+    typeof input === "object" && input !== null && "itemId" in input
+      ? input.itemId
+      : undefined
+  );
+  if (!parsed.success) {
+    throw waitingErrors.create("waiting.invalid_item");
+  }
+  return parsed.data;
+};
+
+type NoticeKind = z.output<typeof dismissItemSchema>["kind"];
+
+/** A guessed prefix must not dismiss a different kind or mark a question read. */
+const noticeTypes = {
+  stoppedSchedule: ["trigger_stopped"],
+  workflowChanged: ["trigger_workflow_changed"],
+  packageNotice: ["package_revoked", "package_advisory"],
+  stoppedEvents: ["events_stopped"],
+  droppedEvents: ["events_dropped"],
+  appMessage: ["app_message"],
+} satisfies {
+  [K in NoticeKind]: Extract<
+    WaitingItem,
+    { kind: K }
+  >["notification"]["type"][];
 };
 
 /** What the person may do about what waits on them. */
 export class WaitingRpc extends CoreRpcTarget implements WaitingApi {
+  readonly #env: Env;
   readonly #check: SessionCheck;
   readonly #sources: WaitingSources;
 
-  constructor(check: SessionCheck, sources: WaitingSources) {
+  constructor(env: Env, check: SessionCheck, sources: WaitingSources) {
     super();
+    this.#env = env;
     this.#check = check;
     this.#sources = sources;
   }
@@ -502,8 +762,136 @@ export class WaitingRpc extends CoreRpcTarget implements WaitingApi {
   async list(): Promise<WaitingFeed> {
     return await withPerson(
       this.#check,
-      async (person) => await feedOf(this.#sources, person)
+      async (person) => await feedOf(this.#env, this.#sources, person)
     );
+  }
+
+  async snooze(
+    input: z.input<typeof snoozeItemSchema>
+  ): Promise<HomeItemStateEntry> {
+    return await withPerson(this.#check, async ({ userId }) => {
+      const itemId = itemIdOf(input);
+      const parsed = snoozeItemSchema.safeParse(input);
+      const now = Date.now();
+      const until = parsed.success
+        ? Date.parse(parsed.data.snoozeUntil)
+        : Number.NaN;
+      if (
+        Number.isNaN(until) ||
+        until < now + homeItemLimits.minSnoozeMs ||
+        until > now + homeItemLimits.maxSnoozeMs
+      ) {
+        throw waitingErrors.create("waiting.invalid_snooze");
+      }
+      await this.#set(userId, itemId, now, until);
+      log.info("home.item_snoozed", { userId, itemKind: kindOf(itemId) });
+      return {
+        status: "snoozed",
+        snoozeUntil: new Date(until).toISOString(),
+        updatedAt: new Date(now).toISOString(),
+      };
+    });
+  }
+
+  async dismiss(
+    input: z.input<typeof dismissItemSchema>
+  ): Promise<HomeItemStateEntry> {
+    return await withPerson(this.#check, async ({ userId }) => {
+      const itemId = itemIdOf(input);
+      // Its kind one of the notices (`dismissibleWaitingKinds`), and the
+      // one its ID names.
+      const parsed = dismissItemSchema.safeParse(input);
+      if (!parsed.success || !itemId.startsWith(`${parsed.data.kind}:`)) {
+        throw waitingErrors.create("waiting.not_dismissible");
+      }
+      const { kind } = parsed.data;
+      const now = Date.now();
+      const id = itemId.slice(kind.length + 1);
+      await this.#set(userId, itemId, now, { kind, id });
+      // Every dismissible kind is a notification: read once dismissed, so
+      // the count of unread ones agrees. Best effort, as it is dismissed
+      // already: one gone since is read enough.
+      try {
+        await this.#sources.notifications.markRead(
+          [id],
+          new Date(now).toISOString()
+        );
+      } catch (error) {
+        if (!isExpectedError(error)) {
+          log.error("home.item_dismissed_unread", errorFields(error));
+        }
+      }
+      log.info("home.item_dismissed", { userId, itemKind: kind });
+      return { status: "dismissed", updatedAt: new Date(now).toISOString() };
+    });
+  }
+
+  async reopen(input: z.input<typeof reopenItemSchema>): Promise<void> {
+    await withPerson(this.#check, async ({ userId }) => {
+      const parsed = reopenItemSchema.safeParse(input);
+      if (!parsed.success) {
+        throw waitingErrors.create("waiting.invalid_item");
+      }
+      const { itemId } = parsed.data;
+      await drizzle(this.#env.DB)
+        .delete(homeItemState)
+        .where(
+          and(
+            eq(homeItemState.userId, userId),
+            eq(homeItemState.itemId, itemId)
+          )
+        );
+      log.info("home.item_reopened", { userId, itemKind: kindOf(itemId) });
+    });
+  }
+
+  /** Sets one personal snooze or dismissal, replacing the previous choice. */
+  async #set(
+    userId: string,
+    itemId: string,
+    now: number,
+    choice: number | { kind: NoticeKind; id: string }
+  ): Promise<void> {
+    const db = drizzle(this.#env.DB);
+    const state = {
+      status: typeof choice === "number" ? "snoozed" : "dismissed",
+      snoozeUntil: typeof choice === "number" ? new Date(choice) : null,
+      updatedAt: new Date(now),
+    } as const;
+    // A removal may have completed since the session check. A notification
+    // may also have gone away. Neither can leave a new row behind.
+    const allowed = and(
+      activeMember(this.#env, userId),
+      typeof choice === "number"
+        ? undefined
+        : exists(
+            db
+              .select({ id: notifications.id })
+              .from(notifications)
+              .where(
+                and(
+                  eq(notifications.personId, userId),
+                  eq(notifications.id, choice.id),
+                  inList(notifications.type, noticeTypes[choice.kind])
+                )
+              )
+          )
+    );
+    const [, written] = await db.batch([
+      pruned(db, userId, now),
+      insertWhere(
+        db,
+        homeItemState,
+        { userId, itemId, ...state },
+        allowed
+      ).onConflictDoUpdate({
+        target: [homeItemState.userId, homeItemState.itemId],
+        set: state,
+      }),
+    ]);
+    if (written.meta.changes === 0) {
+      throw waitingErrors.create("waiting.invalid_item");
+    }
   }
 
   async settle(verdict: WaitingVerdict): Promise<WaitingSettled> {

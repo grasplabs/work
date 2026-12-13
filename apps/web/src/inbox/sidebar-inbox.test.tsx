@@ -3,12 +3,6 @@ import { appIdSchema } from "@grasp-os/shared/ids";
 import type { Identity } from "@grasp-os/shared/rpc";
 import type { WaitingFeed } from "@grasp-os/shared/waiting";
 // @vitest-environment happy-dom
-import { AppShellSidebar } from "@grasp-os/ui/blocks/app-shell-01/app-shell-01";
-import {
-  AppShellNav,
-  AppShellNavEmpty,
-} from "@grasp-os/ui/blocks/app-shell-01/app-shell-01-sidebar";
-import { SidebarProvider } from "@grasp-os/ui/components/sidebar";
 import { i18n } from "@lingui/core";
 import { I18nProvider } from "@lingui/react";
 import {
@@ -24,18 +18,17 @@ import { createRoot } from "react-dom/client";
 import type { Root } from "react-dom/client";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
+import { countOpenHomeItems } from "../home/home-items.ts";
 import { tabOn } from "../test-core.ts";
-import { useInboxGroups, useWaitingItems } from "./sidebar-inbox.tsx";
+import { useWaitingFeed } from "./sidebar-inbox.tsx";
 
-// The sidebar's Inbox view against core's feed of what waits, faked as the
-// page reaches it over RPC, in the product's sidebar: All, to the inbox,
-// then what waited longest, each to
-// its place in the inbox, a quiet sentence when nothing waits; and
-// listing them marks no notification read, as only the inbox does, and
-// counts no notification already read; nor blanks when the shell hears
-// who is signed in again, as it does every half minute; and counts what
-// the role the frame shows decides, whatever role the connection last
-// heard.
+// The sidebar's Home count against core's feed of what waits, faked as the
+// page reaches it over RPC: what waits open, without what the person put
+// off or dismissed; reading it marks no notification read, as only Home
+// does, and lists nobody else's unknown outcomes; it doesn't blank when
+// the shell hears who is signed in again, as it does every half minute;
+// and it counts what the role the frame shows decides, whatever role the
+// connection last heard.
 
 Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
 
@@ -76,6 +69,7 @@ const action: PendingAction = {
 const feedOf = (items: WaitingFeed["items"]): WaitingFeed => ({
   readAt: at,
   items,
+  itemStates: {},
   unread: [],
   unreadNotifications: items.filter((item) => item.kind === "openQuestion")
     .length,
@@ -170,21 +164,9 @@ const shown = async (
     unknownOutcomes: { listAll },
   });
   const Frame = () => {
-    const items = useWaitingItems(
-      useSyncExternalStore(onRedraw, () => drawnFor)
-    );
-    const groups = useInboxGroups(items);
+    const read = useWaitingFeed(useSyncExternalStore(onRedraw, () => drawnFor));
     return (
-      <>
-        <output>{items?.length}</output>
-        <AppShellSidebar>
-          <AppShellNav aria-label="Inbox" groups={groups}>
-            {groups.length === 0 ? (
-              <AppShellNavEmpty>Nothing waits for you.</AppShellNavEmpty>
-            ) : null}
-          </AppShellNav>
-        </AppShellSidebar>
-      </>
+      <output>{read === undefined ? "" : countOpenHomeItems(read)}</output>
     );
   };
   const rootRoute = createRootRoute({ component: Frame });
@@ -202,9 +184,7 @@ const shown = async (
     root = createRoot(host);
     root.render(
       <I18nProvider i18n={i18n}>
-        <SidebarProvider>
-          <RouterProvider router={router} />
-        </SidebarProvider>
+        <RouterProvider router={router} />
       </I18nProvider>
     );
     await router.load();
@@ -225,17 +205,10 @@ const shown = async (
   };
 };
 
-/** Each row's link and its name, without its second line. */
-const rows = (): { href: string; name: string }[] =>
-  [...document.querySelectorAll<HTMLAnchorElement>("nav a")].map((link) => ({
-    href: link.getAttribute("href") ?? "",
-    name: link.querySelector("span span")?.textContent ?? link.textContent,
-  }));
-
 const counted = (): string =>
   document.querySelector("output")?.textContent ?? "";
 
-describe("the sidebar's inbox", () => {
+describe("the sidebar's Home count", () => {
   afterEach(() => {
     act(() => {
       root?.unmount();
@@ -244,20 +217,11 @@ describe("the sidebar's inbox", () => {
     document.body.replaceChildren();
   });
 
-  it("leads to the inbox, counted, then to what has waited longest", async () => {
+  it("counts what waits on the person", async () => {
     await shown(feedOf([heldWrite, question]));
     await vi.waitFor(() => {
       expect(counted()).toBe("2");
     });
-    const links = rows().map(({ href }) => href);
-    // All, the inbox.
-    expect(links.slice(0, 1)).toStrictEqual(["/inbox"]);
-    // Then each item, to its place in the inbox.
-    expect(links.slice(1).toSorted()).toStrictEqual([
-      "/inbox?item=asked%3Anote-1",
-      "/inbox?item=held%3Awrite-1",
-    ]);
-    expect(document.body.textContent).toContain("Waiting longest");
   });
 
   it("marks no notification read by listing it", async () => {
@@ -268,40 +232,44 @@ describe("the sidebar's inbox", () => {
     expect(markRead).not.toHaveBeenCalled();
   });
 
-  it("counts no notification the person already read", async () => {
-    // SAFETY: the question above, its notification marked read: the same kind.
-    const read = {
-      ...question,
-      id: "openQuestion:note-2",
-      notification: { ...question.notification, id: "note-2", read: true },
-    } as WaitingFeed["items"][number];
-    const { listAll } = await shown(feedOf([heldWrite, question, read]), admin);
+  it("counts nothing the person put off or dismissed, and reads nobody else's unknown outcomes", async () => {
+    const { listAll } = await shown(
+      {
+        ...feedOf([heldWrite, question]),
+        itemStates: {
+          [question.id]: {
+            status: "snoozed",
+            snoozeUntil: "2026-11-18T09:00:00.000Z",
+            updatedAt: at,
+          },
+        },
+      },
+      admin
+    );
     await vi.waitFor(() => {
-      expect(counted()).toBe("2");
+      expect(counted()).toBe("1");
     });
-    // Everyone's unknown outcomes are the inbox page's alone: core audits
-    // each read of them, and the sidebar reads every few minutes.
+    // Everyone's unknown outcomes are Home's alone: core audits each read
+    // of them, and the sidebar reads every few minutes.
     expect(listAll).not.toHaveBeenCalled();
   });
 
-  it("says so quietly when nothing waits", async () => {
+  it("counts none when nothing waits", async () => {
     await shown(feedOf([]));
     await vi.waitFor(() => {
       expect(counted()).toBe("0");
     });
-    expect(rows()).toHaveLength(0);
-    expect(document.body.textContent).toContain("Nothing waits for you.");
   });
 
   it("keeps the count shown, reading nothing more, when the shell hears again who is signed in", async () => {
-    const inbox = await shown(feedOf([heldWrite, question]));
+    const frame = await shown(feedOf([heldWrite, question]));
     await vi.waitFor(() => {
       expect(counted()).toBe("2");
     });
 
-    inbox.heard();
+    frame.heard();
 
-    expect({ counted: counted(), lists: inbox.lists() }).toStrictEqual({
+    expect({ counted: counted(), lists: frame.lists() }).toStrictEqual({
       counted: "2",
       lists: 1,
     });
@@ -312,9 +280,6 @@ describe("the sidebar's inbox", () => {
     await vi.waitFor(() => {
       expect(counted()).toBe("2");
     });
-    expect(rows().map(({ href }) => href)).toContain(
-      "/inbox?item=skillShare%3Ashare-1"
-    );
   });
 
   it("counts nothing an admin decides for someone shown as a builder, before the connection hears they no longer are one", async () => {
@@ -322,8 +287,5 @@ describe("the sidebar's inbox", () => {
     await vi.waitFor(() => {
       expect(counted()).toBe("1");
     });
-    expect(rows().map(({ href }) => href)).not.toContain(
-      "/inbox?item=skillShare%3Ashare-1"
-    );
   });
 });
