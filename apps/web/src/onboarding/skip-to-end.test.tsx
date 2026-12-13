@@ -29,7 +29,8 @@ import type { CoreConnection } from "../core-connection.ts";
 import { Route as SetupRoute } from "../routes/setup.tsx";
 import { tabOn } from "../test-core.ts";
 import { setVoiceOn } from "../voice/voice.ts";
-import { aiDraft, orgDraft } from "./visit.ts";
+import { firstChoice } from "./send-plan.ts";
+import { aiDraft, orgConfirmed, orgDraft, planDraft } from "./visit.ts";
 
 // The setup's way straight to its end, once every screen is finished
 // (routes/setup.tsx), on the page itself over a fake core: a change made
@@ -37,6 +38,12 @@ import { aiDraft, orgDraft } from "./visit.ts";
 // the admin goes to, until the step's own Continue saves it.
 
 Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
+
+// The page's own code, which its route's component brings in a file of its own
+// (the router plugin's code splitting): fetched while this file loads, before
+// any hook or test runs, so none of the time one is given goes to it, however
+// busy the machine is.
+await SetupRoute.options.component?.preload?.();
 
 let root: Root | undefined;
 
@@ -217,10 +224,35 @@ const opened = async (
     await router.load();
   });
   await settled();
+  // Within this test's own page only: nothing of another reaches it.
+  const button = (name: string): HTMLButtonElement | undefined =>
+    [...host.querySelectorAll("button")].find(
+      (each) =>
+        (each.getAttribute("aria-label") ?? each.textContent?.trim()) === name
+    );
   return {
     asked,
     step: () =>
       new URLSearchParams(router.state.location.searchStr).get("step"),
+    /** The button named `name`, by its label or its words. */
+    button,
+    /** Whether the foot offers the way straight to the end. */
+    offered: () => button("Skip to the end") !== undefined,
+    press: async (name: string): Promise<void> => {
+      await act(async () => {
+        button(name)?.click();
+        await Promise.resolve();
+      });
+      await settled();
+    },
+    /** Picks the AI step's way at `index`: our own system first, then a key of their own. */
+    pick: async (index: number): Promise<void> => {
+      await act(async () => {
+        host.querySelectorAll<HTMLElement>('[role="radio"]')[index]?.click();
+        await Promise.resolve();
+      });
+      await settled();
+    },
     forwardTo: async (step: "ai" | "leads") => {
       await act(async () => {
         await router.navigate({ to: "/setup", search: { step } });
@@ -230,71 +262,53 @@ const opened = async (
   };
 };
 
-/** The button named `name`, by its label or its words. */
-const button = (name: string): HTMLButtonElement | undefined =>
-  [...document.querySelectorAll("button")].find(
-    (each) =>
-      (each.getAttribute("aria-label") ?? each.textContent?.trim()) === name
-  );
-
-const press = async (name: string): Promise<void> => {
-  await act(async () => {
-    button(name)?.click();
-    await Promise.resolve();
+/**
+ * Leaves nothing of a test for the next, before it and after it alike: its
+ * page, what the setup keeps in this browser (how far they went), and every
+ * draft of the visit (visit.ts), each made against what no core has.
+ */
+const forgetAll = (): void => {
+  act(() => {
+    root?.unmount();
   });
-  await settled();
+  root = undefined;
+  document.body.replaceChildren();
+  localStorage.clear();
+  orgDraft.keep("forgotten", roster);
+  orgConfirmed.keep("forgotten", true);
+  planDraft.keep("forgotten", firstChoice("2026-11-23"));
+  aiDraft.keep("forgotten", "grasp");
 };
-
-/** Picks the AI step's way at `index`: our own system first, then a key of their own. */
-const pick = async (index: number): Promise<void> => {
-  await act(async () => {
-    const way = document.querySelectorAll<HTMLElement>('[role="radio"]')[index];
-    way?.click();
-    await Promise.resolve();
-  });
-  await settled();
-};
-
-/** Whether the foot offers the way straight to the end. */
-const offered = (): boolean => button("Skip to the end") !== undefined;
 
 describe("the way straight to the end of a finished setup", () => {
   beforeEach(() => {
+    forgetAll();
     // Stephen keeps quiet: nothing here asks core to say a line.
     setVoiceOn(false);
     i18n.loadAndActivate({ locale: "en", messages: {} });
   });
 
-  afterEach(() => {
-    act(() => {
-      root?.unmount();
-    });
-    root = undefined;
-    document.body.replaceChildren();
-    // Nothing drafted against a core a test after this one has.
-    orgDraft.keep("forgotten", roster);
-    aiDraft.keep("forgotten", "grasp");
-  });
+  afterEach(forgetAll);
 
   it("stays away while a lead changed is not confirmed, on the step and on the one before it, and is back once Continue confirms it", async () => {
     const page = await opened(withTeam, "leads");
-    const before = offered();
-    await press("Ana leads the team");
-    const changed = { step: page.step(), offered: offered() };
-    await press("Back");
-    const back = { step: page.step(), offered: offered() };
+    const before = page.offered();
+    await page.press("Ana leads the team");
+    const changed = { step: page.step(), offered: page.offered() };
+    await page.press("Back");
+    const back = { step: page.step(), offered: page.offered() };
     await page.forwardTo("leads");
     const again = {
-      lead: button("Ana leads the team")?.getAttribute("aria-pressed"),
-      offered: offered(),
+      lead: page.button("Ana leads the team")?.getAttribute("aria-pressed"),
+      offered: page.offered(),
     };
-    await press("Continue");
+    await page.press("Continue");
     expect({
       before,
       changed,
       back,
       again,
-      confirmed: { step: page.step(), offered: offered() },
+      confirmed: { step: page.step(), offered: page.offered() },
       confirms: page.asked.confirms,
     }).toStrictEqual({
       before: true,
@@ -312,18 +326,18 @@ describe("the way straight to the end of a finished setup", () => {
       "ai",
       noModel
     );
-    const held = offered();
-    await press("Back");
-    const untouched = { step: page.step(), offered: offered() };
+    const held = page.offered();
+    await page.press("Back");
+    const untouched = { step: page.step(), offered: page.offered() };
     await page.forwardTo("ai");
     // Our own system, picked again: it is no model answering yet.
-    await pick(1);
-    await pick(0);
-    await press("Back");
+    await page.pick(1);
+    await page.pick(0);
+    await page.press("Back");
     expect({
       held,
       untouched,
-      picked: { step: page.step(), offered: offered() },
+      picked: { step: page.step(), offered: page.offered() },
     }).toStrictEqual({
       held: false,
       untouched: { step: "welcome", offered: true },
