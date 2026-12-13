@@ -23,13 +23,13 @@ import * as stylex from "@stylexjs/stylex";
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { useEffect, useId, useRef, useState } from "react";
 
-import { ScopeTabs } from "../brain/scope-tabs.tsx";
-import type { ScopeTab } from "../brain/scope-tabs.tsx";
 import type { CoreConnection } from "../core-connection.ts";
 import { formatNumber } from "../format.ts";
 import { CalmPage } from "../frame/calm-page.tsx";
 import { PageCrumbs } from "../frame/page-crumbs.tsx";
 import { LoadingLines, NotLoadedState } from "../frame/page-states.tsx";
+import { PillTabs } from "../frame/pill-tabs.tsx";
+import type { PillTab } from "../frame/pill-tabs.tsx";
 import { loadFromCore } from "../load-from-core.tsx";
 import type { Loaded } from "../load-from-core.tsx";
 import { useCore } from "../use-core.ts";
@@ -217,7 +217,7 @@ const RunsLogRead = ({
   const listed = read?.runs.state === "ready" ? read.runs.data.runs : [];
   const choices = choicesOf(named.workflows, listed, i18n.locale);
   const everyWorkflow = t`All workflows`;
-  const statuses: ScopeTab<RunFilterStatus | typeof all>[] = [
+  const statuses: PillTab<RunFilterStatus | typeof all>[] = [
     { value: all, label: t({ message: "All", context: "a filter of runs" }) },
     {
       value: "failed",
@@ -303,7 +303,7 @@ const RunsLogRead = ({
           </SelectContent>
         </Select>
       </div>
-      <ScopeTabs
+      <PillTabs
         label={t`Status`}
         onChange={(chosen) => {
           void navigate({
@@ -334,7 +334,7 @@ const RunsLogRead = ({
         {current && read.runs.state !== "ready" ? (
           <NotLoadedState page={read.runs} />
         ) : null}
-      </ScopeTabs>
+      </PillTabs>
       {opened === undefined ? null : (
         <RunPanel
           admin={isAdmin(identity.role)}

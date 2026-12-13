@@ -36,13 +36,12 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@grasp-os/ui/components/select";
-import { TabsLink, TabsNav } from "@grasp-os/ui/components/tabs";
 import { Text } from "@grasp-os/ui/components/text";
 import { ArchiveIcon, Icon, LinkIcon } from "@grasp-os/ui/lib/icons";
 import { space } from "@grasp-os/ui/lib/tokens.stylex";
 import { Trans, useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
-import { Link, useRouter } from "@tanstack/react-router";
+import { useRouter } from "@tanstack/react-router";
 import { useState } from "react";
 import type { ReactElement } from "react";
 
@@ -60,6 +59,7 @@ import { formatDateTime } from "../format.ts";
 import { WithInfo } from "../frame/info-tip.tsx";
 import { PageBanner } from "../frame/page-banner.tsx";
 import { LoadingLines, NotLoadedState } from "../frame/page-states.tsx";
+import { PillTabsLink, PillTabsNav } from "../frame/pill-tabs.tsx";
 import { SavedField } from "../frame/saved-field.tsx";
 import { decidesRequests } from "../inbox/waiting.ts";
 import { InstructionFileEditor } from "../settings/instruction-file.tsx";
@@ -970,34 +970,33 @@ const SectionLink = ({
   current: boolean;
   within: "workspace" | "page";
   children: string;
-}) => (
-  <TabsLink asChild current={current}>
-    {within === "workspace" ? (
-      <Link
-        params={{ app }}
-        replace
-        search={(held) => ({
-          chat: held.chat,
-          env: held.env,
-          view: "settings",
-          section,
-        })}
-        to="/apps/$app"
-      >
-        {children}
-      </Link>
-    ) : (
-      <Link
-        params={{ app }}
-        replace
-        search={{ section }}
-        to="/apps/$app/settings"
-      >
-        {children}
-      </Link>
-    )}
-  </TabsLink>
-);
+}) =>
+  within === "workspace" ? (
+    <PillTabsLink
+      current={current}
+      params={{ app }}
+      replace
+      search={(held) => ({
+        chat: held.chat,
+        env: held.env,
+        view: "settings",
+        section,
+      })}
+      to="/apps/$app"
+    >
+      {children}
+    </PillTabsLink>
+  ) : (
+    <PillTabsLink
+      current={current}
+      params={{ app }}
+      replace
+      search={{ section }}
+      to="/apps/$app/settings"
+    >
+      {children}
+    </PillTabsLink>
+  );
 
 /**
  * An App's settings: the sections `identity` sees as a list, and the one
@@ -1030,7 +1029,7 @@ export const AppSettings = ({
     >
       {/* In the workspace the sections are the sidebar's rows (app-section.tsx). */}
       {within === "page" ? (
-        <TabsNav aria-label={t`Settings sections`} variant="line">
+        <PillTabsNav label={t`Settings sections`}>
           {sections.map((each) => (
             <SectionLink
               app={app.id}
@@ -1042,7 +1041,7 @@ export const AppSettings = ({
               {i18n._(sectionLabels[each])}
             </SectionLink>
           ))}
-        </TabsNav>
+        </PillTabsNav>
       ) : null}
       <div {...stylex.props(styles.scroll)}>
         <div {...stylex.props(styles.column)}>
