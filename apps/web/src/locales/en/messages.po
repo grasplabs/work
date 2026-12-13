@@ -9960,6 +9960,10 @@ msgstr "Grasp can't be reached right now. Try again in a moment."
 msgid "Grasp can't be reached right now. Your conversation opens by itself once you're back online."
 msgstr "Grasp can't be reached right now. Your conversation opens by itself once you're back online."
 
+#: src/chat/starter-tip.tsx
+msgid "Grasp can't be reached."
+msgstr "Grasp can't be reached."
+
 #: src/error-words.ts
 msgid "Grasp can't connect or change this service right now. If it keeps happening, contact Grasp support."
 msgstr "Grasp can't connect or change this service right now. If it keeps happening, contact Grasp support."
@@ -13793,6 +13797,10 @@ msgstr "No admin has been asked to let it start this workflow: it starts nothing
 msgid "No agents yet"
 msgstr "No agents yet"
 
+#: src/chat/starter-tip.tsx
+msgid "No AI provider connected."
+msgstr "No AI provider connected."
+
 #: src/agents/agent-overview.tsx
 msgid "No AI provider is connected."
 msgstr "No AI provider is connected."
@@ -14989,7 +14997,6 @@ msgid "Off"
 msgstr "Off"
 
 #: src/chat/no-provider-box.tsx
-#: src/chat/starter-tip.tsx
 msgid "Off until an AI provider is connected"
 msgstr "Off until an AI provider is connected"
 
@@ -18923,6 +18930,10 @@ msgstr ""
 #: src/settings/invitations.tsx
 msgid "Sending"
 msgstr "Sending"
+
+#: src/chat/starter-tip.tsx
+msgid "Sending a message…"
+msgstr "Sending a message…"
 
 #: ../research/client/enroll.tsx
 msgid "Sending your link…"
@@ -24812,10 +24823,6 @@ msgstr "Wait for an event"
 #: ../research/client/enroll.tsx
 msgid "Wait for the check that you’re a person to finish."
 msgstr "Wait for the check that you’re a person to finish."
-
-#: src/chat/starter-tip.tsx
-msgid "Wait for this message to send."
-msgstr "Wait for this message to send."
 
 #: src/home/home-item-details.ts
 #: src/interview/words.ts

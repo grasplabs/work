@@ -303,10 +303,13 @@ const DraftAction = ({
   // apart; it starts with the words it shows.
   const title = titleOf(opportunity, i18n.locale);
   if (form === "workflow") {
+    const blocked = start.reason !== undefined;
     return (
       <StarterTip reason={start.reason}>
         <Button
           aria-label={t`Start chat about “${title}”`}
+          disabled={blocked}
+          focusableWhenDisabled={blocked}
           size="sm"
           variant="outline"
           onClick={() =>

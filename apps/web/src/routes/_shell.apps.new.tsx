@@ -46,14 +46,24 @@ export const Route = createFileRoute("/_shell/apps/new")({
     search: Record<string, unknown>
   ): { chat?: string; idea?: AppIdea["key"]; opportunity?: string } => {
     // A resumed chat always takes precedence over an example.
+    // Clear unused keys explicitly so TanStack Router's merge with raw
+    // parent search cannot leak an empty or overridden param to loaderDeps.
     if (typeof search.chat === "string" && search.chat !== "") {
-      return { chat: search.chat };
+      return { chat: search.chat, idea: undefined, opportunity: undefined };
     }
-    if (typeof search.opportunity === "string") {
-      return { opportunity: search.opportunity };
+    if (typeof search.opportunity === "string" && search.opportunity !== "") {
+      return {
+        chat: undefined,
+        idea: undefined,
+        opportunity: search.opportunity,
+      };
     }
     const idea = appIdeaOf(search.idea);
-    return idea === undefined ? {} : { idea: idea.key };
+    return {
+      chat: undefined,
+      idea: idea?.key,
+      opportunity: undefined,
+    };
   },
   loaderDeps: ({ search: { opportunity } }) => ({ opportunity }),
   loader: ({ context: { core, identity }, deps: { opportunity } }) => ({

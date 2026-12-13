@@ -43,6 +43,7 @@ import { activeChat, forgetActiveChats } from "./active-chat.ts";
 import { preloadThread } from "./chat-body.tsx";
 import { ChatPage } from "./chat-page.tsx";
 import { startOf } from "./chat-starts.ts";
+import { draftFor } from "./drafts.ts";
 import { GlobalChatProvider } from "./global-chat.tsx";
 import { typeInPrompt } from "./test-typing.ts";
 
@@ -329,6 +330,7 @@ const shown = async ({
   };
   /** Where the tab is now. */
   const path = () => router.state.location.pathname;
+  const href = () => router.state.location.href;
   const goOffline = () => {
     offline = true;
   };
@@ -346,6 +348,8 @@ const shown = async ({
     kept,
     nameOf,
     path,
+    href,
+    router,
     goOffline,
     modelsRead,
   };
@@ -514,15 +518,21 @@ describe("Chat's start", () => {
   });
 
   it.each(["app", "workflow"])(
-    "treats an old make=%s address as the ordinary start",
+    "treats an old make=%s address as the ordinary start and drops the query",
     async (kind) => {
-      const { asked } = await shown({ initial: `/?make=${kind}` });
-      expect(starterTitles()).toStrictEqual([
-        "Catch me up",
-        "Draft an email",
-        "Build an App",
-        "Automate a process",
-      ]);
+      const { asked, href } = await shown({ initial: `/?make=${kind}` });
+      expect({
+        href: href(),
+        starters: starterTitles(),
+      }).toStrictEqual({
+        href: "/",
+        starters: [
+          "Catch me up",
+          "Draft an email",
+          "Build an App",
+          "Automate a process",
+        ],
+      });
       await asks("What waits on me today?");
       await settled();
       expect(asked).toStrictEqual([
@@ -566,7 +576,7 @@ describe("Chat's start", () => {
     });
     expect(document.activeElement).toBe(starters[0]);
     expect(starters[0]?.getAttribute("aria-description")).toBe(
-      "Off until an AI provider is connected"
+      "No AI provider connected."
     );
     await press(starters[0]);
     await press(starters[1]);
@@ -712,6 +722,46 @@ describe("Chat's start", () => {
     }
   );
 
+  it("keeps focus on a starter row without remounting it when models finish loading", async () => {
+    const models = Promise.withResolvers<string[]>();
+    await shown({ models: models.promise });
+    const row = starter("Catch me up");
+    if (row === undefined) {
+      throw new Error("Missing Catch me up starter");
+    }
+    act(() => {
+      row.focus();
+    });
+    const whileLoading = {
+      focused: document.activeElement === row,
+      disabled: row.getAttribute("aria-disabled"),
+      description: row.getAttribute("aria-description"),
+    };
+    await act(async () => {
+      models.resolve(["openai/gpt-5"]);
+      await models.promise;
+    });
+    await settled();
+    const after = starter("Catch me up");
+    expect({
+      whileLoading,
+      sameNode: after === row,
+      stillFocused: document.activeElement === row,
+      disabledAfter: after?.getAttribute("aria-disabled"),
+      descriptionAfter: after?.getAttribute("aria-description"),
+    }).toStrictEqual({
+      whileLoading: {
+        focused: true,
+        disabled: "true",
+        description: "Loading models…",
+      },
+      sameNode: true,
+      stillFocused: true,
+      disabledAfter: null,
+      descriptionAfter: null,
+    });
+  });
+
   it("starts just one chat while a starter is being sent", async () => {
     const taking = Promise.withResolvers<boolean>();
     const { path, questions } = await shown({ taking: taking.promise });
@@ -734,32 +784,135 @@ describe("Chat's start", () => {
     expect(path()).toBe(`/chats/${questions[0]?.id}`);
   });
 
-  it("keeps a failed workflow starter on Chat's start and retries it from the box", async () => {
-    const { path, questions } = await shown({
+  it("does not navigate when the person leaves Chat's start before a starter send resolves", async () => {
+    const taking = Promise.withResolvers<boolean>();
+    const { path, questions, router } = await shown({
+      taking: taking.promise,
+    });
+    await press(starter("Catch me up"));
+    await act(async () => {
+      await router.navigate({ to: "/apps/new" });
+    });
+    await act(async () => {
+      taking.resolve(true);
+      await taking.promise;
+    });
+    await settled();
+    expect({
+      sent: questions.length,
+      where: path(),
+    }).toStrictEqual({
+      sent: 1,
+      where: "/apps/new",
+    });
+  });
+
+  it("keeps a failed workflow starter on Chat's start and clears its restored prompt when retried from the box or the starter while keeping any earlier draft", async () => {
+    const prompt =
+      "Ask me which process I want to automate and how I do it today.";
+    const first = await shown({
       sends: [new CoreTimeoutError(timeoutMs)],
     });
     await press(starter("Automate a process"));
     await settled();
-    expect({
-      where: path(),
+    const afterFirstFail = {
+      where: first.path(),
       box: box().textContent,
       notes: notes(),
-    }).toStrictEqual({
-      where: "/",
-      box: "Ask me which process I want to automate and how I do it today.",
-      notes: [
-        "Could not send. Your message is kept.",
-        "Grasp can't be reached right now. Try again in a moment.",
-      ],
-    });
+    };
     await act(async () => {
       box().closest("form")?.requestSubmit();
       await Promise.resolve();
     });
     await settled();
-    expect(questions).toHaveLength(2);
-    expect(questions[1]).toStrictEqual(questions[0]);
-    expect(path()).toBe(`/chats/${questions[0]?.id}`);
+    const fromBox = {
+      count: first.questions.length,
+      same: first.questions[1],
+      where: first.path(),
+      draft: draftFor(identity.userId, undefined, "chat").text,
+    };
+
+    // Retrying a failed starter by pressing the starter again clears its
+    // restored prompt from the saved draft.
+    act(() => {
+      root?.unmount();
+    });
+    root = undefined;
+    document.body.replaceChildren();
+    localStorage.clear();
+    forgetActiveChats();
+
+    const second = await shown({
+      sends: [new CoreTimeoutError(timeoutMs)],
+    });
+    await press(starter("Automate a process"));
+    await settled();
+    const restoredAlone = draftFor(identity.userId, undefined, "chat").text;
+    await press(starter("Automate a process"));
+    await settled();
+    const fromStarter = {
+      where: second.path(),
+      same: second.questions[1],
+      draft: draftFor(identity.userId, undefined, "chat").text,
+    };
+
+    // When the person already had a draft typed, retrying the starter
+    // removes only the restored starter prompt and keeps their draft.
+    act(() => {
+      root?.unmount();
+    });
+    root = undefined;
+    document.body.replaceChildren();
+    localStorage.clear();
+    forgetActiveChats();
+
+    const third = await shown({
+      sends: [new CoreTimeoutError(timeoutMs)],
+    });
+    await write("Keep my notes");
+    await press(starter("Automate a process"));
+    await settled();
+    const restoredWithDraft = draftFor(identity.userId, undefined, "chat").text;
+    await press(starter("Automate a process"));
+    await settled();
+
+    expect({
+      afterFirstFail,
+      fromBox,
+      restoredAlone,
+      fromStarter,
+      restoredWithDraft,
+      keptDraft: {
+        where: third.path(),
+        draft: draftFor(identity.userId, undefined, "chat").text,
+      },
+    }).toStrictEqual({
+      afterFirstFail: {
+        where: "/",
+        box: prompt,
+        notes: [
+          "Could not send. Your message is kept.",
+          "Grasp can't be reached right now. Try again in a moment.",
+        ],
+      },
+      fromBox: {
+        count: 2,
+        same: first.questions[0],
+        where: `/chats/${first.questions[0]?.id}`,
+        draft: "",
+      },
+      restoredAlone: prompt,
+      fromStarter: {
+        where: `/chats/${second.questions[0]?.id}`,
+        same: second.questions[0],
+        draft: "",
+      },
+      restoredWithDraft: `${prompt}\n\nKeep my notes`,
+      keptDraft: {
+        where: `/chats/${third.questions[0]?.id}`,
+        draft: "Keep my notes",
+      },
+    });
   });
 
   it("asks a Home starter's whole question at once in a new chat, not what is typed in the box", async () => {
@@ -1243,7 +1396,7 @@ describe("Chat's start", () => {
       busy: null,
       notes: ["Could not send. Your message is kept.", reason],
       inComposer: 2,
-      starter: reason,
+      starter: "Grasp can't be reached.",
       retry: true,
     });
   });

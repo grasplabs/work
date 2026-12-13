@@ -52,9 +52,12 @@ const WorkflowsActions = ({
 }) => {
   const { identity } = Route.useRouteContext();
   const { t, i18n } = useLingui();
+  const blocked = start.reason !== undefined;
   return canBuild(identity.role) ? (
     <StarterTip reason={start.reason}>
       <Button
+        disabled={blocked}
+        focusableWhenDisabled={blocked}
         size="sm"
         variant="outline"
         onClick={() =>

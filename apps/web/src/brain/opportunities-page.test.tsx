@@ -2,6 +2,7 @@
 import type { ChatQuestion } from "@grasp-os/shared/chat";
 import type { Opportunity } from "@grasp-os/shared/opportunities";
 import { SidebarProvider } from "@grasp-os/ui/components/sidebar";
+import { durations } from "@grasp-os/ui/lib/tokens.values";
 import { i18n } from "@lingui/core";
 import { I18nProvider } from "@lingui/react";
 import {
@@ -15,7 +16,14 @@ import {
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import type { Root } from "react-dom/client";
-import { afterEach, describe, expect, it } from "vite-plus/test";
+import {
+  afterEach,
+  describe,
+  expect,
+  it,
+  onTestFinished,
+  vi,
+} from "vite-plus/test";
 
 import { forgetActiveChats } from "../chat/active-chat.ts";
 import { newAppSlot } from "../chat/chat-subject.ts";
@@ -97,7 +105,8 @@ const shown = async (
   onChange: (routine: string, hide: boolean) => void = () => {
     // Core keeps nothing else here.
   },
-  start = "/brain/opportunities"
+  start = "/brain/opportunities",
+  models: Promise<string[]> = Promise.resolve(["openai/gpt-5"])
 ) => {
   const calls: string[] = [];
   const opportunities = {
@@ -121,8 +130,7 @@ const shown = async (
   const session = {
     opportunities,
     chats: {
-      offered: async () =>
-        await Promise.resolve({ models: ["openai/gpt-5"], efforts: {} }),
+      offered: async () => ({ models: await models, efforts: {} }),
       send: async (id: string, question: ChatQuestion) => {
         sent.push({ id, question });
         await Promise.resolve();
@@ -244,6 +252,20 @@ const shown = async (
     brainReads: () => brainReads,
   };
 };
+
+const openTooltip = (): HTMLElement | undefined =>
+  [...document.querySelectorAll<HTMLElement>('[role="tooltip"]')].find(
+    (each) => !each.hasAttribute("hidden") && each.dataset.open !== undefined
+  );
+
+const descriptionOf = (element: HTMLElement): string =>
+  (element.getAttribute("aria-describedby") ?? "")
+    .split(" ")
+    .filter((id) => id !== "")
+    .map(
+      (id) => document.querySelector(`#${CSS.escape(id)}`)?.textContent ?? ""
+    )
+    .join(" ");
 
 /** The button saying `words`, as people hear it. */
 const button = (words: string): HTMLButtonElement | undefined =>
@@ -642,5 +664,140 @@ describe("Opportunities", () => {
       "Draft an App for the opportunity “Tracking tenders”."
     );
     expect(sent).toHaveLength(0);
+  });
+
+  it("disables Start chat visually while keeping it focusable with a tooltip when no AI provider is connected", async () => {
+    const models = Promise.withResolvers<string[]>();
+    const { sent } = await shown(
+      [proposed(1, "closing the month", "workflow", 9)],
+      undefined,
+      "/brain/opportunities",
+      models.promise
+    );
+    await settle();
+    const startChat = button("Start chat");
+    if (startChat === undefined) {
+      throw new Error("Missing Start chat button");
+    }
+    const blockedClass = startChat.className;
+    await act(async () => {
+      models.resolve([]);
+      await models.promise;
+    });
+    await settle();
+    const reason = "No AI provider connected.";
+
+    expect({
+      ariaDisabled: startChat.getAttribute("aria-disabled"),
+      ariaDescription: startChat.getAttribute("aria-description"),
+      nativeDisabled: startChat.disabled,
+      tabIndex: startChat.tabIndex,
+    }).toStrictEqual({
+      ariaDisabled: "true",
+      ariaDescription: reason,
+      nativeDisabled: false,
+      tabIndex: 0,
+    });
+
+    await act(async () => {
+      startChat.click();
+      for (const key of ["Enter", " "]) {
+        startChat.dispatchEvent(
+          new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true })
+        );
+        startChat.dispatchEvent(
+          new KeyboardEvent("keyup", { key, bubbles: true, cancelable: true })
+        );
+      }
+      await Promise.resolve();
+    });
+    expect(sent).toHaveLength(0);
+
+    await act(async () => {
+      document.dispatchEvent(
+        new KeyboardEvent("keydown", { key: "Tab", bubbles: true })
+      );
+      startChat.focus();
+      await Promise.resolve();
+    });
+    expect({
+      focused: document.activeElement === startChat,
+      tooltip: openTooltip()?.textContent,
+      description: descriptionOf(startChat),
+    }).toStrictEqual({
+      focused: true,
+      tooltip: reason,
+      description: reason,
+    });
+
+    vi.useFakeTimers();
+    onTestFinished(() => {
+      vi.useRealTimers();
+    });
+    await act(async () => {
+      startChat.blur();
+      vi.advanceTimersByTime(durations.tooltipLeave + 50);
+      await Promise.resolve();
+    });
+    expect(openTooltip()).toBeUndefined();
+
+    await act(async () => {
+      startChat.dispatchEvent(
+        new PointerEvent("pointerenter", { pointerType: "mouse" })
+      );
+      vi.advanceTimersByTime(durations.tooltipDelay + 50);
+      await Promise.resolve();
+    });
+    expect({
+      tooltip: openTooltip()?.textContent,
+      description: descriptionOf(startChat),
+      sameNode: button("Start chat") === startChat,
+      sameBlockedStyle: button("Start chat")?.className === blockedClass,
+    }).toStrictEqual({
+      tooltip: reason,
+      description: reason,
+      sameNode: true,
+      sameBlockedStyle: true,
+    });
+    vi.useRealTimers();
+  });
+
+  it("keeps focus on Start chat without remounting it and switches to enabled styling when models finish loading", async () => {
+    const models = Promise.withResolvers<string[]>();
+    await shown(
+      [proposed(1, "closing the month", "workflow", 9)],
+      undefined,
+      "/brain/opportunities",
+      models.promise
+    );
+    await settle();
+    const startChat = button("Start chat");
+    if (startChat === undefined) {
+      throw new Error("Missing Start chat button");
+    }
+    const blockedClass = startChat.className;
+    act(() => {
+      startChat.focus();
+    });
+    await act(async () => {
+      models.resolve(["openai/gpt-5"]);
+      await models.promise;
+    });
+    await settle();
+    const after = button("Start chat");
+
+    expect({
+      sameNode: after === startChat,
+      stillFocused: document.activeElement === startChat,
+      stylingChanged: after?.className !== blockedClass,
+      ariaDisabled: after?.getAttribute("aria-disabled"),
+      ariaDescription: after?.getAttribute("aria-description"),
+    }).toStrictEqual({
+      sameNode: true,
+      stillFocused: true,
+      stylingChanged: true,
+      ariaDisabled: null,
+      ariaDescription: null,
+    });
   });
 });

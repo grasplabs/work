@@ -15,15 +15,15 @@ export const useStarterReason = (
 ) => {
   const { t } = useLingui();
   if (unavailable?.why === "read") {
-    return unavailable.text;
+    return t`Grasp can't be reached.`;
   }
   if (unavailable?.why === "provider") {
-    return t`Off until an AI provider is connected`;
+    return t`No AI provider connected.`;
   }
   if (loading) {
     return t`Loading models…`;
   }
-  return busy ? t`Wait for this message to send.` : undefined;
+  return busy ? t`Sending a message…` : undefined;
 };
 
 // Keep the control in the tab order. While its action is unavailable a

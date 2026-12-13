@@ -1,5 +1,6 @@
 import type { ChatMake } from "@grasp-os/shared/chat";
 import { useNavigate } from "@tanstack/react-router";
+import { useEffect, useRef } from "react";
 
 import { pageTransitionAs } from "../navigation.ts";
 import { chatLink } from "./chat-link.ts";
@@ -15,6 +16,13 @@ import { useAsk } from "./use-ask.ts";
 export const useNewChat = (place: "start" | "page") => {
   const { offered, modelsUnavailable, retry } = useGlobalChat();
   const navigate = useNavigate();
+  const alive = useRef(true);
+  useEffect(() => {
+    alive.current = true;
+    return () => {
+      alive.current = false;
+    };
+  }, []);
   const { composer, ask, opening } = useAsk(
     undefined,
     offered?.models,
@@ -22,6 +30,9 @@ export const useNewChat = (place: "start" | "page") => {
     undefined,
     {
       onChat: (chatId) => {
+        if (!alive.current) {
+          return;
+        }
         openedStarting(chatId);
         void navigate({
           ...chatLink(chatId),

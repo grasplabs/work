@@ -629,6 +629,17 @@ export const useAsk = (
       return false;
     }
     unsent.current = null;
+    if (starter?.restore === true) {
+      changeDraft((now) => {
+        if (now.text === question) {
+          return emptyDraft;
+        }
+        const restored = `${question}\n\n`;
+        return now.text.startsWith(restored)
+          ? { ...now, text: now.text.slice(restored.length) }
+          : now;
+      });
+    }
     going();
     chatMade(askedIn);
     for (const { id } of carried) {

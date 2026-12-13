@@ -9960,6 +9960,10 @@ msgstr "Ahora mismo no se puede acceder a Grasp. Vuelve a intentarlo en un momen
 msgid "Grasp can't be reached right now. Your conversation opens by itself once you're back online."
 msgstr "Ahora mismo no se puede acceder a Grasp. Tu conversación se abrirá sola en cuanto vuelvas a estar en línea."
 
+#: src/chat/starter-tip.tsx
+msgid "Grasp can't be reached."
+msgstr "No se puede acceder a Grasp."
+
 #: src/error-words.ts
 msgid "Grasp can't connect or change this service right now. If it keeps happening, contact Grasp support."
 msgstr "Grasp no puede conectar ni cambiar este servicio ahora mismo. Si sigue pasando, contacta con el soporte de Grasp."
@@ -13793,6 +13797,10 @@ msgstr "Aún no se ha pedido a ningún administrador que le permita iniciar este
 msgid "No agents yet"
 msgstr "Aún no hay agentes"
 
+#: src/chat/starter-tip.tsx
+msgid "No AI provider connected."
+msgstr "Sin proveedor de IA conectado."
+
 #: src/agents/agent-overview.tsx
 msgid "No AI provider is connected."
 msgstr "No hay ningún proveedor de IA conectado."
@@ -14989,7 +14997,6 @@ msgid "Off"
 msgstr "Desactivado"
 
 #: src/chat/no-provider-box.tsx
-#: src/chat/starter-tip.tsx
 msgid "Off until an AI provider is connected"
 msgstr "Apagado hasta conectar un proveedor de IA"
 
@@ -18923,6 +18930,10 @@ msgstr "Antes, envía este mensaje a tu equipo. El equipo de Grasp elige contigo
 #: src/settings/invitations.tsx
 msgid "Sending"
 msgstr "Enviando"
+
+#: src/chat/starter-tip.tsx
+msgid "Sending a message…"
+msgstr "Enviando un mensaje…"
 
 #: ../research/client/enroll.tsx
 msgid "Sending your link…"
@@ -24812,10 +24823,6 @@ msgstr "Esperar un evento"
 #: ../research/client/enroll.tsx
 msgid "Wait for the check that you’re a person to finish."
 msgstr "Espera a que termine la comprobación de que eres una persona."
-
-#: src/chat/starter-tip.tsx
-msgid "Wait for this message to send."
-msgstr "Espera a que se envíe este mensaje."
 
 #: src/home/home-item-details.ts
 #: src/interview/words.ts
