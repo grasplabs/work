@@ -119,17 +119,17 @@ export class HomeRpc extends CoreRpcTarget implements HomeApi {
         throw homePreferencesErrors.create("home.invalid_preferences");
       }
       const chosen = parsed.data.enabledConnectionIds;
-      const [usable, stands] = await Promise.all([
-        chosen.length > 0 ? usableBy(this.#env, person) : new Set<string>(),
-        standing(this.#env, person.userId),
-      ]);
-      // Read again here, beside the write, not only as the session was
-      // read: someone removed or erased since writes nothing.
-      if (!stands) {
-        throw authErrors.create("auth.unauthenticated");
-      }
+      const usable =
+        chosen.length > 0
+          ? await usableBy(this.#env, person)
+          : new Set<string>();
       if (!chosen.every((id) => usable.has(id))) {
         throw homePreferencesErrors.create("home.connection_not_accessible");
+      }
+      // Read again here, last before the write, not only as the session
+      // was read: someone removed or erased since writes nothing.
+      if (!(await standing(this.#env, person.userId))) {
+        throw authErrors.create("auth.unauthenticated");
       }
       const own = this.#own(person);
       const saved = await own.saveHomePreferences(
@@ -145,9 +145,19 @@ export class HomeRpc extends CoreRpcTarget implements HomeApi {
       // their object (person-erasure.ts): a save that landed before that
       // goes with the wipe, one that landed during it was refused
       // (`#erasing`), and one that landed after is deleted here, as the
-      // record is there by then.
-      if (await holds(this.#env, erasedSql(person.userId))) {
-        await own.forgetHomePreferences(person.userId);
+      // record is there by then. Should the record not be read, the save
+      // is deleted too and the call fails, for the person to save again:
+      // an erased person's object never keeps one. Its audit event, if it
+      // changed what Home reads, stays: the save did happen, by them.
+      let erased = true;
+      try {
+        erased = await holds(this.#env, erasedSql(person.userId));
+      } finally {
+        if (erased) {
+          await own.forgetHomePreferences(person.userId);
+        }
+      }
+      if (erased) {
         throw authErrors.create("auth.unauthenticated");
       }
       return saved;

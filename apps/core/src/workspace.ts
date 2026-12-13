@@ -2149,15 +2149,15 @@ export class Workspace extends CoreObject {
    * Refuses unless this is `personId`'s own personal workspace, and their
    * erasure hasn't begun: what is kept here of them is read and written
    * for them alone, never in a team's workspace or another person's. Any
-   * other name, an ill-formed one too, is refused the same way.
+   * other name, an ill-formed one too, is refused the same way. Answers
+   * this workspace's name, so verified.
    */
-  #ownPersonal(personId: string): void {
-    if (
-      this.ctx.id.name !== `${personalWorkspacePrefix}${personId}` ||
-      this.#erasing
-    ) {
+  #ownPersonal(personId: string): string {
+    const name = `${personalWorkspacePrefix}${personId}`;
+    if (this.ctx.id.name !== name || this.#erasing) {
       throw authErrors.create("auth.unauthenticated");
     }
+    return name;
   }
 
   /**
@@ -2190,9 +2190,12 @@ export class Workspace extends CoreObject {
       // Refused below.
     }
     log.warn("home.preferences_unread", { workspace: this.ctx.id.name });
-    throw homePreferencesErrors.create("home.preferences_unreadable", {
-      version: row.version,
-    });
+    // The version a save replaces them by, only if it is one: never what
+    // else the row holds.
+    throw homePreferencesErrors.create(
+      "home.preferences_unreadable",
+      version.success ? { version: version.data } : undefined
+    );
   }
 
   /**
@@ -2226,7 +2229,7 @@ export class Workspace extends CoreObject {
     version: unknown,
     by: AuditActor
   ): HomePreferencesView {
-    this.#ownPersonal(personId);
+    const workspaceId = this.#ownPersonal(personId);
     const chosen = homePreferencesSchema.safeParse(preferences);
     const replaces = homePreferencesVersionSchema.safeParse(version);
     if (!chosen.success || !replaces.success) {
@@ -2278,7 +2281,7 @@ export class Workspace extends CoreObject {
         this.#outboxEntry({
           actor: by,
           action: "home.connections.changed",
-          target: { type: "workspace", id: this.ctx.id.name ?? personId },
+          target: { type: "workspace", id: workspaceId },
           detail: { added, removed, enabled: now.size },
         });
       }

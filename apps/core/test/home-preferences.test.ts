@@ -6,6 +6,7 @@ import { describe, expect, it, vi } from "vite-plus/test";
 import { workspace } from "../src/durable-objects.ts";
 import { personalWorkspaceId } from "../src/personal-workspace.ts";
 import { newTeam } from "./admin-teams.ts";
+import { steeredObjects } from "./agent-chat.ts";
 import { mockIdp } from "./idp.ts";
 import { connectorConnection } from "./mail-connection.ts";
 import {
@@ -41,7 +42,8 @@ import { connectDb } from "./test-env.ts";
 // - A change of what Home may read goes unrecorded, or the record holds
 //   the person's own words.
 // - What they chose outlives their erasure, or is written while it runs,
-//   or by someone removed since their session was read.
+//   or by someone removed since their session was read, or lands in their
+//   object after it was emptied, whether or not that can be checked.
 // - A guest, or a session that expired, reads or writes any of it.
 
 const idp = mockIdp();
@@ -82,6 +84,17 @@ const sharedConnection = async (
   if (audience !== "nobody") {
     await audienceOf(id, audience);
   }
+  return id;
+};
+
+/** A shared connection everyone may read, whose Brain erasure began. */
+const erasingConnection = async (): Promise<string> => {
+  const id = await sharedConnection("everyone");
+  await env.DB.prepare(
+    "INSERT INTO connection_brain_erasures (connection_id, generation, erasing, request, actor, requested_at, erased) VALUES (?, 1, 1, 'request-1', 'test-admin', ?, 0)"
+  )
+    .bind(id, Date.now())
+    .run();
   return id;
 };
 
@@ -188,6 +201,7 @@ describe("a person's Home choices", slow, () => {
       ),
       hidden: await refusedFor(hidden),
       needsReauth: await refusedFor(waiting),
+      erasing: await refusedFor(await erasingConnection()),
       none: await refusedFor("connection-there-is-none"),
     };
 
@@ -205,6 +219,7 @@ describe("a person's Home choices", slow, () => {
         otherTeam: "home.connection_not_accessible",
         hidden: "home.connection_not_accessible",
         needsReauth: "home.connection_not_accessible",
+        erasing: "home.connection_not_accessible",
         none: "home.connection_not_accessible",
       },
       kept: { preferences: none, version: 0 },
@@ -314,10 +329,15 @@ describe("a person's Home choices", slow, () => {
       save: await outcome(
         down.home.setPreferences({ ...none, enabledConnectionIds: [mine] }, 1)
       ),
+      // Refused before connect is asked.
+      badVersion: await outcome(
+        down.home.setPreferences({ ...none, enabledConnectionIds: [mine] }, -1)
+      ),
       kept: await objectOf(me).homePreferences(me.userId),
     }).toStrictEqual({
       read: "internal.unexpected",
       save: "internal.unexpected",
+      badVersion: "home.invalid_preferences",
       kept: {
         preferences: { ...none, enabledConnectionIds: [mine] },
         version: 1,
@@ -412,6 +432,13 @@ describe("a person's Home choices", slow, () => {
         { ...none, muteRules: [`${String.fromCodePoint(0x20_2e)}secivni`] },
         { ...none, muteRules: ["News\u{E0041}"] },
         { ...none, enabledConnectionIds: ["x", "x"] },
+        {
+          ...none,
+          enabledConnectionIds: Array.from(
+            { length: 101 },
+            (_, n) => `connection-${n}`
+          ),
+        },
         { enabledConnectionIds: [], focusRules: [] },
         null,
       ].map(
@@ -533,6 +560,20 @@ describe("a person's Home choices", slow, () => {
           2
         )
     );
+    const refused = await auditedDuring(async () => {
+      await outcome(
+        me.api.home.setPreferences(
+          { ...none, enabledConnectionIds: [first] },
+          1
+        )
+      );
+      await outcome(
+        me.api.home.setPreferences(
+          { ...none, enabledConnectionIds: ["connection-there-is-none"] },
+          3
+        )
+      );
+    });
 
     expect({
       changed: changed.map(({ action, actor, target, detail }) => ({
@@ -542,6 +583,7 @@ describe("a person's Home choices", slow, () => {
         detail,
       })),
       topicsOnly,
+      refused,
       saysTopics: JSON.stringify(changed).includes("private"),
     }).toStrictEqual({
       changed: [
@@ -553,6 +595,7 @@ describe("a person's Home choices", slow, () => {
         },
       ],
       topicsOnly: [],
+      refused: [],
       saysTopics: false,
     });
   });
@@ -603,6 +646,88 @@ describe("a person's Home choices", slow, () => {
         version: 1,
       },
       erased: { preferences: none, version: 0 },
+    });
+  });
+
+  it("leave nothing in an erased person's object when their erasure comes between the check and the write, or can't be checked after it", async () => {
+    const admin = await signedInApi(idp, "admin");
+    const me = await signedInApi(idp, "user");
+    const other = await signedInApi(idp, "user");
+    // Erased after core checked they may save, before the save reaches
+    // their object, which by then was emptied.
+    const erasedMeanwhile = steeredObjects(env.WORKSPACES, {
+      saveHomePreferences:
+        (own) =>
+        async (...args) => {
+          await admin.api.members.remove(me.userId);
+          await admin.api.members.erase(me.userId, String(me.person.name));
+          return await own(...args);
+        },
+    });
+    const { core: meCore } = await openRpc(me.session, {
+      // SAFETY: the namespace with its objects' saves steered.
+      // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- see SAFETY
+      coreEnv: { ...env, WORKSPACES: erasedMeanwhile as Env["WORKSPACES"] },
+    });
+    // Saved, then whether an erasure is recorded can't be read.
+    let saved = false;
+    const unreadAfter = steeredObjects(env.WORKSPACES, {
+      saveHomePreferences:
+        (own) =>
+        async (...args) => {
+          const answer = await own(...args);
+          saved = true;
+          return answer;
+        },
+    });
+    const erasuresDown = new Proxy(env.DB, {
+      get: (target, name): unknown => {
+        if (name === "prepare") {
+          return (query: string) => {
+            if (saved && query.includes("person_erasures")) {
+              throw new Error("D1 is down");
+            }
+            return target.prepare(query);
+          };
+        }
+        const value: unknown = Reflect.get(target, name);
+        return typeof value === "function" ? value.bind(target) : value;
+      },
+    });
+    const { core: otherCore } = await openRpc(other.session, {
+      coreEnv: {
+        ...env,
+        // SAFETY: as above.
+        // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- see SAFETY
+        WORKSPACES: unreadAfter as Env["WORKSPACES"],
+        DB: erasuresDown,
+      },
+    });
+
+    const outcomes = {
+      erased: await outcome(
+        meCore
+          .authenticate()
+          .home.setPreferences({ ...none, focusRules: ["After erasure"] }, 0)
+      ),
+      unread: await outcome(
+        otherCore
+          .authenticate()
+          .home.setPreferences({ ...none, focusRules: ["Unchecked"] }, 0)
+      ),
+    };
+
+    expect({
+      outcomes,
+      erased: await objectOf(me).homePreferences(me.userId),
+      unread: await objectOf(other).homePreferences(other.userId),
+    }).toStrictEqual({
+      outcomes: {
+        erased: "auth.unauthenticated",
+        unread: "internal.unexpected",
+      },
+      erased: { preferences: none, version: 0 },
+      unread: { preferences: none, version: 0 },
     });
   });
 
