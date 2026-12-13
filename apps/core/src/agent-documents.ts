@@ -124,6 +124,15 @@ const documentNamed = async (
   return row === undefined ? undefined : documentOf(row);
 };
 
+/**
+ * The agent `id` is still whose it was when checked, `ownerId`'s own or
+ * the company's for null: never one the company adopted, or erased with
+ * its owner, meanwhile. The first agent has no row until an admin
+ * changes it, and is always the company's.
+ */
+const stillWhose = (id: string, ownerId: string | null) =>
+  sql`(${id} = ${firstAgentId} OR EXISTS (SELECT 1 FROM ${agents} WHERE ${agents.id} = ${id} AND ${agents.ownerId} IS ${ownerId}))`;
+
 /** A chat file's refusals, as they are said of a document. */
 const asDocument = {
   "agent.file_unsupported": "agent.document_unsupported",
@@ -216,7 +225,7 @@ export const addAgentDocument = async (
   };
   const holds = sql`${together} <= ${agentDocumentsTextMaxBytes}
     AND NOT EXISTS (SELECT 1 FROM ${agents} WHERE ${agents.id} = ${id} AND ${agents.state} = 'deleted')
-    AND (${id} = ${firstAgentId} OR EXISTS (SELECT 1 FROM ${agents} WHERE ${agents.id} = ${id} AND ${agents.ownerId} IS ${ownerId}))`;
+    AND ${stillWhose(id, ownerId)}`;
   try {
     await auditedBatch(env, db, [
       insertWhere(
@@ -274,8 +283,10 @@ export const addAgentDocument = async (
 
 /**
  * Takes the document `documentId` from the agent `agentId`, for good.
- * Throws `agent.unknown`, and `agent.document_unknown` when the agent has
- * none by that ID.
+ * Throws `agent.unknown`, also for an agent no longer whose it was since
+ * it was checked, and `agent.document_unknown` when the agent has none by
+ * that ID, also for one removed meanwhile, such as by the same removal
+ * made twice at once: only the one that removed it is answered as done.
  */
 export const removeAgentDocument = async (
   env: Env,
@@ -289,15 +300,16 @@ export const removeAgentDocument = async (
     throw agentErrors.create("agent.document_unknown");
   }
   const db = drizzle(env.DB);
-  await auditedBatch(env, db, [
-    db.delete(agentDocuments).where(
-      and(
-        eq(agentDocuments.agentId, id),
-        eq(agentDocuments.id, document.id),
-        // Still whose it was when checked: not once the company adopted it.
-        sql`EXISTS (SELECT 1 FROM ${agents} WHERE ${agents.id} = ${id} AND ${agents.ownerId} IS ${ownerId})`
-      )
-    ),
+  const [removed] = await auditedBatch(env, db, [
+    db
+      .delete(agentDocuments)
+      .where(
+        and(
+          eq(agentDocuments.agentId, id),
+          eq(agentDocuments.id, document.id),
+          stillWhose(id, ownerId)
+        )
+      ),
     // Recorded only if this removed it: removed twice at once, once.
     outboxedIfChanged(db, {
       actor: actorOf(identity),
@@ -310,4 +322,12 @@ export const removeAgentDocument = async (
       },
     }),
   ]);
+  if (removed.meta.changes === 0) {
+    // Still there: the agent is no longer whose it was. Gone: removed
+    // by another call since it was read.
+    const kept = await readAgentDocument(env, id, document.id);
+    throw agentErrors.create(
+      kept === undefined ? "agent.document_unknown" : "agent.unknown"
+    );
+  }
 };
