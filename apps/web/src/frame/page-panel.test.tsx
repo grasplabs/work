@@ -5,6 +5,7 @@ import { SidebarProvider } from "@grasp-os/ui/components/sidebar";
 import { i18n } from "@lingui/core";
 import { I18nProvider } from "@lingui/react";
 import { act } from "react";
+import { createPortal } from "react-dom";
 import { createRoot } from "react-dom/client";
 import type { Root } from "react-dom/client";
 import {
@@ -24,7 +25,8 @@ import {
 } from "./page-panel.tsx";
 
 // A page's side panel, as the frame seats it: beside the page where the
-// page keeps its least beside it, in a sheet where it would not, and gone
+// page keeps its least beside it; where it would not, in the card in the
+// page's place, or in a sheet where the window too is narrow; and gone
 // with the page.
 
 Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
@@ -36,7 +38,18 @@ interface Asked {
   byRequest?: boolean;
   onOpenChange?: (open: boolean) => void;
   pageMinWidth?: number;
+  /** Whether the panel has nothing a keyboard reaches, as while it loads. */
+  bare?: boolean;
+  /** Whether the panel has a dialog open, drawn elsewhere, as a delete's. */
+  dialog?: boolean;
 }
+
+/** An Escape the field answers itself, as a list's search clears. */
+const answered = (event: { key: string; preventDefault: () => void }) => {
+  if (event.key === "Escape") {
+    event.preventDefault();
+  }
+};
 
 /** The page's own button that shows and hides a panel it leaves to the frame. */
 const Toggle = () => {
@@ -60,8 +73,10 @@ const Page = ({
   byRequest,
   onOpenChange,
   pageMinWidth,
+  bare = false,
+  dialog = false,
 }: Asked) => (
-  <p>
+  <p data-page="">
     The page
     <Toggle />
     {shown ? (
@@ -72,19 +87,31 @@ const Page = ({
         open={open}
         pageMinWidth={pageMinWidth}
       >
-        <span>The facts</span>
-        <input aria-label="Note" />
+        <div data-scroller="">
+          <span>The facts</span>
+          {bare ? null : (
+            <>
+              <input aria-label="Note" />
+              <input aria-label="Search" onKeyDown={answered} />
+            </>
+          )}
+        </div>
+        {dialog
+          ? createPortal(<input aria-label="In a dialog" />, document.body)
+          : null}
       </PagePanel>
     ) : null}
   </p>
 );
 
+/** The frame's page and panel, and beside them a chat's box, as a docked chat's. */
 const Harness = (asked: Asked) => (
   <I18nProvider i18n={i18n}>
     <SidebarProvider>
       <PageWithPanel>
         <Page {...asked} />
       </PageWithPanel>
+      <textarea aria-label="Chat box" />
     </SidebarProvider>
   </I18nProvider>
 );
@@ -149,9 +176,39 @@ const drawn = async (root: Root, asked: Asked): Promise<void> => {
   });
 };
 
+/** The element labelled `label`. */
+const labelled = (label: string) =>
+  document.querySelector<HTMLElement>(`[aria-label="${label}"]`);
+
 /** What was typed in the panel. */
 const note = () =>
   document.querySelector<HTMLInputElement>('input[aria-label="Note"]');
+
+/** The panel's own scrolled part. */
+const scroller = () => document.querySelector<HTMLElement>("[data-scroller]");
+
+/** The close of the panel in the card. */
+const cardClose = () =>
+  document.querySelector<HTMLButtonElement>(
+    '[data-slot="app-shell-page-in-card"] button[aria-label="Close"]'
+  );
+
+/** Escape pressed on `target`, as a keyboard sends it. */
+const escapeOn = async (target: Element | null): Promise<void> => {
+  await act(async () => {
+    target?.dispatchEvent(
+      new KeyboardEvent("keydown", {
+        key: "Escape",
+        bubbles: true,
+        cancelable: true,
+      })
+    );
+    await settled();
+  });
+};
+
+/** A chat docked beside the page on a laptop's window: the card 766px across. */
+const DOCKED = [1440, 766] as const;
 
 /** Where the panel stands: beside the page, in the card in its place, in a sheet, or nowhere in sight. */
 const placed = () => {
@@ -284,9 +341,8 @@ describe("a page's side panel", () => {
     });
   });
 
-  it("takes the card in the page's place, over nothing else, where only the card is too narrow, and closes by its own close", async () => {
-    // A chat docked beside the page on a laptop's window.
-    windowOf(1440, 766);
+  it("takes the card in the page's place, over nothing else, where only the card is too narrow, its close first, and closes by it", async () => {
+    windowOf(...DOCKED);
     const heard: boolean[] = [];
     const asked: Asked = {
       open: true,
@@ -297,27 +353,171 @@ describe("a page's side panel", () => {
     };
     const { root } = mounted();
     await drawn(root, asked);
+    const page = document.querySelector("[data-page]");
     const docked = {
       placed: placed(),
       sheet: document.querySelector('[role="dialog"]') !== null,
-      focus: document.activeElement === note(),
+      // The page out of reach and of sight, the chat beside it not.
+      page: page?.closest("[inert]") !== null,
+      chat: labelled("Chat box")?.closest("[inert]") !== null,
+      // Its close first, as beside the page, and given focus as it opens.
+      first:
+        document.querySelector(
+          '[data-slot="app-shell-page-in-card"] :is(button, input)'
+        ) === cardClose(),
+      focus: document.activeElement === cardClose(),
     };
     await act(async () => {
-      document
-        .querySelector<HTMLButtonElement>(
-          '[data-slot="app-shell-page-in-card"] button[aria-label="Close"]'
-        )
-        ?.click();
+      cardClose()?.click();
       await settled();
     });
     expect({ docked, heard }).toStrictEqual({
-      docked: { placed: "card", sheet: false, focus: true },
+      docked: {
+        placed: "card",
+        sheet: false,
+        page: true,
+        chat: false,
+        first: true,
+        focus: true,
+      },
       heard: [false],
     });
   });
 
+  it("gives the page back as it was as the panel leaves the card, scrolled where it was, and keeps the panel's own scroll as it moves", async () => {
+    windowOf(1440);
+    const { root } = mounted();
+    await drawn(root, { open: false, byRequest: true });
+    const page = document.querySelector<HTMLElement>("[data-page]");
+    if (page !== null) {
+      page.scrollTop = 240;
+    }
+    await resizedTo(...DOCKED);
+    await drawn(root, { open: true, byRequest: true });
+    const inCard = scroller();
+    if (inCard !== null) {
+      inCard.scrollTop = 120;
+    }
+    await resizedTo(1440);
+    const beside = scroller()?.scrollTop;
+    await resizedTo(390);
+    const sheet = scroller()?.scrollTop;
+    await resizedTo(...DOCKED);
+    const back = scroller()?.scrollTop;
+    await drawn(root, { open: false, byRequest: true });
+    expect({
+      beside,
+      sheet,
+      back,
+      page: {
+        inert: page?.closest("[inert]") !== null,
+        scrolled: page?.scrollTop,
+      },
+    }).toStrictEqual({
+      beside: 120,
+      sheet: 120,
+      back: 120,
+      page: { inert: false, scrolled: 240 },
+    });
+  });
+
+  it("gives its close focus as it opens in the card with nothing else a keyboard reaches, as while it loads", async () => {
+    windowOf(...DOCKED);
+    const { root } = mounted();
+    await drawn(root, { open: false, byRequest: true, bare: true });
+    await drawn(root, { open: true, byRequest: true, bare: true });
+    expect({
+      placed: placed(),
+      focus: document.activeElement === cardClose(),
+    }).toStrictEqual({ placed: "card", focus: true });
+  });
+
+  it("leaves focus in the chat's box as the chat docks beside an open panel, and takes it off the page it hides", async () => {
+    windowOf(1440);
+    const { root } = mounted();
+    await drawn(root, { open: true, byRequest: true });
+    const chat = labelled("Chat box");
+    await act(async () => {
+      chat?.focus();
+      await settled();
+    });
+    await resizedTo(...DOCKED);
+    const fromChat = {
+      placed: placed(),
+      chat: document.activeElement === chat,
+    };
+    await resizedTo(1440);
+    const toggle = document.querySelector<HTMLElement>("[data-page] button");
+    await act(async () => {
+      toggle?.focus();
+      await settled();
+    });
+    await resizedTo(...DOCKED);
+    expect({
+      fromChat,
+      fromPage: {
+        placed: placed(),
+        inCard:
+          document.activeElement?.closest(
+            '[data-slot="app-shell-page-in-card"]'
+          ) !== null,
+      },
+    }).toStrictEqual({
+      fromChat: { placed: "card", chat: true },
+      fromPage: { placed: "card", inCard: true },
+    });
+  });
+
+  it("closes in the card on Escape from inside it, unless what had it answered it, and never on one from a dialog of its own or from the chat", async () => {
+    windowOf(...DOCKED);
+    const heard: boolean[] = [];
+    const asked: Asked = {
+      open: true,
+      byRequest: true,
+      dialog: true,
+      onOpenChange: (open) => {
+        heard.push(open);
+      },
+    };
+    const { root } = mounted();
+    await drawn(root, asked);
+    await escapeOn(labelled("Search"));
+    await escapeOn(labelled("In a dialog"));
+    await escapeOn(labelled("Chat box"));
+    const kept = { placed: placed(), heard: [...heard] };
+    await escapeOn(note());
+    expect({ kept, heard }).toStrictEqual({
+      kept: { placed: "card", heard: [] },
+      heard: [false],
+    });
+  });
+
+  it("follows the window alone as it narrows to a phone's, the card's width unchanged", async () => {
+    windowOf(...DOCKED);
+    const { root } = mounted();
+    await drawn(root, { open: true, byRequest: true });
+    const docked = placed();
+    vi.stubGlobal("innerWidth", 600);
+    await act(async () => {
+      window.dispatchEvent(new Event("resize"));
+      await settled();
+    });
+    expect({ docked, phone: placed() }).toStrictEqual({
+      docked: "card",
+      phone: "sheet",
+    });
+  });
+
+  it("is never a sheet over a docked chat on a laptop's window, however much the page needs beside it", async () => {
+    // The audit trail's table, 952px whole, beside a docked chat on 1280.
+    windowOf(1280, 606);
+    const { root } = mounted();
+    await drawn(root, { open: true, byRequest: true, pageMinWidth: 952 });
+    expect(placed()).toBe("card");
+  });
+
   it("does not take the card for a panel left to the frame until the page's button shows it, and gives focus back as it closes", async () => {
-    windowOf(1440, 766);
+    windowOf(...DOCKED);
     const { root } = mounted();
     await drawn(root, {});
     const first = placed();
@@ -329,11 +529,7 @@ describe("a page's side panel", () => {
     });
     const shown = placed();
     await act(async () => {
-      document
-        .querySelector<HTMLButtonElement>(
-          '[data-slot="app-shell-page-in-card"] button[aria-label="Close"]'
-        )
-        ?.click();
+      cardClose()?.click();
       await settled();
     });
     expect({
@@ -347,6 +543,29 @@ describe("a page's side panel", () => {
       closed: "none",
       focus: true,
     });
+  });
+
+  it("gives no focus back to its opener as the page leaves with it open in the card, as a link in it goes elsewhere", async () => {
+    windowOf(...DOCKED);
+    const { root } = mounted();
+    await drawn(root, {});
+    const toggle = document.querySelector<HTMLElement>("[data-page] button");
+    await act(async () => {
+      toggle?.focus();
+      toggle?.click();
+      await settled();
+    });
+    const shown = placed();
+    await act(async () => {
+      note()?.focus();
+      await settled();
+    });
+    await drawn(root, { shown: false });
+    expect({
+      shown,
+      gone: placed(),
+      opener: document.activeElement === toggle,
+    }).toStrictEqual({ shown: "card", gone: "none", opener: false });
   });
 
   it("does not cover the page on a phone's first look, though the page opens with it open", async () => {
@@ -382,7 +601,8 @@ describe("a page's side panel", () => {
     const { root } = mounted();
     await drawn(root, asked);
     const wide = placed();
-    // The chat docked beside it: the card too narrow for both.
+    // A window narrowed to a small one's: the card, the whole window, too
+    // narrow for both.
     await resizedTo(780);
     const narrowed = placed();
     await resizedTo(1440);

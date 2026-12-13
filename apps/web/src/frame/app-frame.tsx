@@ -193,6 +193,7 @@ export const AppFrame = ({
         <PageWithPanel
           chatButton={!chatOver && toggles}
           chatButtonRoom={chatBeside}
+          chatToggle={toggles && !chatOver}
         >
           <AppShellContent>
             <InFrame value>{children}</InFrame>

@@ -336,14 +336,10 @@ const styles = stylex.create({
   group: { display: "flex", flexDirection: "column", gap: space["2"] },
   versions: { display: "flex", flexDirection: "column", gap: space["1"] },
   start: { alignSelf: "flex-start" },
-  // The new version's file, then its button, each at its own width: the
-  // panel is never wide enough for both on one line in every language.
-  fields: {
-    display: "flex",
-    flexDirection: "column",
-    alignItems: "flex-start",
-    gap: space["3"],
-  },
+  // The new version's file across the panel, then its button at its own
+  // width under it (`start`): the panel is never wide enough for both on
+  // one line in every language.
+  fields: { display: "flex", flexDirection: "column", gap: space["3"] },
   // The shelf's cards, or a search's answer in their place.
   listed: {
     display: "flex",
@@ -918,6 +914,7 @@ const UploadActions = ({
             <TooltipTrigger asChild>
               <Button
                 variant="outline"
+                style={styles.start}
                 disabled={versionWhy !== undefined}
                 focusableWhenDisabled
                 loadingText={t`Uploading…`}

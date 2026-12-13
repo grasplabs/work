@@ -284,6 +284,10 @@ const resizedTo = async (across: number, card?: number): Promise<void> => {
   await settle();
 };
 
+/** Whether the shelf is out of reach, the opened source in its place. */
+const shelfAway = () =>
+  document.querySelector("h1")?.closest("[inert]") !== null;
+
 /** Where the opened source stands: beside the page, in the card in the shelf's place, in a sheet over it, or nowhere. */
 const placed = (): "beside" | "card" | "sheet" | "none" => {
   if (
@@ -1385,7 +1389,7 @@ describe(SourcesPage, () => {
     });
   });
 
-  it("keeps a source open in the card in the shelf's place as a chat docks beside the page, over nothing, closed by its own close, and beside the page again as the chat goes", async () => {
+  it("keeps a source open in the card in the shelf's place as a chat docks beside the page, over nothing, closed by its close or Escape, and beside the page again as the chat goes", async () => {
     await shown([]);
     await press("Handbook");
     const wide = placed();
@@ -1394,10 +1398,9 @@ describe(SourcesPage, () => {
     const docked = {
       placed: placed(),
       text: panel().includes("Invoices are paid on Fridays."),
-      // Nothing modal: no sheet, nothing outside made inert.
+      // Not modal: no sheet; the shelf out of reach in its place.
       sheet: document.querySelector('[role="dialog"]') !== null,
-      inert:
-        document.querySelector("[inert], [aria-hidden=true] main") !== null,
+      shelf: shelfAway(),
     };
     await act(async () => {
       document
@@ -1410,6 +1413,7 @@ describe(SourcesPage, () => {
     await settle();
     const closed = {
       placed: placed(),
+      shelf: shelfAway(),
       focus: document.activeElement?.textContent,
     };
     await press("Board minutes");
@@ -1417,6 +1421,26 @@ describe(SourcesPage, () => {
       placed: placed(),
       text: panel().includes("Board minutes"),
     };
+    await act(async () => {
+      document
+        .querySelector(
+          "[data-slot=app-shell-page-in-card] [data-slot=side-panel]"
+        )
+        ?.dispatchEvent(
+          new KeyboardEvent("keydown", {
+            key: "Escape",
+            bubbles: true,
+            cancelable: true,
+          })
+        );
+      await Promise.resolve();
+    });
+    await settle();
+    const escaped = {
+      placed: placed(),
+      focus: document.activeElement?.textContent,
+    };
+    await press("Board minutes");
     await resizedTo(1440);
 
     expect({
@@ -1424,19 +1448,30 @@ describe(SourcesPage, () => {
       docked,
       closed,
       pressed,
+      escaped,
       undocked: { placed: placed(), text: panel().includes("Board minutes") },
     }).toStrictEqual({
       wide: "beside",
-      docked: {
-        placed: "card",
-        text: true,
-        sheet: false,
-        inert: false,
-      },
-      closed: { placed: "none", focus: "Handbook" },
+      docked: { placed: "card", text: true, sheet: false, shelf: true },
+      closed: { placed: "none", shelf: false, focus: "Handbook" },
       pressed: { placed: "card", text: true },
+      escaped: { placed: "none", focus: "Board minutes" },
       undocked: { placed: "beside", text: true },
     });
+  });
+
+  it("gives the close focus as a source opens in the card while its text loads", async () => {
+    const read = Promise.withResolvers<boolean>();
+    await shown([], { firstRead: read.promise });
+    await resizedTo(...DOCKED);
+    await press("Handbook");
+    const loading = {
+      placed: placed(),
+      focus: document.activeElement?.getAttribute("aria-label"),
+    };
+    read.resolve(true);
+    await settle();
+    expect(loading).toStrictEqual({ placed: "card", focus: "Close" });
   });
 
   it("keeps a file picked in the opened source, and focus in it, as a chat docks, the window shrinks to a phone's and widens again", async () => {
@@ -1611,23 +1646,38 @@ describe(SourcesPage, () => {
     });
   });
 
-  it("gives focus to the card that took the place of the upload deleted", async () => {
-    await shown([]);
-    await press("Handbook");
-    const at = [...document.querySelectorAll("[data-card-open]")].findIndex(
-      (each) => each.textContent.includes("Handbook")
-    );
-    await press("Delete");
-    await press("Delete for good");
-    await settle();
-    const cards = [...document.querySelectorAll("[data-card-open]")];
+  it.each([
+    ["beside the shelf", undefined],
+    ["in the card in the shelf's place", DOCKED],
+  ] as const)(
+    "gives focus to the card that took the place of the upload deleted %s",
+    async (_where, docked) => {
+      await shown([]);
+      if (docked !== undefined) {
+        await resizedTo(...docked);
+      }
+      await press("Handbook");
+      const at = [...document.querySelectorAll("[data-card-open]")].findIndex(
+        (each) => each.textContent.includes("Handbook")
+      );
+      await press("Delete");
+      await press("Delete for good");
+      await settle();
+      const cards = [...document.querySelectorAll("[data-card-open]")];
 
-    expect({
-      closed: panel(),
-      focus: document.activeElement === cards[Math.min(at, cards.length - 1)],
-      handbook: cards.some((each) => each.textContent.includes("Handbook")),
-    }).toStrictEqual({ closed: "", focus: true, handbook: false });
-  });
+      expect({
+        closed: panel(),
+        focus: document.activeElement === cards[Math.min(at, cards.length - 1)],
+        handbook: cards.some((each) => each.textContent.includes("Handbook")),
+        placed: placed(),
+      }).toStrictEqual({
+        closed: "",
+        focus: true,
+        handbook: false,
+        placed: "none",
+      });
+    }
+  );
 
   it("gives focus on a phone to the card that took the place of the upload deleted, though the shelf lists again after the sheet closed", async () => {
     const relisted = Promise.withResolvers<boolean>();

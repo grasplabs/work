@@ -546,6 +546,24 @@ describe("a workflow's runs beside its canvas", () => {
     });
   });
 
+  it("go from the card in the canvas's place as a builder opens All runs there, focus left where the press put it", async () => {
+    builds = true;
+    await opened(1200);
+    await resizedTo(766, 1440);
+    await toggleRuns();
+    const asked = seen();
+    await press("All runs");
+    expect({
+      asked,
+      view: document.body.textContent.includes("Runs and tests"),
+      after: seen(),
+      menu:
+        document.activeElement
+          ?.getAttribute("aria-label")
+          ?.startsWith("Workflow menu") === true,
+    }).toStrictEqual({ asked: "card", view: true, after: "none", menu: false });
+  });
+
   it("stand beside the canvas again once the card is wide, after a builder opened All runs from their sheet", async () => {
     builds = true;
     await opened(390);

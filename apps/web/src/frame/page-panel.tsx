@@ -26,10 +26,10 @@ import { createPortal } from "react-dom";
 // top of the page's bar, a hairline at its start, on the card's ground,
 // where the page keeps room beside it. Where it would not (the card less
 // the panel leaves the page's column under its least, `pageMinWidth`; more
-// for a page such as a table that must stay whole), it stands where the
-// sheet would open: over the app in a sheet from the end only where the
-// window is that narrow too (a phone, a small window); where only the card
-// is (a chat docked beside it), in the card in the page's place, over
+// for a page such as a table that must stay whole), it stands over the
+// app in a sheet from the end only where the window itself is narrow (one
+// under 892px: a phone, a small window, whatever the page's least); else
+// (a chat docked beside the card) in the card in the page's place, over
 // nothing, the chat beside it in reach, the page back as it closes. The
 // page keeps its panel's state and draws its own button to show it:
 //
@@ -123,11 +123,11 @@ const useWidth = (element: RefObject<HTMLElement | null>): Widths => {
   return width;
 };
 
-/** Whether the panel goes in a sheet: beside it, on a card of `width`, the page would have less than `pageMinWidth`. */
+/** Whether the panel stands elsewhere than beside the page: beside it, on a card of `width`, the page would have less than `pageMinWidth`. */
 const isNarrow = (width: number, pageMinWidth: number): boolean =>
   width - PANEL_FIRST < pageMinWidth;
 
-/** What the sheet last saw of the page's claim. */
+/** What the frame last saw of the page's claim, to tell when it is asked open where the card is narrow. */
 interface Seen {
   page: string | undefined;
   open: boolean;
@@ -136,11 +136,12 @@ interface Seen {
 }
 
 /**
- * Whether the sheet is open: only once it is asked open on a narrow card,
- * as the reference's is: by the page, its `open` turning true there, or by
+ * Whether the panel shows where the card is narrow (in the card in the
+ * page's place, or a sheet): only once it is asked open there, as the
+ * reference's sheet is: by the page, its `open` turning true there, or by
  * the person (`ask`). A page's first `open`, on a phone's first look or as
  * it comes, and a panel open beside the page when the card narrows, never
- * cover the page with a sheet.
+ * cover the page.
  */
 const useAskedOpen = (
   page: string | undefined,
@@ -169,9 +170,16 @@ const useAskedOpen = (
   };
 };
 
+/**
+ * How far in from the card's end its corner buttons stand (the chat's,
+ * app-frame.tsx): their icon on the page's edge, their empty rim hanging
+ * out past it.
+ */
+const cornerInsetEnd = `calc(${size.appShellPageInline} - (${size.sidebarIconButton} - ${size.sidebarIcon}) / 2)`;
+
 const styles = stylex.create({
   // The page's room under the banner: the page's column, then its panel.
-  body: { display: "flex", flexGrow: 1, minHeight: 0 },
+  body: { position: "relative", display: "flex", flexGrow: 1, minHeight: 0 },
   // The page's column.
   page: {
     display: "flex",
@@ -182,26 +190,38 @@ const styles = stylex.create({
   // Room at the page bar's end for the chat's button, which the frame lays
   // over the card's end at the bar's height (app-frame.tsx).
   chatButtonRoom: { [appShellVars.barEndRoom]: size.sidebarIconButton },
-
-  // The page's column while the panel takes the card in its place: kept,
-  // so the page is as it was when the panel closes.
-  away: { display: "none" },
+  // The page's column while the panel takes the card in its place: out of
+  // sight, of reach (`inert`) and of the flow, its box and scroll kept, so
+  // the page is as it was when the panel closes.
+  away: {
+    position: "absolute",
+    inset: 0,
+    visibility: "hidden",
+    pointerEvents: "none",
+  },
   // In the card in place of the page, where only the card is too narrow
-  // for both (a chat docked beside it): the close at its top end, as a
-  // sheet's.
+  // for both (a chat docked beside it): a bar's height free at its top, as
+  // the page's, for its close at the end and the sidebar's button at the
+  // start when it floats there.
   inCard: {
     position: "relative",
     display: "grid",
     flexGrow: 1,
     minWidth: 0,
     minHeight: 0,
+    paddingBlockStart: size.appShellBar,
     backgroundColor: colors.sidebarCard,
   },
+  // Its close on the line of the chat's button at the bar's height.
   inCardClose: {
     position: "absolute",
-    insetBlockStart: space["3"],
-    insetInlineEnd: space["3"],
+    insetBlockStart: `calc((${size.appShellBar} - ${size.sidebarIconButton}) / 2)`,
+    insetInlineEnd: cornerInsetEnd,
     zIndex: 1,
+  },
+  // Before the chat's button, when the frame lays it at the card's end.
+  inCardCloseBesideChat: {
+    insetInlineEnd: `calc(${cornerInsetEnd} + ${size.sidebarIconButton} + ${space["1"]})`,
   },
   // In the page's card, at its end, flush with its end and foot: a hairline
   // at its start, on the card's ground.
@@ -243,30 +263,32 @@ const usePlace = (
 ) => {
   const narrow =
     claim !== undefined && isNarrow(width.card, claim.pageMinWidth);
-  // The window too narrow for both, a phone or a small window: the panel
-  // is a sheet over it. Otherwise only the card is (a chat docked beside
-  // it), and the panel takes the card in the page's place, the chat
-  // beside it still in reach.
-  const small = narrow && isNarrow(width.window, claim.pageMinWidth);
-  // Unset by the page, open beside a page with room, and never a sheet on
-  // its own: it would cover the page.
+  // The window itself too narrow for a page beside the panel, a phone or a
+  // small window, whatever the page's own least: the panel is a sheet over
+  // it. Otherwise only the card is (a chat docked beside it), and the
+  // panel takes the card in the page's place, the chat beside it in reach.
+  const small = narrow && isNarrow(width.window, PAGE_MIN_WIDTH);
+  // Unset by the page, open beside a page with room, and never over the
+  // page on its own.
   const open = claim !== undefined && (claim.open ?? own ?? true);
   const { asked, ask } = useAskedOpen(claim?.page, open, narrow);
   // A panel open only at the person's request is where they can see it
-  // for as long as it is open: beside a page with room, else its sheet,
-  // whenever and however the card narrowed.
-  const sheetOpen = claim?.byRequest === true ? open && narrow : asked;
-  return { narrow, small, open, sheetOpen, ask };
+  // for as long as it is open: beside a page with room, else in the card
+  // or its sheet, whenever and however the card narrowed.
+  const narrowOpen = claim?.byRequest === true ? open && narrow : asked;
+  return { narrow, small, open, narrowOpen, ask };
 };
 
 /**
  * The seats' one element for the panel, `host`, and the place in a seat
- * it moves into (`seat`): focus in it as it moves stays in it. `seated`
- * says whether a seat holds it.
+ * it moves into (`seat`): focus in it as it moves stays in it, and so does
+ * where each part of it was scrolled to. `seated` says whether a seat
+ * holds it.
  */
 const useSeat = (host: HTMLElement) => {
   const [seated, setSeated] = useState(false);
   const held = useRef<Element | null>(null);
+  const scrolled = useRef<[Element, number][]>([]);
   const seat = (
     <div
       ref={(slot) => {
@@ -276,6 +298,12 @@ const useSeat = (host: HTMLElement) => {
         if (host.parentElement !== slot) {
           slot.append(host);
         }
+        for (const [part, top] of scrolled.current) {
+          if (host.contains(part)) {
+            part.scrollTop = top;
+          }
+        }
+        scrolled.current = [];
         // Focus in the panel as it moved stays in it.
         const back = held.current;
         held.current = null;
@@ -283,10 +311,14 @@ const useSeat = (host: HTMLElement) => {
           back.focus({ preventScroll: true });
         }
         setSeated(true);
+        // Read as the seat goes, before the panel leaves the page with it.
         return () => {
           const active = document.activeElement;
           held.current =
             active !== null && host.contains(active) ? active : null;
+          scrolled.current = [...host.querySelectorAll("*")]
+            .filter((part) => part.scrollTop > 0)
+            .map((part) => [part, part.scrollTop]);
           setSeated(false);
         };
       }}
@@ -296,95 +328,162 @@ const useSeat = (host: HTMLElement) => {
   return { seat, seated };
 };
 
-/** The panel in the card in the page's place, with a close at its top end, as a sheet's. */
+/** What a keyboard reaches in the panel, but for what is disabled, hidden or out of reach. */
+const REACHED =
+  "button:not(:disabled), [href], input:not(:disabled):not([type=hidden]), select:not(:disabled), textarea:not(:disabled), [tabindex]:not([tabindex='-1'])";
+
+/** The first part of `within` a keyboard reaches, if any. */
+const firstReached = (within: Element): HTMLElement | undefined =>
+  [...within.querySelectorAll<HTMLElement>(REACHED)].find(
+    (part) => part.closest("[hidden], [aria-hidden=true], [inert]") === null
+  );
+
+/** Whether focus is on nothing: the page's body, or a part gone from it. */
+const focusLost = (): boolean => {
+  const active = document.activeElement;
+  return active === null || active === document.body || !active.isConnected;
+};
+
+/** Whether focus is on nothing, or on the page's `column` the panel now hides. */
+const focusLeft = (column: HTMLElement | null): boolean => {
+  const active = document.activeElement;
+  return focusLost() || (active !== null && column?.contains(active) === true);
+};
+
+/**
+ * The panel in the card in the page's place: its close first, as beside
+ * the page, drawn at the top end, on the chat's button's line or before it
+ * (`chatToggle`); Escape from inside it closes it, unless what had it
+ * answered it. `cardRef` holds the element, which takes focus itself when
+ * nothing in it can.
+ */
 const InCard = ({
-  label,
+  cardRef,
+  chatToggle,
   onClose,
   children,
 }: {
-  label: string;
+  cardRef: RefObject<HTMLDivElement | null>;
+  chatToggle: boolean;
   onClose: () => void;
   children: ReactNode;
 }) => {
   const { close } = useI18n().sheet;
+  const keyed = (event: KeyboardEvent) => {
+    if (event.key === "Escape" && !event.defaultPrevented) {
+      event.preventDefault();
+      onClose();
+    }
+  };
   return (
-    <section
-      aria-label={label}
+    <div
       data-slot="app-shell-page-in-card"
+      ref={(element) => {
+        cardRef.current = element;
+        if (element === null) {
+          return holdNothing;
+        }
+        // Heard on the element itself: the panel is drawn in it through a
+        // portal from the page, so React passes its keys on to the page,
+        // not here. What a dialog of the panel's draws elsewhere never
+        // reaches it.
+        element.addEventListener("keydown", keyed);
+        return () => {
+          element.removeEventListener("keydown", keyed);
+          cardRef.current = null;
+        };
+      }}
+      tabIndex={-1}
       {...stylex.props(styles.inCard)}
     >
+      <Button
+        aria-label={close}
+        onClick={onClose}
+        size="icon-xs"
+        style={[styles.inCardClose, chatToggle && styles.inCardCloseBesideChat]}
+        variant="ghost"
+      >
+        <Icon icon={XIcon} />
+      </Button>
       {children}
-      <span {...stylex.props(styles.inCardClose)}>
-        <Button
-          aria-label={close}
-          onClick={onClose}
-          size="icon-xs"
-          variant="ghost"
-        >
-          <Icon icon={XIcon} />
-        </Button>
-      </span>
-    </section>
+    </div>
   );
 };
 
+/** What the frame last saw of where the panel stood. */
+interface Stood {
+  page: string | undefined;
+  shown: boolean;
+  inCard: boolean;
+}
+
 /**
- * Focus as the panel takes the card in the page's place, as a sheet's: into
- * the panel as it comes, unless it is there already; back, as it goes,
- * where the page says (`finalFocus`), else to what last had it on the page
- * before: not a menu's item, gone with its menu as the panel came (the
- * menu's button has it back).
+ * Focus as the panel takes the card in the page's place, as a sheet's.
+ * Into it (`card`) only as it opens there, never as an open panel moves
+ * between seats, unless focus was on the page it hides. Back as it closes
+ * there, on the same page: where the page says (`finalFocus`), else to
+ * what last had focus in the page's column (`column`) before, its
+ * opener. And kept in the panel as it leaves the card open, from its
+ * close.
  */
-const useInCardFocus = (
-  inCard: boolean,
-  host: HTMLElement,
-  claim: Claim | undefined
-) => {
+const useInCardFocus = ({
+  stood,
+  column,
+  card,
+  host,
+  claim,
+}: {
+  stood: Stood;
+  column: RefObject<HTMLDivElement | null>;
+  card: RefObject<HTMLDivElement | null>;
+  host: HTMLElement;
+  claim: Claim | undefined;
+}) => {
   const latest = useRef(claim);
-  const opener = useRef<Element | null>(null);
+  const opener = useRef<HTMLElement | null>(null);
+  const was = useRef(stood);
   useEffect(() => {
     latest.current = claim;
   }, [claim]);
   useEffect(() => {
-    const heard = (event: FocusEvent) => {
-      const { target } = event;
-      if (
-        target instanceof Element &&
-        !host.contains(target) &&
-        target.closest("[role=menu]") === null
-      ) {
-        opener.current = target;
-      }
-    };
-    document.addEventListener("focusin", heard);
-    return () => {
-      document.removeEventListener("focusin", heard);
-    };
-  }, [host]);
-  useEffect(() => {
-    if (!inCard) {
+    const at = column.current;
+    if (at === null) {
       return holdNothing;
     }
-    const before = opener.current;
-    const active = document.activeElement;
-    if (active === null || !host.contains(active)) {
-      host
-        .querySelector<HTMLElement>(
-          "button, [href], input, select, textarea, [tabindex]:not([tabindex='-1'])"
-        )
-        ?.focus({ preventScroll: true });
-    }
-    return () => {
-      const now = document.activeElement;
-      if (now !== null && now !== document.body && now.isConnected) {
-        return;
-      }
-      const back = latest.current?.finalFocus() ?? before;
-      if (back instanceof HTMLElement && back.isConnected) {
-        back.focus({ preventScroll: true });
+    const heard = (event: FocusEvent) => {
+      if (event.target instanceof HTMLElement) {
+        opener.current = event.target;
       }
     };
-  }, [inCard, host]);
+    at.addEventListener("focusin", heard);
+    return () => {
+      at.removeEventListener("focusin", heard);
+    };
+  }, [column]);
+  const { page, shown, inCard } = stood;
+  useEffect(() => {
+    const before = was.current;
+    was.current = { page, shown, inCard };
+    if (opener.current?.isConnected === false) {
+      opener.current = null;
+    }
+    const wasShown = before.page === page && before.shown;
+    const into = card.current;
+    if (inCard && into !== null) {
+      if (!wasShown || (!before.inCard && focusLeft(column.current))) {
+        (firstReached(into) ?? into).focus({ preventScroll: true });
+      }
+    } else if (wasShown && before.inCard && focusLost()) {
+      // Closed in the card: back to its opener. Moved out of it open: on
+      // into the panel where it stands now.
+      const back = shown
+        ? firstReached(host)
+        : (latest.current?.finalFocus() ?? opener.current);
+      if (back?.isConnected === true) {
+        back.focus({ preventScroll: true });
+      }
+    }
+  }, [page, shown, inCard, card, column, host]);
 };
 
 /**
@@ -395,44 +494,56 @@ const useInCardFocus = (
  */
 export const PageWithPanel = ({
   chatButtonRoom = false,
+  chatToggle = false,
   children,
 }: {
   /** Whether the page's bar keeps room at its end for the chat's button. */
   chatButtonRoom?: boolean;
+  /** Whether the frame lays the chat's button at the card's end. */
+  chatToggle?: boolean;
   children: ReactNode;
 }) => {
   const body = useRef<HTMLDivElement>(null);
+  const column = useRef<HTMLDivElement>(null);
+  const card = useRef<HTMLDivElement>(null);
   const width = useWidth(body);
-  // Where the panel is drawn: one element for as long as the frame is, moved
-  // into whichever seat is drawn, beside the page, in the card or in the
-  // sheet, so the
-  // panel is never drawn anew as the card narrows or widens: what was
-  // picked, typed or under way in it stays.
+  // Where the panel is drawn: one element for as long as the frame is,
+  // moved into whichever seat is drawn, beside the page, in the card or in
+  // the sheet, so the panel is never drawn anew as the card or the window
+  // narrows or widens: what was picked, typed or under way in it stays.
   // oxlint-disable-next-line react/hook-use-state -- made once, never set
   const [host] = useState(createHost);
   const { seat, seated } = useSeat(host);
   const [claim, setClaim] = useState<Claim>();
   // What the person last chose, kept from page to page.
   const [own, setOwn] = useState<boolean>();
-  const { narrow, small, open, sheetOpen, ask } = usePlace(claim, width, own);
+  const { narrow, small, open, narrowOpen, ask } = usePlace(claim, width, own);
   const setOpen = (next: boolean) => {
     // The person's choice for the pages that leave it to the frame: not
     // a page's own, such as a source closed.
     if (claim?.open === undefined) {
       setOwn(next);
     }
-    // Where the card is narrow, the person's choice is the sheet.
+    // Where the card is narrow, the person's choice is the card's or the
+    // sheet's.
     if (narrow) {
       ask(next);
     }
     claim?.change(next);
   };
+  const shown = narrow ? narrowOpen : open;
   // Drawn while a seat holds it or is about to: as it moves, the page's
   // panel stays drawn in it.
-  const drawn = seated || (narrow ? sheetOpen : open);
-  // In the card in the page's place: shown as the sheet would be.
-  const inCard = narrow && !small && sheetOpen;
-  useInCardFocus(inCard, host, claim);
+  const drawn = seated || shown;
+  // In the card in the page's place where only the card is narrow.
+  const inCard = narrow && !small && narrowOpen;
+  useInCardFocus({
+    stood: { page: claim?.page, shown, inCard },
+    column,
+    card,
+    host,
+    claim,
+  });
   return (
     <SeatContext
       // oxlint-disable-next-line react/jsx-no-constructed-context-values -- compiled
@@ -440,13 +551,15 @@ export const PageWithPanel = ({
         host: drawn ? host : null,
         // In the card as in a sheet: the frame's close closes it.
         placement: narrow ? "sheet" : "beside",
-        shown: narrow ? sheetOpen : open,
+        shown,
         show: setOpen,
         claim: setClaim,
       }}
     >
       <div ref={body} {...stylex.props(styles.body)}>
         <div
+          inert={inCard}
+          ref={column}
           {...stylex.props(
             styles.page,
             chatButtonRoom && styles.chatButtonRoom,
@@ -460,9 +573,10 @@ export const PageWithPanel = ({
             {seat}
           </div>
         ) : null}
-        {inCard && claim !== undefined ? (
+        {inCard ? (
           <InCard
-            label={claim.label}
+            cardRef={card}
+            chatToggle={chatToggle}
             onClose={() => {
               setOpen(false);
             }}
@@ -472,7 +586,7 @@ export const PageWithPanel = ({
         ) : null}
       </div>
       {small && claim !== undefined ? (
-        <Sheet onOpenChange={setOpen} open={sheetOpen}>
+        <Sheet onOpenChange={setOpen} open={narrowOpen}>
           <SheetContent
             aria-label={claim.label}
             finalFocus={() => claim.finalFocus() ?? undefined}
@@ -486,10 +600,10 @@ export const PageWithPanel = ({
 };
 
 /**
- * Whether the page's panel shows, beside the page, in the card or in its sheet, and
- * how the page's own button shows or hides it: one state, the frame's, so
- * the button never says the panel is open while it isn't. For a page that
- * leaves `open` to the frame.
+ * Whether the page's panel shows, beside the page, in the card or in its
+ * sheet, and how the page's own button shows or hides it: one state, the
+ * frame's, so the button never says the panel is open while it isn't. For
+ * a page that leaves `open` to the frame.
  */
 export const usePagePanelShown = (): {
   shown: boolean;
