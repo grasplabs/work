@@ -39,7 +39,11 @@ import { useEffect, useRef, useState } from "react";
 import { useHeldCoreRead } from "../apps/use-core-read.ts";
 import { frameChanged, useFrameRead } from "../frame/frame-read.ts";
 import { PagePanel } from "../frame/page-panel.tsx";
-import { NotLoadedState } from "../frame/page-states.tsx";
+import {
+  ErrorState,
+  LoadingLines,
+  NotLoadedState,
+} from "../frame/page-states.tsx";
 import { PillTabs } from "../frame/pill-tabs.tsx";
 import type { PillTab } from "../frame/pill-tabs.tsx";
 import type { ConflictHomeItem } from "../home/home-items.ts";
@@ -318,21 +322,20 @@ const Shelf = ({
 const checkIdOf = (fact: BrainContestedFact): string =>
   conflictItemId(fact.about.entity, fact.attribute);
 
-/** What a fact is about, as To check names it. */
-const useAboutName = (own: string | null) => {
+/** The question a fact's line asks, about what it is about, whole. */
+const useQuestion = (own: string | null) => {
   const { t } = useLingui();
   return (fact: BrainContestedFact): string => {
-    const { entity } = fact.about;
+    const { entity, unreadable, name } = fact.about;
     if (entity.store === "own" && entity.id === own) {
-      return t({
-        message: "You",
-        context: "the person themselves, as the Brain names them",
-      });
+      return t`Which is right about you?`;
     }
-    if (fact.about.unreadable) {
-      return t`Something you corrected, which you can no longer read`;
+    if (unreadable) {
+      return t`Which is right about something you corrected, which you can no longer read?`;
     }
-    return fact.about.name ?? t`Without a name`;
+    return name === null
+      ? t`Which is right about something without a name?`
+      : t`Which is right about ${name}?`;
   };
 };
 
@@ -344,19 +347,24 @@ const useAboutName = (own: string | null) => {
  */
 const ToCheck = ({
   facts,
+  failed,
+  again,
   own,
   onSettled,
   onOpenEntity,
 }: {
   /** What waits, as the frame read it; undefined until it has. */
   facts: readonly BrainContestedFact[] | undefined;
+  /** Whether that read didn't answer, and how to read it again. */
+  failed: boolean;
+  again: () => void;
   own: string | null;
   /** A side was kept or found settled elsewhere: everything reads again. */
   onSettled: () => void;
   onOpenEntity: (fact: BrainContestedFact) => void;
 }) => {
   const { t } = useLingui();
-  const aboutName = useAboutName(own);
+  const question = useQuestion(own);
   const attributeLabel = useAttributeLabel();
   const [open, setOpen] = useState<string>();
   const [said, setSaid] = useState<string>();
@@ -382,7 +390,16 @@ const ToCheck = ({
       ?.focus();
   });
   if (facts === undefined) {
-    return null;
+    return failed ? (
+      <ErrorState
+        again={again}
+        heading="h2"
+        reason={undefined}
+        title={t`What sources disagree on didn't load`}
+      />
+    ) : (
+      <LoadingLines />
+    );
   }
   const done = (id: string, words: string, kept: boolean) => {
     setSaid(words);
@@ -414,7 +431,7 @@ const ToCheck = ({
         >
           {shown.map((fact) => {
             const id = checkIdOf(fact);
-            const name = aboutName(fact);
+            const asked = question(fact);
             const expanded = open === id;
             const subject: ConflictHomeItem = {
               kind: "conflict",
@@ -437,8 +454,8 @@ const ToCheck = ({
                   type="button"
                   {...stylex.props(styles.line)}
                 >
-                  <span title={name} {...stylex.props(styles.question)}>
-                    {t`Which is right about ${name}?`}
+                  <span title={asked} {...stylex.props(styles.question)}>
+                    {asked}
                   </span>
                   <span {...stylex.props(styles.about)}>
                     {attributeLabel(fact.attribute)}
@@ -538,7 +555,11 @@ export const MemoriesPage = ({
   const own = ownRead?.state === "ready" ? ownRead.data : null;
   // What waits on the person to settle: the frame's read, the one the
   // sidebar counts, so the pill and the sidebar never disagree.
-  const { value: waiting } = useFrameRead(conflictsFor(viewer.role));
+  const {
+    value: waiting,
+    failed: waitingFailed,
+    readAgain: readWaitingAgain,
+  } = useFrameRead(conflictsFor(viewer.role));
   const shelf = useShelf(search, changes);
   const shared = useShared(changes);
   // A kind's pill shows only while some card of the shelf as read is of it
@@ -589,7 +610,9 @@ export const MemoriesPage = ({
   const body =
     chosen === "check" ? (
       <ToCheck
+        again={readWaitingAgain}
         facts={waiting}
+        failed={waitingFailed}
         onOpenEntity={(fact) => {
           onView({ pill: "check", open: fact.about.entity });
         }}

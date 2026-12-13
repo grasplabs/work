@@ -49,7 +49,7 @@ import { plural } from "@lingui/core/macro";
 import { Trans, useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 import { Link, useNavigate } from "@tanstack/react-router";
-import { useEffect, useId, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import type { ReactNode } from "react";
 
 import { ErrorText } from "../error-text.tsx";
@@ -1151,7 +1151,6 @@ export const MemoryDocument = ({
   const { t } = useLingui();
   const kindName = useKindName();
   const onlyYou = useOnlyYou();
-  const attributeLabel = useAttributeLabel();
   const titleOf = useEntityTitle();
   const opened = `${ref.store}:${ref.id}`;
   const memories = usePaged(
@@ -1166,6 +1165,16 @@ export const MemoryDocument = ({
   // The one footnote open, by its memory's key.
   const [openLine, setOpenLine] = useState<string>();
   const [forgotten, setForgotten] = useState<readonly Forgotten[]>([]);
+  // What came of the last side kept here, and whether it takes focus once drawn.
+  const [said, setSaid] = useState<string>();
+  const saidLine = useRef<HTMLOutputElement>(null);
+  const focusSaid = useRef(false);
+  useEffect(() => {
+    if (focusSaid.current) {
+      focusSaid.current = false;
+      saidLine.current?.focus();
+    }
+  });
   const { first, head: entity, items } = memories;
   const complete = useEveryPage(memories);
   const current = items.filter(({ endedAt }) => endedAt === null);
@@ -1212,8 +1221,7 @@ export const MemoryDocument = ({
       />
     );
   };
-  const named = titleOf(entity, you, items.length > 0);
-  const name = named;
+  const name = titleOf(entity, you, items.length > 0);
   const read = entity ?? undefined;
   const kind = read === undefined ? undefined : kindName(read.kind);
   const historyWord = t`History`;
@@ -1222,32 +1230,40 @@ export const MemoryDocument = ({
       ? undefined
       : () => {
           downloadText(
-            memoryFileOf(named),
-            memoryMarkdownOf(named, kind, current, history, {
+            memoryFileOf(name),
+            memoryMarkdownOf(name, kind, current, history, {
               history: historyWord,
             })
           );
         };
+  // A side kept here, or found settled elsewhere: said in a line under
+  // the title, which takes focus, as the read again takes the card and its
+  // button away.
+  const settledHere = (words: string) => {
+    focusSaid.current = true;
+    setSaid(words);
+    onChanged();
+  };
   const sections: PanelPart[] = [
     ...(read === undefined
       ? []
-      : theirs.map((dispute) => {
-          const attribute = attributeLabel(dispute.attribute);
-          return {
-            id: `check:${dispute.attribute}`,
-            label: t`To check: ${attribute}`,
-            bare: true,
-            content: (
-              <ConflictBody
-                busy={false}
-                onChangedElsewhere={onChanged}
-                onOpen={null}
-                onSettled={onChanged}
-                subject={conflictItemOf(ref, read, you, dispute)}
-              />
-            ),
-          };
-        })),
+      : theirs.map((dispute) => ({
+          id: `check:${dispute.attribute}`,
+          label: t({
+            message: "To check",
+            context: "what sources disagree on, waiting to be settled",
+          }),
+          bare: true,
+          content: (
+            <ConflictBody
+              busy={false}
+              onChangedElsewhere={settledHere}
+              onOpen={null}
+              onSettled={settledHere}
+              subject={conflictItemOf(ref, read, you, dispute)}
+            />
+          ),
+        }))),
     ...(current.length === 0
       ? []
       : [
@@ -1326,7 +1342,13 @@ export const MemoryDocument = ({
           </Button>
         )
       }
-      description={undefined}
+      description={
+        said === undefined ? undefined : (
+          <output aria-live="polite" ref={saidLine} tabIndex={-1}>
+            {said}
+          </output>
+        )
+      }
       foot={
         <DocumentFoot
           about={ref}
@@ -1347,9 +1369,9 @@ export const MemoryDocument = ({
       onClose={onClose}
       sections={sections}
       title={
-        named === ""
+        name === ""
           ? t({ message: "Memories", context: "the Brain's memories page" })
-          : named
+          : name
       }
     />
   );

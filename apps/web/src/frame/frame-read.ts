@@ -136,7 +136,12 @@ export const readNow = async <T>(
         answered = true;
       }
     } catch {
-      // Nothing answered: what was shown stays, and the next read asks again.
+      // Nothing answered: what was shown stays, and the next read asks
+      // again; the read stands as failed until one answers.
+      if (mine === one.begun && !one.failed) {
+        one.failed = true;
+        answered = true;
+      }
     } finally {
       if (mine === one.begun) {
         delete one.reading;
@@ -202,14 +207,17 @@ export const frameChanged = (): void => {
  * read changed it ({@link frameChanged}); and on the way to another page
  * once what was read is older than that, or didn't load. Not on every
  * click: a page of its own reads what it shows. `readAgain` forgets what
- * was read and reads it now, as after core was out of reach.
+ * was read and reads it now, as after core was out of reach. `failed`
+ * while its last read didn't load or answer at all.
  */
 export const useFrameRead = <T>(
   frameRead: FrameRead<T>
-): { value: T | undefined; readAgain: () => void } => {
+): { value: T | undefined; failed: boolean; readAgain: () => void } => {
   const router = useRouter();
   const core = useCore();
   const value = useKept(core, frameRead);
+  const one = keptOf(core, frameRead.name);
+  const failed = useSyncExternalStore(one.subscribe, () => one.failed);
   useEffect(() => {
     void readUnlessFresh(core, frameRead);
     const told = (): void => {
@@ -234,8 +242,8 @@ export const useFrameRead = <T>(
   }, [router, core, frameRead]);
   return {
     value,
+    failed,
     readAgain: () => {
-      const one = keptOf(core, frameRead.name);
       hold(one, false);
       tellEach(one.listeners);
       void readNow(core, frameRead);

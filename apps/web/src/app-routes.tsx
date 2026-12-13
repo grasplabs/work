@@ -36,23 +36,6 @@ const core = new CoreConnection({
       ),
 });
 
-// On a dev stack, a tab can ask for demo memories (brain/memories-demo.ts).
-// Vite makes `import.meta.env.DEV` false in every build, so the branch is
-// dropped, and its import with it, before the build follows what it
-// imports: no build has the module. Its calls wait for it here, so none
-// reaches core's Brain before it is loaded.
-if (
-  import.meta.env.DEV &&
-  window.localStorage.getItem("grasp:memories-demo") === "on"
-) {
-  const demo = import("./brain/memories-demo.ts");
-  const real = core.withSession.bind(core);
-  core.withSession = async (run, ...rest) => {
-    const { withDemo } = await demo;
-    return await real(async (session) => await run(withDemo(session)), ...rest);
-  };
-}
-
 // Every route shows a failure the same way, and reports a fault of the
 // page's own to core (route-error.tsx), the root route included: the
 // boundary around the whole app. What isn't there shows the same

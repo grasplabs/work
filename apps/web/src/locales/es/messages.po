@@ -19727,7 +19727,6 @@ msgstr "Algo ha fallado. Vuelve a intentarlo y contacta con el soporte de Grasp 
 msgid "Something wrong or missing? Go back and tell us in your feedback."
 msgstr "¿Algo está mal o falta? Vuelve atrás y cuéntanoslo en tus comentarios."
 
-#: src/brain/memories-page.tsx
 #: src/brain/memory-document.tsx
 #: src/brain/memory-words.tsx
 #: src/home/home-item-text.ts
@@ -23419,6 +23418,10 @@ msgid "This was removed from the Brain, so it can't be added again."
 msgstr "Esto se quitó del Brain, así que no se puede volver a añadir."
 
 #: src/inbox/conflict-detail.tsx
+msgid "This was settled or changed elsewhere."
+msgstr "Esto ya se resolvió o cambió en otro sitio."
+
+#: src/inbox/conflict-detail.tsx
 msgid "This was settled or changed elsewhere. Look at it again in Memories."
 msgstr "Esto ya se resolvió o cambió en otro sitio. Vuelve a mirarlo en Recuerdos."
 
@@ -23586,13 +23589,10 @@ msgid "To"
 msgstr "Para"
 
 #: src/brain/memories-page.tsx
+#: src/brain/memory-document.tsx
 msgctxt "what sources disagree on, waiting to be settled"
 msgid "To check"
 msgstr "Por revisar"
-
-#: src/brain/memory-document.tsx
-msgid "To check: {attribute}"
-msgstr "Por revisar: {attribute}"
 
 #: src/onboarding/team-step.tsx
 msgid "To do that well, we don’t want to guess from the sidelines what could be better. You know best how the work really goes, and where it chafes."
@@ -25361,6 +25361,10 @@ msgstr "¿Qué miramos hoy?"
 msgid "What sources disagree on"
 msgstr "En qué no coinciden las fuentes"
 
+#: src/brain/memories-page.tsx
+msgid "What sources disagree on didn't load"
+msgstr "No se cargó en qué no coinciden las fuentes"
+
 #: src/workflows/step-inspector.tsx
 #: src/workflows/workflow-triggers.tsx
 msgid "What starts it"
@@ -25803,6 +25807,18 @@ msgstr "¿Qué facturas están vencidas y por cuánto en total?"
 msgid "Which is right about {name}?"
 msgstr "¿Qué es correcto sobre {name}?"
 
+#: src/brain/memories-page.tsx
+msgid "Which is right about something without a name?"
+msgstr "¿Qué es correcto sobre algo sin nombre?"
+
+#: src/brain/memories-page.tsx
+msgid "Which is right about something you corrected, which you can no longer read?"
+msgstr "¿Qué es correcto sobre algo que corregiste y que ya no puedes leer?"
+
+#: src/brain/memories-page.tsx
+msgid "Which is right about you?"
+msgstr "¿Qué es correcto sobre ti?"
+
 #: src/brain/interview-links.tsx
 msgid "Which links to show"
 msgstr "Qué enlaces mostrar"
@@ -26083,7 +26099,6 @@ msgstr "Retiró paquetes que ya nada usa"
 msgid "Within the hour of the step before"
 msgstr "Dentro de la hora siguiente al paso anterior"
 
-#: src/brain/memories-page.tsx
 #: src/brain/memory-document.tsx
 #: src/brain/memory-words.tsx
 #: src/home/home-item-text.ts
@@ -26422,7 +26437,6 @@ msgctxt "the person interviewed"
 msgid "You"
 msgstr "Tú"
 
-#: src/brain/memories-page.tsx
 #: src/brain/memory-document.tsx
 #: src/brain/memory-words.tsx
 #: src/home/home-item-text.ts

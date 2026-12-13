@@ -19727,7 +19727,6 @@ msgstr "Er ging iets mis. Probeer het opnieuw, en neem contact op met Grasp-supp
 msgid "Something wrong or missing? Go back and tell us in your feedback."
 msgstr "Klopt er iets niet of mist er iets? Ga terug en laat het weten in je feedback."
 
-#: src/brain/memories-page.tsx
 #: src/brain/memory-document.tsx
 #: src/brain/memory-words.tsx
 #: src/home/home-item-text.ts
@@ -23419,6 +23418,10 @@ msgid "This was removed from the Brain, so it can't be added again."
 msgstr "Dit is uit het Brain verwijderd, dus het kan niet opnieuw worden toegevoegd."
 
 #: src/inbox/conflict-detail.tsx
+msgid "This was settled or changed elsewhere."
+msgstr "Dit is elders al beslist of gewijzigd."
+
+#: src/inbox/conflict-detail.tsx
 msgid "This was settled or changed elsewhere. Look at it again in Memories."
 msgstr "Dit is elders al beslist of gewijzigd. Bekijk het opnieuw bij Herinneringen."
 
@@ -23586,13 +23589,10 @@ msgid "To"
 msgstr "Aan"
 
 #: src/brain/memories-page.tsx
+#: src/brain/memory-document.tsx
 msgctxt "what sources disagree on, waiting to be settled"
 msgid "To check"
 msgstr "Te controleren"
-
-#: src/brain/memory-document.tsx
-msgid "To check: {attribute}"
-msgstr "Te controleren: {attribute}"
 
 #: src/onboarding/team-step.tsx
 msgid "To do that well, we don’t want to guess from the sidelines what could be better. You know best how the work really goes, and where it chafes."
@@ -25361,6 +25361,10 @@ msgstr "Waar kijken we vandaag naar?"
 msgid "What sources disagree on"
 msgstr "Waarover bronnen het oneens zijn"
 
+#: src/brain/memories-page.tsx
+msgid "What sources disagree on didn't load"
+msgstr "Waarover bronnen het oneens zijn, is niet geladen"
+
 #: src/workflows/step-inspector.tsx
 #: src/workflows/workflow-triggers.tsx
 msgid "What starts it"
@@ -25803,6 +25807,18 @@ msgstr "Welke facturen zijn te laat, en voor hoeveel in totaal?"
 msgid "Which is right about {name}?"
 msgstr "Wat klopt er over {name}?"
 
+#: src/brain/memories-page.tsx
+msgid "Which is right about something without a name?"
+msgstr "Wat klopt er over iets zonder naam?"
+
+#: src/brain/memories-page.tsx
+msgid "Which is right about something you corrected, which you can no longer read?"
+msgstr "Wat klopt er over iets dat je hebt gecorrigeerd en niet meer kunt lezen?"
+
+#: src/brain/memories-page.tsx
+msgid "Which is right about you?"
+msgstr "Wat klopt er over jou?"
+
 #: src/brain/interview-links.tsx
 msgid "Which links to show"
 msgstr "Welke links te tonen"
@@ -26083,7 +26099,6 @@ msgstr "Pakketten ingetrokken die niets meer gebruikt"
 msgid "Within the hour of the step before"
 msgstr "Binnen het uur na de stap ervoor"
 
-#: src/brain/memories-page.tsx
 #: src/brain/memory-document.tsx
 #: src/brain/memory-words.tsx
 #: src/home/home-item-text.ts
@@ -26422,7 +26437,6 @@ msgctxt "the person interviewed"
 msgid "You"
 msgstr "Jij"
 
-#: src/brain/memories-page.tsx
 #: src/brain/memory-document.tsx
 #: src/brain/memory-words.tsx
 #: src/home/home-item-text.ts

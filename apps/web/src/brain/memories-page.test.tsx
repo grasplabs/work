@@ -16,6 +16,7 @@ import {
   cardOf,
   closePage,
   field,
+  goBack,
   link,
   lineOf,
   memoryOf,
@@ -284,6 +285,25 @@ const refused = async (): Promise<never> => {
 /** The line of facts under the open memory's name. */
 const headLine = () => panelTitle()?.nextElementSibling?.textContent;
 
+/** A fact of the person's own store about `about`, two sides of it. */
+const ownFact = (about: BrainEntityListed, id: string) => ({
+  about,
+  attribute: "status" as const,
+  sides: [
+    memoryOf(`${id}-1`, "", "One", {
+      store: "own",
+      about: about.entity.id,
+      contested: true,
+    }),
+    memoryOf(`${id}-2`, "", "Two", {
+      store: "own",
+      about: about.entity.id,
+      contested: true,
+    }),
+  ],
+  more: false,
+});
+
 /** To check's lines, as they read. */
 const checkLines = (): string[] =>
   [...document.querySelectorAll("[data-check]")].map(
@@ -414,6 +434,8 @@ describe(MemoriesPage, () => {
       quiet,
       // Kept, and the memory read again.
       after: calls.slice(before),
+      // Said under the panel's title, which takes focus from the card.
+      focus: document.activeElement?.textContent,
     }).toStrictEqual({
       member: { meta: "Customer4 memories1 disagreement", keep: 0 },
       admin: { meta: "Customer4 memories1 disagreement", keep: 2 },
@@ -425,7 +447,191 @@ describe(MemoriesPage, () => {
         "shelf",
         "memories e-acme next",
       ],
+      focus: "Kept: Acme is Churned",
     });
+  });
+
+  it("says when a side was settled or changed elsewhere, in the open memory and under To check, and keeps nothing", async () => {
+    const { api, calls } = faked();
+    const elsewhere = {
+      ...api,
+      contested: async () =>
+        await Promise.resolve({
+          facts: [
+            {
+              about: acme,
+              attribute: "status" as const,
+              sides: sides(),
+              more: false,
+            },
+          ],
+          next: null,
+        }),
+      confirm: async ({ memory }: { store: string; memory: string }) => {
+        calls.push(`confirm ${memory}`);
+        return await Promise.resolve("nothing" as const);
+      },
+    };
+    await showPage(elsewhere, {
+      at: "/brain/memories?store=shared&entity=e-acme",
+      decides: true,
+    });
+    await press(buttons("Keep this one")[0]);
+    const panel = document.activeElement?.textContent;
+    closePage();
+    await showPage(elsewhere, {
+      at: "/brain/memories?view=check",
+      decides: true,
+    });
+    await press(checkLine("Acme"));
+    await press(buttons("Keep this one")[0]);
+
+    expect({
+      panel,
+      check: {
+        said: pageText().includes("This was settled or changed elsewhere."),
+        toMemories: pageText().includes("Look at it again in Memories"),
+        lines: checkLines(),
+      },
+      kept: calls.filter((call) => call.startsWith("confirm")),
+    }).toStrictEqual({
+      panel: "This was settled or changed elsewhere.",
+      check: {
+        said: true,
+        toMemories: false,
+        lines: ["Which is right about Acme?Status"],
+      },
+      kept: ["confirm m-renewing", "confirm m-renewing"],
+    });
+  });
+
+  it("says when what waits to be checked didn't load, and reads it again on Try again", async () => {
+    const { api } = faked();
+    let failing = true;
+    await showPage(
+      {
+        ...api,
+        contested: async () => {
+          await Promise.resolve();
+          if (failing) {
+            throw new Error("Not now");
+          }
+          return {
+            facts: [
+              {
+                about: acme,
+                attribute: "status" as const,
+                sides: sides(),
+                more: false,
+              },
+            ],
+            next: null,
+          };
+        },
+      },
+      { at: "/brain/memories?view=check", decides: true }
+    );
+    const failed = {
+      said: pageText().includes("What sources disagree on didn't load"),
+      lines: checkLines(),
+    };
+    failing = false;
+    await press(buttons("Try again")[0]);
+
+    expect({ failed, lines: checkLines() }).toStrictEqual({
+      failed: { said: true, lines: [] },
+      lines: ["Which is right about Acme?Status"],
+    });
+  });
+
+  it("asks about the person themselves, and one they can no longer read, in sentences of their own", async () => {
+    const { api } = faked();
+    await showPage(
+      {
+        ...api,
+        contested: async () =>
+          await Promise.resolve({
+            facts: [ownFact(me, "m-me"), ownFact(lost, "m-lost")],
+            next: null,
+          }),
+      },
+      { at: "/brain/memories?view=check" }
+    );
+
+    expect(checkLines()).toStrictEqual([
+      "Which is right about you?Status",
+      "Which is right about something you corrected, which you can no longer read?Status",
+    ]);
+  });
+
+  it("keeps the pill and the open memory in the address: read again on reload, closed and opened again with Back", async () => {
+    const { api } = faked();
+    await showPage(
+      {
+        ...api,
+        contested: async () =>
+          await Promise.resolve({
+            facts: [
+              {
+                about: acme,
+                attribute: "status" as const,
+                sides: sides(),
+                more: false,
+              },
+            ],
+            next: null,
+          }),
+      },
+      {
+        at: "/brain/memories?view=check&store=shared&entity=e-acme",
+        decides: true,
+      }
+    );
+    const reloaded = {
+      pill: document.querySelector('[role="tab"][aria-selected="true"]')
+        ?.textContent,
+      open: panelTitle()?.textContent,
+    };
+    await press(
+      document.querySelector<HTMLButtonElement>('button[aria-label="Close"]') ??
+        undefined
+    );
+    const closed = {
+      pill: document.querySelector('[role="tab"][aria-selected="true"]')
+        ?.textContent,
+      open: panelTitle()?.textContent,
+    };
+    await goBack();
+
+    expect({
+      reloaded,
+      closed,
+      back: panelTitle()?.textContent,
+    }).toStrictEqual({
+      reloaded: { pill: "To check1", open: "Acme" },
+      closed: { pill: "To check1", open: undefined },
+      back: "Acme",
+    });
+  });
+
+  it("opens an entity the address names that isn't there as nothing to read", async () => {
+    const { api } = faked();
+    await showPage(
+      {
+        ...api,
+        memories: async () =>
+          await Promise.resolve({ entity: null, memories: [], next: null }),
+      },
+      { at: "/brain/memories?store=shared&entity=e-gone" }
+    );
+
+    expect({
+      title: panelTitle()?.textContent,
+      said: pageText().includes(
+        "You can't read anything the Brain remembers about this."
+      ),
+      keep: buttons("Keep this one").length,
+    }).toStrictEqual({ title: "Nothing you can read", said: true, keep: 0 });
   });
 
   it("lists what waits to be checked under To check, one line each, with its count, and settles them one after another in place", async () => {

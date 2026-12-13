@@ -160,7 +160,9 @@ describe("the Memories page's actions", () => {
         ...acmeRead(() => sides()),
         correct: async () => await reply.promise,
       },
-      atAcme
+      // Beside the page, as at 1440px: Escape there is the box's alone,
+      // where in a sheet it would close the sheet.
+      { ...atAcme, card: 1188 }
     );
     await correcting("Acme is Renewing");
     await sendIn("What is right", "Paused");

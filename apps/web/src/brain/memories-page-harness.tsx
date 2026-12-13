@@ -37,6 +37,8 @@ import {
 // import it.
 
 let root: Root | undefined;
+// The page's router, for going back through its addresses.
+let shown: { history: { back: () => void } } | undefined;
 
 /** An entity of the shared store, named `name`. */
 export const sharedEntity = (
@@ -126,11 +128,14 @@ export const showPage = async (
     at = "/brain/memories",
     teams = [],
     decides = false,
+    card,
   }: {
     at?: string;
     teams?: { id: string; name: string }[];
     /** Whether the person settles what the company's sources disagree on. */
     decides?: boolean;
+    /** The frame's card's width, for a test of what is laid out by it. */
+    card?: number;
   } = {}
 ): Promise<void> => {
   const brainMemories = {
@@ -177,10 +182,12 @@ export const showPage = async (
     history: createMemoryHistory({ initialEntries: [at] }),
     context: { core },
   });
-  // A window of 1440px, the card beside the sidebar: the panel sits beside the page.
-  vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockReturnValue(
-    DOMRect.fromRect({ width: 1188, height: 800 })
-  );
+  if (card !== undefined) {
+    vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockReturnValue(
+      DOMRect.fromRect({ width: card, height: 800 })
+    );
+  }
+  shown = router;
   const host = document.createElement("div");
   document.body.append(host);
   await act(async () => {
@@ -201,12 +208,21 @@ export const showPage = async (
   await settle();
 };
 
+/** Goes back to the address before, as the browser's Back does. */
+export const goBack = async (): Promise<void> => {
+  act(() => {
+    shown?.history.back();
+  });
+  await settle();
+};
+
 /** Takes the page down, as each test's end does. */
 export const closePage = (): void => {
   act(() => {
     root?.unmount();
   });
   root = undefined;
+  shown = undefined;
   document.body.replaceChildren();
   vi.restoreAllMocks();
 };

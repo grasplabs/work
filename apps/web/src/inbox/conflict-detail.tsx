@@ -56,12 +56,12 @@ const styles = stylex.create({
     containerType: "inline-size",
   },
   // The sides one under another, side by side where the body has room for
-  // two at a reading measure each.
+  // two at a reading measure each: as many to a row as keep that measure.
   sides: {
     display: "grid",
     gridTemplateColumns: {
       default: "minmax(0, 1fr)",
-      [SIDE_BY_SIDE]: "repeat(auto-fit, minmax(0, 1fr))",
+      [SIDE_BY_SIDE]: "repeat(auto-fit, minmax(18rem, 1fr))",
     },
     gap: space["3"],
     margin: 0,
@@ -219,7 +219,11 @@ export const ConflictBody = ({
     if (kept.state === "done") {
       onSettled(t`Kept: ${statement}`);
     } else if (kept.state === "nothing") {
-      const elsewhere = t`This was settled or changed elsewhere. Look at it again in Memories.`;
+      // On the Memories page itself, nothing to look at elsewhere.
+      const elsewhere =
+        onOpen === undefined
+          ? t`This was settled or changed elsewhere. Look at it again in Memories.`
+          : t`This was settled or changed elsewhere.`;
       setFailure(elsewhere);
       onChangedElsewhere(elsewhere);
     } else {
