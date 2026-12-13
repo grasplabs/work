@@ -133,10 +133,8 @@ export interface AgentFigureProps {
    */
   state?: FigureState;
   /**
-   * It turns its attention to the pointer, a touch, or the control the keyboard focuses: the main
-   * agent's eye looks there on a spring, and the light leans after it. For the one figure a screen
-   * is about. Off, nothing on the figure answers the pointer.
-   * @default true for the main agent's look (`stephensLook`), false for every other
+   * Turn toward the pointer, a touch, or the control the keyboard focuses.
+   * @default true for a look with an eye, false otherwise
    */
   follow?: boolean;
   /**

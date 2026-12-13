@@ -11,10 +11,9 @@ import type { FigureShape, OrbMotion } from "./body.ts";
 // which core already holds for it (any `^[a-z][a-z0-9-]{0,39}$`), as
 // `figure-<shape>-<palette>`, so a look needs nothing new from core. A new
 // agent's look is drawn from its name while it is being made (it has no id
-// yet), then kept. Stephen, the company's first agent, is always his own
-// look, with his eye (Ruben's decision 7: fixed). On a card the orb has
-// no eye, like every other agent's. A new agent's
-// palette is never his evergreen, nor moon's greys, which read as asleep.
+// yet), then kept. Stephen, the company's first agent, always has an
+// eyeless evergreen orb. A new agent's palette is never his evergreen,
+// nor moon's greys, which read as asleep.
 // On its card every agent is an alive orb in its palette, its surface
 // moving in a way of its own (`motionOf`): Stephen's silk, any other one
 // of the rest, picked from its id.
@@ -38,7 +37,7 @@ export type AgentFigurePalette = (typeof agentFigurePalettes)[number];
 export interface AgentFigureLook {
   shape: FigureShape;
   palette: AgentFigurePalette;
-  /** Stephen's eye, omitted when drawing a card. */
+  /** Whether the orb has an eye. */
   eye?: boolean;
 }
 
@@ -148,11 +147,10 @@ export const restingColours = (
     mix(colour, 35, palettes.moon[step] ?? paper)
   );
 
-/** Stephen's own look, the main agent's: an orb in evergreen, looking out with one eye. */
+/** Stephen's evergreen orb, shared by his card and section icon. */
 export const stephensLook: AgentFigureLook = {
   shape: "orb",
   palette: "evergreen",
-  eye: true,
 };
 
 /** The palettes a new agent is given from its name: neither Stephen's evergreen nor moon's resting greys. */

@@ -618,6 +618,14 @@ describe("the company's agents, on pages of their own", () => {
       );
       // With no tab in the address and none of their own, the company's:
       // Milan too, though he answers nobody yet.
+      const orb = document.querySelector<HTMLElement>(
+        "a[href='/agents/organization'] [data-slot='agent-figure']"
+      );
+      expect({
+        shape: orb?.dataset.shape,
+        palette: orb?.dataset.palette,
+        eye: orb?.dataset.eye !== undefined,
+      }).toStrictEqual({ shape: "orb", palette: "evergreen", eye: false });
       const organization = {
         tabs: tabs(),
         cards: cards(),
