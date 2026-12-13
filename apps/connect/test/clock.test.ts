@@ -51,9 +51,9 @@ describe("connect's clock", () => {
   });
 
   it("runs every task on its own alarm, once a minute however often the alarm comes", async () => {
-    // A second into a minute past every due time the clock has recorded
-    // (a try before this one, retried, left some): the alarms below run in
-    // a minute of this test's own, wherever the real clock is in its own.
+    // A second into a minute past every due time the clock has recorded,
+    // if anything left one: the alarms below run in a minute of this
+    // test's own, wherever the real clock is in its own.
     const recorded = await clock(env).tasks();
     vi.useFakeTimers({ toFake: ["Date"] });
     vi.setSystemTime(
