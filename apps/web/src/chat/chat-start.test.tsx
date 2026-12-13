@@ -1,19 +1,15 @@
 // @vitest-environment happy-dom
 
 import { agentErrors } from "@grasp-os/shared/agent";
-import type { AppOverview, Blueprint } from "@grasp-os/shared/apps";
+import type { AppOverview } from "@grasp-os/shared/apps";
 import { defaultLook } from "@grasp-os/shared/backdrop";
 import type { BackdropLook } from "@grasp-os/shared/backdrop";
 import type {
   ChatFile,
   ChatListUpdate,
-  ChatMake,
-  ChatPlanKind,
   ChatQuestion,
 } from "@grasp-os/shared/chat";
-import { blueprintIdSchema } from "@grasp-os/shared/ids";
 import type { ModelEfforts } from "@grasp-os/shared/models";
-import type { Opportunity } from "@grasp-os/shared/opportunities";
 import type { Identity } from "@grasp-os/shared/rpc";
 import { SidebarProvider } from "@grasp-os/ui/components/sidebar";
 import { i18n } from "@lingui/core";
@@ -40,33 +36,24 @@ import {
 
 import type { Repeat } from "../core-connection.ts";
 import { CoreTimeoutError, timeoutMs } from "../core.ts";
-import type { Loaded } from "../load-from-core.tsx";
-import { examplesFor } from "../make/examples.ts";
 import { liveBuild, loadAnewOnNavigation, runsEntry } from "../newer-build.ts";
+import { Route as startRoute } from "../routes/_shell.index.tsx";
 import { droppedUnder, withSessionOn } from "../test-core.ts";
 import { activeChat, forgetActiveChats } from "./active-chat.ts";
 import { preloadThread } from "./chat-body.tsx";
 import { ChatPage } from "./chat-page.tsx";
-import { ChatStart } from "./chat-start.tsx";
-import type { MakeIdeas } from "./chat-start.tsx";
 import { startOf } from "./chat-starts.ts";
+import { draftFor } from "./drafts.ts";
 import { GlobalChatProvider } from "./global-chat.tsx";
 import { typeInPrompt } from "./test-typing.ts";
 
-// Chat's own page from Make something: ideas to start from in place of the
-// questions (an App's blueprints, a workflow's starting sentences), each
-// only filling the box, nothing made; from an opportunity an admin drafts,
-// the box starts with its brief, nothing asked until it is sent; the
-// first question makes the chat with what to make, which the chat keeps;
-// behind it all, the background the person chose in Appearance. Core is
-// faked at its session.
-
+// Chat's start and the conversation a question opens, against core's session.
 Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
 
 // The thread's code, which the chat's page a question opens draws, as the app
 // loads it ahead: fetched while this file loads, before any hook or test runs,
 // so none of the time one is given goes to it, however busy the machine is.
-await preloadThread();
+await Promise.all([preloadThread(), startRoute.options.component?.preload?.()]);
 
 let root: Root | undefined;
 
@@ -80,17 +67,6 @@ const identity: Identity = {
   expiresAt: "2026-11-01T09:00:00.000Z",
 };
 
-const blueprint: Blueprint = {
-  id: blueprintIdSchema.parse("blueprint-1"),
-  name: "Service desk",
-  description: "Every client question, until it's solved.",
-  app: null,
-  version: null,
-  markedBy: null,
-  markedAt: "2026-10-01T08:00:00.000Z",
-  permissions: [],
-};
-
 const settled = async (): Promise<void> => {
   await act(async () => {
     const { promise, resolve } = Promise.withResolvers<boolean>();
@@ -101,73 +77,48 @@ const settled = async (): Promise<void> => {
   });
 };
 
-/** A team's routine as an admin reads it on Opportunities. */
-const opportunity: Opportunity = {
-  routine: "work-1",
-  evidence: "drawing-1",
-  name: "handling client requests",
-  local: "klantverzoeken afhandelen",
-  team: "team-1",
-  steps: ["Read the request", "Look it up in Exact", "Send the quote"],
-  casesPerWeek: 50,
-  hoursPerWeek: 20.8,
-  basis: "described",
-  seen: null,
-  differs: null,
-  form: "workflow",
-  covers: null,
-  setup: ["Exact"],
-  personApproves: [3],
-  dismissed: false,
-};
-
-/**
- * Chat's page, from Make something `make` with `ideas`, against a fake
- * core, and the opportunity `from` whose brief the box starts with.
- */
-const shown = async (
-  make?: ChatMake & { kind: ChatPlanKind },
-  ideas?: MakeIdeas,
-  {
-    from,
-    archived = 1,
-    overview = async () => await Promise.resolve([]),
-    listed,
-    models = Promise.resolve(["openai/gpt-5"]),
-    modelsAgain = models,
-    efforts = {},
-    sends = [],
-    creates = [],
-    taking = Promise.resolve(true),
-    otherBuildLive = false,
-    look = defaultLook,
-  }: {
-    from?: Opportunity;
-    archived?: number;
-    overview?: () => Promise<AppOverview[]>;
-    listed?: Promise<boolean>;
-    /** What core says the models are, once it does. */
-    models?: Promise<string[]>;
-    /** What it says when the page asks again (Try again). */
-    modelsAgain?: Promise<string[]>;
-    /** The efforts each model that thinks takes, as core offers them. */
-    efforts?: Record<string, ModelEfforts>;
-    /** How each send goes, in turn, before they all go through: a failure throws. */
-    sends?: (Error | undefined)[];
-    /** How each making of a chat goes, in turn, before they all go through. */
-    creates?: (Error | undefined)[];
-    /** When core takes a question sent: at once by default. */
-    taking?: Promise<boolean>;
-    /**
-     * Whether core said another build of Grasp than the page's is live,
-     * which the page's next navigation loads anew for (newer-build.ts).
-     */
-    otherBuildLive?: boolean;
-    /** The look the person's account holds. */
-    look?: BackdropLook;
-  } = {}
-) => {
+const shown = async ({
+  initial = "/",
+  personal = false,
+  archived = 1,
+  overview = async () => await Promise.resolve([]),
+  listed,
+  models = Promise.resolve(["openai/gpt-5"]),
+  modelsAgain = models,
+  efforts = {},
+  sends = [],
+  creates = [],
+  taking = Promise.resolve(true),
+  otherBuildLive = false,
+  look = defaultLook,
+}: {
+  initial?: string;
+  personal?: boolean;
+  archived?: number;
+  overview?: () => Promise<AppOverview[]>;
+  listed?: Promise<boolean>;
+  /** What core says the models are, once it does. */
+  models?: Promise<string[]>;
+  /** What it says when the page asks again (Try again). */
+  modelsAgain?: Promise<string[]>;
+  /** The efforts each model that thinks takes, as core offers them. */
+  efforts?: Record<string, ModelEfforts>;
+  /** How each send goes, in turn, before they all go through: a failure throws. */
+  sends?: (Error | undefined)[];
+  /** How each making of a chat goes, in turn, before they all go through. */
+  creates?: (Error | undefined)[];
+  /** When core takes a question sent: at once by default. */
+  taking?: Promise<boolean>;
+  /**
+   * Whether core said another build of Grasp than the page's is live,
+   * which the page's next navigation loads anew for (newer-build.ts).
+   */
+  otherBuildLive?: boolean;
+  /** The look the person's account holds. */
+  look?: BackdropLook;
+} = {}) => {
   const asked: string[] = [];
+  const questions: { id: string; question: ChatQuestion }[] = [];
   /** The model and effort each question went with. */
   const askedWith: Pick<ChatQuestion, "model" | "effort">[] = [];
   /** Each file attached, by name, and the files each question named. */
@@ -218,6 +169,7 @@ const shown = async (
       });
     },
     send: async (chatId: string, question: ChatQuestion) => {
+      questions.push({ id: chatId, question });
       keys.push(`send ${question.key}`);
       askedWith.push({ model: question.model, effort: question.effort });
       named.push(question.files ?? []);
@@ -281,7 +233,11 @@ const shown = async (
             }),
           list: async () =>
             await Promise.resolve([
-              { scope: "shared", suite: true, status: "active" },
+              {
+                scope: personal ? "personal" : "shared",
+                suite: true,
+                status: "active",
+              },
             ]),
         },
         apps: { overview },
@@ -316,23 +272,14 @@ const shown = async (
       </SidebarProvider>
     ),
   });
-  const read: Loaded<MakeIdeas> | undefined =
-    ideas === undefined ? undefined : { state: "ready", data: ideas };
-  const page = createRoute({
+  // SAFETY: a place in the tree, as routeTree.gen.ts gives each route.
+  // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- see SAFETY
+  const place = { id: "/", path: "/", getParentRoute: () => shell } as never;
+  const page = startRoute.update(place);
+  const newApp = createRoute({
     getParentRoute: () => shell,
-    path: "/",
-    component: () => (
-      <ChatStart
-        ideas={read}
-        make={make}
-        opportunity={
-          from === undefined
-            ? undefined
-            : Promise.resolve({ state: "ready", data: from })
-        }
-        opportunityId={from === undefined ? undefined : "opportunity-1"}
-      />
-    ),
+    path: "/apps/new",
+    component: () => null,
   });
   // The chat a question here starts opens on its own page at once.
   const chatPage = createRoute({
@@ -343,8 +290,10 @@ const shown = async (
     ),
   });
   const router = createRouter({
-    routeTree: rootRoute.addChildren([shell.addChildren([page, chatPage])]),
-    history: createMemoryHistory(),
+    routeTree: rootRoute.addChildren([
+      shell.addChildren([page, chatPage, newApp]),
+    ]),
+    history: createMemoryHistory({ initialEntries: [initial] }),
     context: { core },
   });
   // Where the browser was sent to load a page anew, as Grasp's own router
@@ -388,6 +337,7 @@ const shown = async (
   const modelsRead = () => modelReads;
   return {
     asked,
+    questions,
     askedWith,
     attached,
     named,
@@ -397,6 +347,7 @@ const shown = async (
     kept,
     nameOf,
     path,
+    router,
     goOffline,
     modelsRead,
   };
@@ -443,21 +394,6 @@ const showTab = (visible: boolean): void => {
   document.dispatchEvent(new Event("visibilitychange"));
 };
 
-/** Each idea's press: its title, stretched over the tile. */
-const tiles = (): HTMLButtonElement[] => [
-  ...document.querySelectorAll<HTMLButtonElement>(
-    '[aria-label="Ideas to start from"] button'
-  ),
-];
-
-/** The ideas offered: each tile's title, and the line under it. */
-const ideas = (): string[][] =>
-  tiles().map((each) => [
-    each.textContent,
-    document.querySelector(`[id="${each.getAttribute("aria-describedby")}"]`)
-      ?.textContent ?? "",
-  ]);
-
 /** Everything the browser keeps for the page, by key. */
 const stored = (): Record<string, string | null> =>
   Object.fromEntries(
@@ -474,14 +410,14 @@ const starter = (name: string) =>
     (button) => button.textContent === name
   );
 
-const pick = async (title: string): Promise<void> => {
-  const tile = tiles().find((each) => each.textContent === title);
-  await act(async () => {
-    tile?.click();
-    await Promise.resolve();
-  });
-  await settled();
-};
+const descriptionOf = (element: Element | null | undefined): string =>
+  (element?.getAttribute("aria-describedby") ?? "")
+    .split(" ")
+    .filter((id) => id !== "")
+    .map(
+      (id) => document.querySelector(`#${CSS.escape(id)}`)?.textContent ?? ""
+    )
+    .join(" ");
 
 /** The one control for the model and how hard it thinks, by the name it is said by. */
 const modelControl = (): HTMLButtonElement | undefined =>
@@ -571,7 +507,7 @@ const write = async (words: string) => {
   });
 };
 
-describe("Chat's page from Make something", () => {
+describe("Chat's start", () => {
   afterEach(() => {
     act(() => {
       root?.unmount();
@@ -588,191 +524,34 @@ describe("Chat's page from Make something", () => {
     runsEntry("https://grasp.example/src/main.tsx");
   });
 
-  it("offers an App's blueprints, each filling the box with a sentence naming it, and makes nothing", async () => {
-    const { asked } = await shown(
-      { kind: "app" },
-      { kind: "app", blueprints: [blueprint] }
-    );
-    const offered = ideas();
+  it.each(["app", "workflow"])(
+    "treats an old make=%s address as the ordinary start",
+    async (kind) => {
+      const { asked } = await shown({ initial: `/?make=${kind}` });
+      expect({
+        starters: starterTitles(),
+        makeHeading: document.body.textContent.includes(
+          "What do you want to get done?"
+        ),
+      }).toStrictEqual({
+        starters: [
+          "Catch me up",
+          "Draft an email",
+          "Build an App",
+          "Automate a process",
+        ],
+        makeHeading: false,
+      });
+      await asks("What waits on me today?");
+      await settled();
+      expect(asked).toStrictEqual([
+        "create What waits on me today? null",
+        "send chat-1 What waits on me today?",
+      ]);
+    }
+  );
 
-    await pick("Service desk");
-
-    expect({ offered, box: box().textContent, asked }).toStrictEqual({
-      offered: [["Service desk", "Every client question, until it's solved."]],
-      box: "Make an App from the Service desk blueprint: Every client question, until it's solved.",
-      asked: [],
-    });
-  });
-
-  it("offers a workflow a few starting sentences from the business processes, filling the box", async () => {
-    const { asked } = await shown(
-      { kind: "workflow" },
-      { kind: "workflow", examples: examplesFor(["r2r"]) }
-    );
-    const offered = ideas();
-
-    await pick("Approve big invoices");
-    expect(box().textContent).toBe(
-      "Approve supplier invoices over €10,000 before they're paid."
-    );
-    await pick("Track the month-end close");
-
-    expect({ offered, box: box().textContent, asked }).toStrictEqual({
-      offered: [
-        ["Track the month-end close", "Record-to-Report"],
-        ["Approve big invoices", "Purchase-to-Pay"],
-        ["Onboard a new hire", "Hire-to-Retire"],
-      ],
-      box: "Keep track of the month-end close: who does what, and remind people when they're late.",
-      asked: [],
-    });
-  });
-
-  it("keeps a saved Make draft, and an idea the person has edited", async () => {
-    localStorage.setItem(
-      "grasp.chat.draft.user-1.new.make.app",
-      JSON.stringify({ text: "My service request", mentions: [] })
-    );
-    await shown({ kind: "app" }, { kind: "app", blueprints: [blueprint] });
-    await pick("Service desk");
-    expect(box().textContent).toBe("My service request");
-    await write("   ");
-    await pick("Service desk");
-    expect(box().textContent).toContain(
-      "Make an App from the Service desk blueprint"
-    );
-    await write("Make an App for the office");
-    await pick("Service desk");
-    expect(box().textContent).toBe("Make an App for the office");
-  });
-
-  it("starts an opportunity's box with the draft the person left of its brief, and leaves Make something's own draft alone", async () => {
-    localStorage.setItem(
-      "grasp.chat.draft.user-1.new.opportunity.opportunity-1",
-      JSON.stringify({ text: "My own take on the brief", mentions: [] })
-    );
-    localStorage.setItem(
-      "grasp.chat.draft.user-1.new.make.workflow",
-      JSON.stringify({ text: "A workflow of my own", mentions: [] })
-    );
-    await shown({ kind: "workflow" }, undefined, { from: opportunity });
-    await settled();
-
-    expect({
-      box: box().textContent,
-      make: localStorage.getItem("grasp.chat.draft.user-1.new.make.workflow"),
-    }).toStrictEqual({
-      box: "My own take on the brief",
-      make: JSON.stringify({ text: "A workflow of my own", mentions: [] }),
-    });
-  });
-
-  it("starts the box with the brief of an opportunity an admin drafts, and asks nothing until it is sent", async () => {
-    const { asked } = await shown({ kind: "workflow" }, undefined, {
-      from: opportunity,
-    });
-    const before = [...asked];
-    const brief = [
-      "Draft a workflow for the opportunity “Handling client requests (klantverzoeken afhandelen)”.",
-      "How the team does it today:",
-      "1. Read the request",
-      "2. Look it up in Exact",
-      "3. Send the quote (a person approves this step)",
-      "Cases a week: 50.",
-      "Hours a week by hand: 20.8.",
-      "Connect first: Exact.",
-    ];
-
-    await act(async () => {
-      box().closest("form")?.requestSubmit();
-      await Promise.resolve();
-    });
-    await settled();
-
-    expect({ before, asked }).toStrictEqual({
-      before: [],
-      // Make something's own chat, made to make a workflow and named
-      // after the brief's first words, its first question the brief, a
-      // paragraph a line.
-      asked: [
-        'create Draft a workflow for the opportunity “Handling client requests (klantverzoeken … {"kind":"workflow"}',
-        `send chat-1 ${brief.join("\n")}`,
-      ],
-    });
-  });
-
-  it("starts the brief of an opportunity only seen in activity with the steps seen, the ones that copy data marked", async () => {
-    const { asked } = await shown({ kind: "workflow" }, undefined, {
-      from: {
-        ...opportunity,
-        name: "Exact invoices.read → Google Sheets rows.add",
-        local: undefined,
-        steps: [],
-        casesPerWeek: null,
-        hoursPerWeek: null,
-        basis: "observed",
-        seen: {
-          steps: [
-            {
-              system: "Exact",
-              step: "invoices.read",
-              hoursAfter: null,
-              copied: false,
-            },
-            {
-              system: "Google Sheets",
-              step: "rows.add",
-              hoursAfter: 1,
-              copied: true,
-            },
-          ],
-          variants: [],
-        },
-        setup: [],
-        personApproves: [],
-      },
-    });
-
-    await act(async () => {
-      box().closest("form")?.requestSubmit();
-      await Promise.resolve();
-    });
-    await settled();
-
-    expect(asked.at(-1)).toBe(
-      `send chat-1 ${[
-        "Draft a workflow for the opportunity “Exact invoices.read → Google Sheets rows.add”.",
-        "What five or more of the team were seen doing:",
-        "1. Exact: invoices.read",
-        "2. Google Sheets: rows.add (copied from another system)",
-      ].join("\n")}`
-    );
-  });
-
-  it("makes the chat with what to make, which it keeps, on the first question", async () => {
-    const { asked, nameOf } = await shown({ kind: "app" });
-
-    await act(async () => {
-      typeInPrompt(box(), "Track the month-end close");
-      await Promise.resolve();
-    });
-    await act(async () => {
-      box().closest("form")?.requestSubmit();
-      await Promise.resolve();
-    });
-    await settled();
-
-    expect({ asked, open: nameOf(activeChat() ?? "") }).toStrictEqual({
-      asked: [
-        'create Track the month-end close {"kind":"app"}',
-        "send chat-1 Track the month-end close",
-      ],
-      // The chat it made opens, over the page.
-      open: "chat-1",
-    });
-  });
-
-  it("without Make something, asks as ever: no ideas, a chat with nothing to make", async () => {
+  it("asks the typed question in an ordinary chat", async () => {
     const { asked } = await shown();
 
     await act(async () => {
@@ -785,8 +564,7 @@ describe("Chat's page from Make something", () => {
     });
     await settled();
 
-    expect({ ideas: ideas(), asked }).toStrictEqual({
-      ideas: [],
+    expect({ asked }).toStrictEqual({
       asked: [
         "create What waits on me today? null",
         "send chat-1 What waits on me today?",
@@ -795,56 +573,45 @@ describe("Chat's page from Make something", () => {
   });
 
   it("keeps the box off with no AI provider: Home's starters are disabled and write nothing", async () => {
-    await shown(undefined, undefined, { models: Promise.resolve([]) });
+    const { questions } = await shown({ models: Promise.resolve([]) });
     const before = stored();
-    const starters = ["Catch me up", "Draft an email"].map(starter);
+    const starters = [
+      "Catch me up",
+      "Draft an email",
+      "Automate a process",
+    ].map(starter);
+    act(() => {
+      starters[0]?.focus();
+    });
+    expect(document.activeElement).toBe(starters[0]);
+    expect({
+      description: descriptionOf(starters[0]),
+      ariaDescription: starters[0]?.getAttribute("aria-description"),
+    }).toStrictEqual({
+      description: "No AI provider connected.",
+      ariaDescription: null,
+    });
     await press(starters[0]);
     await press(starters[1]);
+    expect(questions).toHaveLength(0);
 
     expect({
       off: document.querySelector('[data-slot="no-provider-box"]')?.textContent,
       editor: document.querySelector('[role="textbox"]'),
-      disabled: starters.map((each) => each?.disabled),
+      disabled: starters.map(
+        (each) => each?.getAttribute("aria-disabled") === "true"
+      ),
       kept: stored(),
     }).toStrictEqual({
       off: "Off until an AI provider is connected",
       editor: null,
-      disabled: [true, true],
-      kept: before,
-    });
-  });
-
-  it("keeps the box off with no AI provider: Make's ideas are disabled, and an opportunity's brief is written into no draft", async () => {
-    await shown(
-      { kind: "workflow" },
-      { kind: "workflow", examples: examplesFor(["r2r"]) },
-      { from: opportunity, models: Promise.resolve([]) }
-    );
-    const before = stored();
-    const [first, second, third] = tiles();
-    await press(first);
-    await press(second);
-    await press(third);
-
-    expect({
-      off: document.querySelector('[data-slot="no-provider-box"]')?.textContent,
-      disabled: tiles().map(
-        (each) => each.getAttribute("aria-disabled") === "true"
-      ),
-      kept: stored(),
-      brief: localStorage.getItem(
-        "grasp.chat.draft.user-1.new.opportunity.opportunity-1"
-      ),
-    }).toStrictEqual({
-      off: "Off until an AI provider is connected",
       disabled: [true, true, true],
       kept: before,
-      brief: null,
     });
   });
 
   it("keeps first-chat prompts off and setup links available without an AI provider", async () => {
-    await shown(undefined, undefined, {
+    await shown({
       archived: 0,
       models: Promise.resolve([]),
     });
@@ -853,7 +620,7 @@ describe("Chat's page from Make something", () => {
     const prompt = ways?.querySelector("button");
     await press(prompt);
     expect({
-      disabled: prompt?.disabled,
+      disabled: prompt?.getAttribute("aria-disabled") === "true",
       links: [...(ways?.querySelectorAll("a") ?? [])].map((link) =>
         link.getAttribute("href")
       ),
@@ -865,9 +632,9 @@ describe("Chat's page from Make something", () => {
     });
   });
 
-  it("offers a first chat without sending or replacing an edited draft", async () => {
+  it("waits for the chat list before offering the first chat", async () => {
     const list = Promise.withResolvers<boolean>();
-    const { asked } = await shown(undefined, undefined, {
+    const { asked } = await shown({
       archived: 0,
       listed: list.promise,
     });
@@ -883,40 +650,284 @@ describe("Chat's page from Make something", () => {
       await list.promise;
     });
     await settled();
-    const ways = document.querySelector('[aria-label="Ways to begin"]');
     expect(
       [...document.querySelectorAll('[aria-label="Ways to begin"] a')].map(
         (link) => link.getAttribute("href")
       )
     ).toStrictEqual(["/connectors", "/apps/new"]);
-    const summary = ways?.querySelector("button");
     expect(starterTitles()).toStrictEqual([
       "What Grasp knows about us",
       "Connect your mail",
       "Build your first App",
     ]);
-    await press(summary);
-    expect(box().textContent).toBe(
-      "Summarise what you know about our company, team by team, and where you still have questions."
-    );
-    await write("My own question");
-    await press(summary);
-    expect({ draft: box().textContent, asked }).toStrictEqual({
-      draft: "My own question",
-      asked: [],
+    expect(asked).toStrictEqual([]);
+  });
+
+  it.each([
+    { title: "Build an App", archived: 1 },
+    { title: "Build your first App", archived: 0 },
+  ])(
+    "opens New app from $title without sending",
+    async ({ title, archived }) => {
+      const { path, questions } = await shown({ archived });
+      await press(
+        [...document.links].find((link) => link.textContent === title)
+      );
+      await settled();
+      expect({ where: path(), questions }).toStrictEqual({
+        where: "/apps/new",
+        questions: [],
+      });
+    }
+  );
+
+  it.each([
+    {
+      title: "Catch me up",
+      text: "Catch me up on what happened this week and what needs my attention.",
+      archived: 1,
+    },
+    {
+      title: "Draft an email",
+      text: "Help me draft an email. Ask me who it is for and what it should say.",
+      archived: 1,
+    },
+    {
+      title: "Automate a process",
+      text: "Ask me which process I want to automate and how I do it today.",
+      archived: 1,
+      workflow: true,
+    },
+    {
+      title: "Automate a routine",
+      text: "Ask me which process I want to automate and how I do it today.",
+      archived: 0,
+      workflow: true,
+    },
+    {
+      title: "What Grasp knows about us",
+      text: "Summarise what you know about our company, team by team, and where you still have questions.",
+      archived: 0,
+    },
+    {
+      title: "Brief me on today",
+      text: "Go through my inbox and calendar for today: what needs a reply first, and which meetings should I prepare for?",
+      archived: 0,
+    },
+  ])(
+    "opens the new chat with $title sent",
+    async ({ title, text, archived, workflow }) => {
+      const { path, questions } = await shown({
+        archived,
+        personal: true,
+        // Unknown Apps must offer a workflow, never a first App.
+        overview: async () =>
+          await Promise.reject(new Error("Apps unavailable")),
+      });
+      await press(starter(title));
+      await settled();
+      expect(questions).toHaveLength(1);
+      expect(questions[0]?.question.text).toBe(text);
+      expect(questions[0]?.question.start?.make).toStrictEqual(
+        workflow === true ? { kind: "workflow" } : undefined
+      );
+      expect(path()).toBe(`/chats/${questions[0]?.id}`);
+    }
+  );
+
+  it("keeps focus on a starter row without remounting it when models finish loading", async () => {
+    const models = Promise.withResolvers<string[]>();
+    await shown({ models: models.promise });
+    const row = starter("Catch me up");
+    if (row === undefined) {
+      throw new Error("Missing Catch me up starter");
+    }
+    act(() => {
+      row.focus();
+    });
+    const whileLoading = {
+      focused: document.activeElement === row,
+      disabled: row.getAttribute("aria-disabled"),
+      description: descriptionOf(row),
+      ariaDescription: row.getAttribute("aria-description"),
+    };
+    await act(async () => {
+      models.resolve(["openai/gpt-5"]);
+      await models.promise;
+    });
+    await settled();
+    const after = starter("Catch me up");
+    expect({
+      whileLoading,
+      sameNode: after === row,
+      stillFocused: document.activeElement === row,
+      disabledAfter: after?.getAttribute("aria-disabled"),
+      descriptionAfter: descriptionOf(after),
+    }).toStrictEqual({
+      whileLoading: {
+        focused: true,
+        disabled: "true",
+        description: "Loading models…",
+        ariaDescription: null,
+      },
+      sameNode: true,
+      stillFocused: true,
+      disabledAfter: null,
+      descriptionAfter: "",
     });
   });
 
-  it("offers a workflow when a builder's Apps could not be read", async () => {
-    await shown(undefined, undefined, {
-      archived: 0,
-      overview: async () => await Promise.reject(new Error("Apps unavailable")),
+  it("starts just one chat while a starter is being sent", async () => {
+    const taking = Promise.withResolvers<boolean>();
+    const { path, questions } = await shown({ taking: taking.promise });
+    const row = starter("Catch me up");
+    act(() => {
+      row?.click();
+      row?.click();
     });
-    expect(
-      [...document.querySelectorAll('[aria-label="Ways to begin"] a')].map(
-        (link) => link.getAttribute("href")
-      )
-    ).toStrictEqual(["/connectors", "/?make=workflow"]);
+    await settled();
+    expect(starter("Automate a process")?.getAttribute("aria-disabled")).toBe(
+      "true"
+    );
+    await press(starter("Draft an email"));
+    await act(async () => {
+      taking.resolve(true);
+      await taking.promise;
+    });
+    await settled();
+    expect(questions).toHaveLength(1);
+    expect(path()).toBe(`/chats/${questions[0]?.id}`);
+  });
+
+  it("does not navigate when the person leaves Chat's start before a starter send resolves", async () => {
+    const taking = Promise.withResolvers<boolean>();
+    const { path, questions, router } = await shown({
+      taking: taking.promise,
+    });
+    await press(starter("Catch me up"));
+    await act(async () => {
+      await router.navigate({ to: "/apps/new" });
+    });
+    await act(async () => {
+      taking.resolve(true);
+      await taking.promise;
+    });
+    await settled();
+    expect({
+      sent: questions.length,
+      where: path(),
+    }).toStrictEqual({
+      sent: 1,
+      where: "/apps/new",
+    });
+  });
+
+  it("keeps a failed workflow starter on Chat's start and clears its restored prompt when retried from the box or the starter while keeping any earlier draft", async () => {
+    const prompt =
+      "Ask me which process I want to automate and how I do it today.";
+    const first = await shown({
+      sends: [new CoreTimeoutError(timeoutMs)],
+    });
+    await press(starter("Automate a process"));
+    await settled();
+    const afterFirstFail = {
+      where: first.path(),
+      box: box().textContent,
+      notes: notes(),
+    };
+    await act(async () => {
+      box().closest("form")?.requestSubmit();
+      await Promise.resolve();
+    });
+    await settled();
+    const fromBox = {
+      count: first.questions.length,
+      same: first.questions[1],
+      where: first.path(),
+      draft: draftFor(identity.userId, undefined, "chat").text,
+    };
+
+    // Retrying a failed starter by pressing the starter again clears its
+    // restored prompt from the saved draft.
+    act(() => {
+      root?.unmount();
+    });
+    root = undefined;
+    document.body.replaceChildren();
+    localStorage.clear();
+    forgetActiveChats();
+
+    const second = await shown({
+      sends: [new CoreTimeoutError(timeoutMs)],
+    });
+    await press(starter("Automate a process"));
+    await settled();
+    const restoredAlone = draftFor(identity.userId, undefined, "chat").text;
+    await press(starter("Automate a process"));
+    await settled();
+    const fromStarter = {
+      where: second.path(),
+      same: second.questions[1],
+      draft: draftFor(identity.userId, undefined, "chat").text,
+    };
+
+    // When the person already had a draft typed, retrying the starter
+    // removes only the restored starter prompt and keeps their draft.
+    act(() => {
+      root?.unmount();
+    });
+    root = undefined;
+    document.body.replaceChildren();
+    localStorage.clear();
+    forgetActiveChats();
+
+    const third = await shown({
+      sends: [new CoreTimeoutError(timeoutMs)],
+    });
+    await write("Keep my notes");
+    await press(starter("Automate a process"));
+    await settled();
+    const restoredWithDraft = draftFor(identity.userId, undefined, "chat").text;
+    await press(starter("Automate a process"));
+    await settled();
+
+    expect({
+      afterFirstFail,
+      fromBox,
+      restoredAlone,
+      fromStarter,
+      restoredWithDraft,
+      keptDraft: {
+        where: third.path(),
+        draft: draftFor(identity.userId, undefined, "chat").text,
+      },
+    }).toStrictEqual({
+      afterFirstFail: {
+        where: "/",
+        box: prompt,
+        notes: [
+          "Could not send. Your message is kept.",
+          "Grasp can't be reached right now. Try again in a moment.",
+        ],
+      },
+      fromBox: {
+        count: 2,
+        same: first.questions[0],
+        where: `/chats/${first.questions[0]?.id}`,
+        draft: "",
+      },
+      restoredAlone: prompt,
+      fromStarter: {
+        where: `/chats/${second.questions[0]?.id}`,
+        same: second.questions[0],
+        draft: "",
+      },
+      restoredWithDraft: `${prompt}\n\nKeep my notes`,
+      keptDraft: {
+        where: `/chats/${third.questions[0]?.id}`,
+        draft: "Keep my notes",
+      },
+    });
   });
 
   it("asks a Home starter's whole question at once in a new chat, not what is typed in the box", async () => {
@@ -1047,7 +1058,7 @@ describe("Chat's page from Make something", () => {
   });
 
   it("asks again on the next connection when the one a question went on broke, saying nothing, and core takes it once", async () => {
-    const { asked, keys } = await shown(undefined, undefined, {
+    const { asked, keys } = await shown({
       // Let go of as dead (maybe wrongly) while it went.
       sends: [droppedUnder()],
     });
@@ -1074,7 +1085,7 @@ describe("Chat's page from Make something", () => {
   });
 
   it("keeps a question that couldn't reach Grasp, says so, and sends it again as the same question, which core takes once", async () => {
-    const { asked, keys } = await shown(undefined, undefined, {
+    const { asked, keys } = await shown({
       // The socket broke on the way, and again on the next: its own words
       // are nobody's to read.
       // Before the chat is made, so the box stays.
@@ -1146,11 +1157,9 @@ describe("Chat's page from Make something", () => {
   });
 
   it("keeps a question and its files that failed before any call went, on a page another build of Grasp is live for: its chat opens in place, the question back in its box", async () => {
-    const { keys, path, goOffline, loadedAnew } = await shown(
-      undefined,
-      undefined,
-      { otherBuildLive: true }
-    );
+    const { keys, path, goOffline, loadedAnew } = await shown({
+      otherBuildLive: true,
+    });
     const picker =
       document.querySelector<HTMLInputElement>('input[type="file"]');
     await act(async () => {
@@ -1199,7 +1208,7 @@ describe("Chat's page from Make something", () => {
   });
 
   it("lets go of a chat whose start core refused for good, and keeps one refused for now to start again", async () => {
-    const { path } = await shown(undefined, undefined, {
+    const { path } = await shown({
       creates: [
         agentErrors.create("agent.busy"),
         agentErrors.create("agent.chat_not_found"),
@@ -1230,7 +1239,7 @@ describe("Chat's page from Make something", () => {
   });
 
   it("sends a question that failed as a new one once its words were changed, even back to the same words", async () => {
-    const { keys } = await shown(undefined, undefined, {
+    const { keys } = await shown({
       creates: [droppedUnder(), droppedUnder()],
     });
     const ask = async (words: string) => {
@@ -1254,7 +1263,7 @@ describe("Chat's page from Make something", () => {
 
   it("opens the chat a question starts on its own page at once, the question in it, with no call to make the chat before it", async () => {
     const taken = Promise.withResolvers<boolean>();
-    const { asked, keys, path } = await shown(undefined, undefined, {
+    const { asked, keys, path } = await shown({
       taking: taken.promise,
     });
     await act(async () => {
@@ -1297,7 +1306,7 @@ describe("Chat's page from Make something", () => {
 
   it("keeps the connection checked while a question is on its way, after Chat's start went as its chat opened", async () => {
     const taken = Promise.withResolvers<boolean>();
-    const { kept, path } = await shown(undefined, undefined, {
+    const { kept, path } = await shown({
       taking: taken.promise,
     });
     await act(async () => {
@@ -1328,7 +1337,7 @@ describe("Chat's page from Make something", () => {
 
   it("sends a question asked before core has said which models there are once it has, with no second press", async () => {
     const models = Promise.withResolvers<string[]>();
-    const { asked } = await shown(undefined, undefined, {
+    const { asked } = await shown({
       models: models.promise,
     });
 
@@ -1359,7 +1368,7 @@ describe("Chat's page from Make something", () => {
 
   it("lets a question held for the models go unsent once core can't say which there are, says why, and keeps its words", async () => {
     const models = Promise.withResolvers<string[]>();
-    const { asked } = await shown(undefined, undefined, {
+    const { asked } = await shown({
       models: models.promise,
     });
 
@@ -1388,7 +1397,12 @@ describe("Chat's page from Make something", () => {
       busy: submit().getAttribute("aria-busy"),
       // Under the box, and on the page with the way to read them again.
       notes: notes(),
-      page: document.body.textContent.split(reason).length - 1,
+      // Each unavailable starter also carries this reason as a tooltip.
+      inComposer: document
+        .querySelector('[data-slot="chat-start-ask"]')
+        ?.textContent.split(reason)
+        .slice(1).length,
+      starter: descriptionOf(starter("Catch me up")),
       retry: buttonNamed("Try again") !== undefined,
     }).toStrictEqual({
       working: "true",
@@ -1396,14 +1410,15 @@ describe("Chat's page from Make something", () => {
       box: "What waits on me today?",
       busy: null,
       notes: ["Could not send. Your message is kept.", reason],
-      page: 2,
+      inComposer: 2,
+      starter: "Grasp can't be reached.",
       retry: true,
     });
   });
 
   it("takes away why a held question didn't go once Try again reads the models", async () => {
     const models = Promise.withResolvers<string[]>();
-    const { modelsRead } = await shown(undefined, undefined, {
+    const { modelsRead } = await shown({
       models: models.promise,
       modelsAgain: Promise.resolve(["openai/gpt-5"]),
     });
@@ -1453,7 +1468,7 @@ describe("Chat's page from Make something", () => {
         },
       } satisfies Record<string, ModelEfforts>,
     };
-    const first = await shown(undefined, undefined, offer);
+    const first = await shown(offer);
     const atFirst = modelControl()?.getAttribute("aria-label");
     const trigger = modelControl()?.textContent;
     await press(modelControl());
@@ -1480,7 +1495,7 @@ describe("Chat's page from Make something", () => {
       root?.unmount();
     });
     document.body.replaceChildren();
-    const again = await shown(undefined, undefined, offer);
+    const again = await shown(offer);
     const reloaded = modelControl()?.getAttribute("aria-label");
     await asks("And again.");
     // Back to the model that doesn't think, then Claude by a click on its
@@ -1631,31 +1646,19 @@ describe("Chat's page from Make something", () => {
     });
   });
 
-  it.each(["home", "app"] as const)(
-    "shows the account's scene on the %s start page",
-    async (page) => {
-      const look = {
-        backdrop: "cliffs",
-        pattern: "bayer",
-        tone: "aurora",
-      } as const;
-      await shown(
-        page === "app" ? { kind: "app" } : undefined,
-        page === "app" ? { kind: "app", blueprints: [blueprint] } : undefined,
-        { look }
-      );
-
-      expect(
-        document.querySelector<HTMLCanvasElement>(
-          '[data-slot="backdrop-canvas"]'
-        )?.dataset.backdrop
-      ).toBe("cliffs");
-    }
-  );
+  it("shows the account's scene on Chat's start", async () => {
+    await shown({
+      look: { backdrop: "cliffs", pattern: "bayer", tone: "aurora" },
+    });
+    expect(
+      document.querySelector<HTMLCanvasElement>('[data-slot="backdrop-canvas"]')
+        ?.dataset.backdrop
+    ).toBe("cliffs");
+  });
 
   it("lets a question held for the models go unsent on Stop, its words kept", async () => {
     const models = Promise.withResolvers<string[]>();
-    const { asked } = await shown(undefined, undefined, {
+    const { asked } = await shown({
       models: models.promise,
     });
 

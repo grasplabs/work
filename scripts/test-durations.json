@@ -1087,7 +1087,6 @@
   "@grasp-os/web src/link-confirmation.test.tsx": 4.6,
   "@grasp-os/web src/load-from-core.test.ts": 1.2,
   "@grasp-os/web src/locales/locales.test.ts": 1,
-  "@grasp-os/web src/make/examples.test.ts": 0.2,
   "@grasp-os/web src/navigation.test.tsx": 9.2,
   "@grasp-os/web src/onboarding/ai-step.test.tsx": 3.1,
   "@grasp-os/web src/onboarding/company-step.test.ts": 10.6,

@@ -3475,10 +3475,6 @@ msgstr "Answer as {name} would, in your own words. Bring up what to get across w
 msgid "Answer as {name} would, in your own words. The interview goes on meanwhile."
 msgstr "Answer as {name} would, in your own words. The interview goes on meanwhile."
 
-#: src/make/examples.ts
-msgid "Answer client questions"
-msgstr "Answer client questions"
-
 #: src/agents/agent-templates.ts
 msgid "Answer in a few sentences, in plain words."
 msgstr "Answer in a few sentences, in plain words."
@@ -3681,10 +3677,6 @@ msgstr "Approve {name}?"
 msgid "Approve all"
 msgstr "Approve all"
 
-#: src/make/examples.ts
-msgid "Approve big invoices"
-msgstr "Approve big invoices"
-
 #: src/binding-approvals.tsx
 msgid "Approve it on the App's settings"
 msgstr "Approve it on the App's settings"
@@ -3692,10 +3684,6 @@ msgstr "Approve it on the App's settings"
 #: src/binding-approvals.tsx
 msgid "Approve it on the workflow's page"
 msgstr "Approve it on the workflow's page"
-
-#: src/make/examples.ts
-msgid "Approve supplier invoices over €10,000 before they're paid."
-msgstr "Approve supplier invoices over €10,000 before they're paid."
 
 #: src/chat/package-requests.tsx
 msgid "Approve the packages for {subject}"
@@ -4053,6 +4041,10 @@ msgstr "Ask in chat"
 msgid "ask in chat first"
 msgstr "ask in chat first"
 
+#: src/chat/home-starters.ts
+msgid "Ask me which process I want to automate and how I do it today."
+msgstr "Ask me which process I want to automate and how I do it today."
+
 #: src/brain/work-knowledge.tsx
 msgid "Ask more people"
 msgstr "Ask more people"
@@ -4241,7 +4233,7 @@ msgstr "Audit trail"
 msgid "Aurora"
 msgstr "Aurora"
 
-#: src/chat/chat-start.tsx
+#: src/chat/home-starters.ts
 msgid "Automate a process"
 msgstr "Automate a process"
 
@@ -4558,7 +4550,7 @@ msgstr "Budget for AI set"
 msgid "Build a short weekly summary of our key metrics"
 msgstr "Build a short weekly summary of our key metrics"
 
-#: src/chat/chat-start.tsx
+#: src/chat/home-starters.ts
 msgid "Build an App"
 msgstr "Build an App"
 
@@ -4830,11 +4822,11 @@ msgstr "Cases a week: about {cases} ({low} if everyone worked like the quietest 
 msgid "Cases a week: about {cases} ({low} in a quiet week to {high} in a busy one)."
 msgstr "Cases a week: about {cases} ({low} in a quiet week to {high} in a busy one)."
 
-#: src/chat/chat-start.tsx
+#: src/chat/home-starters.ts
 msgid "Catch me up"
 msgstr "Catch me up"
 
-#: src/chat/chat-start.tsx
+#: src/chat/home-starters.ts
 msgid "Catch me up on what happened this week and what needs my attention."
 msgstr "Catch me up on what happened this week and what needs my attention."
 
@@ -5556,6 +5548,10 @@ msgstr "Clear the output"
 #: src/onboarding/leads-step.tsx
 msgid "Clear the search"
 msgstr "Clear the search"
+
+#: src/chat/chat-body.tsx
+msgid "Clear your draft to use an example."
+msgstr "Clear your draft to use an example."
 
 #: src/frame/ui-words.tsx
 msgid "Cleared"
@@ -7701,7 +7697,7 @@ msgstr "Draft a workflow for the opportunity “{title}”."
 msgid "Draft an App for the opportunity “{title}”."
 msgstr "Draft an App for the opportunity “{title}”."
 
-#: src/chat/chat-start.tsx
+#: src/chat/home-starters.ts
 msgid "Draft an email"
 msgstr "Draft an email"
 
@@ -9169,14 +9165,6 @@ msgstr "Float over the page"
 msgid "Follow"
 msgstr "Follow"
 
-#: src/make/examples.ts
-msgid "Follow every quote from the first call until the invoice is paid, and tell me which ones stall."
-msgstr "Follow every quote from the first call until the invoice is paid, and tell me which ones stall."
-
-#: src/make/examples.ts
-msgid "Follow quotes to payment"
-msgstr "Follow quotes to payment"
-
 #: src/agents/agent-templates.ts
 msgid "Follow up on leads"
 msgstr "Follow up on leads"
@@ -9813,6 +9801,10 @@ msgstr "Grasp can't be reached right now. Try again in a moment."
 msgid "Grasp can't be reached right now. Your conversation opens by itself once you're back online."
 msgstr "Grasp can't be reached right now. Your conversation opens by itself once you're back online."
 
+#: src/chat/starter-tip.tsx
+msgid "Grasp can't be reached."
+msgstr "Grasp can't be reached."
+
 #: src/error-words.ts
 msgid "Grasp can't connect or change this service right now. If it keeps happening, contact Grasp support."
 msgstr "Grasp can't connect or change this service right now. If it keeps happening, contact Grasp support."
@@ -10429,7 +10421,7 @@ msgstr "Help desk"
 msgid "Help Grasp improve its AI interviewer"
 msgstr "Help Grasp improve its AI interviewer"
 
-#: src/chat/chat-start.tsx
+#: src/chat/home-starters.ts
 msgid "Help me draft an email. Ask me who it is for and what it should say."
 msgstr "Help me draft an email. Ask me who it is for and what it should say."
 
@@ -10826,10 +10818,6 @@ msgstr "ID of the mailbox or drive (optional)"
 #: src/workflows/workflow-triggers.tsx
 msgid "ID of the place where it happens"
 msgstr "ID of the place where it happens"
-
-#: src/make/make-ideas.tsx
-msgid "Ideas to start from"
-msgstr "Ideas to start from"
 
 #: src/workflows/canvas/workflow-canvas.tsx
 msgctxt "a workflow step that goes one way or another"
@@ -11695,10 +11683,6 @@ msgstr "Keep each meeting to a few lines."
 msgid "Keep editing"
 msgstr "Keep editing"
 
-#: src/make/examples.ts
-msgid "Keep every client question in one place, and remind us when one waits too long for an answer."
-msgstr "Keep every client question in one place, and remind us when one waits too long for an answer."
-
 #: src/brain/forget.tsx
 #: src/onboarding/ai-choice.tsx
 #: src/workflows/step-inspector.tsx
@@ -11726,10 +11710,6 @@ msgstr "Keep my interview"
 msgid "Keep recording"
 msgstr "Keep recording"
 
-#: src/make/examples.ts
-msgid "Keep the compliance checks"
-msgstr "Keep the compliance checks"
-
 #: src/inbox/conflict-detail.tsx
 msgid "Keep this one"
 msgstr "Keep this one"
@@ -11737,14 +11717,6 @@ msgstr "Keep this one"
 #: src/inbox/conflict-detail.tsx
 msgid "Keep this one: {statement}"
 msgstr "Keep this one: {statement}"
-
-#: src/make/examples.ts
-msgid "Keep track of the month-end close: who does what, and remind people when they're late."
-msgstr "Keep track of the month-end close: who does what, and remind people when they're late."
-
-#: src/make/examples.ts
-msgid "Keep track of the yearly compliance checks: who does each one, by when, and proof that it was done."
-msgstr "Keep track of the yearly compliance checks: who does each one, by when, and proof that it was done."
 
 #: src/activity/audit-words.ts
 msgid "Keeping what an agent read through a connection failed"
@@ -12399,6 +12371,10 @@ msgstr "Loading connectors"
 msgid "Loading earlier messages…"
 msgstr "Loading earlier messages…"
 
+#: src/chat/starter-tip.tsx
+msgid "Loading models…"
+msgstr "Loading models…"
+
 #: src/frame/ui-words.tsx
 msgid "Loading more {many}"
 msgstr "Loading more {many}"
@@ -12435,6 +12411,7 @@ msgstr "Loading your results…"
 #: src/activity/audit-log.tsx
 #: src/frame/page-states.tsx
 #: src/frame/ui-words.tsx
+#: src/routes/_shell.workflows.index.tsx
 #: src/settings/erasures.tsx
 #: src/settings/section.tsx
 #: src/workflows/runs.tsx
@@ -12623,19 +12600,11 @@ msgstr "Make admin"
 msgid "Make agent"
 msgstr "Make agent"
 
-#: src/make/make-ideas.tsx
-msgid "Make an App from the {name} blueprint: {description}"
-msgstr "Make an App from the {name} blueprint: {description}"
-
-#: src/make/make-ideas.tsx
-msgid "Make an App from the {name} blueprint."
-msgstr "Make an App from the {name} blueprint."
-
 #: src/settings/event-sources.tsx
 msgid "Make it"
 msgstr "Make it"
 
-#: src/make/make-link.tsx
+#: src/routes/_shell.workflows.index.tsx
 msgid "Make something"
 msgstr "Make something"
 
@@ -12907,6 +12876,10 @@ msgstr "Model: {name}. Change model"
 #: src/settings/ai-providers.tsx
 msgid "Models"
 msgstr "Models"
+
+#: src/chat/starter-tip.tsx
+msgid "Models didn't load."
+msgstr "Models didn't load."
 
 #: src/chat/package-requests.tsx
 msgctxt "an advisory's severity"
@@ -13560,6 +13533,10 @@ msgstr "No admin has been asked to let it start this workflow: it starts nothing
 #: src/agents/agent-empty.tsx
 msgid "No agents yet"
 msgstr "No agents yet"
+
+#: src/chat/starter-tip.tsx
+msgid "No AI provider connected."
+msgstr "No AI provider connected."
 
 #: src/agents/agent-overview.tsx
 msgid "No AI provider is connected."
@@ -14905,14 +14882,6 @@ msgstr "On this page"
 msgctxt "how a workflow stands: live, never run"
 msgid "On, not used yet"
 msgstr "On, not used yet"
-
-#: src/make/examples.ts
-msgid "Onboard a new hire"
-msgstr "Onboard a new hire"
-
-#: src/make/examples.ts
-msgid "Onboard a new hire: laptop, accounts and a first-week plan."
-msgstr "Onboard a new hire: laptop, accounts and a first-week plan."
 
 #: src/apps/app-ideas.ts
 msgid "Onboard new hires"
@@ -18173,10 +18142,6 @@ msgstr "Say it didn't happen?"
 msgid "Say it happened?"
 msgstr "Say it happened?"
 
-#: src/chat/chat-start.tsx
-msgid "Say it like you'd tell a colleague. Grasp works out what to make."
-msgstr "Say it like you'd tell a colleague. Grasp works out what to make."
-
 #: src/interview/sound-check.tsx
 msgid "Say something. The bar moves when your microphone hears you."
 msgstr "Say something. The bar moves when your microphone hears you."
@@ -18601,6 +18566,10 @@ msgstr ""
 #: src/settings/invitations.tsx
 msgid "Sending"
 msgstr "Sending"
+
+#: src/chat/starter-tip.tsx
+msgid "Sending a message…"
+msgstr "Sending a message…"
 
 #: ../research/client/enroll.tsx
 msgid "Sending your link…"
@@ -19734,6 +19703,14 @@ msgstr "Start {name}?"
 #: src/workflows/start-run.tsx
 msgid "Start a run"
 msgstr "Start a run"
+
+#: src/brain/opportunities-page.tsx
+msgid "Start chat"
+msgstr "Start chat"
+
+#: src/brain/opportunities-page.tsx
+msgid "Start chat about “{title}”"
+msgstr "Start chat about “{title}”"
 
 #: src/agents/agent-templates.ts
 msgid "Start each day knowing the few things that matter most."
@@ -23573,10 +23550,6 @@ msgstr "Track invoice approvals"
 msgid "Track open quotes"
 msgstr "Track open quotes"
 
-#: src/make/examples.ts
-msgid "Track the month-end close"
-msgstr "Track the month-end close"
-
 #: src/interview/page.tsx
 #: src/interview/transcript.tsx
 msgid "Transcript"
@@ -24851,10 +24824,6 @@ msgstr "What changes"
 #: src/settings/ai-providers.tsx
 msgid "What chat, agents and workflows run on"
 msgstr "What chat, agents and workflows run on"
-
-#: src/chat/chat-start.tsx
-msgid "What do you want to get done?"
-msgstr "What do you want to get done?"
 
 #: src/brain/goals-editor.tsx
 msgid "What does the board want to reach?"

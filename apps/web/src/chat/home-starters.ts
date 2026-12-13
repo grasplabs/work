@@ -1,5 +1,9 @@
+import type { ChatMake } from "@grasp-os/shared/chat";
 import {
   BrainIcon,
+  CubeIcon,
+  HouseIcon,
+  RepeatIcon,
   CalendarIcon,
   HourglassIcon,
   LayoutGridIcon,
@@ -15,7 +19,7 @@ import { msg } from "@lingui/core/macro";
 // up to four starting points, chosen from what Grasp already knows of
 // them. What the Brain learned of the company, opportunities for admins, their mail and calendar (or connecting them), and making
 // something (or, for who doesn't build, the Brain). A starter either
-// fills the box with a question, for the person to change and send, or
+// asks a question in a new chat or
 // leads to the page it is about. Pure, so the choice is tested on its own.
 
 /** What the choice is made from, as core said it; nothing where a read failed. */
@@ -32,23 +36,22 @@ export interface HomeFacts {
 
 /** Where a starter leads. */
 export type HomeStarterLink =
-  | { to: "/"; search: { make: "workflow" } }
   | { to: "/apps/new" }
   | { to: "/connectors" }
   | { to: "/brain/opportunities" }
   | { to: "/brain" };
 
-/** One starting point: a question for the box, or a page to go to. */
+/** One starting point: a question for a new chat, or a page to go to. */
 export type HomeStarter = {
   key: string;
   icon: IconData;
   title: MessageDescriptor;
 } & (
-  | { kind: "prompt"; prompt: MessageDescriptor }
+  | { kind: "prompt"; prompt: MessageDescriptor; make?: ChatMake }
   | ({ kind: "link" } & HomeStarterLink)
 );
 
-/** What the Brain learned, as a question for the box. */
+/** What the Brain learned, as a question for a new chat. */
 const brainStarter: HomeStarter = {
   key: "brain",
   icon: BrainIcon,
@@ -83,6 +86,15 @@ const mailStarter = (facts: HomeFacts): HomeStarter =>
         to: "/connectors",
       };
 
+export const workflowPrompt = msg`Ask me which process I want to automate and how I do it today.`;
+
+const workflow = {
+  key: "workflow",
+  kind: "prompt",
+  prompt: workflowPrompt,
+  make: { kind: "workflow" },
+} as const;
+
 /** Making something, for who builds; else the Brain to look round. */
 const buildStarter = (facts: HomeFacts): HomeStarter => {
   if (facts.canBuild && facts.appCount === 0) {
@@ -96,12 +108,9 @@ const buildStarter = (facts: HomeFacts): HomeStarter => {
   }
   if (facts.canBuild) {
     return {
-      key: "workflow",
+      ...workflow,
       icon: WorkflowIcon,
       title: msg`Automate a routine`,
-      kind: "link",
-      to: "/",
-      search: { make: "workflow" },
     };
   }
   return {
@@ -119,3 +128,34 @@ export const homeStartersOf = (facts: HomeFacts): readonly HomeStarter[] => [
   ...(facts.mail === "unavailable" ? [] : [mailStarter(facts)]),
   buildStarter(facts),
 ];
+
+const everyday: readonly HomeStarter[] = [
+  {
+    key: "catch-up",
+    icon: HouseIcon,
+    kind: "prompt",
+    title: msg`Catch me up`,
+    prompt: msg`Catch me up on what happened this week and what needs my attention.`,
+  },
+  {
+    key: "email",
+    icon: MailIcon,
+    kind: "prompt",
+    title: msg`Draft an email`,
+    prompt: msg`Help me draft an email. Ask me who it is for and what it should say.`,
+  },
+];
+
+const building: readonly HomeStarter[] = [
+  {
+    key: "app",
+    icon: CubeIcon,
+    title: msg`Build an App`,
+    kind: "link",
+    to: "/apps/new",
+  },
+  { ...workflow, icon: RepeatIcon, title: msg`Automate a process` },
+];
+
+export const returningStarters = (builds: boolean): readonly HomeStarter[] =>
+  builds ? [...everyday, ...building] : everyday;

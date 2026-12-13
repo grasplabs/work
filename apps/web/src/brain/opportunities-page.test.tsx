@@ -1,6 +1,8 @@
 // @vitest-environment happy-dom
+import type { ChatQuestion } from "@grasp-os/shared/chat";
 import type { Opportunity } from "@grasp-os/shared/opportunities";
 import { SidebarProvider } from "@grasp-os/ui/components/sidebar";
+import { durations } from "@grasp-os/ui/lib/tokens.values";
 import { i18n } from "@lingui/core";
 import { I18nProvider } from "@lingui/react";
 import {
@@ -14,8 +16,20 @@ import {
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import type { Root } from "react-dom/client";
-import { afterEach, describe, expect, it } from "vite-plus/test";
+import {
+  afterEach,
+  describe,
+  expect,
+  it,
+  onTestFinished,
+  vi,
+} from "vite-plus/test";
 
+import { forgetActiveChats } from "../chat/active-chat.ts";
+import { newAppSlot } from "../chat/chat-subject.ts";
+import { draftFor } from "../chat/drafts.ts";
+import { GlobalChatProvider } from "../chat/global-chat.tsx";
+import { Route as newApp } from "../routes/_shell.apps.new.tsx";
 import { Route } from "../routes/_shell.brain.opportunities.tsx";
 import { Route as brainRoute } from "../routes/_shell.brain.tsx";
 import { untilShown } from "../test-dom.ts";
@@ -25,9 +39,7 @@ import { testWorkspace } from "./test-workspace.ts";
 
 // The admin's Opportunities page, against core's `opportunities` as the
 // page reaches it over RPC, faked: each opportunity proposed as a
-// workflow, an App or a skill is drafted through what a builder already
-// has (Make something's chat, or Skills), and picking one only leads
-// there, asking core nothing more.
+// workflow starts a chat, an App opens New app and a skill opens Skills.
 
 Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
 
@@ -37,6 +49,7 @@ Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
 // goes to it, however busy the machine is.
 await Promise.all([
   Route.options.component?.preload?.(),
+  newApp.options.component?.preload?.(),
   brainRoute.options.component?.preload?.(),
 ]);
 
@@ -92,7 +105,8 @@ const shown = async (
   onChange: (routine: string, hide: boolean) => void = () => {
     // Core keeps nothing else here.
   },
-  start = "/brain/opportunities"
+  start = "/brain/opportunities",
+  models: Promise<string[]> = Promise.resolve(["openai/gpt-5"])
 ) => {
   const calls: string[] = [];
   const opportunities = {
@@ -112,10 +126,23 @@ const shown = async (
       await Promise.resolve();
     },
   };
+  const sent: { id: string; question: ChatQuestion }[] = [];
+  const session = {
+    opportunities,
+    chats: {
+      offered: async () => ({ models: await models, efforts: {} }),
+      send: async (id: string, question: ChatQuestion) => {
+        sent.push({ id, question });
+        await Promise.resolve();
+      },
+      watch: async () => await Promise.withResolvers<never>().promise,
+      summary: async () => await Promise.withResolvers<never>().promise,
+    },
+  };
   const core = {
     withSession: async <T,>(
-      action: (session: { opportunities: typeof opportunities }) => Promise<T>
-    ): Promise<T> => await action({ opportunities }),
+      action: (current: typeof session) => Promise<T>
+    ): Promise<T> => await action(session),
     // Out of reach until asked again by hand: no connection comes back.
     connected: false,
     onConnected: () => () => {
@@ -135,6 +162,11 @@ const shown = async (
     getParentRoute: () => top,
     id: "_shell",
     beforeLoad: () => ({ identity: { userId: "me", role: "admin" } }),
+    component: () => (
+      <GlobalChatProvider>
+        <Outlet />
+      </GlobalChatProvider>
+    ),
   });
   // The Brain the page is part of, its own reads counted.
   const workspace = testWorkspace();
@@ -153,17 +185,21 @@ const shown = async (
   // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- see SAFETY
   const brainPlaced = brainAt as Parameters<typeof brainRoute.update>[0];
   const brain = brainRoute.update(brainPlaced);
-  const pageAt = { path: "opportunities", getParentRoute: () => brain };
-  // SAFETY: a place in the tree, as routeTree.gen.ts gives each route.
-  // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- see SAFETY
-  const page = Route.update(pageAt as Parameters<typeof Route.update>[0]);
+  const place = (
+    path: string,
+    getParentRoute: () => typeof shell | typeof brain
+  ) =>
+    // SAFETY: places in the tree, as routeTree.gen.ts gives each route.
+    // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- see SAFETY
+    ({ path, getParentRoute }) as never;
+  const page = Route.update(place("opportunities", () => brain));
   const router = createRouter({
     routeTree: top.addChildren([
       shell.addChildren([
-        // Chat, a page outside the Brain.
+        newApp.update(place("/apps/new", () => shell)),
         createRoute({
           getParentRoute: () => shell,
-          path: "/",
+          path: "/chats/$chatId",
           component: () => <p data-page="Chat">Chat</p>,
         }),
         brain.addChildren([page]),
@@ -207,8 +243,29 @@ const shown = async (
     });
     return await resolved.promise;
   };
-  return { calls, router, loaded, readAgain, brainReads: () => brainReads };
+  return {
+    calls,
+    sent,
+    router,
+    loaded,
+    readAgain,
+    brainReads: () => brainReads,
+  };
 };
+
+const openTooltip = (): HTMLElement | undefined =>
+  [...document.querySelectorAll<HTMLElement>('[role="tooltip"]')].find(
+    (each) => !each.hasAttribute("hidden") && each.dataset.open !== undefined
+  );
+
+const descriptionOf = (element: HTMLElement): string =>
+  (element.getAttribute("aria-describedby") ?? "")
+    .split(" ")
+    .filter((id) => id !== "")
+    .map(
+      (id) => document.querySelector(`#${CSS.escape(id)}`)?.textContent ?? ""
+    )
+    .join(" ");
 
 /** The button saying `words`, as people hear it. */
 const button = (words: string): HTMLButtonElement | undefined =>
@@ -274,6 +331,9 @@ describe("Opportunities", () => {
     });
     root = undefined;
     document.body.replaceChildren();
+    forgetActiveChats();
+    localStorage.clear();
+    sessionStorage.clear();
   });
 
   it("stands busy until core answers, then says there is nothing to automate yet", async () => {
@@ -467,7 +527,7 @@ describe("Opportunities", () => {
     });
   });
 
-  it("drafts a workflow or an App in Make something's chat and a skill on Skills, and nothing else", async () => {
+  it("links only App and skill drafts to their editors", async () => {
     const { calls } = await shown([
       proposed(1, "closing the month", "workflow", 9),
       proposed(2, "tracking tenders", "app", 8),
@@ -478,13 +538,12 @@ describe("Opportunities", () => {
 
     expect({ drafts: drafts(), calls }).toStrictEqual({
       drafts: {
-        "Closing the month": "/?make=workflow&opportunity=work-1",
-        "Tracking tenders": "/?make=app&opportunity=work-2",
+        "Closing the month": null,
+        "Tracking tenders": "/apps/new?opportunity=work-2",
         "Answering how-to questions": "/brain/skills?opportunity=work-3",
         "Filing receipts": null,
         "Waiting for a model": null,
       },
-      // Read once; picking makes nothing and asks no model.
       calls: ["list"],
     });
   });
@@ -555,42 +614,185 @@ describe("Opportunities", () => {
     ]);
   });
 
-  it("names each Draft it for its opportunity, so a list of links tells them apart", async () => {
+  it("names each action for its opportunity", async () => {
     await shown([
       proposed(1, "closing the month", "workflow", 9),
       proposed(2, "answering how-to questions", "skill", 7),
     ]);
 
     expect(
-      [...document.querySelectorAll("a")]
-        .filter((each) => each.textContent === "Draft it")
+      [...document.querySelectorAll("button, a")]
+        .filter((each) => ["Draft it", "Start chat"].includes(wordsOf(each)))
         .map((each) => each.getAttribute("aria-label"))
     ).toStrictEqual([
-      "Draft it for “Closing the month”",
+      "Start chat about “Closing the month”",
       "Draft it for “Answering how-to questions”",
     ]);
   });
 
-  it("opens Make something's chat for the opportunity when Draft it is picked", async () => {
-    const { calls, router } = await shown([
-      proposed(1, "closing the month", "workflow", 9),
+  it("opens a workflow chat with the steps and approvals from the selected opportunity", async () => {
+    const { sent, router } = await shown([
+      {
+        ...proposed(1, "closing the month", "workflow", 9),
+        personApproves: [2],
+      },
     ]);
-    const link = [...document.querySelectorAll("a")].find(
-      (each) => each.textContent === "Draft it"
+    press("Start chat");
+    await settle();
+    expect(sent).toHaveLength(1);
+    expect(sent[0]?.question.start?.make).toStrictEqual({ kind: "workflow" });
+    expect(sent[0]?.question.text).toContain(
+      "2. Do it (a person approves this step)"
     );
+    expect(router.state.location.pathname).toBe(`/chats/${sent[0]?.id}`);
+  });
 
+  it("opens New app with the selected opportunity as an editable draft", async () => {
+    const { sent, router } = await shown([
+      proposed(1, "tracking tenders", "app", 8),
+    ]);
+    const link = [...document.links].find(
+      (each) => wordsOf(each) === "Draft it"
+    );
     await act(async () => {
       link?.click();
       await Promise.resolve();
     });
     await settle();
+    expect(router.state.location.pathname).toBe("/apps/new");
+    expect(draftFor("me", undefined, newAppSlot).text).toContain(
+      "Draft an App for the opportunity “Tracking tenders”."
+    );
+    expect(sent).toHaveLength(0);
+  });
+
+  it("disables Start chat visually while keeping it focusable with a tooltip when no AI provider is connected", async () => {
+    const models = Promise.withResolvers<string[]>();
+    const { sent } = await shown(
+      [proposed(1, "closing the month", "workflow", 9)],
+      undefined,
+      "/brain/opportunities",
+      models.promise
+    );
+    await settle();
+    const startChat = button("Start chat");
+    if (startChat === undefined) {
+      throw new Error("Missing Start chat button");
+    }
+    const blockedClass = startChat.className;
+    await act(async () => {
+      models.resolve([]);
+      await models.promise;
+    });
+    await settle();
+    const reason = "No AI provider connected.";
 
     expect({
-      at: router.state.location.href,
-      calls,
+      ariaDisabled: startChat.getAttribute("aria-disabled"),
+      dataDisabled: startChat.dataset.disabled !== undefined,
+      ariaDescription: startChat.getAttribute("aria-description"),
+      nativeDisabled: startChat.disabled,
+      tabIndex: startChat.tabIndex,
     }).toStrictEqual({
-      at: "/?make=workflow&opportunity=work-1",
-      calls: ["list"],
+      ariaDisabled: "true",
+      dataDisabled: true,
+      ariaDescription: null,
+      nativeDisabled: false,
+      tabIndex: 0,
+    });
+
+    await act(async () => {
+      startChat.click();
+      for (const key of ["Enter", " "]) {
+        startChat.dispatchEvent(
+          new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true })
+        );
+        startChat.dispatchEvent(
+          new KeyboardEvent("keyup", { key, bubbles: true, cancelable: true })
+        );
+      }
+      await Promise.resolve();
+    });
+    expect(sent).toHaveLength(0);
+
+    await act(async () => {
+      document.dispatchEvent(
+        new KeyboardEvent("keydown", { key: "Tab", bubbles: true })
+      );
+      startChat.focus();
+      await Promise.resolve();
+    });
+    expect({
+      focused: document.activeElement === startChat,
+      tooltip: openTooltip()?.textContent,
+      description: descriptionOf(startChat),
+    }).toStrictEqual({
+      focused: true,
+      tooltip: reason,
+      description: reason,
+    });
+
+    vi.useFakeTimers();
+    onTestFinished(() => {
+      vi.useRealTimers();
+    });
+    await act(async () => {
+      startChat.blur();
+      vi.advanceTimersByTime(durations.tooltipLeave + 50);
+      await Promise.resolve();
+    });
+    expect(openTooltip()).toBeUndefined();
+
+    await act(async () => {
+      startChat.dispatchEvent(
+        new PointerEvent("pointerenter", { pointerType: "mouse" })
+      );
+      vi.advanceTimersByTime(durations.tooltipDelay + 50);
+      await Promise.resolve();
+    });
+    expect({
+      tooltip: openTooltip()?.textContent,
+      description: descriptionOf(startChat),
+      sameBlockedStyle: button("Start chat")?.className === blockedClass,
+    }).toStrictEqual({
+      tooltip: reason,
+      description: reason,
+      sameBlockedStyle: true,
+    });
+    vi.useRealTimers();
+  });
+
+  it("switches Start chat from disabled to enabled styling when models finish loading", async () => {
+    const models = Promise.withResolvers<string[]>();
+    await shown(
+      [proposed(1, "closing the month", "workflow", 9)],
+      undefined,
+      "/brain/opportunities",
+      models.promise
+    );
+    await settle();
+    const startChat = button("Start chat");
+    if (startChat === undefined) {
+      throw new Error("Missing Start chat button");
+    }
+    const blockedClass = startChat.className;
+    await act(async () => {
+      models.resolve(["openai/gpt-5"]);
+      await models.promise;
+    });
+    await settle();
+    const after = button("Start chat");
+
+    expect({
+      stylingChanged: after?.className !== blockedClass,
+      dataDisabled: after?.dataset.disabled !== undefined,
+      ariaDisabled: after?.getAttribute("aria-disabled"),
+      ariaDescribedBy: after?.getAttribute("aria-describedby"),
+    }).toStrictEqual({
+      stylingChanged: true,
+      dataDisabled: false,
+      ariaDisabled: null,
+      ariaDescribedBy: null,
     });
   });
 });

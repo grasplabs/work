@@ -28,6 +28,7 @@ import {
 import { useFollowedChat } from "./chat-watch.ts";
 import type { Problem, StopNote } from "./dictation.ts";
 import { draftKeyOf, emptyDraft, moveNewDraft, useDraft } from "./drafts.ts";
+import type { Draft } from "./drafts.ts";
 import type { BoxMention } from "./mentions.tsx";
 import { chatMentionsOf } from "./mentions.tsx";
 import {
@@ -179,24 +180,22 @@ export interface AskOptions {
    * What each question is about: the page it is asked on (chat-subject.ts).
    */
   subject?: ChatSubject;
-  /**
-   * What "Make something" started the new chat to make (`ChatMake`),
-   * which the chat keeps: the first question makes the chat with it.
-   */
+  /** What a new chat for this box is making. */
   make?: ChatMake;
-  /**
-   * Whose draft a box with no chat yet keeps (drafts.ts): the slot's
-   * next chat's unless given, as a start with a purpose of its own has
-   * (Make something, an opportunity's brief), so what it
-   * fills in never takes the place of the person's own.
-   */
-  draft?: string;
 }
+
+// A starter sends its own words and waits for core before opening a chat.
+// Only Chat's start has a box to take back a failed starter.
+type Source =
+  | "box"
+  | "action"
+  | { make: ChatMake | undefined; restore: boolean };
 
 const noOptions: AskOptions = {};
 
 /** A question that failed to send, and the key it went with. */
 export interface Unsent {
+  make?: ChatMake;
   key: string;
   /** Its words. */
   question: string;
@@ -209,6 +208,21 @@ export interface Unsent {
   /** The chat it went to, which it may have started: asked again, there. */
   chatId: string;
 }
+
+// A workflow starter can be retried from the box. Send the same purpose
+// with its question so the retry keeps both the chat and the request key.
+const purposeFor = (
+  source: Source,
+  question: string,
+  unsent: Unsent | null,
+  defaultMake: ChatMake | undefined
+): { make?: ChatMake } => {
+  const retry =
+    source === "box" && unsent?.question === question ? unsent.make : undefined;
+  const make =
+    typeof source === "object" ? source.make : (retry ?? defaultMake);
+  return make === undefined ? {} : { make };
+};
 
 /**
  * All a question is asked with, as one text: its words, the chat, the
@@ -223,6 +237,7 @@ export const askedWith = (asked: {
   files: readonly string[];
   mentions: readonly unknown[];
   subject: unknown;
+  make?: ChatMake;
 }): string => JSON.stringify(asked);
 
 /**
@@ -266,6 +281,27 @@ const chatFor = (
     : { chatId, start: startOf(chatId) };
 
 /**
+ * Removes a starter's prompt from `draft` after a retry succeeds, only
+ * when a prior failed send of that same starter restored it (`restored`).
+ */
+export const draftAfterStarter = (
+  draft: Draft,
+  question: string,
+  restored: string | null
+): Draft => {
+  if (restored !== question) {
+    return draft;
+  }
+  if (draft.text === question) {
+    return emptyDraft;
+  }
+  const prefix = `${question}\n\n`;
+  return draft.text.startsWith(prefix)
+    ? { ...draft, text: draft.text.slice(prefix.length) }
+    : draft;
+};
+
+/**
  * What the box to ask in needs: the text, model and effort, and asking in
  * `chatId`, or in a new chat named after the question.
  */
@@ -277,14 +313,13 @@ export const useAsk = (
   efforts: Readonly<Record<string, ModelEfforts>> = noModelEfforts,
   /** Which of the tab's open chats a new chat becomes. */
   slot: ChatSlot = "chat",
-  { onChat, subject, make, draft: drafting }: AskOptions = noOptions
+  { onChat, subject, make }: AskOptions = noOptions
 ) => {
   const { identity } = useRouteContext({ from: "/_shell" });
   const { busy, failure, run } = useCoreAction();
   const holdHeartbeat = useHoldHeartbeat();
   const holdAlive = useHoldAlive();
-  const draftScope = drafting ?? slot;
-  const [draft, changeDraft] = useDraft(identity.userId, chatId, draftScope);
+  const [draft, changeDraft] = useDraft(identity.userId, chatId, slot);
   const { text, mentions } = draft;
   // Why dictating into the text stopped on its own, kept with it: the box
   // it stopped in may have gone (dictation.ts).
@@ -302,7 +337,7 @@ export const useAsk = (
   // made: the box is that one's still once it opens.
   // Two empty slots can have different drafts. Never carry the files
   // attached to the personal chat into New app (or the other way round).
-  const draftKey = draftKeyOf(identity.userId, chatId, draftScope);
+  const draftKey = draftKeyOf(identity.userId, chatId, slot);
   const [draftOf, setDraftOf] = useState(draftKey);
   const [made, setMade] = useState<string>();
   // Which box the draft is in: another once the box shows another chat's
@@ -322,6 +357,9 @@ export const useAsk = (
   // key, so a chat made for it, or the question itself, is never made
   // twice (`questionKeyFor`).
   const unsent = useRef<Unsent | null>(null);
+  // The starter prompt this box restored after a failed send, so retrying
+  // that starter removes only what we restored and never text typed by hand.
+  const restoredStarter = useRef<string | null>(null);
   // The question on its way here (pending-question.ts), and the box's own
   // ID, which only it takes back.
   const owner = useBoxOwner();
@@ -437,13 +475,16 @@ export const useAsk = (
     question: string,
     carried: readonly BoxFile[],
     mentioned: readonly BoxMention[],
-    fromBox: boolean
+    source: Source
   ): Promise<boolean> => {
     if (sending.current || otherOnItsWay) {
       return false;
     }
     sending.current = true;
     setReturnedWhy(undefined);
+    const fromBox = source === "box";
+    const starter = typeof source === "object" ? source : undefined;
+    const purpose = purposeFor(source, question, unsent.current, make);
     const named = chatMentionsOf(mentioned);
     // The same question goes with the same key (`questionKeyFor`).
     const askedAs = askedWith({
@@ -454,11 +495,12 @@ export const useAsk = (
       files: carried.map(({ id }) => id),
       mentions: named,
       subject,
+      ...purpose,
     });
     const key = questionKeyFor(unsent.current, question, askedAs);
     const { chatId: askedIn, start } = chatFor(chatId, unsent.current, key, {
       title: seedTitleOf(question),
-      ...(make === undefined ? {} : { make }),
+      ...purpose,
     });
     if (start !== undefined) {
       starting(askedIn, start);
@@ -495,7 +537,9 @@ export const useAsk = (
       // The box is the chat's still once it opens.
       setMade(askedIn);
       // It takes what was typed for the next chat while it went.
-      moveNewDraft(identity.userId, draftScope, askedIn);
+      if (!starter) {
+        moveNewDraft(identity.userId, slot, askedIn);
+      }
       if (activeChat(slot) === undefined) {
         setActiveChat(askedIn, slot);
       }
@@ -521,7 +565,9 @@ export const useAsk = (
         ...(start === undefined ? {} : { start }),
         key,
       });
-      going();
+      if (!starter) {
+        going();
+      }
       await sent;
     };
     // Whether core refused the chat's start for good: its ID is no chat
@@ -575,7 +621,35 @@ export const useAsk = (
       } else {
         setPending(askedIn, { ...asked, state: { failed: why } });
       }
-      unsent.current = { key, question, asked: askedAs, chatId: askedIn };
+      unsent.current = {
+        key,
+        question,
+        asked: askedAs,
+        chatId: askedIn,
+        ...purpose,
+      };
+      if (starter) {
+        // This chat never opened. Keep the retry key here, and keep any
+        // words typed before or during the attempt below the starter.
+        startRefused(askedIn);
+        if (starter.restore) {
+          changeDraft((now) => {
+            const already =
+              now.text === question || now.text.startsWith(`${question}\n\n`);
+            if (!already) {
+              restoredStarter.current = question;
+            }
+            if (already) {
+              return now;
+            }
+            return {
+              ...now,
+              text: now.text === "" ? question : `${question}\n\n${now.text}`,
+            };
+          });
+        }
+        return false;
+      }
       going();
       if (refused) {
         startRefused(askedIn);
@@ -585,6 +659,14 @@ export const useAsk = (
       return false;
     }
     unsent.current = null;
+    if (starter?.restore === true) {
+      const restored = restoredStarter.current;
+      restoredStarter.current = null;
+      changeDraft((now) => draftAfterStarter(now, question, restored));
+    } else if (fromBox) {
+      restoredStarter.current = null;
+    }
+    going();
     chatMade(askedIn);
     for (const { id } of carried) {
       attached.delete(id);
@@ -607,12 +689,12 @@ export const useAsk = (
     question: string,
     carried: readonly BoxFile[] = [],
     mentioned: readonly BoxMention[] = [],
-    fromBox = false
+    source: Source = "action"
   ): Promise<boolean> => {
     // Let go of however it ends, a throw included (React Compiler takes
     // no `try` with a `finally` alone).
     const arrived = onItsWay();
-    return await askOnItsWay(question, carried, mentioned, fromBox).finally(
+    return await askOnItsWay(question, carried, mentioned, source).finally(
       arrived
     );
   };
@@ -685,7 +767,7 @@ export const useAsk = (
       onRemoveFile: removeFile,
       onSend: () => {
         setFileProblem(undefined);
-        void ask(text, files, mentions, true);
+        void ask(text, files, mentions, "box");
       },
       // Only in a chat: before there is one, nothing is answered to stop.
       ...(chatId === undefined
@@ -697,6 +779,7 @@ export const useAsk = (
           }),
     },
     ask,
+    opening: made !== undefined,
     /**
      * Changes when the box shows another chat's draft, not when a question
      * made the chat it shows: the box's editor starts afresh with it.

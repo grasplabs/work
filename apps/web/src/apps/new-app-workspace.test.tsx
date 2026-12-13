@@ -63,9 +63,16 @@ const show = async (
   models = Promise.resolve(["openai/gpt-5"])
 ) => {
   const sent: { id: string; question: ChatQuestion }[] = [];
+  let opportunitiesRead = 0;
   let receive: ((update: ChatUpdate) => void) | undefined;
   const session = {
     apps: { overview: async () => await Promise.resolve([]) },
+    opportunities: {
+      list: async () => {
+        opportunitiesRead += 1;
+        return await Promise.resolve([]);
+      },
+    },
     chats: {
       offered: async () => ({ models: await models, efforts: {} }),
       send: async (id: string, question: ChatQuestion) => {
@@ -126,7 +133,12 @@ const show = async (
     await router.load();
   });
   await settle();
-  return { router, sent, update: (next: ChatUpdate) => receive?.(next) };
+  return {
+    router,
+    sent,
+    opportunitiesRead: () => opportunitiesRead,
+    update: (next: ChatUpdate) => receive?.(next),
+  };
 };
 
 const buttonNamed = (name: string) => {
@@ -151,6 +163,15 @@ const panel = () =>
   document
     .querySelector('[aria-label="Show or hide the chat"]')
     ?.getAttribute("aria-expanded");
+
+const descriptionOf = (element: Element): string =>
+  (element.getAttribute("aria-describedby") ?? "")
+    .split(" ")
+    .filter((id) => id !== "")
+    .map(
+      (id) => document.querySelector(`#${CSS.escape(id)}`)?.textContent ?? ""
+    )
+    .join(" ");
 
 const promptBox = () => {
   const box = document.querySelector('[role="textbox"]');
@@ -206,12 +227,37 @@ describe("New app", () => {
 
   it("keeps linked and clicked ideas out of the draft without an AI provider", async () => {
     const models = Promise.withResolvers<string[]>();
-    await show("/apps/new?idea=quote", "builder", models.promise);
+    const { sent } = await show(
+      "/apps/new?idea=quote",
+      "builder",
+      models.promise
+    );
+    const pill = buttonNamed("Track invoice approvals");
+    expect({
+      description: descriptionOf(pill),
+      ariaDescription: pill.getAttribute("aria-description"),
+    }).toStrictEqual({
+      description: "Loading models…",
+      ariaDescription: null,
+    });
+    await press("Track invoice approvals");
+    expect(draftFor("person", undefined, newAppSlot).text).toBe("");
     await act(async () => {
       models.resolve([]);
       await models.promise;
     });
     await settle();
+    act(() => {
+      pill.focus();
+    });
+    expect(document.activeElement).toBe(pill);
+    expect({
+      description: descriptionOf(pill),
+      ariaDescription: pill.getAttribute("aria-description"),
+    }).toStrictEqual({
+      description: "No AI provider connected.",
+      ariaDescription: null,
+    });
     await press("Track invoice approvals");
     const starters = [
       "Track invoice approvals",
@@ -220,10 +266,14 @@ describe("New app", () => {
     ];
     expect({
       off: document.querySelector('[data-slot="no-provider-box"]')?.textContent,
-      disabled: starters.map((name) => buttonNamed(name).disabled),
+      sent,
+      disabled: starters.map(
+        (name) => buttonNamed(name).getAttribute("aria-disabled") === "true"
+      ),
       draft: draftFor("person", undefined, newAppSlot).text,
     }).toStrictEqual({
       off: "Off until an AI provider is connected",
+      sent: [],
       disabled: [true, true, true],
       draft: "",
     });
@@ -307,6 +357,40 @@ describe("New app", () => {
     await settle();
     expect(wordsOf(document.body)).toContain("Review the plan in chat.");
     expect(sent).toHaveLength(0);
+  });
+
+  it("drops an empty opportunity query and still reads an idea beside it", async () => {
+    const empty = await show("/apps/new?opportunity=", "admin");
+    const validatedSearch: unknown = empty.router.state.matches.at(-1)?.search;
+    const opportunity: unknown =
+      typeof validatedSearch === "object" && validatedSearch !== null
+        ? Reflect.get(validatedSearch, "opportunity")
+        : undefined;
+    expect({
+      opportunity,
+      reads: empty.opportunitiesRead(),
+      box: promptBox().textContent,
+    }).toStrictEqual({
+      opportunity: undefined,
+      reads: 0,
+      box: "",
+    });
+
+    act(() => {
+      root?.unmount();
+    });
+    document.body.replaceChildren();
+    forgetActiveChats();
+    localStorage.clear();
+
+    const withIdea = await show("/apps/new?opportunity=&idea=quote", "admin");
+    expect({
+      reads: withIdea.opportunitiesRead(),
+      prefilled: promptBox().textContent.includes("every open quote"),
+    }).toStrictEqual({
+      reads: 0,
+      prefilled: true,
+    });
   });
 
   it("takes a reader back to the Apps they can open", async () => {

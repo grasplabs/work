@@ -36,7 +36,7 @@ import { BuildsFailure, workOf } from "./builds.tsx";
 import type { AnswerUnderWay, HeldStatus } from "./chat-states.ts";
 import { newAppSlot } from "./chat-subject.ts";
 import { useOlder } from "./chat-watch.ts";
-import { boxOff, showsThinking } from "./composer.tsx";
+import { showsThinking } from "./composer.tsx";
 import { FailureLine } from "./failure-line.tsx";
 import type { ChatView } from "./follow-chat.ts";
 import { askOfferOf } from "./global-chat.tsx";
@@ -49,6 +49,7 @@ import {
 import { shownPending, usePending } from "./pending-question.ts";
 import { reading } from "./reading.stylex.ts";
 import { ChatSources } from "./sources.tsx";
+import { StarterTip, useStarterReason } from "./starter-tip.tsx";
 import { useSubjectBar } from "./subject-bar.tsx";
 import type { ChatThread as ChatThreadType } from "./thread.tsx";
 import { useNewLine } from "./unread.ts";
@@ -103,14 +104,17 @@ const styles = stylex.create({
     overflowWrap: "anywhere",
     color: {
       default: colors.bodyForeground,
-      ":hover:not(:disabled)": {
+      ":hover:not([aria-disabled=true])": {
         default: null,
         [media.hover]: colors.foreground,
       },
-      ":focus-visible:not(:disabled)": colors.foreground,
+      ":focus-visible:not([aria-disabled=true])": colors.foreground,
     },
-    cursor: { default: "pointer", ":disabled": "default" },
-    opacity: { default: null, ":disabled": size.opacityDisabled },
+    cursor: { default: "pointer", ":is([aria-disabled=true])": "default" },
+    opacity: {
+      default: null,
+      ":is([aria-disabled=true])": size.opacityDisabled,
+    },
     transitionProperty: "color",
     transitionDuration: duration.hover,
     transitionTimingFunction: duration.ease,
@@ -508,11 +512,11 @@ export const ChatConversation = ({
 };
 
 const AppIdeas = ({
-  disabled,
+  reason,
   loading,
   onPick,
 }: {
-  disabled: boolean;
+  reason: string | undefined;
   loading: boolean;
   onPick: (text: string) => void;
 }) => {
@@ -524,7 +528,7 @@ const AppIdeas = ({
   // to be off. Consume it once. Clearing a suggestion or reopening the panel
   // must not fill it again, and an existing edited draft wins.
   const start = useEffectEvent((idea: AppIdea) => {
-    if (!disabled) {
+    if (reason === undefined) {
       onPick(i18n._(idea.idea));
     }
     void navigate({ to: "/apps/new", search: {}, replace: true });
@@ -539,17 +543,21 @@ const AppIdeas = ({
     <fieldset {...stylex.props(styles.ideas)}>
       <legend {...stylex.props(visuallyHidden)}>{t`Start from an idea`}</legend>
       {appIdeas.map((idea) => (
-        <button
-          key={idea.key}
-          type="button"
-          disabled={loading || disabled}
-          onClick={() => {
-            onPick(i18n._(idea.idea));
-          }}
-          {...stylex.props(styles.idea, focusRing)}
-        >
-          {i18n._(idea.title)}
-        </button>
+        <StarterTip reason={reason} key={idea.key}>
+          <button
+            type="button"
+            onClick={
+              reason === undefined
+                ? () => {
+                    onPick(i18n._(idea.idea));
+                  }
+                : undefined
+            }
+            {...stylex.props(styles.idea, focusRing)}
+          >
+            {i18n._(idea.title)}
+          </button>
+        </StarterTip>
       ))}
     </fieldset>
   );
@@ -591,6 +599,11 @@ export const ChatFooter = ({
   const work = workOf(builds);
   const offer = askOfferOf(chat);
   const unavailable = unavailableText(modelsUnavailable);
+  const reason = useStarterReason(
+    modelsUnavailable,
+    composer.models === undefined,
+    composer.busy
+  );
   // Under a plan that waits for the person, the box is where to change it.
   const placeholder =
     pendingCard(view.messages, view.running) === undefined
@@ -625,8 +638,9 @@ export const ChatFooter = ({
       {chat.slot === newAppSlot && chatId === undefined ? (
         <AppIdeas
           loading={composer.models === undefined}
-          disabled={
-            composer.busy || boxOff(composer.models, composer.model) || !canPick
+          reason={
+            reason ??
+            (canPick ? undefined : t`Clear your draft to use an example.`)
           }
           onPick={(text) => {
             setPicked({ box, text });

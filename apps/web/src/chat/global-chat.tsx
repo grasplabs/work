@@ -103,7 +103,7 @@ const chatNames: FrameRead<Loaded<ChatNames>> = {
 /** Why nothing can be asked yet: no AI provider, or the models unreadable. */
 export type ModelsUnavailable =
   | { why: "provider" }
-  | { why: "read"; text: string };
+  | { why: "read"; offline: boolean; text: string };
 
 /**
  * Why nothing can be asked yet, if that is so: the models are what a
@@ -121,7 +121,7 @@ const useModelsUnavailable = (
   }
   const text = notLoadedText(models, i18n);
   return models.state !== "missing" && text !== undefined
-    ? { why: "read", text }
+    ? { why: "read", offline: models.state === "offline", text }
     : undefined;
 };
 

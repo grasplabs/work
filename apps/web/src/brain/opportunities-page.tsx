@@ -28,6 +28,7 @@ import * as stylex from "@stylexjs/stylex";
 import { Link } from "@tanstack/react-router";
 import { Fragment, useState } from "react";
 
+import { useNewChat } from "../chat/use-new-chat.ts";
 import type { CoreConnection } from "../core-connection.ts";
 import { changeFailureText } from "../core-dropped-error.ts";
 import { ErrorText } from "../error-text.tsx";
@@ -36,14 +37,14 @@ import { NotLoadedState } from "../frame/page-states.tsx";
 import type { Loaded } from "../load-from-core.tsx";
 import { useCore } from "../use-core.ts";
 import { OpportunitiesFrame } from "./opportunities-frame.tsx";
-import { draftOf, titleOf } from "./opportunity-drafts.ts";
+import { briefOf, titleOf } from "./opportunity-drafts.ts";
 
 // Opportunities (GRA-1750): what Grasp could automate or improve, from how
 // the company's teams describe their work and how five or more of a team
 // were seen doing it (GRA-1764), for admins. Each is one of a team's
 // routines, the largest first, with what it rests on and what Grasp
 // proposes; an admin dismisses one until its evidence changes, or drafts
-// it (GRA-1751): an App or a workflow in Make something's chat, a skill on
+// it (GRA-1751): an App on New app, a workflow in a chat, a skill on
 // Skills, each started with what the card shows, under the admin's own
 // name (opportunity-drafts.ts). Core holds every rule (opportunities.ts):
 // the page only asks.
@@ -282,21 +283,44 @@ const DiffersText = ({
   );
 };
 
-/**
- * Draft it: Make something's chat for an App or a workflow, its box
- * filled with the opportunity's brief, or Skills' editor filled with a
- * skill for it; none for a change or a connection alone. Nothing is made
- * or asked of a model until the admin sends or saves it.
- */
-const DraftLink = ({ opportunity }: { opportunity: Opportunity }) => {
+type Start = ReturnType<typeof useNewChat>["start"];
+
+/** A workflow asks immediately. An App or skill opens an editable draft. */
+const DraftAction = ({
+  opportunity,
+  start,
+}: {
+  opportunity: Opportunity;
+  start: Start;
+}) => {
   const { t, i18n } = useLingui();
-  const draft = draftOf(opportunity.form);
-  if (draft === null) {
+  const { form, routine } = opportunity;
+  if (form !== "app" && form !== "skill" && form !== "workflow") {
     return null;
   }
   // Named for its opportunity, so a list of the page's links tells them
   // apart; it starts with the words it shows.
   const title = titleOf(opportunity, i18n.locale);
+  if (form === "workflow") {
+    const blocked = start.reason !== undefined;
+    return (
+      <Button
+        aria-label={t`Start chat about “${title}”`}
+        disabled={blocked}
+        focusableWhenDisabled={blocked}
+        size="sm"
+        tooltip={start.reason}
+        variant="outline"
+        onClick={() =>
+          start.send?.(briefOf(opportunity, "workflow", i18n), {
+            kind: "workflow",
+          })
+        }
+      >
+        <Trans>Start chat</Trans>
+      </Button>
+    );
+  }
   const named = t({
     message: `Draft it for “${title}”`,
     context: "drafts what an opportunity proposes, named for it",
@@ -305,15 +329,14 @@ const DraftLink = ({ opportunity }: { opportunity: Opportunity }) => {
     message: "Draft it",
     context: "drafts what an opportunity proposes",
   });
-  const { routine } = opportunity;
   return (
     <Button aria-label={named} asChild size="sm" variant="outline">
-      {draft.kind === "skill" ? (
+      {form === "skill" ? (
         <Link search={{ opportunity: routine }} to="/brain/skills">
           {label}
         </Link>
       ) : (
-        <Link search={{ make: draft.kind, opportunity: routine }} to="/">
+        <Link search={{ opportunity: routine }} to="/apps/new">
           {label}
         </Link>
       )}
@@ -327,11 +350,13 @@ const figure = (value: number | null): string =>
 
 /** One opportunity, as its card shows it. */
 const OpportunityCard = ({
+  start,
   opportunity,
   busy,
   onDismiss,
 }: {
   opportunity: Opportunity;
+  start: Start;
   busy: boolean;
   onDismiss: () => void;
 }) => {
@@ -419,7 +444,7 @@ const OpportunityCard = ({
           {seen === null ? null : <SeenSection seen={seen} />}
           {differs === null ? null : <DiffersText differs={differs} />}
           <div {...stylex.props(styles.row)}>
-            <DraftLink opportunity={opportunity} />
+            <DraftAction opportunity={opportunity} start={start} />
             <Button
               disabled={busy}
               onClick={onDismiss}
@@ -507,6 +532,7 @@ export const OpportunitiesPage = ({
   reread: () => Promise<void>;
 }) => {
   const core = useCore();
+  const { start, composer } = useNewChat("page");
   const { i18n, t } = useLingui();
   // Whether each opportunity hidden or shown again on this page is hidden
   // now, by its routine, until the route has read them again: from then
@@ -579,6 +605,9 @@ export const OpportunitiesPage = ({
         <NotLoadedState heading="h2" page={read} reread={reread} />
       )}
       {failed === undefined ? null : <ErrorText>{failed}</ErrorText>}
+      {composer.failure === undefined ? null : (
+        <ErrorText>{composer.failure}</ErrorText>
+      )}
       {stillHidden === undefined ? null : (
         <div {...stylex.props(styles.row)}>
           <Text as="span" size="sm">
@@ -616,6 +645,7 @@ export const OpportunitiesPage = ({
         <ul {...stylex.props(styles.cards)}>
           {open.map((opportunity) => (
             <OpportunityCard
+              start={start}
               busy={busy}
               key={opportunity.routine}
               onDismiss={() => {

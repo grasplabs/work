@@ -8,15 +8,9 @@ import type { Session } from "../core.ts";
 import { formatDecimal, formatList } from "../format.ts";
 import type { Loaded } from "../load-from-core.tsx";
 
-// Drafting from an opportunity an admin picks (GRA-1751), through the
-// paths a builder already has, never one of its own: a workflow or an
-// App is Make something's chat (`/?make=`), whose box the opportunity
-// fills with a brief to change and send (chat/chat-start.tsx); a skill is
-// the admin's own, written on Brain › Skills, whose editor it fills
-// (skills-page.tsx), since a chat's agent never writes one. Nothing is
-// asked of a model until the admin sends the brief, and the brief holds
-// only what the opportunity's card shows them: its name, steps and the
-// ones a person approves, its figures and the systems to connect first.
+// An admin starts a workflow chat with the opportunity's brief, opens an
+// editable App brief on New app or starts a skill on Brain › Skills. The
+// brief only holds what the opportunity's card shows them.
 // For a routine only seen in activity (GRA-1764), its steps are the ones
 // seen, each with its system and the steps that copy data marked, as the
 // card shows them.
@@ -59,16 +53,6 @@ export const useStartFrom = (
       current = false;
     };
   }, [opportunity, start]);
-};
-
-/** Where an opportunity proposed as `form` is drafted: Make something's chat for an App or a workflow, Skills for a skill; none for a change or a connection alone. */
-export const draftOf = (
-  form: Opportunity["form"]
-): { kind: ChatPlanKind } | { kind: "skill" } | null => {
-  if (form === "workflow" || form === "app" || form === "skill") {
-    return { kind: form };
-  }
-  return null;
 };
 
 /** A work's name as a title: starting with a capital, for display alone (it is named in lower case, as an activity: onboarding/team-map.ts). */
@@ -147,7 +131,7 @@ const figureLinesOf = (opportunity: Opportunity, i18n: I18n): string[] => {
 };
 
 /**
- * What Make something's box starts with for `opportunity`, drafted as
+ * The opening question for `opportunity`, drafted as
  * `kind`: what to make and from which opportunity, its steps, its
  * figures and what to connect first, for the admin to change and send.
  */

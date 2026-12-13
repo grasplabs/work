@@ -7,7 +7,7 @@ import type { Page } from "@playwright/test";
 import { coreAnswers } from "./core-answers.ts";
 import { test } from "./csp.ts";
 import { inboxList, showAll, toItem } from "./inbox.ts";
-import { approvalDrawn, modelScripts } from "./model-scripts.ts";
+import { approvalDrawn } from "./model-scripts.ts";
 import { peopleIn } from "./people.ts";
 import type { Person } from "./people.ts";
 import { toastSaying } from "./said.ts";
@@ -91,14 +91,18 @@ const drawnAndPublished = async (
 ): Promise<{ workflow: string; name: string }> => {
   const core = coreAnswers(page);
   await page.goto("/workflows");
-  await page.getByRole("link", { name: "Make something" }).click();
+  await page.getByRole("button", { name: "Make something" }).click();
   // Nothing is made until Build it: then it lands on the workflow, where
   // Grasp draws it in the chat docked beside it.
+  await expect(page).toHaveURL(/\/chats\/[^/?]+$/u, pageRead);
   await expect(
-    page.getByRole("heading", { name: "What do you want to get done?" })
-  ).toBeVisible(pageRead);
-  const ask = page.getByRole("textbox", { name: "Your question" });
-  await ask.fill(modelScripts.drawsApproval.opener);
+    page.getByText("Which process do you want to automate?")
+  ).toBeVisible(agentTurn);
+  const ask = page.getByRole("textbox", { name: "Ask Grasp" });
+  await ask.fill("Approve each invoice: the approver I name decides on it.");
+  await expect(
+    page.getByRole("button", { name: "Send", exact: true })
+  ).toBeEnabled(pageRead);
   await ask.press("Enter");
   await page
     .getByRole("region", { name: "Here's what Grasp will make" })

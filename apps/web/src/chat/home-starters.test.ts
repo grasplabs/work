@@ -5,8 +5,8 @@ import { homeStartersOf } from "./home-starters.ts";
 import type { HomeFacts, HomeStarter } from "./home-starters.ts";
 
 // What Chat's start offers someone who has never chatted: up to four
-// starting points, chosen from what Grasp knows of them, each filling the
-// box with a question or leading to its page.
+// starting points, chosen from what Grasp knows of them, each asking a
+// question or leading to its page.
 
 i18n.loadAndActivate({ locale: "en", messages: {} });
 
@@ -26,10 +26,7 @@ const said = (starters: readonly HomeStarter[]) =>
     does:
       starter.kind === "prompt"
         ? { asks: i18n._(starter.prompt) }
-        : {
-            opens: starter.to,
-            ...(starter.to === "/" ? { search: starter.search } : {}),
-          },
+        : { opens: starter.to },
   }));
 
 describe("a first time's starting points", () => {
@@ -88,7 +85,9 @@ describe("a first time's starting points", () => {
     expect(said(starters)).toStrictEqual([
       {
         title: "Automate a routine",
-        does: { opens: "/", search: { make: "workflow" } },
+        does: {
+          asks: "Ask me which process I want to automate and how I do it today.",
+        },
       },
     ]);
   });
