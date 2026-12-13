@@ -3,7 +3,6 @@ import { media, size } from "@grasp-os/ui/lib/tokens.stylex";
 import * as stylex from "@stylexjs/stylex";
 import type { ComponentPropsWithRef, ReactElement, ReactNode } from "react";
 
-import type { RegionId } from "../brain/brain-atlas.ts";
 import { useOwnSidebarTrigger } from "./header-presence.tsx";
 import { UnmarkedLink } from "./unmarked-link.tsx";
 
@@ -25,7 +24,7 @@ export type Crumb =
   | {
       label: string;
       to: "/brain";
-      search: { region?: RegionId; group?: string; note?: string };
+      search: { space: string };
     }
   | { label: string; to: "/brain/$noteId"; params: { noteId: string } }
   | {

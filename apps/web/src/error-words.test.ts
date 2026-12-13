@@ -218,6 +218,7 @@ const areaCodes: [string, string][] = [
   }),
   ...personCodes(brainMemoryErrors, {
     "brain.correction_reused": true,
+    "brain.memory_reused": true,
     "brain.audience_not_yours": true,
     "brain.share_reused": true,
     "brain.share_taken_back": true,
@@ -226,6 +227,7 @@ const areaCodes: [string, string][] = [
     "brain.invalid": false,
     "brain.forget_missing": true,
     "brain.work_not_found": true,
+    "brain.spaces_changed": true,
   }),
   ...personCodes(skillErrors, {
     "skills.invalid": false,

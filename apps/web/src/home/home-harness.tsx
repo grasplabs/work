@@ -284,6 +284,9 @@ export const openHome = async ({
       },
     },
     unknownOutcomes: { listAll: async () => await Promise.resolve([]) },
+    brainMemories: {
+      contested: async () => await Promise.resolve({ facts: [], next: null }),
+    },
     apps: { list: async () => await Promise.resolve([]) },
     members: {
       list: async () => await Promise.resolve([]),

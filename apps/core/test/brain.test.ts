@@ -311,6 +311,7 @@ describe("the brain's workspace", { timeout: 120_000 }, () => {
       goals: [],
       teams: [],
       teamGroups: [],
+      teamGroupsRevision: null,
       interviewWeeks: [],
       tools: [],
       sources: [],

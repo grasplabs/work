@@ -19,7 +19,7 @@ import { statementKindLabel } from "./brain.ts";
  * (`components/statement-kind.tsx`). Statements keep their one colour from
  * the graph, so the kind is told apart by its icon, not by a second palette.
  */
-const kindIcon: Record<StatementKind, IconData> = {
+export const kindIcon: Record<StatementKind, IconData> = {
   blocker: CircleAlertIcon,
   timeSink: ClockIcon,
   handover: ArrowLeftRightIcon,

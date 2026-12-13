@@ -1,16 +1,24 @@
 import type { RosterInput } from "@grasp-os/shared/onboarding";
 import { runDurableObjectAlarm, runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
-import { describe, expect, it, vi } from "vite-plus/test";
+import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";
 import { z } from "zod";
 
 import { onboardingStore } from "../src/onboarding/store-stub.ts";
+import { codeOf } from "./app-files.ts";
 import { mockIdp } from "./idp.ts";
 import { answering, eachAloneInTheStore, holdAlarm } from "./interview-link.ts";
 import { teamsMade } from "./members-teams.ts";
 import { arrangementCalls, arrangementReplies } from "./model-provider.ts";
 import type { ProviderReply } from "./model-provider.ts";
-import { auditedDuring, signedInApi, unique } from "./sign-in.ts";
+import {
+  auditedDuring,
+  openRpc,
+  signedIn,
+  signedInApi,
+  staffPerson,
+  unique,
+} from "./sign-in.ts";
 
 // The company's own groups of teams, the brain's regions (core's
 // brain-team-groups.ts), which Grasp arranges by itself (GRA-1993). What
@@ -19,7 +27,9 @@ import { auditedDuring, signedInApi, unique } from "./sign-in.ts";
 // map's four lobes; the model given more than the teams' names, or
 // trusted when it invents a team; the staff list's save held up or
 // failed by the model, or a read asking it; a failure that is never tried
-// again, or tried forever.
+// again, or tried forever; a save by anyone but an admin, one unaudited,
+// unbounded or naming a team it may not, and either writer overwriting
+// what the other kept since it read.
 
 const idp = mockIdp();
 
@@ -422,5 +432,189 @@ describe("the company's groups of teams", { timeout: 120_000 }, () => {
       ),
       owed: owed?.tries,
     }).toStrictEqual({ asked: 0, placed: [], owed: 0 });
+  });
+
+  it("are saved by an admin or Grasp staff let in, never a member or a builder, whole, in place of the set they read, each save audited once with counts", async () => {
+    const admin = await signedInApi(idp, "admin");
+    const member = await signedInApi(idp, "user");
+    const builder = await signedInApi(idp, "builder");
+    onTestFinished(async () => {
+      await env.DB.prepare(
+        "DELETE FROM org_settings WHERE kind = 'staff_access'"
+      ).run();
+    });
+    await admin.api.orgSettings.updateStaffAccess({ on: true });
+    const { core } = await openRpc(
+      await signedIn(idp, "grasp-staff", staffPerson())
+    );
+    const staff = core.authenticate();
+    const tag = unique();
+    const finance = `finance-${tag}`;
+    const sales = `sales-${tag}`;
+    const support = `support-${tag}`;
+    await admin.api.onboarding.saveRoster(await teamsMade(rosterOf(tag)));
+    const read = await admin.api.brain.read();
+    // An unknown team, and Finance named twice: each team in one space at most.
+    const wanted = [
+      { name: `Money ${tag}`, teamIds: [finance, `ghost-${tag}`] },
+      { name: `Front ${tag}`, teamIds: [sales, finance, support] },
+      { name: `Empty ${tag}`, teamIds: [] },
+    ];
+    const refusals = {
+      member: await codeOf(
+        member.api.brain.saveTeamGroups(read.teamGroupsRevision, wanted)
+      ),
+      builder: await codeOf(
+        builder.api.brain.saveTeamGroups(read.teamGroupsRevision, wanted)
+      ),
+      tooMany: await codeOf(
+        admin.api.brain.saveTeamGroups(
+          read.teamGroupsRevision,
+          Array.from({ length: 21 }, (_, index) => ({
+            name: `Space ${index}`,
+            teamIds: [],
+          }))
+        )
+      ),
+      tooLong: await codeOf(
+        admin.api.brain.saveTeamGroups(read.teamGroupsRevision, [
+          { name: "x".repeat(81), teamIds: [] },
+        ])
+      ),
+    };
+    const unchanged = await admin.api.brain.read();
+    const events = await auditedDuring(async () => {
+      await admin.api.brain.saveTeamGroups(read.teamGroupsRevision, wanted);
+    });
+    const saved = await admin.api.brain.read();
+    // Staff, let in, save over the admin's set, audited as staff.
+    const staffEvents = await auditedDuring(async () => {
+      await staff.brain.saveTeamGroups(saved.teamGroupsRevision, [
+        ...saved.teamGroups.map(({ id, name, teamIds }) => ({
+          id,
+          name,
+          teamIds,
+        })),
+        { name: `Staff ${tag}`, teamIds: [] },
+      ]);
+    });
+    const ours = (groups: typeof saved.teamGroups) =>
+      groups
+        .filter(({ name }) => name.endsWith(tag))
+        .map(({ name, teamIds }) => ({ name, teamIds }));
+    const audited = (list: typeof events) =>
+      list
+        .filter(({ action }) => action === "brain.team_groups.saved")
+        .map(({ actor, detail }) => ({
+          actor: actor.type,
+          named: JSON.stringify(detail).includes(tag),
+          teams: detail?.teams,
+        }));
+
+    const afterStaff = await admin.api.brain.read();
+    expect({
+      refused: refusals,
+      unchanged: unchanged.teamGroupsRevision === read.teamGroupsRevision,
+      saved: ours(saved.teamGroups),
+      revised: saved.teamGroupsRevision !== read.teamGroupsRevision,
+      audited: audited(events),
+      staff: {
+        audited: audited(staffEvents),
+        kept: ours(afterStaff.teamGroups).map(({ name }) => name),
+      },
+    }).toStrictEqual({
+      refused: {
+        member: "role.forbidden",
+        builder: "role.forbidden",
+        tooMany: "brain.invalid",
+        tooLong: "brain.invalid",
+      },
+      unchanged: true,
+      saved: [
+        { name: `Money ${tag}`, teamIds: [finance] },
+        { name: `Front ${tag}`, teamIds: [sales, support] },
+        { name: `Empty ${tag}`, teamIds: [] },
+      ],
+      revised: true,
+      audited: [{ actor: "person", named: false, teams: 3 }],
+      staff: {
+        audited: [{ actor: "staff", named: false, teams: 3 }],
+        kept: [`Money ${tag}`, `Front ${tag}`, `Empty ${tag}`, `Staff ${tag}`],
+      },
+    });
+  });
+
+  it("refuse a save over a set someone changed since it was read, and keep the set that was saved", async () => {
+    const first = await signedInApi(idp, "admin");
+    const second = await signedInApi(idp, "admin");
+    const tag = unique();
+    await first.api.onboarding.saveRoster(await teamsMade(rosterOf(tag)));
+    const { teamGroupsRevision: read } = await first.api.brain.read();
+    await first.api.brain.saveTeamGroups(read, [
+      { name: `First ${tag}`, teamIds: [`finance-${tag}`] },
+    ]);
+    // The second admin opened the spaces before the first one saved.
+    const events = await auditedDuring(async () => {
+      await expect(
+        codeOf(
+          second.api.brain.saveTeamGroups(read, [
+            { name: `Second ${tag}`, teamIds: [`sales-${tag}`] },
+          ])
+        )
+      ).resolves.toBe("brain.spaces_changed");
+    });
+    const { teamGroups } = await second.api.brain.read();
+
+    expect({
+      kept: teamGroups
+        .filter(({ name }) => name.endsWith(tag))
+        .map(({ name }) => name),
+      audited: events.filter(({ action }) =>
+        action.startsWith("brain.team_groups")
+      ).length,
+    }).toStrictEqual({ kept: [`First ${tag}`], audited: 0 });
+  });
+
+  it("put the model's answer to the spaces an admin saved while it answered, never over them", async () => {
+    const admin = await signedInApi(idp, "admin");
+    const tag = unique();
+    const finance = `finance-${tag}`;
+    const sales = `sales-${tag}`;
+    const support = `support-${tag}`;
+    await admin.api.onboarding.saveRoster(await teamsMade(rosterOf(tag)));
+    const store = onboardingStore(env);
+
+    const { requests } = await arrangingWith(
+      [
+        async () => {
+          // The model's answer is held until an admin has saved the spaces.
+          const { teamGroupsRevision } = await admin.api.brain.read();
+          await admin.api.brain.saveTeamGroups(teamGroupsRevision, [
+            { name: `Admin ${tag}`, teamIds: [finance] },
+          ]);
+          return arranging({
+            groups: [
+              { name: `Model ${tag}`, teamIds: [finance, sales, support] },
+            ],
+          });
+        },
+      ],
+      async () => await store.arrangeNext()
+    );
+    const { teamGroups } = await admin.api.brain.read();
+
+    expect({
+      asked: requests.length,
+      regions: teamGroups
+        .filter(({ name }) => name.endsWith(tag))
+        .map(({ name, teamIds }) => ({ name, teamIds })),
+    }).toStrictEqual({
+      asked: 1,
+      // The admin's space stands; the teams the admin placed nowhere are arranged beside it.
+      regions: [
+        { name: `Admin ${tag}`, teamIds: [finance] },
+        { name: `Model ${tag}`, teamIds: [sales, support] },
+      ],
+    });
   });
 });

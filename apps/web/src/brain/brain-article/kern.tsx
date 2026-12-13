@@ -1,10 +1,5 @@
 import type { Statement } from "@grasp-os/shared/brain";
 import { Button } from "@grasp-os/ui/components/button";
-import {
-  Collapsible,
-  CollapsibleContent,
-  CollapsibleTrigger,
-} from "@grasp-os/ui/components/collapsible";
 import { Heading } from "@grasp-os/ui/components/heading";
 import { Text } from "@grasp-os/ui/components/text";
 import {
@@ -12,7 +7,7 @@ import {
   TooltipContent,
   TooltipTrigger,
 } from "@grasp-os/ui/components/tooltip";
-import { Icon, TrashIcon } from "@grasp-os/ui/lib/icons";
+import { ClockIcon, Icon, TrashIcon } from "@grasp-os/ui/lib/icons";
 import { focusRingText } from "@grasp-os/ui/lib/styles";
 import {
   colors,
@@ -28,48 +23,57 @@ import type { ReactNode } from "react";
 
 import { formatDay, isoWeek } from "../../format.ts";
 import { ClaimBasis } from "../aggregate.tsx";
+import { summaryFacts } from "../article-kern.ts";
 import type { Kern, StatementRow } from "../article-kern.ts";
-import { Drawing, Panel } from "../brain-home.tsx";
-import { given, groupOf, isTeamClaim, statementWords } from "../brain.ts";
+import { KindDot } from "../brain-chips.tsx";
+import { given, isTeamClaim, kindLabel, statementWords } from "../brain.ts";
 import type { Note } from "../brain.ts";
 import { KindLabel } from "../statement-kind.tsx";
 
-// The pieces of a note's article, as the prototype has them
-// (`components/brain-article/kern.tsx`).
+// The pieces of a note's page (note-article.tsx): its header, and a statement as a line.
 
 const styles = stylex.create({
-  lastHeard: {
-    display: "inline-flex",
-    alignItems: "center",
-    gap: space["2"],
-    marginInlineStart: space["2"],
-    fontSize: font.textXs,
-    lineHeight: font.textXsLine,
-    color: colors.success,
-    whiteSpace: "nowrap",
-  },
-  heardDot: {
-    width: size.severityDot,
-    height: size.severityDot,
-    borderRadius: radius.circle,
-    backgroundColor: colors.success,
-  },
   header: {
     display: "flex",
     flexDirection: "column",
-    gap: space["4"],
-  },
-  sticker: {
-    position: "absolute",
-    insetBlockEnd: space["4"],
-    insetInlineStart: space["5"],
-  },
-  titles: {
-    display: "flex",
-    flexDirection: "column",
     alignItems: "flex-start",
-    gap: space["1"],
+    gap: space["3"],
     minWidth: 0,
+  },
+  titleRow: {
+    display: "flex",
+    alignItems: "center",
+    gap: space["3"],
+    minWidth: 0,
+  },
+  // The facts under the title, each a quiet pill on the page's soft ground.
+  facts: {
+    display: "flex",
+    flexWrap: "wrap",
+    alignItems: "center",
+    gap: space["2"],
+    margin: 0,
+    padding: 0,
+    listStyle: "none",
+  },
+  fact: {
+    display: "inline-flex",
+    alignItems: "center",
+    gap: space["2"],
+    minWidth: 0,
+    paddingBlock: space["1"],
+    paddingInline: space["3"],
+    borderRadius: radius.lg,
+    cornerShape: radius.shape,
+    backgroundColor: colors.muted,
+    fontSize: font.textSm,
+    lineHeight: font.textSmLine,
+    color: colors.bodyForeground,
+  },
+  factMark: {
+    display: "inline-flex",
+    flexShrink: 0,
+    color: colors.mutedForeground,
   },
   line: {
     display: "grid",
@@ -118,85 +122,75 @@ const styles = stylex.create({
     textDecorationLine: { default: "none", ":hover": "underline" },
   },
   remove: { alignSelf: "center" },
-  partHeading: {
-    display: "flex",
-    flexWrap: "wrap",
-    alignItems: "center",
-    justifyContent: "space-between",
-    gap: space["3"],
-  },
-  count: {
-    marginInlineStart: space["2"],
-    fontWeight: font.weightNormal,
-    color: colors.mutedForeground,
-  },
-  fold: {
-    display: "flex",
-    flexDirection: "column",
-    gap: space["5"],
-    paddingTop: space["2"],
-    paddingBottom: space["4"],
-  },
 });
 
-/** When the team was last heard: the date of the newest conversation, so the reader knows how fresh it is. */
-const LastHeard = ({ date }: { date: string }) => {
-  const day = formatDay(date);
-  return (
-    <span {...stylex.props(styles.lastHeard)}>
-      <span aria-hidden="true" {...stylex.props(styles.heardDot)} />
-      <Trans>Last heard {day}</Trans>
-    </span>
-  );
-};
+/** A fact in the strip under the title: its mark, where it has one, and its words. */
+const Fact = ({
+  mark,
+  children,
+}: {
+  mark?: ReactNode;
+  children: ReactNode;
+}) => (
+  <li {...stylex.props(styles.fact)}>
+    {mark === undefined ? null : (
+      <span aria-hidden="true" {...stylex.props(styles.factMark)}>
+        {mark}
+      </span>
+    )}
+    {children}
+  </li>
+);
 
 /**
- * The top of a note's page: the banner of the part it belongs to, as the part's own page shows it,
- * then the title and the summary with when the note was last heard of. On the banner sits who or
- * what the note is: a team's people interviewed, a tool's logo, a conversation's speaker, handed in
- * as `sticker`; a note with none shows the part's drawing.
+ * The top of a note's page: its title, a tool's logo before it, and under it a quiet strip of its
+ * facts: its kind, its summary where that is a few short facts ("9 people", "Not interviewed
+ * yet"), and when it was last heard of. A summary that says more stands under the strip as a
+ * sentence. A source's summary already carries its date.
  */
-export const BannerHeader = ({
+export const NoteHeader = ({
   note,
   kern,
-  sticker,
+  logo,
 }: {
   note: Note;
   kern: Kern;
-  sticker?: ReactNode;
+  /** What the note is, before its title: a tool's logo. */
+  logo?: ReactNode;
 }) => {
-  const group = groupOf[note.kind];
-  // Only a conversation's own page shows who it was with; a team or a piece of work never shows its people.
-  const shown = sticker;
+  const { i18n } = useLingui();
+  const facts = summaryFacts(note.summary, i18n.locale);
+  const heard = note.kind === "source" ? undefined : kern.lastHeard;
+  const day = heard === undefined ? undefined : formatDay(heard);
   return (
     <header {...stylex.props(styles.header)}>
-      <Panel group={group} short>
-        {shown === undefined ? (
-          <Drawing group={group} small />
-        ) : (
-          <div {...stylex.props(styles.sticker)}>{shown}</div>
-        )}
-      </Panel>
-      <div {...stylex.props(styles.titles)}>
+      <div {...stylex.props(styles.titleRow)}>
+        {logo}
         <Heading level={1} size="lg">
           {note.kind === "statement"
             ? statementWords(note.id, note.title)
             : note.title}
         </Heading>
-        {note.kind === "statement" && isTeamClaim(note.id) ? (
-          <ClaimBasis statementId={note.id} />
-        ) : null}
-        {/* Last heard follows the summary's last word, so a summary that wraps keeps it beside its words. A source's summary already carries its date. */}
-        <Text size="sm" color="muted">
-          {note.summary}
-          {note.kind === "source" || kern.lastHeard === undefined ? null : (
-            <>
-              {" "}
-              <LastHeard date={kern.lastHeard} />
-            </>
-          )}
-        </Text>
       </div>
+      {note.kind === "statement" && isTeamClaim(note.id) ? (
+        <ClaimBasis statementId={note.id} />
+      ) : null}
+      <ul {...stylex.props(styles.facts)}>
+        <Fact mark={<KindDot kind={note.kind} />}>
+          {i18n._(kindLabel[note.kind])}
+        </Fact>
+        {facts?.map((fact) => (
+          <Fact key={fact}>{fact}</Fact>
+        ))}
+        {day === undefined ? null : (
+          <Fact mark={<Icon icon={ClockIcon} />}>
+            <Trans>Last heard {day}</Trans>
+          </Fact>
+        )}
+      </ul>
+      {facts === undefined && note.summary !== "" ? (
+        <Text color="muted">{note.summary}</Text>
+      ) : null}
     </header>
   );
 };
@@ -276,58 +270,3 @@ export const StatementLine = ({
     </li>
   );
 };
-
-/** A heading over a part of the article, with how many it holds. */
-export const PartHeading = ({
-  title,
-  count,
-  children,
-}: {
-  title: string;
-  count?: number | string;
-  children?: ReactNode;
-}) => (
-  <div {...stylex.props(styles.partHeading)}>
-    <Heading level={2} size="2xs">
-      {title}
-      {count === undefined ? null : (
-        <span {...stylex.props(styles.count)}>{count}</span>
-      )}
-    </Heading>
-    {children}
-  </div>
-);
-
-/** What a fold says on its trigger: its title, and how many it holds. */
-const FoldTitle = ({ title, count }: { title: string; count?: number }) => (
-  <>
-    {title}
-    {count === undefined ? null : (
-      <span {...stylex.props(styles.count)}>{count}</span>
-    )}
-  </>
-);
-
-/** A folded part of the article, as the page folds its links: closed until asked for. */
-export const Fold = ({
-  title,
-  count,
-  children,
-}: {
-  title: string;
-  count?: number | undefined;
-  children: ReactNode;
-}) => (
-  <Collapsible fitContent>
-    <CollapsibleTrigger>
-      {count === undefined ? (
-        <FoldTitle title={title} />
-      ) : (
-        <FoldTitle count={count} title={title} />
-      )}
-    </CollapsibleTrigger>
-    <CollapsibleContent>
-      <div {...stylex.props(styles.fold)}>{children}</div>
-    </CollapsibleContent>
-  </Collapsible>
-);

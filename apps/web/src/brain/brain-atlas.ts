@@ -93,14 +93,22 @@ export interface Atlas {
 }
 
 /** What the front and the stem are called, and what the groups beyond the lobes share. */
-const boardName = msg`Board`;
+const companyName = msg`Company`;
 const stemName = msg({
-  message: "What came in",
+  message: "Sources",
   context: "the brainstem: every conversation, document and connection",
 });
 
-/** The id of the region the teams in no group share, and the groups beyond the lobes. */
-export const OTHER_TEAMS = "group-other";
+/** Honest count of knowledge pages inside a Brain space (excludes open gaps and folder helper pages). */
+export const spacePageCount = (space: { notes: readonly Note[] }): number =>
+  space.notes.filter((note) => note.kind !== "gap" && note.kind !== "channel")
+    .length;
+
+/**
+ * The id of the region the teams in no group share, and the groups beyond the lobes: never a
+ * group's own, which core makes `group-…` of its name (brain-team-groups.ts).
+ */
+export const OTHER_TEAMS = "other-teams";
 
 /**
  * The company's groups of teams, one for each lobe, in its order. The teams in none share the
@@ -136,6 +144,105 @@ export const groupsOf = (ws: Workspace): TeamGroup[] => {
           teamIds: rest,
         },
       ];
+};
+
+/**
+ * A space as the Brain's pages browse it (its sidebar, its shelf, a space's own page): the board,
+ * each of the company's groups of teams by its own id, empty ones too, the teams in none, and what
+ * came in. Unlike the map's regions (`groupsOf`), no group is ever folded into another for want of
+ * a lobe.
+ */
+export interface BrainSpace {
+  /**
+   * Its id in the address (`?space=`): a group's own id, `OTHER_TEAMS` for the teams in none,
+   * the region's for the board (`frontal`) and what came in (`stem`).
+   */
+  id: string;
+  name: string;
+  /** What it holds, in one line: the teams in it, or what the board and the stem are for. */
+  does: string;
+  /** The group of teams it is; none for the board, what came in and the teams in none. */
+  group?: TeamGroup;
+  /** What it shows: each team and its work in the team's own folder (`TEAM_FOLDER`). */
+  notes: Note[];
+  /** The questions still open that are counted here. */
+  open: OpenQuestion[];
+  /** The map's region it is drawn in, to open the map there; none while it holds no team. */
+  region?: RegionId;
+}
+
+/** The team whose folder a note sits in, in a lobe (`TEAM_FOLDER`). */
+const folderTeam = (note: Note): string | undefined =>
+  note.path[0] === TEAM_FOLDER ? note.path[1] : undefined;
+
+/** The spaces the Brain's pages browse, in the company's order (`BrainSpace`). */
+export const spacesOf = (ws: Workspace, atlas: Atlas): BrainSpace[] => {
+  const region = (id: RegionId) => atlas.regions.find((each) => each.id === id);
+  const inLobes = LOBES.flatMap((id) => region(id)?.notes ?? []);
+  const known = new Set(ws.teams.map((team) => team.id));
+  const teamSpace = (
+    id: string,
+    name: string,
+    teamIds: readonly string[],
+    group?: TeamGroup
+  ): BrainSpace => {
+    const teams = new Set(teamIds);
+    const [first] = teamIds;
+    const drawn = first === undefined ? undefined : atlas.home.get(first);
+    return {
+      id,
+      name,
+      does: formatList(
+        teamIds.map(
+          (team) => ws.teams.find((each) => each.id === team)?.name ?? team
+        )
+      ),
+      ...(group === undefined ? {} : { group }),
+      notes: inLobes.filter((note) => {
+        const team = folderTeam(note);
+        return team !== undefined && teams.has(team);
+      }),
+      open: atlas.open.filter(
+        (item) => item.holder !== undefined && teams.has(item.holder)
+      ),
+      ...(drawn === undefined ? {} : { region: drawn }),
+    };
+  };
+  const groups = ws.teamGroups.map((group) =>
+    teamSpace(
+      group.id,
+      group.name,
+      group.teamIds.filter((id) => known.has(id)),
+      group
+    )
+  );
+  const placed = new Set(ws.teamGroups.flatMap((group) => group.teamIds));
+  const waiting = ws.teams
+    .filter((team) => !placed.has(team.id))
+    .map((team) => team.id);
+  const fixed = (id: "frontal" | "stem"): BrainSpace[] => {
+    const shown = region(id);
+    return shown === undefined
+      ? []
+      : [
+          {
+            id,
+            name: shown.name,
+            does: shown.does,
+            notes: shown.notes,
+            open: shown.open,
+            region: id,
+          },
+        ];
+  };
+  return [
+    ...fixed("frontal"),
+    ...groups,
+    ...(waiting.length === 0
+      ? []
+      : [teamSpace(OTHER_TEAMS, t`Other teams`, waiting)]),
+    ...fixed("stem"),
+  ];
 };
 
 /** The team a piece of work belongs to: its workflow's main team, else the first team that told of it. */
@@ -191,13 +298,13 @@ const nameOf = (
   ws: Workspace
 ): Region => {
   if (id === "frontal") {
-    return { id, name: t(boardName), does: t`Plans and goals` };
+    return { id, name: t(companyName), does: t`Vision, goals, and rules` };
   }
   if (id === "stem") {
     return {
       id,
       name: t(stemName),
-      does: t`What was heard, written and connected`,
+      does: t`Conversations, documents, and connections`,
     };
   }
   const teams = (group?.teamIds ?? []).map(

@@ -162,6 +162,9 @@ const shown = async (
     },
     notifications: { markRead },
     unknownOutcomes: { listAll },
+    brainMemories: {
+      contested: async () => await Promise.resolve({ facts: [], next: null }),
+    },
   });
   const Frame = () => {
     const read = useWaitingFeed(useSyncExternalStore(onRedraw, () => drawnFor));

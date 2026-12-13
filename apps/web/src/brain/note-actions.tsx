@@ -85,7 +85,7 @@ export const NoteActions = ({
       // The company is the whole brain.
       render: (
         <Link
-          search={note.kind === "company" ? {} : { note: note.id }}
+          search={note.kind === "company" ? { view: "map" } : { note: note.id }}
           to="/brain"
         />
       ),

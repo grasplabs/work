@@ -1,77 +1,308 @@
 import { Button } from "@grasp-os/ui/components/button";
-import { ButtonGroup } from "@grasp-os/ui/components/button-group";
 import {
-  Select,
-  SelectContent,
-  SelectTrigger,
-  SelectValue,
-} from "@grasp-os/ui/components/select";
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from "@grasp-os/ui/components/dropdown-menu";
 import { useSidebar } from "@grasp-os/ui/components/sidebar";
 import {
-  ToggleGroup,
-  ToggleGroupItem,
-} from "@grasp-os/ui/components/toggle-group";
-import { Icon, MinusIcon, PlusIcon, ScanIcon } from "@grasp-os/ui/lib/icons";
-import { media, size, space } from "@grasp-os/ui/lib/tokens.stylex";
+  CheckIcon,
+  ChevronDownIcon,
+  Icon,
+  MinusIcon,
+  PlusIcon,
+  ScanIcon,
+} from "@grasp-os/ui/lib/icons";
+import { focusRing, visuallyHidden } from "@grasp-os/ui/lib/styles";
+import {
+  colors,
+  duration,
+  font,
+  media,
+  radius,
+  shadow,
+  size,
+  space,
+} from "@grasp-os/ui/lib/tokens.stylex";
+import { iconVars, motionVars } from "@grasp-os/ui/lib/vars.stylex";
 import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 import { useState } from "react";
 
 import type { RegionGroup } from "./atlas-map.ts";
-import { Mark } from "./region-marks.tsx";
 
 /**
- * What stands round the atlas, out of the brain's way, as in the prototype (grasplabs/prototype,
- * packages/grasp: components/knowledge/atlas-overlays.tsx), on the library's parts: above it a
- * row, with what a dot says at its start (pointing lights those dots, a press keeps them
- * lit) and at its end a region's groups to narrow it to and the zoom. The way back is the
- * sidebar's and the note's crumbs. The chat has the bottom centre (chat/global-chat.tsx).
+ * Floating top-left controls over the full-bleed Brain map: one combined glass
+ * pill holding the Overview/Map switch, optional region folder filter when
+ * inside a space, and zoom controls (out, in, fit) — keeping top-right clear
+ * for the Chat toggle.
  */
 
-// Leave the corner controls clear. On a phone the row fits below them.
-const cornerRoom = `calc(${size.appShellPageInline} + ${size.sidebarIconButton} + ${space["2"]})`;
-
 const styles = stylex.create({
-  // One row at every width: the legend at the start, the zoom pinned at the end. The library's
-  // Toolbar band stacks its halves below 40rem, which put the three zoom buttons on a row of their
-  // own beside a docked chat; a map's legend and zoom belong on one line.
-  row: {
+  anchor: {
+    position: "absolute",
+    insetBlockStart: space["3"],
+    insetInlineStart: space["3"],
+    zIndex: 10,
+    maxWidth: `calc(100% - ${space["16"]})`,
+    pointerEvents: "none",
+  },
+  // When the floating sidebar trigger sits at top-left (collapsed sidebar or
+  // phone), step past it so the two controls never overlap.
+  afterSidebarTrigger: {
+    insetInlineStart: `calc(${space["3"]} + ${size.controlDefault} + ${space["2"]})`,
+    maxWidth: `calc(100% - ${space["16"]} - ${size.controlDefault} - ${space["2"]})`,
+  },
+  pill: {
+    display: "inline-flex",
+    alignItems: "center",
+    gap: space["1"],
+    maxWidth: "100%",
+    padding: space["1"],
+    borderRadius: radius.xl,
+    cornerShape: radius.shape,
+    backgroundColor: `color-mix(in oklch, ${colors.card} 92%, transparent)`,
+    backdropFilter: "blur(10px)",
+    boxShadow: shadow.md,
+    outlineWidth: { default: null, [media.forcedColors]: 1 },
+    outlineStyle: { default: null, [media.forcedColors]: "solid" },
+    outlineColor: { default: null, [media.forcedColors]: "CanvasText" },
+    pointerEvents: "auto",
+  },
+  modeGroup: {
+    display: "inline-flex",
+    alignItems: "center",
+    gap: "2px",
+    flexShrink: 0,
+  },
+  modeItem: {
+    display: "inline-flex",
+    alignItems: "center",
+    justifyContent: "center",
+    height: size.controlXs,
+    paddingInline: space["2"],
+    margin: 0,
+    borderWidth: 0,
+    borderRadius: radius.md,
+    cornerShape: radius.shape,
+    fontFamily: font.sans,
+    fontSize: font.textXs,
+    lineHeight: font.textXsLine,
+    fontWeight: font.weightMedium,
+    whiteSpace: "nowrap",
+    color: {
+      default: colors.mutedForeground,
+      ":hover": { default: null, [media.hover]: colors.foreground },
+    },
+    backgroundColor: {
+      default: "transparent",
+      ":hover": { default: null, [media.hover]: colors.muted },
+    },
+    cursor: "pointer",
+    transitionProperty: "color, background-color",
+    transitionDuration: motionVars.hover,
+    transitionTimingFunction: duration.ease,
+  },
+  modeActive: {
+    color: colors.foreground,
+    backgroundColor: colors.muted,
+    fontWeight: font.weightSemibold,
+  },
+  sep: {
+    flexShrink: 0,
+    width: size.hairline,
+    height: space["4"],
+    marginInline: space["1"],
+    backgroundColor: colors.border,
+  },
+  zoom: {
+    display: "inline-flex",
+    flexShrink: 0,
+    alignItems: "center",
+    gap: "2px",
+    margin: 0,
+    padding: 0,
+    borderWidth: 0,
+  },
+  groupTrigger: {
+    display: "inline-flex",
+    alignItems: "center",
+    flexShrink: 0,
+    gap: space["1"],
+    height: size.controlXs,
+    paddingInlineStart: space["2"],
+    paddingInlineEnd: space["1"],
+    margin: 0,
+    borderWidth: 0,
+    borderRadius: radius.md,
+    cornerShape: radius.shape,
+    fontFamily: font.sans,
+    fontSize: font.textXs,
+    lineHeight: font.textXsLine,
+    fontWeight: font.weightMedium,
+    whiteSpace: "nowrap",
+    color: {
+      default: colors.mutedForeground,
+      ":hover": { default: null, [media.hover]: colors.foreground },
+      ":is([aria-expanded=true])": colors.foreground,
+    },
+    backgroundColor: {
+      default: "transparent",
+      ":hover": { default: null, [media.hover]: colors.muted },
+      ":is([aria-expanded=true])": colors.muted,
+    },
+    cursor: "pointer",
+    transitionProperty: "color, background-color",
+    transitionDuration: motionVars.hover,
+    transitionTimingFunction: duration.ease,
+  },
+  groupTriggerActive: {
+    color: colors.foreground,
+    backgroundColor: colors.muted,
+  },
+  groupCount: {
+    color: colors.mutedForeground,
+    fontVariantNumeric: "tabular-nums",
+    fontWeight: font.weightNormal,
+  },
+  groupChevron: {
+    [iconVars.size]: size.badgeIcon,
+    [iconVars.stroke]: size.iconStroke,
+    display: "inline-flex",
+    alignItems: "center",
+    flexShrink: 0,
+    color: colors.mutedForeground,
+    transitionProperty: "transform",
+    transitionDuration: motionVars.leave,
+    transitionTimingFunction: duration.ease,
+  },
+  groupChevronOpen: {
+    transform: "rotate(0.5turn)",
+    transitionDuration: motionVars.popup,
+  },
+  // Clears the outer pill's 4px bottom padding so the menu floats cleanly beneath it.
+  groupMenu: {
+    marginBlockStart: space["2"],
+    minWidth: "176px",
+  },
+  groupOption: {
     display: "flex",
     alignItems: "center",
     justifyContent: "space-between",
-    minHeight: size.appShellBar,
-    marginBlockStart: { default: 0, [media.maxSm]: size.appShellBar },
-    paddingInlineStart: size.appShellPageInline,
-    paddingInlineEnd: {
-      default: cornerRoom,
-      [media.maxSm]: size.appShellPageInline,
-    },
-    gap: space["3"],
-    minWidth: 0,
+    gap: space["4"],
+    fontSize: font.textXs,
+    lineHeight: font.textXsLine,
   },
-  afterSidebarTrigger: { paddingInlineStart: cornerRoom },
-  // Where even the legend's words don't fit (a phone), it scrolls sideways rather than wrap:
-  // its marks stay on one line, as wide as they are, as #2503's legend keeps them.
-  legend: { minWidth: 0, overflowX: "auto", scrollbarWidth: "none" },
-  oneLine: { width: "max-content", maxWidth: "none" },
-  end: {
-    display: "flex",
+  groupOptionLabel: {
+    minWidth: 0,
+    overflow: "hidden",
+    textOverflow: "ellipsis",
+    whiteSpace: "nowrap",
+  },
+  groupOptionCount: {
     flexShrink: 0,
-    alignItems: "center",
-    gap: space["2"],
+    color: colors.mutedForeground,
+    fontVariantNumeric: "tabular-nums",
+    fontWeight: font.weightNormal,
   },
 });
 
-/** Which dots a mark of the legend stands for. */
-export type Spot = "known" | "waiting" | "open";
+/** Strips leading vault sort numbers ("1 Vision" → "Vision") for the toolbar filter. */
+const LEADING_INDEX = /^\d+\s+/u;
+const groupTitle = (label: string): string => {
+  const clean = label.replace(LEADING_INDEX, "");
+  return clean === "" ? label : clean;
+};
+
+/** Borderless inline group selector that sits seamlessly inside the floating pill. */
+const GroupFilter = ({ groups }: { groups: LegendGroups }) => {
+  const { t } = useLingui();
+  const [open, setOpen] = useState(false);
+  const activeGroup =
+    groups.selected === undefined
+      ? undefined
+      : groups.items.find((group) => group.key === groups.selected);
+  const currentLabel =
+    activeGroup === undefined ? t`All` : groupTitle(activeGroup.label);
+  const currentCount =
+    activeGroup === undefined ? groups.total : activeGroup.count;
+
+  return (
+    <DropdownMenu onOpenChange={setOpen} open={open}>
+      <DropdownMenuTrigger asChild>
+        <button
+          aria-label={t`Show`}
+          type="button"
+          {...stylex.props(
+            styles.groupTrigger,
+            activeGroup !== undefined && styles.groupTriggerActive,
+            focusRing
+          )}
+        >
+          <span>{currentLabel}</span>
+          <span {...stylex.props(styles.groupCount)}>{currentCount}</span>
+          <span
+            aria-hidden="true"
+            {...stylex.props(
+              styles.groupChevron,
+              open && styles.groupChevronOpen
+            )}
+          >
+            <Icon icon={ChevronDownIcon} />
+          </span>
+        </button>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="start" style={styles.groupMenu}>
+        <DropdownMenuItem
+          icon={activeGroup === undefined ? CheckIcon : undefined}
+          label={t`All`}
+          onSelect={() => {
+            groups.onSelect();
+          }}
+        >
+          <span {...stylex.props(styles.groupOption)}>
+            <span {...stylex.props(styles.groupOptionLabel)}>{t`All`}</span>
+            <span {...stylex.props(styles.groupOptionCount)}>
+              {groups.total}
+            </span>
+          </span>
+        </DropdownMenuItem>
+        <DropdownMenuSeparator />
+        {groups.items.map((group) => {
+          const title = groupTitle(group.label);
+          const selected = groups.selected === group.key;
+          return (
+            <DropdownMenuItem
+              icon={selected ? CheckIcon : undefined}
+              key={group.key}
+              label={title}
+              onSelect={() => {
+                groups.onSelect(group.key);
+              }}
+            >
+              <span {...stylex.props(styles.groupOption)}>
+                <span {...stylex.props(styles.groupOptionLabel)}>{title}</span>
+                <span {...stylex.props(styles.groupOptionCount)}>
+                  {group.count}
+                </span>
+              </span>
+            </DropdownMenuItem>
+          );
+        })}
+      </DropdownMenuContent>
+    </DropdownMenu>
+  );
+};
 
 /**
  * The canvas's top left corner, in pixels, for the brain to keep clear: inside a region the small
- * brain is drawn there, to click on; seen whole, nothing is.
+ * brain sits below the floating top-left pill; seen whole, nothing is held there.
  */
-const LEGEND_CORNER = { width: 160, whole: 0, region: 120 };
+const LEGEND_CORNER = { width: 160, whole: 0, region: 152 };
 
-/** The corner the brain keeps clear: only the small brain's, now the rest is above the canvas. */
+/** The corner the brain keeps clear. */
 export const legendCorner = (_groups: number): typeof LEGEND_CORNER =>
   LEGEND_CORNER;
 
@@ -82,27 +313,26 @@ interface LegendGroups {
   total: number;
   /** The group it is narrowed to, by its key; none for all of it. */
   selected?: string;
-  onSelect: (key: string | undefined) => void;
+  onSelect: (key?: string) => void;
 }
 
 /**
- * Above the atlas, one row: at its start what a dot says, drawn as the brain
- * draws it (filled where something is known, hollow where it is still waiting, in the attention
- * colour where a question is open), each a toggle. Pointing at one lights up the dots that have
- * it, in the brain or the region on screen; a press keeps them lit. At its end, in a region with
- * groups, which group it shows; then the zoom.
+ * One combined floating pill at the canvas's top-left corner: browse/map view
+ * switch, optional region group selector, and zoom controls.
  */
 export const AtlasToolbar = ({
-  spot,
+  browseLabel,
+  mapLabel,
+  onBrowse,
   groups,
-  onSpot,
   onZoom,
   onReset,
 }: {
-  spot?: Spot;
+  browseLabel: string;
+  mapLabel: string;
+  onBrowse: () => void;
   /** The open region's groups, when it has several. */
   groups?: LegendGroups;
-  onSpot: (spot: Spot | undefined) => void;
   /** Closer or further by a factor. */
   onZoom: (factor: number) => void;
   /** Back to how the view puts it. */
@@ -110,91 +340,51 @@ export const AtlasToolbar = ({
 }) => {
   const { t } = useLingui();
   const { state, isMobile } = useSidebar();
-  // The mark that is kept lit: what a press chose.
-  const [picked, setPicked] = useState<Spot>();
-  const marks: { state: Spot; label: string }[] = [
-    { state: "known", label: t`Known` },
-    { state: "waiting", label: t`Still waiting` },
-    { state: "open", label: t`Still open` },
-  ];
-  const all = "all";
-  const total = groups?.total ?? 0;
+  const shifted = isMobile || state === "collapsed";
+
   return (
     <div
-      aria-label={t`The brain's view`}
-      role="toolbar"
-      {...stylex.props(
-        styles.row,
-        !isMobile && state === "collapsed" && styles.afterSidebarTrigger
-      )}
+      {...stylex.props(styles.anchor, shifted && styles.afterSidebarTrigger)}
     >
-      <div {...stylex.props(styles.legend)}>
-        <ToggleGroup
-          aria-label={t`Light up the dots`}
-          onValueChange={(chosen: unknown[]) => {
-            const next = marks.find((mark) => mark.state === chosen[0])?.state;
-            setPicked(next);
-            onSpot(next);
-          }}
-          size="xs"
-          style={styles.oneLine}
-          value={picked === undefined ? [] : [picked]}
-        >
-          {marks.map((mark) => (
-            // Pointing shows its dots for a moment; a press keeps them lit until it is pressed again.
-            <ToggleGroupItem
-              key={mark.state}
-              onBlur={() => {
-                onSpot(picked);
-              }}
-              onFocus={() => {
-                onSpot(mark.state);
-              }}
-              onPointerEnter={() => {
-                onSpot(mark.state);
-              }}
-              onPointerLeave={() => {
-                onSpot(picked);
-              }}
-              value={mark.state}
-              {...(spot === mark.state ? { "data-lit": "" } : {})}
-            >
-              <Mark state={mark.state} />
-              {mark.label}
-            </ToggleGroupItem>
-          ))}
-        </ToggleGroup>
-      </div>
-      <div {...stylex.props(styles.end)}>
-        {groups === undefined ? null : (
-          <Select
-            items={[
-              { value: all, label: t`All (${total})` },
-              ...groups.items.map((group) => ({
-                value: group.key,
-                label: `${group.label} (${group.count})`,
-              })),
-            ]}
-            onValueChange={(value) => {
-              groups.onSelect(
-                typeof value === "string" && value !== all ? value : undefined
-              );
-            }}
-            value={groups.selected ?? all}
+      <div
+        aria-label={t`The brain's view`}
+        role="toolbar"
+        {...stylex.props(styles.pill)}
+      >
+        <div role="tablist" {...stylex.props(styles.modeGroup)}>
+          <button
+            aria-selected={false}
+            onClick={onBrowse}
+            role="tab"
+            type="button"
+            {...stylex.props(styles.modeItem, focusRing)}
           >
-            <SelectTrigger aria-label={t`Show`} size="sm">
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent />
-          </Select>
+            {browseLabel}
+          </button>
+          <button
+            aria-selected={true}
+            role="tab"
+            type="button"
+            {...stylex.props(styles.modeItem, styles.modeActive, focusRing)}
+          >
+            {mapLabel}
+          </button>
+        </div>
+        {groups === undefined ? null : (
+          <>
+            <span aria-hidden="true" {...stylex.props(styles.sep)} />
+            <GroupFilter groups={groups} />
+          </>
         )}
-        <ButtonGroup aria-label={t`Zoom`}>
+        <span aria-hidden="true" {...stylex.props(styles.sep)} />
+        <fieldset {...stylex.props(styles.zoom)}>
+          <legend {...stylex.props(visuallyHidden)}>{t`Zoom`}</legend>
           <Button
             aria-label={t`Zoom out`}
             onClick={() => {
               onZoom(1 / 1.25);
             }}
-            size="icon-sm"
+            size="icon-xs"
             variant="ghost"
           >
             <Icon icon={MinusIcon} />
@@ -204,7 +394,7 @@ export const AtlasToolbar = ({
             onClick={() => {
               onZoom(1.25);
             }}
-            size="icon-sm"
+            size="icon-xs"
             variant="ghost"
           >
             <Icon icon={PlusIcon} />
@@ -212,12 +402,12 @@ export const AtlasToolbar = ({
           <Button
             aria-label={t`Fit and center`}
             onClick={onReset}
-            size="icon-sm"
+            size="icon-xs"
             variant="ghost"
           >
             <Icon icon={ScanIcon} />
           </Button>
-        </ButtonGroup>
+        </fieldset>
       </div>
     </div>
   );

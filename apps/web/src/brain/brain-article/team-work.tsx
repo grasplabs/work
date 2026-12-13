@@ -4,7 +4,13 @@ import {
   TooltipContent,
   TooltipTrigger,
 } from "@grasp-os/ui/components/tooltip";
-import { focusRing, focusRingText } from "@grasp-os/ui/lib/styles";
+import {
+  AppWindowIcon,
+  ArrowLeftRightIcon,
+  SplitIcon,
+  WorkflowIcon,
+} from "@grasp-os/ui/lib/icons";
+import { focusRing } from "@grasp-os/ui/lib/styles";
 import {
   colors,
   font,
@@ -24,14 +30,9 @@ import { brainLinks } from "../brain-links.ts";
 import type { BrainLink } from "../brain-links.ts";
 import type { Brain, Note } from "../brain.ts";
 import { Mark } from "../region-marks.tsx";
-import { PartHeading } from "./kern.tsx";
+import { Surface, SurfaceLink, SurfaceLinks } from "./surface.tsx";
 
 const styles = stylex.create({
-  part: {
-    display: "flex",
-    flexDirection: "column",
-    gap: space["2"],
-  },
   list: {
     display: "flex",
     flexDirection: "column",
@@ -72,8 +73,6 @@ const styles = stylex.create({
     overflow: "hidden",
     textOverflow: "ellipsis",
     whiteSpace: "nowrap",
-    color: "inherit",
-    textDecorationLine: { default: "none", ":hover": "underline" },
   },
   systems: {
     display: "flex",
@@ -112,9 +111,10 @@ const LinkRow = ({
 
 /**
  * A team's page, after its size, as the prototype has it
- * (`components/brain-article/team-work.tsx`): the work it does, where that
- * work passes to another team, the same pain other teams told too, and the
- * systems it works in. What its people said lives on the pages of the
+ * (`components/brain-article/team-work.tsx`), each part a card of the
+ * page: the work it does, where that work passes to another team, the same
+ * pain other teams told too, and the systems it works in. Its work opens
+ * from the whole row. What its people said lives on the pages of the
  * work; here nobody is quoted, and nothing says how many talked. A link
  * Grasp only proposed says so, and is drawn dashed, as in the brain. The
  * links are what core already serves: the statements they rest on
@@ -154,30 +154,22 @@ export const TeamWork = ({
   return (
     <>
       {work.length > 0 ? (
-        <section {...stylex.props(styles.part)}>
-          <PartHeading title={t`Its work`} />
-          <ul {...stylex.props(styles.list)}>
+        <Surface count={work.length} icon={WorkflowIcon} title={t`Its work`}>
+          <SurfaceLinks>
             {work.map((note) => (
-              <li key={note.id} {...stylex.props(styles.row)}>
+              <SurfaceLink key={note.id} noteId={note.id}>
                 <Mark
                   state={note.tags.includes("drawn") ? "known" : "waiting"}
                 />
-                <Link
-                  params={{ noteId: note.id }}
-                  to="/brain/$noteId"
-                  {...stylex.props(styles.work, focusRingText)}
-                >
-                  {note.title}
-                </Link>
-              </li>
+                <span {...stylex.props(styles.work)}>{note.title}</span>
+              </SurfaceLink>
             ))}
-          </ul>
-        </section>
+          </SurfaceLinks>
+        </Surface>
       ) : null}
 
       {handovers.length > 0 ? (
-        <section {...stylex.props(styles.part)}>
-          <PartHeading title={t`Where the work passes on`} />
+        <Surface icon={ArrowLeftRightIcon} title={t`Where the work passes on`}>
           <ul {...stylex.props(styles.list)}>
             {handovers.map((link) => {
               const name = workName(link.work);
@@ -193,12 +185,11 @@ export const TeamWork = ({
               );
             })}
           </ul>
-        </section>
+        </Surface>
       ) : null}
 
       {pains.length > 0 ? (
-        <section {...stylex.props(styles.part)}>
-          <PartHeading title={t`The same pain in other teams`} />
+        <Surface icon={SplitIcon} title={t`The same pain in other teams`}>
           <ul {...stylex.props(styles.list)}>
             {pains.map((link) => {
               const name = workName(link.work);
@@ -214,12 +205,11 @@ export const TeamWork = ({
               );
             })}
           </ul>
-        </section>
+        </Surface>
       ) : null}
 
       {systems.length > 0 ? (
-        <section {...stylex.props(styles.part)}>
-          <PartHeading title={t`Works in`} />
+        <Surface icon={AppWindowIcon} title={t`Works in`}>
           <div {...stylex.props(styles.systems)}>
             {systems.map((note) => (
               // Its name on the link, and as the tooltip over the logo.
@@ -238,7 +228,7 @@ export const TeamWork = ({
               </Tooltip>
             ))}
           </div>
-        </section>
+        </Surface>
       ) : null}
     </>
   );

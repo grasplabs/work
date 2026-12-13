@@ -1,3 +1,4 @@
+import type { BrainContestedFact } from "@grasp-os/shared/brain-memories";
 import type { Role } from "@grasp-os/shared/roles";
 import type { Identity } from "@grasp-os/shared/rpc";
 import type { WaitingFeed } from "@grasp-os/shared/waiting";
@@ -6,6 +7,8 @@ import type { CoreConnection } from "../core-connection.ts";
 import { shellStatus } from "../core-connection.ts";
 import { useFrameRead } from "../frame/frame-read.ts";
 import type { FrameRead } from "../frame/frame-read.ts";
+import { loadFromCore } from "../load-from-core.tsx";
+import { isConflictForViewer } from "./conflicts.ts";
 import { readWaitingFeed } from "./read-waiting.ts";
 
 // What waits on the person, as the frame reads it beside every page
@@ -68,3 +71,35 @@ export const waitingFor = (role: Role): FrameRead<WaitingFeed | undefined> => {
 /** Core's feed of what waits on the person; `undefined` until core says. */
 export const useWaitingFeed = (identity: Identity): WaitingFeed | undefined =>
   useFrameRead(waitingFor(identity.role)).value;
+
+const conflictReads = new Map<
+  Role,
+  FrameRead<BrainContestedFact[] | undefined>
+>();
+
+/** The frame's read of Brain memory disagreements for `role`, kept in sync with Home. */
+export const conflictsFor = (
+  role: Role
+): FrameRead<BrainContestedFact[] | undefined> => {
+  let read = conflictReads.get(role);
+  if (read === undefined) {
+    read = {
+      name: `waiting-conflicts-${role}`,
+      read: async (core) => {
+        const result = await loadFromCore(core, async (session) => {
+          const { facts } = await session.brainMemories.contested();
+          return facts.filter((fact) => isConflictForViewer(fact, { role }));
+        });
+        return result.state === "ready" ? result.data : undefined;
+      },
+    };
+    conflictReads.set(role, read);
+  }
+  return read;
+};
+
+/** Brain memory disagreements waiting on the person, matching Home's open list. */
+export const useWaitingConflicts = (
+  identity: Identity
+): BrainContestedFact[] | undefined =>
+  useFrameRead(conflictsFor(identity.role)).value;

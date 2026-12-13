@@ -5,7 +5,8 @@ import * as stylex from "@stylexjs/stylex";
 // for the brain to be read, so nothing moves when it arrives.
 
 export const brainStyles = stylex.create({
-  // Full-bleed canvas container for the Brain map: edge-to-edge with no frame padding or scrollbar.
+  // The card edge to edge, no frame padding or scrollbar: for the Brain map, and for a memory's
+  // document, which draws its own bar in the Artifact workspace.
   canvasBody: {
     display: "flex",
     flexGrow: 1,
@@ -25,6 +26,14 @@ export const brainStyles = stylex.create({
     paddingBlockStart: space["7"],
     paddingBlockEnd: size.appShellPageRoomBelow,
     paddingInline: size.appShellPageInline,
+  },
+  // A note's page as one column (brain-article/note-article.tsx), centred at a calm reading
+  // measure: its crumbs and actions over it stand in the same column, so every edge lines up.
+  noteColumn: {
+    boxSizing: "border-box",
+    width: "100%",
+    maxWidth: "46rem",
+    marginInline: "auto",
   },
   // The brain, a part or a note, over which a note's dots are carried in.
   // Its words, where a part sets none, and the atlas's dots take the

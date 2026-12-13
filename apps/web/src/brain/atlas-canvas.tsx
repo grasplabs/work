@@ -51,7 +51,6 @@ import {
 import type { AtlasDots, Exit, Neuron, NeuronMap } from "./atlas-map.ts";
 import { REGION_IDS } from "./brain-atlas.ts";
 import type { Atlas, RegionId } from "./brain-atlas.ts";
-import type { Lighting } from "./brain-counts.ts";
 import type { Brain } from "./brain.ts";
 import type { BrainDots } from "./dot-ink.ts";
 import { useLessMotion } from "./less-motion.ts";
@@ -256,19 +255,20 @@ const styles = stylex.create({
   clampTwo: { WebkitLineClamp: 2 },
   clampThree: { WebkitLineClamp: 3 },
   balance: { textWrap: "balance" },
-  // A region's name on the brain, its open questions counted beside it.
+  // A space's name on the brain, its open questions counted beside it.
   region: {
     ...labelEdge,
     display: "flex",
     alignItems: "center",
     gap: 6,
     paddingBlock: space["1"],
-    paddingInline: `calc(2.5 * ${space["1"]})`,
-    borderRadius: radius.base,
+    paddingInline: space["3"],
+    borderRadius: radius.full,
     color: "inherit",
     fontFamily: "inherit",
-    fontSize: "inherit",
-    fontWeight: font.weightMedium,
+    fontSize: font.textXs,
+    lineHeight: font.textXsLine,
+    fontWeight: font.weightSemibold,
     whiteSpace: "nowrap",
     pointerEvents: "auto",
     cursor: "pointer",
@@ -369,8 +369,6 @@ const styles = stylex.create({
     transitionTimingFunction: duration.ease,
     [iconVars.size]: `calc(3.5 * ${space["1"]})`,
   },
-  // What is lit also lives there: an answer drew on that part.
-  litExit: { borderColor: colors.foreground },
   quiet: { color: colors.mutedForeground, display: "flex" },
   exitName: { overflow: "hidden", textOverflow: "ellipsis" },
   exitCount: {
@@ -566,26 +564,13 @@ const divingInto = (map: NeuronMap | null, dive: string | undefined): number =>
       )
     : -1;
 
-/** The neurons that hold a lit note. */
-const litNeuronsOf = (map: NeuronMap | null, lit: string[]): number[] =>
-  map
-    ? map.neurons.flatMap((neuron, index) =>
-        neuron.noteIds.some((id) => lit.includes(id)) ? [index] : []
-      )
-    : [];
-
-/** Seen whole, the parts of the brain that hold what is lit. */
-const litRegionsOf = (atlas: Atlas, lit: string[]): Set<number> =>
-  new Set(
-    lit.flatMap((id) => {
-      const home = atlas.home.get(id);
-      return home === undefined ? [] : [REGION_IDS.indexOf(home)];
-    })
-  );
-
 /** What the pointer is over: a name wins, as it lies on top. */
 const hoveredOf = (named: Over, under: Over): Over =>
-  named.neuron !== undefined || named.exit !== undefined ? named : under;
+  named.region !== undefined ||
+  named.neuron !== undefined ||
+  named.exit !== undefined
+    ? named
+    : under;
 
 /** Follows the size an element is shown at; the function it gives back stops. */
 const watchSize = (
@@ -684,18 +669,18 @@ const usePillWidths = (
 /** A ref for a name over the canvas, so the drawing can place it: by its id. */
 type Keep = (id: string) => (element: HTMLElement | null) => void;
 
-/** Region names on the brain: buttons, so the keys go in too, each with how many questions are still open in it (brain-counts.ts). A name keeps its size; the one the page lit lifts (`data-lifted`), and the pointer or the focus on one tells the page. */
+/** Region names on the brain: buttons, so the keys go in too, each with how many questions are still open in it (brain-counts.ts). A name keeps its size; the one the pointer, the focus or the keys are on lifts. */
 const RegionNames = ({
   atlas,
   lifted,
   keep,
-  onLight,
+  onName,
   onGo,
 }: {
   atlas: Atlas;
   lifted: RegionId | undefined;
   keep: Keep;
-  onLight: Lighting | undefined;
+  onName: (over: Over) => void;
   onGo: (view: AtlasView) => void;
 }) =>
   // A lobe no group of teams fills has no name to show.
@@ -712,21 +697,20 @@ const RegionNames = ({
         >
           <button
             {...stylex.props(styles.region, up && styles.lifted, focusRing)}
-            data-lifted={up ? "" : undefined}
             onBlur={() => {
-              onLight?.(region.id, "focus", false);
+              onName({});
             }}
             onClick={() => {
               onGo({ region: region.id });
             }}
             onFocus={() => {
-              onLight?.(region.id, "focus", true);
+              onName({ region: region.id });
             }}
             onPointerEnter={() => {
-              onLight?.(region.id, "pointer", true);
+              onName({ region: region.id });
             }}
             onPointerLeave={() => {
-              onLight?.(region.id, "pointer", false);
+              onName({});
             }}
             type="button"
           >
@@ -854,7 +838,6 @@ const WayOuts = ({
   atlas,
   region,
   ways,
-  litRegions,
   keep,
   onName,
   onGo,
@@ -862,7 +845,6 @@ const WayOuts = ({
   atlas: Atlas;
   region: RegionId;
   ways: Exit[];
-  litRegions: Set<number>;
   keep: Keep;
   onName: (over: Over) => void;
   onGo: (view: AtlasView) => void;
@@ -877,11 +859,7 @@ const WayOuts = ({
         ref={keep(`exit:${index}`)}
       >
         <button
-          {...stylex.props(
-            styles.exit,
-            litRegions.has(REGION_IDS.indexOf(exit.region)) && styles.litExit,
-            focusRing
-          )}
+          {...stylex.props(styles.exit, focusRing)}
           onBlur={() => {
             onName({});
           }}
@@ -943,7 +921,6 @@ export const BrainAtlas = ({
   atlas,
   brain,
   view,
-  lit,
   thinking = false,
   signals,
   pointed,
@@ -955,19 +932,16 @@ export const BrainAtlas = ({
   onOpen,
   onDived,
   onLaid,
-  onLight,
   children,
 }: {
   atlas: Atlas;
   brain: Brain;
   view: AtlasView;
-  /** Notes lit now: the ones an answer drew on. Seen whole, the parts that hold them. */
-  lit: string[];
   /** A question is being answered: it runs up the spine into the brain until the answer is there. */
   thinking?: boolean;
   /** The ways statements run through the brain, region by region: what it fires, seen whole. */
   signals: RegionId[][];
-  /** The region the page lit on the whole brain (`onLight`): the one lifted, whatever the pointer is on. */
+  /** A region the keys point at, lifted as if hovered. */
   pointed?: RegionId;
   /** The mark the legend points at: the dots that have it light up, the rest step back. */
   spot?: "known" | "waiting" | "open";
@@ -983,8 +957,6 @@ export const BrainAtlas = ({
   onDived: (dots: BrainDots) => void;
   /** A region is laid out in the room it has: its neurons as they are shown, a folder folded into one where the room is small. */
   onLaid?: (neurons: Neuron[]) => void;
-  /** Seen whole, the pointer or the focus coming onto a region or going: the page lights one (`pointed`). */
-  onLight?: Lighting;
   children?: ReactNode;
 }) => {
   const { i18n } = useLingui();
@@ -1049,9 +1021,8 @@ export const BrainAtlas = ({
   const target =
     map && frame ? mapTargetOf(map, frame, view.group, holds) : brainTarget;
 
-  // The note in focus, the one the camera goes in on, and the neurons and parts what is lit is in.
+  // The note in focus, the one the camera goes in on.
   const chosen = neuronOf(map, view.note);
-  const litRegions = litRegionsOf(atlas, lit);
 
   // A neuron is asked for: an open question is looked at where it is, a folder narrows the region to it, a note (an answered question too) opens its page.
   const choose = (index: number) => {
@@ -1076,8 +1047,6 @@ export const BrainAtlas = ({
     pins,
     chosen,
     diving: divingInto(map, dive),
-    litNeurons: litNeuronsOf(map, lit),
-    litRegions,
     thinking,
     hovered,
     pointed,
@@ -1110,26 +1079,10 @@ export const BrainAtlas = ({
     }
   }, [laidOut]);
 
-  // The pointer coming onto a region on the canvas, and going, tell the page as they happen.
-  const light = useRef(onLight);
-  useEffect(() => {
-    light.current = onLight;
-  });
   useEffect(() => {
     const element = canvas.current;
-    const underIs = (found: Over, before: Over) => {
-      if (found.region !== before.region) {
-        if (before.region !== undefined) {
-          light.current?.(before.region, "pointer", false);
-        }
-        if (found.region !== undefined) {
-          light.current?.(found.region, "pointer", true);
-        }
-      }
-      setUnder(found);
-    };
     const run = element
-      ? runAtlas(element, atlasCloud(), latest, overlays.current, underIs)
+      ? runAtlas(element, atlasCloud(), latest, overlays.current, setUnder)
       : null;
     if (run) {
       camera.current = run.controls;
@@ -1159,8 +1112,7 @@ export const BrainAtlas = ({
   };
 
   return (
-    // `data-brain-map`: the page steps through regions with the arrow keys only while focus is on it.
-    <div {...stylex.props(styles.atlas)} data-brain-map="" ref={box}>
+    <div {...stylex.props(styles.atlas)} ref={box}>
       <canvas
         aria-hidden="true"
         ref={canvas}
@@ -1182,16 +1134,15 @@ export const BrainAtlas = ({
         <RegionNames
           atlas={atlas}
           keep={keep}
-          lifted={pointed}
+          lifted={hovered.region ?? pointed}
           onGo={onGo}
-          onLight={onLight}
+          onName={setNamed}
         />
       )}
       {view.region === undefined ? null : (
         <WayOuts
           atlas={atlas}
           keep={keep}
-          litRegions={litRegions}
           onGo={onGo}
           onName={setNamed}
           region={view.region}

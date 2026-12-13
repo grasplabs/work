@@ -14,11 +14,12 @@ import {
   addSource,
   brainExportFile,
   brainExportStatus,
-  entitiesAs,
   recallAs,
+  shelfAs,
   startBrainExport,
   workBrain,
 } from "../src/brain-next.ts";
+import type { ShelfEntity } from "../src/brain-next.ts";
 import {
   personErasureAreas,
   teamMembers,
@@ -150,9 +151,26 @@ const annaAndBob = async () => {
   return { admin, anna, bob, cas, name, address, marker };
 };
 
+/** The people `personId` may see on their shelf, every page of it. */
+const peopleSeenBy = async (personId: string) => {
+  const items: ShelfEntity[] = [];
+  let from: Parameters<typeof shelfAs>[2]["from"];
+  do {
+    // oxlint-disable-next-line no-await-in-loop -- each page after the last
+    const page = await shelfAs(
+      env,
+      personId,
+      from === undefined ? {} : { from }
+    );
+    items.push(...page.items.filter(({ kind }) => kind === "person"));
+    from = page.next ?? undefined;
+  } while (from !== undefined);
+  return { items };
+};
+
 /** What `personId` is answered by the Brain about the people, and to a recall of `question`. */
 const seenBy = async (personId: string, question: string) => {
-  const people = await entitiesAs(env, personId, { kind: "person" });
+  const people = await peopleSeenBy(personId);
   const recalled = await recallAs(env, personId, {
     question,
     budget: { tokens: recallBudgetMax },

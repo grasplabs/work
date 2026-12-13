@@ -715,6 +715,7 @@ describe("a brain of a deployment that holds nothing yet", () => {
     goals: [],
     teams: [],
     teamGroups: [],
+    teamGroupsRevision: null,
     interviewWeeks: [],
     tools: [],
     sources: [],
@@ -796,6 +797,7 @@ describe("a brain of the onboarding alone, as core reads it for an admin", () =>
       },
     ],
     teamGroups: [],
+    teamGroupsRevision: null,
     interviewWeeks: [],
     tools: [
       {

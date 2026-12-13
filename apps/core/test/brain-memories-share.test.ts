@@ -78,7 +78,7 @@ const exactTeamOf = async (...members: string[]): Promise<string> => {
 const teamOf = async (...members: string[]): Promise<string> =>
   await exactTeamOf(...members, await filler());
 
-/** Every entity of `kind` `api`'s person may see, every page followed. */
+/** Every entity of `kind` on `api`'s person's shelf, every page followed. */
 const allEntities = async (
   api: Api,
   kind: "customer" | "person" = "customer"
@@ -87,8 +87,8 @@ const allEntities = async (
   let next: BrainMemoryPageNext | null = null;
   do {
     // oxlint-disable-next-line no-await-in-loop -- each page after the last
-    const page = await api.brainMemories.entities(kind, next);
-    entities.push(...page.entities);
+    const page = await api.brainMemories.shelf(null, next);
+    entities.push(...page.entities.filter((each) => each.kind === kind));
     ({ next } = page);
   } while (next !== null);
   return entities;
@@ -277,6 +277,11 @@ describe("sharing a memory of a person's own", () => {
           name,
           unreadable: false,
           borrowed: false,
+          you: false,
+          count: 1,
+          more: false,
+          preview: [shown.statement],
+          contested: false,
         },
       ],
       bens: [

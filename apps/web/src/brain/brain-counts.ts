@@ -5,8 +5,7 @@ import { given } from "./brain.ts";
 import type { Note } from "./brain.ts";
 
 /**
- * What the brain still asks, counted once, and what each region holds, counted by state: the one
- * counting the map's names, the list beside the brain and the sidebar all read.
+ * What the brain still asks, counted once: the one counting the map's names and the sidebar read.
  *
  * Two different things, never mixed. Known and Still waiting are notes, counted by their own state
  * (`isWaiting` in brain-atlas.ts). Still open is questions: each one counted once, in the region of
@@ -21,16 +20,6 @@ export const TOOLS = "tools";
 
 /** Where something is counted: a region of the brain, or the tools. */
 export type Place = RegionId | typeof TOOLS;
-
-/**
- * A place pointed at (`on`) or let go, by the pointer or the focus: an event the list and the map
- * send the page, which lights one place, the one the last event named.
- */
-export type Lighting = (
-  place: Place,
-  by: "pointer" | "focus",
-  on: boolean
-) => void;
 
 /** A question still open, and the one place it is counted. */
 export interface OpenQuestion {
@@ -150,58 +139,11 @@ export const openQuestionsOf = (
   return [...open, ...boardQuestionsOf(ws, notes)];
 };
 
-/** One row of the count: a region, with its notes by state (none at the stem, as sources have no state); or the tools, which have no state either. Its words are the region's own, or the page's for the tools. */
-export type CountRow =
-  | {
-      id: RegionId;
-      name: string;
-      /** What it holds, in a line. */
-      does: string;
-      notes?: { known: number; waiting: number };
-      /** Its questions still open. */
-      open: number;
-    }
-  | { id: typeof TOOLS; open: number };
-
-/** What is counted by state: neither a question nor a folder of sources. */
-const counted = (note: Note): boolean =>
-  note.kind !== "gap" && note.kind !== "channel";
-
-/** Its notes by state, from the state each note has. */
-const byState = (
-  notes: Note[],
-  waiting: string[]
-): { known: number; waiting: number } => {
-  const shown = notes.filter(counted);
-  const still = shown.filter((note) => waiting.includes(note.id)).length;
-  return { known: shown.length - still, waiting: still };
-};
-
 /** The regions the company fills, in its order (`AtlasRegion.order`): the board, its groups of teams, what came in. */
 export const inCompanyOrder = (atlas: Atlas): AtlasRegion[] =>
   atlas.regions
     .filter((region) => region.name !== "")
     .toSorted((a, b) => a.order - b.order);
-
-/** The tools' row, while the teams named any tool. */
-const toolsRow = (atlas: Atlas): CountRow[] =>
-  atlas.tools.notes.length === 0
-    ? []
-    : [{ id: TOOLS, open: atlas.tools.open.length }];
-
-/** A row per region the company fills, in the company's order, then one for the tools when the teams named any. Their questions add up to every question still open. */
-export const countRows = (atlas: Atlas): CountRow[] => [
-  ...inCompanyOrder(atlas).map((region): CountRow => ({
-    id: region.id,
-    name: region.name,
-    does: region.does,
-    ...(region.id === "stem"
-      ? {}
-      : { notes: byState(region.notes, region.waiting) }),
-    open: region.open.length,
-  })),
-  ...toolsRow(atlas),
-];
 
 /** How many questions are still open under a note: a team's own and its work's, or what is about that note. */
 export const openUnder = (atlas: Atlas, noteId: string): number =>

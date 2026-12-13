@@ -1,11 +1,20 @@
-import type { Team, TeamGroup } from "@grasp-os/shared/brain";
-import { asc, sql } from "drizzle-orm";
+import { actorOf } from "@grasp-os/shared/audit";
+import type { AuditActor } from "@grasp-os/shared/audit";
+import {
+  brainErrors,
+  teamGroupNameMax,
+  teamGroupsMax,
+} from "@grasp-os/shared/brain";
+import type { Team, TeamGroup, TeamGroupInput } from "@grasp-os/shared/brain";
+import { requireAdmin } from "@grasp-os/shared/roles";
+import type { Identity } from "@grasp-os/shared/rpc";
+import { asc, desc, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import { z } from "zod";
 
-import { auditedBatch, outboxed } from "./audit-outbox.ts";
+import { auditedBatch, outboxedWhere } from "./audit-outbox.ts";
 import { brainTeamGroupSaves, brainTeamGroups } from "./db/core/schema.ts";
-import { value } from "./db/insert-where.ts";
+import { insertWhere, value } from "./db/insert-where.ts";
 import { defaultModelOf, modelSettings, models } from "./models.ts";
 
 // The company's own groups of teams (GRA-1273): the brain's regions, the
@@ -15,19 +24,23 @@ import { defaultModelOf, modelSettings, models } from "./models.ts";
 // rewritten, each change audited. They arrange the teams on the Brain's
 // map; they decide no access.
 //
-// - Who decides: Grasp alone. It arranges the teams never placed in a
-//   region by itself (`arrangeTeams`, GRA-1993), and that counts at once:
-//   nothing is proposed, nothing waits for a confirmation, and nobody
-//   renames a region or moves a team by hand, as in the reference design.
+// - Who decides: Grasp arranges the teams never placed in a region by
+//   itself (`arrangeTeams`, GRA-1993), and that counts at once: nothing is
+//   proposed, nothing waits for a confirmation. An admin may rename,
+//   reorder and regroup them as the Brain's spaces (`saveTeamGroups`).
 //   Grasp never moves a team once placed, and "No group" is a place too:
-//   a team an admin took out of every region, when admins still could,
-//   stays out.
-// - When: after an admin saves the staff list, as the onboarding's own
-//   work, from its alarm, tried again after a minute, five and thirty when
-//   it fails (onboarding/store.ts, `arrangeNext`), never in the save's
-//   request. One arrangement at a time, the only writer of the groups: it
-//   rewrites them whole, so two at once would lose the first one's teams. Until then, and when it can't be done, the teams wait in no
-//   region; the map shows them as "Other teams".
+//   a team an admin took out of every region stays out.
+// - When: Grasp arranges after an admin saves the staff list, as the
+//   onboarding's own work, from its alarm, tried again after a minute,
+//   five and thirty when it fails (onboarding/store.ts, `arrangeNext`),
+//   never in the save's request. Until then, and when it can't be done,
+//   the teams wait in no region; the map shows them as "Other teams".
+// - Two writers, one set: every write replaces the groups whole, and only
+//   in place of the set it read (its revision, the latest kept save), in
+//   the statement that keeps it. An admin's save over a set that changed
+//   since is refused (`brain.spaces_changed`) and keeps their draft; an
+//   arrangement over one puts the model's answer to the groups as they are
+//   now, so neither ever writes over the other.
 // - How many: the map has four lobes, so arranging makes no more than four
 //   regions in all; teams beyond them wait in no region.
 // - Without a model: nothing is arranged, as a failure is, rather than one
@@ -59,37 +72,62 @@ const idsOf = (stored: string): string[] => {
   }
 };
 
-/** The groups as kept, in the company's order. */
-export const teamGroupsOf = async (env: Env): Promise<TeamGroup[]> => {
-  const rows = await drizzle(env.DB)
-    .select()
-    .from(brainTeamGroups)
-    .orderBy(asc(brainTeamGroups.position));
-  return rows.map(({ id, name, teamIds }) => ({
-    id,
-    name,
-    teamIds: idsOf(teamIds),
-  }));
+/** The set of groups kept last: the latest save, by the order it was kept in. */
+const latestSave = sql`(SELECT ${brainTeamGroupSaves.id} FROM ${brainTeamGroupSaves} ORDER BY rowid DESC LIMIT 1)`;
+
+/**
+ * The groups as kept, in the company's order, with the revision they are
+ * (the latest save's id, null before any), read together so the one names
+ * the other.
+ */
+export const teamGroupsOf = async (
+  env: Env
+): Promise<{ groups: TeamGroup[]; revision: string | null }> => {
+  const db = drizzle(env.DB);
+  const [rows, [latest]] = await db.batch([
+    db.select().from(brainTeamGroups).orderBy(asc(brainTeamGroups.position)),
+    db
+      .select({ id: brainTeamGroupSaves.id })
+      .from(brainTeamGroupSaves)
+      .orderBy(desc(sql`rowid`))
+      .limit(1),
+  ]);
+  return {
+    groups: rows.map(({ id, name, teamIds }) => ({
+      id,
+      name,
+      teamIds: idsOf(teamIds),
+    })),
+    revision: latest?.id ?? null,
+  };
 };
 
 /**
  * Keeps `groups` as the company's, all of them, in their order, in place
- * of `before`, as Grasp arranged them: the set before and after kept
+ * of `before`, the set `revision` names: the set before and after kept
  * whole, and one audit event naming it, with `detail` beside the save's,
- * in the one batch.
+ * in the one batch. Only while `revision` is still the latest set: the
+ * save's row is kept only then, and the rest only if it was. False, with
+ * nothing changed, when the groups changed since.
  */
 const keepGroups = async (
   env: Env,
   {
+    revision,
     before,
     groups,
     detail,
+    actor = { type: "system" },
+    action = "brain.team_groups.arranged",
   }: {
+    revision: string | null;
     before: readonly TeamGroup[];
     groups: readonly TeamGroup[];
     detail: Record<string, number>;
+    actor?: AuditActor;
+    action?: "brain.team_groups.arranged" | "brain.team_groups.saved";
   }
-): Promise<void> => {
+): Promise<boolean> => {
   const savedAt = Date.now();
   const save = crypto.randomUUID();
   const db = drizzle(env.DB);
@@ -101,8 +139,20 @@ const keepGroups = async (
       teamIds: JSON.stringify(teamIds),
     }))
   );
-  await auditedBatch(env, db, [
-    db.delete(brainTeamGroups),
+  const kept = sql`EXISTS (SELECT 1 FROM ${brainTeamGroupSaves} WHERE ${brainTeamGroupSaves.id} = ${save})`;
+  const [stored] = await auditedBatch(env, db, [
+    insertWhere(
+      db,
+      brainTeamGroupSaves,
+      {
+        id: save,
+        savedAt: new Date(savedAt),
+        before: JSON.stringify(before),
+        after: JSON.stringify(groups),
+      },
+      sql`${latestSave} IS ${revision}`
+    ),
+    db.delete(brainTeamGroups).where(kept),
     db.insert(brainTeamGroups).select(
       db
         .select({
@@ -113,26 +163,26 @@ const keepGroups = async (
           savedAt: value(savedAt, "saved_at"),
         })
         .from(sql`json_each(${rows})`)
+        .where(kept)
     ),
-    outboxed(db, {
-      actor: { type: "system" },
-      action: "brain.team_groups.arranged",
-      target: { type: "brain", id: "team_groups" },
-      provenance: groups.map(({ id }) => id),
-      detail: {
-        ...detail,
-        groups: groups.length,
-        before: before.length,
-        save,
+    outboxedWhere(
+      db,
+      {
+        actor,
+        action,
+        target: { type: "brain", id: "team_groups" },
+        provenance: groups.map(({ id }) => id),
+        detail: {
+          ...detail,
+          groups: groups.length,
+          before: before.length,
+          save,
+        },
       },
-    }),
-    db.insert(brainTeamGroupSaves).values({
-      id: save,
-      savedAt: new Date(savedAt),
-      before: JSON.stringify(before),
-      after: JSON.stringify(groups),
-    }),
+      kept
+    ),
   ]);
+  return stored.meta.changes > 0;
 };
 
 /**
@@ -147,14 +197,17 @@ const placedEver = async (env: Env): Promise<Set<string>> => {
   return new Set(rows.map(({ team }) => team));
 };
 
-/** The groups as kept now, and every team ever placed. */
+/** The groups as kept now, their revision, and every team ever placed. */
 const regionsNow = async (env: Env) => {
-  const [groups, ever] = await Promise.all([
+  const [{ groups, revision }, ever] = await Promise.all([
     teamGroupsOf(env),
     placedEver(env),
   ]);
-  return { groups, ever };
+  return { groups, revision, ever };
 };
+
+/** How often an arrangement puts its answer to groups an admin changed meanwhile before the alarm tries again. */
+const arrangeAttempts = 3;
 
 /** The regions the Brain's map has room for: its four lobes. */
 export const regionsMax = 4;
@@ -172,7 +225,7 @@ const answerSchema = z.object({
   groups: z
     .array(
       z.object({
-        name: z.string().trim().min(1).max(80),
+        name: z.string().trim().min(1).max(teamGroupNameMax),
         teamIds: z.array(z.string()).max(200),
       })
     )
@@ -300,29 +353,124 @@ const modelAnswer = async (
  * an admin reads them) into the regions, as Grasp: the model's arrangement
  * through the gateway, kept at once, audited. A team in a region stays
  * where it is, and one taken out of every region stays out. Asks no model
- * when no team was never placed. Throws when no model answered or the
- * write failed, with nothing changed: the onboarding's alarm tries again
- * (onboarding/store.ts, `arrangeNext`).
+ * when no team was never placed. When the groups changed while the model
+ * answered, its answer is put to them as they are now, never written over
+ * them. Throws when no model answered or the write failed, with nothing
+ * changed: the onboarding's alarm tries again (onboarding/store.ts,
+ * `arrangeNext`).
  */
 export const arrangeTeams = async (
   env: Env,
   teams: () => Promise<readonly Team[]>
 ): Promise<void> => {
-  const [all, held] = await Promise.all([teams(), regionsNow(env)]);
+  const [all, first] = await Promise.all([teams(), regionsNow(env)]);
   const known = new Set(all.map(({ id }) => id));
-  const unplaced = inNoRegion(all, held.groups, held.ever);
-  if (unplaced.length === 0) {
+  const asked = inNoRegion(all, first.groups, first.ever);
+  if (asked.length === 0) {
     return;
   }
-  const answer = await modelAnswer(env, unplaced, shown(held.groups, known));
-  const groups = arranged(answer, unplaced, held.groups, known);
-  const still = inNoRegion(unplaced, groups);
-  if (still.length === unplaced.length) {
-    return;
+  const answer = await modelAnswer(env, asked, shown(first.groups, known));
+  let held = first;
+  for (let attempt = 0; attempt < arrangeAttempts; attempt += 1) {
+    // What is still to place of what the model was asked about.
+    const unplaced = inNoRegion(asked, held.groups, held.ever);
+    const groups = arranged(answer, unplaced, held.groups, known);
+    const still = inNoRegion(unplaced, groups);
+    if (still.length === unplaced.length) {
+      return;
+    }
+    if (
+      // oxlint-disable-next-line no-await-in-loop -- one attempt after the other, each on what the last one read
+      await keepGroups(env, {
+        revision: held.revision,
+        before: held.groups,
+        groups,
+        detail: { arranged: unplaced.length - still.length },
+      })
+    ) {
+      return;
+    }
+    // oxlint-disable-next-line no-await-in-loop -- read again only after a conflict
+    held = await regionsNow(env);
   }
-  await keepGroups(env, {
-    before: held.groups,
+  throw new Error("The Brain's teams kept changing while Grasp arranged them.");
+};
+
+const saveSchema = z.strictObject({
+  revision: z.string().min(1).max(80).nullable(),
+  groups: z
+    .array(
+      z.strictObject({
+        id: z.string().trim().min(1).max(80).optional(),
+        name: z.string().trim().min(1).max(teamGroupNameMax),
+        teamIds: z.array(z.string().trim().min(1)).max(200),
+      })
+    )
+    .max(teamGroupsMax),
+});
+
+/**
+ * Saves an admin's Brain spaces (names, order, and team membership) in
+ * place of the set `revision` names, audited with the previous set kept
+ * in `brain_team_group_saves`. Unknown or duplicate team ids are dropped
+ * so every team belongs to at most one space. Refused, with nothing
+ * changed, when the spaces changed since that set was read.
+ */
+export const saveTeamGroups = async (
+  env: Env,
+  person: Identity,
+  revision: string | null,
+  input: readonly TeamGroupInput[],
+  teams: () => Promise<readonly Team[]>
+): Promise<TeamGroup[]> => {
+  requireAdmin(person);
+  const parsed = saveSchema.safeParse({ revision, groups: input });
+  if (!parsed.success) {
+    throw brainErrors.create("brain.invalid");
+  }
+  const [all, read] = await Promise.all([teams(), teamGroupsOf(env)]);
+  // Refused early when the spaces changed already; the write itself holds
+  // only while `revision` is still the latest set, whatever lands between.
+  if (read.revision !== parsed.data.revision) {
+    throw brainErrors.create("brain.spaces_changed");
+  }
+  const known = new Set(all.map(({ id }) => id));
+  // A space keeps its id only when it names one kept already, the first
+  // to name it: any other is made of its name, never one kept, so no free
+  // text reaches the audit log as an id.
+  const existing = new Set(read.groups.map(({ id }) => id));
+  const keeping = new Set(
+    parsed.data.groups.flatMap(({ id }) =>
+      id !== undefined && existing.has(id) ? [id] : []
+    )
+  );
+  const assigned = new Set<string>();
+  const taken = new Set(keeping);
+  const groups: TeamGroup[] = [];
+  for (const item of parsed.data.groups) {
+    const id =
+      item.id !== undefined && keeping.delete(item.id)
+        ? item.id
+        : idFor(item.name, taken);
+    const teamIds: string[] = [];
+    for (const teamId of item.teamIds) {
+      if (known.has(teamId) && !assigned.has(teamId)) {
+        assigned.add(teamId);
+        teamIds.push(teamId);
+      }
+    }
+    groups.push({ id, name: item.name, teamIds });
+  }
+  const kept = await keepGroups(env, {
+    revision: parsed.data.revision,
+    before: read.groups,
     groups,
-    detail: { arranged: unplaced.length - still.length },
+    detail: { teams: assigned.size },
+    actor: actorOf(person),
+    action: "brain.team_groups.saved",
   });
+  if (!kept) {
+    throw brainErrors.create("brain.spaces_changed");
+  }
+  return groups;
 };

@@ -145,7 +145,7 @@ export const HomePage = ({
             <div {...stylex.props(homeStyles.left)}>
               <HomeGreeting
                 name={name}
-                open={countOpenHomeItems(read.feed)}
+                open={countOpenHomeItems(read.feed, read.conflicts)}
                 complete={notLoaded.length === 0}
               />
               {rows.length === 0 ? null : (

@@ -1,138 +1,269 @@
+import type { Workspace } from "@grasp-os/shared/brain";
 import { isAdmin } from "@grasp-os/shared/roles";
 import type { Identity } from "@grasp-os/shared/rpc";
 import type { AppShellNavRow } from "@grasp-os/ui/blocks/app-shell-01/app-shell-01-sidebar";
-import { SidebarGroupLabel } from "@grasp-os/ui/components/sidebar";
 import {
   AppWindowIcon,
   BrainIcon,
   BuildingIcon,
   FolderIcon,
-  InboxIcon,
   MessageCircleIcon,
-  RocketIcon,
   SparklesIcon,
   StickyNoteIcon,
   UsersIcon,
   ZapIcon,
 } from "@grasp-os/ui/lib/icons";
 import type { IconData } from "@grasp-os/ui/lib/icons";
-import { space } from "@grasp-os/ui/lib/tokens.stylex";
+import { focusRing } from "@grasp-os/ui/lib/styles";
+import {
+  colors,
+  duration,
+  font,
+  media,
+  radius,
+  size,
+  space,
+} from "@grasp-os/ui/lib/tokens.stylex";
+import { motionVars } from "@grasp-os/ui/lib/vars.stylex";
 import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 import { Link, useLocation, useMatch } from "@tanstack/react-router";
-import { useId } from "react";
+import { useId, useState } from "react";
 
 import type { SidebarSection } from "../frame/sidebar.tsx";
 import { UnmarkedLink } from "../frame/unmarked-link.tsx";
 import { WayOut } from "../frame/way-out.tsx";
 import type { Outside } from "../frame/way-out.tsx";
-import { atlasOf, TEAM_FOLDER } from "./brain-atlas.ts";
-import type { Atlas, AtlasRegion, RegionId } from "./brain-atlas.ts";
-import { inCompanyOrder, openUnder, TOOLS } from "./brain-counts.ts";
-import { findFolder } from "./brain-sections.ts";
+import {
+  atlasOf,
+  spacePageCount,
+  spacesOf,
+  TEAM_FOLDER,
+} from "./brain-atlas.ts";
 import { BrainTree } from "./brain-tree.tsx";
 import type { TreeNode } from "./brain-tree.tsx";
-import { folderTree } from "./brain.ts";
-import type { Folder, Note } from "./brain.ts";
-import { Mark, OpenCount } from "./region-marks.tsx";
-
-// The Brain as the sidebar's section while the person is in it, as Settings
-// and an agent are (frame/app-sidebar.tsx): its name first, a press
-// of its own that opens the Brain's overview, then Back to the page they
-// came from, the Brain's own pages, and each part of the brain as the
-// reference's sidebar tree (brain-tree.tsx), what it holds a branch under it. The sidebar
-// draws it, in place of a second column of the Brain's own. An admin
-// renames a part and moves a team on the map. What it shows is what the
-// brain's layout read: no read of its own.
-
-/** Each part's icon: the board's goals, the teams in a lobe, and what came in. */
-const partIcon = (id: RegionId): IconData => {
-  if (id === "frontal") {
-    return RocketIcon;
-  }
-  return id === "stem" ? InboxIcon : UsersIcon;
-};
-
-/** A note as an item under its part: it opens the note's page. At its end, the questions still open under it. */
-const noteItem = (note: Note, atlas: Atlas): TreeNode => {
-  const open = openUnder(atlas, note.id);
-  return {
-    value: note.id,
-    label: note.title,
-    render: <UnmarkedLink params={{ noteId: note.id }} to="/brain/$noteId" />,
-    ...(open > 0 ? { end: <OpenCount count={open} /> } : {}),
-  };
-};
-
-/**
- * What a part holds, as its items: in front, the vision and the goals; in a
- * lobe, each team; at the stem, the folders of what came in, each opening
- * its own page where it has one.
- */
-const partItems = (
-  region: AtlasRegion,
-  tree: Folder,
-  atlas: Atlas
-): TreeNode[] => {
-  if (region.id === "stem") {
-    const folders = findFolder(tree, "Sources")?.folders ?? [];
-    return folders.flatMap((folder) =>
-      folder.note === undefined ? [] : [noteItem(folder.note, atlas)]
-    );
-  }
-  const shown = region.notes.filter(
-    (note) => note.kind === "team" || note.path[0] !== TEAM_FOLDER
-  );
-  return shown.map((note) => noteItem(note, atlas));
-};
+import type { Note } from "./brain.ts";
+import { OrganizeSpacesDialog } from "./organize-spaces-dialog.tsx";
 
 const styles = stylex.create({
-  words: {
-    flexGrow: 1,
-    minWidth: 0,
-    overflow: "hidden",
-    textOverflow: "ellipsis",
-    whiteSpace: "nowrap",
+  spacesWrap: {
+    display: "flex",
+    flexDirection: "column",
+    gap: space["1"],
   },
-  key: { display: "inline-flex", alignItems: "center", gap: space["1"] },
+  spacesHead: {
+    display: "flex",
+    alignItems: "center",
+    gap: space["2"],
+    paddingBlockEnd: space["1"],
+    paddingInline: size.sidebarRowInline,
+  },
+  spacesLabel: {
+    flexShrink: 0,
+    fontFamily: font.sans,
+    fontSize: font.textXs,
+    lineHeight: font.textXsLine,
+    fontWeight: font.weightMedium,
+    color: colors.sidebarSecondaryForeground,
+  },
+  spacesLine: {
+    flexGrow: 1,
+    minWidth: space["3"],
+    height: size.hairline,
+    backgroundColor: {
+      default: colors.sidebarBorder,
+      [media.forcedColors]: "CanvasText",
+    },
+  },
+  organizeBtn: {
+    flexShrink: 0,
+    borderWidth: 0,
+    paddingBlock: "2px",
+    paddingInline: space["1"],
+    borderRadius: radius.sm,
+    cornerShape: radius.shape,
+    fontFamily: font.sans,
+    fontSize: font.textXs,
+    lineHeight: font.textXsLine,
+    fontWeight: font.weightMedium,
+    color: {
+      default: colors.sidebarSecondaryForeground,
+      ":hover": { default: null, [media.hover]: colors.sidebarForeground },
+    },
+    backgroundColor: {
+      default: "transparent",
+      ":hover": { default: null, [media.hover]: colors.sidebarAccent },
+    },
+    cursor: "pointer",
+    transitionProperty: "color, background-color",
+    transitionDuration: motionVars.hover,
+    transitionTimingFunction: duration.ease,
+  },
+  count: {
+    fontFamily: font.sans,
+    fontSize: font.textXs,
+    lineHeight: 1,
+    color: colors.sidebarSecondaryForeground,
+    fontVariantNumeric: "tabular-nums",
+    fontWeight: font.weightNormal,
+  },
 });
 
-/** The parts of the brain, under their label, which names once what the count at a row's end is: questions still open. */
-const InTheBrain = ({
-  parts,
+const partIcon = (id: string): IconData =>
+  id === "frontal" ? BuildingIcon : UsersIcon;
+
+const noteItem = (note: Note): TreeNode => ({
+  value: note.id,
+  label: note.title,
+  render: <UnmarkedLink params={{ noteId: note.id }} to="/brain/$noteId" />,
+});
+
+const partItems = (part: { notes: readonly Note[] }): TreeNode[] => {
+  const shown = part.notes.filter(
+    (note) =>
+      note.kind !== "gap" &&
+      note.kind !== "channel" &&
+      (note.kind === "team" || note.path[0] !== TEAM_FOLDER)
+  );
+  return shown.map((note) => noteItem(note));
+};
+
+const activeSpaceValues = (
+  items: readonly TreeNode[],
+  current: string | null
+): string[] => {
+  if (current === null) {
+    return [];
+  }
+  const match = items.find(
+    (item) =>
+      (item.children?.length ?? 0) > 0 &&
+      (item.value === current ||
+        item.children?.some((child) => child.value === current) === true)
+  );
+  return match === undefined ? [] : [match.value];
+};
+
+const SpacesTreeBlock = ({
+  items,
   current,
+  canOrganize,
+  workspace,
 }: {
-  parts: TreeNode[];
+  items: TreeNode[];
   current: string | null;
+  canOrganize: boolean;
+  workspace: Workspace;
 }) => {
   const { t } = useLingui();
-  const labelId = useId();
+  const [organizeOpen, setOrganizeOpen] = useState(false);
+  const expanded = activeSpaceValues(items, current);
+  const label = useId();
+
   return (
-    <>
-      <SidebarGroupLabel id={labelId}>
-        <span {...stylex.props(styles.words)}>{t`In the brain`}</span>
-        <span aria-hidden="true" {...stylex.props(styles.key)}>
-          <Mark state="open" />
-          {t({
-            message: "still open",
-            context: "the sidebar's key: the count at a row's end",
-          })}
+    <div {...stylex.props(styles.spacesWrap)}>
+      <div {...stylex.props(styles.spacesHead)}>
+        <span id={label} {...stylex.props(styles.spacesLabel)}>
+          {t`Spaces`}
         </span>
-      </SidebarGroupLabel>
+        <span aria-hidden="true" {...stylex.props(styles.spacesLine)} />
+        {canOrganize ? (
+          <button
+            onClick={() => {
+              setOrganizeOpen(true);
+            }}
+            type="button"
+            {...stylex.props(styles.organizeBtn, focusRing)}
+          >
+            {t`Organize`}
+          </button>
+        ) : null}
+      </div>
       <BrainTree
-        aria-labelledby={labelId}
+        aria-labelledby={label}
         current={current}
-        defaultExpanded={parts.map((part) => part.value)}
-        items={parts}
+        defaultExpanded={expanded}
+        items={items}
+        key={expanded[0] ?? "collapsed"}
       />
-    </>
+      {canOrganize ? (
+        <OrganizeSpacesDialog
+          onOpenChange={setOrganizeOpen}
+          open={organizeOpen}
+          workspace={workspace}
+        />
+      ) : null}
+    </div>
   );
 };
 
+const RESERVED_PATHS = new Set([
+  "/brain/interviews",
+  "/brain/memories",
+  "/brain/opportunities",
+  "/brain/skills",
+  "/brain/sources",
+]);
+
+const noteIdFromPath = (pathname: string): string | undefined => {
+  if (
+    !pathname.startsWith("/brain/") ||
+    pathname.startsWith("/brain/sections/") ||
+    RESERVED_PATHS.has(pathname)
+  ) {
+    return undefined;
+  }
+  return decodeURIComponent(pathname.slice("/brain/".length));
+};
+
+const buildLibraryRows = (
+  pathname: string,
+  sourceCount: number,
+  admin: boolean,
+  labels: {
+    sources: string;
+    memories: string;
+    skills: string;
+    opportunities: string;
+    interviews: string;
+  }
+): AppShellNavRow[] => {
+  const row = (
+    label: string,
+    icon: IconData,
+    to:
+      | "/brain/interviews"
+      | "/brain/memories"
+      | "/brain/opportunities"
+      | "/brain/skills"
+      | "/brain/sources",
+    badge?: number
+  ): AppShellNavRow => ({
+    id: to,
+    label,
+    icon,
+    render: <Link to={to} />,
+    current: pathname === to,
+    ...(badge !== undefined && badge > 0 ? { badge: String(badge) } : {}),
+  });
+  return [
+    row(labels.sources, FolderIcon, "/brain/sources", sourceCount),
+    row(labels.memories, StickyNoteIcon, "/brain/memories"),
+    row(labels.skills, ZapIcon, "/brain/skills"),
+    ...(admin
+      ? [
+          row(labels.opportunities, SparklesIcon, "/brain/opportunities"),
+          row(labels.interviews, MessageCircleIcon, "/brain/interviews"),
+        ]
+      : []),
+  ];
+};
+
 /**
- * The Brain's pages and parts, as the sidebar's section; undefined outside
- * the Brain. Opportunities (GRA-1750) and the onboarding's interviews are
- * an admin's: nobody else gets their rows.
+ * The Brain's single drilled-in sidebar: Library references (Sources, Memories,
+ * Skills, and for an admin Opportunities and the onboarding's Interviews) on
+ * top, followed by company Spaces below (collapsed by default except the Space
+ * containing the active page, with permission-gated Organize for admins).
  */
 export const useBrainSection = (
   identity: Identity,
@@ -141,8 +272,6 @@ export const useBrainSection = (
   const { t } = useLingui();
   const { pathname, search } = useLocation();
   const match = useMatch({ from: "/_shell/brain", shouldThrow: false });
-  // Only while a page of the Brain is being opened or shows: leaving it,
-  // the sidebar's own list marks the page being opened.
   if (pathname !== "/brain" && !pathname.startsWith("/brain/")) {
     return undefined;
   }
@@ -153,70 +282,62 @@ export const useBrainSection = (
   }
   const { workspace, brain } = read;
   const atlas = atlasOf(workspace, brain);
-  const tree = folderTree(brain.notes);
-  const noteId = pathname.startsWith("/brain/")
-    ? decodeURIComponent(pathname.slice("/brain/".length))
-    : undefined;
-  const company = brain.notes.find((note) => note.kind === "company");
-  const page = (
-    label: string,
-    icon: IconData,
-    to:
-      | "/brain/interviews"
-      | "/brain/memories"
-      | "/brain/opportunities"
-      | "/brain/skills"
-      | "/brain/sources"
-  ): AppShellNavRow => ({
-    id: to,
-    label,
-    icon,
-    render: <Link to={to} />,
-    current: pathname === to,
-  });
-  const parts: TreeNode[] = [
-    ...inCompanyOrder(atlas)
-      .filter((region) => region.notes.length > 0 || region.id === "stem")
-      .map((region) => ({
-        value: region.id,
-        label: region.name,
-        icon: partIcon(region.id),
-        render: <UnmarkedLink search={{ region: region.id }} to="/brain" />,
-        ...(region.open.length > 0
-          ? { end: <OpenCount count={region.open.length} /> }
+  const noteId = noteIdFromPath(pathname);
+
+  const toolCount = brain.notes.filter(
+    (note) => note.kind === "tool" || note.kind === "app"
+  ).length;
+  const sourceCount = brain.notes.filter(
+    (note) => note.kind === "source"
+  ).length;
+
+  // Every space by its own id, an empty one too: the map's four lobes are the map's alone.
+  const spaces: TreeNode[] = spacesOf(workspace, atlas)
+    .filter((each) => each.id !== "stem" && each.name !== "")
+    .map((each) => {
+      const count = spacePageCount(each);
+      return {
+        value: each.id,
+        label: each.name,
+        icon: partIcon(each.id),
+        render: <UnmarkedLink search={{ space: each.id }} to="/brain" />,
+        ...(count > 0
+          ? { end: <span {...stylex.props(styles.count)}>{count}</span> }
           : {}),
-        children: partItems(region, tree, atlas),
-      })),
-    // The questions about tools alone, which belong to no region: counted on a row of their own, as beside the brain, leading to the list of tools.
-    ...(atlas.tools.open.length > 0
-      ? [
-          {
-            value: TOOLS,
-            label: t`Tools`,
-            icon: AppWindowIcon,
-            render: (
-              <UnmarkedLink
-                params={{ sectionId: TOOLS }}
-                to="/brain/sections/$sectionId"
-              />
-            ),
-            end: <OpenCount count={atlas.tools.open.length} />,
-          },
-        ]
-      : []),
-  ];
+        children: partItems(each),
+      };
+    });
+
+  if (toolCount > 0) {
+    spaces.push({
+      value: "tools",
+      label: t`Tools & Systems`,
+      icon: AppWindowIcon,
+      render: (
+        <UnmarkedLink
+          params={{ sectionId: "tools" }}
+          to="/brain/sections/$sectionId"
+        />
+      ),
+      end: <span {...stylex.props(styles.count)}>{toolCount}</span>,
+    });
+  }
+
   const regionShown =
     pathname === "/brain" && typeof search.region === "string"
       ? search.region
       : undefined;
+  const isToolsSection = pathname === "/brain/sections/tools";
   const overview = pathname === "/brain" && regionShown === undefined;
-  const toolsShown =
-    pathname === `/brain/sections/${TOOLS}` ? TOOLS : undefined;
+  const activeTreeKey = isToolsSection
+    ? "tools"
+    : (noteId ?? regionShown ?? null);
+  const admin = isAdmin(identity.role);
+
   return {
     id: "brain",
     title: t`Brain`,
     icon: BrainIcon,
-    // Its name opens the Brain's overview: no Overview row of its own.
     home: (lead, title) => (
       <Link activeOptions={{ exact: true }} to="/brain">
         {lead}
@@ -230,58 +351,33 @@ export const useBrainSection = (
     },
     groups: [
       {
-        id: "pages",
-        rows: [
-          ...(company === undefined
-            ? []
-            : [
-                {
-                  label: company.title,
-                  id: company.id,
-                  icon: BuildingIcon,
-                  render: (
-                    <Link params={{ noteId: company.id }} to="/brain/$noteId" />
-                  ),
-                  current: noteId === company.id,
-                },
-              ]),
-          page(
-            t({ message: "Sources", context: "the Brain's sources page" }),
-            FolderIcon,
-            "/brain/sources"
-          ),
-          page(
-            t({ message: "Memories", context: "the Brain's memories page" }),
-            StickyNoteIcon,
-            "/brain/memories"
-          ),
-          page(
-            t({ message: "Skills", context: "the Brain's skills page" }),
-            ZapIcon,
-            "/brain/skills"
-          ),
-          ...(isAdmin(identity.role)
-            ? [
-                page(
-                  t({
-                    message: "Opportunities",
-                    context: "the Brain's opportunities page",
-                  }),
-                  SparklesIcon,
-                  "/brain/opportunities"
-                ),
-                page(t`Interviews`, MessageCircleIcon, "/brain/interviews"),
-              ]
-            : []),
-        ],
+        id: "library",
+        rows: buildLibraryRows(pathname, sourceCount, admin, {
+          sources: t({
+            message: "Sources",
+            context: "the Brain's sources page",
+          }),
+          memories: t({
+            message: "Memories",
+            context: "the Brain's memories page",
+          }),
+          skills: t({ message: "Skills", context: "the Brain's skills page" }),
+          opportunities: t({
+            message: "Opportunities",
+            context: "the Brain's opportunities page",
+          }),
+          interviews: t`Interviews`,
+        }),
       },
       {
-        id: "tree",
+        id: "spaces",
         rows: [],
         content: (
-          <InTheBrain
-            current={toolsShown ?? noteId ?? regionShown ?? null}
-            parts={parts}
+          <SpacesTreeBlock
+            canOrganize={admin}
+            current={activeTreeKey}
+            items={spaces}
+            workspace={workspace}
           />
         ),
       },
