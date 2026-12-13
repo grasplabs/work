@@ -172,12 +172,13 @@ test("a builder finds an App in the list, opens it and uses its page with live d
   const search = page.getByRole("textbox", { name: "Search the Apps" });
 
   // A search by name finds this run's Apps, one card each whatever their
-  // pages, each saying where it stands.
+  // pages, each saying where it stands as its status: Published or Draft.
   await search.fill(run);
   await expect(cards).toHaveCount(7);
-  const marked = (status: string) => cards.filter({ hasText: status });
-  await expect(marked("Your team uses it")).toHaveCount(5);
-  await expect(marked("Only you see this")).toHaveCount(2);
+  const marked = (status: string) =>
+    cards.filter({ has: page.getByText(status, { exact: true }) });
+  await expect(marked("Published")).toHaveCount(5);
+  await expect(marked("Draft")).toHaveCount(2);
 
   // The App with two pages is one card; opened, it shows its first, `/`.
   await search.fill(`books ${run}`);
