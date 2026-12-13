@@ -7,6 +7,7 @@ import { setActiveChat } from "../chat/active-chat.ts";
 import { typeInPrompt } from "../chat/test-typing.ts";
 import { frameChanged } from "../frame/frame-read.ts";
 import {
+  admin,
   appMessage,
   at,
   heldAction,
@@ -222,6 +223,61 @@ describe("Home", () => {
     localStorage.clear();
     vi.useRealTimers();
     vi.restoreAllMocks();
+  });
+
+  it("offers both suites beside a shared account and starts personal sign-in for the chosen one", async () => {
+    const { asked } = await openHome({
+      items: [],
+      who: admin,
+      accounts: [{ scope: "shared", status: "active" }],
+    });
+    await press(buttonIn(document, "Connect my account"));
+    const choices = [
+      ...document.querySelectorAll<HTMLElement>('[role="menuitem"]'),
+    ];
+    expect(choices.map((choice) => choice.textContent)).toStrictEqual([
+      "Google Workspace",
+      "Microsoft 365",
+    ]);
+    await press(choices[1]);
+    await press(buttonIn(document, "Sign in to Microsoft 365"));
+    expect(asked.starts).toStrictEqual([
+      {
+        provider: "microsoft",
+        scope: "personal",
+        returnTo: "/connectors/native:microsoft",
+      },
+    ]);
+  });
+
+  it("opens the only offered suite directly after disconnecting", async () => {
+    const { asked } = await openHome({
+      items: [],
+      providers: ["google"],
+      accounts: [{ scope: "personal", status: "disconnected" }],
+    });
+    await press(buttonIn(document, "Connect Google Workspace"));
+    await press(buttonIn(document, "Sign in to Google Workspace"));
+    expect(asked.starts).toStrictEqual([
+      {
+        provider: "google",
+        scope: "personal",
+        returnTo: "/connectors/native:google",
+      },
+    ]);
+  });
+
+  it("shows a clear day when the person has connected their own account", async () => {
+    await openHome({
+      items: [],
+      accounts: [{ scope: "personal", status: "active" }],
+    });
+    expect(counts()).toStrictEqual({ home: 0, sidebar: 0 });
+  });
+
+  it("shows a clear day when neither suite is offered", async () => {
+    await openHome({ items: [], providers: [] });
+    expect(counts()).toStrictEqual({ home: 0, sidebar: 0 });
   });
 
   it("draws something to approve, to answer and to know, each from its source by the mark core serves, whatever the vendor", async () => {

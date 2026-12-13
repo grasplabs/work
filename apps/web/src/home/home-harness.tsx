@@ -91,6 +91,8 @@ const Frame = ({ who }: { who: Identity }) => {
  */
 export const openHome = async ({
   items,
+  accounts = [],
+  providers = ["google", "microsoft"],
   who = person,
   refuse,
   item,
@@ -101,6 +103,11 @@ export const openHome = async ({
   items: WaitingItem[];
   /** The models core offers the chat; `[]` while no AI provider is connected. Unread without. */
   models?: readonly string[];
+  accounts?: {
+    scope: "personal" | "shared";
+    status: "active" | "disconnected";
+  }[];
+  providers?: string[];
   unread?: WaitingFeed["unread"];
   /** What the person set aside already, by item ID. */
   setAside?: Record<string, HomeItemStateEntry>;
@@ -128,7 +135,9 @@ export const openHome = async ({
   const sent: string[] = [];
   // The models core offers now: an admin may connect a provider meanwhile.
   let offering = models ?? [];
+  const starts: unknown[] = [];
   const asked = {
+    starts,
     answers,
     sent,
     settle: settled,
@@ -158,6 +167,36 @@ export const openHome = async ({
   };
   const core = tabOn({
     whoami: async () => await Promise.resolve(who),
+    connections: {
+      list: async () =>
+        await Promise.resolve(
+          accounts.map((account) => ({
+            ...account,
+            suite: true,
+            source: "native",
+            provider: "google",
+          }))
+        ),
+      catalog: async () =>
+        await Promise.resolve({
+          entries: ["google", "microsoft"].map((id) => ({
+            id,
+            source: "native",
+            suite: true,
+            auth: "managed",
+            name: id === "google" ? "Google Workspace" : "Microsoft 365",
+            offered: providers.includes(id),
+            logo: null,
+            categories: [],
+            group: "Other",
+          })),
+        }),
+      start: async (request: unknown) => {
+        starts.push(request);
+        await Promise.resolve();
+        throw new Error("Sign-in unavailable");
+      },
+    },
     waiting: {
       list: async () => await Promise.resolve(feed()),
       settle: async (verdict: WaitingVerdict) => {
