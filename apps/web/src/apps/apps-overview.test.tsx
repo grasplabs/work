@@ -17,7 +17,7 @@ import type { AnyRouter } from "@tanstack/react-router";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import type { Root } from "react-dom/client";
-import { afterEach, describe, expect, it } from "vite-plus/test";
+import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
 import { navigation, readAheadFor } from "../navigation.ts";
 import { Route } from "../routes/_shell.apps.index.tsx";
@@ -612,7 +612,27 @@ describe(AppsOverview, () => {
   });
 
   it("opens the New app workspace from each example and the first App action", async () => {
-    const calls = await shown([], "builder");
+    const media = window.matchMedia.bind(window);
+    const preference = vi
+      .spyOn(window, "matchMedia")
+      .mockImplementation((query) => {
+        const result = media(query);
+        if (query.includes("prefers-reduced-motion")) {
+          Object.defineProperty(result, "matches", { value: true });
+        }
+        return result;
+      });
+    const calls = await shown([], "builder").finally(() => {
+      preference.mockRestore();
+      sessionStorage.removeItem("grasp.apps.builders");
+    });
+    const hero = document.querySelector("[data-slot='first-run-hero']");
+    expect(hero?.getAttribute("aria-hidden")).toBe("true");
+    expect(
+      [...document.querySelectorAll("[data-slot='first-run-hero'] img")].map(
+        (image) => [image.getAttribute("src"), image.getAttribute("alt")]
+      )
+    ).toStrictEqual([["/first-run/builders/built.webp", ""]]);
     const links = [...document.querySelectorAll("a")];
     expect({
       heading: document.querySelector("h1")?.textContent,
