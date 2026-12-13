@@ -41,10 +41,12 @@ import { createRoot } from "react-dom/client";
 import type { Root } from "react-dom/client";
 import { afterEach, describe, expect, it } from "vite-plus/test";
 
+import type { Loaded } from "../load-from-core.tsx";
 import { messages as dutch } from "../locales/nl/messages.po";
 import { AgentPage } from "./agent-page.tsx";
 import type { FirstAgentAccess } from "./agent-page.tsx";
 import { NewAgent } from "./new-agent.tsx";
+import type { NewAgentData } from "./new-agent.tsx";
 import { faceOf, paletteFrom, stephensPalette } from "./orb/palette.ts";
 import { agentTabOf } from "./tabs.tsx";
 import type { AgentTab } from "./tabs.tsx";
@@ -418,6 +420,8 @@ interface Shown {
   apps: Record<string, AgentApp[]>;
   documents: Record<string, AgentDocument[]>;
   people: Member[];
+  /** The new agent's page's read, as its route hands it on. */
+  newAgent: Promise<Loaded<NewAgentData>>;
 }
 
 /**
@@ -440,12 +444,7 @@ const Page = ({
     typeof open === "string" ? "overview" : (open.tab ?? "overview");
   if (typeof open === "string") {
     return (
-      <NewAgent
-        company={admin}
-        own={open === "new"}
-        personId={anna.userId}
-        taken={data.agents.map(({ name }) => name)}
-      />
+      <NewAgent company={admin} page={data.newAgent} personId={anna.userId} />
     );
   }
   const agent = data.agents.find(({ name }) => name === open.agent);
@@ -544,6 +543,13 @@ const shown = async (
       apps: Object.fromEntries(given),
       people: members,
       documents: Object.fromEntries(kept),
+      newAgent: Promise.resolve({
+        state: "ready",
+        data: {
+          taken: agents.map(({ name }) => name),
+          ownOn: open === "new",
+        },
+      }),
     };
   };
   const rootRoute = createRootRoute({

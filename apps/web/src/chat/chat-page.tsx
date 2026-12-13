@@ -13,6 +13,7 @@ import {
   NotFound,
   PageNotLoaded,
 } from "../frame/page-states.tsx";
+import { useAnswered } from "../load-from-core.tsx";
 import type { Loaded } from "../load-from-core.tsx";
 import { setActiveChat } from "./active-chat.ts";
 import {
@@ -211,31 +212,6 @@ export const ChatPage = ({
       </section>
     </div>
   );
-};
-
-/** What `page` answers, once it has: nothing before, or with no read. */
-const useAnswered = <T,>(page: Promise<T> | undefined): T | undefined => {
-  const [answered, setAnswered] = useState<{ page: Promise<T>; value: T }>();
-  useEffect(() => {
-    if (page === undefined) {
-      return () => {
-        // Nothing read.
-      };
-    }
-    let current = true;
-    void (async () => {
-      const value = await page;
-      if (current) {
-        setAnswered({ page, value });
-      }
-    })();
-    return () => {
-      current = false;
-    };
-  }, [page]);
-  return answered !== undefined && answered.page === page
-    ? answered.value
-    : undefined;
 };
 
 /**

@@ -1,37 +1,23 @@
 import { isAdmin } from "@grasp-os/shared/roles";
-import { useLingui } from "@lingui/react/macro";
-import { createFileRoute, redirect } from "@tanstack/react-router";
+import { createFileRoute } from "@tanstack/react-router";
 
 import { agentTemplates } from "../agents/agent-templates.ts";
 import { NewAgent, NewAgentWaiting } from "../agents/new-agent.tsx";
+import type { NewAgentData } from "../agents/new-agent.tsx";
 import { chatPresence } from "../chat/chat-presence.ts";
-import { PageNotLoaded } from "../frame/page-states.tsx";
 import { loadFromCore } from "../load-from-core.tsx";
 
 const NewAgentPage = () => {
-  const { t } = useLingui();
   const { identity } = Route.useRouteContext();
-  const page = Route.useLoaderData();
+  const { page } = Route.useLoaderData();
   const { template } = Route.useSearch();
-  const company = isAdmin(identity.role);
-  const crumbs = [{ label: t`Agents`, to: "/agents" as const }];
-  if (page.state !== "ready") {
-    return (
-      <PageNotLoaded
-        crumbs={[...crumbs, { label: t`New agent` }]}
-        page={page}
-      />
-    );
-  }
-  const { taken, ownOn } = page.data;
   return (
     <NewAgent
       key={template}
+      company={isAdmin(identity.role)}
       initialTemplate={template}
-      company={company}
-      own={ownOn}
+      page={page}
       personId={identity.userId}
-      taken={taken}
     />
   );
 };
@@ -45,23 +31,24 @@ export const Route = createFileRoute("/_shell/agents/new")({
     return template === undefined ? {} : { template: template.key };
   },
   pendingComponent: NewAgentWaiting,
-  loader: async ({ context: { core, identity } }) => {
+  // Handed on unawaited: the router starts the page's view transition only
+  // once its loader is done, and the Orb glides to the page's head as it is
+  // pressed (styles.css `agent-new`), not once core has answered. The page
+  // draws its head at once and asks once the read is in (agents/new-agent.tsx).
+  loader: ({ context: { core, identity } }) => {
     const admin = isAdmin(identity.role);
-    const page = await loadFromCore(core, async (session) => {
-      const [own, setting, managed] = await Promise.all([
-        session.connections.ownAgents(),
-        session.orgSettings.ownAgents(),
-        admin ? session.connections.agents() : [],
-      ]);
-      return {
-        taken: [...managed, ...own].map(({ name }) => name),
-        ownOn: setting.on,
-      };
-    });
-    if (page.state === "ready" && !page.data.ownOn && !admin) {
-      // oxlint-disable-next-line typescript/only-throw-error -- the router redirects on a thrown redirect
-      throw redirect({ to: "/agents", replace: true });
-    }
-    return page;
+    return {
+      page: loadFromCore(core, async (session): Promise<NewAgentData> => {
+        const [own, setting, managed] = await Promise.all([
+          session.connections.ownAgents(),
+          session.orgSettings.ownAgents(),
+          admin ? session.connections.agents() : [],
+        ]);
+        return {
+          taken: [...managed, ...own].map(({ name }) => name),
+          ownOn: setting.on,
+        };
+      }),
+    };
   },
 });

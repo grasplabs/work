@@ -30,7 +30,7 @@ import {
 import { colors, font, space } from "@grasp-os/ui/lib/tokens.stylex";
 import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
-import { useNavigate } from "@tanstack/react-router";
+import { Navigate, useNavigate } from "@tanstack/react-router";
 import { useEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
 
@@ -38,6 +38,9 @@ import { AskedQuestions } from "../chat/asked-questions.tsx";
 import type { AskAnswer } from "../chat/asked-questions.tsx";
 import { chatColumn } from "../chat/chat-body.tsx";
 import { CrumbBand } from "../frame/calm-page.tsx";
+import { PageNotLoaded } from "../frame/page-states.tsx";
+import { useAnswered } from "../load-from-core.tsx";
+import type { Loaded } from "../load-from-core.tsx";
 import { useCoreAction } from "../use-core-action.ts";
 import { briefOf, instructionsOf } from "./agent-brief.ts";
 import { firstStartingPoints } from "./agent-empty.tsx";
@@ -354,15 +357,32 @@ export const NewAgentWaiting = () => (
   <NewAgentFrame palette={stephensPalette} name={undefined} />
 );
 
-/** The new agent, as a chat with Grasp that asks what it should be, and makes it. */
-export const NewAgent = ({
+/** What the head shows of the new agent: its colours, and its name once it has one. */
+interface Head {
+  palette: AgentPalette;
+  name: string | undefined;
+}
+
+/** What the page reads from core before Grasp asks. */
+export interface NewAgentData {
+  /** The names other agents have. */
+  taken: readonly string[];
+  /** Whether the company lets people have agents of their own. */
+  ownOn: boolean;
+}
+
+/** The chat with Grasp that asks what the new agent should be, and makes it. */
+const NewAgentChat = ({
   initialTemplate,
+  onHead,
   personId,
   taken,
   company,
   own,
 }: {
   initialTemplate?: string | undefined;
+  /** Tells the page's head the agent's colours and name as they change. */
+  onHead: (head: Head) => void;
   /** The person making it: a schedule chosen here works for them. */
   personId: string;
   /** The names other agents have: core keeps each name to one agent, in any case or accent. */
@@ -745,6 +765,10 @@ export const NewAgent = ({
   }, [now]);
 
   const named = answered.has("name") && draft.name !== "";
+  const headName = named ? draft.name : undefined;
+  useEffect(() => {
+    onHead({ palette: draft.palette, name: headName });
+  }, [onHead, draft.palette, headName]);
   const { name } = draft;
   const summary = askedFor(draft);
   const here = t`Here is ${name}. Make it, or change an answer first.`;
@@ -757,7 +781,7 @@ export const NewAgent = ({
         ]
       : lines;
   return (
-    <NewAgentFrame palette={draft.palette} name={named ? name : undefined}>
+    <>
       <div {...stylex.props(styles.room)}>
         <MessageScrollerProvider autoScroll>
           <MessageScroller>
@@ -862,6 +886,61 @@ export const NewAgent = ({
           </AskedQuestions>
         )}
       </div>
+    </>
+  );
+};
+
+/**
+ * The new agent's page, drawn at once: its head (the Orb and "New agent")
+ * needs nothing from core, so it is there as the page is, and the Orb that
+ * glides to it (styles.css `agent-new`) has it to land on, however long
+ * core takes. Grasp asks once core has answered what the page reads
+ * (`page`, handed on unawaited by its route); a read that failed is the
+ * page's failure, as any page's.
+ */
+export const NewAgent = ({
+  page,
+  initialTemplate,
+  personId,
+  company,
+}: {
+  page: Promise<Loaded<NewAgentData>>;
+  initialTemplate?: string | undefined;
+  /** The person making it: a schedule chosen here works for them. */
+  personId: string;
+  /** Whether they may make one for the company: its admins. */
+  company: boolean;
+}) => {
+  const { t } = useLingui();
+  const read = useAnswered(page);
+  const [head, setHead] = useState<Head>({
+    palette: stephensPalette,
+    name: undefined,
+  });
+  if (read !== undefined && read.state !== "ready") {
+    return (
+      <PageNotLoaded
+        crumbs={[{ label: t`Agents`, to: "/agents" }, { label: t`New agent` }]}
+        page={read}
+      />
+    );
+  }
+  if (read !== undefined && !read.data.ownOn && !company) {
+    // Their organization turned agents of their own off: none to make here.
+    return <Navigate replace to="/agents" />;
+  }
+  return (
+    <NewAgentFrame palette={head.palette} name={head.name}>
+      {read === undefined ? null : (
+        <NewAgentChat
+          company={company}
+          initialTemplate={initialTemplate}
+          onHead={setHead}
+          own={read.data.ownOn}
+          personId={personId}
+          taken={read.data.taken}
+        />
+      )}
     </NewAgentFrame>
   );
 };

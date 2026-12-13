@@ -171,7 +171,9 @@ type Asked = unknown[][];
 /** `shown` on a page of its own, with core's connections faked to keep what is asked. */
 const mounted = async (
   shown: ReactNode,
-  ownAgents = () => ({ on: true }),
+  ownAgents: () => { on: boolean } | Promise<{ on: boolean }> = () => ({
+    on: true,
+  }),
   history = createMemoryHistory({ initialEntries: ["/agents"] })
 ): Promise<Asked> => {
   const asked: Asked = [];
@@ -220,7 +222,7 @@ const mounted = async (
   const orgSettings = {
     ownAgents: async () => {
       asked.push(["setting"]);
-      return await Promise.resolve(ownAgents());
+      return await ownAgents();
     },
     updateOwnAgents: async (settings: { on: boolean }) => {
       await Promise.resolve();
@@ -710,6 +712,33 @@ describe("the company's agents, on pages of their own", () => {
           "Prepare meetings",
           "Write the weekly report",
         ],
+      });
+    });
+
+    it("draws the new agent's head as New agent is pressed, while core is still answering, and asks once it has", async () => {
+      const answer = Promise.withResolvers<{ on: boolean }>();
+      await mounted(
+        <Overview makes={false} makesOwn managed={undefined} />,
+        async () => await answer.promise
+      );
+      await press(document.querySelector("a[href='/agents/new']"));
+      const head = document.querySelector("[data-slot='new-agent-head']");
+      const waiting = {
+        head: head?.textContent,
+        orb: head?.querySelector("[data-slot='agent-orb']") !== null,
+        asked: document.querySelector("[data-slot='questionnaire-title']"),
+      };
+      answer.resolve({ on: true });
+      await settled();
+      expect({
+        waiting,
+        asked: document.querySelector(
+          "[data-slot='questionnaire-item']:not([hidden]) [data-slot='questionnaire-title']"
+        )?.textContent,
+      }).toStrictEqual({
+        waiting: { head: "New agent", orb: true, asked: null },
+        asked:
+          "What should it do? Pick a starting point or say it in your own words.",
       });
     });
 
