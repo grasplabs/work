@@ -821,12 +821,6 @@ export interface PromptInputSpeechButtonProps {
   /** Its name, in place of `promptInput.speechButton.label` ("Dictate"). */
   "aria-label"?: string;
   /**
-   * Drawn as the primary button, a voice's waveform its mark: where it stands in Submit's place
-   * while nothing is typed.
-   * @default false
-   */
-  primary?: boolean;
-  /**
    * Out of use.
    * @default false
    */
@@ -1184,8 +1178,8 @@ const styles = stylex.create({
     backgroundColor: { default: colors.card, ":disabled": colors.muted },
     boxShadow: {
       default: `inset 0 0 0 ${size.hairline} ${colors.bevelMutedBorder}, ${cardLift}`,
-      // Writing in it: just a crisp hairline a tiny step darker, with no outer halo.
-      ":has([contenteditable=true]:focus)": `inset 0 0 0 ${size.hairline} ${colors.inputBorderHover}, ${cardLift}`,
+      // Writing in it: a crisp hairline in every field's focus edge, with no outer halo.
+      ":has([contenteditable=true]:focus)": `inset 0 0 0 ${size.hairline} ${colors.inputBorderFocus}, ${cardLift}`,
     },
     color: colors.foreground,
     cursor: { default: "text", ":disabled": "not-allowed" },
@@ -1227,11 +1221,11 @@ const styles = stylex.create({
     borderRadius: CAPSULE_CORNER,
     cornerShape: "round",
     // Flat and calm: a hairline edge and a one-pixel contact shadow in the faintest shade, barely
-    // there and never a halo under it, in light and dark alike. Writing in it, the edge itself steps
-    // just slightly darker, crisp one pixel, with no dark highlight or halo.
+    // there and never a halo under it, in light and dark alike. Writing in it, the edge itself takes
+    // every field's focus edge, crisp one pixel, with no halo.
     boxShadow: {
       default: `inset 0 0 0 ${size.hairline} ${colors.border}, 0 1px 1px ${colors.shadowColorFaint}`,
-      ":has([contenteditable=true]:focus)": `inset 0 0 0 ${size.hairline} ${colors.inputBorderHover}, 0 1px 1px ${colors.shadowColorFaint}`,
+      ":has([contenteditable=true]:focus)": `inset 0 0 0 ${size.hairline} ${colors.inputBorderFocus}, 0 1px 1px ${colors.shadowColorFaint}`,
     },
     // Opening into a card and closing back, the corner eases as the edge does on focus; under reduced
     // motion it is simply the other shape.
@@ -4136,18 +4130,7 @@ export const PromptInputButton = ({
   const form = usePromptInput();
   const off = (form?.disabled ?? false) || disabled === true;
   const button = toolButton({ ...props, off, slot: "prompt-input-button" });
-  if (form?.loading === true) {
-    return keptWhile(true, button);
-  }
-  if (tooltip === undefined || tooltip === null) {
-    return button;
-  }
-  return (
-    <Tooltip>
-      <TooltipTrigger asChild>{button}</TooltipTrigger>
-      <TooltipContent>{tooltip}</TooltipContent>
-    </Tooltip>
-  );
+  return tipped(form?.loading === true, button, tooltip);
 };
 
 /**
@@ -4725,10 +4708,10 @@ const useHeardInForm = (
   }, [interim, setInterim]);
 };
 
-/** The speech button's look: the primary button, or a bare one; a waveform while it listens. */
-const speechLook = (on: boolean, primary: boolean) => ({
-  variant: primary ? ("default" as const) : ("ghost" as const),
-  children: <Icon icon={on || primary ? AudioWaveformIcon : MicIcon} />,
+/** The speech button's look: a bare button, a waveform while it listens. */
+const speechLook = (on: boolean) => ({
+  variant: "ghost" as const,
+  children: <Icon icon={on ? AudioWaveformIcon : MicIcon} />,
 });
 
 /**
@@ -4747,7 +4730,6 @@ export const PromptInputSpeechButton = ({
   settling = false,
   interim = "",
   "aria-label": ariaLabel,
-  primary = false,
   disabled,
   tooltip,
   style,
@@ -4782,7 +4764,7 @@ export const PromptInputSpeechButton = ({
     pressed: on,
     off,
     slot: "prompt-input-speech-button",
-    ...speechLook(on, primary),
+    ...speechLook(on),
     focusableWhenDisabled: !isBlank(tooltip),
     ref: setMic,
     style,

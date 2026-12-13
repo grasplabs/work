@@ -6,6 +6,7 @@ import { colors, font, size, space } from "@grasp-os/ui/lib/tokens.stylex";
 import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { flushSync } from "react-dom";
 
 import {
   LoadingLines,
@@ -125,12 +126,13 @@ export const ChatPage = ({
   const summary = ours ? chat.summary : undefined;
   // As the person's list has it until the page's own read answers.
   const listed = useChatList().chats.find(({ id }) => id === chatId);
-  // Renamed since, or named by its agent once a turn ended: the newer name.
-  const known = summary?.title ?? title ?? listed?.title;
   // Opened by Chat's start as it started the chat: its title comes in
   // (chat-title.tsx), never its first question shown and then swapped.
-  const { stage, seed } = useTitleStage(chatId, known);
-  const name = known ?? seed ?? words.title;
+  // Its names newest first: renamed since or named once a turn ended, as
+  // the page loaded it, and as the person's list has it.
+  const titled = useTitleStage(chatId, [summary?.title, title, listed?.title]);
+  const { stage } = titled;
+  const name = titled.name ?? words.title;
   const { state, isMobile } = useSidebar();
   const away = isMobile || state === "collapsed";
   const uiWords = useI18n();
@@ -173,6 +175,12 @@ export const ChatPage = ({
               chat={summary}
               key={summary.id}
               onRename={() => {
+                // Its name still coming: the head takes its own title now,
+                // drawn before the rename opens, so the rename opens as from
+                // a press on it and its field takes the focus.
+                flushSync(() => {
+                  titled.finish();
+                });
                 setRenaming(true);
               }}
               sourceNames={sourceNames}

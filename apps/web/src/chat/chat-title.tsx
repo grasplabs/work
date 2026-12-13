@@ -38,38 +38,54 @@ const revealMs = 300;
 export type TitleStage = "naming" | "revealing" | "named";
 
 /** A new chat's title as its page shows it. */
-export interface TitleShown {
+interface TitleState {
   stage: TitleStage;
-  /**
-   * The seed the page opened with, while the person's list has no row of
-   * the chat yet: what the chat is called until then.
-   */
+  /** The seed the page opened with: a stand-in, never a name of its own. */
   seed: string | undefined;
 }
 
+/** A new chat's title as its page shows it, and the way to end its wait. */
+export interface TitleShown {
+  stage: TitleStage;
+  /**
+   * The chat's name: the newest of `names` that isn't its seed, else the
+   * seed, while nothing has named it yet.
+   */
+  name: string | undefined;
+  /** Ends the wait at once (Rename chosen): the head's own title now. */
+  finish: () => void;
+}
+
 /**
- * The stage of chat `chatId`'s title, whose name is `known` once core or
- * the person's list says it: `naming` only on the page Chat's start
- * opened for it (chat-starts.ts `openedStarting`), while its name is
- * still its seed and for no longer than `namingWaitMs`.
+ * The stage of chat `chatId`'s title, whose names are `names`, newest
+ * first (a rename, core's read, the person's list): `naming` only on the
+ * page Chat's start opened for it (chat-starts.ts `openedStarting`), while
+ * no name but its seed has come and for no longer than `namingWaitMs`. A
+ * read can still say the seed after the list has core's own name, so a
+ * name other than the seed wins wherever it comes from, before the wait
+ * ends or after.
  */
 export const useTitleStage = (
   chatId: string,
-  known: string | undefined
+  names: readonly (string | undefined)[]
 ): TitleShown => {
-  const [title, setTitle] = useState<TitleShown>(() => {
+  const [title, setTitle] = useState<TitleState>(() => {
     const seed = namingSeedOf(chatId);
     return { seed, stage: seed === undefined ? "named" : "naming" };
   });
   const { stage, seed } = title;
+  const fresh = names.find((name) => name !== undefined && name !== seed);
   // Named anew (core's title, a rename, a plan's name): drawn in now.
-  if (stage === "naming" && known !== undefined && known !== seed) {
+  if (stage === "naming" && fresh !== undefined) {
     setTitle({ seed, stage: "revealing" });
   }
+  // Shown once, from the moment the page stands: opened again, even
+  // before its name came, the chat shows its name as it stands.
+  useEffect(() => {
+    namingShown(chatId);
+  }, [chatId]);
   useEffect(() => {
     if (stage === "named") {
-      // Shown once: opened again, the chat shows its name as it stands.
-      namingShown(chatId);
       return () => {
         // The head's own.
       };
@@ -86,8 +102,16 @@ export const useTitleStage = (
     return () => {
       clearTimeout(timer);
     };
-  }, [chatId, stage]);
-  return title;
+  }, [stage]);
+  return {
+    stage,
+    name: fresh ?? names.find((name) => name !== undefined) ?? seed,
+    finish: () => {
+      setTitle((now) =>
+        now.stage === "named" ? now : { ...now, stage: "named" }
+      );
+    },
+  };
 };
 
 // The name wiped on from its start: a soft edge crosses it as the ink

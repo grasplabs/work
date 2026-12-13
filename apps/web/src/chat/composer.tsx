@@ -492,8 +492,8 @@ const BoxTools = ({
   stop: (() => void) | undefined;
   /**
    * Where Send (or Stop) stands: Stop while the answer hasn't ended and
-   * nothing is typed or attached; once something is, Send, which sends it
-   * for core to queue, in the same place.
+   * no words are typed (a file alone keeps Stop); once words are, Send,
+   * which sends them for core to queue, in the same place.
    */
   status: PromptStatus;
   children: ReactNode;

@@ -147,11 +147,14 @@ const opened = async (
   /** The files each question sent names. */
   const named: string[][] = [];
   const rename = vi.fn<(id: string, title: string) => Promise<void>>();
+  /** Core's push of the person's list, once the page follows it. */
+  let pushList: ((update: ChatListUpdate) => void) | undefined;
   const chats = {
     rename,
     offered: async () =>
       await Promise.resolve({ models: ["openai/gpt-5"], efforts: {} }),
     watchList: async (onUpdate: (update: ChatListUpdate) => void) => {
+      pushList = onUpdate;
       onUpdate({
         kind: "first",
         chats: [summaryOf(first)],
@@ -244,7 +247,19 @@ const opened = async (
     await router.load();
   });
   await settled();
-  return { asked, attachedWith, named, rename, router };
+  /** Core pushes `chats` changed in the person's list. */
+  const listChanged = (...changed: ChatSummary[]) => {
+    act(() => {
+      pushList?.({
+        kind: "changed",
+        chats: changed,
+        removed: [],
+        archived: 0,
+        searchComplete: true,
+      });
+    });
+  };
+  return { asked, attachedWith, named, rename, router, listChanged };
 };
 
 /** The box to ask in, if the page has one. */
@@ -576,22 +591,21 @@ describe("a chat's own page", () => {
     );
   });
 
-  it("says a chat Chat's start opened is being named while its name is still its first words, then draws in the name it gets, and names it as it stands when opened again", async () => {
+  it("says a chat Chat's start opened is being named while its name is still its first words, then draws in the name the person's list brings, and names it as it stands when opened again", async () => {
     // The name drawn in is handed to the page's head on a clock of the
     // test's own, moved on by hand.
     vi.useFakeTimers({ shouldAdvanceTime: true });
     try {
-      // The name its start gave it, which core and the person's list say
-      // until core's own comes.
+      // The name its start gave it, which core's reads and the person's
+      // list say until core's own comes.
       const seed = summaryOf("chat-new").title;
       starting("chat-new", { key: crypto.randomUUID(), title: seed });
       openedStarting("chat-new");
-      await opened("chat-new");
+      const { listChanged } = await opened("chat-new");
       const naming = headTitle();
 
-      act(() => {
-        seen.chat?.retitle("chat-new", "Late invoices");
-      });
+      // Core's name comes through the list alone: its read still says the seed.
+      listChanged({ ...summaryOf("chat-new"), title: "Late invoices" });
       const drawing = headTitle();
       act(() => {
         vi.advanceTimersByTime(300);
@@ -607,6 +621,84 @@ describe("a chat's own page", () => {
         drawing: { renamable: false, words: "Late invoices" },
         named: { renamable: true, words: "Late invoices" },
         again: { renamable: true, words: seed },
+      });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("names a chat Chat's start opened as it stands when opened again after it was left while still being named", async () => {
+    const seed = summaryOf("chat-new").title;
+    starting("chat-new", { key: crypto.randomUUID(), title: seed });
+    openedStarting("chat-new");
+    await opened("chat-new");
+    const naming = headTitle();
+    act(() => {
+      root?.unmount();
+    });
+    await opened("chat-new");
+
+    expect({ naming, again: headTitle() }).toStrictEqual({
+      naming: { renamable: false, words: "Naming the chat" },
+      again: { renamable: true, words: seed },
+    });
+  });
+
+  it("opens Rename from the menu at once while the chat is still being named, keeps what is typed when core's name comes, and leaves the name as it stands on Escape", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      const seed = summaryOf("chat-new").title;
+      starting("chat-new", { key: crypto.randomUUID(), title: seed });
+      openedStarting("chat-new");
+      const { listChanged, rename } = await opened("chat-new");
+      const naming = headTitle();
+
+      await press(buttonLabelled("More for this chat"));
+      await press(
+        [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find(
+          (item) => wordsOf(item) === "Rename"
+        )
+      );
+      const field = renameField();
+      const focused = field !== null && document.activeElement === field;
+      await act(async () => {
+        if (field !== null) {
+          Reflect.getOwnPropertyDescriptor(
+            HTMLInputElement.prototype,
+            "value"
+          )?.set?.call(field, "Annual review");
+          field.dispatchEvent(new Event("input", { bubbles: true }));
+        }
+        await Promise.resolve();
+      });
+      listChanged({ ...summaryOf("chat-new"), title: "Late invoices" });
+      const kept = renameField()?.value;
+      await act(async () => {
+        renameField()?.dispatchEvent(
+          new KeyboardEvent("keydown", { key: "Escape", bubbles: true })
+        );
+        await Promise.resolve();
+      });
+      await settled();
+      act(() => {
+        vi.advanceTimersByTime(12_300);
+      });
+      await settled();
+
+      expect({
+        naming,
+        focused,
+        kept,
+        open: renameField() !== null,
+        head: headTitle(),
+        renamed: rename.mock.calls,
+      }).toStrictEqual({
+        naming: { renamable: false, words: "Naming the chat" },
+        focused: true,
+        kept: "Annual review",
+        open: false,
+        head: { renamable: true, words: "Late invoices" },
+        renamed: [],
       });
     } finally {
       vi.useRealTimers();
