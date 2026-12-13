@@ -1,9 +1,9 @@
 import { useLingui } from "@lingui/react/macro";
 import { createFileRoute } from "@tanstack/react-router";
 
+import { offeredSuites, personalSuite } from "../connections/personal-suite.ts";
 import { keepRead } from "../frame/frame-read.ts";
 import { PageNotLoaded } from "../frame/page-states.tsx";
-import { firstSuites } from "../home/first-account.tsx";
 import { HomePage } from "../home/home-page.tsx";
 import { HomePending } from "../home/home-pending.tsx";
 import { readWaiting } from "../inbox/read-waiting.ts";
@@ -47,6 +47,11 @@ export const Route = createFileRoute("/_shell/inbox")({
   // everyone's unknown outcomes for an admin, which core audits.
   preload: false,
   loader: async ({ abortController, context: { core, identity } }) => {
+    // Overlap the account read with Home. A populated feed never waits
+    // for it and only a person without a suite needs the catalog.
+    const account = identity.staff
+      ? undefined
+      : loadFromCore(core, personalSuite, abortController.signal);
     const waiting = await readWaiting(core, identity, {
       left: abortController.signal,
     });
@@ -55,13 +60,16 @@ export const Route = createFileRoute("/_shell/inbox")({
       keepRead(core, waitingFor(identity.role), waiting.data.feed);
     }
     // Never displace a reminder, an admin's follow-up or a failed read.
-    const setup =
-      !identity.staff &&
+    const suite =
       waiting.state === "ready" &&
       waiting.data.notRead.length === 0 &&
       waiting.data.feed.items.length === 0 &&
       (waiting.data.everyonesOutcomes?.listed.length ?? 0) === 0
-        ? await loadFromCore(core, firstSuites, abortController.signal)
+        ? await account
+        : undefined;
+    const setup =
+      suite?.state === "ready" && suite.data === "none"
+        ? await loadFromCore(core, offeredSuites, abortController.signal)
         : undefined;
     return {
       waiting,

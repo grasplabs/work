@@ -2866,6 +2866,10 @@ msgstr "Agent not found"
 msgid "Agents"
 msgstr "Agents"
 
+#: src/agents/agent-empty.tsx
+msgid "Agents don't answer in chats or Teams yet."
+msgstr "Agents don't answer in chats or Teams yet."
+
 #: src/agents/agents-off.tsx
 msgid "Agents don't answer yet"
 msgstr "Agents don't answer yet"
@@ -5243,10 +5247,6 @@ msgstr "Choose a provider."
 #: src/workflows/workflow-triggers.tsx
 msgid "Choose a source."
 msgstr "Choose a source."
-
-#: src/agents/agent-empty.tsx
-msgid "Choose a task you'd like your agent to handle for you."
-msgstr "Choose a task you'd like your agent to handle for you."
 
 #: src/settings/directory-placement.tsx
 msgid "Choose a team"
@@ -15549,6 +15549,10 @@ msgstr "Phone"
 msgid "Pick a table"
 msgstr "Pick a table"
 
+#: src/agents/agent-empty.tsx
+msgid "Pick a task to get a draft you can edit, or start from scratch."
+msgstr "Pick a task to get a draft you can edit, or start from scratch."
+
 #: src/agents/setup/schedule-step.tsx
 msgid "Pick at least one day."
 msgstr "Pick at least one day."
@@ -18026,6 +18030,10 @@ msgstr "See what Grasp staff did"
 #: src/apps/app-workspace.tsx
 msgid "See what your team sees"
 msgstr "See what your team sees"
+
+#: src/agents/agent-empty.tsx
+msgid "See your organization's agents"
+msgstr "See your organization's agents"
 
 #: src/brain/rests-on.ts
 msgctxt "what something known rests on: Grasp saw it in use"
@@ -24198,6 +24206,7 @@ msgid "What gets in the way"
 msgstr "What gets in the way"
 
 #: src/brain/opportunities-frame.tsx
+#: src/chat/home-starters.ts
 msgid "What Grasp could automate, largest first."
 msgstr "What Grasp could automate, largest first."
 
@@ -25516,6 +25525,10 @@ msgstr "You can no longer read this memory."
 #: src/brain/learned-section.tsx
 msgid "You can no longer read what the Brain learned from this version."
 msgstr "You can no longer read what the Brain learned from this version."
+
+#: src/agents/agent-empty.tsx
+msgid "You can set up agents now, but they don't answer in chats or Teams yet."
+msgstr "You can set up agents now, but they don't answer in chats or Teams yet."
 
 #: src/error-words.ts
 msgid "You can share a skill only with a team you're in."
