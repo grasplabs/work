@@ -42,7 +42,7 @@ import { useChatList } from "./chat-list.ts";
 import { openedStarting } from "./chat-starts.ts";
 import { boxOff, Composer } from "./composer.tsx";
 import { useGlobalChat } from "./global-chat.tsx";
-import { HomeFirstRun } from "./home-first-run.tsx";
+import { HomeFirstRun, StartersPending } from "./home-first-run.tsx";
 import {
   ModelsUnavailableNotice,
   unavailableText,
@@ -264,7 +264,7 @@ const WaysToBegin = ({
   const navigate = useNavigate();
   const list = useChatList();
   if (!list.loaded) {
-    return null;
+    return <StartersPending />;
   }
   if (list.chats.length === 0 && list.archived === 0) {
     return <HomeFirstRun onPick={onPick} />;

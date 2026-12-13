@@ -43,9 +43,11 @@ import { ProcessTile } from "../workflows/business-process.tsx";
 import { AppCard, AppCardGrid, NewAppCard } from "./app-card/app-card.tsx";
 import type { AppCardAction } from "./app-card/app-card.tsx";
 import { appCardGroundOf } from "./app-card/ground.tsx";
+import { appIdeas } from "./app-ideas.ts";
 import { buildsApp } from "./app-role.ts";
 import { ArchiveDialog, statusOf } from "./app-status.tsx";
 import type { Transition } from "./app-status.tsx";
+import { FirstAppScene } from "./first-app-scene.tsx";
 
 // The Apps page: every App the person can open, newest first, in three
 // tabs by how they reach it (`AppOverview.reach`): their own, shared with them,
@@ -268,31 +270,14 @@ const AppsTab = ({
 // The workspace accepts a chat ID only. It offers these same examples as
 // editable drafts once the person opens it.
 const FirstApp = () => {
-  const { t } = useLingui();
-  const examples = [
-    {
-      mark: "invoice",
-      label: t`Track invoice approvals`,
-      detail: t`See who needs to approve each invoice.`,
-    },
-    {
-      mark: "quote",
-      label: t`Track open quotes`,
-      detail: t`See which clients need a follow-up.`,
-    },
-    {
-      mark: "checklist",
-      label: t`Onboard new hires`,
-      detail: t`Give each new hire a checklist for their first week.`,
-    },
-  ] as const;
+  const { t, i18n } = useLingui();
   return (
     <CalmPage>
       <FirstRun
         tasks
         title={t`Build your first App`}
         description={t`Describe your App in chat to get a plan you can review.`}
-        items={["report", "bell", "calendar", "mail"]}
+        hero={<FirstAppScene />}
         primary={
           <Button asChild size="lg" shape="pill">
             <Link to="/apps/new">
@@ -304,22 +289,23 @@ const FirstApp = () => {
           </Button>
         }
       >
-        {examples.map(({ mark, label, detail }) => (
-          <li key={mark}>
+        {appIdeas.map(({ key, title, detail }) => (
+          <li key={key}>
             <FirstRunTask
               to="/apps/new"
+              search={{ idea: key }}
               mark={
                 <img
                   alt=""
                   aria-hidden="true"
-                  src={`/first-run/${mark}.webp`}
+                  src={`/first-run/${key}.webp`}
                   width={256}
                   height={256}
                   {...stylex.props(styles.exampleMark)}
                 />
               }
-              label={label}
-              detail={detail}
+              label={i18n._(title)}
+              detail={i18n._(detail)}
             />
           </li>
         ))}

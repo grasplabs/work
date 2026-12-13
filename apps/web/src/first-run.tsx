@@ -15,7 +15,7 @@ import {
 } from "@grasp-os/ui/lib/tokens.stylex";
 import * as stylex from "@stylexjs/stylex";
 import { createLink } from "@tanstack/react-router";
-import type { ComponentPropsWithRef, ReactNode } from "react";
+import type { ComponentPropsWithRef, ReactElement, ReactNode } from "react";
 
 import { FirstRunFigure } from "./first-run-figure.tsx";
 import { WorkObjects } from "./work-objects.tsx";
@@ -176,7 +176,12 @@ export const FirstRunExample = ({
   </li>
 );
 
+type FirstRunHero =
+  | { hero: ReactElement; items?: never }
+  | { hero?: never; items: readonly ObjectKind[] };
+
 export const FirstRun = ({
+  hero,
   tasks = false,
   items,
   title,
@@ -184,9 +189,8 @@ export const FirstRun = ({
   children,
   primary,
   secondary,
-}: {
+}: FirstRunHero & {
   tasks?: boolean;
-  items: readonly ObjectKind[];
   title: string;
   description: string;
   children: ReactNode;
@@ -194,9 +198,13 @@ export const FirstRun = ({
   secondary?: ReactNode;
 }) => (
   <div {...stylex.props(styles.column, tasks && styles.tasks)}>
-    <WorkObjects items={items}>
-      <FirstRunFigure />
-    </WorkObjects>
+    {items === undefined ? (
+      hero
+    ) : (
+      <WorkObjects items={items}>
+        <FirstRunFigure />
+      </WorkObjects>
+    )}
     <div {...stylex.props(styles.intro)}>
       <Heading level={1} size={tasks ? "xl" : "lg"}>
         {title}

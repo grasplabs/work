@@ -29,7 +29,7 @@ export interface HomeFacts {
   /** Whether the person builds Apps and workflows. */
   canBuild: boolean;
   /** How many Apps the person can see. */
-  appCount: number;
+  appCount: number | undefined;
 }
 
 /** Where a starter leads. */

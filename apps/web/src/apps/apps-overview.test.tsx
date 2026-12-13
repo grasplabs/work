@@ -629,7 +629,12 @@ describe(AppsOverview, () => {
         expect.stringContaining("Onboard new hires"),
         expect.stringContaining("New app"),
       ],
-      destinations: Array.from({ length: 4 }, () => "/apps/new"),
+      destinations: [
+        "/apps/new?idea=invoice",
+        "/apps/new?idea=quote",
+        "/apps/new?idea=checklist",
+        "/apps/new",
+      ],
       calls: [],
     });
   });

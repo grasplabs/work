@@ -361,12 +361,9 @@ const open = async (text: string): Promise<void> => {
 const openApps = async (): Promise<void> => {
   await open("Apps");
   await vi.waitFor(() => {
-    const newApp = [...document.links].find(
-      (each) =>
-        (each.getAttribute("role") ?? "link") === "link" &&
-        each.textContent.startsWith("New app")
+    expect(document.querySelector('a[href="/apps/new"]')).toBeInstanceOf(
+      HTMLAnchorElement
     );
-    expect(newApp?.getAttribute("href")).toBe("/apps/new");
   });
 };
 

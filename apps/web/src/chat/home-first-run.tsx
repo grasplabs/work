@@ -29,7 +29,7 @@ import type { HomeFacts, HomeStarter } from "./home-starters.ts";
 // Knowledge, so nothing is audited for a look at the start page.
 
 const styles = stylex.create({
-  // Reserve two rows under the box, four on phones, while the facts load.
+  // Reserve two rows under the box, four on phones, through both reads.
   room: {
     width: "100%",
     maxWidth: "38rem",
@@ -126,7 +126,7 @@ const readFacts = async (
   const [brain, mail, apps] = await Promise.allSettled([
     session.brain.thinking(),
     staff ? undefined : mailFor(session),
-    builds ? session.apps.overview() : Promise.resolve([]),
+    builds ? session.apps.overview() : undefined,
   ]);
   return {
     brainNotes:
@@ -138,7 +138,7 @@ const readFacts = async (
         ? (mail.value ?? "unavailable")
         : "unavailable",
     canBuild: builds,
-    appCount: apps.status === "fulfilled" ? apps.value.length : 0,
+    appCount: apps.status === "fulfilled" ? apps.value?.length : undefined,
   };
 };
 
@@ -196,6 +196,10 @@ const Starter = ({
   );
 };
 
+export const StartersPending = () => (
+  <div aria-hidden="true" {...stylex.props(styles.room)} />
+);
+
 /** Only mounted for an empty chat history, outside Make and opportunity drafts. */
 export const HomeFirstRun = ({
   onPick,
@@ -209,7 +213,7 @@ export const HomeFirstRun = ({
     async (session) => await readFacts(session, identity)
   );
   if (read?.state !== "ready") {
-    return <div aria-hidden="true" {...stylex.props(styles.room)} />;
+    return <StartersPending />;
   }
   return (
     <ul
