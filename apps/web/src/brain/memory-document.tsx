@@ -10,15 +10,12 @@ import {
   brainCorrectionMaxLength,
   brainMemoryStatementMaxLength,
 } from "@grasp-os/shared/brain-memories";
-import { Badge } from "@grasp-os/ui/components/badge";
 import { Button } from "@grasp-os/ui/components/button";
 import {
   Collapsible,
   CollapsibleContent,
   CollapsibleTrigger,
 } from "@grasp-os/ui/components/collapsible";
-import { Heading } from "@grasp-os/ui/components/heading";
-import { IconTile } from "@grasp-os/ui/components/icon-tile";
 import {
   InputGroup,
   InputGroupAddon,
@@ -30,10 +27,9 @@ import { Link as TextLink } from "@grasp-os/ui/components/link";
 import { Text } from "@grasp-os/ui/components/text";
 import { Textarea } from "@grasp-os/ui/components/textarea";
 import {
-  ArrowUpRightIcon,
   ChevronDownIcon,
+  DownloadIcon,
   Icon,
-  LockIcon,
   PencilIcon,
   PlusIcon,
   ShareIcon,
@@ -45,7 +41,6 @@ import {
   duration,
   media,
   radius,
-  shadow,
   size,
   space,
 } from "@grasp-os/ui/lib/tokens.stylex";
@@ -54,14 +49,15 @@ import { plural } from "@lingui/core/macro";
 import { Trans, useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 import { Link, useNavigate } from "@tanstack/react-router";
-import { useEffect, useId, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import type { ReactNode } from "react";
 
 import { ErrorText } from "../error-text.tsx";
 import { formatDate } from "../format.ts";
-import { ArtifactWorkspace } from "../frame/artifact-viewer/artifact-workspace.tsx";
 import { downloadText } from "../frame/artifact-viewer/format.ts";
 import { NotLoadedState } from "../frame/page-states.tsx";
+import type { ConflictHomeItem } from "../home/home-items.ts";
+import { ConflictBody } from "../inbox/conflict-detail.tsx";
 import { conflictItemId, isConflictFor } from "../inbox/conflicts.ts";
 import { useAsk, usePaged } from "./memories-asks.ts";
 import { ShowMore } from "./memories-show-more.tsx";
@@ -74,7 +70,6 @@ import {
   TakeBackButton,
 } from "./memory-share.tsx";
 import {
-  entityIcon,
   memoryCount,
   MemoryOrigin,
   MetaLine,
@@ -82,71 +77,29 @@ import {
   useKindName,
   useOnlyYou,
 } from "./memory-words.tsx";
+import { ShelfInspector } from "./shelf-parts.tsx";
+import type { PanelPart } from "./shelf-parts.tsx";
 
-// One entity's memories as a document (Memories, iteration 1), open in
-// the Artifact workspace (frame/artifact-viewer/) as Sources and Skills
-// open theirs: its bar names it, finds in it and downloads it as
-// Markdown, and its inspector says what it is and how much it holds. On
-// the canvas, a sheet: what the Brain holds about it now, a sentence
-// each, its date beside it. A sentence opens a footnote under it, one
-// at a time: what the source said, where it came from, and what the
-// person can do (correct it in place, share it, take it back, forget
-// it). A fact sources disagree on and nobody settled is settled in the
-// Inbox of whoever settles it (inbox/conflicts.ts): the head links there,
-// and its sides stay among the rest, a quiet note in their footnotes.
-// Under them a line to add something of their own, and the history,
-// closed, while there is any. Texts are shown as text, never markup.
-
-/** Narrower than this, the workspace's sheet keeps less room round its words. */
-const NARROW = "@container artifact-workspace (width < 48rem)";
+// One entity's memories, in the Memories page's panel beside its shelf
+// (memories-page.tsx), as Sources opens a source in its own: the head
+// names it, says what it is and how much it holds, and downloads it as
+// Markdown. Under it, the facts sources disagree on that are the
+// person's to settle, each with the card Home settled it on (and To check
+// does), the same call; then what the Brain holds about it now, a
+// sentence each, its date beside it. A sentence opens a footnote under
+// it, one at a time: what the source said, where it came from, and what
+// the person can do (correct it in place, share it, take it back, forget
+// it). A fact someone else settles stays among the rest, a quiet note in
+// its sides' footnotes. Then the history, its details, and a line to add
+// something of their own. Texts are shown as text, never markup.
 
 const ring = `${size.ringWidth} solid ${colors.ring}`;
 const hairline = `1px solid ${colors.border}`;
 const softRule = `1px solid color-mix(in oklab, ${colors.border} 70%, transparent)`;
 
 const styles = stylex.create({
-  // A sheet on the canvas's ground, at a reading measure, as the
-  // workspace's pages are drawn (renderers.tsx).
-  page: {
-    display: "flex",
-    flexDirection: "column",
-    gap: space["8"],
-    boxSizing: "border-box",
-    width: "100%",
-    maxWidth: "48rem",
-    marginInline: "auto",
-    paddingBlock: {
-      default: space["10"],
-      [NARROW]: space["6"],
-    },
-    paddingInline: {
-      default: space["10"],
-      [NARROW]: space["4"],
-    },
-    backgroundColor: colors.card,
-    border: hairline,
-    borderRadius: radius.lg,
-    cornerShape: radius.shape,
-    boxShadow: shadow.sm,
-  },
-  head: {
-    display: "flex",
-    flexDirection: "column",
-    gap: space["5"],
-    paddingBlockEnd: space["6"],
-    borderBlockEnd: softRule,
-  },
-  // The entity: its tile beside its name, what it is and how much under it.
-  hero: { display: "flex", alignItems: "flex-start", gap: space["4"] },
-  title: {
-    display: "flex",
-    flexDirection: "column",
-    gap: space["2"],
-    flexGrow: 1,
-    minWidth: 0,
-  },
-  // The way to the Inbox, beside the head's count: words and an arrow.
-  settle: { display: "inline-flex", alignItems: "center", gap: space["1"] },
+  // Under the sections: what was forgotten here, the line to add, more.
+  foot: { display: "flex", flexDirection: "column", gap: space["3"] },
   lines: {
     display: "flex",
     flexDirection: "column",
@@ -154,22 +107,15 @@ const styles = stylex.create({
     padding: 0,
     listStyle: "none",
   },
-  stack: { display: "flex", flexDirection: "column", gap: space["3"] },
-  // The current memories: a ledger on the sheet, a hairline between its lines.
-  paper: {
-    overflow: "clip",
-    border: hairline,
-    borderRadius: radius.lg,
-    cornerShape: radius.shape,
-  },
+  // The details' rows, their words inset as far as the ledger's lines'.
+  details: { marginInline: space.sidePanelPadding },
+  // A hairline between the lines of a ledger.
+  divided: { borderBlockStart: { default: hairline, ":first-child": "none" } },
   // The history: the same ledger, quieter.
   faded: {
     backgroundColor: `color-mix(in oklab, ${colors.muted} 30%, ${colors.card})`,
     opacity: 0.85,
   },
-  // The inspector's parts, one under another.
-  details: { display: "flex", flexDirection: "column", gap: space["5"] },
-  divided: { borderBlockStart: { default: hairline, ":first-child": "none" } },
   // A sentence, as a button that opens its footnote: the words read as
   // the page's, its date and a chevron at the end of the line.
   sentence: {
@@ -180,7 +126,7 @@ const styles = stylex.create({
     width: "100%",
     margin: 0,
     paddingBlock: space["4"],
-    paddingInline: space["5"],
+    paddingInline: space.sidePanelPadding,
     borderWidth: 0,
     backgroundColor: {
       default: "transparent",
@@ -244,7 +190,7 @@ const styles = stylex.create({
     flexDirection: "column",
     gap: space["3"],
     paddingBlock: space["3"],
-    paddingInline: space["5"],
+    paddingInline: space.sidePanelPadding,
     backgroundColor: `color-mix(in oklab, ${colors.muted} 42%, transparent)`,
     borderBlockStart: softRule,
   },
@@ -283,19 +229,6 @@ const styles = stylex.create({
     cornerShape: radius.shape,
   },
   forgottenList: { gap: space["2"] },
-  // The history, under a rule of its own.
-  history: {
-    display: "flex",
-    flexDirection: "column",
-    gap: space["3"],
-    paddingBlockStart: space["6"],
-    borderBlockStart: softRule,
-  },
-  historyTrigger: {
-    display: "inline-flex",
-    alignItems: "center",
-    gap: space["2"],
-  },
 });
 
 /** A memory's key, for React, for `usePaged`, and for the open footnote. */
@@ -975,107 +908,9 @@ const useEntityTitle = (): ((
   };
 };
 
-/** Where in the Inbox a disagreement the person settles waits: its own item. */
-const settleSearch = (
-  opened: BrainEntityRef,
-  dispute: Dispute
-): { item: string } => ({ item: conflictItemId(opened, dispute.attribute) });
-
 /**
- * The sheet's head: the entity's tile beside its name, what it is and how
- * many memories, and how many disagreements wait, with the way to the
- * Inbox where the first that is the person's waits.
- */
-const DocumentHead = ({
-  opened: ref,
-  entity,
-  named,
-  heading,
-  count,
-  complete,
-  unsettled,
-  theirs,
-}: {
-  opened: BrainEntityRef;
-  /** The entity as read: null when there is none to read, undefined while read. */
-  entity: BrainEntityListed | null | undefined;
-  named: string;
-  heading: string;
-  /** How many current memories. */
-  count: number;
-  /** Whether every page was read: otherwise `count` is the least there are. */
-  complete: boolean;
-  /** The facts that wait to be settled. */
-  unsettled: readonly Dispute[];
-  /** The first of them the person settles. */
-  theirs: Dispute | undefined;
-}) => {
-  const kindName = useKindName();
-  const onlyYou = useOnlyYou();
-  const disputes = unsettled.length;
-  const waiting =
-    disputes === 0
-      ? []
-      : [
-          plural(disputes, {
-            one: "# disagreement",
-            other: "# disagreements",
-          }),
-          ...(theirs === undefined
-            ? []
-            : [
-                <TextLink asChild key="inbox">
-                  <Link
-                    search={settleSearch(ref, theirs)}
-                    to="/inbox"
-                    {...stylex.props(styles.settle)}
-                  >
-                    <Trans>Settle in Inbox</Trans>
-                    <Icon icon={ArrowUpRightIcon} />
-                  </Link>
-                </TextLink>,
-              ]),
-        ];
-  return (
-    <header {...stylex.props(styles.head)}>
-      <div {...stylex.props(styles.hero)}>
-        {entity === undefined || entity === null ? null : (
-          <IconTile
-            icon={entityIcon(ref, entity.kind)}
-            variant={ref.store === "own" ? "default" : "tinted"}
-          />
-        )}
-        <div {...stylex.props(styles.title)}>
-          <Heading id={heading} level={1} size="lg">
-            {named}
-          </Heading>
-          {entity === undefined || entity === null ? null : (
-            <MetaLine
-              facts={[
-                ref.store === "own" ? (
-                  <Badge icon={LockIcon} size="sm" variant="secondary">
-                    {onlyYou}
-                  </Badge>
-                ) : (
-                  <Badge size="sm" variant="secondary">
-                    {kindName(entity.kind)}
-                  </Badge>
-                ),
-                memoryCount(count, !complete),
-                ...waiting,
-              ]}
-            />
-          )}
-        </div>
-      </div>
-    </header>
-  );
-};
-
-/**
- * The inspector: what the entity is, whose it is, how much it holds and
- * when it last changed, how much history it has, and the way to the
- * Inbox where a disagreement of the person's waits.
+ * What the entity is, whose it is, how much it holds and when it last
+ * changed, and how much history it has: the panel's details.
  */
 const DocumentDetails = ({
   opened,
@@ -1083,7 +918,6 @@ const DocumentDetails = ({
   current,
   history,
   complete,
-  theirs,
 }: {
   opened: BrainEntityRef;
   entity: BrainEntityListed;
@@ -1091,7 +925,6 @@ const DocumentDetails = ({
   history: readonly BrainMemoryShown[];
   /** Whether every page was read: otherwise the counts are the least there are. */
   complete: boolean;
-  theirs: Dispute | undefined;
 }) => {
   const { t } = useLingui();
   const kindName = useKindName();
@@ -1116,88 +949,44 @@ const DocumentDetails = ({
           });
   }
   return (
-    <div {...stylex.props(styles.details)}>
-      <KeyValueList
-        divided
-        items={[
-          { id: "kind", label: t`Kind`, value: kindName(entity.kind) },
-          {
-            id: "scope",
-            label: t`Who can read it`,
-            value:
-              opened.store === "own"
-                ? onlyYou
-                : t({
-                    message: "Shared",
-                    context: "a memory others may read too",
-                  }),
-          },
-          {
-            id: "memories",
-            label: t({ message: "Memories", context: "how many memories" }),
-            value: memoryCount(current.length, !complete),
-          },
-          ...(latest === undefined
-            ? []
-            : [
-                {
-                  id: "updated",
-                  label: t`Last updated`,
-                  value: formatDate(latest),
-                },
-              ]),
-          {
-            id: "history",
-            label: t`History`,
-            value: historyWords,
-          },
-        ]}
-        orientation="horizontal"
-      />
-      {theirs === undefined ? null : (
-        <Button asChild size="sm" variant="outline">
-          <Link search={settleSearch(opened, theirs)} to="/inbox">
-            <Trans>Settle in Inbox</Trans>
-            <Icon icon={ArrowUpRightIcon} />
-          </Link>
-        </Button>
-      )}
-    </div>
-  );
-};
-
-/**
- * The memories that no longer hold, folded away under History, with how
- * many ("+" while pages are still read): none, no section.
- */
-const HistorySection = ({
-  complete,
-  children,
-}: {
-  complete: boolean;
-  children: ReactNode[];
-}) => {
-  if (children.length === 0) {
-    return null;
-  }
-  return (
-    <section {...stylex.props(styles.history)}>
-      <Collapsible fitContent variant="plain">
-        <CollapsibleTrigger weight="normal">
-          <span {...stylex.props(styles.historyTrigger)}>
-            <Trans>History</Trans>
-            <Badge size="sm" variant="outline">
-              {complete ? children.length : `${children.length}+`}
-            </Badge>
-          </span>
-        </CollapsibleTrigger>
-        <CollapsibleContent>
-          <ul {...stylex.props(styles.lines, styles.paper, styles.faded)}>
-            {children}
-          </ul>
-        </CollapsibleContent>
-      </Collapsible>
-    </section>
+    <KeyValueList
+      divided
+      items={[
+        { id: "kind", label: t`Kind`, value: kindName(entity.kind) },
+        {
+          id: "scope",
+          label: t`Who can read it`,
+          value:
+            opened.store === "own"
+              ? onlyYou
+              : t({
+                  message: "Shared",
+                  context: "a memory others may read too",
+                }),
+        },
+        {
+          id: "memories",
+          label: t({ message: "Memories", context: "how many memories" }),
+          value: memoryCount(current.length, !complete),
+        },
+        ...(latest === undefined
+          ? []
+          : [
+              {
+                id: "updated",
+                label: t`Last updated`,
+                value: formatDate(latest),
+              },
+            ]),
+        {
+          id: "history",
+          label: t`History`,
+          value: historyWords,
+        },
+      ]}
+      orientation="horizontal"
+      style={styles.details}
+    />
   );
 };
 
@@ -1262,7 +1051,84 @@ const ForgottenList = ({
   );
 };
 
-/** What the Brain remembers about one entity that the person may read, as a document. */
+/**
+ * A fact sources disagree on, as the card Home settled it on (and the
+ * Memories page's To check does): what each side says, where from and
+ * when, and Keep this one, the same call.
+ */
+const conflictItemOf = (
+  ref: BrainEntityRef,
+  about: BrainEntityListed,
+  you: boolean,
+  { attribute, sides }: Dispute
+): ConflictHomeItem => ({
+  kind: "conflict",
+  id: conflictItemId(ref, attribute),
+  at:
+    sides
+      .map(({ learnedAt }) => learnedAt)
+      .toSorted()
+      .at(-1) ?? "",
+  urgent: false,
+  fact: { about, attribute, sides, more: false },
+  you,
+});
+
+/**
+ * Below the open entity's sections: why it shows nothing, what the person
+ * forgot here, a line to add something of their own, and the next page.
+ */
+const DocumentFoot = ({
+  about,
+  forgotten,
+  listing,
+  onChanged,
+  onUndone,
+  readable,
+}: {
+  about: BrainEntityRef;
+  forgotten: readonly Forgotten[];
+  listing: ReturnType<
+    typeof usePaged<
+      BrainMemoryShown,
+      BrainStoreCursor,
+      BrainEntityListed | null
+    >
+  >;
+  onChanged: () => void;
+  onUndone: (gone: Forgotten) => void;
+  /** Whether the person may read the entity now. */
+  readable: boolean;
+}) => {
+  const { first, items } = listing;
+  return (
+    <div {...stylex.props(styles.foot)}>
+      {first !== undefined && first.state !== "ready" ? (
+        <NotLoadedState again={listing.again} heading="h3" page={first} />
+      ) : null}
+      {first?.state === "ready" && items.length === 0 ? (
+        <Text color="muted" size="sm">
+          <Trans>
+            You can&apos;t read anything the Brain remembers about this.
+          </Trans>
+        </Text>
+      ) : null}
+      <ForgottenList about={about} forgotten={forgotten} onUndone={onUndone} />
+      {readable ? <AddLine about={about} onAdded={onChanged} /> : null}
+      <ShowMore listing={listing} />
+    </div>
+  );
+};
+
+/**
+ * What the Brain remembers about one entity that the person may read, in
+ * the page's panel beside the shelf: its name, what it is and how much it
+ * holds; the facts sources disagree on that are the person's to settle,
+ * each settled here as To check settles it; its memories, a sentence each
+ * that opens its footnote; what they forgot here, and a line to add
+ * something of their own; its history; and its details. Download takes
+ * it as Markdown.
+ */
 export const MemoryDocument = ({
   entity: ref,
   you,
@@ -1270,6 +1136,7 @@ export const MemoryDocument = ({
   changes,
   onChanged,
   onShare,
+  onClose,
 }: {
   /** The open entity, by its store and id alone. */
   entity: BrainEntityRef;
@@ -1282,9 +1149,9 @@ export const MemoryDocument = ({
   onChanged: () => void;
   /** Opens the share of `memory`, about what the page names `about`. */
   onShare: (memory: BrainMemoryShown, about: string) => void;
+  onClose: () => void;
 }) => {
   const { t } = useLingui();
-  const navigate = useNavigate();
   const kindName = useKindName();
   const onlyYou = useOnlyYou();
   const titleOf = useEntityTitle();
@@ -1301,7 +1168,16 @@ export const MemoryDocument = ({
   // The one footnote open, by its memory's key.
   const [openLine, setOpenLine] = useState<string>();
   const [forgotten, setForgotten] = useState<readonly Forgotten[]>([]);
-  const [details, setDetails] = useState(false);
+  // What came of the last side kept here, and whether it takes focus once drawn.
+  const [said, setSaid] = useState<string>();
+  const saidLine = useRef<HTMLOutputElement>(null);
+  const focusSaid = useRef(false);
+  useEffect(() => {
+    if (focusSaid.current) {
+      focusSaid.current = false;
+      saidLine.current?.focus();
+    }
+  });
   const { first, head: entity, items } = memories;
   const complete = useEveryPage(memories);
   const current = items.filter(({ endedAt }) => endedAt === null);
@@ -1311,8 +1187,8 @@ export const MemoryDocument = ({
   const disputed = new Set(
     disputes.flatMap(({ sides }) => sides.map(memoryKeyOf))
   );
-  // The first the person settles waits in their Inbox, under its own item.
-  const theirs = disputes.find(({ sides }) =>
+  // Those the person settles, here; the rest are noted on their sides.
+  const theirs = disputes.filter(({ sides }) =>
     isConflictFor(ref, sides, decides)
   );
   // Shared only as named here, by the page's own read: one it can't name
@@ -1348,121 +1224,159 @@ export const MemoryDocument = ({
       />
     );
   };
-  const heading = useId();
-  const named = titleOf(entity, you, items.length > 0);
+  const name = titleOf(entity, you, items.length > 0);
   const read = entity ?? undefined;
   const kind = read === undefined ? undefined : kindName(read.kind);
   const historyWord = t`History`;
+  const download =
+    kind === undefined || current.length === 0 || !complete
+      ? undefined
+      : () => {
+          downloadText(
+            memoryFileOf(name),
+            memoryMarkdownOf(name, kind, current, history, {
+              history: historyWord,
+            })
+          );
+        };
+  // A side kept here, or found settled elsewhere: said in a line under
+  // the title, which takes focus, as the read again takes the card and its
+  // button away.
+  const settledHere = (words: string) => {
+    focusSaid.current = true;
+    setSaid(words);
+    onChanged();
+  };
+  const sections: PanelPart[] = [
+    ...(read === undefined
+      ? []
+      : theirs.map((dispute) => ({
+          id: `check:${dispute.attribute}`,
+          label: t({
+            message: "To check",
+            context: "what sources disagree on, waiting to be settled",
+          }),
+          bare: true,
+          content: (
+            <ConflictBody
+              busy={false}
+              onChangedElsewhere={settledHere}
+              onOpen={null}
+              onSettled={settledHere}
+              subject={conflictItemOf(ref, read, you, dispute)}
+            />
+          ),
+        }))),
+    ...(current.length === 0
+      ? []
+      : [
+          {
+            id: "holds",
+            label: t({
+              message: "What it holds",
+              context: "the memories about one thing",
+            }),
+            content: (
+              <ul {...stylex.props(styles.lines)}>
+                {current.map((memory) => line(memory))}
+              </ul>
+            ),
+          },
+        ]),
+    ...(history.length === 0
+      ? []
+      : [
+          {
+            id: "history",
+            label: historyWord,
+            content: (
+              <ul {...stylex.props(styles.lines, styles.faded)}>
+                {history.map((memory) => line(memory))}
+              </ul>
+            ),
+          },
+        ]),
+    ...(read === undefined
+      ? []
+      : [
+          {
+            id: "details",
+            label: t({ message: "Details", context: "a thing's facts" }),
+            content: (
+              <DocumentDetails
+                complete={complete}
+                current={current}
+                entity={read}
+                history={history}
+                opened={ref}
+              />
+            ),
+          },
+        ]),
+  ];
+  const disagreements = disputes.length;
+  const meta =
+    read === undefined
+      ? undefined
+      : [
+          ref.store === "own" ? onlyYou : (kind ?? ""),
+          memoryCount(current.length, !complete),
+          ...(disagreements === 0
+            ? []
+            : [
+                plural(disagreements, {
+                  one: "# disagreement",
+                  other: "# disagreements",
+                }),
+              ]),
+        ];
   return (
-    <ArtifactWorkspace
+    <ShelfInspector
       actions={
-        theirs === undefined ? undefined : (
-          <Button asChild size="sm" variant="outline">
-            <Link search={settleSearch(ref, theirs)} to="/inbox">
-              <Trans>Settle in Inbox</Trans>
-              <Icon icon={ArrowUpRightIcon} />
-            </Link>
+        download === undefined ? undefined : (
+          <Button
+            aria-label={t`Download ${name}`}
+            onClick={download}
+            size="icon-xs"
+            type="button"
+            variant="ghost"
+          >
+            <Icon icon={DownloadIcon} />
           </Button>
         )
       }
-      backLabel={t`Back to Memories`}
-      badge={
-        kind === undefined ? undefined : (
-          <Badge size="sm" variant="secondary">
-            {ref.store === "own" ? onlyYou : kind}
-          </Badge>
+      description={
+        said === undefined ? undefined : (
+          // Not live: it takes focus as it is said, which reads it once.
+          <output ref={saidLine} tabIndex={-1}>
+            {said}
+          </output>
         )
       }
-      icon={
-        read === undefined ? undefined : (
-          <Icon icon={entityIcon(ref, read.kind)} />
-        )
-      }
-      inspector={
-        read === undefined
-          ? undefined
-          : {
-              label: t`History & details`,
-              open: details,
-              onOpenChange: setDetails,
-              content: (
-                <DocumentDetails
-                  complete={complete}
-                  current={current}
-                  entity={read}
-                  history={history}
-                  opened={ref}
-                  theirs={theirs}
-                />
-              ),
-            }
-      }
-      onClose={() => {
-        void navigate({ to: "/brain/memories" });
-      }}
-      onDownload={
-        kind === undefined || current.length === 0 || !complete
-          ? undefined
-          : () => {
-              downloadText(
-                memoryFileOf(named),
-                memoryMarkdownOf(named, kind, current, history, {
-                  history: historyWord,
-                })
-              );
-            }
-      }
-      searchable
-      title={
-        named === ""
-          ? t({ message: "Memories", context: "the Brain's memories page" })
-          : named
-      }
-    >
-      <article aria-labelledby={heading} {...stylex.props(styles.page)}>
-        <DocumentHead
-          complete={complete}
-          count={current.length}
-          entity={entity}
-          heading={heading}
-          named={named}
-          opened={ref}
-          theirs={theirs}
-          unsettled={disputes}
-        />
-        {first !== undefined && first.state !== "ready" ? (
-          <NotLoadedState again={memories.again} heading="h2" page={first} />
-        ) : null}
-        {first?.state === "ready" && items.length === 0 ? (
-          <Text color="muted" size="sm">
-            <Trans>
-              You can&apos;t read anything the Brain remembers about this.
-            </Trans>
-          </Text>
-        ) : null}
-        {current.length === 0 ? null : (
-          <ul {...stylex.props(styles.lines, styles.paper)}>
-            {current.map((memory) => line(memory))}
-          </ul>
-        )}
-        <ForgottenList
+      foot={
+        <DocumentFoot
           about={ref}
           forgotten={forgotten}
+          listing={memories}
+          onChanged={onChanged}
           onUndone={(gone) => {
             setForgotten((now) =>
               now.filter(({ change }) => change !== gone.change)
             );
             onChanged();
           }}
+          readable={read !== undefined}
         />
-        {read === undefined ? null : (
-          <AddLine about={ref} onAdded={onChanged} />
-        )}
-        <ShowMore listing={memories} />
-        <HistorySection complete={complete}>
-          {history.map((memory) => line(memory))}
-        </HistorySection>
-      </article>
-    </ArtifactWorkspace>
+      }
+      loading={first === undefined}
+      meta={meta}
+      onClose={onClose}
+      sections={sections}
+      title={
+        name === ""
+          ? t({ message: "Memories", context: "the Brain's memories page" })
+          : name
+      }
+    />
   );
 };

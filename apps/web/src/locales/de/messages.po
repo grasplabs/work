@@ -752,8 +752,8 @@ msgid "{deleted, plural, =0 {No conversations to delete.} one {# conversation de
 msgstr "{deleted, plural, =0 {Keine Unterhaltungen zum Löschen.} one {# Unterhaltung gelöscht.} other {# Unterhaltungen gelöscht.}}"
 
 #: src/brain/memory-document.tsx
-msgid "{disputes, plural, one {# disagreement} other {# disagreements}}"
-msgstr "{disputes, plural, one {# Widerspruch} other {# Widersprüche}}"
+msgid "{disagreements, plural, one {# disagreement} other {# disagreements}}"
+msgstr "{disagreements, plural, one {# Widerspruch} other {# Widersprüche}}"
 
 #: src/settings/stephen-settings.tsx
 msgid "{done} done · {failed} failed · 30 days"
@@ -1574,10 +1574,6 @@ msgstr "{share} der Fragen beantwortet · 30 Tage"
 #: src/routes/_shell.connectors.index.tsx
 msgid "{shown, plural, one {# connector shown} other {# connectors shown}}"
 msgstr "{shown, plural, one {# Konnektor angezeigt} other {# Konnektoren angezeigt}}"
-
-#: src/frame/artifact-viewer/artifact-workspace.tsx
-msgid "{shown} / {count}"
-msgstr "{shown} / {count}"
 
 #: src/workflows/listed-count.tsx
 msgid "{shown} entries or more"
@@ -2715,11 +2711,11 @@ msgstr "Skill hinzufügen"
 
 #: src/brain/memory-document.tsx
 msgid "Add something to remember"
-msgstr "Etwas hinzufügen, das sich das Brain merken soll"
+msgstr "Etwas zum Merken hinzufügen"
 
 #: src/brain/memory-document.tsx
 msgid "Add something to remember…"
-msgstr "Etwas hinzufügen, das sich das Brain merken soll…"
+msgstr "Etwas zum Merken hinzufügen…"
 
 #: src/brain/organize-spaces-dialog.tsx
 msgid "Add space"
@@ -4335,10 +4331,6 @@ msgstr "Wieder auf Start: {title}"
 msgid "Back to {name}"
 msgstr "Zurück zu {name}"
 
-#: src/brain/memory-document.tsx
-msgid "Back to Memories"
-msgstr "Zurück zu Erinnerungen"
-
 #: src/frame/ui-words.tsx
 msgid "Back to reference {number}"
 msgstr "Zurück zu Verweis {number}"
@@ -5661,14 +5653,6 @@ msgstr "Schließen"
 #: src/frame/ui-words.tsx
 msgid "Close {name}"
 msgstr "{name} schließen"
-
-#: src/frame/artifact-viewer/artifact-workspace.tsx
-msgid "Close {title}"
-msgstr "{title} schließen"
-
-#: src/frame/artifact-viewer/artifact-workspace.tsx
-msgid "Close find"
-msgstr "Suche schließen"
 
 #: src/brain/gap-actions.tsx
 msgid "Close it"
@@ -7202,6 +7186,11 @@ msgctxt "a page's side panel"
 msgid "Details"
 msgstr "Details"
 
+#: src/brain/memory-document.tsx
+msgctxt "a thing's facts"
+msgid "Details"
+msgstr "Details"
+
 #: src/inbox/decision-confirmation.tsx
 msgctxt "what else an answer to a decision says"
 msgid "Details"
@@ -7672,6 +7661,7 @@ msgctxt "download a file"
 msgid "Download"
 msgstr "Herunterladen"
 
+#: src/brain/memory-document.tsx
 #: src/workflows/run-files.tsx
 msgid "Download {name}"
 msgstr "{name} herunterladen"
@@ -7679,10 +7669,6 @@ msgstr "{name} herunterladen"
 #: src/workflows/version-source.tsx
 msgid "Download {path}"
 msgstr "{path} herunterladen"
-
-#: src/frame/artifact-viewer/artifact-workspace.tsx
-msgid "Download {title}"
-msgstr "{title} herunterladen"
 
 #: src/brain/note-actions.tsx
 #: src/chat/chat-more.tsx
@@ -9103,10 +9089,6 @@ msgstr "Datensatz nach ID suchen"
 #: src/agents/agent-templates.ts
 msgid "Find every invoice more than 14 days past its due date."
 msgstr "Finden Sie jede Rechnung, die mehr als 14 Tage überfällig ist."
-
-#: src/frame/artifact-viewer/artifact-workspace.tsx
-msgid "Find in the file"
-msgstr "In der Datei suchen"
 
 #: src/agents/agent-templates.ts
 msgid "Find leads with no contact in the last 7 days."
@@ -10626,10 +10608,6 @@ msgstr "Verlauf"
 msgctxt "an app's settings section"
 msgid "History"
 msgstr "Verlauf"
-
-#: src/brain/memory-document.tsx
-msgid "History & details"
-msgstr "Verlauf & Details"
 
 #: src/settings/ai-providers.tsx
 msgid "Hold to delete the key"
@@ -12885,6 +12863,11 @@ msgctxt "the Brain's memories page"
 msgid "Memories"
 msgstr "Erinnerungen"
 
+#: src/brain/memories-page.tsx
+msgctxt "one thing the Brain remembers"
+msgid "Memory"
+msgstr "Erinnerung"
+
 #: src/chat/mentions.tsx
 msgid "mention"
 msgstr "Erwähnung"
@@ -13561,10 +13544,6 @@ msgctxt "the next step"
 msgid "Next"
 msgstr "Weiter"
 
-#: src/frame/artifact-viewer/artifact-workspace.tsx
-msgid "Next match"
-msgstr "Nächster Treffer"
-
 #: src/frame/ui-words.tsx
 msgid "Next month"
 msgstr "Nächster Monat"
@@ -13850,7 +13829,6 @@ msgstr "Gilt nicht mehr seit {ended}"
 msgid "No longer offered"
 msgstr "Nicht mehr angeboten"
 
-#: src/frame/artifact-viewer/artifact-workspace.tsx
 #: src/frame/ui-words.tsx
 msgid "No matches"
 msgstr "Keine Treffer"
@@ -14651,6 +14629,10 @@ msgstr "Noch ist nichts gezeichnet. Erzählen Sie Grasp im Chat, wie diese Arbei
 msgid "Nothing is kept yet."
 msgstr "Noch wird nichts behalten."
 
+#: src/brain/memories-page.tsx
+msgid "Nothing is left to check."
+msgstr "Es ist nichts mehr zu prüfen."
+
 #: src/chat/plan-card.tsx
 msgid "Nothing is made until you say Build it. You can change any of it first."
 msgstr "Nichts wird erstellt, bevor Sie auf Bauen klicken. Sie können vorher alles ändern."
@@ -14746,6 +14728,10 @@ msgstr "Noch nichts zu automatisieren"
 #: src/settings/audit-chain.tsx
 msgid "Nothing to check yet"
 msgstr "Noch nichts zu prüfen"
+
+#: src/brain/memories-page.tsx
+msgid "Nothing to check. Sources agree on everything that is yours to settle."
+msgstr "Nichts zu prüfen. Die Quellen stimmen in allem überein, was Sie entscheiden."
 
 #: src/connections/sync-places.tsx
 msgid "Nothing to copy into the Brain yet"
@@ -16347,10 +16333,6 @@ msgstr "Zurück"
 #: src/activity/audit-event.tsx
 msgid "Previous hash"
 msgstr "Vorheriger Hash"
-
-#: src/frame/artifact-viewer/artifact-workspace.tsx
-msgid "Previous match"
-msgstr "Vorheriger Treffer"
 
 #: src/frame/ui-words.tsx
 msgid "Previous month"
@@ -18624,6 +18606,10 @@ msgstr "Alle Forschung ansehen"
 msgid "See an example"
 msgstr "Beispiel ansehen"
 
+#: src/inbox/conflict-detail.tsx
+msgid "See everything it holds"
+msgstr "Alles dazu ansehen"
+
 #: src/onboarding/waiting-for-go.tsx
 msgid "See how the interviews are going"
 msgstr "Sehen, wie die Interviews laufen"
@@ -18942,10 +18928,6 @@ msgstr "Einstellungen von {appName}"
 msgid "Settings sections"
 msgstr "Bereiche der Einstellungen"
 
-#: src/brain/memory-document.tsx
-msgid "Settle in Inbox"
-msgstr "Im Posteingang klären"
-
 #: src/settings/event-sources.tsx
 msgid "Setup"
 msgstr "Einrichtung"
@@ -19230,7 +19212,7 @@ msgstr "Zeitzonen anzeigen"
 msgid "Show the top errors in production from the last 24 hours, grouped by how many people they reach"
 msgstr "Zeig die häufigsten Fehler in Produktion aus den letzten 24 Stunden, gruppiert danach, wie viele Personen sie betreffen"
 
-#: src/brain/sources-page.tsx
+#: src/brain/shelf-parts.tsx
 msgid "Show the whole text"
 msgstr "Den ganzen Text zeigen"
 
@@ -19816,6 +19798,10 @@ msgstr "Hier widersprechen sich Quellen bei etwas"
 #: src/brain/memory-document.tsx
 msgid "Sources disagree on this"
 msgstr "Quellen widersprechen sich hierzu"
+
+#: src/brain/memories-page.tsx
+msgid "Sources say different things here. Pick the one Grasp should keep."
+msgstr "Hier sagen die Quellen Verschiedenes. Wählen Sie, was Grasp behalten soll."
 
 #: src/inbox/conflict-detail.tsx
 msgid "Sources say different things. Pick the one Grasp should keep."
@@ -23407,6 +23393,10 @@ msgid "This was removed from the Brain, so it can't be added again."
 msgstr "Das wurde aus dem Brain entfernt, deshalb kann es nicht erneut hinzugefügt werden."
 
 #: src/inbox/conflict-detail.tsx
+msgid "This was settled or changed elsewhere."
+msgstr "Das wurde anderswo schon geklärt oder geändert."
+
+#: src/inbox/conflict-detail.tsx
 msgid "This was settled or changed elsewhere. Look at it again in Memories."
 msgstr "Das wurde anderswo schon geklärt oder geändert. Sieh es dir in Erinnerungen noch einmal an."
 
@@ -23572,6 +23562,12 @@ msgstr "An"
 msgctxt "an email's recipients"
 msgid "To"
 msgstr "An"
+
+#: src/brain/memories-page.tsx
+#: src/brain/memory-document.tsx
+msgctxt "what sources disagree on, waiting to be settled"
+msgid "To check"
+msgstr "Zu prüfen"
 
 #: src/onboarding/team-step.tsx
 msgid "To do that well, we don’t want to guess from the sidelines what could be better. You know best how the work really goes, and where it chafes."
@@ -25210,6 +25206,11 @@ msgstr "Was er tut"
 msgid "What it holds"
 msgstr "Was er enthält"
 
+#: src/brain/memory-document.tsx
+msgctxt "the memories about one thing"
+msgid "What it holds"
+msgstr "Was dazu bekannt ist"
+
 #: src/apps/resource-bindings.tsx
 msgid "What it is bound to has changed since the binding was approved. Revoke it and approve it again once you've checked it still fits."
 msgstr "Woran sie gebunden ist, hat sich seit der Genehmigung der Bindung geändert. Widerrufen Sie sie und genehmigen Sie sie erneut, sobald Sie geprüft haben, dass es noch passt."
@@ -25331,6 +25332,14 @@ msgstr "Wie sollen wir ihn nennen?"
 msgid "What should we look at today?"
 msgstr "Was sollen wir uns heute ansehen?"
 
+#: src/brain/memories-page.tsx
+msgid "What sources disagree on"
+msgstr "Worin sich Quellen widersprechen"
+
+#: src/brain/memories-page.tsx
+msgid "What sources disagree on didn't load"
+msgstr "Worin sich Quellen widersprechen, wurde nicht geladen"
+
 #: src/workflows/step-inspector.tsx
 #: src/workflows/workflow-triggers.tsx
 msgid "What starts it"
@@ -25366,7 +25375,7 @@ msgstr "Was das Brain aus dieser Version gelernt hat"
 
 #: src/brain/memories-page.tsx
 msgid "What the Brain learns from sources and from what you tell it shows here."
-msgstr "Was das Brain aus Quellen und aus Ihren Angaben lernt, erscheint hier."
+msgstr "Was das Gehirn aus Quellen und aus Ihren Angaben lernt, erscheint hier."
 
 #: src/brain/sources-page.tsx
 msgid "What the Brain learns from, and who it may answer with each for."
@@ -25379,7 +25388,7 @@ msgstr "Was das Brain sich merkt"
 
 #: src/brain/memories-page.tsx
 msgid "What the Brain remembers, and where sources disagree."
-msgstr "Was sich das Brain merkt und wo sich Quellen widersprechen."
+msgstr "Was sich das Gehirn merkt und wo sich Quellen widersprechen."
 
 #: src/workflows/item-test.tsx
 msgid "What the calls answer isn't JSON."
@@ -25768,9 +25777,22 @@ msgstr "Welches Ereignis"
 msgid "Which invoices are overdue, and by how much in all?"
 msgstr "Welche Rechnungen sind überfällig, und um wie viel insgesamt?"
 
+#: src/brain/memories-page.tsx
 #: src/home/home-item-text.ts
 msgid "Which is right about {name}?"
 msgstr "Was stimmt über {name}?"
+
+#: src/brain/memories-page.tsx
+msgid "Which is right about something without a name?"
+msgstr "Was stimmt über etwas ohne Namen?"
+
+#: src/brain/memories-page.tsx
+msgid "Which is right about something you corrected, which you can no longer read?"
+msgstr "Was stimmt über etwas, das Sie korrigiert haben und nicht mehr lesen können?"
+
+#: src/brain/memories-page.tsx
+msgid "Which is right about you?"
+msgstr "Was stimmt über Sie?"
 
 #: src/brain/interview-links.tsx
 msgid "Which links to show"
@@ -26500,7 +26522,7 @@ msgstr "Sie können diese App nicht öffnen: Ihre Rolle erlaubt es nicht, oder s
 
 #: src/brain/memory-document.tsx
 msgid "You can't read anything the Brain remembers about this."
-msgstr "Sie dürfen nichts lesen, was sich das Brain dazu merkt."
+msgstr "Sie dürfen nichts lesen, was sich das Gehirn dazu merkt."
 
 #: src/brain/sources-page.tsx
 msgid "You can't read this version."

@@ -154,30 +154,8 @@ const useBrainMapShown = (): boolean =>
     structuralSharing: true,
   });
 
-/** Whether a memory's document is open, in the full-bleed Artifact workspace on Memories. */
-const useMemoryOpen = (): boolean =>
-  useMatches({
-    select: (matches): boolean => {
-      const leaf = matches.at(-1);
-      if (leaf?.fullPath !== "/brain/memories") {
-        return false;
-      }
-      const { search } = leaf;
-      return (
-        typeof search === "object" &&
-        search !== null &&
-        "store" in search &&
-        search.store !== undefined &&
-        "entity" in search &&
-        search.entity !== undefined
-      );
-    },
-    structuralSharing: true,
-  });
-
 const BrainLayout = () => {
   const { t } = useLingui();
-  const memoryOpen = useMemoryOpen();
   const loaded = Route.useLoaderData();
   const shown = useShownPage();
   const isMap = useBrainMapShown();
@@ -204,7 +182,7 @@ const BrainLayout = () => {
   return (
     <div
       {...stylex.props(
-        isMap || memoryOpen
+        isMap
           ? brainStyles.canvasBody
           : [brainStyles.body, calmPageStyles.clearance]
       )}
@@ -213,10 +191,8 @@ const BrainLayout = () => {
       <div {...stylex.props(brainStyles.page, note && noteBarStyles.note)}>
         {/* The map's heading, for a screen reader: the map itself shows where you are. */}
         {isMap ? <h1 {...stylex.props(visuallyHidden)}>{brainLabel}</h1> : null}
-        {/* The overview and a space are the Brain's own landing, and a memory's document draws its own bar: no way back to show. */}
-        {shown.route === "/brain/" ||
-        noteId !== undefined ||
-        memoryOpen ? null : (
+        {/* The overview and a space are the Brain's own landing: no way back to show. */}
+        {shown.route === "/brain/" || noteId !== undefined ? null : (
           <BrainCrumb />
         )}
         {note === undefined ? null : (

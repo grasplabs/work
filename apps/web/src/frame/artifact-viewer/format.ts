@@ -1,4 +1,4 @@
-// The file the Artifact workspace downloads a text as, whatever opened it.
+// The file a text is downloaded as, whatever opened it.
 
 /** The extensions a text is saved under as it is: the rest is saved as text. */
 const textTypes: Readonly<Record<string, string>> = {

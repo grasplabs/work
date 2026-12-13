@@ -12,6 +12,8 @@ import type { Held } from "./memories-page-harness.tsx";
 import {
   backButton,
   buttons,
+  panelButtons,
+  panelTitle,
   cardOf,
   closePage,
   field,
@@ -158,7 +160,9 @@ describe("the Memories page's actions", () => {
         ...acmeRead(() => sides()),
         correct: async () => await reply.promise,
       },
-      atAcme
+      // Beside the page, as at 1440px: Escape there is the box's alone,
+      // where in a sheet it would close the sheet.
+      { ...atAcme, card: 1188 }
     );
     await correcting("Acme is Renewing");
     await sendIn("What is right", "Paused");
@@ -247,11 +251,11 @@ describe("the Memories page's actions", () => {
       },
       { at: "/brain/memories?store=own&entity=e-own" }
     );
-    const before = document.querySelector("h1")?.textContent;
+    const before = panelTitle()?.textContent;
     await corrects("Churned");
     expect({
       before,
-      after: document.querySelector("h1")?.textContent,
+      after: panelTitle()?.textContent,
     }).toStrictEqual({
       before: "Acme",
       after: "Something you corrected, which you can no longer read",
@@ -274,11 +278,11 @@ describe("the Memories page's actions", () => {
       },
       atAcme
     );
-    const before = document.querySelector("h1")?.textContent;
+    const before = panelTitle()?.textContent;
     await corrects("Acme is Renewing");
     expect({
       before,
-      after: document.querySelector("h1")?.textContent,
+      after: panelTitle()?.textContent,
       // Nothing to add to either.
       adds: field("Add something to remember"),
     }).toStrictEqual({
@@ -311,9 +315,8 @@ describe("the Memories page's actions", () => {
       atAcme
     );
     await corrects("Acme is Renewing");
-    await press(buttons("History")[0]);
     expect({
-      heading: document.querySelector("h1")?.textContent,
+      heading: panelTitle()?.textContent,
       history: sentence("Acme is Renewing")?.textContent.includes(
         "No longer held since"
       ),
@@ -772,7 +775,7 @@ describe("the Memories page's paged lists, read again", () => {
       staleNow: now.includes("Acme is Memory v1 p2"),
       fresh: now.includes("Acme is Memory v2 p2"),
       goesOnFrom: state.cursors.at(-1),
-      more: buttons("Show more").length,
+      more: panelButtons("Show more").length,
     }).toStrictEqual({
       stale: true,
       staleNow: false,

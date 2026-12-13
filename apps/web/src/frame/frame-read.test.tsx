@@ -7,7 +7,7 @@ import {
   Outlet,
   RouterProvider,
 } from "@tanstack/react-router";
-import { act } from "react";
+import { act, useEffect } from "react";
 import { createRoot } from "react-dom/client";
 import type { Root } from "react-dom/client";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
@@ -292,6 +292,193 @@ describe("a frame read that fails outright", () => {
     expect({ first, next, reads }).toStrictEqual({
       first: "settled",
       next: "settled",
+      reads: 2,
+    });
+  });
+});
+
+/** What a part shows of `read`: its answer, and whether it failed. */
+const Part = ({
+  read,
+  onDrawn,
+}: {
+  read: FrameRead<string>;
+  onDrawn: () => void;
+}) => {
+  const { value, failed, readAgain } = useFrameRead(read);
+  // Each time it is drawn, told once drawn.
+  useEffect(() => {
+    onDrawn();
+  });
+  return (
+    <>
+      <output>{`${value ?? "nothing"} ${failed ? "failed" : "fine"}`}</output>
+      <button onClick={readAgain} type="button">
+        Read again
+      </button>
+    </>
+  );
+};
+
+/**
+ * A part showing what `read` answers and whether it failed, in a router as
+ * the shell's; `renders` counts how often it was drawn.
+ */
+const shown = async (read: FrameRead<string>) => {
+  const drawn = { times: 0 };
+  // SAFETY: the read stands in for core and never touches it.
+  // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- see SAFETY
+  const core = {} as never;
+  const mount = async (): Promise<void> => {
+    const rootRoute = createRootRoute({
+      component: () => (
+        <Part
+          onDrawn={() => {
+            drawn.times += 1;
+          }}
+          read={read}
+        />
+      ),
+    });
+    const router = createRouter({
+      routeTree: rootRoute.addChildren([
+        createRoute({
+          getParentRoute: () => rootRoute,
+          path: "/",
+          component: () => null,
+        }),
+      ]),
+      history: createMemoryHistory({ initialEntries: ["/"] }),
+      context: { core },
+    });
+    const host = document.createElement("div");
+    document.body.append(host);
+    await act(async () => {
+      root = createRoot(host);
+      root.render(<RouterProvider router={router} />);
+      await router.load();
+    });
+    await settled();
+  };
+  await mount();
+  return {
+    core,
+    mount,
+    unmount: () => {
+      act(() => {
+        root?.unmount();
+      });
+      root = undefined;
+      document.body.replaceChildren();
+    },
+    text: () => document.querySelector("output")?.textContent,
+    renders: () => drawn.times,
+    readAgain: async (): Promise<void> => {
+      act(() => {
+        document.querySelector("button")?.click();
+      });
+      await settled();
+    },
+  };
+};
+
+describe("a frame read that failed, as the parts that show it see it", () => {
+  afterEach(() => {
+    act(() => {
+      root?.unmount();
+    });
+    root = undefined;
+    document.body.replaceChildren();
+  });
+
+  it("says a read that throws failed, once, until one answers or it is read again", async () => {
+    let failing = true;
+    let reads = 0;
+    const read: FrameRead<string> = {
+      name: "failing-then-fine",
+      read: async () => {
+        reads += 1;
+        await Promise.resolve();
+        if (failing) {
+          throw new Error("Not now.");
+        }
+        return "answered";
+      },
+    };
+    const part = await shown(read);
+    const failed = { text: part.text(), renders: part.renders() };
+    // Failing again tells nobody: nothing it shows changed.
+    await act(async () => {
+      await readNow(part.core, read);
+    });
+    await settled();
+    const again = { text: part.text(), renders: part.renders() };
+    failing = false;
+    await part.readAgain();
+
+    expect({ failed, again, cleared: part.text(), reads }).toStrictEqual({
+      failed: { text: "nothing failed", renders: 2 },
+      again: { text: "nothing failed", renders: 2 },
+      cleared: "answered fine",
+      reads: 3,
+    });
+  });
+
+  it("keeps what loaded shown through a throw after it, failed, and reads again inside the fresh window", async () => {
+    let reads = 0;
+    const read: FrameRead<string> = {
+      name: "fine-then-failing",
+      read: async () => {
+        reads += 1;
+        await Promise.resolve();
+        if (reads === 2) {
+          throw new Error("Not now.");
+        }
+        return `answered ${reads}`;
+      },
+    };
+    const part = await shown(read);
+    const first = part.text();
+    await act(async () => {
+      await readNow(part.core, read);
+    });
+    await settled();
+    const failed = part.text();
+    // Well inside frameReadMs of the first answer.
+    await act(async () => {
+      await readUnlessFresh(part.core, read);
+    });
+    await settled();
+
+    expect({ first, failed, after: part.text(), reads }).toStrictEqual({
+      first: "answered 1 fine",
+      failed: "answered 1 failed",
+      after: "answered 3 fine",
+      reads: 3,
+    });
+  });
+
+  it("asks a read that failed again when a part showing it mounts", async () => {
+    let reads = 0;
+    const read: FrameRead<string> = {
+      name: "failed-then-mounted",
+      read: async () => {
+        reads += 1;
+        await Promise.resolve();
+        if (reads === 1) {
+          throw new Error("Not now.");
+        }
+        return "answered";
+      },
+    };
+    const part = await shown(read);
+    const first = part.text();
+    part.unmount();
+    await part.mount();
+
+    expect({ first, after: part.text(), reads }).toStrictEqual({
+      first: "nothing failed",
+      after: "answered fine",
       reads: 2,
     });
   });

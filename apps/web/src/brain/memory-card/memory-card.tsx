@@ -11,6 +11,8 @@ import { Link } from "@tanstack/react-router";
 import type { ReactNode } from "react";
 
 import { CardBackdrop } from "../../frame/card-backdrop.tsx";
+import { memoriesSearch } from "../memories-view.ts";
+import type { MemoriesPill } from "../memories-view.ts";
 import {
   EntityName,
   entityIcon,
@@ -91,7 +93,14 @@ const Dossier = ({
 };
 
 /** One entity's card on the shelf: its dossier in its pocket, its name, what it holds and its count. */
-export const MemoryCard = ({ entity }: { entity: BrainShelfEntity }) => {
+export const MemoryCard = ({
+  entity,
+  pill = "all",
+}: {
+  entity: BrainShelfEntity;
+  /** The shelf's pill chosen, which the address keeps as the card opens. */
+  pill?: MemoriesPill;
+}) => {
   const { t } = useLingui();
   const kindName = useKindName();
   const onlyYou = useOnlyYou();
@@ -124,7 +133,7 @@ export const MemoryCard = ({ entity }: { entity: BrainShelfEntity }) => {
         <div {...stylex.props(styles.titleRow)}>
           <h2 {...stylex.props(styles.heading)}>
             <Link
-              search={{ store: entity.entity.store, entity: entity.entity.id }}
+              search={memoriesSearch({ pill, open: entity.entity })}
               to="/brain/memories"
               {...stylex.props(styles.open)}
             >
