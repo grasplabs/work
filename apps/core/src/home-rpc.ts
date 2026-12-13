@@ -1,14 +1,18 @@
 import { actorOf } from "@grasp-os/shared/audit";
-import { authErrors } from "@grasp-os/shared/errors";
+import { authErrors, isExpectedError } from "@grasp-os/shared/errors";
 import {
   homePreferencesErrors,
   homePreferencesSchema,
   homePreferencesVersionSchema,
 } from "@grasp-os/shared/home-preferences";
 import type {
+  ChoosableConnection,
   HomeApi,
+  HomeBriefView,
   HomePreferencesView,
 } from "@grasp-os/shared/home-preferences";
+import { connectionIdSchema } from "@grasp-os/shared/ids";
+import { errorFields, log } from "@grasp-os/shared/log";
 import type { Identity } from "@grasp-os/shared/rpc";
 import { sql } from "drizzle-orm";
 import type { SQL } from "drizzle-orm";
@@ -19,6 +23,8 @@ import { offeredConnections, personOf } from "./connections.ts";
 import { personErasures } from "./db/core/schema.ts";
 import { holds } from "./db/d1.ts";
 import { workspace } from "./durable-objects.ts";
+import { makeHomeBrief } from "./home-brief.ts";
+import { modelSettings } from "./models.ts";
 import { personalWorkspaceId } from "./personal-workspace.ts";
 import { CoreRpcTarget } from "./rpc-target.ts";
 import { withPerson } from "./session-check.ts";
@@ -40,21 +46,34 @@ import { readsWithoutGrant, sharedFor } from "./ungranted-reads.ts";
 // choices.
 
 /**
- * The IDs of the connections `person` may have Home read now: the rule
- * above, as it stands at this call.
+ * The connections `person` may have Home read now, by ID: the rule above,
+ * as it stands at this call.
  */
-const usableBy = async (env: Env, person: Identity): Promise<Set<string>> => {
+const usableBy = async (
+  env: Env,
+  person: Identity
+): Promise<Map<string, ChoosableConnection>> => {
   const asConnect = await personOf(env, person);
   const [offered, shared] = await Promise.all([
     offeredConnections(env, asConnect),
     sharedFor(env, person.userId),
   ]);
-  return new Set(
-    offered.flatMap((connection) =>
-      readsWithoutGrant(connection, person.userId, shared)
-        ? [connection.id]
-        : []
-    )
+  return new Map(
+    offered.flatMap((connection) => {
+      const id = connectionIdSchema.safeParse(connection.id);
+      return id.success && readsWithoutGrant(connection, person.userId, shared)
+        ? [
+            [
+              id.data,
+              {
+                id: id.data,
+                name: connection.name,
+                account: connection.accountName,
+              },
+            ] as const,
+          ]
+        : [];
+    })
   );
 };
 
@@ -70,6 +89,10 @@ const standing = async (env: Env, userId: string): Promise<boolean> =>
     sql`(${activeMember(env, userId)} AND NOT ${erasedSql(userId)})`
   );
 
+/** `person`'s own Workspace object. */
+const ownOf = (env: Env, person: Identity) =>
+  workspace(env, personalWorkspaceId(person.userId));
+
 export class HomeRpc extends CoreRpcTarget implements HomeApi {
   readonly #env: Env;
   readonly #check: SessionCheck;
@@ -82,7 +105,7 @@ export class HomeRpc extends CoreRpcTarget implements HomeApi {
 
   /** `person`'s own Workspace object. */
   #own(person: Identity) {
-    return workspace(this.#env, personalWorkspaceId(person.userId));
+    return ownOf(this.#env, person);
   }
 
   async preferences(): Promise<HomePreferencesView> {
@@ -108,6 +131,13 @@ export class HomeRpc extends CoreRpcTarget implements HomeApi {
     });
   }
 
+  async choosable(): Promise<ChoosableConnection[]> {
+    return await withPerson(this.#check, async (person) => {
+      const usable = await usableBy(this.#env, person);
+      return [...usable.values()];
+    });
+  }
+
   async setPreferences(
     preferences: z.input<typeof homePreferencesSchema>,
     version: number
@@ -122,7 +152,7 @@ export class HomeRpc extends CoreRpcTarget implements HomeApi {
       const usable =
         chosen.length > 0
           ? await usableBy(this.#env, person)
-          : new Set<string>();
+          : new Map<string, ChoosableConnection>();
       if (!chosen.every((id) => usable.has(id))) {
         throw homePreferencesErrors.create("home.connection_not_accessible");
       }
@@ -150,24 +180,125 @@ export class HomeRpc extends CoreRpcTarget implements HomeApi {
       // inserted after the wipe, whose own check here deletes the row.
       // So only a first save is checked, and deleted if the person is
       // erased or that can't be read (the call fails, for them to save
-      // again): all that can go is this call's own save, never earlier
-      // choices. Its audit event, if it changed what Home reads, stays:
-      // the save did happen, by them.
+      // again). What can go is this call's own save and, as the row goes
+      // whole, a save another window made on top of it during the check,
+      // which that window finds gone when it opens them again; never
+      // choices kept before this one. Its audit event, if it changed what
+      // Home reads, stays: the save did happen, by them.
       if (saved.version !== 1) {
         return saved;
       }
-      let erased = true;
-      try {
-        erased = await holds(this.#env, erasedSql(person.userId));
-      } finally {
-        if (erased) {
-          await own.forgetHomePreferences(person.userId);
-        }
-      }
-      if (erased) {
-        throw authErrors.create("auth.unauthenticated");
-      }
+      await this.#unlessErased(person, async (fresh) => {
+        await fresh.forgetHome(person.userId, ["preferences"]);
+      });
       return saved;
     });
+  }
+
+  async brief(): Promise<HomeBriefView> {
+    return await withPerson(this.#check, async (person) => {
+      const [kept, settings] = await Promise.all([
+        this.#own(person).homeBrief(person.userId),
+        modelSettings(this.#env),
+      ]);
+      return { ...kept, canMake: settings.models.length > 0 };
+    });
+  }
+
+  async makeBrief(): Promise<HomeBriefView> {
+    return await withPerson(this.#check, async (person) => {
+      // Read again here, not only as the session was: someone removed or
+      // erased since makes nothing.
+      if (!(await standing(this.#env, person.userId))) {
+        throw authErrors.create("auth.unauthenticated");
+      }
+      const own = this.#own(person);
+      const [kept, usable] = await Promise.all([
+        own.homePreferences(person.userId),
+        usableBy(this.#env, person),
+      ]);
+      const claim = crypto.randomUUID();
+      if (!(await own.claimHomeBrief(person.userId, claim))) {
+        throw homePreferencesErrors.create("home.brief_running");
+      }
+      let published: boolean;
+      try {
+        const brief = await makeHomeBrief(
+          this.#env,
+          person,
+          kept.preferences,
+          usable,
+          new Date()
+        );
+        published = await own.publishHomeBrief(person.userId, claim, brief);
+      } catch (error) {
+        // The last brief stays; the claim goes, so they can press again.
+        try {
+          await this.#own(person).releaseHomeBrief(person.userId, claim);
+        } catch (error_) {
+          log.warn("home.brief_release_failed", errorFields(error_));
+        }
+        // An erasure that emptied their object meanwhile may be why it
+        // failed: then nothing of their Home is left, as below. Unread,
+        // a brief this run published before its answer was lost goes
+        // (`forgetHomeBrief` takes only its own); the run's own failure is
+        // what they are told either way but for an erasure.
+        try {
+          await this.#unlessErased(person, async (fresh) => {
+            await fresh.forgetHomeBrief(person.userId, claim);
+          });
+        } catch (error_) {
+          if (isExpectedError(error_)) {
+            throw error_;
+          }
+          log.warn("home.brief_check_failed", errorFields(error_));
+        }
+        if (isExpectedError(error)) {
+          throw error;
+        }
+        log.error("home.brief_failed", errorFields(error));
+        throw homePreferencesErrors.create("home.brief_failed");
+      }
+      // An erasure recorded while the brief was made emptied their object
+      // first, and a claim taken after it made the row the brief went
+      // into: checked here as for a first save of their choices.
+      await this.#unlessErased(person, async (fresh) => {
+        await fresh.forgetHomeBrief(person.userId, claim);
+      });
+      if (!published) {
+        // Their claim lapsed and another run took it: that run's brief is
+        // the one kept.
+        throw homePreferencesErrors.create("home.brief_running");
+      }
+      return { ...(await own.homeBrief(person.userId)), canMake: true };
+    });
+  }
+
+  /**
+   * Fails unless `person` is shown not erased: if their erasure is
+   * recorded, everything of their Home goes; if that can't be read, what
+   * this call wrote goes (`forgetWrote`), and only that, for them to do it
+   * again. Through a new stub, as the call's own may have broken.
+   */
+  async #unlessErased(
+    person: Identity,
+    forgetWrote: (own: ReturnType<typeof ownOf>) => Promise<void>
+  ) {
+    let erased: boolean | undefined;
+    try {
+      erased = await holds(this.#env, erasedSql(person.userId));
+    } finally {
+      if (erased === true) {
+        await this.#own(person).forgetHome(person.userId, [
+          "preferences",
+          "brief",
+        ]);
+      } else if (erased === undefined) {
+        await forgetWrote(this.#own(person));
+      }
+    }
+    if (erased) {
+      throw authErrors.create("auth.unauthenticated");
+    }
   }
 }

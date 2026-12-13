@@ -142,6 +142,60 @@ const card = (id: string): HTMLElement => {
   return found;
 };
 
+/**
+ * What a control that can't be pressed says when focus comes to it by the
+ * keyboard: the tooltip it is described by, as a screen reader hears it.
+ */
+const reasonOnFocus = async (control: HTMLElement | undefined) => {
+  await act(async () => {
+    document.dispatchEvent(
+      new KeyboardEvent("keydown", { key: "Tab", bubbles: true })
+    );
+    control?.focus();
+    await Promise.resolve();
+  });
+  return await vi.waitFor(() => {
+    const id = control?.getAttribute("aria-describedby") ?? "";
+    const tip = document.querySelector(`[role="tooltip"][id="${id}"]`);
+    if (tip === null) {
+      throw new Error("No tooltip describes it yet");
+    }
+    return tip.textContent;
+  });
+};
+
+/** The one line under the brief's heading, where it says where the brief stands. */
+const briefLine = (): string | undefined =>
+  document.querySelector("[aria-labelledby$='-title'] > p")?.textContent.trim();
+
+/** The brief's one line, once the section has read what it says. */
+const untilLine = async (): Promise<string | undefined> => {
+  await untilShown("[aria-labelledby$='-title'] > p");
+  return briefLine();
+};
+
+/** What the brief's section says politely to a screen reader. */
+const briefSaid = (): string | undefined =>
+  document
+    .querySelector("[aria-labelledby$='-title'] > output[aria-live='polite']")
+    ?.textContent.trim();
+
+/** Turns off the one app the brief reads, in Preferences, and closes it. */
+const chooseNoApp = async () => {
+  await press(buttonIn(document, "Preferences"));
+  await press(
+    document.querySelector<HTMLElement>(
+      '[role="dialog"] [role="switch"][aria-checked="true"]'
+    ) ?? undefined
+  );
+  await press(
+    buttonIn(
+      document.querySelector<HTMLElement>('[role="dialog"]') ?? document,
+      "Done"
+    )
+  );
+};
+
 /** The element whose id is `id`. */
 const byId = (id: string): Element | null =>
   document.querySelector(`[id="${id}"]`);
@@ -377,6 +431,8 @@ describe("Home", () => {
           ],
         },
         { title: "Connectors", rows: [] },
+        // The shared account core lets them choose, by its provider here.
+        { title: "Preferences", rows: [["google", ""]] },
       ],
       starts: [
         {
@@ -403,7 +459,7 @@ describe("Home", () => {
       starts: asked.starts,
     }).toStrictEqual({
       closed: { focus: "Set up Home", dialog: null },
-      again: ["Work account", "Connectors"],
+      again: ["Work account", "Connectors", "Preferences"],
       starts: [],
     });
   });
@@ -595,6 +651,14 @@ describe("Home", () => {
           ["Slack", "Connected"],
           ["Notion", "Sign in again"],
           ["Asana", "Waiting for an admin"],
+        ],
+      },
+      {
+        title: "Preferences",
+        rows: [
+          ["google", ""],
+          ["linear · alex.smith@acme.test", ""],
+          ["slack · ops@acme.test", ""],
         ],
       },
     ]);
@@ -947,9 +1011,348 @@ describe("Home", () => {
           ],
         },
         { title: "Connectors", rows: [["Linear", "alex.smith@acme.test"]] },
+        {
+          title: "Preferences",
+          rows: [["linear · alex.smith@acme.test", ""]],
+        },
       ],
       again: first,
     });
+  });
+
+  it("saves which apps the brief reads as the person turns one on, naming the version it replaces", async () => {
+    const { asked } = await openHome({
+      items: [],
+      who: admin,
+      accounts: [{ scope: "shared", status: "active" }],
+    });
+    await openSetup();
+    await press(
+      [...document.querySelectorAll<HTMLButtonElement>('[role="switch"]')].find(
+        (each) => each.getAttribute("aria-label") === "Read google"
+      )
+    );
+    expect({
+      saves: asked.saves,
+      on: document
+        .querySelector('[role="switch"][aria-label="Read google"]')
+        ?.getAttribute("aria-checked"),
+    }).toStrictEqual({
+      saves: [
+        {
+          preferences: {
+            enabledConnectionIds: ["connection-0"],
+            focusRules: [],
+            muteRules: [],
+          },
+          version: 0,
+        },
+      ],
+      on: "true",
+    });
+  });
+
+  it("makes the person's brief when they press for it, and shows it as plain lines under one line of when it was made", async () => {
+    await openHome({
+      items: [],
+      accounts: [{ scope: "personal", status: "active" }],
+      briefReads: ["connection-0"],
+    });
+    await untilLine();
+    const before = briefLine();
+    const saidBefore = briefSaid();
+    await press(buttonIn(document, "Make a brief"));
+    const brief = document.querySelector("[aria-labelledby$='-title']");
+    expect({
+      before,
+      saidBefore,
+      said: briefSaid() === briefLine(),
+      again: buttonIn(document, "Make a new brief") !== undefined,
+      after: /^Made .+ from your apps\.$/u.test(briefLine() ?? ""),
+      summary: brief?.textContent.includes("A quiet week."),
+      links: brief?.querySelectorAll("p a, li a").length,
+    }).toStrictEqual({
+      before: "No brief made yet.",
+      saidBefore: "",
+      said: true,
+      again: true,
+      after: true,
+      summary: true,
+      links: 0,
+    });
+  });
+
+  it("says in its one line that a brief had nothing new to show", async () => {
+    await openHome({
+      items: [],
+      accounts: [{ scope: "personal", status: "active" }],
+      briefReads: ["connection-0"],
+      emptyBrief: true,
+    });
+    await untilLine();
+    await press(buttonIn(document, "Make a brief"));
+    expect(briefLine()).toMatch(/^Made .+, with nothing new to show\.$/u);
+  });
+
+  it("says in its one line that apps it chose couldn't be read, before saying it had nothing new", async () => {
+    await openHome({
+      items: [],
+      accounts: [{ scope: "personal", status: "active" }],
+      briefReads: ["connection-0"],
+      emptyBrief: true,
+      briefGap: "unreachable",
+    });
+    await untilLine();
+    await press(buttonIn(document, "Make a brief"));
+    expect(briefLine()).toBe("2 of your apps couldn't be read.");
+  });
+
+  it("names the apps Grasp hasn't synced yet in its one line, rather than saying there was nothing new", async () => {
+    await openHome({
+      items: [],
+      accounts: [
+        { scope: "personal", status: "active" },
+        { scope: "personal", status: "active", provider: "microsoft" },
+      ],
+      briefReads: ["connection-0", "connection-1"],
+      emptyBrief: true,
+      briefGap: "unsynced",
+    });
+    await untilLine();
+    await press(buttonIn(document, "Make a brief"));
+    expect(briefLine()).toBe(
+      "Grasp hasn't synced Google Workspace and Microsoft 365 yet."
+    );
+  });
+
+  it("says in its one line that a brief couldn't be made, in place of where it stood", async () => {
+    const { fail } = await openHome({
+      items: [],
+      accounts: [{ scope: "personal", status: "active" }],
+      briefReads: ["connection-0"],
+    });
+    await untilLine();
+    fail("makeBrief");
+    await press(buttonIn(document, "Make a brief"));
+    const brief = document.querySelector("[aria-labelledby$='-title']");
+    // Under the heading, only the line that says it failed, said once.
+    expect({
+      lines: [...(brief?.children ?? [])]
+        .slice(1)
+        .filter((line) => line.tagName !== "OUTPUT")
+        .map((line) => line.textContent),
+      said: briefSaid(),
+    }).toStrictEqual({
+      lines: ["Your brief couldn't be made. Try again soon."],
+      said: "",
+    });
+  });
+
+  it("keeps no app chosen when apps are switched off while a brief is being made", async () => {
+    const { holdMake } = await openHome({
+      items: [],
+      accounts: [{ scope: "personal", status: "active" }],
+      briefReads: ["connection-0"],
+    });
+    await untilLine();
+    const letGo = holdMake();
+    await press(buttonIn(document, "Make a brief"));
+    await chooseNoApp();
+    await vi.waitFor(() => {
+      expect(briefLine()).toBe("No apps chosen yet.");
+    });
+    await letGo();
+    expect({
+      line: briefLine(),
+      disabled: buttonIn(document, "Make a brief")?.getAttribute(
+        "aria-disabled"
+      ),
+    }).toStrictEqual({ line: "No apps chosen yet.", disabled: "true" });
+  });
+
+  it("says no app is chosen of a brief made from none", async () => {
+    await openHome({
+      items: [],
+      accounts: [{ scope: "personal", status: "active" }],
+      briefReads: ["connection-0"],
+      emptyBrief: true,
+      briefGap: "sourceless",
+    });
+    await untilLine();
+    await press(buttonIn(document, "Make a brief"));
+    expect(briefLine()).toBe("No apps chosen yet.");
+  });
+
+  it("keeps Preferences open when the brief's first read arrives, and what a newer read said", async () => {
+    const { releaseBrief } = await openHome({
+      items: [],
+      accounts: [{ scope: "personal", status: "active" }],
+      briefRead: "held",
+    });
+    await untilShown("[aria-labelledby$='-title']");
+    // While the first read waits, an app is chosen and read again.
+    await press(buttonIn(document, "Preferences"));
+    await press(
+      document.querySelector<HTMLElement>('[role="dialog"] [role="switch"]') ??
+        undefined
+    );
+    await press(
+      buttonIn(
+        document.querySelector<HTMLElement>('[role="dialog"]') ?? document,
+        "Done"
+      )
+    );
+    await vi.waitFor(() => {
+      expect(briefLine()).toBe("No brief made yet.");
+    });
+    await press(buttonIn(document, "Preferences"));
+    await releaseBrief();
+    const dialog = document.querySelector('[role="dialog"]');
+    expect({
+      line: briefLine(),
+      open: dialog !== null,
+      focused: dialog?.contains(document.activeElement) ?? false,
+    }).toStrictEqual({
+      line: "No brief made yet.",
+      open: true,
+      focused: true,
+    });
+  });
+
+  it("says a brief being made since before the visit is under way, and reads it again from Try again in that line", async () => {
+    await openHome({
+      items: [],
+      accounts: [{ scope: "personal", status: "active" }],
+      briefReads: ["connection-0"],
+      briefRead: "making",
+    });
+    const section = await untilShown("[aria-labelledby$='-title']");
+    const line = await vi.waitFor(() => {
+      const found = buttonIn(section, "Try again")?.parentElement;
+      if (found === null || found === undefined) {
+        throw new Error("Not yet");
+      }
+      return found.textContent;
+    });
+    await press(buttonIn(section, "Try again"));
+    await vi.waitFor(() => {
+      expect(briefLine()).toBe("No brief made yet.");
+    });
+    expect(line).toBe("Your brief is being made. Wait a moment.Try again");
+  });
+
+  it("says in its one line that the brief didn't load, and reads it again from Try again in that line", async () => {
+    await openHome({
+      items: [],
+      accounts: [{ scope: "personal", status: "active" }],
+      briefReads: ["connection-0"],
+      briefRead: "failsOnce",
+    });
+    const section = await untilShown("[aria-labelledby$='-title']");
+    // The line, with Try again in it.
+    const failed = await vi.waitFor(() => {
+      const line = buttonIn(section, "Try again")?.parentElement;
+      if (line === null || line === undefined) {
+        throw new Error("Not yet");
+      }
+      return line.textContent;
+    });
+    await press(buttonIn(section, "Try again"));
+    await vi.waitFor(() => {
+      expect(briefLine()).toBe("No brief made yet.");
+    });
+    expect({
+      failed,
+      make: buttonIn(document, "Make a brief") !== undefined,
+    }).toStrictEqual({ failed: "This didn't loadTry again", make: true });
+  });
+
+  it("can't make a brief with no app chosen: says so in one line, Make says why, and Preferences, beside it, is the fix", async () => {
+    await openHome({
+      items: [],
+      accounts: [{ scope: "personal", status: "active" }],
+    });
+    await untilLine();
+    const button = buttonIn(document, "Make a brief");
+    const why = await reasonOnFocus(button);
+    const blocked = {
+      line: briefLine(),
+      disabled: button?.getAttribute("aria-disabled"),
+      focused: document.activeElement === button,
+      why,
+    };
+    await press(buttonIn(document, "Preferences"));
+    await press(
+      document.querySelector<HTMLElement>('[role="dialog"] [role="switch"]') ??
+        undefined
+    );
+    await press(
+      buttonIn(
+        document.querySelector<HTMLElement>('[role="dialog"]') ?? document,
+        "Done"
+      )
+    );
+    await vi.waitFor(() => {
+      expect(briefLine()).toBe("No brief made yet.");
+    });
+
+    expect({
+      blocked,
+      disabled: buttonIn(document, "Make a brief")?.getAttribute(
+        "aria-disabled"
+      ),
+    }).toStrictEqual({
+      blocked: {
+        line: "No apps chosen yet.",
+        disabled: "true",
+        focused: true,
+        why: "Choose an app in Preferences first.",
+      },
+      disabled: null,
+    });
+  });
+
+  it("keeps Make a brief focusable but unpressable without an AI provider, saying why, and gives an admin the way to fix it", async () => {
+    await openHome({
+      items: [],
+      who: admin,
+      models: [],
+      accounts: [{ scope: "personal", status: "active" }],
+      briefReads: ["connection-0"],
+    });
+    await untilShown(
+      "[aria-labelledby$='-title'] a[href='/settings/ai-providers']"
+    );
+    const button = buttonIn(document, "Make a brief");
+    const why = await reasonOnFocus(button);
+    expect({
+      disabled: button?.getAttribute("aria-disabled"),
+      focused: document.activeElement === button,
+      why,
+      fix: [...document.querySelectorAll("a")]
+        .find((link) => link.textContent === "Connect an AI provider")
+        ?.getAttribute("href"),
+    }).toStrictEqual({
+      disabled: "true",
+      focused: true,
+      why: "Your company has no AI provider yet.",
+      fix: "/settings/ai-providers",
+    });
+  });
+
+  it("offers Preferences beside the brief on a Home full of cards, opening Home's setup", async () => {
+    await openHome({
+      items: [heldWrite()],
+      accounts: [{ scope: "personal", status: "active" }],
+      briefReads: ["connection-0"],
+    });
+    await untilLine();
+    await press(buttonIn(document, "Preferences"));
+    expect(
+      [...document.querySelectorAll('[role="dialog"] section h3')].map(
+        (heading) => heading.textContent
+      )
+    ).toStrictEqual(["Connectors", "Preferences"]);
   });
 
   it("shows a clear day when the person has connected their own account", async () => {

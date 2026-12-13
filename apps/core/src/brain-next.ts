@@ -2076,26 +2076,33 @@ export const readableConnectionsOf = async (
   );
 };
 
+/** A source listed, with the opening of its current version's text. */
+export interface OpenedSource extends ListedSource {
+  /** Its text's first characters, as the Brain keeps them for a listing. */
+  opening: string;
+}
+
 /**
- * A page of the sources the member `personId` may read, of every
- * producer's kind (never an instruction file), newest first by when their
- * current version was added, after `after` when given: what they may not
- * read takes no place in it. Of the shared store and their own, merged as
- * one store holding both would list them (`sourcesAcross`); the shared
- * one's alone while their own store fails (`ownOr`). Refused once they
- * are no longer a member.
+ * A page of the sources whose keys start with one of `prefixes` that
+ * the member `personId` may read, newest first by when their current
+ * version was added, after `after` when given: what they may not read
+ * takes no place in it. Of the shared store and their own, merged as one
+ * store holding both would list them (`sourcesAcross`); the shared one's
+ * alone while their own store fails (`ownOr`). Refused once they are no
+ * longer a member.
  */
-export const listSourcesAs = async (
+const openedSourcesAs = async (
   env: BrainEnv & ReaderEnv,
   personId: string,
-  { after }: { after?: SourcesAfter } = {}
-): Promise<SourcePage> => {
+  prefixes: readonly string[],
+  after: SourcesAfter | undefined
+): Promise<{ sources: OpenedSource[]; next: SourcesAfter | null }> => {
   const from =
     after === undefined ? undefined : checked(sourcesAfterSchema, after);
   const reader = await personReaderOf(env, personId);
   const request = {
     reader,
-    prefixes: listedKinds.map((kind) => `${kind}:`),
+    prefixes: [...prefixes],
     ...(from === undefined
       ? {}
       : { after: { addedAt: from.addedAt, source: sourceKeyOf(from.source) } }),
@@ -2125,11 +2132,12 @@ export const listSourcesAs = async (
       personal,
       versions,
       readAt,
-    }): ListedSource => ({
+    }): OpenedSource => ({
       source: sourceRefOf(source),
       version,
       addedAt,
       firstLine: firstLineOf(opening),
+      opening,
       personal,
       versions,
       ...(readAt === undefined ? {} : { readAt }),
@@ -2144,6 +2152,49 @@ export const listSourcesAs = async (
         : null,
   };
 };
+
+/**
+ * A page of the sources the member `personId` may read, of every
+ * producer's kind (never an instruction file), newest first by when their
+ * current version was added, after `after` when given (`openedSourcesAs`).
+ * Refused once they are no longer a member.
+ */
+export const listSourcesAs = async (
+  env: BrainEnv & ReaderEnv,
+  personId: string,
+  { after }: { after?: SourcesAfter } = {}
+): Promise<SourcePage> => {
+  const { sources, next } = await openedSourcesAs(
+    env,
+    personId,
+    listedKinds.map((kind) => `${kind}:`),
+    after
+  );
+  return {
+    sources: sources.map(({ opening: _opening, ...listed }) => listed),
+    next,
+  };
+};
+
+/**
+ * A page of what the syncs of connection `connectionId` kept that the
+ * member `personId` may read, newest first, after `after` when given, each
+ * with the opening of its text (`openedSourcesAs`). Only what the Brain's
+ * own rule lets them read: naming a connection grants nothing. Refused
+ * once they are no longer a member.
+ */
+export const listSyncedSourcesAs = async (
+  env: BrainEnv & ReaderEnv,
+  personId: string,
+  connectionId: string,
+  { after }: { after?: SourcesAfter } = {}
+): Promise<{ sources: OpenedSource[]; next: SourcesAfter | null }> =>
+  await openedSourcesAs(
+    env,
+    personId,
+    [`sync:${checked(connectionIdSchema, connectionId)}/`],
+    after
+  );
 
 /** A version of a source, as a listing names it. */
 export interface ListedVersion {

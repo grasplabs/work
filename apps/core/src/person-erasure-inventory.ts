@@ -535,6 +535,9 @@ export const erasureInventory: Readonly<Record<string, ErasureClass>> = {
   // What they chose for their Home: topics in their own words and the
   // connections it may read, theirs alone, erased with their workspace.
   "workspace.home_preferences": { erased: "workspace" },
+  // Their Home brief: what the model made of what synced for them, theirs
+  // alone, erased with their workspace.
+  "workspace.home_briefs": { erased: "workspace" },
   // The onboarding: their interview, by its own deletion.
   // The company's roster (D5): their entry stays, without their address.
   "onboarding.people": { erased: "interview" },
@@ -982,6 +985,10 @@ export const reviewedPersonColumns: Readonly<
   "onboarding.team_co_leads": ["person"],
   "workspace.chat_deletes": ["actor", "person"],
   "workspace.chats": ["person_id"],
+  // The claim of the run that made the kept brief: a random ID
+  // (home-rpc.ts), never a person. The brief itself is its person's alone,
+  // in their own object, and goes with it (`workspace` above).
+  "workspace.home_briefs": ["made_by"],
   "chat.held_app_calls": ["person_id"],
   // An App or a workflow, never a person.
   "chat.work": ["subject_id", "subject_kind"],

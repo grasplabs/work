@@ -2,6 +2,7 @@ import { z } from "zod";
 
 import { defineErrorFamily } from "./errors.ts";
 import { connectionIdSchema } from "./ids.ts";
+import type { ConnectionId } from "./ids.ts";
 import { oneLineText } from "./members.ts";
 
 // What a person chose for their Home: the topics to show them and to leave
@@ -34,6 +35,10 @@ export const homePreferencesErrors = defineErrorFamily({
   // next save replaces them.
   "home.preferences_unreadable":
     "Home couldn't read your saved choices. Choose again and save to replace them.",
+  "home.brief_running":
+    "Your brief is already being made. Wait a moment, then open Home again.",
+  "home.brief_failed":
+    "Home couldn't make your brief this time. Try again in a minute.",
 });
 
 /**
@@ -97,6 +102,89 @@ export interface HomePreferencesView {
   version: number;
 }
 
+// A person's Home brief: what the model made of what Grasp synced from the
+// connections they chose, for them alone, kept only in their own Workspace
+// object (core's home-brief.ts). Plain text: shown as text, never as
+// Markdown or HTML, and whatever it cites is one of the items core listed
+// for it, by core's own key.
+
+/** The bounds of a brief, as the model is held to them. */
+export const homeBriefLimits = {
+  /** Longest summary, in characters. */
+  maxSummaryLength: 1200,
+  /** Most points. */
+  maxPoints: 12,
+  /** Longest point, in characters. */
+  maxPointLength: 400,
+  /** Most items one point cites. */
+  maxCitations: 8,
+} as const;
+
+/** An item a point cites: one core listed for the brief. */
+const citedSchema = z.strictObject({
+  /** The Brain's key for it. */
+  key: z.string().min(1),
+  /** The connection its sync came from. */
+  connectionId: connectionIdSchema,
+});
+
+/** What a brief read from one connection the person chose. */
+const briefSourceSchema = z.strictObject({
+  connectionId: connectionIdSchema,
+  /** What it reaches, as people know it (Gmail, Outlook). */
+  name: z.string(),
+  /** How many of its items the brief was made from. */
+  items: z.int().min(0),
+  /** Whether Grasp holds anything synced from it that they may read. */
+  synced: z.boolean(),
+  /** Whether more came in the window than fit what the model takes. */
+  more: z.boolean(),
+});
+
+/** A person's Home brief. */
+export const homeBriefSchema = z.strictObject({
+  /** When it was made, ISO 8601. */
+  madeAt: z.iso.datetime(),
+  /** What it covers: items synced since then, ISO 8601. */
+  since: z.iso.datetime(),
+  summary: z.string().max(homeBriefLimits.maxSummaryLength),
+  points: z
+    .array(
+      z.strictObject({
+        text: z.string().min(1).max(homeBriefLimits.maxPointLength),
+        cites: z.array(citedSchema).max(homeBriefLimits.maxCitations),
+      })
+    )
+    .max(homeBriefLimits.maxPoints),
+  /** Each chosen connection it read, in the order they were chosen. */
+  sources: z.array(briefSourceSchema),
+  /** How many chosen connections they can't use now, so it didn't read. */
+  unreachable: z.int().min(0),
+});
+export type HomeBrief = z.output<typeof homeBriefSchema>;
+
+/** A person's brief as Home shows it. */
+export interface HomeBriefView {
+  /** The last brief made; null before the first. */
+  brief: HomeBrief | null;
+  /** Whether one is being made now. */
+  making: boolean;
+  /**
+   * Whether one can be made at all: false while the organization has no
+   * AI provider to make it with.
+   */
+  canMake: boolean;
+}
+
+/** A connection a person may choose for Home to read. */
+export interface ChoosableConnection {
+  id: ConnectionId;
+  /** What it reaches, as people know it (Gmail, Outlook). */
+  name: string;
+  /** The account at the provider, such as an email address. */
+  account: string | null;
+}
+
 /** The signed-in person's Home. */
 export interface HomeApi {
   /**
@@ -105,6 +193,8 @@ export interface HomeApi {
    * be read: never read as more than was chosen.
    */
   preferences: () => Promise<HomePreferencesView>;
+  /** The connections they may choose for Home to read now. */
+  choosable: () => Promise<ChoosableConnection[]>;
   /**
    * Replaces their choices, if `version` is still the one kept
    * (`home.preferences_changed` if not: another window saved since).
@@ -115,4 +205,13 @@ export interface HomeApi {
     preferences: z.input<typeof homePreferencesSchema>,
     version: number
   ) => Promise<HomePreferencesView>;
+  /** Their last brief, and whether one is being made or can be. */
+  brief: () => Promise<HomeBriefView>;
+  /**
+   * Makes a new brief from what Grasp synced from the connections they
+   * chose and can still use, and keeps it in place of the last. Refused
+   * while one is being made (`home.brief_running`); one that fails keeps
+   * the last (`home.brief_failed`, or the model's own refusal).
+   */
+  makeBrief: () => Promise<HomeBriefView>;
 }

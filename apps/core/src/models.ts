@@ -413,6 +413,13 @@ const sessionShape = {
        */
       z.strictObject({ platform: z.literal("dictation") }),
       /**
+       * A member's Home brief (home-brief.ts): what Grasp synced from the
+       * apps they chose, which they may read, asked by them and made for
+       * them alone, counted as theirs. Only core's own code makes such a
+       * call.
+       */
+      z.strictObject({ platform: z.literal("home_briefing") }),
+      /**
        * Core's own sample records for the picture on an App's card
        * (app-picture-samples.ts): from its published version's sealed
        * contracts and its name and description, never any data, asked by

@@ -37,7 +37,8 @@ export interface RulesInput {
           | "provider_test"
           | "agent_builder"
           | "opportunities"
-          | "dictation";
+          | "dictation"
+          | "home_briefing";
       }
     | { platform: "app_picture"; app: string };
 }

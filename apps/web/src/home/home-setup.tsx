@@ -13,7 +13,6 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@grasp-os/ui/components/dialog";
-import { Heading } from "@grasp-os/ui/components/heading";
 import {
   Item,
   ItemActions,
@@ -30,7 +29,7 @@ import { nothing } from "@grasp-os/ui/lib/utils";
 import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 import { Link } from "@tanstack/react-router";
-import { useEffect, useId, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
 
 import { appStateFor } from "../connections/app-of.tsx";
@@ -47,25 +46,23 @@ import type { Known } from "../connections/recommended.ts";
 import type { CoreConnection } from "../core-connection.ts";
 import { loadFromCore } from "../load-from-core.tsx";
 import { useCore } from "../use-core.ts";
+import {
+  HomePreferencesPart,
+  usePreferencesRead,
+} from "./home-preferences-part.tsx";
+import { NotLoaded, Part, Waiting } from "./home-setup-parts.tsx";
+import { setupStyles } from "./home-setup-styles.ts";
 import { HomeSourceMark } from "./home-source-badge.tsx";
 
-// Home's setup: one dialog of parts, each a title and one line over its
-// rows, in the order a person sets Home up. The work account, then the
-// other apps Grasp can use for them, as the Connectors page recommends
-// them; further parts follow the same shape. Each row is an app's mark,
-// its name and, at its end, Connect or the account it is connected as.
+// Home's setup: one dialog of parts, each a title over its rows, in the
+// order a person sets Home up. The work account, then the other apps Grasp
+// can use for them, as the Connectors page recommends them, then what their
+// brief reads and shows (home-preferences-part.tsx). Each row is an app's
+// mark, its name and, at its end, Connect or the account it is connected as.
 // Connect hands on to the app's own ConnectDialog (first-account.tsx).
 
 const styles = stylex.create({
-  part: { display: "grid", rowGap: space["3"] },
-  said: { display: "grid", rowGap: space["1"] },
   more: { justifySelf: "start" },
-  // A row stays on one line: the name gives way first, cut with an
-  // ellipsis; words that end the row take at most half of it, a button
-  // stays whole.
-  words: { flexBasis: 0 },
-  line: { display: "block" },
-  end: { flexShrink: 1, minWidth: 0, maxWidth: "50%" },
   moreRow: {
     display: "inline-flex",
     alignItems: "center",
@@ -239,39 +236,6 @@ const useStandOf = (identity: Identity) => {
   };
 };
 
-/** A part of the setup: its title, its one line, and its rows. */
-const Part = ({
-  title,
-  line,
-  busy = false,
-  children,
-}: {
-  title: string;
-  line: string;
-  /** While what its rows show is being read. */
-  busy?: boolean;
-  children: ReactNode;
-}) => {
-  const id = useId();
-  return (
-    <section
-      aria-busy={busy || undefined}
-      aria-labelledby={id}
-      {...stylex.props(styles.part)}
-    >
-      <div {...stylex.props(styles.said)}>
-        <Heading id={id} level={3} size="2xs">
-          {title}
-        </Heading>
-        <Text color="muted" size="sm" truncate>
-          {line}
-        </Text>
-      </div>
-      {children}
-    </section>
-  );
-};
-
 /** An app's row on one line: its mark, its name, and where it stands at its end. */
 const Row = ({
   integration,
@@ -329,13 +293,13 @@ const Row = ({
       <ItemMedia align="center">
         <HomeSourceMark source={{ id, name, logo }} />
       </ItemMedia>
-      <ItemContent style={styles.words}>
+      <ItemContent style={setupStyles.words}>
         <ItemTitle>
           <Text
             as="span"
             color="default"
             size="sm"
-            style={styles.line}
+            style={setupStyles.line}
             truncate
             weight="medium"
           >
@@ -343,57 +307,12 @@ const Row = ({
           </Text>
         </ItemTitle>
       </ItemContent>
-      <ItemActions style={wordsEnd ? styles.end : undefined}>{end}</ItemActions>
+      <ItemActions style={wordsEnd ? setupStyles.end : undefined}>
+        {end}
+      </ItemActions>
     </Item>
   );
 };
-
-/** Its apps didn't load: one quiet line, and asking again. */
-const NotLoaded = ({
-  title,
-  busy,
-  again,
-}: {
-  title: string;
-  /** Read again now: its button keeps focus, and waits. */
-  busy: boolean;
-  again: () => void;
-}) => {
-  const { t } = useLingui();
-  return (
-    <ItemGroup aria-label={title} separated>
-      <Item size="xs">
-        <ItemContent style={styles.words}>
-          <Text color="muted" size="sm" style={styles.line} truncate>
-            {t`This didn't load`}
-          </Text>
-        </ItemContent>
-        <ItemActions>
-          <Button
-            onClick={again}
-            size="xs"
-            status={busy ? "loading" : "idle"}
-            variant="ghost"
-          >
-            {t`Try again`}
-          </Button>
-        </ItemActions>
-      </Item>
-    </ItemGroup>
-  );
-};
-
-/** While the dialog's first read is on its way: one row's boxes, waiting. */
-const Waiting = ({ title }: { title: string }) => (
-  <ItemGroup aria-label={title} separated>
-    <Item loading size="xs">
-      <ItemMedia align="center" />
-      <ItemContent>
-        <ItemTitle />
-      </ItemContent>
-    </Item>
-  </ItemGroup>
-);
 
 export const HomeSetup = ({
   open,
@@ -417,6 +336,7 @@ export const HomeSetup = ({
 }) => {
   const { t } = useLingui();
   const { read, reading, readAgain } = useSetupRead(open, identity);
+  const preferences = usePreferencesRead(open);
   const standOf = useStandOf(identity);
   // Rows only from what is known of both the apps and the person's
   // connections: from the catalog alone every app would read unconnected.
@@ -458,28 +378,28 @@ export const HomeSetup = ({
           <DialogTitle>{t`Set up Home`}</DialogTitle>
         </DialogHeader>
         <DialogBody>
-          <Part title={account} line={t`Your own mail and calendar.`}>
-            <ItemGroup aria-label={account} separated>
-              {suites.map((suite) => {
-                const integration = latest(suite);
-                return (
-                  <Row
-                    key={suite.key}
-                    integration={integration}
-                    stand={standOf(integration)}
-                    onConnect={(again) => {
-                      onConnect(integration, again);
-                    }}
-                  />
-                );
-              })}
-            </ItemGroup>
-          </Part>
-          <Part
-            busy={reading}
-            line={t`Other apps Grasp can use for you.`}
-            title={apps}
-          >
+          {/* Offered only while no work account is connected: with none to
+              offer, the part is left out rather than shown empty. */}
+          {suites.length === 0 ? null : (
+            <Part title={account}>
+              <ItemGroup aria-label={account} separated>
+                {suites.map((suite) => {
+                  const integration = latest(suite);
+                  return (
+                    <Row
+                      key={suite.key}
+                      integration={integration}
+                      stand={standOf(integration)}
+                      onConnect={(again) => {
+                        onConnect(integration, again);
+                      }}
+                    />
+                  );
+                })}
+              </ItemGroup>
+            </Part>
+          )}
+          <Part busy={reading} title={apps}>
             {read === undefined ? <Waiting title={apps} /> : null}
             {known === undefined && read !== undefined ? (
               <NotLoaded again={readAgain} busy={reading} title={apps} />
@@ -507,6 +427,7 @@ export const HomeSetup = ({
               </Link>
             </TextLink>
           </Part>
+          <HomePreferencesPart {...preferences} />
         </DialogBody>
         <DialogFooter>
           <DialogClose variant="default">{t`Done`}</DialogClose>

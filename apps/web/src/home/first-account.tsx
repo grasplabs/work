@@ -17,14 +17,26 @@ import { HomeSetup } from "./home-setup.tsx";
 // each closes as a dialog does, and focus goes back to the button when
 // either closes; none while the setup hands on to the app's dialog.
 
-export const FirstAccount = ({
+/**
+ * The button that opens Home's setup, and the setup with the app's own
+ * ConnectDialog it hands on to: at the first run, and beside the brief,
+ * which reads what was chosen again once either closes (`onClosed`).
+ */
+export const SetUpHome = ({
   identity,
   suites,
+  label,
+  size = "lg",
+  variant = "default",
+  onClosed,
 }: {
   identity: Identity;
   suites: readonly Integration[];
+  label: string;
+  size?: "lg" | "sm";
+  variant?: "default" | "ghost";
+  onClosed?: () => void;
 }) => {
-  const { t } = useLingui();
   const button = useRef<HTMLButtonElement>(null);
   const back = () => button.current;
   const [setting, setSetting] = useState(false);
@@ -38,36 +50,17 @@ export const FirstAccount = ({
   const [connecting, setConnecting] = useState(false);
   return (
     <>
-      <FirstRun
-        title={t`Your day, sorted`}
-        description={t`Everything that needs you, in one place.`}
-        hero={<FirstHomeScene />}
-        primary={
-          <Button
-            ref={button}
-            size="lg"
-            onClick={() => {
-              setHandedOn(false);
-              setSetting(true);
-            }}
-          >
-            {t`Set up Home`}
-          </Button>
-        }
+      <Button
+        ref={button}
+        size={size}
+        variant={variant}
+        onClick={() => {
+          setHandedOn(false);
+          setSetting(true);
+        }}
       >
-        <FirstRunExample mark={<WorkMark kind="mail" />}>
-          {t`Drafted replies, ready to send`}
-        </FirstRunExample>
-        <FirstRunExample mark={<WorkMark kind="calendar" />}>
-          {t`Meeting invites, ready to send`}
-        </FirstRunExample>
-        <FirstRunExample mark={<WorkMark kind="files" />}>
-          {t`File changes, held for your OK`}
-        </FirstRunExample>
-        <FirstRunExample mark={<WorkMark kind="bell" />}>
-          {t`Put off now, back on time`}
-        </FirstRunExample>
-      </FirstRun>
+        {label}
+      </Button>
       <HomeSetup
         open={setting}
         identity={identity}
@@ -82,6 +75,7 @@ export const FirstAccount = ({
         }}
         onClose={() => {
           setSetting(false);
+          onClosed?.();
         }}
       />
       {chosen === null ? null : (
@@ -91,9 +85,47 @@ export const FirstAccount = ({
           integration={chosen.integration}
           {...(chosen.again === undefined ? {} : { again: chosen.again })}
           finalFocus={back}
-          onOpenChange={setConnecting}
+          onOpenChange={(next) => {
+            setConnecting(next);
+            if (!next) {
+              onClosed?.();
+            }
+          }}
         />
       )}
     </>
+  );
+};
+
+export const FirstAccount = ({
+  identity,
+  suites,
+}: {
+  identity: Identity;
+  suites: readonly Integration[];
+}) => {
+  const { t } = useLingui();
+  return (
+    <FirstRun
+      title={t`Your day, sorted`}
+      description={t`Everything that needs you, in one place.`}
+      hero={<FirstHomeScene />}
+      primary={
+        <SetUpHome identity={identity} label={t`Set up Home`} suites={suites} />
+      }
+    >
+      <FirstRunExample mark={<WorkMark kind="mail" />}>
+        {t`Drafted replies, ready to send`}
+      </FirstRunExample>
+      <FirstRunExample mark={<WorkMark kind="calendar" />}>
+        {t`Meeting invites, ready to send`}
+      </FirstRunExample>
+      <FirstRunExample mark={<WorkMark kind="files" />}>
+        {t`File changes, held for your OK`}
+      </FirstRunExample>
+      <FirstRunExample mark={<WorkMark kind="bell" />}>
+        {t`Put off now, back on time`}
+      </FirstRunExample>
+    </FirstRun>
   );
 };

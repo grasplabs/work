@@ -215,7 +215,7 @@ describe("a person's Home choices", slow, () => {
     });
   });
 
-  it("take only a connection they may read with no grant, and say the same of every other", async () => {
+  it("list and take only a connection they may read with no grant, and say the same of every other", async () => {
     const admin = await signedInApi(idp, "admin");
     const me = await signedInApi(idp, "user");
     const other = await signedInApi(idp, "user");
@@ -231,20 +231,33 @@ describe("a person's Home choices", slow, () => {
       await outcome(
         me.api.home.setPreferences({ ...none, enabledConnectionIds: [id] }, 0)
       );
-    const refused = {
-      theirs: await refusedFor(await ownConnection(other.userId)),
-      audienceNobody: await refusedFor(await sharedConnection("nobody")),
-      otherTeam: await refusedFor(
-        await sharedConnection({ teamId: theirTeam })
-      ),
-      hidden: await refusedFor(hidden),
-      needsReauth: await refusedFor(waiting),
-      erasing: await refusedFor(await erasingConnection()),
-      none: await refusedFor("connection-there-is-none"),
+    const made = {
+      theirs: await ownConnection(other.userId),
+      audienceNobody: await sharedConnection("nobody"),
+      otherTeam: await sharedConnection({ teamId: theirTeam }),
+      hidden,
+      needsReauth: waiting,
+      erasing: await erasingConnection(),
+      none: "connection-there-is-none",
     };
+    const refused = Object.fromEntries(
+      await Promise.all(
+        Object.entries(made).map(
+          async ([what, id]): Promise<[string, string]> => [
+            what,
+            await refusedFor(id),
+          ]
+        )
+      )
+    );
+    // Earlier tests' connections shared with everyone are theirs to list
+    // too: only this test's own are compared.
+    const ours = new Set([...Object.values(made), ofMyTeam]);
+    const choosable = await me.api.home.choosable();
 
     expect({
       refused,
+      listed: choosable.map(({ id }) => id).filter((id) => ours.has(id)),
       kept: await me.api.home.preferences(),
       ofMyTeam: await me.api.home.setPreferences(
         { ...none, enabledConnectionIds: [ofMyTeam] },
@@ -260,6 +273,7 @@ describe("a person's Home choices", slow, () => {
         erasing: "home.connection_not_accessible",
         none: "home.connection_not_accessible",
       },
+      listed: [ofMyTeam],
       kept: { preferences: none, version: 0 },
       ofMyTeam: {
         preferences: { ...none, enabledConnectionIds: [ofMyTeam] },
@@ -292,7 +306,7 @@ describe("a person's Home choices", slow, () => {
         })
       ),
       forgedForget: await outcome(
-        objectOf(me).forgetHomePreferences(other.userId)
+        objectOf(me).forgetHome(other.userId, ["preferences", "brief"])
       ),
       // An ID no workspace could have.
       illFormed: await outcome(objectOf(me).homePreferences("x".repeat(300))),

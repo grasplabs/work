@@ -19,6 +19,7 @@ import type { ConnectionPerson } from "@grasp-os/shared/connect";
 import { toHex } from "@grasp-os/shared/encoding";
 import { authErrors, internalErrors } from "@grasp-os/shared/errors";
 import {
+  homeBriefSchema,
   homePreferencesErrors,
   homePreferencesSchema,
   homePreferencesVersionSchema,
@@ -26,6 +27,7 @@ import {
   noHomePreferences,
 } from "@grasp-os/shared/home-preferences";
 import type {
+  HomeBrief,
   HomePreferences,
   HomePreferencesView,
 } from "@grasp-os/shared/home-preferences";
@@ -49,6 +51,7 @@ import {
   lte,
   isNotNull,
   isNull,
+  or,
   sql,
 } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/durable-sqlite";
@@ -81,6 +84,7 @@ import {
   chatRequestKeys,
   chats,
   deletedChats,
+  homeBriefs,
   homePreferences,
   keptEventPayloads,
   memoryUses,
@@ -200,6 +204,17 @@ const searchCatchUpRetryMs = { first: 5000, most: 15 * 60 * 1000 };
 
 /** Most chats one search finds: the most recently active first. */
 export const searchHitsMax = 50;
+
+/**
+ * How long a run's claim to make a person's Home brief holds: longer than
+ * a run may take (home-brief.ts), so only a run that stopped without
+ * letting go (its Worker went) leaves one that lapses, and the person can
+ * press again then.
+ */
+export const homeBriefClaimMs = 10 * 60 * 1000;
+
+/** A part of a person's Home that `forgetHome` deletes. */
+export type HomePart = "preferences" | "brief";
 
 /**
  * How long a search waits on each chat found by what was said for where
@@ -2297,16 +2312,153 @@ export class Workspace extends CoreObject {
   }
 
   /**
-   * Deletes `personId`'s Home choices: once core finds their erasure was
-   * recorded as it saved them (home-rpc.ts), so a save that landed after
-   * this object was emptied leaves nothing of them. Only in their own
-   * object; refused nowhere else, even while it is being erased.
+   * The brief kept for `personId` (`home_briefs`), none before the first
+   * or when what is kept can't be read, and whether a run's claim to make
+   * the next one still holds (`homeBriefClaimMs`).
    */
-  forgetHomePreferences(personId: string): void {
+  homeBrief(personId: string): { brief: HomeBrief | null; making: boolean } {
+    this.#ownPersonal(personId);
+    const row = this.#db
+      .select()
+      .from(homeBriefs)
+      .where(eq(homeBriefs.id, 1))
+      .get();
+    if (row === undefined) {
+      return { brief: null, making: false };
+    }
+    const making =
+      row.claimedAt !== null &&
+      row.claimedAt.getTime() > Date.now() - homeBriefClaimMs;
+    if (row.brief === null) {
+      return { brief: null, making };
+    }
+    try {
+      const parsed = homeBriefSchema.safeParse(JSON.parse(row.brief));
+      if (parsed.success) {
+        return { brief: parsed.data, making };
+      }
+    } catch {
+      // Read as none below.
+    }
+    // A brief is made again at a press: one that can't be read is none.
+    log.warn("home.brief_unread", { workspace: this.ctx.id.name });
+    return { brief: null, making };
+  }
+
+  /**
+   * Takes the claim to make `personId`'s next brief as `claim`, if no
+   * other run holds one that still holds: found and taken in the one
+   * statement, so of two presses at once only one runs. A claim older
+   * than `homeBriefClaimMs` is a run that stopped without letting go (its
+   * Worker went), and is taken over. Whether they are still a member is
+   * the caller's to check (home-rpc.ts).
+   */
+  claimHomeBrief(personId: string, claim: string): boolean {
+    this.#ownPersonal(personId);
+    const now = Date.now();
+    const taken = this.#db
+      .insert(homeBriefs)
+      .values({ id: 1, claim, claimedAt: new Date(now) })
+      .onConflictDoUpdate({
+        target: homeBriefs.id,
+        set: { claim, claimedAt: new Date(now) },
+        setWhere: or(
+          isNull(homeBriefs.claim),
+          lte(homeBriefs.claimedAt, new Date(now - homeBriefClaimMs))
+        ),
+      })
+      .returning({ id: homeBriefs.id })
+      .all();
+    return taken.length > 0;
+  }
+
+  /**
+   * Keeps `brief` as `personId`'s brief in place of the last, and lets go
+   * of the claim, if `claim` is still the claim held: a run whose claim
+   * lapsed and was taken over keeps nothing. Whether it did.
+   */
+  publishHomeBrief(personId: string, claim: string, brief: unknown): boolean {
+    this.#ownPersonal(personId);
+    const parsed = homeBriefSchema.parse(brief);
+    const kept = this.#db
+      .update(homeBriefs)
+      .set({
+        brief: JSON.stringify(parsed),
+        madeBy: claim,
+        claim: null,
+        claimedAt: null,
+      })
+      .where(and(eq(homeBriefs.id, 1), eq(homeBriefs.claim, claim)))
+      .returning({ id: homeBriefs.id })
+      .all();
+    return kept.length > 0;
+  }
+
+  /**
+   * Lets go of `claim`, if it is still the claim held, and keeps the last
+   * brief as it was: a run that failed. With no brief kept, the row the
+   * claim made goes too.
+   */
+  releaseHomeBrief(personId: string, claim: string): void {
+    this.#ownPersonal(personId);
+    this.ctx.storage.transactionSync(() => {
+      this.#db
+        .delete(homeBriefs)
+        .where(and(eq(homeBriefs.claim, claim), isNull(homeBriefs.brief)))
+        .run();
+      this.#db
+        .update(homeBriefs)
+        .set({ claim: null, claimedAt: null })
+        .where(eq(homeBriefs.claim, claim))
+        .run();
+    });
+  }
+
+  /**
+   * Deletes the brief the run that held `claim` made, if it is still the
+   * brief kept, and nothing else: not a brief another run made since, nor
+   * a claim one holds. Once core can't read whether `personId`'s erasure
+   * was recorded as that run kept it (home-rpc.ts), so they make it again.
+   * Only in their own object; refused nowhere else, even while it is being
+   * erased.
+   */
+  forgetHomeBrief(personId: string, claim: string): void {
     if (this.ctx.id.name !== `${personalWorkspacePrefix}${personId}`) {
       throw authErrors.create("auth.unauthenticated");
     }
-    this.#db.delete(homePreferences).run();
+    this.ctx.storage.transactionSync(() => {
+      this.#db
+        .update(homeBriefs)
+        .set({ brief: null, madeBy: null })
+        .where(eq(homeBriefs.madeBy, claim))
+        .run();
+      this.#db
+        .delete(homeBriefs)
+        .where(and(isNull(homeBriefs.brief), isNull(homeBriefs.claim)))
+        .run();
+    });
+  }
+
+  /**
+   * Deletes what `parts` name of `personId`'s Home: their choices, their
+   * brief or both. Once core finds their erasure was recorded as it wrote
+   * them (home-rpc.ts), so a write that landed after this object was
+   * emptied leaves nothing of them. Only in their own object; refused
+   * nowhere else, even while it is being erased.
+   */
+  forgetHome(personId: string, parts: readonly HomePart[]): void {
+    if (this.ctx.id.name !== `${personalWorkspacePrefix}${personId}`) {
+      throw authErrors.create("auth.unauthenticated");
+    }
+    const forget = new Set(parts);
+    this.ctx.storage.transactionSync(() => {
+      if (forget.has("preferences")) {
+        this.#db.delete(homePreferences).run();
+      }
+      if (forget.has("brief")) {
+        this.#db.delete(homeBriefs).run();
+      }
+    });
   }
 
   /**

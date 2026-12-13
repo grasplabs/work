@@ -17,6 +17,7 @@ import { useCore } from "../use-core.ts";
 import { useMinute } from "../use-minute.ts";
 import { useTabShown } from "../use-tab-shown.ts";
 import { FirstAccount } from "./first-account.tsx";
+import { HomeBriefSection } from "./home-brief.tsx";
 import { HomeCard } from "./home-card.tsx";
 import { useDeparted } from "./home-departed.ts";
 import { HomeEmpty, HomeGreeting } from "./home-greeting.tsx";
@@ -153,6 +154,7 @@ export const HomePage = ({
                 open={countOpenHomeItems(read.feed, read.conflicts)}
                 complete={notLoaded.length === 0}
               />
+              <HomeBriefSection identity={identity} suites={suites} />
               {rows.length === 0 ? null : (
                 <HomeList
                   all={all}
