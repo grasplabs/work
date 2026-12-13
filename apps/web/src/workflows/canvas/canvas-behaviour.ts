@@ -41,6 +41,50 @@ export const typedIn = (target: EventTarget | null): boolean =>
       "input, textarea, select, [contenteditable='true'], [role='textbox'], [role='combobox']"
     ) !== null);
 
+/**
+ * A floating surface drawn inside the canvas frame (a step's menu, the
+ * action picker's popover, a dialog, a listbox): pointer gestures and
+ * wheel scrolls inside it belong to that surface, never the canvas.
+ */
+const POPUP_SURFACE =
+  "[popover], dialog, [role='dialog'], [role='alertdialog'], [role='menu'], [role='menubar'], [role='listbox']";
+
+/**
+ * Anything inside the canvas that acts on a press or holds a floating
+ * surface: native controls, editable regions, focusable elements
+ * (`[tabindex]`), popups, interactive ARIA widgets (including ones driven
+ * by `aria-activedescendant`, which carry no `tabindex`), and step cards.
+ */
+const INTERACTIVE = [
+  "a, button, input, select, textarea, summary, label, [contenteditable=''], [contenteditable='true'], [contenteditable='plaintext-only']",
+  "[tabindex]",
+  POPUP_SURFACE,
+  "[role='button'], [role='link'], [role='menuitem'], [role='menuitemcheckbox'], [role='menuitemradio'], [role='option'], [role='tab'], [role='switch'], [role='checkbox'], [role='radio'], [role='slider'], [role='combobox'], [role='textbox'], [role='searchbox'], [role='spinbutton'], [role='treeitem']",
+  "[data-slot='workflow-canvas-step']",
+].join(", ");
+
+/**
+ * Whether `target` sits strictly inside `surface` on an element matching
+ * `selector`: never matches `surface` itself (which takes `tabIndex={0}`
+ * when the canvas holds no steps) or an ancestor outside the canvas.
+ */
+const withinCanvas = (
+  target: EventTarget | null,
+  surface: Element | null | undefined,
+  selector: string
+): boolean => {
+  if (
+    !(target instanceof Element) ||
+    surface === null ||
+    surface === undefined ||
+    target === surface
+  ) {
+    return false;
+  }
+  const match = target.closest(selector);
+  return match !== null && match !== surface && surface.contains(match);
+};
+
 /** What the canvas takes. */
 export interface CanvasBehaviourOptions {
   /** Each step's card on the canvas, by its ID, in canvas units. */
@@ -257,18 +301,18 @@ export const canvasBehaviour = definePrimitive({
     // keys from the step that has focus.
     root: slot({
       on: {
-        wheel: (event, { api }) => {
+        wheel: (event, { el, api }) => {
+          if (withinCanvas(event.target, el, POPUP_SURFACE)) {
+            return;
+          }
           api.viewport.wheel(event);
         },
-        pointerdown: (event, { api }) => {
-          // A press on a step, or on anything else that acts, is its own:
-          // only empty ground pans, as the viewport asks.
-          const { target } = event;
+        pointerdown: (event, { el, api }) => {
+          // A press on a step, a popup, or anything else that acts inside
+          // the frame is its own: only empty ground pans, as the viewport asks.
           if (
-            target instanceof Element &&
-            target.closest(
-              "button, a, input, [data-slot='workflow-canvas-step']"
-            ) !== null
+            event.defaultPrevented ||
+            withinCanvas(event.target, el, INTERACTIVE)
           ) {
             return;
           }
