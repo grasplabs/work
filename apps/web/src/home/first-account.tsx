@@ -40,7 +40,7 @@ export const FirstAccount = ({
       <FirstRun
         title={t`Bring your day together`}
         description={t`Connect your work account so Grasp can help with your mail, calendar and files when you ask.`}
-        items={["bell", "mail", "calendar", "folder", "person"]}
+        items={["bell", "mail", "calendar", "report", "person"]}
         primary={
           suites.length === 1 && only !== undefined ? (
             <Button
