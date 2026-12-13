@@ -63,6 +63,13 @@ const room = stylex.create({
   hero: { width: "min(calc(360px * 1.55), 92vw, calc(42vh * 1.55))" },
 });
 
+/** The colour of an Orb whose palette wasn't kept: the kit's resting grey. */
+const colourless = "#A2A2A2";
+
+/** The colour an Orb with `palette` is drawn in. */
+const colourOf = (palette: AgentPalette | undefined) =>
+  palette === undefined ? colourless : orbColours[palette];
+
 /** The cleanup of an effect that started nothing. */
 const keep = () => {
   // Nothing was mounted.
@@ -70,8 +77,11 @@ const keep = () => {
 
 /** Every prop an AgentOrb takes. */
 export interface AgentOrbProps {
-  /** The agent's palette (`paletteOf(agent)`): the Orb is drawn in its colour. */
-  palette: AgentPalette;
+  /**
+   * The agent's palette (`paletteOf(agent)`): the Orb is drawn in its colour. Undefined for one
+   * whose colours weren't kept: drawn in the grey an Orb sleeps in, until they are picked again.
+   */
+  palette: AgentPalette | undefined;
   /**
    * What it is doing: `idle`, `listen`, `think`, `speak`, `complete` (a smile and a nod, held) or
    * `sleep` (a paused agent: neutral grey). From what the page knows, never a timer. Say it in
@@ -93,8 +103,8 @@ export interface AgentOrbProps {
    */
   room?: boolean;
   /**
-   * Alive: it breathes, blinks and looks about, and moves into each new state. Otherwise a still
-   * of its state, which settles first when it stops being alive.
+   * Alive: it breathes, blinks and looks about. Otherwise a still of its state; a change (a new
+   * state, colour, turn or nod, or its stopping being alive) moves it for 300 ms, then it stands.
    * @default false
    */
   live?: boolean;
@@ -103,6 +113,11 @@ export interface AgentOrbProps {
    * @default false
    */
   follow?: boolean;
+  /**
+   * A point it looks at, in viewport px (as a pointer event's `clientX` and `clientY`), alive or
+   * still: a still turns its eyes within 300 ms and stands again, looking there. Left out, ahead.
+   */
+  lookAt?: { x: number; y: number };
   /** While it speaks, how loud the voice is now, 0 to 1: asked every frame. Left out, the kit's own speech. */
   levelOf?: () => number;
   /** Turns round once each time this changes (not as it mounts). */
@@ -124,6 +139,7 @@ export const AgentOrb = ({
   room: roomy = false,
   live = false,
   follow = false,
+  lookAt,
   levelOf,
   turnOn,
   nodOn,
@@ -133,7 +149,7 @@ export const AgentOrb = ({
   const canvas = useRef<HTMLCanvasElement>(null);
   const [orb, setOrb] = useState<OrbHandle | null>(null);
   // What it mounts with; the colour follows later, the frame never does.
-  const firstSeen = useRef({ palette, roomy });
+  const firstSeen = useRef({ palette, roomy, state });
   useEffect(() => {
     const element = canvas.current;
     const first = firstSeen.current;
@@ -141,8 +157,9 @@ export const AgentOrb = ({
       return keep;
     }
     const made = mountOrb(element, {
-      colour: orbColours[first.palette],
+      colour: colourOf(first.palette),
       framing: first.roomy ? "room" : "solo",
+      state: first.state,
     });
     if (made === undefined) {
       return keep;
@@ -153,7 +170,7 @@ export const AgentOrb = ({
     };
   }, []);
   useEffect(() => {
-    orb?.colour(orbColours[palette]);
+    orb?.colour(colourOf(palette));
   }, [orb, palette]);
   useEffect(() => {
     orb?.state(state);
@@ -167,6 +184,13 @@ export const AgentOrb = ({
   useEffect(() => {
     orb?.follow(follow);
   }, [orb, follow]);
+  const lookX = lookAt?.x;
+  const lookY = lookAt?.y;
+  useEffect(() => {
+    orb?.lookAt(
+      lookX === undefined || lookY === undefined ? null : { x: lookX, y: lookY }
+    );
+  }, [orb, lookX, lookY]);
   useEffect(() => {
     orb?.levelFrom(levelOf);
   }, [orb, levelOf]);
@@ -188,8 +212,8 @@ export const AgentOrb = ({
   return (
     <span
       data-slot="agent-orb"
-      data-palette={palette}
-      data-colour={orbColours[palette]}
+      data-palette={palette ?? "none"}
+      data-colour={colourOf(palette)}
       data-state={state}
       data-agents={agents}
       data-live={live ? "" : undefined}

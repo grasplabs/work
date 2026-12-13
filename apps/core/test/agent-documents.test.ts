@@ -27,7 +27,7 @@ const utf8 = (text: string): Uint8Array => new TextEncoder().encode(text);
 const agentFor = async (admin: Person, name: string) => {
   const agent = await admin.api.connections.makeAgent({
     name,
-    face: "stephen",
+    face: "orb-evergreen",
     job: "",
     modelRole: null,
   });

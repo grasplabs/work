@@ -10,7 +10,6 @@ import {
   CubeIcon,
   HouseIcon,
   MessageSquareIcon,
-  OrbIcon,
   PlusIcon,
   RepeatIcon,
   SettingsIcon,
@@ -21,6 +20,7 @@ import { Link, useLocation, useRouter } from "@tanstack/react-router";
 import { useEffect } from "react";
 
 import { useAgentSection } from "../agents/agent-section.tsx";
+import { orbIcon } from "../agents/orb/orb-icon.ts";
 import { useAppSection } from "../apps/app-section.tsx";
 import { useBrainSection } from "../brain/brain-section.tsx";
 import { useChatsSearch } from "../chat/chat-switcher.tsx";
@@ -114,7 +114,7 @@ const useGroups = ({
       {
         id: "agents",
         label: t`Agents`,
-        icon: OrbIcon,
+        icon: orbIcon,
         render: <Link to="/agents" />,
         current: at("/agents"),
       },

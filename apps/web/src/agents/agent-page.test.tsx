@@ -69,7 +69,7 @@ const teams = [sales, { teamId: "team-support", name: "Support" }];
 const stephen: Agent = {
   id: "organization",
   name: "Stephen",
-  face: "stephen",
+  face: "orb-evergreen",
   job: "Answers from what the company told Grasp.",
   modelRole: null,
   model: null,
@@ -907,7 +907,7 @@ const pick = async (...files: File[]) => {
 const claire = {
   name: "Claire",
   job: "Chases unpaid invoices.",
-  face: "stephen",
+  face: "orb-evergreen",
   model: null,
   modelRole: null,
 };
@@ -1146,6 +1146,32 @@ describe("an agent's page", () => {
           },
         ],
       ],
+    });
+  });
+
+  it("asks again for the colours of an agent kept from before the Orb, and saves only once they are picked", async () => {
+    const fake = fakeConnections();
+    // A look from before the Orb, which named no colour.
+    await fake.connections.makeAgent({ ...claire, face: "pen" });
+    fake.asked.length = 0;
+    await shown(fake, { agent: "Claire" });
+    await press(await fromMenu("Edit"));
+    const before = {
+      orb: document.querySelector<HTMLElement>(
+        "[role='dialog'] [data-slot='agent-orb']"
+      )?.dataset.palette,
+      said: document
+        .querySelector("[role='dialog']")
+        ?.textContent?.includes(
+          "Its colours weren't kept. Pick them again to save."
+        ),
+      save: dialogButton("Save").disabled,
+    };
+    await choose("Colours", "Ocean");
+    await press(dialogButton("Save"));
+    expect({ before, asked: fake.asked }).toStrictEqual({
+      before: { orb: "none", said: true, save: true },
+      asked: [["change", "agent-1", { ...claire, face: faceOf("ocean") }]],
     });
   });
 

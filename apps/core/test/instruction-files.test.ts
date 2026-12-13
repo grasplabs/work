@@ -325,7 +325,7 @@ describe("instruction files", setUpTime, () => {
     const admin = await signedInApi(idp, "admin");
     const mine = await owner.api.connections.makeOwnAgent({
       name: `Scribe ${unique()}`,
-      face: "pen",
+      face: "orb-evergreen",
       job: "",
       modelRole: null,
     });

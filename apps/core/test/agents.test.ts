@@ -18,7 +18,7 @@ const keepAgent = async (
   await env.DB.prepare(
     `INSERT INTO agents
        (id, name, face, job, model_role, state, made_by, made_at, changed_by, changed_at)
-     VALUES (?, ?, 'claire', 'Chases unpaid invoices.', 'careful', ?, 'admin-1', ?, 'admin-2', ?)`
+     VALUES (?, ?, 'orb-evergreen', 'Chases unpaid invoices.', 'careful', ?, 'admin-1', ?, 'admin-2', ?)`
   )
     .bind(id, name, state, Date.UTC(2026, 10, 1), Date.UTC(2026, 10, 2))
     .run();
@@ -49,7 +49,7 @@ describe("the company's agents", () => {
     await expect(readAgent(env, chatAgentId)).resolves.toStrictEqual({
       id: chatAgentId,
       name: "Ada",
-      face: "claire",
+      face: "orb-evergreen",
       job: "Chases unpaid invoices.",
       modelRole: "careful",
       model: null,

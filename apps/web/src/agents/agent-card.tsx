@@ -299,8 +299,8 @@ export interface AgentCardProps {
   name: string;
   /** What it is for, in up to two lines under the name. */
   job?: string;
-  /** Its palette (`paletteOf(agent)`): its Orb's colour. */
-  palette: AgentPalette;
+  /** Its palette (`paletteOf(agent)`): its Orb's colour; undefined while its colours are to be picked again. */
+  palette: AgentPalette | undefined;
   /** Whom it answers, on the quiet line: "Just for me", "Everyone", or a team's name. Left out, nothing. */
   audience?: string;
   /** When it works on its own, beside whom it answers ("Only when asked", its next run). Left out, nothing. */

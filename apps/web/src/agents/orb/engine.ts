@@ -5,11 +5,17 @@
 // own: its drag to turn, its tap to split, its keys and its timed demo. An
 // Orb here is decoration in a page whose controls are the page's.
 //
-// One change, for AGENTS.md (Design, Motion): with reduced motion the kit
-// still eased from one pose to the next; here the pose takes its target at
-// once, so nothing glides. The rest of reduced motion is the kit's: its
-// clock stands still, no blink, no gaze, no turn, no hop, and sub-agents
-// are out or in at once.
+// Two changes, for AGENTS.md (Design, Motion). Every answer to what a
+// person did is over within `answer` seconds (Damsko's 300 ms, which the
+// stage reads from its token): the kit's turn (1.62 s), its nod (0.59 s),
+// its smile and nod on completing (1.55 s), falling asleep and waking
+// (1.21 s), sub-agents moving out or in (1.49 s) and the slowest easing
+// into a state (about 0.43 s) run their own curves in that time. Its life
+// between answers (breathing, blinking, looking about) is the kit's. And
+// with reduced motion the kit still eased from one pose to the next; here
+// the pose takes its target at once, so nothing glides. The rest of
+// reduced motion is the kit's: its clock stands still, no blink, no gaze,
+// no turn, no hop, and sub-agents are out or in at once.
 //
 // The kit's preset is fixed: its quiet, orb and follow switches are on, so
 // only their branches are kept.
@@ -541,11 +547,18 @@ export interface OrbMotion {
   level: (value: number | null) => void;
   /** Where the pointer is, -1 to 1 from the Orb's middle each way, for its gaze. */
   look: (x: number, y: number) => void;
+  /** A point it looks at until told otherwise, -1 to 1 each way like `look`; null looks ahead again. Kept in a still. */
+  gaze: (point: { x: number; y: number } | null) => void;
   /** Whether it may look at the pointer. */
   follow: boolean;
   /** One step of `dt` seconds; `calm` for reduced motion. The frame and the time to draw it at. */
   step: (dt: number, calm: boolean) => { rig: Rig; frame: Frame; t: number };
 }
+
+/** The kit's own length of each answer, in its seconds: each runs in `answer` here. */
+const kitTurn = 1.62;
+const kitDone = 1.55;
+const kitRest = 1.21;
 
 /** What eases toward its target each frame. */
 const eased = [
@@ -566,17 +579,22 @@ interface Machine {
   faceX: number;
   faceY: number;
   lastLook: number;
+  /** The point it was told to look at, kept until told otherwise. */
+  held: { x: number; y: number } | null;
   celebrate: number;
   blinkAt: number;
   agents: number;
   activeCount: number;
-  splitRate: number;
   openingThink: number;
   separation: number;
   spawning: boolean;
   attentionAge: number;
   turnAge: number;
   restAge: number;
+  /** How far into falling asleep or waking, in the kit's seconds. */
+  restShift: number;
+  /** Seconds every answer to a person takes. */
+  answer: number;
   restStart: number;
   lidStart: number;
   eyelid: number;
@@ -597,17 +615,10 @@ const stepSplit = (m: Machine, delta: number) => {
     m.activeCount = m.agents;
   }
   const outward = m.spawning && m.activeCount === m.agents;
-  if (m.calm) {
-    m.separation = outward ? 1 : 0;
-  } else {
-    // Decelerate first when reversing a split already in progress.
-    const desired = outward ? 1 / 1.49 : -1 / 1.22;
-    m.splitRate = mix(m.splitRate, desired, 1 - exp(-delta * 22));
-    m.separation = clamp(old + delta * m.splitRate);
-  }
-  if (m.separation === 0 || m.separation === 1) {
-    m.splitRate = 0;
-  }
+  // All the way out or in within an answer.
+  m.separation = m.calm
+    ? Number(outward)
+    : clamp(old + (delta / m.answer) * (outward ? 1 : -1));
 };
 
 /** Whether the gaze follows the pointer now. */
@@ -621,11 +632,9 @@ const rateOf = (m: Machine, key: (typeof eased)[number], target: number) => {
   if (key === "beat") {
     return target > m.state.beat ? 18 : 10;
   }
-  if (key === "think") {
-    return 8;
-  }
-  if (key === "complete") {
-    return m.mode === "complete" ? 19 : 7;
+  // At least 10 a second: within 5% of its target in 0.3 s.
+  if (key === "complete" && m.mode === "complete") {
+    return 19;
   }
   return 10;
 };
@@ -633,9 +642,15 @@ const rateOf = (m: Machine, key: (typeof eased)[number], target: number) => {
 /** The pose's values toward the state's targets. */
 const stepPose = (m: Machine, dt: number, t: number) => {
   const active = looking(m) && !m.calm;
+  // A point it was told to look at holds, in a still too; the pointer's
+  // passing gaze is life, and a still has none.
+  const held =
+    m.mode === "idle" || m.mode === "listen" || m.mode === "speak"
+      ? m.held
+      : null;
   const targets = {
-    lookX: active ? m.faceX : 0,
-    lookY: active ? m.faceY : 0,
+    lookX: held?.x ?? (active ? m.faceX : 0),
+    lookY: held?.y ?? (active ? m.faceY : 0),
     beat: m.level ?? dialogue(t),
     listen: Number(m.mode === "listen"),
     think: Number(m.mode === "think"),
@@ -650,7 +665,9 @@ const stepPose = (m: Machine, dt: number, t: number) => {
       : mix(m.state[key], target, 1 - exp(-dt * rateOf(m, key, target)));
   }
   if (m.mode === "think") {
-    m.state.think = m.calm ? 1 : mix(m.openingThink, 1, ease(0, 0.38, m.phase));
+    m.state.think = m.calm
+      ? 1
+      : mix(m.openingThink, 1, ease(0, m.answer, m.phase));
   }
   if (m.mode === "complete") {
     m.state.think = m.calm
@@ -662,8 +679,11 @@ const stepPose = (m: Machine, dt: number, t: number) => {
 /** Falling asleep or waking. */
 const stepRest = (m: Machine, delta: number) => {
   m.restAge += delta;
+  m.restShift = m.calm
+    ? Math.max(m.restShift, 1.5)
+    : m.restShift + delta * (kitRest / m.answer);
   const rest = restPose(
-    m.calm ? 1.5 : m.restAge,
+    m.restShift,
     m.mode === "sleep",
     m.restStart,
     m.lidStart
@@ -687,7 +707,7 @@ const blinkNow = (m: Machine) => {
 /** The frame the pose is drawn from. */
 const frameOf = (m: Machine, t: number): Frame => {
   const { calm } = m;
-  const f = clamp((m.clock - m.celebrate) / 0.59);
+  const f = clamp((m.clock - m.celebrate) / m.answer);
   const frame: Frame = {
     ...m.state,
     lid: m.eyelid,
@@ -709,7 +729,7 @@ const frameOf = (m: Machine, t: number): Frame => {
     frame.doneAge = m.mode === "think" ? 0 : 2;
     return frame;
   }
-  if (m.turnAge < 1.62) {
+  if (m.turnAge < kitTurn) {
     frame.yaw += TAU * ease(0.08, 1.52, m.turnAge);
   }
   frame.pitch +=
@@ -728,7 +748,7 @@ const enter = (m: Machine, next: OrbState) => {
   if ((m.mode === "sleep") !== (next === "sleep")) {
     m.restStart = m.state.sleep;
     m.lidStart = m.eyelid;
-    m.restAge = 0;
+    m.restShift = 0;
   }
   if (next === "think") {
     m.openingThink = m.state.think;
@@ -746,8 +766,8 @@ const enter = (m: Machine, next: OrbState) => {
   m.level = null;
 };
 
-/** A new Orb's motion, idle, its sub-agents in. */
-export const orbMotion = (): OrbMotion => {
+/** A new Orb's motion, idle, its sub-agents in; every answer to a person over in `answer` seconds. */
+export const orbMotion = (answer: number): OrbMotion => {
   const m: Machine = {
     mode: "idle",
     clock: 0,
@@ -755,17 +775,19 @@ export const orbMotion = (): OrbMotion => {
     faceX: 0,
     faceY: 0,
     lastLook: -10,
+    held: null,
     celebrate: -10,
     blinkAt: 3.45,
     agents: 3,
     activeCount: 0,
-    splitRate: 0,
     openingThink: 0,
     separation: 0,
     spawning: false,
     attentionAge: 0,
     turnAge: 10,
     restAge: 0,
+    restShift: 1.5,
+    answer,
     restStart: 0,
     lidStart: 0,
     eyelid: 0,
@@ -810,7 +832,7 @@ export const orbMotion = (): OrbMotion => {
       }
     },
     turn: () => {
-      if (!m.calm && m.turnAge >= 1.62) {
+      if (!m.calm && m.turnAge >= kitTurn) {
         m.turnAge = 0;
       }
     },
@@ -826,17 +848,29 @@ export const orbMotion = (): OrbMotion => {
       m.faceY = clamp(y, -1, 1);
       m.lastLook = m.clock;
     },
+    gaze: (point) => {
+      m.held =
+        point === null
+          ? null
+          : { x: clamp(point.x, -1, 1), y: clamp(point.y, -1, 1) };
+    },
     step: (dt, calm) => {
       m.calm = calm;
       m.clock += dt;
       const delta = dt * preset.speed * 0.01;
-      m.turnAge += delta;
+      // An answer still running finishes at once in a still.
+      m.turnAge = calm ? kitTurn : m.turnAge + delta * (kitTurn / m.answer);
+      if (calm) {
+        m.celebrate = -10;
+      }
       m.attentionAge += delta;
       stepSplit(m, delta);
       m.animationTime += delta;
       m.phase += delta;
       if (m.mode === "complete" || m.state.complete > 0.001) {
-        m.doneAge += delta;
+        m.doneAge = calm
+          ? Math.max(m.doneAge, 2)
+          : m.doneAge + delta * (kitDone / m.answer);
       }
       const t = calm ? 0 : m.animationTime;
       stepPose(m, dt, t);

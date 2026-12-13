@@ -3,7 +3,6 @@ import {
   CalendarIcon,
   Icon,
   LockIcon,
-  OrbIcon,
   StickyNoteIcon,
 } from "@grasp-os/ui/lib/icons";
 import type { IconData } from "@grasp-os/ui/lib/icons";
@@ -12,6 +11,7 @@ import { Link, useLocation, useMatch } from "@tanstack/react-router";
 
 import type { SidebarSection } from "../frame/sidebar.tsx";
 import { wakesOn } from "./agent-facts.tsx";
+import { orbIcon } from "./orb/orb-icon.ts";
 import { agentTabOf } from "./tabs.tsx";
 import type { AgentTab } from "./tabs.tsx";
 
@@ -67,7 +67,7 @@ export const useAgentSection = (): SidebarSection | undefined => {
   return {
     id: `agent/${agent.id}`,
     title: name,
-    mark: <Icon icon={OrbIcon} />,
+    mark: <Icon icon={orbIcon} />,
     navLabel: t`${name}'s pages`,
     // Its name opens its overview: no Overview row of its own.
     home: (lead, title) => (

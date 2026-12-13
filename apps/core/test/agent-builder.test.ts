@@ -4,6 +4,7 @@ import { beforeEach, describe, expect, it } from "vite-plus/test";
 
 import { chatAgentId } from "../src/agent-scope.ts";
 import { readAgent } from "../src/agents.ts";
+import orbLooks from "../src/db/core/migrations/0352_agent_orb_looks.sql";
 import { mockIdp } from "./idp.ts";
 import { saveInstructions } from "./instruction-saves.ts";
 import { auditedDuring, outcome, signedInApi } from "./sign-in.ts";
@@ -26,7 +27,7 @@ const setUpTime = { timeout: 60_000 };
 /** What an admin says of an agent, with `over` its own. */
 const said = (over: Record<string, unknown> = {}) => ({
   name: "Claire",
-  face: "claire",
+  face: "orb-evergreen",
   job: "Chases unpaid invoices.",
   modelRole: null,
   ...over,
@@ -205,6 +206,11 @@ describe("the agent builder", setUpTime, () => {
       longName: await outcome(makeAgent(said({ name: "x".repeat(61) }))),
       // A field an agent doesn't have, as a page could send it.
       extra: await outcome(makeAgent(said({ name: "Pat", state: "paused" }))),
+      // A look is an Orb's colour; the figures' looks are gone.
+      oldLook: await outcome(
+        makeAgent(said({ name: "Pat", face: "figure-orb-moon" }))
+      ),
+      noColour: await outcome(makeAgent(said({ name: "Pat", face: "pen" }))),
       noSuchAgent: await outcome(changeAgent("payroll", said({ name: "Pat" }))),
     }).toStrictEqual({
       same: "agent.name_taken",
@@ -215,7 +221,53 @@ describe("the agent builder", setUpTime, () => {
       noName: "agent.record_invalid",
       longName: "agent.record_invalid",
       extra: "agent.record_invalid",
+      oldLook: "agent.record_invalid",
+      noColour: "agent.record_invalid",
       noSuchAgent: "agent.unknown",
+    });
+  });
+
+  it("keeps each agent's colour from its figure as the Orb's, through a rename, and none it never named", async () => {
+    const admin = await signedInApi(idp, "admin");
+    const { makeAgent, changeAgent, setAgentPaused } = admin.api.connections;
+    const moon = await makeAgent(said({ name: "Moon" }));
+    const plain = await makeAgent(said({ name: "Plain" }));
+    // The first agent's row, made by its first change.
+    await setAgentPaused(chatAgentId, true);
+    // As the release before kept them: a figure's shape and palette, a
+    // figure's name with no colour, and the first agent's dotted head.
+    await env.DB.batch([
+      env.DB.prepare("UPDATE agents SET face = ? WHERE id = ?").bind(
+        "figure-orb-moon",
+        moon.id
+      ),
+      env.DB.prepare("UPDATE agents SET face = ? WHERE id = ?").bind(
+        "pen",
+        plain.id
+      ),
+      env.DB.prepare("UPDATE agents SET face = ? WHERE id = ?").bind(
+        "stephen",
+        chatAgentId
+      ),
+    ]);
+    await env.DB.prepare(orbLooks).run();
+    const [moonNow, plainNow, firstNow] = await Promise.all(
+      [moon.id, plain.id, chatAgentId].map(
+        async (id) => await readAgent(env, id)
+      )
+    );
+    const migrated = {
+      moon: moonNow?.face,
+      plain: plainNow?.face,
+      first: firstNow?.face,
+    };
+    await changeAgent(moon.id, said({ name: "Luna", face: migrated.moon }));
+    expect({
+      migrated,
+      renamed: await readAgent(env, moon.id),
+    }).toMatchObject({
+      migrated: { moon: "orb-moon", plain: "pen", first: "orb-evergreen" },
+      renamed: { name: "Luna", face: "orb-moon" },
     });
   });
 

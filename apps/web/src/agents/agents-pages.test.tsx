@@ -47,7 +47,7 @@ const teams = [
 const agentOf = (id: string, name: string, change: Partial<Agent>): Agent => ({
   id,
   name,
-  face: "stephen",
+  face: "orb-evergreen",
   job: `${name}'s job.`,
   ownerId: null,
   offeredAt: null,

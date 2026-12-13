@@ -78,6 +78,7 @@ import { AgentOverview } from "./agent-overview.tsx";
 import { ShareAgent } from "./agent-share.tsx";
 import { AgentWakes } from "./agent-wakes.tsx";
 import { AgentsOff, AssistantSettingsNote } from "./agents-off.tsx";
+import { paletteOf } from "./orb/palette.ts";
 import { SectionCard } from "./section-card.tsx";
 import { SettingRow } from "./setting-row.tsx";
 import type { AgentTab } from "./tabs.tsx";
@@ -333,6 +334,10 @@ const EditAgent = ({
   const [face, setFace] = useState<string>();
   // Why the last Save didn't go through, in the dialog the person is in.
   const [why, setWhy] = useState<string>();
+  // Colours not kept from before the Orb are picked again before a Save:
+  // its Look card says so.
+  const unpicked =
+    !first && paletteOf({ face: face ?? agent.face }) === undefined;
   const close = (next: boolean): void => {
     if (!next) {
       setFace(undefined);
@@ -381,7 +386,12 @@ const EditAgent = ({
         </DialogBody>
         <DialogFooter>
           <DialogClose>{t`Cancel`}</DialogClose>
-          <Button disabled={!can} form={formId} type="submit" variant="default">
+          <Button
+            disabled={!can || unpicked}
+            form={formId}
+            type="submit"
+            variant="default"
+          >
             {t`Save`}
           </Button>
         </DialogFooter>

@@ -19,7 +19,9 @@ import { SettingRow } from "./setting-row.tsx";
 // figure and color"): its Orb as it looks now beside its colours, chosen by
 // name, so the Orb shows what is chosen. Every agent is the Orb (orb/);
 // its colour is kept in the agent's `face` (orb/palette.ts). Never on the
-// company's first agent, whose look is fixed.
+// company's first agent, whose look is fixed. An agent whose colours were
+// not kept (a face from before the Orb) is asked for them again: nothing
+// is picked for it, and its Edit dialog saves once they are.
 
 const styles = stylex.create({
   control: { width: "12rem", maxWidth: "100%" },
@@ -65,7 +67,14 @@ export const AgentLook = ({
       title={t`Look`}
     >
       <FieldGroup>
-        <SettingRow label={t`Colours`}>
+        <SettingRow
+          help={
+            palette === undefined
+              ? t`Its colours weren't kept. Pick them again to save.`
+              : undefined
+          }
+          label={t`Colours`}
+        >
           {(field) => (
             <Select
               disabled={!can}
@@ -79,10 +88,10 @@ export const AgentLook = ({
                   pick(faceOf(chosen));
                 }
               }}
-              value={palette}
+              value={palette ?? null}
             >
               <SelectTrigger {...field} style={styles.control} size="sm">
-                <SelectValue />
+                <SelectValue placeholder={t`Pick colours`} />
               </SelectTrigger>
               <SelectContent />
             </Select>

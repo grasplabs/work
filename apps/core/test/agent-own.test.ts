@@ -27,7 +27,7 @@ const utf8 = (text: string): Uint8Array => new TextEncoder().encode(text);
 
 const said = (name: string) => ({
   name,
-  face: "pen",
+  face: "orb-evergreen",
   job: "Drafts my weekly notes.",
   modelRole: null,
 });

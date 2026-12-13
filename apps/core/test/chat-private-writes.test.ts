@@ -496,7 +496,7 @@ describe("what a chat writes for others once it used something only its person m
       const { app, release } = await liveNotes(builder);
       const made = await admin.api.connections.makeAgent({
         name: "Claire",
-        face: "pen",
+        face: "orb-evergreen",
         job: "Claire's job.",
         modelRole: null,
       });

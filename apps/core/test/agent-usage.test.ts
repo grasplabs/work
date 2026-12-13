@@ -85,7 +85,7 @@ describe("what each agent used", setUpTime, () => {
   it("counts each agent's own requests in the month, and those naming no agent as the first agent's", async () => {
     const admin = await signedInApi(idp, "admin");
     const said = {
-      face: "stephen",
+      face: "orb-evergreen",
       job: "",
       modelRole: null,
     };

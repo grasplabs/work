@@ -11187,6 +11187,10 @@ msgctxt "why a connector is one of an App's"
 msgid "Its code uses it"
 msgstr "Son code l’utilise"
 
+#: src/agents/agent-look.tsx
+msgid "Its colours weren't kept. Pick them again to save."
+msgstr "Ses couleurs n'ont pas été conservées. Choisissez-les à nouveau pour enregistrer."
+
 #: src/workflows/resource-params.tsx
 msgid "Its current version has no parameters."
 msgstr "Sa version actuelle n’a aucun paramètre."
@@ -15470,6 +15474,10 @@ msgstr "Choisir une table"
 #: src/agents/setup/schedule-step.tsx
 msgid "Pick at least one day."
 msgstr "Choisissez au moins un jour."
+
+#: src/agents/agent-look.tsx
+msgid "Pick colours"
+msgstr "Choisir des couleurs"
 
 #: src/apps/data-model-changes.tsx
 msgid "Pick one"
@@ -24270,7 +24278,6 @@ msgstr "Ce que disent les personnes de toute l’entreprise"
 #: src/workflows/workflow-settings.tsx
 msgid "What people see instead of {name}."
 msgstr "Ce que les personnes voient à la place de {name}."
-
 
 #: src/agents/setup/job-step.tsx
 msgid "What should {name} do?"
