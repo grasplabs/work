@@ -499,6 +499,47 @@ describe("the company's agents, on pages of their own", () => {
       });
     });
 
+    it.each([
+      ["inbox", "Inbox sorter"],
+      ["meetings", "Meeting prep"],
+      ["report", "Weekly reporter"],
+    ])(
+      "starts the first question with %s selected and uses it on Next",
+      async (key, name) => {
+        await mounted(<Overview makes={false} makesOwn managed={undefined} />);
+        await press(
+          document.querySelector(`a[href='/agents/new?template=${key}']`)
+        );
+        expect(document.body.textContent).toContain(
+          "What should the agent do?"
+        );
+        expect(
+          document.querySelector(
+            "[data-slot='questionnaire-item']:not([hidden]) [role='radio'][aria-checked='true']"
+          )
+        ).toBeInstanceOf(HTMLElement);
+        await press(buttonStarting("Next"));
+        expect(document.body.textContent).toContain(name);
+      }
+    );
+
+    it("lets someone choose a starting point when the link names an unknown one", async () => {
+      await mounted(
+        null,
+        undefined,
+        createMemoryHistory({
+          initialEntries: ["/agents/new?template=unknown"],
+        })
+      );
+      expect(document.body.textContent).toContain("What should the agent do?");
+      expect(
+        document.querySelector(
+          "[data-slot='questionnaire-item']:not([hidden]) [role='radio'][aria-checked='true']"
+        )
+      ).toBeNull();
+      expect(buttonStarting("Next")?.disabled).toBeTruthy();
+    });
+
     it("opens the first chat question from New agent", async () => {
       const asked = await mounted(
         <Overview makes={false} makesOwn managed={undefined} />
@@ -744,10 +785,16 @@ describe("the company's agents, on pages of their own", () => {
       }).toStrictEqual({
         headings: ["Set up your first agent"],
         tabs: [],
-        actions: ["New agent", "See your organization's agents"],
+        actions: [
+          expect.stringContaining("Sort the inbox"),
+          expect.stringContaining("Prepare meetings"),
+          expect.stringContaining("Write the weekly report"),
+          "New agent",
+          "See your organization's agents",
+        ],
         notice: true,
       });
-      expect(links[0]?.getAttribute("href")).toBe("/agents/new");
+      expect(links[3]?.getAttribute("href")).toBe("/agents/new");
       await press(links.at(-1));
       expect({
         title: document.querySelector("h1")?.textContent,

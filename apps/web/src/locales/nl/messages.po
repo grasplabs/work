@@ -5395,6 +5395,10 @@ msgstr "Kies een provider."
 msgid "Choose a source."
 msgstr "Kies een bron."
 
+#: src/agents/agent-empty.tsx
+msgid "Choose a task or start from scratch."
+msgstr "Kies een taak of begin helemaal zelf."
+
 #: src/settings/directory-placement.tsx
 msgid "Choose a team"
 msgstr "Kies een team"
@@ -9453,6 +9457,10 @@ msgstr "Functies"
 #: src/agents/agent-templates.ts
 msgid "Gathers what to know before each meeting."
 msgstr "Verzamelt wat je voor elke vergadering moet weten."
+
+#: src/agents/agent-empty.tsx
+msgid "Gathers what you need to know."
+msgstr "Verzamelt wat je vooraf moet weten."
 
 #: src/activity/audit-words.ts
 msgid "Gave consent for a connection"
@@ -19567,6 +19575,10 @@ msgstr "Sorteer mijn ongelezen Gmail op wat mij nodig heeft, en schrijf korte an
 msgid "Sort the inbox"
 msgstr "De inbox sorteren"
 
+#: src/agents/agent-empty.tsx
+msgid "Sorts mail and drafts replies."
+msgstr "Sorteert mail en stelt reacties op."
+
 #: src/agents/agent-templates.ts
 msgid "Sorts new mail and drafts replies to what is urgent."
 msgstr "Sorteert nieuwe mail en schrijft antwoorden voor op wat dringend is."
@@ -20231,6 +20243,10 @@ msgstr "Samenvatting"
 #: src/agents/agent-templates.ts
 msgid "Summary writer"
 msgstr "Samenvatter"
+
+#: src/agents/agent-empty.tsx
+msgid "Sums up the week for your team."
+msgstr "Vat de week samen voor je team."
 
 #: src/agents/agent-templates.ts
 msgid "Sums up the week's work for the team."

@@ -15,6 +15,7 @@ const NewAgentPage = () => {
   const { t } = useLingui();
   const { identity } = Route.useRouteContext();
   const page = Route.useLoaderData();
+  const { template } = Route.useSearch();
   const company = isAdmin(identity.role);
   const crumbs = [{ label: t`Agents`, to: "/agents" as const }];
   if (page.state !== "ready") {
@@ -33,6 +34,8 @@ const NewAgentPage = () => {
         <PageCrumbs crumbs={crumbs} />
       </CrumbBand>
       <NewAgent
+        key={template}
+        initialTemplate={template}
         company={company}
         own={ownOn}
         personId={identity.userId}
@@ -58,6 +61,10 @@ const NewAgentLoading = () => {
 };
 export const Route = createFileRoute("/_shell/agents/new")({
   component: NewAgentPage,
+  validateSearch: (search: Record<string, unknown>): { template?: string } => {
+    const template = agentTemplates.find(({ key }) => key === search.template);
+    return template === undefined ? {} : { template: template.key };
+  },
   pendingComponent: NewAgentLoading,
   loader: async ({ context: { core, identity } }) => {
     const admin = isAdmin(identity.role);
