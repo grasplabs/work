@@ -9,7 +9,7 @@ import { describe, expect, it } from "vite-plus/test";
 import { integrationsOf, stateOf } from "../connections/integrations.ts";
 import { workflowAppsOf } from "./workflow-apps.ts";
 
-// The apps a workflow's Files and apps tab lists: only the apps whose
+// The apps a workflow's What it may use dialog lists: only the apps whose
 // connections serve this very workflow count as connected, and a binding
 // of its current version that no approval for that version serves stays
 // "not connected", whatever served an older version.
