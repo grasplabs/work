@@ -1,8 +1,8 @@
-import { Alert, AlertDescription } from "@grasp-os/ui/components/alert";
 import { Button } from "@grasp-os/ui/components/button";
 import { Text } from "@grasp-os/ui/components/text";
 import { Icon, InfoIcon, XIcon } from "@grasp-os/ui/lib/icons";
-import { colors, space } from "@grasp-os/ui/lib/tokens.stylex";
+import { colors, size, space } from "@grasp-os/ui/lib/tokens.stylex";
+import { iconVars } from "@grasp-os/ui/lib/vars.stylex";
 import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 
@@ -10,8 +10,18 @@ import { closeBanner, useBannerClosed } from "../frame/closed-banners.ts";
 
 const styles = stylex.create({
   note: {
+    [iconVars.size]: size.iconSm,
     display: "grid",
     gridTemplateColumns: "auto minmax(0,1fr) auto",
+    alignItems: "center",
+    gap: space[2],
+    minWidth: 0,
+    color: colors.mutedForeground,
+  },
+  inlineNote: {
+    [iconVars.size]: size.iconSm,
+    display: "grid",
+    gridTemplateColumns: "auto minmax(0,1fr)",
     alignItems: "center",
     gap: space[2],
     minWidth: 0,
@@ -40,7 +50,7 @@ export const AgentsOff = () => {
         {t`Agents don't answer in chats or Teams yet.`}
       </Text>
       <Button
-        size="icon-sm"
+        size="icon-xs"
         variant="ghost"
         aria-label={t`Dismiss`}
         onClick={() => {
@@ -54,16 +64,17 @@ export const AgentsOff = () => {
 };
 
 /**
- * The note inside the first agent's Access dialog:
+ * The quiet one-line note inside the first agent's Access dialog:
  * what is set there is what Grasp's assistant may do everywhere.
  */
 export const AssistantSettingsNote = () => {
   const { t } = useLingui();
   return (
-    <Alert variant="info">
-      <AlertDescription>
-        {t`What you set here is what Grasp's assistant may do in every chat and in Teams.`}
-      </AlertDescription>
-    </Alert>
+    <div role="note" {...stylex.props(styles.inlineNote)}>
+      <Icon icon={InfoIcon} />
+      <Text size="xs" color="muted">
+        {t`Grasp uses these in every chat and Teams.`}
+      </Text>
+    </div>
   );
 };

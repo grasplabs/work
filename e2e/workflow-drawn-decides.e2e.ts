@@ -7,7 +7,7 @@ import type { Page } from "@playwright/test";
 import { coreAnswers } from "./core-answers.ts";
 import { test } from "./csp.ts";
 import { inboxList, showAll, toItem } from "./inbox.ts";
-import { approvalDrawn } from "./model-scripts.ts";
+import { approvalDrawn, modelScripts } from "./model-scripts.ts";
 import { peopleIn } from "./people.ts";
 import type { Person } from "./people.ts";
 import { toastSaying } from "./said.ts";
@@ -15,7 +15,7 @@ import { openSideChat } from "./side-chat.ts";
 import { origin } from "./stack.ts";
 
 // An independent workflow, end to end, as its people make and use it: a
-// builder makes it from Make something, saying what they want done, and
+// builder starts it from Chat, saying what they want done, and
 // Grasp's chat draws it once they say Build it (the stack's scripted
 // model saves an invoice approval, a person's decision, as its draft,
 // e2e/model-scripts.ts); the builder publishes it with Publish in its
@@ -90,8 +90,13 @@ const drawnAndPublished = async (
   page: Page
 ): Promise<{ workflow: string; name: string }> => {
   const core = coreAnswers(page);
-  await page.goto("/workflows");
-  await page.getByRole("button", { name: "Make something" }).click();
+  await page.goto("/");
+  const start = page.getByLabel("Your question");
+  await start.fill(modelScripts.drawsApproval.opener);
+  await expect(
+    page.getByRole("button", { name: "Send", exact: true })
+  ).toBeEnabled(pageRead);
+  await start.press("Enter");
   // Nothing is made until Build it: then it lands on the workflow, where
   // Grasp draws it in the chat docked beside it.
   await expect(page).toHaveURL(/\/chats\/[^/?]+$/u, pageRead);

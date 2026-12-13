@@ -81,15 +81,17 @@ const useStatus = () => {
   };
 };
 
-/** A group of agents' cards, New agent first where the person may make one here. */
+/** A group of agents' cards, New agent first where the person may make one here (or disabled with why). */
 const AgentGrid = ({
   agents,
   scope,
   createLine,
+  disabledReason,
 }: {
   agents: readonly (Agent | AgentDetails)[];
   scope: AgentsTab;
   createLine: string | undefined;
+  disabledReason?: string | undefined;
 }) => {
   const { t } = useLingui();
   const statusOf = useStatus();
@@ -100,7 +102,11 @@ const AgentGrid = ({
     >
       {createLine === undefined ? null : (
         <li data-slot="agent-new" {...stylex.props(agentCardStyles.item)}>
-          <NewAgentCard line={createLine} title={t`New agent`} />
+          <NewAgentCard
+            disabledReason={disabledReason}
+            line={createLine}
+            title={t`New agent`}
+          />
         </li>
       )}
       {agents.map((agent) => (
@@ -129,7 +135,7 @@ const AgentTabs = ({
   agents,
   company,
   makes,
-  makesOwn,
+  ownDisabledReason,
   tab,
   onTab,
 }: {
@@ -138,8 +144,8 @@ const AgentTabs = ({
   company: ReactNode;
   /** New agent first under Organization. */
   makes: boolean;
-  /** New agent first under My agents. */
-  makesOwn: boolean;
+  /** Why personal agents are turned off under My agents, or undefined when enabled. */
+  ownDisabledReason: string | undefined;
   tab: AgentsTab;
   onTab: (tab: AgentsTab) => void;
 }) => {
@@ -150,8 +156,9 @@ const AgentTabs = ({
     tab === "mine" ? (
       <AgentGrid
         agents={mine}
+        createLine={createLine}
+        disabledReason={ownDisabledReason}
         scope="mine"
-        createLine={makesOwn ? createLine : undefined}
       />
     ) : (
       <div {...stylex.props(styles.groups)}>
@@ -202,6 +209,9 @@ export const AgentsOverview = ({
   onTab: (tab: AgentsTab) => void;
 }) => {
   const { t } = useLingui();
+  const ownDisabledReason = makesOwn
+    ? undefined
+    : t`Own agents are turned off.`;
   // Pending offers need an admin's decision. An explicit tab still wins.
   const hasOffers = (offered?.agents.length ?? 0) > 0;
   const selected =
@@ -214,6 +224,7 @@ export const AgentsOverview = ({
       <CalmPage>
         <EmptyAgents
           canCreate={makesOwn || makes}
+          disabledReason={ownDisabledReason}
           organization={(managed?.length ?? 0) > 0 || hasOffers}
         />
       </CalmPage>
@@ -239,8 +250,9 @@ export const AgentsOverview = ({
             <CardGlances>
               <AgentGrid
                 agents={own}
+                createLine={t`Set it up just for you.`}
+                disabledReason={ownDisabledReason}
                 scope="mine"
-                createLine={makesOwn ? t`Set it up just for you.` : undefined}
               />
             </CardGlances>
           </section>
@@ -249,9 +261,9 @@ export const AgentsOverview = ({
             agents={managed}
             company={company}
             makes={makes}
-            makesOwn={makesOwn}
             mine={own}
             onTab={onTab}
+            ownDisabledReason={ownDisabledReason}
             tab={selected}
           />
         )}
