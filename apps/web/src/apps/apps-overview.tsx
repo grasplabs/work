@@ -26,7 +26,6 @@ import {
   SettingsIcon,
   UndoIcon,
 } from "@grasp-os/ui/lib/icons";
-import { space } from "@grasp-os/ui/lib/tokens.stylex";
 import { Trans, useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 import { Link, useRouter } from "@tanstack/react-router";
@@ -62,8 +61,6 @@ import type { Transition } from "./app-status.tsx";
 const BAR_NARROW = "@container (width < 40rem)";
 
 const styles = stylex.create({
-  // The room between the pill bar and the cards: the page gap (24px).
-  barRoom: { marginBlockEnd: space[6] },
   // The slim search stands beside the pills; on a narrow page it spans the
   // column, its edges the cards'.
   search: {
@@ -306,7 +303,6 @@ export const AppsOverview = ({
         <PillTabs
           label={t`Apps`}
           onChange={setTab}
-          style={styles.barRoom}
           tabs={REACHES.map((reach) => ({
             value: reach,
             label: tabName[reach],

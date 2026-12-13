@@ -1,3 +1,4 @@
+import { focusRing } from "@grasp-os/ui/lib/styles";
 import {
   colors,
   duration,
@@ -21,10 +22,14 @@ import { formatNumber } from "../format.ts";
 // Two semantics, one look:
 // - `PillTabs`: a WAI-ARIA tablist (`role="tablist"` / `role="tab"` / `role="tabpanel"`)
 //   that switches views or filters in place, with roving tabindex and arrow / Home / End keys.
+//   Its panel becomes a tab stop (with Damsko's focus ring) only when it holds no focusable
+//   content, matching Damsko's `TabsContent`.
 // - `PillTabsNav` + `PillTabsLink`: a `<nav>` of router links (`aria-current="page"`)
 //   for section views that each own an address, keeping normal link Tab order plus
-//   arrow / Home / End movement along the row.
-// - `PillTabsSkeleton`: rounded pill placeholders with no hairline for loading states.
+//   plain arrow / Home / End movement along the row.
+// Both stay on one horizontally scrollable row (never wrapping), with padding for focus rings
+// and 44px coarse-pointer touch targets so neither clips nor overlaps, and a max label width
+// with ellipsis that preserves the full accessible name.
 
 /**
  * One pill in `PillTabs`: its value, its visible label, optional accessible name,
@@ -65,13 +70,6 @@ export interface PillTabsNavProps {
   style?: LayoutStyle;
 }
 
-export interface PillTabsSkeletonProps {
-  /** Number of pill placeholders to draw. Defaults to 3. */
-  pills?: number;
-  /** Layout only: spacing and placement of the placeholder row. */
-  style?: LayoutStyle;
-}
-
 interface PillAnchorProps extends Omit<
   ComponentPropsWithRef<"a">,
   "className" | "style" | "aria-current"
@@ -85,7 +83,26 @@ interface PillAnchorProps extends Omit<
 }
 
 const BAR_NARROW = "@container (width < 40rem)";
+const COARSE = media.pointerCoarse;
 const ring = `${size.ringWidth} solid ${colors.ring}`;
+
+// Selector for focusable descendants inside a tabpanel (WAI-ARIA APG: the panel
+// itself is a tab stop only when it has no focusable content).
+const FOCUSABLE = [
+  "a[href]",
+  "area[href]",
+  "button:not([disabled])",
+  'input:not([disabled]):not([type="hidden"])',
+  "select:not([disabled])",
+  "textarea:not([disabled])",
+  "summary",
+  "iframe",
+  '[tabindex]:not([tabindex="-1"])',
+  '[contenteditable]:not([contenteditable="false"])',
+].join(", ");
+
+const hasFocusable = (panel: HTMLElement): boolean =>
+  panel.querySelector(FOCUSABLE) !== null;
 
 const styles = stylex.create({
   barRoom: {
@@ -95,23 +112,46 @@ const styles = stylex.create({
   bar: {
     display: "flex",
     flexDirection: { default: "row", [BAR_NARROW]: "column" },
-    flexWrap: "wrap",
-    alignItems: { default: "center", [BAR_NARROW]: "flex-start" },
+    flexWrap: "nowrap",
+    alignItems: { default: "center", [BAR_NARROW]: "stretch" },
     justifyContent: "space-between",
     columnGap: space[4],
     rowGap: space[3],
   },
+  // Outer box that carries the caller's layout style without conflicting with the
+  // inner scroller's negative focus-ring / touch-target margins.
+  strip: {
+    minWidth: 0,
+    flexShrink: 1,
+  },
+  // One horizontal row, scrolling sideways when pills exceed the column.
+  // Padding gives room for focus rings (4px) and coarse-pointer 44px targets (6px each side);
+  // matching negative margins keep the first pill flush with the page's left edge and the
+  // strip's outer height equal to the pill's 32px (`size.controlSm`).
   list: {
     display: "flex",
-    flexWrap: "wrap",
+    flexWrap: "nowrap",
     alignItems: "center",
     gap: space[1],
     minWidth: 0,
+    overflowX: "auto",
+    scrollbarWidth: "none",
+    paddingInline: space[1],
+    marginInline: `calc(-1 * ${space[1]})`,
+    paddingBlock: {
+      default: space[1],
+      [COARSE]: `calc((${size.tapTarget} - ${size.controlSm}) / 2)`,
+    },
+    marginBlock: {
+      default: `calc(-1 * ${space[1]})`,
+      [COARSE]: `calc((${size.controlSm} - ${size.tapTarget}) / 2)`,
+    },
   },
   tab: {
     position: "relative",
     display: "inline-flex",
     alignItems: "center",
+    flexShrink: 0,
     gap: space[2],
     height: size.controlSm,
     paddingInline: space[3],
@@ -145,14 +185,15 @@ const styles = stylex.create({
     transitionProperty: "background-color, color",
     transitionDuration: motionVars.hover,
     transitionTimingFunction: duration.ease,
-    // Keep a 44px vertical touch target on coarse pointers without altering the pill height.
+    // Keep a 44px vertical touch target on coarse pointers without altering the 32px pill height.
+    // Single-row layout guarantees adjacent coarse targets never overlap.
     "::after": {
       content: '""',
       position: "absolute",
       insetInline: 0,
       insetBlock: {
         default: 0,
-        [media.pointerCoarse]: `calc((${size.controlSm} - ${size.tapTarget}) / 2)`,
+        [COARSE]: `calc((${size.controlSm} - ${size.tapTarget}) / 2)`,
       },
     },
   },
@@ -168,29 +209,41 @@ const styles = stylex.create({
     // Forced colours draw no fill: the chosen pill is underlined.
     textDecorationLine: { default: "none", [media.forcedColors]: "underline" },
   },
+  // Cap a single long unbroken label so it fits inside a 390px phone column beside a count;
+  // CSS ellipsis leaves the full DOM text intact as the accessible name.
+  label: {
+    minWidth: 0,
+    maxWidth: "16rem",
+    overflow: "hidden",
+    textOverflow: "ellipsis",
+    whiteSpace: "nowrap",
+  },
   count: {
+    flexShrink: 0,
     fontFamily: font.sans,
     fontWeight: font.weightNormal,
     color: colors.mutedForeground,
     fontVariantNumeric: "tabular-nums",
   },
-  panel: { minWidth: 0, outline: "none" },
-  skeletonPill: {
-    display: "inline-block",
-    height: size.controlSm,
-    borderRadius: radius.full,
-    backgroundColor: colors.skeletonBg,
+  panel: {
+    minWidth: 0,
+    borderRadius: radius.xl,
+    cornerShape: radius.shape,
   },
-  skeletonWide: { width: "5.5rem" },
-  skeletonMedium: { width: "4.5rem" },
-  skeletonShort: { width: "3.75rem" },
 });
 
-const skeletonWidths = [
-  styles.skeletonMedium,
-  styles.skeletonWide,
-  styles.skeletonShort,
-] as const;
+const ignoredKey = (event: {
+  defaultPrevented: boolean;
+  altKey: boolean;
+  ctrlKey: boolean;
+  metaKey: boolean;
+  shiftKey: boolean;
+}): boolean =>
+  event.defaultPrevented ||
+  event.altKey ||
+  event.ctrlKey ||
+  event.metaKey ||
+  event.shiftKey;
 
 /** Next index for horizontal roving keyboard movement (RTL-aware). */
 const nextIndexOf = (
@@ -226,9 +279,45 @@ export const PillTabs = <T extends string>({
 }: PillTabsProps<T>) => {
   const id = useId();
   const list = useRef<HTMLDivElement>(null);
+  const panelRef = useRef<HTMLDivElement>(null);
   const tabId = (each: T) => `${id}-tab-${each}`;
   const panelId = `${id}-panel`;
+
+  const hasPanel = children !== undefined;
+
+  useEffect(() => {
+    const panel = hasPanel ? panelRef.current : null;
+    let observer: MutationObserver | undefined;
+    if (panel !== null) {
+      const sync = (): void => {
+        const want = hasFocusable(panel) ? null : "0";
+        if (panel.getAttribute("tabindex") === want) {
+          return;
+        }
+        if (want === null) {
+          panel.removeAttribute("tabindex");
+        } else {
+          panel.setAttribute("tabindex", want);
+        }
+      };
+      sync();
+      observer = new MutationObserver(sync);
+      observer.observe(panel, {
+        childList: true,
+        subtree: true,
+        attributes: true,
+        attributeFilter: ["disabled", "tabindex", "href", "hidden"],
+      });
+    }
+    return () => {
+      observer?.disconnect();
+    };
+  }, [hasPanel]);
+
   const move = (event: KeyboardEvent<HTMLDivElement>) => {
+    if (ignoredKey(event)) {
+      return;
+    }
     const at = tabs.findIndex((each) => each.value === value);
     const next = nextIndexOf(event.key, event.currentTarget, at, tabs.length);
     const chosen = next === undefined ? undefined : tabs[next];
@@ -242,45 +331,47 @@ export const PillTabs = <T extends string>({
       ?.focus();
   };
   const tablist = (
-    <div
-      aria-label={label}
-      onKeyDown={move}
-      ref={list}
-      role="tablist"
-      // Focusable by script only: the chosen tab is the row's one tab stop.
-      tabIndex={-1}
-      {...stylex.props(styles.list, trailing === undefined && style)}
-    >
-      {tabs.map((each) => {
-        const selected = each.value === value;
-        return (
-          <button
-            aria-controls={
-              children !== undefined && selected ? panelId : undefined
-            }
-            aria-label={each.ariaLabel}
-            aria-selected={selected}
-            id={tabId(each.value)}
-            key={each.value}
-            onClick={() => {
-              onChange(each.value);
-            }}
-            role="tab"
-            tabIndex={selected ? 0 : -1}
-            type="button"
-            {...stylex.props(styles.tab, selected && styles.chosen)}
-          >
-            {each.leading}
-            {each.label}
-            {each.count === undefined ? null : (
-              <span {...stylex.props(styles.count)}>
-                {formatNumber(each.count)}
-              </span>
-            )}
-            {each.extra}
-          </button>
-        );
-      })}
+    <div {...stylex.props(styles.strip, trailing === undefined && style)}>
+      <div
+        aria-label={label}
+        onKeyDown={move}
+        ref={list}
+        role="tablist"
+        // Focusable by script only: the chosen tab is the row's one tab stop.
+        tabIndex={-1}
+        {...stylex.props(styles.list)}
+      >
+        {tabs.map((each) => {
+          const selected = each.value === value;
+          return (
+            <button
+              aria-controls={
+                children !== undefined && selected ? panelId : undefined
+              }
+              aria-label={each.ariaLabel}
+              aria-selected={selected}
+              id={tabId(each.value)}
+              key={each.value}
+              onClick={() => {
+                onChange(each.value);
+              }}
+              role="tab"
+              tabIndex={selected ? 0 : -1}
+              type="button"
+              {...stylex.props(styles.tab, selected && styles.chosen)}
+            >
+              {each.leading}
+              <span {...stylex.props(styles.label)}>{each.label}</span>
+              {each.count === undefined ? null : (
+                <span {...stylex.props(styles.count)}>
+                  {formatNumber(each.count)}
+                </span>
+              )}
+              {each.extra}
+            </button>
+          );
+        })}
+      </div>
     </div>
   );
   return (
@@ -299,9 +390,9 @@ export const PillTabs = <T extends string>({
         <div
           aria-labelledby={tabId(value)}
           id={panelId}
+          ref={panelRef}
           role="tabpanel"
-          tabIndex={0}
-          {...stylex.props(styles.panel, panelStyle)}
+          {...stylex.props(styles.panel, focusRing, panelStyle)}
         >
           {children}
         </div>
@@ -310,13 +401,14 @@ export const PillTabs = <T extends string>({
   );
 };
 
-/** A `<nav>` row of pill links (`PillTabsLink`), with arrow / Home / End focus movement. */
+/** A `<nav>` row of pill links (`PillTabsLink`), with plain arrow / Home / End focus movement. */
 export const PillTabsNav = ({ label, children, style }: PillTabsNavProps) => {
   const nav = useRef<HTMLElement>(null);
   useEffect(() => {
     const element = nav.current;
     const move = (event: globalThis.KeyboardEvent): void => {
       if (
+        ignoredKey(event) ||
         element === null ||
         !(document.activeElement instanceof HTMLAnchorElement)
       ) {
@@ -340,8 +432,8 @@ export const PillTabsNav = ({ label, children, style }: PillTabsNavProps) => {
     };
   }, []);
   return (
-    <nav aria-label={label} ref={nav} {...stylex.props(styles.list, style)}>
-      {children}
+    <nav aria-label={label} ref={nav} {...stylex.props(styles.strip, style)}>
+      <div {...stylex.props(styles.list)}>{children}</div>
     </nav>
   );
 };
@@ -360,7 +452,7 @@ const PillAnchor = ({
     {...stylex.props(styles.tab, styles.link, current && styles.chosen)}
   >
     {leading}
-    {children}
+    <span {...stylex.props(styles.label)}>{children}</span>
     {count === undefined ? null : (
       <span {...stylex.props(styles.count)}>{formatNumber(count)}</span>
     )}
@@ -369,21 +461,3 @@ const PillAnchor = ({
 
 /** One TanStack Router link inside `PillTabsNav`. */
 export const PillTabsLink = createLink(PillAnchor);
-
-/** Pill-shaped loading placeholders with no hairline, for pending states. */
-export const PillTabsSkeleton = ({
-  pills = 3,
-  style,
-}: PillTabsSkeletonProps) => (
-  <div aria-hidden="true" {...stylex.props(styles.list, style)}>
-    {Array.from({ length: pills }, (_, index) => (
-      <span
-        key={index}
-        {...stylex.props(
-          styles.skeletonPill,
-          skeletonWidths[index % skeletonWidths.length]
-        )}
-      />
-    ))}
-  </div>
-);

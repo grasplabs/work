@@ -76,8 +76,6 @@ const styles = stylex.create({
     gap: space["7"],
   },
   group: { display: "grid", gap: space["4"] },
-  // The room between the pill row and the cards: the page gap (24px).
-  tabsRoom: { marginBlockEnd: space["6"] },
 });
 
 /** What a card shows of one agent. */
@@ -353,7 +351,6 @@ const AgentTabs = ({
     <AgentsPillTabs
       onChange={onTab}
       organizationCount={agents.length}
-      style={styles.tabsRoom}
       value={active}
     >
       {panel}
