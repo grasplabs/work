@@ -5612,6 +5612,7 @@ msgstr "Falaises"
 msgid "Close"
 msgstr "Fermer"
 
+#: src/frame/page-panel.tsx
 #: src/frame/ui-words.tsx
 msgctxt "close a dialog or panel"
 msgid "Close"
@@ -18334,6 +18335,7 @@ msgid "Sealed a release of an App"
 msgstr "A scellé une version d’une application"
 
 #: src/apps/apps-overview.tsx
+#: src/brain/sources-page.tsx
 msgid "Search"
 msgstr "Rechercher"
 

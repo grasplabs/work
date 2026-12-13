@@ -83,12 +83,16 @@ import { SectionHeader } from "@grasp-os/ui/components/section-header";
 import {
   SidePanel,
   SidePanelContent,
-  SidePanelHeader,
   SidePanelSection,
   SidePanelText,
 } from "@grasp-os/ui/components/side-panel";
 import { Skeleton } from "@grasp-os/ui/components/skeleton";
 import { Text } from "@grasp-os/ui/components/text";
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipTrigger,
+} from "@grasp-os/ui/components/tooltip";
 import {
   CableIcon,
   Icon,
@@ -120,7 +124,7 @@ import { changeFailureText } from "../core-dropped-error.ts";
 import type { Session } from "../core.ts";
 import { ErrorText } from "../error-text.tsx";
 import { formatDate, formatDay, formatList } from "../format.ts";
-import { PagePanel } from "../frame/page-panel.tsx";
+import { PagePanel, PagePanelHeader } from "../frame/page-panel.tsx";
 import { PillTabs } from "../frame/pill-tabs.tsx";
 import type { PillTab } from "../frame/pill-tabs.tsx";
 import { loadFromCore, notLoadedText } from "../load-from-core.tsx";
@@ -898,17 +902,26 @@ const UploadActions = ({
               variant="button"
             />
           </Field>
-          <Button
-            variant="outline"
-            disabled={versionWhy !== undefined}
-            focusableWhenDisabled
-            loadingText={t`Uploading…`}
-            status={uploading ? "loading" : "idle"}
-            tooltip={versionWhy}
-            type="submit"
-          >
-            {t`Upload new version`}
-          </Button>
+          {/* Why it waits shows under it, never over the file chooser above
+              or beside it, where a pointer moving to the chooser would rest
+              on the tooltip and keep it open. */}
+          <Tooltip>
+            <TooltipTrigger asChild>
+              <Button
+                variant="outline"
+                disabled={versionWhy !== undefined}
+                focusableWhenDisabled
+                loadingText={t`Uploading…`}
+                status={uploading ? "loading" : "idle"}
+                type="submit"
+              >
+                {t`Upload new version`}
+              </Button>
+            </TooltipTrigger>
+            {versionWhy === undefined ? null : (
+              <TooltipContent side="bottom">{versionWhy}</TooltipContent>
+            )}
+          </Tooltip>
         </form>
       ) : null}
       {deletes === null ? null : (
@@ -1427,7 +1440,7 @@ const SourceInspector = ({
   const { t } = useLingui();
   return (
     <SidePanel aria-label={title}>
-      <SidePanelHeader
+      <PagePanelHeader
         description={description}
         loading={loading}
         meta={meta}

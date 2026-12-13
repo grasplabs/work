@@ -5612,6 +5612,7 @@ msgstr "Kliffen"
 msgid "Close"
 msgstr "Sluiten"
 
+#: src/frame/page-panel.tsx
 #: src/frame/ui-words.tsx
 msgctxt "close a dialog or panel"
 msgid "Close"
@@ -18334,6 +18335,7 @@ msgid "Sealed a release of an App"
 msgstr "Een release van een app verzegeld"
 
 #: src/apps/apps-overview.tsx
+#: src/brain/sources-page.tsx
 msgid "Search"
 msgstr "Zoeken"
 

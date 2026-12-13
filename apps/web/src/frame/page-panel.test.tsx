@@ -1,5 +1,6 @@
 // @vitest-environment happy-dom
 
+import { SidePanel } from "@grasp-os/ui/components/side-panel";
 import { SidebarProvider } from "@grasp-os/ui/components/sidebar";
 import { i18n } from "@lingui/core";
 import { I18nProvider } from "@lingui/react";
@@ -15,7 +16,12 @@ import {
   vi,
 } from "vite-plus/test";
 
-import { PagePanel, PageWithPanel, usePagePanelShown } from "./page-panel.tsx";
+import {
+  PagePanel,
+  PagePanelHeader,
+  PageWithPanel,
+  usePagePanelShown,
+} from "./page-panel.tsx";
 
 // A page's side panel, as the frame seats it: beside the page where the
 // page keeps its least beside it, in a sheet where it would not, and gone
@@ -155,6 +161,14 @@ const placed = () => {
   return sheet?.textContent?.includes("The facts") === true ? "sheet" : "none";
 };
 
+/** The Close buttons in the panel's head. */
+const closes = () =>
+  [
+    ...document.querySelectorAll<HTMLButtonElement>(
+      '[data-slot="side-panel"] button'
+    ),
+  ].filter((each) => each.getAttribute("aria-label") === "Close");
+
 describe("a page's side panel", () => {
   const roots: Root[] = [];
   const mounted = () => {
@@ -179,6 +193,42 @@ describe("a page's side panel", () => {
     vi.unstubAllGlobals();
     watchers.clear();
     document.body.replaceChildren();
+  });
+
+  it("keeps one Close in the head beside the page, whether or not the chat's button lies over its corner, and it closes", async () => {
+    const closed = vi.fn<() => void>();
+    const headed = (chatButton: boolean) => (
+      <I18nProvider i18n={i18n}>
+        <SidebarProvider>
+          <PageWithPanel chatButton={chatButton}>
+            <PagePanel label="Details" open>
+              <SidePanel aria-label="Details">
+                <PagePanelHeader onClose={closed} title="Board minutes" />
+              </SidePanel>
+            </PagePanel>
+          </PageWithPanel>
+        </SidebarProvider>
+      </I18nProvider>
+    );
+    cardOf(1200);
+    const { root } = mounted();
+    const counted: number[] = [];
+    for (const chatButton of [false, true]) {
+      // oxlint-disable-next-line no-await-in-loop -- one drawing after another
+      await act(async () => {
+        root.render(headed(chatButton));
+        await settled();
+      });
+      counted.push(closes().length);
+    }
+    act(() => {
+      closes()[0]?.click();
+    });
+
+    expect({ counted, closed: closed.mock.calls.length }).toStrictEqual({
+      counted: [1, 1],
+      closed: 1,
+    });
   });
 
   it("stands beside the page while the page has one, and goes with it", async () => {

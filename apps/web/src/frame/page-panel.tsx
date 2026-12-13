@@ -1,8 +1,17 @@
 import { appShellVars } from "@grasp-os/ui/blocks/app-shell-01/app-shell-01.stylex";
+import { Button } from "@grasp-os/ui/components/button";
 import { Sheet, SheetContent } from "@grasp-os/ui/components/sheet";
-import { SidePanelPlacementProvider } from "@grasp-os/ui/components/side-panel";
-import type { SidePanelPlacement } from "@grasp-os/ui/components/side-panel";
-import { colors, size } from "@grasp-os/ui/lib/tokens.stylex";
+import {
+  SidePanelHeader,
+  SidePanelPlacementProvider,
+} from "@grasp-os/ui/components/side-panel";
+import type {
+  SidePanelHeaderProps,
+  SidePanelPlacement,
+} from "@grasp-os/ui/components/side-panel";
+import { Icon, XIcon } from "@grasp-os/ui/lib/icons";
+import { colors, size, space } from "@grasp-os/ui/lib/tokens.stylex";
+import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 import {
   createContext,
@@ -61,6 +70,8 @@ interface Seat {
   /** Shows or hides it, as the person asked: in the sheet where the card is narrow. */
   show: (shown: boolean) => void;
   claim: (claim?: Claim) => void;
+  /** Whether the frame's chat button lies over the panel's top end: beside the page, while it is drawn. */
+  underChatButton: boolean;
 }
 
 const SeatContext = createContext<Seat | undefined>(undefined);
@@ -161,6 +172,12 @@ const styles = stylex.create({
   // Room at the page bar's end for the chat's button, which the frame lays
   // over the card's end at the bar's height (app-frame.tsx).
   chatButtonRoom: { [appShellVars.barEndRoom]: size.sidebarIconButton },
+  // The panel's close beside the page, clear of the chat's button the frame
+  // lays over the card's end at the bar's height (app-frame.tsx): past the
+  // button's end inset and the button, less the panel bar's own end padding.
+  closeClearOfChat: {
+    marginInlineEnd: `calc(${size.appShellPageInline} - (${size.sidebarIconButton} - ${size.sidebarIcon}) / 2 + ${size.sidebarIconButton} + ${space["1"]} - ${space["2"]})`,
+  },
 
   // In the page's card, at its end, flush with its end and foot: a hairline
   // at its start, on the card's ground.
@@ -198,10 +215,13 @@ const createHost = (): HTMLElement => {
  */
 export const PageWithPanel = ({
   chatButtonRoom = false,
+  chatButton,
   children,
 }: {
   /** Whether the page's bar keeps room at its end for the chat's button. */
   chatButtonRoom?: boolean;
+  /** Whether the frame draws the chat's button over the card's top end, the chat open or not. */
+  chatButton?: boolean;
   children: ReactNode;
 }) => {
   const body = useRef<HTMLDivElement>(null);
@@ -277,6 +297,7 @@ export const PageWithPanel = ({
         shown: narrow ? sheetOpen : open,
         show: setOpen,
         claim: setClaim,
+        underChatButton: chatButton === true && !narrow,
       }}
     >
       <div ref={body} {...stylex.props(styles.body)}>
@@ -325,6 +346,46 @@ export const usePagePanelShown = (): {
       seat?.show(shown);
     },
   };
+};
+
+/**
+ * A page panel's head: SidePanelHeader, whose close stays clear of the
+ * frame's chat button where that lies over the panel's top end. There the
+ * close is the last of the bar's actions, moved off the button; elsewhere
+ * it is the header's own (in the sheet, the sheet's).
+ */
+export const PagePanelHeader = ({
+  actions,
+  onClose,
+  ...header
+}: SidePanelHeaderProps) => {
+  const { t } = useLingui();
+  const under = use(SeatContext)?.underChatButton === true;
+  if (!under || onClose === undefined) {
+    return <SidePanelHeader actions={actions} onClose={onClose} {...header} />;
+  }
+  return (
+    <SidePanelHeader
+      actions={
+        <>
+          {actions}
+          <Button
+            aria-label={t({
+              message: "Close",
+              context: "close a dialog or panel",
+            })}
+            onClick={onClose}
+            size="icon-xs"
+            style={styles.closeClearOfChat}
+            variant="ghost"
+          >
+            <Icon icon={XIcon} />
+          </Button>
+        </>
+      }
+      {...header}
+    />
+  );
 };
 
 /**
