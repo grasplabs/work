@@ -176,7 +176,7 @@ const settingsSections: readonly SettingsSection[] = [
     audience: "admins",
   },
   {
-    // What the organization stores, and clearing its caches (settings/storage-card.tsx).
+    // What the organization stores (settings/storage-card.tsx).
     id: "storage",
     label: msg`Storage`,
     href: "/settings/storage",

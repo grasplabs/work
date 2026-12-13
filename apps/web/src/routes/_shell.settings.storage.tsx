@@ -6,6 +6,7 @@ import { PageSkeletonSettings } from "../frame/skeletons/settings.tsx";
 import { loadFromCore } from "../load-from-core.tsx";
 import { SettingsError, SettingsGroup } from "../settings/section.tsx";
 import { StorageSettings } from "../settings/storage-card.tsx";
+import { storageCallMs } from "../settings/storage-parts.ts";
 
 // Settings → Storage, for admins: what the organization stores, counted by
 // core when the page opens (`orgSettings.storage()`), as one card
@@ -34,9 +35,11 @@ export const Route = createFileRoute("/_shell/settings/storage")({
   pendingComponent: StoragePending,
   errorComponent: SettingsError,
   component: StoragePage,
-  loader: async ({ context: { core } }) =>
+  loader: async ({ abortController, context: { core } }) =>
     await loadFromCore(
       core,
-      async (session) => await session.orgSettings.storage()
+      async (session) => await session.orgSettings.storage(),
+      abortController.signal,
+      storageCallMs
     ),
 });

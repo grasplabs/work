@@ -72,6 +72,9 @@ export const storageParts: Readonly<Record<StorageCategoryId, StoragePart>> = {
   },
 };
 
+/** How long a storage scan may take: reading bucket listings across the deployment. */
+export const storageCallMs = 30_000;
+
 /** The units a size steps up through, each a thousand of the one before. */
 const byteUnits = [
   "byte",
@@ -84,21 +87,38 @@ const byteUnits = [
 
 /**
  * A size in decimal units, in the page's language: "512 bytes", "14.2 GB".
- * Steps up before it would round to a thousand, so it never reads "1,000 MB".
+ * Complete totals step up before they would round to a thousand, so they
+ * never read "1,000 MB". With `floor: true` (for truncated minima), values
+ * round down and promote only at exact powers of 1,000, so "At least …"
+ * never exceeds the measured bytes.
  */
-export const storageBytes = (bytes: number): string => {
-  let value = Math.max(0, bytes);
+export const storageBytes = (
+  bytes: number,
+  { floor = false }: { floor?: boolean } = {}
+): string => {
+  const safe = Math.max(0, bytes);
+  let value = safe;
   let unit = 0;
-  while (value >= 999.95 && unit < byteUnits.length - 1) {
+  const promoteAt = floor ? 1000 : 999.95;
+  while (value >= promoteAt && unit < byteUnits.length - 1) {
     value /= 1000;
     unit += 1;
+  }
+  let formattedValue: number;
+  if (unit === 0) {
+    formattedValue = floor ? Math.floor(value) : Math.round(value);
+  } else if (floor) {
+    const tenthUnitBytes = 1000 ** unit / 10;
+    formattedValue = Math.floor(safe / tenthUnitBytes) / 10;
+  } else {
+    formattedValue = value;
   }
   return new Intl.NumberFormat(i18n.locale, {
     style: "unit",
     unit: byteUnits[unit],
     unitDisplay: unit === 0 ? "long" : "short",
     maximumFractionDigits: unit === 0 ? 0 : 1,
-  }).format(unit === 0 ? Math.round(value) : value);
+  }).format(formattedValue);
 };
 
 /**

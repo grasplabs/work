@@ -1,11 +1,11 @@
 import { describe, expect, it } from "vite-plus/test";
 
 import { blockAt, matrixBlocks } from "./storage-layout.ts";
+import { storageBytes } from "./storage-parts.ts";
 
-// Where each part of the storage stands on the dot matrix: its share of
-// the stored total in whole columns, in order, and a few at least for a
-// part that holds anything so the smallest can still be seen and pointed
-// at.
+// Where each part of the storage stands on the dot matrix, and how byte
+// totals format for complete scans (ordinary rounding) vs truncated scans
+// (rounded down so minima never exceed measured sizes).
 
 const gigabyte = 1_000_000_000;
 
@@ -72,5 +72,25 @@ describe("the storage matrix's blocks", () => {
       blockAt(blocks, 100)?.id,
       blockAt(blocks, 150)?.id,
     ]).toStrictEqual(["app_files", "app_files", "caches", undefined]);
+  });
+});
+
+describe("storageBytes formatting", () => {
+  it("uses ordinary rounding for complete totals and rounds down for minima, including unit boundaries", () => {
+    expect({
+      completeNearTenth: storageBytes(1_060_000_000),
+      floorNearTenth: storageBytes(1_060_000_000, { floor: true }),
+      floorExactTenth: storageBytes(1_100_000_000, { floor: true }),
+      completeBoundary: storageBytes(999_960_000),
+      floorBoundary: storageBytes(999_960_000, { floor: true }),
+      floorExactBoundary: storageBytes(1_000_000_000, { floor: true }),
+    }).toStrictEqual({
+      completeNearTenth: "1.1 GB",
+      floorNearTenth: "1 GB",
+      floorExactTenth: "1.1 GB",
+      completeBoundary: "1 GB",
+      floorBoundary: "999.9 MB",
+      floorExactBoundary: "1 GB",
+    });
   });
 });

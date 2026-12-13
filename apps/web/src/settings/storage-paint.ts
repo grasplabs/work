@@ -1,7 +1,7 @@
 import type { StorageCategoryId } from "@grasp-os/shared/org-storage";
 import { BAYER_MATRIX } from "@grasp-os/ui/lib/utils";
 
-import { blockAt, blocksBetween, matrixBlocks } from "./storage-layout.ts";
+import { blockAt, matrixBlocks } from "./storage-layout.ts";
 import type { MatrixBlock } from "./storage-layout.ts";
 
 // Settings › Storage's dither, painted on a canvas at the screen's own
@@ -15,22 +15,17 @@ import type { MatrixBlock } from "./storage-layout.ts";
 // dither: full cells and faint ones, airier toward the top and richer
 // toward the bottom, over a slow field so the grain never repeats. A
 // hairline one screen pixel wide, as tall as the tray, marks where each
-// part begins and where the free room does; the room still free is a
-// whisper of the same grain. Each cell's strength belongs to where it
-// stands and never changes, so the field reads as a texture rather than a
-// bar. Nothing moves unless something happens, and only while it does:
+// part begins; when nothing is stored (or ahead of the initial reveal),
+// the empty background shows a whisper of the same grain. Each cell's
+// strength belongs to where it stands and never changes, so the field
+// reads as a texture rather than a bar. Nothing moves unless something
+// happens, and only while it does:
 //
-// - a scan sweeps a light across, left to right: a pass in Damsko's
-//   `open` (300 ms) to reveal what was counted, and while a count is
-//   still out, passes at the same pace until it answers, then on to the
-//   end, the new parts behind the light and the old ones, dimmed, ahead
-//   of it;
+// - showing counted data sweeps a reveal light across, left to right,
+//   completing both its travel and its trail exit within Damsko's `open`
+//   duration (300 ms);
 // - pointing at a part (here or in the legend) brightens it and quiets the
-//   rest, in Damsko's `hover` (150 ms);
-// - clearing caches lets the part's clearable columns go, right to left,
-//   across Damsko's `mark` + `stagger` (290 ms), each cell drifting up
-//   and fading in Damsko's `ui` (250 ms); once core answers, the parts
-//   after it close up in Damsko's `open` (300 ms).
+//   rest, in Damsko's `hover` (150 ms).
 //
 // All durations are read from Damsko's CSS tokens (`MatrixDurations`),
 // capped at 300 ms, and under reduced motion every change is drawn at
@@ -42,9 +37,9 @@ export type Rgb = readonly [number, number, number];
 /** What the matrix paints with, read from the page's theme where it stands. */
 export interface MatrixInks {
   parts: ReadonlyMap<StorageCategoryId, Rgb>;
-  /** The free room's dots. */
-  free: Rgb;
-  /** The scan's light. */
+  /** The empty background grain's dots. */
+  grain: Rgb;
+  /** The reveal light's ink. */
   scan: Rgb;
   /** Whether it stands on a dark card: faint dots and glows run a little stronger. */
   dark: boolean;
@@ -58,12 +53,7 @@ export interface MatrixData {
 /** Motion lengths in milliseconds, read from Damsko's CSS duration tokens. */
 export interface MatrixDurations {
   reveal: number;
-  work: number;
-  settle: number;
   hover: number;
-  dissolveSpread: number;
-  dissolveJitter: number;
-  drift: number;
 }
 
 /** A cell's side, in CSS pixels: rounded to whole screen pixels, one at least. */
@@ -71,25 +61,15 @@ const cellCss = 1;
 /** How strongly a part's cell prints where its dither leaves it off, on a light card and a dark one. */
 const faintLight = 0.22;
 const faintDark = 0.28;
-/** How strongly the free room's grain prints, on a light card and a dark one. */
-const freeLight = 0.13;
-const freeDark = 0.12;
-/** How much of the free room's grain prints. */
-const freeCover = 0.4;
-
-/** The most cells drifting at once: a wide clear lets a sample of its cells drift, the rest simply go. */
-const mostMotes = 900;
-/** How far behind the scan's light its trail stays lit, in CSS pixels. */
+/** How strongly the empty background grain prints, on a light card and a dark one. */
+const emptyLight = 0.13;
+const emptyDark = 0.12;
+/** How much of the empty background grain prints. */
+const emptyCover = 0.4;
+/** How far behind the reveal light its trail stays lit, in CSS pixels. */
 const trailPx = 84;
-/** How strongly what the light hasn't reached yet shows, on its first pass. */
+/** How strongly what the reveal light hasn't reached yet shows. */
 const aheadDim = 0.45;
-
-/** A number from 0 up to 1 for each place on the matrix, always the same: the fraction of a fast-turning sine. */
-const hashOf = (x: number, y: number, seed = 0): number => {
-  const turned =
-    Math.sin(x * 12.9898 + y * 78.233 + seed * 37.719) * 43_758.5453;
-  return turned - Math.floor(turned);
-};
 
 /** A slow field over the matrix, 0 to 1, that groups strong dots and faint ones. */
 const fieldOf = (x: number, y: number): number => {
@@ -132,9 +112,9 @@ const isFull = (
   return level > bayer8(column, row);
 };
 
-/** Whether the free room's grain prints at `column` and `row`: a whisper of the same dither. */
+/** Whether the empty background grain prints at `column` and `row`: a whisper of the same dither. */
 const isGrain = (column: number, row: number, side: number): boolean =>
-  freeCover + 0.2 * fieldAt(column, row, side) > bayer8(column, row);
+  emptyCover + 0.2 * fieldAt(column, row, side) > bayer8(column, row);
 
 const clamp01 = (value: number): number => Math.min(1, Math.max(0, value));
 
@@ -144,8 +124,6 @@ const pixelOf = ([red, green, blue]: Rgb, alpha: number): number =>
   blue * 65_536 +
   green * 256 +
   red;
-
-const easeOut = (progress: number): number => 1 - (1 - progress) ** 3;
 
 const css = ([red, green, blue]: Rgb, alpha = 1): string =>
   `rgb(${red} ${green} ${blue} / ${alpha.toFixed(3)})`;
@@ -157,50 +135,21 @@ const toward = (from: Rgb, to: Rgb, amount: number): Rgb => [
   Math.round(from[2] + (to[2] - from[2]) * amount),
 ];
 
-/** A scan's light: where it started, and once core answered, where it was. */
-interface Scan {
+/** A reveal light sweeping across the bar within `durations.reveal`. */
+interface Reveal {
   startedAt: number;
-  /** When it was told to finish, and how far across it was then (0 to 1). */
-  endedAt?: number;
-  endedFrom?: number;
-  /** The parts ahead of the light: what was shown before it (none: the free room). */
+  /** The parts ahead of the light: what was shown before it (none on initial reveal). */
   ahead: MatrixBlock[] | undefined;
-}
-
-/** A part letting its clearable columns go. */
-interface Dissolve {
-  startedAt: number;
-  id: StorageCategoryId;
-  /** How many of its columns go, from its end. */
-  columns: number;
-  /** The share of its cells that drift as they go (the rest simply go): 1 for a narrow part. */
-  drifting: number;
-  /** The cells already gone, by `column * rows + row`. */
-  gone: Set<number>;
-}
-
-/** A cell drifting up and fading. */
-interface Mote {
-  x: number;
-  y: number;
-  driftX: number;
-  driftY: number;
-  bornAt: number;
-  size: number;
-  alpha: number;
-  ink: Rgb;
 }
 
 /** How a column of the matrix looks (`#columnAt`). */
 interface ColumnLook {
-  /** The ink of the part standing there; none in the free room. */
+  /** The ink of the part standing there; none in the empty background grain. */
   ink: Rgb | undefined;
-  /** How lit the scan's trail leaves it, 0 to 1. */
+  /** How lit the reveal light's trail leaves it, 0 to 1. */
   lit: number;
   /** How strongly its part shows, 0 to 1. */
   shown: number;
-  /** While its part is clearing, the column its cells let go from. */
-  goesFrom: number | undefined;
 }
 
 /** The matrix on `canvas`: its parts, and every change to them, painted. */
@@ -215,22 +164,17 @@ export class StoragePaint {
   #rows = 0;
   /** A cell's side, in screen pixels. */
   #cell = 1;
-  /** The columns the scan's light leaves lit behind it. */
+  /** The columns the reveal light leaves lit behind it. */
   #trail = 1;
-  /** Which part cells print full, and where the free room's grain prints, by `column * #rows + row`. */
+  /** Which part cells print full, and where the empty grain prints, by `column * #rows + row`. */
   #full = new Uint8Array(0);
   #grain = new Uint8Array(0);
   /** The canvas's pixels, painted cell by cell, and their 32-bit view. */
   #image: ImageData | undefined;
   #pixels = new Uint32Array(0);
   #data: MatrixData | undefined;
-  /** Where the parts stand, and where they moved from since `#movedAt`. */
   #blocks: MatrixBlock[] = [];
-  #from: MatrixBlock[] | undefined;
-  #movedAt = 0;
-  #scan: Scan | undefined;
-  #dissolve: Dissolve | undefined;
-  #motes: Mote[] = [];
+  #reveal: Reveal | undefined;
   #focus: StorageCategoryId | undefined;
   /** How lit each part is (0 to 1), and how quiet the rest are. */
   readonly #lit = new Map<StorageCategoryId, number>();
@@ -254,10 +198,7 @@ export class StoragePaint {
   setReduced(reduced: boolean): void {
     this.#reduced = reduced;
     if (reduced) {
-      this.#scan = undefined;
-      this.#dissolve = undefined;
-      this.#from = undefined;
-      this.#motes = [];
+      this.#reveal = undefined;
       this.#quiet = this.#focus === undefined ? 0 : 1;
       this.#lit.clear();
       if (this.#focus !== undefined) {
@@ -289,8 +230,6 @@ export class StoragePaint {
       rows !== this.#rows ||
       cell !== this.#cell
     ) {
-      // Laid out anew for the cells there are now: whatever was on its
-      // way was laid out for the others.
       this.#cell = cell;
       this.#columns = columns;
       this.#rows = rows;
@@ -304,9 +243,7 @@ export class StoragePaint {
           this.#grain[at] = isGrain(column, row, side) ? 1 : 0;
         }
       }
-      this.#from = undefined;
-      this.#scan = undefined;
-      this.#dissolve = undefined;
+      this.#reveal = undefined;
       this.#blocks = this.#laid();
     }
     this.#wake();
@@ -318,93 +255,18 @@ export class StoragePaint {
     this.#wake();
   }
 
-  /**
-   * Shows `data`: revealed under a pass of the light (the first time, and
-   * as a scan's answer), or moved to at once from where the parts stood
-   * (`settle`), as after clearing.
-   */
-  show(data: MatrixData, how: "reveal" | "settle"): void {
-    const now = performance.now();
-    const was = this.#standing(now);
+  /** Shows `data`, revealed under a single light pass within `durations.reveal` (or at once under reduced motion). */
+  show(data: MatrixData): void {
     const hadData = this.#data !== undefined;
+    const was = this.#blocks;
     this.#data = data;
-    const next = this.#laid();
-    if (this.#reduced) {
-      this.#scan = undefined;
-      this.#dissolve = undefined;
-      this.#from = undefined;
-      this.#blocks = next;
-      this.#wake();
-      return;
-    }
-    if (how === "reveal") {
-      const scan = this.#scan;
-      if (scan === undefined) {
-        this.#scan = {
-          startedAt: now,
-          endedAt: now,
-          endedFrom: 0,
+    this.#blocks = this.#laid();
+    this.#reveal = this.#reduced
+      ? undefined
+      : {
+          startedAt: performance.now(),
           ahead: hadData ? was : undefined,
         };
-      } else if (scan.endedAt === undefined) {
-        scan.endedFrom = this.#across(now) ?? 0;
-        scan.endedAt = now;
-      }
-      this.#from = undefined;
-      this.#blocks = next;
-      this.#wake();
-      return;
-    }
-    this.#from = this.#letGo(was, now);
-    this.#movedAt = now;
-    this.#blocks = next;
-    this.#wake();
-  }
-
-  /** Starts the light's passes: a count is out, and its answer comes with `show`. */
-  scan(): void {
-    if (this.#reduced) {
-      return;
-    }
-    const now = performance.now();
-    this.#scan = { startedAt: now, ahead: this.#standing(now) };
-    this.#wake();
-  }
-
-  /** Ends the light's passes with nothing new: the count failed. */
-  scanFailed(): void {
-    const scan = this.#scan;
-    if (scan === undefined || scan.endedAt !== undefined) {
-      return;
-    }
-    const now = performance.now();
-    scan.endedFrom = this.#across(now) ?? 0;
-    scan.endedAt = now;
-    scan.ahead = this.#blocks;
-    this.#wake();
-  }
-
-  /** Lets `share` (0 to 1) of part `id`'s columns go, from its end: what clearing frees. */
-  dissolve(id: StorageCategoryId, share: number): void {
-    const block = this.#blocks.find((each) => each.id === id);
-    if (this.#reduced || block === undefined || share <= 0) {
-      return;
-    }
-    const width = Math.round(block.end - block.start);
-    const columns = Math.min(width, Math.max(1, Math.round(width * share)));
-    this.#dissolve = {
-      startedAt: performance.now(),
-      id,
-      columns,
-      drifting: Math.min(1, mostMotes / Math.max(1, columns * this.#rows)),
-      gone: new Set(),
-    };
-    this.#wake();
-  }
-
-  /** Brings back what was letting go: clearing failed. */
-  restore(): void {
-    this.#dissolve = undefined;
     this.#wake();
   }
 
@@ -442,95 +304,23 @@ export class StoragePaint {
       : matrixBlocks(this.#data.parts, this.#columns);
   }
 
-  /** Where the parts stand at `now`, on their way if they are moving. */
-  #standing(now: number): MatrixBlock[] {
-    const from = this.#from;
-    if (from === undefined) {
-      return this.#blocks;
-    }
-    const span = Math.max(1, this.#durations.settle);
-    const progress = clamp01((now - this.#movedAt) / span);
-    if (progress >= 1) {
-      this.#from = undefined;
-      return this.#blocks;
-    }
-    return blocksBetween(from, this.#blocks, easeOut(progress));
-  }
-
   /**
-   * `was`, with the columns a clear let go of already gone from the end of
-   * their part, so the parts after it close up from where it stops now;
-   * what was still to go drifts off at once.
+   * How far across the reveal light is, in columns (from 0 to
+   * `columns + trail`), finishing both travel and trail exit within
+   * `durations.reveal`.
    */
-  #letGo(was: MatrixBlock[], now: number): MatrixBlock[] {
-    const dissolve = this.#dissolve;
-    this.#dissolve = undefined;
-    if (dissolve === undefined) {
-      return was;
-    }
-    const block = was.find(({ id }) => id === dissolve.id);
-    if (block !== undefined) {
-      for (
-        let column = Math.round(block.end) - dissolve.columns;
-        column < Math.round(block.end);
-        column += 1
-      ) {
-        for (let row = 0; row < this.#rows; row += 1) {
-          if (!dissolve.gone.has(column * this.#rows + row)) {
-            this.#release(dissolve, column, row, now);
-          }
-        }
-      }
-    }
-    return was.map((each) =>
-      each.id === dissolve.id
-        ? { ...each, end: Math.max(each.start, each.end - dissolve.columns) }
-        : each
-    );
-  }
-
-  /** How far across the scan's light is (0 to 1, and past 1 as its trail leaves), if it shows. */
-  #across(now: number): number | undefined {
-    const scan = this.#scan;
-    if (scan === undefined) {
+  #frontAt(now: number): number | undefined {
+    const reveal = this.#reveal;
+    if (reveal === undefined) {
       return undefined;
     }
-    if (scan.endedAt === undefined || scan.endedFrom === undefined) {
-      return ((now - scan.startedAt) / Math.max(1, this.#durations.work)) % 1;
-    }
-    const across =
-      scan.endedFrom +
-      (now - scan.endedAt) / Math.max(1, this.#durations.reveal);
-    if (across * this.#columns > this.#columns + this.#trail) {
-      this.#scan = undefined;
+    const progress =
+      (now - reveal.startedAt) / Math.max(1, this.#durations.reveal);
+    if (progress >= 1) {
+      this.#reveal = undefined;
       return undefined;
     }
-    return across;
-  }
-
-  /** A cell of the clearing part at `column`, `row` lets go: a mote drifting up, if it is one of those that drift. */
-  #release(dissolve: Dissolve, column: number, row: number, now: number) {
-    const ink = this.#inks.parts.get(dissolve.id);
-    if (
-      ink === undefined ||
-      this.#motes.length >= mostMotes ||
-      hashOf(column, row, 31) >= dissolve.drifting
-    ) {
-      return;
-    }
-    const ratio = this.#ratio;
-    const cell = this.#cell;
-    const full = this.#full[column * this.#rows + row] === 1;
-    this.#motes.push({
-      x: (column * cell + cell / 2) / ratio,
-      y: (row * cell + cell / 2) / ratio,
-      driftX: (hashOf(column, row, 11) - 0.5) * 22,
-      driftY: -(26 + hashOf(column, row, 23) * 40),
-      bornAt: now,
-      size: (cell / ratio) * 1.5,
-      alpha: full ? 0.9 : 0.5,
-      ink,
-    });
+    return progress * (this.#columns + this.#trail);
   }
 
   #wake(): void {
@@ -578,46 +368,32 @@ export class StoragePaint {
       this.#paintedAt === 0 ? 16 : Math.min(64, now - this.#paintedAt);
     this.#paintedAt = now;
     const easing = this.#ease(elapsed);
-    const blocks = this.#standing(now);
-    const across = this.#across(now);
-    const scan = this.#scan;
-    const front = across === undefined ? undefined : across * this.#columns;
-    // What is ahead of the light dims on its first pass alone: a pass
-    // after it, while a count is still out, sweeps over the parts as they
-    // stand, and the answer's pass then shows the new ones behind it.
-    const dim =
-      scan !== undefined &&
-      (scan.endedAt ?? now) - scan.startedAt < this.#durations.work
-        ? aheadDim
-        : 1;
-    // The cells and hairlines in screen pixels, the light and motes in CSS ones.
+    const front = this.#frontAt(now);
+    const reveal = this.#reveal;
+    const blocks = this.#blocks;
+    // The cells and hairlines in screen pixels, the reveal light in CSS ones.
     context.setTransform(1, 0, 0, 1, 0, 0);
-    this.#paintCells(context, now, blocks, front, scan?.ahead, dim);
-    if (front === undefined || scan === undefined) {
+    this.#paintCells(context, blocks, front, reveal?.ahead);
+    if (front === undefined || reveal === undefined) {
       this.#paintEdges(context, blocks, 0, this.#canvas.width, 1);
     } else {
       const frontX = front * this.#cell;
       this.#paintEdges(context, blocks, 0, frontX, 1);
-      if (scan.ahead !== undefined) {
-        this.#paintEdges(context, scan.ahead, frontX, this.#canvas.width, dim);
+      if (reveal.ahead !== undefined) {
+        this.#paintEdges(
+          context,
+          reveal.ahead,
+          frontX,
+          this.#canvas.width,
+          aheadDim
+        );
       }
     }
     context.setTransform(this.#ratio, 0, 0, this.#ratio, 0, 0);
     if (front !== undefined) {
       this.#paintLight(context, front);
     }
-    this.#paintMotes(context, now);
-    const dissolving =
-      this.#dissolve !== undefined &&
-      now - this.#dissolve.startedAt <
-        this.#durations.dissolveSpread + this.#durations.dissolveJitter;
-    if (
-      easing ||
-      this.#scan !== undefined ||
-      this.#from !== undefined ||
-      this.#motes.length > 0 ||
-      dissolving
-    ) {
+    if (easing || this.#reveal !== undefined) {
       this.#wake();
     } else {
       this.#paintedAt = 0;
@@ -631,9 +407,9 @@ export class StoragePaint {
   }
 
   /**
-   * The hairline where each part begins, and where the free room does,
-   * one screen pixel wide and as tall as the tray, over the cells, between
-   * `fromX` and `toX` screen pixels, at `strength`.
+   * The hairline where each part begins, one screen pixel wide and as tall
+   * as the tray, over the cells, between `fromX` and `toX` screen pixels,
+   * at `strength`.
    */
   #paintEdges(
     context: CanvasRenderingContext2D,
@@ -678,15 +454,13 @@ export class StoragePaint {
 
   /**
    * Every cell, edge to edge: of the part that stands in its column, or of
-   * the free room, written straight into the canvas's pixels.
+   * the empty background grain, written straight into the canvas's pixels.
    */
   #paintCells(
     context: CanvasRenderingContext2D,
-    now: number,
     blocks: readonly MatrixBlock[],
     front: number | undefined,
-    ahead: readonly MatrixBlock[] | undefined,
-    dim: number
+    ahead: readonly MatrixBlock[] | undefined
   ): void {
     const { width } = this.#canvas;
     const { height } = this.#canvas;
@@ -700,9 +474,9 @@ export class StoragePaint {
     }
     const pixels = this.#pixels;
     pixels.fill(0);
-    const { scan, dark, free } = this.#inks;
+    const { scan, dark, grain: emptyInk } = this.#inks;
     const faint = dark ? faintDark : faintLight;
-    const grain = dark ? freeDark : freeLight;
+    const grainAlpha = dark ? emptyDark : emptyLight;
     const cell = this.#cell;
     const rows = this.#rows;
     const fulls = this.#full;
@@ -722,16 +496,10 @@ export class StoragePaint {
       }
     };
     for (let column = 0; column < this.#columns; column += 1) {
-      const { ink, lit, shown, goesFrom } = this.#columnAt(
-        column,
-        blocks,
-        front,
-        ahead,
-        dim
-      );
+      const { ink, lit, shown } = this.#columnAt(column, blocks, front, ahead);
       if (ink === undefined) {
-        const tint = lit > 0 ? toward(free, scan, lit) : free;
-        const on = pixelOf(tint, grain + lit * 0.5);
+        const tint = lit > 0 ? toward(emptyInk, scan, lit) : emptyInk;
+        const on = pixelOf(tint, grainAlpha + lit * 0.5);
         const off = lit > 0 ? pixelOf(tint, lit * 0.3) : 0;
         for (let row = 0; row < rows; row += 1) {
           put(column, row, grains[column * rows + row] === 1 ? on : off);
@@ -742,9 +510,7 @@ export class StoragePaint {
       const strong = pixelOf(tint, shown + lit * 0.6);
       const soft = pixelOf(tint, faint * shown + lit * 0.6);
       for (let row = 0; row < rows; row += 1) {
-        if (!this.#letGoAt(column, row, goesFrom, now)) {
-          put(column, row, fulls[column * rows + row] === 1 ? strong : soft);
-        }
+        put(column, row, fulls[column * rows + row] === 1 ? strong : soft);
       }
     }
     context.putImageData(this.#image, 0, 0);
@@ -752,17 +518,15 @@ export class StoragePaint {
 
   /**
    * How `column` looks: the ink of the part standing there (none in the
-   * free room), how lit the scan's trail leaves it, how strongly it shows,
-   * and, while its part is clearing, the column its cells let go from.
-   * Ahead of the light's `front`, the parts stand where they stood before
-   * (`ahead`), dimmed by `dim`.
+   * empty background grain), how lit the reveal light's trail leaves it,
+   * and how strongly it shows. Ahead of `front`, the previous blocks stand
+   * dimmed by `aheadDim`.
    */
   #columnAt(
     column: number,
     blocks: readonly MatrixBlock[],
     front: number | undefined,
-    ahead: readonly MatrixBlock[] | undefined,
-    dim: number
+    ahead: readonly MatrixBlock[] | undefined
   ): ColumnLook {
     const middle = column + 0.5;
     const isAhead = front !== undefined && middle > front;
@@ -777,68 +541,16 @@ export class StoragePaint {
       block = blockAt(ahead, middle);
     }
     if (block === undefined) {
-      return { ink: undefined, lit, shown: 1, goesFrom: undefined };
+      return { ink: undefined, lit, shown: 1 };
     }
-    const dissolve = this.#dissolve;
-    const dissolving =
-      dissolve === undefined || isAhead || block.id !== dissolve.id
-        ? undefined
-        : blocks.find(({ id }) => id === dissolve.id);
     return {
       ink: this.#inks.parts.get(block.id),
       lit,
-      shown: this.#shown(block.id) * (isAhead ? dim : 1),
-      goesFrom:
-        dissolving === undefined || dissolve === undefined
-          ? undefined
-          : Math.round(dissolving.end) - dissolve.columns,
+      shown: this.#shown(block.id) * (isAhead ? aheadDim : 1),
     };
   }
 
-  /** Whether the cell at `column`, `row` of a clearing part (`goesFrom` set) has let go by `now`. */
-  #letGoAt(
-    column: number,
-    row: number,
-    goesFrom: number | undefined,
-    now: number
-  ): boolean {
-    const dissolve = this.#dissolve;
-    return (
-      goesFrom !== undefined &&
-      dissolve !== undefined &&
-      column >= goesFrom &&
-      this.#gone(dissolve, column, row, goesFrom, now)
-    );
-  }
-
-  /** Whether the cell at `column`, `row` has let go by `now`; it drifts off the moment it does. */
-  #gone(
-    dissolve: Dissolve,
-    column: number,
-    row: number,
-    goesFrom: number,
-    now: number
-  ): boolean {
-    const index = column * this.#rows + row;
-    if (dissolve.gone.has(index)) {
-      return true;
-    }
-    const last = goesFrom + dissolve.columns - 1;
-    const order =
-      dissolve.columns <= 1 ? 0 : (last - column) / (last - goesFrom);
-    const due =
-      dissolve.startedAt +
-      order * this.#durations.dissolveSpread +
-      hashOf(column, row, 7) * this.#durations.dissolveJitter;
-    if (now < due) {
-      return false;
-    }
-    dissolve.gone.add(index);
-    this.#release(dissolve, column, row, now);
-    return true;
-  }
-
-  /** The scan's light at `front` columns across, and the glow it leaves behind it, in CSS pixels. */
+  /** The reveal light at `front` columns across, and the glow it leaves behind it, in CSS pixels. */
   #paintLight(context: CanvasRenderingContext2D, front: number): void {
     const { scan, dark } = this.#inks;
     const ratio = this.#ratio;
@@ -855,32 +567,5 @@ export class StoragePaint {
     context.fillStyle = css(scan, dark ? 0.95 : 0.85);
     context.fillRect(x - 0.5, 0, 1, this.#height);
     context.restore();
-  }
-
-  /** Each mote where its drift has taken it, fading; those faded out are forgotten. */
-  #paintMotes(context: CanvasRenderingContext2D, now: number): void {
-    const drift = Math.max(1, this.#durations.drift);
-    this.#motes = this.#motes.filter(({ bornAt }) => now - bornAt < drift);
-    if (this.#motes.length === 0) {
-      return;
-    }
-    let ink: Rgb | undefined;
-    for (const mote of this.#motes) {
-      const age = (now - mote.bornAt) / drift;
-      const seconds = (now - mote.bornAt) / 1000;
-      const size = mote.size * (1 - 0.5 * age);
-      if (mote.ink !== ink) {
-        ({ ink } = mote);
-        context.fillStyle = css(mote.ink);
-      }
-      context.globalAlpha = mote.alpha * (1 - age) ** 1.5;
-      context.fillRect(
-        mote.x + mote.driftX * seconds - size / 2,
-        mote.y + mote.driftY * seconds - size / 2,
-        size,
-        size
-      );
-    }
-    context.globalAlpha = 1;
   }
 }

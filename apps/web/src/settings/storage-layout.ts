@@ -85,18 +85,3 @@ export const blockAt = (
   column: number
 ): MatrixBlock | undefined =>
   blocks.find(({ start, end }) => column >= start && column < end);
-
-/** Blocks `from` on their way to `to` (the same parts, in order), `progress` of the way. */
-export const blocksBetween = (
-  from: readonly MatrixBlock[],
-  to: readonly MatrixBlock[],
-  progress: number
-): MatrixBlock[] =>
-  to.map((block, at) => {
-    const was = from[at] ?? block;
-    return {
-      id: block.id,
-      start: was.start + (block.start - was.start) * progress,
-      end: was.end + (block.end - was.end) * progress,
-    };
-  });

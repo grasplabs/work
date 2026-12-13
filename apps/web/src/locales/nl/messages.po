@@ -750,14 +750,6 @@ msgstr "{field}, begin"
 msgid "{files, plural, =0 {No files changed} one {# file changed} other {# files changed}}"
 msgstr "{files, plural, =0 {Geen bestanden gewijzigd} one {# bestand gewijzigd} other {# bestanden gewijzigd}}"
 
-#: src/settings/storage-card.tsx
-msgid "{files, plural, one {{name} · {size} · # file} other {{name} · {size} · # files}}"
-msgstr "{files, plural, one {{name} · {size} · # bestand} other {{name} · {size} · # bestanden}}"
-
-#: src/settings/storage-card.tsx
-msgid "{files, plural, one {{name} · At least {size} · at least # file} other {{name} · At least {size} · at least # files}}"
-msgstr "{files, plural, one {{name} · Minstens {size} · minstens # bestand} other {{name} · Minstens {size} · minstens # bestanden}}"
-
 #: src/activity/audit-log.tsx
 msgid "{firstShown}–{lastShown}"
 msgstr "{firstShown}–{lastShown}"
@@ -836,6 +828,14 @@ msgstr "{inserted, plural, one {# record toegevoegd.} other {# records toegevoeg
 #: src/brain/brain.ts
 msgid "{invited, plural, one {Stakeholders of {interviewed} of # invited team} other {Stakeholders of {interviewed} of # invited teams}}"
 msgstr "{invited, plural, one {Stakeholders van {interviewed} van # uitgenodigd team} other {Stakeholders van {interviewed} van # uitgenodigde teams}}"
+
+#: src/settings/storage-card.tsx
+msgid "{items, plural, one {{name} · {size} · # stored item} other {{name} · {size} · # stored items}}"
+msgstr "{items, plural, one {{name} · {size} · # opgeslagen item} other {{name} · {size} · # opgeslagen items}}"
+
+#: src/settings/storage-card.tsx
+msgid "{items, plural, one {{name} · At least {size} · at least # stored item} other {{name} · At least {size} · at least # stored items}}"
+msgstr "{items, plural, one {{name} · Minstens {size} · minstens # opgeslagen item} other {{name} · Minstens {size} · minstens # opgeslagen items}}"
 
 #: src/frame/ui-words.tsx
 msgid "{jumpLabel}, new messages"
@@ -1759,12 +1759,12 @@ msgid "{total} so far this month."
 msgstr "{total} tot nu toe deze maand."
 
 #: src/settings/storage-card.tsx
-msgid "{totalFiles, plural, one {# file stored across your deployment} other {# files stored across your deployment}}"
-msgstr "{totalFiles, plural, one {# bestand opgeslagen in je omgeving} other {# bestanden opgeslagen in je omgeving}}"
+msgid "{totalItems, plural, one {# stored item across your deployment} other {# stored items across your deployment}}"
+msgstr "{totalItems, plural, one {# opgeslagen item in je omgeving} other {# opgeslagen items in je omgeving}}"
 
 #: src/settings/storage-card.tsx
-msgid "{totalFiles, plural, one {At least # file counted across your deployment} other {At least # files counted across your deployment}}"
-msgstr "{totalFiles, plural, one {Minstens # bestand geteld in je omgeving} other {Minstens # bestanden geteld in je omgeving}}"
+msgid "{totalItems, plural, one {At least # stored item counted across your deployment} other {At least # stored items counted across your deployment}}"
+msgstr "{totalItems, plural, one {Minstens # opgeslagen item geteld in je omgeving} other {Minstens # opgeslagen items geteld in je omgeving}}"
 
 #: src/frame/ui-words.tsx
 msgid "{trigger}, {chosen}"
@@ -4457,14 +4457,6 @@ msgstr "Cache"
 msgid "Caches"
 msgstr "Caches"
 
-#: src/settings/storage-card.tsx
-msgid "Caches are using {caching}. Apps and voice rebuild them automatically when needed."
-msgstr "Caches gebruiken {caching}. Apps en spraak bouwen ze automatisch opnieuw op als dat nodig is."
-
-#: src/settings/storage-card.tsx
-msgid "Caches are using at least {caching}. Apps and voice rebuild them automatically when needed."
-msgstr "Caches gebruiken minstens {caching}. Apps en spraak bouwen ze automatisch opnieuw op als dat nodig is."
-
 #: src/connections/app/words.ts
 msgctxt "a group of an app's tools"
 msgid "Calendar"
@@ -5169,10 +5161,6 @@ msgctxt "empty a table's filter"
 msgid "Clear"
 msgstr "Wissen"
 
-#: src/settings/storage-card.tsx
-msgid "Clear caches"
-msgstr "Caches wissen"
-
 #: src/agents/setup/apps-picker.tsx
 #: src/brain/brain-list.tsx
 #: src/brain/interview-links.tsx
@@ -5196,21 +5184,8 @@ msgid "Clear the search"
 msgstr "Zoekopdracht wissen"
 
 #: src/frame/ui-words.tsx
-#: src/settings/storage-card.tsx
 msgid "Cleared"
 msgstr "Gewist"
-
-#: src/activity/audit-words.ts
-msgid "Cleared the organization's caches"
-msgstr "Heeft de caches van de organisatie gewist"
-
-#: src/settings/storage-card.tsx
-msgid "Clearing caches"
-msgstr "Caches wissen"
-
-#: src/settings/storage-card.tsx
-msgid "Clearing caches…"
-msgstr "Caches wissen…"
 
 #: src/frame/ui-words.tsx
 msgid "Click or drop a picture."
@@ -6089,8 +6064,8 @@ msgid "Couldn't upload"
 msgstr "Uploaden mislukt"
 
 #: src/settings/storage-card.tsx
-msgid "Counts stored files, Brain files and index, the audit archive, and the main database. Chat conversations and the Brain's own database aren't counted."
-msgstr "Telt opgeslagen bestanden, Breinbestanden en -index, het auditarchief en de hoofddatabase. Chatgesprekken en de eigen database van het Brein worden niet meegeteld."
+msgid "Counts stored items across files, Brain sources and index, the audit archive, and the main database. Chat conversations and the Brain's own database aren't counted."
+msgstr "Telt opgeslagen items in bestanden, Breinbronnen en -index, het auditarchief en de hoofddatabase. Chatgesprekken en de eigen database van het Brein worden niet meegeteld."
 
 #: src/chat/draft-card.tsx
 msgid "Create event"
@@ -8736,10 +8711,6 @@ msgstr "Heeft een nieuw beveiligingsadvies voor goedgekeurde pakketten gevonden"
 #: src/brain/brain.ts
 msgid "Found in {source}"
 msgstr "Gevonden in {source}"
-
-#: src/settings/storage-card.tsx
-msgid "Freed {cleared}"
-msgstr "{cleared} vrijgemaakt"
 
 #: src/brain/memories-page.tsx
 msgctxt "what the Brain remembers about something"
@@ -12842,10 +12813,6 @@ msgstr "Geen chat bevat dat."
 msgid "No chats here yet."
 msgstr "Hier zijn nog geen chats."
 
-#: src/settings/storage-card.tsx
-msgid "No clearable caches found in the files counted so far."
-msgstr "Geen te legen caches gevonden in de tot nu toe getelde bestanden."
-
 #: src/apps/app-code.tsx
 msgid "No code yet"
 msgstr "Nog geen code"
@@ -13407,7 +13374,6 @@ msgid "Not checked yet"
 msgstr "Nog niet gecontroleerd"
 
 #: src/activity/audit-log.tsx
-#: src/settings/storage-card.tsx
 msgid "Not cleared"
 msgstr "Niet gewist"
 
@@ -13701,10 +13667,6 @@ msgstr "Niets gewijzigd: beide zijn gelijk."
 msgid "Nothing changed."
 msgstr "Niets gewijzigd."
 
-#: src/settings/storage-card.tsx
-msgid "Nothing else needs clearing right now."
-msgstr "Er hoeft nu niets meer gewist te worden."
-
 #: src/onboarding/place-picker.tsx
 msgid "Nothing found"
 msgstr "Niets gevonden"
@@ -13772,10 +13734,6 @@ msgstr "Niets gevonden. Typ de naam om het aan te vragen."
 #: src/agents/new-agent.tsx
 msgid "Nothing more"
 msgstr "Niets meer"
-
-#: src/settings/storage-card.tsx
-msgid "Nothing needed clearing"
-msgstr "Er hoefde niets geleegd te worden"
 
 #: src/brain/interviews.tsx
 msgid "Nothing needs you right now."
@@ -14270,10 +14228,6 @@ msgstr "Alleen de eigenaar van de app of een beheerder kan deze app verwijderen.
 #: src/workflows/runs.tsx
 msgid "Only the first {runsPageSize} runs are included."
 msgstr "Alleen de eerste {runsPageSize} runs tellen mee."
-
-#: src/settings/storage-card.tsx
-msgid "Only the first 50,000 files per storage area were counted, so every figure here is a minimum. Clear caches or remove unused files and rescan, or contact Grasp for a full count."
-msgstr "Alleen de eerste 50.000 bestanden per opslaggebied zijn geteld, dus elk getal hier is een minimum. Leeg caches of verwijder ongebruikte bestanden en scan opnieuw, of neem contact op met Grasp voor een volledige telling."
 
 #: src/workflows/resource-runs.tsx
 #: src/workflows/runs-panel.tsx
@@ -18263,6 +18217,10 @@ msgstr "Sommige gebeurtenissen daar pasten niet bij wat de connector van de verb
 #: src/error-words.ts
 msgid "Some of their connections are still being disconnected. Grasp finishes erasing their data by itself once that's done."
 msgstr "Sommige van hun koppelingen worden nog ontkoppeld. Grasp wist hun gegevens daarna vanzelf."
+
+#: src/settings/storage-card.tsx
+msgid "Some stored items couldn't be counted, so every figure here is a minimum. Rescan later, or contact Grasp for a full count."
+msgstr "Sommige opgeslagen items konden niet worden geteld, dus elk getal hier is een minimum. Scan later opnieuw of neem contact op met Grasp voor een volledige telling."
 
 #: src/agents/setup/words.ts
 msgid "Some teams"

@@ -19,11 +19,10 @@ import { durationTokenMs, storageParts } from "./storage-parts.ts";
 // Settings › Storage's dither (storage-paint.ts) in its tray: a sunken
 // well of the card, the canvas filling it edge to edge at the screen's own
 // pixels, its rounded corners clipping the cells and its rim drawn over
-// them,
-// sized again as the tray is and painted again in the theme's inks as the
-// theme changes. Pointing at a part says which (`onPoint`), as the legend
-// does; the legend says everything the matrix shows, so the canvas itself
-// is hidden from screen readers.
+// them, sized again as the tray is and painted again in the theme's inks
+// as the theme changes. Pointing at a part says which (`onPoint`), as the
+// legend does; the legend says everything the matrix shows, so the canvas
+// itself is hidden from screen readers.
 
 const styles = stylex.create({
   tray: {
@@ -48,7 +47,7 @@ const styles = stylex.create({
   },
 });
 
-/** What the matrix paints with: each part's ink, the free room's, the scan's, read where it stands. */
+/** What the matrix paints with: each part's ink, the empty grain's, the reveal's, read where it stands. */
 const inksOf = (element: Element): MatrixInks => ({
   parts: new Map(
     storageCategoryIds.map((id) => [
@@ -56,24 +55,16 @@ const inksOf = (element: Element): MatrixInks => ({
       rgb(token(element, storageParts[id].ink)),
     ])
   ),
-  free: rgb(token(element, "--damsko-muted-foreground")),
+  grain: rgb(token(element, "--damsko-muted-foreground")),
   scan: rgb(token(element, "--storage-scan")),
   dark: lightness(rgb(token(element, "--damsko-card"))) < 0.5,
 });
 
 /** Motion lengths read from Damsko's CSS duration tokens, each within 300 ms. */
-const durationsOf = (element: Element): MatrixDurations => {
-  const open = durationTokenMs(element, "--damsko-duration-open", 300);
-  return {
-    reveal: open,
-    work: open,
-    settle: open,
-    hover: durationTokenMs(element, "--damsko-duration-hover", 150),
-    dissolveSpread: durationTokenMs(element, "--damsko-duration-mark", 200),
-    dissolveJitter: durationTokenMs(element, "--damsko-duration-stagger", 90),
-    drift: durationTokenMs(element, "--damsko-duration-ui", 250),
-  };
-};
+const durationsOf = (element: Element): MatrixDurations => ({
+  reveal: durationTokenMs(element, "--damsko-duration-open", 300),
+  hover: durationTokenMs(element, "--damsko-duration-hover", 150),
+});
 
 /** What the matrix stands for: each part's bytes, in order. */
 const dataOf = (summary: OrgStorageSummary): MatrixData => ({
@@ -132,22 +123,13 @@ const paintOn = (
   };
 };
 
-/** The dither of `summary`, its changes painted as they come. */
+/** The dither of `summary`, revealed on each scan. */
 export const StorageMatrix = ({
   summary,
-  arrival,
-  scanning,
-  dissolving,
   focus,
   onPoint,
 }: {
   summary: OrgStorageSummary;
-  /** How `summary` arrives: under the scan's light, or closing up after a clear. */
-  arrival: "reveal" | "settle";
-  /** A count is out: the light sweeps until it answers. */
-  scanning: boolean;
-  /** The share of the caches clearing lets go of while it runs; 0 when it isn't. */
-  dissolving: number;
   /** The part pointed at here or in the legend. */
   focus: StorageCategoryId | undefined;
   onPoint: (id?: StorageCategoryId) => void;
@@ -163,27 +145,9 @@ export const StorageMatrix = ({
     };
   }, []);
 
-  // In this order: what arrived first, then what ended with it, so a
-  // scan or a clear that ended without an answer is told apart.
   useEffect(() => {
-    paintRef.current?.show(dataOf(summary), arrival);
-  }, [summary, arrival]);
-
-  useEffect(() => {
-    if (scanning) {
-      paintRef.current?.scan();
-    } else {
-      paintRef.current?.scanFailed();
-    }
-  }, [scanning]);
-
-  useEffect(() => {
-    if (dissolving > 0) {
-      paintRef.current?.dissolve("caches", dissolving);
-    } else {
-      paintRef.current?.restore();
-    }
-  }, [dissolving]);
+    paintRef.current?.show(dataOf(summary));
+  }, [summary]);
 
   useEffect(() => {
     paintRef.current?.focus(focus);

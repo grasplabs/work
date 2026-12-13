@@ -1,17 +1,11 @@
 import type {
-  ClearCachesResult,
   OrgStorageSummary,
   StorageCategory,
   StorageCategoryId,
 } from "@grasp-os/shared/org-storage";
 import { Button } from "@grasp-os/ui/components/button";
-import { Card, CardContent, CardFooter } from "@grasp-os/ui/components/card";
-import {
-  CircleCheckIcon,
-  Icon,
-  RefreshCwIcon,
-  ZapIcon,
-} from "@grasp-os/ui/lib/icons";
+import { Card, CardContent } from "@grasp-os/ui/components/card";
+import { Icon, RefreshCwIcon } from "@grasp-os/ui/lib/icons";
 import { focusRing, visuallyHidden } from "@grasp-os/ui/lib/styles";
 import {
   colors,
@@ -27,7 +21,6 @@ import * as stylex from "@stylexjs/stylex";
 import { useEffect, useRef, useState } from "react";
 
 import { readWithin } from "../core-connection.ts";
-import { changeFailureText } from "../core-dropped-error.ts";
 import { deadline } from "../core.ts";
 import { ErrorText } from "../error-text.tsx";
 import { failureText } from "../error-words.ts";
@@ -36,23 +29,19 @@ import { StorageMatrix } from "./storage-matrix.tsx";
 import {
   durationTokenMs,
   storageBytes,
+  storageCallMs,
   storageParts,
 } from "./storage-parts.ts";
 import { storageInks } from "./storage.stylex.ts";
 
-// Settings › Storage, for admins: what the organization stores, counted by
-// core (`orgSettings.storage()`), as one card. At its head the total
-// stored, with one line under it that says what is going on: the file
-// count, a scan or clear under way, what a clear freed, or the part
-// pointed at; Rescan counts again. Then the Bayer halftone bar
-// (storage-matrix.tsx), the nine parts as a legend whose rows point at
-// theirs on the bar and keep it pointed at when pressed, and at the card's
-// foot what clearing the caches would free, with Clear caches
-// (`orgSettings.clearCaches()`). Below the card, a short note names what
-// is counted and what is not.
-
-/** How long a count or a clear may take: a scan reads every file's listing. */
-const storageCallMs = 30_000;
+// Settings › Storage, for admins: read-only view of what the organization
+// stores, counted by core (`orgSettings.storage()`), as one card. At its
+// head the total stored, with one line under it for the stored-item count,
+// a scan under way, or the part pointed at; Rescan counts again. Then the
+// Bayer halftone bar (storage-matrix.tsx) and the nine parts as a legend
+// whose rows point at theirs on the bar and keep it pointed at when
+// pressed. Below the card, a short note names what is counted and what is
+// not.
 
 const styles = stylex.create({
   stack: { display: "grid", gap: space["4"], minWidth: 0 },
@@ -92,7 +81,6 @@ const styles = stylex.create({
     color: colors.mutedForeground,
     fontVariantNumeric: "tabular-nums",
   },
-  success: { color: colors.success },
   note: {
     margin: 0,
     fontFamily: font.sans,
@@ -160,21 +148,6 @@ const styles = stylex.create({
     color: colors.mutedForeground,
     fontVariantNumeric: "tabular-nums",
   },
-  foot: {
-    display: "flex",
-    flexWrap: "wrap",
-    alignItems: "center",
-    justifyContent: "space-between",
-    gap: space["3"],
-    width: "100%",
-  },
-  reclaim: {
-    display: "flex",
-    alignItems: "center",
-    gap: space["2"],
-    minWidth: 0,
-    margin: 0,
-  },
 });
 
 /** Each part's ink, for its marks: its legend icon and the status line's dot. */
@@ -198,15 +171,36 @@ const easeOut = (progress: number): number => 1 - (1 - progress) ** 3;
 /**
  * `bytes`, counted up (or down) from what it showed before over Damsko's
  * `open` duration (300 ms); shown immediately with no animation frames
- * under reduced motion. A screen reader reads the total alone, never the
- * count on its way.
+ * under reduced motion, and stops immediately if the preference turns on
+ * mid-count. A screen reader reads the final total alone.
  */
-const CountingBytes = ({ bytes }: { bytes: number }) => {
+const CountingBytes = ({
+  bytes,
+  floor = false,
+}: {
+  bytes: number;
+  floor?: boolean;
+}) => {
   const [counted, setCounted] = useState(bytes);
   const shownRef = useRef(bytes);
   useEffect(() => {
+    const motion = matchMedia("(prefers-reduced-motion: reduce)");
     let frame: number | undefined;
-    if (reducedMotion() || shownRef.current === bytes) {
+    const stopAndSnap = (): void => {
+      if (frame !== undefined) {
+        cancelAnimationFrame(frame);
+        frame = undefined;
+      }
+      shownRef.current = bytes;
+      setCounted(bytes);
+    };
+    const onMotion = (): void => {
+      if (motion.matches) {
+        stopAndSnap();
+      }
+    };
+    motion.addEventListener("change", onMotion);
+    if (motion.matches || shownRef.current === bytes) {
       shownRef.current = bytes;
     } else {
       const from = shownRef.current;
@@ -217,27 +211,33 @@ const CountingBytes = ({ bytes }: { bytes: number }) => {
       );
       const startedAt = performance.now();
       frame = requestAnimationFrame(function step(now) {
+        if (motion.matches) {
+          stopAndSnap();
+          return;
+        }
         const progress = span <= 0 ? 1 : Math.min(1, (now - startedAt) / span);
         const value = from + (bytes - from) * easeOut(progress);
         shownRef.current = value;
         setCounted(value);
-        if (progress < 1) {
-          frame = requestAnimationFrame(step);
-        }
+        frame = progress < 1 ? requestAnimationFrame(step) : undefined;
       });
     }
     return () => {
+      motion.removeEventListener("change", onMotion);
       if (frame !== undefined) {
         cancelAnimationFrame(frame);
       }
     };
   }, [bytes]);
+  const options = { floor };
   return (
     <>
       <span aria-hidden="true">
-        {storageBytes(reducedMotion() ? bytes : counted)}
+        {storageBytes(reducedMotion() ? bytes : counted, options)}
       </span>
-      <span {...stylex.props(visuallyHidden)}>{storageBytes(bytes)}</span>
+      <span {...stylex.props(visuallyHidden)}>
+        {storageBytes(bytes, options)}
+      </span>
     </>
   );
 };
@@ -251,55 +251,46 @@ const partOf = (
     id,
     bytes: 0,
     count: 0,
-    reclaimableBytes: 0,
   };
 
-/** Where the storage is: a count or a clear under way, or neither. */
-type Phase = "idle" | "scanning" | "clearing";
-
-/** The line under the total: what is going on, or what the part pointed at holds. */
+/** The line under the total: a scan under way, what the part pointed at holds, or the item count. */
 const StatusLine = ({
   summary,
-  phase,
+  scanning,
   focus,
-  freed,
 }: {
   summary: OrgStorageSummary;
-  phase: Phase;
+  scanning: boolean;
   focus: StorageCategoryId | undefined;
-  freed: ClearCachesResult | undefined;
 }) => {
   const { t, i18n } = useLingui();
-  if (phase === "scanning") {
+  if (scanning) {
     return (
       <p {...stylex.props(styles.status)}>{t`Scanning company storage…`}</p>
     );
   }
-  if (phase === "clearing") {
-    return <p {...stylex.props(styles.status)}>{t`Clearing caches…`}</p>;
-  }
   if (focus !== undefined) {
     const part = partOf(summary, focus);
     const name = i18n._(storageParts[focus].label);
-    const size = storageBytes(part.bytes);
-    const files = part.count;
+    const size = storageBytes(part.bytes, { floor: summary.truncated });
+    const items = part.count;
     let detail: string;
     if (summary.truncated) {
       detail =
         part.bytes === 0 || focus === "workspace_db"
           ? t`${name} · At least ${size}`
-          : t`${plural(files, {
-              one: `${name} · At least ${size} · at least # file`,
-              other: `${name} · At least ${size} · at least # files`,
+          : t`${plural(items, {
+              one: `${name} · At least ${size} · at least # stored item`,
+              other: `${name} · At least ${size} · at least # stored items`,
             })}`;
     } else if (part.bytes === 0) {
       detail = t`${name} · Nothing stored yet`;
     } else if (focus === "workspace_db") {
       detail = t`${name} · ${size}`;
     } else {
-      detail = t`${plural(files, {
-        one: `${name} · ${size} · # file`,
-        other: `${name} · ${size} · # files`,
+      detail = t`${plural(items, {
+        one: `${name} · ${size} · # stored item`,
+        other: `${name} · ${size} · # stored items`,
       })}`;
     }
     return (
@@ -309,31 +300,20 @@ const StatusLine = ({
       </p>
     );
   }
-  if (freed !== undefined) {
-    const cleared = storageBytes(freed.freedBytes);
-    return (
-      <p {...stylex.props(styles.status, styles.success)}>
-        <Icon icon={CircleCheckIcon} />
-        {freed.deletedCount > 0
-          ? t`Freed ${cleared}`
-          : t`Nothing needed clearing`}
-      </p>
-    );
-  }
-  const totalFiles = summary.categories
+  const totalItems = summary.categories
     .filter(({ id }) => id !== "workspace_db")
     .reduce((sum, { count }) => sum + count, 0);
   if (summary.truncated) {
     return (
       <p {...stylex.props(styles.status)}>
-        {t`${plural(totalFiles, {
-          one: "At least # file counted across your deployment",
-          other: "At least # files counted across your deployment",
+        {t`${plural(totalItems, {
+          one: "At least # stored item counted across your deployment",
+          other: "At least # stored items counted across your deployment",
         })}`}
       </p>
     );
   }
-  if (totalFiles === 0) {
+  if (totalItems === 0) {
     return (
       <p {...stylex.props(styles.status)}>
         {summary.totalBytes === 0 ? t`Nothing stored yet` : t`Database only`}
@@ -342,9 +322,9 @@ const StatusLine = ({
   }
   return (
     <p {...stylex.props(styles.status)}>
-      {t`${plural(totalFiles, {
-        one: "# file stored across your deployment",
-        other: "# files stored across your deployment",
+      {t`${plural(totalItems, {
+        one: "# stored item across your deployment",
+        other: "# stored items across your deployment",
       })}`}
     </p>
   );
@@ -366,7 +346,7 @@ const Legend = ({
   return (
     <ul {...stylex.props(styles.legend)}>
       {summary.categories.map(({ id, bytes }) => {
-        const size = storageBytes(bytes);
+        const size = storageBytes(bytes, { floor: summary.truncated });
         return (
           <li key={id}>
             <button
@@ -418,23 +398,15 @@ export const StorageSettings = ({
 }) => {
   const { t } = useLingui();
   const core = useCore();
-  const [shown, setShown] = useState<{
-    summary: OrgStorageSummary;
-    arrival: "reveal" | "settle";
-  }>({ summary: initial, arrival: "reveal" });
-  const [phase, setPhase] = useState<Phase>("idle");
-  const [freed, setFreed] = useState<ClearCachesResult>();
+  const [summary, setSummary] = useState(initial);
+  const [scanning, setScanning] = useState(false);
   const [failure, setFailure] = useState<string>();
   const [pointed, setPointed] = useState<StorageCategoryId>();
   const [pinned, setPinned] = useState<StorageCategoryId>();
-  const { summary } = shown;
-  const caches = partOf(summary, "caches");
-  const reclaimable = summary.reclaimableCacheBytes;
 
   const rescan = async (): Promise<void> => {
-    setPhase("scanning");
+    setScanning(true);
     setFailure(undefined);
-    setFreed(undefined);
     let counted: OrgStorageSummary;
     try {
       counted = await readWithin(
@@ -443,38 +415,15 @@ export const StorageSettings = ({
         deadline(storageCallMs)
       );
     } catch (error) {
-      setPhase("idle");
+      setScanning(false);
       setFailure(failureText(error));
       // The Button says it failed; the reason stays under the card's head.
       throw error;
     }
-    setPhase("idle");
-    setShown({ summary: counted, arrival: "reveal" });
+    setScanning(false);
+    setSummary(counted);
   };
 
-  const clear = async (): Promise<void> => {
-    setPhase("clearing");
-    setFailure(undefined);
-    setFreed(undefined);
-    let result: ClearCachesResult;
-    try {
-      // Safe twice: a second clear finds nothing more to delete.
-      result = await core.withSession(
-        async (session) => await session.orgSettings.clearCaches(),
-        deadline(storageCallMs),
-        { repeatable: true }
-      );
-    } catch (error) {
-      setPhase("idle");
-      setFailure(changeFailureText(error));
-      throw error;
-    }
-    setPhase("idle");
-    setFreed(result);
-    setShown({ summary: result.storage, arrival: "settle" });
-  };
-
-  const caching = storageBytes(reclaimable);
   return (
     <div {...stylex.props(styles.stack)}>
       <Card aria-label={t`Company storage`} asChild>
@@ -488,7 +437,7 @@ export const StorageSettings = ({
                       <Trans>
                         At least{" "}
                         <span {...stylex.props(styles.used)}>
-                          <CountingBytes bytes={summary.totalBytes} />
+                          <CountingBytes bytes={summary.totalBytes} floor />
                         </span>{" "}
                         stored
                       </Trans>
@@ -503,19 +452,17 @@ export const StorageSettings = ({
                   </p>
                   <StatusLine
                     focus={pointed ?? pinned}
-                    freed={freed}
-                    phase={phase}
+                    scanning={scanning}
                     summary={summary}
                   />
                   {summary.truncated ? (
                     <p {...stylex.props(styles.note)}>
-                      {t`Only the first 50,000 files per storage area were counted, so every figure here is a minimum. Clear caches or remove unused files and rescan, or contact Grasp for a full count.`}
+                      {t`Some stored items couldn't be counted, so every figure here is a minimum. Rescan later, or contact Grasp for a full count.`}
                     </p>
                   ) : null}
                   <ErrorText>{failure}</ErrorText>
                 </div>
                 <Button
-                  disabled={phase === "clearing"}
                   errorText={t`Not scanned`}
                   loadingText={t`Scanning`}
                   onClick={rescan}
@@ -527,15 +474,8 @@ export const StorageSettings = ({
                 </Button>
               </div>
               <StorageMatrix
-                arrival={shown.arrival}
-                dissolving={
-                  phase === "clearing" && caches.bytes > 0
-                    ? caches.reclaimableBytes / caches.bytes
-                    : 0
-                }
                 focus={pointed ?? pinned}
                 onPoint={setPointed}
-                scanning={phase === "scanning"}
                 summary={summary}
               />
               <Legend
@@ -546,44 +486,10 @@ export const StorageSettings = ({
               />
             </div>
           </CardContent>
-          <CardFooter>
-            <div {...stylex.props(styles.foot)}>
-              {reclaimable > 0 ? (
-                <p {...stylex.props(styles.reclaim)}>
-                  <span {...stylex.props(inkStyles.caches)}>
-                    <Icon icon={ZapIcon} />
-                  </span>
-                  {summary.truncated
-                    ? t`Caches are using at least ${caching}. Apps and voice rebuild them automatically when needed.`
-                    : t`Caches are using ${caching}. Apps and voice rebuild them automatically when needed.`}
-                </p>
-              ) : (
-                <p {...stylex.props(styles.reclaim, styles.success)}>
-                  <Icon icon={CircleCheckIcon} />
-                  {summary.truncated
-                    ? t`No clearable caches found in the files counted so far.`
-                    : t`Nothing else needs clearing right now.`}
-                </p>
-              )}
-              {reclaimable > 0 ? (
-                <Button
-                  disabled={phase === "scanning"}
-                  errorText={t`Not cleared`}
-                  loadingText={t`Clearing caches`}
-                  onClick={clear}
-                  size="sm"
-                  successText={t`Cleared`}
-                  variant="outline"
-                >
-                  {t`Clear caches`}
-                </Button>
-              ) : null}
-            </div>
-          </CardFooter>
         </section>
       </Card>
       <p {...stylex.props(styles.note)}>
-        {t`Counts stored files, Brain files and index, the audit archive, and the main database. Chat conversations and the Brain's own database aren't counted.`}
+        {t`Counts stored items across files, Brain sources and index, the audit archive, and the main database. Chat conversations and the Brain's own database aren't counted.`}
       </p>
     </div>
   );

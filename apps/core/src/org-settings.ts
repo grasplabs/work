@@ -20,10 +20,7 @@ import type {
   StaffAccessSettings,
   StaffAccessView,
 } from "@grasp-os/shared/org-settings";
-import type {
-  ClearCachesResult,
-  OrgStorageSummary,
-} from "@grasp-os/shared/org-storage";
+import type { OrgStorageSummary } from "@grasp-os/shared/org-storage";
 import { isAdmin, roleErrors } from "@grasp-os/shared/roles";
 import type { Identity } from "@grasp-os/shared/rpc";
 import { and, eq, not, sql } from "drizzle-orm";
@@ -58,7 +55,7 @@ import {
 // value differs, with its audit event in the same batch, naming the
 // fields that changed, never their values (an address or an email is the
 // client's business, not the log's). Beside them, what the organization
-// stores, and clearing its caches (org-storage.ts).
+// stores (org-storage.ts).
 
 /** A kind of setting: its row, how it is checked, and what it is until set. */
 interface Kind<T> {
@@ -339,14 +336,6 @@ export class OrgSettingsRpc extends CoreRpcTarget implements OrgSettingsApi {
       // Loaded at its first use: a scan of the buckets, rarely asked for.
       const { storageOf } = await import("./org-storage.ts");
       return await storageOf(this.#env);
-    });
-  }
-
-  async clearCaches(): Promise<ClearCachesResult> {
-    return await withPerson(this.#check, async (by) => {
-      requireReader(by);
-      const { clearCaches } = await import("./org-storage.ts");
-      return await clearCaches(this.#env, by);
     });
   }
 
