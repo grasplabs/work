@@ -52,10 +52,9 @@ import { useAsk } from "./use-ask.ts";
 // to ask in, centred, with no bar over the page, as on #2503. Asking
 // glides the box down to the foot of the chat it opens (`chat-ask`,
 // styles.css) as the rest fades with the page.
-// Make something comes here too (`make`, from `?make=app` or
-// `?make=workflow`), on the person's background (their look,
-// backdrop-look.ts, chosen in Settings › Appearance; sand until they
-// choose): what to get done, how to say it and
+// Chat and Make something share the account background chosen in Settings
+// › Appearance. Make something (`?make=app` or `?make=workflow`) adds
+// what to get done, how to say it and
 // ideas to start from under the box (make/make-ideas.tsx), the blueprints for
 // an App, a few starting sentences for a workflow; the first question
 // starts the chat with what to make (`ChatMake`), which the chat keeps.
@@ -65,22 +64,12 @@ import { useAsk } from "./use-ask.ts";
 // Grasp's one chat (global-chat.tsx), which opens full screen over the
 // page with the answer coming in, as on every other page.
 // Plain Chat's start, with nothing to make and no brief, is Grasp's home,
-// in the page's own scheme, on a wide green wash: Grasp's mark drawn in
-// still sand (sand-mark/), and under it the greeting by the time of day
+// with Grasp's mark in still sand (sand-mark/), then the time of day
 // and the person's name; then the box, one line until what is typed needs
 // more, in the middle of the page, and a row of ways to begin under that
 // (Home).
 
 const NARROW = media.maxSm;
-
-// Home's wash, from the back: sea across the whole width from the top,
-// fading by the page's middle (pine on a dark ground); a mint bloom on the
-// start side and a sea one on the end side, out to the page's edges; and
-// over the mark a little lime in sea, a sage light, never yellow.
-const washWide = `radial-gradient(120% 82% at 50% 0%, light-dark(color-mix(in oklch, ${colors.brandSea} 22%, transparent), color-mix(in oklch, ${colors.brandPine} 26%, transparent)) 0%, transparent 100%)`;
-const washStart = `radial-gradient(56% 70% at 6% 34%, light-dark(color-mix(in oklch, ${colors.brandMint} 8%, transparent), color-mix(in oklch, ${colors.brandPine} 16%, transparent)) 0%, transparent 100%)`;
-const washEnd = `radial-gradient(56% 70% at 94% 26%, light-dark(color-mix(in oklch, ${colors.brandSea} 18%, transparent), color-mix(in oklch, ${colors.brandMint} 5%, transparent)) 0%, transparent 100%)`;
-const washHeart = `radial-gradient(40% 36% at 50% 24%, light-dark(color-mix(in oklch, color-mix(in oklch, ${colors.brandLime} 45%, ${colors.brandSea}) 26%, transparent), color-mix(in oklch, ${colors.brandMint} 8%, transparent)) 0%, transparent 100%)`;
 
 const styles = stylex.create({
   // The whole screen: as tall as the page, its column in the middle.
@@ -137,15 +126,6 @@ const styles = stylex.create({
     gap: space["4"],
     width: "100%",
     minWidth: 0,
-  },
-  // Home: the page's ground, under its green wash.
-  home: {
-    flexGrow: 1,
-    minHeight: "100%",
-    display: "flex",
-    flexDirection: "column",
-    backgroundColor: colors.background,
-    backgroundImage: `${washHeart}, ${washStart}, ${washEnd}, ${washWide}`,
   },
   // Home's column, as tall as the screen, in three rows: the mark and the
   // greeting at the foot of the first, the box in the second and what is
@@ -389,7 +369,7 @@ export const ChatStart = ({
   const { offered, modelsUnavailable, retry } = useGlobalChat();
   // What stands behind: the person's look, chosen in Settings › Appearance.
   const { identity } = useRouteContext({ from: "/_shell" });
-  const look = useLook(identity.userId);
+  const look = useLook();
   // The column the backdrop keeps clear of.
   const column = useRef<HTMLDivElement>(null);
   // With no bar over the page, the sidebar's trigger where the sidebar is away.
@@ -483,39 +463,30 @@ export const ChatStart = ({
       <ModelsUnavailableNotice onRetry={retry} why={modelsUnavailable} />
     </div>
   );
-  if (home) {
-    return (
-      <>
-        {trigger}
-        <div {...stylex.props(styles.home)}>
-          <section aria-labelledby="new-chat" {...stylex.props(styles.screen)}>
-            <div
-              ref={column}
-              {...stylex.props(styles.column, styles.homeColumn)}
-            >
-              <div {...stylex.props(styles.hero)}>
-                <SandMark style={styles.mark} />
-                <HomeGreeting fullName={identity.name} />
-              </div>
-              {box}
-              <WaysToBegin
-                builds={canBuild(identity.role)}
-                onPick={canPick ? pick : undefined}
-              />
-            </div>
-          </section>
-        </div>
-      </>
-    );
-  }
   return (
     <>
       {trigger}
       <Backdrop clear={column} variant={look}>
         <section aria-labelledby="new-chat" {...stylex.props(styles.screen)}>
-          <div ref={column} {...stylex.props(styles.column)}>
-            <Greeting />
+          <div
+            ref={column}
+            {...stylex.props(styles.column, home && styles.homeColumn)}
+          >
+            {home ? (
+              <div {...stylex.props(styles.hero)}>
+                <SandMark style={styles.mark} />
+                <HomeGreeting fullName={identity.name} />
+              </div>
+            ) : (
+              <Greeting />
+            )}
             {box}
+            {home ? (
+              <WaysToBegin
+                builds={canBuild(identity.role)}
+                onPick={canPick ? pick : undefined}
+              />
+            ) : null}
             {make === undefined ? null : (
               <Making ideas={ideas} onPick={canPick ? pick : undefined} />
             )}

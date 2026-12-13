@@ -79,6 +79,7 @@
     "./subject-members": "./src/subject-members.ts",
     "./thinking": "./src/thinking.ts",
     "./brain-records": "./src/brain-records.ts",
+    "./backdrop": "./src/backdrop.ts",
     "./brain-exports": "./src/brain-exports.ts",
     "./brain-report": "./src/brain-report.ts",
     "./capability": "./src/capability.ts",

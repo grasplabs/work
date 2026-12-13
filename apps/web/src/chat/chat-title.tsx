@@ -1,5 +1,7 @@
 import { Shimmer } from "@grasp-os/ui/components/shimmer";
-import { duration } from "@grasp-os/ui/lib/tokens.stylex";
+import { visuallyHidden } from "@grasp-os/ui/lib/styles";
+import { duration, media } from "@grasp-os/ui/lib/tokens.stylex";
+import { durations } from "@grasp-os/ui/lib/tokens.values";
 import { motionVars } from "@grasp-os/ui/lib/vars.stylex";
 import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
@@ -22,14 +24,9 @@ import { namingSeedOf, namingShown } from "./chat-starts.ts";
 // (reloaded, from the sidebar, started from the panel) shows its name as
 // it stands. Under reduced motion the name just appears.
 
-/** How long the head waits for core's title before it shows the seed. */
+// Cap the loading indicator if naming fails. Only an actual title from
+// core or a rename can replace the seed, even after this wait ends.
 const namingWaitMs = 12_000;
-
-/**
- * How long the name is drawn in before the head takes it: Damsko's ui time
- * (`duration.ui`, 250 ms), and a frame or two to land.
- */
-const revealMs = 300;
 
 /**
  * Where a new chat's title stands: still to come, being drawn in, or the
@@ -97,7 +94,7 @@ export const useTitleStage = (
           stage: now.stage === "naming" ? "revealing" : "named",
         }));
       },
-      stage === "naming" ? namingWaitMs : revealMs
+      stage === "naming" ? namingWaitMs : durations.ui
     );
     return () => {
       clearTimeout(timer);
@@ -145,7 +142,7 @@ const styles = stylex.create({
     maskImage: "linear-gradient(90deg, black 40%, transparent 60%)",
     maskSize: "250% 100%",
     maskRepeat: "no-repeat",
-    animationName: inked,
+    animationName: { default: inked, [media.reducedMotion]: "none" },
     animationDuration: motionVars.ui,
     animationTimingFunction: duration.ease,
     animationFillMode: "both",
@@ -166,9 +163,12 @@ export const ChatTitleComing = ({
   const { t } = useLingui();
   if (stage === "naming") {
     return (
-      <span {...stylex.props(styles.slot)}>
-        <Shimmer wrap={false}>{t`Naming the chat`}</Shimmer>
-      </span>
+      <>
+        <span {...stylex.props(visuallyHidden)}>{name}</span>
+        <span aria-hidden="true" {...stylex.props(styles.slot)}>
+          <Shimmer wrap={false}>{t`Naming the chat`}</Shimmer>
+        </span>
+      </>
     );
   }
   return <span {...stylex.props(styles.slot, styles.reveal)}>{name}</span>;

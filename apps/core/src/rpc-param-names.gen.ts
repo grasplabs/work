@@ -443,7 +443,9 @@ export const rpcParamNames: ParamNames = {
     "revoke": ["id"],
   },
   "SessionRpc": {
+    "backdrop": [],
     "dictationSetUp": [],
+    "setBackdrop": ["look"],
     "setName": ["name"],
     "whoami": [],
   },

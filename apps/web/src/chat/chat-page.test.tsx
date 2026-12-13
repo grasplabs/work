@@ -604,6 +604,10 @@ describe("a chat's own page", () => {
       const { listChanged } = await opened("chat-new");
       const naming = headTitle();
 
+      expect(document.querySelector("header")?.textContent).toContain(
+        "Naming the chat"
+      );
+
       // Core's name comes through the list alone: its read still says the seed.
       listChanged({ ...summaryOf("chat-new"), title: "Late invoices" });
       const drawing = headTitle();
@@ -617,10 +621,35 @@ describe("a chat's own page", () => {
       await opened("chat-new");
 
       expect({ naming, drawing, named, again: headTitle() }).toStrictEqual({
-        naming: { renamable: false, words: "Naming the chat" },
+        naming: { renamable: false, words: seed },
         drawing: { renamable: false, words: "Late invoices" },
         named: { renamable: true, words: "Late invoices" },
         again: { renamable: true, words: seed },
+      });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("keeps the first words when naming takes too long and accepts a later title", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      const seed = summaryOf("chat-new").title;
+      starting("chat-new", { key: crypto.randomUUID(), title: seed });
+      openedStarting("chat-new");
+      const { listChanged } = await opened("chat-new");
+      act(() => {
+        vi.advanceTimersByTime(12_000);
+      });
+      act(() => {
+        vi.advanceTimersByTime(300);
+      });
+      const waiting = headTitle();
+      listChanged({ ...summaryOf("chat-new"), title: "Late invoices" });
+
+      expect({ waiting, named: headTitle() }).toStrictEqual({
+        waiting: { renamable: true, words: seed },
+        named: { renamable: true, words: "Late invoices" },
       });
     } finally {
       vi.useRealTimers();
@@ -639,7 +668,7 @@ describe("a chat's own page", () => {
     await opened("chat-new");
 
     expect({ naming, again: headTitle() }).toStrictEqual({
-      naming: { renamable: false, words: "Naming the chat" },
+      naming: { renamable: false, words: seed },
       again: { renamable: true, words: seed },
     });
   });
@@ -693,7 +722,7 @@ describe("a chat's own page", () => {
         head: headTitle(),
         renamed: rename.mock.calls,
       }).toStrictEqual({
-        naming: { renamable: false, words: "Naming the chat" },
+        naming: { renamable: false, words: seed },
         focused: true,
         kept: "Annual review",
         open: false,
