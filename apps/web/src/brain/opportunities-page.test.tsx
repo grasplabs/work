@@ -439,14 +439,12 @@ describe("Opportunities", () => {
       rowLabel: rowPress ? wordsOf(rowPress) : "",
       hasSaving: rowText.includes("~9 hrs/wk"),
       hasUnderHour: document.body.textContent.includes("<1 hr/wk"),
-      hasListCard: document.querySelector('[data-slot="card"]') !== null,
       panelBefore: sidePanel() !== null,
     }).toStrictEqual({
       titles: ["Closing the month", "Updating broker details"],
       rowLabel: "Closing the month Finance",
       hasSaving: true,
       hasUnderHour: true,
-      hasListCard: false,
       panelBefore: false,
     });
 

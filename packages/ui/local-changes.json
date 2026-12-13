@@ -130,11 +130,6 @@
     "since": "2026-12-13"
   },
   {
-    "path": "src/components/side-panel.tsx",
-    "reason": "SidePanelHeader meta items keep their leading dot with them and clip it at the start of each wrapped line so no line ends or starts on a dangling dot.",
-    "since": "2026-12-13"
-  },
-  {
     "path": "src/components/sidebar.stylex.ts",
     "reason": "sidebarRowVars.fade: the time a row's colours and its action take to change, which its menu item sets (0s while the pointer or focus comes onto it, sidebar-row-leave as they go), so the row and its action change in the same frame.",
     "since": "2026-12-12"
