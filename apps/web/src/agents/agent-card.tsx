@@ -141,12 +141,17 @@ const styles = stylex.create({
     color: colors.mutedForeground,
   },
   make: {
-    gridTemplateColumns: "auto minmax(0, 1fr)",
-    columnGap: space["4"],
-    paddingBlock: `calc(${space["5"]} - ${size.hairline})`,
-    borderWidth: size.hairline,
-    borderStyle: "dashed",
-    borderColor: colors.border,
+    // Draw the edge without taking space from the shared card grid.
+    "::before": {
+      content: '""',
+      position: "absolute",
+      inset: 0,
+      borderRadius: "inherit",
+      cornerShape: "inherit",
+      borderWidth: size.hairline,
+      borderStyle: "dashed",
+      borderColor: colors.border,
+    },
     backgroundColor: {
       default: colors.muted,
       ":hover": { default: colors.muted, [media.hover]: colors.card },
@@ -159,12 +164,13 @@ const styles = stylex.create({
     transitionTimingFunction: duration.ease,
   },
   makeBadge: {
-    alignSelf: "start",
-    marginBlockStart: space["1"],
+    // The sphere in the card frame (orb/stage.ts) spans 69% and centres at 51%.
+    position: "relative",
+    top: "1%",
     display: "grid",
     placeItems: "center",
-    width: "2.5rem",
-    height: "2.5rem",
+    width: "69%",
+    height: "69%",
     borderRadius: radius.full,
     backgroundColor: colors.card,
     boxShadow: `inset 0 0 0 1px ${colors.border}`,
@@ -189,14 +195,16 @@ export const NewAgentCard = ({
       focusRing
     )}
   >
-    <span aria-hidden="true" {...stylex.props(styles.makeBadge)}>
-      <Icon icon={PlusIcon} />
-    </span>
     <span {...stylex.props(agentCardStyles.words)}>
       <Heading level={2} size="xs">
         <span {...stylex.props(styles.line, styles.name)}>{title}</span>
       </Heading>
       <span {...stylex.props(styles.twoLines, styles.job)}>{line}</span>
+    </span>
+    <span aria-hidden="true" {...stylex.props(agentCardStyles.orb)}>
+      <span {...stylex.props(styles.makeBadge)}>
+        <Icon icon={PlusIcon} />
+      </span>
     </span>
   </Link>
 );
