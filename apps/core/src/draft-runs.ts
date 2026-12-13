@@ -369,14 +369,15 @@ export const draftRunOf = async (
   env: Env,
   by: Pick<Identity, "userId" | "role" | "teams" | "staff">,
   app: AppId,
-  admitted?: WriterRoles
+  admitted?: WriterRoles,
+  viewer = true
 ): Promise<DraftRun> => {
   if (admitted === undefined) {
     await editableApp(env, by, app);
   } else if (!admitted.appBuilder) {
     throw roleErrors.create("role.forbidden");
   }
-  const { shown, seed } = await appPreview(env, app).run();
+  const { shown, seed } = await appPreview(env, app).run(viewer);
   // An App with no server code has nothing to call.
   if (shown.run === undefined) {
     throw appErrors.create("app.not_running");

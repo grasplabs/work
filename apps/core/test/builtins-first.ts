@@ -20,6 +20,7 @@ import { env } from "cloudflare:workers";
 
 import { builtins, fingerprintOf, thisRelease } from "../src/builtins-start.ts";
 import worker from "../src/index.ts";
+import { watchAlarms } from "./reset-storage.ts";
 
 /** Evaluated once per runtime, as this module is. */
 let installed = false;
@@ -55,7 +56,10 @@ export const installBuiltinsFirst = async (): Promise<boolean> => {
   await waitOnExecutionContext(ctx);
   const stored = await runInDurableObject(
     builtins(env),
-    async (_instance, state) => await state.storage.get("installed")
+    async (_instance, state) => {
+      watchAlarms(state);
+      return await state.storage.get("installed");
+    }
   );
   if (!response.ok || stored !== (await fingerprintOf(thisRelease))) {
     throw new Error("The first request didn't install the built-ins");
