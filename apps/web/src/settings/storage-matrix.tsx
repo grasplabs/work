@@ -16,8 +16,8 @@ import type {
 } from "./storage-paint.ts";
 import { durationTokenMs, storageParts } from "./storage-parts.ts";
 
-// Settings › Storage's dither (storage-paint.ts) in its tray: a sunken
-// well of the card, the canvas filling it edge to edge at the screen's own
+// Settings › Storage's dither (storage-paint.ts) in its tray: see-through
+// over the card, the canvas filling it edge to edge at the screen's own
 // pixels, its rounded corners clipping the cells and its rim drawn over
 // them, sized again as the tray is and painted again in the theme's inks
 // as the theme changes. Pointing at a part says which (`onPoint`), as the
@@ -29,7 +29,6 @@ const styles = stylex.create({
     position: "relative",
     overflow: "hidden",
     borderRadius: radius.lg,
-    backgroundColor: colors.muted,
     // Its rim, over the cells, so they run right up to it.
     "::after": {
       content: "''",

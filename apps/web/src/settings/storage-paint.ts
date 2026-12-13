@@ -12,7 +12,8 @@ import type { MatrixBlock } from "./storage-layout.ts";
 // so every cell is as sharp as the screen can draw it and the field reads
 // as print rather than a grid. Each part of the storage is a run of
 // columns in its ink (storage-layout.ts), filled by an ordered 8×8 Bayer
-// dither: full cells and faint ones, airier toward the top and richer
+// dither: full cells print in their part's ink while off cells stay
+// transparent so the card shows through, airier toward the top and richer
 // toward the bottom, over a slow field so the grain never repeats. A
 // hairline one screen pixel wide, as tall as the tray, marks where each
 // part begins; when nothing is stored (or ahead of the initial reveal),
@@ -41,7 +42,7 @@ export interface MatrixInks {
   grain: Rgb;
   /** The reveal light's ink. */
   scan: Rgb;
-  /** Whether it stands on a dark card: faint dots and glows run a little stronger. */
+  /** Whether it stands on a dark card: edges and glows run a little stronger. */
   dark: boolean;
 }
 
@@ -58,9 +59,6 @@ export interface MatrixDurations {
 
 /** A cell's side, in CSS pixels: rounded to whole screen pixels, one at least. */
 const cellCss = 1;
-/** How strongly a part's cell prints where its dither leaves it off, on a light card and a dark one. */
-const faintLight = 0.22;
-const faintDark = 0.28;
 /** How strongly the empty background grain prints, on a light card and a dark one. */
 const emptyLight = 0.13;
 const emptyDark = 0.12;
@@ -71,7 +69,7 @@ const trailPx = 84;
 /** How strongly what the reveal light hasn't reached yet shows. */
 const aheadDim = 0.45;
 
-/** A slow field over the matrix, 0 to 1, that groups strong dots and faint ones. */
+/** A slow field over the matrix, 0 to 1, that varies dot density across the bar. */
 const fieldOf = (x: number, y: number): number => {
   const broad = Math.sin(x * 0.23 + Math.sin(y * 0.7) * 1.3);
   const drift = Math.cos(x * 0.071 - y * 0.41 + 1.7);
@@ -97,9 +95,9 @@ const fieldAt = (column: number, row: number, side: number): number =>
   fieldOf((column * side) / 9, (row * side) / 7.2) - 0.5;
 
 /**
- * Whether a part's cell at `column` and `row` of `rows` prints full rather
- * than faint: a third of them along the top, four in five along the
- * bottom, over a slow field, ordered by the Bayer matrix.
+ * Whether a part's cell at `column` and `row` of `rows` prints rather
+ * than staying transparent: a third of them along the top, four in five
+ * along the bottom, over a slow field, ordered by the Bayer matrix.
  */
 const isFull = (
   column: number,
@@ -467,7 +465,6 @@ export class StoragePaint {
     const pixels = this.#pixels;
     pixels.fill(0);
     const { scan, dark, grain: emptyInk } = this.#inks;
-    const faint = dark ? faintDark : faintLight;
     const grainAlpha = dark ? emptyDark : emptyLight;
     const cell = this.#cell;
     const rows = this.#rows;
@@ -500,9 +497,10 @@ export class StoragePaint {
       }
       const tint = lit > 0 ? toward(ink, scan, lit * 0.75) : ink;
       const strong = pixelOf(tint, shown + lit * 0.6);
-      const soft = pixelOf(tint, faint * shown + lit * 0.6);
       for (let row = 0; row < rows; row += 1) {
-        put(column, row, fulls[column * rows + row] === 1 ? strong : soft);
+        if (fulls[column * rows + row] === 1) {
+          put(column, row, strong);
+        }
       }
     }
     context.putImageData(this.#image, 0, 0);
