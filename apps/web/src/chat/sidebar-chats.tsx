@@ -11,6 +11,8 @@ import {
   ArrowRightIcon,
   HourglassIcon,
   PencilIcon,
+  PinIcon,
+  PinOffIcon,
   TrashIcon,
 } from "@grasp-os/ui/lib/icons";
 import { announce } from "@grasp-os/ui/lib/utils";
@@ -26,6 +28,7 @@ import { useChatList, useMoreChats } from "./chat-list.ts";
 import { useChatsWindow } from "./chat-switcher.tsx";
 import { DeleteChatDialog } from "./delete-chat-dialog.tsx";
 import { useChatOpenBeside } from "./global-chat.tsx";
+import { usePinnedChatIds } from "./pinned-chats.ts";
 
 // The person's recent chats in the sidebar, as the reference's (#2503's
 // chat/sidebar-chats.tsx): the most recently used first, a few of them,
@@ -36,8 +39,8 @@ import { useChatOpenBeside } from "./global-chat.tsx";
 // with its answer and its unread dot once that ends, here, in the
 // background or on another device, with nothing read again.
 
-/** How many recent chats the sidebar lists. */
-const recentCount = 8;
+/** How many recent chats the sidebar lists before showing "Show all". */
+const recentCount = 5;
 
 /**
  * Renaming and archiving a chat from its row, then reading the page again,
@@ -82,12 +85,14 @@ const useRowChanges = () => {
 /**
  * The sidebar's recent chats, as rows: each opens its chat on its own
  * page, by its title alone, marked while it is the open chat, with its menu
- * and renamed in place; All chats after them, the chats window; and the
+ * and renamed in place; Show all after them, the chats window; and the
  * question a delete asks first. No rows when the person has none.
  */
-export const useRecentChats = (): {
+export const useRecentChats = (
+  userId: string
+): {
   rows: AppShellNavRow[];
-  more: AppShellNavMore;
+  more: AppShellNavMore | undefined;
   dialog: ReactNode;
 } => {
   const { t } = useLingui();
@@ -112,24 +117,42 @@ export const useRecentChats = (): {
   const openChats = useChatsWindow();
   const changes = useRowChanges();
   const beside = useChatOpenBeside();
+  const { pinnedIds, togglePin } = usePinnedChatIds(userId, list.gone);
+  const pinnedSet = new Set(pinnedIds);
   const [deleting, setDeleting] = useState<ChatSummary>();
-  // The window doesn't navigate: the row, a button, closes the phone's sheet itself.
-  const more: AppShellNavMore = {
-    label: t`All chats`,
-    onClick: () => {
-      openChats(true);
-    },
-  };
-  const actions: AppShellRowAction[] = [
-    { value: "open", label: t`Open`, icon: ArrowRightIcon },
-    { value: "rename", label: t`Rename`, icon: PencilIcon, rename: true },
-    { value: "archive", label: t`Archive`, icon: ArchiveIcon },
-    "separator",
-    { value: "delete", label: t`Delete`, icon: TrashIcon, destructive: true },
-  ];
-  const rows = chats.slice(0, recentCount).map((chat): AppShellNavRow => {
+  // Pinned chats always stay at the top, followed by recent unpinned chats.
+  const pinnedChats = chats.filter((chat) => pinnedSet.has(chat.id));
+  const unpinnedChats = chats.filter((chat) => !pinnedSet.has(chat.id));
+  const ordered = [...pinnedChats, ...unpinnedChats];
+  const visibleCount = Math.max(recentCount, pinnedChats.length);
+  // Show "Show all" only when there are more chats than the sidebar lists.
+  const more: AppShellNavMore | undefined =
+    ordered.length > visibleCount || list.more || list.archived > 0
+      ? {
+          label: t`Show all`,
+          onClick: () => {
+            openChats(true);
+          },
+        }
+      : undefined;
+  const rows = ordered.slice(0, visibleCount).map((chat): AppShellNavRow => {
     const { title } = chat;
     const current = opened(chatLink(chat.id)) !== false;
+    const pinned = pinnedSet.has(chat.id);
+    const togglePinned = (): void => {
+      const nowPinned = togglePin(chat.id);
+      announce(nowPinned ? t`Pinned ${title}` : t`Unpinned ${title}`);
+    };
+    const actions: AppShellRowAction[] = [
+      { value: "open", label: t`Open`, icon: ArrowRightIcon },
+      pinned
+        ? { value: "pin", label: t`Unpin`, icon: PinOffIcon }
+        : { value: "pin", label: t`Pin`, icon: PinIcon },
+      { value: "rename", label: t`Rename`, icon: PencilIcon, rename: true },
+      { value: "archive", label: t`Archive`, icon: ArchiveIcon },
+      "separator",
+      { value: "delete", label: t`Delete`, icon: TrashIcon, destructive: true },
+    ];
     return {
       id: chat.id,
       // In the sections' weight above them: a chat is a place like they are.
@@ -137,6 +160,13 @@ export const useRecentChats = (): {
       // The chat's own page (chat-link.ts), marked while it is open.
       render: <Link {...chatLink(chat.id)} />,
       current,
+      // Pinned to the top of the sidebar list; its pin beside the ⋯
+      // pins or unpins it in one press.
+      pinned,
+      pin: {
+        label: pinned ? t`Unpin chat` : t`Pin chat`,
+        onToggle: togglePinned,
+      },
       // Its agent is still answering: the Working mark at the row's end.
       working: chat.running,
       // Its answer waits on their OK of a change: an hourglass where
@@ -155,6 +185,8 @@ export const useRecentChats = (): {
       onAction: (value) => {
         if (value === "open") {
           goToChat(chat.id);
+        } else if (value === "pin") {
+          togglePinned();
         } else if (value === "archive") {
           void changes.archive(chat);
         } else if (value === "delete") {

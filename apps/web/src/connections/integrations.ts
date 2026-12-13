@@ -52,6 +52,12 @@ export interface Integration {
   /** Set on a native suite's entry, as the catalog marks it (`CatalogEntry.suite`). */
   suite?: true;
   /**
+   * The products a connector of the release reaches, by their own names
+   * (`CatalogEntry.products`): Outlook, OneDrive and SharePoint for
+   * Microsoft 365. A search for one finds its suite.
+   */
+  products?: string[];
+  /**
    * For a server inside the company's own network, the one address it is
    * reached at through the company network: only admins connect it, shared.
    */
@@ -156,6 +162,9 @@ export const integrationsOf = (
     toolCount: entry.toolCount ?? undefined,
     offered: entry.offered,
     ...(entry.suite === true && { suite: true }),
+    ...(entry.products === undefined || entry.products.length === 0
+      ? {}
+      : { products: entry.products }),
     ...(entry.companyNetwork === undefined
       ? {}
       : { companyNetwork: entry.companyNetwork }),
@@ -211,6 +220,22 @@ export const stateOf = ({ connections }: Integration): IntegrationState => {
   }
   return connections.length > 0 ? "personal" : "not_connected";
 };
+
+/**
+ * Whether anyone may connect it for themselves, where it is offered: a
+ * native suite or an app that takes a key, or a connector made from a URL,
+ * unless only an admin connects it for everyone (inside the company's
+ * network, a login or host app, or waiting for the company's own client).
+ * A Composio toolkit is the company's alone. As `canConnect` decides it for
+ * a member.
+ */
+export const connectsPersonally = (integration: Integration): boolean =>
+  integration.companyNetwork === undefined &&
+  integration.sharedOnly !== true &&
+  integration.companyClient !== "needed" &&
+  (integration.source === "native"
+    ? integration.suite === true || integration.auth === "key"
+    : integration.source === "connector");
 
 /** What the list shows, as in the prototype: everything, what is connected, or one kind of app. */
 type IntegrationFilter =
@@ -337,10 +362,11 @@ export const find = (
   if (needle === "") {
     return integrations.toSorted((one, other) => rankOf(one) - rankOf(other));
   }
-  const byName = integrations.filter(
-    ({ name, id }) =>
-      name.toLocaleLowerCase().includes(needle) ||
-      id.toLocaleLowerCase().includes(needle)
+  // A product a suite reaches counts as its name: "Outlook" finds Microsoft 365.
+  const byName = integrations.filter(({ name, id, products = [] }) =>
+    [name, id, ...products].some((each) =>
+      each.toLocaleLowerCase().includes(needle)
+    )
   );
   const named = new Set(byName);
   const byUse = integrations.filter(

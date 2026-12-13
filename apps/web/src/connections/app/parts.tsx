@@ -1,7 +1,8 @@
-// The small parts an app's tile, panel, page and connect dialog share (app-integration.tsx): its mark
+// The small parts an app's panel, page and connect dialog share: its mark
 // and its colour, the words of what Grasp may do (Never, Read, Write, Mixed, each with an icon, so
-// colour is never the only mark) and the control that sets it, how many tools read and change as one
-// line over a two-tone bar, a connection's state as a dot and a word, and the Manage menu.
+// colour is never the only mark), a group's tools set to one choice, how many tools read and change
+// as one line over a two-tone bar, a connection's state as a dot and a word, whether the app is
+// offered, and the Manage menu.
 import { BrandIcon } from "@grasp-os/ui/components/brand-icon";
 import { Button } from "@grasp-os/ui/components/button";
 import {
@@ -10,15 +11,10 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from "@grasp-os/ui/components/dropdown-menu";
-import {
-  Select,
-  SelectContent,
-  SelectTrigger,
-  SelectValue,
-} from "@grasp-os/ui/components/select";
 import { Switch } from "@grasp-os/ui/components/switch";
 import {
   ChevronDownIcon,
+  EllipsisIcon,
   EyeIcon,
   Icon,
   LockIcon,
@@ -49,8 +45,7 @@ import type {
   AppTool,
   AppToolChoice,
 } from "./model.ts";
-import { needsYou } from "./state.ts";
-import { choiceUnder, choicesFor, presetOf } from "./tools.ts";
+import { choiceUnder, presetOf } from "./tools.ts";
 import type { ToolGroup } from "./tools.ts";
 import type { AppIntegrationWords } from "./words.ts";
 
@@ -58,19 +53,30 @@ import type { AppIntegrationWords } from "./words.ts";
 export type GroupChoice = AppToolChoice | "mixed";
 
 const styles = stylex.create({
-  // Whether it is offered: the switch, then the one line for its state, small and muted.
+  // Whether it is offered: its title, the line under it, the switch at the end.
   offer: {
-    display: "flex",
-    alignItems: "flex-start",
-    gap: space["2"],
+    display: "grid",
+    gridTemplateColumns: "minmax(0, 1fr) auto",
+    alignItems: "center",
+    columnGap: space["4"],
     minWidth: 0,
   },
-  offerSwitch: { display: "inline-flex", flexShrink: 0 },
+  offerWords: { display: "grid", gap: space["1"], minWidth: 0 },
+  offerTitle: {
+    margin: 0,
+    fontFamily: font.sans,
+    fontSize: font.textBase,
+    lineHeight: font.textBaseLine,
+    fontWeight: font.weightMedium,
+    color: colors.foreground,
+  },
   offerLine: {
+    margin: 0,
     fontFamily: font.sans,
     fontSize: font.textSm,
     lineHeight: font.textSmLine,
     color: colors.mutedForeground,
+    textWrap: "pretty",
   },
   // A host's action, laid out as if it stood there itself.
   slot: { display: "contents" },
@@ -135,21 +141,6 @@ const styles = stylex.create({
     height: space["2"],
     borderRadius: "2px",
     forcedColorAdjust: "none",
-  },
-  // A band's apps: their marks overlapping a little, each on its own raised tile, then the line.
-  stack: { display: "inline-flex", alignItems: "center", gap: space["2"] },
-  stackMarks: { display: "flex" },
-  stackMark: {
-    display: "inline-flex",
-    padding: space["1"],
-    borderRadius: radius.base,
-    cornerShape: radius.shape,
-    backgroundColor: colors.card,
-    boxShadow: `0 0 0 ${sizes.hairline} ${colors.border}`,
-    marginInlineStart: {
-      default: `calc(-1 * ${space["2"]})`,
-      ":first-child": 0,
-    },
   },
   // A connection's state: a dot and its word.
   state: {
@@ -281,113 +272,6 @@ export const underChoice = (group: ToolGroup, choice: AppToolChoice) => {
   }));
 };
 
-const isChoice = (value: unknown): value is AppToolChoice =>
-  value === "never" || value === "read" || value === "write";
-
-/** A quiet Select of what Grasp may do with a group: its meaning in each option's line. */
-export const GroupSelect = ({
-  group,
-  label,
-  words,
-  onChange,
-}: {
-  group: ToolGroup;
-  label: string;
-  words: AppIntegrationWords;
-  onChange: (choice: AppToolChoice) => void;
-}) => {
-  const value = groupChoice(group);
-  const items = [
-    { value: "never", label: words.never, description: words.neverNote },
-    { value: "read", label: words.read, description: words.readNote },
-    { value: "write", label: words.write, description: words.writeNote },
-    // Mixed is where the tools stand, not a choice: shown, never picked.
-    ...(value === "mixed"
-      ? [
-          {
-            value: "mixed",
-            label: words.mixed,
-            description: words.mixedNote,
-            disabled: true,
-          },
-        ]
-      : []),
-  ];
-  return (
-    <Select
-      value={value}
-      items={items}
-      onValueChange={(next) => {
-        if (isChoice(next)) {
-          onChange(next);
-        }
-      }}
-    >
-      <SelectTrigger
-        aria-label={words.choiceOf(label)}
-        size="sm"
-        variant="ghost"
-      >
-        <SelectValue />
-      </SelectTrigger>
-      <SelectContent />
-    </Select>
-  );
-};
-
-/** A quiet Select of what Grasp may do with one tool: a tool that changes something always asks. */
-export const ToolSelect = ({
-  tool,
-  words,
-  onChange,
-}: {
-  tool: AppTool;
-  words: AppIntegrationWords;
-  onChange: (choice: AppToolChoice) => void;
-}) => {
-  const note = {
-    never: words.neverNote,
-    read: words.toolReadNote,
-    write: words.toolWriteNote,
-  };
-  const choices = choicesFor(tool);
-  // A choice it can't take now (a Read kept of a tool that now changes
-  // something): where it stands, shown, never picked, as Mixed is.
-  const stale = choices.includes(tool.choice) ? [] : [tool.choice];
-  return (
-    <Select
-      value={tool.choice}
-      items={[
-        ...choices.map((choice) => ({
-          value: choice,
-          label: wordOf(choice, words),
-          description: note[choice],
-        })),
-        ...stale.map((choice) => ({
-          value: choice,
-          label: wordOf(choice, words),
-          description: words.staleNote,
-          disabled: true,
-        })),
-      ]}
-      onValueChange={(next) => {
-        if (isChoice(next)) {
-          onChange(next);
-        }
-      }}
-    >
-      <SelectTrigger
-        aria-label={words.choiceOf(tool.name)}
-        size="sm"
-        variant="ghost"
-      >
-        <SelectValue />
-      </SelectTrigger>
-      <SelectContent />
-    </Select>
-  );
-};
-
 /** How many tools read and how many change: one line, then a thin bar of the two, reading solid and changing hatched. */
 export const Balance = ({
   tools,
@@ -465,46 +349,6 @@ export const StateWord = ({
   );
 };
 
-/** Every prop an AppsState takes. */
-export interface AppsStateProps {
-  /** The connected apps. */
-  apps: readonly App[];
-  words: AppIntegrationWords;
-}
-
-/**
- * The connected apps summed up, as a page's band says it: the marks of the apps it speaks of, then
- * one line. Where some need someone, their marks and how many, in amber; else every connected app's
- * marks and how many are connected.
- */
-export const AppsState = ({ apps, words }: AppsStateProps) => {
-  const waiting = apps.filter(needsYou);
-  const shown = waiting.length > 0 ? waiting : apps;
-  return (
-    <span data-slot="apps-state" {...stylex.props(styles.stack)}>
-      <span aria-hidden="true" {...stylex.props(styles.stackMarks)}>
-        {shown.map((app) => (
-          <span key={app.id} {...stylex.props(styles.stackMark)}>
-            <AppMark app={app} size="sm" />
-          </span>
-        ))}
-      </span>
-      <span {...stylex.props(styles.state)}>
-        <span
-          aria-hidden="true"
-          {...stylex.props(
-            styles.dot,
-            waiting.length > 0 ? styles.attention : styles.works
-          )}
-        />
-        {waiting.length > 0
-          ? words.appsNeedYou(waiting.length)
-          : words.connectedCount(apps.length)}
-      </span>
-    </span>
-  );
-};
-
 /**
  * The app's description cut at two lines, with Show more under it where it runs longer (a press,
  * not a hover, so a touch screen reaches it too), and Show less once it is whole.
@@ -563,29 +407,45 @@ export const Clamped = ({
   );
 };
 
-/** Whether the app is offered in the organization: a compact switch, named by `offered`, and one line for its state. */
-export const OfferSwitch = ({
+/**
+ * Whether the app is offered in the organization, as a setting of its own: Team access (which
+ * names the switch), one quiet line of what it is for, and the switch at its end. `membersConnect`
+ * says whether members connect accounts of their own, else they use the connections an admin
+ * shares.
+ */
+export const OfferSetting = ({
+  app,
   offered,
+  membersConnect,
   onChange,
   words,
 }: {
+  app: string;
   offered: boolean;
+  membersConnect: boolean;
   onChange: (offered: boolean) => void;
   words: AppIntegrationWords;
-}) => (
-  <span {...stylex.props(styles.offer)}>
-    <span {...stylex.props(styles.offerSwitch)}>
+}) => {
+  const id = useId();
+  return (
+    <div data-slot="app-offer" {...stylex.props(styles.offer)}>
+      <div {...stylex.props(styles.offerWords)}>
+        <p id={`${id}-title`} {...stylex.props(styles.offerTitle)}>
+          {words.teamAccess}
+        </p>
+        <p id={`${id}-line`} {...stylex.props(styles.offerLine)}>
+          {words.teamAccessLine(app, membersConnect)}
+        </p>
+      </div>
       <Switch
-        aria-label={words.offered}
+        aria-describedby={`${id}-line`}
+        aria-labelledby={`${id}-title`}
         checked={offered}
         onCheckedChange={onChange}
       />
-    </span>
-    <span {...stylex.props(styles.offerLine)}>
-      {offered ? words.offeredOn : words.offeredOff}
-    </span>
-  </span>
-);
+    </div>
+  );
+};
 
 /** What the host does for the app's actions; each left out is not offered. */
 export interface AppActions {
@@ -621,12 +481,15 @@ export const ManageMenu = ({
   words,
   size,
   asState = false,
+  icon = false,
 }: {
   app: App;
   actions: AppActions;
   words: AppIntegrationWords;
   size: "xs" | "sm";
   asState?: boolean;
+  /** The trigger is a quiet ⋯ named Manage, where the line beside it already says the state (the page's head). */
+  icon?: boolean;
 }) => {
   // With `asState` the trigger is the connection's state ("Connected"), so no Status line repeats it.
   const state = <StateWord state={app.connection?.state} words={words} />;
@@ -657,10 +520,20 @@ export const ManageMenu = ({
         asChild
         {...(asState ? { "aria-label": words.manage } : {})}
       >
-        <Button size={size} variant="outline">
-          {asState ? state : words.manage}
-          <Icon icon={ChevronDownIcon} />
-        </Button>
+        {icon ? (
+          <Button
+            aria-label={words.manage}
+            size={size === "xs" ? "icon-xs" : "icon-sm"}
+            variant="ghost"
+          >
+            <Icon icon={EllipsisIcon} />
+          </Button>
+        ) : (
+          <Button size={size} variant="outline">
+            {asState ? state : words.manage}
+            <Icon icon={ChevronDownIcon} />
+          </Button>
+        )}
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end">
         {items.map((item) => (

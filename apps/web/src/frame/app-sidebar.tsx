@@ -7,18 +7,15 @@ import { useSidebar } from "@grasp-os/ui/components/sidebar";
 import {
   BrainIcon,
   CableIcon,
+  CubeIcon,
   HouseIcon,
-  Icon,
-  LayoutDashboardIcon,
   MessageSquareIcon,
   RepeatIcon,
   SettingsIcon,
   UserSparklesIcon,
 } from "@grasp-os/ui/lib/icons";
-import { focusRing } from "@grasp-os/ui/lib/styles";
 import { plural } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
-import * as stylex from "@stylexjs/stylex";
 import { Link, useLocation, useRouter } from "@tanstack/react-router";
 import { useEffect } from "react";
 
@@ -32,25 +29,22 @@ import type { CoreConnection } from "../core-connection.ts";
 import { useOpenedAt } from "../current-page.ts";
 import { countOpenHomeItems, openWaitingItems } from "../home/home-items.ts";
 import { useWaitingFeed } from "../inbox/sidebar-inbox.tsx";
-import { outlineStyles } from "../outline/outline.tsx";
 import { groupedSectionsFor } from "../settings/sections.ts";
 import { workflowsWaitingIn } from "../workflows/nav-item.tsx";
 import { useWorkflowSection } from "../workflows/workflow-section.tsx";
-import { GraspMark } from "./grasp-mark.ts";
+import { HomeMark } from "./home-mark.tsx";
 import { PersonMenu } from "./person-menu.tsx";
 import { FrameLevels } from "./sidebar.tsx";
 import type { SidebarSection } from "./sidebar.tsx";
-import { UnmarkedLink } from "./unmarked-link.tsx";
 import { useWayOut, WayOut } from "./way-out.tsx";
 import type { Outside } from "./way-out.tsx";
 
 // The product's sidebar, as the reference's (#2503's
-// grasp/frame/grasp-sidebar.tsx): the product's sections, Home first
-// with what waits on the person counted, then the person's recent chats;
-// while a page of an area with a
-// navigation of its own is open (Settings, the Brain, Integrations, one
-// App, one agent, one workflow), that area's level in their place; the
-// person at the foot.
+// grasp/frame/grasp-sidebar.tsx): Home and Chat first, then the
+// Workspace sections and the person's recent chats; while a page of an
+// area with a navigation of its own is open (Settings, the Brain,
+// Integrations, one App, one agent, one workflow), that area's level in
+// their place; the person at the foot.
 
 /** What waits, in words, for a screen reader: the badge shows the number alone. */
 const thingsWaiting = (waiting: number): string =>
@@ -63,7 +57,7 @@ const workflowsWaitingLabel = (waiting: number): string =>
     other: "# workflows need you",
   });
 
-/** The product's sections, Home first, and the recent chats. */
+/** The product's sections, Home and Chat first, then Workspace and recent chats. */
 const useGroups = ({
   waiting,
   waitingItems,
@@ -108,17 +102,24 @@ const useGroups = ({
         render: <Link to="/" />,
         current: at("/", false),
       },
+    ],
+  };
+  // Where the company's work lives, under a label of its own.
+  const workspace: AppShellNavGroup = {
+    id: "workspace",
+    label: t`Workspace`,
+    rows: [
       {
-        id: "brain",
-        label: t`Brain`,
-        icon: BrainIcon,
-        render: <Link to="/brain" />,
-        current: at("/brain"),
+        id: "agents",
+        label: t`Agents`,
+        icon: UserSparklesIcon,
+        render: <Link to="/agents" />,
+        current: at("/agents"),
       },
       {
         id: "apps",
         label: t`Apps`,
-        icon: LayoutDashboardIcon,
+        icon: CubeIcon,
         render: <Link to="/apps" />,
         current: at("/apps"),
       },
@@ -136,38 +137,35 @@ const useGroups = ({
             }),
       },
       {
-        id: "agents",
-        label: t`Agents`,
-        icon: UserSparklesIcon,
-        render: <Link to="/agents" />,
-        current: at("/agents"),
-      },
-      {
         id: "integrations",
         label: t`Connectors`,
         icon: CableIcon,
         render: <Link to="/connectors" />,
         current: at("/connectors"),
       },
+      {
+        id: "brain",
+        label: t`Brain`,
+        icon: BrainIcon,
+        render: <Link to="/brain" />,
+        current: at("/brain"),
+      },
     ],
   };
-  // The person's recent chats: a group of their own under the sections,
-  // named, its label folding the list away; the way to every chat after
-  // them, the chats window.
+  // The person's recent chats: a group of their own under the workspace,
+  // named; the way to every chat after them, the chats window.
   const recent: AppShellNavGroup[] =
-    chats.rows.length === 0
+    chats.rows.length === 0 && chats.more === undefined
       ? []
       : [
           {
             id: "chats",
             label: t`Chats`,
-            collapsible: true,
-            count: chats.rows.length,
             rows: chats.rows,
             more: chats.more,
           },
         ];
-  return [sections, ...recent];
+  return [sections, workspace, ...recent];
 };
 
 /**
@@ -210,20 +208,6 @@ const useSettingsSection = (
   };
 };
 
-/**
- * Grasp's mark, the way home: a link to the day's cards (Home, /inbox),
- * never marked as the page shown (`aria-current`), which Home's own row
- * says.
- */
-const HomeMark = () => (
-  <UnmarkedLink
-    to="/inbox"
-    {...stylex.props(outlineStyles.homeMark, focusRing)}
-  >
-    <Icon icon={GraspMark} label="Grasp" />
-  </UnmarkedLink>
-);
-
 /** The sidebar: Grasp's mark, the search and the fold, the sections or a level, and the person. */
 export const AppSidebar = ({
   core,
@@ -241,7 +225,7 @@ export const AppSidebar = ({
   const feed = useWaitingFeed(identity);
   const waiting = feed === undefined ? undefined : countOpenHomeItems(feed);
   const waitingItems = feed === undefined ? undefined : openWaitingItems(feed);
-  const chats = useRecentChats();
+  const chats = useRecentChats(identity.userId);
   const groups = useGroups({
     waiting,
     waitingItems,

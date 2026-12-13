@@ -2,7 +2,8 @@ import { expect } from "@playwright/test";
 import type { Locator, Page } from "@playwright/test";
 
 import { test } from "./csp.ts";
-import { peopleIn } from "./people.ts";
+import { apiOf, peopleIn } from "./people.ts";
+import { chatFrom } from "./seeded-chats.ts";
 
 // The frame's sidebar, end to end, as Grasp composes it: it folds away
 // under the page and opens again by its own trigger, the page bar's and
@@ -199,4 +200,188 @@ test("with reduced motion the sidebar folds and opens at once", async ({
   await page.getByRole("main").getByRole("button", { name: TOGGLE }).click();
   await expect(sidebar).toHaveAttribute("data-state", "expanded");
   expect(await fold()).toStrictEqual({ duration: "0s", moving: [] });
+
+  // A transition can start after this frame, as the pointer or focus changes
+  // on reopening. Check the time it would take even between transitions.
+  const transitions = await sidebar.evaluate((node) =>
+    [...node.querySelectorAll("*")]
+      .filter((element) =>
+        getComputedStyle(element)
+          .transitionDuration.split(",")
+          .some((time) => time.trim() !== "0s")
+      )
+      .map((element) => getComputedStyle(element).transitionProperty)
+  );
+  expect(transitions).toStrictEqual([]);
+});
+
+/** How a row stands: its weight, and how long its colours take to change now. */
+const rowLook = async (row: Locator) =>
+  await row.evaluate((node) => {
+    const style = getComputedStyle(node);
+    return {
+      weight: style.fontWeight,
+      fade: style.transitionDuration.split(",")[0]?.trim(),
+    };
+  });
+
+test("the page you are on stands out by its weight, and a row lights the moment the pointer is on it and lets go quickly as it leaves", async ({
+  pageOf,
+}) => {
+  const { member } = peopleIn("frameSidebar");
+  const page = await pageOf(member);
+  await page.goto("/");
+  const nav = page.getByRole("navigation", { name: "Main" });
+  const chat = nav.getByRole("link", { name: "Chat", exact: true });
+  const apps = nav.getByRole("link", { name: "Apps", exact: true });
+  const home = nav.getByRole("link", { name: /^Home\b/u });
+  await expect(chat).toHaveAttribute("aria-current", "page");
+  const atRest = await rowLook(apps);
+  expect(atRest).toMatchObject({ weight: "400", fade: "0.07s" });
+  expect(await rowLook(chat)).toMatchObject({ weight: "500" });
+
+  await home.hover();
+  await apps.hover();
+  // The row under the pointer lights in the same frame; the one it left fades.
+  expect(await rowLook(apps)).toStrictEqual({ ...atRest, fade: "0s" });
+  expect(await rowLook(home)).toMatchObject({ fade: "0.07s" });
+
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await home.hover();
+  expect(await rowLook(apps)).toMatchObject({ fade: "0s" });
+});
+
+/**
+ * Where a row's title starts through what is moving in the row now, stepped through by hand from
+ * start to end, and how long the row's actions take to come in.
+ */
+const titleStarts = async (row: Locator) =>
+  await row.evaluate((item) => {
+    const name = item.querySelector("[data-row-name]");
+    const moving = item
+      .getAnimations({ subtree: true })
+      .filter((animation) => animation instanceof CSSTransition);
+    const starts = [0, 0.25, 0.5, 0.75, 1].map((along) => {
+      for (const animation of moving) {
+        const end = animation.effect?.getComputedTiming().endTime;
+        animation.pause();
+        animation.currentTime = typeof end === "number" ? end * along : 0;
+      }
+      return name?.getBoundingClientRect().left ?? Number.NaN;
+    });
+    for (const animation of moving) {
+      animation.finish();
+    }
+    const times = [
+      ...item.querySelectorAll("[data-slot=sidebar-menu-action]"),
+    ].map((action) => getComputedStyle(action).transitionDuration);
+    return { starts, times };
+  });
+
+test("a chat's row makes room for its pin and ⋯ as the pointer comes, its long title panning to its end beside them and back, and its pin pins it in one press", async ({
+  pageOf,
+}) => {
+  const { member } = peopleIn("frameSidebar");
+  const title = "A plan whose title runs on well past the sidebar's end";
+  const { api, core } = apiOf(member);
+  try {
+    await chatFrom(
+      api,
+      title,
+      [{ question: "Where do we start?", answer: "With the plan." }],
+      Date.now() - 60_000
+    );
+  } finally {
+    core[Symbol.dispose]();
+  }
+  const page = await pageOf(member);
+  await page.goto("/");
+  const chats = page
+    .getByRole("navigation", { name: "Main" })
+    .getByRole("list", { name: "Chats" });
+  const row = chats
+    .getByRole("listitem")
+    .filter({ has: page.locator("[data-row-name]", { hasText: title }) });
+  const link = row.locator("[data-slot=sidebar-menu-button]");
+  const pin = row.getByRole("button", { name: "Pin chat" });
+  await expect(pin).toHaveCSS("opacity", "0");
+
+  const still = await titleStarts(row);
+  const [atRest] = still.starts;
+  await link.hover();
+  const coming = await titleStarts(row);
+  // The title's box keeps its start as the pin and ⋯ come in: only its end gives way.
+  expect(new Set(coming.starts)).toStrictEqual(new Set([atRest]));
+  await expect(pin).toHaveCSS("opacity", "1");
+  await expect(
+    row.getByRole("button", { name: `More for ${title}` })
+  ).toHaveCSS("opacity", "1");
+  // A title too long for what is left beside them pans inside its box to its end, which stands
+  // in view before the pin, never under it; the pointer gone, it is back at its start.
+  const name = row.locator("[data-row-name]");
+  /** How far its words stand along from their start. */
+  const along = async () =>
+    await name.evaluate((words) => Math.abs(words.scrollLeft));
+  /** How far its words have still to go to their end. */
+  const toGo = async () =>
+    await name.evaluate(
+      (words) =>
+        words.scrollWidth - words.clientWidth - Math.abs(words.scrollLeft)
+    );
+  const cut = await toGo();
+  expect(cut).toBeGreaterThan(0);
+  await expect.poll(toGo, { timeout: 15_000 }).toBeLessThanOrEqual(0.5);
+  const nameBox = await name.boundingBox();
+  const pinBox = await pin.boundingBox();
+  expect((nameBox?.x ?? 0) + (nameBox?.width ?? 0)).toBeLessThanOrEqual(
+    pinBox?.x ?? 0
+  );
+  await page.mouse.move(0, 0);
+  await expect.poll(along).toBeLessThanOrEqual(0.5);
+  const back = await titleStarts(row);
+  expect(back.starts).toContain(atRest);
+
+  // Its pin pins it, and pressed again unpins it, the menu left shut.
+  const more = row.getByRole("button", { name: `More for ${title}` });
+  const unpin = row.getByRole("button", { name: "Unpin chat" });
+  await pin.click();
+  await expect(unpin).toBeVisible();
+  await expect(page.getByRole("menu")).toHaveCount(0);
+  // The pressed pin keeps the focus a click gave it, but the actions go
+  // with the pointer: only the pinned mark stays.
+  await page.mouse.move(0, 0);
+  await expect(more).toHaveCSS("opacity", "0");
+  await expect(unpin).toHaveCSS("opacity", "1");
+  await link.hover();
+  await unpin.click();
+  await expect(pin).toBeVisible();
+  await page.mouse.move(0, 0);
+  await expect(pin).toHaveCSS("opacity", "0");
+  await expect(more).toHaveCSS("opacity", "0");
+
+  // From the keyboard the pin keeps its focus as the row moves to the top.
+  await link.focus();
+  await page.keyboard.press("Tab");
+  await expect(pin).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(unpin).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(pin).toBeFocused();
+  await page.keyboard.press("Escape");
+  await link.blur();
+
+  // With reduced motion nothing slides and nothing pans: the actions are simply there, and the
+  // title stays at its start, cut, its tooltip saying it whole.
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.mouse.move(0, 0);
+  await link.hover();
+  const reduced = await titleStarts(row);
+  expect(new Set(reduced.starts)).toStrictEqual(new Set([atRest]));
+  const stayed = await along();
+  expect(stayed).toBe(0);
+  expect(
+    reduced.times.every((time) =>
+      time.split(",").every((part) => part.trim() === "0s")
+    )
+  ).toBe(true);
 });

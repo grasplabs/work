@@ -1,5 +1,7 @@
 import { isAdmin } from "@grasp-os/shared/roles";
 import type { Identity } from "@grasp-os/shared/rpc";
+import { i18n } from "@lingui/core";
+import { msg } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
 
 import { canConnect } from "./connect-dialog.tsx";
@@ -13,6 +15,26 @@ import type { Integration } from "./integrations.ts";
 /** What the app is for: in a sentence where there is one, else its kind. */
 export const aboutOf = (integration: Integration): string | undefined =>
   descriptionOf(integration) ?? integration.categories[0];
+
+/**
+ * What the app is for, always in a sentence, for its own page: its own
+ * where it has one, else what Grasp does with an app of its kind. Read
+ * when rendering, so it follows the page's language.
+ */
+export const sentenceOf = (integration: Integration): string => {
+  const said = descriptionOf(integration)?.trim();
+  if (said !== undefined && said !== "") {
+    return said;
+  }
+  const app = integration.name;
+  return integration.source === "connector"
+    ? i18n._(
+        msg`Use ${app} in Grasp through its connected tools. Grasp reads on its own and asks before making changes.`
+      )
+    : i18n._(
+        msg`Use ${app} in Grasp to read data and take approved actions directly from chat.`
+      );
+};
 
 /**
  * Why this person can't connect it, where they can't: an entry not

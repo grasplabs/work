@@ -237,8 +237,8 @@ import { microsoftTenantOf } from "./tenant-discovery.ts";
 import { requireUnpaused } from "./tokens.ts";
 import {
   allowReadTools,
-  blockConnectorTool,
-  blockSuiteTool,
+  blockConnectorTools,
+  blockSuiteTools,
   setToolChoices,
   suiteTools,
   toolChoicesFor,
@@ -539,8 +539,8 @@ export default class Connect
     return await connectorTools(this.env, request);
   }
 
-  async blockConnectorTool(request: unknown): Promise<void> {
-    await blockConnectorTool(this.env, request);
+  async blockConnectorTools(request: unknown): Promise<void> {
+    await blockConnectorTools(this.env, request);
   }
 
   async toolChoices(
@@ -567,8 +567,8 @@ export default class Connect
     return await suiteTools(this.env, request);
   }
 
-  async blockSuiteTool(request: unknown): Promise<void> {
-    await blockSuiteTool(this.env, request);
+  async blockSuiteTools(request: unknown): Promise<void> {
+    await blockSuiteTools(this.env, request);
   }
 
   async personalAccounts(userId: unknown): Promise<PersonalAccount[]> {

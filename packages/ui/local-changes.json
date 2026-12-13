@@ -1,5 +1,20 @@
 [
   {
+    "path": "src/blocks/app-shell-01/app-shell-01-sidebar.tsx",
+    "reason": "Group chevrons, tabs and theme choices change at once with reduced motion. A calmer sidebar: a group's label runs on into a hairline to its end; the rows of a group that folds stand flush with the rest, not in from its label; the way to all of a group's rows takes the rows' weight, in their quieter ink, and the full ink while pointed at, so it keeps its contrast on the hover fill; and no rule over the person at the foot, whose row keeps the standard single-line height and compact avatar when no detail line is given; a row with dots has the one hover fill its link draws, not a second layer under it, and its rename field takes the rows' regular weight; a row's marks at its end (a status, the Working mark, the unread dot) stand flush at its end at rest and give way to its actions while they show, on the time those come in; and a row can have a pin of its own beside its ⋯ (`pin`), which pins or unpins it in one press: an outline while it is not pinned, shown with the ⋯; filled while it is, shown at rest at the row's end (after its mark, if it has one) and moving beside the ⋯ as that comes in, so a row's name keeps its start and only its end gives way; a one-line name too long for its row pans inside its box to its end while the row is pointed at (after a short rest, at a reading pace, slowing to a stop; back to its start when the pointer leaves; not on focus, a touch or with reduced motion), its end standing in view before the row's actions; a pin pressed from the keyboard keeps its focus as its row moves.",
+    "since": "2026-12-12"
+  },
+  {
+    "path": "src/blocks/app-shell-01/app-shell-01.tsx",
+    "reason": "The bar's sidebar toggle, shown while the sidebar is folded, comes and goes on the fold's own time (width, opacity and visibility on sidebar-fold), crossfading with the sidebar's toggle as its ground fades, so neither pops; it stays where it was, and is inert while the sidebar is open so focus returns to the toggle that is shown.",
+    "since": "2026-12-12"
+  },
+  {
+    "path": "src/components/alert.tsx",
+    "reason": "An alert's × close button does not need a hover tooltip over the banner.",
+    "since": "2026-12-10"
+  },
+  {
     "path": "src/components/button-group.tsx",
     "reason": "The line beside a button goes while its menu is open (data-open) too, as it does while it is pressed or held on, now that a ghost Button shows its fill then. And the group's edge is the outline Button's own (bevel-muted-border), not the fainter border-strong, so a group beside a Button (an App preview's controls beside Share) reads as one of a kind.",
     "since": "2026-12-01"
@@ -31,17 +46,47 @@
   },
   {
     "path": "src/components/prompt-input.tsx",
-    "reason": "A product's own drawing of a voice (voiceField), fetched as the first voice starts, in the field's place on a canvas that reaches from the bar's foot to its top (in a compact card, from the card's foot); and of what a dictation hears (heard), over the text, in place of the lighter words after it. And timed={false} on PromptInputVoice leaves the running time out, where the page keeps its own. A voice's mute shows the microphone struck through while it is off, named Unmute, with no held fill; and its close is the words Type instead, not an X. In a compact card on a coarse pointer, compactEditor centres its single line inside the 44px tap target instead of leaving the text flush with its top. The card is drawn crisp: a hairline edge in the outline Button's own colour (bevel-muted-border) and a short, tight lift (0 1px 2px and 0 4px 12px of shadow-color-soft) in place of shadow-md's wide soft one, its edge a step stronger (input-border-hover) with a 3px halo hardly there while the text has focus; and Submit with nothing to send is the outline Button, its arrow in a hairline edge, in place of the ghost.",
+    "reason": "A product's own drawing of a voice (voiceField), fetched as the first voice starts, in the field's place on a canvas that reaches from the bar's foot to its top (in a compact card, from the card's foot); and of what a dictation hears (heard), over the text, in place of the lighter words after it. And timed={false} on PromptInputVoice leaves the running time out, where the page keeps its own. A voice's mute shows the microphone struck through while it is off, named Unmute, with no held fill; and its close is the words Type instead, not an X. In a compact card on a coarse pointer, compactEditor centres its single line inside the 44px tap target instead of leaving the text flush with its top. The card is drawn crisp: a hairline edge in the outline Button's own colour (bevel-muted-border) and a short, tight lift (0 1px 2px and 0 4px 12px of shadow-color-soft) in place of shadow-md's wide soft one, its edge a step stronger (input-border-hover) with a 3px halo hardly there while the text has focus; and Submit with nothing to send is the outline Button, its arrow in a hairline edge, in place of the ghost. Mention tokens render as soft tinted pills with an optional leading icon or logo mark.",
     "since": "2026-11-25"
   },
   {
+    "path": "src/components/section-header.tsx",
+    "reason": "Group section titles over cards (such as Team members and Not in a team) step down from semibold to medium weight for a calmer platform-wide typography hierarchy.",
+    "since": "2026-12-10"
+  },
+  {
+    "path": "src/components/sidebar.stylex.ts",
+    "reason": "sidebarRowVars.fade: the time a row's colours and its action take to change, which its menu item sets (0s while the pointer or focus comes onto it, sidebar-row-leave as they go), so the row and its action change in the same frame.",
+    "since": "2026-12-12"
+  },
+  {
     "path": "src/components/sidebar.tsx",
-    "reason": "A sidebar level starts with Back and its name as one regular row. Give the first row below it the menu’s row gap, keeping group spacing for labels.",
+    "reason": "A sidebar level starts with Back and its name as one regular row. Give the first row below it the menu’s row gap, keeping group spacing for labels. Level headers change at once with reduced motion. A calmer sidebar: rows in the regular weight and the sidebar's full neutral ink, the page you are on alone in the medium weight, on a borderless raised card with a soft shadow (sidebar-accent, which stays above a row under the pointer in both schemes), while icon-only header controls stay quiet until hovered; a count its figures alone, no pill; more room between groups with a label's top padding given to that gap; a row's hover fill comes in the frame the pointer arrives and fades in sidebar-row-leave (70ms, 0s with reduced motion) as it leaves, its action (⋯) with it, on one time its menu item sets; a row with an action beside it (also one in a wrapper with it, as a context menu's area) keeps one hover fill while the pointer is anywhere on its item; a row's end keeps room only for what shows there at rest (a badge, an action always shown, a mark, a pinned row's pin, a mark and that pin side by side) and eases to the room its hover-only actions take while they show, so a row's words keep their start and only their end gives way; a hover-only action comes in on that time (motion-hover) and draws its three dots without a background box; and a row action can stand beside the last one (`beside`) and be shown at rest at the row's end, moving to its place as the last comes in (`heldAtEnd`), its glyph a step smaller than the ⋯'s and in the same quiet ink; a row's actions show for the pointer, keyboard focus or an open menu, not for the focus a click leaves on them; and a borderless sub-level header at standard row weight whose Back is its chevron alone at a fixed size, with no divider rule underneath; and a group's label in the rows' own quiet words (text-sm, the regular weight, the sidebar's tracking, its secondary ink), as a group's last row (\"Show all\") has them, so the sidebar has one secondary text style, its hairline kept so it still reads as a label.",
     "since": "2026-12-12"
   },
   {
     "path": "src/lib/i18n.tsx",
     "reason": "speechButton.unmute, the name of a voice's mute while it is off; and voice.close as Type instead, for the words button that gives the text back.",
     "since": "2026-11-26"
+  },
+  {
+    "path": "src/lib/icons.ts",
+    "reason": "Export CubeIcon, PinIcon, and PinOffIcon (Hugeicons) for Apps and pinned chats in the product sidebar, and PinFilledIcon (PinIcon's filled form) for a pinned row's pin.",
+    "since": "2026-12-09"
+  },
+  {
+    "path": "src/lib/tokens.stylex.ts",
+    "reason": "duration.sidebarRowLeave, for the new sidebar-row-leave token (tokens.css).",
+    "since": "2026-12-12"
+  },
+  {
+    "path": "src/styles/themes.css",
+    "reason": "Each theme's sidebar-hover is clearly visible in the light (6% black, not 3.5%) and quieter in the dark (3.5% white, not 5%), and sidebar-accent, the row of the page you are on, is a raised card (the page's card in the light, a step above it in the dark), so a row under the pointer never outshines the page you are on.",
+    "since": "2026-12-12"
+  },
+  {
+    "path": "src/styles/tokens.css",
+    "reason": "sidebar-row-leave (70ms): how long a sidebar row's hover fill and its action take to go, no duration token being near it; sidebar-hover as in themes.css; and sidebar-accent, unused till now, is the row of the page you are on, a raised card above the hover fill in both schemes.",
+    "since": "2026-12-12"
   }
 ]

@@ -58,11 +58,10 @@ const block = async (
   blocked = true
 ): Promise<string> =>
   await outcome(
-    exports.default.blockSuiteTool({
+    exports.default.blockSuiteTools({
       person,
       provider: "microsoft",
-      tool,
-      blocked,
+      changes: [{ tool, blocked }],
     })
   );
 
@@ -307,11 +306,10 @@ describe("a tool's choice", () => {
     const connection = await connectionTo("sample");
     const anAdmin = someone("admin");
     onTestFinished(async () => {
-      await exports.default.blockSuiteTool({
+      await exports.default.blockSuiteTools({
         person: anAdmin,
         provider: "microsoft",
-        tool: "items.list",
-        blocked: false,
+        changes: [{ tool: "items.list", blocked: false }],
       });
     });
     // The admin's block lands between the checks and the write.
@@ -540,7 +538,10 @@ describe("a suite's tool an admin blocked", () => {
       chosenAgain,
       again,
       cleared: events
-        .filter(({ action }) => action === "connector.tool.blocked")
+        .filter(
+          ({ action, detail }) =>
+            action === "connector.tool_blocks.changed" && detail.blocked === 1
+        )
         .map(({ detail }) => detail),
     }).toStrictEqual({
       chosenFirst: "ok",
@@ -559,8 +560,9 @@ describe("a suite's tool an admin blocked", () => {
       cleared: [
         {
           provider: "microsoft",
-          tool: "items.list",
           outcome: "ok",
+          blocked: 1,
+          unblocked: 0,
           // Every connection's, this one's among them.
           choicesCleared: held,
         },
@@ -583,23 +585,21 @@ describe("a suite's tool an admin blocked", () => {
     expect({
       outcomes,
       recorded: events
-        .filter(({ action }) =>
-          ["connector.tool.blocked", "connector.tool.unblocked"].includes(
-            action
-          )
+        .filter(
+          ({ action, actor }) =>
+            action === "connector.tool_blocks.changed" &&
+            actor.type === "staff" &&
+            actor.userId === staff.userId
         )
-        .map(({ action, actor }) => ({ action, actor })),
+        .map(({ detail }) => ({
+          blocked: detail.blocked,
+          unblocked: detail.unblocked,
+        })),
     }).toStrictEqual({
       outcomes: { blocked: "ok", letThrough: "ok" },
       recorded: [
-        {
-          action: "connector.tool.blocked",
-          actor: { type: "staff", userId: staff.userId },
-        },
-        {
-          action: "connector.tool.unblocked",
-          actor: { type: "staff", userId: staff.userId },
-        },
+        { blocked: 1, unblocked: 0 },
+        { blocked: 0, unblocked: 1 },
       ],
     });
   });
@@ -610,10 +610,30 @@ describe("a suite's tool an admin blocked", () => {
       await block(anAdmin, "probe.cache", false);
     });
     const held = await choicesHeld("probe.cache");
+    const events = await audit.events();
+    const before = events.length;
 
     const outcomes = {
       member: await block(someone(), "probe.cache"),
       unknown: await block(anAdmin, "items.unknown"),
+      // One the suite has beside one it hasn't: neither.
+      partlyUnknown: await outcome(
+        exports.default.blockSuiteTools({
+          person: anAdmin,
+          provider: "microsoft",
+          changes: [
+            { tool: "probe.cache", blocked: true },
+            { tool: "items.unknown", blocked: true },
+          ],
+        })
+      ),
+      none: await outcome(
+        exports.default.blockSuiteTools({
+          person: anAdmin,
+          provider: "microsoft",
+          changes: [],
+        })
+      ),
       admin: await block(anAdmin, "probe.cache"),
       again: await block(anAdmin, "probe.cache"),
       memberReads: await outcome(
@@ -624,21 +644,21 @@ describe("a suite's tool an admin blocked", () => {
       person: anAdmin,
       provider: "microsoft",
     });
-    const events = await audit.events();
+    const after = await audit.events();
 
     expect({
       outcomes,
       listed: tools.find(({ name }) => name === "probe.cache")?.blocked,
-      recorded: events
-        .filter(
-          ({ action, detail }) =>
-            action === "connector.tool.blocked" && detail.outcome === "ok"
-        )
+      recorded: after
+        .slice(before)
+        .filter(({ action }) => action === "connector.tool_blocks.changed")
         .map(({ detail }) => detail),
     }).toStrictEqual({
       outcomes: {
         member: "role.forbidden",
         unknown: "connect.action_not_found",
+        partlyUnknown: "connect.action_not_found",
+        none: "connection.invalid",
         admin: "ok",
         again: "ok",
         memberReads: "role.forbidden",
@@ -647,12 +667,73 @@ describe("a suite's tool an admin blocked", () => {
       recorded: [
         {
           provider: "microsoft",
-          tool: "probe.cache",
+          outcome: "refused",
+          reason: "role.forbidden",
+          blocked: 1,
+          unblocked: 0,
+        },
+        {
+          provider: "microsoft",
           outcome: "ok",
+          blocked: 1,
+          unblocked: 0,
           // What this file's earlier tests chose of it, on any connection.
           choicesCleared: held,
         },
       ],
+    });
+  });
+
+  it("blocks some and lets others through in one change, recorded once", async () => {
+    const anAdmin = someone("admin");
+    const blockAll = async (
+      changes: { tool: string; blocked: boolean }[]
+    ): Promise<string> =>
+      await outcome(
+        exports.default.blockSuiteTools({
+          person: anAdmin,
+          provider: "microsoft",
+          changes,
+        })
+      );
+    onTestFinished(async () => {
+      await blockAll([
+        { tool: "probe.cache", blocked: false },
+        { tool: "items.send", blocked: false },
+      ]);
+    });
+    await block(anAdmin, "items.send");
+    const earlier = await audit.events();
+
+    const mixed = await blockAll([
+      { tool: "probe.cache", blocked: true },
+      { tool: "items.send", blocked: false },
+    ]);
+    const tools = await exports.default.suiteTools({
+      person: anAdmin,
+      provider: "microsoft",
+    });
+    const events = await audit.events();
+    const recorded = events
+      .slice(earlier.length)
+      .filter(({ action }) => action === "connector.tool_blocks.changed");
+
+    expect({
+      mixed,
+      blocked: tools
+        .filter(({ name }) => ["probe.cache", "items.send"].includes(name))
+        .map(({ name, blocked }) => ({ name, blocked })),
+      recorded: recorded.map(({ detail }) => ({
+        blocked: detail.blocked,
+        unblocked: detail.unblocked,
+      })),
+    }).toStrictEqual({
+      mixed: "ok",
+      blocked: [
+        { name: "items.send", blocked: false },
+        { name: "probe.cache", blocked: true },
+      ],
+      recorded: [{ blocked: 1, unblocked: 1 }],
     });
   });
 });

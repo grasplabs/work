@@ -7,6 +7,7 @@ import { forgetMadeTips } from "./apps/made-tip.ts";
 import { forgetClosedNotices } from "./apps/test-data-closed.ts";
 import { forgetActiveChats } from "./chat/active-chat.ts";
 import { forgetDrafts } from "./chat/drafts.ts";
+import { forgetPins } from "./chat/pinned-chats.ts";
 import { CoreDroppedError } from "./core-dropped-error.ts";
 import {
   connectCore,
@@ -76,6 +77,7 @@ export type SessionEnded = "signed-out" | "expired" | "principal-changed";
  */
 const forgetSignedOut = (): void => {
   forgetActiveChats();
+  forgetPins();
   forgetMadeTips();
   forgetClosedNotices();
 };
@@ -1036,6 +1038,7 @@ export class CoreConnection {
       if (person === undefined) {
         forgetSignedOut();
       } else {
+        forgetPins(person.userId);
         forgetTyped({ but: person.userId });
         this.#person = person;
       }

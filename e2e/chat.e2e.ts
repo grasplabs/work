@@ -65,23 +65,14 @@ const rowActions = async (
   await window.getByRole("combobox").press("ArrowRight");
 };
 
-/**
- * Sets the tool named `tool` (its name in words, as the card shows it) of
- * the person's only connection on the app page they are on to Write, in
- * "What Grasp may do", as they would (GRA-2383): nothing of a connection
- * is used in chats until someone chose it. A search opens its group.
- */
+/** Find one action by its ID under Fine-tune and allow it, with confirmation in chat. */
 const allowWrite = async (page: Page, tool: string): Promise<void> => {
   const search = page.getByRole("searchbox", { name: "Search tools" });
   await search.fill(tool);
-  const choice = page.getByRole("combobox", {
-    name: `What Grasp may do: ${tool}`,
-    exact: true,
-  });
+  const choice = page.getByRole("switch", { name: /^Allow /u });
+  await expect(choice).not.toBeChecked();
   await choice.click();
-  await page.getByRole("option", { name: /^Write/u }).click();
-  await expect(choice).toHaveText("Write");
-  await search.fill("");
+  await expect(choice).toBeChecked();
 };
 
 /** A chat on its own page, where a question asked on Chat's start goes. */
@@ -95,7 +86,7 @@ const chatPageOf = (page: Page) => page.getByRole("main");
 const connectOffice = async (
   person: Person,
   account: string
-): Promise<void> => {
+): Promise<string> => {
   const id = crypto.randomUUID();
   const now = String(Date.now());
   const values = [
@@ -115,6 +106,7 @@ const connectOffice = async (
   await execute(
     `INSERT INTO connections (id, provider, scope, owner_user_id, status, server_kind, server, account_id, account_name, connected_by, created_at, updated_at) VALUES (${values.join(", ")})`
   );
+  return id;
 };
 
 test("a person asks in a new chat, follows the answer, renames it, and finds it by what was said in it", async ({
@@ -224,12 +216,28 @@ test("a person grants their Microsoft 365 to a chat, reads the event and then th
   await execute(
     `DELETE FROM connections WHERE owner_user_id = ${quoted(user.userId)} AND server = 'microsoft-365'`
   );
-  await connectOffice(user, account);
+  const office = await connectOffice(user, account);
   // On its page, they let the chat make the event and the task, each use
   // waiting for their OK.
-  await page.goto("/connectors/native:microsoft");
-  await allowWrite(page, "Users events create");
-  await allowWrite(page, "Me todo lists tasks create");
+  await page.goto("/connectors/native:microsoft?tab=settings");
+  await page.getByRole("button", { name: /^Fine-tune /u }).click();
+  await allowWrite(page, "users.events.create");
+  await allowWrite(page, "me.todo.lists.tasks.create");
+  // The switches turn immediately. Wait for both choices to reach Connect before leaving.
+  const { api, core } = apiOf(user);
+  try {
+    await expect
+      .poll(async () => {
+        const tools = await api.connections.connectionToolChoices(office);
+        return tools
+          .filter(({ choice }) => choice === "write")
+          .map(({ name }) => name)
+          .toSorted();
+      })
+      .toStrictEqual(["me.todo.lists.tasks.create", "users.events.create"]);
+  } finally {
+    core[Symbol.dispose]();
+  }
   await page.goto("/");
   await page
     .getByLabel("Your question")
@@ -402,7 +410,7 @@ test("a person comes back to a chat that answered while they were away, sees its
   await expect(page).toHaveURL(/\/$/u);
   await expect(
     sidebar.getByRole("link", { name: title, exact: true })
-  ).toHaveCSS("font-weight", "500");
+  ).toHaveCSS("font-weight", "400");
 });
 
 /**
@@ -426,9 +434,8 @@ const readsBack = async (
   const messages = page.getByRole("log", { name: "Messages" });
   const questions = messages.locator('[data-slot="bubble"]');
   // Its newest page: the last question, and a way to earlier ones.
-  await expect(
-    messages.getByText(`Item ${turns}`, { exact: true })
-  ).toBeVisible();
+  const lastQuestion = messages.getByText(`Item ${turns}`, { exact: true });
+  await expect(lastQuestion).toBeVisible();
   await expect(
     messages.getByRole("button", { name: "Earlier messages" })
   ).toBeAttached();
@@ -443,11 +450,6 @@ const readsBack = async (
   // came in while the log stood at its top, where the wheel moves
   // nothing, read as 290 px moved: how far the wheel had got by then
   // depended on how fast core answered.
-  const box = await messages.boundingBox();
-  await page.mouse.move(
-    (box?.x ?? 0) + (box?.width ?? 0) / 2,
-    (box?.y ?? 0) + (box?.height ?? 0) / 2
-  );
   /**
    * The first row the reader sees (or row `id`) and where it stands, once
    * every row in view is drawn at its own size and the log stands still
@@ -526,6 +528,10 @@ const readsBack = async (
   const shownRows = messages.locator("[data-message-id]");
   const first = messages.getByText(modelScripts.answersEveryQuestion.opener);
 
+  // The log can still be settling when its bubbles first attach. Send the
+  // wheel to it only once the last question is in view and the log takes input.
+  await expect(lastQuestion).toBeInViewport();
+  await messages.hover();
   const opening = await still();
   // At its very top, where the browser's own anchoring holds nothing: the
   // reader lets go of the end (a wheel step) and is put at the top at

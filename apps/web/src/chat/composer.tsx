@@ -47,6 +47,8 @@ import { Link } from "@tanstack/react-router";
 import { useEffect, useEffectEvent, useState } from "react";
 import type { ReactNode } from "react";
 
+import { brands, isBrand } from "../connections/brands.ts";
+import { parseIntegrationKey } from "../connections/integrations.ts";
 import { makerMark } from "../frame/brands.ts";
 import { useNarrow } from "../onboarding/use-narrow.ts";
 import { useAdmin } from "../use-admin.ts";
@@ -525,6 +527,24 @@ const noMentions: readonly BoxMention[] = [];
 /** Where no file waits for the question. */
 const noFiles: readonly CardFile[] = [];
 
+/** The leading mark a mention token carries, when its kind has one (connector brand logo). */
+const mentionTokenData = (
+  mention: BoxMention
+): Record<string, unknown> | undefined => {
+  if (mention.kind === "connector") {
+    const parsed = parseIntegrationKey(mention.id);
+    if (parsed !== undefined && isBrand(parsed.id)) {
+      return { icon: brands[parsed.id].logo };
+    }
+    if (parsed?.source === "composio") {
+      return {
+        logo: `/api/catalog/logos/composio/${encodeURIComponent(parsed.id)}`,
+      };
+    }
+  }
+  return undefined;
+};
+
 /**
  * The box's value for words the page set: plain words, each of the page's
  * mentions a token where its `@` and name stand.
@@ -536,10 +556,12 @@ const valueFor = (text: string, mentions: readonly BoxMention[]): BoxValue => {
     const written = `${mention.trigger}${mention.label}`;
     const at = rest.indexOf(written);
     if (at !== -1) {
+      const data = mentionTokenData(mention);
       value.push(rest.slice(0, at), {
         type: "mention",
         value: `${mention.kind}:${mention.id}`,
         label: mention.label,
+        ...(data === undefined ? {} : { data }),
       });
       rest = rest.slice(at + written.length);
     }
@@ -633,17 +655,42 @@ const useSend = ({
   };
 };
 
+/** Whether two runs of mentions name the same things, in the same order, by the same words. */
+const sameMentions = (
+  a: readonly BoxMention[],
+  b: readonly BoxMention[]
+): boolean =>
+  a.length === b.length &&
+  a.every(
+    (each, index) =>
+      each.kind === b[index]?.kind &&
+      each.id === b[index]?.id &&
+      each.label === b[index]?.label
+  );
+
 /**
  * The box's value, which follows the page's words: where the page sets
- * other words (cleared once sent, a question picked under the box), the
- * box takes them, its mentions as tokens.
+ * other words (cleared once sent, a question picked under the box), or
+ * other mentions for the same words (a connector's name started a question
+ * as plain words before), the box takes them, its mentions as tokens.
  */
 const useBoxValue = (
   text: string,
   mentions: readonly BoxMention[]
 ): [BoxValue, (value: BoxValue) => void] => {
   const [value, setValue] = useState<BoxValue>(() => valueFor(text, mentions));
-  if (textOf(value) !== text) {
+  // The mentions the page gave when the box last followed them: only a
+  // change of them is taken, once, so a mention the words don't hold is
+  // never asked for again.
+  const [given, setGiven] = useState(mentions);
+  const newMentions = mentions !== given;
+  if (newMentions) {
+    setGiven(mentions);
+  }
+  if (
+    textOf(value) !== text ||
+    (newMentions && !sameMentions(mentionsOf(value), mentions))
+  ) {
     setValue(valueFor(text, mentions));
   }
   return [value, setValue];

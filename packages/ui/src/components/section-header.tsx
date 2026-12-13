@@ -129,12 +129,12 @@ const styles = stylex.create({
     scrollMarginTop: space[6],
   },
   titleSm: { fontSize: font.textSm, lineHeight: font.textSmLine },
-  // A group's name over its card: a step over the rows' labels (text-sm), and a weight over theirs,
-  // so "Plan" over a row named Plan reads as the group's name.
+  // A group's name over its card: a step over the rows' labels (text-sm) at medium weight for a
+  // calmer hierarchy across settings and lists.
   titleGroup: {
     fontSize: font.textBase,
     lineHeight: font.textBaseLine,
-    fontWeight: font.weightSemibold,
+    fontWeight: font.weightMedium,
   },
   // The sentence: text-base in muted, its lines evened.
   description: {

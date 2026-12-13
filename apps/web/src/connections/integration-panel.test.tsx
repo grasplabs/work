@@ -253,6 +253,17 @@ const buttons = (text: string): HTMLElement[] =>
       (each.getAttribute("aria-label") ?? each.textContent.trim()) === text
   );
 
+/** The scope cards' radios named `title` (the card is the radio's label). */
+const scopeRadios = (title: string): HTMLInputElement[] =>
+  [
+    ...document.querySelectorAll<HTMLInputElement>('input[type="radio"]'),
+  ].filter(
+    (each) =>
+      document.querySelector(
+        `[id="${each.getAttribute("aria-labelledby") ?? ""}"]`
+      )?.textContent === title
+  );
+
 /**
  * A dialog's action, which carries its working and failed words too: the
  * last such button, as the dialog stands over the panel and its Connect.
@@ -287,7 +298,7 @@ describe("an app's panel", () => {
     const shown = {
       consent: dialog?.textContent.includes(composioConsentText) ?? false,
       // Who uses a toolkit isn't asked: it is always everyone.
-      choice: buttons("Just for you").length,
+      choice: scopeRadios("Just for you").length,
     };
     // Every tool on, the one that changes things asking first.
     await press(document.querySelectorAll('[data-slot="radio-group-item"]')[1]);
@@ -525,7 +536,7 @@ describe("an app's panel", () => {
     // for everyone this time.
     await press(buttons("Close").at(-1));
     await press(buttons("Connect")[0]);
-    await press(buttons("For the company")[0]);
+    await press(scopeRadios("For the company")[0]);
     await press(dialogAction("Sign in to Microsoft 365"));
     // The first, just for the admin, answers last: it sends the browser nowhere.
     await act(async () => {
@@ -558,7 +569,7 @@ describe("an app's panel", () => {
     const where = dialogOf("Connect Microsoft 365")?.textContent.includes(
       "login.microsoftonline.com"
     );
-    await press(buttons("For the company")[0]);
+    await press(scopeRadios("For the company")[0]);
     await press(dialogAction("Sign in to Microsoft 365"));
 
     expect({ where, sent }).toStrictEqual({
@@ -576,7 +587,7 @@ describe("an app's panel", () => {
   it("has a member connect Microsoft 365 for themselves alone, with no choice", async () => {
     const sent = await opened("microsoft", [], person({ role: "user" }));
     await press(buttons("Connect")[0]);
-    const choice = buttons("For the company").length;
+    const choice = scopeRadios("For the company").length;
     await press(dialogAction("Sign in to Microsoft 365"));
 
     expect({ choice, sent }).toStrictEqual({

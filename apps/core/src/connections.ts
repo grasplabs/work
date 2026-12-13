@@ -20,7 +20,7 @@ import { deploymentConfig } from "@grasp-os/shared/config";
 import {
   addConnectorSchema,
   builtInClientSchema,
-  blockConnectorToolSchema,
+  blockConnectorToolsSchema,
   catalogLogoPath,
   catalogSourceSchema,
   composioReasonSchema,
@@ -33,7 +33,7 @@ import {
   connectionScopeSchema,
   connectorClientMetadataPath,
   connectorIdSchema,
-  blockSuiteToolSchema,
+  blockSuiteToolsSchema,
   connectionToolChoicesRequestSchema,
   connectorToolsRequestSchema,
   suiteToolsRequestSchema,
@@ -1145,18 +1145,19 @@ export class ConnectionsRpc extends CoreRpcTarget implements ConnectionsApi {
   }
 
   /**
-   * Blocks a connector's tool by its name, or lets it through again, as
-   * the signed-in person: connect checks the role, and audits it.
+   * Blocks some of a connector's tools by their names, or lets them
+   * through again, all at once, as the signed-in person: connect checks
+   * the role, and audits it once.
    */
-  async blockConnectorTool(request: unknown): Promise<void> {
+  async blockConnectorTools(request: unknown): Promise<void> {
     const person = await this.#person();
-    const parsed = blockConnectorToolSchema
+    const parsed = blockConnectorToolsSchema
       .omit({ person: true })
       .safeParse(request);
     if (!parsed.success) {
       throw connectionErrors.create("connection.invalid");
     }
-    await this.#env.CONNECT.blockConnectorTool({ ...parsed.data, person });
+    await this.#env.CONNECT.blockConnectorTools({ ...parsed.data, person });
   }
 
   /**
@@ -1217,18 +1218,19 @@ export class ConnectionsRpc extends CoreRpcTarget implements ConnectionsApi {
   }
 
   /**
-   * Blocks a suite's tool by its name, or lets it through again, as the
-   * signed-in person: connect checks the role and staff, and audits it.
+   * Blocks some of a suite's tools by their names, or lets them through
+   * again, all at once, as the signed-in person: connect checks the role
+   * and staff, and audits it once.
    */
-  async blockSuiteTool(request: unknown): Promise<void> {
+  async blockSuiteTools(request: unknown): Promise<void> {
     const person = await this.#person();
-    const parsed = blockSuiteToolSchema
+    const parsed = blockSuiteToolsSchema
       .omit({ person: true })
       .safeParse(request);
     if (!parsed.success) {
       throw connectionErrors.create("connection.invalid");
     }
-    await this.#env.CONNECT.blockSuiteTool({ ...parsed.data, person });
+    await this.#env.CONNECT.blockSuiteTools({ ...parsed.data, person });
   }
 
   async disconnect(connectionId: string): Promise<{ revoked: boolean }> {
