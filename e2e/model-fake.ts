@@ -144,6 +144,7 @@ const agentAnswer = (
   return {
     status: 200,
     body: {
+      conversation_id: read,
       agent_id: opened.agent,
       status: "done",
       metadata: {

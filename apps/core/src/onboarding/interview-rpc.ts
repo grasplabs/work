@@ -261,7 +261,7 @@ export class InterviewRpc extends CoreRpcTarget implements InterviewApi {
   async openVoice(open: VoiceOpen): Promise<VoiceSessionJoin> {
     const caller = await this.#caller();
     const asked = parsed(voiceOpenSchema, open);
-    return await openVoice(this.#env, caller, asked);
+    return await openVoice(this.#env, caller, this.#headers, asked);
   }
 
   async closeVoice(pass: string): Promise<void> {

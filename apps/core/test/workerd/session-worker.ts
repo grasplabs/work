@@ -187,7 +187,13 @@ const cases: Record<string, Case> = {
     body: "return await probe.ping('x'.repeat(100_000));",
     crowded: true,
   },
-  manyRuns: { body: "return 'returned';", nesting: "manyRuns" },
+  // Let the run count be the first bound reached, even on a busy runner.
+  manyRuns: {
+    body: "return 'returned';",
+    nesting: "manyRuns",
+    cpuMs: 10_000,
+    wallMs: 20_000,
+  },
   // Calls on and on, past its deadline on a supervisor that ignores it.
   keepsCalling: {
     body: "for (;;) { await probe.ping(1); await scheduler.wait(5); }",
@@ -304,8 +310,12 @@ const manyRunsNesting = () => {
           await nested?.(trivial);
           nestedRan += 1;
         } catch (error) {
+          // The last attempt always hits the count limit. Keep the first
+          // refusal so it cannot hide an earlier failure of the session.
+          if (nestedRefused === 0) {
+            refusedVerdict = sandboxVerdictOf(error) ?? null;
+          }
           nestedRefused += 1;
-          refusedVerdict = sandboxVerdictOf(error) ?? null;
         }
       }
     },

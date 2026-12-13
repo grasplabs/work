@@ -8,6 +8,7 @@ import { deckMakerOf } from "./opportunity-deck.ts";
 import type { FallingSource } from "./sources-fall.ts";
 import { Onboarding as OnboardingStore } from "./store.ts";
 import type { OnboardingHooks } from "./store.ts";
+import { settle } from "./voice.ts";
 
 /**
  * Takes the team claims and drawings `sources` out of use in the shared
@@ -65,6 +66,9 @@ const hooksOf = (own: Env): OnboardingHooks => ({
     await arrangeTeams(own, async () => await brainTeams(own));
   },
   makeDeck: deckMakerOf(own),
+  settleConversation: async (who, held, now) => {
+    await settle(own, who, [held], now);
+  },
 });
 
 /** The onboarding's object as the Worker runs it (the `Onboarding` class its binding names): the store, with its hooks (`hooksOf`). */

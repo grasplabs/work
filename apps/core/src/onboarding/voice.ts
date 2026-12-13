@@ -20,6 +20,7 @@ import { models } from "../models.ts";
 import { readOrganization } from "../organization.ts";
 import { platformAi } from "../platform-ai.ts";
 import { usualHostsOf } from "../platform-hosts.ts";
+import { sessionCaller } from "./interview-caller.ts";
 import { onboardingStore } from "./store-stub.ts";
 import type { LinkCaller, ListeningRefusal } from "./store.ts";
 import { maxSessionSeconds } from "./transcription.ts";
@@ -52,10 +53,10 @@ import { maxSessionSeconds } from "./transcription.ts";
 //   core kept as it opened: over, held by Grasp's agent, and how long it
 //   ran (`settle`), once. Nothing the page sends decides the amount, and
 //   its close alone gives nothing back: it is only when core asks, and
-//   again as the next one opens on the link. Each is charged at least a
-//   minute, however short it ran. A conversation ElevenLabs named no ID
-//   for is never given back; one it knows nothing of (a join that failed)
-//   is given back whole once it is too old to start.
+//   again from the alarm or as the next one opens on the link. Each is
+//   charged at least a minute, however short it ran. An opening needs a
+//   conversation ID to settle by. A missing call can be refunded only
+//   between the last possible join and the last possible end.
 // - Hold more than its share of the agent. A link has one conversation
 //   at a time (another window's is refused while it still runs at
 //   ElevenLabs), and a deployment `deploymentConversations` at once, of
@@ -218,17 +219,23 @@ const agentSignedUrlSchema = z.object({
 
 /**
  * A typed conversation's ID: as ElevenLabs answers it beside its signed
- * address, or as the address carries it. Null when it names none: that
- * conversation is charged in full, and never given back.
+ * address, or as the address carries it. Refuse one that cannot be
+ * settled or disagrees about the call or its agent.
  */
 const signedConversationOf = (
   answered: z.output<typeof agentSignedUrlSchema>
-): string | null => {
-  const named = conversationIdSchema.safeParse(
-    answered.conversation_id ??
-      new URL(answered.signed_url).searchParams.get("conversation_id")
-  );
-  return named.success ? named.data : null;
+): string | undefined => {
+  const params = new URL(answered.signed_url).searchParams;
+  const ids = params.getAll("conversation_id");
+  const named = answered.conversation_id ?? ids[0];
+  if (
+    params.getAll("agent_id").some((id) => id !== platformAi.agent.id) ||
+    ids.some((id) => id !== named) ||
+    (named !== undefined && !agentConversationId.test(named))
+  ) {
+    return undefined;
+  }
+  return named;
 };
 
 // ---- Open and close ----------------------------------------------------
@@ -276,21 +283,21 @@ const signedUrlAt = (
  * Gives back what each of `held`, conversations of `who`'s, didn't use
  * of what it was charged, as ElevenLabs reports it: only once it is over
  * there, only when Grasp's agent held it, and only what it didn't run,
- * charging at least `chargedAtLeast`. One ElevenLabs knows nothing of
- * gives back all it held once it is old enough never to start
- * (`releaseUnjoined`), and counts as live until then. A conversation still going, or one that can't be
- * read, keeps all it held: it is asked again as the next one opens on the
- * link. Answers the holds ElevenLabs reports over (`over`), and those it
+ * charging at least `chargedAtLeast`. A missing reply after a call
+ * could have ended is no proof it never started (`settleMissing`).
+ * The alarm checks unresolved calls even if the page never returns.
+ * Answers the holds that ended (`over`), and those the provider
  * knows nothing of yet whose token may still join them (`unjoined`): those
  * still count against the deployment's share of the agent, but don't keep
  * the link from its next conversation, as a spoken join that failed goes
  * on typed at once. The link's room a day (two whole conversations) bounds
  * how many it can hold so.
  */
-const settle = async (
+export const settle = async (
   env: Env,
   who: string,
-  held: readonly { hold: string; conversation: string }[]
+  held: readonly { hold: string; conversation: string }[],
+  now?: string
 ): Promise<{ over: string[]; unjoined: string[] }> => {
   const { agent } = platformAi;
   const settled = await Promise.all(
@@ -303,19 +310,20 @@ const settle = async (
         return { over: [], unjoined: [] };
       }
       if (read === "missing") {
-        // Never started: over only once it is too old to start, as its
-        // token may still join it until then.
-        const released = await onboardingStore(env).releaseUnjoined(who, hold);
-        return released
+        const settledMissing = await onboardingStore(env).settleMissing(
+          who,
+          hold,
+          now
+        );
+        return settledMissing
           ? { over: [hold], unjoined: [] }
           : { over: [], unjoined: [hold] };
       }
       if (!overStatuses.has(read.status) && !hungUpStatuses.has(read.status)) {
         return { over: [], unjoined: [] };
       }
-      // Hung up and `processing`, or over for another agent: over for the
-      // deployment's slots now, settled for the day once it is done.
-      await (overStatuses.has(read.status) && read.agent === agent.id
+      // Processing frees the slot. Only a final answer settles the day.
+      await (overStatuses.has(read.status)
         ? onboardingStore(env).settleListening(
             who,
             hold,
@@ -340,15 +348,10 @@ const settle = async (
 export const openVoice = async (
   env: Env,
   caller: LinkCaller,
+  headers: Headers,
   asked: z.output<typeof voiceOpenSchema>
 ): Promise<VoiceSessionJoin> => {
   const store = onboardingStore(env);
-  // Who they are, and that their interview may be saved now.
-  const found = await store.turnContext(caller.account);
-  if (!found.ok) {
-    throw interviewErrors.create(found.code);
-  }
-  const context = found.value;
   // A conversation listens as live transcription does, and from the same
   // budget a day: each one opened is charged at the longest it can run,
   // so an interview can't open them without end.
@@ -356,7 +359,7 @@ export const openVoice = async (
   if (!listening.ok) {
     throw interviewErrors.create(listening.code);
   }
-  const { who, person } = listening.value;
+  const { who, person, participatedAt } = listening.value;
   const { agent } = platformAi;
   const seconds = agent.maxConversationSeconds;
   // The ones before that are over now give back what they didn't use
@@ -366,8 +369,7 @@ export const openVoice = async (
     who,
     await store.heldConversations(who)
   );
-  // What the agent is told is ready before anything is held: nothing
-  // fails between holding the listening and asking ElevenLabs.
+  // Read the company before reserving time in case the lookup fails.
   const company = await companyOf(env);
   // Held before ElevenLabs is asked, in one write with the check, so
   // conversations opened side by side can't each find the budget unspent;
@@ -415,14 +417,18 @@ export const openVoice = async (
   const body = await jsonOrNothing(answered);
   const route = platformRouteOf(agent.provider, usualHostsOf(env));
   let joinWith: { signedUrl: string } | { conversationToken: string };
-  let conversation: string | null;
+  let conversation: string;
   if (asked.textOnly) {
     const signed = agentSignedUrlSchema.safeParse(body);
     if (!signed.success) {
       return await notOpened({ status: answered.status });
     }
+    const named = signedConversationOf(signed.data);
+    if (named === undefined) {
+      return await notOpened({ status: answered.status });
+    }
     joinWith = { signedUrl: signedUrlAt(signed.data.signed_url, route) };
-    conversation = signedConversationOf(signed.data);
+    conversation = named;
   } else {
     const token = agentTokenSchema.safeParse(body);
     if (!token.success) {
@@ -431,27 +437,44 @@ export const openVoice = async (
     joinWith = { conversationToken: token.data.token };
     conversation = token.data.conversation_id;
   }
-  if (conversation === null) {
-    log.warn("interview.voice_unnamed", { requestId });
-  }
-  // In the onboarding's use, at what it holds until it is settled.
-  await store.conversationOpened(who, hold, conversation);
-  return {
-    ...joinWith,
-    location: route?.region === "eu" ? "eu-residency" : "us",
-    context: agentContextOf(
-      context,
-      company,
-      asked,
-      asked.event === "start" ? [] : asked.before
-    ),
-    pass: await passOf(env, {
+  // The token has not left core. Recheck the session and commit the
+  // opening with the current interview's consent and briefing. If either
+  // changed while the provider answered, nobody can join on this token.
+  try {
+    const pass = await passOf(env, {
       person,
       account: caller.account,
       hold,
       until: Date.now() + passMs,
-    }),
-  };
+    });
+    const current = await sessionCaller(env, headers);
+    if (current?.account !== caller.account) {
+      throw interviewErrors.create("interview.sign_in");
+    }
+    const found = await store.turnContext(caller.account, undefined, {
+      person,
+      participatedAt,
+      hold,
+      conversation,
+    });
+    if (!found.ok) {
+      throw interviewErrors.create(found.code);
+    }
+    return {
+      ...joinWith,
+      location: route?.region === "eu" ? "eu-residency" : "us",
+      context: agentContextOf(
+        found.value,
+        company,
+        asked,
+        asked.event === "start" ? [] : asked.before
+      ),
+      pass,
+    };
+  } catch (error) {
+    await store.releaseListening(who, hold);
+    throw error;
+  }
 };
 
 /**
@@ -481,7 +504,7 @@ export const closeVoice = async (
     await settle(
       env,
       listener.who,
-      await store.heldConversations(listener.who, closing.hold)
+      await store.closingConversation(listener.who, closing.hold)
     );
   }
 };

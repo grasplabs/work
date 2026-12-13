@@ -989,13 +989,25 @@ describe("when an interview opens", () => {
     const { store, me } = await running();
     await opened(me);
     await takePart(me);
-    await store.setPaused(true, { type: "system" });
+    const { userId } = await whoami(me);
+    // Pause on the same object while the save hashes its facts. A save
+    // already under way must respect the pause too.
+    const saving = await runInDurableObject(store, async (instance) => {
+      const pending = instance.saveInterview(userId, 0, progress());
+      instance.setPaused(true, { type: "system" });
+      return await pending;
+    });
     const paused = [await openOutcome(me), await saveOutcome(me, 0)];
     await store.setPaused(false, { type: "system" });
-    const resumed = await saveOutcome(me, 0);
-    expect({ paused, resumed }).toStrictEqual({
+    const resumed = await save(me, 0);
+    expect({
+      during: saving.ok ? saving.value : saving.code,
+      paused,
+      resumed: resumed.saved,
+    }).toStrictEqual({
+      during: "interview.paused",
       paused: ["interview.paused", "interview.paused"],
-      resumed: "ok",
+      resumed: true,
     });
   });
 

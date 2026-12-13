@@ -37,6 +37,9 @@ describe("a session on the on-prem sandbox", () => {
     supervisor = await startSandboxSupervisor({
       workerd: nativeWorkerd,
       processes: 2,
+      // manyRuns loads 260 separate isolates. Give them room even when
+      // workerd has not collected the earlier ones at the next RSS check.
+      memoryLimitBytes: 512 * 1024 * 1024,
       log: () => {},
     });
     coreUrl = await serveStandIn("session-worker.ts", supervisor.socket);
