@@ -11687,7 +11687,7 @@ msgstr "Ses exécutions n’arrivaient pas à démarrer, il ne démarre donc plu
 
 #: src/home/home-item-details.ts
 msgid "Its runs kept failing to start, so it starts no more. Fix what stopped them, then turn it on again in the workflow's Settings › When it runs: it goes on from its next time."
-msgstr "Ses exécutions échouaient sans cesse au démarrage, il ne démarre donc plus. Corrigez ce qui les a arrêtées, puis réactivez-le dans Paramètres › Quand il s'exécute du workflow : il reprend à sa prochaine échéance."
+msgstr "Ses exécutions échouaient sans cesse au démarrage, il ne démarre donc plus. Corrigez ce qui les a arrêtées, puis réactivez-le dans les paramètres du workflow, sous Quand il s'exécute : il reprend à sa prochaine échéance."
 
 #: src/agents/agent-status.tsx
 msgid "Its schedule is paused"
@@ -14239,7 +14239,7 @@ msgstr "Rien pour l’instant"
 
 #: src/settings/event-sources.tsx
 msgid "None yet: a workflow starts on its events from the workflow's Settings › When it runs."
-msgstr "Aucun pour l’instant : un workflow démarre sur ses événements depuis Paramètres › Quand il s'exécute du workflow."
+msgstr "Aucun pour l’instant : un workflow démarre sur ses événements si vous le définissez dans ses paramètres, sous Quand il s'exécute."
 
 #: src/workflows/resource-params.tsx
 msgid "None yet. Ask Grasp in its chat to add one."
@@ -23115,7 +23115,7 @@ msgstr "Cette exécution a échoué car le workflow a donné un résultat sous u
 
 #: src/error-words.ts
 msgid "This run failed because the workflow keeps too much between runs. Reset what it keeps under the workflow's Settings › What it asks for, or ask Grasp in the chat to fix it."
-msgstr "Cette exécution a échoué car le workflow conserve trop de données entre les exécutions. Réinitialisez ce qu’il conserve dans Paramètres › Ce qu'il demande du workflow, ou demandez à Grasp dans le chat de le corriger."
+msgstr "Cette exécution a échoué car le workflow conserve trop de données entre les exécutions. Réinitialisez ce qu’il conserve dans ses paramètres, sous Ce qu'il demande, ou demandez à Grasp dans le chat de le corriger."
 
 #: src/error-words.ts
 msgid "This run failed."
@@ -23424,7 +23424,7 @@ msgstr "Ce workflow ne peut pas être supprimé : un autre workflow ou un décle
 
 #: src/error-words.ts
 msgid "This workflow can't start until an admin approves what it uses. Ask an admin to approve it under the workflow's Settings › What it may use."
-msgstr "Ce workflow ne peut pas démarrer tant qu’un administrateur n’a pas approuvé ce qu’il utilise. Demandez à un administrateur de l’approuver dans Paramètres › Ce qu'il peut utiliser du workflow."
+msgstr "Ce workflow ne peut pas démarrer tant qu’un administrateur n’a pas approuvé ce qu’il utilise. Demandez à un administrateur de l’approuver dans les paramètres du workflow, sous Ce qu'il peut utiliser."
 
 #: src/error-words.ts
 msgid "This workflow couldn't be prepared, so it wasn't published. Contact Grasp support."

@@ -11687,7 +11687,7 @@ msgstr "Sus ejecuciones no lograban iniciarse, así que no inicia nada más hast
 
 #: src/home/home-item-details.ts
 msgid "Its runs kept failing to start, so it starts no more. Fix what stopped them, then turn it on again in the workflow's Settings › When it runs: it goes on from its next time."
-msgstr "Sus ejecuciones fallaban una y otra vez al iniciarse, así que ya no se inicia. Corrige lo que las detuvo y vuelve a activarlo en Ajustes › Cuándo se ejecuta del flujo de trabajo: sigue a partir de su próxima vez."
+msgstr "Sus ejecuciones fallaban una y otra vez al iniciarse, así que ya no se inicia. Corrige lo que las detuvo y vuelve a activarlo en los ajustes del flujo de trabajo, en Cuándo se ejecuta: sigue a partir de su próxima vez."
 
 #: src/agents/agent-status.tsx
 msgid "Its schedule is paused"
@@ -14239,7 +14239,7 @@ msgstr "Aún ninguno"
 
 #: src/settings/event-sources.tsx
 msgid "None yet: a workflow starts on its events from the workflow's Settings › When it runs."
-msgstr "Ninguno aún: un flujo de trabajo empieza con sus eventos desde Ajustes › Cuándo se ejecuta del flujo."
+msgstr "Ninguno aún: un flujo de trabajo empieza con sus eventos si lo indicas en sus ajustes, en Cuándo se ejecuta."
 
 #: src/workflows/resource-params.tsx
 msgid "None yet. Ask Grasp in its chat to add one."
@@ -23115,7 +23115,7 @@ msgstr "Esta ejecución falló porque el flujo de trabajo dio un resultado con u
 
 #: src/error-words.ts
 msgid "This run failed because the workflow keeps too much between runs. Reset what it keeps under the workflow's Settings › What it asks for, or ask Grasp in the chat to fix it."
-msgstr "Esta ejecución falló porque el flujo de trabajo guarda demasiado entre ejecuciones. Restablece lo que guarda en Ajustes › Lo que pide del flujo de trabajo o pide a Grasp en el chat que lo corrija."
+msgstr "Esta ejecución falló porque el flujo de trabajo guarda demasiado entre ejecuciones. Restablece lo que guarda en sus ajustes, en Lo que pide, o pide a Grasp en el chat que lo corrija."
 
 #: src/error-words.ts
 msgid "This run failed."
@@ -23424,7 +23424,7 @@ msgstr "Este flujo de trabajo no se puede eliminar: otro flujo de trabajo o un d
 
 #: src/error-words.ts
 msgid "This workflow can't start until an admin approves what it uses. Ask an admin to approve it under the workflow's Settings › What it may use."
-msgstr "Este flujo de trabajo no puede iniciarse hasta que un administrador apruebe lo que usa. Pide a un administrador que lo apruebe en Ajustes › Lo que puede usar del flujo de trabajo."
+msgstr "Este flujo de trabajo no puede iniciarse hasta que un administrador apruebe lo que usa. Pide a un administrador que lo apruebe en los ajustes del flujo de trabajo, en Lo que puede usar."
 
 #: src/error-words.ts
 msgid "This workflow couldn't be prepared, so it wasn't published. Contact Grasp support."

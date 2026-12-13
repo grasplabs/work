@@ -52,15 +52,16 @@ const published = (version: number): WorkflowResourceVersion => ({
   createdAt: "2026-10-30T09:00:00.000Z",
 });
 
-/** Holds version 1's source back until `answer` is called. */
-const held = Promise.withResolvers<null>();
-
 /**
  * The section for a builder when `builder`: what core was asked. With
  * `holding`, core answers version 1's source only once `held` resolves.
  */
-const shown = async (builder: boolean, holding = false): Promise<unknown[]> => {
+const shown = async (
+  builder: boolean,
+  holding = false
+): Promise<{ asked: unknown[]; held: PromiseWithResolvers<null> }> => {
   const asked: unknown[] = [];
+  const held = Promise.withResolvers<null>();
   const workflowResources = {
     source: async (id: string, version: number) => {
       await (holding && version === 1 ? held.promise : Promise.resolve());
@@ -131,7 +132,7 @@ const shown = async (builder: boolean, holding = false): Promise<unknown[]> => {
     await router.load();
     await settled();
   });
-  return asked;
+  return { asked, held };
 };
 
 /** Presses the button whose text is `text`. */
@@ -154,7 +155,7 @@ describe("a version's source", () => {
   });
 
   it("reads and lists the definition and source files of exactly the version whose menu was used, named by its label", async () => {
-    const asked = await shown(true);
+    const { asked } = await shown(true);
     await press("Source of 1");
 
     expect({
@@ -174,7 +175,7 @@ describe("a version's source", () => {
   });
 
   it("reads nothing and opens nothing for someone who doesn't build the workflow", async () => {
-    const asked = await shown(false);
+    const { asked } = await shown(false);
     await press("Source of 1");
 
     expect({
@@ -184,7 +185,7 @@ describe("a version's source", () => {
   });
 
   it("shows the version opened last when an earlier one's answer comes after it", async () => {
-    await shown(true, true);
+    const { held } = await shown(true, true);
     await press("Source of 1");
     await press("Source of 2");
     await act(async () => {

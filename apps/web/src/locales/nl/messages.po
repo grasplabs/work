@@ -11687,7 +11687,7 @@ msgstr "Zijn runs konden steeds niet starten, dus hij start niets meer tot wie h
 
 #: src/home/home-item-details.ts
 msgid "Its runs kept failing to start, so it starts no more. Fix what stopped them, then turn it on again in the workflow's Settings › When it runs: it goes on from its next time."
-msgstr "Zijn runs bleven mislukken bij het starten, dus hij start niet meer. Los op wat ze tegenhield en zet hem daarna weer aan onder Instellingen › Wanneer hij draait van de workflow: hij gaat verder vanaf zijn volgende moment."
+msgstr "Zijn runs bleven mislukken bij het starten, dus hij start niet meer. Los op wat ze tegenhield en zet hem daarna weer aan in de instellingen van de workflow, onder Wanneer hij draait: hij gaat verder vanaf zijn volgende moment."
 
 #: src/agents/agent-status.tsx
 msgid "Its schedule is paused"
@@ -14239,7 +14239,7 @@ msgstr "Nog geen"
 
 #: src/settings/event-sources.tsx
 msgid "None yet: a workflow starts on its events from the workflow's Settings › When it runs."
-msgstr "Nog geen: een workflow start op zijn events via Instellingen › Wanneer hij draait van de workflow."
+msgstr "Nog geen: een workflow start op zijn events als je dat instelt in zijn instellingen, onder Wanneer hij draait."
 
 #: src/workflows/resource-params.tsx
 msgid "None yet. Ask Grasp in its chat to add one."
@@ -23115,7 +23115,7 @@ msgstr "Deze run is mislukt omdat de workflow een resultaat in de verkeerde vorm
 
 #: src/error-words.ts
 msgid "This run failed because the workflow keeps too much between runs. Reset what it keeps under the workflow's Settings › What it asks for, or ask Grasp in the chat to fix it."
-msgstr "Deze run is mislukt omdat de workflow te veel bewaart tussen runs. Reset wat hij bewaart onder Instellingen › Wat hij vraagt van de workflow, of vraag Grasp in de chat om het te verbeteren."
+msgstr "Deze run is mislukt omdat de workflow te veel bewaart tussen runs. Reset wat hij bewaart in zijn instellingen, onder Wat hij vraagt, of vraag Grasp in de chat om het te verbeteren."
 
 #: src/error-words.ts
 msgid "This run failed."
@@ -23424,7 +23424,7 @@ msgstr "Deze workflow kan niet verwijderd worden: een andere workflow of een tri
 
 #: src/error-words.ts
 msgid "This workflow can't start until an admin approves what it uses. Ask an admin to approve it under the workflow's Settings › What it may use."
-msgstr "Deze workflow kan pas starten als een beheerder goedkeurt wat hij gebruikt. Vraag een beheerder om het goed te keuren onder Instellingen › Wat hij mag gebruiken van de workflow."
+msgstr "Deze workflow kan pas starten als een beheerder goedkeurt wat hij gebruikt. Vraag een beheerder om het goed te keuren in de instellingen van de workflow, onder Wat hij mag gebruiken."
 
 #: src/error-words.ts
 msgid "This workflow couldn't be prepared, so it wasn't published. Contact Grasp support."

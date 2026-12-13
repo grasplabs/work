@@ -1,5 +1,8 @@
 // @vitest-environment happy-dom
-import type { MemberRole } from "@grasp-os/shared/subject-members";
+import type {
+  MemberRole,
+  SubjectMember,
+} from "@grasp-os/shared/subject-members";
 import type {
   WorkflowResource,
   WorkflowStartForm,
@@ -21,6 +24,7 @@ import { createRoot } from "react-dom/client";
 import type { Root } from "react-dom/client";
 import { afterEach, describe, expect, it } from "vite-plus/test";
 
+import { memberNames, useMembers } from "../drafts/sharing.tsx";
 import { workflowSearchOf } from "./page-search.ts";
 import { WorkflowSettings } from "./workflow-settings.tsx";
 import type { WorkflowRead } from "./workflow-settings.tsx";
@@ -134,36 +138,65 @@ const readFor = (role: MemberRole): WorkflowRead => {
 };
 
 /**
- * Whom the workflow is shared with as the page reads it again once Who
- * can use it closes: what was shared in the dialog.
+ * Settings as the page holds it, its dialog the one the address names:
+ * whom the workflow is shared with read by the page's own read, again
+ * each time Who can use it closes.
  */
-const reread: { sharedWith: string[] } = { sharedWith: [] };
-
-/** Settings, its dialog the one the address names, as the page holds it. */
 const SettingsAt = ({ read }: { read: WorkflowRead }) => {
-  const section = useRouterState({
-    select: (state) => workflowSearchOf(state.location.search).section,
+  const search = useRouterState({
+    select: (state) => workflowSearchOf(state.location.search),
   });
-  const [who, setWho] = useState(read.who);
+  const [shares, setShares] = useState(0);
+  const members = useMembers({ kind: "workflow", id: "workflow-1" }, shares);
+  if (search.view !== "settings") {
+    return null;
+  }
   return (
     <WorkflowSettings
       onSharingClosed={() => {
-        setWho(reread.sharedWith);
+        setShares((before) => before + 1);
       }}
-      read={{ ...read, who }}
-      section={section}
+      read={{
+        ...read,
+        who: members === undefined ? undefined : memberNames(members),
+      }}
+      section={search.section}
     />
   );
 };
 
-/** Settings at `address`, for a reader in `role`. */
+/** Someone the workflow is shared with: a team by its name. */
+const team = (name: string): SubjectMember => ({
+  type: "team",
+  id: name.toLowerCase(),
+  name,
+  role: "user",
+  addedBy: "ada",
+  addedAt: "2026-10-30T09:00:00.000Z",
+});
+
+/**
+ * Settings at `address`, for a reader in `role`; `address` may be the
+ * addresses visited so far, the last one shown.
+ */
 const shown = async (
   role: MemberRole,
-  address: string,
+  address: string | string[],
   { failsFirst = false }: { failsFirst?: boolean } = {}
 ) => {
   const asked: string[] = [];
+  /** Whom it is shared with, as core answers now, and how often it was read. */
+  const shared = { with: ["Finance"], reads: 0 };
   const workflowResources = {
+    members: {
+      list: async (id: string): Promise<SubjectMember[]> => {
+        await Promise.resolve();
+        if (id === "workflow-1") {
+          shared.reads += 1;
+        }
+        return shared.with.map(team);
+      },
+    },
     startForm: async (id: string): Promise<WorkflowStartForm> => {
       await Promise.resolve();
       asked.push(`startForm ${id}`);
@@ -193,7 +226,10 @@ const shown = async (
   });
   const router = createRouter({
     routeTree: rootRoute.addChildren([page]),
-    history: createMemoryHistory({ initialEntries: [address] }),
+    history: createMemoryHistory({
+      initialEntries: [address].flat(),
+      initialIndex: [address].flat().length - 1,
+    }),
     context: { core },
   });
   await act(async () => {
@@ -210,6 +246,8 @@ const shown = async (
   });
   return {
     asked,
+    shared,
+    router,
     section: () => router.state.location.search.section,
   };
 };
@@ -223,6 +261,10 @@ const openers = (): string[] =>
         name
       )
     );
+
+/** What the Who can use it row says. */
+const sharingRow = (): string | undefined =>
+  openers().find((row) => row.startsWith("Who can use it"));
 
 /** The open dialog's title, if one is open. */
 const dialogTitle = (): string | undefined =>
@@ -335,26 +377,62 @@ describe("a workflow's settings, through its page's address", () => {
     });
   });
 
-  it("says whom it is shared with as the page reads it again once Who can use it closes", async () => {
-    reread.sharedWith = ["Finance", "Sales"];
-    await shown(
+  it("reads whom it is shared with again once Who can use it closes, by Escape or by Back", async () => {
+    const byEscape = await shown(
       "builder",
       "/workflows/workflow-1?view=settings&section=sharing"
     );
-    const before = openers().find((row) => row.startsWith("Who can use it"));
+    const before = { row: sharingRow(), reads: byEscape.shared.reads };
+    byEscape.shared.with = ["Finance", "Sales"];
     await act(async () => {
       document.activeElement?.dispatchEvent(
         new KeyboardEvent("keydown", { key: "Escape", bubbles: true })
       );
       await settled();
     });
+    const afterEscape = {
+      row: sharingRow(),
+      readAgain: byEscape.shared.reads > before.reads,
+    };
+    act(() => {
+      root?.unmount();
+    });
+    document.body.replaceChildren();
+
+    // Who can use it reached by a link, its Settings the page before it.
+    const byBack = await shown("builder", [
+      "/workflows/workflow-1?view=settings",
+      "/workflows/workflow-1?view=settings&section=sharing",
+    ]);
+    const opened = dialogTitle();
+    const shownWith = byBack.shared.reads;
+    byBack.shared.with = ["Finance", "Sales"];
+    await act(async () => {
+      byBack.router.history.back();
+      await settled();
+    });
 
     expect({
-      before,
-      after: openers().find((row) => row.startsWith("Who can use it")),
+      before: before.row,
+      afterEscape,
+      afterBack: {
+        opened,
+        open: dialogTitle(),
+        row: sharingRow(),
+        readAgain: byBack.shared.reads > shownWith,
+      },
     }).toStrictEqual({
       before: "Who can use it: Finance",
-      after: "Who can use it: Finance and Sales",
+      afterEscape: {
+        row: "Who can use it: Finance and Sales",
+        readAgain: true,
+      },
+      afterBack: {
+        opened: "Who can use it",
+        open: undefined,
+        row: "Who can use it: Finance and Sales",
+        readAgain: true,
+      },
     });
   });
 });

@@ -25,6 +25,7 @@ import { plural } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 import { useNavigate, useRouter } from "@tanstack/react-router";
+import { useEffect, useEffectEvent } from "react";
 import type { ReactNode } from "react";
 
 import { DraftHistory } from "../drafts/draft-history.tsx";
@@ -465,6 +466,18 @@ export const WorkflowSettings = ({
     asked === undefined || (asked === "sharing" && !builder)
       ? undefined
       : asked;
+  // Who can use it no longer open, however it went (Escape, its close
+  // button, Back, or the page leaving Settings): whom it is shared with is
+  // read again. It follows the address, which says what is open.
+  const sharingClosed = useEffectEvent(onSharingClosed);
+  useEffect(() => {
+    const wasSharing = open === "sharing";
+    return () => {
+      if (wasSharing) {
+        sharingClosed();
+      }
+    };
+  }, [open]);
   const show = (section?: WorkflowSettingsSection): void => {
     void navigate({
       to: "/workflows/$workflow",
@@ -528,9 +541,6 @@ export const WorkflowSettings = ({
         open={open !== undefined}
         onOpenChange={(next) => {
           if (!next) {
-            if (open === "sharing") {
-              onSharingClosed();
-            }
             show();
           }
         }}
