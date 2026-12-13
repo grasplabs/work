@@ -7,9 +7,7 @@ import { colors, media, radius, space } from "@grasp-os/ui/lib/tokens.stylex";
 import * as stylex from "@stylexjs/stylex";
 import type { ReactNode } from "react";
 
-import { AgentFigure } from "./agents/figure/agent-figure.tsx";
-import { stephensLook } from "./agents/figure/look.ts";
-import { useLessMotion } from "./brain/less-motion.ts";
+import { FirstRunFigure } from "./first-run-figure.tsx";
 
 // Stretch the orbit into an ellipse, then undo both turns and stretches on
 // the tile itself. One period keeps neighbours apart however long the page
@@ -43,7 +41,10 @@ const styles = stylex.create({
     display: "grid",
     placeItems: "center",
     width: "100%",
-    height: 208,
+    // Keep the entire orbit above the action on a phone, including when
+    // the Agents notice and tabs are both present.
+    height: { default: 208, [media.maxSm]: 136 },
+    transform: { default: "none", [media.maxSm]: "scale(.64)" },
     pointerEvents: "none",
     position: "relative",
   },
@@ -78,18 +79,21 @@ const styles = stylex.create({
   fifth: { animationDuration: "5s", animationDelay: "-1s" },
   intro: {
     display: "grid",
-    gap: space[2],
+    gap: { default: space[2], [media.maxSm]: space[1] },
     textAlign: "center",
     textWrap: "balance",
   },
-  card: { width: "100%", marginBlockStart: space[4] },
+  card: {
+    width: "100%",
+    marginBlockStart: { default: space[4], [media.maxSm]: space[1] },
+  },
   list: {
     display: "grid",
-    gap: space[4],
+    gap: { default: space[4], [media.maxSm]: space[2] },
     listStyleType: "none",
     padding: 0,
     margin: 0,
-    marginBlockEnd: space[4],
+    marginBlockEnd: { default: space[4], [media.maxSm]: space[2] },
   },
   row: { display: "flex", gap: space[3], alignItems: "center" },
   tile: {
@@ -119,11 +123,6 @@ interface Example {
   description: string;
 }
 
-const Orb = () => {
-  const still = useLessMotion();
-  return <AgentFigure look={stephensLook} size="lg" still={still} />;
-};
-
 export const FirstRun = ({
   centre,
   headingLevel = 1,
@@ -145,7 +144,7 @@ export const FirstRun = ({
 }) => (
   <div {...stylex.props(styles.column)}>
     <div aria-hidden="true" {...stylex.props(styles.hero)}>
-      {centre ?? <Orb />}
+      {centre ?? <FirstRunFigure />}
       {paths.map((path, index) => (
         <div
           key={path.key}
