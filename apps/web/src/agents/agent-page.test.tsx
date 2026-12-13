@@ -23,6 +23,7 @@ import type {
 } from "@grasp-os/shared/instruction-files";
 import type { Member } from "@grasp-os/shared/members";
 import type { AppClassAudience } from "@grasp-os/shared/stephen-reach";
+import { toast, Toaster } from "@grasp-os/ui/components/toast";
 import { i18n } from "@lingui/core";
 import { I18nProvider } from "@lingui/react";
 import {
@@ -90,14 +91,22 @@ const anna: Member = {
 };
 const people = [anna];
 
-/** The first agent's access, as core keeps it for a company that changed nothing. */
+/** The first agent's access, including a connected place. */
 const firstAccess: FirstAgentAccess = {
   reach: {
     on: true,
     audience: { who: "everyone" },
     changedBy: null,
     changedAt: null,
-    places: [],
+    places: [
+      {
+        place: "teams",
+        audience: { who: "asStephen" },
+        acts: true,
+        changedBy: null,
+        changedAt: null,
+      },
+    ],
     apps: [],
     teams,
   },
@@ -174,6 +183,9 @@ const fakeConnections = () => {
     wakes: wakes.filter((wake) => wake.agentId === agent.id),
   });
   const connections = {
+    setStephenPlace: async () => {
+      await Promise.resolve();
+    },
     setStephenReach: async () => {
       await Promise.resolve();
     },
@@ -390,7 +402,7 @@ const fakeConnections = () => {
       wake.id === wakeId ? { ...wake, lastAt: at, lastOutcome: outcome } : wake
     );
   };
-  return { connections, instructions, outOfReach, asked, fired };
+  return { connections, instructions, outOfReach, asked, fired, people };
 };
 
 type Fake = ReturnType<typeof fakeConnections>;
@@ -405,6 +417,7 @@ interface Shown {
   unsaved: Record<string, UnsavedInstructions | undefined>;
   apps: Record<string, AgentApp[]>;
   documents: Record<string, AgentDocument[]>;
+  people: Member[];
 }
 
 /**
@@ -471,7 +484,7 @@ const Page = ({
       first={agent.id === data.agents.at(0)?.id}
       firstAccess={agent.id === data.agents.at(0)?.id ? firstAccess : undefined}
       models={models}
-      people={people}
+      people={data.people}
       settings={agent.settings ?? undefined}
       tab={tab}
       teams={teams}
@@ -486,7 +499,7 @@ let shownRouter: AnyRouter | undefined;
 
 /** `open` on what `fake` holds, for the company's admin when `admin`. */
 const shown = async (
-  { connections, instructions }: Fake,
+  { connections, instructions, people: members }: Fake,
   open: Open,
   admin = true
 ) => {
@@ -529,6 +542,7 @@ const shown = async (
         told.map(([id, { unsaved }]) => [id, unsaved])
       ),
       apps: Object.fromEntries(given),
+      people: members,
       documents: Object.fromEntries(kept),
     };
   };
@@ -588,6 +602,7 @@ const shown = async (
     root.render(
       <I18nProvider i18n={i18n}>
         <RouterProvider router={router} />
+        <Toaster />
       </I18nProvider>
     );
     await router.load();
@@ -962,6 +977,7 @@ describe("an agent's page", () => {
   afterEach(() => {
     act(() => {
       root?.unmount();
+      toast.dismiss();
     });
     root = undefined;
     i18n.loadAndActivate({ locale: "en", messages: {} });
@@ -1064,6 +1080,133 @@ describe("an agent's page", () => {
     expect(chosenIn("Read their own, for Claire")).toBe(
       "As the company has it"
     );
+  });
+
+  it("closes Edit on Escape once the job is restored", async () => {
+    await shown(await withClaire(), { agent: "Claire" });
+    await press(await fromMenu("Edit"));
+    await set(field("What it is for"), "Send reminders.", "input");
+    await escapeDialog();
+    expect(document.activeElement).toBe(dialogButton("Cancel"));
+    await set(field("What it is for"), claire.job, "input");
+    await escapeDialog();
+    expect(document.querySelector("[role=dialog]")).toBeNull();
+    expect(field("Name").value).toBe("Claire");
+  });
+
+  it("closes a saved schedule on Escape with the new time and rhythm still selected", async () => {
+    const router = await shown(await withClaire(), {
+      agent: "Claire",
+      tab: "schedule",
+    });
+    await choose("How often", "Every Monday");
+    await set(field("Time"), "08:15", "input");
+    await set(field("What to ask it each time"), "Read invoices.", "input");
+    await press(dialogButton("Add"));
+    expect(field("Time").value).toBe("08:15");
+    expect(chosenIn("How often")).toBe("Every Monday");
+    expect(field("What to ask it each time").value).toBe("");
+    await escapeDialog();
+    expect(router.state.location.href).toBe("/agents/agent-1");
+  });
+
+  it("explains why a schedule needs a person", async () => {
+    const fake = await withClaire();
+    fake.people = [];
+    await shown(fake, { agent: "Claire", tab: "schedule" });
+    await expect(disabledReason(dialogButton("Add"))).resolves.toBe(
+      "Choose a person."
+    );
+  });
+
+  it("shows a refused Teams change only inside the open sheet", async () => {
+    const fake = fakeConnections();
+    fake.connections.setStephenPlace = async () => {
+      await Promise.resolve();
+      throw new Error("Cannot change Teams.");
+    };
+    await shown(fake, { agent: "Stephen", tab: "access" });
+    await press(button("Microsoft Teams"));
+    await choose("Who reaches him in Microsoft Teams", "Nobody yet");
+    expect(
+      document.querySelector("[data-slot=sheet-body]")?.textContent
+    ).toContain("Cannot change Teams.");
+    expect(
+      document.body.textContent.split("Cannot change Teams.")
+    ).toHaveLength(2);
+  });
+
+  it("keeps Documents open until both uploads finish and retains the first failure", async () => {
+    const fake = await withClaire();
+    const upload = fake.connections.addAgentDocument;
+    const second = Promise.withResolvers<boolean>();
+    fake.connections.addAgentDocument = async (id, file) => {
+      if (file.name === "terms.md") {
+        await second.promise;
+      }
+      return await upload(id, file);
+    };
+    await shown(fake, { agent: "Claire" });
+    await press(button("Documents"));
+    await pick(
+      new File(["broken"], "bad.pdf"),
+      new File(["Terms"], "terms.md")
+    );
+    await escapeDialog();
+    const refusal = "Grasp can't read this kind of file.";
+    expect(document.querySelector("[role=dialog]")?.textContent).toContain(
+      refusal
+    );
+    await act(async () => {
+      second.resolve(true);
+      await second.promise;
+    });
+    await settled();
+    expect(documentsListed()).toContain("terms.md");
+    expect(document.querySelector("[role=dialog]")?.textContent).toContain(
+      refusal
+    );
+    await escapeDialog();
+    expect(document.querySelector("[role=dialog]")).toBeNull();
+  });
+
+  it("restores a removed time with Undo while Add is saving and waits for both", async () => {
+    const fake = await withClaire();
+    const make = fake.connections.makeAgentWake;
+    await make("agent-1", {
+      cron: "0 9 * * 1-5",
+      personId: "user-anna",
+      opening: "Read receipts.",
+    });
+    await shown(fake, { agent: "Claire", tab: "schedule" });
+    await press(button("Remove Every weekday at 09:00, for Anna de Vries"));
+    const add = Promise.withResolvers<boolean>();
+    const undo = Promise.withResolvers<boolean>();
+    fake.connections.makeAgentWake = async (id, input) => {
+      await (input.opening === "Read receipts." ? undo : add).promise;
+      return await make(id, input);
+    };
+    await set(field("What to ask it each time"), "Read invoices.", "input");
+    await press(dialogButton("Add"));
+    await press(button("Undo"));
+    await act(async () => {
+      add.resolve(true);
+      await add.promise;
+    });
+    await settled();
+    expect(field("What to ask it each time").value).toBe("");
+    await press(dialogButton("Cancel"));
+    await expect(disabledReason(dialogButton("Add"))).resolves.toBe("Saving…");
+    await act(async () => {
+      undo.resolve(true);
+      await undo.promise;
+    });
+    await settled();
+    expect(document.querySelector("[role=dialog]")?.textContent).toContain(
+      "Read receipts."
+    );
+    await press(dialogButton("Cancel"));
+    expect(shownRouter?.state.location.href).toBe("/agents/agent-1");
   });
 
   it("explains why Save needs a name and a review of conflicting instructions", async () => {
@@ -1418,7 +1561,7 @@ describe("an agent's page", () => {
     await set(field("Instructions"), "Only invoices over 30 days.", "input");
     await set(field("Name"), "Clara", "input");
     expect(document.querySelector("h1")?.textContent).toBe("Claire");
-    await press(button("Model: Picked in the chat"));
+    await press(exactButton("Model: picked in the chat"));
     const job = "Checks invoices.";
     await set(field("What it is for"), job, "input");
     await press(dialogButton("Save"));
@@ -1553,6 +1696,7 @@ describe("an agent's page", () => {
     const reopened = async (): Promise<void> => {
       act(() => {
         root?.unmount();
+        toast.dismiss();
       });
       document.body.replaceChildren();
       await shown(fake, { agent: "Claire" });
@@ -1594,6 +1738,7 @@ describe("an agent's page", () => {
     });
     act(() => {
       root?.unmount();
+      toast.dismiss();
     });
     document.body.replaceChildren();
     // Elsewhere, its link pointed at and left: its page read, not opened.
@@ -1607,6 +1752,7 @@ describe("an agent's page", () => {
     });
     act(() => {
       root?.unmount();
+      toast.dismiss();
     });
     document.body.replaceChildren();
     await shown(fake, { agent: "Claire" });

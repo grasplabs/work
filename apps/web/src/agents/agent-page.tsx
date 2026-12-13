@@ -216,7 +216,7 @@ const Access = ({
       {/* A card per topic, each titled (Damsko's settings pattern); the
           row doesn't name the agent again under the page's title. */}
       <SectionCard title={t`Who may use it`}>
-        <FieldGroup controls="fit">
+        <FieldGroup>
           <SettingRow
             info={t`Nobody outside it can ask it anything, in Grasp or a chat app.`}
             label={t`Answers`}
@@ -253,7 +253,7 @@ const Access = ({
         info={t`Each as the company has it, or for fewer people. Never more.`}
         title={t`What it may do`}
       >
-        <FieldGroup controls="fit">
+        <FieldGroup>
           {settings.classes.map(({ toolClass, audience }) => {
             const className = i18n._(classNames[toolClass]);
             return (
@@ -761,8 +761,9 @@ const AgentColumn = ({ editor }: { editor: Editor }) => {
     draft,
   } = editor;
   const { people, userId, wakes } = editor;
-  const model =
-    agent.model === null ? t`Picked in the chat` : modelName(agent.model);
+  const model = agent.model === null ? null : modelName(agent.model);
+  const modelLabel =
+    model === null ? t`Model: picked in the chat` : t`Model: ${model}`;
   return (
     <div {...stylex.props(styles.column)}>
       <div {...stylex.props(styles.identity)}>
@@ -803,14 +804,13 @@ const AgentColumn = ({ editor }: { editor: Editor }) => {
             variant="outline"
             disabled={!can}
             focusableWhenDisabled
-            aria-label={t`Model: ${model}`}
-            tooltip={can ? t`Model: ${model}` : t`Saving…`}
+            tooltip={can ? modelLabel : t`Saving…`}
             onClick={() => {
               setEditing(true);
             }}
           >
             <Icon icon={SparklesIcon} />
-            {model}
+            {modelLabel}
           </Button>
           {own ? null : (
             <Button

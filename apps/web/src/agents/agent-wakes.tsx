@@ -32,7 +32,6 @@ import { Textarea } from "@grasp-os/ui/components/textarea";
 import { toast } from "@grasp-os/ui/components/toast";
 import { Icon, CalendarIcon, TrashIcon } from "@grasp-os/ui/lib/icons";
 import { useLingui } from "@lingui/react/macro";
-import * as stylex from "@stylexjs/stylex";
 import { useRouteContext } from "@tanstack/react-router";
 import type { ReactNode, RefObject } from "react";
 import { useId, useState } from "react";
@@ -176,10 +175,6 @@ const removeWithUndo = async (
     },
   });
 };
-
-const styles = stylex.create({
-  block: { display: "block" },
-});
 
 /** Only the three supported rhythms are selectable. The pills show their days. */
 const NewWake = ({
@@ -328,13 +323,7 @@ const NewWake = ({
                 value={time}
               />
               <FieldDescription>
-                <Text
-                  as="span"
-                  style={styles.block}
-                  size="sm"
-                  color="muted"
-                  truncate
-                >{t`In the company's time zone`}</Text>
+                {t`In the company's time zone`}
               </FieldDescription>
             </Field>
           </FormRow>
@@ -370,7 +359,6 @@ const NewWake = ({
           </Field>
           <Text
             size="sm"
-            truncate
             color="muted"
           >{t`It only reads. What it wants to change waits in that person's chat.`}</Text>
         </Form>
@@ -409,25 +397,19 @@ export const WakeRow = ({
   const whenOf = useWhen();
   const lastOf = useLast();
   const when = whenOf(wake);
-
   const last = lastOf(wake);
   const { opening } = wake;
+  const request =
+    last === undefined
+      ? t`For ${person}: ${opening}`
+      : t`For ${person}: ${opening} · ${last}`;
   return (
     <Item size="sm">
       <ItemMedia variant="default">
         <Icon icon={CalendarIcon} />
       </ItemMedia>
 
-      <AgentItemLine
-        detail={
-          <>
-            {formatZone(wake.timeZone)} ·{" "}
-            {last === undefined
-              ? t`For ${person}: ${opening}`
-              : t`For ${person}: ${opening} · ${last}`}
-          </>
-        }
-      >
+      <AgentItemLine detail={`${formatZone(wake.timeZone)} · ${request}`}>
         {when}
       </AgentItemLine>
 

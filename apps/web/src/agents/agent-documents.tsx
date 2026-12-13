@@ -32,6 +32,7 @@ import {
 import { Text } from "@grasp-os/ui/components/text";
 import { Icon, FileIcon, TrashIcon } from "@grasp-os/ui/lib/icons";
 import { useLingui } from "@lingui/react/macro";
+import * as stylex from "@stylexjs/stylex";
 import { useState } from "react";
 
 import { formatBytes } from "../format.ts";
@@ -41,6 +42,10 @@ import type { Change } from "./use-agent-change.ts";
 
 // Anyone who can ask the agent may learn what a document says. Show
 // that before the drop zone, where each file is sent as it is chosen.
+
+const styles = stylex.create({
+  upload: { width: "100%", justifySelf: "stretch" },
+});
 
 /** The kinds of file core takes, by their extensions. */
 const accepted = Object.keys(chatFileTypes).map((extension) => `.${extension}`);
@@ -155,6 +160,7 @@ export const AgentDocuments = ({
       >{t`Files ${name} reads when a question needs them. Anyone who may ask it can learn what they say.`}</Text>
       {editing ? (
         <FileUpload
+          style={styles.upload}
           accept={accepted}
           disabled={!can}
           description={t`PDF, Word, Excel, Markdown, text, CSV or JSON, up to 10 MB each.`}

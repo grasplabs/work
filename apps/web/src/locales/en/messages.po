@@ -12834,6 +12834,10 @@ msgstr "Model: {name}, thinking {effort, select, low {low} medium {medium} high 
 msgid "Model: {name}. Change model"
 msgstr "Model: {name}. Change model"
 
+#: src/agents/agent-page.tsx
+msgid "Model: picked in the chat"
+msgstr "Model: picked in the chat"
+
 #: src/chat/composer.tsx
 #: src/settings/ai-providers.tsx
 msgid "Models"
@@ -15891,7 +15895,7 @@ msgstr "Pick whom to play from the list."
 msgid "Pick your language"
 msgstr "Pick your language"
 
-#: src/agents/agent-page.tsx
+#: src/agents/agent-form.tsx
 msgid "Picked in the chat"
 msgstr "Picked in the chat"
 
@@ -21415,10 +21419,6 @@ msgstr "The new name wasn't saved."
 msgid "The new secret"
 msgstr "The new secret"
 
-#: src/agents/agent-form.tsx
-msgid "The one the person asking picks"
-msgstr "The one the person asking picks"
-
 #: src/settings/ai-providers.tsx
 msgid "The organization's own admins connect its AI provider here."
 msgstr "The organization's own admins connect its AI provider here."
@@ -26097,10 +26097,6 @@ msgstr "You can no longer read this memory."
 #: src/brain/learned-section.tsx
 msgid "You can no longer read what the Brain learned from this version."
 msgstr "You can no longer read what the Brain learned from this version."
-
-#: src/agents/agents-off.tsx
-msgid "You can set up and edit agents, but they don’t answer in chats or Teams yet."
-msgstr "You can set up and edit agents, but they don’t answer in chats or Teams yet."
 
 #: src/error-words.ts
 msgid "You can share a skill only with a team you're in."

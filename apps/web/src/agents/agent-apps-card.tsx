@@ -158,7 +158,7 @@ const AgentApps = ({
   return (
     <>
       {apps === undefined ? null : (
-        <Text size="sm" color="muted" truncate>
+        <Text size="sm" color="muted">
           {limitWords()}
         </Text>
       )}

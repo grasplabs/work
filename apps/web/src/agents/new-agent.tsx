@@ -47,6 +47,7 @@ import {
   QuestionnaireSubmit,
   QuestionnaireTitle,
 } from "@grasp-os/ui/components/questionnaire";
+import { Text } from "@grasp-os/ui/components/text";
 import { colors, font, space } from "@grasp-os/ui/lib/tokens.stylex";
 import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
@@ -145,6 +146,8 @@ interface QuestionAnswer {
 }
 
 const styles = stylex.create({
+  // The tallest starting point sets the height of every choice in the grid.
+  option: { display: "block", minWidth: 0, maxWidth: "100%" },
   // A page's room, as #2503's frame gives it (28px above, 32px below, 24px
   // at its sides).
   page: {
@@ -307,7 +310,20 @@ const AskedItem = ({
               recommended={option.recommended === true}
               value={option.value}
             >
-              {option.label}
+              {name === "job" ? (
+                <Text
+                  as="span"
+                  color="default"
+                  size="sm"
+                  weight="medium"
+                  style={styles.option}
+                  truncate
+                >
+                  {option.label}
+                </Text>
+              ) : (
+                option.label
+              )}
               {option.description === undefined ? null : (
                 <QuestionnaireChoiceDescription>
                   {option.description}

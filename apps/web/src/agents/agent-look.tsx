@@ -6,6 +6,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@grasp-os/ui/components/select";
+import { media } from "@grasp-os/ui/lib/tokens.stylex";
 import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 
@@ -23,7 +24,7 @@ import { SettingRow } from "./setting-row.tsx";
 // Orb's own evergreen.
 
 const styles = stylex.create({
-  control: { width: "12rem", maxWidth: "55%" },
+  control: { width: { default: "12rem", [media.maxSm]: "100%" } },
 });
 
 /** The words each palette is said in. */

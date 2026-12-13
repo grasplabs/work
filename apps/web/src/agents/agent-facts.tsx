@@ -3,7 +3,6 @@ import { Alert, AlertTitle } from "@grasp-os/ui/components/alert";
 import { ItemContent } from "@grasp-os/ui/components/item";
 import { Text } from "@grasp-os/ui/components/text";
 import * as stylex from "@stylexjs/stylex";
-import type { ReactNode } from "react";
 
 /** The schedules that are switched on. */
 export const wakesOn = (wakes: readonly AgentWake[]): AgentWake[] =>
@@ -31,16 +30,12 @@ export const AgentItemLine = ({
   children,
   detail,
 }: {
-  children: ReactNode;
-  detail: ReactNode;
+  children: string;
+  detail: string;
 }) => (
   <ItemContent style={lineStyles.content}>
     <Text size="sm" color="default" truncate>
-      {children}
-      <Text as="span" size="sm" color="muted">
-        {" "}
-        · {detail}
-      </Text>
+      {children} · {detail}
     </Text>
   </ItemContent>
 );

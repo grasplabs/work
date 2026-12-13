@@ -2946,7 +2946,7 @@ msgstr "Agents"
 #: src/agents/agent-empty.tsx
 #: src/agents/agents-off.tsx
 msgid "Agents don't answer in chats or Teams yet."
-msgstr "Ils ne répondent pas encore par chat ou sur Teams."
+msgstr "Ils ne répondent pas encore par chat ou Teams."
 
 #: src/agents/agent-share.tsx
 msgid "Agents people made for themselves and offered to the company. Taking one on makes it the company's: it starts reaching nobody, with nothing it may do, until you say so."
@@ -3449,7 +3449,7 @@ msgstr "Réponse prête"
 
 #: src/agents/agent-templates.ts
 msgid "Answer team questions"
-msgstr "Répondre aux questions de l’équipe"
+msgstr "Répondre à l’équipe"
 
 #: src/frame/ui-words.tsx
 msgid "Answer this question to go on"
@@ -12834,6 +12834,10 @@ msgstr "Modèle : {name}, réflexion {effort, select, low {faible} medium {moyen
 msgid "Model: {name}. Change model"
 msgstr "Modèle : {name}. Changer de modèle"
 
+#: src/agents/agent-page.tsx
+msgid "Model: picked in the chat"
+msgstr "Modèle : choisi dans le chat"
+
 #: src/chat/composer.tsx
 #: src/settings/ai-providers.tsx
 msgid "Models"
@@ -15891,7 +15895,7 @@ msgstr "Choisissez dans la liste qui incarner."
 msgid "Pick your language"
 msgstr "Choisissez votre langue"
 
-#: src/agents/agent-page.tsx
+#: src/agents/agent-form.tsx
 msgid "Picked in the chat"
 msgstr "Choisi dans le chat"
 
@@ -21415,10 +21419,6 @@ msgstr "Le nouveau nom n’a pas été enregistré."
 msgid "The new secret"
 msgstr "Le nouveau secret"
 
-#: src/agents/agent-form.tsx
-msgid "The one the person asking picks"
-msgstr "Celui que choisit la personne qui pose la question"
-
 #: src/settings/ai-providers.tsx
 msgid "The organization's own admins connect its AI provider here."
 msgstr "Les administrateurs de l'organisation connectent ici son fournisseur d'IA."
@@ -26097,10 +26097,6 @@ msgstr "Vous ne pouvez plus lire ce souvenir."
 #: src/brain/learned-section.tsx
 msgid "You can no longer read what the Brain learned from this version."
 msgstr "Vous ne pouvez plus lire ce que le Brain a appris de cette version."
-
-#: src/agents/agents-off.tsx
-msgid "You can set up and edit agents, but they don’t answer in chats or Teams yet."
-msgstr "Vous pouvez configurer et modifier les agents, mais ils ne répondent pas encore dans les discussions ni dans Teams."
 
 #: src/error-words.ts
 msgid "You can share a skill only with a team you're in."

@@ -56,8 +56,6 @@ const styles = stylex.create({
     gap: space["2"],
     minWidth: 0,
     width: "100%",
-    // Leave room for the label in a narrow FieldGroup.
-    flexBasis: "min(52%, 14rem)",
   },
   fill: { width: "100%" },
   teams: {

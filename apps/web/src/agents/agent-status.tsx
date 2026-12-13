@@ -319,12 +319,7 @@ export const RunHistory = ({
               </span>
               <Text size="sm" color="default" truncate>
                 {titles[outcome]}
-                {runs.length > 1 ? (
-                  <Text as="span" size="sm" color="muted">
-                    {" "}
-                    · {wake.opening}
-                  </Text>
-                ) : null}
+                {runs.length > 1 ? ` · ${wake.opening}` : ""}
               </Text>
               <span {...stylex.props(styles.date)}>{moment(at)}</span>
             </li>

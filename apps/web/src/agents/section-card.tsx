@@ -15,7 +15,15 @@ const styles = stylex.create({
     rowGap: space[2],
     minWidth: 0,
   },
-  head: { paddingInline: space.tableCellInline },
+  head: {
+    paddingInline: space.tableCellInline,
+    display: "flex",
+    alignItems: "center",
+    flexWrap: "wrap",
+    justifyContent: "space-between",
+    gap: space[2],
+  },
+  heading: { maxWidth: "100%" },
   // The info mark beside the title, no taller than the title's line.
   info: {
     display: "inline-flex",
@@ -50,7 +58,7 @@ export const SectionCard = ({
     <section aria-labelledby={id} {...stylex.props(styles.group)}>
       <div {...stylex.props(styles.head)}>
         <SectionHeader
-          actions={actions}
+          style={styles.heading}
           badge={
             info === undefined && aside === undefined ? undefined : (
               <>
@@ -68,6 +76,7 @@ export const SectionCard = ({
           title={title}
           variant="group"
         />
+        {actions}
       </div>
       <Card padding="none" style={styles.flush}>
         {children}

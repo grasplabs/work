@@ -27,7 +27,7 @@ const styles = stylex.create({
 // Grasp's own settings (Settings › Stephen): what it says there instead is
 // `AssistantSettingsNote`.
 
-export const AgentsOff = ({ readOnly = false }: { readOnly?: boolean }) => {
+export const AgentsOff = () => {
   const { t } = useLingui();
   const closed = useBannerClosed("agents-off");
   if (closed) {
@@ -36,10 +36,8 @@ export const AgentsOff = ({ readOnly = false }: { readOnly?: boolean }) => {
   return (
     <div role="note" {...stylex.props(styles.note)}>
       <Icon icon={InfoIcon} />
-      <Text size="sm" color="muted" truncate>
-        {readOnly
-          ? t`Agents don't answer in chats or Teams yet.`
-          : t`You can set up and edit agents, but they don’t answer in chats or Teams yet.`}
+      <Text size="xs" color="muted" truncate>
+        {t`Agents don't answer in chats or Teams yet.`}
       </Text>
       <Button
         size="icon-sm"

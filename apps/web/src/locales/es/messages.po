@@ -3449,7 +3449,7 @@ msgstr "Respuesta lista"
 
 #: src/agents/agent-templates.ts
 msgid "Answer team questions"
-msgstr "Responder preguntas del equipo"
+msgstr "Resolver dudas del equipo"
 
 #: src/frame/ui-words.tsx
 msgid "Answer this question to go on"
@@ -12834,6 +12834,10 @@ msgstr "Modelo: {name}, razonamiento {effort, select, low {bajo} medium {medio} 
 msgid "Model: {name}. Change model"
 msgstr "Modelo: {name}. Cambiar de modelo"
 
+#: src/agents/agent-page.tsx
+msgid "Model: picked in the chat"
+msgstr "Modelo: elegido en el chat"
+
 #: src/chat/composer.tsx
 #: src/settings/ai-providers.tsx
 msgid "Models"
@@ -15891,7 +15895,7 @@ msgstr "Elige de la lista a quién interpretar."
 msgid "Pick your language"
 msgstr "Elige tu idioma"
 
-#: src/agents/agent-page.tsx
+#: src/agents/agent-form.tsx
 msgid "Picked in the chat"
 msgstr "Elegido en el chat"
 
@@ -21415,10 +21419,6 @@ msgstr "El nombre nuevo no se guardó."
 msgid "The new secret"
 msgstr "El nuevo secreto"
 
-#: src/agents/agent-form.tsx
-msgid "The one the person asking picks"
-msgstr "El que elija la persona que pregunta"
-
 #: src/settings/ai-providers.tsx
 msgid "The organization's own admins connect its AI provider here."
 msgstr "Los administradores de la propia organización conectan aquí su proveedor de IA."
@@ -26097,10 +26097,6 @@ msgstr "Ya no puedes leer este recuerdo."
 #: src/brain/learned-section.tsx
 msgid "You can no longer read what the Brain learned from this version."
 msgstr "Ya no puedes leer lo que el Brain aprendió de esta versión."
-
-#: src/agents/agents-off.tsx
-msgid "You can set up and edit agents, but they don’t answer in chats or Teams yet."
-msgstr "Puedes configurar y editar agentes, pero aún no responden en los chats ni en Teams."
 
 #: src/error-words.ts
 msgid "You can share a skill only with a team you're in."

@@ -8,17 +8,17 @@ import {
 } from "@grasp-os/ui/components/field";
 import type { FieldControlProps } from "@grasp-os/ui/components/field";
 import { Text } from "@grasp-os/ui/components/text";
-import { colors, font, space } from "@grasp-os/ui/lib/tokens.stylex";
+import { colors, font, media, space } from "@grasp-os/ui/lib/tokens.stylex";
 import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 import type { ReactNode } from "react";
 
 import { InfoTip } from "../frame/info-tip.tsx";
 
-// Keep each control beside its label, including in the narrow Access sheet.
+// Fit rows in Edit and Sharing put the control below a full-width label on phones.
 const styles = stylex.create({
+  words: { flexBasis: { default: 0, [media.maxSm]: "100%" } },
   block: { display: "block" },
-  words: { flexBasis: 0 },
   named: {
     display: "flex",
     alignItems: "center",

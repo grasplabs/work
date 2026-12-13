@@ -3449,7 +3449,7 @@ msgstr "Antwort fertig"
 
 #: src/agents/agent-templates.ts
 msgid "Answer team questions"
-msgstr "Fragen des Teams beantworten"
+msgstr "Teamfragen beantworten"
 
 #: src/frame/ui-words.tsx
 msgid "Answer this question to go on"
@@ -5160,7 +5160,7 @@ msgstr "Ändert die Definition der App"
 
 #: src/agents/agent-templates.ts
 msgid "Chase unpaid invoices"
-msgstr "Offene Rechnungen nachverfolgen"
+msgstr "Offene Rechnungen anmahnen"
 
 #: src/agents/agent-form.tsx
 msgid "Chases unpaid invoices"
@@ -12834,6 +12834,10 @@ msgstr "Modell: {name}, Denkaufwand {effort, select, low {niedrig} medium {mitte
 msgid "Model: {name}. Change model"
 msgstr "Modell: {name}. Modell ändern"
 
+#: src/agents/agent-page.tsx
+msgid "Model: picked in the chat"
+msgstr "Modell: im Chat ausgewählt"
+
 #: src/chat/composer.tsx
 #: src/settings/ai-providers.tsx
 msgid "Models"
@@ -15891,7 +15895,7 @@ msgstr "Wähle aus der Liste, wen du spielst."
 msgid "Pick your language"
 msgstr "Sprache wählen"
 
-#: src/agents/agent-page.tsx
+#: src/agents/agent-form.tsx
 msgid "Picked in the chat"
 msgstr "Im Chat ausgewählt"
 
@@ -21415,10 +21419,6 @@ msgstr "Der neue Name wurde nicht gespeichert."
 msgid "The new secret"
 msgstr "Das neue Geheimnis"
 
-#: src/agents/agent-form.tsx
-msgid "The one the person asking picks"
-msgstr "Das Modell, das die fragende Person wählt"
-
 #: src/settings/ai-providers.tsx
 msgid "The organization's own admins connect its AI provider here."
 msgstr "Die eigenen Admins der Organisation verbinden hier ihren KI-Anbieter."
@@ -26097,10 +26097,6 @@ msgstr "Sie können diese Erinnerung nicht mehr lesen."
 #: src/brain/learned-section.tsx
 msgid "You can no longer read what the Brain learned from this version."
 msgstr "Sie können nicht mehr lesen, was das Brain aus dieser Version gelernt hat."
-
-#: src/agents/agents-off.tsx
-msgid "You can set up and edit agents, but they don’t answer in chats or Teams yet."
-msgstr "Sie können Agenten einrichten und bearbeiten, aber sie antworten noch nicht in Chats oder Teams."
 
 #: src/error-words.ts
 msgid "You can share a skill only with a team you're in."

@@ -77,7 +77,7 @@ export const AgentForm = ({
         <Select
           disabled={!can}
           items={[
-            { value: askersOwn, label: t`The one the person asking picks` },
+            { value: askersOwn, label: t`Picked in the chat` },
             ...offered.map((model) => ({
               value: model,
               label: modelName(model),

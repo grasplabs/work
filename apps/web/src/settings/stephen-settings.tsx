@@ -53,6 +53,7 @@ import { Link } from "@tanstack/react-router";
 import { useState } from "react";
 import type { ReactNode } from "react";
 
+import { AgentFailure } from "../agents/agent-facts.tsx";
 import { SectionCard } from "../agents/section-card.tsx";
 import { SettingRow } from "../agents/setting-row.tsx";
 import type { Change } from "../agents/use-agent-change.ts";
@@ -240,7 +241,7 @@ const PlacePanel = ({
   place,
   reach,
   can,
-  change,
+  change: save,
 }: {
   place: StephenReach["places"][number];
   reach: StephenReach;
@@ -248,6 +249,11 @@ const PlacePanel = ({
   change: Change;
 }) => {
   const { t } = useLingui();
+  const [failure, setFailure] = useState<string>();
+  const change: Change = async (action) => {
+    setFailure(undefined);
+    return await save(action, setFailure);
+  };
   const name = placeName(place.place);
   const on = place.audience.who !== "nobody";
   return (
@@ -257,7 +263,8 @@ const PlacePanel = ({
         <SheetDescription>{on ? t`On` : t`Off`}</SheetDescription>
       </SheetHeader>
       <SheetBody>
-        <FieldGroup controls="fit">
+        <AgentFailure>{failure}</AgentFailure>
+        <FieldGroup>
           <Row
             description={t`Off, he answers nobody here. A place only ever narrows who he reaches.`}
             name={t`On in ${name}`}
@@ -437,7 +444,7 @@ export const StephenSettings = ({
         info={t`For Microsoft 365 and Google Workspace, Grasp asks each sign-in only for the access of the kinds that are on. What each tool may do in chats is chosen on each connection's page, under Connectors.`}
         title={t`What he may do`}
       >
-        <FieldGroup controls="fit">
+        <FieldGroup>
           {classes.map(({ toolClass, audience }) => {
             const name = i18n._(classNames[toolClass]);
             return (
@@ -529,7 +536,11 @@ export const StephenSettings = ({
         </SectionCard>
       )}
       <Sheet
-        onOpenChange={(open) => {
+        onOpenChange={(open, details) => {
+          if (!can) {
+            details.cancel();
+            return;
+          }
           if (!open) {
             setOpened(null);
           }

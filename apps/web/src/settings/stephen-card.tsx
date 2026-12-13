@@ -279,7 +279,7 @@ export const StephenCard = ({
         </span>
       }
     >
-      <FieldGroup controls="fit">
+      <FieldGroup>
         <SettingRow label={t`Who can talk to him`}>
           <AudienceControl
             editable={can}
@@ -298,7 +298,7 @@ export const StephenCard = ({
       {week === null || week.unanswered.length === 0 ? null : (
         <FieldSet>
           <FieldLegend variant="label">{t`What he didn’t know`}</FieldLegend>
-          <FieldGroup controls="fit">
+          <FieldGroup>
             {week.unanswered.map((row) => (
               <UnknownRow key={row.question} row={row} />
             ))}

@@ -544,9 +544,7 @@ describe("the company's agents, on pages of their own", () => {
       );
       await press(document.querySelector("a[href='/agents/new']"));
       expect(asked).toStrictEqual([["own"], ["setting"]]);
-      expect(document.body.textContent).toContain(
-        "they don’t answer in chats or Teams yet."
-      );
+      expect(notice()).toBe("Agents don't answer in chats or Teams yet.");
       expect(document.body.textContent).toContain("What should the agent do?");
       expect(document.body.textContent).toContain("Chase unpaid invoices");
     });
@@ -832,21 +830,19 @@ describe("the company's agents, on pages of their own", () => {
       });
     });
 
-    it("mentions setup in the notice only to people who can make agents", async () => {
+    it("shows the same dismissible notice to readers and people who can make agents", async () => {
       const scribe = agentOf("agent-scribe", "Scribe", { ownerId: "user-me" });
       await mounted(
         <Overview makes={false} managed={undefined} own={[scribe]} />
       );
-      expect(notice()).toBe("Agents don't answer in chats or Teams yet.");
-
-      const setup =
-        "You can set up and edit agents, but they don’t answer in chats or Teams yet.";
+      const message = "Agents don't answer in chats or Teams yet.";
+      expect(notice()).toBe(message);
       await remounted(
         <Overview makes={false} makesOwn managed={undefined} own={[scribe]} />
       );
-      expect(notice()).toBe(setup);
+      expect(notice()).toBe(message);
       await remounted(<Overview at="organization" makes managed={allShared} />);
-      expect(notice()).toBe(setup);
+      expect(notice()).toBe(message);
       await press(document.querySelector("button[aria-label='Dismiss']"));
       expect(notice()).toBeUndefined();
     });
