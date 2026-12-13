@@ -301,18 +301,27 @@ const styles = stylex.create({
   page: { gap: space["6"] },
   // The title, and the line under it close below.
   head: { display: "grid", rowGap: space["1"] },
-  // The search, Import files and the "…" at the pills' end.
+  // The search, Import files and the "…" at the pills' end: the room the
+  // pills leave, never theirs (no basis of its own), its controls at the
+  // row's end; on a phone, from the start.
   toolbar: {
     display: "flex",
     flexWrap: "wrap",
+    flexGrow: 1,
+    flexBasis: 0,
+    justifyContent: { default: "flex-end", [media.maxSm]: "flex-start" },
     alignItems: "center",
     gap: space["2"],
     minWidth: 0,
   },
-  // The search, beside Import files; the whole row on a phone.
+  // The search, beside Import files, grows into the room there is: at least
+  // what the longest placeholder (French) and the Search button need, so
+  // neither is cut, and no wider than a field; where that does not fit
+  // beside Import files it takes a line of its own. The whole row on a phone.
   search: {
-    width: { default: "16rem", [media.maxSm]: "100%" },
-    flexGrow: { default: 0, [media.maxSm]: 1 },
+    flexGrow: 1,
+    flexBasis: { default: "24rem", [media.maxSm]: "100%" },
+    maxWidth: { default: "32rem", [media.maxSm]: "none" },
   },
   // A shelf: its sources first, then what else it holds, each part a step apart.
   shelf: {
