@@ -8,6 +8,7 @@ import { Link } from "@tanstack/react-router";
 import { useId, useState } from "react";
 import type { ReactNode } from "react";
 
+import { ditherMarker } from "../../make/dither-card-hover.stylex.ts";
 import { DitherCardHover, ditherHover } from "../../make/dither-card-hover.tsx";
 import { cardMarker } from "./app-card.stylex.ts";
 import { AppCardGround } from "./ground.tsx";
@@ -17,9 +18,9 @@ import { styles } from "./styles.ts";
 // An App on the Apps page (apps-overview.tsx), an editorial gallery print: one bordered card, its
 // top a tall stage on a drawn ground of the App's own, where the App's window peeks in from the
 // start and runs off the end, so it reads as a look into a living App; a hairline; and under it a
-// plate with the App's serif title (the link that opens it), a description of two lines at most,
-// and a foot with where it stands, as a pill, and the process it serves. A "…" at the title's end
-// opens the card's own actions. The window shows the picture core keeps of the
+// plate with the App's serif title (the link that opens it), a description of one line at most,
+// and a foot with where it stands, as a pill. A "…" at the title's end opens the card's own
+// actions. The window shows the picture core keeps of the
 // App's current version (app-pictures.ts), read from where core serves it to those who may open
 // the App; with none, or one that won't load, it shows the App's mark and that there is no picture
 // yet. A running App per card was a whole second Grasp, so a picture stands in for it.
@@ -81,7 +82,6 @@ export const AppCard = ({
   mark,
   description,
   status,
-  meta,
   picture,
   tone,
   finish,
@@ -97,8 +97,6 @@ export const AppCard = ({
   description?: string;
   /** Where it stands: a Badge at the plate's foot. */
   status: ReactNode;
-  /** Beside the status, in one line: the business process it serves; left out, nothing. */
-  meta?: string;
   /** Where its current version's picture is read (`AppOverview.picture`); null while it has none. */
   picture: string | null;
   /** The calm editorial wash and subtle finish behind the window (`appCardGroundOf`). */
@@ -137,7 +135,7 @@ export const AppCard = ({
             <DropdownMenuMore aria-label={t`More, ${title}`} items={actions} />
           </span>
         </div>
-        {/* Always there, two lines high, so a card without a description keeps its row's lines. */}
+        {/* Always there, a line high, so a card without a description keeps its row's lines. */}
         <p
           aria-hidden={described ? undefined : true}
           id={described ? `${id}-description` : undefined}
@@ -146,13 +144,8 @@ export const AppCard = ({
         >
           {description}
         </p>
-        <div {...stylex.props(styles.meta)}>
-          <span id={`${id}-status`}>{status}</span>
-          {meta === undefined ? null : (
-            <span title={meta} {...stylex.props(styles.metaWords)}>
-              {meta}
-            </span>
-          )}
+        <div id={`${id}-status`} {...stylex.props(styles.foot)}>
+          {status}
         </div>
       </div>
     </article>
@@ -177,20 +170,16 @@ export const NewAppCard = ({
     data-slot="app-card-new"
     search={{ make: "app" }}
     to="/"
-    {...stylex.props(styles.make, ditherHover.host, focusRing)}
+    {...stylex.props(styles.make, ditherHover.host, ditherMarker, focusRing)}
   >
     <DitherCardHover />
     <span
       aria-hidden="true"
-      data-dither-clear=""
       {...stylex.props(styles.makeBadge, ditherHover.above)}
     >
       <Icon icon={PlusIcon} />
     </span>
-    <span
-      data-dither-clear=""
-      {...stylex.props(styles.makeWords, ditherHover.above)}
-    >
+    <span {...stylex.props(styles.makeWords, ditherHover.above)}>
       <span {...stylex.props(styles.makeTitle)}>{title}</span>
       <span {...stylex.props(styles.makeLine)}>{line}</span>
     </span>
@@ -198,7 +187,7 @@ export const NewAppCard = ({
 );
 
 /**
- * The Apps page's grid: one to three cards a row, by the room it has, after `lead` (New app) when
+ * The Apps page's grid: one to four cards a row, by the room it has, after `lead` (New app) when
  * given; `empty` across the row where it has no cards.
  */
 export const AppCardGrid = ({

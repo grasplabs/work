@@ -25,8 +25,8 @@ import { AppsOverview } from "./apps-overview.tsx";
 
 // The Apps page as people read it, from the Apps core lists
 // (`apps.overview`), faked at the RPC boundary: each App one card that
-// opens the App, the newest first, with where it stands as a pill and the
-// process it serves; its window runs no App; its menu opens
+// opens the App, the newest first, with where it stands as a pill at its
+// foot; its window runs no App; its menu opens
 // it, leads to its settings and lets its builders archive and restore it;
 // the Apps in three tabs by how core says the person reaches each, their
 // own, shared with them by name and the company's, read in one call; a
@@ -188,7 +188,7 @@ const places = (): Element[] => [
   ...document.querySelectorAll('[role="tabpanel"] article'),
 ];
 
-/** What describes the card's link last: where its App stands, its pill. */
+/** What describes the card's link last, in the card itself: where its App stands, its pill. */
 const statusOf = (place: Element): string | undefined => {
   const ids =
     place.querySelector("a")?.getAttribute("aria-describedby")?.split(" ") ??
@@ -196,7 +196,7 @@ const statusOf = (place: Element): string | undefined => {
   const last = ids.at(-1);
   return last === undefined
     ? undefined
-    : (document.querySelector(`#${last}`)?.textContent ?? undefined);
+    : (place.querySelector(`[id="${last}"]`)?.textContent ?? undefined);
 };
 
 /** The tabs: what each says, and whether it is the one shown. */
@@ -348,7 +348,10 @@ describe(AppsOverview, () => {
   });
 
   it("lists each App once, the newest first, with where it stands, each opening the App", async () => {
-    const invoices = overview("Invoices", "2026-10-01T08:00:00.000Z", true);
+    // Whatever process an App serves, its foot says only where it stands.
+    const invoices = overview("Invoices", "2026-10-01T08:00:00.000Z", true, {
+      process: "p2p",
+    });
     const holidays = overview("Holidays", "2026-10-20T08:00:00.000Z", false);
     const old = overview("Old desk", "2026-09-01T08:00:00.000Z", true, {
       archived: true,
@@ -619,6 +622,8 @@ describe(AppsOverview, () => {
     const builder = {
       makeLink: makeLink(),
       said: document.body.textContent.includes("No Apps yet"),
+      // No Apps to promise as ready to open.
+      described: document.body.textContent.includes("ready to open"),
       told: document.body.textContent.includes(
         "Say what you want to build, and Grasp builds it."
       ),
@@ -638,32 +643,17 @@ describe(AppsOverview, () => {
     };
 
     expect({ builder, user }).toStrictEqual({
-      builder: { makeLink: "/?make=app", said: true, told: true },
+      builder: {
+        makeLink: "/?make=app",
+        said: true,
+        described: false,
+        told: true,
+      },
       user: { makeLink: undefined, said: true, told: false },
     });
   });
 
-  it("shows each App's status pill cleanly at the foot of its card", async () => {
-    await shown([
-      overview("Invoices", "2026-10-01T08:00:00.000Z", true, {
-        process: "p2p",
-      }),
-      overview("Holidays", "2026-10-20T08:00:00.000Z", false),
-    ]);
-
-    expect(
-      places().map((place) => ({
-        name: place.querySelector("a")?.textContent,
-        foot: place.querySelector("article > div:last-child > div:last-child")
-          ?.textContent,
-      }))
-    ).toStrictEqual([
-      { name: "Holidays", foot: "Draft" },
-      { name: "Invoices", foot: "Published" },
-    ]);
-  });
-
-  it("puts nothing at the header's end, and offers New app as the gallery's first card to who builds, on their own and the company's Apps, not while searching", async () => {
+  it("offers New app, not Build new app, as the gallery's first card to who builds, on their own and the company's Apps, not while searching", async () => {
     await shown([
       overview("Invoices", "2026-10-01T08:00:00.000Z", true),
       overview("Expenses", "2026-10-02T08:00:00.000Z", true, {
@@ -678,7 +668,7 @@ describe(AppsOverview, () => {
       first: true,
     };
     const header = {
-      buttons: document.querySelectorAll("header button, header a").length,
+      makeLink: makeLink(),
       says: document.body.textContent.includes(
         "Tools your company built with Grasp, ready to open."
       ),
@@ -698,7 +688,7 @@ describe(AppsOverview, () => {
     const searching = newAppCard();
 
     expect({ header, mine, shared, company, searching }).toStrictEqual({
-      header: { buttons: 0, says: true },
+      header: { makeLink: undefined, says: true },
       mine: card,
       shared: null,
       company: { card, said: true },

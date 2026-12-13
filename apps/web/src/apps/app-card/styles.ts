@@ -1,6 +1,6 @@
 // App card's look, an editorial gallery print: one bordered card, its top a tall stage on the App's
 // drawn ground with the App's window peeking in from the start and running off the end, a hairline,
-// and under it an airy plate with the serif title, two lines of description and where it stands.
+// and under it an airy plate with the serif title, a line of description and where it stands.
 // Every value is one of Damsko's tokens or the card's own (app-card.stylex.ts); every move is a
 // motionVars time (0s with reduced motion).
 import {
@@ -231,11 +231,10 @@ export const styles = stylex.create({
     color: colors.mutedForeground,
     overflowWrap: "anywhere",
   },
-  // The foot: where it stands, as a pill, and the business process it serves.
-  meta: {
+  // The foot: where it stands, as a pill.
+  foot: {
     display: "flex",
     alignItems: "center",
-    gap: space[2],
     minWidth: 0,
     margin: 0,
     marginBlockStart: space[1],
@@ -243,14 +242,8 @@ export const styles = stylex.create({
     lineHeight: font.textXsLine,
     color: colors.mutedForeground,
   },
-  metaWords: {
-    minWidth: 0,
-    overflow: "hidden",
-    textOverflow: "ellipsis",
-    whiteSpace: "nowrap",
-  },
-  // The grid: one card a row on a narrow room, then two and three, a gallery's calm measure. The
-  // room, not the window: the sidebar takes part of the width.
+  // The grid: one card a row on a narrow room, then two, three and four, a gallery's calm measure.
+  // The room, not the window: the sidebar takes part of the width.
   room: {
     containerType: "inline-size",
     width: "100%",

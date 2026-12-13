@@ -35,7 +35,7 @@ import {
   SettingsIcon,
   UndoIcon,
 } from "@grasp-os/ui/lib/icons";
-import { colors, size, space } from "@grasp-os/ui/lib/tokens.stylex";
+import { size, space } from "@grasp-os/ui/lib/tokens.stylex";
 import { Trans, useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 import { Link, useRouter } from "@tanstack/react-router";
@@ -54,9 +54,9 @@ import type { Transition } from "./app-status.tsx";
 // The Apps page: every App the person can open, newest first, in three
 // tabs by how they reach it (`AppOverview.reach`): their own, shared with them,
 // and the company's. Each is an App card (app-card/), an editorial gallery
-// print three to a row on a desktop: its window on a stage of its own
-// ground (kept by the App's ID), then its serif name, what it is for, where
-// it stands as a pill and the process it serves; the card opens the App
+// print up to four to a row on a desktop: its window on a stage of its own
+// ground (kept by the App's ID), then its serif name, what it is for and
+// where it stands as a pill; the card opens the App
 // (/apps/$app), and its "…" opens it, opens it full page, leads to its
 // settings and, for its builders, archives or restores it. The tabs and a
 // search over the names share one baseline under the title, clear of the
@@ -66,15 +66,13 @@ import type { Transition } from "./app-status.tsx";
 // one (the normal chat page, `/?make=app`).
 
 const styles = stylex.create({
-  // The tabs, with the search at the row's end, on one hairline across the
-  // row: the tabs' own, drawn in the same pixel.
+  // The tabs, on their own hairline, with the search at the row's end.
   bar: {
     display: "flex",
     flexWrap: "wrap",
     alignItems: "flex-end",
     justifyContent: "space-between",
     columnGap: space[4],
-    boxShadow: `inset 0 calc(-1 * ${size.hairline}) 0 ${colors.border}`,
   },
   // The room between the bar and the cards: with the tab panel's own 16px,
   // the page gap (24px), as the Apps page's skeleton lays it.
@@ -118,11 +116,7 @@ const OneApp = ({
         {t({ message: "Published", context: "an App's status" })}
       </Badge>
     ),
-    draft: (
-      <Badge size="sm">
-        {t({ message: "Draft", context: "an App's status" })}
-      </Badge>
-    ),
+    draft: <Badge size="sm">{t`Draft`}</Badge>,
     archived: (
       <Badge size="sm" variant="secondary">
         {t({ message: "Archived", context: "an App put away" })}
@@ -328,8 +322,11 @@ export const AppsOverview = ({
     <div {...stylex.props(styles.page)}>
       {/* Nothing at the header's end: New app is the gallery's first card. */}
       <PageHeader
+        // What the Apps are, once there are some; with none, the empty state says so.
         description={
-          <Trans>Tools your company built with Grasp, ready to open.</Trans>
+          apps.length === 0 ? undefined : (
+            <Trans>Tools your company built with Grasp, ready to open.</Trans>
+          )
         }
         title={<Trans>Apps</Trans>}
       />

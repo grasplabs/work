@@ -7038,13 +7038,9 @@ msgstr "Download table"
 msgid "Downloaded a file"
 msgstr "Downloaded a file"
 
+#: src/apps/apps-overview.tsx
 #: src/workflows/workflow-rows.tsx
 #: src/workflows/workflow-settings.tsx
-msgid "Draft"
-msgstr "Draft"
-
-#: src/apps/apps-overview.tsx
-msgctxt "an App's status"
 msgid "Draft"
 msgstr "Draft"
 

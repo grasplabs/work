@@ -7038,13 +7038,9 @@ msgstr "Descargar la tabla"
 msgid "Downloaded a file"
 msgstr "Descargó un archivo"
 
+#: src/apps/apps-overview.tsx
 #: src/workflows/workflow-rows.tsx
 #: src/workflows/workflow-settings.tsx
-msgid "Draft"
-msgstr "Borrador"
-
-#: src/apps/apps-overview.tsx
-msgctxt "an App's status"
 msgid "Draft"
 msgstr "Borrador"
 
