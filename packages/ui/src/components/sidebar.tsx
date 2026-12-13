@@ -565,10 +565,9 @@ const styles = stylex.create({
     borderWidth: { default: 0, [FORCED]: size.hairline },
     borderStyle: "solid",
     borderColor: "ButtonText",
-    // A small icon Button's corner, capped at half its height, as the original drew its row's
-    // action: not the row's own.
-    borderRadius: `min(${radius.xl}, calc(${ACTION} / 2))`,
-    cornerShape: radius.shape,
+    // A circle, matching Damsko's icon Button.
+    borderRadius: radius.full,
+    cornerShape: "round",
     color: {
       default: colors.sidebarSecondaryForeground,
       [HOVER]: { default: null, ":hover": colors.sidebarForeground },
