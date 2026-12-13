@@ -789,7 +789,7 @@ describe("Home", () => {
     });
   });
 
-  it("says the person's apps didn't load when the first read of them fails, and reads them again when asked", async () => {
+  it("says the person's apps didn't load when the first read of them fails, and reads them again when asked, keeping focus on Try again", async () => {
     const home = await openHome({
       items: [],
       accounts: [
@@ -813,20 +813,54 @@ describe("Home", () => {
         .querySelector('[role="dialog"] a[href="/connectors"]')
         ?.textContent.trim(),
     };
-    home.mend("list");
-    await press(
-      buttonIn(
-        document.querySelector('[role="dialog"]') ?? document,
-        "Try again"
-      )
+    const retry = buttonIn(
+      document.querySelector('[role="dialog"]') ?? document,
+      "Try again"
     );
+    retry?.focus();
+    await press(retry);
     await untilGone('[role="dialog"] [aria-busy="true"]');
-    expect({ failed, again: rowsOf("Connectors") }).toStrictEqual({
-      failed: {
-        rows: [["This didn't load", "Try again"]],
-        more: "All connectors",
-      },
-      again: [["Linear", "alex.smith@acme.test"]],
+    const stillFailing = {
+      rows: rowsOf("Connectors"),
+      focused: document.activeElement === retry,
+    };
+    home.mend("list");
+    await press(retry);
+    await untilGone('[role="dialog"] [aria-busy="true"]');
+    expect({ failed, stillFailing, again: rowsOf("Connectors") }).toStrictEqual(
+      {
+        failed: {
+          rows: [["This didn't load", "Try again"]],
+          more: "All connectors",
+        },
+        stillFailing: {
+          rows: [["This didn't load", "Try again"]],
+          focused: true,
+        },
+        again: [["Linear", "alex.smith@acme.test"]],
+      }
+    );
+  });
+
+  it("reads the setup again for the person's new role, the dialog staying open", async () => {
+    const home = await openHome({
+      items: [],
+      apps: [
+        ...toolkits.slice(0, 1),
+        { id: "linear", name: "Linear", source: "connector", auth: "managed" },
+      ],
+      requests: ["Asana", "Linear"],
+    });
+    await openSetup();
+    const asMember = rowsOf("Connectors");
+    await home.become(admin);
+    await untilGone('[role="dialog"] [aria-busy="true"]');
+    expect({ asMember, asAdmin: rowsOf("Connectors") }).toStrictEqual({
+      asMember: [["Linear", "Connect"]],
+      asAdmin: [
+        ["Asana", "Connect"],
+        ["Linear", "Connect"],
+      ],
     });
   });
 

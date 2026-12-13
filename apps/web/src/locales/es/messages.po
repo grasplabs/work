@@ -19477,7 +19477,7 @@ msgstr "Iniciar sesión"
 #: src/home/home-decision-body.tsx
 #: src/home/home-setup.tsx
 msgid "Sign in again"
-msgstr "Volver a entrar"
+msgstr "Volver a iniciar sesión"
 
 #: src/pages/frame-failure.tsx
 msgid "Sign in again to go on."

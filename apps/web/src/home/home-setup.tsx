@@ -61,7 +61,8 @@ const styles = stylex.create({
   said: { display: "grid", rowGap: space["1"] },
   more: { justifySelf: "start" },
   // A row stays on one line: the name gives way first, cut with an
-  // ellipsis, and what ends the row takes at most half of it.
+  // ellipsis; words that end the row take at most half of it, a button
+  // stays whole.
   words: { flexBasis: 0 },
   line: { display: "block" },
   end: { flexShrink: 1, minWidth: 0, maxWidth: "50%" },
@@ -81,9 +82,22 @@ interface Read {
   entries?: OfferedCatalog["entries"];
   connections?: ListedConnection[];
   known: Known;
-  /** Whether it came since the dialog opened, or was asked again, this time. */
+  /** Whether it came since the dialog opened this time. */
   fresh: boolean;
+  /** Which of this opening's attempts it answers. */
+  attempt: number;
+  /** Whom it was read for: what the same person reads in another role, or through another core, isn't this. */
+  core: CoreConnection;
+  role: Identity["role"];
 }
+
+/** `read`, if it was read through `core` for someone in `role`. */
+const readFor = (
+  read: Read | undefined,
+  core: CoreConnection,
+  role: Identity["role"]
+): Read | undefined =>
+  read?.core === core && read.role === role ? read : undefined;
 
 /**
  * The catalog, the person's connections and what the Connectors page
@@ -93,7 +107,8 @@ interface Read {
 const readSetup = async (
   core: CoreConnection,
   identity: Identity,
-  last: Read | undefined
+  last: Read | undefined,
+  attempt: number
 ): Promise<Read> => {
   const requests = loadFromCore(
     core,
@@ -110,18 +125,24 @@ const readSetup = async (
       connections.state === "ready" ? connections.data : last?.connections,
     known,
     fresh: true,
+    attempt,
+    core,
+    role: identity.role,
   };
 };
 
 /**
  * What the setup shows, read each time the dialog opens or the person
  * asks again (`readSetup`). `read` is `undefined` until the first comes;
- * `reading` while the newest is on its way. All of it is one person's: the
- * setup is drawn afresh for another (`FirstAccount`'s key).
+ * `reading` while the newest is on its way. All of it is one person's, in
+ * one role, through one core: the setup is drawn afresh for another
+ * person (`FirstAccount`'s key), and what was read in another role or
+ * through another core is neither shown nor kept.
  */
 const useSetupRead = (open: boolean, identity: Identity) => {
   const core = useCore();
   const [read, setRead] = useState<Read>();
+  const [attempt, setAttempt] = useState(0);
   // What came last, for a read that fails: kept beside the state, which an
   // effect must not read.
   const kept = useRef<Read>(undefined);
@@ -135,7 +156,12 @@ const useSetupRead = (open: boolean, identity: Identity) => {
     }
     let left = false;
     const load = async () => {
-      const next = await readSetup(core, identity, kept.current);
+      const next = await readSetup(
+        core,
+        identity,
+        readFor(kept.current, core, identity.role),
+        attempt
+      );
       if (!left) {
         kept.current = next;
         setRead(next);
@@ -145,18 +171,13 @@ const useSetupRead = (open: boolean, identity: Identity) => {
     return () => {
       left = true;
     };
-  }, [open, core, identity]);
+  }, [open, core, identity, attempt]);
+  const shown = readFor(read, core, identity.role);
   return {
-    read,
-    reading: open && read?.fresh !== true,
-    // Asked from the open dialog: what comes is kept.
-    readAgain: async () => {
-      setRead((last) =>
-        last === undefined ? last : { ...last, fresh: false }
-      );
-      const next = await readSetup(core, identity, kept.current);
-      kept.current = next;
-      setRead(next);
+    read: shown,
+    reading: open && (shown?.fresh !== true || shown.attempt !== attempt),
+    readAgain: () => {
+      setAttempt((count) => count + 1);
     },
   };
 };
@@ -264,6 +285,9 @@ const Row = ({
   const { t } = useLingui();
   const { id, name, logo } = integration;
   const app = name;
+  // Words at the row's end take half of it at most; a button stays whole,
+  // and the name gives way to it.
+  const wordsEnd = stand.kind === "connected" || stand.kind === "note";
   let end: ReactNode;
   if (stand.kind === "connect") {
     end = (
@@ -279,7 +303,8 @@ const Row = ({
       </Button>
     );
   } else if (stand.kind === "signIn") {
-    // One thing at the row's end: the button says what is wrong.
+    // One thing at the row's end: the button says what is wrong. Whole:
+    // the name gives way first, so it needs no tooltip to show its words.
     end = (
       <Button
         aria-label={t`Sign in to ${app} again`}
@@ -287,8 +312,6 @@ const Row = ({
           onConnect(stand.again);
         }}
         size="xs"
-        tooltip={t`Sign in again`}
-        truncate
         variant="ghost"
       >
         {t`Sign in again`}
@@ -320,13 +343,22 @@ const Row = ({
           </Text>
         </ItemTitle>
       </ItemContent>
-      <ItemActions style={styles.end}>{end}</ItemActions>
+      <ItemActions style={wordsEnd ? styles.end : undefined}>{end}</ItemActions>
     </Item>
   );
 };
 
 /** Its apps didn't load: one quiet line, and asking again. */
-const NotLoaded = ({ title, again }: { title: string; again: () => void }) => {
+const NotLoaded = ({
+  title,
+  busy,
+  again,
+}: {
+  title: string;
+  /** Read again now: its button keeps focus, and waits. */
+  busy: boolean;
+  again: () => void;
+}) => {
   const { t } = useLingui();
   return (
     <ItemGroup aria-label={title} separated>
@@ -336,12 +368,11 @@ const NotLoaded = ({ title, again }: { title: string; again: () => void }) => {
             {t`This didn't load`}
           </Text>
         </ItemContent>
-        <ItemActions style={styles.end}>
+        <ItemActions>
           <Button
             onClick={again}
             size="xs"
-            tooltip={t`Try again`}
-            truncate
+            status={busy ? "loading" : "idle"}
             variant="ghost"
           >
             {t`Try again`}
@@ -449,16 +480,9 @@ export const HomeSetup = ({
             line={t`Other apps Grasp can use for you.`}
             title={apps}
           >
-            {known === undefined && (read === undefined || reading) ? (
-              <Waiting title={apps} />
-            ) : null}
-            {known === undefined && read !== undefined && !reading ? (
-              <NotLoaded
-                again={() => {
-                  void readAgain();
-                }}
-                title={apps}
-              />
+            {read === undefined ? <Waiting title={apps} /> : null}
+            {known === undefined && read !== undefined ? (
+              <NotLoaded again={readAgain} busy={reading} title={apps} />
             ) : null}
             {others.length === 0 ? null : (
               <ItemGroup aria-label={apps} separated>

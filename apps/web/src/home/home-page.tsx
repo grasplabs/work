@@ -131,9 +131,9 @@ export const HomePage = ({
       <div {...stylex.props(homeStyles.screen)}>
         <div {...stylex.props(homeStyles.pane)}>
           <div {...stylex.props(homeStyles.frame)}>
-            {/* One person's setup, in one role: another's starts afresh, with nothing read for the first. */}
+            {/* One person's setup: another's starts afresh, with nothing read for the first. */}
             <FirstAccount
-              key={`${identity.userId} ${identity.role}`}
+              key={identity.userId}
               identity={identity}
               suites={suites}
             />
