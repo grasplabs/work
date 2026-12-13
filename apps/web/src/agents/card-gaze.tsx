@@ -31,12 +31,14 @@ const watchCards = () => {
   };
   return {
     point: director.point,
+    focus: director.focus,
     add(element: Element, card: GlanceCard) {
       mounted.set(element, card);
       observer?.observe(element);
       return () => {
         observer?.unobserve(element);
         mounted.delete(element);
+        director.focus(card, false);
         if (visible.delete(card)) {
           refresh();
         }
@@ -77,13 +79,19 @@ const watchCards = () => {
   };
 };
 
-const Cards = createContext<RefObject<ReturnType<typeof watchCards>> | null>(
-  null
-);
+type CardWatcher = ReturnType<typeof watchCards>;
+type Page = RefObject<CardWatcher | null>;
+const Cards = createContext<Page | null>(null);
+
+// The first card can register before the page effect starts observation.
+const watcherFor = (page: Page) => {
+  page.current ??= watchCards();
+  return page.current;
+};
 
 export const CardGlances = ({ children }: { children: ReactNode }) => {
-  const cards = useRef(watchCards());
-  useEffect(() => cards.current.start(), []);
+  const cards = useRef<CardWatcher | null>(null);
+  useEffect(() => watcherFor(cards).start(), []);
   return <Cards value={cards}>{children}</Cards>;
 };
 
@@ -94,10 +102,17 @@ export const useCardGaze = (paused: boolean) => {
   const orb = useRef<HTMLSpanElement>(null);
   const [gaze, setGaze] = useState<Point | null>(null);
   useEffect(() => {
-    const cards = page?.current ?? null;
+    const cards = page === null ? null : watcherFor(page);
     const element = host.current;
     const face = orb.current;
-    if (paused || cards === null || element === null || face === null) {
+    const title = element?.querySelector("h2");
+    if (
+      paused ||
+      cards === null ||
+      element === null ||
+      face === null ||
+      !title
+    ) {
       return nothingToRemove;
     }
     const card: GlanceCard = {
@@ -112,6 +127,10 @@ export const useCardGaze = (paused: boolean) => {
           y: box.y + box.height / 2,
         };
       },
+      title: () => {
+        const box = title.getBoundingClientRect();
+        return { x: box.left, y: box.top + box.height / 2 };
+      },
       lookAt: setGaze,
     };
     const remove = cards.add(face, card);
@@ -120,25 +139,23 @@ export const useCardGaze = (paused: boolean) => {
         cards.point(card, { x: event.clientX, y: event.clientY });
       }
     };
-    const focus = () => {
-      const title = element.querySelector("h2")?.getBoundingClientRect();
-      if (title !== undefined && element.matches(":has(:focus-visible)")) {
-        cards.point(card, { x: title.left, y: title.top + title.height / 2 });
-      } else {
-        cards.point(card, null);
-      }
-    };
-    const blur = () => {
+    const leave = () => {
       cards.point(card, null);
     };
+    const focus = () => {
+      cards.focus(card, element.matches(":has(:focus-visible)"));
+    };
+    const blur = () => {
+      cards.focus(card, false);
+    };
     element.addEventListener("pointermove", pointer);
-    element.addEventListener("pointerleave", focus);
+    element.addEventListener("pointerleave", leave);
     element.addEventListener("focusin", focus);
     element.addEventListener("focusout", blur);
     return () => {
       remove();
       element.removeEventListener("pointermove", pointer);
-      element.removeEventListener("pointerleave", focus);
+      element.removeEventListener("pointerleave", leave);
       element.removeEventListener("focusin", focus);
       element.removeEventListener("focusout", blur);
     };

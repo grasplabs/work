@@ -36,6 +36,10 @@ const scene = (count: number) => {
       width: 360,
       height: 112,
     }),
+    title: () => ({
+      x: (id % 3) * 372 - 260,
+      y: Math.floor(id / 3) * 124 - 24,
+    }),
     lookAt: (to) => {
       moves.push({ id, at: now, to });
     },
@@ -114,6 +118,34 @@ describe("the Agents grid", () => {
     director.update([], false, false);
     expect(moves.map(({ to }) => to !== null)).toStrictEqual([true, false]);
     expect(waiting()).toBeFalsy();
+  });
+
+  it("honours Tab before scrolling the card into view and returns to its title after a pointer leaves", () => {
+    const { director, cards, moves, advance, waiting } = scene(6);
+    const first = cards.at(0);
+    const last = cards.at(-1);
+    if (!(first && last)) {
+      throw new Error("Expected two cards");
+    }
+    director.update([first], false, false);
+    director.focus(last, true);
+    expect(moves).toStrictEqual([]);
+    director.update(cards, false, false);
+    advance(60_000);
+    const pointer = { x: 10, y: 30 };
+    director.point(first, pointer);
+    director.point(first, null);
+    advance(60_000);
+    expect(moves.map(({ id, to }) => [id, to])).toStrictEqual([
+      [5, last.title()],
+      [5, null],
+      [0, pointer],
+      [0, null],
+      [5, last.title()],
+    ]);
+    director.focus(last, false);
+    expect(waiting()).toBeTruthy();
+    director.update([], false, false);
   });
 
   it("hands a fast pointer sweep to the last card without a third simultaneous shift", () => {

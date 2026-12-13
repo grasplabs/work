@@ -11,6 +11,7 @@ import {
   size,
   space,
 } from "@grasp-os/ui/lib/tokens.stylex";
+import { motionVars } from "@grasp-os/ui/lib/vars.stylex";
 import * as stylex from "@stylexjs/stylex";
 import { Link } from "@tanstack/react-router";
 import { useId } from "react";
@@ -72,10 +73,11 @@ export const agentCardStyles = stylex.create({
 const styles = stylex.create({
   host: { display: "grid", minWidth: 0, height: "100%" },
   link: { height: "100%" },
-  // Keep the Orb's hue. Equal lightness and chroma keep the pale wash equally
-  // legible for the brighter greens and the deeper reds on a light card.
+  // Keep the Orb's hue at the same lightness and chroma across palettes.
+  // In dark mode set the edge colour directly so the green surface doesn't
+  // neutralise reds or brighten yellows when the wash comes forward.
   wash: (colour: string) => ({
-    backgroundImage: `linear-gradient(to left, light-dark(oklch(from ${colour} 0.69 0.135 h / 20%), color-mix(in srgb, ${colour} 22%, transparent)), transparent 54%)`,
+    backgroundImage: `linear-gradient(to left, light-dark(oklch(from ${colour} 0.69 0.135 h / 20%), oklch(from ${colour} 0.315 0.055 h)), transparent 54%)`,
   }),
   ground: {
     position: "absolute",
@@ -92,11 +94,12 @@ const styles = stylex.create({
       [stylex.when.ancestor(":has(:focus-visible)", agentCardMarker)]: 1,
     },
     transitionProperty: "opacity",
-    transitionDuration: duration.hover,
+    transitionDuration: motionVars.hover,
     transitionTimingFunction: duration.ease,
   },
   line: {
     display: "block",
+    minWidth: 0,
     whiteSpace: "nowrap",
     overflow: "hidden",
     textOverflow: "ellipsis",

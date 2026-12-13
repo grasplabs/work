@@ -194,7 +194,6 @@ export const rpcParamNames: ParamNames = {
     "agentApps": ["agentId"],
     "agentDocuments": ["agentId"],
     "agents": [],
-    "agentsUsage": [],
     "allowReadTools": ["connectionId"],
     "appPointers": [],
     "appRequests": [],

@@ -8230,7 +8230,6 @@ msgstr "Jeden Werktag um 9:00"
 msgid "Every word helps {who} get better at this."
 msgstr "Jedes Wort hilft {who}, darin besser zu werden."
 
-#: src/agents/agent-facts.tsx
 #: src/agents/setup/words.ts
 #: src/brain/interview-rows.ts
 #: src/brain/memories-page.tsx
@@ -13712,7 +13711,6 @@ msgstr "Niemand außerhalb kann ihn etwas fragen, weder in Grasp noch in einer C
 msgid "Nobody sees the records in {table}, Sam included."
 msgstr "Niemand sieht die Datensätze in {table}, auch Sam nicht."
 
-#: src/agents/agent-facts.tsx
 #: src/agents/new-agent.tsx
 #: src/settings/stephen-audience.tsx
 msgid "Nobody yet"
@@ -14730,7 +14728,6 @@ msgstr "Nur auf Anfrage"
 msgid "Only when someone asks"
 msgstr "Nur wenn jemand fragt"
 
-#: src/agents/agent-facts.tsx
 #: src/settings/stephen-audience.tsx
 msgid "Only whoever made it"
 msgstr "Nur wer ihn angelegt hat"

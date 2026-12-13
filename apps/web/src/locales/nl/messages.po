@@ -8230,7 +8230,6 @@ msgstr "Elke werkdag om 9:00"
 msgid "Every word helps {who} get better at this."
 msgstr "Elk woord helpt {who} hier beter in te worden."
 
-#: src/agents/agent-facts.tsx
 #: src/agents/setup/words.ts
 #: src/brain/interview-rows.ts
 #: src/brain/memories-page.tsx
@@ -13712,7 +13711,6 @@ msgstr "Niemand daarbuiten kan hem iets vragen, in Grasp of in een chatapp."
 msgid "Nobody sees the records in {table}, Sam included."
 msgstr "Niemand ziet de records in {table}, ook Sam niet."
 
-#: src/agents/agent-facts.tsx
 #: src/agents/new-agent.tsx
 #: src/settings/stephen-audience.tsx
 msgid "Nobody yet"
@@ -14730,7 +14728,6 @@ msgstr "Alleen als het gevraagd wordt"
 msgid "Only when someone asks"
 msgstr "Alleen als iemand het vraagt"
 
-#: src/agents/agent-facts.tsx
 #: src/settings/stephen-audience.tsx
 msgid "Only whoever made it"
 msgstr "Alleen wie hem maakte"

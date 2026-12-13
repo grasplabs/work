@@ -9,6 +9,7 @@ export interface GlanceCard {
   paused: boolean;
   /** Orb centre and card dimensions in viewport pixels, measured only at a glance. */
   position: () => Point & { width: number; height: number };
+  title: () => Point;
   lookAt: (point: Point | null) => void;
 }
 
@@ -32,7 +33,12 @@ export const directGlances = (clock: Clock, random: () => number) => {
   const looking = new Set<GlanceCard>();
   const returning = new Map<GlanceCard, number>();
   let cancel: (() => void) | undefined;
-  let pointed: GlanceCard | undefined;
+  let focused: GlanceCard | undefined;
+  let pointer: { card: GlanceCard; point: Point } | undefined;
+
+  const target = () =>
+    pointer?.card ??
+    (focused !== undefined && visible.has(focused) ? focused : undefined);
 
   const later = (ms: number, run: () => void) => {
     cancel?.();
@@ -73,9 +79,10 @@ export const directGlances = (clock: Clock, random: () => number) => {
     const other =
       random() < 0.18
         ? pick(
-            ready.filter(
-              (card) => card !== first && neighbours(here, card.position())
-            )
+            ready
+              .filter((card) => card !== first)
+              .map((card) => ({ card, position: card.position() }))
+              .filter(({ position }) => neighbours(here, position))
           )
         : undefined;
     if (other === undefined) {
@@ -85,8 +92,8 @@ export const directGlances = (clock: Clock, random: () => number) => {
         y: here.y + Math.sin(angle) * 14,
       });
     } else {
-      look(first, other.position());
-      look(other, here);
+      look(first, other.position);
+      look(other.card, here);
     }
     for (const card of looking) {
       restingUntil.set(card, now + 14_000 + random() * 9000);
@@ -98,7 +105,7 @@ export const directGlances = (clock: Clock, random: () => number) => {
         wait();
       } else {
         later(420, () => {
-          rest(other);
+          rest(other.card);
           wait();
         });
       }
@@ -106,7 +113,7 @@ export const directGlances = (clock: Clock, random: () => number) => {
   };
 
   const wait = () => {
-    if (visible.size > 0 && pointed === undefined) {
+    if (visible.size > 0 && target() === undefined) {
       later(2800 + random() * 3400, () => {
         glance(wait);
       });
@@ -131,45 +138,59 @@ export const directGlances = (clock: Clock, random: () => number) => {
     }
   };
 
+  const respond = () => {
+    cancel?.();
+    cancel = undefined;
+    const card = target();
+    for (const each of looking) {
+      if (each !== card) {
+        rest(each);
+      }
+    }
+    if (card === undefined) {
+      wait();
+    } else {
+      aim(card, pointer?.point ?? card.title());
+    }
+  };
+
   return {
     update(cards: readonly GlanceCard[], reduced: boolean, hidden: boolean) {
+      const previous = target();
       visible = new Set(
         reduced || hidden ? [] : cards.filter((card) => !card.paused)
       );
-      if (
-        visible.size === 0 ||
-        [...looking].some((card) => !visible.has(card)) ||
-        (pointed !== undefined && !visible.has(pointed))
-      ) {
-        cancel?.();
-        cancel = undefined;
-        pointed = undefined;
-        for (const card of looking) {
-          rest(card);
-        }
+      if (pointer !== undefined && !visible.has(pointer.card)) {
+        pointer = undefined;
       }
-      if (cancel === undefined) {
+      if (
+        previous !== target() ||
+        visible.size === 0 ||
+        [...looking].some((card) => !visible.has(card))
+      ) {
+        respond();
+      } else if (cancel === undefined) {
         wait();
       }
     },
-    point: (card: GlanceCard, point: Point | null) => {
-      if (!visible.has(card) || (point === null && card !== pointed)) {
+    // Tab can focus a card before the browser scrolls it into view. Remember
+    // focus independently and measure the title only when the Orb is visible.
+    focus: (card: GlanceCard, active: boolean) => {
+      if (!active && focused !== card) {
         return;
       }
-      cancel?.();
-      cancel = undefined;
-      for (const each of looking) {
-        if (each !== card || point === null) {
-          rest(each);
-        }
+      const previous = target();
+      focused = active ? card : undefined;
+      if (previous !== target()) {
+        respond();
       }
-      if (point === null) {
-        pointed = undefined;
-        wait();
-      } else {
-        pointed = card;
-        aim(card, point);
+    },
+    point: (card: GlanceCard, point: Point | null) => {
+      if (!visible.has(card) || (point === null && card !== pointer?.card)) {
+        return;
       }
+      pointer = point === null ? undefined : { card, point };
+      respond();
     },
   };
 };

@@ -766,6 +766,42 @@ describe("the company's agents, on pages of their own", () => {
       });
     });
 
+    it("summarises only enabled schedules and gives a missing job its own line", async () => {
+      const shared = settingsOf({ who: "everyone" }, 1);
+      await mounted(
+        <Overview
+          makes
+          managed={[
+            {
+              ...stephen,
+              job: "",
+              settings: shared,
+              wakes: [
+                failedWake,
+                { ...wake, agentId: stephen.id, cron: "5 9 * * *" },
+              ],
+            },
+            {
+              ...claire,
+              settings: shared,
+              wakes: [wake, { ...wake, id: "wake-3", cron: "0 14 * * 2" }],
+            },
+            {
+              ...milan,
+              state: "on",
+              settings: shared,
+              wakes: [{ ...wake, agentId: milan.id, cron: "30 7 1 * *" }],
+            },
+          ]}
+        />
+      );
+      expect(cards().map(({ text }) => text)).toStrictEqual([
+        "StephenNo job written yetEvery day at 09:05",
+        "ClaireChases invoices.2 schedules",
+        "MilanMilan's job.1 schedule",
+      ]);
+    });
+
     it("describes a card by its job and the same exception a reader sees", async () => {
       await mounted(
         <Overview
@@ -788,7 +824,7 @@ describe("the company's agents, on pages of their own", () => {
               ...milan,
               state: "on",
               settings: settingsOf({ who: "nobody" }, 0),
-              wakes: [],
+              wakes: [{ ...wake, agentId: milan.id }],
             },
           ]}
         />

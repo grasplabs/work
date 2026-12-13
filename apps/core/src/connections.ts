@@ -10,7 +10,6 @@ import type {
   AgentApp,
   AgentDetails,
   AgentDocument,
-  AgentUsage,
   AgentWake,
   OwnAgentsUsage,
 } from "@grasp-os/shared/agents";
@@ -108,7 +107,7 @@ import {
   listAgentDocuments,
   removeAgentDocument,
 } from "./agent-documents.ts";
-import { agentsUsage, ownAgentsUsage } from "./agent-usage.ts";
+import { ownAgentsUsage } from "./agent-usage.ts";
 import {
   deleteAgentWake,
   makeAgentWake,
@@ -1479,13 +1478,6 @@ export class ConnectionsRpc extends CoreRpcTarget implements ConnectionsApi {
       this.#check,
       async (identity) => await readAgentDetails(this.#env, identity, agentId)
     );
-  }
-
-  async agentsUsage(): Promise<AgentUsage[]> {
-    return await withPerson(this.#check, async (identity) => {
-      requireAdmin(identity);
-      return await agentsUsage(this.#env, spendMonth(this.#env));
-    });
   }
 
   async ownAgents(): Promise<Agent[]> {
