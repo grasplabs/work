@@ -60,8 +60,8 @@ import type { Transition } from "./app-status.tsx";
 // where it stands as a pill; the card opens the App
 // (/apps/$app), and its "…" opens it, opens it full page, leads to its
 // settings and, for its builders, archives or restores it. The tabs and a
-// search over the names share one baseline under the title, clear of the
-// chat's toggle at the pane's top end: nothing stands at the header's end.
+// search over the names share one baseline under the title. Only builders
+// with no Apps see Build new app in the header, below the chat toggle.
 // For who builds, New app is the gallery's quiet first card (not among the
 // Apps shared with them, nor while searching), which opens New app.
 

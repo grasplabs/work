@@ -54,17 +54,10 @@ const settle = async () => {
 
 const show = async (path: string, role: Identity["role"]) => {
   const sent: { id: string; question: ChatQuestion }[] = [];
-  let reads = 0;
   const session = {
     apps: { overview: async () => await Promise.resolve([]) },
     workflows: { overview: async () => await Promise.resolve([]) },
     workflowResources: { list: async () => await Promise.resolve([]) },
-    opportunities: {
-      list: async () => {
-        reads += 1;
-        return await Promise.resolve([]);
-      },
-    },
     chats: {
       offered: async () =>
         await Promise.resolve({ models: ["openai/gpt-5"], efforts: {} }),
@@ -125,7 +118,7 @@ const show = async (path: string, role: Identity["role"]) => {
     await router.load();
   });
   await settle();
-  return { router, sent, reads: () => reads };
+  return { router, sent };
 };
 
 const press = async (name: string) => {
@@ -171,11 +164,10 @@ describe("making an App or a workflow", () => {
   });
 
   it("starts an App chat from a builder's own words and keeps the full blueprint picker available", async () => {
-    const { router, reads, sent } = await show("/apps", "builder");
+    const { router, sent } = await show("/apps", "builder");
     expect(document.querySelector('a[href="/?make=app"]')?.textContent).toBe(
       "Build new app"
     );
-    expect(reads()).toBe(0);
     act(() => {
       typeInPrompt(promptBox(), "Track estimates");
     });
@@ -187,8 +179,8 @@ describe("making an App or a workflow", () => {
     expect(router.state.location.pathname).toBe(`/chats/${sent[0]?.id}`);
   });
 
-  it("lets an admin edit an App idea without requesting Brain proposals or overwriting their edit", async () => {
-    const { sent, reads } = await show("/apps", "admin");
+  it("keeps an edited App idea when the person picks another example", async () => {
+    const { sent } = await show("/apps", "admin");
     await press("Track invoice approvals");
     await press("Track open quotes");
     expect(promptBox().textContent).toContain("every open quote");
@@ -197,14 +189,13 @@ describe("making an App or a workflow", () => {
     });
     await press("Onboard new hires");
     expect(sent).toHaveLength(0);
-    expect(reads()).toBe(0);
     await submit();
     expect(sent[0]?.question.text).toContain("every open quote");
     expect(sent[0]?.question.text).toContain("Include VAT.");
   });
 
-  it("lets an admin review a workflow example without requesting Brain proposals and keeps Runs available", async () => {
-    const { sent, reads, router } = await show("/workflows", "admin");
+  it("lets an admin review a workflow example before sending and keeps Runs available", async () => {
+    const { sent, router } = await show("/workflows", "admin");
     expect({
       runs: document
         .querySelector('a[href="/workflows/runs"]')
@@ -215,7 +206,7 @@ describe("making an App or a workflow", () => {
     }).toStrictEqual({ runs: true, make: true });
     await press("Onboard a new hire");
     expect(promptBox().textContent).toContain("first-week plan");
-    expect({ reads: reads(), sent }).toStrictEqual({ reads: 0, sent: [] });
+    expect(sent).toHaveLength(0);
     await submit();
     expect(sent[0]?.question).toMatchObject({
       text: "Onboard a new hire: laptop, accounts and a first-week plan.",
