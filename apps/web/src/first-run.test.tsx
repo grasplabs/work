@@ -9,7 +9,7 @@ import { wordsOf } from "./test-words.ts";
 Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
 
 describe("First run", () => {
-  it("keeps the illustration decorative and the examples and actions in reading order", () => {
+  it("keeps the scene, examples and action in reading order", () => {
     const host = document.createElement("main");
     document.body.append(host);
     const root = createRoot(host);
@@ -18,7 +18,7 @@ describe("First run", () => {
       act(() => {
         root.render(
           <FirstRun
-            items={["bell", "mail", "calendar", "report", "person"]}
+            hero={<span>Day</span>}
             title="Plan the day"
             description="Start with the calendar."
             primary={
@@ -31,16 +31,6 @@ describe("First run", () => {
                 Start
               </button>
             }
-            secondary={
-              <button
-                type="button"
-                onClick={() => {
-                  actions.push("skip");
-                }}
-              >
-                Skip
-              </button>
-            }
           >
             <FirstRunExample mark={<span>calendar</span>}>
               See today&apos;s agenda.
@@ -48,18 +38,13 @@ describe("First run", () => {
           </FirstRun>
         );
       });
-      expect(
-        host
-          .querySelector("[data-slot='first-run-hero']")
-          ?.getAttribute("aria-hidden")
-      ).toBe("true");
       expect(wordsOf(host)).toBe(
-        "Plan the dayStart with the calendar.See today's agenda.StartSkip"
+        "DayPlan the dayStart with the calendar.See today's agenda.Start"
       );
       for (const button of host.querySelectorAll("button")) {
         button.click();
       }
-      expect(actions).toStrictEqual(["start", "skip"]);
+      expect(actions).toStrictEqual(["start"]);
     } finally {
       act(() => {
         root.unmount();

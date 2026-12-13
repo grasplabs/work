@@ -40,6 +40,7 @@ import { createRoot } from "react-dom/client";
 import type { Root } from "react-dom/client";
 import { afterEach, describe, expect, it } from "vite-plus/test";
 
+import { messages as dutch } from "../locales/nl/messages.po";
 import { AgentPage } from "./agent-page.tsx";
 import type { FirstAgentAccess } from "./agent-page.tsx";
 import { NewAgent } from "./new-agent.tsx";
@@ -129,7 +130,7 @@ const fakeConnections = () => {
   const files = new Map<string, InstructionFileText>();
   // Saves and reads to refuse, as a Brain out of reach would; and whom
   // an agent reaches, to refuse that many times.
-  const outOfReach = { saves: 0, reads: 0 };
+  const outOfReach = { saves: 0, reads: 0, reach: 0 };
   const instructions: InstructionsApi = {
     read: async (file) => {
       await Promise.resolve();
@@ -331,6 +332,10 @@ const fakeConnections = () => {
     ) => {
       await Promise.resolve();
       asked.push(["reach", id, on, audience]);
+      if (outOfReach.reach > 0) {
+        outOfReach.reach -= 1;
+        throw new Error("Grasp can't be reached. Try again.");
+      }
       const found = settings.get(id);
       if (found !== undefined) {
         settings.set(id, { ...found, on, audience });
@@ -933,6 +938,7 @@ describe("an agent's page", () => {
       root?.unmount();
     });
     root = undefined;
+    i18n.loadAndActivate({ locale: "en", messages: {} });
 
     document.body.replaceChildren();
   });
@@ -1518,6 +1524,36 @@ describe("an agent's page", () => {
     }).toStrictEqual({ text: claireTold, said: true });
   });
 
+  it("removes the unfinished company agent before making it personal on retry", async () => {
+    const fake = fakeConnections();
+    fake.outOfReach.reach = 1;
+    await shown(fake, "new");
+    await makeInChat({
+      name: "Claire",
+      instructions: claireTold,
+      whose: "offered",
+    });
+    const change = [...document.querySelectorAll("li")]
+      .find((row) => row.textContent?.includes("Who may ask it"))
+      ?.querySelector("button");
+    if (!change) {
+      throw new Error("No audience to change");
+    }
+    await press(change);
+    await press(answer("Just for me"));
+    await press(button("Next"));
+    await press(button("Review"));
+    await press(button("Make agent"));
+    expect(fake.asked).toStrictEqual([
+      ["make", expect.objectContaining({ name: "Claire" })],
+      ["told", "agent-1", claireTold],
+      ["reach", "agent-1", true, { who: "everyone" }],
+      ["deleted", "agent-1"],
+      ["make own", expect.objectContaining({ name: "Claire" })],
+      ["told", "agent-1", claireTold],
+    ]);
+  });
+
   it("makes the agent all the same when its instructions can't be saved, opens them on its page unsaved with why, and saves them once on a press", async () => {
     const fake = fakeConnections();
     const { asked } = fake;
@@ -1666,6 +1702,25 @@ describe("an agent's page", () => {
     const fake = await withClaire();
     await shown(fake, { agent: "Claire" });
     expect(document.body.textContent).not.toContain("Offer to the company");
+  });
+
+  it("suggests Google Workspace from its Dutch description", async () => {
+    i18n.loadAndActivate({ locale: "nl", messages: dutch });
+    const fake = await withClaire();
+    await fake.instructions.save({
+      file: { scope: "agent", agentId: "agent-1" },
+      change: "told-again",
+      text: "Bestanden ordenen.",
+      after: 1,
+    });
+    await shown(fake, { agent: "Claire", tab: "instructions" });
+    await press(button("Google Workspace toevoegen"));
+    expect(fake.asked.at(-1)?.slice(0, 4)).toStrictEqual([
+      "app",
+      "agent-1",
+      "native:google",
+      true,
+    ]);
   });
 
   it("suggests the apps its instructions point to, adds a connected one on a press, and leads to connecting one that isn't", async () => {

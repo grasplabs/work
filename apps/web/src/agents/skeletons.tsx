@@ -139,7 +139,7 @@ const asking = stylex.create({
   },
   stage: {
     display: "block",
-    aspectRatio: { default: "16 / 7", "@media (width < 40rem)": "4 / 3" },
+    height: "clamp(11rem, 20dvh, 19rem)",
     backgroundColor: colors.background,
   },
   question: { display: "grid", gap: space[3] },

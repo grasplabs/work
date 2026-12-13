@@ -13352,6 +13352,7 @@ msgstr "Nuevo"
 #: src/agents/agent-empty.tsx
 #: src/agents/agents-overview.tsx
 #: src/agents/new-agent.tsx
+#: src/routes/_shell.agents.new.tsx
 msgid "New agent"
 msgstr "Nuevo agente"
 

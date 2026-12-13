@@ -6,13 +6,8 @@ import type { ReactNode, RefObject } from "react";
 
 import { BackdropField } from "./field.tsx";
 
-// What stands behind Chat's start (chat-start.tsx: the person's look,
-// chat/backdrop-look.ts), behind a page that failed
-// (frame/page-states.tsx: the dusk dither in the aurora's greens) and
-// behind New agent (agents/: the dots in mint), as #2503's library's
-// Backdrop draws it with `fadeFoot`, as each of those pages has it: one
-// canvas behind what stands in the box (field.tsx), on the page's own
-// ground, faded out towards the box's foot and clear of it. A scene covers
+// Chat's start and a page that failed share one canvas behind the
+// content, faded towards the foot of the box. A scene covers
 // its box whole, never faded, and what stands on it takes the dark scheme,
 // a scene being night. Damsko has no backdrop: it is the product's own
 // (the rename map's "backdrop → apps/web/src/chat/backdrop/").

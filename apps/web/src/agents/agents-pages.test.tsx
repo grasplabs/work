@@ -24,10 +24,12 @@ import { createRoot } from "react-dom/client";
 import type { Root } from "react-dom/client";
 import { afterEach, describe, expect, it } from "vite-plus/test";
 
+import { CoreTimeoutError } from "../core.ts";
+import { InFrame } from "../frame/in-frame.ts";
+import { Route as NewAgentRoute } from "../routes/_shell.agents.new.tsx";
 import { AgentPage } from "./agent-page.tsx";
 import type { FirstAgentAccess } from "./agent-page.tsx";
 import { AgentsOverview } from "./agents-overview.tsx";
-import { NewAgent } from "./new-agent.tsx";
 import { OwnAgentsCard } from "./own-agents-admin.tsx";
 import { agentsTabOf } from "./tabs.tsx";
 import type { AgentsTab, AgentTab } from "./tabs.tsx";
@@ -42,6 +44,8 @@ import type { AgentsTab, AgentTab } from "./tabs.tsx";
 // anyone else, or what it is told shown to an admin.
 
 Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
+
+await NewAgentRoute.options.component?.preload?.();
 
 const teams = [
   { teamId: "team-finance", name: "Finance" },
@@ -157,9 +161,21 @@ let root: Root | undefined;
 type Asked = unknown[][];
 
 /** `shown` on a page of its own, with core's connections faked to keep what is asked. */
-const mounted = async (shown: ReactNode): Promise<Asked> => {
+const mounted = async (
+  shown: ReactNode,
+  ownAgents = () => ({ on: true }),
+  history = createMemoryHistory({ initialEntries: ["/agents"] })
+): Promise<Asked> => {
   const asked: Asked = [];
   const connections = {
+    ownAgents: async () => {
+      asked.push(["own"]);
+      return await Promise.resolve([]);
+    },
+    agents: async () => {
+      asked.push(["managed"]);
+      return await Promise.resolve([]);
+    },
     changeAgent: async (id: string, input: AgentInput) => {
       await Promise.resolve();
       asked.push(["change", id, input]);
@@ -194,6 +210,10 @@ const mounted = async (shown: ReactNode): Promise<Asked> => {
     },
   };
   const orgSettings = {
+    ownAgents: async () => {
+      asked.push(["setting"]);
+      return await Promise.resolve(ownAgents());
+    },
     updateOwnAgents: async (settings: { on: boolean }) => {
       await Promise.resolve();
       asked.push(["own agents", settings]);
@@ -201,6 +221,7 @@ const mounted = async (shown: ReactNode): Promise<Asked> => {
     },
   };
   const core = {
+    onConnected: () => () => {},
     withSession: async <T,>(
       action: (session: {
         connections: typeof connections;
@@ -218,17 +239,17 @@ const mounted = async (shown: ReactNode): Promise<Asked> => {
       tab: agentsTabOf(search.tab),
     }),
   });
-  const create = createRoute({
+  // Place the file route under this test's root as the generated tree does.
+  const at = {
     getParentRoute: () => rootRoute,
     path: "/agents/new",
-    component: () => (
-      <NewAgent company={false} own personId="user-me" taken={[]} />
-    ),
-  });
+    id: "/agents/new",
+  };
+  const create = NewAgentRoute.update({ ...NewAgentRoute.options, ...at });
   const router = createRouter({
     routeTree: rootRoute.addChildren([overview, create]),
-    history: createMemoryHistory({ initialEntries: ["/agents"] }),
-    context: { core },
+    history,
+    context: { core, identity: anna },
   });
   const host = document.createElement("div");
   document.body.append(host);
@@ -236,7 +257,9 @@ const mounted = async (shown: ReactNode): Promise<Asked> => {
     root = createRoot(host);
     root.render(
       <I18nProvider i18n={i18n}>
-        <RouterProvider router={router} />
+        <InFrame value>
+          <RouterProvider router={router} />
+        </InFrame>
       </I18nProvider>
     );
     await router.load();
@@ -477,10 +500,46 @@ describe("the company's agents, on pages of their own", () => {
     });
 
     it("opens the first chat question from New agent", async () => {
-      await mounted(<Overview makes={false} makesOwn managed={undefined} />);
+      const asked = await mounted(
+        <Overview makes={false} makesOwn managed={undefined} />
+      );
       await press(document.querySelector("a[href='/agents/new']"));
+      expect(asked).toStrictEqual([["own"], ["setting"]]);
+      expect(document.body.textContent).toContain("Agents don't answer yet");
       expect(document.body.textContent).toContain("What should the agent do?");
       expect(document.body.textContent).toContain("Chase unpaid invoices");
+    });
+
+    it("reads the page again after core was out of reach", async () => {
+      let offline = true;
+      await mounted(
+        <Overview makes={false} makesOwn managed={undefined} />,
+        () => {
+          if (offline) {
+            throw new CoreTimeoutError(1000);
+          }
+          return { on: true };
+        }
+      );
+      await press(document.querySelector("a[href='/agents/new']"));
+      expect(
+        document.querySelector("a[href='/agents']")?.textContent
+      ).toContain("Agents");
+      offline = false;
+      await press(buttonStarting("Try again"));
+      expect(document.body.textContent).toContain("What should the agent do?");
+    });
+
+    it("returns a member to Agents when their organization turns off personal agents", async () => {
+      const history = createMemoryHistory({ initialEntries: ["/agents"] });
+      const asked = await mounted(
+        <Overview makes={false} makesOwn managed={undefined} />,
+        () => ({ on: false }),
+        history
+      );
+      await press(document.querySelector("a[href='/agents/new']"));
+      expect(asked).toStrictEqual([["own"], ["setting"]]);
+      expect(history.location.pathname).toBe("/agents");
     });
 
     it("shows an admin how many agents of their own each person has and what they cost, never their names, and turns them off", async () => {

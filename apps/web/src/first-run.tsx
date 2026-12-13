@@ -15,10 +15,6 @@ import * as stylex from "@stylexjs/stylex";
 import { createLink } from "@tanstack/react-router";
 import type { ComponentPropsWithRef, ReactElement, ReactNode } from "react";
 
-import { FirstRunFigure } from "./first-run-figure.tsx";
-import { WorkObjects } from "./work-objects.tsx";
-import type { ObjectKind } from "./work-objects.tsx";
-
 const styles = stylex.create({
   column: {
     display: "grid",
@@ -175,35 +171,23 @@ export const FirstRunExample = ({
   </li>
 );
 
-type FirstRunHero =
-  | { hero: ReactElement; items?: never }
-  | { hero?: never; items: readonly ObjectKind[] };
-
 export const FirstRun = ({
   hero,
   tasks = false,
-  items,
   title,
   description,
   children,
   primary,
-  secondary,
-}: FirstRunHero & {
+}: {
+  hero: ReactElement;
   tasks?: boolean;
   title: string;
   description: string;
   children: ReactNode;
   primary: ReactNode;
-  secondary?: ReactNode;
 }) => (
   <div {...stylex.props(styles.column, tasks && styles.tasks)}>
-    {items === undefined ? (
-      hero
-    ) : (
-      <WorkObjects items={items}>
-        <FirstRunFigure />
-      </WorkObjects>
-    )}
+    {hero}
     <div {...stylex.props(styles.intro)}>
       <Heading level={1} size={tasks ? "xl" : "lg"}>
         {title}
@@ -223,6 +207,5 @@ export const FirstRun = ({
         {primary}
       </Card>
     )}
-    {secondary}
   </div>
 );
