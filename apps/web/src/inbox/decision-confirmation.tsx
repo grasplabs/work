@@ -3,6 +3,7 @@ import type {
   DecisionView,
   DecisionWithheld,
 } from "@grasp-os/shared/decisions";
+import { Button } from "@grasp-os/ui/components/button";
 import {
   Dialog,
   DialogBody,
@@ -18,12 +19,13 @@ import type { KeyValueItem } from "@grasp-os/ui/components/key-value";
 import { font } from "@grasp-os/ui/lib/tokens.stylex";
 import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
-import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
+import { useId, useLayoutEffect, useRef } from "react";
 import type { ReactNode } from "react";
 import { z } from "zod";
 
 import type { Session } from "../core.ts";
 import { formatDateTime } from "../format.ts";
+import { useConfirmGate } from "../use-confirm-gate.ts";
 import { JsonBlock } from "./json-block.tsx";
 
 // The trusted host decision UI's confirmation (spec 10.7.2, GRA-624):
@@ -58,8 +60,9 @@ export interface PendingConfirmation {
 }
 
 /**
- * How long Confirm stays disabled once the dialog opens: a click already
- * on its way, which a page could time its request for, never confirms.
+ * How long Confirm stays disabled once the dialog opens, and after every
+ * press or key while it is: a click already on its way, which a page
+ * could time its request for, never confirms (use-confirm-gate.ts).
  */
 const confirmDelayMs = 1000;
 
@@ -216,7 +219,7 @@ export const DecisionConfirmDialog = ({
 }) => {
   const { t } = useLingui();
   const cancelId = useId();
-  const [ready, setReady] = useState<PendingConfirmation>();
+  const { enabled, press, accepts } = useConfirmGate(pending, confirmDelayMs);
   // Whether the question shown last was confirmed: Cancel and Escape
   // aren't. The kit reads where focus goes (`finalFocus`) as the dialog
   // closes and once more on a 0 ms timer after it, so it holds until the
@@ -226,14 +229,6 @@ export const DecisionConfirmDialog = ({
     if (pending !== undefined) {
       confirmed.current = false;
     }
-  }, [pending]);
-  useEffect(() => {
-    const timer = setTimeout(() => {
-      setReady(pending);
-    }, confirmDelayMs);
-    return () => {
-      clearTimeout(timer);
-    };
   }, [pending]);
   const decision = pending?.decision;
   const approved = pending?.response.approved === true;
@@ -301,22 +296,25 @@ export const DecisionConfirmDialog = ({
         )}
         <DialogFooter>
           <DialogClose id={cancelId}>{t`Cancel`}</DialogClose>
-          {/* Closing is the step this dialog is for: Confirm closes it. */}
-          <DialogClose
-            disabled={ready !== pending}
-            onClick={() => {
-              if (pending !== undefined) {
+          {/* A Button, not a closing part: a click the gate doesn't count
+              leaves the dialog open, as it found it; the page closes it
+              once it has the answer confirmed. */}
+          <Button
+            disabled={!enabled}
+            onClick={(event) => {
+              if (pending !== undefined && accepts(event.detail)) {
                 confirmed.current = true;
                 onConfirm(pending);
               }
             }}
-            variant="default"
+            onKeyDown={press}
+            onPointerDown={press}
           >
             {t({
               message: "Confirm",
               context: "confirm an answer to a decision",
             })}
-          </DialogClose>
+          </Button>
         </DialogFooter>
       </DialogContent>
     </Dialog>

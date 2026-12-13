@@ -535,7 +535,9 @@ describe("a workflow's runs beside its canvas", () => {
   ] as const)(
     "take the answer %s to a wait: the menu counts it, the answer is said, the card goes and focus goes on to the runs",
     async (given, status, words) => {
-      vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+      vi.useFakeTimers({
+        toFake: ["setTimeout", "clearTimeout", "performance"],
+      });
       waiting = [wait];
       await opened(1200, answering(status));
       const counted = toggle().getAttribute("aria-label");
@@ -564,7 +566,9 @@ describe("a workflow's runs beside its canvas", () => {
   ] as const)(
     "take a reader's last answer %s with no runs of theirs yet, and focus goes on to the panel's heading",
     async (_where, width, sheet) => {
-      vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+      vi.useFakeTimers({
+        toFake: ["setTimeout", "clearTimeout", "performance"],
+      });
       waiting = [wait];
       listed = [];
       await opened(width, answering("approved"));
@@ -581,7 +585,7 @@ describe("a workflow's runs beside its canvas", () => {
   );
 
   it("take focus on to the runs as the answered card goes, before the page is read again", async () => {
-    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "performance"] });
     waiting = [wait];
     await opened(1200, answering("approved"));
     const { promise: read, resolve } = Promise.withResolvers<null>();
@@ -606,7 +610,7 @@ describe("a workflow's runs beside its canvas", () => {
   });
 
   it("take the answer off its card at once, and leave focus where the person put it while the page is read again", async () => {
-    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "performance"] });
     waiting = [wait];
     await opened(1200, answering("approved"));
     const { promise: read, resolve } = Promise.withResolvers<null>();
@@ -638,7 +642,7 @@ describe("a workflow's runs beside its canvas", () => {
   });
 
   it("leave focus where the person put it when the page can't be read again after an answer, and say so with Try again", async () => {
-    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "performance"] });
     waiting = [wait];
     await opened(1200, answering("approved"));
     if (opening === undefined) {
@@ -669,7 +673,7 @@ describe("a workflow's runs beside its canvas", () => {
   });
 
   it("take the first of two answers, and focus goes on to the next card's comment box while its answers wait a moment", async () => {
-    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "performance"] });
     const next: DecisionView = {
       ...wait,
       id: "decision-2",
@@ -716,7 +720,7 @@ describe("a workflow's runs beside its canvas", () => {
   });
 
   it("take an answer whose page can't be read again, say the panel may be behind with Try again, and read it again on Try again", async () => {
-    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "performance"] });
     waiting = [wait];
     await opened(1200, answering("approved"));
     const unhandled: unknown[] = [];
