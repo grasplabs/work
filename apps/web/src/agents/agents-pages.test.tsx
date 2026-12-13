@@ -710,7 +710,7 @@ describe("the company's agents, on pages of their own", () => {
         tabs: tabs(),
         actions: links.map((link) => link.textContent),
         notice: document.body.textContent?.includes(
-          "You can set up agents now, but they don't answer in chats or Teams yet."
+          "Agents don't answer in chats or Teams yet."
         ),
       }).toStrictEqual({
         headings: ["Set up your first agent"],

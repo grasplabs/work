@@ -2937,7 +2937,7 @@ msgstr "Agenten"
 
 #: src/agents/agent-empty.tsx
 msgid "Agents don't answer in chats or Teams yet."
-msgstr "Agenten antworten noch nicht in Chats oder Teams."
+msgstr "Sie antworten noch nicht in Chats oder Teams."
 
 #: src/agents/agents-off.tsx
 msgid "Agents don't answer yet"
@@ -4018,10 +4018,6 @@ msgstr "Bitte Grasp zuerst im Chat, ein Ereignis einzurichten."
 msgid "Ask Grasp in the chat to set up who decides first."
 msgstr "Bitte Grasp zuerst im Chat, festzulegen, wer entscheidet."
 
-#: src/home/first-account.tsx
-msgid "Ask Grasp to draft a reply."
-msgstr "Bitte Grasp um einen Antwortentwurf."
-
 #: src/connections/connector-hero.tsx
 msgid "Ask Grasp with {app}"
 msgstr "Grasp mit {app} fragen"
@@ -4586,10 +4582,14 @@ msgstr "Erstelle eine App für die Einarbeitung neuer Mitarbeiter mit Startdatum
 msgid "Build it"
 msgstr "Bauen"
 
-#: src/apps/apps-overview.tsx
 #: src/chat/home-starters.ts
 msgid "Build your first App"
 msgstr "Deine erste App bauen"
+
+#: src/apps/apps-overview.tsx
+msgctxt "first App page heading"
+msgid "Build your first App"
+msgstr "Deine erste App"
 
 #: src/labels.ts
 msgid "Builder"
@@ -5405,6 +5405,10 @@ msgstr "Wählen Sie einen Anbieter."
 msgid "Choose a source."
 msgstr "Wählen Sie eine Quelle."
 
+#: src/agents/agent-empty.tsx
+msgid "Choose a task or start from scratch."
+msgstr "Wähle eine Aufgabe oder starte selbst."
+
 #: src/settings/directory-placement.tsx
 msgid "Choose a team"
 msgstr "Team auswählen"
@@ -5930,8 +5934,8 @@ msgid "Connect your mail"
 msgstr "Deine E-Mail verbinden"
 
 #: src/home/first-account.tsx
-msgid "Connect your work account so Grasp can help with your mail, calendar and files when you ask."
-msgstr "Verbinde dein Arbeitskonto, damit Grasp dir auf Anfrage mit deinen E-Mails, deinem Kalender und deinen Dateien helfen kann."
+msgid "Connect your work account to get started."
+msgstr "Verbinde zuerst dein Arbeitskonto."
 
 #: src/onboarding/company-step.tsx
 msgid "Connect your work account, or upload a staff list."
@@ -7078,7 +7082,6 @@ msgstr "Beschreiben Sie die App"
 msgid "Describe the App you need"
 msgstr "Beschreibe die App, die du brauchst"
 
-#: src/apps/apps-overview.tsx
 #: src/apps/new-app-workspace.tsx
 msgid "Describe your App in chat to get a plan you can review."
 msgstr "Beschreibe deine App im Chat. Du erhältst einen Plan zur Prüfung."
@@ -9029,10 +9032,6 @@ msgctxt "kind of app"
 msgid "Finance and accounting"
 msgstr "Finanzen und Buchhaltung"
 
-#: src/home/first-account.tsx
-msgid "Find a document and get a summary."
-msgstr "Finde ein Dokument und lass es zusammenfassen."
-
 #: src/connections/connector-prompts.ts
 msgid "Find a free hour for a meeting with my team this week, avoiding my focus time"
 msgstr "Finde diese Woche eine freie Stunde für ein Meeting mit meinem Team, ohne meine Fokuszeit zu belegen"
@@ -9479,6 +9478,10 @@ msgstr "Funktionen"
 msgid "Gathers what to know before each meeting."
 msgstr "Sammelt, was vor jedem Meeting wichtig ist."
 
+#: src/agents/agent-empty.tsx
+msgid "Gathers what you need to know."
+msgstr "Sammelt Infos für dein Treffen."
+
 #: src/activity/audit-words.ts
 msgid "Gave consent for a connection"
 msgstr "Einer Verbindung zugestimmt"
@@ -9509,13 +9512,17 @@ msgctxt "an app's settings section"
 msgid "General"
 msgstr "Allgemein"
 
+#: src/home/first-account.tsx
+msgid "Get a draft reply."
+msgstr "Lass eine Antwort entwerfen."
+
 #: src/settings/add-connection/words.ts
 msgid "Get a key from {name}"
 msgstr "Einen Schlüssel bei {name} holen"
 
 #: src/home/first-account.tsx
-msgid "Get ready for your next meeting."
-msgstr "Bereite dich auf deinen nächsten Termin vor."
+msgid "Get a summary of a document."
+msgstr "Lass ein Dokument zusammenfassen."
 
 #: src/routes/setup.tsx
 msgid "Getting started"
@@ -9540,10 +9547,6 @@ msgstr "Zurückgeben"
 #: src/workflows/step-inspector.tsx
 msgid "Give each field a name."
 msgstr "Gib jedem Feld einen Namen."
-
-#: src/apps/app-ideas.ts
-msgid "Give each new hire a checklist for their first week."
-msgstr "Gib neuen Mitarbeitenden eine Checkliste für die erste Woche."
 
 #: src/connections/add-connector.tsx
 msgid "Give it a name of at most 80 characters."
@@ -15980,9 +15983,9 @@ msgstr "Smartphone"
 msgid "Pick a table"
 msgstr "Tabelle auswählen"
 
-#: src/agents/agent-empty.tsx
-msgid "Pick a task to get a draft you can edit, or start from scratch."
-msgstr "Wähle eine Aufgabe und passe den Entwurf an oder fang ganz von vorn an."
+#: src/apps/apps-overview.tsx
+msgid "Pick an idea or describe your own."
+msgstr "Wähle eine Idee oder nenne deine."
 
 #: src/agents/setup/schedule-step.tsx
 msgid "Pick at least one day."
@@ -16118,6 +16121,10 @@ msgstr "Orte"
 msgid "Plan"
 msgstr "Tarif"
 
+#: src/apps/app-ideas.ts
+msgid "Plan each hire’s first week."
+msgstr "Plane die erste Arbeitswoche."
+
 #: src/agents/agent-templates.ts
 msgid "Plan the day"
 msgstr "Den Tag planen"
@@ -16188,6 +16195,10 @@ msgstr "Prag"
 msgctxt "what the Brain remembers about something"
 msgid "Preference"
 msgstr "Vorliebe"
+
+#: src/home/first-account.tsx
+msgid "Prepare for your next meeting."
+msgstr "Bereite dein nächstes Treffen vor."
 
 #: src/agents/agent-templates.ts
 msgid "Prepare meetings"
@@ -16436,10 +16447,6 @@ msgstr "{name} zurück an Position {position} von {total} gelegt."
 #: src/frame/ui-words.tsx
 msgid "Put {name} down at position {position} of {total}."
 msgstr "{name} an Position {position} von {total} abgelegt."
-
-#: src/home/first-account.tsx
-msgid "Put a task on Home aside until later."
-msgstr "Verschiebe eine Aufgabe auf der Startseite auf später."
 
 #: src/settings/instruction-file.tsx
 msgid "Put my changes aside"
@@ -18542,12 +18549,12 @@ msgid "See what your team sees"
 msgstr "Sehen, was Ihr Team sieht"
 
 #: src/apps/app-ideas.ts
-msgid "See which clients need a follow-up."
-msgstr "Sieh, bei welchen Kunden du nachhaken solltest."
+msgid "See who needs a follow-up."
+msgstr "Sieh, bei wem du nachhaken solltest."
 
 #: src/apps/app-ideas.ts
-msgid "See who needs to approve each invoice."
-msgstr "Sieh, wer die jeweilige Rechnung freigeben muss."
+msgid "See who needs to sign off."
+msgstr "Sieh, wer noch zustimmen muss."
 
 #: src/agents/agent-empty.tsx
 msgid "See your organization's agents"
@@ -18783,7 +18790,7 @@ msgstr "Einen Zeitplan für einen Agenten eingerichtet"
 
 #: src/agents/agent-empty.tsx
 msgid "Set up your first agent"
-msgstr "Richte deinen ersten Agenten ein"
+msgstr "Dein erster Agent"
 
 #: src/workflows/resource-params.tsx
 msgid "Set. Type a new value to replace it."
@@ -19405,6 +19412,10 @@ msgctxt "the chat box's edge"
 msgid "Smooth"
 msgstr "Weich"
 
+#: src/home/first-account.tsx
+msgid "Snooze a task until later."
+msgstr "Verschiebe eine Aufgabe auf später."
+
 #: src/error-words.ts
 msgid "Snooze time must be between one minute and thirty days from now."
 msgstr "Die Zeit zum Zurückstellen muss zwischen einer Minute und dreißig Tagen ab jetzt liegen."
@@ -19639,6 +19650,10 @@ msgstr "Sortiere meine ungelesenen Gmail-Nachrichten danach, was mich braucht, u
 #: src/agents/agent-templates.ts
 msgid "Sort the inbox"
 msgstr "Posteingang sortieren"
+
+#: src/agents/agent-empty.tsx
+msgid "Sorts mail and drafts replies."
+msgstr "Sortiert Mails und entwirft Antworten."
 
 #: src/agents/agent-templates.ts
 msgid "Sorts new mail and drafts replies to what is urgent."
@@ -20291,6 +20306,10 @@ msgstr "Zusammenfassung"
 #: src/agents/agent-templates.ts
 msgid "Summary writer"
 msgstr "Zusammenfasser"
+
+#: src/agents/agent-empty.tsx
+msgid "Sums up the week for your team."
+msgstr "Fasst die Woche fürs Team zusammen."
 
 #: src/agents/agent-templates.ts
 msgid "Sums up the week's work for the team."
@@ -26302,10 +26321,6 @@ msgstr "Sie können diese Erinnerung nicht mehr lesen."
 #: src/brain/learned-section.tsx
 msgid "You can no longer read what the Brain learned from this version."
 msgstr "Sie können nicht mehr lesen, was das Brain aus dieser Version gelernt hat."
-
-#: src/agents/agent-empty.tsx
-msgid "You can set up agents now, but they don't answer in chats or Teams yet."
-msgstr "Du kannst Agenten schon einrichten, aber sie antworten noch nicht in Chats oder Teams."
 
 #: src/error-words.ts
 msgid "You can share a skill only with a team you're in."

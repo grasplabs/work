@@ -257,8 +257,11 @@ const FirstApp = () => {
     <CalmPage>
       <FirstRun
         tasks
-        title={t`Build your first App`}
-        description={t`Describe your App in chat to get a plan you can review.`}
+        title={t({
+          message: "Build your first App",
+          context: "first App page heading",
+        })}
+        description={t`Pick an idea or describe your own.`}
         hero={<FirstAppScene />}
         primary={
           <Button asChild size="lg" shape="pill">

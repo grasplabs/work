@@ -84,9 +84,15 @@ const styles = stylex.create({
     width: space[7],
     height: space[7],
   },
+  words: { minWidth: 0 },
+  line: {
+    display: "block",
+    whiteSpace: "nowrap",
+    overflow: "hidden",
+    textOverflow: "ellipsis",
+  },
   label: { fontWeight: font.weightMedium },
   detail: {
-    display: "block",
     color: {
       default: colors.mutedForeground,
       [stylex.when.ancestor(":hover")]: colors.bodyForeground,
@@ -101,6 +107,7 @@ const styles = stylex.create({
   },
   list: {
     display: "grid",
+    gridTemplateColumns: "minmax(0, 1fr)",
     gap: { default: space[4], [media.maxSm]: space[2] },
     listStyleType: "none",
     padding: 0,
@@ -143,9 +150,9 @@ const TaskLink = ({
     <span aria-hidden="true" {...stylex.props(styles.tile, styles.taskTile)}>
       <span {...stylex.props(styles.mark)}>{mark}</span>
     </span>
-    <span>
-      <span {...stylex.props(styles.label)}>{label}</span>
-      <span {...stylex.props(styles.detail)}>{detail}</span>
+    <span {...stylex.props(styles.words)}>
+      <span {...stylex.props(styles.line, styles.label)}>{label}</span>
+      <span {...stylex.props(styles.line, styles.detail)}>{detail}</span>
     </span>
   </a>
 );
@@ -165,11 +172,11 @@ export const FirstRunExample = ({
     <span aria-hidden="true" {...stylex.props(styles.tile)}>
       <Icon icon={icon} />
     </span>
-    <div>
-      <Text color="default" size="sm" weight="medium">
+    <div {...stylex.props(styles.words)}>
+      <Text color="default" size="sm" weight="medium" truncate>
         {title}
       </Text>
-      <Text color="muted" size="sm">
+      <Text color="muted" size="sm" truncate>
         {description}
       </Text>
     </div>

@@ -4018,10 +4018,6 @@ msgstr "Vraag Grasp eerst in de chat om een gebeurtenis in te stellen."
 msgid "Ask Grasp in the chat to set up who decides first."
 msgstr "Vraag Grasp eerst in de chat om in te stellen wie beslist."
 
-#: src/home/first-account.tsx
-msgid "Ask Grasp to draft a reply."
-msgstr "Vraag Grasp om een conceptantwoord."
-
 #: src/connections/connector-hero.tsx
 msgid "Ask Grasp with {app}"
 msgstr "Vraag het Grasp met {app}"
@@ -4586,8 +4582,12 @@ msgstr "Maak een App om nieuwe collega’s in te werken, met per persoon de star
 msgid "Build it"
 msgstr "Bouwen"
 
-#: src/apps/apps-overview.tsx
 #: src/chat/home-starters.ts
+msgid "Build your first App"
+msgstr "Bouw je eerste app"
+
+#: src/apps/apps-overview.tsx
+msgctxt "first App page heading"
 msgid "Build your first App"
 msgstr "Bouw je eerste app"
 
@@ -5405,6 +5405,10 @@ msgstr "Kies een provider."
 msgid "Choose a source."
 msgstr "Kies een bron."
 
+#: src/agents/agent-empty.tsx
+msgid "Choose a task or start from scratch."
+msgstr "Kies een taak of begin helemaal zelf."
+
 #: src/settings/directory-placement.tsx
 msgid "Choose a team"
 msgstr "Kies een team"
@@ -5930,8 +5934,8 @@ msgid "Connect your mail"
 msgstr "Koppel je mail"
 
 #: src/home/first-account.tsx
-msgid "Connect your work account so Grasp can help with your mail, calendar and files when you ask."
-msgstr "Koppel je werkaccount zodat Grasp je op verzoek kan helpen met je e-mail, agenda en bestanden."
+msgid "Connect your work account to get started."
+msgstr "Koppel je werkaccount om te beginnen."
 
 #: src/onboarding/company-step.tsx
 msgid "Connect your work account, or upload a staff list."
@@ -7078,7 +7082,6 @@ msgstr "Beschrijf de App"
 msgid "Describe the App you need"
 msgstr "Beschrijf de App die je nodig hebt"
 
-#: src/apps/apps-overview.tsx
 #: src/apps/new-app-workspace.tsx
 msgid "Describe your App in chat to get a plan you can review."
 msgstr "Beschrijf je App in de chat. Je krijgt een plan dat je kunt beoordelen."
@@ -9029,10 +9032,6 @@ msgctxt "kind of app"
 msgid "Finance and accounting"
 msgstr "Financiën en boekhouding"
 
-#: src/home/first-account.tsx
-msgid "Find a document and get a summary."
-msgstr "Zoek een document en laat het samenvatten."
-
 #: src/connections/connector-prompts.ts
 msgid "Find a free hour for a meeting with my team this week, avoiding my focus time"
 msgstr "Zoek deze week een vrij uur voor een meeting met mijn team, buiten mijn focustijd"
@@ -9479,6 +9478,10 @@ msgstr "Functies"
 msgid "Gathers what to know before each meeting."
 msgstr "Verzamelt wat je voor elke vergadering moet weten."
 
+#: src/agents/agent-empty.tsx
+msgid "Gathers what you need to know."
+msgstr "Verzamelt wat je vooraf moet weten."
+
 #: src/activity/audit-words.ts
 msgid "Gave consent for a connection"
 msgstr "Toestemming gegeven voor een verbinding"
@@ -9509,13 +9512,17 @@ msgctxt "an app's settings section"
 msgid "General"
 msgstr "Algemeen"
 
+#: src/home/first-account.tsx
+msgid "Get a draft reply."
+msgstr "Laat een antwoord opstellen."
+
 #: src/settings/add-connection/words.ts
 msgid "Get a key from {name}"
 msgstr "Haal een sleutel bij {name}"
 
 #: src/home/first-account.tsx
-msgid "Get ready for your next meeting."
-msgstr "Bereid je voor op je volgende afspraak."
+msgid "Get a summary of a document."
+msgstr "Laat een document samenvatten."
 
 #: src/routes/setup.tsx
 msgid "Getting started"
@@ -9540,10 +9547,6 @@ msgstr "Teruggeven"
 #: src/workflows/step-inspector.tsx
 msgid "Give each field a name."
 msgstr "Geef elk veld een naam."
-
-#: src/apps/app-ideas.ts
-msgid "Give each new hire a checklist for their first week."
-msgstr "Geef elke nieuwe collega een checklist voor de eerste week."
 
 #: src/connections/add-connector.tsx
 msgid "Give it a name of at most 80 characters."
@@ -15980,9 +15983,9 @@ msgstr "Telefoon"
 msgid "Pick a table"
 msgstr "Kies een tabel"
 
-#: src/agents/agent-empty.tsx
-msgid "Pick a task to get a draft you can edit, or start from scratch."
-msgstr "Kies een taak en pas het voorstel aan, of begin helemaal zelf."
+#: src/apps/apps-overview.tsx
+msgid "Pick an idea or describe your own."
+msgstr "Kies een idee of beschrijf er zelf een."
 
 #: src/agents/setup/schedule-step.tsx
 msgid "Pick at least one day."
@@ -16118,6 +16121,10 @@ msgstr "Plekken"
 msgid "Plan"
 msgstr "Abonnement"
 
+#: src/apps/app-ideas.ts
+msgid "Plan each hire’s first week."
+msgstr "Plan de eerste werkweek."
+
 #: src/agents/agent-templates.ts
 msgid "Plan the day"
 msgstr "De dag plannen"
@@ -16188,6 +16195,10 @@ msgstr "Praag"
 msgctxt "what the Brain remembers about something"
 msgid "Preference"
 msgstr "Voorkeur"
+
+#: src/home/first-account.tsx
+msgid "Prepare for your next meeting."
+msgstr "Bereid je volgende overleg voor."
 
 #: src/agents/agent-templates.ts
 msgid "Prepare meetings"
@@ -16436,10 +16447,6 @@ msgstr "{name} teruggezet op positie {position} van {total}."
 #: src/frame/ui-words.tsx
 msgid "Put {name} down at position {position} of {total}."
 msgstr "{name} neergezet op positie {position} van {total}."
-
-#: src/home/first-account.tsx
-msgid "Put a task on Home aside until later."
-msgstr "Stel een taak op Home uit tot later."
 
 #: src/settings/instruction-file.tsx
 msgid "Put my changes aside"
@@ -18542,12 +18549,12 @@ msgid "See what your team sees"
 msgstr "Zien wat je team ziet"
 
 #: src/apps/app-ideas.ts
-msgid "See which clients need a follow-up."
-msgstr "Bekijk welke klanten je nog moet benaderen."
+msgid "See who needs a follow-up."
+msgstr "Zie wie je nog moet benaderen."
 
 #: src/apps/app-ideas.ts
-msgid "See who needs to approve each invoice."
-msgstr "Bekijk wie elke factuur moet goedkeuren."
+msgid "See who needs to sign off."
+msgstr "Bekijk wie nog moet goedkeuren."
 
 #: src/agents/agent-empty.tsx
 msgid "See your organization's agents"
@@ -19405,6 +19412,10 @@ msgctxt "the chat box's edge"
 msgid "Smooth"
 msgstr "Zacht"
 
+#: src/home/first-account.tsx
+msgid "Snooze a task until later."
+msgstr "Stel een taak uit tot later."
+
 #: src/error-words.ts
 msgid "Snooze time must be between one minute and thirty days from now."
 msgstr "De tijd om uit te stellen moet tussen één minuut en dertig dagen vanaf nu liggen."
@@ -19639,6 +19650,10 @@ msgstr "Sorteer mijn ongelezen Gmail op wat mij nodig heeft, en schrijf korte an
 #: src/agents/agent-templates.ts
 msgid "Sort the inbox"
 msgstr "De inbox sorteren"
+
+#: src/agents/agent-empty.tsx
+msgid "Sorts mail and drafts replies."
+msgstr "Sorteert mail en stelt reacties op."
 
 #: src/agents/agent-templates.ts
 msgid "Sorts new mail and drafts replies to what is urgent."
@@ -20291,6 +20306,10 @@ msgstr "Samenvatting"
 #: src/agents/agent-templates.ts
 msgid "Summary writer"
 msgstr "Samenvatter"
+
+#: src/agents/agent-empty.tsx
+msgid "Sums up the week for your team."
+msgstr "Vat de week samen voor je team."
 
 #: src/agents/agent-templates.ts
 msgid "Sums up the week's work for the team."
@@ -26302,10 +26321,6 @@ msgstr "Je kunt deze herinnering niet meer lezen."
 #: src/brain/learned-section.tsx
 msgid "You can no longer read what the Brain learned from this version."
 msgstr "Je kunt niet meer lezen wat het Brain uit deze versie leerde."
-
-#: src/agents/agent-empty.tsx
-msgid "You can set up agents now, but they don't answer in chats or Teams yet."
-msgstr "Je kunt agents al instellen, maar ze antwoorden nog niet in chats of Teams."
 
 #: src/error-words.ts
 msgid "You can share a skill only with a team you're in."

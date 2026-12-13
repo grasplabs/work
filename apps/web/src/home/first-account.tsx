@@ -37,7 +37,7 @@ export const FirstAccount = ({
     <>
       <FirstRun
         title={t`Bring your day together`}
-        description={t`Connect your work account so Grasp can help with your mail, calendar and files when you ask.`}
+        description={t`Connect your work account to get started.`}
         items={["bell", "mail", "calendar", "report", "person"]}
         primary={
           suites.length === 1 && only !== undefined ? (
@@ -80,22 +80,22 @@ export const FirstAccount = ({
           {
             icon: MailIcon,
             title: t`Mail`,
-            description: t`Ask Grasp to draft a reply.`,
+            description: t`Get a draft reply.`,
           },
           {
             icon: CalendarIcon,
             title: t`Calendar`,
-            description: t`Get ready for your next meeting.`,
+            description: t`Prepare for your next meeting.`,
           },
           {
             icon: FolderIcon,
             title: t`Files`,
-            description: t`Find a document and get a summary.`,
+            description: t`Get a summary of a document.`,
           },
           {
             icon: BellIcon,
             title: t`Reminders`,
-            description: t`Put a task on Home aside until later.`,
+            description: t`Snooze a task until later.`,
           },
         ].map((example) => (
           <FirstRunExample key={example.title} {...example} />
