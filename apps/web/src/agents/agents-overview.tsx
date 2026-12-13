@@ -11,24 +11,15 @@ import type { StephenReach } from "@grasp-os/shared/stephen-reach";
 import { AppShellPage } from "@grasp-os/ui/blocks/app-shell-01/app-shell-01";
 import { Badge } from "@grasp-os/ui/components/badge";
 import { Button } from "@grasp-os/ui/components/button";
-import {
-  Empty,
-  EmptyContent,
-  EmptyDescription,
-  EmptyHeader,
-  EmptyMedia,
-  EmptyTitle,
-} from "@grasp-os/ui/components/empty";
 import { PageHeader } from "@grasp-os/ui/components/page-header";
 import { SectionHeader } from "@grasp-os/ui/components/section-header";
 import { Tabs, TabsContent } from "@grasp-os/ui/components/tabs";
-import { Icon, PlusIcon, UserSparklesIcon } from "@grasp-os/ui/lib/icons";
+import { Text } from "@grasp-os/ui/components/text";
+import { ArrowRightIcon, Icon } from "@grasp-os/ui/lib/icons";
 import { space } from "@grasp-os/ui/lib/tokens.stylex";
 import { plural } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
-import { Link } from "@tanstack/react-router";
-import type { ReactNode } from "react";
 
 import { modelName } from "../chat/composer.tsx";
 import { formatDollars } from "../format.ts";
@@ -37,6 +28,8 @@ import { AgentCard, agentCardStyles } from "./agent-card.tsx";
 import type { AgentCardFact } from "./agent-card.tsx";
 import { nextWakeAt, useAudienceLine, wakesOn } from "./agent-facts.tsx";
 import { OfferedAgents } from "./agent-share.tsx";
+import { AgentStart, MakeCard } from "./agent-start.tsx";
+import type { AgentStartScope } from "./agent-start.tsx";
 import { AgentsOff } from "./agents-off.tsx";
 import { lookOf } from "./figure/look.ts";
 import { AgentTabList, agentsTabOf } from "./tabs.tsx";
@@ -70,8 +63,13 @@ export interface ManagedAgents {
 
 const styles = stylex.create({
   // The person's own and the company's, a group each.
-  groups: { display: "grid", gap: space["7"] },
+  groups: {
+    display: "grid",
+    gridTemplateColumns: "minmax(0, 1fr)",
+    gap: space["7"],
+  },
   group: { display: "grid", gap: space["4"] },
+  readOnly: { display: "grid", justifyItems: "start", gap: space[2] },
   // The room between the tabs and the cards: with the tab panel's own 16px, the page gap (24px).
   tabsRoom: { marginBlockEnd: space["2"] },
 });
@@ -242,82 +240,59 @@ const AgentPortrait = ({ shown, facts }: { shown: Shown; facts: Facts }) => {
   );
 };
 
-/** A group of agents' cards. */
-const AgentGrid = ({
-  agents,
-  facts,
-  label,
+/** Show a way to the company's agents only when this person has a populated tab. */
+const NoPersonalAgents = ({
+  onOrganization,
 }: {
-  agents: readonly Shown[];
-  facts: (shown: Shown) => Facts;
-  label: string;
-}) => (
-  <ul aria-label={label} {...stylex.props(agentCardStyles.grid)}>
-    {agents.map((agent) => (
-      <li key={agent.id}>
-        <AgentPortrait facts={facts(agent)} shown={agent} />
-      </li>
-    ))}
-  </ul>
-);
-
-/**
- * An admin's agents under their two tabs, the chosen one's shown: their own (`mine`) under My
- * agents, and every agent of the company with what an admin keeps of it (`company`) under
- * Organization.
- */
-const AgentTabs = ({
-  mine,
-  agents,
-  facts,
-  company,
-  tab,
-  onTab,
-}: {
-  mine: readonly Shown[];
-  agents: readonly Shown[];
-  facts: (shown: Shown) => Facts;
-  company: ReactNode;
-  tab: AgentsTab | undefined;
-  onTab: (tab: AgentsTab) => void;
+  onOrganization?: (() => void) | undefined;
 }) => {
   const { t } = useLingui();
   return (
-    <Tabs
-      onValueChange={(value) => {
-        const chosen = agentsTabOf(value);
-        if (chosen !== undefined) {
-          onTab(chosen);
-        }
-      }}
-      // With no tab in the address, My agents while there are any, else the company's.
-      value={tab ?? (mine.length > 0 ? "mine" : "organization")}
+    <div {...stylex.props(styles.readOnly)}>
+      <Text color="default" size="sm" weight="medium">
+        {t`You don't have any personal agents.`}
+      </Text>
+      <Text color="muted" size="sm">
+        {t`Your organization doesn't allow you to create personal agents.`}
+      </Text>
+      {onOrganization === undefined ? null : (
+        <Button onClick={onOrganization} variant="link">
+          {t`View organization agents`}
+          <Icon icon={ArrowRightIcon} />
+        </Button>
+      )}
+    </div>
+  );
+};
+
+/** The same first cell and columns before and after the first agent is made. */
+const AgentGrid = ({
+  agents,
+  facts,
+  scope,
+  makes,
+}: {
+  agents: readonly Shown[];
+  facts: (shown: Shown) => Facts;
+  scope: AgentStartScope;
+  makes: boolean;
+}) => {
+  const { t } = useLingui();
+  if (agents.length === 0) {
+    return makes ? <AgentStart scope={scope} /> : null;
+  }
+  return (
+    <ul
+      aria-label={scope === "own" ? t`Your agents` : t`Agents`}
+      {...stylex.props(agentCardStyles.grid)}
     >
-      <div {...stylex.props(styles.tabsRoom)}>
-        <AgentTabList />
-      </div>
-      <TabsContent value="mine">
-        {mine.length === 0 ? (
-          <Empty>
-            <EmptyHeader>
-              <EmptyMedia illustration="nothing" />
-              <EmptyDescription>
-                {t`Agents only you can use stand here.`}
-              </EmptyDescription>
-            </EmptyHeader>
-          </Empty>
-        ) : (
-          <AgentGrid agents={mine} facts={facts} label={t`Your agents`} />
-        )}
-      </TabsContent>
-      <TabsContent value="organization">
-        {/* Never empty: the company's first agent is always the organization's. */}
-        <div {...stylex.props(styles.groups)}>
-          <AgentGrid agents={agents} facts={facts} label={t`Agents`} />
-          {company}
-        </div>
-      </TabsContent>
-    </Tabs>
+      {makes ? <MakeCard scope={scope} /> : null}
+      {agents.map((agent) => (
+        <li key={agent.id}>
+          <AgentPortrait facts={facts(agent)} shown={agent} />
+        </li>
+      ))}
+    </ul>
   );
 };
 
@@ -357,68 +332,70 @@ export const AgentsOverview = ({
     shown.managed === undefined
       ? { audience: t`Just for me`, details: [], failed: false }
       : factsOf(shown.managed);
-  const newAgent =
-    makes || makesOwn ? (
-      <Button asChild size="sm">
-        <Link to="/agents/new">
-          <Icon icon={PlusIcon} />
-          {t`New agent`}
-        </Link>
-      </Button>
-    ) : undefined;
-  let emptyLine: string | undefined;
-  if (managed !== undefined) {
-    emptyLine = t`Make one for a job, such as chasing unpaid invoices.`;
-  } else if (makesOwn) {
-    emptyLine = t`Make an agent of your own. Only you see it.`;
-  }
-  const none = agents.length === 0 && mine.length === 0;
-  const company =
-    offered === undefined ? null : (
-      <OfferedAgents offered={offered.agents} people={offered.people} />
+  const showOrganization = () => {
+    onTab("organization");
+  };
+  const personal =
+    mine.length === 0 && !makesOwn ? (
+      <NoPersonalAgents
+        onOrganization={agents.length === 0 ? undefined : showOrganization}
+      />
+    ) : (
+      <AgentGrid agents={mine} facts={facts} makes={makesOwn} scope="own" />
     );
   return (
     <AppShellPage>
       <div {...stylex.props(pageText.text)}>
-        <AgentsOff />
-        <PageHeader actions={newAgent} title={t`Agents`} />
-        {none ? (
-          <Empty size="lg">
-            <EmptyHeader>
-              <EmptyMedia icon={UserSparklesIcon} />
-              <EmptyTitle>{t`No agents yet`}</EmptyTitle>
-              {/* Only who can make one is told what to do. */}
-              {emptyLine === undefined ? null : (
-                <EmptyDescription>{emptyLine}</EmptyDescription>
-              )}
-            </EmptyHeader>
-            {newAgent === undefined ? null : (
-              <EmptyContent>{newAgent}</EmptyContent>
-            )}
-          </Empty>
-        ) : null}
-        {!none && managed !== undefined ? (
-          <AgentTabs
-            agents={agents}
-            company={company}
-            facts={facts}
-            mine={mine}
-            onTab={onTab}
-            tab={tab}
-          />
-        ) : null}
-        {!none && managed === undefined ? (
+        <AgentsOff readOnly={!makes && !makesOwn} />
+        <PageHeader title={t`Agents`} />
+        {managed === undefined && mine.length === 0 ? personal : null}
+        {managed === undefined && mine.length > 0 ? (
           <section {...stylex.props(styles.group)}>
             <SectionHeader
               description={t`Only you see and ask these.`}
               size="sm"
               title={t`Yours`}
             />
-            <AgentGrid agents={mine} facts={facts} label={t`Your agents`} />
+            {personal}
           </section>
         ) : null}
-        {/* Without tabs, what an admin keeps of the company stands under the cards. */}
-        {none || managed === undefined ? company : null}
+        {managed === undefined ? null : (
+          <Tabs
+            onValueChange={(value) => {
+              const chosen = agentsTabOf(value);
+              if (chosen !== undefined) {
+                onTab(chosen);
+              }
+            }}
+            value={
+              tab ??
+              (mine.length > 0 || (agents.length === 0 && makesOwn)
+                ? "mine"
+                : "organization")
+            }
+          >
+            <div {...stylex.props(styles.tabsRoom)}>
+              <AgentTabList organizationCount={agents.length} />
+            </div>
+            <TabsContent value="mine">{personal}</TabsContent>
+            <TabsContent value="organization">
+              <div {...stylex.props(styles.groups)}>
+                <AgentGrid
+                  agents={agents}
+                  facts={facts}
+                  makes={makes}
+                  scope="company"
+                />
+                {offered === undefined ? null : (
+                  <OfferedAgents
+                    offered={offered.agents}
+                    people={offered.people}
+                  />
+                )}
+              </div>
+            </TabsContent>
+          </Tabs>
+        )}
       </div>
     </AppShellPage>
   );

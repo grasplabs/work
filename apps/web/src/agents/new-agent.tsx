@@ -162,6 +162,13 @@ interface QuestionAnswer {
   words: string;
 }
 
+/** A starting point answers the first question just as choosing it in setup would. */
+const templateAnswer = (key: string): QuestionAnswer => ({
+  values: [key],
+  other: false,
+  words: "",
+});
+
 const styles = stylex.create({
   // A page's room, as #2503's frame gives it (28px above, 32px below, 24px
   // at its sides): no room for the chat's box, which this page hasn't.
@@ -446,6 +453,7 @@ export const NewAgent = ({
   taken,
   company,
   own,
+  initialTemplate,
 }: {
   /** The person making it: a schedule chosen here works for them. */
   personId: string;
@@ -455,6 +463,8 @@ export const NewAgent = ({
   company: boolean;
   /** Whether the company lets people have agents of their own. */
   own: boolean;
+  /** A template picked on the Agents page opens setup on the name question. */
+  initialTemplate?: string | undefined;
 }) => {
   const { t, i18n } = useLingui();
   const words = useWording();
@@ -467,7 +477,10 @@ export const NewAgent = ({
   });
   const [at, setAt] = useState(0);
   const [answers, setAnswers] = useState<Partial<Record<Step, QuestionAnswer>>>(
-    {}
+    () =>
+      initialTemplate === undefined
+        ? {}
+        : { job: templateAnswer(initialTemplate) }
   );
   const [reviewing, setReviewing] = useState(false);
   // The agent once made, while its other saves are still to go through.
@@ -553,6 +566,15 @@ export const NewAgent = ({
     };
     return byStep[of]();
   };
+
+  // What it should do, answered on the Agents page, is taken once, as Next
+  // on its question would take it.
+  const [jobTaken, setJobTaken] = useState(false);
+  if (answers.job !== undefined && !jobTaken && initialTemplate !== undefined) {
+    setJobTaken(true);
+    setDraft(take(answers.job, "job"));
+    setAt(1);
+  }
 
   // Each question as the Questionnaire asks it.
   const questionOf = (of: Step): Asked => {

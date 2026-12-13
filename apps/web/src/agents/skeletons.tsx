@@ -54,17 +54,14 @@ const styles = stylex.create({
 /** The Agents overview waiting: the header, its toolbar, then still portrait cards. */
 export const AgentsSkeleton = ({
   cards = 8,
-  actions,
   toolbar,
 }: {
   cards?: number;
-  /** The page's actions, as the loaded page has them. */
-  actions?: ReactNode;
   /** The tab row, in its place over the cards. */
   toolbar?: ReactNode;
 }) => (
   <div {...stylex.props(agentCardStyles.page)}>
-    <PageHeader actions={actions} loading title="" />
+    <PageHeader loading title="" />
     {toolbar}
     <ul aria-hidden="true" {...stylex.props(agentCardStyles.grid)}>
       {Array.from({ length: cards }, (_, index) => (

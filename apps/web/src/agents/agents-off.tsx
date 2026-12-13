@@ -14,13 +14,15 @@ import { useLingui } from "@lingui/react/macro";
 // `AssistantSettingsNote`.
 
 /** The note across the top of the agents pages that agents don't answer yet. */
-export const AgentsOff = () => {
+export const AgentsOff = ({ readOnly = false }: { readOnly?: boolean }) => {
   const { t } = useLingui();
   return (
     <Alert appearance="banner" variant="info">
       <AlertTitle>{t`Agents don't answer yet`}</AlertTitle>
       <AlertDescription>
-        {t`They don't answer in chats or Teams for now. You can still set them up and change them here.`}
+        {readOnly
+          ? t`They don't answer in chats or Teams for now.`
+          : t`They don't answer in chats or Teams for now. You can still set them up and change them here.`}
       </AlertDescription>
     </Alert>
   );

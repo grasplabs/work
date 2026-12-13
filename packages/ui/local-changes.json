@@ -6,7 +6,7 @@
   },
   {
     "path": "src/blocks/app-shell-01/app-shell-01.tsx",
-    "reason": "The bar's sidebar toggle, shown while the sidebar is folded, comes and goes on the fold's own time (width, opacity and visibility on sidebar-fold), crossfading with the sidebar's toggle as its ground fades, so neither pops; it stays where it was, and is inert while the sidebar is open so focus returns to the toggle that is shown.",
+    "reason": "The bar's sidebar toggle, shown while the sidebar is folded, comes and goes on the fold's own time (width, opacity and visibility on sidebar-fold), crossfading with the sidebar's toggle as its ground fades, so neither pops; it stays where it was, and is inert while the sidebar is open so focus returns to the toggle that is shown. The panel toggle button in the bar uses icon-xs (28px), matching the sidebar icon buttons on the opposite side.",
     "since": "2026-12-12"
   },
   {
@@ -21,13 +21,18 @@
   },
   {
     "path": "src/components/button.tsx",
-    "reason": "A ghost Button keeps its pressed fill while the menu or popover it opens is open (data-open), as it does held on (aria-pressed): a bar's menu button (an App preview's width) shows which one is open. Standalone small actions and icons in AppShellHeader use fully round corners, leaving button groups and larger primary actions alone.",
-    "since": "2026-12-01"
+    "reason": "A ghost Button keeps its pressed fill while the menu or popover it opens is open (data-open), as it does held on (aria-pressed): a bar's menu button (an App preview's width) shows which one is open. Standalone small actions in AppShellHeader use fully round corners, leaving button groups and larger primary actions alone; icon-only sizes (icon-xs, icon-sm, icon, icon-lg) are round everywhere (radius.full, cornerShape: round), matching the sidebar's icon buttons.",
+    "since": "2026-12-10"
   },
   {
     "path": "src/components/command.tsx",
     "reason": "In a Popover's panel a Command draws no surface of its own, as in CommandDialog's: one surface, not a box in a box. It marks itself data-slot=\"command\", by which the panel leaves out its padding. And a large CommandDialog (size=\"lg\"), a list read at length such as a product's window of chats, draws its rows at the interface's text size (a menu item's 14px in 36px rows) rather than text-xs, all at the regular weight, the current one said by aria-current alone, no row highlighted until an arrow, the pointer or typing picks one (autoHighlight only while there are words in the field); a wider gutter the search icon, an icon and the words without one share; group names with room above; the highlight's fill at once and fading as it leaves; the typed words marked in each row, with filter={false} too (UI SDK leaves those unmarked), at the medium weight; one line to a row; and the cut row and the foot's fade a Combobox has, its panel carrying listMarker.",
     "since": "2026-11-26"
+  },
+  {
+    "path": "src/components/input-group.tsx",
+    "reason": "The clear icon button uses a round circular highlight (radius.full, cornerShape: round) matching icon Buttons.",
+    "since": "2026-12-10"
   },
   {
     "path": "src/components/item.tsx",
@@ -55,6 +60,16 @@
     "since": "2026-12-10"
   },
   {
+    "path": "src/components/sheet.tsx",
+    "reason": "The close button uses icon-xs (28px), matching the sidebar and panel header icon buttons.",
+    "since": "2026-12-10"
+  },
+  {
+    "path": "src/components/side-panel.tsx",
+    "reason": "The close button uses icon-xs (28px), matching the sidebar and panel header icon buttons.",
+    "since": "2026-12-10"
+  },
+  {
     "path": "src/components/sidebar.stylex.ts",
     "reason": "sidebarRowVars.fade: the time a row's colours and its action take to change, which its menu item sets (0s while the pointer or focus comes onto it, sidebar-row-leave as they go), so the row and its action change in the same frame.",
     "since": "2026-12-12"
@@ -63,6 +78,16 @@
     "path": "src/components/sidebar.tsx",
     "reason": "A sidebar level starts with Back and its name as one regular row. Give the first row below it the menu’s row gap, keeping group spacing for labels. Level headers change at once with reduced motion. A calmer sidebar: rows in the regular weight and the sidebar's full neutral ink, the page you are on alone in the medium weight, on a borderless raised card with a soft shadow (sidebar-accent, which stays above a row under the pointer in both schemes), while icon-only header controls stay quiet until hovered; a count its figures alone, no pill; more room between groups with a label's top padding given to that gap; a row's hover fill comes in the frame the pointer arrives and fades in sidebar-row-leave (70ms, 0s with reduced motion) as it leaves, its action (⋯) with it, on one time its menu item sets; a row with an action beside it (also one in a wrapper with it, as a context menu's area) keeps one hover fill while the pointer is anywhere on its item; a row's end keeps room only for what shows there at rest (a badge, an action always shown, a mark, a pinned row's pin, a mark and that pin side by side) and eases to the room its hover-only actions take while they show, so a row's words keep their start and only their end gives way; a hover-only action comes in on that time (motion-hover) and draws its three dots without a background box; and a row action can stand beside the last one (`beside`) and be shown at rest at the row's end, moving to its place as the last comes in (`heldAtEnd`), its glyph a step smaller than the ⋯'s and in the same quiet ink; a row's actions show for the pointer, keyboard focus or an open menu, not for the focus a click leaves on them; and a borderless sub-level header at standard row weight whose Back is its chevron alone at a fixed size, with no divider rule underneath; and a group's label in the rows' own quiet words (text-sm, the regular weight, the sidebar's tracking, its secondary ink), as a group's last row (\"Show all\") has them, so the sidebar has one secondary text style, its hairline kept so it still reads as a label.",
     "since": "2026-12-12"
+  },
+  {
+    "path": "src/components/tabs.tsx",
+    "reason": "The tab close icon button uses a round circular highlight (radius.full, cornerShape: round) matching icon Buttons.",
+    "since": "2026-12-10"
+  },
+  {
+    "path": "src/components/toggle.tsx",
+    "reason": "Icon-only Toggle uses a round circular highlight (radius.full, cornerShape: round) matching icon Buttons.",
+    "since": "2026-12-10"
   },
   {
     "path": "src/lib/i18n.tsx",

@@ -47,8 +47,8 @@ export interface AgentTemplate {
    * cards a name brings up come first. English, the product's own words.
    */
   keywords: readonly string[];
-  /** The names Grasp suggests for it. */
-  names: readonly MessageDescriptor[];
+  /** Its card shows the first suggested name. Setup can offer alternatives. */
+  names: readonly [MessageDescriptor, ...MessageDescriptor[]];
   /** What it is for, in one sentence. */
   job: MessageDescriptor;
   /** What it is told. */

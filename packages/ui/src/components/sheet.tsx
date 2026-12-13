@@ -360,7 +360,7 @@ export const SheetContent = ({
                 <Button
                   data-slot="sheet-close"
                   variant="ghost"
-                  size="icon-sm"
+                  size="icon-xs"
                   aria-label={close}
                 >
                   <Icon icon={XIcon} />

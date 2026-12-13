@@ -1,4 +1,5 @@
 import { Tabs, TabsList, TabsTrigger } from "@grasp-os/ui/components/tabs";
+import { Text } from "@grasp-os/ui/components/text";
 import { useLingui } from "@lingui/react/macro";
 
 // The tabs of the Agents overview and of an agent's page, on their own:
@@ -27,7 +28,11 @@ export const agentTabOf = (value: unknown): AgentTab =>
   agentTabs.find((tab) => tab === value) ?? "overview";
 
 /** The tab row, as the loaded page and its skeleton both stand it. */
-export const AgentTabList = () => {
+export const AgentTabList = ({
+  organizationCount = 0,
+}: {
+  organizationCount?: number;
+}) => {
   const { t } = useLingui();
   const tabName = { mine: t`My agents`, organization: t`Organization` };
   return (
@@ -35,6 +40,12 @@ export const AgentTabList = () => {
       {agentsTabs.map((each) => (
         <TabsTrigger key={each} value={each}>
           {tabName[each]}
+          {each === "organization" && organizationCount > 0 ? (
+            <Text as="span" color="muted" size="xs">
+              {" "}
+              {organizationCount}
+            </Text>
+          ) : null}
         </TabsTrigger>
       ))}
     </TabsList>
@@ -43,7 +54,7 @@ export const AgentTabList = () => {
 
 /**
  * An admin's tabs before the agents arrive, in their place over the skeleton's cards: on the tab
- * the address names, else Organization, which always holds the company's first agent.
+ * the address names, else Organization while the lists load.
  */
 export const AgentTabsWaiting = ({ tab }: { tab: AgentsTab | undefined }) => (
   <Tabs value={tab ?? "organization"}>

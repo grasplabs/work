@@ -290,14 +290,18 @@ const HeadControls = ({
           onClick={() => {
             onExpandedChange(!expanded);
           }}
-          size="icon-sm"
+          size="icon-xs"
           variant="ghost"
         >
           <Icon icon={expanded ? Minimize2Icon : Maximize2Icon} />
         </Button>
       )}
       {items.length > 0 && (
-        <DropdownMenuMore aria-label={t`More actions`} items={items} />
+        <DropdownMenuMore
+          aria-label={t`More actions`}
+          items={items}
+          size="icon-xs"
+        />
       )}
     </>
   );
@@ -388,7 +392,7 @@ export const PanelHead = ({
           <Button
             aria-label={t`Close`}
             onClick={onClose}
-            size="icon-sm"
+            size="icon-xs"
             variant="ghost"
           >
             <Icon icon={XIcon} />

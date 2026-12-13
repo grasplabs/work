@@ -293,7 +293,7 @@ const names = ["Stephen", "Claire", "Milan", "Scribe", "Idle"];
 const cards = () =>
   [
     ...document.querySelectorAll(
-      "ul[aria-label='Your agents'] > li, ul[aria-label='Agents'] > li"
+      "ul[aria-label='Your agents'] > li:not([data-slot=agent-new]), ul[aria-label='Agents'] > li:not([data-slot=agent-new])"
     ),
   ].map((row) => {
     const text = row.textContent ?? "";
@@ -306,6 +306,19 @@ const cards = () =>
       chat: links.filter((href) => href?.startsWith("/?agent=") === true),
       text,
     };
+  });
+
+/** Where each starting point takes the person, regardless of query parameter order. */
+const templateLinks = () =>
+  [
+    ...document.querySelectorAll<HTMLAnchorElement>("a[href^='/agents/new?']"),
+  ].map((link) => {
+    const search = new URLSearchParams(link.search);
+    return [
+      link.getAttribute("aria-label"),
+      search.get("way"),
+      search.get("template"),
+    ];
   });
 
 /** No agents of the person's own. */
@@ -407,13 +420,17 @@ describe("the company's agents, on pages of their own", () => {
         newAgent: document.querySelector("a[href='/agents/new']") !== null,
         chats: document.querySelector("a[href^='/?agent=']") !== null,
         tabs: tabs(),
-        notice: text.includes("Agents don't answer yet"),
+        notice: text.includes("They don't answer in chats or Teams for now."),
+        why: text.includes(
+          "Your organization doesn't allow you to create personal agents."
+        ),
       }).toStrictEqual({
         cards: [],
         newAgent: false,
         chats: false,
         tabs: [],
         notice: true,
+        why: true,
       });
     });
 
@@ -454,16 +471,50 @@ describe("the company's agents, on pages of their own", () => {
       });
     });
 
-    it("tells someone who may make an agent of their own that they can, where they have none", async () => {
+    it("offers a blank agent and personal templates to someone with no agents of their own", async () => {
       await mounted(
         <Overview makes={false} makesOwn managed={undefined} own={[]} />
       );
-      expect({
-        said: document.body.textContent?.includes(
-          "Make an agent of your own. Only you see it."
-        ),
-        newAgent: document.querySelector("a[href='/agents/new']") !== null,
-      }).toStrictEqual({ said: true, newAgent: true });
+      expect(
+        document.querySelector("a[href='/agents/new']")?.textContent
+      ).toContain("Only you can see it.");
+      const inbox = document.querySelector("a[href*='template=inbox']");
+      const description = inbox
+        ?.getAttribute("aria-describedby")
+        ?.split(" ")
+        .map((id) => document.querySelector(`#${id}`)?.textContent);
+      expect(description).toStrictEqual([
+        "Sorts new mail and drafts replies to what is urgent.",
+        "Template",
+      ]);
+      expect(templateLinks()).toStrictEqual([
+        ["Inbox sorter", "chat", "inbox"],
+        ["Meeting prep", "chat", "meetings"],
+        ["Day planner", "chat", "day"],
+      ]);
+    });
+
+    it("offers the corresponding starting points as an admin switches between empty tabs", async () => {
+      await mounted(
+        <Overview
+          at="mine"
+          makes
+          makesOwn
+          managed={{ ...managed, agents: [] }}
+        />
+      );
+      expect(
+        document.querySelector("a[href='/agents/new']")?.textContent
+      ).toContain("Only you can see it.");
+      await press(tabNamed("Organization"));
+      expect(
+        document.querySelector("a[href='/agents/new']")?.textContent
+      ).toContain("Set it up for your team.");
+      expect(templateLinks()).toStrictEqual([
+        ["Invoice chaser", "chat", "invoices"],
+        ["Inbox sorter", "chat", "inbox"],
+        ["Meeting prep", "chat", "meetings"],
+      ]);
     });
 
     it("shows an admin how many agents of their own each person has and what they cost, never their names, and turns them off", async () => {
@@ -599,7 +650,13 @@ describe("the company's agents, on pages of their own", () => {
       );
       // With no tab in the address and none of their own, the company's:
       // Milan too, though he answers nobody yet.
-      const organization = { tabs: tabs(), cards: cards() };
+      const organization = {
+        tabs: tabs(),
+        cards: cards(),
+        first: document
+          .querySelector("ul[aria-label='Agents'] li:first-child a")
+          ?.getAttribute("href"),
+      };
       await press(tabNamed("My agents"));
       expect({
         organization: {
@@ -615,7 +672,7 @@ describe("the company's agents, on pages of their own", () => {
         organization: {
           tabs: [
             { name: "My agents", chosen: false },
-            { name: "Organization", chosen: true },
+            { name: "Organization 3", chosen: true },
           ],
           cards: [
             { name: "Stephen", to: "/agents/organization", chat: [] },
@@ -635,12 +692,12 @@ describe("the company's agents, on pages of their own", () => {
         milan: ["Nobody yet", "Paused"].map((words) =>
           milansCard?.text.includes(words)
         ),
-        newAgent: document.querySelector("a[href='/agents/new']") !== null,
+        first: organization.first,
       }).toStrictEqual({
         claire: true,
         stephen: [true, true],
         milan: [true, true],
-        newAgent: true,
+        first: "/agents/new",
       });
     });
 
@@ -652,28 +709,34 @@ describe("the company's agents, on pages of their own", () => {
       }).toStrictEqual({
         tabs: [
           { name: "My agents", chosen: false },
-          { name: "Organization", chosen: true },
+          { name: "Organization 3", chosen: true },
         ],
         cards: ["Stephen", "Claire", "Milan"],
       });
     });
 
-    it("opens on the tab the address names, and says so where it has no agents", async () => {
+    it("points to the available organization agents when personal creation is off", async () => {
       await mounted(<Overview at="mine" makes managed={allShared} />);
       expect({
         tabs: tabs(),
         cards: cards().map(({ name }) => name),
         says: document.body.textContent?.includes(
-          "Agents only you can use stand here."
+          "Your organization doesn't allow you to create personal agents."
         ),
       }).toStrictEqual({
         tabs: [
           { name: "My agents", chosen: true },
-          { name: "Organization", chosen: false },
+          { name: "Organization 3", chosen: false },
         ],
         cards: [],
         says: true,
       });
+      await press(buttonNamed("View organization agents"));
+      expect(cards().map(({ name }) => name)).toStrictEqual([
+        "Stephen",
+        "Claire",
+        "Milan",
+      ]);
     });
 
     it("puts an admin's own agents under My agents, and none of the company's", async () => {
@@ -687,7 +750,7 @@ describe("the company's agents, on pages of their own", () => {
       }).toStrictEqual({
         tabs: [
           { name: "My agents", chosen: true },
-          { name: "Organization", chosen: false },
+          { name: "Organization 3", chosen: false },
         ],
         cards: [{ name: "Scribe", to: "/agents/agent-scribe", chat: [] }],
         alone: true,

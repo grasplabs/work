@@ -1,6 +1,8 @@
 import { Badge } from "@grasp-os/ui/components/badge";
 import { Card, CardLink } from "@grasp-os/ui/components/card";
 import { Heading } from "@grasp-os/ui/components/heading";
+import { Icon, PlusIcon } from "@grasp-os/ui/lib/icons";
+import { focusRing } from "@grasp-os/ui/lib/styles";
 import {
   colors,
   duration,
@@ -37,11 +39,12 @@ export const agentCardStyles = stylex.create({
     gap: space["6"],
     width: "100%",
   },
-  // Columns of at least 16rem (the whole width when narrower), sharing what is left.
+  // Columns of at least 17.5rem (the whole width when narrower), sharing what is left: three or
+  // four side by side in the page's width.
   grid: {
     display: "grid",
-    gridTemplateColumns: "repeat(auto-fill, minmax(min(100%, 16rem), 1fr))",
-    gap: space["4"],
+    gridTemplateColumns: "repeat(auto-fill, minmax(min(100%, 17.5rem), 1fr))",
+    gap: space["3"],
     margin: 0,
     padding: 0,
     listStyle: "none",
@@ -159,7 +162,10 @@ const styles = stylex.create({
   // as CardDescription takes no id and the card's link is described by it
   // (registry gap of 25 Nov 2026).
   job: {
-    display: "block",
+    display: "-webkit-box",
+    WebkitBoxOrient: "vertical",
+    WebkitLineClamp: 2,
+    overflow: "hidden",
     margin: 0,
     fontSize: font.textBase,
     lineHeight: font.textBaseTightLine,
@@ -172,7 +178,86 @@ const styles = stylex.create({
     textAlign: "end",
     overflowWrap: "anywhere",
   },
+  make: {
+    boxSizing: "border-box",
+    display: "grid",
+    gridTemplateColumns: "auto minmax(0, 1fr)",
+    alignItems: "center",
+    columnGap: space["4"],
+    minHeight: "8rem",
+    paddingBlock: space["4"],
+    paddingInline: space["5"],
+    borderRadius: radius.base,
+    cornerShape: radius.shape,
+    borderWidth: 1,
+    borderStyle: "dashed",
+    borderColor: colors.border,
+    backgroundColor: {
+      default: colors.muted,
+      ":hover": { default: colors.muted, [media.hover]: colors.card },
+    },
+    color: colors.foreground,
+    fontFamily: font.sans,
+    textDecorationLine: "none",
+    transitionProperty: "background-color",
+    transitionDuration: motionVars.hover,
+    transitionTimingFunction: duration.ease,
+  },
+  // The plus in a quiet circle.
+  makeBadge: {
+    display: "grid",
+    placeItems: "center",
+    width: "2.5rem",
+    height: "2.5rem",
+    borderRadius: "50%",
+    backgroundColor: colors.card,
+    boxShadow: `inset 0 0 0 1px ${colors.border}`,
+    color: colors.foreground,
+  },
+  makeLine: {
+    fontSize: font.textSm,
+    lineHeight: font.textSmLine,
+    color: {
+      default: colors.mutedForeground,
+      [stylex.when.ancestor(":is(:hover, :focus-visible)")]: colors.foreground,
+    },
+  },
+  makeWords: { display: "grid", gap: space["1"], minWidth: 0 },
+  makeTitle: {
+    fontSize: font.textBase,
+    lineHeight: font.textBaseTightLine,
+    fontWeight: font.weightMedium,
+    letterSpacing: font.trackingUi,
+  },
 });
+
+/**
+ * New agent as the grid's first card: a dashed, quiet card with a plus, leading to /agents/new. The
+ * host puts it in its own list item and passes its words.
+ */
+export const NewAgentCard = ({
+  title,
+  line,
+}: {
+  /** Its name: "New agent". */
+  title: string;
+  /** One calm line under it. */
+  line: string;
+}) => (
+  <Link
+    data-slot="agent-card-new"
+    to="/agents/new"
+    {...stylex.props(styles.make, stylex.defaultMarker(), focusRing)}
+  >
+    <span aria-hidden="true" {...stylex.props(styles.makeBadge)}>
+      <Icon icon={PlusIcon} />
+    </span>
+    <span {...stylex.props(styles.makeWords)}>
+      <span {...stylex.props(styles.makeTitle)}>{title}</span>
+      <span {...stylex.props(styles.makeLine)}>{line}</span>
+    </span>
+  </Link>
+);
 
 /** One of the facts a card's details show. */
 export interface AgentCardFact {
@@ -186,7 +271,7 @@ export interface AgentCardFact {
 export interface AgentCardProps {
   /** The agent's name, the card's heading. */
   name: string;
-  /** What it is for, in one line under the name. */
+  /** What it is for, in up to two lines under the name. */
   job?: string;
   /** Its shape and palette: `agentFigureOf(agent.id)`, or `stephensLook` for the main agent. */
   look: AgentFigureLook;
@@ -204,8 +289,8 @@ export interface AgentCardProps {
    * and are said with it to a screen reader. Left out, the card shows nothing more on hover.
    */
   details?: readonly AgentCardFact[];
-  /** Where the whole card leads: the agent's page, by its ID. */
-  opens?: { page: string };
+  /** Open an existing agent by ID or start a new one from a template key. */
+  opens?: { page: string } | { template: string };
   /** The name's level in the page's outline. @default 2 */
   headingLevel?: 2 | 3 | 4;
 }
@@ -353,9 +438,18 @@ export const AgentCard = ({
           aria-label={name}
           {...(described === "" ? {} : { "aria-describedby": described })}
         >
-          <Link params={{ agent: opens.page }} to="/agents/$agent">
-            {portrait}
-          </Link>
+          {"template" in opens ? (
+            <Link
+              search={{ way: "chat", template: opens.template }}
+              to="/agents/new"
+            >
+              {portrait}
+            </Link>
+          ) : (
+            <Link params={{ agent: opens.page }} to="/agents/$agent">
+              {portrait}
+            </Link>
+          )}
         </CardLink>
       )}
     </span>

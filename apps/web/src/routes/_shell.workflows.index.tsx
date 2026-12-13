@@ -9,7 +9,10 @@ import { createFileRoute, Link } from "@tanstack/react-router";
 
 import { LoadingLines, PageNotLoaded } from "../frame/page-states.tsx";
 import { SiteHeader } from "../frame/site-header.tsx";
+import { loadFromCore } from "../load-from-core.tsx";
+import { readFindings } from "../make/brain-first.ts";
 import { MakeSomethingLink } from "../make/make-link.tsx";
+import { MakeStart } from "../make/make-start.tsx";
 import { readOverview } from "../workflows/overview.ts";
 import { WorkflowRows } from "../workflows/workflow-rows.tsx";
 
@@ -21,7 +24,10 @@ import { WorkflowRows } from "../workflows/workflow-rows.tsx";
 // own where there are no workflows; nowhere else on the page. For who
 // builds, Make something stays the page's own action, in its heading. What
 // starts each workflow comes with the rows, as it decides how each stands:
-// live only where something can start it.
+// live only where something can start it. With none yet, who builds starts
+// from what the Brain found for an admin (make/brain-first.ts), or from a
+// few ideas (make/make-start.tsx); the heading then leaves the way in to
+// that start.
 
 const styles = stylex.create({
   // While the rows are read, every run at the end of its own line.
@@ -41,10 +47,13 @@ const RunsLink = () => {
   );
 };
 
-/** The heading's action: a new workflow, for who builds. */
-const WorkflowsActions = () => {
+/**
+ * The heading's action: a new workflow, for who builds, unless the empty
+ * page's start holds that (`starts`).
+ */
+const WorkflowsActions = ({ starts = false }: { starts?: boolean }) => {
   const { identity } = Route.useRouteContext();
-  return canBuild(identity.role) ? (
+  return canBuild(identity.role) && !starts ? (
     <MakeSomethingLink kind="workflow" size="sm" variant="outline" />
   ) : null;
 };
@@ -60,17 +69,30 @@ const Workflows = () => {
       <PageNotLoaded crumbs={[{ label: t`Workflows` }]} page={page.overview} />
     );
   }
+  const rows = page.overview.data;
+  const starts = rows.length === 0 && canBuild(identity.role);
   return (
     <>
       <SiteHeader crumbs={[{ label: t`Workflows` }]} />
       <AppShellPage>
-        <PageHeader actions={<WorkflowsActions />} title={t`Workflows`} />
-        <WorkflowRows
-          admin={isAdmin(identity.role)}
-          aside={<RunsLink />}
-          builds={canBuild(identity.role)}
-          rows={page.overview.data}
+        <PageHeader
+          actions={<WorkflowsActions starts={starts} />}
+          title={t`Workflows`}
         />
+        {starts ? (
+          <>
+            <div {...stylex.props(styles.aside)}>
+              <RunsLink />
+            </div>
+            <MakeStart findings={page.findings} kind="workflow" />
+          </>
+        ) : (
+          <WorkflowRows
+            admin={isAdmin(identity.role)}
+            aside={<RunsLink />}
+            rows={rows}
+          />
+        )}
       </AppShellPage>
     </>
   );
@@ -98,8 +120,26 @@ const WorkflowsPending = () => {
 
 export const Route = createFileRoute("/_shell/workflows/")({
   pendingComponent: WorkflowsPending,
-  loader: async ({ context: { core, identity } }) => ({
-    overview: await readOverview(core, { admin: isAdmin(identity.role) }),
-  }),
+  loader: async ({ context: { core, identity } }) => {
+    const overview = await readOverview(core, {
+      admin: isAdmin(identity.role),
+    });
+    // The Brain's routines to make a workflow of, only for an empty page
+    // of who builds; none where the read fails.
+    const found =
+      overview.state === "ready" &&
+      overview.data.length === 0 &&
+      canBuild(identity.role)
+        ? await loadFromCore(
+            core,
+            async (session) =>
+              await readFindings(session, identity.role, "workflow")
+          )
+        : undefined;
+    return {
+      overview,
+      findings: found?.state === "ready" ? found.data : [],
+    };
+  },
   component: Workflows,
 });

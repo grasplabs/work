@@ -801,6 +801,10 @@ msgstr "{holder}: {member}"
 msgid "{host} +{more}"
 msgstr "{host} +{more}"
 
+#: src/make/make-start.tsx
+msgid "{hours, plural, one {{name}, about # hour a week} other {{name}, about # hours a week}}"
+msgstr "{hours, plural, one {{name}, unas # hora a la semana} other {{name}, unas # horas a la semana}}"
+
 #: src/brain/thinking/use-thinking.ts
 msgid "{hours, plural, one {# hour a week in all that Grasp can count} other {# hours a week in all that Grasp can count}}"
 msgstr "{hours, plural, one {# hora a la semana en todo lo que Grasp puede contar} other {# horas a la semana en todo lo que Grasp puede contar}}"
@@ -1220,6 +1224,10 @@ msgstr "{name}, líneas"
 #: src/frame/ui-words.tsx
 msgid "{name}, position {position} of {total}."
 msgstr "{name}, posición {position} de {total}."
+
+#: src/make/make-start.tsx
+msgid "{name}, under an hour a week"
+msgstr "{name}, menos de una hora a la semana"
 
 #: src/apps/draft-preview.tsx
 msgid "{name}, your version"
@@ -2805,6 +2813,7 @@ msgstr "Agente para {person}"
 msgid "Agent not found"
 msgstr "Agente no encontrado"
 
+#: src/agents/agent-start.tsx
 #: src/agents/agents-overview.tsx
 #: src/agents/tabs.tsx
 #: src/brain/sources-page.tsx
@@ -2818,10 +2827,6 @@ msgstr "Agentes"
 #: src/agents/agents-off.tsx
 msgid "Agents don't answer yet"
 msgstr "Los agentes aún no responden"
-
-#: src/agents/agents-overview.tsx
-msgid "Agents only you can use stand here."
-msgstr "Aquí están los agentes que solo tú puedes usar."
 
 #: src/agents/agent-share.tsx
 msgid "Agents people made for themselves and offered to the company. Taking one on makes it the company's: it starts reaching nobody, with nothing it may do, until you say so."
@@ -3634,6 +3639,10 @@ msgid "Apps shared with you"
 msgstr "Apps compartidas contigo"
 
 #: src/apps/apps-overview.tsx
+msgid "Apps shared with you or your company show here."
+msgstr "Las Apps compartidas contigo o con tu empresa aparecen aquí."
+
+#: src/apps/apps-overview.tsx
 msgid "Apps you build or answer for stand here."
 msgstr "Aquí están las aplicaciones que creas o de las que eres responsable."
 
@@ -4295,13 +4304,29 @@ msgstr "Crea un breve resumen semanal de nuestras métricas clave"
 msgid "Build an App"
 msgstr "Crear una App"
 
+#: src/make/examples.ts
+msgid "Build an App for supplier invoices: each one's amount, due date and who approves it, and which still wait for a yes."
+msgstr "Crea una App para las facturas de proveedores: el importe, el vencimiento y quién aprueba cada una, y cuáles esperan aún un sí."
+
+#: src/make/examples.ts
+msgid "Build an App that lists every open quote with its client, value, owner and next step, so none goes quiet."
+msgstr "Crea una App que muestre cada presupuesto abierto con su cliente, valor, responsable y siguiente paso, para que ninguno se quede parado."
+
+#: src/make/examples.ts
+msgid "Build an App to onboard new hires: each person's start date, their checklist, and who owns each item on it."
+msgstr "Crea una App para incorporar a nuevas personas: la fecha de inicio, su lista de tareas y quién se encarga de cada punto."
+
 #: src/chat/build-progress.tsx
 msgid "Build it"
 msgstr "Constrúyelo"
 
-#: src/apps/apps-overview.tsx
+#: src/make/make-start.tsx
 msgid "Build new app"
 msgstr "Crear nueva aplicación"
+
+#: src/make/make-start.tsx
+msgid "Build your first App"
+msgstr "Crea tu primera App"
 
 #: src/labels.ts
 msgid "Builder"
@@ -6502,6 +6527,14 @@ msgstr "Denegar {name}"
 msgid "Deny the packages for {subject}"
 msgstr "Denegar los paquetes para {subject}"
 
+#: src/make/make-start.tsx
+msgid "Describe a workflow"
+msgstr "Describe un flujo de trabajo"
+
+#: src/make/make-start.tsx
+msgid "Describe an App"
+msgstr "Describe una App"
+
 #: src/apps/app-start.tsx
 msgid "Describe the App"
 msgstr "Describe la App"
@@ -8625,6 +8658,10 @@ msgstr "Encontró un nuevo aviso de seguridad sobre paquetes aprobados"
 #: src/brain/brain.ts
 msgid "Found in {source}"
 msgstr "Se encontró en {source}"
+
+#: src/make/make-start.tsx
+msgid "Found in how your company works"
+msgstr "Encontrado en cómo trabaja tu empresa"
 
 #: src/brain/memories-page.tsx
 msgctxt "what the Brain remembers about something"
@@ -11245,6 +11282,10 @@ msgstr "Permitir pedirle a Stephen que lo inicie"
 msgid "Let people make agents of their own"
 msgstr "Permitir que las personas creen agentes propios"
 
+#: src/make/make-start.tsx
+msgid "Let routine work run itself"
+msgstr "Deja que el trabajo rutinario funcione solo"
+
 #: src/agents/agent-templates.ts
 msgid "Let someone understand a long document in two minutes."
 msgstr "Haz que cualquiera entienda un documento largo en dos minutos."
@@ -11783,10 +11824,6 @@ msgstr "Hacer administrador"
 msgid "Make agent"
 msgstr "Crear agente"
 
-#: src/agents/agents-overview.tsx
-msgid "Make an agent of your own. Only you see it."
-msgstr "Crea un agente propio. Solo tú lo ves."
-
 #: src/make/make-ideas.tsx
 msgid "Make an App from the {name} blueprint: {description}"
 msgstr "Crea una App a partir del blueprint {name}: {description}"
@@ -11798,10 +11835,6 @@ msgstr "Crea una App a partir del blueprint {name}."
 #: src/settings/event-sources.tsx
 msgid "Make it"
 msgstr "Crearlo"
-
-#: src/agents/agents-overview.tsx
-msgid "Make one for a job, such as chasing unpaid invoices."
-msgstr "Crea uno para una tarea, como reclamar facturas impagadas."
 
 #: src/make/make-link.tsx
 msgid "Make something"
@@ -12476,9 +12509,8 @@ msgctxt "the line in a chat over the answers the person hasn't read"
 msgid "New"
 msgstr "Nuevo"
 
-#: src/agents/agents-overview.tsx
+#: src/agents/agent-start.tsx
 #: src/agents/new-agent.tsx
-#: src/routes/_shell.agents.index.tsx
 #: src/routes/_shell.agents.new.tsx
 msgid "New agent"
 msgstr "Nuevo agente"
@@ -12668,10 +12700,6 @@ msgstr "No se ha pedido a ningún administrador que le permita leer estos evento
 #: src/workflows/workflow-triggers.tsx
 msgid "No admin has been asked to let it start this workflow: it starts nothing until one allows it."
 msgstr "Aún no se ha pedido a ningún administrador que le permita iniciar este flujo de trabajo: no inicia nada hasta que uno lo permita."
-
-#: src/agents/agents-overview.tsx
-msgid "No agents yet"
-msgstr "Aún no hay agentes"
 
 #: src/agents/agent-overview.tsx
 msgid "No AI provider is connected."
@@ -13408,6 +13436,11 @@ msgstr "No creado"
 msgid "Not mine"
 msgstr "No es mía"
 
+#: src/make/make-start.tsx
+msgctxt "puts an opportunity aside for every admin until its evidence changes"
+msgid "Not now"
+msgstr "Ahora no"
+
 #: src/connections/connector-row.tsx
 #: src/connections/integration-item.tsx
 msgid "Not offered"
@@ -13997,6 +14030,10 @@ msgstr "Incorporar a una nueva persona"
 msgid "Onboard a new hire: laptop, accounts and a first-week plan."
 msgstr "Incorporar a una nueva persona: portátil, cuentas y un plan para la primera semana."
 
+#: src/make/examples.ts
+msgid "Onboard new hires"
+msgstr "Incorporar nuevas contrataciones"
+
 #: src/settings/erasures.tsx
 msgid "Onboarding interview"
 msgstr "Entrevista de incorporación"
@@ -14215,6 +14252,10 @@ msgstr "Solo tú"
 msgid "Only you can read this upload."
 msgstr "Solo tú puedes leer este archivo subido."
 
+#: src/agents/agent-start.tsx
+msgid "Only you can see it."
+msgstr "Solo tú puedes verlo."
+
 #: src/connections/connected-toast.tsx
 msgid "Only you can use it."
 msgstr "Solo tú puedes usarlo."
@@ -14281,10 +14322,6 @@ msgstr "Abrir una página web"
 #: src/frame/panels/head.tsx
 msgid "Open as a page"
 msgstr "Abrir como página"
-
-#: src/workflows/workflow-rows.tsx
-msgid "Open Chat"
-msgstr "Abrir el chat"
 
 #: src/chat/answer-words.tsx
 msgid "Open external link?"
@@ -16993,10 +17030,6 @@ msgstr "Decir que este es el correcto: {statement}"
 msgid "Say what should change"
 msgstr "Di qué debe cambiar"
 
-#: src/apps/apps-overview.tsx
-msgid "Say what you want to build, and Grasp builds it."
-msgstr "Di qué quieres construir y Grasp lo construye."
-
 #: src/workflows/step-inspector.tsx
 msgid "Say why the run stops."
 msgstr "Indica por qué se detiene la ejecución."
@@ -17459,6 +17492,10 @@ msgstr "Se fijó en {source}"
 msgctxt "a kind of field"
 msgid "Set in code"
 msgstr "Definido en código"
+
+#: src/agents/agent-start.tsx
+msgid "Set it up for your team."
+msgstr "Configúralo para tu equipo."
 
 #: src/agents/new-agent-start.tsx
 msgid "Set it up yourself"
@@ -18451,6 +18488,10 @@ msgstr "Iniciar una ejecución"
 msgid "Start each day knowing the few things that matter most."
 msgstr "Haz que la persona empiece cada día sabiendo las pocas cosas que más importan."
 
+#: src/agents/agent-start.tsx
+msgid "Start from a template"
+msgstr "Empieza con una plantilla"
+
 #: src/home/home-action-body.tsx
 msgid "Start it"
 msgstr "Iniciarlo"
@@ -19180,6 +19221,10 @@ msgstr "Cuéntamelo otra vez"
 #: src/apps/app-access-requests.tsx
 msgid "Tells this access apart from the App's other access. Capital letters, digits and underscores, starting with a letter, such as CRM."
 msgstr "Distingue este acceso de los demás accesos de la aplicación. Mayúsculas, dígitos y guiones bajos, empezando por una letra, como CRM."
+
+#: src/agents/agent-start.tsx
+msgid "Template"
+msgstr "Plantilla"
 
 #: src/frame/ui-words.tsx
 msgid "Terminal"
@@ -20476,6 +20521,10 @@ msgstr "Se cierran todas sus sesiones, se desconectan sus conexiones personales 
 #: src/onboarding/plan-story.tsx
 msgid "They can do the chat whenever it suits them."
 msgstr "Pueden hacer la charla cuando les venga bien."
+
+#: src/agents/agents-off.tsx
+msgid "They don't answer in chats or Teams for now."
+msgstr "Por ahora no responden en los chats ni en Teams."
 
 #: src/agents/agents-off.tsx
 msgid "They don't answer in chats or Teams for now. You can still set them up and change them here."
@@ -22087,6 +22136,14 @@ msgid "Total cost"
 msgstr "Coste total"
 
 #: src/make/examples.ts
+msgid "Track invoice approvals"
+msgstr "Seguir las aprobaciones de facturas"
+
+#: src/make/examples.ts
+msgid "Track open quotes"
+msgstr "Seguir los presupuestos abiertos"
+
+#: src/make/examples.ts
 msgid "Track the month-end close"
 msgstr "Llevar el cierre de mes"
 
@@ -22819,6 +22876,10 @@ msgstr "Ver en el mapa"
 msgid "View only"
 msgstr "Solo consultar"
 
+#: src/agents/agents-overview.tsx
+msgid "View organization agents"
+msgstr "Ver los agentes de tu organización"
+
 #: src/workflows/workflow-menu.tsx
 msgid "View triggers"
 msgstr "Ver disparadores"
@@ -23142,6 +23203,10 @@ msgstr "Formas de recopilar"
 
 #: src/chat/chat-start.tsx
 msgid "Ways to begin"
+msgstr "Formas de empezar"
+
+#: src/make/make-start.tsx
+msgid "Ways to start"
 msgstr "Formas de empezar"
 
 #: src/error-words.ts
@@ -24363,10 +24428,6 @@ msgctxt "a kind of thing the Brain remembers"
 msgid "Workflows"
 msgstr "Flujos de trabajo"
 
-#: src/workflows/workflow-rows.tsx
-msgid "Workflows are made in chat: describe what should run on its own, and Grasp builds it."
-msgstr "Los workflows se crean en el chat: describe lo que debe funcionar solo y Grasp lo construye."
-
 #: src/settings/event-sources.tsx
 msgid "Workflows it starts"
 msgstr "Flujos de trabajo que inicia"
@@ -24724,6 +24785,10 @@ msgstr "No tienes acceso a estos datos."
 msgid "You don't have access to this."
 msgstr "No tienes acceso a esto."
 
+#: src/agents/agents-overview.tsx
+msgid "You don't have any personal agents."
+msgstr "No tienes agentes personales."
+
 #: src/error-words.ts
 msgid "You don't have permission to do this."
 msgstr "No tienes permiso para hacer esto."
@@ -24866,6 +24931,7 @@ msgstr "Tu acceso a esta aplicación cambió, así que lo que muestra se está a
 msgid "Your admins are setting up Grasp. This page opens it for you once they’re done."
 msgstr "Tus administradores están configurando Grasp. Esta página te lo abre en cuanto terminen."
 
+#: src/agents/agent-start.tsx
 #: src/agents/agents-overview.tsx
 msgid "Your agents"
 msgstr "Tus agentes"
@@ -25119,6 +25185,10 @@ msgstr "Tu enlace caduca y el laboratorio elimina tu entrevista el {date}."
 #: src/interview/transcript-looks.tsx
 msgid "Your message"
 msgstr "Tu mensaje"
+
+#: src/agents/agents-overview.tsx
+msgid "Your organization doesn't allow you to create personal agents."
+msgstr "Tu organización no te permite crear agentes personales."
 
 #: src/settings/sign-in-settings.tsx
 msgid "your organization’s work accounts"

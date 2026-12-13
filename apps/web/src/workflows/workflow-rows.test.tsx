@@ -87,7 +87,6 @@ const shown = async ({
       <WorkflowRows
         admin={admin}
         aside={<a href="/workflows/runs">Every run</a>}
-        builds
         rows={list}
       />
     ),

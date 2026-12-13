@@ -26,10 +26,16 @@ import type { Loaded } from "../load-from-core.tsx";
 // way (agents/new-agent-start.tsx): set up by hand
 // (agents/manual-agent.tsx), or in a chat (agents/new-agent.tsx).
 
+/** What the address says: the way, and for a chat what it should do, answered already. */
+interface NewAgentSearch {
+  way?: NewAgentWay;
+  template?: string;
+}
+
 const NewAgentPage = () => {
   const { t } = useLingui();
   const { identity } = Route.useRouteContext();
-  const { way } = Route.useSearch();
+  const { way, template } = Route.useSearch();
   const page = Route.useLoaderData();
   const company = isAdmin(identity.role);
   const crumbs = [{ label: t`Agents`, to: "/agents" }, { label: t`New agent` }];
@@ -58,6 +64,7 @@ const NewAgentPage = () => {
           own={ownOn}
           personId={identity.userId}
           taken={taken}
+          initialTemplate={template}
         />
       ) : null}
     </>
@@ -126,11 +133,13 @@ export const Route = createFileRoute("/_shell/agents/new")({
   // chat box at its foot: it is a task of its own (Ruben, 19 Nov 2026).
   // The chat stays a press away in the bar, as on the reference.
   staticData: { chat: chatPresence.barless },
-  validateSearch: (
-    search: Record<string, unknown>
-  ): { way?: NewAgentWay | undefined } => {
+  validateSearch: (search: Record<string, unknown>): NewAgentSearch => {
     const way = newAgentWayOf(search.way);
-    return way === undefined ? {} : { way };
+    if (way !== "chat") {
+      return way === undefined ? {} : { way };
+    }
+    const template = agentTemplates.find(({ key }) => key === search.template);
+    return template === undefined ? { way } : { way, template: template.key };
   },
   component: NewAgentPage,
   pendingComponent: NewAgentLoading,
