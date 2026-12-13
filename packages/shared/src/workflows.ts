@@ -799,12 +799,7 @@ export const runActivityMaxDays = 90;
 /** The UTC days an `activity` read looks back over when it names none. */
 export const runActivityDefaultDays = 7;
 
-/**
- * What `WorkflowsApi.activity` reads: `days` UTC days up to `to`, both
- * included, {@link runActivityDefaultDays} unless given. `to` is today
- * unless given, and never after it (`workflow.invalid`): a week that
- * closed is read as it was, not with the days after it.
- */
+/** How many UTC days to include in activity, counting today. */
 export const runActivityQuerySchema = z
   .strictObject({
     days: z
@@ -812,74 +807,25 @@ export const runActivityQuerySchema = z
       .min(1)
       .max(runActivityMaxDays)
       .default(runActivityDefaultDays),
-    /** The window's last UTC day, `YYYY-MM-DD`. */
-    to: z.iso.date().optional(),
   })
   .default({ days: runActivityDefaultDays });
 
 /** What `WorkflowsApi.activity` reads. */
 export type RunActivityQuery = z.input<typeof runActivityQuerySchema>;
 
-/**
- * How runs started on one UTC day stand now: completed, failed, waiting
- * for a decision, or otherwise (running, paused or cancelled).
- */
+/** Runs started on one UTC day, counted by their current outcome. */
 export interface RunActivityDay {
   /** `YYYY-MM-DD`, UTC. */
   day: string;
   completed: number;
   failed: number;
-  waiting: number;
-  other: number;
-  /** Of all of them, those that asked a person for a decision. */
-  withPerson: number;
 }
 
-/** A workflow's runs started in the window, and how many of them ended how. */
-export interface RunActivityWorkflow {
-  workflowId: WorkflowResourceId;
-  name: string;
-  started: number;
-  completed: number;
-  failed: number;
-  /**
-   * Of those completed, the runs that asked no one for a decision: items
-   * it handled without a person.
-   */
-  completedAlone: number;
-}
-
-/**
- * The runs a person can list (`WorkflowsApi.runs`), started over the last
- * days, and the people they needed. Everything counts the runs started in the
- * window, by the UTC day they started, and stands as they are now.
- */
 export interface RunActivity {
-  /** The first day of the window, `YYYY-MM-DD` (UTC). */
-  from: string;
-  /** Its last day, today. */
-  to: string;
   /** Each day of the window, oldest first, days without runs too. */
   days: RunActivityDay[];
-  runs: {
-    total: number;
-    /** Runs that asked a person for a decision, at least once. */
-    withPerson: number;
-    /** Runs that asked no one. */
-    withoutPerson: number;
-  };
-  /**
-   * The decisions those runs asked for: answered, timed out, or open now
-   * (one someone can still answer, of a run that hasn't ended).
-   */
-  decisions: {
-    approved: number;
-    rejected: number;
-    timedOut: number;
-    open: number;
-  };
-  /** Each workflow that ran, by name. */
-  workflows: RunActivityWorkflow[];
+  /** All runs started in the window, including those still in progress. */
+  runs: { total: number };
 }
 
 /** A workflow that uses a connection, as Integrations names and links it. */
@@ -996,9 +942,8 @@ export interface WorkflowsApi {
    */
   runs: (filter?: RunFilter) => Promise<RunsPage>;
   /**
-   * The runs `runs` lists started over the last days
-   * (`runActivityQuerySchema`), by day and how they stand, and the
-   * decisions they asked people for.
+   * How many visible runs started over the last days and how many of
+   * each day's runs completed or failed.
    */
   activity: (query?: RunActivityQuery) => Promise<RunActivity>;
   /**

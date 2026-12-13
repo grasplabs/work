@@ -45,7 +45,6 @@ export const runningClockTasks: ReadonlySet<string> = new Set([
   "apps.webhooks",
   "brain.reader_groups",
   "connect.clock",
-  "signals.daily",
   "workflows.candidate_runs",
   "drafts.erasures",
   "packages.rescan",

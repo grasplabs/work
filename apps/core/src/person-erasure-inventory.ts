@@ -272,7 +272,6 @@ export const erasureInventory: Readonly<Record<string, ErasureClass>> = {
   },
   // The names of the skills they deleted for good: theirs alone.
   "core.skill_deletions": { erased: "brain" },
-  "core.improvement_signals": { kept: "IDs and counts only" },
   "core.notifications": { erased: "channels" },
   // What a person set aside of their Home feed (waiting-rpc.ts), by item ID.
   "core.home_item_state": { erased: "channels" },
@@ -432,7 +431,6 @@ export const erasureInventory: Readonly<Record<string, ErasureClass>> = {
   "core.app_test_fixtures": noPerson,
   "core.business_store_versions": noPerson,
   "core.channel_signals": noPerson,
-  "core.improvement_signal_computations": noPerson,
   "core.onboarding_gate": noPerson,
   "core.organizations": noPerson,
   "core.platform_versions": noPerson,
@@ -880,7 +878,6 @@ export const reviewedPersonColumns: Readonly<
   "core.event_sources": ["created_by"],
   "core.hidden_connectors": ["hidden_by"],
   "core.home_item_state": ["user_id"],
-  "core.improvement_signals": ["subject"],
   "core.invitations": ["email", "inviter_id"],
   "core.kept_events": ["owner_id"],
   // The row goes with the removal erasure needs first.

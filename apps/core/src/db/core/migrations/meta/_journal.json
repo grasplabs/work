@@ -2458,6 +2458,13 @@
       "when": 1797114883571,
       "tag": "0350_ordinary_ricochet",
       "breakpoints": true
+    },
+    {
+      "idx": 351,
+      "version": "6",
+      "when": 1797167553119,
+      "tag": "0351_remove_weekly_report",
+      "breakpoints": true
     }
   ]
 }

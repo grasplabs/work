@@ -101,9 +101,6 @@ export const rpcParamNames: ParamNames = {
     "review": ["app"],
     "revoke": ["subject","approval"],
   },
-  "BoardReportRpc": {
-    "read": [],
-  },
   "BrainMemoriesRpc": {
     "confirm": ["memory"],
     "contested": ["next"],
@@ -380,7 +377,6 @@ export const rpcParamNames: ParamNames = {
     "openTeamLinks": ["team"],
     "place": [],
     "placeItems": ["input"],
-    "programme": [],
     "readDirectory": [],
     "readDirectoryAccount": ["connectionId"],
     "readHrPlatform": [],
@@ -454,9 +450,6 @@ export const rpcParamNames: ParamNames = {
   "SessionsRpc": {
     "end": ["id"],
     "list": [],
-  },
-  "SignalsRpc": {
-    "list": ["filter"],
   },
   "SkillsRpc": {
     "acceptProposal": ["key"],

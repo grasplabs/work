@@ -16,8 +16,8 @@ import { stateDir } from "./stack.ts";
 
 // A client's onboarding, end to end (GRA-320): Grasp's staff put the
 // agreements in place from Grasp's admin (e2e/admin-steering.ts), and the
-// links that waited for them go out, on the plan the people after it read;
-// and last, with interviews seeded, the admin sees what happens while
+// links that waited for them go out.
+// With interviews seeded, the admin sees what happens while
 // Stephen talks to the team. Its own Playwright project, after all the
 // others (playwright.config.ts). Where an interview stands
 // for staff, Grasp's go, and a team asked in late are core's tests

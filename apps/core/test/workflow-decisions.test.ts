@@ -12,7 +12,6 @@ import { describe, expect, it, vi } from "vite-plus/test";
 import { memberOf, membersAmong } from "../src/auth/identity.ts";
 import { approveBinding, revokeBinding } from "../src/binding-approvals.ts";
 import { teamsAdapter } from "../src/channels/teams.ts";
-import { refreshDailySignals } from "../src/daily-signals.ts";
 import {
   answerDecision,
   confirmDecision,
@@ -21,7 +20,6 @@ import {
   reviewDecision,
   waitingDecisions,
 } from "../src/decisions/decisions.ts";
-import { listSignals } from "../src/signals-rpc.ts";
 import { publishCatalogContract } from "../src/workflow-catalog.ts";
 import { editWorkflowDraft, workflowDraft } from "../src/workflow-editor.ts";
 import { shareWorkflowResource } from "../src/workflow-members.ts";
@@ -1127,59 +1125,6 @@ describe("asking the people a JSON workflow's decision is for", () => {
       3_600_000
     );
     await expect(inboxOf(asked)).resolves.toStrictEqual([theirs]);
-  });
-
-  it("counts its decisions among the waits for people and the corrections the signals show", async () => {
-    const { admin, owner, reviewer, workflow } = await approvalWorkflow();
-    const declined = await started(owner, workflow.id, 5000);
-    await confirmedAnswer(reviewer, await openedBy(declined), {
-      approved: false,
-    });
-    await ended(owner, workflow.id, declined);
-    const waiting = await started(owner, workflow.id, 6000);
-    const open = await openedBy(waiting);
-    await refreshDailySignals(env, new Date());
-    const { signals } = await listSignals(env, admin, {});
-    const ours = signals
-      .filter((signal) => signal.workflow === workflow.name)
-      .map(({ kind, app, subject, evidence }) => ({
-        kind,
-        app,
-        subject,
-        evidence:
-          "oldest" in evidence
-            ? evidence.oldest?.map(({ decision, run, step }) => ({
-                decision,
-                run,
-                step,
-              }))
-            : evidence,
-      }))
-      .map(({ evidence, ...signal }) => ({
-        ...signal,
-        evidence:
-          evidence !== undefined &&
-          !Array.isArray(evidence) &&
-          "answered" in evidence
-            ? { answered: evidence.answered, rejected: evidence.rejected }
-            : evidence,
-      }));
-    expect(ours).toStrictEqual(
-      expect.arrayContaining([
-        {
-          kind: "waiting_for_person",
-          app: null,
-          subject: `person:${reviewer.userId}`,
-          evidence: [{ decision: open, run: waiting, step: "review" }],
-        },
-        {
-          kind: "correction",
-          app: null,
-          subject: "review",
-          evidence: { answered: 1, rejected: 1 },
-        },
-      ])
-    );
   });
 });
 

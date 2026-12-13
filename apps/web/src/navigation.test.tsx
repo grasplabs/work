@@ -168,7 +168,7 @@ const shown = async ({
     "notifications.markRead": () => null,
     "unknownOutcomes.listAll": () => [],
     "onboarding.behind": () => true,
-    "boardReport.read": () => null,
+    "workflows.activity": () => null,
   };
   // Who is signed in, and each call of a page, noted; one the test
   // doesn't answer is refused.
@@ -235,16 +235,16 @@ const shown = async ({
   });
   const start = createRoute({ getParentRoute: () => shell, path: "/" });
   // A page whose loader hands its read on unawaited, as the Connectors' does.
-  const reports = createRoute({
+  const runs = createRoute({
     getParentRoute: () => shell,
-    path: "/reports",
+    path: "/workflows/runs",
     loader: () => ({
       summary: loadFromCore(
         core,
-        async (reached) => await reached.boardReport.read()
+        async (reached) => await reached.workflows.activity()
       ),
     }),
-    component: () => <p>Reports</p>,
+    component: () => <p>Runs</p>,
   });
   // One whose loader hands on its read through a helper of its own, as
   // the Runs page's log once did: a promise `loadFromCore` never saw.
@@ -265,7 +265,7 @@ const shown = async ({
   const signIn = placed(signInRoute, "/sign-in", top);
   const router = createRouter({
     routeTree: top.addChildren([
-      shell.addChildren([start, reports, log, ...pages]),
+      shell.addChildren([start, runs, log, ...pages]),
       signIn,
     ]),
     history: createMemoryHistory({ initialEntries: ["/"] }),
@@ -404,32 +404,28 @@ describe("going from page to page", () => {
   it("shows a page whose unawaited read loaded as its link was pointed at without reading again", async () => {
     const { asked, router } = await shown();
     await act(async () => {
-      await router.preloadRoute({ to: "/reports" });
+      await router.preloadRoute({ to: "/workflows/runs" });
     });
     await settled();
     await act(async () => {
-      // SAFETY: a page of this test's tree, which the app's routes don't name.
-      // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- see SAFETY
-      await router.navigate({ to: "/reports" as never });
+      await router.navigate({ to: "/workflows/runs" });
     });
     await settled();
-    expect(asked).toStrictEqual(["boardReport.read"]);
+    expect(asked).toStrictEqual(["workflows.activity"]);
   });
 
   it("reads a page's unawaited read again on the click when it didn't load as its link was pointed at", async () => {
-    const { asked, router } = await shown({ failing: ["boardReport.read"] });
+    const { asked, router } = await shown({ failing: ["workflows.activity"] });
     await act(async () => {
-      await router.preloadRoute({ to: "/reports" });
+      await router.preloadRoute({ to: "/workflows/runs" });
     });
     await settled();
-    expect(asked).toStrictEqual(["boardReport.read"]);
+    expect(asked).toStrictEqual(["workflows.activity"]);
     await act(async () => {
-      // SAFETY: a page of this test's tree, which the app's routes don't name.
-      // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- see SAFETY
-      await router.navigate({ to: "/reports" as never });
+      await router.navigate({ to: "/workflows/runs" });
     });
     await settled();
-    expect(asked).toStrictEqual(["boardReport.read", "boardReport.read"]);
+    expect(asked).toStrictEqual(["workflows.activity", "workflows.activity"]);
   });
 
   it("reads a page's unawaited read again on the click when a helper of its own handed it on", async () => {

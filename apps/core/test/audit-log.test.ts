@@ -551,6 +551,28 @@ describe("AuditLog search", () => {
     expect(page?.next).toBeNull();
   });
 
+  it("finds historical improvement events by type after the weekly report ended", async () => {
+    const log = newLog();
+    const computed = newEvent("improvement.signals.computed");
+    const read = newEvent("improvement.signals.read");
+    await log.append([computed, read]);
+    await evictDurableObject(log);
+    const matching = async (type: "action" | "read") => {
+      const page = await log.search({
+        filter: { type },
+        order: "oldest",
+        limit: 10,
+      });
+      return page?.records.map(({ event, verified }) => ({ event, verified }));
+    };
+    await expect(matching("action")).resolves.toStrictEqual([
+      { event: computed, verified: true },
+    ]);
+    await expect(matching("read")).resolves.toStrictEqual([
+      { event: read, verified: true },
+    ]);
+  });
+
   it("returns what it stored byte for byte, with defaults added since", async () => {
     const log = newLog();
     // An event as a release before `provenance` and `detail` had defaults

@@ -26,55 +26,6 @@ const runIsThere = (sql: SqlStorage): boolean =>
     .exec("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'run'")
     .toArray().length > 0;
 
-/**
- * Where a sealed build's run keeps the task whose step's failure it ended
- * with, as its host named it (resource-runs.ts, `keepFailedTask`): a
- * table of its object's SQLite, dropped with the run by the engine's
- * removal of it. Written as the run fails, before the engine records the
- * failure, and read as its end is told (`notify`).
- */
-const failedTaskTable = "grasp_run_failed_task";
-
-/**
- * Keeps `task` as the one the run in `sql` failed at, while it is there;
- * none (`null`) forgets any an earlier activation kept, so only the end
- * the run is failing with now names one.
- */
-const keepFailedTaskIn = (sql: SqlStorage, task: string | null): void => {
-  if (!runIsThere(sql)) {
-    return;
-  }
-  if (task === null) {
-    sql.exec(`DROP TABLE IF EXISTS ${failedTaskTable}`);
-    return;
-  }
-  sql.exec(
-    `CREATE TABLE IF NOT EXISTS ${failedTaskTable} (singleton INTEGER PRIMARY KEY CHECK (singleton = 1), task TEXT NOT NULL)`
-  );
-  sql.exec(
-    `INSERT INTO ${failedTaskTable} (singleton, task) VALUES (1, ?) ON CONFLICT (singleton) DO UPDATE SET task = excluded.task`,
-    task
-  );
-};
-
-/** The task the run in `sql` failed at (`keepFailedTaskIn`), if kept. */
-const failedTaskIn = (sql: SqlStorage): string | null => {
-  const there =
-    sql
-      .exec(
-        "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?",
-        failedTaskTable
-      )
-      .toArray().length > 0;
-  if (!there) {
-    return null;
-  }
-  const [row] = sql
-    .exec<{ task: string }>(`SELECT task FROM ${failedTaskTable}`)
-    .toArray();
-  return row?.task ?? null;
-};
-
 /** A kept failure, as the host kept it: a step's error, or nothing. */
 const keptFailureSchema = z.object({
   name: z.string(),
@@ -322,9 +273,6 @@ export class WorkflowRuns extends WorkflowRun<Env> {
           step,
           {
             modelSends: modelSendsIn(this.ctx.storage.sql),
-            keepFailedTask: (task) => {
-              keepFailedTaskIn(this.ctx.storage.sql, task);
-            },
             leaseOf: (key, attempt) => this.#leaseOf(key, attempt),
             ...(this.#activation === undefined
               ? {}
@@ -637,16 +585,7 @@ export class WorkflowRuns extends WorkflowRun<Env> {
         : undefined;
     const failureCode = failure?.code ?? null;
     await (pin.type === "resource"
-      ? projectResourceRun(
-          this.env,
-          latest.instanceId,
-          engine,
-          failureCode,
-          async () =>
-            await Promise.resolve(
-              failure === undefined ? null : failedTaskIn(this.ctx.storage.sql)
-            )
-        )
+      ? projectResourceRun(this.env, latest.instanceId, engine, failureCode)
       : projectCandidateRun(this.env, latest.instanceId, engine, failureCode));
     // A page's pause or resume of it settles from where the engine has
     // the run now, and which controls it took, read together here from

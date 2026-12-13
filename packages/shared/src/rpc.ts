@@ -2,7 +2,6 @@ import type { AiProvidersApi } from "./ai-providers.ts";
 import type { AppsApi } from "./apps.ts";
 import type { AuditApi } from "./audit-log.ts";
 import type { BindingApprovalsApi } from "./binding-approvals.ts";
-import type { BoardReportApi } from "./board-report.ts";
 import type { BrainMemoriesApi } from "./brain-memories.ts";
 import type { BrainSourcesApi } from "./brain-sources.ts";
 import type { BrainApi } from "./brain.ts";
@@ -34,7 +33,6 @@ import type { PagesApi } from "./pages.ts";
 import type { PermissionsApi } from "./permissions.ts";
 import type { Role } from "./roles.ts";
 import type { SessionsApi } from "./sign-in.ts";
-import type { SignalsApi } from "./signals.ts";
 import type { SkillsApi } from "./skills.ts";
 import type { StephenRequestsApi } from "./stephen-requests.ts";
 import type { WaitingApi } from "./waiting.ts";
@@ -108,8 +106,6 @@ export interface SessionApi {
    * and each chat's messages as they stream in.
    */
   readonly chats: ChatsApi;
-  /** The weekly report on the programme with Grasp, as the person may read it. */
-  readonly boardReport: BoardReportApi;
   /** The person's own sessions: the browsers they are signed in on, and ending one. */
   readonly sessions: SessionsApi;
   /** The person's own accounts on chat platforms, linked so the agent knows them there. */
@@ -249,14 +245,8 @@ export interface SessionApi {
    */
   readonly unknownOutcomes: UnknownOutcomesApi;
   /**
-   * Improvement signals from runs and the audit log, computed daily: every
-   * one for admins, an App's for its builders.
-   */
-  readonly signals: SignalsApi;
-  /**
    * The onboarding: who works where, the plan, and numbers per team, never
-   * anyone's words. Admins only, Grasp staff included; its programme (the
-   * dates and the stage) for everyone signed in.
+   * anyone's words. Anyone signed in can check whether it is behind them.
    */
   readonly onboarding: OnboardingApi;
   /** Whether the company may come in yet: Grasp's go. */

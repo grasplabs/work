@@ -29,7 +29,7 @@ import {
   brainUploadErrors,
 } from "@grasp-os/shared/brain-sources";
 import { instructionFileErrors } from "@grasp-os/shared/instruction-files";
-import { onboardingErrors, planDays } from "@grasp-os/shared/onboarding";
+import { onboardingErrors } from "@grasp-os/shared/onboarding";
 import { organizationErrors } from "@grasp-os/shared/organization";
 import { skillErrors } from "@grasp-os/shared/skills";
 import { workflowResourceErrors } from "@grasp-os/shared/workflow-resources";
@@ -608,26 +608,8 @@ const seedOwnWorkflow = async (
 };
 
 /**
- * How many whole weeks before this one the programme began: the
- * prototype's programme is in its fifth week of eight.
- */
-const programmeWeeksAgo = 4;
-
-/** The Monday (UTC) `weeks` before this week's, as `YYYY-MM-DD`. */
-const mondayWeeksAgo = (weeks: number): string => {
-  const today = new Date();
-  today.setUTCHours(0, 0, 0, 0);
-  const sinceMonday = (today.getUTCDay() + 6) % 7;
-  return new Date(today.getTime() - (sinceMonday + weeks * 7) * dayMs)
-    .toISOString()
-    .slice(0, 10);
-};
-
-/**
  * The onboarding, as an admin sets it up: who works where, and the plan
- * for the interviews. Core plans them from today on, so a plan the seed
- * saves is then moved back in the Onboarding object's state, to the
- * programme's week the prototype shows. Without the agreements, which
+ * for the interviews starting today. Without the agreements, which
  * only Grasp's staff record, no link opens or goes out. Returns whether
  * it set anything up.
  */
@@ -642,26 +624,6 @@ const seedOnboarding = async (adminSession: Session): Promise<boolean> => {
   }
   const today = new Date().toISOString().slice(0, 10);
   await onboarding.savePlan({ start: today });
-  // A plan is never moved once saved, a developer's own included, so a
-  // move that fails says so rather than leaving week one unnoticed.
-  try {
-    const state = localObject("Onboarding", "onboarding", "1");
-    try {
-      state.prepare("UPDATE onboarding SET plan = ? WHERE id = 1").run(
-        JSON.stringify({
-          start: mondayWeeksAgo(programmeWeeksAgo),
-          days: planDays.usual,
-        })
-      );
-    } finally {
-      state.close();
-    }
-  } catch (error) {
-    throw new Error(
-      `The onboarding's plan was saved from today, but couldn't be moved back to the programme's fifth week; start over to try again (${error instanceof Error ? error.message : String(error)})`,
-      { cause: error }
-    );
-  }
   return true;
 };
 

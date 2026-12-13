@@ -555,7 +555,7 @@ const typeRules: readonly {
   // client-connectors.ts).
   { action: "client_connector", type: "config" },
   { action: "platform", type: "platform_update" },
-  // Improvement signals: the daily computation, and reading them.
+  // Keep events from the retired weekly report searchable by type.
   { action: "improvement.signals.computed", type: "action" },
   { action: "improvement.signals.read", type: "read" },
   // Events already in the log from the removed published templates: a

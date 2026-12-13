@@ -67,15 +67,11 @@ const dayOf = (day: string, completed = 0, failed = 0) => ({
   day,
   completed,
   failed,
-  waiting: 0,
-  other: 0,
-  withPerson: 0,
 });
 
 /** The week as core counts the runs of `everyRun`. */
 const week: RunActivity = {
-  from: "2026-11-29",
-  to: "2026-12-05",
+  runs: { total: 3 },
   days: [
     dayOf("2026-11-29"),
     dayOf("2026-11-30"),
@@ -83,27 +79,7 @@ const week: RunActivity = {
     dayOf("2026-12-02"),
     dayOf("2026-12-03"),
     dayOf("2026-12-04", 1, 1),
-    { ...dayOf("2026-12-05"), other: 1 },
-  ],
-  runs: { total: 3, withPerson: 0, withoutPerson: 3 },
-  decisions: { approved: 0, rejected: 0, timedOut: 0, open: 0 },
-  workflows: [
-    {
-      workflowId: workflowResourceIdSchema.parse("invoices"),
-      name: "invoices",
-      started: 2,
-      completed: 0,
-      failed: 1,
-      completedAlone: 0,
-    },
-    {
-      workflowId: workflowResourceIdSchema.parse("quotes"),
-      name: "quotes",
-      started: 1,
-      completed: 1,
-      failed: 0,
-      completedAlone: 1,
-    },
+    dayOf("2026-12-05"),
   ],
 };
 
