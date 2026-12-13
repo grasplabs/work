@@ -32,17 +32,20 @@ import {
 //   closes them, with no tools, and answers in a schema: a summary and
 //   points as plain text, each point citing items by their number in
 //   core's own list. Core keeps only the numbers it listed, mapped to its
-//   own keys, never a key from the answer; drops a sentence of the summary,
-//   or a point, that names a link, an IP or email address or a phone number
-//   (`namesAddress`), its look-alike dots read as dots and characters no
-//   one sees left out; strips those characters and folds all text to one
-//   plain line. The model is told never to name a file, site, address or
-//   phone number, so the filter is the backstop. Home shows it as text,
-//   never as Markdown or HTML, and the page asks the browser to make no
-//   number, address or date a link (apps/web/index.html). An address
-//   disguised past the filter ("evil dot com") can still appear as words:
-//   accepted, as nothing in the brief is a link or is acted on. At worst a
-//   hostile item words the brief badly, for the person who received it.
+//   own keys, never a key from the answer; strips characters no one sees
+//   and folds all text to one plain line; then drops a point, or a sentence
+//   of the summary (the whole summary if what is left still names one),
+//   that names an address as `namesAddress` reads one: a scheme, a host
+//   name or IPv4 address anywhere in a word, an email address, or a phone
+//   number written with "+", with the look-alike dots it lists read as
+//   dots. The model is told never to name a file, site, address or phone
+//   number, so the filter is a backstop, not a guarantee: an address
+//   written another way ("evil dot com", full-width letters, a phone
+//   number without "+", IPv6) can still appear as words. Accepted, as Home
+//   shows the brief as text, never as Markdown or HTML, the page asks the
+//   browser to make no number, address or date a link (apps/web/index.html),
+//   and nothing in the brief is acted on. At worst a hostile item words
+//   the brief badly, for the person who received it.
 // - A connection they chose and can no longer use (removed from its
 //   audience, disconnected, hidden by an admin) is checked at each run,
 //   not when they chose it: only one they can use now is read.
@@ -180,12 +183,16 @@ const answerSchema = z.strictObject({
 
 /**
  * Characters a person can't see that change what they read, as
- * `oneLineText` refuses them in what people write: format and bidi
- * controls (zero-width spaces, U+202E, tag characters), half a surrogate
- * pair, and control characters other than the white space `plainLine`
- * folds.
+ * `oneLineText` refuses them in what people write and more: format and
+ * bidi controls (zero-width spaces, U+202E, tag characters), every other
+ * character Unicode says to draw as nothing (variation selectors, the
+ * combining grapheme joiner), half a surrogate pair, and control
+ * characters other than the white space `plainLine` folds. The zero-width
+ * non-joiner Persian spelling uses goes too: a brief is plain text in the
+ * five languages Grasp speaks, and one left in would hide a dot's
+ * neighbour from `namesAddress`.
  */
-const unseen = /[\p{Cf}\p{Bidi_C}\p{Cs}]|[^\P{Cc}\s]/gu;
+const unseen = /[\p{Default_Ignorable_Code_Point}\p{Cf}\p{Cs}]|[^\P{Cc}\s]/gu;
 
 /** `text` as one plain line of at most `most` characters, nothing unseen in it. */
 const plainLine = (text: string, most: number): string =>
@@ -199,11 +206,18 @@ const plainLine = (text: string, most: number): string =>
 /** Punctuation around a word in a sentence, not part of an address. */
 const aroundWord = /^[\p{Ps}\p{Pi}"'<]+|[\p{Pe}\p{Pf}"'>.,;:!?]+$/gu;
 
-/** A host name: labels and dots, ending in a name of letters. */
-const hostName = /^(?:[\p{L}\p{N}-]+\.)+\p{L}{2,}(?:[/:?#]\S*)?$/u;
+/**
+ * A host name anywhere in a word: labels and dots, ending in a name of two
+ * letters or more, with no letter, digit or dash on either side, so what
+ * prose attaches to it ("evil.test's", "evil.test—today", "evil.com./login")
+ * hides nothing. A date, an amount, a time or an abbreviation of
+ * one-letter parts ("12.03.2027", "4.500", "e.g.", "B.V.") is none.
+ */
+const hostName =
+  /(?:^|[^\p{L}\p{N}-])(?:[\p{L}\p{N}-]+\.)+\p{L}{2,}(?![\p{L}\p{N}-])/u;
 
-/** A dotted IPv4 address, with a port or path or neither. */
-const ipAddress = /^\d{1,3}(?:\.\d{1,3}){3}(?:[/:?#]\S*)?$/u;
+/** A dotted IPv4 address anywhere in a word, with no digit or dot on either side. */
+const ipAddress = /(?:^|[^\p{N}.])\d{1,3}(?:\.\d{1,3}){3}(?![\p{N}]|\.\p{N})/u;
 
 /**
  * A phone number written to be called from anywhere: a `+`, then at least
@@ -247,14 +261,20 @@ const namesAddress = (text: string): boolean => {
 
 /**
  * `text` without its sentences that name an address (`namesAddress`),
- * split as the language's rules split sentences.
+ * split as the language's rules split sentences; none of it if what is
+ * left still names one, as a break inside an address ("payroll-acme。com",
+ * "evil[.]Com") splits it between two sentences that name none alone.
  */
-const withoutAddresses = (text: string): string =>
-  [...new Intl.Segmenter(undefined, { granularity: "sentence" }).segment(text)]
+const withoutAddresses = (text: string): string => {
+  const kept = [
+    ...new Intl.Segmenter(undefined, { granularity: "sentence" }).segment(text),
+  ]
     .map(({ segment }) => segment)
     .filter((sentence) => !namesAddress(sentence))
     .join("")
     .trim();
+  return namesAddress(kept) ? "" : kept;
+};
 
 /**
  * The window taken for a model the gateway's catalog gives none for, and

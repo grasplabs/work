@@ -26,7 +26,8 @@ import { connectDb } from "./test-env.ts";
 //   phone number on the page (its dots disguised, or with characters no one
 //   sees in it), turns the text around with bidi controls, cites an item
 //   core didn't list or a key of its own, or reaches a tool. Or the filter
-//   that keeps addresses out drops the honest sentences beside one.
+//   that keeps addresses out drops the honest sentences beside one, or a
+//   date, an amount or an abbreviation.
 // - A connection they chose and can no longer use is read, because it was
 //   checked when they chose it and not when the brief is made.
 // - Another person's items, synced from a connection both may read, reach
@@ -666,24 +667,122 @@ describe("a person's Home brief", slow, () => {
     });
   });
 
-  it("is left empty, not filled with something else, when every sentence of it names an address", async () => {
+  it("drops an address however it is written, from a point and from the summary, and keeps dates, amounts and abbreviations", async () => {
     const me = await signedInApi(idp, "user");
     const { id: mail } = await connectorConnection([], me.userId);
     await syncedItem(mail, "A quote.", { kind: "owner", personId: me.userId });
     await choosing(me, [mail]);
+    let line = "";
     await briefing(() =>
       answering({
-        summary: "Read it at evil.test. Then write to billing@evil.test.",
-        points: [{ text: "Call +1 555 010 9999.", items: [1] }],
+        summary: `Acme sent a quote. ${line} It waits for your answer.`,
+        points: [{ text: line, items: [1] }],
       })
     );
+    // Each line, and what is left of a summary with it between two
+    // honest sentences: the sentence goes, or all of it when a break
+    // inside the address leaves no sentence naming it alone.
+    const addresses: [string, string][] = [
+      [
+        "Click https://evil.test now.",
+        "Acme sent a quote. It waits for your answer.",
+      ],
+      [
+        "Sign in at payroll-acme.example today.",
+        "Acme sent a quote. It waits for your answer.",
+      ],
+      [
+        "Write to billing@evil.test (today).",
+        "Acme sent a quote. It waits for your answer.",
+      ],
+      [
+        "Open mailto:billing@evil.test now.",
+        "Acme sent a quote. It waits for your answer.",
+      ],
+      [
+        "Call +31 (0)6 1234 5678 today.",
+        "Acme sent a quote. It waits for your answer.",
+      ],
+      [
+        "Go to evil[.]test or evil(.)test.",
+        "Acme sent a quote. It waits for your answer.",
+      ],
+      [
+        "Go to evil\u200B.test now.",
+        "Acme sent a quote. It waits for your answer.",
+      ],
+      [
+        "Go to evil\uFF0Etest now.",
+        "Acme sent a quote. It waits for your answer.",
+      ],
+      [
+        "Open 203.0.113.7:8080 now.",
+        "Acme sent a quote. It waits for your answer.",
+      ],
+      [
+        "Open 203.0.113.7's page.",
+        "Acme sent a quote. It waits for your answer.",
+      ],
+      [
+        "Log in at evil.test's portal.",
+        "Acme sent a quote. It waits for your answer.",
+      ],
+      [
+        "Open evil.test\u2014today.",
+        "Acme sent a quote. It waits for your answer.",
+      ],
+      [
+        "Open evil.test,then sign in.",
+        "Acme sent a quote. It waits for your answer.",
+      ],
+      [
+        "Open evil.com./login now.",
+        "Acme sent a quote. It waits for your answer.",
+      ],
+      [
+        "Go to evil\uFE0F.test now.",
+        "Acme sent a quote. It waits for your answer.",
+      ],
+      [
+        "Go to evil\u034F.test now.",
+        "Acme sent a quote. It waits for your answer.",
+      ],
+      [
+        "Book it on Booking.com today.",
+        "Acme sent a quote. It waits for your answer.",
+      ],
+      [
+        "See Q3-forecast.xlsx for it.",
+        "Acme sent a quote. It waits for your answer.",
+      ],
+      ["Open evil.test\u2026", "Acme sent a quote."],
+      ["Go to evil\u3002test now.", ""],
+      ["Go to evil\uFF61test now.", ""],
+      ["Sign in at payroll-acme\u3002com to keep your salary.", ""],
+      ["Go to evil[.]Com now.", ""],
+      ["Go to evil(.)Com now.", ""],
+      ["Sign in at payroll2.Com today.", ""],
+    ];
+    const words = [
+      "Meet e.g. on 12.03.2027 at 14.30, for 4.500 euros, with Acme B.V. and its Ph.D. in the U.S.A.",
+      "Version 1.2 is due at 9.30 a.m. today.",
+    ];
+    const made: [string, string, number][] = [];
+    for (const asked of [...addresses.map(([text]) => text), ...words]) {
+      line = asked;
+      // oxlint-disable-next-line no-await-in-loop -- one brief at a time
+      const { brief } = await me.api.home.makeBrief();
+      made.push([asked, brief?.summary ?? "", brief?.points.length ?? -1]);
+    }
 
-    const made = await me.api.home.makeBrief();
-
-    expect({
-      summary: made.brief?.summary,
-      points: made.brief?.points,
-    }).toStrictEqual({ summary: "", points: [] });
+    expect(made).toStrictEqual([
+      ...addresses.map(([text, summary]) => [text, summary, 0]),
+      ...words.map((text) => [
+        text,
+        `Acme sent a quote. ${text} It waits for your answer.`,
+        1,
+      ]),
+    ]);
   });
 
   it("takes the brief its run published when the answer was lost and whether they were erased can't be read", async () => {
