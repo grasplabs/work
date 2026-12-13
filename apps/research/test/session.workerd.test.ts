@@ -1,0 +1,1056 @@
+import { randomToken } from "@grasp-os/shared/encoding";
+import { labNotice } from "@grasp-os/shared/interview-lab";
+import { factRevision } from "@grasp-os/shared/interview-links";
+import type { InterviewSave } from "@grasp-os/shared/interview-links";
+import {
+  reset,
+  runDurableObjectAlarm,
+  runInDurableObject,
+} from "cloudflare:test";
+import { env, exports } from "cloudflare:workers";
+import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
+import { z } from "zod";
+
+import type { StudyInterview } from "../src/record.ts";
+import {
+  origin,
+  invite,
+  openVoice,
+  manage,
+  create,
+  post,
+  success,
+  claim,
+  providerResponse,
+} from "./interview.ts";
+
+const save: InterviewSave = {
+  version: 0,
+  progress: {
+    person: "progress",
+    told: true,
+    mode: "talk",
+    lines: [{ from: "person", text: "I answer questions." }],
+    facts: [],
+    phase: "steps",
+    wants: "answer",
+    startedAt: 100,
+    confirmed: 0,
+    adding: false,
+    addedAt: 0,
+  },
+};
+
+const line = { interview: {}, language: "en", text: "Hi", stream: true };
+const refused = async (response: Response, code?: string) => {
+  expect(response.status).toBeGreaterThanOrEqual(400);
+  expect(response.status).toBeLessThan(500);
+  const error = z
+    .strictObject({ code: z.string().min(1) })
+    .parse(await response.json());
+  expect(error.code).toMatch(code ?? /^interview[.]/u);
+};
+
+const research = async () => {
+  const result = await manage({ action: "research" });
+  if (result.type !== "research") {
+    throw new Error("Missing research catalog");
+  }
+  return result;
+};
+
+const mailbox = async () => {
+  const messages: string[] = [];
+  await runInDurableObject(env.LAB.getByName("research"), (instance) => {
+    Reflect.set(instance, "env", {
+      ...env,
+      LAB_TURNSTILE_SECRET: "test-secret",
+      LAB_TURNSTILE_SITE_KEY: "test-site",
+      RESEARCH_MAIL: {
+        send: ({ text }: { text: string }) => {
+          messages.push(text);
+          return { messageId: "test-message" };
+        },
+      },
+    });
+  });
+  return messages;
+};
+
+const fromMessage = (message?: string) => {
+  const link = message?.split("\n").find((value) => value.startsWith(origin));
+  if (link === undefined) {
+    throw new Error("Missing invitation link");
+  }
+  const url = new URL(link);
+  return {
+    id: z.uuid().parse(url.searchParams.get("i")),
+    token: url.hash.slice(1),
+    cookie: `__Host-lab=${randomToken()}`,
+  };
+};
+
+const startRole = async () => {
+  const { personas } = await research();
+  const [role] = personas;
+  if (!role) {
+    throw new Error("Missing persona");
+  }
+  const result = await manage({
+    action: "create",
+    invite: {
+      ...invite,
+      persona: { id: role.id, version: role.version, variant: "distracted" },
+    },
+  });
+  if (result.type !== "created") {
+    throw new Error("Missing invitation");
+  }
+  const browser = fromMessage(result.url);
+  await success(await post(browser, "session", { token: browser.token }));
+  await success(
+    await post(browser, "interview", {
+      action: "participate",
+      input: labNotice,
+    })
+  );
+  return { role, browser };
+};
+
+const catalog = async () => {
+  const response = await exports.default.fetch(`${origin}/api/catalog`);
+  return await success(response);
+};
+
+const enroll = async (input: unknown) =>
+  await exports.default.fetch(`${origin}/api/enroll`, {
+    method: "POST",
+    headers: {
+      origin,
+      "content-type": "application/json",
+      "cf-connecting-ip": "192.0.2.1",
+    },
+    body: JSON.stringify(input),
+  });
+
+describe("Grasp Research sessions", () => {
+  beforeEach(reset);
+
+  it("pins a private role across revisions and only discloses it to the claiming browser", async () => {
+    const { personas } = await research();
+    const [original] = personas;
+    if (!original) {
+      throw new Error("Missing seed persona");
+    }
+    const {
+      id,
+      version,
+      archived: _archived,
+      createdAt: _created,
+      ...profile
+    } = original;
+    const persona = { id, version, variant: "reserved" as const };
+    const command = {
+      action: "create" as const,
+      invite: { ...invite, persona },
+    };
+    const issued = await manage(command);
+    if (issued.type !== "created") {
+      throw new Error("Missing invitation");
+    }
+    await expect(
+      manage({
+        action: "savePersona",
+        id,
+        version,
+        persona: { ...profile, name: "Updated name" },
+      })
+    ).resolves.toStrictEqual({ type: "done" });
+    await expect(manage(command)).resolves.toMatchObject({ type: "error" });
+    await expect(
+      manage({ action: "archivePersona", id, version: version + 1 })
+    ).resolves.toStrictEqual({ type: "done" });
+    const browser = fromMessage(issued.url);
+    await refused(await post(browser, "session", {}));
+    await refused(await post(browser, "results", {}));
+    await expect(
+      success(await post(browser, "session", { token: browser.token }))
+    ).resolves.toMatchObject({ persona: { ...original, variant: "reserved" } });
+    await expect(post(browser, "results", {})).resolves.toMatchObject({
+      status: 409,
+    });
+  });
+
+  it("only shares a completed assessment with the owning browser and staff", async () => {
+    const browser = await claim();
+    await refused(await post(browser, "results", {}), "interview.closed");
+    await success(
+      await post(browser, "interview", {
+        action: "participate",
+        input: labNotice,
+      })
+    );
+    await success(
+      await post(browser, "interview", {
+        action: "save",
+        input: { ...save, progress: { ...save.progress, person: "completed" } },
+      })
+    );
+    const assessment = await success(await post(browser, "results", {}));
+    await expect(
+      manage({ action: "read", id: browser.id })
+    ).resolves.toMatchObject({
+      interview: { assessment },
+    });
+    await refused(
+      await post(
+        { ...browser, cookie: `__Host-lab=${randomToken()}` },
+        "results",
+        {}
+      )
+    );
+    await manage({ action: "delete", id: browser.id });
+    await refused(await post(browser, "results", {}));
+  });
+
+  it("keeps the catalog public and gates registration on verification and configured agents", async () => {
+    await mailbox();
+    const { settings, personas } = await research();
+    const [role] = personas;
+    if (!role) {
+      throw new Error("Missing persona");
+    }
+    const request = {
+      email: "test@example.com",
+      locale: "en",
+      role: "persona",
+      personaId: role.id,
+      turnstileToken: "valid",
+    };
+    await expect(enroll(request)).resolves.toMatchObject({ status: 503 });
+    await expect(
+      enroll({ ...request, version: invite.version })
+    ).resolves.toMatchObject({ status: 400 });
+    await manage({
+      action: "settings",
+      settings: {
+        ...settings,
+        publicRegistration: true,
+        versions: [invite.version],
+      },
+    });
+    const publicData = await catalog();
+    expect(publicData).toMatchObject({
+      registrationOpen: true,
+      turnstileSiteKey: "test-site",
+    });
+    expect(JSON.stringify(publicData)).not.toContain(role.background);
+    expect(JSON.stringify(publicData)).not.toContain("test-secret");
+  });
+
+  it("issues one private link after verification and throttles a repeat", async () => {
+    const messages = await mailbox();
+    const { settings, personas } = await research();
+    const [role] = personas;
+    if (!role) {
+      throw new Error("Missing persona");
+    }
+    const request = {
+      email: "test@example.com",
+      locale: "en",
+      role: "persona",
+      personaId: role.id,
+      turnstileToken: "valid",
+    };
+    await manage({
+      action: "settings",
+      settings: {
+        ...settings,
+        publicRegistration: true,
+        versions: [invite.version],
+      },
+    });
+    const verified = {
+      success: true,
+      action: "enroll",
+      hostname: "interviews.test",
+    };
+    const verify = vi
+      .spyOn(globalThis, "fetch")
+      .mockImplementationOnce(providerResponse({ success: false }))
+      .mockImplementationOnce(providerResponse(verified))
+      .mockImplementationOnce(providerResponse(verified));
+    try {
+      await expect(enroll(request)).resolves.toMatchObject({ status: 403 });
+      const accepted = await enroll(request);
+      expect([accepted.status, await accepted.json()]).toStrictEqual([
+        202,
+        { ok: true },
+      ]);
+      await expect(enroll(request)).resolves.toMatchObject({ status: 429 });
+      const browser = fromMessage(messages[0]);
+      await expect(
+        success(await post(browser, "session", { token: browser.token }))
+      ).resolves.toMatchObject({ persona: role });
+      await expect(
+        manage({ action: "read", id: browser.id })
+      ).resolves.toMatchObject({
+        interview: { delivery: "sent", returning: false, email: request.email },
+      });
+    } finally {
+      verify.mockRestore();
+    }
+  });
+
+  it("rotates mailed links before claim and counts returning addresses only while retained", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    try {
+      const messages = await mailbox();
+      const email = "test@example.com";
+      const command = {
+        action: "email" as const,
+        invite,
+        emails: [email],
+        message: "Welcome",
+      };
+      await manage(command);
+      const first = fromMessage(messages[0]);
+      const resend = { action: "resend" as const, id: first.id };
+      await expect(manage(resend)).resolves.toMatchObject({ type: "error" });
+      vi.setSystemTime(Date.now() + 900_000);
+      await expect(manage(resend)).resolves.toStrictEqual({ type: "done" });
+      await refused(await post(first, "session", { token: first.token }));
+      const second = fromMessage(messages[1]);
+      await success(await post(second, "session", { token: second.token }));
+      vi.setSystemTime(Date.now() + 900_000);
+      await expect(manage(resend)).resolves.toMatchObject({ type: "error" });
+      await manage(command);
+      const repeat = fromMessage(messages[2]);
+      await expect(
+        manage({ action: "read", id: repeat.id })
+      ).resolves.toMatchObject({ interview: { returning: true } });
+      await manage({ action: "delete", id: first.id });
+      await manage({ action: "delete", id: repeat.id });
+      vi.setSystemTime(Date.now() + 900_000);
+      await manage(command);
+      await expect(manage({ action: "list" })).resolves.toMatchObject({
+        rows: [{ email, returning: false }],
+      });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("keeps a staff deletion final when delivery completes later", async () => {
+    const messages: string[] = [];
+    await runInDurableObject(env.LAB.getByName("research"), (instance) => {
+      Reflect.set(instance, "env", {
+        ...env,
+        RESEARCH_MAIL: {
+          send: async ({ text }: { text: string }) => {
+            messages.push(text);
+            const { id } = fromMessage(text);
+            await instance.manage("researcher@grasp.test", {
+              action: "delete",
+              id,
+            });
+            return { messageId: "accepted" };
+          },
+        },
+      });
+    });
+    await expect(
+      manage({
+        action: "email",
+        invite,
+        emails: ["one@example.com"],
+        message: "",
+      })
+    ).resolves.toMatchObject({ sent: 1 });
+    const browser = fromMessage(messages[0]);
+    await refused(await post(browser, "session", { token: browser.token }));
+    await expect(manage({ action: "list" })).resolves.toMatchObject({
+      rows: [],
+    });
+  });
+
+  it("applies the daily send budget across a batch and rejects oversized requests", async () => {
+    const messages = await mailbox();
+    const { settings } = await research();
+    await manage({
+      action: "settings",
+      settings: { ...settings, dailyLimit: 1 },
+    });
+    const batch = {
+      action: "email" as const,
+      invite,
+      emails: ["one@example.com", "two@example.com"],
+      message: "",
+    };
+    await expect(
+      manage({
+        ...batch,
+        emails: Array.from(
+          { length: 21 },
+          (_, index) => `test${index}@example.com`
+        ),
+      })
+    ).resolves.toMatchObject({ type: "error" });
+    await expect(manage(batch)).resolves.toStrictEqual({
+      type: "delivery",
+      sent: 1,
+      failed: 1,
+    });
+    expect(messages).toHaveLength(1);
+    await expect(manage({ action: "list" })).resolves.toMatchObject({
+      rows: [{ delivery: "sent" }],
+    });
+  });
+
+  it("scores only approved evidence and clears the result on a same-length edit", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    const evaluation = {
+      coverage: "mixed",
+      flow: "good",
+      understanding: "good",
+      problems: ["cut_short"],
+      findings: [],
+      matches: [{ target: 0, evidence: 0 }],
+    };
+    const provider = vi.spyOn(globalThis, "fetch").mockImplementationOnce(
+      providerResponse({
+        choices: [
+          {
+            finish_reason: "stop",
+            message: { content: JSON.stringify(evaluation) },
+          },
+        ],
+      })
+    );
+    try {
+      const { role, browser } = await startRole();
+      const store = env.LAB.getByName("research");
+      await runInDurableObject(store, (instance) => {
+        Reflect.set(instance, "env", { ...env, LAB_MISTRAL_KEY: "test" });
+      });
+      const [text] = role.facts;
+      if (text === undefined) {
+        throw new Error("Missing role facts");
+      }
+      const fact = { id: "f1", tag: "step" as const, text, record: text };
+      const progress = {
+        ...save.progress,
+        person: "completed",
+        lines: [
+          { from: "stephen", text: "What do you do?" },
+          { from: "person", text },
+        ],
+        facts: [fact],
+      };
+      await success(
+        await post(browser, "interview", {
+          action: "save",
+          input: { version: 0, progress },
+        })
+      );
+      await success(
+        await post(browser, "interview", {
+          action: "approve",
+          input: [{ id: fact.id, revision: await factRevision(fact) }],
+        })
+      );
+      vi.setSystemTime(Date.now() + 3000);
+      await runDurableObjectAlarm(store);
+      const score = Math.round(100 / role.facts.length);
+      await expect(
+        success(await post(browser, "results", {}))
+      ).resolves.toMatchObject({ score, discovered: [text], pending: false });
+      await expect(manage({ action: "list" })).resolves.toMatchObject({
+        rows: [{ score }],
+      });
+      await success(
+        await post(browser, "interview", {
+          action: "save",
+          input: {
+            version: 1,
+            progress: { ...progress, facts: [{ ...fact, text: "Correction" }] },
+          },
+        })
+      );
+      await expect(
+        success(await post(browser, "results", {}))
+      ).resolves.toMatchObject({ score: null, discovered: [], pending: true });
+    } finally {
+      provider.mockRestore();
+      vi.useRealTimers();
+    }
+  });
+
+  it("joins the research voice agent without disclosing the private brief", async () => {
+    const { role, browser } = await startRole();
+    const provider = vi.spyOn(globalThis, "fetch").mockImplementationOnce(
+      providerResponse({
+        token: "test-conversation",
+        conversation_id: "conv_test",
+      })
+    );
+    try {
+      const session = await success(
+        await post(browser, "interview", openVoice)
+      );
+      expect(session).toMatchObject({
+        location: "eu-residency",
+        conversationToken: "test-conversation",
+      });
+      const context = JSON.stringify(session);
+      expect(context).not.toContain(role.background);
+      for (const fact of role.facts) {
+        expect(context).not.toContain(fact);
+      }
+      expect(context).not.toContain("distracted");
+    } finally {
+      provider.mockRestore();
+    }
+  });
+
+  it("blocks new invitations and voice while paused but preserves withdrawal", async () => {
+    const browser = await claim();
+    await success(
+      await post(browser, "interview", {
+        action: "participate",
+        input: labNotice,
+      })
+    );
+    const { settings } = await research();
+    await manage({
+      action: "settings",
+      settings: { ...settings, paused: true },
+    });
+    await expect(manage({ action: "create", invite })).resolves.toMatchObject({
+      type: "error",
+    });
+    await refused(
+      await post(browser, "interview", openVoice),
+      "interview.voice_not_started"
+    );
+    await refused(await post(browser, "speech", line));
+    await success(await post(browser, "interview", { action: "withdraw" }));
+  });
+
+  it("isolates the participant window and permits only the research workspace for conversation", async () => {
+    const page = await exports.default.fetch(`${origin}/`);
+    await page.body?.cancel();
+    expect(page.headers.get("cross-origin-opener-policy")).toBe("same-origin");
+    expect(page.headers.get("strict-transport-security")).toContain("max-age=");
+    const policy = page.headers.get("content-security-policy");
+    expect(policy).toContain("wss://api.eu.residency.elevenlabs.io");
+    expect(policy).toContain("wss://livekit.rtc.eu.residency.elevenlabs.io");
+    expect(policy).not.toContain("wss://api.elevenlabs.io");
+  });
+
+  it("sets a protected browser cookie without claiming the invitation on a link preview", async () => {
+    const { id, token } = await create();
+    const page = await exports.default.fetch(
+      `${origin}/experiments/interview?i=${id}`
+    );
+    await page.body?.cancel();
+    const cookie = page.headers.get("set-cookie") ?? "";
+    expect(cookie).toMatch(/^__Host-lab=[\w-]{43};/u);
+    expect(cookie.split("; ")).toStrictEqual(
+      expect.arrayContaining([
+        "Path=/",
+        "HttpOnly",
+        "Secure",
+        "SameSite=Lax",
+        "Max-Age=2592000",
+      ])
+    );
+    expect(page.headers.get("referrer-policy")).toBe("no-referrer");
+    await expect(manage({ action: "read", id })).resolves.toMatchObject({
+      interview: { status: "invited" },
+    });
+    await success(
+      await post({ id, cookie: cookie.split(";")[0] ?? "" }, "session", {
+        token,
+      })
+    );
+  });
+
+  it("binds a simultaneous claim to exactly one browser and resumes only that browser", async () => {
+    const first = await create();
+    const second = { id: first.id, cookie: `__Host-lab=${randomToken()}` };
+    const credentials = { token: first.token };
+    const [left, right] = await Promise.all([
+      post(first, "session", credentials),
+      post(second, "session", credentials),
+    ]);
+    const winner = left.ok ? first : second;
+    const loser = left.ok ? second : first;
+    const session = await success(left.ok ? left : right);
+    const metadata = z
+      .strictObject({
+        locale: z.string(),
+        expiresAt: z.number(),
+        participating: z.literal(false),
+        recordingAvailable: z.literal(true),
+        recordingConsent: z.literal(false),
+      })
+      .parse(session);
+    expect(metadata.locale).toBe(invite.locale);
+    await refused(left.ok ? right : left);
+    await expect(
+      success(await post(winner, "session", {}))
+    ).resolves.toStrictEqual(session);
+    await refused(await post(loser, "session", {}));
+    await refused(await post(loser, "session", credentials));
+    await refused(await post(loser, "interview", { action: "open" }));
+  });
+
+  it("requires a cookie and an invitation for the first claim, then checks the interview id", async () => {
+    const browser = await create();
+    const credentials = { token: browser.token };
+    await refused(
+      await post({ ...browser, cookie: "" }, "session", credentials)
+    );
+    await refused(await post(browser, "session", {}));
+    await refused(await post(browser, "session", { token: randomToken() }));
+    await refused(await post(browser, "interview", { action: "open" }));
+    await success(await post(browser, "session", credentials));
+    await refused(
+      await post({ ...browser, cookie: "" }, "interview", { action: "open" })
+    );
+    await expect(
+      manage({ action: "read", id: browser.id })
+    ).resolves.toMatchObject({ interview: { status: "opened" } });
+    const other = await claim();
+    await refused(
+      await post({ ...browser, id: other.id }, "interview", { action: "open" })
+    );
+  });
+
+  it.each([null, "https://interviews.test.example", "http://interviews.test"])(
+    "rejects origin %s on both endpoints",
+    async (source) => {
+      const browser = await create();
+      const credentials = { token: browser.token };
+      await refused(await post(browser, "session", credentials, source));
+      await expect(
+        manage({ action: "read", id: browser.id })
+      ).resolves.toMatchObject({ interview: { status: "invited" } });
+      await success(await post(browser, "session", credentials));
+      await refused(
+        await post(browser, "interview", { action: "withdraw" }, source)
+      );
+      await success(await post(browser, "interview", { action: "open" }));
+    }
+  );
+
+  it("rejects malformed requests and private commands on the public endpoint", async () => {
+    const browser = await create();
+    await refused(await post(browser, "session", "{"));
+    await refused(
+      await post({ ...browser, id: "invalid" }, "session", {
+        token: browser.token,
+      })
+    );
+    await success(await post(browser, "session", { token: browser.token }));
+    await Promise.all(
+      [
+        "{",
+        { action: "list" },
+        { action: "read", id: browser.id },
+        { action: "participate", input: true },
+      ].map(async (body) => {
+        await refused(await post(browser, "interview", body));
+      })
+    );
+    await expect(
+      manage({ action: "read", id: browser.id })
+    ).resolves.toMatchObject({ interview: { consentAt: null } });
+  });
+
+  it("requires current consent before saving", async () => {
+    const browser = await claim();
+    const { id } = browser;
+    const metrics = {
+      device: "phone",
+      participantMs: 2000,
+      interviewerMs: 1000,
+      silenceMs: 500,
+      overlapMs: 100,
+      responses: 1,
+      responseMs: 200,
+      interruptions: 1,
+      connectionFailures: 0,
+      microphoneFailures: 1,
+    };
+    const request = { action: "save", input: save, metrics };
+    await refused(
+      await post(browser, "interview", request),
+      "interview.not_participating"
+    );
+    await refused(
+      await post(browser, "interview", {
+        action: "participate",
+        input: labNotice + 1,
+      }),
+      "interview.notice_changed"
+    );
+    await expect(manage({ action: "read", id })).resolves.toMatchObject({
+      type: "detail",
+      interview: { status: "opened", progress: null, consentAt: null },
+    });
+    await expect(
+      success(
+        await post(browser, "interview", {
+          action: "participate",
+          input: labNotice,
+        })
+      )
+    ).resolves.toMatchObject({ notice: labNotice });
+    await refused(
+      await post(browser, "interview", {
+        ...request,
+        metrics: { ...metrics, audio: "no" },
+      }),
+      "interview.invalid"
+    );
+    await expect(
+      success(await post(browser, "interview", request))
+    ).resolves.toMatchObject({ saved: true, version: 1 });
+    await expect(
+      success(
+        await post(browser, "interview", {
+          ...request,
+          metrics: { ...metrics, participantMs: 0 },
+        })
+      )
+    ).resolves.toMatchObject({ saved: false });
+    await expect(manage({ action: "read", id })).resolves.toMatchObject({
+      interview: { metrics },
+    });
+  });
+
+  it("retains a consented interview for its stated year and drops unused invites after 30 days", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    try {
+      const now = Date.now();
+      const day = 86_400_000;
+      const unused = await create(365);
+      const opened = await create(365);
+      const browser = await create(365);
+      await success(await post(opened, "session", { token: opened.token }));
+      vi.setSystemTime(now + 20 * day);
+      const claimed = await post(browser, "session", { token: browser.token });
+      expect(claimed.headers.get("set-cookie")).toContain("Max-Age=31536000");
+      await expect(success(claimed)).resolves.toMatchObject({
+        expiresAt: now + 365 * day,
+      });
+      await success(
+        await post(browser, "interview", {
+          action: "participate",
+          input: labNotice,
+        })
+      );
+      vi.setSystemTime(now + 30 * day);
+      await refused(await post(unused, "session", { token: unused.token }));
+      await refused(
+        await post(opened, "interview", {
+          action: "participate",
+          input: labNotice,
+        })
+      );
+      await expect(
+        runDurableObjectAlarm(env.LAB.getByName("research"))
+      ).resolves.toBeTruthy();
+      await expect(manage({ action: "list" })).resolves.toMatchObject({
+        rows: [{ id: browser.id, expiresAt: now + 365 * day }],
+      });
+      vi.setSystemTime(now + 365 * day - 1);
+      await success(await post(browser, "session", {}));
+      vi.setSystemTime(now + 365 * day);
+      await refused(await post(browser, "session", {}));
+      await expect(
+        manage({ action: "read", id: browser.id })
+      ).resolves.toMatchObject({ type: "error" });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("queues a review on completion and expires access before the erasure alarm", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    try {
+      const browser = await claim();
+      const { id } = browser;
+      const store = env.LAB.getByName("research");
+      await success(
+        await post(browser, "interview", {
+          action: "participate",
+          input: labNotice,
+        })
+      );
+      await success(
+        await post(browser, "interview", {
+          action: "save",
+          input: {
+            ...save,
+            progress: { ...save.progress, person: "completed" },
+          },
+        })
+      );
+      vi.setSystemTime(Date.now() + 3000);
+      await expect(runDurableObjectAlarm(store)).resolves.toBeTruthy();
+      await expect(manage({ action: "read", id })).resolves.toMatchObject({
+        type: "detail",
+        interview: { status: "completed", reviewStatus: "unavailable" },
+      });
+      vi.setSystemTime(Date.now() + invite.retentionDays * 86_400_000);
+      await refused(await post(browser, "interview", { action: "open" }));
+      await expect(manage({ action: "read", id })).resolves.toMatchObject({
+        type: "error",
+      });
+      await expect(runDurableObjectAlarm(store)).resolves.toBeTruthy();
+      vi.useRealTimers();
+      await expect(manage({ action: "list" })).resolves.toMatchObject({
+        type: "list",
+        rows: [],
+      });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("suspends speech, joins and grading without spending quota when a version is reassigned", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    try {
+      const browser = await claim();
+      const store = env.LAB.getByName("research");
+      await success(
+        await post(browser, "interview", {
+          action: "participate",
+          input: labNotice,
+        })
+      );
+      // Override only this instance's bindings. reset() discards it before the next test.
+      await runInDurableObject(store, (instance) => {
+        Reflect.set(instance, "env", {
+          ...env,
+          LAB_AGENTS: JSON.stringify({
+            recordingEnabled: false,
+            providerRetentionDays: 30,
+            agents: { [invite.version]: "agent_replacement" },
+          }),
+          LAB_MISTRAL_KEY: "test",
+        });
+      });
+      const speech = await post(browser, "speech", line);
+      expect(speech.status).toBe(503);
+      await refused(
+        await post(browser, "interview", openVoice),
+        "interview.voice_not_started"
+      );
+      await expect(
+        runInDurableObject(store, (_, state) => {
+          const record = state.storage.kv.get<StudyInterview>(browser.id);
+          return [record?.voiceStarts, record?.speechCharacters];
+        })
+      ).resolves.toStrictEqual([0, 0]);
+      await success(
+        await post(browser, "interview", {
+          action: "save",
+          input: {
+            ...save,
+            progress: { ...save.progress, person: "completed" },
+          },
+        })
+      );
+      vi.setSystemTime(Date.now() + 3000);
+      await runDurableObjectAlarm(store);
+      await expect(
+        manage({ action: "read", id: browser.id })
+      ).resolves.toMatchObject({
+        interview: { reviewStatus: "unavailable" },
+      });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("speaks the guide and refuses typed conversations and saves", async () => {
+    const browser = await claim();
+    await refused(
+      await post(browser, "speech", line),
+      "interview.not_participating"
+    );
+    await success(
+      await post(browser, "interview", {
+        action: "participate",
+        input: labNotice,
+      })
+    );
+    const speech = await post(browser, "speech", line);
+    expect(speech.status).toBe(200);
+    await expect(speech.text()).resolves.toContain("SUQz");
+    await refused(
+      await post(browser, "interview", {
+        action: "openVoice",
+        input: { ...openVoice.input, textOnly: true },
+      }),
+      "interview.invalid"
+    );
+    await refused(
+      await post(browser, "interview", {
+        action: "save",
+        input: { ...save, progress: { ...save.progress, mode: "type" } },
+      }),
+      "interview.invalid"
+    );
+  });
+
+  it("keeps staff notes and credentials private", async () => {
+    const browser = await claim();
+    const { id } = browser;
+    await success(
+      await post(browser, "interview", {
+        action: "participate",
+        input: labNotice,
+      })
+    );
+    await success(
+      await post(browser, "interview", { action: "save", input: save })
+    );
+    const note = { line: 0, text: "Ask about routing" };
+    await manage({ action: "note", id, ...note });
+    const detail = await manage({ action: "read", id });
+    expect(detail).toMatchObject({
+      type: "detail",
+      interview: {
+        id,
+        status: "started",
+        notes: [{ ...note, author: "researcher@grasp.test" }],
+        progress: { lines: save.progress.lines },
+      },
+    });
+    const list = await manage({ action: "list" });
+    expect(list).toMatchObject({
+      type: "list",
+      rows: [{ id, status: "started" }],
+    });
+    const opened = await success(
+      await post(browser, "interview", { action: "open" })
+    );
+    expect(opened).toMatchObject({
+      name: "Alex",
+      progress: { lines: save.progress.lines },
+    });
+    for (const secret of [
+      note.text,
+      "researcher@grasp.test",
+      "agent_test",
+      id,
+    ]) {
+      expect(JSON.stringify(opened)).not.toContain(secret);
+    }
+    for (const secret of [
+      browser.token,
+      browser.cookie.slice("__Host-lab=".length),
+    ]) {
+      expect(JSON.stringify([list, detail, opened])).not.toContain(secret);
+    }
+  });
+
+  it.each(["invited", "opened"])(
+    "revokes an interview in the %s state",
+    async (state) => {
+      const browser = state === "invited" ? await create() : await claim();
+      const { id, token } = browser;
+      await manage({ action: "revoke", id });
+      await refused(await post(browser, "session", { token }));
+      await refused(await post(browser, "session", {}));
+      await refused(await post(browser, "interview", { action: "open" }));
+      await expect(manage({ action: "read", id })).resolves.toMatchObject({
+        type: "detail",
+        interview: { status: "revoked" },
+      });
+    }
+  );
+
+  it("keeps the staff trail after deletion and expires it even when the study is idle", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    try {
+      const now = Date.now();
+      const store = env.LAB.getByName("research");
+      const { id } = await claim();
+      const trail = async () =>
+        await runInDurableObject(store, (_, state) =>
+          state.storage.sql
+            .exec<{ action: string; staff: string }>(
+              "SELECT action,staff FROM access_log WHERE interview=? ORDER BY rowid",
+              id
+            )
+            .toArray()
+        );
+      await manage({ action: "read", id });
+      await manage({ action: "delete", id });
+      await expect(manage({ action: "read", id })).resolves.toMatchObject({
+        type: "error",
+      });
+      const deadline = now + 30 * 86_400_000;
+      vi.setSystemTime(deadline - 1);
+      await runDurableObjectAlarm(store);
+      await expect(trail()).resolves.toStrictEqual(
+        ["create", "read", "delete"].map((action) => ({
+          action,
+          staff: "researcher@grasp.test",
+        }))
+      );
+      await expect(
+        runInDurableObject(
+          store,
+          async (_, state) => await state.storage.getAlarm()
+        )
+      ).resolves.toBe(deadline);
+      vi.setSystemTime(deadline);
+      await runDurableObjectAlarm(store);
+      await expect(trail()).resolves.toStrictEqual([]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it.each([
+    { action: "delete", expected: { deleted: true } },
+    { action: "withdraw", expected: { withdrawn: true } },
+    { action: "staff deletion", expected: { type: "done" } },
+  ])(
+    "$action removes the interview and invalidates access",
+    async ({ action, expected }) => {
+      const browser = await claim();
+      const { id, token } = browser;
+      await success(
+        await post(browser, "interview", {
+          action: "participate",
+          input: labNotice,
+        })
+      );
+      await success(
+        await post(browser, "interview", { action: "save", input: save })
+      );
+      const result =
+        action === "staff deletion"
+          ? await manage({ action: "delete", id })
+          : await success(await post(browser, "interview", { action }));
+      expect(result).toMatchObject(expected);
+      await refused(await post(browser, "interview", { action: "open" }));
+      await refused(await post(browser, "session", { token }));
+      await expect(manage({ action: "read", id })).resolves.toMatchObject({
+        type: "error",
+      });
+      await expect(manage({ action: "list" })).resolves.toMatchObject({
+        type: "list",
+        rows: [],
+      });
+    }
+  );
+});

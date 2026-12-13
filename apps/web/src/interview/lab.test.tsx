@@ -1,5 +1,6 @@
 // @vitest-environment happy-dom
 import { labNotice } from "@grasp-os/shared/interview-lab";
+import type { PersonaBrief } from "@grasp-os/shared/interview-lab";
 import type {
   InterviewApi,
   InterviewSession,
@@ -14,7 +15,9 @@ import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 import { formatDateTime } from "../format.ts";
 import { UiWords } from "../frame/ui-words.tsx";
 import { LabInterview, LabWelcome } from "./lab.tsx";
+import type { LabRecordingHost } from "./lab.tsx";
 import { freshProgress } from "./progress.ts";
+import { useRecordingStatus } from "./research-audio.ts";
 import { fakeInterview, refusedWith } from "./test-interview.ts";
 
 Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
@@ -35,22 +38,138 @@ const session: InterviewSession = {
   withdrawn: false,
   removing: false,
 };
+const persona: PersonaBrief = {
+  id: "0d2b8d7e-7f4f-4f43-9f43-5b8f5a7e2c11",
+  version: 2,
+  createdAt: 0,
+  archived: false,
+  name: "Mara Visser",
+  title: "Planner",
+  company: "Northwind",
+  team: "Logistics",
+  kind: "own",
+  background: "Plans the weekly routes for twelve drivers.",
+  facts: ["Routes are rebuilt every Monday in a spreadsheet."],
+  variant: "reserved",
+};
 let root: Root | undefined;
 
-const render = async (api: InterviewApi): Promise<void> => {
+/** What the recorder holds: off, or ready for clips once they said yes. */
+const RecorderProbe = () => (
+  <output>{`recorder:${useRecordingStatus()}`}</output>
+);
+
+/** The lab's recording calls, as the research site makes them. */
+const recordingHost = () => ({
+  participate: vi.fn<LabRecordingHost["participate"]>(
+    async (notice) =>
+      await Promise.resolve({ notice, at: "2026-12-13T10:00:00Z" })
+  ),
+  upload: vi.fn<LabRecordingHost["upload"]>(async () => {
+    await Promise.resolve();
+  }),
+  remove: vi.fn<LabRecordingHost["remove"]>(
+    async () => await Promise.resolve({ removed: true })
+  ),
+});
+
+const render = async (
+  api: InterviewApi,
+  extra: {
+    persona?: PersonaBrief;
+    results?: string;
+    participating?: boolean;
+    recording?: { host: LabRecordingHost; consent: boolean };
+  } = {}
+): Promise<void> => {
   const host = document.createElement("div");
   document.body.append(host);
+  const { results, recording } = extra;
   await act(async () => {
     root = createRoot(host);
     root.render(
       <I18nProvider i18n={i18n}>
         <UiWords>
-          <LabInterview api={api} locale="en" expiresAt={expiresAt} />
+          <LabInterview
+            api={api}
+            locale="en"
+            expiresAt={expiresAt}
+            persona={extra.persona}
+            renderResults={
+              results === undefined ? undefined : () => <p>{results}</p>
+            }
+            participating={extra.participating}
+            recordingHost={recording?.host}
+            recordingAvailable={recording !== undefined}
+            recordingConsent={recording?.consent}
+          />
+          <RecorderProbe />
         </UiWords>
       </I18nProvider>
     );
     await Promise.resolve();
   });
+};
+
+/** The browser's audio: microphones it gives and the notes it plays, counted. */
+const audio = { notes: 0 };
+const FakeAudioContext = function FakeAudioContext() {
+  const ramp = vi.fn<() => void>();
+  return {
+    state: "running",
+    currentTime: 0,
+    destination: {},
+    audioWorklet: {
+      addModule: async () => {
+        await Promise.reject(new Error("No worklets here."));
+      },
+    },
+    createAnalyser: () => ({
+      fftSize: 1024,
+      connect: vi.fn<() => void>(),
+      getByteTimeDomainData: (data: Uint8Array) => data.fill(128),
+    }),
+    createMediaStreamSource: () => ({ connect: vi.fn<() => void>() }),
+    createGain: () => ({
+      gain: { setValueAtTime: ramp, exponentialRampToValueAtTime: ramp },
+      connect: (to: unknown) => to,
+    }),
+    createOscillator() {
+      audio.notes += 1;
+      return {
+        frequency: { value: 0 },
+        connect: (to: unknown) => to,
+        start: vi.fn<() => void>(),
+        stop: vi.fn<() => void>(),
+      };
+    },
+    resume: async () => {
+      await Promise.resolve();
+    },
+    close: async () => {
+      await Promise.resolve();
+    },
+  };
+};
+
+/** The browser's microphone: given, or refused, as the test sets it as it goes. */
+const browserMic = (answer: { given: boolean }) => {
+  const asked = vi.fn<() => Promise<unknown>>(async () => {
+    if (!answer.given) {
+      throw new DOMException("No", "NotAllowedError");
+    }
+    const tracks = [{ enabled: true, stop: vi.fn<() => void>() }];
+    return await Promise.resolve({
+      getTracks: () => tracks,
+      getAudioTracks: () => tracks,
+    });
+  });
+  vi.stubGlobal("AudioContext", FakeAudioContext);
+  Object.defineProperty(navigator, "mediaDevices", {
+    configurable: true,
+    value: { getUserMedia: asked },
+  });
+  return asked;
 };
 const press = async (label: string): Promise<void> => {
   const button = [...document.querySelectorAll("button")].find(
@@ -68,7 +187,36 @@ const press = async (label: string): Promise<void> => {
     button.click();
     await Promise.resolve();
   });
+  if (label === "English") {
+    await vi.waitFor(() => {
+      expect(document.body.textContent).not.toContain("Pick your language");
+    });
+  }
 };
+const openRole = async () => {
+  const fetchRequest = vi.fn<typeof fetch>(
+    async () => await Promise.resolve(new Response(null, { status: 503 }))
+  );
+  vi.stubGlobal("fetch", fetchRequest);
+  history.replaceState(null, "", "/?i=invite-one");
+  const mic = browserMic({ given: true });
+  const { api, asked } = fakeInterview({
+    open: async () => await Promise.resolve(session),
+    participate: async (notice) =>
+      await Promise.resolve({ notice, at: "2026-12-10T10:00:00Z" }),
+    save: async () => await Promise.resolve({ saved: true, version: 2 }),
+  });
+  await render(api, { persona });
+  await press("English");
+  return { asked, mic, fetchRequest };
+};
+
+const showRole = async () => {
+  const visit = await openRole();
+  await press("I’m 18 or older and agree to take part");
+  return visit;
+};
+
 describe("lab participation", () => {
   afterEach(() => {
     act(() => {
@@ -79,46 +227,48 @@ describe("lab participation", () => {
     history.replaceState(null, "", "/");
   });
 
-  it("requires the research notice before starting voice and sends the last edit through the lab session", async () => {
-    const fetchRequest = vi.fn<typeof fetch>(
-      async () => await Promise.resolve(new Response(null, { status: 503 }))
-    );
-    vi.stubGlobal("fetch", fetchRequest);
-    history.replaceState(null, "", "/?i=invite-one");
-    vi.stubGlobal(
-      "AudioContext",
-      class {
-        state = "running";
-        readonly analyser = {
-          connect: vi.fn<() => void>(),
-          getByteTimeDomainData: (data: Uint8Array) => data.fill(128),
-        };
-        createAnalyser() {
-          return this.analyser;
-        }
-      }
-    );
-    const { api, asked } = fakeInterview({
-      open: async () => await Promise.resolve(session),
-      participate: async (notice) =>
-        await Promise.resolve({ notice, at: "2026-12-10T10:00:00Z" }),
-      save: async () => await Promise.resolve({ saved: true, version: 2 }),
-    });
-    await render(api);
-    await press("English");
+  it("explains participation and waits for consent before showing a role", async () => {
+    const { asked } = await openRole();
     await vi.waitFor(() => {
       expect(document.body.textContent).toContain(formatDateTime(expiresAt));
     });
+    // Adults only, by their own statement: the agreement says so and no birth date is asked.
     expect(document.body.textContent).toMatch(
-      /Grasp researchers.*compare interviewer versions.*info@joingrasp\.com/su
+      /18 or older.*never to train AI models.*Grasp keeps no audio.*measurements contain no audio.*email address if you gave one.*30 days after deletion.*info@joingrasp\.com/su
     );
+    expect(document.querySelector("input")).toBeNull();
     expect(asked).toStrictEqual([{ method: "open", args: [] }]);
-    expect(fetchRequest).not.toHaveBeenCalled();
-    await press("I agree to participate");
+    await press("I’m 18 or older and agree to take part");
     expect(asked[1]).toStrictEqual({
       method: "participate",
       args: [labNotice],
     });
+  });
+
+  it("shows the role and asks before accessing the microphone or voice service", async () => {
+    const { mic, fetchRequest } = await showRole();
+    expect(document.body.textContent).toContain("Answer as Mara Visser would");
+    expect(document.body.textContent).toContain(
+      "Routes are rebuilt every Monday in a spreadsheet."
+    );
+    await press("Continue");
+    expect(document.body.textContent).toContain("Check your sound");
+    // Neither the microphone nor anything spoken until they ask for it here.
+    expect(mic).not.toHaveBeenCalled();
+    expect(fetchRequest).not.toHaveBeenCalled();
+  });
+
+  it("tests the microphone and speaker locally before the interview", async () => {
+    const { mic, fetchRequest } = await showRole();
+    await press("Continue");
+    await press("Test microphone");
+    await vi.waitFor(() => {
+      expect(document.body.textContent).toContain("Say something.");
+    });
+    expect(document.querySelector('[role="meter"]')).not.toBeNull();
+    await press("Play test sound");
+    expect(audio.notes).toBe(2);
+    await press("Start interview");
     await vi.waitFor(() => {
       const speech = fetchRequest.mock.calls.find(
         ([url]) => url === "/api/speech"
@@ -127,16 +277,106 @@ describe("lab participation", () => {
         "invite-one"
       );
     });
+    // The microphone the check held is the one the interview uses: asked for once.
+    expect(mic).toHaveBeenCalledOnce();
+  });
+
+  it("keeps the role available during a voice-only interview and saves on departure", async () => {
+    const { asked } = await showRole();
+    await press("Continue");
+    await press("Start interview");
+    expect(document.querySelector('[data-slot="prompt-input"]')).toBeNull();
+    await press("Your role");
+    await vi.waitFor(() => {
+      expect(document.body.textContent).toContain("Back to the interview");
+    });
+    expect(document.body.textContent).toContain(
+      "Keep answers short and share details only when asked."
+    );
     await act(async () => {
       window.dispatchEvent(new Event("pagehide"));
       await Promise.resolve();
     });
     expect(
       asked.find(({ method }) => method === "save")?.args[0]
-    ).toMatchObject({ progress: { told: true } });
+    ).toMatchObject({ progress: { told: true, mode: "talk" } });
   });
 
-  it("recovers from a refused link and opens a completed lab interview for rating", async () => {
+  it("keeps a refused microphone on the sound check with what to do, until it is allowed", async () => {
+    const fetchRequest = vi.fn<typeof fetch>(
+      async () => await Promise.resolve(new Response(null, { status: 503 }))
+    );
+    vi.stubGlobal("fetch", fetchRequest);
+    const answer = { given: false };
+    browserMic(answer);
+    const { api } = fakeInterview({
+      open: async () => await Promise.resolve(session),
+      participate: async (notice) =>
+        await Promise.resolve({ notice, at: "2026-12-10T10:00:00Z" }),
+      save: async () => await Promise.resolve({ saved: true, version: 2 }),
+    });
+    await render(api);
+    await press("English");
+    await press("I’m 18 or older and agree to take part");
+    await press("Start interview");
+    await vi.waitFor(() => {
+      expect(document.body.textContent).toContain(
+        "Your browser blocked the microphone. Allow it for this site"
+      );
+    });
+    expect(document.body.textContent).toContain("Check your sound");
+    expect(fetchRequest).not.toHaveBeenCalled();
+    answer.given = true;
+    await press("Try again");
+    await vi.waitFor(() => {
+      expect(document.body.textContent).toContain("Say something.");
+    });
+    await press("Start interview");
+    await vi.waitFor(() => {
+      expect(
+        fetchRequest.mock.calls.some(([url]) => url === "/api/speech")
+      ).toBeTruthy();
+    });
+  });
+
+  it("never goes on typed: a microphone refused mid-interview says what to do and opens no conversation", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn<typeof fetch>(
+        async () => await Promise.resolve(new Response(null, { status: 503 }))
+      )
+    );
+    browserMic({ given: false });
+    const { api, asked } = fakeInterview({
+      open: async () =>
+        await Promise.resolve({
+          ...session,
+          progress: {
+            ...freshProgress,
+            person: "progress" as const,
+            told: true,
+            mode: "type" as const,
+            startedAt: 1,
+            lines: [
+              { from: "stephen" as const, text: "What fills your week?" },
+              { from: "person" as const, text: "Mostly route planning." },
+            ],
+          },
+        }),
+      save: async () => await Promise.resolve({ saved: true, version: 2 }),
+    });
+    await render(api);
+    await press("English");
+    await vi.waitFor(() => {
+      expect(document.body.textContent).toContain(
+        "Your browser blocked the microphone. Allow it for this site"
+      );
+    });
+    expect(document.querySelector('[data-slot="prompt-input"]')).toBeNull();
+    expect(asked.some(({ method }) => method === "openVoice")).toBeFalsy();
+  });
+
+  it("recovers from a refused link and opens a completed lab interview for rating, with its results", async () => {
     const { api, asked } = fakeInterview({
       open: async () => {
         if (asked.length === 1) {
@@ -152,10 +392,11 @@ describe("lab participation", () => {
         });
       },
     });
-    await render(api);
+    await render(api, { results: "You uncovered 3 of 4 facts." });
     expect(document.body.textContent).toContain("original link");
     await press("Try again");
     expect(document.body.textContent).toContain("How was talking to Stephen?");
+    expect(document.body.textContent).toContain("You uncovered 3 of 4 facts.");
   });
 
   it("deletes a submitted interview and immediately ends access", async () => {
@@ -182,14 +423,86 @@ describe("lab participation", () => {
       await Promise.resolve();
     });
     expect(document.body.textContent).toContain(
-      "Backups may retain a copy for up to 30 days"
+      "Backups may keep a copy for up to 30 days"
     );
     expect(document.body.textContent).not.toContain("Withdraw instead");
     await press("Delete it");
     expect(asked.map(({ method }) => method)).toStrictEqual(["open", "delete"]);
     expect(document.body.textContent).toContain(
-      "Your interview has been deleted from the lab."
+      "Your interview and any recordings have been deleted."
     );
+  });
+
+  it("records only after its own unticked yes, beside taking part", async () => {
+    browserMic({ given: true });
+    const host = recordingHost();
+    const { api, asked } = fakeInterview({
+      open: async () => await Promise.resolve(session),
+      save: async () => await Promise.resolve({ saved: true, version: 2 }),
+    });
+    await render(api, { recording: { host, consent: false } });
+    await press("English");
+    const box = document.querySelector('[role="checkbox"]');
+    expect(box?.getAttribute("aria-checked")).toBe("false");
+    expect(document.body.textContent).toContain("recorder:off");
+    await act(async () => {
+      box?.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+      await Promise.resolve();
+    });
+    await press("I’m 18 or older and agree to take part");
+    expect(host.participate.mock.calls).toStrictEqual([[labNotice, true]]);
+    expect(asked.map(({ method }) => method)).not.toContain("participate");
+    expect(document.body.textContent).toContain("recorder:ready");
+  });
+
+  it("resumes at the sound check after consenting before the first turn", async () => {
+    const host = recordingHost();
+    const { api } = fakeInterview({
+      open: async () => await Promise.resolve(session),
+    });
+    await render(api, {
+      participating: true,
+      recording: { host, consent: true },
+    });
+    await press("English");
+    expect(document.body.textContent).toContain("Test microphone");
+    expect(document.querySelector('[role="checkbox"]')).toBeNull();
+    expect(host.participate).not.toHaveBeenCalled();
+  });
+
+  it("lets a returning participant delete only the recordings, from the interview's way out", async () => {
+    const back = recordingHost();
+    const { api: again, asked: askedAgain } = fakeInterview({
+      open: async () =>
+        await Promise.resolve({
+          ...session,
+          progress: {
+            ...freshProgress,
+            person: "completed" as const,
+            told: true,
+          },
+        }),
+    });
+    await render(again, { recording: { host: back, consent: true } });
+    expect(document.body.textContent).toContain("recorder:ready");
+    const openDelete = async () => {
+      await press("Delete my interview");
+      await act(async () => {
+        document
+          .querySelector<HTMLElement>(
+            '[data-agent-confirm="Delete my interview"]'
+          )
+          ?.click();
+        await Promise.resolve();
+      });
+    };
+    await openDelete();
+    await press("Delete recordings only");
+    expect(back.remove).toHaveBeenCalledOnce();
+    expect(document.body.textContent).toContain("recorder:off");
+    expect(askedAgain.map(({ method }) => method)).toStrictEqual(["open"]);
+    await openDelete();
+    expect(document.body.textContent).not.toContain("Delete recordings only");
   });
 
   it("claims the invitation only on a press and prevents a second claim while opening", async () => {

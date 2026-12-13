@@ -1,5 +1,7 @@
+import { Button } from "@grasp-os/ui/components/button";
 import { Heading } from "@grasp-os/ui/components/heading";
 import { Text } from "@grasp-os/ui/components/text";
+import { Icon, MicIcon, MicOffIcon } from "@grasp-os/ui/lib/icons";
 import { fadeIn, visuallyHidden } from "@grasp-os/ui/lib/styles";
 import {
   colors,
@@ -16,12 +18,14 @@ import type { ReactNode } from "react";
 import { TopError } from "../frame/top-error.tsx";
 import { Composer, SaveTrouble } from "./composer.tsx";
 import { Guide } from "./guide.tsx";
+import { Heard } from "./heard.tsx";
 import { keepNow, update, useProgress } from "./kept.ts";
 import { changeSummary, goOn, sendTyped, typingNow, useLoop } from "./loop.ts";
 import type { LoopState } from "./loop.ts";
-import { micProblem } from "./mic.ts";
+import { micProblem, muteMic, useMicMuted } from "./mic.ts";
 import { OrbPress, StephenOrb } from "./orb.tsx";
 import { withLineText, withoutLine } from "./progress.ts";
+import { useResearch } from "./research.tsx";
 import { useSaidOf } from "./speech.ts";
 import { questionOf, wordsOf } from "./spoken.tsx";
 import { SpokenSummary } from "./summary.tsx";
@@ -237,6 +241,13 @@ const styles = stylex.create({
     pointerEvents: "none",
   },
   composer: { flexShrink: 0, paddingBlockStart: space["2"] },
+  // Spoken only: their words over it as they are heard, and the mute in the middle under them.
+  voiceOnly: {
+    position: "relative",
+    display: "flex",
+    flexDirection: "column",
+    alignItems: "center",
+  },
   // The room their words take over the box as they talk (heard.tsx: three lines and a half, and
   // its gap), less what the stage and the box keep already: the line over it never runs under them.
   heardRoom: {
@@ -476,6 +487,35 @@ const chooseTalk = (): void => {
   keepNow();
 };
 
+/**
+ * Spoken only (a research interview): what they say as it is heard, and the way to mute
+ * themselves for a moment; never a box to type in, nor a way to switch to one.
+ */
+const VoiceOnlyBox = () => {
+  const { t } = useLingui();
+  const { said } = useLoop();
+  const muted = useMicMuted();
+  // How many lines of theirs the transcript holds: one more, and what stands over it goes there.
+  const sent = useProgress().lines.filter(
+    ({ from }) => from === "person"
+  ).length;
+  return (
+    <div {...stylex.props(styles.composer, styles.voiceOnly)}>
+      <SaveTrouble />
+      <Heard sent={sent} text={said?.waiting === true ? said.text : ""} />
+      <Button
+        onClick={() => {
+          muteMic(!muted);
+        }}
+        variant={muted ? "secondary" : "outline"}
+      >
+        <Icon icon={muted ? MicOffIcon : MicIcon} />
+        {muted ? t`Unmute` : t`Mute`}
+      </Button>
+    </div>
+  );
+};
+
 /** The box at the bottom, with what they must know about saving over it. */
 const AnswerBox = ({
   guiding,
@@ -635,6 +675,18 @@ export const Conversation = ({
       : watchHeight(element, setBoxHeight);
   }, [paused]);
   const placed = useSummaryPlace(paused);
+  // A research interview is spoken only: no box to type in.
+  const box =
+    useResearch() === null ? (
+      <AnswerBox
+        guiding={guiding}
+        // Afresh once the guide is done, with the cursor in the box for whoever types.
+        key={guiding ? "guide" : "asking"}
+        onTalk={onTalk}
+      />
+    ) : (
+      <VoiceOnlyBox />
+    );
   // Over his summary the box gives way to its answer, unless they change something in it.
   const { answered, changing, change } = useSummaryAnswer(!guiding && !paused);
   return (
@@ -662,14 +714,7 @@ export const Conversation = ({
           ref={slot}
           {...stylex.props(styles.slot, paused && styles.slotHeld(boxHeight))}
         >
-          {paused || answered ? null : (
-            <AnswerBox
-              guiding={guiding}
-              // Afresh once the guide is done, with the cursor in the box for whoever types.
-              key={guiding ? "guide" : "asking"}
-              onTalk={onTalk}
-            />
-          )}
+          {paused || answered ? null : box}
         </div>
       </Room>
     </>

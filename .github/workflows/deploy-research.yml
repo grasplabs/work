@@ -1,0 +1,116 @@
+# Update the research application or its public hostname independently.
+# Each job receives only the credential for the account it deploys to.
+name: Deploy Research
+
+on:
+  workflow_dispatch:
+    inputs:
+      stage:
+        description: Target environment
+        type: choice
+        options: [staging, production]
+        default: staging
+      target:
+        description: Application on the platform account or public domain on the marketing account
+        type: choice
+        options: [application, domain]
+        default: application
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    outputs:
+      artifact-id: ${{ steps.upload.outputs.artifact-id }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+        with:
+          cache: false
+          wasm: false
+      - env:
+          STAGE: ${{ inputs.stage }}
+        run: |
+          set -euo pipefail
+          for app in apps/research apps/research/edge; do
+            (cd "$app" && vp build --mode "$STAGE")
+            test -d "$app/.cloudflare/output"
+            if grep -rq --include='*.js' DEV_ACCESS_EMAIL "$app/.cloudflare/output"; then
+              echo "::error::Found a local access bypass in the Research build."
+              exit 1
+            fi
+          done
+          tar -cf "$RUNNER_TEMP/research.tar" apps/research/{,edge/}.cloudflare/output
+      - id: upload
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          path: ${{ runner.temp }}/research.tar
+          archive: false
+          if-no-files-found: error
+          retention-days: 7
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment: ${{ inputs.stage }}
+    concurrency:
+      group: deploy-platform-${{ inputs.stage }}
+      cancel-in-progress: false
+    env:
+      STAGE: ${{ inputs.stage }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+        with:
+          secrets: true
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          artifact-ids: ${{ needs.build.outputs.artifact-id }}
+          path: ${{ runner.temp }}/research
+          skip-decompress: true
+      - run: node scripts/platform-artifact.ts "$RUNNER_TEMP/research/research.tar" --research
+      - if: inputs.target == 'application'
+        uses: ./.github/actions/load-1password
+        with:
+          environment: ${{ inputs.stage }}
+          service-account-token: ${{ secrets.OP_SERVICE_ACCOUNT_TOKEN }}
+          secrets: CLOUDFLARE_API_TOKEN
+          required: CLOUDFLARE_API_TOKEN
+      - if: inputs.target == 'application'
+        working-directory: apps/research
+        run: |
+          set -euo pipefail
+          CLOUDFLARE_ACCOUNT_ID=$(node ../../scripts/platform-names.ts "$STAGE" accountId)
+          SECRETS_STORE_ID=$(node ../../scripts/platform-names.ts "$STAGE" secretsStoreId)
+          export CLOUDFLARE_ACCOUNT_ID SECRETS_STORE_ID
+          STORED_SECRETS=$(cf secrets-store secrets list --store-id "$SECRETS_STORE_ID" --per-page 100 | jq -r '[.[].name] | join(",")')
+          export STORED_SECRETS
+          (cd ../.. && bash scripts/research-storage.sh)
+          node ../../scripts/cf-deploy.ts --mode "$STAGE" --message "deploy-research $GITHUB_SHA"
+      - if: inputs.target == 'domain'
+        working-directory: apps/research/edge
+        run: node prepare.ts "$STAGE"
+      - if: inputs.target == 'domain'
+        uses: ./.github/actions/load-1password
+        with:
+          environment: ${{ inputs.stage }}
+          service-account-token: ${{ secrets.OP_SERVICE_ACCOUNT_TOKEN }}
+          secrets: RESEARCH_EDGE_API_TOKEN
+          settings: RESEARCH_EDGE_ACCOUNT_ID
+          required: RESEARCH_EDGE_API_TOKEN RESEARCH_EDGE_ACCOUNT_ID
+      - if: inputs.target == 'domain'
+        working-directory: apps/research/edge
+        run: |
+          set -euo pipefail
+          export CLOUDFLARE_ACCOUNT_ID="$RESEARCH_EDGE_ACCOUNT_ID"
+          export CLOUDFLARE_API_TOKEN="$RESEARCH_EDGE_API_TOKEN"
+          cf deploy --prebuilt --mode "$STAGE" --message "deploy-research $GITHUB_SHA"

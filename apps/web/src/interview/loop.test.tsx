@@ -82,6 +82,11 @@ const words: LoopWords = {
   dropped: "The conversation with Stephen was cut off.",
   offline: "No connection.",
   elsewhere: "Open in another tab.",
+  micHelp: {
+    blocked: "Allow the microphone, then try again.",
+    missing: "Connect a microphone, then try again.",
+    unsupported: "This browser can’t use a microphone.",
+  },
 };
 
 /** Someone who types, about to start. */

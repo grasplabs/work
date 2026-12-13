@@ -15,7 +15,7 @@ Clients customise Grasp through configuration and in-product content (Apps, work
 | `apps/web` | The frontend: a React SPA, served as static files by core |
 | `apps/docs` | SDK docs, for people and the agent; every deployment serves them at `/docs` |
 | `apps/admin` | Grasp's admin (TanStack Start): the staff pages, chat and MCP that provision clients, roll out releases and manage every client, through the deployer |
-| `apps/interview-lab` | Standalone research interviews with personal links and isolated storage. Only the admin binds its staff entrypoint, which verifies the Access token again. |
+| `apps/research` | Public research hub with a voice interview experiment, personal links and isolated storage. Only the admin binds its staff entrypoint, which verifies the Access token again. |
 | `apps/deployer` | The deployer: the deploy pipeline (release imports, provisioning, rollouts, alerts), a Worker with no address that only the admin reaches, through its binding |
 | `apps/router` | Stateless router: `*.<domain>` to each client's core, plus the OAuth relay and inbound mail |
 | `apps/gateway` | The gateway, holding no secret of a client's: how its core reaches its own connect inside the namespace, sends its mail (`Mail`, with each organization's quota, which the deployer sets through `MailControl`) and builds its packages (`Builder`, a container per build, with npm tarballs from the package store) |

@@ -37,6 +37,7 @@ import {
   stages,
   releaseManifestsQueueName,
   releasesBucketName,
+  researchAudioBucketName,
   storeSecretName,
   adminHost,
   clientDomain,
@@ -166,7 +167,7 @@ const adminConfig = "apps/admin/wrangler.jsonc";
 
 /** The deployer's config. */
 const deployerConfig = "apps/deployer/wrangler.jsonc";
-const labConfig = "apps/interview-lab/wrangler.jsonc";
+const labConfig = "apps/research/wrangler.jsonc";
 
 /** The deployer's one entrypoint, its interface (apps/deployer/src/deployer.ts). */
 const deployerEntrypoint = "Deployer";
@@ -311,6 +312,11 @@ const schemasStaticOnlyErrors = (
   return errors;
 };
 
+const euBuckets: Partial<Record<PlatformWorker, (stage: Stage) => string>> = {
+  gateway: packagesBucketName,
+  "interview-lab": researchAudioBucketName,
+};
+
 /** `config`'s names that aren't what @grasp-os/shared/names gives `worker` in `stage`. */
 const stageNameErrors = (
   where: string,
@@ -381,13 +387,14 @@ const stageNameErrors = (
       `${where}: observability.traces.head_sampling_rate is ${String(sampled)}, not ${traceSampleRate(stage)}.`
     );
   }
-  // The package builder's tarballs in the stage's own bucket, in the EU.
+  // Keep package tarballs and research recordings in separate EU buckets.
   for (const bucket of list(field(config, "r2_buckets"))) {
-    if (worker === "gateway") {
+    const bucketName = euBuckets[worker];
+    if (bucketName) {
       expect(
         `the bucket of ${String(field(bucket, "binding"))}`,
         field(bucket, "bucket_name"),
-        packagesBucketName(stage)
+        bucketName(stage)
       );
       expect(
         `the jurisdiction of ${String(field(bucket, "binding"))}`,

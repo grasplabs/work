@@ -12,6 +12,7 @@ import type {
 import { closeVoice, farewell, isRefused, openVoice } from "./api.ts";
 import type { Refused } from "./api.ts";
 import { beforeLeave } from "./kept.ts";
+import { recordVoice } from "./research-audio.ts";
 import { leadsIn, summaryChars } from "./summary-words.ts";
 
 // The interview held as one live conversation with Grasp's ElevenLabs
@@ -38,7 +39,7 @@ import { leadsIn, summaryChars } from "./summary-words.ts";
 // (`noteFunction`): the page checks each fact against what it heard
 // (loop.ts) and keeps it.
 //
-// Nothing said leaves the page but to ElevenLabs and core. The SDK and the
+// Consented Research audio goes to its own private service (research-audio.ts). The SDK and the
 // audio transport it brings are loaded when a conversation begins, never
 // with the page: they are large, and only a talk needs them.
 
@@ -118,6 +119,7 @@ export interface Live {
   typing: () => void;
   /** Tells him something mid-conversation, as context, not as their words: time is up. */
   nudge: (note: string) => void;
+  record: (muted: boolean) => void;
   setMuted: (muted: boolean) => Promise<void>;
   /**
    * Stops his voice here at once, or lets it be heard again: what is
@@ -303,6 +305,7 @@ export const joinAgent = async (
   opening: AgentOpening = noOpening
 ): Promise<Live | null> => {
   let closed = false;
+  let recording: ReturnType<typeof recordVoice> = null;
   /** The conversation as heard here: what his notes are checked against. */
   const said: VoiceLine[] = [];
   /** Their stretch being heard now, and how many came before. */
@@ -462,6 +465,7 @@ export const joinAgent = async (
         [notThemFunction]: () => {
           if (!closed && ending !== "notThem") {
             ending = "notThem";
+            recording?.discard();
             window.clearTimeout(notThemTimer);
             on.discard();
             // Typed, his last line comes whole and is soon read: no voice to wait out.
@@ -498,6 +502,9 @@ export const joinAgent = async (
         },
       },
       onStatusChange: ({ status }) => {
+        if (status === "disconnecting" || status === "disconnected") {
+          recording?.stop();
+        }
         if (!closed && status === "connecting") {
           on.doing("initializing");
         }
@@ -661,6 +668,7 @@ export const joinAgent = async (
         }
       },
       onDisconnect: (details) => {
+        recording?.stop();
         window.clearInterval(quietWatch);
         if (!closed) {
           closed = true;
@@ -700,6 +708,7 @@ export const joinAgent = async (
     };
     let closing: Promise<void> | undefined;
     const close = async (): Promise<void> => {
+      recording?.stop();
       window.clearInterval(quietWatch);
       if (!closed) {
         closed = true;
@@ -788,7 +797,13 @@ export const joinAgent = async (
         }
       },
       // A conversation without sound has no microphone to mute and no voice to hush.
+      record: (muted) => {
+        if (!closed && !textOnly && ending === null) {
+          recording ??= recordVoice(conversation, join.pass, muted);
+        }
+      },
       setMuted: async (muted) => {
+        recording?.mute(muted);
         if (!closed && !textOnly) {
           conversation.setMicMuted(muted);
         }

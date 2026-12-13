@@ -38,7 +38,7 @@ import server from "../src/server.ts";
 import { seed, seedCreate, seedPlaced } from "./e2e-seed.ts";
 
 export { AdminLive, AdminRuns, Deployer } from "../../deployer/src/index.ts";
-export { InterviewLab, LabAdmin } from "../../interview-lab/src/index.ts";
+export { InterviewLab, LabAdmin } from "../../research/src/index.ts";
 
 /** The tokens the fake lets in, which the seed puts in Secrets Store. */
 const tokens = {

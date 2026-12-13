@@ -1,12 +1,15 @@
 import { labNotice } from "@grasp-os/shared/interview-lab";
 import type {
   InterviewApi,
+  InterviewParticipation,
   InterviewSession,
 } from "@grasp-os/shared/interview-links";
 import { Button } from "@grasp-os/ui/components/button";
 import { useLingui } from "@lingui/react/macro";
 import { useEffect, useState } from "react";
+import type { ReactNode } from "react";
 
+import { failureText } from "../error-words.ts";
 import { TopError } from "../frame/top-error.tsx";
 import { fromTheTop } from "../onboarding/field/poses.ts";
 import { isRefused, leaveInterview, openInterview, reachLab } from "./api.ts";
@@ -15,9 +18,10 @@ import { Actions, Page, Words } from "./calm.tsx";
 import { Frame } from "./frame.tsx";
 import { holdSession, releaseInterview } from "./kept.ts";
 import { stopLoop } from "./loop.ts";
-import { InterviewPage } from "./page.tsx";
+import { enterResearchVisit, InterviewPage } from "./page.tsx";
+import { configureRecording } from "./research-audio.ts";
 import { ResearchContext } from "./research.tsx";
-import type { ResearchInvite } from "./research.tsx";
+import type { ResearchInvite, ResearchRecording } from "./research.tsx";
 
 /** Claiming a private link requires an explicit press, even on a first visit. */
 export const LabWelcome = ({
@@ -62,6 +66,7 @@ const Participant = ({
   const [opened, setOpened] = useState<InterviewSession | Refused | null>(null);
   useEffect(() => {
     let current = true;
+    enterResearchVisit(api);
     reachLab(api, labNotice);
     const load = async (): Promise<void> => {
       const session = await openInterview();
@@ -103,14 +108,119 @@ const Participant = ({
   );
 };
 
+/** How the host records: its calls for the opt-in, the clips and taking it all back. Keep it one object for the visit. */
+export interface LabRecordingHost {
+  /** "participate" with the opt-in beside the notice; false asks for no recording. */
+  participate: (
+    notice: number,
+    record: boolean
+  ) => Promise<InterviewParticipation>;
+  /** One clip, sent to the lab's private store. */
+  upload: (pass: string, id: string, at: number, wav: Blob) => Promise<void>;
+  /** Deletes every recording and ends the yes to recording; the interview stays. */
+  remove: () => Promise<unknown>;
+}
+
+/**
+ * The recording of this visit: off until the server holds their yes, and
+ * off at once on their first press to stop, before the server is asked.
+ */
+const useRecording = (
+  host: LabRecordingHost | undefined,
+  available: boolean,
+  consent: boolean
+): ResearchRecording | undefined => {
+  const [chosen, setChosen] = useState(consent);
+  const [halted, setHalted] = useState(false);
+  const [failed, setFailed] = useState<string | null>(null);
+  // A stage that keeps no recordings records nothing, whatever was chosen before.
+  const on = host !== undefined && available && chosen && !halted;
+  useEffect(() => {
+    configureRecording(host !== undefined && on ? host.upload : null);
+    return () => {
+      configureRecording(null);
+    };
+  }, [on, host]);
+  if (host === undefined) {
+    return undefined;
+  }
+  const halt = (): void => {
+    configureRecording(null);
+    setHalted(true);
+  };
+  return {
+    available,
+    chosen,
+    on,
+    failed,
+    participate: async (record) => {
+      try {
+        const answer = await host.participate(labNotice, record);
+        setChosen(record);
+        setHalted(false);
+        return answer;
+      } catch (error) {
+        return {
+          refused: true,
+          why: "refused",
+          code: null,
+          message: failureText(error),
+        };
+      }
+    },
+    remove: async () => {
+      halt();
+      try {
+        await host.remove();
+        setChosen(false);
+        setFailed(null);
+      } catch (error) {
+        setFailed(failureText(error));
+      }
+    },
+    halt,
+  };
+};
+
+/**
+ * A research interview, once its link is claimed in this browser: the persona the invite pins,
+ * when it does, and what the host shows with the thanks once it is completed (`renderResults`).
+ */
 export const LabInterview = ({
   api,
   locale,
   expiresAt,
-}: ResearchInvite & { api: InterviewApi }) => {
+  persona,
+  renderResults,
+  participating = false,
+  recordingAvailable = false,
+  recordingConsent = false,
+  recordingHost,
+}: ResearchInvite & {
+  api: InterviewApi;
+  renderResults?: (() => ReactNode) | undefined;
+  /** Without one, nothing is recorded or offered. */
+  recordingHost?: LabRecordingHost | undefined;
+}) => {
   const [attempt, setAttempt] = useState(0);
+  const recording = useRecording(
+    recordingHost,
+    recordingAvailable,
+    recordingConsent
+  );
   return (
-    <ResearchContext value={{ locale, expiresAt }}>
+    <ResearchContext
+      value={{
+        locale,
+        expiresAt,
+        persona,
+        renderResults,
+        participating,
+        recordingAvailable,
+        recordingConsent,
+        recording,
+      }}
+    >
       <Participant
         key={attempt}
         api={api}

@@ -13,7 +13,7 @@ import { wait } from "../core.ts";
 import { readingSeconds } from "../onboarding/setup.ts";
 import { answerMeter } from "./answer-meter.ts";
 import type { Measured } from "./answer-meter.ts";
-import { interviewCall, isRefused } from "./api.ts";
+import { inLab, interviewCall, isRefused } from "./api.ts";
 import type { Refused } from "./api.ts";
 import { secondsLeft } from "./countdown.tsx";
 import type { DotSign } from "./dot-signs.ts";
@@ -33,6 +33,7 @@ import type { AgentOpening, Live, LiveDoing, LiveSegment } from "./live.ts";
 import {
   hangUp,
   micMuted,
+  micProblem,
   muteMic,
   reachMic,
   watchLevel,
@@ -44,6 +45,7 @@ import {
   approved,
   budgetMinutes,
   isReading,
+  isTalking,
   minutesAt,
   openingEvent,
   steered,
@@ -53,6 +55,11 @@ import {
   withSpoken,
   withoutStranger,
 } from "./progress.ts";
+import {
+  beginResearchMetrics,
+  clearResearchMetrics,
+  researchMetrics,
+} from "./research-metrics.ts";
 import { onFirstSound, setSound, stopSpeaking } from "./speech.ts";
 import { questionOf } from "./spoken.tsx";
 import { leadsIn, summaryChars } from "./summary-words.ts";
@@ -352,6 +359,16 @@ let company = "";
 export const loopCompany = (): string => company;
 export const setLoopCompany = (name: string | undefined): void => {
   company = (name ?? "").trim();
+};
+
+/**
+ * A research interview is spoken only: no typed conversation is ever opened, not when the
+ * microphone is refused, the voice connection fails or they ask to type. The bar says why it
+ * can't go on, with a way to try again.
+ */
+let voiceOnly = false;
+export const setVoiceOnly = (only: boolean): void => {
+  voiceOnly = only;
 };
 
 /** Who he talks to, by the name the page knows them by, and whether they lead their team. */
@@ -738,9 +755,18 @@ const endSummaryAfter = (ms: number): void => {
 /** Their microphone in the session: muted while they mute it, or while his summary waits for its answer. */
 const micHeld = (): boolean => micMuted() || summaryHeld;
 
+const followMicrophone = (): void => {
+  if (micHeld()) {
+    researchMetrics()?.pause();
+  } else if (liveEar !== null) {
+    researchMetrics()?.listen(state.doing === "speaking");
+  }
+};
+
 /** The summary's answer is waited for, or no longer: the microphone follows. */
 const holdForSummary = (held: boolean): void => {
   summaryHeld = held;
+  followMicrophone();
   if (live !== null) {
     void muteQuietly(live, micHeld());
   }
@@ -1108,6 +1134,7 @@ const livePart = (part: CheckInPart): void => {
 
 /** The session is left, and closed. */
 const left = async (): Promise<void> => {
+  researchMetrics()?.pause();
   const session = live;
   liveEar?.close();
   liveEar = null;
@@ -1315,6 +1342,9 @@ const overhearLive = async (session: Live, count: number): Promise<void> => {
     recordings: false,
   });
   if (opened === null) {
+    if (on && liveCount === count && live === session) {
+      researchMetrics()?.failure("microphoneFailures");
+    }
     return;
   }
   if (!on || liveCount !== count || live !== session) {
@@ -1322,10 +1352,14 @@ const overhearLive = async (session: Live, count: number): Promise<void> => {
     return;
   }
   liveEar = opened;
+  followMicrophone();
   opened.on((event) => {
     if (liveEar !== opened || summaryHeld) {
       // Over his summary's buttons, what the room says is not theirs to show.
       return;
+    }
+    if (event.type === "stretch-start" || event.type === "stretch-end") {
+      researchMetrics()?.participant(event.type === "stretch-start");
     }
     if (event.type === "words") {
       overheard(event.text, event.settled);
@@ -1469,6 +1503,7 @@ const handlersFor = (
     },
     doing: (doing) => {
       if (mine()) {
+        researchMetrics()?.interviewer(doing === "speaking");
         liveDoing(doing);
       }
     },
@@ -1484,6 +1519,7 @@ const handlersFor = (
         return;
       }
       if (mine() && words !== null) {
+        researchMetrics()?.failure("connectionFailures");
         // It dropped: what was said is kept, and they are told, with a way to go
         // on; it opens again by itself once the connection is back.
         void leaveLive();
@@ -1540,10 +1576,11 @@ const handlersFor = (
         : notNoted,
     failed: () => {
       if (mine() && words !== null) {
+        researchMetrics()?.failure("connectionFailures");
         // It began, but his first line never came: no conversation. Spoken, it goes on typed;
         // typed, it is said as one that could not start.
         void leaveLive();
-        if (liveTextOnly) {
+        if (liveTextOnly || voiceOnly) {
           notOpened(words.notStarted, true);
         } else {
           // oxlint-disable-next-line no-use-before-define -- typed, opened anew
@@ -1571,10 +1608,14 @@ const joinedLive = (joined: Live, count: number): void => {
   // The conversation speaks from here: a line of the page's own still heard (the guide's last)
   // stops, so the two voices never overlap, nor his reaches the microphone.
   rest();
+  if (voiceOnly) {
+    joined.record(micHeld());
+  }
   if (micHeld()) {
     void muteQuietly(joined, true);
   }
   liveMuting = watchMute(() => {
+    followMicrophone();
     void muteQuietly(joined, micHeld());
   });
   void overhearLive(joined, count);
@@ -1615,8 +1656,9 @@ const notJoined = (told: LoopWords, joined: Refused | null): void => {
     notOpened(joined.message, worthAgain(joined));
     return;
   }
-  // Spoken, the browser couldn't join it (no WebRTC, or it broke): it goes on typed.
-  if (liveTextOnly) {
+  researchMetrics()?.failure("connectionFailures");
+  // Spoken, the browser couldn't join it (no WebRTC, or it broke): it goes on typed, unless spoken only.
+  if (liveTextOnly || voiceOnly) {
     notOpened(told.notStarted, true);
   } else {
     fallBackToText();
@@ -1636,6 +1678,32 @@ const openFirstPart = (): void => {
       })
     );
   }
+};
+
+/**
+ * Whether the conversation can open as it should: spoken, with the microphone, or typed. Asked for
+ * on the press that started it (page.tsx, guide.tsx), the same question still open; or now, and
+ * refused, the bar at the top says why, and they type to him instead. Spoken only, it doesn't open:
+ * what to do about the microphone stands in the bar, and "Try again" asks anew.
+ */
+const heardOrTyped = async (
+  told: LoopWords,
+  count: number
+): Promise<boolean> => {
+  if (progressNow().mode !== "talk" || (await reachMic())) {
+    return true;
+  }
+  if (!on || liveCount !== count) {
+    return false;
+  }
+  if (voiceOnly) {
+    researchMetrics()?.failure("microphoneFailures");
+    notOpened(told.micHelp[micProblem() ?? "blocked"], true);
+    return false;
+  }
+  update((progress) => ({ ...progress, mode: "type" }));
+  setSound(false);
+  return true;
 };
 
 /**
@@ -1659,15 +1727,8 @@ const converse = async (): Promise<void> => {
   if (!on || liveCount !== count) {
     return;
   }
-  // Asked for on the press that started it (page.tsx, guide.tsx), the same question still open; or
-  // now, and refused, the bar at the top says why.
-  if (progressNow().mode === "talk" && !(await reachMic())) {
-    if (!on || liveCount !== count) {
-      return;
-    }
-    // No microphone here: said in the bar at the top (composer.tsx), and they type to him instead.
-    update((progress) => ({ ...progress, mode: "type" }));
-    setSound(false);
+  if (!(await heardOrTyped(told, count))) {
+    return;
   }
   const standing = standingOf(told);
   if (!on || liveCount !== count || standing === null) {
@@ -1928,7 +1989,22 @@ export const startLoop = (): void => {
   unmeasure = onFirstSound((at) => {
     meter.voice(at);
   });
+  // Spoken only, also where an interview was typed before.
+  if (voiceOnly && progressNow().mode !== "talk") {
+    update((progress) => ({ ...progress, mode: "talk" }));
+  }
   const now = progressNow();
+  if (
+    voiceOnly &&
+    inLab() &&
+    now.told &&
+    isTalking(now) &&
+    now.mode === "talk"
+  ) {
+    beginResearchMetrics(window.innerWidth);
+  } else {
+    clearResearchMetrics();
+  }
   // Rejoins and language or input switches stay in the same visit.
   visitStart ??= now;
   // Whoever chose to type isn't surprised by a voice, back on the link too.
@@ -1962,6 +2038,7 @@ export const stopLoop = ({ keep = true }: { keep?: boolean } = {}): void => {
   forgetWarmLive();
   void leaveLive();
   if (!keep) {
+    clearResearchMetrics();
     // Nor was he told the time is up, or owed a summary at once: the conversation the copy kept
     // elsewhere opens is told so again, as its minutes say (page.tsx `useClock`).
     unsent = [];
@@ -2013,7 +2090,7 @@ export const setLoopWords = (next: LoopWords): void => {
  * if they had chosen it, without sound, where it stood (Ruben, 2026-11-30).
  */
 further.typeFromNow = (): void => {
-  if (!on || progressNow().mode === "type") {
+  if (!on || voiceOnly || progressNow().mode === "type") {
     return;
   }
   update((progress) => ({ ...progress, mode: "type" }));

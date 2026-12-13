@@ -98,7 +98,7 @@ const builder: Entry[] = [
  * and static files, and the package builder's.
  */
 const honest: Entry[] = [
-  ...["deployer", "interview-lab", "admin"].flatMap((app) => {
+  ...["deployer", "research", "admin"].flatMap((app) => {
     const output = `apps/${app}/.cloudflare/output`;
     return [
       { path: `${output}/`, type: "Directory" as const },
@@ -147,6 +147,36 @@ describe("taking the platform build into a deploy's checkout", () => {
     for (const dir of dirs.splice(0)) {
       rmSync(dir, { recursive: true, force: true });
     }
+  });
+
+  it("accepts only the two Research Workers for an independent deployment", async () => {
+    const root = checkout();
+    const app = honest.filter((entry) =>
+      entry.path.startsWith("apps/research/")
+    );
+    const research = [
+      ...app,
+      ...app.map((entry) => ({
+        ...entry,
+        path: entry.path.replace("research/", "research/edge/"),
+      })),
+    ];
+    await unpackPlatform(archiveOf(research), root, "research");
+    expect(
+      readFileSync(
+        path.join(
+          root,
+          "apps/research/edge/.cloudflare/output/v1/workers/default/bundle/index.js"
+        ),
+        "utf-8"
+      )
+    ).toContain("research");
+    await expect(
+      unpackPlatform(archiveOf([...research, ...builder]), root, "research")
+    ).rejects.toThrow("not what the build writes");
+    await expect(
+      unpackPlatform(archiveOf(app), root, "research")
+    ).rejects.toThrow("missing");
   });
 
   it("puts each output in place of the checkout's, and nothing else", async () => {

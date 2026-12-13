@@ -1,0 +1,36 @@
+{
+  "name": "@grasp-os/research",
+  "private": true,
+  "description": "Grasp Research hub and participant experiments",
+  "license": "AGPL-3.0-only",
+  "type": "module",
+  "scripts": {
+    "build": "vp build",
+    "typegen": "wrangler types --include-runtime=false --strict-vars=false"
+  },
+  "dependencies": {
+    "@grasp-os/shared": "workspace:*",
+    "@grasp-os/ui": "workspace:*",
+    "@lingui/core": "catalog:",
+    "@lingui/react": "catalog:",
+    "@stylexjs/stylex": "catalog:",
+    "react": "catalog:",
+    "react-dom": "catalog:",
+    "zod": "catalog:"
+  },
+  "devDependencies": {
+    "@cloudflare/vite-plugin": "catalog:cf",
+    "@cloudflare/vitest-plugin": "catalog:",
+    "@cloudflare/workers-types": "catalog:",
+    "@lingui/vite-plugin": "catalog:",
+    "@stylexjs/unplugin": "catalog:",
+    "@types/react": "catalog:",
+    "@types/react-dom": "catalog:",
+    "@vitejs/plugin-react": "catalog:",
+    "cf": "catalog:cf",
+    "lightningcss": "catalog:",
+    "oxc-transform-react": "catalog:",
+    "vite-plus": "catalog:",
+    "wrangler": "catalog:"
+  }
+}

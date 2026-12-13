@@ -13,12 +13,16 @@ import { Route as IndexRouteImport } from './routes/index'
 import { Route as SplatRouteImport } from './routes/$'
 import { Route as AskRouteImport } from './routes/ask'
 import { Route as ConnectorsRouteImport } from './routes/connectors'
-import { Route as InterviewLabRouteImport } from './routes/interview-lab'
 import { Route as NewOrganizationRouteImport } from './routes/new-organization'
 import { Route as OrganizationsClientIdRouteImport } from './routes/organizations/$clientId'
 import { Route as PlatformIndexRouteImport } from './routes/platform/index'
 import { Route as PlatformMaintenanceRouteImport } from './routes/platform/maintenance'
 import { Route as PlatformOffboardedRouteImport } from './routes/platform/offboarded'
+import { Route as ResearchIndexRouteImport } from './routes/research/index'
+import { Route as ResearchContentRouteImport } from './routes/research/content'
+import { Route as ResearchInterviewsRouteImport } from './routes/research/interviews'
+import { Route as ResearchPersonasRouteImport } from './routes/research/personas'
+import { Route as ResearchSettingsRouteImport } from './routes/research/settings'
 import { Route as OrganizationsClientIdIndexRouteImport } from './routes/organizations/$clientId/index'
 import { Route as OrganizationsClientIdAiUseRouteImport } from './routes/organizations/$clientId/ai-use'
 import { Route as OrganizationsClientIdBrainRouteImport } from './routes/organizations/$clientId/brain'
@@ -58,11 +62,6 @@ const ConnectorsRoute = ConnectorsRouteImport.update({
   path: '/connectors',
   getParentRoute: () => rootRouteImport,
 } as any)
-const InterviewLabRoute = InterviewLabRouteImport.update({
-  id: '/interview-lab',
-  path: '/interview-lab',
-  getParentRoute: () => rootRouteImport,
-} as any)
 const NewOrganizationRoute = NewOrganizationRouteImport.update({
   id: '/new-organization',
   path: '/new-organization',
@@ -86,6 +85,31 @@ const PlatformMaintenanceRoute = PlatformMaintenanceRouteImport.update({
 const PlatformOffboardedRoute = PlatformOffboardedRouteImport.update({
   id: '/platform/offboarded',
   path: '/platform/offboarded',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ResearchIndexRoute = ResearchIndexRouteImport.update({
+  id: '/research/',
+  path: '/research/',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ResearchContentRoute = ResearchContentRouteImport.update({
+  id: '/research/content',
+  path: '/research/content',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ResearchInterviewsRoute = ResearchInterviewsRouteImport.update({
+  id: '/research/interviews',
+  path: '/research/interviews',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ResearchPersonasRoute = ResearchPersonasRouteImport.update({
+  id: '/research/personas',
+  path: '/research/personas',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ResearchSettingsRoute = ResearchSettingsRouteImport.update({
+  id: '/research/settings',
+  path: '/research/settings',
   getParentRoute: () => rootRouteImport,
 } as any)
 const OrganizationsClientIdIndexRoute =
@@ -201,12 +225,16 @@ export interface FileRoutesByFullPath {
   '/$': typeof SplatRoute
   '/ask': typeof AskRoute
   '/connectors': typeof ConnectorsRoute
-  '/interview-lab': typeof InterviewLabRoute
   '/new-organization': typeof NewOrganizationRoute
   '/organizations/$clientId': typeof OrganizationsClientIdRouteWithChildren
   '/platform/maintenance': typeof PlatformMaintenanceRoute
   '/platform/offboarded': typeof PlatformOffboardedRoute
+  '/research/content': typeof ResearchContentRoute
+  '/research/interviews': typeof ResearchInterviewsRoute
+  '/research/personas': typeof ResearchPersonasRoute
+  '/research/settings': typeof ResearchSettingsRoute
   '/platform/': typeof PlatformIndexRoute
+  '/research/': typeof ResearchIndexRoute
   '/organizations/$clientId/ai-use': typeof OrganizationsClientIdAiUseRoute
   '/organizations/$clientId/brain': typeof OrganizationsClientIdBrainRoute
   '/organizations/$clientId/connectors': typeof OrganizationsClientIdConnectorsRoute
@@ -231,11 +259,15 @@ export interface FileRoutesByTo {
   '/$': typeof SplatRoute
   '/ask': typeof AskRoute
   '/connectors': typeof ConnectorsRoute
-  '/interview-lab': typeof InterviewLabRoute
   '/new-organization': typeof NewOrganizationRoute
   '/platform/maintenance': typeof PlatformMaintenanceRoute
   '/platform/offboarded': typeof PlatformOffboardedRoute
+  '/research/content': typeof ResearchContentRoute
+  '/research/interviews': typeof ResearchInterviewsRoute
+  '/research/personas': typeof ResearchPersonasRoute
+  '/research/settings': typeof ResearchSettingsRoute
   '/platform': typeof PlatformIndexRoute
+  '/research': typeof ResearchIndexRoute
   '/organizations/$clientId/ai-use': typeof OrganizationsClientIdAiUseRoute
   '/organizations/$clientId/brain': typeof OrganizationsClientIdBrainRoute
   '/organizations/$clientId/connectors': typeof OrganizationsClientIdConnectorsRoute
@@ -260,12 +292,16 @@ export interface FileRoutesById {
   '/$': typeof SplatRoute
   '/ask': typeof AskRoute
   '/connectors': typeof ConnectorsRoute
-  '/interview-lab': typeof InterviewLabRoute
   '/new-organization': typeof NewOrganizationRoute
   '/organizations/$clientId': typeof OrganizationsClientIdRouteWithChildren
   '/platform/maintenance': typeof PlatformMaintenanceRoute
   '/platform/offboarded': typeof PlatformOffboardedRoute
+  '/research/content': typeof ResearchContentRoute
+  '/research/interviews': typeof ResearchInterviewsRoute
+  '/research/personas': typeof ResearchPersonasRoute
+  '/research/settings': typeof ResearchSettingsRoute
   '/platform/': typeof PlatformIndexRoute
+  '/research/': typeof ResearchIndexRoute
   '/organizations/$clientId/ai-use': typeof OrganizationsClientIdAiUseRoute
   '/organizations/$clientId/brain': typeof OrganizationsClientIdBrainRoute
   '/organizations/$clientId/connectors': typeof OrganizationsClientIdConnectorsRoute
@@ -292,12 +328,16 @@ export interface FileRouteTypes {
     | '/$'
     | '/ask'
     | '/connectors'
-    | '/interview-lab'
     | '/new-organization'
     | '/organizations/$clientId'
     | '/platform/maintenance'
     | '/platform/offboarded'
+    | '/research/content'
+    | '/research/interviews'
+    | '/research/personas'
+    | '/research/settings'
     | '/platform/'
+    | '/research/'
     | '/organizations/$clientId/ai-use'
     | '/organizations/$clientId/brain'
     | '/organizations/$clientId/connectors'
@@ -322,11 +362,15 @@ export interface FileRouteTypes {
     | '/$'
     | '/ask'
     | '/connectors'
-    | '/interview-lab'
     | '/new-organization'
     | '/platform/maintenance'
     | '/platform/offboarded'
+    | '/research/content'
+    | '/research/interviews'
+    | '/research/personas'
+    | '/research/settings'
     | '/platform'
+    | '/research'
     | '/organizations/$clientId/ai-use'
     | '/organizations/$clientId/brain'
     | '/organizations/$clientId/connectors'
@@ -350,12 +394,16 @@ export interface FileRouteTypes {
     | '/$'
     | '/ask'
     | '/connectors'
-    | '/interview-lab'
     | '/new-organization'
     | '/organizations/$clientId'
     | '/platform/maintenance'
     | '/platform/offboarded'
+    | '/research/content'
+    | '/research/interviews'
+    | '/research/personas'
+    | '/research/settings'
     | '/platform/'
+    | '/research/'
     | '/organizations/$clientId/ai-use'
     | '/organizations/$clientId/brain'
     | '/organizations/$clientId/connectors'
@@ -381,12 +429,16 @@ export interface RootRouteChildren {
   SplatRoute: typeof SplatRoute
   AskRoute: typeof AskRoute
   ConnectorsRoute: typeof ConnectorsRoute
-  InterviewLabRoute: typeof InterviewLabRoute
   NewOrganizationRoute: typeof NewOrganizationRoute
   OrganizationsClientIdRoute: typeof OrganizationsClientIdRouteWithChildren
   PlatformMaintenanceRoute: typeof PlatformMaintenanceRoute
   PlatformOffboardedRoute: typeof PlatformOffboardedRoute
+  ResearchContentRoute: typeof ResearchContentRoute
+  ResearchInterviewsRoute: typeof ResearchInterviewsRoute
+  ResearchPersonasRoute: typeof ResearchPersonasRoute
+  ResearchSettingsRoute: typeof ResearchSettingsRoute
   PlatformIndexRoute: typeof PlatformIndexRoute
+  ResearchIndexRoute: typeof ResearchIndexRoute
   PlatformReleasesReleaseIdRoute: typeof PlatformReleasesReleaseIdRoute
   PlatformReleasesIndexRoute: typeof PlatformReleasesIndexRoute
 }
@@ -419,13 +471,6 @@ declare module '@tanstack/react-router' {
       path: '/connectors'
       fullPath: '/connectors'
       preLoaderRoute: typeof ConnectorsRouteImport
-      parentRoute: typeof rootRouteImport
-    }
-    '/interview-lab': {
-      id: '/interview-lab'
-      path: '/interview-lab'
-      fullPath: '/interview-lab'
-      preLoaderRoute: typeof InterviewLabRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/new-organization': {
@@ -461,6 +506,41 @@ declare module '@tanstack/react-router' {
       path: '/platform/offboarded'
       fullPath: '/platform/offboarded'
       preLoaderRoute: typeof PlatformOffboardedRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/research/': {
+      id: '/research/'
+      path: '/research'
+      fullPath: '/research/'
+      preLoaderRoute: typeof ResearchIndexRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/research/content': {
+      id: '/research/content'
+      path: '/research/content'
+      fullPath: '/research/content'
+      preLoaderRoute: typeof ResearchContentRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/research/interviews': {
+      id: '/research/interviews'
+      path: '/research/interviews'
+      fullPath: '/research/interviews'
+      preLoaderRoute: typeof ResearchInterviewsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/research/personas': {
+      id: '/research/personas'
+      path: '/research/personas'
+      fullPath: '/research/personas'
+      preLoaderRoute: typeof ResearchPersonasRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/research/settings': {
+      id: '/research/settings'
+      path: '/research/settings'
+      fullPath: '/research/settings'
+      preLoaderRoute: typeof ResearchSettingsRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/organizations/$clientId/': {
@@ -657,12 +737,16 @@ const rootRouteChildren: RootRouteChildren = {
   SplatRoute: SplatRoute,
   AskRoute: AskRoute,
   ConnectorsRoute: ConnectorsRoute,
-  InterviewLabRoute: InterviewLabRoute,
   NewOrganizationRoute: NewOrganizationRoute,
   OrganizationsClientIdRoute: OrganizationsClientIdRouteWithChildren,
   PlatformMaintenanceRoute: PlatformMaintenanceRoute,
   PlatformOffboardedRoute: PlatformOffboardedRoute,
+  ResearchContentRoute: ResearchContentRoute,
+  ResearchInterviewsRoute: ResearchInterviewsRoute,
+  ResearchPersonasRoute: ResearchPersonasRoute,
+  ResearchSettingsRoute: ResearchSettingsRoute,
   PlatformIndexRoute: PlatformIndexRoute,
+  ResearchIndexRoute: ResearchIndexRoute,
   PlatformReleasesReleaseIdRoute: PlatformReleasesReleaseIdRoute,
   PlatformReleasesIndexRoute: PlatformReleasesIndexRoute,
 }

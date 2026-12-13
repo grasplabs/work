@@ -1,0 +1,61 @@
+import { resampler, transcriptionRate } from "./pcm.ts";
+
+const frameBytes = 4;
+const clipFrames = 10 * transcriptionRate;
+
+const wav = (data: Uint8Array<ArrayBuffer>): Blob => {
+  const header = new DataView(new ArrayBuffer(44));
+  // RIFF
+  header.setUint32(0, 0x52_49_46_46);
+  header.setUint32(4, data.length + 36, true);
+  // WAVE
+  header.setUint32(8, 0x57_41_56_45);
+  // fmt
+  header.setUint32(12, 0x66_6d_74_20);
+  header.setUint32(16, 16, true);
+  header.setUint16(20, 1, true);
+  header.setUint16(22, 2, true);
+  header.setUint32(24, transcriptionRate, true);
+  header.setUint32(28, transcriptionRate * frameBytes, true);
+  header.setUint16(32, frameBytes, true);
+  header.setUint16(34, 16, true);
+  // data
+  header.setUint32(36, 0x64_61_74_61);
+  header.setUint32(40, data.length, true);
+  return new Blob([header, data], { type: "audio/wav" });
+};
+
+export const stereoClips = (
+  rate: number,
+  at: number,
+  save: (time: number, audio: Blob) => void
+) => {
+  const left = resampler(rate);
+  const right = resampler(rate);
+  const data = new Uint8Array(clipFrames * frameBytes);
+  const view = new DataView(data.buffer);
+  let offset = 0;
+  let time = at;
+  const flush = () => {
+    if (offset > 0) {
+      save(time, wav(data.subarray(0, offset)));
+      time += 10_000;
+      offset = 0;
+    }
+  };
+  return {
+    append(person: Float32Array, agent: Float32Array) {
+      const theirs = left(person);
+      const his = right(agent);
+      for (const [index, sample] of theirs.entries()) {
+        view.setInt16(offset, sample, true);
+        view.setInt16(offset + 2, his[index] ?? 0, true);
+        offset += frameBytes;
+        if (offset === data.length) {
+          flush();
+        }
+      }
+    },
+    flush,
+  };
+};

@@ -46,6 +46,8 @@ const adminPolicy = (nonce: string): string =>
     "script-src": `'self' 'nonce-${nonce}'`,
     "style-src": "'self' 'unsafe-inline'",
     "img-src": "'self' data:",
+    // Staff review clips are fetched through Access and played from temporary blobs.
+    "media-src": "'self' blob:",
     "connect-src": "'self'",
     "worker-src": "'none'",
     "object-src": "'none'",

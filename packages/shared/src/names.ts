@@ -106,6 +106,10 @@ export const packagesBucketName = (stage: Stage): string =>
 export const packageBuilderContainerName = (stage: Stage): string =>
   staged(`${namePrefix}package-builder`, stage);
 
+/** Private EU storage for consented Research recordings only. */
+export const researchAudioBucketName = (stage: Stage): string =>
+  staged(`${namePrefix}research-audio`, stage);
+
 /** The R2 bucket the deployer imports releases from, in `stage`. */
 export const releasesBucketName = (stage: Stage): string =>
   staged(`${namePrefix}releases`, stage);
