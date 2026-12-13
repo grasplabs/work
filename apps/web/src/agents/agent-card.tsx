@@ -31,7 +31,7 @@ import type { AgentFigureLook } from "./figure/look.ts";
 // two lines, then whom it answers and when it works on its own, quiet) and
 // at the end its orb, the onboarding's living orb without an eye, in the
 // agent's own palette and turning in a way of its own (figure/). Paused,
-// the orb slows and drains to grey. The whole card is one link; resting on
+// the orb is still and grey. The whole card is one link. Resting on
 // it or reaching it with the keys, a few facts take the words' place,
 // beside the orb.
 
@@ -53,16 +53,6 @@ export const agentCardStyles = stylex.create({
     margin: 0,
     padding: 0,
     listStyle: "none",
-  },
-  // New agent and its loading placeholder share a footprint.
-  make: {
-    boxSizing: "border-box",
-    minHeight: "8rem",
-    borderRadius: radius.base,
-    cornerShape: radius.shape,
-    borderWidth: 1,
-    borderStyle: "dashed",
-    borderColor: colors.border,
   },
   // The card's inside: its words, then its orb at the end, centred on each other.
   desk: {
@@ -222,6 +212,13 @@ const styles = stylex.create({
   }),
   haloResting: { opacity: 0.45 },
   make: {
+    boxSizing: "border-box",
+    minHeight: "8rem",
+    borderRadius: radius.base,
+    cornerShape: radius.shape,
+    borderWidth: 1,
+    borderStyle: "dashed",
+    borderColor: colors.border,
     display: "grid",
     gridTemplateColumns: "auto minmax(0, 1fr)",
     alignItems: "center",
@@ -289,12 +286,7 @@ export const NewAgentCard = ({
   <Link
     data-slot="agent-card-new"
     to="/agents/new"
-    {...stylex.props(
-      agentCardMarker,
-      agentCardStyles.make,
-      styles.make,
-      focusRing
-    )}
+    {...stylex.props(agentCardMarker, styles.make, focusRing)}
   >
     <span aria-hidden="true" {...stylex.props(styles.makeBadge)}>
       <Icon icon={PlusIcon} />
@@ -328,7 +320,7 @@ export interface AgentCardProps {
   audience?: string;
   /** When it works on its own, beside whom it answers ("Only when asked", its next run). Left out, nothing. */
   cadence?: string;
-  /** Paused: the orb asleep, greyed and slowed. Say so in words too (a `status` badge). */
+  /** Paused: the orb asleep, still and grey. Say so in words too (a `status` badge). */
   paused?: boolean;
   /** How it stands, beside its name: the host's own Badge ("Paused", "Last run failed"). */
   status?: ReactNode;
@@ -406,12 +398,8 @@ const Meta = ({
   audience: string | undefined;
   cadence: string | undefined;
 }) => (
-  <span
-    data-slot="agent-card-foot"
-    id={id}
-    {...stylex.props(agentCardStyles.meta)}
-  >
-    {said(audience) ? <span>{audience}</span> : null}
+  <span data-slot="agent-card-foot" {...stylex.props(agentCardStyles.meta)}>
+    {said(audience) ? <span id={id}>{audience}</span> : null}
     {said(audience) && said(cadence) ? (
       <span aria-hidden="true" {...stylex.props(styles.dot)} />
     ) : null}
@@ -440,13 +428,14 @@ export const AgentCard = ({
   const ids = {
     status: `${id}-status`,
     job: `${id}-job`,
-    foot: `${id}-foot`,
+    audience: `${id}-audience`,
     details: `${id}-details`,
   };
   const described = [
     status === undefined ? "" : ids.status,
     said(job) ? ids.job : "",
-    hasMeta ? ids.foot : "",
+    // The details already say when the agent runs.
+    said(audience) ? ids.audience : "",
     facts.length > 0 ? ids.details : "",
   ]
     .filter((each) => each !== "")
@@ -477,7 +466,7 @@ export const AgentCard = ({
           </span>
         ) : null}
         {hasMeta ? (
-          <Meta audience={audience} cadence={cadence} id={ids.foot} />
+          <Meta audience={audience} cadence={cadence} id={ids.audience} />
         ) : null}
       </span>
       <span data-slot="agent-card-orb" {...stylex.props(agentCardStyles.orb)}>

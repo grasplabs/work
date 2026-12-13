@@ -342,7 +342,7 @@ const Overview = ({
 /** The overview's tabs, by their words, and which is chosen. */
 const tabs = () =>
   [...document.querySelectorAll("[role='tab']")].map((tab) => ({
-    name: tab.textContent,
+    name: tab.getAttribute("aria-label") ?? tab.textContent,
     chosen: tab.getAttribute("aria-selected") === "true",
   }));
 
@@ -639,7 +639,7 @@ describe("the company's agents, on pages of their own", () => {
         organization: {
           tabs: [
             { name: "My agents", chosen: false },
-            { name: "Organization 3", chosen: true },
+            { name: "Organization, 3 agents", chosen: true },
           ],
           cards: [
             { name: "Stephen", to: "/agents/organization", chat: [] },
@@ -676,7 +676,7 @@ describe("the company's agents, on pages of their own", () => {
       }).toStrictEqual({
         tabs: [
           { name: "My agents", chosen: false },
-          { name: "Organization 3", chosen: true },
+          { name: "Organization, 3 agents", chosen: true },
         ],
         cards: ["Stephen", "Claire", "Milan"],
       });
@@ -693,11 +693,30 @@ describe("the company's agents, on pages of their own", () => {
       }).toStrictEqual({
         tabs: [
           { name: "My agents", chosen: true },
-          { name: "Organization 3", chosen: false },
+          { name: "Organization, 3 agents", chosen: false },
         ],
         cards: [],
         says: true,
       });
+    });
+
+    it("offers New agent on an empty My agents tab when personal creation is on", async () => {
+      await mounted(
+        <Overview
+          at="mine"
+          makes
+          makesOwn
+          managed={{ ...managed, agents: managed.agents.slice(0, 1) }}
+        />
+      );
+      expect(tabs()).toStrictEqual([
+        { name: "My agents", chosen: true },
+        { name: "Organization, 1 agent", chosen: false },
+      ]);
+      const create = document.querySelector("ul[aria-label='Your agents'] a");
+      expect(create?.getAttribute("href")).toBe("/agents/new");
+      expect(create?.textContent).toContain("New agent");
+      expect(create?.textContent).toContain("Choose who can use the agent.");
     });
 
     it("puts an admin's own agents under My agents, and none of the company's", async () => {
@@ -711,7 +730,7 @@ describe("the company's agents, on pages of their own", () => {
       }).toStrictEqual({
         tabs: [
           { name: "My agents", chosen: true },
-          { name: "Organization 3", chosen: false },
+          { name: "Organization, 3 agents", chosen: false },
         ],
         cards: [{ name: "Scribe", to: "/agents/agent-scribe", chat: [] }],
         alone: true,
@@ -725,14 +744,14 @@ describe("the company's agents, on pages of their own", () => {
       seen.organization = firstOf("Agents");
       expect(
         document.querySelector("a[href='/agents/new']")?.textContent
-      ).toContain("Set it up for your team.");
+      ).toContain("Choose who can use the agent.");
       await remounted(
         <Overview at="mine" makes makesOwn managed={allShared} own={[scribe]} />
       );
       seen.mine = firstOf("Your agents");
       expect(
         document.querySelector("a[href='/agents/new']")?.textContent
-      ).toContain("Set it up just for you.");
+      ).toContain("Choose who can use the agent.");
       await remounted(
         <Overview
           at="mine"
@@ -747,6 +766,9 @@ describe("the company's agents, on pages of their own", () => {
         <Overview makes={false} makesOwn managed={undefined} own={[scribe]} />
       );
       seen.yours = firstOf("Your agents");
+      expect(
+        document.querySelector("a[href='/agents/new']")?.textContent
+      ).toContain("Set it up just for you.");
       await remounted(
         <Overview
           makes={false}
@@ -782,9 +804,17 @@ describe("the company's agents, on pages of their own", () => {
         .split(" ")
         .map((id) => document.querySelector(`#${id}`)?.textContent ?? "")
         .join(" ");
+      const when = new Intl.DateTimeFormat("en", {
+        day: "numeric",
+        month: "short",
+        hour: "numeric",
+        minute: "2-digit",
+      }).format(new Date("2026-11-13T06:30:00.000Z"));
+      expect(card?.textContent).toContain(`Next run ${when}`);
+      expect(said.split(when)).toHaveLength(2);
       expect(
-        ["Finance", "On its own", "Model", "This month", "$12.50"].map(
-          (words) => said.includes(words)
+        ["Finance", "Next run", "Model", "This month", "$12.50"].map((words) =>
+          said.includes(words)
         )
       ).toStrictEqual([true, true, true, true, true]);
     });

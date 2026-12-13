@@ -62,9 +62,8 @@ import { agentTemplates } from "./agent-templates.ts";
 import { cronOf } from "./agent-wakes.tsx";
 import { AgentFigure, AgentFigureAura } from "./figure/agent-figure.tsx";
 import type { FigureShape as AgentFigureShape } from "./figure/body.ts";
-import { faceOf, lookFromName } from "./figure/look.ts";
-import { agentFigurePalettes } from "./figure/palettes.ts";
-import type { AgentFigureLook, AgentFigurePalette } from "./figure/palettes.ts";
+import { agentFigurePalettes, faceOf, lookFromName } from "./figure/look.ts";
+import type { AgentFigureLook, AgentFigurePalette } from "./figure/look.ts";
 import { makeSetupAgent } from "./setup-agent.ts";
 import { saveFirstInstructions } from "./unsaved-instructions.ts";
 

@@ -176,7 +176,7 @@ const useFacts = (teams: StephenReach["teams"]) => {
       hour: "numeric",
       minute: "2-digit",
     }).format(new Date(iso));
-  return ({ settings, first, model, usage, wakes }: Managed): Facts => {
+  return ({ settings, first, model, usage, wakes, state }: Managed): Facts => {
     let audience: string | undefined;
     if (first) {
       audience = t`Everyone`;
@@ -184,18 +184,18 @@ const useFacts = (teams: StephenReach["teams"]) => {
       audience = audienceLine(settings.audience);
     }
     const scheduled = wakesOn(wakes).length;
-    const next = nextWakeAt(wakes);
-    let own = t`Only when asked`;
+    const next = state === "on" ? nextWakeAt(wakes) : undefined;
+    let when = t`Only when asked`;
     if (next !== undefined) {
-      own = moment(next);
+      when = moment(next);
     } else if (scheduled > 0) {
-      own = plural(scheduled, { one: "# schedule", other: "# schedules" });
+      when = plural(scheduled, { one: "# schedule", other: "# schedules" });
     }
     return {
       audience,
-      cadence: own,
+      cadence: next === undefined ? when : t`Next run ${when}`,
       details: [
-        { key: t`On its own`, value: own },
+        { key: next === undefined ? t`On its own` : t`Next run`, value: when },
         {
           key: t`Model`,
           value: model === null ? t`The asker's` : modelName(model),
@@ -257,12 +257,12 @@ const AgentGrid = ({
   agents,
   facts,
   scope,
-  makes,
+  createLine,
 }: {
   agents: readonly Shown[];
   facts: (shown: Shown) => Facts;
   scope: AgentsTab;
-  makes: boolean;
+  createLine: string | undefined;
 }) => {
   const { t } = useLingui();
   return (
@@ -270,18 +270,11 @@ const AgentGrid = ({
       aria-label={scope === "mine" ? t`Your agents` : t`Agents`}
       {...stylex.props(agentCardStyles.grid)}
     >
-      {makes ? (
+      {createLine === undefined ? null : (
         <li data-slot="agent-new">
-          <NewAgentCard
-            line={
-              scope === "mine"
-                ? t`Set it up just for you.`
-                : t`Set it up for your team.`
-            }
-            title={t`New agent`}
-          />
+          <NewAgentCard line={createLine} title={t`New agent`} />
         </li>
-      ) : null}
+      )}
       {agents.map((agent) => (
         <li key={agent.id}>
           <AgentPortrait facts={facts(agent)} shown={agent} />
@@ -318,6 +311,8 @@ const AgentTabs = ({
   onTab: (tab: AgentsTab) => void;
 }) => {
   const { t } = useLingui();
+  // Both tabs open the same setup. An admin chooses the audience there.
+  const createLine = t`Choose who can use the agent.`;
   return (
     <Tabs
       onValueChange={(value) => {
@@ -333,7 +328,7 @@ const AgentTabs = ({
         <AgentTabList organizationCount={agents.length} />
       </div>
       <TabsContent value="mine">
-        {mine.length === 0 ? (
+        {mine.length === 0 && !makesOwn ? (
           <Empty>
             <EmptyHeader>
               <EmptyMedia illustration="nothing" />
@@ -347,7 +342,7 @@ const AgentTabs = ({
             agents={mine}
             facts={facts}
             scope="mine"
-            makes={makesOwn}
+            createLine={makesOwn ? createLine : undefined}
           />
         )}
       </TabsContent>
@@ -358,7 +353,7 @@ const AgentTabs = ({
             agents={agents}
             facts={facts}
             scope="organization"
-            makes={makes}
+            createLine={makes ? createLine : undefined}
           />
           {company}
         </div>
@@ -472,7 +467,7 @@ export const AgentsOverview = ({
               agents={mine}
               facts={facts}
               scope="mine"
-              makes={makesOwn}
+              createLine={makesOwn ? t`Set it up just for you.` : undefined}
             />
           </section>
         ) : null}

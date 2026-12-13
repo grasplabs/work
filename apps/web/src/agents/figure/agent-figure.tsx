@@ -12,7 +12,7 @@ import type { AgentFigureLook } from "./look.ts";
 // An agent's figure: lit and dithered, in a shape and a palette of its own
 // (look.ts), in one of five poses: asleep, idle, listening, thinking, done.
 // `alive`, an orb's surface turns in its own `motion` (solid.ts): Stephen's
-// silk, or another agent's own, and it drains to grey as it falls asleep.
+// silk, or another agent's own. Paused cards show a still, grey orb.
 // A look with an eye (eye.ts) follows the pointer on a spring, glances,
 // blinks, and takes each state as a mood. It paints cells on a small 2D canvas, scaled up
 // crisp: no WebGL, so a page of any number holds no GPU context. Every
@@ -118,7 +118,7 @@ const keep = () => {
 
 /** Every prop an AgentFigure takes. */
 export interface AgentFigureProps {
-  /** Its shape and palette: `agentFigureOf(agent.id)` keeps one by the agent's id. */
+  /** Its shape and palette, as returned by `lookOf(agent)`. */
   look: AgentFigureLook;
   /**
    * icon 16 in a row's icon box (the sidebar's section head), xs 24 and sm 48 in a list, md 72 in a
@@ -147,8 +147,8 @@ export interface AgentFigureProps {
   /**
    * An orb alive, as Stephen in a conversation or an agent on its card: its surface turns in its
    * `motion`, faster as it listens, thinks and speaks, a thought goes round it while it thinks, its
-   * light follows `voiceOf`, and it eases into each pose, slowest into sleep. Its size never
-   * changes. Set once, as it mounts.
+   * light follows `voiceOf`. The interview orb eases into sleep. Cards switch to a still frame
+   * when paused. Its size never changes. Set once, as it mounts.
    * @default false
    */
   alive?: boolean;

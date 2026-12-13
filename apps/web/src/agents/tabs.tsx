@@ -1,6 +1,8 @@
 import { Tabs, TabsList, TabsTrigger } from "@grasp-os/ui/components/tabs";
 import { Text } from "@grasp-os/ui/components/text";
+import { plural } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
+import * as stylex from "@stylexjs/stylex";
 
 // The tabs of the Agents overview and of an agent's page, on their own:
 // the addresses that name them and the overview's waiting tabs come with
@@ -27,27 +29,38 @@ export type AgentTab = (typeof agentTabs)[number];
 export const agentTabOf = (value: unknown): AgentTab =>
   agentTabs.find((tab) => tab === value) ?? "overview";
 
+const styles = stylex.create({
+  // Reserve room for a short count while the company list loads.
+  count: { display: "inline-block", minWidth: "3ch" },
+});
+
 /** The tab row, as the loaded page and its skeleton both stand it. */
 export const AgentTabList = ({
-  organizationCount = 0,
+  organizationCount,
 }: {
   organizationCount?: number;
 }) => {
   const { t } = useLingui();
-  const tabName = { mine: t`My agents`, organization: t`Organization` };
+  const counted = organizationCount !== undefined && organizationCount > 0;
   return (
     <TabsList aria-label={t`Agents`} variant="line">
-      {agentsTabs.map((each) => (
-        <TabsTrigger key={each} value={each}>
-          {tabName[each]}
-          {each === "organization" && organizationCount > 0 ? (
-            <Text as="span" color="muted" size="xs">
-              {" "}
-              {organizationCount}
-            </Text>
-          ) : null}
-        </TabsTrigger>
-      ))}
+      <TabsTrigger value="mine">{t`My agents`}</TabsTrigger>
+      <TabsTrigger
+        value="organization"
+        aria-label={
+          counted
+            ? plural(organizationCount, {
+                one: "Organization, # agent",
+                other: "Organization, # agents",
+              })
+            : undefined
+        }
+      >
+        {t`Organization`}{" "}
+        <Text as="span" color="muted" size="xs" style={styles.count}>
+          {counted ? `(${organizationCount})` : null}
+        </Text>
+      </TabsTrigger>
     </TabsList>
   );
 };

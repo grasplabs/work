@@ -1301,6 +1301,10 @@ msgstr "{open, plural, =0 {Aucune question n’est en suspens.} one {# question 
 msgid "{open, plural, one {One thing is waiting for you.} other {# things are waiting for you.}}"
 msgstr "{open, plural, one {Une chose vous attend.} other {# choses vous attendent.}}"
 
+#: src/agents/tabs.tsx
+msgid "{organizationCount, plural, one {Organization, # agent} other {Organization, # agents}}"
+msgstr "{organizationCount, plural, one {Organisation, # agent} other {Organisation, # agents}}"
+
 #: src/onboarding/plan-story.tsx
 msgid "{others, plural, one {{when}, the one person taking part gets a link for a short chat with me about their day, the tools they use, and where their time goes.} other {{when}, all # people taking part get their own link for a short chat with me about their day, the tools they use, and where their time goes.}}"
 msgstr "{others, plural, one {{when}, la seule personne qui participe reçoit un lien pour un court échange avec moi sur sa journée, les outils utilisés et où passe son temps.} other {{when}, les # personnes qui participent reçoivent chacune leur lien pour un court échange avec moi sur leur journée, les outils utilisés et où passe leur temps.}}"
@@ -5061,6 +5065,10 @@ msgstr "Choisissez ce que Grasp peut faire dans {app}, puis saisissez sa clé."
 #: src/connections/connect-dialog.tsx
 msgid "Choose what Grasp may do in {app}, then sign in there."
 msgstr "Choisissez ce que Grasp peut faire dans {app}, puis connectez-vous-y."
+
+#: src/agents/agents-overview.tsx
+msgid "Choose who can use the agent."
+msgstr "Choisissez qui peut utiliser l’agent."
 
 #: src/onboarding/leads-step.tsx
 msgid "Choose who to interview"
@@ -12586,11 +12594,13 @@ msgstr "Personne suivante"
 msgid "Next report {inDays, plural, one {tomorrow} other {in # days}}"
 msgstr "Prochain rapport {inDays, plural, one {demain} other {dans # jours}}"
 
+#: src/agents/agents-overview.tsx
 #: src/workflows/run-panel.tsx
 msgid "Next run"
 msgstr "Exécution suivante"
 
 #: src/agents/agent-overview.tsx
+#: src/agents/agents-overview.tsx
 msgid "Next run {when}"
 msgstr "Prochaine exécution : {when}"
 
@@ -17464,10 +17474,6 @@ msgstr "Défini dans {source}"
 msgctxt "a kind of field"
 msgid "Set in code"
 msgstr "Défini dans le code"
-
-#: src/agents/agents-overview.tsx
-msgid "Set it up for your team."
-msgstr "Configurez-le pour votre équipe."
 
 #: src/agents/agents-overview.tsx
 msgid "Set it up just for you."

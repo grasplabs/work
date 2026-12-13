@@ -58,7 +58,7 @@ const styles = stylex.create({
   },
 });
 
-/** The Agents overview waiting: the header, its toolbar, then New agent's place and still desk cards. */
+/** Show ordinary cards until the page knows whether the person can create an agent. */
 export const AgentsSkeleton = ({
   cards = 8,
   toolbar,
@@ -71,7 +71,6 @@ export const AgentsSkeleton = ({
     <PageHeader loading title="" />
     {toolbar}
     <ul aria-hidden="true" {...stylex.props(agentCardStyles.grid)}>
-      <li {...stylex.props(agentCardStyles.make)} />
       {Array.from({ length: cards }, (_, index) => (
         <li key={index}>
           <Card padding="none">
