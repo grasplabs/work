@@ -38,12 +38,7 @@ const layers = [
 export const firstAppBuildMs = 5200;
 
 const styles = stylex.create({
-  moving: {
-    animationPlayState: "inherit",
-    animationDuration: `${firstAppBuildMs}ms`,
-    animationTimingFunction: "linear",
-    animationFillMode: "both",
-  },
+  moving: { animationDuration: `${firstAppBuildMs}ms` },
 });
 
 // From the 920 × 504 Blender export. Positions are relative to the scene,
@@ -1721,7 +1716,7 @@ export const FirstAppScene = () => {
           glances={glances[palette]}
           playMs={firstAppBuildMs}
           place={boxes[palette]}
-          path={[styles.moving, paths[palette]]}
+          path={[sceneStyles.moving, styles.moving, paths[palette]]}
           moving={moving}
           running={running}
         />
@@ -1747,6 +1742,7 @@ export const FirstAppScene = () => {
               {...stylex.props(
                 sceneStyles.layer,
                 boxes[name],
+                moving && name !== "screen" && sceneStyles.moving,
                 moving && name !== "screen" && styles.moving,
                 moving && name !== "screen" && paths[name]
               )}

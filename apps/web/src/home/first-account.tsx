@@ -3,7 +3,9 @@ import { Button } from "@grasp-os/ui/components/button";
 import {
   Dialog,
   DialogBody,
+  DialogClose,
   DialogContent,
+  DialogFooter,
   DialogHeader,
   DialogTitle,
 } from "@grasp-os/ui/components/dialog";
@@ -15,7 +17,7 @@ import {
   ItemTitle,
 } from "@grasp-os/ui/components/item";
 import { useLingui } from "@lingui/react/macro";
-import { useState } from "react";
+import { useRef, useState } from "react";
 
 import { ConnectDialog } from "../connections/connect-dialog.tsx";
 import type { Integration } from "../connections/integrations.ts";
@@ -28,28 +30,38 @@ import { FirstHomeScene } from "./first-home-scene.tsx";
 // person, and the one way on, connecting their account. With one suite to
 // choose from the button connects it; with more, a dialog asks which, one
 // large row each, and the suite chosen goes on to its own ConnectDialog.
+// Both stay drawn once opened, so each closes as a dialog does, and focus
+// goes back to the button when either closes; none while one hands on to
+// the other.
 
 /** Which work account to connect: one row per suite. */
 const ChooseSuite = ({
   suites,
+  open,
+  handedOn,
+  back,
   onChoose,
   onClose,
 }: {
   suites: readonly Integration[];
+  open: boolean;
+  /** A suite was chosen: ConnectDialog takes focus from here. */
+  handedOn: boolean;
+  back: () => HTMLElement | null;
   onChoose: (suite: Integration) => void;
   onClose: () => void;
 }) => {
   const { t } = useLingui();
   return (
     <Dialog
-      open
-      onOpenChange={(open) => {
-        if (!open) {
+      open={open}
+      onOpenChange={(next) => {
+        if (!next) {
           onClose();
         }
       }}
     >
-      <DialogContent>
+      <DialogContent finalFocus={handedOn ? "none" : back}>
         <DialogHeader>
           <DialogTitle>{t`Choose your work account`}</DialogTitle>
         </DialogHeader>
@@ -63,7 +75,7 @@ const ChooseSuite = ({
                   onChoose(suite);
                 }}
               >
-                <ItemMedia>
+                <ItemMedia align="center">
                   <ProviderMark
                     id={suite.id}
                     name={suite.name}
@@ -78,6 +90,9 @@ const ChooseSuite = ({
             ))}
           </ItemGroup>
         </DialogBody>
+        <DialogFooter>
+          <DialogClose>{t`Cancel`}</DialogClose>
+        </DialogFooter>
       </DialogContent>
     </Dialog>
   );
@@ -91,8 +106,13 @@ export const FirstAccount = ({
   suites: readonly Integration[];
 }) => {
   const { t } = useLingui();
+  const button = useRef<HTMLButtonElement>(null);
+  const back = () => button.current;
   const [choosing, setChoosing] = useState(false);
+  const [handedOn, setHandedOn] = useState(false);
+  // The suite chosen last, kept while its dialog closes.
   const [chosen, setChosen] = useState<Integration | null>(null);
+  const [connecting, setConnecting] = useState(false);
   const [only] = suites;
   const app = only?.name;
   return (
@@ -103,11 +123,14 @@ export const FirstAccount = ({
         hero={<FirstHomeScene />}
         primary={
           <Button
+            ref={button}
             size="lg"
             onClick={() => {
               if (suites.length === 1 && only !== undefined) {
                 setChosen(only);
+                setConnecting(true);
               } else {
+                setHandedOn(false);
                 setChoosing(true);
               }
             }}
@@ -129,12 +152,17 @@ export const FirstAccount = ({
           {t`Put off now, back on time`}
         </FirstRunExample>
       </FirstRun>
-      {choosing ? (
+      {suites.length > 1 ? (
         <ChooseSuite
           suites={suites}
+          open={choosing}
+          handedOn={handedOn}
+          back={back}
           onChoose={(suite) => {
+            setHandedOn(true);
             setChoosing(false);
             setChosen(suite);
+            setConnecting(true);
           }}
           onClose={() => {
             setChoosing(false);
@@ -143,14 +171,11 @@ export const FirstAccount = ({
       ) : null}
       {chosen === null ? null : (
         <ConnectDialog
-          open
+          open={connecting}
           identity={identity}
           integration={chosen}
-          onOpenChange={(open) => {
-            if (!open) {
-              setChosen(null);
-            }
-          }}
+          finalFocus={back}
+          onOpenChange={setConnecting}
         />
       )}
     </>

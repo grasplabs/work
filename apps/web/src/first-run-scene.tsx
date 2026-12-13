@@ -34,6 +34,12 @@ export const sceneStyles = stylex.create({
     animationPlayState: "paused",
   },
   running: { animationPlayState: "running" },
+  // With each scene's own animationDuration.
+  moving: {
+    animationPlayState: "inherit",
+    animationTimingFunction: "linear",
+    animationFillMode: "both",
+  },
   layer: { position: "absolute", display: "block", height: "auto" },
   plate: {
     position: "absolute",

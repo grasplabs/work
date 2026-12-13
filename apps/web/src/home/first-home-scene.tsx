@@ -4,21 +4,16 @@ import { SceneOrb, sceneStyles, useScenePlay } from "../first-run-scene.tsx";
 
 // Home's first run: a blank reply card, Evergreen rising behind it, an
 // envelope and the calendar arriving from the left onto one baseline, the
-// day marked, the reply written and sealed with a tick. The finished plate
-// is the same scene flattened without the Orb, which stays live behind it.
+// day marked, the reply written and sealed with a tick. Every layer ends at
+// rest, so a finished play holds them; the plate, the same scene flattened
+// without the Orb, which stays live behind it, is for a return visit in
+// this tab and reduced motion.
 const visit = "grasp.home.sorted";
 
 const playMs = 4860;
 
 const styles = stylex.create({
-  moving: {
-    animationPlayState: "inherit",
-    animationDuration: `${playMs}ms`,
-    animationTimingFunction: "linear",
-    animationFillMode: "both",
-  },
-  // Decoded with the layers, shown the moment they come to rest.
-  waiting: { visibility: "hidden" },
+  moving: { animationDuration: `${playMs}ms` },
 });
 
 // From the 920 × 504 Blender export, front to back. Positions are relative
@@ -677,7 +672,7 @@ const glances = [
 ] as const;
 
 export const FirstHomeScene = () => {
-  const { scene, moving, running } = useScenePlay(visit, playMs);
+  const { scene, still, moving, running, finish } = useScenePlay(visit, playMs);
   return (
     <div
       aria-hidden="true"
@@ -692,34 +687,38 @@ export const FirstHomeScene = () => {
         glances={glances}
         playMs={playMs}
         place={boxes.orb}
-        path={[styles.moving, paths.orb]}
+        path={[sceneStyles.moving, styles.moving, paths.orb]}
         moving={moving}
         running={running}
       />
-      <img
-        alt=""
-        src="/first-run/home/sorted.webp"
-        width={920}
-        height={504}
-        {...stylex.props(sceneStyles.plate, moving && styles.waiting)}
-      />
-      {moving
-        ? layers.map(({ name, width, height }) => (
-            <img
-              key={name}
-              alt=""
-              src={`/first-run/home/${name}.webp`}
-              width={width}
-              height={height}
-              {...stylex.props(
-                sceneStyles.layer,
-                boxes[name],
-                styles.moving,
-                paths[name]
-              )}
-            />
-          ))
-        : null}
+      {still ? (
+        <img
+          alt=""
+          src="/first-run/home/sorted.webp"
+          width={920}
+          height={504}
+          {...stylex.props(sceneStyles.plate)}
+        />
+      ) : (
+        layers.map(({ name, width, height }) => (
+          <img
+            key={name}
+            alt=""
+            src={`/first-run/home/${name}.webp`}
+            width={width}
+            height={height}
+            // The tick lands last.
+            onAnimationEnd={name === "tick" ? finish : undefined}
+            {...stylex.props(
+              sceneStyles.layer,
+              boxes[name],
+              moving && sceneStyles.moving,
+              moving && styles.moving,
+              moving && paths[name]
+            )}
+          />
+        ))
+      )}
     </div>
   );
 };

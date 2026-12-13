@@ -40,7 +40,7 @@ import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 import { useRouter } from "@tanstack/react-router";
 import { createContext, use, useEffect, useId, useRef, useState } from "react";
-import type { ReactNode } from "react";
+import type { ComponentProps, ReactNode } from "react";
 
 import type { Session } from "../core.ts";
 import { failureText } from "../error-words.ts";
@@ -1387,6 +1387,7 @@ export const ConnectDialog = ({
   open,
   onOpenChange,
   onLeaving,
+  finalFocus,
 }: {
   integration: Integration;
   identity: Identity;
@@ -1414,9 +1415,14 @@ export const ConnectDialog = ({
   returnTo?: string;
   open: boolean;
   onOpenChange: (open: boolean) => void;
+  /**
+   * Where focus goes when it closes, for a dialog opened by another rather
+   * than by its own button (Home's first run).
+   */
+  finalFocus?: ComponentProps<typeof DialogContent>["finalFocus"];
 }) => (
   <Dialog onOpenChange={onOpenChange} open={open}>
-    <DialogContent>
+    <DialogContent finalFocus={finalFocus}>
       <Leaving value={onLeaving}>
         {/* Only while open, so each opening starts afresh. */}
         {open && integration.source !== "composio" ? (

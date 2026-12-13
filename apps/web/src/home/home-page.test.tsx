@@ -248,14 +248,84 @@ const disagreement: BrainContestedFact = {
   more: false,
 };
 
+/** The first run's scene: its plate, or its layers while it plays or rests. */
+const scene = () =>
+  [
+    ...document.querySelectorAll<HTMLImageElement>(
+      "[data-slot='first-run-hero'] img"
+    ),
+  ].map((image) => image.getAttribute("src"));
+
+const plate = ["/first-run/home/sorted.webp"];
+
+// The browser tells the scene it has come into view, when the test says.
+const observeScene = () => {
+  const enter = vi.fn<() => void>();
+  vi.stubGlobal(
+    "IntersectionObserver",
+    class {
+      notify: ((entries: { isIntersecting: boolean }[]) => void) | undefined;
+      constructor(notify: (entries: { isIntersecting: boolean }[]) => void) {
+        this.notify = notify;
+      }
+      observe(element: Element) {
+        if (element.matches("[data-slot='first-run-hero']")) {
+          enter.mockImplementation(() => {
+            this.notify?.([{ isIntersecting: true }]);
+          });
+        }
+      }
+      disconnect() {
+        this.notify = undefined;
+      }
+    }
+  );
+  return enter;
+};
+
+/** Home's first run: a person with no account of their own yet. */
+const firstRun = async () =>
+  await openHome({
+    items: [],
+    who: admin,
+    accounts: [{ scope: "shared", status: "active" }],
+  });
+
+/** Escape, from wherever focus is, and what it starts settled. */
+const escape = async () => {
+  await act(async () => {
+    document.activeElement?.dispatchEvent(
+      new KeyboardEvent("keydown", { key: "Escape", bubbles: true })
+    );
+    await Promise.resolve();
+  });
+  await act(async () => {
+    const { promise, resolve } = Promise.withResolvers<boolean>();
+    setTimeout(() => {
+      resolve(true);
+    }, 50);
+    await promise;
+  });
+};
+
+const focused = () => document.activeElement?.textContent.trim();
+
+const suiteChoices = () => [
+  ...document.querySelectorAll<HTMLElement>(
+    '[role="dialog"] [aria-label="Work accounts"] button'
+  ),
+];
+
 describe("Home", () => {
   afterEach(() => {
     closeHome();
     // A question sent from the chat opens the chat it made: none for the next.
     setActiveChat(undefined, "chat");
     localStorage.clear();
+    sessionStorage.removeItem("grasp.home.sorted");
     vi.useRealTimers();
     vi.restoreAllMocks();
+    vi.unstubAllGlobals();
   });
 
   it("asks which suite in a dialog beside a shared account and starts personal sign-in for the chosen one", async () => {
@@ -283,6 +353,139 @@ describe("Home", () => {
         returnTo: "/connectors/native:microsoft",
       },
     ]);
+  });
+
+  it("closes the choice of account on Escape with focus back on its button, and asks afresh next time", async () => {
+    const { asked } = await firstRun();
+    await press(buttonIn(document, "Connect my account"));
+    await escape();
+    const closed = {
+      focus: focused(),
+      dialog: document.querySelector('[role="dialog"]'),
+    };
+    await press(buttonIn(document, "Connect my account"));
+    expect({
+      closed,
+      again: suiteChoices().map((choice) => choice.textContent),
+      starts: asked.starts,
+    }).toStrictEqual({
+      closed: { focus: "Connect my account", dialog: null },
+      again: ["Google Workspace", "Microsoft 365"],
+      starts: [],
+    });
+  });
+
+  it("puts focus back on Connect my account when the chosen suite's sign-in is cancelled", async () => {
+    const { asked } = await firstRun();
+    await press(buttonIn(document, "Connect my account"));
+    await press(suiteChoices()[1]);
+    const signIn = buttonIn(document, "Sign in to Microsoft 365") !== undefined;
+    await escape();
+    expect({
+      signIn,
+      focus: focused(),
+      dialog: document.querySelector('[role="dialog"]'),
+      starts: asked.starts,
+    }).toStrictEqual({
+      signIn: true,
+      focus: "Connect my account",
+      dialog: null,
+      starts: [],
+    });
+  });
+
+  it("shows the first run's scene finished at once under reduced motion, its layers never drawn", async () => {
+    const media = window.matchMedia.bind(window);
+    vi.spyOn(window, "matchMedia").mockImplementation((query) => {
+      const result = media(query);
+      if (query.includes("prefers-reduced-motion")) {
+        Object.defineProperty(result, "matches", { value: true });
+      }
+      return result;
+    });
+    observeScene();
+    await firstRun();
+    const hero = document.querySelector("[data-slot='first-run-hero']");
+    expect({
+      hidden: hero?.getAttribute("aria-hidden"),
+      shown: scene(),
+    }).toStrictEqual({ hidden: "true", shown: plate });
+  });
+
+  it("shows the finished scene when a layer cannot decode", async () => {
+    const enter = observeScene();
+    vi.spyOn(HTMLImageElement.prototype, "decode").mockRejectedValue(
+      new Error("broken image")
+    );
+    await firstRun();
+    const waiting = scene().length;
+    await act(async () => {
+      enter();
+      await Promise.resolve();
+    });
+    expect({ waiting, shown: scene() }).toStrictEqual({
+      waiting: 14,
+      shown: plate,
+    });
+  });
+
+  it("gives up on a stalled layer after five seconds, even if it decodes later", async () => {
+    const enter = observeScene();
+    const layer = Promise.withResolvers<boolean>();
+    vi.spyOn(HTMLImageElement.prototype, "decode").mockImplementation(
+      async () => {
+        await layer.promise;
+      }
+    );
+    await firstRun();
+    vi.useFakeTimers();
+    act(() => {
+      enter();
+      vi.advanceTimersByTime(4900);
+    });
+    const before = scene().length;
+    act(() => {
+      vi.advanceTimersByTime(200);
+    });
+    const given = scene();
+    await act(async () => {
+      layer.resolve(true);
+      await layer.promise;
+    });
+    expect({ before, given, later: scene() }).toStrictEqual({
+      before: 14,
+      given: plate,
+      later: plate,
+    });
+  });
+
+  it("plays the scene once it comes into view, holds it at rest, and shows the finished plate on the next visit in the tab", async () => {
+    const enter = observeScene();
+    vi.spyOn(HTMLImageElement.prototype, "decode").mockImplementation(
+      async () => {
+        await Promise.resolve();
+      }
+    );
+    await firstRun();
+    await act(async () => {
+      enter();
+      await Promise.resolve();
+    });
+    const playing = scene().length;
+    const tick = document.querySelector(
+      "[data-slot='first-run-hero'] img[src$='/tick.webp']"
+    );
+    act(() => {
+      tick?.dispatchEvent(new Event("animationend", { bubbles: true }));
+    });
+    const rested = scene().length;
+    closeHome();
+    await firstRun();
+    expect({ playing, rested, next: scene() }).toStrictEqual({
+      playing: 14,
+      rested: 14,
+      next: plate,
+    });
   });
 
   it("opens the only offered suite directly after disconnecting", async () => {
