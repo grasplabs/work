@@ -115,6 +115,16 @@ test("a builder sees the draft and someone who uses it the live version, recover
   ).toBeAttached();
   await expect(built.step("Tell finance")).toBeVisible();
 
+  // From a step's menu on the canvas, its builder deletes it with the mouse.
+  await built.step("Say thanks").hover();
+  await built.diagram
+    .getByRole("button", { name: "More for Say thanks", exact: true })
+    .click();
+  await page.getByRole("menuitem", { name: "Delete", exact: true }).click();
+  await expect(
+    built.diagram.getByRole("listitem", { name: "Say thanks", exact: true })
+  ).toHaveCount(0, pageRead);
+
   // Someone who uses it: the page opens on what is live, their runs beside it.
   const other = await pageOf(reader);
   await other.goto(`/workflows/${workflow}`);

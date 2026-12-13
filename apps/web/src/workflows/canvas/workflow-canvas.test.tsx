@@ -211,18 +211,43 @@ const press = async (name: string): Promise<void> => {
   });
 };
 
-/** A mouse's `type` event at `x`, `y` on `target`. */
-const pointer = (target: Element, type: string, x: number, y: number): void => {
-  target.dispatchEvent(
-    new PointerEvent(type, {
-      pointerId: 1,
-      button: 0,
-      pointerType: "mouse",
-      clientX: x,
-      clientY: y,
-      bubbles: true,
-    })
-  );
+/** A pointer's `type` event at `x`, `y` on `target`. */
+const pointer = (
+  target: Element,
+  type: string,
+  x: number,
+  y: number,
+  pointerType: "mouse" | "touch" = "mouse"
+): PointerEvent => {
+  const event = new PointerEvent(type, {
+    pointerId: 1,
+    button: 0,
+    pointerType,
+    clientX: x,
+    clientY: y,
+    bubbles: true,
+    cancelable: true,
+  });
+  target.dispatchEvent(event);
+  return event;
+};
+
+/**
+ * Presses `item` with a pointer as a browser sends it (pointerdown on the
+ * inner label span, pointer movement, pointerup, then click). Happy-dom does
+ * not emulate browser pointer-capture retargeting of `pointerup`/`click`, so
+ * moving the pointer between down and up proves whether the canvas started a
+ * pan (real pointer capture is verified in e2e/workflow-canvas.e2e.ts).
+ */
+const pointerClick = async (item: HTMLElement): Promise<void> => {
+  await act(async () => {
+    const hit = item.firstElementChild ?? item;
+    pointer(hit, "pointerdown", 10, 10);
+    pointer(hit, "pointermove", 40, 40);
+    pointer(hit, "pointerup", 40, 40);
+    item.click();
+    await Promise.resolve();
+  });
 };
 
 /** The names of the buttons that add a step or a way, in the order of the page. */
@@ -427,6 +452,13 @@ describe("a workflow's canvas", () => {
       await Promise.resolve();
     });
     const afterGround = movedFrom(start);
+    await act(async () => {
+      pointer(frame(), "pointerdown", 10, 10, "touch");
+      pointer(frame(), "pointermove", 25, 30, "touch");
+      pointer(frame(), "pointerup", 25, 30, "touch");
+      await Promise.resolve();
+    });
+    const afterTouch = movedFrom(start);
     await press("Zoom in");
     await press("Zoom in");
     const zoomedIn = view().zoom;
@@ -436,14 +468,35 @@ describe("a workflow's canvas", () => {
       opened,
       afterCard,
       afterGround,
+      afterTouch,
       zoomedIn,
       zoomedOut: view().zoom,
     }).toStrictEqual({
       opened: ["ada"],
       afterCard: { dx: 0, dy: 0, zoom: 1 },
       afterGround: { dx: 30, dy: 40, zoom: 1 },
+      afterTouch: { dx: 45, dy: 60, zoom: 1 },
       zoomedIn: 1.2,
       zoomedOut: 1.1,
+    });
+  });
+
+  it("pans empty ground even when the workflow has no steps and the frame itself takes focus", async () => {
+    await drawn({ tasks: [] });
+    const start = view();
+    await act(async () => {
+      pointer(frame(), "pointerdown", 10, 10);
+      pointer(frame(), "pointermove", 35, 25);
+      pointer(frame(), "pointerup", 35, 25);
+      await Promise.resolve();
+    });
+
+    expect({
+      tabIndex: frame().getAttribute("tabindex"),
+      moved: movedFrom(start),
+    }).toStrictEqual({
+      tabIndex: "0",
+      moved: { dx: 25, dy: 15, zoom: 1 },
     });
   });
 
@@ -514,7 +567,7 @@ describe("a workflow's canvas", () => {
     });
   });
 
-  it("offers its builders to add a step wherever one can go, each saying where, and adds the step picked where it was pressed", async () => {
+  it("offers its builders to add, duplicate and delete steps from the canvas without panning the view", async () => {
     const shape: WorkflowDiagram = {
       tasks: [
         step("route", "if", [scope("then", [step("ada")]), scope("else", [])]),
@@ -528,6 +581,8 @@ describe("a workflow's canvas", () => {
     });
     document.body.replaceChildren();
     const added: unknown[] = [];
+    const duplicated: string[] = [];
+    const deleted: string[] = [];
     await drawn(shape, [], {
       editing: {
         locked: false,
@@ -536,24 +591,64 @@ describe("a workflow's canvas", () => {
         onInsert: (at, choice) => {
           added.push([at, choice.kind]);
         },
-        onDuplicate: () => {
-          // Not pressed here.
+        onDuplicate: (task) => {
+          duplicated.push(task.id);
         },
-        onDelete: () => {
-          // Not pressed here.
+        onDelete: (task) => {
+          deleted.push(task.id);
         },
       },
     });
     const editing = addButtons();
+    const start = view();
     await press("Add a step to No");
+    const waitOption = [
+      ...document.querySelectorAll<HTMLElement>("[role='option']"),
+    ].find((option) => option.textContent.startsWith("Wait"));
+    if (waitOption === undefined) {
+      throw new Error("No Wait option in picker");
+    }
     await act(async () => {
-      [...document.querySelectorAll<HTMLElement>("[role='option']")]
-        .find((option) => option.textContent.startsWith("Wait"))
-        ?.click();
+      waitOption.dispatchEvent(
+        new WheelEvent("wheel", { deltaX: 0, deltaY: 40, bubbles: true })
+      );
       await Promise.resolve();
     });
+    await pointerClick(waitOption);
+    await press("More for ada");
+    const duplicateItem = [
+      ...document.querySelectorAll<HTMLElement>("[role='menuitem']"),
+    ].find((item) => item.textContent.includes("Duplicate"));
+    if (duplicateItem === undefined) {
+      throw new Error("No Duplicate menu item");
+    }
+    await pointerClick(duplicateItem);
+    await press("More for ada");
+    const deleteItem = [
+      ...document.querySelectorAll<HTMLElement>("[role='menuitem']"),
+    ].find((item) => item.textContent.includes("Delete"));
+    if (deleteItem === undefined) {
+      throw new Error("No Delete menu item");
+    }
+    await pointerClick(deleteItem);
+    const afterMenus = movedFrom(start);
+    await act(async () => {
+      pointer(frame(), "pointerdown", 10, 10);
+      pointer(frame(), "pointermove", 50, 30);
+      pointer(frame(), "pointerup", 50, 30);
+      await Promise.resolve();
+    });
+    const afterGround = movedFrom(start);
 
-    expect({ reading, editing, added }).toStrictEqual({
+    expect({
+      reading,
+      editing,
+      added,
+      duplicated,
+      deleted,
+      afterMenus,
+      afterGround,
+    }).toStrictEqual({
       reading: [],
       editing: [
         "Add a step to No",
@@ -566,6 +661,10 @@ describe("a workflow's canvas", () => {
         "Add a step after finished",
       ],
       added: [[{ step: "/steps/route", path: "else", index: 0 }, "wait"]],
+      duplicated: ["ada"],
+      deleted: ["ada"],
+      afterMenus: { dx: 0, dy: 0, zoom: 1 },
+      afterGround: { dx: 40, dy: 20, zoom: 1 },
     });
   });
 
