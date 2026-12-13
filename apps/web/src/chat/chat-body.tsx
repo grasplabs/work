@@ -10,8 +10,16 @@ import {
   MessageScrollerViewport,
 } from "@grasp-os/ui/components/message-scroller";
 import { Icon, RefreshCwIcon } from "@grasp-os/ui/lib/icons";
-import { visuallyHidden } from "@grasp-os/ui/lib/styles";
-import { space } from "@grasp-os/ui/lib/tokens.stylex";
+import { focusRing, visuallyHidden } from "@grasp-os/ui/lib/styles";
+import {
+  colors,
+  duration,
+  font,
+  media,
+  radius,
+  size,
+  space,
+} from "@grasp-os/ui/lib/tokens.stylex";
 import { Trans, useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 import { useMatch, useNavigate } from "@tanstack/react-router";
@@ -28,7 +36,7 @@ import { BuildsFailure, workOf } from "./builds.tsx";
 import type { AnswerUnderWay, HeldStatus } from "./chat-states.ts";
 import { newAppSlot } from "./chat-subject.ts";
 import { useOlder } from "./chat-watch.ts";
-import { showsThinking } from "./composer.tsx";
+import { boxOff, showsThinking } from "./composer.tsx";
 import { FailureLine } from "./failure-line.tsx";
 import type { ChatView } from "./follow-chat.ts";
 import { askOfferOf } from "./global-chat.tsx";
@@ -72,12 +80,40 @@ const styles = stylex.create({
   ideas: {
     display: "flex",
     flexDirection: "column",
-    alignItems: "flex-start",
+    alignItems: "flex-end",
+    minWidth: 0,
     gap: space["2"],
     margin: 0,
     padding: 0,
     borderWidth: 0,
     marginBlockEnd: space["2"],
+  },
+  idea: {
+    maxWidth: "100%",
+    minHeight: size.controlSm,
+    paddingInline: space["3"],
+    paddingBlock: `calc((${size.controlSm} - ${font.textSmLine}) / 2)`,
+    borderWidth: 0,
+    borderRadius: radius.full,
+    backgroundColor: colors.secondary,
+    fontFamily: font.sans,
+    fontSize: font.textSm,
+    lineHeight: font.textSmLine,
+    fontWeight: font.weightMedium,
+    overflowWrap: "anywhere",
+    color: {
+      default: colors.bodyForeground,
+      ":hover:not(:disabled)": {
+        default: null,
+        [media.hover]: colors.foreground,
+      },
+      ":focus-visible:not(:disabled)": colors.foreground,
+    },
+    cursor: { default: "pointer", ":disabled": "default" },
+    opacity: { default: null, ":disabled": size.opacityDisabled },
+    transitionProperty: "color",
+    transitionDuration: duration.hover,
+    transitionTimingFunction: duration.ease,
   },
   stack: { display: "grid", gap: space["2"] },
   // The box at the chat's foot, and what stands with it: as far in from
@@ -473,16 +509,19 @@ export const ChatConversation = ({
 
 const AppIdeas = ({
   disabled,
+  loading,
   onPick,
 }: {
   disabled: boolean;
+  loading: boolean;
   onPick: (text: string) => void;
 }) => {
   const { t, i18n } = useLingui();
   const navigate = useNavigate();
   const key = useMatch({ from: "/_shell/apps/new", shouldThrow: false })?.search
     .idea;
-  // Consume the link once. Clearing a suggestion or reopening the panel
+  // Wait for the model list so a link can't fill a box that turns out
+  // to be off. Consume it once. Clearing a suggestion or reopening the panel
   // must not fill it again, and an existing edited draft wins.
   const start = useEffectEvent((idea: AppIdea) => {
     if (!disabled) {
@@ -492,25 +531,25 @@ const AppIdeas = ({
   });
   useEffect(() => {
     const idea = appIdeaOf(key);
-    if (idea !== undefined) {
+    if (!loading && idea !== undefined) {
       start(idea);
     }
-  }, [key]);
+  }, [key, loading]);
   return (
     <fieldset {...stylex.props(styles.ideas)}>
       <legend {...stylex.props(visuallyHidden)}>{t`Start from an idea`}</legend>
       {appIdeas.map((idea) => (
-        <Button
+        <button
           key={idea.key}
-          disabled={disabled}
+          type="button"
+          disabled={loading || disabled}
           onClick={() => {
             onPick(i18n._(idea.idea));
           }}
-          size="xs"
-          variant="outline"
+          {...stylex.props(styles.idea, focusRing)}
         >
           {i18n._(idea.title)}
-        </Button>
+        </button>
       ))}
     </fieldset>
   );
@@ -585,7 +624,10 @@ export const ChatFooter = ({
       <BuildsFailure read={builds} />
       {chat.slot === newAppSlot && chatId === undefined ? (
         <AppIdeas
-          disabled={composer.busy || !canPick}
+          loading={composer.models === undefined}
+          disabled={
+            composer.busy || boxOff(composer.models, composer.model) || !canPick
+          }
           onPick={(text) => {
             setPicked({ box, text });
             composer.onText(text);

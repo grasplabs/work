@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import type { ChatQuestion } from "@grasp-os/shared/chat";
+import type { ChatQuestion, ChatUpdate } from "@grasp-os/shared/chat";
 import type { Identity } from "@grasp-os/shared/rpc";
 import { SidebarProvider } from "@grasp-os/ui/components/sidebar";
 import { i18n } from "@lingui/core";
@@ -23,7 +23,9 @@ import {
   setActiveChat,
 } from "../chat/active-chat.ts";
 import { ChatFooter } from "../chat/chat-body.tsx";
+import { newAppSlot } from "../chat/chat-subject.ts";
 import { ChatToggle } from "../chat/chat-toggle.tsx";
+import { draftFor } from "../chat/drafts.ts";
 import { GlobalChatProvider, useGlobalChat } from "../chat/global-chat.tsx";
 import { typeInPrompt } from "../chat/test-typing.ts";
 import { Route as apps } from "../routes/_shell.apps.index.tsx";
@@ -55,18 +57,29 @@ const settle = async () => {
   });
 };
 
-const show = async (path: string, role: Identity["role"]) => {
+const show = async (
+  path: string,
+  role: Identity["role"],
+  models = Promise.resolve(["openai/gpt-5"])
+) => {
   const sent: { id: string; question: ChatQuestion }[] = [];
+  let receive: ((update: ChatUpdate) => void) | undefined;
   const session = {
     apps: { overview: async () => await Promise.resolve([]) },
     chats: {
-      offered: async () =>
-        await Promise.resolve({ models: ["openai/gpt-5"], efforts: {} }),
+      offered: async () => ({ models: await models, efforts: {} }),
       send: async (id: string, question: ChatQuestion) => {
         sent.push({ id, question });
         await Promise.resolve();
       },
-      watch: async () => await Promise.withResolvers<never>().promise,
+      watch: async (
+        _id: string,
+        _after: number | null,
+        onUpdate: (update: ChatUpdate) => void
+      ) => {
+        receive = onUpdate;
+        return await Promise.withResolvers<never>().promise;
+      },
       summary: async () => await Promise.withResolvers<never>().promise,
     },
   };
@@ -113,18 +126,22 @@ const show = async (path: string, role: Identity["role"]) => {
     await router.load();
   });
   await settle();
-  return { router, sent };
+  return { router, sent, update: (next: ChatUpdate) => receive?.(next) };
 };
 
-const press = async (name: string) => {
+const buttonNamed = (name: string) => {
   const button = [...document.querySelectorAll("button")].find(
     (item) => wordsOf(item) === name || item.getAttribute("aria-label") === name
   );
   if (button === undefined) {
     throw new Error(`Missing button ${name}: ${document.body.textContent}`);
   }
+  return button;
+};
+
+const press = async (name: string) => {
   await act(async () => {
-    button.click();
+    buttonNamed(name).click();
     await Promise.resolve();
   });
   await settle();
@@ -165,9 +182,7 @@ describe("New app", () => {
 
   it("explains how to start on the canvas and keeps the chosen idea editable until sent", async () => {
     const { sent, router } = await show("/apps/new", "builder");
-    expect(document.body.textContent).toContain(
-      "Describe your App in chat to get a plan you can review."
-    );
+    expect(wordsOf(document.body)).toContain("Describe your App in chat.");
     await press("Track open quotes");
     await press("Onboard new hires");
     expect(promptBox().textContent).toContain("their checklist");
@@ -186,6 +201,31 @@ describe("New app", () => {
       kind: "app",
       href: `/apps/new?chat=${sent[0]?.id}`,
       personal: undefined,
+    });
+  });
+
+  it("keeps linked and clicked ideas out of the draft without an AI provider", async () => {
+    const models = Promise.withResolvers<string[]>();
+    await show("/apps/new?idea=quote", "builder", models.promise);
+    await act(async () => {
+      models.resolve([]);
+      await models.promise;
+    });
+    await settle();
+    await press("Track invoice approvals");
+    const starters = [
+      "Track invoice approvals",
+      "Track open quotes",
+      "Onboard new hires",
+    ];
+    expect({
+      off: document.querySelector('[data-slot="no-provider-box"]')?.textContent,
+      disabled: starters.map((name) => buttonNamed(name).disabled),
+      draft: draftFor("person", undefined, newAppSlot).text,
+    }).toStrictEqual({
+      off: "Off until an AI provider is connected",
+      disabled: [true, true, true],
+      draft: "",
     });
   });
 
@@ -235,10 +275,37 @@ describe("New app", () => {
 
   it("resumes the chat in the address, leaving the personal chat alone", async () => {
     setActiveChat("personal", "chat");
-    const { sent } = await show("/apps/new?chat=existing", "builder");
+    const { sent, update } = await show("/apps/new?chat=existing", "builder");
     expect(activeChat()).toBe("existing");
     expect(activeChat("chat")).toBe("personal");
-    expect(document.body.textContent).toContain("Continue in chat.");
+    expect(wordsOf(document.body)).toContain("Continue in chat.");
+    act(() => {
+      update({
+        messages: [
+          {
+            id: 1,
+            role: "assistant",
+            text: "",
+            code: [],
+            tools: [],
+            planned: {
+              callId: "plan",
+              parts: [{ kind: "app", name: "Quotes", does: "Tracks quotes." }],
+              who: "Sales",
+            },
+            end: "done",
+            at: "2026-11-11T09:01:00.000Z",
+          },
+        ],
+        partial: null,
+        running: false,
+        stopped: null,
+        cutOff: false,
+        worked: [],
+      });
+    });
+    await settle();
+    expect(wordsOf(document.body)).toContain("Review the plan in chat.");
     expect(sent).toHaveLength(0);
   });
 

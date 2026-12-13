@@ -7071,8 +7071,8 @@ msgid "Describe the App you need"
 msgstr "Décrivez l’App dont vous avez besoin"
 
 #: src/apps/new-app-workspace.tsx
-msgid "Describe your App in chat to get a plan you can review."
-msgstr "Décrivez votre App dans le chat pour obtenir un plan à examiner."
+msgid "Describe your App in chat."
+msgstr "Décrivez votre App dans le chat."
 
 #: src/brain/opportunities-page.tsx
 msgid "Described in the team's interviews, and seen in its activity."

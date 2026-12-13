@@ -59,9 +59,6 @@ export const NewAppWorkspace = ({
 
   const planning = slot === newAppSlot && chatId === chat && chat !== undefined;
   const instruction = () => {
-    if (!planning) {
-      return t`Describe your App in chat to get a plan you can review.`;
-    }
     if (pendingCard(view.messages, view.running) !== undefined) {
       return t`Review the plan in chat.`;
     }
@@ -72,8 +69,10 @@ export const NewAppWorkspace = ({
     <ItemShell
       bar={<ItemBar back={{ label: t`Apps`, to: "/apps" }} name={t`New app`} />}
     >
-      <AppBlueprintCanvas>
-        <Text>{instruction()}</Text>
+      <AppBlueprintCanvas
+        hint={chat === undefined ? t`Describe your App in chat.` : undefined}
+      >
+        {planning ? <Text>{instruction()}</Text> : null}
         {open ? null : (
           <Button
             onClick={() => {
