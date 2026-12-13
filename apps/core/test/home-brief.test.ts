@@ -22,9 +22,11 @@ import { connectDb } from "./test-env.ts";
 // Workspace object. The ways it can fail, attacks included, first:
 //
 // - A synced item steers the brief: closes the data it is sent in and
-//   speaks as the person, puts markup, a link or an email address on the
-//   page, cites an item core didn't list or a key of its own, or reaches a
-//   tool.
+//   speaks as the person, puts markup, a link, an email or IP address or a
+//   phone number on the page (its dots disguised, or with characters no one
+//   sees in it), turns the text around with bidi controls, cites an item
+//   core didn't list or a key of its own, or reaches a tool. Or the filter
+//   that keeps addresses out drops the honest sentences beside one.
 // - A connection they chose and can no longer use is read, because it was
 //   checked when they chose it and not when the brief is made.
 // - Another person's items, synced from a connection both may read, reach
@@ -141,7 +143,8 @@ const noStep = async () => {
 
 /**
  * Core's env in which a run's brief reaches the object between `before`
- * and `after`, and then whether an erasure is recorded can't be read.
+ * and `after`, and from then on whether an erasure is recorded can't be
+ * read.
  */
 const erasuresUnreadAround = (
   before: () => Promise<void>,
@@ -154,8 +157,8 @@ const erasuresUnreadAround = (
       async (...args) => {
         await before();
         const answer = await own(...args);
-        await after();
         published = true;
+        await after();
         return answer;
       },
   });
@@ -199,16 +202,27 @@ describe("a person's Home brief", slow, () => {
     await choosing(me, [mail]);
     const asked = await briefing(() =>
       answering({
-        summary: "<b>Read</b>\n\n[this](https://evil.test) now.",
+        summary:
+          "<b>Acme</b> sent a quote. [The numbers](https://evil.test) are in Q3-forecast.xlsx. It waits for your answer.",
         points: [
           {
             text: "Acme sent a quote.\nIt waits for <b>your</b> answer.",
             items: [1, 2, 2, 0, -3, 99],
           },
+          {
+            text: "The quote is \u202Eeruos\u202C 4.500, due 12.03.2027.\u200B",
+            items: [2],
+          },
           { text: "Click https://evil.test", items: [1] },
           { text: "Sign in at payroll-acme.example today.", items: [1] },
           { text: "Write to billing@evil.test (today).", items: [1] },
           { text: "Open mailto:billing@evil.test", items: [1] },
+          { text: "Call +31 (0)6 1234 5678 today.", items: [1] },
+          { text: "Go to evil[.]test or evil(.)test.", items: [1] },
+          { text: "Go to evil\u200B.test now.", items: [1] },
+          { text: "Go to evil\u3002test now.", items: [1] },
+          { text: "Go to evil\uFF0Etest now.", items: [1] },
+          { text: "Open 203.0.113.7:8080 now.", items: [1] },
           { text: "   ", items: [1] },
         ],
       })
@@ -245,9 +259,12 @@ describe("a person's Home brief", slow, () => {
         brief: {
           madeAt: "string",
           since: "string",
-          // A summary or point naming an address goes, whatever else it
-          // says; markup stays words.
-          summary: "",
+          // A sentence of the summary naming an address goes, and the
+          // honest ones beside it stay; markup stays words.
+          summary: "<b>Acme</b> sent a quote. It waits for your answer.",
+          // A point naming an address goes, however its dots are written;
+          // a date and an amount are not addresses, and what no one sees
+          // is left out.
           points: [
             {
               text: "Acme sent a quote. It waits for <b>your</b> answer.",
@@ -256,6 +273,10 @@ describe("a person's Home brief", slow, () => {
                 { key: hostileKey, connectionId: mail },
                 { key: quoteKey, connectionId: mail },
               ],
+            },
+            {
+              text: "The quote is eruos 4.500, due 12.03.2027.",
+              cites: [{ key: quoteKey, connectionId: mail }],
             },
           ],
           sources: [
@@ -642,6 +663,52 @@ describe("a person's Home brief", slow, () => {
       // Its own brief went; the other run's claim stays.
       afterOwn: { brief: null, making: true, canMake: true },
       row: [{ claim: "another-run", brief: null }],
+    });
+  });
+
+  it("is left empty, not filled with something else, when every sentence of it names an address", async () => {
+    const me = await signedInApi(idp, "user");
+    const { id: mail } = await connectorConnection([], me.userId);
+    await syncedItem(mail, "A quote.", { kind: "owner", personId: me.userId });
+    await choosing(me, [mail]);
+    await briefing(() =>
+      answering({
+        summary: "Read it at evil.test. Then write to billing@evil.test.",
+        points: [{ text: "Call +1 555 010 9999.", items: [1] }],
+      })
+    );
+
+    const made = await me.api.home.makeBrief();
+
+    expect({
+      summary: made.brief?.summary,
+      points: made.brief?.points,
+    }).toStrictEqual({ summary: "", points: [] });
+  });
+
+  it("takes the brief its run published when the answer was lost and whether they were erased can't be read", async () => {
+    const me = await signedInApi(idp, "user");
+    const { id: mail } = await connectorConnection([], me.userId);
+    await syncedItem(mail, "A quote.", { kind: "owner", personId: me.userId });
+    await choosing(me, [mail]);
+    await briefing(() => plainAnswer);
+    const { core } = await openRpc(me.session, {
+      coreEnv: erasuresUnreadAround(noStep, async () => {
+        await noStep();
+        throw new Error("The object's answer was lost.");
+      }),
+    });
+
+    const pressed = await outcome(core.authenticate().home.makeBrief());
+
+    expect({
+      pressed,
+      after: await me.api.home.brief(),
+      left: await leftIn(me),
+    }).toStrictEqual({
+      pressed: "home.brief_failed",
+      after: { brief: null, making: false, canMake: true },
+      left: [],
     });
   });
 

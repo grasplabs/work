@@ -240,15 +240,18 @@ export class HomeRpc extends CoreRpcTarget implements HomeApi {
         }
         // An erasure that emptied their object meanwhile may be why it
         // failed: then nothing of their Home is left, as below. Unread,
-        // the run's own failure is what they are told.
-        if (
-          await holds(this.#env, erasedSql(person.userId)).catch(() => false)
-        ) {
-          await this.#own(person).forgetHome(person.userId, [
-            "preferences",
-            "brief",
-          ]);
-          throw authErrors.create("auth.unauthenticated");
+        // a brief this run published before its answer was lost goes
+        // (`forgetHomeBrief` takes only its own); the run's own failure is
+        // what they are told either way but for an erasure.
+        try {
+          await this.#unlessErased(person, async (fresh) => {
+            await fresh.forgetHomeBrief(person.userId, claim);
+          });
+        } catch (error_) {
+          if (isExpectedError(error_)) {
+            throw error_;
+          }
+          log.warn("home.brief_check_failed", errorFields(error_));
         }
         if (isExpectedError(error)) {
           throw error;
