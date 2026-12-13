@@ -33,7 +33,7 @@ import {
   TabletIcon,
 } from "@grasp-os/ui/lib/icons";
 import type { IconData } from "@grasp-os/ui/lib/icons";
-import { space } from "@grasp-os/ui/lib/tokens.stylex";
+import { size, space } from "@grasp-os/ui/lib/tokens.stylex";
 import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 import {
@@ -161,6 +161,8 @@ const styles = stylex.create({
     maxWidth: "none",
     flexShrink: 0,
   },
+  // Joined controls have no gap to extend into. Keep the original target width.
+  icon: { minWidth: size.controlSm },
   // A width in its menu: its device's icon before its name.
   width: { display: "inline-flex", alignItems: "center", gap: space[2] },
   // The page shown, by name, a long one cut at its end: one width whatever
@@ -169,6 +171,8 @@ const styles = stylex.create({
   // so the App's name before it keeps its words.
   name: {
     display: "block",
+    // The page picker gives up one step of padding on each side at xs.
+    marginInline: space[1],
     width: {
       default: `calc(2 * ${space[20]})`,
       [`${BAR} (width < 56rem)`]: space[24],
@@ -323,7 +327,8 @@ const WidthChoice = ({ width }: { width: PreviewWidth }) => {
       <DropdownMenuTrigger asChild>
         <Button
           aria-label={t`Preview width: ${name}`}
-          size="icon-sm"
+          size="icon-xs"
+          style={styles.icon}
           variant="ghost"
         >
           <Icon icon={widthIcons[width]} />
@@ -514,7 +519,7 @@ const PageChoice = ({
       open={open}
     >
       <PopoverTrigger asChild>
-        <Button aria-label={t`Page: ${name}`} size="sm" variant="ghost">
+        <Button aria-label={t`Page: ${name}`} size="xs" variant="ghost">
           <span {...stylex.props(styles.name)}>{name}</span>
           <Icon icon={ChevronDownIcon} />
         </Button>
@@ -565,7 +570,8 @@ export const PreviewControls = ({
       <Button
         aria-label={t`Reload`}
         onClick={onReload}
-        size="icon-sm"
+        size="icon-xs"
+        style={styles.icon}
         variant="ghost"
       >
         <Icon icon={RefreshCwIcon} />
@@ -573,7 +579,8 @@ export const PreviewControls = ({
       {opens === undefined ? null : (
         <Button
           aria-label={t`Open in a new tab`}
-          size="icon-sm"
+          size="icon-xs"
+          style={styles.icon}
           variant="ghost"
           asChild
         >

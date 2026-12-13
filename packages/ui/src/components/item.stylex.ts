@@ -12,6 +12,8 @@ export const itemMarker = stylex.defineMarker();
 // width, by its `tileSize`, which every one of its column rules reads.
 export const itemVars = stylex.defineVars({
   actionRoom: "0px",
+  // Space between the row fill and the list edge, taken out of the row padding.
+  inset: "0px",
   lineAbove: "0px",
   tile: "0px",
 });

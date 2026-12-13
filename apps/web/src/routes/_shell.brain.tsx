@@ -112,6 +112,9 @@ const noteBarStyles = stylex.create({
     paddingInlineStart: { default: space["16"], [media.maxSm]: 0 },
   },
   actions: {
+    "--tap-rest-inline": `calc(-1 * ${space["1"]} / 2)`,
+    "--tap-rest-block": `calc(-1 * ${space["1"]} / 2)`,
+    "--tap-room-inline": `calc(${space["2"]} / 2)`,
     display: "flex",
     alignItems: "center",
     gap: space["2"],

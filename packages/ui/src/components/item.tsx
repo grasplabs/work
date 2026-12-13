@@ -65,6 +65,7 @@ import { isBlank, listOf } from "../lib/utils";
 import type { LayoutStyle } from "../lib/utils";
 import {
   iconVars,
+  motionVars,
   sidePanelCardMarker,
   skeletonVars,
 } from "../lib/vars.stylex";
@@ -317,19 +318,23 @@ const styles = stylex.create({
     width: "100%",
     minWidth: 0,
     margin: 0,
-    // The system's corner, as the original's Item: the card's.
-    borderRadius: radius.xl,
+    // Keep the fill concentric with the card and the words on the same line as a flush row.
+    borderRadius: `calc(${radius.xl} - ${itemVars.inset})`,
     cornerShape: radius.shape,
     color: colors.foreground,
     fontFamily: font.sans,
     textAlign: "start",
     textDecoration: "none",
   },
-  default: { gap: space["4"], padding: space["4"] },
+  default: {
+    gap: space["4"],
+    paddingBlock: space["4"],
+    paddingInline: `calc(${space["4"]} - ${itemVars.inset})`,
+  },
   sm: {
     gap: space["3"],
     paddingBlock: space["3"],
-    paddingInline: space["4"],
+    paddingInline: `calc(${space["4"]} - ${itemVars.inset})`,
   },
   // The setting rows' rhythm: 8px above and below, a table cell's inset, a field row at least.
   // In a side panel's card: a finger's 44px, the panel's inset, and at the row's end, in a list
@@ -346,12 +351,12 @@ const styles = stylex.create({
       [STACK]: space["2"],
     },
     paddingInlineStart: {
-      default: space.tableCellInline,
+      default: `calc(${space.tableCellInline} - ${itemVars.inset})`,
       [stylex.when.ancestor(":is(*)", sidePanelCardMarker)]:
         space.sidePanelPadding,
     },
     paddingInlineEnd: {
-      default: space.tableCellInline,
+      default: `calc(${space.tableCellInline} - ${itemVars.inset})`,
       [stylex.when.ancestor(":is(*)", sidePanelCardMarker)]: {
         default: space.sidePanelPadding,
         ":not(:has([data-slot=item-actions]))": `calc(${space.sidePanelPadding} + ${itemVars.actionRoom})`,
@@ -419,7 +424,7 @@ const styles = stylex.create({
   link: {
     cursor: "pointer",
     transitionProperty: "background-color, background-image",
-    transitionDuration: duration.hover,
+    transitionDuration: motionVars.hover,
     transitionTimingFunction: duration.ease,
   },
   // The press is written under the hover's media query too, as Button's: a hover inside a media
@@ -644,7 +649,7 @@ const styles = stylex.create({
       [media.pointerCoarse]: 1,
     },
     transitionProperty: "opacity",
-    transitionDuration: duration.hover,
+    transitionDuration: motionVars.hover,
   },
   // A header or a footer: a line of its own across the row, its parts at both ends.
   band: {
@@ -692,7 +697,9 @@ const styles = stylex.create({
     "::after": {
       content: '""',
       position: "absolute",
-      inset: 0,
+      // The title still takes presses all the way to the list edges.
+      insetBlock: 0,
+      insetInline: `calc(-1 * ${itemVars.inset})`,
       borderRadius: "inherit",
       cornerShape: "inherit",
     },
@@ -768,6 +775,15 @@ const styles = stylex.create({
   },
   // A list's row: after a hairline, it tells its Item so (itemVars.lineAbove).
   row: {
+    // Only the direct rows of a separated group are inset. Separators keep the full width.
+    [itemVars.inset]: {
+      default: "0px",
+      ":is([data-separated] > *)": {
+        default: space["1"],
+        [stylex.when.ancestor(":is(*)", sidePanelCardMarker)]: "0px",
+      },
+    },
+    paddingInline: itemVars.inset,
     [itemVars.lineAbove]: {
       default: "0px",
       ":is([data-slot=item-separator] + *)": sizes.hairline,
@@ -1379,6 +1395,7 @@ export const ItemGroup = ({
       aria-label={label}
       aria-labelledby={labelledBy}
       data-slot="item-group"
+      data-separated={separated ? "" : undefined}
       {...stylex.props(
         styles.group,
         separated && styles.separated,

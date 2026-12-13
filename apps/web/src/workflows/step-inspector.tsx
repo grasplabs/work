@@ -149,6 +149,10 @@ const styles = stylex.create({
     cornerShape: radius.shape,
   },
   tools: {
+    // The 28px faces share the gap so each still has a 32px target.
+    "--tap-rest-inline": `calc(-1 * ${space["1"]} / 2)`,
+    "--tap-rest-block": `calc(-1 * ${space["1"]} / 2)`,
+    "--tap-room-inline": `calc(${space["1"]} / 2)`,
     display: "flex",
     alignItems: "center",
     gap: space["1"],
@@ -1527,12 +1531,16 @@ export const PanelHead = ({
       <span {...stylex.props(styles.tools)}>
         {extra}
         {actions === undefined ? null : (
-          <DropdownMenuMore aria-label={t`More actions`} items={actions} />
+          <DropdownMenuMore
+            aria-label={t`More actions`}
+            items={actions}
+            size="icon-xs"
+          />
         )}
         <Button
           aria-label={t`Close`}
           onClick={onClose}
-          size="icon-sm"
+          size="icon-xs"
           variant="ghost"
         >
           <Icon icon={XIcon} />

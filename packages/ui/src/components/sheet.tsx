@@ -277,12 +277,14 @@ const styles = stylex.create({
   // The close button, at the end of the head.
   close: {
     position: "absolute",
-    insetBlockStart: `calc((${sizes.sheetHeadHeight} - ${sizes.controlSm}) / 2)`,
-    insetInlineEnd: `calc((${sizes.sheetHeadHeight} - ${sizes.controlSm}) / 2)`,
+    insetBlockStart: `calc((${sizes.sheetHeadHeight} - ${sizes.controlXs}) / 2)`,
+    insetInlineEnd: `calc((${sizes.sheetHeadHeight} - ${sizes.controlXs}) / 2)`,
     display: "flex",
     // Drawn in the corner, away from the parts it follows in the page: its touch target reaches
     // the full 44px towards them (tapTarget).
     "--tap-room-inline": sizes.tapTarget,
+    "--tap-rest-inline": `calc((${sizes.controlXs} - ${sizes.controlSm}) / 2)`,
+    "--tap-rest-block": `calc((${sizes.controlXs} - ${sizes.controlSm}) / 2)`,
   },
 });
 
@@ -360,7 +362,7 @@ export const SheetContent = ({
                 <Button
                   data-slot="sheet-close"
                   variant="ghost"
-                  size="icon-sm"
+                  size="icon-xs"
                   aria-label={close}
                 >
                   <Icon icon={XIcon} />
