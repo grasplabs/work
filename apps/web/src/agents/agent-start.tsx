@@ -40,7 +40,7 @@ export const MakeCard = ({ scope }: { scope: AgentStartScope }) => {
       <NewAgentCard
         line={
           scope === "own"
-            ? t`Only you can see it.`
+            ? t`Set it up for yourself.`
             : t`Set it up for your team.`
         }
         title={t`New agent`}

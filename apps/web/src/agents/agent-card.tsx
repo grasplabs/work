@@ -9,7 +9,6 @@ import {
   font,
   media,
   radius,
-  shadow,
   space,
 } from "@grasp-os/ui/lib/tokens.stylex";
 import { motionVars } from "@grasp-os/ui/lib/vars.stylex";
@@ -19,18 +18,19 @@ import { useId, useState } from "react";
 import type { ReactNode } from "react";
 
 import { agentCardMarker } from "./agent-card.stylex.ts";
-import { AgentFigure, AgentFigureAura } from "./figure/agent-figure.tsx";
+import { AgentFigure } from "./figure/agent-figure.tsx";
 import type { FigureState as AgentFigureState } from "./figure/body.ts";
 import type { AgentFigureLook } from "./figure/palettes.ts";
 
-// One agent as a portrait card, as #2503's library drew it (its
-// AgentCard, which the rename map moves to the product): the agent's own
-// light on the page's ground, its name with its job under it, its figure
-// large and cropped by the card's corner, whom it answers as a pill at its
-// foot, and a few facts that grow up inside it while it is rested on or
-// focused. The whole card is one link.
+// One agent as a card the height of New agent, so a grid of saved agents,
+// templates and the New agent tile has no holes: its name with its job
+// under it in at most two lines, whom it answers at its foot, and its
+// figure small in a column of its own at the end, never under the words.
+// Resting on it or reaching it with the keys darkens its job and, where it
+// has facts, shows them in its place; nothing moves. The whole card is one
+// link.
 
-/** The portrait card's boxes, shared by the card and PageSkeletonAgents' placeholder. */
+/** The card's boxes, shared by the card and PageSkeletonAgents' placeholder. */
 export const agentCardStyles = stylex.create({
   // The page: its header, then the grid, as the product's Page lays them.
   page: {
@@ -49,72 +49,63 @@ export const agentCardStyles = stylex.create({
     padding: 0,
     listStyle: "none",
   },
-  // The portrait inside a Card with no padding: at least 20rem tall, its words from the top, on the
-  // page's paper (the page-ground aura's own ground, laid over it once the agents arrive).
+  // The card's inside: the words over the foot, the figure beside both; at least New agent's height.
   portrait: {
-    backgroundColor: colors.background,
     position: "relative",
     display: "grid",
-    alignContent: "start",
-    minHeight: "20rem",
-    padding: space["5"],
-    overflow: "hidden",
+    gridTemplateColumns: "minmax(0, 1fr) auto",
+    gridTemplateRows: "1fr auto",
+    columnGap: space["3"],
+    rowGap: space["2"],
+    minHeight: "9rem",
+    paddingBlock: space["4"],
+    paddingInline: space["5"],
     borderRadius: "inherit",
     cornerShape: radius.shape,
-    isolation: "isolate",
   },
-  // The figure: large, cropped by the card's end corner.
+  // The figure, centred in its own column at the end.
   figure: {
-    position: "absolute",
-    insetBlockEnd: "-3.5rem",
-    insetInlineEnd: "-3.5rem",
-    zIndex: 0,
+    gridColumn: 2,
+    gridRow: "1 / 3",
+    alignSelf: "center",
+    display: "flex",
   },
-  // The name and the job, over the ground.
+  // The name and the job, from the top.
   words: {
-    position: "relative",
-    zIndex: 1,
+    gridColumn: 1,
+    gridRow: 1,
     display: "grid",
-    gap: space["2"],
-    maxWidth: "75%",
+    alignContent: "start",
+    gap: space["1"],
+    overflowWrap: "anywhere",
   },
-  // The foot, pinned to the card's start corner: its pills side by side on one line, wrapping only
-  // when they do not fit; over the figure's edge if they must, each on its own fill.
+  // The foot: its pills side by side, wrapping only when they do not fit.
   foot: {
-    position: "absolute",
-    insetBlockEnd: space["5"],
-    insetInlineStart: space["5"],
-    zIndex: 1,
+    gridColumn: 1,
+    gridRow: 2,
     display: "flex",
     flexWrap: "wrap",
     alignItems: "center",
     gap: space["1"],
-    maxWidth: `calc(100% - 2 * ${space["5"]})`,
   },
 });
 
 const styles = stylex.create({
   // The marker's box: the card's own, so its hover is the card's.
   host: { display: "grid", minWidth: 0 },
-  // The details: a raised panel inside the card's foot, its corner concentric with the card's. At
-  // rest it is not there; rested on or focused by the keys it grows up from the card's foot.
+  // The facts: at rest not there; rested on or focused by the keys they fade in over the card's
+  // words, in its own corners.
   details: {
     position: "absolute",
-    insetInline: space["3"],
-    insetBlockEnd: space["3"],
+    inset: 0,
     zIndex: 2,
     display: "grid",
+    alignContent: "center",
     gap: space["2"],
     margin: 0,
-    padding: space["4"],
-    borderRadius: `max(${radius.sm}, calc(${radius.base} - ${space["3"]}))`,
-    cornerShape: radius.shape,
+    padding: space["5"],
     backgroundColor: colors.card,
-    boxShadow: shadow.sm,
-    borderWidth: { default: 0, [media.forcedColors]: 1 },
-    borderStyle: "solid",
-    borderColor: "CanvasText",
-    transformOrigin: "50% 100%",
+    borderRadius: "inherit",
     opacity: {
       default: 0,
       [stylex.when.ancestor(":hover", agentCardMarker)]: {
@@ -122,15 +113,6 @@ const styles = stylex.create({
         [media.hover]: 1,
       },
       [stylex.when.ancestor(":has(:focus-visible)", agentCardMarker)]: 1,
-    },
-    transform: {
-      default: `translateY(${space["2"]}) scale(0.96)`,
-      [stylex.when.ancestor(":hover", agentCardMarker)]: {
-        default: `translateY(${space["2"]}) scale(0.96)`,
-        [media.hover]: "none",
-      },
-      [stylex.when.ancestor(":has(:focus-visible)", agentCardMarker)]: "none",
-      [media.reducedMotion]: "none",
     },
     visibility: {
       default: "hidden",
@@ -141,7 +123,7 @@ const styles = stylex.create({
       [stylex.when.ancestor(":has(:focus-visible)", agentCardMarker)]:
         "visible",
     },
-    transitionProperty: "opacity, transform, visibility",
+    transitionProperty: "opacity, visibility",
     transitionDuration: motionVars.ui,
     transitionTimingFunction: duration.ease,
     pointerEvents: "none",
@@ -170,7 +152,13 @@ const styles = stylex.create({
     fontSize: font.textBase,
     lineHeight: font.textBaseTightLine,
     letterSpacing: font.trackingUi,
-    color: colors.mutedForeground,
+    color: {
+      default: colors.mutedForeground,
+      [stylex.when.ancestor(
+        ":is(:hover, :has(:focus-visible))",
+        agentCardMarker
+      )]: colors.foreground,
+    },
   },
   value: {
     margin: 0,
@@ -184,7 +172,7 @@ const styles = stylex.create({
     gridTemplateColumns: "auto minmax(0, 1fr)",
     alignItems: "center",
     columnGap: space["4"],
-    minHeight: "8rem",
+    minHeight: "9rem",
     paddingBlock: space["4"],
     paddingInline: space["5"],
     borderRadius: radius.base,
@@ -363,7 +351,7 @@ const Foot = ({
   </span>
 );
 
-/** One agent as a portrait card: its name, job and audience at rest, its details on hover and focus. */
+/** One agent as a card: its name, job and audience at rest, its details on hover and focus. */
 export const AgentCard = ({
   name,
   job,
@@ -393,21 +381,14 @@ export const AgentCard = ({
     .join(" ");
   const portrait = (
     <span {...stylex.props(agentCardStyles.portrait)}>
-      {/* Mounted anew when it pauses or wakes: its light is drawn for one or the other. */}
-      <AgentFigureAura
-        key={paused ? "asleep" : "awake"}
-        ground="page"
-        look={look}
-        bright={paused ? 0.45 : 1}
-      />
       <span {...stylex.props(agentCardStyles.figure)}>
-        <AgentFigure look={look} size="xl" state={state} />
+        <AgentFigure look={look} size="md" state={state} />
       </span>
       <span
         data-slot="agent-card-words"
         {...stylex.props(agentCardStyles.words)}
       >
-        <Heading level={headingLevel} size="default">
+        <Heading level={headingLevel} size="xs">
           {name}
         </Heading>
         {said(job) ? (

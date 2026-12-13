@@ -14252,10 +14252,6 @@ msgstr "Only you"
 msgid "Only you can read this upload."
 msgstr "Only you can read this upload."
 
-#: src/agents/agent-start.tsx
-msgid "Only you can see it."
-msgstr "Only you can see it."
-
 #: src/connections/connected-toast.tsx
 msgid "Only you can use it."
 msgstr "Only you can use it."
@@ -17496,6 +17492,10 @@ msgstr "Set in code"
 #: src/agents/agent-start.tsx
 msgid "Set it up for your team."
 msgstr "Set it up for your team."
+
+#: src/agents/agent-start.tsx
+msgid "Set it up for yourself."
+msgstr "Set it up for yourself."
 
 #: src/agents/new-agent-start.tsx
 msgid "Set it up yourself"
@@ -22010,6 +22010,10 @@ msgstr "Today {time}"
 msgid "Today's calendar."
 msgstr "Today's calendar."
 
+#: src/chat/dictation.ts
+msgid "Today's dictation time is used up. Type your message; you can dictate again tomorrow."
+msgstr "Today's dictation time is used up. Type your message; you can dictate again tomorrow."
+
 #: src/brain/interviews.tsx
 msgid "Today’s email limit is reached. Grasp sends up to {limit} emails a day for your organization. The rest go out over the coming days."
 msgstr "Today’s email limit is reached. Grasp sends up to {limit} emails a day for your organization. The rest go out over the coming days."
@@ -24902,10 +24906,6 @@ msgstr "You're still signed in. Try again in a moment."
 #: src/error-words.ts
 msgid "You've created the most workflows one person can, deleted ones included."
 msgstr "You've created the most workflows one person can, deleted ones included."
-
-#: src/chat/dictation.ts
-msgid "You've dictated as much as you can today."
-msgstr "You've dictated as much as you can today."
 
 #: src/error-words.ts
 msgid "You've reached the limit of {agentsMax} agents. Delete one to create another."

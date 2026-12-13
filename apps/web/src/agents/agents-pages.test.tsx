@@ -477,7 +477,7 @@ describe("the company's agents, on pages of their own", () => {
       );
       expect(
         document.querySelector("a[href='/agents/new']")?.textContent
-      ).toContain("Only you can see it.");
+      ).toContain("Set it up for yourself.");
       const inbox = document.querySelector("a[href*='template=inbox']");
       const description = inbox
         ?.getAttribute("aria-describedby")
@@ -505,7 +505,7 @@ describe("the company's agents, on pages of their own", () => {
       );
       expect(
         document.querySelector("a[href='/agents/new']")?.textContent
-      ).toContain("Only you can see it.");
+      ).toContain("Set it up for yourself.");
       await press(tabNamed("Organization"));
       expect(
         document.querySelector("a[href='/agents/new']")?.textContent

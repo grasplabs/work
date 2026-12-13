@@ -35,10 +35,10 @@ import { lookOf } from "./figure/look.ts";
 import { AgentTabList, agentsTabOf } from "./tabs.tsx";
 import type { AgentsTab } from "./tabs.tsx";
 
-// The Agents page: the agents as portraits, on the library's AgentCard: the agent's own light on the
-// page's ground, its name in the serif with its job under it, its figure (in the shape and palette
-// it was given, figure/) large and cropped by the card's corner, and whom it answers as a pill at
-// its foot. The whole card is one link. A paused agent sleeps, and says so.
+// The Agents page: the agents as cards (agent-card.tsx), each New agent's height: its name with its
+// job under it, its figure (in the shape and palette it was given, figure/) small beside them, and
+// whom it answers as a pill at its foot. The whole card is one link. A paused agent sleeps, and says
+// so.
 //
 // Agents don't answer in chats or chat apps yet: the page says so at its top (agents-off.tsx), and
 // nothing on it leads to a chat. A person's own agents (`connections.ownAgents`), which nobody else
