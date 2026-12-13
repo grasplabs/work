@@ -14,7 +14,7 @@ import { skillSlugOf } from "./skill-card/skill-name.ts";
 // opportunity's details show them.
 // For a routine only seen in activity (GRA-1764), its steps are the ones
 // seen, each with its system and the steps that copy data marked, as the
-// card shows them.
+// details show them.
 
 /** The opportunity `routine`, as the admin reads it now; none when it is gone. */
 export const opportunityOf = async (

@@ -630,17 +630,87 @@ describe("opportunities", { timeout: 120_000 }, () => {
     });
   });
 
-  it("point a routine an existing App covers at that App, as a change to it", async () => {
+  it("point a routine an existing App covers at that App, as a change to it, and drop a change that names no known App", async () => {
     const { ids } = await drawnTeam();
     const { api } = await signedInApi(idp, "admin");
     const { id: app } = await api.apps.create({ name: "Ticket desk" });
-    await proposed([
-      proposing({ form: "app", covers: app, systems: [], personApproves: [] }),
-    ]);
-    const { tickets } = await ticketsOf(api, ids);
-    expect({ form: tickets?.form, covers: tickets?.covers }).toStrictEqual({
-      form: "change",
-      covers: { app, name: "Ticket desk" },
+    const started = Date.now();
+    // A change pointing at an unknown App or no App is rejected as unusable.
+    await proposed(
+      [
+        proposing({
+          form: "change",
+          covers: "app-it-was-never-given",
+          systems: [],
+          personApproves: [],
+        }),
+      ],
+      started
+    );
+    const unknownApp = await ticketsOf(api, ids);
+    await proposed(
+      [
+        proposing({
+          form: "change",
+          covers: null,
+          systems: [],
+          personApproves: [],
+        }),
+      ],
+      started + pastFirstRetryMs
+    );
+    const noApp = await ticketsOf(api, ids);
+    // Once a known App is named, the routine becomes a change to that App.
+    await proposed(
+      [
+        proposing({
+          form: "app",
+          covers: app,
+          systems: [],
+          personApproves: [],
+        }),
+      ],
+      started + 10 * 60_000
+    );
+    const covered = await ticketsOf(api, ids);
+    // A pre-existing stored change with covers: null also lists with no form.
+    await env.DB.prepare(
+      "UPDATE opportunity_proposals SET proposal = ? WHERE routine = ?"
+    )
+      .bind(
+        JSON.stringify({
+          form: "change",
+          covers: null,
+          systems: [],
+          personApproves: [],
+        }),
+        covered.tickets?.routine ?? ""
+      )
+      .run();
+    const storedUncovered = await ticketsOf(api, ids);
+
+    expect({
+      unknownApp: {
+        form: unknownApp.tickets?.form,
+        covers: unknownApp.tickets?.covers,
+      },
+      noApp: {
+        form: noApp.tickets?.form,
+        covers: noApp.tickets?.covers,
+      },
+      covered: {
+        form: covered.tickets?.form,
+        covers: covered.tickets?.covers,
+      },
+      storedUncovered: {
+        form: storedUncovered.tickets?.form,
+        covers: storedUncovered.tickets?.covers,
+      },
+    }).toStrictEqual({
+      unknownApp: { form: null, covers: null },
+      noApp: { form: null, covers: null },
+      covered: { form: "change", covers: { app, name: "Ticket desk" } },
+      storedUncovered: { form: null, covers: null },
     });
   });
 

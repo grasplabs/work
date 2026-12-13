@@ -511,7 +511,7 @@ const useCannotStartReason = (): ((opportunity: Opportunity) => string) => {
  * One clear action for an opportunity:
  * - Workflow or App: starts a new chat immediately with the first prompt sent (`useNewChat("page")`).
  * - Skill: opens Brain › Skills pre-filled with the skill draft.
- * - Change to an existing App: opens that App (core drops a change whose App is gone into no proposal).
+ * - Change to an existing App: opens that App (core drops any change with no known App into no proposal).
  * - Anything else (unproposed, connection-only, or blocked chat): stays focusable and says why on hover and focus.
  */
 const OpportunityAction = ({
