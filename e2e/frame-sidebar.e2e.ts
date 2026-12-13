@@ -6,7 +6,7 @@ import { apiOf, peopleIn } from "./people.ts";
 import { chatFrom } from "./seeded-chats.ts";
 
 // The frame's sidebar, end to end, as Grasp composes it: it folds away
-// under the page and opens again by its own trigger, the page bar's and
+// under the page and opens again by its own trigger, the page's and
 // its keys; folded away it is out of reach, also while the page still
 // glides over it; focus goes to the trigger that is left each way; and
 // with reduced motion it folds at once. How the sidebar folds is Damsko's
@@ -110,31 +110,40 @@ test("a person folds the sidebar away and opens it by its triggers and its keys,
   const sidebar = sidebarOf(page);
   // Its own trigger, read only while it is open.
   const own = landmarkOf(page).getByRole("button", { name: TOGGLE });
-  const bar = page.getByRole("main").getByRole("button", { name: TOGGLE });
+  const corner = page.getByRole("main").getByRole("button", { name: TOGGLE });
   await expect(own).toHaveAttribute("aria-expanded", "true");
   await expect(sidebar).toHaveAttribute("data-state", "expanded");
 
-  // Its own trigger folds it; focus goes to the page bar's, now shown.
+  // Its own trigger folds it; focus goes to the page's, now shown.
   await own.focus();
   await page.keyboard.press("Enter");
   await expect(sidebar).toHaveAttribute("data-state", "collapsed");
-  await expect(bar).toHaveAttribute("aria-expanded", "false");
-  await expect(bar).toBeFocused();
+  await expect(corner).toHaveAttribute("aria-expanded", "false");
+  await expect(corner).toBeFocused();
   // Folded away it is out of reach: no tab stop, nothing a screen reader finds.
   await expect(sidebar).toHaveJSProperty("inert", true);
 
-  // The page bar's opens it, and goes; focus goes back to the sidebar's own.
+  // The page's opens it, and goes; focus goes back to the sidebar's own.
   await page.keyboard.press("Enter");
   await expect(sidebar).toHaveAttribute("data-state", "expanded");
   await expect(own).toHaveAttribute("aria-expanded", "true");
   await expect(own).toBeFocused();
   await expect(sidebar).toHaveJSProperty("inert", false);
 
+  // Home uses the frame's floating trigger instead of Chat's own.
+  await landmarkOf(page)
+    .getByRole("link", { name: /^Home\b/u })
+    .click();
+  await expect(page).toHaveURL(/\/inbox$/u);
+  await expect(
+    page.getByRole("main").getByRole("heading", { level: 1 })
+  ).toBeVisible();
+  await own.focus();
   // The keys do the same, from either trigger.
   await pressKeys(page, own);
   await expect(sidebar).toHaveAttribute("data-state", "collapsed");
-  await expect(bar).toBeFocused();
-  await pressKeys(page, bar);
+  await expect(corner).toBeFocused();
+  await pressKeys(page, corner);
   await expect(sidebar).toHaveAttribute("data-state", "expanded");
   await expect(own).toBeFocused();
 });

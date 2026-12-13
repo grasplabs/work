@@ -26,7 +26,7 @@ import { reading } from "./reading.stylex.ts";
 // a borderless top row, renamed where it stands or from the chat's menu
 // beside it, the conversation in one reading column down the card, and
 // the box to ask in at its foot. The chat is the address's, which the
-// page makes the person's open chat (active-chat.ts), so it is Grasp's
+// page makes the person's open chat (active-chat.ts), so it is
 // Grasp's one chat of the frame (global-chat.tsx): the dock on another
 // page, opened there, goes on with it, from the same watch. Only that
 // chat shows here, and only it is asked in: whatever selected another one

@@ -12,7 +12,7 @@
 //   <PageSkeletonAppPanel />                         SidePanelHeader's own `loading`: the head, then
 //                                                    Account, What Grasp may do and Used by, as the
 //                                                    app panel stands
-//   <PageSkeletonAppPage accounts={2} offer />       an app's own page (AppPage): its 40rem column,
+//   <PageSkeletonAppPage accounts={2} offer />       an app's own page (AppPage): its 46rem column,
 //                                                    the head card (with `offer`, the offered switch's
 //                                                    frame), a row for each account, then What Grasp
 //                                                    may do with its search and its groups
@@ -139,12 +139,12 @@ const styles = stylex.create({
   settings: { width: "4.5rem", height: sizes.controlXs },
   allTools: { width: "5.5rem" },
   bar: { height: space["2"] },
-  // An app's own page, as AppPage lays it (app-integration/page.tsx): one centred 40rem column.
+  // An app's own page, as AppPage lays it (page.tsx): one centred 46rem column.
   appPage: {
     display: "grid",
     gap: space["8"],
     width: "100%",
-    maxWidth: "40rem",
+    maxWidth: "46rem",
     marginInline: "auto",
     minWidth: 0,
   },

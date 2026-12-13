@@ -107,7 +107,12 @@ const opened = async (path: string, inFrame = true, core?: object) => {
       loader: () => {
         reads.broken += 1;
       },
-      component: () => <PageError reason={reason} />,
+      component: () => (
+        <PageError
+          crumbs={[{ label: "Chat", to: "/" }, { label: "Broken" }]}
+          reason={reason}
+        />
+      ),
     }),
     createRoute({
       getParentRoute: () => rootRoute,
@@ -242,8 +247,15 @@ describe("where a page can't stand", () => {
       expect(reads.broken).toBe(1);
 
       await click("Try again");
-      expect(reads.broken).toBe(2);
-      expect(router.state.location.pathname).toBe("/broken");
+      expect({
+        reads: reads.broken,
+        path: router.state.location.pathname,
+      }).toStrictEqual({
+        reads: 2,
+        path: "/broken",
+      });
+      await click("Chat");
+      expect(router.state.location.pathname).toBe("/");
     });
 
     it("says whether Grasp can be reached, as the tab's connection finds it, as it changes", async () => {

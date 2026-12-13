@@ -18,9 +18,7 @@ import {
 } from "./app/skeleton.tsx";
 import { useAppIntegrationWords } from "./app/words.ts";
 
-// The Integrations overview before it arrives, as its skeleton
-// (app/skeleton.tsx) stands it, so nothing moves when it does: on the overview with the slim
-// band (integrations-band.tsx); with an app's panel waiting
+// The Integrations overview before it arrives, with an app's panel waiting
 // over it too, when the address opens one (`?app=`).
 
 /** The overview, waiting, and the panel of the app the address names. */
@@ -80,7 +78,7 @@ export const IntegrationsSkeleton = () => {
 const skeletonStyles = stylex.create({
   crumbs: {
     width: "100%",
-    maxWidth: "40rem",
+    maxWidth: "46rem",
     marginInline: "auto",
   },
 });

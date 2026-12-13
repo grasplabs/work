@@ -2805,6 +2805,8 @@ msgstr "Agent voor {person}"
 msgid "Agent not found"
 msgstr "Agent niet gevonden"
 
+#: src/agents/agent-overview.tsx
+#: src/agents/agent-page.tsx
 #: src/agents/agents-overview.tsx
 #: src/agents/tabs.tsx
 #: src/brain/sources-page.tsx
@@ -2861,6 +2863,10 @@ msgstr "AI is nog niet ingesteld voor je bedrijf. Een beheerder kan dit doen in 
 msgid "AI spend"
 msgstr "AI-uitgaven"
 
+#: src/brain/atlas-overlays.tsx
+msgid "All"
+msgstr "Alles"
+
 #: src/brain/brain-list.tsx
 msgctxt "a Brain list's filter: every row"
 msgid "All"
@@ -2885,10 +2891,6 @@ msgstr "Alle"
 msgctxt "every link that is out"
 msgid "All"
 msgstr "Alle"
-
-#: src/brain/atlas-overlays.tsx
-msgid "All ({total})"
-msgstr "Alle ({total})"
 
 #: src/agents/setup/apps-picker.tsx
 msgid "All apps"
@@ -4206,7 +4208,6 @@ msgid "Bound to"
 msgstr "Gekoppeld aan"
 
 #: src/apps/resource-bindings.tsx
-#: src/brain/brain-pending.tsx
 #: src/brain/brain-section.tsx
 #: src/frame/app-sidebar.tsx
 #: src/routes/_shell.brain.tsx
@@ -9732,8 +9733,6 @@ msgid "Hold to delete the key"
 msgstr "Ingedrukt houden om de sleutel te verwijderen"
 
 #: src/frame/app-sidebar.tsx
-#: src/home/home-page.tsx
-#: src/home/home-pending.tsx
 #: src/routes/_shell.inbox.tsx
 msgid "Home"
 msgstr "Start"
@@ -10281,11 +10280,9 @@ msgstr "Geïnterviewd"
 msgid "Interviewed: the {role}"
 msgstr "Geïnterviewd: de {role}"
 
-#: src/brain/brain-pending.tsx
 #: src/brain/brain-section.tsx
 #: src/brain/brain.ts
 #: src/brain/interviews-loading.tsx
-#: src/routes/_shell.brain.tsx
 msgid "Interviews"
 msgstr "Interviews"
 
@@ -11959,11 +11956,9 @@ msgstr "Leden en rollen"
 msgid "members of the team in {field}"
 msgstr "leden van het team in {field}"
 
-#: src/brain/brain-pending.tsx
 #: src/brain/brain-section.tsx
 #: src/brain/memories-page.tsx
 #: src/brain/sources-page.tsx
-#: src/routes/_shell.brain.tsx
 msgctxt "the Brain's memories page"
 msgid "Memories"
 msgstr "Herinneringen"
@@ -14437,10 +14432,8 @@ msgstr "Operator"
 msgid "Opinions and feedback:"
 msgstr "Meningen en feedback:"
 
-#: src/brain/brain-pending.tsx
 #: src/brain/brain-section.tsx
 #: src/brain/opportunities-frame.tsx
-#: src/routes/_shell.brain.tsx
 msgctxt "the Brain's opportunities page"
 msgid "Opportunities"
 msgstr "Kansen"
@@ -17493,7 +17486,6 @@ msgstr "{name} wordt opgezet…"
 #: src/connections/app/words.ts
 #: src/frame/app-sidebar.tsx
 #: src/frame/person-menu.tsx
-#: src/routes/_shell.apps.$app_.settings.tsx
 #: src/routes/_shell.settings.tsx
 #: src/routes/_shell.settings.workspace.tsx
 msgid "Settings"
@@ -18042,10 +18034,8 @@ msgstr "Omvang gewijzigd naar {people}"
 msgid "Size changed to unknown"
 msgstr "Omvang gewijzigd naar onbekend"
 
-#: src/brain/brain-pending.tsx
 #: src/brain/brain-section.tsx
 #: src/brain/skills-page.tsx
-#: src/routes/_shell.brain.tsx
 msgctxt "the Brain's skills page"
 msgid "Skills"
 msgstr "Skills"
@@ -18350,10 +18340,8 @@ msgstr "Bron"
 msgid "Sources"
 msgstr "Bronnen"
 
-#: src/brain/brain-pending.tsx
 #: src/brain/brain-section.tsx
 #: src/brain/sources-page.tsx
-#: src/routes/_shell.brain.tsx
 msgctxt "the Brain's sources page"
 msgid "Sources"
 msgstr "Bronnen"
@@ -24351,6 +24339,7 @@ msgstr "Workflowruns"
 #: src/routes/_shell.workflows.$workflow_.runs.$run.tsx
 #: src/routes/_shell.workflows.$workflow.tsx
 #: src/routes/_shell.workflows.index.tsx
+#: src/routes/_shell.workflows.runs.tsx
 #: src/routes/decisions.$decision.tsx
 #: src/settings/stephen-settings.tsx
 #: src/workflows/run-page.tsx

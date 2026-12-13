@@ -147,7 +147,7 @@ describe("FloatingSidebarTrigger, HeaderPresenceProvider, and PageCrumbs", () =>
     document.body.replaceChildren();
   });
 
-  it("shows FloatingSidebarTrigger only when collapsed, forced, and uncovered on desktop", async () => {
+  it("hands the sidebar toggle to the page when folded or over a phone chat", async () => {
     await renderRoute(<div>Calm page</div>, { sidebarOpen: false });
     expect(
       document.querySelectorAll('[data-slot="sidebar-trigger"]')
@@ -159,8 +159,10 @@ describe("FloatingSidebarTrigger, HeaderPresenceProvider, and PageCrumbs", () =>
     document.body.replaceChildren();
     await renderRoute(<div>Expanded calm page</div>, { sidebarOpen: true });
     expect(
-      document.querySelectorAll('[data-slot="sidebar-trigger"]')
-    ).toHaveLength(0);
+      document
+        .querySelector('[data-slot="sidebar-trigger"]')
+        ?.closest("[inert]")
+    ).toBeTruthy();
 
     act(() => {
       root?.unmount();

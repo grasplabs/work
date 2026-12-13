@@ -21,7 +21,7 @@ import { PageSkeletonList } from "./page-skeletons.tsx";
 // The Brain while its records are read on the way in (the layout's
 // loader, which every page of it waits for), from the reference's frame
 // (#2503's BrainPending in `frame/page-skeletons-b.tsx`): the page the
-// address names, under its bar, each in its own column and the shape it
+// address names, each in its own column and the shape it
 // will have, so nothing moves when it arrives. The map is a canvas: it
 // waits blank.
 

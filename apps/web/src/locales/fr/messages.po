@@ -2805,6 +2805,8 @@ msgstr "Agent pour {person}"
 msgid "Agent not found"
 msgstr "Agent introuvable"
 
+#: src/agents/agent-overview.tsx
+#: src/agents/agent-page.tsx
 #: src/agents/agents-overview.tsx
 #: src/agents/tabs.tsx
 #: src/brain/sources-page.tsx
@@ -2861,6 +2863,10 @@ msgstr "L’IA n’est pas encore configurée pour votre entreprise. Un administ
 msgid "AI spend"
 msgstr "Dépenses d’IA"
 
+#: src/brain/atlas-overlays.tsx
+msgid "All"
+msgstr "Tout"
+
 #: src/brain/brain-list.tsx
 msgctxt "a Brain list's filter: every row"
 msgid "All"
@@ -2885,10 +2891,6 @@ msgstr "Tous"
 msgctxt "every link that is out"
 msgid "All"
 msgstr "Tous"
-
-#: src/brain/atlas-overlays.tsx
-msgid "All ({total})"
-msgstr "Tous ({total})"
 
 #: src/agents/setup/apps-picker.tsx
 msgid "All apps"
@@ -4206,7 +4208,6 @@ msgid "Bound to"
 msgstr "Lié à"
 
 #: src/apps/resource-bindings.tsx
-#: src/brain/brain-pending.tsx
 #: src/brain/brain-section.tsx
 #: src/frame/app-sidebar.tsx
 #: src/routes/_shell.brain.tsx
@@ -9732,8 +9733,6 @@ msgid "Hold to delete the key"
 msgstr "Maintenez pour supprimer la clé"
 
 #: src/frame/app-sidebar.tsx
-#: src/home/home-page.tsx
-#: src/home/home-pending.tsx
 #: src/routes/_shell.inbox.tsx
 msgid "Home"
 msgstr "Accueil"
@@ -10281,11 +10280,9 @@ msgstr "Entretien"
 msgid "Interviewed: the {role}"
 msgstr "Entretien : {role}"
 
-#: src/brain/brain-pending.tsx
 #: src/brain/brain-section.tsx
 #: src/brain/brain.ts
 #: src/brain/interviews-loading.tsx
-#: src/routes/_shell.brain.tsx
 msgid "Interviews"
 msgstr "Entretiens"
 
@@ -11959,11 +11956,9 @@ msgstr "Membres et rôles"
 msgid "members of the team in {field}"
 msgstr "les membres de l’équipe dans {field}"
 
-#: src/brain/brain-pending.tsx
 #: src/brain/brain-section.tsx
 #: src/brain/memories-page.tsx
 #: src/brain/sources-page.tsx
-#: src/routes/_shell.brain.tsx
 msgctxt "the Brain's memories page"
 msgid "Memories"
 msgstr "Souvenirs"
@@ -14437,10 +14432,8 @@ msgstr "Opérateur"
 msgid "Opinions and feedback:"
 msgstr "Avis et retours :"
 
-#: src/brain/brain-pending.tsx
 #: src/brain/brain-section.tsx
 #: src/brain/opportunities-frame.tsx
-#: src/routes/_shell.brain.tsx
 msgctxt "the Brain's opportunities page"
 msgid "Opportunities"
 msgstr "Opportunités"
@@ -17493,7 +17486,6 @@ msgstr "Préparation de {name}…"
 #: src/connections/app/words.ts
 #: src/frame/app-sidebar.tsx
 #: src/frame/person-menu.tsx
-#: src/routes/_shell.apps.$app_.settings.tsx
 #: src/routes/_shell.settings.tsx
 #: src/routes/_shell.settings.workspace.tsx
 msgid "Settings"
@@ -18042,10 +18034,8 @@ msgstr "Effectif modifié : {people}"
 msgid "Size changed to unknown"
 msgstr "Effectif modifié : inconnu"
 
-#: src/brain/brain-pending.tsx
 #: src/brain/brain-section.tsx
 #: src/brain/skills-page.tsx
-#: src/routes/_shell.brain.tsx
 msgctxt "the Brain's skills page"
 msgid "Skills"
 msgstr "Skills"
@@ -18350,10 +18340,8 @@ msgstr "Source"
 msgid "Sources"
 msgstr "Sources"
 
-#: src/brain/brain-pending.tsx
 #: src/brain/brain-section.tsx
 #: src/brain/sources-page.tsx
-#: src/routes/_shell.brain.tsx
 msgctxt "the Brain's sources page"
 msgid "Sources"
 msgstr "Sources"
@@ -24351,6 +24339,7 @@ msgstr "Exécutions des workflows"
 #: src/routes/_shell.workflows.$workflow_.runs.$run.tsx
 #: src/routes/_shell.workflows.$workflow.tsx
 #: src/routes/_shell.workflows.index.tsx
+#: src/routes/_shell.workflows.runs.tsx
 #: src/routes/decisions.$decision.tsx
 #: src/settings/stephen-settings.tsx
 #: src/workflows/run-page.tsx

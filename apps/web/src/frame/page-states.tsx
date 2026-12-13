@@ -45,8 +45,7 @@ import type { Crumb } from "./site-header.tsx";
 type StateIcon = IconData | ComponentType<SVGProps<SVGSVGElement>>;
 
 const styles = stylex.create({
-  // Under the page's bar, the state fills what is left of the card, in its
-  // middle, as #2503's (frame/page-states.tsx).
+  // Centre the state in the room left on the card.
   inFrame: {
     display: "flex",
     flexDirection: "column",
@@ -60,9 +59,7 @@ const styles = stylex.create({
     justifyContent: "center",
     minHeight: "100svh",
   },
-  // A page that failed, as #2503's (frame/page-failed.tsx): in the card
-  // under the page's bar, the page's room, the words in its middle; the
-  // whole window when the shell itself could not load.
+  // An error fills the card, or the whole window when the shell could not load.
   failed: {
     display: "grid",
     boxSizing: "border-box",
@@ -181,7 +178,7 @@ const Place = ({
   if (!use(InFrame)) {
     return <main {...stylex.props(styles.alone)}>{children}</main>;
   }
-  if (!room) {
+  if (!room && crumbs.length < 2) {
     return <div {...stylex.props(styles.inFrame)}>{children}</div>;
   }
   return (

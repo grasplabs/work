@@ -52,8 +52,7 @@ const Workflows = () => {
   const { t } = useLingui();
   const page = Route.useLoaderData();
   const { identity } = Route.useRouteContext();
-  // The rows are the page: without them the failure stands for all of it,
-  // under the bar, not as a box under a heading with nothing to head.
+  // Without the rows the failure takes the whole page.
   if (page.overview.state !== "ready") {
     return (
       <PageNotLoaded crumbs={[{ label: t`Workflows` }]} page={page.overview} />

@@ -17,6 +17,7 @@ import {
   size,
   space,
 } from "@grasp-os/ui/lib/tokens.stylex";
+import { motionVars } from "@grasp-os/ui/lib/vars.stylex";
 import * as stylex from "@stylexjs/stylex";
 import { useEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
@@ -71,21 +72,22 @@ const styles = stylex.create({
   },
   // On a phone the menu's button is #2503's Menu button, a ghost Button:
   // in the chat button's ink, not the sidebar's greys (site-header.tsx).
-  menuInk: {
-    display: "contents",
+  menu: {
+    display: "flex",
     "--damsko-sidebar-secondary-foreground": {
       default: null,
       [media.maxSm]: colors.foreground,
     },
-  },
-  // The menu's button at the card's start: on a phone, or on desktop when
-  // the sidebar is folded away and the page has no top bar of its own.
-  menu: {
+    // Crossfade with the sidebar's own trigger as it folds.
+    transitionProperty: "opacity, visibility",
+    transitionDuration: motionVars.sidebarFold,
+    transitionTimingFunction: duration.easeDrawer,
     position: "absolute",
     insetBlockStart: `calc((${size.appShellBar} - ${size.sidebarIconButton}) / 2)`,
     insetInlineStart: `calc(${size.appShellPageInline} + (${size.sidebarIcon} - ${size.sidebarIconButton}) / 2)`,
     zIndex: 25,
   },
+  menuAway: { opacity: 0, visibility: "hidden" },
   // Over the page, centred at the card's foot, clear of its edges: what
   // stays at hand on every page. Not in the card's own box, which is the
   // main landmark (SidebarInset), so it is no part of the page's content:
@@ -222,15 +224,13 @@ export const FloatingSidebarTrigger = ({
 }) => {
   const { state, isMobile } = useSidebar();
   const hasOwnTrigger = useHasOwnSidebarTrigger();
-  if (
-    (covered && !force) ||
-    (!force && (hasOwnTrigger || (!isMobile && state !== "collapsed")))
-  ) {
+  if (!force && (covered || hasOwnTrigger)) {
     return null;
   }
+  const away = !force && !isMobile && state === "expanded";
   return (
-    <span {...stylex.props(styles.menuInk)}>
-      <SidebarTrigger style={styles.menu} />
+    <span inert={away} {...stylex.props(styles.menu, away && styles.menuAway)}>
+      <SidebarTrigger />
     </span>
   );
 };
