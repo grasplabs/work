@@ -14,7 +14,11 @@
  * with no provider connected. Then the conformance every provider's route
  * passes, and what the organization's admins do with their keys.
  */
+import type { Api, Model } from "@earendil-works/pi-ai";
+import { ANTHROPIC_MODELS } from "@earendil-works/pi-ai/providers/anthropic.models";
 import { normalizeContext } from "@earendil-works/pi-ai/utils/transcript";
+import { adminCommandPath } from "@grasp-os/shared/admin-command";
+import { adminSnapshotPurpose } from "@grasp-os/shared/admin-snapshot";
 import {
   aiCredentialPlaceholder,
   aiProviderErrors,
@@ -25,8 +29,14 @@ import type {
   AiSource,
   OrganizationProviderId,
 } from "@grasp-os/shared/ai-providers";
+import {
+  aiStatusReportPath,
+  aiStatusReportPurpose,
+  aiStatusReportSchema,
+} from "@grasp-os/shared/ai-status-report";
 import type { AuditEvent } from "@grasp-os/shared/audit";
 import { appIdSchema } from "@grasp-os/shared/ids";
+import { platformUpdateSignatureHeader } from "@grasp-os/shared/platform-change";
 import { env } from "cloudflare:workers";
 import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
@@ -41,12 +51,27 @@ import {
 } from "vite-plus/test";
 import { z } from "zod";
 
-import { usableModels } from "../src/ai-model-choice.ts";
+import {
+  graspAiModelsOf,
+  graspAiOf,
+  graspModelStanding,
+  usableModels,
+} from "../src/ai-model-choice.ts";
 import { modelUsage } from "../src/db/core/schema.ts";
+import { pricedModelOf } from "../src/model-catalog.ts";
 import { graspAiMonth, monthSpend, spendMonth } from "../src/model-spend.ts";
 import { modelFailureOf, models, modelSettings } from "../src/models.ts";
 import type { ModelCall } from "../src/models.ts";
 import { onboardingStore } from "../src/onboarding/store-stub.ts";
+import {
+  adminCommands,
+  adminSnapshot,
+  commandSignature,
+  commandStaff,
+  deliver,
+  envelopeOf,
+  postCommand,
+} from "./admin-command.ts";
 import {
   aiProvidersControlUrl,
   compatibleHost,
@@ -54,7 +79,10 @@ import {
 } from "./ai-providers-fake.ts";
 import type { PlannedReply, ProviderRequest } from "./ai-providers-fake.ts";
 import { allEvents } from "./audit-events.ts";
-import { platformAnthropicKey } from "./connect-providers.ts";
+import {
+  platformAnthropicKey,
+  platformOpenAiKey,
+} from "./connect-providers.ts";
 import { mockIdp } from "./idp.ts";
 import { holdAlarm } from "./interview-link.ts";
 import { teamsMade } from "./members-teams.ts";
@@ -63,16 +91,39 @@ import { recordedUsage } from "./model-usage.ts";
 import { agree, fact, mapped, team } from "./onboarding-team.ts";
 import { streamParts, streamText } from "./provider-streams.ts";
 import {
+  auditedDuring,
   openRpc,
   outcome,
+  routed,
   signedIn,
   signedInApi,
   staffPerson,
   unique,
 } from "./sign-in.ts";
-import { connectDb, testBinding } from "./test-env.ts";
+import { adminCallSecret, connectDb, testBinding } from "./test-env.ts";
 
 const idp = mockIdp();
+
+/** Grasp's staff member the admin's commands come from, as the audit log records them. */
+const staffActor = { type: "staff", userId: commandStaff, via: "console" };
+
+/** The organization's AI as Grasp's admin reads it (core's ai-status-report.ts). */
+const aiStatusReport = async () => {
+  const body = JSON.stringify({ sentAt: new Date().toISOString() });
+  const response = await routed(aiStatusReportPath, {
+    method: "POST",
+    headers: {
+      "content-type": "application/json",
+      [platformUpdateSignatureHeader]: await commandSignature(
+        body,
+        adminCallSecret(),
+        aiStatusReportPurpose
+      ),
+    },
+    body,
+  });
+  return aiStatusReportSchema.parse(await response.json());
+};
 
 const isFetcher = (value: unknown): value is Fetcher =>
   typeof value === "object" && value !== null && "fetch" in value;
@@ -417,13 +468,32 @@ const onGraspKey = async (): Promise<number> => {
   return carried.length;
 };
 
+/** The events of Grasp's AI's settings in `events`: what changed, from what, to what, and by whom. */
+const changesIn = (events: readonly AuditEvent[]) =>
+  events
+    .filter(({ action }) => action.startsWith("grasp_ai."))
+    .map(({ action, actor, detail }) => ({ action, actor, detail }));
+
+/** What core answered a delivered envelope: its status and code. */
+const commandRefusal = async (response: Response) => ({
+  status: response.status,
+  code:
+    z
+      .object({ code: z.string() })
+      .safeParse(await response.json().catch(() => null)).data?.code ?? null,
+});
+
+/** Whether `request`, sent to a provider, asked for model `id`. */
+const askedModel = (request: ProviderRequest | undefined, id: string) =>
+  request?.body.includes(`"model":"${id}"`) === true;
+
 describe("AI providers", { timeout: 60_000 }, () => {
   beforeEach(async () => {
     signedInAdmin = undefined;
     // Each test starts with no provider connected and no model chosen.
     await connectDb().prepare("DELETE FROM ai_provider_keys").run();
     await env.DB.prepare(
-      "DELETE FROM org_settings WHERE kind IN ('ai_models', 'ai_source', 'ai_small_model')"
+      "DELETE FROM org_settings WHERE kind IN ('ai_models', 'ai_source', 'ai_small_model', 'grasp_ai_model', 'grasp_ai_limit')"
     ).run();
   });
 
@@ -1845,28 +1915,545 @@ describe("AI providers", { timeout: 60_000 }, () => {
         noKey: usableModels(
           { organization: [own], platform: ["mistral"] },
           choice,
-          "grasp"
+          "grasp",
+          null
         ),
         keyed: usableModels(
           { organization: [own], platform: ["openai", "anthropic"] },
           choice,
-          "grasp"
+          "grasp",
+          null
         ),
         openaiOnly: usableModels(
           { organization: [own], platform: ["openai"] },
           choice,
-          "grasp"
+          "grasp",
+          null
         ),
         own: usableModels(
           { organization: [own], platform: ["anthropic"] },
           choice,
-          "own"
+          "own",
+          null
         ),
       }).toStrictEqual({
         noKey: [],
         keyed: [graspAi.models[0].model],
         openaiOnly: [graspAi.models[1].model],
         own: [openaiCase.model],
+      });
+    });
+
+    // Grasp's AI as Grasp's staff set it from Grasp's admin: the model it
+    // runs on and its monthly limit, one command each (grasp-ai.ts). The
+    // ways it can go wrong, tried first:
+    //
+    // - Someone but Grasp's admin setting them: a command not signed with
+    //   this company's key for commands, or an organization's own admin.
+    // - A model the deployment can't run or price, or one outside Grasp's
+    //   providers; a limit that isn't whole dollars from 1 to the most.
+    // - Two changes at once, one of them lost from the audit log.
+    // - A call already out as the model changes, or the next call still on
+    //   the old one.
+    // - The limit lowered under this month's use, then calls still going out.
+    describe("as Grasp's staff set it", () => {
+      const opus = "anthropic/claude-opus-5-5";
+      const gpt = "openai/gpt-5.5";
+
+      it("is set only by Grasp's admin's command signed for this company: not unsigned, not with another purpose's key, and not by the organization's own admin", async () => {
+        const { admin: by } = await admin();
+        const body = JSON.stringify(
+          envelopeOf({ type: "grasp_ai.model", payload: { model: opus } })
+        );
+
+        const unsigned = await commandRefusal(await postCommand(body));
+        const otherKey = await commandRefusal(
+          await postCommand(body, {
+            signature: await commandSignature(
+              body,
+              adminCallSecret(),
+              adminSnapshotPurpose
+            ),
+          })
+        );
+        // Its own admin, signed in, posting it with their session.
+        const ownAdmin = await commandRefusal(
+          await routed(adminCommandPath, {
+            method: "POST",
+            headers: {
+              "content-type": "application/json",
+              cookie: by.session,
+            },
+            body,
+          })
+        );
+        const snapshot = await adminSnapshot();
+
+        expect({
+          unsigned,
+          otherKey,
+          ownAdmin,
+          chosen: snapshot.graspAi?.chosen,
+          model: snapshot.graspAi?.model,
+        }).toStrictEqual({
+          unsigned: { status: 401, code: "auth.unauthenticated" },
+          otherKey: { status: 401, code: "auth.unauthenticated" },
+          ownAdmin: { status: 401, code: "auth.unauthenticated" },
+          chosen: null,
+          model: graspAi.models[0].model,
+        });
+      });
+
+      it("refuses a model its catalog doesn't offer for Grasp's AI, and a limit that isn't whole dollars from 1 to the most, changing nothing", async () => {
+        const outside = [
+          // Not one of Grasp's providers.
+          "mistral/mistral-large-latest",
+          "openrouter/anthropic/claude-sonnet-5.5",
+          "openai-compatible/llama-3.3-70b",
+          // No model at all of Anthropic's, or no provider.
+          "anthropic/claude-sonnet-9-9",
+          "claude-opus-5-5",
+        ];
+        const limits = [0, -5, 12.5, graspAi.maxMonthlyLimitUsd + 1, 1e12];
+
+        const refusedModels = await Promise.all(
+          outside.map(
+            async (model) =>
+              await commandRefusal(
+                await deliver(
+                  envelopeOf({ type: "grasp_ai.model", payload: { model } })
+                )
+              )
+          )
+        );
+        const refusedLimits = await Promise.all(
+          limits.map(
+            async (limitUsd) =>
+              await commandRefusal(
+                await deliver(
+                  envelopeOf({ type: "grasp_ai.limit", payload: { limitUsd } })
+                )
+              )
+          )
+        );
+        const snapshot = await adminSnapshot();
+
+        expect({
+          refusedModels,
+          refusedLimits,
+          chosen: snapshot.graspAi?.chosen,
+          limitUsd: snapshot.graspAi?.limitUsd,
+          limitChosen: snapshot.graspAi?.limitChosen,
+        }).toStrictEqual({
+          refusedModels: outside.map(() => ({
+            status: 400,
+            code: "grasp_ai.model_not_offered",
+          })),
+          // Malformed: refused before it is read as a command at all.
+          refusedLimits: limits.map(() => ({
+            status: 403,
+            code: "request.forbidden",
+          })),
+          chosen: null,
+          limitUsd: graspAi.monthlyLimitUsd,
+          limitChosen: false,
+        });
+      });
+
+      it("offers every priced model of Grasp's providers its catalog has, each with its list prices and where it runs", async () => {
+        const snapshot = await adminSnapshot();
+        const offered = snapshot.graspAi?.models ?? [];
+        const byProvider = (provider: string) =>
+          offered.filter((each) => each.provider === provider);
+
+        expect({
+          providers: [...new Set(offered.map(({ provider }) => provider))],
+          defaultModel: snapshot.graspAi?.defaultModel,
+          opus: offered.find(({ model }) => model === opus),
+          gpt: offered.find(({ model }) => model === gpt),
+          priced: offered.every(
+            ({ inputUsd, outputUsd }) => inputUsd > 0 && outputUsd > 0
+          ),
+          keyed: offered.every(({ keyed }) => keyed),
+          // By name, the highest first: a family's newest before its older ones.
+          sonnets: byProvider("anthropic")
+            .map(({ name }) => name)
+            .filter((name) => name.startsWith("Claude Sonnet 5")),
+        }).toStrictEqual({
+          providers: ["anthropic", "openai"],
+          defaultModel: graspAi.models[0].model,
+          opus: {
+            model: opus,
+            name: "Claude Opus 5.5",
+            provider: "anthropic",
+            inputUsd: 4,
+            outputUsd: 20,
+            keyed: true,
+            whereItRuns: "Anthropic, United States",
+          },
+          gpt: {
+            model: gpt,
+            name: "GPT-5.5",
+            provider: "openai",
+            inputUsd: 5,
+            outputUsd: 30,
+            keyed: true,
+            whereItRuns: "OpenAI, European Union",
+          },
+          priced: true,
+          keyed: true,
+          sonnets: ["Claude Sonnet 5.5", "Claude Sonnet 5"],
+        });
+      });
+
+      it("runs the organization's calls on the model staff chose from the next call on, small ones too, its admins seeing it, each change audited from and to", async () => {
+        const { admin: by, work } = await admin();
+        await by.api.aiProviders.setSource("grasp");
+
+        const changes = await auditedDuring(async () => {
+          await adminCommands().setGraspModel(opus);
+          // The same again changes nothing, and records nothing.
+          await adminCommands().setGraspModel(opus);
+        });
+        await plan(platformAnthropicKey, [
+          answered("anthropic-messages", "On Opus."),
+          answered("anthropic-messages", "A title."),
+        ]);
+        const answer = await models(env).call(await callOf(opus));
+        const small = await models(env).small({
+          input: "Name this chat.",
+          purpose: "chat.title",
+          trigger: newPerson(),
+          work,
+        });
+        const carried = await carrying(platformAnthropicKey);
+        const sent = carried.slice(-2);
+        const oldDefault = await outcome(
+          models(env).call(await callOf(graspAi.models[0].model))
+        );
+        const listing = await by.api.aiProviders.list();
+        const { models: usable } = await modelSettings(env);
+
+        expect({
+          changes: changesIn(changes),
+          answer: answer.text,
+          small: small.model,
+          sent: sent.map((request) => askedModel(request, "claude-opus-5-5")),
+          oldDefault,
+          usable,
+          seen: listing.grasp.model.model,
+        }).toStrictEqual({
+          changes: [
+            {
+              action: "grasp_ai.model_set",
+              actor: staffActor,
+              detail: { from: null, to: opus },
+            },
+          ],
+          answer: "On Opus.",
+          // One model on Grasp's AI, its small calls' too.
+          small: opus,
+          sent: [true, true],
+          oldDefault: "model.not_allowed",
+          usable: [opus],
+          seen: opus,
+        });
+
+        // To another provider's: its calls go there, on Grasp's key for it.
+        const next = await auditedDuring(async () => {
+          await adminCommands().setGraspModel(gpt);
+        });
+        await plan(platformOpenAiKey, [
+          answered("openai-responses", "On GPT."),
+        ]);
+        const onGpt = await models(env).call(await callOf(gpt));
+        const onOpus = await outcome(models(env).call(await callOf(opus)));
+        const toOpenAi = await carrying(platformOpenAiKey);
+        expect({
+          changes: changesIn(next),
+          onGpt: onGpt.text,
+          onOpus,
+          gptAsked: askedModel(toOpenAi.at(-1), "gpt-5.5"),
+        }).toStrictEqual({
+          changes: [
+            {
+              action: "grasp_ai.model_set",
+              actor: staffActor,
+              detail: { from: opus, to: gpt },
+            },
+          ],
+          onGpt: "On GPT.",
+          onOpus: "model.not_allowed",
+          gptAsked: true,
+        });
+      });
+
+      it("lets a call already out end on the model it went to, counted, as the model changes under it, and sends the next to the new one", async () => {
+        const { admin: by } = await admin();
+        await by.api.aiProviders.setSource("grasp");
+        await adminCommands().setGraspModel(opus);
+        const parts = streamParts("anthropic-messages", {
+          text: "Still Opus.",
+          inputTokens: 1000,
+          outputTokens: 100,
+          pause: { at: 5, until: Promise.resolve() },
+        });
+        const [begun = "", rest = ""] = parts;
+        const paused = crypto.randomUUID();
+        await plan(platformAnthropicKey, [
+          { hold: begun, resume: { release: paused, rest } },
+        ]);
+        const earlier = await carrying(platformAnthropicKey);
+        const before = earlier.length;
+        const trigger = newPerson();
+        const call = watched(models(env).call(await callOf(opus, { trigger })));
+        onTestFinished(async () => {
+          await release(paused);
+          await call.done;
+        });
+        await vi.waitFor(
+          async () => {
+            const requests = await carrying(platformAnthropicKey);
+            expect(requests.slice(before)).toMatchObject([{ begun: true }]);
+          },
+          { timeout: 10_000, interval: 20 }
+        );
+
+        await adminCommands().setGraspModel(graspAi.models[0].model);
+        await release(paused);
+        const answer = await call.promise;
+        const rows = await recordedUsage(spendMonth(env), 1, {
+          credential: "platform",
+          personId: trigger.userId,
+        });
+        await plan(platformAnthropicKey, [
+          answered("anthropic-messages", "On Sonnet."),
+        ]);
+        const next = await models(env).call(
+          await callOf(graspAi.models[0].model)
+        );
+        const again = await outcome(models(env).call(await callOf(opus)));
+
+        expect({
+          answer: answer.text,
+          counted: rows.map(({ model, feature }) => ({ model, feature })),
+          next: next.text,
+          again,
+        }).toStrictEqual({
+          answer: "Still Opus.",
+          counted: [{ model: opus, feature: "organization" }],
+          next: "On Sonnet.",
+          again: "model.not_allowed",
+        });
+      });
+
+      it("takes two changes at once one after the other, each on record, the second from what the first set", async () => {
+        const changes = await auditedDuring(async () => {
+          await Promise.all([
+            adminCommands().setGraspModel(opus),
+            adminCommands().setGraspModel(gpt),
+          ]);
+        });
+        const snapshot = await adminSnapshot();
+        const set = changesIn(changes).map(({ detail }) => detail);
+        const [first, second] = set.toSorted((one, other) =>
+          one.from === null ? -1 : Number(other.from === null)
+        );
+
+        expect({
+          count: set.length,
+          first: first?.from,
+          chained: second?.from === first?.to,
+          kept: snapshot.graspAi?.chosen === second?.to,
+        }).toStrictEqual({
+          count: 2,
+          first: null,
+          chained: true,
+          kept: true,
+        });
+      });
+
+      it("refuses calls past the limit staff set exactly as past the default one, the admin and its admins reading it, and answers again once it is raised", async () => {
+        const { admin: by } = await admin();
+        await by.api.aiProviders.setSource("grasp");
+        const { spentUsd } = await graspAiMonth(env, spendMonth(env));
+        const limitUsd = Math.ceil(spentUsd) + 10;
+        // Set to the default where nobody had set one: a change from none.
+        const atDefault = await auditedDuring(async () => {
+          await adminCommands().setGraspLimit(graspAi.monthlyLimitUsd);
+        });
+        const set = await auditedDuring(async () => {
+          await adminCommands().setGraspLimit(limitUsd);
+        });
+        // A cent under its own limit: the next call still goes out.
+        await spentOnGraspAi(limitUsd - spentUsd - 0.01);
+        await plan(platformAnthropicKey, [
+          answered("anthropic-messages", "Under it."),
+        ]);
+        const under = await models(env).call(
+          await callOf(graspAi.models[0].model)
+        );
+        await spentOnGraspAi(0.02);
+        const before = await onGraspKey();
+        const atLimit = await outcome(
+          models(env).call(await callOf(graspAi.models[0].model))
+        );
+        const reachedProvider = (await onGraspKey()) - before;
+        const listing = await by.api.aiProviders.list();
+        const report = await aiStatusReport();
+        const snapshot = await adminSnapshot();
+
+        const raised = await auditedDuring(async () => {
+          await adminCommands().setGraspLimit(limitUsd + 5);
+        });
+        await plan(platformAnthropicKey, [
+          answered("anthropic-messages", "Raised."),
+        ]);
+        const raisedAnswer = await models(env).call(
+          await callOf(graspAi.models[0].model)
+        );
+
+        expect({
+          atDefault: changesIn(atDefault).map(({ detail }) => detail),
+          set: changesIn(set).map(({ detail }) => detail),
+          under: under.text,
+          atLimit,
+          reachedProvider,
+          listed: listing.grasp.month.limitUsd,
+          reported: report.graspAi?.limitMicros,
+          snapshot: {
+            limitUsd: snapshot.graspAi?.limitUsd,
+            limitChosen: snapshot.graspAi?.limitChosen,
+          },
+          raised: changesIn(raised).map(({ detail }) => detail),
+          after: raisedAnswer.text,
+        }).toStrictEqual({
+          atDefault: [{ from: null, to: graspAi.monthlyLimitUsd }],
+          set: [{ from: graspAi.monthlyLimitUsd, to: limitUsd }],
+          under: "Under it.",
+          atLimit: "model.grasp_limit_reached",
+          reachedProvider: 0,
+          listed: limitUsd,
+          reported: limitUsd * 1_000_000,
+          snapshot: { limitUsd, limitChosen: true },
+          raised: [{ from: limitUsd, to: limitUsd + 5 }],
+          after: "Raised.",
+        });
+      });
+
+      it("refuses the next call at once when the limit is lowered under this month's use", async () => {
+        const { admin: by } = await admin();
+        await by.api.aiProviders.setSource("grasp");
+        await spentOnGraspAi(2);
+        const { spentUsd } = await graspAiMonth(env, spendMonth(env));
+
+        await adminCommands().setGraspLimit(Math.max(1, Math.floor(spentUsd)));
+        const before = await onGraspKey();
+        const refused = await outcome(
+          models(env).call(await callOf(graspAi.models[0].model))
+        );
+
+        expect({
+          refused,
+          reachedProvider: (await onGraspKey()) - before,
+        }).toStrictEqual({
+          refused: "model.grasp_limit_reached",
+          reachedProvider: 0,
+        });
+      });
+
+      it("runs on the default rule while what staff chose can't run here, and says what was chosen", async () => {
+        const { admin: by } = await admin();
+        await by.api.aiProviders.setSource("grasp");
+        // A model a later catalog no longer lists, as a release would leave it.
+        const retired = "anthropic/claude-opus-1";
+        await env.DB.prepare(
+          "INSERT INTO org_settings (kind, value, updated_at) VALUES ('grasp_ai_model', ?, ?)"
+        )
+          .bind(JSON.stringify({ model: retired }), Date.now())
+          .run();
+        await plan(platformAnthropicKey, [
+          answered("anthropic-messages", "On the default."),
+        ]);
+
+        const answer = await models(env).call(
+          await callOf(graspAi.models[0].model)
+        );
+        const snapshot = await adminSnapshot();
+
+        expect({
+          answer: answer.text,
+          chosen: snapshot.graspAi?.chosen,
+          model: snapshot.graspAi?.model,
+          // Where Grasp has no key for a chosen model's provider, the
+          // default rule's too, as this deployment's keys say it.
+          noKey: graspAiOf({ organization: [], platform: ["anthropic"] }, gpt),
+          noKeyAtAll: graspAiOf({ organization: [], platform: [] }, gpt),
+          standing: graspModelStanding(
+            { organization: [], platform: ["anthropic"] },
+            gpt
+          ),
+        }).toStrictEqual({
+          answer: "On the default.",
+          chosen: retired,
+          model: graspAi.models[0].model,
+          noKey: graspAi.models[0],
+          noKeyAtAll: undefined,
+          standing: { refused: "no_key" },
+        });
+      });
+
+      it("offers only the catalog's models the gateway can route for their provider, at finite list prices", () => {
+        const anthropicModels: Readonly<Record<string, Model<Api>>> =
+          ANTHROPIC_MODELS;
+        const base = Object.values(anthropicModels).find(
+          (each) => each.api === "anthropic-messages" && each.cost.input > 0
+        );
+        const choice = { model: "anthropic/a-model", name: "A model" };
+        const offered = (change: Partial<Model<Api>>) =>
+          base === undefined
+            ? "no catalog"
+            : pricedModelOf("anthropic", choice, { ...base, ...change }) !==
+              undefined;
+        const priced = (input: number, output: number) =>
+          base === undefined
+            ? "no catalog"
+            : offered({ cost: { ...base.cost, input, output } });
+        const cached = (cacheRead: number, cacheWrite: number) =>
+          base === undefined
+            ? "no catalog"
+            : offered({ cost: { ...base.cost, cacheRead, cacheWrite } });
+
+        expect({
+          asListed: offered({}),
+          apiTheProviderHasNoEndpointFor: offered({
+            api: "openai-completions",
+          }),
+          apiNoAdapterTakes: offered({ api: "google-generative-ai" }),
+          infiniteInput: priced(Number.POSITIVE_INFINITY, 15),
+          notANumberOutput: priced(3, Number.NaN),
+          free: priced(0, 0),
+          cacheReadNotANumber: cached(Number.NaN, 3.75),
+          cacheWriteNegative: cached(0.3, -1),
+          cacheFree: cached(0, 0),
+          everyListedOneRoutes: graspAiModelsOf().every(
+            (each) =>
+              each.inputUsd > 0 &&
+              Number.isFinite(each.inputUsd) &&
+              Number.isFinite(each.outputUsd)
+          ),
+        }).toStrictEqual({
+          asListed: true,
+          apiTheProviderHasNoEndpointFor: false,
+          apiNoAdapterTakes: false,
+          infiniteInput: false,
+          notANumberOutput: false,
+          free: false,
+          cacheReadNotANumber: false,
+          cacheWriteNegative: false,
+          cacheFree: true,
+          everyListedOneRoutes: true,
+        });
       });
     });
   });

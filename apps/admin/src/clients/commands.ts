@@ -19,6 +19,7 @@ import {
   adminCommandPath,
   adminCommandPurpose,
   adminCommandSchema,
+  graspAiErrors,
 } from "@grasp-os/shared/admin-command";
 import type {
   AdminCommand,
@@ -69,6 +70,8 @@ export const commandInputSchema = z.object({
  * - `refused`: its core turned the delivery away;
  * - `pending`: the same command is being applied right now;
  * - one of the onboarding's own codes, for a change it refused as it stands;
+ * - one of Grasp's AI's own codes, for a model its core doesn't offer or
+ *   has no key for;
  * - `not_answered`: the delivery failed or took too long.
  */
 export type CommandRefusal =
@@ -87,6 +90,8 @@ export type CommandRefusal =
   | "onboarding.invalid"
   | "onboarding.agreements_kept"
   | "onboarding.interviews_kept"
+  | "grasp_ai.model_not_offered"
+  | "grasp_ai.no_key"
   | "not_answered";
 
 /** What the page gets back: applied, or why not. */
@@ -123,6 +128,10 @@ const refusalOf = (status: number, code: string | null): CommandRefusal => {
   }
   if (code !== null && isOnboardingCode(code)) {
     return code;
+  }
+  const grasp = graspAiErrors.codeOf({ code });
+  if (grasp !== undefined) {
+    return grasp;
   }
   return status === 401 || status === 403 ? "refused" : "not_answered";
 };

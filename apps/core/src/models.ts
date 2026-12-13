@@ -259,11 +259,11 @@ export interface ModelsNow {
  * (the default, a chat's choices, a binding's approval).
  */
 export const modelSettings = async (env: Env): Promise<ModelsNow> => {
-  const [routes, { choice, source }] = await Promise.all([
+  const [routes, { choice, source, grasp }] = await Promise.all([
     aiRoutesOf(env),
     readAiSettings(env),
   ]);
-  return { models: usableModels(routes, choice, source) };
+  return { models: usableModels(routes, choice, source, grasp) };
 };
 
 /**
@@ -1929,8 +1929,9 @@ const routesOrFailed = async (env: Env): Promise<AiProviderRoutes> => {
 };
 
 /**
- * Where an organization's own call goes on Grasp's AI: to its one model,
- * on Grasp's key, and nothing else; refused past its month's limit. The
+ * Where an organization's own call goes on Grasp's AI: to its one model
+ * (the one Grasp's staff chose, `chosen`, where it runs here), on Grasp's
+ * key, and nothing else; refused past its month's limit. The
  * organization's own key is never used in its place, nor Grasp's for any
  * model but this one.
  */
@@ -1938,12 +1939,15 @@ const graspRouting = async (
   env: Env,
   call: Session,
   routes: AiProviderRoutes,
-  ref: ModelRef | undefined
+  ref: ModelRef | undefined,
+  chosen: string | null
 ): Promise<{ ref: ModelRef; routing: Routing }> => {
   // Grasp's AI: its one model on this deployment (`graspAiOf`), on Grasp's
   // key, and nothing else. The organization's own key is never used in its
-  // place, nor Grasp's for any model but this one.
-  const grasp = graspAiOf(routes);
+  // place, nor Grasp's for any model but this one. Read with the call: a
+  // model staff chose since goes from the next call on, and a call already
+  // out ends on the model it went to.
+  const grasp = graspAiOf(routes, chosen);
   if (grasp === undefined) {
     throw modelErrors.create("model.unconfigured");
   }
@@ -2073,7 +2077,7 @@ const routedBy = async (env: Env, via: Via) => {
   const [routes, settings] = await Promise.allSettled([
     routesOrFailed(env),
     via.kind === "test"
-      ? { choice: null, source: "own" as const, small: null }
+      ? { choice: null, source: "own" as const, small: null, grasp: null }
       : readAiSettings(env),
   ]);
   if (routes.status === "rejected") {
@@ -2105,11 +2109,11 @@ const routingOf = async (
   ) {
     throw modelErrors.create("model.invalid_call");
   }
-  const { routes, choice, source, small } = await routedBy(env, via);
-  const chosen = usableModels(routes, choice, source);
+  const { routes, choice, source, small, grasp } = await routedBy(env, via);
+  const chosen = usableModels(routes, choice, source, grasp);
   const model =
     via.kind === "small"
-      ? smallModelOf(routes, choice, source, small)
+      ? smallModelOf(routes, choice, source, small, grasp)
       : (asked.model ?? chosen[0]);
   if (model === undefined) {
     throw modelErrors.create("model.no_provider");
@@ -2142,7 +2146,7 @@ const routingOf = async (
     });
   }
   if (source === "grasp") {
-    return { call, ...(await graspRouting(env, call, routes, ref)) };
+    return { call, ...(await graspRouting(env, call, routes, ref, grasp)) };
   }
   const at = chosen.indexOf(call.model);
   if (

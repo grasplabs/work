@@ -235,14 +235,19 @@ const platformUses = (env: Env): AiPlatformUse[] => {
   ];
 };
 
-/** Grasp's AI as an organization's admins see it: its one model, where it runs, and whether it can be chosen here. */
+/**
+ * Grasp's AI as an organization's admins see it: its one model (the one
+ * Grasp's staff chose, `chosen`, where it runs here), where it runs, and
+ * whether it can be chosen here.
+ */
 const graspListed = (
   env: Env,
   routes: AiProviderRoutes,
+  chosen: string | null,
   month: GraspAiListed["month"]
 ): GraspAiListed => {
   // Where Grasp has no key for it, the first it would run on, shown as not available.
-  const here = graspAiOf(routes);
+  const here = graspAiOf(routes, chosen);
   const grasp = here ?? graspAi.models[0];
   const model = catalogModelsOf(grasp.provider).find(
     (each) => each.model === grasp.model
@@ -268,7 +273,7 @@ const listing = async (env: Env): Promise<AiProvidersListing> => {
   ]);
   return {
     source: settings.source,
-    grasp: graspListed(env, routes, month),
+    grasp: graspListed(env, routes, settings.grasp, month),
     providers: keys.map((key) => listed(key, health)),
     offered: organizationProviderIds.map((provider) => ({
       provider,

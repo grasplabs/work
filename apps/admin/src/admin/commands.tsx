@@ -5,6 +5,7 @@
  * organization again, so the page shows where it stands either way.
  */
 
+import { graspAiErrors } from "@grasp-os/shared/admin-command";
 import type { AdminCommand } from "@grasp-os/shared/admin-command";
 import { onboardingErrors } from "@grasp-os/shared/onboarding";
 import { gateThresholds } from "@grasp-os/shared/onboarding-gate";
@@ -60,6 +61,9 @@ const styles = stylex.create({
 /** Core's English for an onboarding code. */
 const onboardingWords = wordsOf(onboardingErrors);
 
+/** Core's English for a Grasp's AI code. */
+const graspAiWords = wordsOf(graspAiErrors);
+
 /** What staff read when a command didn't apply, by why. */
 const refusals: Readonly<Record<CommandRefusal, string>> = {
   not_deployed:
@@ -83,6 +87,8 @@ const refusals: Readonly<Record<CommandRefusal, string>> = {
   "onboarding.invalid": onboardingWords("onboarding.invalid"),
   "onboarding.agreements_kept": onboardingWords("onboarding.agreements_kept"),
   "onboarding.interviews_kept": onboardingWords("onboarding.interviews_kept"),
+  "grasp_ai.model_not_offered": graspAiWords("grasp_ai.model_not_offered"),
+  "grasp_ai.no_key": graspAiWords("grasp_ai.no_key"),
   not_answered:
     "This organization’s Grasp didn’t answer. Try again in a moment.",
 };

@@ -240,6 +240,61 @@ export type RouteApi = keyof typeof adapters;
 export const isRouteApi = (api: string): api is RouteApi =>
   Object.hasOwn(adapters, api);
 
+/** A model Grasp's staff can choose for an organization's Grasp's AI, with its list prices. */
+export interface PricedModel extends AiProviderModel {
+  provider: AiProviderId;
+  /** US dollars per million tokens read and written, at list price. */
+  inputUsd: number;
+  outputUsd: number;
+}
+
+/**
+ * `model` (`<provider>/<id>`, pi's `catalog` entry for it) as Grasp's AI
+ * can run it for `provider`, or none: a chat model on an API whose adapter
+ * takes the gateway's fetch (`isRouteApi`) and that the provider has an
+ * endpoint for (its `baseUrls`, as `connectRoute` needs, or every call
+ * would be refused), with finite list prices above zero, and cache prices
+ * finite and not negative, without which a month's limit couldn't be
+ * counted.
+ */
+export const pricedModelOf = (
+  provider: AiProviderId,
+  { model, name }: AiProviderModel,
+  catalog: Model<Api>
+): PricedModel | undefined => {
+  const { input, output, cacheRead, cacheWrite } = catalog.cost;
+  return (catalog.type === undefined || catalog.type === "chat") &&
+    isRouteApi(catalog.api) &&
+    aiProviders[provider].baseUrls[catalog.api] !== undefined &&
+    [input, output, cacheRead, cacheWrite].every(Number.isFinite) &&
+    input > 0 &&
+    output > 0 &&
+    cacheRead >= 0 &&
+    cacheWrite >= 0
+    ? { model, name, provider, inputUsd: input, outputUsd: output }
+    : undefined;
+};
+
+/**
+ * The models of `provider` Grasp's AI can run on: of the ones an admin can
+ * choose of it (`catalogModelsOf`), those `pricedModelOf` takes. pi's
+ * catalog says nothing of when a model came out, so by name, the highest
+ * first: within a family, its newest first.
+ */
+export const pricedModelsOf = (provider: AiProviderId): PricedModel[] =>
+  catalogModelsOf(provider)
+    .flatMap((choice) => {
+      const catalog = parseModelRef(choice.model)?.catalog;
+      const priced =
+        catalog === undefined
+          ? undefined
+          : pricedModelOf(provider, choice, catalog);
+      return priced === undefined ? [] : [priced];
+    })
+    .toSorted((one, other) =>
+      other.name.localeCompare(one.name, "en", { numeric: true })
+    );
+
 /**
  * Each API's adapter once this isolate has loaded it, at its first model
  * request, and never again. Kept as the function, never as a promise of

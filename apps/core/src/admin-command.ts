@@ -1,6 +1,7 @@
 import {
   adminCommandEnvelopeSchema,
   adminCommandErrors,
+  graspAiErrors,
   adminCommandMaxBytes,
   adminCommandMaxSkewMs,
   adminCommandPurpose,
@@ -26,6 +27,7 @@ import { signInConfig } from "./auth/config.ts";
 import { adminSigned } from "./console-signed.ts";
 import { adminCommands } from "./db/core/schema.ts";
 import { errorResponse } from "./errors.ts";
+import { setGraspAiLimit, setGraspAiModel } from "./grasp-ai.ts";
 import { closeGate, openGate, setGateThreshold } from "./onboarding/gate.ts";
 import { eraseOwedOfPersonQuietly } from "./onboarding/new-brain.ts";
 import { onboardingStore } from "./onboarding/store-stub.ts";
@@ -33,7 +35,8 @@ import { staffAccessOn } from "./staff-access.ts";
 
 // Commands from Grasp's admin (`@grasp-os/shared/admin-command`, which
 // lists what can go wrong): every change staff make to this company's
-// onboarding, applied here and nowhere else, each as the staff member the
+// onboarding, and to its Grasp's AI (grasp-ai.ts), applied here and
+// nowhere else, each as the staff member the
 // admin names. Every command is in the audit log as given before it
 // applies (`admin.command`), and every change it makes in its own entry.
 //
@@ -80,10 +83,16 @@ const refuseUnless = (
   }
 };
 
-/** Applies one command's change, as `by`; throws an onboarding error when it can't. */
-const applyChange = async (
+/** A command that steers the onboarding. */
+type OnboardingCommand = Exclude<
+  AdminCommandEnvelope,
+  { type: "grasp_ai.model" | "grasp_ai.limit" }
+>;
+
+/** Applies one onboarding command's change, as `by`; throws an onboarding error when it can't. */
+const applyOnboardingChange = async (
   env: Env,
-  command: AdminCommandEnvelope,
+  command: OnboardingCommand,
   by: AuditActor
 ): Promise<void> => {
   const store = onboardingStore(env);
@@ -204,6 +213,21 @@ const applyChange = async (
   }
 };
 
+/** Applies one command's change, as `by`; throws an onboarding or Grasp's AI error when it can't. */
+const applyChange = async (
+  env: Env,
+  command: AdminCommandEnvelope,
+  by: AuditActor
+): Promise<void> => {
+  if (command.type === "grasp_ai.model") {
+    await setGraspAiModel(env, by, command.payload.model);
+  } else if (command.type === "grasp_ai.limit") {
+    await setGraspAiLimit(env, by, command.payload.limitUsd);
+  } else {
+    await applyOnboardingChange(env, command, by);
+  }
+};
+
 /**
  * Puts `command` on record as given, and what came of its delivery: shut
  * out, being applied by another delivery, applied before, or about to
@@ -230,7 +254,7 @@ const given = async (
 /**
  * Applies `command` once, whichever delivery brought it: what it did
  * (`now`, or `before` under the same id), or why it didn't. Throws an
- * onboarding error the change itself refused, having let the command go
+ * onboarding or Grasp's AI error the change itself refused, having let the command go
  * so it can be delivered again.
  */
 export const applyCommand = async (
@@ -353,6 +377,16 @@ export const adminCommandResponse = async (
     });
     return Response.json(answer, { headers: { "cache-control": "no-store" } });
   } catch (error) {
+    const grasp = graspAiErrors.codeOf(error);
+    if (grasp !== undefined) {
+      log.info("admin.command.refused", { type: command.type, reason: grasp });
+      // A model it doesn't offer is no valid command; one without a key is how this deployment stands.
+      return errorResponse(
+        grasp === "grasp_ai.no_key" ? 409 : 400,
+        graspAiErrors.create(grasp),
+        requestId
+      );
+    }
     const code = onboardingErrors.codeOf(error);
     if (code === undefined) {
       throw error;

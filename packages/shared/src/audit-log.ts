@@ -260,6 +260,10 @@ const typeRules: readonly {
   // snapshot, its kickoff and its opportunity map (admin-snapshot.ts,
   // admin-kickoff.ts, admin-deck.ts).
   { action: "admin.command", type: "action" },
+  // Grasp's staff setting, from Grasp's admin, the model Grasp's AI runs
+  // on for the client and its monthly limit (core's grasp-ai.ts): from
+  // what, to what.
+  { action: "grasp_ai", type: "config" },
   { action: "admin.snapshot.read", type: "read" },
   { action: "admin.kickoff.read", type: "read" },
   { action: "admin.opportunity_deck.read", type: "read" },

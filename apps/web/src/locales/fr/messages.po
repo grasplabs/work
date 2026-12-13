@@ -4509,6 +4509,14 @@ msgid "Changed the model for small tasks"
 msgstr "A modifié le modèle pour les petites tâches"
 
 #: src/activity/audit-words.ts
+msgid "Changed the model Grasp's AI runs on"
+msgstr "A modifié le modèle sur lequel fonctionne l’IA de Grasp"
+
+#: src/activity/audit-words.ts
+msgid "Changed the monthly limit of Grasp's AI"
+msgstr "A modifié la limite mensuelle de l’IA de Grasp"
+
+#: src/activity/audit-words.ts
 msgid "Changed the organization's logo"
 msgstr "A changé le logo de l’organisation"
 
