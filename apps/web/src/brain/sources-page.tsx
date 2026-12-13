@@ -1072,7 +1072,9 @@ const SearchBox = ({
           value={question}
         />
         <InputGroupClear aria-label={t`Clear`} />
-        <InputGroupButton type="submit">{t`Search`}</InputGroupButton>
+        <InputGroupAddon align="inline-end">
+          <InputGroupButton type="submit">{t`Search`}</InputGroupButton>
+        </InputGroupAddon>
       </InputGroup>
     </form>
   );

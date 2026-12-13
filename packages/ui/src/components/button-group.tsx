@@ -1,4 +1,4 @@
-// ButtonGroup: buttons that belong together on one surface, in StyleX, drawn as ToggleGroup is:
+// ButtonGroup: buttons that belong together on one pill surface, in StyleX:
 // one quiet surface with the system's bevel, and ghost Buttons of one size inside it. A plain
 // `role="group"`, named by `aria-label`: UI SDK has no primitive for it, and it is not a toolbar, so
 // Tab reaches every button.
@@ -13,8 +13,9 @@
 //     <Button variant="ghost" size="icon" aria-label="More ways to merge"><Icon icon={ChevronDownIcon} /></Button>
 //   </ButtonGroup>
 //
-// The buttons are plain Buttons: their corners follow the group's (Button's inGroup), and the
-// group's corner follows their size. A caller may set layout only (the `style` prop).
+// The buttons are plain Buttons: their outer corners follow the group's round ends (Button's
+// inGroup) while inner joins stay straight. Vertical groups cap their outer corners at half a
+// button's height. A caller may set layout only (the `style` prop).
 "use client";
 
 import * as stylex from "@stylexjs/stylex";
@@ -72,8 +73,8 @@ export interface ButtonGroupTextProps {
 // The group's direction, read by its separator.
 const GroupContext = createContext<Orientation>("horizontal");
 
-// A button inside the group, by its size: the group's corner is the one corner, capped at half the
-// buttons' height, as each Button's is.
+// A button inside a vertical group, by its size: caps the group's outer corners at half a single
+// button's height so stacked groups never turn into an oval.
 const sized = (sizes: string) =>
   `:has(> :is(${sizes
     .split(" ")
@@ -98,13 +99,8 @@ const styles = stylex.create({
     position: "relative",
     backgroundColor: colors.control,
     boxShadow: shadow.inputShadow,
-    borderRadius: {
-      default: `min(${radius.xl}, calc(${size.controlDefault} / 2))`,
-      [sized("xs icon-xs")]: `min(${radius.xl}, calc(${size.controlXs} / 2))`,
-      [sized("sm icon-sm")]: `min(${radius.xl}, calc(${size.controlSm} / 2))`,
-      [sized("lg icon-lg")]: `min(${radius.xl}, calc(${size.controlLg} / 2))`,
-    },
-    cornerShape: radius.shape,
+    borderRadius: radius.full,
+    cornerShape: "round",
     "::after": {
       content: '""',
       position: "absolute",
@@ -124,10 +120,17 @@ const styles = stylex.create({
     "--tap-room-inline": "0px",
   },
   // Edge to edge: each button's touch target stops at its own edge towards the next (tapTarget),
-  // which a row gives by default and a column says.
+  // which a row gives by default and a column says. Keep outer corners capped at half a button's
+  // height so stacked groups never turn into an oval.
   vertical: {
     flexDirection: "column",
     alignItems: "stretch",
+    borderRadius: {
+      default: `calc(${size.controlDefault} / 2)`,
+      [sized("xs icon-xs")]: `calc(${size.controlXs} / 2)`,
+      [sized("sm icon-sm")]: `calc(${size.controlSm} / 2)`,
+      [sized("lg icon-lg")]: `calc(${size.controlLg} / 2)`,
+    },
     "--tap-room-inline": size.tapTarget,
     "--tap-room-block": "0px",
   },

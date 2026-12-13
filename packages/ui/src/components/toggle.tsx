@@ -143,11 +143,16 @@ const styles = stylex.create({
     borderColor: "currentColor",
     boxShadow: `inset 0 0 0 1px ${colors.input}, ${shadow.inputShadow}`,
   },
+  // Standalone toggles are round pills (circles when icon-only), matching Buttons;
+  // ToggleGroupItem uses toggleVariants directly and keeps its segmented track shape.
+  pill: {
+    paddingInline: space[3],
+    borderRadius: radius.full,
+    cornerShape: "round",
+  },
   // An icon alone: round circle, matching icon Buttons.
   iconOnly: {
     paddingInline: 0,
-    borderRadius: radius.full,
-    cornerShape: "round",
   },
   // Can be pressed: the words turn ink and a faint fill shows under a pointer.
   live: {
@@ -227,6 +232,7 @@ const Pressable = ({
     className={(state: ToggleState) =>
       className(
         toggleVariants({ variant, size }),
+        styles.pill,
         iconOnly(children) && styles.iconOnly,
         !state.disabled && !state.pressed && styles.live,
         state.pressed && styles.pressed,

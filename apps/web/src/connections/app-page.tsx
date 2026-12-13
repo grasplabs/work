@@ -63,7 +63,7 @@ import { useChange } from "./use-change.ts";
 
 const styles = stylex.create({
   // The way back, its arrow on the column's start.
-  back: { justifySelf: "start", marginInlineStart: `calc(-1 * ${space["2"]})` },
+  back: { justifySelf: "start", marginInlineStart: `calc(-1 * ${space["3"]})` },
 });
 
 /** Try now, where it works and the chat is on the page: its name in the chat's box, a token to go on from. */

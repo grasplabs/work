@@ -25,6 +25,11 @@
     "since": "2026-12-01"
   },
   {
+    "path": "src/components/button-group.tsx",
+    "reason": "Horizontal button groups have round pill outer ends (vertical groups cap outer corners at half a button's height) while inner joins stay straight.",
+    "since": "2026-12-13"
+  },
+  {
     "path": "src/components/button.tsx",
     "reason": "A ghost Button keeps its pressed fill while the menu or popover it opens is open (data-open), as it does held on (aria-pressed): a bar's menu button (an App preview's width) shows which one is open. Standalone icon buttons are circles at every size. Groups keep their joins. Small text actions in AppShellHeader retain round ends and smaller header icons still reach into the gap for presses.",
     "since": "2026-12-01"
@@ -32,6 +37,11 @@
   {
     "path": "src/components/button.tsx",
     "reason": "The first-run actions use shape=\"pill\" for a flat text button with round ends, without the bevel or sheen.",
+    "since": "2026-12-13"
+  },
+  {
+    "path": "src/components/button.tsx",
+    "reason": "Every standalone Button is a round pill at every size and variant (icon-only sizes stay circles), with inline padding scaled (xs 12px, sm 12px, default 16px, lg 20px; footers 12px) so text clears the round ends while buttons in a ButtonGroup inherit outer corners and keep straight inner joins.",
     "since": "2026-12-13"
   },
   {
@@ -51,7 +61,12 @@
   },
   {
     "path": "src/components/input-group.tsx",
-    "reason": "The clear control is round like an icon Button.",
+    "reason": "The clear control is round like an icon Button, and single-row search InputGroups (holding an input[type=search] without block-start or block-end addons) are round pills while other InputGroups keep their squircle shape.",
+    "since": "2026-12-13"
+  },
+  {
+    "path": "src/components/input.tsx",
+    "reason": "Standalone search inputs (type=\"search\") are round pills, matching search InputGroups and Buttons, while other text inputs keep their squircle shape.",
     "since": "2026-12-13"
   },
   {
@@ -70,6 +85,16 @@
     "since": "2026-12-11"
   },
   {
+    "path": "src/components/message-scroller.tsx",
+    "reason": "The jump button's raised ground uses round pill ends (radius.full, cornerShape round) to match Button.",
+    "since": "2026-12-13"
+  },
+  {
+    "path": "src/components/model-selector.tsx",
+    "reason": "ModelSelectorTrigger's chip cancels and matches xs Button's 12px inline padding (space-3) and uses round pill ends so its text, open fill and focus ring align with the Button.",
+    "since": "2026-12-13"
+  },
+  {
     "path": "src/components/popover.tsx",
     "reason": "A panel that holds a Command has no padding round it, so the Command runs edge to edge, its search row's line across the panel, as shadcn's combobox (a Popover with p-0 round a Command); InPopoverContext tells the Command it stands in one.",
     "since": "2026-12-01"
@@ -83,6 +108,11 @@
     "path": "src/components/prompt-input.tsx",
     "reason": "A product's own drawing of a voice (voiceField), fetched as the first voice starts, in the field's place on a canvas that reaches from the bar's foot to its top (in a compact card, from the card's foot). And timed={false} on PromptInputVoice leaves the running time out, where the page keeps its own. A voice's mute shows the microphone struck through while it is off, named Unmute, with no held fill; and its close is the words Type instead, not an X. In a compact card on a coarse pointer, compactEditor centres its single line inside the 44px tap target instead of leaving the text flush with its top. A compact card is a capsule: 48px tall (8px round its 32px controls), as round as it is tall (a 24px corner, half its height) with round-arc ends (a squircle reads boxy at that size), its edge a hairline with a one-pixel contact shadow in the faintest shade, never a halo, and while the text has focus that edge takes prompt-input-border-focus, one pixel, with no halo; tall, it opens into a card a step less round (22px, round arcs), its corner easing between the two. A banner over a capsule stands further in, under the capsule's curve, its top corners 18px round arcs, and holds a tray: one line under its notice (or alone) for the files a message carries, which scrolls sideways and never wraps. And PromptInputMenuChip, the quiet chip in the row that opens a DropdownMenu (the model): its short name and a small chevron, a size down at regular weight, muted at rest and in ink under the pointer or while open, on a round pill a whisper of a tint. While a dictation hears words into an empty capsule they wrap as words do, never cut to the placeholder's one line, and the text scrolls on with what was heard last, unless scrolled back (useHeardInView). PromptInputSpeechButton takes a tooltip, as PromptInputButton does; out of use with one it keeps the focus (aria-disabled), so the keyboard reaches why it can't dictate. The card is drawn crisp: a hairline edge in the outline Button's own colour (bevel-muted-border) and a short, tight lift (0 1px 2px and 0 4px 12px of shadow-color-soft) in place of shadow-md's wide soft one; while the text has focus both the card and the capsule take prompt-input-border-focus with no halo — intentionally lighter than a field's 3:1 edge (about 1.7:1 in light and 2.2:1 in dark; the owner's recorded choice for this one control because the box is large and the caret carries focus); and Submit with nothing to send is the outline Button, its arrow in a hairline edge, in place of the ghost. Mention tokens render as soft tinted pills with an optional leading icon or logo mark.",
     "since": "2026-11-25"
+  },
+  {
+    "path": "src/components/prompt-input.tsx",
+    "reason": "PromptInputMenuChip cancels and matches xs Button's 12px inline padding (space-3) so its text, pill fill and focus ring align with the Button.",
+    "since": "2026-12-13"
   },
   {
     "path": "src/components/section-header.tsx",
@@ -115,8 +145,13 @@
     "since": "2026-12-13"
   },
   {
+    "path": "src/components/theme-toggle.tsx",
+    "reason": "Update the stale comment above iconXs that still referred to Button's squircle corner.",
+    "since": "2026-12-13"
+  },
+  {
     "path": "src/components/toggle.tsx",
-    "reason": "Icon-only toggles use the same circular shape as icon Buttons.",
+    "reason": "Standalone toggles are round pills (circles when icon-only), matching Buttons, with 12px inline padding (space-3) at every size so text clears the round ends (6px did not), while ToggleGroupItem keeps its segmented track shape.",
     "since": "2026-12-13"
   },
   {

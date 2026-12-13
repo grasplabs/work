@@ -504,7 +504,7 @@ export const BrainOverview = ({
   const end = (
     <>
       {empty ? null : (
-        <InputGroup size="sm" style={styles.search}>
+        <InputGroup style={styles.search}>
           <InputGroupAddon>
             <Icon icon={SearchIcon} />
           </InputGroupAddon>
@@ -518,7 +518,7 @@ export const BrainOverview = ({
           <InputGroupClear aria-label={t`Clear search`} />
         </InputGroup>
       )}
-      <Button onClick={onOpenMap} size="sm" variant="outline">
+      <Button onClick={onOpenMap} variant="outline">
         <Icon icon={BrainIcon} />
         {t`3D Map`}
       </Button>

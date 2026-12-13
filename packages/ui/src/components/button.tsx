@@ -1,5 +1,5 @@
 // Button: one action to press, in StyleX, in the
-// brand's Bevel finish with the one corner. Its behaviour is UI SDK's Button, so an agent on the page
+// brand's Bevel finish with round pill ends. Its behaviour is UI SDK's Button, so an agent on the page
 // finds it by its name and presses it; a destructive one waits for the person's yes first.
 //
 //   <Button>Save changes</Button>
@@ -231,7 +231,7 @@ const FOOTERS =
   "[data-slot=dialog-footer], [data-slot=alert-dialog-footer], [data-slot=sheet-footer], [data-slot=drawer-footer]";
 const FOOTER_ACTION = `:is(:is(${FOOTERS}) > *)`;
 
-// Standalone actions in the app bar have round ends. A group owns its
+// Standalone header icons reach into the adjacent gap for their press target. A group owns its
 // outside corners and the straight joins between its buttons.
 const BAR_ACTION =
   ":is([data-slot=app-shell-header] *:not([data-slot=button-group] > *))";
@@ -256,6 +256,11 @@ const styles = stylex.create({
     borderWidth: { default: 0, [FORCED]: 1 },
     borderStyle: "solid",
     borderColor: { default: "currentColor", [FORCED]: "ButtonText" },
+    borderRadius: radius.full,
+    cornerShape: {
+      default: "round",
+      ":is([data-slot=button-group] > *)": "inherit",
+    },
     fontFamily: font.sans,
     fontSize: font.textSm,
     lineHeight: font.textSmLine,
@@ -304,18 +309,11 @@ const styles = stylex.create({
     },
   },
   pill: {
-    borderRadius: radius.full,
-    cornerShape: "round",
     backgroundImage: "none",
     boxShadow: "none",
   },
   iconOnly: {
     paddingInline: 0,
-    borderRadius: radius.full,
-    cornerShape: {
-      default: "round",
-      ":is([data-slot=button-group] > *)": "inherit",
-    },
   },
   // Inside a Button group: square between buttons, and at the group's ends its corner, so a
   // pressed fill sits inside the group's shape. Logical corners, so right to left holds too.
@@ -446,8 +444,8 @@ const styles = stylex.create({
 });
 
 // Height comes from the line plus padding, so a wrapped label makes the button taller and never
-// spills out. The corner is the one corner, capped at half the height; icon-only sizes are round
-// circles (matching the sidebar's icon buttons), and follow the group's corners in a ButtonGroup.
+// spills out. Every standalone button has round pill ends (icon-only sizes are circles), and
+// buttons in a ButtonGroup follow the group's outer corners with straight inner joins.
 const sizeStyles = stylex.create({
   xs: {
     "--tap-rest-block": {
@@ -457,28 +455,19 @@ const sizeStyles = stylex.create({
     minHeight: sizes.controlXs,
     minWidth: sizes.controlXs,
     paddingBlock: `calc((${sizes.controlXs} - ${font.textSmLine}) / 2)`,
-    paddingInline: space["2"],
-    borderRadius: `min(${radius.xl}, calc(${sizes.controlXs} / 2))`,
-    cornerShape: radius.shape,
+    paddingInline: space["3"],
   },
   sm: {
     minHeight: sizes.controlSm,
     minWidth: sizes.controlSm,
     paddingBlock: `calc((${sizes.controlSm} - ${font.textSmLine}) / 2)`,
     paddingInline: space["3"],
-    borderRadius: {
-      default: `min(${radius.xl}, calc(${sizes.controlSm} / 2))`,
-      [BAR_ACTION]: radius.full,
-    },
-    cornerShape: { default: radius.shape, [BAR_ACTION]: "round" },
   },
   default: {
     minHeight: sizes.controlDefault,
     minWidth: sizes.controlDefault,
     paddingBlock: `calc((${sizes.controlDefault} - ${font.textSmLine}) / 2)`,
-    paddingInline: space["3"],
-    borderRadius: `min(${radius.xl}, calc(${sizes.controlDefault} / 2))`,
-    cornerShape: radius.shape,
+    paddingInline: space["4"],
   },
   lg: {
     // The large size's icon is the default one, with words or without.
@@ -486,9 +475,7 @@ const sizeStyles = stylex.create({
     minHeight: sizes.controlLg,
     minWidth: sizes.controlLg,
     paddingBlock: `calc((${sizes.controlLg} - ${font.textSmLine}) / 2)`,
-    paddingInline: space["4"],
-    borderRadius: `min(${radius.xl}, calc(${sizes.controlLg} / 2))`,
-    cornerShape: radius.shape,
+    paddingInline: space["5"],
   },
   // Let a header action take the gap on either side for its target.
   // Joined preview controls have no gap, so only extend above and below.
@@ -540,12 +527,10 @@ const unsizedStyles = stylex.create({
       default: `calc((${sizes.controlDefault} - ${font.textSmLine}) / 2)`,
       [FOOTER_ACTION]: `calc((${sizes.controlSm} - ${font.textSmLine}) / 2)`,
     },
-    paddingInline: space["3"],
-    borderRadius: {
-      default: `min(${radius.xl}, calc(${sizes.controlDefault} / 2))`,
-      [FOOTER_ACTION]: `min(${radius.xl}, calc(${sizes.controlSm} / 2))`,
+    paddingInline: {
+      default: space["4"],
+      [FOOTER_ACTION]: space["3"],
     },
-    cornerShape: radius.shape,
   },
 });
 

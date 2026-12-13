@@ -54,7 +54,7 @@ const styles = stylex.create({
   // The back control on the body's start edge, its words lined up with the tile's mark.
   back: {
     justifySelf: "start",
-    marginInlineStart: `calc(-1 * ${space["2"]})`,
+    marginInlineStart: `calc(-1 * ${space["3"]})`,
   },
   form: { display: "grid", rowGap: space["5"] },
   optional: { fontWeight: font.weightNormal, color: colors.mutedForeground },

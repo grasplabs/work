@@ -203,6 +203,11 @@ const styles = stylex.create({
     },
   },
 
+  // Search inputs are pills, matching search InputGroups and Buttons.
+  search: {
+    borderRadius: radius.full,
+    cornerShape: "round",
+  },
   // Words a machine reads: the mono face a step smaller, on the same line.
   mono: {
     fontFamily: font.mono,
@@ -279,6 +284,7 @@ const TextInput = ({
               valueFade,
               !long && valueFits,
               sizeStyles[size],
+              type === "search" && styles.search,
               mono && styles.mono,
               icon && styles.iconStart,
               !(state.disabled || state.readOnly) && inputStyles.enabled,

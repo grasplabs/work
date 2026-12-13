@@ -169,7 +169,7 @@ test("a builder finds an App in the list, opens it and uses its page with live d
   await nav.getByRole("link", { name: "Apps" }).click();
   // The tab open lists its Apps, a card each: the builder's own first.
   const cards = page.getByRole("tabpanel").getByRole("article");
-  const search = page.getByRole("textbox", { name: "Search the Apps" });
+  const search = page.getByRole("searchbox", { name: "Search the Apps" });
 
   // A search by name finds this run's Apps, one card each whatever their
   // pages, each saying where it stands as its status: Published or Draft.

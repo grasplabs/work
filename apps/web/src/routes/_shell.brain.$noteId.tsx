@@ -212,7 +212,7 @@ const styles = stylex.create({
   // Show all lines its words up with the names over it.
   seeAll: {
     alignSelf: "flex-start",
-    marginInlineStart: `calc(-1 * ${space["2"]})`,
+    marginInlineStart: `calc(-1 * ${space["3"]})`,
   },
   // What is still open: an empty ring, its words, and who can answer at the end.
   ring: {

@@ -62,6 +62,7 @@ const SizeContext = createContext<InputGroupSize>("default");
 const HOVER = media.hover;
 const FORCED = media.forcedColors;
 const TYPING = media.maxSmOrCoarse;
+const SEARCH = ":has(> input[type=search]):not(:has(> [data-align^=block]))";
 
 const edge = `inset 0 0 0 1px ${colors.input}, ${shadow.inputShadow}`;
 
@@ -150,18 +151,27 @@ const groupStyles = stylex.create({
   },
   sm: {
     minHeight: sizes.controlSm,
-    borderRadius: `min(${radius.xl}, calc(${sizes.controlSm} / 2))`,
-    cornerShape: radius.shape,
+    borderRadius: {
+      default: `min(${radius.xl}, calc(${sizes.controlSm} / 2))`,
+      [SEARCH]: radius.full,
+    },
+    cornerShape: { default: radius.shape, [SEARCH]: "round" },
   },
   default: {
     minHeight: sizes.controlDefault,
-    borderRadius: `min(${radius.xl}, calc(${sizes.controlDefault} / 2))`,
-    cornerShape: radius.shape,
+    borderRadius: {
+      default: `min(${radius.xl}, calc(${sizes.controlDefault} / 2))`,
+      [SEARCH]: radius.full,
+    },
+    cornerShape: { default: radius.shape, [SEARCH]: "round" },
   },
   lg: {
     minHeight: sizes.controlLg,
-    borderRadius: `min(${radius.xl}, calc(${sizes.controlLg} / 2))`,
-    cornerShape: radius.shape,
+    borderRadius: {
+      default: `min(${radius.xl}, calc(${sizes.controlLg} / 2))`,
+      [SEARCH]: radius.full,
+    },
+    cornerShape: { default: radius.shape, [SEARCH]: "round" },
   },
 });
 

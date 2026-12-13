@@ -568,6 +568,7 @@ export const InterviewPeople = ({
                   setQuery(event.target.value);
                 }}
                 placeholder="Search by name"
+                type="search"
                 value={query}
               />
               <InputGroupAddon>

@@ -570,6 +570,7 @@ export const TeamList = ({
                 setQuery(event.target.value);
               }}
               placeholder="Find a team or a person"
+              type="search"
               value={query}
             />
             <InputGroupAddon>

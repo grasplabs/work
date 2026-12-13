@@ -257,6 +257,7 @@ const SearchPlace = ({
         maxLength={120}
         onValueChange={onChange}
         placeholder={t`Search ${name}`}
+        type="search"
         value={value}
       />
     </form>
