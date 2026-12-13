@@ -1,7 +1,7 @@
 {
   "version": "6",
   "dialect": "sqlite",
-  "id": "95d37224-8ee6-4ed5-8514-1989e75342be",
+  "id": "89ce1419-4093-46ca-8cb1-f452bfaa356b",
   "prevId": "cca55f83-6c98-46dc-b2a1-0640c8a2ec14",
   "tables": {
     "audit_outbox": {
@@ -360,6 +360,13 @@
           "primaryKey": false,
           "notNull": false,
           "autoincrement": false
+        },
+        "made_by": {
+          "name": "made_by",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
         }
       },
       "indexes": {},
@@ -374,6 +381,10 @@
         "home_briefs_claim": {
           "name": "home_briefs_claim",
           "value": "(\"home_briefs\".\"claim\" IS NULL) = (\"home_briefs\".\"claimed_at\" IS NULL)"
+        },
+        "home_briefs_made_by": {
+          "name": "home_briefs_made_by",
+          "value": "(\"home_briefs\".\"brief\" IS NULL) = (\"home_briefs\".\"made_by\" IS NULL)"
         }
       }
     },

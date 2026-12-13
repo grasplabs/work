@@ -30,7 +30,6 @@ import { CoreRpcTarget } from "./rpc-target.ts";
 import { withPerson } from "./session-check.ts";
 import type { SessionCheck } from "./session-check.ts";
 import { readsWithoutGrant, sharedFor } from "./ungranted-reads.ts";
-import type { HomePart } from "./workspace.ts";
 
 // A person's own Home (@grasp-os/shared/home-preferences): what they chose
 // it shows and reads, kept in their own Workspace object, never in core's
@@ -90,6 +89,10 @@ const standing = async (env: Env, userId: string): Promise<boolean> =>
     sql`(${activeMember(env, userId)} AND NOT ${erasedSql(userId)})`
   );
 
+/** `person`'s own Workspace object. */
+const ownOf = (env: Env, person: Identity) =>
+  workspace(env, personalWorkspaceId(person.userId));
+
 export class HomeRpc extends CoreRpcTarget implements HomeApi {
   readonly #env: Env;
   readonly #check: SessionCheck;
@@ -102,7 +105,7 @@ export class HomeRpc extends CoreRpcTarget implements HomeApi {
 
   /** `person`'s own Workspace object. */
   #own(person: Identity) {
-    return workspace(this.#env, personalWorkspaceId(person.userId));
+    return ownOf(this.#env, person);
   }
 
   async preferences(): Promise<HomePreferencesView> {
@@ -185,7 +188,9 @@ export class HomeRpc extends CoreRpcTarget implements HomeApi {
       if (saved.version !== 1) {
         return saved;
       }
-      await this.#unlessErased(person, ["preferences"]);
+      await this.#unlessErased(person, async (fresh) => {
+        await fresh.forgetHome(person.userId, ["preferences"]);
+      });
       return saved;
     });
   }
@@ -254,7 +259,9 @@ export class HomeRpc extends CoreRpcTarget implements HomeApi {
       // An erasure recorded while the brief was made emptied their object
       // first, and a claim taken after it made the row the brief went
       // into: checked here as for a first save of their choices.
-      await this.#unlessErased(person, ["brief"]);
+      await this.#unlessErased(person, async (fresh) => {
+        await fresh.forgetHomeBrief(person.userId, claim);
+      });
       if (!published) {
         // Their claim lapsed and another run took it: that run's brief is
         // the one kept.
@@ -267,19 +274,24 @@ export class HomeRpc extends CoreRpcTarget implements HomeApi {
   /**
    * Fails unless `person` is shown not erased: if their erasure is
    * recorded, everything of their Home goes; if that can't be read, what
-   * this call wrote (`wrote`) goes, for them to do it again. Through a
-   * new stub, as the call's own may have broken.
+   * this call wrote goes (`forgetWrote`), and only that, for them to do it
+   * again. Through a new stub, as the call's own may have broken.
    */
-  async #unlessErased(person: Identity, wrote: readonly HomePart[]) {
+  async #unlessErased(
+    person: Identity,
+    forgetWrote: (own: ReturnType<typeof ownOf>) => Promise<void>
+  ) {
     let erased: boolean | undefined;
     try {
       erased = await holds(this.#env, erasedSql(person.userId));
     } finally {
-      if (erased !== false) {
-        await this.#own(person).forgetHome(
-          person.userId,
-          erased === true ? ["preferences", "brief"] : wrote
-        );
+      if (erased === true) {
+        await this.#own(person).forgetHome(person.userId, [
+          "preferences",
+          "brief",
+        ]);
+      } else if (erased === undefined) {
+        await forgetWrote(this.#own(person));
       }
     }
     if (erased) {

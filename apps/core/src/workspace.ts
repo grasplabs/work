@@ -2382,7 +2382,12 @@ export class Workspace extends CoreObject {
     const parsed = homeBriefSchema.parse(brief);
     const kept = this.#db
       .update(homeBriefs)
-      .set({ brief: JSON.stringify(parsed), claim: null, claimedAt: null })
+      .set({
+        brief: JSON.stringify(parsed),
+        madeBy: claim,
+        claim: null,
+        claimedAt: null,
+      })
       .where(and(eq(homeBriefs.id, 1), eq(homeBriefs.claim, claim)))
       .returning({ id: homeBriefs.id })
       .all();
@@ -2405,6 +2410,31 @@ export class Workspace extends CoreObject {
         .update(homeBriefs)
         .set({ claim: null, claimedAt: null })
         .where(eq(homeBriefs.claim, claim))
+        .run();
+    });
+  }
+
+  /**
+   * Deletes the brief the run that held `claim` made, if it is still the
+   * brief kept, and nothing else: not a brief another run made since, nor
+   * a claim one holds. Once core can't read whether `personId`'s erasure
+   * was recorded as that run kept it (home-rpc.ts), so they make it again.
+   * Only in their own object; refused nowhere else, even while it is being
+   * erased.
+   */
+  forgetHomeBrief(personId: string, claim: string): void {
+    if (this.ctx.id.name !== `${personalWorkspacePrefix}${personId}`) {
+      throw authErrors.create("auth.unauthenticated");
+    }
+    this.ctx.storage.transactionSync(() => {
+      this.#db
+        .update(homeBriefs)
+        .set({ brief: null, madeBy: null })
+        .where(eq(homeBriefs.madeBy, claim))
+        .run();
+      this.#db
+        .delete(homeBriefs)
+        .where(and(isNull(homeBriefs.brief), isNull(homeBriefs.claim)))
         .run();
     });
   }

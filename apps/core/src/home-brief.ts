@@ -13,7 +13,6 @@ import type { OpenedSource, SourcesAfter } from "./brain-next.ts";
 import { parseModelRef } from "./model-catalog.ts";
 import {
   defaultModelOf,
-  estimatedTokens,
   modelSettings,
   models,
   usableAnswerTokens,
@@ -29,13 +28,15 @@ import {
 // - A synced item is written by anyone who can mail or invite them, so
 //   its words may try to steer the brief: say something false, cite what
 //   it shouldn't, or put a link or markup on the page. The model gets the
-//   items as data between tags, with no tools, and answers in a schema:
-//   a summary and points as plain text, each point citing items by their
-//   number in core's own list. Core keeps only the numbers it listed,
-//   mapped to its own keys, never a key or address from the answer, and
-//   folds all text to one plain line; Home shows it as text, never as
-//   Markdown or HTML. At worst a hostile item words the brief badly, for
-//   the person who received it.
+//   items as JSON data between tags, its `<` and `>` escaped so no item
+//   closes them, with no tools, and answers in a schema: a summary and
+//   points as plain text, each point citing items by their number in
+//   core's own list. Core keeps only the numbers it listed, mapped to its
+//   own keys, never a key from the answer; drops a summary or point that
+//   names a link or an email address (`namesAddress`); and folds all text
+//   to one plain line. Home shows it as text, never as Markdown or HTML.
+//   At worst a hostile item words the brief badly, for the person who
+//   received it.
 // - A connection they chose and can no longer use (removed from its
 //   audience, disconnected, hidden by an admin) is checked at each run,
 //   not when they chose it: only one they can use now is read.
@@ -45,9 +46,10 @@ import {
 // - Staff or an admin reading someone's brief: it is kept only in that
 //   person's Workspace object, which only their own session reaches.
 // - Size: what is sent is held to the model's window less its answer, as
-//   the gateway's catalog gives them; the listing is paged and stops once
-//   the window is full, and the brief says so for that connection. Nothing
-//   caps what a person may keep.
+//   the gateway's catalog gives them (a small window when it gives none),
+//   counted in UTF-8 bytes, which no script makes more tokens of; the
+//   listing is paged and stops once the window is full, and the brief says
+//   so for that connection. Nothing caps what a person may keep.
 // - Two presses at once, or a run that dies: the claim and its lapse
 //   (workspace.ts, `claimHomeBrief`).
 // - Their erasure while a run is under way: home-rpc.ts checks it after
@@ -83,14 +85,31 @@ const entryOf = (
   { addedAt, opening }: OpenedSource
 ) => ({ item: number, from, at: addedAt.toISOString(), text: opening });
 
-/** How many characters an item takes of what is sent. */
-const entryChars = (from: string, source: OpenedSource): number =>
-  JSON.stringify(entryOf(Number.MAX_SAFE_INTEGER, from, source)).length + 1;
+/**
+ * `value` as JSON that can't close the tags around it: `<` and `>` as
+ * JSON's own escapes, which read the same once parsed, so no item's text
+ * holds a `</data>`.
+ */
+const fencedJson = (value: unknown): string =>
+  JSON.stringify(value).replaceAll("<", "\\u003c").replaceAll(">", "\\u003e");
+
+const utf8 = new TextEncoder();
+
+/**
+ * How much of a request `text` can take, in tokens at most: its UTF-8
+ * bytes, as no tokenizer makes more tokens of a text than it has bytes,
+ * whatever its script.
+ */
+const tokensAtMost = (text: string): number => utf8.encode(text).length;
+
+/** How much of what is sent an item takes (`tokensAtMost`). */
+const entrySize = (from: string, source: OpenedSource): number =>
+  tokensAtMost(fencedJson(entryOf(Number.MAX_SAFE_INTEGER, from, source))) + 1;
 
 /**
  * What a brief is made of: for each connection of `chosen`, the items its
  * syncs kept since `since` that `personId` may read, newest first, held to
- * `room` characters shared between them. The one place a brief reads: a
+ * `room` tokens shared between them (`tokensAtMost`). The one place a brief reads: a
  * brief that reads the systems live changes only this.
  */
 export const readForBrief = async (
@@ -120,7 +139,7 @@ export const readForBrief = async (
           if (source.addedAt < since) {
             return { connection, items, synced, more: false };
           }
-          const size = entryChars(connection.name, source);
+          const size = entrySize(connection.name, source);
           if (used + size > share) {
             return { connection, items, synced, more: true };
           }
@@ -157,22 +176,57 @@ const answerSchema = z.strictObject({
 const plainLine = (text: string, most: number): string =>
   text.replaceAll(/\s+/gu, " ").trim().slice(0, most).trim();
 
+/** Punctuation around a word in a sentence, not part of an address. */
+const aroundWord = /^[\p{Ps}\p{Pi}"'<]+|[\p{Pe}\p{Pf}"'>.,;:!?]+$/gu;
+
+/** A host name: labels and dots, ending in a name of letters. */
+const hostName = /^(?:[\p{L}\p{N}-]+\.)+\p{L}{2,}(?:[/:?#]\S*)?$/u;
+
+/** An email address: something, `@`, a host name. */
+const emailAddress = /^[^\s@]+@(?:[\p{L}\p{N}-]+\.)+\p{L}{2,}$/u;
+
+/** A scheme that opens something by itself, with no `//`. */
+const bareScheme = /^(?:mailto|tel|sms|data|javascript):/iu;
+
 /**
- * How many characters of items one request of `model` takes: its window
- * less its answer and the instructions, as the gateway's catalog gives
- * them. No window known: no bound here, and the gateway refuses a request
- * too large for it.
+ * Whether `text` names an address: a link (any scheme, or a host name on
+ * its own) or an email address. A brief never carries one, as an item
+ * that wants the person to go somewhere would put it there.
+ */
+const namesAddress = (text: string): boolean =>
+  text.split(/\s+/u).some((raw) => {
+    const word = raw.replaceAll(aroundWord, "");
+    return (
+      word.includes("://") ||
+      bareScheme.test(word) ||
+      emailAddress.test(word) ||
+      hostName.test(word)
+    );
+  });
+
+/**
+ * The window taken for a model the gateway's catalog gives none for, and
+ * the answer kept free in it: small enough for any model a client could
+ * name.
+ */
+const unknownWindow = { tokens: 32_000, answer: 4096 };
+
+/**
+ * How much of items one request of `model` takes (`tokensAtMost`): its
+ * window less its answer and the instructions, as the gateway's catalog
+ * gives them, or `unknownWindow`'s.
  */
 const roomOf = (model: string, topics: unknown): number => {
-  const window = parseModelRef(model)?.catalog.contextWindow ?? 0;
+  const window = parseModelRef(model)?.catalog.contextWindow;
   const answer = usableAnswerTokens(model);
-  if (window <= 0 || answer === undefined) {
-    return Number.POSITIVE_INFINITY;
-  }
-  const fixed = estimatedTokens(
-    briefSystem.length + JSON.stringify(topics).length + 64
+  const known = window !== undefined && window > 0 && answer !== undefined;
+  const fixed =
+    tokensAtMost(briefSystem) + tokensAtMost(fencedJson(topics)) + 64;
+  return Math.max(
+    0,
+    (known ? window - answer : unknownWindow.tokens - unknownWindow.answer) -
+      fixed
   );
-  return Math.max(0, window - answer - fixed) * 4;
 };
 
 /**
@@ -237,7 +291,7 @@ export const makeHomeBrief = async (
     timeoutMs: briefTimeoutMs,
     provenance: listed.map(keyOf),
     system: briefSystem,
-    input: `<data>\n${JSON.stringify({
+    input: `<data>\n${fencedJson({
       ...topics,
       items: listed.map(({ connection, source }, index) =>
         entryOf(index + 1, connection.name, source)
@@ -245,9 +299,12 @@ export const makeHomeBrief = async (
     })}\n</data>`,
     schema: answerSchema,
   });
+  const summary = plainLine(output.summary, homeBriefLimits.maxSummaryLength);
   return {
     ...brief,
-    summary: plainLine(output.summary, homeBriefLimits.maxSummaryLength),
+    // A summary or point that names an address goes: the brief never
+    // carries one (`namesAddress`).
+    summary: namesAddress(summary) ? "" : summary,
     points: output.points
       .map(({ text, items }) => ({
         text: plainLine(text, homeBriefLimits.maxPointLength),
@@ -261,7 +318,7 @@ export const makeHomeBrief = async (
           })
           .slice(0, homeBriefLimits.maxCitations),
       }))
-      .filter(({ text }) => text.length > 0)
+      .filter(({ text }) => text.length > 0 && !namesAddress(text))
       .slice(0, homeBriefLimits.maxPoints),
   };
 };

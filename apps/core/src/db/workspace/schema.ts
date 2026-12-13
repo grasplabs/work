@@ -270,12 +270,18 @@ export const homeBriefs = sqliteTable(
     claimedAt: integer("claimed_at", { mode: "timestamp_ms" }),
     /** JSON: the last brief made (@grasp-os/shared/home-preferences `HomeBrief`). */
     brief: text(),
+    /** The claim of the run that made `brief`. */
+    madeBy: text("made_by"),
   },
   (table) => [
     check("home_briefs_one_row", sql`${table.id} = 1`),
     check(
       "home_briefs_claim",
       sql`(${table.claim} IS NULL) = (${table.claimedAt} IS NULL)`
+    ),
+    check(
+      "home_briefs_made_by",
+      sql`(${table.brief} IS NULL) = (${table.madeBy} IS NULL)`
     ),
   ]
 );
