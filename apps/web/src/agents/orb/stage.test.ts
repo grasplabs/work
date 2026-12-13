@@ -379,8 +379,61 @@ describe("the Orbs' stage", () => {
       bystander: countOf(bystander.canvas),
     }).toStrictEqual({
       watched: [true, true],
-      painted: [1, true],
+      // Each Orb mounted in it drew itself once, as it was mounted.
+      painted: [2, true],
       bystander: 1,
+    });
+  });
+
+  it("draws an Orb as it is mounted where its box has a size, as its first frame would, and none where it has none", () => {
+    const { canvas: drawn } = canvasOf();
+    const { canvas: unsized } = canvasOf(0);
+    mountIn(drawn);
+    mountIn(unsized);
+    const atMount = {
+      drawn: countOf(drawn),
+      unsized: countOf(unsized),
+      asked: frames.length,
+    };
+    const picture = pictureOf(drawn);
+    inView();
+    untilStill();
+    // The same still drawn by the frame loop alone, in a canvas mounted out of view.
+    const { canvas: later, box } = canvasOf(0);
+    mountIn(later);
+    box.size = 40;
+    inView();
+    untilStill();
+
+    const { canvas: alive } = canvasOf();
+    const live = mountOrb(alive, {
+      colour: "#2F6B4F",
+      framing: "solo",
+      state: "idle",
+      live: true,
+    });
+    if (live !== undefined) {
+      mounted.push(live);
+    }
+    const liveAtMount = countOf(alive);
+    inView();
+    framesFor(3);
+
+    expect({
+      atMount,
+      afterFrames: countOf(drawn),
+      sameAsTheLoops: picture === pictureOf(later),
+      liveAtMount,
+      liveFrames: countOf(alive) - liveAtMount,
+    }).toStrictEqual({
+      // Drawn before any frame, and no frame asked for it.
+      atMount: { drawn: 1, unsized: 0, asked: 0 },
+      // The loop leaves the still it already has.
+      afterFrames: 1,
+      sameAsTheLoops: true,
+      // A live one drawn as it is mounted, then every frame as before.
+      liveAtMount: 1,
+      liveFrames: 3,
     });
   });
 

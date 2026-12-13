@@ -977,6 +977,12 @@ const askedNow = (): string | null | undefined =>
     "[data-slot='questionnaire-item']:not([hidden]) [data-slot='questionnaire-title']"
   )?.textContent;
 
+/** What the whole agent says, when focus is on it. */
+const summaryFocused = (): string | null | undefined =>
+  document.activeElement
+    ?.closest("fieldset[tabindex='-1']")
+    ?.getAttribute("aria-label");
+
 /** Whether focus is in the question Grasp asks now. */
 const focusInQuestion = (): boolean =>
   document.activeElement?.closest(
@@ -1999,6 +2005,115 @@ describe("an agent's page", () => {
     // Whom it is for: the company's people, never just the admin.
     expect(answer("Everyone in the company")).toBeInstanceOf(HTMLElement);
     expect(() => answer("Just for me")).toThrow("No answer Just for me");
+    // Nor taken when its words are typed.
+    await sayAnswer("Just for me");
+    expect({ why: askedAgainWhy(), again: askedNow() }).toStrictEqual({
+      why: "Pick one of the answers, please.",
+      again: "Who may ask it?",
+    });
+  });
+
+  it("takes no words of one's own for the colours or when it works, asking again why", async () => {
+    const fake = fakeConnections();
+    await shown(fake, "new");
+    await sayAnswer("Chases unpaid invoices.");
+    await sayAnswer("Claire");
+    await sayAnswer("Turquoise");
+    const colours = { why: askedAgainWhy(), again: askedNow() };
+    await pickRecommended();
+    await pickRecommended();
+    await sayAnswer("Now and then");
+    expect({
+      colours,
+      schedule: { why: askedAgainWhy(), again: askedNow() },
+    }).toStrictEqual({
+      colours: {
+        why: "Pick one of the colours, please.",
+        again: "Which colours should it have?",
+      },
+      schedule: {
+        why: "Pick one of the answers, please.",
+        again: "Should it work on its own?",
+      },
+    });
+  });
+
+  it("puts focus on the whole agent when it is reached, and asks when it works once Just for me becomes everyone", async () => {
+    const fake = fakeConnections();
+    await shown(fake, "new");
+    await makeInChat({
+      name: "Claire",
+      instructions: claireTold,
+      whose: "mine",
+      make: false,
+    });
+    const reached = summaryFocused();
+    await press(button("Change: Who may ask it"));
+    await pickAnswer("Everyone in the company");
+    // Skipped for one just for the person: asked before the whole agent.
+    const asked = askedNow();
+    await pickRecommended();
+    expect({ reached, asked, back: summaryFocused() }).toStrictEqual({
+      reached: "Here is Claire. Make it, or change an answer first.",
+      asked: "Should it work on its own?",
+      back: "Here is Claire. Make it, or change an answer first.",
+    });
+  });
+
+  it("drops a starting point's name and words when its job becomes the person's own, keeping their own words after", async () => {
+    const fake = fakeConnections();
+    const { asked } = fake;
+    await shown(fake, "new");
+    await sayAnswer("Chase unpaid invoices");
+    await pickRecommended();
+    await pickRecommended();
+    await pickRecommended();
+    await pickRecommended();
+    await press(button("What the starting point says"));
+    await press(button("Change: What it does"));
+    await sayAnswer("Chases late payments.");
+    // Its name was only a suggestion for the starting point: asked again.
+    const name = askedNow();
+    await sayAnswer("Claire");
+    // The starting point's words went with it: asked again, with none kept.
+    const words = { asked: askedNow(), keep: button("Nothing more") !== null };
+    await sayAnswer(claireTold);
+    await press(button("Change: What it does"));
+    await sayAnswer("Chases unpaid bills.");
+    const kept = summaryFocused();
+    await press(button("Make agent"));
+    expect({ name, words, kept, made: asked.slice(0, 2) }).toStrictEqual({
+      name: "What should we call it?",
+      words: {
+        asked: "Anything it should always know? Say it in your own words.",
+        keep: true,
+      },
+      kept: "Here is Claire. Make it, or change an answer first.",
+      made: [
+        [
+          "make",
+          expect.objectContaining({
+            name: "Claire",
+            job: "Chases unpaid bills.",
+          }),
+        ],
+        ["told", "agent-1", claireTold],
+      ],
+    });
+  });
+
+  it("leaves a starting point's agent with no words of its own when Nothing more is pressed", async () => {
+    const fake = fakeConnections();
+    const { asked } = fake;
+    await shown(fake, "new");
+    await sayAnswer("Chase unpaid invoices");
+    await pickRecommended();
+    await pickRecommended();
+    await pickRecommended();
+    await pickRecommended();
+    await press(button("Nothing more"));
+    await press(button("Make agent"));
+    expect(asked.map(([call]) => call)).not.toContain("told");
   });
 
   it("lets an admin make an agent just for themselves instead of one for the company", async () => {

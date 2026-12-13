@@ -31,7 +31,7 @@ import { colors, font, space } from "@grasp-os/ui/lib/tokens.stylex";
 import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 import { useNavigate } from "@tanstack/react-router";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
 
 import { AskedQuestions } from "../chat/asked-questions.tsx";
@@ -60,7 +60,7 @@ import { saveFirstInstructions } from "./unsaved-instructions.ts";
 // anyone (core's agents.ts). The page is laid out as a chat's own page (chat/chat-page.tsx): at
 // its top-left the new agent itself, its Orb (orb/) listening and its name, "New agent" until it
 // has one, where the Agents page's crumb stood; the Orb arrives there from the New agent card that
-// was pressed (styles.css `agent-new`). Under it Grasp asks, one question at a time, in the chat's
+// was pressed, or from the first-run page's own Orb (styles.css `agent-new`). Under it Grasp asks, one question at a time, in the chat's
 // own way: each question and its choices in the box's place (chat/asked-questions.tsx), the
 // person's answer then standing in the conversation as their message under Grasp's question. What
 // it should do (a starting point or the person's own words), what to call it, its colours, who may
@@ -180,7 +180,47 @@ const styles = stylex.create({
     paddingBlock: space["4"],
   },
   ready: { display: "flex", justifyContent: "flex-end", gap: space["2"] },
+  // A fieldset with none of its own frame.
+  summary: {
+    display: "grid",
+    gap: space["3"],
+    minWidth: 0,
+    margin: 0,
+    padding: 0,
+    borderWidth: 0,
+  },
 });
+
+/** Whether `typed` says the same as `other`, whatever its case. */
+const says = (typed: string, other: string) =>
+  typed.localeCompare(other, undefined, { sensitivity: "base" }) === 0;
+
+/**
+ * What stands answered once `of` is answered, `before` becoming `after`: a
+ * name asked again when there is none, or when a changed starting point
+ * changed it or it was only that starting point's suggestion (one of the
+ * person's own never is); the instructions when a changed job changed them.
+ */
+const answeredAfter = (
+  answered: ReadonlySet<Step>,
+  of: Step,
+  before: Draft,
+  after: Draft
+): Set<Step> => {
+  const done = new Set([...answered, of]);
+  const newJob = of === "job";
+  if (
+    after.name === "" ||
+    (newJob && after.name !== before.name) ||
+    (newJob && after.template !== before.template && !after.ownName)
+  ) {
+    done.delete("name");
+  }
+  if (newJob && after.instructions !== before.instructions) {
+    done.delete("instructions");
+  }
+  return done;
+};
 
 /** The starting point whose key is `key`. */
 const templateOf = (key: string | undefined) =>
@@ -335,7 +375,7 @@ export const NewAgent = ({
   const { t, i18n } = useLingui();
   const words = useWording();
   const navigate = useNavigate();
-  const { failure, run } = useCoreAction();
+  const { busy, clear, failure, run } = useCoreAction();
   const jobQuestion = t`What should it do? Pick a starting point or say it in your own words.`;
   const opening: Line = {
     id: 0,
@@ -515,6 +555,8 @@ export const NewAgent = ({
   };
   /** The one press that keeps the instructions as they are: none, a starting point's, or the person's. */
   const keepInstructions = words.answerOf("instructions", draft);
+  /** The one press that leaves it none, beside keeping those it has. */
+  const nothingMore = t`Nothing more`;
 
   /** What `given` makes of the agent at `of`; a reason Grasp says instead when it can't be taken. */
   const take = (given: Given, of: Step): Draft | string => {
@@ -565,13 +607,14 @@ export const NewAgent = ({
           : { ...draft, schedule };
       },
       // Keep pressed (no words), or its words typed: as they are.
-      instructions: () =>
-        typed === "" ||
-        typed.localeCompare(keepInstructions, undefined, {
-          sensitivity: "base",
-        }) === 0
-          ? draft
-          : { ...draft, instructions: typed, ownInstructions: true },
+      instructions: () => {
+        if (typed === "" || says(typed, keepInstructions)) {
+          return draft;
+        }
+        return says(typed, nothingMore)
+          ? { ...draft, instructions: "", ownInstructions: false }
+          : { ...draft, instructions: typed, ownInstructions: true };
+      },
     };
     return byStep[of]();
   };
@@ -621,13 +664,7 @@ export const NewAgent = ({
       return true;
     }
     setRefusal(undefined);
-    const done = new Set([...answered, now]);
-    if (next.name === "" || (now === "job" && next.name !== draft.name)) {
-      done.delete("name");
-    }
-    if (now === "job" && next.instructions !== draft.instructions) {
-      done.delete("instructions");
-    }
+    const done = answeredAfter(answered, now, draft, next);
     setDraft(next);
     setAnswered(done);
     // On to the next question not answered yet, or the whole agent.
@@ -701,19 +738,25 @@ export const NewAgent = ({
     });
   };
 
+  // Reaching the whole agent, focus goes to it from the question that held
+  // it: it is said, and the next Tab is on its first Change.
+  const summaryPlace = useRef<HTMLFieldSetElement>(null);
+  useEffect(() => {
+    if (now === "ready") {
+      summaryPlace.current?.focus();
+    }
+  }, [now]);
+
   const named = answered.has("name") && draft.name !== "";
   const { name } = draft;
   const summary = askedFor(draft);
+  const here = t`Here is ${name}. Make it, or change an answer first.`;
   const shown: Line[] =
     now === "ready"
       ? [
           ...lines,
-          {
-            // Its own key: the lines a Change adds come after it.
-            id: -1,
-            from: "grasp",
-            text: t`Here is ${name}. Make it, or change an answer first.`,
-          },
+          // Its own key: the lines a Change adds come after it.
+          { id: -1, from: "grasp", text: here },
         ]
       : lines;
   return (
@@ -738,7 +781,12 @@ export const NewAgent = ({
       </div>
       <div {...stylex.props(styles.foot)}>
         {now === "ready" ? (
-          <>
+          <fieldset
+            aria-label={here}
+            ref={summaryPlace}
+            tabIndex={-1}
+            {...stylex.props(styles.summary)}
+          >
             {/* Why it wasn't made, from core, above what to change. */}
             <AgentFailure>{failure}</AgentFailure>
             <ItemGroup separated aria-label={t`The new agent`}>
@@ -755,7 +803,10 @@ export const NewAgent = ({
                     <ItemActions>
                       <Button
                         aria-label={t`Change: ${question}`}
+                        // Not while it is being made from the answers as they are.
+                        disabled={busy}
                         onClick={() => {
+                          clear();
                           setRound(round + 1);
                           setRefusal(undefined);
                           setNow(each);
@@ -779,7 +830,7 @@ export const NewAgent = ({
                 {t`Make agent`}
               </Button>
             </div>
-          </>
+          </fieldset>
         ) : (
           <AskedQuestions
             asked={chatAskedOf(questionOf(now), `${now}-${round}`)}
@@ -796,6 +847,17 @@ export const NewAgent = ({
             {now === "instructions" ? (
               <Button onClick={() => answer("", [])} size="sm" variant="ghost">
                 {keepInstructions}
+              </Button>
+            ) : null}
+            {now === "instructions" && draft.instructions !== "" ? (
+              <Button
+                onClick={() =>
+                  answer(nothingMore, [{ picked: [], own: nothingMore }])
+                }
+                size="sm"
+                variant="ghost"
+              >
+                {nothingMore}
               </Button>
             ) : null}
           </AskedQuestions>

@@ -101,8 +101,12 @@ const gpuNow = () => {
   return gpu ?? undefined;
 };
 
-/** Sizes an Orb's canvas to its box, as the kit's `size()` does, in its framing. */
-const measure = (each: Instance) => {
+/**
+ * Sizes an Orb's canvas to its box, as the kit's `size()` does, in its
+ * framing; whether its picture changes with it (a canvas sized again is
+ * blank).
+ */
+const measure = (each: Instance): boolean => {
   const { canvas, framing } = each;
   const width = canvas.clientWidth || 1;
   const height = canvas.clientHeight || 1;
@@ -118,18 +122,27 @@ const measure = (each: Instance) => {
   );
   const w = Math.max(1, Math.round(width * dpr));
   const h = Math.max(1, Math.round(height * dpr));
-  if (canvas.width !== w || canvas.height !== h) {
+  const sized = canvas.width !== w || canvas.height !== h;
+  if (sized) {
     canvas.width = w;
     canvas.height = h;
   }
-  each.w = w;
-  each.h = h;
-  each.scale = radius * dpr;
-  each.x = width * 0.5 * dpr;
   // The kit sets the Orb a little under its frame's middle, its shadow under it.
   const middle =
     framing === "room" ? height * 0.5 + 0.1346 * radius : height * 0.51;
-  each.y = middle * dpr;
+  const placed = {
+    scale: radius * dpr,
+    x: width * 0.5 * dpr,
+    y: middle * dpr,
+  };
+  const moved =
+    placed.scale !== each.scale || placed.x !== each.x || placed.y !== each.y;
+  each.w = w;
+  each.h = h;
+  each.scale = placed.scale;
+  each.x = placed.x;
+  each.y = placed.y;
+  return sized || moved;
 };
 
 const paint = (each: Instance, dt: number, calm: boolean) => {
@@ -323,8 +336,8 @@ const watch = (): Held => {
   const size = new ResizeObserver((entries) => {
     for (const entry of entries) {
       const each = byCanvas.get(entry.target);
-      if (each !== undefined) {
-        measure(each);
+      // Its first answer, as it is watched, is the size it was drawn at.
+      if (each !== undefined && measure(each)) {
         each.dirty = true;
       }
     }
@@ -375,7 +388,9 @@ const release = () => {
 
 /**
  * Puts an Orb on the stage in `canvas`, in `colour` (`#RRGGBB`), still,
- * already in `state`; none where the canvas has no 2D context.
+ * already in `state` (alive from the start with `live`), and draws it there
+ * at once where the canvas has a size; none where the canvas has no 2D
+ * context.
  */
 export const mountOrb = (
   canvas: HTMLCanvasElement,
@@ -383,7 +398,14 @@ export const mountOrb = (
     colour,
     framing,
     state,
-  }: { colour: string; framing: OrbFraming; state: OrbState }
+    live = false,
+  }: {
+    colour: string;
+    framing: OrbFraming;
+    state: OrbState;
+    /** Alive from the start: its frames run as soon as it is in view. */
+    live?: boolean;
+  }
 ): OrbHandle | undefined => {
   const ctx = canvas.getContext("2d");
   if (
@@ -400,7 +422,7 @@ export const mountOrb = (
     motion: orbMotion(answer),
     pigment: rgbOf(colour),
     framing,
-    live: false,
+    live,
     settling: 0,
     visible: false,
     dirty: true,
@@ -421,6 +443,19 @@ export const mountOrb = (
   instances.add(each);
   byCanvas.set(canvas, each);
   measure(each);
+  // Drawn at once where it already has a size, so a page taken as it is
+  // drawn (a view transition's capture) has it before the frame loop's
+  // first frame: a still as the loop would paint it, which the loop then
+  // leaves; a live one in its pose now, with no time passed, so its frames
+  // after it are those it would have had.
+  if (canvas.clientWidth > 0 && canvas.clientHeight > 0) {
+    if (live) {
+      paint(each, 0, calmNow);
+    } else {
+      paint(each, 0.016, true);
+      each.dirty = false;
+    }
+  }
   view.observe(canvas);
   size.observe(canvas);
   /** Whether it is still on the stage: once stopped, its handle does nothing. */
