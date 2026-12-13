@@ -788,32 +788,30 @@ const OpportunityPanel = ({
 
         {opportunity.hoursPerWeek !== null ||
         opportunity.casesPerWeek !== null ? (
-          <SidePanelSection title={t`What it takes now`}>
-            <div {...stylex.props(styles.panelBody)}>
-              <StatGroup
-                aria-label={t`What it takes now`}
-                columns={2}
-                items={[
-                  {
-                    label: t`Hours a week`,
-                    value: figure(opportunity.hoursPerWeek),
-                  },
-                  {
-                    label: t`Cases a week`,
-                    value: figure(opportunity.casesPerWeek),
-                    ...(opportunity.casesRange === null ||
-                    opportunity.casesRange === undefined
-                      ? {}
-                      : {
-                          change:
-                            opportunity.casesRange.between === "people"
-                              ? t`${figure(opportunity.casesRange.low)}–${figure(opportunity.casesRange.high)}, going by the quietest to the busiest person`
-                              : t`${figure(opportunity.casesRange.low)}–${figure(opportunity.casesRange.high)}, quiet to busy week`,
-                        }),
-                  },
-                ]}
-              />
-            </div>
+          <SidePanelSection card={false} title={t`What it takes now`}>
+            <StatGroup
+              aria-label={t`What it takes now`}
+              columns={2}
+              items={[
+                {
+                  label: t`Hours a week`,
+                  value: figure(opportunity.hoursPerWeek),
+                },
+                {
+                  label: t`Cases a week`,
+                  value: figure(opportunity.casesPerWeek),
+                  ...(opportunity.casesRange === null ||
+                  opportunity.casesRange === undefined
+                    ? {}
+                    : {
+                        change:
+                          opportunity.casesRange.between === "people"
+                            ? t`${figure(opportunity.casesRange.low)}–${figure(opportunity.casesRange.high)}, going by the quietest to the busiest person`
+                            : t`${figure(opportunity.casesRange.low)}–${figure(opportunity.casesRange.high)}, quiet to busy week`,
+                      }),
+                },
+              ]}
+            />
           </SidePanelSection>
         ) : null}
 
@@ -839,7 +837,7 @@ const OpportunityPanel = ({
           <SidePanelSection title={t`Connect first`}>
             <div {...stylex.props(styles.panelBody)}>
               <Text size="sm">
-                <Trans>Connect first: {systems}.</Trans>
+                <Trans>This needs {systems}.</Trans>
               </Text>
               <Button asChild size="xs" style={styles.start} variant="outline">
                 <Link to="/connectors">

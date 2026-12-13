@@ -5974,8 +5974,8 @@ msgid "Connect {signIn} again"
 msgstr "{signIn} opnieuw koppelen"
 
 #: src/brain/opportunities-page.tsx
-msgid "Connect {systems} first — nothing to build."
-msgstr "Koppel eerst {systems} — er hoeft niets te worden gebouwd."
+msgid "Connect {systems} first."
+msgstr "Koppel eerst {systems}."
 
 #: src/agents/agent-status.tsx
 msgid "Connect a provider"
@@ -6015,7 +6015,6 @@ msgstr "Nog een account koppelen"
 msgid "Connect first"
 msgstr "Eerst koppelen"
 
-#: src/brain/opportunities-page.tsx
 #: src/brain/opportunity-drafts.ts
 msgid "Connect first: {systems}."
 msgstr "Koppel eerst: {systems}."
@@ -10133,6 +10132,10 @@ msgstr "Grasp mailt iedereen een eigen link. Hier staat wat jij nog moet doen."
 #: src/brain/interview-links.tsx
 msgid "Grasp emails their link to this address. Already sent it yourself? Mark it as sent instead."
 msgstr "Grasp mailt de link naar dit adres. Heb je hem al zelf gestuurd? Markeer hem dan als verstuurd."
+
+#: src/brain/opportunities-page.tsx
+msgid "Grasp hasn't proposed how to build this yet."
+msgstr "Grasp heeft nog niet voorgesteld hoe je dit kunt bouwen."
 
 #: src/home/home-brief.tsx
 msgid "Grasp hasn't synced {names} yet."
@@ -15286,10 +15289,6 @@ msgstr "Alleen de laatste vier tekens worden nog getoond."
 msgid "Only me"
 msgstr "Alleen ik"
 
-#: src/brain/opportunities-page.tsx
-msgid "Only needs a connection — nothing to build."
-msgstr "Alleen een koppeling nodig — er hoeft niets te worden gebouwd."
-
 #: src/workflows/step-inspector.tsx
 msgid "Only run when…"
 msgstr "Alleen draaien als…"
@@ -18818,10 +18817,6 @@ msgstr "Gezien"
 #: src/brain/opportunities-page.tsx
 msgid "Seen in activity"
 msgstr "Gezien in activiteit"
-
-#: src/brain/opportunities-page.tsx
-msgid "Seen in activity only — nothing proposed yet."
-msgstr "Alleen gezien in activiteit — nog niets voorgesteld."
 
 #: src/brain/opportunities-page.tsx
 msgid "Seen in the team's activity."
@@ -23119,6 +23114,10 @@ msgstr "De limiet van {limit} voor deze maand is bereikt: AI is gestopt tot volg
 msgid "This name is still used by another workflow, a trigger, an App or a run that hasn't ended. You can free it up once nothing uses it."
 msgstr "Deze naam wordt nog gebruikt door een andere workflow, een trigger, een app of een run die nog niet is afgelopen. Je kunt hem vrijgeven zodra niets hem meer gebruikt."
 
+#: src/brain/opportunities-page.tsx
+msgid "This needs {systems}."
+msgstr "Dit heeft {systems} nodig."
+
 #: src/error-words.ts
 msgid "This no longer needs an answer: someone answered it, it expired, or the run ended."
 msgstr "Dit heeft geen antwoord meer nodig: iemand heeft het beantwoord, het is verlopen, of de run is afgelopen."
@@ -23130,6 +23129,10 @@ msgstr "Dit heeft je antwoord niet meer nodig: het is al opgelost."
 #: src/apps/resource-bindings.tsx
 msgid "This no longer works: its access was withdrawn, or the AI model is no longer allowed."
 msgstr "Dit werkt niet meer: de toegang is ingetrokken, of het AI-model is niet meer toegestaan."
+
+#: src/brain/opportunities-page.tsx
+msgid "This only needs a connection."
+msgstr "Hier is alleen een koppeling voor nodig."
 
 #: src/sign-in-errors.ts
 msgid "This organization doesn't let Grasp staff sign in right now."
@@ -24902,10 +24905,6 @@ msgstr "Wacht op {label}, dat sinds {since} niet reageert. De run gaat vanzelf v
 msgctxt "status of a workflow run"
 msgid "Waiting for a decision"
 msgstr "Wacht op een beslissing"
-
-#: src/brain/opportunities-page.tsx
-msgid "Waiting for a proposal before starting."
-msgstr "Wacht op een voorstel voordat je kunt starten."
 
 #: src/apps/app-webhooks.tsx
 #: src/brain/skill-doc-dialog.tsx

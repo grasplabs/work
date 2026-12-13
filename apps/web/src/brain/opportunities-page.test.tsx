@@ -458,7 +458,7 @@ describe("Opportunities", () => {
       hasRange: panelText.includes(
         "140–280, going by the quietest to the busiest person"
       ),
-      hasSetup: panelText.includes("Connect first: Exact Online."),
+      hasSetup: panelText.includes("This needs Exact Online."),
       hasApproval: panelText.includes("A person approves"),
       hasConnectorsLink:
         sidePanel()?.querySelector('a[href="/connectors"]') !== null,

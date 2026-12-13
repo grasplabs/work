@@ -5974,8 +5974,8 @@ msgid "Connect {signIn} again"
 msgstr "Connect {signIn} again"
 
 #: src/brain/opportunities-page.tsx
-msgid "Connect {systems} first — nothing to build."
-msgstr "Connect {systems} first — nothing to build."
+msgid "Connect {systems} first."
+msgstr "Connect {systems} first."
 
 #: src/agents/agent-status.tsx
 msgid "Connect a provider"
@@ -6015,7 +6015,6 @@ msgstr "Connect another account"
 msgid "Connect first"
 msgstr "Connect first"
 
-#: src/brain/opportunities-page.tsx
 #: src/brain/opportunity-drafts.ts
 msgid "Connect first: {systems}."
 msgstr "Connect first: {systems}."
@@ -10133,6 +10132,10 @@ msgstr "Grasp emails everyone their own link. Here is what still needs you."
 #: src/brain/interview-links.tsx
 msgid "Grasp emails their link to this address. Already sent it yourself? Mark it as sent instead."
 msgstr "Grasp emails their link to this address. Already sent it yourself? Mark it as sent instead."
+
+#: src/brain/opportunities-page.tsx
+msgid "Grasp hasn't proposed how to build this yet."
+msgstr "Grasp hasn't proposed how to build this yet."
 
 #: src/home/home-brief.tsx
 msgid "Grasp hasn't synced {names} yet."
@@ -15286,10 +15289,6 @@ msgstr "Only its last four characters are shown again."
 msgid "Only me"
 msgstr "Only me"
 
-#: src/brain/opportunities-page.tsx
-msgid "Only needs a connection — nothing to build."
-msgstr "Only needs a connection — nothing to build."
-
 #: src/workflows/step-inspector.tsx
 msgid "Only run when…"
 msgstr "Only run when…"
@@ -18818,10 +18817,6 @@ msgstr "Seen"
 #: src/brain/opportunities-page.tsx
 msgid "Seen in activity"
 msgstr "Seen in activity"
-
-#: src/brain/opportunities-page.tsx
-msgid "Seen in activity only — nothing proposed yet."
-msgstr "Seen in activity only — nothing proposed yet."
 
 #: src/brain/opportunities-page.tsx
 msgid "Seen in the team's activity."
@@ -23119,6 +23114,10 @@ msgstr "This month’s limit of {limit} is reached: AI is stopped until next mon
 msgid "This name is still used by another workflow, a trigger, an App or a run that hasn't ended. You can free it up once nothing uses it."
 msgstr "This name is still used by another workflow, a trigger, an App or a run that hasn't ended. You can free it up once nothing uses it."
 
+#: src/brain/opportunities-page.tsx
+msgid "This needs {systems}."
+msgstr "This needs {systems}."
+
 #: src/error-words.ts
 msgid "This no longer needs an answer: someone answered it, it expired, or the run ended."
 msgstr "This no longer needs an answer: someone answered it, it expired, or the run ended."
@@ -23130,6 +23129,10 @@ msgstr "This no longer needs your answer: it was already sorted out."
 #: src/apps/resource-bindings.tsx
 msgid "This no longer works: its access was withdrawn, or the AI model is no longer allowed."
 msgstr "This no longer works: its access was withdrawn, or the AI model is no longer allowed."
+
+#: src/brain/opportunities-page.tsx
+msgid "This only needs a connection."
+msgstr "This only needs a connection."
 
 #: src/sign-in-errors.ts
 msgid "This organization doesn't let Grasp staff sign in right now."
@@ -24902,10 +24905,6 @@ msgstr "Waiting for {label}, which hasn't responded since {since}. The run goes 
 msgctxt "status of a workflow run"
 msgid "Waiting for a decision"
 msgstr "Waiting for a decision"
-
-#: src/brain/opportunities-page.tsx
-msgid "Waiting for a proposal before starting."
-msgstr "Waiting for a proposal before starting."
 
 #: src/apps/app-webhooks.tsx
 #: src/brain/skill-doc-dialog.tsx
