@@ -1,39 +1,74 @@
+import { actorOf } from "@grasp-os/shared/audit";
+import { authErrors } from "@grasp-os/shared/errors";
 import {
   homePreferencesErrors,
   homePreferencesSchema,
+  homePreferencesVersionSchema,
 } from "@grasp-os/shared/home-preferences";
 import type {
   HomeApi,
   HomePreferencesView,
 } from "@grasp-os/shared/home-preferences";
 import type { Identity } from "@grasp-os/shared/rpc";
+import { sql } from "drizzle-orm";
+import type { SQL } from "drizzle-orm";
 import type { z } from "zod";
 
-import { personOf } from "./connections.ts";
+import { activeMember } from "./auth/membership-sql.ts";
+import { offeredConnections, personOf } from "./connections.ts";
+import { personErasures } from "./db/core/schema.ts";
+import { holds } from "./db/d1.ts";
 import { workspace } from "./durable-objects.ts";
 import { personalWorkspaceId } from "./personal-workspace.ts";
 import { CoreRpcTarget } from "./rpc-target.ts";
 import { withPerson } from "./session-check.ts";
 import type { SessionCheck } from "./session-check.ts";
+import { readsWithoutGrant, sharedFor } from "./ungranted-reads.ts";
 
 // A person's own Home (@grasp-os/shared/home-preferences): what they chose
 // it shows and reads, kept in their own Workspace object, never in core's
 // database, as nothing of it is read across people. Always the session's
 // person's, by the user ID their session check returned: no call names
-// whose. Each connection they chose is checked against connect's list of
-// what they can use now, when they save and again whenever the choices
-// are read, so one they lost since is left out; if that list can't be
-// read, neither are the choices.
+// whose.
+//
+// Which connections they may choose is the rule the chat's agent reads by
+// with no grant (ungranted-reads.ts), not one of Home's own: an active
+// connection of an entry no admin hid (`offeredConnections`) that is
+// their own, or shared with an audience that holds them (`sharedFor`,
+// `readsWithoutGrant`). Checked when they save and again whenever the
+// choices are read; if what it reads can't be read, neither are the
+// choices.
 
-/** The IDs of the connections `person` can use now, as connect lists them. */
+/**
+ * The IDs of the connections `person` may have Home read now: the rule
+ * above, as it stands at this call.
+ */
 const usableBy = async (env: Env, person: Identity): Promise<Set<string>> => {
-  const listed = await env.CONNECT.listConnections(await personOf(env, person));
+  const asConnect = await personOf(env, person);
+  const [offered, shared] = await Promise.all([
+    offeredConnections(env, asConnect),
+    sharedFor(env, person.userId),
+  ]);
   return new Set(
-    listed.flatMap(({ id, ownerUserId }) =>
-      ownerUserId === null || ownerUserId === person.userId ? [id] : []
+    offered.flatMap((connection) =>
+      readsWithoutGrant(connection, person.userId, shared)
+        ? [connection.id]
+        : []
     )
   );
 };
+
+/** That an erasure of `userId` is recorded, as SQL. */
+const erasedSql = (userId: string): SQL =>
+  sql`EXISTS (SELECT 1 FROM ${personErasures}
+    WHERE ${personErasures.userId} = ${userId})`;
+
+/** Whether `userId` may act now, and no erasure of theirs is recorded. */
+const standing = async (env: Env, userId: string): Promise<boolean> =>
+  await holds(
+    env,
+    sql`(${activeMember(env, userId)} AND NOT ${erasedSql(userId)})`
+  );
 
 export class HomeRpc extends CoreRpcTarget implements HomeApi {
   readonly #env: Env;
@@ -60,6 +95,11 @@ export class HomeRpc extends CoreRpcTarget implements HomeApi {
         version: kept.version,
         preferences: {
           ...kept.preferences,
+          // A connection they may no longer read is left out here, never
+          // deleted from what they chose: should they be let use it again
+          // (an audience widened again, a connection signed in to again),
+          // it is theirs to read once more, as the Brain keeps a shared
+          // connection's reads through a narrowed audience.
           enabledConnectionIds: kept.preferences.enabledConnectionIds.filter(
             (id) => usable.has(id)
           ),
@@ -74,21 +114,43 @@ export class HomeRpc extends CoreRpcTarget implements HomeApi {
   ): Promise<HomePreferencesView> {
     return await withPerson(this.#check, async (person) => {
       const parsed = homePreferencesSchema.safeParse(preferences);
-      if (!parsed.success) {
+      const replaces = homePreferencesVersionSchema.safeParse(version);
+      if (!parsed.success || !replaces.success) {
         throw homePreferencesErrors.create("home.invalid_preferences");
       }
       const chosen = parsed.data.enabledConnectionIds;
-      if (chosen.length > 0) {
-        const usable = await usableBy(this.#env, person);
-        if (!chosen.every((id) => usable.has(id))) {
-          throw homePreferencesErrors.create("home.connection_not_accessible");
-        }
+      const [usable, stands] = await Promise.all([
+        chosen.length > 0 ? usableBy(this.#env, person) : new Set<string>(),
+        standing(this.#env, person.userId),
+      ]);
+      // Read again here, beside the write, not only as the session was
+      // read: someone removed or erased since writes nothing.
+      if (!stands) {
+        throw authErrors.create("auth.unauthenticated");
       }
-      return await this.#own(person).saveHomePreferences(
+      if (!chosen.every((id) => usable.has(id))) {
+        throw homePreferencesErrors.create("home.connection_not_accessible");
+      }
+      const own = this.#own(person);
+      const saved = await own.saveHomePreferences(
         person.userId,
         parsed.data,
-        version
+        replaces.data,
+        actorOf(person)
       );
+      // The object can't read D1, so what is left between the read above
+      // and its write is closed here. Someone removed meanwhile keeps a
+      // row nobody reads, as they can't sign in, which their erasure
+      // wipes with their object. An erasure is recorded before it empties
+      // their object (person-erasure.ts): a save that landed before that
+      // goes with the wipe, one that landed during it was refused
+      // (`#erasing`), and one that landed after is deleted here, as the
+      // record is there by then.
+      if (await holds(this.#env, erasedSql(person.userId))) {
+        await own.forgetHomePreferences(person.userId);
+        throw authErrors.create("auth.unauthenticated");
+      }
+      return saved;
     });
   }
 }

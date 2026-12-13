@@ -245,5 +245,8 @@ export const homePreferences = sqliteTable(
     version: integer().notNull(),
     updatedAt: integer("updated_at", { mode: "timestamp_ms" }).notNull(),
   },
-  (table) => [check("home_preferences_one_row", sql`${table.id} = 1`)]
+  (table) => [
+    check("home_preferences_one_row", sql`${table.id} = 1`),
+    check("home_preferences_version", sql`${table.version} >= 1`),
+  ]
 );

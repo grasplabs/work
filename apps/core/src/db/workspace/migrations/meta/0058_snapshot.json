@@ -1,7 +1,7 @@
 {
   "version": "6",
   "dialect": "sqlite",
-  "id": "de11b8e7-2f4d-4a54-9cd9-c1aae6b0ef8a",
+  "id": "cca55f83-6c98-46dc-b2a1-0640c8a2ec14",
   "prevId": "86b88754-b16b-487e-a967-06506c4401b4",
   "tables": {
     "audit_outbox": {
@@ -384,6 +384,10 @@
         "home_preferences_one_row": {
           "name": "home_preferences_one_row",
           "value": "\"home_preferences\".\"id\" = 1"
+        },
+        "home_preferences_version": {
+          "name": "home_preferences_version",
+          "value": "\"home_preferences\".\"version\" >= 1"
         }
       }
     },

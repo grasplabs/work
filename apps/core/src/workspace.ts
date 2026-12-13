@@ -22,6 +22,7 @@ import {
   homePreferencesErrors,
   homePreferencesSchema,
   homePreferencesVersionSchema,
+  keptHomePreferencesVersionSchema,
   noHomePreferences,
 } from "@grasp-os/shared/home-preferences";
 import type {
@@ -96,6 +97,7 @@ import {
 } from "./person-connections.ts";
 import {
   personalWorkspaceId,
+  personalWorkspacePrefix,
   personOfWorkspace,
 } from "./personal-workspace.ts";
 import { watcherHandlers } from "./socket-watchers.ts";
@@ -2146,23 +2148,25 @@ export class Workspace extends CoreObject {
   /**
    * Refuses unless this is `personId`'s own personal workspace, and their
    * erasure hasn't begun: what is kept here of them is read and written
-   * for them alone, never in a team's workspace or another person's.
+   * for them alone, never in a team's workspace or another person's. Any
+   * other name, an ill-formed one too, is refused the same way.
    */
   #ownPersonal(personId: string): void {
-    if (this.ctx.id.name !== personalWorkspaceId(personId) || this.#erasing) {
+    if (
+      this.ctx.id.name !== `${personalWorkspacePrefix}${personId}` ||
+      this.#erasing
+    ) {
       throw authErrors.create("auth.unauthenticated");
     }
   }
 
   /**
-   * What `personId` chose for their Home, as kept (`home_preferences`),
-   * and its version; none chosen, version 0, before their first save.
-   * Unreadable choices are refused (`home.invalid_preferences`), never
-   * read as more than was chosen. Which connections of these they can
-   * still use is the caller's to check (home-rpc.ts).
+   * The Home choices kept here and their version, none chosen (version 0)
+   * before the first save. Kept choices that can't be read are refused
+   * (`home.preferences_unreadable`, with the version kept, which a save
+   * then replaces), never read as more than was chosen.
    */
-  homePreferences(personId: string): HomePreferencesView {
-    this.#ownPersonal(personId);
+  #keptHomePreferences(): HomePreferencesView {
     const row = this.#db
       .select()
       .from(homePreferences)
@@ -2171,6 +2175,7 @@ export class Workspace extends CoreObject {
     if (row === undefined) {
       return { preferences: noHomePreferences, version: 0 };
     }
+    const version = keptHomePreferencesVersionSchema.safeParse(row.version);
     try {
       const stored: Record<keyof HomePreferences, unknown> = {
         enabledConnectionIds: JSON.parse(row.enabledConnectionIds),
@@ -2178,14 +2183,26 @@ export class Workspace extends CoreObject {
         muteRules: JSON.parse(row.muteRules),
       };
       const parsed = homePreferencesSchema.safeParse(stored);
-      if (parsed.success) {
-        return { preferences: parsed.data, version: row.version };
+      if (parsed.success && version.success) {
+        return { preferences: parsed.data, version: version.data };
       }
     } catch {
       // Refused below.
     }
-    log.warn("home.preferences_unread", { personId });
-    throw homePreferencesErrors.create("home.invalid_preferences");
+    log.warn("home.preferences_unread", { workspace: this.ctx.id.name });
+    throw homePreferencesErrors.create("home.preferences_unreadable", {
+      version: row.version,
+    });
+  }
+
+  /**
+   * What `personId` chose for their Home, as kept (`home_preferences`),
+   * and its version (`#keptHomePreferences`). Which connections of these
+   * they can still use is the caller's to check (home-rpc.ts).
+   */
+  homePreferences(personId: string): HomePreferencesView {
+    this.#ownPersonal(personId);
+    return this.#keptHomePreferences();
   }
 
   /**
@@ -2193,14 +2210,21 @@ export class Workspace extends CoreObject {
    * the version kept: compared in the write itself, the insert of the
    * first save or the update of a later one, so a window that read them
    * before another saved changes nothing (`home.preferences_changed`).
-   * That each connection is one they can use is the caller's to check
-   * (home-rpc.ts). Not audited: how their own Home looks, which nobody
-   * else reads.
+   * Choices kept that can't be read are replaced by a save that names
+   * their version. That each connection is one they can use, and that
+   * they are still a member, is the caller's to check (home-rpc.ts).
+   *
+   * A save that changes which connections Home may read is audited as
+   * `by`'s (`home.connections.changed`), in the write's transaction, with
+   * how many were added and removed, never the topics, which are the
+   * person's own words. One that changes only topics is not: how their
+   * own Home looks, which nobody else reads.
    */
   saveHomePreferences(
     personId: string,
     preferences: unknown,
-    version: unknown
+    version: unknown,
+    by: AuditActor
   ): HomePreferencesView {
     this.#ownPersonal(personId);
     const chosen = homePreferencesSchema.safeParse(preferences);
@@ -2215,30 +2239,71 @@ export class Workspace extends CoreObject {
       version: replaces.data + 1,
       updatedAt: new Date(),
     };
-    const kept =
-      replaces.data === 0
-        ? this.#db
-            .insert(homePreferences)
-            .values({ id: 1, ...values })
-            .onConflictDoNothing()
-            .returning({ version: homePreferences.version })
-            .all()
-        : this.#db
-            .update(homePreferences)
-            .set(values)
-            .where(
-              and(
-                eq(homePreferences.id, 1),
-                eq(homePreferences.version, replaces.data)
+    const saved = this.ctx.storage.transactionSync(() => {
+      // What Home could read before, for the audit: none when what was
+      // kept can't be read, as none of it was read then.
+      let before: readonly string[] = [];
+      try {
+        before = this.#keptHomePreferences().preferences.enabledConnectionIds;
+      } catch {
+        // Unreadable: replaced below, if `version` names it.
+      }
+      const [kept] =
+        replaces.data === 0
+          ? this.#db
+              .insert(homePreferences)
+              .values({ id: 1, ...values })
+              .onConflictDoNothing()
+              .returning({ version: homePreferences.version })
+              .all()
+          : this.#db
+              .update(homePreferences)
+              .set(values)
+              .where(
+                and(
+                  eq(homePreferences.id, 1),
+                  eq(homePreferences.version, replaces.data)
+                )
               )
-            )
-            .returning({ version: homePreferences.version })
-            .all();
-    const [saved] = kept;
-    if (saved === undefined) {
+              .returning({ version: homePreferences.version })
+              .all();
+      if (kept === undefined) {
+        return null;
+      }
+      const now = new Set<string>(chosen.data.enabledConnectionIds);
+      const was = new Set<string>(before);
+      const added = [...now].filter((id) => !was.has(id)).length;
+      const removed = [...was].filter((id) => !now.has(id)).length;
+      if (added + removed > 0) {
+        this.#outboxEntry({
+          actor: by,
+          action: "home.connections.changed",
+          target: { type: "workspace", id: this.ctx.id.name ?? personId },
+          detail: { added, removed, enabled: now.size },
+        });
+      }
+      return { audited: added + removed > 0, version: kept.version };
+    });
+    if (saved === null) {
       throw homePreferencesErrors.create("home.preferences_changed");
     }
+    if (saved.audited) {
+      this.#deliverAudit();
+    }
     return { preferences: chosen.data, version: saved.version };
+  }
+
+  /**
+   * Deletes `personId`'s Home choices: once core finds their erasure was
+   * recorded as it saved them (home-rpc.ts), so a save that landed after
+   * this object was emptied leaves nothing of them. Only in their own
+   * object; refused nowhere else, even while it is being erased.
+   */
+  forgetHomePreferences(personId: string): void {
+    if (this.ctx.id.name !== `${personalWorkspacePrefix}${personId}`) {
+      throw authErrors.create("auth.unauthenticated");
+    }
+    this.#db.delete(homePreferences).run();
   }
 
   /**

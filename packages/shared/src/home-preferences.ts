@@ -2,6 +2,7 @@ import { z } from "zod";
 
 import { defineErrorFamily } from "./errors.ts";
 import { connectionIdSchema } from "./ids.ts";
+import { oneLineText } from "./members.ts";
 
 // What a person chose for their Home: the topics to show them and to leave
 // out, and the connections Home may read for them. Their own, kept only in
@@ -28,14 +29,24 @@ export const homePreferencesErrors = defineErrorFamily({
     "One of those apps isn't one you can use anymore. Turn it off and save again.",
   "home.preferences_changed":
     "Your Home choices changed in another window. Open them again to see what was saved.",
+  // Kept choices that can't be read: never read as more than was chosen,
+  // and carrying the version kept (`details.version`), so the person's
+  // next save replaces them.
+  "home.preferences_unreadable":
+    "Home couldn't read your saved choices. Choose again and save to replace them.",
 });
 
-/** A topic, in the person's own words. */
+/**
+ * A topic, in the person's own words, on one line (`oneLineText`): what
+ * a briefing will be told, so nothing in it can pass for a line of its
+ * own or turn the text around it.
+ */
 const ruleSchema = z
   .string()
   .trim()
   .min(1)
-  .max(homePreferencesLimits.maxRuleLength);
+  .max(homePreferencesLimits.maxRuleLength)
+  .regex(oneLineText);
 
 /** A list of topics, each once (whatever its case). */
 const rulesSchema = z
@@ -76,6 +87,9 @@ export const noHomePreferences: HomePreferences = {
 /** A version of a person's choices: 0 before their first save. */
 export const homePreferencesVersionSchema = z.int().min(0);
 
+/** A version kept with saved choices: the first save is 1. */
+export const keptHomePreferencesVersionSchema = z.int().min(1);
+
 /** A person's choices as core keeps them, and which save they are. */
 export interface HomePreferencesView {
   preferences: HomePreferences;
@@ -87,8 +101,8 @@ export interface HomePreferencesView {
 export interface HomeApi {
   /**
    * Their choices, without a connection they can no longer use. Refused
-   * (`home.invalid_preferences`) when they can't be read: never read as
-   * more than was chosen.
+   * (`home.preferences_unreadable`, with the version kept) when they can't
+   * be read: never read as more than was chosen.
    */
   preferences: () => Promise<HomePreferencesView>;
   /**

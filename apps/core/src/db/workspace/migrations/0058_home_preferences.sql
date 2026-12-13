@@ -5,5 +5,6 @@ CREATE TABLE `home_preferences` (
 	`mute_rules` text NOT NULL,
 	`version` integer NOT NULL,
 	`updated_at` integer NOT NULL,
-	CONSTRAINT "home_preferences_one_row" CHECK("home_preferences"."id" = 1)
+	CONSTRAINT "home_preferences_one_row" CHECK("home_preferences"."id" = 1),
+	CONSTRAINT "home_preferences_version" CHECK("home_preferences"."version" >= 1)
 );

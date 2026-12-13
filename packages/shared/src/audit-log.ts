@@ -205,6 +205,9 @@ const typeRules: readonly {
   // a shared connection (core's connection-audiences.ts, GRA-1831): the
   // connection and the audience, by IDs alone.
   { action: "brain.connection_audience", type: "config" },
+  // A person changing which of their connections Home may read for them:
+  // how many were added and removed, never which topics they chose.
+  { action: "home.connections.changed", type: "config" },
   // An admin asking to erase what the Brain kept from a shared connection,
   // and that erasure, or a disconnect's, ended (core's shared-reads.ts,
   // GRA-1831): the connection and how many records, by IDs and a count.
