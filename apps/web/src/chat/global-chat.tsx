@@ -45,7 +45,6 @@ import {
   useSubjectChat,
 } from "./chat-subject.ts";
 import { useFollowedChat } from "./chat-watch.ts";
-import { useNoRoomBeside } from "./room-beside.ts";
 import type { SourceName } from "./sources.tsx";
 import { useAsk } from "./use-ask.ts";
 
@@ -222,22 +221,14 @@ const useGlobalChatValue = () => {
   }, [chatId, gone, slot]);
   const layout = useChatLayout();
   const roomBeside = !useMatches(narrowQuery);
-  const noRoomBeside = useNoRoomBeside();
-  // About the page's subject, it stays open (chat-subject.ts), where the
-  // page has it: that page is where its subject is made. On a phone, where
-  // it would cover that page, the page shows first and the chat opens as
-  // anywhere else, when the person asks. Elsewhere, open where it was put,
-  // where this page allows it there; elsewhere it stays open, and shows
-  // again on a page that does.
+  // About the page's subject, it opens and closes as anywhere else: where
+  // the person last left it (chat-layout.ts), docked beside the page.
   const about = subjectOf(slot) !== undefined;
-  // Nor where the page has no room beside it docked (room-beside.ts): it
-  // would lie over the page with no way back to it.
-  const keptOpen = about && !phone && !noRoomBeside;
   // A subject's page has it docked, wherever it was put elsewhere.
   const placement = about
     ? (placementOn(presence, layout.placement) ?? layout.placement)
     : layout.placement;
-  const open = (keptOpen || layout.open) && allows(presence, placement);
+  const open = layout.open && allows(presence, placement);
   const stage = stageOf({
     available,
     open,
@@ -274,8 +265,6 @@ const useGlobalChatValue = () => {
     available,
     /** Whether it is open here: where it was put, if this page allows that. */
     open,
-    /** Whether it stays open here, about the page's subject: no closing it. */
-    keptOpen,
     /** Whether there is room beside the page to dock into: not on a phone. */
     roomBeside,
     /** Where it opens, or is. */
@@ -342,12 +331,11 @@ export const useShownPresence = (): ChatPresence => {
 
 /**
  * Whether the card's own button may open and close the chat here: where
- * the chat is, and doesn't stay open about the page's subject (on a phone
- * it never does); none outside the chat's provider.
+ * the chat is; none outside the chat's provider.
  */
 export const useChatToggles = (): boolean => {
   const chat = use(GlobalChatContext);
-  return chat !== null && chat.available && !chat.keptOpen;
+  return chat !== null && chat.available;
 };
 
 /** Whether anything in `waits` still waits for the person's decision (not already being sent or decided). */
@@ -412,10 +400,10 @@ export const GlobalChatProvider = ({ children }: { children: ReactNode }) => {
       return;
     }
     event.preventDefault();
-    if (!chat.open) {
-      openHere();
-    } else if (!chat.keptOpen) {
+    if (chat.open) {
       closeChat();
+    } else {
+      openHere();
     }
   });
   useEffect(() => {

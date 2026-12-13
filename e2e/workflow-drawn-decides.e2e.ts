@@ -11,6 +11,7 @@ import { approvalDrawn, modelScripts } from "./model-scripts.ts";
 import { peopleIn } from "./people.ts";
 import type { Person } from "./people.ts";
 import { toastSaying } from "./said.ts";
+import { openSideChat } from "./side-chat.ts";
 import { origin } from "./stack.ts";
 
 // An independent workflow, end to end, as its people make and use it: a
@@ -110,7 +111,7 @@ const drawnAndPublished = async (
   const workflow = new URL(page.url()).pathname.split("/").at(-1) ?? "";
 
   // The chat docked beside the canvas draws the approval.
-  const chat = page.getByRole("region", { name: "Chat" });
+  const chat = await openSideChat(page);
   await expect(chat.getByText(approvalDrawn)).toBeVisible(agentTurn);
   const diagram = page.getByRole("region", { name: "Diagram", exact: true });
   await expect(

@@ -53,6 +53,7 @@ import { SettingUp, SettingUpBar } from "../frame/setting-up.tsx";
 import type { Crumb } from "../frame/site-header.tsx";
 import { loadFromCore, notLoaded, nullIfRefused } from "../load-from-core.tsx";
 import type { Loaded } from "../load-from-core.tsx";
+import { useCore } from "../use-core.ts";
 import type { Names } from "../workflows/activity-words.ts";
 import { catalogOf, useStepCatalog } from "../workflows/canvas/step-app.tsx";
 import type { StepCatalog } from "../workflows/canvas/step-app.tsx";
@@ -69,6 +70,7 @@ import type { RunFace } from "../workflows/start-run.tsx";
 import { Traces } from "../workflows/traces.tsx";
 import type { TracesPart } from "../workflows/traces.tsx";
 import { useWorkflowDraft } from "../workflows/use-workflow-draft.ts";
+import type { DraftStore } from "../workflows/use-workflow-editing.ts";
 import { LiveFlow, WorkflowFlow } from "../workflows/workflow-flow.tsx";
 import { WorkflowSettings } from "../workflows/workflow-settings.tsx";
 import { PauseControl, WorkflowStatus } from "../workflows/workflow-status.tsx";
@@ -395,6 +397,7 @@ const BuilderViews = ({
   view,
   draft,
   latest,
+  live,
   trigger,
   run,
   workflow,
@@ -402,11 +405,15 @@ const BuilderViews = ({
   activity,
   names,
   catalog,
+  busy,
+  onTriggers,
 }: {
   view: WorkflowView | undefined;
   draft: Loaded<WorkflowDraft> | undefined;
   /** Its draft as written last, on this page. */
   latest: WorkflowDraft | undefined;
+  /** Its live version drawn, shown while the draft has no drawing. */
+  live: Loaded<WorkflowPublishedDiagram | null> | undefined;
   /** What starts it: its first trigger's kind, null by hand, unset while unread. */
   trigger: TriggerKind | null | undefined;
   /** Run, on the canvas's toolbar, in the face asked for. */
@@ -417,8 +424,24 @@ const BuilderViews = ({
   names: Names;
   /** The catalog, for the app each step acts in. */
   catalog: StepCatalog;
+  /** Grasp's chat is changing the draft: the canvas changes nothing meanwhile. */
+  busy: boolean;
+  /** Opens its triggers, in its settings. */
+  onTriggers: () => void;
 }) => {
   const [part, setPart] = useState<TracesPart>("runs");
+  const core = useCore();
+  // Its builders' own changes on the canvas, saved to its draft.
+  const store: DraftStore = {
+    edit: async (input) =>
+      await core.withSession(
+        async (session) => await session.workflowResources.edit(workflow, input)
+      ),
+    read: async () =>
+      await core.withSession(
+        async (session) => await session.workflowResources.draft(workflow)
+      ),
+  };
   return (
     <>
       {/* Kept while another view shows: its zoom and layout stay. */}
@@ -426,9 +449,14 @@ const BuilderViews = ({
         <div {...stylex.props(view === undefined ? styles.flow : styles.away)}>
           {draft.state === "ready" ? (
             <WorkflowFlow
+              away={view !== undefined}
+              busy={busy}
               catalog={catalog}
               draft={latest ?? draft.data}
+              live={live?.state === "ready" ? live.data : undefined}
+              onTriggers={onTriggers}
               run={run}
+              store={store}
               trigger={trigger}
             />
           ) : (
@@ -668,10 +696,15 @@ const WorkflowResourceView = ({
       {builder ? (
         <BuilderViews
           activity={activity}
+          busy={chat.busy}
           catalog={read.catalog}
           draft={draft}
           latest={latest}
+          live={read.published}
           names={names}
+          onTriggers={() => {
+            open({ view: "settings", section: "triggers" });
+          }}
           run={run}
           runs={going.runs}
           trigger={firstTrigger(read.triggers)}
@@ -909,9 +942,10 @@ export const Route = createFileRoute("/_shell/workflows/$workflow")({
     const triggers: Loaded<WorkflowTrigger[]> | undefined = manages
       ? triggersRead
       : undefined;
-    // Its builders see the draft drawn; anyone else, what runs.
+    // What runs: anyone else sees it drawn; its builders see the draft,
+    // and this while the draft has no drawing.
     const published: Loaded<WorkflowPublishedDiagram | null> | undefined =
-      role !== undefined && role !== "builder" ? publishedRead : undefined;
+      role === undefined ? undefined : publishedRead;
     // Not read is not read yet: the page reads it again as it follows it.
     const shared =
       role === "builder" && sharedRead.state === "ready"

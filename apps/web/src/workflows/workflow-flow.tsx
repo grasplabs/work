@@ -2,12 +2,19 @@ import type {
   DiagramTask,
   WorkflowDiagram,
 } from "@grasp-os/shared/workflow-diagrams";
+import { uncheckedProblemCode } from "@grasp-os/shared/workflow-resources";
 import type {
   WorkflowDraft,
   WorkflowDraftOutdated,
   WorkflowPublishedDiagram,
 } from "@grasp-os/shared/workflow-resources";
 import type { TriggerKind } from "@grasp-os/shared/workflow-triggers";
+import {
+  Alert,
+  AlertAction,
+  AlertDescription,
+  AlertTitle,
+} from "@grasp-os/ui/components/alert";
 import { Badge } from "@grasp-os/ui/components/badge";
 import { Button } from "@grasp-os/ui/components/button";
 import {
@@ -15,61 +22,68 @@ import {
   EmptyContent,
   EmptyDescription,
   EmptyHeader,
-  EmptyTitle,
 } from "@grasp-os/ui/components/empty";
-import { IconTile } from "@grasp-os/ui/components/icon-tile";
-import {
-  Item,
-  ItemContent,
-  ItemDescription,
-  ItemGroup,
-  ItemTitle,
-} from "@grasp-os/ui/components/item";
-import { KeyValueList } from "@grasp-os/ui/components/key-value";
-import type { KeyValueItem } from "@grasp-os/ui/components/key-value";
 import {
   SidePanel,
   SidePanelContent,
 } from "@grasp-os/ui/components/side-panel";
-import {
-  Tabs,
-  TabsContent,
-  TabsList,
-  TabsTrigger,
-} from "@grasp-os/ui/components/tabs";
-import { Text } from "@grasp-os/ui/components/text";
-import {
-  ArrowRightIcon,
-  CircleHelpIcon,
-  ClockIcon,
-  HistoryIcon,
-  Icon,
-  RepeatIcon,
-  SparklesIcon,
-  UsersIcon,
-  XIcon,
-} from "@grasp-os/ui/lib/icons";
-import type { IconData } from "@grasp-os/ui/lib/icons";
+import { Icon, LoaderIcon, RedoIcon, UndoIcon } from "@grasp-os/ui/lib/icons";
 import { colors, size, space } from "@grasp-os/ui/lib/tokens.stylex";
-import type { MessageDescriptor } from "@lingui/core";
-import { msg } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
-import { useState } from "react";
-import type { ReactNode } from "react";
+import { useEffect, useRef, useState } from "react";
+import type { ReactNode, RefObject } from "react";
 
-import { formatList } from "../format.ts";
-import { HeadLogo, stepAppOf } from "./canvas/step-app.tsx";
+import { typedIn } from "./canvas/canvas-behaviour.ts";
+import { stepAppOf } from "./canvas/step-app.tsx";
 import type { StepCatalog } from "./canvas/step-app.tsx";
 import {
+  END_ID,
+  START_ID,
   stepName,
-  useKindWords,
-  useScopeWords,
-  useStepLine,
   WorkflowCanvas,
 } from "./canvas/workflow-canvas.tsx";
 import type { RunFace } from "./start-run.tsx";
-import { stepFieldsAt } from "./step-body.ts";
+import {
+  EndInspector,
+  PanelHead,
+  PanelTitle,
+  StepFacts,
+  StepInspector,
+  TriggerInspector,
+  problemsAt,
+  useEndingWords,
+  useStepKind,
+} from "./step-inspector.tsx";
+import { useWorkflowEditing } from "./use-workflow-editing.ts";
+import type {
+  DraftChange,
+  DraftStore,
+  EditFailure,
+  WorkflowEditing,
+} from "./use-workflow-editing.ts";
+import {
+  anchorOf,
+  callableMembers,
+  expressionParserLoaded,
+  loadExpressionParser,
+  deleteStep,
+  duplicateStep,
+  fieldReaders,
+  insertAtOf,
+  insertStep,
+  lackFor,
+  pointerOf,
+  referencingSteps,
+  requireSameTarget,
+  stepFor,
+  stepIdsWithin,
+  stepRecordAt,
+  updateStep,
+  updateTop,
+  workflowResult,
+} from "./workflow-edit.ts";
+import type { ActionChoice, InsertAt } from "./workflow-edit.ts";
 
 // A workflow's Flow (GRA-1402): its steps drawn on a canvas that pans and
 // zooms (canvas/workflow-canvas.tsx), from what starts it through its
@@ -77,13 +91,16 @@ import { stepFieldsAt } from "./step-body.ts";
 // drew from it, while it has no problems); anyone else it is shared with
 // sees the live version (`LiveFlow`), never the draft. A step pressed
 // opens its panel, docked at the canvas's end edge, as the concept canvas
-// has it, read only: what it is and where it goes, and, for its builders,
-// its own fields as the draft holds them. People don't change it by hand:
-// Grasp's chat beside it does.
+// has it: for anyone else, read only, what it is and where it goes; for
+// its builders, its fields to change (step-inspector.tsx). Its builders
+// change the draft by hand too, beside Grasp's chat: each change saved as
+// the draft's next revision (use-workflow-editing.ts), none while the
+// chat is changing it.
 
 const styles = stylex.create({
   empty: { margin: "auto", maxWidth: size.emptyMeasure },
   caption: {
+    display: "block",
     margin: 0,
     paddingInline: space["4"],
     paddingBlock: space["3"],
@@ -106,280 +123,110 @@ const styles = stylex.create({
     minHeight: "24rem",
     backgroundColor: colors.muted,
   },
-  // A step's head in one row: its mark, its name over one line, its state, and close.
-  head: {
-    display: "flex",
-    alignItems: "center",
-    gap: space["3"],
-    minWidth: 0,
-  },
-  headWords: {
+  // A read-only step's head and title, close together.
+  top: {
     display: "flex",
     flexDirection: "column",
-    flexGrow: 1,
+    gap: space["2"],
     minWidth: 0,
   },
-  // Its name, the panel's heading, set as the words beside it are.
-  name: {
-    display: "flex",
-    margin: 0,
-    minWidth: 0,
-    fontSize: "inherit",
-    fontWeight: "inherit",
-  },
-  // The state keeps its words on one line, however long the name.
-  state: { display: "flex", flexShrink: 0 },
-  view: { display: "contents" },
+  // Why the last change didn't go through, over the canvas.
+  banner: { marginInline: space["4"], marginBlock: space["3"] },
 });
 
-/** A step's mark at the head of its panel, as the concept's panel draws it. */
-const panelMarks: Record<string, IconData> = {
-  generate: SparklesIcon,
-  decide: UsersIcon,
-  if: CircleHelpIcon,
-  forEach: RepeatIcon,
-  wait: ClockIcon,
-  waitForEvent: ClockIcon,
-  raise: HistoryIcon,
-};
-
-const panelMarkOf = (kind: string): IconData =>
-  panelMarks[kind] ?? ArrowRightIcon;
-
-/** Fields that place a step, not set it: drawn on the canvas, never listed. */
-const placing = new Set(["id", "type", "title", "then", "else", "do", "try"]);
-
-/** Fields read as how a step behaves, not what it does: its Settings. */
-const behaving = new Set(["timeout", "state", "catch", "while", "if"]);
-
-/** Each field's name, as a person reads it. */
-const fieldNames: Record<string, MessageDescriptor> = {
-  condition: msg`Condition`,
-  instructions: msg`Instructions`,
-  input: msg`Input`,
-  returns: msg`Returns`,
-  prompt: msg`Question`,
-  recipients: msg`Who decides`,
-  decision: msg`Decision`,
-  connection: msg`Connection`,
-  action: msg`Action`,
-  files: msg`Files`,
-  brain: msg`Brain`,
-  app: msg`App`,
-  function: msg`Function`,
-  args: msg`Arguments`,
-  items: msg`Items`,
-  for: msg`Waits for`,
-  until: msg`Waits until`,
-  events: msg`Events`,
-  eventType: msg`Event`,
-  match: msg`Matches`,
-  error: msg`Stops with`,
-  timeout: msg`Gives up after`,
-  state: msg`Keeps`,
-  catch: msg`When it fails`,
-  while: msg`While`,
-  if: msg`Only when`,
-};
-
-/** A field's value as text: an expression as written, text as it is, the rest as compact JSON. */
-const textOf = (value: unknown): string => {
-  if (typeof value === "string") {
-    return value;
-  }
-  if (
-    typeof value === "object" &&
-    value !== null &&
-    "$expr" in value &&
-    typeof value.$expr === "string"
-  ) {
-    return value.$expr;
-  }
-  if (Array.isArray(value) && value.every((each) => typeof each === "string")) {
-    return value.join(", ");
-  }
-  return JSON.stringify(value) ?? "";
-};
-
-/** A step's own fields, each its name over its value; nothing to set says so. */
-const FieldList = ({ fields }: { fields: [string, unknown][] }) => {
-  const { t, i18n } = useLingui();
-  if (fields.length === 0) {
-    return (
-      <Empty>
-        <EmptyHeader>
-          <EmptyTitle>{t`Nothing to set here`}</EmptyTitle>
-        </EmptyHeader>
-      </Empty>
-    );
-  }
-  return (
-    <ItemGroup>
-      {fields.map(([key, value]) => {
-        const name = fieldNames[key];
-        return (
-          <Item key={key} size="sm">
-            <ItemContent>
-              <ItemTitle>{name === undefined ? key : i18n._(name)}</ItemTitle>
-              <ItemDescription>{textOf(value)}</ItemDescription>
-            </ItemContent>
-          </Item>
-        );
-      })}
-    </ItemGroup>
-  );
-};
-
 /**
- * What a step is, as core drew it: what it does, when it runs, what its
- * ways hold. The same for anyone who reads the workflow. As the concept's
- * panel, no row of where it goes next: the canvas draws that.
- */
-const StepFacts = ({ task }: { task: DiagramTask }) => {
-  const { t } = useLingui();
-  const lineOf = useStepLine();
-  const scopeOf = useScopeWords();
-  const items: KeyValueItem[] = [
-    {
-      id: "does",
-      label: t({ message: "What it does", context: "a workflow step" }),
-      value: task.detail ?? lineOf(task),
-    },
-  ];
-  if (task.guarded) {
-    items.push({
-      id: "when",
-      label: t({ message: "When", context: "a workflow step" }),
-      value: t`Only if its condition holds`,
-    });
-  }
-  for (const scope of task.scopes) {
-    items.push({
-      id: `${scope.kind} ${scope.name ?? ""}`,
-      label: scopeOf(scope),
-      value:
-        scope.tasks.length === 0
-          ? t`No steps`
-          : formatList(scope.tasks.map((inner) => stepName(inner))),
-    });
-  }
-  return <KeyValueList items={items} />;
-};
-
-/**
- * The panel of the step open on the canvas, read only: its mark (the logo
- * of the app it acts in, else its kind's), name and kind (with the app's
- * name) in one row with its state and close; what it is and where it goes;
- * and, where its fields are known (its builders, from the draft), how it
- * is set up and how it behaves, a tab each.
+ * The panel of the step open on the canvas, read only: its kind (the app
+ * it acts in, else its kind's word) with Close, its name, its state, and
+ * what it is and where it goes.
  */
 const StepPanel = ({
   task,
-  fields,
   catalog,
   onClose,
 }: {
   task: DiagramTask;
-  fields: Record<string, unknown> | undefined;
   catalog: StepCatalog;
   onClose: () => void;
 }) => {
   const { t } = useLingui();
-  const kindOf = useKindWords();
-  const lineOf = useStepLine();
+  const kindOf = useStepKind();
   const app = stepAppOf(task.app, catalog);
-  const own =
-    fields === undefined
-      ? undefined
-      : Object.entries(fields).filter(([key]) => !placing.has(key));
-  const head = (
-    <div {...stylex.props(styles.head)}>
-      {app?.logo === undefined ? (
-        <IconTile icon={panelMarkOf(task.kind)} />
-      ) : (
-        <HeadLogo app={app} icon={panelMarkOf(task.kind)} />
-      )}
-      <div {...stylex.props(styles.headWords)}>
-        <h2 {...stylex.props(styles.name)}>
-          <Text as="span" truncate weight="medium">
-            {stepName(task)}
-          </Text>
-        </h2>
-        <Text as="div" color="muted" size="sm" truncate>
-          {app === undefined ? kindOf(task.kind).kind : lineOf(task, app)}
-        </Text>
-      </div>
-      <span {...stylex.props(styles.state)}>
-        <Badge size="sm" variant="secondary">
-          {t`Read only`}
-        </Badge>
-      </span>
-      <Button
-        aria-label={t`Close`}
-        onClick={onClose}
-        size="icon-sm"
-        variant="ghost"
-      >
-        <Icon icon={XIcon} />
-      </Button>
-    </div>
-  );
-  // Where its fields aren't known (someone who uses it: core sends them
-  // the drawing alone), what it is and where it goes, with no tabs.
-  if (own === undefined) {
-    return (
-      <SidePanel aria-label={t`Step`} framed>
-        <SidePanelContent>
-          {head}
-          <StepFacts task={task} />
-        </SidePanelContent>
-      </SidePanel>
-    );
-  }
   return (
     <SidePanel aria-label={t`Step`} framed>
-      <Tabs defaultValue="overview">
-        <SidePanelContent>
-          {head}
-          <TabsList
-            aria-label={t({
-              message: "What the step shows",
-              context: "a workflow step's tabs",
-            })}
-            fullWidth
-          >
-            <TabsTrigger value="overview">{t`Overview`}</TabsTrigger>
-            <TabsTrigger value="setup">{t`Setup`}</TabsTrigger>
-            <TabsTrigger value="settings">
-              {t({ message: "Settings", context: "a workflow step's tab" })}
-            </TabsTrigger>
-          </TabsList>
-          <TabsContent style={styles.view} value="overview">
-            <StepFacts task={task} />
-          </TabsContent>
-          <TabsContent style={styles.view} value="setup">
-            <FieldList fields={own.filter(([key]) => !behaving.has(key))} />
-          </TabsContent>
-          <TabsContent style={styles.view} value="settings">
-            <FieldList fields={own.filter(([key]) => behaving.has(key))} />
-          </TabsContent>
-        </SidePanelContent>
-      </Tabs>
+      <SidePanelContent>
+        <div {...stylex.props(styles.top)}>
+          <PanelHead
+            extra={
+              <Badge size="sm" variant="secondary">
+                {t`Read only`}
+              </Badge>
+            }
+            kind={kindOf(task, app)}
+            onClose={onClose}
+          />
+          <PanelTitle title={stepName(task)} />
+        </div>
+        <StepFacts task={task} />
+      </SidePanelContent>
     </SidePanel>
   );
 };
 
+/** Where the drawing comes from (`useDrawn`). */
+type DrawnFrom = "draft" | "earlier" | "live" | "none";
+
 /**
- * Why the drawing may be behind, while the draft doesn't pass: the Flow
- * then still draws it as it last passed here, when it has (`drawn`).
+ * Why the drawing may be behind, while the draft has none: it doesn't
+ * pass, or its check couldn't run just now, which is no fault of the
+ * draft's (`onCheck` reads it again). The Flow then draws it as it last
+ * passed here, or else its live version (`from`).
  */
-const Caption = ({ drawn }: { drawn: boolean }) => {
+const Caption = ({
+  from,
+  problems,
+  onCheck,
+  undo,
+}: {
+  from: DrawnFrom;
+  problems: WorkflowDraft["problems"];
+  onCheck: () => void;
+  /** Undoes the builder's own last change, which may be what broke it. */
+  undo?: () => void;
+}) => {
   const { t } = useLingui();
+  const unchecked = problems.some(({ code }) => code === uncheckedProblemCode);
+  // One whole sentence for each case, as each language orders it.
+  const words = unchecked
+    ? {
+        earlier: t`The draft couldn't be checked just now. Its steps show as they last passed.`,
+        live: t`The draft couldn't be checked just now. Its live version shows meanwhile.`,
+        none: t`The draft couldn't be checked just now.`,
+      }
+    : {
+        earlier: t`The draft doesn't pass yet: ask Grasp in the chat to fix it. Its steps show as they last passed.`,
+        live: t`The draft doesn't pass yet: ask Grasp in the chat to fix it. Its live version shows meanwhile.`,
+        none: t`The draft doesn't pass yet: ask Grasp in the chat to fix it.`,
+      };
   return (
-    <p {...stylex.props(styles.caption)}>
-      {t`The draft doesn't pass yet: ask Grasp in the chat to fix it.`}
-      {drawn ? ` ${t`Its steps show as they last passed.`}` : null}
-    </p>
+    <output {...stylex.props(styles.caption)}>
+      {words[from === "draft" ? "none" : from]}
+      {unchecked ? (
+        <>
+          {" "}
+          <Button onClick={onCheck} size="xs" variant="outline">
+            {t`Check again`}
+          </Button>
+        </>
+      ) : null}
+      {undo === undefined ? null : (
+        <>
+          {" "}
+          <Button onClick={undo} size="xs" variant="outline">
+            {t`Undo`}
+          </Button>
+        </>
+      )}
+    </output>
   );
 };
 
@@ -387,10 +234,17 @@ const Caption = ({ drawn }: { drawn: boolean }) => {
  * Why the draft isn't the one its builders last saw: an older Grasp wrote
  * it, in a format this one no longer reads, so it starts from the live
  * version or an empty workflow (`outdated`). Shown whether it passes or
- * not, apart from `Caption`.
+ * not, apart from `Caption`; nothing for a draft this Grasp wrote.
  */
-const OutdatedNote = ({ outdated }: { outdated: WorkflowDraftOutdated }) => {
+const OutdatedNote = ({
+  outdated,
+}: {
+  outdated: WorkflowDraftOutdated | undefined;
+}) => {
   const { t } = useLingui();
+  if (outdated === undefined) {
+    return null;
+  }
   return (
     <p {...stylex.props(styles.caption)}>
       {outdated === "live"
@@ -414,38 +268,163 @@ const Nothing = ({ words, run }: { words: string; run?: ReactNode }) => (
 );
 
 /**
- * The diagram to draw: the draft's, or, while it has problems and none,
- * the one drawn last on this page.
+ * The diagram to draw and where it comes from: the draft's; while it has
+ * none, the one drawn last on this page; before any was, its live
+ * version's (`live`), so a workflow whose draft doesn't pass still shows
+ * what runs.
  */
-const useDrawn = (draft: WorkflowDraft): WorkflowDiagram | null => {
+const useDrawn = (
+  draft: WorkflowDraft,
+  live: WorkflowPublishedDiagram | null | undefined
+): { diagram: WorkflowDiagram | null; from: DrawnFrom } => {
   const [drawn, setDrawn] = useState(draft.diagram);
   if (draft.diagram !== null && draft.diagram !== drawn) {
     setDrawn(draft.diagram);
   }
-  return draft.diagram ?? drawn;
+  if (draft.diagram !== null) {
+    return { diagram: draft.diagram, from: "draft" };
+  }
+  if (drawn !== null) {
+    return { diagram: drawn, from: "earlier" };
+  }
+  return live === undefined || live === null
+    ? { diagram: null, from: "none" }
+    : { diagram: live.diagram, from: "live" };
 };
 
-/** The step open on the canvas, kept by its ID so a new drawing finds it again. */
+/**
+ * The format's expression parser for a builder's changes (`wanted`):
+ * loaded once, after the page draws, as only changing the draft needs it.
+ */
+const useExpressionParser = (
+  wanted: boolean
+): "loading" | "ready" | "failed" => {
+  const [state, setState] = useState<"loading" | "ready" | "failed">(() =>
+    expressionParserLoaded() ? "ready" : "loading"
+  );
+  useEffect(() => {
+    if (!wanted || state !== "loading") {
+      return () => {
+        // Nothing loads.
+      };
+    }
+    let mounted = true;
+    const load = async (): Promise<void> => {
+      let loaded: "ready" | "failed" = "ready";
+      try {
+        await loadExpressionParser();
+      } catch {
+        loaded = "failed";
+      }
+      if (mounted) {
+        setState(loaded);
+      }
+    };
+    void load();
+    return () => {
+      mounted = false;
+    };
+  }, [wanted, state]);
+  return state;
+};
+
+/**
+ * ⌘Z and ⇧⌘Z (or Ctrl+Y) undo and redo the builder's own changes, on the
+ * canvas (`root`) or with nothing focused: never from a field, the chat
+ * beside it or a dialog over it, nor while `locked` or `away`.
+ */
+const useUndoKeys = (
+  editing: WorkflowEditing,
+  locked: boolean,
+  away: boolean | undefined,
+  root: RefObject<HTMLDivElement | null>
+): void => {
+  const off = locked || away === true;
+  useEffect(() => {
+    if (off) {
+      return () => {
+        // Nothing to undo while the draft changes, or another view shows.
+      };
+    }
+    const keys = (event: globalThis.KeyboardEvent) => {
+      const { target } = event;
+      if (!(event.metaKey || event.ctrlKey) || typedIn(target)) {
+        return;
+      }
+      if (
+        target instanceof Node &&
+        target !== document.body &&
+        root.current?.contains(target) !== true
+      ) {
+        return;
+      }
+      const key = event.key.toLowerCase();
+      const redo =
+        (key === "z" && event.shiftKey) || (key === "y" && event.ctrlKey);
+      if (key === "z" && !event.shiftKey && editing.canUndo) {
+        event.preventDefault();
+        void editing.undo();
+      } else if (redo && editing.canRedo) {
+        event.preventDefault();
+        void editing.redo();
+      }
+    };
+    window.addEventListener("keydown", keys);
+    return () => {
+      window.removeEventListener("keydown", keys);
+    };
+  }, [off, editing, root]);
+};
+
+/**
+ * Whether the builder changes the draft here (`store`, once the parser
+ * loaded), and whether the parser failed to load.
+ */
+const useEditable = (
+  store: DraftStore | undefined
+): { edits: boolean; failed: boolean } => {
+  const parser = useExpressionParser(store !== undefined);
+  return {
+    edits: store !== undefined && parser === "ready",
+    failed: parser === "failed",
+  };
+};
+
+/** Why the draft can't be changed here: the parser didn't load. */
+const ParserFailed = ({ failed }: { failed: boolean }) => {
+  const { t } = useLingui();
+  return failed ? (
+    <output {...stylex.props(styles.caption)}>
+      {t`Changing it here couldn't load. Reload the page to try again.`}
+    </output>
+  ) : null;
+};
+
+/** Every step of `tasks`, nested ones too, in order. */
+const allTasks = (tasks: readonly DiagramTask[]): DiagramTask[] =>
+  tasks.flatMap((task) => [
+    task,
+    ...task.scopes.flatMap((scope) => allTasks(scope.tasks)),
+  ]);
+
+/**
+ * What is open on the canvas, kept by its ID so a new drawing finds it
+ * again: a step, what starts it (`START_ID`) or its End (`END_ID`).
+ */
 const useOpenStep = (diagram: WorkflowDiagram | null) => {
   const [open, setOpen] = useState<string | null>(null);
-  const find = (tasks: readonly DiagramTask[]): DiagramTask | null => {
-    for (const task of tasks) {
-      if (task.id === open) {
-        return task;
-      }
-      for (const scope of task.scopes) {
-        const inner = find(scope.tasks);
-        if (inner !== null) {
-          return inner;
-        }
-      }
-    }
-    return null;
-  };
+  const step =
+    diagram === null
+      ? null
+      : (allTasks(diagram.tasks).find(({ id }) => id === open) ?? null);
   return {
-    step: diagram === null ? null : find(diagram.tasks),
+    chosen: open,
+    step,
     open: (task: DiagramTask) => {
       setOpen(task.id);
+    },
+    openId: (id: string) => {
+      setOpen(id);
     },
     close: () => {
       setOpen(null);
@@ -453,32 +432,332 @@ const useOpenStep = (diagram: WorkflowDiagram | null) => {
   };
 };
 
+/** Why the last change didn't go through, with Try again and Refresh. */
+const FailureBanner = ({
+  failure,
+  locked,
+  onRetry,
+  onRefresh,
+}: {
+  failure: EditFailure;
+  locked: boolean;
+  onRetry: () => Promise<void>;
+  onRefresh: () => void;
+}) => {
+  const { t } = useLingui();
+  const moved = failure.kind !== "failed";
+  let words = t`Grasp or someone else wrote it at the same time, so your undo would undo theirs. Refresh to see the draft as it is now.`;
+  if (failure.kind === "failed") {
+    words = failure.text;
+  } else if (failure.kind === "changed") {
+    words = t`The draft changed where you were editing. Refresh to review the latest draft, then make your change again.`;
+  } else if (failure.retry) {
+    words = t`Grasp or someone else wrote it at the same time. Your change is kept: make it again on the draft as it is now, or refresh to see theirs.`;
+  }
+  return (
+    <Alert style={styles.banner} variant={moved ? "warning" : "destructive"}>
+      <AlertTitle>
+        {moved
+          ? t`The draft changed meanwhile`
+          : t`Your change didn't go through`}
+      </AlertTitle>
+      <AlertDescription>{words}</AlertDescription>
+      <AlertAction>
+        {failure.retry ? (
+          <Button
+            disabled={locked}
+            focusableWhenDisabled
+            onClick={() => {
+              void onRetry();
+            }}
+            size="xs"
+          >
+            {t`Try again`}
+          </Button>
+        ) : null}
+        <Button onClick={onRefresh} size="xs" variant="outline">
+          {t`Refresh`}
+        </Button>
+      </AlertAction>
+    </Alert>
+  );
+};
+
+/** Undo and Redo, over the canvas's top left corner. */
+const HistoryTools = ({
+  editing,
+  locked,
+}: {
+  editing: ReturnType<typeof useWorkflowEditing>;
+  locked: boolean;
+}) => {
+  const { t } = useLingui();
+  return (
+    <>
+      <Button
+        aria-label={t`Undo`}
+        disabled={!editing.canUndo || locked}
+        focusableWhenDisabled
+        onClick={() => {
+          void editing.undo();
+        }}
+        size="icon-sm"
+        variant="ghost"
+      >
+        <Icon icon={UndoIcon} />
+      </Button>
+      <Button
+        aria-label={t`Redo`}
+        disabled={!editing.canRedo || locked}
+        focusableWhenDisabled
+        onClick={() => {
+          void editing.redo();
+        }}
+        size="icon-sm"
+        variant="ghost"
+      >
+        <Icon icon={RedoIcon} />
+      </Button>
+    </>
+  );
+};
+
 /**
  * The Flow of a workflow, drawn from its draft, for its builders, with
  * `trigger`, the kind of its first trigger (null: by hand); `catalog`
- * names the apps its steps act in.
+ * names the apps its steps act in. Its builders change it here too: add a
+ * step where a `+` is pressed, change one on its panel, duplicate or
+ * delete it, undo and redo; nothing while Grasp's chat changes the draft
+ * (`busy`).
  */
 export const WorkflowFlow = ({
-  draft,
+  store,
+  draft: given,
+  live,
   trigger,
   run,
   catalog,
+  busy = false,
+  onTriggers,
+  away,
 }: {
+  /** Where a change of the draft is saved: none, and it is read only. */
+  store?: DraftStore;
   draft: WorkflowDraft;
+  /** Its live version drawn, shown while the draft has no drawing yet; null before one is live. */
+  live?: WorkflowPublishedDiagram | null;
   trigger: TriggerKind | null | undefined;
   /** Run, which starts its live version by hand, in the face asked for; none before one is live. */
   run?: (face: RunFace) => ReactNode;
   catalog: StepCatalog;
+  /** Grasp's chat is changing the draft: nothing changes it here meanwhile. */
+  busy?: boolean;
+  /** Opens its triggers, in its settings. */
+  onTriggers?: () => void;
+  /** Another view of the page shows instead: its keys do nothing here. */
+  away?: boolean;
 }) => {
   const { t } = useLingui();
-  const diagram = useDrawn(draft);
-  const { step, open, close } = useOpenStep(diagram);
+  const editing = useWorkflowEditing(store, given);
+  // Changed by hand only once the format's parser has loaded: who reads a
+  // step comes from it.
+  const { edits, failed } = useEditable(store);
+  const root = useRef<HTMLDivElement>(null);
+  const { draft } = editing;
+  const { diagram, from } = useDrawn(draft, live);
+  const { chosen, step, open, openId, close } = useOpenStep(diagram);
+  const endingOf = useEndingWords();
+  const locked = busy || editing.saving || !edits;
+  // The drawing is the draft's own: the pointers it holds name its steps.
+  const current = draft.diagram !== null;
+  const tasks = diagram === null ? [] : allTasks(diagram.tasks);
+  const nameOf = (id: string): string => {
+    if (id === workflowResult) {
+      return t`the workflow's result`;
+    }
+    const task = tasks.find((each) => each.id === id);
+    return task === undefined ? id : stepName(task);
+  };
+  // The step whose delete waits for its builder's yes: other steps read it.
+  const [confirming, setConfirming] = useState<string | null>(null);
+  /** Makes `change`, then opens the step it made; nothing while it is locked. */
+  const change = async (each: DraftChange): Promise<boolean> => {
+    if (locked) {
+      return false;
+    }
+    const { ok, made } = await editing.change(each);
+    if (made !== undefined) {
+      openId(made);
+    }
+    return ok;
+  };
+  // Each change finds its step by ID in the text it is made from: made
+  // again on a draft that moved, it never changes another step there.
+  const insert = (at: InsertAt, choice: ActionChoice) => {
+    const anchor = anchorOf(draft.source, at);
+    if (anchor === undefined) {
+      return;
+    }
+    void change((source) => {
+      const made = insertStep(
+        source,
+        insertAtOf(source, anchor),
+        stepFor(source, choice)
+      );
+      return { source: made.source, made: made.id };
+    });
+  };
+  const duplicate = (task: DiagramTask) => {
+    void change((source) => {
+      const made = duplicateStep(source, pointerOf(source, task.id));
+      return { source: made.source, made: made.id };
+    });
+  };
+  /** Deletes `task` and what it holds; its panel closes once it is gone. */
+  const removeNow = async (task: DiagramTask) => {
+    const within = stepIdsWithin(draft.source, task.id);
+    const ok = await change((source) => {
+      requireSameTarget(draft.source, source, { id: task.id });
+      return { source: deleteStep(source, pointerOf(source, task.id)) };
+    });
+    if (ok) {
+      setConfirming(null);
+      if (chosen !== null && within.includes(chosen)) {
+        close();
+      }
+    }
+  };
+  /** Deletes `task`, once its builder says yes where other steps read it. */
+  const remove = (task: DiagramTask) => {
+    if (referencingSteps(draft.source, task.id).length > 0) {
+      openId(task.id);
+      setConfirming(task.id);
+      return;
+    }
+    void removeNow(task);
+  };
+  useUndoKeys(editing, locked, away, root);
+  const record =
+    step === null ? undefined : stepRecordAt(draft.source, step.pointer);
+  const panelOf = (): ReactNode => {
+    if (chosen === START_ID) {
+      return (
+        <TriggerInspector
+          onClose={close}
+          onTriggers={onTriggers}
+          source={draft.source}
+          trigger={trigger}
+        />
+      );
+    }
+    if (chosen === END_ID && !edits) {
+      return undefined;
+    }
+    if (chosen === END_ID) {
+      return (
+        <EndInspector
+          locked={locked}
+          onClose={close}
+          onSave={async (fields) =>
+            await change((source) => {
+              requireSameTarget(draft.source, source, {
+                id: null,
+                fields: Object.keys(fields),
+              });
+              return { source: updateTop(source, fields) };
+            })
+          }
+          problems={problemsAt(draft.problems, ["/result", "/returns"])}
+          revision={draft.revision}
+          source={draft.source}
+        />
+      );
+    }
+    if (step === null) {
+      return undefined;
+    }
+    // Its fields from the draft, where the drawing still names this step
+    // there: while the draft doesn't pass, the drawing is an earlier one.
+    if (!edits || record?.id !== step.id || record.type !== step.kind) {
+      return <StepPanel catalog={catalog} onClose={close} task={step} />;
+    }
+    return (
+      <StepInspector
+        catalog={catalog}
+        edits={{
+          locked,
+          readers: referencingSteps(draft.source, step.id).map(nameOf),
+          fieldReaders: (field) =>
+            fieldReaders(draft.source, step.id, field).map(nameOf),
+          save: async (fields) =>
+            await change((source) => {
+              requireSameTarget(draft.source, source, {
+                id: step.id,
+                fields: Object.keys(fields),
+              });
+              return {
+                source: updateStep(source, pointerOf(source, step.id), fields),
+              };
+            }),
+          duplicate: () => {
+            duplicate(step);
+          },
+          remove: () => {
+            void removeNow(step);
+          },
+          confirming: confirming === step.id,
+          onConfirming: (asking) => {
+            setConfirming(asking ? step.id : null);
+          },
+        }}
+        // Each step opens afresh.
+        key={step.id}
+        onClose={close}
+        problems={problemsAt(draft.problems, [step.pointer])}
+        revision={draft.revision}
+        source={draft.source}
+        step={record}
+        task={step}
+      />
+    );
+  };
+  const content = panelOf();
+  const { failure } = editing;
   return (
-    <div {...stylex.props(styles.flow)}>
-      {draft.outdated === undefined ? null : (
-        <OutdatedNote outdated={draft.outdated} />
+    <div ref={root} {...stylex.props(styles.flow)}>
+      <OutdatedNote outdated={draft.outdated} />
+      <ParserFailed failed={failed} />
+      {failure === null ? null : (
+        <FailureBanner
+          failure={failure}
+          locked={locked}
+          onRefresh={() => {
+            void editing.refresh();
+          }}
+          onRetry={async () => {
+            const { made } = await editing.retry();
+            if (made !== undefined) {
+              openId(made);
+            }
+          }}
+        />
       )}
-      {draft.diagram === null ? <Caption drawn={diagram !== null} /> : null}
+      {draft.diagram === null ? (
+        <Caption
+          from={from}
+          onCheck={() => {
+            void editing.check();
+          }}
+          problems={draft.problems}
+          undo={
+            editing.canUndo && !locked
+              ? () => {
+                  void editing.undo();
+                }
+              : undefined
+          }
+        />
+      ) : null}
       {diagram === null ? (
         // Nothing passed yet, as a new workflow starts: its builders
         // tell Grasp how the work runs, in its chat beside the canvas.
@@ -489,34 +768,53 @@ export const WorkflowFlow = ({
       ) : (
         <WorkflowCanvas
           catalog={catalog}
-          chosen={step?.id ?? null}
+          chosen={chosen}
           diagram={diagram}
+          editing={
+            current && edits
+              ? {
+                  locked,
+                  members: callableMembers(draft.source),
+                  lackOf: (choice) => lackFor(draft.source, choice),
+                  onInsert: insert,
+                  onDuplicate: duplicate,
+                  onDelete: remove,
+                }
+              : undefined
+          }
+          ending={endingOf(draft.source)}
           label={t`Diagram`}
+          notice={
+            busy ? (
+              <Badge icon={LoaderIcon} variant="info">
+                {t`Grasp is updating the draft…`}
+              </Badge>
+            ) : undefined
+          }
+          onEnd={
+            edits
+              ? () => {
+                  openId(END_ID);
+                }
+              : undefined
+          }
           onStep={open}
-          panel={
-            step === null
+          onTrigger={
+            onTriggers === undefined
               ? undefined
-              : {
-                  content: (
-                    <StepPanel
-                      catalog={catalog}
-                      // From the text the drawing came from: while the
-                      // draft doesn't pass, the drawing is an earlier one.
-                      fields={
-                        draft.diagram === null
-                          ? undefined
-                          : stepFieldsAt(draft.source, step.pointer)
-                      }
-                      // Each step opens afresh.
-                      key={step.pointer}
-                      onClose={close}
-                      task={step}
-                    />
-                  ),
-                  onClose: close,
+              : () => {
+                  openId(START_ID);
                 }
           }
+          panel={
+            content === undefined ? undefined : { content, onClose: close }
+          }
           run={run?.("icon")}
+          tools={
+            edits ? (
+              <HistoryTools editing={editing} locked={locked} />
+            ) : undefined
+          }
           trigger={trigger}
         />
       )}
@@ -541,7 +839,7 @@ export const LiveFlow = ({
   catalog: StepCatalog;
 }) => {
   const { t } = useLingui();
-  const { step, open, close } = useOpenStep(published?.diagram ?? null);
+  const { chosen, step, open, close } = useOpenStep(published?.diagram ?? null);
   return (
     <div {...stylex.props(styles.flow)}>
       {published === null ? (
@@ -551,7 +849,7 @@ export const LiveFlow = ({
       ) : (
         <WorkflowCanvas
           catalog={catalog}
-          chosen={step?.id ?? null}
+          chosen={chosen}
           diagram={published.diagram}
           label={t`Diagram`}
           onStep={open}
@@ -563,7 +861,6 @@ export const LiveFlow = ({
                   content: (
                     <StepPanel
                       catalog={catalog}
-                      fields={undefined}
                       key={step.pointer}
                       onClose={close}
                       task={step}

@@ -30,6 +30,17 @@ import type { SpatialRect, Viewport } from "@ui-sdk/core";
 //
 // The world's style is the viewport's; everything else is StyleX's.
 
+/**
+ * Whether keys pressed in `target` are typed into a field: words, never
+ * the canvas's keys (its zoom's, the editor's Undo and Redo).
+ */
+export const typedIn = (target: EventTarget | null): boolean =>
+  target instanceof Element &&
+  ((target instanceof HTMLElement && target.isContentEditable) ||
+    target.closest(
+      "input, textarea, select, [contenteditable='true'], [role='textbox'], [role='combobox']"
+    ) !== null);
+
 /** What the canvas takes. */
 export interface CanvasBehaviourOptions {
   /** Each step's card on the canvas, by its ID, in canvas units. */
@@ -44,14 +55,15 @@ export interface CanvasBehaviourOptions {
   chosen?: string | null;
 }
 
-// The concept canvas's view: it opens at 100%, its start at the top,
-// centred on the drawing (on the start's own axis where the drawing is
-// wider than the frame: a phone); Fit shows as much of it as reads, from
-// its top, never below 40%; the zoom buttons step by 10%, from 20% to
+// The canvas's view: it opens at 100%, from the drawing's top, centred on
+// it where it fits across the frame, else from its left edge, where what
+// starts it stands (the drawing reads left to right); Fit shows as much of
+// it as reads, never below 40%; the zoom buttons step by 10%, from 20% to
 // 150%. The UI SDK's own + and - keys zoom by its steps within that range.
 
-/** Room above the drawing, and at its sides when fitted, in screen pixels. */
-const ROOM_ABOVE = 48;
+/** Room above the drawing, clear of the tools over the frame's corner, in screen pixels. */
+const ROOM_ABOVE = 72;
+/** Room at its sides, in screen pixels. */
 const ROOM_SIDES = 48;
 /** Room under the drawing when fitted, for the zoom bar at the canvas's foot. */
 const ROOM_BELOW = 96;
@@ -118,19 +130,19 @@ export const canvasBehaviour = definePrimitive({
         ? undefined
         : { width: box.width, height: box.height };
     };
-    /** The drawing at `zoom`, from its top, centred across where it fits. */
+    /** The drawing at `zoom`, from its top: centred across where it fits, else from its left edge. */
     const showAt = (zoom: number): void => {
       const { bounds } = context.options();
       const size = frame();
       if (bounds === undefined || size === undefined) {
         return;
       }
-      const across =
-        (bounds.right - bounds.left) * zoom <= size.width - ROOM_SIDES * 2
-          ? (bounds.left + bounds.right) / 2
-          : 0;
+      const fits =
+        (bounds.right - bounds.left) * zoom <= size.width - ROOM_SIDES * 2;
       viewport.setViewport({
-        x: size.width / 2 - across * zoom,
+        x: fits
+          ? size.width / 2 - ((bounds.left + bounds.right) / 2) * zoom
+          : ROOM_SIDES - bounds.left * zoom,
         y: ROOM_ABOVE - bounds.top * zoom,
         zoom,
       });
@@ -263,6 +275,11 @@ export const canvasBehaviour = definePrimitive({
           api.viewport.pointerdown(event);
         },
         keydown: (event, { api }) => {
+          // Keys typed in a field (the picker's search, a step's panel) are
+          // words, never the zoom's: `0`, `+` and `-` among them.
+          if (typedIn(event.target)) {
+            return;
+          }
           api.viewport.keydown(event);
         },
       },

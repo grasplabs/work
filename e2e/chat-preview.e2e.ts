@@ -14,6 +14,7 @@ import { writeDraft } from "./draft-writes.ts";
 import { contactsChanged, modelScripts } from "./model-scripts.ts";
 import { emptyChat } from "./new-chats.ts";
 import { apiOf, peopleIn } from "./people.ts";
+import { openSideChat } from "./side-chat.ts";
 import { tallyFiles, tallyPage } from "./tally-app.ts";
 
 // A chat builds an App: once its agent writes a draft, the App shows as a
@@ -103,15 +104,21 @@ test("a chat building an App offers its workspace, whose preview changes none of
     // Opened afresh from its link: the address left it once it opened.
     await page.goto(`/chats/${chat.id}`);
 
-    // The App's workspace is the bar's link away.
+    // With the same build live, the link opens the workspace in place.
+    await page.evaluate(() => {
+      document.documentElement.dataset.marked = "";
+    });
     await building.click();
     // It makes this chat the App's, beside the draft it builds, and the
     // address lets it go.
     await expect(page).toHaveURL(new RegExp(`/apps/${app.id}$`, "u"));
     // The chat's name at its head, renamed where it stands.
-    const chatName = page
-      .getByRole("region", { name: "Chat" })
-      .getByRole("button", { name: `Build ${tag}`, exact: true });
+    const side = await openSideChat(page);
+    await expect(page.locator("html")).toHaveAttribute("data-marked", "");
+    const chatName = side.getByRole("button", {
+      name: `Build ${tag}`,
+      exact: true,
+    });
     await expect(chatName).toBeVisible();
     // There, the draft this chat builds is the preview, not the live App.
     // Shared with nobody yet: Publish is on.
@@ -162,7 +169,7 @@ test("an App's own chat writes its page and server code, and its workspace previ
     });
 
     const { opener } = modelScripts.buildsTally;
-    const chat = page.getByRole("region", { name: "Chat" });
+    const chat = await openSideChat(page);
     await askOnceIdle(chat, opener);
     await expect(chat.getByText("The tally is in the preview.")).toBeVisible({
       timeout: 30_000,
@@ -549,7 +556,7 @@ test("a published App's preview takes its chat's first change in place, and each
         () => Reflect.get(globalThis, "marked") === true
       ));
 
-    const chat = page.getByRole("region", { name: "Chat" });
+    const chat = await openSideChat(page);
     // Its page: the button's new words come in, what was typed stays.
     await field.fill("Ada");
     await askOnceIdle(chat, modelScripts.changesContacts.opener);

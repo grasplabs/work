@@ -7,19 +7,31 @@ import type { TriggerKind } from "@grasp-os/shared/workflow-triggers";
 import { Badge } from "@grasp-os/ui/components/badge";
 import { Button } from "@grasp-os/ui/components/button";
 import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "@grasp-os/ui/components/dropdown-menu";
+import {
   CalendarIcon,
-  CircleCheckIcon,
+  ChevronRightIcon,
+  CheckIcon,
+  CircleMinusIcon,
+  CopyIcon,
+  EllipsisIcon,
   HourglassIcon,
   Icon,
   InboxIcon,
   LinkIcon,
   MailIcon,
   PlayIcon,
+  PlusIcon,
   RepeatIcon,
   ScanIcon,
   ShieldAlertIcon,
   SparklesIcon,
   SplitIcon,
+  TrashIcon,
   UsersIcon,
   ZapIcon,
   ZoomInIcon,
@@ -37,36 +49,105 @@ import {
   size,
   space,
 } from "@grasp-os/ui/lib/tokens.stylex";
+import { iconVars } from "@grasp-os/ui/lib/vars.stylex";
 import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 import { usePart, usePrimitive } from "@ui-sdk/react/primitive";
 import type { PrimitiveHandle } from "@ui-sdk/react/primitive";
-import { useEffect, useId, useRef } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import type { KeyboardEvent, ReactNode } from "react";
 
+import type { ActionChoice, CallableMember } from "../workflow-edit.ts";
+import { scopePaths } from "../workflow-edit.ts";
+import { ActionPicker } from "./action-picker.tsx";
+import type { LackOf } from "./action-picker.tsx";
 import { canvasBehaviour } from "./canvas-behaviour.ts";
-import { CARD_H, CARD_W, endsRun, layoutOf } from "./canvas-layout.ts";
-import type { CanvasLayout, LaneLabel, PlacedCard } from "./canvas-layout.ts";
+import { createHover, useHovered } from "./canvas-hover.ts";
+import type { HoverStore } from "./canvas-hover.ts";
+import { END_ID, ROW_H, endsRun, layoutOf } from "./canvas-layout.ts";
+import type {
+  CanvasLayout,
+  InsertAt,
+  PlacedAdd,
+  PlacedAddBranch,
+  PlacedBranch,
+  PlacedCard,
+  PlacedEnd,
+  PlacedGap,
+  PlacedHeading,
+  PlacedInsert,
+  PlacedStage,
+} from "./canvas-layout.ts";
 import { StepMark, stepAppOf } from "./step-app.tsx";
 import type { StepApp, StepAppOf, StepCatalog } from "./step-app.tsx";
+import { stepTones } from "./step-tones.styles.ts";
 
-// A workflow's canvas, read only, as the concept canvas draws a saved
-// workflow: what starts it on a card at the top, then each step a card
-// (its kind's mark on a tile, or the logo of the app it acts in, its
-// name, its kind and what it does in a quiet line: the app's name) joined by curved lines from port to port, top to bottom; a
-// step's ways side by side under it, each named on its line (Yes, No, For
-// each item, When it fails); a `try`'s steps when it fails in a lane
-// beside it. On the dotted ground, its zoom, then Run, on a bar at its
-// foot; a step pressed opens its panel, docked at the end edge.
-// It pans and zooms on the UI SDK (canvas-behaviour.ts).
+export { END_ID } from "./canvas-layout.ts";
+
+/** The trigger's ID, as the canvas selects it. */
+export const START_ID = "__start__";
+
+/**
+ * What a builder does on the canvas: adds a step where a `+` was
+ * pressed (`onInsert`), duplicates or deletes one from its row's menu.
+ * While `locked` (the draft is being changed elsewhere), nothing does.
+ */
+export interface CanvasEditing {
+  locked: boolean;
+  /** What the workflow may call, for the picker's connected apps. */
+  members: readonly CallableMember[];
+  /** What the workflow lacks for a step of a kind to pass: the picker says so. */
+  lackOf: LackOf;
+  onInsert: (at: InsertAt, choice: ActionChoice) => void;
+  onDuplicate: (task: DiagramTask) => void;
+  onDelete: (task: DiagramTask) => void;
+}
+
+// A workflow's canvas, read left to right in stages (canvas-layout.ts):
+// what starts it on a stage of its own, its name, what it does and what
+// starts it in pills; then each run of steps on a stage of its own, a
+// frame round a card of rows, one row a step (its kind's mark on a tile,
+// or the logo of the app it acts in, its name, and its kind and what it
+// acts on in a quiet line), an Ask AI step on a row a touch taller with
+// what it does under it. Rows stay plain: a kind shows only in its tile's
+// quiet tint (step-tones.styles.ts), and the flow, its ports and what is
+// open in Damsko's evergreen. A step that branches closes its stage with its
+// ways, a row each with a port on the stage's edge, and each way's line
+// goes on to the stages of its steps; curves join the ports to the stages
+// they go on to. On the dotted ground, the canvas's tools over its top left
+// corner (undo and redo, for its builders) and its zoom, then
+// Run, on a bar at its foot; a step pressed opens its panel, docked at the
+// end edge. It pans and zooms on the UI SDK (canvas-behaviour.ts).
+//
+// It ends at the End, at the far right, which every way that goes on
+// joins; a stage whose last step always raises ends in a foot that says
+// the run stops there, with no line on.
+//
+// Read only unless it is given `editing`, for a workflow's builders: then
+// pointing at a row or a line lights the lines it joins and quiets the
+// rest; each line has a `+` half way along (or at each end of a way's own
+// part, and where ways meet), each gap between two rows one, each stage
+// that doesn't branch a row that adds a step, a way with no steps a port
+// that adds one, and a branching step a row that adds the way it may hold
+// but doesn't yet; each opens the picker of what to add (action-picker.tsx).
+// Each row has a menu that duplicates or deletes its step. The grip on
+// each row is drawn for what moves them later; nothing drags yet.
 //
 // For a screen reader it is a list: the steps in the order the workflow
 // reads, a step's ways as lists inside it, each named, and each step's
-// card a button that says what it is and where it goes next. The lines,
-// the ports and the names on them are drawn for the eye alone.
+// row a button that says what it is and where it goes next. The stages,
+// the lines, the ports and the ways' rows are drawn for the eye alone.
 
 const REDUCED = media.reducedMotion;
 const FORCED = media.forcedColors;
+
+/** The flow's accent, for its lines and ports: a calm pine. */
+// Opaque: where lines share a trunk, they read as one.
+const FLOW = `color-mix(in oklab, ${colors.pine} 62%, ${colors.muted})`;
+
+/** What is open on the canvas: a ring of the deeper mint, and the faintest wash of it. */
+const CHOSEN = `color-mix(in oklab, ${colors.mintDeep} 55%, transparent)`;
+const CHOSEN_WASH = `color-mix(in oklab, ${colors.mintDeep} 6%, ${colors.card})`;
 
 const styles = stylex.create({
   canvas: {
@@ -112,27 +193,76 @@ const styles = stylex.create({
   },
   // The steps as a list for a screen reader: no room and no marks of its own.
   list: { margin: 0, padding: 0, listStyle: "none" },
+  // Placed by the layout, in canvas units.
+  placed: { position: "absolute", boxSizing: "border-box" },
+  // A control placed on the canvas: over the drawing, the control filling it.
+  control: { zIndex: 4, display: "flex" },
+  fill: { width: "100%", height: "100%" },
+  // Under a see-through button on a port: the port doesn't show through.
+  plate: {
+    borderRadius: `min(${radius.xl}, 11px)`,
+    backgroundColor: colors.card,
+  },
+  // A stage: a recessed frame on the ground, its header over its panel.
+  stage: {
+    zIndex: 0,
+    borderWidth: 1,
+    borderStyle: "solid",
+    borderColor: {
+      default: `color-mix(in oklab, ${colors.border} 80%, transparent)`,
+      [FORCED]: "CanvasText",
+    },
+    borderRadius: radius.xl,
+    cornerShape: radius.shape,
+    backgroundColor: `color-mix(in oklab, ${colors.muted} 96%, ${colors.foreground})`,
+  },
+  stageHead: {
+    position: "absolute",
+    insetBlockStart: 0,
+    insetInline: 0,
+    display: "flex",
+    alignItems: "center",
+    gap: space["2"],
+    paddingInline: space["3"],
+    overflow: "hidden",
+    fontSize: font.textXs,
+    lineHeight: font.textXsLine,
+    fontWeight: font.weightMedium,
+    color: colors.mutedForeground,
+    whiteSpace: "nowrap",
+    textOverflow: "ellipsis",
+  },
+  stageHeadIcon: { display: "inline-flex", flexShrink: 0, opacity: 0.8 },
+  panel: {
+    position: "absolute",
+    boxSizing: "border-box",
+    borderWidth: 1,
+    borderStyle: "solid",
+    borderColor: { default: colors.border, [FORCED]: "CanvasText" },
+    borderRadius: radius.lg,
+    cornerShape: radius.shape,
+    backgroundColor: colors.card,
+    boxShadow: shadow.sm,
+  },
   lines: {
     position: "absolute",
     top: 0,
     left: 0,
+    zIndex: 2,
     width: 1,
     height: 1,
     overflow: "visible",
     pointerEvents: "none",
   },
-  // A light line in the flow's tone.
   line: {
     fill: "none",
-    stroke: {
-      default: `color-mix(in oklab, color-mix(in oklab, color-mix(in oklab, ${colors.info} 60%, ${colors.mutedForeground}) 65%, transparent) 45%, transparent)`,
-      [FORCED]: "CanvasText",
-    },
-    strokeWidth: size.lineStrong,
+    stroke: { default: FLOW, [FORCED]: "CanvasText" },
+    strokeWidth: 1.5,
     strokeLinecap: "round",
   },
-  // A seated port: the card's surface, a ring round it, a dot in it, joined.
-  port: {
+  arrow: { fill: { default: FLOW, [FORCED]: "CanvasText" } },
+  // Where a line leaves a stage: a ring in the flow's tone, a dot in it.
+  portOut: {
     position: "absolute",
     zIndex: 3,
     boxSizing: "border-box",
@@ -141,50 +271,98 @@ const styles = stylex.create({
     translate: "-50% -50%",
     borderRadius: radius.full,
     backgroundColor: colors.card,
-    backgroundImage: `radial-gradient(circle, color-mix(in oklab, color-mix(in oklab, ${colors.info} 60%, ${colors.mutedForeground}) 65%, transparent) 0 2px, transparent 2.5px)`,
-    boxShadow: `inset 0 0 0 ${size.lineStrong} color-mix(in oklab, ${colors.foreground} 22%, transparent)`,
+    backgroundImage: `radial-gradient(circle, ${FLOW} 0 2px, transparent 2.5px)`,
+    boxShadow: `inset 0 0 0 1.5px ${FLOW}`,
     // Where shadows don't draw, an edge, so a port never hides a line's end.
     borderWidth: { default: 0, [FORCED]: 1 },
     borderStyle: { default: null, [FORCED]: "solid" },
     borderColor: { default: null, [FORCED]: "CanvasText" },
     pointerEvents: "none",
   },
-  card: {
+  // Where a line enters a stage: a dot in the flow's tone on its edge.
+  portIn: {
     position: "absolute",
+    zIndex: 3,
+    width: 5,
+    height: 5,
+    translate: "-50% -50%",
+    borderRadius: radius.full,
+    backgroundColor: { default: FLOW, [FORCED]: "CanvasText" },
+    boxShadow: `0 0 0 1.5px ${colors.card}`,
+    pointerEvents: "none",
+  },
+  // A step's row on its stage's panel.
+  card: {
     zIndex: 1,
     display: "flex",
-    alignItems: "center",
+    flexDirection: "column",
+    justifyContent: "center",
     gap: space["2"],
-    boxSizing: "border-box",
-    paddingInline: space["3"],
+    margin: 0,
+    paddingInline: space["2"],
     borderWidth: { default: 0, [FORCED]: 1 },
-    borderRadius: `calc(${radius.lg} + ${space["3"]})`,
-    cornerShape: radius.shape,
-    backgroundColor: colors.card,
-    color: colors.foreground,
-    font: "inherit",
-    boxShadow: shadow.md,
-    // Its edge where shadows don't draw.
     borderStyle: { default: null, [FORCED]: "solid" },
     borderColor: { default: null, [FORCED]: "CanvasText" },
+    borderRadius: radius.lg,
+    cornerShape: radius.shape,
+    backgroundColor: {
+      default: "transparent",
+      ":hover": `color-mix(in oklab, ${colors.muted} 80%, transparent)`,
+    },
+    color: colors.foreground,
+    font: "inherit",
+    textAlign: "start",
     cursor: "pointer",
     outline: {
       default: "none",
       ":focus-visible": `${size.ringWidth} solid ${colors.ring}`,
     },
-    outlineOffset: size.ringOffset,
-    transitionProperty: { default: "box-shadow", [REDUCED]: "none" },
+    outlineOffset: 0,
+    transitionProperty: {
+      default: "background-color, box-shadow",
+      [REDUCED]: "none",
+    },
     transitionDuration: duration.ui,
     transitionTimingFunction: duration.ease,
   },
-  // Opened: a quiet ring in the brand's tone, the card as it was.
+  // An Ask AI step: room for what it does under its name, and the
+  // faintest edge of its tile's lavender; no wash of its own.
+  cardAi: {
+    paddingBlock: space["2"],
+    justifyContent: "flex-start",
+    boxShadow: `inset 0 0 0 1px color-mix(in oklab, ${colors.lavender} 12%, ${colors.border})`,
+  },
+  // Opened: a quiet ring of evergreen, the faintest wash of it.
   cardChosen: {
-    boxShadow: `${shadow.md}, 0 0 0 ${size.hairline} color-mix(in oklab, ${colors.primary} 55%, transparent)`,
+    backgroundColor: {
+      default: CHOSEN_WASH,
+      ":hover": `color-mix(in oklab, ${colors.mintDeep} 9%, ${colors.card})`,
+    },
+    boxShadow: `inset 0 0 0 1.5px ${CHOSEN}`,
     borderWidth: { default: null, [FORCED]: 2 },
     borderColor: { default: null, [FORCED]: "Highlight" },
   },
-  // What starts it: a card of the drawing, not a step.
-  cardStill: { cursor: "inherit" },
+  head: {
+    display: "flex",
+    alignItems: "center",
+    gap: space["2"],
+    minWidth: 0,
+  },
+  // While its builders edit: the words end before the row's menu (24px,
+  // 6px in from the card's end), so a long line never runs under it.
+  headMenu: { paddingInlineEnd: space["6"] },
+  // Six dots, for the hand that will move the row: drawn, never an icon.
+  grip: {
+    flexShrink: 0,
+    width: 6,
+    height: 10,
+    marginInlineEnd: -2,
+    backgroundImage: `radial-gradient(circle, ${colors.mutedForeground} 0 1px, transparent 1.25px)`,
+    backgroundSize: "3px 3.5px",
+    opacity: { default: 0.45, [FORCED]: 1 },
+  },
+  // A step's mark on its tile, tinted by its kind (stepTones), a hairline
+  // round it so a white one still stands off its row.
   tile: {
     display: "grid",
     placeItems: "center",
@@ -193,9 +371,7 @@ const styles = stylex.create({
     height: size.avatarSm,
     borderRadius: radius.lg,
     cornerShape: radius.shape,
-    backgroundColor: colors.card,
-    boxShadow: shadow.sm,
-    color: colors.mintDeep,
+    boxShadow: `inset 0 0 0 1px color-mix(in oklab, ${colors.foreground} 7%, transparent)`,
     borderWidth: { default: 0, [FORCED]: 1 },
     borderStyle: { default: null, [FORCED]: "solid" },
     borderColor: { default: null, [FORCED]: "CanvasText" },
@@ -203,11 +379,12 @@ const styles = stylex.create({
   words: {
     display: "flex",
     flexDirection: "column",
+    alignItems: "flex-start",
     flexGrow: 1,
     minWidth: 0,
-    textAlign: "center",
   },
   title: {
+    maxWidth: "100%",
     overflow: "hidden",
     fontSize: font.textSm,
     lineHeight: font.textSmLine,
@@ -216,6 +393,7 @@ const styles = stylex.create({
     whiteSpace: "nowrap",
   },
   subtitle: {
+    maxWidth: "100%",
     overflow: "hidden",
     fontSize: font.textXs,
     lineHeight: font.textXsLine,
@@ -223,28 +401,149 @@ const styles = stylex.create({
     textOverflow: "ellipsis",
     whiteSpace: "nowrap",
   },
-  // A card's pills: above it, flush with its left edge, side by side.
-  pills: {
-    position: "absolute",
-    insetBlockEnd: "100%",
-    insetInlineStart: `calc(-1 * ${space["1"]})`,
-    display: "flex",
-    gap: space["1"],
-    maxWidth: "100%",
-    padding: space["1"],
+  guard: { display: "inline-flex", marginBlockStart: space["1"] },
+  // What an Ask AI step does, under its name: two lines at most.
+  summary: {
+    display: "-webkit-box",
+    WebkitBoxOrient: "vertical",
+    WebkitLineClamp: 2,
     overflow: "hidden",
+    paddingInlineStart: `calc(6px + ${size.avatarSm} + 2 * ${space["2"]} - 2px)`,
+    fontSize: font.textXs,
+    lineHeight: font.textXsLine,
+    color: colors.mutedForeground,
+  },
+  // The caption over a branching step's ways.
+  heading: {
+    display: "flex",
+    alignItems: "center",
+    gap: space["2"],
+    paddingInlineStart: space["1"],
+    fontSize: font.textXs,
+    lineHeight: font.textXsLine,
+    fontWeight: font.weightMedium,
+    color: colors.mutedForeground,
+    pointerEvents: "none",
+  },
+  // A way's row: on the rail, its name in a pill, its line on to its port.
+  branch: {
+    zIndex: 1,
+    display: "flex",
+    alignItems: "center",
+    paddingInlineStart: 26,
+    pointerEvents: "none",
+  },
+  rail: {
+    position: "absolute",
+    insetInlineStart: 10,
+    width: 1,
+    backgroundColor: { default: colors.border, [FORCED]: "CanvasText" },
+  },
+  railTo: (top: number, bottom: string) => ({
+    insetBlockStart: top,
+    insetBlockEnd: bottom,
+  }),
+  tick: {
+    position: "absolute",
+    insetBlockStart: "50%",
+    insetInlineStart: 10,
+    width: 12,
+    height: 1,
+    backgroundColor: { default: colors.border, [FORCED]: "CanvasText" },
+  },
+  pill: {
+    display: "inline-flex",
+    alignItems: "center",
+    gap: space["1"],
+    flexShrink: 1,
+    minWidth: 0,
+    maxWidth: "75%",
+    height: 24,
+    paddingInlineStart: space["2"],
+    paddingInlineEnd: space["1"],
+    borderWidth: 1,
+    borderStyle: "solid",
+    borderColor: { default: colors.border, [FORCED]: "CanvasText" },
+    borderRadius: radius.full,
+    backgroundColor: colors.card,
+    fontSize: font.textSm,
+    lineHeight: font.textSmLine,
+    color: colors.foreground,
     whiteSpace: "nowrap",
   },
-  // A way's name on its line: the ground behind it, so the line stops at its edge.
-  label: {
-    position: "absolute",
-    zIndex: 2,
-    translate: "-50% -50%",
-    padding: size.hairline,
-    borderRadius: radius.full,
-    backgroundColor: colors.muted,
-    pointerEvents: "none",
+  pillName: {
+    overflow: "hidden",
+    marginInlineStart: space["1"],
+    textOverflow: "ellipsis",
+  },
+  pillChevron: { display: "inline-flex", color: colors.pine },
+  // The way taken when no other is: a quiet word, no pill.
+  fallback: {
+    paddingInline: space["2"],
+    fontSize: font.textSm,
+    lineHeight: font.textSmLine,
+    color: colors.mutedForeground,
     whiteSpace: "nowrap",
+  },
+  lead: {
+    flexGrow: 1,
+    minWidth: space["4"],
+    height: 1,
+    marginInlineStart: space["2"],
+    backgroundColor: { default: colors.border, [FORCED]: "CanvasText" },
+  },
+  // What starts it, on its stage's panel.
+  start: {
+    display: "flex",
+    flexDirection: "column",
+    gap: space["2"],
+    padding: space["3"],
+    overflow: "hidden",
+  },
+  startTitle: {
+    fontSize: font.textSm,
+    lineHeight: font.textSmLine,
+    fontWeight: font.weightMedium,
+    color: colors.foreground,
+  },
+  startHint: {
+    display: "-webkit-box",
+    WebkitBoxOrient: "vertical",
+    WebkitLineClamp: 2,
+    overflow: "hidden",
+    margin: 0,
+    fontSize: font.textXs,
+    lineHeight: font.textXsLine,
+    color: colors.mutedForeground,
+  },
+  startPills: { display: "flex", flexWrap: "wrap", gap: space["1"] },
+  // The canvas's tools over its top left corner.
+  corner: {
+    position: "absolute",
+    zIndex: 5,
+    insetBlockStart: space["4"],
+    insetInlineStart: space["4"],
+    display: "flex",
+    alignItems: "center",
+    gap: space["1"],
+    padding: space["1"],
+    borderRadius: radius.xl,
+    cornerShape: radius.shape,
+    backgroundColor: colors.card,
+    boxShadow: shadow.lg,
+    outlineWidth: { default: null, [FORCED]: 1 },
+    outlineStyle: { default: null, [FORCED]: "solid" },
+    outlineColor: { default: null, [FORCED]: "CanvasText" },
+  },
+  // What is happening to the draft, over the canvas's top, in the middle.
+  notice: {
+    position: "absolute",
+    zIndex: 5,
+    insetBlockStart: space["4"],
+    insetInline: space["16"],
+    display: "flex",
+    justifyContent: "center",
+    pointerEvents: "none",
   },
   // Its zoom and Run, on a bar at its foot, in the middle.
   foot: {
@@ -292,7 +591,7 @@ const styles = stylex.create({
     color: colors.mutedForeground,
   },
   // A step's panel, docked at the canvas's end edge.
-  panel: {
+  stepPanel: {
     position: "absolute",
     zIndex: 20,
     insetBlockStart: space["4"],
@@ -304,17 +603,247 @@ const styles = stylex.create({
     flexDirection: "column",
     userSelect: "text",
   },
+  // Lines while a builder points: those joined light up, the rest go quiet.
+  lineQuiet: { opacity: 0.35 },
+  lineLit: { strokeWidth: 2 },
+  lineEase: {
+    transitionProperty: {
+      default: "opacity, stroke, stroke-width",
+      [REDUCED]: "none",
+    },
+    transitionDuration: duration.ui,
+    transitionTimingFunction: duration.ease,
+  },
+  // A way with no steps, run on past them: dashed and muted, until lit.
+  bypass: {
+    stroke: {
+      default: `color-mix(in oklab, ${colors.mutedForeground} 55%, transparent)`,
+      [FORCED]: "CanvasText",
+    },
+    strokeDasharray: "4 4",
+  },
+  bypassLit: { stroke: { default: FLOW, [FORCED]: "CanvasText" } },
+  arrowQuiet: {
+    fill: {
+      default: `color-mix(in oklab, ${colors.mutedForeground} 55%, transparent)`,
+      [FORCED]: "CanvasText",
+    },
+  },
+  // What a pointer takes on a line: wide, unseen.
+  hit: {
+    fill: "none",
+    stroke: "transparent",
+    strokeWidth: 16,
+    pointerEvents: "stroke",
+  },
+  // A line's `+`: shown while its line is pointed at, or it has focus.
+  insert: {
+    zIndex: 6,
+    display: "grid",
+    placeItems: "center",
+    boxSizing: "border-box",
+    width: 20,
+    height: 20,
+    margin: 0,
+    padding: 0,
+    borderWidth: 1,
+    borderStyle: "solid",
+    borderColor: { default: FLOW, [FORCED]: "CanvasText" },
+    borderRadius: radius.full,
+    backgroundColor: colors.card,
+    boxShadow: shadow.sm,
+    color: { default: FLOW, [FORCED]: "CanvasText" },
+    cursor: "pointer",
+    translate: "-50% -50%",
+    opacity: { default: 0, ":hover": 1, ":focus-visible": 1 },
+    scale: { default: 0.85, ":hover": 1, ":focus-visible": 1 },
+    outline: {
+      default: "none",
+      ":focus-visible": `${size.ringWidth} solid ${colors.ring}`,
+    },
+    outlineOffset: 2,
+    transitionProperty: { default: "opacity, scale", [REDUCED]: "none" },
+    transitionDuration: duration.ui,
+    transitionTimingFunction: duration.ease,
+  },
+  shown: { opacity: 1, scale: 1 },
+  // The gap between two rows: an accent hairline and a small `+` pill, shown
+  // while pointed at or focused.
+  gap: {
+    zIndex: 4,
+    display: "flex",
+    alignItems: "center",
+    justifyContent: "center",
+    margin: 0,
+    padding: 0,
+    borderWidth: 0,
+    backgroundColor: "transparent",
+    color: { default: FLOW, [FORCED]: "CanvasText" },
+    cursor: "pointer",
+    opacity: { default: 0, ":hover": 1, ":focus-visible": 1 },
+    borderRadius: radius.md,
+    outline: {
+      default: "none",
+      ":focus-visible": `${size.ringWidth} solid ${colors.ring}`,
+    },
+    outlineColor: { default: null, [FORCED]: "Highlight" },
+    outlineOffset: 1,
+    transitionProperty: { default: "opacity", [REDUCED]: "none" },
+    transitionDuration: duration.ui,
+    transitionTimingFunction: duration.ease,
+  },
+  gapLine: {
+    position: "absolute",
+    insetInline: space["2"],
+    insetBlockStart: "50%",
+    height: 1.5,
+    translate: "0 -50%",
+    borderRadius: radius.full,
+    backgroundColor: { default: FLOW, [FORCED]: "CanvasText" },
+  },
+  gapPill: {
+    position: "relative",
+    display: "inline-flex",
+    alignItems: "center",
+    justifyContent: "center",
+    width: 28,
+    height: 16,
+    borderRadius: radius.full,
+    backgroundColor: { default: FLOW, [FORCED]: "Highlight" },
+    color: { default: colors.card, [FORCED]: "HighlightText" },
+    boxShadow: shadow.sm,
+  },
+  // A row's menu, at its end: shown while its row is pointed at, open or focused.
+  rowMenu: {
+    opacity: { default: 0, ":focus-within": 1, ":hover": 1 },
+    transitionProperty: { default: "opacity", [REDUCED]: "none" },
+    transitionDuration: duration.ui,
+    transitionTimingFunction: duration.ease,
+  },
+  // The foot of a stage that stops the run.
+  stop: {
+    zIndex: 1,
+    display: "flex",
+    alignItems: "center",
+    gap: space["2"],
+    paddingInline: space["2"],
+    borderTopWidth: 1,
+    borderTopStyle: "dashed",
+    borderTopColor: { default: colors.border, [FORCED]: "CanvasText" },
+    fontSize: font.textXs,
+    lineHeight: font.textXsLine,
+    color: colors.mutedForeground,
+  },
+  stopCode: {
+    overflow: "hidden",
+    fontFamily: font.mono,
+    textOverflow: "ellipsis",
+    whiteSpace: "nowrap",
+  },
+  // A try's way when it fails: a warmer edge than the others.
+  pillCatch: {
+    borderColor: {
+      default: `color-mix(in oklab, ${colors.warning} 35%, ${colors.border})`,
+      [FORCED]: "CanvasText",
+    },
+    backgroundColor: `color-mix(in oklab, ${colors.warningSubtle} 40%, ${colors.card})`,
+  },
+  // Where it ends: a compact card past everything, level with the stages'
+  // headers, in the same frame as a stage's panel.
+  end: {
+    zIndex: 1,
+    display: "flex",
+    alignItems: "center",
+    gap: space["2"],
+    boxSizing: "border-box",
+    margin: 0,
+    paddingInline: space["3"],
+    borderWidth: 1,
+    borderStyle: "solid",
+    borderColor: { default: colors.border, [FORCED]: "CanvasText" },
+    borderRadius: radius.lg,
+    cornerShape: radius.shape,
+    backgroundColor: colors.card,
+    boxShadow: shadow.sm,
+    color: colors.foreground,
+    font: "inherit",
+    textAlign: "start",
+    outline: {
+      default: "none",
+      ":focus-visible": `${size.ringWidth} solid ${colors.ring}`,
+    },
+    outlineOffset: 2,
+    transitionProperty: {
+      default: "background-color, box-shadow",
+      [REDUCED]: "none",
+    },
+    transitionDuration: duration.ui,
+    transitionTimingFunction: duration.ease,
+  },
+  endPressable: {
+    cursor: "pointer",
+    backgroundColor: {
+      default: colors.card,
+      ":hover": `color-mix(in oklab, ${colors.muted} 60%, ${colors.card})`,
+    },
+  },
+  endChosen: {
+    backgroundColor: CHOSEN_WASH,
+    boxShadow: `inset 0 0 0 1px ${CHOSEN}, ${shadow.sm}`,
+    borderColor: {
+      default: CHOSEN,
+      [FORCED]: "Highlight",
+    },
+    borderWidth: { default: 1, [FORCED]: 2 },
+  },
+  // A solid green disc with a white tick: the run's good end.
+  endTile: {
+    display: "grid",
+    placeItems: "center",
+    flexShrink: 0,
+    width: 22,
+    height: 22,
+    borderRadius: radius.full,
+    backgroundColor: { default: colors.successFill, [FORCED]: "CanvasText" },
+    color: { default: colors.successFillForeground, [FORCED]: "Canvas" },
+    [iconVars.size]: "14px",
+    [iconVars.stroke]: "2.5",
+  },
+  // What starts it, as a button for its builders.
+  startPress: {
+    position: "absolute",
+    inset: 0,
+    margin: 0,
+    borderWidth: 0,
+    borderRadius: radius.lg,
+    cornerShape: radius.shape,
+    backgroundColor: {
+      default: "transparent",
+      ":hover": `color-mix(in oklab, ${colors.muted} 50%, transparent)`,
+    },
+    color: "inherit",
+    font: "inherit",
+    textAlign: "start",
+    cursor: "pointer",
+    outline: {
+      default: "none",
+      ":focus-visible": `${size.ringWidth} solid ${colors.ring}`,
+    },
+  },
+  // Over what starts it, so a see-through wash.
+  startChosen: {
+    backgroundColor: `color-mix(in oklab, ${colors.mintDeep} 6%, transparent)`,
+    boxShadow: `inset 0 0 0 1.5px ${CHOSEN}`,
+    borderWidth: { default: null, [FORCED]: 2 },
+    borderStyle: { default: null, [FORCED]: "solid" },
+    borderColor: { default: null, [FORCED]: "Highlight" },
+  },
 });
 
 // The layout's places come in as values: StyleX reads only its own file's constants.
 const place = stylex.create({
   at: (x: number, y: number) => ({ left: x, top: y }),
-  // A card's box, centred on its x.
-  box: (width: number, height: number) => ({
-    width,
-    height,
-    marginInlineStart: -width / 2,
-  }),
+  size: (width: number, height: number) => ({ width, height }),
 });
 
 /** A step kind's mark. */
@@ -327,7 +856,7 @@ const kindIcons: Record<string, IconData> = {
   wait: HourglassIcon,
   waitForEvent: HourglassIcon,
   try: ShieldAlertIcon,
-  raise: CircleCheckIcon,
+  raise: CircleMinusIcon,
 };
 
 /** What a step kind's card says: its kind, and in a line what such a step does. */
@@ -402,9 +931,9 @@ export const useKindWords = (): ((kind: string) => KindWords) => {
       }),
     },
     raise: {
-      kind: t({ message: "End", context: "a workflow step that ends it" }),
-      line: t`End · Stops and says why`,
-      hint: t`Ends the workflow: at the end it says what it gives back, in a lane it stops and says why.`,
+      kind: t({ message: "Stop", context: "a workflow step that ends it" }),
+      line: t`Stop · Ends the run and says why`,
+      hint: t`Ends the run and says why.`,
     },
   };
   return (kind) => words[kind] ?? { kind, line: kind };
@@ -448,13 +977,20 @@ const humanized = (id: string): string => {
   return text.charAt(0).toUpperCase() + text.slice(1);
 };
 
+/** A step's name, from its ID and its title: the title, else the ID in words. */
+export const stepTitle = (
+  id: string,
+  title: string | null | undefined
+): string =>
+  title === null || title === undefined || title.trim() === ""
+    ? humanized(id)
+    : title;
+
 /** A step's name: its title, else its ID in words. */
 export const stepName = (task: DiagramTask): string =>
-  task.label === null || task.label.trim() === ""
-    ? humanized(task.id)
-    : task.label;
+  stepTitle(task.id, task.label);
 
-/** What a way of a step is called, on its line and as the list inside it. */
+/** What a way of a step is called, on its row and as the list inside it. */
 export const useScopeWords = (): ((scope: DiagramScope) => string) => {
   const { t } = useLingui();
   const words = new Map<DiagramScope["kind"], string>([
@@ -477,74 +1013,77 @@ export const useScopeWords = (): ((scope: DiagramScope) => string) => {
 };
 
 /**
- * A card's mark on a tile: the logo of the app it acts in, else its kind's
- * icon; what such a step does under the pointer.
+ * What a way of `task` is called: as `useScopeWords` says, but the way
+ * none of its named cases takes reads "Otherwise", not "No".
+ */
+const useWayWords = (): ((
+  task: DiagramTask,
+  scope: DiagramScope
+) => string) => {
+  const { t } = useLingui();
+  const scopeOf = useScopeWords();
+  return (task, scope) =>
+    scope.kind === "else" &&
+    task.scopes.some(({ kind, name }) => kind === "then" && name !== null)
+      ? t`Otherwise`
+      : scopeOf(scope);
+};
+
+/** What a step's tile is tinted as (step-tones.styles.ts). */
+export type StepTone = keyof typeof stepTones;
+
+/** The tone of a step of `kind`: `app` where its tile shows an app's own mark. */
+export const toneOf = (kind: string, app: StepApp | undefined): StepTone => {
+  if (app?.logo !== undefined) {
+    return "app";
+  }
+  if (kind === "generate") {
+    return "ai";
+  }
+  return kind === "decide" ? "person" : "plain";
+};
+
+/**
+ * A row's mark on a tile of its kind's tone: the logo of the app it acts
+ * in, else its kind's icon; what such a step does under the pointer.
  */
 const Mark = ({
   icon,
   hint,
   app,
+  tone,
 }: {
   icon: IconData;
   hint?: string;
   app?: StepApp;
+  tone: StepTone;
 }) => (
   // What such a step does shows under the pointer as the browser's own
   // hint; a screen reader hears it with the step (its description). The
   // tile itself is for the eye: no control, no name in the step's name.
   // The app's name is in the quiet line.
-  <span aria-hidden="true" title={hint} {...stylex.props(styles.tile)}>
+  <span
+    aria-hidden="true"
+    title={hint}
+    {...stylex.props(styles.tile, stepTones[tone])}
+  >
     <StepMark app={app} icon={icon} tile="sm" />
   </span>
 );
 
-/** A card's face: its mark, then its title and its quiet line. */
-const Face = ({
-  icon,
-  hint,
-  app,
-  title,
-  line,
-}: {
-  icon: IconData;
-  hint?: string;
-  app?: StepApp;
+/** What starts it, as its stage says: by its first trigger's kind. */
+interface StartWords {
   title: string;
-  line?: string;
-}) => (
-  <>
-    <Mark app={app} hint={hint} icon={icon} />
-    <span {...stylex.props(styles.words)}>
-      <span {...stylex.props(styles.title)}>{title}</span>
-      {line === undefined ? null : (
-        <span {...stylex.props(styles.subtitle)}>{line}</span>
-      )}
-    </span>
-  </>
-);
-
-/** The pill above a step's card when it runs only if its condition holds. */
-const Pills = ({ task }: { task: DiagramTask }) => {
-  const { t } = useLingui();
-  if (!task.guarded) {
-    return null;
-  }
-  return (
-    <span aria-hidden="true" {...stylex.props(styles.pills)}>
-      <Badge size="sm" variant="secondary">
-        {t`Only if its condition holds`}
-      </Badge>
-    </span>
-  );
-};
-
-/** What starts it, as the card at the top says: by its first trigger's kind. */
-const useStartWords = (): ((trigger: TriggerKind | null | undefined) => {
-  title: string;
-  line?: string;
   hint?: string;
   icon: IconData;
-}) => {
+  /** What starts it, in pills under what it does. */
+  pills: { icon: IconData; words: string }[];
+}
+
+/** What starts it, as its stage says: by its first trigger's kind. */
+export const useStartWords = (): ((
+  trigger: TriggerKind | null | undefined
+) => StartWords) => {
   const { t } = useLingui();
   return (trigger) => {
     if (trigger === undefined) {
@@ -552,43 +1091,50 @@ const useStartWords = (): ((trigger: TriggerKind | null | undefined) => {
       return {
         title: t({ message: "Starts", context: "where a workflow starts" }),
         icon: PlayIcon,
+        pills: [],
       };
     }
     if (trigger === null) {
       return {
         title: t`By hand or from a chat`,
-        line: t`Start · By hand`,
         hint: t`Someone starts it, here or by asking Grasp.`,
         icon: PlayIcon,
+        pills: [
+          {
+            icon: PlayIcon,
+            words: t({ message: "By hand", context: "what starts a workflow" }),
+          },
+        ],
       };
     }
-    const kinds: Record<
-      TriggerKind,
-      { title: string; line: string; hint: string; icon: IconData }
-    > = {
+    const kinds: Record<TriggerKind, StartWords> = {
       schedule: {
         title: t`On a schedule`,
-        line: t`Start · Schedule`,
         hint: t`Starts the workflow at set times, in your time zone.`,
         icon: CalendarIcon,
+        pills: [{ icon: CalendarIcon, words: t`Schedule` }],
       },
       email: {
         title: t`When an email arrives`,
-        line: t`Start · Its own address`,
         hint: t`Mail sent to the workflow's own address starts it.`,
         icon: InboxIcon,
+        pills: [{ icon: InboxIcon, words: t`Email` }],
       },
       connector: {
         title: t`New mail or a new file`,
-        line: t`Start · Google or Microsoft 365`,
         hint: t`Starts when a new message or file arrives in a connected account.`,
         icon: MailIcon,
+        // Product names: never translated.
+        pills: [
+          { icon: MailIcon, words: "Google" },
+          { icon: MailIcon, words: "Microsoft 365" },
+        ],
       },
       webhook: {
         title: t`From a webhook`,
-        line: t`Start · Webhook`,
         hint: t`Another system calls an address an admin made.`,
         icon: LinkIcon,
+        pills: [{ icon: LinkIcon, words: t`Webhook` }],
       },
     };
     return kinds[trigger];
@@ -625,32 +1171,43 @@ const thenOf = (
 };
 
 /**
- * A step's card: a button that opens it, one tab stop among them all,
+ * A step's row: a button that opens it, one tab stop among them all,
  * pressed while it is the step open (canvas-behaviour.ts `chosen`).
  */
 const StepCard = ({
   card,
   described,
   app,
+  hover,
 }: {
   card: PlacedCard;
   /** The ID of the words that say what it is and where it goes. */
   described: string;
   app: StepApp | undefined;
+  /** While the canvas edits: where pointing at it is kept. */
+  hover?: HoverStore;
 }) => {
+  const { t } = useLingui();
   const lineOf = useStepLine();
   const kindOf = useKindWords();
   const { task } = card;
+  const ai = card.look === "ai";
+  const { hint } = kindOf(task.kind);
+  const pointed = { stage: card.stage, step: task.id };
   const shut = stylex.props(
+    styles.placed,
     styles.card,
-    place.box(CARD_W, CARD_H),
-    place.at(card.x, card.y)
+    ai && styles.cardAi,
+    place.at(card.x, card.y),
+    place.size(card.width, card.height)
   );
   const open = stylex.props(
+    styles.placed,
     styles.card,
+    ai && styles.cardAi,
     styles.cardChosen,
-    place.box(CARD_W, CARD_H),
-    place.at(card.x, card.y)
+    place.at(card.x, card.y),
+    place.size(card.width, card.height)
   );
   return usePart(
     canvasBehaviour,
@@ -658,19 +1215,58 @@ const StepCard = ({
     { value: task.id },
     {
       "aria-describedby": described,
+      ...(hover === undefined
+        ? {}
+        : {
+            onPointerEnter: () => {
+              hover.set(pointed);
+            },
+            onPointerLeave: () => {
+              hover.leave(pointed);
+            },
+          }),
       className: ({ chosen }: { chosen: boolean }) =>
         (chosen ? open : shut).className,
       style: ({ chosen }: { chosen: boolean }) => (chosen ? open : shut).style,
       children: (
         <>
-          <Face
-            app={app}
-            hint={kindOf(task.kind).hint}
-            icon={kindIconOf(task.kind)}
-            line={lineOf(task, app)}
-            title={stepName(task)}
-          />
-          <Pills task={task} />
+          <span
+            {...stylex.props(
+              styles.head,
+              hover !== undefined && styles.headMenu
+            )}
+          >
+            {hover === undefined ? null : (
+              // The hand that will move the row: only for its builders.
+              <span aria-hidden="true" {...stylex.props(styles.grip)} />
+            )}
+            <Mark
+              app={app}
+              hint={hint}
+              icon={kindIconOf(task.kind)}
+              tone={toneOf(task.kind, app)}
+            />
+            <span {...stylex.props(styles.words)}>
+              <span {...stylex.props(styles.title)}>{stepName(task)}</span>
+              <span {...stylex.props(styles.subtitle)}>
+                {lineOf(task, app)}
+              </span>
+              {task.guarded ? (
+                // Said in its description: for the eye here.
+                <span aria-hidden="true" {...stylex.props(styles.guard)}>
+                  <Badge size="sm" variant="secondary">
+                    {t`Only if its condition holds`}
+                  </Badge>
+                </span>
+              ) : null}
+            </span>
+          </span>
+          {ai && hint !== undefined ? (
+            // Said in its description: for the eye here.
+            <span aria-hidden="true" {...stylex.props(styles.summary)}>
+              {hint}
+            </span>
+          ) : null}
         </>
       ),
     },
@@ -681,14 +1277,161 @@ const StepCard = ({
 /** What the drawing needs to draw a step. */
 interface Drawn {
   cards: ReadonlyMap<string, PlacedCard>;
-  /** The names on each step's ways' lines, by the step's ID. */
-  labels: ReadonlyMap<string, LaneLabel[]>;
   ways: ThenOf;
+  chosen: string | null;
   appOf: StepAppOf;
+  /** The rows that add a step after each step, by its ID. */
+  adds: ReadonlyMap<string, PlacedAdd>;
+  /** The rows that add a way to each branching step, by its ID. */
+  addBranches: ReadonlyMap<string, PlacedAddBranch>;
+  /** Each branching step's ways, by its ID. */
+  branches: ReadonlyMap<string, PlacedBranch[]>;
+  editing: CanvasEditing | undefined;
+  hover: HoverStore;
 }
 
+/** A control at `x`, `y`, `width` by `height` on the canvas. */
+const Placed = ({
+  x,
+  y,
+  width,
+  height,
+  plate = false,
+  children,
+}: {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  /** Solid under its control, which is see-through. */
+  plate?: boolean;
+  children: ReactNode;
+}) => (
+  <span
+    {...stylex.props(
+      styles.placed,
+      styles.control,
+      plate && styles.plate,
+      place.at(x, y),
+      place.size(width, height)
+    )}
+  >
+    {children}
+  </span>
+);
+
+/** A row that adds a step after the stage's last, while the canvas edits. */
+const AddStep = ({
+  add,
+  after,
+  editing,
+}: {
+  add: PlacedAdd;
+  after: string;
+  editing: CanvasEditing;
+}) => {
+  const { t } = useLingui();
+  return (
+    <Placed height={add.height} width={add.width} x={add.x} y={add.y}>
+      <ActionPicker
+        lackOf={editing.lackOf}
+        locked={editing.locked}
+        members={editing.members}
+        onPick={(choice) => {
+          editing.onInsert(add.at, choice);
+        }}
+      >
+        {() => (
+          <Button
+            aria-label={t`Add a step after ${after}`}
+            disabled={editing.locked}
+            size="sm"
+            style={styles.fill}
+            variant="outline"
+          >
+            <Icon icon={PlusIcon} />
+            {t`Add step`}
+          </Button>
+        )}
+      </ActionPicker>
+    </Placed>
+  );
+};
+
+/** A row's menu, at its end: duplicate or delete its step. */
+const RowMenu = ({
+  card,
+  name,
+  editing,
+  hover,
+  chosen,
+}: {
+  card: PlacedCard;
+  name: string;
+  editing: CanvasEditing;
+  hover: HoverStore;
+  chosen: boolean;
+}) => {
+  const { t } = useLingui();
+  const { task } = card;
+  const pointed = useHovered(hover, (now) => now?.step === task.id);
+  const [open, setOpen] = useState(false);
+  const top = card.y + (Math.min(card.height, ROW_H) - 24) / 2;
+  return (
+    <Placed height={24} width={24} x={card.x + card.width - 30} y={top}>
+      <span
+        onPointerEnter={() => {
+          hover.set({ stage: card.stage, step: task.id });
+        }}
+        onPointerLeave={() => {
+          hover.leave({ stage: card.stage, step: task.id });
+        }}
+        {...stylex.props(
+          styles.fill,
+          styles.rowMenu,
+          (pointed || open || chosen) && styles.shown
+        )}
+      >
+        <DropdownMenu onOpenChange={setOpen} open={open && !editing.locked}>
+          <DropdownMenuTrigger asChild>
+            <Button
+              aria-label={t`More for ${name}`}
+              disabled={editing.locked}
+              focusableWhenDisabled
+              size="icon-xs"
+              style={styles.fill}
+              variant="ghost"
+            >
+              <Icon icon={EllipsisIcon} />
+            </Button>
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="end">
+            <DropdownMenuItem
+              icon={CopyIcon}
+              onSelect={() => {
+                editing.onDuplicate(task);
+              }}
+            >
+              {t`Duplicate`}
+            </DropdownMenuItem>
+            <DropdownMenuItem
+              icon={TrashIcon}
+              onSelect={() => {
+                editing.onDelete(task);
+              }}
+              variant="destructive"
+            >
+              {t`Delete`}
+            </DropdownMenuItem>
+          </DropdownMenuContent>
+        </DropdownMenu>
+      </span>
+    </Placed>
+  );
+};
+
 /**
- * Steps in the order the workflow reads them, as a list: each step's card,
+ * Steps in the order the workflow reads them, as a list: each step's row,
  * the words that say what it is and where it goes, and its ways as lists
  * inside it.
  */
@@ -713,27 +1456,25 @@ const StepList = ({
 
 const StepItem = ({ task, drawn }: { task: DiagramTask; drawn: Drawn }) => {
   const { t } = useLingui();
-  const scopeOf = useScopeWords();
+  const wayOf = useWayWords();
   const kindOf = useKindWords();
   const said = useId();
   const card = drawn.cards.get(task.id);
+  const add = drawn.adds.get(task.id);
+  const addBranch = drawn.addBranches.get(task.id);
+  const { editing } = drawn;
+  const name = stepName(task);
+  const chosen = drawn.chosen === task.id;
   return (
-    <li aria-label={stepName(task)} data-pointer={task.pointer}>
+    <li aria-label={name} data-pointer={task.pointer}>
       {card === undefined ? null : (
-        <StepCard app={drawn.appOf(task)} card={card} described={said} />
+        <StepCard
+          app={drawn.appOf(task)}
+          card={card}
+          described={said}
+          hover={editing === undefined ? undefined : drawn.hover}
+        />
       )}
-      {drawn.labels.get(task.id)?.map((label) => (
-        // A way's name on its line: for the eye; the list inside says it.
-        <span
-          aria-hidden="true"
-          key={label.id}
-          {...stylex.props(styles.label, place.at(label.x, label.y))}
-        >
-          <Badge size="sm" variant="secondary">
-            {scopeOf(label.scope)}
-          </Badge>
-        </span>
-      ))}
       <span id={said} {...stylex.props(visuallyHidden)}>
         {[
           kindOf(task.kind).hint,
@@ -745,11 +1486,94 @@ const StepItem = ({ task, drawn }: { task: DiagramTask; drawn: Drawn }) => {
           .map((words) => words.replace(/\.$/u, ""))
           .join(". ")}
       </span>
+      {card === undefined || editing === undefined ? null : (
+        <RowMenu
+          card={card}
+          chosen={chosen}
+          editing={editing}
+          hover={drawn.hover}
+          name={name}
+        />
+      )}
+      {add === undefined || editing === undefined ? null : (
+        <AddStep add={add} after={name} editing={editing} />
+      )}
+      {editing === undefined
+        ? null
+        : drawn.branches
+            .get(task.id)
+            ?.filter(({ empty }) => empty)
+            .map((branch) => {
+              const way = wayOf(task, branch.scope);
+              return (
+                <Placed
+                  height={22}
+                  key={branch.id}
+                  plate
+                  width={22}
+                  x={branch.port.x - 11}
+                  y={branch.port.y - 11}
+                >
+                  <ActionPicker
+                    lackOf={editing.lackOf}
+                    locked={editing.locked}
+                    members={editing.members}
+                    onPick={(choice) => {
+                      editing.onInsert({ ...branch.list, index: 0 }, choice);
+                    }}
+                    side="right"
+                  >
+                    {() => (
+                      <Button
+                        aria-label={t`Add a step to ${way}`}
+                        disabled={editing.locked}
+                        focusableWhenDisabled
+                        size="icon-xs"
+                        style={styles.fill}
+                        variant="outline"
+                      >
+                        <Icon icon={PlusIcon} />
+                      </Button>
+                    )}
+                  </ActionPicker>
+                </Placed>
+              );
+            })}
+      {addBranch === undefined || editing === undefined ? null : (
+        <Placed
+          height={addBranch.height - 8}
+          width={addBranch.width - 26}
+          x={addBranch.x + 26}
+          y={addBranch.y + 4}
+        >
+          <ActionPicker
+            lackOf={editing.lackOf}
+            locked={editing.locked}
+            members={editing.members}
+            onPick={(choice) => {
+              editing.onInsert(addBranch.at, choice);
+            }}
+          >
+            {() => (
+              <Button
+                aria-label={t`Add a way to ${name}`}
+                disabled={editing.locked}
+                size="sm"
+                style={styles.fill}
+                variant="ghost"
+              >
+                <Icon icon={PlusIcon} />
+                {t`Add branch`}
+              </Button>
+            )}
+          </ActionPicker>
+        </Placed>
+      )}
       {task.scopes.map((scope) => (
         <StepList
           drawn={drawn}
           key={`${scope.kind} ${scope.name ?? ""}`}
-          label={scopeOf(scope)}
+          label={wayOf(task, scope)}
           tasks={scope.tasks}
         />
       ))}
@@ -757,23 +1581,434 @@ const StepItem = ({ task, drawn }: { task: DiagramTask; drawn: Drawn }) => {
   );
 };
 
-/** The lines and the ports they meet the cards at: for the eye alone. */
-const Lines = ({ layout }: { layout: CanvasLayout }) => (
-  <>
-    <svg aria-hidden="true" {...stylex.props(styles.lines)}>
-      {layout.lines.map(({ id, d }) => (
-        <path d={d} key={id} {...stylex.props(styles.line)} />
-      ))}
-    </svg>
-    {layout.ports.map(({ id, x, y }) => (
-      <span
-        aria-hidden="true"
-        key={id}
-        {...stylex.props(styles.port, place.at(x, y))}
-      />
-    ))}
-  </>
+/** A stage's frame: its header over its panel. For the eye: its rows say what it holds. */
+const StageFrame = ({
+  stage,
+  label,
+  icon,
+  hidden = true,
+  children,
+}: {
+  stage: PlacedStage;
+  label: string;
+  icon: IconData;
+  hidden?: boolean;
+  children?: ReactNode;
+}) => (
+  <div
+    aria-hidden={hidden ? "true" : undefined}
+    {...stylex.props(
+      styles.placed,
+      styles.stage,
+      place.at(stage.x, stage.y),
+      place.size(stage.width, stage.height)
+    )}
+  >
+    <span
+      {...stylex.props(
+        styles.stageHead,
+        place.size(stage.width, stage.panel.y - stage.y)
+      )}
+    >
+      <span {...stylex.props(styles.stageHeadIcon)}>
+        <Icon icon={icon} />
+      </span>
+      {label}
+    </span>
+    <div
+      {...stylex.props(
+        styles.panel,
+        place.at(stage.panel.x - stage.x - 1, stage.panel.y - stage.y - 1),
+        place.size(stage.panel.width, stage.panel.height)
+      )}
+    >
+      {children}
+    </div>
+  </div>
 );
+
+/** A branching step's ways, as rows on its stage, each on to its port: for the eye alone. */
+const Ways = ({
+  layout,
+  tasks,
+}: {
+  layout: CanvasLayout;
+  tasks: ReadonlyMap<string, DiagramTask>;
+}) => {
+  const { t } = useLingui();
+  const wayOf = useWayWords();
+  /** The caption over a branching step's ways, by what branches. */
+  const captionOf = (kind: string): { icon: IconData; words: string } => {
+    if (kind === "forEach") {
+      return { icon: RepeatIcon, words: t`For each item` };
+    }
+    if (kind === "try") {
+      return { icon: ShieldAlertIcon, words: t`Try / On failure` };
+    }
+    return {
+      icon: SplitIcon,
+      words: t({
+        message: "Branches",
+        context: "the ways a workflow step goes on, on its canvas",
+      }),
+    };
+  };
+  return (
+    <>
+      {layout.headings.map((heading: PlacedHeading) => {
+        const caption = captionOf(heading.kind);
+        return (
+          <span
+            aria-hidden="true"
+            key={heading.step}
+            {...stylex.props(
+              styles.placed,
+              styles.heading,
+              place.at(heading.x, heading.y),
+              place.size(heading.width, heading.height)
+            )}
+          >
+            <Icon icon={caption.icon} />
+            {caption.words}
+          </span>
+        );
+      })}
+      {layout.branches.map((branch) => {
+        const task = tasks.get(branch.step);
+        if (task === undefined) {
+          return null;
+        }
+        const name = wayOf(task, branch.scope);
+        return (
+          <span
+            aria-hidden="true"
+            key={branch.id}
+            {...stylex.props(
+              styles.placed,
+              styles.branch,
+              place.at(branch.x, branch.y),
+              place.size(branch.width, branch.height)
+            )}
+          >
+            <span
+              {...stylex.props(
+                styles.rail,
+                styles.railTo(
+                  branch.index === 0 ? -8 : -4,
+                  branch.last ? "50%" : "0px"
+                )
+              )}
+            />
+            <span {...stylex.props(styles.tick)} />
+            {branch.scope.kind === "else" ? (
+              <span {...stylex.props(styles.fallback)}>{name}</span>
+            ) : (
+              <span
+                {...stylex.props(
+                  styles.pill,
+                  branch.scope.kind === "catch" && styles.pillCatch
+                )}
+              >
+                <span {...stylex.props(styles.grip)} />
+                <span {...stylex.props(styles.pillName)}>{name}</span>
+                <span {...stylex.props(styles.pillChevron)}>
+                  <Icon icon={ChevronRightIcon} />
+                </span>
+              </span>
+            )}
+            <span {...stylex.props(styles.lead)} />
+          </span>
+        );
+      })}
+    </>
+  );
+};
+
+/** A line's arrowhead, in the flow's tone or quiet. */
+const Dart = ({ id, quiet }: { id: string; quiet: boolean }) => (
+  <marker
+    id={id}
+    markerHeight={8}
+    markerUnits="userSpaceOnUse"
+    markerWidth={8}
+    orient="auto"
+    refX={3.5}
+    refY={4}
+    viewBox="0 0 8 8"
+  >
+    <path
+      d="M 0.5 1 L 7.2 4 L 0.5 7 L 2 4 z"
+      {...stylex.props(quiet ? styles.arrowQuiet : styles.arrow)}
+    />
+  </marker>
+);
+
+/** Whether `line` joins the stage or is the line pointed at. */
+const lights = (
+  line: CanvasLayout["lines"][number],
+  stage: string | null,
+  id: string | null
+): boolean => line.id === id || (stage !== null && line.keys.includes(stage));
+
+/** No store: a canvas that doesn't edit never points. */
+const noHover = createHover();
+
+/**
+ * The lines and the ports they leave and enter by: for the eye alone.
+ * While the canvas edits (`hover`), each line takes the pointer on a wide
+ * unseen stroke, and pointing lights the lines it joins.
+ */
+const Lines = ({
+  layout,
+  hover,
+}: {
+  layout: CanvasLayout;
+  hover?: HoverStore;
+}) => {
+  const arrow = useId();
+  const quiet = useId();
+  const store = hover ?? noHover;
+  const stage = useHovered(store, (now) => now?.stage ?? null);
+  const lineId = useHovered(store, (now) => now?.line ?? null);
+  const pointed = useHovered(store, (now) => now !== null);
+  const editing = hover !== undefined;
+  return (
+    <>
+      <svg aria-hidden="true" {...stylex.props(styles.lines)}>
+        <defs>
+          {/*
+            A dart, on the line's end (ARROW_STOP short of the stage's
+            edge, canvas-layout.ts): its notch covers the line's round cap,
+            its tip stops just outside the entry port's halo.
+          */}
+          <Dart id={arrow} quiet={false} />
+          <Dart id={quiet} quiet />
+        </defs>
+        {layout.lines.map((line) => {
+          const lit = editing && lights(line, stage, lineId);
+          return (
+            <path
+              d={line.d}
+              key={line.id}
+              markerEnd={`url(#${line.bypass && !lit ? quiet : arrow})`}
+              {...stylex.props(
+                styles.line,
+                styles.lineEase,
+                line.bypass && styles.bypass,
+                line.bypass && lit && styles.bypassLit,
+                lit && styles.lineLit,
+                editing && pointed && !lit && styles.lineQuiet
+              )}
+            />
+          );
+        })}
+        {hover === undefined
+          ? null
+          : layout.lines.map((line) => (
+              <path
+                d={line.d}
+                key={`${line.id}:hit`}
+                onPointerEnter={() => {
+                  hover.set({ line: line.id });
+                }}
+                onPointerLeave={() => {
+                  hover.leave({ line: line.id });
+                }}
+                {...stylex.props(styles.hit)}
+              />
+            ))}
+      </svg>
+      {layout.ports.map(({ id, x, y, side }) => (
+        <span
+          aria-hidden="true"
+          key={id}
+          {...stylex.props(
+            side === "out" ? styles.portOut : styles.portIn,
+            place.at(x, y)
+          )}
+        />
+      ))}
+    </>
+  );
+};
+
+/** A line's `+`: shown while its line is pointed at, or it has focus. */
+const Insert = ({
+  insert,
+  label,
+  editing,
+  hover,
+  always = false,
+}: {
+  insert: PlacedInsert;
+  label: string;
+  editing: CanvasEditing;
+  hover: HoverStore;
+  /** Shown at rest too: the one place a step can go, in a workflow with none. */
+  always?: boolean;
+}) => {
+  const pointed = useHovered(
+    hover,
+    (now) => now?.line !== undefined && insert.lines.includes(now.line)
+  );
+  const [line] = insert.lines;
+  return (
+    <ActionPicker
+      lackOf={editing.lackOf}
+      locked={editing.locked}
+      members={editing.members}
+      onPick={(choice) => {
+        editing.onInsert(insert.at, choice);
+      }}
+      side="bottom"
+    >
+      {(open) => (
+        <button
+          aria-label={label}
+          disabled={editing.locked}
+          onPointerEnter={() => {
+            if (line !== undefined) {
+              hover.set({ line });
+            }
+          }}
+          onPointerLeave={() => {
+            if (line !== undefined) {
+              hover.leave({ line });
+            }
+          }}
+          type="button"
+          {...stylex.props(
+            styles.placed,
+            styles.insert,
+            (pointed || open || always) && styles.shown,
+            place.at(insert.x, insert.y)
+          )}
+        >
+          <Icon icon={PlusIcon} />
+        </button>
+      )}
+    </ActionPicker>
+  );
+};
+
+/** The gap between two rows: an accent hairline and a `+`, shown while pointed at or focused. */
+const Gap = ({
+  gap,
+  label,
+  editing,
+}: {
+  gap: PlacedGap;
+  label: string;
+  editing: CanvasEditing;
+}) => (
+  <ActionPicker
+    lackOf={editing.lackOf}
+    locked={editing.locked}
+    members={editing.members}
+    onPick={(choice) => {
+      editing.onInsert(gap.at, choice);
+    }}
+    side="right"
+  >
+    {(open) => (
+      <button
+        aria-label={label}
+        disabled={editing.locked}
+        type="button"
+        {...stylex.props(
+          styles.placed,
+          styles.gap,
+          open && styles.shown,
+          place.at(gap.x, gap.y),
+          place.size(gap.width, gap.height)
+        )}
+      >
+        <span aria-hidden="true" {...stylex.props(styles.gapLine)} />
+        <span aria-hidden="true" {...stylex.props(styles.gapPill)}>
+          <Icon icon={PlusIcon} />
+        </span>
+      </button>
+    )}
+  </ActionPicker>
+);
+
+/** The End as one of the canvas's buttons, among the steps. */
+const PressableEnd = ({
+  look,
+  children,
+}: {
+  look: ReturnType<typeof stylex.props>;
+  children: ReactNode;
+}) =>
+  usePart(
+    canvasBehaviour,
+    "step",
+    { value: END_ID },
+    { ...look, children },
+    "button"
+  );
+
+/** Where it ends: a capsule past everything, pressed to open what it gives back. */
+const End = ({
+  end,
+  summary,
+  chosen,
+  pressable,
+}: {
+  end: PlacedEnd;
+  summary: string;
+  chosen: boolean;
+  pressable: boolean;
+}) => {
+  const { t } = useLingui();
+  const children = (
+    <>
+      <span aria-hidden="true" {...stylex.props(styles.endTile)}>
+        <Icon icon={CheckIcon} />
+      </span>
+      <span {...stylex.props(styles.words)}>
+        <span {...stylex.props(styles.title)}>
+          {t({ message: "End", context: "where a workflow's run ends" })}
+        </span>
+        <span {...stylex.props(styles.subtitle)}>{summary}</span>
+      </span>
+    </>
+  );
+  const look = stylex.props(
+    styles.placed,
+    styles.end,
+    pressable && styles.endPressable,
+    chosen && styles.endChosen,
+    place.at(end.x, end.y),
+    place.size(end.width, end.height)
+  );
+  return pressable ? (
+    <PressableEnd look={look}>{children}</PressableEnd>
+  ) : (
+    <div aria-hidden="true" {...look}>
+      {children}
+    </div>
+  );
+};
+
+/** What starts it, as one of the canvas's buttons, over its stage's panel. */
+const PressableStart = ({
+  chosen,
+  label,
+}: {
+  chosen: boolean;
+  label: string;
+}) =>
+  usePart(
+    canvasBehaviour,
+    "step",
+    { value: START_ID },
+    {
+      "aria-label": label,
+      ...stylex.props(styles.startPress, chosen && styles.startChosen),
+    },
+    "button"
+  );
 
 /** Everything on the canvas, moved by the viewport's one transform. */
 const World = ({ children }: { children: ReactNode }) =>
@@ -815,81 +2050,119 @@ const ZoomFigure = ({
   );
 };
 
-/** The padding round the drawing's box, in canvas units: room for the pills and the ways' names. */
+/** The padding round the drawing's box, in canvas units. */
 const ROOM = 32;
 
-/**
- * `diagram` laid out, with what the canvas reads of it: each step's card
- * and its box by its ID, the names on its ways' lines, and the box the
- * whole drawing stands in, with room round it. Of the diagram alone, so
- * the canvas works it out once for each drawing, not on each render.
- */
-const drawingOf = (diagram: WorkflowDiagram) => {
-  const layout = layoutOf(diagram);
-  const labels = new Map<string, LaneLabel[]>();
-  for (const lane of layout.labels) {
-    labels.set(lane.step, [...(labels.get(lane.step) ?? []), lane]);
-  }
-  return {
-    layout,
-    cards: new Map(layout.cards.map((card) => [card.task.id, card])),
-    rects: new Map(
-      layout.cards.map(({ task, x, y }) => [
-        task.id,
-        {
-          left: x - CARD_W / 2,
-          top: y,
-          right: x + CARD_W / 2,
-          bottom: y + CARD_H,
-        },
-      ])
-    ),
-    bounds: {
-      left: layout.bounds.left - ROOM,
-      top: layout.bounds.top,
-      right: layout.bounds.right + ROOM,
-      bottom: layout.bounds.bottom + ROOM,
-    },
-    labels,
-  };
-};
-
-/** Step `id` of `tasks`, at any depth. */
-const stepOf = (
+/** Every step of `tasks`, nested ones too, by its ID. */
+const tasksById = (
   tasks: readonly DiagramTask[],
-  id: string
-): DiagramTask | undefined => {
+  into = new Map<string, DiagramTask>()
+): Map<string, DiagramTask> => {
   for (const task of tasks) {
-    const found =
-      task.id === id
-        ? task
-        : stepOf(
-            task.scopes.flatMap((scope) => scope.tasks),
-            id
-          );
-    if (found !== undefined) {
-      return found;
+    into.set(task.id, task);
+    for (const scope of task.scopes) {
+      tasksById(scope.tasks, into);
     }
   }
-  return undefined;
+  return into;
 };
 
 /**
- * `diagram` on the canvas, read only, named `label`. `onStep` opens a
- * step and `chosen` is the one open, whose `panel` stands docked at the
- * canvas's end edge. `trigger` is what starts it, its first trigger's kind
- * (null: by hand), unset where the reader isn't told. `catalog` names the
- * apps steps act in and has their logos (none while it isn't read).
+ * The step beside `id` in its list (the one before it, else after it),
+ * else the step that holds it: where focus goes once it is deleted. Null
+ * when it stood alone in the workflow's own steps.
+ */
+const neighbourOf = (
+  list: readonly DiagramTask[],
+  id: string,
+  holder: string | null = null
+): string | null => {
+  const index = list.findIndex((task) => task.id === id);
+  if (index !== -1) {
+    return list[index - 1]?.id ?? list[index + 1]?.id ?? holder;
+  }
+  for (const task of list) {
+    for (const scope of task.scopes) {
+      const found = neighbourOf(scope.tasks, id, task.id);
+      if (found !== null || scope.tasks.some((each) => each.id === id)) {
+        return found;
+      }
+    }
+  }
+  return null;
+};
+
+/** A placed box as the canvas behaviour's rect. */
+const boxOf = ({
+  x,
+  y,
+  width,
+  height,
+}: {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}) => ({ left: x, top: y, right: x + width, bottom: y + height });
+
+/** The rects the arrow keys move between: what starts it, each step, its End. */
+const rectsOf = (layout: CanvasLayout, start: boolean, end: boolean) =>
+  new Map([
+    ...(start ? [[START_ID, boxOf(layout.start.panel)] as const] : []),
+    ...layout.cards.map(({ task, ...box }) => [task.id, boxOf(box)] as const),
+    ...(end ? [[END_ID, boxOf(layout.end)] as const] : []),
+  ]);
+
+/** Each stage's foot whose last step stops the run, with its error code. */
+const Stops = ({ stops }: { stops: CanvasLayout["stops"] }) => {
+  const { t } = useLingui();
+  return stops.map((stop) => (
+    <span
+      aria-hidden="true"
+      key={stop.step}
+      {...stylex.props(
+        styles.placed,
+        styles.stop,
+        place.at(stop.x, stop.y),
+        place.size(stop.width, stop.height)
+      )}
+    >
+      <Badge size="sm" variant="destructive">
+        {t`Stops the run`}
+      </Badge>
+      {stop.code === null ? null : (
+        <span {...stylex.props(styles.stopCode)}>{stop.code}</span>
+      )}
+    </span>
+  ));
+};
+
+/**
+ * `diagram` on the canvas, named `label`. `onStep` opens a step and
+ * `chosen` is the one open, whose `panel` stands docked at the canvas's
+ * end edge. `trigger` is what starts it, its first trigger's kind (null:
+ * by hand), unset where the reader isn't told. `catalog` names the apps steps act
+ * in and has their logos (none while it isn't read). `ending` says what
+ * the End gives back. With `onTrigger` and `onEnd` what starts it and its
+ * End open too, chosen as `START_ID` and `END_ID`. With `editing`, for its
+ * builders, it offers to add a step wherever one can go and to duplicate
+ * or delete each; without, it is read only.
  */
 export const WorkflowCanvas = ({
   diagram,
   label,
+  catalog,
   chosen,
   onStep,
+  onTrigger,
+  onEnd,
+  ending,
   trigger,
   panel,
   run,
-  catalog,
+  editing,
+  tools,
+  notice,
 }: {
   diagram: WorkflowDiagram;
   label: string;
@@ -901,11 +2174,27 @@ export const WorkflowCanvas = ({
   panel?: { content: ReactNode; onClose: () => void };
   /** Run, which starts the workflow by hand, at the end of the bar at its foot, after its separator. */
   run?: ReactNode;
+  /** Opens what starts it. */
+  onTrigger?: () => void;
+  /** Opens what it gives back, at its End. */
+  onEnd?: () => void;
+  /** What the End says it gives back. */
+  ending?: string;
+  /** For its builders: what adding, duplicating and deleting a step do. */
+  editing?: CanvasEditing;
+  /** More of its builders' tools, over its top left corner: Undo and Redo. */
+  tools?: ReactNode;
+  /** A word over its top, in the middle: what is happening to the draft. */
+  notice?: ReactNode;
 }) => {
   const { t } = useLingui();
   const help = useId();
   const startOf = useStartWords();
+  const wayOf = useWayWords();
   const starts = startOf(trigger);
+  const startTitle = starts.title;
+  // oxlint-disable-next-line react/hook-use-state -- one store for the canvas's life, never set
+  const [hover] = useState(createHover);
   // Worked out here, not in a hook of its own, so the compiler keeps it
   // while the drawing and the language are the same.
   const ways = thenOf(
@@ -913,16 +2202,36 @@ export const WorkflowCanvas = ({
     t`Ends the workflow`,
     (task) => t`Then ${task}`
   );
-  const drawing = drawingOf(diagram);
-  const { layout } = drawing;
+  const layout = layoutOf(diagram, {
+    adding: editing !== undefined,
+    start: starts.hint === undefined ? "plain" : "detailed",
+  });
+  const tasks = tasksById(diagram.tasks);
+  const cards = new Map(layout.cards.map((card) => [card.task.id, card]));
+  const rects = rectsOf(layout, onTrigger !== undefined, onEnd !== undefined);
+  // A step deleted from its row's menu: where focus goes once it is gone.
+  const refocus = useRef<{ gone: string; to: string | null } | null>(null);
   const handle = usePrimitive(canvasBehaviour, {
-    rects: drawing.rects,
-    bounds: drawing.bounds,
+    rects,
+    bounds: {
+      left: layout.bounds.left - ROOM,
+      top: layout.bounds.top,
+      right: layout.bounds.right + ROOM,
+      bottom: layout.bounds.bottom + ROOM,
+    },
     chosen,
     onOpen: (id: string) => {
-      const task = stepOf(diagram.tasks, id);
-      if (task !== undefined) {
-        onStep(task);
+      if (id === START_ID) {
+        onTrigger?.();
+        return;
+      }
+      if (id === END_ID) {
+        onEnd?.();
+        return;
+      }
+      const card = cards.get(id);
+      if (card !== undefined) {
+        onStep(card.task);
       }
     },
     zoomWords: (zoom: number) => {
@@ -930,16 +2239,96 @@ export const WorkflowCanvas = ({
       return t`Zoom ${percent}%`;
     },
   });
-  // The same while the drawing is: opening a step renders its card and
-  // the one it leaves (canvas-behaviour.ts), not every step.
+  const branches = new Map<string, PlacedBranch[]>();
+  for (const branch of layout.branches) {
+    branches.set(branch.step, [...(branches.get(branch.step) ?? []), branch]);
+  }
   const drawn: Drawn = {
-    cards: drawing.cards,
-    labels: drawing.labels,
+    cards,
     ways,
+    chosen,
     appOf: (task) => stepAppOf(task.app, catalog),
+    // Each row that adds a step, by the step it adds after (`after:<id>`).
+    adds: new Map(
+      layout.adds.map((add) => [add.id.slice("after:".length), add])
+    ),
+    addBranches: new Map(layout.addBranches.map((add) => [add.step, add])),
+    branches,
+    editing:
+      editing === undefined
+        ? undefined
+        : {
+            ...editing,
+            onDelete: (task) => {
+              refocus.current = {
+                gone: task.id,
+                to: neighbourOf(diagram.tasks, task.id),
+              };
+              editing.onDelete(task);
+            },
+          },
+    hover,
+  };
+  const startable = onTrigger !== undefined;
+  // A new drawing: nothing on it is pointed at yet, and a step deleted
+  // from its menu hands focus to the one beside it, or what starts it.
+  useEffect(() => {
+    hover.set(null);
+    const held = refocus.current;
+    refocus.current = null;
+    if (held === null) {
+      return;
+    }
+    const ids = new Set(tasksById(diagram.tasks).keys());
+    if (ids.has(held.gone)) {
+      // Not deleted: asked first, or refused.
+      return;
+    }
+    const to = held.to !== null && ids.has(held.to) ? held.to : undefined;
+    if (to !== undefined) {
+      handle.api.roving.focus(to);
+    } else if (startable) {
+      handle.api.roving.focus(START_ID);
+    }
+  }, [diagram, hover, handle, startable, refocus]);
+  /** What a `+` at `at` says it does: where the step goes. */
+  const insertWords = (at: InsertAt): string => {
+    const holder =
+      at.step === null
+        ? undefined
+        : [...tasks.values()].find(({ pointer }) => pointer === at.step);
+    const scope = holder?.scopes.find(
+      ({ kind }) => scopePaths[kind] === at.path
+    );
+    const list = at.step === null ? diagram.tasks : (scope?.tasks ?? []);
+    const before = list[at.index];
+    const after = list[at.index - 1];
+    if (before !== undefined) {
+      const name = stepName(before);
+      return t`Add a step before ${name}`;
+    }
+    if (after !== undefined) {
+      const name = stepName(after);
+      return t`Add a step after ${name}`;
+    }
+    if (holder !== undefined && scope !== undefined) {
+      const way = wayOf(holder, scope);
+      return t`Add a step to ${way}`;
+    }
+    return t`Add the first step`;
+  };
+  /** A stage's name on its header: the way it starts, else what it is. */
+  const stageName = ({ way }: PlacedStage): string => {
+    const task = way === null ? undefined : tasks.get(way.step);
+    return way === null || task === undefined
+      ? t({
+          message: "Workflow action",
+          context: "a group of workflow steps on its canvas",
+        })
+      : wayOf(task, way.scope);
   };
   // The open step's panel is docked, not modal: Escape closes it only when
-  // pressed in the panel or on the open step's card, and only once nothing
+  // pressed in the panel or on the open step's row, and only once nothing
   // in there has taken the key. Anywhere else, Escape stays the page's.
   const panelBox = useRef<HTMLDivElement>(null);
   const onKeyDown = (event: KeyboardEvent<HTMLElement>) => {
@@ -967,7 +2356,6 @@ export const WorkflowCanvas = ({
   // it while the person types.
   const opened = useRef<string | null>(null);
   const canvasBox = useRef<HTMLElement>(null);
-  const { rects } = drawing;
   useEffect(() => {
     if (chosen !== null) {
       opened.current = chosen;
@@ -989,7 +2377,7 @@ export const WorkflowCanvas = ({
       return;
     }
     handle.api.focusFirst();
-  }, [chosen, handle, rects]);
+  }, [chosen, handle, rects, opened]);
   const frame = usePart(
     handle,
     "root",
@@ -1001,25 +2389,68 @@ export const WorkflowCanvas = ({
       children: (
         <Pane>
           <World>
-            <Lines layout={layout} />
-            <div
-              {...stylex.props(
-                styles.card,
-                styles.cardStill,
-                place.box(CARD_W, CARD_H),
-                place.at(layout.start.x, layout.start.y)
-              )}
+            <StageFrame
+              hidden={false}
+              icon={ZapIcon}
+              label={t({
+                message: "Trigger",
+                context:
+                  "what starts a workflow, the first stage on its canvas",
+              })}
+              stage={layout.start}
             >
-              <Face
-                hint={starts.hint}
-                icon={starts.icon}
-                line={starts.line}
-                title={starts.title}
-              />
-              {starts.hint === undefined ? null : (
-                <span {...stylex.props(visuallyHidden)}>{starts.hint}</span>
+              {onTrigger === undefined ? null : (
+                <PressableStart
+                  chosen={chosen === START_ID}
+                  label={t`What starts it: ${startTitle}`}
+                />
               )}
-            </div>
+              <div {...stylex.props(styles.start)}>
+                <span {...stylex.props(styles.head)}>
+                  <Mark icon={starts.icon} tone="start" />
+                  <span {...stylex.props(styles.startTitle)}>
+                    {starts.title}
+                  </span>
+                </span>
+                {starts.hint === undefined ? null : (
+                  <p {...stylex.props(styles.startHint)}>{starts.hint}</p>
+                )}
+                {starts.pills.length === 0 ? null : (
+                  <span {...stylex.props(styles.startPills)}>
+                    {starts.pills.map(({ icon, words }) => (
+                      <Badge
+                        icon={icon}
+                        key={words}
+                        size="sm"
+                        variant="outline"
+                      >
+                        {words}
+                      </Badge>
+                    ))}
+                  </span>
+                )}
+              </div>
+            </StageFrame>
+            {layout.stages.map((stage) => (
+              <StageFrame
+                icon={stage.way === null ? ZapIcon : SplitIcon}
+                key={`${String(stage.x)}:${String(stage.y)}`}
+                label={stageName(stage)}
+                stage={stage}
+              />
+            ))}
+            <Ways layout={layout} tasks={tasks} />
+            <Stops stops={layout.stops} />
+            <Lines
+              hover={editing === undefined ? undefined : hover}
+              layout={layout}
+            />
+            <End
+              chosen={chosen === END_ID}
+              end={layout.end}
+              pressable={onEnd !== undefined}
+              summary={ending ?? t`Workflow finishes`}
+            />
             <StepList
               drawn={drawn}
               label={t({
@@ -1028,6 +2459,28 @@ export const WorkflowCanvas = ({
               })}
               tasks={diagram.tasks}
             />
+            {editing === undefined ? null : (
+              <>
+                {layout.inserts.map((insert) => (
+                  <Insert
+                    always={diagram.tasks.length === 0}
+                    editing={editing}
+                    hover={hover}
+                    insert={insert}
+                    key={insert.id}
+                    label={insertWords(insert.at)}
+                  />
+                ))}
+                {layout.gaps.map((gap) => (
+                  <Gap
+                    editing={editing}
+                    gap={gap}
+                    key={gap.id}
+                    label={insertWords(gap.at)}
+                  />
+                ))}
+              </>
+            )}
           </World>
         </Pane>
       ),
@@ -1049,9 +2502,15 @@ export const WorkflowCanvas = ({
       {frame}
       {/* Right after the steps, so Tab reaches it before the bar at its foot. */}
       {panel === undefined ? null : (
-        <div ref={panelBox} {...stylex.props(styles.panel)}>
+        <div ref={panelBox} {...stylex.props(styles.stepPanel)}>
           {panel.content}
         </div>
+      )}
+      {tools === undefined ? null : (
+        <div {...stylex.props(styles.corner)}>{tools}</div>
+      )}
+      {notice === undefined ? null : (
+        <div {...stylex.props(styles.notice)}>{notice}</div>
       )}
       <div {...stylex.props(styles.foot)}>
         <div {...stylex.props(styles.bar)}>

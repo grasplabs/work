@@ -179,17 +179,17 @@ test("a builder sees every declared branch of the checked definition, a test run
   await written(builder, id, routing());
   const diagram = page.getByRole("region", { name: "Diagram", exact: true });
   const route = diagram.getByRole("listitem", { name: "Route" });
-  // Its ways, each a list in it, named on its line on the canvas.
-  await expect(route.getByText("Yes", { exact: true })).toBeVisible();
-  await expect(route.getByText("No", { exact: true })).toBeVisible();
-  // Each step by its ID in words, where it has no title.
-  for (const task of ["Greet ada", "Greet other", "Finished"]) {
-    // Each step's card on the canvas, a button in its item.
-    // oxlint-disable-next-line no-await-in-loop -- one task at a time
-    await expect(
-      diagram.getByRole("listitem", { name: task }).getByRole("button").first()
-    ).toBeVisible();
-  }
+  // Each caption appears on the stage header and the branch line.
+  // Route owns the named lists, one for each branch.
+  await expect(diagram.getByText("Yes", { exact: true }).first()).toBeVisible();
+  await expect(diagram.getByText("No", { exact: true }).first()).toBeVisible();
+  const yes = route.getByRole("list", { name: "Yes", exact: true });
+  const no = route.getByRole("list", { name: "No", exact: true });
+  await expect(yes.getByRole("button", { name: /^Greet ada/u })).toBeVisible();
+  await expect(no.getByRole("button", { name: /^Greet other/u })).toBeVisible();
+  await expect(
+    diagram.getByRole("button", { name: /^Finished/u })
+  ).toBeVisible();
 
   await publish(page, core);
 
