@@ -17,12 +17,8 @@ import { PageSkeletonList } from "./page-skeletons.tsx";
 // its own file (routes/_shell.brain.opportunities.tsx).
 
 const styles = stylex.create({
-  // Reclaims 16px of the 24px page inline margin for the scrollport (restored as
-  // padding on the inner column, not the scroller) so narrow rows' flush bleed,
-  // hover fill, focus ring and stretched press target stay whole with 0px scroll.
-  pane: { marginInline: `calc(-1 * ${space["4"]})` },
   // The page's parts a calm step apart, matching Brain › Sources.
-  page: { gap: space["6"], paddingInline: space["4"] },
+  page: { gap: space["6"] },
 });
 
 /** The admin's opportunities; never sent once the page was left (`left`). */
@@ -46,7 +42,7 @@ export const OpportunitiesFrame = ({
   panel?: ReactNode;
   title?: ReactNode;
 }) => (
-  <div {...stylex.props(brainStyles.pane, styles.pane)}>
+  <div {...stylex.props(brainStyles.pane)}>
     {panel}
     <div {...stylex.props(brainStyles.wideColumn, styles.page)}>
       <PageHeader

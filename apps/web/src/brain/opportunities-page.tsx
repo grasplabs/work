@@ -180,13 +180,6 @@ const styles = stylex.create({
     containerType: "inline-size",
     minWidth: 0,
   },
-  // Pulls narrow rows flush with the page header and search box while keeping
-  // hairlines at full column width; repeats Item's own wide width and margin
-  // so StyleX does not unset them.
-  rowNarrowFlush: {
-    width: { default: "100%", [ROW_NARROW]: "auto" },
-    marginInline: { default: 0, [ROW_NARROW]: `calc(-1 * ${space["4"]})` },
-  },
   // Hidden on narrow lists where the whole row opens the sheet (which holds the action).
   // Repeats ItemMedia and ItemActions' own `display: "flex"` at wide widths so StyleX
   // does not unset it (a `default: null` strips their flex centring).
@@ -667,12 +660,7 @@ const OpportunityRow = ({
   const title = titleOf(opportunity, i18n.locale);
   const { teamName } = opportunity;
   return (
-    <Item
-      active={active}
-      onClick={onOpen}
-      size="sm"
-      style={styles.rowNarrowFlush}
-    >
+    <Item active={active} onClick={onOpen} size="sm">
       <ItemMedia style={styles.hideNarrow} variant="icon">
         <Icon icon={formIconOf(opportunity.form)} />
       </ItemMedia>
