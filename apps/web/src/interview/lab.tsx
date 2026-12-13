@@ -76,7 +76,16 @@ const Participant = ({
         return;
       }
       if (!isRefused(session)) {
-        holdSession(session);
+        // The pause on reopening saves before the voice loop starts.
+        // Older typed sessions must already be in the supported mode.
+        const { progress } = session;
+        holdSession({
+          ...session,
+          progress:
+            progress?.mode === "type"
+              ? { ...progress, mode: "talk" }
+              : progress,
+        });
       }
       setOpened(session);
     };

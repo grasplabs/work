@@ -14,6 +14,7 @@ export interface ResearchData {
   rows: LabRow[];
   /** The interviewer versions the service has configured. */
   versions: string[];
+  enrollmentConfigured: boolean;
   /** Every persona revision, archived ones included, newest first per persona. */
   personas: PersonaVersion[];
   content: ResearchContent[];
@@ -66,6 +67,7 @@ export const loadResearch = async (signal: AbortSignal): Promise<Loaded> => {
     data: {
       rows: list.rows,
       versions: list.versions,
+      enrollmentConfigured: list.enrollmentConfigured,
       personas: research.personas,
       content: research.content,
       settings: research.settings,

@@ -297,34 +297,45 @@ describe("Research voice recording", () => {
     });
   });
 
-  it("reports a rejected save and stops further capture under that consent", async () => {
-    const { conversation, batch, connected } = await setup();
-    const host = document.createElement("div");
-    const root = createRoot(host);
-    onTestFinished(() => {
-      root.unmount();
-    });
-
-    const read = () => {
-      flushSync(() => {
-        root.render(createElement(Indicator));
+  it.each(["discard", "stop"] as const)(
+    "handles an in-flight save rejection after %s",
+    async (end) => {
+      const { conversation, batch, connected } = await setup();
+      const host = document.createElement("div");
+      const root = createRoot(host);
+      onTestFinished(() => {
+        root.unmount();
       });
-      return host.textContent;
-    };
-    const upload = Promise.withResolvers<undefined>();
-    configureRecording(async () => {
-      await upload.promise;
-    });
-    const recording = recordVoice(conversation, "pass", false);
-    await connected;
-    batch();
-    expect(read()).toBe("recording");
-    recording?.stop();
-    expect(read()).toBe("saving");
-    upload.reject(new Error("Upload refused"));
-    await Promise.resolve();
-    await Promise.resolve();
-    expect(read()).toBe("failed");
-    expect(recordVoice(conversation, "pass", false)).toBeNull();
-  });
+
+      const read = () => {
+        flushSync(() => {
+          root.render(createElement(Indicator));
+        });
+        return host.textContent;
+      };
+      const upload = Promise.withResolvers<undefined>();
+      configureRecording(async () => {
+        await upload.promise;
+      });
+      const recording = recordVoice(conversation, "pass", false);
+      await connected;
+      batch();
+      expect(read()).toBe("recording");
+      if (end === "discard") {
+        // Ten seconds of 20 ms frames gives an outstanding clip before discard.
+        for (let frame = 0; frame < 500; frame += 1) {
+          batch();
+        }
+      }
+      recording?.[end]();
+      expect(read()).toBe("saving");
+      upload.reject(new Error("Upload refused"));
+      await Promise.resolve();
+      await Promise.resolve();
+      expect(read()).toBe(end === "discard" ? "ready" : "failed");
+      const next = recordVoice(conversation, "next", false);
+      expect(next === null).toBe(end === "stop");
+      next?.stop();
+    }
+  );
 });

@@ -213,6 +213,19 @@ describe("Grasp Research sessions", () => {
     await refused(await post(browser, "results", {}));
   });
 
+  it("reports whether enrollment is configured without returning verification keys", async () => {
+    await expect(manage({ action: "list" })).resolves.toMatchObject({
+      enrollmentConfigured: false,
+    });
+    await mailbox();
+    await expect(manage({ action: "list" })).resolves.toMatchObject({
+      enrollmentConfigured: true,
+    });
+    expect(JSON.stringify(await manage({ action: "list" }))).not.toContain(
+      "test-secret"
+    );
+  });
+
   it("keeps the catalog public and gates registration on verification and configured agents", async () => {
     await mailbox();
     const { settings, personas } = await research();

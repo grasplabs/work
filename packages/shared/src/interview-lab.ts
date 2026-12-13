@@ -266,7 +266,13 @@ export type LabResult =
       settings: ResearchSettings;
     }
   | { type: "delivery"; sent: number; failed: number }
-  | { type: "list"; rows: LabRow[]; versions: string[]; before: number | null }
+  | {
+      type: "list";
+      rows: LabRow[];
+      versions: string[];
+      enrollmentConfigured: boolean;
+      before: number | null;
+    }
   | { type: "created"; id: string; url: string }
   | { type: "detail"; interview: LabDetail }
   | { type: "done" }

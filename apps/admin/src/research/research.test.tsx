@@ -159,6 +159,7 @@ const research =
         type: "list",
         rows,
         versions: ["Stephen v1", "Stephen v2"],
+        enrollmentConfigured: true,
         before: null,
       };
     }
@@ -633,6 +634,57 @@ describe("Research", () => {
     expect(page.main()).toContain("No interviews yet");
   });
 
+  it("explains why enabled enrollment is closed without mail or verification", async () => {
+    const page = await openAdmin("/research/settings", {
+      manageInterview: research(
+        {
+          current: {
+            ...settings,
+            publicRegistration: true,
+            versions: ["Stephen v1"],
+          },
+        },
+        (command) =>
+          command.action === "list"
+            ? {
+                type: "list",
+                versions: ["Stephen v1"],
+                rows: [],
+                before: null,
+                enrollmentConfigured: false,
+              }
+            : null
+      ),
+    });
+    expect(
+      missing(page.main(), [
+        "Enrollment closed",
+        "Configure email and Turnstile",
+      ])
+    ).toStrictEqual([]);
+  });
+
+  it("keeps enrollment closed when only retired versions are checked", async () => {
+    const page = await openAdmin("/research/settings", {
+      manageInterview: research({
+        current: {
+          ...settings,
+          publicRegistration: true,
+          versions: ["Retired"],
+        },
+      }),
+    });
+    expect(page.main()).toContain("Enrollment closed");
+    const version = document.querySelector('[role="checkbox"]');
+    if (!(version instanceof HTMLElement)) {
+      throw new TypeError("Missing version");
+    }
+    await act(() => {
+      version.click();
+    });
+    expect(page.main()).toContain("Enrollment open");
+  });
+
   it("keeps public enrollment off by default and saves settings against what was read", async () => {
     const saved: LabCommand[] = [];
     const page = await openAdmin("/research/settings", {
@@ -725,7 +777,13 @@ describe("Research", () => {
           return { type: "error", message: "Sign in again." };
         }
         return command.action === "list"
-          ? { type: "list", versions: [], rows: [], before: null }
+          ? {
+              type: "list",
+              versions: [],
+              rows: [],
+              before: null,
+              enrollmentConfigured: false,
+            }
           : {
               type: "research",
               personas: [],

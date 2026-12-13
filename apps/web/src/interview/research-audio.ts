@@ -121,20 +121,19 @@ const saveClip = async (
   owner: Consent,
   pass: string,
   at: number,
-  wav: Blob
+  wav: Blob,
+  onFailure: () => void
 ) => {
   if (owner.pending >= 3) {
-    fail(owner);
+    onFailure();
     return;
   }
   owner.pending += 1;
-  const timeout = window.setTimeout(() => {
-    fail(owner);
-  }, 30_000);
+  const timeout = window.setTimeout(onFailure, 30_000);
   try {
     await owner.upload(pass, crypto.randomUUID(), at, wav);
   } catch {
-    fail(owner);
+    onFailure();
   } finally {
     window.clearTimeout(timeout);
     owner.pending -= 1;
@@ -184,6 +183,14 @@ export const recordVoice = (
   let tap: AudioWorkletNode | undefined;
   let remote: MediaStreamAudioSourceNode | undefined;
   let microphone: MediaStreamAudioSourceNode | undefined;
+  // An intentional discard invalidates this call's outstanding uploads.
+  // A normal stop still needs to report an unsaved final clip.
+  let discarded = false;
+  const uploadFailed = () => {
+    if (!discarded) {
+      fail(owner);
+    }
+  };
   let muted = initiallyMuted;
   let clips: ReturnType<typeof stereoClips> | undefined;
   const lifetime = new AbortController();
@@ -277,7 +284,7 @@ export const recordVoice = (
           node.addEventListener("processorerror", failed);
           track.addEventListener("ended", failed, { signal: lifetime.signal });
           clips = stereoClips(audio.sampleRate, Date.now(), (at, wav) => {
-            void saveClip(owner, pass, at, wav);
+            void saveClip(owner, pass, at, wav, uploadFailed);
           });
           node.port.addEventListener(
             "message",
@@ -310,6 +317,7 @@ export const recordVoice = (
   return {
     mute,
     discard() {
+      discarded = true;
       if (active()) {
         cancel();
         publish(owner.pending ? "saving" : "ready");

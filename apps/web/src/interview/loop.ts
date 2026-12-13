@@ -55,6 +55,7 @@ import {
   withSpoken,
   withoutStranger,
 } from "./progress.ts";
+import { primeRecording } from "./research-audio.ts";
 import {
   beginResearchMetrics,
   clearResearchMetrics,
@@ -331,6 +332,7 @@ export const goOn = (): void => {
   if (!on || retry === null) {
     return;
   }
+  primeRecording();
   unstuck();
   retry();
 };

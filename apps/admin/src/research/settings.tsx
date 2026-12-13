@@ -46,7 +46,8 @@ const styles = stylex.create({
 /** Why public enrollment is closed, or null when it's open. */
 export const closedBecause = (
   settings: ResearchSettings,
-  published: boolean
+  published: boolean,
+  { versions, enrollmentConfigured }: ResearchData
 ): string | null => {
   if (!settings.publicRegistration) {
     return "Public enrollment is off.";
@@ -57,8 +58,11 @@ export const closedBecause = (
   if (!published) {
     return "The interview experiment isn’t published.";
   }
-  if (settings.versions.length === 0) {
-    return "No interviewer version is allowed for public enrollment.";
+  if (!settings.versions.some((version) => versions.includes(version))) {
+    return "Choose a configured interviewer version to open enrollment.";
+  }
+  if (!enrollmentConfigured) {
+    return "Configure email and Turnstile for this environment to open enrollment.";
   }
   return null;
 };
@@ -81,7 +85,7 @@ const SettingsForm = ({
   const published =
     data.content.find((content) => content.slug === interviewSlug)?.published ??
     false;
-  const closed = closedBecause(settings, published);
+  const closed = closedBecause(settings, published, data);
   const change = (next: Partial<ResearchSettings>) => {
     setSettings((now) => ({ ...now, ...next }));
   };
@@ -184,7 +188,8 @@ const SettingsForm = ({
                   <FieldLabel>{version}</FieldLabel>
                   {configured.includes(version) ? null : (
                     <FieldDescription>
-                      No longer configured. Uncheck it to stop offering it.
+                      No longer configured. This version won’t receive new
+                      enrollments.
                     </FieldDescription>
                   )}
                 </FieldContent>

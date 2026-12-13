@@ -250,7 +250,10 @@ export class InterviewLab extends DurableObject<Settings> {
     staff: string,
     command: Extract<LabCommand, { action: "list" | "create" }>
   ): Promise<LabResult> {
-    const config = await voiceConfig(this.env);
+    const [config, enrollment] = await Promise.all([
+      voiceConfig(this.env),
+      command.action === "list" ? enrollmentConfig(this.env) : null,
+    ]);
     const agents = voiceAgents(config);
     if (command.action === "list") {
       if (command.before === undefined) {
@@ -273,6 +276,7 @@ export class InterviewLab extends DurableObject<Settings> {
         type: "list",
         rows,
         versions: this.#availableVersions(agents),
+        enrollmentConfigured: enrollment?.enabled === true,
         before:
           page.length > pageSize ? (page[pageSize - 1]?.seq ?? null) : null,
       };

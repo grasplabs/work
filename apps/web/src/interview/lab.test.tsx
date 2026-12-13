@@ -249,6 +249,7 @@ describe("lab participation", () => {
       root?.unmount();
     });
     document.body.replaceChildren();
+    Reflect.deleteProperty(navigator, "userActivation");
     vi.unstubAllGlobals();
     history.replaceState(null, "", "/");
   });
@@ -365,42 +366,61 @@ describe("lab participation", () => {
     });
   });
 
-  it("never goes on typed: a microphone refused mid-interview says what to do and opens no conversation", async () => {
-    vi.stubGlobal(
-      "fetch",
-      vi.fn<typeof fetch>(
-        async () => await Promise.resolve(new Response(null, { status: 503 }))
-      )
-    );
-    browserMic({ given: false });
-    const { api, asked } = fakeInterview({
-      open: async () =>
-        await Promise.resolve({
-          ...session,
-          progress: {
-            ...freshProgress,
-            person: "progress" as const,
-            told: true,
-            mode: "type" as const,
-            startedAt: 1,
-            lines: [
-              { from: "stephen" as const, text: "What fills your week?" },
-              { from: "person" as const, text: "Mostly route planning." },
-            ],
-          },
-        }),
-      save: async () => await Promise.resolve({ saved: true, version: 2 }),
-    });
-    await render(api);
-    await press("English");
-    await vi.waitFor(() => {
-      expect(document.body.textContent).toContain(
-        "Your browser blocked the microphone. Allow it for this site"
+  it.each(["talk", "type"] as const)(
+    "waits for Continue on a returning %s visit, then handles a blocked microphone without typing",
+    async (mode) => {
+      // Opening the private link already counted as a press, before the async claim.
+      Object.defineProperty(navigator, "userActivation", {
+        configurable: true,
+        value: { hasBeenActive: true, isActive: false },
+      });
+      vi.stubGlobal(
+        "fetch",
+        vi.fn<typeof fetch>(
+          async () => await Promise.resolve(new Response(null, { status: 503 }))
+        )
       );
-    });
-    expect(document.querySelector('[data-slot="prompt-input"]')).toBeNull();
-    expect(asked.some(({ method }) => method === "openVoice")).toBeFalsy();
-  });
+      const mic = browserMic({ given: false });
+      const { api, asked } = fakeInterview({
+        open: async () =>
+          await Promise.resolve({
+            ...session,
+            progress: {
+              ...freshProgress,
+              person: "progress" as const,
+              told: true,
+              mode,
+              startedAt: 1,
+              lines: [
+                { from: "stephen" as const, text: "What fills your week?" },
+                { from: "person" as const, text: "Mostly route planning." },
+              ],
+            },
+          }),
+        save: async () => await Promise.resolve({ saved: true, version: 2 }),
+      });
+      await render(api, {
+        participating: true,
+        recording: { host: recordingHost(), consent: true },
+      });
+      expect(document.body.textContent).toContain("Continue");
+      expect({
+        microphone: mic.mock.calls.length,
+        pause: asked.find(({ method }) => method === "save")?.args[0],
+      }).toMatchObject({
+        microphone: 0,
+        pause: { progress: { mode: "talk" } },
+      });
+      await press("Continue");
+      await vi.waitFor(() => {
+        expect(document.body.textContent).toContain(
+          "Your browser blocked the microphone. Allow it for this site"
+        );
+      });
+      expect(document.querySelector('[data-slot="prompt-input"]')).toBeNull();
+      expect(asked.some(({ method }) => method === "openVoice")).toBeFalsy();
+    }
+  );
 
   it("recovers from a refused link and opens a completed lab interview for rating, with its results", async () => {
     const { api, asked } = fakeInterview({

@@ -24,6 +24,7 @@ import { useMinute } from "../use-minute.ts";
 import {
   deleteInterview,
   giveFeedback,
+  inLab,
   isRefused,
   participate,
   remindLater,
@@ -677,7 +678,7 @@ const pressedToTalk = (): void => {
   unlockAudio();
   // A research recording they agreed to runs from this press too (iOS Safari holds it back otherwise).
   primeRecording();
-  if (progressNow().mode === "talk") {
+  if (inLab() || progressNow().mode === "talk") {
     void reachMic();
   }
 };
@@ -1058,14 +1059,15 @@ const soundHeldBack = (): boolean =>
   "userActivation" in navigator && !navigator.userActivation.hasBeenActive;
 
 /**
- * Opened again on a spoken interview under way, before anything was pressed: it waits, paused.
+ * Research always resumes on Continue. Opening the link counted as a press,
+ * but the asynchronous claim finished before the recorder could be primed.
+ * Employee interviews wait only if the browser still holds sound back.
  * Not at its end: that opens on its own paused screen (`pausedAtEnd`), whose press lets him be heard.
  */
 const opensPaused = (progress: InterviewProgress): boolean =>
   inConversation(progress) &&
-  progress.mode !== "type" &&
   !atEnd(progress) &&
-  soundHeldBack();
+  (inLab() || (progress.mode !== "type" && soundHeldBack()));
 
 /** The interview on the link, held on this device. */
 export const InterviewPage = ({ session }: { session: InterviewSession }) => {
