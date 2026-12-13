@@ -410,6 +410,15 @@ const starter = (name: string) =>
     (button) => button.textContent === name
   );
 
+const descriptionOf = (element: Element | null | undefined): string =>
+  (element?.getAttribute("aria-describedby") ?? "")
+    .split(" ")
+    .filter((id) => id !== "")
+    .map(
+      (id) => document.querySelector(`#${CSS.escape(id)}`)?.textContent ?? ""
+    )
+    .join(" ");
+
 /** The one control for the model and how hard it thinks, by the name it is said by. */
 const modelControl = (): HTMLButtonElement | undefined =>
   [...document.querySelectorAll("button")].find((each) =>
@@ -575,9 +584,13 @@ describe("Chat's start", () => {
       starters[0]?.focus();
     });
     expect(document.activeElement).toBe(starters[0]);
-    expect(starters[0]?.getAttribute("aria-description")).toBe(
-      "No AI provider connected."
-    );
+    expect({
+      description: descriptionOf(starters[0]),
+      ariaDescription: starters[0]?.getAttribute("aria-description"),
+    }).toStrictEqual({
+      description: "No AI provider connected.",
+      ariaDescription: null,
+    });
     await press(starters[0]);
     await press(starters[1]);
     expect(questions).toHaveLength(0);
@@ -735,7 +748,8 @@ describe("Chat's start", () => {
     const whileLoading = {
       focused: document.activeElement === row,
       disabled: row.getAttribute("aria-disabled"),
-      description: row.getAttribute("aria-description"),
+      description: descriptionOf(row),
+      ariaDescription: row.getAttribute("aria-description"),
     };
     await act(async () => {
       models.resolve(["openai/gpt-5"]);
@@ -748,17 +762,18 @@ describe("Chat's start", () => {
       sameNode: after === row,
       stillFocused: document.activeElement === row,
       disabledAfter: after?.getAttribute("aria-disabled"),
-      descriptionAfter: after?.getAttribute("aria-description"),
+      descriptionAfter: descriptionOf(after),
     }).toStrictEqual({
       whileLoading: {
         focused: true,
         disabled: "true",
         description: "Loading models…",
+        ariaDescription: null,
       },
       sameNode: true,
       stillFocused: true,
       disabledAfter: null,
-      descriptionAfter: null,
+      descriptionAfter: "",
     });
   });
 
@@ -1387,7 +1402,7 @@ describe("Chat's start", () => {
         .querySelector('[data-slot="chat-start-ask"]')
         ?.textContent.split(reason)
         .slice(1).length,
-      starter: starter("Catch me up")?.getAttribute("aria-description"),
+      starter: descriptionOf(starter("Catch me up")),
       retry: buttonNamed("Try again") !== undefined,
     }).toStrictEqual({
       working: "true",

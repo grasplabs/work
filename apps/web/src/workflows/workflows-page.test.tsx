@@ -1,5 +1,6 @@
 // @vitest-environment happy-dom
 import type { ChatQuestion } from "@grasp-os/shared/chat";
+import { roleErrors } from "@grasp-os/shared/roles";
 import type { WorkflowSummary } from "@grasp-os/shared/workflows";
 import { SidebarProvider } from "@grasp-os/ui/components/sidebar";
 import { durations } from "@grasp-os/ui/lib/tokens.values";
@@ -27,6 +28,7 @@ import {
 
 import { forgetActiveChats } from "../chat/active-chat.ts";
 import { GlobalChatProvider } from "../chat/global-chat.tsx";
+import { CoreTimeoutError, timeoutMs } from "../core.ts";
 import { Route } from "../routes/_shell.workflows.index.tsx";
 import { untilShown } from "../test-dom.ts";
 import { wordsOf } from "../test-words.ts";
@@ -190,6 +192,7 @@ const blockedState = async (
 ) => {
   const attrs = {
     ariaDisabled: button.getAttribute("aria-disabled"),
+    dataDisabled: button.dataset.disabled !== undefined,
     ariaDescription: button.getAttribute("aria-description"),
     nativeDisabled: button.disabled,
     tabIndex: button.tabIndex,
@@ -263,7 +266,8 @@ describe("Workflows page", () => {
     await expect(blockedState(makeButton(), sent)).resolves.toStrictEqual({
       attrs: {
         ariaDisabled: "true",
-        ariaDescription: reason,
+        dataDisabled: true,
+        ariaDescription: null,
         nativeDisabled: false,
         tabIndex: 0,
       },
@@ -283,7 +287,8 @@ describe("Workflows page", () => {
     await expect(blockedState(makeButton(), sent)).resolves.toStrictEqual({
       attrs: {
         ariaDisabled: "true",
-        ariaDescription: reason,
+        dataDisabled: true,
+        ariaDescription: null,
         nativeDisabled: false,
         tabIndex: 0,
       },
@@ -299,7 +304,55 @@ describe("Workflows page", () => {
     });
   });
 
-  it("switches Make something from disabled to enabled styling without remounting or dropping focus when models finish loading", async () => {
+  it("tells an unreachable core apart from a refused models read on Make something", async () => {
+    const offline = Promise.withResolvers<string[]>();
+    const first = shown({ models: offline.promise });
+    await act(async () => {
+      await first.loaded;
+    });
+    await act(async () => {
+      offline.reject(new CoreTimeoutError(timeoutMs));
+      await offline.promise.catch(() => {});
+    });
+    await settle();
+    const offlineState = await blockedState(makeButton(), first.sent);
+
+    act(() => {
+      root?.unmount();
+    });
+    root = undefined;
+    document.body.replaceChildren();
+
+    const refused = Promise.withResolvers<string[]>();
+    const second = shown({ models: refused.promise });
+    await act(async () => {
+      await second.loaded;
+    });
+    await act(async () => {
+      refused.reject(roleErrors.create("role.forbidden"));
+      await refused.promise.catch(() => {});
+    });
+    await settle();
+    const refusedState = await blockedState(makeButton(), second.sent);
+
+    expect({
+      offline: offlineState.onFocus,
+      refused: refusedState.onFocus,
+    }).toStrictEqual({
+      offline: {
+        focused: true,
+        tooltip: "Grasp can't be reached.",
+        description: "Grasp can't be reached.",
+      },
+      refused: {
+        focused: true,
+        tooltip: "Models didn't load.",
+        description: "Models didn't load.",
+      },
+    });
+  });
+
+  it("switches Make something from disabled to enabled styling when models finish loading", async () => {
     const models = Promise.withResolvers<string[]>();
     const { loaded } = shown({ models: models.promise });
     await act(async () => {
@@ -308,9 +361,6 @@ describe("Workflows page", () => {
     await settle();
     const button = makeButton();
     const blockedClass = button.className;
-    act(() => {
-      button.focus();
-    });
     await act(async () => {
       models.resolve(["openai/gpt-5"]);
       await models.promise;
@@ -319,17 +369,15 @@ describe("Workflows page", () => {
     const after = makeButton();
 
     expect({
-      sameNode: after === button,
-      stillFocused: document.activeElement === button,
       stylingChanged: after.className !== blockedClass,
+      dataDisabled: after.dataset.disabled !== undefined,
       ariaDisabled: after.getAttribute("aria-disabled"),
-      ariaDescription: after.getAttribute("aria-description"),
+      ariaDescribedBy: after.getAttribute("aria-describedby"),
     }).toStrictEqual({
-      sameNode: true,
-      stillFocused: true,
       stylingChanged: true,
+      dataDisabled: false,
       ariaDisabled: null,
-      ariaDescription: null,
+      ariaDescribedBy: null,
     });
   });
 

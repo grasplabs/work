@@ -13130,6 +13130,10 @@ msgstr "Modelo: {name}. Cambiar de modelo"
 msgid "Models"
 msgstr "Modelos"
 
+#: src/chat/starter-tip.tsx
+msgid "Models didn't load."
+msgstr "No se cargaron los modelos."
+
 #: src/chat/package-requests.tsx
 msgctxt "an advisory's severity"
 msgid "Moderate"

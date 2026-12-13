@@ -28,7 +28,6 @@ import * as stylex from "@stylexjs/stylex";
 import { Link } from "@tanstack/react-router";
 import { Fragment, useState } from "react";
 
-import { StarterTip } from "../chat/starter-tip.tsx";
 import { useNewChat } from "../chat/use-new-chat.ts";
 import type { CoreConnection } from "../core-connection.ts";
 import { changeFailureText } from "../core-dropped-error.ts";
@@ -305,22 +304,21 @@ const DraftAction = ({
   if (form === "workflow") {
     const blocked = start.reason !== undefined;
     return (
-      <StarterTip reason={start.reason}>
-        <Button
-          aria-label={t`Start chat about “${title}”`}
-          disabled={blocked}
-          focusableWhenDisabled={blocked}
-          size="sm"
-          variant="outline"
-          onClick={() =>
-            start.send?.(briefOf(opportunity, "workflow", i18n), {
-              kind: "workflow",
-            })
-          }
-        >
-          <Trans>Start chat</Trans>
-        </Button>
-      </StarterTip>
+      <Button
+        aria-label={t`Start chat about “${title}”`}
+        disabled={blocked}
+        focusableWhenDisabled={blocked}
+        size="sm"
+        tooltip={start.reason}
+        variant="outline"
+        onClick={() =>
+          start.send?.(briefOf(opportunity, "workflow", i18n), {
+            kind: "workflow",
+          })
+        }
+      >
+        <Trans>Start chat</Trans>
+      </Button>
     );
   }
   const named = t({

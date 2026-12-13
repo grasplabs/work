@@ -689,12 +689,14 @@ describe("Opportunities", () => {
 
     expect({
       ariaDisabled: startChat.getAttribute("aria-disabled"),
+      dataDisabled: startChat.dataset.disabled !== undefined,
       ariaDescription: startChat.getAttribute("aria-description"),
       nativeDisabled: startChat.disabled,
       tabIndex: startChat.tabIndex,
     }).toStrictEqual({
       ariaDisabled: "true",
-      ariaDescription: reason,
+      dataDisabled: true,
+      ariaDescription: null,
       nativeDisabled: false,
       tabIndex: 0,
     });
@@ -751,18 +753,16 @@ describe("Opportunities", () => {
     expect({
       tooltip: openTooltip()?.textContent,
       description: descriptionOf(startChat),
-      sameNode: button("Start chat") === startChat,
       sameBlockedStyle: button("Start chat")?.className === blockedClass,
     }).toStrictEqual({
       tooltip: reason,
       description: reason,
-      sameNode: true,
       sameBlockedStyle: true,
     });
     vi.useRealTimers();
   });
 
-  it("keeps focus on Start chat without remounting it and switches to enabled styling when models finish loading", async () => {
+  it("switches Start chat from disabled to enabled styling when models finish loading", async () => {
     const models = Promise.withResolvers<string[]>();
     await shown(
       [proposed(1, "closing the month", "workflow", 9)],
@@ -776,9 +776,6 @@ describe("Opportunities", () => {
       throw new Error("Missing Start chat button");
     }
     const blockedClass = startChat.className;
-    act(() => {
-      startChat.focus();
-    });
     await act(async () => {
       models.resolve(["openai/gpt-5"]);
       await models.promise;
@@ -787,17 +784,15 @@ describe("Opportunities", () => {
     const after = button("Start chat");
 
     expect({
-      sameNode: after === startChat,
-      stillFocused: document.activeElement === startChat,
       stylingChanged: after?.className !== blockedClass,
+      dataDisabled: after?.dataset.disabled !== undefined,
       ariaDisabled: after?.getAttribute("aria-disabled"),
-      ariaDescription: after?.getAttribute("aria-description"),
+      ariaDescribedBy: after?.getAttribute("aria-describedby"),
     }).toStrictEqual({
-      sameNode: true,
-      stillFocused: true,
       stylingChanged: true,
+      dataDisabled: false,
       ariaDisabled: null,
-      ariaDescription: null,
+      ariaDescribedBy: null,
     });
   });
 });

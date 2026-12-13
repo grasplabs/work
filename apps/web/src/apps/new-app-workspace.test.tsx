@@ -164,6 +164,15 @@ const panel = () =>
     .querySelector('[aria-label="Show or hide the chat"]')
     ?.getAttribute("aria-expanded");
 
+const descriptionOf = (element: Element): string =>
+  (element.getAttribute("aria-describedby") ?? "")
+    .split(" ")
+    .filter((id) => id !== "")
+    .map(
+      (id) => document.querySelector(`#${CSS.escape(id)}`)?.textContent ?? ""
+    )
+    .join(" ");
+
 const promptBox = () => {
   const box = document.querySelector('[role="textbox"]');
   if (box === null) {
@@ -224,7 +233,13 @@ describe("New app", () => {
       models.promise
     );
     const pill = buttonNamed("Track invoice approvals");
-    expect(pill.getAttribute("aria-description")).toBe("Loading models…");
+    expect({
+      description: descriptionOf(pill),
+      ariaDescription: pill.getAttribute("aria-description"),
+    }).toStrictEqual({
+      description: "Loading models…",
+      ariaDescription: null,
+    });
     await press("Track invoice approvals");
     expect(draftFor("person", undefined, newAppSlot).text).toBe("");
     await act(async () => {
@@ -236,9 +251,13 @@ describe("New app", () => {
       pill.focus();
     });
     expect(document.activeElement).toBe(pill);
-    expect(pill.getAttribute("aria-description")).toBe(
-      "No AI provider connected."
-    );
+    expect({
+      description: descriptionOf(pill),
+      ariaDescription: pill.getAttribute("aria-description"),
+    }).toStrictEqual({
+      description: "No AI provider connected.",
+      ariaDescription: null,
+    });
     await press("Track invoice approvals");
     const starters = [
       "Track invoice approvals",

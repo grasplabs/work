@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { askedWith, questionKeyFor } from "./use-ask.ts";
+import { askedWith, draftAfterStarter, questionKeyFor } from "./use-ask.ts";
 
 // Asking again after a question failed to send, which may have reached
 // core with only its answer lost on the way: the same question goes with
@@ -67,5 +67,54 @@ describe("asking again after a question failed to send", () => {
     keys.push(questionKeyFor(null, asked.question, unsent.asked));
     expect(keys).not.toContain("key-1");
     expect(new Set(keys).size).toBe(keys.length);
+  });
+});
+
+describe("draft cleanup after a starter send succeeds", () => {
+  const prompt =
+    "Ask me which process I want to automate and how I do it today.";
+  const mention = {
+    kind: "app",
+    id: "app-1",
+    label: "Invoices",
+    trigger: "@",
+  } as const;
+
+  it("keeps text the person typed themselves when no failed send restored that starter", () => {
+    const exact = { text: prompt, mentions: [mention] };
+    const prefixed = {
+      text: `${prompt}\n\nKeep my notes`,
+      mentions: [mention],
+    };
+
+    expect({
+      exact: draftAfterStarter(exact, prompt, null),
+      prefixed: draftAfterStarter(prefixed, prompt, null),
+      otherStarter: draftAfterStarter(exact, prompt, "Catch me up."),
+    }).toStrictEqual({
+      exact,
+      prefixed,
+      otherStarter: exact,
+    });
+  });
+
+  it("strips only a prompt that a prior failed send of the same starter restored", () => {
+    expect({
+      alone: draftAfterStarter({ text: prompt, mentions: [] }, prompt, prompt),
+      aboveTyped: draftAfterStarter(
+        { text: `${prompt}\n\nKeep my notes`, mentions: [mention] },
+        prompt,
+        prompt
+      ),
+      edited: draftAfterStarter(
+        { text: `${prompt} For invoices.`, mentions: [] },
+        prompt,
+        prompt
+      ),
+    }).toStrictEqual({
+      alone: { text: "", mentions: [] },
+      aboveTyped: { text: "Keep my notes", mentions: [mention] },
+      edited: { text: `${prompt} For invoices.`, mentions: [] },
+    });
   });
 });

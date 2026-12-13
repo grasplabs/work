@@ -7,7 +7,6 @@ import * as stylex from "@stylexjs/stylex";
 import { createFileRoute, Link } from "@tanstack/react-router";
 
 import { workflowPrompt } from "../chat/home-starters.ts";
-import { StarterTip } from "../chat/starter-tip.tsx";
 import { useNewChat } from "../chat/use-new-chat.ts";
 import { ErrorText } from "../error-text.tsx";
 import { calmPageStyles } from "../frame/calm-page-styles.ts";
@@ -54,20 +53,17 @@ const WorkflowsActions = ({
   const { t, i18n } = useLingui();
   const blocked = start.reason !== undefined;
   return canBuild(identity.role) ? (
-    <StarterTip reason={start.reason}>
-      <Button
-        disabled={blocked}
-        focusableWhenDisabled={blocked}
-        size="sm"
-        variant="outline"
-        onClick={() =>
-          start.send?.(i18n._(workflowPrompt), { kind: "workflow" })
-        }
-      >
-        <Icon icon={PlusIcon} />
-        {t`Make something`}
-      </Button>
-    </StarterTip>
+    <Button
+      disabled={blocked}
+      focusableWhenDisabled={blocked}
+      size="sm"
+      tooltip={start.reason}
+      variant="outline"
+      onClick={() => start.send?.(i18n._(workflowPrompt), { kind: "workflow" })}
+    >
+      <Icon icon={PlusIcon} />
+      {t`Make something`}
+    </Button>
   ) : null;
 };
 

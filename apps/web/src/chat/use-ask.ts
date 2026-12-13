@@ -28,6 +28,7 @@ import {
 import { useFollowedChat } from "./chat-watch.ts";
 import type { Problem, StopNote } from "./dictation.ts";
 import { draftKeyOf, emptyDraft, moveNewDraft, useDraft } from "./drafts.ts";
+import type { Draft } from "./drafts.ts";
 import type { BoxMention } from "./mentions.tsx";
 import { chatMentionsOf } from "./mentions.tsx";
 import {
@@ -280,6 +281,27 @@ const chatFor = (
     : { chatId, start: startOf(chatId) };
 
 /**
+ * Removes a starter's prompt from `draft` after a retry succeeds, only
+ * when a prior failed send of that same starter restored it (`restored`).
+ */
+export const draftAfterStarter = (
+  draft: Draft,
+  question: string,
+  restored: string | null
+): Draft => {
+  if (restored !== question) {
+    return draft;
+  }
+  if (draft.text === question) {
+    return emptyDraft;
+  }
+  const prefix = `${question}\n\n`;
+  return draft.text.startsWith(prefix)
+    ? { ...draft, text: draft.text.slice(prefix.length) }
+    : draft;
+};
+
+/**
  * What the box to ask in needs: the text, model and effort, and asking in
  * `chatId`, or in a new chat named after the question.
  */
@@ -335,6 +357,9 @@ export const useAsk = (
   // key, so a chat made for it, or the question itself, is never made
   // twice (`questionKeyFor`).
   const unsent = useRef<Unsent | null>(null);
+  // The starter prompt this box restored after a failed send, so retrying
+  // that starter removes only what we restored and never text typed by hand.
+  const restoredStarter = useRef<string | null>(null);
   // The question on its way here (pending-question.ts), and the box's own
   // ID, which only it takes back.
   const owner = useBoxOwner();
@@ -608,15 +633,20 @@ export const useAsk = (
         // words typed before or during the attempt below the starter.
         startRefused(askedIn);
         if (starter.restore) {
-          changeDraft((now) => ({
-            ...now,
-            text:
-              now.text === "" ||
-              now.text === question ||
-              now.text.startsWith(`${question}\n\n`)
-                ? now.text || question
-                : `${question}\n\n${now.text}`,
-          }));
+          changeDraft((now) => {
+            const already =
+              now.text === question || now.text.startsWith(`${question}\n\n`);
+            if (!already) {
+              restoredStarter.current = question;
+            }
+            if (already) {
+              return now;
+            }
+            return {
+              ...now,
+              text: now.text === "" ? question : `${question}\n\n${now.text}`,
+            };
+          });
         }
         return false;
       }
@@ -630,15 +660,11 @@ export const useAsk = (
     }
     unsent.current = null;
     if (starter?.restore === true) {
-      changeDraft((now) => {
-        if (now.text === question) {
-          return emptyDraft;
-        }
-        const restored = `${question}\n\n`;
-        return now.text.startsWith(restored)
-          ? { ...now, text: now.text.slice(restored.length) }
-          : now;
-      });
+      const restored = restoredStarter.current;
+      restoredStarter.current = null;
+      changeDraft((now) => draftAfterStarter(now, question, restored));
+    } else if (fromBox) {
+      restoredStarter.current = null;
     }
     going();
     chatMade(askedIn);

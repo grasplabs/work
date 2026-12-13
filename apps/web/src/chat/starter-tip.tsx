@@ -15,7 +15,9 @@ export const useStarterReason = (
 ) => {
   const { t } = useLingui();
   if (unavailable?.why === "read") {
-    return t`Grasp can't be reached.`;
+    return unavailable.offline
+      ? t`Grasp can't be reached.`
+      : t`Models didn't load.`;
   }
   if (unavailable?.why === "provider") {
     return t`No AI provider connected.`;
@@ -39,7 +41,6 @@ export const StarterTip = ({
     <TooltipTrigger
       asChild
       aria-disabled={reason === undefined ? undefined : true}
-      aria-description={reason}
     >
       {children}
     </TooltipTrigger>
