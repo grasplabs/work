@@ -15,12 +15,14 @@ import {
 
 // Home for every person, against core's feed of what waits faked at its
 // RPC session (home-harness.tsx): each item on one of three generic
-// bodies, by its kind, never its vendor; a held write's yes only for what
-// the person was shown, through what it came by, naming its exact
-// input; a refusal said as an alert with Retry; Undo after a snooze or a
-// dismissal, never after a verdict; the count Home says and the
-// sidebar's, the same through all of it; and a clear day, with what
-// waits for later and Bring back.
+// bodies, by its kind, never its vendor, with Mark done only on what
+// settles nothing; a held write's yes only for what the person was shown,
+// through what it came by, naming its exact input; a refusal said at the
+// card's foot, and pressed again, tried again; Undo after a snooze or
+// marking done, never after a verdict; a card that left kept in its
+// place, its row ticked; the row of the card looked at standing out; the
+// count Home says and the sidebar's, the same through all of it; and a
+// clear day, with what waits for later and Bring back.
 
 Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
 
@@ -71,15 +73,35 @@ const off = (button: HTMLButtonElement | undefined): boolean | undefined =>
     ? undefined
     : button.disabled || button.getAttribute("aria-disabled") === "true";
 
-/** Puts the card of `id` off for an hour, through Later. */
+/** Puts the card of `id` off for an hour, through Remind me later. */
 const snooze = async (id: string) => {
-  await press(buttonIn(card(id), "Later"));
+  await press(buttonIn(card(id), "Remind me later"));
   await press(
     [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find(
-      (item) => item.textContent.trim() === "In 1 hour"
+      (item) => item.textContent.trim() === "In an hour"
     )
   );
 };
+
+/** The list's rows: each one's words, and whether it is the one looked at. */
+const rows = () =>
+  [
+    ...document.querySelectorAll<HTMLElement>(
+      '[aria-label="What waits on you"] a'
+    ),
+  ].map((row) => ({
+    title: row.textContent.trim(),
+    current: row.getAttribute("aria-current") !== null,
+    done:
+      (row.closest("li")?.querySelector('[aria-label="Done"]') ?? null) !==
+      null,
+  }));
+
+/** The cards, by their items, in the order Home shows them. */
+const order = () =>
+  [...document.querySelectorAll<HTMLElement>("[data-home-item]")].map(
+    (each) => each.dataset.homeItem
+  );
 
 const writeAnswer = async (text: string) => {
   const box = card(question.id).querySelector("textarea");
@@ -101,6 +123,7 @@ describe("Home", () => {
   afterEach(() => {
     closeHome();
     vi.useRealTimers();
+    vi.restoreAllMocks();
   });
 
   it("draws something to approve, to answer and to know, each from its source by the mark core serves, whatever the vendor", async () => {
@@ -112,26 +135,33 @@ describe("Home", () => {
     const notice = card("appMessage:note-2");
 
     expect({
-      write: [buttonIn(write, "Decline"), buttonIn(write, "Confirm")].map(
-        (each) => each !== undefined
+      write: ["Confirm", "Decline", "Remind me later"].map(
+        (name) => buttonIn(write, name) !== undefined
       ),
-      writeFrom: buttonIn(write, "Custom ERP") !== undefined,
+      // A verdict waits: never marked done.
+      writeDone: buttonIn(write, "Mark done"),
+      askedDone: buttonIn(asked, "Mark done"),
+      // A connector of no vendor Grasp knows, with no logo: its first letter.
+      writeFrom: write.querySelector('[data-slot="brand-icon"]')?.textContent,
       answer: buttonIn(asked, "Answer") !== undefined,
       notice: [
         notice.textContent.includes("Three invoices are overdue."),
-        buttonIn(notice, "Dismiss: Invoices overdue") !== undefined,
+        buttonIn(notice, "Mark done") !== undefined,
         notice.textContent.includes("Open the App"),
       ],
-      grasp: notice.textContent.includes("Grasp"),
-      rows: [...document.querySelectorAll('[aria-label="What waits on you"] a')]
-        .length,
+      rows: rows().map(({ title }) => title),
     }).toStrictEqual({
-      write: [true, true],
-      writeFrom: true,
+      write: [true, true, true],
+      writeDone: undefined,
+      askedDone: undefined,
+      writeFrom: "C",
       answer: true,
       notice: [true, true, true],
-      grasp: true,
-      rows: 3,
+      rows: [
+        "Approve Create an invoice on Custom ERP (ops@acme.test)?",
+        "Invoices overdue",
+        "Who signs off on travel?",
+      ],
     });
   });
 
@@ -157,6 +187,99 @@ describe("Home", () => {
       ],
       undo: undefined,
       counts: { home: 0, sidebar: 0 },
+    });
+  });
+
+  it("keeps a card that left in its place for the visit, saying what became of it, with its row ticked while settled and gone while marked done", async () => {
+    await openHome({
+      items: [heldWrite(), appMessage("note-2", "Invoices overdue"), question],
+    });
+    const before = order();
+    await press(buttonIn(card("heldWrite:write-1"), "Confirm"));
+    await vi.waitFor(() => {
+      expect(said()).toMatch(/^Approved: /u);
+    });
+    await press(buttonIn(card("appMessage:note-2"), "Mark done"));
+    await vi.waitFor(() => {
+      expect(said()).toMatch(/^Marked done: /u);
+    });
+
+    expect({
+      order: order(),
+      write: [
+        card("heldWrite:write-1").textContent.includes("Approved: "),
+        buttonIn(card("heldWrite:write-1"), "Undo"),
+      ],
+      notice: [
+        card("appMessage:note-2").textContent.includes("Marked done · "),
+        buttonIn(card("appMessage:note-2"), "Undo") !== undefined,
+      ],
+      rows: rows().map(({ title, done }) => ({ title, done })),
+      counts: counts(),
+    }).toStrictEqual({
+      order: before,
+      write: [true, undefined],
+      notice: [true, true],
+      rows: [
+        {
+          title: "Approve Create an invoice on Custom ERP (ops@acme.test)?",
+          done: true,
+        },
+        { title: "Who signs off on travel?", done: false },
+      ],
+      counts: { home: 1, sidebar: 1 },
+    });
+  });
+
+  it("lights the row of the card scrolled to, and of the card a row picks", async () => {
+    await openHome({
+      items: [heldWrite(), appMessage("note-2", "Invoices overdue"), question],
+    });
+    // Laid out as when the first card has scrolled past and the second's
+    // top just went under the view's top: the second is the one looked at.
+    const tops: Record<string, number> = {
+      "heldWrite:write-1": -600,
+      "appMessage:note-2": -40,
+      "openQuestion:note-1": 900,
+    };
+    vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(
+      function rect(this: HTMLElement) {
+        return new DOMRect(0, tops[this.dataset.homeItem ?? ""] ?? 0, 0, 0);
+      }
+    );
+    const atFirst = rows().map(({ current }) => current);
+    const cards = document.querySelector('[aria-label="Cards"]');
+    await act(async () => {
+      window.dispatchEvent(new Event("scroll"));
+      // Whichever scrolls Home, the page or its pane, says so.
+      for (
+        let node = cards?.parentElement ?? null;
+        node !== null;
+        node = node.parentElement
+      ) {
+        node.dispatchEvent(new Event("scroll"));
+      }
+      await Promise.resolve();
+    });
+    await vi.waitFor(() => {
+      expect(rows().map(({ current }) => current)).toStrictEqual([
+        false,
+        true,
+        false,
+      ]);
+    });
+    await press(
+      document.querySelectorAll<HTMLElement>(
+        '[aria-label="What waits on you"] a'
+      )[2]
+    );
+
+    expect({
+      atFirst,
+      picked: rows().map(({ current }) => current),
+    }).toStrictEqual({
+      atFirst: [false, false, false],
+      picked: [false, false, true],
     });
   });
 
@@ -199,7 +322,7 @@ describe("Home", () => {
     }
   );
 
-  it("says why core refused a verdict as an alert, with Retry, and keeps the card until it is through", async () => {
+  it("says why core refused a verdict at the card's foot, and tries again when pressed again", async () => {
     const { asked } = await openHome({
       items: [heldWrite()],
       refuse: "settle",
@@ -217,7 +340,7 @@ describe("Home", () => {
       ).includes("That isn't an item of what waits."),
       counts: counts(),
     };
-    await press(buttonIn(card("heldWrite:write-1"), "Retry"));
+    await press(buttonIn(card("heldWrite:write-1"), "Confirm"));
     await vi.waitFor(() => {
       expect(said()).toMatch(/^Approved: /u);
     });
@@ -236,7 +359,7 @@ describe("Home", () => {
     });
   });
 
-  it("counts what waits as the sidebar does through a snooze, its Undo, a dismissal and a verdict", async () => {
+  it("counts what waits as the sidebar does through a snooze, its Undo, marking done and a verdict", async () => {
     const { asked } = await openHome({
       items: [heldWrite(), appMessage("note-2", "Invoices overdue")],
     });
@@ -251,9 +374,7 @@ describe("Home", () => {
       expect(counts().sidebar).toBe(2);
     });
     seen.push(counts());
-    await press(
-      buttonIn(card("appMessage:note-2"), "Dismiss: Invoices overdue")
-    );
+    await press(buttonIn(card("appMessage:note-2"), "Mark done"));
     await vi.waitFor(() => {
       expect(counts().sidebar).toBe(1);
     });
@@ -321,7 +442,7 @@ describe("Home", () => {
       ].map((words) => document.body.textContent.includes(words)),
       counts: counts(),
     };
-    await press(buttonIn(document.body, "Later (1)"));
+    await press(buttonIn(document.body, "1 later"));
     await press(buttonIn(document.body, "Bring back: Invoices overdue"));
     await vi.waitFor(() => {
       expect(cardWith("Three invoices are overdue.")).toBeDefined();

@@ -434,6 +434,10 @@ msgstr "{count, plural, one {# passation} other {# passations}}"
 msgid "{count, plural, one {# item} other {# items}}"
 msgstr "{count, plural, one {# élément} other {# éléments}}"
 
+#: src/home/home-list-foot.tsx
+msgid "{count, plural, one {# later} other {# later}}"
+msgstr "{count, plural, one {# pour plus tard} other {# pour plus tard}}"
+
 #: src/frame/ui-words.tsx
 msgid "{count, plural, one {# more line} other {# more lines}}"
 msgstr "{count, plural, one {# ligne de plus} other {# lignes de plus}}"
@@ -3910,6 +3914,10 @@ msgstr "Demandez d’abord à Grasp dans le chat de définir qui décide."
 msgid "Ask Grasp with {app}"
 msgstr "Demander à Grasp avec {app}"
 
+#: src/home/home-card-tools.tsx
+msgid "Ask in chat"
+msgstr "Demander dans le chat"
+
 #: src/connections/app/words.ts
 msgid "ask in chat first"
 msgstr "demandent d’abord dans le chat"
@@ -4158,12 +4166,13 @@ msgstr "Retour"
 msgid "Back 10 seconds"
 msgstr "Reculer de 10 secondes"
 
+#: src/home/home-card-head.tsx
 #: src/home/home-list-foot.tsx
 msgid "Back at {back}"
 msgstr "De retour le {back}"
 
 #: src/home/home-card.tsx
-#: src/home/home-page.tsx
+#: src/home/home-departed.ts
 msgid "Back on Home: {title}"
 msgstr "De retour dans l’accueil : {title}"
 
@@ -4283,12 +4292,6 @@ msgstr "Blocage"
 #: src/brain/brain.ts
 msgid "Blockers"
 msgstr "Blocages"
-
-#: src/home/home-card-parts.tsx
-#: src/home/home-list.tsx
-msgctxt "inbox: something waits on this item"
-msgid "Blocks work"
-msgstr "Bloque le travail"
 
 #: src/brain/brain-atlas.ts
 msgid "Board"
@@ -7148,15 +7151,6 @@ msgctxt "close a notice"
 msgid "Dismiss"
 msgstr "Fermer"
 
-#: src/home/home-notice-body.tsx
-msgctxt "sets a notice on Home aside"
-msgid "Dismiss"
-msgstr "Ignorer"
-
-#: src/home/home-notice-body.tsx
-msgid "Dismiss: {title}"
-msgstr "Ignorer : {title}"
-
 #: src/activity/audit-words.ts
 msgid "Dismissed a knowledge signal"
 msgstr "A écarté un signal de connaissances"
@@ -7164,10 +7158,6 @@ msgstr "A écarté un signal de connaissances"
 #: src/activity/audit-words.ts
 msgid "Dismissed an opportunity"
 msgstr "A écarté une opportunité"
-
-#: src/home/home-card.tsx
-msgid "Dismissed: {title}"
-msgstr "Ignoré : {title}"
 
 #: src/settings/composer-settings.tsx
 msgctxt "the chat box's edge"
@@ -10083,6 +10073,10 @@ msgstr "Service d’aide"
 msgid "Help Grasp improve its AI interviewer"
 msgstr "Aidez Grasp à améliorer son intervieweur IA"
 
+#: src/home/home-card-tools.tsx
+msgid "Help me with this from Home: {title}. What is it about, and what should I do next?"
+msgstr "Aide-moi avec ceci depuis l’accueil : {title}. De quoi s’agit-il, et que dois-je faire ensuite ?"
+
 #: src/chat/chat-start.tsx
 msgid "Help me write an email about"
 msgstr "Aide-moi à écrire un e-mail à propos de"
@@ -10589,13 +10583,13 @@ msgstr "Dans {team} par l’annuaire."
 msgid "In {teams} documents"
 msgstr "Dans les documents de {teams}"
 
-#: src/home/home-later-menu.tsx
-msgid "In 1 hour"
-msgstr "Dans 1 heure"
-
 #: src/agents/new-agent-start.tsx
 msgid "In a chat"
 msgstr "Dans un chat"
+
+#: src/home/home-card-tools.tsx
+msgid "In an hour"
+msgstr "Dans une heure"
 
 #: src/inbox/request-details.tsx
 msgid "In one chat only, for {requester}"
@@ -11607,21 +11601,10 @@ msgstr "Dernier utilisé"
 msgid "Lasting facts"
 msgstr "Faits durables"
 
-#: src/home/home-later-menu.tsx
-msgctxt "puts a card on Home off until later"
-msgid "Later"
-msgstr "Plus tard"
-
-#: src/home/home-list-foot.tsx
-msgctxt "how many cards on Home are put off until later"
-msgid "Later ({count})"
-msgstr "Plus tard ({count})"
-
 #: src/workflows/step-inspector.tsx
 msgid "Later steps read each field by its name."
 msgstr "Les étapes suivantes lisent chaque champ par son nom."
 
-#: src/home/home-later-menu.tsx
 #: src/interview/start.tsx
 msgid "Later today"
 msgstr "Plus tard aujourd’hui"
@@ -12392,6 +12375,10 @@ msgstr "Gère les personnes, les équipes et les autorisations, et peut tout fai
 msgid "Mark as sent"
 msgstr "Marquer comme envoyé"
 
+#: src/home/home-card-tools.tsx
+msgid "Mark done"
+msgstr "Marquer comme fait"
+
 #: src/brain/interview-links.tsx
 msgid "Mark selected as sent"
 msgstr "Marquer la sélection comme envoyée"
@@ -12399,6 +12386,15 @@ msgstr "Marquer la sélection comme envoyée"
 #: src/export/export-menu.tsx
 msgid "Markdown (.md)"
 msgstr "Markdown (.md)"
+
+#: src/home/home-card-head.tsx
+msgctxt "a card's result"
+msgid "Marked done"
+msgstr "Marqué comme fait"
+
+#: src/home/home-card.tsx
+msgid "Marked done: {title}"
+msgstr "Marqué comme fait : {title}"
 
 #: src/connections/groups.ts
 msgctxt "kind of app"
@@ -13140,7 +13136,7 @@ msgstr "Prochaine étape"
 msgid "Next times"
 msgstr "Prochaines exécutions"
 
-#: src/home/home-later-menu.tsx
+#: src/home/home-card-tools.tsx
 msgid "Next week"
 msgstr "La semaine prochaine"
 
@@ -13179,10 +13175,6 @@ msgstr "Pas encore de {many}."
 #: src/frame/ui-words.tsx
 msgid "No {unit}"
 msgstr "Aucun {unit}"
-
-#: src/home/home-source-badge.tsx
-msgid "No account named"
-msgstr "Aucun compte indiqué"
 
 #: src/connections/permissions/action-list.tsx
 #: src/workflows/canvas/action-picker.tsx
@@ -15941,6 +15933,10 @@ msgstr "Dépôt de {name} à la position {position} sur {total}."
 msgid "Put my changes aside"
 msgstr "Mettre mes modifications de côté"
 
+#: src/home/home-card.tsx
+msgid "Put off until later: {title}"
+msgstr "Remis à plus tard : {title}"
+
 #: src/apps/app-settings.tsx
 msgid "Putting it away"
 msgstr "La ranger"
@@ -16561,6 +16557,10 @@ msgstr "Recharger"
 msgid "Remind me"
 msgstr "Me le rappeler"
 
+#: src/home/home-card-tools.tsx
+msgid "Remind me later"
+msgstr "Me le rappeler plus tard"
+
 #: src/brain/interview-teams.tsx
 msgid "Reminded today"
 msgstr "Relancée aujourd’hui"
@@ -17078,10 +17078,6 @@ msgstr "A retiré une approbation de paquets qu’une plus récente a remplacée
 #: src/chat/answer-steps.tsx
 msgid "Retried"
 msgstr "Réessayé"
-
-#: src/home/home-card-parts.tsx
-msgid "Retry"
-msgstr "Réessayer"
 
 #: src/workflows/step-inspector.tsx
 msgid "Returned fields"
@@ -18824,10 +18820,6 @@ msgstr "Doux"
 #: src/error-words.ts
 msgid "Snooze time must be between one minute and thirty days from now."
 msgstr "Le report doit être compris entre une minute et trente jours à partir de maintenant."
-
-#: src/home/home-card.tsx
-msgid "Snoozed until {when}: {title}"
-msgstr "Reporté jusqu’au {when} : {title}"
 
 #: src/interview/guide.tsx
 msgid "So, that’s pretty much it in a nutshell. There really are no wrong answers—we’re just having a quick chat about what your day-to-day looks like, to see where things could be smarter or easier. Press me whenever you’re ready."
@@ -21400,6 +21392,10 @@ msgstr "Cette adresse ne peut pas être ajoutée. Utilisez une adresse web publi
 msgid "This address can't be used. Use a public address that starts with https://."
 msgstr "Cette adresse ne peut pas être utilisée. Utilisez une adresse publique qui commence par https://."
 
+#: src/home/home-card-tools.tsx
+msgid "This afternoon"
+msgstr "Cet après-midi"
+
 #: src/error-words.ts
 msgid "This agent isn't shared with your company."
 msgstr "Cet agent n’est pas partagé avec votre entreprise."
@@ -22760,7 +22756,7 @@ msgstr "Raconté par l’équipe qui le fait"
 msgid "Tomorrow {time}"
 msgstr "Demain {time}"
 
-#: src/home/home-later-menu.tsx
+#: src/home/home-card-tools.tsx
 #: src/interview/start.tsx
 msgid "Tomorrow morning"
 msgstr "Demain matin"
@@ -23140,7 +23136,7 @@ msgstr "Désarchiver"
 msgid "Undo"
 msgstr "Annuler"
 
-#: src/home/home-card.tsx
+#: src/home/home-card-head.tsx
 msgctxt "puts a card set aside back on Home"
 msgid "Undo"
 msgstr "Annuler"
@@ -25407,6 +25403,10 @@ msgstr "Oui : il est inchangé et lié à l’événement précédent."
 msgctxt "a day line in a chat"
 msgid "Yesterday"
 msgstr "Hier"
+
+#: src/home/home-card-head.tsx
+msgid "yesterday {clock}"
+msgstr "hier {clock}"
 
 #: src/workflows/when-words.ts
 msgid "Yesterday {time}"

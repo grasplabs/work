@@ -4,7 +4,6 @@ import { Alert, AlertDescription } from "@grasp-os/ui/components/alert";
 import { visuallyHidden } from "@grasp-os/ui/lib/styles";
 import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
-import { useRouter } from "@tanstack/react-router";
 import { useEffect, useRef, useState } from "react";
 
 import { keepRead } from "../frame/frame-read.ts";
@@ -16,29 +15,23 @@ import { useCore } from "../use-core.ts";
 import { useMinute } from "../use-minute.ts";
 import { useTabShown } from "../use-tab-shown.ts";
 import { HomeCard } from "./home-card.tsx";
-import type { CardOutcome } from "./home-card.tsx";
+import { useDeparted } from "./home-departed.ts";
 import { HomeEmpty, HomeGreeting } from "./home-greeting.tsx";
-import { countOpenHomeItems, homeItemsOf, homeOrder } from "./home-items.ts";
-import type { HomeItem } from "./home-items.ts";
+import { countOpenHomeItems } from "./home-items.ts";
 import { HomeListFoot } from "./home-list-foot.tsx";
 import { HomeList, SHOWN_ROWS } from "./home-list.tsx";
+import { useLookedAt } from "./home-looked-at.ts";
 import { homeStyles } from "./home-styles.ts";
 
 // Home: what waits on the person, for every person, in two columns. On
 // the left the greeting, which says how many things wait, the list of
-// them, and what waits for later; on the right a card each, to act on in
-// place. A card the person settles, puts off or dismisses stays where it
-// was for the rest of the visit, saying what became of it, while Home
-// reads again: the count here and the sidebar's are the same read
+// them, and under it Show all and what waits for later; on the right a
+// card each, in the same order, to act on in place. A card the person
+// settles, puts off or marks done stays where it was for the rest of the
+// visit, saying what became of it, while Home reads again
+// (home-departed.ts); the row of the card looked at stands out
+// (home-looked-at.ts). The count here and the sidebar's are the same read
 // (`countOpenHomeItems`).
-
-/** A card that left what waits this visit, kept in place. */
-interface Departed {
-  item: HomeItem;
-  outcome: CardOutcome;
-  /** The read it left in: a later read that lists it open again wins. */
-  readAt: string;
-}
 
 // The shared clock ticks each minute and when the tab becomes visible.
 // Only bring back due cards still open for this person. A full reload
@@ -122,72 +115,13 @@ export const HomePage = ({
 }) => {
   const { t, i18n } = useLingui();
   const read = { ...loaded, feed: useReminders(loaded.feed, role) };
-  const router = useRouter();
-  const stream = useRef<HTMLUListElement>(null);
-  const [departed, setDeparted] = useState<Departed[]>([]);
-  const [said, setSaid] = useState("");
+  const stream = useRef<HTMLDivElement>(null);
   const [all, setAll] = useState(false);
-  const { openItems, snoozedItems, dismissedItems } = homeItemsOf(read);
-  const openIds = new Set(openItems.map(({ id }) => id));
-  const setAside = new Map(
-    [...snoozedItems, ...dismissedItems].map((item) => [item.id, item.state])
-  );
-  // A card read open again since it left (put back elsewhere, or a binding
-  // still waits) is open again here.
-  const kept = departed.filter(
-    ({ item, readAt }) => !(openIds.has(item.id) && readAt !== read.feed.readAt)
-  );
-  const keptIds = new Set(kept.map(({ item }) => item.id));
-  const outcomeOf = ({ outcome, item }: Departed): CardOutcome => {
-    const state = setAside.get(item.id);
-    return outcome.kind === "setAside" && state !== undefined
-      ? { kind: "setAside", state }
-      : outcome;
-  };
-  const cards = [
-    ...openItems.filter(({ id }) => !keptIds.has(id)),
-    ...kept.map(({ item }) => item),
-  ].toSorted(homeOrder);
-  const outcomes = new Map(kept.map((left) => [left.item.id, outcomeOf(left)]));
-  const rows = cards
-    .filter(({ id }) => outcomes.get(id)?.kind !== "setAside")
-    .map((item) => ({ item, settled: outcomes.has(item.id) }));
-  // Nothing left yet this visit: Home is as it arrived.
-  const arriving = departed.length === 0;
-  const readAgain = async () => {
-    // `sync` waits for the read: the sidebar's frame read follows it.
-    await router.invalidate({ sync: true });
-  };
-  const onOutcome = async (
-    item: HomeItem,
-    outcome: CardOutcome | undefined,
-    words: string
-  ): Promise<void> => {
-    const { readAt } = read.feed;
-    setDeparted((was) => [
-      ...was.filter((left) => left.item.id !== item.id),
-      ...(outcome === undefined ? [] : [{ item, outcome, readAt }]),
-    ]);
-    await readAgain();
-    setSaid(words);
-  };
-  const onBack = async (item: HomeItem) => {
-    setDeparted((was) => was.filter((left) => left.item.id !== item.id));
-    await readAgain();
-    const { title } = item;
-    setSaid(t`Back on Home: ${title}`);
-  };
-  // A row picked: its card comes into view, with a ring for a moment.
-  useEffect(() => {
-    if (chosen === undefined) {
-      return;
-    }
-    const card = [
-      ...(stream.current?.querySelectorAll<HTMLElement>("[data-home-item]") ??
-        []),
-    ].find((each) => each.dataset.homeItem === chosen);
-    card?.scrollIntoView({ block: "nearest" });
-  }, [chosen]);
+  const { cards, rows, outcomes, later, arriving, onOutcome, onBack, said } =
+    useDeparted(read);
+  const { selected, flash, pick } = useLookedAt(stream, chosen);
+  /** A beat of the page's arrival, while Home is as it arrived. */
+  const beat = (step: number) => (arriving ? step : undefined);
   const notLoaded = read.notRead
     .map((part) => notLoadedText(part, i18n))
     .filter((text) => text !== undefined);
@@ -204,11 +138,17 @@ export const HomePage = ({
                 complete={notLoaded.length === 0}
               />
               {rows.length === 0 ? null : (
-                <HomeList all={all} chosen={chosen} rows={rows} />
+                <HomeList
+                  all={all}
+                  beat={beat}
+                  onPick={pick}
+                  rows={rows}
+                  selected={selected}
+                />
               )}
               <HomeListFoot
                 all={all}
-                later={snoozedItems}
+                later={later}
                 more={Math.max(0, rows.length - SHOWN_ROWS)}
                 onAll={() => {
                   setAll(!all);
@@ -216,7 +156,7 @@ export const HomePage = ({
                 onBack={onBack}
               />
             </div>
-            <div {...stylex.props(homeStyles.cards)}>
+            <div ref={stream} {...stylex.props(homeStyles.cards)}>
               {notLoaded.length === 0 ? null : (
                 <Alert variant="warning">
                   <AlertDescription>{notLoaded.join(" ")}</AlertDescription>
@@ -226,20 +166,16 @@ export const HomePage = ({
                 <HomeEmpty />
               ) : null}
               {cards.length > 0 && (
-                <ul
-                  aria-label={t`Cards`}
-                  ref={stream}
-                  {...stylex.props(homeStyles.stream)}
-                >
+                <ul aria-label={t`Cards`} {...stylex.props(homeStyles.stream)}>
                   {cards.map((item, index) => (
                     <HomeCard
                       directory={read.directory}
-                      flash={item.id === chosen}
+                      flash={item.id === flash}
                       item={item}
                       key={item.id}
                       onOutcome={onOutcome}
                       outcome={outcomes.get(item.id)}
-                      step={2 + index * 0.6}
+                      step={beat(3 + index * 0.6)}
                     />
                   ))}
                 </ul>
