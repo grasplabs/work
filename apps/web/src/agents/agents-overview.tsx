@@ -21,7 +21,6 @@ import {
 } from "@grasp-os/ui/components/empty";
 import { PageHeader } from "@grasp-os/ui/components/page-header";
 import { SectionHeader } from "@grasp-os/ui/components/section-header";
-import { Tabs, TabsContent } from "@grasp-os/ui/components/tabs";
 import { Icon, PlusIcon } from "@grasp-os/ui/lib/icons";
 import { space } from "@grasp-os/ui/lib/tokens.stylex";
 import { plural } from "@lingui/core/macro";
@@ -41,7 +40,7 @@ import { OfferedAgents } from "./agent-share.tsx";
 import { AgentsOff } from "./agents-off.tsx";
 import { AgentOrb } from "./orb/agent-orb.tsx";
 import { paletteOf, stephensPalette } from "./orb/palette.ts";
-import { AgentTabList, agentsTabOf } from "./tabs.tsx";
+import { AgentsPillTabs } from "./tabs.tsx";
 import type { AgentsTab } from "./tabs.tsx";
 
 // The Agents page: the agents as compact desk cards (agent-card.tsx): its name and how it stands,
@@ -80,8 +79,6 @@ const styles = stylex.create({
     gap: space["7"],
   },
   group: { display: "grid", gap: space["4"] },
-  // The room between the tabs and the cards: with the tab panel's own 16px, the page gap (24px).
-  tabsRoom: { marginBlockEnd: space["2"] },
   // An empty place's Orb, in the icon's place but at its own size.
   waiting: { width: "auto", height: "auto" },
 });
@@ -323,52 +320,51 @@ const AgentTabs = ({
   const { t } = useLingui();
   // Both tabs open the same setup. An admin chooses the audience there.
   const createLine = t`Choose who can use the agent.`;
-  return (
-    <Tabs
-      onValueChange={(value) => {
-        const chosen = agentsTabOf(value);
-        if (chosen !== undefined) {
-          onTab(chosen);
-        }
-      }}
-      // With no tab in the address, My agents while there are any, else the company's.
-      value={tab ?? (mine.length > 0 ? "mine" : "organization")}
-    >
-      <div {...stylex.props(styles.tabsRoom)}>
-        <AgentTabList organizationCount={agents.length} />
+  // With no tab in the address, My agents while there are any, else the company's.
+  const active: AgentsTab = tab ?? (mine.length > 0 ? "mine" : "organization");
+  let panel: ReactNode;
+  if (active === "mine" && mine.length === 0 && !makesOwn) {
+    panel = (
+      <Empty>
+        <EmptyHeader>
+          <Waiting />
+          <EmptyDescription>
+            {t`Agents only you can use stand here.`}
+          </EmptyDescription>
+        </EmptyHeader>
+      </Empty>
+    );
+  } else if (active === "mine") {
+    panel = (
+      <AgentGrid
+        agents={mine}
+        facts={facts}
+        scope="mine"
+        createLine={makesOwn ? createLine : undefined}
+      />
+    );
+  } else {
+    panel = (
+      /* Never empty: the company's first agent is always the organization's. */
+      <div {...stylex.props(styles.groups)}>
+        <AgentGrid
+          agents={agents}
+          facts={facts}
+          scope="organization"
+          createLine={makes ? createLine : undefined}
+        />
+        {company}
       </div>
-      <TabsContent value="mine">
-        {mine.length === 0 && !makesOwn ? (
-          <Empty>
-            <EmptyHeader>
-              <Waiting />
-              <EmptyDescription>
-                {t`Agents only you can use stand here.`}
-              </EmptyDescription>
-            </EmptyHeader>
-          </Empty>
-        ) : (
-          <AgentGrid
-            agents={mine}
-            facts={facts}
-            scope="mine"
-            createLine={makesOwn ? createLine : undefined}
-          />
-        )}
-      </TabsContent>
-      <TabsContent value="organization">
-        {/* Never empty: the company's first agent is always the organization's. */}
-        <div {...stylex.props(styles.groups)}>
-          <AgentGrid
-            agents={agents}
-            facts={facts}
-            scope="organization"
-            createLine={makes ? createLine : undefined}
-          />
-          {company}
-        </div>
-      </TabsContent>
-    </Tabs>
+    );
+  }
+  return (
+    <AgentsPillTabs
+      onChange={onTab}
+      organizationCount={agents.length}
+      value={active}
+    >
+      {panel}
+    </AgentsPillTabs>
   );
 };
 

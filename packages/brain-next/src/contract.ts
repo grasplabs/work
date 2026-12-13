@@ -4,6 +4,7 @@ import {
   instructionsMaxLength,
   isOverInstructionsLimit,
 } from "@grasp-os/shared/instruction-files";
+import { syncAboutSchema } from "@grasp-os/shared/sync";
 import { z } from "zod";
 
 import type { BrainStore } from "./store.ts";
@@ -295,6 +296,8 @@ export const newSourceSchema = z.strictObject({
   source: sourceIdSchema,
   change: changeKeySchema,
   group: sourceIdSchema.optional(),
+  /** Private facts of a synced message or event, refreshed even for unchanged text. */
+  about: syncAboutSchema.optional(),
   text: wellFormedString()
     .refine((text) => isSourceText(text), {
       message: "Holds no text",
@@ -370,7 +373,7 @@ export const instructionsTextSchema = wellFormedString()
 // a person over the version they saw (`after`), never a read that a later
 // one may hold off.
 export const newInstructionsSchema = newSourceSchema
-  .omit({ extract: true, group: true, readAt: true, thread: true })
+  .omit({ about: true, extract: true, group: true, readAt: true, thread: true })
   .extend({
     text: instructionsTextSchema,
     /**

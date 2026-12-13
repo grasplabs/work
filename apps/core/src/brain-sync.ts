@@ -37,6 +37,7 @@ import {
 } from "@grasp-os/shared/sync";
 import type {
   PersonalConnection,
+  SyncAbout,
   SyncContent,
   SyncItem,
   SyncPage,
@@ -619,7 +620,8 @@ const textOf = async (
  * An item a page names: there, as it now is, or gone, named by its ID
  * alone (a declared sync's deletions name no kind).
  */
-type PageItem = Extract<SyncItem, { gone: false }> | { gone: true; id: string };
+type PresentItem = Extract<SyncItem, { gone: false }> & { about?: SyncAbout };
+type PageItem = PresentItem | { gone: true; id: string };
 
 /**
  * What applying a page reads of it: its items, and whether more of its
@@ -1263,6 +1265,24 @@ const clearedFor = async (
   return await finishLeaving(applying, row);
 };
 
+// Only a primary text of a personal mail or calendar sync. The kind
+// comes from the declared feed, independently of what the item says.
+const privateFacts = (
+  applying: Applying,
+  item: PresentItem,
+  plan: Plan
+): SyncAbout | undefined =>
+  plan.store === "own" &&
+  applying.mode === "declared" &&
+  applying.routes === "owner" &&
+  item.partOf === null &&
+  item.content?.type === "text" &&
+  item.kind === applying.kind &&
+  item.about !== undefined &&
+  item.kind === ("pending" in item.about ? "event" : "mail")
+    ? item.about
+    : undefined;
+
 /**
  * Adds `item`'s `text` to the Brain as `plan` says, after naming its key
  * (`claim`), unless its row has that change already: erased first from
@@ -1271,16 +1291,18 @@ const clearedFor = async (
 const add = async (
   applying: Applying,
   given: Item | undefined,
-  item: Extract<SyncItem, { gone: false }>,
+  item: PresentItem,
   plan: Plan,
   text: string
 ): Promise<void> => {
   const { env, db, write, budget, source, readAt } = applying;
+  const about = privateFacts(applying, item, plan);
   const change = await changeOf([
     "version",
     item.version,
     plan.readersKey,
     await sha256Hex(text),
+    ...(about === undefined ? [] : [await sha256Hex(JSON.stringify(about))]),
   ]);
   if (given?.store === plan.store && given.change === change) {
     return;
@@ -1315,7 +1337,10 @@ const add = async (
         priority: isListing(applying) ? "archive" : "recent",
       },
       ...(plan.store === "own"
-        ? { group: syncGroupOf(source.connectionId) }
+        ? {
+            group: syncGroupOf(source.connectionId),
+            ...(about === undefined ? {} : { about }),
+          }
         : {}),
       readAt,
     }));
@@ -3898,6 +3923,7 @@ const addBrainSource = async (
 
 /** A record's content as connect read it, and the version it read it at, where its connector says. */
 interface ContentRead {
+  about?: SyncAbout;
   content: SyncContent | null;
   version?: string;
   /** Changed while it was read: none read, `version` the one it changed to. */
@@ -3997,8 +4023,13 @@ const whereRead = (
 /** A record of a declared sync's page as an item to apply, with `content`. */
 const recordItem = (
   record: BrainPage["records"][number],
-  content: SyncContent | null
-): Extract<SyncItem, { gone: false }> => ({ ...record, gone: false, content });
+  read: ContentRead | null
+): PresentItem => ({
+  ...record,
+  gone: false,
+  content: read?.content ?? null,
+  ...(read?.about === undefined ? {} : { about: read.about }),
+});
 
 /**
  * How long a page waits for content read behind the version it names,
@@ -4027,7 +4058,7 @@ const applyRead = async (
     waited,
   }: { narrowed: ReadonlySet<string>; ordered: boolean; waited: boolean }
 ): Promise<{ behind: string[]; givenUp: string[] }> => {
-  const items: Extract<SyncItem, { gone: false }>[] = [];
+  const items: PresentItem[] = [];
   const withheld = new Set<string>();
   const behind: string[] = [];
   const givenUp: string[] = [];
@@ -4046,7 +4077,7 @@ const applyRead = async (
     if (at !== "at") {
       withheld.add(record.id);
     }
-    items.push(recordItem(record, at === "at" ? read.content : null));
+    items.push(recordItem(record, at === "at" ? read : null));
   }
   await apply(applying, { items, more: true, narrowed, withheld });
   return { behind, givenUp };

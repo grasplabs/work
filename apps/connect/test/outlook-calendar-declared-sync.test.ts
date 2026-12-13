@@ -556,6 +556,11 @@ describe("the person's own calendar as the Brain's items", () => {
       contents: [
         {
           id: "review",
+          about: {
+            title: "Meeting review",
+            at: "2026-11-20T10:00:00.000Z",
+            pending: false,
+          },
           content: {
             type: "text",
             text: "Subject: Meeting review\nStart: 2026-11-20T10:00:00.0000000 UTC\nEnd: 2026-11-20T11:00:00.0000000 UTC\nTime zone: W. Europe Standard Time\nLocation: Room 2\nOrganizer: Ann <ann@acme.test>\nAttendees: Sales <sales@acme.test>, buyer@supplier.test\n\nAgenda of review",
@@ -563,6 +568,11 @@ describe("the person's own calendar as the Brain's items", () => {
         },
         {
           id: "standup-1123",
+          about: {
+            title: "Standup",
+            at: "2026-11-23T08:00:00.000Z",
+            pending: false,
+          },
           content: {
             type: "text",
             text: "Subject: Standup\nStart: 2026-11-23T08:00:00.0000000 UTC\nEnd: 2026-11-23T08:15:00.0000000 UTC\nTime zone: W. Europe Standard Time\nRepeats: weekly, every 1 week on monday; from 2026-11-02, until 2027-06-28 (W. Europe Standard Time)\nLocation: Room 2\nOrganizer: Ann <ann@acme.test>\nAttendees: Sales <sales@acme.test>, buyer@supplier.test\n\nAgenda of standup-1123",
@@ -570,6 +580,11 @@ describe("the person's own calendar as the Brain's items", () => {
         },
         {
           id: "offsite",
+          about: {
+            title: "Offsite",
+            at: "2026-12-01T00:00:00.000Z",
+            pending: false,
+          },
           content: {
             type: "text",
             text: "Subject: Offsite\nStart: 2026-12-01T00:00:00.0000000 UTC\nEnd: 2026-12-02T00:00:00.0000000 UTC\nTime zone: W. Europe Standard Time\nEnd time zone: GMT Standard Time\nAll day: yes\nOrganizer: Ann <ann@acme.test>\n\nAgenda of offsite",
@@ -631,6 +646,11 @@ describe("the person's own calendar as the Brain's items", () => {
         contents: [
           {
             id: "review",
+            about: {
+              title: "Review, an hour later",
+              at: "2026-11-20T10:00:00.000Z",
+              pending: false,
+            },
             content: {
               type: "text",
               text: "Subject: Review, an hour later\nStart: 2026-11-20T10:00:00.0000000 UTC\nEnd: 2026-11-20T11:00:00.0000000 UTC\nTime zone: W. Europe Standard Time\nLocation: Room 2\nOrganizer: Ann <ann@acme.test>\nAttendees: Sales <sales@acme.test>, buyer@supplier.test\n\nAgenda of review",
@@ -861,6 +881,34 @@ describe("when the declared calendar sync starts over", () => {
 });
 
 describe("reading the calendar's content for the Brain", () => {
+  it("takes pending only from a single timed invitation asking this attendee to answer", async () => {
+    const { connectionId } = await connected();
+    const invited = event("invited", {
+      type: "singleInstance",
+      isOrganizer: false,
+      responseStatus: { response: "notResponded" },
+    });
+    const events = [
+      invited,
+      { ...invited, id: "accepted", responseStatus: { response: "accepted" } },
+      { ...invited, id: "organizer", isOrganizer: true },
+      { ...invited, id: "series", type: "occurrence" },
+      { ...invited, id: "exception", type: "exception" },
+      { ...invited, id: "day", isAllDay: true },
+      { ...invited, id: "fyi", responseRequested: false },
+      { ...invited, id: "cancelled", isCancelled: true },
+    ];
+    publish({ "": { events, end: "t1" } });
+    const ids = events.map(({ id }) => id);
+    await held(connectionId, ids);
+    const read = await contentOf(connectionId, ids);
+    expect(
+      read.contents.map(({ about }) =>
+        about && "pending" in about ? about.pending : null
+      )
+    ).toStrictEqual([true, false, false, false, false, false, false, null]);
+  });
+
   it("reads each event by its ID, a series' line once a read, and none for one cancelled, gone, or with an ID no path takes", async () => {
     const { connectionId } = await connected();
     // IDs no path takes: Graph documents no character set for its IDs, and

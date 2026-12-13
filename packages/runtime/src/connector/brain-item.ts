@@ -1,5 +1,5 @@
 import { isRecord } from "@grasp-os/shared/json";
-import type { SyncContent } from "@grasp-os/shared/sync";
+import type { SyncAbout, SyncContent } from "@grasp-os/shared/sync";
 import { syncItemLimits } from "@grasp-os/shared/sync-limits";
 
 import type { AnySchema } from "../common/value-schema.ts";
@@ -144,9 +144,117 @@ export const fitBrainItem = (raw: unknown): unknown => {
 export interface BrainContent {
   id: string;
   content: SyncContent | null;
+  /** Only with text, from the same message or event read. */
+  about?: SyncAbout;
   version?: string;
   moved?: true;
 }
+
+/** A message's own headers are hints, never proof of its owner. */
+export const mailAbout = (
+  message: {
+    at: number;
+    title: string;
+    thread: string;
+    sent: boolean | null;
+    from: string | null;
+    to: string[];
+  },
+  headers: readonly { name: string; value: string }[]
+): BrainContent["about"] => {
+  const date = new Date(message.at);
+  if (!Number.isFinite(date.getTime())) {
+    return undefined;
+  }
+  const from = message.from?.toLowerCase() ?? "";
+  return {
+    at: date.toISOString(),
+    title: cutText(message.title, syncItemLimits.titleLength),
+    thread:
+      message.thread.length <= syncItemLimits.idLength ? message.thread : "",
+    sent: message.sent,
+    from:
+      from.length > 0 && from.length <= syncItemLimits.idLength ? from : null,
+    to:
+      message.to.length > syncItemLimits.toAddresses
+        ? []
+        : message.to
+            .map((email) => email.toLowerCase())
+            .filter(
+              (email) =>
+                email.length > 0 && email.length <= syncItemLimits.idLength
+            ),
+    automated: headers.some(({ name, value }) => {
+      switch (name.toLowerCase()) {
+        case "list-id":
+        case "list-unsubscribe": {
+          return true;
+        }
+        case "precedence": {
+          return /^(?:bulk|list|junk)$/iu.test(value.trim());
+        }
+        case "auto-submitted": {
+          return value.split(";")[0]?.trim().toLowerCase() !== "no";
+        }
+        default: {
+          return false;
+        }
+      }
+    }),
+  };
+};
+
+const common = { at: v.string().datetime().max(64), title: v.string() };
+const facts = v.union(
+  v.object({
+    ...common,
+    thread: v.string().max(syncItemLimits.idLength),
+    sent: v.boolean().nullable(),
+    to: v.array(readerId).max(syncItemLimits.toAddresses),
+    automated: v.boolean(),
+    from: readerId.nullable(),
+  }),
+  v.object({ ...common, pending: v.boolean() })
+);
+
+const aboutOf = (raw: unknown): SyncAbout | undefined => {
+  if (raw === undefined) {
+    return undefined;
+  }
+  const read = facts["~standard"].validate(raw);
+  if (read instanceof Promise || read.issues !== undefined) {
+    return undefined;
+  }
+  const { value } = read;
+  const date = new Date(value.at);
+  // A leap second fits RFC 3339 but has no JavaScript timestamp.
+  if (!Number.isFinite(date.getTime())) {
+    return undefined;
+  }
+  const at = date.toISOString();
+  const title = cutText(value.title, syncItemLimits.titleLength);
+  const about =
+    "pending" in value
+      ? { ...value, at, title }
+      : {
+          ...value,
+          at,
+          title,
+          from: value.from?.toLowerCase() ?? null,
+          to: value.to.map((address) => address.toLowerCase()),
+        };
+  // Lowercasing can expand an address and UTC can cross a four-digit year.
+  // Drop only this item's facts if the normalised values no longer fit.
+  return fits(facts, about) ? about : undefined;
+};
+
+/** Each entry is weighed alone, with any facts in the same budget. */
+export const contentBytes = (
+  content: BrainContent["content"],
+  about?: SyncAbout
+): number =>
+  utf8Bytes(JSON.stringify(content)) +
+  (about === undefined ? 0 : utf8Bytes(JSON.stringify(about)));
 
 const textContent = v.object({ type: v.literal("text"), text: v.string() });
 
@@ -217,10 +325,20 @@ export const fitContents = (
         : {};
     const moved: Pick<BrainContent, "moved"> =
       isRecord(each) && each.moved === true ? { moved: true } : {};
-    const size = utf8Bytes(JSON.stringify(content));
+    const about =
+      content?.type === "text" && isRecord(each)
+        ? aboutOf(each.about)
+        : undefined;
+    const size = contentBytes(content, about);
     if (size <= left) {
       left -= size;
-      kept.push({ id, content, ...version, ...moved });
+      kept.push({
+        id,
+        content,
+        ...(about === undefined ? {} : { about }),
+        ...version,
+        ...moved,
+      });
     } else if (kept.length === 0) {
       // Answered with none, which takes its own bytes of what's left: at
       // the version it was read at, or moved, as the connector said.

@@ -12,6 +12,7 @@ export {
   defineConnector,
   event,
   fromBase64,
+  mailAbout,
   page,
   stampHeader,
   sync,

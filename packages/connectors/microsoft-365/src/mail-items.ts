@@ -1,5 +1,6 @@
 import {
   brainItem,
+  mailAbout,
   sync,
   toBase64,
   ToolError,
@@ -1046,6 +1047,12 @@ const Address = v.object({
 });
 
 const MessageSchema = v.object({
+  conversationId: v.string().nullable().optional(),
+  receivedDateTime: v.string().nullable().optional(),
+  internetMessageHeaders: v
+    .array(v.object({ name: v.string(), value: v.string() }))
+    .nullable()
+    .optional(),
   id: v.string().nullable().optional(),
   subject: v.string().nullable().optional(),
   body: v
@@ -1060,7 +1067,7 @@ const MessageSchema = v.object({
 type Message = Infer<typeof MessageSchema>;
 
 const messageFields =
-  "id,subject,body,from,toRecipients,ccRecipients,sentDateTime";
+  "id,subject,body,from,toRecipients,ccRecipients,sentDateTime,conversationId,receivedDateTime,internetMessageHeaders";
 
 /** A recipient, as a mail's header line writes it. */
 const addressOf = (
@@ -1148,6 +1155,7 @@ const itemIdOf = (place: string, id: string): ItemId | undefined => {
 /** What one item's content read found, and the requests it took. */
 interface Found {
   content: BrainContent["content"] | "later";
+  about?: BrainContent["about"];
   requests: number;
 }
 
@@ -1181,7 +1189,21 @@ const messageContent = async (
   if (size > maxReadBytes) {
     return { content: null, requests: 1 };
   }
-  return { content: size > room ? "later" : content, requests: 1 };
+  const about = mailAbout(
+    {
+      at: Date.parse(found.receivedDateTime ?? ""),
+      thread: found.conversationId ?? "",
+      // The folder is opaque. This read has no evidence of a sent copy.
+      sent: null,
+      from: found.from?.emailAddress?.address ?? null,
+      to: (found.toRecipients ?? []).map(
+        (recipient) => recipient?.emailAddress?.address ?? ""
+      ),
+      title: found.subject ?? "",
+    },
+    found.internetMessageHeaders ?? []
+  );
+  return { content: size > room ? "later" : content, requests: 1, about };
 };
 
 /** Base64's length for `size` bytes. */
@@ -1304,7 +1326,11 @@ const mailContent = async (
     if (each.content === "later") {
       break;
     }
-    read.push({ id, content: each.content });
+    read.push({
+      id,
+      content: each.content,
+      ...(each.about === undefined ? {} : { about: each.about }),
+    });
     room -= bytesOf(each.content) + contentOverheadBytes;
   }
   return read;

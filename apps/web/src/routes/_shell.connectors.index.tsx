@@ -41,7 +41,7 @@ import {
   SearchIcon,
 } from "@grasp-os/ui/lib/icons";
 import { visuallyHidden } from "@grasp-os/ui/lib/styles";
-import { colors, font, space } from "@grasp-os/ui/lib/tokens.stylex";
+import { space } from "@grasp-os/ui/lib/tokens.stylex";
 import { plural } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
@@ -54,7 +54,6 @@ import {
 import { useState } from "react";
 import type { ReactNode } from "react";
 
-import { ScopeTabs } from "../brain/scope-tabs.tsx";
 import { connectionErrorMessage } from "../connection-errors.ts";
 import { AddConnector } from "../connections/add-connector.tsx";
 import { ConnectedToast, returnedOf } from "../connections/connected-toast.tsx";
@@ -83,12 +82,12 @@ import { RequestAppDialog } from "../connections/request-app-dialog.tsx";
 import { RequestedApps } from "../connections/requested-apps.tsx";
 import { RevocationsByHand } from "../connections/revocations-by-hand.tsx";
 import { SupportDetails, supportOf } from "../connections/support-details.tsx";
-import { formatNumber } from "../format.ts";
 import { calmPageStyles } from "../frame/calm-page-styles.ts";
 import { CalmPage } from "../frame/calm-page.tsx";
 import { PageBanner } from "../frame/page-banner.tsx";
 import { PageNotLoaded } from "../frame/page-states.tsx";
 import { PartNotLoaded } from "../frame/part-not-loaded.tsx";
+import { PillTabs } from "../frame/pill-tabs.tsx";
 import { loadFromCore } from "../load-from-core.tsx";
 import type { Loaded } from "../load-from-core.tsx";
 
@@ -170,12 +169,6 @@ const styles = stylex.create({
     minWidth: 0,
   },
   tabs: { marginBlockEnd: space["7"] },
-  count: {
-    fontFamily: font.sans,
-    fontWeight: font.weightNormal,
-    color: colors.mutedForeground,
-    fontVariantNumeric: "tabular-nums",
-  },
   mark: { display: "block", height: "1px" },
   // The room #2503's Empty kept round its words for the faint cards it
   // drew behind them (its `shape`), which Damsko's Empty doesn't draw
@@ -628,10 +621,7 @@ const useTabs = (integrations: readonly Integration[]) => {
     {
       value: "connected" as const,
       label: t({ message: "Connected", context: "apps that are connected" }),
-      extra:
-        connected === 0 ? undefined : (
-          <span {...stylex.props(styles.count)}>{formatNumber(connected)}</span>
-        ),
+      count: connected === 0 ? undefined : connected,
     },
     {
       value: "company" as const,
@@ -928,7 +918,7 @@ const Integrations = () => {
           <ShownCount searched={q !== undefined} shown={shown} />
           {group === undefined ? (
             <div>
-              <ScopeTabs
+              <PillTabs
                 label={t`Which connectors`}
                 onChange={(value) => {
                   void navigate({
@@ -945,7 +935,7 @@ const Integrations = () => {
                 value={show ?? "all"}
               >
                 {lists}
-              </ScopeTabs>
+              </PillTabs>
             </div>
           ) : (
             lists

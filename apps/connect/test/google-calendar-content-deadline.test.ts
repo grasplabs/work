@@ -103,6 +103,11 @@ describe("reading the calendar's content for the Brain", () => {
           contents: [
             {
               id: "a",
+              about: {
+                at: "2026-12-08T00:00:00.000Z",
+                pending: false,
+                title: "Event a",
+              },
               content: {
                 type: "text",
                 text: "Title: Event a\nStart: 2026-12-08\nEnd: 2026-12-09\n\n",

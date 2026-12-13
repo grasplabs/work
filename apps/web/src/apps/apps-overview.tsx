@@ -16,12 +16,6 @@ import {
   InputGroupInput,
 } from "@grasp-os/ui/components/input-group";
 import { PageHeader } from "@grasp-os/ui/components/page-header";
-import {
-  Tabs,
-  TabsContent,
-  TabsList,
-  TabsTrigger,
-} from "@grasp-os/ui/components/tabs";
 import { toast } from "@grasp-os/ui/components/toast";
 import {
   AppWindowIcon,
@@ -32,7 +26,6 @@ import {
   SettingsIcon,
   UndoIcon,
 } from "@grasp-os/ui/lib/icons";
-import { space } from "@grasp-os/ui/lib/tokens.stylex";
 import { Trans, useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 import { Link, useRouter } from "@tanstack/react-router";
@@ -40,6 +33,7 @@ import { useState } from "react";
 
 import { changeThenRefresh } from "../change-then-refresh.ts";
 import { CalmPage } from "../frame/calm-page.tsx";
+import { PillTabs } from "../frame/pill-tabs.tsx";
 import { useCoreAction } from "../use-core-action.ts";
 import { ProcessTile } from "../workflows/business-process.tsx";
 import { AppCard, AppCardGrid, NewAppCard } from "./app-card/app-card.tsx";
@@ -67,27 +61,11 @@ import type { Transition } from "./app-status.tsx";
 const BAR_NARROW = "@container (width < 40rem)";
 
 const styles = stylex.create({
-  // The tabs, on their own hairline, with the search at the row's end; on a
-  // narrow page the search under them, a toolbar's gap apart.
-  bar: {
-    display: "flex",
-    flexDirection: { default: "row", [BAR_NARROW]: "column" },
-    flexWrap: "wrap",
-    alignItems: { default: "flex-end", [BAR_NARROW]: "flex-start" },
-    justifyContent: "space-between",
-    columnGap: space[4],
-    rowGap: space[3],
-  },
-  // The grid row spans the page column, so the bar measures that width.
-  // With the tab panel's own 16px, the margin below the bar gives us
-  // the page gap (24px), as the Apps page's skeleton lays it.
-  barRoom: { containerType: "inline-size", marginBlockEnd: space[2] },
-  // The slim search stands on the baseline beside the tabs' words; on a
-  // narrow page it spans the column, its edges the cards'.
+  // The slim search stands beside the pills; on a narrow page it spans the
+  // column, its edges the cards'.
   search: {
     width: "100%",
     maxWidth: { default: "15rem", [BAR_NARROW]: "none" },
-    marginBlockEnd: { default: space[2], [BAR_NARROW]: 0 },
   },
 });
 
@@ -322,51 +300,38 @@ export const AppsOverview = ({
           </EmptyHeader>
         </Empty>
       ) : (
-        <Tabs
-          onValueChange={(value) => {
-            const chosen = REACHES.find((reach) => reach === value);
-            if (chosen !== undefined) {
-              setTab(chosen);
-            }
-          }}
+        <PillTabs
+          label={t`Apps`}
+          onChange={setTab}
+          tabs={REACHES.map((reach) => ({
+            value: reach,
+            label: tabName[reach],
+          }))}
+          trailing={
+            <InputGroup size="sm" style={styles.search}>
+              <InputGroupAddon>
+                <Icon icon={SearchIcon} />
+              </InputGroupAddon>
+              <InputGroupInput
+                aria-label={t`Search the Apps`}
+                onValueChange={(value: string) => {
+                  setQuery(value);
+                }}
+                placeholder={t`Search`}
+                value={query}
+              />
+            </InputGroup>
+          }
           value={tab}
         >
-          <div {...stylex.props(styles.barRoom)}>
-            <div {...stylex.props(styles.bar)}>
-              <TabsList aria-label={t`Apps`} variant="line">
-                {REACHES.map((reach) => (
-                  <TabsTrigger key={reach} value={reach}>
-                    {tabName[reach]}
-                  </TabsTrigger>
-                ))}
-              </TabsList>
-              <InputGroup size="sm" style={styles.search}>
-                <InputGroupAddon>
-                  <Icon icon={SearchIcon} />
-                </InputGroupAddon>
-                <InputGroupInput
-                  aria-label={t`Search the Apps`}
-                  onValueChange={(value: string) => {
-                    setQuery(value);
-                  }}
-                  placeholder={t`Search`}
-                  value={query}
-                />
-              </InputGroup>
-            </div>
-          </div>
-          {REACHES.map((reach) => (
-            <TabsContent key={reach} value={reach}>
-              <AppsTab
-                apps={found(reach)}
-                asked={asked}
-                builds={builds}
-                hasApps={apps.length > 0}
-                reach={reach}
-              />
-            </TabsContent>
-          ))}
-        </Tabs>
+          <AppsTab
+            apps={found(tab)}
+            asked={asked}
+            builds={builds}
+            hasApps={apps.length > 0}
+            reach={tab}
+          />
+        </PillTabs>
       )}
     </CalmPage>
   );

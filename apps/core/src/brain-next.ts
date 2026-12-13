@@ -154,7 +154,12 @@ import {
 import { holdsKnownCredential, redact } from "@grasp-os/shared/redact";
 import { skillErrors } from "@grasp-os/shared/skills";
 import { sourceReaderSchema } from "@grasp-os/shared/source-readers";
-import { syncFeedSchema, syncPlaceSchema } from "@grasp-os/shared/sync";
+import {
+  syncAboutSchema,
+  syncFeedSchema,
+  syncPlaceSchema,
+} from "@grasp-os/shared/sync";
+import type { SyncAbout } from "@grasp-os/shared/sync";
 import { drizzle } from "drizzle-orm/d1";
 import { z } from "zod";
 
@@ -545,6 +550,7 @@ const newSourceSchema = z.strictObject({
   readers: sourceReadersSchema,
   said: saidSchema.optional(),
   group: sourceRefSchema.optional(),
+  about: syncAboutSchema.optional(),
   readAt: z.date().optional(),
 });
 
@@ -1330,6 +1336,7 @@ export const addSource = async (
     readers: SourceReaders;
     said?: Said;
     group?: SourceRef;
+    about?: SyncAbout;
     /**
      * When the producer read `text` where it lives: a text read before the
      * source's current version was is not added (`newer`), whatever order
@@ -1338,10 +1345,15 @@ export const addSource = async (
     readAt?: Date;
   }
 ): Promise<SourceVersionRef & { newer?: true }> => {
-  const { source, change, text, readers, said, group, readAt } = checked(
+  const { source, change, text, readers, said, group, about, readAt } = checked(
     newSourceSchema,
     added
   );
+  if (about !== undefined && group?.producer !== "sync") {
+    throw new Error(
+      "Refused: only a personal sync can supply mail or calendar facts"
+    );
+  }
   if (
     group !== undefined &&
     (readers.kind !== "owner" || group.producer !== source.producer)
@@ -1390,6 +1402,7 @@ export const addSource = async (
               access,
               ...extract,
               ...(group === undefined ? {} : { group: sourceKeyOf(group) }),
+              ...(about === undefined ? {} : { about }),
               ...(readAt === undefined ? {} : { readAt: readAt.getTime() }),
             })
         )
