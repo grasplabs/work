@@ -551,7 +551,7 @@ describe("AuditLog search", () => {
     expect(page?.next).toBeNull();
   });
 
-  it("finds historical improvement events by type after the weekly report ended", async () => {
+  it("finds stored signal computations as actions and signal reads as reads", async () => {
     const log = newLog();
     const computed = newEvent("improvement.signals.computed");
     const read = newEvent("improvement.signals.read");

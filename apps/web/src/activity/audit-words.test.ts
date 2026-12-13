@@ -17,7 +17,7 @@ const reads = (action: string, detail: Record<string, string | number>) =>
   detailWords({ action, detail }) ?? said(action);
 
 describe("an audit entry's words", () => {
-  it("describe earlier computations and reads of the weekly report's signals", () => {
+  it("distinguish computing improvement signals from reading them", () => {
     expect([
       reads("improvement.signals.computed", {}),
       reads("improvement.signals.read", {}),

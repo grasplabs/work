@@ -6,6 +6,12 @@ import { fullScan, planOf, recordedQueries } from "./query-plans.ts";
 import { seedResourceRun } from "./runs.ts";
 import { outcome, signedInApi, unique } from "./sign-in.ts";
 
+// Counts could reveal a workflow to someone with no role in it or include
+// another person's runs for a user. They could also count a run on the
+// wrong UTC day, under the wrong outcome or outside the window, or skip
+// an empty day. A read could accept a window outside 1–90 whole days or
+// scan the entire runs table.
+
 const idp = mockIdp();
 
 const personApi = async (role: Role) => await signedInApi(idp, role);
