@@ -57,6 +57,11 @@ msgstr "{0, plural, one {{names} follows later, on a day you plan with Grasp’s
 msgid "{0, plural, one {{names} follows on {on}.} other {{names} follow on {on}.}}"
 msgstr "{0, plural, one {{names} follows on {on}.} other {{names} follow on {on}.}}"
 
+#. placeholder {0}: brief.unreachable
+#: src/home/home-brief.tsx
+msgid "{0, plural, one {# app you chose can't be read now.} other {# apps you chose can't be read now.}}"
+msgstr "{0, plural, one {# app you chose can't be read now.} other {# apps you chose can't be read now.}}"
+
 #. placeholder {0}: row.failed
 #: src/workflows/workflow-rows.tsx
 msgid "{0, plural, one {# failed} other {# failed}}"
@@ -2213,6 +2218,10 @@ msgstr "A schedule works as the person it names: choose someone of this organiza
 msgid "A short answer, then its sources."
 msgstr "A short answer, then its sources."
 
+#: src/home/home-brief.tsx
+msgid "A short brief of what came in this week, from the apps you choose."
+msgstr "A short brief of what came in this week, from the apps you choose."
+
 #: src/workflows/step-inspector.tsx
 msgid "A short error label, like invoice.rejected. Leave it empty to catch any failure."
 msgstr "A short error label, like invoice.rejected. Leave it empty to catch any failure."
@@ -2585,6 +2594,10 @@ msgstr "Add a step before {name}"
 #: src/workflows/canvas/workflow-canvas.tsx
 msgid "Add a step to {way}"
 msgstr "Add a step to {way}"
+
+#: src/home/home-preferences-part.tsx
+msgid "Add a topic"
+msgstr "Add a topic"
 
 #: src/workflows/workflow-triggers.tsx
 msgid "Add a trigger"
@@ -3832,6 +3845,10 @@ msgstr "Apps shared with you"
 #: src/apps/apps-overview.tsx
 msgid "Apps you build or answer for stand here."
 msgstr "Apps you build or answer for stand here."
+
+#: src/home/home-preferences-part.tsx
+msgid "Apps your brief reads"
+msgstr "Apps your brief reads"
 
 #: src/apps/app-settings.tsx
 #: src/apps/app-status.tsx
@@ -5435,6 +5452,10 @@ msgstr "Choose an image of at most 4096 by 4096 pixels."
 msgid "Choose an image of at most 512 KB."
 msgstr "Choose an image of at most 512 KB."
 
+#: src/home/home-brief.tsx
+msgid "Choose apps"
+msgstr "Choose apps"
+
 #: src/frame/ui-words.tsx
 msgid "Choose date"
 msgstr "Choose date"
@@ -5472,6 +5493,10 @@ msgstr "Choose someone in your company who can open this App."
 #: src/onboarding/setup-steps.tsx
 msgid "Choose the AI Grasp runs on"
 msgstr ""
+
+#: src/home/home-brief.tsx
+msgid "Choose the apps your brief reads in Home's setup."
+msgstr "Choose the apps your brief reads in Home's setup."
 
 #: src/error-words.ts
 msgid "Choose today or a later start date."
@@ -5925,12 +5950,17 @@ msgid "Connect an account to choose what Grasp may do."
 msgstr "Connect an account to choose what Grasp may do."
 
 #: src/chat/connect-ai-provider.tsx
+#: src/home/home-brief.tsx
 msgid "Connect an AI provider"
 msgstr "Connect an AI provider"
 
 #: src/apps/test-data.tsx
 msgid "Connect an AI provider to start asking"
 msgstr "Connect an AI provider to start asking"
+
+#: src/home/home-preferences-part.tsx
+msgid "Connect an app to choose it here."
+msgstr "Connect an app to choose it here."
 
 #: src/connections/app/words.ts
 msgid "Connect another account"
@@ -9410,6 +9440,7 @@ msgid "From"
 msgstr "From"
 
 #: src/agents/agent-share.tsx
+#: src/home/home-brief.tsx
 msgid "From {from}"
 msgstr "From {from}"
 
@@ -10044,6 +10075,10 @@ msgstr "Grasp emails everyone their own link. Here is what still needs you."
 msgid "Grasp emails their link to this address. Already sent it yourself? Mark it as sent instead."
 msgstr "Grasp emails their link to this address. Already sent it yourself? Mark it as sent instead."
 
+#: src/home/home-brief.tsx
+msgid "Grasp hasn't synced anything from {name} yet."
+msgstr "Grasp hasn't synced anything from {name} yet."
+
 #: src/apps/app-workspace.tsx
 msgid "Grasp is building"
 msgstr "Grasp is building"
@@ -10613,6 +10648,18 @@ msgstr "Home"
 msgctxt "an App's first page"
 msgid "Home"
 msgstr "Home"
+
+#: src/error-words.ts
+msgid "Home can't keep those choices. Check your topics and try again."
+msgstr "Home can't keep those choices. Check your topics and try again."
+
+#: src/error-words.ts
+msgid "Home couldn't make your brief this time. Your last one is still here. Try again in a minute."
+msgstr "Home couldn't make your brief this time. Your last one is still here. Try again in a minute."
+
+#: src/error-words.ts
+msgid "Home couldn't read your saved choices. Choose again to replace them."
+msgstr "Home couldn't read your saved choices. Choose again to replace them."
 
 #: src/workflows/step-inspector.tsx
 msgid "Hours"
@@ -12065,6 +12112,7 @@ msgid "Leave newsletters and automatic mail out of the list."
 msgstr "Leave newsletters and automatic mail out of the list."
 
 #: src/apps/app-data.tsx
+#: src/home/home-preferences-part.tsx
 msgid "Leave out"
 msgstr "Leave out"
 
@@ -12576,6 +12624,10 @@ msgstr "Lowercase letters, digits and hyphens."
 msgid "Lowest"
 msgstr "Lowest"
 
+#: src/home/home-brief.tsx
+msgid "Made {when}, from what Grasp synced from the apps you chose."
+msgstr "Made {when}, from what Grasp synced from the apps you chose."
+
 #: src/activity/audit-words.ts
 msgid "Made a webhook source a new secret"
 msgstr "Made a webhook source a new secret"
@@ -12643,6 +12695,10 @@ msgstr "Main"
 msgid "Make {name} an admin?"
 msgstr "Make {name} an admin?"
 
+#: src/home/home-brief.tsx
+msgid "Make a brief"
+msgstr "Make a brief"
+
 #: src/chat/approvals.tsx
 msgid "Make a change in this App"
 msgstr "Make a change in this App"
@@ -12650,6 +12706,10 @@ msgstr "Make a change in this App"
 #: src/agents/agent-templates.ts
 msgid "Make a list of what you drafted, the oldest first."
 msgstr "Make a list of what you drafted, the oldest first."
+
+#: src/home/home-brief.tsx
+msgid "Make a new brief"
+msgstr "Make a new brief"
 
 #: src/settings/event-sources.tsx
 msgid "Make a new secret"
@@ -14652,6 +14712,10 @@ msgstr "Nothing more"
 msgid "Nothing needs you right now."
 msgstr "Nothing needs you right now."
 
+#: src/home/home-brief.tsx
+msgid "Nothing new from {name} this week."
+msgstr "Nothing new from {name} this week."
+
 #: src/workflows/workflow-status.tsx
 msgid "Nothing new starts while it's paused. Scheduled times that pass are skipped, and emails and events that come in are dropped, not started later. Resuming it doesn't bring them back."
 msgstr "Nothing new starts while it's paused. Scheduled times that pass are skipped, and emails and events that come in are dropped, not started later. Resuming it doesn't bring them back."
@@ -15053,6 +15117,10 @@ msgstr "one of its options"
 msgid "One of these code packages is known to be harmful, so Grasp blocks it. Ask Grasp in the chat to build this without it."
 msgstr "One of these code packages is known to be harmful, so Grasp blocks it. Ask Grasp in the chat to build this without it."
 
+#: src/error-words.ts
+msgid "One of those apps isn't one you can use anymore. Turn it off and try again."
+msgstr "One of those apps isn't one you can use anymore. Turn it off and try again."
+
 #: src/connections/app/words.ts
 msgid "One rule for {app}, applied across every connection in your company."
 msgstr "One rule for {app}, applied across every connection in your company."
@@ -15144,6 +15212,10 @@ msgstr "Only the first {runsPageSize} runs are included."
 #: src/workflows/runs-panel.tsx
 msgid "Only the newest {newest} runs show here."
 msgstr "Only the newest {newest} runs show here."
+
+#: src/home/home-brief.tsx
+msgid "Only the newest from {name} fit in this brief."
+msgstr "Only the newest from {name} fit in this brief."
 
 #: src/routes/decisions.$decision.tsx
 msgid "Only the people this decision is from can answer it."
@@ -16227,6 +16299,10 @@ msgctxt "what the Brain remembers about something"
 msgid "Preference"
 msgstr "Preference"
 
+#: src/home/home-preferences-part.tsx
+msgid "Preferences"
+msgstr "Preferences"
+
 #: src/agents/agent-templates.ts
 msgid "Prepare meetings"
 msgstr "Prepare meetings"
@@ -16627,6 +16703,10 @@ msgstr "Read"
 msgctxt "what a tool may do"
 msgid "Read"
 msgstr "Read"
+
+#: src/home/home-preferences-part.tsx
+msgid "Read {name}"
+msgstr "Read {name}"
 
 #: src/chat/thread.tsx
 msgid "Read {path}"
@@ -19131,6 +19211,10 @@ msgstr "Show key"
 #: src/routes/_shell.brain.$noteId.tsx
 msgid "Show less"
 msgstr "Show less"
+
+#: src/home/home-preferences-part.tsx
+msgid "Show me first"
+msgstr "Show me first"
 
 #: src/brain/learned-section.tsx
 #: src/brain/memories-show-more.tsx
@@ -22606,7 +22690,7 @@ msgid "This didn't finish at the service, so nothing changed. Try again."
 msgstr "This didn't finish at the service, so nothing changed. Try again."
 
 #: src/frame/part-not-loaded.tsx
-#: src/home/home-setup.tsx
+#: src/home/home-setup-parts.tsx
 msgid "This didn't load"
 msgstr "This didn't load"
 
@@ -23815,7 +23899,7 @@ msgstr "Try / On failure"
 #: src/frame/page-states.tsx
 #: src/frame/part-not-loaded.tsx
 #: src/frame/ui-words.tsx
-#: src/home/home-setup.tsx
+#: src/home/home-setup-parts.tsx
 #: src/inbox/decision-card.tsx
 #: src/interview-routes.tsx
 #: src/interview/conversation.tsx
@@ -25485,6 +25569,10 @@ msgstr "What you shared"
 msgid "What you’ll find here"
 msgstr "What you’ll find here"
 
+#: src/home/home-preferences-part.tsx
+msgid "What your brief reads and shows first."
+msgstr "What your brief reads and shows first."
+
 #: src/routes/_shell.settings.instructions.tsx
 msgid "What your own chats with Grasp start with. Only you read them."
 msgstr "What your own chats with Grasp start with. Only you read them."
@@ -26647,6 +26735,14 @@ msgstr "Your API key is connected."
 msgid "Your API key is working. The AI is ready."
 msgstr "Your API key is working. The AI is ready."
 
+#: src/home/home-brief.tsx
+msgid "Your brief"
+msgstr "Your brief"
+
+#: src/error-words.ts
+msgid "Your brief is already being made. Wait a moment, then open Home again."
+msgstr "Your brief is already being made. Wait a moment, then open Home again."
+
 #: src/interview/composer.tsx
 msgid "Your browser blocked the microphone."
 msgstr "Your browser blocked the microphone."
@@ -26716,6 +26812,14 @@ msgstr "Your company doesn't offer this app."
 #: src/error-words.ts
 msgid "Your company doesn't offer this connection. An admin can offer it."
 msgstr "Your company doesn't offer this connection. An admin can offer it."
+
+#: src/home/home-brief.tsx
+msgid "Your company has no AI provider yet."
+msgstr "Your company has no AI provider yet."
+
+#: src/home/home-brief.tsx
+msgid "Your company has no AI provider yet. Ask an admin to connect one."
+msgstr "Your company has no AI provider yet. Ask an admin to connect one."
 
 #: src/apps/apps-overview.tsx
 msgid "Your company has no other Apps yet."
@@ -26815,6 +26919,10 @@ msgstr "Your export is ready. Download each of its files:"
 #: src/brain/own-export.tsx
 msgid "Your export's files"
 msgstr "Your export's files"
+
+#: src/error-words.ts
+msgid "Your Home choices changed in another window. Here is what was saved."
+msgstr "Your Home choices changed in another window. Here is what was saved."
 
 #: src/routes/_shell.settings.instructions.tsx
 msgid "Your instructions"

@@ -377,6 +377,8 @@ describe("Home", () => {
           ],
         },
         { title: "Connectors", rows: [] },
+        // The shared account core lets them choose, by its provider here.
+        { title: "Preferences", rows: [["google", ""]] },
       ],
       starts: [
         {
@@ -403,7 +405,7 @@ describe("Home", () => {
       starts: asked.starts,
     }).toStrictEqual({
       closed: { focus: "Set up Home", dialog: null },
-      again: ["Work account", "Connectors"],
+      again: ["Work account", "Connectors", "Preferences"],
       starts: [],
     });
   });
@@ -595,6 +597,14 @@ describe("Home", () => {
           ["Slack", "Connected"],
           ["Notion", "Sign in again"],
           ["Asana", "Waiting for an admin"],
+        ],
+      },
+      {
+        title: "Preferences",
+        rows: [
+          ["google", ""],
+          ["linear · alex.smith@acme.test", ""],
+          ["slack · ops@acme.test", ""],
         ],
       },
     ]);
@@ -947,8 +957,100 @@ describe("Home", () => {
           ],
         },
         { title: "Connectors", rows: [["Linear", "alex.smith@acme.test"]] },
+        {
+          title: "Preferences",
+          rows: [["linear · alex.smith@acme.test", ""]],
+        },
       ],
       again: first,
+    });
+  });
+
+  it("saves which apps the brief reads as the person turns one on, naming the version it replaces", async () => {
+    const { asked } = await openHome({
+      items: [],
+      who: admin,
+      accounts: [{ scope: "shared", status: "active" }],
+    });
+    await openSetup();
+    await press(
+      [...document.querySelectorAll<HTMLButtonElement>('[role="switch"]')].find(
+        (each) => each.getAttribute("aria-label") === "Read google"
+      )
+    );
+    expect({
+      saves: asked.saves,
+      on: document
+        .querySelector('[role="switch"][aria-label="Read google"]')
+        ?.getAttribute("aria-checked"),
+    }).toStrictEqual({
+      saves: [
+        {
+          preferences: {
+            enabledConnectionIds: ["connection-0"],
+            focusRules: [],
+            muteRules: [],
+          },
+          version: 0,
+        },
+      ],
+      on: "true",
+    });
+  });
+
+  it("makes the person's brief when they press for it, and shows it as plain lines with when it was made", async () => {
+    await openHome({
+      items: [],
+      accounts: [{ scope: "personal", status: "active" }],
+    });
+    await untilShown("[aria-labelledby$='-title']");
+    const before = buttonIn(document, "Make a brief") !== undefined;
+    await press(buttonIn(document, "Make a brief"));
+    const brief = document.querySelector("[aria-labelledby$='-title']");
+    expect({
+      before,
+      again: buttonIn(document, "Make a new brief") !== undefined,
+      made: brief?.textContent.includes(
+        "from what Grasp synced from the apps you chose."
+      ),
+      summary: brief?.textContent.includes("A quiet week."),
+      links: brief?.querySelectorAll("p a, li a").length,
+    }).toStrictEqual({
+      before: true,
+      again: true,
+      made: true,
+      summary: true,
+      links: 0,
+    });
+  });
+
+  it("keeps Make a brief focusable but unpressable without an AI provider, saying why, and gives an admin the way to fix it", async () => {
+    await openHome({
+      items: [],
+      who: admin,
+      models: [],
+      accounts: [{ scope: "personal", status: "active" }],
+    });
+    await untilShown("[aria-labelledby$='-title']");
+    const button = buttonIn(document, "Make a brief");
+    const why = document.querySelector(
+      `[id="${button?.getAttribute("aria-describedby") ?? ""}"]`
+    );
+    button?.focus();
+    expect({
+      disabled: button?.getAttribute("aria-disabled"),
+      focused: document.activeElement === button,
+      described: button?.getAttribute("aria-describedby") !== null,
+      why: why?.textContent ?? null,
+      fix: [...document.querySelectorAll("a")]
+        .find((link) => link.textContent === "Connect an AI provider")
+        ?.getAttribute("href"),
+    }).toStrictEqual({
+      disabled: "true",
+      focused: true,
+      described: true,
+      why: "Your company has no AI provider yet.",
+      fix: "/settings/ai-providers",
     });
   });
 

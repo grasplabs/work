@@ -6,10 +6,12 @@ import {
   homePreferencesVersionSchema,
 } from "@grasp-os/shared/home-preferences";
 import type {
+  ChoosableConnection,
   HomeApi,
   HomeBriefView,
   HomePreferencesView,
 } from "@grasp-os/shared/home-preferences";
+import { connectionIdSchema } from "@grasp-os/shared/ids";
 import { errorFields, log } from "@grasp-os/shared/log";
 import type { Identity } from "@grasp-os/shared/rpc";
 import { sql } from "drizzle-orm";
@@ -45,24 +47,34 @@ import type { HomePart } from "./workspace.ts";
 // choices.
 
 /**
- * The connections `person` may have Home read now, by ID, with what each
- * reaches by name: the rule above, as it stands at this call.
+ * The connections `person` may have Home read now, by ID: the rule above,
+ * as it stands at this call.
  */
 const usableBy = async (
   env: Env,
   person: Identity
-): Promise<Map<string, string>> => {
+): Promise<Map<string, ChoosableConnection>> => {
   const asConnect = await personOf(env, person);
   const [offered, shared] = await Promise.all([
     offeredConnections(env, asConnect),
     sharedFor(env, person.userId),
   ]);
   return new Map(
-    offered.flatMap((connection) =>
-      readsWithoutGrant(connection, person.userId, shared)
-        ? [[connection.id, connection.name] as const]
-        : []
-    )
+    offered.flatMap((connection) => {
+      const id = connectionIdSchema.safeParse(connection.id);
+      return id.success && readsWithoutGrant(connection, person.userId, shared)
+        ? [
+            [
+              id.data,
+              {
+                id: id.data,
+                name: connection.name,
+                account: connection.accountName,
+              },
+            ] as const,
+          ]
+        : [];
+    })
   );
 };
 
@@ -116,6 +128,13 @@ export class HomeRpc extends CoreRpcTarget implements HomeApi {
     });
   }
 
+  async choosable(): Promise<ChoosableConnection[]> {
+    return await withPerson(this.#check, async (person) => {
+      const usable = await usableBy(this.#env, person);
+      return [...usable.values()];
+    });
+  }
+
   async setPreferences(
     preferences: z.input<typeof homePreferencesSchema>,
     version: number
@@ -130,7 +149,7 @@ export class HomeRpc extends CoreRpcTarget implements HomeApi {
       const usable =
         chosen.length > 0
           ? await usableBy(this.#env, person)
-          : new Map<string, string>();
+          : new Map<string, ChoosableConnection>();
       if (!chosen.every((id) => usable.has(id))) {
         throw homePreferencesErrors.create("home.connection_not_accessible");
       }

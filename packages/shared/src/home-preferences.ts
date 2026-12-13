@@ -2,6 +2,7 @@ import { z } from "zod";
 
 import { defineErrorFamily } from "./errors.ts";
 import { connectionIdSchema } from "./ids.ts";
+import type { ConnectionId } from "./ids.ts";
 import { oneLineText } from "./members.ts";
 
 // What a person chose for their Home: the topics to show them and to leave
@@ -175,6 +176,15 @@ export interface HomeBriefView {
   canMake: boolean;
 }
 
+/** A connection a person may choose for Home to read. */
+export interface ChoosableConnection {
+  id: ConnectionId;
+  /** What it reaches, as people know it (Gmail, Outlook). */
+  name: string;
+  /** The account at the provider, such as an email address. */
+  account: string | null;
+}
+
 /** The signed-in person's Home. */
 export interface HomeApi {
   /**
@@ -183,6 +193,8 @@ export interface HomeApi {
    * be read: never read as more than was chosen.
    */
   preferences: () => Promise<HomePreferencesView>;
+  /** The connections they may choose for Home to read now. */
+  choosable: () => Promise<ChoosableConnection[]>;
   /**
    * Replaces their choices, if `version` is still the one kept
    * (`home.preferences_changed` if not: another window saved since).

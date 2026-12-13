@@ -185,11 +185,11 @@ export const makeHomeBrief = async (
   env: Env,
   person: Identity,
   preferences: HomePreferences,
-  usable: ReadonlyMap<string, string>,
+  usable: ReadonlyMap<string, { name: string }>,
   now: Date
 ): Promise<HomeBrief> => {
   const chosen = preferences.enabledConnectionIds.flatMap((id) => {
-    const name = usable.get(id);
+    const name = usable.get(id)?.name;
     return name === undefined ? [] : [{ id, name }];
   });
   const model = defaultModelOf(await modelSettings(env));

@@ -6,6 +6,10 @@ import type {
   BrainMemoryPlace,
 } from "@grasp-os/shared/brain-memories";
 import { brainGapErrors } from "@grasp-os/shared/brain-records";
+import type {
+  HomeBrief,
+  HomePreferencesView,
+} from "@grasp-os/shared/home-preferences";
 import type { Identity } from "@grasp-os/shared/rpc";
 import type {
   HomeItemStateEntry,
@@ -182,8 +186,16 @@ export const openHome = async ({
   // The models core offers now: an admin may connect a provider meanwhile.
   let offering = models ?? [];
   const starts: unknown[] = [];
+  // The person's Home choices and brief, as core keeps them.
+  let chosen: HomePreferencesView = {
+    preferences: { enabledConnectionIds: [], focusRules: [], muteRules: [] },
+    version: 0,
+  };
+  let brief: HomeBrief | null = null;
+  const saves: unknown[] = [];
   const asked = {
     starts,
+    saves,
     answers,
     sent,
     settle: settled,
@@ -283,6 +295,69 @@ export const openHome = async ({
         starts.push(request);
         await Promise.resolve();
         throw new Error("Sign-in unavailable");
+      },
+    },
+    home: {
+      preferences: async () => await Promise.resolve(chosen),
+      choosable: async () => {
+        await Promise.resolve();
+        refuseIf("list");
+        return listing.flatMap(
+          ({ status, provider = "google", accountName = null }, index) =>
+            status === "active"
+              ? [
+                  {
+                    id: `connection-${index}`,
+                    name: provider,
+                    account: accountName,
+                  },
+                ]
+              : []
+        );
+      },
+      setPreferences: async (
+        preferences: HomePreferencesView["preferences"],
+        version: number
+      ) => {
+        saves.push({ preferences, version });
+        chosen = { preferences, version: version + 1 };
+        return await Promise.resolve(chosen);
+      },
+      // Without models given, as if a provider were connected.
+      brief: async () =>
+        await Promise.resolve({
+          brief,
+          making: false,
+          canMake: models === undefined || offering.length > 0,
+        }),
+      makeBrief: async () => {
+        brief = {
+          madeAt: at,
+          since: at,
+          summary: "A quiet week.",
+          points: [
+            {
+              text: "Acme sent a quote.",
+              cites: chosen.preferences.enabledConnectionIds.map(
+                (connectionId) => ({
+                  key: `sync:${connectionId}/1/a`,
+                  connectionId,
+                })
+              ),
+            },
+          ],
+          sources: chosen.preferences.enabledConnectionIds.map(
+            (connectionId) => ({
+              connectionId,
+              name: "google",
+              items: 1,
+              synced: true,
+              more: false,
+            })
+          ),
+          unreachable: 0,
+        };
+        return await Promise.resolve({ brief, making: false, canMake: true });
       },
     },
     waiting: {
