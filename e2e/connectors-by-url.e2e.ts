@@ -5,7 +5,7 @@ import { execute } from "./connections-seed.ts";
 import { test } from "./csp.ts";
 import { consentCodeOf } from "./linear-consent.ts";
 import { linearAnswer, linearAsked, modelScripts } from "./model-scripts.ts";
-import { peopleIn } from "./people.ts";
+import { apiOf, peopleIn } from "./people.ts";
 import { toastSaying } from "./said.ts";
 
 // Connectors made from an MCP server's URL (GRA-2331), end to end: an
@@ -30,7 +30,10 @@ test("an admin adds Linear's server by its URL, a person connects it, and their 
 
   const adminPage = await pageOf(admin);
   await adminPage.goto("/connectors");
-  await adminPage.getByRole("button", { name: "Add", exact: true }).click();
+  await adminPage
+    .getByRole("main")
+    .getByRole("button", { name: "Add", exact: true })
+    .click();
   await adminPage
     .getByRole("menuitem", { name: "Add connector by URL" })
     .click();
@@ -48,6 +51,7 @@ test("an admin adds Linear's server by its URL, a person connects it, and their 
     adminPage.getByRole("heading", { level: 1, name: "Linear" })
   ).toBeVisible();
   const page = new URL(adminPage.url()).pathname;
+  const [, connector] = decodeURIComponent(page).split("connector:");
 
   // The person signs in at Linear, which approves and sends them back.
   const person = await pageOf(user);
@@ -70,6 +74,7 @@ test("an admin adds Linear's server by its URL, a person connects it, and their 
   // Nothing of it is used in chats until they allow it (GRA-2383): in
   // its "What Grasp may do" card, they allow every tool that only reads,
   // in one go, and let it save an issue, each save waiting for their OK.
+  await person.getByRole("link", { name: "Settings", exact: true }).click();
   const noneAllowed = person.getByText(
     /^Nothing here can be used in chats yet/u
   );
@@ -80,13 +85,35 @@ test("an admin adds Linear's server by its URL, a person connects it, and their 
   await allowReads.click();
   await expect(allowReads).toBeHidden();
   await expect(noneAllowed).toBeHidden();
-  await person.getByRole("button", { name: /^Issues/u }).click();
-  const saveIssue = person.getByRole("combobox", {
-    name: "What Grasp may do: Save issue",
+  await person.getByRole("button", { name: /^Fine-tune /u }).click();
+  const saveIssue = person.getByRole("switch", {
+    name: "Allow Save issue",
+    exact: true,
   });
+  await expect(saveIssue).not.toBeChecked();
   await saveIssue.click();
-  await person.getByRole("option", { name: /^Write/u }).click();
-  await expect(saveIssue).toHaveText("Write");
+  await expect(saveIssue).toBeChecked();
+  // Switches turn before the save finishes. Leave only once the owner sees the saved choice.
+  const { api, core } = apiOf(user);
+  let connectionId: string;
+  try {
+    const connections = await api.connections.list();
+    const connection = connections.find(
+      (each) => each.source === "connector" && each.provider === connector
+    );
+    if (connection === undefined) {
+      throw new Error("Missing Linear connection");
+    }
+    connectionId = connection.id;
+    await expect
+      .poll(async () => {
+        const tools = await api.connections.connectionToolChoices(connectionId);
+        return tools.find((tool) => tool.name === "save_issue")?.choice;
+      })
+      .toBe("write");
+  } finally {
+    core[Symbol.dispose]();
+  }
 
   // Their chat asks for it, they grant it there, and it reads through it.
   const { opener } = modelScripts.readsLinear;
@@ -109,22 +136,33 @@ test("an admin adds Linear's server by its URL, a person connects it, and their 
 
   // The admin blocks listing issues over every connection to it; the
   // person sees it can't be chosen on theirs.
-  await adminPage.goto(page);
-  await adminPage.getByRole("button", { name: /^Issues/u }).click();
+  await adminPage.goto(`${page}?tab=settings`);
+  await adminPage.getByRole("button", { name: /^Fine-tune /u }).click();
   const listIssues = adminPage.getByRole("switch", {
     name: "Allow List issues",
+    exact: true,
   });
   await expect(listIssues).toBeChecked();
   await listIssues.click();
   await expect(listIssues).not.toBeChecked();
+  const owner = apiOf(user);
+  try {
+    await expect
+      .poll(async () => {
+        const tools =
+          await owner.api.connections.connectionToolChoices(connectionId);
+        return tools.find((tool) => tool.name === "list_issues")?.blocked;
+      })
+      .toBe(true);
+  } finally {
+    owner.core[Symbol.dispose]();
+  }
+  await person.goto(`${page}?tab=settings`);
+  await person.getByRole("button", { name: /^Fine-tune /u }).click();
   await expect(
-    adminPage
+    person
       .locator('[data-slot="app-tool"]')
       .filter({ hasText: "List issues" })
-  ).toContainText("Blocked");
-  await person.goto(page);
-  await person.getByRole("button", { name: /^Issues/u }).click();
-  await expect(
-    person.locator('[data-slot="app-tool"]').filter({ hasText: "List issues" })
-  ).toContainText("Blocked for your company");
+      .getByRole("button", { name: "Blocked for your company" })
+  ).toBeVisible();
 });

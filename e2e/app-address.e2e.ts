@@ -265,10 +265,12 @@ test("what an App kept in a browser never reaches the next person who opens it t
 
   // Signed out on the page, then someone else signs in on the same browser.
   await page.goto("/");
-  const person = page.getByRole("button", { name: /^Person /u });
+  const person = page.getByRole("button", { name: "Person", exact: true });
   await person.click();
   await page.getByRole("menuitem", { name: "Sign out" }).click();
-  await expect(person).toHaveCount(0);
+  await expect(
+    page.getByRole("heading", { name: "Log in to Grasp" })
+  ).toBeVisible();
   await signInTo(page.context(), user);
   // Through the App's short link, as a person shares it: to the App in
   // Grasp, and its frame at the App's own address.
@@ -444,10 +446,12 @@ test("signing out forgets what an App kept, its open database too, while its fra
     "written"
   );
   // Signed out with the App's frame, and its database, still open.
-  const person = page.getByRole("button", { name: /^Person /u });
+  const person = page.getByRole("button", { name: "Person", exact: true });
   await person.click();
   await page.getByRole("menuitem", { name: "Sign out" }).click();
-  await expect(person).toHaveCount(0);
+  await expect(
+    page.getByRole("heading", { name: "Log in to Grasp" })
+  ).toBeVisible();
 
   // What the App's address holds now, read at its own origin.
   const reader = await readerAt(page, colleague, app);

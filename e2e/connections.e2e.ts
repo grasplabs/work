@@ -62,7 +62,7 @@ test("a person comes back from connecting Microsoft 365, sees each account on it
     .filter({ hasText: "Microsoft 365" });
   await expect(tile).toContainText("Needs you");
   await expect(tile).not.toContainText("Sign in again");
-  await tile.getByRole("button", { name: "Microsoft 365" }).click();
+  await tile.getByRole("button", { name: "Quick view Microsoft 365" }).click();
   await expect(page).toHaveURL(/[?&]app=native%3Amicrosoft/u);
   const panel = page.getByRole("complementary", { name: "Microsoft 365" });
   await panel.getByRole("button", { name: "Manage", exact: true }).click();
@@ -93,7 +93,8 @@ test("a person comes back from connecting Microsoft 365, sees each account on it
   await expect
     .poll(() => new URL(page.url()).searchParams.get("connection"))
     .toBeNull();
-  // Its accounts, a row each: who connected it.
+  // Its accounts, a row each in Settings: who connected it.
+  await page.getByRole("link", { name: "Settings", exact: true }).click();
   const mineRow = rowOf(page, mine);
   await expect(mineRow).toContainText("You,");
 
@@ -122,12 +123,14 @@ test("a person comes back from connecting Microsoft 365, sees each account on it
   );
   // The head's Manage menu leaves signing in again and disconnecting to the
   // rows.
+  await page.getByRole("link", { name: "Back to Microsoft 365" }).click();
   await page.getByRole("button", { name: "Manage", exact: true }).click();
   await expect(
     page.getByRole("menuitem", { name: "Connect another account" })
   ).toBeVisible();
   await expect(page.getByRole("menuitem")).toHaveCount(1);
   await page.keyboard.press("Escape");
+  await page.getByRole("link", { name: "Settings", exact: true }).click();
   // While an admin doesn't offer Microsoft 365, core refuses every start:
   // its row offers no sign-in, and the page says what has to happen first. The
   // catalog no longer lists the entry to this person, so its ID stands in
@@ -174,6 +177,7 @@ test("a person comes back from connecting Microsoft 365, sees each account on it
   // Connecting another account, from the head's Manage menu: the test
   // stack has no Microsoft tenant set up, so core refuses the start, and the
   // dialog says so.
+  await page.getByRole("link", { name: "Back to Microsoft 365" }).click();
   await page.getByRole("button", { name: "Manage", exact: true }).click();
   await page.getByRole("menuitem", { name: "Connect another account" }).click();
   const connecting = page.getByRole("dialog", {
@@ -221,7 +225,7 @@ test("a person reaches their account on a connector's page while the catalog or 
   const slowTools = await pageOf(user);
   const toolsGate = await callGate(slowTools, '["connections","catalogTools"]');
   toolsGate.hold();
-  await slowTools.goto("/connectors/native:microsoft");
+  await slowTools.goto("/connectors/native:microsoft?tab=settings");
   await expect(
     rowOf(slowTools, mine).getByRole("button", {
       name: `Disconnect Microsoft 365 (${mine.account})`,
@@ -234,7 +238,7 @@ test("a person reaches their account on a connector's page while the catalog or 
   const slowCatalog = await pageOf(user);
   const catalogGate = await callGate(slowCatalog, '["connections","catalog"]');
   catalogGate.hold();
-  await slowCatalog.goto("/connectors/native:microsoft");
+  await slowCatalog.goto("/connectors/native:microsoft?tab=settings");
   // Its name is the catalog's: without it, the one its connections give.
   await expect(
     slowCatalog.getByRole("heading", { level: 1, name: "Microsoft 365" })
@@ -296,7 +300,7 @@ test("an admin sees which Apps can use a shared connection, revokes a permission
   ).toBeVisible();
   await expect(inUse.getByRole("listitem")).toHaveCount(1);
 
-  await page.goto("/connectors/native:microsoft");
+  await page.goto("/connectors/native:microsoft?tab=settings");
   const mailboxRow = rowOf(page, mailbox);
   await expect(mailboxRow).toContainText("Everyone");
   const access = accessOf(page, "Microsoft 365", mailbox);
@@ -322,7 +326,7 @@ test("an admin sees which Apps can use a shared connection, revokes a permission
   // tools. The test stack lists no Composio toolkits, so its ID stands in
   // for its name. Its one account is disconnected from its row; the head
   // has nothing else to manage, so no Manage menu.
-  await page.goto("/connectors/composio:hubspot");
+  await page.goto("/connectors/composio:hubspot?tab=settings");
   const consent = accessOf(page, "hubspot", toolkit);
   await consent
     .getByRole("button", { name: /consented to this before connecting it$/u })
@@ -336,6 +340,7 @@ test("an admin sees which Apps can use a shared connection, revokes a permission
       name: `Disconnect hubspot (${toolkit.account})`,
     })
   ).toBeVisible();
+  await page.getByRole("link", { name: "Back to hubspot" }).click();
   await expect(
     page.getByRole("button", { name: "Manage", exact: true })
   ).toHaveCount(0);

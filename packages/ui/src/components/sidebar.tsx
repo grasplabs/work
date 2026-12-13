@@ -178,7 +178,7 @@ const FADE = sidebarRowVars.fade;
 // sidebar-row-leave as they go, at once with reduced motion.
 const ROW_FADE = {
   default: duration.sidebarRowLeave,
-  [HOVER]: { default: duration.sidebarRowLeave, ":hover": "0s" },
+  [HOVER]: { default: null, ":hover": "0s" },
   ":focus-within": "0s",
   [media.reducedMotion]: "0s",
 };

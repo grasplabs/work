@@ -217,15 +217,15 @@ test("the page you are on stands out by its weight, and a row lights the moment 
 }) => {
   const { member } = peopleIn("frameSidebar");
   const page = await pageOf(member);
-  await page.goto("/brain");
+  await page.goto("/");
   const nav = page.getByRole("navigation", { name: "Main" });
-  const brain = nav.getByRole("link", { name: "Brain", exact: true });
+  const chat = nav.getByRole("link", { name: "Chat", exact: true });
   const apps = nav.getByRole("link", { name: "Apps", exact: true });
-  const home = nav.getByRole("link", { name: "Home", exact: true });
-  await expect(brain).toHaveAttribute("aria-current", "page");
+  const home = nav.getByRole("link", { name: /^Home\b/u });
+  await expect(chat).toHaveAttribute("aria-current", "page");
   const atRest = await rowLook(apps);
   expect(atRest).toMatchObject({ weight: "400", fade: "0.07s" });
-  expect(await rowLook(brain)).toMatchObject({ weight: "500" });
+  expect(await rowLook(chat)).toMatchObject({ weight: "500" });
 
   await home.hover();
   await apps.hover();
@@ -270,14 +270,19 @@ test("a chat's row makes room for its pin and ⋯ as the pointer comes, its long
 }) => {
   const { member } = peopleIn("frameSidebar");
   const title = "A plan whose title runs on well past the sidebar's end";
-  await chatFrom(
-    apiOf(member).api,
-    title,
-    [{ question: "Where do we start?", answer: "With the plan." }],
-    Date.now() - 60_000
-  );
+  const { api, core } = apiOf(member);
+  try {
+    await chatFrom(
+      api,
+      title,
+      [{ question: "Where do we start?", answer: "With the plan." }],
+      Date.now() - 60_000
+    );
+  } finally {
+    core[Symbol.dispose]();
+  }
   const page = await pageOf(member);
-  await page.goto("/brain");
+  await page.goto("/");
   const chats = page
     .getByRole("navigation", { name: "Main" })
     .getByRole("list", { name: "Chats" });
