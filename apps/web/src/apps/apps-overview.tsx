@@ -44,7 +44,6 @@ import { changeThenRefresh } from "../change-then-refresh.ts";
 import { FirstRun, FirstRunTask } from "../first-run.tsx";
 import { CalmPage } from "../frame/calm-page.tsx";
 import { useCoreAction } from "../use-core-action.ts";
-import { WorkMark } from "../work-objects.tsx";
 import { ProcessTile } from "../workflows/business-process.tsx";
 import { AppCard, AppCardGrid, NewAppCard } from "./app-card/app-card.tsx";
 import type { AppCardAction } from "./app-card/app-card.tsx";
@@ -71,6 +70,7 @@ import type { Transition } from "./app-status.tsx";
 const BAR_NARROW = "@container (width < 40rem)";
 
 const styles = stylex.create({
+  exampleMark: { display: "block", width: "100%", height: "100%" },
   // The tabs, on their own hairline, with the search at the row's end; on a
   // narrow page the search under them, a toolbar's gap apart.
   bar: {
@@ -277,17 +277,17 @@ const FirstApp = () => {
   const { t } = useLingui();
   const examples = [
     {
-      mark: "report",
+      mark: "invoice",
       label: t`Track invoice approvals`,
       detail: t`See who needs to approve each invoice.`,
     },
     {
-      mark: "mail",
+      mark: "quote",
       label: t`Track open quotes`,
       detail: t`See which clients need a follow-up.`,
     },
     {
-      mark: "person",
+      mark: "checklist",
       label: t`Onboard new hires`,
       detail: t`Give each new hire a checklist for their first week.`,
     },
@@ -314,7 +314,16 @@ const FirstApp = () => {
           <li key={mark}>
             <FirstRunTask
               to="/apps/new"
-              mark={<WorkMark kind={mark} />}
+              mark={
+                <img
+                  alt=""
+                  aria-hidden="true"
+                  src={`/first-run/${mark}.webp`}
+                  width={256}
+                  height={256}
+                  {...stylex.props(styles.exampleMark)}
+                />
+              }
               label={label}
               detail={detail}
             />
