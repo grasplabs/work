@@ -37,6 +37,7 @@ msgstr "{0, plural, =0 {Personne ne porte ce nom} one {# personne trouvée} othe
 
 #. placeholder {0}: teams.length
 #: src/onboarding/plan-story.tsx
+#: src/onboarding/team-step.tsx
 msgid "{0, plural, one {{names} follows later, on a day you plan with Grasp’s team.} other {{names} follow later, on a day you plan with Grasp’s team.}}"
 msgstr "{0, plural, one {{names} suit plus tard, un jour que vous planifiez avec l’équipe de Grasp.} other {{names} suivent plus tard, un jour que vous planifiez avec l’équipe de Grasp.}}"
 
@@ -17232,6 +17233,10 @@ msgstr "Passer pour l’instant"
 msgid "Skip leads marked lost or not interested."
 msgstr "Ignore les prospects marqués comme perdus ou pas intéressés."
 
+#: src/onboarding/calm-frame.tsx
+msgid "Skip to the end"
+msgstr "Aller à la fin"
+
 #: src/frame/ui-words.tsx
 msgid "Skipped {name}"
 msgstr "{name} ignoré"
@@ -18999,6 +19004,14 @@ msgstr "L'entrée n'est pas du JSON."
 #: src/interview/words.ts
 msgid "The interview could not start. Try again."
 msgstr "L’entretien n’a pas pu démarrer. Réessayez."
+
+#: src/onboarding/team-step.tsx
+msgid "The interview links have already gone out, so the day stays as it is. Your message to the team is still here if you need it."
+msgstr "Les liens d’entretien sont déjà partis, le jour reste donc tel quel. Votre message à l’équipe est toujours là si vous en avez besoin."
+
+#: src/onboarding/team-step.tsx
+msgid "The interview links have gone out, so their day can’t be changed anymore. You can still copy your message to the team."
+msgstr "Les liens d’entretien sont partis, leur jour ne peut donc plus être modifié. Vous pouvez toujours copier votre message à l’équipe."
 
 #: src/interview/page.tsx
 msgid "The interviews are over."

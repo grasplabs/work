@@ -24,6 +24,8 @@ import { onboardingStore } from "../src/onboarding/store-stub.ts";
 import type { Onboarding } from "../src/onboarding/store.ts";
 import { adminCommands, adminSnapshot } from "./admin-command.ts";
 import { mockIdp } from "./idp.ts";
+import { holdAlarm } from "./interview-link.ts";
+import { captureMail } from "./mail-capture.ts";
 import { acmeTenant } from "./sign-in-config.ts";
 import {
   auditedDuring,
@@ -36,6 +38,7 @@ import {
   signedInApi,
   signedInWithRole,
   staffPerson,
+  unique,
   whoami,
 } from "./sign-in.ts";
 
@@ -969,5 +972,172 @@ describe(
         openedBack: [["staff", "finished"]],
       });
     });
+  }
+);
+
+// An admin going back to the setup's screens once they finished every one
+// (apps/web's routes/setup.tsx), to change what they entered: each
+// screen's save as core takes it then. The ways it can go wrong, tried
+// here:
+//
+// - Going back undoing the finish: a link or a mail that went out going
+//   again, an open Grasp closing, a held one opening, or a screen
+//   counted as unfinished.
+// - A screen's save refused only because the setup is finished.
+//
+// What core does refuse once a link went out is a plan whose first day
+// has passed (`onboarding.past`): the team step then says the day stands,
+// and saves no plan.
+describe(
+  "an admin back on the setup's screens once they finished every one",
+  { timeout: 60_000 },
+  () => {
+    beforeEach(async () => {
+      await holdAlarm();
+      await env.DB.prepare("DELETE FROM onboarding_gate").run();
+    });
+
+    afterEach(async () => {
+      await adminCommands().setFlow(null);
+      await unfinished();
+      await reopen();
+    });
+
+    it.each([
+      { opens: "finished", how: "as they finish" },
+      { opens: "go", how: "on Grasp's go" },
+    ] as const)(
+      "changes each screen's choices and leaves the setup finished, nothing sent again, where Grasp opens $how",
+      async ({ opens }) => {
+        const commands = adminCommands();
+        await commands.close();
+        // Asking no agreements of the company: its links go out on the day.
+        const flow: OnboardingFlow = {
+          ...defaultFlow,
+          grasp: {
+            kickoff: false,
+            agreements: {
+              processing: false,
+              assessment: false,
+              council: false,
+            },
+          },
+          opens,
+        };
+        await commands.setFlow(flow);
+        const store = onboardingStore(env);
+        const mail = await captureMail(store);
+        const admin = await asAdmin();
+        const id = unique();
+        const staffList = {
+          teams: [{ id: `sales-${id}`, name: "Sales", lead: `lea-${id}` }],
+          people: [
+            {
+              id: `lea-${id}`,
+              name: "Lea",
+              team: `sales-${id}`,
+              email: `lea-${id}@acme.test`,
+            },
+            {
+              id: `sam-${id}`,
+              name: "Sam",
+              team: `sales-${id}`,
+              email: `sam-${id}@acme.test`,
+            },
+          ],
+        };
+        // The setup as its admin finished it: the team told, Lea's link
+        // out and mailed, every screen done.
+        await admin.onboarding.confirmRoster(staffList);
+        await admin.onboarding.savePlan({ start: day(0) });
+        await store.deliverMail(Date.now());
+        await admin.onboarding.finishSteps(flowScreens(flow));
+        const gateFinished = await gateNow();
+        const finished = {
+          gate: gateFinished.open,
+          behind: await admin.onboarding.behind(),
+          mails: mail.sent.length,
+        };
+        // A day later the plan's first day has passed.
+        await runInDurableObject(store, (_instance, state) => {
+          state.storage.sql.exec(
+            "UPDATE onboarding SET plan = ? WHERE id = 1",
+            JSON.stringify({ start: day(-1), days: 14 })
+          );
+        });
+        const { plan } = await admin.onboarding.view();
+
+        // Back on each screen, its save as the screen makes it.
+        let saves: Record<string, string> = {};
+        const events = await auditedDuring(async () => {
+          saves = {
+            company: await outcome(admin.onboarding.saveRoster(staffList)),
+            sources: await outcome(
+              admin.onboarding.saveChoices({
+                sources: ["drive"],
+                sourcesWanted: [],
+                hr: null,
+              })
+            ),
+            leads: await outcome(admin.onboarding.confirmRoster(staffList)),
+            teamUnchanged: await outcome(
+              admin.onboarding.savePlan({ start: day(-1), days: 14 })
+            ),
+            // Sales held back with no day, given one: the first day stays past.
+            teamHeldGivenDay: await outcome(
+              admin.onboarding.savePlan({
+                start: day(-1),
+                days: 14,
+                later: { [`sales-${id}`]: `${day(1)}T07:00:00.000Z` },
+              })
+            ),
+            // The last screen's way on, again.
+            end: await outcome(admin.onboarding.finishSteps(flowScreens(flow))),
+          };
+          await store.releaseDue();
+          await store.deliverMail(Date.now());
+        });
+
+        const gateAfter = await gateNow();
+        const placeAfter = await admin.onboarding.place();
+        expect({
+          finished,
+          plan,
+          saves,
+          openings: openings(events),
+          after: {
+            gate: gateAfter.open,
+            behind: await admin.onboarding.behind(),
+            mails: mail.sent.length,
+            place: placeAfter.done,
+          },
+        }).toStrictEqual({
+          finished: {
+            gate: opens === "finished",
+            behind: opens === "finished",
+            mails: 1,
+          },
+          plan: { start: day(-1), days: 14 },
+          // Every screen's save is taken as before the finish; the team
+          // step's plan alone is refused, its first day past, even one
+          // that only gives a team held back its day.
+          saves: {
+            company: "ok",
+            sources: "ok",
+            leads: "ok",
+            teamUnchanged: "onboarding.past",
+            teamHeldGivenDay: "onboarding.past",
+            end: "ok",
+          },
+          openings: [],
+          after: {
+            gate: opens === "finished",
+            behind: opens === "finished",
+            mails: 1,
+            place: flowScreens(flow),
+          },
+        });
+      }
+    );
   }
 );

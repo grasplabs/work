@@ -1,9 +1,12 @@
 import { flowPresets, flowScreens } from "@grasp-os/shared/onboarding-flow";
-import type { OnboardingFlow } from "@grasp-os/shared/onboarding-flow";
+import type {
+  OnboardingFlow,
+  SetupStepId,
+} from "@grasp-os/shared/onboarding-flow";
 import { describe, expect, it } from "vite-plus/test";
 
 import { tabOn } from "../test-core.ts";
-import { pastLastScreen, waitsForGo } from "./go.ts";
+import { pastLastScreen, skipsToEnd, waitsForGo } from "./go.ts";
 
 // Where the setup leaves someone who finished a flow that opens only on
 // Grasp's go (go.ts): waiting, as core says now, only once core kept the
@@ -178,5 +181,111 @@ describe("the setup showing the wait for Grasp's go", () => {
     },
   ])("for $what: $waits", ({ data, now, asked, waits }) => {
     expect(waitsForGo(data, path, { finishedNow: now, asked })).toBe(waits);
+  });
+});
+
+describe("the way straight to the end of a finished setup", () => {
+  const finished = {
+    flow: onGo,
+    place: { done: [...path] },
+    behind: false,
+    staff: false,
+  };
+  const opensAsFinished = { ...finished, flow: flowPresets.setup };
+  const last: SetupStepId = path.at(-1) ?? "about";
+  const cases: {
+    what: string;
+    data: typeof finished;
+    on: SetupStepId;
+    landing: SetupStepId;
+    now: boolean;
+    skips: boolean;
+  }[] = [
+    {
+      what: "an earlier screen, finished",
+      data: finished,
+      on: "welcome",
+      landing: last,
+      now: false,
+      skips: true,
+    },
+    {
+      what: "an earlier screen, finished in this visit",
+      data: { ...finished, place: { done: [] } },
+      on: "welcome",
+      landing: last,
+      now: true,
+      skips: true,
+    },
+    {
+      what: "an earlier screen, still to finish",
+      data: { ...finished, place: { done: path.slice(0, -1) } },
+      on: "welcome",
+      landing: last,
+      now: false,
+      skips: false,
+    },
+    {
+      what: "the last screen, with the wait for Grasp's go after it",
+      data: finished,
+      on: last,
+      landing: last,
+      now: false,
+      skips: true,
+    },
+    {
+      what: "the last screen for Grasp's staff",
+      data: { ...finished, staff: true },
+      on: last,
+      landing: last,
+      now: false,
+      skips: false,
+    },
+    {
+      what: "the last screen once the go was given",
+      data: { ...finished, behind: true },
+      on: last,
+      landing: last,
+      now: false,
+      skips: false,
+    },
+    {
+      what: "the last screen of a flow that opens as they finish",
+      data: opensAsFinished,
+      on: last,
+      landing: last,
+      now: false,
+      skips: false,
+    },
+    {
+      what: "an earlier screen of a flow that opens as they finish",
+      data: opensAsFinished,
+      on: "welcome",
+      landing: last,
+      now: false,
+      skips: true,
+    },
+    {
+      what: "the AI step the setup holds them on while no model answers, in a flow that opens as they finish",
+      data: opensAsFinished,
+      on: "ai",
+      landing: "ai",
+      now: false,
+      skips: false,
+    },
+    {
+      what: "a screen before the AI step the setup holds them on",
+      data: opensAsFinished,
+      on: "welcome",
+      landing: "ai",
+      now: false,
+      skips: true,
+    },
+  ];
+
+  it.each(cases)("from $what: $skips", ({ data, on, landing, now, skips }) => {
+    expect(skipsToEnd(data, path, { on, landing, finishedNow: now })).toBe(
+      skips
+    );
   });
 });

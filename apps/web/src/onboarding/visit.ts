@@ -1,10 +1,13 @@
 import type { Roster } from "@grasp-os/shared/onboarding";
 
+import type { AiWay } from "./ai-choice.tsx";
 import type { SendChoice } from "./send-plan.ts";
 
 // What the setup keeps of a visit, from step to step: what the admin
 // changed on a step and didn't save yet, so it is as they left it, or that
-// they confirmed it. Kept while the page is open.
+// they confirmed it. Kept while the page is open. The setup reads them as
+// they change (`draftsChanged`): while one holds a change core doesn't
+// have, it offers no way past it to its end (unsaved.ts).
 
 /** What a step made of what core had (`from`), changed and not saved yet. */
 interface Draft<T> {
@@ -20,13 +23,29 @@ interface DraftSlot<T> {
   of: (from: string) => T | undefined;
 }
 
+/** Who hears of a draft kept. */
+const heard = new Set<() => void>();
+
+/** Every draft kept, told as React's external stores are. */
+export const draftsChanged = {
+  subscribe: (told: () => void): (() => void) => {
+    heard.add(told);
+    return () => {
+      heard.delete(told);
+    };
+  },
+};
+
 const draftSlot = <T>(): DraftSlot<T> => {
-  let kept: Draft<T> | null = null;
+  let slot: Draft<T> | null = null;
   return {
     keep: (from, draft) => {
-      kept = { from, draft };
+      slot = { from, draft };
+      for (const told of heard) {
+        told();
+      }
     },
-    of: (from) => (kept?.from === from ? kept.draft : undefined),
+    of: (from) => (slot?.from === from ? slot.draft : undefined),
   };
 };
 
@@ -38,3 +57,6 @@ export const orgConfirmed = draftSlot<true>();
 
 /** When the interviews start, being chosen. */
 export const planDraft = draftSlot<SendChoice>();
+
+/** Which AI Grasp runs on, being chosen. */
+export const aiDraft = draftSlot<AiWay>();

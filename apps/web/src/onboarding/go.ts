@@ -7,6 +7,7 @@ import type {
 
 import { readWithin } from "../core-connection.ts";
 import type { CoreConnection } from "../core-connection.ts";
+import { setupFinished } from "./setup.ts";
 
 // Where the company's Grasp opens only on Grasp's go (core's
 // onboarding/gate.ts), its admin who finished every screen waits in the
@@ -103,4 +104,25 @@ export const waitsForGo = (
   !behind &&
   !staff &&
   !asked &&
-  (finishedNow || path.every((screen) => place.done.includes(screen)));
+  (finishedNow || setupFinished(place, path));
+
+/**
+ * Whether the screen `on` offers the setup's way straight to its end, the
+ * setup opened without a step: only once every screen is finished, and
+ * only where that leads elsewhere, to the wait for Grasp's go
+ * (`waitsForGo`) or to another screen than this one (`landing`, the one
+ * the setup shows without a step: setup.ts `stepShown`). So never on the
+ * flow's last screen for staff or once Grasp gave its go, nor on the AI
+ * step where the setup holds them while no model answers.
+ */
+export const skipsToEnd = (
+  seen: Parameters<typeof waitsForGo>[0],
+  path: readonly SetupStepId[],
+  {
+    on,
+    landing,
+    finishedNow,
+  }: { on: SetupStepId; landing: SetupStepId; finishedNow: boolean }
+): boolean =>
+  (finishedNow || setupFinished(seen.place, path)) &&
+  (on !== landing || waitsForGo(seen, path, { finishedNow, asked: false }));

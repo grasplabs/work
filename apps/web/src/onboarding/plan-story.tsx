@@ -28,7 +28,14 @@ import {
   useVoice,
   voiceClock,
 } from "../voice/voice.ts";
-import { Sound, useBackWay, useEnterGoesOn } from "./calm-frame.tsx";
+import {
+  footParts,
+  SkipToEnd,
+  Sound,
+  useBackWay,
+  useEndWay,
+  useEnterGoesOn,
+} from "./calm-frame.tsx";
 import { enterPlatform } from "./entry-store.ts";
 import type { EntryFact } from "./entry-store.ts";
 import { poseField } from "./field/engine.ts";
@@ -99,7 +106,6 @@ const styles = stylex.create({
     paddingBlockEnd: { default: space[6], [media.maxSm]: space[4] },
     paddingInline: { default: space[8], [media.maxSm]: space[4] },
   },
-  footStart: { display: "flex", alignItems: "center" },
   footEnd: {
     display: "flex",
     flexDirection: "row-reverse",
@@ -503,24 +509,28 @@ const Ways = ({
   );
 };
 
-/** Back a step, where the frame's track would have it. */
+/** Back a step, and straight to the end of a finished setup, where the frame's track would have them. */
 const Back = () => {
   const { t } = useLingui();
   const back = useBackWay();
-  if (back === undefined) {
+  const end = useEndWay();
+  if (back === undefined && end === undefined) {
     return <span />;
   }
   return (
-    <span {...stylex.props(styles.footStart)}>
-      <Button
-        aria-label={t`Back`}
-        onClick={back}
-        size="icon-sm"
-        tooltip={t`Back`}
-        variant="ghost"
-      >
-        <Icon icon={ArrowLeftIcon} />
-      </Button>
+    <span {...stylex.props(footParts.start)}>
+      {back === undefined ? null : (
+        <Button
+          aria-label={t`Back`}
+          onClick={back}
+          size="icon-sm"
+          tooltip={t`Back`}
+          variant="ghost"
+        >
+          <Icon icon={ArrowLeftIcon} />
+        </Button>
+      )}
+      {end === undefined ? null : <SkipToEnd onEnd={end} />}
     </span>
   );
 };

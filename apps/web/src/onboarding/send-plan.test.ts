@@ -9,6 +9,7 @@ import {
   momentOf,
   planOf,
   replanOf,
+  unchangedFrom,
 } from "./send-plan.ts";
 
 // From the prototype's `lib/send-plan.test.ts`.
@@ -140,6 +141,51 @@ describe("a plan saved again", () => {
         14
       ).later
     ).toStrictEqual({ north: moved, south: moved, east: moved });
+  });
+
+  it("is unchanged only as it was saved, the teams held in any order, and never where nothing was", () => {
+    const teams = ["north", "south", "east", "west"];
+    const shown = choiceShown(saved, "2026-10-05", teams);
+    expect({
+      same: unchangedFrom(shown, saved, teams),
+      reordered: unchangedFrom(
+        { ...shown, held: shown.held.toReversed() },
+        saved,
+        teams
+      ),
+      otherDay: unchangedFrom({ ...shown, day: "2026-10-07" }, saved, teams),
+      otherHour: unchangedFrom({ ...shown, time: "10:00" }, saved, teams),
+      oneHeldLess: unchangedFrom(
+        { ...shown, held: shown.held.slice(1) },
+        saved,
+        teams
+      ),
+      laterMoved: unchangedFrom(
+        { ...shown, heldDay: "2026-10-20" },
+        saved,
+        teams
+      ),
+      none: unchangedFrom(firstChoice("2026-10-05"), null, teams),
+    }).toStrictEqual({
+      same: true,
+      reordered: true,
+      otherDay: false,
+      otherHour: false,
+      oneHeldLess: false,
+      laterMoved: false,
+      none: false,
+    });
+  });
+
+  it("is unchanged as shown when a team held in it no longer takes part", () => {
+    const teams = ["north", "east", "west"];
+    expect({
+      unchanged: unchangedFrom(
+        choiceShown(saved, "2026-10-05", teams),
+        saved,
+        teams
+      ),
+    }).toStrictEqual({ unchanged: true });
   });
 
   it("runs the usual days when there was no plan", () => {

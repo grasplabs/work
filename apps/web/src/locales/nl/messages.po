@@ -37,6 +37,7 @@ msgstr "{0, plural, =0 {Niemand gevonden met die naam} one {# persoon gevonden} 
 
 #. placeholder {0}: teams.length
 #: src/onboarding/plan-story.tsx
+#: src/onboarding/team-step.tsx
 msgid "{0, plural, one {{names} follows later, on a day you plan with Grasp’s team.} other {{names} follow later, on a day you plan with Grasp’s team.}}"
 msgstr "{0, plural, one {{names} volgt later, op een dag die je met het team van Grasp plant.} other {{names} volgen later, op een dag die je met het team van Grasp plant.}}"
 
@@ -17232,6 +17233,10 @@ msgstr "Nu overslaan"
 msgid "Skip leads marked lost or not interested."
 msgstr "Sla leads over die als verloren of niet geïnteresseerd zijn gemarkeerd."
 
+#: src/onboarding/calm-frame.tsx
+msgid "Skip to the end"
+msgstr "Naar het einde"
+
 #: src/frame/ui-words.tsx
 msgid "Skipped {name}"
 msgstr "{name} overgeslagen"
@@ -18999,6 +19004,14 @@ msgstr "De invoer is geen JSON."
 #: src/interview/words.ts
 msgid "The interview could not start. Try again."
 msgstr "Het interview kon niet starten. Probeer het opnieuw."
+
+#: src/onboarding/team-step.tsx
+msgid "The interview links have already gone out, so the day stays as it is. Your message to the team is still here if you need it."
+msgstr "De interviewlinks zijn al verstuurd, dus de dag blijft zoals hij is. Je bericht aan het team staat hier nog als je het nodig hebt."
+
+#: src/onboarding/team-step.tsx
+msgid "The interview links have gone out, so their day can’t be changed anymore. You can still copy your message to the team."
+msgstr "De interviewlinks zijn verstuurd, dus hun dag kan niet meer worden veranderd. Je kunt je bericht aan het team nog steeds kopiëren."
 
 #: src/interview/page.tsx
 msgid "The interviews are over."
