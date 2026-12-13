@@ -21,6 +21,7 @@ import type { Root } from "react-dom/client";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
 import { activeChat, setActiveChat } from "./chat/active-chat.ts";
+import { GlobalChatProvider } from "./chat/global-chat.tsx";
 import { CoreConnection } from "./core-connection.ts";
 import { loadFromCore } from "./load-from-core.tsx";
 import { keepNoFailedPreload, navigation, readAheadFor } from "./navigation.ts";
@@ -171,6 +172,16 @@ const shown = async ({
     "onboarding.behind": () => true,
     "boardReport.read": () => null,
   };
+  // What the shell's one chat reads for itself on every page, not a page's
+  // read: refused like any the test doesn't answer, and not noted.
+  const chats = new Set([
+    "apps.list",
+    "chats.offered",
+    "chats.people",
+    "chats.summary",
+    "chats.watch",
+    "workflowResources.list",
+  ]);
   // Who is signed in, and each call of a page, noted; one the test
   // doesn't answer is refused.
   const session = new Proxy(
@@ -187,7 +198,9 @@ const shown = async ({
               {
                 get: (__, method) => async () => {
                   const name = `${String(part)}.${String(method)}`;
-                  asked.push(name);
+                  if (!chats.has(name)) {
+                    asked.push(name);
+                  }
                   await gates.get(name)?.promise;
                   const answer = answers[name];
                   if (toFail.delete(name)) {
@@ -233,6 +246,12 @@ const shown = async ({
       // Who it found signed in, for the pages' own checks.
       return { identity: who };
     },
+    // Grasp's one chat, which the empty pages' starts ask, as the shell has it.
+    component: () => (
+      <GlobalChatProvider>
+        <Outlet />
+      </GlobalChatProvider>
+    ),
   });
   const start = createRoute({ getParentRoute: () => shell, path: "/" });
   // A page whose loader hands its read on unawaited, as the Connectors' does.
