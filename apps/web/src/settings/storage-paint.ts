@@ -428,8 +428,6 @@ export class StoragePaint {
     context.beginPath();
     context.rect(fromX, 0, toX - fromX, tall);
     context.clip();
-    let usedEnd = 0;
-    let lastInk: Rgb | undefined;
     for (const block of blocks) {
       const ink = this.#inks.parts.get(block.id);
       if (ink === undefined || block.end - block.start < 0.01) {
@@ -442,12 +440,6 @@ export class StoragePaint {
         );
         context.fillRect(lineAt(block.start), 0, 1, tall);
       }
-      usedEnd = block.end;
-      lastInk = ink;
-    }
-    if (lastInk !== undefined && usedEnd < this.#columns - 0.5) {
-      context.fillStyle = css(lastInk, (dark ? 0.75 : 0.65) * strength);
-      context.fillRect(lineAt(usedEnd), 0, 1, tall);
     }
     context.restore();
   }

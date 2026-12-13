@@ -6220,10 +6220,6 @@ msgstr "Datos recibidos"
 msgid "Database"
 msgstr "Base de datos"
 
-#: src/settings/storage-card.tsx
-msgid "Database only"
-msgstr "Solo base de datos"
-
 #: src/apps/field-kinds.tsx
 msgctxt "a kind of field"
 msgid "Date"

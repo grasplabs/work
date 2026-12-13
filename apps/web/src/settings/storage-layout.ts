@@ -2,11 +2,10 @@ import type { StorageCategoryId } from "@grasp-os/shared/org-storage";
 
 // Where each part of the organization's storage stands on Settings ›
 // Storage's dot matrix (storage-paint.ts): a run of whole columns each,
-// in the parts' order, from the left, filling the bar in proportion to
-// what is stored (or leaving empty grain when nothing is stored). A part
-// that holds anything takes a few columns at least, so the smallest is
-// still seen and can be pointed at, while every number the page says
-// stays exact.
+// in the parts' order, from the left, filling the bar by byte share (or
+// leaving empty grain when nothing is stored). Any non-empty part gets at
+// least a thin 2-column sliver so its colour still reads, while the
+// legend carries exact sizes and stays clickable for every part.
 
 /** A part's columns on the matrix: from `start` up to `end`, which is past its last. */
 export interface MatrixBlock {
@@ -15,8 +14,8 @@ export interface MatrixBlock {
   end: number;
 }
 
-/** The fewest columns a part that holds anything takes: 16 CSS pixels of cells, enough to see and point at. */
-export const leastColumns = 16;
+/** The fewest columns a non-empty part takes: 2 CSS pixels, the smallest sliver where colour still reads. */
+export const leastColumns = 2;
 
 /** `values` added up. */
 const sumOf = (values: readonly number[]): number =>

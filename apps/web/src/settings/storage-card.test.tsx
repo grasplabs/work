@@ -28,35 +28,46 @@ Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
 
 const gigabyte = 1_000_000_000;
 
-/** Storage holding `parts`' bytes (every other part empty). */
+/** Storage holding `parts`' bytes (every other part empty), with optional per-part counts. */
 const summaryOf = (
   parts: Partial<Record<StorageCategoryId, number>>,
-  { truncated = false }: { truncated?: boolean } = {}
+  {
+    truncated = false,
+    scannedAt = "2026-12-10T09:00:00.000Z",
+    counts = {},
+  }: {
+    truncated?: boolean;
+    scannedAt?: string;
+    counts?: Partial<Record<StorageCategoryId, number>>;
+  } = {}
 ): OrgStorageSummary => {
   const categories = storageCategoryIds.map((id): StorageCategory => {
     const bytes = parts[id] ?? 0;
-    let count = 0;
-    if (bytes > 0) {
+    let count = counts[id] ?? 0;
+    if (counts[id] === undefined && bytes > 0) {
       count = id === "workspace_db" ? 1 : 12;
     }
     return { id, bytes, count };
   });
   return {
     totalBytes: categories.reduce((sum, { bytes }) => sum + bytes, 0),
-    scannedAt: "2026-12-10T09:00:00.000Z",
+    scannedAt,
     truncated,
     categories,
   };
 };
 
-/** Core's org settings, holding `stored`, and how often storage was read. */
-const fakeSettings = (stored: OrgStorageSummary) => {
+/** Core's org settings, returning successive snapshots on each read. */
+const fakeSettings = (
+  ...snapshots: [OrgStorageSummary, ...OrgStorageSummary[]]
+) => {
   const asked = { storage: 0 };
   const orgSettings = {
     storage: async (): Promise<OrgStorageSummary> => {
       await Promise.resolve();
+      const index = Math.min(asked.storage, snapshots.length - 1);
       asked.storage += 1;
-      return stored;
+      return snapshots[index] ?? snapshots[0];
     },
   };
   return { session: { orgSettings }, asked };
@@ -64,10 +75,8 @@ const fakeSettings = (stored: OrgStorageSummary) => {
 
 let root: Root | undefined;
 
-/** The page on what `session` holds. */
-const shown = async (
-  session: ReturnType<typeof fakeSettings>["session"]
-): Promise<void> => {
+/** Mounts the page on what `session` holds and returns its router for revalidation. */
+const shown = async (session: ReturnType<typeof fakeSettings>["session"]) => {
   const core = {
     withSession: async <T,>(
       action: (reached: typeof session) => Promise<T>
@@ -93,6 +102,7 @@ const shown = async (
     );
     await router.load();
   });
+  return router;
 };
 
 /** Lets every pending promise and render settle. */
@@ -146,19 +156,38 @@ describe("Settings › Storage", () => {
     document.body.innerHTML = "";
   });
 
-  it("shows what is stored, part by part, with its scope note", async () => {
+  it("shows what is stored, part by part, including the database and zero-byte stored items", async () => {
     const { session } = fakeSettings(
-      summaryOf({
-        brain_sources: 120 * gigabyte,
-        caches: 4 * gigabyte,
-        workspace_db: 2 * gigabyte,
-      })
+      summaryOf(
+        {
+          brain_sources: 120 * gigabyte,
+          caches: 4 * gigabyte,
+          workspace_db: 2 * gigabyte,
+        },
+        { counts: { workflow_files: 1 } }
+      )
     );
     await shown(session);
+    const workflow = [...document.querySelectorAll("li button")].find((each) =>
+      each.textContent?.startsWith("Workflow files")
+    );
+    await act(async () => {
+      workflow?.dispatchEvent(new FocusEvent("focusin", { bubbles: true }));
+      await Promise.resolve();
+    });
+    const zeroByteItem = text().includes(
+      "Workflow files · 0 bytes · 1 stored item"
+    );
+    await act(async () => {
+      workflow?.dispatchEvent(new FocusEvent("focusout", { bubbles: true }));
+      await Promise.resolve();
+    });
     const legend = [...document.querySelectorAll("li button")].map(wordsOf);
     expect({
       total: text().includes("126 GB stored"),
-      items: text().includes("24 stored items across your deployment"),
+      // 12 brain_sources + 12 caches + 1 workflow_files (0 bytes) + 1 workspace_db
+      items: text().includes("26 stored items across your deployment"),
+      zeroByteItem,
       legend,
       scope: text().includes(
         "Counts stored items across files, Brain sources and index, the audit archive, and the main database. Chat conversations and the Brain's own database aren't counted."
@@ -166,6 +195,7 @@ describe("Settings › Storage", () => {
     }).toStrictEqual({
       total: true,
       items: true,
+      zeroByteItem: true,
       legend: [
         "Brain sources120 GB",
         "Brain index0 bytes",
@@ -181,7 +211,7 @@ describe("Settings › Storage", () => {
     });
   });
 
-  it("says what a part holds while it is pointed at, and keeps it when pressed", async () => {
+  it("says what a part holds while it is pointed at, restores status on blur, and keeps it when pressed", async () => {
     const { session } = fakeSettings(summaryOf({ chat_files: 8 * gigabyte }));
     await shown(session);
     const chat = [...document.querySelectorAll("li button")].find((each) =>
@@ -198,16 +228,16 @@ describe("Settings › Storage", () => {
       chat?.dispatchEvent(new FocusEvent("focusout", { bubbles: true }));
       await Promise.resolve();
     });
-    const left = text().includes("Chat attachments · 8 GB");
+    const restored = text().includes("12 stored items across your deployment");
     await press("Chat attachments8 GB");
     expect({
       pointed,
-      left,
+      restored,
       pinned: text().includes("Chat attachments · 8 GB · 12 stored items"),
       pressed: chat?.getAttribute("aria-pressed"),
     }).toStrictEqual({
       pointed: true,
-      left: false,
+      restored: true,
       pinned: true,
       pressed: "true",
     });
@@ -259,15 +289,46 @@ describe("Settings › Storage", () => {
     });
   });
 
-  it("counts again on Rescan", async () => {
-    const { session, asked } = fakeSettings(summaryOf({}));
-    await shown(session);
+  it("updates numbers and truncation warning when the route revalidates after an earlier rescan", async () => {
+    const first = summaryOf(
+      { app_files: 10 * gigabyte },
+      { scannedAt: "2026-12-10T09:00:00.000Z" }
+    );
+    const rescanned = summaryOf(
+      { app_files: 15 * gigabyte },
+      { scannedAt: "2026-12-10T09:05:00.000Z" }
+    );
+    const revisited = summaryOf(
+      { app_files: 20 * gigabyte, workspace_db: 2 * gigabyte },
+      { truncated: true, scannedAt: "2026-12-10T09:10:00.000Z" }
+    );
+    const { session, asked } = fakeSettings(first, rescanned, revisited);
+    const router = await shown(session);
 
     await press("Rescan");
+    const afterRescan = text().includes("15 GB stored");
+
+    await act(async () => {
+      await router.invalidate();
+    });
+    await settled();
 
     expect({
       asked,
-      empty: text().includes("Nothing stored yet"),
-    }).toStrictEqual({ asked: { storage: 2 }, empty: true });
+      afterRescan,
+      afterRevisitTotal: text().includes("At least 22 GB stored"),
+      afterRevisitItems: text().includes(
+        "At least 13 stored items counted across your deployment"
+      ),
+      afterRevisitWarning: text().includes(
+        "Some stored items couldn't be counted, so every figure here is a minimum. Rescan later, or contact Grasp for a full count."
+      ),
+    }).toStrictEqual({
+      asked: { storage: 3 },
+      afterRescan: true,
+      afterRevisitTotal: true,
+      afterRevisitItems: true,
+      afterRevisitWarning: true,
+    });
   });
 });

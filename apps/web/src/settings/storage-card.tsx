@@ -277,13 +277,13 @@ const StatusLine = ({
     let detail: string;
     if (summary.truncated) {
       detail =
-        part.bytes === 0 || focus === "workspace_db"
+        part.count === 0 || focus === "workspace_db"
           ? t`${name} · At least ${size}`
           : t`${plural(items, {
               one: `${name} · At least ${size} · at least # stored item`,
               other: `${name} · At least ${size} · at least # stored items`,
             })}`;
-    } else if (part.bytes === 0) {
+    } else if (part.count === 0) {
       detail = t`${name} · Nothing stored yet`;
     } else if (focus === "workspace_db") {
       detail = t`${name} · ${size}`;
@@ -300,9 +300,10 @@ const StatusLine = ({
       </p>
     );
   }
-  const totalItems = summary.categories
-    .filter(({ id }) => id !== "workspace_db")
-    .reduce((sum, { count }) => sum + count, 0);
+  const totalItems = summary.categories.reduce(
+    (sum, { count }) => sum + count,
+    0
+  );
   if (summary.truncated) {
     return (
       <p {...stylex.props(styles.status)}>
@@ -314,11 +315,7 @@ const StatusLine = ({
     );
   }
   if (totalItems === 0) {
-    return (
-      <p {...stylex.props(styles.status)}>
-        {summary.totalBytes === 0 ? t`Nothing stored yet` : t`Database only`}
-      </p>
-    );
+    return <p {...stylex.props(styles.status)}>{t`Nothing stored yet`}</p>;
   }
   return (
     <p {...stylex.props(styles.status)}>
@@ -398,30 +395,55 @@ export const StorageSettings = ({
 }) => {
   const { t } = useLingui();
   const core = useCore();
-  const [summary, setSummary] = useState(initial);
+  const [rescanned, setRescanned] = useState<OrgStorageSummary>();
   const [scanning, setScanning] = useState(false);
   const [failure, setFailure] = useState<string>();
   const [pointed, setPointed] = useState<StorageCategoryId>();
   const [pinned, setPinned] = useState<StorageCategoryId>();
+  const unmountRef = useRef<AbortController | undefined>(undefined);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    unmountRef.current = controller;
+    return () => {
+      controller.abort();
+    };
+  }, []);
+
+  // Prefer the latest loader result whenever it is at least as fresh as a manual rescan.
+  const summary =
+    rescanned !== undefined && rescanned.scannedAt > initial.scannedAt
+      ? rescanned
+      : initial;
 
   const rescan = async (): Promise<void> => {
     setScanning(true);
     setFailure(undefined);
+    const unmount = unmountRef.current?.signal;
+    const limit = deadline(storageCallMs);
+    const signal =
+      unmount === undefined ? limit : AbortSignal.any([limit, unmount]);
     let counted: OrgStorageSummary;
     try {
       counted = await readWithin(
         core,
         async (session) => await session.orgSettings.storage(),
-        deadline(storageCallMs)
+        signal
       );
     } catch (error) {
+      if (unmount?.aborted === true) {
+        return;
+      }
       setScanning(false);
       setFailure(failureText(error));
       // The Button says it failed; the reason stays under the card's head.
       throw error;
     }
+    if (unmount?.aborted === true) {
+      return;
+    }
     setScanning(false);
-    setSummary(counted);
+    setRescanned(counted);
   };
 
   return (

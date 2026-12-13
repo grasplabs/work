@@ -72,7 +72,7 @@ export const storageParts: Readonly<Record<StorageCategoryId, StoragePart>> = {
   },
 };
 
-/** How long a storage scan may take: reading bucket listings across the deployment. */
+/** Client wait limit for a storage scan request (initial load and Rescan). */
 export const storageCallMs = 30_000;
 
 /** The units a size steps up through, each a thousand of the one before. */

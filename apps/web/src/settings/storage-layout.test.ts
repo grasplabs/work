@@ -27,7 +27,7 @@ describe("the storage matrix's blocks", () => {
     ]);
   });
 
-  it("gives a part holding anything a few columns, taken from the widest", () => {
+  it("gives a tiny non-empty part a 2-column sliver, taken from the widest", () => {
     const blocks = matrixBlocks(
       [
         { id: "brain_sources", bytes: 500 * gigabyte },
@@ -37,9 +37,9 @@ describe("the storage matrix's blocks", () => {
       80
     );
     expect(blocks).toStrictEqual([
-      { id: "brain_sources", start: 0, end: 48 },
-      { id: "chat_files", start: 48, end: 64 },
-      { id: "workspace_db", start: 64, end: 80 },
+      { id: "brain_sources", start: 0, end: 76 },
+      { id: "chat_files", start: 76, end: 78 },
+      { id: "workspace_db", start: 78, end: 80 },
     ]);
   });
 
