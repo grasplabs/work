@@ -16,12 +16,12 @@ import {
 import { motionVars } from "@grasp-os/ui/lib/vars.stylex";
 import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
-import { Link, useRouteContext, useRouter } from "@tanstack/react-router";
-import type { AnyRoute } from "@tanstack/react-router";
+import { Link, useRouteContext } from "@tanstack/react-router";
 import { useEffect, useRef } from "react";
 import type { ReactNode } from "react";
 
 import { useOwnSidebarTrigger } from "../frame/header-presence.tsx";
+import { useCodeAhead } from "../navigation.ts";
 import { useMinute } from "../use-minute.ts";
 import { useLook } from "./backdrop-look.ts";
 import { Backdrop } from "./backdrop/backdrop.tsx";
@@ -337,17 +337,10 @@ export const ChatStart = () => {
   // The chat's page, which a question here opens, is loaded ahead: its
   // route's code and the conversation's, so the question shows the moment
   // its chat is made.
-  const router = useRouter();
+  useCodeAhead("/_shell/chats/$chatId");
   useEffect(() => {
-    // A router without the chat's page (a test's) has nothing to load.
-    const chatPage = new Map<string, AnyRoute>(
-      Object.entries(router.routesById)
-    ).get("/_shell/chats/$chatId");
-    if (chatPage !== undefined) {
-      void router.loadRouteChunk(chatPage);
-    }
     void preloadThread();
-  }, [router]);
+  }, []);
   // The frame's control, outside the backdrop, as #2503's frame draws its
   // menu button over the page: in the page's own mode, never turned dark
   // with what stands on a scene.

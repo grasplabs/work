@@ -31,7 +31,7 @@ import { colors, font, space } from "@grasp-os/ui/lib/tokens.stylex";
 import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 import { Navigate, useNavigate } from "@tanstack/react-router";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
 
 import { AskedQuestions } from "../chat/asked-questions.tsx";
@@ -352,10 +352,18 @@ const NewAgentFrame = ({
   );
 };
 
-/** While the page reads what it needs: the chat already, the agent in its place to land in. */
-export const NewAgentWaiting = () => (
-  <NewAgentFrame palette={stephensPalette} name={undefined} />
-);
+/**
+ * The colours the head starts in before core has answered: those of the
+ * starting point's first name, which the draft takes unless another agent
+ * has that name already.
+ */
+const startingPalette = (
+  key: string | undefined,
+  i18n: ReturnType<typeof useLingui>["i18n"]
+): AgentPalette => {
+  const first = templateOf(key)?.names[0];
+  return first === undefined ? stephensPalette : paletteFrom(i18n._(first));
+};
 
 /** What the head shows of the new agent: its colours, and its name once it has one. */
 interface Head {
@@ -766,7 +774,8 @@ const NewAgentChat = ({
 
   const named = answered.has("name") && draft.name !== "";
   const headName = named ? draft.name : undefined;
-  useEffect(() => {
+  // Before paint: the head never shows other colours or name than the answers do.
+  useLayoutEffect(() => {
     onHead({ palette: draft.palette, name: headName });
   }, [onHead, draft.palette, headName]);
   const { name } = draft;
@@ -911,12 +920,24 @@ export const NewAgent = ({
   /** Whether they may make one for the company: its admins. */
   company: boolean;
 }) => {
-  const { t } = useLingui();
-  const read = useAnswered(page);
-  const [head, setHead] = useState<Head>({
-    palette: stephensPalette,
+  const { i18n, t } = useLingui();
+  const answer = useAnswered(page);
+  // What the page shows: the last read that answered. A read again (the
+  // router reads every page anew when something changes in the sidebar,
+  // and on Try again) is a new promise, unanswered at first; until it
+  // answers the page stays as it was, so the conversation isn't lost and a
+  // failed read keeps saying so. A read that fails after one that loaded
+  // doesn't end the conversation either: its answers are the person's, and
+  // the names it knew are enough, as core refuses a name taken since.
+  const [read, setRead] = useState<Loaded<NewAgentData>>();
+  const keeps = read?.state === "ready" && answer?.state !== "ready";
+  if (answer !== undefined && answer !== read && !keeps) {
+    setRead(answer);
+  }
+  const [head, setHead] = useState<Head>(() => ({
+    palette: startingPalette(initialTemplate, i18n),
     name: undefined,
-  });
+  }));
   if (read !== undefined && read.state !== "ready") {
     return (
       <PageNotLoaded

@@ -468,6 +468,10 @@ export const mountOrb = (
   if (onScreen(canvas)) {
     measure(each);
     if (live && !calmNow) {
+      // It arrives already in its state, as a still does: its pose is
+      // taken at once (a step as reduced motion takes it, with no time),
+      // so landing on a page plays no easing into it after the glide.
+      each.motion.step(0, true);
       paint(each, 0, false);
     } else {
       paint(each, 0.016, true);

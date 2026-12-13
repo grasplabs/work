@@ -14,7 +14,7 @@ import { Link } from "@tanstack/react-router";
 
 import { FirstRunFigure } from "../first-run-figure.tsx";
 import { FirstRun, FirstRunTask } from "../first-run.tsx";
-import { pageTransitionAs } from "../navigation.ts";
+import { pageTransitionAs, useCodeAhead } from "../navigation.ts";
 import { WorkMark } from "../work-objects.tsx";
 import { agentTemplates } from "./agent-templates.ts";
 
@@ -58,6 +58,9 @@ export const EmptyAgents = ({
   organization: boolean;
 }) => {
   const { t, i18n } = useLingui();
+  // The new agent's page is there before New agent or a task is pressed,
+  // so its Orb glides at once (navigation.ts).
+  useCodeAhead("/_shell/agents/new");
   if (!canCreate) {
     return (
       <Empty size="lg">

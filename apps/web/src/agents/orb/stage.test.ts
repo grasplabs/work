@@ -451,6 +451,29 @@ describe("the Orbs' stage", () => {
     });
   });
 
+  it("draws a live Orb as it is mounted already in its state, not easing into it after", () => {
+    const { canvas: idle } = canvasOf();
+    const { canvas: listens } = canvasOf();
+    for (const [canvas, state] of [
+      [idle, "idle"],
+      [listens, "listen"],
+    ] as const) {
+      const orb = mountOrb(canvas, {
+        colour: "#2F6B4F",
+        framing: "solo",
+        state,
+        live: true,
+      });
+      if (orb !== undefined) {
+        mounted.push(orb);
+      }
+    }
+    expect({
+      drawn: [countOf(idle), countOf(listens)],
+      listening: pictureOf(listens) !== pictureOf(idle),
+    }).toStrictEqual({ drawn: [1, 1], listening: true });
+  });
+
   it("draws a live Orb under reduced motion once as it is mounted, the still the loop would draw", () => {
     reduce = true;
     const { canvas: alive } = canvasOf();

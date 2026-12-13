@@ -17,6 +17,7 @@ import {
   createRoute,
   useSearch,
   createRouter,
+  lazyRouteComponent,
   RouterProvider,
 } from "@tanstack/react-router";
 import { act, useState } from "react";
@@ -164,17 +165,27 @@ const anna = {
 };
 
 let root: Root | undefined;
+/** The router of the page `mounted` drew: what the sidebar asks to read every page again. */
+let shownRouter: { invalidate: () => Promise<void> } | undefined;
 
 /** What core was asked to change, in order. */
 type Asked = unknown[][];
 
-/** `shown` on a page of its own, with core's connections faked to keep what is asked. */
+/** The new agent's page as its route file has it, before a test holds its code. */
+const newAgentPage = NewAgentRoute.options.component;
+
+/**
+ * `shown` on a page of its own, with core's connections faked to keep what
+ * is asked. The new agent's page has its code once `code` is in, as the
+ * router loads a page split into a file of its own.
+ */
 const mounted = async (
   shown: ReactNode,
   ownAgents: () => { on: boolean } | Promise<{ on: boolean }> = () => ({
     on: true,
   }),
-  history = createMemoryHistory({ initialEntries: ["/agents"] })
+  history = createMemoryHistory({ initialEntries: ["/agents"] }),
+  code?: Promise<unknown>
 ): Promise<Asked> => {
   const asked: Asked = [];
   const connections = {
@@ -231,6 +242,8 @@ const mounted = async (
     },
   };
   const core = {
+    // A connection is open: a read that only hung is read again at once.
+    connected: true,
     onConnected: () => () => {},
     withSession: async <T,>(
       action: (session: {
@@ -255,12 +268,26 @@ const mounted = async (
     path: "/agents/new",
     id: "/agents/new",
   };
-  const create = NewAgentRoute.update({ ...NewAgentRoute.options, ...at });
+  const create = NewAgentRoute.update({
+    ...NewAgentRoute.options,
+    ...at,
+    component:
+      code === undefined
+        ? newAgentPage
+        : lazyRouteComponent(async () => {
+            await code;
+            return { default: newAgentPage };
+          }),
+  });
   const router = createRouter({
     routeTree: rootRoute.addChildren([overview, create]),
     history,
     context: { core, identity: anna },
+    // A page that would show something while it loads shows it at once.
+    defaultPendingMs: 0,
+    defaultPendingMinMs: 0,
   });
+  shownRouter = router;
   const host = document.createElement("div");
   document.body.append(host);
   await act(async () => {
@@ -397,6 +424,22 @@ const buttonStarting = (words: string) =>
   [...document.querySelectorAll("button")].find((each) =>
     each.textContent?.trim().startsWith(words)
   );
+
+/** What the new agent's chat has said and asks now. */
+const conversation = () => ({
+  said: [
+    ...document.querySelectorAll(
+      "[data-slot='message-response'], [data-slot='message-content']"
+    ),
+  ].map((line) => line.textContent),
+  question: document.querySelector(
+    "[data-slot='questionnaire-item']:not([hidden]) [data-slot='questionnaire-title']"
+  )?.textContent,
+});
+
+/** Whether the page says it didn't load. */
+const notLoaded = () =>
+  document.body.textContent.includes("This page didn't load");
 
 const openTooltip = (): HTMLElement | undefined =>
   [...document.querySelectorAll<HTMLElement>('[role="tooltip"]')].find(
@@ -721,6 +764,7 @@ describe("the company's agents, on pages of their own", () => {
         <Overview makes={false} makesOwn managed={undefined} />,
         async () => await answer.promise
       );
+      // Pressed with no pointer resting on it first: nothing was read ahead.
       await press(document.querySelector("a[href='/agents/new']"));
       const head = document.querySelector("[data-slot='new-agent-head']");
       const waiting = {
@@ -739,6 +783,104 @@ describe("the company's agents, on pages of their own", () => {
         waiting: { head: "New agent", orb: true, asked: null },
         asked:
           "What should it do? Pick a starting point or say it in your own words.",
+      });
+    });
+
+    it("keeps the Agents page whole until the new agent's page has its code, then opens it", async () => {
+      const code = Promise.withResolvers<boolean>();
+      await mounted(
+        <Overview makes={false} makesOwn managed={undefined} />,
+        undefined,
+        undefined,
+        code.promise
+      );
+      await press(document.querySelector("a[href='/agents/new']"));
+      const whileLoading = {
+        agents: document.querySelector("a[href='/agents/new']") !== null,
+        head: document.querySelector("[data-slot='new-agent-head']"),
+      };
+      code.resolve(true);
+      await settled();
+      expect({
+        whileLoading,
+        head: document.querySelector("[data-slot='new-agent-head']")
+          ?.textContent,
+      }).toStrictEqual({
+        whileLoading: { agents: true, head: null },
+        head: "New agent",
+      });
+    });
+
+    it("keeps the conversation while the page is read again, as the sidebar has it read when a chat changes", async () => {
+      const again = Promise.withResolvers<{ on: boolean }>();
+      let reads = 0;
+      await mounted(
+        <Overview makes={false} makesOwn managed={undefined} />,
+        async () => {
+          reads += 1;
+          return reads === 1 ? { on: true } : await again.promise;
+        }
+      );
+      await press(
+        document.querySelector("a[href='/agents/new?template=inbox']")
+      );
+      const before = conversation();
+      await act(async () => {
+        await shownRouter?.invalidate();
+      });
+      await settled();
+      const whileRead = conversation();
+      again.resolve({ on: true });
+      await settled();
+      expect({
+        reads,
+        question: before.question,
+        whileRead,
+        after: conversation(),
+      }).toStrictEqual({
+        reads: 2,
+        question: "What should we call it?",
+        whileRead: before,
+        after: before,
+      });
+    });
+
+    it("says the page didn't load while it is read again, and reads once more only when asked", async () => {
+      let reads = 0;
+      const held = Promise.withResolvers<{ on: boolean }>();
+      let hold = false;
+      await mounted(
+        <Overview makes={false} makesOwn managed={undefined} />,
+        async () => {
+          reads += 1;
+          if (!hold) {
+            throw new CoreTimeoutError(1000);
+          }
+          return await held.promise;
+        }
+      );
+      await press(document.querySelector("a[href='/agents/new']"));
+      await settled();
+      // It hung with a connection open: read again once, by itself.
+      const first = { reads, notLoaded: notLoaded() };
+      hold = true;
+      await press(buttonStarting("Try again"));
+      const whileRead = {
+        reads,
+        notLoaded: notLoaded(),
+        asked: document.querySelector("[data-slot='questionnaire-title']"),
+      };
+      held.reject(new CoreTimeoutError(1000));
+      await settled();
+      await settled();
+      expect({
+        first,
+        whileRead,
+        after: { reads, notLoaded: notLoaded() },
+      }).toStrictEqual({
+        first: { reads: 2, notLoaded: true },
+        whileRead: { reads: 3, notLoaded: true, asked: null },
+        after: { reads: 3, notLoaded: true },
       });
     });
 
