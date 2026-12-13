@@ -85,3 +85,26 @@ export const ownStoresMade = new Set<string>();
  * (brain-worked.ts `ownAlarmRun`), so two runs at once are safe.
  */
 export const alarmsRunByTests = new Map<string, number>();
+
+/**
+ * Active depth of teardown/reset wakes that only delete alarms or bring
+ * evicted objects into memory for `reset()`, so an evicted `BrainStore`
+ * skips its constructor (migrations, R2 checks, re-arming) while woken
+ * solely for that (`held-objects.ts`).
+ */
+let skippingBrainStart = 0;
+
+/** Whether an evicted `BrainStore` should skip starting its store on wake. */
+export const isSkippingBrainStart = (): boolean => skippingBrainStart > 0;
+
+/** Runs `work` while evicted `BrainStore` wakes skip starting their store. */
+export const withoutBrainStart = async <T>(
+  work: () => Promise<T>
+): Promise<T> => {
+  skippingBrainStart += 1;
+  try {
+    return await work();
+  } finally {
+    skippingBrainStart -= 1;
+  }
+};
