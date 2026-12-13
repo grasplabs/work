@@ -130,7 +130,6 @@ const styles = stylex.create({
     color: colors.mutedForeground,
   },
   meta: {
-    marginBlockStart: space["1"],
     fontSize: font.textXs,
     lineHeight: font.textXsLine,
     letterSpacing: font.trackingUi,
