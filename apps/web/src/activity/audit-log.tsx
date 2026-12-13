@@ -78,9 +78,9 @@ import { RowAlert } from "../settings/section.tsx";
 import { useCoreAction } from "../use-core-action.ts";
 import { actorIcon, actorOf, entryWords } from "./audit-entry.ts";
 import { EventInspector } from "./audit-event.tsx";
-import { actionWordList, actionWords } from "./audit-words.ts";
-import { actorKinds, logSearchOf, recentHours } from "./log-search.ts";
-import type { ActorKind, LogSearch, RecentPeriod } from "./log-search.ts";
+import { actionWordList, actionWords, isActionFamily } from "./audit-words.ts";
+import { byChoices, logSearchOf, recentHours } from "./log-search.ts";
+import type { ByChoice, LogSearch, RecentPeriod } from "./log-search.ts";
 import { typeLabels } from "./type-labels.ts";
 
 // The audit trail, for admins, on Grasp UI: its events newest first in a
@@ -105,25 +105,35 @@ const midnight = (day: string, days = 0): string => {
 };
 
 /**
- * The filters as core takes them: `to` up to the end of its day, and a
- * recent stretch from `now` back.
+ * The filters as core takes them: `to` up to the end of its day; a recent
+ * stretch from `now` back and up to `now`, both ends fixed, so the pages
+ * and the export read the stretch the page shows, not one that has grown
+ * since; and workflow runs as what core records for them, Grasp itself
+ * acting on a run.
  */
 export const auditFilterOf = (
   { type, action, actor, by, target, since, from, to }: LogSearch,
   now: Date = new Date()
 ): LogFilter => {
-  const start =
+  const recent =
     since === undefined
       ? undefined
-      : new Date(now.getTime() - recentHours[since] * 3_600_000).toISOString();
+      : {
+          from: new Date(
+            now.getTime() - recentHours[since] * 3_600_000
+          ).toISOString(),
+          to: now.toISOString(),
+        };
   return {
     type,
     action,
     actorId: actor,
-    actorType: by,
+    ...(by === "run"
+      ? { actorType: "system", targetType: "workflow_run" }
+      : { actorType: by }),
     targetId: target,
-    from: start ?? (from === undefined ? undefined : midnight(from)),
-    to: since !== undefined || to === undefined ? undefined : midnight(to, 1),
+    from: recent?.from ?? (from === undefined ? undefined : midnight(from)),
+    to: recent?.to ?? (to === undefined ? undefined : midnight(to, 1)),
   };
 };
 
@@ -197,14 +207,18 @@ const periodWords: Record<RecentPeriod, MessageDescriptor> = {
 };
 
 /** The words for who did it, by kind, as the filter offers them. */
-const kindWords: Record<ActorKind, MessageDescriptor> = {
+const kindWords: Record<ByChoice, MessageDescriptor> = {
   person: msg`People`,
   agent: msg`Agents`,
   app: msg`Apps`,
-  workflow: msg`Workflow runs`,
+  // What core records for a run: Grasp itself, acting on the run.
+  run: msg`Workflow runs`,
+  // An App's own runs, which Apps no longer have: only older events.
+  workflow: msg`Workflow runs of an App, in older events`,
   staff: msg`Grasp staff`,
-  // The platform, acting on its own: retention, releases, repairs.
-  system: msg`Grasp itself`,
+  // The platform, acting on its own: retention, releases, repairs, and
+  // what it does for a workflow run.
+  system: msg`Grasp itself, workflow runs included`,
 };
 
 const styles = stylex.create({
@@ -389,12 +403,15 @@ const WhenFilter = ({ search }: { search: LogSearch }) => {
   const { t } = useLingui();
   const refilter = useRefilter(search);
   const ranged = search.from !== undefined || search.to !== undefined;
+  // Custom range, once chosen, wins over a recent stretch still in the
+  // address: its calendar shows, and the stretch stays until dates are
+  // chosen in it.
   const [custom, setCustom] = useState(ranged);
   let chosen: string = anyValue;
-  if (search.since !== undefined) {
-    chosen = search.since;
-  } else if (ranged || custom) {
+  if (custom) {
     chosen = customRange;
+  } else if (search.since !== undefined) {
+    chosen = search.since;
   }
   const items = [
     { label: t`Any time`, value: anyValue },
@@ -486,7 +503,7 @@ const ByFilter = ({ search }: { search: LogSearch }) => {
   const refilter = useRefilter(search);
   const items = [
     { label: t`Anyone`, value: anyValue },
-    ...actorKinds.map((kind) => ({
+    ...byChoices.map((kind) => ({
       label: i18n._(kindWords[kind]),
       value: kind,
     })),
@@ -507,28 +524,45 @@ const ByFilter = ({ search }: { search: LogSearch }) => {
   );
 };
 
-/** What an event did in words, for an action or family the filter names. */
+/**
+ * What the event filter finds, in words: the one event its words name, or
+ * every event under the action, for an action that finds more than one
+ * kind of event (`isActionFamily`), as core finds every action under it.
+ */
 const eventLabel = (action: string): string => {
   const words = actionWords(action);
-  return words === undefined ? action : i18n._(words);
+  return words === undefined || isActionFamily(action)
+    ? i18n._(msg`Every ${action} event`)
+    : i18n._(words);
 };
 
 /**
- * Every event the trail has words for, grouped by its type, each found by
- * its words or by its action as recorded; and the one the filter holds,
- * should it have none.
+ * Every event the trail has words for, found by its words or by its action
+ * as recorded: one event each, grouped by its type; then, apart, each
+ * action that finds several kinds of event at once, said as every event
+ * under it; and the one the filter holds, should the trail have no words
+ * for it.
  */
 const eventItems = (chosen: string | undefined): ComboboxItems => {
   const byType = new Map<AuditEventType | null, ComboboxItem[]>();
+  const families: ComboboxItem[] = [];
   const listed = new Set<string>();
   for (const { action, text } of actionWordList) {
     if (!listed.has(action)) {
       listed.add(action);
-      const type = auditEventTypeOf({ action, detail: {} });
-      byType.set(type, [
-        ...(byType.get(type) ?? []),
-        { value: action, label: i18n._(text), description: action },
-      ]);
+      if (isActionFamily(action)) {
+        families.push({
+          value: action,
+          label: eventLabel(action),
+          description: i18n._(text),
+        });
+      } else {
+        const type = auditEventTypeOf({ action, detail: {} });
+        byType.set(type, [
+          ...(byType.get(type) ?? []),
+          { value: action, label: i18n._(text), description: action },
+        ]);
+      }
     }
   }
   const groups: ComboboxItems = [...byType]
@@ -539,11 +573,21 @@ const eventItems = (chosen: string | undefined): ComboboxItems => {
       items,
     }));
   const rest = byType.get(null) ?? [];
+  const several: ComboboxItems =
+    families.length === 0
+      ? []
+      : [
+          {
+            type: "group" as const,
+            label: i18n._(msg`Several kinds of event at once`),
+            items: families,
+          },
+        ];
   const own =
     chosen === undefined || listed.has(chosen)
       ? []
-      : [{ value: chosen, label: chosen, description: chosen }];
-  return [...own, ...groups, ...rest];
+      : [{ value: chosen, label: eventLabel(chosen), description: chosen }];
+  return [...own, ...groups, ...rest, ...several];
 };
 
 /** The event: what it did, found by its words or its action. */
@@ -636,10 +680,14 @@ const useSetFilters = () => {
       });
     }
     if (search.action !== undefined) {
-      const event = eventLabel(search.action);
+      const { action } = search;
+      const event = eventLabel(action);
       set.push({
         id: "action",
-        label: t`Event: ${event}`,
+        // A family says it finds every event under it, as its export holds.
+        label: isActionFamily(action)
+          ? t`Events: every ${action} event`
+          : t`Event: ${event}`,
         clear: { action: undefined },
       });
     }
@@ -797,6 +845,16 @@ const LogExport = ({
                 </Field>
               </div>
             </RadioGroup>
+            {format === "json" ? (
+              // What the filters don't narrow (core's `AuditApi.export`):
+              // the calls of unknown outcome as the export ends, and the
+              // filter as core ran it, which names staff accounts by ID.
+              <Text size="sm">
+                {search.by === "staff"
+                  ? t`Whatever the filters, a JSON file also lists everyone's calls whose outcome is unknown as it ends, up to 1,000: whose each is, the connection, what it did and when. It also lists the user IDs of the Grasp staff accounts here, which the filter found their events by. For only the events the filters match, choose CSV.`
+                  : t`Whatever the filters, a JSON file also lists everyone's calls whose outcome is unknown as it ends, up to 1,000: whose each is, the connection, what it did and when. For only the events the filters match, choose CSV.`}
+              </Text>
+            ) : null}
           </section>
           <Text color="muted" size="sm">
             {t`Holds up to ${most} events. Grasp records each export in the audit trail.`}

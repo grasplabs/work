@@ -11,17 +11,23 @@ import { z } from "zod";
 // this before the page loads: the log's filters, its records and its
 // export come with the page, not with the app.
 
-/** Who did it, by kind: a person, an agent, an App, a run, Grasp staff or Grasp itself. */
-export type ActorKind = AuditActor["type"];
+/**
+ * Who did it, as the trail's filter offers it: a kind of actor, or
+ * `run`, a workflow run, which core records as Grasp itself (the system)
+ * acting on a run (a `workflow_run` target). The `workflow` actor is an
+ * App's own run, from before Apps stopped running workflows: older events.
+ */
+export type ByChoice = AuditActor["type"] | "run";
 
-export const actorKinds = [
+export const byChoices = [
   "person",
   "agent",
   "app",
+  "run",
   "workflow",
   "staff",
   "system",
-] as const satisfies readonly ActorKind[];
+] as const satisfies readonly ByChoice[];
 
 /** A stretch up to now, the trail's quick choices of when. */
 export const recentPeriods = ["24h", "7d", "30d", "90d"] as const;
@@ -41,10 +47,10 @@ export interface LogSearch {
   action?: string;
   /** A person's, agent's, App's or run's ID. */
   actor?: string;
-  /** Only what this kind of actor did (`staff`: Grasp's staff). */
-  by?: ActorKind;
+  /** Only what this kind of actor did (`staff`: Grasp's staff; `run`: workflow runs). */
+  by?: ByChoice;
   target?: string;
-  /** The last stretch up to the moment the page reads, in place of `from` and `to`. */
+  /** The last stretch up to the moment the page reads, in place of `from` and `to`: both ends fixed as it reads. */
   since?: RecentPeriod;
   /** Days (`yyyy-mm-dd`), in the viewer's time zone, both included. */
   from?: string;
@@ -54,7 +60,7 @@ export interface LogSearch {
 }
 
 const daySchema = z.iso.date();
-const actorKindSchema = z.enum(actorKinds);
+const bySchema = z.enum(byChoices);
 const recentSchema = z.enum(recentPeriods);
 
 /** A text filter as typed: trimmed, identifier-sized, and none when empty. */
@@ -99,7 +105,7 @@ export const logSearchOf = (search: Record<string, unknown>): LogSearch => {
     type: auditEventTypeSchema.safeParse(search.type).data,
     action: actionFilter(search.action),
     actor: textFilter(search.actor),
-    by: actorKindSchema.safeParse(search.by).data,
+    by: bySchema.safeParse(search.by).data,
     target: textFilter(search.target),
     since,
     // A recent stretch is the dates: a range beside it is none.

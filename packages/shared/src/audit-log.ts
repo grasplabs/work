@@ -777,7 +777,8 @@ export interface AuditApi {
    * is as `UnknownOutcomesApi.listAll` lists it, without its `id` and
    * `cursor`; its `effectKeyHash` is the one the call's events and its
    * resolution's carry. It holds at most 1,000, and `complete` says whether
-   * that is all of them; it is `null` for Grasp staff, who see no one's.
+   * that is all of them; it is `null` for anyone but an admin (Grasp staff
+   * reach it as admins, while their access lasts, as they do the log).
    * It is read page by page from `listedAt`, not as one snapshot: a call
    * that becomes of unknown outcome while it is read may be missing, and
    * one resolved meanwhile may still be listed.

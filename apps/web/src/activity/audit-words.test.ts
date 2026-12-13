@@ -1,7 +1,12 @@
 import { auditEventTypeOf } from "@grasp-os/shared/audit-log";
 import { describe, expect, it } from "vite-plus/test";
 
-import { actionWordList, actionWords, detailWords } from "./audit-words.ts";
+import {
+  actionWordList,
+  actionWords,
+  detailWords,
+  isActionFamily,
+} from "./audit-words.ts";
 
 /** What `action` reads as, in English. */
 const said = (action: string): string | undefined =>
@@ -112,6 +117,26 @@ describe("an audit entry's words", () => {
       reset: "Reset an App's data",
       draft: "Saved a draft",
       appCreated: "Created an App",
+    });
+  });
+
+  it("tell one event from an action that finds several kinds of event, as core finds every action under it", () => {
+    expect({
+      // A change and a read under one prefix: `connection.connect` is a
+      // change, `connection.call` a read where it had no side effect.
+      connection: isActionFamily("connection"),
+      // A read or an action, by what the call recorded.
+      call: isActionFamily("connection.call"),
+      connect: isActionFamily("connection.connect"),
+      granted: isActionFamily("permission.granted"),
+      // No words of its own: whatever it finds, said as every event under it.
+      unknown: isActionFamily("connection.something_new"),
+    }).toStrictEqual({
+      connection: true,
+      call: true,
+      connect: false,
+      granted: false,
+      unknown: true,
     });
   });
 

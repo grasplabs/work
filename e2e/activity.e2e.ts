@@ -103,7 +103,7 @@ test("an admin approves a permission request, finds it in the audit log, and exp
     1
   );
   // A press anywhere on the row opens its details, over the trail.
-  await granted.getByText("Granted a permission").click();
+  await granted.locator("[data-row-target]").click();
   await expect(
     page
       .getByRole("dialog", { name: "Event details" })
@@ -142,14 +142,17 @@ test("an admin approves a permission request, finds it in the audit log, and exp
   expect(lines[1]).toContain(approved);
 
   // Text that can't start an action is dropped, not refused by core, and
-  // so is a day no calendar has, rather than searched as the next month's.
+  // so is a day no calendar has, rather than searched as the next month's:
+  // the leap day stays the start, and the stretch is open at its end.
   await page.goto(
     `/settings/audit?target=${approved}&action=${encodeURIComponent("no such action!")}&from=2024-02-29&to=2099-02-29`
   );
   await expect(page.getByText(`About: ${approved}`)).toBeVisible();
   const chips = page.locator('[data-slot="badge"]');
-  await expect(chips.filter({ hasText: /^Event: /u })).toHaveCount(0);
-  await expect(chips.filter({ hasText: / to /u })).toHaveCount(0);
+  await expect(chips.filter({ hasText: /^Events?: /u })).toHaveCount(0);
+  await expect(chips.filter({ hasText: / to /u })).toHaveText([
+    "Feb 29, 2024 to …",
+  ]);
   await expect(granted).toHaveCount(1);
   await expect(page.getByRole("alert").filter({ hasText: /\S/u })).toHaveCount(
     0

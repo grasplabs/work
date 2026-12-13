@@ -254,7 +254,7 @@ describe(LogRecords, () => {
     filters = [];
   });
 
-  it("reads core's older pages with the filter the page read with, a recent stretch's start included", async () => {
+  it("reads core's older pages with the filter the page read with, a recent stretch's ends included", async () => {
     await shown(
       { records: records(100, 91), next: 91 },
       () => ({ records: records(90, 81), next: null }),
@@ -270,7 +270,7 @@ describe(LogRecords, () => {
         actorType: "staff",
         targetId: undefined,
         from: "2026-02-28T12:00:00.000Z",
-        to: undefined,
+        to: "2026-03-01T12:00:00.000Z",
       },
     ]);
   });
@@ -454,7 +454,6 @@ describe(LogRecords, () => {
       verified: said.includes("Yes: it is unchanged"),
       hash: said.includes("Hashhash-of-7"),
       previous: said.includes("Previous hashh6"),
-      copy: button("Copy the event as JSON") instanceof HTMLButtonElement,
     }).toStrictEqual({
       utc: true,
       logged: true,
@@ -475,8 +474,33 @@ describe(LogRecords, () => {
       verified: true,
       hash: true,
       previous: true,
-      copy: true,
     });
+  });
+
+  it("copies an event's record as the JSON export holds it, its event as the bytes that were hashed", async () => {
+    const stored = record(5, { action: "member.invited" });
+    // Stored bytes a parse and a write again would change: spacing.
+    const hashed = {
+      ...stored,
+      eventJson: `${stored.eventJson.slice(0, -1)} }`,
+    };
+    await shown({ records: [hashed], next: null }, none);
+    const copied: string[] = [];
+    const clipboard = {
+      writeText: async (text: string) => {
+        await Promise.resolve();
+        copied.push(text);
+      },
+    };
+    Object.defineProperty(navigator, "clipboard", {
+      configurable: true,
+      value: clipboard,
+    });
+    await pressRow("Invited someone");
+    await press("Copy the record as the JSON export holds it");
+
+    const { event: _parsed, ...exported } = hashed;
+    expect(copied).toStrictEqual([JSON.stringify(exported)]);
   });
 });
 
@@ -509,6 +533,33 @@ describe(LogBar, () => {
         archive: undefined,
       },
       chips: ["Last 7 days", "Type: Configuration", "Done by: Grasp staff"],
+    });
+  });
+
+  it("shows the calendar for a custom range chosen after a recent stretch, which stays until dates are chosen", async () => {
+    const { search } = await shown(none(), none, "/settings/audit?since=7d");
+    const before = document.querySelector('[data-slot="date-picker"]');
+    await choose("When", "Custom range");
+
+    expect({
+      before,
+      calendar: document.querySelector('[data-slot="date-picker"]') !== null,
+      since: search().since,
+    }).toStrictEqual({ before: null, calendar: true, since: "7d" });
+  });
+
+  it("says an event choice that finds several kinds of event finds every event under it, in its chip and its export", async () => {
+    await shown(none(), none, "/settings/audit?action=connection");
+    const chip = chips();
+    await press("Export");
+    const scope = document.querySelector('[role="dialog"]')?.textContent ?? "";
+
+    expect({
+      chip,
+      export: scope.includes("Events: every connection event"),
+    }).toStrictEqual({
+      chip: ["Events: every connection event"],
+      export: true,
     });
   });
 
@@ -547,7 +598,7 @@ describe(LogBar, () => {
     });
   });
 
-  it("says what an export will hold before it downloads it with the page's filter, as CSV or JSON", async () => {
+  it("says what an export will hold before it downloads it with the page's filter, as CSV or JSON, and what a JSON file holds whatever the filters", async () => {
     await shown(none(), none, "/settings/audit?type=config&since=24h");
     const opened: string[] = [];
     const assign = vi
@@ -556,6 +607,7 @@ describe(LogBar, () => {
         opened.push(String(url));
       });
     let scope = "";
+    let json = "";
     try {
       await press("Export");
       scope =
@@ -566,6 +618,8 @@ describe(LogBar, () => {
         document.querySelector<HTMLElement>('[role="radio"][value="json"]') ??
           document.querySelectorAll<HTMLElement>('[role="radio"]')[1]
       );
+      json =
+        document.querySelector('[role="dialog"]')?.textContent?.trim() ?? "";
       await press("Download");
     } finally {
       assign.mockRestore();
@@ -576,20 +630,46 @@ describe(LogBar, () => {
         scope.includes("Type: Configuration") &&
         scope.includes("Last 24 hours"),
       limit: scope.includes("Holds up to 100,000 events."),
+      // CSV holds only what the filters match; JSON says what it holds besides.
+      csvBeyond: scope.includes("Whatever the filters"),
+      jsonBeyond: json.includes(
+        "Whatever the filters, a JSON file also lists everyone's calls whose outcome is unknown as it ends"
+      ),
       opened,
     }).toStrictEqual({
       holds: true,
       limit: true,
+      csvBeyond: false,
+      jsonBeyond: true,
+      // The stretch the page shows: both its ends, fixed as the page read.
       opened: [
-        "/api/audit/export?format=csv&type=config&from=2026-02-28T12%3A00%3A00.000Z",
-        "/api/audit/export?format=json&type=config&from=2026-02-28T12%3A00%3A00.000Z",
+        "/api/audit/export?format=csv&type=config&from=2026-02-28T12%3A00%3A00.000Z&to=2026-03-01T12%3A00%3A00.000Z",
+        "/api/audit/export?format=json&type=config&from=2026-02-28T12%3A00%3A00.000Z&to=2026-03-01T12%3A00%3A00.000Z",
       ],
     });
   });
 });
 
+/** Who core is asked for, with `by` in the address: the actor's type, and the target's. */
+const askedBy = (by: string) => {
+  const { actorType, targetType } = auditFilterOf(logSearchOf({ by }));
+  return [actorType, targetType];
+};
+
 describe(auditFilterOf, () => {
-  it("asks core for a recent stretch from the moment the page reads, and a range of days to the end of its last", () => {
+  it("finds workflow runs as core records them, Grasp itself on a run, apart from an App's runs in older events", () => {
+    expect([
+      askedBy("run"),
+      askedBy("workflow"),
+      askedBy("system"),
+    ]).toStrictEqual([
+      ["system", "workflow_run"],
+      ["workflow", undefined],
+      ["system", undefined],
+    ]);
+  });
+
+  it("asks core for a recent stretch back from the moment the page reads and up to it, and a range of days to the end of its last", () => {
     const at = new Date("2026-03-01T12:00:00.000Z");
     const recent = auditFilterOf(
       logSearchOf({ since: "90d", by: "agent" }),
@@ -601,6 +681,8 @@ describe(auditFilterOf, () => {
     );
 
     expect({
+      // Both ends fixed as the page reads: the stretch it shows, not one
+      // that has grown by the time it's exported.
       recent: [recent.from, recent.to, recent.actorType],
       // A day runs from the viewer's midnight to the next.
       days:
@@ -611,7 +693,7 @@ describe(auditFilterOf, () => {
       // A recent stretch is the dates: a range beside it in the address is none.
       both: logSearchOf({ since: "7d", from: "2026-02-01", to: "2026-02-03" }),
     }).toStrictEqual({
-      recent: ["2025-12-01T12:00:00.000Z", undefined, "agent"],
+      recent: ["2025-12-01T12:00:00.000Z", "2026-03-01T12:00:00.000Z", "agent"],
       days: true,
       both: {
         type: undefined,

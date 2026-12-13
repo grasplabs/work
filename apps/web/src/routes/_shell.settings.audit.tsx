@@ -4,6 +4,7 @@ import { createFileRoute } from "@tanstack/react-router";
 import { useState } from "react";
 
 import { LogBar, LogRecords, readLog } from "../activity/audit-log.tsx";
+import type { LogFilter } from "../activity/audit-log.tsx";
 import { logSearchOf } from "../activity/log-search.ts";
 import type { LogSearch } from "../activity/log-search.ts";
 import { NotLoadedState } from "../frame/page-states.tsx";
@@ -26,12 +27,13 @@ import { SettingsError, SettingsGroup } from "../settings/section.tsx";
 // search of the log is itself recorded in it.
 
 /**
- * The records' key: their filters and the first page read, so the log read
- * again, with new filters or the same ones, starts from its own first page
- * and drops the older pages loaded under the last.
+ * The records' key: the filter core read them with (a recent stretch's
+ * ends included, fixed as the page read) and the first page read, so the
+ * log read again, with new filters or the same ones, starts from its own
+ * first page and drops the older pages loaded under the last.
  */
-const logKey = (filters: LogSearch, { records, next }: AuditPage): string =>
-  JSON.stringify([filters, records[0]?.seq ?? null, next]);
+const logKey = (filter: LogFilter, { records, next }: AuditPage): string =>
+  JSON.stringify([filter, records[0]?.seq ?? null, next]);
 
 const AuditTrail = () => {
   const { t } = useLingui();
@@ -63,7 +65,7 @@ const AuditTrail = () => {
               directory={log.data.directory}
               filter={log.data.filter}
               first={log.data.page}
-              key={logKey(filters, log.data.page)}
+              key={logKey(log.data.filter, log.data.page)}
               search={filters}
             />
           </>

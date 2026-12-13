@@ -61,17 +61,16 @@ export const keyWords = (key: string): string => {
 const isIdentifier = (value: string): boolean =>
   value.length >= 12 && !/\s/u.test(value);
 
-/** The record as the JSON export holds it, its event read out of the bytes that were hashed. */
-const recordValue = (record: AuditRecord): Record<string, unknown> => {
-  let event: unknown = record.eventJson;
-  try {
-    event = JSON.parse(record.eventJson);
-  } catch {
-    // Not JSON: what is stored, as it is.
-  }
-  const { seq, receivedAt, type, verified, version, prevHash, hash } = record;
-  return { seq, receivedAt, type, verified, version, prevHash, hash, event };
-};
+/**
+ * The record as the JSON export holds it (core's audit-rpc.ts
+ * `jsonRecord`): its event only as `eventJson`, the bytes that were
+ * hashed, never read and written again, so a copy checks as the export
+ * does.
+ */
+const recordValue = ({
+  event: _parsed,
+  ...exported
+}: AuditRecord): Omit<AuditRecord, "event"> => exported;
 
 /** The detail keys that say how the event ended, the first one recorded said once as its outcome. */
 const outcomeKeys = ["outcome", "ok", "result"] as const;
@@ -483,9 +482,9 @@ export const EventInspector = ({
             </Button>
           </span>
           <CopyButton
-            aria-label={t`Copy the event as JSON`}
+            aria-label={t`Copy the record as the JSON export holds it`}
             size="icon-sm"
-            value={() => JSON.stringify(raw, undefined, 2)}
+            value={() => JSON.stringify(raw)}
             variant="ghost"
           />
         </>

@@ -1,5 +1,5 @@
 import type { AuditEvent } from "@grasp-os/shared/audit";
-import { actionHasPrefix } from "@grasp-os/shared/audit-log";
+import { actionHasPrefix, auditEventTypeOf } from "@grasp-os/shared/audit-log";
 import type { MessageDescriptor } from "@lingui/core";
 import { msg, plural, t } from "@lingui/core/macro";
 
@@ -1248,3 +1248,27 @@ export const actionWords = (action: string): MessageDescriptor | undefined =>
   actionWordList
     .filter((entry) => actionHasPrefix(action, entry.action))
     .toSorted((one, other) => other.action.length - one.action.length)[0]?.text;
+
+/** The details that decide an event's type, each way the type rules read them. */
+const typeDeciders: readonly AuditEvent["detail"][] = [
+  {},
+  { sideEffect: true },
+  { sideEffect: false },
+  { access: "read" },
+  { access: "write" },
+];
+
+/**
+ * Whether the event filter's `action` finds more than the one event its
+ * words name. Core finds an action and every action under it, so it does
+ * when another action the trail has words for is under it, when its events
+ * are of more than one type by what they recorded (`connection.call`, a
+ * read or an action), or when the trail has no words of its own for it.
+ */
+export const isActionFamily = (action: string): boolean =>
+  !actionWordList.some((entry) => entry.action === action) ||
+  actionWordList.some(
+    (entry) => entry.action !== action && actionHasPrefix(entry.action, action)
+  ) ||
+  new Set(typeDeciders.map((detail) => auditEventTypeOf({ action, detail })))
+    .size > 1;
