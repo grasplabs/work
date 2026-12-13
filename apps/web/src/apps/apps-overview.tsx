@@ -2,6 +2,7 @@ import type { AppOverview, AppReach } from "@grasp-os/shared/apps";
 import { canBuild } from "@grasp-os/shared/roles";
 import type { Identity } from "@grasp-os/shared/rpc";
 import { Badge } from "@grasp-os/ui/components/badge";
+import { Button } from "@grasp-os/ui/components/button";
 import {
   Empty,
   EmptyDescription,
@@ -26,15 +27,19 @@ import {
   SettingsIcon,
   UndoIcon,
 } from "@grasp-os/ui/lib/icons";
+import { visuallyHidden } from "@grasp-os/ui/lib/styles";
+import { space } from "@grasp-os/ui/lib/tokens.stylex";
 import { Trans, useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 import { Link, useRouter } from "@tanstack/react-router";
 import { useState } from "react";
 
 import { changeThenRefresh } from "../change-then-refresh.ts";
+import { FirstRun, FirstRunTask } from "../first-run.tsx";
 import { CalmPage } from "../frame/calm-page.tsx";
 import { PillTabs } from "../frame/pill-tabs.tsx";
 import { useCoreAction } from "../use-core-action.ts";
+import { WorkMark } from "../work-objects.tsx";
 import { ProcessTile } from "../workflows/business-process.tsx";
 import { AppCard, AppCardGrid, NewAppCard } from "./app-card/app-card.tsx";
 import type { AppCardAction } from "./app-card/app-card.tsx";
@@ -198,13 +203,11 @@ const AppsTab = ({
   apps,
   asked,
   builds,
-  hasApps,
   reach,
 }: {
   apps: readonly AppOverview[];
   asked: string;
   builds: boolean;
-  hasApps: boolean;
   reach: AppReach;
 }) => {
   const { t } = useLingui();
@@ -226,26 +229,78 @@ const AppsTab = ({
         ) : undefined
       }
       empty={
-        hasApps || !offers ? (
-          <Empty>
-            <EmptyHeader>
-              <EmptyMedia illustration={asked === "" ? "nothing" : "search"} />
-              <EmptyDescription>
-                {asked === "" ? (
-                  none[reach]
-                ) : (
-                  <Trans>No App is called “{asked}”</Trans>
-                )}
-              </EmptyDescription>
-            </EmptyHeader>
-          </Empty>
-        ) : null
+        <Empty>
+          <EmptyHeader>
+            <EmptyMedia illustration={asked === "" ? "nothing" : "search"} />
+            <EmptyDescription>
+              {asked === "" ? (
+                none[reach]
+              ) : (
+                <Trans>No App is called “{asked}”</Trans>
+              )}
+            </EmptyDescription>
+          </EmptyHeader>
+        </Empty>
       }
     >
       {apps.map((overview) => (
         <OneApp key={overview.app.id} overview={overview} />
       ))}
     </AppCardGrid>
+  );
+};
+
+// The workspace accepts a chat ID only. It offers these same examples as
+// editable drafts once the person opens it.
+const FirstApp = () => {
+  const { t } = useLingui();
+  const examples = [
+    {
+      mark: "report",
+      label: t`Track invoice approvals`,
+      detail: t`See who needs to approve each invoice.`,
+    },
+    {
+      mark: "mail",
+      label: t`Track open quotes`,
+      detail: t`See which clients need a follow-up.`,
+    },
+    {
+      mark: "person",
+      label: t`Onboard new hires`,
+      detail: t`Give each new hire a checklist for their first week.`,
+    },
+  ] as const;
+  return (
+    <CalmPage>
+      <FirstRun
+        tasks
+        title={t`Build your first App`}
+        description={t`Describe your App in chat to get a plan you can review.`}
+        items={["report", "bell", "calendar", "mail"]}
+        primary={
+          <Button asChild size="lg" shape="pill">
+            <Link to="/apps/new">
+              {t`New app`}
+              <span
+                {...stylex.props(visuallyHidden)}
+              >{t`Describe it and Grasp builds it.`}</span>
+            </Link>
+          </Button>
+        }
+      >
+        {examples.map(({ mark, label, detail }) => (
+          <li key={mark}>
+            <FirstRunTask
+              to="/apps/new"
+              mark={<WorkMark kind={mark} />}
+              label={label}
+              detail={detail}
+            />
+          </li>
+        ))}
+      </FirstRun>
+    </CalmPage>
   );
 };
 
@@ -269,6 +324,9 @@ export const AppsOverview = ({
   const [tab, setTab] = useState<AppReach>(
     () => REACHES.find((reach) => reached(reach).length > 0) ?? "mine"
   );
+  if (apps.length === 0 && builds) {
+    return <FirstApp />;
+  }
   const asked = query.trim();
   const needle = asked.toLocaleLowerCase();
   const found = (reach: AppReach) =>
@@ -292,7 +350,7 @@ export const AppsOverview = ({
         }
         title={<Trans>Apps</Trans>}
       />
-      {apps.length === 0 && !builds ? (
+      {apps.length === 0 ? (
         <Empty size="lg">
           <EmptyHeader>
             <EmptyMedia illustration="nothing" />
@@ -324,14 +382,41 @@ export const AppsOverview = ({
           }
           value={tab}
         >
-          <AppsTab
-            apps={found(tab)}
-            asked={asked}
-            builds={builds}
-            hasApps={apps.length > 0}
-            reach={tab}
-          />
-        </PillTabs>
+          <div {...stylex.props(styles.barRoom)}>
+            <div {...stylex.props(styles.bar)}>
+              <TabsList aria-label={t`Apps`} variant="line">
+                {REACHES.map((reach) => (
+                  <TabsTrigger key={reach} value={reach}>
+                    {tabName[reach]}
+                  </TabsTrigger>
+                ))}
+              </TabsList>
+              <InputGroup size="sm" style={styles.search}>
+                <InputGroupAddon>
+                  <Icon icon={SearchIcon} />
+                </InputGroupAddon>
+                <InputGroupInput
+                  aria-label={t`Search the Apps`}
+                  onValueChange={(value: string) => {
+                    setQuery(value);
+                  }}
+                  placeholder={t`Search`}
+                  value={query}
+                />
+              </InputGroup>
+            </div>
+          </div>
+          {REACHES.map((reach) => (
+            <TabsContent key={reach} value={reach}>
+              <AppsTab
+                apps={found(reach)}
+                asked={asked}
+                builds={builds}
+                reach={reach}
+              />
+            </TabsContent>
+          ))}
+        </Tabs>
       )}
     </CalmPage>
   );
