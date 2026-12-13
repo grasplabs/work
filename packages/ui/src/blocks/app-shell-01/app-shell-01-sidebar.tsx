@@ -147,6 +147,11 @@ const VEIL = `linear-gradient(light-dark(transparent, ${colors.accentActive}), l
 /** How far the person's menu stands off their row. */
 const MENU_GAP = 6;
 
+/** How far a group's action reaches back over its label's hairline, and a space-1 clear of it. */
+const ACTION_CLEAR = `calc((${size.sidebarMenuButtonHeight} - ${size.sidebarIconButton}) / 2 + ${size.sidebarIconButton} - ${size.sidebarRowInline} + ${space["1"]})`;
+/** The soft end the hairline fades over, before the room its action stands in. */
+const ACTION_FADE = space["5"];
+
 const styles = stylex.create({
   // ---- The rows ----
   labelWords: {
@@ -158,14 +163,44 @@ const styles = stylex.create({
   },
   // A hairline from a label's words to its end, the group's own rule.
   labelLine: {
+    position: "relative",
     flexGrow: 1,
     minWidth: space["3"],
     height: size.hairline,
     backgroundColor: { default: colors.sidebarBorder, [FORCED]: "CanvasText" },
   },
+  // Where the line runs to the label's end under its group's action, the line keeps its full
+  // length at rest; while the action shows (the label or the action pointed at or focused, or on
+  // a touch screen) its end fades into the sidebar's ground, clearing the action's room, in step
+  // with the action coming in.
+  labelLineFade: {
+    position: "absolute",
+    insetBlock: 0,
+    insetInlineEnd: 0,
+    width: `calc(${ACTION_CLEAR} + ${ACTION_FADE})`,
+    backgroundImage: {
+      default: `linear-gradient(to right, transparent, ${colors.sidebar} ${ACTION_FADE})`,
+      ":dir(rtl)": `linear-gradient(to left, transparent, ${colors.sidebar} ${ACTION_FADE})`,
+      [FORCED]: {
+        default: `linear-gradient(to right, transparent, Canvas ${ACTION_FADE})`,
+        ":dir(rtl)": `linear-gradient(to left, transparent, Canvas ${ACTION_FADE})`,
+      },
+    },
+    opacity: {
+      default: 0,
+      [stylex.when.ancestor(":hover")]: 1,
+      [stylex.when.ancestor(":focus-visible")]: 1,
+      [stylex.when.ancestor(
+        ':has(+ [data-slot="sidebar-group-action"]:is(:hover, :focus-visible))'
+      )]: 1,
+      [COARSE]: 1,
+    },
+    transitionProperty: "opacity",
+    transitionDuration: motionVars.hover,
+  },
   labelCount: { flexShrink: 0, fontVariantNumeric: "tabular-nums" },
-  // At the label's end, the room its group's action stands in, so its count and chevron stand
-  // before the action, never under it.
+  // At the end of a label with a count or a chevron after its line, the room its group's action
+  // stands in, so they stand before the action, never under it.
   labelActionRoom: { flexShrink: 0, width: size.sidebarIconButton },
   // Open, it points down; folded, the way of reading.
   chevron: {
@@ -1898,17 +1933,24 @@ const GroupBody = ({ group }: { group: AppShellNavGroup }) => {
       </SidebarGroup>
     );
   }
+  // The line runs to the label's end when nothing stands after it: there it fades under the
+  // action rather than giving it room.
+  const lineToEnd = group.count === undefined && group.collapsible !== true;
   const words = (
     <>
       <span {...stylex.props(styles.labelWords)}>{label}</span>
-      <span aria-hidden="true" {...stylex.props(styles.labelLine)} />
+      <span aria-hidden="true" {...stylex.props(styles.labelLine)}>
+        {action === undefined || !lineToEnd ? null : (
+          <span {...stylex.props(styles.labelLineFade)} />
+        )}
+      </span>
       {group.count === undefined ? null : (
         <span {...stylex.props(styles.labelCount)}>{group.count}</span>
       )}
     </>
   );
   const actionRoom =
-    action === undefined ? null : (
+    action === undefined || lineToEnd ? null : (
       <span aria-hidden="true" {...stylex.props(styles.labelActionRoom)} />
     );
   const way = action === undefined ? null : <GroupAction action={action} />;

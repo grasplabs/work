@@ -139,6 +139,8 @@ const BELOW = media.maxLg;
 const ROW = size.sidebarMenuButtonHeight;
 const ICON = size.sidebarIcon;
 const ACTION = size.sidebarIconButton;
+// The room above a group label's words, so its action can stand on the middle of their line.
+const GROUP_LABEL_TOP = "0px";
 // A count's box: a line of the small words, and its edge above and below.
 const BADGE = `calc(${font.textXsLine} + 2 * ${size.hairline})`;
 // Folded to its icons, a row is a square the row's height, in the middle of the rail.
@@ -506,7 +508,7 @@ const styles = stylex.create({
     boxSizing: "border-box",
     width: "100%",
     margin: 0,
-    paddingBlockStart: 0,
+    paddingBlockStart: GROUP_LABEL_TOP,
     paddingBlockEnd: space["1"],
     paddingInline: size.sidebarRowInline,
     borderWidth: 0,
@@ -581,8 +583,9 @@ const styles = stylex.create({
     transitionDuration: FADE,
     transitionTimingFunction: duration.ease,
   },
+  // Centre the action on the label's words and hairline.
   groupAction: {
-    insetBlockStart: `calc((${ROW} - ${ACTION}) / 2)`,
+    insetBlockStart: `calc(${GROUP_LABEL_TOP} + (${font.textSmLine} - ${ACTION}) / 2)`,
     insetInlineEnd: `calc(${space["2"]} + (${ROW} - ${ACTION}) / 2)`,
   },
   // Shown while the pointer is on its group's label (the sibling before it) or on it, or focus is
