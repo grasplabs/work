@@ -5943,7 +5943,7 @@ msgstr "Connectez un compte pour choisir ce que Grasp peut faire."
 #: src/chat/connect-ai-provider.tsx
 #: src/home/home-brief.tsx
 msgid "Connect an AI provider"
-msgstr "Connectez un fournisseur d'IA"
+msgstr "Connectez un fournisseur d’IA"
 
 #: src/apps/test-data.tsx
 msgid "Connect an AI provider to start asking"
@@ -26730,6 +26730,7 @@ msgid "Your brief couldn't be made. Try again soon."
 msgstr "Impossible de faire le résumé. Réessayez bientôt."
 
 #: src/error-words.ts
+#: src/home/home-brief.tsx
 msgid "Your brief is being made. Wait a moment."
 msgstr "Votre résumé est en cours. Patientez un instant."
 

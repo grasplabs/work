@@ -32,15 +32,18 @@ import { SetUpHome } from "./first-account.tsx";
 // Under it, one line says where the brief stands, never cut: it didn't
 // load (with Try again); making it failed; no app is chosen (Make says why
 // it can't be pressed, Preferences beside it is the fix); there's no AI
-// provider (an admin gets the way to connect one); none was made yet; some
-// chosen apps couldn't be read; an app isn't synced yet; or when it was
-// made, and that it had nothing new to show. Where a name makes it long,
-// it wraps to a second line rather than be cut. Once a brief the person
-// asked for is made, that line is said to a screen reader too. Then the
-// brief itself, the model's words shown as text only: never Markdown,
-// never a link. What was chosen is read again each time the setup closes;
-// only the newest read may change it, and one that fails keeps what was
-// known.
+// provider (an admin gets the way to connect one); it is being made since
+// before this visit (with Try again, as nothing reads it again on its
+// own); none was made yet; some chosen apps couldn't be read; an app isn't
+// synced yet; or when it was made, and that it had nothing new to show.
+// Where a name makes it long, it wraps to a second line rather than be
+// cut. Once a Make the person started settles, its line is said once to a
+// screen reader, unless Preferences closed meanwhile. Then the brief
+// itself, the model's words shown as text only: never Markdown, never a
+// link. The brief and what was chosen are read together, on load and on
+// Try again, either failing being the line that didn't load. Each time the
+// setup closes both are read again: only the newest read may change what
+// is shown, and one that fails keeps it.
 
 const styles = stylex.create({
   brief: { display: "grid", rowGap: space["2"] },
@@ -91,26 +94,23 @@ const readChosen = async (
     : undefined;
 };
 
-/**
- * Reads whether an app is chosen and keeps the answer, unless a newer read
- * was asked for meanwhile or this one failed: what was known stays.
- */
-const readChosenInOrder = async (
-  core: ReturnType<typeof useCore>,
-  asked: { current: number },
-  keep: (chosen: boolean) => void
-): Promise<void> => {
-  asked.current += 1;
-  const mine = asked.current;
-  const chosen = await readChosen(core);
-  if (mine === asked.current && chosen !== undefined) {
-    keep(chosen);
-  }
+/** The brief and whether an app is chosen, read together: undefined if either failed. */
+const readBoth = async (
+  core: ReturnType<typeof useCore>
+): Promise<{ view: HomeBriefView; chosen: boolean } | undefined> => {
+  const [read, chosen] = await Promise.all([
+    loadFromCore(core, async (session) => await session.home.brief()),
+    readChosen(core),
+  ]);
+  return read.state === "ready" && chosen !== undefined
+    ? { view: read.data, chosen }
+    : undefined;
 };
 
 /** Where the brief stands, as its one line says it. */
 interface Standing {
-  kind: "unloaded" | "failed" | "provider" | "quiet";
+  /** `retry` comes with Try again in its line, which reads the brief again. */
+  kind: "retry" | "failed" | "provider" | "quiet";
   words: string;
 }
 
@@ -125,15 +125,18 @@ const useStanding = () => {
     none,
     admin,
     failure,
+    busy,
   }: {
     view: HomeBriefView | "failed";
     /** No app is chosen for it to read. */
     none: boolean;
     admin: boolean;
     failure: string | undefined;
+    /** The person's own Make is under way. */
+    busy: boolean;
   }): Standing => {
     if (view === "failed") {
-      return { kind: "unloaded", words: t`This didn't load` };
+      return { kind: "retry", words: t`This didn't load` };
     }
     if (failure !== undefined) {
       return { kind: "failed", words: failure };
@@ -145,6 +148,14 @@ const useStanding = () => {
       return admin
         ? { kind: "provider", words: t`Connect an AI provider` }
         : quiet(t`Your company has no AI provider yet.`);
+    }
+    // Being made since before this visit: nothing reads it again on its
+    // own, so the line offers to.
+    if (view.making && !busy) {
+      return {
+        kind: "retry",
+        words: t`Your brief is being made. Wait a moment.`,
+      };
     }
     const { brief } = view;
     if (brief === null) {
@@ -200,7 +211,7 @@ const StandingLine = ({
       </TextLink>
     );
   }
-  if (standing.kind === "unloaded") {
+  if (standing.kind === "retry") {
     return (
       <div {...stylex.props(styles.line)}>
         <Text color="muted" size="sm">
@@ -319,48 +330,86 @@ export const HomeBriefSection = ({
   const standingOf = useStanding();
   const [view, setView] = useState<HomeBriefView | "failed">();
   const [chosen, setChosen] = useState<boolean>();
-  // A brief the person asked for is made: its line is said once.
-  const [announcing, setAnnouncing] = useState(false);
+  // The line said once a Make the person started settles, kept as it was
+  // then: a later render never says it again.
+  const [said, setSaid] = useState("");
+  // Whether that Make's line is still to be said. Closing Preferences
+  // meanwhile stops it: what is chosen may have changed under it.
+  const saying = useRef(false);
+  // Reads since load: only the newest may change what is shown.
   const asked = useRef(0);
   const { busy, failure, run, clear } = useCoreAction();
   useEffect(() => {
     let left = false;
     const load = async () => {
-      const read = await loadFromCore(
-        core,
-        async (session) => await session.home.brief()
-      );
+      const both = await readBoth(core);
       if (!left) {
-        setView(read.state === "ready" ? read.data : "failed");
+        setView(both?.view ?? "failed");
+        setChosen(both?.chosen);
       }
     };
     void load();
-    void readChosenInOrder(core, asked, setChosen);
     return () => {
       left = true;
     };
   }, [core]);
+  // Try again: both read again, together; either failing is the failed line.
   const retry = async () => {
+    asked.current += 1;
+    const mine = asked.current;
     setView(undefined);
-    void readChosenInOrder(core, asked, setChosen);
-    const read = await loadFromCore(
-      core,
-      async (session) => await session.home.brief()
-    );
-    setView(read.state === "ready" ? read.data : "failed");
+    const both = await readBoth(core);
+    if (mine === asked.current) {
+      setView(both?.view ?? "failed");
+      setChosen(both?.chosen);
+    }
+  };
+  // Preferences closed: both read again, the newest read only kept, and a
+  // read that fails keeps what was shown.
+  const refresh = async () => {
+    asked.current += 1;
+    const mine = asked.current;
+    const [read, chosenNow] = await Promise.all([
+      loadFromCore(core, async (session) => await session.home.brief()),
+      readChosen(core),
+    ]);
+    if (mine !== asked.current) {
+      return;
+    }
+    if (read.state === "ready") {
+      setView(read.data);
+    }
+    if (chosenNow !== undefined) {
+      setChosen(chosenNow);
+    }
   };
   const make = async () => {
-    setAnnouncing(true);
+    saying.current = true;
+    setSaid("");
     const made = await run(async (session) => await session.home.makeBrief());
-    if (made !== undefined) {
-      setView(made);
+    if (made === undefined) {
+      return;
     }
+    setView(made);
+    const line = standingOf({
+      view: made,
+      none: false,
+      admin,
+      failure: undefined,
+      busy: false,
+    });
+    if (saying.current && line.kind === "quiet") {
+      setSaid(line.words);
+    }
+    saying.current = false;
   };
   const shown = view === undefined || view === "failed" ? undefined : view;
   const none = chosen === false;
   const brief = none || shown === undefined ? null : shown.brief;
   const standing =
-    view === undefined ? undefined : standingOf({ view, none, admin, failure });
+    view === undefined
+      ? undefined
+      : standingOf({ view, none, admin, failure, busy });
   return (
     <section
       aria-labelledby={`${titled}-title`}
@@ -392,8 +441,9 @@ export const HomeBriefSection = ({
             label={t`Preferences`}
             onClosed={() => {
               clear();
-              setAnnouncing(false);
-              void readChosenInOrder(core, asked, setChosen);
+              saying.current = false;
+              setSaid("");
+              void refresh();
             }}
             size="sm"
             suites={suites}
@@ -410,11 +460,9 @@ export const HomeBriefSection = ({
         />
       )}
       {brief === null ? null : <BriefText brief={brief} />}
-      {/* The settled line, said once after a brief they asked for: a failure says itself. */}
+      {/* The settled line, said once after a Make they started, unless Preferences closed meanwhile: a failure says itself. */}
       <output aria-live="polite" {...stylex.props(visuallyHidden)}>
-        {announcing && !busy && standing?.kind === "quiet"
-          ? standing.words
-          : ""}
+        {said}
       </output>
     </section>
   );

@@ -132,8 +132,8 @@ export const openHome = async ({
   briefReads?: string[];
   /** What the brief core makes couldn't read: two chosen apps, its apps Grasp hasn't synced yet, or any app at all. */
   briefGap?: "unreachable" | "unsynced" | "sourceless";
-  /** How core answers the first read of the brief: it fails once, or waits for `releaseBrief`. */
-  briefRead?: "failsOnce" | "held";
+  /** How core answers the first read of the brief: it fails once, waits for `releaseBrief`, or says one is being made. */
+  briefRead?: "failsOnce" | "held" | "making";
   /** The facts sources disagree on that core lists, each settled once a side is kept. */
   contested?: BrainContestedFact[];
   /** The models core offers the chat; `[]` while no AI provider is connected. Unread without. */
@@ -349,6 +349,10 @@ export const openHome = async ({
       },
       // Without models given, as if a provider were connected.
       brief: async () => {
+        const beingMade = briefFirst === "making";
+        if (beingMade) {
+          briefFirst = undefined;
+        }
         if (briefFirst === "failsOnce") {
           briefFirst = undefined;
           throw new Error("Core couldn't read the brief.");
@@ -359,7 +363,7 @@ export const openHome = async ({
         }
         return {
           brief,
-          making: false,
+          making: beingMade,
           canMake: models === undefined || offering.length > 0,
         };
       },

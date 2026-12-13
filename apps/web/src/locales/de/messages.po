@@ -26730,6 +26730,7 @@ msgid "Your brief couldn't be made. Try again soon."
 msgstr "Das hat nicht geklappt. Versuchen Sie es bald erneut."
 
 #: src/error-words.ts
+#: src/home/home-brief.tsx
 msgid "Your brief is being made. Wait a moment."
 msgstr "Ihre Zusammenfassung wird erstellt. Bitte warten Sie."
 
