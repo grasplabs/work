@@ -179,7 +179,7 @@ interface ButtonBase extends Omit<
  */
 interface WithWords extends ButtonBase {
   /**
-   * The height: `xs` 28px, `sm` 32px, `default` 36px, `lg` 44px; an icon-only button is a square of
+   * The height: `xs` 28px, `sm` 32px, `default` 36px, `lg` 44px; an icon-only button is a circle of
    * the same heights, `icon-xs`, `icon-sm`, `icon` and `icon-lg`. On a touch screen every size has
    * a 44px target. Named none, it is `sm` as a direct child of a Dialog, AlertDialog, Sheet or
    * Drawer footer, as the footer's Close is.
@@ -194,7 +194,7 @@ interface WithWords extends ButtonBase {
 }
 
 /**
- * A button that is only an icon: square, named by `aria-label`.
+ * A button that is only an icon: round, named by `aria-label`.
  * @when icon only
  */
 interface IconOnly extends ButtonBase {
@@ -299,6 +299,14 @@ const styles = stylex.create({
         default: 0,
         [media.maxSm]: "fit-content",
       },
+    },
+  },
+  iconOnly: {
+    paddingInline: 0,
+    borderRadius: radius.full,
+    cornerShape: {
+      default: "round",
+      ":is([data-slot=button-group] > *)": "inherit",
     },
   },
   // Inside a Button group: square between buttons, and at the group's ends its corner, so a
@@ -430,9 +438,14 @@ const styles = stylex.create({
 });
 
 // Height comes from the line plus padding, so a wrapped label makes the button taller and never
-// spills out. The corner is the one corner, capped at half the height. An icon size is a square.
+// spills out. The corner is the one corner, capped at half the height; icon-only sizes are round
+// circles (matching the sidebar's icon buttons), and follow the group's corners in a ButtonGroup.
 const sizeStyles = stylex.create({
   xs: {
+    "--tap-rest-block": {
+      default: null,
+      ":is([data-slot=app-shell-header] [data-slot=button-group] > *)": `calc(-1 * ${space["1"]})`,
+    },
     minHeight: sizes.controlXs,
     minWidth: sizes.controlXs,
     paddingBlock: `calc((${sizes.controlXs} - ${font.textSmLine}) / 2)`,
@@ -469,44 +482,37 @@ const sizeStyles = stylex.create({
     borderRadius: `min(${radius.xl}, calc(${sizes.controlLg} / 2))`,
     cornerShape: radius.shape,
   },
+  // Let a header action take the gap on either side for its target.
+  // Joined preview controls have no gap, so only extend above and below.
   "icon-xs": {
+    "--tap-rest-inline": {
+      default: null,
+      [BAR_ACTION]: `calc(-1 * ${space["1"]})`,
+    },
+    "--tap-rest-block": {
+      default: null,
+      ":is([data-slot=app-shell-header] *)": `calc(-1 * ${space["1"]})`,
+    },
+    "--tap-room-inline": { default: null, [BAR_ACTION]: space["1"] },
     minHeight: sizes.controlXs,
     width: sizes.controlXs,
     paddingBlock: `calc((${sizes.controlXs} - ${font.textSmLine}) / 2)`,
-    paddingInline: 0,
-    borderRadius: `min(${radius.xl}, calc(${sizes.controlXs} / 2))`,
-    cornerShape: radius.shape,
   },
   "icon-sm": {
     minHeight: sizes.controlSm,
     width: sizes.controlSm,
     paddingBlock: `calc((${sizes.controlSm} - ${font.textSmLine}) / 2)`,
-    paddingInline: 0,
-    borderRadius: {
-      default: `min(${radius.xl}, calc(${sizes.controlSm} / 2))`,
-      [BAR_ACTION]: radius.full,
-    },
-    cornerShape: { default: radius.shape, [BAR_ACTION]: "round" },
   },
   icon: {
     minHeight: sizes.controlDefault,
     width: sizes.controlDefault,
     paddingBlock: `calc((${sizes.controlDefault} - ${font.textSmLine}) / 2)`,
-    paddingInline: 0,
-    borderRadius: {
-      default: `min(${radius.xl}, calc(${sizes.controlDefault} / 2))`,
-      [BAR_ACTION]: radius.full,
-    },
-    cornerShape: { default: radius.shape, [BAR_ACTION]: "round" },
   },
   "icon-lg": {
     [iconVars.size]: sizes.iconDefault,
     minHeight: sizes.controlLg,
     width: sizes.controlLg,
     paddingBlock: `calc((${sizes.controlLg} - ${font.textSmLine}) / 2)`,
-    paddingInline: 0,
-    borderRadius: `min(${radius.xl}, calc(${sizes.controlLg} / 2))`,
-    cornerShape: radius.shape,
   },
 });
 
@@ -725,6 +731,7 @@ const lookOf = (
   styles.base,
   hyphenate,
   size === undefined ? unsizedStyles.look : sizeStyles[size],
+  isIconSize(size) && styles.iconOnly,
   styles.inFooter,
   styles.inGroup,
   variantStyles[variant],

@@ -163,6 +163,8 @@ export interface SidePanelProps {
 const styles = stylex.create({
   // The head's top-end actions, close last: small buttons a gap apart, never a line between.
   actions: {
+    "--tap-rest-inline": `calc((${sizes.controlXs} - ${sizes.controlSm}) / 2)`,
+    "--tap-rest-block": `calc((${sizes.controlXs} - ${sizes.controlSm}) / 2)`,
     display: "flex",
     flexShrink: 0,
     alignItems: "center",
@@ -738,7 +740,7 @@ const Bar = ({
         {onClose !== undefined && (
           <Button
             variant="ghost"
-            size="icon-sm"
+            size="icon-xs"
             aria-label={close}
             onClick={onClose}
           >

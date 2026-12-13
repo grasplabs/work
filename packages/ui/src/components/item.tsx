@@ -23,7 +23,8 @@
 // lines of words are words.
 //
 // In an ItemGroup each Item is a list item; an ItemSeparator between two draws the page's hairline,
-// and `separated` draws it between every two.
+// and `separated` draws it between every two. Each separated row sits 4px in from the list's
+// sides, except in side panel cards where rows stay flush.
 // An ItemGrid lays Items out as tiles, each at least the width its `tileSize` gives. Before its
 // data, `loading` keeps the row's boxes: a part given empty waits as a quiet placeholder of its own
 // size. In a narrow row the actions drop under the words, on the row's end edge, by the row's own
@@ -309,6 +310,11 @@ const styles = stylex.create({
     outlineOffset: `calc(-1 * ${sizes.ringWidth})`,
   },
   item: {
+    // Only the list's own Item inherits its row's inset. Items inside its parts start flush.
+    [itemVars.inset]: {
+      default: "0px",
+      ":is([data-separated] > li > *)": "inherit",
+    },
     [iconVars.size]: sizes.iconSm,
     [iconVars.stroke]: sizes.iconStroke,
     display: "flex",
@@ -317,19 +323,23 @@ const styles = stylex.create({
     width: "100%",
     minWidth: 0,
     margin: 0,
-    // The system's corner, as the original's Item: the card's.
-    borderRadius: radius.xl,
+    // Keep the fill concentric with the card and the words on the same line as a flush row.
+    borderRadius: `calc(${radius.xl} - ${itemVars.inset})`,
     cornerShape: radius.shape,
     color: colors.foreground,
     fontFamily: font.sans,
     textAlign: "start",
     textDecoration: "none",
   },
-  default: { gap: space["4"], padding: space["4"] },
+  default: {
+    gap: space["4"],
+    paddingBlock: space["4"],
+    paddingInline: `calc(${space["4"]} - ${itemVars.inset})`,
+  },
   sm: {
     gap: space["3"],
     paddingBlock: space["3"],
-    paddingInline: space["4"],
+    paddingInline: `calc(${space["4"]} - ${itemVars.inset})`,
   },
   // The setting rows' rhythm: 8px above and below, a table cell's inset, a field row at least.
   // In a side panel's card: a finger's 44px, the panel's inset, and at the row's end, in a list
@@ -346,12 +356,12 @@ const styles = stylex.create({
       [STACK]: space["2"],
     },
     paddingInlineStart: {
-      default: space.tableCellInline,
+      default: `calc(${space.tableCellInline} - ${itemVars.inset})`,
       [stylex.when.ancestor(":is(*)", sidePanelCardMarker)]:
         space.sidePanelPadding,
     },
     paddingInlineEnd: {
-      default: space.tableCellInline,
+      default: `calc(${space.tableCellInline} - ${itemVars.inset})`,
       [stylex.when.ancestor(":is(*)", sidePanelCardMarker)]: {
         default: space.sidePanelPadding,
         ":not(:has([data-slot=item-actions]))": `calc(${space.sidePanelPadding} + ${itemVars.actionRoom})`,
@@ -692,7 +702,9 @@ const styles = stylex.create({
     "::after": {
       content: '""',
       position: "absolute",
-      inset: 0,
+      // The title still takes presses all the way to the list edges.
+      insetBlock: 0,
+      insetInline: `calc(-1 * ${itemVars.inset})`,
       borderRadius: "inherit",
       cornerShape: "inherit",
     },
@@ -768,6 +780,15 @@ const styles = stylex.create({
   },
   // A list's row: after a hairline, it tells its Item so (itemVars.lineAbove).
   row: {
+    // Only the direct rows of a separated group are inset. Separators keep the full width.
+    [itemVars.inset]: {
+      default: "0px",
+      ":is([data-separated] > *)": {
+        default: space["1"],
+        [stylex.when.ancestor(":is(*)", sidePanelCardMarker)]: "0px",
+      },
+    },
+    paddingInline: itemVars.inset,
     [itemVars.lineAbove]: {
       default: "0px",
       ":is([data-slot=item-separator] + *)": sizes.hairline,
@@ -787,6 +808,7 @@ const styles = stylex.create({
     },
   },
   grid: {
+    [itemVars.inset]: "0px",
     [itemVars.tile]: sizes.itemGridTile,
     display: "grid",
     // As many as fit, never under the tile's least width, and one whole column on a narrow page.
@@ -1217,7 +1239,9 @@ const Parts = ({
     <RowSize value={size}>
       <RowLoading value={loading}>
         <RowStatus value={status}>
-          <RowStatusWords value={said}>{parts}</RowStatusWords>
+          <RowStatusWords value={said}>
+            <InList value={false}>{parts}</InList>
+          </RowStatusWords>
         </RowStatus>
       </RowLoading>
     </RowSize>
@@ -1379,6 +1403,7 @@ export const ItemGroup = ({
       aria-label={label}
       aria-labelledby={labelledBy}
       data-slot="item-group"
+      data-separated={separated ? "" : undefined}
       {...stylex.props(
         styles.group,
         separated && styles.separated,

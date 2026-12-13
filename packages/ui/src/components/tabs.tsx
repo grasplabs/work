@@ -441,9 +441,9 @@ const styles = stylex.create({
     margin: 0,
     padding: 0,
     borderWidth: 0,
-    // Button's own shape at this size: the one corner capped at half, as a ghost icon Button hovers.
-    borderRadius: `min(${radius.xl}, calc((${size.iconSm} + ${space["1"]}) / 2))`,
-    cornerShape: radius.shape,
+    // Button's own shape for an icon: a round circle, as a ghost icon Button hovers.
+    borderRadius: radius.full,
+    cornerShape: "round",
     backgroundColor: {
       default: "transparent",
       ":hover": { default: null, [HOVER]: colors.accent },

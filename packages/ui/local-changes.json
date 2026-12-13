@@ -6,7 +6,7 @@
   },
   {
     "path": "src/blocks/app-shell-01/app-shell-01.tsx",
-    "reason": "The bar's sidebar toggle, shown while the sidebar is folded, comes and goes on the fold's own time (width, opacity and visibility on sidebar-fold), crossfading with the sidebar's toggle as its ground fades, so neither pops; it stays where it was, and is inert while the sidebar is open so focus returns to the toggle that is shown.",
+    "reason": "The bar's sidebar toggle, shown while the sidebar is folded, comes and goes on the fold's own time (width, opacity and visibility on sidebar-fold), crossfading with the sidebar's toggle as its ground fades, so neither pops; it stays where it was, and is inert while the sidebar is open so focus returns to the toggle that is shown. The panel toggle uses the same 28px face as the sidebar trigger.",
     "since": "2026-12-12"
   },
   {
@@ -26,7 +26,7 @@
   },
   {
     "path": "src/components/button.tsx",
-    "reason": "A ghost Button keeps its pressed fill while the menu or popover it opens is open (data-open), as it does held on (aria-pressed): a bar's menu button (an App preview's width) shows which one is open. Standalone small actions and icons in AppShellHeader use fully round corners, leaving button groups and larger primary actions alone.",
+    "reason": "A ghost Button keeps its pressed fill while the menu or popover it opens is open (data-open), as it does held on (aria-pressed): a bar's menu button (an App preview's width) shows which one is open. Standalone icon buttons are circles at every size. Groups keep their joins. Small text actions in AppShellHeader retain round ends and smaller header icons still reach into the gap for presses.",
     "since": "2026-12-01"
   },
   {
@@ -45,8 +45,18 @@
     "since": "2026-12-11"
   },
   {
+    "path": "src/components/input-group.tsx",
+    "reason": "The clear control is round like an icon Button.",
+    "since": "2026-12-13"
+  },
+  {
+    "path": "src/components/item.stylex.ts",
+    "reason": "A row shares its inset with the fill, padding and stretched press target so only the fill moves inward.",
+    "since": "2026-12-13"
+  },
+  {
     "path": "src/components/item.tsx",
-    "reason": "A pressable outline or muted row keeps its solid fill under the hover and press tints, laid over it, so a canvas behind the page never shows through.",
+    "reason": "A pressable outline or muted row keeps its solid fill under the hover and press tints, laid over it, so a canvas behind the page never shows through. Since 2026-12-13, a separated list’s own rows sit 4px inside the card without moving content, shortening dividers or shrinking press targets. Side panel cards stay flush.",
     "since": "2026-11-28"
   },
   {
@@ -75,6 +85,16 @@
     "since": "2026-12-10"
   },
   {
+    "path": "src/components/sheet.tsx",
+    "reason": "The sheet’s close button matches the 28px panel controls, centered in its original target.",
+    "since": "2026-12-13"
+  },
+  {
+    "path": "src/components/side-panel.tsx",
+    "reason": "The side panel’s close button matches the 28px chat panel controls and keeps its original target.",
+    "since": "2026-12-13"
+  },
+  {
     "path": "src/components/sidebar.stylex.ts",
     "reason": "sidebarRowVars.fade: the time a row's colours and its action take to change, which its menu item sets (0s while the pointer or focus comes onto it, sidebar-row-leave as they go), so the row and its action change in the same frame.",
     "since": "2026-12-12"
@@ -83,6 +103,16 @@
     "path": "src/components/sidebar.tsx",
     "reason": "A sidebar level starts with Back and its name as one regular row. Give the first row below it the menu’s row gap, keeping group spacing for labels. Level headers change at once with reduced motion. A calmer sidebar: rows in the regular weight and the sidebar's full neutral ink, the page you are on alone in the medium weight, on a borderless raised card with a soft shadow (sidebar-accent, which stays above a row under the pointer in both schemes), while icon-only header controls stay quiet until hovered; a count its figures alone, no pill; more room between groups with a label's top padding given to that gap; a row's hover fill comes in the frame the pointer arrives and fades in sidebar-row-leave (70ms, 0s with reduced motion) as it leaves, its action (⋯) with it, on one time its menu item sets; a row with an action beside it (also one in a wrapper with it, as a context menu's area) keeps one hover fill while the pointer is anywhere on its item; a row's end keeps room only for what shows there at rest (a badge, an action always shown, a mark, a pinned row's pin, a mark and that pin side by side) and eases to the room its hover-only actions take while they show, so a row's words keep their start and only their end gives way; a hover-only action comes in on that time (motion-hover) and draws its three dots without a background box; and a row action can stand beside the last one (`beside`) and be shown at rest at the row's end, moving to its place as the last comes in (`heldAtEnd`), its glyph a step smaller than the ⋯'s and in the same quiet ink; a row's actions show for the pointer, keyboard focus or an open menu, not for the focus a click leaves on them; and a borderless sub-level header at standard row weight whose Back is its chevron alone at a fixed size, with no divider rule underneath; and a group's label in the rows' own quiet words (text-sm, the regular weight, the sidebar's tracking, its secondary ink), as a group's last row (\"Show all\") has them, so the sidebar has one secondary text style, its hairline kept so it still reads as a label. SidebarGroupAction takes showOnHover, as SidebarMenuAction does: shown only while the pointer is on its group's label or on it, or focus is on either, and always on a touch screen. SidebarGroupLabel carries StyleX's default marker for it.",
     "since": "2026-12-12"
+  },
+  {
+    "path": "src/components/tabs.tsx",
+    "reason": "A tab’s close button has the same circular hover fill as other icon buttons.",
+    "since": "2026-12-13"
+  },
+  {
+    "path": "src/components/toggle.tsx",
+    "reason": "Icon-only toggles use the same circular shape as icon Buttons.",
+    "since": "2026-12-13"
   },
   {
     "path": "src/components/trace.tsx",

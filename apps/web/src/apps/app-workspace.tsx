@@ -268,7 +268,7 @@ const MoreMenu = ({
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
-        <Button aria-label={t`More`} variant="ghost" size="icon">
+        <Button aria-label={t`More`} variant="ghost" size="icon-xs">
           <Icon icon={EllipsisIcon} />
         </Button>
       </DropdownMenuTrigger>

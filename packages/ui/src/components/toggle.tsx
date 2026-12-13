@@ -1,7 +1,7 @@
 // Toggle: a button that stays pressed,
 // in StyleX, built on UI SDK's Toggle. 28px tall at its default
 // `xs` size, its words muted until pressed; pressed lays a veil of ink deeper than hover's. Its
-// icon is a child, as on Button; an icon alone makes it square and needs an `aria-label`, which it
+// icon is a child, as on Button; an icon alone makes it round and needs an `aria-label`, which it
 // shows in a Tooltip of its own under a resting pointer and on keyboard focus.
 //
 //   <Toggle aria-label="Bold"><Icon icon={TextBoldIcon} /></Toggle>
@@ -143,8 +143,12 @@ const styles = stylex.create({
     borderColor: "currentColor",
     boxShadow: `inset 0 0 0 1px ${colors.input}, ${shadow.inputShadow}`,
   },
-  // An icon alone: square.
-  square: { paddingInline: 0 },
+  // An icon alone: round circle, matching icon Buttons.
+  iconOnly: {
+    paddingInline: 0,
+    borderRadius: radius.full,
+    cornerShape: "round",
+  },
   // Can be pressed: the words turn ink and a faint fill shows under a pointer.
   live: {
     color: {
@@ -203,7 +207,7 @@ export const toggleVariants = ({
   variant === "outline" && styles.outline,
 ];
 
-/** Whether a toggle is square: an Icon alone as its child, or no child. */
+/** Whether a toggle is icon-only: an Icon alone as its child, or no child. */
 export const iconOnly = (children: ReactNode) =>
   children === undefined ||
   children === null ||
@@ -223,7 +227,7 @@ const Pressable = ({
     className={(state: ToggleState) =>
       className(
         toggleVariants({ variant, size }),
-        iconOnly(children) && styles.square,
+        iconOnly(children) && styles.iconOnly,
         !state.disabled && !state.pressed && styles.live,
         state.pressed && styles.pressed,
         state.disabled && styles.disabled,

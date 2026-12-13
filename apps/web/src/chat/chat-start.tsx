@@ -11,6 +11,7 @@ import {
   font,
   duration,
   media,
+  size,
   space,
 } from "@grasp-os/ui/lib/tokens.stylex";
 import { motionVars } from "@grasp-os/ui/lib/vars.stylex";
@@ -192,8 +193,8 @@ const styles = stylex.create({
   // the hand-over has no pop (at once with reduced motion).
   trigger: {
     position: "absolute",
-    insetBlockStart: space["2"],
-    insetInlineStart: space["2"],
+    insetBlockStart: `calc((${size.appShellBar} - ${size.sidebarIconButton}) / 2)`,
+    insetInlineStart: `calc(${size.appShellPageInline} + (${size.sidebarIcon} - ${size.sidebarIconButton}) / 2)`,
     zIndex: 1,
     display: "flex",
     transitionProperty: "opacity, visibility",

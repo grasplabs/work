@@ -626,7 +626,7 @@ export const InputGroupButton = ({
 // ---- InputGroupClear ------------------------------------------------------------------------------
 
 const clearStyles = stylex.create({
-  // A square in the group's end square, set in from its edge by space-1 on every side, so its focus
+  // A circle in the group's end square, set in from its edge by space-1 on every side, so its focus
   // ring stands inside the group and never steps over its edge. Muted, ink under a pointer.
   clear: {
     [iconVars.size]: sizes.iconSm,
@@ -642,9 +642,9 @@ const clearStyles = stylex.create({
     marginInline: space[1],
     padding: 0,
     borderWidth: 0,
-    // Its corner nests inside the group's, space-1 in.
-    borderRadius: `max(0px, calc(${radius.xl} - ${space[1]}))`,
-    cornerShape: radius.shape,
+    // Round circle, matching icon Buttons.
+    borderRadius: radius.full,
+    cornerShape: "round",
     backgroundColor: "transparent",
     color: {
       default: colors.mutedForeground,
