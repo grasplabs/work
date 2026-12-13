@@ -3,6 +3,7 @@ import {
   TooltipContent,
   TooltipTrigger,
 } from "@grasp-os/ui/components/tooltip";
+import type { TooltipContentProps } from "@grasp-os/ui/components/tooltip";
 import { useLingui } from "@lingui/react/macro";
 import type { ReactElement } from "react";
 
@@ -32,9 +33,11 @@ export const useStarterReason = (
 // press only explains why, including on screens without hover.
 export const StarterTip = ({
   reason,
+  side,
   children,
 }: {
   reason: string | undefined;
+  side?: TooltipContentProps["side"];
   children: ReactElement;
 }) => (
   <Tooltip disabled={reason === undefined} toggleable={reason !== undefined}>
@@ -44,6 +47,6 @@ export const StarterTip = ({
     >
       {children}
     </TooltipTrigger>
-    <TooltipContent>{reason}</TooltipContent>
+    <TooltipContent side={side}>{reason}</TooltipContent>
   </Tooltip>
 );
