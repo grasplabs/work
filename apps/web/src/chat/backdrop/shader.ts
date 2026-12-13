@@ -3,17 +3,21 @@
 // a dither a field of silk set as ink by Bayer's threshold, in a pattern and
 // a colour. Its stops are Damsko's brand colours. Loaded only when a
 // backdrop first comes into view (field.tsx).
-import { durations } from "@grasp-os/ui/lib/tokens.values";
-
-import { nothingDrawn } from "./drawing.ts";
-import type { DrawOptions, Drawing } from "./drawing.ts";
+import {
+  ditherPatterns,
+  ditherTones,
+  isScene,
+} from "@grasp-os/shared/backdrop";
 import type {
   BackdropDither,
   BackdropPattern,
   BackdropScene,
   BackdropTone,
-} from "./look.ts";
-import { ditherPatterns, ditherTones, isScene } from "./look.ts";
+} from "@grasp-os/shared/backdrop";
+import { durations } from "@grasp-os/ui/lib/tokens.values";
+
+import { nothingDrawn } from "./drawing.ts";
+import type { DrawOptions, Drawing } from "./drawing.ts";
 
 const VERTEX = `
 attribute vec2 a_pos;

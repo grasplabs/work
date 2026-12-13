@@ -1,6 +1,7 @@
 import { isAdmin } from "@grasp-os/shared/roles";
 import type { Identity } from "@grasp-os/shared/rpc";
 
+import { backdropRead } from "../chat/backdrop-look.ts";
 import { chatListFollowed } from "../chat/chat-list.ts";
 import type { CoreConnection } from "../core-connection.ts";
 import { providersRead } from "./ai-key-banner.tsx";
@@ -9,8 +10,9 @@ import { organizationRead } from "./organization-name.tsx";
 // What the app's frame shows of core's from its first paint, awaited by
 // the loader of each route that draws the frame (routes/_shell.tsx,
 // routes/decisions.$decision.tsx) beside the page's own reads, so the
-// sidebar's chats, the organization's name and the AI providers' banner
-// come in the one fade from the empty frame (styles.css), and none pops
+// sidebar's chats, the organization's name, the AI providers' banner and
+// the person's chat background (chat/backdrop-look.ts) come in the one
+// fade from the empty frame (styles.css), and none pops
 // in after it. Each is kept where every part that shows it reads it
 // (frame/frame-read.ts, chat/chat-list.ts): a loader reads only what isn't
 // kept, or is old or didn't load, so a later load waits for nothing. Not
@@ -27,5 +29,6 @@ export const frameReadsIn = async (
     organizationRead(core),
     isAdmin(identity.role) ? providersRead(core) : undefined,
     chatListFollowed(core),
+    backdropRead(core),
   ]);
 };

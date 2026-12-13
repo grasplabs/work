@@ -1,10 +1,10 @@
+import { isScene, schemeOf } from "@grasp-os/shared/backdrop";
+import type { BackdropLook } from "@grasp-os/shared/backdrop";
 import { colors, space } from "@grasp-os/ui/lib/tokens.stylex";
 import * as stylex from "@stylexjs/stylex";
 import type { ReactNode, RefObject } from "react";
 
 import { BackdropField } from "./field.tsx";
-import { isScene, schemeOf } from "./look.ts";
-import type { BackdropLook } from "./look.ts";
 
 // What stands behind Chat's start (chat-start.tsx: the person's look,
 // chat/backdrop-look.ts), behind a page that failed

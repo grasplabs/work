@@ -1,3 +1,5 @@
+import { isDither, isSand, isScene } from "@grasp-os/shared/backdrop";
+import type { BackdropLook, BackdropTone } from "@grasp-os/shared/backdrop";
 // One look as a picker's tile shows it: a still drawn once, by Backdrop's own drawers, into a
 // picture (tiles.ts, drawn by #2503's library), so no tile draws. The pictures are
 // loaded with import() the first time a tile is shown, so a page that only draws a Backdrop never
@@ -14,8 +16,6 @@ import { useEffect, useId, useState } from "react";
 
 import { backdrop as tokens } from "./backdrop.stylex.ts";
 import { Still, toneColours } from "./field.tsx";
-import { isDither, isSand, isScene } from "./look.ts";
-import type { BackdropLook, BackdropTone } from "./look.ts";
 
 const styles = stylex.create({
   fill: {
