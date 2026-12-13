@@ -1797,6 +1797,10 @@ msgstr "{trigger}: {model}"
 msgid "{unknown, plural, one {a connection} other {# connections}}"
 msgstr "{unknown, plural, one {einer Verbindung} other {# Verbindungen}}"
 
+#: src/home/home-brief.tsx
+msgid "{unreachable, plural, one {One of your apps couldn't be read.} other {# of your apps couldn't be read.}}"
+msgstr "{unreachable, plural, one {Eine Ihrer Apps konnte nicht gelesen werden.} other {# Ihrer Apps konnten nicht gelesen werden.}}"
+
 #: src/workflows/today-lanes.tsx
 msgid "{unseen, plural, one {# more run today, of a workflow you can't see} other {# more runs today, of workflows you can't see}}"
 msgstr "{unseen, plural, one {# weitere Ausführung heute von einem Workflow, den Sie nicht sehen können} other {# weitere Ausführungen heute, von Workflows, die Sie nicht sehen können}}"
@@ -10061,6 +10065,10 @@ msgstr "Grasp mailt allen den eigenen Link. Hier steht, was noch bei Ihnen liegt
 #: src/brain/interview-links.tsx
 msgid "Grasp emails their link to this address. Already sent it yourself? Mark it as sent instead."
 msgstr "Grasp schickt den Link per E-Mail an diese Adresse. Schon selbst verschickt? Dann markieren Sie ihn stattdessen als gesendet."
+
+#: src/home/home-brief.tsx
+msgid "Grasp hasn't synced {names} yet."
+msgstr "Grasp hat {names} noch nicht synchronisiert."
 
 #: src/apps/app-workspace.tsx
 msgid "Grasp is building"

@@ -122,12 +122,15 @@ export const openHome = async ({
   contested = [],
   emptyBrief = false,
   briefReads = [],
+  briefGap,
 }: {
   items: WaitingItem[];
   /** Whether the brief core makes has nothing left to show, each of its sentences having named an address. */
   emptyBrief?: boolean;
   /** The connections the person's brief reads, as chosen in Home's setup before Home opens. */
   briefReads?: string[];
+  /** What the brief core makes couldn't read: two chosen apps, or its apps Grasp hasn't synced yet. */
+  briefGap?: "unreachable" | "unsynced";
   /** The facts sources disagree on that core lists, each settled once a side is kept. */
   contested?: BrainContestedFact[];
   /** The models core offers the chat; `[]` while no AI provider is connected. Unread without. */
@@ -365,13 +368,16 @@ export const openHome = async ({
           sources: chosen.preferences.enabledConnectionIds.map(
             (connectionId) => ({
               connectionId,
-              name: "google",
-              items: 1,
-              synced: true,
+              // As connect names the person's own work accounts.
+              name: connectionId.endsWith("-1")
+                ? "Microsoft 365"
+                : "Google Workspace",
+              items: briefGap === "unsynced" ? 0 : 1,
+              synced: briefGap !== "unsynced",
               more: false,
             })
           ),
-          unreachable: 0,
+          unreachable: briefGap === "unreachable" ? 2 : 0,
         };
         return await Promise.resolve({ brief, making: false, canMake: true });
       },

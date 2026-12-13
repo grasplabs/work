@@ -142,6 +142,28 @@ const card = (id: string): HTMLElement => {
   return found;
 };
 
+/**
+ * What a control that can't be pressed says when focus comes to it by the
+ * keyboard: the tooltip it is described by, as a screen reader hears it.
+ */
+const reasonOnFocus = async (control: HTMLElement | undefined) => {
+  await act(async () => {
+    document.dispatchEvent(
+      new KeyboardEvent("keydown", { key: "Tab", bubbles: true })
+    );
+    control?.focus();
+    await Promise.resolve();
+  });
+  return await vi.waitFor(() => {
+    const id = control?.getAttribute("aria-describedby") ?? "";
+    const tip = document.querySelector(`[role="tooltip"][id="${id}"]`);
+    if (tip === null) {
+      throw new Error("No tooltip describes it yet");
+    }
+    return tip.textContent;
+  });
+};
+
 /** The one line under the brief's heading, where it says where the brief stands. */
 const briefLine = (): string | undefined =>
   document.querySelector("[aria-labelledby$='-title'] > p")?.textContent.trim();
@@ -1039,6 +1061,37 @@ describe("Home", () => {
     expect(briefLine()).toMatch(/^Made .+, with nothing new to show\.$/u);
   });
 
+  it("says in its one line that apps it chose couldn't be read, before saying it had nothing new", async () => {
+    await openHome({
+      items: [],
+      accounts: [{ scope: "personal", status: "active" }],
+      briefReads: ["connection-0"],
+      emptyBrief: true,
+      briefGap: "unreachable",
+    });
+    await untilShown("[aria-labelledby$='-title']");
+    await press(buttonIn(document, "Make a brief"));
+    expect(briefLine()).toBe("2 of your apps couldn't be read.");
+  });
+
+  it("names the apps Grasp hasn't synced yet in its one line, rather than saying there was nothing new", async () => {
+    await openHome({
+      items: [],
+      accounts: [
+        { scope: "personal", status: "active" },
+        { scope: "personal", status: "active", provider: "microsoft" },
+      ],
+      briefReads: ["connection-0", "connection-1"],
+      emptyBrief: true,
+      briefGap: "unsynced",
+    });
+    await untilShown("[aria-labelledby$='-title']");
+    await press(buttonIn(document, "Make a brief"));
+    expect(briefLine()).toBe(
+      "Grasp hasn't synced Google Workspace and Microsoft 365 yet."
+    );
+  });
+
   it("says in its one line that a brief couldn't be made, in place of where it stood", async () => {
     const { fail } = await openHome({
       items: [],
@@ -1062,14 +1115,12 @@ describe("Home", () => {
     });
     await untilShown("[aria-labelledby$='-title']");
     const button = buttonIn(document, "Make a brief");
-    button?.focus();
+    const why = await reasonOnFocus(button);
     const blocked = {
       line: briefLine(),
       disabled: button?.getAttribute("aria-disabled"),
       focused: document.activeElement === button,
-      why: document.querySelector(
-        `[id="${button?.getAttribute("aria-describedby") ?? ""}"]`
-      )?.textContent,
+      why,
     };
     await press(buttonIn(document, "Preferences"));
     await press(
@@ -1112,22 +1163,17 @@ describe("Home", () => {
     });
     await untilShown("[aria-labelledby$='-title']");
     const button = buttonIn(document, "Make a brief");
-    const why = document.querySelector(
-      `[id="${button?.getAttribute("aria-describedby") ?? ""}"]`
-    );
-    button?.focus();
+    const why = await reasonOnFocus(button);
     expect({
       disabled: button?.getAttribute("aria-disabled"),
       focused: document.activeElement === button,
-      described: button?.getAttribute("aria-describedby") !== null,
-      why: why?.textContent ?? null,
+      why,
       fix: [...document.querySelectorAll("a")]
         .find((link) => link.textContent === "Connect an AI provider")
         ?.getAttribute("href"),
     }).toStrictEqual({
       disabled: "true",
       focused: true,
-      described: true,
       why: "Your company has no AI provider yet.",
       fix: "/settings/ai-providers",
     });

@@ -8,6 +8,7 @@ import { Heading } from "@grasp-os/ui/components/heading";
 import { Link as TextLink } from "@grasp-os/ui/components/link";
 import { Text } from "@grasp-os/ui/components/text";
 import { space } from "@grasp-os/ui/lib/tokens.stylex";
+import { plural } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 import { Link } from "@tanstack/react-router";
@@ -29,8 +30,10 @@ import { SetUpHome } from "./first-account.tsx";
 // where they don't fit. Under it, one quiet line says where the brief
 // stands, whole, never cut: it failed; no app is chosen (Make says why
 // it can't be pressed, Preferences beside it is the fix); there's no AI
-// provider (an admin gets the way to connect one); none was made yet; or
-// when it was made, and that it had nothing to show. Then the brief
+// provider (an admin gets the way to connect one); none was made yet; some
+// chosen apps couldn't be read; an app isn't synced yet; or when it was
+// made, and that it had nothing new to show. A name never cuts the line:
+// it wraps to a second rather. Then the brief
 // itself, the model's words shown as text only: never Markdown, never a
 // link. What was chosen is read again each time the setup closes.
 
@@ -60,19 +63,20 @@ interface Read {
   chosen: boolean | undefined;
 }
 
-/** Whether one of the apps the person can choose is chosen. */
+/**
+ * Whether an app is chosen for the brief: core lists only the chosen apps
+ * the person may still read (home-rpc.ts), so one read says it.
+ */
 const readChosen = async (
   core: ReturnType<typeof useCore>
 ): Promise<boolean | undefined> => {
-  const [preferences, choosable] = await Promise.all([
-    loadFromCore(core, async (session) => await session.home.preferences()),
-    loadFromCore(core, async (session) => await session.home.choosable()),
-  ]);
-  if (preferences.state !== "ready" || choosable.state !== "ready") {
-    return undefined;
-  }
-  const on = new Set(preferences.data.preferences.enabledConnectionIds);
-  return choosable.data.some(({ id }) => on.has(id));
+  const read = await loadFromCore(
+    core,
+    async (session) => await session.home.preferences()
+  );
+  return read.state === "ready"
+    ? read.data.preferences.enabledConnectionIds.length > 0
+    : undefined;
 };
 
 /** A quiet line of the brief's. */
@@ -114,6 +118,24 @@ const BriefStanding = ({
   const { brief } = view;
   if (brief === null) {
     return quiet(t`No brief made yet.`);
+  }
+  // What it couldn't read comes first: "nothing new" must never stand for
+  // an app it didn't reach, or one Grasp hasn't synced yet.
+  const { unreachable } = brief;
+  if (unreachable > 0) {
+    return quiet(
+      plural(unreachable, {
+        one: "One of your apps couldn't be read.",
+        other: "# of your apps couldn't be read.",
+      })
+    );
+  }
+  const unsynced = brief.sources.flatMap(({ name, synced }) =>
+    synced ? [] : [name]
+  );
+  if (unsynced.length > 0) {
+    const names = formatList(unsynced);
+    return quiet(t`Grasp hasn't synced ${names} yet.`);
   }
   const when = formatSince(brief.madeAt);
   return quiet(
@@ -174,7 +196,7 @@ export const HomeBriefSection = ({
   const { t } = useLingui();
   const core = useCore();
   const admin = useAdmin();
-  const why = useId();
+  const titled = useId();
   const [read, setRead] = useState<Read>();
   const { busy, failure, run } = useCoreAction();
   useEffect(() => {
@@ -209,13 +231,16 @@ export const HomeBriefSection = ({
     />
   );
   const heading = (
-    <Heading id={`${why}-title`} level={2} size="2xs" style={styles.title}>
+    <Heading id={`${titled}-title`} level={2} size="2xs" style={styles.title}>
       {t`Your brief`}
     </Heading>
   );
   if (read === undefined) {
     return (
-      <section aria-labelledby={`${why}-title`} {...stylex.props(styles.brief)}>
+      <section
+        aria-labelledby={`${titled}-title`}
+        {...stylex.props(styles.brief)}
+      >
         <div {...stylex.props(styles.head)}>
           {heading}
           <div {...stylex.props(styles.actions)}>{preferences}</div>
@@ -241,12 +266,14 @@ export const HomeBriefSection = ({
       : t`Your company has no AI provider yet. Ask an admin to connect one.`;
   }
   return (
-    <section aria-labelledby={`${why}-title`} {...stylex.props(styles.brief)}>
+    <section
+      aria-labelledby={`${titled}-title`}
+      {...stylex.props(styles.brief)}
+    >
       <div {...stylex.props(styles.head)}>
         {heading}
         <div {...stylex.props(styles.actions)}>
           <Button
-            aria-describedby={cannot === undefined ? undefined : why}
             disabled={cannot !== undefined}
             focusableWhenDisabled={cannot !== undefined}
             onClick={() => {
@@ -263,11 +290,6 @@ export const HomeBriefSection = ({
         </div>
       </div>
       <BriefStanding admin={admin} failure={failure} none={none} view={view} />
-      {cannot === undefined ? null : (
-        <span hidden id={why}>
-          {cannot}
-        </span>
-      )}
       {brief === null ? null : <BriefText brief={brief} />}
     </section>
   );
