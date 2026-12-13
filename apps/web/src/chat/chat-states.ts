@@ -129,7 +129,7 @@ export type PromptStatus = "ready" | "submitted" | "streaming" | "error";
 
 /**
  * The box's status from the chat: `streaming` while Grasp answers and
- * nothing is typed, so Send is Stop; `submitted` while a question is on
+ * nothing is typed or attached (`typed`), so Send is Stop; `submitted` while a question is on
  * its way to core and no answer runs yet, or none is typed; `error` once
  * the last question didn't go, its words kept; else `ready`, also while
  * Grasp answers with something typed, which Send sends for core to queue.
@@ -144,7 +144,7 @@ export const promptStatusOf = ({
 }: {
   /** Grasp answers in the chat now. */
   running: boolean;
-  /** Something is typed in the box. */
+  /** Something is typed in the box, or attached to it. */
   typed: boolean;
   /** A question or a stop is on its way to core. */
   busy: boolean;

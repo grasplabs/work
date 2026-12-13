@@ -31,11 +31,12 @@ import type { Loaded } from "../load-from-core.tsx";
 import { examplesFor } from "../make/examples.ts";
 import type { MakeExample } from "../make/examples.ts";
 import { BlueprintIdeas, WorkflowIdeas } from "../make/make-ideas.tsx";
+import { pageTransitionAs } from "../navigation.ts";
 import { useMinute } from "../use-minute.ts";
 import { useLook } from "./backdrop-look.ts";
 import { Backdrop } from "./backdrop/backdrop.tsx";
 import { preloadThread } from "./chat-body.tsx";
-import { useGoToChat } from "./chat-link.ts";
+import { chatLink } from "./chat-link.ts";
 import { Composer } from "./composer.tsx";
 import { useGlobalChat } from "./global-chat.tsx";
 import {
@@ -46,7 +47,9 @@ import { SandMark } from "./sand-mark/sand-mark.tsx";
 import { useAsk } from "./use-ask.ts";
 
 // Chat's own page (routes/_shell.index.tsx): where to start, with the box
-// to ask in, centred, with no bar over the page, as on #2503.
+// to ask in, centred, with no bar over the page, as on #2503. Asking
+// glides the box down to the foot of the chat it opens (`chat-ask`,
+// styles.css) as the rest fades with the page.
 // Make something comes here too (`make`, from `?make=app` or
 // `?make=workflow`), on the person's background (their look,
 // backdrop-look.ts, chosen in Settings › Appearance; sand until they
@@ -116,6 +119,9 @@ const styles = stylex.create({
     color: colors.foreground,
   },
   // The box, and under it why nothing can be asked yet, across the column.
+  // Asking opens the chat's page, where the box glides down to its foot
+  // as the page fades (`chat-ask`, styles.css), rather than fade out here
+  // and in at another place.
   ask: { display: "grid", gap: space["2"], width: "100%", minWidth: 0 },
   // On Home, one line, narrower than the column: a focused bar under the
   // greeting rather than a band across the page.
@@ -389,7 +395,7 @@ export const ChatStart = ({
   const { state, isMobile } = useSidebar();
   const away = isMobile || state === "collapsed";
   const unavailable = unavailableText(modelsUnavailable);
-  const goToChat = useGoToChat();
+  const navigate = useNavigate();
   const scope = startDraft({ opportunityId, make });
   const { composer } = useAsk(
     undefined,
@@ -400,7 +406,7 @@ export const ChatStart = ({
       // The chat's own page (chat-link.ts), as soon as the chat is there,
       // the question shown in it as it goes.
       onChat: (chatId) => {
-        goToChat(chatId);
+        void navigate({ ...chatLink(chatId), ...pageTransitionAs("chat-ask") });
       },
       ...(make === undefined ? {} : { make }),
       ...scope,
@@ -455,12 +461,12 @@ export const ChatStart = ({
   );
   const home = make === undefined && opportunityId === undefined;
   const box = (
-    <div {...stylex.props(styles.ask, home && styles.homeAsk)}>
+    <div
+      // The box that glides to the chat's foot (`chat-ask`, styles.css).
+      data-slot="chat-start-ask"
+      {...stylex.props(styles.ask, home && styles.homeAsk)}
+    >
       <Composer
-        // On Home one row (the add menu, the text, the model, the
-        // microphone and Send) that opens into the card once the words
-        // need more than its line.
-        compact={home}
         placeholder={t`Ask anything, or describe a process`}
         style={styles.box}
         {...(unavailable === undefined ? {} : { unavailable })}

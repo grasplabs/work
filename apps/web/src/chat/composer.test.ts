@@ -1,0 +1,31 @@
+// @vitest-environment happy-dom
+
+import { describe, expect, it } from "vite-plus/test";
+
+import { shortModelName } from "./composer.tsx";
+
+describe("a model's short name in the box", () => {
+  it("drops the maker's prefix, a date and a tag, capitalises each word and joins a version's parts", () => {
+    expect(
+      [
+        "anthropic/claude-opus-5-5",
+        "anthropic/claude-sonnet-4-5-20250929",
+        "anthropic/claude-haiku-5-5:thinking",
+        "anthropic/claude",
+        "openai/gpt-5.5",
+        "google/gemini-2.5-flash",
+        "mistral/mistral-large-latest",
+        "openai/o3-mini",
+      ].map(shortModelName)
+    ).toStrictEqual([
+      "Opus 5.5",
+      "Sonnet 4.5",
+      "Haiku 5.5",
+      "Claude",
+      "GPT-5.5",
+      "Gemini 2.5 Flash",
+      "Mistral Large",
+      "o3 Mini",
+    ]);
+  });
+});

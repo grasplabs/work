@@ -12,7 +12,6 @@ import {
 import { iconVars } from "@grasp-os/ui/lib/vars.stylex";
 import * as stylex from "@stylexjs/stylex";
 
-import { useChatBarShown } from "../chat/global-chat.tsx";
 import { useOpenedAt } from "../current-page.ts";
 import { BrainCrumb } from "./brain-crumb.tsx";
 import { brainStyles } from "./brain-styles.ts";
@@ -204,14 +203,11 @@ const BrainBody = ({ page }: { page: BrainPage }) => {
  * address names, calmly inset without a top bar.
  */
 export const BrainPending = () => {
-  const chatBar = useChatBarShown();
   const page = useBrainPage();
   return (
     <div
       {...stylex.props(
-        page === "map"
-          ? brainStyles.canvasBody
-          : [brainStyles.body, chatBar && brainStyles.underChatBar]
+        page === "map" ? brainStyles.canvasBody : brainStyles.body
       )}
     >
       <div {...stylex.props(brainStyles.page)}>

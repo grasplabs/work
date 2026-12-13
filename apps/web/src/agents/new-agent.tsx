@@ -164,7 +164,7 @@ interface QuestionAnswer {
 
 const styles = stylex.create({
   // A page's room, as #2503's frame gives it (28px above, 32px below, 24px
-  // at its sides): no room for the chat's box, which this page hasn't.
+  // at its sides).
   page: {
     gap: space["6"],
     paddingTop: space["7"],

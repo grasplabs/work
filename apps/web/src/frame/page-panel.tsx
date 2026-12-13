@@ -2,7 +2,7 @@ import { appShellVars } from "@grasp-os/ui/blocks/app-shell-01/app-shell-01.styl
 import { Sheet, SheetContent } from "@grasp-os/ui/components/sheet";
 import { SidePanelPlacementProvider } from "@grasp-os/ui/components/side-panel";
 import type { SidePanelPlacement } from "@grasp-os/ui/components/side-panel";
-import { colors, size, space } from "@grasp-os/ui/lib/tokens.stylex";
+import { colors, size } from "@grasp-os/ui/lib/tokens.stylex";
 import * as stylex from "@stylexjs/stylex";
 import {
   createContext,
@@ -147,29 +147,16 @@ const useAskedOpen = (
 const styles = stylex.create({
   // The page's room under the banner: the page's column, then its panel.
   body: { display: "flex", flexGrow: 1, minHeight: 0 },
-  // The page's column. Under every page the room for the chat's dock over
-  // its foot, 96px, as #2503's shell gives a page (frame/page.tsx), so its
-  // last row is never under the dock: AppShellPage's room below.
+  // The page's column.
   page: {
     display: "flex",
     flexDirection: "column",
     flexGrow: 1,
     minWidth: 0,
-    "--damsko-app-shell-page-room-below": space["24"],
   },
   // Room at the page bar's end for the chat's button, which the frame lays
   // over the card's end at the bar's height (app-frame.tsx).
   chatButtonRoom: { [appShellVars.barEndRoom]: size.sidebarIconButton },
-  // Room under a page that fills the card while the dock stands over its
-  // foot, as #2503's shell keeps it (its `roomForDock`): the page's foot is
-  // as tall as the dock, its inset from the card's foot and the gap above
-  // it, in place of the page's usual room (never less). Such a page (an
-  // App's workspace, a workflow) keeps that usual room inside itself
-  // (`space8`, the shell's room below), so the scroller (AppShellContent)
-  // adds only the rest.
-  roomForDock: (height: number) => ({
-    [appShellVars.contentRoomBelow]: `max(0px, calc(${height}px + ${space["4"]} + ${space["6"]} - ${space["8"]}))`,
-  }),
 
   // In the page's card, at its end, flush with its end and foot: a hairline
   // at its start, on the card's ground.
@@ -199,16 +186,10 @@ const styles = stylex.create({
  */
 export const PageWithPanel = ({
   chatButtonRoom = false,
-  dockHeight = null,
   children,
 }: {
   /** Whether the page's bar keeps room at its end for the chat's button. */
   chatButtonRoom?: boolean;
-  /**
-   * How tall the dock over the card's foot is, while a page that fills the
-   * card keeps room under it for the dock; null when it keeps none.
-   */
-  dockHeight?: number | null;
   children: ReactNode;
 }) => {
   const body = useRef<HTMLDivElement>(null);
@@ -246,8 +227,7 @@ export const PageWithPanel = ({
         <div
           {...stylex.props(
             styles.page,
-            chatButtonRoom && styles.chatButtonRoom,
-            dockHeight !== null && styles.roomForDock(dockHeight)
+            chatButtonRoom && styles.chatButtonRoom
           )}
         >
           {children}

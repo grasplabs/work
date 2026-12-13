@@ -21,32 +21,26 @@ import { subjectOf } from "./chat-subject.ts";
 // it opens where it was put if the page allows that, or where the page
 // allows first (`placementOn`).
 
-/** Where the chat may show on a page, and whether its idle bar does. */
+/** Where the chat may show on a page. */
 export interface ChatPresence {
   placements: readonly ChatPlacement[];
-  bar: boolean;
 }
 
 /** The chat's presences pages choose from. */
 export const chatPresence = {
-  /** Every page's but those that say otherwise: the bar, and the chat anywhere. */
-  everywhere: { placements: ["docked", "floating"], bar: true },
+  /** Every page's but those that say otherwise: the chat anywhere. */
+  everywhere: { placements: ["docked", "floating"] },
   /**
    * A page the chat builds, about its subject (an App's workspace, a
    * workflow's page: chat-subject.ts): the chat docked beside it, part of
-   * the page rather than a window over it, and no bar.
+   * the page rather than a window over it.
    */
-  docked: { placements: ["docked"], bar: false },
+  docked: { placements: ["docked"] },
   /**
-   * A page that takes someone through a task of its own (New agent): no
-   * chat box at its foot, the chat a press away in the page's bar.
+   * A page where Grasp's chat has no place. Chat's start and a chat's own
+   * page, which are where to ask already.
    */
-  barless: { placements: ["docked", "floating"], bar: false },
-  /**
-   * A page where Grasp's chat has no place: none of it, nor its bar. Chat's
-   * start and a chat's own page, which are where to ask already.
-   */
-  hidden: { placements: [], bar: false },
+  hidden: { placements: [] },
 } as const satisfies Record<string, ChatPresence>;
 
 declare module "@tanstack/react-router" {

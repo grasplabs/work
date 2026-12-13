@@ -3,20 +3,18 @@ import { describe, expect, it } from "vite-plus/test";
 import { stageOf } from "./chat-stage.ts";
 
 // What of Grasp's chat shows on a page: the chat as it was laid out, or
-// its idle bar where the page has one; floating only where there is room.
+// nothing while it is closed; floating only where there is room.
 
 const laid = {
   available: true,
   open: true,
   placement: "floating",
   roomBeside: true,
-  barHere: true,
 } as const;
 
 describe(stageOf, () => {
-  it("shows the chat where it was put, and no bar", () => {
+  it("shows the chat where it was put", () => {
     expect(stageOf(laid)).toStrictEqual({
-      bar: false,
       card: true,
       placement: "floating",
     });
@@ -26,18 +24,11 @@ describe(stageOf, () => {
     expect(stageOf({ ...laid, roomBeside: false }).placement).toBe("docked");
   });
 
-  it("shows the bar while the chat is closed, where the page has one", () => {
-    expect(stageOf({ ...laid, open: false })).toMatchObject({
-      bar: true,
-      card: false,
-    });
-    expect(stageOf({ ...laid, open: false, barHere: false }).bar).toBeFalsy();
+  it("shows nothing while the chat is closed", () => {
+    expect(stageOf({ ...laid, open: false }).card).toBeFalsy();
   });
 
   it("shows nothing on a page the chat isn't on", () => {
-    expect(stageOf({ ...laid, available: false })).toMatchObject({
-      bar: false,
-      card: false,
-    });
+    expect(stageOf({ ...laid, available: false }).card).toBeFalsy();
   });
 });

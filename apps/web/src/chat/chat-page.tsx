@@ -14,13 +14,17 @@ import {
 } from "../frame/page-states.tsx";
 import type { Loaded } from "../load-from-core.tsx";
 import { setActiveChat } from "./active-chat.ts";
-import { boxOf, ChatConversation, ChatFooter } from "./chat-body.tsx";
+import {
+  boxOf,
+  ChatConversation,
+  chatColumn,
+  ChatFooter,
+} from "./chat-body.tsx";
 import { useChatList } from "./chat-list.ts";
 import { ChatMoreMenu, useRenameChat } from "./chat-more.tsx";
 import { useFollowedChat } from "./chat-watch.ts";
 import { useGlobalChat } from "./global-chat.tsx";
 import { usePending } from "./pending-question.ts";
-import { reading } from "./reading.stylex.ts";
 
 // A chat as its own page (routes/_shell.chats.$chatId.tsx): its title in
 // a borderless top row, renamed where it stands or from the chat's menu
@@ -77,18 +81,6 @@ const styles = stylex.create({
     flexShrink: 0,
     alignItems: "center",
     gap: space["2"],
-  },
-  // One reading column in the middle: the thread over the box.
-  column: {
-    display: "flex",
-    flexDirection: "column",
-    flexGrow: 1,
-    minHeight: 0,
-    width: "100%",
-    maxWidth: reading.width,
-    marginInline: "auto",
-    paddingBlockStart: space["2"],
-    paddingInline: space["4"],
   },
 });
 
@@ -179,7 +171,7 @@ export const ChatPage = ({
           </div>
         )}
       </header>
-      <section aria-label={name} {...stylex.props(styles.column)}>
+      <section aria-label={name} {...stylex.props(chatColumn.column)}>
         {ours ? (
           <>
             <ChatConversation

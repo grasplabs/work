@@ -35,15 +35,23 @@ import { hasNotLoaded } from "./load-from-core.tsx";
 //   none; under reduced motion none starts at all. A browser without view
 //   transitions, or without their types (Safari before 18.2), just shows
 //   the page: the router starts one there whatever `types` says.
-const pageTransition: Exclude<
+const transitionAs = (
+  types: string[]
+): Exclude<
   NavigateOptions<AnyRouter>["viewTransition"],
   boolean | undefined
-> = {
+> => ({
   types: ({ pathChanged }) =>
     pathChanged && !matchMedia("(prefers-reduced-motion: reduce)").matches
-      ? []
+      ? types
       : false,
-};
+});
+
+/** Whether this browser tells a view transition's types apart. */
+// Guarded as the router guards it: not every browser has `CSS.supports`.
+const typesTold = (): boolean =>
+  globalThis.CSS?.supports?.("selector(:active-view-transition-type(a))") ??
+  false;
 
 /** The router's options for going from page to page, in this browser. */
 export const navigation = () =>
@@ -51,11 +59,16 @@ export const navigation = () =>
     defaultPreload: false,
     defaultPendingMs: 250,
     defaultPendingMinMs: 150,
-    // Guarded as the router guards it: not every browser has `CSS.supports`.
-    ...(globalThis.CSS?.supports?.("selector(:active-view-transition-type(a))")
-      ? { defaultViewTransition: pageTransition }
-      : {}),
+    ...(typesTold() ? { defaultViewTransition: transitionAs([]) } : {}),
   }) as const;
+
+/**
+ * A change of page that is the page's own fade, with `type` for styles.css
+ * to tell it apart (`chat-ask`: a question asked from Chat's start opening
+ * its chat); none where the browser can't tell types apart.
+ */
+export const pageTransitionAs = (type: string) =>
+  typesTold() ? { viewTransition: transitionAs([type]) } : {};
 
 /**
  * Links read ahead for `identity`, once the shell knows who is signed in

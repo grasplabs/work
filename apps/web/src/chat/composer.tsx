@@ -1,21 +1,16 @@
-import { aiProviderIdSchema, aiProviders } from "@grasp-os/shared/ai-providers";
-import type { ModelEffort } from "@grasp-os/shared/models";
+import type { ModelEffort, ModelEfforts } from "@grasp-os/shared/models";
 import { Button } from "@grasp-os/ui/components/button";
 import {
-  ModelSelector,
-  ModelSelectorContent,
-  ModelSelectorEffort,
-  ModelSelectorEmpty,
-  ModelSelectorGroup,
-  ModelSelectorInput,
-  ModelSelectorItem,
-  ModelSelectorList,
-  ModelSelectorLogo,
-  ModelSelectorMaker,
-  ModelSelectorMakers,
-  ModelSelectorName,
-  ModelSelectorTrigger,
-} from "@grasp-os/ui/components/model-selector";
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuLabel,
+  DropdownMenuRadioGroup,
+  DropdownMenuRadioItem,
+  DropdownMenuSub,
+  DropdownMenuSubContent,
+  DropdownMenuSubTrigger,
+} from "@grasp-os/ui/components/dropdown-menu";
 import {
   PromptInput,
   PromptInputActionAddAttachments,
@@ -25,8 +20,8 @@ import {
   PromptInputBanner,
   PromptInputBody,
   PromptInputFooter,
-  PromptInputHeader,
   PromptInputMention,
+  PromptInputMenuChip,
   PromptInputNote,
   PromptInputSpeechButton,
   PromptInputSubmit,
@@ -36,14 +31,16 @@ import {
 } from "@grasp-os/ui/components/prompt-input";
 import type { PromptInputSpeechButtonProps } from "@grasp-os/ui/components/prompt-input";
 import { Spinner } from "@grasp-os/ui/components/spinner";
-import { Icon, SquareIcon } from "@grasp-os/ui/lib/icons";
+import { UsersIcon } from "@grasp-os/ui/lib/icons";
 import type { IconData } from "@grasp-os/ui/lib/icons";
-import { space } from "@grasp-os/ui/lib/tokens.stylex";
+import { colors, font } from "@grasp-os/ui/lib/tokens.stylex";
 import type { LayoutStyle } from "@grasp-os/ui/lib/utils";
 import { msg, select } from "@lingui/core/macro";
 import { Trans, useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 import { Link } from "@tanstack/react-router";
+import { createTokenInputController } from "@ui-sdk/react/token-input";
+import type { TokenInputController } from "@ui-sdk/react/token-input";
 import { useEffect, useEffectEvent, useState } from "react";
 import type { ReactNode } from "react";
 
@@ -52,7 +49,6 @@ import { parseIntegrationKey } from "../connections/integrations.ts";
 import { makerMark } from "../frame/brands.ts";
 import { useNarrow } from "../onboarding/use-narrow.ts";
 import { useAdmin } from "../use-admin.ts";
-import { DictationHeard } from "../voice/dictation-heard.tsx";
 import { loadVoiceHill } from "../voice/voice-hill-load.ts";
 import { FileCards } from "./chat-files.tsx";
 import type { CardFile } from "./chat-files.tsx";
@@ -71,42 +67,44 @@ import {
 import type { BoxMention, BoxValue } from "./mentions.tsx";
 import { isEffort } from "./model-choice.ts";
 
-// Where a question is written, on Damsko's PromptInput: a card that grows
-// with what is typed; at its foot, the add menu (files or photos, also
-// pasted or dropped); on the right, the model that answers (its maker's
-// mark, its name) and how hard it thinks in one Model selector, then the
-// microphone (dictation.ts); then Send, quiet until something is typed, which
-// is Stop while Grasp answers (its status from the chat: chat-states.ts),
-// and what the page adds. While Grasp answers the box still takes a
-// question, which core queues for it (`ChatsApi.send`): once something is
-// typed, Send sends it and Stop stands beside it. In one row (the chat's idle bar) the text stands
-// between the add menu and the rest, the model only once something is
-// typed, so the placeholder keeps its room, as on #2503. `@` mentions the
-// Apps, workflows and people (mentions.tsx). The text is the
-// page's (use-ask.ts): the box follows it, and tells it each change. Files
-// are the page's too: whatever is picked, pasted or dropped is handed to
-// it, which checks each (a kind it doesn't take is said under the box)
-// and shows each as a card over the text until the question carries them.
+// Where a question is written, on Damsko's PromptInput: a capsule, one
+// 48px row, that opens into a card once the words take more than their
+// line (or Shift+Enter), and closes to the row again once they fit. At its
+// start the + menu (files or photos, also pasted or dropped; a mention); at
+// its end the model that answers, by its short name, quiet, whose menu
+// lists the models, each that thinks with how hard in a submenu beside it;
+// then the microphone, a quiet round button that dictates (dictation.ts),
+// there in every state, out of use with why where the box can't; then one
+// circle: Send, quiet while nothing is typed or attached and ink once
+// something is, Stop while Grasp answers (its status from the chat:
+// chat-states.ts), and what the page adds. Each keeps its place whatever
+// the state: nothing at the end moves. While a dictation runs, Damsko's bar
+// takes the row, its microphone (mute) where the microphone stood and Done
+// in the circle's place. While
+// Grasp answers the box still takes a question, which core queues for it
+// (`ChatsApi.send`): once something is typed or attached, Send takes
+// Stop's place and sends it; stopping waits until the box is empty again,
+// as no key stops an answer. On a phone the model shows only once something is typed, so
+// the placeholder keeps its room, as on #2503. `@` mentions the Apps,
+// workflows and people (mentions.tsx). The text is the page's (use-ask.ts):
+// the box follows it, and tells it each change. Files are the page's too:
+// whatever is picked, pasted or dropped is handed to it, which checks each
+// (a kind it doesn't take is said under the box) and shows each in the tray
+// tucked over the capsule, with what the question is about, on one line
+// that scrolls sideways, until the question carries them.
 // While the organization has no AI provider, the box takes nothing and its
 // banner says how to connect one. A maker's mark is the product's own only
 // for an AI provider whose id is exactly one it has a mark for
 // (frame/brands.ts), else Damsko's first letter.
 
 const styles = stylex.create({
-  // The files take the header's whole line, their cards 16px from the
-  // card's top and side and the text 12px under them, as #2503's and as
-  // Damsko's own PromptInputAttachments (its `attachments` style), which
-  // shows only files the box keeps itself: the row keeps 4px of its own
-  // round them for a focus ring.
-  files: {
-    position: "relative",
-    zIndex: 2,
-    flexBasis: `calc(100% + 2 * ${space["1"]})`,
-    flexShrink: 0,
-    minWidth: 0,
-    marginInline: `calc(-1 * ${space["1"]})`,
-    marginBlockStart: `calc(-1 * ${space["1"]})`,
-    marginBlockEnd: `calc(${space["3"]} - ${space["1"]} - ${space["4"]})`,
+  // A thinking level: its name, and what it means on a quiet line under it.
+  level: { display: "grid", gap: "1px" },
+  levelWords: {
+    color: colors.mutedForeground,
+    fontSize: font.textXs,
+    lineHeight: font.textXsLine,
+    fontWeight: font.weightNormal,
   },
 });
 
@@ -124,14 +122,43 @@ const maxQuestionLength = 100_000;
 export const modelName = (model: string): string =>
   (model.split("/").at(-1) ?? model).replace(/^gpt(?=-|$)/iu, "GPT");
 
+/** A version's parts, as an ID writes them (`5`, `5.5`). */
+const versionPart = /^\d+(?:\.\d+)*$/u;
+
+/**
+ * A model's short name, as the box shows it in its narrow row: its name
+ * without the maker's own prefix, a release date or a tag, each word
+ * capitalised and a version's parts joined by dots (`anthropic/claude-opus-5-5`
+ * is Opus 5.5, `claude-sonnet-4-5-20250929` Sonnet 4.5); GPT as
+ * `modelName` writes it (GPT-5.5).
+ */
+export const shortModelName = (model: string): string => {
+  const name = modelName(model)
+    .replace(/[@:].*$/u, "")
+    .replace(/-(?:\d{8}|latest)$/u, "");
+  if (name.startsWith("GPT")) {
+    return name;
+  }
+  const words: string[] = [];
+  for (const word of name.replace(/^claude-(?=.)/iu, "").split(/[-_\s]+/u)) {
+    const last = words.at(-1);
+    if (
+      /^\d{1,2}$/u.test(word) &&
+      last !== undefined &&
+      versionPart.test(last)
+    ) {
+      words[words.length - 1] = `${last}.${word}`;
+    } else if (/^[a-z]+$/iu.test(word)) {
+      words.push(`${word.charAt(0).toUpperCase()}${word.slice(1)}`);
+    } else if (word !== "") {
+      words.push(word);
+    }
+  }
+  return words.length === 0 ? name : words.join(" ");
+};
+
 /** Who makes `model`: the first part of its ID (`anthropic/…`). */
 const makerOf = (model: string): string => model.split("/")[0] ?? "";
-
-/** A maker as people know it: the AI provider's name, else its ID. */
-const makerName = (maker: string): string => {
-  const provider = aiProviderIdSchema.safeParse(maker);
-  return provider.success ? aiProviders[provider.data].label : maker;
-};
 
 /** How each effort is called, least first. */
 const effortNames = {
@@ -142,7 +169,104 @@ const effortNames = {
   max: msg({ message: "Max", context: "thinking effort" }),
 } as const;
 
-/** Which model answers the next question, and how hard it thinks first, as one Model selector. */
+/** What each effort means, on a quiet line under its name in a model's levels. */
+const effortWords = {
+  low: msg({ message: "Quickest answer", context: "thinking effort" }),
+  medium: msg({
+    message: "Balanced for most work",
+    context: "thinking effort",
+  }),
+  high: msg({ message: "Thinks it through first", context: "thinking effort" }),
+  xhigh: msg({ message: "Thinks longer, slower", context: "thinking effort" }),
+  max: msg({ message: "Most thorough, slowest", context: "thinking effort" }),
+} as const;
+
+/** Where a model doesn't think. */
+const noLevels: readonly ModelEffort[] = [];
+
+/** The efforts `model` takes, least first: none for one that doesn't think. */
+const levelsOf = (
+  efforts: Readonly<Record<string, ModelEfforts>>,
+  model: string
+): readonly ModelEffort[] =>
+  Object.hasOwn(efforts, model)
+    ? (efforts[model]?.levels ?? noLevels)
+    : noLevels;
+
+/**
+ * A model that thinks, in the Model menu: a click picks it as it is (its
+ * effort carried over where it takes it, else its default), and hovering
+ * it, a tap or the arrow toward it open how hard it thinks beside the menu,
+ * on whichever side has room (to the left in the docked chat at the
+ * window's edge), a level there picking the model at that level. The
+ * chosen one says its level quietly at its end, by its check.
+ */
+const ThinkingModel = ({
+  each,
+  chosen,
+  effort,
+  levels,
+  onPick,
+  onLevel,
+}: {
+  each: string;
+  chosen: boolean;
+  effort: ModelEffort | undefined;
+  levels: readonly ModelEffort[];
+  onPick: () => void;
+  onLevel: (effort: ModelEffort) => void;
+}) => {
+  const { t } = useLingui();
+  const shown = shortModelName(each);
+  return (
+    <DropdownMenuSub>
+      <DropdownMenuSubTrigger
+        checked={chosen}
+        detail={
+          chosen && effort !== undefined ? t(effortNames[effort]) : undefined
+        }
+        icon={makerMark(makerOf(each))}
+        onSelect={onPick}
+      >
+        {shown}
+      </DropdownMenuSubTrigger>
+      <DropdownMenuSubContent>
+        <DropdownMenuRadioGroup
+          onValueChange={(next) => {
+            if (isEffort(next) && levels.includes(next)) {
+              onLevel(next);
+            }
+          }}
+          value={chosen ? (effort ?? null) : null}
+        >
+          <DropdownMenuLabel>{t`How hard it thinks`}</DropdownMenuLabel>
+          {levels.map((level) => (
+            <DropdownMenuRadioItem
+              closeOnSelect
+              key={level}
+              label={t(effortNames[level])}
+              value={level}
+            >
+              <span {...stylex.props(styles.level)}>
+                <span>{t(effortNames[level])}</span>
+                <span {...stylex.props(styles.levelWords)}>
+                  {t(effortWords[level])}
+                </span>
+              </span>
+            </DropdownMenuRadioItem>
+          ))}
+        </DropdownMenuRadioGroup>
+      </DropdownMenuSubContent>
+    </DropdownMenuSub>
+  );
+};
+
+/**
+ * Which model answers the next question, and how hard it thinks first: a
+ * quiet trigger with the model's short name, whose menu lists the models,
+ * each with its maker's mark; one that thinks opens its levels beside it
+ * (`ThinkingModel`), one that doesn't is a plain choice.
+ */
 const ModelPicker = ({
   models,
   model,
@@ -154,35 +278,20 @@ const ModelPicker = ({
   models: readonly string[];
   model: string;
   onModel: (model: string) => void;
-  efforts: readonly ModelEffort[];
+  efforts: Readonly<Record<string, ModelEfforts>>;
   effort: ModelEffort | undefined;
-  onEffort: ((effort: ModelEffort) => void) | undefined;
+  onEffort: ((model: string, effort: ModelEffort) => void) | undefined;
 }) => {
   const { t } = useLingui();
-  const name = modelName(model);
-  const thinks = efforts.length > 0 && onEffort !== undefined;
-  const makers = [...new Set(models.map(makerOf))];
-  const level =
-    thinks && effort !== undefined ? t(effortNames[effort]) : undefined;
-  const chosenMark = makerMark(makerOf(model));
+  // Held here, as a model that thinks is picked from its submenu's trigger,
+  // which closes nothing itself.
+  const [open, setOpen] = useState(false);
+  const name = shortModelName(model);
   return (
-    <ModelSelector
-      onValueChange={onModel}
-      value={model}
-      {...(thinks
-        ? {
-            effort: effort ?? "",
-            onEffortChange: (next: string) => {
-              if (isEffort(next) && efforts.includes(next)) {
-                onEffort(next);
-              }
-            },
-          }
-        : {})}
-    >
-      <ModelSelectorTrigger
+    <DropdownMenu onOpenChange={setOpen} open={open}>
+      <PromptInputMenuChip
         aria-label={
-          thinks && effort !== undefined
+          effort !== undefined && levelsOf(efforts, model).length > 0
             ? t`Model: ${name}, thinking ${select(effort, {
                 low: "low",
                 medium: "medium",
@@ -193,156 +302,195 @@ const ModelPicker = ({
             : t`Model: ${name}. Change model`
         }
       >
-        {/* The chosen model with its maker's mark, then its name. */}
-        {chosenMark === undefined ? null : (
-          <ModelSelectorLogo logo={chosenMark} />
-        )}
-        <ModelSelectorName>
-          {level === undefined ? name : `${name} · ${level}`}
-        </ModelSelectorName>
-      </ModelSelectorTrigger>
-      <ModelSelectorContent side="top">
-        <ModelSelectorInput />
-        {makers.length > 1 ? (
-          <ModelSelectorMakers>
-            {makers.map((maker) => {
-              const mark = makerMark(maker);
+        {name}
+      </PromptInputMenuChip>
+      <DropdownMenuContent align="end" side="top">
+        <DropdownMenuRadioGroup
+          onValueChange={(next) => {
+            onModel(next);
+          }}
+          value={model}
+        >
+          <DropdownMenuLabel>{t`Models`}</DropdownMenuLabel>
+          {models.map((each) => {
+            const levels = levelsOf(efforts, each);
+            if (levels.length > 0 && onEffort !== undefined) {
               return (
-                <ModelSelectorMaker
-                  aria-label={makerName(maker)}
-                  key={maker}
-                  value={maker}
-                  {...(mark === undefined ? {} : { logo: mark })}
+                <ThinkingModel
+                  chosen={each === model}
+                  each={each}
+                  effort={effort}
+                  key={each}
+                  levels={levels}
+                  onLevel={(level) => {
+                    onEffort(each, level);
+                  }}
+                  onPick={() => {
+                    onModel(each);
+                    setOpen(false);
+                  }}
                 />
               );
-            })}
-          </ModelSelectorMakers>
-        ) : null}
-        <ModelSelectorList>
-          <ModelSelectorEmpty />
-          {makers.map((maker) => {
-            const mark = makerMark(maker);
+            }
+            const shown = shortModelName(each);
             return (
-              <ModelSelectorGroup
-                heading={makerName(maker)}
-                key={maker}
-                value={maker}
+              <DropdownMenuRadioItem
+                closeOnSelect
+                icon={makerMark(makerOf(each))}
+                key={each}
+                label={shown}
+                value={each}
               >
-                {models
-                  .filter((each) => makerOf(each) === maker)
-                  .map((each) => (
-                    <ModelSelectorItem
-                      {...(each === models[0]
-                        ? { description: t`The default` }
-                        : {})}
-                      key={each}
-                      value={each}
-                    >
-                      {mark === undefined ? null : (
-                        <ModelSelectorLogo logo={mark} />
-                      )}
-                      <ModelSelectorName>{modelName(each)}</ModelSelectorName>
-                    </ModelSelectorItem>
-                  ))}
-              </ModelSelectorGroup>
+                {shown}
+              </DropdownMenuRadioItem>
             );
           })}
-        </ModelSelectorList>
-        {thinks ? (
-          <ModelSelectorEffort
-            heading={t`How hard it thinks`}
-            levels={efforts.map((each) => ({
-              value: each,
-              label: t(effortNames[each]),
-            }))}
-          />
-        ) : null}
-      </ModelSelectorContent>
-    </ModelSelector>
+        </DropdownMenuRadioGroup>
+      </DropdownMenuContent>
+    </DropdownMenu>
   );
 };
 
-/** The add menu: files or photos. */
-const AddMenu = () => {
+/**
+ * Puts the caret at the end of the words and starts a mention there, as
+ * typing `@` does: after a space, where words come before it.
+ */
+const startMention = (controller: TokenInputController, text: string) => {
+  controller.focus({ at: "end" });
+  controller.insert(text === "" || /\s$/u.test(text) ? "@" : " @");
+};
+
+/** Starts a mention from the + menu, where the box mentions. */
+const mentionFrom = (
+  mentioning: boolean,
+  controller: TokenInputController,
+  text: string
+) =>
+  mentioning
+    ? () => {
+        startMention(controller, text);
+      }
+    : undefined;
+
+/**
+ * The + menu: files or photos, and a mention; each where the box offers
+ * it. A mention takes the focus to the words, so the menu gives it back to
+ * nothing as it closes.
+ */
+const AddMenu = ({
+  attaches,
+  onMention,
+}: {
+  attaches: boolean;
+  onMention: (() => void) | undefined;
+}) => {
   const { t } = useLingui();
+  const [open, setOpen] = useState(false);
+  const [handedOn, setHandedOn] = useState(false);
   return (
-    <PromptInputActionMenu>
+    <PromptInputActionMenu
+      onOpenChange={(next) => {
+        setOpen(next);
+        if (next) {
+          setHandedOn(false);
+        }
+      }}
+      open={open}
+    >
       <PromptInputActionMenuTrigger aria-label={t`Add`} />
-      <PromptInputActionMenuContent>
-        <PromptInputActionAddAttachments>
-          {t`Add files or photos`}
-        </PromptInputActionAddAttachments>
+      <PromptInputActionMenuContent finalFocus={handedOn ? "none" : "trigger"}>
+        {attaches ? (
+          <PromptInputActionAddAttachments>
+            {t`Add files or photos`}
+          </PromptInputActionAddAttachments>
+        ) : null}
+        {onMention === undefined ? null : (
+          <DropdownMenuItem
+            icon={UsersIcon}
+            onSelect={() => {
+              setHandedOn(true);
+              onMention();
+            }}
+          >
+            {t`Mention an App, workflow or person`}
+          </DropdownMenuItem>
+        )}
       </PromptInputActionMenuContent>
     </PromptInputActionMenu>
   );
 };
 
 /**
- * The box's tools: at the start the add menu and what answers; at the end
- * the microphone, Send (or Stop) and what the page adds. In one row the
- * text stands between the two, and what answers stands at the end, before
- * the microphone, as #2503's bar has it (on a phone once something is
- * typed).
+ * The microphone, between what answers and Send: it dictates (`speech`),
+ * or, where the box can't, is out of use and says why (`unavailable`).
+ */
+const Microphone = ({
+  speech,
+  unavailable,
+}: {
+  speech: PromptInputSpeechButtonProps | undefined;
+  unavailable: string | undefined;
+}) => {
+  const { t } = useLingui();
+  return speech === undefined ? (
+    // Never listening: the same button as before, whose own state a press may have left on.
+    <PromptInputSpeechButton disabled listening={false} tooltip={unavailable} />
+  ) : (
+    <PromptInputSpeechButton {...speech} tooltip={t`Dictate`} />
+  );
+};
+
+/**
+ * The capsule's tools: at the start the + menu; at the end what answers,
+ * the microphone, then Send (or Stop) and what the page adds. In one row
+ * the text stands between the two; on a phone what answers shows only
+ * once something is typed, as #2503's bar has it.
  */
 const BoxTools = ({
   attaches,
+  onMention,
   compact,
   typed,
   answerer,
   speech,
+  unavailable,
   stop,
-  running,
   status,
   children,
 }: {
   attaches: boolean;
+  /** Starts a mention, where the box mentions. */
+  onMention: (() => void) | undefined;
   compact: boolean;
   /** Something is typed: in one row on a phone, what answers shows only then. */
   typed: boolean;
   answerer: ReactNode;
   speech: PromptInputSpeechButtonProps | undefined;
+  /** Why the box can't dictate now. */
+  unavailable: string | undefined;
   stop: (() => void) | undefined;
   /**
-   * Grasp answers: with something typed, Send sends it for core to queue,
-   * and Stop stands of its own before it.
+   * Where Send (or Stop) stands: Stop while the answer hasn't ended and
+   * nothing is typed or attached; once something is, Send, which sends it
+   * for core to queue, in the same place.
    */
-  running: boolean;
-  /** Where Send (or Stop) stands: Stop while the answer hasn't ended and nothing is typed. */
   status: PromptStatus;
   children: ReactNode;
 }) => {
-  const { t } = useLingui();
   // In one row on a phone, what answers folds away at rest, so the
   // placeholder keeps its room, as #2503's row does.
   const phone = useNarrow();
   const folded = compact && phone && !typed;
   return (
     <>
-      <PromptInputTools>{attaches ? <AddMenu /> : null}</PromptInputTools>
+      <PromptInputTools>
+        {attaches || onMention !== undefined ? (
+          <AddMenu attaches={attaches} onMention={onMention} />
+        ) : null}
+      </PromptInputTools>
       <PromptInputTools align="end">
         {folded ? null : answerer}
-        {speech === undefined ? null : <PromptInputSpeechButton {...speech} />}
-        {running && typed && stop !== undefined ? (
-          <Button
-            aria-label={t({ message: "Stop", context: "stop an answer" })}
-            onClick={(event) => {
-              // It goes as the answer stops, and the focus with it: pressed
-              // by the keys, the text takes it, as PromptInputSubmit's Stop
-              // gives it; a tap leaves a phone's keyboard down.
-              const text =
-                event.detail === 0
-                  ? event.currentTarget
-                      .closest("form")
-                      ?.querySelector<HTMLElement>("[contenteditable=true]")
-                  : undefined;
-              stop();
-              text?.focus();
-            }}
-            size="icon-sm"
-          >
-            <Icon icon={SquareIcon} />
-          </Button>
-        ) : null}
+        <Microphone speech={speech} unavailable={unavailable} />
         <PromptInputSubmit
           status={status}
           {...(stop === undefined ? {} : { onStop: stop })}
@@ -358,8 +506,8 @@ interface ModelShown {
   models: readonly string[] | undefined;
   model: string | undefined;
   onModel: ((model: string) => void) | undefined;
-  efforts: readonly ModelEffort[];
-  onEffort: ((effort: ModelEffort) => void) | undefined;
+  efforts: Readonly<Record<string, ModelEfforts>>;
+  onEffort: ((model: string, effort: ModelEffort) => void) | undefined;
 }
 
 /** Whether the box shows the Model selector: models offered, one picked, and a way to pick. */
@@ -372,7 +520,8 @@ const showsModelPicker = ({ models, model, onModel }: ModelShown): boolean =>
 /** Whether the box shows how hard the model thinks, in its Model selector. */
 export const showsThinking = (shown: ModelShown): boolean =>
   showsModelPicker(shown) &&
-  shown.efforts.length > 0 &&
+  shown.model !== undefined &&
+  levelsOf(shown.efforts, shown.model).length > 0 &&
   shown.onEffort !== undefined;
 
 /** The model to answer with, to pick. */
@@ -387,9 +536,9 @@ const Answerer = ({
   models: readonly string[];
   model: string | undefined;
   onModel: ((model: string) => void) | undefined;
-  efforts: readonly ModelEffort[];
+  efforts: Readonly<Record<string, ModelEfforts>>;
   effort: ModelEffort | undefined;
-  onEffort: ((effort: ModelEffort) => void) | undefined;
+  onEffort: ((model: string, effort: ModelEffort) => void) | undefined;
 }) =>
   showsModelPicker({ models, model, onModel, efforts, onEffort }) &&
   model !== undefined &&
@@ -403,22 +552,6 @@ const Answerer = ({
       onModel={onModel}
     />
   ) : null;
-
-/** The files the question will carry, over the text: not removable while it is on its way. */
-const BoxFiles = ({
-  files,
-  busy,
-  onRemove,
-}: {
-  files: readonly CardFile[];
-  busy: boolean;
-  onRemove: ((id: string) => void) | undefined;
-}) =>
-  files.length === 0 ? null : (
-    <div {...stylex.props(styles.files)}>
-      <FileCards files={files} onRemove={busy ? undefined : onRemove} />
-    </div>
-  );
 
 /**
  * What the question is about, on the band above the box (subject-bar.tsx):
@@ -485,11 +618,30 @@ const noProviderBanner = (canConnect: boolean) => (
   </PromptInputBanner>
 );
 
-/** What the question is about, as the band above the box; a call too, as `noProviderBanner`. */
-const subjectBanner = (subject: SubjectBar | undefined) =>
-  subject === undefined ? null : (
-    <PromptInputBanner action={subject.more} icon={subject.icon}>
-      {subject.line}
+/** The files in the tray: not removable while the question is on its way. */
+const trayFiles = (
+  files: readonly CardFile[],
+  busy: boolean,
+  onRemove: ((id: string) => void) | undefined
+) =>
+  files.length === 0 ? null : (
+    <FileCards dense files={files} onRemove={busy ? undefined : onRemove} />
+  );
+
+/**
+ * The tray tucked over the capsule: what the question is about, and under
+ * it the files the question will carry, on one line that scrolls sideways
+ * however many there are; none while there is neither. A call too, as
+ * `noProviderBanner`.
+ */
+const trayBanner = (subject: SubjectBar | undefined, files: ReactNode) =>
+  subject === undefined && files === null ? null : (
+    <PromptInputBanner
+      icon={subject?.icon ?? false}
+      {...(subject === undefined ? {} : { action: subject.more })}
+      tray={files}
+    >
+      {subject?.line}
     </PromptInputBanner>
   );
 
@@ -518,8 +670,8 @@ const BoxMentions = () => {
   return <PromptInputMention triggers={triggers} />;
 };
 
-/** Where the model doesn't think, or nobody picks how hard. */
-const noLevels: readonly ModelEffort[] = [];
+/** Where no model thinks, or nobody picks how hard. */
+const noEfforts: Readonly<Record<string, ModelEfforts>> = {};
 
 /** Where nothing is mentioned. */
 const noMentions: readonly BoxMention[] = [];
@@ -746,7 +898,7 @@ export const Composer = ({
   models: offered,
   model,
   onModel,
-  efforts = noLevels,
+  efforts = noEfforts,
   effort,
   onEffort,
   unavailable,
@@ -756,7 +908,7 @@ export const Composer = ({
   reconnecting = false,
   onSend,
   onStop,
-  compact = false,
+  compact = true,
   dictates = true,
   label,
   placeholder,
@@ -787,13 +939,14 @@ export const Composer = ({
   model?: string;
   onModel?: (model: string) => void;
   /**
-   * The efforts `model` takes, least first, and the one the question
-   * names; none for a model that doesn't think, which shows the model
-   * alone.
+   * The efforts each of `models` takes (`chats.offered()`), the one the
+   * question names, and what picks a model at an effort; none for a model
+   * that doesn't think, which is a plain choice in the menu, and the box
+   * then shows the model alone.
    */
-  efforts?: readonly ModelEffort[];
+  efforts?: Readonly<Record<string, ModelEfforts>>;
   effort?: ModelEffort;
-  onEffort?: (effort: ModelEffort) => void;
+  onEffort?: (model: string, effort: ModelEffort) => void;
   /** Why core can't say which models there are, while it can't: a question held for them goes unsent. */
   unavailable?: string;
   /** Grasp's answer in this chat while it hasn't ended: none otherwise. */
@@ -807,7 +960,11 @@ export const Composer = ({
   onSend: () => void;
   /** Stops the answer being written; only where one can be. */
   onStop?: () => void;
-  /** One row, its tools, the text and Send side by side: the chat's idle bar. */
+  /**
+   * The capsule: one row, its tools, the text and Send side by side,
+   * opening into a card once the words take more than their line.
+   * Without it, the card at every length.
+   */
   compact?: boolean;
   /** Whether it offers dictation now: not while it is out of sight. */
   dictates?: boolean;
@@ -828,6 +985,8 @@ export const Composer = ({
 }) => {
   const { t } = useLingui();
   const mentioning = onMentions !== undefined;
+  // oxlint-disable-next-line react/hook-use-state -- made once, never set
+  const [controller] = useState(createTokenInputController);
   const [value, setValue] = useBoxValue(text, mentions);
   const models = offered ?? noModels;
   // No AI provider to call yet: the box takes nothing. Not while the models
@@ -851,9 +1010,10 @@ export const Composer = ({
   const note = noteOf(dictation.problem ?? failed, reconnecting);
   const typed = text.trim() !== "";
   const canConnect = useAdmin();
+  // Something to send, typed or attached: Send takes Stop's place.
   const status = statusesOf({
     answer,
-    typed,
+    typed: typed || files.length > 0,
     busy: busy || held,
     failed: failed !== undefined,
   });
@@ -872,7 +1032,7 @@ export const Composer = ({
     <PromptInput
       accent={look.accent}
       compact={compact}
-      heard={DictationHeard}
+      controller={controller}
       voiceField={loadVoiceHill}
       disabled={noProvider}
       edge={look.edge}
@@ -891,18 +1051,15 @@ export const Composer = ({
       {...(style === undefined ? {} : { style })}
       value={value}
     >
-      {/* The band above the box: no AI provider yet, else what the
-          question is about. */}
-      {noProvider ? noProviderBanner(canConnect) : subjectBanner(subject)}
+      {/* The tray above the box: no AI provider yet, else what the
+          question is about and the files it will carry. */}
+      {noProvider
+        ? noProviderBanner(canConnect)
+        : trayBanner(subject, trayFiles(files, busy, onRemoveFile))}
       {/* Under the box: why dictating stopped, else why the last question
           didn't go, else that the connection is coming back. Each send
           clears the first, so the newest shows. */}
       {note === undefined ? null : <PromptInputNote>{note}</PromptInputNote>}
-      {files.length === 0 ? null : (
-        <PromptInputHeader>
-          <BoxFiles busy={busy} files={files} onRemove={onRemoveFile} />
-        </PromptInputHeader>
-      )}
       <PromptInputBody>
         <PromptInputTextarea
           aria-label={label ?? t`Your question`}
@@ -913,12 +1070,13 @@ export const Composer = ({
         <BoxTools
           answerer={answerer}
           typed={typed}
+          onMention={mentionFrom(mentioning, controller, text)}
           attaches={onAttach !== undefined}
           compact={compact}
           speech={dictation.speech}
+          unavailable={dictation.unavailable}
           // Stop lets a held question go; else it stops the answer, where one can be.
           stop={held ? letGo : onStop}
-          running={answer !== undefined}
           status={status.send}
         >
           {children}

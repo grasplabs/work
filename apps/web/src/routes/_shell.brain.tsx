@@ -16,7 +16,6 @@ import { NoteActions } from "../brain/note-actions.tsx";
 import { onArticle } from "../brain/note-page.tsx";
 import { NoteReveal } from "../brain/note-reveal.tsx";
 import { readBrain } from "../brain/read-brain.ts";
-import { useChatBarShown } from "../chat/global-chat.tsx";
 import { useShownPage } from "../current-page.ts";
 import { PageCrumbs } from "../frame/page-crumbs.tsx";
 import { PageNotLoaded } from "../frame/page-states.tsx";
@@ -122,7 +121,6 @@ const noteBarStyles = stylex.create({
 
 const BrainLayout = () => {
   const { t } = useLingui();
-  const chatBar = useChatBarShown();
   const loaded = Route.useLoaderData();
   const shown = useShownPage();
   const noteId =
@@ -142,13 +140,7 @@ const BrainLayout = () => {
     ? crumbsTo(note, folderTree(brain.notes), atlas, brainLabel).slice(0, -1)
     : undefined;
   return (
-    <div
-      {...stylex.props(
-        isMap
-          ? brainStyles.canvasBody
-          : [brainStyles.body, chatBar && brainStyles.underChatBar]
-      )}
-    >
+    <div {...stylex.props(isMap ? brainStyles.canvasBody : brainStyles.body)}>
       {/* The brain, a part or a note; and over them, the layer that carries the brain's dots into a note's page. */}
       <div {...stylex.props(brainStyles.page)}>
         {/* The map's heading, for a screen reader: the map itself shows where you are. */}
