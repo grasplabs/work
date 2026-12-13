@@ -4,6 +4,7 @@ import type { ChatListUpdate, ChatSummary } from "@grasp-os/shared/chat";
 import { catalogGroups } from "@grasp-os/shared/connect-names";
 import type { Identity } from "@grasp-os/shared/rpc";
 import { SidebarProvider } from "@grasp-os/ui/components/sidebar";
+import { OrbIcon } from "@grasp-os/ui/lib/icons";
 import { i18n } from "@lingui/core";
 import { I18nProvider } from "@lingui/react";
 import {
@@ -536,21 +537,19 @@ describe("the sidebar's rows", () => {
   });
 
   it.each(["overview", "instructions"])(
-    "shows Stephen's evergreen orb in the sidebar on his %s page",
+    "marks Stephen's own row in the sidebar with the Orb on his %s page",
     async (tab) => {
       const { go } = await sidebarOn("/");
       await act(async () => {
         await go("/agents/organization", { tab });
       });
       await untilShown('[data-page="An agent"]');
-      const [orb] = reachable(
-        'a[href="/agents/organization"] [data-slot="agent-figure"]'
+      const [row] = reachable('a[href="/agents/organization"]');
+      const drawn = [...(row?.querySelectorAll("svg path") ?? [])].map((path) =>
+        path.getAttribute("d")
       );
-      const mark = orb instanceof HTMLElement ? orb.dataset : undefined;
-      expect({
-        shape: mark?.shape,
-        palette: mark?.palette,
-      }).toStrictEqual({ shape: "orb", palette: "evergreen" });
+      // The Orb's line: its round body and its two eyes.
+      expect(drawn).toStrictEqual(OrbIcon.map(([, { d }]) => d));
     }
   );
 

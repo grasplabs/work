@@ -10,7 +10,6 @@ import {
   radius,
   space,
 } from "@grasp-os/ui/lib/tokens.stylex";
-import { useReducedMotion } from "@grasp-os/ui/lib/utils";
 import { motionVars } from "@grasp-os/ui/lib/vars.stylex";
 import * as stylex from "@stylexjs/stylex";
 import { Link } from "@tanstack/react-router";
@@ -18,22 +17,19 @@ import { useId, useState } from "react";
 import type { ReactNode } from "react";
 
 import { agentCardMarker } from "./agent-card.stylex.ts";
-import { AgentFigure } from "./figure/agent-figure.tsx";
-import type {
-  FigureState as AgentFigureState,
-  OrbMotion,
-} from "./figure/body.ts";
-import { paletteColours } from "./figure/look.ts";
-import type { AgentFigureLook } from "./figure/look.ts";
+import { AgentOrb } from "./orb/agent-orb.tsx";
+import type { OrbState } from "./orb/engine.ts";
+import type { AgentPalette } from "./orb/palette.ts";
 
 // One agent as a compact desk card, on the rhythm of the Apps and Skills
 // grids: its words at the start (its name with how it stands, its job in
 // two lines, then whom it answers and when it works on its own, quiet) and
-// at the end its orb, the same living orb as in onboarding, in the
-// agent's own palette and turning in a way of its own (figure/). Paused,
-// the orb is still and grey. The whole card is one link. Resting on
-// it or reaching it with the keys, a few facts take the words' place,
-// beside the orb.
+// at the end the agent as the Orb (orb/), in its own colour. A grid of
+// them is a page of stills: an Orb comes alive, listening, while its card
+// is rested on or reached with the keys, and settles again after. Paused,
+// it sleeps, grey and still. The whole card is one link. Resting on it or
+// reaching it with the keys, a few facts take the words' place, beside the
+// Orb.
 
 /** The desk card's boxes, shared by the card and PageSkeletonAgents' placeholder. */
 export const agentCardStyles = stylex.create({
@@ -75,7 +71,7 @@ export const agentCardStyles = stylex.create({
     gap: space["1"],
     minWidth: 0,
   },
-  // The orb's place: a square a little larger than the orb, its soft light behind it.
+  // The Orb's place.
   orb: {
     position: "relative",
     display: "grid",
@@ -202,15 +198,6 @@ const styles = stylex.create({
     textAlign: "end",
     overflowWrap: "anywhere",
   },
-  // The orb's own soft light, behind it and inside its place only.
-  halo: (light: string) => ({
-    position: "absolute",
-    inset: 0,
-    borderRadius: "50%",
-    backgroundImage: `radial-gradient(closest-side, color-mix(in oklch, ${light} 28%, transparent), transparent)`,
-    pointerEvents: "none",
-  }),
-  haloResting: { opacity: 0.45 },
   make: {
     boxSizing: "border-box",
     minHeight: "8rem",
@@ -312,15 +299,13 @@ export interface AgentCardProps {
   name: string;
   /** What it is for, in up to two lines under the name. */
   job?: string;
-  /** Its palette (`lookOf(agent)`): on the card it is always an orb, whatever shape it keeps. */
-  look: AgentFigureLook;
-  /** How its orb's surface moves: `motionOf(agent.id)`. */
-  motion: OrbMotion;
+  /** Its palette (`paletteOf(agent)`): its Orb's colour. */
+  palette: AgentPalette;
   /** Whom it answers, on the quiet line: "Just for me", "Everyone", or a team's name. Left out, nothing. */
   audience?: string;
   /** When it works on its own, beside whom it answers ("Only when asked", its next run). Left out, nothing. */
   cadence?: string;
-  /** Paused: the orb asleep, still and grey. Say so in words too (a `status` badge). */
+  /** Paused: its Orb asleep, still and grey. Say so in words too (a `status` badge). */
   paused?: boolean;
   /** How it stands, beside its name: the host's own Badge ("Paused", "Last run failed"). */
   status?: ReactNode;
@@ -335,20 +320,25 @@ export interface AgentCardProps {
   headingLevel?: 2 | 3 | 4;
 }
 
-/** The orb's pose: asleep while paused, listening while the card is rested on or focused. */
+/** Asleep while paused; listening while near; otherwise idle. */
+const stateOf = (paused: boolean, near: boolean): OrbState => {
+  if (paused) {
+    return "sleep";
+  }
+  return near ? "listen" : "idle";
+};
+
+/**
+ * The Orb's state: asleep while paused; otherwise idle, and listening and alive while the card is
+ * rested on or focused. The page knows no more of what an agent is doing now.
+ */
 const usePose = (paused: boolean) => {
-  const reduced = useReducedMotion();
   const [hovered, setHovered] = useState(false);
   const [focused, setFocused] = useState(false);
-  let state: AgentFigureState = "idle";
-  if (paused) {
-    state = "asleep";
-  } else if (!reduced && (hovered || focused)) {
-    state = "listening";
-  }
+  const near = !paused && (hovered || focused);
   return {
-    state,
-    still: reduced || paused,
+    state: stateOf(paused, near),
+    live: near,
     near: {
       onPointerEnter: () => {
         setHovered(true);
@@ -411,8 +401,7 @@ const Meta = ({
 export const AgentCard = ({
   name,
   job,
-  look,
-  motion,
+  palette,
   audience,
   cadence,
   paused = false,
@@ -422,7 +411,7 @@ export const AgentCard = ({
   headingLevel = 2,
 }: AgentCardProps) => {
   const id = useId();
-  const { state, still, near } = usePose(paused);
+  const { state, live, near } = usePose(paused);
   const facts = details ?? [];
   const hasMeta = said(audience) || said(cadence);
   const ids = {
@@ -440,7 +429,6 @@ export const AgentCard = ({
   ]
     .filter((each) => each !== "")
     .join(" ");
-  const orb: AgentFigureLook = { shape: "orb", palette: look.palette };
   const desk = (
     <span {...stylex.props(agentCardStyles.desk)}>
       <span
@@ -470,21 +458,7 @@ export const AgentCard = ({
         ) : null}
       </span>
       <span data-slot="agent-card-orb" {...stylex.props(agentCardStyles.orb)}>
-        <span
-          aria-hidden="true"
-          {...stylex.props(
-            styles.halo(paletteColours(look.palette)[3] ?? colors.mint),
-            paused && styles.haloResting
-          )}
-        />
-        <AgentFigure
-          alive
-          look={orb}
-          motion={motion}
-          size="card"
-          state={state}
-          still={still}
-        />
+        <AgentOrb live={live} palette={palette} size="card" state={state} />
       </span>
       {facts.length > 0 ? <Details facts={facts} id={ids.details} /> : null}
     </span>

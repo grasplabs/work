@@ -10,10 +10,10 @@ import {
   CubeIcon,
   HouseIcon,
   MessageSquareIcon,
+  OrbIcon,
   PlusIcon,
   RepeatIcon,
   SettingsIcon,
-  UserSparklesIcon,
 } from "@grasp-os/ui/lib/icons";
 import { plural } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
@@ -114,7 +114,7 @@ const useGroups = ({
       {
         id: "agents",
         label: t`Agents`,
-        icon: UserSparklesIcon,
+        icon: OrbIcon,
         render: <Link to="/agents" />,
         current: at("/agents"),
       },

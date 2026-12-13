@@ -32,7 +32,8 @@ import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 
 import { useMinute } from "../../use-minute.ts";
-import { AgentMark } from "../figure/agent-mark.tsx";
+import { AgentOrb } from "../orb/agent-orb.tsx";
+import { paletteFrom } from "../orb/palette.ts";
 import { ChoiceCards } from "./choice-cards.tsx";
 import { frequencies } from "./model.ts";
 import type { Schedule, StepProps } from "./model.ts";
@@ -360,7 +361,7 @@ export const ScheduleStep = ({ setup, change, name }: StepProps) => {
             </Heading>
             <Item variant="outline">
               <ItemMedia align="center">
-                <AgentMark name={name} size="md" />
+                <AgentOrb palette={paletteFrom(name)} size="sm" />
               </ItemMedia>
               <ItemContent>
                 <ItemTitle>{t`${name} has something for you`}</ItemTitle>

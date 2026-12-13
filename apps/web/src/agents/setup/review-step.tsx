@@ -9,8 +9,8 @@ import * as stylex from "@stylexjs/stylex";
 import { modelName } from "../../chat/composer.tsx";
 import { ProviderMark } from "../../connections/provider-mark.tsx";
 import { formatList } from "../../format.ts";
-import { AgentFigure, AgentFigureAura } from "../figure/agent-figure.tsx";
-import { lookFromName } from "../figure/look.ts";
+import { AgentOrb } from "../orb/agent-orb.tsx";
+import { paletteFrom } from "../orb/palette.ts";
 import { abilities } from "./model.ts";
 import type { Schedule, StepProps } from "./model.ts";
 import { Question } from "./question.tsx";
@@ -18,8 +18,8 @@ import { useSetupWords } from "./words.ts";
 
 // The last look before it is made (Ruben, 21 November: one wide card, its
 // corners round, less cluttered): the agent's portrait as the Agents page
-// draws it (its light, its figure large and cropped by the corner, its
-// name and job) and, in the same card, what the setup said, each name
+// draws it (its name and job over its Orb, complete, in the colour it
+// keeps) and, in the same card, what the setup said, each name
 // over its value in plain words: its apps as their marks, what it can do
 // in one line, how it thinks, when it works and who can use it.
 
@@ -38,26 +38,14 @@ const styles = stylex.create({
     textAlign: "start",
   },
   portrait: {
-    position: "relative",
     display: "grid",
-    alignContent: "start",
+    gridTemplateRows: "auto 1fr",
+    gap: space["4"],
     minHeight: "17rem",
     padding: space["6"],
-    overflow: "hidden",
-    isolation: "isolate",
   },
-  figure: {
-    position: "absolute",
-    insetBlockEnd: "-3rem",
-    insetInlineEnd: "-3rem",
-    zIndex: 0,
-  },
-  words: {
-    position: "relative",
-    zIndex: 1,
-    display: "grid",
-    gap: space["2"],
-  },
+  orb: { alignSelf: "end", justifySelf: "center" },
+  words: { display: "grid", gap: space["2"] },
   facts: { alignSelf: "center", padding: space["6"] },
   marks: {
     display: "flex",
@@ -102,7 +90,6 @@ export const ReviewStep = ({ setup, name, apps, teams }: StepProps) => {
   const { t } = useLingui();
   const words = useSetupWords();
   const scheduleLine = useScheduleLine();
-  const look = lookFromName(name);
   const chosenApps = apps.filter(({ id }) => setup.apps.has(id));
   const chosenTeams = teams.filter(({ teamId }) => setup.teams.has(teamId));
   const thinksWith =
@@ -129,16 +116,19 @@ export const ReviewStep = ({ setup, name, apps, teams }: StepProps) => {
       <Card padding="none">
         <div {...stylex.props(styles.card)}>
           <div {...stylex.props(styles.portrait)}>
-            <AgentFigureAura ground="page" look={look} />
-            <span {...stylex.props(styles.figure)}>
-              <AgentFigure look={look} size="xl" state="done" />
-            </span>
             <span {...stylex.props(styles.words)}>
               <Heading level={2} size="default">
                 {name}
               </Heading>
               <CardDescription>{setup.job}</CardDescription>
             </span>
+            <AgentOrb
+              live
+              palette={paletteFrom(name)}
+              size="lg"
+              state="complete"
+              style={styles.orb}
+            />
           </div>
           <div {...stylex.props(styles.facts)}>
             <KeyValueList

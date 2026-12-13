@@ -3,7 +3,7 @@ import { BAYER_MATRIX, DITHER_LEVELS } from "@grasp-os/ui/lib/utils";
 import * as stylex from "@stylexjs/stylex";
 import { useEffect, useRef } from "react";
 
-// A pencil writing, dithered as an agent's figure is (Ruben, 19 Nov 2026:
+// A pencil writing, dithered (Ruben, 19 Nov 2026:
 // "a dither pencil that is writing"): it writes a line of joined loops,
 // lifts, the line fades, and it writes again. Drawn on a canvas in 2px
 // cells, each lit by the Bayer threshold between two of its lights, from

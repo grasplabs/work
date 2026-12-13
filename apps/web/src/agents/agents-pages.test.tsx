@@ -305,6 +305,8 @@ const cards = () =>
       to: links.find((href) => href?.startsWith("/agents/") === true),
       chat: links.filter((href) => href?.startsWith("/?agent=") === true),
       text,
+      // Its Orb, as it is drawn: its colour, and how it stands.
+      orb: row.querySelector<HTMLElement>("[data-slot='agent-orb']")?.dataset,
     };
   });
 
@@ -459,6 +461,8 @@ describe("the company's agents, on pages of their own", () => {
         ),
         alone: scribesCard?.text.includes("Just for me"),
         paused: idlesCard?.text.includes("Paused"),
+        // A paused agent's Orb sleeps; one at work stands awake.
+        asleep: [scribesCard?.orb?.state, idlesCard?.orb?.state],
         newAgent: document.querySelector("a[href='/agents/new']") !== null,
       }).toStrictEqual({
         cards: [
@@ -469,6 +473,7 @@ describe("the company's agents, on pages of their own", () => {
         groups: [true, true, false],
         alone: true,
         paused: true,
+        asleep: ["idle", "sleep"],
         newAgent: true,
       });
     });
@@ -618,13 +623,22 @@ describe("the company's agents, on pages of their own", () => {
       );
       // With no tab in the address and none of their own, the company's:
       // Milan too, though he answers nobody yet.
+      // Stephen is the Orb in its own jade, awake; Milan, paused, asleep.
       const orb = document.querySelector<HTMLElement>(
-        "a[href='/agents/organization'] [data-slot='agent-figure']"
+        "a[href='/agents/organization'] [data-slot='agent-orb']"
       );
+      const milans = cards().find(({ name }) => name === "Milan")?.orb;
       expect({
-        shape: orb?.dataset.shape,
         palette: orb?.dataset.palette,
-      }).toStrictEqual({ shape: "orb", palette: "evergreen" });
+        colour: orb?.dataset.colour,
+        state: orb?.dataset.state,
+        milan: milans?.state,
+      }).toStrictEqual({
+        palette: "evergreen",
+        colour: "#36BD7F",
+        state: "idle",
+        milan: "sleep",
+      });
       const organization = {
         tabs: tabs(),
         cards: cards(),
