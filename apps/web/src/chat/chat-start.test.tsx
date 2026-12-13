@@ -253,6 +253,19 @@ const shown = async (
             await Promise.resolve({ statements: ["A note"], teams: [] }),
         },
         connections: {
+          catalog: async () =>
+            await Promise.resolve({
+              entries: [
+                {
+                  id: "google",
+                  name: "Google Workspace",
+                  source: "native",
+                  suite: true,
+                  offered: true,
+                  categories: [],
+                },
+              ],
+            }),
           list: async () =>
             await Promise.resolve([
               { scope: "shared", suite: true, status: "active" },

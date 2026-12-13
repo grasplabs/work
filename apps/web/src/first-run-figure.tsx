@@ -1,8 +1,6 @@
-import { AgentFigure } from "./agents/figure/agent-figure.tsx";
-import { stephensLook } from "./agents/figure/look.ts";
-import { useLessMotion } from "./brain/less-motion.ts";
+import { AgentOrb } from "./agents/orb/agent-orb.tsx";
+import { stephensPalette } from "./agents/orb/palette.ts";
 
-export const FirstRunFigure = () => {
-  const still = useLessMotion();
-  return <AgentFigure look={stephensLook} size="lg" still={still} />;
-};
+export const FirstRunFigure = () => (
+  <AgentOrb follow live palette={stephensPalette} size="xl" />
+);

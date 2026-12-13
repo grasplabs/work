@@ -112,7 +112,7 @@ for (const width of [390, 1440]) {
     await page.goto("/agents");
     const main = page.getByRole("main");
     await expect(
-      main.getByRole("heading", { name: "Agents", level: 1 })
+      main.getByRole("heading", { name: "Set up your first agent", level: 1 })
     ).toBeVisible();
     await page.keyboard.press("Tab");
     await expect(main.getByRole("button", { name: TOGGLE })).toBeFocused();

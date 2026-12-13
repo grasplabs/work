@@ -9,16 +9,13 @@ import type {
 import type { Member } from "@grasp-os/shared/members";
 import type { StephenReach } from "@grasp-os/shared/stephen-reach";
 import { Badge } from "@grasp-os/ui/components/badge";
-import { Button } from "@grasp-os/ui/components/button";
 import { PageHeader } from "@grasp-os/ui/components/page-header";
 import { SectionHeader } from "@grasp-os/ui/components/section-header";
 import { Tabs, TabsContent } from "@grasp-os/ui/components/tabs";
-import { Icon, PlusIcon } from "@grasp-os/ui/lib/icons";
 import { space } from "@grasp-os/ui/lib/tokens.stylex";
 import { plural } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
-import { Link } from "@tanstack/react-router";
 import type { ReactNode } from "react";
 
 import { modelName } from "../chat/composer.tsx";
@@ -313,23 +310,18 @@ const AgentTabs = ({
           onTab(chosen);
         }
       }}
-      // With no tab in the address, My agents while there are any, else the company's.
-      value={tab ?? (mine.length > 0 ? "mine" : "organization")}
+      value={tab ?? "mine"}
     >
       <div {...stylex.props(styles.tabsRoom)}>
         <AgentTabList organizationCount={agents.length} />
       </div>
       <TabsContent value="mine">
-        {mine.length === 0 ? (
-          <EmptyAgents makesOwn={makesOwn} />
-        ) : (
-          <AgentGrid
-            agents={mine}
-            facts={facts}
-            scope="mine"
-            createLine={makesOwn ? createLine : undefined}
-          />
-        )}
+        <AgentGrid
+          agents={mine}
+          facts={facts}
+          scope="mine"
+          createLine={makesOwn ? createLine : undefined}
+        />
       </TabsContent>
       <TabsContent value="organization">
         {/* Never empty: the company's first agent is always the organization's. */}
@@ -369,7 +361,7 @@ export const AgentsOverview = ({
   makesOwn: boolean;
   /** For admins: the agents people offered the company, and who they are. */
   offered?: { agents: readonly Agent[]; people: readonly Member[] } | undefined;
-  /** The tab the address names; none shows the first with agents in it. */
+  /** The tab the address names. The page starts with the person's own agents. */
   tab: AgentsTab | undefined;
   /** Puts the tab chosen in the address. */
   onTab: (tab: AgentsTab) => void;
@@ -388,16 +380,16 @@ export const AgentsOverview = ({
           failed: false,
         }
       : factsOf(shown.managed);
-  const none = agents.length === 0 && mine.length === 0;
-  const newAgent =
-    makes && !makesOwn ? (
-      <Button asChild size="sm">
-        <Link to="/agents/new">
-          <Icon icon={PlusIcon} />
-          {t`New agent`}
-        </Link>
-      </Button>
-    ) : undefined;
+  if (mine.length === 0 && (tab !== "organization" || agents.length === 0)) {
+    return (
+      <CalmPage>
+        <EmptyAgents
+          canCreate={makesOwn || makes}
+          organization={agents.length > 0}
+        />
+      </CalmPage>
+    );
+  }
   const company =
     offered === undefined ? null : (
       <OfferedAgents offered={offered.agents} people={offered.people} />
@@ -407,22 +399,7 @@ export const AgentsOverview = ({
       <div {...stylex.props(pageText.text)}>
         <AgentsOff />
         <PageHeader title={t`Agents`} />
-        {none ? (
-          <EmptyAgents makesOwn={makesOwn} companyAction={newAgent} />
-        ) : null}
-        {!none && managed !== undefined ? (
-          <AgentTabs
-            agents={agents}
-            company={company}
-            facts={facts}
-            makes={makes}
-            makesOwn={makesOwn}
-            mine={mine}
-            onTab={onTab}
-            tab={tab}
-          />
-        ) : null}
-        {!none && managed === undefined ? (
+        {managed === undefined ? (
           <section {...stylex.props(styles.group)}>
             <SectionHeader
               description={t`Only you see and ask these.`}
@@ -436,9 +413,18 @@ export const AgentsOverview = ({
               createLine={makesOwn ? t`Set it up just for you.` : undefined}
             />
           </section>
-        ) : null}
-        {/* Without tabs, what an admin keeps of the company stands under the cards. */}
-        {none || managed === undefined ? company : null}
+        ) : (
+          <AgentTabs
+            agents={agents}
+            company={company}
+            facts={facts}
+            makes={makes}
+            makesOwn={makesOwn}
+            mine={mine}
+            onTab={onTab}
+            tab={tab}
+          />
+        )}
       </div>
     </CalmPage>
   );

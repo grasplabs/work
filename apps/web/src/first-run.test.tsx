@@ -4,7 +4,7 @@ import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { describe, expect, it } from "vite-plus/test";
 
-import { FirstRun } from "./first-run.tsx";
+import { FirstRun, FirstRunExample } from "./first-run.tsx";
 import { wordsOf } from "./test-words.ts";
 
 Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
@@ -20,16 +20,9 @@ describe("First run", () => {
         root.render(
           <FirstRun
             centre={<span>Portrait</span>}
-            items={["Mail", "Time", "Files", "Bell", "Person"]}
+            items={["bell", "mail", "calendar", "folder", "person"]}
             title="Plan the day"
             description="Start with the calendar."
-            examples={[
-              {
-                icon: CalendarIcon,
-                title: "Meetings",
-                description: "See today's agenda.",
-              },
-            ]}
             primary={
               <button
                 type="button"
@@ -50,7 +43,13 @@ describe("First run", () => {
                 Skip
               </button>
             }
-          />
+          >
+            <FirstRunExample
+              icon={CalendarIcon}
+              title="Meetings"
+              description="See today's agenda."
+            />
+          </FirstRun>
         );
       });
       expect(host.textContent).toContain("Portrait");

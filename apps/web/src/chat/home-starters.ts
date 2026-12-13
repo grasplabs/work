@@ -1,5 +1,4 @@
 import type { ChatPlanKind } from "@grasp-os/shared/chat";
-import type { Opportunity } from "@grasp-os/shared/opportunities";
 import {
   BrainIcon,
   CalendarIcon,
@@ -13,12 +12,9 @@ import type { IconData } from "@grasp-os/ui/lib/icons";
 import type { MessageDescriptor } from "@lingui/core";
 import { msg, plural } from "@lingui/core/macro";
 
-import { titleOf } from "../brain/opportunity-drafts.ts";
-
 // What Chat's start offers someone who has never chatted (home-first-run.tsx):
 // up to four starting points, chosen from what Grasp already knows of
-// them. What the Brain learned of the company, the routine that costs the
-// most time, their mail and calendar (or connecting them), and making
+// them. What the Brain learned of the company, opportunities for admins, their mail and calendar (or connecting them), and making
 // something (or, for who doesn't build, the Brain). A starter either
 // fills the box with a question, for the person to change and send, or
 // leads to the page it is about. Pure, so the choice is tested on its own.
@@ -29,10 +25,8 @@ export interface HomeFacts {
   brainNotes: number;
   /** How many teams the Brain knows. */
   brainTeams: number;
-  /** The routine that takes the most time, for an admin; none for anyone else. */
-  topOpportunity: Opportunity | undefined;
-  /** Whether the person's own mail and calendar are connected and working. */
-  hasMail: boolean;
+  admin: boolean;
+  mail: "active" | "offered" | "unavailable";
   /** Whether the person builds Apps and workflows. */
   canBuild: boolean;
   /** How many Apps the person can see. */
@@ -41,8 +35,9 @@ export interface HomeFacts {
 
 /** Where a starter leads. */
 export type HomeStarterLink =
-  | { to: "/"; search: { make: ChatPlanKind; opportunity?: string } }
+  | { to: "/"; search: { make: ChatPlanKind } }
   | { to: "/connectors" }
+  | { to: "/brain/opportunities" }
   | { to: "/brain" };
 
 /** One starting point: a question for the box, or a page to go to. */
@@ -55,15 +50,6 @@ export type HomeStarter = {
   | { kind: "prompt"; prompt: MessageDescriptor }
   | ({ kind: "link" } & HomeStarterLink)
 );
-
-/** The routine that takes the most time of those still open: not put aside, not covered by an App. */
-export const pickTopOpportunity = (
-  opportunities: readonly Opportunity[]
-): Opportunity | undefined =>
-  opportunities
-    .filter(({ dismissed, covers }) => !dismissed && covers === null)
-    .toSorted((a, b) => (b.hoursPerWeek ?? -1) - (a.hoursPerWeek ?? -1))
-    .at(0);
 
 /** What the Brain learned, as a question for the box. */
 const brainStarter = ({ brainTeams: teams }: HomeFacts): HomeStarter => ({
@@ -81,47 +67,18 @@ const brainStarter = ({ brainTeams: teams }: HomeFacts): HomeStarter => ({
   prompt: msg`Summarise what you know about our company, team by team, and where you still have questions.`,
 });
 
-/** The routine that takes the most time: making something for it, or asking how. */
-const opportunityStarter = (
-  opportunity: Opportunity,
-  locale: string
-): HomeStarter => {
-  const name = titleOf(opportunity, locale);
-  const hours =
-    opportunity.hoursPerWeek === null
-      ? undefined
-      : Math.max(1, Math.round(opportunity.hoursPerWeek));
-  const description =
-    hours === undefined
-      ? msg`${name}. Found in how your company works.`
-      : msg`${plural(hours, {
-          one: `${name}, about # hour a week.`,
-          other: `${name}, about # hours a week.`,
-        })}`;
-  const { form, routine } = opportunity;
-  const shared = {
-    key: "opportunity",
-    icon: HourglassIcon,
-    title: msg`Where we lose the most time`,
-    description,
-  };
-  return form === "app" || form === "workflow"
-    ? {
-        ...shared,
-        kind: "link",
-        to: "/",
-        search: { make: form, opportunity: routine },
-      }
-    : {
-        ...shared,
-        kind: "prompt",
-        prompt: msg`How could we spend less time on "${name}"? Show me where the time goes and what Grasp could take over.`,
-      };
+const opportunityStarter: HomeStarter = {
+  key: "opportunity",
+  icon: HourglassIcon,
+  title: msg`Where we lose the most time`,
+  description: msg`What Grasp could automate, largest first.`,
+  kind: "link",
+  to: "/brain/opportunities",
 };
 
 /** Mail and calendar: a brief on today, or connecting them first. */
 const mailStarter = (facts: HomeFacts): HomeStarter =>
-  facts.hasMail
+  facts.mail === "active"
     ? {
         key: "today",
         icon: CalendarIcon,
@@ -173,20 +130,9 @@ const buildStarter = (facts: HomeFacts): HomeStarter => {
   };
 };
 
-/**
- * Up to four starting points for someone's first time on Chat's start, in
- * their order: the Brain's summary where it holds anything, the routine
- * that takes the most time where one was found, mail and calendar, and
- * making something. `locale` names the routine as its page does.
- */
-export const homeStartersOf = (
-  facts: HomeFacts,
-  locale = "en"
-): readonly HomeStarter[] => [
+export const homeStartersOf = (facts: HomeFacts): readonly HomeStarter[] => [
   ...(facts.brainNotes > 0 ? [brainStarter(facts)] : []),
-  ...(facts.topOpportunity === undefined
-    ? []
-    : [opportunityStarter(facts.topOpportunity, locale)]),
-  mailStarter(facts),
+  ...(facts.admin && facts.brainNotes > 0 ? [opportunityStarter] : []),
+  ...(facts.mail === "unavailable" ? [] : [mailStarter(facts)]),
   buildStarter(facts),
 ];

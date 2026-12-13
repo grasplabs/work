@@ -94,7 +94,11 @@ const AgentsLoading = () => {
     <CalmPage>
       <AgentsSkeleton
         cards={4}
-        toolbar={admin ? <AgentTabsWaiting tab={tab} /> : undefined}
+        toolbar={
+          admin && tab === "organization" ? (
+            <AgentTabsWaiting tab={tab} />
+          ) : undefined
+        }
       />
     </CalmPage>
   );

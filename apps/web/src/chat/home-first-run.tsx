@@ -1,4 +1,5 @@
 import { canBuild, isAdmin } from "@grasp-os/shared/roles";
+import type { Identity } from "@grasp-os/shared/rpc";
 import { IconTile } from "@grasp-os/ui/components/icon-tile";
 import {
   colors,
@@ -13,8 +14,9 @@ import * as stylex from "@stylexjs/stylex";
 import { Link, useRouteContext } from "@tanstack/react-router";
 
 import { useCoreRead } from "../apps/use-core-read.ts";
+import { offeredSuites, personalSuite } from "../connections/personal-suite.ts";
 import type { Session } from "../core.ts";
-import { homeStartersOf, pickTopOpportunity } from "./home-starters.ts";
+import { homeStartersOf } from "./home-starters.ts";
 import type { HomeFacts, HomeStarter } from "./home-starters.ts";
 
 // Under the box on Chat's start, for someone who has never chatted:
@@ -71,7 +73,7 @@ const styles = stylex.create({
     transitionProperty: "background-color, border-color",
     transitionDuration: {
       default: duration.ui,
-      "@media (prefers-reduced-motion: reduce)": "0s",
+      [media.reducedMotion]: "0s",
     },
     transitionTimingFunction: duration.ease,
     outlineWidth: { default: 0, ":focus-visible": 2 },
@@ -101,32 +103,35 @@ const styles = stylex.create({
   },
 });
 
-/** What the starters are chosen from, each read on its own; nothing known where one is refused. */
+const mailFor = async (session: Session): Promise<HomeFacts["mail"]> => {
+  const suite = await personalSuite(session);
+  if (suite === "active") {
+    return "active";
+  }
+  const suites = suite === "none" ? await offeredSuites(session) : [];
+  return suites.length > 0 ? "offered" : "unavailable";
+};
+
+/** Only opening Opportunities should ask core to retry unfinished proposals. */
 const readFacts = async (
   session: Session,
-  role: string
+  { role, staff }: Identity
 ): Promise<HomeFacts> => {
   const builds = canBuild(role);
-  const [brain, connections, opportunities, apps] = await Promise.allSettled([
+  const [brain, mail, apps] = await Promise.allSettled([
     session.brain.thinking(),
-    session.connections.list(),
-    isAdmin(role) ? session.opportunities.list() : Promise.resolve([]),
+    staff ? undefined : mailFor(session),
     builds ? session.apps.overview() : Promise.resolve([]),
   ]);
   return {
     brainNotes:
       brain.status === "fulfilled" ? brain.value.statements.length : 0,
     brainTeams: brain.status === "fulfilled" ? brain.value.teams.length : 0,
-    topOpportunity:
-      opportunities.status === "fulfilled"
-        ? pickTopOpportunity(opportunities.value)
-        : undefined,
-    hasMail:
-      connections.status === "fulfilled" &&
-      connections.value.some(
-        ({ scope, suite, status }) =>
-          scope === "personal" && suite === true && status === "active"
-      ),
+    admin: isAdmin(role),
+    mail:
+      mail.status === "fulfilled"
+        ? (mail.value ?? "unavailable")
+        : "unavailable",
     canBuild: builds,
     appCount: apps.status === "fulfilled" ? apps.value.length : 0,
   };
@@ -180,7 +185,7 @@ const Starter = ({
     );
   }
   return (
-    <Link to={starter.to} {...stylex.props(styles.card)}>
+    <Link preload={false} to={starter.to} {...stylex.props(styles.card)}>
       <StarterWords starter={starter} />
     </Link>
   );
@@ -192,18 +197,18 @@ export const HomeFirstRun = ({
 }: {
   onPick: ((text: string) => void) | undefined;
 }) => {
-  const { t, i18n } = useLingui();
+  const { t } = useLingui();
   const { identity } = useRouteContext({ from: "/_shell" });
   const read = useCoreRead(
     `home-first-run/${identity.userId}/${identity.role}`,
-    async (session) => await readFacts(session, identity.role)
+    async (session) => await readFacts(session, identity)
   );
   if (read?.state !== "ready") {
     return null;
   }
   return (
     <ul aria-label={t`Ways to start`} {...stylex.props(styles.grid)}>
-      {homeStartersOf(read.data, i18n.locale).map((starter) => (
+      {homeStartersOf(read.data).map((starter) => (
         <li key={starter.key} {...stylex.props(styles.item)}>
           <Starter onPick={onPick} starter={starter} />
         </li>

@@ -12,6 +12,8 @@ import { I18nProvider } from "@lingui/react";
 import {
   createMemoryHistory,
   createRootRoute,
+  createRoute,
+  useSearch,
   createRouter,
   RouterProvider,
 } from "@tanstack/react-router";
@@ -25,7 +27,10 @@ import { AgentPage } from "./agent-page.tsx";
 import type { FirstAgentAccess } from "./agent-page.tsx";
 import { AgentsOverview } from "./agents-overview.tsx";
 import type { ManagedAgents } from "./agents-overview.tsx";
+import { ManualAgent } from "./manual-agent.tsx";
+import { newAgentSearch } from "./new-agent-way.ts";
 import { OwnAgentsCard } from "./own-agents-admin.tsx";
+import { agentsTabOf } from "./tabs.tsx";
 import type { AgentsTab, AgentTab } from "./tabs.tsx";
 
 // The Agents page and one agent's page, on what their routes read from
@@ -232,10 +237,38 @@ const mounted = async (shown: ReactNode): Promise<Asked> => {
       }) => Promise<T>
     ): Promise<T> => await action({ connections, instructions, orgSettings }),
   };
-  const rootRoute = createRootRoute({ component: () => <main>{shown}</main> });
+  const rootRoute = createRootRoute();
+  const overview = createRoute({
+    getParentRoute: () => rootRoute,
+    path: "/agents",
+    component: () => <main>{shown}</main>,
+    validateSearch: (search: Record<string, unknown>) => ({
+      tab: agentsTabOf(search.tab),
+    }),
+  });
+  const create = createRoute({
+    getParentRoute: () => rootRoute,
+    path: "/agents/new",
+    validateSearch: newAgentSearch,
+    component: (): ReactNode => {
+      const { way, template } = create.useSearch();
+      return way === "manual" ? (
+        <ManualAgent
+          apps={[]}
+          company={false}
+          models={[]}
+          own
+          personId="user-me"
+          taken={[]}
+          teams={[]}
+          templateKey={template}
+        />
+      ) : null;
+    },
+  });
   const router = createRouter({
-    routeTree: rootRoute,
-    history: createMemoryHistory(),
+    routeTree: rootRoute.addChildren([overview, create]),
+    history: createMemoryHistory({ initialEntries: ["/agents"] }),
     context: { core },
   });
   const host = document.createElement("div");
@@ -329,6 +362,7 @@ const Overview = ({
   Partial<Pick<ComponentProps<typeof AgentsOverview>, "own" | "makesOwn">> & {
     at?: AgentsTab;
   }) => {
+  const search = useSearch({ strict: false });
   const [tab, setTab] = useState(at);
   return (
     <AgentsOverview
@@ -336,7 +370,7 @@ const Overview = ({
       makesOwn={makesOwn}
       onTab={setTab}
       own={own}
-      tab={tab}
+      tab={tab ?? agentsTabOf(search.tab)}
     />
   );
 };
@@ -428,7 +462,7 @@ describe("the company's agents, on pages of their own", () => {
         newAgent: document.querySelector("a[href='/agents/new']") !== null,
         chats: document.querySelector("a[href^='/?agent=']") !== null,
         tabs: tabs(),
-        notice: text.includes("Agents don't answer yet"),
+        notice: text.includes("Agents don't answer in chats or Teams yet."),
       }).toStrictEqual({
         cards: [],
         newAgent: false,
@@ -478,23 +512,30 @@ describe("the company's agents, on pages of their own", () => {
       });
     });
 
-    it("tells someone who may make an agent of their own that they can, where they have none", async () => {
-      await mounted(
-        <Overview makes={false} makesOwn managed={undefined} own={[]} />
+    it("opens a chosen task as an editable draft in setup", async () => {
+      const asked = await mounted(
+        <Overview makes={false} makesOwn managed={undefined} />
       );
-      expect({
-        page: document.querySelector("h1")?.textContent,
-        setup: document.querySelector("h2")?.textContent,
-        notice: document.body.textContent?.includes("Agents don't answer yet"),
-        actions: [...document.querySelectorAll("a[href='/agents/new']")].map(
-          (link) => link.textContent
-        ),
-      }).toStrictEqual({
-        page: "Agents",
-        setup: "Set up your first agent",
-        notice: true,
-        actions: ["New agent"],
-      });
+      await press(document.querySelector("a[href*='template=meetings']"));
+      expect(
+        document.querySelector<HTMLInputElement>('input[aria-label="Name"]')
+          ?.value
+      ).toBe("Meeting prep");
+      await press(
+        [...document.querySelectorAll("button")].find(
+          (button) => button.textContent === "Next"
+        )
+      );
+      const job = document.querySelector<HTMLInputElement>(
+        'input[aria-label="What it is for"]'
+      );
+      expect({ job: job?.value, editable: job?.readOnly, asked }).toStrictEqual(
+        {
+          job: "Gathers what to know before each meeting.",
+          editable: false,
+          asked: [],
+        }
+      );
     });
 
     it("shows an admin how many agents of their own each person has and what they cost, never their names, and turns them off", async () => {
@@ -617,6 +658,7 @@ describe("the company's agents, on pages of their own", () => {
       await mounted(
         <Overview
           makes
+          at="organization"
           managed={{
             ...managed,
             agents: managed.agents.map((agent) =>
@@ -628,8 +670,6 @@ describe("the company's agents, on pages of their own", () => {
           // The admin isn't in Claire's teams; Milan is paused.
         />
       );
-      // With no tab in the address and none of their own, the company's:
-      // Milan too, though he answers nobody yet.
       // Stephen is the Orb in its own jade, awake; Milan, paused, asleep.
       const orb = document.querySelector<HTMLElement>(
         "a[href='/agents/organization'] [data-slot='agent-orb']"
@@ -696,62 +736,48 @@ describe("the company's agents, on pages of their own", () => {
       });
     });
 
-    it("opens an admin with no agent of their own on the organization's, with no tab in the address", async () => {
-      await mounted(<Overview makes managed={allShared} />);
+    it("starts with setup alone and lets an admin see the organization's agents and return", async () => {
+      await mounted(<Overview makes makesOwn managed={allShared} />);
+      const links = [...document.querySelectorAll("main a")];
       expect({
+        headings: [...document.querySelectorAll("h1")].map(
+          (heading) => heading.textContent
+        ),
+        tabs: tabs(),
+        actions: links.map((link) => link.textContent),
+        notice: document.body.textContent?.includes(
+          "You can set up agents now, but they don't answer in chats or Teams yet."
+        ),
+      }).toStrictEqual({
+        headings: ["Set up your first agent"],
+        tabs: [],
+        actions: [
+          expect.stringContaining("Sort the inbox"),
+          expect.stringContaining("Prepare meetings"),
+          expect.stringContaining("Write the weekly report"),
+          "New agent",
+          "See your organization's agents",
+        ],
+        notice: true,
+      });
+      expect(links[3]?.getAttribute("href")).toBe("/agents/new");
+      await press(links.at(-1));
+      expect({
+        title: document.querySelector("h1")?.textContent,
         tabs: tabs(),
         cards: cards().map(({ name }) => name),
       }).toStrictEqual({
+        title: "Agents",
         tabs: [
           { name: "My agents", chosen: false },
           { name: "Organization, 3 agents", chosen: true },
         ],
         cards: ["Stephen", "Claire", "Milan"],
       });
-    });
-
-    it("opens on the tab the address names, and says so where it has no agents", async () => {
-      await mounted(<Overview at="mine" makes makesOwn managed={allShared} />);
-      expect({
-        tabs: tabs(),
-        cards: cards().map(({ name }) => name),
-        examples: [...document.querySelectorAll('[data-slot="card"] li')].map(
-          (row) => row.textContent
-        ),
-        starts: [...document.querySelectorAll("a[href='/agents/new']")].map(
-          (link) => link.textContent
-        ),
-      }).toStrictEqual({
-        tabs: [
-          { name: "My agents", chosen: true },
-          { name: "Organization, 3 agents", chosen: false },
-        ],
-        cards: [],
-        examples: [
-          expect.stringContaining("Sort the inbox"),
-          expect.stringContaining("Prepare meetings"),
-          expect.stringContaining("Write the weekly report"),
-        ],
-        starts: ["New agent"],
-      });
-    });
-
-    it("offers New agent on an empty My agents tab when personal creation is on", async () => {
-      await mounted(
-        <Overview
-          at="mine"
-          makes
-          makesOwn
-          managed={{ ...managed, agents: managed.agents.slice(0, 1) }}
-        />
+      await press(tabNamed("My agents"));
+      expect(document.querySelector("h1")?.textContent).toBe(
+        "Set up your first agent"
       );
-      expect(tabs()).toStrictEqual([
-        { name: "My agents", chosen: true },
-        { name: "Organization, 1 agent", chosen: false },
-      ]);
-      const create = document.querySelector('[role="tabpanel"] a');
-      expect(create?.getAttribute("href")).toBe("/agents/new");
-      expect(create?.textContent).toBe("New agent");
     });
 
     it("puts an admin's own agents under My agents, and none of the company's", async () => {
@@ -938,7 +964,13 @@ describe("the company's agents, on pages of their own", () => {
         agents: managed.agents.map((agent) => ({ ...agent, settings: null })),
       };
       await mounted(
-        <Overview makes={false} makesOwn={false} managed={unread} own={[]} />
+        <Overview
+          at="organization"
+          makes={false}
+          makesOwn={false}
+          managed={unread}
+          own={[]}
+        />
       );
       const [firstCard, clairesCard] = cards();
       const onCards = {

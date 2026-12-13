@@ -797,10 +797,6 @@ msgstr "{holder}: {member}"
 msgid "{host} +{more}"
 msgstr "{host} +{more}"
 
-#: src/chat/home-starters.ts
-msgid "{hours, plural, one {{name}, about # hour a week.} other {{name}, about # hours a week.}}"
-msgstr "{hours, plural, one {{name}, cerca de # hora a la semana.} other {{name}, unas # horas a la semana.}}"
-
 #: src/brain/thinking/use-thinking.ts
 msgid "{hours, plural, one {# hour a week in all that Grasp can count} other {# hours a week in all that Grasp can count}}"
 msgstr "{hours, plural, one {# hora a la semana en todo lo que Grasp puede contar} other {# horas a la semana en todo lo que Grasp puede contar}}"
@@ -1252,10 +1248,6 @@ msgstr "{name}: en pausa"
 #: src/agents/agent-overview.tsx
 msgid "{name}: runs"
 msgstr "{name}: se ejecuta"
-
-#: src/chat/home-starters.ts
-msgid "{name}. Found in how your company works."
-msgstr "{name}. Encontrado en cómo trabaja tu empresa."
 
 #: src/workflows/workflow-section.tsx
 msgid "{name}'s page"
@@ -2869,6 +2861,10 @@ msgstr "Agente no encontrado"
 #: src/routes/_shell.agents.new.tsx
 msgid "Agents"
 msgstr "Agentes"
+
+#: src/agents/agent-empty.tsx
+msgid "Agents don't answer in chats or Teams yet."
+msgstr "Los agentes aún no responden en los chats ni en Teams."
 
 #: src/agents/agents-off.tsx
 msgid "Agents don't answer yet"
@@ -5243,10 +5239,6 @@ msgstr "Elige un proveedor."
 #: src/workflows/workflow-triggers.tsx
 msgid "Choose a source."
 msgstr "Elige una fuente."
-
-#: src/agents/agent-empty.tsx
-msgid "Choose a task you'd like your agent to handle for you."
-msgstr "Elige una tarea que quieras dejar en manos de tu agente."
 
 #: src/settings/directory-placement.tsx
 msgid "Choose a team"
@@ -10290,10 +10282,6 @@ msgstr "Horas aún desconocidas"
 msgctxt "a source of the Brain"
 msgid "How a team works"
 msgstr "Cómo trabaja un equipo"
-
-#: src/chat/home-starters.ts
-msgid "How could we spend less time on \"{name}\"? Show me where the time goes and what Grasp could take over."
-msgstr "¿Cómo podríamos dedicar menos tiempo a «{name}»? Muéstrame en qué se va el tiempo y qué podría hacer Grasp por nosotros."
 
 #: src/agents/new-agent-start.tsx
 #: src/routes/_shell.agents.new.tsx
@@ -15543,6 +15531,10 @@ msgstr "Teléfono"
 msgid "Pick a table"
 msgstr "Elige una tabla"
 
+#: src/agents/agent-empty.tsx
+msgid "Pick a task to get a draft you can edit, or start from scratch."
+msgstr "Elige una tarea para editar un borrador o empieza desde cero."
+
 #: src/agents/setup/schedule-step.tsx
 msgid "Pick at least one day."
 msgstr "Elige al menos un día."
@@ -18020,6 +18012,10 @@ msgstr "Ver lo que hizo el personal de Grasp"
 #: src/apps/app-workspace.tsx
 msgid "See what your team sees"
 msgstr "Ver lo que ve tu equipo"
+
+#: src/agents/agent-empty.tsx
+msgid "See your organization's agents"
+msgstr "Ver los agentes de tu organización"
 
 #: src/brain/rests-on.ts
 msgctxt "what something known rests on: Grasp saw it in use"
@@ -24205,6 +24201,7 @@ msgid "What gets in the way"
 msgstr "Lo que estorba"
 
 #: src/brain/opportunities-frame.tsx
+#: src/chat/home-starters.ts
 msgid "What Grasp could automate, largest first."
 msgstr "Lo que Grasp podría automatizar, lo más grande primero."
 
@@ -25530,6 +25527,10 @@ msgstr "Ya no puedes leer este recuerdo."
 #: src/brain/learned-section.tsx
 msgid "You can no longer read what the Brain learned from this version."
 msgstr "Ya no puedes leer lo que el Brain aprendió de esta versión."
+
+#: src/agents/agent-empty.tsx
+msgid "You can set up agents now, but they don't answer in chats or Teams yet."
+msgstr "Ya puedes configurar agentes, pero aún no responden en los chats ni en Teams."
 
 #: src/error-words.ts
 msgid "You can share a skill only with a team you're in."
