@@ -29,8 +29,9 @@ import { afterEach, describe, expect, it } from "vite-plus/test";
 import { SkillsPage } from "./skills-page.tsx";
 
 // The skills page, against core's `skills` as the page reaches it over
-// RPC, faked: every skill of the tab shown as a card, each a miniature of
-// its skill's own instructions, never its YAML, what waits for the person
+// RPC, faked: every skill of the tab shown as a card, showing its description until
+// opened, then a miniature of its instructions. Proposals and approvals
+// open as exact SKILL.md, including YAML. What waits for the person
 // first and then the skills in use, a draft with its state as a pill; a
 // card opens its skill in a dialog, read as a document, with what the person may do:
 // their own skill to edit and share from its "…", to try in the chat and to
@@ -144,6 +145,7 @@ const sales: SkillTeam = { id: "t-1", name: "Sales" };
 const shown = async ({
   admin,
   refusal,
+  savedSkill = own,
   existing = [],
   waiting = request,
   approveRefusal,
@@ -165,6 +167,7 @@ const shown = async ({
   from?: Opportunity;
   /** Refuses saving with this. */
   refusal?: string;
+  savedSkill?: ListedSkill;
   /** The person's shares already there. */
   existing?: OwnSkillShare[];
   /** The share that waits for an admin. */
@@ -190,6 +193,8 @@ const shown = async ({
   const saved: string[] = [];
   const tried: string[] = [];
   const owned = [own, other, ...more];
+  const texts = { ...ownTexts };
+  let catalogReads = 0;
   const shares: OwnSkillShare[] = [...existing];
   let requests = [waiting];
   let proposals = [...proposed];
@@ -210,7 +215,7 @@ const shown = async ({
         description: accepted?.description ?? "",
       };
       owned.push(skill);
-      ownTexts[skill.name] = accepted?.text ?? "";
+      texts[skill.name] = accepted?.text ?? "";
       return skill;
     },
     dismissProposal: async (key: string) => {
@@ -247,7 +252,14 @@ const shown = async ({
       if (refusal !== undefined) {
         throw new Error(refusal);
       }
-      return own;
+      const at = owned.findIndex((each) => each.name === savedSkill.name);
+      if (at === -1) {
+        owned.push(savedSkill);
+      } else {
+        owned[at] = savedSkill;
+      }
+      texts[savedSkill.name] = text;
+      return savedSkill;
     },
     share: async (
       name: string,
@@ -306,7 +318,7 @@ const shown = async ({
         version: 1,
         text:
           scope === "own"
-            ? (ownTexts[name] ?? "")
+            ? (texts[name] ?? "")
             : `---\nname: ${name}\ndescription: File\n---\n## Filing\n\nFile every receipt.\n`,
       };
     },
@@ -319,6 +331,7 @@ const shown = async ({
   };
   const connections = {
     catalog: async () => {
+      catalogReads += 1;
       await Promise.resolve();
       return {
         entries: [{ id: "slack", name: "Slack", logo: "/logos/slack.svg" }],
@@ -367,7 +380,7 @@ const shown = async ({
     await router.load();
   });
   await settle();
-  return { calls, saved, tried };
+  return { calls, saved, tried, catalogReads: () => catalogReads };
 };
 
 /** The calls that change something, in order: no reads. */
@@ -605,8 +618,15 @@ describe("the skills page", () => {
     expect(buttons("Retire")).toStrictEqual([]);
   });
 
-  it("writes a new skill as fields, saved as a SKILL.md, and returns focus to the editor", async () => {
-    const { calls, saved } = await shown({ admin: false });
+  it("writes a new skill as fields and opens the saved version for reading", async () => {
+    const { calls, saved } = await shown({
+      admin: false,
+      savedSkill: {
+        name: "wochentlicher-report",
+        description: "When the week: ends",
+        version: 1,
+      },
+    });
     await press(buttons("New skill")[0]);
     const before = buttons("Save")[0]?.hasAttribute("disabled");
     await enter("Name", "Wöchentlicher Report ");
@@ -619,7 +639,8 @@ describe("the skills page", () => {
       typed,
       calls: changes(calls),
       saved,
-      focused: document.activeElement === field("Instructions"),
+      focused: document.activeElement?.textContent,
+      version: dialogText().includes("Version 1"),
     }).toStrictEqual({
       before: true,
       typed: "wochentlicher-report-",
@@ -636,7 +657,8 @@ describe("the skills page", () => {
           "",
         ].join("\n"),
       ],
-      focused: true,
+      focused: "Wochentlicher report",
+      version: true,
     });
   });
 
@@ -978,7 +1000,13 @@ describe("the skills page", () => {
     await tab("Teams");
     const listed = cards();
     const pills = listed.map(standing);
-    await press(card("Pitch a client"));
+    const pitch = card("Pitch a client");
+    const described = pitch
+      ?.getAttribute("aria-describedby")
+      ?.split(" ")
+      .map((id) => document.querySelector(`#${id}`)?.textContent);
+    expect(described).toContain("Sales, version 3");
+    await press(pitch);
     const text = dialogText();
     await inDialog("Retire");
     await press(answer("Retire"));
@@ -1128,7 +1156,10 @@ describe("the skills page", () => {
   });
 
   it("saves the exact SKILL.md including declared connections", async () => {
-    const { saved } = await shown({ admin: false });
+    const { saved, catalogReads } = await shown({
+      admin: false,
+      savedSkill: { name: "expenses", version: 1, description: "Receipts" },
+    });
     await press(buttons("New skill")[0]);
     await inDialog("Edit as SKILL.md");
     const raw =
@@ -1136,7 +1167,14 @@ describe("the skills page", () => {
     await enter("SKILL.md", raw);
     await inDialog("Save");
     expect(saved).toStrictEqual([raw]);
-    expect(field("SKILL.md").value).toBe(raw);
+    expect(title()).toBe("Expenses Skill");
+    expect(dialogText()).toContain("Needs Slack");
+    await closeDialog();
+    await press(card("Plan a trip"));
+    await closeDialog();
+    await press(card("Quote a tender"));
+    expect(dialogText()).toContain("Needs Microsoft");
+    expect(catalogReads()).toBe(1);
   });
 
   it("keeps every past request on Mine, even after removal, and lets an approved share be requested again", async () => {

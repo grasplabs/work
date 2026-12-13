@@ -28,7 +28,7 @@ import {
   PlusIcon,
   SearchIcon,
 } from "@grasp-os/ui/lib/icons";
-import { media, space } from "@grasp-os/ui/lib/tokens.stylex";
+import { space } from "@grasp-os/ui/lib/tokens.stylex";
 import { i18n as lingui } from "@lingui/core";
 import type { I18n } from "@lingui/core";
 import { msg } from "@lingui/core/macro";
@@ -76,8 +76,8 @@ import type {
 // to a row, every skill a miniature sheet of its own instructions
 // (skill-card/), what waits for the person first; a draft stands on the
 // warm draft ground with its state as a pill, a skill in use on an
-// Evergreen one; a search over their names and what they are for, beside
-// New skill in the header. A card opens its skill in a dialog over the page
+// Evergreen one; a search over their names and what they are for below
+// the header and its New skill button. A card opens its skill in a dialog over the page
 // to read as a document (skill-doc-dialog.tsx), with what the person may do
 // with it: their own to edit, share with the company or a team, or delete;
 // a proposal to add or dismiss; a share to approve or decline; the
@@ -136,8 +136,7 @@ const styles = stylex.create({
   },
   // The title with its actions on its line, and the line under it close below.
   head: { display: "grid", rowGap: space["1"] },
-  // The search, beside New skill at the title's end; the whole row on a phone.
-  search: { width: { default: "16rem", [media.maxSm]: "100cqi" } },
+  history: { marginBlockStart: space["6"] },
   // The scopes on their own row, a step above the cards.
   tabs: { marginBlockEnd: space["4"] },
   unread: {
@@ -640,7 +639,9 @@ const Library = ({
       value={shown}
     >
       <SkillCardGrid empty={empty}>{listed.map(cardOf)}</SkillCardGrid>
-      {shown === "mine" ? <SharesOf shares={data.shares} /> : null}
+      {shown === "mine" ? (
+        <SharesOf shares={data.shares} style={styles.history} />
+      ) : null}
     </PillTabs>
   );
 };
@@ -724,7 +725,7 @@ export const SkillsPage = ({
   const core = useCore();
   const { i18n, t } = useLingui();
   const askInChat = useChatFor(onTryInChat);
-  /** What the search in the header holds. */
+  /** What the search below the header holds. */
   const [query, setQuery] = useState("");
   const [overview, setOverview] = useState<Read<SkillsOverview>>({
     state: "loading",
@@ -750,6 +751,7 @@ export const SkillsPage = ({
       | { kind: "read"; key: string }
       | { kind: "compose"; composer: Composer }
   ) => {
+    deleting.current = false;
     setOpened(shown);
     setFailed(undefined);
     setOpen(true);
@@ -795,13 +797,6 @@ export const SkillsPage = ({
     ...shelves.mine,
   ].find((each) => each.key === reading);
   const { texts, retry } = useInstructions(open ? entry : undefined);
-
-  useEffect(() => {
-    if (!busy && deleting.current) {
-      deleting.current = false;
-      searchField.current?.focus();
-    }
-  }, [busy]);
 
   /**
    * Shows `page`, or, when it couldn't be read, keeps what the page showed
@@ -966,14 +961,18 @@ export const SkillsPage = ({
       act(
         async (skills) => await skills.save(text),
         (saved: ListedSkill) => {
-          setOpened({
-            kind: "compose",
-            composer: {
-              ...composerOf(text, saved.name),
-              ...(composer.raw === undefined ? {} : { raw: text }),
-              saved: true,
-            },
+          // The save result keeps the reader open even if the overview refresh fails.
+          setOverview((current) => {
+            if (current.state !== "ready") {
+              return current;
+            }
+            const own = [
+              saved,
+              ...current.data.own.filter((each) => each.name !== saved.name),
+            ];
+            return { state: "ready", data: { ...current.data, own } };
           });
+          setOpened({ kind: "read", key: `own:${saved.name}` });
         }
       );
     },
@@ -1020,12 +1019,12 @@ export const SkillsPage = ({
       variant="default"
     >
       <Icon icon={PlusIcon} />
-      <Trans>New skill</Trans>
+      {t`New skill`}
     </Button>
   );
 
   const search = (
-    <InputGroup style={styles.search}>
+    <InputGroup>
       <InputGroupAddon>
         <Icon icon={SearchIcon} />
       </InputGroupAddon>
@@ -1048,16 +1047,7 @@ export const SkillsPage = ({
         <div {...stylex.props(styles.head)}>
           {/* The actions on the title's line, the line under the title below them both. */}
           <PageHeader
-            actions={
-              data === undefined ? (
-                newSkill
-              ) : (
-                <>
-                  {search}
-                  {newSkill}
-                </>
-              )
-            }
+            actions={newSkill}
             title={<Trans context="the Brain's skills page">Skills</Trans>}
           />
           <Text color="muted">
@@ -1066,6 +1056,7 @@ export const SkillsPage = ({
             </Trans>
           </Text>
         </div>
+        {data === undefined ? null : search}
         {failed === undefined || (open && view !== null) ? null : (
           <ErrorText>{failed}</ErrorText>
         )}
@@ -1084,6 +1075,7 @@ export const SkillsPage = ({
       </div>
 
       <SkillDocDialog
+        finalFocus={() => (deleting.current ? searchField.current : undefined)}
         admin={admin}
         busy={busy}
         failed={failed}

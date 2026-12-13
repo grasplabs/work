@@ -119,11 +119,11 @@ export const SkillCard = ({
 }) => {
   const { t } = useLingui();
   const id = useId();
-  const described =
-    description !== undefined && description !== null && description !== "";
+  const described = typeof description === "string" && description !== "";
   const describedBy =
     [
       ...(status === undefined ? [] : [`${id}-status`]),
+      ...(detail === undefined ? [] : [`${id}-detail`]),
       ...(described ? [`${id}-description`] : []),
     ].join(" ") || undefined;
   const earlier = version === null ? 0 : Math.min(Math.max(version - 1, 0), 2);
@@ -195,7 +195,9 @@ export const SkillCard = ({
           )}
         </div>
         {detail === undefined ? null : (
-          <div {...stylex.props(styles.description)}>{detail}</div>
+          <div id={`${id}-detail`} {...stylex.props(styles.detail)}>
+            {detail}
+          </div>
         )}
         {/* Always there, two lines high where cards stand side by side, so a row's titles line up. */}
         <p

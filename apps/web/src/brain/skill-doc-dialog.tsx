@@ -41,6 +41,7 @@ import {
   FieldDescription,
   FieldLabel,
 } from "@grasp-os/ui/components/field";
+import { Heading } from "@grasp-os/ui/components/heading";
 import { IconTile } from "@grasp-os/ui/components/icon-tile";
 import { Input } from "@grasp-os/ui/components/input";
 import { Markdown } from "@grasp-os/ui/components/markdown";
@@ -60,6 +61,7 @@ import {
   size,
   space,
 } from "@grasp-os/ui/lib/tokens.stylex";
+import type { LayoutStyle } from "@grasp-os/ui/lib/utils";
 import type { I18n } from "@lingui/core";
 import { msg, plural } from "@lingui/core/macro";
 import { Trans, useLingui } from "@lingui/react/macro";
@@ -126,9 +128,9 @@ export type Read<T> =
 /** The composer's fields, and whose they are. */
 export interface Composer {
   /** The own skill being edited, by its name; null for a new one. */
-  raw?: string;
-  saved?: boolean;
   editing: string | null;
+  /** The complete source when editing as SKILL.md. */
+  raw?: string;
   /** The `SKILL.md` it started from, whose other fields it keeps. */
   base: string | undefined;
   /** Its skill is still being read: nothing can be typed meanwhile. */
@@ -166,6 +168,7 @@ export const teamName = (team: { id: string; name: string | null }): string =>
   team.name ?? team.id;
 
 const styles = stylex.create({
+  start: { justifySelf: "start" },
   plain: { whiteSpace: "pre-wrap", overflowWrap: "anywhere", margin: 0 },
   // A document's width: room for a page of instructions, never closer than the gutter to the
   // window's edges; on a phone, the dialog's own sheet along the bottom.
@@ -476,7 +479,9 @@ const shareKey = (share: OwnSkillShare) =>
 export const SharesOf = ({
   name,
   shares,
+  style,
 }: {
+  style?: LayoutStyle;
   name?: string;
   shares: readonly OwnSkillShare[];
 }) => {
@@ -496,11 +501,11 @@ export const SharesOf = ({
     return null;
   }
   return (
-    <section aria-label={t`Shares`} {...stylex.props(styles.stack)}>
+    <section aria-label={t`Shares`} {...stylex.props(styles.stack, style)}>
       {name === undefined ? (
-        <h3>
+        <Heading level={2} size="2xs">
           <Trans>What you asked to share</Trans>
-        </h3>
+        </Heading>
       ) : null}
       {shown.map((share) => (
         <div key={share.id} {...stylex.props(styles.share)}>
@@ -521,24 +526,22 @@ export const SharesOf = ({
 const useCatalog = (needed: boolean) => {
   const core = useCore();
   const [entries, setEntries] = useState<readonly CatalogEntry[]>([]);
+  const requested = useRef(false);
   useEffect(() => {
-    let left = false;
     const read = async () => {
-      if (!needed) {
+      if (!needed || requested.current) {
         return;
       }
+      requested.current = true;
       const result = await loadFromCore(
         core,
         async (session) => await session.connections.catalog()
       );
-      if (!left && result.state === "ready") {
+      if (result.state === "ready") {
         setEntries(result.data.entries);
       }
     };
     void read();
-    return () => {
-      left = true;
-    };
   }, [core, needed]);
   return entries;
 };
@@ -595,7 +598,13 @@ const Instructions = ({
     return (
       <>
         <ErrorText>{text.message}</ErrorText>
-        <Button type="button" onClick={retry} variant="outline">
+        <Button
+          type="button"
+          onClick={retry}
+          variant="outline"
+          size="sm"
+          style={styles.start}
+        >
           <Trans>Try again</Trans>
         </Button>
       </>
@@ -971,26 +980,36 @@ const DocHeader = ({
   /** Whether "Skill" follows the title. */
   skill: boolean;
   description: ReactNode;
-}) => (
-  <DialogHeader style={styles.header}>
-    <div {...stylex.props(styles.heading)}>
-      <DialogTitle>
-        <span {...stylex.props(styles.title)}>{title}</span>
-        {skill ? (
-          <>
-            {" "}
-            <span {...stylex.props(styles.kind)}>
-              <Trans context="what a document in the skills library is">
-                Skill
-              </Trans>
-            </span>
-          </>
-        ) : null}
-      </DialogTitle>
-      <DialogDescription>{description}</DialogDescription>
-    </div>
-  </DialogHeader>
-);
+}) => {
+  const heading = useRef<HTMLSpanElement>(null);
+  useEffect(() => {
+    if (skill) {
+      heading.current?.focus();
+    }
+  }, [skill]);
+  return (
+    <DialogHeader style={styles.header}>
+      <div {...stylex.props(styles.heading)}>
+        <DialogTitle>
+          <span ref={heading} tabIndex={-1} {...stylex.props(styles.title)}>
+            {title}
+          </span>
+          {skill ? (
+            <>
+              {" "}
+              <span {...stylex.props(styles.kind)}>
+                <Trans context="what a document in the skills library is">
+                  Skill
+                </Trans>
+              </span>
+            </>
+          ) : null}
+        </DialogTitle>
+        <DialogDescription>{description}</DialogDescription>
+      </div>
+    </DialogHeader>
+  );
+};
 
 /** A skill's name, whatever it is. */
 const nameOf = (entry: LibrarySkill): string => {
@@ -1010,6 +1029,8 @@ const listedOf = (entry: LibrarySkill): string | null => {
 
 /** A skill, read as a document: when Grasp uses it, its instructions on their page, and what it needs. */
 const Reader = ({
+  catalog,
+  doc,
   entry,
   text,
   admin,
@@ -1019,6 +1040,8 @@ const Reader = ({
   failed,
   on,
 }: {
+  catalog: readonly CatalogEntry[];
+  doc: ReturnType<typeof parseSkillDoc> | undefined;
   entry: LibrarySkill;
   /** Its `SKILL.md`; undefined for a team's, which can't be read here. */
   text: Read<string> | undefined;
@@ -1030,14 +1053,12 @@ const Reader = ({
   on: SkillDocActions;
 }) => {
   const { i18n } = useLingui();
-  const doc = text?.state === "ready" ? parseSkillDoc(text.data) : undefined;
   const name = nameOf(entry);
   const title = skillTitleOf(name);
   const listed = listedOf(entry);
   const description =
     doc !== undefined && doc.description !== "" ? doc.description : listed;
   const requires = doc?.requires ?? { connections: [], tools: [] };
-  const catalog = useCatalog(requires.connections.length > 0);
   const providers = requires.connections.map((id) => {
     const listedProvider = catalog.find((each) => each.id === id);
     return {
@@ -1128,19 +1149,13 @@ const ComposerView = ({
   const { name, description, body } = composer;
   // A hyphen typed last waits for the next word; saved, it goes.
   const finalName = name.replace(/-+$/u, "");
-  const editor = useRef<HTMLTextAreaElement>(null);
-  useEffect(() => {
-    if (composer.saved === true && !busy) {
-      editor.current?.focus();
-    }
-  }, [composer.saved, busy]);
   const ready =
     !held &&
     (composer.raw === undefined
       ? isSkillName(finalName) && description.trim() !== ""
       : composer.raw.trim() !== "");
   const change = (fields: Partial<Composer>) => {
-    on.onCompose({ ...composer, saved: false, ...fields });
+    on.onCompose({ ...composer, ...fields });
   };
   const save = () => {
     if (ready) {
@@ -1168,14 +1183,21 @@ const ComposerView = ({
       />
       <DialogBody>
         {composer.reading && failed !== undefined && editing !== null ? (
-          <Button
-            type="button"
-            onClick={() => {
-              on.onEdit(editing);
-            }}
-          >
-            <Trans>Try again</Trans>
-          </Button>
+          <>
+            <ErrorText>{failed}</ErrorText>
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              style={styles.start}
+              disabled={busy}
+              onClick={() => {
+                on.onEdit(editing);
+              }}
+            >
+              <Trans>Try again</Trans>
+            </Button>
+          </>
         ) : null}
         {composer.raw === undefined ? (
           <>
@@ -1184,6 +1206,7 @@ const ComposerView = ({
               size="sm"
               variant="outline"
               disabled={held}
+              style={styles.start}
               onClick={() => {
                 const original =
                   composer.base === undefined
@@ -1247,7 +1270,6 @@ const ComposerView = ({
                   change({ body: value });
                 }}
                 placeholder={t`The steps, in Markdown.`}
-                ref={editor}
                 rows={12}
                 value={body}
               />
@@ -1257,7 +1279,7 @@ const ComposerView = ({
           <Field disabled={held}>
             <FieldLabel>SKILL.md</FieldLabel>
             <Textarea
-              ref={editor}
+              mono
               rows={18}
               value={composer.raw}
               onValueChange={(raw: string) => {
@@ -1266,7 +1288,9 @@ const ComposerView = ({
             />
           </Field>
         )}
-        {failed === undefined ? null : <ErrorText>{failed}</ErrorText>}
+        {failed === undefined || composer.reading ? null : (
+          <ErrorText>{failed}</ErrorText>
+        )}
       </DialogBody>
       <DialogFooter>
         <DialogClose>{t`Cancel`}</DialogClose>
@@ -1292,6 +1316,7 @@ export type SkillDocView =
 
 /** The skill's dialog: a skill read as a document, or written in the composer, over the library. */
 export const SkillDocDialog = ({
+  finalFocus,
   open,
   view,
   admin,
@@ -1301,6 +1326,7 @@ export const SkillDocDialog = ({
   failed,
   on,
 }: {
+  finalFocus: () => HTMLElement | null | undefined;
   /** Whether it is open: the last view stays drawn while it goes. */
   open: boolean;
   view: SkillDocView;
@@ -1310,37 +1336,48 @@ export const SkillDocDialog = ({
   busy: boolean;
   failed: string | undefined;
   on: SkillDocActions;
-}) => (
-  <Dialog
-    onOpenChange={(next) => {
-      if (!next) {
-        on.onClose();
-      }
-    }}
-    open={open && view !== null}
-  >
-    {/* Its own close button, on the bar with the mark and the "…". */}
-    <DialogContent showCloseButton={false} style={styles.panel}>
-      {view?.mode === "compose" ? (
-        <ComposerView
-          composer={view.composer}
-          busy={busy}
-          failed={failed}
-          on={on}
-        />
-      ) : null}
-      {view?.mode === "read" ? (
-        <Reader
-          admin={admin}
-          busy={busy}
-          entry={view.entry}
-          failed={failed}
-          on={on}
-          shares={shares}
-          teams={teams}
-          text={view.text}
-        />
-      ) : null}
-    </DialogContent>
-  </Dialog>
-);
+}) => {
+  const text = view?.mode === "read" ? view.text : undefined;
+  const doc = text?.state === "ready" ? parseSkillDoc(text.data) : undefined;
+  const catalog = useCatalog((doc?.requires.connections.length ?? 0) > 0);
+  return (
+    <Dialog
+      onOpenChange={(next) => {
+        if (!next) {
+          on.onClose();
+        }
+      }}
+      open={open && view !== null}
+    >
+      {/* Its own close button, on the bar with the mark and the "…". */}
+      <DialogContent
+        finalFocus={finalFocus}
+        showCloseButton={false}
+        style={styles.panel}
+      >
+        {view?.mode === "compose" ? (
+          <ComposerView
+            composer={view.composer}
+            busy={busy}
+            failed={failed}
+            on={on}
+          />
+        ) : null}
+        {view?.mode === "read" ? (
+          <Reader
+            catalog={catalog}
+            doc={doc}
+            admin={admin}
+            busy={busy}
+            entry={view.entry}
+            failed={failed}
+            on={on}
+            shares={shares}
+            teams={teams}
+            text={view.text}
+          />
+        ) : null}
+      </DialogContent>
+    </Dialog>
+  );
+};

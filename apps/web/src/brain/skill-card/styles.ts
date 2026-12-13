@@ -313,6 +313,12 @@ export const styles = stylex.create({
     transitionDuration: motionVars.hover,
     transitionTimingFunction: duration.ease,
   },
+  detail: {
+    fontSize: font.textXs,
+    lineHeight: font.textXsLine,
+    color: colors.mutedForeground,
+    overflowWrap: "anywhere",
+  },
   // Two lines at most; where cards stand side by side, two lines kept on every card.
   description: {
     minHeight: `calc(var(--skill-card-side, 0) * 2 * ${font.textXsLine})`,
