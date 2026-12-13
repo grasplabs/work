@@ -6,20 +6,16 @@ import { PageNotLoaded } from "../frame/page-states.tsx";
 import { HomePage } from "../home/home-page.tsx";
 import { HomePending } from "../home/home-pending.tsx";
 import { readWaiting } from "../inbox/read-waiting.ts";
-import { ReportItem } from "../inbox/report-row.tsx";
 import { waitingFor } from "../inbox/sidebar-inbox.tsx";
-import { loadFromCore } from "../load-from-core.tsx";
 
 // Home at its address, the same for every person: what waits on them,
-// each with its card to act on in place (home/home-page.tsx), and, while
-// the company has a programme with Grasp, the weekly report: a row at the
-// head of the list once it is ready, under it on every other day. The
+// each with its card to act on in place (home/home-page.tsx). The
 // sidebar's Home row leads here, with how many wait; the card a row
 // picked (`?item=`) is the address.
 
 const Home = () => {
   const { t } = useLingui();
-  const { waiting, programme, report } = Route.useLoaderData();
+  const { waiting } = Route.useLoaderData();
   const { identity } = Route.useRouteContext();
   const { item } = Route.useSearch();
   if (waiting.state !== "ready") {
@@ -31,12 +27,6 @@ const Home = () => {
       name={identity.name}
       role={identity.role}
       read={waiting.data}
-      report={
-        programme === null || report === undefined ? undefined : (
-          <ReportItem programme={programme} report={report} />
-        )
-      }
-      reportReady={programme?.nextReport.inDays === 0}
     />
   );
 };
@@ -55,29 +45,14 @@ export const Route = createFileRoute("/_shell/inbox")({
   // everyone's unknown outcomes for an admin, which core audits.
   preload: false,
   loader: async ({ abortController, context: { core, identity } }) => {
-    const [waiting, read] = await Promise.all([
-      readWaiting(core, identity, { left: abortController.signal }),
-      // The programme with Grasp, for the weekly report; none without a plan.
-      loadFromCore(
-        core,
-        async (session) => await session.onboarding.programme()
-      ),
-    ]);
+    const waiting = await readWaiting(core, identity, {
+      left: abortController.signal,
+    });
     // The sidebar's Home row counts this very read, so the two agree.
     if (waiting.state === "ready") {
       keepRead(core, waitingFor(identity.role), waiting.data.feed);
     }
-    const programme = read.state === "ready" ? read.data : null;
-    // The report on the week, ready or so far, not awaited: its sheet
-    // waits for it.
-    const report =
-      programme === null
-        ? undefined
-        : loadFromCore(
-            core,
-            async (session) => await session.boardReport.read()
-          );
-    return { waiting, programme, report };
+    return { waiting };
   },
   component: Home,
 });

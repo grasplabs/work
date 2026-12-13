@@ -156,7 +156,7 @@ const runningOf = async (
   ]);
   const activity = await activityOf(
     env,
-    { workflows: [], scope: everyRun(workflows.map(({ id }) => id)) },
+    everyRun(workflows.map(({ id }) => id)),
     { days: adminSummaryRunDays },
     at
   );

@@ -12,7 +12,6 @@ import { describe, expect, it } from "vite-plus/test";
 const leftOpen = new Set([
   "access_revocations",
   "notifications",
-  "improvement_signals",
   "workflow_resource_run_controls",
   "sdk_release_pins",
   // What a response used is recorded after it, even for an App removed

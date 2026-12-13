@@ -24,7 +24,6 @@ import type {
   BlueprintWorkflow,
   DeclaredPermission,
 } from "@grasp-os/shared/permissions";
-import { signalKinds } from "@grasp-os/shared/signals";
 /**
  * Core D1 database: identity (Better Auth), permissions and the App registry.
  *
@@ -2431,16 +2430,12 @@ export const workflowDecisions = sqliteTable(
       table.resourceRunId,
       table.step
     ),
-    // The improvement signals (src/signals.ts): open decisions, oldest
-    // first, and decisions answered in a window, latest first. The runs
-    // waiting for a decision (src/workflows/overview.ts), counted and
-    // listed from the open ones.
+    // Runs waiting for a decision, listed from open decisions (workflows/overview.ts).
     index("workflow_decisions_status_opened_idx").on(
       table.status,
       table.openedAt,
       table.id
     ),
-    index("workflow_decisions_decided_idx").on(table.decidedAt, table.id),
   ]
 );
 
@@ -3357,66 +3352,6 @@ export const skillDeletions = sqliteTable(
     name: text().notNull(),
   },
   (table) => [primaryKey({ columns: [table.personId, table.name] })]
-);
-
-/**
- * Each computation of the improvement signals (src/signals.ts), one a UTC
- * day: `started_at` claims it, `finished_at` is set once all its signals
- * are written. The signals people read are those of the finished one
- * started last; finishing deletes every computation started before it,
- * with its signals.
- */
-export const improvementSignalComputations = sqliteTable(
-  "improvement_signal_computations",
-  {
-    id: text().primaryKey(),
-    /** The UTC day it is the computation of, such as `2026-09-27`. */
-    day: text().notNull(),
-    startedAt: timestamp("started_at").notNull(),
-    finishedAt: timestamp("finished_at"),
-  },
-  (table) => [
-    index("improvement_signal_computations_day_idx").on(table.day),
-    index("improvement_signal_computations_started_idx").on(table.startedAt),
-  ]
-);
-
-/**
- * The improvement signals of a computation: one per kind, App, workflow
- * and subject (the deciders, the step, a search's key). `app_id` and
- * `workflow_id` are empty for the deployment's own signals and for none.
- * `value` ranks it within its kind; `evidence` is JSON, IDs and counts
- * only (@grasp-os/shared/signals).
- */
-export const improvementSignals = sqliteTable(
-  "improvement_signals",
-  {
-    computation: text()
-      .notNull()
-      .references(() => improvementSignalComputations.id),
-    appId: text("app_id").notNull(),
-    workflowId: text("workflow_id").notNull(),
-    kind: text({ enum: signalKinds }).notNull(),
-    subject: text().notNull(),
-    value: real().notNull(),
-    evidence: text({ mode: "json" }).$type<Json>().notNull(),
-  },
-  (table) => [
-    primaryKey({
-      columns: [
-        table.computation,
-        table.appId,
-        table.workflowId,
-        table.kind,
-        table.subject,
-      ],
-    }),
-    index("improvement_signals_kind_idx").on(
-      table.computation,
-      table.kind,
-      table.value
-    ),
-  ]
 );
 
 /**
@@ -4510,15 +4445,6 @@ export const workflowResourceRuns = sqliteTable(
      * Null for a root.
      */
     accountRunId: text("account_run_id"),
-    /**
-     * The task whose step a failed run failed at last, as its journal had
-     * it when it ended (run-object.ts, `#failedTask`): the task's ID in
-     * its version, never a step's key or anything the run read. Null for
-     * a run that failed at no step of a task (a raise, or a start core
-     * abandoned). What the improvement signals count failures by
-     * (signals.ts).
-     */
-    failedTask: text("failed_task"),
     /**
      * When it first kept something it read through a connection in its
      * person's own Brain store (connection-capture.ts `captureRunRead`),

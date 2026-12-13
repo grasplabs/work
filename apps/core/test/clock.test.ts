@@ -316,6 +316,35 @@ describe("the client's clock", () => {
     );
   });
 
+  it("resumes the live schedule when a deploy retires a task due at the armed alarm", async () => {
+    const due = slotStart("quarterHour", freshDay());
+    at(due - clockPeriods.minute + 1000);
+    await alarm();
+    const before = await runsByTask();
+    await expect(alarmAt()).resolves.toBe(due + 1000);
+    await runInDurableObject(stub(), (_, state) => {
+      state.storage.sql.exec(
+        "INSERT INTO clock_schedule (name, due_at, runs) VALUES ('signals.daily', ?, 3)",
+        due
+      );
+    });
+    await runInDurableObject(stub(), (_, state) => {
+      state.abort("deploy");
+    }).catch(() => "restarted");
+
+    // The alarm survives the deploy. No request calls ensure first.
+    at(due + 1000);
+    await runArmed();
+    const after = await runsByTask();
+    expect(ranSince(before, after, Object.keys(after))).toStrictEqual({
+      ...each(minutes, 1),
+      ...each(quarterHours, 1),
+      ...each(days, 0),
+    });
+    await expect(alarmAt()).resolves.toBe(nextSlot("minute", due));
+    reached = due + 1000;
+  });
+
   it("runs a cleanup that left more again a minute on, and once it caught up not before the next day", async () => {
     const now = freshDay();
     at(now);

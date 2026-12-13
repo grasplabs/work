@@ -3,7 +3,6 @@ import { roleErrors } from "@grasp-os/shared/roles";
 import type { Identity, SessionApi } from "@grasp-os/shared/rpc";
 import { RpcPromise } from "capnweb";
 
-import type { BoardReportRpc } from "./board-report.ts";
 import { membersOnly, openToGuests } from "./guest-access.ts";
 import { CoreRpcTarget } from "./rpc-target.ts";
 import { withPerson } from "./session-check.ts";
@@ -86,9 +85,7 @@ export const sessionAreaNames = [
   "aiProviders",
   "pendingActions",
   "unknownOutcomes",
-  "signals",
   "waiting",
-  "boardReport",
 ] as const;
 
 /** The name of an area of a session. */
@@ -276,10 +273,6 @@ export const sessionAreas = (
       const { UnknownOutcomesRpc } = await import("./unknown-outcomes.ts");
       return new UnknownOutcomesRpc(env, check);
     }),
-    signals: once(ended, async () => {
-      const { SignalsRpc } = await import("./signals-rpc.ts");
-      return new SignalsRpc(env, check);
-    }),
     // Read from and acting through the areas above, with their checks.
     waiting: once(ended, async (): Promise<WaitingRpc> => {
       const [
@@ -321,23 +314,6 @@ export const sessionAreas = (
         heldStarts,
         bindings,
         skills,
-      });
-    }),
-    // The weekly report, read through the areas above, with their checks.
-    boardReport: once(ended, async (): Promise<BoardReportRpc> => {
-      const [{ BoardReportRpc }, onboarding, workflows, signals, apps] =
-        await Promise.all([
-          import("./board-report.ts"),
-          areas.onboarding(),
-          areas.workflows(),
-          areas.signals(),
-          areas.apps(),
-        ]);
-      return new BoardReportRpc(check, {
-        onboarding,
-        workflows,
-        signals,
-        apps,
       });
     }),
   } satisfies Record<SessionAreaName, () => Promise<Bounded>>;
@@ -427,9 +403,7 @@ export class SessionRpc
   declare readonly aiProviders: RpcPromise<SessionArea<"aiProviders">>;
   declare readonly pendingActions: RpcPromise<SessionArea<"pendingActions">>;
   declare readonly unknownOutcomes: RpcPromise<SessionArea<"unknownOutcomes">>;
-  declare readonly signals: RpcPromise<SessionArea<"signals">>;
   declare readonly waiting: RpcPromise<SessionArea<"waiting">>;
-  declare readonly boardReport: RpcPromise<SessionArea<"boardReport">>;
 
   readonly #env: Env;
   readonly #whoami: SessionCheck;

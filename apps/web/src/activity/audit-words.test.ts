@@ -17,6 +17,16 @@ const reads = (action: string, detail: Record<string, string | number>) =>
   detailWords({ action, detail }) ?? said(action);
 
 describe("an audit entry's words", () => {
+  it("distinguish computing improvement signals from reading them", () => {
+    expect([
+      reads("improvement.signals.computed", {}),
+      reads("improvement.signals.read", {}),
+    ]).toStrictEqual([
+      "Worked out what could be improved",
+      "Read what could be improved",
+    ]);
+  });
+
   it("distinguish preparing a decision from asking people to review it", () => {
     expect(said("workflow.decision.prepared")).toBe(
       "Prepared a decision for review"

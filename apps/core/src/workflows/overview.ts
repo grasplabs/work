@@ -167,10 +167,9 @@ const latestByWorkflow = async (
 const countedBy = async (
   db: Db,
   scope: RunScope,
-  now: Date,
   where: RunWhere
 ): Promise<Map<string, number>> => {
-  const run = runView(db, scope, now, where, true);
+  const run = runView(db, scope, where, true);
   if (run === undefined) {
     return new Map();
   }
@@ -253,8 +252,8 @@ export const workflowOverview = async (
   const [latest, waiting, failed, handled, owners] = await Promise.all([
     latestRuns(db, by, workflows, now),
     waitingBy(db, scope, now),
-    countedBy(db, scope, now, endedSince("failed", failedSince)),
-    countedBy(db, scope, now, endedSince("completed", handledSince)),
+    countedBy(db, scope, endedSince("failed", failedSince)),
+    countedBy(db, scope, endedSince("completed", handledSince)),
     ownerNames(
       db,
       workflows.map(({ owner }) => owner)

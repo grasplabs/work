@@ -352,7 +352,7 @@ describe("the kickoff", { timeout: 60_000 }, () => {
     });
   });
 
-  it("tells every member the suites the company named and nothing else it said, and a guest nothing", async () => {
+  it("shows the kickoff context to the admin and protects it from members and guests", async () => {
     const staff = adminKickoff();
     const { api: admin } = await signedInApi(idp, "admin");
     const { api: member } = await signedInApi(idp, "user");
@@ -386,35 +386,16 @@ describe("the kickoff", { timeout: 60_000 }, () => {
       "systems",
       "Google Workspace, with our procedures in Notion."
     );
-    await admin.onboarding.saveRoster({
-      teams: [{ id: "sales", name: "Sales", lead: "lea" }],
-      people: [
-        { id: "lea", name: "Lea", email: "lea@acme.test", team: "sales" },
-      ],
-    });
-    await admin.onboarding.savePlan({
-      start: new Date().toISOString().slice(0, 10),
-      days: 14,
-    });
     const { context } = await admin.onboarding.view();
-    const programme = await member.onboarding.programme();
-    const read = JSON.stringify(programme);
     expect({
-      // What the admin's context holds, so the member's read had it to leak.
       context: [
         context.suites,
         context.sources,
         context.words.en?.documents,
         context.words.en?.example?.answer,
       ],
-      suites: programme?.suites,
-      // The place the company named, and Stephen's words about its work.
-      place: read.includes("notion"),
-      words: read.includes("mortgage") || read.includes("Retyping"),
-      // The sponsor's own answer, and the transcript.
-      said: read.includes("procedures") || read.includes("Salesforce"),
       whole: await outcome(member.onboarding.view()),
-      guest: await outcome(guestCore.authenticate().onboarding.programme()),
+      guest: await outcome(guestCore.authenticate().onboarding.view()),
     }).toStrictEqual({
       context: [
         ["google"],
@@ -422,10 +403,6 @@ describe("the kickoff", { timeout: 60_000 }, () => {
         ["mortgage files"],
         "Retyping client details into the bank portals.",
       ],
-      suites: ["google"],
-      place: false,
-      words: false,
-      said: false,
       whole: "role.forbidden",
       guest: "auth.unauthenticated",
     });

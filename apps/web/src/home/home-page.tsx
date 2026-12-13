@@ -6,7 +6,6 @@ import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 import { useRouter } from "@tanstack/react-router";
 import { useEffect, useRef, useState } from "react";
-import type { ReactNode } from "react";
 
 import { keepRead } from "../frame/frame-read.ts";
 import { markListedRead, readWaitingFeed } from "../inbox/read-waiting.ts";
@@ -31,8 +30,7 @@ import { homeStyles } from "./home-styles.ts";
 // place. A card the person settles, puts off or dismisses stays where it
 // was for the rest of the visit, saying what became of it, while Home
 // reads again: the count here and the sidebar's are the same read
-// (`countOpenHomeItems`). The weekly report's row stands at the head of
-// the list on the day it is ready, at its foot on every other day.
+// (`countOpenHomeItems`).
 
 /** A card that left what waits this visit, kept in place. */
 interface Departed {
@@ -114,8 +112,6 @@ export const HomePage = ({
   role,
   chosen,
   name,
-  report,
-  reportReady,
 }: {
   read: WaitingRead;
   role: Role;
@@ -123,10 +119,6 @@ export const HomePage = ({
   chosen: string | undefined;
   /** The person's first name, for the greeting. */
   name: string | undefined;
-  /** The weekly report's row, while the company has a programme. */
-  report: ReactNode;
-  /** The report is ready today: its row leads the list. */
-  reportReady: boolean;
 }) => {
   const { t, i18n } = useLingui();
   const read = { ...loaded, feed: useReminders(loaded.feed, role) };
@@ -211,7 +203,6 @@ export const HomePage = ({
                 open={countOpenHomeItems(read.feed)}
                 complete={notLoaded.length === 0}
               />
-              {reportReady ? report : null}
               {rows.length === 0 ? null : (
                 <HomeList all={all} chosen={chosen} rows={rows} />
               )}
@@ -224,7 +215,6 @@ export const HomePage = ({
                 }}
                 onBack={onBack}
               />
-              {reportReady ? null : report}
             </div>
             <div {...stylex.props(homeStyles.cards)}>
               {notLoaded.length === 0 ? null : (

@@ -65,7 +65,6 @@ export const familyNamespaces = [
   "query",
   "request",
   "role",
-  "signal",
   "skills",
   "speech",
   "submission",

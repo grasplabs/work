@@ -13,7 +13,6 @@ import type {
   SetupPlace,
   SetupStepId,
 } from "./onboarding-flow.ts";
-import type { onboardingStages } from "./onboarding-summary.ts";
 
 // The onboarding's interviews: Stephen talks with every team lead and
 // then with everyone else, in the language they choose. Shared by core,
@@ -461,69 +460,6 @@ export interface FailedMail {
   at: string;
 }
 
-/** How many weeks the programme with Grasp runs. */
-export const programmeWeeks = 8;
-
-/** When the next weekly report is ready, and what it is about. */
-export interface NextReport {
-  /** Days from today until a report is ready; 0 on the day it is. */
-  inDays: number;
-  /** The week it is on: the one that just closed when it is ready, otherwise the one that runs. */
-  week: number;
-  /** How many of that week's seven days have passed, 0 to 7; 7 on the day it is ready. */
-  through: number;
-}
-
-/** The days a weekly report is about, as run activity reads them. */
-export interface ReportWindow {
-  /** Its last day, `YYYY-MM-DD`. */
-  to: string;
-  /** How many days, up to and with `to`. */
-  days: number;
-}
-
-/**
- * The programme with Grasp, as the inbox shows it to everyone signed
- * in: when it began, where the onboarding stands, and where today falls
- * in its weeks and its weekly reports, and the suites the company works
- * in, nothing more. It begins on the Monday (UTC) of the week the
- * interviews start, and runs in weeks from there; a week's report is
- * ready on the first day of the week after it. Core counts the days
- * (onboarding/cadence.ts), so every page says the same week.
- */
-export interface Programme {
-  /** Its first day, a Monday: `YYYY-MM-DD`. */
-  start: string;
-  weeks: typeof programmeWeeks;
-  /**
-   * Where the onboarding stands (`onboarding-summary.ts`): being prepared,
-   * the interviews running, waiting for Grasp's go, or open; null when
-   * none has begun.
-   */
-  stage: Exclude<(typeof onboardingStages)[number], "none"> | null;
-  /** Today, as the programme counts days (UTC): `YYYY-MM-DD`. */
-  today: string;
-  /** The week today is in, from 1: week 1 before it begins, and on past its last. */
-  week: number;
-  /** Whether `week` is one of the programme's own, so the line counts it "of 8". */
-  inProgramme: boolean;
-  /** The next weekly report. */
-  nextReport: NextReport;
-  /** What the next weekly report is about: its week's days up to today. */
-  reportWindow: ReportWindow;
-  /**
-   * The suites the kickoff says the company works in, so every member is
-   * told why a connection is recommended; empty when it named none. The
-   * one thing of the kickoff's context (`OnboardingContext`) a member
-   * reads: its places and words are the admin's.
-   */
-  suites: OnboardingContext["suites"];
-}
-
-/**
- * The onboarding, for the client's admin (Grasp staff included); its
- * programme for everyone signed in.
- */
 export interface OnboardingApi
   extends
     OnboardingDocumentsApi,
@@ -531,8 +467,6 @@ export interface OnboardingApi
     OnboardingChoicesApi,
     OnboardingPlacesApi,
     OnboardingHrApi {
-  /** The programme, for the weekly report; null without a plan. Any role. */
-  programme: () => Promise<Programme | null>;
   /**
    * Whether the company has its onboarding behind it (`onboardingBehind`,
    * onboarding-flow.ts): until it has, the platform waits. Any role, as

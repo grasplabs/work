@@ -79,8 +79,6 @@ const runStepOf = (env: Env, step: WorkflowStep): RunStep => {
 export interface RunMemory {
   /** The model calls its JSON workflow made (sealed-run.ts). */
   modelSends?: RunModelSends;
-  /** Keeps the task whose step's failure it ends with (run-object.ts). */
-  keepFailedTask?: (task: string | null) => void;
   leaseOf: HostHooks["leaseOf"];
   /**
    * Aborts once the activation running the run is over, however it ended:

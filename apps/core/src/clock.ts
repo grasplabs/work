@@ -22,7 +22,6 @@ import { sweepStephenRequests } from "./channels/stephen-requests.ts";
 import { cleanup } from "./cleanup.ts";
 import { report } from "./clock-start.ts";
 import { drainAuditOutboxesNoticing } from "./connector-source-notices.ts";
-import { refreshDailySignals } from "./daily-signals.ts";
 import { readDirectories } from "./directory-people.ts";
 import { readReaderGroups } from "./directory-reader-groups.ts";
 import { pausedUserIds } from "./directory-suspensions.ts";
@@ -178,11 +177,6 @@ export const maintenanceTasks: readonly ClockTask<Env>[] = [
     run: async (env) => {
       await env.CONNECT.ensureClock();
     },
-  },
-  {
-    name: "signals.daily",
-    period: "quarterHour",
-    run: refreshDailySignals,
   },
   // Test runs still starting, or going, past their time, settled or
   // ended, then those long ended removed (src/workflows/candidate-runs.ts).

@@ -24,7 +24,6 @@ import {
   linksTakenSchema,
   onboardingErrors,
   planSchema,
-  programmeWeeks,
   rosterSchema,
   settleSchema,
 } from "@grasp-os/shared/onboarding";
@@ -34,7 +33,6 @@ import type {
   OnboardingReview,
   OnboardingView,
   PlanInput,
-  Programme,
   RosterInput,
   SettleChoice,
 } from "@grasp-os/shared/onboarding";
@@ -76,17 +74,8 @@ import { CoreRpcTarget } from "../rpc-target.ts";
 import { withPerson } from "../session-check.ts";
 import type { SessionCheck } from "../session-check.ts";
 import { intoMembersTeams, syncTeams } from "../staff-list-teams.ts";
-import {
-  inProgramme,
-  nextReport,
-  programmeWeek,
-  reportWindow,
-  todayUtc,
-} from "./cadence.ts";
 import { gateOpen, gateView, openAsFinished } from "./gate.ts";
-import { mondayOf } from "./rules.ts";
 import { onboardingStore } from "./store-stub.ts";
-import { summaryOf } from "./summary.ts";
 
 // The onboarding over `/rpc`. The company's admin (and Grasp's staff,
 // whose access is the admin role) gives the store who works where and the
@@ -98,14 +87,9 @@ import { summaryOf } from "./summary.ts";
 // told who said which. What only Grasp's staff do is a command from
 // Grasp's admin (admin-command.ts). The admin also shares documents,
 // each read at once (documents.ts). Everything that comes in is checked
-// against the shared schemas before the store sees it. Its programme
-// (when it began, and where it stands) is for everyone signed in, for the
-// weekly report: the plan's first week and the stage, and nothing of the plan
-// or the roster past them. With it go the suites the kickoff says the
-// company works in, which tell every member why a connection is
-// recommended, and nothing else the kickoff said (GRA-2302). Who works where can also come from the
-// organization's directory, connected here and read for the admin's
-// browser to make the roster of (directory.ts); documents from where
+// against the shared schemas before the store sees it. Who works where
+// can also come from the organization's directory, read in the admin's
+// browser to make the roster (directory.ts); documents from where
 // they live, picked in the admin's browser (document-places.ts); and who
 // leads which team from its HR platform, the same way (hr.ts).
 
@@ -176,36 +160,6 @@ export class OnboardingRpc extends CoreRpcTarget implements OnboardingApi {
         admin,
         staff: person.staff,
       });
-    });
-  }
-
-  async programme(): Promise<Programme | null> {
-    return await withPerson(this.#check, async () => {
-      const now = new Date().toISOString();
-      const view = await onboardingStore(this.#env).view(now);
-      if (view.plan === null) {
-        return null;
-      }
-      const { stage } = summaryOf(
-        view,
-        await gateView(this.#env, view, now),
-        now
-      );
-      const start = mondayOf(view.plan.start);
-      const today = todayUtc(new Date(now));
-      const week = programmeWeek(start, today);
-      return {
-        start,
-        weeks: programmeWeeks,
-        stage: stage === "none" ? null : stage,
-        today,
-        week,
-        inProgramme: inProgramme(week),
-        nextReport: nextReport(start, today),
-        reportWindow: reportWindow(start, today),
-        // The suites alone: the kickoff's places and words stay the admin's.
-        suites: [...view.context.suites],
-      };
     });
   }
 
