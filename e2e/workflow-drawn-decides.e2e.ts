@@ -212,7 +212,13 @@ test("a builder draws an approval with Grasp, an admin names who answers it, the
   // Its page is the decision's link: opened by anyone else, it only says
   // it isn't theirs. The approver answers it there.
   const decision = (
-    new URL(asDecider.url()).searchParams.get("item") ?? ""
+    (await asDecider
+      .locator("[data-home-item]")
+      .filter({
+        has: asDecider.getByRole("region", { name: "Approve invoice INV-42" }),
+      })
+      .first()
+      .getAttribute("data-home-item")) ?? ""
   ).replace(/^decision:/u, "");
   const link = `/decisions/${decision}`;
   await page.goto(link);
