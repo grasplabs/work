@@ -1953,6 +1953,7 @@ describe(SourcesPage, () => {
       uploadPicker(),
       new File(["WEBVTT"], "first.vtt", { type: "text/vtt" })
     );
+    await chooseReaders("A team");
     const before = uploadPicker().disabled;
     await uploadPressed();
     const whileUploading = uploadPicker().disabled;
@@ -1966,6 +1967,14 @@ describe(SourcesPage, () => {
         each.textContent.includes("Drop more files")
       ),
     ];
+    // The team chosen stays shown, in reach, and doesn't open.
+    const team = dialog?.querySelector<HTMLElement>('[aria-label="Team"]');
+    const teamShown = {
+      words: team?.textContent.trim(),
+      off: team?.hasAttribute("disabled"),
+      why: team?.dataset.tooltipTrigger !== undefined,
+      readOnly: team?.getAttribute("aria-readonly"),
+    };
     // Each in a tooltip saying why (a browser shows it on hover and focus).
     const said = waiting.every(
       (each) =>
@@ -1994,12 +2003,14 @@ describe(SourcesPage, () => {
         ),
         said,
       },
+      teamShown,
       stillOpen,
       after: uploadPicker().disabled,
     }).toStrictEqual({
       before: false,
       whileUploading: true,
       waiting: { count: 5, off: true, said: true },
+      teamShown: { words: "Finance", off: false, why: true, readOnly: "true" },
       stillOpen: true,
       after: false,
     });

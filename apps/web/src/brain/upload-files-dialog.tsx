@@ -822,7 +822,7 @@ const UploadFilesForm = ({
             {choice === "team" && teams.length > 0 ? (
               <span {...stylex.props(styles.team, fadeIn)}>
                 <Select
-                  disabled={busy}
+                  readOnly={busy}
                   items={teams.map(({ id, name }) => ({
                     value: id,
                     label: name,
@@ -834,7 +834,7 @@ const UploadFilesForm = ({
                   }}
                   value={teamId}
                 >
-                  <SelectTrigger aria-label={t`Team`}>
+                  <SelectTrigger aria-label={t`Team`} tooltip={uploadingWhy}>
                     <SelectValue />
                   </SelectTrigger>
                   <SelectContent />
