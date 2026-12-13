@@ -610,7 +610,7 @@ describe("the sidebar's rows", () => {
     });
   });
 
-  it("give a workflow's builder its own level, one row current on its canvas, Runs counted and a Settings section, and whoever only uses it the main list", async () => {
+  it("give a workflow's builder its own level, one row current on its canvas, Runs counted and Settings current with any of its dialogs open, and whoever only uses it the main list", async () => {
     const { go } = await sidebarOn("/workflows/built");
     await untilShown('[data-page="A workflow"]');
     const level = named('nav[aria-label="Invoice approval\'s page"] a');
@@ -634,18 +634,10 @@ describe("the sidebar's rows", () => {
       triggers,
       used: currentRows(),
     }).toStrictEqual({
-      level: [
-        "Runs3 runs",
-        "General",
-        "Sharing",
-        "Triggers",
-        "Files and apps",
-        "Parameters",
-        "History",
-      ],
+      level: ["Runs3 runs", "Settings"],
       canvas: ["Invoice approval"],
       runs: ["Runs3 runs"],
-      triggers: ["Triggers"],
+      triggers: ["Settings"],
       used: ["Workflows"],
     });
   });

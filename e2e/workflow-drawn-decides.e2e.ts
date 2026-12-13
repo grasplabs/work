@@ -19,8 +19,8 @@ import { origin } from "./stack.ts";
 // Grasp's chat draws it once they say Build it (the stack's scripted
 // model saves an invoice approval, a person's decision, as its draft,
 // e2e/model-scripts.ts); the builder publishes it with Publish in its
-// bar; an admin names who answers its decision in its Settings'
-// Files and apps; the builder starts a run with Run, naming the
+// bar; an admin names who answers its decision in its Settings' What it
+// may use; the builder starts a run with Run, naming the
 // approver, who opens the decision from Home and answers on its own page,
 // confirmed in Grasp's own dialog: its link, which anyone
 // else who opens it only sees isn't for them; and the run ends with their

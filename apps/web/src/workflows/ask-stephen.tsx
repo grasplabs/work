@@ -1,3 +1,4 @@
+import { FieldStatus } from "@grasp-os/ui/components/field";
 import { Switch } from "@grasp-os/ui/components/switch";
 import { useLingui } from "@lingui/react/macro";
 import { useState } from "react";
@@ -36,13 +37,16 @@ export const AskStephen = ({
       info={t`Stephen can offer it in Microsoft Teams to anyone who may start it. It starts only when they press Start, and runs as them.`}
       label={t`Let people ask Stephen to start it`}
     >
-      <Switch
-        checked={on}
-        disabled={busy}
-        onCheckedChange={(next) => {
-          void change(next);
-        }}
-      />
+      <>
+        <Switch
+          checked={on}
+          disabled={busy}
+          onCheckedChange={(next) => {
+            void change(next);
+          }}
+        />
+        <FieldStatus status={busy ? "loading" : "idle"} />
+      </>
     </SettingRow>
   );
 };

@@ -17,7 +17,7 @@ export type WorkflowView = "runs" | "settings";
 export interface WorkflowSearch {
   /** The view it opens on: Runs and tests for its builders, Settings for anyone; none for its canvas. */
   view?: WorkflowView;
-  /** In Settings, the section open: General by default. */
+  /** In Settings, the section whose dialog is open; none for the column. */
   section?: WorkflowSettingsSection;
   /**
    * The chat the person came from, building it in Grasp's chat: the page

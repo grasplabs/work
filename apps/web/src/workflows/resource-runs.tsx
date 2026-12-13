@@ -224,8 +224,12 @@ export const WorkflowRunsTable = ({
   workflow: string;
   runs: WorkflowResourceRun[];
   names: Names;
-  /** Each version's label, as History names it, by its number. */
-  labels: ReadonlyMap<number, string>;
+  /**
+   * Each version's label, as History names it, by its number; undefined
+   * until the versions are read, when the cell stays empty rather than
+   * show a number that then turns into its label.
+   */
+  labels: ReadonlyMap<number, string> | undefined;
   /** Whether core lists the reader's own runs alone: they use it, not build it. */
   own?: boolean;
 }) => {
@@ -241,7 +245,10 @@ export const WorkflowRunsTable = ({
     startedBy,
     started: t`Started`,
     version: t`Version`,
-    versionOf: (version) => labels.get(version) ?? t`Version ${version}`,
+    versionOf: (version) =>
+      labels === undefined
+        ? ""
+        : (labels.get(version) ?? t`Version ${version}`),
     by: t`Started by`,
     ended: t`Ended`,
     status: t`Status`,

@@ -94,7 +94,7 @@ export const DeleteWorkflow = ({
     >
       <AlertDialog onOpenChange={dialog.handleOpenChange} open={dialog.open}>
         <AlertDialogTrigger asChild>
-          <Button size="sm" variant="ghost">
+          <Button size="sm" variant="destructive">
             <Icon icon={TrashIcon} />
             {t({ message: "Delete", context: "delete a workflow" })}
           </Button>

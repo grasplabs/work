@@ -64,6 +64,20 @@ const declared: WorkflowParams = {
 const shown = async (content: ReactElement) => {
   const asked: unknown[] = [];
   const workflowResources = {
+    startForm: async (): Promise<WorkflowStartForm> => {
+      await Promise.resolve();
+      return {
+        version: 2,
+        args: {
+          type: "object",
+          properties: {
+            supplier: { type: "string" },
+            total: { type: "number" },
+          },
+          required: ["supplier"],
+        },
+      };
+    },
     setParams: async (
       id: string,
       input: { expectedRevision: number; values: Record<string, unknown> }
@@ -140,9 +154,6 @@ const emptyLine = async (
   return said;
 };
 
-const form = (start: WorkflowStartForm) =>
-  ({ state: "ready", data: start }) as const;
-
 describe("what a workflow asks for, on its page", () => {
   afterEach(() => {
     act(() => {
@@ -206,36 +217,33 @@ describe("what a workflow asks for, on its page", () => {
     });
   });
 
-  it("lists what a run of its live version starts with, a row each, or says why there is none", async () => {
-    await shown(
-      <StartInputs
-        form={form({
-          version: 2,
-          args: {
-            type: "object",
-            properties: {
-              supplier: { type: "string" },
-              total: { type: "number" },
-            },
-            required: ["supplier"],
-          },
-        })}
-      />
-    );
+  it("lists what a run of its live version starts with, a row each, and tells a builder to publish one that isn't live", async () => {
+    await shown(<StartInputs editable live={2} workflow="workflow-1" />);
     const rows = document.body.textContent;
     act(() => {
       root?.unmount();
     });
     document.body.replaceChildren();
-    await shown(<StartInputs form={form({ version: null, args: null })} />);
-    const unpublished = lines();
+    await shown(<StartInputs editable live={null} workflow="workflow-1" />);
+    const builder = lines();
+    act(() => {
+      root?.unmount();
+    });
+    document.body.replaceChildren();
+    await shown(
+      <StartInputs editable={false} live={null} workflow="workflow-1" />
+    );
 
     expect({
       supplier: rows.includes("supplierText"),
-      total: rows.includes("totalA number · optional"),
-      unpublished: unpublished.includes(
-        "Publish it to see what a run asks for."
-      ),
-    }).toStrictEqual({ supplier: true, total: true, unpublished: true });
+      total: rows.includes("totalA number, optional"),
+      builder,
+      reader: lines(),
+    }).toStrictEqual({
+      supplier: true,
+      total: true,
+      builder: ["Publish it to see what a run asks for."],
+      reader: ["It isn't published yet."],
+    });
   });
 });

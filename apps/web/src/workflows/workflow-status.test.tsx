@@ -141,7 +141,7 @@ const opened = async (paused = false) => {
   const opening = createRouter({
     routeTree: rootRoute.addChildren([page]),
     history: createMemoryHistory({
-      initialEntries: ["/workflows/wf-invoices?section=general"],
+      initialEntries: ["/workflows/wf-invoices?view=settings"],
     }),
     context: { core },
   });

@@ -12,7 +12,6 @@ import type {
   WorkflowResource,
   WorkflowResourceRun,
   WorkflowResourceVersion,
-  WorkflowStartForm,
   WorkflowState,
 } from "@grasp-os/shared/workflow-resources";
 import type {
@@ -225,8 +224,6 @@ interface WorkflowPageRead {
   published: Loaded<WorkflowPublishedDiagram | null> | undefined;
   versions: Loaded<WorkflowResourceVersion[]>;
   params: Loaded<WorkflowParams>;
-  /** What a run of its live version asks for as it starts. */
-  startForm: Loaded<WorkflowStartForm>;
   /** What it keeps between runs, for its builders and admins only. */
   state: Loaded<WorkflowState> | undefined;
   runs: Loaded<WorkflowResourceRun[]>;
@@ -401,7 +398,7 @@ const BuilderViews = ({
   /** Opens its triggers, in its settings. */
   onTriggers: () => void;
   /** Each version's label, as History names it, by its number. */
-  labels: ReadonlyMap<number, string>;
+  labels: ReadonlyMap<number, string> | undefined;
 }) => {
   const [part, setPart] = useState<TracesPart>("runs");
   const core = useCore();
@@ -516,17 +513,20 @@ const runOf = (
         />
       );
 
-/** Each published version's label, by its number, as History names it. */
+/**
+ * Each published version's label, by its number, as History names it;
+ * undefined until the versions are read.
+ */
 const labelsOf = (
   versions: Loaded<WorkflowResourceVersion[]>
-): ReadonlyMap<number, string> =>
-  new Map(
-    versions.state === "ready"
-      ? versions.data.flatMap(({ version, label }) =>
+): ReadonlyMap<number, string> | undefined =>
+  versions.state === "ready"
+    ? new Map(
+        versions.data.flatMap(({ version, label }) =>
           label === null ? [] : [[version, label] as const]
         )
-      : []
-  );
+      )
+    : undefined;
 
 const WorkflowResourceView = ({
   back,
@@ -842,7 +842,6 @@ export const Route = createFileRoute("/_shell/workflows/$workflow")({
       publishedRead,
       versions,
       params,
-      startForm,
       stateRead,
       runs,
       askable,
@@ -879,11 +878,6 @@ export const Route = createFileRoute("/_shell/workflows/$workflow")({
       loadFromCore(
         core,
         async (session) => await session.workflowResources.params(workflow)
-      ),
-      // What a run of its live version asks for, which Settings shows.
-      loadFromCore(
-        core,
-        async (session) => await session.workflowResources.startForm(workflow)
       ),
       loadFromCore(
         core,
@@ -945,7 +939,6 @@ export const Route = createFileRoute("/_shell/workflows/$workflow")({
       published,
       versions,
       params,
-      startForm,
       state,
       runs,
       askable,

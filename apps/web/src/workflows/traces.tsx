@@ -291,7 +291,7 @@ export const Traces = ({
   workflow: string;
   runs: Loaded<WorkflowResourceRun[]>;
   /** Each version's label, as History names it, by its number. */
-  labels: ReadonlyMap<number, string>;
+  labels: ReadonlyMap<number, string> | undefined;
   activity: Loaded<WorkflowActivity[]>;
   names: Names;
   /** The draft's revision while it passes: what a test runs. */

@@ -422,7 +422,9 @@ export const ResourceParams = ({
   // them, which its builders change by asking Grasp in its chat.
   const empty = (() => {
     if (live === null) {
-      return t`Publish it to set its parameters.`;
+      return editable
+        ? t`Publish it to set its parameters.`
+        : t`It isn't published yet.`;
     }
     return editable
       ? t`None yet. Ask Grasp in its chat to add one.`

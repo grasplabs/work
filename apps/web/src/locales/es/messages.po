@@ -503,6 +503,10 @@ msgstr "{count, plural, one {# paquete} other {# paquetes}}"
 msgid "{count, plural, one {# page} other {# pages}}"
 msgstr "{count, plural, one {# página} other {# páginas}}"
 
+#: src/workflows/workflow-settings.tsx
+msgid "{count, plural, one {# parameter} other {# parameters}}"
+msgstr "{count, plural, one {# parámetro} other {# parámetros}}"
+
 #: src/drafts/share-with-team.tsx
 msgid "{count, plural, one {# part that works behind the pages} other {# parts that work behind the pages}}"
 msgstr "{count, plural, one {# parte que funciona detrás de las páginas} other {# partes que funcionan detrás de las páginas}}"
@@ -882,10 +886,6 @@ msgstr "{hours} de las {all} horas a la semana"
 msgid "{input} in, {output} out"
 msgstr "{input} de entrada, {output} de salida"
 
-#: src/workflows/workflow-settings.tsx
-msgid "{inputs} · {settings, plural, one {# parameter} other {# parameters}}"
-msgstr "{inputs} · {settings, plural, one {# parámetro} other {# parámetros}}"
-
 #: src/apps/app-data.tsx
 msgid "{inserted, plural, one {# record added.} other {# records added.}}"
 msgstr "{inserted, plural, one {# registro añadido.} other {# registros añadidos.}}"
@@ -901,10 +901,6 @@ msgstr "{jumpLabel}, mensajes nuevos"
 #: src/workflows/canvas/workflow-canvas.tsx
 msgid "{kind} · {detail}"
 msgstr "{kind} · {detail}"
-
-#: src/workflows/start-inputs.tsx
-msgid "{kind} · optional"
-msgstr "{kind} · opcional"
 
 #: src/activity/pending.tsx
 msgid "{kind} ({what})"
@@ -1440,10 +1436,6 @@ msgstr "{place, selectordinal, other {ordenado en #.º lugar}}"
 #: src/frame/ui-words.tsx
 msgid "{plus}, {minus}"
 msgstr "{plus}, {minus}"
-
-#: src/workflows/workflow-settings.tsx
-msgid "{properties, plural, one {# input} other {# inputs}}"
-msgstr "{properties, plural, one {# entrada} other {# entradas}}"
 
 #: src/home/home-card-head.tsx
 msgid "{provider} ({account})"
@@ -2161,6 +2153,11 @@ msgctxt "what a workflow input takes"
 msgid "A number"
 msgstr "Un número"
 
+#: src/workflows/start-inputs.tsx
+msgctxt "what a workflow input takes"
+msgid "A number, optional"
+msgstr "Un número, opcional"
+
 #: src/activity/audit-words.ts
 msgid "A page was refused the App's data"
 msgstr "Se negaron los datos de la aplicación a una página"
@@ -2186,6 +2183,11 @@ msgstr "Una persona aprueba"
 msgctxt "what a workflow input takes"
 msgid "A person or team"
 msgstr "Una persona o un equipo"
+
+#: src/workflows/start-inputs.tsx
+msgctxt "what a workflow input takes"
+msgid "A person or team, optional"
+msgstr "Una persona o un equipo, opcional"
 
 #: ../research/client/interview.tsx
 msgid "A private link, just for you, by email."
@@ -11411,6 +11413,11 @@ msgstr "Todavía no se ofrece a tu empresa: ofrécelo antes de conectarlo."
 msgid "It isn't offered to your company."
 msgstr "No se ofrece a tu empresa."
 
+#: src/workflows/resource-params.tsx
+#: src/workflows/start-inputs.tsx
+msgid "It isn't published yet."
+msgstr "Aún no está publicado."
+
 #: src/agents/agent-status.tsx
 msgid "It isn't set up to answer the person its schedule works for."
 msgstr "No está configurado para la persona para la que trabaja su horario."
@@ -12169,7 +12176,7 @@ msgstr "Admitir"
 
 #: src/workflows/ask-stephen.tsx
 msgid "Let people ask Stephen to start it"
-msgstr "Permitir pedirle a Stephen que lo inicie"
+msgstr "Dejar que se lo pidan a Stephen"
 
 #: src/agents/own-agents-admin.tsx
 msgid "Let people make agents of their own"
@@ -14483,7 +14490,6 @@ msgstr "Sin configurar"
 
 #: src/agents/agents-overview.tsx
 #: src/drafts/draft-history.tsx
-#: src/workflows/workflow-settings.tsx
 msgid "Not shared yet"
 msgstr "Aún no compartido"
 
@@ -15078,6 +15084,11 @@ msgctxt "what a workflow input takes"
 msgid "One of a few choices"
 msgstr "Una de varias opciones"
 
+#: src/workflows/start-inputs.tsx
+msgctxt "what a workflow input takes"
+msgid "One of a few choices, optional"
+msgstr "Una de varias opciones, opcional"
+
 #: src/apps/field-kinds.tsx
 msgid "One of a list of options"
 msgstr "Una de una lista de opciones"
@@ -15298,11 +15309,6 @@ msgstr "Pendiente"
 
 #: src/link-confirmation.tsx
 msgctxt "open a link to another site"
-msgid "Open"
-msgstr "Abrir"
-
-#: src/workflows/workflow-settings.tsx
-msgctxt "open a setting"
 msgid "Open"
 msgstr "Abrir"
 
@@ -20852,6 +20858,11 @@ msgctxt "what a workflow input takes"
 msgid "Text"
 msgstr "Texto"
 
+#: src/workflows/start-inputs.tsx
+msgctxt "what a workflow input takes"
+msgid "Text, optional"
+msgstr "Texto, opcional"
+
 #: src/interview/rating.tsx
 msgid "Thank you for telling me."
 msgstr "Gracias por decírmelo."
@@ -26331,6 +26342,11 @@ msgstr "Sí o no"
 msgctxt "what a workflow input takes"
 msgid "Yes or no"
 msgstr "Sí o no"
+
+#: src/workflows/start-inputs.tsx
+msgctxt "what a workflow input takes"
+msgid "Yes or no, optional"
+msgstr "Sí o no, opcional"
 
 #: src/interview/words.ts
 msgid "Yes, that’s correct."

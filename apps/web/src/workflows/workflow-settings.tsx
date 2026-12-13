@@ -5,7 +5,6 @@ import type {
   WorkflowParams,
   WorkflowResource,
   WorkflowResourceVersion,
-  WorkflowStartForm,
   WorkflowState,
 } from "@grasp-os/shared/workflow-resources";
 import type { WorkflowTrigger } from "@grasp-os/shared/workflow-triggers";
@@ -50,10 +49,7 @@ import { KeptState } from "./kept-state.tsx";
 import { ResourceParams } from "./resource-params.tsx";
 import { SavedAgo } from "./saved-ago.tsx";
 import { sectionLabels } from "./settings-sections.ts";
-import type {
-  WorkflowSettingsDialog,
-  WorkflowSettingsSection,
-} from "./settings-sections.ts";
+import type { WorkflowSettingsSection } from "./settings-sections.ts";
 import { StartInputs } from "./start-inputs.tsx";
 import { VersionSourceItem, VersionSource } from "./version-source.tsx";
 import { WorkflowTriggers } from "./workflow-triggers.tsx";
@@ -164,8 +160,6 @@ export interface WorkflowRead {
   savedAt: string | null;
   versions: Loaded<WorkflowResourceVersion[]>;
   params: Loaded<WorkflowParams>;
-  /** What a run of its live version asks for as it starts. */
-  startForm: Loaded<WorkflowStartForm>;
   /** What it keeps between runs, for its builders and admins only. */
   state: Loaded<WorkflowState> | undefined;
   /** What starts it, where the reader manages its triggers. */
@@ -254,29 +248,40 @@ const OpenRow = ({
   summary,
   onOpen,
 }: {
-  section: WorkflowSettingsDialog;
+  section: WorkflowSettingsSection;
   /** What it holds, in a few words; none where it isn't known. */
   summary: string | undefined;
-  onOpen: (section: WorkflowSettingsDialog) => void;
+  onOpen: (section: WorkflowSettingsSection) => void;
 }) => {
-  const { t, i18n } = useLingui();
+  const { i18n } = useLingui();
   const label = i18n._(sectionLabels[section]);
-  const shown = summary ?? t({ message: "Open", context: "open a setting" });
+  const press = (): void => {
+    onOpen(section);
+  };
   return (
     <SettingRow label={label}>
-      <Button
-        aria-label={summary === undefined ? label : `${label}: ${summary}`}
-        onClick={() => {
-          onOpen(section);
-        }}
-        size="sm"
-        style={styles.opener}
-        truncate
-        variant="ghost"
-      >
-        {shown}
-        <Icon icon={ChevronRightIcon} />
-      </Button>
+      {summary === undefined ? (
+        <Button
+          aria-label={label}
+          onClick={press}
+          size="icon-sm"
+          variant="ghost"
+        >
+          <Icon icon={ChevronRightIcon} />
+        </Button>
+      ) : (
+        <Button
+          aria-label={`${label}: ${summary}`}
+          onClick={press}
+          size="sm"
+          style={styles.opener}
+          truncate
+          variant="ghost"
+        >
+          {summary}
+          <Icon icon={ChevronRightIcon} />
+        </Button>
+      )}
     </SettingRow>
   );
 };
@@ -295,37 +300,24 @@ const useTriggersSummary = (
     : t`${plural(on, { one: "# trigger on", other: "# triggers on" })}`;
 };
 
-/** What a run asks for and what its builders set, in a few words. */
-const useAsksSummary = (
-  startForm: Loaded<WorkflowStartForm>,
-  params: Loaded<WorkflowParams>
-): string | undefined => {
+/**
+ * How many parameters its builders set, from what the page read; none
+ * where there is nothing to count. What a run asks for is read only once
+ * its dialog opens (start-inputs.tsx).
+ */
+const useAsksSummary = (params: Loaded<WorkflowParams>): string | undefined => {
   const { t } = useLingui();
-  if (startForm.state !== "ready" || params.state !== "ready") {
-    return undefined;
-  }
-  if (startForm.data.version === null) {
-    return t`Not published yet`;
-  }
-  const { args } = startForm.data;
-  const properties =
-    args !== null &&
-    typeof args.properties === "object" &&
-    args.properties !== null
-      ? Object.keys(args.properties).length
-      : 0;
-  const settings = params.data.params.length;
-  const inputs = t`${plural(properties, { one: "# input", other: "# inputs" })}`;
-  return settings === 0
-    ? inputs
-    : t`${inputs} · ${plural(settings, { one: "# parameter", other: "# parameters" })}`;
+  const count = params.state === "ready" ? params.data.params.length : 0;
+  return count === 0
+    ? undefined
+    : t`${plural(count, { one: "# parameter", other: "# parameters" })}`;
 };
 
 /** Its live version by label, or that none is. */
 const useHistorySummary = (resource: WorkflowResource): string => {
   const { t } = useLingui();
   const { liveLabel } = resource;
-  return liveLabel === null ? t`Not shared yet` : t`${liveLabel} is live`;
+  return liveLabel === null ? t`Not published yet` : t`${liveLabel} is live`;
 };
 
 /** Whom it is shared with, in a few words, for its builders. */
@@ -378,7 +370,7 @@ const DialogPart = ({
   section,
   read,
 }: {
-  section: WorkflowSettingsDialog;
+  section: WorkflowSettingsSection;
   read: WorkflowRead;
 }) => {
   const { resource, names, admin, versions } = read;
@@ -416,7 +408,11 @@ const DialogPart = ({
   if (section === "parameters") {
     return (
       <div {...stylex.props(styles.body)}>
-        <StartInputs form={read.startForm} />
+        <StartInputs
+          editable={builder}
+          live={resource.currentVersion}
+          workflow={resource.id}
+        />
         {read.params.state === "ready" ? (
           <ResourceParams
             editable={builder}
@@ -455,16 +451,14 @@ export const WorkflowSettings = ({
   const { resource, names, savedAt, askable, status, pause } = read;
   const builder = resource.role === "builder";
   const triggers = useTriggersSummary(read.triggers);
-  const asks = useAsksSummary(read.startForm, read.params);
+  const asks = useAsksSummary(read.params);
   const history = useHistorySummary(resource);
   const sharing = useSharingSummary(read.who);
-  const open: WorkflowSettingsDialog | undefined =
-    asked === undefined ||
-    asked === "general" ||
-    (asked === "sharing" && !builder)
+  const open: WorkflowSettingsSection | undefined =
+    asked === undefined || (asked === "sharing" && !builder)
       ? undefined
       : asked;
-  const show = (section?: WorkflowSettingsDialog): void => {
+  const show = (section?: WorkflowSettingsSection): void => {
     void navigate({
       to: "/workflows/$workflow",
       params: { workflow: resource.id },

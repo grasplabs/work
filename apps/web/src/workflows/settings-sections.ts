@@ -3,13 +3,12 @@ import { msg } from "@lingui/core/macro";
 
 // A workflow's settings sections on their own: the address that names one
 // (the route's validateSearch) comes with the app, the settings page
-// (workflow-settings.tsx) doesn't. Settings is one column; each section but
-// General is a row of it that opens in a dialog, and `?section=` names the
-// dialog open, so every address a section had still opens it.
+// (workflow-settings.tsx) doesn't. Settings is one column; each section is
+// a row of it that opens in a dialog, and `?section=` names the dialog
+// open.
 
 /** The sections, in the order the column shows them. */
 export const workflowSettingsSections = [
-  "general",
   "triggers",
   "parameters",
   "files",
@@ -19,12 +18,6 @@ export const workflowSettingsSections = [
 
 export type WorkflowSettingsSection = (typeof workflowSettingsSections)[number];
 
-/** A section that opens in a dialog over the column: all but General. */
-export type WorkflowSettingsDialog = Exclude<
-  WorkflowSettingsSection,
-  "general"
->;
-
 /** A section named in an address, or none for anything else. */
 export const workflowSettingsSectionOf = (
   value: unknown
@@ -32,7 +25,7 @@ export const workflowSettingsSectionOf = (
   workflowSettingsSections.find((section) => section === value);
 
 /** What each dialog's row, and the dialog, is called. */
-export const sectionLabels: Record<WorkflowSettingsDialog, MessageDescriptor> =
+export const sectionLabels: Record<WorkflowSettingsSection, MessageDescriptor> =
   {
     triggers: msg({
       message: "When it runs",
