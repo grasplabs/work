@@ -249,25 +249,6 @@ export interface AgentDetails extends Agent {
 }
 
 /**
- * What one agent used of the organization's models in a month: how much,
- * never what was asked or by whom.
- */
-export interface AgentUsage {
-  agentId: string;
-  /** The UTC month counted, such as `2026-11`. */
-  month: string;
-  /** US dollars at the providers' list prices, in `month` and the month before. */
-  spent: number;
-  spentBefore: number;
-  /** The requests to a model it made in `month`: several for one question. */
-  requests: number;
-  /** How many people it made them for in `month`. */
-  people: number;
-  /** When it last made one, in either month (ISO 8601); null for none. */
-  lastAt: string | null;
-}
-
-/**
  * What one person's own agents used of the organization's models in a
  * month, for admins: how many they have and what they cost, never what
  * they are called, told or asked.
@@ -384,11 +365,6 @@ export interface AgentsApi {
   ) => Promise<AgentDocument>;
   /** Takes a document from an agent, for good. */
   removeAgentDocument: (agentId: string, documentId: string) => Promise<void>;
-  /**
-   * What every agent used of the organization's models this month and the
-   * month before, in the order of `agents`.
-   */
-  agentsUsage: () => Promise<AgentUsage[]>;
   /**
    * For admins: per person with agents of their own, how many, and what
    * they used this month and the month before, the most spent first.

@@ -1,4 +1,4 @@
-import { CardLink, Card } from "@grasp-os/ui/components/card";
+import { CardLink } from "@grasp-os/ui/components/card";
 import { Heading } from "@grasp-os/ui/components/heading";
 import { Icon, PlusIcon } from "@grasp-os/ui/lib/icons";
 import { focusRing } from "@grasp-os/ui/lib/styles";
@@ -8,70 +8,61 @@ import {
   font,
   media,
   radius,
+  size,
   space,
 } from "@grasp-os/ui/lib/tokens.stylex";
 import { motionVars } from "@grasp-os/ui/lib/vars.stylex";
 import * as stylex from "@stylexjs/stylex";
 import { Link } from "@tanstack/react-router";
-import { useId, useState } from "react";
-import type { ReactNode } from "react";
+import { useId } from "react";
 
 import { agentCardMarker } from "./agent-card.stylex.ts";
+import { useCardGaze } from "./card-gaze.tsx";
 import { AgentOrb } from "./orb/agent-orb.tsx";
-import type { OrbState } from "./orb/engine.ts";
+import { orbColours } from "./orb/palette.ts";
 import type { AgentPalette } from "./orb/palette.ts";
 
-// One agent as a compact desk card, on the rhythm of the Apps and Skills
-// grids: its words at the start (its name with how it stands, its job in
-// two lines, then whom it answers and when it works on its own, quiet) and
-// at the end the agent as the Orb (orb/), in its own colour. A grid of
-// them is a page of stills: an Orb comes alive, listening, while its card
-// is rested on or reached with the keys, and settles again after. Paused,
-// it sleeps, grey and still. The whole card is one link. Resting on it or
-// reaching it with the keys, a few facts take the words' place, beside the
-// Orb.
-
-/** The desk card's boxes, shared by the card and PageSkeletonAgents' placeholder. */
+/** Shared with the placeholders so the grid stays put as it loads. */
 export const agentCardStyles = stylex.create({
-  // The page: its header, then the grid, as the product's Page lays them.
   page: {
     display: "flex",
     flexDirection: "column",
     gap: space["6"],
     width: "100%",
   },
-  // Columns of at least 17.5rem (the whole width when narrower), sharing what is left: three or
-  // four side by side in the page's width.
   grid: {
     display: "grid",
     gridTemplateColumns: "repeat(auto-fill, minmax(min(100%, 17.5rem), 1fr))",
+    // The tallest card sets the row height, with the same floor while loading.
+    gridAutoRows: "minmax(7rem, auto)",
     gap: space["3"],
     margin: 0,
     padding: 0,
     listStyle: "none",
   },
-  // The card's inside: its words, then its orb at the end, centred on each other.
+  item: { display: "grid", alignSelf: "stretch", minWidth: 0 },
   desk: {
     position: "relative",
     boxSizing: "border-box",
     display: "grid",
     gridTemplateColumns: "minmax(0, 1fr) auto",
     alignItems: "center",
-    columnGap: space["4"],
-    minHeight: "7.5rem",
+    columnGap: space["3"],
     height: "100%",
-    paddingBlock: space["4"],
+    paddingBlock: space["5"],
     paddingInlineStart: space["5"],
     paddingInlineEnd: space["4"],
+    borderRadius: radius.xl,
+    cornerShape: radius.shape,
   },
-  // The name, its job and its quiet line, one under the other.
   words: {
+    alignSelf: "start",
+    position: "relative",
     display: "grid",
-    alignContent: "center",
+    gridTemplateColumns: "minmax(0, 1fr)",
     gap: space["1"],
     minWidth: 0,
   },
-  // The Orb's place.
   orb: {
     position: "relative",
     display: "grid",
@@ -79,414 +70,227 @@ export const agentCardStyles = stylex.create({
     width: "4.5rem",
     height: "4.5rem",
   },
-  // The quiet line under the job: whom it answers, when it works on its own.
+});
+
+const styles = stylex.create({
+  host: { display: "grid", minWidth: 0, height: "100%" },
+  link: { display: "block", height: "100%" },
+  // Keep the Orb's hue at the same lightness and chroma across palettes.
+  // In dark mode set the edge colour directly so the green surface doesn't
+  // neutralise reds or brighten yellows when the wash comes forward.
+  wash: (colour: string) => ({
+    backgroundImage: `linear-gradient(to left, light-dark(oklch(from ${colour} 0.69 0.135 h / 20%), oklch(from ${colour} 0.315 0.055 h)), transparent 54%)`,
+  }),
+  ground: {
+    position: "absolute",
+    inset: 0,
+    borderRadius: "inherit",
+    cornerShape: "inherit",
+    pointerEvents: "none",
+    opacity: {
+      default: 0.64,
+      [stylex.when.ancestor(":hover", agentCardMarker)]: {
+        default: 0.64,
+        [media.hover]: 1,
+      },
+      [stylex.when.ancestor(":has(:focus-visible)", agentCardMarker)]: 1,
+    },
+    transitionProperty: "opacity",
+    transitionDuration: motionVars.hover,
+    transitionTimingFunction: duration.ease,
+  },
+  line: {
+    display: "block",
+    minWidth: 0,
+    whiteSpace: "nowrap",
+    overflow: "hidden",
+    textOverflow: "ellipsis",
+  },
+  name: {
+    color: {
+      default: colors.bodyForeground,
+      [stylex.when.ancestor(":hover", agentCardMarker)]: {
+        default: colors.bodyForeground,
+        [media.hover]: colors.foreground,
+      },
+      [stylex.when.ancestor(":has(:focus-visible)", agentCardMarker)]:
+        colors.foreground,
+      [stylex.when.ancestor(":focus-visible", agentCardMarker)]:
+        colors.foreground,
+    },
+    transitionProperty: "color",
+    transitionDuration: duration.hover,
+    transitionTimingFunction: duration.ease,
+  },
+  twoLines: {
+    display: "-webkit-box",
+    WebkitBoxOrient: "vertical",
+    WebkitLineClamp: 2,
+    overflow: "hidden",
+  },
+  job: {
+    fontSize: font.textSm,
+    lineHeight: font.textSmLine,
+    letterSpacing: font.trackingUi,
+    color: colors.mutedForeground,
+  },
   meta: {
-    display: "flex",
-    flexWrap: "wrap",
-    alignItems: "center",
-    columnGap: space["2"],
-    rowGap: space["1"],
-    marginBlockStart: space["1"],
-    fontFamily: font.sans,
     fontSize: font.textXs,
     lineHeight: font.textXsLine,
     letterSpacing: font.trackingUi,
     color: colors.mutedForeground,
   },
-});
-
-const styles = stylex.create({
-  // The marker's box: the card's own, so its hover is the card's.
-  host: { display: "grid", minWidth: 0, height: "100%" },
-  link: { height: "100%" },
-  // The name and how it stands, on one line while they fit.
-  top: {
-    display: "flex",
-    flexWrap: "wrap",
-    alignItems: "center",
-    columnGap: space["2"],
-    rowGap: space["1"],
-    minWidth: 0,
-  },
-  name: { minWidth: 0 },
-  status: { display: "inline-flex", flexWrap: "wrap", gap: space["1"] },
-  // The job, as CardDescription draws a card's sentence, kept to two lines; the whole of it is
-  // still said with the card. Its own element, as CardDescription takes no id.
-  job: {
-    display: "-webkit-box",
-    WebkitBoxOrient: "vertical",
-    WebkitLineClamp: 2,
-    overflow: "hidden",
-    margin: 0,
-    fontSize: font.textSm,
-    lineHeight: font.textSmLine,
-    letterSpacing: font.trackingUi,
-    color: colors.mutedForeground,
-  },
-  // A dot between whom it answers and when it works.
-  dot: {
-    width: "3px",
-    height: "3px",
-    borderRadius: "50%",
-    backgroundColor: colors.borderStrongColor,
-  },
-  // Its words while the facts stand in their place.
-  wordsAway: {
-    opacity: {
-      default: 1,
-      [stylex.when.ancestor(":hover", agentCardMarker)]: {
-        default: 1,
-        [media.hover]: 0,
-      },
-      [stylex.when.ancestor(":has(:focus-visible)", agentCardMarker)]: 0,
-    },
-    transitionProperty: "opacity",
-    transitionDuration: motionVars.ui,
-    transitionTimingFunction: duration.ease,
-  },
-  // The details: the facts in the words' place, beside the orb, on the card's own ground. At rest
-  // they are not there; rested on or focused by the keys they fade in.
-  details: {
-    position: "absolute",
-    insetBlock: 0,
-    insetInlineStart: 0,
-    // Clear of the orb: its place and the gap before it.
-    insetInlineEnd: `calc(4.5rem + ${space["4"]} + ${space["4"]})`,
-    zIndex: 1,
-    display: "grid",
-    alignContent: "center",
-    gap: space["1"],
-    margin: 0,
-    paddingInlineStart: space["5"],
-    opacity: {
-      default: 0,
-      [stylex.when.ancestor(":hover", agentCardMarker)]: {
-        default: 0,
-        [media.hover]: 1,
-      },
-      [stylex.when.ancestor(":has(:focus-visible)", agentCardMarker)]: 1,
-    },
-    visibility: {
-      default: "hidden",
-      [stylex.when.ancestor(":hover", agentCardMarker)]: {
-        default: "hidden",
-        [media.hover]: "visible",
-      },
-      [stylex.when.ancestor(":has(:focus-visible)", agentCardMarker)]:
-        "visible",
-    },
-    transitionProperty: "opacity, visibility",
-    transitionDuration: motionVars.ui,
-    transitionTimingFunction: duration.ease,
-    pointerEvents: "none",
-  },
-  // One fact: its name quiet at the start, its value in the ink at the end, on one line each.
-  fact: {
-    display: "grid",
-    gridTemplateColumns: "auto minmax(0, 1fr)",
-    alignItems: "baseline",
-    columnGap: space["3"],
-    fontFamily: font.sans,
-    fontSize: font.textSm,
-    lineHeight: font.textSmLine,
-    letterSpacing: font.trackingUi,
-  },
-  key: { margin: 0, color: colors.mutedForeground },
-  value: {
-    margin: 0,
-    color: colors.foreground,
-    textAlign: "end",
-    overflowWrap: "anywhere",
-  },
   make: {
-    boxSizing: "border-box",
-    minHeight: "8rem",
-    borderRadius: radius.base,
-    cornerShape: radius.shape,
-    borderWidth: 1,
+    gridTemplateColumns: "auto minmax(0, 1fr)",
+    columnGap: space["4"],
+    paddingBlock: `calc(${space["5"]} - ${size.hairline})`,
+    borderWidth: size.hairline,
     borderStyle: "dashed",
     borderColor: colors.border,
-    display: "grid",
-    gridTemplateColumns: "auto minmax(0, 1fr)",
-    alignItems: "center",
-    columnGap: space["4"],
-    paddingBlock: space["4"],
-    paddingInline: space["5"],
     backgroundColor: {
       default: colors.muted,
       ":hover": { default: colors.muted, [media.hover]: colors.card },
       ":focus-visible": colors.card,
     },
-    color: colors.foreground,
     fontFamily: font.sans,
     textDecorationLine: "none",
     transitionProperty: "background-color",
-    transitionDuration: motionVars.hover,
+    transitionDuration: duration.hover,
     transitionTimingFunction: duration.ease,
   },
-  // The plus in a quiet circle.
   makeBadge: {
+    alignSelf: "start",
+    marginBlockStart: space["1"],
     display: "grid",
     placeItems: "center",
     width: "2.5rem",
     height: "2.5rem",
-    borderRadius: "50%",
+    borderRadius: radius.full,
     backgroundColor: colors.card,
     boxShadow: `inset 0 0 0 1px ${colors.border}`,
     color: colors.foreground,
   },
-  makeLine: {
-    fontSize: font.textSm,
-    lineHeight: font.textSmLine,
-    color: {
-      default: colors.mutedForeground,
-      [stylex.when.ancestor(":hover", agentCardMarker)]: {
-        default: colors.mutedForeground,
-        [media.hover]: colors.foreground,
-      },
-      [stylex.when.ancestor(":focus-visible", agentCardMarker)]:
-        colors.foreground,
-    },
-  },
-  makeWords: { display: "grid", gap: space["1"], minWidth: 0 },
-  makeTitle: {
-    fontSize: font.textBase,
-    lineHeight: font.textBaseTightLine,
-    fontWeight: font.weightMedium,
-    letterSpacing: font.trackingUi,
-  },
 });
 
-/**
- * New agent as the grid's first card: a dashed, quiet card with a plus, leading to /agents/new. The
- * host puts it in its own list item and passes its words.
- */
 export const NewAgentCard = ({
   title,
   line,
 }: {
-  /** Its name: "New agent". */
   title: string;
-  /** One calm line under it. */
   line: string;
 }) => (
   <Link
     data-slot="agent-card-new"
     to="/agents/new"
-    {...stylex.props(agentCardMarker, styles.make, focusRing)}
+    {...stylex.props(
+      agentCardMarker,
+      agentCardStyles.desk,
+      styles.make,
+      focusRing
+    )}
   >
     <span aria-hidden="true" {...stylex.props(styles.makeBadge)}>
       <Icon icon={PlusIcon} />
     </span>
-    <span {...stylex.props(styles.makeWords)}>
-      <span {...stylex.props(styles.makeTitle)}>{title}</span>
-      <span {...stylex.props(styles.makeLine)}>{line}</span>
+    <span {...stylex.props(agentCardStyles.words)}>
+      <Heading level={2} size="xs">
+        <span {...stylex.props(styles.line, styles.name)}>{title}</span>
+      </Heading>
+      <span {...stylex.props(styles.twoLines, styles.job)}>{line}</span>
     </span>
   </Link>
 );
 
-/** One of the facts a card's details show. */
-export interface AgentCardFact {
-  /** What it is, in a word or two ("On its own", "Model", "This month"). */
-  key: string;
-  /** What it says of this agent ("Only when asked", "Claude Sonnet 5.5", "$4.20"). */
-  value: ReactNode;
-}
-
-/** Every prop an AgentCard takes. */
-export interface AgentCardProps {
-  /** The agent's name, the card's heading. */
+interface AgentCardProps {
+  id: string;
   name: string;
-  /** What it is for, in up to two lines under the name. */
-  job?: string;
-  /** Its palette (`paletteOf(agent)`): its Orb's colour. */
+  job: string;
   palette: AgentPalette;
-  /** Whom it answers, on the quiet line: "Just for me", "Everyone", or a team's name. Left out, nothing. */
-  audience?: string;
-  /** When it works on its own, beside whom it answers ("Only when asked", its next run). Left out, nothing. */
-  cadence?: string;
-  /** Paused: its Orb asleep, still and grey. Say so in words too (a `status` badge). */
-  paused?: boolean;
-  /** How it stands, beside its name: the host's own Badge ("Paused", "Last run failed"). */
-  status?: ReactNode;
-  /**
-   * Two or three facts that take the words' place while the card is rested on or focused by the
-   * keys, and are said with it to a screen reader. Left out, the card shows nothing more on hover.
-   */
-  details?: readonly AgentCardFact[];
-  /** Where the whole card leads: the agent's page, by its ID. */
-  opens?: { page: string };
-  /** The name's level in the page's outline. @default 2 */
-  headingLevel?: 2 | 3 | 4;
+  paused: boolean;
+  status: string | undefined;
 }
 
-/** Asleep while paused; listening while near; otherwise idle. */
-const stateOf = (paused: boolean, near: boolean): OrbState => {
-  if (paused) {
-    return "sleep";
-  }
-  return near ? "listen" : "idle";
-};
-
-/**
- * The Orb's state: asleep while paused; otherwise idle, and listening and alive while the card is
- * rested on or focused. The page knows no more of what an agent is doing now.
- */
-const usePose = (paused: boolean) => {
-  const [hovered, setHovered] = useState(false);
-  const [focused, setFocused] = useState(false);
-  const near = !paused && (hovered || focused);
-  return {
-    state: stateOf(paused, near),
-    live: near,
-    near: {
-      onPointerEnter: () => {
-        setHovered(true);
-      },
-      onPointerLeave: () => {
-        setHovered(false);
-      },
-      onFocus: () => {
-        setFocused(true);
-      },
-      onBlur: () => {
-        setFocused(false);
-      },
-    },
-  };
-};
-
-/** The details, in the words' place: a list of facts, said with the card. */
-const Details = ({
-  id,
-  facts,
-}: {
-  id: string;
-  facts: readonly AgentCardFact[];
-}) => (
-  <dl id={id} data-slot="agent-card-details" {...stylex.props(styles.details)}>
-    {facts.map((fact) => (
-      <div key={fact.key} {...stylex.props(styles.fact)}>
-        <dt {...stylex.props(styles.key)}>{fact.key}</dt>
-        <dd {...stylex.props(styles.value)}>{fact.value}</dd>
-      </div>
-    ))}
-  </dl>
-);
-
-/** Whether a line was given: undefined and empty both say nothing. */
-const said = (line: string | undefined): line is string =>
-  line !== undefined && line !== "";
-
-/** The quiet line under the job: whom it answers, then when it works on its own. */
-const Meta = ({
-  id,
-  audience,
-  cadence,
-}: {
-  id: string;
-  audience: string | undefined;
-  cadence: string | undefined;
-}) => (
-  <span data-slot="agent-card-foot" {...stylex.props(agentCardStyles.meta)}>
-    {said(audience) ? <span id={id}>{audience}</span> : null}
-    {said(audience) && said(cadence) ? (
-      <span aria-hidden="true" {...stylex.props(styles.dot)} />
-    ) : null}
-    {said(cadence) ? <span>{cadence}</span> : null}
-  </span>
-);
-
-/** One agent as a desk card: its words at the start, its living orb at the end, its details on hover and focus. */
+/** One link. The full job and any exception stay available to a screen reader. */
 export const AgentCard = ({
+  id,
   name,
   job,
   palette,
-  audience,
-  cadence,
-  paused = false,
+  paused,
   status,
-  details,
-  opens,
-  headingLevel = 2,
 }: AgentCardProps) => {
-  const id = useId();
-  const { state, live, near } = usePose(paused);
-  const facts = details ?? [];
-  const hasMeta = said(audience) || said(cadence);
-  const ids = {
-    status: `${id}-status`,
-    job: `${id}-job`,
-    audience: `${id}-audience`,
-    details: `${id}-details`,
-  };
-  const described = [
-    status === undefined ? "" : ids.status,
-    said(job) ? ids.job : "",
-    // The details already say when the agent runs.
-    said(audience) ? ids.audience : "",
-    facts.length > 0 ? ids.details : "",
-  ]
-    .filter((each) => each !== "")
-    .join(" ");
-  const desk = (
-    <span {...stylex.props(agentCardStyles.desk)}>
-      <span
-        data-slot="agent-card-words"
-        {...stylex.props(
-          agentCardStyles.words,
-          facts.length > 0 && styles.wordsAway
-        )}
-      >
-        <span {...stylex.props(styles.top)}>
-          <Heading level={headingLevel} size="xs" style={styles.name}>
-            {name}
-          </Heading>
-          {status === undefined ? null : (
-            <span id={ids.status} {...stylex.props(styles.status)}>
-              {status}
-            </span>
-          )}
-        </span>
-        {said(job) ? (
-          <span id={ids.job} {...stylex.props(styles.job)}>
-            {job}
-          </span>
-        ) : null}
-        {hasMeta ? (
-          <Meta audience={audience} cadence={cadence} id={ids.audience} />
-        ) : null}
-      </span>
-      <span data-slot="agent-card-orb" {...stylex.props(agentCardStyles.orb)}>
-        <AgentOrb live={live} palette={palette} size="card" state={state} />
-      </span>
-      {facts.length > 0 ? <Details facts={facts} id={ids.details} /> : null}
-    </span>
-  );
+  const description = useId();
+  const { host, orb, gaze } = useCardGaze(paused);
   return (
     <span
+      ref={host}
       data-slot="agent-card"
       data-paused={paused ? "" : undefined}
-      {...near}
       {...stylex.props(agentCardMarker, styles.host)}
     >
-      {opens === undefined ? (
-        <Card padding="none" style={styles.link}>
-          {desk}
-        </Card>
-      ) : (
-        <CardLink
-          asChild
-          padding="none"
-          style={styles.link}
-          aria-label={name}
-          {...(described === "" ? {} : { "aria-describedby": described })}
-        >
-          <Link params={{ agent: opens.page }} to="/agents/$agent">
-            {desk}
-          </Link>
-        </CardLink>
-      )}
+      <CardLink
+        asChild
+        padding="none"
+        style={styles.link}
+        aria-label={name}
+        aria-describedby={
+          status === undefined
+            ? description
+            : `${description} ${description}-status`
+        }
+      >
+        <Link params={{ agent: id }} to="/agents/$agent">
+          <span {...stylex.props(agentCardStyles.desk)}>
+            {paused ? null : (
+              <span
+                aria-hidden="true"
+                {...stylex.props(
+                  styles.ground,
+                  styles.wash(orbColours[palette])
+                )}
+              />
+            )}
+            <span
+              data-slot="agent-card-words"
+              {...stylex.props(agentCardStyles.words)}
+            >
+              <Heading level={2} size="xs">
+                <span {...stylex.props(styles.line, styles.name)}>{name}</span>
+              </Heading>
+              <span
+                id={description}
+                {...stylex.props(
+                  status === undefined ? styles.twoLines : styles.line,
+                  styles.job
+                )}
+              >
+                {job}
+              </span>
+              {status === undefined ? null : (
+                <span
+                  id={`${description}-status`}
+                  data-slot="agent-card-foot"
+                  {...stylex.props(styles.line, styles.meta)}
+                >
+                  {status}
+                </span>
+              )}
+            </span>
+            <span
+              ref={orb}
+              data-slot="agent-card-orb"
+              {...stylex.props(agentCardStyles.orb)}
+            >
+              <AgentOrb
+                {...(paused || gaze === null ? {} : { lookAt: gaze })}
+                palette={palette}
+                size="card"
+                state={paused ? "sleep" : "idle"}
+              />
+            </span>
+          </span>
+        </Link>
+      </CardLink>
     </span>
   );
 };

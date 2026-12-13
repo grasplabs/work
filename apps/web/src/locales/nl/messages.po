@@ -8118,6 +8118,7 @@ msgid "Every day"
 msgstr "Elke dag"
 
 #: src/agents/agent-wakes.tsx
+#: src/agents/agents-overview.tsx
 #: src/agents/setup/review-step.tsx
 msgid "Every day at {time}"
 msgstr "Elke dag om {time}"
@@ -8147,6 +8148,7 @@ msgid "Every event, the archived ones included."
 msgstr "Elke gebeurtenis, de gearchiveerde inbegrepen."
 
 #: src/agents/agent-templates.ts
+#: src/agents/agents-overview.tsx
 msgid "Every Friday"
 msgstr "Elke vrijdag"
 
@@ -8163,6 +8165,7 @@ msgid "Every link that is out has been sent."
 msgstr "Elke link die uit is, is verstuurd."
 
 #: src/agents/agent-wakes.tsx
+#: src/agents/agents-overview.tsx
 msgid "Every Monday"
 msgstr "Elke maandag"
 
@@ -8190,6 +8193,14 @@ msgstr "Alle records en alle bestanden erin zijn voorgoed weg en de huidige vers
 msgid "Every row is checked first. If one is wrong, nothing is added."
 msgstr "Elke rij wordt eerst gecontroleerd. Klopt er één niet, dan wordt niets toegevoegd."
 
+#: src/agents/agents-overview.tsx
+msgid "Every Saturday"
+msgstr "Elke zaterdag"
+
+#: src/agents/agents-overview.tsx
+msgid "Every Sunday"
+msgstr "Elke zondag"
+
 #: src/brain/skills-page.tsx
 msgid "Every team's skills"
 msgstr "Skills van alle teams"
@@ -8198,9 +8209,21 @@ msgstr "Skills van alle teams"
 msgid "Every test record goes, for everyone who builds this App. The App's live data isn't touched."
 msgstr "Alle testrecords verdwijnen, voor iedereen die deze App bouwt. De live gegevens van de App blijven ongemoeid."
 
+#: src/agents/agents-overview.tsx
+msgid "Every Thursday"
+msgstr "Elke donderdag"
+
+#: src/agents/agents-overview.tsx
+msgid "Every Tuesday"
+msgstr "Elke dinsdag"
+
 #: src/brain/sources-page.tsx
 msgid "Every version of it is erased from the Brain for everyone who could read it. This can't be undone. What a workflow kept from it between its runs isn't erased, but it is no longer shown or used."
 msgstr "Elke versie ervan wordt uit het Brain gewist voor iedereen die het kon lezen. Dit kan niet ongedaan worden gemaakt. Wat een workflow ervan tussen zijn runs heeft bewaard, wordt niet gewist, maar niet meer getoond of gebruikt."
+
+#: src/agents/agents-overview.tsx
+msgid "Every Wednesday"
+msgstr "Elke woensdag"
 
 #: src/agents/setup/words.ts
 msgid "Every week"
@@ -8212,6 +8235,7 @@ msgid "Every weekday"
 msgstr "Elke werkdag"
 
 #: src/agents/agent-wakes.tsx
+#: src/agents/agents-overview.tsx
 msgid "Every weekday at {time}"
 msgstr "Elke werkdag om {time}"
 
@@ -8223,8 +8247,6 @@ msgstr "Elke werkdag om 9:00"
 msgid "Every word helps {who} get better at this."
 msgstr "Elk woord helpt {who} hier beter in te worden."
 
-#: src/agents/agent-facts.tsx
-#: src/agents/agents-overview.tsx
 #: src/agents/setup/words.ts
 #: src/brain/interview-rows.ts
 #: src/brain/memories-page.tsx
@@ -11351,7 +11373,6 @@ msgstr "Naar het nieuwste"
 msgid "Jump to start"
 msgstr "Naar het begin"
 
-#: src/agents/agents-overview.tsx
 #: src/agents/new-agent.tsx
 msgid "Just for me"
 msgstr "Alleen voor mij"
@@ -11591,10 +11612,6 @@ msgstr "Laatst uitgevoerd op {when}"
 #: src/brain/sources-page.tsx
 msgid "Last read {lastRead}"
 msgstr "Laatst gelezen {lastRead}"
-
-#: src/agents/agents-overview.tsx
-msgid "Last run failed"
-msgstr "Laatste run mislukt"
 
 #: src/agents/agent-overview.tsx
 msgid "Last updated {changedAt}"
@@ -12542,7 +12559,6 @@ msgstr "Modus"
 
 #: src/activity/audit-event.tsx
 #: src/agents/agent-form.tsx
-#: src/agents/agents-overview.tsx
 #: src/agents/setup/thinking-step.tsx
 #: src/workflows/step-inspector.tsx
 msgid "Model"
@@ -13121,13 +13137,11 @@ msgstr "Volgende pagina"
 msgid "Next person"
 msgstr "Volgende persoon"
 
-#: src/agents/agents-overview.tsx
 #: src/workflows/run-panel.tsx
 msgid "Next run"
 msgstr "Volgende run"
 
 #: src/agents/agent-overview.tsx
-#: src/agents/agents-overview.tsx
 msgid "Next run {when}"
 msgstr "Volgende keer {when}"
 
@@ -13713,7 +13727,6 @@ msgstr "Niemand daarbuiten kan hem iets vragen, in Grasp of in een chatapp."
 msgid "Nobody sees the records in {table}, Sam included."
 msgstr "Niemand ziet de records in {table}, ook Sam niet."
 
-#: src/agents/agent-facts.tsx
 #: src/agents/new-agent.tsx
 #: src/settings/stephen-audience.tsx
 msgid "Nobody yet"
@@ -14006,6 +14019,7 @@ msgstr "Niet ingesteld"
 msgid "Not set up"
 msgstr "Niet ingesteld"
 
+#: src/agents/agents-overview.tsx
 #: src/drafts/draft-history.tsx
 msgid "Not shared yet"
 msgstr "Nog niet gedeeld"
@@ -14514,7 +14528,6 @@ msgstr "Bij elke webhook-aanroep"
 msgid "On in {name}"
 msgstr "Aan in {name}"
 
-#: src/agents/agents-overview.tsx
 #: src/agents/new-agent.tsx
 #: src/agents/setup/abilities-step.tsx
 msgid "On its own"
@@ -14731,7 +14744,6 @@ msgstr "Alleen de bouwers van de workflow kunnen deze wijzigen."
 msgid "Only what your company allows."
 msgstr "Alleen wat je bedrijf toestaat."
 
-#: src/agents/agents-overview.tsx
 #: src/agents/new-agent.tsx
 msgid "Only when asked"
 msgstr "Alleen als het gevraagd wordt"
@@ -14740,7 +14752,6 @@ msgstr "Alleen als het gevraagd wordt"
 msgid "Only when someone asks"
 msgstr "Alleen als iemand het vraagt"
 
-#: src/agents/agent-facts.tsx
 #: src/settings/stephen-audience.tsx
 msgid "Only whoever made it"
 msgstr "Alleen wie hem maakte"
@@ -20357,10 +20368,6 @@ msgstr "De apps die deze chat bouwt, zijn niet geladen."
 msgid "The archived events that match are included."
 msgstr "De gearchiveerde gebeurtenissen die passen, zijn inbegrepen."
 
-#: src/agents/agents-overview.tsx
-msgid "The asker's"
-msgstr "Dat van wie het vraagt"
-
 #: src/error-words.ts
 msgid "The attached files changed since you saw them, so nothing was done. Look at it again."
 msgstr "De bijgevoegde bestanden zijn gewijzigd sinds je ze zag, dus er is niets gedaan. Bekijk het opnieuw."
@@ -22040,7 +22047,6 @@ msgstr "Deze herinnering is veranderd of je mag hem niet meer delen. Bekijk hem 
 msgid "This message couldn't be sent. Reload the page and send it again."
 msgstr "Dit bericht kon niet worden verstuurd. Laad de pagina opnieuw en stuur het nog een keer."
 
-#: src/agents/agents-overview.tsx
 #: src/frame/ui-words.tsx
 #: src/settings/ai-spend.tsx
 msgid "This month"

@@ -8118,6 +8118,7 @@ msgid "Every day"
 msgstr "Todos los días"
 
 #: src/agents/agent-wakes.tsx
+#: src/agents/agents-overview.tsx
 #: src/agents/setup/review-step.tsx
 msgid "Every day at {time}"
 msgstr "Todos los días a las {time}"
@@ -8147,6 +8148,7 @@ msgid "Every event, the archived ones included."
 msgstr "Todos los eventos, incluidos los archivados."
 
 #: src/agents/agent-templates.ts
+#: src/agents/agents-overview.tsx
 msgid "Every Friday"
 msgstr "Todos los viernes"
 
@@ -8163,6 +8165,7 @@ msgid "Every link that is out has been sent."
 msgstr "Todos los enlaces que han salido se han enviado."
 
 #: src/agents/agent-wakes.tsx
+#: src/agents/agents-overview.tsx
 msgid "Every Monday"
 msgstr "Todos los lunes"
 
@@ -8190,6 +8193,14 @@ msgstr "Todos sus registros y todos los archivos que contienen desaparecen para 
 msgid "Every row is checked first. If one is wrong, nothing is added."
 msgstr "Primero se comprueba cada fila. Si una es incorrecta, no se añade nada."
 
+#: src/agents/agents-overview.tsx
+msgid "Every Saturday"
+msgstr "Todos los sábados"
+
+#: src/agents/agents-overview.tsx
+msgid "Every Sunday"
+msgstr "Todos los domingos"
+
 #: src/brain/skills-page.tsx
 msgid "Every team's skills"
 msgstr "Skills de todos los equipos"
@@ -8198,9 +8209,21 @@ msgstr "Skills de todos los equipos"
 msgid "Every test record goes, for everyone who builds this App. The App's live data isn't touched."
 msgstr "Se borran todos los registros de prueba, para todas las personas que construyen esta App. Los datos reales de la App no se tocan."
 
+#: src/agents/agents-overview.tsx
+msgid "Every Thursday"
+msgstr "Todos los jueves"
+
+#: src/agents/agents-overview.tsx
+msgid "Every Tuesday"
+msgstr "Todos los martes"
+
 #: src/brain/sources-page.tsx
 msgid "Every version of it is erased from the Brain for everyone who could read it. This can't be undone. What a workflow kept from it between its runs isn't erased, but it is no longer shown or used."
 msgstr "Cada versión se borra del Brain para todas las personas que podían leerla. No se puede deshacer. Lo que un workflow guardó de ello entre sus ejecuciones no se borra, pero ya no se muestra ni se usa."
+
+#: src/agents/agents-overview.tsx
+msgid "Every Wednesday"
+msgstr "Todos los miércoles"
 
 #: src/agents/setup/words.ts
 msgid "Every week"
@@ -8212,6 +8235,7 @@ msgid "Every weekday"
 msgstr "Todos los días laborables"
 
 #: src/agents/agent-wakes.tsx
+#: src/agents/agents-overview.tsx
 msgid "Every weekday at {time}"
 msgstr "Todos los días laborables a las {time}"
 
@@ -8223,8 +8247,6 @@ msgstr "Cada día laborable a las 9:00"
 msgid "Every word helps {who} get better at this."
 msgstr "Cada palabra ayuda a {who} a mejorar en esto."
 
-#: src/agents/agent-facts.tsx
-#: src/agents/agents-overview.tsx
 #: src/agents/setup/words.ts
 #: src/brain/interview-rows.ts
 #: src/brain/memories-page.tsx
@@ -11351,7 +11373,6 @@ msgstr "Ir a lo último"
 msgid "Jump to start"
 msgstr "Ir al principio"
 
-#: src/agents/agents-overview.tsx
 #: src/agents/new-agent.tsx
 msgid "Just for me"
 msgstr "Solo para mí"
@@ -11591,10 +11612,6 @@ msgstr "Última ejecución: {when}"
 #: src/brain/sources-page.tsx
 msgid "Last read {lastRead}"
 msgstr "Leído por última vez {lastRead}"
-
-#: src/agents/agents-overview.tsx
-msgid "Last run failed"
-msgstr "La última ejecución falló"
 
 #: src/agents/agent-overview.tsx
 msgid "Last updated {changedAt}"
@@ -12542,7 +12559,6 @@ msgstr "Modo"
 
 #: src/activity/audit-event.tsx
 #: src/agents/agent-form.tsx
-#: src/agents/agents-overview.tsx
 #: src/agents/setup/thinking-step.tsx
 #: src/workflows/step-inspector.tsx
 msgid "Model"
@@ -13121,13 +13137,11 @@ msgstr "Página siguiente"
 msgid "Next person"
 msgstr "Siguiente persona"
 
-#: src/agents/agents-overview.tsx
 #: src/workflows/run-panel.tsx
 msgid "Next run"
 msgstr "Siguiente ejecución"
 
 #: src/agents/agent-overview.tsx
-#: src/agents/agents-overview.tsx
 msgid "Next run {when}"
 msgstr "Próxima ejecución: {when}"
 
@@ -13713,7 +13727,6 @@ msgstr "Nadie fuera puede preguntarle nada, ni en Grasp ni en una app de chat."
 msgid "Nobody sees the records in {table}, Sam included."
 msgstr "Nadie ve los registros de {table}, tampoco Sam."
 
-#: src/agents/agent-facts.tsx
 #: src/agents/new-agent.tsx
 #: src/settings/stephen-audience.tsx
 msgid "Nobody yet"
@@ -14006,6 +14019,7 @@ msgstr "Sin definir"
 msgid "Not set up"
 msgstr "Sin configurar"
 
+#: src/agents/agents-overview.tsx
 #: src/drafts/draft-history.tsx
 msgid "Not shared yet"
 msgstr "Aún no compartido"
@@ -14514,7 +14528,6 @@ msgstr "Con cada llamada al webhook"
 msgid "On in {name}"
 msgstr "Activado en {name}"
 
-#: src/agents/agents-overview.tsx
 #: src/agents/new-agent.tsx
 #: src/agents/setup/abilities-step.tsx
 msgid "On its own"
@@ -14731,7 +14744,6 @@ msgstr "Solo los creadores del flujo de trabajo pueden cambiarlos."
 msgid "Only what your company allows."
 msgstr "Solo lo que tu empresa permite."
 
-#: src/agents/agents-overview.tsx
 #: src/agents/new-agent.tsx
 msgid "Only when asked"
 msgstr "Solo cuando se le pregunta"
@@ -14740,7 +14752,6 @@ msgstr "Solo cuando se le pregunta"
 msgid "Only when someone asks"
 msgstr "Solo cuando alguien lo pide"
 
-#: src/agents/agent-facts.tsx
 #: src/settings/stephen-audience.tsx
 msgid "Only whoever made it"
 msgstr "Solo quien lo creó"
@@ -20357,10 +20368,6 @@ msgstr "Las aplicaciones que crea este chat no se cargaron."
 msgid "The archived events that match are included."
 msgstr "Se incluyen los eventos archivados que coinciden."
 
-#: src/agents/agents-overview.tsx
-msgid "The asker's"
-msgstr "El de quien pregunta"
-
 #: src/error-words.ts
 msgid "The attached files changed since you saw them, so nothing was done. Look at it again."
 msgstr "Los archivos adjuntos cambiaron desde que los viste, así que no se ha hecho nada. Vuelve a revisarlo."
@@ -22040,7 +22047,6 @@ msgstr "Este recuerdo ha cambiado o ya no puedes compartirlo. Vuelve a mirarlo p
 msgid "This message couldn't be sent. Reload the page and send it again."
 msgstr "No se pudo enviar este mensaje. Vuelve a cargar la página y envíalo de nuevo."
 
-#: src/agents/agents-overview.tsx
 #: src/frame/ui-words.tsx
 #: src/settings/ai-spend.tsx
 msgid "This month"
