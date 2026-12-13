@@ -85,7 +85,8 @@ const ownTexts: Record<string, string> = {
     "---\nname: plan-a-trip\ndescription: Plan it\n---\nBook the train first.\n",
 };
 
-const asked = "---\nname: close-the-month\ndescription: Close it\n---\nSteps.";
+const asked =
+  "---\nname: close-the-month\ndescription: Close it\nextra: keep\n---\nSteps.\n<!-- hidden instruction -->\n[policy](https://example.test/target)";
 
 const request: SkillShareRequest = {
   id: "share-1",
@@ -148,6 +149,8 @@ const shown = async ({
   approveRefusal,
   company = ["file-expenses"],
   overviewRefusals = [],
+  beforeRead,
+  onItsWay = null,
   teams = [],
   team = [],
   teamSkills = [],
@@ -172,6 +175,8 @@ const shown = async ({
   company?: string[];
   /** Which reads of the page core refuses, counting from 1. */
   overviewRefusals?: number[];
+  beforeRead?: (name: string) => Promise<void>;
+  onItsWay?: "retirement" | "version" | null;
   /** The teams the person is in. */
   teams?: SkillTeam[];
   /** Their teams' skills. */
@@ -226,7 +231,7 @@ const shown = async ({
           name,
           description: "File",
           version: 1,
-          onItsWay: null,
+          onItsWay,
         })),
         team,
         teams,
@@ -295,6 +300,7 @@ const shown = async ({
     read: async (scope: string, name: string) => {
       await Promise.resolve();
       calls.push(`read ${scope} ${name}`);
+      await beforeRead?.(name);
       return {
         name,
         version: 1,
@@ -311,10 +317,21 @@ const shown = async ({
       return { ...request, status: "declined" as const };
     },
   };
+  const connections = {
+    catalog: async () => {
+      await Promise.resolve();
+      return {
+        entries: [{ id: "slack", name: "Slack", logo: "/logos/slack.svg" }],
+      };
+    },
+  };
   const core = {
     withSession: async <T,>(
-      action: (session: { skills: typeof skills }) => Promise<T>
-    ): Promise<T> => await action({ skills }),
+      action: (session: {
+        skills: typeof skills;
+        connections: typeof connections;
+      }) => Promise<T>
+    ): Promise<T> => await action({ skills, connections }),
   };
   const rootRoute = createRootRoute({ component: Outlet });
   const page = createRoute({
@@ -496,32 +513,20 @@ describe("the skills page", () => {
     document.body.replaceChildren();
   });
 
-  it("shows every skill as a card with a miniature of its own instructions, never its YAML", async () => {
+  it("reads only the opened skill and keeps its miniature on the card", async () => {
     const { calls } = await shown({ admin: false });
-    const page = document.body.textContent;
-    expect({
-      cards: cards(),
-      pills: cards().map(standing),
-      miniature: page.includes("Ask for the deadline"),
-      heading: page.includes("Quoting a tender"),
-      company: page.includes("File every receipt."),
-      yaml: page.includes("---") || page.includes("name: "),
-      editor: document.querySelector("textarea"),
-      reads: calls.filter((call) => call.startsWith("read ")).toSorted(),
-    }).toStrictEqual({
-      cards: ["File expenses", "Quote a tender", "Plan a trip"],
-      pills: [undefined, undefined, undefined],
-      miniature: true,
-      heading: true,
-      company: true,
-      yaml: false,
-      editor: null,
-      reads: [
-        "read company file-expenses",
-        "read own plan-a-trip",
-        "read own quote-a-tender",
-      ],
-    });
+    expect(cards()).toStrictEqual([
+      "File expenses",
+      "Quote a tender",
+      "Plan a trip",
+    ]);
+    expect(calls).toStrictEqual(["overview"]);
+    await press(card("Quote a tender"));
+    await closeDialog();
+    const miniature = card("Quote a tender")?.closest("article")?.textContent;
+    expect(miniature).toContain("Ask for the deadline");
+    expect(miniature).not.toContain("requires:");
+    expect(calls).toStrictEqual(["overview", "read own quote-a-tender"]);
   });
 
   it("opens the person's own skill as a document: its tool's mark, its title, when Grasp uses it, its instructions as Markdown and one quiet line of facts", async () => {
@@ -600,7 +605,7 @@ describe("the skills page", () => {
     expect(buttons("Retire")).toStrictEqual([]);
   });
 
-  it("writes a new skill as fields, saved as a SKILL.md, and opens it to read", async () => {
+  it("writes a new skill as fields, saved as a SKILL.md, and returns focus to the editor", async () => {
     const { calls, saved } = await shown({ admin: false });
     await press(buttons("New skill")[0]);
     const before = buttons("Save")[0]?.hasAttribute("disabled");
@@ -614,7 +619,7 @@ describe("the skills page", () => {
       typed,
       calls: changes(calls),
       saved,
-      reading: title(),
+      focused: document.activeElement === field("Instructions"),
     }).toStrictEqual({
       before: true,
       typed: "wochentlicher-report-",
@@ -631,7 +636,7 @@ describe("the skills page", () => {
           "",
         ].join("\n"),
       ],
-      reading: "Quote a tender Skill",
+      focused: true,
     });
   });
 
@@ -771,10 +776,12 @@ describe("the skills page", () => {
     expect({
       calls: changes(calls),
       open: dialog() === null,
+      focused: document.activeElement?.getAttribute("aria-label"),
       listed: card("Plan a trip") !== undefined,
     }).toStrictEqual({
       calls: ["remove plan-a-trip"],
       open: true,
+      focused: "Search skills",
       listed: false,
     });
   });
@@ -806,7 +813,7 @@ describe("the skills page", () => {
       basis: read.includes(
         "From your last 2 runs of send-report, version 3, which all succeeded"
       ),
-      text: read.includes("Ask which week."),
+      text: read.includes(proposalOf("key-1", "weekly-report").text),
       added,
       pillAfter: standing("Weekly report"),
       calls: changes(calls),
@@ -836,7 +843,7 @@ describe("the skills page", () => {
     await inDialog("Approve");
     expect({
       pill,
-      steps: text.includes("Steps."),
+      steps: text.includes(asked),
       replaces: text.includes(
         "Approving it replaces Grasp's own skill close-the-month for everyone."
       ),
@@ -853,7 +860,7 @@ describe("the skills page", () => {
     });
   });
 
-  it("declines a team's share from its card's menu, having said what approving would replace for the team", async () => {
+  it("declines a team's share beside the exact request, having said what approving would replace for the team", async () => {
     const { calls } = await shown({
       admin: true,
       waiting: {
@@ -864,13 +871,8 @@ describe("the skills page", () => {
     });
     await press(card("Close the month"));
     const text = dialogText();
-    await closeDialog();
-    await press(
-      document.querySelector<HTMLElement>(
-        '[aria-label="More, Close the month"]'
-      )
-    );
-    await press(menuItem("Decline"));
+    expect(dialog()?.querySelector("pre")?.textContent).toBe(asked);
+    await inDialog("Decline");
     await tab("Approvals");
     expect({
       team: text.includes("For the team Sales"),
@@ -1001,11 +1003,7 @@ describe("the skills page", () => {
       description: true,
       retiring: true,
       retireOffered: 0,
-      calls: [
-        "read own quote-a-tender",
-        "read own plan-a-trip",
-        "retire pitch-a-client for t-1",
-      ],
+      calls: ["retire pitch-a-client for t-1"],
     });
   });
 
@@ -1127,5 +1125,111 @@ describe("the skills page", () => {
       overviews: calls.filter((call) => call === "overview").length,
       own: card("Quote a tender") !== undefined,
     }).toStrictEqual({ refused: true, overviews: 2, own: true });
+  });
+
+  it("saves the exact SKILL.md including declared connections", async () => {
+    const { saved } = await shown({ admin: false });
+    await press(buttons("New skill")[0]);
+    await inDialog("Edit as SKILL.md");
+    const raw =
+      "---\nname: expenses\ndescription: Receipts\nrequires:\n  connections: [slack]\n---\n<!-- keep -->";
+    await enter("SKILL.md", raw);
+    await inDialog("Save");
+    expect(saved).toStrictEqual([raw]);
+    expect(field("SKILL.md").value).toBe(raw);
+  });
+
+  it("keeps every past request on Mine, even after removal, and lets an approved share be requested again", async () => {
+    const { calls } = await shown({
+      admin: false,
+      existing: [
+        { ...shareOf("quote-a-tender"), status: "approved" },
+        { ...shareOf("quote-a-tender"), id: "older", status: "declined" },
+        { ...shareOf("gone-now"), status: "approved", version: 2 },
+      ],
+    });
+    await tab("Mine");
+    const history = document.querySelector(
+      'section[aria-label="Shares"]'
+    )?.textContent;
+    expect(history).toContain("gone-now");
+    expect(history).toContain("Declined");
+    expect(history).toContain(
+      "Added to the company's skills, and since taken out of use."
+    );
+    await press(card("Quote a tender"));
+    await more();
+    await press(menuItem("Share with the company"));
+    expect(changes(calls)).toStrictEqual(["share quote-a-tender@2"]);
+  });
+
+  it("keeps the library after a failed refresh and retries the overview", async () => {
+    const { calls } = await shown({ admin: true, overviewRefusals: [2] });
+    await press(card("Close the month"));
+    await inDialog("Approve");
+    await closeDialog();
+    expect(cards()).toContain("Close the month");
+    await press(buttons("Try again")[0]);
+    expect(cards()).toContain("Plan a trip");
+    expect(cards()).not.toContain("Close the month");
+    expect(calls.filter((each) => each === "overview")).toHaveLength(3);
+  });
+
+  it("retries a failed read in place and on a later open", async () => {
+    let reads = 0;
+    await shown({
+      admin: false,
+      beforeRead: async () => {
+        await Promise.resolve();
+        reads += 1;
+        if (reads < 3) {
+          throw new Error("Offline");
+        }
+      },
+    });
+    await press(card("File expenses"));
+    await inDialog("Try again");
+    await closeDialog();
+    await press(card("File expenses"));
+    expect(dialogText()).toContain("File every receipt.");
+    expect(reads).toBe(3);
+  });
+
+  it("keeps the last editor when an earlier read finishes later", async () => {
+    const first = Promise.withResolvers<boolean>();
+    await shown({
+      admin: false,
+      beforeRead: async (name) => {
+        if (name === "quote-a-tender") {
+          await first.promise;
+        }
+      },
+    });
+    await press(
+      document.querySelector<HTMLElement>('[aria-label="More, Quote a tender"]')
+    );
+    await press(menuItem("Edit"));
+    expect(field("Instructions").disabled).toBeTruthy();
+    await closeDialog();
+    await press(
+      document.querySelector<HTMLElement>('[aria-label="More, Plan a trip"]')
+    );
+    await press(menuItem("Edit"));
+    first.resolve(true);
+    await settle();
+    expect(field("Instructions").value).toBe("Book the train first.");
+  });
+
+  it("keeps the current version visible while a replacement is on its way", async () => {
+    await shown({ admin: false, onItsWay: "version" });
+    await press(card("File expenses"));
+    expect(dialogText()).toContain("Version 1; a new version is on its way");
+  });
+
+  it("shows retirement in progress in place of a second retirement action", async () => {
+    await shown({ admin: true, onItsWay: "retirement" });
+    await press(card("File expenses"));
+    expect(dialogText()).toContain("Version 1; being taken out of use");
+    expect(buttons("Retire")).toHaveLength(0);
   });
 });

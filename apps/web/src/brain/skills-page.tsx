@@ -23,12 +23,10 @@ import { PageHeader } from "@grasp-os/ui/components/page-header";
 import { Text } from "@grasp-os/ui/components/text";
 import {
   EyeIcon,
-  CheckIcon,
   Icon,
   PencilIcon,
   PlusIcon,
   SearchIcon,
-  XIcon,
 } from "@grasp-os/ui/lib/icons";
 import { media, space } from "@grasp-os/ui/lib/tokens.stylex";
 import { i18n as lingui } from "@lingui/core";
@@ -44,11 +42,11 @@ import type { CoreConnection } from "../core-connection.ts";
 import { changeFailureText } from "../core-dropped-error.ts";
 import type { Session } from "../core.ts";
 import { ErrorText } from "../error-text.tsx";
+import { PillTabs } from "../frame/pill-tabs.tsx";
 import { loadFromCore, notLoadedText } from "../load-from-core.tsx";
 import type { Loaded } from "../load-from-core.tsx";
 import { useCore } from "../use-core.ts";
 import { skillOf, useStartFrom } from "./opportunity-drafts.ts";
-import { ScopeTabs } from "./scope-tabs.tsx";
 import {
   miniatureOf,
   parseSkillDoc,
@@ -57,7 +55,12 @@ import {
 } from "./skill-card/parse-skill-doc.ts";
 import { SkillCard, SkillCardGrid } from "./skill-card/skill-card.tsx";
 import type { SkillCardAction } from "./skill-card/skill-card.tsx";
-import { SkillDocDialog } from "./skill-doc-dialog.tsx";
+import {
+  SkillDocDialog,
+  SharesOf,
+  InUseLine,
+  teamName,
+} from "./skill-doc-dialog.tsx";
 import type {
   Composer,
   LibrarySkill,
@@ -79,7 +82,7 @@ import type {
 // with it: their own to edit, share with the company or a team, or delete;
 // a proposal to add or dismiss; a share to approve or decline; the
 // company's or a team's to retire, for admins. New skill and Edit open a
-// composer of fields, never YAML. From an opportunity an admin drafts as a
+// composer with fields and an option to edit SKILL.md directly. From an opportunity an admin drafts as a
 // skill (`opportunity`, GRA-1751), the composer opens with a skill for it.
 // Core holds every rule (skill-shares.ts): the page only asks.
 
@@ -357,14 +360,6 @@ const Unread = ({
   );
 };
 
-/** A quiet count beside a tab's name, while it has any. */
-const Count = ({ count }: { count: number }) =>
-  count === 0 ? null : (
-    <Badge size="sm" variant="secondary">
-      {count}
-    </Badge>
-  );
-
 /** A skill's state as a small pill. */
 const pill = (text: string, variant: "warning" | "secondary") => (
   <Badge size="sm" variant={variant}>
@@ -446,50 +441,15 @@ const LibraryCard = ({
         },
       },
     ];
-  } else if (entry.kind === "proposal") {
-    actions = [
-      opens,
-      {
-        label: t`Add skill`,
-        icon: PlusIcon,
-        disabled: busy,
-        onSelect: () => {
-          on.onAccept(entry.proposal);
-        },
-      },
-      {
-        label: t({ message: "Dismiss", context: "a skill proposed to you" }),
-        icon: XIcon,
-        disabled: busy,
-        onSelect: () => {
-          on.onDismiss(entry.proposal);
-        },
-      },
-    ];
-  } else if (entry.kind === "request") {
-    actions = [
-      opens,
-      {
-        label: t`Approve`,
-        icon: CheckIcon,
-        disabled: busy,
-        onSelect: () => {
-          on.onApprove(entry.request);
-        },
-      },
-      {
-        label: t`Decline`,
-        icon: XIcon,
-        disabled: busy,
-        onSelect: () => {
-          on.onDecline(entry.request);
-        },
-      },
-    ];
   }
   return (
     <SkillCard
       actions={actions}
+      detail={
+        entry.kind === "team" ? (
+          <InUseLine team={teamName(entry.skill.team)} inUse={entry.skill} />
+        ) : undefined
+      }
       description={descriptionOf(entry, ready)}
       draft={draft}
       miniature={
@@ -611,7 +571,7 @@ const Library = ({
     ...shelves.teams,
     ...shelves.mine,
   ];
-  if (every.length === 0) {
+  if (every.length === 0 && data.shares.length === 0) {
     return (
       <Empty size="lg">
         <EmptyHeader>
@@ -628,24 +588,31 @@ const Library = ({
     );
   }
   const listed = shown === "all" ? found(every) : found(shelves[shown]);
+  const noMemberSkills =
+    data.teams.length === 0
+      ? t`You aren't in a team yet.`
+      : t`Your teams have no skills of their own yet.`;
   const none: Record<Exclude<Tab, "all">, string> = {
     company: t`The company has no skills of its own yet.`,
-    teams:
-      data.teams.length === 0 && !admin
-        ? t`You aren't in a team yet.`
-        : t`Your teams have no skills of their own yet.`,
+    teams: admin ? t`No team has a skill of its own yet.` : noMemberSkills,
     mine: t`You have no skills of your own yet.`,
     proposed: t`Nothing is proposed to you right now.`,
     approvals: t`Nobody is waiting for you to decide a share.`,
   };
-  let empty: ReactElement | null = null;
+  let empty: ReactElement = (
+    <Empty>
+      <EmptyHeader>
+        <EmptyTitle>{t`No skills yet`}</EmptyTitle>
+      </EmptyHeader>
+    </Empty>
+  );
   if (searched !== "") {
     empty = (
       <Empty>
         <EmptyHeader>
           <EmptyMedia illustration="search" />
           <EmptyDescription>
-            <Trans>No skill is called or described as “{searched}”</Trans>
+            <Trans>No skill is called or described as “{searched}”.</Trans>
           </EmptyDescription>
         </EmptyHeader>
       </Empty>
@@ -661,20 +628,84 @@ const Library = ({
     );
   }
   return (
-    <ScopeTabs
+    <PillTabs
       label={t`Skills`}
       onChange={setTab}
       style={styles.tabs}
       tabs={tabs.map(({ value, label, count }) => ({
         value,
         label,
-        extra: <Count count={count} />,
+        ...(count > 0 ? { count } : {}),
       }))}
       value={shown}
     >
       <SkillCardGrid empty={empty}>{listed.map(cardOf)}</SkillCardGrid>
-    </ScopeTabs>
+      {shown === "mine" ? <SharesOf shares={data.shares} /> : null}
+    </PillTabs>
   );
+};
+
+/** Opening a skill reads only its version. A failed read can be requested again. */
+const useInstructions = (entry: LibrarySkill | undefined) => {
+  const core = useCore();
+  /** Each own and company skill's `SKILL.md` read so far, by `textKey`. */
+  const [texts, setTexts] = useState<Record<string, Read<string>>>({});
+  const scope =
+    entry?.kind === "own" || entry?.kind === "company" ? entry.kind : undefined;
+  const name = entry && nameOf(entry);
+  const version = entry && versionOf(entry);
+  const key =
+    scope !== undefined &&
+    name !== undefined &&
+    version !== null &&
+    version !== undefined
+      ? textKey(scope, name, version)
+      : undefined;
+  const state = key === undefined ? undefined : texts[key]?.state;
+  useEffect(() => {
+    let left = false;
+    const read = async () => {
+      if (
+        key === undefined ||
+        name === undefined ||
+        scope === undefined ||
+        state === "ready" ||
+        state === "refused"
+      ) {
+        return;
+      }
+
+      const answer = await readSkills(
+        core,
+        async (skills) => await skills.read(scope, name)
+      );
+      if (!left) {
+        setTexts((current) => ({
+          ...current,
+          [key]:
+            answer.state === "ready"
+              ? { state: "ready", data: answer.data.text }
+              : answer,
+        }));
+      }
+    };
+    void read();
+    return () => {
+      left = true;
+    };
+  }, [core, key, name, scope, state]);
+  const retry = (skill: LibrarySkill) => {
+    if (
+      (skill.kind === "own" || skill.kind === "company") &&
+      skill.skill.version !== null
+    ) {
+      const id = textKey(skill.kind, skill.skill.name, skill.skill.version);
+      if (texts[id]?.state === "refused") {
+        setTexts((current) => ({ ...current, [id]: { state: "loading" } }));
+      }
+    }
+  };
+  return { texts, retry };
 };
 
 /** The skills page: the library of every skill the person may read, and the dialog a skill opens in. */
@@ -703,17 +734,15 @@ export const SkillsPage = ({
   const [unread, setUnread] = useState<string>();
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState<string>();
-  /** Each own and company skill's `SKILL.md` read so far, by `textKey`. */
-  const [texts, setTexts] = useState<Record<string, Read<string>>>({});
-  /** The texts asked for, so each is read once. */
-  const asked = useRef(new Set<string>());
+  const searchField = useRef<HTMLInputElement>(null);
+  const deleting = useRef(false);
   /** What the dialog shows: a skill by its key, or the composer. Kept while it closes. */
   const [opened, setOpened] = useState<
     { kind: "read"; key: string } | { kind: "compose"; composer: Composer }
   >();
   const [open, setOpen] = useState(false);
   /** The own skill read into the composer last: only its reply fills it. */
-  const lastRead = useRef<string | null>(null);
+  const lastRead = useRef<symbol | null>(null);
 
   /** Opens the dialog on `shown`, with nothing said yet of a failure. */
   const show = (
@@ -755,42 +784,24 @@ export const SkillsPage = ({
     };
   }, [core]);
 
-  // Each own and company skill's text, read once it is listed, so its card shows its instructions.
+  const data = overview.state === "ready" ? overview.data : undefined;
+  const shelves = shelvesOf(data, proposals);
+  const reading = opened?.kind === "read" ? opened.key : undefined;
+  const entry = [
+    ...shelves.proposed,
+    ...shelves.approvals,
+    ...shelves.company,
+    ...shelves.teams,
+    ...shelves.mine,
+  ].find((each) => each.key === reading);
+  const { texts, retry } = useInstructions(open ? entry : undefined);
+
   useEffect(() => {
-    if (overview.state !== "ready") {
-      return;
+    if (!busy && deleting.current) {
+      deleting.current = false;
+      searchField.current?.focus();
     }
-    const wanted = [
-      ...overview.data.own.map(({ name, version }) => ({
-        scope: "own" as const,
-        name,
-        version,
-      })),
-      ...overview.data.company.flatMap(({ name, version }) =>
-        version === null ? [] : [{ scope: "company" as const, name, version }]
-      ),
-    ].filter(
-      ({ scope, name, version }) =>
-        !asked.current.has(textKey(scope, name, version))
-    );
-    for (const { scope, name, version } of wanted) {
-      const key = textKey(scope, name, version);
-      asked.current.add(key);
-      void (async () => {
-        const answer = await readSkills(
-          core,
-          async (skills) => await skills.read(scope, name)
-        );
-        setTexts((current) => ({
-          ...current,
-          [key]:
-            answer.state === "ready"
-              ? { state: "ready", data: answer.data.text }
-              : answer,
-        }));
-      })();
-    }
-  }, [core, overview]);
+  }, [busy]);
 
   /**
    * Shows `page`, or, when it couldn't be read, keeps what the page showed
@@ -845,10 +856,14 @@ export const SkillsPage = ({
     })();
   };
 
-  const data = overview.state === "ready" ? overview.data : undefined;
-  const admin = data?.requests !== null && data?.requests !== undefined;
+  const admin = Array.isArray(data?.requests);
 
   const on: SkillDocActions = {
+    onRetry: () => {
+      if (entry !== undefined) {
+        retry(entry);
+      }
+    },
     onEdit: (name) => {
       const skill = data?.own.find((each) => each.name === name);
       const read =
@@ -859,7 +874,8 @@ export const SkillsPage = ({
         show({ kind: "compose", composer: composerOf(read.data, name) });
         return;
       }
-      lastRead.current = name;
+      const pending = Symbol(name);
+      lastRead.current = pending;
       show({
         kind: "compose",
         composer: {
@@ -876,7 +892,7 @@ export const SkillsPage = ({
           async (skills) => await skills.read("own", name)
         );
         // Only the read asked for last fills the composer, and only while it waits for it.
-        if (lastRead.current !== name) {
+        if (lastRead.current !== pending) {
           return;
         }
         lastRead.current = null;
@@ -908,6 +924,7 @@ export const SkillsPage = ({
           await skills.remove(name);
         },
         () => {
+          deleting.current = true;
           setOpen(false);
         }
       );
@@ -945,12 +962,18 @@ export const SkillsPage = ({
       setOpened({ kind: "compose", composer });
     },
     onSave: (composer) => {
-      const text = serializeSkillDoc(composer, composer.base);
+      const text = composer.raw ?? serializeSkillDoc(composer, composer.base);
       act(
         async (skills) => await skills.save(text),
         (saved: ListedSkill) => {
-          // Saved: the skill opens to read, as it now is.
-          setOpened({ kind: "read", key: `own:${saved.name}` });
+          setOpened({
+            kind: "compose",
+            composer: {
+              ...composerOf(text, saved.name),
+              ...(composer.raw === undefined ? {} : { raw: text }),
+              saved: true,
+            },
+          });
         }
       );
     },
@@ -967,16 +990,6 @@ export const SkillsPage = ({
     return <Unread busy={busy} onRetry={readAgain} reason={overview.message} />;
   }
 
-  const shelves = shelvesOf(data, proposals);
-  const every = [
-    ...shelves.proposed,
-    ...shelves.approvals,
-    ...shelves.company,
-    ...shelves.teams,
-    ...shelves.mine,
-  ];
-  const reading = opened?.kind === "read" ? opened.key : undefined;
-  const entry = every.find((each) => each.key === reading);
   let view: SkillDocView = null;
   if (opened?.kind === "compose") {
     view = { mode: "compose", composer: opened.composer };
@@ -991,6 +1004,7 @@ export const SkillsPage = ({
       key={shownEntry.key}
       on={on}
       onOpen={() => {
+        retry(shownEntry);
         show({ kind: "read", key: shownEntry.key });
       }}
       texts={texts}
@@ -1016,6 +1030,7 @@ export const SkillsPage = ({
         <Icon icon={SearchIcon} />
       </InputGroupAddon>
       <InputGroupInput
+        ref={searchField}
         aria-label={t`Search skills`}
         onValueChange={(value: string) => {
           setQuery(value);
@@ -1047,7 +1062,7 @@ export const SkillsPage = ({
           />
           <Text color="muted">
             <Trans>
-              Extend Grasp with company playbooks and tool-specific skills
+              How things are done here: guidance that never grants access.
             </Trans>
           </Text>
         </div>

@@ -2694,7 +2694,6 @@ msgid "Add search"
 msgstr "Suche hinzufügen"
 
 #: src/brain/skill-doc-dialog.tsx
-#: src/brain/skills-page.tsx
 msgid "Add skill"
 msgstr "Skill hinzufügen"
 
@@ -3660,7 +3659,6 @@ msgstr "Freigaben"
 #: src/apps/app-webhooks.tsx
 #: src/binding-approvals.tsx
 #: src/brain/skill-doc-dialog.tsx
-#: src/brain/skills-page.tsx
 #: src/chat/approval-parts.tsx
 #: src/chat/package-requests.tsx
 msgid "Approve"
@@ -6765,7 +6763,6 @@ msgstr "Entscheidungen und offene Fragen in E-Mails und Chats."
 
 #: src/agents/agent-share.tsx
 #: src/brain/skill-doc-dialog.tsx
-#: src/brain/skills-page.tsx
 #: src/chat/approval-parts.tsx
 #: src/home/home-yes-no.tsx
 msgid "Decline"
@@ -7414,7 +7411,6 @@ msgid "Dismiss"
 msgstr "Schließen"
 
 #: src/brain/skill-doc-dialog.tsx
-#: src/brain/skills-page.tsx
 msgctxt "a skill proposed to you"
 msgid "Dismiss"
 msgstr "Verwerfen"
@@ -7936,6 +7932,10 @@ msgstr "{name} bearbeiten"
 #: src/agents/agent-overview.tsx
 msgid "Edit access"
 msgstr "Zugriff bearbeiten"
+
+#: src/brain/skill-doc-dialog.tsx
+msgid "Edit as SKILL.md"
+msgstr "Als SKILL.md bearbeiten"
 
 #: src/settings/billing-card.tsx
 msgid "Edit billing information"
@@ -8782,10 +8782,6 @@ msgstr "Den Audit-Trail exportiert"
 #: src/apps/app-export.tsx
 msgid "Exporting"
 msgstr "Wird exportiert"
-
-#: src/brain/skills-page.tsx
-msgid "Extend Grasp with company playbooks and tool-specific skills"
-msgstr "Erweitern Sie Grasp mit den Playbooks Ihres Unternehmens und Skills für Ihre Tools"
 
 #: src/chat/composer.tsx
 msgctxt "thinking effort"
@@ -10710,6 +10706,10 @@ msgstr "Woran sie es merken würden: noch nicht genannt."
 #: src/brain/brain-overview.tsx
 msgid "How things are done here"
 msgstr "Wie hier gearbeitet wird"
+
+#: src/brain/skills-page.tsx
+msgid "How things are done here: guidance that never grants access."
+msgstr "Wie hier gearbeitet wird: Anleitungen, die nie Zugriff gewähren."
 
 #: src/brain/skill-doc-dialog.tsx
 msgid "How things are done here. It never grants access."
@@ -13931,8 +13931,8 @@ msgid "No runs yet."
 msgstr "Noch keine Ausführungen."
 
 #: src/brain/skills-page.tsx
-msgid "No skill is called or described as “{searched}”"
-msgstr "Kein Skill heißt oder beschreibt sich als „{searched}“"
+msgid "No skill is called or described as “{searched}”."
+msgstr "Kein Skill heißt oder beschreibt sich als „{searched}“."
 
 #: src/brain/skills-page.tsx
 msgid "No skills yet"
@@ -13973,6 +13973,10 @@ msgstr "Keine Tabellen"
 #: src/apps/app-data-model.tsx
 msgid "No tables yet"
 msgstr "Noch keine Tabellen"
+
+#: src/brain/skills-page.tsx
+msgid "No team has a skill of its own yet."
+msgstr "Noch kein Team hat eigene Skills."
 
 #: src/brain/brain-lists.tsx
 msgctxt "the pieces of work no team is named for"
@@ -18921,8 +18925,8 @@ msgid "Share this version instead"
 msgstr "Stattdessen diese Version teilen"
 
 #: src/brain/skill-doc-dialog.tsx
-msgid "Share with {named}"
-msgstr "Mit {named} teilen"
+msgid "Share with {team}"
+msgstr "Mit {team} teilen"
 
 #: src/brain/memory-document.tsx
 msgid "Share with others: {statement}"
@@ -19404,8 +19408,8 @@ msgstr "Skill"
 
 #: src/brain/skill-card/skill-card.tsx
 msgctxt "a skill's miniature sheet"
-msgid "Skill · v{inUse}"
-msgstr "Skill · v{inUse}"
+msgid "Skill · v{version}"
+msgstr "Skill · v{version}"
 
 #: src/brain/skills-page.tsx
 msgid "Skills"
@@ -23784,6 +23788,7 @@ msgstr "Try / Bei Fehler"
 #: src/apps/app-owner.tsx
 #: src/apps/app-settings.tsx
 #: src/brain/own-export.tsx
+#: src/brain/skill-doc-dialog.tsx
 #: src/brain/skills-page.tsx
 #: src/chat/builds.tsx
 #: src/chat/chat-body.tsx
@@ -24636,10 +24641,6 @@ msgstr "Wartet auf eine Entscheidung"
 msgid "Waiting for an admin"
 msgstr "Wartet auf einen Admin"
 
-#: src/brain/skill-doc-dialog.tsx
-msgid "Waiting for an admin of {named}"
-msgstr "Wartet auf eine Admin-Person von {named}"
-
 #: src/workflows/trigger-block.ts
 msgid "Waiting for an admin to allow its connection trigger"
 msgstr "Wartet darauf, dass ein Admin seinen Verbindungsauslöser erlaubt"
@@ -24655,6 +24656,10 @@ msgstr "Wartet darauf, dass ein Admin seinen Zeitplan erlaubt"
 #: src/workflows/trigger-block.ts
 msgid "Waiting for an admin to allow its webhook"
 msgstr "Wartet darauf, dass ein Admin seinen Webhook erlaubt"
+
+#: src/brain/skill-doc-dialog.tsx
+msgid "Waiting for an admin to share it with {team}"
+msgstr "Warten auf die Freigabe für {team} durch einen Administrator"
 
 #: src/workflows/files-and-apps.tsx
 msgid "Waiting for an admin's approval"
@@ -25439,6 +25444,10 @@ msgstr "Was hätte es besser gemacht?"
 #: src/interview/closed.tsx
 msgid "What you approved is saved. The 7 days to add something or delete it have passed."
 msgstr "Was du freigegeben hast, ist gespeichert. Die 7 Tage, um etwas hinzuzufügen oder es zu löschen, sind vorbei."
+
+#: src/brain/skill-doc-dialog.tsx
+msgid "What you asked to share"
+msgstr "Was Sie teilen wollten"
 
 #: src/interview/start.tsx
 msgid "What you say about your work is only shared at team level, never traceable to you."

@@ -90,6 +90,7 @@ export const SkillCard = ({
   title,
   description,
   version,
+  detail,
   draft = false,
   status,
   miniature,
@@ -104,6 +105,7 @@ export const SkillCard = ({
   description?: string | null;
   /** The version in use, which its stacked edges count; null while none is. */
   version: number | null;
+  detail?: ReactNode;
   /** Not in use yet (proposed, waiting for a decision, or not added): on the warm draft ground. */
   draft?: boolean;
   /** Where it stands, as a pill beside the title: a draft's state, or a skill that is retiring. */
@@ -125,10 +127,13 @@ export const SkillCard = ({
       ...(described ? [`${id}-description`] : []),
     ].join(" ") || undefined;
   const earlier = version === null ? 0 : Math.min(Math.max(version - 1, 0), 2);
-  const inUse = version ?? 0;
-  const label = draft
-    ? t({ message: "Draft", context: "a skill's miniature sheet" })
-    : t({ message: `Skill · v${inUse}`, context: "a skill's miniature sheet" });
+  const label =
+    draft || version === null
+      ? t({ message: "Draft", context: "a skill's miniature sheet" })
+      : t({
+          message: `Skill · v${version}`,
+          context: "a skill's miniature sheet",
+        });
   return (
     <article
       {...stylex.props(styles.card, skillCardMarker, draft && styles.draftCard)}
@@ -189,6 +194,9 @@ export const SkillCard = ({
             </span>
           )}
         </div>
+        {detail === undefined ? null : (
+          <div {...stylex.props(styles.description)}>{detail}</div>
+        )}
         {/* Always there, two lines high where cards stand side by side, so a row's titles line up. */}
         <p
           aria-hidden={described ? undefined : true}

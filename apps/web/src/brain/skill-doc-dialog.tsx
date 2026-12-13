@@ -1,3 +1,4 @@
+import type { CatalogEntry } from "@grasp-os/shared/connect";
 import type {
   CompanySkill,
   ListedSkill,
@@ -63,25 +64,30 @@ import type { I18n } from "@lingui/core";
 import { msg, plural } from "@lingui/core/macro";
 import { Trans, useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
+import { useEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
 
+import { brands, isBrand } from "../connections/brands.ts";
+import { ProviderMark } from "../connections/provider-mark.tsx";
 import { ErrorText } from "../error-text.tsx";
 import { formatDate, formatList } from "../format.ts";
+import { loadFromCore } from "../load-from-core.tsx";
+import { useCore } from "../use-core.ts";
 import {
+  serializeSkillDoc,
   isSkillName,
   parseSkillDoc,
   skillTitleOf,
   typedSkillName,
 } from "./skill-card/parse-skill-doc.ts";
-import { skillBrandOf, SkillTile } from "./skill-card/skill-tile.tsx";
 
 // A skill opened from the skills library (skills-page.tsx), in a dialog
 // over it: to read, as a document. One bar at its top holds its mark (the
-// tool it works in, skill-tile.tsx), and at its end the "…" of an own
+// declared connection), and at its end the "…" of an own
 // skill's quieter actions (Edit, Share) and the close button; under it the
 // title as people read it with "Skill" on its baseline, and when Grasp uses
-// it; then its instructions drawn as Markdown on one framed page, never its
-// YAML, with where it belongs, its version and what it needs in one quiet
+// it; then its instructions drawn as Markdown on one framed page, with exact source
+// instead for proposals and share requests. Its audience, version and needs sit on one quiet
 // line under the page. The foot holds two actions at most: at its start the
 // one that ends something (Delete, Retire, Dismiss, Decline), at its end the
 // one the skill is for (Try in chat, Add skill, Approve). Or to write, in a
@@ -120,6 +126,8 @@ export type Read<T> =
 /** The composer's fields, and whose they are. */
 export interface Composer {
   /** The own skill being edited, by its name; null for a new one. */
+  raw?: string;
+  saved?: boolean;
   editing: string | null;
   /** The `SKILL.md` it started from, whose other fields it keeps. */
   base: string | undefined;
@@ -158,6 +166,7 @@ export const teamName = (team: { id: string; name: string | null }): string =>
   team.name ?? team.id;
 
 const styles = stylex.create({
+  plain: { whiteSpace: "pre-wrap", overflowWrap: "anywhere", margin: 0 },
   // A document's width: room for a page of instructions, never closer than the gutter to the
   // window's edges; on a phone, the dialog's own sheet along the bottom.
   panel: {
@@ -181,6 +190,7 @@ const styles = stylex.create({
     display: "flex",
     alignItems: "center",
     gap: space["1"],
+    marginInlineStart: "auto",
     marginInlineEnd: `calc(-1 * ${space["2"]})`,
   },
   // The title close under the bar, no edge between them.
@@ -311,7 +321,7 @@ const ShareAudience = ({ audience }: { audience: SkillShareAudience }) => {
  * Where a shared skill stands, in a whole sentence: the version in use,
  * and a new version or its retirement on its way; a team's by its name.
  */
-const InUseLine = ({
+export const InUseLine = ({
   team,
   inUse,
 }: {
@@ -442,6 +452,7 @@ const Confirmed = ({
 
 /** What the person can do with a skill from its dialog, each asked of core by the page. */
 export interface SkillDocActions {
+  onRetry: () => void;
   onEdit: (name: string) => void;
   onShare: (skill: ListedSkill, audience: SkillAudienceAsked) => void;
   onRemove: (name: string) => void;
@@ -461,30 +472,40 @@ export interface SkillDocActions {
 const shareKey = (share: OwnSkillShare) =>
   waitingKey(share.name, share.audience);
 
-/** The person's shares of their skill `name`: the newest one for each audience, where it stands. */
-const SharesOf = ({
+/** All requests on Mine, or the latest request per audience in a skill's dialog. */
+export const SharesOf = ({
   name,
   shares,
 }: {
-  name: string;
+  name?: string;
   shares: readonly OwnSkillShare[];
 }) => {
   const { t } = useLingui();
   // Newest first: the first of each audience is its newest.
-  const newest = shares
-    .filter((share) => share.name === name)
-    .filter(
-      (share, index, all) =>
-        all.findIndex((each) => shareKey(each) === shareKey(share)) === index
-    );
-  if (newest.length === 0) {
+  const shown =
+    name === undefined
+      ? shares
+      : shares
+          .filter((share) => share.name === name)
+          .filter(
+            (share, index, all) =>
+              all.findIndex((each) => shareKey(each) === shareKey(share)) ===
+              index
+          );
+  if (shown.length === 0) {
     return null;
   }
   return (
     <section aria-label={t`Shares`} {...stylex.props(styles.stack)}>
-      {newest.map((share) => (
+      {name === undefined ? (
+        <h3>
+          <Trans>What you asked to share</Trans>
+        </h3>
+      ) : null}
+      {shown.map((share) => (
         <div key={share.id} {...stylex.props(styles.share)}>
           <Text as="span" size="sm" color="muted">
+            {name === undefined ? <strong>{share.name} · </strong> : null}
             <ShareAudience audience={share.audience} />
             {" · "}
             {formatDate(share.requestedAt)}
@@ -496,9 +517,31 @@ const SharesOf = ({
   );
 };
 
-/** A connection a skill needs, by the name its company goes by where the product knows it. */
-const connectionName = (id: string): string =>
-  skillBrandOf({ name: "", connections: [id] })?.name ?? id;
+/** Read catalog marks only for declared connections. */
+const useCatalog = (needed: boolean) => {
+  const core = useCore();
+  const [entries, setEntries] = useState<readonly CatalogEntry[]>([]);
+  useEffect(() => {
+    let left = false;
+    const read = async () => {
+      if (!needed) {
+        return;
+      }
+      const result = await loadFromCore(
+        core,
+        async (session) => await session.connections.catalog()
+      );
+      if (!left && result.state === "ready") {
+        setEntries(result.data.entries);
+      }
+    };
+    void read();
+    return () => {
+      left = true;
+    };
+  }, [core, needed]);
+  return entries;
+};
 
 /** What a proposed skill rests on, in a whole sentence. */
 const Basis = ({ proposal }: { proposal: SkillProposal }) => {
@@ -515,7 +558,32 @@ const Basis = ({ proposal }: { proposal: SkillProposal }) => {
 };
 
 /** The instructions, drawn as Markdown on their page; while they are read, or when they couldn't be, says so. */
-const Instructions = ({ text }: { text: Read<string> | undefined }) => {
+const Instructions = ({
+  entry,
+  text,
+  retry,
+}: {
+  text: Read<string> | undefined;
+  retry: () => void;
+  entry: LibrarySkill;
+}) => {
+  if (entry.kind === "team") {
+    return (
+      <Text size="sm" color="muted">
+        <Trans>
+          The instructions of a team&apos;s skill can&apos;t be opened here yet.
+          Its members&apos; agents use them.
+        </Trans>
+      </Text>
+    );
+  }
+  if (entry.kind === "request" || entry.kind === "proposal") {
+    return (
+      <pre {...stylex.props(styles.page, styles.plain)}>
+        {entry.kind === "request" ? entry.request.text : entry.proposal.text}
+      </pre>
+    );
+  }
   if (text === undefined || text.state === "loading") {
     return (
       <Text size="sm" color="muted">
@@ -524,7 +592,14 @@ const Instructions = ({ text }: { text: Read<string> | undefined }) => {
     );
   }
   if (text.state === "refused") {
-    return <ErrorText>{text.message}</ErrorText>;
+    return (
+      <>
+        <ErrorText>{text.message}</ErrorText>
+        <Button type="button" onClick={retry} variant="outline">
+          <Trans>Try again</Trans>
+        </Button>
+      </>
+    );
   }
   const { body } = parseSkillDoc(text.data);
   return (
@@ -608,7 +683,7 @@ const Facts = ({
   belongs: boolean;
   requires: { connections: string[]; tools: string[] };
 }) => {
-  const connections = formatList(requires.connections.map(connectionName));
+  const connections = formatList(requires.connections);
   const tools = formatList(requires.tools);
   const parts: { key: string; part: ReactNode }[] = [
     ...(belongs ? [{ key: "belongs", part: <Belongs entry={entry} /> }] : []),
@@ -671,22 +746,22 @@ const ownActions = ({
         on.onShare(skill, "company");
       },
     },
-    ...teams.map((team) => {
+    ...teams.map(({ id, name: team }) => {
       const teamWaits =
         waiting.get(
           waitingKey(skill.name, {
             kind: "team",
-            team: { id: team.id, name: null },
+            team: { id, name: null },
           })
         ) === "current";
-      const named = team.name;
+
       return {
         label: teamWaits
-          ? i18n._(msg`Waiting for an admin of ${named}`)
-          : i18n._(msg`Share with ${named}`),
+          ? i18n._(msg`Waiting for an admin to share it with ${team}`)
+          : i18n._(msg`Share with ${team}`),
         disabled: busy || teamWaits,
         onSelect: () => {
-          on.onShare(skill, { team: team.id });
+          on.onShare(skill, { team: id });
         },
       };
     }),
@@ -962,6 +1037,18 @@ const Reader = ({
   const description =
     doc !== undefined && doc.description !== "" ? doc.description : listed;
   const requires = doc?.requires ?? { connections: [], tools: [] };
+  const catalog = useCatalog(requires.connections.length > 0);
+  const providers = requires.connections.map((id) => {
+    const listedProvider = catalog.find((each) => each.id === id);
+    return {
+      id,
+      name: listedProvider?.name ?? (isBrand(id) ? brands[id].name : id),
+      logo: listedProvider?.logo ?? null,
+    };
+  });
+  const marked = providers.find(
+    (each) => each.logo !== null || isBrand(each.id)
+  );
   const more =
     entry.kind === "own"
       ? ownActions({
@@ -976,13 +1063,7 @@ const Reader = ({
   return (
     <>
       <TopBar
-        mark={
-          <SkillTile
-            connections={requires.connections}
-            description={description}
-            name={name}
-          />
-        }
+        mark={marked ? <ProviderMark {...marked} size="default" /> : null}
         more={more}
         title={title}
       />
@@ -998,20 +1079,14 @@ const Reader = ({
         title={title}
       />
       <DialogBody>
-        {entry.kind === "team" ? (
-          <Text size="sm" color="muted">
-            <Trans>
-              The instructions of a team&apos;s skill can&apos;t be opened here
-              yet. Its members&apos; agents use them.
-            </Trans>
-          </Text>
-        ) : (
-          <Instructions text={text} />
-        )}
+        <Instructions entry={entry} text={text} retry={on.onRetry} />
         <Facts
           belongs={endsSomething(entry, admin)}
           entry={entry}
-          requires={requires}
+          requires={{
+            ...requires,
+            connections: providers.map((each) => each.name),
+          }}
         />
         {entry.kind === "request" ? (
           <div {...stylex.props(styles.stack)}>
@@ -1053,9 +1128,19 @@ const ComposerView = ({
   const { name, description, body } = composer;
   // A hyphen typed last waits for the next word; saved, it goes.
   const finalName = name.replace(/-+$/u, "");
-  const ready = isSkillName(finalName) && description.trim() !== "" && !held;
+  const editor = useRef<HTMLTextAreaElement>(null);
+  useEffect(() => {
+    if (composer.saved === true && !busy) {
+      editor.current?.focus();
+    }
+  }, [composer.saved, busy]);
+  const ready =
+    !held &&
+    (composer.raw === undefined
+      ? isSkillName(finalName) && description.trim() !== ""
+      : composer.raw.trim() !== "");
   const change = (fields: Partial<Composer>) => {
-    on.onCompose({ ...composer, ...fields });
+    on.onCompose({ ...composer, saved: false, ...fields });
   };
   const save = () => {
     if (ready) {
@@ -1082,55 +1167,105 @@ const ComposerView = ({
         title={title}
       />
       <DialogBody>
-        <Field disabled={held}>
-          <FieldLabel>
-            <Trans>Name</Trans>
-          </FieldLabel>
-          <Input
-            onBlur={() => {
-              change({ name: finalName });
+        {composer.reading && failed !== undefined && editing !== null ? (
+          <Button
+            type="button"
+            onClick={() => {
+              on.onEdit(editing);
             }}
-            onValueChange={(value: string) => {
-              change({ name: typedSkillName(value) });
-            }}
-            placeholder={t`quote-a-tender`}
-            readOnly={editing !== null}
-            value={name}
-          />
-          <FieldDescription>
-            <Trans>Lowercase letters, digits and hyphens.</Trans>
-          </FieldDescription>
-        </Field>
-        <Field disabled={held}>
-          <FieldLabel>
-            <Trans>When Grasp uses this</Trans>
-          </FieldLabel>
-          <Input
-            onValueChange={(value: string) => {
-              change({ description: value });
-            }}
-            placeholder={t`When to use it, in one sentence.`}
-            value={description}
-          />
-          <FieldDescription>
-            <Trans>
-              One sentence. Grasp reads it to decide when the skill applies.
-            </Trans>
-          </FieldDescription>
-        </Field>
-        <Field disabled={held}>
-          <FieldLabel>
-            <Trans>Instructions</Trans>
-          </FieldLabel>
-          <Textarea
-            onValueChange={(value: string) => {
-              change({ body: value });
-            }}
-            placeholder={t`The steps, in Markdown.`}
-            rows={12}
-            value={body}
-          />
-        </Field>
+          >
+            <Trans>Try again</Trans>
+          </Button>
+        ) : null}
+        {composer.raw === undefined ? (
+          <>
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              disabled={held}
+              onClick={() => {
+                const original =
+                  composer.base === undefined
+                    ? undefined
+                    : parseSkillDoc(composer.base);
+                change({
+                  raw:
+                    original &&
+                    original.name === name &&
+                    original.description === description &&
+                    original.body === body
+                      ? (composer.base ?? "")
+                      : serializeSkillDoc(composer, composer.base),
+                });
+              }}
+            >
+              <Trans>Edit as SKILL.md</Trans>
+            </Button>
+            <Field disabled={held}>
+              <FieldLabel>
+                <Trans>Name</Trans>
+              </FieldLabel>
+              <Input
+                onBlur={() => {
+                  change({ name: finalName });
+                }}
+                onValueChange={(value: string) => {
+                  change({ name: typedSkillName(value) });
+                }}
+                placeholder={t`quote-a-tender`}
+                readOnly={editing !== null}
+                value={name}
+              />
+              <FieldDescription>
+                <Trans>Lowercase letters, digits and hyphens.</Trans>
+              </FieldDescription>
+            </Field>
+            <Field disabled={held}>
+              <FieldLabel>
+                <Trans>When Grasp uses this</Trans>
+              </FieldLabel>
+              <Input
+                onValueChange={(value: string) => {
+                  change({ description: value });
+                }}
+                placeholder={t`When to use it, in one sentence.`}
+                value={description}
+              />
+              <FieldDescription>
+                <Trans>
+                  One sentence. Grasp reads it to decide when the skill applies.
+                </Trans>
+              </FieldDescription>
+            </Field>
+            <Field disabled={held}>
+              <FieldLabel>
+                <Trans>Instructions</Trans>
+              </FieldLabel>
+              <Textarea
+                onValueChange={(value: string) => {
+                  change({ body: value });
+                }}
+                placeholder={t`The steps, in Markdown.`}
+                ref={editor}
+                rows={12}
+                value={body}
+              />
+            </Field>
+          </>
+        ) : (
+          <Field disabled={held}>
+            <FieldLabel>SKILL.md</FieldLabel>
+            <Textarea
+              ref={editor}
+              rows={18}
+              value={composer.raw}
+              onValueChange={(raw: string) => {
+                change({ raw });
+              }}
+            />
+          </Field>
+        )}
         {failed === undefined ? null : <ErrorText>{failed}</ErrorText>}
       </DialogBody>
       <DialogFooter>
