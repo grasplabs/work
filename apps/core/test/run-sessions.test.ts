@@ -1,5 +1,12 @@
 import { functionErrors } from "@grasp-os/shared/functions";
-import { describe, expect, it } from "vite-plus/test";
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vite-plus/test";
 
 import { inTurn, maxQueuedPerRun } from "../src/run-sessions.ts";
 
@@ -9,8 +16,20 @@ import { inTurn, maxQueuedPerRun } from "../src/run-sessions.ts";
 // calls no longer than its own time. A cancelled request never goes on
 // (workerd drops the rest of it, its `finally` too), which work that never
 // settles stands in for here.
+//
+// The clock is the test's: turns are timed by `Date.now()` and looked at
+// on `setTimeout`, so time moves only as a test moves it, and a slow
+// machine never takes a call past its deadline before it took its turn.
 
 describe("a run's calls in turn", () => {
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
   it("makes a call made after one that gave up wait for the one still running", async () => {
     const key = `run-${crypto.randomUUID()}`;
     const ran: string[] = [];
@@ -26,17 +45,25 @@ describe("a run's calls in turn", () => {
       ran.push("B");
       await Promise.resolve();
     });
-    await expect(b).rejects.toThrow(
-      functionErrors.create("function.deadline_exceeded").message
-    );
+    // Its outcome is held from the start, as it settles while time moves.
+    const bEnded = Promise.allSettled([b]);
+    await vi.advanceTimersByTimeAsync(100);
+    const [bOutcome] = await bEnded;
+    expect(bOutcome).toMatchObject({
+      reason: {
+        message: functionErrors.create("function.deadline_exceeded").message,
+      },
+      status: "rejected",
+    });
     // C, made after B gave up: it waits for A.
     const c = inTurn(key, Date.now() + 10_000, async () => {
       ran.push("C");
       await Promise.resolve();
     });
-    await scheduler.wait(200);
+    await vi.advanceTimersByTimeAsync(200);
     const beforeA = [...ran];
     endA(true);
+    await vi.runAllTimersAsync();
     await Promise.all([a, c]);
     expect({ beforeA, ran }).toStrictEqual({
       beforeA: ["A started"],
@@ -58,12 +85,14 @@ describe("a run's calls in turn", () => {
           await testOver;
         })
       );
-      // oxlint-disable-next-line no-await-in-loop -- one round after the other
-      const next = await inTurn(key, Date.now() + 10_000, async () => {
+      const next = inTurn(key, Date.now() + 10_000, async () => {
         await Promise.resolve();
         return round;
       });
-      served.push(next);
+      // oxlint-disable-next-line no-await-in-loop -- one round after the other
+      await vi.runAllTimersAsync();
+      // oxlint-disable-next-line no-await-in-loop -- one round after the other
+      served.push(await next);
     }
     endTest(true);
     await Promise.all(cancelled);
@@ -83,14 +112,15 @@ describe("a run's calls in turn", () => {
       await aMayEnd;
       ran.push("A ended");
     });
-    await scheduler.wait(1100);
+    await vi.advanceTimersByTimeAsync(1100);
     const c = inTurn(key, Date.now() + 10_000, async () => {
       ran.push("C");
       await Promise.resolve();
     });
-    await scheduler.wait(300);
+    await vi.advanceTimersByTimeAsync(300);
     const beforeA = [...ran];
     endA(true);
+    await vi.runAllTimersAsync();
     await Promise.all([a, c]);
     expect({ beforeA, ran }).toStrictEqual({
       beforeA: ["A started"],
