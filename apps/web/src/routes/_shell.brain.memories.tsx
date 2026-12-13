@@ -26,11 +26,10 @@ const Memories = () => {
   const navigate = useNavigate();
   return (
     <MemoriesPage
-      onView={(view, replace) => {
+      onView={(view) => {
         void navigate({
           to: "/brain/memories",
           search: memoriesSearch(view),
-          ...(replace === true ? { replace } : {}),
         });
       }}
       teams={identity.teams}

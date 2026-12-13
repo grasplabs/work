@@ -1344,7 +1344,8 @@ export const MemoryDocument = ({
       }
       description={
         said === undefined ? undefined : (
-          <output aria-live="polite" ref={saidLine} tabIndex={-1}>
+          // Not live: it takes focus as it is said, which reads it once.
+          <output ref={saidLine} tabIndex={-1}>
             {said}
           </output>
         )

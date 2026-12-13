@@ -424,6 +424,40 @@ describe("a frame read that failed, as the parts that show it see it", () => {
     });
   });
 
+  it("keeps what loaded shown through a throw after it, failed, and reads again inside the fresh window", async () => {
+    let reads = 0;
+    const read: FrameRead<string> = {
+      name: "fine-then-failing",
+      read: async () => {
+        reads += 1;
+        await Promise.resolve();
+        if (reads === 2) {
+          throw new Error("Not now.");
+        }
+        return `answered ${reads}`;
+      },
+    };
+    const part = await shown(read);
+    const first = part.text();
+    await act(async () => {
+      await readNow(part.core, read);
+    });
+    await settled();
+    const failed = part.text();
+    // Well inside frameReadMs of the first answer.
+    await act(async () => {
+      await readUnlessFresh(part.core, read);
+    });
+    await settled();
+
+    expect({ first, failed, after: part.text(), reads }).toStrictEqual({
+      first: "answered 1 fine",
+      failed: "answered 1 failed",
+      after: "answered 3 fine",
+      reads: 3,
+    });
+  });
+
   it("asks a read that failed again when a part showing it mounts", async () => {
     let reads = 0;
     const read: FrameRead<string> = {

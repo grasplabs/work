@@ -12,6 +12,7 @@ import { act } from "react";
 import { afterEach, describe, expect, it } from "vite-plus/test";
 
 import {
+  backButton,
   buttons,
   cardOf,
   closePage,
@@ -490,16 +491,21 @@ describe(MemoriesPage, () => {
       panel,
       check: {
         said: pageText().includes("This was settled or changed elsewhere."),
+        // Said once, by To check's line, not again by the card.
+        alerts: document.querySelectorAll('[role="alert"]').length,
         toMemories: pageText().includes("Look at it again in Memories"),
         lines: checkLines(),
+        focus: document.activeElement?.textContent,
       },
       kept: calls.filter((call) => call.startsWith("confirm")),
     }).toStrictEqual({
       panel: "This was settled or changed elsewhere.",
       check: {
         said: true,
+        alerts: 0,
         toMemories: false,
         lines: ["Which is right about Acme?Status"],
+        focus: "Memories",
       },
       kept: ["confirm m-renewing", "confirm m-renewing"],
     });
@@ -592,10 +598,7 @@ describe(MemoriesPage, () => {
         ?.textContent,
       open: panelTitle()?.textContent,
     };
-    await press(
-      document.querySelector<HTMLButtonElement>('button[aria-label="Close"]') ??
-        undefined
-    );
+    await press(backButton());
     const closed = {
       pill: document.querySelector('[role="tab"][aria-selected="true"]')
         ?.textContent,
@@ -681,19 +684,25 @@ describe(MemoriesPage, () => {
     await press(checkLine("Acme"));
     const opened = { open: openCheck(), keep: buttons("Keep this one").length };
     await press(buttons("Keep this one")[0]);
+    // The next opens under its line, focus on it, the settled one gone.
+    const next = {
+      lines: checkLines(),
+      open: openCheck(),
+      focus: document.activeElement?.textContent,
+    };
+    const said = pageText().includes("Kept: Acme is Renewing");
+    const count = tabs().at(-1);
+    await press(buttons("Keep this one")[0]);
 
     expect({
       pill,
       lines,
       opened,
-      // The next opens under its line, focus on it, the settled one gone.
-      next: {
-        lines: checkLines(),
-        open: openCheck(),
-        focus: document.activeElement?.textContent,
-      },
-      said: pageText().includes("Kept: Acme is Renewing"),
-      count: tabs().at(-1),
+      next,
+      said,
+      count,
+      // The last kept, focus goes to the page's heading.
+      last: { lines: checkLines(), focus: document.activeElement?.textContent },
       kept: calls.filter((call) => call.startsWith("confirm")),
     }).toStrictEqual({
       pill: "To check2",
@@ -709,7 +718,8 @@ describe(MemoriesPage, () => {
       },
       said: true,
       count: "To check1",
-      kept: ["confirm m-renewing"],
+      last: { lines: [], focus: "Memories" },
+      kept: ["confirm m-renewing", "confirm m-monthly"],
     });
   });
 

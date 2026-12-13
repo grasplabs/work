@@ -158,11 +158,10 @@ export const showPage = async (
     const navigate = useNavigate();
     return (
       <MemoriesPage
-        onView={(view, replace) => {
+        onView={(view) => {
           void navigate({
             to: "/brain/memories",
             search: memoriesSearch(view),
-            ...(replace === true ? { replace } : {}),
           });
         }}
         teams={teams}
@@ -194,7 +193,8 @@ export const showPage = async (
     root = createRoot(host);
     root.render(
       <I18nProvider i18n={i18n}>
-        {/* The frame's card, with room for the page's panel beside it. */}
+        {/* The frame's card and the page's panel's seat: beside the page
+            only as wide as `card` says, else a sheet over it. */}
         <SidebarProvider>
           <PageWithPanel>
             <RouterProvider router={router} />

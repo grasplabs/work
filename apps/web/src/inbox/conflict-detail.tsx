@@ -224,7 +224,11 @@ export const ConflictBody = ({
         onOpen === undefined
           ? t`This was settled or changed elsewhere. Look at it again in Memories.`
           : t`This was settled or changed elsewhere.`;
-      setFailure(elsewhere);
+      // On the Memories page, the page says it (To check's line, the
+      // panel's); elsewhere, this card does, as well as telling its owner.
+      if (onOpen === undefined) {
+        setFailure(elsewhere);
+      }
       onChangedElsewhere(elsewhere);
     } else {
       setFailure(kept.message);

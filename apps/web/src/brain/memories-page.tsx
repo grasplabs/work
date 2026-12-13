@@ -352,6 +352,7 @@ const ToCheck = ({
   own,
   onSettled,
   onOpenEntity,
+  onNoneNext,
 }: {
   /** What waits, as the frame read it; undefined until it has. */
   facts: readonly BrainContestedFact[] | undefined;
@@ -362,6 +363,8 @@ const ToCheck = ({
   /** A side was kept or found settled elsewhere: everything reads again. */
   onSettled: () => void;
   onOpenEntity: (fact: BrainContestedFact) => void;
+  /** Takes focus where no line is left after the one settled: the page's heading. */
+  onNoneNext: () => void;
 }) => {
   const { t } = useLingui();
   const question = useQuestion(own);
@@ -377,17 +380,26 @@ const ToCheck = ({
   const hidden = settled.of === facts ? settled.ids : new Set<string>();
   const shown = (facts ?? []).filter((fact) => !hidden.has(checkIdOf(fact)));
   const list = useRef<HTMLUListElement>(null);
-  // The line to focus once it is drawn: the next, as one is settled.
-  const focusNext = useRef<string>(undefined);
+  // Where focus goes once drawn, as one is settled: the next line, or,
+  // with none left (`to` undefined), the page's heading.
+  const focusNext = useRef<{ to: string | undefined }>(undefined);
   useEffect(() => {
-    const id = focusNext.current;
-    if (id === undefined) {
+    const want = focusNext.current;
+    if (want === undefined) {
       return;
     }
     focusNext.current = undefined;
-    list.current
-      ?.querySelector<HTMLElement>(`[data-check="${CSS.escape(id)}"]`)
-      ?.focus();
+    const line =
+      want.to === undefined
+        ? null
+        : list.current?.querySelector<HTMLElement>(
+            `[data-check="${CSS.escape(want.to)}"]`
+          );
+    if (line === null || line === undefined) {
+      onNoneNext();
+    } else {
+      line.focus();
+    }
   });
   if (facts === undefined) {
     return failed ? (
@@ -401,16 +413,16 @@ const ToCheck = ({
       <LoadingLines />
     );
   }
-  const done = (id: string, words: string, kept: boolean) => {
+  // Kept, or found settled elsewhere: either way not the person's to
+  // settle here any more, so it leaves until a read shows it again.
+  const done = (id: string, words: string) => {
     setSaid(words);
-    if (kept) {
-      const at = shown.findIndex((fact) => checkIdOf(fact) === id);
-      const next = shown[at + 1] ?? shown[at - 1];
-      const nextId = next === undefined ? undefined : checkIdOf(next);
-      focusNext.current = nextId;
-      setOpen(nextId);
-      setSettled({ of: facts, ids: new Set([...hidden, id]) });
-    }
+    const at = shown.findIndex((fact) => checkIdOf(fact) === id);
+    const next = shown[at + 1] ?? shown[at - 1];
+    const nextId = next === undefined ? undefined : checkIdOf(next);
+    focusNext.current = { to: nextId };
+    setOpen(nextId);
+    setSettled({ of: facts, ids: new Set([...hidden, id]) });
     onSettled();
   };
   return (
@@ -469,13 +481,13 @@ const ToCheck = ({
                     <ConflictBody
                       busy={false}
                       onChangedElsewhere={(words) => {
-                        done(id, words, false);
+                        done(id, words);
                       }}
                       onOpen={() => {
                         onOpenEntity(fact);
                       }}
                       onSettled={(words) => {
-                        done(id, words, true);
+                        done(id, words);
                       }}
                       subject={subject}
                     />
@@ -502,8 +514,8 @@ export const MemoriesPage = ({
   viewer: Viewer;
   /** What the address shows. */
   view: MemoriesView;
-  /** Shows another pill, or opens or closes an entity; with `replace`, in place of what the address showed. */
-  onView: (view: MemoriesView, replace?: boolean) => void;
+  /** Shows another pill, or opens or closes an entity. */
+  onView: (view: MemoriesView) => void;
 }) => {
   const { t } = useLingui();
   const pillName = usePillName();
@@ -613,6 +625,9 @@ export const MemoriesPage = ({
         again={readWaitingAgain}
         facts={waiting}
         failed={waitingFailed}
+        onNoneNext={() => {
+          heading.current?.focus();
+        }}
         onOpenEntity={(fact) => {
           onView({ pill: "check", open: fact.about.entity });
         }}
