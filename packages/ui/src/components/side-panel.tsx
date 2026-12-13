@@ -374,6 +374,7 @@ const headerStyles = stylex.create({
   head: {
     position: "relative",
     display: "grid",
+    flexShrink: 0,
     justifyItems: "start",
     rowGap: space["1"],
     paddingBlockStart: space.sidePanelPad,

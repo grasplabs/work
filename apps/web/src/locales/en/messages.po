@@ -322,6 +322,11 @@ msgstr "{by} created it <0>{since}</0>"
 msgid "{by} shared it <0>{since}</0>"
 msgstr "{by} shared it <0>{since}</0>"
 
+#: src/brain/opportunities-page.tsx
+msgctxt "short weekly case count on an opportunity row"
+msgid "{cases, plural, one {# case/wk} other {# cases/wk}}"
+msgstr "{cases, plural, one {# case/wk} other {# cases/wk}}"
+
 #: src/apps/app-data-model.tsx
 msgid "{changeCount, plural, one {# change to publish} other {# changes to publish}}"
 msgstr "{changeCount, plural, one {# change to publish} other {# changes to publish}}"
@@ -877,6 +882,15 @@ msgstr "{hours, plural, one {# hour after the step before} other {# hours after 
 #: src/frame/ui-words.tsx
 msgid "{hours, plural, one {# hour} other {# hours}}"
 msgstr "{hours, plural, one {# hour} other {# hours}}"
+
+#: src/brain/opportunities-page.tsx
+msgctxt "short weekly time saving on an opportunity row"
+msgid "{hours, plural, one {~# hr/wk} other {~# hrs/wk}}"
+msgstr "{hours, plural, one {~# hr/wk} other {~# hrs/wk}}"
+
+#: src/brain/opportunities-page.tsx
+msgid "{hours, plural, one {About # hour a week} other {About # hours a week}}"
+msgstr "{hours, plural, one {About # hour a week} other {About # hours a week}}"
 
 #: src/brain/thinking/use-thinking.ts
 msgid "{hours} of the {all} hours a week"
@@ -1923,6 +1937,11 @@ msgstr "**You:**"
 #: src/brain/memory-share.tsx
 msgid "<0>{label}</0>: {held}"
 msgstr "<0>{label}</0>: {held}"
+
+#: src/brain/opportunities-page.tsx
+msgctxt "short weekly time saving on an opportunity row"
+msgid "<1 hr/wk"
+msgstr "<1 hr/wk"
 
 #: src/interview/countdown.tsx
 msgid "1 minute left"
@@ -3068,6 +3087,11 @@ msgctxt "all connectors"
 msgid "All"
 msgstr "All"
 
+#: src/brain/opportunities-page.tsx
+msgctxt "all open opportunities"
+msgid "All"
+msgstr "All"
+
 #: src/brain/interview-links.tsx
 msgctxt "every link that is out"
 msgid "All"
@@ -3838,6 +3862,11 @@ msgstr "Approving it replaces the team {team}'s own skill {name} for its members
 #: src/routes/_shell.apps.$app.tsx
 #: src/routes/_shell.apps.index.tsx
 #: src/settings/stephen-settings.tsx
+msgid "Apps"
+msgstr "Apps"
+
+#: src/brain/opportunities-page.tsx
+msgctxt "a filter of opportunities by what they could become"
 msgid "Apps"
 msgstr "Apps"
 
@@ -5591,6 +5620,7 @@ msgstr "Clear all"
 #: src/brain/brain-overview.tsx
 #: src/brain/interview-links.tsx
 #: src/brain/memories-page.tsx
+#: src/brain/opportunities-page.tsx
 #: src/frame/ui-words.tsx
 #: src/routes/_shell.connectors.index.tsx
 #: src/settings/add-connection/words.ts
@@ -5943,6 +5973,10 @@ msgstr "Connect {name} again"
 msgid "Connect {signIn} again"
 msgstr "Connect {signIn} again"
 
+#: src/brain/opportunities-page.tsx
+msgid "Connect {systems} first."
+msgstr "Connect {systems} first."
+
 #: src/agents/agent-status.tsx
 msgid "Connect a provider"
 msgstr "Connect a provider"
@@ -5978,6 +6012,9 @@ msgid "Connect another account"
 msgstr "Connect another account"
 
 #: src/brain/opportunities-page.tsx
+msgid "Connect first"
+msgstr "Connect first"
+
 #: src/brain/opportunity-drafts.ts
 msgid "Connect first: {systems}."
 msgstr "Connect first: {systems}."
@@ -7159,6 +7196,10 @@ msgid "Describe your App in chat."
 msgstr "Describe your App in chat."
 
 #: src/brain/opportunities-page.tsx
+msgid "Described and seen"
+msgstr "Described and seen"
+
+#: src/brain/opportunities-page.tsx
 msgid "Described in the team's interviews, and seen in its activity."
 msgstr "Described in the team's interviews, and seen in its activity."
 
@@ -7736,6 +7777,11 @@ msgctxt "a skill's miniature sheet"
 msgid "Draft"
 msgstr "Draft"
 
+#: src/brain/opportunities-page.tsx
+msgctxt "drafts a skill from an opportunity"
+msgid "Draft"
+msgstr "Draft"
+
 #: src/connections/connector-prompts.ts
 msgid "Draft a clear help center answer to the question customers ask most"
 msgstr "Draft a clear help center answer to the question customers ask most"
@@ -7789,18 +7835,18 @@ msgid "Draft an onboarding checklist for our next new hire"
 msgstr "Draft an onboarding checklist for our next new hire"
 
 #: src/brain/opportunities-page.tsx
-msgctxt "drafts what an opportunity proposes"
-msgid "Draft it"
-msgstr "Draft it"
-
-#: src/brain/opportunities-page.tsx
-msgctxt "drafts what an opportunity proposes, named for it"
-msgid "Draft it for “{title}”"
-msgstr "Draft it for “{title}”"
+msgctxt "drafts a skill from an opportunity"
+msgid "Draft skill"
+msgstr "Draft skill"
 
 #: src/connections/connector-prompts.ts
 msgid "Draft three subject lines for our next campaign, each in a different tone"
 msgstr "Draft three subject lines for our next campaign, each in a different tone"
+
+#: src/brain/opportunities-page.tsx
+msgctxt "drafts a skill from an opportunity, named for it"
+msgid "Draft: “{title}”"
+msgstr "Draft: “{title}”"
 
 #: src/home/first-account.tsx
 msgid "Drafted replies, ready to send"
@@ -8746,6 +8792,10 @@ msgstr "Exactly what will be sent"
 msgid "Example"
 msgstr "Example"
 
+#: src/brain/opportunities-page.tsx
+msgid "Existing App"
+msgstr "Existing App"
+
 #: ../research/client/words.ts
 msgid "Experiment"
 msgstr "Experiment"
@@ -9081,6 +9131,10 @@ msgstr "Filter field"
 #: src/frame/ui-words.tsx
 msgid "Filter operator"
 msgstr "Filter operator"
+
+#: src/brain/opportunities-page.tsx
+msgid "Filter opportunities"
+msgstr "Filter opportunities"
 
 #: src/frame/ui-words.tsx
 msgid "Filter value"
@@ -10079,6 +10133,10 @@ msgstr "Grasp emails everyone their own link. Here is what still needs you."
 msgid "Grasp emails their link to this address. Already sent it yourself? Mark it as sent instead."
 msgstr "Grasp emails their link to this address. Already sent it yourself? Mark it as sent instead."
 
+#: src/brain/opportunities-page.tsx
+msgid "Grasp hasn't proposed how to build this yet."
+msgstr "Grasp hasn't proposed how to build this yet."
+
 #: src/home/home-brief.tsx
 msgid "Grasp hasn't synced {names} yet."
 msgstr "Grasp hasn't synced {names} yet."
@@ -10564,10 +10622,6 @@ msgctxt "opportunities hidden for every admin"
 msgid "Hidden"
 msgstr "Hidden"
 
-#: src/brain/opportunities-page.tsx
-msgid "Hidden for every admin until their evidence changes, or until one of you shows them again."
-msgstr "Hidden for every admin until their evidence changes, or until one of you shows them again."
-
 #: src/frame/ui-words.tsx
 msgid "Hide column"
 msgstr "Hide column"
@@ -10748,6 +10802,10 @@ msgstr "How the interview did:"
 #: ../research/client/info.tsx
 msgid "How the interview experiment works, and how we read its results."
 msgstr "How the interview experiment works, and how we read its results."
+
+#: src/brain/opportunities-page.tsx
+msgid "How the team does it today"
+msgstr "How the team does it today"
 
 #: src/brain/opportunity-drafts.ts
 msgid "How the team does it today:"
@@ -13854,6 +13912,10 @@ msgstr "No first line"
 msgid "No goals yet."
 msgstr "No goals yet."
 
+#: src/brain/opportunities-page.tsx
+msgid "No hidden opportunities"
+msgstr "No hidden opportunities"
+
 #: src/error-words.ts
 msgid "No interview is waiting for this account. Sign in with the work account your invitation was sent to."
 msgstr "No interview is waiting for this account. Sign in with the work account your invitation was sent to."
@@ -13939,6 +14001,11 @@ msgstr "No one takes part yet"
 #: src/settings/teams.tsx
 msgid "No one yet: open it to add people"
 msgstr "No one yet: open it to add people"
+
+#. Use the quotation marks of your language.
+#: src/brain/opportunities-page.tsx
+msgid "No opportunities match “{trimmed}”"
+msgstr "No opportunities match “{trimmed}”"
 
 #: src/apps/preview-controls.tsx
 msgid "No page has that name or address"
@@ -15361,6 +15428,11 @@ msgctxt "open a link to another site"
 msgid "Open"
 msgstr "Open"
 
+#: src/brain/opportunities-page.tsx
+msgctxt "opens the App that already covers an opportunity"
+msgid "Open"
+msgstr "Open"
+
 #: src/frame/ui-words.tsx
 msgid "Open {name}"
 msgstr "Open {name}"
@@ -15373,6 +15445,10 @@ msgstr "Open a link outside Grasp?"
 msgid "Open a web page"
 msgstr "Open a web page"
 
+#: src/brain/opportunities-page.tsx
+msgid "Open App"
+msgstr "Open App"
+
 #: src/frame/panels/head.tsx
 msgid "Open as a page"
 msgstr "Open as a page"
@@ -15380,6 +15456,10 @@ msgstr "Open as a page"
 #: src/apps/new-app-workspace.tsx
 msgid "Open Chat"
 msgstr "Open Chat"
+
+#: src/brain/opportunities-page.tsx
+msgid "Open connectors"
+msgstr "Open connectors"
 
 #: src/chat/answer-words.tsx
 msgid "Open external link?"
@@ -15497,6 +15577,11 @@ msgstr "Open What it may use"
 msgid "Open workflow"
 msgstr "Open workflow"
 
+#: src/brain/opportunities-page.tsx
+msgctxt "opens the App that already covers an opportunity, named for it"
+msgid "Open: “{app}”"
+msgstr "Open: “{app}”"
+
 #: src/settings/ai-providers.tsx
 msgid "OpenAI-compatible endpoint"
 msgstr "OpenAI-compatible endpoint"
@@ -15555,9 +15640,14 @@ msgstr "Opinions and feedback:"
 #: src/brain/brain-overview.tsx
 #: src/brain/brain-section.tsx
 #: src/brain/opportunities-frame.tsx
+#: src/brain/opportunities-page.tsx
 msgctxt "the Brain's opportunities page"
 msgid "Opportunities"
 msgstr "Opportunities"
+
+#: src/brain/opportunities-page.tsx
+msgid "Opportunity"
+msgstr "Opportunity"
 
 #: src/workflows/business-process.tsx
 msgctxt "business process"
@@ -18534,6 +18624,10 @@ msgstr "Search models"
 msgid "Search names and what they hold"
 msgstr "Search names and what they hold"
 
+#: src/brain/opportunities-page.tsx
+msgid "Search opportunities"
+msgstr "Search opportunities"
+
 #: src/brain/brain-overview.tsx
 msgid "Search pages"
 msgstr "Search pages"
@@ -19156,6 +19250,11 @@ msgctxt "shows a hidden opportunity again for every admin"
 msgid "Show again"
 msgstr "Show again"
 
+#: src/brain/opportunities-page.tsx
+msgctxt "shows a hidden opportunity again for every admin, named for it"
+msgid "Show again: “{title}”"
+msgstr "Show again: “{title}”"
+
 #: src/chat/sidebar-chats.tsx
 #: src/frame/ui-words.tsx
 #: src/home/home-list-foot.tsx
@@ -19524,6 +19623,11 @@ msgid "Skill · v{version}"
 msgstr "Skill · v{version}"
 
 #: src/brain/skills-page.tsx
+msgid "Skills"
+msgstr "Skills"
+
+#: src/brain/opportunities-page.tsx
+msgctxt "a filter of opportunities by what they could become"
 msgid "Skills"
 msgstr "Skills"
 
@@ -19968,6 +20072,11 @@ msgstr "Stakeholder named: the {role}"
 msgid "Starry night"
 msgstr "Starry night"
 
+#: src/brain/opportunities-page.tsx
+msgctxt "starts building an opportunity in chat"
+msgid "Start"
+msgstr "Start"
+
 #: src/chat/approvals.tsx
 #: src/home/home-item-text.ts
 msgid "Start {name}?"
@@ -19980,10 +20089,6 @@ msgstr "Start a run"
 #: src/brain/opportunities-page.tsx
 msgid "Start chat"
 msgstr "Start chat"
-
-#: src/brain/opportunities-page.tsx
-msgid "Start chat about “{title}”"
-msgstr "Start chat about “{title}”"
 
 #: src/agents/agent-templates.ts
 msgid "Start each day knowing the few things that matter most."
@@ -20004,6 +20109,11 @@ msgstr "Start it"
 #: src/workflows/start-run.tsx
 msgid "Start the run"
 msgstr "Start the run"
+
+#: src/brain/opportunities-page.tsx
+msgctxt "starts building an opportunity in chat, named for it"
+msgid "Start: “{title}”"
+msgstr "Start: “{title}”"
 
 #: src/workflows/resource-runs.tsx
 msgid "Started"
@@ -23004,6 +23114,10 @@ msgstr "This month’s limit of {limit} is reached: AI is stopped until next mon
 msgid "This name is still used by another workflow, a trigger, an App or a run that hasn't ended. You can free it up once nothing uses it."
 msgstr "This name is still used by another workflow, a trigger, an App or a run that hasn't ended. You can free it up once nothing uses it."
 
+#: src/brain/opportunities-page.tsx
+msgid "This needs {systems}."
+msgstr "This needs {systems}."
+
 #: src/error-words.ts
 msgid "This no longer needs an answer: someone answered it, it expired, or the run ended."
 msgstr "This no longer needs an answer: someone answered it, it expired, or the run ended."
@@ -23015,6 +23129,10 @@ msgstr "This no longer needs your answer: it was already sorted out."
 #: src/apps/resource-bindings.tsx
 msgid "This no longer works: its access was withdrawn, or the AI model is no longer allowed."
 msgstr "This no longer works: its access was withdrawn, or the AI model is no longer allowed."
+
+#: src/brain/opportunities-page.tsx
+msgid "This only needs a connection."
+msgstr "This only needs a connection."
 
 #: src/sign-in-errors.ts
 msgid "This organization doesn't let Grasp staff sign in right now."
@@ -24094,6 +24212,10 @@ msgstr "Type: {type}"
 #: src/chat/chat-window.tsx
 msgid "Unarchive"
 msgstr "Unarchive"
+
+#: src/brain/opportunities-page.tsx
+msgid "Under an hour a week"
+msgstr "Under an hour a week"
 
 #: src/agents/agent-wakes.tsx
 #: src/brain/memory-document.tsx
@@ -26269,6 +26391,11 @@ msgstr "Workflow runs of an App, in older events"
 #: src/settings/stephen-settings.tsx
 #: src/workflows/run-page.tsx
 #: src/workflows/workflow-section.tsx
+msgid "Workflows"
+msgstr "Workflows"
+
+#: src/brain/opportunities-page.tsx
+msgctxt "a filter of opportunities by what they could become"
 msgid "Workflows"
 msgstr "Workflows"
 

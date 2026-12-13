@@ -268,7 +268,7 @@ Answer in JSON with these fields:
  * `answer` held to what its call was given: a form from the list (a change
  * when it points at an App), an App among `appIds`, systems the routine's own
  * text names, steps it has. Anything else is dropped; none without a form
- * from the list.
+ * from the list or for a change naming no App among `appIds`.
  */
 const heldOf = (
   answer: z.infer<typeof answerSchema>,
@@ -286,6 +286,9 @@ const heldOf = (
     appIds.has(answer.covers)
       ? answer.covers
       : null;
+  if (form === "change" && covers === null) {
+    return null;
+  }
   const systems = [
     ...new Set(
       (answer.systems ?? [])
@@ -778,6 +781,15 @@ export const listOpportunities = async (
   const listKeys = new Map(
     (roster?.teams ?? []).map(({ id, name }) => [id, teamNameKey(name)])
   );
+  // A team's display name: Settings › Members wins when both have the id, so a rename shows here too.
+  const teamNames = new Map<string, string>([
+    ...(roster?.teams ?? []).map(({ id, name }) => [id, name] as const),
+    ...memberTeams.map(({ id, name }) => [id, name] as const),
+  ]);
+  const namedTeam = (team: string): Partial<Pick<Opportunity, "teamName">> => {
+    const name = teamNames.get(team)?.trim();
+    return name === undefined || name === "" ? {} : { teamName: name };
+  };
   const named = new Map<string, number>();
   for (const key of teamKeys.values()) {
     named.set(key, (named.get(key) ?? 0) + 1);
@@ -804,6 +816,7 @@ export const listOpportunities = async (
     const opportunity = await seenOnlyOf(each, catalog);
     opportunities.push({
       ...opportunity,
+      ...namedTeam(opportunity.team),
       dismissed: kept.dismissed.has(
         keyOf(opportunity.routine, opportunity.evidence)
       ),
@@ -812,19 +825,20 @@ export const listOpportunities = async (
   for (const drawing of drawings.filter((each) => !isShell(each))) {
     const key = keyOf(drawing.workflow, drawing.source);
     // Only what is kept: the proposal is asked apart (`proposerOf`), never
-    // here. One pointing at an App removed since proposes nothing any
-    // more: there is nothing to change.
+    // here. A change naming no App, or pointing at an App removed since,
+    // proposes nothing any more: there is nothing to change.
     const held = kept.proposals.get(key) ?? null;
     const proposal =
-      held?.covers !== null &&
-      held?.covers !== undefined &&
-      !appNames.has(held.covers)
+      held !== null &&
+      ((held.form === "change" && held.covers === null) ||
+        (held.covers !== null && !appNames.has(held.covers)))
         ? null
         : held;
     const pair = pairs.get(drawing);
     if (pair === undefined) {
       opportunities.push({
         ...opportunityOf(drawing, proposal, appNames, connected, doers, own),
+        ...namedTeam(drawing.team),
         dismissed: kept.dismissed.has(key),
       });
       continue;
@@ -837,6 +851,7 @@ export const listOpportunities = async (
     const evidence = await pairedEvidenceOf(drawing, pair);
     opportunities.push({
       ...opportunityOf(drawing, proposal, appNames, connected, doers, own),
+      ...namedTeam(drawing.team),
       evidence,
       basis: "both",
       seen: seenRoutineOf(pair, catalog),

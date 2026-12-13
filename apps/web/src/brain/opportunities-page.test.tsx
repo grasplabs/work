@@ -18,6 +18,7 @@ import { createRoot } from "react-dom/client";
 import type { Root } from "react-dom/client";
 import {
   afterEach,
+  beforeEach,
   describe,
   expect,
   it,
@@ -26,10 +27,8 @@ import {
 } from "vite-plus/test";
 
 import { forgetActiveChats } from "../chat/active-chat.ts";
-import { newAppSlot } from "../chat/chat-subject.ts";
-import { draftFor } from "../chat/drafts.ts";
 import { GlobalChatProvider } from "../chat/global-chat.tsx";
-import { Route as newApp } from "../routes/_shell.apps.new.tsx";
+import { PageWithPanel } from "../frame/page-panel.tsx";
 import { Route } from "../routes/_shell.brain.opportunities.tsx";
 import { Route as brainRoute } from "../routes/_shell.brain.tsx";
 import { untilShown } from "../test-dom.ts";
@@ -38,18 +37,16 @@ import { buildBrain } from "./brain.ts";
 import { testWorkspace } from "./test-workspace.ts";
 
 // The admin's Opportunities page, against core's `opportunities` as the
-// page reaches it over RPC, faked: each opportunity proposed as a
-// workflow starts a chat, an App opens New app and a skill opens Skills.
+// page reaches it over RPC, faked: one-line rows with team and weekly
+// savings, pill filters and search, full evidence in the page's side panel,
+// workflow and App opportunities starting a chat directly via `useNewChat`,
+// skills opening Brain › Skills, covered changes opening their App, and
+// unstartable rows staying focusable with a tooltip saying why.
 
 Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
 
-// The page's own code and its layout's, which each route's component brings in
-// a file of its own (the router plugin's code splitting): fetched while this
-// file loads, before any hook or test runs, so none of the time one is given
-// goes to it, however busy the machine is.
 await Promise.all([
   Route.options.component?.preload?.(),
-  newApp.options.component?.preload?.(),
   brainRoute.options.component?.preload?.(),
 ]);
 
@@ -70,12 +67,14 @@ const proposed = (
   id: number,
   name: string,
   form: Opportunity["form"],
-  hoursPerWeek: number
+  hoursPerWeek: number | null,
+  extra: Partial<Opportunity> = {}
 ): Opportunity => ({
   routine: `work-${id}`,
   evidence: `drawing-${id}`,
   name,
-  team: "team-1",
+  team: `team-${id}`,
+  teamName: "Operations",
   steps: ["Read it", "Do it"],
   casesPerWeek: 10,
   hoursPerWeek,
@@ -87,15 +86,12 @@ const proposed = (
   setup: [],
   personApproves: [],
   dismissed: false,
+  ...extra,
 });
 
 /**
- * Shows the page, under the Brain, on a faked core listing `listed` (or
- * what `listed` answers at each read, which may refuse), and hiding or
- * showing one again as `onChange` has core keep it; the calls it gets,
- * and how many times the Brain itself was read. Until core answers, the
- * page stands as its route's pending view, which shows at once
- * (`defaultPendingMs` 0).
+ * Shows the page, under the Brain and `PageWithPanel`, on a faked core
+ * listing `listed` and recording calls, sent chats and Brain reads.
  */
 const shown = async (
   listed:
@@ -143,7 +139,6 @@ const shown = async (
     withSession: async <T,>(
       action: (current: typeof session) => Promise<T>
     ): Promise<T> => await action(session),
-    // Out of reach until asked again by hand: no connection comes back.
     connected: false,
     onConnected: () => () => {
       // Nothing to stop listening to.
@@ -153,11 +148,12 @@ const shown = async (
   const top = createRootRoute({
     component: () => (
       <SidebarProvider>
-        <Outlet />
+        <PageWithPanel>
+          <Outlet />
+        </PageWithPanel>
       </SidebarProvider>
     ),
   });
-  // The shell's part: an admin signed in, in the page's context.
   const shell = createRoute({
     getParentRoute: () => top,
     id: "_shell",
@@ -168,7 +164,6 @@ const shown = async (
       </GlobalChatProvider>
     ),
   });
-  // The Brain the page is part of, its own reads counted.
   const workspace = testWorkspace();
   const brainAt = {
     path: "brain",
@@ -196,18 +191,33 @@ const shown = async (
   const router = createRouter({
     routeTree: top.addChildren([
       shell.addChildren([
-        newApp.update(place("/apps/new", () => shell)),
         createRoute({
           getParentRoute: () => shell,
           path: "/chats/$chatId",
           component: () => <p data-page="Chat">Chat</p>,
         }),
-        brain.addChildren([page]),
+        createRoute({
+          getParentRoute: () => shell,
+          path: "/apps/$app",
+          component: () => <p data-page="App">App</p>,
+        }),
+        createRoute({
+          getParentRoute: () => shell,
+          path: "/connectors",
+          component: () => <p data-page="Connectors">Connectors</p>,
+        }),
+        brain.addChildren([
+          page,
+          createRoute({
+            getParentRoute: () => brain,
+            path: "skills",
+            component: () => <p data-page="Skills">Skills</p>,
+          }),
+        ]),
       ]),
     ]),
     history: createMemoryHistory({ initialEntries: [start] }),
     context: { core },
-    // Its skeleton at once while core hasn't answered, never in between.
     defaultPendingMs: 0,
     defaultPendingMinMs: 0,
   });
@@ -221,20 +231,15 @@ const shown = async (
       </I18nProvider>
     );
   });
-  // The page's load, which ends once core answered and the page shows;
-  // until then the page stands as its route's pending view.
   let loaded: Promise<void> = Promise.resolve();
   act(() => {
     loaded = router.load();
   });
-  // Core holding its answer back: the skeleton, as it shows. Otherwise
-  // the page once read.
   await (listed instanceof Promise
     ? untilShown('[aria-busy="true"]')
     : act(async () => {
         await loaded;
       }));
-  /** Resolves once the router has read the page again, as after a change. */
   const readAgain = async (): Promise<boolean> => {
     const resolved = Promise.withResolvers<boolean>();
     const stop = router.subscribe("onResolved", () => {
@@ -267,10 +272,16 @@ const descriptionOf = (element: HTMLElement): string =>
     )
     .join(" ");
 
-/** The button saying `words`, as people hear it. */
+/** The button whose visible words match `words`. */
 const button = (words: string): HTMLButtonElement | undefined =>
   [...document.querySelectorAll("button")].find(
     (each) => wordsOf(each) === words
+  );
+
+/** The button or link whose `aria-label` matches `label`. */
+const controlNamed = (label: string): HTMLElement | undefined =>
+  [...document.querySelectorAll<HTMLElement>("button, a")].find(
+    (each) => each.getAttribute("aria-label") === label
   );
 
 /** Presses the button saying `words`. */
@@ -280,25 +291,30 @@ const press = (words: string): void => {
   });
 };
 
+/** Presses the row press button whose text starts with `title`. */
+const openRowNamed = (title: string): void => {
+  const row = [
+    ...document.querySelectorAll<HTMLButtonElement>("[data-row-press]"),
+  ].find((each) => each.textContent.includes(title));
+  act(() => {
+    row?.click();
+  });
+};
+
+/** The visible opportunity row titles, in order. */
+const rowTitles = (): string[] =>
+  [...document.querySelectorAll<HTMLButtonElement>("[data-row-press]")].map(
+    (each) => each.firstElementChild?.firstElementChild?.textContent ?? ""
+  );
+
+/** The open side panel element, if any. */
+const sidePanel = (): HTMLElement | null =>
+  document.querySelector('[data-slot="side-panel"]');
+
 /** Whether the page says one was just hidden for every admin. */
 const saysHidden = (): boolean =>
   document.body.textContent.includes(
     "is hidden for every admin until its evidence changes"
-  );
-
-/** Each card's title, with where its Draft it leads; none when it has none. */
-const drafts = (): Record<string, string | null> =>
-  Object.fromEntries(
-    [...document.querySelectorAll("li")].flatMap((card) => {
-      const title = card.querySelector("h2")?.textContent;
-      if (title === undefined || title === null) {
-        return [];
-      }
-      const link = [...card.querySelectorAll("a")].find(
-        (each) => each.textContent === "Draft it"
-      );
-      return [[title, link?.getAttribute("href") ?? null]];
-    })
   );
 
 /** Whether the page stands busy, and whether it says it has nothing yet. */
@@ -306,6 +322,34 @@ const emptyState = () => ({
   busy: document.querySelector('[aria-busy="true"]') !== null,
   empty: document.body.textContent.includes("Nothing to automate yet"),
 });
+
+/** Selects a pill tab by its label prefix. */
+const pickTab = (prefix: string): void => {
+  const tab = [
+    ...document.querySelectorAll<HTMLButtonElement>('[role="tab"]'),
+  ].find((each) => wordsOf(each).startsWith(prefix));
+  act(() => {
+    tab?.click();
+  });
+};
+
+/** Types `value` into the search input. */
+const searchFor = (value: string): void => {
+  const input = document.querySelector<HTMLInputElement>(
+    'input[type="search"]'
+  );
+  if (input === null) {
+    throw new Error("Missing search input");
+  }
+  act(() => {
+    Reflect.getOwnPropertyDescriptor(
+      HTMLInputElement.prototype,
+      "value"
+    )?.set?.call(input, value);
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+    input.dispatchEvent(new Event("change", { bubbles: true }));
+  });
+};
 
 const both = (id: number, toldOnly: string[] | null): Opportunity => ({
   ...proposed(id, `routine ${id}`, "workflow", id),
@@ -325,7 +369,16 @@ const both = (id: number, toldOnly: string[] | null): Opportunity => ({
 });
 
 describe("Opportunities", () => {
+  beforeEach(() => {
+    i18n.loadAndActivate({ locale: "en", messages: {} });
+    // Wide enough for PageWithPanel to seat the side panel beside the page.
+    vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockReturnValue(
+      DOMRect.fromRect({ width: 1188, height: 800 })
+    );
+  });
+
   afterEach(() => {
+    vi.restoreAllMocks();
     act(() => {
       root?.unmount();
     });
@@ -336,10 +389,9 @@ describe("Opportunities", () => {
     sessionStorage.clear();
   });
 
-  it("stands busy until core answers, then says there is nothing to automate yet", async () => {
+  it("stands busy until core answers, then keeps the normal header and shows one calm empty line", async () => {
     const { promise, resolve } = Promise.withResolvers<Opportunity[]>();
     const { loaded, router } = await shown(promise);
-    // The route's own skeleton: the router waits for the page's read.
     const waiting = { ...emptyState(), router: router.state.status };
     resolve([]);
     await act(async () => {
@@ -348,24 +400,147 @@ describe("Opportunities", () => {
 
     expect({
       waiting,
-      answered: { ...emptyState(), router: router.state.status },
+      answered: {
+        ...emptyState(),
+        router: router.state.status,
+        hasTabs: document.querySelector('[role="tablist"]') !== null,
+        hasSearch: document.querySelector('input[type="search"]') !== null,
+      },
     }).toStrictEqual({
       waiting: { busy: true, empty: false, router: "pending" },
-      answered: { busy: false, empty: true, router: "idle" },
+      answered: {
+        busy: false,
+        empty: true,
+        router: "idle",
+        hasTabs: true,
+        hasSearch: true,
+      },
     });
   });
 
-  it("hides one for every admin, then shows it as core lists it read again: open again once its evidence changed, with nothing said of hiding it", async () => {
+  it("shows each row's title, team and rounded savings, and opens full details in the side panel", async () => {
+    const { router } = await shown([
+      proposed(1, "closing the month", "workflow", 9.4, {
+        teamName: "Finance",
+        setup: ["Exact Online"],
+        personApproves: [2],
+        casesRange: { low: 140, high: 280, between: "people" },
+      }),
+      proposed(2, "updating broker details", "workflow", 0.3, {
+        teamName: "Operations",
+      }),
+    ]);
+
+    const firstRow = document.querySelector('[data-slot="item"]');
+    const rowPress = firstRow?.querySelector<HTMLElement>("[data-row-press]");
+    const rowText = firstRow?.textContent ?? "";
+    expect({
+      titles: rowTitles(),
+      rowLabel: rowPress ? wordsOf(rowPress) : "",
+      hasSaving: rowText.includes("~9 hrs/wk"),
+      hasUnderHour: document.body.textContent.includes("<1 hr/wk"),
+      panelBefore: sidePanel() !== null,
+    }).toStrictEqual({
+      titles: ["Closing the month", "Updating broker details"],
+      rowLabel: "Closing the month Finance",
+      hasSaving: true,
+      hasUnderHour: true,
+      panelBefore: false,
+    });
+
+    openRowNamed("Closing the month");
+    await settle();
+
+    const panelText = sidePanel()?.textContent ?? "";
+    expect({
+      searchStr: router.state.location.searchStr,
+      panelOpen: sidePanel() !== null,
+      hasRange: panelText.includes(
+        "140–280, going by the quietest to the busiest person"
+      ),
+      hasSetup: panelText.includes("This needs Exact Online."),
+      hasApproval: panelText.includes("A person approves"),
+      hasConnectorsLink:
+        sidePanel()?.querySelector('a[href="/connectors"]') !== null,
+    }).toStrictEqual({
+      searchStr: "?opportunity=work-1",
+      panelOpen: true,
+      hasRange: true,
+      hasSetup: true,
+      hasApproval: true,
+      hasConnectorsLink: true,
+    });
+  });
+
+  it("filters by pill tabs and search, and clears search back to the list", async () => {
+    await shown([
+      proposed(1, "closing the month", "workflow", 9, { teamName: "Finance" }),
+      proposed(2, "tracking tenders", "app", 8, { teamName: "Sales" }),
+      proposed(3, "answering how-to questions", "skill", 7, {
+        teamName: "Support",
+      }),
+      proposed(4, "old routine", "workflow", 2, {
+        teamName: "Finance",
+        dismissed: true,
+      }),
+    ]);
+
+    const initial = rowTitles();
+
+    pickTab("Apps");
+    const apps = rowTitles();
+
+    pickTab("Hidden");
+    const hidden = rowTitles();
+
+    pickTab("All");
+    searchFor("finance");
+    const searched = rowTitles();
+
+    searchFor("nothing-here");
+    const noMatch = document.body.textContent.includes(
+      "No opportunities match “nothing-here”"
+    );
+    press("Clear search");
+    const cleared = rowTitles();
+
+    expect({
+      initial,
+      apps,
+      hidden,
+      searched,
+      noMatch,
+      cleared,
+    }).toStrictEqual({
+      initial: [
+        "Closing the month",
+        "Tracking tenders",
+        "Answering how-to questions",
+      ],
+      apps: ["Tracking tenders"],
+      hidden: ["Old routine"],
+      searched: ["Closing the month"],
+      noMatch: true,
+      cleared: [
+        "Closing the month",
+        "Tracking tenders",
+        "Answering how-to questions",
+      ],
+    });
+  });
+
+  it("hides one for every admin from its panel, then shows it as core lists it read again: open again once its evidence changed", async () => {
     let core = [proposed(1, "closing the month", "workflow", 9)];
     const { calls, readAgain, brainReads } = await shown(
       () => core,
       (routine, hide) => {
-        // Core keeps it hidden, then its evidence changes: open again.
         core = core.map((each) =>
           each.routine === routine ? { ...each, dismissed: !hide } : each
         );
       }
     );
+    openRowNamed("Closing the month");
+    await settle();
     const read = readAgain();
     press("Hide for every admin");
     await act(async () => {
@@ -374,14 +549,13 @@ describe("Opportunities", () => {
 
     expect({
       calls,
-      open: Object.keys(drafts()),
+      open: rowTitles(),
       saysHidden: saysHidden(),
       brainReads: brainReads(),
     }).toStrictEqual({
       calls: ["list", "dismiss work-1", "list"],
       open: ["Closing the month"],
       saysHidden: false,
-      // The page alone was read again, not the Brain.
       brainReads: 1,
     });
   });
@@ -393,7 +567,6 @@ describe("Opportunities", () => {
     let holding = false;
     const { calls, readAgain, brainReads } = await shown(
       async () => {
-        // The read after the change waits until the test lets it through.
         if (holding) {
           askedAgain.resolve(true);
           await held.promise;
@@ -406,13 +579,14 @@ describe("Opportunities", () => {
         );
       }
     );
+    openRowNamed("Closing the month");
+    await settle();
     holding = true;
     const hiding = readAgain();
     press("Hide for every admin");
     await act(async () => {
       await askedAgain.promise;
     });
-    // Read again, not yet answered: Undo waits.
     const whileReading = {
       saysHidden: saysHidden(),
       undo: button("Undo")?.disabled,
@@ -424,7 +598,7 @@ describe("Opportunities", () => {
     const hidden = {
       saysHidden: saysHidden(),
       undo: button("Undo")?.disabled,
-      open: Object.keys(drafts()),
+      open: rowTitles(),
     };
     const showing = readAgain();
     press("Undo");
@@ -435,7 +609,7 @@ describe("Opportunities", () => {
     expect({
       whileReading,
       hidden,
-      shown: { saysHidden: saysHidden(), open: Object.keys(drafts()) },
+      shown: { saysHidden: saysHidden(), open: rowTitles() },
       calls,
       brainReads: brainReads(),
     }).toStrictEqual({
@@ -458,13 +632,14 @@ describe("Opportunities", () => {
         keep(hide);
       }
     );
+    openRowNamed("Closing the month");
+    await settle();
     const hiding = readAgain();
     press("Hide for every admin");
     await act(async () => {
       await hiding;
     });
     const hidden = saysHidden();
-    // Another admin shows it again, then hides it again; the page reads it each time.
     for (const dismissed of [false, true]) {
       keep(dismissed);
       // oxlint-disable-next-line no-await-in-loop -- one read after another
@@ -485,7 +660,6 @@ describe("Opportunities", () => {
       undefined,
       "/"
     );
-    // Pointed at: the link reads the page ahead, as the router does.
     await act(async () => {
       await router.preloadRoute({ to: "/brain/opportunities" });
     });
@@ -493,7 +667,7 @@ describe("Opportunities", () => {
     await act(async () => {
       await router.navigate({ to: "/brain/opportunities" });
     });
-    await untilShown("li h2");
+    await untilShown("[data-row-press]");
 
     expect({
       ahead,
@@ -519,63 +693,69 @@ describe("Opportunities", () => {
     await act(async () => {
       await read;
     });
-    await untilShown("li h2");
+    await untilShown("[data-row-press]");
 
-    expect({ failed, open: Object.keys(drafts()) }).toStrictEqual({
+    expect({ failed, open: rowTitles() }).toStrictEqual({
       failed: true,
       open: ["Closing the month"],
     });
   });
 
-  it("links only App and skill drafts to their editors", async () => {
-    const { calls } = await shown([
-      proposed(1, "closing the month", "workflow", 9),
+  it("starts a chat directly for both workflow and App opportunities, links skills to Skills and covered changes to their App", async () => {
+    const { sent, router } = await shown([
+      proposed(1, "closing the month", "workflow", 9, { personApproves: [2] }),
       proposed(2, "tracking tenders", "app", 8),
       proposed(3, "answering how-to questions", "skill", 7),
-      proposed(4, "filing receipts", "connection", 6),
-      proposed(5, "waiting for a model", null, 5),
+      proposed(4, "coding invoices", "change", 6, {
+        covers: { app: "app-p2p", name: "Purchase-to-Pay" },
+      }),
     ]);
-
-    expect({ drafts: drafts(), calls }).toStrictEqual({
-      drafts: {
-        "Closing the month": null,
-        "Tracking tenders": "/apps/new?opportunity=work-2",
-        "Answering how-to questions": "/brain/skills?opportunity=work-3",
-        "Filing receipts": null,
-        "Waiting for a model": null,
-      },
-      calls: ["list"],
-    });
-  });
-
-  it("says what a range of cases a week runs between: people's own counts, or an older drawing's quiet and busy week", async () => {
-    await shown([
-      {
-        ...proposed(1, "answering tickets", "workflow", 9),
-        casesRange: { low: 140, high: 280, between: "people" },
-      },
-      {
-        ...proposed(2, "planning the rota", "workflow", 8),
-        casesRange: { low: 20, high: 40, between: "weeks" },
-      },
-    ]);
-    const text = document.body.textContent;
 
     expect({
-      people: text.includes(
-        "140–280, going by the quietest to the busiest person"
-      ),
-      weeks: text.includes("20–40, quiet to busy week"),
-    }).toStrictEqual({ people: true, weeks: true });
+      skillHref: controlNamed(
+        "Draft: “Answering how-to questions”"
+      )?.getAttribute("href"),
+      changeHref: controlNamed("Open: “Purchase-to-Pay”")?.getAttribute("href"),
+    }).toStrictEqual({
+      skillHref: "/brain/skills?opportunity=work-3",
+      changeHref: "/apps/app-p2p",
+    });
+
+    act(() => {
+      controlNamed("Start: “Tracking tenders”")?.click();
+    });
+    await settle();
+
+    expect(sent).toHaveLength(1);
+    expect(sent[0]?.question.start?.make).toStrictEqual({ kind: "app" });
+    expect(sent[0]?.question.text).toContain(
+      "Draft an App for the opportunity “Tracking tenders”."
+    );
+    expect(router.state.location.pathname).toBe(`/chats/${sent[0]?.id}`);
   });
 
-  it("offers no Draft it on an opportunity only seen in activity while nothing is proposed for it", async () => {
-    await shown([
-      {
-        ...proposed(1, "exact invoices.read → sheets rows.add", null, 0),
+  it("opens a workflow chat with the steps and approvals from the selected opportunity", async () => {
+    const { sent, router } = await shown([
+      proposed(1, "closing the month", "workflow", 9, { personApproves: [2] }),
+    ]);
+    act(() => {
+      controlNamed("Start: “Closing the month”")?.click();
+    });
+    await settle();
+    expect(sent).toHaveLength(1);
+    expect(sent[0]?.question.start?.make).toStrictEqual({ kind: "workflow" });
+    expect(sent[0]?.question.text).toContain(
+      "2. Do it (a person approves this step)"
+    );
+    expect(router.state.location.pathname).toBe(`/chats/${sent[0]?.id}`);
+  });
+
+  it("keeps unstartable opportunities focusable and says why on hover and focus", async () => {
+    const { sent } = await shown([
+      proposed(1, "filing receipts", "connection", 6, { setup: ["HubSpot"] }),
+      proposed(2, "exact invoices.read → sheets rows.add", null, null, {
         steps: [],
         casesPerWeek: null,
-        hoursPerWeek: null,
         basis: "observed",
         seen: {
           steps: [
@@ -589,84 +769,111 @@ describe("Opportunities", () => {
           ],
           variants: [],
         },
-      },
+      }),
     ]);
 
-    expect(drafts()).toStrictEqual({
-      "Exact invoices.read → sheets rows.add": null,
+    const connectionBtn = controlNamed("Start: “Filing receipts”");
+    const observedBtn = controlNamed(
+      "Start: “Exact invoices.read → sheets rows.add”"
+    );
+    if (connectionBtn === undefined || observedBtn === undefined) {
+      throw new Error("Missing disabled Start buttons");
+    }
+
+    // Focus shows the tooltip explaining why the connection-only row cannot be started.
+    await act(async () => {
+      document.dispatchEvent(
+        new KeyboardEvent("keydown", { key: "Tab", bubbles: true })
+      );
+      connectionBtn.focus();
+      await Promise.resolve();
     });
+    const connectionReason = "Connect HubSpot first.";
+    expect({
+      ariaDisabled: connectionBtn.getAttribute("aria-disabled"),
+      tooltip: openTooltip()?.textContent,
+      description: descriptionOf(connectionBtn),
+    }).toStrictEqual({
+      ariaDisabled: "true",
+      tooltip: connectionReason,
+      description: connectionReason,
+    });
+
+    vi.useFakeTimers();
+    onTestFinished(() => {
+      vi.useRealTimers();
+    });
+    await act(async () => {
+      connectionBtn.blur();
+      vi.advanceTimersByTime(durations.tooltipLeave + 50);
+      await Promise.resolve();
+    });
+
+    // Hover shows the tooltip explaining why an observed-only unproposed row cannot be started.
+    await act(async () => {
+      observedBtn.dispatchEvent(
+        new PointerEvent("pointerenter", { pointerType: "mouse" })
+      );
+      vi.advanceTimersByTime(durations.tooltipDelay + 50);
+      await Promise.resolve();
+    });
+    const observedReason = "Grasp hasn't proposed how to build this yet.";
+    expect({
+      tooltip: openTooltip()?.textContent,
+      description: descriptionOf(observedBtn),
+      sent: sent.length,
+    }).toStrictEqual({
+      tooltip: observedReason,
+      description: observedReason,
+      sent: 0,
+    });
+    vi.useRealTimers();
   });
 
   it("says described and seen use the same systems only once a proposal says which the description names", async () => {
     await shown([both(2, []), both(1, null)]);
     const same = "What was described and what was seen use the same systems.";
 
-    expect(
-      [...document.querySelectorAll("li")].flatMap((card) => {
-        const title = card.querySelector("h2")?.textContent;
-        return title === undefined || title === null
-          ? []
-          : [[title, card.textContent?.includes(same) ?? false]];
-      })
-    ).toStrictEqual([
-      ["Routine 2", true],
-      ["Routine 1", false],
-    ]);
-  });
-
-  it("names each action for its opportunity", async () => {
-    await shown([
-      proposed(1, "closing the month", "workflow", 9),
-      proposed(2, "answering how-to questions", "skill", 7),
-    ]);
-
-    expect(
-      [...document.querySelectorAll("button, a")]
-        .filter((each) => ["Draft it", "Start chat"].includes(wordsOf(each)))
-        .map((each) => each.getAttribute("aria-label"))
-    ).toStrictEqual([
-      "Start chat about “Closing the month”",
-      "Draft it for “Answering how-to questions”",
-    ]);
-  });
-
-  it("opens a workflow chat with the steps and approvals from the selected opportunity", async () => {
-    const { sent, router } = await shown([
-      {
-        ...proposed(1, "closing the month", "workflow", 9),
-        personApproves: [2],
-      },
-    ]);
-    press("Start chat");
+    openRowNamed("Routine 2");
     await settle();
-    expect(sent).toHaveLength(1);
-    expect(sent[0]?.question.start?.make).toStrictEqual({ kind: "workflow" });
-    expect(sent[0]?.question.text).toContain(
-      "2. Do it (a person approves this step)"
-    );
-    expect(router.state.location.pathname).toBe(`/chats/${sent[0]?.id}`);
-  });
+    const withProposal = sidePanel()?.textContent.includes(same) ?? false;
 
-  it("opens New app with the selected opportunity as an editable draft", async () => {
-    const { sent, router } = await shown([
-      proposed(1, "tracking tenders", "app", 8),
-    ]);
-    const link = [...document.links].find(
-      (each) => wordsOf(each) === "Draft it"
-    );
-    await act(async () => {
-      link?.click();
-      await Promise.resolve();
+    openRowNamed("Routine 1");
+    await settle();
+    const withoutProposal = sidePanel()?.textContent.includes(same) ?? false;
+
+    expect({ withProposal, withoutProposal }).toStrictEqual({
+      withProposal: true,
+      withoutProposal: false,
     });
-    await settle();
-    expect(router.state.location.pathname).toBe("/apps/new");
-    expect(draftFor("me", undefined, newAppSlot).text).toContain(
-      "Draft an App for the opportunity “Tracking tenders”."
-    );
-    expect(sent).toHaveLength(0);
   });
 
-  it("disables Start chat visually while keeping it focusable with a tooltip when no AI provider is connected", async () => {
+  it("says what a range of cases a week runs between in the detail panel", async () => {
+    await shown([
+      proposed(1, "answering tickets", "workflow", 9, {
+        casesRange: { low: 140, high: 280, between: "people" },
+      }),
+      proposed(2, "planning the rota", "workflow", 8, {
+        casesRange: { low: 20, high: 40, between: "weeks" },
+      }),
+    ]);
+
+    openRowNamed("Answering tickets");
+    await settle();
+    const people =
+      sidePanel()?.textContent.includes(
+        "140–280, going by the quietest to the busiest person"
+      ) ?? false;
+
+    openRowNamed("Planning the rota");
+    await settle();
+    const weeks =
+      sidePanel()?.textContent.includes("20–40, quiet to busy week") ?? false;
+
+    expect({ people, weeks }).toStrictEqual({ people: true, weeks: true });
+  });
+
+  it("disables Start visually while keeping it focusable with a tooltip when no AI provider is connected", async () => {
     const models = Promise.withResolvers<string[]>();
     const { sent } = await shown(
       [proposed(1, "closing the month", "workflow", 9)],
@@ -675,11 +882,10 @@ describe("Opportunities", () => {
       models.promise
     );
     await settle();
-    const startChat = button("Start chat");
-    if (startChat === undefined) {
-      throw new Error("Missing Start chat button");
+    const startChat = controlNamed("Start: “Closing the month”");
+    if (!(startChat instanceof HTMLButtonElement)) {
+      throw new TypeError("Missing Start button");
     }
-    const blockedClass = startChat.className;
     await act(async () => {
       models.resolve([]);
       await models.promise;
@@ -753,46 +959,60 @@ describe("Opportunities", () => {
     expect({
       tooltip: openTooltip()?.textContent,
       description: descriptionOf(startChat),
-      sameBlockedStyle: button("Start chat")?.className === blockedClass,
+      ariaDisabled: controlNamed("Start: “Closing the month”")?.getAttribute(
+        "aria-disabled"
+      ),
     }).toStrictEqual({
       tooltip: reason,
       description: reason,
-      sameBlockedStyle: true,
+      ariaDisabled: "true",
     });
     vi.useRealTimers();
   });
 
-  it("switches Start chat from disabled to enabled styling when models finish loading", async () => {
+  it("enables Start and starts the chat on press once models finish loading", async () => {
     const models = Promise.withResolvers<string[]>();
-    await shown(
+    const { sent, router } = await shown(
       [proposed(1, "closing the month", "workflow", 9)],
       undefined,
       "/brain/opportunities",
       models.promise
     );
     await settle();
-    const startChat = button("Start chat");
-    if (startChat === undefined) {
-      throw new Error("Missing Start chat button");
-    }
-    const blockedClass = startChat.className;
+    const before = controlNamed("Start: “Closing the month”")?.getAttribute(
+      "aria-disabled"
+    );
     await act(async () => {
       models.resolve(["openai/gpt-5"]);
       await models.promise;
     });
     await settle();
-    const after = button("Start chat");
-
-    expect({
-      stylingChanged: after?.className !== blockedClass,
+    const after = controlNamed("Start: “Closing the month”");
+    const stateAfter = {
       dataDisabled: after?.dataset.disabled !== undefined,
       ariaDisabled: after?.getAttribute("aria-disabled"),
       ariaDescribedBy: after?.getAttribute("aria-describedby"),
+    };
+
+    act(() => {
+      after?.click();
+    });
+    await settle();
+
+    expect({
+      before,
+      stateAfter,
+      sent: sent.length,
+      pathname: router.state.location.pathname,
     }).toStrictEqual({
-      stylingChanged: true,
-      dataDisabled: false,
-      ariaDisabled: null,
-      ariaDescribedBy: null,
+      before: "true",
+      stateAfter: {
+        dataDisabled: false,
+        ariaDisabled: null,
+        ariaDescribedBy: null,
+      },
+      sent: 1,
+      pathname: `/chats/${sent[0]?.id}`,
     });
   });
 });

@@ -126,7 +126,7 @@
   },
   {
     "path": "src/components/side-panel.tsx",
-    "reason": "The side panel’s close button matches the 28px chat panel controls and keeps its original target.",
+    "reason": "The side panel’s close button matches the 28px chat panel controls and keeps its original target. The panel head sets flexShrink: 0 so a long panel beside a page never shrinks the head down to headBeside’s minHeight and spills its meta line under the header line.",
     "since": "2026-12-13"
   },
   {
