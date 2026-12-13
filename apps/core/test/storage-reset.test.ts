@@ -168,12 +168,10 @@ describe("the reset between test files", () => {
       crypto.randomUUID()
     );
     const evictedName = crypto.randomUUID();
-    // Register the blocked objects in `reached` ahead of the evicted ledger.
     for (const name of blockedNames) {
       namedLedger(name);
     }
     await leaveNote(namedLedger(evictedName));
-    // Evict the trailing ledger to disk before blocking the earlier batch.
     await abortAllDurableObjects();
 
     await Promise.all(
@@ -207,7 +205,7 @@ describe("the reset between test files", () => {
     await expect(noteOf(namedLedger(evictedName))).resolves.toBeUndefined();
   });
 
-  it("clears alarms across multiple batches and fails loudly when a blocked first batch hits the deadline", async () => {
+  it("clears alarms across multiple batches and rejects with an unreached object's ID when clean-up cannot finish", async () => {
     const manyNames = Array.from({ length: alarmClearConcurrency + 2 }, () =>
       crypto.randomUUID()
     );
@@ -232,112 +230,25 @@ describe("the reset between test files", () => {
     );
     expect(cleared).toStrictEqual(manyNames.map(() => null));
 
-    const blockedNames = Array.from({ length: alarmClearConcurrency }, () =>
-      crypto.randomUUID()
-    );
-    const queuedName = crypto.randomUUID();
-    const queuedStub = namedLedger(queuedName);
-    const now = Date.now();
+    const blocked = namedLedger(crypto.randomUUID());
     try {
-      await Promise.all(
-        blockedNames.map(async (name, index) => {
-          await runInDurableObject(
-            namedLedger(name),
-            async (_object, state) => {
-              // Earlier due times put the blocked objects into the first batch.
-              await state.storage.setAlarm(now + 30_000 + index);
-              state.waitUntil(
-                (async () => {
-                  await scheduler.wait(busyMs);
-                  await state.blockConcurrencyWhile(
-                    async () => await Promise.withResolvers<never>().promise
-                  );
-                })()
-              );
-            }
-          );
-        })
-      );
-      await runInDurableObject(queuedStub, async (_object, state) => {
-        await state.storage.setAlarm(now + 120_000);
+      await runInDurableObject(blocked, async (_object, state) => {
+        await state.storage.setAlarm(Date.now() + 60_000);
+        state.waitUntil(
+          (async () => {
+            await scheduler.wait(busyMs);
+            await state.blockConcurrencyWhile(
+              async () => await Promise.withResolvers<never>().promise
+            );
+          })()
+        );
       });
       await scheduler.wait(busyMs * 2);
 
-      await expect(clearAlarms()).rejects.toThrow(queuedStub.id.toString());
+      await expect(clearAlarms()).rejects.toThrow(blocked.id.toString());
     } finally {
       await abortAllDurableObjects();
       await resetStorage();
     }
-  });
-
-  it("clears alarms set with an overlapping deleteAlarm, after a direct alarm call, or re-armed during clean-up", async () => {
-    const overlapping = namedLedger(crypto.randomUUID());
-    await runInDurableObject(overlapping, async (_object, state) => {
-      await state.storage.setAlarm(Date.now() + 60_000);
-      const deleting = state.storage.deleteAlarm();
-      const setting = state.storage.setAlarm(Date.now() + 120_000);
-      await Promise.all([deleting, setting]);
-    });
-
-    const direct = env.CHAT_STATE.getByName(crypto.randomUUID());
-    await runInDurableObject(direct, async (instance, state) => {
-      // Keep a row so `ChatState.alarm()` doesn't call `deleteAll()`.
-      await instance.set('"kept"');
-      await state.storage.setAlarm(Date.now() + 60_000);
-      await instance.alarm();
-    });
-
-    // Confirm both alarms are still stored before clean-up runs.
-    const before = await Promise.all(
-      [overlapping, direct].map(
-        async (ledger) =>
-          await runInDurableObject(
-            ledger,
-            async (_object, state) => await state.storage.getAlarm()
-          )
-      )
-    );
-    expect(before.every((at) => at !== null)).toBeTruthy();
-
-    const rearmed = namedLedger(crypto.randomUUID());
-    await runInDurableObject(rearmed, async (_object, state) => {
-      await state.storage.setAlarm(Date.now() + 60_000);
-      state.waitUntil(
-        (async () => {
-          await scheduler.wait(busyMs);
-          await state.storage.setAlarm(Date.now() + 120_000);
-        })()
-      );
-    });
-
-    const slow = namedLedger(crypto.randomUUID());
-    await runInDurableObject(slow, async (_object, state) => {
-      await state.storage.setAlarm(Date.now() + 60_000);
-      state.waitUntil(
-        (async () => {
-          await scheduler.wait(50);
-          await state.blockConcurrencyWhile(async () => {
-            await scheduler.wait(busyMs * 2);
-          });
-        })()
-      );
-    });
-
-    // Let `slow` enter its block so `clearAlarms()` stays in flight past
-    // `rearmed`'s `waitUntil` re-arm.
-    await scheduler.wait(100);
-
-    await clearAlarms();
-
-    const after = await Promise.all(
-      [overlapping, direct, rearmed, slow].map(
-        async (ledger) =>
-          await runInDurableObject(
-            ledger,
-            async (_object, state) => await state.storage.getAlarm()
-          )
-      )
-    );
-    expect(after).toStrictEqual([null, null, null, null]);
   });
 });

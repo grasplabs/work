@@ -157,10 +157,12 @@ afterEach(({ task }) => {
 afterAll(stopModelProviders);
 
 // Setup files' afterAll hooks run last, last registered first (Vitest
-// LIFO): first wait for any background calls the file's tests left going
-// to settle (`backgroundCallsQuiet`), then clear every alarm that may
-// still be set — including any armed while that background work settled
-// (`clearAlarms`, the env put back as configured first).
+// LIFO): quiet -> clearAlarms -> quiet. Waiting before `clearAlarms` lets
+// background work settle (including any alarm it re-arms); waiting again
+// after catches any work waking an evicted object starts (such as an
+// `ObjectOutbox` drain calling AuditLog).
+afterAll(backgroundCallsQuiet, quietHookMs);
+
 afterAll(async () => {
   restoreConfiguredEnv();
   await clearAlarms();
