@@ -98,8 +98,11 @@ const drawnAndPublished = async (
   await expect(
     page.getByText("Which process do you want to automate?")
   ).toBeVisible(agentTurn);
-  const ask = page.getByRole("textbox", { name: "Your question" });
+  const ask = page.getByRole("textbox", { name: "Ask Grasp" });
   await ask.fill("Approve each invoice: the approver I name decides on it.");
+  await expect(
+    page.getByRole("button", { name: "Send", exact: true })
+  ).toBeEnabled(pageRead);
   await ask.press("Enter");
   await page
     .getByRole("region", { name: "Here's what Grasp will make" })
