@@ -20,21 +20,15 @@ export const showAll = async (page: Page): Promise<void> => {
 };
 
 /**
- * Picks the item whose row says `row`, and gives its card, named by its
- * own sentence (`card`).
+ * Picks the item whose row, and card, are named by its own sentence
+ * (`card`): a row says nothing but that.
  */
-export const toItem = async (
-  page: Page,
-  row: RegExp,
-  card: RegExp
-): Promise<Locator> => {
+export const toItem = async (page: Page, card: RegExp): Promise<Locator> => {
   await showAll(page);
-  // The asker is the row's description, beside the linked question.
   // Exclude the list item that wraps the folded rows under Show all.
   const link = inboxList(page)
     .getByRole("listitem")
     .filter({ hasNot: page.getByRole("list") })
-    .filter({ has: page.getByText(row) })
     .getByRole("link", { name: card });
   await link.click({ timeout: 20_000 });
   const href = await link.getAttribute("href");

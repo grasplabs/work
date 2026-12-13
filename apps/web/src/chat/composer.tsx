@@ -1,5 +1,4 @@
 import type { ModelEffort, ModelEfforts } from "@grasp-os/shared/models";
-import { Button } from "@grasp-os/ui/components/button";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -36,9 +35,8 @@ import type { IconData } from "@grasp-os/ui/lib/icons";
 import { colors, font } from "@grasp-os/ui/lib/tokens.stylex";
 import type { LayoutStyle } from "@grasp-os/ui/lib/utils";
 import { msg, select } from "@lingui/core/macro";
-import { Trans, useLingui } from "@lingui/react/macro";
+import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
-import { Link } from "@tanstack/react-router";
 import { createTokenInputController } from "@ui-sdk/react/token-input";
 import type { TokenInputController } from "@ui-sdk/react/token-input";
 import { useEffect, useEffectEvent, useState } from "react";
@@ -66,6 +64,7 @@ import {
 } from "./mentions.tsx";
 import type { BoxMention, BoxValue } from "./mentions.tsx";
 import { isEffort } from "./model-choice.ts";
+import { NoProviderBox } from "./no-provider-box.tsx";
 
 // Where a question is written, on Damsko's PromptInput: a capsule, one
 // 48px row, that opens into a card once the words take more than their
@@ -92,8 +91,8 @@ import { isEffort } from "./model-choice.ts";
 // (a kind it doesn't take is said under the box) and shows each in the tray
 // tucked over the capsule, with what the question is about, on one line
 // that scrolls sideways, until the question carries them.
-// While the organization has no AI provider, the box takes nothing and its
-// banner says how to connect one. A maker's mark is the product's own only
+// While the organization has no AI provider, the box is one quiet line that
+// says so, the way to connect one for whoever can (no-provider-box.tsx). A maker's mark is the product's own only
 // for an AI provider whose id is exactly one it has a mark for
 // (frame/brands.ts), else Damsko's first letter.
 
@@ -595,6 +594,13 @@ export const noModels: readonly string[] = [];
 export const lacksModel = (model: string | undefined): boolean => model === "";
 
 /**
+ * Whether the box is off: the models are read (`offered`), and there is
+ * none to name, as no AI provider is connected (`NoProviderBox`).
+ */
+export const boxOff = (offered: unknown, model: string | undefined): boolean =>
+  offered !== undefined && lacksModel(model);
+
+/**
  * Where a question names a model (`model` given) but there are none to
  * name: the way to connect an AI provider, under the questions asked in
  * the box's place.
@@ -611,34 +617,6 @@ export const NoModelNotice = ({
     <ConnectAiProvider />
   );
 
-/**
- * No AI provider to call yet: the box's banner, with the way to connect one
- * for whoever can (`canConnect`). Made by a call, not a component of its
- * own: PromptInput finds its banner and note among its own children only.
- */
-const noProviderBanner = (canConnect: boolean) => (
-  <PromptInputBanner
-    action={
-      canConnect ? (
-        <Button asChild size="sm" variant="outline">
-          <Link to="/settings/ai-providers">
-            <Trans>Go to AI providers</Trans>
-          </Link>
-        </Button>
-      ) : undefined
-    }
-    variant="warning"
-  >
-    {canConnect ? (
-      <Trans>Connect an AI provider to start asking</Trans>
-    ) : (
-      <Trans>
-        Connect an AI provider to start asking. Ask your admin to connect one.
-      </Trans>
-    )}
-  </PromptInputBanner>
-);
-
 /** The files in the tray: not removable while the question is on its way. */
 const trayFiles = (
   files: readonly CardFile[],
@@ -652,8 +630,9 @@ const trayFiles = (
 /**
  * The tray tucked over the capsule: what the question is about, and under
  * it the files the question will carry, on one line that scrolls sideways
- * however many there are; none while there is neither. A call too, as
- * `noProviderBanner`.
+ * however many there are; none while there is neither. Made by a call, not
+ * a component of its own: PromptInput finds its banner and note among its
+ * own children only.
  */
 const trayBanner = (subject: SubjectBar | undefined, files: ReactNode) =>
   subject === undefined && files === null ? null : (
@@ -1012,11 +991,12 @@ export const Composer = ({
   const models = offered ?? noModels;
   // No AI provider to call yet: the box takes nothing. Not while the models
   // are still being read, so what is typed then stays.
-  const noProvider = offered !== undefined && lacksModel(model);
+  const noProvider = boxOff(offered, model);
   // The person's own look at work (Settings › Appearance).
   const look = useOwnComposerLook();
+  // A box turned off (no AI provider) stops dictating into it at once.
   const dictation = useDictation(text, onText, {
-    off: !dictates,
+    off: !dictates || noProvider,
     note: stopNote,
   });
   const { held, heldFailure, submit, letGo } = useSend({
@@ -1050,13 +1030,22 @@ export const Composer = ({
     />
   );
 
+  // No AI provider to call yet: the box says so in its own place, and is
+  // nothing else (no-provider-box.tsx).
+  if (noProvider) {
+    return (
+      <NoProviderBox
+        canConnect={canConnect}
+        {...(style === undefined ? {} : { style })}
+      />
+    );
+  }
   return (
     <PromptInput
       accent={look.accent}
       compact={compact}
       controller={controller}
       voiceField={loadVoiceHill}
-      disabled={noProvider}
       edge={look.edge}
       maxLength={maxQuestionLength}
       onSubmit={() => {
@@ -1073,11 +1062,9 @@ export const Composer = ({
       {...(style === undefined ? {} : { style })}
       value={value}
     >
-      {/* The tray above the box: no AI provider yet, else what the
-          question is about and the files it will carry. */}
-      {noProvider
-        ? noProviderBanner(canConnect)
-        : trayBanner(subject, trayFiles(files, busy, onRemoveFile))}
+      {/* The tray above the box: what the question is about and the
+          files it will carry. */}
+      {trayBanner(subject, trayFiles(files, busy, onRemoveFile))}
       {/* Under the box: why dictating stopped, else why the last question
           didn't go, else that the connection is coming back. Each send
           clears the first, so the newest shows. */}

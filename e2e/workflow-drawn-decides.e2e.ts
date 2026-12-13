@@ -296,17 +296,17 @@ test("a builder draws an approval with Grasp, an admin names who answers it, the
     pageRead
   );
 
-  // Its start waits for an admin, who allows it from Home. The
-  // request names the trigger by its kind and source, and asks to let the
-  // workflow start.
+  // Its start waits for an admin, who allows it from Home: the request
+  // asks to let the workflow start, by its title.
   await asAdmin.goto("/inbox");
   const grant = await toItem(
     asAdmin,
-    new RegExp(`^Webhook trigger for .+${sourceName}`, "u"),
-    /^Let .+ start when its webhook is called\?$/u
+    new RegExp(`^Let ${planned} start when its webhook is called\\?`, "u")
   );
   await grant.getByRole("button", { name: "Allow" }).click();
-  await expect(grant).toHaveCount(0, pageRead);
+  // Settled, its card stays where it was for the visit, saying so.
+  await expect(grant).toHaveAccessibleName(/ Approved · /u, pageRead);
+  await expect(grant.getByRole("button", { name: "Allow" })).toHaveCount(0);
   await page.goto(`/workflows/${workflow}?view=settings&section=triggers`);
   await expect(
     page.getByText(`On invoice.received events from ${sourceName}`)

@@ -307,7 +307,7 @@ export const useAskAbout = (
   }
   const { key, name } = integration;
   return (question) => {
-    ask(`@${name} ${question}`, [
+    ask(`@${name} ${question}`, question, [
       { kind: "connector", id: key, label: name, trigger: "@" },
     ]);
   };

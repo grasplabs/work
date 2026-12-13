@@ -39,7 +39,7 @@ import { Backdrop } from "./backdrop/backdrop.tsx";
 import { preloadThread } from "./chat-body.tsx";
 import { chatLink } from "./chat-link.ts";
 import { openedStarting } from "./chat-starts.ts";
-import { Composer } from "./composer.tsx";
+import { boxOff, Composer } from "./composer.tsx";
 import { useGlobalChat } from "./global-chat.tsx";
 import {
   ModelsUnavailableNotice,
@@ -348,6 +348,40 @@ const startDraft = ({
 };
 
 /**
+ * Whether a starter or an idea may fill the box: only while it is on, and
+ * empty, or holds an untouched suggestion of this draft's (`picked`).
+ * Restored drafts, even those with a suggestion's words, are the person's.
+ */
+const mayPick = ({
+  off,
+  typed,
+  picked,
+  draft,
+}: {
+  off: boolean;
+  typed: string;
+  picked: { scope: string | undefined; text: string } | undefined;
+  draft: string | undefined;
+}): boolean => {
+  if (off) {
+    return false;
+  }
+  return (
+    typed.trim() === "" || (picked?.text === typed && picked.scope === draft)
+  );
+};
+
+/**
+ * The opportunity whose brief may fill the box: once the models are read
+ * and the box is on; none while off (no AI provider), until one is.
+ */
+const briefOnceOn = <T,>(
+  opportunity: T | undefined,
+  offered: unknown,
+  off: boolean
+): T | undefined => (offered === undefined || off ? undefined : opportunity);
+
+/**
  * Asks in a new chat, which opens full screen over the page; from Make
  * something (`make`), with `ideas` to start from, the chat made with what
  * to make.
@@ -411,15 +445,15 @@ export const ChatStart = ({
     void preloadThread();
   }, [router]);
   const { text: typed, onText } = composer;
-  // Only an untouched suggestion in this box can replace another. Restored
-  // drafts, even those with the same words as a suggestion, are the person's.
+  // With no AI provider the box is off (`NoProviderBox`): nothing writes
+  // into its draft, no starter, idea or brief, until one is connected.
+  const off = boxOff(offered, composer.model);
+  // Only an untouched suggestion in this box can replace another.
   const [picked, setPicked] = useState<{
     scope: string | undefined;
     text: string;
   }>();
-  const canPick =
-    typed.trim() === "" ||
-    (picked?.text === typed && picked.scope === scope.draft);
+  const canPick = mayPick({ off, typed, picked, draft: scope.draft });
   const pick = (text: string) => {
     setPicked({ scope: scope.draft, text });
     onText(text);
@@ -427,7 +461,7 @@ export const ChatStart = ({
   // The opportunity's brief, once read, fills the box, unless the person
   // left a draft of it (edited) to come back to.
   const kind = make?.kind;
-  useStartFrom(opportunity, (read) => {
+  useStartFrom(briefOnceOn(opportunity, offered, off), (read) => {
     if (kind !== undefined && typed === "") {
       onText(briefOf(read, kind, i18n));
     }

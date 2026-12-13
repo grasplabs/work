@@ -51,7 +51,6 @@ test("an admin approves a permission request, finds it in the audit log, and exp
   await page.goto("/inbox");
   const reading = await toItem(
     page,
-    new RegExp(`^${appName}$`, "u"),
     new RegExp(`^Grant ${appName}: brain on Company Brain, read only\\.`, "u")
   );
   await reading.getByRole("button", { name: "Details" }).click();
@@ -62,18 +61,24 @@ test("an admin approves a permission request, finds it in the audit log, and exp
       hasText: `Approved: Grant ${appName}: brain on Company Brain, read only.`,
     })
   ).toHaveCount(1);
-  await expect(reading).toHaveCount(0);
+  // Settled, its card stays where it was for the visit, saying so.
+  await expect(reading).toHaveAccessibleName(/ Approved · /u);
+  await expect(reading.getByRole("button", { name: "Grant it" })).toHaveCount(
+    0
+  );
 
   const recalling = await toItem(
     page,
-    new RegExp(`^${brainApp}$`, "u"),
     new RegExp(`^Grant ${brainApp}: brain on Company Brain, read only\\.`, "u")
   );
   await recalling.getByRole("button", { name: "Decline" }).click();
   await expect(
     saidOf(page).filter({ hasText: `Declined: Grant ${brainApp}` })
   ).toHaveCount(1);
-  await expect(recalling).toHaveCount(0);
+  await expect(recalling).toHaveAccessibleName(/ Declined · /u);
+  await expect(recalling.getByRole("button", { name: "Decline" })).toHaveCount(
+    0
+  );
 
   // The approval is in the log, found by what it granted, once the log has
   // taken its events from core's outbox, which it does in the background.

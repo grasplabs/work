@@ -2,7 +2,6 @@ import { Card } from "@grasp-os/ui/components/card";
 import {
   Item,
   ItemContent,
-  ItemDescription,
   ItemGroup,
   ItemMedia,
   ItemTitle,
@@ -54,7 +53,6 @@ export const HomePending = () => {
                     <ItemMedia />
                     <ItemContent>
                       <ItemTitle />
-                      <ItemDescription />
                     </ItemContent>
                   </Item>
                 ))}

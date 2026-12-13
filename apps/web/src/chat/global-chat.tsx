@@ -7,6 +7,7 @@ import {
   use,
   useEffect,
   useEffectEvent,
+  useState,
   useSyncExternalStore,
 } from "react";
 import type { ReactNode } from "react";
@@ -24,6 +25,7 @@ import {
   useShownSlot,
 } from "./active-chat.ts";
 import type { ChatSlot } from "./active-chat.ts";
+import type { AskOffer } from "./ask-offer.tsx";
 import { pendingAsk } from "./asked-questions.tsx";
 import { useChatBuilds } from "./builds.tsx";
 import { readChatNames, useChatSummary } from "./chat-details.ts";
@@ -46,6 +48,7 @@ import {
   useSubjectChat,
 } from "./chat-subject.ts";
 import { useFollowedChat } from "./chat-watch.ts";
+import { boxOff } from "./composer.tsx";
 import type { BoxMention } from "./mentions.tsx";
 import type { SourceName } from "./sources.tsx";
 import { useAsk } from "./use-ask.ts";
@@ -186,6 +189,18 @@ const askOptions = (
   return subject === undefined ? undefined : { subject };
 };
 
+/** Whether the box holds nothing of the person's: no words, mentions or files. */
+const isEmptyDraft = ({
+  text,
+  mentions,
+  files,
+}: {
+  text: string;
+  mentions: readonly unknown[];
+  files: readonly unknown[];
+}): boolean =>
+  text.trim() === "" && mentions.length === 0 && files.length === 0;
+
 const useGlobalChatValue = () => {
   const presence = usePresenceHere();
   const available = presence.placements.length > 0;
@@ -241,6 +256,23 @@ const useGlobalChatValue = () => {
     roomBeside,
   });
   const { value: names } = useFrameRead(chatNames);
+  // A question asked from the page (`useAskInChat`) while the box held a
+  // draft: offered above that box, the newest only, until added or let
+  // go. It is that draft's alone: once the box shows another chat's draft
+  // (another chat, or another page's subject), or the draft is gone (sent,
+  // or cleared by the person), the offer goes.
+  const [offeredAsk, setOfferedAsk] = useState<Asked>();
+  if (
+    offeredAsk !== undefined &&
+    (offeredAsk.box !== box ||
+      offeredAsk.slot !== slot ||
+      isEmptyDraft(composer))
+  ) {
+    setOfferedAsk(undefined);
+  }
+  // Each ask from the page, counted: the chat shows its box for it, even
+  // over questions that wait for the person (`AskOrCompose`'s `reveal`).
+  const [asks, setAsks] = useState(0);
   return {
     chatId,
     view,
@@ -248,6 +280,16 @@ const useGlobalChatValue = () => {
     /** Before anything is asked: a chat not made yet, or one made empty. */
     empty: chatId === undefined || (view.loaded && view.messages.length === 0),
     composer,
+    /** A question asked from the page, offered above a box that held a draft. */
+    offeredAsk,
+    /** Offers a question above the box, or takes the offer away. */
+    setOfferedAsk,
+    /** How many times the page asked in the chat: each shows the box. */
+    asks,
+    /** Counts one more ask from the page. */
+    asked: () => {
+      setAsks((count) => count + 1);
+    },
     /** Which draft the box shows, which starts its editor afresh. */
     box,
     ask,
@@ -296,7 +338,53 @@ const useGlobalChatValue = () => {
   };
 };
 
+/**
+ * A question to start in the chat: its words, the mentions among them,
+ * its short name (a card's title), and the box and slot it was offered in.
+ */
+interface Asked {
+  text: string;
+  label: string;
+  mentions: readonly BoxMention[] | undefined;
+  box: number;
+  slot: ChatSlot;
+}
+
+/**
+ * Whether the chat can't be asked anything yet: models read, and none to
+ * name, as the box itself says (`boxOff`).
+ */
+const noProviderIn = ({ offered, composer }: GlobalChat): boolean =>
+  boxOff(offered, composer.model);
+
 export type GlobalChat = ReturnType<typeof useGlobalChatValue>;
+
+/**
+ * The question offered above the chat's box, for the box to show: added
+ * after the person's own words (and their mentions after theirs), never in
+ * their place; gone once added or let go. None while nothing is offered.
+ */
+export const askOfferOf = (chat: GlobalChat): AskOffer | undefined => {
+  const { offeredAsk: offered, setOfferedAsk: setOffered, composer } = chat;
+  if (offered === undefined || noProviderIn(chat)) {
+    return undefined;
+  }
+  return {
+    text: offered.text,
+    label: offered.label,
+    onAdd: () => {
+      const own = composer.text.trimEnd();
+      if (offered.mentions !== undefined) {
+        composer.onMentions([...composer.mentions, ...offered.mentions]);
+      }
+      composer.onText(own === "" ? offered.text : `${own}\n\n${offered.text}`);
+      setOffered(undefined);
+    },
+    onDismiss: () => {
+      setOffered(undefined);
+    },
+  };
+};
 
 const GlobalChatContext = createContext<GlobalChat | null>(null);
 
@@ -311,23 +399,44 @@ export const useGlobalChat = (): GlobalChat => {
 
 /**
  * Starts a question in Grasp's chat: `text` in its box, to finish and send,
- * and the chat open where this page has it; with `mentions`, each a token
- * where its `@` and name stand in `text`. None where the chat isn't on the
+ * and the chat open where this page has it, its box shown; `label` its
+ * short name (a card's title, a prompt's words); with `mentions`, each a
+ * token where its `@` and name stand in `text`. A box that holds the
+ * person's own draft (words, mentions or files) keeps it: the question is
+ * offered above the box instead (`askOfferOf`), to add after their words,
+ * so neither is lost. With no AI provider the chat only opens, saying so,
+ * and nothing of the box's changes. None where the chat isn't on the
  * page, and never outside the chat's provider.
  */
 export const useAskInChat = ():
-  | ((text: string, mentions?: readonly BoxMention[]) => void)
+  | ((text: string, label: string, mentions?: readonly BoxMention[]) => void)
   | undefined => {
   const chat = use(GlobalChatContext);
   if (chat === null || !chat.available) {
     return undefined;
   }
-  return (text, mentions) => {
-    if (mentions !== undefined) {
-      chat.composer.onMentions(mentions);
-    }
-    chat.composer.onText(text);
+  return (text, label, mentions) => {
     openChat(chat.placement);
+    if (noProviderIn(chat)) {
+      return;
+    }
+    chat.asked();
+    const { composer } = chat;
+    if (isEmptyDraft(composer)) {
+      if (mentions !== undefined) {
+        composer.onMentions(mentions);
+      }
+      composer.onText(text);
+      chat.setOfferedAsk(undefined);
+    } else {
+      chat.setOfferedAsk({
+        text,
+        label,
+        mentions,
+        box: chat.box,
+        slot: chat.slot,
+      });
+    }
   };
 };
 

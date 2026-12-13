@@ -1,8 +1,8 @@
-// When a card put off "Later" comes back, as its menu offers it, in the
-// person's own time zone (the browser's): in an hour; later today, at the
-// end of the working day, while that is an hour off or more; tomorrow
-// morning; and next week, on Monday morning. Core takes any time from a
-// minute to thirty days on (`homeItemLimits`). Pure.
+// When a card put off through "Remind me later" comes back, as its menu
+// offers it, in the person's own time zone (the browser's): in an hour;
+// later today, at the end of the working day, while that is an hour off
+// or more; tomorrow morning; and next week, on Monday morning. Core takes
+// any time from a minute to thirty days on (`homeItemLimits`). Pure.
 
 /** One way to put a card off: which, and until when. */
 export interface SnoozeChoice {

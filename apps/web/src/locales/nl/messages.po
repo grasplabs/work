@@ -434,6 +434,10 @@ msgstr "{count, plural, one {# overdracht} other {# overdrachten}}"
 msgid "{count, plural, one {# item} other {# items}}"
 msgstr "{count, plural, one {# item} other {# items}}"
 
+#: src/home/home-list-foot.tsx
+msgid "{count, plural, one {# later} other {# later}}"
+msgstr "{count, plural, one {# voor later} other {# voor later}}"
+
 #: src/frame/ui-words.tsx
 msgid "{count, plural, one {# more line} other {# more lines}}"
 msgstr "{count, plural, one {nog # regel} other {nog # regels}}"
@@ -1374,6 +1378,10 @@ msgstr "{place, selectordinal, other {als #e gesorteerd}}"
 #: src/frame/ui-words.tsx
 msgid "{plus}, {minus}"
 msgstr "{plus}, {minus}"
+
+#: src/home/home-card-head.tsx
+msgid "{provider} ({account})"
+msgstr "{provider} ({account})"
 
 #: src/apps/indexes-view.tsx
 msgid "{query} (on {routes})"
@@ -2623,6 +2631,14 @@ msgstr "Eerste stap toevoegen"
 msgid "Add the trigger"
 msgstr "Trigger toevoegen"
 
+#: src/chat/ask-offer.tsx
+msgid "Add to draft"
+msgstr "Aan concept toevoegen"
+
+#: src/chat/ask-offer.tsx
+msgid "Add to draft: {name}"
+msgstr "Aan concept toevoegen: {name}"
+
 #: src/frame/ui-words.tsx
 msgid "Add to message"
 msgstr "Aan bericht toevoegen"
@@ -3375,6 +3391,10 @@ msgctxt "a question's step, on the Brain's list of questions"
 msgid "Answered"
 msgstr "Beantwoord"
 
+#: src/home/home-card-head.tsx
+msgid "Answered · {time}"
+msgstr "Beantwoord · {time}"
+
 #: src/brain/brain.ts
 msgid "Answered by"
 msgstr "Beantwoord door"
@@ -3571,6 +3591,10 @@ msgstr "Goedkeuren: {what}"
 #: src/frame/ui-words.tsx
 msgid "Approved"
 msgstr "Goedgekeurd"
+
+#: src/home/home-card-head.tsx
+msgid "Approved · {time}"
+msgstr "Goedgekeurd · {time}"
 
 #: src/activity/audit-words.ts
 msgid "Approved a page's code"
@@ -3909,6 +3933,10 @@ msgstr "Vraag Grasp eerst in de chat om in te stellen wie beslist."
 msgid "Ask Grasp with {app}"
 msgstr "Vraag het Grasp met {app}"
 
+#: src/home/home-card-tools.tsx
+msgid "Ask in chat"
+msgstr "Vraag in de chat"
+
 #: src/connections/app/words.ts
 msgid "ask in chat first"
 msgstr "vragen eerst in de chat"
@@ -4001,6 +4029,10 @@ msgstr "Om je akkoord gevraagd"
 #: src/activity/audit-words.ts
 msgid "Asked Grasp which Apps an agent needs"
 msgstr "Grasp gevraagd welke apps een agent nodig heeft"
+
+#: src/home/home-decision-body.tsx
+msgid "Asked of {owner}. Everyone in the company reads your answer, with your name."
+msgstr "Gesteld aan {owner}. Iedereen in het bedrijf leest je antwoord, met je naam."
 
 #: src/activity/audit-words.ts
 msgid "Asked people for a decision"
@@ -4157,12 +4189,13 @@ msgstr "Terug"
 msgid "Back 10 seconds"
 msgstr "10 seconden terug"
 
+#: src/home/home-card-head.tsx
 #: src/home/home-list-foot.tsx
 msgid "Back at {back}"
 msgstr "Terug op {back}"
 
 #: src/home/home-card.tsx
-#: src/home/home-page.tsx
+#: src/home/home-departed.ts
 msgid "Back on Home: {title}"
 msgstr "Weer op Start: {title}"
 
@@ -4282,12 +4315,6 @@ msgstr "Blokkade"
 #: src/brain/brain.ts
 msgid "Blockers"
 msgstr "Blokkades"
-
-#: src/home/home-card-parts.tsx
-#: src/home/home-list.tsx
-msgctxt "inbox: something waits on this item"
-msgid "Blocks work"
-msgstr "Houdt werk op"
 
 #: src/brain/brain-atlas.ts
 msgid "Board"
@@ -5691,13 +5718,8 @@ msgid "Connect an AI provider"
 msgstr "Koppel een AI-aanbieder"
 
 #: src/apps/test-data.tsx
-#: src/chat/composer.tsx
 msgid "Connect an AI provider to start asking"
 msgstr "Koppel een AI-provider om vragen te stellen"
-
-#: src/chat/composer.tsx
-msgid "Connect an AI provider to start asking. Ask your admin to connect one."
-msgstr "Koppel een AI-aanbieder om vragen te stellen. Vraag je beheerder er een te koppelen."
 
 #: src/connections/app/words.ts
 msgid "Connect another account"
@@ -6538,6 +6560,10 @@ msgctxt "how a held call stands"
 msgid "Declined"
 msgstr "Afgewezen"
 
+#: src/home/home-card-head.tsx
+msgid "Declined · {time}"
+msgstr "Afgewezen · {time}"
+
 #: src/activity/audit-words.ts
 msgid "Declined a held action"
 msgstr "Een tegengehouden actie geweigerd"
@@ -7141,15 +7167,6 @@ msgctxt "close a notice"
 msgid "Dismiss"
 msgstr "Sluiten"
 
-#: src/home/home-notice-body.tsx
-msgctxt "sets a notice on Home aside"
-msgid "Dismiss"
-msgstr "Verbergen"
-
-#: src/home/home-notice-body.tsx
-msgid "Dismiss: {title}"
-msgstr "Verbergen: {title}"
-
 #: src/activity/audit-words.ts
 msgid "Dismissed a knowledge signal"
 msgstr "Een kennissignaal genegeerd"
@@ -7157,10 +7174,6 @@ msgstr "Een kennissignaal genegeerd"
 #: src/activity/audit-words.ts
 msgid "Dismissed an opportunity"
 msgstr "Een kans afgewezen"
-
-#: src/home/home-card.tsx
-msgid "Dismissed: {title}"
-msgstr "Verborgen: {title}"
 
 #: src/settings/composer-settings.tsx
 msgctxt "the chat box's edge"
@@ -7225,6 +7238,10 @@ msgstr "Doet hier dingen voor mensen"
 #: src/settings/stephen-settings.tsx
 msgid "Does things for people in {name}"
 msgstr "Doet dingen voor mensen in {name}"
+
+#: src/chat/ask-offer.tsx
+msgid "Don't add it"
+msgstr "Niet toevoegen"
 
 #: src/apps/field-editor.tsx
 msgid "Don’t allow it while this record links to it"
@@ -8253,7 +8270,6 @@ msgid "Everyone in the company can ask it."
 msgstr "Iedereen in het bedrijf kan hem iets vragen."
 
 #: src/chat/brain-questions.tsx
-#: src/home/home-decision-body.tsx
 msgid "Everyone in the company reads your answer, with your name."
 msgstr "Iedereen in het bedrijf leest je antwoord, met je naam."
 
@@ -9302,7 +9318,6 @@ msgstr "Loop onze recente ontwerpen door en wijs aan wat niet bij ons merk past"
 msgid "Go to {target}"
 msgstr "Naar {target}"
 
-#: src/chat/composer.tsx
 #: src/chat/connect-ai-provider.tsx
 msgid "Go to AI providers"
 msgstr "Naar AI-aanbieders"
@@ -10579,13 +10594,13 @@ msgstr "In {team} via de directory."
 msgid "In {teams} documents"
 msgstr "In documenten van {teams}"
 
-#: src/home/home-later-menu.tsx
-msgid "In 1 hour"
-msgstr "Over 1 uur"
-
 #: src/agents/new-agent-start.tsx
 msgid "In a chat"
 msgstr "In een chat"
+
+#: src/home/home-card-tools.tsx
+msgid "In an hour"
+msgstr "Over een uur"
 
 #: src/inbox/request-details.tsx
 msgid "In one chat only, for {requester}"
@@ -11447,6 +11462,10 @@ msgstr "Sinds {date} met de hand in {team} gehouden."
 msgid "Kept out of {team} by hand since {date}."
 msgstr "Sinds {date} met de hand buiten {team} gehouden."
 
+#: src/chat/ask-offer.tsx
+msgid "Kept out of your draft, to add to it: {question}"
+msgstr "Buiten je concept gehouden, om toe te voegen: {question}"
+
 #: src/activity/audit-words.ts
 msgid "Kept something the chat can no longer read from the model"
 msgstr "Iets wat de chat niet meer kan lezen, voor het model weggehouden"
@@ -11597,21 +11616,10 @@ msgstr "Laatst gebruikt"
 msgid "Lasting facts"
 msgstr "Vaste feiten"
 
-#: src/home/home-later-menu.tsx
-msgctxt "puts a card on Home off until later"
-msgid "Later"
-msgstr "Later"
-
-#: src/home/home-list-foot.tsx
-msgctxt "how many cards on Home are put off until later"
-msgid "Later ({count})"
-msgstr "Later ({count})"
-
 #: src/workflows/step-inspector.tsx
 msgid "Later steps read each field by its name."
 msgstr "Latere stappen lezen elk veld via zijn naam."
 
-#: src/home/home-later-menu.tsx
 #: src/interview/start.tsx
 msgid "Later today"
 msgstr "Later vandaag"
@@ -12382,6 +12390,10 @@ msgstr "Beheert mensen, teams en rechten, en kan alles wat een Bouwer kan."
 msgid "Mark as sent"
 msgstr "Markeer als verstuurd"
 
+#: src/home/home-card-tools.tsx
+msgid "Mark done"
+msgstr "Afvinken"
+
 #: src/brain/interview-links.tsx
 msgid "Mark selected as sent"
 msgstr "Markeer selectie als verstuurd"
@@ -12389,6 +12401,14 @@ msgstr "Markeer selectie als verstuurd"
 #: src/export/export-menu.tsx
 msgid "Markdown (.md)"
 msgstr "Markdown (.md)"
+
+#: src/home/home-card-head.tsx
+msgid "Marked done · {time}"
+msgstr "Afgevinkt · {time}"
+
+#: src/home/home-card.tsx
+msgid "Marked done: {title}"
+msgstr "Afgevinkt: {title}"
 
 #: src/connections/groups.ts
 msgctxt "kind of app"
@@ -13128,7 +13148,7 @@ msgstr "Volgende stap"
 msgid "Next times"
 msgstr "Volgende keren"
 
-#: src/home/home-later-menu.tsx
+#: src/home/home-card-tools.tsx
 msgid "Next week"
 msgstr "Volgende week"
 
@@ -13167,10 +13187,6 @@ msgstr "Nog geen {many}."
 #: src/frame/ui-words.tsx
 msgid "No {unit}"
 msgstr "Geen {unit}"
-
-#: src/home/home-source-badge.tsx
-msgid "No account named"
-msgstr "Geen account genoemd"
 
 #: src/connections/permissions/action-list.tsx
 #: src/workflows/canvas/action-picker.tsx
@@ -14345,6 +14361,14 @@ msgstr "Uit"
 msgctxt "what Grasp may do"
 msgid "Off"
 msgstr "Uit"
+
+#: src/chat/no-provider-box.tsx
+msgid "Off until an AI provider is connected"
+msgstr "Uit tot er een AI-aanbieder gekoppeld is"
+
+#: src/chat/no-provider-box.tsx
+msgid "Off until an AI provider is connected. Go to AI providers."
+msgstr "Uit tot er een AI-aanbieder gekoppeld is. Naar AI-aanbieders."
 
 #: src/settings/stephen-settings.tsx
 msgid "Off, he answers nobody here. A place only ever narrows who he reaches."
@@ -15913,6 +15937,10 @@ msgstr "{name} neergezet op positie {position} van {total}."
 msgid "Put my changes aside"
 msgstr "Mijn wijzigingen opzijzetten"
 
+#: src/home/home-card.tsx
+msgid "Put off until later: {title}"
+msgstr "Uitgesteld tot later: {title}"
+
 #: src/apps/app-settings.tsx
 msgid "Putting it away"
 msgstr "Opbergen"
@@ -16533,6 +16561,10 @@ msgstr "Opnieuw laden"
 msgid "Remind me"
 msgstr "Herinner me"
 
+#: src/home/home-card-tools.tsx
+msgid "Remind me later"
+msgstr "Herinner me later"
+
 #: src/brain/interview-teams.tsx
 msgid "Reminded today"
 msgstr "Vandaag herinnerd"
@@ -17050,10 +17082,6 @@ msgstr "Een goedkeuring van pakketten uitgefaseerd die door een latere is vervan
 #: src/chat/answer-steps.tsx
 msgid "Retried"
 msgstr "Opnieuw geprobeerd"
-
-#: src/home/home-card-parts.tsx
-msgid "Retry"
-msgstr "Opnieuw proberen"
 
 #: src/workflows/step-inspector.tsx
 msgid "Returned fields"
@@ -18790,10 +18818,6 @@ msgstr "Zacht"
 #: src/error-words.ts
 msgid "Snooze time must be between one minute and thirty days from now."
 msgstr "De tijd om uit te stellen moet tussen één minuut en dertig dagen vanaf nu liggen."
-
-#: src/home/home-card.tsx
-msgid "Snoozed until {when}: {title}"
-msgstr "Uitgesteld tot {when}: {title}"
 
 #: src/interview/guide.tsx
 msgid "So, that’s pretty much it in a nutshell. There really are no wrong answers—we’re just having a quick chat about what your day-to-day looks like, to see where things could be smarter or easier. Press me whenever you’re ready."
@@ -21361,6 +21385,10 @@ msgstr "Dit adres kan niet worden toegevoegd. Gebruik een openbaar webadres dat 
 msgid "This address can't be used. Use a public address that starts with https://."
 msgstr "Dit adres kan niet worden gebruikt. Gebruik een openbaar adres dat begint met https://."
 
+#: src/home/home-card-tools.tsx
+msgid "This afternoon"
+msgstr "Vanmiddag"
+
 #: src/error-words.ts
 msgid "This agent isn't shared with your company."
 msgstr "Deze agent is niet gedeeld met je bedrijf."
@@ -22716,7 +22744,7 @@ msgstr "Verteld door het team dat het doet"
 msgid "Tomorrow {time}"
 msgstr "Morgen {time}"
 
-#: src/home/home-later-menu.tsx
+#: src/home/home-card-tools.tsx
 #: src/interview/start.tsx
 msgid "Tomorrow morning"
 msgstr "Morgenochtend"
@@ -23091,7 +23119,7 @@ msgstr "Dearchiveren"
 msgid "Undo"
 msgstr "Ongedaan maken"
 
-#: src/home/home-card.tsx
+#: src/home/home-card-head.tsx
 msgctxt "puts a card set aside back on Home"
 msgid "Undo"
 msgstr "Ongedaan maken"
@@ -24179,6 +24207,10 @@ msgstr "Wat klopt er wel?"
 #: src/settings/teams.tsx
 msgid "What is shared with this team stops being shared with its members through it, and the workflows it owns no longer have a team. Its members stay in the organization."
 msgstr "Wat met dit team gedeeld is, wordt niet meer via het team met de leden gedeeld, en de workflows van dit team hebben geen team meer. De leden blijven in de organisatie."
+
+#: src/home/home-card-tools.tsx
+msgid "What is this about, and what should I do next? “{title}”"
+msgstr "Waar gaat dit over, en wat moet ik nu doen? ‘{title}’"
 
 #: src/agents/new-agent.tsx
 msgid "What it always knows"
@@ -25354,6 +25386,10 @@ msgstr "Ja: het is ongewijzigd en sluit aan op de vorige gebeurtenis."
 msgctxt "a day line in a chat"
 msgid "Yesterday"
 msgstr "Gisteren"
+
+#: src/home/home-card-head.tsx
+msgid "yesterday {clock}"
+msgstr "gisteren {clock}"
 
 #: src/workflows/when-words.ts
 msgid "Yesterday {time}"

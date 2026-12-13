@@ -3,7 +3,16 @@ import type { WaitingItem } from "@grasp-os/shared/waiting";
 import { act } from "react";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
-import { appMessage, at, heldAction, heldWrite } from "./home-fixtures.ts";
+import { setActiveChat } from "../chat/active-chat.ts";
+import { typeInPrompt } from "../chat/test-typing.ts";
+import { frameChanged } from "../frame/frame-read.ts";
+import {
+  appMessage,
+  at,
+  heldAction,
+  heldWrite,
+  person,
+} from "./home-fixtures.ts";
 import {
   buttonIn,
   closeHome,
@@ -15,12 +24,18 @@ import {
 
 // Home for every person, against core's feed of what waits faked at its
 // RPC session (home-harness.tsx): each item on one of three generic
-// bodies, by its kind, never its vendor; a held write's yes only for what
-// the person was shown, through what it came by, naming its exact
-// input; a refusal said as an alert with Retry; Undo after a snooze or a
-// dismissal, never after a verdict; the count Home says and the
-// sidebar's, the same through all of it; and a clear day, with what
-// waits for later and Bring back.
+// bodies, by its kind, never its vendor, with Mark done only on what
+// settles nothing, and its source's mark naming whose it is; a held
+// write's yes only for what the person was shown, through what it came
+// by, naming its exact input, and why it waits said through a refusal; a
+// refusal said at the card's foot (beside Undo once it left), and pressed
+// again, tried again; Undo after a snooze or marking done, never after a
+// verdict; a card that left kept in its place, saying in a word what
+// became of it and when, its row ticked; one row the current one, that of
+// the card looked at; Ask in chat, which never takes the place of the
+// person's draft but offers its question above it, and offers nothing
+// while the chat is off for want of an AI provider; the count Home says and the sidebar's, the same through
+// all of it; and a clear day, with what waits for later and Bring back.
 
 Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
 
@@ -42,6 +57,65 @@ const question: WaitingItem = {
     read: false,
   },
 };
+
+/** Noon `days` after the fixtures' day, by this machine's calendar, whatever its zone. */
+const localNoon = (days: number): string => {
+  const day = new Date(at);
+  return new Date(
+    day.getFullYear(),
+    day.getMonth(),
+    day.getDate() + days,
+    12
+  ).toISOString();
+};
+/** The fixtures' day, as Home writes a date on this machine's calendar. */
+const localDay = new Date(at).toLocaleDateString("en-US", {
+  month: "short",
+  day: "numeric",
+  year: "numeric",
+});
+
+/** The chat's box, and the drafts it keeps: a chat's, and the person's next chat's. */
+const newChat = "new.chat";
+const draftKey = (chat: string): string => `grasp.chat.draft.user-1.${chat}`;
+const saveDraft = (chat: string, text: string): void => {
+  localStorage.setItem(draftKey(chat), JSON.stringify({ text, mentions: [] }));
+};
+/** Whether `chat`'s kept draft reads `text`. */
+const draftHas = (chat: string, text: string): boolean =>
+  localStorage.getItem(draftKey(chat))?.includes(JSON.stringify(text)) ?? false;
+/** Whether what a screen reader is told politely includes `text`. */
+const statusSays = (text: string): boolean =>
+  [...document.querySelectorAll('output, [role="status"]')].some((each) =>
+    each.textContent.includes(text)
+  );
+const chatBox = (): string =>
+  document.querySelector('[role="textbox"]')?.textContent ?? "";
+/** Types `text` into the chat's box, in place of what it held, as a person would. */
+const typeInChat = async (text: string): Promise<void> => {
+  await act(async () => {
+    const into = document.querySelector('[role="textbox"]');
+    if (into === null) {
+      throw new Error("No chat box");
+    }
+    into.replaceChildren();
+    typeInPrompt(into, text);
+    await Promise.resolve();
+  });
+};
+/** Sends what the chat's box holds. */
+const sendChat = async (): Promise<void> => {
+  await act(async () => {
+    document
+      .querySelector('[role="textbox"]')
+      ?.closest("form")
+      ?.requestSubmit();
+    await Promise.resolve();
+  });
+};
+/** The line above the chat's box that offers a question asked over a draft. */
+const offerLine = (): HTMLElement | null =>
+  document.querySelector<HTMLElement>('[data-slot="ask-offer"]');
 
 /** The card whose head or body says `words`. */
 const cardWith = (words: string): HTMLElement => {
@@ -65,21 +139,64 @@ const card = (id: string): HTMLElement => {
   return found;
 };
 
+/** The element whose id is `id`. */
+const byId = (id: string): Element | null =>
+  document.querySelector(`[id="${id}"]`);
+
+/** What a card is named by: its title, and once it left, what became of it. */
+const nameOf = (id: string): string =>
+  (card(id).querySelector("section")?.getAttribute("aria-labelledby") ?? "")
+    .split(" ")
+    .map((each) => byId(each)?.textContent ?? "")
+    .join(" ");
+
+/** What a card's head says became of it. */
+const resultOf = (id: string): string => {
+  const ids = card(id)
+    .querySelector("section")
+    ?.getAttribute("aria-labelledby");
+  return byId(ids?.split(" ")[1] ?? "")?.textContent ?? "";
+};
+
+/** The mark by a card's title. */
+const markOf = (id: string): string =>
+  card(id).querySelector("section > div > span > span")?.innerHTML ?? "";
+
 /** Whether `button` can't be pressed now. */
 const off = (button: HTMLButtonElement | undefined): boolean | undefined =>
   button === undefined
     ? undefined
     : button.disabled || button.getAttribute("aria-disabled") === "true";
 
-/** Puts the card of `id` off for an hour, through Later. */
+/** Puts the card of `id` off for an hour, through Remind me later. */
 const snooze = async (id: string) => {
-  await press(buttonIn(card(id), "Later"));
+  await press(buttonIn(card(id), "Remind me later"));
   await press(
     [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find(
-      (item) => item.textContent.trim() === "In 1 hour"
+      (item) => item.textContent.trim() === "In an hour"
     )
   );
 };
+
+/** The list's rows: each one's words, and whether it is the one looked at. */
+const rows = () =>
+  [
+    ...document.querySelectorAll<HTMLElement>(
+      '[aria-label="What waits on you"] a'
+    ),
+  ].map((row) => ({
+    title: row.textContent.trim(),
+    current: row.getAttribute("aria-current") !== null,
+    done:
+      (row.closest("li")?.querySelector('[aria-label="Done"]') ?? null) !==
+      null,
+  }));
+
+/** The cards, by their items, in the order Home shows them. */
+const order = () =>
+  [...document.querySelectorAll<HTMLElement>("[data-home-item]")].map(
+    (each) => each.dataset.homeItem
+  );
 
 const writeAnswer = async (text: string) => {
   const box = card(question.id).querySelector("textarea");
@@ -100,7 +217,11 @@ const writeAnswer = async (text: string) => {
 describe("Home", () => {
   afterEach(() => {
     closeHome();
+    // A question sent from the chat opens the chat it made: none for the next.
+    setActiveChat(undefined, "chat");
+    localStorage.clear();
     vi.useRealTimers();
+    vi.restoreAllMocks();
   });
 
   it("draws something to approve, to answer and to know, each from its source by the mark core serves, whatever the vendor", async () => {
@@ -112,26 +233,36 @@ describe("Home", () => {
     const notice = card("appMessage:note-2");
 
     expect({
-      write: [buttonIn(write, "Decline"), buttonIn(write, "Confirm")].map(
-        (each) => each !== undefined
+      write: ["Confirm", "Decline", "Remind me later"].map(
+        (name) => buttonIn(write, name) !== undefined
       ),
-      writeFrom: buttonIn(write, "Custom ERP") !== undefined,
+      // A verdict waits: never marked done.
+      writeDone: buttonIn(write, "Mark done"),
+      askedDone: buttonIn(asked, "Mark done"),
+      // A connector of no vendor Grasp knows, with no logo: its first letter.
+      writeFrom: write.querySelector('[data-slot="brand-icon"]')?.textContent,
+      // Its title names the account: the mark names the provider alone.
+      writeMark: buttonIn(write, "Custom ERP") !== undefined,
       answer: buttonIn(asked, "Answer") !== undefined,
       notice: [
         notice.textContent.includes("Three invoices are overdue."),
-        buttonIn(notice, "Dismiss: Invoices overdue") !== undefined,
+        buttonIn(notice, "Mark done") !== undefined,
         notice.textContent.includes("Open the App"),
       ],
-      grasp: notice.textContent.includes("Grasp"),
-      rows: [...document.querySelectorAll('[aria-label="What waits on you"] a')]
-        .length,
+      rows: rows().map(({ title }) => title),
     }).toStrictEqual({
-      write: [true, true],
-      writeFrom: true,
+      write: [true, true, true],
+      writeDone: undefined,
+      askedDone: undefined,
+      writeFrom: "C",
+      writeMark: true,
       answer: true,
       notice: [true, true, true],
-      grasp: true,
-      rows: 3,
+      rows: [
+        "Approve Create an invoice on Custom ERP (ops@acme.test)?",
+        "Invoices overdue",
+        "Who signs off on travel?",
+      ],
     });
   });
 
@@ -157,6 +288,507 @@ describe("Home", () => {
       ],
       undo: undefined,
       counts: { home: 0, sidebar: 0 },
+    });
+  });
+
+  it("keeps a card that left in its place for the visit, saying in a word what became of it and when, with its row ticked while settled and gone while marked done", async () => {
+    const sent = heldWrite(
+      heldAction({
+        id: "write-2",
+        description: { title: "Send an invoice", fields: [], complete: true },
+      })
+    );
+    await openHome({
+      items: [
+        heldWrite(),
+        sent,
+        appMessage("note-2", "Invoices overdue"),
+        question,
+      ],
+    });
+    const before = order();
+    await press(buttonIn(card("heldWrite:write-1"), "Confirm"));
+    await vi.waitFor(() => {
+      expect(said()).toMatch(/^Approved: /u);
+    });
+    await press(buttonIn(card(sent.id), "Decline"));
+    await vi.waitFor(() => {
+      expect(said()).toMatch(/^Declined: /u);
+    });
+    const declined = said();
+    await press(buttonIn(card("appMessage:note-2"), "Mark done"));
+    await vi.waitFor(() => {
+      expect(said()).toMatch(/^Marked done: /u);
+    });
+
+    expect({
+      order: order(),
+      names: [
+        /^Approve Create an invoice on Custom ERP \(ops@acme\.test\)\? Approved · \d/u.test(
+          nameOf("heldWrite:write-1")
+        ),
+        /^Approve Send an invoice on Custom ERP \(ops@acme\.test\)\? Declined · \d/u.test(
+          nameOf(sent.id)
+        ),
+        nameOf("appMessage:note-2").startsWith(
+          "Invoices overdue Marked done · "
+        ),
+      ],
+      // Said once, in a word: the title isn't said again under it.
+      repeated: card("heldWrite:write-1").textContent.includes("Approved: "),
+      declined,
+      // A tick for what was approved or marked done; never for a decline.
+      marks: [
+        markOf("heldWrite:write-1") === markOf("appMessage:note-2"),
+        markOf(sent.id) === markOf("heldWrite:write-1"),
+      ],
+      undo: [
+        buttonIn(card("heldWrite:write-1"), "Undo"),
+        buttonIn(card(sent.id), "Undo"),
+        buttonIn(card("appMessage:note-2"), "Undo") !== undefined,
+      ],
+      rows: rows().map(({ title, done }) => ({ title, done })),
+      counts: counts(),
+    }).toStrictEqual({
+      order: before,
+      names: [true, true, true],
+      repeated: false,
+      declined:
+        "Declined: Approve Send an invoice on Custom ERP (ops@acme.test)?",
+      marks: [true, false],
+      undo: [undefined, undefined, true],
+      rows: [
+        {
+          title: "Approve Create an invoice on Custom ERP (ops@acme.test)?",
+          done: true,
+        },
+        {
+          title: "Approve Send an invoice on Custom ERP (ops@acme.test)?",
+          done: true,
+        },
+        { title: "Who signs off on travel?", done: false },
+      ],
+      counts: { home: 1, sidebar: 1 },
+    });
+  });
+
+  it.each([
+    { now: localNoon(1), says: /^Marked done · yesterday \d/u },
+    // Two days on: no longer yesterday, the date.
+    {
+      now: localNoon(2),
+      says: new RegExp(`^Marked done · ${localDay}, \\d`, "u"),
+    },
+  ])(
+    "dates what became of a card by the calendar, at $now",
+    async ({ now, says }) => {
+      vi.useFakeTimers({ toFake: ["Date"] });
+      vi.setSystemTime(now);
+      await openHome({ items: [appMessage("note-2", "Invoices overdue")] });
+      await press(buttonIn(card("appMessage:note-2"), "Mark done"));
+      await vi.waitFor(() => {
+        expect(said()).toMatch(/^Marked done: /u);
+      });
+
+      expect(resultOf("appMessage:note-2")).toMatch(says);
+    }
+  );
+
+  it("names a card's source by its mark, with the account its title leaves out", async () => {
+    await openHome({
+      items: [heldWrite(heldAction({ connectionName: "Custom ERP" }))],
+    });
+
+    expect(
+      buttonIn(card("heldWrite:write-1"), "Custom ERP (ops@acme.test)")
+    ).toBeDefined();
+  });
+
+  it("lights the row of the card scrolled to, and of the card a row picks", async () => {
+    await openHome({
+      items: [heldWrite(), appMessage("note-2", "Invoices overdue"), question],
+    });
+    // Laid out as when the first card has scrolled past and the second's
+    // top just went under the view's top: the second is the one looked at.
+    const tops: Record<string, number> = {
+      "heldWrite:write-1": -600,
+      "appMessage:note-2": -40,
+      "openQuestion:note-1": 900,
+    };
+    vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(
+      function rect(this: HTMLElement) {
+        return new DOMRect(0, tops[this.dataset.homeItem ?? ""] ?? 0, 0, 0);
+      }
+    );
+    const atFirst = rows().map(({ current }) => current);
+    const cards = document.querySelector('[aria-label="Cards"]');
+    await act(async () => {
+      window.dispatchEvent(new Event("scroll"));
+      // Whichever scrolls Home, the page or its pane, says so.
+      for (
+        let node = cards?.parentElement ?? null;
+        node !== null;
+        node = node.parentElement
+      ) {
+        node.dispatchEvent(new Event("scroll"));
+      }
+      await Promise.resolve();
+    });
+    await vi.waitFor(() => {
+      expect(rows().map(({ current }) => current)).toStrictEqual([
+        false,
+        true,
+        false,
+      ]);
+    });
+    await press(
+      document.querySelectorAll<HTMLElement>(
+        '[aria-label="What waits on you"] a'
+      )[2]
+    );
+
+    const picked = rows().map(({ current }) => current);
+    // Scrolled on from the card picked: the light follows the view, and the
+    // row the address still names is no longer the current one.
+    await act(async () => {
+      window.dispatchEvent(new Event("scrollend"));
+      for (
+        let node = cards?.parentElement ?? null;
+        node !== null;
+        node = node.parentElement
+      ) {
+        node.dispatchEvent(new Event("scrollend"));
+      }
+      await Promise.resolve();
+    });
+    await act(async () => {
+      for (
+        let node = cards?.parentElement ?? null;
+        node !== null;
+        node = node.parentElement
+      ) {
+        node.scrollTop = 300;
+        node.dispatchEvent(new Event("scroll"));
+      }
+      window.dispatchEvent(new Event("scroll"));
+      await Promise.resolve();
+    });
+    await vi.waitFor(() => {
+      expect(rows().map(({ current }) => current)).toStrictEqual([
+        false,
+        true,
+        false,
+      ]);
+    });
+
+    expect({
+      atFirst,
+      picked,
+      current: document.querySelectorAll(
+        '[aria-label="What waits on you"] [aria-current]'
+      ).length,
+    }).toStrictEqual({
+      atFirst: [false, false, false],
+      picked: [false, false, true],
+      current: 1,
+    });
+  });
+
+  it("asks about a card in the chat's empty box, its title quoted whole", async () => {
+    await openHome({ items: [appMessage("note-2", "Invoices overdue?")] });
+    await press(buttonIn(card("appMessage:note-2"), "Ask in chat"));
+
+    expect(chatBox()).toBe(
+      "What is this about, and what should I do next? “Invoices overdue?”"
+    );
+  });
+
+  it("offers a card's question by its title above a draft of the person's, said in full, and Add to draft puts it after their words", async () => {
+    saveDraft(newChat, "My own question");
+    await openHome({ items: [appMessage("note-2", "Invoices overdue")] });
+    const asked =
+      "What is this about, and what should I do next? “Invoices overdue”";
+    await press(buttonIn(card("appMessage:note-2"), "Ask in chat"));
+    const offered = {
+      box: chatBox(),
+      line: offerLine()?.textContent,
+      said: statusSays(asked),
+    };
+    await press(
+      buttonIn(offerLine() ?? document.body, "Add to draft: Invoices overdue")
+    );
+    await vi.waitFor(() => {
+      expect(document.activeElement?.getAttribute("role")).toBe("textbox");
+    });
+
+    expect({
+      offered,
+      added: draftHas(newChat, `My own question\n\n${asked}`),
+      line: offerLine(),
+    }).toStrictEqual({
+      offered: {
+        box: "My own question",
+        line: "Invoices overdueAdd to draft",
+        said: true,
+      },
+      added: true,
+      line: null,
+    });
+  });
+
+  it("offers a second card's question in place of the first's in the open chat, and lets it go", async () => {
+    saveDraft(newChat, "My own question");
+    await openHome({
+      items: [
+        appMessage("note-2", "Invoices overdue"),
+        appMessage("note-3", "Contract renewal"),
+      ],
+    });
+    await press(buttonIn(card("appMessage:note-2"), "Ask in chat"));
+    const first = offerLine()?.textContent;
+    await press(buttonIn(card("appMessage:note-3"), "Ask in chat"));
+    const second = offerLine()?.textContent;
+    await press(buttonIn(offerLine() ?? document.body, "Don't add it"));
+    // The line gone, the focus is back in the box, not lost to the page.
+    await vi.waitFor(() => {
+      expect(document.activeElement?.getAttribute("role")).toBe("textbox");
+    });
+
+    expect({
+      first,
+      second,
+      box: chatBox(),
+      kept: draftHas(newChat, "My own question"),
+      line: offerLine(),
+    }).toStrictEqual({
+      first: "Invoices overdueAdd to draft",
+      second: "Contract renewalAdd to draft",
+      box: "My own question",
+      kept: true,
+      line: null,
+    });
+  });
+
+  it("lets an offer go once the chat shows another chat's draft, and never adds it there", async () => {
+    saveDraft(newChat, "My own question");
+    saveDraft("chat-b", "Another chat's words");
+    await openHome({ items: [appMessage("note-2", "Invoices overdue")] });
+    await press(buttonIn(card("appMessage:note-2"), "Ask in chat"));
+    const offered = offerLine() !== null;
+    act(() => {
+      setActiveChat("chat-b", "chat");
+    });
+    const elsewhere = { box: chatBox(), line: offerLine() };
+    act(() => {
+      setActiveChat(undefined, "chat");
+    });
+
+    expect({
+      offered,
+      elsewhere,
+      back: { box: chatBox(), line: offerLine() },
+      other: draftHas("chat-b", "Another chat's words"),
+    }).toStrictEqual({
+      offered: true,
+      elsewhere: { box: "Another chat's words", line: null },
+      back: { box: "My own question", line: null },
+      other: true,
+    });
+  });
+
+  it("lets an offer go with the draft it was offered over once that draft is sent, and never adds it to the next", async () => {
+    saveDraft(newChat, "My own question");
+    const { asked } = await openHome({
+      items: [appMessage("note-2", "Invoices overdue")],
+      models: ["anthropic/claude-sonnet-5-5"],
+    });
+    await press(buttonIn(card("appMessage:note-2"), "Ask in chat"));
+    const offered = offerLine() !== null;
+    await sendChat();
+    await vi.waitFor(() => {
+      expect(asked.sent).toStrictEqual(["My own question"]);
+    });
+    const afterSend = { box: chatBox(), line: offerLine() };
+    await typeInChat("A follow-up");
+
+    expect({
+      offered,
+      afterSend,
+      next: { box: chatBox(), line: offerLine() },
+    }).toStrictEqual({
+      offered: true,
+      afterSend: { box: "", line: null },
+      next: { box: "A follow-up", line: null },
+    });
+  });
+
+  it("lets an offer go once the person clears the draft it was offered over, and never adds it to what they type next", async () => {
+    saveDraft(newChat, "My own question");
+    const { asked } = await openHome({
+      items: [appMessage("note-2", "Invoices overdue")],
+      models: ["anthropic/claude-sonnet-5-5"],
+    });
+    await press(buttonIn(card("appMessage:note-2"), "Ask in chat"));
+    const offered = offerLine() !== null;
+    await typeInChat("");
+    const cleared = { box: chatBox(), line: offerLine() };
+    await typeInChat("Something else");
+
+    expect({
+      offered,
+      cleared,
+      next: { box: chatBox(), line: offerLine() },
+      sent: asked.sent,
+    }).toStrictEqual({
+      offered: true,
+      cleared: { box: "", line: null },
+      next: { box: "Something else", line: null },
+      sent: [],
+    });
+  });
+
+  it("says the chat is off until an AI provider is connected, keeps the draft out of sight and untouched, and offers nothing on Ask", async () => {
+    saveDraft(newChat, "My own question");
+    const kept = localStorage.getItem(draftKey(newChat));
+    await openHome({
+      items: [appMessage("note-2", "Invoices overdue")],
+      models: [],
+    });
+    await press(buttonIn(card("appMessage:note-2"), "Ask in chat"));
+    const box = document.querySelector('[data-slot="no-provider-box"]');
+
+    expect({
+      says: box?.textContent,
+      link: box?.closest("a") !== null,
+      editor: document.querySelector('[role="textbox"]'),
+      line: offerLine(),
+      kept: localStorage.getItem(draftKey(newChat)),
+    }).toStrictEqual({
+      says: "Off until an AI provider is connected",
+      link: false,
+      editor: null,
+      line: null,
+      kept,
+    });
+  });
+
+  it("shows the draft kept while the chat was off again once an AI provider is connected", async () => {
+    saveDraft(newChat, "My own question");
+    const { offer } = await openHome({
+      items: [appMessage("note-2", "Invoices overdue")],
+      models: [],
+    });
+    await press(buttonIn(card("appMessage:note-2"), "Ask in chat"));
+    const wasOff =
+      document.querySelector('[data-slot="no-provider-box"]') !== null;
+    await act(async () => {
+      offer(["anthropic/claude-sonnet-5-5"]);
+      frameChanged();
+      await Promise.resolve();
+    });
+    await vi.waitFor(() => {
+      expect(chatBox()).toBe("My own question");
+    });
+
+    expect({
+      wasOff,
+      offAfter: document.querySelector('[data-slot="no-provider-box"]'),
+    }).toStrictEqual({ wasOff: true, offAfter: null });
+  });
+
+  it("takes an admin from the chat that is off to the AI providers page", async () => {
+    await openHome({
+      items: [],
+      models: [],
+      who: { ...person, role: "admin" },
+    });
+    const box = document.querySelector('[data-slot="no-provider-box"]');
+
+    expect({
+      name: box?.getAttribute("aria-label"),
+      to: box?.getAttribute("href"),
+    }).toStrictEqual({
+      name: "Off until an AI provider is connected. Go to AI providers.",
+      to: "/settings/ai-providers",
+    });
+  });
+
+  it("keeps saying why Confirm waits when core refuses another answer", async () => {
+    const long = Array.from({ length: 40 }, (_, line) => `line ${line}`).join(
+      "\n"
+    );
+    await openHome({
+      items: [
+        heldWrite(
+          heldAction({
+            description: {
+              title: "Create an invoice",
+              fields: [{ input: "notes", label: "Notes", value: long }],
+              complete: true,
+            },
+          })
+        ),
+      ],
+      refuse: "settle",
+    });
+    const write = card("heldWrite:write-1");
+    await press(buttonIn(write, "Decline"));
+    await vi.waitFor(() => {
+      expect(write.querySelector('[role="alert"]')).not.toBeNull();
+    });
+    const confirm = buttonIn(write, "Confirm");
+
+    expect({
+      held: off(confirm),
+      why: byId(confirm?.getAttribute("aria-describedby") ?? "")?.textContent,
+      refused: write.querySelector('[role="alert"]')?.textContent,
+    }).toStrictEqual({
+      held: true,
+      why: "Part of what will be sent is cut short. Open Details and show it all, or exactly what will be sent, to confirm.",
+      refused: "That isn't an item of what waits.",
+    });
+  });
+
+  it("says beside Undo why core refused to put a card back, and puts it back when pressed again", async () => {
+    const { asked } = await openHome({
+      items: [appMessage("note-2", "Invoices overdue")],
+      refuse: "reopen",
+    });
+    await press(buttonIn(card("appMessage:note-2"), "Mark done"));
+    await vi.waitFor(() => {
+      expect(buttonIn(card("appMessage:note-2"), "Undo")).toBeDefined();
+    });
+    await press(buttonIn(card("appMessage:note-2"), "Undo"));
+    await vi.waitFor(() => {
+      expect(
+        card("appMessage:note-2").querySelector('[role="alert"]')
+      ).not.toBeNull();
+    });
+    const refused = {
+      says: card("appMessage:note-2").querySelector('[role="alert"]')
+        ?.textContent,
+      undo: off(buttonIn(card("appMessage:note-2"), "Undo")),
+      counts: counts(),
+    };
+    await press(buttonIn(card("appMessage:note-2"), "Undo"));
+    await vi.waitFor(() => {
+      expect(said()).toBe("Back on Home: Invoices overdue");
+    });
+
+    expect({
+      refused,
+      alert: card("appMessage:note-2").querySelector('[role="alert"]'),
+      tries: asked.reopen.length,
+      after: counts(),
+    }).toStrictEqual({
+      refused: {
+        says: "That isn't an item of what waits.",
+        undo: false,
+        counts: { home: 0, sidebar: 0 },
+      },
+      alert: null,
+      tries: 2,
+      after: { home: 1, sidebar: 1 },
     });
   });
 
@@ -199,7 +831,7 @@ describe("Home", () => {
     }
   );
 
-  it("says why core refused a verdict as an alert, with Retry, and keeps the card until it is through", async () => {
+  it("says why core refused a verdict at the card's foot, and tries again when pressed again", async () => {
     const { asked } = await openHome({
       items: [heldWrite()],
       refuse: "settle",
@@ -217,7 +849,7 @@ describe("Home", () => {
       ).includes("That isn't an item of what waits."),
       counts: counts(),
     };
-    await press(buttonIn(card("heldWrite:write-1"), "Retry"));
+    await press(buttonIn(card("heldWrite:write-1"), "Confirm"));
     await vi.waitFor(() => {
       expect(said()).toMatch(/^Approved: /u);
     });
@@ -236,7 +868,7 @@ describe("Home", () => {
     });
   });
 
-  it("counts what waits as the sidebar does through a snooze, its Undo, a dismissal and a verdict", async () => {
+  it("counts what waits as the sidebar does through a snooze, its Undo, marking done and a verdict", async () => {
     const { asked } = await openHome({
       items: [heldWrite(), appMessage("note-2", "Invoices overdue")],
     });
@@ -251,9 +883,7 @@ describe("Home", () => {
       expect(counts().sidebar).toBe(2);
     });
     seen.push(counts());
-    await press(
-      buttonIn(card("appMessage:note-2"), "Dismiss: Invoices overdue")
-    );
+    await press(buttonIn(card("appMessage:note-2"), "Mark done"));
     await vi.waitFor(() => {
       expect(counts().sidebar).toBe(1);
     });
@@ -321,7 +951,7 @@ describe("Home", () => {
       ].map((words) => document.body.textContent.includes(words)),
       counts: counts(),
     };
-    await press(buttonIn(document.body, "Later (1)"));
+    await press(buttonIn(document.body, "1 later"));
     await press(buttonIn(document.body, "Bring back: Invoices overdue"));
     await vi.waitFor(() => {
       expect(cardWith("Three invoices are overdue.")).toBeDefined();
@@ -368,14 +998,14 @@ describe("Home", () => {
     expect(asked.markRead).toStrictEqual([{ ids: ["due"], upTo: at }]);
   });
 
-  it("names the audience and publishes the edited answer after a refusal", async () => {
+  it("names whom it was asked of and the audience, and publishes the edited answer after a refusal", async () => {
     const { asked } = await openHome({
       items: [question],
       refuse: "brain.gap_invalid",
     });
     const body = card(question.id);
     expect(body.textContent).toContain(
-      "Everyone in the company reads your answer, with your name."
+      "Asked of Finance. Everyone in the company reads your answer, with your name."
     );
     const box = await writeAnswer("Sales");
     await press(buttonIn(body, "Answer"));

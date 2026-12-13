@@ -240,7 +240,7 @@ const askText = (subject: AskSubject, directory: Directory): ItemText => {
       const { request } = subject;
       return {
         title: requestQuestion(request, directory),
-        // Who asks: the row says it, as the request names it.
+        // Who asks, as the request names it.
         context: requestAsker(request, directory),
         target:
           request.subject.type === "app"
