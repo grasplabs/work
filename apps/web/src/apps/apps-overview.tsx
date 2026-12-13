@@ -28,7 +28,6 @@ import {
   UndoIcon,
 } from "@grasp-os/ui/lib/icons";
 import { visuallyHidden } from "@grasp-os/ui/lib/styles";
-import { space } from "@grasp-os/ui/lib/tokens.stylex";
 import { Trans, useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 import { Link, useRouter } from "@tanstack/react-router";
@@ -68,23 +67,8 @@ const BAR_NARROW = "@container (width < 40rem)";
 
 const styles = stylex.create({
   exampleMark: { display: "block", width: "100%", height: "100%" },
-  // The tabs, on their own hairline, with the search at the row's end; on a
-  // narrow page the search under them, a toolbar's gap apart.
-  bar: {
-    display: "flex",
-    flexDirection: { default: "row", [BAR_NARROW]: "column" },
-    flexWrap: "wrap",
-    alignItems: { default: "flex-end", [BAR_NARROW]: "flex-start" },
-    justifyContent: "space-between",
-    columnGap: space[4],
-    rowGap: space[3],
-  },
-  // The grid row spans the page column, so the bar measures that width.
-  // With the tab panel's own 16px, the margin below the bar gives us
-  // the page gap (24px), as the Apps page's skeleton lays it.
-  barRoom: { containerType: "inline-size", marginBlockEnd: space[2] },
-  // The slim search stands on the baseline beside the tabs' words; on a
-  // narrow page it spans the column, its edges the cards'.
+  // The slim search stands beside the pills; on a narrow page it spans the
+  // column, its edges the cards'.
   search: {
     width: "100%",
     maxWidth: { default: "15rem", [BAR_NARROW]: "none" },
@@ -267,8 +251,6 @@ const AppsTab = ({
   );
 };
 
-// The workspace accepts a chat ID only. It offers these same examples as
-// editable drafts once the person opens it.
 const FirstApp = () => {
   const { t, i18n } = useLingui();
   return (
@@ -392,41 +374,13 @@ export const AppsOverview = ({
           }
           value={tab}
         >
-          <div {...stylex.props(styles.barRoom)}>
-            <div {...stylex.props(styles.bar)}>
-              <TabsList aria-label={t`Apps`} variant="line">
-                {REACHES.map((reach) => (
-                  <TabsTrigger key={reach} value={reach}>
-                    {tabName[reach]}
-                  </TabsTrigger>
-                ))}
-              </TabsList>
-              <InputGroup size="sm" style={styles.search}>
-                <InputGroupAddon>
-                  <Icon icon={SearchIcon} />
-                </InputGroupAddon>
-                <InputGroupInput
-                  aria-label={t`Search the Apps`}
-                  onValueChange={(value: string) => {
-                    setQuery(value);
-                  }}
-                  placeholder={t`Search`}
-                  value={query}
-                />
-              </InputGroup>
-            </div>
-          </div>
-          {REACHES.map((reach) => (
-            <TabsContent key={reach} value={reach}>
-              <AppsTab
-                apps={found(reach)}
-                asked={asked}
-                builds={builds}
-                reach={reach}
-              />
-            </TabsContent>
-          ))}
-        </Tabs>
+          <AppsTab
+            apps={found(tab)}
+            asked={asked}
+            builds={builds}
+            reach={tab}
+          />
+        </PillTabs>
       )}
     </CalmPage>
   );
