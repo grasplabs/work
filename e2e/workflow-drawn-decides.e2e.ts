@@ -283,13 +283,14 @@ test("a builder draws an approval with Grasp, an admin names who answers it, the
   const url = (await copied("Copy the URL").textContent()) ?? "";
   await adding.getByRole("button", { name: "Done" }).click();
 
-  // The builder starts the workflow on its invoices, from its Triggers,
-  // a row of its own level of the sidebar.
+  // The builder starts the workflow on its invoices, from When it runs, a
+  // row of its Settings that opens its triggers in a dialog.
   await page.goto(`/workflows/${workflow}`);
   await page
     .getByRole("navigation", { name: /s page$/u })
-    .getByRole("link", { name: "Triggers", exact: true })
+    .getByRole("link", { name: "Settings", exact: true })
     .click(pageRead);
+  await page.getByRole("button", { name: /^When it runs: /u }).click(pageRead);
   await page.getByRole("button", { name: "Add a trigger" }).click();
   const adder = page.getByRole("dialog", { name: "Add a trigger" });
   await adder.getByRole("combobox", { name: "What starts it" }).click();

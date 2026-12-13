@@ -601,6 +601,14 @@ const seedOwnWorkflow = async (
     sessions,
     db: core,
   });
+  if (workflow.revised !== undefined) {
+    const before = await resources.draft(created.id);
+    const revised = await resources.edit(created.id, {
+      revision: before.revision,
+      source: definitionText(workflow.revised),
+    });
+    await owner.api.drafts.publish(subject, revised.revision);
+  }
   if (workflow.paused === true) {
     await resources.pause(created.id);
   }

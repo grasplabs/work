@@ -5,11 +5,6 @@ import type {
 import { Badge } from "@grasp-os/ui/components/badge";
 import { Button } from "@grasp-os/ui/components/button";
 import {
-  Empty,
-  EmptyDescription,
-  EmptyHeader,
-} from "@grasp-os/ui/components/empty";
-import {
   Field,
   FieldContent,
   FieldDescription,
@@ -27,6 +22,7 @@ import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 import { useState } from "react";
 
+import { GroupLine, SettingsGroup } from "../frame/settings-group.tsx";
 import { useCoreAction } from "../use-core-action.ts";
 import {
   fieldValueOf,
@@ -39,7 +35,6 @@ import {
   withPart,
 } from "./param-values.ts";
 import type { FieldBase, ParamKind } from "./param-values.ts";
-import { SectionCard } from "./section-card.tsx";
 
 // An independent workflow's parameters, as its current version declares
 // them (GRA-674): for anyone with a role, each with whether a value is
@@ -400,10 +395,13 @@ const ParamField = ({
 export const ResourceParams = ({
   workflow,
   loaded,
+  live,
   editable,
 }: {
   workflow: string;
   loaded: WorkflowParams;
+  /** Its live version; null before the first, which declares its parameters. */
+  live: number | null;
   editable: boolean;
 }) => {
   const { t } = useLingui();
@@ -420,24 +418,27 @@ export const ResourceParams = ({
       setParams(loaded);
     }
   }
+  // Where parameters come from, in one line: its definition declares
+  // them, which its builders change by asking Grasp in its chat.
+  const empty = (() => {
+    if (live === null) {
+      return t`Publish it to set its parameters.`;
+    }
+    return editable
+      ? t`None yet. Ask Grasp in its chat to add one.`
+      : t`Its live version has no parameters.`;
+  })();
   return (
-    <SectionCard
-      aria-label={t`Parameters`}
-      flush
-      {...(params.params.length === 0
-        ? {}
-        : {
-            footer: editable
-              ? t`A change applies to runs that start after it.`
-              : t`Only the workflow's builders can change these.`,
-          })}
+    <SettingsGroup
+      info={
+        editable
+          ? t`Values its builders set once for every run. A change applies to runs that start after it.`
+          : t`Values its builders set once for every run. Only they can change them.`
+      }
+      title={t`Parameters`}
     >
       {params.params.length === 0 ? (
-        <Empty size="sm">
-          <EmptyHeader>
-            <EmptyDescription>{t`Its current version has no parameters.`}</EmptyDescription>
-          </EmptyHeader>
-        </Empty>
+        <GroupLine>{empty}</GroupLine>
       ) : (
         <FieldGroup>
           {params.params.map((param) => (
@@ -452,6 +453,6 @@ export const ResourceParams = ({
           ))}
         </FieldGroup>
       )}
-    </SectionCard>
+    </SettingsGroup>
   );
 };

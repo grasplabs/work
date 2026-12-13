@@ -5,32 +5,36 @@ import type {
   WorkflowParams,
   WorkflowResource,
   WorkflowResourceVersion,
+  WorkflowStartForm,
   WorkflowState,
 } from "@grasp-os/shared/workflow-resources";
+import type { WorkflowTrigger } from "@grasp-os/shared/workflow-triggers";
 import { Badge } from "@grasp-os/ui/components/badge";
+import { Button } from "@grasp-os/ui/components/button";
 import {
-  Field,
-  FieldContent,
-  FieldDescription,
-  FieldError,
-  FieldGroup,
-  FieldLabel,
-  FieldTitle,
-} from "@grasp-os/ui/components/field";
+  Dialog,
+  DialogBody,
+  DialogContent,
+  DialogHeader,
+  DialogTitle,
+} from "@grasp-os/ui/components/dialog";
+import { FieldGroup } from "@grasp-os/ui/components/field";
 import { Text } from "@grasp-os/ui/components/text";
+import { ChevronRightIcon, Icon } from "@grasp-os/ui/lib/icons";
 import { font, space } from "@grasp-os/ui/lib/tokens.stylex";
+import { plural } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
-import { useRouter } from "@tanstack/react-router";
+import { useNavigate, useRouter } from "@tanstack/react-router";
 import type { ReactNode } from "react";
 
 import { DraftHistory } from "../drafts/draft-history.tsx";
 import { Sharing } from "../drafts/sharing.tsx";
 import { formatList } from "../format.ts";
-import { WithInfo } from "../frame/info-tip.tsx";
 import { NotLoadedState } from "../frame/page-states.tsx";
-import { PillTabsLink, PillTabsNav } from "../frame/pill-tabs.tsx";
 import { SavedField } from "../frame/saved-field.tsx";
+import { FactRow, SettingRow } from "../frame/setting-row.tsx";
+import { SettingsGroup } from "../frame/settings-group.tsx";
 import type { Loaded } from "../load-from-core.tsx";
 import { useCoreAction } from "../use-core-action.ts";
 import type { Names } from "./activity-words.ts";
@@ -45,67 +49,61 @@ import { FilesAndApps } from "./files-and-apps.tsx";
 import { KeptState } from "./kept-state.tsx";
 import { ResourceParams } from "./resource-params.tsx";
 import { SavedAgo } from "./saved-ago.tsx";
-import { SectionCard } from "./section-card.tsx";
-import {
-  sectionLabels,
-  workflowSettingsSections,
+import { sectionLabels } from "./settings-sections.ts";
+import type {
+  WorkflowSettingsDialog,
+  WorkflowSettingsSection,
 } from "./settings-sections.ts";
-import type { WorkflowSettingsSection } from "./settings-sections.ts";
-import { VersionSource } from "./version-source.tsx";
+import { StartInputs } from "./start-inputs.tsx";
+import { VersionSourceItem, VersionSource } from "./version-source.tsx";
 import { WorkflowTriggers } from "./workflow-triggers.tsx";
 
-// Everything about a workflow besides its Flow and its runs, in one place,
-// a section at a time, as an App's settings are (apps/app-settings.tsx):
-// what it serves and whose it is (General), whom it is shared with and as
-// what (Sharing), what starts it on its own (Triggers), the files its runs
-// wrote and the apps and Brain it works in (Files and apps), its
-// parameters and what it keeps between runs (Parameters), and its changes and published
-// versions, as an App's History has them (drafts/draft-history.tsx). Each
-// section is an address of its own (`?section=`).
-
-// How wide a section's column grows, as an App's settings have it
-// (apps/app-settings.tsx): Damsko has no token for a settings page's
-// measure.
-const SETTINGS_MEASURE = "56rem";
+// Everything about a workflow besides its drawing and its runs, as one
+// calm column, as an agent's page is (agents/agent-page.tsx): what it is
+// and where it stands, a row each (its name, the business process it
+// serves, its owner, its status with Pause, its draft), then a row each
+// for what opens in a dialog: When it runs (its triggers), What it asks
+// for (its inputs, parameters and what it keeps between runs), What it
+// may use (its connections, apps and files), Who can use it (sharing, its
+// builders') and History (its checkpoints and versions, each version's
+// source in its menu). The dialog open is the address's `?section=`, so a
+// link to a section opens it over the column.
 
 const styles = stylex.create({
-  settings: {
+  scroll: { flexGrow: 1, minHeight: 0, minWidth: 0, overflowY: "auto" },
+  // The agent page's column: its measure, its room and its gaps.
+  column: {
     // The text the reference's shell gives a page, which what isn't sized
     // itself inherits (the item shell here sets a smaller one).
     fontSize: font.textBase,
     lineHeight: font.textBaseLine,
-    display: "flex",
-    flexDirection: "column",
-    flexGrow: 1,
-    minHeight: 0,
-    gap: space["2"],
-    // The room round it the reference's shell gives a page (28px above,
-    // 32px below, 24px at its sides): the frame's item shell gives none.
-    paddingTop: `calc(${space["7"]} + ${space["2"]})`,
-    paddingBottom: space["8"],
-    paddingInline: space["6"],
-  },
-  scroll: { flexGrow: 1, minHeight: 0, minWidth: 0, overflowY: "auto" },
-  column: {
-    display: "flex",
-    flexDirection: "column",
-    gap: space["4"],
-    width: "100%",
-    maxWidth: SETTINGS_MEASURE,
-    marginInline: "auto",
-    paddingBlock: space["6"],
-    paddingInline: space["4"],
     boxSizing: "border-box",
+    width: "100%",
+    maxWidth: "42rem",
+    marginInline: "auto",
+    paddingBlock: space[8],
+    paddingInline: space[4],
+    display: "grid",
+    gridTemplateColumns: "minmax(0,1fr)",
+    gap: space[6],
   },
-  // Small things in a row that wraps: a version's writes, where it stands.
-  row: {
+  // A row's value on its one line: status and Pause side by side.
+  inline: {
     display: "flex",
-    flexWrap: "wrap",
     alignItems: "center",
-    gap: space["1"],
+    gap: space[2],
+    minWidth: 0,
+    whiteSpace: "nowrap",
   },
-  // A fact's name and its info mark on one line.
-  control: { width: "100%" },
+  // A row's opener as wide as its words, up to the row's room.
+  opener: { minWidth: 0, maxWidth: "100%" },
+  // A dialog's parts, a step apart.
+  body: {
+    display: "grid",
+    gridTemplateColumns: "minmax(0,1fr)",
+    gap: space[6],
+  },
+  wrap: { display: "flex", flexWrap: "wrap", gap: space[1] },
 });
 
 /**
@@ -114,7 +112,7 @@ const styles = stylex.create({
  * operations that may write.
  */
 const SteeredWrites = ({ writes }: { writes: readonly SteeredWrite[] }) => (
-  <span {...stylex.props(styles.row)}>
+  <span {...stylex.props(styles.wrap)}>
     {writes.map((write) => (
       <Badge key={write.alias} size="sm" variant="warning">
         {`${write.alias}: ${formatList(write.operations)}`}
@@ -141,7 +139,7 @@ const VersionDetails = ({ version }: { version: WorkflowResourceVersion }) => {
     );
   }
   return version.modelSteeredWrites.length === 0 ? null : (
-    <span {...stylex.props(styles.row)}>
+    <span {...stylex.props(styles.wrap)}>
       <Text as="span" color="muted" size="sm">
         {t`Writes a model may steer:`}
       </Text>
@@ -150,32 +148,48 @@ const VersionDetails = ({ version }: { version: WorkflowResourceVersion }) => {
   );
 };
 
-/**
- * Whom the workflow belongs to: you, or its owner by name; someone else
- * while their name isn't known (not listed, or not read yet), never an ID.
- */
-const OwnedBy = ({ owner, names }: { owner: string; names: Names }) => {
+/** Whom the workflow belongs to: you, or its owner by name. */
+const OwnerName = ({ owner, names }: { owner: string; names: Names }) => {
   const { t } = useLingui();
   if (owner === names.me) {
-    return t`Owned by you`;
+    return t({ message: "You", context: "a workflow's owner" });
   }
-  const name = names.people.get(owner);
-  return name === undefined ? t`Owned by someone else` : t`Owned by ${name}`;
+  return names.people.get(owner) ?? t`Someone else`;
 };
+
+/** What the workflow's page read, and what changes it, as Settings needs. */
+export interface WorkflowRead {
+  resource: WorkflowResource;
+  /** When its draft was last saved, for its builders. */
+  savedAt: string | null;
+  versions: Loaded<WorkflowResourceVersion[]>;
+  params: Loaded<WorkflowParams>;
+  /** What a run of its live version asks for as it starts. */
+  startForm: Loaded<WorkflowStartForm>;
+  /** What it keeps between runs, for its builders and admins only. */
+  state: Loaded<WorkflowState> | undefined;
+  /** What starts it, where the reader manages its triggers. */
+  triggers: Loaded<WorkflowTrigger[]> | undefined;
+  askable: Loaded<boolean>;
+  names: Names;
+  /** Whom it is shared with, by name, for its builders, once read. */
+  who: readonly string[] | undefined;
+  /** Who reads it: what History offers them. */
+  identity: Pick<Identity, "userId" | "role">;
+  /** Whether the reader is one of the organization's admins, who approve its bindings. */
+  admin: boolean;
+  /** Where it stands, in words (workflow-status.tsx). */
+  status: ReactNode;
+  /** Pause, or Resume while paused, for its builders; none for anyone else. */
+  pause: ReactNode;
+}
 
 /**
  * The name people see for the workflow, as its builders give it: saved as
  * the field is left, and emptied to show its own name again. Core checks
  * they may, and audits it.
  */
-const TitleRow = ({
-  resource,
-  name,
-}: {
-  resource: Pick<WorkflowResource, "id" | "title">;
-  /** Its own name, which shows while it has no title. */
-  name: string;
-}) => {
+const NameRow = ({ resource }: { resource: WorkflowResource }) => {
   const { t } = useLingui();
   const router = useRouter();
   const { busy, failure, run } = useCoreAction();
@@ -188,104 +202,34 @@ const TitleRow = ({
       void router.invalidate();
     }
   };
+  const { name } = resource;
   return (
-    <Field
-      orientation="responsive"
-      {...(failure === undefined ? {} : { "data-invalid": true })}
+    <SettingRow
+      error={failure}
+      info={t`What people see instead of ${name}.`}
+      label={t`Name`}
     >
-      <FieldContent>
-        <FieldLabel>{t`Name`}</FieldLabel>
-        <FieldDescription>{t`What people see instead of ${name}.`}</FieldDescription>
-        {failure === undefined ? null : <FieldError>{failure}</FieldError>}
-      </FieldContent>
       <SavedField
         maxLength={workflowTitleMaxLength}
         onSave={(title) => {
           void save(title);
         }}
         readOnly={busy}
-        style={styles.control}
         value={resource.title}
       />
-    </Field>
+    </SettingRow>
   );
 };
-
-/** A fact about the workflow, in a row of its settings: its name, and what it is. */
-const FactRow = ({
-  label,
-  info,
-  children,
-}: {
-  label: string;
-  info?: string | undefined;
-  children: ReactNode;
-}) => {
-  const { t } = useLingui();
-  return (
-    <Field orientation="responsive">
-      <FieldContent>
-        {info === undefined ? (
-          <FieldTitle>{label}</FieldTitle>
-        ) : (
-          <WithInfo info={info} label={t`More about this setting`}>
-            <FieldTitle>{label}</FieldTitle>
-          </WithInfo>
-        )}
-      </FieldContent>
-      {/* Where the rows' controls stand, from the start of their column. */}
-      <Text as="span" size="sm" style={styles.control}>
-        {children}
-      </Text>
-    </Field>
-  );
-};
-
-/** What the workflow's page read, and what changes it, as its sections need. */
-interface WorkflowRead {
-  resource: WorkflowResource;
-  /** When its draft was last saved, for its builders. */
-  savedAt: string | null;
-  versions: Loaded<WorkflowResourceVersion[]>;
-  params: Loaded<WorkflowParams>;
-  /** What it keeps between runs, for its builders and admins only. */
-  state: Loaded<WorkflowState> | undefined;
-  askable: Loaded<boolean>;
-  names: Names;
-  /** Who reads it: what History offers them. */
-  identity: Pick<Identity, "userId" | "role">;
-  /** Whether the reader is one of the organization's admins, who approve its bindings. */
-  admin: boolean;
-  /** Where it stands, in words (workflow-status.tsx). */
-  status: ReactNode;
-  /** Pause, or Resume while paused, for its builders; none for anyone else. */
-  pause: ReactNode;
-}
 
 /** The business process it serves: its builders pick it, anyone else reads it. */
-const ProcessRow = ({
-  resource,
-  builder,
-}: {
-  resource: WorkflowResource;
-  builder: boolean;
-}) => {
+const ProcessRow = ({ resource }: { resource: WorkflowResource }) => {
   const { t, i18n } = useLingui();
   const router = useRouter();
   const { process } = resource;
   const covers = process === null ? undefined : i18n._(processCovers[process]);
-  if (builder) {
+  if (resource.role === "builder") {
     return (
-      <Field orientation="responsive">
-        <FieldContent>
-          {covers === undefined ? (
-            <FieldLabel>{t`Business process`}</FieldLabel>
-          ) : (
-            <WithInfo info={covers} label={t`More about this setting`}>
-              <FieldLabel>{t`Business process`}</FieldLabel>
-            </WithInfo>
-          )}
-        </FieldContent>
+      <SettingRow info={covers} label={t`Business process`}>
         <ProcessPicker
           name={resource.name}
           onChange={() => {
@@ -294,7 +238,7 @@ const ProcessRow = ({
           process={process}
           workflow={resource.id}
         />
-      </Field>
+      </SettingRow>
     );
   }
   return (
@@ -304,66 +248,141 @@ const ProcessRow = ({
   );
 };
 
-/** General: what it serves, whose it is, where it stands, and deleting it. */
-const General = ({
-  resource,
-  savedAt,
-  askable,
-  names,
-  admin,
-  status,
-  pause,
-}: WorkflowRead) => {
-  const { t } = useLingui();
-  const builder = resource.role === "builder";
-  const owner = resource.owner === names.me;
-  const { name } = resource;
+/** A row that opens one of the dialogs, what it holds said at its end. */
+const OpenRow = ({
+  section,
+  summary,
+  onOpen,
+}: {
+  section: WorkflowSettingsDialog;
+  /** What it holds, in a few words; none where it isn't known. */
+  summary: string | undefined;
+  onOpen: (section: WorkflowSettingsDialog) => void;
+}) => {
+  const { t, i18n } = useLingui();
+  const label = i18n._(sectionLabels[section]);
+  const shown = summary ?? t({ message: "Open", context: "open a setting" });
   return (
-    <>
-      <SectionCard flush title={t`About`}>
-        <FieldGroup>
-          {builder ? <TitleRow name={name} resource={resource} /> : null}
-          <ProcessRow builder={builder} resource={resource} />
-          <FactRow label={t`Owner`}>
-            <OwnedBy names={names} owner={resource.owner} />
-          </FactRow>
-          <FactRow
-            info={t`A paused workflow starts no new runs until it is resumed.`}
-            label={t({ message: "Status", context: "where a workflow stands" })}
-          >
-            <span {...stylex.props(styles.row)}>
-              {status}
-              {pause}
-            </span>
-          </FactRow>
-          {savedAt === null ? null : (
-            <FactRow label={t`Draft`}>
-              <SavedAgo at={savedAt} />
-            </FactRow>
-          )}
-        </FieldGroup>
-      </SectionCard>
-      {owner && askable.state === "ready" ? (
-        <SectionCard flush title={t`Stephen`}>
-          <AskStephen askable={askable.data} workflow={resource.id} />
-        </SectionCard>
-      ) : null}
-      <DeleteWorkflow admin={admin} resource={resource} />
-    </>
+    <SettingRow label={label}>
+      <Button
+        aria-label={summary === undefined ? label : `${label}: ${summary}`}
+        onClick={() => {
+          onOpen(section);
+        }}
+        size="sm"
+        style={styles.opener}
+        truncate
+        variant="ghost"
+      >
+        {shown}
+        <Icon icon={ChevronRightIcon} />
+      </Button>
+    </SettingRow>
   );
 };
 
-/** The section open: what it shows of the workflow. */
-const SectionBody = ({
+/** What starts it, in a few words, where the reader manages its triggers. */
+const useTriggersSummary = (
+  triggers: Loaded<WorkflowTrigger[]> | undefined
+): string | undefined => {
+  const { t } = useLingui();
+  if (triggers?.state !== "ready") {
+    return undefined;
+  }
+  const on = triggers.data.filter(({ enabled }) => enabled).length;
+  return on === 0
+    ? t`Started by hand`
+    : t`${plural(on, { one: "# trigger on", other: "# triggers on" })}`;
+};
+
+/** What a run asks for and what its builders set, in a few words. */
+const useAsksSummary = (
+  startForm: Loaded<WorkflowStartForm>,
+  params: Loaded<WorkflowParams>
+): string | undefined => {
+  const { t } = useLingui();
+  if (startForm.state !== "ready" || params.state !== "ready") {
+    return undefined;
+  }
+  if (startForm.data.version === null) {
+    return t`Not published yet`;
+  }
+  const { args } = startForm.data;
+  const properties =
+    args !== null &&
+    typeof args.properties === "object" &&
+    args.properties !== null
+      ? Object.keys(args.properties).length
+      : 0;
+  const settings = params.data.params.length;
+  const inputs = t`${plural(properties, { one: "# input", other: "# inputs" })}`;
+  return settings === 0
+    ? inputs
+    : t`${inputs} · ${plural(settings, { one: "# parameter", other: "# parameters" })}`;
+};
+
+/** Its live version by label, or that none is. */
+const useHistorySummary = (resource: WorkflowResource): string => {
+  const { t } = useLingui();
+  const { liveLabel } = resource;
+  return liveLabel === null ? t`Not shared yet` : t`${liveLabel} is live`;
+};
+
+/** Whom it is shared with, in a few words, for its builders. */
+const useSharingSummary = (
+  who: readonly string[] | undefined
+): string | undefined => {
+  const { t } = useLingui();
+  if (who === undefined) {
+    return undefined;
+  }
+  return who.length === 0 ? t`Only its builders` : formatList(who);
+};
+
+/** History's dialog: its checkpoints and versions, each version's source in its menu. */
+const History = ({ read }: { read: WorkflowRead }) => {
+  const { resource, identity, versions } = read;
+  const builder = resource.role === "builder";
+  return (
+    <VersionSource builder={builder} versions={versions} workflow={resource.id}>
+      {(open) => (
+        <DraftHistory
+          builds={builder}
+          identity={identity}
+          live={resource.currentVersion}
+          renderDetails={(version) =>
+            version.kind === "workflow" ? (
+              <VersionDetails version={version} />
+            ) : null
+          }
+          renderMenuItems={
+            builder
+              ? (version) => (
+                  <VersionSourceItem
+                    onSelect={() => {
+                      open(version.version);
+                    }}
+                  />
+                )
+              : undefined
+          }
+          subject={{ kind: "workflow", id: resource.id }}
+        />
+      )}
+    </VersionSource>
+  );
+};
+
+/** What a dialog holds. */
+const DialogPart = ({
   section,
   read,
 }: {
-  section: WorkflowSettingsSection;
+  section: WorkflowSettingsDialog;
   read: WorkflowRead;
 }) => {
-  const { resource, names, admin, versions, identity } = read;
+  const { resource, names, admin, versions } = read;
   const builder = resource.role === "builder";
-  const { currentVersion } = resource;
   if (section === "sharing") {
     return (
       <Sharing
@@ -387,7 +406,7 @@ const SectionBody = ({
     return (
       <FilesAndApps
         approves={admin}
-        currentVersion={currentVersion}
+        currentVersion={resource.currentVersion}
         names={names}
         versions={versions}
         workflow={resource.id}
@@ -396,10 +415,12 @@ const SectionBody = ({
   }
   if (section === "parameters") {
     return (
-      <>
+      <div {...stylex.props(styles.body)}>
+        <StartInputs form={read.startForm} />
         {read.params.state === "ready" ? (
           <ResourceParams
             editable={builder}
+            live={resource.currentVersion}
             loaded={read.params.data}
             workflow={resource.id}
           />
@@ -411,61 +432,15 @@ const SectionBody = ({
           read={read.state}
           workflow={resource.id}
         />
-      </>
+      </div>
     );
   }
-  if (section === "history") {
-    return (
-      <>
-        <DraftHistory
-          builds={builder}
-          renderDetails={(version) =>
-            version.kind === "workflow" ? (
-              <VersionDetails version={version} />
-            ) : null
-          }
-          identity={identity}
-          live={currentVersion}
-          subject={{ kind: "workflow", id: resource.id }}
-        />
-        <VersionSource
-          builder={builder}
-          versions={versions}
-          workflow={resource.id}
-        />
-      </>
-    );
-  }
-  return <General {...read} />;
+  return <History read={read} />;
 };
 
-/** A section's link in the list, an address of its own. */
-const SectionLink = ({
-  workflow,
-  section,
-  current,
-  children,
-}: {
-  workflow: string;
-  section: WorkflowSettingsSection;
-  current: boolean;
-  children: string;
-}) => (
-  <PillTabsLink
-    current={current}
-    params={{ workflow }}
-    replace
-    search={{ view: "settings", section }}
-    to="/workflows/$workflow"
-  >
-    {children}
-  </PillTabsLink>
-);
-
 /**
- * A workflow's settings: the sections the reader sees as a list (for its
- * builders, the sidebar's rows), and the one open (`section`, or General)
- * under it. Sharing is its builders' alone.
+ * A workflow's settings, one column, and the dialog its address names
+ * (`section`) over it. Sharing is its builders' alone.
  */
 export const WorkflowSettings = ({
   section: asked,
@@ -475,33 +450,100 @@ export const WorkflowSettings = ({
   read: WorkflowRead;
 }) => {
   const { t, i18n } = useLingui();
-  const sections = workflowSettingsSections.filter(
-    (each) => each !== "sharing" || read.resource.role === "builder"
-  );
-  const section =
-    asked === undefined || !sections.includes(asked) ? "general" : asked;
+  const navigate = useNavigate();
+  const router = useRouter();
+  const { resource, names, savedAt, askable, status, pause } = read;
+  const builder = resource.role === "builder";
+  const triggers = useTriggersSummary(read.triggers);
+  const asks = useAsksSummary(read.startForm, read.params);
+  const history = useHistorySummary(resource);
+  const sharing = useSharingSummary(read.who);
+  const open: WorkflowSettingsDialog | undefined =
+    asked === undefined ||
+    asked === "general" ||
+    (asked === "sharing" && !builder)
+      ? undefined
+      : asked;
+  const show = (section?: WorkflowSettingsDialog): void => {
+    void navigate({
+      to: "/workflows/$workflow",
+      params: { workflow: resource.id },
+      search: { view: "settings", section },
+      replace: true,
+    });
+    // Closed: what the rows say of it is read again, as it may have changed.
+    if (section === undefined) {
+      void router.invalidate();
+    }
+  };
   return (
-    <div {...stylex.props(styles.settings)}>
-      {/* Its builders have the sections as the sidebar's rows (workflow-section.tsx). */}
-      {read.resource.role === "builder" ? null : (
-        <PillTabsNav label={t`Settings sections`}>
-          {sections.map((each) => (
-            <SectionLink
-              current={each === section}
-              key={each}
-              section={each}
-              workflow={read.resource.id}
+    <div {...stylex.props(styles.scroll)}>
+      <div {...stylex.props(styles.column)}>
+        <SettingsGroup title={t({ message: "About", context: "a workflow" })}>
+          <FieldGroup>
+            {builder ? <NameRow resource={resource} /> : null}
+            <ProcessRow resource={resource} />
+            <FactRow label={t`Owner`}>
+              <OwnerName names={names} owner={resource.owner} />
+            </FactRow>
+            <FactRow
+              info={t`A paused workflow starts no new runs until it is resumed.`}
+              label={t({
+                message: "Status",
+                context: "where a workflow stands",
+              })}
             >
-              {i18n._(sectionLabels[each])}
-            </SectionLink>
-          ))}
-        </PillTabsNav>
-      )}
-      <div {...stylex.props(styles.scroll)}>
-        <div {...stylex.props(styles.column)}>
-          <SectionBody read={read} section={section} />
-        </div>
+              <span {...stylex.props(styles.inline)}>
+                {status}
+                {pause}
+              </span>
+            </FactRow>
+            {savedAt === null ? null : (
+              <FactRow label={t`Draft`}>
+                <SavedAgo at={savedAt} />
+              </FactRow>
+            )}
+          </FieldGroup>
+        </SettingsGroup>
+        <SettingsGroup
+          title={t({ message: "How it works", context: "a workflow" })}
+        >
+          <FieldGroup>
+            <OpenRow onOpen={show} section="triggers" summary={triggers} />
+            <OpenRow onOpen={show} section="parameters" summary={asks} />
+            <OpenRow onOpen={show} section="files" summary={undefined} />
+            {builder ? (
+              <OpenRow onOpen={show} section="sharing" summary={sharing} />
+            ) : null}
+            <OpenRow onOpen={show} section="history" summary={history} />
+            {resource.owner === names.me && askable.state === "ready" ? (
+              <AskStephen askable={askable.data} workflow={resource.id} />
+            ) : null}
+            <DeleteWorkflow admin={read.admin} resource={resource} />
+          </FieldGroup>
+        </SettingsGroup>
       </div>
+      <Dialog
+        open={open !== undefined}
+        onOpenChange={(next) => {
+          if (!next) {
+            show();
+          }
+        }}
+      >
+        <DialogContent size={open === "sharing" ? "default" : "full"}>
+          <DialogHeader>
+            <DialogTitle>
+              {open === undefined ? null : i18n._(sectionLabels[open])}
+            </DialogTitle>
+          </DialogHeader>
+          <DialogBody>
+            {open === undefined ? null : (
+              <DialogPart read={read} section={open} />
+            )}
+          </DialogBody>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 };

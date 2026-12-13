@@ -30,13 +30,13 @@ import * as stylex from "@stylexjs/stylex";
 import { useRouteContext } from "@tanstack/react-router";
 import { useState } from "react";
 
-import { SectionCard } from "../agents/section-card.tsx";
-import { FactRow, SettingRow } from "../agents/setting-row.tsx";
 import { setActiveChat } from "../chat/active-chat.ts";
 import { openChat } from "../chat/chat-layout.ts";
 import { readChoice, resolveChoice } from "../chat/model-choice.ts";
 import type { Session } from "../core.ts";
 import { formatNumber, formatPercent } from "../format.ts";
+import { FactRow, SettingRow } from "../frame/setting-row.tsx";
+import { SettingsGroup } from "../frame/settings-group.tsx";
 import { useCoreAction } from "../use-core-action.ts";
 import { AudienceControl, audienceOf, chosenOf } from "./stephen-audience.tsx";
 
@@ -257,7 +257,7 @@ export const StephenCard = ({
   const { t } = useLingui();
   const [pausing, setPausing] = useState(false);
   return (
-    <SectionCard
+    <SettingsGroup
       title={t`Outside Grasp`}
       actions={
         <span {...stylex.props(styles.state)}>
@@ -331,6 +331,6 @@ export const StephenCard = ({
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
-    </SectionCard>
+    </SettingsGroup>
   );
 };

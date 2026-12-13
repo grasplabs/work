@@ -10,6 +10,7 @@ import type { WorkflowTriggerCreate } from "@grasp-os/shared/workflow-triggers";
 import type { WorkflowSeed } from "./apps.ts";
 import type { PersonKey, TeamName } from "./company.ts";
 import { boolean, objectOf, raiseWhen, text } from "./definitions.ts";
+import type { DefinitionParts } from "./definitions.ts";
 
 /**
  * What starts a workflow's runs, as the seed creates it: an email to an
@@ -79,6 +80,11 @@ export interface OwnWorkflowSeed extends WorkflowSeed {
   paused?: boolean;
   /** Being built: a draft, never published, so it has no runs. */
   drafted?: boolean;
+  /**
+   * Its second version, published after its runs, so they ran on the
+   * first: History lists two, and Settings shows the parameters it adds.
+   */
+  revised?: DefinitionParts;
 }
 
 const suppliers = [
@@ -115,6 +121,37 @@ const invoiceIntake: OwnWorkflowSeed = {
       raiseWhen("noSupplier", 'args.supplier.trim() === ""', {
         code: "invoice.no_supplier",
         message: "The invoice names no supplier, so it can't be booked.",
+      }),
+    ],
+  },
+  revised: {
+    args: objectOf({ supplier: text, invoice: text, total: text }),
+    returns: objectOf({ supplier: text, invoice: text, booked: boolean }),
+    params: {
+      strict: {
+        label: "Stop invoices without a total",
+        type: { kind: "boolean", default: false },
+        sensitive: false,
+      },
+      ledger: {
+        label: "Ledger",
+        type: { kind: "string", default: "Purchases" },
+        sensitive: false,
+      },
+    },
+    result: {
+      supplier: { $expr: "args.supplier" },
+      invoice: { $expr: "args.invoice" },
+      booked: { $expr: 'args.total.trim() !== "" && params.ledger !== ""' },
+    },
+    steps: [
+      raiseWhen("noSupplier", 'args.supplier.trim() === ""', {
+        code: "invoice.no_supplier",
+        message: "The invoice names no supplier, so it can't be booked.",
+      }),
+      raiseWhen("noTotal", 'params.strict && args.total.trim() === ""', {
+        code: "invoice.no_total",
+        message: "The invoice has no total, so it isn't booked.",
       }),
     ],
   },

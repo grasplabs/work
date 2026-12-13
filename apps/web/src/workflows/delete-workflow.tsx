@@ -19,9 +19,9 @@ import { useRouter } from "@tanstack/react-router";
 import { useState } from "react";
 
 import { ErrorText } from "../error-text.tsx";
+import { SettingRow } from "../frame/setting-row.tsx";
 import { useCoreAction } from "../use-core-action.ts";
 import { useHeldDialog } from "./held-dialog.ts";
-import { SectionCard } from "./section-card.tsx";
 
 // Deleting an independent workflow (GRA-1329), for its builders, asked
 // first: core deletes it only while nothing holds it (another workflow's
@@ -83,57 +83,55 @@ export const DeleteWorkflow = ({
   };
 
   return (
-    <SectionCard
-      actions={
-        <AlertDialog onOpenChange={dialog.handleOpenChange} open={dialog.open}>
-          <AlertDialogTrigger asChild>
-            <Button size="sm" variant="destructive">
-              <Icon icon={TrashIcon} />
-              {t`Delete the workflow`}
-            </Button>
-          </AlertDialogTrigger>
-          <AlertDialogContent>
-            <AlertDialogHeader>
-              <AlertDialogTitle>{t`Delete ${name}?`}</AlertDialogTitle>
-              <AlertDialogDescription>
-                {t`Nobody can open or start it again. Its versions are kept but never served. This can't be undone.`}
-              </AlertDialogDescription>
-            </AlertDialogHeader>
-            {admin ? (
-              <Field orientation="horizontal">
-                <Checkbox
-                  checked={release}
-                  onCheckedChange={(checked) => {
-                    setRelease(checked === true);
-                  }}
-                />
-                <FieldLabel>
-                  {t`Also free up its name, so a new workflow can use it.`}
-                </FieldLabel>
-              </Field>
-            ) : null}
-            <ErrorText>{failure}</ErrorText>
-            <AlertDialogFooter>
-              <AlertDialogCancel />
-              <Button
-                errorText={t`Not deleted`}
-                onClick={remove}
-                variant="destructive"
-              >
-                {t`Delete the workflow`}
-              </Button>
-            </AlertDialogFooter>
-          </AlertDialogContent>
-        </AlertDialog>
+    <SettingRow
+      error={
+        reason === undefined
+          ? undefined
+          : t`The workflow is deleted, but its name couldn't be freed up: ${reason}`
       }
       info={t`It can be deleted once nothing uses it: no other workflow calls it, no trigger or app starts it, and none of its runs is still going.`}
-      title={t`Delete this workflow`}
+      label={t`Delete this workflow`}
     >
-      {reason === undefined ? null : (
-        <ErrorText>
-          {t`The workflow is deleted, but its name couldn't be freed up: ${reason}`}
-        </ErrorText>
-      )}
-    </SectionCard>
+      <AlertDialog onOpenChange={dialog.handleOpenChange} open={dialog.open}>
+        <AlertDialogTrigger asChild>
+          <Button size="sm" variant="ghost">
+            <Icon icon={TrashIcon} />
+            {t({ message: "Delete", context: "delete a workflow" })}
+          </Button>
+        </AlertDialogTrigger>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>{t`Delete ${name}?`}</AlertDialogTitle>
+            <AlertDialogDescription>
+              {t`Nobody can open or start it again. Its versions are kept but never served. This can't be undone.`}
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          {admin ? (
+            <Field orientation="horizontal">
+              <Checkbox
+                checked={release}
+                onCheckedChange={(checked) => {
+                  setRelease(checked === true);
+                }}
+              />
+              <FieldLabel>
+                {t`Also free up its name, so a new workflow can use it.`}
+              </FieldLabel>
+            </Field>
+          ) : null}
+          <ErrorText>{failure}</ErrorText>
+          <AlertDialogFooter>
+            <AlertDialogCancel />
+            <Button
+              errorText={t`Not deleted`}
+              onClick={remove}
+              variant="destructive"
+            >
+              {t`Delete the workflow`}
+            </Button>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+    </SettingRow>
   );
 };

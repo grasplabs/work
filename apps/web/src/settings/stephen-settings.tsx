@@ -54,11 +54,11 @@ import { useState } from "react";
 import type { ReactNode } from "react";
 
 import { AgentFailure } from "../agents/agent-facts.tsx";
-import { SectionCard } from "../agents/section-card.tsx";
-import { SettingRow } from "../agents/setting-row.tsx";
 import type { Change } from "../agents/use-agent-change.ts";
 import { formatNumber } from "../format.ts";
 import { brands, placeMarks } from "../frame/brands.ts";
+import { SettingRow } from "../frame/setting-row.tsx";
+import { SettingsGroup } from "../frame/settings-group.tsx";
 import {
   AudienceControl,
   audienceOf,
@@ -408,7 +408,7 @@ export const StephenSettings = ({
         reach={reach}
         week={week}
       />
-      <SectionCard
+      <SettingsGroup
         actions={
           toAdd.length > 0 ? (
             <AddPlace change={change} disabled={!can} places={toAdd} />
@@ -439,8 +439,8 @@ export const StephenSettings = ({
             />
           ))}
         </ItemGroup>
-      </SectionCard>
-      <SectionCard
+      </SettingsGroup>
+      <SettingsGroup
         info={t`For Microsoft 365 and Google Workspace, Grasp asks each sign-in only for the access of the kinds that are on. What each tool may do in chats is chosen on each connection's page, under Connectors.`}
         title={t`What he may do`}
       >
@@ -473,8 +473,8 @@ export const StephenSettings = ({
             );
           })}
         </FieldGroup>
-      </SectionCard>
-      <SectionCard
+      </SettingsGroup>
+      <SettingsGroup
         info={t`The systems he acts in, with each person's own sign-in, and how his actions there went.`}
         title={t`Apps`}
       >
@@ -499,9 +499,9 @@ export const StephenSettings = ({
             );
           })}
         </ItemGroup>
-      </SectionCard>
+      </SettingsGroup>
       {workflows === null ? null : (
-        <SectionCard
+        <SettingsGroup
           info={t`People can start these by asking him. A workflow's owner opens it to asking on its page.`}
           title={t`Workflows`}
         >
@@ -533,7 +533,7 @@ export const StephenSettings = ({
               ))}
             </ItemGroup>
           )}
-        </SectionCard>
+        </SettingsGroup>
       )}
       <Sheet
         onOpenChange={(open, details) => {

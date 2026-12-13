@@ -10,11 +10,11 @@ import { media } from "@grasp-os/ui/lib/tokens.stylex";
 import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 
+import { SettingRow } from "../frame/setting-row.tsx";
+import { SettingsGroup } from "../frame/settings-group.tsx";
 import { AgentOrb } from "./orb/agent-orb.tsx";
 import { agentPalettes, faceOf, paletteOf } from "./orb/palette.ts";
 import type { AgentFace, AgentPalette } from "./orb/palette.ts";
-import { SectionCard } from "./section-card.tsx";
-import { SettingRow } from "./setting-row.tsx";
 
 // An agent's look on its page (Ruben, 21 November: "adjust your agent
 // figure and color"): its Orb as it looks now beside its colours, chosen by
@@ -59,7 +59,7 @@ export const AgentLook = ({
   const palette = paletteOf(agent);
   const paletteNames = usePaletteNames();
   return (
-    <SectionCard
+    <SettingsGroup
       // The agent as it looks now, beside the card's name: it changes as
       // its colours are chosen.
       aside={<AgentOrb palette={palette} size="sm" />}
@@ -90,6 +90,6 @@ export const AgentLook = ({
           )}
         </SettingRow>
       </FieldGroup>
-    </SectionCard>
+    </SettingsGroup>
   );
 };

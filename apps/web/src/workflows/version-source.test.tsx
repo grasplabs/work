@@ -17,11 +17,11 @@ import { afterEach, describe, expect, it } from "vite-plus/test";
 
 import { VersionSource } from "./version-source.tsx";
 
-// Any published version's source, in Settings' History, against core's
-// versions and workflowResources as the page reaches them over RPC, faked:
-// the builder reads exactly the version they picked, its definition and
-// each source file to download; anyone who doesn't build the workflow is
-// offered nothing.
+// Any published version's source, from that version's menu in History,
+// against core's versions and workflowResources as the page reaches them
+// over RPC, faked: the builder reads exactly the version whose menu they
+// used, named by its label, its definition and each source file to
+// download; anyone who doesn't build the workflow is offered nothing.
 
 Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
 
@@ -88,7 +88,21 @@ const shown = async (builder: boolean): Promise<unknown[]> => {
         builder={builder}
         versions={{ state: "ready", data: [published(2), published(1)] }}
         workflow="workflow-1"
-      />
+      >
+        {(open) =>
+          [2, 1].map((version) => (
+            <button
+              key={version}
+              onClick={() => {
+                open(version);
+              }}
+              type="button"
+            >
+              {`Source of ${version}`}
+            </button>
+          ))
+        }
+      </VersionSource>
     ),
   });
   const router = createRouter({
@@ -130,38 +144,18 @@ describe("a version's source", () => {
     document.body.replaceChildren();
   });
 
-  it("names each version by its label, as its page does, and lists the definition and source files of exactly the version picked to download", async () => {
+  it("reads and lists the definition and source files of exactly the version whose menu was used, named by its label", async () => {
     const asked = await shown(true);
-    const choice = document.querySelector<HTMLElement>(
-      '[role="combobox"][aria-label="Version"]'
-    );
-    const latest = choice?.textContent.trim();
-    await act(async () => {
-      choice?.click();
-      await settled();
-    });
-    const offered = [
-      ...document.querySelectorAll<HTMLElement>('[role="option"]'),
-    ];
-    // Each version by its label.
-    const options = offered.map((each) => each.textContent.trim());
-    await act(async () => {
-      offered.find((each) => each.textContent.trim() === "26.11.1")?.click();
-      await settled();
-    });
-    await press("Its source files");
+    await press("Source of 1");
 
     expect({
-      latest,
-      options,
+      title: document.querySelector('[role="dialog"] h2')?.textContent.trim(),
       asked,
       downloads: [...document.querySelectorAll("button")]
         .map((each) => each.getAttribute("aria-label"))
         .filter((label) => label?.startsWith("Download") === true),
     }).toStrictEqual({
-      // The latest, until another is picked.
-      latest: "26.11.2",
-      options: ["26.11.1", "26.11.2"],
+      title: "Source files of 26.11.1",
       asked: [
         { definition: { kind: "workflow", id: "workflow-1" }, version: 1 },
         { source: "workflow-1", version: 1 },
@@ -170,9 +164,13 @@ describe("a version's source", () => {
     });
   });
 
-  it("offers someone who doesn't build the workflow nothing", async () => {
-    await shown(false);
+  it("reads nothing and opens nothing for someone who doesn't build the workflow", async () => {
+    const asked = await shown(false);
+    await press("Source of 1");
 
-    expect(document.body.textContent).toBe("");
+    expect({
+      asked,
+      dialog: document.querySelector('[role="dialog"]'),
+    }).toStrictEqual({ asked: [], dialog: null });
   });
 });

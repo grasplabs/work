@@ -14,8 +14,8 @@ import { toastSaying } from "./said.ts";
 // hand). The workflow opens on its canvas, drawn from the draft every
 // builder shares, read only, with Run on the canvas's bar; its sidebar
 // has Runs and its Settings. Publish, in its bar, makes the draft the
-// team's. A run opens on a page of its own. Its General settings pause
-// it; its History rolls back to a version. Making one with Grasp's chat
+// team's. A run opens on a page of its own. Its Settings pause it; its
+// History, a row of Settings, rolls back to a version. Making one with Grasp's chat
 // is workflow-drawn-decides.e2e.ts.
 
 /** How long a read from core may take to show. */
@@ -94,8 +94,8 @@ const written = async (
 
 /**
  * Opens row `name` of the workflow's own level of the sidebar on `page`:
- * Runs, which also says how many runs there are ("Runs 1 run"), or a
- * section of its Settings.
+ * Runs, which also says how many runs there are ("Runs 1 run"), or its
+ * Settings.
  */
 const open = async (page: Page, name: string | RegExp): Promise<void> => {
   await page
@@ -248,9 +248,9 @@ test("a builder sees every declared branch of the checked definition, a test run
   ).toHaveAttribute("data-state", "none");
   await page.goBack();
 
-  // Paused from its General settings once the person says so: it says so,
-  // in the page's bar and in General's Status, and Resume runs it again.
-  await open(page, "General");
+  // Paused from its Settings once the person says so: it says so, in the
+  // page's bar and in Settings' Status, and Resume runs it again.
+  await open(page, "Settings");
   await page
     .getByRole("button", { name: "Pause", exact: true })
     .click(pageRead);
@@ -264,11 +264,14 @@ test("a builder sees every declared branch of the checked definition, a test run
     page.getByRole("button", { name: "Pause", exact: true })
   ).toBeVisible(pageRead);
 
-  // Its History restores the first version as the draft, once the person
-  // confirms, and publishing it makes that the team's again, as a new
-  // version.
-  await open(page, "History");
-  const versions = page.getByRole("region", { name: "Versions" });
+  // Its History, a row of Settings that opens in a dialog, restores the
+  // first version as the draft, once the person confirms, and publishing
+  // it makes that the team's again, as a new version.
+  const history = page.getByRole("button", { name: /^History: /u });
+  await history.click(pageRead);
+  const versions = page
+    .getByRole("dialog", { name: "History" })
+    .getByRole("region", { name: "Versions" });
   const first = versions.getByRole("listitem").last();
   const named = await first.textContent();
   const label = versionLabel.exec(named ?? "")?.[0];
@@ -279,9 +282,11 @@ test("a builder sees every declared branch of the checked definition, a test run
     .getByRole("button", { name: "Restore", exact: true })
     .click();
   const listed = await versions.getByRole("listitem").count();
+  // The dialog closed, the bar's Publish is the page's again.
+  await page.keyboard.press("Escape");
   await publish(page, core);
-  // The new version listed first, as the team's: the version before it
-  // said so too, until History read the list again.
+  await history.click(pageRead);
+  // The new version listed first, as the team's.
   await expect(versions.getByRole("listitem")).toHaveCount(
     listed + 1,
     pageRead

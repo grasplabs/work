@@ -2,8 +2,15 @@ import type {
   WorkflowResourceVersion,
   WorkflowVersionSource,
 } from "@grasp-os/shared/workflow-resources";
-import { Alert, AlertDescription } from "@grasp-os/ui/components/alert";
 import { Button } from "@grasp-os/ui/components/button";
+import {
+  Dialog,
+  DialogBody,
+  DialogContent,
+  DialogHeader,
+  DialogTitle,
+} from "@grasp-os/ui/components/dialog";
+import { DropdownMenuItem } from "@grasp-os/ui/components/dropdown-menu";
 import {
   Item,
   ItemActions,
@@ -13,37 +20,29 @@ import {
   ItemTitle,
 } from "@grasp-os/ui/components/item";
 import {
-  Select,
-  SelectContent,
-  SelectTrigger,
-  SelectValue,
-} from "@grasp-os/ui/components/select";
-import { DownloadIcon, FileIcon, Icon } from "@grasp-os/ui/lib/icons";
-import { space } from "@grasp-os/ui/lib/tokens.stylex";
+  DownloadIcon,
+  FileCodeIcon,
+  FileIcon,
+  Icon,
+} from "@grasp-os/ui/lib/icons";
 import { useLingui } from "@lingui/react/macro";
-import * as stylex from "@stylexjs/stylex";
 import { useState } from "react";
+import type { ReactNode } from "react";
 
+import { ErrorText } from "../error-text.tsx";
+import { LoadingLines } from "../frame/page-states.tsx";
 import type { Loaded } from "../load-from-core.tsx";
 import { useCoreAction } from "../use-core-action.ts";
-import { SectionCard } from "./section-card.tsx";
 
 // Any published version of an independent workflow, for its builders
-// (GRA-1329), by its label: its definition, as published
-// (`versions.definition`), and the code generated from it, read back from
-// what was sealed (`workflowResources.source`), each to download. Core
-// gives them to the workflow's builders alone; nothing here changes a
-// version.
-
-const styles = stylex.create({
-  body: { display: "flex", flexDirection: "column", gap: space["4"] },
-  pick: {
-    display: "flex",
-    flexWrap: "wrap",
-    alignItems: "center",
-    gap: space["2"],
-  },
-});
+// (GRA-1329): its definition, as published (`versions.definition`), and
+// the code generated from it, read back from what was sealed
+// (`workflowResources.source`), each to download. Asked for from the
+// version's own menu in History (`VersionSourceItem`), it opens in a
+// dialog of its own: a version's source belongs to that version, where a
+// picker of versions under the list said nothing of which one it read.
+// Core gives them to the workflow's builders alone; nothing here changes
+// a version.
 
 /** The name a version's definition downloads as. */
 const definitionPath = "definition.json";
@@ -58,135 +57,142 @@ const save = (path: string, text: string): void => {
   URL.revokeObjectURL(url);
 };
 
-/** A version picked from `versions`, its source to download. */
+/** Source files, in a version's menu in History. */
+export const VersionSourceItem = ({ onSelect }: { onSelect: () => void }) => {
+  const { t } = useLingui();
+  return (
+    <DropdownMenuItem icon={FileCodeIcon} onSelect={onSelect}>
+      {t`Source files`}
+    </DropdownMenuItem>
+  );
+};
+
+/** One version's source files, each to download. */
+const SourceFiles = ({ files }: { files: WorkflowVersionSource["files"] }) => {
+  const { t } = useLingui();
+  return (
+    <ItemGroup separated>
+      {Object.entries(files).map(([path, text]) => (
+        <Item key={path} size="xs">
+          <ItemMedia>
+            <Icon icon={FileIcon} />
+          </ItemMedia>
+          <ItemContent>
+            <ItemTitle>
+              <code>{path}</code>
+            </ItemTitle>
+          </ItemContent>
+          <ItemActions>
+            <Button
+              aria-label={t`Download ${path}`}
+              onClick={() => {
+                save(path, text);
+              }}
+              size="sm"
+              variant="ghost"
+            >
+              <Icon icon={DownloadIcon} />
+              {t({ message: "Download", context: "download a file" })}
+            </Button>
+          </ItemActions>
+        </Item>
+      ))}
+    </ItemGroup>
+  );
+};
+
+/**
+ * History, handed `open` to show a version's source files; for its
+ * builders, the dialog that shows them.
+ */
 export const VersionSource = ({
   workflow,
   versions,
   builder,
+  children,
 }: {
   workflow: string;
-  /** The published versions, as the page read them. */
+  /** The published versions, as the page read them, for their labels. */
   versions: Loaded<WorkflowResourceVersion[]>;
   builder: boolean;
+  children: (open: (version: number) => void) => ReactNode;
 }) => {
   const { t } = useLingui();
-  const { busy, failure, run } = useCoreAction();
-  const published =
-    versions.state === "ready"
-      ? versions.data.toSorted((a, b) => a.version - b.version)
-      : [];
-  const [chosen, setChosen] = useState(published.at(-1)?.version);
+  const { busy, failure, run, clear } = useCoreAction();
+  const [shown, setShown] = useState<number>();
   const [source, setSource] = useState<{
     version: number;
     files: WorkflowVersionSource["files"];
   }>();
-  /**
-   * What people call version `version`: its label, as everywhere else on
-   * its page.
-   */
   const nameOf = (version: number): string =>
-    published.find((each) => each.version === version)?.label ?? t`v${version}`;
-
-  if (!builder || chosen === undefined) {
-    return null;
-  }
-
-  const readSource = async (): Promise<void> => {
-    const read = await run(
-      async (session) =>
-        await Promise.all([
-          session.versions.definition(
-            { kind: "workflow", id: workflow },
-            chosen
-          ),
-          session.workflowResources.source(workflow, chosen),
-        ]),
-      undefined,
-      { repeatable: true }
-    );
-    if (read !== undefined) {
-      const [definition, { files }] = read;
-      setSource({
-        version: chosen,
-        files:
-          definition === null
-            ? files
-            : { [definitionPath]: definition, ...files },
-      });
+    (versions.state === "ready"
+      ? versions.data.find((each) => each.version === version)?.label
+      : undefined) ?? t`Version ${version}`;
+  const open = (version: number): void => {
+    // Core gives a version's source to its builders alone.
+    if (!builder) {
+      return;
     }
+    clear();
+    setShown(version);
+    setSource(undefined);
+    const read = async (): Promise<void> => {
+      const done = await run(
+        async (session) =>
+          await Promise.all([
+            session.versions.definition(
+              { kind: "workflow", id: workflow },
+              version
+            ),
+            session.workflowResources.source(workflow, version),
+          ]),
+        undefined,
+        { repeatable: true }
+      );
+      if (done !== undefined) {
+        const [definition, { files }] = done;
+        setSource({
+          version,
+          files:
+            definition === null
+              ? files
+              : { [definitionPath]: definition, ...files },
+        });
+      }
+    };
+    void read();
   };
-
-  const sourceVersion = source === undefined ? "" : nameOf(source.version);
+  const label = shown === undefined ? "" : nameOf(shown);
+  // The files of the version shown, once read; until then a wait, unless
+  // reading them failed, which the dialog says.
+  const files =
+    !busy && source !== undefined && source.version === shown
+      ? source.files
+      : undefined;
+  const waiting = failure === undefined ? <LoadingLines lines={2} /> : null;
   return (
-    <SectionCard title={t`A version's source`}>
-      <div {...stylex.props(styles.body)}>
-        <div {...stylex.props(styles.pick)}>
-          <Select
-            items={published.map(({ version }) => ({
-              value: String(version),
-              label: nameOf(version),
-            }))}
-            onValueChange={(value) => {
-              if (value !== null) {
-                setChosen(Number(value));
-              }
-            }}
-            value={String(chosen)}
-          >
-            <SelectTrigger aria-label={t`Version`} size="sm">
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent />
-          </Select>
-          <Button
-            disabled={busy}
-            onClick={() => {
-              void readSource();
-            }}
-            size="sm"
-            variant="outline"
-          >
-            {t`Its source files`}
-          </Button>
-        </div>
-        {failure === undefined ? null : (
-          <Alert variant="destructive">
-            <AlertDescription>{failure}</AlertDescription>
-          </Alert>
-        )}
-        {source === undefined ? null : (
-          <ItemGroup
-            separated
-            aria-label={t`The source files of version ${sourceVersion}`}
-          >
-            {Object.entries(source.files).map(([path, text]) => (
-              <Item key={path} size="xs">
-                <ItemMedia>
-                  <Icon icon={FileIcon} />
-                </ItemMedia>
-                <ItemContent>
-                  <ItemTitle>
-                    <code>{path}</code>
-                  </ItemTitle>
-                </ItemContent>
-                <ItemActions>
-                  <Button
-                    aria-label={t`Download ${path}`}
-                    onClick={() => {
-                      save(path, text);
-                    }}
-                    size="sm"
-                    variant="ghost"
-                  >
-                    <Icon icon={DownloadIcon} />
-                    {t({ message: "Download", context: "download a file" })}
-                  </Button>
-                </ItemActions>
-              </Item>
-            ))}
-          </ItemGroup>
-        )}
-      </div>
-    </SectionCard>
+    <>
+      {children(open)}
+      {builder ? (
+        <Dialog
+          open={shown !== undefined}
+          onOpenChange={(next) => {
+            if (!next) {
+              setShown(undefined);
+            }
+          }}
+        >
+          <DialogContent>
+            <DialogHeader>
+              <DialogTitle>{t`Source files of ${label}`}</DialogTitle>
+            </DialogHeader>
+            <DialogBody>
+              <ErrorText>{failure}</ErrorText>
+              {files === undefined ? waiting : <SourceFiles files={files} />}
+            </DialogBody>
+          </DialogContent>
+        </Dialog>
+      ) : null}
+    </>
   );
 };
