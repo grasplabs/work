@@ -773,11 +773,10 @@ test("the chat on every other page carries on the open chat, and Chat starts afr
   const tag = crypto.randomUUID().slice(0, 8);
   const question = `From another page ${tag}?`;
 
-  // Opened from its bar on another page, it takes a question there.
+  // Opened from its button on another page, it takes a question there.
   await page.goto("/apps");
   const chat = page.getByRole("region", { name: "Chat" });
-  // The bar's box while the chat is closed, the chat's own while it is open:
-  // one text, shown in one at a time.
+  // The chat's own box, once it is open.
   const box = page.getByRole("textbox", { name: "Ask Grasp" });
   await page.getByRole("button", { name: "Show or hide the chat" }).click();
   await expect(chat).toBeVisible();
@@ -798,12 +797,13 @@ test("the chat on every other page carries on the open chat, and Chat starts afr
   // The page stayed where it was.
   expect(new URL(page.url()).pathname).toBe("/apps");
 
-  // Closed, it is the bar again; what is typed there is still there as
-  // the chat opens again, on the same chat.
+  // What is typed and not sent stays as the chat closes, and is there
+  // again as it opens, on the same chat.
+  await box.fill(`Half a thought ${tag}`);
   await chat.getByRole("button", { name: "Close" }).click();
   await expect(chat).toBeHidden();
-  await box.fill(`Half a thought ${tag}`);
   await page.keyboard.press("ControlOrMeta+j");
+  await expect(chat).toBeVisible();
   await expect(
     messages.getByRole("article", { name: "You" }).first()
   ).toContainText(question);
@@ -830,10 +830,10 @@ test("the chat on every other page carries on the open chat, and Chat starts afr
   ).toContainText(second);
 
   // On Chat, from the sidebar, there is no chat beside the page nor its
-  // bar (the page is where to ask), and both chats are in its window.
+  // button (the page is where to ask), and both chats are in its window.
   await page
     .getByRole("navigation", { name: "Main" })
-    .getByRole("link", { name: "Chat" })
+    .getByRole("link", { name: "Chat", exact: true })
     .click();
   await expect(page).toHaveURL(/\/$/u);
   await expect(chat).toHaveCount(0);

@@ -35,6 +35,7 @@ import { droppedUnder, withSessionOn } from "../test-core.ts";
 import { wordsOf } from "../test-words.ts";
 import { activeChat, forgetActiveChats, setActiveChat } from "./active-chat.ts";
 import { LoadedChatPage } from "./chat-page.tsx";
+import { openedStarting, starting } from "./chat-starts.ts";
 import { GlobalChatProvider, useGlobalChat } from "./global-chat.tsx";
 import type { GlobalChat } from "./global-chat.tsx";
 import { setPending } from "./pending-question.ts";
@@ -146,11 +147,14 @@ const opened = async (
   /** The files each question sent names. */
   const named: string[][] = [];
   const rename = vi.fn<(id: string, title: string) => Promise<void>>();
+  /** Core's push of the person's list, once the page follows it. */
+  let pushList: ((update: ChatListUpdate) => void) | undefined;
   const chats = {
     rename,
     offered: async () =>
       await Promise.resolve({ models: ["openai/gpt-5"], efforts: {} }),
     watchList: async (onUpdate: (update: ChatListUpdate) => void) => {
+      pushList = onUpdate;
       onUpdate({
         kind: "first",
         chats: [summaryOf(first)],
@@ -243,7 +247,19 @@ const opened = async (
     await router.load();
   });
   await settled();
-  return { asked, attachedWith, named, rename, router };
+  /** Core pushes `chats` changed in the person's list. */
+  const listChanged = (...changed: ChatSummary[]) => {
+    act(() => {
+      pushList?.({
+        kind: "changed",
+        chats: changed,
+        removed: [],
+        archived: 0,
+        searchComplete: true,
+      });
+    });
+  };
+  return { asked, attachedWith, named, rename, router, listChanged };
 };
 
 /** The box to ask in, if the page has one. */
@@ -257,6 +273,19 @@ const typed = async (text: string): Promise<void> => {
       throw new Error("No box to ask in");
     }
     typeInPrompt(into, text);
+    await Promise.resolve();
+  });
+};
+
+/** Takes back all that is typed, as a person deletes it. */
+const cleared = async (): Promise<void> => {
+  await act(async () => {
+    const into = box();
+    if (into === null) {
+      throw new Error("No box to ask in");
+    }
+    into.replaceChildren();
+    typeInPrompt(into, "");
     await Promise.resolve();
   });
 };
@@ -356,6 +385,19 @@ const buttonLabelled = (name: string): HTMLButtonElement | undefined =>
   [...document.querySelectorAll("button")].find(
     (each) => each.getAttribute("aria-label") === name || wordsOf(each) === name
   );
+
+/**
+ * The chat page head's title: renamed where it stands once it is the
+ * head's own (InlineEdit), else only shown.
+ */
+const headTitle = () => {
+  const own = document.querySelector('header [data-slot="inline-edit"] button');
+  const shown = own ?? document.querySelector("header");
+  return {
+    renamable: own !== null,
+    words: shown === null ? undefined : wordsOf(shown),
+  };
+};
 
 const press = async (control: HTMLElement | undefined) => {
   if (control === undefined) {
@@ -547,6 +589,120 @@ describe("a chat's own page", () => {
     expect(document.querySelector("header")?.textContent).toContain(
       "Chat leave"
     );
+  });
+
+  it("says a chat Chat's start opened is being named while its name is still its first words, then draws in the name the person's list brings, and names it as it stands when opened again", async () => {
+    // The name drawn in is handed to the page's head on a clock of the
+    // test's own, moved on by hand.
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      // The name its start gave it, which core's reads and the person's
+      // list say until core's own comes.
+      const seed = summaryOf("chat-new").title;
+      starting("chat-new", { key: crypto.randomUUID(), title: seed });
+      openedStarting("chat-new");
+      const { listChanged } = await opened("chat-new");
+      const naming = headTitle();
+
+      // Core's name comes through the list alone: its read still says the seed.
+      listChanged({ ...summaryOf("chat-new"), title: "Late invoices" });
+      const drawing = headTitle();
+      act(() => {
+        vi.advanceTimersByTime(300);
+      });
+      const named = headTitle();
+      act(() => {
+        root?.unmount();
+      });
+      await opened("chat-new");
+
+      expect({ naming, drawing, named, again: headTitle() }).toStrictEqual({
+        naming: { renamable: false, words: "Naming the chat" },
+        drawing: { renamable: false, words: "Late invoices" },
+        named: { renamable: true, words: "Late invoices" },
+        again: { renamable: true, words: seed },
+      });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("names a chat Chat's start opened as it stands when opened again after it was left while still being named", async () => {
+    const seed = summaryOf("chat-new").title;
+    starting("chat-new", { key: crypto.randomUUID(), title: seed });
+    openedStarting("chat-new");
+    await opened("chat-new");
+    const naming = headTitle();
+    act(() => {
+      root?.unmount();
+    });
+    await opened("chat-new");
+
+    expect({ naming, again: headTitle() }).toStrictEqual({
+      naming: { renamable: false, words: "Naming the chat" },
+      again: { renamable: true, words: seed },
+    });
+  });
+
+  it("opens Rename from the menu at once while the chat is still being named, keeps what is typed when core's name comes, and leaves the name as it stands on Escape", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      const seed = summaryOf("chat-new").title;
+      starting("chat-new", { key: crypto.randomUUID(), title: seed });
+      openedStarting("chat-new");
+      const { listChanged, rename } = await opened("chat-new");
+      const naming = headTitle();
+
+      await press(buttonLabelled("More for this chat"));
+      await press(
+        [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find(
+          (item) => wordsOf(item) === "Rename"
+        )
+      );
+      const field = renameField();
+      const focused = field !== null && document.activeElement === field;
+      await act(async () => {
+        if (field !== null) {
+          Reflect.getOwnPropertyDescriptor(
+            HTMLInputElement.prototype,
+            "value"
+          )?.set?.call(field, "Annual review");
+          field.dispatchEvent(new Event("input", { bubbles: true }));
+        }
+        await Promise.resolve();
+      });
+      listChanged({ ...summaryOf("chat-new"), title: "Late invoices" });
+      const kept = renameField()?.value;
+      await act(async () => {
+        renameField()?.dispatchEvent(
+          new KeyboardEvent("keydown", { key: "Escape", bubbles: true })
+        );
+        await Promise.resolve();
+      });
+      await settled();
+      act(() => {
+        vi.advanceTimersByTime(12_300);
+      });
+      await settled();
+
+      expect({
+        naming,
+        focused,
+        kept,
+        open: renameField() !== null,
+        head: headTitle(),
+        renamed: rename.mock.calls,
+      }).toStrictEqual({
+        naming: { renamable: false, words: "Naming the chat" },
+        focused: true,
+        kept: "Annual review",
+        open: false,
+        head: { renamable: true, words: "Late invoices" },
+        renamed: [],
+      });
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("keeps its own chat open and asks only in it when something late selects another", async () => {
@@ -852,34 +1008,33 @@ describe("a chat's own page", () => {
     expect(seen.chat?.summary?.title).toBe("Chat chat-b");
   });
 
-  it("takes a question while the answer is written, Stop standing beside Send", async () => {
+  it("takes a question while the answer is written, in one button: Stop in an empty box, Send in its place once something is typed", async () => {
     const { asked } = await opened("chat-a", undefined, answeringWithQueued);
     await settled();
-    const stopAtRest = buttonLabelled("Stop") !== undefined;
+    const atRest = offered();
     await typed("Spain?");
-    const stopBeside = buttonLabelled("Stop") !== undefined;
+    const withText = offered();
     await sent();
 
     expect({
-      stopAtRest,
-      stopBeside,
+      atRest,
+      withText,
       asked,
       // Taken while the answer is still written: the box empty for the next.
       box: box()?.textContent,
-      stillWriting: buttonLabelled("Stop") !== undefined,
+      stillWriting: offered(),
     }).toStrictEqual({
-      stopAtRest: true,
-      stopBeside: true,
+      atRest: { stop: true, send: false, working: true },
+      withText: { stop: false, send: true, working: false },
       asked: ["send chat-a Spain?"],
       box: "",
-      stillWriting: true,
+      stillWriting: { stop: true, send: false, working: true },
     });
   });
 
-  it("gives the text the focus when the keys press the Stop beside Send, which goes as the answer stops", async () => {
+  it("gives the text the focus when the keys press Stop, which goes as the answer stops", async () => {
     await opened("chat-a", undefined, answeringWithQueued);
     await settled();
-    await typed("Spain?");
     const stop = buttonLabelled("Stop");
     act(() => {
       stop?.focus();
@@ -1101,7 +1256,7 @@ describe("a chat's own page", () => {
     }
   );
 
-  it("shows what was queued under the stop as not answered after Stop, and leaves the box as it was", async () => {
+  it("shows what was queued under the stop as not answered after Stop, the box with no words left as it was, a file in its tray kept", async () => {
     let update: ((next: ChatUpdate) => void) | undefined;
     const { asked } = await opened(
       "chat-a",
@@ -1114,7 +1269,13 @@ describe("a chat's own page", () => {
       }
     );
     await settled();
-    await typed("Also Spain?");
+    // A file alone is no question: Stop still stands in Send's place.
+    await act(async () => {
+      seen.chat?.composer.onAttach?.([new File(["a,b"], "rows.csv")]);
+      await Promise.resolve();
+    });
+    await settled();
+    const stoppable = offered();
     act(() => {
       buttonLabelled("Stop")?.click();
     });
@@ -1152,17 +1313,21 @@ describe("a chat's own page", () => {
     );
 
     expect({
+      stoppable,
       asked,
       kept: kept?.textContent.endsWith("Not answered"),
       box: box()?.textContent,
+      files: seen.chat?.composer.files.map(({ name }) => name),
     }).toStrictEqual({
+      stoppable: { stop: true, send: false, working: true },
       asked: ["cancel chat-a"],
       kept: true,
-      box: "Also Spain?",
+      box: "",
+      files: ["rows.csv"],
     });
   });
 
-  it("offers Stop while the answer waits on the person's decision on a change, in an empty box and beside Send once something is typed: pressed, the answer ends and the change reads declined", async () => {
+  it("offers Stop while the answer waits on the person's decision on a change, in an empty box, Send in its place while something is typed: pressed, the answer ends and the change reads declined", async () => {
     const id = crypto.randomUUID();
     // The answer's run waits on the change its step holds: not working,
     // as core says, and not ended.
@@ -1221,6 +1386,7 @@ describe("a chat's own page", () => {
     const empty = offered();
     await typed("Also add Cleo.");
     const withText = offered();
+    await cleared();
     act(() => {
       buttonLabelled("Stop")?.click();
     });
@@ -1241,7 +1407,7 @@ describe("a chat's own page", () => {
       declined: document.body.textContent.includes("Declined"),
     }).toStrictEqual({
       empty: { stop: true, send: false, working: false },
-      withText: { stop: true, send: true, working: false },
+      withText: { stop: false, send: true, working: false },
       asked: ["cancel chat-a"],
       after: { stop: false, send: true, working: false },
       waiting: false,

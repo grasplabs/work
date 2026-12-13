@@ -441,13 +441,51 @@ const press = async (element: Element | null | undefined): Promise<void> => {
   });
 };
 
-/** A maker or a model in the open control, by its value. */
-const option = (value: string): Element | null =>
-  document.querySelector(`[role="option"][id$="-option-${value}"]`);
+/** The models in the open menu, each by what its row says, and whether it opens levels beside it. */
+const modelRows = (): [string | null, boolean][] =>
+  [
+    ...document.querySelectorAll(
+      '[data-slot="dropdown-menu-content"] > [role="group"] > [role="menuitemradio"], [data-slot="dropdown-menu-sub-trigger"]'
+    ),
+  ].map((each) => [each.textContent, each.hasAttribute("aria-haspopup")]);
 
-/** How hard the chosen model thinks, in the open control, if it does. */
-const efforts = (): Element | null =>
-  document.querySelector('[role="group"][aria-label="How hard it thinks"]');
+/** A model's row in the open menu, by its short name at its start. */
+const modelRow = (name: string): Element | undefined =>
+  [
+    ...document.querySelectorAll(
+      '[role="menuitemradio"], [data-slot="dropdown-menu-sub-trigger"]'
+    ),
+  ].find((each) => each.textContent?.startsWith(name));
+
+/** Clicks with a mouse, as a person picks a model that thinks by its row. */
+const clickWithMouse = async (element: Element | undefined): Promise<void> => {
+  await act(async () => {
+    element?.dispatchEvent(
+      new MouseEvent("click", { bubbles: true, cancelable: true, detail: 1 })
+    );
+    await Promise.resolve();
+  });
+};
+
+/** The levels in a model's open submenu: each its name, then what it means. */
+const levelItems = (): Element[] =>
+  [...document.querySelectorAll('[role="menuitemradio"]')].filter((each) =>
+    ["Low", "Medium", "High", "Extra high", "Max"].some((level) =>
+      each.textContent?.startsWith(level)
+    )
+  );
+
+/** A level's name, without what it means under it. */
+const levelName = (item: Element): string | null | undefined =>
+  item.querySelector("span span span")?.textContent;
+
+/** The box's microphone and its circle, in their order, by their names. */
+const ink = (): string[] =>
+  [
+    ...document.querySelectorAll(
+      '[data-slot="prompt-input-speech-button"], [data-slot="prompt-input-submit"]'
+    ),
+  ].map((each) => each.getAttribute("aria-label") ?? "");
 
 /** The files in the box, by their buttons that take each off. */
 const cards = (): string[] =>
@@ -1220,7 +1258,7 @@ describe("Chat's page from Make something", () => {
     });
   });
 
-  it("asks with the model and how hard it thinks picked in one control, and with them again once the page is loaded anew", async () => {
+  it("asks with the model and how hard it thinks picked in one menu, a model that thinks opening its levels beside its row, and with them again once the page is loaded anew", async () => {
     const offer = {
       models: Promise.resolve(["mistral/mistral-large", "anthropic/claude"]),
       efforts: {
@@ -1232,16 +1270,25 @@ describe("Chat's page from Make something", () => {
     };
     const first = await shown(undefined, undefined, offer);
     const atFirst = modelControl()?.getAttribute("aria-label");
+    const trigger = modelControl()?.textContent;
     await press(modelControl());
-    const levelsOfDefault = efforts();
-    await press(option("anthropic"));
-    await press(option("anthropic/claude"));
-    const closedOnPick = document.querySelector('[role="dialog"]') === null;
-    await press(modelControl());
-    const levels = [...(efforts()?.querySelectorAll("button") ?? [])];
-    await press(levels.find((each) => each.textContent === "Max"));
-    await press(modelControl());
+    const rows = modelRows();
+    // Enter on Claude's row, as a tap or hovering it does, opens its levels.
+    await press(modelRow("Claude"));
+    const levels = levelItems();
+    await press(levels.find((each) => levelName(each) === "Max"));
+    const closedOnLevel = modelRow("Claude") === undefined;
     const chosen = modelControl()?.getAttribute("aria-label");
+    await press(modelControl());
+    const rowsOnceChosen = modelRows();
+    const levelsOfChosen = await (async () => {
+      await press(modelRow("Claude"));
+      return levelItems().map((each) => [
+        levelName(each),
+        each.getAttribute("aria-checked"),
+      ]);
+    })();
+    await press(modelControl());
     await asks("Think hard.");
     // Loaded anew: the choice is the person's in this browser.
     act(() => {
@@ -1251,27 +1298,99 @@ describe("Chat's page from Make something", () => {
     const again = await shown(undefined, undefined, offer);
     const reloaded = modelControl()?.getAttribute("aria-label");
     await asks("And again.");
+    // Back to the model that doesn't think, then Claude by a click on its
+    // row: picked in one click, at its own default.
+    await press(modelControl());
+    await press(modelRow("Mistral Large"));
+    await press(modelControl());
+    await clickWithMouse(modelRow("Claude"));
+    const closedOnClick = modelRow("Claude") === undefined;
+    const clicked = modelControl()?.getAttribute("aria-label");
 
     expect({
       atFirst,
-      levelsOfDefault,
-      closedOnPick,
-      levels: levels.map((each) => each.textContent),
+      trigger,
+      rows,
+      levels: levels.map((each) => [levelName(each), each.textContent]),
+      closedOnLevel,
       chosen,
+      rowsOnceChosen,
+      levelsOfChosen,
       sent: first.askedWith,
       reloaded,
       sentAgain: again.askedWith,
+      closedOnClick,
+      clicked,
     }).toStrictEqual({
-      // The default model doesn't think: the control names it alone.
-      atFirst: "Model: mistral-large. Change model",
-      levelsOfDefault: null,
-      closedOnPick: true,
-      levels: ["Low", "Medium", "High", "Max"],
-      chosen: "Model: claude, thinking max. Change model or thinking",
+      // The default model doesn't think: the control names it alone, by
+      // its short name.
+      atFirst: "Model: Mistral Large. Change model",
+      trigger: "Mistral Large",
+      // Only the model that thinks opens levels; no row says one until it
+      // is the chosen model.
+      rows: [
+        ["Mistral Large", false],
+        ["Claude", true],
+      ],
+      // Each level says what it means under its name.
+      levels: [
+        ["Low", "LowQuickest answer"],
+        ["Medium", "MediumBalanced for most work"],
+        ["High", "HighThinks it through first"],
+        ["Max", "MaxMost thorough, slowest"],
+      ],
+      // A level picks its model at that level, and closes the menu.
+      closedOnLevel: true,
+      chosen: "Model: Claude, thinking max. Change model or thinking",
+      // The chosen model says its level at its row's end.
+      rowsOnceChosen: [
+        ["Mistral Large", false],
+        ["ClaudeMax", true],
+      ],
+      levelsOfChosen: [
+        ["Low", "false"],
+        ["Medium", "false"],
+        ["High", "false"],
+        ["Max", "true"],
+      ],
       sent: [{ model: "anthropic/claude", effort: "max" }],
-      reloaded: "Model: claude, thinking max. Change model or thinking",
+      reloaded: "Model: Claude, thinking max. Change model or thinking",
       sentAgain: [{ model: "anthropic/claude", effort: "max" }],
+      closedOnClick: true,
+      clicked: "Model: Claude, thinking medium. Change model or thinking",
     });
+  });
+
+  it("has the microphone before Send in every state, Send quiet until something is typed, and no Dictate in the + menu", async () => {
+    // A browser with a microphone to dictate with.
+    Object.defineProperty(navigator, "mediaDevices", {
+      configurable: true,
+      value: new EventTarget(),
+    });
+    try {
+      await shown();
+      const empty = ink();
+      await press(buttonNamed("Add"));
+      // Each item by its words, without the keys some show after them.
+      const menu = [...document.querySelectorAll('[role="menuitem"]')].map(
+        (each) => each.textContent?.replace(/\u2066.*\u2069$/u, "")
+      );
+      const quiet = document
+        .querySelector('[data-slot="prompt-input-submit"]')
+        ?.getAttribute("aria-disabled");
+      await write("Summarise the week");
+      const typed = ink();
+
+      expect({ empty, quiet, menu, typed }).toStrictEqual({
+        empty: ["Dictate", "Send"],
+        // Nothing to send: out of use as it says, never dimmed.
+        quiet: "true",
+        menu: ["Add files or photos", "Mention an App, workflow or person"],
+        typed: ["Dictate", "Send"],
+      });
+    } finally {
+      Reflect.deleteProperty(navigator, "mediaDevices");
+    }
   });
 
   it("attaches the files picked for a question, takes one off, and sends the question with the other alone, the box then empty of files", async () => {
@@ -1295,12 +1414,19 @@ describe("Chat's page from Make something", () => {
       await Promise.resolve();
     });
     const picked = cards();
+    // Both in the tray over the box, on one list that scrolls sideways.
+    const tray = [
+      ...document.querySelectorAll(
+        '[data-slot="prompt-input-tray"] [data-slot="attachment-group"]'
+      ),
+    ].map((list) => list.querySelectorAll('[data-slot="attachment"]').length);
     await press(buttonNamed("Remove notes.txt"));
     const left = cards();
     await asks("What does the plan say?");
 
     expect({
       picked,
+      tray,
       left,
       attached,
       named,
@@ -1308,6 +1434,7 @@ describe("Chat's page from Make something", () => {
       after: cards(),
     }).toStrictEqual({
       picked: ["Remove plan.md", "Remove notes.txt"],
+      tray: [2],
       left: ["Remove plan.md"],
       attached: ["plan.md"],
       named: [["file-1"]],

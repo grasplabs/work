@@ -10,6 +10,7 @@ import {
   CubeIcon,
   HouseIcon,
   MessageSquareIcon,
+  PlusIcon,
   RepeatIcon,
   SettingsIcon,
   UserSparklesIcon,
@@ -36,6 +37,7 @@ import { HomeMark } from "./home-mark.tsx";
 import { PersonMenu } from "./person-menu.tsx";
 import { FrameLevels } from "./sidebar.tsx";
 import type { SidebarSection } from "./sidebar.tsx";
+import { UnmarkedLink } from "./unmarked-link.tsx";
 import { useWayOut, WayOut } from "./way-out.tsx";
 import type { Outside } from "./way-out.tsx";
 
@@ -153,7 +155,9 @@ const useGroups = ({
     ],
   };
   // The person's recent chats: a group of their own under the workspace,
-  // named; the way to every chat after them, the chats window.
+  // named, and a new chat a press away at its end, Chat's start, which
+  // asks in a chat not made yet; the way to every chat after them, the
+  // chats window.
   const recent: AppShellNavGroup[] =
     chats.rows.length === 0 && chats.more === undefined
       ? []
@@ -163,6 +167,13 @@ const useGroups = ({
             label: t`Chats`,
             rows: chats.rows,
             more: chats.more,
+            action: {
+              label: t`New chat`,
+              icon: PlusIcon,
+              // A way to a new chat, never said to be the page: Chat's
+              // own row says so.
+              render: <UnmarkedLink to="/" />,
+            },
           },
         ];
   return [sections, workspace, ...recent];

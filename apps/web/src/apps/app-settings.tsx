@@ -186,8 +186,7 @@ const styles = stylex.create({
   },
   // Standalone settings pages render borderless crumbs above with top clearance.
   settingsPageTop: { paddingTop: space[3] },
-  // What scrolls runs to the card's foot, its usual room at its own end,
-  // so the last section still scrolls clear of the chat's bar.
+  // What scrolls runs to the card's foot, its usual room at its own end.
   scroll: {
     flexGrow: 1,
     minHeight: 0,

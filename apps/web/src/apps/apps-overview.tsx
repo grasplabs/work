@@ -91,9 +91,9 @@ const styles = stylex.create({
     maxWidth: { default: "15rem", [BAR_NARROW]: "none" },
     marginBlockEnd: { default: space[2], [BAR_NARROW]: 0 },
   },
-  // The page as wide as the pane, its sides and top the pane's room and its
-  // foot clear of the chat's bar, as the reference's app shell gives every
-  // page (one width through the product). The bar measures its width
+  // The page as wide as the pane, its sides and foot the pane's room and its
+  // top clear of the corner controls, as the reference's app shell gives
+  // every page (one width through the product). The bar measures its width
   // (BAR_NARROW).
   page: {
     containerType: "inline-size",
@@ -104,7 +104,7 @@ const styles = stylex.create({
     boxSizing: "border-box",
     paddingInline: space[6],
     paddingTop: `calc(${size.appShellBar} + ${space[3]})`,
-    paddingBottom: space[24],
+    paddingBottom: space[8],
   },
 });
 

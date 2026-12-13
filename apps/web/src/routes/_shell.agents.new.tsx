@@ -14,7 +14,6 @@ import {
   QuestionSkeleton,
   SetupSkeleton,
 } from "../agents/skeletons.tsx";
-import { chatPresence } from "../chat/chat-presence.ts";
 import { CrumbBand } from "../frame/calm-page.tsx";
 import { PageCrumbs } from "../frame/page-crumbs.tsx";
 import { PageNotLoaded } from "../frame/page-states.tsx";
@@ -120,10 +119,9 @@ const NewAgentLoading = () => {
 };
 
 export const Route = createFileRoute("/_shell/agents/new")({
-  // The setup has the whole card, edge to edge on its backdrop, and no
-  // chat box at its foot: it is a task of its own (Ruben, 19 Nov 2026).
-  // The chat stays a press away at the top corner, as on calm pages.
-  staticData: { chat: chatPresence.barless },
+  // The setup has the whole card, edge to edge on its backdrop: it is a
+  // task of its own (Ruben, 19 Nov 2026). The chat stays a press away, as
+  // on every page.
   validateSearch: (
     search: Record<string, unknown>
   ): { way?: NewAgentWay | undefined } => {

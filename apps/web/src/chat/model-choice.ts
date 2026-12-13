@@ -18,8 +18,6 @@ export interface ModelChoice {
 export interface ResolvedChoice {
   model: string;
   effort: ModelEffort | undefined;
-  /** The efforts the model takes, least first; none for one that doesn't think. */
-  levels: readonly ModelEffort[];
 }
 
 /** Whether `value` is one of the efforts, as a stored or picked value may not be. */
@@ -50,7 +48,7 @@ export const resolveChoice = (
     levels.includes(choice.effort)
       ? choice.effort
       : (offered?.default ?? undefined);
-  return { model, effort, levels };
+  return { model, effort };
 };
 
 /**

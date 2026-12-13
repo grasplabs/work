@@ -2073,6 +2073,11 @@ msgstr "Eine Seite, die Ihr Team öffnet"
 msgid "A paused workflow starts no new runs until it is resumed."
 msgstr "Ein pausierter Workflow startet keine neuen Ausführungen, bis er fortgesetzt wird."
 
+#. Under a step of an answer that stopped because someone turned off a permission it used.
+#: src/chat/answer-steps.tsx
+msgid "A permission this step used was turned off while it ran."
+msgstr "Eine Berechtigung, die dieser Schritt nutzte, wurde während des Laufs ausgeschaltet."
+
 #: src/brain/opportunities-page.tsx
 msgid "A person approves"
 msgstr "Eine Person gibt frei"
@@ -4107,6 +4112,11 @@ msgstr "Hintergrund"
 #: src/interview/rating.tsx
 msgid "Bad"
 msgstr "Schlecht"
+
+#: src/chat/composer.tsx
+msgctxt "thinking effort"
+msgid "Balanced for most work"
+msgstr "Ausgewogen für die meisten Aufgaben"
 
 #: src/settings/backdrop-settings.tsx
 msgid "Bayer"
@@ -6626,6 +6636,7 @@ msgstr "Geräte"
 msgid "Diagram"
 msgstr "Diagramm"
 
+#: src/chat/composer.tsx
 #: src/frame/ui-words.tsx
 msgid "Dictate"
 msgstr "Diktieren"
@@ -6742,7 +6753,9 @@ msgstr "Nicht ausgeführt: Diese Person ist nicht mehr im Unternehmen"
 msgid "Didn't start a workflow from a webhook event"
 msgstr "Hat keinen Workflow aus einem Webhook-Ereignis gestartet"
 
+#. Beside a step of an answer that failed, quietly; the answer itself says what to do next.
 #: src/apps/release-controls.tsx
+#: src/chat/answer-steps.tsx
 msgid "Didn't work"
 msgstr "Hat nicht funktioniert"
 
@@ -8090,7 +8103,6 @@ msgctxt "a step's state"
 msgid "failed"
 msgstr "fehlgeschlagen"
 
-#: src/chat/answer-steps.tsx
 #: src/inbox/report-view.tsx
 #: src/settings/ai-providers.tsx
 #: src/workflows/workflow-diagram.tsx
@@ -8730,11 +8742,6 @@ msgstr "Aus Ihrem Interview, Version {version}"
 msgid "Fuji"
 msgstr "Fuji"
 
-#: src/chat/answer-steps.tsx
-msgctxt "a step's error with its trace"
-msgid "Full error"
-msgstr "Vollständiger Fehler"
-
 #: src/frame/panels/head.tsx
 msgid "Full screen"
 msgstr "Vollbild"
@@ -9230,6 +9237,11 @@ msgstr "Grasp konnte diese Änderung gerade nicht festhalten, deshalb wurde nich
 #: src/connections/revocations-by-hand.tsx
 msgid "Grasp couldn't remove its own access at these apps. Until someone removes it there, it may still work."
 msgstr "Grasp konnte seinen eigenen Zugriff bei diesen Apps nicht entfernen. Bis jemand ihn dort entfernt, funktioniert er womöglich noch."
+
+#. Under a step of an answer that didn't work because the place Grasp runs it failed or restarted: nothing the person did.
+#: src/chat/answer-steps.tsx
+msgid "Grasp couldn't run this step right now."
+msgstr "Grasp konnte diesen Schritt gerade nicht ausführen."
 
 #: src/guest-sign-in.tsx
 msgid "Grasp couldn't send the code. Try again."
@@ -10226,7 +10238,6 @@ msgctxt "a model's tokens"
 msgid "Input"
 msgstr "Eingabe"
 
-#: src/chat/answer-steps.tsx
 #: src/frame/ui-words.tsx
 msgctxt "what a tool was given"
 msgid "Input"
@@ -11611,11 +11622,6 @@ msgstr "Standort"
 msgid "Log in to Grasp"
 msgstr "Bei Grasp anmelden"
 
-#: src/chat/answer-steps.tsx
-msgctxt "what a code step logged"
-msgid "Logged"
-msgstr "Protokolliert"
-
 #: src/settings/org-card.tsx
 msgid "Logo"
 msgstr "Logo"
@@ -11988,6 +11994,10 @@ msgstr "Erinnerungen"
 msgid "mention"
 msgstr "Erwähnung"
 
+#: src/chat/composer.tsx
+msgid "Mention an App, workflow or person"
+msgstr "Eine App, einen Workflow oder eine Person erwähnen"
+
 #: src/brain/brain.ts
 msgctxt "folder of the tools named in interviews"
 msgid "Mentioned"
@@ -12066,6 +12076,7 @@ msgstr "Modell: {name}, Denkaufwand {effort, select, low {niedrig} medium {mitte
 msgid "Model: {name}. Change model"
 msgstr "Modell: {name}. Modell ändern"
 
+#: src/chat/composer.tsx
 #: src/settings/ai-providers.tsx
 msgid "Models"
 msgstr "Modelle"
@@ -12239,6 +12250,11 @@ msgstr "Meistens sind es die kleinen Dinge, die sich anhäufen und am Ende den g
 msgid "Most of the time, it’s the small things that pile up and end up making the biggest difference. Until then, Grasp is all yours."
 msgstr "Meistens sind es die kleinen Dinge, die sich anhäufen und am Ende den größten Unterschied machen. Bis dahin gehört Grasp ganz Ihnen."
 
+#: src/chat/composer.tsx
+msgctxt "thinking effort"
+msgid "Most thorough, slowest"
+msgstr "Am gründlichsten, am langsamsten"
+
 #: src/apps/field-editor.tsx
 #: src/settings/ai-providers.tsx
 msgid "Move {name} down"
@@ -12398,6 +12414,10 @@ msgstr "Genannt, nicht verknüpft"
 msgid "Names {title} under {under}"
 msgstr "Nennt {title} unter {under}"
 
+#: src/chat/chat-title.tsx
+msgid "Naming the chat"
+msgstr "Chat wird benannt"
+
 #: src/interview/guide.tsx
 msgid "Need a break? Click on me."
 msgstr "Kurze Pause? Klick auf mich."
@@ -12512,6 +12532,7 @@ msgstr "Neues Ziel der Geschäftsführung"
 
 #: src/chat/chat-panel.tsx
 #: src/chat/chat-window.tsx
+#: src/frame/app-sidebar.tsx
 msgid "New chat"
 msgstr "Neuer Chat"
 
@@ -14369,10 +14390,6 @@ msgstr "Offene Aufgaben und ihre Fälligkeitsdaten."
 msgid "Open the App"
 msgstr "App öffnen"
 
-#: src/chat/chat-bar.tsx
-msgid "Open the chat"
-msgstr "Den Chat öffnen"
-
 #: src/home/home-notice-body.tsx
 msgid "Open the connection"
 msgstr "Verbindung öffnen"
@@ -14721,10 +14738,6 @@ msgstr "Ein Teil des archivierten Audit-Trails kann nicht gelesen werden. Wähle
 #: src/routes/_shell.brain.sections.$sectionId.tsx
 msgid "Part of the brain not found"
 msgstr "Teil des Brains nicht gefunden"
-
-#: src/chat/answer-steps.tsx
-msgid "Part of what came back was left out, to fit what the model reads."
-msgstr "Ein Teil der Rückgabe wurde weggelassen, damit sie in das passt, was das Modell liest."
 
 #: src/inbox/outcome-details.tsx
 msgid "Part of what was sent is cut short above. Show it all, or exactly what was sent, before you say it didn't happen."
@@ -15436,6 +15449,11 @@ msgstr "Schnell und sorgfältig. Gut für die meisten Aufgaben."
 #: src/connections/connector-row.tsx
 msgid "Quick view {app}"
 msgstr "Schnellansicht {app}"
+
+#: src/chat/composer.tsx
+msgctxt "thinking effort"
+msgid "Quickest answer"
+msgstr "Schnellste Antwort"
 
 #: src/brain/interview-teams.tsx
 msgid "Quiet"
@@ -16382,11 +16400,6 @@ msgid "Rests on"
 msgstr "Beruht auf"
 
 #: src/workflows/step-inspector.tsx
-msgid "Result"
-msgstr "Ergebnis"
-
-#: src/chat/answer-steps.tsx
-msgctxt "what a tool gave back"
 msgid "Result"
 msgstr "Ergebnis"
 
@@ -17781,7 +17794,6 @@ msgid "Show key"
 msgstr "Schlüssel anzeigen"
 
 #: src/agents/agent-overview.tsx
-#: src/chat/answer-steps.tsx
 #: src/chat/approval-parts.tsx
 #: src/chat/held-writes.tsx
 #: src/connections/app/words.ts
@@ -17793,7 +17805,6 @@ msgstr "Weniger anzeigen"
 #: src/brain/learned-section.tsx
 #: src/brain/memories-page.tsx
 #: src/brain/sources-page.tsx
-#: src/chat/answer-steps.tsx
 #: src/chat/approval-parts.tsx
 #: src/connections/app/words.ts
 #: src/drafts/draft-history.tsx
@@ -18744,7 +18755,6 @@ msgctxt "stop a workflow's run"
 msgid "Stop"
 msgstr "Stoppen"
 
-#: src/chat/composer.tsx
 #: src/frame/ui-words.tsx
 msgctxt "stop an answer"
 msgid "Stop"
@@ -19846,10 +19856,6 @@ msgstr "Die Daten haben sich beim Laden geändert. Versuchen Sie es erneut."
 msgid "The data isn't JSON."
 msgstr "Die Daten sind kein JSON."
 
-#: src/chat/composer.tsx
-msgid "The default"
-msgstr "Der Standard"
-
 #: src/settings/ai-providers.tsx
 msgid "The default model's provider was removed. Choose a new default."
 msgstr "Der Anbieter des Standardmodells wurde entfernt. Wählen Sie ein neues Standardmodell."
@@ -20580,6 +20586,16 @@ msgstr "Denkt nach"
 msgctxt "how hard a model thinks"
 msgid "Thinking"
 msgstr "Denken"
+
+#: src/chat/composer.tsx
+msgctxt "thinking effort"
+msgid "Thinks it through first"
+msgstr "Denkt es erst durch"
+
+#: src/chat/composer.tsx
+msgctxt "thinking effort"
+msgid "Thinks longer, slower"
+msgstr "Denkt länger nach, langsamer"
 
 #: src/agents/setup/thinking-step.tsx
 msgid "Thinks longer. For tricky questions."
@@ -21599,6 +21615,11 @@ msgstr "Dieser Start wartet nicht mehr auf Sie: Er wurde bestätigt, abgelehnt o
 #: src/error-words.ts
 msgid "This step failed too many times, so the run stopped."
 msgstr "Dieser Schritt ist zu oft fehlgeschlagen, daher wurde die Ausführung gestoppt."
+
+#. Under a step of an answer that ran past its time.
+#: src/chat/answer-steps.tsx
+msgid "This step took too long, so Grasp stopped it."
+msgstr "Dieser Schritt hat zu lange gedauert, deshalb hat Grasp ihn angehalten."
 
 #: src/error-words.ts
 msgid "This step waited too long because too many other workflow steps were running, so it stopped. Try again later."
@@ -24195,10 +24216,6 @@ msgstr "Wen Sie {label} nutzen lassen, kann alles in den ausgewählten Orten les
 #: src/apps/release-controls.tsx
 msgid "Why"
 msgstr "Warum"
-
-#: src/chat/answer-steps.tsx
-msgid "Why it failed"
-msgstr "Warum er fehlschlug"
 
 #: src/brain/brain.ts
 msgid "Why now"

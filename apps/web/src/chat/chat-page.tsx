@@ -6,6 +6,7 @@ import { colors, font, size, space } from "@grasp-os/ui/lib/tokens.stylex";
 import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { flushSync } from "react-dom";
 
 import {
   LoadingLines,
@@ -14,13 +15,18 @@ import {
 } from "../frame/page-states.tsx";
 import type { Loaded } from "../load-from-core.tsx";
 import { setActiveChat } from "./active-chat.ts";
-import { boxOf, ChatConversation, ChatFooter } from "./chat-body.tsx";
+import {
+  boxOf,
+  ChatConversation,
+  chatColumn,
+  ChatFooter,
+} from "./chat-body.tsx";
 import { useChatList } from "./chat-list.ts";
 import { ChatMoreMenu, useRenameChat } from "./chat-more.tsx";
+import { ChatTitleComing, useTitleStage } from "./chat-title.tsx";
 import { useFollowedChat } from "./chat-watch.ts";
 import { useGlobalChat } from "./global-chat.tsx";
 import { usePending } from "./pending-question.ts";
-import { reading } from "./reading.stylex.ts";
 
 // A chat as its own page (routes/_shell.chats.$chatId.tsx): its title in
 // a borderless top row, renamed where it stands or from the chat's menu
@@ -78,18 +84,6 @@ const styles = stylex.create({
     alignItems: "center",
     gap: space["2"],
   },
-  // One reading column in the middle: the thread over the box.
-  column: {
-    display: "flex",
-    flexDirection: "column",
-    flexGrow: 1,
-    minHeight: 0,
-    width: "100%",
-    maxWidth: reading.width,
-    marginInline: "auto",
-    paddingBlockStart: space["2"],
-    paddingInline: space["4"],
-  },
 });
 
 /** Chat `chatId`'s page; `title` as core named it when the page loaded. */
@@ -132,8 +126,13 @@ export const ChatPage = ({
   const summary = ours ? chat.summary : undefined;
   // As the person's list has it until the page's own read answers.
   const listed = useChatList().chats.find(({ id }) => id === chatId);
-  // Renamed since, or named by its agent once a turn ended: the newer name.
-  const name = summary?.title ?? title ?? listed?.title ?? words.title;
+  // Opened by Chat's start as it started the chat: its title comes in
+  // (chat-title.tsx), never its first question shown and then swapped.
+  // Its names newest first: renamed since or named once a turn ended, as
+  // the page loaded it, and as the person's list has it.
+  const titled = useTitleStage(chatId, [summary?.title, title, listed?.title]);
+  const { stage } = titled;
+  const name = titled.name ?? words.title;
   const { state, isMobile } = useSidebar();
   const away = isMobile || state === "collapsed";
   const uiWords = useI18n();
@@ -153,18 +152,22 @@ export const ChatPage = ({
         {...stylex.props(styles.header, away && styles.headerWithTrigger)}
       >
         <div {...stylex.props(styles.title)}>
-          <InlineEdit
-            aria-label={uiWords.appShell.rename}
-            editing={renaming}
-            errorText={errorText}
-            maxLength={maxLength}
-            onEditingChange={setRenaming}
-            onSubmit={handleRename}
-            value={name}
-            variant="popup"
-          >
-            <span {...stylex.props(styles.titleText)}>{name}</span>
-          </InlineEdit>
+          {stage === "named" ? (
+            <InlineEdit
+              aria-label={uiWords.appShell.rename}
+              editing={renaming}
+              errorText={errorText}
+              maxLength={maxLength}
+              onEditingChange={setRenaming}
+              onSubmit={handleRename}
+              value={name}
+              variant="popup"
+            >
+              <span {...stylex.props(styles.titleText)}>{name}</span>
+            </InlineEdit>
+          ) : (
+            <ChatTitleComing name={name} stage={stage} />
+          )}
         </div>
         {summary === undefined ? null : (
           <div {...stylex.props(styles.actions)}>
@@ -172,6 +175,12 @@ export const ChatPage = ({
               chat={summary}
               key={summary.id}
               onRename={() => {
+                // Its name still coming: the head takes its own title now,
+                // drawn before the rename opens, so the rename opens as from
+                // a press on it and its field takes the focus.
+                flushSync(() => {
+                  titled.finish();
+                });
                 setRenaming(true);
               }}
               sourceNames={sourceNames}
@@ -179,7 +188,7 @@ export const ChatPage = ({
           </div>
         )}
       </header>
-      <section aria-label={name} {...stylex.props(styles.column)}>
+      <section aria-label={name} {...stylex.props(chatColumn.column)}>
         {ours ? (
           <>
             <ChatConversation

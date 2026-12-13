@@ -101,7 +101,6 @@ import {
 } from "react";
 import type {
   ClipboardEvent,
-  ComponentType,
   DragEvent,
   FocusEvent,
   KeyboardEvent,
@@ -118,6 +117,7 @@ import {
   ArrowUpIcon,
   AudioWaveformIcon,
   CheckIcon,
+  ChevronDownIcon,
   ChevronRightIcon,
   Icon,
   InfoIcon,
@@ -145,7 +145,6 @@ import {
 import { popup } from "../lib/tokens.values";
 import {
   announce,
-  assignRef,
   className,
   isBlank,
   isDevelopment,
@@ -173,6 +172,7 @@ import {
 } from "./attachment";
 import type { AttachmentState } from "./attachment";
 import { Button } from "./button";
+import { buttonMarker, ghostVars } from "./button.stylex";
 import {
   Collapsible,
   CollapsibleContent,
@@ -339,11 +339,6 @@ export interface PromptInputProps {
    * reaches from the bar's foot to its top, so what it draws can rise from the card's edge.
    */
   voiceField?: () => Promise<StartVoiceField>;
-  /**
-   * A product's own drawing of what a dictation hears, over the text, in place of the lighter
-   * words after it. The editor still holds those words, unseen, for the room they take.
-   */
-  heard?: ComponentType<PromptInputHeardProps>;
   /** The form's name, said as the person enters it ("Message the assistant"). */
   "aria-label"?: string;
   /** Layout only: where it sits and how wide it is. It stands at most `prompt-input-width` wide. */
@@ -355,14 +350,6 @@ export type StartVoiceField = (
   canvas: HTMLCanvasElement,
   options: VoiceFieldOptions
 ) => VoiceField;
-
-/** What a product's drawing of a dictation's words is given. */
-export interface PromptInputHeardProps {
-  /** The text's own element, which the words are drawn over. */
-  editor: HTMLDivElement | null;
-  /** What the dictation has heard but not settled on. */
-  interim: string;
-}
 
 /** Every prop a PromptInputHeader takes. */
 export interface PromptInputHeaderProps {
@@ -482,6 +469,16 @@ export interface PromptInputActionMenuTriggerProps {
   style?: LayoutStyle;
 }
 
+/** Every prop a PromptInputMenuChip takes. */
+export interface PromptInputMenuChipProps {
+  /** The words: what is chosen, by its short name ("Opus 5.5"). */
+  children: ReactNode;
+  /** Its name, when its words do not say all of it ("Model: Opus 5.5. Change model"). */
+  "aria-label"?: string;
+  /** Layout only. */
+  style?: LayoutStyle;
+}
+
 /** Every prop a PromptInputActionMenuContent takes: DropdownMenuContent's. */
 export type PromptInputActionMenuContentProps = DropdownMenuContentProps;
 
@@ -554,8 +551,11 @@ export interface PromptInputAttachmentProps {
 
 /** Every prop a PromptInputBanner takes. */
 export interface PromptInputBannerProps {
-  /** The notice, in one short line ("You have used this month's questions"). */
-  children: ReactNode;
+  /**
+   * The notice, in one short line ("You have used this month's questions"). Left out, the strip
+   * holds its `tray` alone.
+   */
+  children?: ReactNode;
   /**
    * The mark before the words, or `false` for none.
    * @default the variant's
@@ -571,6 +571,11 @@ export interface PromptInputBannerProps {
   variant?: "default" | "warning" | "destructive";
   /** One action at the end, such as a small Button ("See usage"). On a narrow card it stands under the words. */
   action?: ReactNode;
+  /**
+   * A row under the line, such as the files the message will carry (an AttachmentGroup): one line
+   * at every width, which scrolls sideways rather than grows.
+   */
+  tray?: ReactNode;
   /**
    * Shows a close button at the end, named by the I18nProvider (`alert.close`), and runs as it
    * is pressed: the product takes the banner away, and focus goes to the text.
@@ -820,6 +825,11 @@ export interface PromptInputSpeechButtonProps {
    * @default false
    */
   disabled?: boolean;
+  /**
+   * A few words in a tooltip: what it does, or, out of use, why. Out of use with one, it keeps the
+   * focus (`aria-disabled`), so the keyboard reaches why too.
+   */
+  tooltip?: ReactNode;
   /** Layout only. */
   style?: LayoutStyle;
 }
@@ -871,6 +881,15 @@ export interface PromptInputVoiceProps {
 
 const FORCED = media.forcedColors;
 const REDUCED = media.reducedMotion;
+const HOVER = media.hover;
+// A capsule opened into a card: a step less round than the capsule's 48px row (24px), 22px.
+const CARD_CORNER = `calc(${radius.promptInputRadius} - 2px)`;
+// The capsule's own corner: half its 48px row (its 8px and half its 32px controls), so its ends are
+// true half circles and its corner eases to the card's 22px and back with no jump, as a corner
+// written as radius.full (thousands of pixels) never could.
+const CAPSULE_CORNER = `calc(${space["2"]} + ${space["4"]})`;
+// The tray tucked over a capsule: its top corners a step tighter than the card's.
+const TRAY_CORNER = `calc(${radius.promptInputRadius} - ${space["1"]} - 2px)`;
 const TYPING = media.maxSmOrCoarse;
 const COARSE = media.pointerCoarse;
 // A footer too narrow to keep the count beside Submit: under 30rem. A container query cannot read
@@ -951,6 +970,11 @@ const styles = stylex.create({
     borderRadius: radius.promptInputRadius,
     cornerShape: radius.shape,
   },
+  // A capsule's box: as round as it is tall, its ends true half circles. A squircle's corner reads
+  // boxy at a capsule's size, so its corners are round arcs.
+  roomCapsule: { borderRadius: CAPSULE_CORNER, cornerShape: "round" },
+  // A one-row card opened into a card, a step less round than its capsule, its corners round arcs.
+  roomTall: { borderRadius: CARD_CORNER, cornerShape: "round" },
   // The working light, behind the card so only what reaches past its top edge shows: three soft
   // beams travelling along the edge at three speeds, light moving and never a spinner. Its layer
   // reaches past the card's top and foot, not its sides, so it never widens the page. Only
@@ -1070,6 +1094,60 @@ const styles = stylex.create({
     },
     animationFillMode: "forwards",
   },
+  // A menu chip's Button draws no fill of its own: the chip draws it, in its own round shape.
+  chipRoom: {
+    display: "contents",
+    [ghostVars.hover]: "transparent",
+    [ghostVars.active]: "transparent",
+  },
+  // The chip's words and chevron, a size down from a Button's, at regular weight. It lies over the
+  // whole Button (its padding taken back), a pill: muted at rest; under the pointer and while its
+  // menu is open, in ink over a whisper of a tint.
+  chip: {
+    display: "inline-flex",
+    alignItems: "center",
+    columnGap: space["1"],
+    minWidth: 0,
+    marginBlock: `calc((${font.textSmLine} - ${size.controlXs}) / 2)`,
+    marginInline: `calc(-1 * ${space["2"]})`,
+    paddingBlock: `calc((${size.controlXs} - ${font.textSmLine}) / 2)`,
+    paddingInline: `calc(${space["2"]} + ${space["1"]} / 2)`,
+    borderRadius: radius.full,
+    cornerShape: "round",
+    fontSize: font.textXs,
+    lineHeight: font.textSmLine,
+    fontWeight: font.weightNormal,
+    whiteSpace: "nowrap",
+    color: {
+      default: colors.mutedForeground,
+      [stylex.when.ancestor(":hover", buttonMarker)]: {
+        default: null,
+        [HOVER]: colors.foreground,
+      },
+      [stylex.when.ancestor("[data-open]", buttonMarker)]: colors.foreground,
+      [FORCED]: "inherit",
+    },
+    backgroundColor: {
+      default: "transparent",
+      [stylex.when.ancestor(":hover", buttonMarker)]: {
+        default: null,
+        [HOVER]: colors.accent,
+      },
+      [stylex.when.ancestor("[data-open]", buttonMarker)]: {
+        default: colors.accent,
+        [FORCED]: "transparent",
+      },
+    },
+    transitionProperty: "color, background-color",
+    transitionDuration: { default: duration.hover, [REDUCED]: "0s" },
+    transitionTimingFunction: duration.ease,
+  },
+  // Its chevron, a step smaller than its words' icons.
+  chipChevron: {
+    [iconVars.size]: `calc(${size.iconSm} * 0.75)`,
+    display: "inline-flex",
+    flexShrink: 0,
+  },
   mint: { color: colors.mint },
   lavender: { color: colors.lavender },
   info: { color: colors.info },
@@ -1078,8 +1156,9 @@ const styles = stylex.create({
   // The card: text over the footer, the one corner of the prompt input, drawn crisp: a hairline
   // edge, the outline Button's own, and a short, tight lift under it rather than a wide soft
   // shadow. Its parts keep their own insets (the text 16px, the footer's buttons 8px, which the
-  // card's corner nests round). While the text has focus the edge goes a step stronger with a halo
-  // hardly there: no ring, the caret says where the words go.
+  // card's corner nests round). While the text has focus the edge goes a step stronger (a field's
+  // edge under a pointer): no ring and no halo, the caret says where the words go. The card's own
+  // edge, never the shared field-edge-focus, so every other field keeps its stronger focus.
   card: {
     [iconVars.size]: size.iconSm,
     [iconVars.stroke]: size.iconStroke,
@@ -1099,8 +1178,8 @@ const styles = stylex.create({
     backgroundColor: { default: colors.card, ":disabled": colors.muted },
     boxShadow: {
       default: `inset 0 0 0 ${size.hairline} ${colors.bevelMutedBorder}, ${cardLift}`,
-      // Writing in it: the edge a step stronger and a halo hardly there, so the card stays calm.
-      ":has([contenteditable=true]:focus)": `inset 0 0 0 ${size.hairline} ${colors.inputBorderHover}, 0 0 0 3px color-mix(in oklab, ${colors.inputFocusHalo} 50%, transparent), ${cardLift}`,
+      // Writing in it: a crisp hairline in every field's focus edge, with no outer halo.
+      ":has([contenteditable=true]:focus)": `inset 0 0 0 ${size.hairline} ${colors.inputBorderFocus}, ${cardLift}`,
     },
     color: colors.foreground,
     cursor: { default: "text", ":disabled": "not-allowed" },
@@ -1136,14 +1215,32 @@ const styles = stylex.create({
     gridTemplateAreas: '"header header header" "start field end"',
     alignItems: "center",
     columnGap: space["2"],
-    padding: space["3"],
+    // A capsule: 32px controls 8px from its edge, 48px tall, as round as it is tall, its ends true
+    // half circles (round arcs: a squircle's corner reads boxy at this size).
+    padding: space["2"],
+    borderRadius: CAPSULE_CORNER,
+    cornerShape: "round",
+    // Flat and calm: a hairline edge and a one-pixel contact shadow in the faintest shade, barely
+    // there and never a halo under it, in light and dark alike. Writing in it, the edge itself takes
+    // every field's focus edge, crisp one pixel, with no halo.
+    boxShadow: {
+      default: `inset 0 0 0 ${size.hairline} ${colors.border}, 0 1px 1px ${colors.shadowColorFaint}`,
+      ":has([contenteditable=true]:focus)": `inset 0 0 0 ${size.hairline} ${colors.inputBorderFocus}, 0 1px 1px ${colors.shadowColorFaint}`,
+    },
+    // Opening into a card and closing back, the corner eases as the edge does on focus; under reduced
+    // motion it is simply the other shape.
+    transitionProperty: "box-shadow, background-color, border-radius",
+    transitionDuration: { default: duration.hover, [REDUCED]: "0s" },
+    transitionTimingFunction: duration.ease,
   },
-  // The words no longer fit their line: the text takes the row, the tools and Submit go under it.
+  // The words no longer fit their line: the text takes the row, the tools and Submit go under it,
+  // and the capsule opens into a card a step less round.
   compactTall: {
     gridTemplateAreas:
       '"header header header" "field field field" "start . end"',
     // The text a step above the row: each control's touch target reaches the middle between.
     "--tap-room-block": `calc(${space["2"]} / 2)`,
+    borderRadius: CARD_CORNER,
   },
   // A file is dragged over the page: the card is a target, tinted in mint, its words say what a
   // drop does. Over the card itself the tint and the edge go a step stronger.
@@ -1180,11 +1277,11 @@ const styles = stylex.create({
     paddingInline: space["4"],
     paddingBlockStart: space["4"],
   },
-  // In one row the card's 12px is already round the header, which keeps its own inset.
+  // In one row the card's 8px is already round the header, which keeps its own inset.
   compactHeader: {
     gridArea: "header",
-    marginInline: `calc(-1 * ${space["3"]})`,
-    marginBlockStart: `calc(-1 * ${space["3"]})`,
+    marginInline: `calc(-1 * ${space["2"]})`,
+    marginBlockStart: `calc(-1 * ${space["2"]})`,
     marginBlockEnd: space["1"],
   },
   // The files take the header's whole line, their cards 16px from the card's top and side (the
@@ -1285,8 +1382,6 @@ const styles = stylex.create({
       color: `color-mix(in oklch, ${colors.mutedForeground} 60%, transparent)`,
     },
   },
-  // Drawn over the text by the product (`heard`): held here unseen, for the room it takes.
-  interimUnder: { "::after": { color: "transparent" } },
   // The resting row is one line at every width: a placeholder too long for it ends in an ellipsis.
   compactPlaceholder: {
     overflow: "hidden",
@@ -1472,6 +1567,28 @@ const styles = stylex.create({
     // Forced colours drop the fill and the shadow: a real line draws the strip.
     outline: { default: "none", [FORCED]: `${size.hairline} solid CanvasText` },
   },
+  // Over a capsule the strip stands further in, so its sides pass behind the capsule's curve
+  // where it is near flat; its top a step tighter, its top corners round arcs as the capsule's.
+  bannerCompact: {
+    marginInline: space["4"],
+    borderStartStartRadius: TRAY_CORNER,
+    borderStartEndRadius: TRAY_CORNER,
+    cornerShape: "round",
+    paddingBlockStart: space["2"],
+    paddingInline: space["2"],
+    paddingBlockEnd: `calc(${space["2"]} + ${radius.xl})`,
+  },
+  // The tray: one line under the notice, which scrolls sideways and never wraps.
+  // A grid track gives a size-container child (AttachmentGroup) the strip's full width.
+  bannerTray: {
+    display: "grid",
+    gridTemplateColumns: "minmax(0, 1fr)",
+    minWidth: 0,
+    // An AttachmentGroup keeps 4px round its cards for their rings: the strip's own inset holds it.
+    marginInline: `calc(-1 * ${space["1"]})`,
+    marginBlock: `calc(-1 * ${space["1"]})`,
+  },
+  bannerTrayUnder: { marginBlockStart: space["1"] },
   // The mark and the words, a space-2 apart.
   bannerLine: {
     display: "flex",
@@ -1641,10 +1758,11 @@ const styles = stylex.create({
     height: `calc(${size.controlSm} + 2 * ${space["2"]})`,
     pointerEvents: "none",
   },
-  // In one row the card's own inset is the row's: the hill stands on the card's foot.
+  // In one row the card's own inset is the row's (the capsule's 8px): the hill stands on the
+  // card's foot.
   compactCanvas: {
-    bottom: `calc(-1 * ${space["3"]})`,
-    height: `calc(${size.controlSm} + 2 * ${space["3"]})`,
+    bottom: `calc(-1 * ${space["2"]})`,
+    height: `calc(${size.controlSm} + 2 * ${space["2"]})`,
   },
   // A spoken conversation, in the body's and the footer's place: its two rows are the card's own.
   conversation: { display: "contents" },
@@ -1842,9 +1960,8 @@ interface PromptInputContextValue {
   setDictating: (dictating: boolean) => void;
   /** Tells the light over the card how loud the voice is now, 0 to 1 (at each frame, no render). */
   heardAt: (level: number) => void;
-  /** The product's own drawing of a voice, and of a dictation's words, when it has them. */
+  /** The product's own drawing of a voice, when it has one. */
   voiceField: (() => Promise<StartVoiceField>) | undefined;
-  heard: ComponentType<PromptInputHeardProps> | undefined;
   /** Sets what cancels the dictation that listens now: Escape anywhere in the form runs it. */
   setCancelDictation: (cancel: (() => void) | null) => void;
   /** The text's length now, a token as its label, and the most it may be. */
@@ -2464,6 +2581,44 @@ const useTypedQuiet = (
   }, [card, dictating, value]);
 };
 
+/**
+ * While a dictation listens, what it heard last stays in view: its words come after the text, and
+ * once they take the text past its height the text scrolls on with them, unless it was scrolled
+ * back to read.
+ */
+const useHeardInView = (
+  card: { current: HTMLElement | null },
+  dictating: boolean
+) => {
+  useEffect(() => {
+    const editor = card.current?.querySelector<HTMLElement>(
+      '[data-slot="prompt-input-textarea"]'
+    );
+    if (!dictating || editor === null || editor === undefined) {
+      return nothing;
+    }
+    // How tall the text was as the last words came: at its end then, it follows the new ones.
+    let end = 0;
+    const follow = () => {
+      if (editor.scrollTop + editor.clientHeight >= end - 1) {
+        editor.scrollTop = editor.scrollHeight;
+      }
+      end = editor.scrollHeight;
+    };
+    follow();
+    const heard = new MutationObserver(follow);
+    heard.observe(editor, {
+      attributeFilter: ["data-interim"],
+      characterData: true,
+      childList: true,
+      subtree: true,
+    });
+    return () => {
+      heard.disconnect();
+    };
+  }, [card, dictating]);
+};
+
 /** A length as computed ("8px"), in pixels; 0 for one that is not ("normal"). */
 // oxlint-disable-next-line unicorn/prefer-number-coercion -- a length reads "8px", which Number() makes NaN
 const px = (value: string) => Number.parseFloat(value) || 0;
@@ -2751,6 +2906,13 @@ const useFileDrags = (
   return { dragging, over, setOver };
 };
 
+/** The card's own box: a capsule's, or a card's once the one row has gone tall. */
+const roomLook = (compact: boolean, tall: boolean) => [
+  styles.room,
+  compact && styles.roomCapsule,
+  tall && styles.roomTall,
+];
+
 /** The card's look: its surface, the one row (and tall in it), a file dragged over the page. */
 const cardLook = ({
   glass,
@@ -2960,6 +3122,27 @@ const bannerIcons = {
   destructive: TriangleAlertIcon,
 } as const;
 
+/** Over a capsule the strip stands further in. */
+const bannerFit = (form: PromptInputContextValue | null) =>
+  form?.compact === true && styles.bannerCompact;
+
+/** A banner's tray: one line under its notice (`under`), or the strip's whole room. */
+const BannerTray = ({
+  children,
+  under,
+}: {
+  children: ReactNode;
+  under: boolean;
+}) =>
+  isBlank(children) ? null : (
+    <div
+      data-slot="prompt-input-tray"
+      {...stylex.props(styles.bannerTray, under && styles.bannerTrayUnder)}
+    >
+      {children}
+    </div>
+  );
+
 /**
  * A notice above the card that belongs to the prompt input (a limit reached, something to
  * connect first), tucked under the card's top: the quiet strip with an Alert in it, one short line
@@ -2970,16 +3153,18 @@ export const PromptInputBanner = ({
   icon,
   variant = "default",
   action,
+  tray,
   onClose,
   style,
 }: PromptInputBannerProps) => {
   const words = useI18n().alert;
   const form = usePromptInput();
   const drawn = useOutside();
+  const said = !isBlank(children);
   // A plain note is never said as it appears: it describes the text instead, so a screen reader
   // still hears it there.
   const wordsId = useId();
-  const describes = drawn && variant === "default";
+  const describes = drawn && said && variant === "default";
   const describe = form?.changeBannerIds;
   useEffect(() => {
     if (!describes || describe === undefined) {
@@ -2998,56 +3183,59 @@ export const PromptInputBanner = ({
   return (
     <div
       data-slot="prompt-input-banner"
-      {...stylex.props(styles.banner, style)}
+      {...stylex.props(styles.banner, bannerFit(form), style)}
     >
-      <Alert
-        appearance="subtle"
-        // Said at once when it warns or stops work; a plain note (what the prompt is about) is no
-        // news, so it is read where it stands and never said as the page opens.
-        live={variant === "default" ? "off" : "assertive"}
-        icon={false}
-      >
-        <AlertTitle>
-          <span
-            {...stylex.props(
-              styles.bannerLine,
-              (!isBlank(action) || closable) && styles.bannerLineBesideAction,
-              closable && styles.bannerLineClosable
-            )}
-          >
-            {mark !== undefined && (
-              <span
-                aria-hidden="true"
-                {...stylex.props(
-                  styles.bannerMark,
-                  variant === "warning" && styles.warning,
-                  variant === "destructive" && styles.destructive
-                )}
-              >
-                <Icon icon={mark} />
-              </span>
-            )}
-            <span
-              id={describes ? wordsId : undefined}
-              {...stylex.props(styles.bannerWords)}
-            >
-              {children}
-            </span>
-          </span>
-        </AlertTitle>
-        {!isBlank(action) && (
-          <AlertAction>
+      {said && (
+        <Alert
+          appearance="subtle"
+          // Said at once when it warns or stops work; a plain note (what the prompt is about) is no
+          // news, so it is read where it stands and never said as the page opens.
+          live={variant === "default" ? "off" : "assertive"}
+          icon={false}
+        >
+          <AlertTitle>
             <span
               {...stylex.props(
-                styles.bannerAction,
-                closable && styles.bannerActionClosable
+                styles.bannerLine,
+                (!isBlank(action) || closable) && styles.bannerLineBesideAction,
+                closable && styles.bannerLineClosable
               )}
             >
-              {action}
+              {mark !== undefined && (
+                <span
+                  aria-hidden="true"
+                  {...stylex.props(
+                    styles.bannerMark,
+                    variant === "warning" && styles.warning,
+                    variant === "destructive" && styles.destructive
+                  )}
+                >
+                  <Icon icon={mark} />
+                </span>
+              )}
+              <span
+                id={describes ? wordsId : undefined}
+                {...stylex.props(styles.bannerWords)}
+              >
+                {children}
+              </span>
             </span>
-          </AlertAction>
-        )}
-      </Alert>
+          </AlertTitle>
+          {!isBlank(action) && (
+            <AlertAction>
+              <span
+                {...stylex.props(
+                  styles.bannerAction,
+                  closable && styles.bannerActionClosable
+                )}
+              >
+                {action}
+              </span>
+            </AlertAction>
+          )}
+        </Alert>
+      )}
+      <BannerTray under={said}>{tray}</BannerTray>
       {closable && (
         <span {...stylex.props(styles.bannerClose)}>
           <Button
@@ -3207,7 +3395,6 @@ export const PromptInput = ({
   disabled = false,
   compact = false,
   voiceField,
-  heard,
   "aria-label": label,
   style,
 }: PromptInputProps) => {
@@ -3259,6 +3446,7 @@ export const PromptInput = ({
   const row = useRowFit(compact && !loading, card, dictating);
   const { tall } = row;
   useTypedQuiet(card, dictating, current);
+  useHeardInView(card, dictating);
   const success = useSuccessCount(status, words.succeeded);
   const drags = useFileDrags(form, takeFiles, globalDrop);
   const focusWatch = useTakeoverFocus(editorShown, form, controller);
@@ -3473,7 +3661,6 @@ export const PromptInput = ({
           setDictating,
           heardAt,
           voiceField,
-          heard,
           setCancelDictation,
           length,
           maxLength,
@@ -3484,7 +3671,7 @@ export const PromptInput = ({
       >
         <div {...stylex.props(styles.stack)}>
           <OutsideContext value>{outside.above}</OutsideContext>
-          <div {...stylex.props(styles.room)}>
+          <div {...stylex.props(roomLook(compact, tall))}>
             <Light
               ref={light}
               on={busy}
@@ -3736,9 +3923,6 @@ export const PromptInputTextarea = ({
   const controller = form?.controller;
   const compact = form?.compact === true;
   const interim = form?.interim ?? "";
-  // The text's own element, for a product's drawing of what a dictation hears, over it.
-  const [box, setBox] = useState<HTMLDivElement | null>(null);
-  const Heard = form?.heard;
   // Here, the text stands in the body; gone, a takeover does.
   useEffect(() => {
     setShown?.(true);
@@ -3765,10 +3949,7 @@ export const PromptInputTextarea = ({
       aria-describedby={describedBy === "" ? undefined : describedBy}
       placeholder={placeholder}
       onKeyDown={onKeyDown}
-      ref={(element: HTMLDivElement | null) => {
-        assignRef(ref, element);
-        setBox(element);
-      }}
+      ref={ref}
       render={(props: Record<string, unknown>, state: { empty: boolean }) => (
         <div
           {...props}
@@ -3779,12 +3960,13 @@ export const PromptInputTextarea = ({
             styles.editor,
             compact && styles.compactEditor,
             state.empty && interim === "" && styles.placeholder,
-            state.empty && compact && styles.compactPlaceholder,
+            // Only the placeholder is cut to one line: what a dictation hears wraps as words do.
+            state.empty &&
+              interim === "" &&
+              compact &&
+              styles.compactPlaceholder,
             styles.typedQuiet,
             form?.dictating === true && styles.interim,
-            form?.dictating === true &&
-              Heard !== undefined &&
-              styles.interimUnder,
             scrollbarHidden,
             style
           )}
@@ -3793,14 +3975,7 @@ export const PromptInputTextarea = ({
     />
   );
   if (form?.loading !== true) {
-    return (
-      <>
-        {editor}
-        {form?.dictating === true && Heard !== undefined ? (
-          <Heard editor={box} interim={interim} />
-        ) : null}
-      </>
-    );
+    return editor;
   }
   // While the page loads the text keeps its box, not drawn, a quiet line in its words' place.
   return (
@@ -3882,12 +4057,15 @@ const toolButton = ({
   off,
   slot,
   variant = "ghost",
+  focusableWhenDisabled = false,
   ref,
   style,
 }: Omit<PromptInputButtonProps, "tooltip" | "disabled"> & {
   off: boolean;
   slot: string;
   variant?: "ghost" | "default";
+  /** Out of use, it still takes the focus (`aria-disabled`), for a tooltip that says why. */
+  focusableWhenDisabled?: boolean;
   ref?: (element: HTMLButtonElement | null) => void;
 }) => {
   const element = (
@@ -3915,6 +4093,7 @@ const toolButton = ({
       variant={variant}
       {...sized}
       disabled={off}
+      focusableWhenDisabled={focusableWhenDisabled}
       onClick={onClick}
       style={style}
     >
@@ -3927,6 +4106,21 @@ const toolButton = ({
 const keptWhile = (loading: boolean, tool: ReactNode): ReactNode =>
   loading ? <span {...stylex.props(styles.kept)}>{tool}</span> : tool;
 
+/** A tool with its tooltip, where it has one; while the page loads, kept as `keptWhile` keeps it. */
+const tipped = (
+  loading: boolean,
+  tool: ReactNode,
+  tooltip: ReactNode
+): ReactNode =>
+  loading || isBlank(tooltip) ? (
+    keptWhile(loading, tool)
+  ) : (
+    <Tooltip>
+      <TooltipTrigger asChild>{tool}</TooltipTrigger>
+      <TooltipContent>{tooltip}</TooltipContent>
+    </Tooltip>
+  );
+
 /** A tool in the footer: a small bare button, an icon with words or alone, a tooltip if it helps. */
 export const PromptInputButton = ({
   tooltip,
@@ -3936,18 +4130,7 @@ export const PromptInputButton = ({
   const form = usePromptInput();
   const off = (form?.disabled ?? false) || disabled === true;
   const button = toolButton({ ...props, off, slot: "prompt-input-button" });
-  if (form?.loading === true) {
-    return keptWhile(true, button);
-  }
-  if (tooltip === undefined || tooltip === null) {
-    return button;
-  }
-  return (
-    <Tooltip>
-      <TooltipTrigger asChild>{button}</TooltipTrigger>
-      <TooltipContent>{tooltip}</TooltipContent>
-    </Tooltip>
-  );
+  return tipped(form?.loading === true, button, tooltip);
 };
 
 /**
@@ -4131,6 +4314,34 @@ export const PromptInputActionMenuTrigger = ({
         {children ?? <Icon icon={PlusIcon} />}
       </Button>
     </DropdownMenuTrigger>
+  );
+};
+
+/**
+ * A quiet chip in the row that opens its DropdownMenu: what is chosen (the model) by its short name
+ * and a small chevron, muted at rest and in ink under the pointer or while its menu is open, on a
+ * pill a whisper of a tint. Inside a DropdownMenu, before its DropdownMenuContent.
+ */
+export const PromptInputMenuChip = ({
+  children,
+  "aria-label": ariaLabel,
+  style,
+}: PromptInputMenuChipProps) => {
+  const off = usePromptInput()?.disabled ?? false;
+  return (
+    // The chip draws the fill in its own round shape, so the Button draws none of its own.
+    <span {...stylex.props(styles.chipRoom)}>
+      <DropdownMenuTrigger asChild disabled={off} aria-label={ariaLabel}>
+        <Button variant="ghost" size="xs" disabled={off} style={style}>
+          <span {...stylex.props(styles.chip)}>
+            {children}
+            <span aria-hidden="true" {...stylex.props(styles.chipChevron)}>
+              <Icon icon={ChevronDownIcon} />
+            </span>
+          </span>
+        </Button>
+      </DropdownMenuTrigger>
+    </span>
   );
 };
 
@@ -4497,6 +4708,12 @@ const useHeardInForm = (
   }, [interim, setInterim]);
 };
 
+/** The speech button's look: a bare button, a waveform while it listens. */
+const speechLook = (on: boolean) => ({
+  variant: "ghost" as const,
+  children: <Icon icon={on ? AudioWaveformIcon : MicIcon} />,
+});
+
 /**
  * Dictation's button. The product listens, and writes what it hears; while it does, the footer
  * gives way to a bar: Cancel, the time, the voice's level, the microphone, and Done. Outside a
@@ -4514,6 +4731,7 @@ export const PromptInputSpeechButton = ({
   interim = "",
   "aria-label": ariaLabel,
   disabled,
+  tooltip,
   style,
 }: PromptInputSpeechButtonProps) => {
   const words = useI18n().promptInput.speechButton;
@@ -4546,16 +4764,17 @@ export const PromptInputSpeechButton = ({
     pressed: on,
     off,
     slot: "prompt-input-speech-button",
+    ...speechLook(on),
+    focusableWhenDisabled: !isBlank(tooltip),
     ref: setMic,
     style,
     onClick: () => {
       listen(!on);
     },
-    children: <Icon icon={on ? AudioWaveformIcon : MicIcon} />,
   });
   return (
     <>
-      {keptWhile(form?.loading === true, button)}
+      {tipped(form?.loading === true, button, tooltip)}
       {(on || settling) && (
         <InFooter>
           <Dictation

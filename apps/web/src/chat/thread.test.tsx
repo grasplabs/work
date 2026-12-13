@@ -31,9 +31,11 @@ import { newLineRow } from "./unread.ts";
 // model thinks, the step at work while one runs, and once the answer is
 // kept "Thought for 5s", folded. Opened, it holds everything in the order
 // it happened: what the model thought, each step in plain words opening to
-// its detail (its code and data behind Show more), and what it asked. A
-// failed step, or one waiting for the person, stays in view while it is
-// folded. While an answer is written, it is busy; a kept one is done.
+// what a person reads of it (why it didn't work, where it read from, the
+// calls its code made), and what it asked. A step waiting for the person
+// stays in view while it is folded; one that didn't work says so quietly
+// among the rest. While an answer is written, it is busy; a kept one is
+// done.
 
 Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
 
@@ -239,16 +241,6 @@ const openSteps = async () => {
       .querySelector<HTMLElement>(
         'section[aria-label="What Grasp did"] button[aria-expanded]'
       )
-      ?.click();
-    await Promise.resolve();
-  });
-};
-
-/** Opens the first step's code and data, behind its Show more, as a press does. */
-const showMore = async () => {
-  await act(async () => {
-    [...document.querySelectorAll<HTMLElement>('[role="listitem"] button')]
-      .find((each) => each.textContent === "Show more")
       ?.click();
     await Promise.resolve();
   });
@@ -1075,7 +1067,7 @@ describe(ChatThread, () => {
     expect(rows).toStrictEqual(["You", "Grasp", "Grasp"]);
   });
 
-  it("says what each call of Grasp's tools did in one line, and unfolds what it was given and what came of it", async () => {
+  it("says what each call of Grasp's tools did in one line", async () => {
     const at = "2026-10-27T09:00:05.000Z";
     await thread([
       asked,
@@ -1121,25 +1113,9 @@ describe(ChatThread, () => {
     ]);
     await openSteps();
     const lines = stepLines();
-    // The first step's call, opened to what went in and came back.
-    await act(async () => {
-      document
-        .querySelector<HTMLElement>('[role="listitem"] button[aria-expanded]')
-        ?.click();
-      await Promise.resolve();
-    });
-    // Its code and data, one press further.
-    await showMore();
-    const call = document.querySelector('[role="listitem"]');
-    const opened = call?.textContent;
 
     expect({
       lines,
-      given: opened?.includes('"src/routes/index.tsx": "export default"'),
-      came:
-        opened?.includes('"changed": [') === true &&
-        opened.includes('"src/routes/index.tsx"') &&
-        !opened.includes("returned"),
       stopped: document
         .querySelectorAll('[role="listitem"]')[1]
         ?.textContent.includes(", Stopped"),
@@ -1152,14 +1128,12 @@ describe(ChatThread, () => {
         "Searching the brain for expense policy",
         "Taking a step",
       ],
-      given: true,
-      came: true,
       stopped: true,
       code: false,
     });
   });
 
-  it("shows every line of an answer's work in order, each step opening to its detail, and keeps a failed or waiting step in view while the work is closed", async () => {
+  it("shows every line of an answer's work in order and keeps a waiting step in view while the work is closed", async () => {
     const at = "2026-10-27T09:00:05.000Z";
     await thread(
       [
@@ -1239,48 +1213,29 @@ describe(ChatThread, () => {
     const closed = {
       line: firstStep().line,
       kept: stepLines(),
-      // Each step's line as it reads: Failed beside it for the eye (Trace
-      // says it to a screen reader), and that it waits, to a screen reader
+      // Each step's line as it reads: that it waits, to a screen reader
       // alone, as the card under the answer says what waits.
-      says: [
-        ...document.querySelectorAll('[role="listitem"] button[aria-expanded]'),
-      ].map((each) => each.textContent),
+      says: [...document.querySelectorAll('[role="listitem"]')].map(
+        (each) => each.textContent
+      ),
     };
     await openSteps();
     const opened = stepLines();
     const failed = [...document.querySelectorAll('[role="listitem"]')].find(
       (each) => each.textContent.includes("notes.md")
     );
-    await act(async () => {
-      failed?.querySelector<HTMLElement>("button[aria-expanded]")?.click();
-      await Promise.resolve();
-    });
-    // Its own words first; what went in, one press further.
-    const plain = failed?.querySelector('[aria-label="Input"]') ?? null;
-    await act(async () => {
-      [...(failed?.querySelectorAll("button") ?? [])]
-        .find((each) => each.textContent === "Show more")
-        ?.click();
-      await Promise.resolve();
-    });
 
     expect({
       closed,
       opened,
-      plain,
-      input: failed
-        ?.querySelector('[aria-label="Input"]')
-        ?.textContent.includes('"path": "notes.md"'),
-      why: failed?.textContent.includes(
-        "Why it failedThe file could not be read."
-      ),
+      failedSays: failed?.textContent,
     }).toStrictEqual({
-      // Closed, the failed step and the one waiting for the person stay in view.
+      // Closed, the step waiting for the person stays in view.
       closed: {
         // The work waits on the person, and its line says so.
         line: "Waiting for you",
-        kept: ["Read notes.md", "Ran a code step"],
-        says: ["Read notes.mdFailed", "Ran a code step, Waiting for you"],
+        kept: ["Ran a code step"],
+        says: ["Ran a code step, Waiting for you"],
       },
       // Opened, all of it, as it happened: the thought, then each step.
       opened: [
@@ -1290,54 +1245,109 @@ describe(ChatThread, () => {
         "Read notes.md",
         "Ran a code step",
       ],
-      plain: null,
-      input: true,
-      why: true,
+      failedSays: "Read notes.md, Didn't work",
     });
   });
 
-  it("shows the words a tool gave back as soon as its step opens, its input one press further", async () => {
+  it("opens a step that didn't work to one plain sentence of why, and only where there is one", async () => {
     const at = "2026-10-27T09:00:05.000Z";
+    const failed = (
+      id: number,
+      callId: string,
+      status: string,
+      error: string
+    ) => ({
+      id,
+      role: "result" as const,
+      callId,
+      text: JSON.stringify({ status, error }),
+      failed: true,
+      at,
+    });
     await thread([
       asked,
       {
         id: 2,
         role: "assistant",
-        text: "",
-        code: [],
+        text: "Here is what I found.",
+        code: [
+          { callId: "look", code: "return 1;", description: "" },
+          { callId: "slow", code: "return 2;", description: "" },
+          { callId: "own", code: "return 3;", description: "" },
+        ],
         tools: [
           {
-            callId: "read",
-            tool: "readFile",
-            codeBefore: 0,
-            input: { app: "app_1", path: "notes.md" },
+            callId: "ask",
+            tool: "someNewTool",
+            codeBefore: 3,
+            input: {},
           },
         ],
         end: "done",
         at,
       },
-      {
-        id: 3,
-        role: "result",
-        callId: "read",
-        text: "Pay invoice 7 by Friday.",
-        failed: false,
-        at,
-      },
+      // As core gives a run its sandbox couldn't start.
+      failed(
+        3,
+        "look",
+        "crashed",
+        "Script error:\nScript sandbox failed: Remote sandbox failed: The sandbox that runs code isn't available right now.\n\nNo tool calls were made."
+      ),
+      failed(4, "slow", "wall_expired", "Script error:\nScript timed out: 30s"),
+      // The code's own error: nothing a person could use.
+      failed(
+        5,
+        "own",
+        "threw",
+        "Script error:\nTypeError: rows.map is not a function\n    at run (script.ts:3:7)"
+      ),
+      // A tool core refused, in core's words, as it passed them on.
+      failed(
+        6,
+        "ask",
+        "threw",
+        "Error: You can't read this calendar.\n    at call (agent-tools.ts:9:1)"
+      ),
     ]);
+    const closed = stepLines();
     await openSteps();
+    const steps = [
+      ...document.querySelectorAll<HTMLElement>(
+        'section[aria-label="What Grasp did"] [role="listitem"]'
+      ),
+    ];
     await act(async () => {
-      document
-        .querySelector<HTMLElement>('[role="listitem"] button[aria-expanded]')
-        ?.click();
+      for (const step of steps) {
+        step.querySelector<HTMLElement>("button[aria-expanded]")?.click();
+      }
       await Promise.resolve();
     });
-    const step = document.querySelector('[role="listitem"]');
 
     expect({
-      said: step?.textContent.includes("ResultPay invoice 7 by Friday."),
-      input: step?.querySelector('[aria-label="Input"]') ?? null,
-    }).toStrictEqual({ said: true, input: null });
+      closed,
+      steps: steps.map((step) => ({
+        says: step.textContent,
+        opens: step.querySelector("button[aria-expanded]") !== null,
+      })),
+    }).toStrictEqual({
+      // The answer went on: nothing of the steps in view while the work is closed.
+      closed: [],
+      steps: [
+        {
+          says: "Ran a code step, Didn't workGrasp couldn't run this step right now.",
+          opens: true,
+        },
+        {
+          says: "Ran a code step, Didn't workThis step took too long, so Grasp stopped it.",
+          opens: true,
+        },
+        { says: "Ran a code step, Didn't work", opens: false },
+        {
+          says: "Took a step, Didn't workYou can't read this calendar.",
+          opens: true,
+        },
+      ],
+    });
   });
 
   it("lists the calls a code step's code made in its detail, in order, each with how it ended", async () => {
@@ -1402,7 +1412,7 @@ describe(ChatThread, () => {
 
     expect(
       [...(code?.querySelectorAll('[role="listitem"]') ?? [])].map(
-        (each) => each.querySelector("button")?.textContent
+        (each) => each.textContent
       )
     ).toStrictEqual([
       "Looked in the brain",
@@ -1463,7 +1473,7 @@ describe(ChatThread, () => {
     expect(workingLine()).toBe("Searching the brain for open invoices");
   });
 
-  it("opens a code step to where it read from, what it logged and what it returned, in words and data, never the JSON core gave the model", async () => {
+  it("opens a code step to where it read from, by the names the person knows, and nothing it logged or returned", async () => {
     const at = "2026-10-27T09:00:05.000Z";
     await thread(
       [
@@ -1519,29 +1529,10 @@ describe(ChatThread, () => {
         ?.click();
       await Promise.resolve();
     });
-    // Its code and data, one press further.
-    await showMore();
-    const opened =
-      document.querySelector('[role="listitem"]')?.textContent ?? "";
 
-    expect({
-      read: opened.includes("Read from Gmail and 2 connections"),
-      logged: opened.includes("Reading the inbox\nFound 2"),
-      returned:
-        document
-          .querySelector('[role="listitem"] [aria-label="Result"]')
-          ?.textContent.includes('"unread": 2') === true,
-      cut: opened.includes("Part of what came back was left out"),
-      raw: ["readFrom", "returned", "logs", "conn-1", '"cut"'].filter((word) =>
-        opened.includes(word)
-      ),
-    }).toStrictEqual({
-      read: true,
-      logged: true,
-      returned: true,
-      cut: true,
-      raw: [],
-    });
+    expect(document.querySelector('[role="listitem"]')?.textContent).toBe(
+      "Ran a code stepRead from Gmail and 2 connections"
+    );
   });
 
   it("shows a response's tool calls and code steps in the order it made them", async () => {

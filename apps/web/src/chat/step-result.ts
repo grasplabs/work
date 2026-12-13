@@ -1,27 +1,26 @@
 import { z } from "zod";
 
-// What a step of an answer gave back, as the person reads it. Core hands
+// What a person reads of what a step of an answer gave back. Core hands
 // the model a code step's result, and a tool's that read from outside, as
 // one JSON object (core's `describeRun`): the outside systems it read from
-// (`readFrom`), what it logged (`logs`), what it returned (`returned`) or
-// how it ended and why (`status`, `error`), and whether part was left out
-// to fit (`cut`). Any other tool's result is its text, cut with a marker
-// when it ran long (core's `describeText`). The thread draws each part as
-// itself, never the JSON or its field names.
+// (`readFrom`), what it logged and returned, or how it ended and why
+// (`status`, `error`). Any other tool's result is its text (core's
+// `describeText`). Of all that, the thread shows only where a step read
+// from and, for one that didn't complete, how it ended: never the JSON,
+// what it logged or returned, nor the code or arguments that went in.
 
-/** What a step gave back, read. */
+/** What a step gave back, as far as the thread shows it. */
 export type StepResult =
-  | { kind: "text"; text: string; cut: boolean }
+  | { kind: "text" }
   | {
       kind: "run";
       /** The connections it read from, by ID, each once. */
       readFrom: string[];
-      logs: string[];
-      /** What it returned, when it returned anything. */
-      returned: { value: unknown } | undefined;
-      /** Why it didn't complete, when it didn't. */
-      error: string | undefined;
-      cut: boolean;
+      /**
+       * How it ended (core's `CodeRunStatus`) and why, in core's words,
+       * when it didn't complete.
+       */
+      ended: { status: string; error: string } | undefined;
     };
 
 /**
@@ -41,9 +40,6 @@ const runSchema = z
   .refine(
     ({ status, error }) => (status === undefined) === (error === undefined)
   );
-
-/** How core ends a text it cut (core's `cutMarker`). */
-const cutMarker = /\n… \(cut: over \d+ bytes of output\)$/u;
 
 /** How core names a connection a run read from: `connection <id>`, then its actions. */
 const connectionName = /^connection (?<id>\S+)/u;
@@ -89,19 +85,18 @@ export const stepResultOf = (
       ? undefined
       : parsed;
   if (read === undefined) {
-    const cut = cutMarker.test(text);
-    return { kind: "text", text: text.replace(cutMarker, ""), cut };
+    return { kind: "text" };
   }
-  const { run, returns } = read;
+  const { run } = read;
   const readFrom = (run.readFrom ?? []).flatMap(
     (name) => connectionName.exec(name)?.groups?.id ?? []
   );
   return {
     kind: "run",
     readFrom: [...new Set(readFrom)],
-    logs: run.logs ?? [],
-    returned: returns ? { value: run.returned } : undefined,
-    error: run.error,
-    cut: run.cut === true,
+    ended:
+      run.status === undefined || run.error === undefined
+        ? undefined
+        : { status: run.status, error: run.error },
   };
 };

@@ -1,10 +1,3 @@
-import { Button } from "@grasp-os/ui/components/button";
-import {
-  CodeBlock,
-  CodeBlockActions,
-  CodeBlockContent,
-  CodeBlockCopyButton,
-} from "@grasp-os/ui/components/code-block";
 import { Markdown } from "@grasp-os/ui/components/markdown";
 import { Shimmer } from "@grasp-os/ui/components/shimmer";
 import {
@@ -43,12 +36,12 @@ import {
   size,
   space,
 } from "@grasp-os/ui/lib/tokens.stylex";
-import { nothing } from "@grasp-os/ui/lib/utils";
 import { iconVars } from "@grasp-os/ui/lib/vars.stylex";
+import type { MessageDescriptor } from "@lingui/core";
 import { msg, plural } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
-import { useLayoutEffect, useRef, useState } from "react";
+import { useState } from "react";
 import type { ReactNode } from "react";
 
 import { formatList } from "../format.ts";
@@ -64,15 +57,19 @@ import type { StepResult } from "./step-result.ts";
 // work in the order it happened, each with a quiet mark of its kind: what
 // the model thought (its words under its own title), each step it took
 // (a search, a file, a connection, a code step, a tool) and what it asked
-// the person. A step says how it stands beside it: Failed, Refused or
-// Retried in words, an hourglass while it waits for the person (the card
-// under the answer says what waits, and the line over the work says it
-// waits), struck through when the answer stopped before it finished. A
-// step that failed or waits for the person stays in view under the closed
-// line too. A step opens to its detail, plain words first (where it read
-// from, why it failed in its own words, the calls its code made, a line
-// each as any step), its code and data behind Show more: what went in,
-// what it logged, what it returned, the whole error.
+// the person. A step says how it stands beside it: Didn't work, Refused or
+// Retried in quiet words, an hourglass while it waits for the person (the
+// card under the answer says what waits, and the line over the work says
+// it waits), struck through when the answer stopped before it finished. A
+// step that didn't work is drawn as calmly as any other, with no colour
+// at all: the answer either went on without it, or says itself what to do
+// next. A step waiting for the person stays in view under the closed
+// line too. A step opens only to what anyone reads: why it didn't work, in
+// one plain sentence; where it read from; the calls its code made, a line
+// each as any step. Never its code or arguments, what it logged or
+// returned, nor an error as it was given: they stay in the chat's
+// transcript, which the model reads. A step with nothing of that to say
+// doesn't open.
 
 /** What kind of step it is: its mark. */
 export type StepKind =
@@ -93,9 +90,7 @@ export interface AnswerStep {
   /** What it does while it works: the line over the steps says it. */
   active: string;
   status: StepStatus;
-  /** What went in: a tool's arguments as JSON, or a code step's code. */
-  input: string;
-  /** What ran: a code step (its input is TypeScript), or a tool (its input JSON). */
+  /** What ran: a code step, or a tool. */
   from: "code" | "tool";
   /** What it gave back, as core gave it to the model (step-result.ts). */
   result: string | undefined;
@@ -115,7 +110,7 @@ export type AnswerWork =
   | { kind: "step"; step: AnswerStep }
   | { kind: "asked"; words: string };
 
-/** A step's status as Trace says it: a done, retried, waiting or stopped step has none of its own; a failed one stands in red. */
+/** A step's status as Trace says it: only one at work has its own; a failed one says so in its own quiet words (`StepWords`). */
 const traceStatuses: Readonly<Record<StepStatus, TraceLineStatus | undefined>> =
   {
     writing: "running",
@@ -123,7 +118,7 @@ const traceStatuses: Readonly<Record<StepStatus, TraceLineStatus | undefined>> =
     waiting: undefined,
     done: undefined,
     retried: undefined,
-    failed: "error",
+    failed: undefined,
     refused: undefined,
     stopped: undefined,
   };
@@ -147,15 +142,10 @@ export const stepWorking = (status: StepStatus): boolean =>
 const failedOnce = (status: StepStatus): boolean =>
   status === "failed" || status === "retried";
 
-/** Whether a step needs the person: it failed, or waits for their OK. */
-const needsYou = (status: StepStatus): boolean =>
-  status === "failed" || status === "waiting";
-
 const styles = stylex.create({
-  // A step's input and result, under its line: the panel's own room
-  // above them, none under (the step's own room ends the row).
-  // As wide as its longest line, never wider than the column, as #2503's
-  // steps are: long lines wrap there.
+  // What a step opens to, under its line: the panel's own room above it,
+  // none under (the step's own room ends the row). As wide as its longest
+  // line, never wider than the column: long lines wrap there.
   detail: {
     display: "grid",
     rowGap: space["2"],
@@ -164,58 +154,37 @@ const styles = stylex.create({
     minWidth: 0,
     marginBlockEnd: `calc(-1 * ${space["2"]})`,
   },
-  block: {
-    display: "grid",
-    rowGap: space["1"],
-    minWidth: 0,
-  },
   label: {
     fontSize: font.textXs,
     lineHeight: font.textXsLine,
     color: colors.mutedForeground,
   },
-  // In mono, on the soft ground, with its edge.
-  code: {
-    margin: 0,
-    boxSizing: "border-box",
-    maxWidth: "100%",
-    paddingBlock: space["2"],
-    paddingInline: space["3"],
-    borderRadius: `min(${radius.base}, ${space["3"]})`,
-    cornerShape: radius.shape,
-    backgroundColor: colors.muted,
-    boxShadow: size.borderStrong,
-    color: colors.bodyForeground,
-    fontFamily: font.mono,
+  failed: { color: colors.destructive },
+  // Why a step didn't work, in one plain sentence.
+  reason: {
     fontSize: font.textXs,
     lineHeight: font.textXsLine,
-    whiteSpace: "pre-wrap",
+    color: colors.bodyForeground,
     overflowWrap: "anywhere",
   },
-  failed: { color: colors.destructive },
-  words: { display: "block" },
-  // Six lines until Show more, inside the padding, so no part of a seventh shows.
-  cut: {
-    display: "-webkit-box",
-    WebkitBoxOrient: "vertical",
-    WebkitLineClamp: 6,
-    overflow: "hidden",
-  },
-  // Show more's words on the labels' edge, its fill reaching past them.
-  more: {
-    justifySelf: "start",
-    marginInlineStart: `calc(-1 * ${space["3"]})`,
+  // That a step didn't work: after its title in the quietest ink, as a
+  // note set off by a middle dot, as Grasp sets off a line's meta. The dot
+  // and the space before it are drawn, not text, so a screen reader hears
+  // the comma before it instead, and the note takes the title's last word
+  // with it rather than wrap away alone.
+  failedNote: {
+    color: colors.subtleForeground,
+    whiteSpace: "nowrap",
+    "::before": { content: '"\u00A0\u00B7\u00A0" / ""' },
   },
   stopped: { textDecorationLine: "line-through" },
   // A step's words, as an item of the steps' list: no box of their own.
   item: { display: "contents" },
-  // Its line as the press that opens it: its words, then a small chevron.
+  // Its line as the press that opens it: its words, then a small chevron,
+  // in the words' own flow, so the chevron ends their last line.
   press: {
     position: "relative",
-    display: "flex",
-    alignItems: "baseline",
-    flexWrap: "wrap",
-    columnGap: space["2"],
+    display: "block",
     width: "100%",
     minWidth: 0,
     margin: 0,
@@ -239,17 +208,23 @@ const styles = stylex.create({
       [media.pointerCoarse]: `calc((${font.textSmLine} - ${size.tapTarget}) / 2)`,
     },
   },
+  // A word joiner before it keeps it on the last word's line.
   chevron: {
     [iconVars.size]: `calc(${size.iconSm} - ${space["1"]})`,
-    display: "inline-flex",
-    alignSelf: "center",
+    paddingInlineStart: space["2"],
+    whiteSpace: "nowrap",
     color: colors.mutedForeground,
+    "::before": { content: '"\u2060" / ""' },
+  },
+  chevronMark: {
+    display: "inline-flex",
+    verticalAlign: "middle",
     // Trace's own: to the words' end while closed, down once open.
     transform: {
       default: "rotate(-0.25turn)",
-      ":is([aria-expanded=true] > *)": "none",
-      ":is(:dir(rtl) > *)": "rotate(0.25turn)",
-      ":is([aria-expanded=true]:dir(rtl) > *)": "none",
+      ":is([aria-expanded=true] > * > *)": "none",
+      ":is(:dir(rtl) > * > *)": "rotate(0.25turn)",
+      ":is([aria-expanded=true]:dir(rtl) > * > *)": "none",
     },
     transitionProperty: "transform",
     transitionDuration: duration.ui,
@@ -307,60 +282,6 @@ const thoughtsOf = (text: string): Thought[] => {
   return parts;
 };
 
-/** What a step took in or gave back: cut to six lines, with Show more when it runs longer. */
-const StepOutput = ({
-  label,
-  text,
-  failed = false,
-}: {
-  label: string;
-  text: string;
-  failed?: boolean;
-}) => {
-  const { t } = useLingui();
-  const [open, setOpen] = useState(false);
-  const [long, setLong] = useState(false);
-  const box = useRef<HTMLSpanElement | null>(null);
-  // Measured as the text changes, and whenever its box changes size: as
-  // the step opens (closed, it has none), and as the column narrows.
-  useLayoutEffect(() => {
-    const element = box.current;
-    if (element === null || text === "") {
-      return nothing;
-    }
-    const measure = (): void => {
-      setLong(element.scrollHeight > element.clientHeight + 1);
-    };
-    const resized = new ResizeObserver(measure);
-    resized.observe(element);
-    return () => {
-      resized.disconnect();
-    };
-  }, [text]);
-  return (
-    <div {...stylex.props(styles.block)}>
-      <span {...stylex.props(styles.label)}>{label}</span>
-      <pre {...stylex.props(styles.code, failed && styles.failed)}>
-        <span ref={box} {...stylex.props(styles.words, !open && styles.cut)}>
-          {text}
-        </span>
-      </pre>
-      {long || open ? (
-        <Button
-          onClick={() => {
-            setOpen(!open);
-          }}
-          size="sm"
-          style={styles.more}
-          variant="ghost"
-        >
-          {open ? t`Show less` : t`Show more`}
-        </Button>
-      ) : null}
-    </div>
-  );
-};
-
 /** A line's words, beside its mark: an item of the list, no box of its own. */
 const Item = ({ children }: { children: ReactNode }) => (
   // oxlint-disable-next-line jsx-a11y/prefer-tag-over-role -- an item inside Trace's line, a span, as Damsko's ChainOfThoughtStep has it
@@ -369,53 +290,60 @@ const Item = ({ children }: { children: ReactNode }) => (
   </span>
 );
 
-/** What a code step logged, as its label says. */
-const loggedLabel = msg({
-  message: "Logged",
-  context: "what a code step logged",
+/** Plain words for how a step that didn't complete ended, by how core recorded it (its `CodeRunStatus`). */
+const couldNotRun = msg({
+  message: "Grasp couldn't run this step right now.",
+  comment:
+    "Under a step of an answer that didn't work because the place Grasp runs it failed or restarted: nothing the person did.",
+});
+const tookTooLong = msg({
+  message: "This step took too long, so Grasp stopped it.",
+  comment: "Under a step of an answer that ran past its time.",
+});
+const accessEnded = msg({
+  message: "A permission this step used was turned off while it ran.",
+  comment:
+    "Under a step of an answer that stopped because someone turned off a permission it used.",
 });
 
-/** How many lines of a step's data show before Show more. */
-const stepDataLines = 12;
+/** How a run that didn't complete ended (core's `CodeRunStatus`), in plain words: none for one nothing plain can be said of. */
+const endedWords: ReadonlyMap<string, MessageDescriptor> = new Map([
+  ["crashed", couldNotRun],
+  ["load_failed", couldNotRun],
+  ["interrupted", couldNotRun],
+  ["cpu_exceeded", tookTooLong],
+  ["wall_expired", tookTooLong],
+  ["revoked", accessEnded],
+]);
 
-/** What a step took in or gave back as data: Damsko's code block, coloured, folded when long. */
-const StepData = ({
-  label,
-  language,
-  text,
-}: {
-  label: string;
-  language: "json" | "ts";
-  text: string;
-}) => (
-  <div {...stylex.props(styles.block)}>
-    <span {...stylex.props(styles.label)}>{label}</span>
-    <CodeBlock aria-label={label} language={language} size="sm">
-      <CodeBlockActions>
-        <CodeBlockCopyButton value={text} />
-      </CodeBlockActions>
-      <CodeBlockContent maxLines={stepDataLines} wrap>
-        {text}
-      </CodeBlockContent>
-    </CodeBlock>
-  </div>
-);
+/** What a failure's words open with that names how it was passed on, not what happened: "Error: ", "Connect failed: ". */
+const thrownAs = /^(?:[\w ]*?(?:Error|failed): )+/u;
 
-/** What a step returned: words as words, any other value as JSON. */
-const ReturnedValue = ({ label, value }: { label: string; value: unknown }) =>
-  typeof value === "string" ? (
-    <StepOutput label={label} text={value} />
-  ) : (
-    <StepData
-      label={label}
-      language="json"
-      text={JSON.stringify(value, null, 2)}
-    />
-  );
-
-/** A failure's own words: the first line of what it said, without the name of the error it was thrown as. */
-const failureWords = (text: string): string =>
-  (text.split("\n", 1)[0] ?? "").replace(/^\w*Error: /u, "");
+/**
+ * The one sentence a step that didn't work opens to: plain words for how
+ * it ended where there are any; for a tool core refused, core's own words,
+ * their first line without what they were passed on as; none otherwise (a
+ * code step's own error is its code's, for nobody but who builds Grasp).
+ */
+const failureWords = (
+  step: AnswerStep,
+  ended: { status: string; error: string } | undefined
+): MessageDescriptor | string | undefined => {
+  if (ended === undefined || !failedOnce(step.status)) {
+    return undefined;
+  }
+  const words = endedWords.get(ended.status);
+  if (words !== undefined || step.from === "code" || ended.status !== "threw") {
+    return words;
+  }
+  const first =
+    ended.error
+      .split("\n")
+      .find((line) => line.trim() !== "")
+      ?.trim()
+      .replace(thrownAs, "") ?? "";
+  return first === "" ? undefined : first;
+};
 
 /** The outside systems a step read from, by their names, as a quiet line. */
 const ReadFrom = ({
@@ -457,138 +385,31 @@ const ReadFrom = ({
   );
 };
 
-/** What a step's detail holds as code or data, behind Show more: what went in, what it logged, what it returned as data, the whole error. */
-const StepRaw = ({
-  step,
-  result,
-  error,
-}: {
-  step: AnswerStep;
-  result: StepResult | undefined;
-  error: string | undefined;
-}) => {
-  const { t } = useLingui();
-  const [more, setMore] = useState(false);
-  const gave = t({ message: "Result", context: "what a tool gave back" });
-  const run = result?.kind === "run" ? result : undefined;
-  const returned = run?.returned?.value;
-  const parts = [
-    step.input === "" ? null : (
-      <StepData
-        key="input"
-        label={t({ message: "Input", context: "what a tool was given" })}
-        language={step.from === "code" ? "ts" : "json"}
-        text={step.input}
-      />
-    ),
-    run === undefined || run.logs.length === 0 ? null : (
-      <StepOutput
-        key="logged"
-        label={t(loggedLabel)}
-        text={run.logs.join("\n")}
-      />
-    ),
-    returned === undefined || typeof returned === "string" ? null : (
-      <ReturnedValue key="returned" label={gave} value={returned} />
-    ),
-    error === undefined || error === failureWords(error) ? null : (
-      <StepOutput
-        failed
-        key="error"
-        label={t({
-          message: "Full error",
-          context: "a step's error with its trace",
-        })}
-        text={error}
-      />
-    ),
-  ].filter((part) => part !== null);
-  if (parts.length === 0) {
-    return null;
-  }
-  return (
-    <>
-      <Button
-        onClick={() => {
-          setMore(!more);
-        }}
-        size="sm"
-        style={styles.more}
-        variant="ghost"
-      >
-        {more ? t`Show less` : t`Show more`}
-      </Button>
-      {more ? parts : null}
-    </>
-  );
-};
-
-/**
- * What a step took in and gave back, each part as itself (step-result.ts),
- * plain words first: where it read from, why it failed in its own words,
- * what it returned in words, and that part was left out. What is code or
- * data is behind Show more (`StepRaw`): all of it there, none of it in the
- * way. Never the JSON core hands the model.
- */
+/** What a step opens to: why it didn't work, where it read from, then the calls its code made. */
 const StepDetail = ({
-  step,
+  reason,
+  readFrom,
   sourceNames,
   children,
 }: {
-  step: AnswerStep;
+  reason: string | undefined;
+  readFrom: readonly string[];
   sourceNames: ReadonlyMap<string, SourceName>;
   /** The calls its code made, a line each, after its own words. */
   children: ReactNode;
-}) => {
-  const { t } = useLingui();
-  const result =
-    step.result === undefined
-      ? undefined
-      : stepResultOf(step.result, step.from);
-  const run = result?.kind === "run" ? result : undefined;
-  const error =
-    run?.error ??
-    (result?.kind === "text" && failedOnce(step.status)
-      ? result.text
-      : undefined);
-  const returned = run?.returned?.value;
-  return (
-    <div {...stylex.props(styles.detail)}>
-      <ReadFrom readFrom={run?.readFrom ?? []} sourceNames={sourceNames} />
-      {error === undefined ? null : (
-        <StepOutput
-          failed
-          label={t`Why it failed`}
-          text={failureWords(error)}
-        />
-      )}
-      {/* What it gave back in words: a run's returned text, or a tool's. */}
-      {typeof returned === "string" ? (
-        <StepOutput
-          label={t({ message: "Result", context: "what a tool gave back" })}
-          text={returned}
-        />
-      ) : null}
-      {result?.kind === "text" && error === undefined ? (
-        <StepOutput
-          label={t({ message: "Result", context: "what a tool gave back" })}
-          text={result.text}
-        />
-      ) : null}
-      {children}
-      {result?.cut === true ? (
-        <span {...stylex.props(styles.label)}>
-          {t`Part of what came back was left out, to fit what the model reads.`}
-        </span>
-      ) : null}
-      <StepRaw error={error} result={result} step={step} />
-    </div>
-  );
-};
+}) => (
+  <div {...stylex.props(styles.detail)}>
+    {reason === undefined ? null : (
+      <span {...stylex.props(styles.reason)}>{reason}</span>
+    )}
+    <ReadFrom readFrom={readFrom} sourceNames={sourceNames} />
+    {children}
+  </div>
+);
 
-/** A step's mark: its kind's, an hourglass while it waits for the person; Trace's own working or failed mark while it works or failed. */
+/** A step's mark: its kind's, an hourglass while it waits for the person; Trace's own working mark while it works. */
 const StepMark = ({ step }: { step: AnswerStep }) => {
-  if (stepWorking(step.status) || step.status === "failed") {
+  if (stepWorking(step.status)) {
     return <TraceIcon />;
   }
   if (step.status === "waiting") {
@@ -620,11 +441,18 @@ const StepWords = ({ step }: { step: AnswerStep }) => {
           words
         )}
       </TraceTitle>
-      {/* Trace says Failed to a screen reader already: these are for the eye. */}
+      {/* Quiet words after the title, read out with it as ", Didn't work". */}
       {step.status === "failed" ? (
-        <span aria-hidden="true" {...stylex.props(styles.failed)}>
-          {t`Failed`}
-        </span>
+        <>
+          <span {...stylex.props(visuallyHidden)}>, </span>
+          <span {...stylex.props(styles.failedNote)}>
+            {t({
+              message: "Didn't work",
+              comment:
+                "Beside a step of an answer that failed, quietly; the answer itself says what to do next.",
+            })}
+          </span>
+        </>
       ) : null}
       {step.status === "refused" ? (
         <TraceDescription>
@@ -648,7 +476,11 @@ const StepWords = ({ step }: { step: AnswerStep }) => {
   );
 };
 
-/** One step: its line, opening to its input and result where it has them. */
+/** What a person reads of a step's result: where it read from, and how it ended when it didn't complete. */
+const resultOf = (step: AnswerStep): StepResult | undefined =>
+  step.result === undefined ? undefined : stepResultOf(step.result, step.from);
+
+/** One step: its line, opening to what a person reads of it where there is any. */
 const StepLine = ({
   step,
   sourceNames,
@@ -656,9 +488,18 @@ const StepLine = ({
   step: AnswerStep;
   sourceNames: ReadonlyMap<string, SourceName>;
 }) => {
+  const { t } = useLingui();
   const status = traceStatuses[step.status];
-  const result = step.result ?? "";
-  if (step.input === "" && result === "" && step.calls.length === 0) {
+  const result = resultOf(step);
+  const run = result?.kind === "run" ? result : undefined;
+  const readFrom = run?.readFrom ?? [];
+  const words = failureWords(step, run?.ended);
+  const reason = typeof words === "object" ? t(words) : words;
+  if (
+    reason === undefined &&
+    readFrom.length === 0 &&
+    step.calls.length === 0
+  ) {
     return (
       <TraceLine status={status}>
         <StepMark step={step} />
@@ -681,12 +522,18 @@ const StepLine = ({
               <span aria-hidden="true" {...stylex.props(styles.target)} />
               <StepWords step={step} />
               <span aria-hidden="true" {...stylex.props(styles.chevron)}>
-                <Icon icon={ChevronDownIcon} />
+                <span {...stylex.props(styles.chevronMark)}>
+                  <Icon icon={ChevronDownIcon} />
+                </span>
               </span>
             </button>
           </TraceCollapsibleTrigger>
           <TraceCollapsibleContent>
-            <StepDetail sourceNames={sourceNames} step={step}>
+            <StepDetail
+              readFrom={readFrom}
+              reason={reason}
+              sourceNames={sourceNames}
+            >
               {step.calls.length === 0 ? null : (
                 // oxlint-disable-next-line jsx-a11y/prefer-tag-over-role -- Trace draws its lines in divs, which a ul can't hold; its lines are the list's items (Item)
                 <div role="list">
@@ -794,7 +641,7 @@ const WorkLines = ({
  * All of an answer's work behind one line: `line` once it is done; while
  * it goes on (`live`), the step at work, else `workingLabel`, in the
  * shimmer. Opened: every line of `work`, in the order it happened; closed,
- * the steps that failed or wait for the person still show under it.
+ * the steps that wait for the person still show under it.
  */
 export const AnswerSteps = ({
   work,
@@ -824,7 +671,7 @@ export const AnswerSteps = ({
     current === undefined && steps.some(({ status }) => status === "waiting");
   const working = (live || current !== undefined) && !waits;
   const needed = work.filter(
-    (each) => each.kind === "step" && needsYou(each.step.status)
+    (each) => each.kind === "step" && each.step.status === "waiting"
   );
   return (
     <section aria-busy={working || undefined} aria-label={t`What Grasp did`}>

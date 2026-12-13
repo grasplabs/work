@@ -1,6 +1,7 @@
 import type { ChatSummary } from "@grasp-os/shared/chat";
 import type { DropdownMenuMoreItem } from "@grasp-os/ui/components/dropdown-menu";
 import { PencilIcon } from "@grasp-os/ui/lib/icons";
+import { size, space } from "@grasp-os/ui/lib/tokens.stylex";
 import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 import {
@@ -18,7 +19,12 @@ import type { PanelPosition } from "../frame/panels/floating.ts";
 import { PanelBody, PanelHead, PanelTitle } from "../frame/panels/head.tsx";
 import { setActiveChat, startAfresh } from "./active-chat.ts";
 import { BrainQuestions } from "./brain-questions.tsx";
-import { boxOf, ChatConversation, ChatFooter } from "./chat-body.tsx";
+import {
+  boxOf,
+  ChatConversation,
+  chatColumn,
+  ChatFooter,
+} from "./chat-body.tsx";
 import {
   chatWidth,
   closeChat,
@@ -28,23 +34,26 @@ import {
   openChat,
   resizeChat,
   useChatLayout,
+  useChatMorphing,
 } from "./chat-layout.ts";
 import { chatLink } from "./chat-link.ts";
 import { useChatMenu, useRenameChat } from "./chat-more.tsx";
 import { allows, useOpenChat } from "./chat-presence.ts";
 import { useGlobalChat } from "./global-chat.tsx";
-import { reading } from "./reading.stylex.ts";
 
 // Grasp's chat open (global-chat.tsx), in the frame's panels
 // (frame/panels): docked beside the page or floating over it as a window,
-// full screen over the page, and back, as #2503 has it. The panels move it,
+// full screen over the page, and back, as #2503 has it. Full screen it is a
+// chat's own page with no bar: the same column (`chatColumn`), under a
+// calm room as tall as the page's bar, with only the head's buttons at its
+// end (head.tsx). The panels move it,
 // size it and dock it (drag it to the end edge, or pull the docked head out
 // to float it); where it is is kept (chat-layout.ts). Its head: the chat's
 // name, renamed where it stands, full screen, and "…" with the switch, the
 // chat's own page, a new chat and the chat's own menu; then Close. Then the
 // thread, and the box to ask in, which takes the cursor as the chat opens.
-// Escape closes it to its idle bar, which takes the cursor back
-// (chat-bar.tsx).
+// Escape closes it, and the cursor goes back to what opened it
+// (frame/panels/focus-return.ts).
 
 const panelStyles = stylex.create({
   // The chat in the panels: its head, its thread, its box.
@@ -68,12 +77,10 @@ const panelStyles = stylex.create({
     height: "100%",
     minHeight: 0,
   },
-  // Full screen, the conversation and the box in the middle, at one
-  // reading width.
-  column: {
-    width: "100%",
-    maxWidth: reading.width,
-    marginInline: "auto",
+  // Full screen, the column starts where a chat's page starts it, under
+  // its bar's room: the head's buttons stand in that room, with no bar.
+  barless: {
+    paddingBlockStart: `calc(${size.appShellBar} + ${space["2"]})`,
   },
 });
 
@@ -266,16 +273,18 @@ const Body = ({ open, expanded }: { open: boolean; expanded: boolean }) => {
   }, [open]);
   return (
     <div ref={body} {...stylex.props(panelStyles.body)}>
-      {/* The conversation, named by its chat. */}
+      {/* The conversation, named by its chat; full screen, in the chat's
+          column, as on its own page, the thread over the box. */}
       <section
         aria-label={summary?.title ?? words.title}
-        {...stylex.props(panelStyles.body)}
+        {...stylex.props(
+          panelStyles.body,
+          expanded && chatColumn.column,
+          expanded && panelStyles.barless
+        )}
       >
-        <PanelBody fill>
-          {/* Full screen, the conversation in the middle at its reading width. */}
-          <div
-            {...stylex.props(panelStyles.whole, expanded && panelStyles.column)}
-          >
+        <PanelBody fill inset={!expanded}>
+          <div {...stylex.props(panelStyles.whole)}>
             <ChatConversation
               chat={chat}
               compact
@@ -290,11 +299,8 @@ const Body = ({ open, expanded }: { open: boolean; expanded: boolean }) => {
           </div>
         </PanelBody>
         <BrainGaps />
-        {/* Full screen, the box stands under the thread's reading column. */}
-        <div {...stylex.props(expanded && panelStyles.column)}>
-          {/* The panel stays while it is closed: nothing listens from it then. */}
-          <ChatFooter chat={chat} listening={open} />
-        </div>
+        {/* The panel stays while it is closed: nothing listens from it then. */}
+        <ChatFooter chat={chat} inColumn={expanded} listening={open} />
       </section>
     </div>
   );
@@ -340,7 +346,12 @@ export interface ChatPanels {
   onHeightChange: (height: number) => void;
   /** Whether it covers the page, full screen. */
   covered: boolean;
-  /** Closes the chat to its idle bar. */
+  /**
+   * Whether its move in or out of full screen is drawn by its own view
+   * transition now (chat-layout.ts `expandChat`).
+   */
+  morph: boolean;
+  /** Closes the chat. */
   onClose: () => void;
 }
 
@@ -348,6 +359,7 @@ export interface ChatPanels {
 export const useChatPanels = (): ChatPanels => {
   const { stage, presence, roomBeside, available } = useGlobalChat();
   const layout = useChatLayout();
+  const morph = useChatMorphing();
   const openHere = useOpenChat();
   // Where the page allows both, and there is room beside it (not a phone).
   const movable =
@@ -379,6 +391,7 @@ export const useChatPanels = (): ChatPanels => {
     height: layout.height ?? undefined,
     onHeightChange: heightenChat,
     covered: stage.card && layout.expanded,
+    morph,
     onClose: closeChat,
   };
 };

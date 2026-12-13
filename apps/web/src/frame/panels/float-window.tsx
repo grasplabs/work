@@ -125,8 +125,15 @@ const styles = stylex.create({
     height: `calc(100% - 2 * ${size.sidebarCardGap})`,
     width: `calc(100% - 2 * ${size.sidebarCardGap})`,
   },
-  // In the docked panel's box, as the docked card looks: its ground, no lift.
+  // Full screen, as the panels' card looks there: its ground, no lift.
   flat: { backgroundColor: colors.sidebarCard, boxShadow: "none" },
+  // In the docked panel's box, as the docked panels look (panels.tsx `docked`): no card of their own,
+  // only the window's ground.
+  open: {
+    backgroundColor: "transparent",
+    boxShadow: "none",
+    [cardLine.width]: "0px",
+  },
   // The move between the two shapes: place, size, lift and ground together, on the interface's time.
   moving: {
     transitionProperty:
@@ -399,6 +406,11 @@ interface FloatOptions {
   onHeightChange?: (height: number) => void;
   /** The docked panels' width, for the docked box the card moves to and from, and the ghost. */
   docked: number;
+  /**
+   * The host draws this change of shape itself, as one view transition (chat-layout.ts
+   * `expandChat`): the card takes its new box at once, with no move of its own after it.
+   */
+  morph?: boolean;
 }
 
 /** What a drag or a resize shows until the host's value comes back: none at rest. */
@@ -418,9 +430,14 @@ const shapeOf = (on: boolean, full: boolean): Shape => {
   return full ? "full" : "docked";
 };
 
-/** A shape's box and look: the window lifted, the docked panel and full screen flat on the card's ground. */
-const boxLook = (shape: Shape, boxes: Record<Shape, Box>) =>
-  shape === "floating" ? [boxes.floating] : [boxes[shape], styles.flat];
+/** A shape's box and look: the window lifted, the docked panel open on the window's ground, full
+ * screen flat on the card's ground. */
+const boxLook = (shape: Shape, boxes: Record<Shape, Box>) => {
+  if (shape === "floating") {
+    return [boxes.floating];
+  }
+  return [boxes[shape], shape === "docked" ? styles.open : styles.flat];
+};
 
 /** The card's look for where it is: a window at rest, nothing of ours at rest docked or full screen
  * (the panels' own look), and on its way from one box to the other. */
@@ -457,7 +474,8 @@ export const useFloat = (options: FloatOptions) => {
   // whole card's and back, as between docked and floating.
   const full = placement === "floating" && options.covered && !options.narrow;
   const shape = shapeOf(on, full);
-  const morph = useMorph(shape, column, measured);
+  // A move the host draws has no second one of ours: its snapshot is the new box, at once.
+  const morph = useMorph(shape, column, measured && options.morph !== true);
   useEffect(() => {
     const element = column.current;
     return on && element !== null ? watchFrom(element, from) : undefined;
@@ -694,13 +712,14 @@ export const useFloat = (options: FloatOptions) => {
     </>
   ) : null;
   // The docked box, in the column: the card's margins (the token shell-inset, 6) in from its end, top
-  // and foot, and the side's width less the margin at its end, as the docked card stands.
+  // and foot, and the side's width less the margins at its two ends, as the docked panels stand
+  // (panels.tsx `docked`: the open margin past the seam at their start).
   const inset = 6;
   const boxes: Record<Shape, Box> = {
     docked: styles.at(
       inset,
       inset,
-      options.docked - inset,
+      options.docked - 2 * inset,
       room.height - 2 * inset
     ),
     floating: styles.at(place.x, place.y, width, height),

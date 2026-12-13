@@ -27,7 +27,6 @@ describe("the model and effort a question names", () => {
     expect(resolveChoice([opus, small], efforts, {})).toStrictEqual({
       model: opus,
       effort: "medium",
-      levels: ["low", "medium", "high", "xhigh", "max"],
     });
   });
 
@@ -46,7 +45,7 @@ describe("the model and effort a question names", () => {
   it("names no effort for a model that doesn't think", () => {
     expect(
       resolveChoice(models, efforts, { model: large, effort: "max" })
-    ).toStrictEqual({ model: large, effort: undefined, levels: [] });
+    ).toStrictEqual({ model: large, effort: undefined });
   });
 
   it("falls back to the default model when the chosen one is no longer allowed", () => {
@@ -68,7 +67,6 @@ describe("the model and effort a question names", () => {
     expect(resolveChoice(models, {}, { model: opus })).toStrictEqual({
       model: opus,
       effort: undefined,
-      levels: [],
     });
   });
 

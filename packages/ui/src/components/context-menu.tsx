@@ -463,7 +463,7 @@ export const ContextMenuRadioGroup = (props: ContextMenuRadioGroupProps) => (
   <MenuRadioGroupPart {...props} kind={kind} />
 );
 
-/** One option of a radio group, with a dot while it is chosen. */
+/** One option of a radio group, with a check while it is chosen. */
 export const ContextMenuRadioItem = (props: ContextMenuRadioItemProps) => (
   <MenuRadioItemPart {...props} kind={kind} />
 );
