@@ -456,9 +456,18 @@ describe("the company's agents, on pages of their own", () => {
         <Overview makes={false} makesOwn managed={undefined} own={[]} />
       );
       expect({
-        said: document.body.textContent?.includes("Set up your first agent"),
-        newAgent: document.querySelector("a[href='/agents/new']") !== null,
-      }).toStrictEqual({ said: true, newAgent: true });
+        page: document.querySelector("h1")?.textContent,
+        setup: document.querySelector("h2")?.textContent,
+        notice: document.body.textContent?.includes("Agents don't answer yet"),
+        actions: [...document.querySelectorAll("a[href='/agents/new']")].map(
+          (link) => link.textContent
+        ),
+      }).toStrictEqual({
+        page: "Agents",
+        setup: "Set up your first agent",
+        notice: true,
+        actions: ["New agent"],
+      });
     });
 
     it("shows an admin how many agents of their own each person has and what they cost, never their names, and turns them off", async () => {
