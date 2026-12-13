@@ -216,7 +216,7 @@ export const AgentCard = ({
   status,
 }: AgentCardProps) => {
   const description = useId();
-  const { host, orb } = useCardGaze(paused);
+  const { host, orb, gaze } = useCardGaze(paused);
   return (
     <span
       ref={host}
@@ -278,6 +278,7 @@ export const AgentCard = ({
               {...stylex.props(agentCardStyles.orb)}
             >
               <AgentOrb
+                {...(paused || gaze === null ? {} : { lookAt: gaze })}
                 palette={palette}
                 size="card"
                 state={paused ? "sleep" : "idle"}

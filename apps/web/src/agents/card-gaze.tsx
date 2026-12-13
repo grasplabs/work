@@ -1,9 +1,9 @@
-import { createContext, use, useEffect, useRef } from "react";
+import { createContext, use, useEffect, useRef, useState } from "react";
 import type { ReactNode, RefObject } from "react";
 
 import { seeded } from "../brain/reveal-motion.ts";
 import { directGlances } from "./card-glances.ts";
-import type { GlanceCard } from "./card-glances.ts";
+import type { GlanceCard, Point } from "./card-glances.ts";
 
 const nothingToRemove = () => {
   // No observer or listener was attached.
@@ -92,7 +92,7 @@ export const useCardGaze = (paused: boolean) => {
   const page = use(Cards);
   const host = useRef<HTMLSpanElement>(null);
   const orb = useRef<HTMLSpanElement>(null);
-  const gaze = useRef<Pick<GlanceCard, "lookAt"> | null>(null);
+  const [gaze, setGaze] = useState<Point | null>(null);
   useEffect(() => {
     const cards = page?.current ?? null;
     const element = host.current;
@@ -112,7 +112,7 @@ export const useCardGaze = (paused: boolean) => {
           y: box.y + box.height / 2,
         };
       },
-      lookAt: (point) => gaze.current?.lookAt(point),
+      lookAt: setGaze,
     };
     const remove = cards.add(face, card);
     const pointer = (event: PointerEvent) => {
