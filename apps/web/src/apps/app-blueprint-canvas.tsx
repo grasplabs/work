@@ -113,7 +113,7 @@ const styles = stylex.create({
     animationTimingFunction: duration.ease,
     animationFillMode: "both",
   },
-  fill: { display: "block", width: "100%", height: "100%" },
+  fill: { width: "100%", height: "100%" },
   cloud: {
     position: "relative",
     width: "max-content",
@@ -245,7 +245,8 @@ const AppSketch = () => {
       // Storage can be blocked: this mounted canvas still plays only once.
     }
     const paths = [...element.querySelectorAll("path")];
-    const drawn = sketchStrokes.map(() => -1);
+    // Every path starts empty, as nothing of it is drawn.
+    const drawn = sketchStrokes.map(() => 0);
     let elapsed = 0;
     let last: number | undefined;
     let looking = -2;
@@ -254,6 +255,12 @@ const AppSketch = () => {
       // Time in a hidden tab doesn't count: a frame moves the play on 64 ms at most.
       elapsed += last === undefined ? 0 : Math.min(64, now - last);
       last = now;
+      // Where the Orb looks is read off the layout before this frame writes to it.
+      const at = strokeAt(elapsed);
+      const glance =
+        at === looking
+          ? undefined
+          : onScreen(element, at < 0 ? sketchMiddle : middleOf(at));
       for (const [index, stroke] of sketchStrokes.entries()) {
         const share = drawnShare(stroke, elapsed);
         if (share !== drawn[index]) {
@@ -262,10 +269,9 @@ const AppSketch = () => {
         }
       }
       placeOrb(box, orbAt(elapsed));
-      const at = strokeAt(elapsed);
-      if (at !== looking) {
+      if (glance !== undefined) {
         looking = at;
-        setLook(onScreen(element, at < 0 ? sketchMiddle : middleOf(at)));
+        setLook(glance);
       }
       if (elapsed >= sketchMs) {
         setPhase("done");

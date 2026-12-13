@@ -513,7 +513,7 @@ const lastStroke = sketchStrokes.at(-1);
 export const sketchMs = (lastStroke?.end ?? 0) + 120 + settleMs;
 
 /** Where the Orb rests beside the finished sketch: its centre, in the sketch's box. */
-export const orbRest: Point = { x: 418, y: 222 };
+const orbRest: Point = { x: 418, y: 222 };
 
 /** How wide the Orb's box is, in the sketch's units. */
 export const orbSize = 82;

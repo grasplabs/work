@@ -150,7 +150,7 @@ const useChatWords = (): ChatWords => {
   const { t, i18n } = useLingui();
   const slot = useShownSlot();
   if (slot === newAppSlot) {
-    return { title: t`New app`, placeholder: t`Your App idea` };
+    return { title: t`New app`, placeholder: t`Describe your App` };
   }
   const subject = subjectOf(slot);
   if (subject !== undefined) {
