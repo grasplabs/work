@@ -1069,8 +1069,6 @@
   "@grasp-os/web src/inbox/items.test.ts": 1.3,
   "@grasp-os/web src/inbox/outcome-pages.test.ts": 0.4,
   "@grasp-os/web src/inbox/read-waiting.test.ts": 0.6,
-  "@grasp-os/web src/inbox/report-row.test.tsx": 2.4,
-  "@grasp-os/web src/inbox/report-viewer.test.ts": 2.6,
   "@grasp-os/web src/inbox/sidebar-inbox.test.tsx": 2.6,
   "@grasp-os/web src/inbox/walk.test.ts": 0,
   "@grasp-os/web src/inbox/withheld-input.test.tsx": 4.3,

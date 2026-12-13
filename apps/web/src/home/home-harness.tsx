@@ -226,7 +226,6 @@ export const openHome = async ({
       },
     },
     unknownOutcomes: { listAll: async () => await Promise.resolve([]) },
-    onboarding: { programme: async () => await Promise.resolve(null) },
     apps: { list: async () => await Promise.resolve([]) },
     members: {
       list: async () => await Promise.resolve([]),
