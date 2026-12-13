@@ -15,11 +15,11 @@ import { useLingui } from "@lingui/react/macro";
 import { useRouter } from "@tanstack/react-router";
 
 import { changeThenRefresh } from "../change-then-refresh.ts";
-import type { Session } from "../core.ts";
 import { ErrorText } from "../error-text.tsx";
 import { useCoreAction } from "../use-core-action.ts";
 import { SectionCard } from "./section-card.tsx";
 import { SettingRow } from "./setting-row.tsx";
+import type { Change } from "./use-agent-change.ts";
 
 // A person's own agent offered to the company (core's agent-builder.ts,
 // `offerOwnAgent`, `adoptAgent`): its owner offers it from its page, and
@@ -28,19 +28,7 @@ import { SettingRow } from "./setting-row.tsx";
 // until an admin says so, and its owner no longer changes it. What it is
 // told is its instruction file, which stays in its owner's own store,
 // read by them alone: neither the offer nor taking it on carries it
-// (core's instruction-files.ts). Both are Section cards, as the agent's
-// page has its other parts.
-
-/** What a page change asks of core, then the page read again. */
-/**
- * A change asked of core, then the page read again; whether it was made.
- * Why it wasn't goes under the page's header, or to `report` (a dialog's
- * own line, where the person is looking).
- */
-type Change = (
-  action: (session: Session) => Promise<unknown>,
-  report?: (why: string) => void
-) => Promise<boolean>;
+// (core's instruction-files.ts).
 
 /**
  * On a person's own agent's page: offering it to the company, or taking
@@ -72,29 +60,27 @@ export const ShareAgent = ({
   // a long sentence and a loose button didn't feel right): a switch, one
   // short line, and what it means behind the info mark.
   return (
-    <SectionCard flush title={t`Sharing`}>
-      <FieldGroup>
-        <SettingRow
-          help={
-            offered
-              ? t`Offered on ${since}`
-              : t`The company's admins may take ${name} on`
-          }
-          info={t`If an admin takes it on, it becomes one of the company's agents: they choose who may ask it and what it may do. What you told it doesn't go with it, and you can no longer change or open it.`}
-          label={t`Offer to the company`}
-        >
-          <Switch
-            checked={offered}
-            disabled={!can}
-            onCheckedChange={(next) => {
-              void change(async (session) => {
-                await session.connections.offerOwnAgent(agent.id, next);
-              });
-            }}
-          />
-        </SettingRow>
-      </FieldGroup>
-    </SectionCard>
+    <FieldGroup controls="fit">
+      <SettingRow
+        help={
+          offered
+            ? t`Offered on ${since}`
+            : t`The company's admins may take ${name} on`
+        }
+        info={t`If an admin takes it on, it becomes one of the company's agents: they choose who may ask it and what it may do. What you told it doesn't go with it, and you can no longer change or open it.`}
+        label={t`Offer to the company`}
+      >
+        <Switch
+          checked={offered}
+          disabled={!can}
+          onCheckedChange={(next) => {
+            void change(async (session) => {
+              await session.connections.offerOwnAgent(agent.id, next);
+            });
+          }}
+        />
+      </SettingRow>
+    </FieldGroup>
   );
 };
 
@@ -138,7 +124,6 @@ export const OfferedAgents = ({
   return (
     <SectionCard
       description={t`Agents people made for themselves and offered to the company. Taking one on makes it the company's: it starts reaching nobody, with nothing it may do, until you say so.`}
-      flush
       title={t`Offered to the company`}
     >
       <ItemGroup separated aria-label={t`Offered to the company`}>

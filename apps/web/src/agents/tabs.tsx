@@ -18,13 +18,8 @@ export type AgentsTab = (typeof agentsTabs)[number];
 export const agentsTabOf = (value: unknown): AgentsTab | undefined =>
   agentsTabs.find((tab) => tab === value);
 
-/** An agent's tabs, by the names its address carries. */
-export const agentTabs = [
-  "overview",
-  "instructions",
-  "access",
-  "schedule",
-] as const;
+/** The agent page and the dialogs its address can open. */
+export const agentTabs = ["overview", "access", "schedule"] as const;
 export type AgentTab = (typeof agentTabs)[number];
 
 /** The tab an address names; Overview for any other. */

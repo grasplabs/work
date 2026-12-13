@@ -47,12 +47,12 @@ import {
   QuestionnaireSubmit,
   QuestionnaireTitle,
 } from "@grasp-os/ui/components/questionnaire";
+import { Text } from "@grasp-os/ui/components/text";
 import { colors, font, space } from "@grasp-os/ui/lib/tokens.stylex";
 import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 import { useNavigate } from "@tanstack/react-router";
-import { useEffect, useRef, useState } from "react";
-import type { ReactNode } from "react";
+import { useState } from "react";
 
 import { pageText } from "../frame/page-text.ts";
 import { useCoreAction } from "../use-core-action.ts";
@@ -61,6 +61,7 @@ import { AgentFailure } from "./agent-facts.tsx";
 import { usePaletteNames } from "./agent-look.tsx";
 import { agentTemplates } from "./agent-templates.ts";
 import { cronOf } from "./agent-wakes.tsx";
+import { AgentsOff } from "./agents-off.tsx";
 import { AgentOrb } from "./orb/agent-orb.tsx";
 import {
   agentPalettes,
@@ -145,6 +146,8 @@ interface QuestionAnswer {
 }
 
 const styles = stylex.create({
+  // The tallest starting point sets the height of every choice in the grid.
+  option: { display: "block", minWidth: 0, maxWidth: "100%" },
   // A page's room, as #2503's frame gives it (28px above, 32px below, 24px
   // at its sides).
   page: {
@@ -155,6 +158,7 @@ const styles = stylex.create({
   },
   column: {
     display: "grid",
+    gridTemplateColumns: "minmax(0,1fr)",
     gap: space["5"],
     width: "100%",
     maxWidth: "44rem",
@@ -171,29 +175,6 @@ const styles = stylex.create({
   words: { display: "grid", gap: space["1"], marginBlockStart: space["3"] },
   // The question as wide as the agent's card above it.
   whole: { width: "100%", maxWidth: "none" },
-  // The old question card's height for its answers, room inside for a card's lift and ring.
-  capped: {
-    display: "grid",
-    gap: space["2"],
-    maxHeight: "18rem",
-    overflowY: "auto",
-    scrollbarWidth: "none",
-    padding: space["1"],
-    margin: `calc(-1 * ${space["1"]})`,
-  },
-  // Two columns stand as one on a phone: twice the rows, twice the room.
-  cappedTwo: {
-    maxHeight: { default: "36rem", "@media (width >= 40rem)": "18rem" },
-  },
-  fadeEnd: {
-    maskImage: `linear-gradient(to bottom, black calc(100% - ${space["6"]}), transparent)`,
-  },
-  fadeStart: {
-    maskImage: `linear-gradient(to top, black calc(100% - ${space["6"]}), transparent)`,
-  },
-  fadeBoth: {
-    maskImage: `linear-gradient(to bottom, transparent, black ${space["6"]}, black calc(100% - ${space["6"]}), transparent)`,
-  },
   // Why Next waits, at the start of the actions' row, as a held Send says it.
   reason: {
     order: -1,
@@ -281,62 +262,6 @@ const Forming = ({ draft }: { draft: Draft }) => {
   );
 };
 
-/** The cleanup of an effect that started nothing. */
-const keepNothing = () => {
-  // Nothing was watched.
-};
-
-/**
- * The answers, held to the old question card's height: a longer list
- * scrolls with no bar, the edge with more past it fading out, so a choice
- * is never cut off in silence.
- */
-const Capped = ({
-  twoColumns,
-  children,
-}: {
-  twoColumns: boolean;
-  children: ReactNode;
-}) => {
-  const box = useRef<HTMLDivElement>(null);
-  const [under, setUnder] = useState({ start: false, end: false });
-  useEffect(() => {
-    const element = box.current;
-    if (element === null) {
-      return keepNothing;
-    }
-    const mark = () => {
-      const room = element.scrollHeight - element.clientHeight;
-      const start = room > 1 && element.scrollTop > 1;
-      const end = room > 1 && element.scrollTop < room - 1;
-      setUnder((was) =>
-        was.start === start && was.end === end ? was : { start, end }
-      );
-    };
-    const watch = new ResizeObserver(mark);
-    watch.observe(element);
-    element.addEventListener("scroll", mark, { passive: true });
-    return () => {
-      watch.disconnect();
-      element.removeEventListener("scroll", mark);
-    };
-  }, []);
-  return (
-    <div
-      ref={box}
-      {...stylex.props(
-        styles.capped,
-        twoColumns && styles.cappedTwo,
-        under.end && !under.start && styles.fadeEnd,
-        under.start && !under.end && styles.fadeStart,
-        under.start && under.end && styles.fadeBoth
-      )}
-    >
-      {children}
-    </div>
-  );
-};
-
 /** One question as the Questionnaire's item: its options as choices, words of one's own, or both. */
 const AskedItem = ({
   name,
@@ -371,33 +296,44 @@ const AskedItem = ({
       required={name !== "instructions"}
     >
       <QuestionnaireTitle>{asked.question}</QuestionnaireTitle>
-      <Capped twoColumns={asked.columns === 2}>
-        {asked.options === undefined ? null : (
-          <QuestionnaireChoices columns={asked.columns ?? 1}>
-            {asked.options.map((option) => (
-              <QuestionnaireChoice
-                checked={!answer.other && answer.values.includes(option.value)}
-                key={option.value}
-                onCheckedChange={(checked) => {
-                  if (checked) {
-                    keep({ values: [option.value], other: false, words: "" });
-                  }
-                }}
-                recommended={option.recommended === true}
-                value={option.value}
-              >
-                {option.label}
-                {option.description === undefined ? null : (
-                  <QuestionnaireChoiceDescription>
-                    {option.description}
-                  </QuestionnaireChoiceDescription>
-                )}
-              </QuestionnaireChoice>
-            ))}
-          </QuestionnaireChoices>
-        )}
-        {words}
-      </Capped>
+      {asked.options === undefined ? null : (
+        <QuestionnaireChoices columns={asked.columns ?? 1}>
+          {asked.options.map((option) => (
+            <QuestionnaireChoice
+              checked={!answer.other && answer.values.includes(option.value)}
+              key={option.value}
+              onCheckedChange={(checked) => {
+                if (checked) {
+                  keep({ values: [option.value], other: false, words: "" });
+                }
+              }}
+              recommended={option.recommended === true}
+              value={option.value}
+            >
+              {name === "job" ? (
+                <Text
+                  as="span"
+                  color="default"
+                  size="sm"
+                  weight="medium"
+                  style={styles.option}
+                  truncate
+                >
+                  {option.label}
+                </Text>
+              ) : (
+                option.label
+              )}
+              {option.description === undefined ? null : (
+                <QuestionnaireChoiceDescription>
+                  {option.description}
+                </QuestionnaireChoiceDescription>
+              )}
+            </QuestionnaireChoice>
+          ))}
+        </QuestionnaireChoices>
+      )}
+      {words}
       <QuestionnaireError>
         {taken ? t`Another agent has this name` : undefined}
       </QuestionnaireError>
@@ -533,10 +469,10 @@ export const NewAgent = ({
       job: () => ({
         question: t`What should the agent do? Pick a starting point or say it in your own words.`,
         kind: "single" as const,
-        options: agentTemplates.map(({ key, label, description }): Option => ({
+        columns: 2,
+        options: agentTemplates.map(({ key, label }): Option => ({
           value: key,
           label: i18n._(label),
-          description: i18n._(description),
         })),
         otherLabel: t`Something else`,
       }),
@@ -743,18 +679,12 @@ export const NewAgent = ({
       // The button says it failed; why stands in the Drawer, from core.
       throw new Error("The agent wasn't made.");
     }
-    let tab: "instructions" | "access" | undefined;
-    if (!made.told) {
-      // Its instructions didn't save: its page opens where they wait.
-      tab = "instructions";
-    } else if (draft.audience === "nobody") {
-      // Nobody may ask it yet: its page opens where that is chosen.
-      tab = "access";
-    }
+    // If the instructions failed to save, leave the editor in view for retry.
+    const chooseAccess = made.told && draft.audience === "nobody";
     await navigate({
       to: "/agents/$agent",
       params: { agent: made.agent.id },
-      search: tab === undefined ? {} : { tab },
+      search: chooseAccess ? { tab: "access" } : {},
     });
   };
 
@@ -763,6 +693,7 @@ export const NewAgent = ({
     <div {...stylex.props(pageText.text, styles.page)}>
       <PageHeader title={t`New agent`} />
       <div {...stylex.props(styles.column)}>
+        <AgentsOff />
         <Forming draft={draft} />
         {answered.length === 0 ? null : (
           <KeyValueList

@@ -223,6 +223,8 @@ const UnknownRow = ({ row }: { row: StephenWeek["unanswered"][number] }) => {
     >
       <Button
         disabled={busy}
+        focusableWhenDisabled
+        tooltip={busy ? t`Loading…` : undefined}
         onClick={() => {
           void ask(
             wording,
@@ -256,7 +258,6 @@ export const StephenCard = ({
   const [pausing, setPausing] = useState(false);
   return (
     <SectionCard
-      flush
       title={t`Outside Grasp`}
       actions={
         <span {...stylex.props(styles.state)}>
@@ -278,7 +279,7 @@ export const StephenCard = ({
         </span>
       }
     >
-      <FieldGroup controls="fit">
+      <FieldGroup>
         <SettingRow label={t`Who can talk to him`}>
           <AudienceControl
             editable={can}

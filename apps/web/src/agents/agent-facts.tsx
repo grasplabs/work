@@ -1,5 +1,8 @@
 import type { AgentWake } from "@grasp-os/shared/agents";
 import { Alert, AlertTitle } from "@grasp-os/ui/components/alert";
+import { ItemContent } from "@grasp-os/ui/components/item";
+import { Text } from "@grasp-os/ui/components/text";
+import * as stylex from "@stylexjs/stylex";
 
 /** The schedules that are switched on. */
 export const wakesOn = (wakes: readonly AgentWake[]): AgentWake[] =>
@@ -19,3 +22,20 @@ export const AgentFailure = ({ children }: { children: string | undefined }) =>
       <AlertTitle>{children}</AlertTitle>
     </Alert>
   );
+
+const lineStyles = stylex.create({ content: { flexBasis: 0 } });
+
+/** Give the controls their space before shortening the words. */
+export const AgentItemLine = ({
+  children,
+  detail,
+}: {
+  children: string;
+  detail: string;
+}) => (
+  <ItemContent style={lineStyles.content}>
+    <Text size="sm" color="default" truncate>
+      {children} · {detail}
+    </Text>
+  </ItemContent>
+);

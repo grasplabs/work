@@ -13,11 +13,8 @@ import { Field } from "@grasp-os/ui/components/field";
 import {
   Item,
   ItemActions,
-  ItemContent,
-  ItemDescription,
   ItemGroup,
   ItemMedia,
-  ItemTitle,
 } from "@grasp-os/ui/components/item";
 import {
   Select,
@@ -25,6 +22,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@grasp-os/ui/components/select";
+import { Text } from "@grasp-os/ui/components/text";
 import { Icon, PlusIcon } from "@grasp-os/ui/lib/icons";
 import { size, space } from "@grasp-os/ui/lib/tokens.stylex";
 import { useLingui } from "@lingui/react/macro";
@@ -35,14 +33,13 @@ import { useState } from "react";
 import { matchedDescriptionOf } from "../connections/descriptions.ts";
 import { integrationKey } from "../connections/integrations.ts";
 import { ProviderMark } from "../connections/provider-mark.tsx";
-import type { Session } from "../core.ts";
-import { SectionCard } from "./section-card.tsx";
+import { AgentItemLine } from "./agent-facts.tsx";
+import type { Change } from "./use-agent-change.ts";
 
-// An agent's apps (core's agent-app-access.ts), on its Instructions part:
+// An agent's apps (core's agent-app-access.ts), in its Apps dialog:
 // the apps it may use, which whoever manages it takes off or adds by
 // hand. An agent with none listed uses any app its kinds of work allow,
-// as before agents had apps; with some, only those. A Section card of
-// Items, as the agent's documents are: a row per app, the apps its job
+// as before agents had apps; with some, only those. One row per app, the apps its job
 // and instructions point to, and the app to add at its foot.
 
 /** At most this many apps are suggested. */
@@ -55,17 +52,6 @@ export interface AgentAppsShown {
   /** The apps connected now, by their catalog id: a suggestion says whether one needs connecting. */
   connected?: readonly string[];
 }
-
-/** What a page change asks of core, then the page read again. */
-/**
- * A change asked of core, then the page read again; whether it was made.
- * Why it wasn't goes under the page's header, or to `report` (a dialog's
- * own line, where the person is looking).
- */
-type Change = (
-  action: (session: Session) => Promise<unknown>,
-  report?: (why: string) => void
-) => Promise<boolean>;
 
 /** An app the company offers, as the catalog has it. */
 type Offered = Pick<
@@ -95,10 +81,9 @@ const scoreOf = (app: Offered, words: readonly string[]): number => {
 
 const styles = stylex.create({
   // The picker beside its Add: as wide as the row leaves it, up to the control column.
-  pick: { flexGrow: 1, minWidth: "12rem", maxWidth: size.fieldControlColumn },
+  pick: { flexGrow: 1, minWidth: 0, maxWidth: size.fieldControlColumn },
   foot: {
     display: "flex",
-    flexWrap: "wrap",
     alignItems: "flex-end",
     gap: space["2"],
     paddingInline: space["4"],
@@ -106,12 +91,11 @@ const styles = stylex.create({
   },
 });
 
-/** The Apps card: `agent`'s apps, and the ways to change them. */
+/** The Apps dialog: `agent`'s apps, and the ways to change them. */
 const AgentApps = ({
   agent,
   apps,
   offered,
-  editable,
   can,
   change,
   connected,
@@ -126,8 +110,6 @@ const AgentApps = ({
   connected: readonly string[];
   /** Its instructions as they are saved, which its suggestions read. */
   told: string;
-  /** Whether the person may change it at all. */
-  editable: boolean;
   /** Whether they may now: not while a change is on its way to core. */
   can: boolean;
   change: Change;
@@ -160,6 +142,7 @@ const AgentApps = ({
   );
   // The apps its job, name and instructions point to and it hasn't got,
   // the best first (Ruben, 21 November: "you need to connect this").
+  const pickReason = picked === "" ? t`Choose an app` : undefined;
   const words = wordsOf(`${agent.name} ${agent.job} ${told}`);
   const suggested = addable
     .map((app) => ({ app, score: scoreOf(app, words) }))
@@ -173,11 +156,12 @@ const AgentApps = ({
     });
   };
   return (
-    <SectionCard
-      description={apps === undefined ? undefined : limitWords()}
-      flush
-      title={t`Apps`}
-    >
+    <>
+      {apps === undefined ? null : (
+        <Text size="sm" color="muted">
+          {limitWords()}
+        </Text>
+      )}
       {apps === undefined ? (
         <Empty size="sm" variant="destructive">
           <EmptyHeader>
@@ -193,35 +177,33 @@ const AgentApps = ({
             const app = each.name;
             return (
               <Item key={each.app} size="sm">
-                <ItemContent>
-                  <ItemTitle>{app}</ItemTitle>
-                  <ItemDescription>{whereFrom(each)}</ItemDescription>
-                </ItemContent>
-                {editable ? (
-                  <ItemActions>
-                    <Button
-                      aria-label={
-                        each.state === "on"
-                          ? t`Take ${app} off`
-                          : t`Give ${app} back`
-                      }
-                      disabled={!can}
-                      onClick={() => {
-                        set(each.app, each.state !== "on");
-                      }}
-                      size="sm"
-                      variant="ghost"
-                    >
-                      {each.state === "on" ? t`Take off` : t`Give back`}
-                    </Button>
-                  </ItemActions>
-                ) : null}
+                <AgentItemLine detail={whereFrom(each)}>{app}</AgentItemLine>
+
+                <ItemActions>
+                  <Button
+                    aria-label={
+                      each.state === "on"
+                        ? t`Take ${app} off`
+                        : t`Give ${app} back`
+                    }
+                    disabled={!can}
+                    focusableWhenDisabled
+                    tooltip={can ? undefined : t`Saving…`}
+                    onClick={() => {
+                      set(each.app, each.state !== "on");
+                    }}
+                    size="sm"
+                    variant="ghost"
+                  >
+                    {each.state === "on" ? t`Take off` : t`Give back`}
+                  </Button>
+                </ItemActions>
               </Item>
             );
           })}
         </ItemGroup>
       )}
-      {editable && suggested.length > 0 ? (
+      {suggested.length > 0 ? (
         <ItemGroup separated aria-label={t`Suggested apps`}>
           {suggested.map((app) => {
             const linked = connected.includes(app.id);
@@ -231,19 +213,24 @@ const AgentApps = ({
                 <ItemMedia align="center">
                   <ProviderMark id={app.id} logo={app.logo} name={app.name} />
                 </ItemMedia>
-                <ItemContent>
-                  <ItemTitle>{appName}</ItemTitle>
-                  <ItemDescription>
-                    {linked
+
+                <AgentItemLine
+                  detail={
+                    linked
                       ? t`Suggested for ${name}`
-                      : t`Suggested for ${name}: connect it first`}
-                  </ItemDescription>
-                </ItemContent>
+                      : t`Suggested for ${name}: connect it first`
+                  }
+                >
+                  {appName}
+                </AgentItemLine>
+
                 <ItemActions>
                   {linked ? (
                     <Button
                       aria-label={t`Add ${appName}`}
                       disabled={!can}
+                      focusableWhenDisabled
+                      tooltip={can ? undefined : t`Saving…`}
                       onClick={() => {
                         set(agentAppOf(app.source, app.id), true);
                       }}
@@ -276,7 +263,7 @@ const AgentApps = ({
           })}
         </ItemGroup>
       ) : null}
-      {editable && apps !== undefined ? (
+      {apps === undefined ? null : (
         <div {...stylex.props(styles.foot)}>
           <Field disabled={!can || addable.length === 0} style={styles.pick}>
             <Select
@@ -297,6 +284,8 @@ const AgentApps = ({
           </Field>
           <Button
             disabled={!can || picked === ""}
+            focusableWhenDisabled
+            tooltip={can ? pickReason : t`Saving…`}
             onClick={() => {
               set(picked, true);
               setPicked("");
@@ -307,20 +296,19 @@ const AgentApps = ({
             {t`Add`}
           </Button>
         </div>
-      ) : null}
-    </SectionCard>
+      )}
+    </>
   );
 };
 
 /**
- * The Apps card of an agent's page: none for the company's first agent,
+ * The Apps dialog of an agent's page: none for the company's first agent,
  * whose apps are the company's (Access).
  */
 export const AgentAppsPanel = ({
   agent,
   apps,
   first,
-  editable,
   can,
   change,
   told,
@@ -330,7 +318,6 @@ export const AgentAppsPanel = ({
   /** Its instructions as saved, which its suggestions read. */
   told: string;
   first: boolean;
-  editable: boolean;
   can: boolean;
   change: Change;
 }) =>
@@ -340,7 +327,6 @@ export const AgentAppsPanel = ({
       apps={apps?.apps}
       can={can}
       change={change}
-      editable={editable}
       connected={apps?.connected ?? []}
       offered={apps?.offered ?? []}
       told={told}

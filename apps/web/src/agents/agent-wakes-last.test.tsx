@@ -4,13 +4,13 @@ import { I18nProvider } from "@lingui/react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vite-plus/test";
 
-import { useLast } from "./agent-wakes.tsx";
+import { WakeRow } from "./agent-wakes.tsx";
 
 /** A wake-up that last fired with `outcome`. */
-const wake = (outcome: string): AgentWake => ({
+const wake = (cron: string, outcome: string): AgentWake => ({
   id: "wake-1",
   agentId: "agent-1",
-  cron: "0 9 * * 1-5",
+  cron,
   timeZone: "Europe/Amsterdam",
   personId: "user-1",
   opening: "What's new?",
@@ -20,26 +20,35 @@ const wake = (outcome: string): AgentWake => ({
   lastOutcome: outcome,
 });
 
-/** What a schedule's row says of how it last went. */
-const Last = ({ outcome }: { outcome: string }) => {
-  const last = useLast();
-  return <>{last(wake(outcome))}</>;
-};
-
-const said = (outcome: string): string =>
+const said = (cron: string, outcome = "started"): string =>
   renderToStaticMarkup(
     <I18nProvider i18n={i18n}>
-      <Last outcome={outcome} />
+      <WakeRow
+        wake={wake(cron, outcome)}
+        can
+        person="Anna"
+        change={async () => await Promise.resolve(true)}
+      />
     </I18nProvider>
   );
 
-// How a schedule's last run went: each known reason in its own words, the
-// generic line only for one the page doesn't know.
-describe("a schedule's last run", () => {
-  it("says it didn't run because the agent was still busy, not that something went wrong", () => {
-    expect({
-      busy: said("agent.busy").endsWith(": it was still busy"),
-      unknown: said("something.else").endsWith(": something went wrong"),
-    }).toStrictEqual({ busy: true, unknown: true });
+describe("a schedule's row", () => {
+  it("shows each supported rhythm and its time in words", () => {
+    expect(said("0 9 * * 1-5")).toContain("Every weekday at 09:00");
+    expect(said("5 23 * * *")).toContain("Every day at 23:05");
+    expect(said("30 7 * * 1")).toContain("Every Monday at 07:30");
+  });
+
+  it("shows other schedules exactly as core keeps them", () => {
+    for (const cron of ["0 9 1 * *", "0 */2 * * *", "0 9 * * 2"]) {
+      expect(said(cron)).toContain(cron);
+    }
+  });
+
+  it("distinguishes an agent still busy from an unknown failure", () => {
+    expect(said("0 9 * * 1-5", "agent.busy")).toContain(": it was still busy");
+    expect(said("0 9 * * 1-5", "something.else")).toContain(
+      ": something went wrong"
+    );
   });
 });

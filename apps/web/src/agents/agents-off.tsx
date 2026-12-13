@@ -1,7 +1,23 @@
-import { AlertDescription, AlertTitle } from "@grasp-os/ui/components/alert";
+import { Alert, AlertDescription } from "@grasp-os/ui/components/alert";
+import { Button } from "@grasp-os/ui/components/button";
+import { Text } from "@grasp-os/ui/components/text";
+import { Icon, InfoIcon, XIcon } from "@grasp-os/ui/lib/icons";
+import { colors, space } from "@grasp-os/ui/lib/tokens.stylex";
 import { useLingui } from "@lingui/react/macro";
+import * as stylex from "@stylexjs/stylex";
 
-import { PageBanner } from "../frame/page-banner.tsx";
+import { closeBanner, useBannerClosed } from "../frame/closed-banners.ts";
+
+const styles = stylex.create({
+  note: {
+    display: "grid",
+    gridTemplateColumns: "auto minmax(0,1fr) auto",
+    alignItems: "center",
+    gap: space[2],
+    minWidth: 0,
+    color: colors.mutedForeground,
+  },
+});
 
 // What the agents pages say first: agents don't answer anywhere yet. Every
 // chat and every Teams conversation runs as Grasp's own assistant (core's
@@ -11,33 +27,43 @@ import { PageBanner } from "../frame/page-banner.tsx";
 // Grasp's own settings (Settings › Stephen): what it says there instead is
 // `AssistantSettingsNote`.
 
-/** The note across the top of the agents pages that agents don't answer yet. */
-export const AgentsOff = ({ readOnly = false }: { readOnly?: boolean }) => {
+export const AgentsOff = () => {
   const { t } = useLingui();
+  const closed = useBannerClosed("agents-off");
+  if (closed) {
+    return null;
+  }
   return (
-    <PageBanner cause="agents-off" shows variant="info">
-      <AlertTitle>{t`Agents don't answer yet`}</AlertTitle>
-      <AlertDescription>
-        {t`They don't answer in chats or Teams for now.`}
-        {readOnly ? null : (
-          <> {t`You can still set them up and change them here.`}</>
-        )}
-      </AlertDescription>
-    </PageBanner>
+    <div role="note" {...stylex.props(styles.note)}>
+      <Icon icon={InfoIcon} />
+      <Text size="xs" color="muted" truncate>
+        {t`Agents don't answer in chats or Teams yet.`}
+      </Text>
+      <Button
+        size="icon-sm"
+        variant="ghost"
+        aria-label={t`Dismiss`}
+        onClick={() => {
+          closeBanner("agents-off");
+        }}
+      >
+        <Icon icon={XIcon} />
+      </Button>
+    </div>
   );
 };
 
 /**
- * The note over the first agent's Access part, in place of `AgentsOff`:
+ * The note inside the first agent's Access dialog:
  * what is set there is what Grasp's assistant may do everywhere.
  */
 export const AssistantSettingsNote = () => {
   const { t } = useLingui();
   return (
-    <PageBanner cause="assistant-settings" shows variant="info">
+    <Alert variant="info">
       <AlertDescription>
         {t`What you set here is what Grasp's assistant may do in every chat and in Teams.`}
       </AlertDescription>
-    </PageBanner>
+    </Alert>
   );
 };

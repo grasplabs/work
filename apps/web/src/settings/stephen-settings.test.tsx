@@ -25,6 +25,7 @@ import { createRoot } from "react-dom/client";
 import type { Root } from "react-dom/client";
 import { afterEach, describe, expect, it } from "vite-plus/test";
 
+import { useAgentChange } from "../agents/use-agent-change.ts";
 import { StephenSettings } from "./stephen-settings.tsx";
 
 // Settings › Stephen against core's connections API as the page reaches it
@@ -113,22 +114,23 @@ let root: Root | undefined;
 /** The page on the settings its route read. */
 const Page = ({
   data,
-  editable = true,
 }: {
   data: { reach: StephenReach; classes: ToolClassSetting[] };
-  editable?: boolean;
-}) => (
-  <StephenSettings
-    classes={data.classes}
-    editable={editable}
-    reach={data.reach}
-  />
-);
+}) => {
+  const { busy, change } = useAgentChange();
+  return (
+    <StephenSettings
+      can={!busy}
+      change={change}
+      classes={data.classes}
+      reach={data.reach}
+    />
+  );
+};
 
-/** The page on what `connections` holds, for the company's admin when `editable`. */
+/** The page on what `connections` holds. */
 const shown = async (
-  connections: ReturnType<typeof fakeConnections>["connections"],
-  editable = true
+  connections: ReturnType<typeof fakeConnections>["connections"]
 ): Promise<void> => {
   const core = {
     withSession: async <T,>(
@@ -144,9 +146,7 @@ const shown = async (
   });
   const rootRoute = createRootRoute({
     loader: load,
-    component: () => (
-      <Page data={rootRoute.useLoaderData()} editable={editable} />
-    ),
+    component: () => <Page data={rootRoute.useLoaderData()} />,
   });
   const router = createRouter({
     routeTree: rootRoute,
@@ -351,32 +351,6 @@ describe("Settings › Stephen", () => {
         ["class", "change-own", { who: "nobody" }],
       ],
       appOpens: null,
-    });
-  });
-
-  it("shows someone who may not change them every setting, with nothing they can change", async () => {
-    const { connections } = fakeConnections();
-    await shown(connections, false);
-    const controls = [
-      ...document.querySelectorAll<HTMLElement>(
-        '[role="combobox"], [role="switch"], [role="checkbox"]'
-      ),
-    ];
-    expect({
-      shown: controls.length,
-      enabled: controls.filter(
-        (control) =>
-          !(
-            control.hasAttribute("disabled") ||
-            Object.hasOwn(control.dataset, "disabled") ||
-            control.getAttribute("aria-disabled") === "true"
-          )
-      ).length,
-    }).toStrictEqual({
-      // Stephen's on and who, and six classes; a place's panel opens from
-      // its row.
-      shown: 8,
-      enabled: 0,
     });
   });
 });

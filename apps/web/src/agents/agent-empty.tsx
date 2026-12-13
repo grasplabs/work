@@ -21,7 +21,7 @@ const styles = stylex.create({
   full: { width: "100%" },
 });
 
-// Keep the full descriptions in setup. These lines share its task labels.
+// The first-run rows share the starting points’ labels and add a short detail.
 const examples = [
   { key: "inbox", mark: "mail", detail: msg`Sorts mail and drafts replies.` },
   {

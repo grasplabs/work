@@ -1,15 +1,7 @@
 import { Card, CardMedia } from "@grasp-os/ui/components/card";
-import { Field, FieldContent, FieldGroup } from "@grasp-os/ui/components/field";
 import { PageHeader } from "@grasp-os/ui/components/page-header";
-import { SectionHeader } from "@grasp-os/ui/components/section-header";
 import { Skeleton } from "@grasp-os/ui/components/skeleton";
-import {
-  colors,
-  font,
-  radius,
-  size,
-  space,
-} from "@grasp-os/ui/lib/tokens.stylex";
+import { colors, font, size, space } from "@grasp-os/ui/lib/tokens.stylex";
 import * as stylex from "@stylexjs/stylex";
 import type { ReactNode } from "react";
 
@@ -31,23 +23,16 @@ const styles = stylex.create({
     borderRadius: "50%",
     backgroundColor: colors.skeletonBg,
   },
-  page: { display: "grid", gap: space.sectionHeaderGap, minWidth: 0 },
-  group: {
+  column: {
     display: "grid",
-    gridTemplateColumns: "minmax(0, 1fr)",
-    rowGap: space[2],
-  },
-  head: { paddingInline: space.tableCellInline },
-  rowName: { width: "9rem", maxWidth: "100%" },
-  rowHelp: { width: "14rem", maxWidth: "100%" },
-  control: {
-    boxSizing: "border-box",
+    maxWidth: "42rem",
     width: "100%",
-    height: size.controlSm,
-    borderRadius: `min(${radius.base}, calc(${size.controlSm} / 2))`,
-    cornerShape: radius.shape,
-    boxShadow: `inset 0 0 0 1px ${colors.input}`,
+    marginInline: "auto",
+    gap: space[6],
+    paddingBlock: space[8],
   },
+  title: { width: "60%", height: font.headingLgLine },
+  line: { width: "100%", height: font.textBaseLine },
 });
 
 /** Show ordinary cards until the page knows whether the person can create an agent. */
@@ -82,40 +67,13 @@ export const AgentsSkeleton = ({
   </div>
 );
 
-/** A settings card's rows waiting: each its name and help lines, a small control's box. */
-const Rows = ({ rows }: { rows: number }) => (
-  <FieldGroup>
-    {Array.from({ length: rows }, (_, row) => (
-      <Field key={row} orientation="responsive">
-        <FieldContent>
-          <Skeleton style={styles.rowName} />
-          <Skeleton style={styles.rowHelp} />
-        </FieldContent>
-        <span {...stylex.props(styles.control)} />
-      </Field>
-    ))}
-  </FieldGroup>
-);
-
-/** A settings page waiting: the header, then each group's title and quiet rows. */
-export const SettingsSkeleton = ({
-  sections,
-}: {
-  /** How many rows each group holds, top to bottom. */
-  sections: readonly number[];
-}) => (
-  <div {...stylex.props(styles.page)}>
-    <PageHeader loading size="sm" title="" />
-    {sections.map((rows, index) => (
-      <div aria-hidden="true" key={index} {...stylex.props(styles.group)}>
-        <div {...stylex.props(styles.head)}>
-          <SectionHeader loading title="" variant="group" />
-        </div>
-        <Card padding="none">
-          <Rows rows={rows} />
-        </Card>
-      </div>
-    ))}
+export const SettingsSkeleton = () => (
+  <div aria-busy="true" {...stylex.props(styles.column)}>
+    <span {...stylex.props(styles.orb)} />
+    <Skeleton style={styles.title} />
+    <Skeleton style={styles.job} />
+    <Skeleton style={styles.line} />
+    <Skeleton style={styles.line} />
   </div>
 );
 
@@ -142,8 +100,12 @@ const asking = stylex.create({
     height: "clamp(11rem, 20dvh, 19rem)",
     backgroundColor: colors.background,
   },
-  question: { display: "grid", gap: space[3] },
-  title: { width: "70%", height: font.textBaseLine },
+  question: {
+    display: "grid",
+    gridTemplateColumns: "repeat(auto-fit,minmax(min(100%, 16rem),1fr))",
+    gap: space[2],
+  },
+  title: { gridColumn: "1 / -1", width: "70%", height: font.textBaseLine },
   choice: { width: "100%", height: size.controlLg },
 });
 

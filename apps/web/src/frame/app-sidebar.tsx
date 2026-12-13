@@ -19,7 +19,6 @@ import { useLingui } from "@lingui/react/macro";
 import { Link, useLocation, useRouter } from "@tanstack/react-router";
 import { useEffect } from "react";
 
-import { useAgentSection } from "../agents/agent-section.tsx";
 import { orbIcon } from "../agents/orb/orb-icon.ts";
 import { useAppSection } from "../apps/app-section.tsx";
 import { useBrainSection } from "../brain/brain-section.tsx";
@@ -48,7 +47,7 @@ import type { Outside } from "./way-out.tsx";
 // grasp/frame/grasp-sidebar.tsx): Home and Chat first, then the
 // Workspace sections and the person's recent chats; while a page of an
 // area with a navigation of its own is open (Settings, the Brain,
-// Integrations, one App, one agent, one workflow), that area's level in
+// Integrations, one App, one workflow), that area's level in
 // their place; the person at the foot.
 
 /** What waits, in words, for a screen reader: the badge shows the number alone. */
@@ -252,14 +251,12 @@ export const AppSidebar = ({
   const outside = useWayOut();
   // Each area says whether one of its pages is open; at most one is.
   const settingsSection = useSettingsSection(identity, outside);
-  const agentSection = useAgentSection();
   const brainSection = useBrainSection(identity, outside);
   const appSection = useAppSection(identity);
   const integrationsSection = useIntegrationsSection(outside);
   const workflowSection = useWorkflowSection();
   const section =
     settingsSection ??
-    agentSection ??
     brainSection ??
     appSection ??
     workflowSection ??

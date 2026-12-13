@@ -3,7 +3,6 @@ import { useLingui } from "@lingui/react/macro";
 import { createFileRoute, redirect } from "@tanstack/react-router";
 
 import { agentTemplates } from "../agents/agent-templates.ts";
-import { AgentsOff } from "../agents/agents-off.tsx";
 import { NewAgent } from "../agents/new-agent.tsx";
 import { QuestionSkeleton } from "../agents/skeletons.tsx";
 import { CrumbBand } from "../frame/calm-page.tsx";
@@ -29,7 +28,6 @@ const NewAgentPage = () => {
   const { taken, ownOn } = page.data;
   return (
     <>
-      <AgentsOff />
       <CrumbBand>
         <PageCrumbs crumbs={crumbs} />
       </CrumbBand>

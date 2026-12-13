@@ -6,6 +6,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@grasp-os/ui/components/select";
+import { media } from "@grasp-os/ui/lib/tokens.stylex";
 import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 
@@ -23,7 +24,7 @@ import { SettingRow } from "./setting-row.tsx";
 // Orb's own evergreen.
 
 const styles = stylex.create({
-  control: { width: "12rem", maxWidth: "100%" },
+  control: { width: { default: "12rem", [media.maxSm]: "100%" } },
 });
 
 /** The words each palette is said in. */
@@ -62,10 +63,9 @@ export const AgentLook = ({
       // The agent as it looks now, beside the card's name: it changes as
       // its colours are chosen.
       aside={<AgentOrb palette={palette} size="sm" />}
-      flush
       title={t`Look`}
     >
-      <FieldGroup>
+      <FieldGroup controls="fit">
         <SettingRow label={t`Colours`}>
           {(field) => (
             <Select
