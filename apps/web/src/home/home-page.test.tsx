@@ -258,7 +258,7 @@ describe("Home", () => {
     vi.restoreAllMocks();
   });
 
-  it("offers both suites beside a shared account and starts personal sign-in for the chosen one", async () => {
+  it("asks which suite in a dialog beside a shared account and starts personal sign-in for the chosen one", async () => {
     const { asked } = await openHome({
       items: [],
       who: admin,
@@ -266,7 +266,9 @@ describe("Home", () => {
     });
     await press(buttonIn(document, "Connect my account"));
     const choices = [
-      ...document.querySelectorAll<HTMLElement>('[role="menuitem"]'),
+      ...document.querySelectorAll<HTMLElement>(
+        '[role="dialog"] [aria-label="Work accounts"] button'
+      ),
     ];
     expect(choices.map((choice) => choice.textContent)).toStrictEqual([
       "Google Workspace",

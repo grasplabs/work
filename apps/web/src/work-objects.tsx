@@ -123,24 +123,39 @@ const styles = stylex.create({
   art: { display: "block", width: "100%", height: "100%" },
 });
 
-// The document takes the upper left spot when there is no chat bubble.
-// On phones the outer four keep their size and leave the face clear.
+// Each rendered work object, by what it stands for, and its picture in
+// public/first-run/.
+const marks = {
+  calendar: "calendar",
+  mail: "envelope",
+  report: "chart",
+  bell: "bell",
+  person: "badge",
+  chat: "chat",
+  files: "files",
+};
+
+export type MarkKind = keyof typeof marks;
+
+// The objects that drift round the figure, each on its own path. The
+// document takes the upper left spot when there is no chat bubble. On
+// phones the outer four keep their size and leave the face clear.
 const objects = {
-  calendar: { file: "calendar", near: true, path: styles.calendar },
-  mail: { file: "envelope", near: true, path: styles.mail },
-  report: { file: "chart", near: false, path: styles.report },
-  bell: { file: "bell", near: true, path: styles.bell },
-  person: { file: "badge", near: false, path: styles.person },
-  chat: { file: "chat", near: false, path: styles.chat },
+  calendar: { near: true, path: styles.calendar },
+  mail: { near: true, path: styles.mail },
+  report: { near: false, path: styles.report },
+  bell: { near: true, path: styles.bell },
+  person: { near: false, path: styles.person },
+  chat: { near: false, path: styles.chat },
 };
 
 export type ObjectKind = keyof typeof objects;
 
-export const WorkMark = ({ kind }: { kind: ObjectKind }) => (
+export const WorkMark = ({ kind }: { kind: MarkKind }) => (
   <img
     alt=""
     aria-hidden="true"
-    src={`/first-run/${objects[kind].file}.webp`}
+    src={`/first-run/${marks[kind]}.webp`}
     width={256}
     height={256}
     {...stylex.props(styles.art)}
