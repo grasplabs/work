@@ -6,6 +6,7 @@ import type { TestSource } from "../apps/core/test/app-definitions.ts";
 import { test } from "./csp.ts";
 import { apiOf, peopleIn, release } from "./people.ts";
 import type { Person } from "./people.ts";
+import { openSideChat } from "./side-chat.ts";
 
 // An App at /apps/<id>, one address for everyone: as its people use it,
 // its one bar with its name, its page under the bar, and no chat; for its
@@ -159,7 +160,7 @@ test("someone it is shared with uses the live App and moves between its pages; i
 
   // Its builder, at the same address, has its workspace: with nothing
   // changed over the live version, the preview is their version, which
-  // is the live one, the chat beside it, and nothing to share yet.
+  // is the live one, and nothing to share yet.
   const workspace = await pageOf(builder);
   await workspace.goto(`/apps/${app}`);
   await expect(
@@ -226,7 +227,7 @@ test("someone it is shared with uses the live App and moves between its pages; i
   ).toHaveAttribute("href", `/apps/${app}/full/list`);
   await workspace.getByRole("link", { name: "Back to your version" }).click();
   await expect(preview).toBeVisible();
-  const chat = workspace.getByRole("region", { name: "Chat" });
+  const chat = await openSideChat(workspace);
   await expect(
     chat.getByRole("textbox", { name: "Ask for a change" })
   ).toBeVisible();

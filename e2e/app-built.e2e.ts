@@ -5,6 +5,7 @@ import { test } from "./csp.ts";
 import { appPlanned, appReady, modelScripts } from "./model-scripts.ts";
 import { peopleIn } from "./people.ts";
 import { toastSaying } from "./said.ts";
+import { openSideChat } from "./side-chat.ts";
 
 // An App, end to end, as a builder makes one: Make something, what they
 // want to get done, Grasp's plan, Build it, and the chat building it (the
@@ -76,7 +77,7 @@ test("a builder makes an App from what they want done, shares it with their team
   const app = new URL(page.url()).pathname.split("/").at(-1) ?? "";
 
   // The chat read how an App is written, wrote it, and said so.
-  const chat = page.getByRole("region", { name: "Chat" });
+  const chat = await openSideChat(page);
   await expect(chat.getByText(appReady)).toBeVisible(agentTurn);
   // Which version the preview shows, in the bar beside the name: the
   // builder's own, on test data. Beside the docked chat it gives way to

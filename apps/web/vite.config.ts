@@ -161,6 +161,11 @@ const runsOutsideApp = (
   return reached.has(id);
 };
 
+// Keep main.tsx with its HTML entry. Otherwise Vite can turn an
+// import-only entry into several module scripts, and core reads the
+// first one's URL as the build while main.tsx reads its own.
+const entryFiles = new Set([appFile("index.html"), appFile("src/main.tsx")]);
+
 /**
  * The files a page runs as it starts, as few as the build can make them.
  * Left to itself, Rolldown gives every set of entries that share a module
@@ -172,7 +177,7 @@ const runsOutsideApp = (
  * Rolldown tags `$initial` the modules an entry of the build runs, as it
  * tree-shakes (not what a package's index re-exports that nothing uses),
  * so the app's route tree is an entry too (`rolldownOptions.input`).
- * One group sorts those modules into four files, by the name it gives
+ * One group sorts the entry's dependencies into four files, by the name it gives
  * each: what a page outside the app may run too
  * (main.tsx's and the interview's), and what only the app's start runs,
  * each split into what we install and what we write. The installed files
@@ -195,6 +200,9 @@ const startChunks: Rolldown.CodeSplittingOptions = {
       // `name` is a function: the bundler's timing report names the group by this.
       debugName: "start-chunks",
       name: (id, context) => {
+        if (entryFiles.has(id)) {
+          return null;
+        }
         const scope = runsOutsideApp(id, context) ? "start" : "app";
         return installed.test(id) ? `${scope}-installed` : scope;
       },
