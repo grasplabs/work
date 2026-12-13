@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { syncContentResultSchemaOf } from "./brain-content.ts";
-import { fitContents } from "./brain-item.ts";
-import { maxContentBytes } from "./content.ts";
+import { syncContentResultSchemaOf } from "../../src/connector/brain-content.ts";
+import { fitContents } from "../../src/connector/brain-item.ts";
+import { maxContentBytes } from "../../src/connector/content.ts";
 
 const id = "message";
 const content = { type: "text", text: "Review" };

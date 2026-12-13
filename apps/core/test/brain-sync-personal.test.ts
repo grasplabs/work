@@ -376,8 +376,19 @@ const factsFor = async (
   key: string
 ) => {
   const read = async (store: ReturnType<typeof ownStoreOf>) =>
-    await runInDurableObject(store, (_store, state) =>
-      state.storage.sql
+    await runInDurableObject(store, (_store, state) => {
+      const { sql } = state.storage;
+      // A colleague's personal store has no schema until its first write.
+      // Once it has any tables of its own, require the full pointer query.
+      const tables = sql
+        .exec(
+          "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name NOT GLOB '_cf_*' LIMIT 1"
+        )
+        .toArray();
+      if (tables.length === 0) {
+        return [];
+      }
+      return sql
         .exec<{ about: string | null }>(
           "SELECT about FROM current_versions WHERE source = ?",
           `sync:${key}`
@@ -385,8 +396,8 @@ const factsFor = async (
         .toArray()
         .map(({ about }) =>
           about === null ? null : syncAboutSchema.parse(JSON.parse(about))
-        )
-    );
+        );
+    });
   return {
     owner: await read(ownStoreOf(at.owner.userId)),
     colleague: await read(ownStoreOf(at.colleague.userId)),
