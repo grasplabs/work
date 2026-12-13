@@ -84,6 +84,59 @@ const Sheet = ({
   );
 };
 
+/**
+ * The two-line summary under a card's title: two lines high where cards stand side by side so
+ * every card in a row stays one height; a detail line takes the first of the two rather than
+ * adding a third.
+ */
+const Summary = ({
+  id,
+  detail,
+  description,
+}: {
+  id: string;
+  detail: ReactNode;
+  description: string | null | undefined;
+}) => {
+  const described = typeof description === "string" && description !== "";
+  if (detail === undefined) {
+    return (
+      <p
+        aria-hidden={described ? undefined : true}
+        id={described ? `${id}-description` : undefined}
+        title={described ? description : undefined}
+        {...stylex.props(styles.description, styles.twoLines)}
+      >
+        {description}
+      </p>
+    );
+  }
+  if (!described) {
+    return (
+      <div
+        id={`${id}-detail`}
+        {...stylex.props(styles.detail, styles.twoLines)}
+      >
+        {detail}
+      </div>
+    );
+  }
+  return (
+    <div {...stylex.props(styles.twoLines)}>
+      <div id={`${id}-detail`} {...stylex.props(styles.detail)}>
+        {detail}
+      </div>
+      <p
+        id={`${id}-description`}
+        title={description}
+        {...stylex.props(styles.description, styles.oneLine)}
+      >
+        {description}
+      </p>
+    </div>
+  );
+};
+
 /** A skill in the library: its miniature sheet in its pocket, its title and when to use it. */
 export const SkillCard = ({
   seed,
@@ -194,20 +247,7 @@ export const SkillCard = ({
             </span>
           )}
         </div>
-        {detail === undefined ? null : (
-          <div id={`${id}-detail`} {...stylex.props(styles.detail)}>
-            {detail}
-          </div>
-        )}
-        {/* Always there, two lines high where cards stand side by side, so a row's titles line up. */}
-        <p
-          aria-hidden={described ? undefined : true}
-          id={described ? `${id}-description` : undefined}
-          title={described ? description : undefined}
-          {...stylex.props(styles.description)}
-        >
-          {description}
-        </p>
+        <Summary description={description} detail={detail} id={id} />
       </div>
     </article>
   );

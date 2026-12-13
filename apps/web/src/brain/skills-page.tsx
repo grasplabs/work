@@ -76,8 +76,8 @@ import type {
 // to a row, every skill a miniature sheet of its own instructions
 // (skill-card/), what waits for the person first; a draft stands on the
 // warm draft ground with its state as a pill, a skill in use on an
-// Evergreen one; a search over their names and what they are for below
-// the header and its New skill button. A card opens its skill in a dialog over the page
+// Evergreen one; a search over their names and what they are for at the
+// pills' end (under them on a phone), with New skill in the header. A card opens its skill in a dialog over the page
 // to read as a document (skill-doc-dialog.tsx), with what the person may do
 // with it: their own to edit, share with the company or a team, or delete;
 // a proposal to add or dismiss; a share to approve or decline; the
@@ -124,6 +124,9 @@ const readSkills = async <T,>(
     : { state: "refused", message: notLoadedText(loaded, lingui) ?? "" };
 };
 
+// Matches PillTabs' own breakpoint so the search spans the column whenever the bar stacks.
+const BAR_NARROW = "@container (width < 40rem)";
+
 const styles = stylex.create({
   // A page of the brain, full width inside the Brain body. It scrolls with the card's content, as the
   // Apps page does, so its cards pass by the chat's bar at either side; its top is the Brain's room
@@ -136,8 +139,13 @@ const styles = stylex.create({
   },
   // The title with its actions on its line, and the line under it close below.
   head: { display: "grid", rowGap: space["1"] },
+  // The search at the pills' end; the whole row under them when the bar stacks on a phone.
+  search: {
+    width: { default: "16rem", [BAR_NARROW]: "100%" },
+    flexShrink: 0,
+  },
   history: { marginBlockStart: space["6"] },
-  // The scopes on their own row, a step above the cards.
+  // The scopes and search on one row (stacked on a phone), a step above the cards.
   tabs: { marginBlockEnd: space["4"] },
   unread: {
     display: "flex",
@@ -542,6 +550,7 @@ const Library = ({
   texts,
   admin,
   query,
+  search,
   cardOf,
   newSkill,
 }: {
@@ -549,8 +558,10 @@ const Library = ({
   shelves: Shelves;
   texts: Readonly<Record<string, Read<string>>>;
   admin: boolean;
-  /** What the header's search holds. */
+  /** What the search at the pills' end holds. */
   query: string;
+  /** The search field at the end of the pills' row. */
+  search: ReactNode;
   cardOf: (entry: LibrarySkill) => ReactNode;
   newSkill: ReactNode;
 }) => {
@@ -636,6 +647,7 @@ const Library = ({
         label,
         ...(count > 0 ? { count } : {}),
       }))}
+      trailing={search}
       value={shown}
     >
       <SkillCardGrid empty={empty}>{listed.map(cardOf)}</SkillCardGrid>
@@ -725,7 +737,7 @@ export const SkillsPage = ({
   const core = useCore();
   const { i18n, t } = useLingui();
   const askInChat = useChatFor(onTryInChat);
-  /** What the search below the header holds. */
+  /** What the search at the pills' end holds. */
   const [query, setQuery] = useState("");
   const [overview, setOverview] = useState<Read<SkillsOverview>>({
     state: "loading",
@@ -1024,7 +1036,7 @@ export const SkillsPage = ({
   );
 
   const search = (
-    <InputGroup>
+    <InputGroup style={styles.search}>
       <InputGroupAddon>
         <Icon icon={SearchIcon} />
       </InputGroupAddon>
@@ -1056,7 +1068,6 @@ export const SkillsPage = ({
             </Trans>
           </Text>
         </div>
-        {data === undefined ? null : search}
         {failed === undefined || (open && view !== null) ? null : (
           <ErrorText>{failed}</ErrorText>
         )}
@@ -1068,6 +1079,7 @@ export const SkillsPage = ({
             data={data}
             newSkill={newSkill}
             query={query}
+            search={search}
             shelves={shelves}
             texts={texts}
           />

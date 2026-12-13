@@ -313,15 +313,18 @@ export const styles = stylex.create({
     transitionDuration: motionVars.hover,
     transitionTimingFunction: duration.ease,
   },
+  // Two lines kept on every card where cards stand side by side, so a row stays one height.
+  twoLines: {
+    minHeight: `calc(var(--skill-card-side, 0) * 2 * ${font.textXsLine})`,
+  },
   detail: {
     fontSize: font.textXs,
     lineHeight: font.textXsLine,
     color: colors.mutedForeground,
     overflowWrap: "anywhere",
   },
-  // Two lines at most; where cards stand side by side, two lines kept on every card.
+  // Two lines at most (one when a detail line takes the first).
   description: {
-    minHeight: `calc(var(--skill-card-side, 0) * 2 * ${font.textXsLine})`,
     display: "-webkit-box",
     WebkitBoxOrient: "vertical",
     WebkitLineClamp: 2,
@@ -331,6 +334,9 @@ export const styles = stylex.create({
     lineHeight: font.textXsLine,
     color: colors.mutedForeground,
     overflowWrap: "anywhere",
+  },
+  oneLine: {
+    WebkitLineClamp: 1,
   },
   // The grid: one card a row on a narrow room, then two, three and four, as the Apps page's.
   room: {

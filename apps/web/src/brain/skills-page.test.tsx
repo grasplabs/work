@@ -1005,7 +1005,14 @@ describe("the skills page", () => {
       ?.getAttribute("aria-describedby")
       ?.split(" ")
       .map((id) => document.querySelector(`#${id}`)?.textContent);
-    expect(described).toContain("Sales, version 3");
+    const check = card("Check a contract");
+    expect({
+      described,
+      emptyDescription: check?.closest("article")?.querySelector("p") !== null,
+    }).toStrictEqual({
+      described: ["Sales, version 3", "Pitch"],
+      emptyDescription: false,
+    });
     await press(pitch);
     const text = dialogText();
     await inDialog("Retire");
@@ -1037,6 +1044,9 @@ describe("the skills page", () => {
 
   it("finds skills by their name, as written or as their card reads it, or what they are for, and says when none is", async () => {
     await shown({ admin: false });
+    const searchBar = document
+      .querySelector<HTMLInputElement>('[aria-label="Search skills"]')
+      ?.closest('[data-slot="input-group"]')?.parentElement;
     await act(async () => {
       const search = document.querySelector<HTMLInputElement>(
         '[aria-label="Search skills"]'
@@ -1066,11 +1076,12 @@ describe("the skills page", () => {
     });
     await settle();
     expect({
+      inTabBar: searchBar?.querySelector('[role="tablist"]') !== null,
       found,
       none: document.body.textContent.includes(
         "No skill is called or described as “zebra”"
       ),
-    }).toStrictEqual({ found: ["Plan a trip"], none: true });
+    }).toStrictEqual({ inTabBar: true, found: ["Plan a trip"], none: true });
   });
 
   it("shows every skill of a tab as a card, however many it has", async () => {
