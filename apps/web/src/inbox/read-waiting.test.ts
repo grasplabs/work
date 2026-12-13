@@ -1,5 +1,6 @@
 import type {
   BrainContestedFact,
+  BrainContestedPage,
   BrainMemoryPageNext,
   BrainMemoryShown,
 } from "@grasp-os/shared/brain-memories";
@@ -218,7 +219,9 @@ const page = (...ids: string[]): BrainContestedFact[] =>
 /** The conflicts on the Home of someone of `role`, as core lists `contested` in `pages`. */
 const conflictsFor = async (
   role: Identity["role"],
-  pages: readonly (readonly BrainContestedFact[])[] = [contested]
+  listed: (
+    next?: BrainMemoryPageNext | null
+  ) => Promise<BrainContestedPage> = pagedAs([contested])
 ): Promise<string[]> => {
   const session = {
     waiting: {
@@ -231,7 +234,7 @@ const conflictsFor = async (
       },
     },
     brainMemories: {
-      contested: pagedAs(pages),
+      contested: listed,
       ownEntity: async () => await Promise.resolve("e-me"),
     },
   };
@@ -270,13 +273,30 @@ describe("what sources disagree on, read for Home", () => {
 
   it("finds one waiting behind a page of settled facts and others' to settle, and lists one read on two pages once", async () => {
     await expect(
-      conflictsFor("user", [
-        page("Acme", "Initech", "Acme", "Initech"),
-        page("Globex", "Globex", "e-me"),
-      ])
+      conflictsFor(
+        "user",
+        pagedAs([
+          page("Acme", "Initech", "Acme", "Initech"),
+          page("Globex", "Globex", "e-me"),
+        ])
+      )
     ).resolves.toStrictEqual([
       "conflict:shared:Globex#status Which is right about Globex?",
       "conflict:own:e-me#status Which is right about You?",
     ]);
+  });
+
+  it("ends at a page that names a cursor it read already, asking for it no more", async () => {
+    const again = { store: "shared" as const, after: { page: "again" } };
+    const asked: (BrainMemoryPageNext | null | undefined)[] = [];
+    const listed = await conflictsFor("user", async (next) => {
+      asked.push(next);
+      return await Promise.resolve({ facts: page("Globex"), next: again });
+    });
+
+    expect({ listed, asked }).toStrictEqual({
+      listed: ["conflict:shared:Globex#status Which is right about Globex?"],
+      asked: [null, again],
+    });
   });
 });

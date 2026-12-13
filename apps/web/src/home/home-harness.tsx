@@ -2,6 +2,7 @@ import { bindingErrors } from "@grasp-os/shared/binding-approvals";
 import type { BindingSubject } from "@grasp-os/shared/binding-approvals";
 import type {
   BrainContestedFact,
+  BrainMemoryPageNext,
   BrainMemoryPlace,
 } from "@grasp-os/shared/brain-memories";
 import { brainGapErrors } from "@grasp-os/shared/brain-records";
@@ -134,6 +135,7 @@ export const openHome = async ({
 }) => {
   let listed = items;
   let disagreeing = contested;
+  let failing = false;
   const states = new Map<string, HomeItemStateEntry>(Object.entries(setAside));
   let refusing = refuse;
   let reads = 0;
@@ -297,8 +299,18 @@ export const openHome = async ({
     },
     unknownOutcomes: { listAll: async () => await Promise.resolve([]) },
     brainMemories: {
-      contested: async () =>
-        await Promise.resolve({ facts: [...disagreeing], next: null }),
+      // Once `failsOnPageTwo`, a first page that points at a second, which fails.
+      contested: async (next?: BrainMemoryPageNext | null) => {
+        if (failing && next !== null && next !== undefined) {
+          throw new Error("Core couldn't read the second page.");
+        }
+        return await Promise.resolve({
+          facts: [...disagreeing],
+          next: failing
+            ? { store: "shared" as const, after: { page: "2" } }
+            : null,
+        });
+      },
       // As core keeps a side: `nothing` once nothing contests it any more.
       confirm: async ({ store, memory }: BrainMemoryPlace) => {
         const of = (fact: BrainContestedFact) =>
@@ -377,6 +389,16 @@ export const openHome = async ({
     /** Someone else settled every disagreement meanwhile: core lists none. */
     settledElsewhere: () => {
       disagreeing = [];
+    },
+    /** Core's disagreements fail from their second page on, which their first now names. */
+    failsOnPageTwo: () => {
+      failing = true;
+    },
+    /** Home reads what waits again, the sidebar's count with it, as after an act. */
+    readAgain: async () => {
+      await act(async () => {
+        await router.invalidate({ sync: true });
+      });
     },
     /** Core offers `next` from now on, as once an admin connected a provider. */
     offer: (next: readonly string[]) => {

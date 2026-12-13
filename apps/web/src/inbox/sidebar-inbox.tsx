@@ -72,29 +72,28 @@ export const waitingFor = (role: Role): FrameRead<WaitingFeed | undefined> => {
 export const useWaitingFeed = (identity: Identity): WaitingFeed | undefined =>
   useFrameRead(waitingFor(identity.role)).value;
 
-const conflictReads = new Map<
-  Role,
-  FrameRead<BrainContestedFact[] | undefined>
->();
+const conflictReads = new Map<Role, FrameRead<BrainContestedFact[]>>();
 
 /** The frame's read of Brain memory disagreements for `role`, kept in sync with Home. */
-export const conflictsFor = (
-  role: Role
-): FrameRead<BrainContestedFact[] | undefined> => {
+export const conflictsFor = (role: Role): FrameRead<BrainContestedFact[]> => {
   let read = conflictReads.get(role);
   if (read === undefined) {
     read = {
       name: `waiting-conflicts-${role}`,
       read: async (core) => {
-        const result = await loadFromCore(
-          core,
-          async (session) =>
-            await conflictsWaitingOn(
-              async (next) => await session.brainMemories.contested(next),
-              { role }
-            )
+        const result = await conflictsWaitingOn(
+          async (next) =>
+            await loadFromCore(
+              core,
+              async (session) => await session.brainMemories.contested(next)
+            ),
+          { role }
         );
-        return result.state === "ready" ? result.data : undefined;
+        if (result.state !== "ready") {
+          // Nothing answered: the count keeps what it showed (frame-read.ts).
+          throw new Error("The disagreements couldn't be read.");
+        }
+        return result.data;
       },
     };
     conflictReads.set(role, read);

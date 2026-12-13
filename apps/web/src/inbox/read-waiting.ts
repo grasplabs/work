@@ -104,25 +104,28 @@ export interface WaitingRead {
  */
 const readConflicts = async (
   core: Pick<CoreConnection, "withSession">,
-  identity: Identity
+  identity: Identity,
+  left?: AbortSignal
 ): Promise<{
   conflicts: Loaded<BrainContestedFact[]>;
   ownEntity?: string | null;
 }> => {
-  const conflicts = await loadFromCore(
-    core,
-    async (session) =>
-      await conflictsWaitingOn(
-        async (next) => await session.brainMemories.contested(next),
-        identity
-      )
+  const conflicts = await conflictsWaitingOn(
+    async (next) =>
+      await loadFromCore(
+        core,
+        async (session) => await session.brainMemories.contested(next),
+        left
+      ),
+    identity
   );
   const own =
     conflicts.state === "ready" &&
     conflicts.data.some(({ about }) => about.entity.store === "own")
       ? await loadFromCore(
           core,
-          async (session) => await session.brainMemories.ownEntity()
+          async (session) => await session.brainMemories.ownEntity(),
+          left
         )
       : undefined;
   return {
@@ -232,7 +235,7 @@ export const readWaiting = async (
     decidesRequests(identity)
       ? readOutcomes(core, identity.userId, left)
       : undefined,
-    readConflicts(core, identity),
+    readConflicts(core, identity, left),
   ]);
   if (read.state !== "ready") {
     return read;

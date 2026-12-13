@@ -319,8 +319,10 @@ const SpacesEditor = ({
 
   const reload = async () => {
     setReloading(true);
-    await onReload();
-    setReloading(false);
+    // A reload that fails leaves the editor open to try again.
+    await onReload().finally(() => {
+      setReloading(false);
+    });
   };
 
   const spaceOptions = [

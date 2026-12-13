@@ -1439,7 +1439,11 @@ describe("the Brain's memories, as a person reads them", () => {
     const own = { store: "own" as const, id: saved?.entity ?? "" };
     const nameOf = async () => {
       const read = await listedAs(anna.api, own);
-      return { name: read?.name, unreadable: read?.unreadable };
+      return {
+        name: read?.name,
+        unreadable: read?.unreadable,
+        standsFor: read?.standsFor,
+      };
     };
     const before = await nameOf();
     // The source that gave the earliest name is narrowed away from her.
@@ -1471,10 +1475,10 @@ describe("the Brain's memories, as a person reads them", () => {
       gone,
       held: held.names,
     }).toStrictEqual({
-      before: { name: "Old Name", unreadable: false },
-      narrowed: { name: "New Name", unreadable: false },
+      before: { name: "Old Name", unreadable: false, standsFor: entity },
+      narrowed: { name: "New Name", unreadable: false, standsFor: entity },
       retried: saved,
-      gone: { name: null, unreadable: true },
+      gone: { name: null, unreadable: true, standsFor: undefined },
       held: [{ type: "ref", value: `grasp:shared-entity:${entity}` }],
     });
   });
@@ -1523,11 +1527,17 @@ describe("the Brain's memories, as a person reads them", () => {
         kind: read?.kind,
         name: read?.name,
         unreadable: read?.unreadable,
+        standsFor: read?.standsFor,
       };
     };
-    await expect(standingFor(kept.entities.c ?? "")).resolves.toStrictEqual(
-      await standingFor(crypto.randomUUID())
-    );
+    const hiddenOne = await standingFor(kept.entities.c ?? "");
+    expect({
+      hiddenOne,
+      standsFor: hiddenOne.standsFor,
+    }).toStrictEqual({
+      hiddenOne: await standingFor(crypto.randomUUID()),
+      standsFor: undefined,
+    });
   });
 
   it("takes no correction of a relation, as of a memory there isn't", async () => {

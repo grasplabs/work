@@ -58,7 +58,10 @@ export const Route = createFileRoute("/_shell/inbox")({
     // The sidebar's Home row counts this very read, so the two agree.
     if (waiting.state === "ready") {
       keepRead(core, waitingFor(identity.role), waiting.data.feed);
-      keepRead(core, conflictsFor(identity.role), waiting.data.conflicts ?? []);
+      // A failed read of the disagreements keeps the count the sidebar had.
+      if (waiting.data.conflicts !== undefined) {
+        keepRead(core, conflictsFor(identity.role), waiting.data.conflicts);
+      }
     }
     // Never displace a reminder, an admin's follow-up, a disagreement or a
     // failed read.

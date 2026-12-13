@@ -216,6 +216,38 @@ const writeAnswer = async (text: string) => {
   return box;
 };
 
+/** Acme's status, which two of the person's own memories disagree on. */
+const disagreement: BrainContestedFact = {
+  about: {
+    entity: { store: "own", id: "e-acme" },
+    kind: "customer",
+    name: "Acme",
+    unreadable: false,
+    borrowed: false,
+  },
+  attribute: "status",
+  sides: ["active", "churned"].map((value) => ({
+    id: `m-${value}`,
+    store: "own",
+    about: "e-acme",
+    type: "fact",
+    attribute: "status",
+    object: null,
+    value,
+    statement: `Acme is ${value}`,
+    quote: null,
+    source: null,
+    yours: true,
+    learnedAt: at,
+    endedAt: null,
+    confirmed: null,
+    contested: true,
+    validFrom: null,
+    validUntil: null,
+  })),
+  more: false,
+};
+
 describe("Home", () => {
   afterEach(() => {
     closeHome();
@@ -975,36 +1007,6 @@ describe("Home", () => {
   });
 
   it("reads what waits again, the sidebar's count with it, when a disagreement was settled elsewhere before Keep", async () => {
-    const disagreement: BrainContestedFact = {
-      about: {
-        entity: { store: "own", id: "e-acme" },
-        kind: "customer",
-        name: "Acme",
-        unreadable: false,
-        borrowed: false,
-      },
-      attribute: "status",
-      sides: ["active", "churned"].map((value) => ({
-        id: `m-${value}`,
-        store: "own",
-        about: "e-acme",
-        type: "fact",
-        attribute: "status",
-        object: null,
-        value,
-        statement: `Acme is ${value}`,
-        quote: null,
-        source: null,
-        yours: true,
-        learnedAt: at,
-        endedAt: null,
-        confirmed: null,
-        contested: true,
-        validFrom: null,
-        validUntil: null,
-      })),
-      more: false,
-    };
     const { settledElsewhere } = await openHome({
       items: [heldWrite()],
       contested: [disagreement],
@@ -1026,6 +1028,25 @@ describe("Home", () => {
       before: { home: 2, sidebar: 2 },
       said: "This was settled or changed elsewhere. Look at it again in Memories.",
     });
+  });
+
+  it("keeps the sidebar's count of disagreements, and warns on Home, when reading them fails part-way", async () => {
+    const { failsOnPageTwo, readAgain } = await openHome({
+      items: [heldWrite()],
+      contested: [disagreement],
+    });
+    const before = counts();
+    failsOnPageTwo();
+
+    await readAgain();
+
+    expect({ before, sidebar: counts().sidebar }).toStrictEqual({
+      before: { home: 2, sidebar: 2 },
+      sidebar: 2,
+    });
+    expect(document.body.textContent).toContain(
+      "Grasp can't be reached right now. Try again in a moment."
+    );
   });
 
   it("warns that Home is incomplete when a source fails with nothing else waiting", async () => {
