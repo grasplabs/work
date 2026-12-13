@@ -33,11 +33,14 @@ export const agentCardStyles = stylex.create({
   grid: {
     display: "grid",
     gridTemplateColumns: "repeat(auto-fill, minmax(min(100%, 17.5rem), 1fr))",
+    // The tallest card sets the row height, with the same floor while loading.
+    gridAutoRows: "minmax(7rem, auto)",
     gap: space["3"],
     margin: 0,
     padding: 0,
     listStyle: "none",
   },
+  item: { display: "grid", alignSelf: "stretch", minWidth: 0 },
   desk: {
     position: "relative",
     boxSizing: "border-box",
@@ -45,7 +48,6 @@ export const agentCardStyles = stylex.create({
     gridTemplateColumns: "minmax(0, 1fr) auto",
     alignItems: "center",
     columnGap: space["3"],
-    minHeight: "7rem",
     height: "100%",
     paddingBlock: space["5"],
     paddingInlineStart: space["5"],
@@ -72,7 +74,7 @@ export const agentCardStyles = stylex.create({
 
 const styles = stylex.create({
   host: { display: "grid", minWidth: 0, height: "100%" },
-  link: { height: "100%" },
+  link: { display: "block", height: "100%" },
   // Keep the Orb's hue at the same lightness and chroma across palettes.
   // In dark mode set the edge colour directly so the green surface doesn't
   // neutralise reds or brighten yellows when the wash comes forward.

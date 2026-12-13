@@ -119,12 +119,12 @@ const AgentGrid = ({
       {...stylex.props(agentCardStyles.grid)}
     >
       {createLine === undefined ? null : (
-        <li data-slot="agent-new">
+        <li data-slot="agent-new" {...stylex.props(agentCardStyles.item)}>
           <NewAgentCard line={createLine} title={t`New agent`} />
         </li>
       )}
       {agents.map((agent) => (
-        <li key={agent.id}>
+        <li key={agent.id} {...stylex.props(agentCardStyles.item)}>
           <AgentCard
             id={agent.id}
             name={agent.name}

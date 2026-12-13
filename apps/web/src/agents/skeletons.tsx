@@ -69,8 +69,8 @@ export const AgentsSkeleton = ({
     {toolbar}
     <ul aria-hidden="true" {...stylex.props(agentCardStyles.grid)}>
       {Array.from({ length: cards }, (_, index) => (
-        <li key={index}>
-          <Card padding="none">
+        <li key={index} {...stylex.props(agentCardStyles.item)}>
+          <Card fullHeight padding="none">
             <span {...stylex.props(agentCardStyles.desk)}>
               <span {...stylex.props(agentCardStyles.words)}>
                 <Skeleton style={styles.name} />
