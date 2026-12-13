@@ -11,6 +11,8 @@ import type {
   Stakeholder,
   Statement,
   Team,
+  TeamGroup,
+  TeamGroupInput,
   ThinkingGround,
   Tool,
   Vision,
@@ -56,7 +58,7 @@ import {
 } from "./brain-records.ts";
 import type { HeldRecords, OnboardingHeld } from "./brain-records.ts";
 import { takesBrainSync } from "./brain-sync.ts";
-import { teamGroupsOf } from "./brain-team-groups.ts";
+import { saveTeamGroups, teamGroupsOf } from "./brain-team-groups.ts";
 import { askMorePeople, workKnowledge } from "./brain-work.ts";
 import { companyNameIn } from "./company-name.ts";
 import { mayHoldCapturesOf } from "./connection-capture-key.ts";
@@ -1240,7 +1242,7 @@ export const readBrain = async (
   env: Env,
   person: Identity
 ): Promise<Workspace> => {
-  const [core, name, connections, groups, weeks] = await Promise.all([
+  const [core, name, connections, kept, weeks] = await Promise.all([
     readBrainCore(env, person),
     organizationName(env),
     connectionsOf(env, person),
@@ -1262,13 +1264,16 @@ export const readBrain = async (
     goals: await goalsFor(env, person, records.goals),
     teams,
     // A group names only the teams this reader has; one left with none is
-    // not theirs to see.
-    teamGroups: groups.flatMap((group) => {
+    // not theirs to see. One an admin saved with no team yet is everyone's.
+    teamGroups: kept.groups.flatMap((group) => {
       const teamIds = group.teamIds.filter((id) =>
         teams.some((team) => team.id === id)
       );
-      return teamIds.length === 0 ? [] : [{ ...group, teamIds }];
+      return teamIds.length === 0 && group.teamIds.length > 0
+        ? []
+        : [{ ...group, teamIds }];
     }),
+    teamGroupsRevision: kept.revision,
     interviewWeeks: weeks,
     tools: toolsIn(core),
     sources: sources.map((source) => witnessed(teams, source)),
@@ -1439,6 +1444,23 @@ export class BrainRpc extends CoreRpcTarget implements BrainApi {
     return await withPerson(
       this.#check,
       async (person) => await closeGap(this.#env, person, gapId)
+    );
+  }
+
+  async saveTeamGroups(
+    revision: string | null,
+    groups: TeamGroupInput[]
+  ): Promise<TeamGroup[]> {
+    return await withPerson(
+      this.#check,
+      async (person) =>
+        await saveTeamGroups(
+          this.#env,
+          person,
+          revision,
+          groups,
+          async () => await brainTeams(this.#env)
+        )
     );
   }
 }

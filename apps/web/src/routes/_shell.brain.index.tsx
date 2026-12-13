@@ -1,7 +1,12 @@
 import type { Gap, Workspace } from "@grasp-os/shared/brain";
-import { colors, size, space } from "@grasp-os/ui/lib/tokens.stylex";
+import { isAdmin } from "@grasp-os/shared/roles";
+import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
-import { createFileRoute, useNavigate } from "@tanstack/react-router";
+import {
+  createFileRoute,
+  useNavigate,
+  useRouteContext,
+} from "@tanstack/react-router";
 import { useEffect, useRef, useState } from "react";
 
 import { BrainAtlas } from "../brain/atlas-canvas.tsx";
@@ -15,34 +20,38 @@ import {
 } from "../brain/atlas-map.ts";
 import type { Neuron, RegionGroup } from "../brain/atlas-map.ts";
 import { AtlasToolbar, legendCorner } from "../brain/atlas-overlays.tsx";
-import type { Spot } from "../brain/atlas-overlays.tsx";
-import { atlasOf, signalPaths } from "../brain/brain-atlas.ts";
+import {
+  atlasOf,
+  REGION_IDS,
+  signalPaths,
+  spacesOf,
+} from "../brain/brain-atlas.ts";
 import type { Atlas, RegionId } from "../brain/brain-atlas.ts";
-import { countRows, inCompanyOrder, TOOLS } from "../brain/brain-counts.ts";
-import type { Lighting, Place } from "../brain/brain-counts.ts";
 import { useBrainData } from "../brain/brain-data.ts";
+import { BrainOverview } from "../brain/brain-overview.tsx";
 import type { Brain } from "../brain/brain.ts";
 import type { BrainDots } from "../brain/dot-ink.ts";
 import { brainCloudReady } from "../brain/dot-shapes.ts";
 import { useLessMotion } from "../brain/less-motion.ts";
 import { beginNoteReveal } from "../brain/note-reveal.tsx";
 import { isRegion } from "../brain/region-id.ts";
-import { RegionList } from "../brain/region-list.tsx";
+import { SpacePage } from "../brain/space-page.tsx";
 import { useBrainThinking } from "../brain/thinking/brain-thinking.ts";
 import { ThinkingDive } from "../brain/thinking/dive.tsx";
 import { useChatLayout } from "../chat/chat-layout.ts";
 import type { ChatLayout } from "../chat/chat-layout.ts";
 
-// The brain's own address: the brain as an atlas. While Grasp answers
-// in the chat and shows its thinking, the brain plays it as a dive
+// The brain's own address: the brain as an atlas, as in the prototype
+// (`routes/brain/index.tsx`). The prototype's chat at its foot, which tells
+// a region's story and answers its open questions there, is the app's own
+// chat here (chat/global-chat.tsx), the same on every page: the atlas keeps
+// its bar clear. While
+// Grasp answers in it and shows its thinking, the brain plays it as a dive
 // over the atlas (brain/thinking/*), the legend stepping aside; "See it in
 // the brain" plays an answer's thinking again (`?think=`).
 
-/** What the full-bleed brain keeps clear, in pixels: a little above and below. */
-const CLEAR = { top: 12, bottom: 16 };
-
-/** Nothing is lit by the chat: the brain fires what it holds. */
-const LIT: string[] = [];
+/** What the full-bleed brain keeps clear, in pixels: top for the floating pill, bottom for breathing room. */
+const CLEAR = { top: 52, bottom: 16 };
 
 /** A value of the address that reads as text. */
 const textOf = (value: unknown): string | undefined =>
@@ -51,23 +60,30 @@ const textOf = (value: unknown): string | undefined =>
 /** The view in the address: only what reads as one; and an answer's thinking to play again. */
 const validateSearch = (
   search: Record<string, unknown>
-): AtlasView & { think?: string } => {
+): AtlasView & { space?: string; think?: string; view?: "map" } => {
   const group = textOf(search.group);
   const note = textOf(search.note);
   const think = textOf(search.think);
+  const space = textOf(search.space);
   return {
+    ...(space === undefined ? {} : { space }),
     ...(isRegion(search.region) ? { region: search.region } : {}),
     ...(group === undefined ? {} : { group }),
     ...(note === undefined ? {} : { note }),
     ...(think === undefined ? {} : { think }),
+    ...(search.view === "map" ? { view: "map" as const } : {}),
   };
 };
 
 /** A view as the address writes it: only what it has. */
-const searchOf = (view: AtlasView): AtlasView => ({
+const searchOf = (
+  view: AtlasView,
+  mode?: "map"
+): AtlasView & { view?: "map" } => ({
   ...(view.region === undefined ? {} : { region: view.region }),
   ...(view.group === undefined ? {} : { group: view.group }),
   ...(view.note === undefined ? {} : { note: view.note }),
+  ...(mode === "map" ? { view: "map" as const } : {}),
 });
 
 /**
@@ -180,12 +196,12 @@ const stepOut = (view: AtlasView): AtlasView | undefined => {
   return view.region === undefined ? undefined : {};
 };
 
+/** Whether a key was meant for what is typed in, or for the browser. */
 /** Whether two layouts of a region hold the same neurons, in the same order. */
 const sameNeurons = (one: Neuron[], other: Neuron[]): boolean =>
   one.length === other.length &&
   one.every((neuron, index) => neuron.id === other[index]?.id);
 
-/** Whether a key was meant for what is typed in, or for the browser. */
 const keyIsElsewhere = (event: KeyboardEvent): boolean => {
   const typing =
     event.target instanceof Element &&
@@ -193,34 +209,9 @@ const keyIsElsewhere = (event: KeyboardEvent): boolean => {
   return typing || event.metaKey || event.ctrlKey || event.altKey;
 };
 
-/** What lit the place lit: an arrow, the pointer or the focus. */
-type LitBy = "keys" | "pointer" | "focus";
-
-const ARROWS = new Set(["ArrowRight", "ArrowDown", "ArrowLeft", "ArrowUp"]);
-
 /** Enter on a button or a link is that one's own. */
 const keyOnControl = (event: KeyboardEvent): boolean =>
   event.target instanceof Element && event.target.closest("button, a") !== null;
-
-/**
- * The arrows are the page's only while focus is on the page itself or on the map, and on no control
- * there (a region's name, a note's, the thinking's): in the list, the toolbar, the sidebar or any
- * other widget, and on a control, they are that one's own, as they are once handled.
- */
-const arrowIsElsewhere = (event: KeyboardEvent): boolean => {
-  const { target } = event;
-  if (event.defaultPrevented || keyOnControl(event)) {
-    return true;
-  }
-  if (
-    !(target instanceof Element) ||
-    target === document.body ||
-    target === document.documentElement
-  ) {
-    return false;
-  }
-  return target.closest("[data-brain-map]") === null;
-};
 
 /**
  * The brain as an atlas, with the whole canvas to itself: the whole brain, a region up close, or
@@ -229,8 +220,10 @@ const arrowIsElsewhere = (event: KeyboardEvent): boolean => {
  * goes in on its neuron, whose dots then build the page. The keys: arrows move between regions or
  * notes, Enter goes into a region or opens the note, Escape steps out.
  */
-const AtlasPage = () => {
+const AtlasMapView = () => {
+  const { t } = useLingui();
   const chatLayout = useChatLayout();
+  const clear = CLEAR;
   const { workspace: ws, brain: read } = useBrainData();
   const search = Route.useSearch();
   const navigate = useNavigate({ from: "/brain/" });
@@ -267,43 +260,31 @@ const AtlasPage = () => {
       : roomy;
   const signals = signalPaths(ws, atlas);
   const controls = useRef<AtlasControls>(null);
-  // The regions in the list's order, which the keys step through on the whole brain.
-  const order = inCompanyOrder(atlas).map((each) => each.id);
-  // Seen whole, one place is lit on the map and in the list, and Enter goes into it: the one the
-  // last event named, an arrow, the pointer or the focus coming onto a region or a row. Letting go
-  // of it clears it only where what lit it lets go. Going into a region leaves nothing lit.
-  const [lit, setLit] = useState<{ place: Place; by: LitBy }>();
-  const [litIn, setLitIn] = useState(region);
-  if (litIn !== region) {
-    setLitIn(region);
-    setLit(undefined);
-  }
-  const litPlace = region === undefined ? lit?.place : undefined;
-  const light: Lighting = (place, by, on) => {
-    setLit((before) => {
-      if (on) {
-        return { place, by };
-      }
-      return before?.place === place && before.by === by ? undefined : before;
-    });
-  };
+  // The keys' place on the whole brain, before it is entered.
+  const [cursor, setCursor] = useState(-1);
+  const pointed = region === undefined ? REGION_IDS[cursor] : undefined;
   // The note the camera is going in on, on its way to its page. Leaving the view it began in
   // (a crumb, a group, the browser's back) ends it: the note may not be on the next one.
   const [dive, setDive] = useState<string>();
-  const viewKey = JSON.stringify(searchOf(view));
+  const viewKey = JSON.stringify(searchOf(view, "map"));
   const [diveView, setDiveView] = useState(viewKey);
   if (viewKey !== diveView) {
     setDiveView(viewKey);
     setDive(undefined);
   }
-  // The mark of the legend the pointer is on: its dots light up.
-  const [spot, setSpot] = useState<Spot>();
   const { neuron } = inHandOf(ws, neurons, view.note);
 
-  // Going anywhere in the brain puts the picture of an answer's thinking away.
+  // Going anywhere in the brain keeps map mode active and puts thinking away.
   const go = (next: AtlasView) => {
+    setCursor(-1);
     thinking.putAway();
-    void navigate({ search: searchOf(next) });
+    void navigate({ search: searchOf(next, "map") });
+  };
+  const backToBrowse = () => {
+    thinking.putAway();
+    void navigate({
+      search: region === undefined ? {} : { region },
+    });
   };
   // A note's own page. From its neuron, the camera goes in first and its dots build the page.
   const open = (noteId: string) => {
@@ -324,16 +305,12 @@ const AtlasPage = () => {
     void navigate({ to: "/brain/$noteId", params: { noteId: dive } });
   };
 
-  // Enter goes into what is lit: a region or the list of tools, a folder, a note.
+  // Enter goes into what the keys chose: a region, a folder, a note.
   const enter = () => {
+    const chosen = REGION_IDS[cursor];
     const [noteId] = neuron?.noteIds ?? [];
-    if (litPlace === TOOLS) {
-      void navigate({
-        to: "/brain/sections/$sectionId",
-        params: { sectionId: TOOLS },
-      });
-    } else if (litPlace !== undefined) {
-      go({ region: litPlace });
+    if (region === undefined && chosen !== undefined) {
+      go({ region: chosen });
     } else if (neuron?.kind === "cluster") {
       go({ region, group: clusterFolder(neuron.id) });
     } else if (noteId !== undefined) {
@@ -343,17 +320,9 @@ const AtlasPage = () => {
 
   const arrow = (forward: boolean) => {
     if (region === undefined) {
-      // From none lit (or the tools), forward is the first region and back the last.
-      const at =
-        litPlace === undefined || litPlace === TOOLS
-          ? -1
-          : order.indexOf(litPlace);
-      const from = at === -1 && !forward ? order.length : at;
-      const next =
-        order[(from + (forward ? 1 : -1) + order.length) % order.length];
-      if (next !== undefined) {
-        setLit({ place: next, by: "keys" });
-      }
+      setCursor(
+        (cursor + (forward ? 1 : -1) + REGION_IDS.length) % REGION_IDS.length
+      );
       return;
     }
     const next = nextNeuron(neurons, view.note, forward);
@@ -374,13 +343,12 @@ const AtlasPage = () => {
       go(out);
     } else if (event.key === "Enter" && !keyOnControl(event)) {
       enter();
-    } else if (
-      ARROWS.has(event.key) &&
-      thinking.thought === undefined &&
-      !arrowIsElsewhere(event)
-    ) {
+    } else if (event.key === "ArrowRight" || event.key === "ArrowDown") {
       event.preventDefault();
-      arrow(event.key === "ArrowRight" || event.key === "ArrowDown");
+      arrow(true);
+    } else if (event.key === "ArrowLeft" || event.key === "ArrowUp") {
+      event.preventDefault();
+      arrow(false);
     }
   };
   useEffect(() => {
@@ -390,141 +358,133 @@ const AtlasPage = () => {
     };
   });
 
-  const company = brain.notes.find((each) => each.kind === "company");
   return (
-    <div {...stylex.props(page.whole)}>
-      <div {...stylex.props(page.parts, region === undefined && page.listed)}>
-        <div
-          {...stylex.props(
-            page.column,
-            region === undefined && page.columnListed
-          )}
-        >
-          {/* What changes the view, above it: what a dot says, the region's groups, the zoom. */}
-          <AtlasToolbar
-            {...(groups.length > 0
-              ? {
-                  groups: {
-                    items: groups,
-                    total: groups.reduce((sum, each) => sum + each.count, 0),
-                    ...(group === undefined ? {} : { selected: group }),
-                    onSelect: (key: string | undefined) => {
-                      go({ region, group: key });
-                    },
-                  },
-                }
-              : {})}
-            onReset={() => controls.current?.reset()}
-            onSpot={setSpot}
-            onZoom={(factor) => controls.current?.zoom(factor)}
-            {...(spot === undefined ? {} : { spot })}
-          />
-          <BrainAtlas
-            atlas={atlas}
-            brain={brain}
-            clear={{
-              ...CLEAR,
-              corner: legendCorner(groups.length),
-              right: 0,
-            }}
-            controls={controls}
-            dive={dive}
-            lit={LIT}
-            onDived={dived}
-            onGo={go}
-            onLaid={(shown) => {
-              setLaid((before) =>
-                before.region === region &&
-                before.group === group &&
-                sameNeurons(before.neurons, shown)
-                  ? before
-                  : { region, group, neurons: shown }
-              );
-            }}
-            onLight={light}
-            onOpen={open}
-            pointed={litPlace === TOOLS ? undefined : litPlace}
-            signals={signals}
-            spot={spot}
-            view={view}
-          >
-            {/* Grasp's thinking: a dive into the brain over the atlas, which rests under it. */}
-            <ThinkingDive
-              clear={{ ...CLEAR, right: diveClearOf(chatLayout) }}
-              onOpen={open}
-              still={reduce}
-              thought={thinking.thought}
-            />
-          </BrainAtlas>
-        </div>
-        {/* Seen whole, the regions counted, beside the brain or under it. */}
-        {region === undefined ? (
-          <RegionList
-            lit={litPlace}
-            onLight={light}
-            rows={countRows(atlas)}
-            style={page.list}
-            title={company?.title ?? ""}
-          />
-        ) : null}
-      </div>
+    <div {...stylex.props(page.column)}>
+      <AtlasToolbar
+        browseLabel={region === undefined ? t`Overview` : t`Pages`}
+        {...(groups.length > 0
+          ? {
+              groups: {
+                items: groups,
+                total: groups.reduce((sum, each) => sum + each.count, 0),
+                ...(group === undefined ? {} : { selected: group }),
+                onSelect: (key?: string) => {
+                  go({ region, group: key });
+                },
+              },
+            }
+          : {})}
+        mapLabel={region === undefined ? t`3D Map` : t`Map`}
+        onBrowse={backToBrowse}
+        onReset={() => controls.current?.reset()}
+        onZoom={(factor) => controls.current?.zoom(factor)}
+      />
+      <BrainAtlas
+        atlas={atlas}
+        brain={brain}
+        clear={{
+          ...clear,
+          corner: legendCorner(groups.length),
+          right: 0,
+        }}
+        controls={controls}
+        dive={dive}
+        onDived={dived}
+        onGo={go}
+        onLaid={(shown) => {
+          setLaid((before) =>
+            before.region === region &&
+            before.group === group &&
+            sameNeurons(before.neurons, shown)
+              ? before
+              : { region, group, neurons: shown }
+          );
+        }}
+        onOpen={open}
+        pointed={pointed}
+        signals={signals}
+        view={view}
+      >
+        {/* Grasp's thinking: a dive into the brain over the atlas, which rests under it. */}
+        <ThinkingDive
+          clear={{ ...clear, right: diveClearOf(chatLayout) }}
+          onOpen={open}
+          still={reduce}
+          thought={thinking.thought}
+        />
+      </BrainAtlas>
     </div>
   );
 };
 
-/** Narrower than this, the list stands under the brain rather than beside it. */
-const NARROW = "@container brain-whole (width < 60rem)";
+/**
+ * Brain landing route: opens into the calm Notion-style Company Knowledge
+ * Overview (or a Space page when a space is chosen), with a 1-click switch
+ * into the interactive 3D Brain / Space Map.
+ */
+const BrainIndexPage = () => {
+  const { workspace, brain } = useBrainData();
+  const { identity } = useRouteContext({ from: "/_shell" });
+  const search = Route.useSearch();
+  const navigate = useNavigate({ from: "/brain/" });
+  const showMap =
+    search.view === "map" ||
+    search.region !== undefined ||
+    search.think !== undefined ||
+    search.note !== undefined;
+
+  if (showMap) {
+    return <AtlasMapView />;
+  }
+
+  const atlas = atlasOf(workspace, brain);
+  // A space by its own id; the map's regions are the map's (`?region=`).
+  const selected =
+    search.space === undefined
+      ? undefined
+      : spacesOf(workspace, atlas).find(
+          (candidate) => candidate.id === search.space && candidate.name !== ""
+        );
+
+  if (selected !== undefined) {
+    const { region } = selected;
+    return (
+      <SpacePage
+        brain={brain}
+        canOrganize={isAdmin(identity.role)}
+        onOpenMap={() => {
+          void navigate({
+            search:
+              region === undefined ? { view: "map" } : { region, view: "map" },
+          });
+        }}
+        space={selected}
+        workspace={workspace}
+      />
+    );
+  }
+
+  return (
+    <BrainOverview
+      admin={isAdmin(identity.role)}
+      atlas={atlas}
+      brain={brain}
+      onOpenMap={() => {
+        void navigate({ search: { view: "map" } });
+      }}
+      workspace={workspace}
+    />
+  );
+};
 
 const page = stylex.create({
-  // The list stands beside the atlas or, on a narrow page, scrolls below it.
-  whole: {
-    containerName: "brain-whole",
-    containerType: "inline-size",
-    display: "flex",
-    flex: 1,
-    minHeight: 0,
-  },
-  parts: {
-    display: "flex",
-    flex: 1,
-    minWidth: 0,
-    minHeight: 0,
-  },
-  listed: {
-    flexDirection: { default: "row", [NARROW]: "column" },
-    overflowY: { default: null, [NARROW]: "auto" },
-  },
-  // The toolbar, then the atlas filling the rest.
+  // Full-bleed atlas filling the entire card, with the combined controls floating top-left.
   column: {
+    position: "relative",
     display: "flex",
     flexDirection: "column",
-    flexGrow: 1,
-    flexShrink: 1,
-    flexBasis: 0,
-    minWidth: 0,
+    flex: 1,
     minHeight: 0,
-  },
-  // Over the list on a narrow page the brain keeps room to be read, and takes more where there is more.
-  columnListed: {
-    flexGrow: 1,
-    flexShrink: { default: 1, [NARROW]: 0 },
-    flexBasis: { default: 0, [NARROW]: "26rem" },
-  },
-  // Beside the brain a column of its own with a hairline before it, scrolling by itself; under it, as
-  // long as its rows.
-  list: {
-    flexShrink: 0,
-    boxSizing: "border-box",
-    width: { default: "28rem", [NARROW]: "100%" },
-    overflowY: { default: "auto", [NARROW]: "visible" },
-    paddingInline: space["6"],
-    paddingBlockStart: { default: space["12"], [NARROW]: space["4"] },
-    paddingBlockEnd: size.appShellPageRoomBelow,
-    borderStyle: "solid",
-    borderColor: colors.border,
-    borderWidth: 0,
-    borderInlineStartWidth: { default: size.hairline, [NARROW]: 0 },
-    borderBlockStartWidth: { default: 0, [NARROW]: size.hairline },
   },
 });
 
@@ -538,5 +498,5 @@ export const Route = createFileRoute("/_shell/brain/")({
   loader: async () => {
     await brainCloudReady();
   },
-  component: AtlasPage,
+  component: BrainIndexPage,
 });

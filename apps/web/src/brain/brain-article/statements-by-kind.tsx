@@ -1,35 +1,20 @@
 import type { Statement } from "@grasp-os/shared/brain";
-import {
-  Tabs,
-  TabsContent,
-  TabsList,
-  TabsTrigger,
-} from "@grasp-os/ui/components/tabs";
-import { colors, space } from "@grasp-os/ui/lib/tokens.stylex";
+import { Icon, MessageSquareIcon } from "@grasp-os/ui/lib/icons";
+import { space } from "@grasp-os/ui/lib/tokens.stylex";
 import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 import { useEffect, useRef, useState } from "react";
 
+import { PillTabs } from "../../frame/pill-tabs.tsx";
 import type { Kern, StatementRow } from "../article-kern.ts";
-import { isTeamClaim } from "../brain.ts";
-import { KindLabel } from "../statement-kind.tsx";
-import { PartHeading, StatementLine } from "./kern.tsx";
+import { isTeamClaim, statementKindLabel } from "../brain.ts";
+import { kindIcon } from "../statement-kind.tsx";
+import { StatementLine } from "./kern.tsx";
+import { Surface } from "./surface.tsx";
 
 const styles = stylex.create({
-  part: {
-    display: "flex",
-    flexDirection: "column",
-    gap: space["3"],
-  },
-  kind: {
-    display: "inline-flex",
-    alignItems: "center",
-    gap: space["2"],
-  },
-  count: {
-    color: colors.mutedForeground,
-    fontVariantNumeric: "tabular-nums",
-  },
+  // The pills over the chosen kind's statements.
+  kinds: { marginBlockEnd: space["2"] },
   list: {
     display: "flex",
     flexDirection: "column",
@@ -40,8 +25,8 @@ const styles = stylex.create({
 });
 
 /**
- * The statements one kind at a time, a tab per kind, so the page stays as short as the longest
- * kind. From the prototype's `components/brain-article/statements-by-kind.tsx`. A link to one
+ * The statements one kind at a time, a pill per kind, so the page stays as short as the longest
+ * kind, in a card of the page. From the prototype's `components/brain-article/statements-by-kind.tsx`. A link to one
  * statement (`activeId`) opens its kind's tab and brings it into view.
  */
 export const StatementsByKind = ({
@@ -56,8 +41,8 @@ export const StatementsByKind = ({
   /** Takes one statement out of the brain, for whoever may: never a team's claim. */
   onRemove?: ((statement: Statement) => void) | undefined;
 }) => {
-  const { t } = useLingui();
-  const box = useRef<HTMLElement>(null);
+  const { t, i18n } = useLingui();
+  const box = useRef<HTMLDivElement>(null);
   const kindOf = (id: string | undefined) =>
     rows.find((row) => row.statement.id === id)?.statement.kind;
   const [tab, setTab] = useState(kindOf(activeId) ?? kern.counts[0]?.kind);
@@ -78,32 +63,28 @@ export const StatementsByKind = ({
       ?.scrollIntoView({ block: "center" });
   }, [activeId]);
   return (
-    <section ref={box} {...stylex.props(styles.part)}>
-      <PartHeading count={rows.length} title={t`What they told us`} />
-      <Tabs
-        onValueChange={(value) => {
-          const chosen = kern.counts.find((each) => each.kind === value);
-          if (chosen !== undefined) {
-            setTab(chosen.kind);
-          }
-        }}
-        value={tab}
-      >
-        <TabsList variant="line">
-          {kern.counts.map(({ kind, count }) => (
-            <TabsTrigger key={kind} value={kind}>
-              <span {...stylex.props(styles.kind)}>
-                <KindLabel kind={kind} />
-                <span {...stylex.props(styles.count)}>{count}</span>
-              </span>
-            </TabsTrigger>
-          ))}
-        </TabsList>
-        {kern.counts.map(({ kind }) => (
-          <TabsContent key={kind} value={kind}>
+    <Surface
+      count={rows.length}
+      icon={MessageSquareIcon}
+      title={t`What they told us`}
+    >
+      <div ref={box}>
+        {tab === undefined ? null : (
+          <PillTabs
+            label={t`Kinds of statements`}
+            onChange={setTab}
+            style={styles.kinds}
+            tabs={kern.counts.map(({ kind, count }) => ({
+              value: kind,
+              label: i18n._(statementKindLabel[kind]),
+              leading: <Icon icon={kindIcon[kind]} />,
+              count,
+            }))}
+            value={tab}
+          >
             <ul {...stylex.props(styles.list)}>
               {rows
-                .filter((row) => row.statement.kind === kind)
+                .filter((row) => row.statement.kind === tab)
                 .map((row) => (
                   <StatementLine
                     key={row.statement.id}
@@ -116,9 +97,9 @@ export const StatementsByKind = ({
                   />
                 ))}
             </ul>
-          </TabsContent>
-        ))}
-      </Tabs>
-    </section>
+          </PillTabs>
+        )}
+      </div>
+    </Surface>
   );
 };

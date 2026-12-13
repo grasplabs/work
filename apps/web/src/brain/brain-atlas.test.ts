@@ -9,8 +9,8 @@ import {
   signalPaths,
   TEAM_FOLDER,
 } from "./brain-atlas.ts";
-import type { AtlasRegion, RegionId } from "./brain-atlas.ts";
-import { countRows, openAboutTool, openUnder, TOOLS } from "./brain-counts.ts";
+import type { Atlas, AtlasRegion, RegionId } from "./brain-atlas.ts";
+import { inCompanyOrder, openAboutTool, openUnder } from "./brain-counts.ts";
 import { buildBrain } from "./brain.ts";
 import { testWorkspace } from "./test-workspace.ts";
 
@@ -26,6 +26,11 @@ const asked = (id: string, about: string[]): Gap => ({
   sourceId: "src-service",
   about,
 });
+
+/** The questions still open in each region the company fills, and about the tools: each is counted once. */
+const openCounted = (counted: Atlas): number =>
+  inCompanyOrder(counted).reduce((sum, region) => sum + region.open.length, 0) +
+  counted.tools.open.length;
 
 describe(atlasOf, () => {
   const ws = testWorkspace();
@@ -162,9 +167,8 @@ describe(atlasOf, () => {
       gone: ["stem"],
       answered: [],
     });
-    const rows = countRows(counted);
     // Each question still open, and the board's budget, which has no answer.
-    expect(rows.reduce((sum, row) => sum + row.open, 0)).toBe(
+    expect(openCounted(counted)).toBe(
       named.gaps.filter((gap) => gap.closedAt === undefined).length + 1
     );
   });
@@ -247,12 +251,8 @@ describe(atlasOf, () => {
       ],
     };
     const counted = atlasOf(withTools, buildBrain(withTools));
-    const rows = Object.fromEntries(
-      countRows(counted).map((row) => [row.id, row.open])
-    );
     expect({
       tools: counted.tools.open.map((item) => item.id),
-      toolsRow: rows[TOOLS],
       // The tool it names is marked on the list of tools; one named beside work is not.
       crm: openAboutTool(counted, "tool-crm"),
       outlook: openAboutTool(counted, "tool-outlook"),
@@ -264,10 +264,9 @@ describe(atlasOf, () => {
       saidByFinance: counted.open.find(
         (item) => item.id === "gap-crm-finance-said"
       )?.place,
-      total: Object.values(rows).reduce((sum, open) => sum + (open ?? 0), 0),
+      total: openCounted(counted),
     }).toStrictEqual({
       tools: ["gap-crm-allowed"],
-      toolsRow: 1,
       crm: 1,
       outlook: 0,
       front: "parietal",
@@ -275,25 +274,6 @@ describe(atlasOf, () => {
       saidByFinance: counted.home.get("team-finance"),
       total: counted.open.length,
     });
-  });
-
-  it("has no row for the tools while the teams named none", () => {
-    const none: Workspace = {
-      ...ws,
-      tools: [],
-      statements: ws.statements.map((statement) => ({
-        ...statement,
-        toolIds: [],
-      })),
-    };
-    const rows = countRows(atlasOf(none, buildBrain(none)));
-    expect(rows.map((row) => row.id)).toStrictEqual([
-      "frontal",
-      "parietal",
-      "occipital",
-      "cerebellum",
-      "stem",
-    ]);
   });
 
   it("counts a team not interviewed yet as still waiting, not as a question", () => {
@@ -304,22 +284,13 @@ describe(atlasOf, () => {
       ),
     };
     const counted = atlasOf(notInterviewed, buildBrain(notInterviewed));
-    const back = countRows(counted).find((row) => row.id === "occipital");
     const finance = counted.regions.find((each) => each.id === "occipital");
     expect({
       waiting: finance?.waiting.includes("team-finance"),
       asked: counted.open.some((item) =>
         item.subjects.includes("team-finance")
       ),
-      backWaiting:
-        back === undefined || back.id === TOOLS
-          ? undefined
-          : back.notes?.waiting,
-    }).toStrictEqual({
-      waiting: true,
-      asked: false,
-      backWaiting: finance?.waiting.length,
-    });
+    }).toStrictEqual({ waiting: true, asked: false });
   });
 
   it("counts as waiting only what the note itself says is not there yet", () => {

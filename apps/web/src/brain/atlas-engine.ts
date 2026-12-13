@@ -72,8 +72,6 @@ export interface AtlasLive {
   pins: { x: number; y: number }[];
   chosen: number;
   diving: number;
-  litNeurons: number[];
-  litRegions: Set<number>;
   thinking: boolean;
   hovered: Over;
   pointed?: RegionId;
@@ -118,7 +116,7 @@ const SPINE_UP: [number, number, number][] = [
   [0, -1.6, -0.385],
 ];
 /** The small brain that says where you are, inside a region: how far down it sits (across, it is in the middle of the legend), and its size in pixels per unit. */
-export const MINI = { y: 60, scale: 46, near: 9 };
+export const MINI = { y: 96, scale: 46, near: 9 };
 /**
  * Going into a note: the camera goes in on its neuron until the soma takes this share of the
  * canvas's smaller side, for this long; then its dots are handed over, at least this many, to
@@ -198,7 +196,6 @@ interface Lighting {
   wayOut: number;
   pointedAt: number;
   spotMark: number;
-  litParts: Set<number> | null;
   dimming: boolean;
   breathe: number;
   sparks: [number, number, number, number][];
@@ -221,7 +218,7 @@ interface Placed {
   r: number[];
 }
 
-/** Whether a dot is lit this frame: one of the kind the legend points at, the part of the brain lifted or lit, a neuron in focus with its synapses, or the fibres of what is pointed at. */
+/** Whether a dot is lit this frame: one of the kind the legend points at, the part of the brain lifted, a neuron in focus with its synapses, or the fibres of what is pointed at. */
 const glowsOf = (drawn: Drawn, light: Lighting): boolean => {
   const { role, owner, other, mark } = drawn;
   if (light.spotMark >= 0) {
@@ -231,10 +228,7 @@ const glowsOf = (drawn: Drawn, light: Lighting): boolean => {
     );
   }
   if (role === SURFACE) {
-    if (light.liftedIndex >= 0) {
-      return owner === light.liftedIndex;
-    }
-    return light.litParts !== null && light.litParts.has(owner);
+    return owner === light.liftedIndex;
   }
   if (role === SOMA || role === DENDRITE) {
     return light.focus.has(owner);
@@ -351,9 +345,6 @@ const focusOf = (
       }
     }
   }
-  for (const index of state.litNeurons) {
-    focus.add(index);
-  }
   if (wayOut >= 0) {
     for (const index of state.map.exits[wayOut]?.from ?? []) {
       focus.add(index);
@@ -408,15 +399,14 @@ const spread = (
  * Draws the atlas on `element` for as long as it is shown: the brain or a region's map as `latest`
  * asks for it each frame, flowing from one into the next; names placed over it in `overlays`; the
  * pointer turning, panning and zooming, and choosing. It says what the pointer is over through
- * `setUnder`, with what it was over before, the moment it changes. Gives back what the zoom buttons
- * can ask, and how to stop it.
+ * `setUnder`, the moment it changes. Gives back what the zoom buttons can ask, and how to stop it.
  */
 export const runAtlas = (
   element: HTMLCanvasElement,
   cloud: AtlasDots,
   latest: { current: AtlasLive },
   overlays: Map<string, HTMLElement>,
-  setUnder: (over: Over, before: Over) => void
+  setUnder: (over: Over) => void
 ): { controls: AtlasControls; stop: () => void } | null => {
   const context = element.getContext("2d");
   if (!context) {
@@ -474,9 +464,8 @@ export const runAtlas = (
   let under: Over = {};
   let underIn = latest.current.view.region;
   const underIs = (found: Over) => {
-    const before = under;
     under = found;
-    setUnder(found, before);
+    setUnder(found);
   };
   // How long the brain has swayed in all: it holds where it is while it is pointed at, and goes on from there.
   let swayed = 0;
@@ -549,7 +538,7 @@ export const runAtlas = (
     if (place && (!goalTurning || waitingFor)) {
       return place.turn;
     }
-    // It holds while a region is pointed at, on the canvas or as the page lit it (a name the pointer rests on).
+    // It holds while a region is pointed at: by the pointer, on the canvas or on a name, or by the keys.
     const resting =
       !(still || pointer.down || (over.region ?? pointed) !== undefined) &&
       time - idleSince > 1.2 &&
@@ -564,14 +553,13 @@ export const runAtlas = (
     };
   };
 
-  // The camera the view asks for: the whole brain, a region's map, a note in it, leaning towards what the story lights; or in on the note being opened.
+  // The camera the view asks for: the whole brain, a region's map, a note in it; or in on the note being opened.
   const wantedCamera = (side = 0): { x: number; y: number; zoom: number } => {
     const {
       frame: place,
       map: shown,
       chosen: focus,
       diving: into,
-      litNeurons: lits,
       scale: unit,
     } = latest.current;
     if (!(place && shown) || goalTurning) {
@@ -594,19 +582,6 @@ export const runAtlas = (
         x: place.x + focused.x * place.reach * 0.4,
         y: place.y + focused.y * place.reach * 0.4,
         zoom: place.zoom * 1.12,
-      };
-    }
-    if (lits.length > 0) {
-      const mx =
-        lits.reduce((sum, index) => sum + (shown.neurons[index]?.x ?? 0), 0) /
-        lits.length;
-      const my =
-        lits.reduce((sum, index) => sum + (shown.neurons[index]?.y ?? 0), 0) /
-        lits.length;
-      return {
-        x: place.x + mx * place.reach * 0.12,
-        y: place.y + my * place.reach * 0.12,
-        zoom: place.zoom,
       };
     }
     return { x: place.x, y: place.y, zoom: place.zoom };
@@ -910,8 +885,10 @@ export const runAtlas = (
     inMap: boolean,
     into: number
   ): Lighting => {
-    // Seen whole, the region the page lit (`pointed`): what the pointer is on tells the page first.
-    const lifted = !inMap && !waitingFor ? state.pointed : undefined;
+    const lifted =
+      !inMap && !waitingFor
+        ? (state.hovered.region ?? state.pointed)
+        : undefined;
     const liftedIndex = lifted ? REGION_IDS.indexOf(lifted) : -1;
     const wayOut = inMap && into < 0 ? (state.hovered.exit ?? -1) : -1;
     const { focus, wired } = inMap
@@ -920,14 +897,7 @@ export const runAtlas = (
     const pointedAt = inMap ? (state.hovered.neuron ?? state.chosen) : -1;
     // The legend points at one kind of dot: those light up instead, wherever they are.
     const spotMark = into < 0 ? state.spotted : -1;
-    // Seen whole with nothing pointed at, the parts that hold what is lit stand out.
-    const litParts =
-      !inMap && liftedIndex < 0 && spotMark < 0 ? state.litRegions : null;
-    const dimming =
-      focus.size > 0 ||
-      liftedIndex >= 0 ||
-      spotMark >= 0 ||
-      (litParts !== null && litParts.size > 0);
+    const dimming = focus.size > 0 || liftedIndex >= 0 || spotMark >= 0;
     return {
       inMap,
       into,
@@ -937,7 +907,6 @@ export const runAtlas = (
       wayOut,
       pointedAt,
       spotMark,
-      litParts,
       dimming,
       breathe: 0.5 + 0.5 * Math.sin(time * 2.2),
       sparks: sparksAt(time),
@@ -1256,9 +1225,7 @@ export const runAtlas = (
         map.exits[wayOut]?.region ?? map.region
       );
     }
-    // Darker too: the other parts that hold what is lit, as when an answer drew on them.
-    const marked = (region: number) =>
-      region === pointedRegion || state.litRegions.has(region);
+    const marked = (region: number) => region === pointedRegion;
     const layers: [string, (region: number) => boolean][] = [
       [styles[4] ?? "", (region) => region !== here && !marked(region)],
       [styles[8] ?? "", (region) => marked(region) && region !== here],

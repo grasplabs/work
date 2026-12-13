@@ -338,8 +338,8 @@ const sidebarOn = async (start: string) => {
             getParentRoute: () => brain,
             path: "/",
             validateSearch: (search: Record<string, unknown>) => ({
-              region:
-                typeof search.region === "string" ? search.region : undefined,
+              space:
+                typeof search.space === "string" ? search.space : undefined,
             }),
             component: () => <p data-page="The Brain">The Brain</p>,
           }),
@@ -497,7 +497,7 @@ describe("the sidebar's rows", () => {
     const brain = currentRows();
     // A part of the Brain, as its row leads there.
     const part = new URL(
-      reachable('a[href^="/brain?region="]')[0]?.getAttribute("href") ?? "",
+      reachable('a[href^="/brain?space="]')[0]?.getAttribute("href") ?? "",
       "https://grasp.test"
     );
     await act(async () => {

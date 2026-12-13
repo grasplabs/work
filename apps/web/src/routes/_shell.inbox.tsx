@@ -7,7 +7,7 @@ import { PageNotLoaded } from "../frame/page-states.tsx";
 import { HomePage } from "../home/home-page.tsx";
 import { HomePending } from "../home/home-pending.tsx";
 import { readWaiting } from "../inbox/read-waiting.ts";
-import { waitingFor } from "../inbox/sidebar-inbox.tsx";
+import { conflictsFor, waitingFor } from "../inbox/sidebar-inbox.tsx";
 import { loadFromCore } from "../load-from-core.tsx";
 
 // Home at its address, the same for every person: what waits on them,
@@ -58,12 +58,18 @@ export const Route = createFileRoute("/_shell/inbox")({
     // The sidebar's Home row counts this very read, so the two agree.
     if (waiting.state === "ready") {
       keepRead(core, waitingFor(identity.role), waiting.data.feed);
+      // A failed read of the disagreements keeps the count the sidebar had.
+      if (waiting.data.conflicts !== undefined) {
+        keepRead(core, conflictsFor(identity.role), waiting.data.conflicts);
+      }
     }
-    // Never displace a reminder, an admin's follow-up or a failed read.
+    // Never displace a reminder, an admin's follow-up, a disagreement or a
+    // failed read.
     const suite =
       waiting.state === "ready" &&
       waiting.data.notRead.length === 0 &&
       waiting.data.feed.items.length === 0 &&
+      (waiting.data.conflicts ?? []).length === 0 &&
       (waiting.data.everyonesOutcomes?.listed.length ?? 0) === 0
         ? await account
         : undefined;

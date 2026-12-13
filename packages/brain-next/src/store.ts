@@ -2656,6 +2656,7 @@ export class BrainStore extends DurableObject<BrainStoreEnv> {
         ? {}
         : { identifier: asked.identifier }),
       ...(asked.name === undefined ? {} : { name: asked.name }),
+      ...(asked.search === undefined ? {} : { search: asked.search }),
       ...(asked.after === undefined ? {} : { after: asked.after }),
       limit: asked.limit,
     });

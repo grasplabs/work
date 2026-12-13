@@ -1789,16 +1789,12 @@ describe(SourcesPage, () => {
   });
 
   it.each([
-    ["a memory of the version is about", "Invoice", "entity=e-2&kind=term"],
-    [
-      "a memory of the version relates to",
-      "Ada Lovelace",
-      "entity=e-3&kind=person",
-    ],
+    ["a memory of the version is about", "Invoice", "entity=e-2"],
+    ["a memory of the version relates to", "Ada Lovelace", "entity=e-3"],
     [
       "another source's disagreeing memory relates to",
       "Grace Hopper",
-      "entity=e-4&kind=person",
+      "entity=e-4",
     ],
   ])("opens on the Memories page the entity %s", async (_how, name, opens) => {
     await shown([], { learned: { "u-1@2": handbookLearned } });

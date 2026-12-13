@@ -119,3 +119,33 @@ export const kernOf = (noteId: string, rows: StatementRow[]): Kern => {
     }),
   };
 };
+
+/** The longest a sentence of a summary may be to stand as a fact of its own under a note's title. */
+const FACT_LENGTH = 32;
+
+/** The most facts a summary may stand as: more reads as text. */
+const MOST_FACTS = 3;
+
+/** A sentence's full stop at its end. */
+const fullStop = /\.$/u;
+
+/**
+ * A summary as the few short facts it says, each a sentence without its full stop ("9 people. Not
+ * interviewed yet." is "9 people" and "Not interviewed yet"), split as `locale` splits sentences;
+ * none when it is text to be read as a sentence: longer, or more than a few.
+ */
+export const summaryFacts = (
+  summary: string,
+  locale: string
+): string[] | undefined => {
+  const sentences = [
+    ...new Intl.Segmenter(locale, { granularity: "sentence" }).segment(summary),
+  ]
+    .map(({ segment }) => segment.trim().replace(fullStop, ""))
+    .filter((sentence) => sentence !== "");
+  return sentences.length > 0 &&
+    sentences.length <= MOST_FACTS &&
+    sentences.every((sentence) => sentence.length <= FACT_LENGTH)
+    ? sentences
+    : undefined;
+};

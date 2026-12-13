@@ -18,6 +18,11 @@ msgctxt "a step of a run"
 msgid ", it failed here"
 msgstr ", it failed here"
 
+#: src/brain/memory-document.tsx
+#: src/inbox/conflict-detail.tsx
+msgid "“{quote}”"
+msgstr "“{quote}”"
+
 #. A statement, quoted. Use the quotation marks of your language.
 #: src/brain/brain.ts
 msgid "“{text}”"
@@ -61,6 +66,16 @@ msgstr "{0, plural, one {# failed} other {# failed}}"
 #: src/onboarding/leads-step.tsx
 msgid "{0, plural, one {# found} other {# found}}"
 msgstr "{0, plural, one {# found} other {# found}}"
+
+#. placeholder {0}: visibleNotes.length
+#: src/brain/space-page.tsx
+msgid "{0, plural, one {# page} other {# pages}}"
+msgstr "{0, plural, one {# page} other {# pages}}"
+
+#. placeholder {0}: teamNotes.length
+#: src/brain/space-page.tsx
+msgid "{0, plural, one {# team} other {# teams}}"
+msgstr "{0, plural, one {# team} other {# teams}}"
 
 #. placeholder {0}: effect.statements
 #: src/brain/forget.tsx
@@ -454,6 +469,10 @@ msgstr "{count, plural, one {# item} other {# items}}"
 msgid "{count, plural, one {# later} other {# later}}"
 msgstr "{count, plural, one {# later} other {# later}}"
 
+#: src/brain/memory-words.tsx
+msgid "{count, plural, one {# memory} other {# memories}}"
+msgstr "{count, plural, one {# memory} other {# memories}}"
+
 #: src/frame/ui-words.tsx
 msgid "{count, plural, one {# more line} other {# more lines}}"
 msgstr "{count, plural, one {# more line} other {# more lines}}"
@@ -482,6 +501,8 @@ msgstr "{count, plural, one {# other file} other {# other files}}"
 msgid "{count, plural, one {# package} other {# packages}}"
 msgstr "{count, plural, one {# package} other {# packages}}"
 
+#: src/brain/brain-overview.tsx
+#: src/brain/space-page.tsx
 #: src/drafts/share-with-team.tsx
 msgid "{count, plural, one {# page} other {# pages}}"
 msgstr "{count, plural, one {# page} other {# pages}}"
@@ -559,6 +580,10 @@ msgstr "{count, plural, one {# wish} other {# wishes}}"
 msgid "{count, plural, one {# workflow serves it} other {# workflows serve it}}"
 msgstr "{count, plural, one {# workflow serves it} other {# workflows serve it}}"
 
+#: src/brain/memory-words.tsx
+msgid "{count, plural, one {#+ memory} other {#+ memories}}"
+msgstr "{count, plural, one {#+ memory} other {#+ memories}}"
+
 #: src/onboarding/place-picker.tsx
 msgid "{count, plural, one {Add # document} other {Add # documents}}"
 msgstr "{count, plural, one {Add # document} other {Add # documents}}"
@@ -630,6 +655,10 @@ msgstr "{count, plural, one {Saving leaves {readers} broken until it's changed.}
 #: src/brain/interview-teams.tsx
 msgid "{count, plural, one {Send reminder to # team} other {Send reminder to # teams}}"
 msgstr "{count, plural, one {Send reminder to # team} other {Send reminder to # teams}}"
+
+#: src/brain/brain-overview.tsx
+msgid "{count, plural, one {Show # page} other {Show all # pages}}"
+msgstr "{count, plural, one {Show # page} other {Show all # pages}}"
 
 #: src/frame/ui-words.tsx
 msgid "{count, plural, one {Show # unchanged line} other {Show # unchanged lines}}"
@@ -717,6 +746,10 @@ msgstr "{days, plural, one {# day} other {# days}}"
 #: src/settings/chat-accounts.tsx
 msgid "{deleted, plural, =0 {No conversations to delete.} one {# conversation deleted.} other {# conversations deleted.}}"
 msgstr "{deleted, plural, =0 {No conversations to delete.} one {# conversation deleted.} other {# conversations deleted.}}"
+
+#: src/brain/memory-document.tsx
+msgid "{disputes, plural, one {# disagreement} other {# disagreements}}"
+msgstr "{disputes, plural, one {# disagreement} other {# disagreements}}"
 
 #: src/settings/stephen-settings.tsx
 msgid "{done} done · {failed} failed · 30 days"
@@ -811,6 +844,14 @@ msgstr "{hidden, plural, one {Show # more} other {Show # more}}"
 #: src/brain/opportunities-page.tsx
 msgid "{hiddenTitle} is hidden for every admin until its evidence changes."
 msgstr "{hiddenTitle} is hidden for every admin until its evidence changes."
+
+#: src/brain/memory-document.tsx
+msgid "{historyCount, plural, one {# earlier memory} other {# earlier memories}}"
+msgstr "{historyCount, plural, one {# earlier memory} other {# earlier memories}}"
+
+#: src/brain/memory-document.tsx
+msgid "{historyCount, plural, one {#+ earlier memory} other {#+ earlier memories}}"
+msgstr "{historyCount, plural, one {#+ earlier memory} other {#+ earlier memories}}"
 
 #: src/workflows/canvas/action-picker.tsx
 msgctxt "an action a connected app can take, after the app's name"
@@ -925,6 +966,11 @@ msgstr "{label}, read-only"
 #: src/brain/brain-markdown.ts
 msgid "{label}:"
 msgstr "{label}:"
+
+#. what a memory is filed under, and the value it holds
+#: src/brain/memory-document.tsx
+msgid "{label}: {held}"
+msgstr "{label}: {held}"
 
 #: src/frame/ui-words.tsx
 msgid "{label}. {summary}"
@@ -1321,9 +1367,9 @@ msgstr "{only} removed"
 msgid "{only} uses it"
 msgstr "{only} uses it"
 
-#: src/brain/region-list.tsx
-msgid "{open, plural, =0 {No questions are still open.} one {# question is still open.} other {# questions are still open.}}"
-msgstr "{open, plural, =0 {No questions are still open.} one {# question is still open.} other {# questions are still open.}}"
+#: src/brain/brain-overview.tsx
+msgid "{open, plural, one {# thing still open} other {# things still open}}"
+msgstr "{open, plural, one {# thing still open} other {# things still open}}"
 
 #: src/home/home-greeting.tsx
 msgid "{open, plural, one {One thing is waiting for you.} other {# things are waiting for you.}}"
@@ -1553,6 +1599,10 @@ msgstr "{share} of questions answered · 30 days"
 msgid "{shown, plural, one {# connector shown} other {# connectors shown}}"
 msgstr "{shown, plural, one {# connector shown} other {# connectors shown}}"
 
+#: src/frame/artifact-viewer/artifact-workspace.tsx
+msgid "{shown} / {count}"
+msgstr "{shown} / {count}"
+
 #: src/workflows/listed-count.tsx
 msgid "{shown} entries or more"
 msgstr "{shown} entries or more"
@@ -1588,6 +1638,10 @@ msgstr "{source} → {target}"
 #: src/frame/ui-words.tsx
 msgid "{source} to {target}: {value}, {share}"
 msgstr "{source} to {target}: {value}, {share}"
+
+#: src/brain/brain-overview.tsx
+msgid "{sources, plural, one {# source} other {# sources}}"
+msgstr "{sources, plural, one {# source} other {# sources}}"
 
 #: src/brain/brain.ts
 msgid "{sources, plural, one {Time-consuming work that could be automated, raised in # source by {teams}.} other {Time-consuming work that could be automated, raised in # sources by {teams}.}}"
@@ -1886,7 +1940,7 @@ msgstr "**Grasp:**"
 msgid "**You:**"
 msgstr "**You:**"
 
-#: src/brain/memories-page.tsx
+#: src/brain/memory-share.tsx
 msgid "<0>{label}</0>: {held}"
 msgstr "<0>{label}</0>: {held}"
 
@@ -1901,6 +1955,11 @@ msgstr "1 Vision"
 #: src/brain/brain.ts
 msgid "2 Inventory"
 msgstr "2 Inventory"
+
+#: src/brain/brain-overview.tsx
+#: src/routes/_shell.brain.index.tsx
+msgid "3D Map"
+msgstr "3D Map"
 
 #: src/interview/countdown.tsx
 msgid "5 minutes left"
@@ -2278,7 +2337,7 @@ msgstr "About"
 msgid "About {about}: {statement}"
 msgstr "About {about}: {statement}"
 
-#: src/brain/memories-page.tsx
+#: src/brain/memory-share.tsx
 msgid "About {aboutShown}"
 msgstr "About {aboutShown}"
 
@@ -2378,7 +2437,7 @@ msgctxt "settings group"
 msgid "Account"
 msgstr "Account"
 
-#: src/brain/memories-page.tsx
+#: src/brain/attribute-labels.ts
 msgctxt "what the Brain remembers about something"
 msgid "Account owner"
 msgstr "Account owner"
@@ -2468,6 +2527,11 @@ msgstr "Add"
 
 #: src/routes/_shell.connectors.index.tsx
 msgctxt "add a connector or request one"
+msgid "Add"
+msgstr "Add"
+
+#: src/brain/memory-document.tsx
+msgctxt "add a memory"
 msgid "Add"
 msgstr "Add"
 
@@ -2651,6 +2715,18 @@ msgstr "Add realistic test data to the App, a few records for each table, so I c
 #: src/apps/indexes-view.tsx
 msgid "Add search"
 msgstr "Add search"
+
+#: src/brain/memory-document.tsx
+msgid "Add something to remember"
+msgstr "Add something to remember"
+
+#: src/brain/memory-document.tsx
+msgid "Add something to remember…"
+msgstr "Add something to remember…"
+
+#: src/brain/organize-spaces-dialog.tsx
+msgid "Add space"
+msgstr "Add space"
 
 #: src/workflows/canvas/workflow-canvas.tsx
 msgid "Add step"
@@ -2974,6 +3050,8 @@ msgid "AI spend"
 msgstr "AI spend"
 
 #: ../research/client/pages.tsx
+#: src/brain/atlas-overlays.tsx
+#: src/brain/brain-overview.tsx
 msgid "All"
 msgstr "All"
 
@@ -3002,9 +3080,10 @@ msgctxt "every link that is out"
 msgid "All"
 msgstr "All"
 
-#: src/brain/atlas-overlays.tsx
-msgid "All ({total})"
-msgstr "All ({total})"
+#: src/brain/memories-page.tsx
+msgctxt "every memory on the shelf"
+msgid "All"
+msgstr "All"
 
 #: src/agents/setup/apps-picker.tsx
 msgid "All apps"
@@ -3097,7 +3176,7 @@ msgstr "Already here, in case you mean one of these"
 msgid "Already removed"
 msgstr "Already removed"
 
-#: src/brain/memories-page.tsx
+#: src/brain/attribute-labels.ts
 msgctxt "what the Brain remembers about something"
 msgid "Also called"
 msgstr "Also called"
@@ -3584,6 +3663,11 @@ msgstr "Anything it should always know?"
 msgid "App"
 msgstr "App"
 
+#: src/brain/memory-words.tsx
+msgctxt "a kind of thing the Brain remembers, as one"
+msgid "App"
+msgstr "App"
+
 #: src/apps/app-data.tsx
 #: src/connections/connection-list.tsx
 msgid "App {app}"
@@ -3607,6 +3691,10 @@ msgstr "Application"
 #: src/brain/brain.ts
 msgid "Applications"
 msgstr "Applications"
+
+#: src/brain/overview-shelf.ts
+msgid "Applications and systems across teams"
+msgstr "Applications and systems across teams"
 
 #: src/apps/app-webhooks.tsx
 #: src/binding-approvals.tsx
@@ -3770,11 +3858,6 @@ msgstr "Approving it replaces the team {team}'s own skill {name} for its members
 #: src/routes/_shell.apps.$app.tsx
 #: src/routes/_shell.apps.index.tsx
 #: src/settings/stephen-settings.tsx
-msgid "Apps"
-msgstr "Apps"
-
-#: src/brain/memories-page.tsx
-msgctxt "a kind of thing the Brain remembers"
 msgid "Apps"
 msgstr "Apps"
 
@@ -4180,6 +4263,10 @@ msgstr "Asks you first"
 msgid "Asks you first, every time."
 msgstr "Asks you first, every time."
 
+#: src/brain/space-page.tsx
+msgid "Assign teams"
+msgstr "Assign teams"
+
 #: src/frame/ui-words.tsx
 msgctxt "who wrote a message"
 msgid "Assistant"
@@ -4238,7 +4325,7 @@ msgstr "Automatic: {modelName}"
 msgid "Automatic: same as the default model"
 msgstr "Automatic: same as the default model"
 
-#: src/brain/memories-page.tsx
+#: src/brain/attribute-labels.ts
 msgctxt "what the Brain remembers about something"
 msgid "Availability"
 msgstr "Availability"
@@ -4288,6 +4375,10 @@ msgstr "Back on Home: {title}"
 #: src/connections/app-page.tsx
 msgid "Back to {name}"
 msgstr "Back to {name}"
+
+#: src/brain/memory-document.tsx
+msgid "Back to Memories"
+msgstr "Back to Memories"
 
 #: src/frame/ui-words.tsx
 msgid "Back to reference {number}"
@@ -4427,10 +4518,6 @@ msgstr "Blocker"
 msgid "Blockers"
 msgstr "Blockers"
 
-#: src/brain/brain-atlas.ts
-msgid "Board"
-msgstr "Board"
-
 #: src/brain/goals-editor.tsx
 msgid "Board goals"
 msgstr "Board goals"
@@ -4455,6 +4542,7 @@ msgstr "Bound to"
 #: src/apps/resource-bindings.tsx
 #: src/brain/brain-crumb.tsx
 #: src/brain/brain-section.tsx
+#: src/brain/space-page.tsx
 #: src/frame/app-sidebar.tsx
 #: src/routes/_shell.brain.tsx
 #: src/workflows/step-inspector.tsx
@@ -4754,7 +4842,9 @@ msgstr "Can't be shown right now."
 #: src/brain/goals-editor.tsx
 #: src/brain/interview-links.tsx
 #: src/brain/interview-teams.tsx
-#: src/brain/memories-page.tsx
+#: src/brain/memory-document.tsx
+#: src/brain/memory-share.tsx
+#: src/brain/organize-spaces-dialog.tsx
 #: src/brain/sources-page.tsx
 #: src/chat/answer-words.tsx
 #: src/chat/brain-questions.tsx
@@ -5534,7 +5624,9 @@ msgstr "Clear all"
 
 #: src/agents/setup/apps-picker.tsx
 #: src/brain/brain-list.tsx
+#: src/brain/brain-overview.tsx
 #: src/brain/interview-links.tsx
+#: src/brain/memories-page.tsx
 #: src/frame/ui-words.tsx
 #: src/routes/_shell.connectors.index.tsx
 #: src/settings/add-connection/words.ts
@@ -5608,6 +5700,14 @@ msgstr "Close"
 #: src/frame/ui-words.tsx
 msgid "Close {name}"
 msgstr "Close {name}"
+
+#: src/frame/artifact-viewer/artifact-workspace.tsx
+msgid "Close {title}"
+msgstr "Close {title}"
+
+#: src/frame/artifact-viewer/artifact-workspace.tsx
+msgid "Close find"
+msgstr "Close find"
 
 #: src/brain/gap-actions.tsx
 msgid "Close it"
@@ -5707,6 +5807,7 @@ msgctxt "kind of app"
 msgid "Commerce"
 msgstr "Commerce"
 
+#: src/brain/brain-atlas.ts
 #: src/brain/brain.ts
 #: src/interview/role.tsx
 #: src/settings/billing-card.tsx
@@ -5734,11 +5835,15 @@ msgstr "Company Brain, read only. This can recall and look up what everyone in t
 msgid "Company instructions"
 msgstr "Company instructions"
 
+#: src/brain/brain-overview.tsx
+msgid "Company Knowledge"
+msgstr "Company Knowledge"
+
 #: src/connections/connector-information.tsx
 msgid "Company-wide, connected by an admin"
 msgstr "Company-wide, connected by an admin"
 
-#: src/brain/memories-page.tsx
+#: src/brain/attribute-labels.ts
 msgctxt "what the Brain remembers about something"
 msgid "Complaint"
 msgstr "Complaint"
@@ -5782,7 +5887,7 @@ msgstr "Confirm your approval"
 msgid "Confirm your rejection"
 msgstr "Confirm your rejection"
 
-#: src/brain/memories-page.tsx
+#: src/brain/memory-document.tsx
 msgid "Confirmed"
 msgstr "Confirmed"
 
@@ -5815,7 +5920,7 @@ msgstr "Confirmed by the {role}"
 msgid "Confirmed by the board"
 msgstr "Confirmed by the board"
 
-#: src/brain/memories-page.tsx
+#: src/brain/memory-document.tsx
 msgid "Confirmed by you"
 msgstr "Confirmed by you"
 
@@ -6030,6 +6135,11 @@ msgstr "Connecting…"
 msgid "Connection"
 msgstr "Connection"
 
+#: src/brain/memory-words.tsx
+msgctxt "a kind of thing the Brain remembers, as one"
+msgid "Connection"
+msgstr "Connection"
+
 #: src/chat/connection-requests.tsx
 msgid "Connection requests"
 msgstr "Connection requests"
@@ -6047,11 +6157,6 @@ msgid "Connection trigger for {workflow} ({event})"
 msgstr "Connection trigger for {workflow} ({event})"
 
 #: src/brain/brain.ts
-msgid "Connections"
-msgstr "Connections"
-
-#: src/brain/memories-page.tsx
-msgctxt "a kind of thing the Brain remembers"
 msgid "Connections"
 msgstr "Connections"
 
@@ -6102,7 +6207,7 @@ msgstr "Consent"
 msgid "Contact"
 msgstr "Contact"
 
-#: src/brain/memories-page.tsx
+#: src/brain/attribute-labels.ts
 msgctxt "what the Brain remembers about something"
 msgid "Contact"
 msgstr "Contact"
@@ -6174,12 +6279,12 @@ msgstr "Continue with Grasp staff"
 msgid "Contract"
 msgstr "Contract"
 
-#: src/brain/memories-page.tsx
+#: src/brain/attribute-labels.ts
 msgctxt "what the Brain remembers about something"
 msgid "Contract end"
 msgstr "Contract end"
 
-#: src/brain/memories-page.tsx
+#: src/brain/attribute-labels.ts
 msgctxt "what the Brain remembers about something"
 msgid "Contract value"
 msgstr "Contract value"
@@ -6192,6 +6297,10 @@ msgstr "Contradicted by: {said}"
 #: src/brain/brain.ts
 msgid "Conversations"
 msgstr "Conversations"
+
+#: src/brain/brain-atlas.ts
+msgid "Conversations, documents, and connections"
+msgstr "Conversations, documents, and connections"
 
 #. A time zone, by its city
 #: src/settings/time-zone-field.tsx
@@ -6212,7 +6321,7 @@ msgctxt "a source of the Brain"
 msgid "Copied from a connected system"
 msgstr "Copied from a connected system"
 
-#: src/brain/memories-page.tsx
+#: src/brain/memory-words.tsx
 msgid "Copied from a connected system, version {version}"
 msgstr "Copied from a connected system, version {version}"
 
@@ -6313,6 +6422,10 @@ msgstr "Copy the URL of {name}"
 msgid "Copying didn't work"
 msgstr "Copying didn't work"
 
+#: src/brain/memory-document.tsx
+msgid "Correct"
+msgstr "Correct"
+
 #: src/brain/interview-links.tsx
 msgid "Correct the address"
 msgstr "Correct the address"
@@ -6321,11 +6434,15 @@ msgstr "Correct the address"
 msgid "Correct the address of {name}"
 msgstr "Correct the address of {name}"
 
+#: src/brain/memory-document.tsx
+msgid "Correct: {statement}"
+msgstr "Correct: {statement}"
+
 #: src/activity/audit-event.tsx
 msgid "Cost"
 msgstr "Cost"
 
-#: src/brain/memories-page.tsx
+#: src/brain/attribute-labels.ts
 msgctxt "what the Brain remembers about something"
 msgid "Cost"
 msgstr "Cost"
@@ -6559,13 +6676,18 @@ msgstr "Custom MCP server"
 msgid "Custom range"
 msgstr "Custom range"
 
-#: src/brain/memories-page.tsx
+#: src/brain/memory-words.tsx
+msgctxt "a kind of thing the Brain remembers, as one"
+msgid "Customer"
+msgstr "Customer"
+
+#: src/brain/attribute-labels.ts
 msgctxt "what the Brain remembers about something"
 msgid "Customer"
 msgstr "Customer"
 
 #: src/brain/memories-page.tsx
-msgctxt "a kind of thing the Brain remembers"
+msgctxt "memories of a kind"
 msgid "Customers"
 msgstr "Customers"
 
@@ -6678,7 +6800,7 @@ msgstr "Days"
 msgid "Days it runs"
 msgstr "Days it runs"
 
-#: src/brain/memories-page.tsx
+#: src/brain/attribute-labels.ts
 msgctxt "what the Brain remembers about something"
 msgid "Deadline"
 msgstr "Deadline"
@@ -6717,7 +6839,7 @@ msgstr "Decides"
 msgid "Decision"
 msgstr "Decision"
 
-#: src/brain/memories-page.tsx
+#: src/brain/attribute-labels.ts
 msgctxt "what the Brain remembers about something"
 msgid "Decision"
 msgstr "Decision"
@@ -6809,7 +6931,7 @@ msgstr "Default"
 msgid "Default model"
 msgstr "Default model"
 
-#: src/brain/memories-page.tsx
+#: src/brain/attribute-labels.ts
 msgctxt "what the Brain remembers about something"
 msgid "Definition"
 msgstr "Definition"
@@ -7086,7 +7208,7 @@ msgstr "Described in the team's interviews."
 msgid "Described, but not seen: {toldOnly}."
 msgstr "Described, but not seen: {toldOnly}."
 
-#: src/brain/memories-page.tsx
+#: src/brain/attribute-labels.ts
 msgctxt "what the Brain remembers about something"
 msgid "Description"
 msgstr "Description"
@@ -7308,6 +7430,11 @@ msgstr "Didn't work"
 #: src/settings/directory-reads.tsx
 msgid "Directory"
 msgstr "Directory"
+
+#: src/brain/memory-card/memory-card.tsx
+msgctxt "sources disagree on something, on a card"
+msgid "Disagreement"
+msgstr "Disagreement"
 
 #: src/workflows/step-inspector.tsx
 msgid "Discard"
@@ -7594,6 +7721,10 @@ msgstr "Download {name}"
 msgid "Download {path}"
 msgstr "Download {path}"
 
+#: src/frame/artifact-viewer/artifact-workspace.tsx
+msgid "Download {title}"
+msgstr "Download {title}"
+
 #: src/brain/note-actions.tsx
 #: src/chat/chat-more.tsx
 msgid "Download as Markdown"
@@ -7796,7 +7927,7 @@ msgctxt "a kind of value"
 msgid "Duration"
 msgstr "Duration"
 
-#: src/brain/memories-page.tsx
+#: src/brain/attribute-labels.ts
 msgctxt "what the Brain remembers about something"
 msgid "Duration"
 msgstr "Duration"
@@ -8033,7 +8164,7 @@ msgstr "Ember"
 msgid "Employee interviews"
 msgstr "Employee interviews"
 
-#: src/brain/memories-page.tsx
+#: src/brain/attribute-labels.ts
 msgctxt "what the Brain remembers about something"
 msgid "Employer"
 msgstr "Employer"
@@ -8476,7 +8607,7 @@ msgstr "Every word helps {who} get better at this."
 
 #: src/agents/setup/words.ts
 #: src/brain/interview-rows.ts
-#: src/brain/memories-page.tsx
+#: src/brain/memory-share.tsx
 #: src/brain/sources-page.tsx
 #: src/connections/app/words.ts
 #: src/onboarding/leads-step.tsx
@@ -8633,7 +8764,7 @@ msgstr ""
 msgid "Everything, including your email address if you gave one, is deleted by {date}; if you don’t agree, within 30 days. Backups may keep a copy for up to 30 days after deletion. Delete your interview at any time from your private link in this browser, or write to info@joingrasp.com."
 msgstr "Everything, including your email address if you gave one, is deleted by {date}; if you don’t agree, within 30 days. Backups may keep a copy for up to 30 days after deletion. Delete your interview at any time from your private link in this browser, or write to info@joingrasp.com."
 
-#: src/brain/memories-page.tsx
+#: src/brain/attribute-labels.ts
 msgctxt "what the Brain remembers about something"
 msgid "Evidence"
 msgstr "Evidence"
@@ -8680,7 +8811,7 @@ msgstr "Experiments you can take part in, and the studies, papers and other reso
 msgid "Experiments you can take part in, and what we learn from them."
 msgstr "Experiments you can take part in, and what we learn from them."
 
-#: src/brain/memories-page.tsx
+#: src/brain/attribute-labels.ts
 msgctxt "what the Brain remembers about something"
 msgid "Expertise"
 msgstr "Expertise"
@@ -8719,7 +8850,6 @@ msgstr "Explore the Brain"
 
 #: src/activity/audit-log.tsx
 #: src/brain/own-export.tsx
-#: src/export/export-menu.tsx
 msgid "Export"
 msgstr "Export"
 
@@ -8850,7 +8980,7 @@ msgstr "Fastest. For simple, routine jobs."
 msgid "Favourites"
 msgstr "Favourites"
 
-#: src/brain/memories-page.tsx
+#: src/brain/attribute-labels.ts
 msgctxt "what the Brain remembers about something"
 msgid "Feature"
 msgstr "Feature"
@@ -8864,7 +8994,7 @@ msgctxt "a source of the Brain"
 msgid "Fetched from a connection"
 msgstr "Fetched from a connection"
 
-#: src/brain/memories-page.tsx
+#: src/brain/memory-words.tsx
 msgid "Fetched from a connection, version {version}"
 msgstr "Fetched from a connection, version {version}"
 
@@ -9035,6 +9165,10 @@ msgstr "Find a record by its ID"
 #: src/agents/agent-templates.ts
 msgid "Find every invoice more than 14 days past its due date."
 msgstr "Find every invoice more than 14 days past its due date."
+
+#: src/frame/artifact-viewer/artifact-workspace.tsx
+msgid "Find in the file"
+msgstr "Find in the file"
 
 #: src/agents/agent-templates.ts
 msgid "Find leads with no contact in the last 7 days."
@@ -9322,6 +9456,10 @@ msgstr "For whom"
 msgid "For your latest visit, Grasp also keeps your screen size category, estimated speaking time, pauses, overlap, response delays and any microphone or connection problems. These measurements contain no audio."
 msgstr "For your latest visit, Grasp also keeps your screen size category, estimated speaking time, pauses, overlap, response delays and any microphone or connection problems. These measurements contain no audio."
 
+#: src/brain/memory-document.tsx
+msgid "Forget"
+msgstr "Forget"
+
 #: src/onboarding/forget-kickoff.tsx
 msgid "Forget our first conversation"
 msgstr "Forget our first conversation"
@@ -9329,6 +9467,10 @@ msgstr "Forget our first conversation"
 #: src/onboarding/forget-kickoff.tsx
 msgid "Forget our first conversation?"
 msgstr "Forget our first conversation?"
+
+#: src/brain/memory-document.tsx
+msgid "Forget: {statement}"
+msgstr "Forget: {statement}"
 
 #: src/activity/audit-words.ts
 msgid "Forgot an erased member as the one who answered the Brain's questions"
@@ -9338,9 +9480,13 @@ msgstr "Forgot an erased member as the one who answered the Brain's questions"
 msgid "Forgot something? Add it"
 msgstr "Forgot something? Add it"
 
-#: src/brain/memories-page.tsx
+#: src/brain/memory-document.tsx
 msgid "Forgotten, kept as history"
 msgstr "Forgotten, kept as history"
+
+#: src/brain/memory-document.tsx
+msgid "Forgotten: {statement}"
+msgstr "Forgotten: {statement}"
 
 #: src/activity/audit-log.tsx
 msgid "Format"
@@ -9371,7 +9517,7 @@ msgstr "Found a new advisory against approved packages"
 msgid "Found in {source}"
 msgstr "Found in {source}"
 
-#: src/brain/memories-page.tsx
+#: src/brain/attribute-labels.ts
 msgctxt "what the Brain remembers about something"
 msgid "Frequency"
 msgstr "Frequency"
@@ -9389,11 +9535,11 @@ msgstr "From {from}"
 msgid "From {from} · {job}"
 msgstr "From {from} · {job}"
 
-#: src/brain/memories-page.tsx
+#: src/brain/memory-words.tsx
 msgid "From a chat app, version {version}"
 msgstr "From a chat app, version {version}"
 
-#: src/brain/memories-page.tsx
+#: src/brain/memory-words.tsx
 msgid "From a chat, version {version}"
 msgstr "From a chat, version {version}"
 
@@ -9401,11 +9547,11 @@ msgstr "From a chat, version {version}"
 msgid "From a webhook"
 msgstr "From a webhook"
 
-#: src/brain/memories-page.tsx
+#: src/brain/memory-words.tsx
 msgid "From a workflow run, version {version}"
 msgstr "From a workflow run, version {version}"
 
-#: src/brain/memories-page.tsx
+#: src/brain/memory-words.tsx
 msgid "From an upload, version {version}"
 msgstr "From an upload, version {version}"
 
@@ -9413,7 +9559,7 @@ msgstr "From an upload, version {version}"
 msgid "From Google Drive. I read only the files you add."
 msgstr "From Google Drive. I read only the files you add."
 
-#: src/brain/memories-page.tsx
+#: src/brain/memory-words.tsx
 msgid "From how a team works, version {version}"
 msgstr "From how a team works, version {version}"
 
@@ -9421,19 +9567,19 @@ msgstr "From how a team works, version {version}"
 msgid "From SharePoint or OneDrive. I read only the files you add."
 msgstr "From SharePoint or OneDrive. I read only the files you add."
 
-#: src/brain/memories-page.tsx
+#: src/brain/memory-words.tsx
 msgid "From the company's teams, version {version}"
 msgstr "From the company's teams, version {version}"
 
-#: src/brain/memories-page.tsx
+#: src/brain/memory-words.tsx
 msgid "From the company's vision, version {version}"
 msgstr "From the company's vision, version {version}"
 
-#: src/brain/memories-page.tsx
+#: src/brain/memory-words.tsx
 msgid "From what people across the company say, version {version}"
 msgstr "From what people across the company say, version {version}"
 
-#: src/brain/memories-page.tsx
+#: src/brain/memory-words.tsx
 msgid "From what your team said, version {version}"
 msgstr "From what your team said, version {version}"
 
@@ -9445,7 +9591,7 @@ msgstr "From your {suite}, your documents and what people asked for."
 msgid "From your documents and what people asked for."
 msgstr "From your documents and what people asked for."
 
-#: src/brain/memories-page.tsx
+#: src/brain/memory-words.tsx
 msgid "From your interview, version {version}"
 msgstr "From your interview, version {version}"
 
@@ -9552,6 +9698,10 @@ msgstr "Give me three different takes on our product's one-line pitch"
 msgid "Give people a correct answer quickly, so they don't have to search or ask around."
 msgstr "Give people a correct answer quickly, so they don't have to search or ask around."
 
+#: src/brain/organize-spaces-dialog.tsx
+msgid "Give space {position} a name."
+msgstr "Give space {position} a name."
+
 #: src/error-words.ts
 msgid "Give the chat a name of 1 to 200 characters."
 msgstr "Give the chat a name of 1 to 200 characters."
@@ -9652,7 +9802,7 @@ msgstr "Go to Grasp"
 msgid "Goal"
 msgstr "Goal"
 
-#: src/brain/memories-page.tsx
+#: src/brain/attribute-labels.ts
 msgctxt "what the Brain remembers about something"
 msgid "Goal"
 msgstr "Goal"
@@ -10555,6 +10705,7 @@ msgid "Hire-to-Retire"
 msgstr "Hire-to-Retire"
 
 #: src/apps/app-data.tsx
+#: src/brain/memory-document.tsx
 msgid "History"
 msgstr "History"
 
@@ -10567,6 +10718,10 @@ msgstr "History"
 msgctxt "an app's settings section"
 msgid "History"
 msgstr "History"
+
+#: src/brain/memory-document.tsx
+msgid "History & details"
+msgstr "History & details"
 
 #: src/settings/ai-providers.tsx
 msgid "Hold to delete the key"
@@ -10701,6 +10856,10 @@ msgstr "How they would notice: {notice}."
 #: src/brain/brain.ts
 msgid "How they would notice: not said yet."
 msgstr "How they would notice: not said yet."
+
+#: src/brain/brain-overview.tsx
+msgid "How things are done here"
+msgstr "How things are done here"
 
 #: src/brain/skills-page.tsx
 msgid "How things are done here: guidance that never grants access."
@@ -10997,7 +11156,6 @@ msgstr "In progress"
 msgid "In the archive"
 msgstr "In the archive"
 
-#: src/brain/brain-section.tsx
 #: src/brain/brain.ts
 msgid "In the brain"
 msgstr "In the brain"
@@ -11028,10 +11186,6 @@ msgstr "In Workflows"
 msgid "In your apps"
 msgstr "In your apps"
 
-#: src/brain/memories-page.tsx
-msgid "In your own words, as you would tell a colleague."
-msgstr "In your own words, as you would tell a colleague."
-
 #: src/agents/agent-templates.ts
 msgid "Inbox sorter"
 msgstr "Inbox sorter"
@@ -11057,7 +11211,7 @@ msgctxt "a table's indexes"
 msgid "Indexes"
 msgstr "Indexes"
 
-#: src/brain/memories-page.tsx
+#: src/brain/attribute-labels.ts
 msgctxt "what the Brain remembers about something"
 msgid "Industry"
 msgstr "Industry"
@@ -11114,7 +11268,7 @@ msgstr "Inspect"
 msgid "Installed Grasp's skills with a release"
 msgstr "Installed Grasp's skills with a release"
 
-#: src/brain/memories-page.tsx
+#: src/brain/attribute-labels.ts
 msgctxt "what the Brain remembers about something"
 msgid "Instruction"
 msgstr "Instruction"
@@ -11539,10 +11693,6 @@ msgstr "It works in no app."
 msgid "It would visit {hosts}."
 msgstr "It would visit {hosts}."
 
-#: src/brain/memories-page.tsx
-msgid "It's wrong"
-msgstr "It's wrong"
-
 #: src/frame/ui-words.tsx
 msgid "item"
 msgstr "item"
@@ -11807,6 +11957,14 @@ msgstr "Keep recording"
 msgid "Keep the compliance checks"
 msgstr "Keep the compliance checks"
 
+#: src/inbox/conflict-detail.tsx
+msgid "Keep this one"
+msgstr "Keep this one"
+
+#: src/inbox/conflict-detail.tsx
+msgid "Keep this one: {statement}"
+msgstr "Keep this one: {statement}"
+
 #: src/make/examples.ts
 msgid "Keep track of the month-end close: who does what, and remind people when they're late."
 msgstr "Keep track of the month-end close: who does what, and remind people when they're late."
@@ -11843,6 +12001,10 @@ msgstr "Kept a table or field a new version of an App left out"
 msgid "Kept access at the provider for an account connected again"
 msgstr "Kept access at the provider for an account connected again"
 
+#: src/brain/memory-document.tsx
+msgid "Kept as your own word, for you alone. Enter saves, Escape cancels."
+msgstr "Kept as your own word, for you alone. Enter saves, Escape cancels."
+
 #: src/workflows/kept-state.tsx
 msgid "Kept between runs"
 msgstr "Kept between runs"
@@ -11871,6 +12033,10 @@ msgstr "Kept something the chat can no longer read from the model"
 msgid "Kept what an agent read through a connection in the Brain"
 msgstr "Kept what an agent read through a connection in the Brain"
 
+#: src/inbox/conflict-detail.tsx
+msgid "Kept: {statement}"
+msgstr "Kept: {statement}"
+
 #: src/connections/connect-dialog.tsx
 #: src/onboarding/ai-choice.tsx
 #: src/settings/add-connection/words.ts
@@ -11891,7 +12057,7 @@ msgstr "Key …{last} · {region}"
 
 #: src/activity/audit-event.tsx
 #: src/apps/resource-bindings.tsx
-#: src/brain/memories-page.tsx
+#: src/brain/memory-document.tsx
 #: src/routes/_shell.brain.$noteId.tsx
 msgid "Kind"
 msgstr "Kind"
@@ -11908,15 +12074,21 @@ msgstr "Kinds of app"
 msgid "Kinds of field"
 msgstr "Kinds of field"
 
+#: src/brain/memories-page.tsx
+msgid "Kinds of memories"
+msgstr "Kinds of memories"
+
+#: src/brain/brain-article/statements-by-kind.tsx
+msgid "Kinds of statements"
+msgstr "Kinds of statements"
+
 #: src/routes/_shell.brain.$noteId.tsx
 msgctxt "tab: what Grasp knows about a piece of work"
 msgid "Knowledge"
 msgstr "Knowledge"
 
-#: src/brain/atlas-overlays.tsx
 #: src/brain/brain-list.tsx
 #: src/brain/brain-lists.tsx
-#: src/brain/region-list.tsx
 msgid "Known"
 msgstr "Known"
 
@@ -11925,7 +12097,7 @@ msgstr "Known"
 msgid "Language"
 msgstr "Language"
 
-#: src/brain/memories-page.tsx
+#: src/brain/attribute-labels.ts
 msgctxt "what the Brain remembers about something"
 msgid "Language"
 msgstr "Language"
@@ -11989,6 +12161,10 @@ msgstr "Last ran {when}"
 msgid "Last read {lastRead}"
 msgstr "Last read {lastRead}"
 
+#: src/brain/memory-document.tsx
+msgid "Last updated"
+msgstr "Last updated"
+
 #: src/agents/agent-overview.tsx
 msgid "Last updated {changedAt}"
 msgstr "Last updated {changedAt}"
@@ -12031,7 +12207,7 @@ msgstr "Layout"
 msgid "Lead"
 msgstr "Lead"
 
-#: src/brain/memories-page.tsx
+#: src/brain/attribute-labels.ts
 msgctxt "what the Brain remembers about something"
 msgid "Lead"
 msgstr "Lead"
@@ -12044,7 +12220,8 @@ msgstr "Lead follow-up"
 msgid "Leads get their link {when}. Everyone else right after their lead has talked to me."
 msgstr "Leads get their link {when}. Everyone else right after their lead has talked to me."
 
-#: src/brain/memories-page.tsx
+#: src/brain/memory-document.tsx
+#: src/inbox/conflict-detail.tsx
 msgid "Learned {learned}"
 msgstr "Learned {learned}"
 
@@ -12188,6 +12365,10 @@ msgstr "Let’s start exploring Grasp."
 msgid "Lets {field} in {table} hold more. Every record already fits."
 msgstr "Lets {field} in {table} hold more. Every record already fits."
 
+#: src/brain/brain-overview.tsx
+msgid "Library"
+msgstr "Library"
+
 #: src/apps/release-controls.tsx
 msgid "Lift hold"
 msgstr "Lift hold"
@@ -12222,10 +12403,6 @@ msgstr "Light"
 #: src/settings/backdrop-settings.tsx
 msgid "Light edge"
 msgstr "Light edge"
-
-#: src/brain/atlas-overlays.tsx
-msgid "Light up the dots"
-msgstr "Light up the dots"
 
 #: src/settings/backdrop-settings.tsx
 msgid "Lime"
@@ -12492,7 +12669,7 @@ msgstr "Loading your results…"
 msgid "Loading…"
 msgstr "Loading…"
 
-#: src/brain/memories-page.tsx
+#: src/brain/attribute-labels.ts
 msgctxt "what the Brain remembers about something"
 msgid "Location"
 msgstr "Location"
@@ -12768,7 +12945,7 @@ msgctxt "a link on the Brain's list of tools, as a screen reader says it"
 msgid "Manage the connection to {tool}"
 msgstr "Manage the connection to {tool}"
 
-#: src/brain/memories-page.tsx
+#: src/brain/attribute-labels.ts
 msgctxt "what the Brain remembers about something"
 msgid "Manager"
 msgstr "Manager"
@@ -12781,6 +12958,11 @@ msgstr "Manages people, teams and permissions, and can do everything a Builder c
 msgid "Manner: {manner}"
 msgstr "Manner: {manner}"
 
+#: src/brain/space-page.tsx
+#: src/routes/_shell.brain.index.tsx
+msgid "Map"
+msgstr "Map"
+
 #: src/brain/interview-links.tsx
 msgid "Mark as sent"
 msgstr "Mark as sent"
@@ -12792,10 +12974,6 @@ msgstr "Mark done"
 #: src/brain/interview-links.tsx
 msgid "Mark selected as sent"
 msgstr "Mark selected as sent"
-
-#: src/export/export-menu.tsx
-msgid "Markdown (.md)"
-msgstr "Markdown (.md)"
 
 #: src/home/home-card-head.tsx
 msgid "Marked done · {time}"
@@ -12857,7 +13035,7 @@ msgctxt "a group of an app's tools"
 msgid "Meetings"
 msgstr "Meetings"
 
-#: src/brain/memories-page.tsx
+#: src/brain/attribute-labels.ts
 msgctxt "what the Brain remembers about something"
 msgid "Member"
 msgstr "Member"
@@ -12874,8 +13052,15 @@ msgstr "Members and roles"
 msgid "members of the team in {field}"
 msgstr "members of the team in {field}"
 
+#: src/brain/memory-document.tsx
+msgctxt "how many memories"
+msgid "Memories"
+msgstr "Memories"
+
+#: src/brain/brain-overview.tsx
 #: src/brain/brain-section.tsx
 #: src/brain/memories-page.tsx
+#: src/brain/memory-document.tsx
 #: src/brain/sources-page.tsx
 msgctxt "the Brain's memories page"
 msgid "Memories"
@@ -13108,9 +13293,9 @@ msgstr "More memories contradict it."
 msgid "More people are asked about it in the next interviews."
 msgstr "More people are asked about it in the next interviews."
 
-#: src/brain/memories-page.tsx
-msgid "More sources say other things: open it to see them all."
-msgstr "More sources say other things: open it to see them all."
+#: src/inbox/conflict-detail.tsx
+msgid "More sources say something else. Memories shows them all."
+msgstr "More sources say something else. Memories shows them all."
 
 #: src/brain/sources-page.tsx
 msgid "More was found than fits: these are the best of it."
@@ -13178,6 +13363,14 @@ msgstr "Move earlier"
 #: src/frame/ui-words.tsx
 msgid "Move later"
 msgstr "Move later"
+
+#: src/brain/organize-spaces-dialog.tsx
+msgid "Move space {position}, {name}, down"
+msgstr "Move space {position}, {name}, down"
+
+#: src/brain/organize-spaces-dialog.tsx
+msgid "Move space {position}, {name}, up"
+msgstr "Move space {position}, {name}, up"
 
 #: src/frame/panels/head.tsx
 msgid "Move the panel"
@@ -13275,6 +13468,10 @@ msgstr "Name in the App's code"
 msgid "Name not shown"
 msgstr "Name not shown"
 
+#: src/brain/organize-spaces-dialog.tsx
+msgid "Name of space {position}"
+msgstr "Name of space {position}"
+
 #: src/apps/release-controls.tsx
 msgid "Name of the hold, such as a case reference"
 msgstr "Name of the hold, such as a case reference"
@@ -13307,10 +13504,6 @@ msgstr "name@company.com"
 #: src/brain/brain.ts
 msgid "Named by"
 msgstr "Named by"
-
-#: src/brain/region-list.tsx
-msgid "Named by the teams, in no region"
-msgstr "Named by the teams, in no region"
 
 #: src/brain/brain.ts
 msgid "Named in {source}"
@@ -13486,6 +13679,10 @@ msgstr "New message"
 msgid "New option"
 msgstr "New option"
 
+#: src/brain/organize-spaces-dialog.tsx
+msgid "New space"
+msgstr "New space"
+
 #: src/apps/app-data-model.tsx
 msgid "New table"
 msgstr "New table"
@@ -13530,6 +13727,10 @@ msgctxt "the next step"
 msgid "Next"
 msgstr "Next"
 
+#: src/frame/artifact-viewer/artifact-workspace.tsx
+msgid "Next match"
+msgstr "Next match"
+
 #: src/frame/ui-words.tsx
 msgid "Next month"
 msgstr "Next month"
@@ -13537,6 +13738,10 @@ msgstr "Next month"
 #: src/frame/ui-words.tsx
 msgid "Next page"
 msgstr "Next page"
+
+#: src/brain/brain-overview.tsx
+msgid "Next pages"
+msgstr "Next pages"
 
 #: src/interview/words.ts
 msgid "Next person"
@@ -13558,7 +13763,7 @@ msgstr "Next run {when} ({zone})"
 msgid "Next run: {next}"
 msgstr "Next run: {next}"
 
-#: src/brain/memories-page.tsx
+#: src/brain/attribute-labels.ts
 msgctxt "what the Brain remembers about something"
 msgid "Next step"
 msgstr "Next step"
@@ -13729,6 +13934,10 @@ msgstr "No description."
 msgid "No documents for now, that’s fine. You can always upload them later."
 msgstr "No documents for now, that’s fine. You can always upload them later."
 
+#: src/brain/memory-document.tsx
+msgid "No earlier history yet."
+msgstr "No earlier history yet."
+
 #: src/brain/interview-links.tsx
 msgid "No email address"
 msgstr "No email address"
@@ -13806,7 +14015,7 @@ msgstr "no lines"
 msgid "No longer declared"
 msgstr "No longer declared"
 
-#: src/brain/memories-page.tsx
+#: src/brain/memory-document.tsx
 msgid "No longer held since {ended}"
 msgstr "No longer held since {ended}"
 
@@ -13815,6 +14024,7 @@ msgstr "No longer held since {ended}"
 msgid "No longer offered"
 msgstr "No longer offered"
 
+#: src/frame/artifact-viewer/artifact-workspace.tsx
 #: src/frame/ui-words.tsx
 msgid "No matches"
 msgstr "No matches"
@@ -13875,6 +14085,15 @@ msgstr "No page has that name or address"
 msgid "No page yet"
 msgstr "No page yet"
 
+#: src/brain/space-page.tsx
+msgid "No pages in this space yet."
+msgstr "No pages in this space yet."
+
+#. Use the quotation marks of your language.
+#: src/brain/brain-overview.tsx
+msgid "No pages match “{query}”"
+msgstr "No pages match “{query}”"
+
 #: src/apps/app-workspace.tsx
 msgid "No pages yet"
 msgstr "No pages yet"
@@ -13934,6 +14153,10 @@ msgstr "No runs yet; the first is {when}."
 msgid "No runs yet."
 msgstr "No runs yet."
 
+#: src/brain/organize-spaces-dialog.tsx
+msgid "No spaces yet. Add a space to organize your teams."
+msgstr "No spaces yet. Add a space to organize your teams."
+
 #: src/frame/ui-words.tsx
 msgid "No stack frames"
 msgstr "No stack frames"
@@ -13978,6 +14201,10 @@ msgstr "No team yet"
 #: src/routes/_shell.settings.profile.tsx
 msgid "No teams"
 msgstr "No teams"
+
+#: src/brain/space-page.tsx
+msgid "No teams in this space yet."
+msgstr "No teams in this space yet."
 
 #: src/settings/teams.tsx
 msgid "No teams yet."
@@ -14528,6 +14755,10 @@ msgstr "Noted a question asked in a chat, to keep in its person's own Brain"
 msgid "Nothing about this task needs settling."
 msgstr "Nothing about this task needs settling."
 
+#: src/brain/brain-overview.tsx
+msgid "Nothing added yet"
+msgstr "Nothing added yet"
+
 #: src/drafts/share-with-team.tsx
 msgid "Nothing changed since the live version."
 msgstr "Nothing changed since the live version."
@@ -14563,6 +14794,14 @@ msgstr "Nothing here can be used in chats yet: every tool stays on Never until y
 #: src/brain/brain-list.tsx
 msgid "Nothing here yet."
 msgstr "Nothing here yet."
+
+#: src/brain/brain-overview.tsx
+msgid "Nothing in {spaceName} matches. Search all spaces, or try other words."
+msgstr "Nothing in {spaceName} matches. Search all spaces, or try other words."
+
+#: src/brain/brain-overview.tsx
+msgid "Nothing in the Brain yet"
+msgstr "Nothing in the Brain yet"
 
 #: src/brain/sources-page.tsx
 msgid "Nothing in the Brain you may read yet"
@@ -14604,6 +14843,10 @@ msgstr "Nothing is shared with you yet."
 msgid "Nothing matches “{query}”."
 msgstr "Nothing matches “{query}”."
 
+#: src/brain/memories-page.tsx
+msgid "Nothing matches {search}"
+msgstr "Nothing matches {search}"
+
 #: src/onboarding/connector-search.tsx
 msgid "Nothing matches. Type its name to ask for it."
 msgstr "Nothing matches. Type its name to ask for it."
@@ -14624,13 +14867,13 @@ msgstr "Nothing new starts while it's paused. Scheduled times that pass are skip
 msgid "Nothing new: it needs no admin."
 msgstr "Nothing new: it needs no admin."
 
-#: src/brain/memories-page.tsx
-msgid "Nothing of this kind you may read yet"
-msgstr "Nothing of this kind you may read yet"
-
 #: src/brain/opportunities-page.tsx
 msgid "Nothing proposed yet"
 msgstr "Nothing proposed yet"
+
+#: src/brain/memories-page.tsx
+msgid "Nothing remembered yet"
+msgstr "Nothing remembered yet"
 
 #: src/settings/directory-placement.tsx
 msgid "Nothing shared with a team reaches them yet. Add each to one, and the directory keeps your choice."
@@ -14697,17 +14940,13 @@ msgstr "Nothing was added. Fix these rows and try again."
 msgid "Nothing yet"
 msgstr "Nothing yet"
 
-#: src/brain/memories-page.tsx
+#: src/brain/memory-document.tsx
 msgid "Nothing you can read"
 msgstr "Nothing you can read"
 
 #: src/brain/sources-page.tsx
 msgid "Nothing you may read holds {missing}."
 msgstr "Nothing you may read holds {missing}."
-
-#: src/brain/memories-page.tsx
-msgid "Nothing you may read is disputed."
-msgstr "Nothing you may read is disputed."
 
 #: src/brain/sources-page.tsx
 msgid "Nothing you may read matched."
@@ -15174,6 +15413,7 @@ msgid "Only you"
 msgstr "Only you"
 
 #: src/brain/memories-page.tsx
+#: src/brain/memory-words.tsx
 #: src/brain/sources-page.tsx
 msgctxt "a memory nobody else may read"
 msgid "Only you"
@@ -15280,6 +15520,10 @@ msgstr "Open full page"
 #: src/apps/preview-controls.tsx
 msgid "Open in a new tab"
 msgstr "Open in a new tab"
+
+#: src/inbox/conflict-detail.tsx
+msgid "Open in Memories"
+msgstr "Open in Memories"
 
 #: src/interview/lab.tsx
 msgid "Open interview"
@@ -15430,6 +15674,7 @@ msgstr "Operator"
 msgid "Opinions and feedback:"
 msgstr "Opinions and feedback:"
 
+#: src/brain/brain-overview.tsx
 #: src/brain/brain-section.tsx
 #: src/brain/opportunities-frame.tsx
 msgctxt "the Brain's opportunities page"
@@ -15492,6 +15737,15 @@ msgstr "Organization default"
 msgid "Organization name"
 msgstr "Organization name"
 
+#: src/brain/brain-section.tsx
+#: src/brain/space-page.tsx
+msgid "Organize"
+msgstr "Organize"
+
+#: src/brain/organize-spaces-dialog.tsx
+msgid "Organize Brain spaces"
+msgstr "Organize Brain spaces"
+
 #. A time zone, by its city
 #: src/settings/time-zone-field.tsx
 msgid "Oslo"
@@ -15538,6 +15792,7 @@ msgid "Other steps read this one"
 msgstr "Other steps read this one"
 
 #: src/brain/brain-atlas.ts
+#: src/brain/organize-spaces-dialog.tsx
 msgid "Other teams"
 msgstr "Other teams"
 
@@ -15588,6 +15843,11 @@ msgstr "Outside Grasp"
 msgid "Over"
 msgstr "Over"
 
+#: src/routes/_shell.brain.$noteId.tsx
+#: src/routes/_shell.brain.index.tsx
+msgid "Overview"
+msgstr "Overview"
+
 #: src/interview/words.ts
 msgid "Own list or tool"
 msgstr "Own list or tool"
@@ -15608,7 +15868,7 @@ msgstr "Owned by you"
 msgid "Owner"
 msgstr "Owner"
 
-#: src/brain/memories-page.tsx
+#: src/brain/attribute-labels.ts
 msgctxt "what the Brain remembers about something"
 msgid "Owner"
 msgstr "Owner"
@@ -15619,7 +15879,7 @@ msgctxt "who answers for an app"
 msgid "Owner"
 msgstr "Owner"
 
-#: src/brain/memories-page.tsx
+#: src/brain/attribute-labels.ts
 msgctxt "what the Brain remembers about something"
 msgid "Owns"
 msgstr "Owns"
@@ -15652,10 +15912,23 @@ msgstr "Page {page}"
 msgid "Page: {name}"
 msgstr "Page: {name}"
 
+#: src/brain/space-page.tsx
+#: src/routes/_shell.brain.index.tsx
+msgid "Pages"
+msgstr "Pages"
+
 #: src/apps/draft-changes.tsx
 msgctxt "files of an App"
 msgid "Pages"
 msgstr "Pages"
+
+#: src/brain/space-page.tsx
+msgid "Pages & playbooks"
+msgstr "Pages & playbooks"
+
+#: src/brain/brain-overview.tsx
+msgid "Pages appear here as Grasp learns about the company, from interviews, documents and connections."
+msgstr "Pages appear here as Grasp learns about the company, from interviews, documents and connections."
 
 #: src/frame/ui-words.tsx
 msgid "Pages of {label}"
@@ -15827,10 +16100,6 @@ msgstr "Paused or resumed an agent's schedule"
 msgid "Payment pal"
 msgstr "Payment pal"
 
-#: src/export/export-menu.tsx
-msgid "PDF"
-msgstr "PDF"
-
 #: src/brain/sources-page.tsx
 msgid "PDF, Word, Excel or transcripts, up to {size}."
 msgstr "PDF, Word, Excel or transcripts, up to {size}."
@@ -15863,13 +16132,13 @@ msgstr "people"
 msgid "People"
 msgstr "People"
 
-#: src/brain/memories-page.tsx
-msgctxt "a kind of thing the Brain remembers"
+#: src/brain/brain-source-contents.tsx
+msgctxt "column: how many people"
 msgid "People"
 msgstr "People"
 
-#: src/brain/brain-source-contents.tsx
-msgctxt "column: how many people"
+#: src/brain/memories-page.tsx
+msgctxt "memories of a kind"
 msgid "People"
 msgstr "People"
 
@@ -15930,6 +16199,11 @@ msgstr "Person"
 
 #: src/apps/field-kinds.tsx
 msgctxt "a kind of field"
+msgid "Person"
+msgstr "Person"
+
+#: src/brain/memory-words.tsx
+msgctxt "a kind of thing the Brain remembers, as one"
 msgid "Person"
 msgstr "Person"
 
@@ -16117,10 +16391,6 @@ msgstr "Plan each hire’s first week."
 msgid "Plan the day"
 msgstr "Plan the day"
 
-#: src/brain/brain-atlas.ts
-msgid "Plans and goals"
-msgstr "Plans and goals"
-
 #: src/activity/audit-event.tsx
 msgid "Platform"
 msgstr "Platform"
@@ -16179,7 +16449,7 @@ msgstr "Position"
 msgid "Prague"
 msgstr "Prague"
 
-#: src/brain/memories-page.tsx
+#: src/brain/attribute-labels.ts
 msgctxt "what the Brain remembers about something"
 msgid "Preference"
 msgstr "Preference"
@@ -16272,6 +16542,10 @@ msgstr "Previous"
 msgid "Previous hash"
 msgstr "Previous hash"
 
+#: src/frame/artifact-viewer/artifact-workspace.tsx
+msgid "Previous match"
+msgstr "Previous match"
+
 #: src/frame/ui-words.tsx
 msgid "Previous month"
 msgstr "Previous month"
@@ -16280,11 +16554,15 @@ msgstr "Previous month"
 msgid "Previous page"
 msgstr "Previous page"
 
+#: src/brain/brain-overview.tsx
+msgid "Previous pages"
+msgstr "Previous pages"
+
 #: src/workflows/run-panel.tsx
 msgid "Previous run"
 msgstr "Previous run"
 
-#: src/brain/memories-page.tsx
+#: src/brain/attribute-labels.ts
 msgctxt "what the Brain remembers about something"
 msgid "Price"
 msgstr "Price"
@@ -16303,10 +16581,15 @@ msgstr "Privacy"
 msgid "Problems"
 msgstr "Problems"
 
+#: src/brain/memory-words.tsx
+msgctxt "a kind of thing the Brain remembers, as one"
+msgid "Product"
+msgstr "Product"
+
 #: src/brain/memories-page.tsx
-msgctxt "a kind of thing the Brain remembers"
-msgid "Products"
-msgstr "Products"
+msgctxt "memories of a kind"
+msgid "Products & terms"
+msgstr "Products & terms"
 
 #: src/routes/_shell.settings.profile.tsx
 #: src/settings/sections.ts
@@ -16319,17 +16602,17 @@ msgstr "Profile"
 msgid "Progress"
 msgstr "Progress"
 
-#: src/brain/memories-page.tsx
-msgctxt "a kind of thing the Brain remembers"
-msgid "Projects"
-msgstr "Projects"
+#: src/brain/memory-words.tsx
+msgctxt "a kind of thing the Brain remembers, as one"
+msgid "Project"
+msgstr "Project"
 
 #: src/connections/groups.ts
 msgctxt "kind of app"
 msgid "Projects and tasks"
 msgstr "Projects and tasks"
 
-#: src/brain/memories-page.tsx
+#: src/brain/attribute-labels.ts
 msgctxt "what the Brain remembers about something"
 msgid "Promise"
 msgstr "Promise"
@@ -16423,7 +16706,7 @@ msgctxt "business process"
 msgid "Purchase-to-Pay"
 msgstr "Purchase-to-Pay"
 
-#: src/brain/memories-page.tsx
+#: src/brain/attribute-labels.ts
 msgctxt "what the Brain remembers about something"
 msgid "Purpose"
 msgstr "Purpose"
@@ -16625,7 +16908,7 @@ msgstr "Read from a shared connection"
 msgid "Read from a shared connection on {readOn}"
 msgstr "Read from a shared connection on {readOn}"
 
-#: src/brain/memories-page.tsx
+#: src/brain/memory-words.tsx
 msgid "Read from a shared connection, version {version}"
 msgstr "Read from a shared connection, version {version}"
 
@@ -17042,11 +17325,6 @@ msgstr "Refused an event for a workflow"
 msgid "Refused to start a run"
 msgstr "Refused to start a run"
 
-#: src/brain/region-list.tsx
-msgctxt "a part of the brain"
-msgid "Region"
-msgstr "Region"
-
 #: src/frame/ui-words.tsx
 msgid "Reject"
 msgstr "Reject"
@@ -17083,6 +17361,10 @@ msgstr "Released a workflow's name"
 #: src/apps/preview-controls.tsx
 msgid "Reload"
 msgstr "Reload"
+
+#: src/brain/organize-spaces-dialog.tsx
+msgid "Reload spaces"
+msgstr "Reload spaces"
 
 #: src/interview/start.tsx
 msgid "Remind me"
@@ -17198,6 +17480,10 @@ msgstr "Remove link"
 #: src/frame/ui-words.tsx
 msgid "Remove picture"
 msgstr "Remove picture"
+
+#: src/brain/organize-spaces-dialog.tsx
+msgid "Remove space {position}, {name}"
+msgstr "Remove space {position}, {name}"
 
 #: src/apps/field-editor.tsx
 msgid "Remove spaces at the start and end"
@@ -17339,6 +17625,10 @@ msgstr "Rename {name}"
 msgid "Rename chat"
 msgstr "Rename chat"
 
+#: src/brain/organize-spaces-dialog.tsx
+msgid "Rename spaces, change their order, or move teams into the space that fits how your organization works."
+msgstr "Rename spaces, change their order, or move teams into the space that fits how your organization works."
+
 #: src/activity/audit-words.ts
 msgid "Renamed a chat"
 msgstr "Renamed a chat"
@@ -17363,7 +17653,7 @@ msgstr "Renamed to {name}"
 msgid "Renames the table {from} to {to}; its records go with it."
 msgstr "Renames the table {from} to {to}; its records go with it."
 
-#: src/brain/memories-page.tsx
+#: src/brain/attribute-labels.ts
 msgctxt "what the Brain remembers about something"
 msgid "Renewal date"
 msgstr "Renewal date"
@@ -17429,7 +17719,7 @@ msgstr "Requested {date}"
 msgid "Required"
 msgstr "Required"
 
-#: src/brain/memories-page.tsx
+#: src/brain/attribute-labels.ts
 msgctxt "what the Brain remembers about something"
 msgid "Requirement"
 msgstr "Requirement"
@@ -17531,7 +17821,7 @@ msgctxt "a tool's state"
 msgid "Responded"
 msgstr "Responded"
 
-#: src/brain/memories-page.tsx
+#: src/brain/attribute-labels.ts
 msgctxt "what the Brain remembers about something"
 msgid "Responsibility"
 msgstr "Responsibility"
@@ -17763,7 +18053,7 @@ msgstr "Risk-to-Compliance"
 msgid "Role"
 msgstr "Role"
 
-#: src/brain/memories-page.tsx
+#: src/brain/attribute-labels.ts
 msgctxt "what the Brain remembers about something"
 msgid "Role"
 msgstr "Role"
@@ -17801,8 +18091,13 @@ msgstr "Rotate the secret"
 msgid "Rotate the secret of {name}?"
 msgstr "Rotate the secret of {name}?"
 
+#: src/brain/memory-words.tsx
+msgctxt "a kind of thing the Brain remembers, as one"
+msgid "Routine"
+msgstr "Routine"
+
 #: src/brain/memories-page.tsx
-msgctxt "a kind of thing the Brain remembers"
+msgctxt "memories of a kind"
 msgid "Routines"
 msgstr "Routines"
 
@@ -18122,6 +18417,7 @@ msgstr "Save anyway"
 msgid "Save as blueprint"
 msgstr "Save as blueprint"
 
+#: src/brain/organize-spaces-dialog.tsx
 #: src/settings/team-members-dialog.tsx
 msgid "Save changes"
 msgstr "Save changes"
@@ -18134,7 +18430,7 @@ msgstr "Save first"
 msgid "Save link"
 msgstr "Save link"
 
-#: src/brain/memories-page.tsx
+#: src/brain/memory-document.tsx
 msgid "Save the correction"
 msgstr "Save the correction"
 
@@ -18178,6 +18474,10 @@ msgstr "Saved as a blueprint"
 msgid "Saved changes to an App"
 msgstr "Saved changes to an App"
 
+#: src/brain/memory-document.tsx
+msgid "Saved for you alone. <0><1>See your own notes on it</1></0>"
+msgstr "Saved for you alone. <0><1>See your own notes on it</1></0>"
+
 #: src/activity/audit-words.ts
 msgid "Saved instructions"
 msgstr "Saved instructions"
@@ -18217,6 +18517,10 @@ msgstr "Saving"
 msgid "Saving to memory"
 msgstr "Saving to memory"
 
+#: src/brain/organize-spaces-dialog.tsx
+msgid "Saving…"
+msgstr "Saving…"
+
 #: src/agents/agent-overview.tsx
 msgid "Say in plain words what it should do, as to a new colleague."
 msgstr "Say in plain words what it should do, as to a new colleague."
@@ -18236,14 +18540,6 @@ msgstr "Say it like you'd tell a colleague. Grasp works out what to make."
 #: src/interview/sound-check.tsx
 msgid "Say something. The bar moves when your microphone hears you."
 msgstr "Say something. The bar moves when your microphone hears you."
-
-#: src/brain/memories-page.tsx
-msgid "Say this is wrong: {statement}"
-msgstr "Say this is wrong: {statement}"
-
-#: src/brain/memories-page.tsx
-msgid "Say this one is right: {statement}"
-msgstr "Say this one is right: {statement}"
 
 #: src/chat/chat-subject.ts
 msgid "Say what should change"
@@ -18315,6 +18611,10 @@ msgstr "Search actions"
 msgid "Search actions…"
 msgstr "Search actions…"
 
+#: src/brain/brain-overview.tsx
+msgid "Search all spaces"
+msgstr "Search all spaces"
+
 #: src/agents/setup/apps-picker.tsx
 #: src/onboarding/connector-search.tsx
 msgid "Search apps"
@@ -18358,6 +18658,10 @@ msgstr "Search doesn't cover your most recent messages. Delete chats you no long
 msgid "Search events by person or ID"
 msgstr "Search events by person or ID"
 
+#: src/brain/memories-page.tsx
+msgid "Search finds names and what memories you may read say. Try other words."
+msgstr "Search finds names and what memories you may read say. Try other words."
+
 #: src/apps/indexes-view.tsx
 msgid "Search in {searched}"
 msgstr "Search in {searched}"
@@ -18370,10 +18674,22 @@ msgstr "Search links"
 msgid "Search members"
 msgstr "Search members"
 
+#: src/brain/memories-page.tsx
+msgid "Search memories"
+msgstr "Search memories"
+
 #: src/frame/ui-words.tsx
 #: src/settings/ai-providers.tsx
 msgid "Search models"
 msgstr "Search models"
+
+#: src/brain/memories-page.tsx
+msgid "Search names and what they hold"
+msgstr "Search names and what they hold"
+
+#: src/brain/brain-overview.tsx
+msgid "Search pages"
+msgstr "Search pages"
 
 #: src/onboarding/leads-step.tsx
 msgid "Search people"
@@ -18828,6 +19144,10 @@ msgstr "Settings of {appName}"
 msgid "Settings sections"
 msgstr "Settings sections"
 
+#: src/brain/memory-document.tsx
+msgid "Settle in Inbox"
+msgstr "Settle in Inbox"
+
 #: src/settings/event-sources.tsx
 msgid "Setup"
 msgstr "Setup"
@@ -18836,7 +19156,7 @@ msgstr "Setup"
 msgid "Several kinds of event at once"
 msgstr "Several kinds of event at once"
 
-#: src/brain/memories-page.tsx
+#: src/brain/memory-share.tsx
 #: src/drafts/share-with-team.tsx
 msgid "Share"
 msgstr "Share"
@@ -18866,7 +19186,7 @@ msgstr "Share once it's ready"
 msgid "Share the report"
 msgstr "Share the report"
 
-#: src/brain/memories-page.tsx
+#: src/brain/memory-share.tsx
 msgid "Share this memory?"
 msgstr "Share this memory?"
 
@@ -18878,7 +19198,7 @@ msgstr "Share this version instead"
 msgid "Share with a team"
 msgstr "Share with a team"
 
-#: src/brain/memories-page.tsx
+#: src/brain/memory-document.tsx
 msgid "Share with others: {statement}"
 msgstr "Share with others: {statement}"
 
@@ -18890,11 +19210,16 @@ msgstr "Share with the company"
 msgid "Share with your team"
 msgstr "Share with your team"
 
-#: src/brain/memories-page.tsx
+#: src/brain/memory-document.tsx
 msgid "Share…"
 msgstr "Share…"
 
-#: src/brain/memories-page.tsx
+#: src/brain/memory-document.tsx
+msgctxt "a memory others may read too"
+msgid "Shared"
+msgstr "Shared"
+
+#: src/brain/memory-share.tsx
 msgid "Shared {when}"
 msgstr "Shared {when}"
 
@@ -18926,19 +19251,19 @@ msgstr "Shared uploads"
 msgid "Shared with"
 msgstr "Shared with"
 
-#: src/brain/memories-page.tsx
+#: src/brain/memory-share.tsx
 msgid "Shared with a team you are no longer in."
 msgstr "Shared with a team you are no longer in."
 
-#: src/brain/memories-page.tsx
+#: src/brain/memory-share.tsx
 msgid "Shared with everyone."
 msgstr "Shared with everyone."
 
-#: src/brain/memories-page.tsx
+#: src/brain/memory-share.tsx
 msgid "Shared with team {team}."
 msgstr "Shared with team {team}."
 
-#: src/brain/memories-page.tsx
+#: src/brain/memory-share.tsx
 msgid "Shared. It shows under the same name for those you shared it with."
 msgstr "Shared. It shows under the same name for those you shared it with."
 
@@ -18995,6 +19320,7 @@ msgstr "Show again"
 #: src/chat/sidebar-chats.tsx
 #: src/frame/ui-words.tsx
 #: src/home/home-list-foot.tsx
+#: src/routes/_shell.brain.$noteId.tsx
 msgid "Show all"
 msgstr "Show all"
 
@@ -19043,10 +19369,6 @@ msgstr "Show fewer"
 msgid "Show hidden levels"
 msgstr "Show hidden levels"
 
-#: src/routes/_shell.brain.$noteId.tsx
-msgid "Show in the brain"
-msgstr "Show in the brain"
-
 #: src/settings/add-connection/words.ts
 msgid "Show key"
 msgstr "Show key"
@@ -19057,11 +19379,12 @@ msgstr "Show key"
 #: src/connections/app/words.ts
 #: src/frame/ui-words.tsx
 #: src/home/home-list-foot.tsx
+#: src/routes/_shell.brain.$noteId.tsx
 msgid "Show less"
 msgstr "Show less"
 
 #: src/brain/learned-section.tsx
-#: src/brain/memories-page.tsx
+#: src/brain/memories-show-more.tsx
 #: src/brain/sources-page.tsx
 #: src/chat/approval-parts.tsx
 #: src/connections/app/words.ts
@@ -19346,6 +19669,7 @@ msgstr "Size changed to {people}"
 msgid "Size changed to unknown"
 msgstr "Size changed to unknown"
 
+#: src/brain/brain-overview.tsx
 #: src/brain/brain-section.tsx
 #: src/brain/skills-page.tsx
 msgctxt "the Brain's skills page"
@@ -19552,7 +19876,7 @@ msgstr "Someone saved this file since you started. Put your changes aside to see
 msgid "Someone starts it, here or by asking Grasp."
 msgstr "Someone starts it, here or by asking Grasp."
 
-#: src/brain/memories-page.tsx
+#: src/brain/memory-words.tsx
 msgid "Someone's own word"
 msgstr "Someone's own word"
 
@@ -19595,15 +19919,13 @@ msgstr "Something went wrong. The bar at the top explains how to fix it."
 msgid "Something went wrong. Try again, and contact Grasp support if it keeps happening."
 msgstr "Something went wrong. Try again, and contact Grasp support if it keeps happening."
 
-#: src/brain/memories-page.tsx
-msgid "something without a name"
-msgstr "something without a name"
-
 #: ../research/client/results.tsx
 msgid "Something wrong or missing? Go back and tell us in your feedback."
 msgstr "Something wrong or missing? Go back and tell us in your feedback."
 
-#: src/brain/memories-page.tsx
+#: src/brain/memory-document.tsx
+#: src/brain/memory-words.tsx
+#: src/home/home-item-text.ts
 msgid "Something you corrected, which you can no longer read"
 msgstr "Something you corrected, which you can no longer read"
 
@@ -19660,9 +19982,15 @@ msgstr "Source"
 msgid "Sources"
 msgstr "Sources"
 
+#: src/brain/brain-overview.tsx
 #: src/brain/brain-section.tsx
 #: src/brain/sources-page.tsx
 msgctxt "the Brain's sources page"
+msgid "Sources"
+msgstr "Sources"
+
+#: src/brain/brain-atlas.ts
+msgctxt "the brainstem: every conversation, document and connection"
 msgid "Sources"
 msgstr "Sources"
 
@@ -19671,18 +19999,44 @@ msgctxt "where an answer comes from"
 msgid "Sources"
 msgstr "Sources"
 
-#: src/brain/memories-page.tsx
 #: src/brain/sources-page.tsx
 msgid "Sources disagree"
 msgstr "Sources disagree"
 
-#: src/brain/region-list.tsx
-msgid "Sources have no state"
-msgstr "Sources have no state"
+#: src/brain/memory-card/memory-card.tsx
+msgid "Sources disagree on something here"
+msgstr "Sources disagree on something here"
+
+#: src/brain/memory-document.tsx
+msgid "Sources disagree on this"
+msgstr "Sources disagree on this"
+
+#: src/inbox/conflict-detail.tsx
+msgid "Sources say different things. Pick the one Grasp should keep."
+msgstr "Sources say different things. Pick the one Grasp should keep."
 
 #: src/brain/sources-page.tsx
 msgid "Sources you may read"
 msgstr "Sources you may read"
+
+#: src/brain/organize-spaces-dialog.tsx
+msgid "Space {position} can hold up to {teamGroupTeamsMax} teams. Move some to another space."
+msgstr "Space {position} can hold up to {teamGroupTeamsMax} teams. Move some to another space."
+
+#. placeholder {0}: team.name
+#: src/brain/organize-spaces-dialog.tsx
+msgid "Space for {0}"
+msgstr "Space for {0}"
+
+#: src/brain/organize-spaces-dialog.tsx
+msgid "Space name"
+msgstr "Space name"
+
+#: src/brain/brain-overview.tsx
+#: src/brain/brain-section.tsx
+#: src/brain/organize-spaces-dialog.tsx
+msgid "Spaces"
+msgstr "Spaces"
 
 #: src/interview/sound-check.tsx
 msgid "Speakers"
@@ -19906,7 +20260,7 @@ msgstr "Statements"
 msgid "Status"
 msgstr "Status"
 
-#: src/brain/memories-page.tsx
+#: src/brain/attribute-labels.ts
 msgctxt "what the Brain remembers about something"
 msgid "Status"
 msgstr "Status"
@@ -19935,7 +20289,7 @@ msgstr "Stay fully anonymous and only show once 5 or more colleagues say the sam
 msgid "Step"
 msgstr "Step"
 
-#: src/brain/memories-page.tsx
+#: src/brain/attribute-labels.ts
 msgctxt "what the Brain remembers about something"
 msgid "Step"
 msgstr "Step"
@@ -20021,16 +20375,10 @@ msgstr "Steps inside"
 msgid "Steps it tries"
 msgstr "Steps it tries"
 
-#: src/brain/brain-section.tsx
-msgctxt "the sidebar's key: the count at a row's end"
-msgid "still open"
-msgstr "still open"
-
 #: src/brain/atlas-map.ts
-#: src/brain/atlas-overlays.tsx
 #: src/brain/brain-lists.tsx
 #: src/brain/brain.ts
-#: src/brain/region-list.tsx
+#: src/routes/_shell.brain.$noteId.tsx
 msgid "Still open"
 msgstr "Still open"
 
@@ -20042,10 +20390,8 @@ msgstr "Still to talk"
 msgid "Still trying · {tries} tries"
 msgstr "Still trying · {tries} tries"
 
-#: src/brain/atlas-overlays.tsx
 #: src/brain/brain-list.tsx
 #: src/brain/brain-lists.tsx
-#: src/brain/region-list.tsx
 msgid "Still waiting"
 msgstr "Still waiting"
 
@@ -20280,6 +20626,7 @@ msgid "Summarise what you know about our company, team by team, and where you st
 msgstr "Summarise what you know about our company, team by team, and where you still have questions."
 
 #: src/interview/summary.tsx
+#: src/routes/_shell.brain.$noteId.tsx
 msgid "Summary"
 msgstr "Summary"
 
@@ -20295,12 +20642,12 @@ msgstr "Sums up the week for your team."
 msgid "Sums up the week's work for the team."
 msgstr "Sums up the week's work for the team."
 
-#: src/brain/memories-page.tsx
-msgctxt "a kind of thing the Brain remembers"
-msgid "Suppliers"
-msgstr "Suppliers"
+#: src/brain/memory-words.tsx
+msgctxt "a kind of thing the Brain remembers, as one"
+msgid "Supplier"
+msgstr "Supplier"
 
-#: src/brain/memories-page.tsx
+#: src/brain/attribute-labels.ts
 msgctxt "what the Brain remembers about something"
 msgid "Supplies"
 msgstr "Supplies"
@@ -20402,15 +20749,15 @@ msgstr "Take {integrationName} off {appName}"
 msgid "Take {name} on for the company"
 msgstr "Take {name} on for the company"
 
-#: src/brain/memories-page.tsx
+#: src/brain/memory-share.tsx
 msgid "Take back"
 msgstr "Take back"
 
-#: src/brain/memories-page.tsx
+#: src/brain/memory-share.tsx
 msgid "Take back what you shared"
 msgstr "Take back what you shared"
 
-#: src/brain/memories-page.tsx
+#: src/brain/memory-share.tsx
 msgid "Take back what you shared: {statement}"
 msgstr "Take back what you shared: {statement}"
 
@@ -20500,7 +20847,12 @@ msgstr "Tasks"
 msgid "Team"
 msgstr "Team"
 
-#: src/brain/memories-page.tsx
+#: src/brain/memory-words.tsx
+msgctxt "a kind of thing the Brain remembers, as one"
+msgid "Team"
+msgstr "Team"
+
+#: src/brain/attribute-labels.ts
 msgctxt "what the Brain remembers about something"
 msgid "Team"
 msgstr "Team"
@@ -20509,7 +20861,7 @@ msgstr "Team"
 msgid "Team (optional)"
 msgstr "Team (optional)"
 
-#: src/brain/memories-page.tsx
+#: src/brain/memory-share.tsx
 #: src/brain/sources-page.tsx
 #: src/connections/connection-audience.tsx
 msgid "Team {name}"
@@ -20558,17 +20910,13 @@ msgstr "Team size unknown."
 #: src/agents/setup/audience-step.tsx
 #: src/brain/brain.ts
 #: src/brain/interview-teams.tsx
+#: src/brain/organize-spaces-dialog.tsx
 #: src/people/people-teams-picker.tsx
 #: src/routes/_shell.settings.profile.tsx
 #: src/routes/_shell.settings.teams.tsx
 #: src/settings/sections.ts
 #: src/settings/teams.tsx
 #: src/workflows/start-run.tsx
-msgid "Teams"
-msgstr "Teams"
-
-#: src/brain/memories-page.tsx
-msgctxt "a kind of thing the Brain remembers"
 msgid "Teams"
 msgstr "Teams"
 
@@ -20589,6 +20937,10 @@ msgstr "Teams chats and meetings they were in: what others wrote and said there,
 msgid "Teams for {label}"
 msgstr "Teams for {label}"
 
+#: src/brain/space-page.tsx
+msgid "Teams in this space"
+msgstr "Teams in this space"
+
 #: src/pages/frame-failure.tsx
 msgid "Technical details"
 msgstr "Technical details"
@@ -20600,6 +20952,11 @@ msgstr "Tell me again"
 #: src/apps/app-access-requests.tsx
 msgid "Tells this access apart from the App's other access. Capital letters, digits and underscores, starting with a letter, such as CRM."
 msgstr "Tells this access apart from the App's other access. Capital letters, digits and underscores, starting with a letter, such as CRM."
+
+#: src/brain/memory-words.tsx
+msgctxt "a kind of thing the Brain remembers, as one"
+msgid "Term"
+msgstr "Term"
 
 #: src/frame/ui-words.tsx
 msgid "Terminal"
@@ -20613,12 +20970,7 @@ msgstr "Terminal output"
 msgid "Terms"
 msgstr "Terms"
 
-#: src/brain/memories-page.tsx
-msgctxt "a kind of thing the Brain remembers"
-msgid "Terms"
-msgstr "Terms"
-
-#: src/brain/memories-page.tsx
+#: src/brain/attribute-labels.ts
 msgctxt "what the Brain remembers about something"
 msgid "Terms"
 msgstr "Terms"
@@ -21095,10 +21447,6 @@ msgstr "The Brain refused something handed over to it"
 #: src/brain/brain-section.tsx
 msgid "The Brain's pages"
 msgstr "The Brain's pages"
-
-#: src/brain/region-list.tsx
-msgid "The brain's regions, counted"
-msgstr "The brain's regions, counted"
 
 #: src/brain/atlas-overlays.tsx
 msgid "The brain's view"
@@ -21730,6 +22078,10 @@ msgid "The source files of version {sourceVersion}"
 msgstr "The source files of version {sourceVersion}"
 
 #: src/error-words.ts
+msgid "The spaces changed since you opened them. Reload them, then make your change again."
+msgstr "The spaces changed since you opened them. Reload them, then make your change again."
+
+#: src/error-words.ts
 msgid "The step did its work, then failed. What it already did stays done."
 msgstr "The step did its work, then failed. What it already did stays done."
 
@@ -21982,7 +22334,7 @@ msgstr "They told us"
 msgid "They use"
 msgstr "They use"
 
-#: src/brain/memories-page.tsx
+#: src/brain/memory-share.tsx
 msgid "They will read exactly what is below, as someone's own word, without your name. Your own memory stays yours alone, and you can take the copy back."
 msgstr "They will read exactly what is below, as someone's own word, without your name. Your own memory stays yours alone, and you can take the copy back."
 
@@ -22342,6 +22694,10 @@ msgstr "This browser is too old"
 msgid "This browser is too old for App pages. Update it, or open this page in a current Chrome, Edge, Firefox or Safari."
 msgstr "This browser is too old for App pages. Update it, or open this page in a current Chrome, Edge, Firefox or Safari."
 
+#: src/brain/memory-document.tsx
+msgid "This can no longer be saved again here. Add it again from what you know."
+msgstr "This can no longer be saved again here. Add it again from what you know."
+
 #: src/error-words.ts
 msgid "This can't be used here. Choose another option, and check that it has the access it needs."
 msgstr "This can't be used here. Choose another option, and check that it has the access it needs."
@@ -22464,7 +22820,6 @@ msgid "This correction was already saved in a different form. Make the correctio
 msgstr "This correction was already saved in a different form. Make the correction again."
 
 #: src/brain/note-actions.tsx
-#: src/export/export-menu.tsx
 msgid "This couldn't be exported. Try again."
 msgstr "This couldn't be exported. Try again."
 
@@ -22763,13 +23118,18 @@ msgstr "This list is too large. I can take up to {peopleMost} people in up to {t
 msgid "This loop"
 msgstr "This loop"
 
-#: src/brain/memories-page.tsx
+#: src/brain/memory-document.tsx
+#: src/brain/memory-share.tsx
 msgid "This memory has changed or is no longer yours to read. Look at it again first."
 msgstr "This memory has changed or is no longer yours to read. Look at it again first."
 
-#: src/brain/memories-page.tsx
+#: src/brain/memory-share.tsx
 msgid "This memory has changed or is no longer yours to share. Look at it again first."
 msgstr "This memory has changed or is no longer yours to share. Look at it again first."
+
+#: src/error-words.ts
+msgid "This memory was already saved in a different form. Write it again."
+msgstr "This memory was already saved in a different form. Write it again."
 
 #: src/error-words.ts
 msgid "This message couldn't be sent. Reload the page and send it again."
@@ -22803,10 +23163,6 @@ msgstr "This no longer needs your answer: it was already sorted out."
 #: src/apps/resource-bindings.tsx
 msgid "This no longer works: its access was withdrawn, or the AI model is no longer allowed."
 msgstr "This no longer works: its access was withdrawn, or the AI model is no longer allowed."
-
-#: src/brain/memories-page.tsx
-msgid "This one is right"
-msgstr "This one is right"
 
 #: src/sign-in-errors.ts
 msgid "This organization doesn't let Grasp staff sign in right now."
@@ -23249,6 +23605,10 @@ msgstr "This was erased from the Brain and can't be added again."
 msgid "This was removed from the Brain, so it can't be added again."
 msgstr "This was removed from the Brain, so it can't be added again."
 
+#: src/inbox/conflict-detail.tsx
+msgid "This was settled or changed elsewhere. Look at it again in Memories."
+msgstr "This was settled or changed elsewhere. Look at it again in Memories."
+
 #: src/error-words.ts
 msgid "This webhook no longer exists."
 msgstr "This webhook no longer exists."
@@ -23576,17 +23936,20 @@ msgstr "Took tools away from a connected app"
 msgid "Tool"
 msgstr "Tool"
 
+#: src/brain/memory-words.tsx
+msgctxt "a kind of thing the Brain remembers, as one"
+msgid "Tool"
+msgstr "Tool"
+
 #: ../research/client/results.tsx
-#: src/brain/brain-section.tsx
 #: src/brain/brain.ts
-#: src/brain/region-list.tsx
 msgid "Tools"
 msgstr "Tools"
 
-#: src/brain/memories-page.tsx
-msgctxt "a kind of thing the Brain remembers"
-msgid "Tools"
-msgstr "Tools"
+#: src/brain/brain-section.tsx
+#: src/brain/overview-shelf.ts
+msgid "Tools & Systems"
+msgstr "Tools & Systems"
 
 #: src/connections/connection-list.tsx
 msgid "Tools allowed: {tools}"
@@ -23596,9 +23959,9 @@ msgstr "Tools allowed: {tools}"
 msgid "Tools allowed: none recorded"
 msgstr "Tools allowed: none recorded"
 
-#: src/brain/region-list.tsx
-msgid "Tools have no state"
-msgstr "Tools have no state"
+#: src/brain/space-page.tsx
+msgid "Tools used here"
+msgstr "Tools used here"
 
 #: src/apps/apps-overview.tsx
 msgid "Tools your company built with Grasp, ready to open."
@@ -23640,7 +24003,7 @@ msgctxt "what starts a workflow, the first stage on its canvas"
 msgid "Trigger"
 msgstr "Trigger"
 
-#: src/brain/memories-page.tsx
+#: src/brain/attribute-labels.ts
 msgctxt "what the Brain remembers about something"
 msgid "Trigger"
 msgstr "Trigger"
@@ -23666,11 +24029,12 @@ msgctxt "a workflow's settings section"
 msgid "Triggers"
 msgstr "Triggers"
 
-#: src/brain/memories-page.tsx
+#: src/brain/memory-share.tsx
 msgid "True from {from}"
 msgstr "True from {from}"
 
-#: src/brain/memories-page.tsx
+#: src/brain/memory-document.tsx
+#: src/brain/memory-share.tsx
 msgid "True until {until}"
 msgstr "True until {until}"
 
@@ -23732,6 +24096,10 @@ msgstr "Try another role"
 #: src/connections/app-page.tsx
 msgid "Try now"
 msgstr "Try now"
+
+#: src/brain/brain-overview.tsx
+msgid "Try other words, or clear the search."
+msgstr "Try other words, or clear the search."
 
 #: src/chat/chat-window.tsx
 msgid "Try the search again"
@@ -23861,6 +24229,7 @@ msgid "Unarchive"
 msgstr "Unarchive"
 
 #: src/agents/agent-wakes.tsx
+#: src/brain/memory-document.tsx
 #: src/chat/saved-memory.tsx
 #: src/drafts/share-with-team.tsx
 #: src/frame/ui-words.tsx
@@ -23893,6 +24262,10 @@ msgstr "Undo"
 msgctxt "take an answer back before it counts"
 msgid "Undo"
 msgstr "Undo"
+
+#: src/brain/memory-document.tsx
+msgid "Undo forgetting: {statement}"
+msgstr "Undo forgetting: {statement}"
 
 #: src/frame/ui-words.tsx
 msgid "Undone"
@@ -23984,6 +24357,10 @@ msgstr ""
 msgid "Until a read succeeds, nobody joins, moves or is suspended through the directory."
 msgstr "Until a read succeeds, nobody joins, moves or is suspended through the directory."
 
+#: src/brain/organize-spaces-dialog.tsx
+msgid "Untitled space"
+msgstr "Untitled space"
+
 #: src/interview/guide.tsx
 msgid "Up here you’ll see a few buttons. With this one, you can switch languages anytime, even right in the middle of our conversation. Whatever’s easiest for you to speak in."
 msgstr "Up here you’ll see a few buttons. With this one, you can switch languages anytime, even right in the middle of our conversation. Whatever’s easiest for you to speak in."
@@ -23995,6 +24372,10 @@ msgstr "Up to {maxSize}"
 #: src/frame/ui-words.tsx
 msgid "Up to {most}."
 msgstr "Up to {most}."
+
+#: src/brain/brain-overview.tsx
+msgid "Updated {date}"
+msgstr "Updated {date}"
 
 #: src/activity/audit-words.ts
 msgid "Updated an App's blueprint"
@@ -24172,7 +24553,7 @@ msgstr "Used an App"
 msgid "Used by"
 msgstr "Used by"
 
-#: src/brain/memories-page.tsx
+#: src/brain/attribute-labels.ts
 msgctxt "what the Brain remembers about something"
 msgid "Used by"
 msgstr "Used by"
@@ -24201,7 +24582,7 @@ msgstr "User"
 msgid "Uses"
 msgstr "Uses"
 
-#: src/brain/memories-page.tsx
+#: src/brain/attribute-labels.ts
 msgctxt "what the Brain remembers about something"
 msgid "Uses"
 msgstr "Uses"
@@ -24238,7 +24619,8 @@ msgstr "Value"
 msgid "Value for {name}"
 msgstr "Value for {name}"
 
-#: src/brain/memories-page.tsx
+#: src/brain/memory-document.tsx
+#: src/brain/memory-share.tsx
 msgid "Value: {held}"
 msgstr "Value: {held}"
 
@@ -24258,7 +24640,7 @@ msgstr "Values couldn't be loaded."
 msgid "Values were erased with the person who wrote them."
 msgstr "Values were erased with the person who wrote them."
 
-#: src/brain/memories-page.tsx
+#: src/brain/attribute-labels.ts
 msgctxt "what the Brain remembers about something"
 msgid "Variant"
 msgstr "Variant"
@@ -24393,6 +24775,10 @@ msgctxt "a side panel's views"
 msgid "Views"
 msgstr "Views"
 
+#: src/routes/_shell.brain.$noteId.tsx
+msgid "Views of this piece of work"
+msgstr "Views of this piece of work"
+
 #: src/brain/brain.ts
 msgid "Vision"
 msgstr "Vision"
@@ -24408,6 +24794,10 @@ msgstr "Vision page"
 #: src/brain/brain.ts
 msgid "Vision page confirmed"
 msgstr "Vision page confirmed"
+
+#: src/brain/brain-atlas.ts
+msgid "Vision, goals, and rules"
+msgstr "Vision, goals, and rules"
 
 #: src/frame/ui-words.tsx
 msgid "Voice conversation"
@@ -24444,7 +24834,7 @@ msgctxt "a workflow step"
 msgid "Wait"
 msgstr "Wait"
 
-#: src/brain/memories-page.tsx
+#: src/brain/attribute-labels.ts
 msgctxt "what the Brain remembers about something"
 msgid "Wait"
 msgstr "Wait"
@@ -24863,11 +25253,6 @@ msgstr "What Apps spent couldn't be loaded, so it's left out here. {appsMissing}
 msgid "What came in"
 msgstr "What came in"
 
-#: src/brain/brain-atlas.ts
-msgctxt "the brainstem: every conversation, document and connection"
-msgid "What came in"
-msgstr "What came in"
-
 #: src/agents/setup/abilities-step.tsx
 msgid "What can {name} do?"
 msgstr "What can {name} do?"
@@ -24904,6 +25289,10 @@ msgstr "What each run gets from the event"
 msgid "What each run gets from the message"
 msgstr "What each run gets from the message"
 
+#: src/inbox/conflict-detail.tsx
+msgid "What each source says"
+msgstr "What each source says"
+
 #: src/routes/_shell.settings.instructions.tsx
 msgid "What every chat in the company starts with. Only admins change them."
 msgstr "What every chat in the company starts with. Only admins change them."
@@ -24924,9 +25313,17 @@ msgstr "What gets in the way"
 msgid "What Grasp could automate, largest first."
 msgstr "What Grasp could automate, largest first."
 
+#: src/brain/brain-overview.tsx
+msgid "What Grasp could take on"
+msgstr "What Grasp could take on"
+
 #: src/chat/answer-steps.tsx
 msgid "What Grasp did"
 msgstr "What Grasp did"
+
+#: src/brain/brain-overview.tsx
+msgid "What Grasp knows about the company, space by space."
+msgstr "What Grasp knows about the company, space by space."
 
 #: src/chat/home-starters.ts
 msgid "What Grasp knows about us"
@@ -24970,13 +25367,9 @@ msgstr "What he may do"
 msgid "What is overdue or blocked, and who owns each?"
 msgstr "What is overdue or blocked, and who owns each?"
 
-#: src/brain/memories-page.tsx
+#: src/brain/memory-document.tsx
 msgid "What is right"
 msgstr "What is right"
-
-#: src/brain/memories-page.tsx
-msgid "What is right?"
-msgstr "What is right?"
 
 #: src/settings/teams.tsx
 msgid "What is shared with this team stops being shared with its members through it, and the workflows it owns no longer have a team. Its members stay in the organization."
@@ -25178,7 +25571,7 @@ msgstr "What the Brain learned from this version"
 msgid "What the Brain learns from sources and from what you tell it shows here."
 msgstr "What the Brain learns from sources and from what you tell it shows here."
 
-#: src/brain/memories-page.tsx
+#: src/brain/brain-overview.tsx
 #: src/brain/sources-page.tsx
 msgid "What the Brain remembers"
 msgstr "What the Brain remembers"
@@ -25300,10 +25693,6 @@ msgstr "What was described and what was seen use the same systems."
 msgid "What was finished, changed or started this week, in the team's apps and files."
 msgstr "What was finished, changed or started this week, in the team's apps and files."
 
-#: src/brain/brain-atlas.ts
-msgid "What was heard, written and connected"
-msgstr "What was heard, written and connected"
-
 #: src/routes/_shell.brain.$noteId.tsx
 msgid "what was said"
 msgstr "what was said"
@@ -25361,7 +25750,7 @@ msgstr "What you say about your work is only shared at team level, never traceab
 msgid "What you set here is what Grasp's assistant may do in every chat and in Teams."
 msgstr "What you set here is what Grasp's assistant may do in every chat and in Teams."
 
-#: src/brain/memories-page.tsx
+#: src/brain/memory-share.tsx
 msgid "What you shared"
 msgstr "What you shared"
 
@@ -25516,10 +25905,6 @@ msgstr "Where it went this month"
 msgid "Where people reach him"
 msgstr "Where people reach him"
 
-#: src/brain/memories-page.tsx
-msgid "Where sources disagree"
-msgstr "Where sources disagree"
-
 #: src/apps/app-integrations.tsx
 msgid "Where the App’s data comes from. Those its code asks for are here by themselves; add any other it needs. Adding one connects nothing."
 msgstr "Where the App’s data comes from. Those its code asks for are here by themselves; add any other it needs. Adding one connects nothing."
@@ -25597,6 +25982,10 @@ msgstr "Which event"
 msgid "Which invoices are overdue, and by how much in all?"
 msgstr "Which invoices are overdue, and by how much in all?"
 
+#: src/home/home-item-text.ts
+msgid "Which is right about {name}?"
+msgstr "Which is right about {name}?"
+
 #: src/brain/interview-links.tsx
 msgid "Which links to show"
 msgstr "Which links to show"
@@ -25666,6 +26055,10 @@ msgstr "Who can change them?"
 msgid "Who can open it"
 msgstr "Who can open it"
 
+#: src/brain/memory-document.tsx
+msgid "Who can read it"
+msgstr "Who can read it"
+
 #: src/apps/app-data-model.tsx
 msgid "Who can see and change its records"
 msgstr "Who can see and change its records"
@@ -25718,7 +26111,7 @@ msgctxt "a file uploaded into the Brain"
 msgid "Who may read it"
 msgstr "Who may read it"
 
-#: src/brain/memories-page.tsx
+#: src/brain/memory-share.tsx
 msgctxt "a memory shared with others"
 msgid "Who may read it"
 msgstr "Who may read it"
@@ -25871,7 +26264,9 @@ msgstr "Withdrew packages nothing uses any more"
 msgid "Within the hour of the step before"
 msgstr "Within the hour of the step before"
 
-#: src/brain/memories-page.tsx
+#: src/brain/memory-document.tsx
+#: src/brain/memory-words.tsx
+#: src/home/home-item-text.ts
 msgid "Without a name"
 msgstr "Without a name"
 
@@ -25921,6 +26316,11 @@ msgstr "Worked out what could be improved"
 #: src/connections/app/words.ts
 #: src/routes/_shell.workflows.$workflow.tsx
 #: src/routes/_shell.workflows.runs.tsx
+msgid "Workflow"
+msgstr "Workflow"
+
+#: src/brain/memory-words.tsx
+msgctxt "a kind of thing the Brain remembers, as one"
 msgid "Workflow"
 msgstr "Workflow"
 
@@ -25986,11 +26386,6 @@ msgstr "Workflow runs of an App, in older events"
 #: src/settings/stephen-settings.tsx
 #: src/workflows/run-page.tsx
 #: src/workflows/workflow-section.tsx
-msgid "Workflows"
-msgstr "Workflows"
-
-#: src/brain/memories-page.tsx
-msgctxt "a kind of thing the Brain remembers"
 msgid "Workflows"
 msgstr "Workflows"
 
@@ -26214,7 +26609,9 @@ msgctxt "the person interviewed"
 msgid "You"
 msgstr "You"
 
-#: src/brain/memories-page.tsx
+#: src/brain/memory-document.tsx
+#: src/brain/memory-words.tsx
+#: src/home/home-item-text.ts
 msgctxt "the person themselves, as the Brain names them"
 msgid "You"
 msgstr "You"
@@ -26277,11 +26674,19 @@ msgstr "You can delete your interview and any recording from your private link."
 msgid "You can delete your interview at any time from your private link. That withdraws your consent. Backups may keep a copy for up to 30 days after deletion."
 msgstr "You can delete your interview at any time from your private link. That withdraws your consent. Backups may keep a copy for up to 30 days after deletion."
 
+#: src/brain/organize-spaces-dialog.tsx
+msgid "You can have up to {teamGroupsMax} spaces. Remove one to add another."
+msgstr "You can have up to {teamGroupsMax} spaces. Remove one to add another."
+
+#: src/brain/memory-document.tsx
+msgid "You can no longer add to this. Look at it again first."
+msgstr "You can no longer add to this. Look at it again first."
+
 #: src/workflows/workflow-triggers.tsx
 msgid "You can no longer build this workflow, so you can't add a trigger to it. Ask its owner to share it with you as a builder, or ask an admin if you can no longer build any workflows."
 msgstr "You can no longer build this workflow, so you can't add a trigger to it. Ask its owner to share it with you as a builder, or ask an admin if you can no longer build any workflows."
 
-#: src/brain/memories-page.tsx
+#: src/brain/memory-share.tsx
 msgid "You can no longer read this memory."
 msgstr "You can no longer read this memory."
 
@@ -26301,7 +26706,7 @@ msgstr "You can share an upload only with yourself, a team you're in, or everyon
 msgid "You can share only with a team you're in, or with everyone, and with at least three people."
 msgstr "You can share only with a team you're in, or with everyone, and with at least three people."
 
-#: src/brain/memories-page.tsx
+#: src/brain/memory-share.tsx
 msgid "You can share with a team of yours, or with everyone, once it has three people or more."
 msgstr "You can share with a team of yours, or with everyone, once it has three people or more."
 
@@ -26321,7 +26726,7 @@ msgstr "You can't open this App"
 msgid "You can't open this App: your role doesn't allow it, or it uses data you aren't allowed to see."
 msgstr "You can't open this App: your role doesn't allow it, or it uses data you aren't allowed to see."
 
-#: src/brain/memories-page.tsx
+#: src/brain/memory-document.tsx
 msgid "You can't read anything the Brain remembers about this."
 msgstr "You can't read anything the Brain remembers about this."
 
@@ -26417,10 +26822,6 @@ msgstr "You have too many test runs of this workflow going. Wait for one to fini
 #: src/workflows/runs-panel.tsx
 msgid "You haven't run it yet. Only your own runs show here."
 msgstr "You haven't run it yet. Only your own runs show here."
-
-#: src/brain/memories-page.tsx
-msgid "You haven't shared any of your memories."
-msgstr "You haven't shared any of your memories."
 
 #: src/error-words.ts
 msgid "You no longer have access to Grasp."
@@ -26709,10 +27110,6 @@ msgstr "Your conversations are being deleted. If any remain, try again in a mome
 msgid "Your conversations in chat apps"
 msgstr "Your conversations in chat apps"
 
-#: src/brain/memories-page.tsx
-msgid "Your correction is kept as your own word, for you alone, and shown beside what the Brain holds. What others read stays as it is."
-msgstr "Your correction is kept as your own word, for you alone, and shown beside what the Brain holds. What others read stays as it is."
-
 #: src/settings/directory-reads.tsx
 msgid "Your directory didn’t let Grasp list them, so nobody was suspended for an account deleted there. Connect the directory again with an admin account."
 msgstr "Your directory didn’t let Grasp list them, so nobody was suspended for an account deleted there. Connect the directory again with an admin account."
@@ -26814,7 +27211,7 @@ msgstr "Your own key"
 msgid "Your own key is connected and works. You can keep it, or change it here."
 msgstr "Your own key is connected and works. You can keep it, or change it here."
 
-#: src/brain/memories-page.tsx
+#: src/brain/memory-words.tsx
 #: src/brain/sources-page.tsx
 msgid "Your own word"
 msgstr "Your own word"

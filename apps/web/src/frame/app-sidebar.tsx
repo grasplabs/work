@@ -29,7 +29,10 @@ import { useIntegrationsSection } from "../connections/integrations-sidebar.tsx"
 import type { CoreConnection } from "../core-connection.ts";
 import { useOpenedAt } from "../current-page.ts";
 import { countOpenHomeItems, openWaitingItems } from "../home/home-items.ts";
-import { useWaitingFeed } from "../inbox/sidebar-inbox.tsx";
+import {
+  useWaitingConflicts,
+  useWaitingFeed,
+} from "../inbox/sidebar-inbox.tsx";
 import { groupedSectionsFor } from "../settings/sections.ts";
 import { workflowsWaitingIn } from "../workflows/nav-item.tsx";
 import { useWorkflowSection } from "../workflows/workflow-section.tsx";
@@ -231,10 +234,13 @@ export const AppSidebar = ({
   const router = useRouter();
   const { setOpenMobile } = useSidebar();
   const chatsSearch = useChatsSearch();
-  // What waits on the person: the Home row's count, read as Home reads
-  // it (`countOpenHomeItems`), so the two never disagree.
+  // What waits on the person, the facts theirs to settle among it: the
+  // Home row's count, read as Home reads it (`countOpenHomeItems`), so the
+  // two never disagree.
   const feed = useWaitingFeed(identity);
-  const waiting = feed === undefined ? undefined : countOpenHomeItems(feed);
+  const conflicts = useWaitingConflicts(identity);
+  const waiting =
+    feed === undefined ? undefined : countOpenHomeItems(feed, conflicts);
   const waitingItems = feed === undefined ? undefined : openWaitingItems(feed);
   const chats = useRecentChats(identity.userId);
   const groups = useGroups({

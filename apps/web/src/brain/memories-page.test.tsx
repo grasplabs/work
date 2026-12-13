@@ -1,75 +1,57 @@
 // @vitest-environment happy-dom
 import type {
   BrainCorrection,
-  BrainEntityKind,
   BrainEntityListed,
   BrainEntityRef,
   BrainMemoryPageNext,
-  BrainMemoryRef,
   BrainMemoryShown,
+  BrainRemembering,
   BrainStoreCursor,
 } from "@grasp-os/shared/brain-memories";
-import { i18n } from "@lingui/core";
-import { I18nProvider } from "@lingui/react";
-import {
-  createMemoryHistory,
-  createRootRoute,
-  createRoute,
-  createRouter,
-  Outlet,
-  RouterProvider,
-} from "@tanstack/react-router";
 import { act } from "react";
-import type { ComponentProps } from "react";
-import { createRoot } from "react-dom/client";
-import type { Root } from "react-dom/client";
 import { afterEach, describe, expect, it } from "vite-plus/test";
 
+import {
+  buttons,
+  cardOf,
+  closePage,
+  field,
+  link,
+  lineOf,
+  memoryOf,
+  press,
+  sendIn,
+  sentence,
+  settle,
+  sharedEntity,
+  showPage,
+  submit,
+  typeInto,
+} from "./memories-page-harness.tsx";
 import { MemoriesPage } from "./memories-page.tsx";
 
 // The Brain's Memories page, against core's `brainMemories` as the page
-// reaches it over RPC, faked: the facts sources disagree on, with their
-// sides and where each came from, one confirmed; the entities of a kind a
-// page at a time, the person's own marked as theirs alone; what the Brain
-// remembers about one, history included; a correction saved as core
-// takes it; and a refusal said.
+// reaches it over RPC, faked: a shelf of cards, the person themselves
+// first, a page at a time, searched; and a card's document: its memories
+// as sentences, a footnote under each, a fact sources disagree on led to
+// the Inbox of whoever settles it, a correction made in place, a memory
+// of their own forgotten and saved again, one added, and the history;
+// and a refusal said.
 
 Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
 
-let root: Root | undefined;
-
-const acme: BrainEntityListed = {
-  entity: { store: "shared", id: "e-acme" },
-  kind: "customer",
-  name: "Acme",
-  unreadable: false,
-  borrowed: false,
-};
-const mine: BrainEntityListed = {
-  entity: { store: "own", id: "e-mine" },
+const acme = sharedEntity("e-acme", "Acme");
+const later = sharedEntity("e-later", null);
+const globex: BrainEntityListed = {
+  entity: { store: "own", id: "e-globex" },
   kind: "customer",
   name: "Globex",
-  unreadable: false,
-  borrowed: false,
-};
-const later: BrainEntityListed = {
-  entity: { store: "shared", id: "e-later" },
-  kind: "customer",
-  name: null,
   unreadable: false,
   borrowed: false,
 };
 /** The person themselves, in their own store: no name of its own. */
 const me: BrainEntityListed = {
   entity: { store: "own", id: "e-me" },
-  kind: "person",
-  name: null,
-  unreadable: false,
-  borrowed: false,
-};
-/** Another person of their own store, with no name either. */
-const someone: BrainEntityListed = {
-  entity: { store: "own", id: "e-someone" },
   kind: "person",
   name: null,
   unreadable: false,
@@ -84,431 +66,593 @@ const lost: BrainEntityListed = {
   borrowed: true,
 };
 
-/** A memory about Acme, as core shows it. */
-const memory = (
-  id: string,
-  value: string,
-  more: Partial<BrainMemoryShown> = {}
-): BrainMemoryShown => ({
-  store: "shared",
-  id,
-  about: acme.entity.id,
-  attribute: "status",
-  object: null,
-  value,
-  type: "fact",
-  statement: `Acme is ${value}`,
-  quote: value,
-  source: { source: { producer: "upload", id: `u-${id}` }, version: 2 },
-  yours: false,
-  learnedAt: "2026-11-10T09:00:00.000Z",
-  endedAt: null,
-  confirmed: null,
-  contested: false,
-  validFrom: null,
-  validUntil: null,
-  ...more,
-});
-
-/** Lets every pending read settle. */
-const settle = async (): Promise<void> => {
-  await act(async () => {
-    for (let tick = 0; tick < 8; tick += 1) {
-      // oxlint-disable-next-line no-await-in-loop -- one tick after another
-      await Promise.resolve();
-    }
-  });
-};
+/** Acme's sides of its status, which nobody settled. */
+const sides = (): BrainMemoryShown[] => [
+  memoryOf("m-renewing", "Acme", "Renewing", {
+    about: "e-acme",
+    contested: true,
+  }),
+  memoryOf("m-churned", "Acme", "Churned", {
+    about: "e-acme",
+    contested: true,
+    source: { source: { producer: "chat", id: "c-1" }, version: 1 },
+  }),
+];
 
 /**
- * Shows the page on a faked core; `refusal` refuses every call with it,
- * and the first `failedSaves` corrections fail after core took them in.
+ * A faked core with the shelf above, Acme's document, the person's own,
+ * and calls listed; the first `failing` corrections and adds fail after
+ * core took them in.
  */
-const shown = async (
-  refusal?: string,
-  failedSaves = 0,
-  open?: ComponentProps<typeof MemoriesPage>["open"]
-) => {
-  let failing = failedSaves;
+const faked = (failing = 0) => {
+  let failures = failing;
   const calls: string[] = [];
   const corrections: BrainCorrection[] = [];
-  let confirmed = false;
-  const sides = () => [
-    memory("m-renewing", "Renewing", {
-      contested: true,
-      confirmed: confirmed
-        ? { at: "2026-11-11T09:00:00.000Z", byYou: true }
-        : null,
-    }),
-    memory("m-churned", "Churned", {
-      contested: true,
-      source: { source: { producer: "chat", id: "c-1" }, version: 1 },
-    }),
-  ];
-  const answer = async <T,>(call: string, value: () => T): Promise<T> => {
-    await Promise.resolve();
-    calls.push(call);
-    if (refusal !== undefined) {
-      // As core refuses: with a code (an error without one is core out
-      // of reach).
-      throw Object.assign(new Error(refusal), { code: "auth.unauthenticated" });
+  const remembered: BrainRemembering[] = [];
+  const forgotten: string[] = [];
+  const failOnce = () => {
+    if (failures > 0) {
+      failures -= 1;
+      throw new Error("The connection dropped");
     }
-    return value();
   };
-  const brainMemories = {
-    contested: async (next?: BrainMemoryPageNext | null) =>
-      await answer(`contested${next ? ` ${next.store}` : ""}`, () => ({
-        facts: [
-          {
-            about: acme,
-            attribute: "status" as const,
-            sides: sides(),
-            more: true,
-          },
-        ],
-        next: null,
-      })),
-    entities: async (
-      kind: BrainEntityKind,
+  const api = {
+    shelf: async (
+      search?: string | null,
       next?: BrainMemoryPageNext | null
-    ) =>
-      await answer(`entities ${kind}${next ? ` ${next.store}` : ""}`, () => {
-        if (kind === "person") {
-          return { entities: [me, someone], next: null };
-        }
-        return next
-          ? { entities: [later, lost], next: null }
-          : {
-              entities: [mine, acme],
-              next: { store: "shared" as const, after: { entity: "e-acme" } },
-            };
-      }),
-    memories: async (entity: BrainEntityRef, next?: BrainStoreCursor | null) =>
-      await answer(`memories ${entity.id}${next ? " next" : ""}`, () =>
-        next
-          ? {
-              entity: acme,
-              memories: [
-                memory("m-old", "Prospect", {
-                  endedAt: "2026-11-01T09:00:00.000Z",
-                }),
-              ],
-              next: null,
-            }
-          : {
-              entity: acme,
-              memories: [
-                ...sides(),
-                memory("m-mine", "Paying", {
-                  store: "own",
-                  source: null,
-                  yours: true,
-                }),
-                // Their own word: they are Acme's contact themselves.
-                memory("m-contact", "", {
-                  store: "own",
-                  attribute: "contact",
-                  object: { id: me.entity.id, name: null },
-                  value: null,
-                  statement: "I am Acme's contact",
-                  source: null,
-                  yours: true,
-                }),
-                // Drawn from what an agent fetched from a connection.
-                memory("m-fetched", "Expanding", {
-                  attribute: "industry",
-                  source: {
-                    source: { producer: "capture", id: "cap-1" },
-                    version: 3,
-                  },
-                }),
-              ],
-              next: { memory: "m-mine" },
-            }
-      ),
-    // Which entity is the person themselves: read with every read of the
-    // page, kept out of `calls`, which the other tests list.
-    ownEntity: async () => {
+    ) => {
+      calls.push(
+        `shelf${search === undefined || search === null ? "" : ` ${search}`}${next ? ` ${next.store}` : ""}`
+      );
       await Promise.resolve();
-      return me.entity.id;
+      if (search === "acme") {
+        return { entities: [cardOf(acme, { count: 4 })], next: null };
+      }
+      if (search !== undefined && search !== null) {
+        return { entities: [], next: null };
+      }
+      return next
+        ? { entities: [cardOf(later), cardOf(lost)], next: null }
+        : {
+            entities: [
+              cardOf(me, {
+                you: true,
+                preview: ["Keep answers short"],
+              }),
+              cardOf(globex, { preview: ["Globex pays monthly"] }),
+              cardOf(acme, {
+                count: 4,
+                preview: ["Acme is Renewing", "Acme is Churned"],
+                contested: true,
+              }),
+            ],
+            next: { store: "shared" as const, after: { entity: "e-acme" } },
+          };
     },
-    confirm: async (ref: BrainMemoryRef) =>
-      await answer(`confirm ${ref.store} ${ref.memory}`, () => {
-        confirmed = true;
-        return "done" as const;
-      }),
-    correct: async (correction: BrainCorrection) =>
-      await answer(`correct ${correction.wrong.memory}`, () => {
-        corrections.push(correction);
-        if (failing > 0) {
-          failing -= 1;
-          throw new Error("The connection dropped");
-        }
-        return { memory: "m-new", entity: "e-mine" };
-      }),
-    // Nothing shared: the page's list of what they shared is empty.
-    shared: async () => await Promise.resolve({ memories: [], next: null }),
+    memories: async (
+      entity: BrainEntityRef,
+      next?: BrainStoreCursor | null
+    ) => {
+      calls.push(`memories ${entity.id}${next ? " next" : ""}`);
+      await Promise.resolve();
+      if (entity.id === "e-me") {
+        return {
+          entity: me,
+          memories: [
+            memoryOf("m-short", "e-me", "", {
+              store: "own",
+              attribute: null,
+              value: null,
+              type: "preference",
+              statement: "Keep answers short",
+              quote: null,
+              source: null,
+              yours: true,
+            }),
+          ],
+          next: null,
+        };
+      }
+      return next
+        ? {
+            entity: acme,
+            memories: [
+              memoryOf("m-old", "Acme", "Prospect", {
+                about: "e-acme",
+                endedAt: "2026-11-01T09:00:00.000Z",
+              }),
+            ],
+            next: null,
+          }
+        : {
+            entity: acme,
+            memories: [
+              ...sides(),
+              // Drawn from what an agent fetched from a connection.
+              memoryOf("m-fetched", "Acme", "Expanding", {
+                about: "e-acme",
+                attribute: "industry",
+                statement: "Acme is growing into logistics",
+                source: {
+                  source: { producer: "capture", id: "cap-1" },
+                  version: 3,
+                },
+              }),
+              // A relation: it names another entity, so it isn't corrected.
+              memoryOf("m-contact", "Acme", "", {
+                about: "e-acme",
+                attribute: "contact",
+                object: { id: "e-ben", name: "Ben" },
+                value: null,
+                statement: "Ben is Acme's contact",
+              }),
+            ],
+            next: { memory: "m-contact" },
+          };
+    },
+    correct: async (correction: BrainCorrection) => {
+      calls.push(`correct ${correction.wrong.memory}`);
+      corrections.push(correction);
+      await Promise.resolve();
+      failOnce();
+      return { memory: "m-new", entity: "e-own-acme" };
+    },
+    forget: async (memory: string) => {
+      calls.push(`forget ${memory}`);
+      forgotten.push(memory);
+      return await Promise.resolve("done" as const);
+    },
+    remember: async (remembering: BrainRemembering) => {
+      calls.push(`remember ${remembering.about.id}`);
+      remembered.push(remembering);
+      await Promise.resolve();
+      failOnce();
+      return {
+        memory: "m-added",
+        entity: remembering.about.store === "own" ? "e-me" : "e-own-acme",
+      };
+    },
   };
-  const core = {
-    withSession: async <T,>(
-      action: (session: { brainMemories: typeof brainMemories }) => Promise<T>
-    ): Promise<T> => await action({ brainMemories }),
-  };
-  const rootRoute = createRootRoute({ component: Outlet });
-  const page = createRoute({
-    getParentRoute: () => rootRoute,
-    path: "/",
-    component: () => (
-      <MemoriesPage teams={[]} {...(open === undefined ? {} : { open })} />
-    ),
-  });
-  const router = createRouter({
-    routeTree: rootRoute.addChildren([page]),
-    history: createMemoryHistory(),
-    context: { core },
-  });
-  const host = document.createElement("div");
-  document.body.append(host);
-  await act(async () => {
-    root = createRoot(host);
-    root.render(
-      <I18nProvider i18n={i18n}>
-        <RouterProvider router={router} />
-      </I18nProvider>
-    );
-    await router.load();
-  });
-  await settle();
-  return { calls, corrections };
+  return { api, calls, corrections, remembered, forgotten };
 };
 
-/** Presses the `nth` button (from 0) whose text starts with `label`. */
-const press = async (label: string, nth = 0): Promise<void> => {
-  const button = [...document.querySelectorAll("button")].filter((each) =>
-    each.textContent.startsWith(label)
-  )[nth];
-  if (!button) {
-    throw new TypeError(`No button ${label}`);
+/** The text of the page's main part: what a person reads. */
+const pageText = (): string => document.body.textContent;
+
+/** Opens the footnote of the memory saying `statement`. */
+const openLine = async (statement: string): Promise<void> => {
+  await press(sentence(statement));
+};
+
+/** The button `label` in the footnote of the memory saying `statement`. */
+const actionIn = (
+  statement: string,
+  label: string
+): HTMLButtonElement | undefined =>
+  [...(lineOf(statement)?.querySelectorAll("button") ?? [])].find(
+    (each) => each.textContent === label
+  );
+
+const uuid = /^[\da-f-]{36}$/u;
+
+/** What `element` says to a screen reader: its text, less what is hidden from one. */
+const spoken = (element: Element): string => {
+  const copy = element.cloneNode(true);
+  if (!(copy instanceof Element)) {
+    return "";
   }
-  await act(async () => {
-    button.click();
-    await Promise.resolve();
-  });
-  await settle();
-};
-
-/** The text of the section whose heading is `heading`. */
-const section = (heading: string): string =>
-  [...document.querySelectorAll("section[aria-labelledby]")].find(
-    (each) =>
-      document.querySelector(`[id="${each.getAttribute("aria-labelledby")}"]`)
-        ?.textContent === heading
-  )?.textContent ?? "";
-
-/** Types `text` into the dialog's box and saves it. */
-const correctWith = async (text: string): Promise<void> => {
-  const box = document.querySelector("[role=dialog] textarea");
-  const form = box?.closest("form");
-  if (!box || !form) {
-    throw new TypeError("No correction box");
+  for (const hidden of copy.querySelectorAll('[aria-hidden="true"]')) {
+    hidden.remove();
   }
-  await act(async () => {
-    Object.getOwnPropertyDescriptor(
-      HTMLTextAreaElement.prototype,
-      "value"
-    )?.set?.call(box, text);
-    box.dispatchEvent(new Event("input", { bubbles: true }));
-    await Promise.resolve();
-  });
-  await act(async () => {
-    form.requestSubmit();
-    await Promise.resolve();
-  });
-  await settle();
+  return copy.textContent;
 };
+
+/** The cards on the shelf, as a screen reader reads them: each from its name's link. */
+const cards = (): string[] =>
+  [...document.querySelectorAll("h2 > a")].map((each) =>
+    spoken(each.closest("li") ?? each)
+  );
+
+/** The shelf's kinds, as their tabs read. */
+const tabs = (): string[] =>
+  [...document.querySelectorAll('[role="tab"]')].map(
+    (each) => each.textContent
+  );
+
+/** Whether the footnote of the memory saying `statement` is open. */
+const expanded = (statement: string): string | null | undefined =>
+  sentence(statement)?.getAttribute("aria-expanded");
+
+/** The correction box. */
+const box = () => field("What is right");
+
+/** A read core refuses, with a code as core does. */
+const refused = async (): Promise<never> => {
+  await Promise.resolve();
+  throw Object.assign(new Error("Core's own words"), {
+    code: "auth.unauthenticated",
+  });
+};
+
+/** The line of facts under the open document's name. */
+const headLine = () =>
+  document.querySelector("h1")?.nextElementSibling?.textContent;
+
+/** How many ways to download Acme's document are offered. */
+const download = () =>
+  document.querySelectorAll('button[aria-label="Download Acme"]').length;
 
 describe(MemoriesPage, () => {
   afterEach(() => {
-    act(() => {
-      root?.unmount();
-    });
-    root = undefined;
-    document.body.replaceChildren();
+    closePage();
   });
 
-  it("opens the entity a link names first, of its kind", async () => {
-    const { calls } = await shown(undefined, 0, {
-      entity: { store: "shared", id: "e-acme" },
-      kind: "customer",
-    });
+  it("shows a card for each thing the person may read, themselves first, with its kind, count and what it holds, a page at a time", async () => {
+    const { api, calls } = faked();
+    await showPage(api);
+    const first = cards();
+    await press(buttons("Show more")[0]);
 
     expect({
-      opened: section("What the Brain remembers").includes("Status: Paying"),
-      read: calls.includes("memories e-acme"),
-    }).toStrictEqual({ opened: true, read: true });
-  });
-
-  it("shows a fact sources disagree on with both sides and where each came from, and confirms one", async () => {
-    const { calls } = await shown();
-    const before = section("Where sources disagree");
-    await press("This one is right");
-    const after = section("Where sources disagree");
-
-    expect({
-      before: [
-        "Acme",
-        "Status: Renewing",
-        "Status: Churned",
-        "From an upload, version 2",
-        "From a chat, version 1",
-        "Sources disagree",
-        "More sources say other things",
-      ].map((text) => before.includes(text)),
-      confirmedBefore: before.includes("Confirmed by you"),
-      confirmedAfter: after.includes("Confirmed by you"),
-      // Offered no longer on the side they confirmed; still on the other.
-      offeredAfter: after.split("This one is right").length - 1,
+      first,
+      more: cards().slice(3),
+      acmeHref: link("Acme")?.getAttribute("href"),
       calls,
     }).toStrictEqual({
-      before: [true, true, true, true, true, true, true],
-      confirmedBefore: false,
-      confirmedAfter: true,
-      offeredAfter: 1,
-      calls: [
-        "contested",
-        "entities customer",
-        "confirm shared m-renewing",
-        "contested",
-        "entities customer",
+      first: [
+        "YouKeep answers shortOnly you1 memory",
+        "GlobexGlobex pays monthlyOnly you1 memory",
+        "AcmeSources disagree on something hereAcme is Renewing Acme is ChurnedCustomer4 memories",
       ],
+      more: [
+        "Without a nameCustomer1 memory",
+        "Something you corrected, which you can no longer readOnly you1 memory",
+      ],
+      acmeHref: "/brain/memories?store=shared&entity=e-acme",
+      calls: ["shelf", "shelf shared"],
     });
   });
 
-  it("lists the entities of a kind a page at a time, the person's own marked, and opens one with its history", async () => {
-    const { calls } = await shown();
-    await press("Show more");
-    const listed = section("What the Brain remembers");
-    // The mark is said with the row, not only seen.
-    const globex = [...document.querySelectorAll("button")].find((button) =>
-      button.textContent.startsWith("Globex")
-    );
-    const globexSaid = (globex?.getAttribute("aria-describedby") ?? "")
-      .split(" ")
-      .map((id) => document.querySelector(`#${id}`)?.textContent ?? "")
-      .join(" ");
-    await press("Acme");
-    await press("Show more");
-    const opened = section("What the Brain remembers");
+  it("searches the shelf for what is typed, at once on Enter, and says when nothing matches", async () => {
+    const { api, calls } = faked();
+    await showPage(api);
+    await sendIn("Search memories", "  acme ");
+    const found = cards();
+    await sendIn("Search memories", "zzz");
 
     expect({
-      listed: [
-        "Globex",
-        "Only you",
-        "Acme",
-        "Without a name",
-        "Something you corrected, which you can no longer read",
-      ].map((text) => listed.includes(text)),
-      globexSaid,
-      opened: [
-        "Status: Paying",
-        "Contact: You",
-        "Your own word",
+      found,
+      nothing: pageText().includes("Nothing matches zzz"),
+      calls: calls.filter((call) => call.startsWith("shelf")),
+    }).toStrictEqual({
+      found: ["AcmeCustomer4 memories"],
+      nothing: true,
+      calls: ["shelf", "shelf acme", "shelf zzz"],
+    });
+  });
+
+  it("sorts the shelf by kind, offering only the kinds it holds, and shows all again once a search leaves one kind", async () => {
+    const { api } = faked();
+    await showPage(api);
+    const offered = tabs();
+    await press(buttons("Only you")[0]);
+    const own = cards();
+    await sendIn("Search memories", "acme");
+
+    expect({ offered, own, found: cards(), after: tabs() }).toStrictEqual({
+      offered: ["All", "Only you", "People", "Customers"],
+      own: [
+        "YouKeep answers shortOnly you1 memory",
+        "GlobexGlobex pays monthlyOnly you1 memory",
+      ],
+      found: ["AcmeCustomer4 memories"],
+      after: [],
+    });
+  });
+
+  it("keeps the shelf calm: no list of disagreements over the cards, only the card's own quiet mark", async () => {
+    const { api, calls } = faked();
+    await showPage(api);
+
+    expect({
+      list: pageText().includes("to settle"),
+      settle: link("Settle in Inbox"),
+      mark: pageText().includes("Sources disagree on something here"),
+      calls,
+    }).toStrictEqual({
+      list: false,
+      settle: undefined,
+      mark: true,
+      calls: ["shelf"],
+    });
+  });
+
+  it("leads from a document to the Inbox where its disagreement waits, for whoever settles it, its sides among the rest", async () => {
+    const { api } = faked();
+    const acmeAt = "/brain/memories?store=shared&entity=e-acme";
+    // A member who wrote neither side: told of it, not asked.
+    await showPage(api, { at: acmeAt });
+    const member = {
+      meta: document.querySelector("h1")?.nextElementSibling?.textContent,
+      settle: link("Settle in Inbox"),
+    };
+    closePage();
+    // An admin settles what the company's sources disagree on.
+    await showPage(api, { at: acmeAt, decides: true });
+    const admin = {
+      meta: document.querySelector("h1")?.nextElementSibling?.textContent,
+      settle: link("Settle in Inbox")?.getAttribute("href"),
+    };
+    await openLine("Acme is Churned");
+
+    expect({
+      member,
+      admin,
+      // One paper of every current memory, the sides in it, no question asked.
+      papers: document.querySelectorAll("article > ul").length,
+      asked: buttons("This one is right").length,
+      noted: lineOf("Acme is Churned")?.textContent.includes(
+        "Sources disagree on this"
+      ),
+      quiet: lineOf("Acme is growing into logistics")?.textContent.includes(
+        "Sources disagree"
+      ),
+    }).toStrictEqual({
+      member: { meta: "Customer·4 memories·1 disagreement", settle: undefined },
+      admin: {
+        meta: "Customer·4 memories·1 disagreement·Settle in Inbox",
+        settle: "/inbox?item=conflict%3Ashared%3Ae-acme%23status",
+      },
+      papers: 1,
+      asked: 0,
+      noted: true,
+      quiet: false,
+    });
+  });
+
+  it("opens a card's document: its name, kind and count, its memories as sentences, one footnote open at a time, and its history", async () => {
+    const { api, calls } = faked();
+    await showPage(api);
+    await press(link("Acme"));
+    const heading = document.querySelector("h1")?.textContent;
+    const meta = document.querySelector("h1")?.nextElementSibling?.textContent;
+    await openLine("Acme is growing into logistics");
+    const fetched = lineOf("Acme is growing into logistics")?.textContent ?? "";
+    await openLine("Ben is Acme's contact");
+
+    expect({
+      heading,
+      meta,
+      fetched: [
+        "“Expanding”",
         "Fetched from a connection, version 3",
-        "Status: Prospect",
-        "No longer held since",
-      ].map((text) => opened.includes(text)),
+        "Industry: Expanding",
+        "Learned",
+      ].map((text) => fetched.includes(text)),
+      open: [
+        expanded("Acme is growing into logistics"),
+        expanded("Ben is Acme's contact"),
+      ],
+      // Every page read on its own: the history of the second one too.
+      more: buttons("Show more").length,
+      history: (
+        buttons("History")[0]?.closest("div")?.textContent ?? ""
+      ).includes("Acme is Prospect"),
       calls: calls.slice(1),
     }).toStrictEqual({
-      listed: [true, true, true, true, true],
-      globexSaid: "Only you",
-      opened: [true, true, true, true, true, true],
+      heading: "Acme",
+      meta: "Customer·4 memories·1 disagreement",
+      fetched: [true, true, true, true],
+      open: ["false", "true"],
+      more: 0,
+      history: true,
+      calls: ["memories e-acme", "memories e-acme next"],
+    });
+  });
+
+  it("reads every page of a document before it judges what disagrees or offers it to download, and offers the rest again when a page fails", async () => {
+    let failing = true;
+    const pages = (next?: BrainStoreCursor | null) => {
+      if (!next) {
+        return {
+          entity: acme,
+          memories: [sides()[0]],
+          next: { store: "shared" as const, memory: "m-renewing" },
+        };
+      }
+      if (failing) {
+        failing = false;
+        throw new Error("The Brain could not be reached.");
+      }
+      return { entity: acme, memories: [sides()[1]], next: null };
+    };
+    await showPage(
+      {
+        memories: async (_entity: BrainEntityRef, next?: BrainStoreCursor) => {
+          await Promise.resolve();
+          return pages(next);
+        },
+      },
+      { at: "/brain/memories?store=shared&entity=e-acme" }
+    );
+    const partial = {
+      meta: headLine(),
+      download: download(),
+      more: buttons("Show more").length,
+    };
+    await press(buttons("Show more")[0]);
+
+    expect({
+      partial,
+      whole: {
+        meta: headLine(),
+        download: download(),
+        more: buttons("Show more").length,
+      },
+    }).toStrictEqual({
+      // One side read: no disagreement claimed, no part offered as the whole.
+      partial: { meta: "Customer·1+ memory", download: 0, more: 1 },
+      whole: {
+        meta: "Customer·2 memories·1 disagreement",
+        download: 1,
+        more: 0,
+      },
+    });
+  });
+
+  it("names the person themselves as You, opened from the address, theirs alone", async () => {
+    const { api } = faked();
+    await showPage(api, { at: "/brain/memories?store=own&entity=e-me" });
+
+    expect({
+      heading: document.querySelector("h1")?.textContent,
+      meta: document.querySelector("h1")?.nextElementSibling?.textContent,
+    }).toStrictEqual({ heading: "You", meta: "Only you·1 memory" });
+  });
+
+  it("corrects a memory in place: Escape puts it back, Enter saves it under one id a retry keeps, new words get a new one", async () => {
+    const { api, corrections, calls } = faked(1);
+    await showPage(api, { at: "/brain/memories?store=shared&entity=e-acme" });
+    await openLine("Ben is Acme's contact");
+    // A relation names another entity: the person's own word can't.
+    const onRelation = lineOf("Ben is Acme's contact")?.querySelector(
+      '[aria-label^="Correct"]'
+    );
+    await openLine("Acme is Churned");
+    await press(actionIn("Acme is Churned", "Correct"));
+    await act(async () => {
+      box()?.dispatchEvent(
+        new KeyboardEvent("keydown", { key: "Escape", bubbles: true })
+      );
+      await Promise.resolve();
+    });
+    await settle();
+    const putBack = box() === null;
+    await press(actionIn("Acme is Churned", "Correct"));
+    await typeInto(box(), "  Paused for now  ");
+    await submit(box());
+    const failed = pageText().includes("The connection dropped");
+    await submit(box());
+    const [first, retry] = corrections;
+
+    expect({
+      onRelation: onRelation ?? null,
+      putBack,
+      failed,
+      sameOnRetry: first?.change === retry?.change,
+      minted: uuid.test(first?.change ?? ""),
+      sent: corrections.map(({ wrong, right }) => ({ wrong, right })),
+      closed: box() === null,
+      calls: calls.slice(1),
+    }).toStrictEqual({
+      onRelation: null,
+      putBack: true,
+      failed: true,
+      sameOnRetry: true,
+      minted: true,
+      sent: [
+        {
+          wrong: { store: "shared", entity: "e-acme", memory: "m-churned" },
+          right: "Paused for now",
+        },
+        {
+          wrong: { store: "shared", entity: "e-acme", memory: "m-churned" },
+          right: "Paused for now",
+        },
+      ],
+      closed: true,
+      // Each read of the document goes on to its next page on its own.
       calls: [
-        "entities customer",
-        "entities customer shared",
+        "memories e-acme next",
+        "correct m-churned",
+        "correct m-churned",
         "memories e-acme",
         "memories e-acme next",
       ],
     });
   });
 
-  it("names the person's own entity as them, and another without a name as such", async () => {
-    await shown();
-    const kind = document.querySelector<HTMLElement>('[role="combobox"]');
-    if (!kind) {
-      throw new TypeError("No kind to pick");
-    }
-    await act(async () => {
-      kind.click();
-      await Promise.resolve();
-    });
-    await act(async () => {
-      document
-        .querySelector<HTMLElement>('[role="option"][id$="-option-person"]')
-        ?.click();
-      await Promise.resolve();
-    });
-    await settle();
-    const listed = section("What the Brain remembers");
+  it("gives new words a new correction after one failed", async () => {
+    const { api, corrections } = faked(1);
+    await showPage(api, { at: "/brain/memories?store=shared&entity=e-acme" });
+    await openLine("Acme is Churned");
+    await press(actionIn("Acme is Churned", "Correct"));
+    await sendIn("What is right", "Paused");
+    await sendIn("What is right", "Paused for now");
 
     expect({
-      you: listed.includes("You"),
-      withoutName: listed.split("Without a name").length - 1,
-    }).toStrictEqual({ you: true, withoutName: 1 });
+      rights: corrections.map(({ right }) => right),
+      newOnEdit: corrections[0]?.change !== corrections[1]?.change,
+    }).toStrictEqual({ rights: ["Paused", "Paused for now"], newOnEdit: true });
   });
 
-  it("saves a correction as core takes it, its id minted once, and reads the page again", async () => {
-    const { calls, corrections } = await shown();
-    await press("It's wrong");
-    await correctWith("  Paused for now  ");
+  it("forgets a memory of the person's own, and saves it again as it was on Undo, under one id a retry keeps", async () => {
+    const { api, forgotten, remembered } = faked();
+    await showPage(api, { at: "/brain/memories?store=own&entity=e-me" });
+    await openLine("Keep answers short");
+    await press(buttons("Forget")[0]);
+    const offered = pageText().includes("Forgotten: Keep answers short");
+    await press(buttons("Undo")[0]);
 
     expect({
-      corrections: corrections.map(({ wrong, right, change }) => ({
-        wrong,
-        right,
-        change: /^[\da-f-]{36}$/u.test(change),
+      forgotten,
+      offered,
+      remembered: remembered.map(({ change, ...rest }) => ({
+        ...rest,
+        change: uuid.test(change),
       })),
-      calls: calls.slice(2),
+      gone: buttons("Undo").length,
     }).toStrictEqual({
-      corrections: [
+      forgotten: ["m-short"],
+      offered: true,
+      remembered: [
         {
-          wrong: { store: "shared", entity: "e-acme", memory: "m-renewing" },
-          right: "Paused for now",
+          about: { store: "own", id: "e-me" },
+          statement: "Keep answers short",
+          type: "preference",
           change: true,
         },
       ],
-      calls: ["correct m-renewing", "contested", "entities customer"],
+      gone: 0,
     });
   });
 
-  it("retries a failed correction under its id, and gives new words a new one", async () => {
-    const { corrections } = await shown(undefined, 2);
-    const wrongButton = [...document.querySelectorAll("button")].find((each) =>
-      each.textContent.startsWith("It's wrong")
-    );
-    await press("It's wrong");
-    await correctWith("Paused");
-    const failed = document.body.textContent.includes("The connection dropped");
-    await correctWith("Paused");
-    await correctWith("Paused for now");
-    const [first, retry, edited] = corrections.map(({ change }) => change);
+  it("adds something the person knows, theirs alone, under one id a retry keeps, and says where it is kept", async () => {
+    const { api, remembered } = faked(1);
+    await showPage(api, { at: "/brain/memories?store=shared&entity=e-acme" });
+    await sendIn("Add something to remember", " Acme wants invoices by post ");
+    const failed = pageText().includes("The connection dropped");
+    await submit(field("Add something to remember"));
+    const [first, retry] = remembered;
 
     expect({
-      label: wrongButton?.getAttribute("aria-label"),
       failed,
-      sameOnRetry: first === retry,
-      newOnEdit: edited !== retry,
-      rights: corrections.map(({ right }) => right),
+      sameOnRetry: first?.change === retry?.change,
+      sent: remembered.map(({ about, statement }) => ({ about, statement })),
+      cleared: field("Add something to remember")?.value,
+      kept: link("See your own notes on it")?.getAttribute("href"),
+      said: pageText().includes("Saved for you alone."),
     }).toStrictEqual({
-      label: "Say this is wrong: Acme is Renewing",
       failed: true,
       sameOnRetry: true,
-      newOnEdit: true,
-      rights: ["Paused", "Paused", "Paused for now"],
+      sent: [
+        {
+          about: { store: "shared", id: "e-acme" },
+          statement: "Acme wants invoices by post",
+        },
+        {
+          about: { store: "shared", id: "e-acme" },
+          statement: "Acme wants invoices by post",
+        },
+      ],
+      cleared: "",
+      kept: "/brain/memories?store=own&entity=e-own-acme",
+      said: true,
     });
   });
 
   it("says why core refused, in the page's words for its code", async () => {
-    await shown("Core's own words");
-    expect(document.body.textContent).toContain("Sign in to continue.");
+    await showPage({ shelf: refused, shared: refused });
+    expect(pageText()).toContain("Sign in to continue.");
   });
 });

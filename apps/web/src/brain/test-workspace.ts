@@ -781,6 +781,7 @@ export const testWorkspace = (): Workspace => ({
       teamIds: ["team-finance", "team-compliance"],
     },
   ],
+  teamGroupsRevision: "save-1",
   // The interviews the brain learned from, five or more a week.
   interviewWeeks: [
     { week: "2026-08-24", interviews: 9 },

@@ -21,7 +21,7 @@ import {
 } from "./memories.ts";
 import type { HeldMemory } from "./memories.ts";
 import { readableSql } from "./reader-sets.ts";
-import { foldForSearch } from "./words.ts";
+import { foldForSearch, sequenceOf } from "./words.ts";
 
 // Entities (contract.ts "Memories and entities"): the things memories are
 // about, each with the store's own id and kind. Its names and identifiers
@@ -218,20 +218,74 @@ const firstMentionSql = (entity: string): string => `(SELECT min(first) FROM (
 ))`;
 
 /**
+ * What a search asks, as `findSqlOf` binds it: the search folded as a
+ * name is (`?10`), and its words as one FTS5 query (`?11`), when it has
+ * any.
+ */
+interface Searched {
+  words: boolean;
+}
+
+/**
+ * Of the entities `findSqlOf` reads, those a search matches: with a name
+ * a memory the reader may read gave that holds `?10`, or, with `words`,
+ * that a memory they may read is about whose statement holds every word
+ * of `?11` (`memory_words`), each memory learned and not retired by `?9`.
+ * Each set read once, never per entity.
+ */
+const searchedSql = ({ words }: Searched): string => `AND (
+      entities.row IN (
+        SELECT entity_names.entity FROM entity_names
+        CROSS JOIN memories AS m ON m.row = entity_names.memory
+        WHERE entity_names.type = 'name'
+          AND instr(entity_names.folded, ?10) > 0
+          AND m.learned_at <= ?9 AND NOT ${retiredSql("m", "?9")}
+          AND ${visibleSql("m")}
+      )${
+        words
+          ? `
+      OR entities.row IN (
+        SELECT m.entity FROM memory_words
+        CROSS JOIN memories AS m ON m.row = memory_words.rowid
+        WHERE memory_words MATCH ?11
+          AND m.learned_at <= ?9 AND NOT ${retiredSql("m", "?9")}
+          AND ${visibleSql("m")}
+      )`
+          : ""
+      }
+    )`;
+
+/**
+ * `search`'s words as one FTS5 query: each as written or as the start of
+ * a word, all of them (`sequenceOf` folds them as the index holds a
+ * statement's). Built from quoted words alone, so nothing of FTS5's
+ * syntax comes from the search; null when it holds no word.
+ */
+const searchWordsOf = (search: string): string | null => {
+  const words = [...new Set(sequenceOf(search))];
+  return words.length === 0
+    ? null
+    : words.map((word) => `"${word}"*`).join(" AND ");
+};
+
+/**
  * `?1` the kind or null, `?4` the names and identifiers asked (JSON, each
  * `[type, folded]`, every one to be held), `?5` the most to read, `?6` 1
  * to go on after the entity whose place is `?7` (when its first memory
  * the reader may read was learned) and `?8` (its id), `?9` the moment the
  * first page was read: the entities the reader may see by a memory
  * learned by then that hold each, by a memory they may read, in that
- * order, then by id.
+ * order, then by id. With a search (`searchedSql`), of those only the
+ * ones it matches.
  */
 // Its cost: by kind alone, every entity of that kind is checked for a
 // memory the reader may read (and its first one found) before the limit,
-// so it grows with the entities of the kind. A name or an identifier
-// drives it from `entity_names` instead: it reads the entities so named.
-// No cheap bound keeps the order exact; measure before a client's scale.
-const findSql = `
+// so it grows with the entities of the kind; with nothing asked, every
+// entity. A name or an identifier drives it from `entity_names` instead:
+// it reads the entities so named. A search reads every name once and the
+// memories whose words match, each set once. No cheap bound keeps the
+// order exact; measure before a client's scale.
+const findSqlOf = (search: Searched | undefined): string => `
 WITH ${readableSql},
 found AS MATERIALIZED (
   SELECT entities.row AS row, entities.id AS id, entities.kind AS kind,
@@ -264,6 +318,7 @@ found AS MATERIALIZED (
           AND ${visibleSql("m")}
       )
     )
+    ${search === undefined ? "" : searchedSql(search)}
 )
 SELECT row, id, kind, first FROM found
 WHERE first IS NOT NULL
@@ -357,7 +412,7 @@ export const asSeen = (
  * read, learned and not retired by then (`retiredSql`), that mentions it
  * (by when it was learned, then its id: the one `firstMentionSql` stands
  * it by), and of each asked, the earliest such memory that gave it (one
- * of the rows `findSql` holds it by).
+ * of the rows `findSqlOf` holds it by).
  */
 const heldBySql = `
 WITH ${readableSql},
@@ -527,6 +582,7 @@ export interface EntitiesAsked {
   kind?: EntityKind;
   identifier?: Identifier;
   name?: string;
+  search?: string;
   after?: EntitiesCursor;
   limit: number;
 }
@@ -538,7 +594,17 @@ export interface EntitiesAsked {
  */
 export const findEntities = (
   sql: SqlStorage,
-  { reader, at, cursorAt, kind, identifier, name, after, limit }: EntitiesAsked
+  {
+    reader,
+    at,
+    cursorAt,
+    kind,
+    identifier,
+    name,
+    search,
+    after,
+    limit,
+  }: EntitiesAsked
 ): EntityPage => {
   const asked: (readonly [string, string])[] = [
     ...(identifier === undefined
@@ -546,9 +612,14 @@ export const findEntities = (
       : [[identifier.type, foldIdentifier(identifier)] as const]),
     ...(name === undefined ? [] : [["name", foldName(name)] as const]),
   ];
+  const words = search === undefined ? null : searchWordsOf(search);
+  const searched =
+    search === undefined
+      ? []
+      : [foldName(search), ...(words === null ? [] : [words])];
   const found = sql
     .exec<{ row: number; id: string; kind: string; first: number }>(
-      findSql,
+      findSqlOf(search === undefined ? undefined : { words: words !== null }),
       kind ?? null,
       reader.person,
       JSON.stringify(reader.groups),
@@ -557,7 +628,8 @@ export const findEntities = (
       after === undefined ? 0 : 1,
       after?.learnedAt.getTime() ?? 0,
       after?.entity ?? "",
-      at
+      at,
+      ...searched
     )
     .toArray();
   const { entities, held: names } = namedOf(

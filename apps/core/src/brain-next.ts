@@ -108,7 +108,11 @@ import type {
 import { skillCardOf, skillNameSchema } from "@grasp-os/brain-next/skills";
 import { shippedModel } from "@grasp-os/embed/model-files";
 import { brainExportErrors } from "@grasp-os/shared/brain-exports";
-import { brainMemoryErrors } from "@grasp-os/shared/brain-memories";
+import {
+  brainMemoryErrors,
+  brainMemoryStatementMaxLength,
+  brainShelfSearchMinLength,
+} from "@grasp-os/shared/brain-memories";
 import type {
   BrainEntityKind,
   BrainMemoryAttribute,
@@ -5459,6 +5463,12 @@ export interface StoredEntity {
    * never shared (`publishAs`).
    */
   borrowed: boolean;
+  /**
+   * The shared entity a borrowed one stands for, while they may read it:
+   * what a forgotten memory of theirs about it is saved again about
+   * (`addAs`), as no name of it is theirs to keep.
+   */
+  standsFor?: EntityId;
 }
 
 /**
@@ -5497,11 +5507,78 @@ const liveNamed = async (
   });
   return shared === null
     ? { ...plain, unreadable: true, borrowed: true }
-    : { ...plain, name: shared.name, borrowed: true };
+    : { ...plain, name: shared.name, borrowed: true, standsFor: shared.id };
 };
 
-const entitiesWantedSchema = z.strictObject({
-  kind: z.enum(entityKinds),
+/**
+ * Most entities a page of the shelf holds (`shelfAs`): each is read whole
+ * for its card, so a page is a screen's worth, never a store's.
+ */
+const shelfPageSize = 24;
+
+/** Most statements a card of the shelf shows of its entity. */
+const shelfPreviewMemories = 3;
+
+/**
+ * An entity on the person's shelf (`shelfAs`), as `StoredEntity` names it,
+ * with its card: whether it is the person themselves (`ownEntityIdAs`),
+ * how many memories about it are current for them, the first few of those
+ * statements, in the store's order, and whether sources disagree on a
+ * fact of it that nobody settled yet as they may see it (`contested`: a
+ * confirmation settles it, its sides staying current). Read as they may
+ * read it, alone.
+ */
+export interface ShelfEntity extends StoredEntity {
+  you: boolean;
+  count: number;
+  /** Whether it holds more current memories than `count`, which the card read no further. */
+  more: boolean;
+  preview: string[];
+  contested: boolean;
+}
+
+/**
+ * `entity`'s card, as `reader` may read it in `store`: the first page of
+ * its current memories they may read, so nothing hidden from them is
+ * counted, shown or makes it contested, and a card costs the shared Brain
+ * one read however much it holds (`more` past it). A store gives a fact's
+ * sides together, its confirmed one first, so a fact on that page is
+ * judged whole; one only later pages hold isn't seen.
+ */
+const shelvedOf = async (
+  store: Brain,
+  reader: PersonReader,
+  entity: StoredEntity,
+  you: boolean
+): Promise<ShelfEntity> => {
+  let count = 0;
+  // The one-value attributes sources disagree on, and those a person
+  // settled: a confirmation stands beside the sides, which stay current.
+  const disputed = new Set<string>();
+  const settled = new Set<string>();
+  const preview: string[] = [];
+  const page = await store.readMemories({ entity: entity.id, reader });
+  for (const memory of page.memories) {
+    count += 1;
+    if (memory.contested && memory.attribute !== null) {
+      disputed.add(memory.attribute);
+      if (memory.confirmed !== null) {
+        settled.add(memory.attribute);
+      }
+    }
+    if (preview.length < shelfPreviewMemories) {
+      preview.push(memory.statement);
+    }
+  }
+  const contested = [...disputed].some((attribute) => !settled.has(attribute));
+  return { ...entity, you, count, more: page.more, preview, contested };
+};
+
+const shelfWantedSchema = z.strictObject({
+  // A word of one letter would match nearly everything the Brain holds.
+  search: memoryText(valueMaxLength)
+    .refine((search) => search.trim().length >= brainShelfSearchMinLength)
+    .optional(),
   from: z
     .strictObject({
       store: memoryStoreSchema,
@@ -5511,36 +5588,80 @@ const entitiesWantedSchema = z.strictObject({
 });
 
 /**
- * A page of the entities of `kind` the member `personId` may see, their
- * own store's first, then the shared one's, each in the order the store
- * finds them, from `from`. Refused once they are no longer a member.
+ * A page of the member `personId`'s shelf: the entities they may see, of
+ * every kind, matching `search` when given (the Brain's `findEntities`:
+ * their names, and what memories they may read say), their own store's
+ * first, then the shared one's, each in the order the store finds them,
+ * from `from`, each with its card (`ShelfEntity`). Unsearched, the person
+ * themselves leads the first page, once they said anything about
+ * themselves, and no later one. Refused once they are no longer a member.
  */
-export const entitiesAs = async (
+export const shelfAs = async (
   env: BrainEnv & ReaderEnv,
   personId: string,
   wanted:
-    | { kind: EntityKind; from?: StorePlace<EntitiesCursor> }
+    | { search?: string; from?: StorePlace<EntitiesCursor> }
     | Readonly<Record<string, unknown>>
-): Promise<AcrossStores<StoredEntity, EntitiesCursor>> => {
-  const { kind, from } = checked(entitiesWantedSchema, wanted);
+): Promise<AcrossStores<ShelfEntity, EntitiesCursor>> => {
+  const { search, from } = checked(shelfWantedSchema, wanted);
   // The person on their own Brain page: both stores (`"person"` reach).
   const reader = await personReaderOf(env, personId);
-  return await acrossStores(from, async (store, after) => {
-    const found = await storeNamed(env, reader, store).findEntities({
+  const own = ownBrain(env, reader.person);
+  const yours = await ownOr(async () => await own.ownEntity({ reader }), null);
+  const isYou = (store: MemoryStoreName, id: EntityId): boolean =>
+    store === "own" && id === yours;
+  // Unsearched, the person themselves stands first, alone of the listing.
+  const pinned = search === undefined && yours !== null;
+  const page = await acrossStores(from, async (name, after) => {
+    const store = storeNamed(env, reader, name);
+    const found = await store.findEntities({
       reader,
-      kind,
+      limit: shelfPageSize,
+      ...(search === undefined ? {} : { search }),
       ...(after === undefined ? {} : { after }),
     });
+    const listed = found.entities.filter(
+      ({ id }) => !(pinned && isYou(name, id))
+    );
     return {
       items: await Promise.all(
-        found.entities.map(
-          async (each) => await liveNamed(env, reader, store, each)
+        listed.map(
+          async (each) =>
+            await shelvedOf(
+              store,
+              reader,
+              await liveNamed(env, reader, name, each),
+              isYou(name, each.id)
+            )
         )
       ),
       more: found.more,
       next: found.next,
     };
   });
+  if (!pinned || from !== undefined || yours === null) {
+    return page;
+  }
+  const you = await ownOr(
+    async () => await own.readEntity({ entity: yours, reader }),
+    null
+  );
+  if (you === null) {
+    return page;
+  }
+  const shelved = await ownOr(
+    async () =>
+      await shelvedOf(
+        own,
+        reader,
+        { store: "own", ...you, unreadable: false, borrowed: false },
+        true
+      ),
+    null
+  );
+  return shelved === null
+    ? page
+    : { items: [shelved, ...page.items], next: page.next };
 };
 
 const entityRefSchema = z.strictObject({
@@ -5923,6 +6044,144 @@ export const correctAs = async (
     throw erasedAs(error);
   }
   return saved;
+};
+
+/** Whether the store refused an add as a change it holds with other content. */
+const reused = (error: unknown): boolean =>
+  error instanceof Error && error.message === changeReused;
+
+// The page's bound on a memory a person adds (its field's `maxLength`) is
+// the Brain's on a statement: a type error the day the two part.
+const addedStatementMax: typeof statementMaxLength =
+  brainMemoryStatementMaxLength;
+
+/**
+ * Control characters and the marks that turn text's direction: a name the
+ * page showed carries none (`addingSchema`), so none can make one of the
+ * person's own read as another.
+ */
+const unshownCharacters =
+  /[\p{Cc}\u061C\u200E\u200F\u202A-\u202E\u2066-\u2069]/u;
+
+const addingSchema = z.strictObject({
+  about: entityRefSchema,
+  shown: z
+    .strictObject({
+      kind: z.enum(entityKinds),
+      name: memoryText(valueMaxLength).refine(
+        (name) => !unshownCharacters.test(name),
+        "a name the page showed holds no control or direction marks"
+      ),
+    })
+    .optional(),
+  type: z.enum(memoryTypes).default("fact"),
+  attribute: z.enum(attributeNames).optional(),
+  value: memoryText(valueMaxLength).optional(),
+  statement: memoryText(addedStatementMax),
+  // Minted once by the page when the person starts writing it.
+  change: z.uuid(),
+});
+
+/** A memory the person adds on their Memories page, as `addAs` takes it. */
+export type Adding = z.input<typeof addingSchema>;
+
+/**
+ * The member `personId` adds a memory on their Memories page, in their
+ * own word (`statement`, its own quote), readable by them alone, in their
+ * own store (`rememberAs`): about `about` as they may see it now, in their
+ * own store by its id, or from the shared one, the entity of theirs that
+ * stands for it, found by its exact identifier alone (`sharedEntityRefOf`,
+ * as `correctAs` finds it), so no name of the shared entity is copied and
+ * nothing of it outlives their access. Of `type` (a fact unless given),
+ * under `attribute` with `value` when given (the Brain's rules refuse one
+ * the entity's kind lacks): what a forgotten memory of theirs said, saved
+ * again by the page's Undo. The person's own entity takes it whatever is
+ * left of it (a forget of its last memory hides it from every read). The
+ * same `change` again answers what it saved; with other content it is
+ * refused (`brain.memory_reused`). Null when the entity isn't one they may
+ * see, alike for one there isn't and one of theirs whose every memory they
+ * forgot, unless the page says how it showed one of their own (`shown`,
+ * its kind and name, for an Undo): then about that name, which links to
+ * the entity a forgotten memory named as any add by its name does
+ * (linking.ts `linkedByName`), or makes one of theirs by that name. One
+ * of theirs that stands for a shared entity is saved again about that
+ * shared one (`standsFor`), by its exact identifier, never a name.
+ * The same Undo again answers what it saved, also once the first revived
+ * the entity so that its id finds it now: the change, as it was asked by
+ * name, is asked again so. Refused once they are no longer a member.
+ */
+export const addAs = async (
+  env: BrainEnv & ReaderEnv,
+  personId: string,
+  adding: Adding | Readonly<Record<string, unknown>>
+): Promise<RememberedMemory | null> => {
+  const { about, change, shown, ...memory } = checked(addingSchema, adding);
+  const reader = await personReaderOf(env, personId);
+  const own = ownBrain(env, reader.person);
+  let entity: Entity | null;
+  let yours: EntityId | null;
+  try {
+    [entity, yours] = await Promise.all([
+      storeNamed(env, reader, about.store).readEntity({
+        entity: about.id,
+        reader,
+      }),
+      about.store === "own" ? own.ownEntity({ reader }) : null,
+    ]);
+  } catch (error) {
+    throw erasedAs(error);
+  }
+  let aboutThem: Remembered["about"] | undefined;
+  if (yours !== null && yours === about.id) {
+    // The person themselves, also once every memory about them was
+    // forgotten, which no read sees: their own entity is never lost.
+    aboutThem = { kind: "person", own: true };
+  } else if (entity !== null) {
+    aboutThem =
+      about.store === "own"
+        ? { id: entity.id, kind: entity.kind }
+        : { kind: entity.kind, identifiers: [sharedEntityRefOf(entity.id)] };
+  } else if (about.store === "own" && shown !== undefined) {
+    // Theirs, hidden once they forgot its last memory: named again as
+    // they saw it, in their own store alone.
+    aboutThem = { kind: shown.kind, names: [shown.name] };
+  }
+  if (aboutThem === undefined) {
+    return null;
+  }
+  // As a first Undo asked it, when its id finds the entity now because
+  // that Undo revived it: only ever the same change again, which the store
+  // answers with what it saved, or refuses for other content.
+  const asFirstAsked: Remembered["about"] | undefined =
+    about.store === "own" && shown !== undefined && "id" in aboutThem
+      ? { kind: shown.kind, names: [shown.name] }
+      : undefined;
+  const saveAbout = async (
+    them: Remembered["about"]
+  ): Promise<RememberedMemory> =>
+    await rememberAs(env, personId, {
+      change: `add:${change}`,
+      about: them,
+      ...memory,
+      quote: memory.statement,
+    });
+  try {
+    return await saveAbout(aboutThem);
+  } catch (error) {
+    if (!reused(error)) {
+      throw error;
+    }
+  }
+  if (asFirstAsked !== undefined) {
+    try {
+      return await saveAbout(asFirstAsked);
+    } catch (error) {
+      if (!reused(error)) {
+        throw error;
+      }
+    }
+  }
+  throw brainMemoryErrors.create("brain.memory_reused");
 };
 
 // Sharing a memory (GRA-1815, threat model on the issue): a person

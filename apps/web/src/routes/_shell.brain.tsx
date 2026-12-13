@@ -3,10 +3,10 @@ import { visuallyHidden } from "@grasp-os/ui/lib/styles";
 import { media, space } from "@grasp-os/ui/lib/tokens.stylex";
 import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
-import { createFileRoute, Outlet } from "@tanstack/react-router";
+import { createFileRoute, Outlet, useMatches } from "@tanstack/react-router";
 
-import { atlasOf, TEAM_FOLDER } from "../brain/brain-atlas.ts";
-import type { Atlas } from "../brain/brain-atlas.ts";
+import { atlasOf, spacesOf, TEAM_FOLDER } from "../brain/brain-atlas.ts";
+import type { BrainSpace } from "../brain/brain-atlas.ts";
 import { BrainCrumb } from "../brain/brain-crumb.tsx";
 import type { BrainData } from "../brain/brain-data.ts";
 import { BrainPending } from "../brain/brain-pending.tsx";
@@ -35,7 +35,7 @@ import type { Loaded } from "../load-from-core.tsx";
 const steps = new Set(["1 Vision", "2 Inventory"]);
 
 /**
- * Where a note is, as crumbs that each lead somewhere: the brain; its region, which opens it in
+ * Where a note is, as crumbs that each lead somewhere: the brain; its space, which opens it in
  * the brain; for a piece of work, the team whose work it is; for something that came in, the
  * folders on the way, each to its own page when it has one; and the note itself, where you are.
  * A system, an application or a question has no region of its own: the brain, then the note.
@@ -43,12 +43,12 @@ const steps = new Set(["1 Vision", "2 Inventory"]);
 const crumbsTo = (
   shown: Note,
   vault: Folder,
-  atlas: Atlas,
+  spaces: readonly BrainSpace[],
   brainLabel: string
 ): Crumb[] => {
   const crumbs: Crumb[] = [{ label: brainLabel, to: "/brain" }];
-  const home = atlas.regions.find(
-    (each) => each.id === atlas.home.get(shown.id)
+  const home = spaces.find((each) =>
+    each.notes.some((note) => note.id === shown.id)
   );
   const placed = home?.notes.find((each) => each.id === shown.id);
   const team =
@@ -62,7 +62,7 @@ const crumbsTo = (
     crumbs.push({
       label: home.name,
       to: "/brain",
-      search: { region: home.id },
+      search: { space: home.id },
     });
   }
   if (team && shown.kind !== "team") {
@@ -99,6 +99,7 @@ const crumbsTo = (
 
 const noteBarStyles = stylex.create({
   note: { containerType: "inline-size" },
+  // The crumbs and the note's actions in one row, over the page in its own column.
   row: {
     // The 44rem column and its 64px gutter already clear the chat button
     // once there is another 40px on each side.
@@ -106,12 +107,16 @@ const noteBarStyles = stylex.create({
       default: null,
       "@container (width >= calc(44rem + 144px))": "0px",
     },
-    boxSizing: "border-box",
     display: "flex",
     flexShrink: 0,
     alignItems: "center",
     justifyContent: "space-between",
     gap: space["4"],
+  },
+  // A Brain page's column (note-page.tsx): its measure, with its gutter's room before it on a
+  // wider window.
+  pageColumn: {
+    boxSizing: "border-box",
     width: "100%",
     maxWidth: {
       default: `calc(44rem + ${space["16"]})`,
@@ -131,10 +136,51 @@ const noteBarStyles = stylex.create({
   },
 });
 
+/** Whether `/brain/`'s search asks for the full-bleed 3D map rather than the overview or a space. */
+const isBrainMapSearch = (search: unknown): boolean =>
+  typeof search === "object" &&
+  search !== null &&
+  (("view" in search && search.view === "map") ||
+    ("think" in search && search.think !== undefined) ||
+    ("note" in search && search.note !== undefined));
+
+/** Whether the Brain's 3D map fills the card edge to edge. */
+const useBrainMapShown = (): boolean =>
+  useMatches({
+    select: (matches): boolean => {
+      const leaf = matches.at(-1);
+      return leaf?.fullPath === "/brain/" && isBrainMapSearch(leaf.search);
+    },
+    structuralSharing: true,
+  });
+
+/** Whether a memory's document is open, in the full-bleed Artifact workspace on Memories. */
+const useMemoryOpen = (): boolean =>
+  useMatches({
+    select: (matches): boolean => {
+      const leaf = matches.at(-1);
+      if (leaf?.fullPath !== "/brain/memories") {
+        return false;
+      }
+      const { search } = leaf;
+      return (
+        typeof search === "object" &&
+        search !== null &&
+        "store" in search &&
+        search.store !== undefined &&
+        "entity" in search &&
+        search.entity !== undefined
+      );
+    },
+    structuralSharing: true,
+  });
+
 const BrainLayout = () => {
   const { t } = useLingui();
+  const memoryOpen = useMemoryOpen();
   const loaded = Route.useLoaderData();
   const shown = useShownPage();
+  const isMap = useBrainMapShown();
   const noteId =
     shown.route === "/brain/$noteId" ? shown.params.noteId : undefined;
   const brainLabel = t`Brain`;
@@ -147,14 +193,18 @@ const BrainLayout = () => {
     noteId === undefined
       ? undefined
       : brain.notes.find((candidate) => candidate.id === noteId);
-  const isMap = shown.route === "/brain/";
   const noteCrumbs = note
-    ? crumbsTo(note, folderTree(brain.notes), atlas, brainLabel).slice(0, -1)
+    ? crumbsTo(
+        note,
+        folderTree(brain.notes),
+        spacesOf(workspace, atlas),
+        brainLabel
+      ).slice(0, -1)
     : undefined;
   return (
     <div
       {...stylex.props(
-        isMap
+        isMap || memoryOpen
           ? brainStyles.canvasBody
           : [brainStyles.body, calmPageStyles.clearance]
       )}
@@ -163,17 +213,28 @@ const BrainLayout = () => {
       <div {...stylex.props(brainStyles.page, note && noteBarStyles.note)}>
         {/* The map's heading, for a screen reader: the map itself shows where you are. */}
         {isMap ? <h1 {...stylex.props(visuallyHidden)}>{brainLabel}</h1> : null}
-        {!isMap && noteId === undefined ? <BrainCrumb /> : null}
+        {/* The overview and a space are the Brain's own landing, and a memory's document draws its own bar: no way back to show. */}
+        {shown.route === "/brain/" ||
+        noteId !== undefined ||
+        memoryOpen ? null : (
+          <BrainCrumb />
+        )}
         {note === undefined ? null : (
-          <div {...stylex.props(noteBarStyles.row)}>
-            <PageCrumbs crumbs={noteCrumbs ?? []} />
-            {onArticle(note) ? null : (
-              <div
-                {...stylex.props(noteBarStyles.actions, calmPageStyles.heading)}
-              >
-                <NoteActions note={note} workspace={workspace} />
-              </div>
+          // Over the note, in the same column as its page: a team's or a subject's, or a Brain page's.
+          <div
+            {...stylex.props(
+              noteBarStyles.row,
+              onArticle(note)
+                ? brainStyles.noteColumn
+                : noteBarStyles.pageColumn
             )}
+          >
+            <PageCrumbs crumbs={noteCrumbs ?? []} />
+            <div
+              {...stylex.props(noteBarStyles.actions, calmPageStyles.heading)}
+            >
+              <NoteActions note={note} workspace={workspace} />
+            </div>
           </div>
         )}
         <Outlet />

@@ -1072,6 +1072,73 @@ describe("who may read a memory", () => {
   });
 
   // Threat 4: where an entity stands depends only on what the reader may read.
+  it("finds every entity the reader may see with nothing asked, and searches names and statements only through what they may read", async () => {
+    const group = unique("group");
+    const other = unique("other");
+    const writer = unique("w");
+    const reader = readerOf(unique("reader"), group);
+    const said = (statement: string): NewMemory => ({
+      about: "c",
+      type: "fact",
+      statement,
+      speaker: { kind: "system" },
+      basis: { kind: "writer", writer },
+    });
+    const acme = await remember(
+      audience(group),
+      [customer({ names: ["Ácme Logistics"] })],
+      [said("Renewal is due in February")]
+    );
+    const tool = await remember(
+      audience(group),
+      [{ key: "c", kind: "tool", names: ["Discord"] }],
+      [said("The community server is for customers")]
+    );
+    // The same words, and a name holding the search, in what the reader
+    // may not read: never found by them, nor counted.
+    await remember(
+      audience(other),
+      [customer({ names: ["Hidden Logistics"] })],
+      [said("Renewal of the hidden deal")]
+    );
+    // One whose only memory its writer retired: no longer seen.
+    const retired = await remember(
+      audience(group),
+      [{ key: "c", kind: "project", names: ["Forgotten Logistics"] }],
+      [said("Renewal of the forgotten project")]
+    );
+    await shared().retireMemory({
+      memory: retired.memories[0] ?? "",
+      reader: readerOf(writer, group),
+      writer,
+      change: "retire",
+    });
+    const ids = async (asked: Omit<EntitiesRequest, "reader">) => {
+      const page = await shared().findEntities({ reader, ...asked });
+      return page.entities.map(({ id }) => id);
+    };
+
+    expect({
+      every: await ids({}),
+      byName: await ids({ search: "logist" }),
+      byFoldedName: await ids({ search: "ACME" }),
+      byWords: await ids({ search: "renew febr" }),
+      byWordOfAnother: await ids({ search: "community" }),
+      ofKind: await ids({ search: "customers", kind: "customer" }),
+      noWordHolds: await ids({ search: "renewal march" }),
+      byStatementPart: await ids({ search: "ebruary" }),
+    }).toStrictEqual({
+      every: [acme.entities.c, tool.entities.c],
+      byName: [acme.entities.c],
+      byFoldedName: [acme.entities.c],
+      byWords: [acme.entities.c],
+      byWordOfAnother: [tool.entities.c],
+      ofKind: [],
+      noWordHolds: [],
+      byStatementPart: [],
+    });
+  });
+
   it("lists entities in the order of the first memory the reader may read, whatever was linked before", async () => {
     const group = unique("group");
     const email = `${unique("old")}@example.test`;

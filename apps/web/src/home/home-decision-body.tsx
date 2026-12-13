@@ -16,6 +16,7 @@ import * as stylex from "@stylexjs/stylex";
 import { useState } from "react";
 
 import { PendingBindingList } from "../binding-approvals.tsx";
+import { ConflictBody } from "../inbox/conflict-detail.tsx";
 import { DecisionCard } from "../inbox/decision-card.tsx";
 import { HomeAnswers } from "./home-answers.tsx";
 import { cardStyles } from "./home-card-styles.ts";
@@ -146,6 +147,20 @@ export const HomeDecisionBody = ({
   }
   if (subject.kind === "everyonesOutcome") {
     return <EveryonesBody subject={subject} />;
+  }
+  if (subject.kind === "conflict") {
+    return (
+      <ConflictBody
+        busy={act.busy}
+        onChangedElsewhere={(said) => {
+          act.reread(said);
+        }}
+        onSettled={(said) => {
+          act.settled(said, "answered");
+        }}
+        subject={subject}
+      />
+    );
   }
   if (subject.kind !== "signInAgain" && subject.kind !== "skillShare") {
     return null;

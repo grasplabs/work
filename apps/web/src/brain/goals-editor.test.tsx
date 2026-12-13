@@ -413,20 +413,10 @@ describe("a tool's page in the Brain", () => {
 
   it("lists the pieces of work it comes up in, and those that name it, in one row", async () => {
     await notePageFor("admin", "tool-excel");
-    const tab = [...document.querySelectorAll("button")].find(
-      (button) => button.textContent === "Details"
-    );
-    await act(async () => {
-      tab?.click();
-      await Promise.resolve();
-    });
-    // The details as the side shows them: each row a heading and its names.
-    const details = [
-      ...(document.querySelector("h3")?.parentElement?.parentElement
-        ?.children ?? []),
-    ].map((row) => [
-      row.querySelector("h3")?.textContent,
-      row.lastElementChild?.textContent,
+    // The details as the Details card shows them: each row a name and its names.
+    const details = [...document.querySelectorAll("dt")].map((name) => [
+      name.textContent,
+      name.nextElementSibling?.textContent,
     ]);
     // Weekly management report is its own; Email triage names it from its own page.
     expect(details).toContainEqual([

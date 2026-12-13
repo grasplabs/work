@@ -1282,11 +1282,12 @@ type CorePersonMember =
   | "ownEntityIdAs"
   | "ownWordAs"
   | "profileAs"
-  | "entitiesAs"
+  | "shelfAs"
   | "memoriesAs"
   | "contestedAs"
   | "confirmAs"
   | "correctAs"
+  | "addAs"
   | "publishAs"
   | "unpublishAs"
   | "sharedAs"
@@ -7394,9 +7395,9 @@ const personMemoryProbes = (calls: PersonMemoryCalls) => {
  * surface that carries them as text converts them itself.
  */
 interface MemoryPageCalls {
-  entities: (
+  shelf: (
     personId: string,
-    kind: unknown,
+    search: unknown,
     from?: Readonly<Record<string, unknown>>
   ) => Promise<unknown>;
   memories: (
@@ -7415,6 +7416,10 @@ interface MemoryPageCalls {
   correct: (
     personId: string,
     correction: Readonly<Record<string, unknown>>
+  ) => Promise<unknown>;
+  remember: (
+    personId: string,
+    adding: Readonly<Record<string, unknown>>
   ) => Promise<unknown>;
 }
 
@@ -7492,55 +7497,79 @@ const placePast = (entity: string) => ({
 const memoryScene = async (probing: Probing) =>
   await Promise.all([memoryFixture(probing), othersOwnMemory(probing.markers)]);
 
+/** A plain add about `about`, under an id of its own. */
+const plainAdd = (about: unknown) => ({
+  about,
+  statement: "Plain note",
+  change: crypto.randomUUID(),
+});
+
 /** The probes of the Memories page over `calls`, one per call. */
 const memoryPageProbes = (calls: MemoryPageCalls) =>
   /** The fixture of hidden memories, and someone else's own memory. */
   ({
-    entities: async (probing: Probing): Promise<Answer[]> => {
+    shelf: async (probing: Probing): Promise<Answer[]> => {
       const { personId, markers } = probing;
       const [fixture] = await memoryScene(probing);
       const list = async (
         name: string,
-        from?: Readonly<Record<string, unknown>>,
-        about?: Answer["about"],
-        as = personId
+        {
+          search,
+          from,
+          about,
+          as = personId,
+        }: {
+          search?: unknown;
+          from?: Readonly<Record<string, unknown>>;
+          about?: Answer["about"];
+          as?: string;
+        } = {}
       ) =>
         await answer(
           name,
-          async () => await calls.entities(as, "customer", from),
+          async () => await calls.shelf(as, search, from),
           about
         );
       return [
-        await list("every customer they may see"),
-        await list("their own store's first page", { store: "own" }),
-        await list("the shared store's first page", { store: "shared" }),
-        await list(
-          "after an entity no one added",
-          { store: "shared", after: placePast(crypto.randomUUID()) },
-          "nothing"
-        ),
-        await list(
-          "after a hidden entity",
-          { store: "shared", after: placePast(fixture.hidden) },
-          "hidden"
-        ),
-        await list(
-          "as someone who isn't a member",
-          undefined,
-          undefined,
-          stranger()
-        ),
-        await answer(
-          "a kind named by the markers",
-          async () => await calls.entities(personId, markers.join(""))
-        ),
-        await list("a store named by the markers", { store: markers.join("") }),
+        await list("every entity they may see"),
+        await list("their own store's first page", { from: { store: "own" } }),
+        await list("the shared store's first page", {
+          from: { store: "shared" },
+        }),
+        await list("after an entity no one added", {
+          from: { store: "shared", after: placePast(crypto.randomUUID()) },
+          about: "nothing",
+        }),
+        await list("after a hidden entity", {
+          from: { store: "shared", after: placePast(fixture.hidden) },
+          about: "hidden",
+        }),
+        await list("a search nothing matches", {
+          search: crypto.randomUUID(),
+          about: "nothing",
+        }),
+        // Only hidden names and statements hold every word of it.
+        await list("a search of what only hidden memories say", {
+          search: markedText(markers),
+          about: "hidden",
+        }),
+        await list("a search of a name they may see", { search: "Plain" }),
+        await list("as someone who isn't a member", { as: stranger() }),
+        await list("a store named by the markers", {
+          from: { store: markers.join("") },
+        }),
         await list("after a place named by the markers", {
-          store: "shared",
-          after: {
-            ...placePast(markers.join("")),
-            learnedAt: markers.join(" "),
+          from: {
+            store: "shared",
+            after: {
+              ...placePast(markers.join("")),
+              learnedAt: markers.join(" "),
+            },
           },
+        }),
+        await list("a search that isn't text", { search: { markers } }),
+        await list("a search longer than a name", {
+          search: oversizedText(markers),
         }),
       ];
     },
@@ -7706,13 +7735,81 @@ const memoryPageProbes = (calls: MemoryPageCalls) =>
       );
       return asked;
     },
+    remember: async (probing: Probing): Promise<Answer[]> => {
+      const { personId, markers } = probing;
+      const [fixture, others] = await memoryScene(probing);
+      const asked = [
+        await answer(
+          "a plain memory about an entity they may see",
+          async () =>
+            await calls.remember(
+              personId,
+              plainAdd({ store: "shared", id: fixture.seen })
+            )
+        ),
+      ];
+      for (const [name, entity, about] of pageEntities(fixture, others)) {
+        asked.push(
+          // oxlint-disable-next-line no-await-in-loop -- one at a time
+          await answer(
+            `about ${name}`,
+            async () => await calls.remember(personId, plainAdd(entity)),
+            about
+          )
+        );
+      }
+      asked.push(
+        await answer(
+          "as someone who isn't a member",
+          async () =>
+            await calls.remember(
+              stranger(),
+              plainAdd({ store: "shared", id: fixture.seen })
+            )
+        ),
+        await answer(
+          "what the markers say, about an entity no one added",
+          async () =>
+            await calls.remember(personId, {
+              ...plainAdd({ store: "shared", id: crypto.randomUUID() }),
+              statement: markedText(markers),
+            })
+        ),
+        await answer(
+          "an attribute named by the markers",
+          async () =>
+            await calls.remember(personId, {
+              ...plainAdd({ store: "shared", id: fixture.seen }),
+              attribute: markers.join(""),
+              value: "Active",
+            })
+        ),
+        await answer(
+          "a store named by the markers",
+          async () =>
+            await calls.remember(
+              personId,
+              plainAdd({ store: markers.join(""), id: fixture.seen })
+            )
+        ),
+        await answer(
+          "more text than a memory holds",
+          async () =>
+            await calls.remember(personId, {
+              ...plainAdd({ store: "shared", id: fixture.seen }),
+              statement: oversizedText(markers),
+            })
+        )
+      );
+      return asked;
+    },
   }) satisfies Record<keyof MemoryPageCalls, Probe>;
 
 /** The page's calls through core's own functions (brain-next.ts). */
 const corePageCalls: MemoryPageCalls = {
-  entities: async (personId, kind, from) =>
-    await coreBrain.entitiesAs(env, personId, {
-      kind,
+  shelf: async (personId, search, from) =>
+    await coreBrain.shelfAs(env, personId, {
+      ...(search === undefined ? {} : { search }),
       ...(from === undefined ? {} : { from }),
     }),
   memories: async (personId, entity, after) =>
@@ -7730,6 +7827,8 @@ const corePageCalls: MemoryPageCalls = {
     await coreBrain.confirmAs(env, personId, memory),
   correct: async (personId, correction) =>
     await coreBrain.correctAs(env, personId, correction),
+  remember: async (personId, adding) =>
+    await coreBrain.addAs(env, personId, adding),
 };
 
 /**
@@ -7737,12 +7836,12 @@ const corePageCalls: MemoryPageCalls = {
  * page shows their names, never what those rest on.
  */
 const showingPage = <
-  Probes extends Record<"entities" | "memories" | "contested", Probe>,
+  Probes extends Record<"shelf" | "memories" | "contested", Probe>,
 >(
   probes: Probes
 ): Probes => ({
   ...probes,
-  entities: showingEntities(probes.entities),
+  shelf: showingEntities(probes.shelf),
   memories: showingEntities(probes.memories),
   contested: showingEntities(probes.contested),
 });
@@ -8084,12 +8183,12 @@ const corePersonMemories = {
   rememberAs: corePersonProbes.remember,
   forgetAs: corePersonProbes.forget,
   // A supplier besides: one more entity the page shows.
-  entitiesAs: showingEntities(async (probing) => [
-    ...(await corePageProbes.entities(probing)),
+  shelfAs: showingEntities(async (probing) => [
+    ...(await corePageProbes.shelf(probing)),
     await answer("a supplier it may see", async () => {
-      await plainSupplier();
-      return await coreBrain.entitiesAs(env, probing.personId, {
-        kind: "supplier",
+      const { name } = await plainSupplier();
+      return await coreBrain.shelfAs(env, probing.personId, {
+        search: name,
         from: { store: "shared" },
       });
     }),
@@ -8098,6 +8197,7 @@ const corePersonMemories = {
   contestedAs: corePageProbes.contested,
   confirmAs: corePageProbes.confirm,
   correctAs: corePageProbes.correct,
+  addAs: corePageProbes.remember,
   publishAs: coreShareProbes.publish,
   unpublishAs: coreShareProbes.unpublish,
   sharedAs: coreShareProbes.shared,
@@ -8978,6 +9078,8 @@ export const memoriesProbes = (() => {
       await brainMemories.confirmFor(env, personCaller(personId), memory),
     correct: async (personId, correction) =>
       await brainMemories.correctFor(env, personCaller(personId), correction),
+    remember: async (personId, adding) =>
+      await brainMemories.addFor(env, personCaller(personId), adding),
   });
   const shares = memorySharingProbes({
     publish: async (personId, share) =>
@@ -9003,6 +9105,7 @@ export const memoriesProbes = (() => {
     forgetFor: probes.forget,
     confirmFor: page.confirm,
     correctFor: page.correct,
+    addFor: page.remember,
     publishFor: shares.publish,
     unpublishFor: shares.unpublish,
   };
@@ -12348,9 +12451,9 @@ export const memoriesRpcProbes = {
   },
   ...showingPage(
     memoryPageProbes({
-      entities: async (personId, kind, from) =>
-        await memoriesAs(personId).entities(
-          unchecked(kind),
+      shelf: async (personId, search, from) =>
+        await memoriesAs(personId).shelf(
+          unchecked(search),
           unchecked(from === undefined ? undefined : onTheWire(from))
         ),
       memories: async (personId, entity, after) =>
@@ -12366,6 +12469,8 @@ export const memoriesRpcProbes = {
         await memoriesAs(personId).confirm(unchecked(memory)),
       correct: async (personId, correction) =>
         await memoriesAs(personId).correct(unchecked(correction)),
+      remember: async (personId, adding) =>
+        await memoriesAs(personId).remember(unchecked(adding)),
     })
   ),
   ...memorySharingProbes({
@@ -12381,11 +12486,12 @@ export const memoriesRpcProbes = {
 } satisfies Record<
   | "forget"
   | "ownEntity"
-  | "entities"
+  | "shelf"
   | "memories"
   | "contested"
   | "confirm"
   | "correct"
+  | "remember"
   | "publish"
   | "unpublish"
   | "shared"

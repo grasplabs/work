@@ -47,19 +47,6 @@ const styles = stylex.create({
   },
   paragraph: { display: "grid" },
   last: { width: "60%" },
-  // The page's tabs, under a hairline.
-  tabs: {
-    display: "flex",
-    alignItems: "center",
-    gap: space.tabGap,
-    minHeight: size.controlLg,
-    minWidth: 0,
-    overflow: "hidden",
-    boxShadow: `inset 0 -1px 0 ${colors.border}`,
-  },
-  w16: { width: "4rem" },
-  w20: { width: "5rem" },
-  w24: { width: "6rem" },
   // The search field, empty.
   search: {
     [iconVars.size]: size.iconSm,
@@ -153,19 +140,8 @@ const BrainBody = ({ page }: { page: BrainPage }) => {
     <div {...stylex.props(brainStyles.pane)}>
       <div {...stylex.props(brainStyles.wideColumn)}>
         {page === "memory" || page === "opportunities" ? (
-          // Its kinds of record as tabs under the title, its records as Items.
-          <PageSkeletonList
-            descriptionLines={1}
-            rows={6}
-            toolbar={
-              <div aria-hidden="true" {...stylex.props(styles.tabs)}>
-                <Skeleton style={styles.w20} />
-                <Skeleton style={styles.w16} />
-                <Skeleton style={styles.w24} />
-              </div>
-            }
-            variant="items"
-          />
+          // Its records as Items under the title; its pills come with the records they sort.
+          <PageSkeletonList descriptionLines={1} rows={6} variant="items" />
         ) : null}
         {page === "sources" ? (
           // The search under the title, then the sources.

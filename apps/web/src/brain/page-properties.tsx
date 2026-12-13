@@ -158,31 +158,40 @@ const styles = stylex.create({
   waitingWords: { flexGrow: 1, minWidth: 0 },
 });
 
-/** One open question's value: not answered yet, who can answer, and Ask. */
-const Waiting = ({ open }: { open: PageOpenQuestion }) => {
+/** Asks an open question's owner: Asking, then Asked (or Not asked if it throws). None without `onAsk`. */
+export const AskButton = ({ open }: { open: PageOpenQuestion }) => {
   const { t } = useLingui();
   const { onAsk, who, question } = open;
   const role = who.toLowerCase();
+  if (onAsk === undefined) {
+    return null;
+  }
+  return (
+    <Button
+      aria-label={t`Ask the ${role}: ${question}`}
+      errorText={t`Not asked`}
+      loadingText={t`Asking`}
+      onClick={async () => {
+        await onAsk();
+      }}
+      size="xs"
+      successText={t`Asked`}
+      variant="ghost"
+    >
+      {t({ message: "Ask", context: "ask the person who can answer" })}
+    </Button>
+  );
+};
+
+/** One open question's value: not answered yet, who can answer, and Ask. */
+const Waiting = ({ open }: { open: PageOpenQuestion }) => {
+  const { t } = useLingui();
   return (
     <span {...stylex.props(styles.waiting)}>
       <span {...stylex.props(styles.waitingWords)}>
-        {t`Not answered yet`} · {who}
+        {t`Not answered yet`} · {open.who}
       </span>
-      {onAsk === undefined ? null : (
-        <Button
-          aria-label={t`Ask the ${role}: ${question}`}
-          errorText={t`Not asked`}
-          loadingText={t`Asking`}
-          onClick={async () => {
-            await onAsk();
-          }}
-          size="xs"
-          successText={t`Asked`}
-          variant="ghost"
-        >
-          {t({ message: "Ask", context: "ask the person who can answer" })}
-        </Button>
-      )}
+      <AskButton open={open} />
     </span>
   );
 };

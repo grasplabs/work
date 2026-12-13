@@ -9,7 +9,7 @@ import { msg } from "@lingui/core/macro";
 import { answerFailureMessage } from "./failure.ts";
 import type { SourceName } from "./sources.tsx";
 
-// A chat as Markdown, for its export (export/export-menu.tsx): its title,
+// A chat as Markdown, for its export (export/export-file.tsx): its title,
 // each question and answer in turn with how each answer ended, and the
 // sources its answers draw on. What
 // the agent's code returned stays out, as it does in the thread unless

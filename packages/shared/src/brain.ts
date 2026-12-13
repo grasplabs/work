@@ -353,6 +353,11 @@ export interface Workspace {
    * saved.
    */
   teamGroups: TeamGroup[];
+  /**
+   * Which set of `teamGroups` this is, to save them again
+   * (`saveTeamGroups`): null before any was kept.
+   */
+  teamGroupsRevision: string | null;
   /** The interviews the brain learned from, week by week, oldest first. */
   interviewWeeks: InterviewWeek[];
   tools: Tool[];
@@ -486,6 +491,32 @@ export interface BrainApi {
    * interviews: for the company's admins.
    */
   askMorePeople: (id: string) => Promise<WorkKnowledge>;
+  /**
+   * Saves the company's Brain spaces (names, order, and team membership)
+   * in place of the set `revision` names (`Workspace.teamGroupsRevision`):
+   * for the company's admins. Refused with `brain.spaces_changed` when the
+   * spaces changed since, with nothing changed.
+   */
+  saveTeamGroups: (
+    revision: string | null,
+    groups: TeamGroupInput[]
+  ) => Promise<TeamGroup[]>;
+}
+
+/** The most Brain spaces an admin may keep. */
+export const teamGroupsMax = 20;
+
+/** The longest a Brain space's name may be. */
+export const teamGroupNameMax = 80;
+
+/** The most teams one Brain space may hold. */
+export const teamGroupTeamsMax = 200;
+
+/** One Brain space as an admin saves it: optional existing id, name, and its teams. */
+export interface TeamGroupInput {
+  id?: string;
+  name: string;
+  teamIds: string[];
 }
 
 /** Why a brain call was refused. */
@@ -493,4 +524,6 @@ export const brainErrors = defineErrorFamily({
   "brain.invalid": "That isn't a valid moment, page, page size or source.",
   "brain.forget_missing": "This is no longer in the Brain.",
   "brain.work_not_found": "This work is no longer in the Brain.",
+  "brain.spaces_changed":
+    "The spaces changed since you opened them. Reload them, then make your change again.",
 });

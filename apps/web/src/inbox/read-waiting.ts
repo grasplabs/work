@@ -1,3 +1,4 @@
+import type { BrainContestedFact } from "@grasp-os/shared/brain-memories";
 import type { Permission } from "@grasp-os/shared/permissions";
 import type { Identity } from "@grasp-os/shared/rpc";
 import type {
@@ -17,6 +18,7 @@ import { frameChanged } from "../frame/frame-read.ts";
 import { loadFromCore } from "../load-from-core.tsx";
 import type { Loaded } from "../load-from-core.tsx";
 import { readWorkflowTitles, titledDecision } from "../workflows/reads.ts";
+import { conflictsWaitingOn } from "./conflicts.ts";
 import { readOutcomes } from "./everyones-outcomes.ts";
 import type { Outcomes } from "./everyones-outcomes.ts";
 import { markShownRead } from "./notifications-page.ts";
@@ -88,7 +90,49 @@ export interface WaitingRead {
   notRead: Loaded<unknown>[];
   /** Everyone's open calls of unknown outcome but the person's own: an admin's, read on Home only. */
   everyonesOutcomes?: Outcomes;
+  /** Facts sources disagree on that nobody settled, which are the person's to settle (`conflicts.ts`). */
+  conflicts?: BrainContestedFact[];
+  /** The entity that is the person themselves, which a conflict about them names as "You". */
+  ownEntity?: string | null;
 }
+
+/**
+ * The facts sources disagree on that are the person's to settle: every one they may read, their
+ * own store's first, as the Brain keeps them apart from the feed; and, where one of
+ * theirs alone may be about them, who they themselves are, named "You" there as the Memories page
+ * does.
+ */
+const readConflicts = async (
+  core: Pick<CoreConnection, "withSession">,
+  identity: Identity,
+  left?: AbortSignal
+): Promise<{
+  conflicts: Loaded<BrainContestedFact[]>;
+  ownEntity?: string | null;
+}> => {
+  const conflicts = await conflictsWaitingOn(
+    async (next) =>
+      await loadFromCore(
+        core,
+        async (session) => await session.brainMemories.contested(next),
+        left
+      ),
+    identity
+  );
+  const own =
+    conflicts.state === "ready" &&
+    conflicts.data.some(({ about }) => about.entity.store === "own")
+      ? await loadFromCore(
+          core,
+          async (session) => await session.brainMemories.ownEntity(),
+          left
+        )
+      : undefined;
+  return {
+    conflicts,
+    ...(own?.state === "ready" ? { ownEntity: own.data } : {}),
+  };
+};
 
 /** No names: what a permission request falls back on. */
 const noDirectory = (): Directory => ({
@@ -185,11 +229,13 @@ export const readWaiting = async (
   identity: Identity,
   { left }: { left?: AbortSignal } = {}
 ): Promise<Loaded<WaitingRead>> => {
-  const [read, everyones] = await Promise.all([
+  // Beside the feed, the facts sources disagree on that are the person's to settle.
+  const [read, everyones, contested] = await Promise.all([
     readWaitingFeed(core, identity),
     decidesRequests(identity)
       ? readOutcomes(core, identity.userId, left)
       : undefined,
+    readConflicts(core, identity, left),
   ]);
   if (read.state !== "ready") {
     return read;
@@ -226,6 +272,9 @@ export const readWaiting = async (
   if (everyones !== undefined && everyones.state !== "ready") {
     notRead.push(everyones);
   }
+  if (contested.conflicts.state !== "ready") {
+    notRead.push(contested.conflicts);
+  }
   return {
     state: "ready",
     data: {
@@ -239,6 +288,12 @@ export const readWaiting = async (
       ...(everyones?.state === "ready"
         ? { everyonesOutcomes: everyones.data }
         : {}),
+      ...(contested.conflicts.state === "ready"
+        ? { conflicts: contested.conflicts.data }
+        : {}),
+      ...(contested.ownEntity === undefined
+        ? {}
+        : { ownEntity: contested.ownEntity }),
     },
   };
 };
