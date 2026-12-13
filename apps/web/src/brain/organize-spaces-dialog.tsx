@@ -1,4 +1,8 @@
-import { teamGroupNameMax, teamGroupsMax } from "@grasp-os/shared/brain";
+import {
+  teamGroupNameMax,
+  teamGroupsMax,
+  teamGroupTeamsMax,
+} from "@grasp-os/shared/brain";
 import type { Team, TeamGroup, Workspace } from "@grasp-os/shared/brain";
 import { Button } from "@grasp-os/ui/components/button";
 import {
@@ -171,27 +175,28 @@ const initialMembership = (
 };
 
 /**
- * The editor itself, mounted afresh for each opening from the workspace as it is then: nothing a
- * cancelled opening typed, and nothing from before a save, comes back. It saves in place of the
- * set it was opened on (`teamGroupsRevision`); when someone changed the spaces since, it keeps the
- * draft and offers to reload them.
+ * The editor itself, mounted afresh for each opening from the workspace as it was then (`opened`):
+ * nothing a cancelled opening typed, and nothing from before a save, comes back. Its teams and
+ * revision are the ones its draft was made from, and it saves in place of that set
+ * (`teamGroupsRevision`): a newer revision never vouches for a draft made from an older one. When
+ * someone changed the spaces since, it keeps the draft and offers to reload them.
  */
 const SpacesEditor = ({
-  workspace,
+  opened,
   onSaved,
   onReload,
 }: {
-  workspace: Workspace;
+  opened: Workspace;
   onSaved: () => Promise<void>;
   onReload: () => Promise<void>;
 }) => {
   const { t } = useLingui();
   const action = useCoreAction();
   const [spaces, setSpaces] = useState<DraftSpace[]>(() =>
-    initialDrafts(workspace.teamGroups)
+    initialDrafts(opened.teamGroups)
   );
   const [membership, setMembership] = useState<Record<string, string>>(() =>
-    initialMembership(workspace.teamGroups, workspace.teams)
+    initialMembership(opened.teamGroups, opened.teams)
   );
   const [counter, setCounter] = useState(1);
   const [stale, setStale] = useState(false);
@@ -278,7 +283,12 @@ const SpacesEditor = ({
   };
 
   const unnamed = (item: DraftSpace) => item.name.trim().length === 0;
-  const canSave = !locked && !stale && !spaces.some(unnamed);
+  const teamsOf = (item: DraftSpace) =>
+    opened.teams.filter((team) => membership[team.id] === item.key);
+  const crowded = (item: DraftSpace) =>
+    teamsOf(item).length > teamGroupTeamsMax;
+  const canSave =
+    !locked && !stale && !spaces.some(unnamed) && !spaces.some(crowded);
 
   const handleSave = async () => {
     if (!canSave) {
@@ -287,15 +297,13 @@ const SpacesEditor = ({
     const payload = spaces.map((item) => ({
       ...(item.id === undefined ? {} : { id: item.id }),
       name: item.name.trim(),
-      teamIds: workspace.teams
-        .filter((team) => membership[team.id] === item.key)
-        .map((team) => team.id),
+      teamIds: teamsOf(item).map((team) => team.id),
     }));
     let changed = false;
     const saved = await action.run(async (session) => {
       try {
         return await session.brain.saveTeamGroups(
-          workspace.teamGroupsRevision,
+          opened.teamGroupsRevision,
           payload
         );
       } catch (error) {
@@ -356,12 +364,13 @@ const SpacesEditor = ({
                   const name = item.name.trim() || t`Untitled space`;
                   const position = index + 1;
                   const errorId = `${item.key}-error`;
+                  const invalid = unnamed(item) || crowded(item);
                   return (
                     <div key={item.key} {...stylex.props(styles.spaceItem)}>
                       <div {...stylex.props(styles.spaceRow)}>
                         <Input
-                          aria-describedby={unnamed(item) ? errorId : undefined}
-                          aria-invalid={unnamed(item)}
+                          aria-describedby={invalid ? errorId : undefined}
+                          aria-invalid={invalid}
                           aria-label={t`Name of space ${position}`}
                           disabled={locked}
                           maxLength={teamGroupNameMax}
@@ -382,7 +391,7 @@ const SpacesEditor = ({
                         />
                         <div {...stylex.props(styles.rowActions)}>
                           <Button
-                            aria-label={t`Move ${name} up`}
+                            aria-label={t`Move space ${position}, ${name}, up`}
                             disabled={locked || index === 0}
                             onClick={() => {
                               moveSpace(index, -1);
@@ -393,7 +402,7 @@ const SpacesEditor = ({
                             <Icon icon={ArrowUpIcon} />
                           </Button>
                           <Button
-                            aria-label={t`Move ${name} down`}
+                            aria-label={t`Move space ${position}, ${name}, down`}
                             disabled={locked || index === spaces.length - 1}
                             onClick={() => {
                               moveSpace(index, 1);
@@ -404,7 +413,7 @@ const SpacesEditor = ({
                             <Icon icon={ArrowDownIcon} />
                           </Button>
                           <Button
-                            aria-label={t`Remove ${name}`}
+                            aria-label={t`Remove space ${position}, ${name}`}
                             disabled={locked}
                             onClick={() => {
                               removeSpace(item.key);
@@ -421,6 +430,11 @@ const SpacesEditor = ({
                           {t`Give space ${position} a name.`}
                         </p>
                       ) : null}
+                      {!unnamed(item) && crowded(item) ? (
+                        <p id={errorId} {...stylex.props(styles.rowError)}>
+                          {t`Space ${position} can hold up to ${teamGroupTeamsMax} teams. Move some to another space.`}
+                        </p>
+                      ) : null}
                     </div>
                   );
                 })}
@@ -428,16 +442,16 @@ const SpacesEditor = ({
             )}
           </div>
 
-          {workspace.teams.length > 0 ? (
+          {opened.teams.length > 0 ? (
             <div {...stylex.props(styles.section)}>
               <h3 {...stylex.props(styles.sectionTitle)}>{t`Teams`}</h3>
               <div {...stylex.props(styles.teamList)}>
-                {workspace.teams.map((team, index) => (
+                {opened.teams.map((team, index) => (
                   <div
                     key={team.id}
                     {...stylex.props(
                       styles.teamRow,
-                      index === workspace.teams.length - 1 && styles.teamRowLast
+                      index === opened.teams.length - 1 && styles.teamRowLast
                     )}
                   >
                     <span {...stylex.props(styles.teamName)}>{team.name}</span>
@@ -521,14 +535,23 @@ export const OrganizeSpacesDialog = ({
 }) => {
   const { t } = useLingui();
   const router = useRouter();
-  // Each opening, and each reload, mounts its own editor from the workspace as it is then.
+  // Each opening, and each reload, mounts its own editor from the workspace as it is then, kept
+  // while it is open whatever the route reads meanwhile.
   const [round, setRound] = useState(0);
+  const [opened, setOpened] = useState(workspace);
   const [wasOpen, setWasOpen] = useState(open);
+  const [reloaded, setReloaded] = useState(false);
   if (open !== wasOpen) {
     setWasOpen(open);
     if (open) {
       setRound(round + 1);
+      setOpened(workspace);
     }
+  }
+  if (reloaded) {
+    setReloaded(false);
+    setRound(round + 1);
+    setOpened(workspace);
   }
 
   return (
@@ -544,13 +567,13 @@ export const OrganizeSpacesDialog = ({
           key={round}
           onReload={async () => {
             await router.invalidate();
-            setRound((prev) => prev + 1);
+            setReloaded(true);
           }}
           onSaved={async () => {
             onOpenChange(false);
             await router.invalidate();
           }}
-          workspace={workspace}
+          opened={opened}
         />
       </DialogContent>
     </Dialog>

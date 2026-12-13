@@ -2,6 +2,7 @@ import {
   brainOf,
   memoriesPerAddMax,
   personalBrainOf,
+  valueMaxLength,
 } from "@grasp-os/brain-next/contract";
 import type {
   NewEntity,
@@ -18,16 +19,23 @@ import type {
 import { brainMemoryErrors } from "@grasp-os/shared/brain-memories";
 import { env } from "cloudflare:workers";
 import { drizzle } from "drizzle-orm/d1";
-import { describe, expect, it } from "vite-plus/test";
+import { describe, expect, it, onTestFinished } from "vite-plus/test";
 
 import { organizationId } from "../src/auth/auth.ts";
 import { correctFor } from "../src/brain-memories.ts";
 import { addSource, correctAs, rememberAs } from "../src/brain-next.ts";
 import { teamMembers, teams } from "../src/db/core/schema.ts";
 import { inJurisdiction } from "../src/durable-objects.ts";
+import { allEvents } from "./audit-events.ts";
 import { mockIdp } from "./idp.ts";
 import { eventsOf } from "./model-rules.ts";
-import { signedInApi } from "./sign-in.ts";
+import {
+  openRpc,
+  outcome as outcomeOf,
+  signedIn,
+  signedInApi,
+  staffPerson,
+} from "./sign-in.ts";
 
 type Api = Awaited<ReturnType<typeof signedInApi>>["api"];
 
@@ -634,6 +642,7 @@ describe("the Brain's memories, as a person reads them", () => {
         name: "Initech",
         unreadable: false,
         borrowed: true,
+        standsFor: initech.id,
       },
       kept: [
         {
@@ -771,6 +780,246 @@ describe("the Brain's memories, as a person reads them", () => {
       hooliNew: true,
       hooliNow: ["Hooli pays by card"],
       hooliListed: "Hooli",
+    });
+  });
+
+  it("saves a forgotten memory again once for the same Undo, also once the first revived its entity, and about the shared entity one of theirs stands for", async () => {
+    const anna = await signedInApi(idp, "user");
+    const sales = await teamOf(anna.userId);
+    // One of hers, its only memory forgotten: hidden from every read.
+    const paying = await rememberAs(env, anna.userId, {
+      change: crypto.randomUUID(),
+      about: { kind: "customer", names: ["Acme Holding"] },
+      type: "fact",
+      statement: "Acme Holding pays by card",
+      quote: "Acme Holding pays by card",
+    });
+    await anna.api.brainMemories.forget(paying.memory);
+    const acme = { store: "own" as const, id: paying.entity };
+    const undo = {
+      about: acme,
+      statement: "Acme Holding pays by card",
+      change: crypto.randomUUID(),
+      shown: { kind: "customer" as const, name: "Acme Holding" },
+    };
+    // Its answer lost: the first revived the entity, so its id finds it now.
+    const first = await anna.api.brainMemories.remember(undo);
+    const replayed = await anna.api.brainMemories.remember(undo);
+    const reworded = await outcomeOf(
+      anna.api.brainMemories.remember({
+        ...undo,
+        statement: "Acme Holding pays by cheque",
+      })
+    );
+
+    // The only memory of hers on one that stands for a shared entity,
+    // forgotten: its own id finds nothing, and Undo saves it again about
+    // the shared entity it stands for (`standsFor`), by its exact
+    // identifier, on the same entity of hers, which keeps no name of it.
+    const { cited } = await sourceOf(sales, "Umbrella is active");
+    const added = await remember(
+      sales,
+      { kind: "customer", names: ["Umbrella"] },
+      [statusFrom(cited, "Active")]
+    );
+    const umbrella = { store: "shared" as const, id: added.entities.c ?? "" };
+    const lone = await anna.api.brainMemories.remember({
+      about: umbrella,
+      statement: "Umbrella pays late",
+      change: crypto.randomUUID(),
+    });
+    const own = { store: "own" as const, id: lone?.entity ?? "" };
+    const standing = await listedAs(anna.api, own);
+    await anna.api.brainMemories.forget(lone?.memory ?? "");
+    const again = {
+      statement: "Umbrella pays late",
+      change: crypto.randomUUID(),
+    };
+    const byId = await anna.api.brainMemories.remember({
+      ...again,
+      about: own,
+    });
+    const restored = await anna.api.brainMemories.remember({
+      ...again,
+      about: { store: "shared", id: standing?.standsFor ?? "" },
+    });
+    const memories = await memoriesAbout(anna.api, own);
+    const current = memories.filter(({ endedAt }) => endedAt === null);
+    expect({
+      first: first?.entity,
+      replayed,
+      reworded,
+      standsFor: standing?.standsFor,
+      byId,
+      restored: restored?.entity,
+      listed: await listedAs(anna.api, own),
+      current: current.map(({ statement }) => statement),
+    }).toStrictEqual({
+      first: acme.id,
+      replayed: first,
+      reworded: "brain.memory_reused",
+      standsFor: umbrella.id,
+      byId: null,
+      restored: own.id,
+      listed: {
+        entity: own,
+        kind: "customer",
+        name: "Umbrella",
+        unreadable: false,
+        borrowed: true,
+        standsFor: umbrella.id,
+      },
+      current: ["Umbrella pays late"],
+    });
+  });
+
+  it("checks what the page says it showed whole, and uses it for nothing but a hidden one of the person's own", async () => {
+    const [anna, ben] = await Promise.all([
+      signedInApi(idp, "user"),
+      signedInApi(idp, "user"),
+    ]);
+    const hooli = await rememberAs(env, anna.userId, {
+      change: crypto.randomUUID(),
+      about: { kind: "customer", names: ["Hooli"] },
+      type: "fact",
+      statement: "Hooli pays by card",
+      quote: "Hooli pays by card",
+    });
+    const visible = { store: "own" as const, id: hooli.entity };
+    // A shared entity she may not read.
+    const other = await teamOf();
+    const { cited } = await sourceOf(other, "Soylent Corp is active");
+    const hidden = await remember(
+      other,
+      { kind: "customer", names: ["Soylent Corp"] },
+      [statusFrom(cited, "Active")]
+    );
+    // One of Ben's own, whose id is no entity of hers.
+    const bens = await rememberAs(env, ben.userId, {
+      change: crypto.randomUUID(),
+      about: { kind: "customer", names: ["Ben Holding"] },
+      type: "fact",
+      statement: "Ben Holding pays by card",
+      quote: "Ben Holding pays by card",
+    });
+    const asShown = async (
+      given: unknown,
+      about: { store: "own" | "shared"; id: string } = visible
+    ) =>
+      await anna.api.brainMemories.remember({
+        about,
+        statement: "Shown",
+        change: crypto.randomUUID(),
+        // SAFETY: what a page could send, whatever its type.
+        // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- see SAFETY
+        shown: given as never,
+      });
+    const refusals = {
+      malformed: await outcomeOf(asShown({ kind: "customer" })),
+      unknownKind: await outcomeOf(asShown({ kind: "planet", name: "Mars" })),
+      unknownKey: await outcomeOf(
+        asShown({ kind: "customer", name: "Hooli", id: hooli.entity })
+      ),
+      oversized: await outcomeOf(
+        asShown({ kind: "customer", name: "a".repeat(valueMaxLength + 1) })
+      ),
+      blank: await outcomeOf(asShown({ kind: "customer", name: "   " })),
+      control: await outcomeOf(
+        asShown({ kind: "customer", name: "Hoo\u0000li" })
+      ),
+      bidi: await outcomeOf(
+        asShown({ kind: "customer", name: "\u202EilooH Holding" })
+      ),
+    };
+    // A visible one is saved by its id whatever name is said for it.
+    const substituted = await asShown({
+      kind: "customer",
+      name: "Initech Group",
+    });
+    const onShared = await asShown(
+      { kind: "customer", name: "Soylent Corp" },
+      { store: "shared", id: hidden.entities.c ?? "" }
+    );
+    // Ben's id finds nothing of hers: saved by the name, in her own store alone.
+    const onBens = await asShown(
+      { kind: "customer", name: "Ben Holding" },
+      { store: "own", id: bens.entity }
+    );
+    const bensOwn = await memoriesAbout(ben.api, {
+      store: "own",
+      id: bens.entity,
+    });
+    expect({
+      refusals,
+      substituted: substituted?.entity,
+      onShared,
+      onBens: onBens === null ? null : onBens.entity === bens.entity,
+      bensOwn: bensOwn.map(({ statement }) => statement),
+    }).toStrictEqual({
+      refusals: {
+        malformed: "brain.request_invalid",
+        unknownKind: "brain.request_invalid",
+        unknownKey: "brain.request_invalid",
+        oversized: "brain.request_invalid",
+        blank: "brain.request_invalid",
+        control: "brain.request_invalid",
+        bidi: "brain.request_invalid",
+      },
+      substituted: hooli.entity,
+      onShared: null,
+      onBens: false,
+      bensOwn: ["Ben Holding pays by card"],
+    });
+  });
+
+  it("lists Grasp staff let in only what they may read themselves, never a team's they are not in, and audits what they add as staff", async () => {
+    const [admin, anna] = await Promise.all([
+      signedInApi(idp, "admin"),
+      signedInApi(idp, "user"),
+    ]);
+    onTestFinished(async () => {
+      await env.DB.prepare(
+        "DELETE FROM org_settings WHERE kind = 'staff_access'"
+      ).run();
+    });
+    await admin.api.orgSettings.updateStaffAccess({ on: true });
+    const sales = await teamOf(anna.userId);
+    const name = `Wayne ${crypto.randomUUID()}`;
+    const { cited } = await sourceOf(sales, `${name} is active`);
+    const added = await remember(sales, { kind: "customer", names: [name] }, [
+      statusFrom(cited, "Active"),
+    ]);
+    const { core } = await openRpc(
+      await signedIn(idp, "grasp-staff", staffPerson())
+    );
+    const staff = core.authenticate();
+    const change = crypto.randomUUID();
+    const [staffShelf, annasShelf] = [
+      await shelfOf(staff, name),
+      await shelfOf(anna.api, name),
+    ];
+    const saved = await staff.brainMemories.remember({
+      about: { store: "shared", id: added.entities.c ?? "" },
+      statement: "Wayne pays late",
+      change,
+    });
+    const events = await allEvents();
+    expect({
+      staff: staffShelf.length,
+      anna: annasShelf.length,
+      saved,
+      audited: events
+        .filter(
+          ({ action, detail }) =>
+            action === "brain.memory.remembered" && detail?.change === change
+        )
+        .map(({ actor, detail }) => `${actor.type} ${String(detail?.outcome)}`)
+        .toSorted(byCodeUnits),
+    }).toStrictEqual({
+      staff: 0,
+      anna: 1,
+      saved: null,
+      audited: ["staff attempted", "staff done"],
     });
   });
 
@@ -989,6 +1238,7 @@ describe("the Brain's memories, as a person reads them", () => {
         name: "Acme",
         unreadable: false,
         borrowed: true,
+        standsFor: added.entities.c,
       },
       sharedStill: [{ value: "Renewing", ended: false }],
       bens: null,

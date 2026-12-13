@@ -1,5 +1,6 @@
 import type {
   BrainContestedFact,
+  BrainMemoryPageNext,
   BrainMemoryShown,
 } from "@grasp-os/shared/brain-memories";
 import type { Identity } from "@grasp-os/shared/rpc";
@@ -192,8 +193,33 @@ const contested: BrainContestedFact[] = [
   ]),
 ];
 
-/** The conflicts on the Home of someone of `role`, as core lists `contested`. */
-const conflictsFor = async (role: Identity["role"]): Promise<string[]> => {
+/**
+ * Core listing `pages` of contested facts one after another, as `contested` pages them: each
+ * page's `next` names the one after it.
+ */
+const pagedAs =
+  (pages: readonly (readonly BrainContestedFact[])[]) =>
+  async (next?: BrainMemoryPageNext | null) => {
+    const index =
+      typeof next?.after?.page === "string" ? Number(next.after.page) : 0;
+    return await Promise.resolve({
+      facts: [...(pages[index] ?? [])],
+      next:
+        index + 1 < pages.length
+          ? { store: "shared" as const, after: { page: String(index + 1) } }
+          : null,
+    });
+  };
+
+/** The facts of `ids`, in that order, as one page lists them. */
+const page = (...ids: string[]): BrainContestedFact[] =>
+  ids.flatMap((id) => contested.filter(({ about }) => about.entity.id === id));
+
+/** The conflicts on the Home of someone of `role`, as core lists `contested` in `pages`. */
+const conflictsFor = async (
+  role: Identity["role"],
+  pages: readonly (readonly BrainContestedFact[])[] = [contested]
+): Promise<string[]> => {
   const session = {
     waiting: {
       list: async () =>
@@ -205,8 +231,7 @@ const conflictsFor = async (role: Identity["role"]): Promise<string[]> => {
       },
     },
     brainMemories: {
-      contested: async () =>
-        await Promise.resolve({ facts: contested, next: null }),
+      contested: pagedAs(pages),
       ownEntity: async () => await Promise.resolve("e-me"),
     },
   };
@@ -241,5 +266,17 @@ describe("what sources disagree on, read for Home", () => {
         "conflict:own:e-me#status Which is right about You?",
       ],
     });
+  });
+
+  it("finds one waiting behind a page of settled facts and others' to settle, and lists one read on two pages once", async () => {
+    await expect(
+      conflictsFor("user", [
+        page("Acme", "Initech", "Acme", "Initech"),
+        page("Globex", "Globex", "e-me"),
+      ])
+    ).resolves.toStrictEqual([
+      "conflict:shared:Globex#status Which is right about Globex?",
+      "conflict:own:e-me#status Which is right about You?",
+    ]);
   });
 });

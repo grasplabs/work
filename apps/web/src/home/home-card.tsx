@@ -66,6 +66,8 @@ export interface CardAct {
   ) => Promise<void>;
   /** Settled already where it was answered: the card settles as `result`, saying `said`. */
   settled: (said: string, result: SettledResult) => void;
+  /** Changed elsewhere, as core said: what waits is read again, saying `said`, the card staying while it still waits. */
+  reread: (said: string) => void;
 }
 
 /** The kinds whose body draws its own foot: the card's tools stand under it. */
@@ -213,6 +215,9 @@ export const HomeCard = ({
     settled: (said, result) => {
       const at = new Date().toISOString();
       void onOutcome(item, { kind: "settled", result, said, at }, said);
+    },
+    reread: (said) => {
+      void onOutcome(item, undefined, said);
     },
   };
   const undo = () => {

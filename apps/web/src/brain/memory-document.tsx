@@ -427,6 +427,12 @@ export interface Forgotten {
    * so Undo still finds it by its name once nothing of it is left to read.
    */
   shown?: BrainRemembering["shown"];
+  /**
+   * The shared entity one of theirs stands for (`standsFor`), which Undo
+   * saves it again about: its own id finds nothing once this was the last
+   * of it, and the name it was shown by is not theirs to keep.
+   */
+  again?: BrainEntityRef;
 }
 
 /**
@@ -445,6 +451,14 @@ const shownOf = (
   entity.name === null
     ? undefined
     : { kind: entity.kind, name: entity.name };
+
+/** The shared entity Undo saves a forgotten memory again about, for one of theirs that stands for it. */
+const againOf = (
+  entity: BrainEntityListed | null | undefined
+): BrainEntityRef | undefined =>
+  entity?.borrowed === true && entity.standsFor !== undefined
+    ? { store: "shared", id: entity.standsFor }
+    : undefined;
 
 /**
  * Forgets `memory`, one of the person's own word: it stops being current
@@ -503,17 +517,18 @@ const ForgetButton = ({
 /**
  * One forgotten memory, and Undo: saved again as it was, in the person's
  * own word, about the entity of the page, or the one of theirs by the
- * name the page showed once nothing of it is left to read (`onUndone`
- * with the entity it is on).
+ * name the page showed once nothing of it is left to read, or, for one
+ * that stands for a shared entity, about that one (`onUndone` with the
+ * entity it is on). Refused, its words stay, to add again.
  */
 const ForgottenLine = ({
-  forgotten: { memory, change, shown },
+  forgotten: { memory, change, shown, again },
   about,
   onUndone,
 }: {
   forgotten: Forgotten;
   about: BrainEntityRef;
-  onUndone: (entity: string | null) => void;
+  onUndone: (entity: string) => void;
 }) => {
   const { t } = useLingui();
   const { busy, failure, ask } = useAsk(`undo#${change}`);
@@ -530,7 +545,7 @@ const ForgottenLine = ({
           void ask(
             async (memories) =>
               await memories.remember({
-                about,
+                about: again ?? about,
                 statement: memory.statement,
                 type: memory.type,
                 change,
@@ -542,11 +557,13 @@ const ForgottenLine = ({
               }),
             (saved) => {
               if (saved === null) {
+                // Its words stay here, the only copy left, to add again.
                 sayChanged(
                   t`This can no longer be saved again here. Add it again from what you know.`
                 );
+              } else {
+                onUndone(saved.entity);
               }
-              onUndone(saved?.entity ?? null);
             }
           );
         }}
@@ -1232,7 +1249,7 @@ const ForgottenList = ({
           key={gone.change}
           onUndone={(on) => {
             onUndone(gone);
-            if (on !== null && on !== about.id) {
+            if (on !== about.id) {
               void navigate({
                 to: "/brain/memories",
                 search: { store: "own", entity: on },
@@ -1312,7 +1329,11 @@ export const MemoryDocument = ({
         onForgotten={(gone) => {
           setForgotten((now) => [
             ...now,
-            { ...gone, shown: shownOf(ref, entity) },
+            {
+              ...gone,
+              shown: shownOf(ref, entity),
+              again: againOf(entity),
+            },
           ]);
           setOpenLine(undefined);
           onChanged();

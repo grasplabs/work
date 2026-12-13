@@ -8,7 +8,7 @@ import { shellStatus } from "../core-connection.ts";
 import { useFrameRead } from "../frame/frame-read.ts";
 import type { FrameRead } from "../frame/frame-read.ts";
 import { loadFromCore } from "../load-from-core.tsx";
-import { isConflictForViewer } from "./conflicts.ts";
+import { conflictsWaitingOn } from "./conflicts.ts";
 import { readWaitingFeed } from "./read-waiting.ts";
 
 // What waits on the person, as the frame reads it beside every page
@@ -86,10 +86,14 @@ export const conflictsFor = (
     read = {
       name: `waiting-conflicts-${role}`,
       read: async (core) => {
-        const result = await loadFromCore(core, async (session) => {
-          const { facts } = await session.brainMemories.contested();
-          return facts.filter((fact) => isConflictForViewer(fact, { role }));
-        });
+        const result = await loadFromCore(
+          core,
+          async (session) =>
+            await conflictsWaitingOn(
+              async (next) => await session.brainMemories.contested(next),
+              { role }
+            )
+        );
         return result.state === "ready" ? result.data : undefined;
       },
     };

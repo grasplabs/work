@@ -1,5 +1,9 @@
 import { bindingErrors } from "@grasp-os/shared/binding-approvals";
 import type { BindingSubject } from "@grasp-os/shared/binding-approvals";
+import type {
+  BrainContestedFact,
+  BrainMemoryPlace,
+} from "@grasp-os/shared/brain-memories";
 import { brainGapErrors } from "@grasp-os/shared/brain-records";
 import type { Identity } from "@grasp-os/shared/rpc";
 import type {
@@ -27,7 +31,10 @@ import type { Root } from "react-dom/client";
 
 import { ChatFooter } from "../chat/chat-body.tsx";
 import { GlobalChatProvider, useGlobalChat } from "../chat/global-chat.tsx";
-import { useWaitingFeed } from "../inbox/sidebar-inbox.tsx";
+import {
+  useWaitingConflicts,
+  useWaitingFeed,
+} from "../inbox/sidebar-inbox.tsx";
 import { Route as homeRoute } from "../routes/_shell.inbox.tsx";
 import { tabOn } from "../test-core.ts";
 import { untilShown } from "../test-dom.ts";
@@ -74,10 +81,11 @@ const ChatBox = () => <ChatFooter chat={useGlobalChat()} listening={false} />;
 /** The frame's count of what waits, as the sidebar's Home row shows it, and the chat's box. */
 const Frame = ({ who }: { who: Identity }) => {
   const feed = useWaitingFeed(who);
+  const conflicts = useWaitingConflicts(who);
   return (
     <>
       {feed === undefined ? null : (
-        <span data-sidebar-count="">{countOpenHomeItems(feed)}</span>
+        <span data-sidebar-count="">{countOpenHomeItems(feed, conflicts)}</span>
       )}
       <Outlet />
       <ChatBox />
@@ -99,8 +107,11 @@ export const openHome = async ({
   setAside = {},
   unread = [],
   models,
+  contested = [],
 }: {
   items: WaitingItem[];
+  /** The facts sources disagree on that core lists, each settled once a side is kept. */
+  contested?: BrainContestedFact[];
   /** The models core offers the chat; `[]` while no AI provider is connected. Unread without. */
   models?: readonly string[];
   accounts?: {
@@ -122,6 +133,7 @@ export const openHome = async ({
   item?: string;
 }) => {
   let listed = items;
+  let disagreeing = contested;
   const states = new Map<string, HomeItemStateEntry>(Object.entries(setAside));
   let refusing = refuse;
   let reads = 0;
@@ -285,7 +297,19 @@ export const openHome = async ({
     },
     unknownOutcomes: { listAll: async () => await Promise.resolve([]) },
     brainMemories: {
-      contested: async () => await Promise.resolve({ facts: [], next: null }),
+      contested: async () =>
+        await Promise.resolve({ facts: [...disagreeing], next: null }),
+      // As core keeps a side: `nothing` once nothing contests it any more.
+      confirm: async ({ store, memory }: BrainMemoryPlace) => {
+        const of = (fact: BrainContestedFact) =>
+          fact.sides.some((side) => side.store === store && side.id === memory);
+        const was = disagreeing.length;
+        disagreeing = disagreeing.filter((fact) => !of(fact));
+        return await Promise.resolve(
+          disagreeing.length < was ? "done" : "nothing"
+        );
+      },
+      ownEntity: async () => await Promise.resolve(null),
     },
     apps: { list: async () => await Promise.resolve([]) },
     members: {
@@ -350,6 +374,10 @@ export const openHome = async ({
   await untilShown("[data-sidebar-count]");
   return {
     asked,
+    /** Someone else settled every disagreement meanwhile: core lists none. */
+    settledElsewhere: () => {
+      disagreeing = [];
+    },
     /** Core offers `next` from now on, as once an admin connected a provider. */
     offer: (next: readonly string[]) => {
       offering = next;

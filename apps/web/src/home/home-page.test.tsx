@@ -1,4 +1,5 @@
 // @vitest-environment happy-dom
+import type { BrainContestedFact } from "@grasp-os/shared/brain-memories";
 import type { WaitingItem } from "@grasp-os/shared/waiting";
 import { act } from "react";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
@@ -970,6 +971,60 @@ describe("Home", () => {
       reopened: [{ itemId: "heldWrite:write-1" }],
       snoozed: 1,
       dismissed: [{ itemId: "appMessage:note-2", kind: "appMessage" }],
+    });
+  });
+
+  it("reads what waits again, the sidebar's count with it, when a disagreement was settled elsewhere before Keep", async () => {
+    const disagreement: BrainContestedFact = {
+      about: {
+        entity: { store: "own", id: "e-acme" },
+        kind: "customer",
+        name: "Acme",
+        unreadable: false,
+        borrowed: false,
+      },
+      attribute: "status",
+      sides: ["active", "churned"].map((value) => ({
+        id: `m-${value}`,
+        store: "own",
+        about: "e-acme",
+        type: "fact",
+        attribute: "status",
+        object: null,
+        value,
+        statement: `Acme is ${value}`,
+        quote: null,
+        source: null,
+        yours: true,
+        learnedAt: at,
+        endedAt: null,
+        confirmed: null,
+        contested: true,
+        validFrom: null,
+        validUntil: null,
+      })),
+      more: false,
+    };
+    const { settledElsewhere } = await openHome({
+      items: [heldWrite()],
+      contested: [disagreement],
+    });
+    const before = counts();
+    settledElsewhere();
+
+    await press(
+      buttonIn(
+        card("conflict:own:e-acme#status"),
+        "Keep this one: Acme is active"
+      )
+    );
+    await vi.waitFor(() => {
+      expect(counts()).toStrictEqual({ home: 1, sidebar: 1 });
+    });
+
+    expect({ before, said: said() }).toStrictEqual({
+      before: { home: 2, sidebar: 2 },
+      said: "This was settled or changed elsewhere. Look at it again in Memories.",
     });
   });
 

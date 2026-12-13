@@ -1,7 +1,9 @@
 import type {
   BrainContestedFact,
+  BrainContestedPage,
   BrainEntityRef,
   BrainMemoryAttribute,
+  BrainMemoryPageNext,
   BrainMemoryShown,
 } from "@grasp-os/shared/brain-memories";
 
@@ -45,3 +47,29 @@ export const isConflictForViewer = (
 ): boolean =>
   isUnsettled(fact) &&
   isConflictFor(fact.about.entity, fact.sides, decidesRequests(viewer));
+
+/**
+ * Every fact waiting on the viewer (`isConflictForViewer`), read page after page from `contested`
+ * until its last: a page full of settled facts, or of others' to settle, never hides one behind
+ * it. Each once, by its inbox item, should a fact move between pages while they are read. What
+ * Home lists and what the sidebar counts both read it so.
+ */
+export const conflictsWaitingOn = async (
+  contested: (next: BrainMemoryPageNext | null) => Promise<BrainContestedPage>,
+  viewer: Viewer
+): Promise<BrainContestedFact[]> => {
+  const waiting = new Map<string, BrainContestedFact>();
+  let next: BrainMemoryPageNext | null = null;
+  do {
+    // oxlint-disable-next-line no-await-in-loop -- each page after the last
+    const page: BrainContestedPage = await contested(next);
+    for (const fact of page.facts) {
+      const item = conflictItemId(fact.about.entity, fact.attribute);
+      if (!waiting.has(item) && isConflictForViewer(fact, viewer)) {
+        waiting.set(item, fact);
+      }
+    }
+    ({ next } = page);
+  } while (next !== null);
+  return [...waiting.values()];
+};

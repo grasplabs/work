@@ -13339,13 +13339,11 @@ msgid "Most thorough, slowest"
 msgstr "Am gründlichsten, am langsamsten"
 
 #: src/apps/field-editor.tsx
-#: src/brain/organize-spaces-dialog.tsx
 #: src/settings/ai-providers.tsx
 msgid "Move {name} down"
 msgstr "{name} nach unten verschieben"
 
 #: src/apps/field-editor.tsx
-#: src/brain/organize-spaces-dialog.tsx
 #: src/settings/ai-providers.tsx
 msgid "Move {name} up"
 msgstr "{name} nach oben verschieben"
@@ -13365,6 +13363,14 @@ msgstr "Nach vorne"
 #: src/frame/ui-words.tsx
 msgid "Move later"
 msgstr "Nach hinten"
+
+#: src/brain/organize-spaces-dialog.tsx
+msgid "Move space {position}, {name}, down"
+msgstr "Bereich {position}, {name}, nach unten verschieben"
+
+#: src/brain/organize-spaces-dialog.tsx
+msgid "Move space {position}, {name}, up"
+msgstr "Bereich {position}, {name}, nach oben verschieben"
 
 #: src/frame/panels/head.tsx
 msgid "Move the panel"
@@ -17415,7 +17421,6 @@ msgid "Remove {model} from favourites"
 msgstr "{model} aus den Favoriten entfernen"
 
 #: src/activity/audit-event.tsx
-#: src/brain/organize-spaces-dialog.tsx
 #: src/chat/chat-files.tsx
 #: src/frame/ui-words.tsx
 #: src/onboarding/document-shelf.tsx
@@ -17475,6 +17480,10 @@ msgstr "Link entfernen"
 #: src/frame/ui-words.tsx
 msgid "Remove picture"
 msgstr "Bild entfernen"
+
+#: src/brain/organize-spaces-dialog.tsx
+msgid "Remove space {position}, {name}"
+msgstr "Bereich {position}, {name}, entfernen"
 
 #: src/apps/field-editor.tsx
 msgid "Remove spaces at the start and end"
@@ -20009,6 +20018,10 @@ msgstr "Quellen sagen Verschiedenes. Wähle, was Grasp behalten soll."
 #: src/brain/sources-page.tsx
 msgid "Sources you may read"
 msgstr "Quellen, die Sie lesen dürfen"
+
+#: src/brain/organize-spaces-dialog.tsx
+msgid "Space {position} can hold up to {teamGroupTeamsMax} teams. Move some to another space."
+msgstr "Bereich {position} kann bis zu {teamGroupTeamsMax} Teams enthalten. Verschieben Sie einige in einen anderen Bereich."
 
 #. placeholder {0}: team.name
 #: src/brain/organize-spaces-dialog.tsx

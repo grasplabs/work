@@ -153,6 +153,12 @@ export interface BrainEntityListed {
    * shared.
    */
   borrowed: boolean;
+  /**
+   * The shared entity a borrowed one stands for, while they may read it:
+   * what Undo saves a forgotten memory about it again about, by `remember`
+   * (no name of it is theirs to keep). Absent for every other entity.
+   */
+  standsFor?: string;
 }
 
 /**
@@ -290,7 +296,9 @@ export interface BrainRemembering {
    * One of their own as the page showed it, its kind and name, for an
    * Undo: saved about that name when forgetting left nothing of it they
    * may read, so its id no longer finds it. What it saved names the entity
-   * it is on, which may be a new one.
+   * it is on, which may be a new one. The name holds no control or
+   * direction marks. Of theirs alone: used only for `about` in their own
+   * store, and only when that id finds nothing they may see.
    */
   shown?: { kind: BrainEntityKind; name: string };
   statement: string;

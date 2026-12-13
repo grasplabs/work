@@ -152,6 +152,9 @@ export const HomeDecisionBody = ({
     return (
       <ConflictBody
         busy={act.busy}
+        onChangedElsewhere={(said) => {
+          act.reread(said);
+        }}
         onSettled={(said) => {
           act.settled(said, "answered");
         }}

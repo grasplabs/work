@@ -5463,6 +5463,12 @@ export interface StoredEntity {
    * never shared (`publishAs`).
    */
   borrowed: boolean;
+  /**
+   * The shared entity a borrowed one stands for, while they may read it:
+   * what a forgotten memory of theirs about it is saved again about
+   * (`addAs`), as no name of it is theirs to keep.
+   */
+  standsFor?: EntityId;
 }
 
 /**
@@ -5501,7 +5507,7 @@ const liveNamed = async (
   });
   return shared === null
     ? { ...plain, unreadable: true, borrowed: true }
-    : { ...plain, name: shared.name, borrowed: true };
+    : { ...plain, name: shared.name, borrowed: true, standsFor: shared.id };
 };
 
 /**
@@ -6040,17 +6046,32 @@ export const correctAs = async (
   return saved;
 };
 
+/** Whether the store refused an add as a change it holds with other content. */
+const reused = (error: unknown): boolean =>
+  error instanceof Error && error.message === changeReused;
+
 // The page's bound on a memory a person adds (its field's `maxLength`) is
 // the Brain's on a statement: a type error the day the two part.
 const addedStatementMax: typeof statementMaxLength =
   brainMemoryStatementMaxLength;
+
+/**
+ * Control characters and the marks that turn text's direction: a name the
+ * page showed carries none (`addingSchema`), so none can make one of the
+ * person's own read as another.
+ */
+const unshownCharacters =
+  /[\p{Cc}\u061C\u200E\u200F\u202A-\u202E\u2066-\u2069]/u;
 
 const addingSchema = z.strictObject({
   about: entityRefSchema,
   shown: z
     .strictObject({
       kind: z.enum(entityKinds),
-      name: memoryText(valueMaxLength),
+      name: memoryText(valueMaxLength).refine(
+        (name) => !unshownCharacters.test(name),
+        "a name the page showed holds no control or direction marks"
+      ),
     })
     .optional(),
   type: z.enum(memoryTypes).default("fact"),
@@ -6082,8 +6103,12 @@ export type Adding = z.input<typeof addingSchema>;
  * forgot, unless the page says how it showed one of their own (`shown`,
  * its kind and name, for an Undo): then about that name, which links to
  * the entity a forgotten memory named as any add by its name does
- * (linking.ts `linkedByName`), or makes one of theirs by that name.
- * Refused once they are no longer a member.
+ * (linking.ts `linkedByName`), or makes one of theirs by that name. One
+ * of theirs that stands for a shared entity is saved again about that
+ * shared one (`standsFor`), by its exact identifier, never a name.
+ * The same Undo again answers what it saved, also once the first revived
+ * the entity so that its id finds it now: the change, as it was asked by
+ * name, is asked again so. Refused once they are no longer a member.
  */
 export const addAs = async (
   env: BrainEnv & ReaderEnv,
@@ -6124,19 +6149,39 @@ export const addAs = async (
   if (aboutThem === undefined) {
     return null;
   }
-  try {
-    return await rememberAs(env, personId, {
+  // As a first Undo asked it, when its id finds the entity now because
+  // that Undo revived it: only ever the same change again, which the store
+  // answers with what it saved, or refuses for other content.
+  const asFirstAsked: Remembered["about"] | undefined =
+    about.store === "own" && shown !== undefined && "id" in aboutThem
+      ? { kind: shown.kind, names: [shown.name] }
+      : undefined;
+  const saveAbout = async (
+    them: Remembered["about"]
+  ): Promise<RememberedMemory> =>
+    await rememberAs(env, personId, {
       change: `add:${change}`,
-      about: aboutThem,
+      about: them,
       ...memory,
       quote: memory.statement,
     });
+  try {
+    return await saveAbout(aboutThem);
   } catch (error) {
-    if (error instanceof Error && error.message === changeReused) {
-      throw brainMemoryErrors.create("brain.memory_reused");
+    if (!reused(error)) {
+      throw error;
     }
-    throw error;
   }
+  if (asFirstAsked !== undefined) {
+    try {
+      return await saveAbout(asFirstAsked);
+    } catch (error) {
+      if (!reused(error)) {
+        throw error;
+      }
+    }
+  }
+  throw brainMemoryErrors.create("brain.memory_reused");
 };
 
 // Sharing a memory (GRA-1815, threat model on the issue): a person

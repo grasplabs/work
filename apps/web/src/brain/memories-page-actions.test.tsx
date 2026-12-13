@@ -417,8 +417,9 @@ describe("the Memories page's actions", () => {
     });
   });
 
-  it("says so when a forgotten memory about one named by a shared entity can no longer be saved again, and keeps the page as it is", async () => {
+  it("saves a forgotten memory about one named by a shared entity again about that shared entity, never by its name", async () => {
     const sent: BrainRemembering[] = [];
+    let forgotten = false;
     await showPage(
       {
         memories: async () =>
@@ -427,6 +428,58 @@ describe("the Memories page's actions", () => {
               ...acme,
               entity: { store: "own", id: "e-own" },
               borrowed: true,
+              standsFor: "e-shared",
+            },
+            memories: forgotten
+              ? []
+              : [
+                  memoryOf("m-mine", "e-own", "Paying", {
+                    store: "own",
+                    source: null,
+                    yours: true,
+                  }),
+                ],
+            next: null,
+          }),
+        forget: async () => {
+          forgotten = true;
+          return await Promise.resolve("done");
+        },
+        // As core answers: its own id finds nothing once its last memory is forgotten.
+        remember: async (remembering: BrainRemembering) => {
+          sent.push(remembering);
+          return await Promise.resolve(
+            remembering.about.store === "shared"
+              ? { memory: "m-again", entity: "e-own" }
+              : null
+          );
+        },
+      },
+      { at: "/brain/memories?store=own&entity=e-own" }
+    );
+    await pressInLine("Forget");
+    await press(buttons("Undo")[0]);
+    expect({
+      // Its name is the shared entity's, never copied into their own.
+      sent: sent.map(({ about, shown }) => ({ about, shown })),
+      offered: buttons("Undo").length,
+    }).toStrictEqual({
+      sent: [{ about: { store: "shared", id: "e-shared" }, shown: undefined }],
+      offered: 0,
+    });
+  });
+
+  it("says so when a forgotten memory can no longer be saved again, and keeps its words to add again", async () => {
+    await showPage(
+      {
+        memories: async () =>
+          await Promise.resolve({
+            entity: {
+              ...acme,
+              entity: { store: "own", id: "e-own" },
+              borrowed: true,
+              unreadable: true,
+              name: null,
             },
             memories: [
               memoryOf("m-mine", "e-own", "Paying", {
@@ -438,23 +491,19 @@ describe("the Memories page's actions", () => {
             next: null,
           }),
         forget: async () => await Promise.resolve("done"),
-        remember: async (remembering: BrainRemembering) => {
-          sent.push(remembering);
-          return await Promise.resolve(null);
-        },
+        remember: async () => await Promise.resolve(null),
       },
       { at: "/brain/memories?store=own&entity=e-own" }
     );
     await pressInLine("Forget");
     await press(buttons("Undo")[0]);
+    const text = document.body.textContent;
     expect({
-      // Its name is the shared entity's, never copied into their own.
-      shown: sent.map((each) => "shown" in each),
-      said: document.body.textContent.includes(
+      said: text.includes(
         "This can no longer be saved again here. Add it again from what you know."
       ),
-      offered: buttons("Undo").length,
-    }).toStrictEqual({ shown: [false], said: true, offered: 0 });
+      kept: text.includes("Forgotten: e-own is Paying"),
+    }).toStrictEqual({ said: true, kept: true });
   });
 
   it("says so when an add finds the page changed, and keeps what was typed", async () => {

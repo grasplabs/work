@@ -13339,13 +13339,11 @@ msgid "Most thorough, slowest"
 msgstr "Le plus approfondi, le plus lent"
 
 #: src/apps/field-editor.tsx
-#: src/brain/organize-spaces-dialog.tsx
 #: src/settings/ai-providers.tsx
 msgid "Move {name} down"
 msgstr "Descendre {name}"
 
 #: src/apps/field-editor.tsx
-#: src/brain/organize-spaces-dialog.tsx
 #: src/settings/ai-providers.tsx
 msgid "Move {name} up"
 msgstr "Monter {name}"
@@ -13365,6 +13363,14 @@ msgstr "Avancer"
 #: src/frame/ui-words.tsx
 msgid "Move later"
 msgstr "Reculer"
+
+#: src/brain/organize-spaces-dialog.tsx
+msgid "Move space {position}, {name}, down"
+msgstr "Descendre l’espace {position}, {name}"
+
+#: src/brain/organize-spaces-dialog.tsx
+msgid "Move space {position}, {name}, up"
+msgstr "Monter l’espace {position}, {name}"
 
 #: src/frame/panels/head.tsx
 msgid "Move the panel"
@@ -17415,7 +17421,6 @@ msgid "Remove {model} from favourites"
 msgstr "Retirer {model} des favoris"
 
 #: src/activity/audit-event.tsx
-#: src/brain/organize-spaces-dialog.tsx
 #: src/chat/chat-files.tsx
 #: src/frame/ui-words.tsx
 #: src/onboarding/document-shelf.tsx
@@ -17475,6 +17480,10 @@ msgstr "Retirer le lien"
 #: src/frame/ui-words.tsx
 msgid "Remove picture"
 msgstr "Retirer l'image"
+
+#: src/brain/organize-spaces-dialog.tsx
+msgid "Remove space {position}, {name}"
+msgstr "Retirer l’espace {position}, {name}"
 
 #: src/apps/field-editor.tsx
 msgid "Remove spaces at the start and end"
@@ -20009,6 +20018,10 @@ msgstr "Les sources disent des choses différentes. Choisissez celle que Grasp d
 #: src/brain/sources-page.tsx
 msgid "Sources you may read"
 msgstr "Sources que vous pouvez lire"
+
+#: src/brain/organize-spaces-dialog.tsx
+msgid "Space {position} can hold up to {teamGroupTeamsMax} teams. Move some to another space."
+msgstr "L’espace {position} peut contenir jusqu’à {teamGroupTeamsMax} équipes. Déplacez-en certaines vers un autre espace."
 
 #. placeholder {0}: team.name
 #: src/brain/organize-spaces-dialog.tsx

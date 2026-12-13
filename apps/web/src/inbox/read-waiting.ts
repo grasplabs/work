@@ -18,7 +18,7 @@ import { frameChanged } from "../frame/frame-read.ts";
 import { loadFromCore } from "../load-from-core.tsx";
 import type { Loaded } from "../load-from-core.tsx";
 import { readWorkflowTitles, titledDecision } from "../workflows/reads.ts";
-import { isConflictForViewer } from "./conflicts.ts";
+import { conflictsWaitingOn } from "./conflicts.ts";
 import { readOutcomes } from "./everyones-outcomes.ts";
 import type { Outcomes } from "./everyones-outcomes.ts";
 import { markShownRead } from "./notifications-page.ts";
@@ -97,8 +97,8 @@ export interface WaitingRead {
 }
 
 /**
- * The facts sources disagree on that are the person's to settle: the first page of those they may
- * read, their own store's first, as the Brain keeps them apart from the feed; and, where one of
+ * The facts sources disagree on that are the person's to settle: every one they may read, their
+ * own store's first, as the Brain keeps them apart from the feed; and, where one of
  * theirs alone may be about them, who they themselves are, named "You" there as the Memories page
  * does.
  */
@@ -109,10 +109,14 @@ const readConflicts = async (
   conflicts: Loaded<BrainContestedFact[]>;
   ownEntity?: string | null;
 }> => {
-  const conflicts = await loadFromCore(core, async (session) => {
-    const { facts } = await session.brainMemories.contested();
-    return facts.filter((fact) => isConflictForViewer(fact, identity));
-  });
+  const conflicts = await loadFromCore(
+    core,
+    async (session) =>
+      await conflictsWaitingOn(
+        async (next) => await session.brainMemories.contested(next),
+        identity
+      )
+  );
   const own =
     conflicts.state === "ready" &&
     conflicts.data.some(({ about }) => about.entity.store === "own")

@@ -509,6 +509,9 @@ export const teamGroupsMax = 20;
 /** The longest a Brain space's name may be. */
 export const teamGroupNameMax = 80;
 
+/** The most teams one Brain space may hold. */
+export const teamGroupTeamsMax = 200;
+
 /** One Brain space as an admin saves it: optional existing id, name, and its teams. */
 export interface TeamGroupInput {
   id?: string;

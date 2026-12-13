@@ -141,12 +141,14 @@ export const entityOut = ({
   name,
   unreadable,
   borrowed,
+  standsFor,
 }: StoredEntity): BrainEntityListed => ({
   entity: { store, id },
   kind,
   name,
   unreadable,
   borrowed,
+  ...(standsFor === undefined ? {} : { standsFor }),
 });
 
 const shelvedOut = ({

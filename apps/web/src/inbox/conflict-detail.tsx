@@ -175,10 +175,13 @@ export const ConflictBody = ({
   subject,
   busy: held,
   onSettled,
+  onChangedElsewhere,
 }: {
   subject: ConflictHomeItem;
   busy: boolean;
   onSettled: (said: string) => void;
+  /** Settled or changed elsewhere, so nothing was kept: Home reads what waits again, its count with it. */
+  onChangedElsewhere: (said: string) => void;
 }) => {
   const { t } = useLingui();
   const core = useCore();
@@ -194,12 +197,12 @@ export const ConflictBody = ({
     const { statement } = side;
     if (kept.state === "done") {
       onSettled(t`Kept: ${statement}`);
+    } else if (kept.state === "nothing") {
+      const elsewhere = t`This was settled or changed elsewhere. Look at it again in Memories.`;
+      setFailure(elsewhere);
+      onChangedElsewhere(elsewhere);
     } else {
-      setFailure(
-        kept.state === "nothing"
-          ? t`This was settled or changed elsewhere. Look at it again in Memories.`
-          : kept.message
-      );
+      setFailure(kept.message);
     }
     setBusy(false);
   };

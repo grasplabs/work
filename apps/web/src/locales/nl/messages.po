@@ -13339,13 +13339,11 @@ msgid "Most thorough, slowest"
 msgstr "Het grondigst, het traagst"
 
 #: src/apps/field-editor.tsx
-#: src/brain/organize-spaces-dialog.tsx
 #: src/settings/ai-providers.tsx
 msgid "Move {name} down"
 msgstr "{name} omlaag zetten"
 
 #: src/apps/field-editor.tsx
-#: src/brain/organize-spaces-dialog.tsx
 #: src/settings/ai-providers.tsx
 msgid "Move {name} up"
 msgstr "{name} omhoog zetten"
@@ -13365,6 +13363,14 @@ msgstr "Naar voren"
 #: src/frame/ui-words.tsx
 msgid "Move later"
 msgstr "Naar achteren"
+
+#: src/brain/organize-spaces-dialog.tsx
+msgid "Move space {position}, {name}, down"
+msgstr "Ruimte {position}, {name}, omlaag verplaatsen"
+
+#: src/brain/organize-spaces-dialog.tsx
+msgid "Move space {position}, {name}, up"
+msgstr "Ruimte {position}, {name}, omhoog verplaatsen"
 
 #: src/frame/panels/head.tsx
 msgid "Move the panel"
@@ -17415,7 +17421,6 @@ msgid "Remove {model} from favourites"
 msgstr "{model} uit favorieten verwijderen"
 
 #: src/activity/audit-event.tsx
-#: src/brain/organize-spaces-dialog.tsx
 #: src/chat/chat-files.tsx
 #: src/frame/ui-words.tsx
 #: src/onboarding/document-shelf.tsx
@@ -17475,6 +17480,10 @@ msgstr "Link verwijderen"
 #: src/frame/ui-words.tsx
 msgid "Remove picture"
 msgstr "Afbeelding verwijderen"
+
+#: src/brain/organize-spaces-dialog.tsx
+msgid "Remove space {position}, {name}"
+msgstr "Ruimte {position}, {name}, verwijderen"
 
 #: src/apps/field-editor.tsx
 msgid "Remove spaces at the start and end"
@@ -20009,6 +20018,10 @@ msgstr "Bronnen zeggen verschillende dingen. Kies wat Grasp moet houden."
 #: src/brain/sources-page.tsx
 msgid "Sources you may read"
 msgstr "Bronnen die je mag lezen"
+
+#: src/brain/organize-spaces-dialog.tsx
+msgid "Space {position} can hold up to {teamGroupTeamsMax} teams. Move some to another space."
+msgstr "Ruimte {position} kan tot {teamGroupTeamsMax} teams bevatten. Verplaats er een paar naar een andere ruimte."
 
 #. placeholder {0}: team.name
 #: src/brain/organize-spaces-dialog.tsx

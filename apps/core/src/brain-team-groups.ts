@@ -4,6 +4,7 @@ import {
   brainErrors,
   teamGroupNameMax,
   teamGroupsMax,
+  teamGroupTeamsMax,
 } from "@grasp-os/shared/brain";
 import type { Team, TeamGroup, TeamGroupInput } from "@grasp-os/shared/brain";
 import { requireAdmin } from "@grasp-os/shared/roles";
@@ -403,7 +404,7 @@ const saveSchema = z.strictObject({
       z.strictObject({
         id: z.string().trim().min(1).max(80).optional(),
         name: z.string().trim().min(1).max(teamGroupNameMax),
-        teamIds: z.array(z.string().trim().min(1)).max(200),
+        teamIds: z.array(z.string().trim().min(1)).max(teamGroupTeamsMax),
       })
     )
     .max(teamGroupsMax),
