@@ -534,26 +534,34 @@ const tryInChat = (
 const tabsOf = (
   shelves: Shelves,
   admin: boolean,
-  t: ReturnType<typeof useLingui>["t"]
+  i18n: I18n
 ): { value: Tab; label: string; count: number }[] => [
-  { value: "all", label: t({ message: "All", context: "skills" }), count: 0 },
+  {
+    value: "all",
+    label: i18n._(msg({ message: "All", context: "skills" })),
+    count: 0,
+  },
   {
     value: "company",
-    label: t({ message: "Company", context: "skills" }),
+    label: i18n._(msg({ message: "Company", context: "skills" })),
     count: 0,
   },
   {
     value: "teams",
-    label: t({ message: "Teams", context: "skills" }),
+    label: i18n._(msg({ message: "Teams", context: "skills" })),
     count: 0,
   },
-  { value: "mine", label: t({ message: "Mine", context: "skills" }), count: 0 },
+  {
+    value: "mine",
+    label: i18n._(msg({ message: "Mine", context: "skills" })),
+    count: 0,
+  },
   ...(shelves.proposed.length === 0
     ? []
     : [
         {
           value: "proposed" as const,
-          label: t({ message: "Proposed", context: "skills" }),
+          label: i18n._(msg({ message: "Proposed", context: "skills" })),
           count: shelves.proposed.length,
         },
       ]),
@@ -561,7 +569,7 @@ const tabsOf = (
     ? [
         {
           value: "approvals" as const,
-          label: t({ message: "Approvals", context: "skills" }),
+          label: i18n._(msg({ message: "Approvals", context: "skills" })),
           count: shelves.approvals.length,
         },
       ]
@@ -587,13 +595,13 @@ const Library = ({
   cardOf: (entry: LibrarySkill) => ReactNode;
   newSkill: ReactNode;
 }) => {
-  const { t } = useLingui();
+  const { i18n, t } = useLingui();
   const [tab, setTab] = useState<Tab>("all");
   const searched = query.trim();
   const needle = searched.toLocaleLowerCase();
   const found = (entries: LibrarySkill[]) =>
     entries.filter((entry) => matches(entry, needle, texts));
-  const tabs = tabsOf(shelves, admin, t);
+  const tabs = tabsOf(shelves, admin, i18n);
   // A tab that went (its last proposal added) gives way to All.
   const shown = tabs.some(({ value }) => value === tab) ? tab : "all";
   const every = [

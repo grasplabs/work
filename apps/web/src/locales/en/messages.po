@@ -3055,6 +3055,11 @@ msgctxt "every memory on the shelf"
 msgid "All"
 msgstr "All"
 
+#: src/brain/skills-page.tsx
+msgctxt "skills"
+msgid "All"
+msgstr "All"
+
 #: src/chat/chat-window.tsx
 msgid "All chats"
 msgstr "All chats"
@@ -3646,6 +3651,11 @@ msgstr "Applications"
 #: src/brain/overview-shelf.ts
 msgid "Applications and systems across teams"
 msgstr "Applications and systems across teams"
+
+#: src/brain/skills-page.tsx
+msgctxt "skills"
+msgid "Approvals"
+msgstr "Approvals"
 
 #: src/apps/app-webhooks.tsx
 #: src/binding-approvals.tsx
@@ -5732,6 +5742,11 @@ msgstr "Company"
 
 #: src/routes/_shell.connectors.index.tsx
 msgctxt "connectors the company connects"
+msgid "Company"
+msgstr "Company"
+
+#: src/brain/skills-page.tsx
+msgctxt "skills"
 msgid "Company"
 msgstr "Company"
 
@@ -12883,6 +12898,11 @@ msgstr "Microphone"
 msgid "Microphone level"
 msgstr "Microphone level"
 
+#: src/brain/skills-page.tsx
+msgctxt "skills"
+msgid "Mine"
+msgstr "Mine"
+
 #: src/settings/backdrop-settings.tsx
 #: src/settings/composer-settings.tsx
 msgid "Mint"
@@ -16351,6 +16371,11 @@ msgstr "Proposed"
 
 #: src/brain/skills-page.tsx
 msgctxt "a skill"
+msgid "Proposed"
+msgstr "Proposed"
+
+#: src/brain/skills-page.tsx
+msgctxt "skills"
 msgid "Proposed"
 msgstr "Proposed"
 
@@ -20617,6 +20642,11 @@ msgstr "Team size unknown."
 #: src/settings/sections.ts
 #: src/settings/teams.tsx
 #: src/workflows/start-run.tsx
+msgid "Teams"
+msgstr "Teams"
+
+#: src/brain/skills-page.tsx
+msgctxt "skills"
 msgid "Teams"
 msgstr "Teams"
 
