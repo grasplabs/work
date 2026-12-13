@@ -1,4 +1,4 @@
-import { clockPeriods } from "@grasp-os/workerflow/clock";
+import { clockPeriods, nextSlotAfter } from "@grasp-os/workerflow/clock";
 import { runDurableObjectAlarm, runInDurableObject } from "cloudflare:test";
 import { env, exports } from "cloudflare:workers";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
@@ -26,7 +26,12 @@ const ranSince = (
 const each = (value: number) =>
   Object.fromEntries(names.map((name) => [name, value]));
 
-/** Runs the clock's alarm, then waits for the tasks it started to settle. */
+/**
+ * Runs the clock's alarm, then waits for the tasks it started to settle.
+ * With the test's clock, `vi.waitFor` moves it on by its interval at each
+ * look, up to its timeout: the test below starts where that stays inside
+ * one minute.
+ */
 const alarm = async (): Promise<void> => {
   await runDurableObjectAlarm(clock(env));
   await vi.waitFor(
@@ -46,7 +51,17 @@ describe("connect's clock", () => {
   });
 
   it("runs every task on its own alarm, once a minute however often the alarm comes", async () => {
+    // A second into a minute past every due time the clock has recorded,
+    // if anything left one: the alarms below run in a minute of this
+    // test's own, wherever the real clock is in its own.
+    const recorded = await clock(env).tasks();
     vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(
+      nextSlotAfter(
+        "minute",
+        Math.max(Date.now(), ...recorded.map(({ dueAt }) => dueAt))
+      ) + 1000
+    );
     await exports.default.ensureClock();
     const before = await runsByTask();
     await alarm();
