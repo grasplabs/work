@@ -607,10 +607,6 @@ msgstr "{count, plural, one {Een webpagina op {where} openen} other {Webpagina's
 msgid "{count, plural, one {Reading # piece of work} other {Reading # pieces of work}}"
 msgstr "{count, plural, one {# stuk werk lezen} other {# stukken werk lezen}}"
 
-#: src/workflows/runs-panel.tsx
-msgid "{count, plural, one {Runs, # thing waiting for you} other {Runs, # things waiting for you}}"
-msgstr "{count, plural, one {Runs, # ding wacht op je} other {Runs, # dingen wachten op je}}"
-
 #: src/workflows/step-inspector.tsx
 msgid "{count, plural, one {Saving leaves {readers} broken until it's changed.} other {Saving leaves {readers} broken until they're changed.}}"
 msgstr "{count, plural, one {Sla je op, dan werkt {readers} pas weer na een aanpassing.} other {Sla je op, dan werken {readers} pas weer na een aanpassing.}}"
@@ -869,6 +865,10 @@ msgstr "{kinds}, tot {maxSize}"
 msgid "{kinds}. Pick where your company keeps them. I only read what you share."
 msgstr "{kinds}. Kies waar je organisatie ze bewaart. Ik lees alleen wat je deelt."
 
+#: src/workflows/workflow-menu.tsx
+msgid "{label} · {menu}"
+msgstr "{label} · {menu}"
+
 #: src/connections/connect-dialog.tsx
 msgid "{label} (optional)"
 msgstr "{label} (optioneel)"
@@ -1116,6 +1116,10 @@ msgstr "{name} is gewist."
 #: src/drafts/share-with-team.tsx
 msgid "{name} is live"
 msgstr "{name} is live"
+
+#: src/drafts/share-with-team.tsx
+msgid "{name} is live. Reload the page to see the changes."
+msgstr "{name} staat live. Laad de pagina opnieuw om de wijzigingen te zien."
 
 #: src/frame/ui-words.tsx
 msgid "{name} is not a kind of file this takes."
@@ -1798,6 +1802,10 @@ msgstr "{waiting, plural, one {# workflow heeft je nodig} other {# workflows heb
 #: src/drafts/share-with-team.tsx
 msgid "{waiting, plural, one {It uses # new kind of access. An admin approves that once.} other {It uses # new kinds of access. An admin approves those once.}}"
 msgstr "{waiting, plural, one {Het gebruikt # nieuw soort toegang. Een beheerder keurt dat één keer goed.} other {Het gebruikt # nieuwe soorten toegang. Een beheerder keurt die één keer goed.}}"
+
+#: src/workflows/workflow-menu.tsx
+msgid "{waiting, plural, one {Workflow menu, # thing waiting for you} other {Workflow menu, # things waiting for you}}"
+msgstr "{waiting, plural, one {Workflowmenu, er wacht # beslissing op je} other {Workflowmenu, er wachten # beslissingen op je}}"
 
 #: src/connections/integrations-band.tsx
 msgid "{waits, plural, one {# app waits for an admin} other {# apps wait for an admin}}"
@@ -4044,6 +4052,10 @@ msgstr "Terug naar verwijzing {number}"
 #: src/frame/ui-words.tsx
 msgid "Back to reference {number}-{mark}"
 msgstr "Terug naar verwijzing {number}-{mark}"
+
+#: src/workflows/workflow-menu.tsx
+msgid "Back to workflow"
+msgstr "Terug naar workflow"
 
 #: src/apps/app-workspace.tsx
 msgid "Back to your version"
@@ -7218,6 +7230,10 @@ msgstr "E-mail en agenda"
 #: src/settings/erasures.tsx
 msgid "Email and sign-ins"
 msgstr "E-mail en aanmeldingen"
+
+#: src/workflows/workflow-menu.tsx
+msgid "Email approval"
+msgstr "E-mailgoedkeuring"
 
 #: src/brain/interviews.tsx
 msgid "Email from Grasp is paused. No links or reminders go out by email for now. You can still copy each link and send it yourself. Contact Grasp if you didn’t expect this."
@@ -14080,6 +14096,10 @@ msgstr "Open leads en deals in het CRM."
 msgid "Open link"
 msgstr "Link openen"
 
+#: src/drafts/share-with-team.tsx
+msgid "Open Publish to see what’s holding it up."
+msgstr "Open ‘Publiceren’ om te zien wat er nog nodig is."
+
 #: src/chat/brain-questions.tsx
 #: src/routes/_shell.brain.$noteId.tsx
 msgid "Open questions"
@@ -14557,6 +14577,7 @@ msgctxt "a filter of workflows"
 msgid "Paused"
 msgstr "Gepauzeerd"
 
+#: src/workflows/workflow-menu.tsx
 #: src/workflows/workflow-rows.tsx
 #: src/workflows/workflow-status.tsx
 msgctxt "a workflow someone paused"
@@ -15420,6 +15441,7 @@ msgstr "Ontvangstbewijs"
 
 #: src/settings/event-sources.tsx
 #: src/workflows/runs-panel.tsx
+#: src/workflows/workflow-menu.tsx
 msgid "Recent runs"
 msgstr "Recente runs"
 
@@ -16067,6 +16089,10 @@ msgstr "Geeft terug"
 msgid "Review"
 msgstr "Beoordelen"
 
+#: src/workflows/workflow-menu.tsx
+msgid "Review in Inbox"
+msgstr "Beoordelen in Inbox"
+
 #: src/workflows/item-test.tsx
 msgid "Revision {draftRevision} on it"
 msgstr "Revisie {draftRevision} erop"
@@ -16362,6 +16388,7 @@ msgid "Runs"
 msgstr "Runs"
 
 #: src/routes/_shell.workflows.$workflow.tsx
+#: src/workflows/workflow-menu.tsx
 msgctxt "a workflow's builder view"
 msgid "Runs and tests"
 msgstr "Runs en tests"
@@ -16654,6 +16681,10 @@ msgstr "Zeg waarom de run stopt."
 #: src/workflows/canvas/workflow-canvas.tsx
 msgid "Schedule"
 msgstr "Schema"
+
+#: src/workflows/workflow-menu.tsx
+msgid "Schedule approval"
+msgstr "Planningsgoedkeuring"
 
 #: src/activity/pending.tsx
 msgid "Schedule for {workflow}"
@@ -17156,6 +17187,7 @@ msgid "Settings"
 msgstr "Instellingen"
 
 #: src/routes/_shell.workflows.$workflow.tsx
+#: src/workflows/workflow-menu.tsx
 #: src/workflows/workflow-section.tsx
 msgctxt "a workflow's view"
 msgid "Settings"
@@ -19357,6 +19389,10 @@ msgstr "De koppeling werkt niet meer. Workflows die hem gebruiken, wachten tot i
 msgid "The connection to Grasp dropped before this was confirmed. It may have gone through: check before you try again."
 msgstr "De verbinding met Grasp viel weg voordat dit bevestigd was. Het kan toch gelukt zijn: kijk dat na voordat je het opnieuw probeert."
 
+#: src/workflows/workflow-menu.tsx
+msgid "The connection trigger needs approval."
+msgstr "De verbindingstrigger heeft goedkeuring nodig."
+
 #: src/settings/event-source-activity.tsx
 msgid "The contents of this delivery are no longer kept."
 msgstr "De inhoud van deze levering wordt niet meer bewaard."
@@ -19465,6 +19501,10 @@ msgstr "Het concept slaagt nog niet: vraag Grasp in de chat om het op te lossen.
 #: src/pages/frame-failure.tsx
 msgid "The draft has errors. Ask Grasp in the chat to fix them."
 msgstr "Het concept bevat fouten. Vraag Grasp in de chat om ze te verbeteren."
+
+#: src/workflows/workflow-menu.tsx
+msgid "The email trigger needs approval."
+msgstr "De e-mailtrigger heeft goedkeuring nodig."
 
 #: src/binding-approvals.tsx
 msgid "The events its contract admits"
@@ -19743,6 +19783,10 @@ msgstr "Dezelfde pijn in andere teams"
 msgid "The same wait each time"
 msgstr "Elke keer even lang wachten"
 
+#: src/workflows/workflow-menu.tsx
+msgid "The schedule needs approval."
+msgstr "De planning heeft goedkeuring nodig."
+
 #: src/home/home-item-text.ts
 msgid "The schedule of {workflowName} stopped"
 msgstr "Het schema van {workflowName} is gestopt"
@@ -19843,6 +19887,10 @@ msgstr "Het team in {field}"
 msgid "The test data wasn't reset. Try again."
 msgstr "De testgegevens zijn niet teruggezet. Probeer het opnieuw."
 
+#: src/workflows/workflow-menu.tsx
+msgid "The trigger can’t start this workflow."
+msgstr "De trigger kan deze workflow niet starten."
+
 #: src/apps/data-model-changes.tsx
 msgid "The values of {from} in {table} move to {to}."
 msgstr "De waarden van {from} in {table} gaan naar {to}."
@@ -19870,6 +19918,10 @@ msgstr "De stem kon dat niet uitspreken. Probeer het opnieuw."
 #: src/error-words.ts
 msgid "The voice is busy. Try again in a moment."
 msgstr "De stem is bezet. Probeer het zo meteen opnieuw."
+
+#: src/workflows/workflow-menu.tsx
+msgid "The webhook needs approval."
+msgstr "De webhook heeft goedkeuring nodig."
 
 #: src/apps/app-webhooks.tsx
 msgid "The webhook's secret"
@@ -21321,6 +21373,10 @@ msgstr "Deze workflow bevat fouten. Vraag Grasp in de chat om ze te verbeteren e
 msgid "This workflow hasn't been published yet, so nothing can start it. Publish it, then add the trigger."
 msgstr "Deze workflow is nog niet gepubliceerd, dus niets kan hem starten. Publiceer hem en voeg daarna de trigger toe."
 
+#: src/workflows/workflow-menu.tsx
+msgid "This workflow is paused, but existing runs can finish."
+msgstr "Deze workflow is gepauzeerd, maar lopende uitvoeringen kunnen nog worden afgerond."
+
 #: src/error-words.ts
 msgid "This workflow is paused, so it doesn't start new runs. Someone who builds it can resume it."
 msgstr "Deze workflow is gepauzeerd, dus hij start geen nieuwe runs. Iemand die hem bouwt, kan hem hervatten."
@@ -21666,13 +21722,13 @@ msgstr "Trigger"
 msgid "Trigger {trigger}"
 msgstr "Trigger {trigger}"
 
-#: src/workflows/workflow-section.tsx
-msgid "Trigger can't start it"
-msgstr "Trigger kan hem niet starten"
+#: src/workflows/workflow-menu.tsx
+msgid "Trigger approval"
+msgstr "Triggergoedkeuring"
 
-#: src/workflows/workflow-section.tsx
-msgid "Trigger waits for an admin"
-msgstr "Trigger wacht op een beheerder"
+#: src/workflows/workflow-menu.tsx
+msgid "Trigger blocked"
+msgstr "Trigger geblokkeerd"
 
 #: src/workflows/workflow-triggers.tsx
 msgid "Triggers"
@@ -22308,6 +22364,10 @@ msgstr "Bekijken op de kaart"
 msgid "View only"
 msgstr "Alleen bekijken"
 
+#: src/workflows/workflow-menu.tsx
+msgid "View triggers"
+msgstr "Triggers bekijken"
+
 #: src/activity/audit-words.ts
 msgid "Viewed something as Grasp staff"
 msgstr "Als Grasp-medewerker iets bekeken"
@@ -22681,6 +22741,10 @@ msgstr "Webpagina's"
 #: src/workflows/canvas/workflow-canvas.tsx
 msgid "Webhook"
 msgstr "Webhook"
+
+#: src/workflows/workflow-menu.tsx
+msgid "Webhook approval"
+msgstr "Webhookgoedkeuring"
 
 #: src/workflows/trigger-description.ts
 msgid "Webhook trigger"
@@ -23756,6 +23820,10 @@ msgstr "Workflowactie"
 #: src/workflows/step-inspector.tsx
 msgid "Workflow finishes"
 msgstr "Workflow eindigt"
+
+#: src/workflows/workflow-menu.tsx
+msgid "Workflow menu"
+msgstr "Workflowmenu"
 
 #: src/routes/_shell.workflows.$workflow_.runs.$run.tsx
 #: src/routes/_shell.workflows.$workflow.tsx

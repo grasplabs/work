@@ -18,14 +18,12 @@ import type {
   TriggerKind,
   WorkflowTrigger,
 } from "@grasp-os/shared/workflow-triggers";
-import { Button } from "@grasp-os/ui/components/button";
 import { Icon, WorkflowIcon } from "@grasp-os/ui/lib/icons";
 import { duration, font, media, space } from "@grasp-os/ui/lib/tokens.stylex";
 import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 import {
   createFileRoute,
-  Link,
   useNavigate,
   useRouter,
 } from "@tanstack/react-router";
@@ -63,7 +61,7 @@ import type { TriggerBlock } from "../workflows/overview.ts";
 import { workflowSearchOf } from "../workflows/page-search.ts";
 import type { WorkflowView } from "../workflows/page-search.ts";
 import { readWorkflowNames, workflowVersions } from "../workflows/reads.ts";
-import { RunsToggle, WorkflowRunsPanel } from "../workflows/runs-panel.tsx";
+import { WorkflowRunsPanel } from "../workflows/runs-panel.tsx";
 import type { WorkflowSettingsSection } from "../workflows/settings-sections.ts";
 import { StartIndependentRun } from "../workflows/start-run.tsx";
 import type { RunFace } from "../workflows/start-run.tsx";
@@ -72,6 +70,7 @@ import type { TracesPart } from "../workflows/traces.tsx";
 import { useWorkflowDraft } from "../workflows/use-workflow-draft.ts";
 import type { DraftStore } from "../workflows/use-workflow-editing.ts";
 import { LiveFlow, WorkflowFlow } from "../workflows/workflow-flow.tsx";
+import { WorkflowMenu } from "../workflows/workflow-menu.tsx";
 import { WorkflowSettings } from "../workflows/workflow-settings.tsx";
 import { PauseControl, WorkflowStatus } from "../workflows/workflow-status.tsx";
 
@@ -95,7 +94,7 @@ import { PauseControl, WorkflowStatus } from "../workflows/workflow-status.tsx";
 //   triggers and History among them.
 //
 // For its builders these are the sidebar's rows (workflow-section.tsx), and
-// the bar keeps Publish; anyone else has Settings in the bar.
+// the bar keeps Publish. Everyone can open Settings from the menu.
 
 // The canvas comes in softly as it is shown again.
 const fadeIn = stylex.keyframes({
@@ -141,11 +140,6 @@ const styles = stylex.create({
     width: "100%",
     paddingBlockStart: `calc(${space["7"]} + ${space["6"]})`,
     paddingInline: space["6"],
-  },
-  // In the bar's small words, its "Allow it" too, as #2503's bar draws them.
-  state: {
-    fontSize: font.textXs,
-    lineHeight: font.textXsLine,
   },
 });
 
@@ -261,13 +255,7 @@ const useViewNames = () => {
   } satisfies Record<WorkflowView, string>;
 };
 
-/**
- * Its bar: the trail to it, and past it to the view open; where it stands
- * only while it is paused or its triggers can't start it (General, in its
- * Settings, says it always); on its canvas, the button that shows its runs;
- * Settings for anyone who doesn't build it, whose sidebar has it; for its
- * builders, Publish, the one lime action.
- */
+/** The trail, the workflow menu and, for builders, Publish. */
 const WorkflowBar = ({
   resource,
   blocked,
@@ -279,8 +267,8 @@ const WorkflowBar = ({
   draft,
   members,
   running,
-  pending,
-  runs,
+  waiting,
+  latest,
   onShared,
 }: {
   resource: WorkflowResource;
@@ -298,10 +286,8 @@ const WorkflowBar = ({
   members: readonly SubjectMember[] | undefined;
   /** Whether Grasp works on it, or checks it. */
   running: boolean;
-  /** Whether it is shared and has changes only its builders see. */
-  pending: boolean;
-  /** The button that shows its runs beside the canvas; none on a view. */
-  runs: ReactNode;
+  waiting: number;
+  latest: WorkflowDraft | undefined;
   onShared: () => void;
 }) => {
   const viewNames = useViewNames();
@@ -319,24 +305,19 @@ const WorkflowBar = ({
           },
           { label: viewNames[view] },
         ];
-  // Where it stands, said in the bar only where it stops runs from starting.
-  const stopped = paused || (live !== null && blocked !== null);
   return (
     <ItemBar
       actions={
         <>
-          {runs}
-          {builder || view === "settings" ? null : (
-            <Button asChild size="sm" variant="ghost">
-              <Link
-                params={{ workflow: resource.id }}
-                search={{ view: "settings" }}
-                to="/workflows/$workflow"
-              >
-                {viewNames.settings}
-              </Link>
-            </Button>
-          )}
+          <WorkflowMenu
+            admin={admin}
+            builder={builder}
+            blocked={live === null ? null : blocked}
+            paused={paused}
+            view={view}
+            waiting={waiting}
+            workflow={resource.id}
+          />
           {builder ? (
             <ShareWithTeam
               // Sharing is a row of its sidebar (workflow-section.tsx).
@@ -344,7 +325,9 @@ const WorkflowBar = ({
               draft={draft}
               members={members ?? []}
               onShared={onShared}
-              pending={pending}
+              draftBlocked={
+                latest?.revision === draft?.revision && latest?.diagram === null
+              }
               running={running}
               shared={{
                 subject: { kind: "workflow", id: resource.id },
@@ -358,24 +341,8 @@ const WorkflowBar = ({
         </>
       }
       back={back}
-      // Short, and to be seen where it opens: beside the docked chat too.
-      compactState
       crumbs={crumbs}
       name={label}
-      state={
-        stopped ? (
-          <span {...stylex.props(styles.state)}>
-            <WorkflowStatus
-              admin={admin}
-              blocked={blocked}
-              builder={builder}
-              live={live}
-              paused={paused}
-              who={members === undefined ? undefined : memberNames(members)}
-            />
-          </span>
-        ) : undefined
-      }
     />
   );
 };
@@ -650,19 +617,11 @@ const WorkflowResourceView = ({
             reread();
             setShares((before) => before + 1);
           }}
-          pending={unpublished}
           resource={resource}
-          runs={
-            view === undefined ? (
-              <RunsToggle
-                waiting={
-                  going.decisions.state === "ready"
-                    ? going.decisions.data.length
-                    : 0
-                }
-              />
-            ) : null
+          waiting={
+            going.decisions.state === "ready" ? going.decisions.data.length : 0
           }
+          latest={latest}
           running={chat.busy}
           paused={paused}
           view={view}

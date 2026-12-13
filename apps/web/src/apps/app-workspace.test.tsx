@@ -683,8 +683,8 @@ const shareWith = async (name: string): Promise<void> => {
 };
 
 /** Whether `element` is the page's main action. */
-const lime = (element: HTMLElement): boolean =>
-  element.dataset.variant === "default";
+const highlighted = (element: HTMLElement): boolean =>
+  element.dataset.variant === "success";
 
 /** Share, in the bar. */
 const shareButton = (): HTMLButtonElement => button("Share");
@@ -2750,7 +2750,7 @@ describe(AppWorkspace, () => {
     );
     await settled();
     const before = {
-      lime: lime(publishButton()),
+      highlighted: highlighted(publishButton()),
       asked: [...asked],
     };
 
@@ -2780,7 +2780,7 @@ describe(AppWorkspace, () => {
       after: { panel: panel() !== null, toasts: toasts() },
     }).toStrictEqual({
       // Nobody looks at the check as the workspace opens: core runs none.
-      before: { lime: true, asked: [] },
+      before: { highlighted: true, asked: [] },
       // Publish waits for the check its dialog asked for.
       checking: {
         facts: ["None yet", "Only its builders", "Checking it…"],
@@ -2796,6 +2796,40 @@ describe(AppWorkspace, () => {
       calls: [],
       // A first version has none before it to go back to: no Undo.
       after: { panel: false, toasts: ["Invoices is live"] },
+    });
+  });
+
+  it("confirms a completed publish and asks for a reload when the page cannot refresh", async () => {
+    const fake = fakeApps({ currentVersion: null });
+    const revisions: number[] = [];
+    const { router } = await opened(
+      fake.apps,
+      builder,
+      "chat-published",
+      async () => await Promise.resolve(watching()),
+      undefined,
+      async () => await Promise.resolve(draftOf("invoice-desk")),
+      async (_app, revision) => {
+        revisions.push(revision);
+        return await Promise.resolve(fake.published(1));
+      },
+      async () => await Promise.resolve(changesOf())
+    );
+    await settled();
+    await press(publishButton());
+    const refresh = vi
+      .spyOn(router, "invalidate")
+      .mockRejectedValueOnce(new Error("Cannot refresh"));
+    await press(panelButton("Publish"));
+    refresh.mockRestore();
+    expect({
+      revisions,
+      panel: panel() !== null,
+      toasts: toasts(),
+    }).toStrictEqual({
+      revisions: [1],
+      panel: false,
+      toasts: ["Invoices is live. Reload the page to see the changes."],
     });
   });
 
@@ -3037,7 +3071,7 @@ describe(AppWorkspace, () => {
         )
     );
     await settled();
-    const before = { lime: lime(shareButton()) };
+    const before = { highlighted: highlighted(shareButton()) };
 
     await press(shareButton());
     const shown = {
@@ -3053,7 +3087,7 @@ describe(AppWorkspace, () => {
       calls: fake.calls,
     }).toStrictEqual({
       // Publish is the page's main action, never Share.
-      before: { lime: false },
+      before: { highlighted: false },
       shown: { title: "Share Invoices", sees: true },
       published: [],
       calls: ["share team:t-fin as user"],
@@ -3463,7 +3497,7 @@ describe(AppWorkspace, () => {
     );
     await settled();
     const line = changesLine()?.textContent ?? "";
-    const main = lime(publishButton());
+    const main = highlighted(publishButton());
 
     await press(publishButton());
     await press(panelButton("Publish"));
