@@ -145,7 +145,9 @@ const opened = async (
   const attachedWith: (string | undefined)[] = [];
   /** The files each question sent names. */
   const named: string[][] = [];
+  const rename = vi.fn<(id: string, title: string) => Promise<void>>();
   const chats = {
+    rename,
     offered: async () =>
       await Promise.resolve({ models: ["openai/gpt-5"], efforts: {} }),
     watchList: async (onUpdate: (update: ChatListUpdate) => void) => {
@@ -241,7 +243,7 @@ const opened = async (
     await router.load();
   });
   await settled();
-  return { asked, attachedWith, named, router };
+  return { asked, attachedWith, named, rename, router };
 };
 
 /** The box to ask in, if the page has one. */
@@ -354,6 +356,46 @@ const buttonLabelled = (name: string): HTMLButtonElement | undefined =>
   [...document.querySelectorAll("button")].find(
     (each) => each.getAttribute("aria-label") === name || wordsOf(each) === name
   );
+
+const press = async (control: HTMLElement | undefined) => {
+  if (control === undefined) {
+    throw new Error("Missing chat control");
+  }
+  await act(async () => {
+    control.click();
+    await Promise.resolve();
+  });
+  await settled();
+};
+
+const renameField = () =>
+  document.querySelector<HTMLInputElement>(
+    '[role="dialog"] input[aria-label="Rename"]'
+  );
+
+const renameFromMenu = async (title: string) => {
+  await press(buttonLabelled("More for this chat"));
+  await press(
+    [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find(
+      (item) => wordsOf(item) === "Rename"
+    )
+  );
+  const field = renameField();
+  if (field === null) {
+    throw new Error("Missing rename field");
+  }
+  const openedWith = { title: field.value, limit: field.maxLength };
+  await act(async () => {
+    Reflect.getOwnPropertyDescriptor(
+      HTMLInputElement.prototype,
+      "value"
+    )?.set?.call(field, title);
+    field.dispatchEvent(new Event("input", { bubbles: true }));
+    await Promise.resolve();
+  });
+  await press(buttonNamed("Save"));
+  return openedWith;
+};
 
 /** Whether the box offers Stop, and Send, and shows Grasp working. */
 const offered = () => ({
@@ -468,6 +510,43 @@ describe("a chat's own page", () => {
     forgetActiveChats();
     setActiveChat(undefined, "chat");
     seen.chat = undefined;
+  });
+
+  it("opens Rename from the chat menu and waits for Save before closing the popup and showing the new title", async () => {
+    const { rename } = await opened("leave");
+    const saved = Promise.withResolvers<boolean>();
+    rename.mockImplementationOnce(async () => {
+      await saved.promise;
+    });
+    const openedWith = await renameFromMenu("Annual leave");
+    const waiting = renameField()?.readOnly;
+    await act(async () => {
+      saved.resolve(true);
+      await saved.promise;
+    });
+    await settled();
+
+    expect(openedWith).toStrictEqual({ title: "Chat leave", limit: 200 });
+    expect(waiting).toBeTruthy();
+    expect(rename).toHaveBeenCalledExactlyOnceWith("leave", "Annual leave");
+    expect(renameField()).toBeNull();
+    expect(document.querySelector("header")?.textContent).toContain(
+      "Annual leave"
+    );
+  });
+
+  it("keeps the typed title in the popup and the original on the page when the rename fails", async () => {
+    const { rename } = await opened("leave");
+    rename.mockRejectedValueOnce(new Error("Core refused"));
+    await renameFromMenu("Annual leave");
+
+    expect(renameField()?.value).toBe("Annual leave");
+    expect(document.querySelector('[role="dialog"]')?.textContent).toContain(
+      "The chat couldn't be renamed. Try again."
+    );
+    expect(document.querySelector("header")?.textContent).toContain(
+      "Chat leave"
+    );
   });
 
   it("keeps its own chat open and asks only in it when something late selects another", async () => {
