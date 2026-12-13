@@ -5612,7 +5612,6 @@ msgstr "Acantilados"
 msgid "Close"
 msgstr "Cerrar"
 
-#: src/frame/page-panel.tsx
 #: src/frame/ui-words.tsx
 msgctxt "close a dialog or panel"
 msgid "Close"

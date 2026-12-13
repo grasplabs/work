@@ -14,7 +14,7 @@ import { act, useState } from "react";
 import type { ReactNode } from "react";
 import { createRoot } from "react-dom/client";
 import type { Root } from "react-dom/client";
-import { afterEach, describe, expect, it } from "vite-plus/test";
+import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
 import { FloatingSidebarTrigger } from "./app-frame.tsx";
 import {
@@ -22,6 +22,7 @@ import {
   useOwnSidebarTrigger,
 } from "./header-presence.tsx";
 import { PageCrumbs } from "./page-crumbs.tsx";
+import { PagePanel, PageWithPanel } from "./page-panel.tsx";
 import { SiteHeader } from "./site-header.tsx";
 
 Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
@@ -104,6 +105,38 @@ const renderRoute = async (
   });
 };
 
+/** A ResizeObserver that is never told: the card keeps the width it was drawn at. */
+class Unwatched {
+  watching = false;
+  observe() {
+    this.watching = true;
+  }
+  disconnect() {
+    this.watching = false;
+  }
+}
+
+/** A workflow's page: its own bar, and its runs open in the card in its place. */
+const WorkflowWithRuns = () => {
+  const [runs, setRuns] = useState(true);
+  return (
+    <PageWithPanel>
+      <SiteHeader crumbs={[{ label: "Workflow" }]} />
+      <PagePanel byRequest label="Runs" onOpenChange={setRuns} open={runs}>
+        <aside aria-label="Runs">Recent runs</aside>
+      </PagePanel>
+    </PageWithPanel>
+  );
+};
+
+/** The sidebar buttons a person can reach: not on a page out of reach. */
+const reachedTriggers = () =>
+  [
+    ...document.querySelectorAll<HTMLButtonElement>(
+      '[data-slot="sidebar-trigger"]'
+    ),
+  ].filter((each) => each.closest("[inert]") === null);
+
 const OwnTriggerRegistrant = () => {
   useOwnSidebarTrigger();
   return null;
@@ -145,6 +178,49 @@ describe("FloatingSidebarTrigger, HeaderPresenceProvider, and PageCrumbs", () =>
     });
     root = undefined;
     document.body.replaceChildren();
+    vi.restoreAllMocks();
+    vi.unstubAllGlobals();
+  });
+
+  it("floats the sidebar's button over a page's panel that takes the card with the page's bar, and hands it back to the bar as the panel closes", async () => {
+    // A chat docked beside a workflow on a laptop's window, the sidebar folded.
+    vi.stubGlobal("ResizeObserver", Unwatched);
+    vi.stubGlobal("innerWidth", 1440);
+    vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockReturnValue(
+      DOMRect.fromRect({ width: 766, height: 800 })
+    );
+    await renderRoute(<WorkflowWithRuns />, { sidebarOpen: false });
+    const inCard = reachedTriggers();
+    const floating = {
+      count: inCard.length,
+      bar: inCard[0]?.closest('[data-slot="app-shell-header"]') !== null,
+    };
+    await act(async () => {
+      inCard[0]?.click();
+      await Promise.resolve();
+    });
+    const opened = inCard[0]?.getAttribute("aria-expanded");
+    await act(async () => {
+      document
+        .querySelector<HTMLButtonElement>(
+          '[data-slot="app-shell-page-in-card"] button[aria-label="Close"]'
+        )
+        ?.click();
+      await Promise.resolve();
+    });
+    const all = [...document.querySelectorAll('[data-slot="sidebar-trigger"]')];
+    expect({
+      floating,
+      opened,
+      closed: {
+        count: all.length,
+        bar: all[0]?.closest('[data-slot="app-shell-header"]') !== null,
+      },
+    }).toStrictEqual({
+      floating: { count: 1, bar: false },
+      opened: "true",
+      closed: { count: 1, bar: true },
+    });
   });
 
   it("hands the sidebar toggle to the page when folded or over a phone chat", async () => {

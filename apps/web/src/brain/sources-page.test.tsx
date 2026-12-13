@@ -255,21 +255,26 @@ class Watching {
 }
 
 /**
- * The card the frame reads to seat the page's panel, on a window `across`:
- * the whole window under 1024px, where the sidebar is a sheet, else beside it.
+ * A window `across`, and the card the frame reads to seat the page's panel:
+ * the whole window under 1024px, where the sidebar is a sheet, else beside
+ * it, or `card` across when a chat docked beside the page narrows it.
  */
-const windowOf = (across: number) => {
+const windowOf = (
+  across: number,
+  card = across < 1024 ? across : across - 252
+) => {
+  vi.stubGlobal("innerWidth", across);
   vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockReturnValue(
-    DOMRect.fromRect({
-      width: across < 1024 ? across : across - 252,
-      height: 800,
-    })
+    DOMRect.fromRect({ width: card, height: 800 })
   );
 };
 
-/** The window made `across` wide under the drawn page, as docking the chat or turning a tablet does. */
-const resizedTo = async (across: number): Promise<void> => {
-  windowOf(across);
+/** The chat docked beside the page on a laptop's window: the card 766px across. */
+const DOCKED = [1440, 766] as const;
+
+/** The window made `across` wide under the drawn page, its card `card`, as docking the chat or turning a tablet does. */
+const resizedTo = async (across: number, card?: number): Promise<void> => {
+  windowOf(across, card);
   await act(async () => {
     for (const told of watchers) {
       told();
@@ -279,14 +284,25 @@ const resizedTo = async (across: number): Promise<void> => {
   await settle();
 };
 
-/** Where the opened source stands: beside the page, in a sheet over it, or nowhere. */
-const placed = (): "beside" | "sheet" | "none" => {
+/** Whether the shelf is out of reach, the opened source in its place. */
+const shelfAway = () =>
+  document.querySelector("h1")?.closest("[inert]") !== null;
+
+/** Where the opened source stands: beside the page, in the card in the shelf's place, in a sheet over it, or nowhere. */
+const placed = (): "beside" | "card" | "sheet" | "none" => {
   if (
     document.querySelector(
       "[data-slot=app-shell-page-panel] [data-slot=side-panel]"
     ) !== null
   ) {
     return "beside";
+  }
+  if (
+    document.querySelector(
+      "[data-slot=app-shell-page-in-card] [data-slot=side-panel]"
+    ) !== null
+  ) {
+    return "card";
   }
   return document.querySelector('[role="dialog"] [data-slot=side-panel]') ===
     null
@@ -911,6 +927,10 @@ const sidePanelButton = (label: string): HTMLButtonElement | undefined =>
     ),
   ].find((each) => each.textContent.trim() === label);
 
+/** Whether the opened source's Upload new version says it is at work. */
+const uploading = () =>
+  sidePanelButton("Upload new version")?.getAttribute("aria-busy");
+
 /** Presses the button whose text starts with `label`. */
 const press = async (label: string): Promise<void> => {
   const button = [...document.querySelectorAll("button")].find((each) =>
@@ -1369,47 +1389,134 @@ describe(SourcesPage, () => {
     });
   });
 
-  it("keeps a source open in sight as the card narrows and widens, and shows a card pressed while it is narrow", async () => {
+  it("keeps a source open in the card in the shelf's place as a chat docks beside the page, over nothing, closed by its close or Escape, and beside the page again as the chat goes", async () => {
     await shown([]);
     await press("Handbook");
     const wide = placed();
-    // The chat docked beside the page: too narrow for the panel beside it.
-    await resizedTo(1030);
-    const narrowed = {
+    // The chat docked beside the page: too narrow for the panel beside it, the window not.
+    await resizedTo(...DOCKED);
+    const docked = {
       placed: placed(),
       text: panel().includes("Invoices are paid on Fridays."),
+      // Not modal: no sheet; the shelf out of reach in its place.
+      sheet: document.querySelector('[role="dialog"]') !== null,
+      shelf: shelfAway(),
     };
     await act(async () => {
-      document.dispatchEvent(
-        new KeyboardEvent("keydown", { key: "Escape", bubbles: true })
-      );
+      document
+        .querySelector<HTMLButtonElement>(
+          '[data-slot=app-shell-page-in-card] button[aria-label="Close"]'
+        )
+        ?.click();
       await Promise.resolve();
     });
     await settle();
-    const closed = placed();
+    const closed = {
+      placed: placed(),
+      shelf: shelfAway(),
+      focus: document.activeElement?.textContent,
+    };
     await press("Board minutes");
     const pressed = {
       placed: placed(),
       text: panel().includes("Board minutes"),
     };
+    await act(async () => {
+      document
+        .querySelector(
+          "[data-slot=app-shell-page-in-card] [data-slot=side-panel]"
+        )
+        ?.dispatchEvent(
+          new KeyboardEvent("keydown", {
+            key: "Escape",
+            bubbles: true,
+            cancelable: true,
+          })
+        );
+      await Promise.resolve();
+    });
+    await settle();
+    const escaped = {
+      placed: placed(),
+      focus: document.activeElement?.textContent,
+    };
+    await press("Board minutes");
     await resizedTo(1440);
 
     expect({
       wide,
-      narrowed,
+      docked,
       closed,
       pressed,
-      widened: { placed: placed(), text: panel().includes("Board minutes") },
+      escaped,
+      undocked: { placed: placed(), text: panel().includes("Board minutes") },
     }).toStrictEqual({
       wide: "beside",
-      narrowed: { placed: "sheet", text: true },
-      closed: "none",
-      pressed: { placed: "sheet", text: true },
-      widened: { placed: "beside", text: true },
+      docked: { placed: "card", text: true, sheet: false, shelf: true },
+      closed: { placed: "none", shelf: false, focus: "Handbook" },
+      pressed: { placed: "card", text: true },
+      escaped: { placed: "none", focus: "Board minutes" },
+      undocked: { placed: "beside", text: true },
     });
   });
 
-  it("keeps a file picked in the opened source, and focus in it, as the card narrows and widens", async () => {
+  it("closes a source open in the card on Back, the shelf back with focus on its card, and opens it there again on Forward", async () => {
+    const { router } = await shown([]);
+    await resizedTo(...DOCKED);
+    // The card pressed takes focus, as a browser's click gives it.
+    await act(async () => {
+      [...document.querySelectorAll<HTMLElement>("[data-card-open]")]
+        .find((each) => each.textContent.startsWith("Handbook"))
+        ?.focus();
+      await Promise.resolve();
+    });
+    await press("Handbook");
+    const opened = placed();
+    await act(async () => {
+      router.history.back();
+      await router.load();
+    });
+    await settle();
+    const back = {
+      placed: placed(),
+      shelf: shelfAway(),
+      focus: document.activeElement?.textContent,
+    };
+    await act(async () => {
+      router.history.forward();
+      await router.load();
+    });
+    await settle();
+    expect({
+      opened,
+      back,
+      forward: {
+        placed: placed(),
+        text: panel().includes("Invoices are paid on Fridays."),
+        focus: document.activeElement?.getAttribute("aria-label"),
+      },
+    }).toStrictEqual({
+      opened: "card",
+      back: { placed: "none", shelf: false, focus: "Handbook" },
+      forward: { placed: "card", text: true, focus: "Close" },
+    });
+  });
+
+  it("gives the close focus as a source opens in the card while its text loads", async () => {
+    const read = Promise.withResolvers<boolean>();
+    await shown([], { firstRead: read.promise });
+    await resizedTo(...DOCKED);
+    await press("Handbook");
+    const loading = {
+      placed: placed(),
+      focus: document.activeElement?.getAttribute("aria-label"),
+    };
+    read.resolve(true);
+    await settle();
+    expect(loading).toStrictEqual({ placed: "card", focus: "Close" });
+  });
+
+  it("keeps a file picked in the opened source, and focus in it, as a chat docks, the window shrinks to a phone's and widens again", async () => {
     await shown([]);
     await press("Handbook");
     const { picker } = versionFormOf();
@@ -1422,12 +1529,19 @@ describe(SourcesPage, () => {
       upload?.focus();
       await Promise.resolve();
     });
-    await resizedTo(1030);
-    const narrowed = placed();
+    await resizedTo(...DOCKED);
+    const docked = {
+      placed: placed(),
+      focused:
+        document.activeElement?.closest("[data-slot=side-panel]") !== null,
+    };
+    await resizedTo(390);
+    const phone = placed();
     await resizedTo(1440);
 
     expect({
-      narrowed,
+      docked,
+      phone,
       widened: placed(),
       same: sidePanelButton("Upload new version") === upload,
       chosen: upload?.getAttribute("aria-disabled"),
@@ -1435,7 +1549,8 @@ describe(SourcesPage, () => {
       focused:
         document.activeElement?.closest("[data-slot=side-panel]") !== null,
     }).toStrictEqual({
-      narrowed: "sheet",
+      docked: { placed: "card", focused: true },
+      phone: "sheet",
       widened: "beside",
       same: true,
       chosen: null,
@@ -1443,13 +1558,13 @@ describe(SourcesPage, () => {
     });
   });
 
-  it("keeps a delete under way as the card narrows, its button working and not to be pressed again", async () => {
+  it("keeps a delete under way as a chat docks beside the page, its button working and not to be pressed again", async () => {
     const deleted = Promise.withResolvers<boolean>();
     const { calls } = await shown([], { deleting: deleted.promise });
     await press("Handbook");
     await press("Delete");
     await press("Delete for good");
-    await resizedTo(1030);
+    await resizedTo(...DOCKED);
     const button = sidePanelButton("Delete");
     const busy = button?.getAttribute("aria-busy");
     await act(async () => {
@@ -1469,6 +1584,38 @@ describe(SourcesPage, () => {
       busy: "true",
       askedAgain: false,
       calls: ["deleteUpload u-1"],
+    });
+  });
+
+  it("keeps a new version uploading as a chat docks and goes and the window shrinks to a phone's, sent once", async () => {
+    const versioned = Promise.withResolvers<boolean>();
+    const { calls } = await shown([], { versioning: versioned.promise });
+    await press("Handbook");
+    const { picker, form } = versionFormOf();
+    await pick(
+      picker,
+      new File(["WEBVTT"], "handbook.vtt", { type: "text/vtt" })
+    );
+    await submitted(form);
+    await resizedTo(...DOCKED);
+    const docked = { placed: placed(), busy: uploading() };
+    await resizedTo(390);
+    const phone = { placed: placed(), busy: uploading() };
+    await resizedTo(1440);
+    const undocked = { placed: placed(), busy: uploading() };
+    versioned.resolve(true);
+    await settle();
+
+    expect({
+      docked,
+      phone,
+      undocked,
+      calls: calls.filter((call) => call.startsWith("uploadVersion")),
+    }).toStrictEqual({
+      docked: { placed: "card", busy: "true" },
+      phone: { placed: "sheet", busy: "true" },
+      undocked: { placed: "beside", busy: "true" },
+      calls: ["uploadVersion u-1 handbook.vtt"],
     });
   });
 
@@ -1541,23 +1688,38 @@ describe(SourcesPage, () => {
     });
   });
 
-  it("gives focus to the card that took the place of the upload deleted", async () => {
-    await shown([]);
-    await press("Handbook");
-    const at = [...document.querySelectorAll("[data-card-open]")].findIndex(
-      (each) => each.textContent.includes("Handbook")
-    );
-    await press("Delete");
-    await press("Delete for good");
-    await settle();
-    const cards = [...document.querySelectorAll("[data-card-open]")];
+  it.each([
+    ["beside the shelf", undefined],
+    ["in the card in the shelf's place", DOCKED],
+  ] as const)(
+    "gives focus to the card that took the place of the upload deleted %s",
+    async (_where, docked) => {
+      await shown([]);
+      if (docked !== undefined) {
+        await resizedTo(...docked);
+      }
+      await press("Handbook");
+      const at = [...document.querySelectorAll("[data-card-open]")].findIndex(
+        (each) => each.textContent.includes("Handbook")
+      );
+      await press("Delete");
+      await press("Delete for good");
+      await settle();
+      const cards = [...document.querySelectorAll("[data-card-open]")];
 
-    expect({
-      closed: panel(),
-      focus: document.activeElement === cards[Math.min(at, cards.length - 1)],
-      handbook: cards.some((each) => each.textContent.includes("Handbook")),
-    }).toStrictEqual({ closed: "", focus: true, handbook: false });
-  });
+      expect({
+        closed: panel(),
+        focus: document.activeElement === cards[Math.min(at, cards.length - 1)],
+        handbook: cards.some((each) => each.textContent.includes("Handbook")),
+        placed: placed(),
+      }).toStrictEqual({
+        closed: "",
+        focus: true,
+        handbook: false,
+        placed: "none",
+      });
+    }
+  );
 
   it("gives focus on a phone to the card that took the place of the upload deleted, though the shelf lists again after the sheet closed", async () => {
     const relisted = Promise.withResolvers<boolean>();
