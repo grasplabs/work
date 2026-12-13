@@ -8570,10 +8570,6 @@ msgstr "Everyone in {team} will be able to use {label} in their own chats, with 
 msgid "Everyone in the company"
 msgstr "Everyone in the company"
 
-#: src/agents/new-agent.tsx
-msgid "Everyone in the company can ask it."
-msgstr "Everyone in the company can ask it."
-
 #: src/chat/brain-questions.tsx
 msgid "Everyone in the company reads your answer, with your name."
 msgstr "Everyone in the company reads your answer, with your name."
@@ -11435,10 +11431,6 @@ msgstr "It only reads. What it wants to change waits in that person's chat."
 msgid "It opens for the member who created it, the admins, and whoever it is shared with."
 msgstr "It opens for the member who created it, the admins, and whoever it is shared with."
 
-#: src/agents/new-agent.tsx
-msgid "It reads, and what it wants to change waits for you"
-msgstr "It reads, and what it wants to change waits for you"
-
 #: src/settings/ai-providers.tsx
 msgid "It refused the call."
 msgstr "It refused the call."
@@ -11603,6 +11595,10 @@ msgstr "Its apps couldn't be loaded. Reload the page."
 #: src/workflows/files-and-apps.tsx
 msgid "Its bindings"
 msgstr "Its bindings"
+
+#: src/agents/new-agent.tsx
+msgid "Its changes wait for you."
+msgstr "Its changes wait for you."
 
 #: src/apps/draft-changes.tsx
 msgid "Its code can't be read"
@@ -15248,8 +15244,8 @@ msgid "Only you can use it."
 msgstr "Only you can use it."
 
 #: src/agents/new-agent.tsx
-msgid "Only you see and ask it. It does at most what Grasp may do for you."
-msgstr "Only you see and ask it. It does at most what Grasp may do for you."
+msgid "Only you see and ask it."
+msgstr "Only you see and ask it."
 
 #: src/agents/agents-overview.tsx
 msgid "Only you see and ask these."
@@ -26559,8 +26555,8 @@ msgid "You cannot open this"
 msgstr "You cannot open this"
 
 #: src/agents/new-agent.tsx
-msgid "You choose people and teams on its page"
-msgstr "You choose people and teams on its page"
+msgid "You choose who later."
+msgstr "You choose who later."
 
 #: src/error-words.ts
 msgid "You deleted a skill with this name before, so the name can't be used again. Choose another name."

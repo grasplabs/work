@@ -678,18 +678,39 @@ describe("the company's agents, on pages of their own", () => {
       expect(buttonStarting("Send answer")?.disabled).toBeTruthy();
     });
 
-    it("starts a chat from New agent, the new agent at its top-left, asking its first question", async () => {
+    it("starts a chat from New agent, the new agent at its top-left, offering the first run's starting points", async () => {
       const asked = await mounted(
         <Overview makes={false} makesOwn managed={undefined} />
       );
       await press(document.querySelector("a[href='/agents/new']"));
-      expect(asked).toStrictEqual([["own"], ["setting"]]);
-      expect(notice()).toBe("Agents don't answer in chats or Teams yet.");
-      expect(
-        document.querySelector("[data-slot='new-agent-head']")?.textContent
-      ).toBe("New agent");
-      expect(document.body.textContent).toContain("What should it do?");
-      expect(document.body.textContent).toContain("Chase unpaid invoices");
+      expect({
+        asked,
+        notice: notice(),
+        head: document.querySelector("[data-slot='new-agent-head']")
+          ?.textContent,
+        question: document.querySelector(
+          "[data-slot='questionnaire-item']:not([hidden]) [data-slot='questionnaire-title']"
+        )?.textContent,
+        offered: [
+          ...document.querySelectorAll(
+            "[data-slot='questionnaire-item']:not([hidden]) [role='radio']"
+          ),
+        ]
+          .map((choice) => choice.getAttribute("aria-labelledby") ?? "")
+          .map((id) => document.querySelector(`#${id}`)?.textContent),
+      }).toStrictEqual({
+        asked: [["own"], ["setting"]],
+        // The Agents pages say it; the chat doesn't stand under it.
+        notice: undefined,
+        head: "New agent",
+        question:
+          "What should it do? Pick a starting point or say it in your own words.",
+        offered: [
+          "Sort the inbox",
+          "Prepare meetings",
+          "Write the weekly report",
+        ],
+      });
     });
 
     it("reads the page again after core was out of reach", async () => {

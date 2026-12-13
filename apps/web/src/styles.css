@@ -264,18 +264,37 @@
 }
 
 /*
- * New agent pressed on the Agents page (agents/agent-card.tsx `agent-new`):
- * the card's badge, where the new agent will be, becomes its Orb at the
- * top-left of the chat that makes it (agents/new-agent.tsx), gliding there
- * on the interface's time and the ease of what arrives, while the rest of
- * the page cross-fades. Under reduced motion the page changes with no
- * transition at all (navigation.ts `transitionAs`).
+ * New agent pressed on the Agents page (`agent-new`: agents/agent-card.tsx,
+ * agents/agent-empty.tsx): where the new agent will be, the New agent card's
+ * badge or the first-run page's Orb, travels to the top-left of the chat that
+ * makes it (agents/new-agent.tsx) and becomes its Orb there, on the
+ * interface's time and the ease of what arrives, while the rest of the page
+ * cross-fades. The Orb that leaves stays whole all the way and the one that
+ * lands fades in over it, drawn over it rather than added to it: the new
+ * Orb's canvas may not have drawn yet when its page is captured, and a
+ * cross-fade of the two would read as the page's own fade, not as one Orb
+ * travelling. Under reduced motion the page changes with no transition at all
+ * (navigation.ts `transitionAs`).
  */
 :root:active-view-transition-type(agent-new) [data-slot="agent-card-new-orb"],
+:root:active-view-transition-type(agent-new)
+  [data-slot="first-run-hero"]
+  [data-slot="agent-orb"],
 :root:active-view-transition-type(agent-new)
   [data-slot="new-agent-head"]
   [data-slot="agent-orb"] {
   view-transition-name: new-agent-orb;
+}
+
+::view-transition-old(new-agent-orb) {
+  animation: none;
+  mix-blend-mode: normal;
+}
+
+::view-transition-new(new-agent-orb) {
+  mix-blend-mode: normal;
+  animation-duration: var(--damsko-duration-ui);
+  animation-timing-function: var(--damsko-ease);
 }
 
 ::view-transition-group(new-agent-orb) {

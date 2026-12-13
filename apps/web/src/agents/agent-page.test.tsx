@@ -1100,7 +1100,7 @@ describe("an agent's page", () => {
     const fake = fakeConnections();
     const { asked } = fake;
     const router = await shown(fake, "new");
-    await pickAnswer("Chase unpaid invoices");
+    await sayAnswer("Chase unpaid invoices");
     // Its suggested name and colours, and its instructions, as recommended.
     await pickRecommended();
     await pickRecommended();
@@ -1549,7 +1549,7 @@ describe("an agent's page", () => {
       make: false,
     });
     await press(button("Change: What it does"));
-    await pickAnswer("Chase unpaid invoices");
+    await sayAnswer("Chase unpaid invoices");
     // Nothing of the person's own replaced: straight back to the whole agent.
     const own = {
       head: headName(),
@@ -1570,7 +1570,7 @@ describe("an agent's page", () => {
     await fake.connections.makeAgent({ ...claire, name: "Inbox sorter" });
     await fake.connections.makeAgent({ ...claire, name: "Mail desk" });
     await shown(fake, "new");
-    await pickAnswer("Chase unpaid invoices");
+    await sayAnswer("Chase unpaid invoices");
     await pickRecommended();
     const suggested = headName();
     await pickRecommended();

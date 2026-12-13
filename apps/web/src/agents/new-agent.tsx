@@ -40,11 +40,11 @@ import { chatColumn } from "../chat/chat-body.tsx";
 import { CrumbBand } from "../frame/calm-page.tsx";
 import { useCoreAction } from "../use-core-action.ts";
 import { briefOf, instructionsOf } from "./agent-brief.ts";
+import { firstStartingPoints } from "./agent-empty.tsx";
 import { AgentFailure } from "./agent-facts.tsx";
 import { usePaletteNames } from "./agent-look.tsx";
 import { agentTemplates } from "./agent-templates.ts";
 import { cronOf } from "./agent-wakes.tsx";
-import { AgentsOff } from "./agents-off.tsx";
 import { AgentOrb } from "./orb/agent-orb.tsx";
 import {
   agentPalettes,
@@ -127,6 +127,8 @@ interface Asked {
   /** Why the answer before couldn't be taken, as Grasp says it over the question asked again. */
   refusal?: string;
   options: Option[];
+  /** Answers taken when their words are typed, not offered (the other starting points). */
+  typedToo?: Option[];
 }
 
 /** A question's answer: what was picked, by value, or words of one's own. */
@@ -435,10 +437,20 @@ export const NewAgent = ({
     const byStep: Record<Step, () => Asked> = {
       job: () => ({
         question: jobQuestion,
-        options: agentTemplates.map(({ key, label }): Option => ({
-          value: key,
-          label: i18n._(label),
-        })),
+        // The first-run page's starting points, in its order; the others
+        // are taken by their words.
+        options: agentTemplates
+          .filter(({ key }) => firstStartingPoints.includes(key))
+          .map(({ key, label }): Option => ({
+            value: key,
+            label: i18n._(label),
+          })),
+        typedToo: agentTemplates
+          .filter(({ key }) => !firstStartingPoints.includes(key))
+          .map(({ key, label }): Option => ({
+            value: key,
+            label: i18n._(label),
+          })),
       }),
       name: () => ({
         question: t`What should we call it?`,
@@ -462,20 +474,19 @@ export const NewAgent = ({
           {
             value: "everyone",
             label: words.audienceNames.everyone,
-            description: t`Everyone in the company can ask it.`,
             recommended: true,
           },
           {
             value: "nobody",
             label: words.audienceNames.nobody,
-            description: t`You choose people and teams on its page`,
+            description: t`You choose who later.`,
           },
           ...(own
             ? [
                 {
                   value: "me",
                   label: words.audienceNames.me,
-                  description: t`Only you see and ask it. It does at most what Grasp may do for you.`,
+                  description: t`Only you see and ask it.`,
                 },
               ]
             : []),
@@ -489,7 +500,7 @@ export const NewAgent = ({
           ...(each === "asked"
             ? { recommended: true }
             : {
-                description: t`It reads, and what it wants to change waits for you`,
+                description: t`Its changes wait for you.`,
               }),
         })),
       }),
@@ -588,7 +599,7 @@ export const NewAgent = ({
     const [first] = given;
     const index = first?.picked[0];
     const ownWords = first?.own?.trim() ?? "";
-    const typed = asked.options.find(
+    const typed = [...asked.options, ...(asked.typedToo ?? [])].find(
       (option) =>
         option.label.localeCompare(ownWords, undefined, {
           sensitivity: "base",
@@ -707,7 +718,6 @@ export const NewAgent = ({
       : lines;
   return (
     <NewAgentFrame palette={draft.palette} name={named ? name : undefined}>
-      <AgentsOff />
       <div {...stylex.props(styles.room)}>
         <MessageScrollerProvider autoScroll>
           <MessageScroller>

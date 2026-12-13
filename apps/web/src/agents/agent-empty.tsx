@@ -14,6 +14,7 @@ import { Link } from "@tanstack/react-router";
 
 import { FirstRunFigure } from "../first-run-figure.tsx";
 import { FirstRun, FirstRunTask } from "../first-run.tsx";
+import { pageTransitionAs } from "../navigation.ts";
 import { WorkMark } from "../work-objects.tsx";
 import { agentTemplates } from "./agent-templates.ts";
 
@@ -41,6 +42,11 @@ const tasks = agentTemplates.flatMap(({ key, label }) => {
   const example = examples.find((item) => item.key === key);
   return example === undefined ? [] : [{ ...example, label }];
 });
+
+/** The starting points a first run shows, by key: a new agent's chat offers the same. */
+export const firstStartingPoints: readonly string[] = tasks.map(
+  ({ key }) => key
+);
 
 export const EmptyAgents = ({
   canCreate,
@@ -92,7 +98,10 @@ export const EmptyAgents = ({
             size="xs"
           >{t`Agents don't answer in chats or Teams yet.`}</Text>
           <Button asChild size="lg" shape="pill" style={styles.full}>
-            <Link to="/agents/new">{t`New agent`}</Link>
+            {/* Its Orb becomes the new agent's at the chat's top-left (styles.css `agent-new`). */}
+            <Link to="/agents/new" {...pageTransitionAs("agent-new")}>
+              {t`New agent`}
+            </Link>
           </Button>
         </>
       }
@@ -118,6 +127,7 @@ export const EmptyAgents = ({
           <FirstRunTask
             to="/agents/new"
             search={{ template: key }}
+            {...pageTransitionAs("agent-new")}
             label={i18n._(label)}
             detail={i18n._(detail)}
             mark={<WorkMark kind={mark} />}

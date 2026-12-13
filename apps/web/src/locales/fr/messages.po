@@ -8570,10 +8570,6 @@ msgstr "Tout le monde dans {team} pourra utiliser {label} dans ses propres chats
 msgid "Everyone in the company"
 msgstr "Tout le monde dans l’entreprise"
 
-#: src/agents/new-agent.tsx
-msgid "Everyone in the company can ask it."
-msgstr "Tout le monde dans l’entreprise peut lui poser des questions."
-
 #: src/chat/brain-questions.tsx
 msgid "Everyone in the company reads your answer, with your name."
 msgstr "Toute l'entreprise lit votre réponse, avec votre nom."
@@ -11435,10 +11431,6 @@ msgstr "Il ne fait que lire. Ce qu'il veut changer attend dans le chat de cette 
 msgid "It opens for the member who created it, the admins, and whoever it is shared with."
 msgstr "Il s’ouvre pour le membre qui l’a créé, les administrateurs et les personnes avec qui il est partagé."
 
-#: src/agents/new-agent.tsx
-msgid "It reads, and what it wants to change waits for you"
-msgstr "Il lit, et ce qu'il veut modifier vous attend"
-
 #: src/settings/ai-providers.tsx
 msgid "It refused the call."
 msgstr "Il a refusé l’appel."
@@ -11603,6 +11595,10 @@ msgstr "Ses apps n’ont pas pu être chargées. Rechargez la page."
 #: src/workflows/files-and-apps.tsx
 msgid "Its bindings"
 msgstr "Ses liaisons"
+
+#: src/agents/new-agent.tsx
+msgid "Its changes wait for you."
+msgstr "Les changements vous attendent."
 
 #: src/apps/draft-changes.tsx
 msgid "Its code can't be read"
@@ -15248,8 +15244,8 @@ msgid "Only you can use it."
 msgstr "Vous seul pouvez l’utiliser."
 
 #: src/agents/new-agent.tsx
-msgid "Only you see and ask it. It does at most what Grasp may do for you."
-msgstr "Vous seul le voyez et l'interrogez. Il fait au plus ce que Grasp peut faire pour vous."
+msgid "Only you see and ask it."
+msgstr "Vous seul le voyez et l'interrogez."
 
 #: src/agents/agents-overview.tsx
 msgid "Only you see and ask these."
@@ -26559,8 +26555,8 @@ msgid "You cannot open this"
 msgstr "Vous ne pouvez pas ouvrir ceci"
 
 #: src/agents/new-agent.tsx
-msgid "You choose people and teams on its page"
-msgstr "Vous choisissez les personnes et équipes sur sa page"
+msgid "You choose who later."
+msgstr "Vous choisirez qui plus tard."
 
 #: src/error-words.ts
 msgid "You deleted a skill with this name before, so the name can't be used again. Choose another name."
