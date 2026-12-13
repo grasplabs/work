@@ -8,6 +8,7 @@ import type {
 } from "@grasp-os/shared/agents";
 import { companyToolClasses } from "@grasp-os/shared/connect";
 import type { InstructionFileRef } from "@grasp-os/shared/instruction-files";
+import { durations } from "@grasp-os/ui/lib/tokens.values";
 import { i18n } from "@lingui/core";
 import { I18nProvider } from "@lingui/react";
 import {
@@ -22,7 +23,14 @@ import { act, useState } from "react";
 import type { ComponentProps, ReactNode } from "react";
 import { createRoot } from "react-dom/client";
 import type { Root } from "react-dom/client";
-import { afterEach, describe, expect, it } from "vite-plus/test";
+import {
+  afterEach,
+  describe,
+  expect,
+  it,
+  onTestFinished,
+  vi,
+} from "vite-plus/test";
 
 import { CoreTimeoutError } from "../core.ts";
 import { InFrame } from "../frame/in-frame.ts";
@@ -388,15 +396,88 @@ const buttonStarting = (words: string) =>
     each.textContent?.trim().startsWith(words)
   );
 
-/** Whether the grid named `label` opens on New agent's link, and whether the header holds a link. */
-const firstOf = (label: string) => ({
-  first:
-    document
-      .querySelector(`ul[aria-label='${label}'] > li`)
-      ?.querySelector("a")
-      ?.getAttribute("href") ?? null,
-  header: document.querySelector("[data-slot='page-header'] a") !== null,
-});
+const openTooltip = (): HTMLElement | undefined =>
+  [...document.querySelectorAll<HTMLElement>('[role="tooltip"]')].find(
+    (each) => !each.hasAttribute("hidden") && each.dataset.open !== undefined
+  );
+
+const descriptionOf = (element: HTMLElement): string =>
+  (element.getAttribute("aria-describedby") ?? "")
+    .split(" ")
+    .filter((id) => id !== "")
+    .map(
+      (id) => document.querySelector(`#${CSS.escape(id)}`)?.textContent ?? ""
+    )
+    .join(" ");
+
+/** Checks that a disabled control stays focusable and explains why on focus and hover. */
+const disabledTipState = async (button: HTMLButtonElement) => {
+  const attrs = {
+    ariaDisabled: button.getAttribute("aria-disabled"),
+    dataDisabled: button.dataset.disabled !== undefined,
+    nativeDisabled: button.disabled,
+    tabIndex: button.tabIndex,
+  };
+
+  await act(async () => {
+    document.dispatchEvent(
+      new KeyboardEvent("keydown", { key: "Tab", bubbles: true })
+    );
+    button.focus();
+    await Promise.resolve();
+  });
+  const onFocus = {
+    focused: document.activeElement === button,
+    tooltip: openTooltip()?.textContent,
+    description: descriptionOf(button),
+  };
+
+  vi.useFakeTimers();
+  onTestFinished(() => {
+    vi.useRealTimers();
+  });
+  await act(async () => {
+    button.blur();
+    vi.advanceTimersByTime(durations.tooltipLeave + 50);
+    await Promise.resolve();
+  });
+  const afterBlur = openTooltip();
+
+  await act(async () => {
+    button.dispatchEvent(
+      new PointerEvent("pointerenter", { pointerType: "mouse" })
+    );
+    vi.advanceTimersByTime(durations.tooltipDelay + 50);
+    await Promise.resolve();
+  });
+  const onHover = {
+    tooltip: openTooltip()?.textContent,
+    description: descriptionOf(button),
+  };
+  await act(async () => {
+    button.dispatchEvent(
+      new PointerEvent("pointerleave", { pointerType: "mouse" })
+    );
+    vi.advanceTimersByTime(durations.tooltipLeave + 50);
+    await Promise.resolve();
+  });
+  vi.useRealTimers();
+
+  return { attrs, onFocus, afterBlur, onHover };
+};
+
+/** Whether the grid named `label` opens on New agent's link or disabled button, and whether the header holds a link. */
+const firstOf = (label: string) => {
+  const item = document.querySelector(`ul[aria-label='${label}'] > li`);
+  return {
+    first: item?.querySelector("a")?.getAttribute("href") ?? null,
+    disabledButton:
+      item?.querySelector<HTMLButtonElement>(
+        "button[data-slot='agent-card-new']"
+      ) ?? null,
+    header: document.querySelector("[data-slot='page-header'] a") !== null,
+  };
+};
 
 /** `shown` on a page of its own, after the last one. */
 const remounted = async (shown: ReactNode): Promise<void> => {
@@ -435,25 +516,52 @@ describe("the company's agents, on pages of their own", () => {
   });
 
   describe("the Agents page", () => {
-    it("shows someone who isn't an admin none of the company's agents, nothing to change, and says agents don't answer yet", async () => {
+    it("shows someone who isn't an admin none of the company's agents, a disabled focusable New agent with tooltip when own agents are off, and says agents don't answer yet", async () => {
+      const history = createMemoryHistory({ initialEntries: ["/agents"] });
       await mounted(
-        <Overview makes={false} makesOwn={false} managed={undefined} own={[]} />
+        <Overview
+          makes={false}
+          makesOwn={false}
+          managed={undefined}
+          own={[]}
+        />,
+        undefined,
+        history
       );
       const text = document.body.textContent ?? "";
+      const newAgent = buttonNamed("New agent");
+      if (!(newAgent instanceof HTMLButtonElement)) {
+        throw new TypeError("Missing disabled New agent button");
+      }
+      await press(newAgent);
+      const reason = "Personal agents are turned off.";
       expect({
         title: document.querySelector("h1")?.textContent,
         cards: cards(),
-        newAgent: document.querySelector("a[href='/agents/new']") !== null,
+        newAgentLink: document.querySelector("a[href='/agents/new']") !== null,
+        stayedAt: history.location.pathname,
         chats: document.querySelector("a[href^='/?agent=']") !== null,
         tabs: tabs(),
         notice: text.includes("Agents don't answer in chats or Teams yet."),
       }).toStrictEqual({
         title: "No agents yet",
         cards: [],
-        newAgent: false,
+        newAgentLink: false,
+        stayedAt: "/agents",
         chats: false,
         tabs: [],
         notice: true,
+      });
+      await expect(disabledTipState(newAgent)).resolves.toStrictEqual({
+        attrs: {
+          ariaDisabled: "true",
+          dataDisabled: true,
+          nativeDisabled: false,
+          tabIndex: 0,
+        },
+        onFocus: { focused: true, tooltip: reason, description: reason },
+        afterBlur: undefined,
+        onHover: { tooltip: reason, description: reason },
       });
     });
 
@@ -847,21 +955,22 @@ describe("the company's agents, on pages of their own", () => {
       expect(notice()).toBeUndefined();
     });
 
-    it("puts New agent first in each grid for whoever may make one there, and nothing at the header's end", async () => {
+    it("puts New agent first in each grid, enabled when allowed and disabled with a focus/hover tooltip when own agents are off, and nothing at the header's end", async () => {
       const scribe = agentOf("agent-scribe", "Scribe", { ownerId: "user-me" });
-      const seen: Record<string, unknown> = {};
       await remounted(<Overview at="organization" makes managed={allShared} />);
-      seen.organization = firstOf("Agents");
+      const organization = firstOf("Agents");
       expect(
         document.querySelector("a[href='/agents/new']")?.textContent
       ).toContain("Choose who can use the agent.");
+
       await remounted(
         <Overview at="mine" makes makesOwn managed={allShared} own={[scribe]} />
       );
-      seen.mine = firstOf("Your agents");
+      const mine = firstOf("Your agents");
       expect(
         document.querySelector("a[href='/agents/new']")?.textContent
       ).toContain("Choose who can use the agent.");
+
       await remounted(
         <Overview
           at="mine"
@@ -871,14 +980,22 @@ describe("the company's agents, on pages of their own", () => {
           own={[scribe]}
         />
       );
-      seen.mineWithoutOwn = firstOf("Your agents");
+      const mineWithoutOwn = firstOf("Your agents");
+      if (mineWithoutOwn.disabledButton === null) {
+        throw new TypeError("Missing disabled New agent card for admin");
+      }
+      const adminReason =
+        "Personal agents are off. Turn on in Settings › Workspace.";
+      const adminTip = await disabledTipState(mineWithoutOwn.disabledButton);
+
       await remounted(
         <Overview makes={false} makesOwn managed={undefined} own={[scribe]} />
       );
-      seen.yours = firstOf("Your agents");
+      const yours = firstOf("Your agents");
       expect(
         document.querySelector("a[href='/agents/new']")?.textContent
       ).toContain("Set it up just for you.");
+
       await remounted(
         <Overview
           makes={false}
@@ -887,13 +1004,72 @@ describe("the company's agents, on pages of their own", () => {
           own={[scribe]}
         />
       );
-      seen.yoursWithoutOwn = firstOf("Your agents");
-      expect(seen).toStrictEqual({
+      const yoursWithoutOwn = firstOf("Your agents");
+      if (yoursWithoutOwn.disabledButton === null) {
+        throw new TypeError("Missing disabled New agent card for member");
+      }
+      const memberReason = "Personal agents are turned off.";
+      const memberTip = await disabledTipState(yoursWithoutOwn.disabledButton);
+
+      expect({
+        organization: {
+          first: organization.first,
+          header: organization.header,
+        },
+        mine: { first: mine.first, header: mine.header },
+        mineWithoutOwn: {
+          first: mineWithoutOwn.first,
+          header: mineWithoutOwn.header,
+          tip: adminTip,
+        },
+        yours: { first: yours.first, header: yours.header },
+        yoursWithoutOwn: {
+          first: yoursWithoutOwn.first,
+          header: yoursWithoutOwn.header,
+          tip: memberTip,
+        },
+      }).toStrictEqual({
         organization: { first: "/agents/new", header: false },
         mine: { first: "/agents/new", header: false },
-        mineWithoutOwn: { first: "/agents/agent-scribe", header: false },
+        mineWithoutOwn: {
+          first: null,
+          header: false,
+          tip: {
+            attrs: {
+              ariaDisabled: "true",
+              dataDisabled: true,
+              nativeDisabled: false,
+              tabIndex: 0,
+            },
+            onFocus: {
+              focused: true,
+              tooltip: adminReason,
+              description: adminReason,
+            },
+            afterBlur: undefined,
+            onHover: { tooltip: adminReason, description: adminReason },
+          },
+        },
         yours: { first: "/agents/new", header: false },
-        yoursWithoutOwn: { first: "/agents/agent-scribe", header: false },
+        yoursWithoutOwn: {
+          first: null,
+          header: false,
+          tip: {
+            attrs: {
+              ariaDisabled: "true",
+              dataDisabled: true,
+              nativeDisabled: false,
+              tabIndex: 0,
+            },
+            onFocus: {
+              focused: true,
+              tooltip: memberReason,
+              description: memberReason,
+            },
+            afterBlur: undefined,
+            onHover: { tooltip: memberReason, description: memberReason },
+          },
+        },
       });
     });
 
@@ -1051,6 +1227,18 @@ describe("the company's agents, on pages of their own", () => {
         before: [],
         asked: [["deleted", "agent-claire"]],
         firstOffers: false,
+      });
+    });
+
+    it("shows the first agent's Access dialog with a quiet one-line note and no info alert box", async () => {
+      await mounted(page(stephen, "access"));
+      const dialog = document.querySelector("[role='dialog']");
+      expect({
+        note: dialog?.querySelector("[role='note']")?.textContent,
+        alerts: dialog?.querySelectorAll("[data-slot='alert']").length ?? 0,
+      }).toStrictEqual({
+        note: "Applies to Grasp in every chat and Teams.",
+        alerts: 0,
       });
     });
 

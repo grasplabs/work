@@ -3640,6 +3640,10 @@ msgstr "Aplicaciones"
 msgid "Applications and systems across teams"
 msgstr "Aplicaciones y sistemas de todos los equipos"
 
+#: src/agents/agents-off.tsx
+msgid "Applies to Grasp in every chat and Teams."
+msgstr "Aplica a Grasp en cada chat y en Teams."
+
 #: src/brain/skills-page.tsx
 msgctxt "skills"
 msgid "Approvals"
@@ -12473,7 +12477,6 @@ msgstr "Cargando tus resultados…"
 #: src/activity/audit-log.tsx
 #: src/frame/page-states.tsx
 #: src/frame/ui-words.tsx
-#: src/routes/_shell.workflows.index.tsx
 #: src/settings/erasures.tsx
 #: src/settings/section.tsx
 #: src/settings/stephen-card.tsx
@@ -12670,10 +12673,6 @@ msgstr "Crear agente"
 #: src/settings/event-sources.tsx
 msgid "Make it"
 msgstr "Crearlo"
-
-#: src/routes/_shell.workflows.index.tsx
-msgid "Make something"
-msgstr "Crear algo"
 
 #: src/agents/agent-templates.ts
 msgid "Make sure every overdue invoice gets a friendly reminder, so the company is paid on time."
@@ -16009,6 +16008,14 @@ msgstr "Persona o ID: {name}"
 msgctxt "connectors each person connects"
 msgid "Personal"
 msgstr "Personal"
+
+#: src/agents/agents-overview.tsx
+msgid "Personal agents are off. Turn on in Settings › Workspace."
+msgstr "Agentes propios desactivados. Actívalos en Ajustes › Espacio de trabajo."
+
+#: src/agents/agents-overview.tsx
+msgid "Personal agents are turned off."
+msgstr "Agentes propios desactivados."
 
 #: src/settings/erasures.tsx
 msgid "Personal connections"
@@ -25472,10 +25479,6 @@ msgstr "Lo que puedes leer sobre «{asked}»"
 #: src/interview/start.tsx
 msgid "What you say about your work is only shared at team level, never traceable to you."
 msgstr "Lo que cuentas sobre tu trabajo solo se comparte a nivel de equipo, nunca se puede rastrear hasta ti."
-
-#: src/agents/agents-off.tsx
-msgid "What you set here is what Grasp's assistant may do in every chat and in Teams."
-msgstr "Lo que configuras aquí es lo que el asistente de Grasp puede hacer en cada chat y en Teams."
 
 #: src/brain/memory-share.tsx
 msgid "What you shared"

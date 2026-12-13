@@ -2962,7 +2962,7 @@ msgstr "Agents"
 #: src/agents/agent-empty.tsx
 #: src/agents/agents-off.tsx
 msgid "Agents don't answer in chats or Teams yet."
-msgstr "Ils ne répondent pas encore par chat ou Teams."
+msgstr "Pas encore de réponse par chat ou Teams."
 
 #: src/agents/agent-share.tsx
 msgid "Agents people made for themselves and offered to the company. Taking one on makes it the company's: it starts reaching nobody, with nothing it may do, until you say so."
@@ -3639,6 +3639,10 @@ msgstr "Applications"
 #: src/brain/overview-shelf.ts
 msgid "Applications and systems across teams"
 msgstr "Applications et systèmes des équipes"
+
+#: src/agents/agents-off.tsx
+msgid "Applies to Grasp in every chat and Teams."
+msgstr "S’applique à Grasp dans le chat et Teams."
 
 #: src/brain/skills-page.tsx
 msgctxt "skills"
@@ -12473,7 +12477,6 @@ msgstr "Chargement de vos résultats…"
 #: src/activity/audit-log.tsx
 #: src/frame/page-states.tsx
 #: src/frame/ui-words.tsx
-#: src/routes/_shell.workflows.index.tsx
 #: src/settings/erasures.tsx
 #: src/settings/section.tsx
 #: src/settings/stephen-card.tsx
@@ -12670,10 +12673,6 @@ msgstr "Créer l’agent"
 #: src/settings/event-sources.tsx
 msgid "Make it"
 msgstr "Le créer"
-
-#: src/routes/_shell.workflows.index.tsx
-msgid "Make something"
-msgstr "Créer quelque chose"
 
 #: src/agents/agent-templates.ts
 msgid "Make sure every overdue invoice gets a friendly reminder, so the company is paid on time."
@@ -16009,6 +16008,14 @@ msgstr "Personne ou ID : {name}"
 msgctxt "connectors each person connects"
 msgid "Personal"
 msgstr "Personnel"
+
+#: src/agents/agents-overview.tsx
+msgid "Personal agents are off. Turn on in Settings › Workspace."
+msgstr "Agents personnels désactivés. Activez-les dans Paramètres › Espace de travail."
+
+#: src/agents/agents-overview.tsx
+msgid "Personal agents are turned off."
+msgstr "Agents personnels désactivés."
 
 #: src/settings/erasures.tsx
 msgid "Personal connections"
@@ -25472,10 +25479,6 @@ msgstr "Ce que vous pouvez lire sur « {asked} »"
 #: src/interview/start.tsx
 msgid "What you say about your work is only shared at team level, never traceable to you."
 msgstr "Ce que vous dites de votre travail n’est partagé qu’au niveau de l’équipe, sans jamais remonter jusqu’à vous."
-
-#: src/agents/agents-off.tsx
-msgid "What you set here is what Grasp's assistant may do in every chat and in Teams."
-msgstr "Ce que vous réglez ici est ce que l’assistant de Grasp peut faire dans chaque chat et dans Teams."
 
 #: src/brain/memory-share.tsx
 msgid "What you shared"

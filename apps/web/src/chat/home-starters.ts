@@ -86,7 +86,7 @@ const mailStarter = (facts: HomeFacts): HomeStarter =>
         to: "/connectors",
       };
 
-export const workflowPrompt = msg`Ask me which process I want to automate and how I do it today.`;
+const workflowPrompt = msg`Ask me which process I want to automate and how I do it today.`;
 
 const workflow = {
   key: "workflow",

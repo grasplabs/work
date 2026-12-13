@@ -1,5 +1,10 @@
 import { CardLink } from "@grasp-os/ui/components/card";
 import { Heading } from "@grasp-os/ui/components/heading";
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipTrigger,
+} from "@grasp-os/ui/components/tooltip";
 import { Icon, PlusIcon } from "@grasp-os/ui/lib/icons";
 import { focusRing } from "@grasp-os/ui/lib/styles";
 import {
@@ -163,6 +168,22 @@ const styles = stylex.create({
     transitionDuration: duration.hover,
     transitionTimingFunction: duration.ease,
   },
+  makeDisabled: {
+    width: "100%",
+    borderWidth: 0,
+    textAlign: "start",
+    backgroundColor: colors.muted,
+    opacity: size.opacityDisabled,
+    cursor: "not-allowed",
+  },
+  makeTitle: {
+    fontFamily: font.sans,
+    fontWeight: font.weightMedium,
+    fontSize: font.headingXs,
+    lineHeight: font.headingXsLine,
+    letterSpacing: font.trackingUiTitle,
+    color: colors.bodyForeground,
+  },
   makeBadge: {
     // The sphere in the card frame (orb/stage.ts) spans 69% and centres at 51%.
     position: "relative",
@@ -181,33 +202,69 @@ const styles = stylex.create({
 export const NewAgentCard = ({
   title,
   line,
+  disabledReason,
 }: {
   title: string;
   line: string;
-}) => (
-  <Link
-    data-slot="agent-card-new"
-    to="/agents/new"
-    {...stylex.props(
-      agentCardMarker,
-      agentCardStyles.desk,
-      styles.make,
-      focusRing
-    )}
-  >
-    <span {...stylex.props(agentCardStyles.words)}>
-      <Heading level={2} size="xs">
-        <span {...stylex.props(styles.line, styles.name)}>{title}</span>
-      </Heading>
-      <span {...stylex.props(styles.twoLines, styles.job)}>{line}</span>
-    </span>
+  disabledReason?: string | undefined;
+}) => {
+  const badge = (
     <span aria-hidden="true" {...stylex.props(agentCardStyles.orb)}>
       <span {...stylex.props(styles.makeBadge)}>
         <Icon icon={PlusIcon} />
       </span>
     </span>
-  </Link>
-);
+  );
+  if (disabledReason !== undefined) {
+    return (
+      <Tooltip toggleable>
+        <TooltipTrigger asChild aria-disabled>
+          <button
+            type="button"
+            data-disabled=""
+            data-slot="agent-card-new"
+            {...stylex.props(
+              agentCardMarker,
+              agentCardStyles.desk,
+              styles.make,
+              styles.makeDisabled,
+              focusRing
+            )}
+          >
+            <span {...stylex.props(agentCardStyles.words)}>
+              <span {...stylex.props(styles.line, styles.makeTitle)}>
+                {title}
+              </span>
+              <span {...stylex.props(styles.twoLines, styles.job)}>{line}</span>
+            </span>
+            {badge}
+          </button>
+        </TooltipTrigger>
+        <TooltipContent>{disabledReason}</TooltipContent>
+      </Tooltip>
+    );
+  }
+  return (
+    <Link
+      data-slot="agent-card-new"
+      to="/agents/new"
+      {...stylex.props(
+        agentCardMarker,
+        agentCardStyles.desk,
+        styles.make,
+        focusRing
+      )}
+    >
+      <span {...stylex.props(agentCardStyles.words)}>
+        <Heading level={2} size="xs">
+          <span {...stylex.props(styles.line, styles.name)}>{title}</span>
+        </Heading>
+        <span {...stylex.props(styles.twoLines, styles.job)}>{line}</span>
+      </span>
+      {badge}
+    </Link>
+  );
+};
 
 interface AgentCardProps {
   id: string;

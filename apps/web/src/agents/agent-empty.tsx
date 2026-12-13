@@ -1,6 +1,7 @@
 import { Button } from "@grasp-os/ui/components/button";
 import {
   Empty,
+  EmptyContent,
   EmptyHeader,
   EmptyMedia,
   EmptyTitle,
@@ -43,9 +44,11 @@ const tasks = agentTemplates.flatMap(({ key, label }) => {
 
 export const EmptyAgents = ({
   canCreate,
+  disabledReason,
   organization,
 }: {
   canCreate: boolean;
+  disabledReason?: string | undefined;
   organization: boolean;
 }) => {
   const { t, i18n } = useLingui();
@@ -59,9 +62,20 @@ export const EmptyAgents = ({
           <EmptyTitle level={1}>{t`No agents yet`}</EmptyTitle>
           <Text
             color="muted"
-            size="sm"
+            size="xs"
           >{t`Agents don't answer in chats or Teams yet.`}</Text>
         </EmptyHeader>
+        <EmptyContent>
+          <Button
+            disabled
+            focusableWhenDisabled
+            shape="pill"
+            size="lg"
+            tooltip={disabledReason}
+          >
+            {t`New agent`}
+          </Button>
+        </EmptyContent>
       </Empty>
     );
   }
