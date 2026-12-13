@@ -7,6 +7,7 @@ import type { ConnectionPerson } from "@grasp-os/shared/connect";
 import type { ChatId } from "@grasp-os/shared/ids";
 import { sql } from "drizzle-orm";
 import {
+  check,
   index,
   integer,
   primaryKey,
@@ -218,5 +219,34 @@ export const chatSearchRows = sqliteTable(
   },
   (table) => [
     uniqueIndex("chat_search_rows_message").on(table.chatId, table.messageId),
+  ]
+);
+
+/**
+ * What the person whose workspace this is chose for their Home
+ * (@grasp-os/shared/home-preferences): one row, or none before their
+ * first save. Only a personal workspace keeps one (`homePreferences` in
+ * workspace.ts). `version` counts the saves: each names the one it
+ * replaces, compared in the write itself, so a stale window never
+ * overwrites a newer choice. The connections are read again against what
+ * the person can use whenever the row is read.
+ */
+export const homePreferences = sqliteTable(
+  "home_preferences",
+  {
+    /** Always 1: the one row. */
+    id: integer().primaryKey(),
+    /** JSON: the connections Home may read, by ID. */
+    enabledConnectionIds: text("enabled_connection_ids").notNull(),
+    /** JSON: what to show ("Show me"). */
+    focusRules: text("focus_rules").notNull(),
+    /** JSON: what to leave out ("Don't show me"). */
+    muteRules: text("mute_rules").notNull(),
+    version: integer().notNull(),
+    updatedAt: integer("updated_at", { mode: "timestamp_ms" }).notNull(),
+  },
+  (table) => [
+    check("home_preferences_one_row", sql`${table.id} = 1`),
+    check("home_preferences_version", sql`${table.version} >= 1`),
   ]
 );

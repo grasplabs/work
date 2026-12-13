@@ -532,6 +532,9 @@ export const erasureInventory: Readonly<Record<string, ErasureClass>> = {
   // for: the payloads alone, by the IDs core's `kept_events` keeps them
   // under, each within a day; erased with their workspace.
   "workspace.kept_event_payloads": { erased: "workspace" },
+  // What they chose for their Home: topics in their own words and the
+  // connections it may read, theirs alone, erased with their workspace.
+  "workspace.home_preferences": { erased: "workspace" },
   // The onboarding: their interview, by its own deletion.
   // The company's roster (D5): their entry stays, without their address.
   "onboarding.people": { erased: "interview" },

@@ -344,6 +344,18 @@ export interface MembersApi {
 }
 
 /**
+ * Text shown as one line beside what others write, as a pattern: no
+ * control characters, no line or paragraph separators, and no bidi
+ * controls, which could turn the text around it (a name that reads as
+ * someone else's). No tag characters, which hide text beside a letter (an
+ * emoji flag that uses them goes too), and no half of a surrogate pair
+ * alone (`Cs`): only a well-formed string, checked so because
+ * `isWellFormed` is newer than some browsers the web build targets.
+ */
+export const oneLineText =
+  /^[^\p{Cc}\p{Zl}\p{Zp}\p{Bidi_C}\p{Cs}\u{E0000}-\u{E007F}]*$/u;
+
+/**
  * A person's name as they give it themselves (`SessionApi.setName`): what
  * Grasp calls them everywhere. Their sign-in sets it when they first come
  * in, and never again after, so a name they give stays theirs.
@@ -355,14 +367,7 @@ export const personNameSchema = z
   // says, not in the UTF-16 units `max` counts: a rare CJK character is
   // one. Not in graphemes, which combining marks make any length.
   .regex(/^.{0,100}$/su)
-  // Shown as one line beside what others write, so no control characters,
-  // no line or paragraph separators, and no bidi controls, which could
-  // turn the text around it (a name that reads as someone else's). No tag
-  // characters, which hide text beside a letter (an emoji flag that uses
-  // them goes too), and no half of a surrogate pair alone (`Cs`): only a
-  // well-formed string, checked so because `isWellFormed` is newer than
-  // some browsers the web build targets.
-  .regex(/^[^\p{Cc}\p{Zl}\p{Zp}\p{Bidi_C}\p{Cs}\u{E0000}-\u{E007F}]*$/u)
+  .regex(oneLineText)
   // At least one letter or digit that is drawn, so a name is never blank
   // to the eye (a zero-width space, a Hangul filler). Format characters
   // stay allowed beside one: emoji, Persian and Indic text need joiners.
