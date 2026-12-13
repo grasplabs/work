@@ -62,12 +62,6 @@ import {
   SheetHeader,
   SheetTitle,
 } from "@grasp-os/ui/components/sheet";
-import {
-  Tabs,
-  TabsContent,
-  TabsList,
-  TabsTrigger,
-} from "@grasp-os/ui/components/tabs";
 import { Text } from "@grasp-os/ui/components/text";
 import {
   DatabaseIcon,
@@ -88,12 +82,8 @@ import type { ReactNode } from "react";
 
 import { downloadCsv } from "../csv.ts";
 import { readPeople } from "../directory.ts";
-import {
-  formatDateTime,
-  formatList,
-  formatNumber,
-  valueText,
-} from "../format.ts";
+import { formatDateTime, formatList, valueText } from "../format.ts";
+import { PillTabs } from "../frame/pill-tabs.tsx";
 import { useCoreAction } from "../use-core-action.ts";
 
 // An App's data, for its builders and the admins (core's app-data.ts):
@@ -124,6 +114,12 @@ const recordName = (record: {
 };
 
 const styles = stylex.create({
+  tables: {
+    display: "grid",
+    gridTemplateColumns: "minmax(0, 1fr)",
+    minWidth: 0,
+  },
+  tabs: { marginBlockEnd: space[4] },
   // The records: their bar, what a read ran into, then the table, which
   // scrolls on its own while the bar stays.
   records: {
@@ -1242,48 +1238,38 @@ export const AppData = ({
     );
   }
   return (
-    // The App's tables as tabs, each with how many records it holds, over
-    // the panels; the chosen one's panel holds its records. The tabs stay
+    // The App's tables as pills, each with how many records it holds, over
+    // the panel; the chosen one's panel holds its records. The pills stay
     // put as another is chosen, so focus stays on them.
-    <Tabs
-      onValueChange={(value) => {
-        if (value !== null) {
+    <div {...stylex.props(styles.tables)}>
+      <PillTabs
+        label={t`Tables`}
+        onChange={(value) => {
           setPicked({ app, table: value });
-        }
-      }}
-      value={table.name}
-    >
-      <TabsList aria-label={t`Tables`} variant="line">
-        {tables.map(({ name, records }) => (
-          <TabsTrigger key={name} value={name}>
-            {name}
-            {records === null ? null : " "}
-            {records === null ? null : (
-              <Text as="span" size="sm" color="muted">
-                {formatNumber(records)}
-              </Text>
-            )}
-          </TabsTrigger>
-        ))}
-      </TabsList>
-      {tables.map((each) => (
-        <TabsContent key={each.name} value={each.name}>
-          <TableRecords
-            app={app}
-            // Its own state for each App and table: nothing read of one is
-            // shown, or kept, for another.
-            key={`${app}/${version}/${each.name}`}
-            columns={each.fields.map(({ name, kind }) => ({
-              field: name,
-              header: name,
-              number: kind === "number",
-            }))}
-            label={each.name}
-            source={{ kind: "live", version }}
-            table={each}
-          />
-        </TabsContent>
-      ))}
-    </Tabs>
+        }}
+        style={styles.tabs}
+        tabs={tables.map(({ name, records }) => ({
+          value: name,
+          label: name,
+          count: records ?? undefined,
+        }))}
+        value={table.name}
+      >
+        <TableRecords
+          app={app}
+          // Its own state for each App and table: nothing read of one is
+          // shown, or kept, for another.
+          key={`${app}/${version}/${table.name}`}
+          columns={table.fields.map(({ name, kind }) => ({
+            field: name,
+            header: name,
+            number: kind === "number",
+          }))}
+          label={table.name}
+          source={{ kind: "live", version }}
+          table={table}
+        />
+      </PillTabs>
+    </div>
   );
 };

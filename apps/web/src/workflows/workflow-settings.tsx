@@ -17,12 +17,11 @@ import {
   FieldLabel,
   FieldTitle,
 } from "@grasp-os/ui/components/field";
-import { TabsLink, TabsNav } from "@grasp-os/ui/components/tabs";
 import { Text } from "@grasp-os/ui/components/text";
 import { font, space } from "@grasp-os/ui/lib/tokens.stylex";
 import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
-import { Link, useRouter } from "@tanstack/react-router";
+import { useRouter } from "@tanstack/react-router";
 import type { ReactNode } from "react";
 
 import { DraftHistory } from "../drafts/draft-history.tsx";
@@ -30,6 +29,7 @@ import { Sharing } from "../drafts/sharing.tsx";
 import { formatList } from "../format.ts";
 import { WithInfo } from "../frame/info-tip.tsx";
 import { NotLoadedState } from "../frame/page-states.tsx";
+import { PillTabsLink, PillTabsNav } from "../frame/pill-tabs.tsx";
 import { SavedField } from "../frame/saved-field.tsx";
 import type { Loaded } from "../load-from-core.tsx";
 import { useCoreAction } from "../use-core-action.ts";
@@ -451,16 +451,15 @@ const SectionLink = ({
   current: boolean;
   children: string;
 }) => (
-  <TabsLink asChild current={current}>
-    <Link
-      params={{ workflow }}
-      replace
-      search={{ view: "settings", section }}
-      to="/workflows/$workflow"
-    >
-      {children}
-    </Link>
-  </TabsLink>
+  <PillTabsLink
+    current={current}
+    params={{ workflow }}
+    replace
+    search={{ view: "settings", section }}
+    to="/workflows/$workflow"
+  >
+    {children}
+  </PillTabsLink>
 );
 
 /**
@@ -485,7 +484,7 @@ export const WorkflowSettings = ({
     <div {...stylex.props(styles.settings)}>
       {/* Its builders have the sections as the sidebar's rows (workflow-section.tsx). */}
       {read.resource.role === "builder" ? null : (
-        <TabsNav aria-label={t`Settings sections`} variant="line">
+        <PillTabsNav label={t`Settings sections`}>
           {sections.map((each) => (
             <SectionLink
               current={each === section}
@@ -496,7 +495,7 @@ export const WorkflowSettings = ({
               {i18n._(sectionLabels[each])}
             </SectionLink>
           ))}
-        </TabsNav>
+        </PillTabsNav>
       )}
       <div {...stylex.props(styles.scroll)}>
         <div {...stylex.props(styles.column)}>

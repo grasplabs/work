@@ -1,8 +1,10 @@
-import { Tabs, TabsList, TabsTrigger } from "@grasp-os/ui/components/tabs";
-import { Text } from "@grasp-os/ui/components/text";
+import type { LayoutStyle } from "@grasp-os/ui/lib/utils";
 import { plural } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
-import * as stylex from "@stylexjs/stylex";
+import type { ReactNode } from "react";
+
+import { PillTabs } from "../frame/pill-tabs.tsx";
+import type { PillTab } from "../frame/pill-tabs.tsx";
 
 // The tabs of the Agents overview and of an agent's page, on their own:
 // the addresses that name them and the overview's waiting tabs come with
@@ -29,48 +31,57 @@ export type AgentTab = (typeof agentTabs)[number];
 export const agentTabOf = (value: unknown): AgentTab =>
   agentTabs.find((tab) => tab === value) ?? "overview";
 
-const styles = stylex.create({
-  // Reserve room for a short count while the company list loads.
-  count: { display: "inline-block", minWidth: "3ch" },
-});
+const noop = (): void => {
+  // Waiting state: tabs are shown in place while the page loads.
+};
 
-/** The tab row, as the loaded page and its skeleton both stand it. */
-export const AgentTabList = ({
+/** The pill tab row (and optional active panel), shared by the loaded page and its skeleton. */
+export const AgentsPillTabs = ({
+  value,
+  onChange,
   organizationCount,
+  children,
+  style,
 }: {
+  value: AgentsTab;
+  onChange: (tab: AgentsTab) => void;
   organizationCount?: number;
+  children?: ReactNode;
+  style?: LayoutStyle;
 }) => {
   const { t } = useLingui();
   const counted = organizationCount !== undefined && organizationCount > 0;
+  const tabs: readonly PillTab<AgentsTab>[] = [
+    { value: "mine", label: t`My agents` },
+    {
+      value: "organization",
+      label: t`Organization`,
+      count: counted ? organizationCount : undefined,
+      ariaLabel: counted
+        ? plural(organizationCount, {
+            one: "Organization, # agent",
+            other: "Organization, # agents",
+          })
+        : undefined,
+    },
+  ];
   return (
-    <TabsList aria-label={t`Agents`} variant="line">
-      <TabsTrigger value="mine">{t`My agents`}</TabsTrigger>
-      <TabsTrigger
-        value="organization"
-        aria-label={
-          counted
-            ? plural(organizationCount, {
-                one: "Organization, # agent",
-                other: "Organization, # agents",
-              })
-            : undefined
-        }
-      >
-        {t`Organization`}{" "}
-        <Text as="span" color="muted" size="xs" style={styles.count}>
-          {counted ? `(${organizationCount})` : null}
-        </Text>
-      </TabsTrigger>
-    </TabsList>
+    <PillTabs
+      label={t`Agents`}
+      onChange={onChange}
+      style={style}
+      tabs={tabs}
+      value={value}
+    >
+      {children}
+    </PillTabs>
   );
 };
 
 /**
- * An admin's tabs before the agents arrive, in their place over the skeleton's cards: on the tab
- * the address names, else Organization, which always holds the company's first agent.
+ * An admin's pill tabs before the agents arrive, in their place over the skeleton's cards: on the
+ * tab the address names, else Organization, which always holds the company's first agent.
  */
 export const AgentTabsWaiting = ({ tab }: { tab: AgentsTab | undefined }) => (
-  <Tabs value={tab ?? "organization"}>
-    <AgentTabList />
-  </Tabs>
+  <AgentsPillTabs onChange={noop} value={tab ?? "organization"} />
 );

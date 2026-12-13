@@ -32,8 +32,8 @@ import { Link } from "@tanstack/react-router";
 import { useId, useState } from "react";
 import type { ReactNode } from "react";
 
-import { ScopeTabs } from "../brain/scope-tabs.tsx";
-import type { ScopeTab } from "../brain/scope-tabs.tsx";
+import { PillTabs } from "../frame/pill-tabs.tsx";
+import type { PillTab } from "../frame/pill-tabs.tsx";
 import { stateOf } from "./overview.ts";
 import type {
   OverviewRow,
@@ -467,12 +467,12 @@ export const WorkflowRows = ({
     </div>
   );
 
-  const filters: ScopeTab<Filter>[] = [
+  const filters: PillTab<Filter>[] = [
     {
       value: "all",
       label: t({ message: "All", context: "a filter of workflows" }),
     },
-    ...groups.map((group): ScopeTab<Filter> => ({
+    ...groups.map((group): PillTab<Filter> => ({
       value: group.phase,
       label: group.filter,
       leading: (
@@ -486,7 +486,7 @@ export const WorkflowRows = ({
 
   return groups.length > 1 ? (
     <div>
-      <ScopeTabs
+      <PillTabs
         label={t`Filter workflows`}
         onChange={setFilter}
         style={page.filters}
@@ -494,7 +494,7 @@ export const WorkflowRows = ({
         value={kept}
       >
         {sections}
-      </ScopeTabs>
+      </PillTabs>
     </div>
   ) : (
     sections
