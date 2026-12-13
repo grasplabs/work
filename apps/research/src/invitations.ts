@@ -1,6 +1,7 @@
 import { sha256Hex } from "@grasp-os/shared/encoding";
 import { platformMailSender } from "@grasp-os/shared/names";
 import type { InterviewLocale } from "@grasp-os/shared/onboarding";
+import { boundedText } from "@grasp-os/shared/request-body";
 import { z } from "zod";
 
 import { originOf, readSecret } from "./settings.ts";
@@ -58,9 +59,14 @@ export const verifyEnrollment = async (
         signal: AbortSignal.timeout(5000),
       }
     );
+    if (!response.ok) {
+      await response.body?.cancel();
+      return false;
+    }
+    const body = await boundedText(response, 16_384);
     return (
-      response.ok &&
-      verified.safeParse(await response.json()).data?.hostname ===
+      body !== undefined &&
+      verified.safeParse(JSON.parse(body)).data?.hostname ===
         new URL(originOf(env)).hostname
     );
   } catch {
@@ -94,49 +100,53 @@ export const emailLimitKeys = async (email: string, ip: string | null) => ({
   address: ip === null ? null : await sha256Hex(ip),
 });
 
-// Only accepted attempts allocate rows, bounded by the daily quota. A
-// failure after reservation still costs a send. Staff share the recipient
-// cooldown and the UTC daily budget, but have no public IP bucket.
+// Every accepted public attempt costs the same IP and daily quota. Otherwise
+// the next 429 would reveal whether staff recently invited this recipient.
+// Staff see failed deliveries and only spend quota on attempted sends.
 export const reserveEmail = (
   storage: DurableObjectStorage,
   { recipient, address }: Awaited<ReturnType<typeof emailLimitKeys>>,
   dailyLimit: number
-): boolean => {
+): "reserved" | "cooldown" | "limited" => {
   if (!Number.isSafeInteger(dailyLimit) || dailyLimit < 1) {
-    return false;
+    return "limited";
   }
   return storage.transactionSync(() => {
     pruneEmailLimits(storage);
     const now = Date.now();
-    const limits = [
-      { key: "daily", max: dailyLimit, expires: now - (now % day) + day },
-      { key: `email:${recipient}`, max: 1, expires: now + quarterHour },
-    ];
-    if (address !== null) {
-      limits.push({ key: `ip:${address}`, max: 5, expires: now + quarterHour });
-    }
     const { sql } = storage;
-    for (const { key, max } of limits) {
-      if (
-        sql
-          .exec(
-            "SELECT 1 FROM email_limits WHERE key = ? AND used >= ?",
-            key,
-            max
-          )
-          .toArray().length > 0
-      ) {
-        return false;
-      }
-    }
-    for (const { key, expires } of limits) {
+    const exhausted = (key: string, max: number) =>
+      sql
+        .exec(
+          "SELECT 1 FROM email_limits WHERE key = ? AND used >= ?",
+          key,
+          max
+        )
+        .toArray().length > 0;
+    const charge = (key: string, expires: number) =>
       sql.exec(
         "INSERT INTO email_limits VALUES (?, 1, ?) ON CONFLICT(key) DO UPDATE SET used = used + 1",
         key,
         expires
       );
+    if (
+      exhausted("daily", dailyLimit) ||
+      (address !== null && exhausted(`ip:${address}`, 5))
+    ) {
+      return "limited";
     }
-    return true;
+    const cooldown = exhausted(`email:${recipient}`, 1);
+    if (address !== null) {
+      charge(`ip:${address}`, now + quarterHour);
+    } else if (cooldown) {
+      return "cooldown";
+    }
+    charge("daily", now - (now % day) + day);
+    if (cooldown) {
+      return "cooldown";
+    }
+    charge(`email:${recipient}`, now + quarterHour);
+    return "reserved";
   });
 };
 

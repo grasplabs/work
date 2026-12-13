@@ -59,7 +59,7 @@ const research = async () => {
   return result;
 };
 
-const mailbox = async () => {
+const mailbox = async (messageId = "test-message") => {
   const messages: string[] = [];
   await runInDurableObject(env.LAB.getByName("research"), (instance) => {
     Reflect.set(instance, "env", {
@@ -69,7 +69,7 @@ const mailbox = async () => {
       RESEARCH_MAIL: {
         send: ({ text }: { text: string }) => {
           messages.push(text);
-          return { messageId: "test-message" };
+          return { messageId };
         },
       },
     });
@@ -296,7 +296,7 @@ describe("Grasp Research sessions", () => {
     }
   });
 
-  it("issues one private link after verification and throttles a repeat", async () => {
+  it("issues one private link after verification and silently accepts a repeat", async () => {
     const messages = await mailbox();
     const { settings, personas } = await research();
     const [role] = personas;
@@ -326,8 +326,7 @@ describe("Grasp Research sessions", () => {
     const verify = vi
       .spyOn(globalThis, "fetch")
       .mockImplementationOnce(providerResponse({ success: false }))
-      .mockImplementationOnce(providerResponse(verified))
-      .mockImplementationOnce(providerResponse(verified));
+      .mockImplementation(providerResponse(verified));
     try {
       await expect(enroll(request)).resolves.toMatchObject({ status: 403 });
       const accepted = await enroll(request);
@@ -335,7 +334,12 @@ describe("Grasp Research sessions", () => {
         202,
         { ok: true },
       ]);
-      await expect(enroll(request)).resolves.toMatchObject({ status: 429 });
+      const repeat = await enroll(request);
+      expect([
+        repeat.status,
+        await repeat.json(),
+        messages.length,
+      ]).toStrictEqual([202, { ok: true }, 1]);
       const browser = fromMessage(messages[0]);
       await expect(
         success(await post(browser, "session", { token: browser.token }))
@@ -344,6 +348,95 @@ describe("Grasp Research sessions", () => {
         manage({ action: "read", id: browser.id })
       ).resolves.toMatchObject({
         interview: { delivery: "sent", returning: false, email: request.email },
+      });
+    } finally {
+      verify.mockRestore();
+    }
+  });
+
+  it("hides staff invitations while enforcing the same public IP limit", async () => {
+    const messages = await mailbox();
+    const { settings } = await research();
+    await manage({
+      action: "settings",
+      settings: {
+        ...settings,
+        publicRegistration: true,
+        versions: [invite.version],
+      },
+    });
+    const email = "staff-invited@example.com";
+    await expect(
+      manage({ action: "email", invite, emails: [email], message: "" })
+    ).resolves.toMatchObject({ sent: 1 });
+    const request = {
+      email,
+      locale: "en",
+      role: "random",
+      turnstileToken: "valid",
+    };
+    const verify = vi.spyOn(globalThis, "fetch").mockImplementation(
+      providerResponse({
+        success: true,
+        action: "enroll",
+        hostname: "interviews.test",
+      })
+    );
+    try {
+      const repeats = await Promise.all(
+        Array.from({ length: 5 }, async () => {
+          const response = await enroll(request);
+          return [response.status, await response.json()];
+        })
+      );
+      expect(repeats).toStrictEqual(
+        Array.from({ length: 5 }, () => [202, { ok: true }])
+      );
+      await expect(enroll(request)).resolves.toMatchObject({ status: 429 });
+      expect(messages).toHaveLength(1);
+      await expect(manage({ action: "list" })).resolves.toMatchObject({
+        rows: [{ email }],
+      });
+    } finally {
+      verify.mockRestore();
+    }
+  });
+
+  it("keeps a failed delivery private and counts repeats toward the daily limit", async () => {
+    const messages = await mailbox("");
+    const { settings } = await research();
+    await manage({
+      action: "settings",
+      settings: {
+        ...settings,
+        dailyLimit: 2,
+        publicRegistration: true,
+        versions: [invite.version],
+      },
+    });
+    const request = {
+      email: "example@example.com",
+      locale: "en",
+      role: "random",
+      turnstileToken: "valid",
+    };
+    const verify = vi.spyOn(globalThis, "fetch").mockImplementation(
+      providerResponse({
+        success: true,
+        action: "enroll",
+        hostname: "interviews.test",
+      })
+    );
+    try {
+      const first = await enroll(request);
+      const repeat = await enroll(request);
+      const limited = await enroll(request);
+      expect([first.status, repeat.status, limited.status]).toStrictEqual([
+        202, 202, 429,
+      ]);
+      expect(messages).toHaveLength(1);
+      await expect(manage({ action: "list" })).resolves.toMatchObject({
+        rows: [{ delivery: "failed" }],
       });
     } finally {
       verify.mockRestore();
@@ -420,6 +513,58 @@ describe("Grasp Research sessions", () => {
     await expect(manage({ action: "list" })).resolves.toMatchObject({
       rows: [],
     });
+  });
+
+  it("reports invalid staff choices before spending the last send on a batch or resend", async () => {
+    const messages = await mailbox();
+    const { settings, personas } = await research();
+    const [role] = personas;
+    if (!role) {
+      throw new Error("Missing persona");
+    }
+    const persona = {
+      id: role.id,
+      version: role.version,
+      variant: "open" as const,
+    };
+    const batch = {
+      action: "email" as const,
+      invite: { ...invite, persona },
+      emails: ["one@example.com"],
+      message: "",
+    };
+    await manage({
+      action: "settings",
+      settings: { ...settings, dailyLimit: 2 },
+    });
+    await manage(batch);
+    const { id } = fromMessage(messages[0]);
+    await manage({
+      action: "archivePersona",
+      id: role.id,
+      version: role.version,
+    });
+    const invalidRole = {
+      type: "error",
+      message: "Choose a current persona and try again.",
+    };
+    await expect(manage({ action: "resend", id })).resolves.toStrictEqual(
+      invalidRole
+    );
+    const next = { ...batch, emails: ["two@example.com", "three@example.com"] };
+    await expect(manage(next)).resolves.toStrictEqual(invalidRole);
+    await expect(
+      manage({ ...next, invite: { ...invite, version: "Unknown" } })
+    ).resolves.toMatchObject({
+      type: "error",
+      message: "Set up a research agent before creating an interview.",
+    });
+    await expect(manage({ ...next, invite })).resolves.toStrictEqual({
+      type: "delivery",
+      sent: 1,
+      failed: 1,
+    });
+    expect(messages).toHaveLength(2);
   });
 
   it("applies the daily send budget across a batch and rejects oversized requests", async () => {
@@ -922,6 +1067,38 @@ describe("Grasp Research sessions", () => {
       });
     } finally {
       vi.useRealTimers();
+    }
+  });
+
+  it("cancels a streaming speech reply once it exceeds the byte limit", async () => {
+    const browser = await claim();
+    await success(
+      await post(browser, "interview", {
+        action: "participate",
+        input: labNotice,
+      })
+    );
+    const cancel = vi.fn<() => void>();
+    let chunks = 0;
+    const stream = new ReadableStream<Uint8Array>({
+      pull(controller) {
+        controller.enqueue(new Uint8Array(256 * 1024));
+        chunks += 1;
+        if (chunks === 16) {
+          controller.close();
+        }
+      },
+      cancel,
+    });
+    const provider = vi
+      .spyOn(globalThis, "fetch")
+      .mockResolvedValue(new Response(stream));
+    try {
+      const response = await post(browser, "speech", line);
+      expect(response.status).toBe(502);
+      expect(cancel).toHaveBeenCalledOnce();
+    } finally {
+      provider.mockRestore();
     }
   });
 

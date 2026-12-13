@@ -36,20 +36,83 @@ interface Consent {
   upload: Upload;
   pending: number;
   cancel?: () => void;
+  /**
+   * The audio every capture under this consent runs in: one, as iOS Safari
+   * starts an AudioContext only in a press (`primeRecording`), and a
+   * capture opens later, after the voice connection, as do its retries.
+   */
+  context?: AudioContext;
+  /** Its processor, loaded once into it. */
+  worklet?: Promise<void>;
 }
+
+/** Ends capture under `owner` and lets go of its audio. */
+const release = (owner: Consent) => {
+  owner.cancel?.();
+  const { context } = owner;
+  owner.context = undefined;
+  owner.worklet = undefined;
+  if (context && context.state !== "closed") {
+    void (async () => {
+      try {
+        await context.close();
+      } catch {
+        // Already closed.
+      }
+    })();
+  }
+};
+
 let consent: Consent | null = null;
 export const configureRecording = (upload: Upload | null): void => {
   if (consent?.upload === upload) {
     return;
   }
-  consent?.cancel?.();
+  if (consent) {
+    release(consent);
+  }
   consent = upload && { upload, pending: 0 };
   publish(upload ? "ready" : "off");
 };
 
+/** The consent's audio, made and asked to run now; in a press, that is what lets it run. */
+const audioOf = (owner: Consent): AudioContext => {
+  if (!owner.context || owner.context.state === "closed") {
+    owner.context = new AudioContext();
+    owner.worklet = undefined;
+  }
+  const { context } = owner;
+  if (context.state !== "running") {
+    void (async () => {
+      try {
+        await context.resume();
+      } catch {
+        // Held back: a capture's own wait for it fails it.
+      }
+    })();
+  }
+  return context;
+};
+
+/**
+ * On the press that starts or continues the conversation: readies the
+ * audio a recording will run in, without any source in it. Nothing is
+ * captured until the conversation records (`recordVoice`); nothing is
+ * readied without a yes to recording.
+ */
+export const primeRecording = (): void => {
+  if (consent && status !== "failed") {
+    try {
+      audioOf(consent);
+    } catch {
+      // No audio here: the capture fails on its own, and the press still starts the conversation.
+    }
+  }
+};
+
 const fail = (owner: Consent) => {
   if (owner === consent) {
-    owner.cancel?.();
+    release(owner);
     publish("failed");
   }
 };
@@ -119,6 +182,7 @@ export const recordVoice = (
   }
   let context: AudioContext | undefined;
   let tap: AudioWorkletNode | undefined;
+  let remote: MediaStreamAudioSourceNode | undefined;
   let microphone: MediaStreamAudioSourceNode | undefined;
   let muted = initiallyMuted;
   let clips: ReturnType<typeof stereoClips> | undefined;
@@ -131,12 +195,11 @@ export const recordVoice = (
     window.clearTimeout(watchdog);
     tap?.port.close();
     tap?.disconnect();
+    remote?.disconnect();
     microphone?.disconnect();
     owner.cancel = undefined;
     clips = undefined;
-    if (context && context.state !== "closed") {
-      void context.close();
-    }
+    // The consent's audio stays for the next capture (a retry, Continue): released with it.
   };
   owner.cancel = cancel;
   const active = () => owner.cancel === cancel;
@@ -178,11 +241,11 @@ export const recordVoice = (
   void (async () => {
     try {
       heartbeat();
-      const audio = new AudioContext();
+      const audio = audioOf(owner);
       context = audio;
       const [findAgent] = await Promise.all([
         agentTrack(conversation),
-        audio.audioWorklet.addModule(workletUrl),
+        (owner.worklet ??= audio.audioWorklet.addModule(workletUrl)),
         audio.resume(),
       ]);
       if (!active()) {
@@ -203,9 +266,8 @@ export const recordVoice = (
             failed();
             return;
           }
-          const remote = audio.createMediaStreamSource(
-            new MediaStream([track])
-          );
+          const agent = audio.createMediaStreamSource(new MediaStream([track]));
+          remote = agent;
           const node = new AudioWorkletNode(audio, "research-audio", {
             numberOfInputs: 2,
             channelCount: 1,
@@ -229,7 +291,7 @@ export const recordVoice = (
             }
           );
           node.port.start();
-          remote.connect(node, 0, 1);
+          agent.connect(node, 0, 1);
           node.connect(audio.destination);
           mute(muted);
           if (active()) {

@@ -82,6 +82,9 @@ describe("Research invitations", () => {
       )
       .mockResolvedValueOnce(Response.json({ ...success, success: false }))
       .mockResolvedValueOnce(Response.json(success, { status: 503 }))
+      .mockResolvedValueOnce(
+        Response.json({ ...success, extra: "x".repeat(16_384) })
+      )
       .mockRejectedValueOnce(new Error("offline"));
     await expect(
       verifyEnrollment(settings, "challenge", ip)
@@ -94,11 +97,16 @@ describe("Research invitations", () => {
       "secret=private&response=challenge&remoteip=192.0.2.1"
     );
     const rejected = await Promise.all(
-      ["other-action", "other-host", "expired", "unavailable", "offline"].map(
-        async (token) => await verifyEnrollment(settings, token, ip)
-      )
+      [
+        "other-action",
+        "other-host",
+        "expired",
+        "unavailable",
+        "oversize",
+        "offline",
+      ].map(async (token) => await verifyEnrollment(settings, token, ip))
     );
-    expect(rejected).toStrictEqual([false, false, false, false, false]);
+    expect(rejected).toStrictEqual([false, false, false, false, false, false]);
   });
 
   it("shares the recipient cooldown with staff and expires public IP limits", async () => {
@@ -110,18 +118,22 @@ describe("Research invitations", () => {
       async (_, { storage }) => {
         const reserve = async (recipient: string, address: string | null) =>
           await reserveSend(storage, recipient, address, 6);
-        await expect(reserve(email, ip)).resolves.toBeTruthy();
-        await expect(reserve(email.toUpperCase(), null)).resolves.toBeFalsy();
+        await expect(reserve(email, ip)).resolves.toBe("reserved");
+        await expect(reserve(email.toUpperCase(), null)).resolves.toBe(
+          "cooldown"
+        );
         const attempts = await Promise.all(
           Array.from(
             { length: 5 },
             async (_item, i) => await reserve(`other${i}@example.com`, ip)
           )
         );
-        expect(attempts.filter(Boolean)).toHaveLength(4);
+        expect(attempts.filter((status) => status === "reserved")).toHaveLength(
+          4
+        );
         expect(pruneEmailLimits(storage)).toBe(noon + 900_000);
         vi.setSystemTime(noon + 900_000);
-        await expect(reserve(email, ip)).resolves.toBeTruthy();
+        await expect(reserve(email, ip)).resolves.toBe("reserved");
       }
     );
   });
@@ -133,10 +145,12 @@ describe("Research invitations", () => {
     await runInDurableObject(
       env.LAB.getByName("research"),
       async (_, { storage }) => {
-        await expect(reserveSend(storage, email, ip, 1)).resolves.toBeTruthy();
+        await expect(reserveSend(storage, email, ip, 1)).resolves.toBe(
+          "reserved"
+        );
         await expect(
           reserveSend(storage, "staff@example.com", null, 1)
-        ).resolves.toBeFalsy();
+        ).resolves.toBe("limited");
         vi.setSystemTime(noon + 1_800_000);
         const midnight = Date.UTC(2026, 1, 2);
         expect(pruneEmailLimits(storage)).toBe(midnight);
@@ -144,22 +158,30 @@ describe("Research invitations", () => {
         expect(pruneEmailLimits(storage)).toBeNull();
         await expect(
           reserveSend(storage, "staff@example.com", null, 1)
-        ).resolves.toBeTruthy();
+        ).resolves.toBe("reserved");
       }
     );
   });
 
-  it("preserves the daily budget when a recipient is on cooldown", async () => {
+  it("charges public repeats equally and preserves the budget on staff cooldown", async () => {
     await runInDurableObject(
       env.LAB.getByName("research"),
       async (_, { storage }) => {
-        await expect(
-          reserveSend(storage, email, null, 2)
-        ).resolves.toBeTruthy();
-        await expect(reserveSend(storage, email, ip, 2)).resolves.toBeFalsy();
+        await expect(reserveSend(storage, email, null, 2)).resolves.toBe(
+          "reserved"
+        );
+        await expect(reserveSend(storage, email, null, 2)).resolves.toBe(
+          "cooldown"
+        );
+        await expect(reserveSend(storage, email, ip, 2)).resolves.toBe(
+          "cooldown"
+        );
+        await expect(reserveSend(storage, email, ip, 2)).resolves.toBe(
+          "limited"
+        );
         await expect(
           reserveSend(storage, "new@example.com", ip, 2)
-        ).resolves.toBeTruthy();
+        ).resolves.toBe("limited");
       }
     );
   });
@@ -172,7 +194,9 @@ describe("Research invitations", () => {
           reserveSend(storage, email, ip, 1),
           reserveSend(storage, "second@example.com", null, 1),
         ]);
-        expect(results.filter(Boolean)).toHaveLength(1);
+        expect(results.filter((status) => status === "reserved")).toHaveLength(
+          1
+        );
       }
     );
   });

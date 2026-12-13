@@ -82,6 +82,7 @@ import {
   resumed,
   timeUpSecondsLeft,
 } from "./progress.ts";
+import { primeRecording } from "./research-audio.ts";
 import { RecordingSign, ResearchConsent, useResearch } from "./research.tsx";
 import type { Research } from "./research.tsx";
 import { RoleAgain, RoleBriefing } from "./role.tsx";
@@ -170,18 +171,22 @@ const onEscape = (then: () => void): (() => void) => {
 const inConversation = (progress: InterviewProgress): boolean =>
   isTalking(progress) && progress.told;
 
-/** Lab participants can erase their interview at any time after consent. */
+/**
+ * Lab participants can erase their interview at any time after consent
+ * (`agreed`), also before the first word: on their role, the sound check,
+ * or back on the link before it started.
+ */
 const deletable = (
   progress: InterviewProgress,
   session: InterviewSession,
   withdrawn: boolean,
-  research: boolean
+  research: { agreed: boolean } | null
 ): boolean => {
   if (session.readOnly) {
     return false;
   }
-  if (research) {
-    return progress.told && !withdrawn;
+  if (research !== null) {
+    return (progress.told || research.agreed) && !withdrawn;
   }
   return (
     (progress.person === "completed" || session.closed || withdrawn) &&
@@ -209,6 +214,10 @@ const useDeleting = () => {
       return;
     }
     forgetInterview();
+    // A research interview can be deleted from its sound check: the microphone it held goes too.
+    if (research !== null) {
+      hangUp();
+    }
     setDeleteFailed(null);
     setRemovingDeleted(answer.removing === true);
     setDeleted("yes");
@@ -236,6 +245,7 @@ const useWithdrawing = (session: InterviewSession) => {
     }
     if (research !== null) {
       forgetInterview();
+      hangUp();
     }
     setWithdrawFailed(null);
     setRemoving(answer.removing === true);
@@ -430,11 +440,14 @@ const BeforeTalk = ({
   session,
   closes,
   onLanguage,
+  onAgreed,
 }: {
   session: InterviewSession;
   closes: string;
   /** The language is chosen: from now on the header offers to change it. */
   onLanguage: () => void;
+  /** Core keeps their yes to a research interview: from now on it can be deleted. */
+  onAgreed: () => void;
 }) => {
   const research = useResearch();
   const speaker = useInterviewer();
@@ -512,6 +525,7 @@ const BeforeTalk = ({
     }
     setRefusal(null);
     if (research !== null) {
+      onAgreed();
       // Spoken only: their role, when they play one, and a check of their sound come first.
       ready(firstStep);
       return;
@@ -661,6 +675,8 @@ const pauseNow = (): void => {
  */
 const pressedToTalk = (): void => {
   unlockAudio();
+  // A research recording they agreed to runs from this press too (iOS Safari holds it back otherwise).
+  primeRecording();
   if (progressNow().mode === "talk") {
     void reachMic();
   }
@@ -1066,6 +1082,11 @@ export const InterviewPage = ({ session }: { session: InterviewSession }) => {
   });
   // Until the language is picked on this visit (a new one remounts the page, so it lives outside it).
   const [picking, setPicking] = useState(() => !languagePicked);
+  // A research participant's yes, as core keeps it before anything is said: given on an earlier
+  // visit, or on this one, also before a new language remounted the page (`readying`).
+  const [agreed, setAgreed] = useState(
+    () => research?.participating === true || readying !== null
+  );
   const { deleted, removingDeleted, deleteFailed, remove } = useDeleting();
   const { withdrawn, erased, removing, withdrawFailed, withdraw } =
     useWithdrawing(session);
@@ -1121,7 +1142,7 @@ export const InterviewPage = ({ session }: { session: InterviewSession }) => {
   const { transcript, setTranscript, floating, alone } = useTranscript(inTalk);
   const canDelete =
     deleted !== "yes" &&
-    deletable(progress, session, withdrawn, research !== null);
+    deletable(progress, session, withdrawn, research && { agreed });
 
   let actions: ReactNode = null;
   if (talkTools) {
@@ -1210,6 +1231,9 @@ export const InterviewPage = ({ session }: { session: InterviewSession }) => {
     stage = (
       <BeforeTalk
         closes={closes}
+        onAgreed={() => {
+          setAgreed(true);
+        }}
         onLanguage={() => {
           setPicking(false);
         }}

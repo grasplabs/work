@@ -1,10 +1,11 @@
+import type { VoiceOpen } from "@grasp-os/shared/interview-voice";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
 import {
   beginResearchMetrics,
   clearResearchMetrics,
 } from "../../web/src/interview/research-metrics.ts";
-import { enroll, labTransport } from "./transport.ts";
+import { enroll, labTransport, voiceRenewMs } from "./transport.ts";
 
 // Each request must have its own consumable response body.
 const reply = async () => await Promise.resolve(Response.json({}));
@@ -13,14 +14,39 @@ const setup = () => {
   const page = new EventTarget();
   const document = { visibilityState: "visible" };
   const request = vi.fn<typeof fetch>(reply);
+  const lost = vi.fn<(pass: string) => void>();
   vi.stubGlobal("window", page);
   vi.stubGlobal("document", document);
   vi.stubGlobal("fetch", request);
-  return { page, document, request, ...labTransport("test") };
+  return { page, document, request, lost, ...labTransport("test", lost) };
 };
+
+const voiceOpen: VoiceOpen = {
+  event: "start",
+  locale: "en",
+  facts: [],
+  phase: "open",
+  minutes: 0,
+};
+
+/** The Worker's answer to opening a live call on `pass`. */
+const joined = (pass: string) =>
+  Response.json({
+    pass,
+    conversationToken: "token",
+    location: "eu-residency",
+    context: "",
+  });
+
+const bodiesOf = (request: ReturnType<typeof setup>["request"]) =>
+  request.mock.calls.map(([, options]) => options?.body);
+
+const renewal = (pass: string) =>
+  JSON.stringify({ action: "renewVoice", input: pass });
 
 describe("Interview lab transport", () => {
   afterEach(() => {
+    vi.useRealTimers();
     vi.unstubAllGlobals();
     clearResearchMetrics();
   });
@@ -162,6 +188,120 @@ describe("Interview lab transport", () => {
       },
       wav,
     ]);
+  });
+
+  it("renews a live call every 30 seconds through failures that pass, until it is closed", async () => {
+    vi.useFakeTimers();
+    const { request, lost, openVoice, closeVoice } = setup();
+    request.mockResolvedValueOnce(joined("p1"));
+    await openVoice(voiceOpen);
+    request.mockRejectedValueOnce(new TypeError("offline"));
+    request.mockResolvedValueOnce(Response.json({}, { status: 503 }));
+    request.mockResolvedValueOnce(new Response("<html>", { status: 502 }));
+    request.mockResolvedValueOnce(Response.json(null));
+    await vi.advanceTimersByTimeAsync(4 * voiceRenewMs);
+    await closeVoice("p1");
+    await vi.advanceTimersByTimeAsync(4 * voiceRenewMs);
+    expect(bodiesOf(request)).toStrictEqual([
+      JSON.stringify({ action: "openVoice", input: voiceOpen }),
+      ...Array.from({ length: 4 }, () => renewal("p1")),
+      JSON.stringify({ action: "closeVoice", input: "p1" }),
+    ]);
+    expect(lost).not.toHaveBeenCalled();
+  });
+
+  it("stops renewing a call the Worker no longer holds and says so once, but not for a closed one", async () => {
+    vi.useFakeTimers();
+    const { request, lost, openVoice, closeVoice } = setup();
+    request.mockResolvedValueOnce(joined("p1"));
+    request.mockResolvedValueOnce(joined("p2"));
+    await openVoice(voiceOpen);
+    await openVoice(voiceOpen);
+    const expired = Response.json(
+      { code: "interview.voice_not_started" },
+      { status: 409 }
+    );
+    // p2's renewal is still out as the page closes it: its refusal tells nothing.
+    const late = Promise.withResolvers<Response>();
+    request.mockResolvedValueOnce(expired);
+    request.mockReturnValueOnce(late.promise);
+    await vi.advanceTimersByTimeAsync(voiceRenewMs);
+    await closeVoice("p2");
+    late.resolve(
+      Response.json({ code: "interview.voice_not_started" }, { status: 409 })
+    );
+    await vi.advanceTimersByTimeAsync(3 * voiceRenewMs);
+    expect(lost.mock.calls).toStrictEqual([["p1"]]);
+    expect(bodiesOf(request).slice(2)).toStrictEqual([
+      renewal("p1"),
+      renewal("p2"),
+      JSON.stringify({ action: "closeVoice", input: "p2" }),
+    ]);
+  });
+
+  it("sends one renewal at a time, and none once the page goes", async () => {
+    vi.useFakeTimers();
+    const { page, request, lost, openVoice } = setup();
+    request.mockResolvedValueOnce(joined("p1"));
+    await openVoice(voiceOpen);
+    const slow = Promise.withResolvers<Response>();
+    request.mockReturnValueOnce(slow.promise);
+    await vi.advanceTimersByTimeAsync(2 * voiceRenewMs);
+    slow.resolve(Response.json(null));
+    await vi.advanceTimersByTimeAsync(voiceRenewMs);
+    page.dispatchEvent(new Event("pagehide"));
+    await vi.advanceTimersByTimeAsync(4 * voiceRenewMs);
+    // Opened while the page is going, a call is closed by its farewell: never renewed.
+    request.mockResolvedValueOnce(joined("p2"));
+    await openVoice(voiceOpen);
+    await vi.advanceTimersByTimeAsync(4 * voiceRenewMs);
+    expect(bodiesOf(request).slice(1)).toStrictEqual([
+      renewal("p1"),
+      renewal("p1"),
+      JSON.stringify({ action: "openVoice", input: voiceOpen }),
+    ]);
+    expect(lost).not.toHaveBeenCalled();
+  });
+
+  it("erases a stranger's call kept alive, renews it no more and never tells it lost", async () => {
+    vi.useFakeTimers();
+    const { request, lost, openVoice, discardVoice } = setup();
+    request.mockResolvedValueOnce(joined("p1"));
+    await openVoice(voiceOpen);
+    // A renewal still out as the call is erased: its refusal tells nothing.
+    const late = Promise.withResolvers<Response>();
+    request.mockReturnValueOnce(late.promise);
+    await vi.advanceTimersByTimeAsync(voiceRenewMs);
+    await discardVoice("p1");
+    late.resolve(
+      Response.json({ code: "interview.voice_not_started" }, { status: 409 })
+    );
+    await vi.advanceTimersByTimeAsync(4 * voiceRenewMs);
+    expect(
+      request.mock.calls
+        .slice(1)
+        .map(([, options]) => [options?.body, options?.keepalive])
+    ).toStrictEqual([
+      [renewal("p1"), false],
+      [JSON.stringify({ action: "discardVoice", input: "p1" }), true],
+    ]);
+    expect(lost).not.toHaveBeenCalled();
+  });
+
+  it("retries a lost discard on departure for that pass alone", async () => {
+    const { request, page, discardVoice, closeVoice } = setup();
+    request.mockRejectedValueOnce(new TypeError("offline"));
+    await expect(discardVoice("p1")).rejects.toThrow("offline");
+    page.dispatchEvent(new Event("pagehide"));
+    await closeVoice("p1");
+    await closeVoice("p2");
+    const discard = JSON.stringify({ action: "discardVoice", input: "p1" });
+    expect(bodiesOf(request)).toStrictEqual([
+      discard,
+      discard,
+      JSON.stringify({ action: "closeVoice", input: "p2" }),
+    ]);
+    expect(request.mock.calls[1]?.[1]?.keepalive).toBeTruthy();
   });
 
   it("says how a sign-up went without telling whether an address is known", async () => {

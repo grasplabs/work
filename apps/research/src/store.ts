@@ -80,6 +80,20 @@ const day = 86_400_000;
 // A random study ID is the only link. Never copy participant data here.
 const auditRetention = 30 * day;
 const pageSize = 100;
+// Allow missed 30s heartbeats and a recording retry after two minutes.
+// Neither activity nor closing a call can extend its one-hour deadline.
+const voiceLease = 150_000;
+const voiceLimit = 3_600_000;
+const activeVoice = ({ voice }: StudyInterview, now: number) =>
+  voice && voice.until > now && voice.deadline > now ? voice : null;
+const renewVoice = (record: StudyInterview, pass: string, now: number) => {
+  const voice = activeVoice(record, now);
+  if (voice?.pass !== pass) {
+    return false;
+  }
+  voice.until = Math.min(now + voiceLease, voice.deadline);
+  return true;
+};
 const voiceAgents = (config: Awaited<ReturnType<typeof voiceConfig>>) =>
   config.LAB_ELEVENLABS_KEY === undefined
     ? new Map<string, Interviewer>()
@@ -99,10 +113,10 @@ const newLink = async () => {
   const token = randomToken();
   return { token, invitation: await sha256Hex(token) };
 };
-const paused: LabResult = {
+const paused = {
   type: "error",
   message: "Resume the interview experiment first.",
-};
+} satisfies LabResult;
 const instruction = z.discriminatedUnion("action", [
   z.strictObject({ action: z.literal("open") }),
   z.strictObject({
@@ -128,7 +142,7 @@ const instruction = z.discriminatedUnion("action", [
     input: voiceOpenSchema.refine(({ textOnly }) => !textOnly),
   }),
   z.strictObject({
-    action: z.literal("closeVoice"),
+    action: z.enum(["closeVoice", "discardVoice", "renewVoice"]),
     input: z.string().max(128),
   }),
   z.strictObject({ action: z.literal("withdraw") }),
@@ -263,7 +277,9 @@ export class InterviewLab extends DurableObject<Settings> {
           page.length > pageSize ? (page[pageSize - 1]?.seq ?? null) : null,
       };
     }
-    return this.#issue(command.invite, agents, await newLink(), staff);
+    const link = await newLink();
+    const prepared = this.#prepareInvite(command.invite, agents, staff);
+    return prepared.type === "error" ? prepared : this.#issue(prepared, link);
   }
 
   #availableVersions(
@@ -284,13 +300,11 @@ export class InterviewLab extends DurableObject<Settings> {
     });
   }
 
-  #issue(
+  #prepareInvite(
     input: LabInvite,
     agents: Map<string, Interviewer>,
-    link: Awaited<ReturnType<typeof newLink>>,
-    staff: string | null,
-    mail?: { email: string; message: string }
-  ): LabResult {
+    staff: string | null
+  ) {
     if (this.#catalog.settings().paused) {
       return paused;
     }
@@ -299,7 +313,7 @@ export class InterviewLab extends DurableObject<Settings> {
       : undefined;
     if (personaVersion === null) {
       return {
-        type: "error",
+        type: "error" as const,
         message: "Choose a current persona and try again.",
       };
     }
@@ -318,11 +332,10 @@ export class InterviewLab extends DurableObject<Settings> {
     const interviewer = agents.get(invite.version);
     if (interviewer === undefined) {
       return {
-        type: "error",
+        type: "error" as const,
         message: "Set up a research agent before creating an interview.",
       };
     }
-    const { token, invitation } = link;
     // Keep comparisons meaningful even if a later deployment reuses a label.
     const activeVersions =
       staff === null
@@ -330,11 +343,43 @@ export class InterviewLab extends DurableObject<Settings> {
         : this.#availableVersions(agents);
     if (!activeVersions.includes(invite.version)) {
       return {
-        type: "error",
+        type: "error" as const,
         message:
           "This version has changed. Give the new configuration its own version.",
       };
     }
+    return {
+      type: "ready" as const,
+      invite,
+      interviewer,
+      activeVersions,
+      personaVersion,
+      participantName:
+        staff !== null && personaVersion ? input.name : undefined,
+      staff,
+    };
+  }
+
+  #issue(
+    prepared: {
+      invite: LabInvite;
+      interviewer: Interviewer;
+      activeVersions: string[];
+      personaVersion?: StudyInterview["personaVersion"];
+      participantName?: string;
+      staff: string | null;
+    },
+    { token, invitation }: Awaited<ReturnType<typeof newLink>>,
+    mail?: { email: string; message: string }
+  ) {
+    const {
+      invite,
+      interviewer,
+      activeVersions,
+      personaVersion,
+      participantName,
+      staff,
+    } = prepared;
     const { agent, ...metadata } = interviewer;
     this.ctx.storage.kv.put(`version:${invite.version}`, interviewer);
     const id = crypto.randomUUID();
@@ -355,8 +400,7 @@ export class InterviewLab extends DurableObject<Settings> {
     }
     this.#write({
       ...mail,
-      participantName:
-        staff !== null && personaVersion ? input.name : undefined,
+      participantName,
       returning,
       delivery: mail ? "pending" : undefined,
       personaVersion,
@@ -394,7 +438,7 @@ export class InterviewLab extends DurableObject<Settings> {
       this.#log(staff, mail ? "email" : "create", id);
     }
     return {
-      type: "created",
+      type: "created" as const,
       id,
       url: invitationUrl(this.env, id, token),
     };
@@ -497,9 +541,6 @@ export class InterviewLab extends DurableObject<Settings> {
     if (persona === null) {
       return 400;
     }
-    if (!this.#reserve(keys)) {
-      return 429;
-    }
     const invite: LabInvite = {
       persona,
       version,
@@ -511,38 +552,51 @@ export class InterviewLab extends DurableObject<Settings> {
       company: input.company ?? "",
       kind: input.kind ?? "own",
     };
-    const result = this.#issue(invite, agents, link, null, {
-      email: input.email,
-      message: "",
-    });
-    if (result.type !== "created") {
+    const prepared = this.#prepareInvite(invite, agents, null);
+    if (prepared.type === "error") {
       return 503;
     }
-    return (await this.#send(result.id, result.url)) ? 202 : 503;
+    const reservation = this.#reserve(keys);
+    if (reservation === "limited") {
+      return 429;
+    }
+    if (reservation === "reserved") {
+      const result = this.#issue(prepared, link, {
+        email: input.email,
+        message: "",
+      });
+      // Neither provider latency nor a delivery failure should disclose cooldown.
+      this.ctx.waitUntil(this.#send(result.id, result.url));
+    }
+    return 202;
   }
 
   async #email(
     staff: string,
     command: Extract<LabCommand, { action: "email" }>
   ): Promise<LabResult> {
-    const agents = voiceAgents(await voiceConfig(this.env));
-    if (this.#catalog.settings().paused) {
-      return paused;
-    }
     const { invite, emails, message } = command;
-    const deliveries = await Promise.all(
-      emails.map(async (email) => {
-        if (!this.#reserve(await emailLimitKeys(email, null))) {
-          return false;
-        }
-        const result = this.#issue(invite, agents, await newLink(), staff, {
+    const [config, batch] = await Promise.all([
+      voiceConfig(this.env),
+      Promise.all(
+        emails.map(async (email) => ({
           email,
-          message,
-        });
-        return (
-          result.type === "created" && (await this.#send(result.id, result.url))
-        );
-      })
+          keys: await emailLimitKeys(email, null),
+          link: await newLink(),
+        }))
+      ),
+    ]);
+    const prepared = this.#prepareInvite(invite, voiceAgents(config), staff);
+    if (prepared.type === "error") {
+      return prepared;
+    }
+    const issued = batch.flatMap(({ email, keys, link }) =>
+      this.#reserve(keys) === "reserved"
+        ? [this.#issue(prepared, link, { email, message })]
+        : []
+    );
+    const deliveries = await Promise.all(
+      issued.map(async ({ id, url }) => await this.#send(id, url))
     );
     const sent = deliveries.filter(Boolean).length;
     return { type: "delivery", sent, failed: emails.length - sent };
@@ -557,23 +611,28 @@ export class InterviewLab extends DurableObject<Settings> {
     ) {
       return unavailable;
     }
-    if (this.#catalog.settings().paused) {
-      return paused;
+    const [keys, link, config] = await Promise.all([
+      emailLimitKeys(before.email, null),
+      newLink(),
+      voiceConfig(this.env),
+    ]);
+    const record = this.#read(id);
+    if (!record || record.revoked || record.invitation !== before.invitation) {
+      return unavailable;
     }
-    if (!this.#reserve(await emailLimitKeys(before.email, null))) {
+    const prepared = this.#prepareInvite(
+      record.invite,
+      voiceAgents(config),
+      staff
+    );
+    if (prepared.type === "error") {
+      return prepared;
+    }
+    if (this.#reserve(keys) !== "reserved") {
       return {
         type: "error",
         message: "The email limit has been reached. Try again later.",
       };
-    }
-    const link = await newLink();
-    const record = this.#read(id);
-    if (
-      !record ||
-      record.invitation !== before.invitation ||
-      this.#catalog.settings().paused
-    ) {
-      return unavailable;
     }
     this.#log(staff, "resend", id);
     record.invitation = link.invitation;
@@ -772,7 +831,7 @@ export class InterviewLab extends DurableObject<Settings> {
     const config = await voiceConfig(this.env);
     const record = this.#voiceSession(who);
     const now = Date.now();
-    if (record.voice && record.voice.until > now) {
+    if (activeVoice(record, now)) {
       throw interviewErrors.create("interview.voice_elsewhere");
     }
     // A disabled version or a missing secret spends no provider quota.
@@ -793,7 +852,11 @@ export class InterviewLab extends DurableObject<Settings> {
     const pass = randomToken();
     record.finalUpload = undefined;
     record.voiceStarts += 1;
-    record.voice = { pass, until: now + 60_000 };
+    record.voice = {
+      pass,
+      until: now + voiceLease,
+      deadline: now + voiceLimit,
+    };
     this.#write(record);
     try {
       const answer = await joinInterview(
@@ -804,7 +867,7 @@ export class InterviewLab extends DurableObject<Settings> {
         pass,
         record.configuration
       );
-      if (this.#voiceSession(who).voice?.pass !== pass) {
+      if (activeVoice(this.#voiceSession(who), Date.now())?.pass !== pass) {
         throw noInterview();
       }
       return answer;
@@ -819,11 +882,29 @@ export class InterviewLab extends DurableObject<Settings> {
   }
 
   #closeVoice(record: StudyInterview, pass: string, now: number) {
-    if (record.voice?.pass === pass) {
+    const voice = activeVoice(record, now);
+    if (voice?.pass === pass) {
       if (record.recordingConsent !== undefined) {
-        record.finalUpload = { pass, until: now + 60_000 };
+        record.finalUpload = {
+          pass,
+          until: Math.min(now + 60_000, voice.deadline),
+        };
       }
       record.voice = null;
+      this.#write(record);
+    }
+  }
+
+  #discardVoice(record: StudyInterview, pass: string) {
+    // Close can win the race. Both passes belong to the latest start,
+    // and a retry must never revoke a later call.
+    if (record.voice?.pass === pass || record.finalUpload?.pass === pass) {
+      record.voice = null;
+      record.finalUpload = undefined;
+      if (record.recordingConsent !== undefined) {
+        this.#audio.remove(record.id, record.voiceStarts);
+        record.recordedMs = this.#audio.recordedMs(record.id);
+      }
       this.#write(record);
     }
   }
@@ -836,7 +917,7 @@ export class InterviewLab extends DurableObject<Settings> {
       record.session !== who.session ||
       record.notice !== labNotice ||
       record.recordingConsent === undefined ||
-      (record.voice?.pass !== pass &&
+      (activeVoice(record, Date.now())?.pass !== pass &&
         !(
           record.finalUpload?.pass === pass &&
           record.finalUpload.until > Date.now()
@@ -853,10 +934,11 @@ export class InterviewLab extends DurableObject<Settings> {
       return 403;
     }
     const digest = await sha256HexOfBytes(wav);
-    if (!this.#recordingSession(who, pass)) {
+    const record = this.#recordingSession(who, pass);
+    if (!record) {
       return 403;
     }
-    const key = this.#audio.reserve(who.id, clip, digest);
+    const key = this.#audio.reserve(who.id, record.voiceStarts, clip, digest);
     if (typeof key === "number") {
       return key;
     }
@@ -880,6 +962,7 @@ export class InterviewLab extends DurableObject<Settings> {
       this.#arm();
       return 403;
     }
+    renewVoice(current, pass, Date.now());
     current.recordedMs = (current.recordedMs ?? 0) + clip.durationMs;
     this.#write(current);
     return 204;
@@ -938,16 +1021,33 @@ export class InterviewLab extends DurableObject<Settings> {
   }
 
   async #save(
-    record: StudyInterview,
-    input: z.output<typeof interviewSaveSchema>,
+    who: Participant,
+    state: StudyInterview["state"],
+    {
+      input,
+      metrics,
+    }: Extract<z.output<typeof instruction>, { action: "save" }>,
     now: number
   ) {
-    const { state } = record;
-    const previous = state.progress;
+    const { progress: previous, version } = state;
     const before = reviewInput(state);
     const saved = await saveProgress(state, input, now);
     if (!saved.saved) {
       return saved;
+    }
+    // The gate serializes participant edits. A provider or upload already
+    // in flight can still finish during hashing, so merge into the latest row.
+    const record = this.#authorized(who);
+    if (record.state.version !== version) {
+      return {
+        saved: false,
+        version: record.state.version,
+        progress: record.state.progress,
+      };
+    }
+    record.state = state;
+    if (metrics) {
+      record.metrics = metrics;
     }
     const changed = before !== reviewInput(state);
     if (changed) {
@@ -961,6 +1061,30 @@ export class InterviewLab extends DurableObject<Settings> {
     }
     this.#writeProgress(record, changed, now);
     return saved;
+  }
+
+  async #approve(
+    who: Participant,
+    state: StudyInterview["state"],
+    input: z.output<typeof approvedFactsSchema>,
+    now: number
+  ) {
+    const before = reviewInput(state);
+    const approval = await approveProgress(state, input, now);
+    if (!approval.approved) {
+      return approval;
+    }
+    const current = this.#authorized(who);
+    if (current.state.version !== state.version) {
+      return {
+        approved: false,
+        version: current.state.version,
+        progress: current.state.progress,
+      };
+    }
+    current.state = state;
+    this.#writeProgress(current, before !== reviewInput(state), now);
+    return approval;
   }
 
   #participate(
@@ -1005,11 +1129,11 @@ export class InterviewLab extends DurableObject<Settings> {
     };
   }
 
-  async act(who: Participant, data: unknown): Promise<Response> {
+  async act(who: Participant, data: unknown) {
     const call = interviewErrors.parse("interview.invalid", instruction, data);
     if (call.action === "openVoice") {
       this.#authorized(who);
-      return Response.json(await this.#join(who, call.input));
+      return await this.#join(who, call.input);
     }
     // A gate rejection resets a Durable Object. Return expected errors out
     // of the gate and throw them only after it has opened again.
@@ -1047,25 +1171,26 @@ export class InterviewLab extends DurableObject<Settings> {
               : { withdrawn: true, at: new Date(now).toISOString() };
           }
           case "save": {
-            // Cumulative estimates for the most recent visit. A stale save
-            // discards this local copy along with its rejected progress.
-            if (call.metrics) {
-              record.metrics = call.metrics;
-            }
-            return await this.#save(record, call.input, now);
+            return await this.#save(who, state, call, now);
           }
           case "approve": {
-            const before = reviewInput(state);
-            const approval = await approveProgress(state, call.input, now);
-            if (approval.approved) {
-              this.#writeProgress(record, before !== reviewInput(state), now);
-            }
-            return approval;
+            return await this.#approve(who, state, call.input, now);
           }
           case "giveFeedback": {
             state.feedback = call.input.trim() || null;
             this.#write(record);
             return { feedback: state.feedback };
+          }
+          case "renewVoice": {
+            if (!renewVoice(record, call.input, now)) {
+              throw interviewErrors.create("interview.voice_not_started");
+            }
+            this.#write(record);
+            return null;
+          }
+          case "discardVoice": {
+            this.#discardVoice(record, call.input);
+            return null;
           }
           case "closeVoice": {
             this.#closeVoice(record, call.input, now);
@@ -1084,7 +1209,7 @@ export class InterviewLab extends DurableObject<Settings> {
     if (result instanceof Error) {
       throw result;
     }
-    return Response.json(result);
+    return result;
   }
 
   override async alarm() {

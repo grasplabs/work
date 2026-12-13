@@ -99,7 +99,7 @@ export class ResearchAudio {
   constructor(sql: SqlStorage) {
     this.#sql = sql;
     sql.exec(`CREATE TABLE IF NOT EXISTS audio(
-      key TEXT PRIMARY KEY, interview TEXT, id TEXT, at INTEGER, durationMs INTEGER,
+      key TEXT PRIMARY KEY, interview TEXT, attempt INTEGER, id TEXT, at INTEGER, durationMs INTEGER,
       bytes INTEGER, channels INTEGER, digest TEXT, cleanup INTEGER,
       UNIQUE(interview,id)
     );
@@ -115,7 +115,12 @@ export class ResearchAudio {
       .toArray();
   }
 
-  reserve(interview: string, clip: LabRecordingClip, digest: string) {
+  reserve(
+    interview: string,
+    attempt: number,
+    clip: LabRecordingClip,
+    digest: string
+  ) {
     const [existing] = this.#sql
       .exec<{ at: number; digest: string; cleanup: number | null }>(
         "SELECT at,digest,cleanup FROM audio WHERE interview=? AND id=?",
@@ -141,9 +146,10 @@ export class ResearchAudio {
     }
     const key = crypto.randomUUID();
     this.#sql.exec(
-      "INSERT INTO audio VALUES(?,?,?,?,?,?,?,?,?)",
+      "INSERT INTO audio VALUES(?,?,?,?,?,?,?,?,?,?)",
       key,
       interview,
+      attempt,
       clip.id,
       clip.at,
       clip.durationMs,
@@ -167,12 +173,23 @@ export class ResearchAudio {
 
   // Forget identifying metadata immediately. An interrupted or uncertain
   // put keeps its delayed sweep even if removal races the network write.
-  remove(interview: string) {
+  remove(interview: string, attempt: number | null = null) {
     this.#sql.exec(
-      "UPDATE audio SET interview=NULL,id=NULL,at=NULL,durationMs=NULL,bytes=NULL,channels=NULL,digest=NULL,cleanup=coalesce(cleanup,?) WHERE interview=?",
+      "UPDATE audio SET interview=NULL,attempt=NULL,id=NULL,at=NULL,durationMs=NULL,bytes=NULL,channels=NULL,digest=NULL,cleanup=coalesce(cleanup,?) WHERE interview=? AND (? IS NULL OR attempt=?)",
       Date.now(),
-      interview
+      interview,
+      attempt,
+      attempt
     );
+  }
+
+  recordedMs(interview: string) {
+    return this.#sql
+      .exec<{ duration: number }>(
+        "SELECT total(durationMs) AS duration FROM audio WHERE interview=? AND cleanup IS NULL",
+        interview
+      )
+      .one().duration;
   }
 
   discard(key: string, uncertain: boolean) {
@@ -190,7 +207,7 @@ export class ResearchAudio {
     const retry = now + cleanupDelay;
     const keys = this.#sql
       .exec<{ key: string }>(
-        `UPDATE audio SET interview=NULL,id=NULL,at=NULL,durationMs=NULL,bytes=NULL,channels=NULL,digest=NULL,cleanup=?
+        `UPDATE audio SET interview=NULL,attempt=NULL,id=NULL,at=NULL,durationMs=NULL,bytes=NULL,channels=NULL,digest=NULL,cleanup=?
          WHERE key IN (SELECT key FROM audio WHERE cleanup<=? ORDER BY cleanup LIMIT 1000)
          RETURNING key`,
         retry,
@@ -234,8 +251,13 @@ export class ResearchAudio {
       return null;
     }
     const wav = await object.arrayBuffer();
-    return (await sha256HexOfBytes(wav)) === clip.digest
-      ? toBase64(new Uint8Array(wav))
-      : null;
+    if ((await sha256HexOfBytes(wav)) !== clip.digest) {
+      return null;
+    }
+    // Discard can remove this call during playback without revoking consent.
+    const [available] = this.#sql
+      .exec("SELECT key FROM audio WHERE key=? AND cleanup IS NULL", clip.key)
+      .toArray();
+    return available ? toBase64(new Uint8Array(wav)) : null;
   }
 }

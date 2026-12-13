@@ -15,6 +15,7 @@ import {
 import { hangUp, reachMic } from "./mic.ts";
 import {
   configureRecording,
+  primeRecording,
   recordVoice,
   useRecordingStatus,
 } from "./research-audio.ts";
@@ -22,7 +23,11 @@ import { stereoClips } from "./research-wav.ts";
 
 const Indicator = () => useRecordingStatus();
 
-const setup = async () => {
+/**
+ * The browser's audio. Like iOS Safari's when `pressOnly`: a context runs only
+ * if asked to in a press, and one asked later waits for ever.
+ */
+const setup = async ({ pressOnly = false } = {}) => {
   const microphone = Object.assign(new EventTarget(), {
     active: true,
     getAudioTracks: () => [],
@@ -39,9 +44,17 @@ const setup = async () => {
     close: vi.fn<() => void>(),
     postMessage: vi.fn<() => void>(),
   });
-  const connected = Promise.withResolvers<undefined>();
+  const connected = Promise.withResolvers<boolean>();
+  const taps = { connected: 0 };
+  const tapConnected = () => {
+    taps.connected += 1;
+    connected.resolve(true);
+  };
+  const contexts: { state: string }[] = [];
+  const pressing = { now: false };
   const Context = function Context() {
-    return {
+    const context = {
+      state: "suspended",
       sampleRate: 48_000,
       audioWorklet: {
         addModule: async () => {
@@ -49,34 +62,50 @@ const setup = async () => {
         },
       },
       resume: async () => {
+        if (pressOnly && !pressing.now && context.state !== "running") {
+          // Held back: never runs.
+          await Promise.withResolvers<never>().promise;
+        }
+        context.state = "running";
         await Promise.resolve();
       },
       close: async () => {
+        context.state = "closed";
         await Promise.resolve();
       },
       createAnalyser: () => ({}),
       createMediaStreamSource(stream: object) {
+        let into: number | undefined;
         return {
           connect(_node: unknown, _output: number, input: number) {
             if (input !== undefined) {
+              into = input;
               inputs.set(input, stream);
             }
           },
           disconnect() {
-            inputs.delete(0);
+            if (into !== undefined) {
+              inputs.delete(into);
+            }
           },
         };
       },
     };
+    contexts.push(context);
+    return context;
   };
   class Tap extends EventTarget {
     port = port;
-    connect = connected.resolve;
+    connect = tapConnected;
     disconnect = vi.fn<() => void>();
   }
   vi.stubGlobal("AudioContext", Context);
   vi.stubGlobal("MediaStream", EventTarget);
+  // The microphone's own level meter is not what is tried here: it runs.
+  pressing.now = true;
   await expect(reachMic()).resolves.toBeTruthy();
+  pressing.now = false;
+  contexts.length = 0;
   vi.stubGlobal("AudioWorkletNode", Tap);
   const remote = Object.assign(new EventTarget(), { readyState: "live" });
   const agent = {
@@ -96,10 +125,20 @@ const setup = async () => {
     const right = new Float32Array(960).fill(inputs.has(1) ? -1 : 0);
     port.dispatchEvent(new MessageEvent("message", { data: [left, right] }));
   };
+  /** `act` done inside a press, as the browser counts one. */
+  const press = (act: () => void) => {
+    pressing.now = true;
+    act();
+    pressing.now = false;
+  };
   return {
     conversation: { connection },
     batch,
     connected: connected.promise,
+    taps,
+    contexts,
+    inputs,
+    press,
   };
 };
 
@@ -211,6 +250,51 @@ describe("Research voice recording", () => {
     batch();
     current?.stop();
     expect(upload).not.toHaveBeenCalled();
+  });
+
+  it("records in the audio the press started, again after a retry, and lets it go with the consent", async () => {
+    const { conversation, batch, taps, contexts, inputs, press } = await setup({
+      pressOnly: true,
+    });
+    // No yes to recording: a press readies nothing.
+    press(primeRecording);
+    expect(contexts).toHaveLength(0);
+    const upload = vi
+      .fn<NonNullable<Parameters<typeof configureRecording>[0]>>()
+      .mockResolvedValue();
+    configureRecording(upload);
+    press(primeRecording);
+    // Readied on the press, with nothing in it: no capture before the conversation.
+    expect({
+      states: contexts.map(({ state }) => state),
+      inputs: inputs.size,
+    }).toStrictEqual({ states: ["running"], inputs: 0 });
+    // The conversation opens later, after the voice connection: no press then.
+    const first = recordVoice(conversation, "first", false);
+    await vi.waitFor(() => {
+      expect(taps.connected).toBe(1);
+    });
+    batch();
+    first?.stop();
+    // A retry records in the same audio, as no press comes with it either.
+    const retry = recordVoice(conversation, "second", true);
+    await vi.waitFor(() => {
+      expect(taps.connected).toBe(2);
+    });
+    retry?.mute(false);
+    batch();
+    retry?.stop();
+    const during = contexts.map(({ state }) => state);
+    configureRecording(null);
+    expect({
+      uploaded: upload.mock.calls.map(([pass]) => pass),
+      during,
+      after: contexts.map(({ state }) => state),
+    }).toStrictEqual({
+      uploaded: ["first", "second"],
+      during: ["running"],
+      after: ["closed"],
+    });
   });
 
   it("reports a rejected save and stops further capture under that consent", async () => {

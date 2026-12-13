@@ -9,7 +9,13 @@ import type {
   VoiceSessionJoin,
 } from "@grasp-os/shared/interview-voice";
 
-import { closeVoice, farewell, isRefused, openVoice } from "./api.ts";
+import {
+  closeVoice,
+  discardVoice,
+  farewell,
+  isRefused,
+  openVoice,
+} from "./api.ts";
 import type { Refused } from "./api.ts";
 import { beforeLeave } from "./kept.ts";
 import { recordVoice } from "./research-audio.ts";
@@ -466,6 +472,8 @@ export const joinAgent = async (
           if (!closed && ending !== "notThem") {
             ending = "notThem";
             recording?.discard();
+            // What was already sent of it goes too, told now: the page may go during his goodbye.
+            discardVoice(join.pass);
             window.clearTimeout(notThemTimer);
             on.discard();
             // Typed, his last line comes whole and is soon read: no voice to wait out.
@@ -1013,6 +1021,17 @@ const takeWarm = async (
   return opened;
 };
 
+/** How each joined conversation ends once core no longer holds it, by its pass (`voiceLost`). */
+const lostBy = new Map<string, () => void>();
+
+/**
+ * Core no longer holds the conversation on `pass` (the research lab's
+ * renewal was refused): the page ends it, as one that dropped.
+ */
+export const voiceLost = (pass: string): void => {
+  lostBy.get(pass)?.();
+};
+
 /**
  * Joins a live conversation for `request`, without sound when `textOnly`:
  * the conversation, or why core opened none; null when core opened one but
@@ -1068,6 +1087,7 @@ export const joinLive = async (
   const notAskedAgain = (): void => {
     unhook?.();
     listening.abort();
+    lostBy.delete(pass);
   };
   const onPageHide = (): void => {
     if (gone) {
@@ -1084,6 +1104,17 @@ export const joinLive = async (
     on.ended();
   };
   unhook = beforeLeave(onPageHide);
+  lostBy.set(pass, () => {
+    if (gone) {
+      return;
+    }
+    gone = true;
+    // Core let it go already: there is nothing to tell it.
+    told = true;
+    notAskedAgain();
+    void live.close();
+    on.ended();
+  });
   window.addEventListener("pagehide", onPageHide, {
     once: true,
     signal: listening.signal,

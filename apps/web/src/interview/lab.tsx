@@ -57,9 +57,11 @@ export const LabWelcome = ({
 /** The bootstrap has already exchanged the private link for this browser's session. */
 const Participant = ({
   api,
+  discardVoice,
   retry,
 }: {
   api: InterviewApi;
+  discardVoice: LabRecordingHost["discardVoice"] | undefined;
   retry: () => void;
 }) => {
   const { t } = useLingui();
@@ -67,7 +69,7 @@ const Participant = ({
   useEffect(() => {
     let current = true;
     enterResearchVisit(api);
-    reachLab(api, labNotice);
+    reachLab(api, labNotice, discardVoice);
     const load = async (): Promise<void> => {
       const session = await openInterview();
       if (!current) {
@@ -85,7 +87,7 @@ const Participant = ({
       releaseInterview();
       leaveInterview();
     };
-  }, [api]);
+  }, [api, discardVoice]);
   if (opened !== null && !isRefused(opened)) {
     return <InterviewPage session={opened} />;
   }
@@ -119,6 +121,11 @@ export interface LabRecordingHost {
   upload: (pass: string, id: string, at: number, wav: Blob) => Promise<void>;
   /** Deletes every recording and ends the yes to recording; the interview stays. */
   remove: () => Promise<unknown>;
+  /**
+   * The call on `pass` was with someone else than the participant: deletes
+   * its clips only, and takes no more of it (`discardVoice` in api.ts).
+   */
+  discardVoice: (pass: string) => Promise<unknown>;
 }
 
 /**
@@ -224,6 +231,7 @@ export const LabInterview = ({
       <Participant
         key={attempt}
         api={api}
+        discardVoice={recordingHost?.discardVoice}
         retry={() => {
           setAttempt((previous) => previous + 1);
         }}

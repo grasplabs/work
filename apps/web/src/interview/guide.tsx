@@ -34,6 +34,7 @@ import {
 } from "./loop.ts";
 import { hangUp, reachMic } from "./mic.ts";
 import { StephenOrb } from "./orb.tsx";
+import { primeRecording } from "./research-audio.ts";
 import {
   prepare,
   prepareSentences,
@@ -94,8 +95,10 @@ const targetOf: Record<Spot, string> = {
 let ready = Promise.withResolvers<boolean>();
 const pressReady = (): void => {
   // Their press is what lets his voice and the microphone be had: both are asked for on it, not
-  // once the conversation opens a moment later, where the browser may no longer allow it.
+  // once the conversation opens a moment later, where the browser may no longer allow it. So is
+  // the audio a research recording they agreed to runs in.
   unlockAudio();
+  primeRecording();
   if (progressNow().mode === "talk") {
     void reachMic();
   }

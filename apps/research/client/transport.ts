@@ -10,6 +10,10 @@ import type {
   InterviewApi,
   InterviewParticipation,
 } from "@grasp-os/shared/interview-links";
+import type {
+  VoiceOpen,
+  VoiceSessionJoin,
+} from "@grasp-os/shared/interview-voice";
 
 import { readResearchMetrics } from "../../web/src/interview/research-metrics.ts";
 import type { ResearchInvite } from "../../web/src/interview/research.tsx";
@@ -17,7 +21,39 @@ import type { ResearchInvite } from "../../web/src/interview/research.tsx";
 /** What claiming a private link answers: the interview's language and deadline, and who the participant plays. */
 export type Claimed = ResearchInvite & { persona?: PersonaBrief };
 
-export const labTransport = (id: string) => {
+/**
+ * How often a live call's pass is renewed. The Worker holds a call for
+ * 150 s from its last renewal (an hour at most), so a renewal or two may
+ * fail for a moment without dropping a call that works.
+ */
+export const voiceRenewMs = 30_000;
+
+/** What the Worker answers once it no longer holds a call: it expired, ended or the interview is gone. */
+const voiceGone: ReadonlySet<string | undefined> = new Set([
+  "interview.voice_not_started",
+  "interview.closed",
+]);
+
+/** What the page asks of the Worker's interview: the shared API, and the lab's own erasure of one call. */
+type LabAction = keyof InterviewApi | "discardVoice";
+
+/**
+ * `onVoiceLost` hears of a call the Worker no longer holds, by its pass,
+ * so the page ends it as one that dropped.
+ */
+export const labTransport = (
+  id: string,
+  onVoiceLost: (pass: string) => void
+) => {
+  /** Each live call's renewal, by its pass, from its opening until it is closed. */
+  const renewals = new Map<
+    string,
+    { timer: ReturnType<typeof setInterval>; busy: boolean }
+  >();
+  const stopRenewing = (pass: string) => {
+    clearInterval(renewals.get(pass)?.timer);
+    renewals.delete(pass);
+  };
   // Run before the interview's pagehide handlers, even when the browser has
   // yet to mark the document hidden. A restored page makes ordinary saves again.
   let leaving = false;
@@ -25,6 +61,10 @@ export const labTransport = (id: string) => {
     "pagehide",
     () => {
       leaving = true;
+      // The page's farewell closes its calls; none is renewed from here on.
+      for (const pass of renewals.keys()) {
+        stopRenewing(pass);
+      }
     },
     { capture: true }
   );
@@ -40,14 +80,17 @@ export const labTransport = (id: string) => {
   const send = async (
     path: string,
     data: unknown,
-    action?: keyof InterviewApi
+    action?: LabAction
   ): Promise<Response> => {
     const body = JSON.stringify(data);
     // A phone can hide the page before closing it. The two saves share
     // the browser's limit, and the final closeVoice still needs room.
+    // Discarding a stranger's call is kept alive always: the page may go
+    // during the goodbye that follows it.
     const background =
-      (action === "save" || action === "closeVoice") &&
-      (leaving || document.visibilityState === "hidden");
+      action === "discardVoice" ||
+      ((action === "save" || action === "closeVoice") &&
+        (leaving || document.visibilityState === "hidden"));
     const size = background ? new Blob([body]).size : 0;
     const limit = interviewLeaveMaxBytes - (action === "save" ? 256 : 0);
     const keepalive = background && inFlight + size <= limit;
@@ -71,7 +114,7 @@ export const labTransport = (id: string) => {
   const post = async <T>(
     path: string,
     data: unknown,
-    action?: keyof InterviewApi
+    action?: LabAction
   ): Promise<T> => {
     const response = await send(path, data, action);
     const result: unknown = await response.json();
@@ -87,21 +130,83 @@ export const labTransport = (id: string) => {
     return result as T;
   };
 
+  const renew = async (pass: string) => {
+    const renewal = renewals.get(pass);
+    // One at a time: a slow answer skips a beat rather than stack requests.
+    if (renewal === undefined || renewal.busy) {
+      return;
+    }
+    renewal.busy = true;
+    try {
+      await post<null>("/api/interview", { action: "renewVoice", input: pass });
+    } catch (error) {
+      // Offline or busy for a moment passes; an answer after the call was closed tells nothing.
+      if (
+        renewals.get(pass) === renewal &&
+        voiceGone.has(interviewErrors.codeOf(error))
+      ) {
+        stopRenewing(pass);
+        onVoiceLost(pass);
+      }
+    } finally {
+      renewal.busy = false;
+    }
+  };
+  const call = async <T>(action: keyof InterviewApi, input?: unknown) =>
+    await post<T>(
+      "/api/interview",
+      // Only a save carries the measurements: a snapshot that replaces the last.
+      action === "save"
+        ? { action, input, metrics: readResearchMetrics() }
+        : { action, input },
+      action
+    );
+
+  // If the first request is lost, closing the call (including on pagehide)
+  // retries erasure instead of keeping its clips. The server accepts repeats.
+  const discarding = new Set<string>();
+  const discardVoice = async (pass: string) => {
+    stopRenewing(pass);
+    discarding.add(pass);
+    await post<null>(
+      "/api/interview",
+      { action: "discardVoice", input: pass },
+      "discardVoice"
+    );
+    discarding.delete(pass);
+  };
+
   return {
     claim: async (token: string) =>
       await post<Claimed>(
         "/api/session",
         /^[\w-]{43}$/u.test(token) ? { token } : {}
       ),
-    call: async <T>(action: keyof InterviewApi, input?: unknown) =>
-      await post<T>(
-        "/api/interview",
-        // Only a save carries the measurements: a snapshot that replaces the last.
-        action === "save"
-          ? { action, input, metrics: readResearchMetrics() }
-          : { action, input },
-        action
-      ),
+    call,
+    /** Opens a live call, renewed every `voiceRenewMs` until it is closed or the page goes. */
+    openVoice: async (open: VoiceOpen) => {
+      const join = await call<VoiceSessionJoin>("openVoice", open);
+      if (!leaving) {
+        const { pass } = join;
+        renewals.set(pass, {
+          timer: setInterval(() => {
+            void renew(pass);
+          }, voiceRenewMs),
+          busy: false,
+        });
+      }
+      return join;
+    },
+    /** Closes a live call: its renewal stops before the Worker is told, whatever it answers. */
+    closeVoice: async (pass: string) => {
+      if (discarding.has(pass)) {
+        await discardVoice(pass);
+        return;
+      }
+      stopRenewing(pass);
+      await call<null>("closeVoice", pass);
+    },
+    discardVoice,
     /** Taking part, with the separate opt-in to recording beside the notice. */
     participate: async (notice: number, record: boolean) =>
       await post<InterviewParticipation>(

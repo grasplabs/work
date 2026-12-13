@@ -282,7 +282,8 @@ const holdMs = 4000;
  * The way to delete the interview, top right and quiet on purpose: theirs
  * to do, never something to be invited to. Held for four seconds, filling
  * up as it goes, it asks first, and says what would be lost and what they
- * can do instead.
+ * can do instead. Research opens that choice with a single press, including
+ * on a phone where access to withdrawal must work without a hold.
  */
 export const DeleteInterview = ({
   onDelete,
@@ -303,17 +304,30 @@ export const DeleteInterview = ({
       {/* One of the header's tools, as quiet as the rest: an icon, named on a pause. */}
       <Tooltip>
         <TooltipTrigger asChild>
-          <HoldButton
-            aria-label={t`Delete my interview`}
-            duration={holdMs}
-            onConfirm={() => {
-              setAsking(true);
-            }}
-            size={tool.button}
-            variant="ghost"
-          >
-            <Icon icon={TrashIcon} />
-          </HoldButton>
+          {research === null ? (
+            <HoldButton
+              aria-label={t`Delete my interview`}
+              duration={holdMs}
+              onConfirm={() => {
+                setAsking(true);
+              }}
+              size={tool.button}
+              variant="ghost"
+            >
+              <Icon icon={TrashIcon} />
+            </HoldButton>
+          ) : (
+            <Button
+              aria-label={t`Delete my interview`}
+              size={tool.button}
+              variant="ghost"
+              onClick={() => {
+                setAsking(true);
+              }}
+            >
+              <Icon icon={TrashIcon} />
+            </Button>
+          )}
         </TooltipTrigger>
         <TooltipContent>{t`Delete my interview`}</TooltipContent>
       </Tooltip>

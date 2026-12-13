@@ -75,7 +75,14 @@ interface CoreReach {
   opened: Opened | undefined;
 }
 
-type Reach = CoreReach | { lab: InterviewApi; notice: number };
+/** The research lab: its own interview API, its consent's version, and its erasure of one call. */
+interface LabReach {
+  lab: InterviewApi;
+  notice: number;
+  discardVoice: ((pass: string) => Promise<unknown>) | undefined;
+}
+
+type Reach = CoreReach | LabReach;
 
 let reach: Reach | null = null;
 
@@ -105,10 +112,17 @@ export const reachInterview = (core: CoreConnection): void => {
   reach = { core, opened: undefined };
 };
 
-/** The lab has its own session and its own versioned consent. */
-export const reachLab = (lab: InterviewApi, notice: number): void => {
+/**
+ * The lab has its own session and its own versioned consent, and erases
+ * a call with someone else than the participant (`discardVoice`).
+ */
+export const reachLab = (
+  lab: InterviewApi,
+  notice: number,
+  discardVoice?: LabReach["discardVoice"]
+): void => {
   leaveInterview();
-  reach = { lab, notice };
+  reach = { lab, notice, discardVoice };
 };
 
 /**
@@ -294,6 +308,27 @@ export const closeVoice = async (pass: string): Promise<void> => {
   await called(async (interview) => {
     await interview.closeVoice(pass);
   });
+};
+
+/**
+ * Stephen heard the conversation on `pass` is with someone else than the
+ * person the interview is for: in the research lab, what was recorded of
+ * it is deleted and nothing more of it is taken, also on a return visit.
+ * Told at once, before the conversation is closed, whatever its recording
+ * did. Core keeps no audio, so outside the lab there is nothing to do.
+ */
+export const discardVoice = (pass: string): void => {
+  const erase = reach !== null && "lab" in reach ? reach.discardVoice : null;
+  if (!erase) {
+    return;
+  }
+  void (async () => {
+    try {
+      await erase(pass);
+    } catch {
+      // The lab retries on close. A network outage can prevent both requests.
+    }
+  })();
 };
 
 /**

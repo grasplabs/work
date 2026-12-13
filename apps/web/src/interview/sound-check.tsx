@@ -22,6 +22,7 @@ import {
   watchLevel,
 } from "./mic.ts";
 import type { MicProblem } from "./mic.ts";
+import { primeRecording } from "./research-audio.ts";
 import { playTestSound, unlockAudio } from "./speech.ts";
 import { useMicHelp } from "./words.ts";
 
@@ -185,8 +186,10 @@ export const SoundCheck = ({
         <Button
           disabled={mic === "asking"}
           onClick={() => {
-            // His voice may be heard from this press, as the browser allows it only in answer to one.
+            // His voice may be heard from this press, as the browser allows it only in answer to one;
+            // so may a recording they agreed to run, which iOS Safari otherwise holds back.
             unlockAudio();
+            primeRecording();
             // Starting asks for the microphone too, when it wasn't tested: spoken only, it starts once held.
             void (async () => {
               if (await reach()) {

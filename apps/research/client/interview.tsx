@@ -23,6 +23,7 @@ import { useState } from "react";
 import { chooseLocale } from "../../web/src/i18n.ts";
 import { LabInterview, LabWelcome } from "../../web/src/interview/lab.tsx";
 import type { LabRecordingHost } from "../../web/src/interview/lab.tsx";
+import { voiceLost } from "../../web/src/interview/live.ts";
 import { Enroll } from "./enroll.tsx";
 import { Report, ResultsSummary } from "./results.tsx";
 import { Back, Body, Meta, PageLink, PageTitle, Section } from "./site.tsx";
@@ -202,7 +203,11 @@ export interface PrivateLink {
 }
 
 /** The interview's API over the Worker, as the shared interview screens call it. */
-const apiOf = (call: PrivateLink["transport"]["call"]): InterviewApi => ({
+const apiOf = ({
+  call,
+  openVoice,
+  closeVoice,
+}: PrivateLink["transport"]): InterviewApi => ({
   open: async () => await call("open"),
   save: async (input) => await call("save", input),
   participate: async (input) => await call("participate", input),
@@ -212,10 +217,8 @@ const apiOf = (call: PrivateLink["transport"]["call"]): InterviewApi => ({
   delete: async () => await call("delete"),
   remindLater: async () =>
     await Promise.reject(interviewErrors.create("interview.no_mail")),
-  openVoice: async (input) => await call("openVoice", input),
-  closeVoice: async (input) => {
-    await call("closeVoice", input);
-  },
+  openVoice,
+  closeVoice,
 });
 
 /**
@@ -224,14 +227,16 @@ const apiOf = (call: PrivateLink["transport"]["call"]): InterviewApi => ({
  * damaged one, this browser's cookie resumes the interview it claimed.
  */
 export const privateLinkOf = (id: string): PrivateLink => {
-  const transport = labTransport(id);
+  // A call the Worker no longer holds ends on the page too, as one that dropped.
+  const transport = labTransport(id, voiceLost);
   return {
     transport,
-    api: apiOf(transport.call),
+    api: apiOf(transport),
     recording: {
       participate: transport.participate,
       upload: transport.upload,
       remove: transport.removeRecording,
+      discardVoice: transport.discardVoice,
     },
     token: location.hash.slice(1),
   };

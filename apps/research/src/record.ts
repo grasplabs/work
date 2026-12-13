@@ -42,7 +42,7 @@ export interface StudyInterview {
   reviewStatus: LabDetail["reviewStatus"];
   reviewAt: number | null;
   reviewAttempts: number;
-  voice: { pass: string; until: number } | null;
+  voice: { pass: string; until: number; deadline: number } | null;
   voiceStarts: number;
   speechCharacters: number;
 }

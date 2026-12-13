@@ -130,7 +130,7 @@ const participantApi = async (
   if (url.pathname !== "/api/interview") {
     return refusal(404);
   }
-  return await lab.act(who, data);
+  return Response.json(await lab.act(who, data));
 };
 
 const api = async (

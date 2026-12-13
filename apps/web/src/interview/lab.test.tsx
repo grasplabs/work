@@ -71,6 +71,9 @@ const recordingHost = () => ({
   remove: vi.fn<LabRecordingHost["remove"]>(
     async () => await Promise.resolve({ removed: true })
   ),
+  discardVoice: vi.fn<LabRecordingHost["discardVoice"]>(
+    async () => await Promise.resolve(null)
+  ),
 });
 
 const render = async (
@@ -153,12 +156,19 @@ const FakeAudioContext = function FakeAudioContext() {
 };
 
 /** The browser's microphone: given, or refused, as the test sets it as it goes. */
-const browserMic = (answer: { given: boolean }) => {
+const browserMic = (answer: { given: boolean; stopped?: number }) => {
   const asked = vi.fn<() => Promise<unknown>>(async () => {
     if (!answer.given) {
       throw new DOMException("No", "NotAllowedError");
     }
-    const tracks = [{ enabled: true, stop: vi.fn<() => void>() }];
+    const tracks = [
+      {
+        enabled: true,
+        stop: () => {
+          answer.stopped = (answer.stopped ?? 0) + 1;
+        },
+      },
+    ];
     return await Promise.resolve({
       getTracks: () => tracks,
       getAudioTracks: () => tracks,
@@ -209,6 +219,22 @@ const openRole = async () => {
   await render(api, { persona });
   await press("English");
   return { asked, mic, fetchRequest };
+};
+
+const openDelete = async () => {
+  await press("Delete my interview");
+};
+const offersDelete = (): boolean =>
+  document.querySelector('[aria-label="Delete my interview"]') !== null;
+
+/** Nothing answers what the page fetches (the voice's own sentences). */
+const noNetwork = () => {
+  vi.stubGlobal(
+    "fetch",
+    vi.fn<typeof fetch>(
+      async () => await Promise.resolve(new Response(null, { status: 503 }))
+    )
+  );
 };
 
 const showRole = async () => {
@@ -413,15 +439,7 @@ describe("lab participation", () => {
       delete: async () => await Promise.resolve({ deleted: true }),
     });
     await render(api);
-    await press("Delete my interview");
-    await act(async () => {
-      document
-        .querySelector<HTMLElement>(
-          '[data-agent-confirm="Delete my interview"]'
-        )
-        ?.click();
-      await Promise.resolve();
-    });
+    await openDelete();
     expect(document.body.textContent).toContain(
       "Backups may keep a copy for up to 30 days"
     );
@@ -485,17 +503,6 @@ describe("lab participation", () => {
     });
     await render(again, { recording: { host: back, consent: true } });
     expect(document.body.textContent).toContain("recorder:ready");
-    const openDelete = async () => {
-      await press("Delete my interview");
-      await act(async () => {
-        document
-          .querySelector<HTMLElement>(
-            '[data-agent-confirm="Delete my interview"]'
-          )
-          ?.click();
-        await Promise.resolve();
-      });
-    };
     await openDelete();
     await press("Delete recordings only");
     expect(back.remove).toHaveBeenCalledOnce();
@@ -503,6 +510,75 @@ describe("lab participation", () => {
     expect(askedAgain.map(({ method }) => method)).toStrictEqual(["open"]);
     await openDelete();
     expect(document.body.textContent).not.toContain("Delete recordings only");
+  });
+
+  it("offers deleting the interview, or only its recordings, from the role and sound check once they agreed", async () => {
+    noNetwork();
+    const mic = { given: true, stopped: 0 };
+    browserMic(mic);
+    const host = recordingHost();
+    const { api, asked } = fakeInterview({
+      open: async () => await Promise.resolve(session),
+      delete: async () => await Promise.resolve({ deleted: true }),
+    });
+    await render(api, { persona, recording: { host, consent: false } });
+    await press("English");
+    // Nothing is theirs to delete before they agree.
+    expect(offersDelete()).toBeFalsy();
+    await act(async () => {
+      document
+        .querySelector('[role="checkbox"]')
+        ?.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+      await Promise.resolve();
+    });
+    await press("I’m 18 or older and agree to take part");
+    expect(document.body.textContent).toContain("Answer as Mara Visser would");
+    await openDelete();
+    await press("Delete recordings only");
+    expect(host.remove).toHaveBeenCalledOnce();
+    expect(document.body.textContent).toContain("recorder:off");
+    await press("Continue");
+    await press("Test microphone");
+    await vi.waitFor(() => {
+      expect(document.body.textContent).toContain("Say something.");
+    });
+    await openDelete();
+    await press("Delete it");
+    // The sound check's microphone goes with the interview.
+    expect({
+      asked: asked.map(({ method }) => method),
+      deleted: document.body.textContent.includes(
+        "Your interview and any recordings have been deleted."
+      ),
+      micStopped: mic.stopped,
+    }).toStrictEqual({
+      asked: ["open", "delete"],
+      deleted: true,
+      micStopped: 1,
+    });
+  });
+
+  it("offers deleting from a blocked sound check to whoever agreed before the page was opened again", async () => {
+    noNetwork();
+    browserMic({ given: false });
+    const { api, asked } = fakeInterview({
+      open: async () => await Promise.resolve(session),
+      delete: async () => await Promise.resolve({ deleted: true }),
+    });
+    await render(api, { participating: true });
+    await press("English");
+    await press("Test microphone");
+    await vi.waitFor(() => {
+      expect(document.body.textContent).toContain(
+        "Your browser blocked the microphone."
+      );
+    });
+    await openDelete();
+    await press("Delete it");
+    expect(asked.map(({ method }) => method)).toStrictEqual(["open", "delete"]);
+    expect(document.body.textContent).toContain(
+      "Your interview and any recordings have been deleted."
+    );
   });
 
   it("claims the invitation only on a press and prevents a second claim while opening", async () => {

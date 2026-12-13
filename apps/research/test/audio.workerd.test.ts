@@ -1,5 +1,6 @@
 import { randomToken, toBase64 } from "@grasp-os/shared/encoding";
 import { labNotice } from "@grasp-os/shared/interview-lab";
+import { factRevision } from "@grasp-os/shared/interview-links";
 import {
   reset,
   runDurableObjectAlarm,
@@ -16,6 +17,7 @@ import {
 } from "vite-plus/test";
 import { z } from "zod";
 
+import type { StudyInterview } from "../src/record.ts";
 import {
   claim,
   manage,
@@ -94,6 +96,7 @@ const upload = async (
     body,
   });
   expect(response.headers.get("cache-control")).toContain("no-store");
+  await response.arrayBuffer();
   return response.status;
 };
 const objects = async () => {
@@ -105,6 +108,41 @@ const bucket = async (binding?: unknown) => {
     Reflect.set(instance, "env", { ...env, RESEARCH_AUDIO: binding });
   });
 };
+
+// Interleave on the actual R2 operation, without suspending a Worker
+// request on a promise owned by another request in the test runtime.
+const eraseDuringTransfer = async (
+  { id, pass }: Awaited<ReturnType<typeof begin>>,
+  action: "withdraw" | "discardVoice"
+) => {
+  await runInDurableObject(store(), (instance, ctx) => {
+    const session = ctx.storage.kv.get<StudyInterview>(id)?.session;
+    if (session === null || session === undefined) {
+      throw new Error("Missing session");
+    }
+    const erase = async () => {
+      await instance.act(
+        { id, session },
+        action === "withdraw" ? { action } : { action, input: pass }
+      );
+    };
+    Reflect.set(instance, "env", {
+      ...env,
+      RESEARCH_AUDIO: {
+        get: async (key: string) => {
+          const object = await env.RESEARCH_AUDIO.get(key);
+          await erase();
+          return object;
+        },
+        put: async (key: string, data: ArrayBuffer) => {
+          await erase();
+          return await env.RESEARCH_AUDIO.put(key, data);
+        },
+      },
+    });
+  });
+};
+
 describe("Research recordings", () => {
   beforeEach(reset);
   afterEach(() => {
@@ -123,6 +161,7 @@ describe("Research recordings", () => {
       record: true,
     });
     expect(stale.ok).toBeFalsy();
+    await stale.json();
     await expect(upload(browser)).resolves.toBe(403);
   });
 
@@ -141,6 +180,7 @@ describe("Research recordings", () => {
       record: true,
     });
     expect(refused.status).toBe(403);
+    await refused.json();
     await expect(objects()).resolves.toBe(0);
   });
 
@@ -257,6 +297,162 @@ describe("Research recordings", () => {
     });
     await runDurableObjectAlarm(store());
     await expect(objects()).resolves.toBe(0);
+  });
+
+  it("keeps a call exclusive through uploads and heartbeats until the hard deadline", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    const browser = await begin();
+    const renew = async () =>
+      await post(browser, "interview", {
+        action: "renewVoice",
+        input: browser.pass,
+      });
+    vi.setSystemTime(browser.at + 120_000);
+    await expect(upload(browser)).resolves.toBe(204);
+    const keepAlive = async (elapsed: number): Promise<void> => {
+      vi.setSystemTime(browser.at + elapsed);
+      await success(await renew());
+      if (elapsed + 120_000 < 3_600_000) {
+        await keepAlive(elapsed + 120_000);
+      }
+    };
+    await keepAlive(240_000);
+    vi.setSystemTime(browser.at + 3_599_999);
+    const secondTab = await post(browser, "interview", openVoice);
+    await expect(secondTab.json()).resolves.toMatchObject({
+      code: "interview.voice_elsewhere",
+    });
+    const last = { ...browser, clip: crypto.randomUUID(), at: Date.now() };
+    await expect(upload(last)).resolves.toBe(204);
+    vi.setSystemTime(browser.at + 3_600_000);
+    const expired = await renew();
+    await expect(expired.json()).resolves.toMatchObject({
+      code: "interview.voice_not_started",
+    });
+    await success(
+      await post(browser, "interview", {
+        action: "closeVoice",
+        input: browser.pass,
+      })
+    );
+    await expect(upload({ ...last, clip: crypto.randomUUID() })).resolves.toBe(
+      403
+    );
+    await join(browser);
+  });
+
+  it("lets a call without recording renew and releases it after a silent exit", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    const browser = await begin(false);
+    vi.setSystemTime(browser.at + 130_000);
+    await success(
+      await post(browser, "interview", {
+        action: "renewVoice",
+        input: browser.pass,
+      })
+    );
+    vi.setSystemTime(browser.at + 200_000);
+    const secondTab = await post(browser, "interview", openVoice);
+    await expect(secondTab.json()).resolves.toMatchObject({
+      code: "interview.voice_elsewhere",
+    });
+    vi.setSystemTime(browser.at + 280_000);
+    await expect(join(browser)).resolves.not.toBe(browser.pass);
+  });
+
+  it("cannot revive an abandoned recording by uploading or closing it", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    const browser = await begin();
+    vi.setSystemTime(browser.at + 150_000);
+    await expect(upload(browser)).resolves.toBe(403);
+    await success(
+      await post(browser, "interview", {
+        action: "closeVoice",
+        input: browser.pass,
+      })
+    );
+    await expect(upload(browser)).resolves.toBe(403);
+  });
+
+  it("preserves completed writes during approval and rating hashes", async () => {
+    const browser = await begin();
+    const fact = {
+      id: "f1",
+      tag: "step",
+      text: "Check orders",
+      record: "Check orders",
+    } as const;
+    const progress = {
+      person: "completed",
+      told: true,
+      mode: "talk",
+      lines: [{ from: "person", text: fact.text }],
+      facts: [fact],
+      phase: "steps",
+      wants: "end",
+      startedAt: 100,
+      confirmed: 0,
+      adding: false,
+      addedAt: 0,
+    };
+    await success(
+      await post(browser, "interview", {
+        action: "save",
+        input: { version: 0, progress },
+      })
+    );
+    const revision = await factRevision(fact);
+    await runInDurableObject(store(), async (instance, ctx) => {
+      const read = () => {
+        const record = ctx.storage.kv.get<StudyInterview>(browser.id);
+        if (!record) {
+          throw new Error("Missing interview");
+        }
+        return record;
+      };
+      const { session } = read();
+      if (session === null) {
+        throw new Error("Missing session");
+      }
+      const who = { id: browser.id, session };
+      const digest = crypto.subtle.digest.bind(crypto.subtle);
+      // Complete another writer at the exact await inside each mutation.
+      const duringHash = (changes: Partial<StudyInterview>) => {
+        vi.spyOn(crypto.subtle, "digest").mockImplementationOnce(
+          async (algorithm, data) => {
+            ctx.storage.kv.put(browser.id, { ...read(), ...changes });
+            return await digest(algorithm, data);
+          }
+        );
+      };
+      duringHash({ recordedMs: 100, delivery: "sent" });
+      await expect(
+        instance.act(who, {
+          action: "approve",
+          input: [{ id: fact.id, revision }],
+        })
+      ).resolves.toMatchObject({ approved: true });
+      expect(read()).toMatchObject({ recordedMs: 100, delivery: "sent" });
+      duringHash({
+        voice: null,
+        recordedMs: 200,
+        reviewStatus: "ready",
+        grader: "test-grader",
+      });
+      await expect(
+        instance.act(who, {
+          action: "save",
+          input: { version: 1, progress: { ...progress, rating: 4 } },
+        })
+      ).resolves.toMatchObject({ saved: true });
+      expect(read()).toMatchObject({
+        recordedMs: 200,
+        voice: null,
+        reviewStatus: "ready",
+        grader: "test-grader",
+        state: { progress: { rating: 4, facts: [{ agreed: true }] } },
+      });
+    });
   });
 
   it("limits final clips to the latest pass and the first minute after closing", async () => {
@@ -396,29 +592,86 @@ describe("Research recordings", () => {
     await expect(upload(browser)).resolves.toBe(204);
   });
 
-  it("makes withdrawal win against an in-flight write", async () => {
+  it("discards only the returning call even when close arrives first", async () => {
     const browser = await begin();
-    const started = Promise.withResolvers<boolean>();
-    const resume = Promise.withResolvers<boolean>();
-    await bucket({
-      put: async (key: string, data: ArrayBuffer) => {
-        started.resolve(true);
-        await resume.promise;
-        return await env.RESEARCH_AUDIO.put(key, data);
-      },
-      delete: async (keys: string[]) => {
-        await env.RESEARCH_AUDIO.delete(keys);
-      },
+    const { id, clip } = browser;
+    await upload(browser);
+    const close = async (input: string) =>
+      await success(
+        await post(browser, "interview", { action: "closeVoice", input })
+      );
+    await close(browser.pass);
+    const pass = await join(browser);
+    const returning = { ...browser, pass, clip: crypto.randomUUID() };
+    await expect(upload(returning)).resolves.toBe(204);
+    await close(pass);
+    await expect(
+      upload({ ...returning, clip: crypto.randomUUID() })
+    ).resolves.toBe(204);
+    await success(
+      await post(browser, "interview", { action: "discardVoice", input: pass })
+    );
+    await runDurableObjectAlarm(store());
+    await expect(upload(returning)).resolves.toBe(403);
+    await expect(manage({ action: "read", id })).resolves.toMatchObject({
+      interview: { recordedMs: 100, recording: { clips: [{ id: clip }] } },
     });
-    const pending = upload(browser);
-    await started.promise;
-    try {
-      await success(await post(browser, "interview", { action: "withdraw" }));
-    } finally {
-      resume.resolve(true);
-    }
-    await expect(pending).resolves.toBe(403);
+    await expect(objects()).resolves.toBe(1);
+  });
+
+  it("requires the current session and leaves a new call alone on retry", async () => {
+    const browser = await begin();
+    const discard = { action: "discardVoice", input: browser.pass };
+    const other = { ...browser, cookie: `__Host-lab=${randomToken()}` };
+    const refused = await post(other, "interview", discard);
+    expect(refused.ok).toBeFalsy();
+    await refused.json();
+    await success(
+      await post(browser, "interview", {
+        action: "renewVoice",
+        input: browser.pass,
+      })
+    );
+    await success(await post(browser, "interview", discard));
+    await success(
+      await post(browser, "interview", {
+        action: "closeVoice",
+        input: browser.pass,
+      })
+    );
+    const next = { ...browser, pass: await join(browser) };
+    await expect(upload(next)).resolves.toBe(204);
+    await expect(
+      success(await post(browser, "interview", discard))
+    ).resolves.toBeNull();
+    await expect(upload({ ...next, clip: crypto.randomUUID() })).resolves.toBe(
+      204
+    );
+  });
+
+  it("stops playback when the call is discarded during a read", async () => {
+    const browser = await begin();
+    const { id, clip } = browser;
+    await expect(upload(browser)).resolves.toBe(204);
+    await eraseDuringTransfer(browser, "discardVoice");
+    await expect(manage({ action: "audio", id, clip })).resolves.toMatchObject({
+      type: "error",
+    });
+    await bucket(env.RESEARCH_AUDIO);
     await runDurableObjectAlarm(store());
     await expect(objects()).resolves.toBe(0);
   });
+
+  it.each(["withdraw", "discardVoice"] as const)(
+    "makes %s win against an in-flight write",
+    async (action) => {
+      const browser = await begin();
+      await eraseDuringTransfer(browser, action);
+      await expect(upload(browser)).resolves.toBe(403);
+      await bucket(env.RESEARCH_AUDIO);
+      await expect(objects()).resolves.toBe(1);
+      await runDurableObjectAlarm(store());
+      await expect(objects()).resolves.toBe(0);
+    }
+  );
 });
