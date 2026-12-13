@@ -200,6 +200,19 @@ test("with reduced motion the sidebar folds and opens at once", async ({
   await page.getByRole("main").getByRole("button", { name: TOGGLE }).click();
   await expect(sidebar).toHaveAttribute("data-state", "expanded");
   expect(await fold()).toStrictEqual({ duration: "0s", moving: [] });
+
+  // A transition can start after this frame, as the pointer or focus changes
+  // on reopening. Check the time it would take even between transitions.
+  const transitions = await sidebar.evaluate((node) =>
+    [...node.querySelectorAll("*")]
+      .filter((element) =>
+        getComputedStyle(element)
+          .transitionDuration.split(",")
+          .some((time) => time.trim() !== "0s")
+      )
+      .map((element) => getComputedStyle(element).transitionProperty)
+  );
+  expect(transitions).toStrictEqual([]);
 });
 
 /** How a row stands: its weight, and how long its colours take to change now. */

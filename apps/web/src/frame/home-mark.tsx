@@ -1,6 +1,6 @@
 import { focusRing } from "@grasp-os/ui/lib/styles";
 import { colors, duration, media } from "@grasp-os/ui/lib/tokens.stylex";
-import { iconVars } from "@grasp-os/ui/lib/vars.stylex";
+import { iconVars, motionVars } from "@grasp-os/ui/lib/vars.stylex";
 import * as stylex from "@stylexjs/stylex";
 
 import { outlineStyles } from "../outline/outline.tsx";
@@ -12,7 +12,7 @@ import { UnmarkedLink } from "./unmarked-link.tsx";
 // marked as the current page (`aria-current`), which Home's own row says.
 // On hover or keyboard focus the four bars light up in reading order
 // (ink -> mint -> pine) and step back in reverse order on leave; under
-// reduced motion they simply ease to pine with no flash.
+// reduced motion they change colour at once.
 
 const HOVER = media.hover;
 const REDUCED = media.reducedMotion;
@@ -47,14 +47,11 @@ const styles = stylex.create({
       default: "fill",
       [stylex.when.ancestor(":hover", homeMarkMarker)]: {
         default: "fill",
-        [HOVER]: { default: "none", [REDUCED]: "fill" },
+        [HOVER]: "none",
       },
-      [stylex.when.ancestor(":focus-visible", homeMarkMarker)]: {
-        default: "none",
-        [REDUCED]: "fill",
-      },
+      [stylex.when.ancestor(":focus-visible", homeMarkMarker)]: "none",
     },
-    transitionDuration: duration.hover,
+    transitionDuration: motionVars.hover,
     transitionTimingFunction: duration.ease,
     animationName: {
       default: "none",

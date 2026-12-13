@@ -983,7 +983,7 @@ const styles = stylex.create({
     whiteSpace: "nowrap",
     backgroundColor: "transparent",
     transitionProperty: "color, background-color, opacity",
-    transitionDuration: duration.hover,
+    transitionDuration: motionVars.hover,
     transitionTimingFunction: duration.ease,
   },
   // Lit under the pointer: the parts that go somewhere.

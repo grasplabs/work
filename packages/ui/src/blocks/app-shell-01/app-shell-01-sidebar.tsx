@@ -173,7 +173,7 @@ const styles = stylex.create({
       ':is([aria-expanded="true"] > *):dir(rtl)': "rotate(-90deg)",
     },
     transitionProperty: "transform",
-    transitionDuration: duration.hover,
+    transitionDuration: motionVars.hover,
     transitionTimingFunction: duration.ease,
   },
   // The way to all of a group's rows: the rows' weight, in their quieter ink; the full ink while
@@ -414,7 +414,7 @@ const styles = stylex.create({
     WebkitTapHighlightColor: "transparent",
     touchAction: "manipulation",
     transitionProperty: "color, background-color",
-    transitionDuration: `${duration.ui}, ${duration.hover}`,
+    transitionDuration: `${motionVars.ui}, ${motionVars.hover}`,
     transitionTimingFunction: duration.ease,
   },
   // Chosen: its ink, and its own ground only until the thumb stands (and always in forced colours).
@@ -686,7 +686,7 @@ const styles = stylex.create({
       [FORCED]: "CanvasText",
     },
     transitionProperty: "color",
-    transitionDuration: duration.hover,
+    transitionDuration: motionVars.hover,
     WebkitTapHighlightColor: "transparent",
   },
   segmentOn: { color: colors.foreground },
