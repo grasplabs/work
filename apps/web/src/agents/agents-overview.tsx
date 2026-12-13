@@ -226,7 +226,7 @@ export const AgentsOverview = ({
   return (
     <CalmPage>
       <div {...stylex.props(pageText.text)}>
-        <AgentsOff />
+        <AgentsOff readOnly={!makes && !makesOwn} />
         {/* Nothing at the header's end: New agent is the grid's first card. */}
         <PageHeader title={t`Agents`} />
         {managed === undefined ? (
