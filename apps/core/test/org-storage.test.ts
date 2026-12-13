@@ -15,10 +15,12 @@ import { stagedAttachmentKey } from "../src/workflows/kept-email.ts";
 import { runFilesPrefix } from "../src/workflows/run-files.ts";
 import { mockIdp } from "./idp.ts";
 import {
+  letSessionRecheckPass,
   openRpc,
   outcome,
   signedIn,
   signedInApi,
+  signedInWithRole,
   staffPerson,
 } from "./sign-in.ts";
 
@@ -195,5 +197,41 @@ describe("the organization's storage", () => {
       memberReads: "role.forbidden",
       staffReads: "ok",
     });
+  });
+
+  it("refuses the totals when an admin is demoted while the scan is under way", async () => {
+    const other = await signedInApi(idp, "admin");
+    const demoted = await signedInWithRole(idp, "admin");
+    const inScan = Promise.withResolvers<boolean>();
+    const resume = Promise.withResolvers<boolean>();
+    let paused = false;
+    const pausedBrain = new Proxy(env.BRAIN_OBJECTS, {
+      get(target, prop, receiver) {
+        if (prop === "list") {
+          return async (options?: R2ListOptions) => {
+            if (!paused) {
+              paused = true;
+              inScan.resolve(true);
+              await resume.promise;
+            }
+            return await target.list(options);
+          };
+        }
+        // SAFETY: Proxy delegates untouched R2Bucket properties to the underlying binding.
+        return Reflect.get(target, prop, receiver) as unknown;
+      },
+    });
+    const { core } = await openRpc(demoted.session, {
+      coreEnv: { ...env, BRAIN_OBJECTS: pausedBrain },
+    });
+    using api = core.authenticate();
+
+    const scan = api.orgSettings.storage();
+    await inScan.promise;
+    await other.api.members.setRole(demoted.userId, "user");
+    using _clock = letSessionRecheckPass();
+    resume.resolve(true);
+
+    await expect(outcome(scan)).resolves.toBe("role.forbidden");
   });
 });

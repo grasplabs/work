@@ -272,12 +272,14 @@ const StatusLine = ({
   if (focus !== undefined) {
     const part = partOf(summary, focus);
     const name = i18n._(storageParts[focus].label);
-    const size = storageBytes(part.bytes, { floor: summary.truncated });
+    // D1's `size_after` is exact even when an R2 bucket scan hit its budget.
+    const truncated = summary.truncated && focus !== "workspace_db";
+    const size = storageBytes(part.bytes, { floor: truncated });
     const items = part.count;
     let detail: string;
-    if (summary.truncated) {
+    if (truncated) {
       detail =
-        part.count === 0 || focus === "workspace_db"
+        part.count === 0
           ? t`${name} · At least ${size}`
           : t`${plural(items, {
               one: `${name} · At least ${size} · at least # stored item`,
@@ -343,7 +345,8 @@ const Legend = ({
   return (
     <ul {...stylex.props(styles.legend)}>
       {summary.categories.map(({ id, bytes }) => {
-        const size = storageBytes(bytes, { floor: summary.truncated });
+        const truncated = summary.truncated && id !== "workspace_db";
+        const size = storageBytes(bytes, { floor: truncated });
         return (
           <li key={id}>
             <button
@@ -377,7 +380,7 @@ const Legend = ({
                 {i18n._(storageParts[id].label)}
               </span>
               <span {...stylex.props(styles.size)}>
-                {summary.truncated ? t`At least ${size}` : size}
+                {truncated ? t`At least ${size}` : size}
               </span>
             </button>
           </li>

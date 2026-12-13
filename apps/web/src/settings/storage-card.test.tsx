@@ -243,10 +243,14 @@ describe("Settings › Storage", () => {
     });
   });
 
-  it("rounds minima down and explains incomplete scans without a fixed cutoff", async () => {
+  it("rounds minima down and explains incomplete scans without a fixed cutoff, keeping Database exact", async () => {
     const { session } = fakeSettings(
       summaryOf(
-        { brain_sources: 1_060_000_000, caches: 999_960_000 },
+        {
+          brain_sources: 1_060_000_000,
+          caches: 999_960_000,
+          workspace_db: 2_060_000_000,
+        },
         { truncated: true }
       )
     );
@@ -265,27 +269,45 @@ describe("Settings › Storage", () => {
       brain?.dispatchEvent(new FocusEvent("focusout", { bubbles: true }));
       await Promise.resolve();
     });
+    const database = [...document.querySelectorAll("li button")].find((each) =>
+      each.textContent?.startsWith("Database")
+    );
+    await act(async () => {
+      database?.dispatchEvent(new FocusEvent("focusin", { bubbles: true }));
+      await Promise.resolve();
+    });
+    const focusedDatabase = text().includes("Database · 2.1 GB");
+    await act(async () => {
+      database?.dispatchEvent(new FocusEvent("focusout", { bubbles: true }));
+      await Promise.resolve();
+    });
     const legend = [...document.querySelectorAll("li button")].map(wordsOf);
     expect({
-      total: text().includes("At least 2 GB stored"),
+      total: text().includes("At least 4.1 GB stored"),
       idle: text().includes(
-        "At least 24 stored items counted across your deployment"
+        "At least 25 stored items counted across your deployment"
       ),
       focused,
+      focusedDatabase,
       note: text().includes(
         "Some stored items couldn't be counted, so every figure here is a minimum. Rescan later, or contact Grasp for a full count."
       ),
       brainRow: legend.includes("Brain sourcesAt least 1 GB"),
       cachesRow: legend.includes("CachesAt least 999.9 MB"),
-      everyLegendHasAtLeast: legend.every((row) => row.includes("At least ")),
+      databaseRow: legend.includes("Database2.1 GB"),
+      nonDbLegendsHaveAtLeast: legend
+        .filter((row) => !row.startsWith("Database"))
+        .every((row) => row.includes("At least ")),
     }).toStrictEqual({
       total: true,
       idle: true,
       focused: true,
+      focusedDatabase: true,
       note: true,
       brainRow: true,
       cachesRow: true,
-      everyLegendHasAtLeast: true,
+      databaseRow: true,
+      nonDbLegendsHaveAtLeast: true,
     });
   });
 

@@ -35,6 +35,9 @@ export const Route = createFileRoute("/_shell/settings/storage")({
   pendingComponent: StoragePending,
   errorComponent: SettingsError,
   component: StoragePage,
+  // Scan only once opened, never on link hover or focus (navigation.ts):
+  // opening Storage walks the deployment's buckets.
+  preload: false,
   loader: async ({ abortController, context: { core } }) =>
     await loadFromCore(
       core,
