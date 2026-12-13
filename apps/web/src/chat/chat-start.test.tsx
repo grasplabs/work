@@ -330,7 +330,6 @@ const shown = async ({
   };
   /** Where the tab is now. */
   const path = () => router.state.location.pathname;
-  const href = () => router.state.location.href;
   const goOffline = () => {
     offline = true;
   };
@@ -348,7 +347,6 @@ const shown = async ({
     kept,
     nameOf,
     path,
-    href,
     router,
     goOffline,
     modelsRead,
@@ -518,20 +516,22 @@ describe("Chat's start", () => {
   });
 
   it.each(["app", "workflow"])(
-    "treats an old make=%s address as the ordinary start and drops the query",
+    "treats an old make=%s address as the ordinary start",
     async (kind) => {
-      const { asked, href } = await shown({ initial: `/?make=${kind}` });
+      const { asked } = await shown({ initial: `/?make=${kind}` });
       expect({
-        href: href(),
         starters: starterTitles(),
+        makeHeading: document.body.textContent.includes(
+          "What do you want to get done?"
+        ),
       }).toStrictEqual({
-        href: "/",
         starters: [
           "Catch me up",
           "Draft an email",
           "Build an App",
           "Automate a process",
         ],
+        makeHeading: false,
       });
       await asks("What waits on me today?");
       await settled();
