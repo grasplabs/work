@@ -23,7 +23,9 @@ import {
   setActiveChat,
 } from "../chat/active-chat.ts";
 import { ChatFooter } from "../chat/chat-body.tsx";
+import { newAppSlot } from "../chat/chat-subject.ts";
 import { ChatToggle } from "../chat/chat-toggle.tsx";
+import { draftFor } from "../chat/drafts.ts";
 import { GlobalChatProvider, useGlobalChat } from "../chat/global-chat.tsx";
 import { typeInPrompt } from "../chat/test-typing.ts";
 import { Route as apps } from "../routes/_shell.apps.index.tsx";
@@ -55,14 +57,17 @@ const settle = async () => {
   });
 };
 
-const show = async (path: string, role: Identity["role"]) => {
+const show = async (
+  path: string,
+  role: Identity["role"],
+  models = Promise.resolve(["openai/gpt-5"])
+) => {
   const sent: { id: string; question: ChatQuestion }[] = [];
   let receive: ((update: ChatUpdate) => void) | undefined;
   const session = {
     apps: { overview: async () => await Promise.resolve([]) },
     chats: {
-      offered: async () =>
-        await Promise.resolve({ models: ["openai/gpt-5"], efforts: {} }),
+      offered: async () => ({ models: await models, efforts: {} }),
       send: async (id: string, question: ChatQuestion) => {
         sent.push({ id, question });
         await Promise.resolve();
@@ -124,15 +129,19 @@ const show = async (path: string, role: Identity["role"]) => {
   return { router, sent, update: (next: ChatUpdate) => receive?.(next) };
 };
 
-const press = async (name: string) => {
+const buttonNamed = (name: string) => {
   const button = [...document.querySelectorAll("button")].find(
     (item) => wordsOf(item) === name || item.getAttribute("aria-label") === name
   );
   if (button === undefined) {
     throw new Error(`Missing button ${name}: ${document.body.textContent}`);
   }
+  return button;
+};
+
+const press = async (name: string) => {
   await act(async () => {
-    button.click();
+    buttonNamed(name).click();
     await Promise.resolve();
   });
   await settle();
@@ -192,6 +201,31 @@ describe("New app", () => {
       kind: "app",
       href: `/apps/new?chat=${sent[0]?.id}`,
       personal: undefined,
+    });
+  });
+
+  it("keeps linked and clicked ideas out of the draft without an AI provider", async () => {
+    const models = Promise.withResolvers<string[]>();
+    await show("/apps/new?idea=quote", "builder", models.promise);
+    await act(async () => {
+      models.resolve([]);
+      await models.promise;
+    });
+    await settle();
+    await press("Track invoice approvals");
+    const starters = [
+      "Track invoice approvals",
+      "Track open quotes",
+      "Onboard new hires",
+    ];
+    expect({
+      off: document.querySelector('[data-slot="no-provider-box"]')?.textContent,
+      disabled: starters.map((name) => buttonNamed(name).disabled),
+      draft: draftFor("person", undefined, newAppSlot).text,
+    }).toStrictEqual({
+      off: "Off until an AI provider is connected",
+      disabled: [true, true, true],
+      draft: "",
     });
   });
 
