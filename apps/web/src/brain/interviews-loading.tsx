@@ -1,4 +1,3 @@
-import { Container } from "@grasp-os/ui/components/container";
 import { PageHeader } from "@grasp-os/ui/components/page-header";
 import { StatGroup } from "@grasp-os/ui/components/stat";
 import { Trans, useLingui } from "@lingui/react/macro";
@@ -6,24 +5,20 @@ import * as stylex from "@stylexjs/stylex";
 import type { ReactNode } from "react";
 
 import { LoadingLines, SettingsGroup } from "../settings/section.tsx";
+import { brainStyles } from "./brain-styles.ts";
 
 // Brain › Interviews' frame, the page while its route reads it, and the
 // names of its figures, which the placeholders keep: a module of its own,
 // which imports nothing of the page, so the frame and the pending view
 // come with the app and the page's code stays in its own file.
 
-const styles = stylex.create({
-  // A page of the brain: its own pane that scrolls, round the library's page column.
-  pane: { flexGrow: 1, minHeight: 0, overflowY: "auto" },
-});
-
 /** The page's pane, header and column, round what it shows. */
 export const InterviewsFrame = ({ children }: { children: ReactNode }) => (
-  <div {...stylex.props(styles.pane)}>
-    <Container size="lg">
+  <div {...stylex.props(brainStyles.pane)}>
+    <div {...stylex.props(brainStyles.wideColumn)}>
       <PageHeader title={<Trans>Interviews</Trans>} />
       {children}
-    </Container>
+    </div>
   </div>
 );
 

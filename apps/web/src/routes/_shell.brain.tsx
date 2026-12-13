@@ -17,6 +17,7 @@ import { onArticle } from "../brain/note-page.tsx";
 import { NoteReveal } from "../brain/note-reveal.tsx";
 import { readBrain } from "../brain/read-brain.ts";
 import { useShownPage } from "../current-page.ts";
+import { calmPageStyles } from "../frame/calm-page-styles.ts";
 import { PageCrumbs } from "../frame/page-crumbs.tsx";
 import { PageNotLoaded } from "../frame/page-states.tsx";
 import type { Crumb } from "../frame/site-header.tsx";
@@ -140,7 +141,13 @@ const BrainLayout = () => {
     ? crumbsTo(note, folderTree(brain.notes), atlas, brainLabel).slice(0, -1)
     : undefined;
   return (
-    <div {...stylex.props(isMap ? brainStyles.canvasBody : brainStyles.body)}>
+    <div
+      {...stylex.props(
+        isMap
+          ? brainStyles.canvasBody
+          : [brainStyles.body, calmPageStyles.clearance]
+      )}
+    >
       {/* The brain, a part or a note; and over them, the layer that carries the brain's dots into a note's page. */}
       <div {...stylex.props(brainStyles.page)}>
         {/* The map's heading, for a screen reader: the map itself shows where you are. */}
@@ -150,7 +157,9 @@ const BrainLayout = () => {
           <div {...stylex.props(noteBarStyles.row)}>
             <PageCrumbs crumbs={noteCrumbs ?? []} />
             {onArticle(note) ? null : (
-              <div {...stylex.props(noteBarStyles.actions)}>
+              <div
+                {...stylex.props(noteBarStyles.actions, calmPageStyles.heading)}
+              >
                 <NoteActions note={note} workspace={workspace} />
               </div>
             )}

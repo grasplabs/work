@@ -49,6 +49,7 @@ import {
 import * as stylex from "@stylexjs/stylex";
 import { Fragment } from "react";
 
+import { calmPageStyles } from "../../frame/calm-page-styles.ts";
 import { SectionCard } from "../section-card.tsx";
 import { RowFrame } from "./rows.tsx";
 
@@ -284,6 +285,7 @@ export const PageSkeletonIntegrations = ({
     {...stylex.props(styles.page)}
   >
     <PageHeader
+      style={calmPageStyles.heading}
       title=""
       loadingLines={0}
       loading

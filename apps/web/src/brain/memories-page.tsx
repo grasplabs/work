@@ -19,7 +19,6 @@ import { shownVisibly } from "@grasp-os/shared/chat";
 import { Badge } from "@grasp-os/ui/components/badge";
 import { Button } from "@grasp-os/ui/components/button";
 import { Card } from "@grasp-os/ui/components/card";
-import { Container } from "@grasp-os/ui/components/container";
 import {
   Dialog,
   DialogBody,
@@ -71,6 +70,7 @@ import { formatDate } from "../format.ts";
 import { NotLoadedState } from "../frame/page-states.tsx";
 import { PartNotLoaded } from "../frame/part-not-loaded.tsx";
 import type { Loaded } from "../load-from-core.tsx";
+import { brainStyles } from "./brain-styles.ts";
 import { useAsk, usePaged } from "./memories-asks.ts";
 
 // The Brain's memories, from the new Brain (GRA-1746): the facts sources
@@ -404,8 +404,6 @@ const MemoryOrigin = ({ memory }: { memory: BrainMemoryShown }) => {
 };
 
 const styles = stylex.create({
-  // A page of the brain: its own pane that scrolls, round the library's page column.
-  pane: { flexGrow: 1, minHeight: 0, overflowY: "auto" },
   section: { display: "flex", flexDirection: "column", gap: space["3"] },
   stack: { display: "flex", flexDirection: "column", gap: space["3"] },
   form: { display: "flex", flexDirection: "column", gap: space["4"] },
@@ -1737,9 +1735,8 @@ export const MemoriesPage = ({
   const entitiesHeading = useId();
   return (
     <OwnEntity value={own}>
-      {/* A page of the brain: the title in the serif, in the library's page column. */}
-      <div {...stylex.props(styles.pane)}>
-        <Container size="lg">
+      <div {...stylex.props(brainStyles.pane)}>
+        <div {...stylex.props(brainStyles.wideColumn)}>
           <PageHeader
             description={
               <Trans>
@@ -1840,7 +1837,7 @@ export const MemoriesPage = ({
               teams={teams}
             />
           </section>
-        </Container>
+        </div>
         {correcting === undefined ? null : (
           <CorrectDialog
             key={correcting.opening}

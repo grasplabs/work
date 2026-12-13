@@ -1,6 +1,5 @@
 import { Badge } from "@grasp-os/ui/components/badge";
 import { Button } from "@grasp-os/ui/components/button";
-import { Container } from "@grasp-os/ui/components/container";
 import {
   Empty,
   EmptyContent,
@@ -40,6 +39,7 @@ import { Link } from "@tanstack/react-router";
 import type { ReactNode } from "react";
 
 import { BackButton } from "./back-button.tsx";
+import { brainStyles } from "./brain-styles.ts";
 import { Mark, OpenCount } from "./region-marks.tsx";
 
 // One of the Brain's lists (Teams, Pieces of work, Tools, Questions, Sources) as rows:
@@ -123,7 +123,6 @@ const folded = (text: string): string =>
   text.normalize("NFD").replaceAll(/\p{M}/gu, "").toLocaleLowerCase();
 
 const styles = stylex.create({
-  scroll: { flex: 1, minHeight: 0, overflowY: "auto" },
   page: {
     display: "flex",
     flexDirection: "column",
@@ -347,8 +346,8 @@ export const BrainList = <Row extends ListRow>({
     .filter(({ option, count }) => count > 0 || option === chosen);
   const span = columns.length + 1;
   return (
-    <div {...stylex.props(styles.scroll)}>
-      <Container size="lg">
+    <div {...stylex.props(brainStyles.pane)}>
+      <div {...stylex.props(brainStyles.wideColumn)}>
         <div {...stylex.props(styles.page)}>
           <PageHeader
             badge={<Badge icon={icon}>{shown}</Badge>}
@@ -482,7 +481,7 @@ export const BrainList = <Row extends ListRow>({
             </Table>
           )}
         </div>
-      </Container>
+      </div>
     </div>
   );
 };

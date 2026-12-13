@@ -1,4 +1,3 @@
-import { Container } from "@grasp-os/ui/components/container";
 import { space } from "@grasp-os/ui/lib/tokens.stylex";
 import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
@@ -13,8 +12,8 @@ const styles = stylex.create({
 export const BrainCrumb = () => {
   const { t } = useLingui();
   return (
-    <Container size="lg" style={styles.parent}>
+    <div {...stylex.props(styles.parent)}>
       <PageCrumbs crumbs={[{ label: t`Brain`, to: "/brain" }]} />
-    </Container>
+    </div>
   );
 };

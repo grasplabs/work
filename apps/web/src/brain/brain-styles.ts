@@ -15,16 +15,14 @@ export const brainStyles = stylex.create({
     overflow: "hidden",
     padding: 0,
   },
-  // The page, filling the card in the calm room a page keeps (#2503's
-  // padded App shell, with extra top air where there is no bar): its
-  // sides, top breathing room, and a page's usual room below.
+  // The Brain keeps its own scroll panes inside the same insets as AppShellPage.
   body: {
     display: "flex",
     flexGrow: 1,
     flexShrink: 1,
     flexBasis: 0,
     minHeight: 0,
-    paddingBlockStart: `calc(${size.appShellBar} + ${space["3"]})`,
+    paddingBlockStart: space["7"],
     paddingBlockEnd: space["8"],
     paddingInline: size.appShellPageInline,
   },
@@ -40,6 +38,16 @@ export const brainStyles = stylex.create({
     flexGrow: 1,
     flexShrink: 1,
     flexBasis: 0,
+    minWidth: 0,
+  },
+  pane: { flexGrow: 1, minHeight: 0, overflowY: "auto" },
+  // The parent breadcrumb, lists and their placeholders share the page's edges.
+  wideColumn: {
+    display: "flex",
+    flexDirection: "column",
+    gap: space["8"],
+    boxSizing: "border-box",
+    width: "100%",
     minWidth: 0,
   },
 });
