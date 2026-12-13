@@ -617,39 +617,14 @@ describe(AppsOverview, () => {
     });
   });
 
-  it("offers Build new app to who builds alone, also before there is any App, and tells only who builds what to do", async () => {
-    await shown([], "builder");
-    const builder = {
-      makeLink: makeLink(),
-      said: document.body.textContent.includes("No Apps yet"),
-      // No Apps to promise as ready to open.
-      described: document.body.textContent.includes("ready to open"),
-      told: document.body.textContent.includes(
-        "Say what you want to build, and Grasp builds it."
-      ),
-    };
-    act(() => {
-      root?.unmount();
-    });
-    document.body.replaceChildren();
+  it("tells a reader with no shared Apps why the gallery is empty", async () => {
     await shown([], "user");
-
-    const user = {
-      makeLink: makeLink(),
-      said: document.body.textContent.includes("No Apps yet"),
-      told: document.body.textContent.includes(
-        "Say what you want to build, and Grasp builds it."
-      ),
-    };
-
-    expect({ builder, user }).toStrictEqual({
-      builder: {
-        makeLink: "/?make=app",
-        said: true,
-        described: false,
-        told: true,
-      },
-      user: { makeLink: undefined, said: true, told: false },
+    expect({
+      action: makeLink(),
+      title: document.body.textContent.includes("No Apps yet"),
+    }).toStrictEqual({
+      action: undefined,
+      title: true,
     });
   });
 
@@ -664,7 +639,7 @@ describe(AppsOverview, () => {
     ]);
     const card = {
       says: "New appDescribe it and Grasp builds it.",
-      to: "/?make=app",
+      to: "/apps/new",
       first: true,
     };
     const header = {

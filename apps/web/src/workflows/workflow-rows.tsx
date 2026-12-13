@@ -1,11 +1,9 @@
 import type { TriggerKind } from "@grasp-os/shared/workflow-triggers";
 import { Badge } from "@grasp-os/ui/components/badge";
 import type { BadgeVariant } from "@grasp-os/ui/components/badge";
-import { Button } from "@grasp-os/ui/components/button";
 import { Card } from "@grasp-os/ui/components/card";
 import {
   Empty,
-  EmptyContent,
   EmptyDescription,
   EmptyHeader,
   EmptyMedia,
@@ -43,6 +41,7 @@ import type { ReactNode } from "react";
 
 import { ScopeTabs } from "../brain/scope-tabs.tsx";
 import type { ScopeTab } from "../brain/scope-tabs.tsx";
+import { MakeStart } from "../make/make-start.tsx";
 import { stateOf } from "./overview.ts";
 import type {
   OverviewRow,
@@ -432,26 +431,19 @@ export const WorkflowRows = ({
     return (
       <>
         <div {...stylex.props(page.aside)}>{aside}</div>
-        <Empty>
-          <EmptyHeader>
-            <EmptyMedia icon={WorkflowIcon} />
-            <EmptyTitle>{t`No workflows yet`}</EmptyTitle>
-            <EmptyDescription>
-              {builds
-                ? t`Workflows are made in chat: describe what should run on its own, and Grasp builds it.`
-                : t`A workflow does routine work on its own, such as reading the invoices that arrive by email. Your admin or Grasp sets them up; one shared with you shows here.`}
-            </EmptyDescription>
-          </EmptyHeader>
-          {builds ? (
-            <EmptyContent>
-              <Button asChild variant="outline">
-                <Link search={{}} to="/">
-                  {t`Open Chat`}
-                </Link>
-              </Button>
-            </EmptyContent>
-          ) : null}
-        </Empty>
+        {builds ? (
+          <MakeStart kind="workflow" />
+        ) : (
+          <Empty>
+            <EmptyHeader>
+              <EmptyMedia icon={WorkflowIcon} />
+              <EmptyTitle>{t`No workflows yet`}</EmptyTitle>
+              <EmptyDescription>
+                {t`A workflow does routine work on its own, such as reading the invoices that arrive by email. Your admin or Grasp sets them up; one shared with you shows here.`}
+              </EmptyDescription>
+            </EmptyHeader>
+          </Empty>
+        )}
       </>
     );
   }

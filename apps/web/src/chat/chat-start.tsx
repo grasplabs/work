@@ -23,7 +23,7 @@ import {
   useRouter,
 } from "@tanstack/react-router";
 import type { AnyRoute } from "@tanstack/react-router";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef } from "react";
 
 import { briefOf, useStartFrom } from "../brain/opportunity-drafts.ts";
 import type { Session } from "../core.ts";
@@ -32,6 +32,7 @@ import type { Loaded } from "../load-from-core.tsx";
 import { examplesFor } from "../make/examples.ts";
 import type { MakeExample } from "../make/examples.ts";
 import { BlueprintIdeas, WorkflowIdeas } from "../make/make-ideas.tsx";
+import { useIdeaPicker } from "../make/use-idea-picker.ts";
 import { pageTransitionAs } from "../navigation.ts";
 import { useMinute } from "../use-minute.ts";
 import { useLook } from "./backdrop-look.ts";
@@ -431,19 +432,7 @@ export const ChatStart = ({
     void preloadThread();
   }, [router]);
   const { text: typed, onText } = composer;
-  // Only an untouched suggestion in this box can replace another. Restored
-  // drafts, even those with the same words as a suggestion, are the person's.
-  const [picked, setPicked] = useState<{
-    scope: string | undefined;
-    text: string;
-  }>();
-  const canPick =
-    typed.trim() === "" ||
-    (picked?.text === typed && picked.scope === scope.draft);
-  const pick = (text: string) => {
-    setPicked({ scope: scope.draft, text });
-    onText(text);
-  };
+  const picker = useIdeaPicker(composer, scope.draft);
   // The opportunity's brief, once read, fills the box, unless the person
   // left a draft of it (edited) to come back to.
   const kind = make?.kind;
@@ -475,10 +464,7 @@ export const ChatStart = ({
         style={styles.box}
         {...(unavailable === undefined ? {} : { unavailable })}
         {...composer}
-        onText={(text) => {
-          setPicked(undefined);
-          onText(text);
-        }}
+        onText={picker.handleText}
       />
       <ModelsUnavailableNotice onRetry={retry} why={modelsUnavailable} />
     </div>
@@ -500,7 +486,7 @@ export const ChatStart = ({
               {box}
               <WaysToBegin
                 builds={canBuild(identity.role)}
-                onPick={canPick ? pick : undefined}
+                onPick={picker.handlePick}
               />
             </div>
           </section>
@@ -517,7 +503,7 @@ export const ChatStart = ({
             <Greeting />
             {box}
             {make === undefined ? null : (
-              <Making ideas={ideas} onPick={canPick ? pick : undefined} />
+              <Making ideas={ideas} onPick={picker.handlePick} />
             )}
           </div>
         </section>

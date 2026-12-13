@@ -154,8 +154,7 @@ export const AppCard = ({
 
 /**
  * New app as the grid's first card: a dashed card on the muted surface with a plus, the brand's
- * dither washing in from its edge under the pointer, leading to a chat that makes one (the normal
- * chat page, `/?make=app`). The host passes its words.
+ * dither washing in from its edge under the pointer, leading to New app. The host passes its words.
  */
 export const NewAppCard = ({
   title,
@@ -168,8 +167,7 @@ export const NewAppCard = ({
 }) => (
   <Link
     data-slot="app-card-new"
-    search={{ make: "app" }}
-    to="/"
+    to="/apps/new"
     {...stylex.props(styles.make, ditherHover.host, ditherMarker, focusRing)}
   >
     <DitherCardHover />

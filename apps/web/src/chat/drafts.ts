@@ -27,8 +27,11 @@ export const emptyDraft: Draft = { text: "", mentions: [] };
 const prefix = "grasp.chat.draft.";
 
 /** Where `userId`'s draft for `chatId` is kept; none: the next chat in `slot`. */
-const keyOf = (userId: string, chatId: string | undefined, slot: string) =>
-  `${prefix}${userId}.${chatId ?? `new.${slot}`}`;
+export const draftKeyOf = (
+  userId: string,
+  chatId: string | undefined,
+  slot: string
+) => `${prefix}${userId}.${chatId ?? `new.${slot}`}`;
 
 const isMention = (value: unknown): value is BoxMention =>
   typeof value === "object" &&
@@ -140,7 +143,7 @@ export const draftFor = (
   userId: string,
   chatId: string | undefined,
   slot: string
-): Draft => draftAt(keyOf(userId, chatId, slot));
+): Draft => draftAt(draftKeyOf(userId, chatId, slot));
 
 /** Keeps `draft` as `userId`'s for `chatId` (none: the next chat in `slot`). */
 export const keepDraft = (
@@ -149,7 +152,7 @@ export const keepDraft = (
   slot: string,
   draft: Draft
 ): void => {
-  keep(keyOf(userId, chatId, slot), draft);
+  keep(draftKeyOf(userId, chatId, slot), draft);
 };
 
 /**
@@ -182,11 +185,11 @@ export const moveNewDraft = (
   slot: string,
   chatId: string
 ): void => {
-  const from = keyOf(userId, undefined, slot);
+  const from = draftKeyOf(userId, undefined, slot);
   const left = draftAt(from);
   keep(from, emptyDraft);
   if (left.text.trim() !== "") {
-    keep(keyOf(userId, chatId, slot), left);
+    keep(draftKeyOf(userId, chatId, slot), left);
   }
 };
 

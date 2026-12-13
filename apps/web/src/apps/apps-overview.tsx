@@ -5,7 +5,6 @@ import { Badge } from "@grasp-os/ui/components/badge";
 import { Button } from "@grasp-os/ui/components/button";
 import {
   Empty,
-  EmptyContent,
   EmptyDescription,
   EmptyHeader,
   EmptyMedia,
@@ -43,6 +42,7 @@ import { useState } from "react";
 
 import { changeThenRefresh } from "../change-then-refresh.ts";
 import { CalmPage } from "../frame/calm-page.tsx";
+import { MakeStart } from "../make/make-start.tsx";
 import { useCoreAction } from "../use-core-action.ts";
 import { ProcessTile } from "../workflows/business-process.tsx";
 import { AppCard, AppCardGrid, NewAppCard } from "./app-card/app-card.tsx";
@@ -63,8 +63,7 @@ import type { Transition } from "./app-status.tsx";
 // search over the names share one baseline under the title, clear of the
 // chat's toggle at the pane's top end: nothing stands at the header's end.
 // For who builds, New app is the gallery's quiet first card (not among the
-// Apps shared with them, nor while searching), which starts a chat to make
-// one (the normal chat page, `/?make=app`).
+// Apps shared with them, nor while searching), which opens New app.
 
 // The width under which the tabs and the search stack, measured on the page's
 // own column, as Damsko's PageHeaderToolbar stacks its start and its end.
@@ -221,7 +220,7 @@ const REACHES: readonly AppReach[] = ["mine", "shared", "company"];
 
 /** Build new app, where there is no App yet: a chat to make one, on the normal chat page. */
 const BuildNewApp = () => (
-  <Button asChild variant="default">
+  <Button asChild size="sm" variant="outline">
     <Link search={{ make: "app" }} to="/">
       <Icon icon={PlusIcon} />
       <Trans>Build new app</Trans>
@@ -318,11 +317,12 @@ export const AppsOverview = ({
     shared: t`Shared apps`,
     company: t`Company apps`,
   };
-  const build = <BuildNewApp />;
+  const starting = apps.length === 0 && builds;
   return (
     <CalmPage>
-      {/* Nothing at the header's end: New app is the gallery's first card. */}
+      {/* Keep the full chat and its company blueprints available before the first App. */}
       <PageHeader
+        actions={starting ? <BuildNewApp /> : undefined}
         // What the Apps are, once there are some; with none, the empty state says so.
         description={
           apps.length === 0 ? undefined : (
@@ -331,21 +331,16 @@ export const AppsOverview = ({
         }
         title={<Trans>Apps</Trans>}
       />
-      {apps.length === 0 ? (
+      {starting ? <MakeStart kind="app" /> : null}
+      {apps.length === 0 && !builds ? (
         <Empty size="lg">
           <EmptyHeader>
             <EmptyMedia illustration="nothing" />
             <EmptyTitle>{t`No Apps yet`}</EmptyTitle>
-            {/* Only who builds is told what to do. */}
-            {builds ? (
-              <EmptyDescription>
-                <Trans>Say what you want to build, and Grasp builds it.</Trans>
-              </EmptyDescription>
-            ) : null}
           </EmptyHeader>
-          {builds ? <EmptyContent>{build}</EmptyContent> : null}
         </Empty>
-      ) : (
+      ) : null}
+      {apps.length > 0 ? (
         <Tabs
           onValueChange={(value) => {
             const chosen = REACHES.find((reach) => reach === value);
@@ -390,7 +385,7 @@ export const AppsOverview = ({
             </TabsContent>
           ))}
         </Tabs>
-      )}
+      ) : null}
     </CalmPage>
   );
 };

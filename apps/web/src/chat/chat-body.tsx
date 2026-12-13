@@ -10,6 +10,7 @@ import {
   MessageScrollerViewport,
 } from "@grasp-os/ui/components/message-scroller";
 import { Icon, RefreshCwIcon } from "@grasp-os/ui/lib/icons";
+import { visuallyHidden } from "@grasp-os/ui/lib/styles";
 import { space } from "@grasp-os/ui/lib/tokens.stylex";
 import { Trans, useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
@@ -19,9 +20,12 @@ import type { ReactNode } from "react";
 import { failureText } from "../error-words.ts";
 import { panelFoot } from "../frame/panels/open-margin.stylex.ts";
 import { notLoadedText } from "../load-from-core.tsx";
+import { appIdeas } from "../make/examples.ts";
+import { useIdeaPicker } from "../make/use-idea-picker.ts";
 import { AskOrCompose } from "./asked-questions.tsx";
 import { BuildsFailure, workOf } from "./builds.tsx";
 import type { AnswerUnderWay, HeldStatus } from "./chat-states.ts";
+import { newAppSlot } from "./chat-subject.ts";
 import { useOlder } from "./chat-watch.ts";
 import { showsThinking } from "./composer.tsx";
 import { FailureLine } from "./failure-line.tsx";
@@ -62,6 +66,16 @@ const styles = stylex.create({
     alignItems: "center",
     gap: space["3"],
     paddingBlock: space["8"],
+  },
+  ideas: {
+    display: "flex",
+    flexDirection: "column",
+    alignItems: "flex-start",
+    gap: space["2"],
+    margin: 0,
+    padding: 0,
+    borderWidth: 0,
+    marginBlockEnd: space["2"],
   },
   stack: { display: "grid", gap: space["2"] },
   // The box at the chat's foot, and what stands with it: as far in from
@@ -469,7 +483,7 @@ export const ChatFooter = ({
   listening: boolean;
   inColumn?: boolean;
 }) => {
-  const { t } = useLingui();
+  const { t, i18n } = useLingui();
   const {
     builds,
     subject,
@@ -483,6 +497,7 @@ export const ChatFooter = ({
     retry,
     box,
   } = chat;
+  const picker = useIdeaPicker(composer, chat.slot);
   const work = workOf(builds);
   const unavailable = unavailableText(modelsUnavailable);
   // Under a plan that waits for the person, the box is where to change it.
@@ -516,8 +531,29 @@ export const ChatFooter = ({
       {...stylex.props(styles.footer, inColumn && styles.footerInColumn)}
     >
       <BuildsFailure read={builds} />
+      {chat.slot === newAppSlot && chatId === undefined ? (
+        <fieldset {...stylex.props(styles.ideas)}>
+          <legend
+            {...stylex.props(visuallyHidden)}
+          >{t`Start from an idea`}</legend>
+          {appIdeas.map((idea) => (
+            <Button
+              key={idea.process}
+              disabled={composer.busy || picker.handlePick === undefined}
+              onClick={() => {
+                picker.handlePick?.(i18n._(idea.idea));
+              }}
+              size="xs"
+              variant="outline"
+            >
+              {i18n._(idea.title)}
+            </Button>
+          ))}
+        </fieldset>
+      ) : null}
       <AskOrCompose
         {...composer}
+        onText={picker.handleText}
         {...(unavailable === undefined ? {} : { unavailable })}
         {...(bar === undefined ? {} : { subject: bar })}
         asking={asking}

@@ -4,9 +4,7 @@ import { Icon, PlusIcon } from "@grasp-os/ui/lib/icons";
 import { Trans } from "@lingui/react/macro";
 import { Link } from "@tanstack/react-router";
 
-// The one door to something new: "Make something" on the Apps page, the
-// Workflows page and Chat's own page opens the normal chat page
-// (`/?make=`), with ideas to start from for what is made there (`kind`).
+// Make something opens the full chat page with ideas for the requested kind.
 // Grasp's agent works out what to make, in that chat, and makes nothing
 // until the person says Build it.
 
