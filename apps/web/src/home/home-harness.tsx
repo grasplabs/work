@@ -101,6 +101,8 @@ const Frame = ({ who }: { who: Identity }) => {
 export const openHome = async ({
   items,
   accounts = [],
+  apps = [],
+  requests = [],
   providers = ["google", "microsoft"],
   who = person,
   refuse,
@@ -115,10 +117,27 @@ export const openHome = async ({
   contested?: BrainContestedFact[];
   /** The models core offers the chat; `[]` while no AI provider is connected. Unread without. */
   models?: readonly string[];
+  /**
+   * The person's connections, as core lists them: to Google Workspace
+   * unless `provider` names another app, by `source` (native unless given).
+   */
   accounts?: {
     scope: "personal" | "shared";
-    status: "active" | "disconnected";
+    status: "active" | "needs_reauth" | "disconnected";
+    provider?: string;
+    source?: "native" | "composio" | "connector";
+    accountName?: string;
   }[];
+  /** Apps besides the two suites in core's catalog, offered unless said. */
+  apps?: {
+    id: string;
+    name: string;
+    source: "native" | "composio" | "connector";
+    auth: "managed" | "key";
+    offered?: boolean;
+  }[];
+  /** The apps people asked for, by name, each by one person. */
+  requests?: string[];
   providers?: string[];
   unread?: WaitingFeed["unread"];
   /** What the person set aside already, by item ID. */
@@ -138,6 +157,8 @@ export const openHome = async ({
   let failing = false;
   const states = new Map<string, HomeItemStateEntry>(Object.entries(setAside));
   let refusing = refuse;
+  // Whether core fails to list the person's connections from now on.
+  let listFails = false;
   let reads = 0;
   const settled: WaitingVerdict[] = [];
   const snoozed: unknown[] = [];
@@ -182,29 +203,69 @@ export const openHome = async ({
   const core = tabOn({
     whoami: async () => await Promise.resolve(who),
     connections: {
-      list: async () =>
-        await Promise.resolve(
-          accounts.map((account) => ({
+      list: async () => {
+        await Promise.resolve();
+        if (listFails) {
+          throw new Error("Connections unavailable");
+        }
+        return accounts.map(
+          (
+            {
+              provider = "google",
+              source = "native",
+              accountName = null,
+              ...account
+            },
+            index
+          ) => ({
             ...account,
-            suite: true,
-            source: "native",
-            provider: "google",
-          }))
-        ),
+            id: `connection-${index}`,
+            provider,
+            source,
+            accountName,
+            createdAt: at,
+            ...(source === "native" &&
+              (provider === "google" || provider === "microsoft") && {
+                suite: true,
+              }),
+          })
+        );
+      },
       catalog: async () =>
         await Promise.resolve({
-          entries: ["google", "microsoft"].map((id) => ({
-            id,
-            source: "native",
-            suite: true,
-            auth: "managed",
-            name: id === "google" ? "Google Workspace" : "Microsoft 365",
-            offered: providers.includes(id),
-            logo: null,
-            categories: [],
-            group: "Other",
-          })),
+          entries: [
+            ...["google", "microsoft"].map((id) => ({
+              id,
+              source: "native",
+              suite: true,
+              auth: "managed",
+              name: id === "google" ? "Google Workspace" : "Microsoft 365",
+              offered: providers.includes(id),
+              logo: null,
+              categories: [],
+              group: "Other",
+            })),
+            ...apps.map(({ offered = true, ...app }) => ({
+              ...app,
+              offered,
+              logo: null,
+              categories: [],
+              group: "Other",
+            })),
+          ],
         }),
+      appRequests: async () =>
+        await Promise.resolve(
+          requests.map((name, index) => ({
+            id: `request-${index}`,
+            name,
+            why: null,
+            url: null,
+            requestedBy: { userId: `asker-${index}`, name: null },
+            requestedAt: at,
+            askers: [{ userId: `asker-${index}`, askedAt: at }],
+          }))
+        ),
       start: async (request: unknown) => {
         starts.push(request);
         await Promise.resolve();
@@ -399,6 +460,10 @@ export const openHome = async ({
       await act(async () => {
         await router.invalidate({ sync: true });
       });
+    },
+    /** Core fails to list the person's connections from now on. */
+    failLists: () => {
+      listFails = true;
     },
     /** Core offers `next` from now on, as once an admin connected a provider. */
     offer: (next: readonly string[]) => {

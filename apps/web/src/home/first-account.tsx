@@ -1,3 +1,4 @@
+import type { ListedConnection } from "@grasp-os/shared/connect";
 import type { Identity } from "@grasp-os/shared/rpc";
 import { Button } from "@grasp-os/ui/components/button";
 import { useLingui } from "@lingui/react/macro";
@@ -28,8 +29,12 @@ export const FirstAccount = ({
   const back = () => button.current;
   const [setting, setSetting] = useState(false);
   const [handedOn, setHandedOn] = useState(false);
-  // The app chosen last, kept while its dialog closes.
-  const [chosen, setChosen] = useState<Integration | null>(null);
+  // The app chosen last, and the account to sign in to again if that is
+  // what was chosen, kept while its dialog closes.
+  const [chosen, setChosen] = useState<{
+    integration: Integration;
+    again: ListedConnection | undefined;
+  } | null>(null);
   const [connecting, setConnecting] = useState(false);
   return (
     <>
@@ -69,10 +74,10 @@ export const FirstAccount = ({
         suites={suites}
         handedOn={handedOn}
         back={back}
-        onConnect={(integration) => {
+        onConnect={(integration, again) => {
           setHandedOn(true);
           setSetting(false);
-          setChosen(integration);
+          setChosen({ integration, again });
           setConnecting(true);
         }}
         onClose={() => {
@@ -83,7 +88,8 @@ export const FirstAccount = ({
         <ConnectDialog
           open={connecting}
           identity={identity}
-          integration={chosen}
+          integration={chosen.integration}
+          {...(chosen.again === undefined ? {} : { again: chosen.again })}
           finalFocus={back}
           onOpenChange={setConnecting}
         />

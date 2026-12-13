@@ -7,6 +7,7 @@ import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 import { setActiveChat } from "../chat/active-chat.ts";
 import { typeInPrompt } from "../chat/test-typing.ts";
 import { frameChanged } from "../frame/frame-read.ts";
+import { untilGone, untilShown } from "../test-dom.ts";
 import {
   admin,
   appMessage,
@@ -291,7 +292,7 @@ const firstRun = async () =>
     accounts: [{ scope: "shared", status: "active" }],
   });
 
-/** Escape, from wherever focus is, and what it starts settled. */
+/** Escape, from wherever focus is, and the dialog it closes gone. */
 const escape = async () => {
   await act(async () => {
     document.activeElement?.dispatchEvent(
@@ -299,26 +300,16 @@ const escape = async () => {
     );
     await Promise.resolve();
   });
-  await act(async () => {
-    const { promise, resolve } = Promise.withResolvers<boolean>();
-    setTimeout(() => {
-      resolve(true);
-    }, 50);
-    await promise;
-  });
+  await untilGone('[role="dialog"]');
 };
 
 const focused = () => document.activeElement?.textContent.trim();
 
-/** Opens Home's setup from the first run, its reads settled. */
+/** Opens Home's setup from the first run, once what it reads came. */
 const openSetup = async () => {
   await press(buttonIn(document, "Set up Home"));
-  await act(async () => {
-    for (let tick = 0; tick < 10; tick += 1) {
-      // oxlint-disable-next-line no-await-in-loop -- one tick after another
-      await Promise.resolve();
-    }
-  });
+  await untilShown('[role="dialog"] section');
+  await untilGone('[role="dialog"] [aria-busy="true"]');
 };
 
 /** The setup's parts by their titles, and each row's name and what ends it. */
@@ -328,10 +319,31 @@ const setup = () =>
     rows: [...part.querySelectorAll("[data-slot='item-content']")].map(
       (content) => [
         content.textContent,
-        content.nextElementSibling?.textContent,
+        ...[...(content.nextElementSibling?.children ?? [])].map(
+          (end) => end.textContent
+        ),
       ]
     ),
   }));
+
+/** The rows of the setup's part titled `title`. */
+const rowsOf = (title: string) =>
+  setup().find((part) => part.title === title)?.rows;
+
+/** Toolkits only an admin connects, each asked for by someone. */
+const toolkits = [
+  "Asana",
+  "Basecamp",
+  "ClickUp",
+  "Dropbox",
+  "Figma",
+  "GitHub",
+].map((name) => ({
+  id: name.toLowerCase(),
+  name,
+  source: "composio" as const,
+  auth: "managed" as const,
+}));
 
 describe("Home", () => {
   afterEach(() => {
@@ -527,6 +539,195 @@ describe("Home", () => {
     ]);
   });
 
+  it("lists the person's other apps in the setup: their own account by its name, a shared one only as connected, and one whose access ran out as the Connectors page says it", async () => {
+    await openHome({
+      items: [],
+      accounts: [
+        { scope: "shared", status: "active" },
+        {
+          scope: "personal",
+          status: "active",
+          provider: "linear",
+          source: "connector",
+          accountName: "alex.smith@acme.test",
+        },
+        {
+          scope: "shared",
+          status: "active",
+          provider: "slack",
+          source: "composio",
+          accountName: "ops@acme.test",
+        },
+        {
+          scope: "personal",
+          status: "needs_reauth",
+          provider: "notion",
+          source: "connector",
+          accountName: "alex@acme.test",
+        },
+        {
+          scope: "shared",
+          status: "needs_reauth",
+          provider: "asana",
+          source: "composio",
+        },
+      ],
+      apps: [
+        { id: "linear", name: "Linear", source: "connector", auth: "managed" },
+        { id: "slack", name: "Slack", source: "composio", auth: "managed" },
+        { id: "notion", name: "Notion", source: "connector", auth: "managed" },
+        { id: "asana", name: "Asana", source: "composio", auth: "managed" },
+      ],
+    });
+    await openSetup();
+    expect(setup()).toStrictEqual([
+      {
+        title: "Work account",
+        rows: [
+          ["Google Workspace", "Connect"],
+          ["Microsoft 365", "Connect"],
+        ],
+      },
+      {
+        title: "Connectors",
+        rows: [
+          ["Linear", "alex.smith@acme.test"],
+          ["Slack", "Connected"],
+          ["Notion", "Needs sign-in", "Sign in again"],
+          ["Asana", "Waiting for an admin"],
+        ],
+      },
+    ]);
+  });
+
+  it("signs in again from the setup to the very account whose access ran out", async () => {
+    await openHome({
+      items: [],
+      accounts: [
+        {
+          scope: "personal",
+          status: "needs_reauth",
+          provider: "notion",
+          source: "connector",
+          accountName: "alex@acme.test",
+        },
+      ],
+      apps: [
+        { id: "notion", name: "Notion", source: "connector", auth: "managed" },
+      ],
+    });
+    await openSetup();
+    await press(buttonIn(document, "Sign in to Notion again"));
+    const dialogs = [...document.querySelectorAll('[role="dialog"]')];
+    expect({
+      dialogs: dialogs.length,
+      title: dialogs[0]?.querySelector("h2")?.textContent,
+    }).toStrictEqual({ dialogs: 1, title: "Sign in to Notion again" });
+  });
+
+  it("recommends only what a member can connect, before the six places are filled", async () => {
+    await openHome({
+      items: [],
+      apps: [
+        ...toolkits,
+        { id: "linear", name: "Linear", source: "connector", auth: "managed" },
+      ],
+      requests: [...toolkits.map(({ name }) => name), "Linear"],
+    });
+    await openSetup();
+    expect(rowsOf("Connectors")).toStrictEqual([["Linear", "Connect"]]);
+  });
+
+  it("recommends six apps at most, the rest on Connectors", async () => {
+    await openHome({
+      items: [],
+      who: admin,
+      apps: [
+        ...toolkits,
+        { id: "linear", name: "Linear", source: "connector", auth: "managed" },
+      ],
+      requests: [...toolkits.map(({ name }) => name), "Linear"],
+    });
+    await openSetup();
+    expect({
+      rows: rowsOf("Connectors"),
+      more: document
+        .querySelector('[role="dialog"] a[href="/connectors"]')
+        ?.textContent.trim(),
+    }).toStrictEqual({
+      rows: toolkits.map(({ name }) => [name, "Connect"]),
+      more: "All connectors",
+    });
+  });
+
+  it("connects another app from the setup in its own dialog, the setup closed", async () => {
+    await openHome({
+      items: [],
+      apps: [
+        { id: "linear", name: "Linear", source: "connector", auth: "managed" },
+      ],
+      requests: ["Linear"],
+    });
+    await openSetup();
+    await press(buttonIn(document, "Connect Linear"));
+    await untilGone('[role="dialog"] section');
+    const dialogs = [...document.querySelectorAll('[role="dialog"]')];
+    expect({
+      dialogs: dialogs.length,
+      title: dialogs[0]?.querySelector("h2")?.textContent,
+    }).toStrictEqual({ dialogs: 1, title: "Connect Linear" });
+  });
+
+  it("says plainly why a sign-in could not start, and lets the person try again", async () => {
+    const { asked } = await firstRun();
+    await openSetup();
+    await press(buttonIn(document, "Connect Microsoft 365"));
+    await press(buttonIn(document, "Sign in to Microsoft 365"));
+    const alert = await untilShown('[role="dialog"] [role="alert"]');
+    const failure = alert.textContent;
+    await press(buttonIn(document, "Sign in to Microsoft 365"));
+    expect({ failure, starts: asked.starts.length }).toStrictEqual({
+      failure: "Sign-in unavailable",
+      starts: 2,
+    });
+  });
+
+  it("keeps what the setup showed when a later read of the person's connections fails", async () => {
+    const home = await openHome({
+      items: [],
+      accounts: [
+        {
+          scope: "personal",
+          status: "active",
+          provider: "linear",
+          source: "connector",
+          accountName: "alex.smith@acme.test",
+        },
+      ],
+      apps: [
+        { id: "linear", name: "Linear", source: "connector", auth: "managed" },
+      ],
+    });
+    await openSetup();
+    const first = setup();
+    await escape();
+    home.failLists();
+    await openSetup();
+    expect({ first, again: setup() }).toStrictEqual({
+      first: [
+        {
+          title: "Work account",
+          rows: [
+            ["Google Workspace", "Connect"],
+            ["Microsoft 365", "Connect"],
+          ],
+        },
+        { title: "Connectors", rows: [["Linear", "alex.smith@acme.test"]] },
+      ],
+      again: first,
+    });
+  });
+
   it("shows a clear day when the person has connected their own account", async () => {
     await openHome({
       items: [],
@@ -556,7 +757,7 @@ describe("Home", () => {
       writeDone: buttonIn(write, "Mark done"),
       askedDone: buttonIn(asked, "Mark done"),
       // A connector of no vendor Grasp knows, with no logo: its first letter.
-      writeFrom: write.querySelector('[data-slot="brand-icon"]')?.textContent,
+      writeFrom: buttonIn(write, "Custom ERP")?.textContent,
       // Its title names the account: the mark names the provider alone.
       writeMark: buttonIn(write, "Custom ERP") !== undefined,
       answer: buttonIn(asked, "Answer") !== undefined,
