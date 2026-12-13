@@ -499,16 +499,14 @@ const useCannotStartReason = (): ((opportunity: Opportunity) => string) => {
     if (opportunity.form === "connection") {
       if (opportunity.setup.length > 0) {
         const systems = formatList(opportunity.setup);
-        return t`Connect ${systems} first — nothing to build.`;
+        return t`Connect ${systems} first.`;
       }
-      return t`Only needs a connection — nothing to build.`;
+      return t`This only needs a connection.`;
     }
     if (opportunity.form === "change") {
       return t`Already covered by an existing App.`;
     }
-    return opportunity.basis === "observed"
-      ? t`Seen in activity only — nothing proposed yet.`
-      : t`Waiting for a proposal before starting.`;
+    return t`Grasp hasn't proposed how to build this yet.`;
   };
 };
 

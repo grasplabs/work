@@ -787,7 +787,7 @@ describe("Opportunities", () => {
       connectionBtn.focus();
       await Promise.resolve();
     });
-    const connectionReason = "Connect HubSpot first — nothing to build.";
+    const connectionReason = "Connect HubSpot first.";
     expect({
       ariaDisabled: connectionBtn.getAttribute("aria-disabled"),
       tooltip: openTooltip()?.textContent,
@@ -816,7 +816,7 @@ describe("Opportunities", () => {
       vi.advanceTimersByTime(durations.tooltipDelay + 50);
       await Promise.resolve();
     });
-    const observedReason = "Seen in activity only — nothing proposed yet.";
+    const observedReason = "Grasp hasn't proposed how to build this yet.";
     expect({
       tooltip: openTooltip()?.textContent,
       description: descriptionOf(observedBtn),
