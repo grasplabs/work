@@ -24,6 +24,9 @@
 /** How many imports started, and how many are still out. */
 const calls = { started: 0, out: 0 };
 
+/** Total module-runner imports observed so far in this worker. */
+export const backgroundCallsStarted = (): number => calls.started;
+
 /** Marks the runner's import as counted, so it is wrapped once. */
 const counted = Symbol.for("grasp.background-calls");
 

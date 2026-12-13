@@ -35,7 +35,7 @@ import { stopModelProviders } from "./model-provider.ts";
 import { loadEachImportItself } from "./module-loads.ts";
 import { endTest, waitingOnNow } from "./open-sockets.ts";
 import { resetBuilder } from "./package-builder.ts";
-import { clearAlarms, resetStorage } from "./reset-storage.ts";
+import { clearAlarms, resetStorage, watchAlarms } from "./reset-storage.ts";
 import { inAttempt } from "./test-attempts.ts";
 import { connectDb, testBinding } from "./test-env.ts";
 
@@ -117,6 +117,7 @@ const startEmpty = async (): Promise<void> => {
 
 countBackgroundCalls();
 traceD1Calls();
+await watchAlarms();
 await startEmpty();
 // The built-ins' install, once per runtime, then empty storage again.
 if (await installBuiltinsFirst()) {

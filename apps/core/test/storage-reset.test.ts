@@ -9,8 +9,10 @@ import {
   runInDurableObject,
 } from "cloudflare:test";
 import { env } from "cloudflare:workers";
-import { describe, expect, it } from "vite-plus/test";
+import { describe, expect, it, vi } from "vite-plus/test";
 
+import { inJurisdiction } from "../src/durable-objects.ts";
+import { backgroundCallsStarted } from "./background-calls.ts";
 import { restoreConfiguredEnv } from "./configured-env.ts";
 import {
   alarmClearConcurrency,
@@ -250,5 +252,210 @@ describe("the reset between test files", () => {
       await abortAllDurableObjects();
       await resetStorage();
     }
+  });
+
+  it("never wakes blocked objects that hold no alarm while clearing an armed object", async () => {
+    const blockedNames = Array.from({ length: alarmClearConcurrency }, () =>
+      crypto.randomUUID()
+    );
+    const alarmed = namedLedger(crypto.randomUUID());
+    let entered = 0;
+    let release = false;
+    const isReleased = (): boolean => release;
+    const holders = blockedNames.map(async (name) => {
+      await runInDurableObject(namedLedger(name), async (_object, state) => {
+        state.storage.kv.put("note", "no alarm");
+        await state.blockConcurrencyWhile(async () => {
+          entered += 1;
+          while (!isReleased()) {
+            // oxlint-disable-next-line no-await-in-loop -- DO-local wait avoids resolving a promise across DO contexts
+            await scheduler.wait(10);
+          }
+        });
+      });
+    });
+    try {
+      await vi.waitFor(
+        () => {
+          expect(entered).toBe(blockedNames.length);
+        },
+        { timeout: 10_000, interval: 10 }
+      );
+
+      await runInDurableObject(alarmed, async (_object, state) => {
+        await state.storage.setAlarm(Date.now() + 60_000);
+      });
+
+      await clearAlarms();
+
+      await expect(
+        runInDurableObject(
+          alarmed,
+          async (_object, state) => await state.storage.getAlarm()
+        )
+      ).resolves.toBeNull();
+    } finally {
+      release = true;
+      await Promise.allSettled(holders);
+    }
+  });
+
+  it("wakes only the few objects that armed alarms when hundreds of stored objects were touched", async () => {
+    const quietCount = 200;
+    const armedCount = 3;
+    const quietNames = Array.from({ length: quietCount }, () =>
+      crypto.randomUUID()
+    );
+    const armedNames = Array.from({ length: armedCount }, () =>
+      crypto.randomUUID()
+    );
+
+    // Clear any alarms left by earlier tests in this file first.
+    await clearAlarms();
+
+    for (let start = 0; start < quietNames.length; start += 25) {
+      // oxlint-disable-next-line no-await-in-loop -- bounded setup batches
+      await Promise.all(
+        quietNames.slice(start, start + 25).map(async (name) => {
+          await leaveNote(namedLedger(name));
+        })
+      );
+    }
+    await Promise.all(
+      armedNames.map(async (name) => {
+        await runInDurableObject(namedLedger(name), async (_object, state) => {
+          await state.storage.setAlarm(Date.now() + 60_000);
+        });
+      })
+    );
+    await abortAllDurableObjects();
+
+    // Each Durable Object wake invokes `moduleRunner.import` once (background-calls.ts).
+    const before = backgroundCallsStarted();
+    await clearAlarms();
+    const wakes = backgroundCallsStarted() - before;
+
+    const beforeSecond = backgroundCallsStarted();
+    await clearAlarms();
+    const secondWakes = backgroundCallsStarted() - beforeSecond;
+
+    const remaining = await Promise.all(
+      armedNames.map(
+        async (name) =>
+          await runInDurableObject(
+            namedLedger(name),
+            async (_object, state) => await state.storage.getAlarm()
+          )
+      )
+    );
+    expect({ wakes, secondWakes, remaining }).toStrictEqual({
+      wakes: armedCount,
+      secondWakes: 0,
+      remaining: armedNames.map(() => null),
+    });
+  });
+
+  it("clears an object re-armed while clean-up is already under way", async () => {
+    const held = namedLedger(crypto.randomUUID());
+    const rearmed = namedLedger(crypto.randomUUID());
+    let entered = false;
+    let release = false;
+    const isReleased = (): boolean => release;
+
+    await runInDurableObject(held, async (_object, state) => {
+      await state.storage.setAlarm(Date.now() + 60_000);
+    });
+    await runInDurableObject(rearmed, async (_object, state) => {
+      await state.storage.setAlarm(Date.now() + 60_000);
+    });
+
+    const holding = runInDurableObject(held, async (_object, state) => {
+      await state.blockConcurrencyWhile(async () => {
+        entered = true;
+        while (!isReleased()) {
+          // oxlint-disable-next-line no-await-in-loop -- DO-local wait avoids resolving a promise across DO contexts
+          await scheduler.wait(10);
+        }
+      });
+    });
+    try {
+      await vi.waitFor(
+        () => {
+          expect(entered).toBeTruthy();
+        },
+        { timeout: 10_000, interval: 10 }
+      );
+      const clearing = clearAlarms();
+      await vi.waitFor(
+        async () => {
+          const alarm = await runInDurableObject(
+            rearmed,
+            async (_object, state) => await state.storage.getAlarm()
+          );
+          expect(alarm).toBeNull();
+        },
+        { timeout: 10_000, interval: 10 }
+      );
+      await runInDurableObject(rearmed, async (_object, state) => {
+        await state.storage.setAlarm(Date.now() + 60_000);
+      });
+      release = true;
+      await holding;
+      await clearing;
+
+      const after = await Promise.all([
+        runInDurableObject(
+          held,
+          async (_object, state) => await state.storage.getAlarm()
+        ),
+        runInDurableObject(
+          rearmed,
+          async (_object, state) => await state.storage.getAlarm()
+        ),
+      ]);
+      expect(after).toStrictEqual([null, null]);
+    } finally {
+      release = true;
+      await holding.catch(() => {
+        // Settled on cleanup.
+      });
+    }
+  });
+
+  it("clears an evicted personal BrainStore alarm, keeps its data on later use, and resets cleanly", async () => {
+    const personId = `person-${crypto.randomUUID()}`;
+    const storeFor = () =>
+      inJurisdiction(env, env.BRAIN_STORE).getByName(`person:${personId}`);
+    await storeFor().addSource({
+      source: `upload:${crypto.randomUUID()}`,
+      change: "1",
+      text: "Evicted store note.",
+      access: { kind: "owner", person: personId },
+    });
+    await abortAllDurableObjects();
+
+    await clearAlarms();
+
+    const storeAfterClear = storeFor();
+    const alarm = await runInDurableObject(
+      storeAfterClear,
+      async (_instance, state) => await state.storage.getAlarm()
+    );
+    const overviewAfterClear = await storeAfterClear.workOverview();
+
+    await abortAllDurableObjects();
+    await resetStorage();
+
+    const overviewAfterReset = await storeFor().workOverview();
+
+    expect({
+      alarm,
+      chunksBeforeReset: overviewAfterClear.embedding.chunks,
+      chunksAfterReset: overviewAfterReset.embedding.chunks,
+    }).toStrictEqual({
+      alarm: null,
+      chunksBeforeReset: 1,
+      chunksAfterReset: 0,
+    });
   });
 });

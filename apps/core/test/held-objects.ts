@@ -1,14 +1,17 @@
 // The classes core's test Worker runs in place of core's own
-// (core-worker.ts), each loaded behind core's lazy shell as core's are
-// (src/lazy-object.ts), so a test reaches its object as it reaches any of
-// core's (loaded-object.ts).
-// oxlint-disable max-classes-per-file -- the two classes core's tests run in place of core's own
+// (core-worker.ts). BrainStore is the one class not behind core's lazy
+// shell (src/lazy-object.ts) in tests (`brainStoreShell`, exposing `object`
+// for `loaded-object.ts`).
+// oxlint-disable max-classes-per-file -- Clock, BrainStore and BrainStore's teardown shell
+import { DurableObject } from "cloudflare:workers";
+
 import { BrainStore as CoreBrainStore } from "../src/brain-store.ts";
 import { Clock as CoreClock, maintenanceTasks } from "../src/clock.ts";
 import {
   alarmsRunByTests,
   everyTaskClock,
   heldClockTasks,
+  isSkippingBrainStart,
   ownStoresMade,
 } from "./brain-held.ts";
 
@@ -50,3 +53,86 @@ export class BrainStore extends CoreBrainStore {
     await this.ctx.storage.setAlarm(Date.now() + heldAlarmMs);
   }
 }
+
+/**
+ * Shell around {@link BrainStore} for core's test Worker (`core-worker.ts`):
+ * exposes `object` (for `loaded-object.ts`) and forwards every method on its
+ * prototype like `lazyObject`, except when woken solely to delete an alarm
+ * or bring an evicted store into memory for `reset()` (`isSkippingBrainStart`).
+ * Then it skips `BrainStore`'s heavy constructor (SQLite migrations, R2 reads,
+ * `#armQuietly`) and constructs it on demand only if a real method is later
+ * called on the instance.
+ */
+export const brainStoreShell = (): typeof BrainStore => {
+  class BrainStoreShell extends DurableObject<Env> {
+    object: BrainStore | undefined;
+    #ready: Promise<BrainStore> | undefined;
+
+    constructor(ctx: DurableObjectState, env: Env) {
+      super(ctx, env);
+      if (!isSkippingBrainStart()) {
+        this.object = new BrainStore(ctx, this.env);
+      }
+    }
+
+    readonly made = async (): Promise<BrainStore> => {
+      if (this.object !== undefined) {
+        return this.object;
+      }
+      this.#ready ??= (async () => {
+        try {
+          const inner = new BrainStore(this.ctx, this.env);
+          await this.ctx.blockConcurrencyWhile(async () => {
+            // Waits for `BrainStore`'s own `blockConcurrencyWhile` to finish.
+          });
+          this.object = inner;
+          return inner;
+        } catch (error) {
+          this.#ready = undefined;
+          throw error;
+        }
+      })();
+      return await this.#ready;
+    };
+  }
+
+  for (
+    let at: object | null = BrainStore.prototype;
+    at !== null && at !== DurableObject.prototype && at !== Object.prototype;
+    at = Reflect.getPrototypeOf(at)
+  ) {
+    for (const key of Reflect.ownKeys(at)) {
+      const value: unknown = Reflect.getOwnPropertyDescriptor(at, key)?.value;
+      if (
+        key !== "constructor" &&
+        typeof value === "function" &&
+        !Object.hasOwn(BrainStoreShell.prototype, key)
+      ) {
+        Object.defineProperty(BrainStoreShell.prototype, key, {
+          configurable: true,
+          writable: true,
+          value(this: BrainStoreShell, ...args: unknown[]): unknown {
+            if (this.object !== undefined) {
+              const result: unknown = Reflect.apply(value, this.object, args);
+              return result;
+            }
+            return (async (): Promise<unknown> => {
+              const result: unknown = Reflect.apply(
+                value,
+                await this.made(),
+                args
+              );
+              return result;
+            })();
+          },
+        });
+      }
+    }
+  }
+
+  const shell: new (ctx: DurableObjectState, env: Env) => object =
+    BrainStoreShell;
+  // SAFETY: BrainStoreShell forwards every method of BrainStore onto its prototype.
+  // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- see SAFETY
+  return shell as typeof BrainStore;
+};
