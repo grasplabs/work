@@ -57,7 +57,6 @@ import {
   ModelsUnavailableNotice,
   unavailableText,
 } from "./models-unavailable.tsx";
-import { SandMark } from "./sand-mark/sand-mark.tsx";
 import { useAsk } from "./use-ask.ts";
 
 // Chat's own page (routes/_shell.index.tsx): where to start, with the box
@@ -75,9 +74,8 @@ import { useAsk } from "./use-ask.ts";
 // and send: nothing is asked until they do. Asking starts a new chat in
 // Grasp's one chat (global-chat.tsx), which opens full screen over the
 // page with the answer coming in, as on every other page.
-// Plain Chat's start, with nothing to make and no brief, is Grasp's home,
-// with Grasp's mark in still sand (sand-mark/), then the time of day
-// and the person's name; then the box, one line until what is typed needs
+// Plain Chat's start, with nothing to make and no brief, is Grasp's home:
+// the time of day and the person's name; then the box, one line until what is typed needs
 // more, in the middle of the page, and a row of ways to begin under that
 // (Home).
 
@@ -151,13 +149,13 @@ const styles = stylex.create({
     width: "100%",
     minWidth: 0,
   },
-  // Home's column, as tall as the screen, in three rows: the mark and the
-  // greeting at the foot of the first, the box in the second and what is
-  // under it at the head of the third. The first and last share what room
-  // is left, so the box stands in the middle of the page (a little above
-  // it, by the column's padding at its foot); where the window is too low
-  // for that, the first row keeps the mark and greeting whole and the box
-  // goes only as far down as they need, never past the window.
+  // Home's column, as tall as the screen, in three rows: the greeting at
+  // the foot of the first, the box in the second and what is under it at
+  // the head of the third, close together as one group. The first and last
+  // share what room is left, so the box stands in the middle of the page
+  // (a little above it, by the column's padding at its foot) whatever is
+  // under it; where the window is too low for that, the first row keeps
+  // the greeting whole and the box goes only as far down as it needs.
   homeColumn: {
     display: "grid",
     gridTemplateColumns: "minmax(0, 1fr)",
@@ -167,11 +165,11 @@ const styles = stylex.create({
     flexGrow: 1,
     flexBasis: 0,
     minHeight: 0,
-    gap: space["6"],
+    gap: space["4"],
     maxWidth: "52rem",
   },
-  // The mark, and the greeting under it, centred also when a long name
-  // takes it onto a second line.
+  // The greeting, centred also when a long name takes it onto a second
+  // line.
   hero: {
     display: "grid",
     justifyItems: "center",
@@ -180,14 +178,9 @@ const styles = stylex.create({
     minWidth: 0,
     textAlign: "center",
   },
-  // The mark's room: smaller on a lower window, so the page fits it whole.
-  mark: {
-    width: "100%",
-    maxWidth: "40rem",
-    height: "clamp(9rem, calc(40vh - 7rem), 17rem)",
-  },
-  // The greeting's room over the box; its type is Heading's.
-  greeting: { marginBlockEnd: space["2"] },
+  // The greeting's room over the box, a little more than the column's gap;
+  // its type is Heading's.
+  greeting: { marginBlockEnd: space["3"] },
   // The ways to begin: bare rows, one under the other, the box's whole
   // width each, on the box's own lines: each icon's middle under the +'s,
   // its words where the box's placeholder starts.
@@ -639,7 +632,6 @@ export const ChatStart = ({
           >
             {home ? (
               <div {...stylex.props(styles.hero)}>
-                <SandMark style={styles.mark} />
                 <HomeGreeting fullName={identity.name} />
               </div>
             ) : (
