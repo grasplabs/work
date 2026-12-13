@@ -20,7 +20,7 @@ describe("First run", () => {
         root.render(
           <FirstRun
             centre={<span>Portrait</span>}
-            items={["bell", "mail", "calendar", "folder", "person"]}
+            items={["bell", "mail", "calendar", "report", "person"]}
             title="Plan the day"
             description="Start with the calendar."
             primary={
