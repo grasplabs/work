@@ -483,9 +483,7 @@ describe("the company's agents, on pages of their own", () => {
         <Overview makes={false} makesOwn managed={undefined} own={[]} />
       );
       expect({
-        said: document.body.textContent?.includes(
-          "Make an agent of your own. Only you see it."
-        ),
+        said: document.body.textContent?.includes("Set up your first agent"),
         newAgent: document.querySelector("a[href='/agents/new']") !== null,
       }).toStrictEqual({ said: true, newAgent: true });
     });
@@ -704,12 +702,15 @@ describe("the company's agents, on pages of their own", () => {
     });
 
     it("opens on the tab the address names, and says so where it has no agents", async () => {
-      await mounted(<Overview at="mine" makes managed={allShared} />);
+      await mounted(<Overview at="mine" makes makesOwn managed={allShared} />);
       expect({
         tabs: tabs(),
         cards: cards().map(({ name }) => name),
-        says: document.body.textContent?.includes(
-          "Agents only you can use stand here."
+        examples: [...document.querySelectorAll('[data-slot="card"] li')].map(
+          (row) => row.textContent
+        ),
+        starts: [...document.querySelectorAll("a[href='/agents/new']")].map(
+          (link) => link.textContent
         ),
       }).toStrictEqual({
         tabs: [
@@ -717,7 +718,12 @@ describe("the company's agents, on pages of their own", () => {
           { name: "Organization, 3 agents", chosen: false },
         ],
         cards: [],
-        says: true,
+        examples: [
+          expect.stringContaining("Sort the inbox"),
+          expect.stringContaining("Prepare meetings"),
+          expect.stringContaining("Write the weekly report"),
+        ],
+        starts: ["New agent"],
       });
     });
 

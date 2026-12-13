@@ -2858,10 +2858,6 @@ msgstr "Agents"
 msgid "Agents don't answer yet"
 msgstr "Les agents ne répondent pas encore"
 
-#: src/agents/agents-overview.tsx
-msgid "Agents only you can use stand here."
-msgstr "Ici figurent les agents que vous seul pouvez utiliser."
-
 #: src/agents/agent-share.tsx
 msgid "Agents people made for themselves and offered to the company. Taking one on makes it the company's: it starts reaching nobody, with nothing it may do, until you say so."
 msgstr "Des agents que des personnes ont créés pour elles-mêmes et proposés à l'entreprise. Si vous en reprenez un, il appartient à l'entreprise : il ne s'adresse d'abord à personne et ne peut rien faire, jusqu'à ce que vous le décidiez."
@@ -3908,6 +3904,10 @@ msgstr "Demandez d’abord à Grasp dans le chat de configurer un événement."
 msgid "Ask Grasp in the chat to set up who decides first."
 msgstr "Demandez d’abord à Grasp dans le chat de définir qui décide."
 
+#: src/home/first-account.tsx
+msgid "Ask Grasp to draft a reply."
+msgstr "Demandez à Grasp de préparer une réponse."
+
 #: src/connections/connector-hero.tsx
 msgid "Ask Grasp with {app}"
 msgstr "Demander à Grasp avec {app}"
@@ -4374,6 +4374,10 @@ msgstr "Faire revenir"
 msgid "Bring back: {title}"
 msgstr "Faire revenir : {title}"
 
+#: src/home/first-account.tsx
+msgid "Bring your day together"
+msgstr "Votre journée en un coup d’œil"
+
 #: src/agents/manual-agent.tsx
 msgid "Bringing {name} to life…"
 msgstr "{name} prend vie…"
@@ -4510,6 +4514,10 @@ msgstr "par l’application"
 msgctxt "a model's tokens"
 msgid "Cache"
 msgstr "Cache"
+
+#: src/home/first-account.tsx
+msgid "Calendar"
+msgstr "Agenda"
 
 #: src/connections/app/words.ts
 msgctxt "a group of an app's tools"
@@ -5639,6 +5647,7 @@ msgstr "Connecter"
 #: src/connections/connect-dialog.tsx
 #: src/connections/connector-row.tsx
 #: src/connections/integration-item.tsx
+#: src/home/first-account.tsx
 msgid "Connect {app}"
 msgstr "Connecter {app}"
 
@@ -5711,9 +5720,17 @@ msgstr "Connectez-le avec une clé de {app}. Grasp conserve l’accès dans votr
 msgid "Connect it with a key from {app}. It is connected once, for everyone: your organization uses it through the permissions you grant."
 msgstr "Connectez-le avec une clé de {app}. Il est connecté une seule fois, pour tout le monde : votre organisation l’utilise via les autorisations que vous accordez."
 
+#: src/home/first-account.tsx
+msgid "Connect my account"
+msgstr "Connecter mon compte"
+
 #: src/routes/_shell.connectors.index.tsx
 msgid "Connect the tools your work runs on, so Grasp can read and act across them."
 msgstr "Connectez les outils sur lesquels repose votre travail, pour que Grasp puisse les lire et y agir."
+
+#: src/home/first-account.tsx
+msgid "Connect your work account so Grasp can help with your mail, calendar and files when you ask."
+msgstr "Connectez votre compte professionnel pour que Grasp puisse vous aider à gérer vos e-mails, votre agenda et vos fichiers à votre demande."
 
 #: src/onboarding/company-step.tsx
 msgid "Connect your work account, or upload a staff list."
@@ -8611,6 +8628,7 @@ msgstr "Fichier {where} : {message}"
 #: src/apps/app-code.tsx
 #: src/chat/chat-files.tsx
 #: src/frame/ui-words.tsx
+#: src/home/first-account.tsx
 #: src/home/home-item-text.ts
 #: src/workflows/step-inspector.tsx
 msgid "Files"
@@ -8696,6 +8714,10 @@ msgstr "Filtrer les workflows"
 msgctxt "kind of app"
 msgid "Finance and accounting"
 msgstr "Finance et comptabilité"
+
+#: src/home/first-account.tsx
+msgid "Find a document and get a summary."
+msgstr "Trouvez un document et obtenez un résumé."
 
 #: src/connections/connector-prompts.ts
 msgid "Find a free hour for a meeting with my team this week, avoiding my focus time"
@@ -9168,6 +9190,10 @@ msgstr "Général"
 #: src/settings/add-connection/words.ts
 msgid "Get a key from {name}"
 msgstr "Obtenir une clé auprès de {name}"
+
+#: src/home/first-account.tsx
+msgid "Get ready for your next meeting."
+msgstr "Préparez votre prochaine réunion."
 
 #: src/routes/setup.tsx
 msgid "Getting started"
@@ -12204,6 +12230,7 @@ msgstr "Créée le {date}."
 msgid "Madrid"
 msgstr "Madrid"
 
+#: src/home/first-account.tsx
 #: src/home/home-item-text.ts
 msgid "Mail"
 msgstr "E-mail"
@@ -12271,10 +12298,6 @@ msgstr "Faire admin"
 msgid "Make agent"
 msgstr "Créer l’agent"
 
-#: src/agents/agents-overview.tsx
-msgid "Make an agent of your own. Only you see it."
-msgstr "Créez votre propre agent. Vous seul le voyez."
-
 #: src/make/make-ideas.tsx
 msgid "Make an App from the {name} blueprint: {description}"
 msgstr "Crée une App à partir du blueprint {name} : {description}"
@@ -12286,10 +12309,6 @@ msgstr "Crée une App à partir du blueprint {name}."
 #: src/settings/event-sources.tsx
 msgid "Make it"
 msgstr "Le créer"
-
-#: src/agents/agents-overview.tsx
-msgid "Make one for a job, such as chasing unpaid invoices."
-msgstr "Créez-en un pour une tâche, comme relancer les factures impayées."
 
 #: src/make/make-link.tsx
 msgid "Make something"
@@ -12979,6 +12998,7 @@ msgid "New"
 msgstr "Nouveau"
 
 #: src/agents/agents-overview.tsx
+#: src/agents/first-agent.tsx
 #: src/agents/new-agent.tsx
 #: src/routes/_shell.agents.new.tsx
 msgid "New agent"
@@ -15467,6 +15487,10 @@ msgstr "Personnel ou pour toute l'entreprise"
 msgid "Phone"
 msgstr "Téléphone"
 
+#: src/agents/first-agent.tsx
+msgid "Pick a job or describe your own. Agents don't answer in chats or Teams yet."
+msgstr "Choisissez une tâche ou décrivez la vôtre. Les agents ne répondent pas encore dans les chats ou dans Teams."
+
 #: src/apps/field-editor.tsx
 msgid "Pick a table"
 msgstr "Choisir une table"
@@ -15893,6 +15917,10 @@ msgstr "Retour de {name} à la position {position} sur {total}."
 #: src/frame/ui-words.tsx
 msgid "Put {name} down at position {position} of {total}."
 msgstr "Dépôt de {name} à la position {position} sur {total}."
+
+#: src/home/first-account.tsx
+msgid "Put a task on Home aside until later."
+msgstr "Reportez une tâche de l’accueil à plus tard."
 
 #: src/settings/instruction-file.tsx
 msgid "Put my changes aside"
@@ -16521,6 +16549,10 @@ msgstr "Me le rappeler"
 #: src/brain/interview-teams.tsx
 msgid "Reminded today"
 msgstr "Relancée aujourd’hui"
+
+#: src/home/first-account.tsx
+msgid "Reminders"
+msgstr "Rappels"
 
 #: src/agents/agent-documents.tsx
 #: src/agents/setup/apps-step.tsx
@@ -18165,6 +18197,10 @@ msgstr "Définir le lien"
 msgid "Set up a schedule for an agent"
 msgstr "A configuré une planification pour un agent"
 
+#: src/agents/first-agent.tsx
+msgid "Set up your first agent"
+msgstr "Configurez votre premier agent"
+
 #: src/workflows/resource-params.tsx
 msgid "Set. Type a new value to replace it."
 msgstr "Défini. Saisissez une nouvelle valeur pour la remplacer."
@@ -18737,6 +18773,7 @@ msgstr "Passer"
 msgid "Skip an invoice that was reminded in the last 7 days, or that the client disputed."
 msgstr "Ignore une facture déjà rappelée ces 7 derniers jours, ou contestée par le client."
 
+#: src/home/first-account.tsx
 #: src/onboarding/company-step.tsx
 #: src/onboarding/leads-step.tsx
 msgid "Skip for now"

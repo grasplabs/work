@@ -3,10 +3,12 @@ import { createFileRoute } from "@tanstack/react-router";
 
 import { keepRead } from "../frame/frame-read.ts";
 import { PageNotLoaded } from "../frame/page-states.tsx";
+import { firstSuites } from "../home/first-account.tsx";
 import { HomePage } from "../home/home-page.tsx";
 import { HomePending } from "../home/home-pending.tsx";
 import { readWaiting } from "../inbox/read-waiting.ts";
 import { waitingFor } from "../inbox/sidebar-inbox.tsx";
+import { loadFromCore } from "../load-from-core.tsx";
 
 // Home at its address, the same for every person: what waits on them,
 // each with its card to act on in place (home/home-page.tsx). The
@@ -15,7 +17,7 @@ import { waitingFor } from "../inbox/sidebar-inbox.tsx";
 
 const Home = () => {
   const { t } = useLingui();
-  const { waiting } = Route.useLoaderData();
+  const { waiting, suites } = Route.useLoaderData();
   const { identity } = Route.useRouteContext();
   const { item } = Route.useSearch();
   if (waiting.state !== "ready") {
@@ -24,8 +26,8 @@ const Home = () => {
   return (
     <HomePage
       chosen={item}
-      name={identity.name}
-      role={identity.role}
+      identity={identity}
+      suites={suites}
       read={waiting.data}
     />
   );
@@ -52,7 +54,19 @@ export const Route = createFileRoute("/_shell/inbox")({
     if (waiting.state === "ready") {
       keepRead(core, waitingFor(identity.role), waiting.data.feed);
     }
-    return { waiting };
+    // Never displace a reminder, an admin's follow-up or a failed read.
+    const setup =
+      !identity.staff &&
+      waiting.state === "ready" &&
+      waiting.data.notRead.length === 0 &&
+      waiting.data.feed.items.length === 0 &&
+      (waiting.data.everyonesOutcomes?.listed.length ?? 0) === 0
+        ? await loadFromCore(core, firstSuites, abortController.signal)
+        : undefined;
+    return {
+      waiting,
+      suites: setup?.state === "ready" ? setup.data : [],
+    };
   },
   component: Home,
 });

@@ -84,6 +84,8 @@ const Frame = ({ who }: { who: Identity }) => {
  */
 export const openHome = async ({
   items,
+  accounts = [],
+  providers = ["google", "microsoft"],
   who = person,
   refuse,
   item,
@@ -91,6 +93,11 @@ export const openHome = async ({
   unread = [],
 }: {
   items: WaitingItem[];
+  accounts?: {
+    scope: "personal" | "shared";
+    status: "active" | "disconnected";
+  }[];
+  providers?: string[];
   unread?: WaitingFeed["unread"];
   /** What the person set aside already, by item ID. */
   setAside?: Record<string, HomeItemStateEntry>;
@@ -114,7 +121,9 @@ export const openHome = async ({
   const approved: { subject: BindingSubject; input: unknown }[] = [];
   const answers: string[] = [];
   const markRead: { ids: string[]; upTo: string }[] = [];
+  const starts: unknown[] = [];
   const asked = {
+    starts,
     answers,
     settle: settled,
     snooze: snoozed,
@@ -143,6 +152,36 @@ export const openHome = async ({
   };
   const core = tabOn({
     whoami: async () => await Promise.resolve(who),
+    connections: {
+      list: async () =>
+        await Promise.resolve(
+          accounts.map((account) => ({
+            ...account,
+            suite: true,
+            source: "native",
+            provider: "google",
+          }))
+        ),
+      catalog: async () =>
+        await Promise.resolve({
+          entries: ["google", "microsoft"].map((id) => ({
+            id,
+            source: "native",
+            suite: true,
+            auth: "managed",
+            name: id === "google" ? "Google Workspace" : "Microsoft 365",
+            offered: providers.includes(id),
+            logo: null,
+            categories: [],
+            group: "Other",
+          })),
+        }),
+      start: async (request: unknown) => {
+        starts.push(request);
+        await Promise.resolve();
+        throw new Error("Sign-in unavailable");
+      },
+    },
     waiting: {
       list: async () => await Promise.resolve(feed()),
       settle: async (verdict: WaitingVerdict) => {

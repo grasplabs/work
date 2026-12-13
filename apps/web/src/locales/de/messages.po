@@ -2858,10 +2858,6 @@ msgstr "Agenten"
 msgid "Agents don't answer yet"
 msgstr "Agenten antworten noch nicht"
 
-#: src/agents/agents-overview.tsx
-msgid "Agents only you can use stand here."
-msgstr "Hier stehen die Agenten, die nur Sie nutzen können."
-
 #: src/agents/agent-share.tsx
 msgid "Agents people made for themselves and offered to the company. Taking one on makes it the company's: it starts reaching nobody, with nothing it may do, until you say so."
 msgstr "Agenten, die Personen für sich selbst erstellt und dem Unternehmen angeboten haben. Übernehmen Sie einen, gehört er dem Unternehmen: Er erreicht zunächst niemanden und darf nichts tun, bis Sie es festlegen."
@@ -3908,6 +3904,10 @@ msgstr "Bitte Grasp zuerst im Chat, ein Ereignis einzurichten."
 msgid "Ask Grasp in the chat to set up who decides first."
 msgstr "Bitte Grasp zuerst im Chat, festzulegen, wer entscheidet."
 
+#: src/home/first-account.tsx
+msgid "Ask Grasp to draft a reply."
+msgstr "Bitte Grasp um einen Antwortentwurf."
+
 #: src/connections/connector-hero.tsx
 msgid "Ask Grasp with {app}"
 msgstr "Grasp mit {app} fragen"
@@ -4374,6 +4374,10 @@ msgstr "Zurückholen"
 msgid "Bring back: {title}"
 msgstr "Zurückholen: {title}"
 
+#: src/home/first-account.tsx
+msgid "Bring your day together"
+msgstr "Dein Tag im Überblick"
+
 #: src/agents/manual-agent.tsx
 msgid "Bringing {name} to life…"
 msgstr "{name} wird zum Leben erweckt…"
@@ -4510,6 +4514,10 @@ msgstr "durch die App"
 msgctxt "a model's tokens"
 msgid "Cache"
 msgstr "Cache"
+
+#: src/home/first-account.tsx
+msgid "Calendar"
+msgstr "Kalender"
 
 #: src/connections/app/words.ts
 msgctxt "a group of an app's tools"
@@ -5639,6 +5647,7 @@ msgstr "Verbinden"
 #: src/connections/connect-dialog.tsx
 #: src/connections/connector-row.tsx
 #: src/connections/integration-item.tsx
+#: src/home/first-account.tsx
 msgid "Connect {app}"
 msgstr "{app} verbinden"
 
@@ -5711,9 +5720,17 @@ msgstr "Verbinden Sie es mit einem Schlüssel von {app}. Grasp bewahrt den Zugri
 msgid "Connect it with a key from {app}. It is connected once, for everyone: your organization uses it through the permissions you grant."
 msgstr "Verbinden Sie es mit einem Schlüssel von {app}. Es wird einmal verbunden, für alle: Ihre Organisation nutzt es über die Berechtigungen, die Sie erteilen."
 
+#: src/home/first-account.tsx
+msgid "Connect my account"
+msgstr "Mein Konto verbinden"
+
 #: src/routes/_shell.connectors.index.tsx
 msgid "Connect the tools your work runs on, so Grasp can read and act across them."
 msgstr "Verbinden Sie die Tools, mit denen Sie arbeiten, damit Grasp sie lesen und darin handeln kann."
+
+#: src/home/first-account.tsx
+msgid "Connect your work account so Grasp can help with your mail, calendar and files when you ask."
+msgstr "Verbinde dein Arbeitskonto, damit Grasp dir auf Anfrage mit deinen E-Mails, deinem Kalender und deinen Dateien helfen kann."
 
 #: src/onboarding/company-step.tsx
 msgid "Connect your work account, or upload a staff list."
@@ -8611,6 +8628,7 @@ msgstr "Datei {where}: {message}"
 #: src/apps/app-code.tsx
 #: src/chat/chat-files.tsx
 #: src/frame/ui-words.tsx
+#: src/home/first-account.tsx
 #: src/home/home-item-text.ts
 #: src/workflows/step-inspector.tsx
 msgid "Files"
@@ -8696,6 +8714,10 @@ msgstr "Workflows filtern"
 msgctxt "kind of app"
 msgid "Finance and accounting"
 msgstr "Finanzen und Buchhaltung"
+
+#: src/home/first-account.tsx
+msgid "Find a document and get a summary."
+msgstr "Finde ein Dokument und lass es zusammenfassen."
 
 #: src/connections/connector-prompts.ts
 msgid "Find a free hour for a meeting with my team this week, avoiding my focus time"
@@ -9168,6 +9190,10 @@ msgstr "Allgemein"
 #: src/settings/add-connection/words.ts
 msgid "Get a key from {name}"
 msgstr "Einen Schlüssel bei {name} holen"
+
+#: src/home/first-account.tsx
+msgid "Get ready for your next meeting."
+msgstr "Bereite dich auf deinen nächsten Termin vor."
 
 #: src/routes/setup.tsx
 msgid "Getting started"
@@ -12204,6 +12230,7 @@ msgstr "Erstellt am {date}."
 msgid "Madrid"
 msgstr "Madrid"
 
+#: src/home/first-account.tsx
 #: src/home/home-item-text.ts
 msgid "Mail"
 msgstr "E-Mail"
@@ -12271,10 +12298,6 @@ msgstr "Zum Admin machen"
 msgid "Make agent"
 msgstr "Agent anlegen"
 
-#: src/agents/agents-overview.tsx
-msgid "Make an agent of your own. Only you see it."
-msgstr "Erstellen Sie einen eigenen Agenten. Nur Sie sehen ihn."
-
 #: src/make/make-ideas.tsx
 msgid "Make an App from the {name} blueprint: {description}"
 msgstr "Erstelle eine App aus dem Blueprint {name}: {description}"
@@ -12286,10 +12309,6 @@ msgstr "Erstelle eine App aus dem Blueprint {name}."
 #: src/settings/event-sources.tsx
 msgid "Make it"
 msgstr "Erstellen"
-
-#: src/agents/agents-overview.tsx
-msgid "Make one for a job, such as chasing unpaid invoices."
-msgstr "Erstellen Sie einen für eine Aufgabe, etwa das Anmahnen offener Rechnungen."
 
 #: src/make/make-link.tsx
 msgid "Make something"
@@ -12979,6 +12998,7 @@ msgid "New"
 msgstr "Neu"
 
 #: src/agents/agents-overview.tsx
+#: src/agents/first-agent.tsx
 #: src/agents/new-agent.tsx
 #: src/routes/_shell.agents.new.tsx
 msgid "New agent"
@@ -15467,6 +15487,10 @@ msgstr "Persönlich oder unternehmensweit"
 msgid "Phone"
 msgstr "Smartphone"
 
+#: src/agents/first-agent.tsx
+msgid "Pick a job or describe your own. Agents don't answer in chats or Teams yet."
+msgstr "Wähle eine Aufgabe oder beschreibe deine eigene. Agenten antworten noch nicht in Chats oder Teams."
+
 #: src/apps/field-editor.tsx
 msgid "Pick a table"
 msgstr "Tabelle auswählen"
@@ -15893,6 +15917,10 @@ msgstr "{name} zurück an Position {position} von {total} gelegt."
 #: src/frame/ui-words.tsx
 msgid "Put {name} down at position {position} of {total}."
 msgstr "{name} an Position {position} von {total} abgelegt."
+
+#: src/home/first-account.tsx
+msgid "Put a task on Home aside until later."
+msgstr "Verschiebe eine Aufgabe auf der Startseite auf später."
 
 #: src/settings/instruction-file.tsx
 msgid "Put my changes aside"
@@ -16521,6 +16549,10 @@ msgstr "Erinnere mich"
 #: src/brain/interview-teams.tsx
 msgid "Reminded today"
 msgstr "Heute erinnert"
+
+#: src/home/first-account.tsx
+msgid "Reminders"
+msgstr "Erinnerungen"
 
 #: src/agents/agent-documents.tsx
 #: src/agents/setup/apps-step.tsx
@@ -18165,6 +18197,10 @@ msgstr "Link festlegen"
 msgid "Set up a schedule for an agent"
 msgstr "Einen Zeitplan für einen Agenten eingerichtet"
 
+#: src/agents/first-agent.tsx
+msgid "Set up your first agent"
+msgstr "Richte deinen ersten Agenten ein"
+
 #: src/workflows/resource-params.tsx
 msgid "Set. Type a new value to replace it."
 msgstr "Festgelegt. Geben Sie einen neuen Wert ein, um ihn zu ersetzen."
@@ -18737,6 +18773,7 @@ msgstr "Überspringen"
 msgid "Skip an invoice that was reminded in the last 7 days, or that the client disputed."
 msgstr "Überspringen Sie Rechnungen, an die in den letzten 7 Tagen erinnert wurde oder die der Kunde bestritten hat."
 
+#: src/home/first-account.tsx
 #: src/onboarding/company-step.tsx
 #: src/onboarding/leads-step.tsx
 msgid "Skip for now"

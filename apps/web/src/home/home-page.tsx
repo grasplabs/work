@@ -1,4 +1,5 @@
 import type { Role } from "@grasp-os/shared/roles";
+import type { Identity } from "@grasp-os/shared/rpc";
 import type { WaitingFeed } from "@grasp-os/shared/waiting";
 import { Alert, AlertDescription } from "@grasp-os/ui/components/alert";
 import { visuallyHidden } from "@grasp-os/ui/lib/styles";
@@ -7,6 +8,7 @@ import * as stylex from "@stylexjs/stylex";
 import { useRouter } from "@tanstack/react-router";
 import { useEffect, useRef, useState } from "react";
 
+import type { Integration } from "../connections/integrations.ts";
 import { keepRead } from "../frame/frame-read.ts";
 import { markListedRead, readWaitingFeed } from "../inbox/read-waiting.ts";
 import type { WaitingRead } from "../inbox/read-waiting.ts";
@@ -15,6 +17,7 @@ import { notLoadedText } from "../load-from-core.tsx";
 import { useCore } from "../use-core.ts";
 import { useMinute } from "../use-minute.ts";
 import { useTabShown } from "../use-tab-shown.ts";
+import { FirstAccount } from "./first-account.tsx";
 import { HomeCard } from "./home-card.tsx";
 import type { CardOutcome } from "./home-card.tsx";
 import { HomeEmpty, HomeGreeting } from "./home-greeting.tsx";
@@ -109,23 +112,24 @@ const useReminders = (base: WaitingFeed, role: Role): WaitingFeed => {
 
 export const HomePage = ({
   read: loaded,
-  role,
+  suites,
+  identity,
   chosen,
-  name,
 }: {
   read: WaitingRead;
-  role: Role;
+  suites: readonly Integration[];
+  identity: Identity;
   /** The card a row picked (`?item=`). */
   chosen: string | undefined;
-  /** The person's first name, for the greeting. */
-  name: string | undefined;
 }) => {
   const { t, i18n } = useLingui();
+  const { role, name } = identity;
   const read = { ...loaded, feed: useReminders(loaded.feed, role) };
   const router = useRouter();
   const stream = useRef<HTMLUListElement>(null);
   const [departed, setDeparted] = useState<Departed[]>([]);
   const [said, setSaid] = useState("");
+  const [skipped, setSkipped] = useState(false);
   const [all, setAll] = useState(false);
   const { openItems, snoozedItems, dismissedItems } = homeItemsOf(read);
   const openIds = new Set(openItems.map(({ id }) => id));
@@ -191,6 +195,23 @@ export const HomePage = ({
   const notLoaded = read.notRead
     .map((part) => notLoadedText(part, i18n))
     .filter((text) => text !== undefined);
+  if (arriving && !skipped && suites.length > 0) {
+    return (
+      <div {...stylex.props(homeStyles.screen)}>
+        <div {...stylex.props(homeStyles.pane)}>
+          <div {...stylex.props(homeStyles.frame)}>
+            <FirstAccount
+              identity={identity}
+              suites={suites}
+              onSkip={() => {
+                setSkipped(true);
+              }}
+            />
+          </div>
+        </div>
+      </div>
+    );
+  }
   return (
     <div {...stylex.props(homeStyles.screen)}>
       <div {...stylex.props(homeStyles.pane)}>
