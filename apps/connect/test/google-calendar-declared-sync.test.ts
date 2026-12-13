@@ -87,7 +87,7 @@ const listedFields =
 
 /** What the declared sync asks of an event it reads by ID (calendar-items.ts). */
 const eventFields =
-  "id,status,etag,updated,summary,description,location,start,end,recurrence,organizer(email,displayName),attendees(email,displayName)";
+  "id,status,etag,updated,summary,description,location,start,end,recurrence,recurringEventId,organizer(email,displayName,self),attendees(email,displayName,self,responseStatus)";
 
 /** A page as Google answers `fields`, each event cut to those fields. */
 const answered = (page: CalendarPage, fields: string | null): Response => {
@@ -166,7 +166,7 @@ const eventAnswer = (id: string, url: URL): Response => {
   if (found === undefined) {
     return Response.json({ error: { code: 404 } }, { status: 404 });
   }
-  // The sync asks only what its text takes.
+  // The sync asks only what its text and response take.
   return url.searchParams.get("fields") === eventFields
     ? Response.json(found)
     : Response.json({ error: { code: 400 } }, { status: 400 });
@@ -609,6 +609,11 @@ describe("the person's own calendar as the Brain's items", () => {
       contents: [
         {
           id: "review",
+          about: {
+            title: "Price review",
+            at: "2026-10-19T07:00:00.000Z",
+            pending: false,
+          },
           content: {
             type: "text",
             text: "Title: Price review\nStart: 2026-10-19T09:00:00+02:00 (Europe/Amsterdam)\nEnd: 2026-10-19T10:00:00+02:00 (Europe/Amsterdam)\nRepeats: RRULE:FREQ=MONTHLY\nLocation: Room 2\nOrganizer: owner@acme.test\nAttendees: Sales <sales@acme.test>, buyer@supplier.test\n\nCoffee goes to 3.40",
@@ -616,6 +621,11 @@ describe("the person's own calendar as the Brain's items", () => {
         },
         {
           id: "review_20261119T070000Z",
+          about: {
+            title: "Price review, moved",
+            at: "2026-11-20T08:00:00.000Z",
+            pending: false,
+          },
           content: {
             type: "text",
             text: "Title: Price review, moved\nStart: 2026-11-20T09:00:00+01:00 (Europe/Amsterdam)\nEnd: 2026-11-20T10:00:00+01:00 (Europe/Amsterdam)\nLocation: Room 2\nOrganizer: owner@acme.test\nAttendees: Sales <sales@acme.test>, buyer@supplier.test\n\nCoffee goes to 3.40",
@@ -623,6 +633,11 @@ describe("the person's own calendar as the Brain's items", () => {
         },
         {
           id: "all-hands",
+          about: {
+            title: "All hands",
+            at: "2026-12-01T00:00:00.000Z",
+            pending: false,
+          },
           content: {
             type: "text",
             text: "Title: All hands\nStart: 2026-12-01\nEnd: 2026-12-02\nOrganizer: CEO <ceo@acme.test>\nAttendees: owner@acme.test\n\n",
@@ -630,6 +645,11 @@ describe("the person's own calendar as the Brain's items", () => {
         },
         {
           id: "standup",
+          about: {
+            title: "Standup",
+            at: "2026-10-19T07:00:00.000Z",
+            pending: false,
+          },
           content: {
             type: "text",
             text: "Title: Standup\nStart: 2026-10-19T09:00:00+02:00 (Europe/Amsterdam)\nEnd: 2026-10-19T10:00:00+02:00 (Europe/Amsterdam)\nRepeats: RRULE:FREQ=DAILY\nOrganizer: owner@acme.test\n\n",
@@ -688,6 +708,11 @@ describe("the person's own calendar as the Brain's items", () => {
         contents: [
           {
             id: "review",
+            about: {
+              title: "Price review, an hour later",
+              at: "2026-10-19T07:00:00.000Z",
+              pending: false,
+            },
             content: {
               type: "text",
               text: "Title: Price review, an hour later\nStart: 2026-10-19T09:00:00+02:00 (Europe/Amsterdam)\nEnd: 2026-10-19T10:00:00+02:00 (Europe/Amsterdam)\nRepeats: RRULE:FREQ=MONTHLY\nLocation: Room 2\nOrganizer: owner@acme.test\nAttendees: Sales <sales@acme.test>, buyer@supplier.test\n\nCoffee goes to 3.40",
@@ -1113,6 +1138,41 @@ describe("what the declared calendar sync refuses", () => {
         "/calendar/v3/calendars/primary/events",
       ],
     });
+  });
+
+  it("uses only the owner's unanswered response on a timed single event", async () => {
+    const { connectionId } = await connected();
+    const invited = {
+      ...review,
+      id: "invited",
+      recurrence: undefined,
+      attendees: [{ self: true, responseStatus: "needsAction" }],
+    };
+    const items = [
+      invited,
+      {
+        ...invited,
+        id: "accepted",
+        attendees: [
+          { self: true, responseStatus: "accepted" },
+          { responseStatus: "needsAction" },
+        ],
+      },
+      { ...invited, id: "organizer", organizer: { self: true } },
+      { ...invited, id: "series", recurrence: review.recurrence },
+      { ...invited, id: "exception", recurringEventId: "series" },
+      { ...invited, id: "day", start: allHands.start },
+      { ...invited, id: "cancelled", status: "cancelled" },
+    ];
+    publish({ "/": { items, nextSyncToken: "s1" } });
+    const ids = items.map(({ id }) => id);
+    await held(connectionId, ids);
+    const read = await contentOf(connectionId, ids);
+    expect(
+      read.contents.map(({ about }) =>
+        about && "pending" in about ? about.pending : null
+      )
+    ).toStrictEqual([true, false, false, false, false, false, null]);
   });
 
   it("reads an event's content by its ID from the person's own primary calendar, none for one cancelled, gone, deleted for good, or with an ID no path takes", async () => {

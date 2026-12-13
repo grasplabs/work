@@ -15,5 +15,6 @@ export const syncItemLimits = {
   idLength: 1024,
   versionLength: 1024,
   titleLength: 1024,
+  toAddresses: 50,
   contentTypeLength: 255,
 } as const;

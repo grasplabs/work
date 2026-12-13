@@ -46,6 +46,29 @@ export const syncContentSchema = z.discriminatedUnion("type", [
 ]);
 export type SyncContent = z.infer<typeof syncContentSchema>;
 
+// Facts travel with a private text read only. The record in a page is
+// queued and hashed, so its schema must never include them.
+const address = sourceIdSchema.lowercase();
+const whenAndTitle = {
+  at: z.iso
+    .datetime({ offset: true })
+    .max(64)
+    .refine((value) => Number.isFinite(Date.parse(value))),
+  title: z.string().max(syncItemLimits.titleLength),
+};
+export const syncAboutSchema = z.union([
+  z.strictObject({
+    ...whenAndTitle,
+    thread: z.string().max(syncItemLimits.idLength),
+    sent: z.boolean().nullable(),
+    to: z.array(address).max(syncItemLimits.toAddresses),
+    automated: z.boolean(),
+    from: address.nullable(),
+  }),
+  z.strictObject({ ...whenAndTitle, pending: z.boolean() }),
+]);
+export type SyncAbout = z.infer<typeof syncAboutSchema>;
+
 /**
  * One item of a page: one that is there, as it now is, or one that went
  * away (deleted, in the bin, unshared, or out of the connection's reach),

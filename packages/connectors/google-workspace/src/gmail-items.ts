@@ -1,5 +1,6 @@
 import {
   brainItem,
+  mailAbout,
   fromBase64,
   sync,
   toBase64,
@@ -178,7 +179,7 @@ const pageFieldsOf = (levels: number): string =>
 const pageMessageFields = `id,labelIds,internalDate,payload(${pageFieldsOf(12)})`;
 
 /** A message as its content read takes it: its parts with their data. */
-const messageFields = "id,labelIds,internalDate,payload";
+const messageFields = "id,threadId,labelIds,internalDate,payload";
 const attachmentFields = "data";
 
 const Profile = v.object({
@@ -220,6 +221,7 @@ const History = v.object({
 });
 
 const MessageSchema = v.object({
+  threadId: v.string().nullable().optional(),
   id: v.string(),
   labelIds: v.array(v.string()).nullable().optional(),
   internalDate: v.string(),
@@ -714,6 +716,7 @@ const fetched = (parts: readonly Part[]): number =>
 /** What one item's content read gives: its content, or "later", and the requests it took. */
 interface Read {
   content: BrainContent["content"] | "later";
+  about?: BrainContent["about"];
   requests: number;
 }
 
@@ -775,7 +778,23 @@ const bodyOf = async (
   if (size > maxItemBytes) {
     return { content: null, requests: requested };
   }
-  return { content: messageContent(payload, bodies), requests: requested };
+  const headers = payload?.headers ?? [];
+  const about = mailAbout(
+    {
+      at: Number(message.internalDate),
+      thread: message.threadId ?? "",
+      sent: message.labelIds?.includes("SENT") ?? false,
+      from: addressesOf(headerOf(headers, "From"))[0]?.address ?? null,
+      to: addressesOf(headerOf(headers, "To")).map(({ address }) => address),
+      title: headerOf(headers, "Subject") ?? "",
+    },
+    headers
+  );
+  return {
+    content: messageContent(payload, bodies),
+    requests: requested,
+    about,
+  };
 };
 
 /**
@@ -908,7 +927,11 @@ export const gmailContentOn =
         break;
       }
       requests -= each.requests;
-      read.push({ id, content: each.content });
+      read.push({
+        id,
+        content: each.content,
+        ...(each.about === undefined ? {} : { about: each.about }),
+      });
       room -= sizeOf(each.content);
     }
     return read;

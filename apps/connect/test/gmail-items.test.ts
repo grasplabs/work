@@ -298,6 +298,7 @@ const message = (
     /** The body's parts instead of one plain-text part. */
     body?: Record<string, unknown>;
     subject?: string;
+    recipients?: { name: string; value: string }[];
     from?: string;
     /** What Gmail says each attachment's size is, where not its bytes'. */
     said?: number;
@@ -323,7 +324,7 @@ const message = (
           name: "From",
           value: fields.from ?? "Supplier <Sales@Supplier.test>",
         },
-        { name: "To", value: mail.address },
+        ...(fields.recipients ?? [{ name: "To", value: mail.address }]),
         { name: "Subject", value: fields.subject ?? `Quote ${id}` },
       ],
       body: { size: 0 },
@@ -1404,6 +1405,63 @@ describe("a person's own mailbox, declared", () => {
 });
 
 describe("the grant the declared Gmail sync needs", () => {
+  it("reads sent and direct mail facts with the message, outside its listing hash", async () => {
+    const { connectionId, place } = await connected();
+    const ids = ["sent", "direct", "copy", "many", "list"];
+    mail.listed = ids;
+    mail.messages = {
+      sent: message("sent", { labelIds: ["SENT"] }),
+      direct: message("direct", {
+        recipients: [{ name: "To", value: "Alex <A@Example.test>" }],
+      }),
+      copy: message("copy", {
+        recipients: [{ name: "Cc", value: mail.address }],
+      }),
+      many: message("many", {
+        recipients: [
+          {
+            name: "To",
+            value: Array.from(
+              { length: 51 },
+              (_, i) => `a${i}@example.test`
+            ).join(", "),
+          },
+        ],
+      }),
+      list: message("list", {
+        recipients: [{ name: "List-Id", value: "<list.example.test>" }],
+      }),
+    };
+    const hash = async () => {
+      const listed = await page(connectionId, "listing", null);
+      return await recordHash(z.json().parse(listed.records));
+    };
+    const before = await hash();
+    mail.messages.direct = {
+      ...mail.messages.direct,
+      threadId: "conversation",
+    };
+    await held(connectionId, place, ids);
+    const read = await contentOf(connectionId, place, ids);
+    expect(
+      typeof read === "string" ? read : read.contents.map(({ about }) => about)
+    ).toMatchObject([
+      { sent: true, automated: false },
+      {
+        sent: false,
+        thread: "conversation",
+        from: "sales@supplier.test",
+        to: ["a@example.test"],
+        title: "Quote direct",
+        at: "2026-11-10T09:00:00.000Z",
+      },
+      { to: [] },
+      { to: [] },
+      { automated: true },
+    ]);
+    await expect(hash()).resolves.toBe(before);
+  });
+
   it("lists and reads content on a grant of read own alone", async () => {
     const { connectionId, place } = await connected(["read-own"]);
     mail.listed = ["m1"];

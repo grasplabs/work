@@ -84,8 +84,9 @@ import type { WordMemo } from "./words.ts";
 //    whatever was added since, so a late retry never brings back what a
 //    later version replaced. The same key with other text or readers is
 //    refused.
-// 2. A new key with the same text and readers as the current version is
-//    that version (nothing changed), and the key is kept for it.
+// 2. A new key with the same text and readers matches the current version.
+//    Keep its key and refresh the source's facts on current_versions unless
+//    it would replace facts from a later read. Then answer newer and write nothing.
 //
 // Both are asked again in the transaction that writes a version, so
 // adds racing each other make one version.
@@ -161,98 +162,22 @@ const versionFields = {
   readers: readerSets.key,
 };
 
+/** The indexed time is the item's own, independent of when it was synced. */
+const factsOf = (about: NewSource["about"]) => {
+  if (about === undefined) {
+    return { about: null, aboutAt: null, aboutKind: null };
+  }
+  const aboutKind: "mail" | "event" = "pending" in about ? "event" : "mail";
+  return {
+    about: JSON.stringify(about),
+    aboutAt: new Date(about.at),
+    aboutKind,
+  };
+};
+
 /** When `added`'s text was read, as a change row keeps it, if it said. */
 const readAtOf = (added: NewSource): { readAt?: Date } =>
   added.readAt === undefined ? {} : { readAt: new Date(added.readAt) };
-
-/**
- * The version `adding` already made or matches, by the order above,
- * keeping a new change's key for the current version it matches; or
- * `undefined` when it is a new version. Throws when its change was added
- * before with other text or readers.
- *
- * An add over an expected version (`after`) never matches the current
- * one: it always makes a new version, so landing moves the version, and a
- * writer that read the version before it is refused as stale. Matching
- * would let a decision "land" without moving it, and an older writer's
- * `after` still pass over it.
- */
-const madeBefore = (
-  db: DrizzleSqliteDODatabase,
-  storage: DurableObjectStorage,
-  { added, hash, readers }: Adding
-): SourceVersionRef | undefined => {
-  const byChange = db
-    .select(versionFields)
-    .from(sourceChanges)
-    .innerJoin(sourceVersions, eq(sourceVersions.row, sourceChanges.versionRow))
-    .innerJoin(readerSets, eq(readerSets.id, sourceVersions.readerSet))
-    .where(
-      and(
-        eq(sourceChanges.source, added.source),
-        eq(sourceChanges.change, added.change)
-      )
-    )
-    .get();
-  if (byChange !== undefined) {
-    if (byChange.file !== hash || byChange.readers !== readers) {
-      throw new Error(changeTaken);
-    }
-    // Sent over a version at or past the one it made: no repeat of that
-    // add, which was over an earlier one. Refused as stale, never answered
-    // as if it had written.
-    if (
-      added.after !== undefined &&
-      added.after !== null &&
-      byChange.version <= added.after
-    ) {
-      throw new Error(staleVersion);
-    }
-    return { source: added.source, version: byChange.version };
-  }
-  const current = db
-    .select(versionFields)
-    .from(currentVersions)
-    .innerJoin(
-      sourceVersions,
-      eq(sourceVersions.row, currentVersions.versionRow)
-    )
-    .innerJoin(readerSets, eq(readerSets.id, sourceVersions.readerSet))
-    .where(eq(currentVersions.source, added.source))
-    .get();
-  // Expected to be over another version than the current one: refused,
-  // nothing written, before anything else is compared.
-  if (added.after !== undefined && (current?.version ?? null) !== added.after) {
-    throw new Error(staleVersion);
-  }
-  if (
-    current === undefined ||
-    added.after !== undefined ||
-    current.file !== hash ||
-    current.readers !== readers
-  ) {
-    return undefined;
-  }
-  db.insert(sourceChanges)
-    .values({
-      source: added.source,
-      change: added.change,
-      versionRow: current.row,
-      ...readAtOf(added),
-    })
-    .run();
-  // A new change asking for memories of a version an earlier add kept
-  // without: drawn now, unless drawn already or under way.
-  if (added.extract !== undefined) {
-    enqueueExtractionIfDue(
-      storage,
-      added.source,
-      current.version,
-      added.extract
-    );
-  }
-  return { source: added.source, version: current.version };
-};
 
 /**
  * The source's current version when its text was last read later than
@@ -291,6 +216,114 @@ const newerThan = (
     lastRead.getTime() > added.readAt
     ? { source: added.source, version: current.version, newer: true }
     : undefined;
+};
+
+/**
+ * The version `adding` already made or matches, by the order above,
+ * keeping a new change's key for the current version it matches; or
+ * `undefined` when it is a new version. Throws when its change was added
+ * before with other text or readers.
+ *
+ * A same-text read with different facts can answer `newer` when a later
+ * read is already current. Then neither the facts nor the key are written.
+ *
+ * An add over an expected version (`after`) never matches the current
+ * one: it always makes a new version, so landing moves the version, and a
+ * writer that read the version before it is refused as stale. Matching
+ * would let a decision "land" without moving it, and an older writer's
+ * `after` still pass over it.
+ */
+const madeBefore = (
+  db: DrizzleSqliteDODatabase,
+  storage: DurableObjectStorage,
+  { added, hash, readers }: Adding
+): AddedVersion | undefined => {
+  const byChange = db
+    .select(versionFields)
+    .from(sourceChanges)
+    .innerJoin(sourceVersions, eq(sourceVersions.row, sourceChanges.versionRow))
+    .innerJoin(readerSets, eq(readerSets.id, sourceVersions.readerSet))
+    .where(
+      and(
+        eq(sourceChanges.source, added.source),
+        eq(sourceChanges.change, added.change)
+      )
+    )
+    .get();
+  if (byChange !== undefined) {
+    if (byChange.file !== hash || byChange.readers !== readers) {
+      throw new Error(changeTaken);
+    }
+    // Sent over a version at or past the one it made: no repeat of that
+    // add, which was over an earlier one. Refused as stale, never answered
+    // as if it had written.
+    if (
+      added.after !== undefined &&
+      added.after !== null &&
+      byChange.version <= added.after
+    ) {
+      throw new Error(staleVersion);
+    }
+    return { source: added.source, version: byChange.version };
+  }
+  const current = db
+    .select({ ...versionFields, about: currentVersions.about })
+    .from(currentVersions)
+    .innerJoin(
+      sourceVersions,
+      eq(sourceVersions.row, currentVersions.versionRow)
+    )
+    .innerJoin(readerSets, eq(readerSets.id, sourceVersions.readerSet))
+    .where(eq(currentVersions.source, added.source))
+    .get();
+  // Expected to be over another version than the current one: refused,
+  // nothing written, before anything else is compared.
+  if (added.after !== undefined && (current?.version ?? null) !== added.after) {
+    throw new Error(staleVersion);
+  }
+  if (
+    current === undefined ||
+    added.after !== undefined ||
+    current.file !== hash ||
+    current.readers !== readers
+  ) {
+    return undefined;
+  }
+  const facts = factsOf(added.about);
+  if (current.about !== facts.about) {
+    const newer = newerThan(db, added);
+    if (newer !== undefined) {
+      return newer;
+    }
+    db.update(currentVersions)
+      .set(facts)
+      .where(
+        and(
+          eq(currentVersions.source, added.source),
+          eq(currentVersions.versionRow, current.row)
+        )
+      )
+      .run();
+  }
+  db.insert(sourceChanges)
+    .values({
+      source: added.source,
+      change: added.change,
+      versionRow: current.row,
+      ...readAtOf(added),
+    })
+    .run();
+  // A new change asking for memories of a version an earlier add kept
+  // without: drawn now, unless drawn already or under way.
+  if (added.extract !== undefined) {
+    enqueueExtractionIfDue(
+      storage,
+      added.source,
+      current.version,
+      added.extract
+    );
+  }
+  return { source: added.source, version: current.version };
 };
 
 /**
@@ -428,11 +461,12 @@ const record = (
   }
   // Its memories judged against it as it becomes current, the text in
   // hand, and marked judged with the pointer (quotes.ts).
+  const pointer = { versionRow: row, judgedRow: row, ...factsOf(added.about) };
   db.insert(currentVersions)
-    .values({ source: added.source, versionRow: row, judgedRow: row })
+    .values({ source: added.source, ...pointer })
     .onConflictDoUpdate({
       target: currentVersions.source,
-      set: { versionRow: row, judgedRow: row },
+      set: pointer,
     })
     .run();
   judgeVersion(storage.sql, {
@@ -533,7 +567,9 @@ export const addVersion = async (
   if (isRestoring(storage.sql)) {
     throw new Error(restoringNow);
   }
-  const before = madeBefore(db, storage, adding);
+  // A matching version can take a new change and its facts here too,
+  // before the path that writes a file and calls record.
+  const before = storage.transactionSync(() => madeBefore(db, storage, adding));
   if (before !== undefined) {
     return before;
   }

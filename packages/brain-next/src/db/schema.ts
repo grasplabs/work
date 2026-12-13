@@ -132,8 +132,15 @@ export const currentVersions = sqliteTable(
      * in a store made before it.
      */
     judgedRow: integer("judged_row"),
+    /** The latest read's private facts follow the pointer, not a version. */
+    aboutKind: text("about_kind", { enum: ["mail", "event"] }),
+    aboutAt: integer("about_at", { mode: "timestamp_ms" }),
+    about: text(),
   },
   (table) => [
+    index("current_versions_about_idx")
+      .on(table.aboutKind, table.aboutAt)
+      .where(sql`about_kind IS NOT NULL`),
     // The sources whose memories are not judged against their current
     // version: what the catch-up walks (catch-up.ts).
     index("current_versions_unjudged_idx")
