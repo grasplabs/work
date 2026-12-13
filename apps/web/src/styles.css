@@ -255,7 +255,30 @@
   ::view-transition-new(chat-panel),
   ::view-transition-group(chat-panel-box),
   ::view-transition-old(chat-panel-box),
-  ::view-transition-new(chat-panel-box) {
+  ::view-transition-new(chat-panel-box),
+  ::view-transition-group(new-agent-orb),
+  ::view-transition-old(new-agent-orb),
+  ::view-transition-new(new-agent-orb) {
     animation: none;
   }
+}
+
+/*
+ * New agent pressed on the Agents page (agents/agent-card.tsx `agent-new`):
+ * the card's badge, where the new agent will be, becomes its Orb at the
+ * top-left of the chat that makes it (agents/new-agent.tsx), gliding there
+ * on the interface's time and the ease of what arrives, while the rest of
+ * the page cross-fades. Under reduced motion the page changes with no
+ * transition at all (navigation.ts `transitionAs`).
+ */
+:root:active-view-transition-type(agent-new) [data-slot="agent-card-new-orb"],
+:root:active-view-transition-type(agent-new)
+  [data-slot="new-agent-head"]
+  [data-slot="agent-orb"] {
+  view-transition-name: new-agent-orb;
+}
+
+::view-transition-group(new-agent-orb) {
+  animation-duration: var(--damsko-duration-ui);
+  animation-timing-function: var(--damsko-ease);
 }

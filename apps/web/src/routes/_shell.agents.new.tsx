@@ -5,6 +5,7 @@ import { createFileRoute, redirect } from "@tanstack/react-router";
 import { agentTemplates } from "../agents/agent-templates.ts";
 import { NewAgent } from "../agents/new-agent.tsx";
 import { QuestionSkeleton } from "../agents/skeletons.tsx";
+import { chatPresence } from "../chat/chat-presence.ts";
 import { CrumbBand } from "../frame/calm-page.tsx";
 import { PageCrumbs } from "../frame/page-crumbs.tsx";
 import { PageNotLoaded } from "../frame/page-states.tsx";
@@ -27,37 +28,32 @@ const NewAgentPage = () => {
   }
   const { taken, ownOn } = page.data;
   return (
-    <>
-      <CrumbBand>
-        <PageCrumbs crumbs={crumbs} />
-      </CrumbBand>
-      <NewAgent
-        key={template}
-        initialTemplate={template}
-        company={company}
-        own={ownOn}
-        personId={identity.userId}
-        taken={taken}
-      />
-    </>
+    <NewAgent
+      key={template}
+      initialTemplate={template}
+      company={company}
+      own={ownOn}
+      personId={identity.userId}
+      taken={taken}
+    />
   );
 };
 
 const NewAgentLoading = () => {
   const { t } = useLingui();
-  const crumbs = (
-    <CrumbBand>
-      <PageCrumbs crumbs={[{ label: t`Agents`, to: "/agents" }]} />
-    </CrumbBand>
-  );
+  // The new agent's name where it will stand, over its first question.
   return (
     <>
-      {crumbs}
+      <CrumbBand>
+        <PageCrumbs crumbs={[{ label: t`New agent` }]} />
+      </CrumbBand>
       <QuestionSkeleton choices={agentTemplates.length} />
     </>
   );
 };
 export const Route = createFileRoute("/_shell/agents/new")({
+  // The page is a chat with Grasp, so it needs no chat panel beside it.
+  staticData: { chat: chatPresence.hidden },
   component: NewAgentPage,
   validateSearch: (search: Record<string, unknown>): { template?: string } => {
     const template = agentTemplates.find(({ key }) => key === search.template);

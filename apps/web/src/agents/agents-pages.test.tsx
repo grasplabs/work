@@ -632,26 +632,31 @@ describe("the company's agents, on pages of their own", () => {
     });
 
     it.each([
-      ["inbox", "Inbox sorter"],
-      ["meetings", "Meeting prep"],
-      ["report", "Weekly reporter"],
+      ["inbox", "Sort the inbox", "Inbox sorter"],
+      ["meetings", "Prepare meetings", "Meeting prep"],
+      ["report", "Write the weekly report", "Weekly reporter"],
     ])(
-      "starts the first question with %s selected and uses it on Next",
-      async (key, name) => {
+      "starts the chat with %s as the person's first answer and asks its name, offering its own",
+      async (key, label, name) => {
         await mounted(<Overview makes={false} makesOwn managed={undefined} />);
         await press(
           document.querySelector(`a[href='/agents/new?template=${key}']`)
         );
-        expect(document.body.textContent).toContain(
-          "What should the agent do?"
-        );
-        expect(
-          document.querySelector(
-            "[data-slot='questionnaire-item']:not([hidden]) [role='radio'][aria-checked='true']"
-          )
-        ).toBeInstanceOf(HTMLElement);
-        await press(buttonStarting("Next"));
-        expect(document.body.textContent).toContain(name);
+        expect({
+          said: [
+            ...document.querySelectorAll("[data-slot='message-response']"),
+          ].map((line) => line.textContent),
+          answered: document.body.textContent.includes(label),
+          asked: document.body.textContent.includes("What should we call it?"),
+          offered: document.body.textContent.includes(name),
+        }).toStrictEqual({
+          said: [
+            "Let's make a new agent. I'll ask a few short questions, one at a time.",
+          ],
+          answered: true,
+          asked: true,
+          offered: true,
+        });
       }
     );
 
@@ -663,23 +668,26 @@ describe("the company's agents, on pages of their own", () => {
           initialEntries: ["/agents/new?template=unknown"],
         })
       );
-      expect(document.body.textContent).toContain("What should the agent do?");
+      expect(document.body.textContent).toContain("What should it do?");
       expect(
         document.querySelector(
           "[data-slot='questionnaire-item']:not([hidden]) [role='radio'][aria-checked='true']"
         )
       ).toBeNull();
-      expect(buttonStarting("Next")?.disabled).toBeTruthy();
+      expect(buttonStarting("Send answer")?.disabled).toBeTruthy();
     });
 
-    it("opens the first chat question from New agent", async () => {
+    it("starts a chat from New agent, the new agent at its top-left, asking its first question", async () => {
       const asked = await mounted(
         <Overview makes={false} makesOwn managed={undefined} />
       );
       await press(document.querySelector("a[href='/agents/new']"));
       expect(asked).toStrictEqual([["own"], ["setting"]]);
       expect(notice()).toBe("Agents don't answer in chats or Teams yet.");
-      expect(document.body.textContent).toContain("What should the agent do?");
+      expect(
+        document.querySelector("[data-slot='new-agent-head']")?.textContent
+      ).toBe("New agent");
+      expect(document.body.textContent).toContain("What should it do?");
       expect(document.body.textContent).toContain("Chase unpaid invoices");
     });
 
@@ -700,7 +708,7 @@ describe("the company's agents, on pages of their own", () => {
       ).toContain("Agents");
       offline = false;
       await press(buttonStarting("Try again"));
-      expect(document.body.textContent).toContain("What should the agent do?");
+      expect(document.body.textContent).toContain("What should it do?");
     });
 
     it("returns a member to Agents when their organization turns off personal agents", async () => {
