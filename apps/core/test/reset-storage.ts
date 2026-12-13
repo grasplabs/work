@@ -24,9 +24,8 @@ import {
   reset,
   runInDurableObject,
 } from "cloudflare:test";
-import { DurableObject, env } from "cloudflare:workers";
+import { env } from "cloudflare:workers";
 
-import * as coreWorker from "./core-worker.ts";
 import { forgetUnanswered } from "./open-sockets.ts";
 
 /** An object reached since the last reset, with the namespace that owns it. */
@@ -35,37 +34,54 @@ interface ReachedObject {
   id: DurableObjectId;
 }
 
+/** One recorded `setAlarm` on an object, with the generation that recorded it. */
+interface ArmedEntry {
+  /** Scheduled time in ms, used only to order earliest-due alarms first. */
+  at: number;
+  /** Monotonic counter incremented on every `setAlarm`, so older clears never drop a newer arm. */
+  generation: number;
+}
+
 /**
- * Per-isolate alarm tracker state, kept on `globalThis` so a module reload
- * still shares the same maps the patched prototypes write to.
+ * Per-isolate conservative alarm tracker state, kept on `globalThis` so a
+ * module reload still shares the same maps the patched prototypes write to.
+ *
+ * Entries are only added when `setAlarm` runs and removed only after
+ * `clearAlarms` deletes that exact generation (or `resetStorage` wipes all
+ * storage). `deleteAlarm` and direct `alarm()` calls never remove entries,
+ * so overlapping writes (`alarms.ts` `wakeFor`) or direct `instance.alarm()`
+ * calls in tests can never make the tracker forget a live stored alarm.
  */
 interface AlarmWatch {
   /** Whether `watchAlarms` has already run for this isolate. */
   installed: boolean;
-  /** Whether the runtime let us wrap `state.storage` and `setAlarm`/`deleteAlarm`. */
+  /** Whether the runtime let us wrap `blockConcurrencyWhile` and `setAlarm`. */
   canTrack: boolean;
-  /**
-   * True if `setAlarm` ran on a storage whose owning object ID wasn't observed
-   * since the last reset, so `clearAlarms` falls back to scanning `stored()`.
-   */
-  missed: boolean;
-  /** Objects that currently have an alarm set, by ID string -> scheduled ms. */
-  armed: Map<string, number>;
-  /** Each `DurableObjectStorage` seen through `state.storage` -> its object's ID string. */
+  /** Monotonic generation of `setAlarm` calls since isolate startup. */
+  generation: number;
+  /** Incremented whenever `setAlarm` runs before its storage owner was observed. */
+  missedGeneration: number;
+  /** Highest `missedGeneration` covered by a completed fallback `stored()` sweep. */
+  clearedMissedGeneration: number;
+  /** Conservative set of objects that may hold an alarm, keyed by ID string. */
+  mayHaveAlarm: Map<string, ArmedEntry>;
+  /** Each `DurableObjectStorage` seen through `blockConcurrencyWhile` -> its ID string. */
   owners: WeakMap<object, string>;
 }
 
-const alarmWatchKey = Symbol.for("grasp.alarm-watch");
-const alarmWatched = Symbol.for("grasp.alarm-watched");
+const alarmWatchKey = Symbol.for("grasp.alarm-watch.v2");
+const alarmWatched = Symbol.for("grasp.alarm-watched.v2");
 
 const isAlarmWatch = (value: unknown): value is AlarmWatch =>
   typeof value === "object" &&
   value !== null &&
-  Reflect.get(value, "armed") instanceof Map &&
+  Reflect.get(value, "mayHaveAlarm") instanceof Map &&
   Reflect.get(value, "owners") instanceof WeakMap &&
   typeof Reflect.get(value, "installed") === "boolean" &&
   typeof Reflect.get(value, "canTrack") === "boolean" &&
-  typeof Reflect.get(value, "missed") === "boolean";
+  typeof Reflect.get(value, "generation") === "number" &&
+  typeof Reflect.get(value, "missedGeneration") === "number" &&
+  typeof Reflect.get(value, "clearedMissedGeneration") === "number";
 
 const existingWatch: unknown = Reflect.get(globalThis, alarmWatchKey);
 const alarmWatch: AlarmWatch = isAlarmWatch(existingWatch)
@@ -73,8 +89,10 @@ const alarmWatch: AlarmWatch = isAlarmWatch(existingWatch)
   : {
       installed: false,
       canTrack: false,
-      missed: false,
-      armed: new Map(),
+      generation: 0,
+      missedGeneration: 0,
+      clearedMissedGeneration: 0,
+      mayHaveAlarm: new Map(),
       owners: new WeakMap(),
     };
 Reflect.set(globalThis, alarmWatchKey, alarmWatch);
@@ -125,66 +143,9 @@ const findMethod = (
 };
 
 /**
- * Wraps `alarm()` on every Durable Object class exported by `core-worker.ts`
- * so `armed` clears an object when workerd runs its alarm and it finishes
- * without re-arming (e.g. `ChatState`'s lock-cleanup alarm). If `alarm()`
- * throws, the previous arm is kept since workerd retries failed alarms.
- */
-const watchAlarmHandlers = (): void => {
-  for (const exported of Object.values(coreWorker)) {
-    if (typeof exported !== "function") {
-      continue;
-    }
-    const prototype: unknown = Reflect.get(exported, "prototype");
-    if (
-      typeof prototype !== "object" ||
-      prototype === null ||
-      !(prototype instanceof DurableObject)
-    ) {
-      continue;
-    }
-    const found = findMethod(prototype, "alarm");
-    if (found === null || Reflect.get(found.method, alarmWatched) === true) {
-      continue;
-    }
-    const originalAlarm = found.method;
-    const wrappedAlarm = async function wrappedAlarm(
-      this: object,
-      ...args: unknown[]
-    ): Promise<unknown> {
-      const ctx: unknown = Reflect.get(this, "ctx");
-      const id =
-        typeof ctx === "object" && ctx !== null
-          ? idKeyOf(Reflect.get(ctx, "id"))
-          : undefined;
-      const previous = id === undefined ? undefined : alarmWatch.armed.get(id);
-      if (id !== undefined) {
-        alarmWatch.armed.delete(id);
-      }
-      try {
-        const result: unknown = await Reflect.apply(originalAlarm, this, args);
-        return result;
-      } catch (error) {
-        if (
-          id !== undefined &&
-          previous !== undefined &&
-          !alarmWatch.armed.has(id)
-        ) {
-          alarmWatch.armed.set(id, previous);
-        }
-        throw error;
-      }
-    };
-    Reflect.set(wrappedAlarm, alarmWatched, true);
-    Reflect.set(found.owner, "alarm", wrappedAlarm);
-  }
-};
-
-/**
- * Watches `state`'s prototypes and core's Durable Object `alarm()` handlers
- * once per runtime so `clearAlarms()` knows which objects actually hold an
- * alarm and when each is due, without waking objects that never set one or
- * whose alarm already ran or was deleted.
+ * Watches `state`'s prototypes once per runtime so `clearAlarms()` knows
+ * which objects may hold an alarm and when each is due, without waking
+ * objects that never set one.
  *
  * Called once during the isolate's first setup (`builtins-first.ts`), before
  * the initial reset empties storage and before any test runs. Throws if the
@@ -204,10 +165,9 @@ export const watchAlarms = (state: DurableObjectState): void => {
   }
   const block = findMethod(stateProto, "blockConcurrencyWhile");
   const setAlarm = findMethod(storageProto, "setAlarm");
-  const deleteAlarm = findMethod(storageProto, "deleteAlarm");
-  if (block === null || setAlarm === null || deleteAlarm === null) {
+  if (block === null || setAlarm === null) {
     throw new TypeError(
-      "Expected blockConcurrencyWhile, setAlarm and deleteAlarm methods on Durable Object prototypes"
+      "Expected blockConcurrencyWhile and setAlarm methods on Durable Object prototypes"
     );
   }
   alarmWatch.installed = true;
@@ -243,10 +203,14 @@ export const watchAlarms = (state: DurableObjectState): void => {
         scheduledTime instanceof Date
           ? scheduledTime.getTime()
           : Number(scheduledTime);
+      alarmWatch.generation += 1;
       if (id === undefined) {
-        alarmWatch.missed = true;
+        alarmWatch.missedGeneration += 1;
       } else {
-        alarmWatch.armed.set(id, Number.isFinite(at) ? at : 0);
+        alarmWatch.mayHaveAlarm.set(id, {
+          at: Number.isFinite(at) ? at : 0,
+          generation: alarmWatch.generation,
+        });
       }
       return Reflect.apply(setAlarm.method, this, args);
     };
@@ -254,27 +218,6 @@ export const watchAlarms = (state: DurableObjectState): void => {
     Reflect.set(setAlarm.owner, "setAlarm", wrappedSetAlarm);
   }
 
-  if (Reflect.get(deleteAlarm.method, alarmWatched) !== true) {
-    const wrappedDeleteAlarm = async function wrappedDeleteAlarm(
-      this: object,
-      ...args: unknown[]
-    ): Promise<unknown> {
-      const result: unknown = await Reflect.apply(
-        deleteAlarm.method,
-        this,
-        args
-      );
-      const id = alarmWatch.owners.get(this);
-      if (id !== undefined) {
-        alarmWatch.armed.delete(id);
-      }
-      return result;
-    };
-    Reflect.set(wrappedDeleteAlarm, alarmWatched, true);
-    Reflect.set(deleteAlarm.owner, "deleteAlarm", wrappedDeleteAlarm);
-  }
-
-  watchAlarmHandlers();
   alarmWatch.canTrack = true;
 };
 
@@ -370,172 +313,260 @@ const stored = async (): Promise<ReachedObject[]> => {
 export const wakeTimeoutMs = 5000;
 
 /**
- * How many objects `clearAlarms` or `wakeStorage` wakes at once. Firing
- * hundreds of `runInDurableObject` calls together floods the isolate and
- * the test pool's single runner object (`importModule` runs inside it),
- * starving the 5 s deadline past Vitest's 10 s hook limit and leaving the
- * whole batch in flight for `backgroundCallsQuiet`.
+ * How many objects `clearAlarms` wakes at once. Firing hundreds of
+ * `runInDurableObject` calls together floods the isolate and the test pool's
+ * single runner object (`importModule` runs inside it), starving the 5 s
+ * deadline past Vitest's 10 s hook limit.
  */
-const wakeConcurrency = 8;
+export const alarmClearConcurrency = 8;
 
-/**
- * Runs `work` over `items`, at most {@link wakeConcurrency} at a time,
- * stopping before starting new items once `stop()` holds. A failure on one
- * object (constructor throws, aborted) never stops the rest.
- */
-const forEachBounded = async <T>(
-  items: readonly T[],
-  stop: () => boolean,
-  work: (item: T) => Promise<void>
-): Promise<void> => {
-  let next = 0;
-  const worker = async (): Promise<void> => {
-    while (!stop() && next < items.length) {
-      const item = items[next];
-      next += 1;
-      if (item === undefined) {
-        return;
-      }
-      try {
-        // oxlint-disable-next-line no-await-in-loop -- bounded worker queue
-        await work(item);
-      } catch {
-        // An object that fails to wake or aborts doesn't stop the rest.
-      }
-    }
-  };
-  const count = Math.min(wakeConcurrency, items.length);
-  await Promise.all(Array.from({ length: count }, worker));
-};
-
-/** Resolves to an empty list once `wait` settles, for racing `stored()` against a deadline. */
-const emptyAfter = async (wait: Promise<unknown>): Promise<ReachedObject[]> => {
-  await wait;
-  return [];
-};
+/** One target for `clearAlarms`, paired with the tracker generation it clears. */
+interface AlarmClearTarget {
+  key: string;
+  object: ReachedObject;
+  generation: number | undefined;
+}
 
 /** Brings back the instance of every object reached since the last reset that was ever made, and of every database and bucket. */
 const wakeStorage = async (): Promise<void> => {
-  let timeUp = false;
-  const deadline = Promise.withResolvers<"time up">();
+  const objects = await stored();
+  // Every stored object must have a wake dispatched before `reset()` runs:
+  // `reset()` empties only resident objects, so an unstarted wake in a queue
+  // behind hung objects would leave an evicted object's rows for the next file.
+  const wakes = Promise.allSettled([
+    ...objects.map(async ({ namespace, id }) => {
+      await runInDurableObject(namespace.get(id), (_object, state) => state.id);
+    }),
+    ...databases.map(async (db) => {
+      await db.prepare("SELECT 1").first();
+    }),
+    ...buckets.map(async (bucket) => {
+      await bucket.head("wake");
+    }),
+  ]);
+  const timeUp = Promise.withResolvers<"time up">();
   const timer = setTimeout(() => {
-    timeUp = true;
-    deadline.resolve("time up");
+    timeUp.resolve("time up");
   }, wakeTimeoutMs);
-  const wakeObjects = async (): Promise<void> => {
-    const objects = await Promise.race([
-      stored(),
-      emptyAfter(deadline.promise),
-    ]);
-    if (timeUp) {
-      return;
-    }
-    await forEachBounded(
-      objects,
-      () => timeUp,
-      async ({ namespace, id }) => {
-        await runInDurableObject(
-          namespace.get(id),
-          (_object, state) => state.id
-        );
-      }
-    );
-  };
-  try {
-    const wakes = Promise.allSettled([
-      wakeObjects(),
-      ...databases.map(async (db) => {
-        await db.prepare("SELECT 1").first();
-      }),
-      ...buckets.map(async (bucket) => {
-        await bucket.head("wake");
-      }),
-    ]);
-    // A wake that fails, as one into an object whose constructor throws,
-    // doesn't stop the reset.
-    await Promise.race([wakes, deadline.promise]);
-  } finally {
-    clearTimeout(timer);
-  }
+  // A wake that fails, as one into an object whose constructor throws,
+  // doesn't stop the reset.
+  await Promise.race([wakes, timeUp.promise]);
+  clearTimeout(timer);
   // Those woken, any still being woken, and any reached meanwhile, are in
   // memory: the reset reaches them.
   reached.clear();
 };
 
-/**
- * The objects whose alarms `clearAlarms()` needs to delete, earliest due
- * first. When alarm tracking saw every `setAlarm` since the last reset and
- * every armed ID is in `reached`, no `listDurableObjectIds` call is needed
- * and objects without an armed alarm are never woken; otherwise falls back
- * to `stored()` within `deadline`.
- */
-const alarmTargets = async (
-  deadline: Promise<void>,
-  isTimeUp: () => boolean
-): Promise<ReachedObject[]> => {
-  if (alarmWatch.canTrack && !alarmWatch.missed) {
-    const entries = [...alarmWatch.armed.entries()].toSorted(
-      ([, a], [, b]) => a - b
-    );
-    const resolved = entries.flatMap(([key]) => {
-      const object = reached.get(key);
-      return object === undefined ? [] : [object];
-    });
-    if (resolved.length === entries.length) {
-      return resolved;
+const hasPendingAlarms = (): boolean =>
+  !alarmWatch.canTrack ||
+  alarmWatch.missedGeneration > alarmWatch.clearedMissedGeneration ||
+  alarmWatch.mayHaveAlarm.size > 0;
+
+const clearAlarmsTimeout = (
+  phase: string,
+  outstanding: ReadonlySet<string>
+): Error => {
+  const ids = [...outstanding];
+  const detail =
+    ids.length === 0
+      ? ""
+      : ` with ${ids.length} object(s) outstanding: ${ids.join(", ")}`;
+  return new Error(
+    `clearAlarms timed out after ${wakeTimeoutMs}ms while ${phase}${detail}`
+  );
+};
+
+/** Lists stored objects, propagating errors unless the deadline already won. */
+const listStored = async (stop: () => boolean): Promise<ReachedObject[]> => {
+  try {
+    return await stored();
+  } catch (error) {
+    if (stop()) {
+      return [];
     }
+    throw error;
   }
-  const objects = await Promise.race([stored(), emptyAfter(deadline)]);
-  return isTimeUp() ? [] : objects;
 };
 
 /**
- * Deletes the alarm of every object that still holds one as a file's tests
- * end. A change to many of core's objects sets their alarm for later, a
- * person's own Brain store's a minute on (packages/brain-next store.ts
- * `#armAlarm`), and nothing in a file's tests runs or clears it. Left set,
- * it fired after the file's last test, and its call into the object
- * imported core's main module over the file's channel to Vitest, which
- * Vitest was closing: the run failed on "Closing rpc while "resolve" was
- * pending" though every test passed (background-calls.ts; merge queue,
- * December 2026). An alarm a test means to see it sets and runs inside
- * that test. An alarm already running is left to finish: the quiet wait
- * that follows waits for it (`backgroundCallsQuiet`).
+ * Resolves the current pass's targets for `clearAlarms`, earliest due first.
+ * Propagates listing errors and throws loudly if listing outlasts `deadline`
+ * or an armed object can't be located in core's namespaces.
+ */
+const resolveAlarmTargets = async (
+  entries: readonly [string, ArmedEntry][],
+  needsFallback: boolean,
+  deadline: Promise<"time up">,
+  stop: () => boolean
+): Promise<AlarmClearTarget[]> => {
+  if (!needsFallback) {
+    return entries.flatMap(([key, { generation }]) => {
+      const object = reached.get(key);
+      return object === undefined ? [] : [{ key, object, generation }];
+    });
+  }
+  const listed = await Promise.race([listStored(stop), deadline]);
+  if (listed === "time up") {
+    throw clearAlarmsTimeout(
+      "listing stored objects",
+      new Set(entries.map(([key]) => key))
+    );
+  }
+  const armedByKey = new Map(entries);
+  const listedKeys = new Set(listed.map(({ id }) => id.toString()));
+  const missing = entries
+    .map(([key]) => key)
+    .filter((key) => !listedKeys.has(key));
+  if (missing.length > 0) {
+    throw new Error(
+      `clearAlarms could not locate ${missing.length} armed object(s) in core's namespaces: ${missing.join(", ")}`
+    );
+  }
+  return listed
+    .map((object) => {
+      const key = object.id.toString();
+      const armed = armedByKey.get(key);
+      return {
+        key,
+        object,
+        generation: armed?.generation,
+        at: armed?.at ?? Number.POSITIVE_INFINITY,
+      };
+    })
+    .toSorted((a, b) => a.at - b.at)
+    .map(({ key, object, generation }) => ({ key, object, generation }));
+};
+
+/**
+ * Clears alarms for `targets` at bounded concurrency ({@link alarmClearConcurrency}),
+ * propagating deletion failures and removing an entry from `mayHaveAlarm` only
+ * if no newer `setAlarm` superseded its generation while the delete ran.
+ */
+const clearBatch = async (
+  targets: readonly AlarmClearTarget[],
+  outstanding: Set<string>,
+  stop: () => boolean
+): Promise<"done"> => {
+  let next = 0;
+  const failures: { key: string; error: unknown }[] = [];
+  const worker = async (): Promise<void> => {
+    while (!stop() && next < targets.length) {
+      const target = targets[next];
+      next += 1;
+      if (target === undefined) {
+        return;
+      }
+      try {
+        // oxlint-disable-next-line no-await-in-loop -- bounded worker queue
+        await runInDurableObject(
+          target.object.namespace.get(target.object.id),
+          async (_object, state) => {
+            await state.storage.deleteAlarm();
+          }
+        );
+        outstanding.delete(target.key);
+        if (
+          target.generation !== undefined &&
+          alarmWatch.mayHaveAlarm.get(target.key)?.generation ===
+            target.generation
+        ) {
+          alarmWatch.mayHaveAlarm.delete(target.key);
+        }
+      } catch (error) {
+        failures.push({ key: target.key, error });
+      }
+    }
+  };
+  const count = Math.min(alarmClearConcurrency, targets.length);
+  await Promise.all(Array.from({ length: count }, worker));
+  // If the deadline already won and threw, don't reject a detached promise
+  // when in-flight calls are later aborted by reset.
+  if (stop()) {
+    return "done";
+  }
+  if (failures.length === 1) {
+    const [only] = failures;
+    throw new Error(`clearAlarms failed for object ${only?.key ?? "unknown"}`, {
+      cause: only?.error,
+    });
+  }
+  if (failures.length > 1) {
+    throw new AggregateError(
+      failures.map(({ error }) => error),
+      `clearAlarms failed for ${failures.length} object(s): ${failures.map(({ key }) => key).join(", ")}`
+    );
+  }
+  return "done";
+};
+
+/**
+ * Deletes the alarm of every object that may still hold one after a file's
+ * tests and background work settle (`start-each-file.ts`). A change to many
+ * of core's objects sets their alarm for later, a person's own Brain store's
+ * a minute on (packages/brain-next store.ts `#armAlarm`), and nothing in a
+ * file's tests runs or clears it. Left set, it fired after the file's last
+ * test, and its call into the object imported core's main module over the
+ * file's channel to Vitest, which Vitest was closing: the run failed on
+ * "Closing rpc while "resolve" was pending" though every test passed
+ * (background-calls.ts; merge queue, December 2026).
  *
- * Only objects that currently have an alarm armed are woken (`watchAlarms`),
- * earliest due first, at bounded concurrency ({@link wakeConcurrency}) and
- * under a deadline that starts before any fallback lookup, so a file with
- * hundreds of objects (`channels-slack.test.ts`) never floods the isolate
- * past Vitest's 10 s hook timeout or leaves a stampede in flight.
+ * Wakes only objects that called `setAlarm` since the last reset
+ * (`watchAlarms`), earliest due first, at bounded concurrency
+ * ({@link alarmClearConcurrency}), looping if an alarm is re-armed during
+ * clean-up. Fails loudly with any deletion error or the outstanding IDs if
+ * the clean-up cannot finish within {@link wakeTimeoutMs}.
  */
 export const clearAlarms = async (): Promise<void> => {
-  if (
-    alarmWatch.canTrack &&
-    !alarmWatch.missed &&
-    alarmWatch.armed.size === 0
-  ) {
+  if (!hasPendingAlarms()) {
     return;
   }
   let timeUp = false;
+  const isTimeUp = (): boolean => timeUp;
   // `scheduler.wait`, which a test's fake timers leave alone.
-  const deadline = (async (): Promise<void> => {
+  const deadline = (async (): Promise<"time up"> => {
     await scheduler.wait(wakeTimeoutMs);
     timeUp = true;
+    return "time up";
   })();
-  const targets = await alarmTargets(deadline, () => timeUp);
-  if (timeUp || targets.length === 0) {
-    return;
-  }
-  const cleared = forEachBounded(
-    targets,
-    () => timeUp,
-    async ({ namespace, id }) => {
-      await runInDurableObject(namespace.get(id), async (_object, state) => {
-        await state.storage.deleteAlarm();
-      });
+
+  while (hasPendingAlarms()) {
+    const seenMissed = alarmWatch.missedGeneration;
+    const entries = [...alarmWatch.mayHaveAlarm.entries()].toSorted(
+      ([, a], [, b]) => a.at - b.at
+    );
+    const needsFallback =
+      !alarmWatch.canTrack ||
+      seenMissed > alarmWatch.clearedMissedGeneration ||
+      entries.some(([key]) => !reached.has(key));
+    if (timeUp) {
+      throw clearAlarmsTimeout(
+        "clearing alarms",
+        new Set(entries.map(([key]) => key))
+      );
     }
-  );
-  await Promise.race([cleared, deadline]);
+    // oxlint-disable-next-line no-await-in-loop -- repeats only if an alarm re-armed during the pass
+    const targets = await resolveAlarmTargets(
+      entries,
+      needsFallback,
+      deadline,
+      isTimeUp
+    );
+    const outstanding = new Set(targets.map(({ key }) => key));
+    // oxlint-disable-next-line no-await-in-loop -- repeats only if an alarm re-armed during the pass
+    const outcome = await Promise.race([
+      clearBatch(targets, outstanding, isTimeUp),
+      deadline,
+    ]);
+    if (outcome === "time up") {
+      throw clearAlarmsTimeout("clearing alarms", outstanding);
+    }
+    if (needsFallback) {
+      alarmWatch.clearedMissedGeneration = seenMissed;
+    }
+    if (!alarmWatch.canTrack) {
+      return;
+    }
+  }
 };
 
 /**
@@ -546,8 +577,9 @@ export const resetStorage = async (): Promise<void> => {
   await wakeStorage();
   await reset();
   // Every woken object's storage and alarms were wiped by `reset()`.
-  alarmWatch.armed.clear();
-  alarmWatch.missed = false;
+  alarmWatch.mayHaveAlarm.clear();
+  alarmWatch.missedGeneration = 0;
+  alarmWatch.clearedMissedGeneration = 0;
   // The requests and D1 statements of the objects it aborted, which never
   // get an answer.
   forgetUnanswered();

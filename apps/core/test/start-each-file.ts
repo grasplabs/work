@@ -156,16 +156,14 @@ afterEach(({ task }) => {
 // once its tests are done (model-provider.ts).
 afterAll(stopModelProviders);
 
-// Setup files' afterAll hooks run last: once the file's tests and their
-// hooks are done, it waits for the calls they left going
-// (background-calls.ts).
-afterAll(backgroundCallsQuiet, quietHookMs);
-
-// Before that wait (Vitest runs a file's afterAll hooks last registered
-// first): the alarms the file's objects still have set, which would fire
-// once it ended (reset-storage.ts), the env as configured first, as the
-// reset's.
+// Setup files' afterAll hooks run last, last registered first (Vitest
+// LIFO): first wait for any background calls the file's tests left going
+// to settle (`backgroundCallsQuiet`), then clear every alarm that may
+// still be set — including any armed while that background work settled
+// (`clearAlarms`, the env put back as configured first).
 afterAll(async () => {
   restoreConfiguredEnv();
   await clearAlarms();
 });
+
+afterAll(backgroundCallsQuiet, quietHookMs);

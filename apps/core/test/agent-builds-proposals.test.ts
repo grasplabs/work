@@ -1,9 +1,11 @@
 import { appErrors } from "@grasp-os/shared/apps";
 import { actorOf } from "@grasp-os/shared/audit";
+import { appIdSchema } from "@grasp-os/shared/ids";
 import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vite-plus/test";
 
 import { draftOf, saveDraft } from "../src/app-drafted.ts";
+import { appPreview } from "../src/durable-objects.ts";
 import {
   createdApp,
   fixed,
@@ -234,7 +236,7 @@ export const shout = action({
 `,
       "src/routes/index.tsx": `import { Badge } from "@grasp-os/app-kit/components/badge";\n${notesCode["src/routes/index.tsx"] ?? ""}`,
     };
-    const { chat } = await setUp(
+    const { person, chat } = await setUp(
       [
         codeStep(`${findApp}
         ${defineNotes}
@@ -252,11 +254,27 @@ export const shout = action({
 
     await chat.ask("Build a notes App");
 
+    // The agent's own `buildCall` never counts as a viewer having the preview
+    // open (preview-reports.ts): a long-wait `reports` RPC returns before a
+    // later `called` report lands on the same stub, with `seen: false`.
+    const app = await createdApp(person.api);
+    const { revision } = await draftOf(env, app.id);
+    const preview = appPreview(env, appIdSchema.parse(app.id));
+    const checking = preview.reports(revision, 60 * 60 * 1000);
+    await preview.called(revision, null);
+    const checked = await checking;
+
     const [result] = await codeResults(chat.stub, chat.chat.id);
-    expect(returned(result?.text)).toStrictEqual({
-      current: { ok: true, answer: "hi" },
-      older: { ok: true, answer: "hi", olderBuild: true },
-      missing: { ok: false, code: "function.not_found", olderBuild: true },
+    expect({
+      calls: returned(result?.text),
+      previewSeen: checked.seen,
+    }).toStrictEqual({
+      calls: {
+        current: { ok: true, answer: "hi" },
+        older: { ok: true, answer: "hi", olderBuild: true },
+        missing: { ok: false, code: "function.not_found", olderBuild: true },
+      },
+      previewSeen: false,
     });
   });
 
