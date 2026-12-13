@@ -29,12 +29,10 @@ const styles = stylex.create({
   // The name's line at a small heading's own height.
   name: { width: "8rem", height: font.headingXsLine },
   job: { width: "12rem", maxWidth: "100%" },
-  // The quiet line's box, at its small words' own height.
-  fact: { width: "6rem", height: font.textXsLine },
   // The orb's place, a quiet circle.
   orb: {
-    width: "60px",
-    height: "60px",
+    width: "3.125rem",
+    height: "3.125rem",
     borderRadius: "50%",
     backgroundColor: colors.skeletonBg,
   },
@@ -77,7 +75,6 @@ export const AgentsSkeleton = ({
               <span {...stylex.props(agentCardStyles.words)}>
                 <Skeleton style={styles.name} />
                 <Skeleton style={styles.job} />
-                <Skeleton style={styles.fact} />
               </span>
               <span {...stylex.props(agentCardStyles.orb)}>
                 <span {...stylex.props(styles.orb)} />

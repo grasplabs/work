@@ -3,7 +3,6 @@ import { useLingui } from "@lingui/react/macro";
 import { createFileRoute } from "@tanstack/react-router";
 
 import { AgentsOverview } from "../agents/agents-overview.tsx";
-import type { ManagedAgents } from "../agents/agents-overview.tsx";
 import { AgentsSkeleton } from "../agents/skeletons.tsx";
 import { AgentTabsWaiting, agentsTabOf } from "../agents/tabs.tsx";
 import type { AgentsTab } from "../agents/tabs.tsx";
@@ -18,31 +17,6 @@ import { loadFromCore } from "../load-from-core.tsx";
 // core checks on every call; the first agent's reach is Settings › Stephen's, so only
 // the others' is read here. The tab an admin is on is in the address
 // (`?tab=`), so a link or a reload leads back to it.
-
-/**
- * What an admin reads of every agent: each with its reach, its classes
- * and its wake-ups (`connections.agents`), with what each used this month
- * and the company's teams to name an audience by.
- */
-const readManaged = async (session: Session): Promise<ManagedAgents> => {
-  // What each used this month: none when core won't say, and the page
-  // then shows the agents without it.
-  const [agents, reach, [used]] = await Promise.all([
-    session.connections.agents(),
-    session.connections.stephenReach(),
-    Promise.allSettled([session.connections.agentsUsage()]),
-  ]);
-  return {
-    agents,
-    usage: Object.fromEntries(
-      (used.status === "fulfilled" ? used.value : []).map((usage) => [
-        usage.agentId,
-        usage,
-      ])
-    ),
-    teams: reach.teams,
-  };
-};
 
 /**
  * The agents people offered the company, and the people to name them by:
@@ -117,7 +91,7 @@ export const Route = createFileRoute("/_shell/agents/")({
         session.connections.ownAgents(),
         session.orgSettings.ownAgents(),
         // The company's agents, and those offered, for its admins.
-        admin ? readManaged(session) : undefined,
+        admin ? session.connections.agents() : undefined,
         admin ? readOffered(session) : undefined,
       ]);
       return {

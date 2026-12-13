@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
 import type {
   Agent,
+  AgentDetails,
   AgentInput,
   AgentSettings,
   AgentWake,
@@ -24,7 +25,6 @@ import { afterEach, describe, expect, it } from "vite-plus/test";
 import { AgentPage } from "./agent-page.tsx";
 import type { FirstAgentAccess } from "./agent-page.tsx";
 import { AgentsOverview } from "./agents-overview.tsx";
-import type { ManagedAgents } from "./agents-overview.tsx";
 import { OwnAgentsCard } from "./own-agents-admin.tsx";
 import type { AgentsTab, AgentTab } from "./tabs.tsx";
 
@@ -100,53 +100,26 @@ const failedWake: AgentWake = {
   lastOutcome: "model.no_provider",
 };
 
-const managed: ManagedAgents = {
-  agents: [
-    // The first agent's settings are Settings › Stephen's.
-    { ...stephen, settings: null, wakes: [] },
-    {
-      ...claire,
-      settings: settingsOf({ who: "teams", teams: ["team-finance"] }, 3),
-      wakes: [wake],
-    },
-    { ...milan, settings: settingsOf({ who: "nobody" }, 0), wakes: [] },
-  ],
-  usage: {
-    [claire.id]: {
-      agentId: claire.id,
-      month: "2026-11",
-      spent: 12.5,
-      spentBefore: 3,
-      requests: 40,
-      people: 4,
-      lastAt: "2026-11-12T08:00:00.000Z",
-    },
-    [milan.id]: {
-      agentId: milan.id,
-      month: "2026-11",
-      spent: 0,
-      spentBefore: 0,
-      requests: 0,
-      people: 0,
-      lastAt: null,
-    },
+const managed: AgentDetails[] = [
+  // The first agent's settings are Settings › Stephen's.
+  { ...stephen, settings: null, wakes: [] },
+  {
+    ...claire,
+    settings: settingsOf({ who: "teams", teams: ["team-finance"] }, 3),
+    wakes: [wake],
   },
-  teams,
-};
+  { ...milan, settings: settingsOf({ who: "nobody" }, 0), wakes: [] },
+];
 
-/** Every agent answers someone: none is only the admin's. */
-const allShared: ManagedAgents = {
-  ...managed,
-  agents: managed.agents.map((agent) =>
-    agent.id === milan.id
-      ? { ...agent, settings: settingsOf({ who: "everyone" }, 0) }
-      : agent
-  ),
-};
+/** Every agent has an audience. */
+const allShared = managed.map((agent) =>
+  agent.id === milan.id
+    ? { ...agent, settings: settingsOf({ who: "everyone" }, 0) }
+    : agent
+);
 
 /** What the admin's read has of the agent `id`. */
-const managedOf = (id: string) =>
-  managed.agents.find((agent) => agent.id === id);
+const managedOf = (id: string) => managed.find((agent) => agent.id === id);
 
 /** The first agent's access, as core keeps it for a company that changed nothing. */
 const firstAccess: FirstAgentAccess = {
@@ -459,7 +432,7 @@ describe("the company's agents, on pages of their own", () => {
         groups: ["Yours", "Only you see and ask these.", "Your company's"].map(
           (words) => text.includes(words)
         ),
-        alone: scribesCard?.text.includes("Just for me"),
+        scribe: scribesCard?.text,
         paused: idlesCard?.text.includes("Paused"),
         // A paused agent's Orb sleeps; one at work stands awake.
         asleep: [scribesCard?.orb?.state, idlesCard?.orb?.state],
@@ -471,7 +444,7 @@ describe("the company's agents, on pages of their own", () => {
         ],
         // Never the company's, whom nobody asks yet.
         groups: [true, true, false],
-        alone: true,
+        scribe: "ScribeScribe's job.",
         paused: true,
         asleep: ["idle", "sleep"],
         newAgent: true,
@@ -606,18 +579,13 @@ describe("the company's agents, on pages of their own", () => {
       });
     });
 
-    it("shows an admin every agent of the company under Organization, each card opening its page with whom it answers at its foot", async () => {
+    it("shows an admin every agent of the company under Organization, with just the most important exception on each card", async () => {
       await mounted(
         <Overview
           makes
-          managed={{
-            ...managed,
-            agents: managed.agents.map((agent) =>
-              agent.id === stephen.id
-                ? { ...agent, wakes: [failedWake] }
-                : agent
-            ),
-          }}
+          managed={managed.map((agent) =>
+            agent.id === stephen.id ? { ...agent, wakes: [failedWake] } : agent
+          )}
           // The admin isn't in Claire's teams; Milan is paused.
         />
       );
@@ -672,19 +640,14 @@ describe("the company's agents, on pages of their own", () => {
       });
       const [stephensCard, clairesCard, milansCard] = organization.cards;
       expect({
-        // Whom each answers, and how it stands.
-        claire: clairesCard?.text.includes("Finance"),
-        stephen: ["Everyone", "Last run failed"].map((words) =>
-          stephensCard?.text.includes(words)
-        ),
-        milan: ["Nobody yet", "Paused"].map((words) =>
-          milansCard?.text.includes(words)
-        ),
+        claire: clairesCard?.text,
+        stephen: stephensCard?.text,
+        milan: milansCard?.text,
         newAgent: organization.newAgent,
       }).toStrictEqual({
-        claire: true,
-        stephen: [true, true],
-        milan: [true, true],
+        claire: "ClaireChases invoices.Every weekday at 07:30",
+        stephen: "StephenStephen's job.",
+        milan: "MilanMilan's job.Paused",
         newAgent: true,
       });
     });
@@ -723,12 +686,7 @@ describe("the company's agents, on pages of their own", () => {
 
     it("offers New agent on an empty My agents tab when personal creation is on", async () => {
       await mounted(
-        <Overview
-          at="mine"
-          makes
-          makesOwn
-          managed={{ ...managed, agents: managed.agents.slice(0, 1) }}
-        />
+        <Overview at="mine" makes makesOwn managed={managed.slice(0, 1)} />
       );
       expect(tabs()).toStrictEqual([
         { name: "My agents", chosen: true },
@@ -747,14 +705,14 @@ describe("the company's agents, on pages of their own", () => {
       expect({
         tabs: tabs(),
         cards: cards().map(({ name, to, chat }) => ({ name, to, chat })),
-        alone: scribesCard?.text.includes("Just for me"),
+        scribe: scribesCard?.text,
       }).toStrictEqual({
         tabs: [
           { name: "My agents", chosen: true },
           { name: "Organization, 3 agents", chosen: false },
         ],
         cards: [{ name: "Scribe", to: "/agents/agent-scribe", chat: [] }],
-        alone: true,
+        scribe: "ScribeScribe's job.",
       });
     });
 
@@ -808,36 +766,47 @@ describe("the company's agents, on pages of their own", () => {
       });
     });
 
-    it("says with an admin's card what is worth knowing before opening it", async () => {
+    it("describes a card by its job and the same exception a reader sees", async () => {
       await mounted(
         <Overview
-          at="organization"
           makes
-          makesOwn={false}
-          managed={managed}
-          own={[]}
+          managed={[
+            {
+              ...stephen,
+              settings: settingsOf({ who: "everyone" }, 1),
+              wakes: [],
+            },
+            {
+              ...claire,
+              settings: settingsOf(
+                { who: "teams", teams: ["team-finance"] },
+                3
+              ),
+              wakes: [{ ...wake, cron: "30 7 * * 5" }],
+            },
+            {
+              ...milan,
+              state: "on",
+              settings: settingsOf({ who: "nobody" }, 0),
+              wakes: [],
+            },
+          ]}
         />
       );
-      // What the card's link is described by: read out with its name, and
-      // what grows inside the card for who rests on it.
-      const card = document.querySelector("a[href='/agents/agent-claire']");
-      const said = (card?.getAttribute("aria-describedby") ?? "")
-        .split(" ")
-        .map((id) => document.querySelector(`#${id}`)?.textContent ?? "")
-        .join(" ");
-      const when = new Intl.DateTimeFormat("en", {
-        day: "numeric",
-        month: "short",
-        hour: "numeric",
-        minute: "2-digit",
-      }).format(new Date("2026-11-13T06:30:00.000Z"));
-      expect(card?.textContent).toContain(`Next run ${when}`);
-      expect(said.split(when)).toHaveLength(2);
-      expect(
-        ["Finance", "Next run", "Model", "This month", "$12.50"].map((words) =>
-          said.includes(words)
-        )
-      ).toStrictEqual([true, true, true, true, true]);
+      const descriptions = [
+        ...document.querySelectorAll(
+          "ul[aria-label='Agents'] a[aria-describedby]"
+        ),
+      ].map((card) =>
+        (card.getAttribute("aria-describedby") ?? "")
+          .split(" ")
+          .map((id) => document.querySelector(`#${id}`)?.textContent)
+      );
+      expect(descriptions).toStrictEqual([
+        [stephen.job],
+        [claire.job, "Every Friday"],
+        [milan.job, "Not shared yet"],
+      ]);
     });
   });
 
@@ -919,20 +888,12 @@ describe("the company's agents, on pages of their own", () => {
 
     it("says nothing of whom an agent answers where core didn't say it, never that it answers everyone", async () => {
       // As where core doesn't say it.
-      const unread: ManagedAgents = {
-        ...managed,
-        agents: managed.agents.map((agent) => ({ ...agent, settings: null })),
-      };
+      const unread = managed.map((agent) => ({ ...agent, settings: null }));
       await mounted(
         <Overview makes={false} makesOwn={false} managed={unread} own={[]} />
       );
       const [firstCard, clairesCard] = cards();
-      const onCards = {
-        first: firstCard?.text.includes("Everyone"),
-        // No pill: neither everyone nor nobody.
-        claireEveryone: clairesCard?.text.includes("Everyone"),
-        claireNobody: clairesCard?.text.includes("Nobody yet"),
-      };
+      const onCards = { first: firstCard?.text, claire: clairesCard?.text };
       act(() => {
         root?.unmount();
       });
@@ -959,9 +920,8 @@ describe("the company's agents, on pages of their own", () => {
         access: panel?.textContent?.includes("Access isn't shown"),
         everyone: document.body.textContent?.includes("Everyone"),
       }).toStrictEqual({
-        first: true,
-        claireEveryone: false,
-        claireNobody: false,
+        first: "StephenStephen's job.",
+        claire: "ClaireChases invoices.Every weekday at 07:30",
         access: true,
         everyone: false,
       });

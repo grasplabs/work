@@ -1,5 +1,4 @@
-// The agent card's marker: its details grow in while the card is hovered or
-// its link has focus (agent-card.tsx).
+// The card's name and wash respond together when its link is hovered or focused.
 import * as stylex from "@stylexjs/stylex";
 
 export const agentCardMarker = stylex.defineMarker();
