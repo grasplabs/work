@@ -1,0 +1,217 @@
+// @vitest-environment happy-dom
+import type { ChatQuestion } from "@grasp-os/shared/chat";
+import type { Identity } from "@grasp-os/shared/rpc";
+import { SidebarProvider } from "@grasp-os/ui/components/sidebar";
+import { i18n } from "@lingui/core";
+import { I18nProvider } from "@lingui/react";
+import {
+  createMemoryHistory,
+  createRootRoute,
+  createRoute,
+  createRouter,
+  Outlet,
+  RouterProvider,
+} from "@tanstack/react-router";
+import { act } from "react";
+import { createRoot } from "react-dom/client";
+import type { Root } from "react-dom/client";
+import { afterEach, describe, expect, it } from "vite-plus/test";
+
+import {
+  activeChat,
+  forgetActiveChats,
+  setActiveChat,
+} from "../chat/active-chat.ts";
+import { ChatFooter } from "../chat/chat-body.tsx";
+import { ChatToggle } from "../chat/chat-toggle.tsx";
+import { GlobalChatProvider, useGlobalChat } from "../chat/global-chat.tsx";
+import { typeInPrompt } from "../chat/test-typing.ts";
+import { Route as apps } from "../routes/_shell.apps.index.tsx";
+import { Route as newApp } from "../routes/_shell.apps.new.tsx";
+import { withSessionOn } from "../test-core.ts";
+import { wordsOf } from "../test-words.ts";
+
+Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
+await Promise.all([
+  apps.options.component?.preload?.(),
+  newApp.options.component?.preload?.(),
+]);
+
+let root: Root | undefined;
+
+// Only the docked workspace has its box in the panel.
+const Dock = () => {
+  const chat = useGlobalChat();
+  return chat.stage.card ? <ChatFooter chat={chat} listening /> : null;
+};
+
+const settle = async () => {
+  await act(async () => {
+    const { promise, resolve } = Promise.withResolvers<boolean>();
+    setTimeout(() => {
+      resolve(true);
+    }, 0);
+    await promise;
+  });
+};
+
+const show = async (path: string, role: Identity["role"]) => {
+  const sent: { id: string; question: ChatQuestion }[] = [];
+  const session = {
+    apps: { overview: async () => await Promise.resolve([]) },
+    chats: {
+      offered: async () =>
+        await Promise.resolve({ models: ["openai/gpt-5"], efforts: {} }),
+      send: async (id: string, question: ChatQuestion) => {
+        sent.push({ id, question });
+        await Promise.resolve();
+      },
+      watch: async () => await Promise.withResolvers<never>().promise,
+      summary: async () => await Promise.withResolvers<never>().promise,
+    },
+  };
+  const top = createRootRoute({ component: Outlet });
+  const shell = createRoute({
+    id: "_shell",
+    getParentRoute: () => top,
+    beforeLoad: () => ({ identity: { role, userId: "person", name: "Sam" } }),
+    component: () => (
+      <SidebarProvider>
+        <GlobalChatProvider>
+          <Outlet />
+          <ChatToggle />
+          <Dock />
+        </GlobalChatProvider>
+      </SidebarProvider>
+    ),
+  });
+  const place = (route: string) => {
+    const location = { path: route, getParentRoute: () => shell };
+    // SAFETY: these are the paths and parent assigned by the generated route tree.
+    // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- see SAFETY
+    return location as never;
+  };
+  const router = createRouter({
+    routeTree: top.addChildren([
+      shell.addChildren([
+        apps.update(place("/apps/")),
+        newApp.update(place("/apps/new")),
+      ]),
+    ]),
+    context: { core: { withSession: withSessionOn(session) } },
+    history: createMemoryHistory({ initialEntries: [path] }),
+  });
+  const host = document.createElement("div");
+  document.body.append(host);
+  await act(async () => {
+    root = createRoot(host);
+    root.render(
+      <I18nProvider i18n={i18n}>
+        <RouterProvider router={router} />
+      </I18nProvider>
+    );
+    await router.load();
+  });
+  await settle();
+  return { router, sent };
+};
+
+const press = async (name: string) => {
+  const button = [...document.querySelectorAll("button")].find(
+    (item) => wordsOf(item) === name || item.getAttribute("aria-label") === name
+  );
+  if (button === undefined) {
+    throw new Error(`Missing button ${name}: ${document.body.textContent}`);
+  }
+  await act(async () => {
+    button.click();
+    await Promise.resolve();
+  });
+  await settle();
+};
+
+const panel = () =>
+  document
+    .querySelector('[aria-label="Show or hide the chat"]')
+    ?.getAttribute("aria-expanded");
+
+const promptBox = () => {
+  const box = document.querySelector('[role="textbox"]');
+  if (box === null) {
+    throw new Error("Missing composer");
+  }
+  return box;
+};
+
+const submit = async () => {
+  await act(async () => {
+    promptBox().closest("form")?.requestSubmit();
+    await Promise.resolve();
+  });
+  await settle();
+};
+
+describe("New app", () => {
+  afterEach(async () => {
+    act(() => {
+      root?.unmount();
+    });
+    document.body.replaceChildren();
+    forgetActiveChats();
+    localStorage.clear();
+    sessionStorage.clear();
+    await settle();
+  });
+
+  it("explains how to start on the canvas and keeps the chosen idea editable until sent", async () => {
+    const { sent, router } = await show("/apps/new", "builder");
+    expect(document.body.textContent).toContain(
+      "Describe your App in chat to get a plan you can review."
+    );
+    await press("Track open quotes");
+    await press("Onboard new hires");
+    expect(promptBox().textContent).toContain("their checklist");
+    expect(sent).toHaveLength(0);
+    act(() => {
+      typeInPrompt(promptBox(), " Include payroll.");
+    });
+    await press("Track invoice approvals");
+    await submit();
+    expect(sent[0]?.question.text).toContain("Include payroll.");
+    expect({
+      kind: sent[0]?.question.start?.make?.kind,
+      href: router.state.location.href,
+      personal: activeChat("chat"),
+    }).toStrictEqual({
+      kind: "app",
+      href: `/apps/new?chat=${sent[0]?.id}`,
+      personal: undefined,
+    });
+  });
+
+  it("restores a previously closed chat panel on return to Apps", async () => {
+    const { router } = await show("/apps/new", "builder");
+    expect(panel()).toBe("true");
+    await act(async () => {
+      await router.navigate({ to: "/apps" });
+    });
+    await settle();
+    expect(router.state.location.pathname).toBe("/apps");
+    expect(panel()).toBe("false");
+  });
+
+  it("resumes the chat in the address, leaving the personal chat alone", async () => {
+    setActiveChat("personal", "chat");
+    const { sent } = await show("/apps/new?chat=existing", "builder");
+    expect(activeChat()).toBe("existing");
+    expect(activeChat("chat")).toBe("personal");
+    expect(document.body.textContent).toContain("Continue in chat.");
+    expect(sent).toHaveLength(0);
+  });
+
+  it("takes a reader back to the Apps they can open", async () => {
+    const { router } = await show("/apps/new", "user");
+    expect(router.state.location.pathname).toBe("/apps");
+    expect(document.body.textContent).toContain("No Apps yet");
+  });
+});

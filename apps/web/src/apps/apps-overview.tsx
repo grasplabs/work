@@ -2,10 +2,8 @@ import type { AppOverview, AppReach } from "@grasp-os/shared/apps";
 import { canBuild } from "@grasp-os/shared/roles";
 import type { Identity } from "@grasp-os/shared/rpc";
 import { Badge } from "@grasp-os/ui/components/badge";
-import { Button } from "@grasp-os/ui/components/button";
 import {
   Empty,
-  EmptyContent,
   EmptyDescription,
   EmptyHeader,
   EmptyMedia,
@@ -30,7 +28,6 @@ import {
   ArchiveIcon,
   Icon,
   Maximize2Icon,
-  PlusIcon,
   SearchIcon,
   SettingsIcon,
   UndoIcon,
@@ -63,8 +60,7 @@ import type { Transition } from "./app-status.tsx";
 // search over the names share one baseline under the title, clear of the
 // chat's toggle at the pane's top end: nothing stands at the header's end.
 // For who builds, New app is the gallery's quiet first card (not among the
-// Apps shared with them, nor while searching), which starts a chat to make
-// one (the normal chat page, `/?make=app`).
+// Apps shared with them, nor while searching). It opens the New app workspace.
 
 // The width under which the tabs and the search stack, measured on the page's
 // own column, as Damsko's PageHeaderToolbar stacks its start and its end.
@@ -219,26 +215,18 @@ const newestFirst = (apps: readonly AppOverview[]): AppOverview[] =>
 /** The tabs, in order: the first with Apps in it is shown first. */
 const REACHES: readonly AppReach[] = ["mine", "shared", "company"];
 
-/** Build new app, where there is no App yet: a chat to make one, on the normal chat page. */
-const BuildNewApp = () => (
-  <Button asChild variant="default">
-    <Link search={{ make: "app" }} to="/">
-      <Icon icon={PlusIcon} />
-      <Trans>Build new app</Trans>
-    </Link>
-  </Button>
-);
-
 /** One tab's Apps, or why it has none. */
 const AppsTab = ({
   apps,
   asked,
   builds,
+  hasApps,
   reach,
 }: {
   apps: readonly AppOverview[];
   asked: string;
   builds: boolean;
+  hasApps: boolean;
   reach: AppReach;
 }) => {
   const { t } = useLingui();
@@ -260,23 +248,20 @@ const AppsTab = ({
         ) : undefined
       }
       empty={
-        asked === "" ? (
+        hasApps || !offers ? (
           <Empty>
             <EmptyHeader>
-              <EmptyMedia illustration="nothing" />
-              <EmptyDescription>{none[reach]}</EmptyDescription>
-            </EmptyHeader>
-          </Empty>
-        ) : (
-          <Empty>
-            <EmptyHeader>
-              <EmptyMedia illustration="search" />
+              <EmptyMedia illustration={asked === "" ? "nothing" : "search"} />
               <EmptyDescription>
-                <Trans>No App is called “{asked}”</Trans>
+                {asked === "" ? (
+                  none[reach]
+                ) : (
+                  <Trans>No App is called “{asked}”</Trans>
+                )}
               </EmptyDescription>
             </EmptyHeader>
           </Empty>
-        )
+        ) : null
       }
     >
       {apps.map((overview) => (
@@ -318,12 +303,10 @@ export const AppsOverview = ({
     shared: t`Shared apps`,
     company: t`Company apps`,
   };
-  const build = <BuildNewApp />;
   return (
     <CalmPage>
       {/* Nothing at the header's end: New app is the gallery's first card. */}
       <PageHeader
-        // What the Apps are, once there are some; with none, the empty state says so.
         description={
           apps.length === 0 ? undefined : (
             <Trans>Tools your company built with Grasp, ready to open.</Trans>
@@ -331,19 +314,12 @@ export const AppsOverview = ({
         }
         title={<Trans>Apps</Trans>}
       />
-      {apps.length === 0 ? (
+      {apps.length === 0 && !builds ? (
         <Empty size="lg">
           <EmptyHeader>
             <EmptyMedia illustration="nothing" />
             <EmptyTitle>{t`No Apps yet`}</EmptyTitle>
-            {/* Only who builds is told what to do. */}
-            {builds ? (
-              <EmptyDescription>
-                <Trans>Say what you want to build, and Grasp builds it.</Trans>
-              </EmptyDescription>
-            ) : null}
           </EmptyHeader>
-          {builds ? <EmptyContent>{build}</EmptyContent> : null}
         </Empty>
       ) : (
         <Tabs
@@ -385,6 +361,7 @@ export const AppsOverview = ({
                 apps={found(reach)}
                 asked={asked}
                 builds={builds}
+                hasApps={apps.length > 0}
                 reach={reach}
               />
             </TabsContent>

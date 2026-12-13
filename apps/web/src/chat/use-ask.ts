@@ -27,7 +27,7 @@ import {
 } from "./chat-starts.ts";
 import { useFollowedChat } from "./chat-watch.ts";
 import type { Problem, StopNote } from "./dictation.ts";
-import { emptyDraft, moveNewDraft, useDraft } from "./drafts.ts";
+import { draftKeyOf, emptyDraft, moveNewDraft, useDraft } from "./drafts.ts";
 import type { BoxMention } from "./mentions.tsx";
 import { chatMentionsOf } from "./mentions.tsx";
 import {
@@ -300,13 +300,16 @@ export const useAsk = (
   const [returnedWhy, setReturnedWhy] = useState<string>();
   // The chat what is typed belongs to, and the chat a question asked here
   // made: the box is that one's still once it opens.
-  const [draftOf, setDraftOf] = useState(chatId);
+  // Two empty slots can have different drafts. Never carry the files
+  // attached to the personal chat into New app (or the other way round).
+  const draftKey = draftKeyOf(identity.userId, chatId, draftScope);
+  const [draftOf, setDraftOf] = useState(draftKey);
   const [made, setMade] = useState<string>();
   // Which box the draft is in: another once the box shows another chat's
   // draft, the same when a question made the chat it shows from its own.
   const [box, setBox] = useState(0);
-  if (chatId !== draftOf) {
-    setDraftOf(chatId);
+  if (draftKey !== draftOf) {
+    setDraftOf(draftKey);
     if (chatId === undefined || chatId !== made) {
       setBox(box + 1);
       setFiles([]);
@@ -338,7 +341,7 @@ export const useAsk = (
     setReturnedWhy(here.state.failed);
     // The box's own: none when it just turned to this chat, its files
     // left with the chat it showed.
-    const back = filesBack(here.files, chatId === draftOf ? files : []);
+    const back = filesBack(here.files, draftKey === draftOf ? files : []);
     setFiles(back.files);
     if (back.problem !== undefined) {
       setFileProblem(back.problem);

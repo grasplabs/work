@@ -39,6 +39,7 @@ import {
 import type { ChatPresence } from "./chat-presence.ts";
 import { stageOf } from "./chat-stage.ts";
 import {
+  newAppSlot,
   slotOf,
   subjectOf,
   subjectWords,
@@ -48,6 +49,7 @@ import { useFollowedChat } from "./chat-watch.ts";
 import type { BoxMention } from "./mentions.tsx";
 import type { SourceName } from "./sources.tsx";
 import { useAsk } from "./use-ask.ts";
+import type { AskOptions } from "./use-ask.ts";
 
 /** Narrower than this, a phone or a narrow window: the chat stands docked, never floating. */
 const narrowQuery = "(max-width: 767px)";
@@ -143,7 +145,11 @@ const usePresenceHere = (): ChatPresence => {
  */
 const useChatWords = (): ChatWords => {
   const { t, i18n } = useLingui();
-  const subject = subjectOf(useShownSlot());
+  const slot = useShownSlot();
+  if (slot === newAppSlot) {
+    return { title: t`New app`, placeholder: t`Describe the App you need` };
+  }
+  const subject = subjectOf(slot);
   if (subject !== undefined) {
     const { title, placeholder } = subjectWords;
     return {
@@ -170,6 +176,16 @@ const useQuestionSubject = (
   return { about, name: about === undefined ? undefined : name };
 };
 
+const askOptions = (
+  slot: ChatSlot,
+  subject: ChatSubject | undefined
+): AskOptions | undefined => {
+  if (slot === newAppSlot) {
+    return { make: { kind: "app" } };
+  }
+  return subject === undefined ? undefined : { subject };
+};
+
 const useGlobalChatValue = () => {
   const presence = usePresenceHere();
   const available = presence.placements.length > 0;
@@ -192,7 +208,7 @@ const useGlobalChatValue = () => {
     offered?.models,
     offered?.efforts,
     slot,
-    subject.about === undefined ? undefined : { subject: subject.about }
+    askOptions(slot, subject.about)
   );
   // Read once the chat's follow said what it worked on, never before.
   const builds = useChatBuilds(
@@ -212,7 +228,7 @@ const useGlobalChatValue = () => {
   const roomBeside = !useMatches(narrowQuery);
   // About the page's subject, it opens and closes as anywhere else: where
   // the person last left it (chat-layout.ts), docked beside the page.
-  const about = subjectOf(slot) !== undefined;
+  const about = slot === newAppSlot || subjectOf(slot) !== undefined;
   // A subject's page has it docked, wherever it was put elsewhere.
   const placement = about
     ? (placementOn(presence, layout.placement) ?? layout.placement)
