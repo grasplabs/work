@@ -16,7 +16,7 @@ import {
   RouterProvider,
   useRouterState,
 } from "@tanstack/react-router";
-import { act } from "react";
+import { act, useState } from "react";
 import { createRoot } from "react-dom/client";
 import type { Root } from "react-dom/client";
 import { afterEach, describe, expect, it } from "vite-plus/test";
@@ -133,21 +133,43 @@ const readFor = (role: MemberRole): WorkflowRead => {
   };
 };
 
-/** Settings, its dialog the one the address names. */
+/**
+ * Whom the workflow is shared with as the page reads it again once Who
+ * can use it closes: what was shared in the dialog.
+ */
+const reread: { sharedWith: string[] } = { sharedWith: [] };
+
+/** Settings, its dialog the one the address names, as the page holds it. */
 const SettingsAt = ({ read }: { read: WorkflowRead }) => {
   const section = useRouterState({
     select: (state) => workflowSearchOf(state.location.search).section,
   });
-  return <WorkflowSettings read={read} section={section} />;
+  const [who, setWho] = useState(read.who);
+  return (
+    <WorkflowSettings
+      onSharingClosed={() => {
+        setWho(reread.sharedWith);
+      }}
+      read={{ ...read, who }}
+      section={section}
+    />
+  );
 };
 
 /** Settings at `address`, for a reader in `role`. */
-const shown = async (role: MemberRole, address: string) => {
+const shown = async (
+  role: MemberRole,
+  address: string,
+  { failsFirst = false }: { failsFirst?: boolean } = {}
+) => {
   const asked: string[] = [];
   const workflowResources = {
     startForm: async (id: string): Promise<WorkflowStartForm> => {
       await Promise.resolve();
       asked.push(`startForm ${id}`);
+      if (failsFirst && asked.length === 1) {
+        throw new Error("The start form couldn't be read.");
+      }
       return form;
     },
   };
@@ -157,6 +179,10 @@ const shown = async (role: MemberRole, address: string) => {
         workflowResources: typeof workflowResources;
       }) => Promise<T>
     ): Promise<T> => await action({ workflowResources }),
+    connected: false,
+    onConnected: () => () => {
+      // Nothing to stop listening to.
+    },
   };
   const rootRoute = createRootRoute({ component: Outlet });
   const page = createRoute({
@@ -281,6 +307,54 @@ describe("a workflow's settings, through its page's address", () => {
         "What it may use",
         "History: 26.12.2 is live",
       ],
+    });
+  });
+
+  it("reads what a run asks for again on Try again, after a read that failed", async () => {
+    const { asked } = await shown(
+      "builder",
+      "/workflows/workflow-1?view=settings&section=parameters",
+      { failsFirst: true }
+    );
+    const failed = !document.body.textContent.includes("supplierText");
+    await act(async () => {
+      [...document.querySelectorAll("button")]
+        .findLast((each) => each.textContent.includes("Try again"))
+        ?.click();
+      await settled();
+    });
+
+    expect({
+      failed,
+      asked,
+      input: document.body.textContent.includes("supplierText"),
+    }).toStrictEqual({
+      failed: true,
+      asked: ["startForm workflow-1", "startForm workflow-1"],
+      input: true,
+    });
+  });
+
+  it("says whom it is shared with as the page reads it again once Who can use it closes", async () => {
+    reread.sharedWith = ["Finance", "Sales"];
+    await shown(
+      "builder",
+      "/workflows/workflow-1?view=settings&section=sharing"
+    );
+    const before = openers().find((row) => row.startsWith("Who can use it"));
+    await act(async () => {
+      document.activeElement?.dispatchEvent(
+        new KeyboardEvent("keydown", { key: "Escape", bubbles: true })
+      );
+      await settled();
+    });
+
+    expect({
+      before,
+      after: openers().find((row) => row.startsWith("Who can use it")),
+    }).toStrictEqual({
+      before: "Who can use it: Finance",
+      after: "Who can use it: Finance and Sales",
     });
   });
 });

@@ -515,7 +515,7 @@ const runOf = (
 
 /**
  * Each published version's label, by its number, as History names it;
- * undefined until the versions are read.
+ * undefined when the versions couldn't be read.
  */
 const labelsOf = (
   versions: Loaded<WorkflowResourceVersion[]>
@@ -716,6 +716,10 @@ const WorkflowResourceView = ({
                 workflow={resource.id}
               />
             ) : null,
+          }}
+          onSharingClosed={() => {
+            reread();
+            setShares((before) => before + 1);
           }}
           section={section}
         />

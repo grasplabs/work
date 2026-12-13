@@ -1425,7 +1425,7 @@ describe("what an event source received", () => {
     expect({
       admin: workflowsOf(await admin.api.workflowResources.sources.list()),
       // Not even its own trigger's builder: what they may see is their
-      // workflow's Triggers tab.
+      // workflow's Settings › When it runs.
       itsBuilder: workflowsOf(
         await paid.builder.api.workflowResources.sources.list()
       ),

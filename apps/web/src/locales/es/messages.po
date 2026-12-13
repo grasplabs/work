@@ -11686,8 +11686,8 @@ msgid "Its runs kept failing to start, so it starts no more until whoever made i
 msgstr "Sus ejecuciones no lograban iniciarse, así que no inicia nada más hasta que quien lo creó lo vuelva a activar."
 
 #: src/home/home-item-details.ts
-msgid "Its runs kept failing to start, so it starts no more. Fix what stopped them, then turn it on again in the workflow's Triggers: it goes on from its next time."
-msgstr "Sus ejecuciones fallaban una y otra vez al iniciarse, así que ya no se inicia. Corrige lo que las detuvo y vuelve a activarlo en los disparadores del flujo de trabajo: sigue a partir de su próxima vez."
+msgid "Its runs kept failing to start, so it starts no more. Fix what stopped them, then turn it on again in the workflow's Settings › When it runs: it goes on from its next time."
+msgstr "Sus ejecuciones fallaban una y otra vez al iniciarse, así que ya no se inicia. Corrige lo que las detuvo y vuelve a activarlo en Ajustes › Cuándo se ejecuta del flujo de trabajo: sigue a partir de su próxima vez."
 
 #: src/agents/agent-status.tsx
 msgid "Its schedule is paused"
@@ -12176,7 +12176,7 @@ msgstr "Admitir"
 
 #: src/workflows/ask-stephen.tsx
 msgid "Let people ask Stephen to start it"
-msgstr "Dejar que se lo pidan a Stephen"
+msgstr "Permitir iniciarlo con Stephen"
 
 #: src/agents/own-agents-admin.tsx
 msgid "Let people make agents of their own"
@@ -14238,8 +14238,8 @@ msgid "None yet"
 msgstr "Aún ninguno"
 
 #: src/settings/event-sources.tsx
-msgid "None yet: a workflow starts on its events from the workflow's Triggers tab."
-msgstr "Ninguno aún: un flujo de trabajo empieza con sus eventos desde la pestaña Disparadores del flujo."
+msgid "None yet: a workflow starts on its events from the workflow's Settings › When it runs."
+msgstr "Ninguno aún: un flujo de trabajo empieza con sus eventos desde Ajustes › Cuándo se ejecuta del flujo."
 
 #: src/workflows/resource-params.tsx
 msgid "None yet. Ask Grasp in its chat to add one."
@@ -15336,10 +15336,6 @@ msgstr "Abrir el chat"
 msgid "Open external link?"
 msgstr "¿Abrir enlace externo?"
 
-#: src/workflows/unapproved-start.tsx
-msgid "Open Files and apps"
-msgstr "Abrir Archivos y apps"
-
 #: src/apps/app-page.tsx
 #: src/apps/app-workspace.tsx
 #: src/apps/apps-overview.tsx
@@ -15443,6 +15439,10 @@ msgstr "Abierta hasta"
 #: src/brain/sources-page.tsx
 msgid "Open version {version}"
 msgstr "Abrir la versión {version}"
+
+#: src/workflows/unapproved-start.tsx
+msgid "Open What it may use"
+msgstr "Abrir Lo que puede usar"
 
 #: src/workflows/run-panel.tsx
 msgid "Open workflow"
@@ -19604,8 +19604,8 @@ msgid "Someone else changed who can use this connection. Reload the page, then m
 msgstr "Otra persona cambió quién puede usar esta conexión. Vuelve a cargar la página y haz tu cambio."
 
 #: src/home/home-item-details.ts
-msgid "Someone else made another version of this workflow live. Your triggers start it from now on, acting as you. Its History shows who changed what; turn a trigger off in its Triggers if you don't want that."
-msgstr "Otra persona ha publicado otra versión de este flujo de trabajo. Tus disparadores la inician a partir de ahora, en tu nombre. Su historial muestra quién cambió qué; desactiva un disparador en sus disparadores si no quieres que sea así."
+msgid "Someone else made another version of this workflow live. Your triggers start it from now on, acting as you. Its Settings › History shows who changed what; turn a trigger off in its Settings › When it runs if you don't want that."
+msgstr "Otra persona ha publicado otra versión de este flujo de trabajo. Tus disparadores la inician a partir de ahora, en tu nombre. Ajustes › Historial muestra quién cambió qué; desactiva un disparador en Ajustes › Cuándo se ejecuta si no quieres que sea así."
 
 #: src/error-words.ts
 msgid "Someone else published at the same time. Reload the page, then publish again."
@@ -23114,8 +23114,8 @@ msgid "This run failed because the workflow gave a result in the wrong form. Ask
 msgstr "Esta ejecución falló porque el flujo de trabajo dio un resultado con un formato incorrecto. Pide a Grasp en el chat que corrija el flujo de trabajo."
 
 #: src/error-words.ts
-msgid "This run failed because the workflow keeps too much between runs. Reset what it keeps under the workflow's Settings › Parameters, or ask Grasp in the chat to fix it."
-msgstr "Esta ejecución falló porque el flujo de trabajo guarda demasiado entre ejecuciones. Restablece lo que guarda en Ajustes › Parámetros del flujo de trabajo o pide a Grasp en el chat que lo corrija."
+msgid "This run failed because the workflow keeps too much between runs. Reset what it keeps under the workflow's Settings › What it asks for, or ask Grasp in the chat to fix it."
+msgstr "Esta ejecución falló porque el flujo de trabajo guarda demasiado entre ejecuciones. Restablece lo que guarda en Ajustes › Lo que pide del flujo de trabajo o pide a Grasp en el chat que lo corrija."
 
 #: src/error-words.ts
 msgid "This run failed."
@@ -23423,8 +23423,8 @@ msgid "This workflow can't be deleted: another workflow or a trigger still uses 
 msgstr "Este flujo de trabajo no se puede eliminar: otro flujo de trabajo o un disparador todavía lo usa."
 
 #: src/error-words.ts
-msgid "This workflow can't start until an admin approves what it uses. Ask an admin to approve it under the workflow's Settings › Files and apps."
-msgstr "Este flujo de trabajo no puede iniciarse hasta que un administrador apruebe lo que usa. Pide a un administrador que lo apruebe en Ajustes › Archivos y apps del flujo de trabajo."
+msgid "This workflow can't start until an admin approves what it uses. Ask an admin to approve it under the workflow's Settings › What it may use."
+msgstr "Este flujo de trabajo no puede iniciarse hasta que un administrador apruebe lo que usa. Pide a un administrador que lo apruebe en Ajustes › Lo que puede usar del flujo de trabajo."
 
 #: src/error-words.ts
 msgid "This workflow couldn't be prepared, so it wasn't published. Contact Grasp support."

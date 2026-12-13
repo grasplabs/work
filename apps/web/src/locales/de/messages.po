@@ -11686,8 +11686,8 @@ msgid "Its runs kept failing to start, so it starts no more until whoever made i
 msgstr "Seine Ausführungen konnten immer wieder nicht starten, daher startet er nichts mehr, bis die Person, die ihn angelegt hat, ihn wieder einschaltet."
 
 #: src/home/home-item-details.ts
-msgid "Its runs kept failing to start, so it starts no more. Fix what stopped them, then turn it on again in the workflow's Triggers: it goes on from its next time."
-msgstr "Seine Ausführungen konnten immer wieder nicht starten, deshalb startet er nicht mehr. Beheben Sie, was sie aufgehalten hat, und schalten Sie ihn dann in den Auslösern des Workflows wieder ein: Er macht ab seinem nächsten Termin weiter."
+msgid "Its runs kept failing to start, so it starts no more. Fix what stopped them, then turn it on again in the workflow's Settings › When it runs: it goes on from its next time."
+msgstr "Seine Ausführungen konnten immer wieder nicht starten, deshalb startet er nicht mehr. Beheben Sie, was sie aufgehalten hat, und schalten Sie ihn dann unter Einstellungen › Wann er läuft des Workflows wieder ein: Er macht ab seinem nächsten Termin weiter."
 
 #: src/agents/agent-status.tsx
 msgid "Its schedule is paused"
@@ -14238,8 +14238,8 @@ msgid "None yet"
 msgstr "Noch keine"
 
 #: src/settings/event-sources.tsx
-msgid "None yet: a workflow starts on its events from the workflow's Triggers tab."
-msgstr "Noch keiner: Ein Workflow startet auf ihre Events über den Tab „Auslöser“ des Workflows."
+msgid "None yet: a workflow starts on its events from the workflow's Settings › When it runs."
+msgstr "Noch keiner: Ein Workflow startet auf ihre Events über Einstellungen › Wann er läuft des Workflows."
 
 #: src/workflows/resource-params.tsx
 msgid "None yet. Ask Grasp in its chat to add one."
@@ -15155,7 +15155,7 @@ msgstr "Nur wenn die Bedingung zutrifft"
 #: src/drafts/share-with-team.tsx
 #: src/workflows/workflow-settings.tsx
 msgid "Only its builders"
-msgstr "Nur seine Ersteller"
+msgstr "Nur die Ersteller"
 
 #: src/apps/app-settings.tsx
 msgid "Only its builders change these settings."
@@ -15336,10 +15336,6 @@ msgstr "Chat öffnen"
 msgid "Open external link?"
 msgstr "Externen Link öffnen?"
 
-#: src/workflows/unapproved-start.tsx
-msgid "Open Files and apps"
-msgstr "Dateien und Apps öffnen"
-
 #: src/apps/app-page.tsx
 #: src/apps/app-workspace.tsx
 #: src/apps/apps-overview.tsx
@@ -15443,6 +15439,10 @@ msgstr "Offen bis"
 #: src/brain/sources-page.tsx
 msgid "Open version {version}"
 msgstr "Version {version} öffnen"
+
+#: src/workflows/unapproved-start.tsx
+msgid "Open What it may use"
+msgstr "„Was er nutzen darf“ öffnen"
 
 #: src/workflows/run-panel.tsx
 msgid "Open workflow"
@@ -19604,8 +19604,8 @@ msgid "Someone else changed who can use this connection. Reload the page, then m
 msgstr "Jemand anderes hat geändert, wer diese Verbindung nutzen kann. Laden Sie die Seite neu und nehmen Sie dann Ihre Änderung vor."
 
 #: src/home/home-item-details.ts
-msgid "Someone else made another version of this workflow live. Your triggers start it from now on, acting as you. Its History shows who changed what; turn a trigger off in its Triggers if you don't want that."
-msgstr "Jemand anderes hat eine andere Version dieses Workflows live geschaltet. Ihre Auslöser starten ab jetzt diese, in Ihrem Namen. Im Verlauf sehen Sie, wer was geändert hat; schalten Sie einen Auslöser in den Auslösern aus, wenn Sie das nicht möchten."
+msgid "Someone else made another version of this workflow live. Your triggers start it from now on, acting as you. Its Settings › History shows who changed what; turn a trigger off in its Settings › When it runs if you don't want that."
+msgstr "Jemand anderes hat eine andere Version dieses Workflows live geschaltet. Ihre Auslöser starten ab jetzt diese, in Ihrem Namen. Unter Einstellungen › Verlauf sehen Sie, wer was geändert hat; schalten Sie einen Auslöser unter Einstellungen › Wann er läuft aus, wenn Sie das nicht möchten."
 
 #: src/error-words.ts
 msgid "Someone else published at the same time. Reload the page, then publish again."
@@ -23114,8 +23114,8 @@ msgid "This run failed because the workflow gave a result in the wrong form. Ask
 msgstr "Diese Ausführung ist fehlgeschlagen, weil der Workflow ein Ergebnis in der falschen Form geliefert hat. Bitten Sie Grasp im Chat, den Workflow zu beheben."
 
 #: src/error-words.ts
-msgid "This run failed because the workflow keeps too much between runs. Reset what it keeps under the workflow's Settings › Parameters, or ask Grasp in the chat to fix it."
-msgstr "Diese Ausführung ist fehlgeschlagen, weil der Workflow zu viel zwischen Ausführungen behält. Setzen Sie das Behaltene unter Einstellungen › Parameter des Workflows zurück, oder bitten Sie Grasp im Chat, es zu beheben."
+msgid "This run failed because the workflow keeps too much between runs. Reset what it keeps under the workflow's Settings › What it asks for, or ask Grasp in the chat to fix it."
+msgstr "Diese Ausführung ist fehlgeschlagen, weil der Workflow zu viel zwischen Ausführungen behält. Setzen Sie das Behaltene unter Einstellungen › Was er braucht des Workflows zurück, oder bitten Sie Grasp im Chat, es zu beheben."
 
 #: src/error-words.ts
 msgid "This run failed."
@@ -23423,8 +23423,8 @@ msgid "This workflow can't be deleted: another workflow or a trigger still uses 
 msgstr "Dieser Workflow kann nicht gelöscht werden: Ein anderer Workflow oder ein Auslöser nutzt ihn noch."
 
 #: src/error-words.ts
-msgid "This workflow can't start until an admin approves what it uses. Ask an admin to approve it under the workflow's Settings › Files and apps."
-msgstr "Dieser Workflow kann erst starten, wenn ein Admin genehmigt, was er nutzt. Bitten Sie einen Admin, es unter Einstellungen › Dateien und Apps des Workflows zu genehmigen."
+msgid "This workflow can't start until an admin approves what it uses. Ask an admin to approve it under the workflow's Settings › What it may use."
+msgstr "Dieser Workflow kann erst starten, wenn ein Admin genehmigt, was er nutzt. Bitten Sie einen Admin, es unter Einstellungen › Was er nutzen darf des Workflows zu genehmigen."
 
 #: src/error-words.ts
 msgid "This workflow couldn't be prepared, so it wasn't published. Contact Grasp support."

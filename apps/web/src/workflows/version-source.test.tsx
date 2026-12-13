@@ -52,15 +52,24 @@ const published = (version: number): WorkflowResourceVersion => ({
   createdAt: "2026-10-30T09:00:00.000Z",
 });
 
-/** The section for a builder when `builder`: what core was asked. */
-const shown = async (builder: boolean): Promise<unknown[]> => {
+/** Holds version 1's source back until `answer` is called. */
+const held = Promise.withResolvers<null>();
+
+/**
+ * The section for a builder when `builder`: what core was asked. With
+ * `holding`, core answers version 1's source only once `held` resolves.
+ */
+const shown = async (builder: boolean, holding = false): Promise<unknown[]> => {
   const asked: unknown[] = [];
   const workflowResources = {
     source: async (id: string, version: number) => {
-      await Promise.resolve();
+      await (holding && version === 1 ? held.promise : Promise.resolve());
       asked.push({ source: id, version });
       return {
-        files: { "code/workflow.ts": "export default {};" },
+        files: {
+          [holding ? `code/v${version}.ts` : "code/workflow.ts"]:
+            "export default {};",
+        },
       };
     },
   };
@@ -172,5 +181,25 @@ describe("a version's source", () => {
       asked,
       dialog: document.querySelector('[role="dialog"]'),
     }).toStrictEqual({ asked: [], dialog: null });
+  });
+
+  it("shows the version opened last when an earlier one's answer comes after it", async () => {
+    await shown(true, true);
+    await press("Source of 1");
+    await press("Source of 2");
+    await act(async () => {
+      held.resolve(null);
+      await settled();
+    });
+
+    expect({
+      title: document.querySelector('[role="dialog"] h2')?.textContent.trim(),
+      downloads: [...document.querySelectorAll("button")]
+        .map((each) => each.getAttribute("aria-label"))
+        .filter((label) => label?.startsWith("Download") === true),
+    }).toStrictEqual({
+      title: "Source files of 26.11.2",
+      downloads: ["Download definition.json", "Download code/v2.ts"],
+    });
   });
 });

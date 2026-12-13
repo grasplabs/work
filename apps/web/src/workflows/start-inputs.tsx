@@ -4,7 +4,7 @@ import type { MessageDescriptor } from "@lingui/core";
 import { msg } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
 
-import { useCoreRead } from "../apps/use-core-read.ts";
+import { useHeldCoreRead } from "../apps/use-core-read.ts";
 import { LoadingLines, NotLoadedState } from "../frame/page-states.tsx";
 import { FactRow } from "../frame/setting-row.tsx";
 import { GroupLine, SettingsGroup } from "../frame/settings-group.tsx";
@@ -100,7 +100,8 @@ const InputRows = ({ form }: { form: WorkflowStartForm }) => {
 
 /** A live version's start form, read as this shows. */
 const LiveInputs = ({ workflow, live }: { workflow: string; live: number }) => {
-  const form = useCoreRead(
+  // Read here, not by the page's loaders: Try again reads it again.
+  const { loaded: form, again } = useHeldCoreRead(
     `${workflow}/${live}`,
     async (session) => await session.workflowResources.startForm(workflow)
   );
@@ -110,7 +111,7 @@ const LiveInputs = ({ workflow, live }: { workflow: string; live: number }) => {
   return form.state === "ready" ? (
     <InputRows form={form.data} />
   ) : (
-    <NotLoadedState page={form} />
+    <NotLoadedState again={again} page={form} />
   );
 };
 

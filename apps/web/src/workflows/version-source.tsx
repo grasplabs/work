@@ -29,10 +29,9 @@ import { useLingui } from "@lingui/react/macro";
 import { useState } from "react";
 import type { ReactNode } from "react";
 
-import { ErrorText } from "../error-text.tsx";
-import { LoadingLines } from "../frame/page-states.tsx";
+import { useHeldCoreRead } from "../apps/use-core-read.ts";
+import { LoadingLines, NotLoadedState } from "../frame/page-states.tsx";
 import type { Loaded } from "../load-from-core.tsx";
-import { useCoreAction } from "../use-core-action.ts";
 
 // Any published version of an independent workflow, for its builders
 // (GRA-1329): its definition, as published (`versions.definition`), and
@@ -102,6 +101,43 @@ const SourceFiles = ({ files }: { files: WorkflowVersionSource["files"] }) => {
 };
 
 /**
+ * One version's source files, read as they show: keyed on the version, so
+ * a read for another one opened before it never lands here, and Try again
+ * reads them once more.
+ */
+const SourceOf = ({
+  workflow,
+  version,
+}: {
+  workflow: string;
+  version: number;
+}) => {
+  const { loaded, again } = useHeldCoreRead(
+    `${workflow}/${version}`,
+    async (session): Promise<WorkflowVersionSource["files"]> => {
+      const [definition, { files }] = await Promise.all([
+        session.versions.definition(
+          { kind: "workflow", id: workflow },
+          version
+        ),
+        session.workflowResources.source(workflow, version),
+      ]);
+      return definition === null
+        ? files
+        : { [definitionPath]: definition, ...files };
+    }
+  );
+  if (loaded === undefined) {
+    return <LoadingLines lines={2} />;
+  }
+  return loaded.state === "ready" ? (
+    <SourceFiles files={loaded.data} />
+  ) : (
+    <NotLoadedState again={again} page={loaded} />
+  );
+};
+
+/**
  * History, handed `open` to show a version's source files; for its
  * builders, the dialog that shows them.
  */
@@ -118,58 +154,18 @@ export const VersionSource = ({
   children: (open: (version: number) => void) => ReactNode;
 }) => {
   const { t } = useLingui();
-  const { busy, failure, run, clear } = useCoreAction();
   const [shown, setShown] = useState<number>();
-  const [source, setSource] = useState<{
-    version: number;
-    files: WorkflowVersionSource["files"];
-  }>();
   const nameOf = (version: number): string =>
     (versions.state === "ready"
       ? versions.data.find((each) => each.version === version)?.label
       : undefined) ?? t`Version ${version}`;
   const open = (version: number): void => {
     // Core gives a version's source to its builders alone.
-    if (!builder) {
-      return;
+    if (builder) {
+      setShown(version);
     }
-    clear();
-    setShown(version);
-    setSource(undefined);
-    const read = async (): Promise<void> => {
-      const done = await run(
-        async (session) =>
-          await Promise.all([
-            session.versions.definition(
-              { kind: "workflow", id: workflow },
-              version
-            ),
-            session.workflowResources.source(workflow, version),
-          ]),
-        undefined,
-        { repeatable: true }
-      );
-      if (done !== undefined) {
-        const [definition, { files }] = done;
-        setSource({
-          version,
-          files:
-            definition === null
-              ? files
-              : { [definitionPath]: definition, ...files },
-        });
-      }
-    };
-    void read();
   };
   const label = shown === undefined ? "" : nameOf(shown);
-  // The files of the version shown, once read; until then a wait, unless
-  // reading them failed, which the dialog says.
-  const files =
-    !busy && source !== undefined && source.version === shown
-      ? source.files
-      : undefined;
-  const waiting = failure === undefined ? <LoadingLines lines={2} /> : null;
   return (
     <>
       {children(open)}
@@ -187,8 +183,9 @@ export const VersionSource = ({
               <DialogTitle>{t`Source files of ${label}`}</DialogTitle>
             </DialogHeader>
             <DialogBody>
-              <ErrorText>{failure}</ErrorText>
-              {files === undefined ? waiting : <SourceFiles files={files} />}
+              {shown === undefined ? null : (
+                <SourceOf version={shown} workflow={workflow} />
+              )}
             </DialogBody>
           </DialogContent>
         </Dialog>

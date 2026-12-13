@@ -441,9 +441,16 @@ const DialogPart = ({
 export const WorkflowSettings = ({
   section: asked,
   read,
+  onSharingClosed,
 }: {
   section: WorkflowSettingsSection | undefined;
   read: WorkflowRead;
+  /**
+   * Who can use it closed: whom it is shared with may have changed, which
+   * the page reads itself (its row's words, and the bar's), not by its
+   * loaders.
+   */
+  onSharingClosed: () => void;
 }) => {
   const { t, i18n } = useLingui();
   const navigate = useNavigate();
@@ -521,6 +528,9 @@ export const WorkflowSettings = ({
         open={open !== undefined}
         onOpenChange={(next) => {
           if (!next) {
+            if (open === "sharing") {
+              onSharingClosed();
+            }
             show();
           }
         }}

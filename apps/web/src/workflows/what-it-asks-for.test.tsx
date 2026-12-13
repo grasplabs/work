@@ -60,23 +60,26 @@ const declared: WorkflowParams = {
   ],
 };
 
+/** What a run of the live version starts with, as core's start form says. */
+const invoiceArgs = {
+  type: "object",
+  properties: {
+    supplier: { type: "string" },
+    total: { type: "number" },
+  },
+  required: ["supplier"],
+};
+
+/** What core's start form gives as the input's schema, as each test sets it. */
+const given: { args: Record<string, unknown> | null } = { args: invoiceArgs };
+
 /** Renders `content` on a page whose core records what is asked of it. */
 const shown = async (content: ReactElement) => {
   const asked: unknown[] = [];
   const workflowResources = {
     startForm: async (): Promise<WorkflowStartForm> => {
       await Promise.resolve();
-      return {
-        version: 2,
-        args: {
-          type: "object",
-          properties: {
-            supplier: { type: "string" },
-            total: { type: "number" },
-          },
-          required: ["supplier"],
-        },
-      };
+      return { version: 2, args: given.args };
     },
     setParams: async (
       id: string,
@@ -154,6 +157,17 @@ const emptyLine = async (
   return said;
 };
 
+/** What the inputs of a live version say, on a page of their own. */
+const inputsLine = async (): Promise<string[]> => {
+  await shown(<StartInputs editable live={2} workflow="workflow-1" />);
+  const said = lines();
+  act(() => {
+    root?.unmount();
+  });
+  document.body.replaceChildren();
+  return said;
+};
+
 describe("what a workflow asks for, on its page", () => {
   afterEach(() => {
     act(() => {
@@ -207,11 +221,13 @@ describe("what a workflow asks for, on its page", () => {
 
   it("says in one line where parameters come from when there are none", async () => {
     const unpublished = await emptyLine(null, true);
+    const unpublishedReader = await emptyLine(null, false);
     const builder = await emptyLine(2, true);
     const reader = await emptyLine(2, false);
 
-    expect({ unpublished, builder, reader }).toStrictEqual({
+    expect({ unpublished, unpublishedReader, builder, reader }).toStrictEqual({
       unpublished: ["Publish it to set its parameters."],
+      unpublishedReader: ["It isn't published yet."],
       builder: ["None yet. Ask Grasp in its chat to add one."],
       reader: ["Its live version has no parameters."],
     });
@@ -244,6 +260,26 @@ describe("what a workflow asks for, on its page", () => {
       total: true,
       builder: ["Publish it to see what a run asks for."],
       reader: ["It isn't published yet."],
+    });
+  });
+
+  it("says in one line what a run takes when its input is no form's: none, one typed as JSON, or nothing to ask", async () => {
+    const said: Record<string, string[]> = {};
+    for (const [name, args] of [
+      ["none", null],
+      ["list", { type: "array", items: { type: "string" } }],
+      ["empty", { type: "object", properties: {} }],
+    ] as const) {
+      given.args = args;
+      // oxlint-disable-next-line no-await-in-loop -- one page after another
+      said[name] = await inputsLine();
+    }
+    given.args = invoiceArgs;
+
+    expect(said).toStrictEqual({
+      none: ["A run starts with a JSON value."],
+      list: ["A run starts with a JSON value."],
+      empty: ["A run asks for nothing to start."],
     });
   });
 });

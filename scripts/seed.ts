@@ -592,12 +592,19 @@ const seedOwnWorkflow = async (
   const existing = listed.find(({ name }) => name === workflow.id);
   if (existing !== undefined) {
     // A stack seeded before the workflow had a second version gets it,
-    // through the same calls; one that has it is left as it is.
-    const versions = await owner.api.versions.list({
-      kind: "workflow",
-      id: existing.id,
-    });
-    if (workflow.revised !== undefined && versions.length === 1) {
+    // through the same calls, from its owner: only while it has the one
+    // version and its draft holds nothing unpublished, which would be
+    // lost. Anyone else's of the name, or one that has moved on, is left
+    // as it is.
+    if (workflow.revised === undefined || existing.owner !== owner.userId) {
+      return "there already";
+    }
+    const seeded = { kind: "workflow", id: existing.id } as const;
+    const [versions, pending] = await Promise.all([
+      owner.api.versions.list(seeded),
+      owner.api.drafts.get(seeded),
+    ]);
+    if (versions.length === 1 && !pending.definitionChanged) {
       await publishRevised(owner, existing.id, workflow.revised);
       return "there already, second version published";
     }
