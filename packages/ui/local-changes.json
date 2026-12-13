@@ -91,7 +91,7 @@
   },
   {
     "path": "src/components/model-selector.tsx",
-    "reason": "ModelSelectorTrigger's chip cancels xs Button's 12px inline padding (space-3) and uses round pill ends so its open fill and focus ring cover the Button cleanly.",
+    "reason": "ModelSelectorTrigger's chip cancels and matches xs Button's 12px inline padding (space-3) and uses round pill ends so its text, open fill and focus ring align with the Button.",
     "since": "2026-12-13"
   },
   {
@@ -111,7 +111,7 @@
   },
   {
     "path": "src/components/prompt-input.tsx",
-    "reason": "PromptInputMenuChip cancels xs Button's 12px inline padding (space-3) so its pill fill and focus ring cover the Button cleanly.",
+    "reason": "PromptInputMenuChip cancels and matches xs Button's 12px inline padding (space-3) so its text, pill fill and focus ring align with the Button.",
     "since": "2026-12-13"
   },
   {

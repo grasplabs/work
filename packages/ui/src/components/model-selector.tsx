@@ -359,7 +359,7 @@ const styles = stylex.create({
     marginBlock: `calc((${font.textSmLine} - ${size.controlXs}) / 2)`,
     marginInline: `calc(-1 * ${space["3"]})`,
     paddingBlock: `calc((${size.controlXs} - ${font.textSmLine}) / 2)`,
-    paddingInline: space["2"],
+    paddingInline: space["3"],
     borderRadius: radius.full,
     cornerShape: "round",
     fontSize: font.textXs,
