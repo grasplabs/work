@@ -985,6 +985,10 @@ export const reviewedPersonColumns: Readonly<
   "onboarding.team_co_leads": ["person"],
   "workspace.chat_deletes": ["actor", "person"],
   "workspace.chats": ["person_id"],
+  // The claim of the run that made the kept brief: a random ID
+  // (home-rpc.ts), never a person. The brief itself is its person's alone,
+  // in their own object, and goes with it (`workspace` above).
+  "workspace.home_briefs": ["made_by"],
   "chat.held_app_calls": ["person_id"],
   // An App or a workflow, never a person.
   "chat.work": ["subject_id", "subject_kind"],
