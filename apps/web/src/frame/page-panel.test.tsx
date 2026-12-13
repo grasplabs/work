@@ -260,10 +260,10 @@ describe("a page's side panel", () => {
 
   it("keeps one Close in the head beside the page, whether or not the chat's button lies over its corner, and it closes", async () => {
     const closed = vi.fn<() => void>();
-    const headed = (chatButton: boolean) => (
+    const headed = (chatToggle: boolean) => (
       <I18nProvider i18n={i18n}>
         <SidebarProvider>
-          <PageWithPanel chatButton={chatButton}>
+          <PageWithPanel chatToggle={chatToggle}>
             <PagePanel label="Details" open>
               <SidePanel aria-label="Details">
                 <PagePanelHeader onClose={closed} title="Board minutes" />
@@ -276,10 +276,10 @@ describe("a page's side panel", () => {
     cardOf(1200);
     const { root } = mounted();
     const counted: number[] = [];
-    for (const chatButton of [false, true]) {
+    for (const chatToggle of [false, true]) {
       // oxlint-disable-next-line no-await-in-loop -- one drawing after another
       await act(async () => {
-        root.render(headed(chatButton));
+        root.render(headed(chatToggle));
         await settled();
       });
       counted.push(closes().length);

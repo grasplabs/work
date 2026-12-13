@@ -191,7 +191,6 @@ export const AppFrame = ({
     >
       <PageBannerProvider slot={bannerSlot}>
         <PageWithPanel
-          chatButton={!chatOver && toggles}
           chatButtonRoom={chatBeside}
           chatToggle={toggles && !chatOver}
         >

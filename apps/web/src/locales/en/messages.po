@@ -5612,7 +5612,6 @@ msgstr "Cliffs"
 msgid "Close"
 msgstr "Close"
 
-#: src/frame/page-panel.tsx
 #: src/frame/ui-words.tsx
 msgctxt "close a dialog or panel"
 msgid "Close"
