@@ -275,6 +275,8 @@ export const mountFigure = (
   canvas: HTMLCanvasElement,
   options: {
     size: number;
+    /** A card responds to hover and focus on the normal UI timescale. */
+    card: boolean;
     state: FigureState;
     shape: FigureShape;
     colours: readonly string[];
@@ -429,7 +431,7 @@ export const mountFigure = (
   draw();
   return {
     pose: (state, shape, eye = body.eye) => {
-      setPose(body, state, shape);
+      setPose(body, state, shape, options.card);
       body.eye = eye;
       if (reduced) {
         draw();
@@ -437,7 +439,7 @@ export const mountFigure = (
     },
     recolour: (next) => {
       given = next;
-      if (reduced) {
+      if (reduced || options.card) {
         repaint();
         return;
       }

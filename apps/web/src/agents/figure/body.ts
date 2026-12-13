@@ -287,12 +287,14 @@ export const bodyOf = (
 export const setPose = (
   body: Body,
   state: FigureState,
-  shape: FigureShape = body.shape
+  shape: FigureShape,
+  card: boolean
 ): void => {
   if (body.state !== state) {
     body.since = 0;
   }
-  if (body.alive) {
+  // Reserve the longer conversational easing for the interview.
+  if (body.alive && !card) {
     body.morph = state === "asleep" ? TAU_SLEEP : TAU_ALIVE;
   }
   body.state = state;

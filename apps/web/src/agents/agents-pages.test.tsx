@@ -639,7 +639,7 @@ describe("the company's agents, on pages of their own", () => {
         organization: {
           tabs: [
             { name: "My agents", chosen: false },
-            { name: "Organization", chosen: true },
+            { name: "Organization 3", chosen: true },
           ],
           cards: [
             { name: "Stephen", to: "/agents/organization", chat: [] },
@@ -676,7 +676,7 @@ describe("the company's agents, on pages of their own", () => {
       }).toStrictEqual({
         tabs: [
           { name: "My agents", chosen: false },
-          { name: "Organization", chosen: true },
+          { name: "Organization 3", chosen: true },
         ],
         cards: ["Stephen", "Claire", "Milan"],
       });
@@ -693,7 +693,7 @@ describe("the company's agents, on pages of their own", () => {
       }).toStrictEqual({
         tabs: [
           { name: "My agents", chosen: true },
-          { name: "Organization", chosen: false },
+          { name: "Organization 3", chosen: false },
         ],
         cards: [],
         says: true,
@@ -711,7 +711,7 @@ describe("the company's agents, on pages of their own", () => {
       }).toStrictEqual({
         tabs: [
           { name: "My agents", chosen: true },
-          { name: "Organization", chosen: false },
+          { name: "Organization 3", chosen: false },
         ],
         cards: [{ name: "Scribe", to: "/agents/agent-scribe", chat: [] }],
         alone: true,
@@ -723,6 +723,16 @@ describe("the company's agents, on pages of their own", () => {
       const seen: Record<string, unknown> = {};
       await remounted(<Overview at="organization" makes managed={allShared} />);
       seen.organization = firstOf("Agents");
+      expect(
+        document.querySelector("a[href='/agents/new']")?.textContent
+      ).toContain("Set it up for your team.");
+      await remounted(
+        <Overview at="mine" makes makesOwn managed={allShared} own={[scribe]} />
+      );
+      seen.mine = firstOf("Your agents");
+      expect(
+        document.querySelector("a[href='/agents/new']")?.textContent
+      ).toContain("Set it up just for you.");
       await remounted(
         <Overview
           at="mine"
@@ -748,6 +758,7 @@ describe("the company's agents, on pages of their own", () => {
       seen.yoursWithoutOwn = firstOf("Your agents");
       expect(seen).toStrictEqual({
         organization: { first: "/agents/new", header: false },
+        mine: { first: "/agents/new", header: false },
         mineWithoutOwn: { first: "/agents/agent-scribe", header: false },
         yours: { first: "/agents/new", header: false },
         yoursWithoutOwn: { first: "/agents/agent-scribe", header: false },

@@ -193,6 +193,7 @@ export const AgentFigure = ({
     }
     const made = mountFigure(element, {
       size: pixels[size],
+      card: size === "card",
       state: first.state,
       shape: first.look.shape,
       colours: coloursOf(first.look, first.state),

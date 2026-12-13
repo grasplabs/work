@@ -71,7 +71,11 @@ export interface ManagedAgents {
 
 const styles = stylex.create({
   // The person's own and the company's, a group each.
-  groups: { display: "grid", gap: space["7"] },
+  groups: {
+    display: "grid",
+    gridTemplateColumns: "minmax(0, 1fr)",
+    gap: space["7"],
+  },
   group: { display: "grid", gap: space["4"] },
   // The room between the tabs and the cards: with the tab panel's own 16px, the page gap (24px).
   tabsRoom: { marginBlockEnd: space["2"] },
@@ -248,37 +252,44 @@ const AgentPortrait = ({ shown, facts }: { shown: Shown; facts: Facts }) => {
   );
 };
 
-/** New agent, as the grid's first card. */
-const MakeCard = () => {
-  const { t } = useLingui();
-  return (
-    <li data-slot="agent-new">
-      <NewAgentCard line={t`Give it a name and a job.`} title={t`New agent`} />
-    </li>
-  );
-};
-
 /** A group of agents' cards, New agent first where the person may make one here. */
 const AgentGrid = ({
   agents,
   facts,
-  label,
+  scope,
   makes,
 }: {
   agents: readonly Shown[];
   facts: (shown: Shown) => Facts;
-  label: string;
+  scope: AgentsTab;
   makes: boolean;
-}) => (
-  <ul aria-label={label} {...stylex.props(agentCardStyles.grid)}>
-    {makes ? <MakeCard /> : null}
-    {agents.map((agent) => (
-      <li key={agent.id}>
-        <AgentPortrait facts={facts(agent)} shown={agent} />
-      </li>
-    ))}
-  </ul>
-);
+}) => {
+  const { t } = useLingui();
+  return (
+    <ul
+      aria-label={scope === "mine" ? t`Your agents` : t`Agents`}
+      {...stylex.props(agentCardStyles.grid)}
+    >
+      {makes ? (
+        <li data-slot="agent-new">
+          <NewAgentCard
+            line={
+              scope === "mine"
+                ? t`Set it up just for you.`
+                : t`Set it up for your team.`
+            }
+            title={t`New agent`}
+          />
+        </li>
+      ) : null}
+      {agents.map((agent) => (
+        <li key={agent.id}>
+          <AgentPortrait facts={facts(agent)} shown={agent} />
+        </li>
+      ))}
+    </ul>
+  );
+};
 
 /**
  * An admin's agents under their two tabs, the chosen one's shown: their own (`mine`) under My
@@ -319,7 +330,7 @@ const AgentTabs = ({
       value={tab ?? (mine.length > 0 ? "mine" : "organization")}
     >
       <div {...stylex.props(styles.tabsRoom)}>
-        <AgentTabList />
+        <AgentTabList organizationCount={agents.length} />
       </div>
       <TabsContent value="mine">
         {mine.length === 0 ? (
@@ -335,7 +346,7 @@ const AgentTabs = ({
           <AgentGrid
             agents={mine}
             facts={facts}
-            label={t`Your agents`}
+            scope="mine"
             makes={makesOwn}
           />
         )}
@@ -346,7 +357,7 @@ const AgentTabs = ({
           <AgentGrid
             agents={agents}
             facts={facts}
-            label={t`Agents`}
+            scope="organization"
             makes={makes}
           />
           {company}
@@ -460,7 +471,7 @@ export const AgentsOverview = ({
             <AgentGrid
               agents={mine}
               facts={facts}
-              label={t`Your agents`}
+              scope="mine"
               makes={makesOwn}
             />
           </section>

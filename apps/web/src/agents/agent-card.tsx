@@ -10,6 +10,7 @@ import {
   radius,
   space,
 } from "@grasp-os/ui/lib/tokens.stylex";
+import { useReducedMotion } from "@grasp-os/ui/lib/utils";
 import { motionVars } from "@grasp-os/ui/lib/vars.stylex";
 import * as stylex from "@stylexjs/stylex";
 import { Link } from "@tanstack/react-router";
@@ -52,6 +53,16 @@ export const agentCardStyles = stylex.create({
     margin: 0,
     padding: 0,
     listStyle: "none",
+  },
+  // New agent and its loading placeholder share a footprint.
+  make: {
+    boxSizing: "border-box",
+    minHeight: "8rem",
+    borderRadius: radius.base,
+    cornerShape: radius.shape,
+    borderWidth: 1,
+    borderStyle: "dashed",
+    borderColor: colors.border,
   },
   // The card's inside: its words, then its orb at the end, centred on each other.
   desk: {
@@ -210,31 +221,22 @@ const styles = stylex.create({
     pointerEvents: "none",
   }),
   haloResting: { opacity: 0.45 },
-  // New agent: a card not yet drawn, in the grid's first cell at a desk card's own height, a quiet
-  // dashed edge on the page's paper, the muted surface under it on hover.
   make: {
-    boxSizing: "border-box",
     display: "grid",
     gridTemplateColumns: "auto minmax(0, 1fr)",
     alignItems: "center",
     columnGap: space["4"],
-    minHeight: "7.5rem",
-    height: "100%",
     paddingBlock: space["4"],
     paddingInline: space["5"],
-    borderRadius: radius.base,
-    cornerShape: radius.shape,
-    borderWidth: 1,
-    borderStyle: "dashed",
-    borderColor: colors.borderStrongColor,
     backgroundColor: {
-      default: "transparent",
-      ":hover": { default: "transparent", [media.hover]: colors.muted },
+      default: colors.muted,
+      ":hover": { default: colors.muted, [media.hover]: colors.card },
+      ":focus-visible": colors.card,
     },
     color: colors.foreground,
     fontFamily: font.sans,
     textDecorationLine: "none",
-    transitionProperty: "background-color, border-color",
+    transitionProperty: "background-color",
     transitionDuration: motionVars.hover,
     transitionTimingFunction: duration.ease,
   },
@@ -245,9 +247,22 @@ const styles = stylex.create({
     width: "2.5rem",
     height: "2.5rem",
     borderRadius: "50%",
-    backgroundColor: colors.muted,
+    backgroundColor: colors.card,
     boxShadow: `inset 0 0 0 1px ${colors.border}`,
     color: colors.foreground,
+  },
+  makeLine: {
+    fontSize: font.textSm,
+    lineHeight: font.textSmLine,
+    color: {
+      default: colors.mutedForeground,
+      [stylex.when.ancestor(":hover", agentCardMarker)]: {
+        default: colors.mutedForeground,
+        [media.hover]: colors.foreground,
+      },
+      [stylex.when.ancestor(":focus-visible", agentCardMarker)]:
+        colors.foreground,
+    },
   },
   makeWords: { display: "grid", gap: space["1"], minWidth: 0 },
   makeTitle: {
@@ -274,14 +289,19 @@ export const NewAgentCard = ({
   <Link
     data-slot="agent-card-new"
     to="/agents/new"
-    {...stylex.props(styles.make, focusRing)}
+    {...stylex.props(
+      agentCardMarker,
+      agentCardStyles.make,
+      styles.make,
+      focusRing
+    )}
   >
     <span aria-hidden="true" {...stylex.props(styles.makeBadge)}>
       <Icon icon={PlusIcon} />
     </span>
     <span {...stylex.props(styles.makeWords)}>
       <span {...stylex.props(styles.makeTitle)}>{title}</span>
-      <span {...stylex.props(styles.job)}>{line}</span>
+      <span {...stylex.props(styles.makeLine)}>{line}</span>
     </span>
   </Link>
 );
@@ -325,26 +345,31 @@ export interface AgentCardProps {
 
 /** The orb's pose: asleep while paused, listening while the card is rested on or focused. */
 const usePose = (paused: boolean) => {
-  const [near, setNear] = useState(false);
+  const reduced = useReducedMotion();
+  const [hovered, setHovered] = useState(false);
+  const [focused, setFocused] = useState(false);
   let state: AgentFigureState = "idle";
   if (paused) {
     state = "asleep";
-  } else if (near) {
+  } else if (!reduced && (hovered || focused)) {
     state = "listening";
   }
-  const come = () => {
-    setNear(true);
-  };
-  const go = () => {
-    setNear(false);
-  };
   return {
     state,
+    still: reduced || paused,
     near: {
-      onPointerEnter: come,
-      onPointerLeave: go,
-      onFocus: come,
-      onBlur: go,
+      onPointerEnter: () => {
+        setHovered(true);
+      },
+      onPointerLeave: () => {
+        setHovered(false);
+      },
+      onFocus: () => {
+        setFocused(true);
+      },
+      onBlur: () => {
+        setFocused(false);
+      },
     },
   };
 };
@@ -409,7 +434,7 @@ export const AgentCard = ({
   headingLevel = 2,
 }: AgentCardProps) => {
   const id = useId();
-  const { state, near } = usePose(paused);
+  const { state, still, near } = usePose(paused);
   const facts = details ?? [];
   const hasMeta = said(audience) || said(cadence);
   const ids = {
@@ -470,6 +495,7 @@ export const AgentCard = ({
           motion={motion}
           size="card"
           state={state}
+          still={still}
         />
       </span>
       {facts.length > 0 ? <Details facts={facts} id={ids.details} /> : null}

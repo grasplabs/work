@@ -39,17 +39,6 @@ const styles = stylex.create({
     borderRadius: "50%",
     backgroundColor: colors.skeletonBg,
   },
-  // New agent's card waiting: its dashed edge alone, at a desk card's height.
-  make: {
-    boxSizing: "border-box",
-    minHeight: "7.5rem",
-    height: "100%",
-    borderRadius: radius.base,
-    cornerShape: radius.shape,
-    borderWidth: 1,
-    borderStyle: "dashed",
-    borderColor: colors.border,
-  },
   page: { display: "grid", gap: space.sectionHeaderGap, minWidth: 0 },
   group: {
     display: "grid",
@@ -82,9 +71,7 @@ export const AgentsSkeleton = ({
     <PageHeader loading title="" />
     {toolbar}
     <ul aria-hidden="true" {...stylex.props(agentCardStyles.grid)}>
-      <li>
-        <span {...stylex.props(styles.make)} />
-      </li>
+      <li {...stylex.props(agentCardStyles.make)} />
       {Array.from({ length: cards }, (_, index) => (
         <li key={index}>
           <Card padding="none">

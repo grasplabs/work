@@ -8785,10 +8785,6 @@ msgstr "Give back"
 msgid "Give each field a name."
 msgstr "Give each field a name."
 
-#: src/agents/agents-overview.tsx
-msgid "Give it a name and a job."
-msgstr "Give it a name and a job."
-
 #: src/connections/add-connector.tsx
 msgid "Give it a name of at most 80 characters."
 msgstr "Give it a name of at most 80 characters."
@@ -17468,6 +17464,14 @@ msgstr "Set in {source}"
 msgctxt "a kind of field"
 msgid "Set in code"
 msgstr "Set in code"
+
+#: src/agents/agents-overview.tsx
+msgid "Set it up for your team."
+msgstr "Set it up for your team."
+
+#: src/agents/agents-overview.tsx
+msgid "Set it up just for you."
+msgstr "Set it up just for you."
 
 #: src/agents/new-agent-start.tsx
 msgid "Set it up yourself"
