@@ -1183,24 +1183,40 @@ describe("Home", () => {
     expect(briefLine()).toBe("No apps chosen yet.");
   });
 
-  it("keeps Preferences open when the brief's first read arrives", async () => {
+  it("keeps Preferences open when the brief's first read arrives, and what a newer read said", async () => {
     const { releaseBrief } = await openHome({
       items: [],
       accounts: [{ scope: "personal", status: "active" }],
-      briefReads: ["connection-0"],
       briefRead: "held",
     });
     await untilShown("[aria-labelledby$='-title']");
+    // While the first read waits, an app is chosen and read again.
     await press(buttonIn(document, "Preferences"));
-    await releaseBrief();
+    await press(
+      document.querySelector<HTMLElement>('[role="dialog"] [role="switch"]') ??
+        undefined
+    );
+    await press(
+      buttonIn(
+        document.querySelector<HTMLElement>('[role="dialog"]') ?? document,
+        "Done"
+      )
+    );
     await vi.waitFor(() => {
       expect(briefLine()).toBe("No brief made yet.");
     });
+    await press(buttonIn(document, "Preferences"));
+    await releaseBrief();
     const dialog = document.querySelector('[role="dialog"]');
     expect({
+      line: briefLine(),
       open: dialog !== null,
       focused: dialog?.contains(document.activeElement) ?? false,
-    }).toStrictEqual({ open: true, focused: true });
+    }).toStrictEqual({
+      line: "No brief made yet.",
+      open: true,
+      focused: true,
+    });
   });
 
   it("says a brief being made since before the visit is under way, and reads it again from Try again in that line", async () => {

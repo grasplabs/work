@@ -342,8 +342,10 @@ export const HomeBriefSection = ({
   useEffect(() => {
     let left = false;
     const load = async () => {
+      asked.current += 1;
+      const mine = asked.current;
       const both = await readBoth(core);
-      if (!left) {
+      if (!left && mine === asked.current) {
         setView(both?.view ?? "failed");
         setChosen(both?.chosen);
       }
