@@ -23,7 +23,8 @@
 // lines of words are words.
 //
 // In an ItemGroup each Item is a list item; an ItemSeparator between two draws the page's hairline,
-// and `separated` draws it between every two.
+// and `separated` draws it between every two. Each separated row sits 4px in from the list's
+// sides, except in side panel cards where rows stay flush.
 // An ItemGrid lays Items out as tiles, each at least the width its `tileSize` gives. Before its
 // data, `loading` keeps the row's boxes: a part given empty waits as a quiet placeholder of its own
 // size. In a narrow row the actions drop under the words, on the row's end edge, by the row's own
@@ -65,7 +66,6 @@ import { isBlank, listOf } from "../lib/utils";
 import type { LayoutStyle } from "../lib/utils";
 import {
   iconVars,
-  motionVars,
   sidePanelCardMarker,
   skeletonVars,
 } from "../lib/vars.stylex";
@@ -310,6 +310,11 @@ const styles = stylex.create({
     outlineOffset: `calc(-1 * ${sizes.ringWidth})`,
   },
   item: {
+    // Only the list's own Item inherits its row's inset. Items inside its parts start flush.
+    [itemVars.inset]: {
+      default: "0px",
+      ":is([data-separated] > li > *)": "inherit",
+    },
     [iconVars.size]: sizes.iconSm,
     [iconVars.stroke]: sizes.iconStroke,
     display: "flex",
@@ -424,7 +429,7 @@ const styles = stylex.create({
   link: {
     cursor: "pointer",
     transitionProperty: "background-color, background-image",
-    transitionDuration: motionVars.hover,
+    transitionDuration: duration.hover,
     transitionTimingFunction: duration.ease,
   },
   // The press is written under the hover's media query too, as Button's: a hover inside a media
@@ -649,7 +654,7 @@ const styles = stylex.create({
       [media.pointerCoarse]: 1,
     },
     transitionProperty: "opacity",
-    transitionDuration: motionVars.hover,
+    transitionDuration: duration.hover,
   },
   // A header or a footer: a line of its own across the row, its parts at both ends.
   band: {
@@ -803,6 +808,7 @@ const styles = stylex.create({
     },
   },
   grid: {
+    [itemVars.inset]: "0px",
     [itemVars.tile]: sizes.itemGridTile,
     display: "grid",
     // As many as fit, never under the tile's least width, and one whole column on a narrow page.
@@ -1233,7 +1239,9 @@ const Parts = ({
     <RowSize value={size}>
       <RowLoading value={loading}>
         <RowStatus value={status}>
-          <RowStatusWords value={said}>{parts}</RowStatusWords>
+          <RowStatusWords value={said}>
+            <InList value={false}>{parts}</InList>
+          </RowStatusWords>
         </RowStatus>
       </RowLoading>
     </RowSize>

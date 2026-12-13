@@ -308,7 +308,6 @@ const styles = stylex.create({
       default: "round",
       ":is([data-slot=button-group] > *)": "inherit",
     },
-    transitionDuration: `${motionVars.press}, ${motionVars.hover}, ${motionVars.hover}, ${motionVars.hover}`,
   },
   // Inside a Button group: square between buttons, and at the group's ends its corner, so a
   // pressed fill sits inside the group's shape. Logical corners, so right to left holds too.
@@ -445,7 +444,7 @@ const sizeStyles = stylex.create({
   xs: {
     "--tap-rest-block": {
       default: null,
-      ":is([data-slot=app-shell-header] [data-slot=button-group] > *)": `calc((${sizes.controlXs} - ${sizes.controlSm}) / 2)`,
+      ":is([data-slot=app-shell-header] [data-slot=button-group] > *)": `calc(-1 * ${space["1"]})`,
     },
     minHeight: sizes.controlXs,
     minWidth: sizes.controlXs,

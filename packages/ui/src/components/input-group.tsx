@@ -49,7 +49,7 @@ import {
 } from "../lib/tokens.stylex";
 import { assignRef } from "../lib/utils";
 import type { LayoutStyle } from "../lib/utils";
-import { iconVars, motionVars, ringInsetMarker } from "../lib/vars.stylex";
+import { iconVars, ringInsetMarker } from "../lib/vars.stylex";
 import { Button } from "./button";
 import type { ButtonProps, ButtonVariant } from "./button";
 
@@ -654,7 +654,7 @@ const clearStyles = stylex.create({
     WebkitTapHighlightColor: "transparent",
     touchAction: "manipulation",
     transitionProperty: "color",
-    transitionDuration: motionVars.hover,
+    transitionDuration: duration.hover,
     transitionTimingFunction: duration.ease,
   },
   sm: { width: `calc(${sizes.controlSm} - 2 * ${space[1]})` },

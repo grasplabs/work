@@ -26,7 +26,7 @@
   },
   {
     "path": "src/components/button.tsx",
-    "reason": "A ghost Button keeps its pressed fill while the menu or popover it opens is open (data-open), as it does held on (aria-pressed): a bar's menu button (an App preview's width) shows which one is open. Standalone icon buttons are circles at every size and respect reduced motion. Groups keep their joins. Small text actions in AppShellHeader retain round ends and smaller header icons still reach into the gap for presses.",
+    "reason": "A ghost Button keeps its pressed fill while the menu or popover it opens is open (data-open), as it does held on (aria-pressed): a bar's menu button (an App preview's width) shows which one is open. Standalone icon buttons are circles at every size. Groups keep their joins. Small text actions in AppShellHeader retain round ends and smaller header icons still reach into the gap for presses.",
     "since": "2026-12-01"
   },
   {
@@ -46,7 +46,7 @@
   },
   {
     "path": "src/components/input-group.tsx",
-    "reason": "The clear control is round like an icon Button, with an immediate color change under reduced motion.",
+    "reason": "The clear control is round like an icon Button.",
     "since": "2026-12-13"
   },
   {
@@ -56,7 +56,7 @@
   },
   {
     "path": "src/components/item.tsx",
-    "reason": "A pressable outline or muted row keeps its solid fill under the hover and press tints, laid over it, so a canvas behind the page never shows through. Separated list fills sit 4px inside the card without moving content, shortening dividers or shrinking press targets. Side panel cards stay flush and row feedback is immediate under reduced motion.",
+    "reason": "A pressable outline or muted row keeps its solid fill under the hover and press tints, laid over it, so a canvas behind the page never shows through. Since 2026-12-13, a separated list’s own rows sit 4px inside the card without moving content, shortening dividers or shrinking press targets. Side panel cards stay flush.",
     "since": "2026-11-28"
   },
   {
@@ -106,7 +106,7 @@
   },
   {
     "path": "src/components/tabs.tsx",
-    "reason": "A tab’s close button has the same circular hover fill as other icon buttons and responds immediately under reduced motion.",
+    "reason": "A tab’s close button has the same circular hover fill as other icon buttons.",
     "since": "2026-12-13"
   },
   {

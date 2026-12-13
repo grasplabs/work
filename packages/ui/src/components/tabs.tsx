@@ -455,7 +455,7 @@ const styles = stylex.create({
     cursor: "pointer",
     WebkitTapHighlightColor: "transparent",
     transitionProperty: "color, background-color",
-    transitionDuration: motionVars.hover,
+    transitionDuration: duration.hover,
     transitionTimingFunction: duration.ease,
     // A pointer's target round it, 24px at least (WCAG 2.5.8), unseen. On a touch screen it stays
     // its own box: it stands inside its tab, and a target past it would take the tab's presses.
