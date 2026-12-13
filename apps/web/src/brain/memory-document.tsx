@@ -107,6 +107,8 @@ const styles = stylex.create({
     padding: 0,
     listStyle: "none",
   },
+  // The details' rows, their words inset as far as the ledger's lines'.
+  details: { marginInline: space.sidePanelPadding },
   // A hairline between the lines of a ledger.
   divided: { borderBlockStart: { default: hairline, ":first-child": "none" } },
   // The history: the same ledger, quieter.
@@ -983,6 +985,7 @@ const DocumentDetails = ({
         },
       ]}
       orientation="horizontal"
+      style={styles.details}
     />
   );
 };

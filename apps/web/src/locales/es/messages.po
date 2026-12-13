@@ -1575,10 +1575,6 @@ msgstr "{share} de las preguntas respondidas · 30 días"
 msgid "{shown, plural, one {# connector shown} other {# connectors shown}}"
 msgstr "{shown, plural, one {Se muestra # conector} other {Se muestran # conectores}}"
 
-#: src/frame/artifact-viewer/artifact-workspace.tsx
-msgid "{shown} / {count}"
-msgstr "{shown} / {count}"
-
 #: src/workflows/listed-count.tsx
 msgid "{shown} entries or more"
 msgstr "{shown} entradas o más"
@@ -5658,14 +5654,6 @@ msgstr "Cerrar"
 msgid "Close {name}"
 msgstr "Cerrar {name}"
 
-#: src/frame/artifact-viewer/artifact-workspace.tsx
-msgid "Close {title}"
-msgstr "Cerrar {title}"
-
-#: src/frame/artifact-viewer/artifact-workspace.tsx
-msgid "Close find"
-msgstr "Cerrar la búsqueda"
-
 #: src/brain/gap-actions.tsx
 msgid "Close it"
 msgstr "Cerrarla"
@@ -7682,10 +7670,6 @@ msgstr "Descargar {name}"
 msgid "Download {path}"
 msgstr "Descargar {path}"
 
-#: src/frame/artifact-viewer/artifact-workspace.tsx
-msgid "Download {title}"
-msgstr "Descargar {title}"
-
 #: src/brain/note-actions.tsx
 #: src/chat/chat-more.tsx
 msgid "Download as Markdown"
@@ -9105,10 +9089,6 @@ msgstr "Buscar un registro por su ID"
 #: src/agents/agent-templates.ts
 msgid "Find every invoice more than 14 days past its due date."
 msgstr "Busca todas las facturas que lleven más de 14 días vencidas."
-
-#: src/frame/artifact-viewer/artifact-workspace.tsx
-msgid "Find in the file"
-msgstr "Buscar en el archivo"
 
 #: src/agents/agent-templates.ts
 msgid "Find leads with no contact in the last 7 days."
@@ -13564,10 +13544,6 @@ msgctxt "the next step"
 msgid "Next"
 msgstr "Siguiente"
 
-#: src/frame/artifact-viewer/artifact-workspace.tsx
-msgid "Next match"
-msgstr "Siguiente coincidencia"
-
 #: src/frame/ui-words.tsx
 msgid "Next month"
 msgstr "Mes siguiente"
@@ -13853,7 +13829,6 @@ msgstr "Ya no se considera cierto desde el {ended}"
 msgid "No longer offered"
 msgstr "Ya no se ofrece"
 
-#: src/frame/artifact-viewer/artifact-workspace.tsx
 #: src/frame/ui-words.tsx
 msgid "No matches"
 msgstr "Sin coincidencias"
@@ -14653,6 +14628,10 @@ msgstr "Aún no hay nada dibujado. Cuéntale a Grasp en el chat cómo funciona e
 #: src/workflows/kept-state.tsx
 msgid "Nothing is kept yet."
 msgstr "Todavía no se guarda nada."
+
+#: src/brain/memories-page.tsx
+msgid "Nothing is left to check."
+msgstr "No queda nada por revisar."
 
 #: src/chat/plan-card.tsx
 msgid "Nothing is made until you say Build it. You can change any of it first."
@@ -16354,10 +16333,6 @@ msgstr "Anterior"
 #: src/activity/audit-event.tsx
 msgid "Previous hash"
 msgstr "Hash anterior"
-
-#: src/frame/artifact-viewer/artifact-workspace.tsx
-msgid "Previous match"
-msgstr "Coincidencia anterior"
 
 #: src/frame/ui-words.tsx
 msgid "Previous month"
@@ -18489,7 +18464,7 @@ msgstr "Buscar modelos"
 
 #: src/brain/memories-page.tsx
 msgid "Search names and what they hold"
-msgstr "Busca nombres y lo que contienen"
+msgstr "Busca nombres y contenido"
 
 #: src/brain/brain-overview.tsx
 msgid "Search pages"
@@ -25400,7 +25375,7 @@ msgstr "Lo que el Brain aprendió de esta versión"
 
 #: src/brain/memories-page.tsx
 msgid "What the Brain learns from sources and from what you tell it shows here."
-msgstr "Aquí aparece lo que el Brain aprende de las fuentes y de lo que le cuentas."
+msgstr "Aquí aparece lo que el cerebro aprende de las fuentes y de lo que le cuentas."
 
 #: src/brain/sources-page.tsx
 msgid "What the Brain learns from, and who it may answer with each for."
@@ -25413,7 +25388,7 @@ msgstr "Lo que recuerda el Brain"
 
 #: src/brain/memories-page.tsx
 msgid "What the Brain remembers, and where sources disagree."
-msgstr "Lo que recuerda el Brain y dónde no coinciden las fuentes."
+msgstr "Lo que recuerda el cerebro y dónde no coinciden las fuentes."
 
 #: src/workflows/item-test.tsx
 msgid "What the calls answer isn't JSON."
@@ -26547,7 +26522,7 @@ msgstr "No puedes abrir esta aplicación: tu rol no lo permite o usa datos que n
 
 #: src/brain/memory-document.tsx
 msgid "You can't read anything the Brain remembers about this."
-msgstr "No puedes leer nada de lo que el Brain recuerda sobre esto."
+msgstr "No puedes leer nada de lo que el cerebro recuerda sobre esto."
 
 #: src/brain/sources-page.tsx
 msgid "You can't read this version."

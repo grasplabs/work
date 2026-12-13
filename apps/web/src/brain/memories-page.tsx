@@ -425,14 +425,22 @@ const ToCheck = ({
     setSettled({ of: facts, ids: new Set([...hidden, id]) });
     onSettled();
   };
+  // The quiet line: what is asked; once one is settled, what was kept or
+  // found settled elsewhere, after, with no line left, that nothing is:
+  // two whole sentences side by side, the state first, as what was kept
+  // need not end in a full stop.
+  let line = t`Sources say different things here. Pick the one Grasp should keep.`;
+  if (said !== undefined) {
+    line =
+      shown.length === 0 ? `${t`Nothing is left to check.`} ${said}` : said;
+  } else if (shown.length === 0) {
+    line = t`Nothing to check. Sources agree on everything that is yours to settle.`;
+  }
   return (
     <div {...stylex.props(styles.stack)}>
       <Text as="p" color="muted" size="sm">
-        <output aria-live="polite" title={said} {...stylex.props(styles.said)}>
-          {said ??
-            (shown.length === 0
-              ? t`Nothing to check. Sources agree on everything that is yours to settle.`
-              : t`Sources say different things here. Pick the one Grasp should keep.`)}
+        <output aria-live="polite" title={line} {...stylex.props(styles.said)}>
+          {line}
         </output>
       </Text>
       {shown.length === 0 ? null : (
@@ -594,7 +602,8 @@ export const MemoriesPage = ({
   const tabs: PillTab<MemoriesPill>[] = pills.map((each) => ({
     value: each,
     label: pillName(each),
-    ...(each === "check" && waiting !== undefined ? { count } : {}),
+    // A count only while something waits: never a 0.
+    ...(each === "check" && count > 0 ? { count } : {}),
   }));
   // The shelf's heading, and the card that last had focus: where focus
   // goes back as the panel closes.

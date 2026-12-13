@@ -5,8 +5,7 @@ import * as stylex from "@stylexjs/stylex";
 // for the brain to be read, so nothing moves when it arrives.
 
 export const brainStyles = stylex.create({
-  // The card edge to edge, no frame padding or scrollbar: for the Brain map, and for a memory's
-  // document, which draws its own bar in the Artifact workspace.
+  // The card edge to edge, no frame padding or scrollbar: for the Brain map.
   canvasBody: {
     display: "flex",
     flexGrow: 1,

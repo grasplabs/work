@@ -701,8 +701,14 @@ describe(MemoriesPage, () => {
       next,
       said,
       count,
-      // The last kept, focus goes to the page's heading.
-      last: { lines: checkLines(), focus: document.activeElement?.textContent },
+      // The last kept, focus goes to the page's heading; the line says
+      // what was kept and that nothing is left, the pill no count.
+      last: {
+        lines: checkLines(),
+        focus: document.activeElement?.textContent,
+        said: document.querySelector("output[aria-live]")?.textContent,
+        pill: tabs().at(-1),
+      },
       kept: calls.filter((call) => call.startsWith("confirm")),
     }).toStrictEqual({
       pill: "To check2",
@@ -718,7 +724,12 @@ describe(MemoriesPage, () => {
       },
       said: true,
       count: "To check1",
-      last: { lines: [], focus: "Memories" },
+      last: {
+        lines: [],
+        focus: "Memories",
+        said: "Nothing is left to check. Kept: Globex is Monthly",
+        pill: "To check",
+      },
       kept: ["confirm m-renewing", "confirm m-monthly"],
     });
   });
@@ -738,7 +749,7 @@ describe(MemoriesPage, () => {
       ),
     }).toStrictEqual({
       offered: ["All", "Only you", "People", "Customers"],
-      chosen: ["All", "Only you", "People", "Customers", "To check0"],
+      chosen: ["All", "Only you", "People", "Customers", "To check"],
       said: true,
     });
   });
