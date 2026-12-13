@@ -335,13 +335,13 @@ const styles = stylex.create({
   list: { display: "flex", flexDirection: "column", gap: space["3"] },
   group: { display: "flex", flexDirection: "column", gap: space["2"] },
   versions: { display: "flex", flexDirection: "column", gap: space["1"] },
-  grow: { flexGrow: 1, minWidth: 0 },
   start: { alignSelf: "flex-start" },
-  // The upload's fields side by side where there is room, the button at their foot.
+  // The new version's file, then its button, each at its own width: the
+  // panel is never wide enough for both on one line in every language.
   fields: {
     display: "flex",
-    flexDirection: { default: "column", [media.md]: "row" },
-    alignItems: { default: "stretch", [media.md]: "flex-end" },
+    flexDirection: "column",
+    alignItems: "flex-start",
     gap: space["3"],
   },
   // The shelf's cards, or a search's answer in their place.
@@ -895,7 +895,7 @@ const UploadActions = ({
             })();
           }}
         >
-          <Field style={styles.grow}>
+          <Field>
             <FieldLabel>
               <Trans>New version</Trans>
             </FieldLabel>

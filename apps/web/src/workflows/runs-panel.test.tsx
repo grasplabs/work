@@ -178,16 +178,17 @@ class Watching {
   }
 }
 
-/** The card made `width` across. */
-const cardOf = (width: number) => {
+/** The card made `width` across in a window `across`: as wide unless a chat docked beside the card narrows it. */
+const cardOf = (width: number, across = width) => {
+  vi.stubGlobal("innerWidth", across);
   vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockReturnValue(
     DOMRect.fromRect({ width, height: 800 })
   );
 };
 
-/** The card made `width` across under the drawn page. */
-const resizedTo = async (width: number): Promise<void> => {
-  cardOf(width);
+/** The card made `width` across under the drawn page, in a window `across`. */
+const resizedTo = async (width: number, across?: number): Promise<void> => {
+  cardOf(width, across);
   await act(async () => {
     for (const told of watchers) {
       told();
@@ -318,17 +319,18 @@ const toggleRuns = async (): Promise<string | null> => {
   return checked;
 };
 
-/** Where the runs stand: beside the canvas, in a sheet over it, or out of sight. */
+/** Where the runs stand: beside the canvas, in the card in its place, in a sheet over it, or out of sight. */
 const seen = () => {
   const runs = document.querySelector('aside[aria-label="Runs"]');
-  let where = "none";
-  if (runs !== null) {
-    where =
-      runs.closest('[data-slot="app-shell-page-panel"]') === null
-        ? "sheet"
-        : "beside";
+  if (runs === null) {
+    return "none";
   }
-  return where;
+  if (runs.closest('[data-slot="app-shell-page-panel"]') !== null) {
+    return "beside";
+  }
+  return runs.closest('[data-slot="app-shell-page-in-card"]') === null
+    ? "sheet"
+    : "card";
 };
 
 /** What the page's live regions have said: the design kit's pair, which `announce` speaks through. */
@@ -470,6 +472,37 @@ describe("a workflow's runs beside its canvas", () => {
       first: "none",
       asked: "sheet",
       closed: "none",
+    });
+  });
+
+  it("say they are closed as a chat docks beside the canvas, and Recent runs opens them in the card in its place, closed by the frame's close", async () => {
+    await opened(1200);
+    const wide = seen();
+    await resizedTo(766, 1440);
+    const docked = seen();
+    await toggleRuns();
+    const asked = seen();
+    await act(async () => {
+      document
+        .querySelector<HTMLButtonElement>(
+          '[data-slot="app-shell-page-in-card"] button[aria-label="Close"]'
+        )
+        ?.click();
+      await Promise.resolve();
+    });
+    await settled();
+    expect({
+      wide,
+      docked,
+      asked,
+      closed: seen(),
+      menu: document.activeElement === toggle(),
+    }).toStrictEqual({
+      wide: "beside",
+      docked: "none",
+      asked: "card",
+      closed: "none",
+      menu: true,
     });
   });
 

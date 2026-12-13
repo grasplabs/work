@@ -108,8 +108,9 @@ const cardOf = (width: number) => {
  * window under 1024px, where the sidebar is a sheet; from there, beside the
  * sidebar's 240px and two 6px gutters.
  */
-const windowOf = (width: number) => {
-  cardOf(width < 1024 ? width : width - 252);
+const windowOf = (width: number, card = width < 1024 ? width : width - 252) => {
+  vi.stubGlobal("innerWidth", width);
+  cardOf(card);
 };
 
 /** What watches the card's size: told when the window changes under a drawn frame. */
@@ -129,9 +130,9 @@ class Watching {
   }
 }
 
-/** The window made `width` across under the drawn frame. */
-const resizedTo = async (width: number): Promise<void> => {
-  windowOf(width);
+/** The window made `width` across under the drawn frame, its card `card` (narrower with a chat docked beside it). */
+const resizedTo = async (width: number, card?: number): Promise<void> => {
+  windowOf(width, card);
   await act(async () => {
     for (const told of watchers) {
       told();
@@ -152,10 +153,13 @@ const drawn = async (root: Root, asked: Asked): Promise<void> => {
 const note = () =>
   document.querySelector<HTMLInputElement>('input[aria-label="Note"]');
 
-/** Where the panel stands: beside the page, in a sheet, or nowhere in sight. */
+/** Where the panel stands: beside the page, in the card in its place, in a sheet, or nowhere in sight. */
 const placed = () => {
   if (document.querySelector('[data-slot="app-shell-page-panel"]') !== null) {
     return "beside";
+  }
+  if (document.querySelector('[data-slot="app-shell-page-in-card"]') !== null) {
+    return "card";
   }
   const sheet = document.querySelector('[role="dialog"]');
   return sheet?.textContent?.includes("The facts") === true ? "sheet" : "none";
@@ -253,7 +257,8 @@ describe("a page's side panel", () => {
     [640, "sheet"],
     [891, "sheet"],
     [892, "beside"],
-    [1024, "sheet"],
+    // The card narrow beside the sidebar, the window not: in the card.
+    [1024, "card"],
     [1280, "beside"],
   ])("on a window %ipx across, stands %s", async (width, where) => {
     windowOf(width);
@@ -263,7 +268,7 @@ describe("a page's side panel", () => {
     expect(placed()).toBe(where);
   });
 
-  it("is a sheet sooner for a page that needs more beside it", async () => {
+  it("leaves beside the page sooner for a page that needs more beside it", async () => {
     // The audit trail's table, 952px whole: at 1440 the card leaves it 768.
     windowOf(1440);
     const { root } = mounted();
@@ -274,8 +279,73 @@ describe("a page's side panel", () => {
     await drawn(root, { open: false, pageMinWidth: 952 });
     await drawn(root, { open: true, pageMinWidth: 952 });
     expect({ at1440, at1920: placed() }).toStrictEqual({
-      at1440: "sheet",
+      at1440: "card",
       at1920: "beside",
+    });
+  });
+
+  it("takes the card in the page's place, over nothing else, where only the card is too narrow, and closes by its own close", async () => {
+    // A chat docked beside the page on a laptop's window.
+    windowOf(1440, 766);
+    const heard: boolean[] = [];
+    const asked: Asked = {
+      open: true,
+      byRequest: true,
+      onOpenChange: (open) => {
+        heard.push(open);
+      },
+    };
+    const { root } = mounted();
+    await drawn(root, asked);
+    const docked = {
+      placed: placed(),
+      sheet: document.querySelector('[role="dialog"]') !== null,
+      focus: document.activeElement === note(),
+    };
+    await act(async () => {
+      document
+        .querySelector<HTMLButtonElement>(
+          '[data-slot="app-shell-page-in-card"] button[aria-label="Close"]'
+        )
+        ?.click();
+      await settled();
+    });
+    expect({ docked, heard }).toStrictEqual({
+      docked: { placed: "card", sheet: false, focus: true },
+      heard: [false],
+    });
+  });
+
+  it("does not take the card for a panel left to the frame until the page's button shows it, and gives focus back as it closes", async () => {
+    windowOf(1440, 766);
+    const { root } = mounted();
+    await drawn(root, {});
+    const first = placed();
+    const toggle = document.querySelector("button");
+    await act(async () => {
+      toggle?.focus();
+      toggle?.click();
+      await settled();
+    });
+    const shown = placed();
+    await act(async () => {
+      document
+        .querySelector<HTMLButtonElement>(
+          '[data-slot="app-shell-page-in-card"] button[aria-label="Close"]'
+        )
+        ?.click();
+      await settled();
+    });
+    expect({
+      first,
+      shown,
+      closed: placed(),
+      focus: document.activeElement === toggle,
+    }).toStrictEqual({
+      first: "none",
+      shown: "card",
+      closed: "none",
+      focus: true,
     });
   });
 
