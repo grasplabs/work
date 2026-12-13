@@ -143,7 +143,7 @@ describe("Settings › Workspace › Grasp staff access", () => {
       asked: [{ on: false }],
       after: true,
       checked: "false",
-      link: "/settings/audit?staff=true",
+      link: "/settings/audit?by=staff",
     });
   });
 });

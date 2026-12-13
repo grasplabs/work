@@ -1,3 +1,4 @@
+import type { AuditActor } from "@grasp-os/shared/audit";
 import {
   auditActionPrefixSchema,
   auditEventTypeSchema,
@@ -10,15 +11,47 @@ import { z } from "zod";
 // this before the page loads: the log's filters, its records and its
 // export come with the page, not with the app.
 
+/**
+ * Who did it, as the trail's filter offers it: a kind of actor, or
+ * `run`, a workflow run, which core records as Grasp itself (the system)
+ * acting on a run (a `workflow_run` target). The `workflow` actor is an
+ * App's own run, from before Apps stopped running workflows: older events.
+ */
+export type ByChoice = AuditActor["type"] | "run";
+
+export const byChoices = [
+  "person",
+  "agent",
+  "app",
+  "run",
+  "workflow",
+  "staff",
+  "system",
+] as const satisfies readonly ByChoice[];
+
+/** A stretch up to now, the trail's quick choices of when. */
+export const recentPeriods = ["24h", "7d", "30d", "90d"] as const;
+export type RecentPeriod = (typeof recentPeriods)[number];
+
+/** How long each recent stretch is, in hours. */
+export const recentHours: Record<RecentPeriod, number> = {
+  "24h": 24,
+  "7d": 7 * 24,
+  "30d": 30 * 24,
+  "90d": 90 * 24,
+};
+
 /** The log's filters, as the page's address holds them. */
 export interface LogSearch {
   type?: AuditEventType;
   action?: string;
   /** A person's, agent's, App's or run's ID. */
   actor?: string;
-  /** Only what Grasp's staff did. */
-  staff?: true;
+  /** Only what this kind of actor did (`staff`: Grasp's staff; `run`: workflow runs). */
+  by?: ByChoice;
   target?: string;
+  /** The last stretch up to the moment the page reads, in place of `from` and `to`: both ends fixed as it reads. */
+  since?: RecentPeriod;
   /** Days (`yyyy-mm-dd`), in the viewer's time zone, both included. */
   from?: string;
   to?: string;
@@ -27,6 +60,8 @@ export interface LogSearch {
 }
 
 const daySchema = z.iso.date();
+const bySchema = z.enum(byChoices);
+const recentSchema = z.enum(recentPeriods);
 
 /** A text filter as typed: trimmed, identifier-sized, and none when empty. */
 const textFilter = (value: unknown): string | undefined => {
@@ -64,13 +99,18 @@ const dayFilter = (value: unknown): string | undefined =>
  * merges what a route validates over the address's own search, and a key
  * left out would keep the address's value.
  */
-export const logSearchOf = (search: Record<string, unknown>): LogSearch => ({
-  type: auditEventTypeSchema.safeParse(search.type).data,
-  action: actionFilter(search.action),
-  actor: textFilter(search.actor),
-  staff: search.staff === true ? true : undefined,
-  target: textFilter(search.target),
-  from: dayFilter(search.from),
-  to: dayFilter(search.to),
-  archive: search.archive === true ? true : undefined,
-});
+export const logSearchOf = (search: Record<string, unknown>): LogSearch => {
+  const since = recentSchema.safeParse(search.since).data;
+  return {
+    type: auditEventTypeSchema.safeParse(search.type).data,
+    action: actionFilter(search.action),
+    actor: textFilter(search.actor),
+    by: bySchema.safeParse(search.by).data,
+    target: textFilter(search.target),
+    since,
+    // A recent stretch is the dates: a range beside it is none.
+    from: since === undefined ? dayFilter(search.from) : undefined,
+    to: since === undefined ? dayFilter(search.to) : undefined,
+    archive: search.archive === true ? true : undefined,
+  };
+};
