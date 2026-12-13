@@ -65,24 +65,38 @@ import type { Transition } from "./app-status.tsx";
 // Apps shared with them, nor while searching), which starts a chat to make
 // one (the normal chat page, `/?make=app`).
 
+// The width under which the tabs and the search stack, measured on the page's
+// own column, as Damsko's PageHeaderToolbar stacks its start and its end.
+const BAR_NARROW = "@container (width < 40rem)";
+
 const styles = stylex.create({
-  // The tabs, on their own hairline, with the search at the row's end.
+  // The tabs, on their own hairline, with the search at the row's end; on a
+  // narrow page the search under them, a toolbar's gap apart.
   bar: {
     display: "flex",
+    flexDirection: { default: "row", [BAR_NARROW]: "column" },
     flexWrap: "wrap",
-    alignItems: "flex-end",
+    alignItems: { default: "flex-end", [BAR_NARROW]: "flex-start" },
     justifyContent: "space-between",
     columnGap: space[4],
+    rowGap: space[3],
   },
   // The room between the bar and the cards: with the tab panel's own 16px,
   // the page gap (24px), as the Apps page's skeleton lays it.
   barRoom: { marginBlockEnd: space[2] },
-  // The slim search stands on the baseline beside the tabs' words.
-  search: { width: "100%", maxWidth: "15rem", marginBlockEnd: space[2] },
+  // The slim search stands on the baseline beside the tabs' words; on a
+  // narrow page it spans the column, its edges the cards'.
+  search: {
+    width: "100%",
+    maxWidth: { default: "15rem", [BAR_NARROW]: "none" },
+    marginBlockEnd: { default: space[2], [BAR_NARROW]: 0 },
+  },
   // The page as wide as the pane, its sides and top the pane's room and its
   // foot clear of the chat's bar, as the reference's app shell gives every
-  // page (one width through the product).
+  // page (one width through the product). The bar measures its width
+  // (BAR_NARROW).
   page: {
+    containerType: "inline-size",
     display: "flex",
     flexDirection: "column",
     gap: space[6],
