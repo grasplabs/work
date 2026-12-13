@@ -471,7 +471,7 @@ const plantWorld = async () => {
   // saved on their session, so core keeps it in their own store.
   const holdersOwnAgent = await holderApi.api.connections.makeOwnAgent({
     name: `Own ${unique()}`,
-    face: "pen",
+    face: "orb-evergreen",
     job: "",
     modelRole: null,
   });

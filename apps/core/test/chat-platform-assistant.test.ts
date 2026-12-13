@@ -254,7 +254,7 @@ describe("a chat's assistant", setUpTime, () => {
     // the second model, an instruction file and a document, then paused.
     await admin.api.connections.changeAgent(chatAgentId, {
       name: "Ada",
-      face: "stephen",
+      face: "orb-evergreen",
       job: "Changed on the agents page.",
       modelRole: null,
       model: otherModel,

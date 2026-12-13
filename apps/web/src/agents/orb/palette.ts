@@ -1,30 +1,15 @@
-import { firstAgentId } from "@grasp-os/shared/agents";
+import { agentPalettes, paletteOfFace } from "@grasp-os/shared/agents";
+import type { AgentPalette } from "@grasp-os/shared/agents";
 
 // Every agent is drawn as the Orb (agent-orb.tsx), in one colour of its
-// own. Its palette is kept in the agent's `face`, which core already holds
-// for it (any `^[a-z][a-z0-9-]{0,39}$`), as `orb-<palette>`, so a colour
-// needs nothing new from core. A new agent's palette is drawn from its
-// name while it is being made (it has no ID yet), then kept; a face that
-// names no palette (the faces of the figures the Orb replaced among them)
-// takes one from the agent's ID, so a rename never changes its colour.
-// Stephen, the company's first agent, is always the Orb's own jade. A new
-// agent's palette is never his evergreen, nor moon's slate, which is too
-// near the grey an Orb sleeps in.
+// own. Its palette is kept in the agent's `face`, as `orb-<palette>`
+// (packages/shared). A new agent's palette is drawn from its name while it
+// is being made (it has no ID yet), then kept, so a rename never changes
+// it. A new agent's palette is never evergreen, the first agent's, nor
+// moon's slate, which is too near the grey an Orb sleeps in.
 
-/** The palettes an agent can have, by name. Evergreen is Stephen's own. */
-export const agentPalettes = [
-  "evergreen",
-  "meadow",
-  "ember",
-  "amber",
-  "ocean",
-  "moon",
-  "dusk",
-  "sage",
-  "clay",
-] as const;
-
-export type AgentPalette = (typeof agentPalettes)[number];
+export { agentPalettes, faceOf } from "@grasp-os/shared/agents";
+export type { AgentPalette } from "@grasp-os/shared/agents";
 
 /**
  * The colour each palette's Orb is drawn in (the Orb takes `#RRGGBB`): the
@@ -47,7 +32,7 @@ export const orbColours: Record<AgentPalette, `#${string}`> = {
   clay: "#C1727C",
 };
 
-/** Stephen's palette: the Orb's own jade. */
+/** Stephen's palette, the first agent's as Grasp ships it: the Orb's own jade. */
 export const stephensPalette: AgentPalette = "evergreen";
 
 /** The palettes a new agent is given from its name: neither Stephen's evergreen nor moon's slate. */
@@ -72,22 +57,10 @@ const hashOf = (seed: string): number => {
 export const paletteFrom = (seed: string): AgentPalette =>
   newPalettes[hashOf(seed) % newPalettes.length] ?? "meadow";
 
-const facePattern = /^orb-(?<palette>[a-z]+)$/u;
-
-/** The palette an agent's `face` keeps; Stephen's own for the first agent, one from its ID where it keeps none. */
-export const paletteOf = ({
-  id,
-  face,
-}: {
-  id: string;
-  face: string;
-}): AgentPalette => {
-  if (id === firstAgentId) {
-    return stephensPalette;
-  }
-  const kept = facePattern.exec(face)?.groups?.palette;
-  return agentPalettes.find((each) => each === kept) ?? paletteFrom(id);
-};
-
-/** The `face` core keeps for a palette. */
-export const faceOf = (palette: AgentPalette): string => `orb-${palette}`;
+/**
+ * The palette an agent's `face` keeps. Every stored face names one: core
+ * refuses any other, and its migration gave one to each face from before
+ * the Orb. Stephen's only reads a face that names none, which none does.
+ */
+export const paletteOf = ({ face }: { face: string }): AgentPalette =>
+  paletteOfFace(face) ?? stephensPalette;

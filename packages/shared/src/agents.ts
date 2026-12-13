@@ -30,7 +30,9 @@ export interface Agent {
   id: string;
   /** What people call it. */
   name: string;
-  /** The figure it is drawn with. */
+  /**
+   * Its look: `orb-<palette>` (`faceOf`), the colour its Orb is drawn in.
+   */
   face: string;
   /** One line on what it is for. */
   job: string;
@@ -70,27 +72,35 @@ export interface Agent {
 export const agentNameMax = 60;
 export const agentJobMax = 200;
 
-/**
- * The figures an agent can be drawn with, by name: the dotted head every
- * company's first agent has (`stephen`), and Grasp's other sign figures.
- * What the pages offer; core keeps any name, and one a page doesn't know
- * is drawn as the head.
- */
-export const agentFaces = [
-  "stephen",
-  "brain",
-  "pen",
-  "lines",
-  "flow",
-  "check",
+/** The colours an agent's Orb can be drawn in, by name. Evergreen is the Orb's own jade, the first agent's. */
+export const agentPalettes = [
+  "evergreen",
+  "meadow",
+  "ember",
+  "amber",
+  "ocean",
+  "moon",
+  "dusk",
+  "sage",
+  "clay",
 ] as const;
-export type AgentFace = (typeof agentFaces)[number];
+export type AgentPalette = (typeof agentPalettes)[number];
+
+/** The `face` an agent with `palette` keeps. */
+export const faceOf = (palette: AgentPalette): `orb-${AgentPalette}` =>
+  `orb-${palette}`;
+
+/** The palette a `face` names; undefined for one that names none. */
+export const paletteOfFace = (face: string): AgentPalette | undefined =>
+  agentPalettes.find((palette) => faceOf(palette) === face);
 
 /** What an admin says of an agent as they make or change it. */
 export const agentInputSchema = z.strictObject({
   name: z.string().trim().min(1).max(agentNameMax),
-  /** The figure it is drawn with, by its name. */
-  face: z.string().regex(/^[a-z][a-z0-9-]{0,39}$/u),
+  /** Its look, `orb-<palette>`: nothing else is kept. */
+  face: z.string().refine((face) => paletteOfFace(face) !== undefined, {
+    message: "An agent's look is orb- and one of its palettes.",
+  }),
   job: z.string().trim().max(agentJobMax),
   modelRole: z.enum(modelRoles).nullable(),
   /** The model its turns use; null, or left out, for the asker's own. */

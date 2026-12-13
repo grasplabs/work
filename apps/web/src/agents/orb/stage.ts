@@ -1,3 +1,5 @@
+import { durations } from "@grasp-os/ui/lib/tokens.values";
+
 import { orbMotion, orbParts, rgbOf } from "./engine.ts";
 import type { OrbState, Rgb } from "./engine.ts";
 import { orbPainter } from "./paint-2d.ts";
@@ -17,10 +19,16 @@ import type { GpuPaint } from "./paint-gl.ts";
 //
 // One frame loop steps every Orb that is alive (`live`) and in view while
 // the tab is shown. An Orb that is not alive is a still: painted once
-// when it comes into view and again only when what it shows changed; one
-// that stops being alive runs on a moment to settle, then stands. With
-// reduced motion every Orb is a still of its pose. One observer tells the
-// stage which Orbs are in view, and one which changed size.
+// when it comes into view and again only when what it shows changed. What
+// changes a still (its state, its colour, a turn, a nod, its gaze, its
+// sub-agents, or its stopping being alive) moves it for one answer,
+// Damsko's `duration.open` (300 ms), read from its token, and then it is
+// painted as a still again: no Orb that is not alive keeps the loop
+// running longer than that. With reduced motion every Orb is a still of
+// its pose. One observer tells the stage which Orbs are in view, and one
+// which changed size; a change of the screen's pixel density repaints
+// them all. With its last Orb the stage gives back everything it holds:
+// its layer, the GPU's program and context, its observers and listeners.
 
 /** How an Orb sits in its box: `solo` fills it; `room` is the kit's own frame, with room for sub-agents either side. */
 export type OrbFraming = "solo" | "room";
@@ -33,6 +41,11 @@ export interface OrbHandle {
   agents: (count: number) => void;
   live: (on: boolean) => void;
   follow: (on: boolean) => void;
+  /**
+   * Looks at `point` (viewport client px) until told otherwise; null looks ahead
+   * again. A still turns its eyes within one answer and stands again, gaze kept.
+   */
+  lookAt: (point: { x: number; y: number } | null) => void;
   /** Speech driven by this level, 0 to 1, asked every frame; undefined for the kit's own. */
   levelFrom: (levelOf: (() => number) | undefined) => void;
   turn: () => void;
@@ -40,8 +53,8 @@ export interface OrbHandle {
   stop: () => void;
 }
 
-/** How long an Orb that stops being alive runs on to settle, in seconds. */
-const SETTLE = 1.2;
+/** Damsko's `duration.open`, in seconds: how long every answer to a person runs. */
+const answer = durations.open / 1000;
 
 interface Instance {
   canvas: HTMLCanvasElement;
@@ -50,7 +63,7 @@ interface Instance {
   pigment: Rgb;
   framing: OrbFraming;
   live: boolean;
-  /** Seconds it runs on after it stopped being alive. */
+  /** Seconds it moves on for, answering a change, before it stands as a still again. */
   settling: number;
   visible: boolean;
   /** What it shows changed since it was painted. */
@@ -71,9 +84,8 @@ const byCanvas = new WeakMap<Element, Instance>();
 /** The page's one WebGL layer, made with the first Orb; its painter undefined until first asked, null where there is none. */
 let layer: HTMLCanvasElement | undefined;
 let gpu: GpuPaint | null | undefined;
-
-const reducedQuery = () =>
-  window.matchMedia("(prefers-reduced-motion: reduce)");
+/** Whether motion is to be reduced, as the stage last read it. */
+let calmNow = false;
 
 /** The shared GPU painter, made the first time it is asked for; undefined where there is none. */
 const gpuNow = () => {
@@ -134,7 +146,7 @@ const paint = (each: Instance, dt: number, calm: boolean) => {
     layer.width = Math.max(layer.width, each.w);
     layer.height = Math.max(layer.height, each.h);
   }
-  shared(parts, each.scale, each.x, each.y, each.w, each.h);
+  shared.paint(parts, each.scale, each.x, each.y, each.w, each.h);
   each.ctx.clearRect(0, 0, each.w, each.h);
   each.ctx.drawImage(
     layer,
@@ -167,14 +179,16 @@ const step = (ms: number) => {
     ? Math.min(Math.max((ms - previous) * 0.001, 0.001), 0.079)
     : 0.016;
   previous = ms;
-  const calm = reducedQuery().matches;
+  const calm = calmNow;
   let again = false;
   for (const each of instances) {
     if (!calm && moving(each)) {
       paint(each, dt, false);
       each.dirty = false;
       each.settling = each.live ? 0 : each.settling - dt;
-      again ||= moving(each);
+      // Its answer over: painted as a still once more, this frame.
+      each.dirty = !moving(each);
+      again ||= moving(each) || each.dirty;
     } else if (each.dirty && each.visible) {
       // A still of its pose: the kit's reduced-motion picture of it.
       paint(each, 0.016, true);
@@ -204,39 +218,97 @@ const redrawAll = () => {
   wake();
 };
 
+/**
+ * A point in viewport client px, as the kit's gaze reads it: -1 to 1 from
+ * the Orb's eyes each way; null for an Orb with no size on the page (hidden
+ * or gone), which has nowhere to look from.
+ */
+const facing = (
+  each: Instance,
+  clientX: number,
+  clientY: number
+): { x: number; y: number } | null => {
+  const box = each.canvas.getBoundingClientRect();
+  if (!(box.width > 0 && box.height > 0)) {
+    return null;
+  }
+  return {
+    x: (clientX - box.left - box.width * 0.5) / (box.width * 0.465),
+    y: (box.top + box.height * 0.536 - clientY) / (box.height * 0.62),
+  };
+};
+
 /** Where the pointer is, for every Orb that follows it: its gaze turns toward it, wherever it is on the page. */
 const onPointer = (event: PointerEvent) => {
   if (event.pointerType === "touch") {
     return;
   }
   for (const each of instances) {
-    if (each.motion.follow) {
-      const box = each.canvas.getBoundingClientRect();
-      each.motion.look(
-        (event.clientX - box.left - box.width * 0.5) / (box.width * 0.465),
-        (box.top + box.height * 0.536 - event.clientY) / (box.height * 0.62)
-      );
+    const toward = each.motion.follow
+      ? facing(each, event.clientX, event.clientY)
+      : null;
+    if (toward !== null) {
+      each.motion.look(toward.x, toward.y);
     }
   }
 };
 
-let observers: { view: IntersectionObserver; size: ResizeObserver } | undefined;
+/** What the stage holds while it has Orbs, all given back with its last. */
+interface Held {
+  view: IntersectionObserver;
+  size: ResizeObserver;
+  /** Removes every listener it added. */
+  unlisten: () => void;
+}
+
+let held: Held | undefined;
+
+const onLost = (event: Event) => {
+  event.preventDefault();
+  gpu = null;
+  redrawAll();
+};
+
+const onRestored = () => {
+  gpu = undefined;
+  redrawAll();
+};
+
+const onReduced = (event: MediaQueryListEvent) => {
+  calmNow = event.matches;
+  redrawAll();
+};
+
+let stopDensity = () => {
+  // Nothing watched yet.
+};
+
+/** The screen's pixel density, watched for its next change, which repaints every Orb sharp. */
+const watchDensity = () => {
+  const query = window.matchMedia(
+    `(resolution: ${String(window.devicePixelRatio)}dppx)`
+  );
+  const onChange = () => {
+    query.removeEventListener("change", onChange);
+    redrawAll();
+    stopDensity = watchDensity();
+  };
+  query.addEventListener("change", onChange);
+  return () => {
+    query.removeEventListener("change", onChange);
+  };
+};
 
 /** The stage's layer, observers and listeners, made with its first Orb. */
-const watch = () => {
-  if (observers !== undefined) {
-    return observers;
+const watch = (): Held => {
+  if (held !== undefined) {
+    return held;
   }
   layer = document.createElement("canvas");
-  layer.addEventListener("webglcontextlost", (event) => {
-    event.preventDefault();
-    gpu = null;
-    redrawAll();
-  });
-  layer.addEventListener("webglcontextrestored", () => {
-    gpu = undefined;
-    redrawAll();
-  });
+  layer.addEventListener("webglcontextlost", onLost);
+  layer.addEventListener("webglcontextrestored", onRestored);
+  const reduced = window.matchMedia("(prefers-reduced-motion: reduce)");
+  calmNow = reduced.matches;
   const view = new IntersectionObserver((entries) => {
     for (const entry of entries) {
       const each = byCanvas.get(entry.target);
@@ -257,19 +329,59 @@ const watch = () => {
     wake();
   });
   document.addEventListener("visibilitychange", wake);
-  reducedQuery().addEventListener("change", redrawAll);
+  reduced.addEventListener("change", onReduced);
   window.addEventListener("pointermove", onPointer, { passive: true });
-  observers = { view, size };
-  return observers;
+  stopDensity = watchDensity();
+  held = {
+    view,
+    size,
+    unlisten: () => {
+      document.removeEventListener("visibilitychange", wake);
+      reduced.removeEventListener("change", onReduced);
+      window.removeEventListener("pointermove", onPointer);
+      stopDensity();
+    },
+  };
+  return held;
+};
+
+/** Gives back all the stage holds, once its last Orb is gone; the next Orb makes it again. */
+const release = () => {
+  if (held === undefined) {
+    return;
+  }
+  held.view.disconnect();
+  held.size.disconnect();
+  held.unlisten();
+  held = undefined;
+  if (frameId !== 0) {
+    cancelAnimationFrame(frameId);
+    frameId = 0;
+  }
+  previous = 0;
+  // Its listeners first: losing the context on purpose answers nothing.
+  layer?.removeEventListener("webglcontextlost", onLost);
+  layer?.removeEventListener("webglcontextrestored", onRestored);
+  gpu?.dispose();
+  gpu = undefined;
+  if (layer !== undefined) {
+    layer.width = 0;
+    layer.height = 0;
+  }
+  layer = undefined;
 };
 
 /**
- * Puts an Orb on the stage in `canvas`, in `colour` (`#RRGGBB`), idle and
- * still; none where the canvas has no 2D context.
+ * Puts an Orb on the stage in `canvas`, in `colour` (`#RRGGBB`), still,
+ * already in `state`; none where the canvas has no 2D context.
  */
 export const mountOrb = (
   canvas: HTMLCanvasElement,
-  { colour, framing }: { colour: string; framing: OrbFraming }
+  {
+    colour,
+    framing,
+    state,
+  }: { colour: string; framing: OrbFraming; state: OrbState }
 ): OrbHandle | undefined => {
   const ctx = canvas.getContext("2d");
   if (
@@ -279,10 +391,11 @@ export const mountOrb = (
   ) {
     return undefined;
   }
+  const { view, size } = watch();
   const each: Instance = {
     canvas,
     ctx,
-    motion: orbMotion(),
+    motion: orbMotion(answer),
     pigment: rgbOf(colour),
     framing,
     live: false,
@@ -297,23 +410,42 @@ export const mountOrb = (
     x: 0,
     y: 0,
   };
-  let shown: OrbState = "idle";
-  const { view, size } = watch();
+  // What it shows, so only a change answers.
+  let shown = state;
+  each.motion.setState(state);
+  let pigment = colour;
+  let out = 0;
+  let looked = "";
   instances.add(each);
   byCanvas.set(canvas, each);
   measure(each);
   view.observe(canvas);
   size.observe(canvas);
+  /** Whether it is still on the stage: once stopped, its handle does nothing. */
+  const gone = () => !instances.has(each);
+  /** What it shows changed: a still moves for one answer, then stands again. */
   const changed = () => {
     each.dirty = true;
+    if (!each.live) {
+      each.settling = answer;
+    }
     wake();
   };
   return {
     colour: (hex) => {
-      each.pigment = rgbOf(hex);
-      changed();
+      if (gone()) {
+        return;
+      }
+      if (hex !== pigment) {
+        pigment = hex;
+        each.pigment = rgbOf(hex);
+        changed();
+      }
     },
     state: (next) => {
+      if (gone()) {
+        return;
+      }
       if (next !== shown) {
         shown = next;
         each.motion.setState(next);
@@ -321,38 +453,80 @@ export const mountOrb = (
       }
     },
     agents: (count) => {
-      if (count > 0) {
-        each.motion.count(count);
+      if (gone()) {
+        return;
       }
-      each.motion.split(count > 0);
-      changed();
+      if (count !== out) {
+        out = count;
+        if (count > 0) {
+          each.motion.count(count);
+        }
+        each.motion.split(count > 0);
+        changed();
+      }
     },
     live: (on) => {
-      if (each.live && !on) {
-        each.settling = SETTLE;
+      if (gone()) {
+        return;
       }
-      each.live = on;
-      changed();
+      if (on !== each.live) {
+        each.live = on;
+        changed();
+      }
     },
     follow: (on) => {
+      if (gone()) {
+        return;
+      }
       each.motion.follow = on;
     },
+    lookAt: (point) => {
+      if (gone()) {
+        return;
+      }
+      // A point it can't look toward from where it is: ahead.
+      const toward = point === null ? null : facing(each, point.x, point.y);
+      const key = toward === null ? "" : `${toward.x} ${toward.y}`;
+      if (key !== looked) {
+        looked = key;
+        each.motion.gaze(toward);
+        changed();
+      }
+    },
     levelFrom: (levelOf) => {
+      if (gone()) {
+        return;
+      }
       each.levelOf = levelOf;
     },
     turn: () => {
+      if (gone()) {
+        return;
+      }
       each.motion.turn();
       changed();
     },
     nod: () => {
+      if (gone()) {
+        return;
+      }
       each.motion.nod();
       changed();
     },
     stop: () => {
-      instances.delete(each);
-      byCanvas.delete(canvas);
-      view.unobserve(canvas);
-      size.unobserve(canvas);
+      // Once only: a second stop never touches the Orb mounted in the
+      // same canvas since.
+      if (!instances.delete(each)) {
+        return;
+      }
+      if (byCanvas.get(canvas) === each) {
+        byCanvas.delete(canvas);
+        view.unobserve(canvas);
+        size.unobserve(canvas);
+      }
+      if (instances.size === 0) {
+        release();
+      }
     },
   };
 };

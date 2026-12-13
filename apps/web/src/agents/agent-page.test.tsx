@@ -69,7 +69,7 @@ const teams = [sales, { teamId: "team-support", name: "Support" }];
 const stephen: Agent = {
   id: "organization",
   name: "Stephen",
-  face: "stephen",
+  face: "orb-evergreen",
   job: "Answers from what the company told Grasp.",
   modelRole: null,
   model: null,
@@ -907,7 +907,7 @@ const pick = async (...files: File[]) => {
 const claire = {
   name: "Claire",
   job: "Chases unpaid invoices.",
-  face: "stephen",
+  face: "orb-evergreen",
   model: null,
   modelRole: null,
 };

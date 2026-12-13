@@ -21,7 +21,7 @@ const slow = { timeout: 60_000 };
 
 const said = (name: string) => ({
   name,
-  face: "pen",
+  face: "orb-evergreen",
   job: "Drafts weekly client notes.",
   modelRole: null,
 });
@@ -79,7 +79,7 @@ describe("a person's own agent offered to the company", slow, () => {
         {
           id: mine.id,
           name: "Scribe",
-          face: "pen",
+          face: "orb-evergreen",
           job: "Drafts weekly client notes.",
           modelRole: null,
           model: null,

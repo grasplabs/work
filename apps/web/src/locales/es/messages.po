@@ -24306,7 +24306,6 @@ msgstr "Lo que dicen las personas de toda la empresa"
 msgid "What people see instead of {name}."
 msgstr "Lo que ven las personas en lugar de {name}."
 
-
 #: src/agents/setup/job-step.tsx
 msgid "What should {name} do?"
 msgstr "¿Qué debe hacer {name}?"

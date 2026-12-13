@@ -108,15 +108,20 @@ void main(){
   result=over(bg,clamp(rgb,0.,1.),alpha);
 }`;
 
-/** Paints one Orb's frame at `w`×`h` device pixels into the layer's lower-left corner. */
-export type GpuPaint = (
-  frame: Parts,
-  s: number,
-  X: number,
-  Y: number,
-  w: number,
-  h: number
-) => void;
+/** The kit's GPU painter on the layer, and its release. */
+export interface GpuPaint {
+  /** Paints one Orb's frame at `w`×`h` device pixels into the layer's lower-left corner. */
+  paint: (
+    frame: Parts,
+    s: number,
+    X: number,
+    Y: number,
+    w: number,
+    h: number
+  ) => void;
+  /** Gives back its program and its context: the layer holds nothing after. */
+  dispose: () => void;
+}
 
 /** The kit's GPU painter on `layer`; undefined where WebGL 2 is missing or its program won't link. */
 export const orbGpu = (layer: HTMLCanvasElement): GpuPaint | undefined => {
@@ -150,7 +155,15 @@ export const orbGpu = (layer: HTMLCanvasElement): GpuPaint | undefined => {
     }
   }
   gl.linkProgram(program);
+  const dispose = () => {
+    for (const part of parts) {
+      gl.deleteShader(part);
+    }
+    gl.deleteProgram(program);
+    gl.getExtension("WEBGL_lose_context")?.loseContext();
+  };
   if (gl.getProgramParameter(program, gl.LINK_STATUS) !== true) {
+    dispose();
     return undefined;
   }
   gl.useProgram(program);
@@ -171,7 +184,14 @@ export const orbGpu = (layer: HTMLCanvasElement): GpuPaint | undefined => {
   const eyes = new Float32Array(16);
   const angles = new Float32Array(36);
   const colors = new Float32Array(12);
-  return ({ parts: shown, sx, sy, fx }, s, X, Y, w, h) => {
+  const paint: GpuPaint["paint"] = (
+    { parts: shown, sx, sy, fx },
+    s,
+    X,
+    Y,
+    w,
+    h
+  ) => {
     gl.viewport(0, 0, w, h);
     gl.uniform1i(u.count, shown.length);
     gl.uniform4f(u.stage, X, h - Y, s, preset.height * 0.01);
@@ -212,4 +232,5 @@ export const orbGpu = (layer: HTMLCanvasElement): GpuPaint | undefined => {
     gl.uniform3fv(u.tint, colors);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
   };
+  return { paint, dispose };
 };
