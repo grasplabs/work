@@ -30,20 +30,21 @@ import { nothing } from "@grasp-os/ui/lib/utils";
 import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 import { Link } from "@tanstack/react-router";
-import { useEffect, useId, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import type { ReactNode } from "react";
 
-import { useAppIntegrationWords } from "../connections/app/words.ts";
+import { appStateFor } from "../connections/app-of.tsx";
 import {
   canConnect,
   signInAgainTarget,
 } from "../connections/connect-dialog.tsx";
-import { fixOf } from "../connections/fix.ts";
+import { useNoteOf } from "../connections/connector-row.tsx";
 import { knownOf } from "../connections/integrations-data.ts";
 import { integrationsOf, stateOf } from "../connections/integrations.ts";
 import type { Integration } from "../connections/integrations.ts";
 import { nothingKnown, recommendedOf } from "../connections/recommended.ts";
 import type { Known } from "../connections/recommended.ts";
+import type { CoreConnection } from "../core-connection.ts";
 import { loadFromCore } from "../load-from-core.tsx";
 import { useCore } from "../use-core.ts";
 import { HomeSourceMark } from "./home-source-badge.tsx";
@@ -80,19 +81,50 @@ interface Read {
   entries?: OfferedCatalog["entries"];
   connections?: ListedConnection[];
   known: Known;
-  /** Whether it came since the dialog opened this time. */
+  /** Whether it came since the dialog opened, or was asked again, this time. */
   fresh: boolean;
 }
 
 /**
  * The catalog, the person's connections and what the Connectors page
- * recommends from, read each time the dialog opens; a read that fails
- * leaves what an earlier one brought. `read` is `undefined` until the
- * first comes; `reading` while this opening's read is on its way.
+ * recommends from, as `last` is kept: a read that fails leaves what
+ * `last` had of it.
+ */
+const readSetup = async (
+  core: CoreConnection,
+  identity: Identity,
+  last: Read | undefined
+): Promise<Read> => {
+  const requests = loadFromCore(
+    core,
+    async (session) => await session.connections.appRequests()
+  );
+  const [catalog, connections, known] = await Promise.all([
+    loadFromCore(core, async (session) => await session.connections.catalog()),
+    loadFromCore(core, async (session) => await session.connections.list()),
+    knownOf(core, identity, requests, last?.known),
+  ]);
+  return {
+    entries: catalog.state === "ready" ? catalog.data.entries : last?.entries,
+    connections:
+      connections.state === "ready" ? connections.data : last?.connections,
+    known,
+    fresh: true,
+  };
+};
+
+/**
+ * What the setup shows, read each time the dialog opens or the person
+ * asks again (`readSetup`). `read` is `undefined` until the first comes;
+ * `reading` while the newest is on its way. All of it is one person's: the
+ * setup is drawn afresh for another (`FirstAccount`'s key).
  */
 const useSetupRead = (open: boolean, identity: Identity) => {
   const core = useCore();
   const [read, setRead] = useState<Read>();
+  // What came last, for a read that fails: kept beside the state, which an
+  // effect must not read.
+  const kept = useRef<Read>(undefined);
   // Closed, what was read is no longer this opening's: the next reads again.
   if (!open && read?.fresh === true) {
     setRead({ ...read, fresh: false });
@@ -103,46 +135,40 @@ const useSetupRead = (open: boolean, identity: Identity) => {
     }
     let left = false;
     const load = async () => {
-      const requests = loadFromCore(
-        core,
-        async (session) => await session.connections.appRequests()
-      );
-      const [catalog, connections, known] = await Promise.all([
-        loadFromCore(
-          core,
-          async (session) => await session.connections.catalog()
-        ),
-        loadFromCore(core, async (session) => await session.connections.list()),
-        knownOf(core, identity, requests),
-      ]);
-      if (left) {
-        return;
+      const next = await readSetup(core, identity, kept.current);
+      if (!left) {
+        kept.current = next;
+        setRead(next);
       }
-      setRead((last) => ({
-        entries:
-          catalog.state === "ready" ? catalog.data.entries : last?.entries,
-        connections:
-          connections.state === "ready" ? connections.data : last?.connections,
-        known,
-        fresh: true,
-      }));
     };
     void load();
     return () => {
       left = true;
     };
   }, [open, core, identity]);
-  return { read, reading: open && read?.fresh !== true };
+  return {
+    read,
+    reading: open && read?.fresh !== true,
+    // Asked from the open dialog: what comes is kept.
+    readAgain: async () => {
+      setRead((last) =>
+        last === undefined ? last : { ...last, fresh: false }
+      );
+      const next = await readSetup(core, identity, kept.current);
+      kept.current = next;
+      setRead(next);
+    },
+  };
 };
 
 /** Where an app stands for the person, at its row's end. */
 type Stand =
   | { kind: "connect" }
   | { kind: "connected"; as: string }
-  /** Its access ran out, and this person signs in to it again. */
+  /** It needs this person to sign in to `again` once more. */
   | { kind: "signIn"; again: ListedConnection }
-  /** Its access ran out, and it is put right on Connectors: the words there. */
-  | { kind: "lapsed"; words: string };
+  /** It needs something else: the Connectors page's word for it. */
+  | { kind: "note"; text: string };
 
 /** The person's own account at an app that works. */
 const own = (integration: Integration) =>
@@ -151,15 +177,16 @@ const own = (integration: Integration) =>
   );
 
 /**
- * Where an app stands for the person, as the Connectors page says it:
- * connected while a connection works (as the person's own account, or a
- * shared one's plain word, never its account); a lapsed one by `fixOf`,
- * the rule the Connectors page reads; else Connect. At a suite only the
- * person's own accounts count: a shared one never stands in for theirs.
+ * Where an app stands for the person, by the rule its row on the
+ * Connectors page reads (`appStateFor`), in that row's words
+ * (`useNoteOf`): working, as the person's own account, else connected;
+ * needing them, a sign-in again where they can sign in again themselves
+ * (`signInAgainTarget`); else Connect. At a suite only the person's own
+ * accounts count: a shared one never stands in for theirs.
  */
 const useStandOf = (identity: Identity) => {
   const { t } = useLingui();
-  const words = useAppIntegrationWords();
+  const noteOf = useNoteOf(identity);
   return (shown: Integration): Stand => {
     const integration =
       shown.suite === true
@@ -170,27 +197,24 @@ const useStandOf = (identity: Identity) => {
             ),
           }
         : shown;
-    const mine = own(integration);
-    if (mine !== undefined) {
-      return { kind: "connected", as: mine.accountName ?? t`Connected` };
-    }
-    if (integration.connections.some(({ status }) => status === "active")) {
-      return { kind: "connected", as: t`Connected` };
-    }
-    if (stateOf(integration) !== "needs_reauth") {
+    const state = appStateFor(integration, identity);
+    if (state === undefined) {
       return { kind: "connect" };
     }
-    const fix = fixOf(integration, identity);
+    if (state === "works") {
+      return {
+        kind: "connected",
+        as: own(integration)?.accountName ?? t`Connected`,
+      };
+    }
     const again =
-      fix === "sign-in" ? signInAgainTarget(integration, identity) : undefined;
+      state === "reconnect"
+        ? undefined
+        : signInAgainTarget(integration, identity);
     if (again !== undefined) {
       return { kind: "signIn", again };
     }
-    // As the Connectors page's note says it (connector-row.tsx).
-    return {
-      kind: "lapsed",
-      words: fix === "none" ? t`Waiting for an admin` : words.needsConnect,
-    };
+    return { kind: "note", text: noteOf(integration, state)?.text ?? "" };
   };
 };
 
@@ -255,27 +279,25 @@ const Row = ({
       </Button>
     );
   } else if (stand.kind === "signIn") {
+    // One thing at the row's end: the button says what is wrong.
     end = (
-      <>
-        <Text color="muted" size="sm" truncate>
-          {t`Needs sign-in`}
-        </Text>
-        <Button
-          aria-label={t`Sign in to ${app} again`}
-          onClick={() => {
-            onConnect(stand.again);
-          }}
-          size="xs"
-          variant="ghost"
-        >
-          {t`Sign in again`}
-        </Button>
-      </>
+      <Button
+        aria-label={t`Sign in to ${app} again`}
+        onClick={() => {
+          onConnect(stand.again);
+        }}
+        size="xs"
+        tooltip={t`Sign in again`}
+        truncate
+        variant="ghost"
+      >
+        {t`Sign in again`}
+      </Button>
     );
   } else {
     end = (
       <Text color="muted" size="sm" truncate>
-        {stand.kind === "connected" ? stand.as : stand.words}
+        {stand.kind === "connected" ? stand.as : stand.text}
       </Text>
     );
   }
@@ -300,6 +322,33 @@ const Row = ({
       </ItemContent>
       <ItemActions style={styles.end}>{end}</ItemActions>
     </Item>
+  );
+};
+
+/** Its apps didn't load: one quiet line, and asking again. */
+const NotLoaded = ({ title, again }: { title: string; again: () => void }) => {
+  const { t } = useLingui();
+  return (
+    <ItemGroup aria-label={title} separated>
+      <Item size="xs">
+        <ItemContent style={styles.words}>
+          <Text color="muted" size="sm" style={styles.line} truncate>
+            {t`This didn't load`}
+          </Text>
+        </ItemContent>
+        <ItemActions style={styles.end}>
+          <Button
+            onClick={again}
+            size="xs"
+            tooltip={t`Try again`}
+            truncate
+            variant="ghost"
+          >
+            {t`Try again`}
+          </Button>
+        </ItemActions>
+      </Item>
+    </ItemGroup>
   );
 };
 
@@ -336,7 +385,7 @@ export const HomeSetup = ({
   onClose: () => void;
 }) => {
   const { t } = useLingui();
-  const { read, reading } = useSetupRead(open, identity);
+  const { read, reading, readAgain } = useSetupRead(open, identity);
   const standOf = useStandOf(identity);
   // Rows only from what is known of both the apps and the person's
   // connections: from the catalog alone every app would read unconnected.
@@ -400,7 +449,17 @@ export const HomeSetup = ({
             line={t`Other apps Grasp can use for you.`}
             title={apps}
           >
-            {read === undefined ? <Waiting title={apps} /> : null}
+            {known === undefined && (read === undefined || reading) ? (
+              <Waiting title={apps} />
+            ) : null}
+            {known === undefined && read !== undefined && !reading ? (
+              <NotLoaded
+                again={() => {
+                  void readAgain();
+                }}
+                title={apps}
+              />
+            ) : null}
             {others.length === 0 ? null : (
               <ItemGroup aria-label={apps} separated>
                 {others.map((integration) => (

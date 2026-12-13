@@ -67,6 +67,9 @@ const settles = (item: WaitingItem, verdict: WaitingVerdict): boolean => {
 
 let root: Root | undefined;
 
+/** A read of connections core can be made to fail. */
+type Unavailable = "list" | "catalog" | "appRequests";
+
 /** Takes Home down after a test. */
 export const closeHome = () => {
   act(() => {
@@ -157,8 +160,16 @@ export const openHome = async ({
   let failing = false;
   const states = new Map<string, HomeItemStateEntry>(Object.entries(setAside));
   let refusing = refuse;
-  // Whether core fails to list the person's connections from now on.
-  let listFails = false;
+  // Who is signed in, and their connections: another may sign in meanwhile.
+  let current = who;
+  let listing = accounts;
+  // The reads of connections core fails from now on.
+  const unavailable = new Set<Unavailable>();
+  const refuseIf = (call: Unavailable) => {
+    if (unavailable.has(call)) {
+      throw new Error("Connections unavailable");
+    }
+  };
   let reads = 0;
   const settled: WaitingVerdict[] = [];
   const snoozed: unknown[] = [];
@@ -201,14 +212,12 @@ export const openHome = async ({
     return await Promise.resolve(state);
   };
   const core = tabOn({
-    whoami: async () => await Promise.resolve(who),
+    whoami: async () => await Promise.resolve(current),
     connections: {
       list: async () => {
         await Promise.resolve();
-        if (listFails) {
-          throw new Error("Connections unavailable");
-        }
-        return accounts.map(
+        refuseIf("list");
+        return listing.map(
           (
             {
               provider = "google",
@@ -231,8 +240,10 @@ export const openHome = async ({
           })
         );
       },
-      catalog: async () =>
-        await Promise.resolve({
+      catalog: async () => {
+        await Promise.resolve();
+        refuseIf("catalog");
+        return {
           entries: [
             ...["google", "microsoft"].map((id) => ({
               id,
@@ -253,19 +264,21 @@ export const openHome = async ({
               group: "Other",
             })),
           ],
-        }),
-      appRequests: async () =>
-        await Promise.resolve(
-          requests.map((name, index) => ({
-            id: `request-${index}`,
-            name,
-            why: null,
-            url: null,
-            requestedBy: { userId: `asker-${index}`, name: null },
-            requestedAt: at,
-            askers: [{ userId: `asker-${index}`, askedAt: at }],
-          }))
-        ),
+        };
+      },
+      appRequests: async () => {
+        await Promise.resolve();
+        refuseIf("appRequests");
+        return requests.map((name, index) => ({
+          id: `request-${index}`,
+          name,
+          why: null,
+          url: null,
+          requestedBy: { userId: `asker-${index}`, name: null },
+          requestedAt: at,
+          askers: [{ userId: `asker-${index}`, askedAt: at }],
+        }));
+      },
       start: async (request: unknown) => {
         starts.push(request);
         await Promise.resolve();
@@ -410,10 +423,10 @@ export const openHome = async ({
   const shell = createRoute({
     getParentRoute: () => top,
     id: "_shell",
-    beforeLoad: () => ({ identity: who }),
+    beforeLoad: () => ({ identity: current }),
     component: () => (
       <GlobalChatProvider>
-        <Frame who={who} />
+        <Frame who={current} />
       </GlobalChatProvider>
     ),
   });
@@ -461,9 +474,21 @@ export const openHome = async ({
         await router.invalidate({ sync: true });
       });
     },
-    /** Core fails to list the person's connections from now on. */
-    failLists: () => {
-      listFails = true;
+    /** Core fails `call` from now on. */
+    fail: (call: Unavailable) => {
+      unavailable.add(call);
+    },
+    /** Core answers `call` again. */
+    mend: (call: Unavailable) => {
+      unavailable.delete(call);
+    },
+    /** `next` signs in in this tab, with their own connections, and Home reads again. */
+    become: async (next: Identity, theirs: typeof accounts = []) => {
+      current = next;
+      listing = theirs;
+      await act(async () => {
+        await router.invalidate({ sync: true });
+      });
     },
     /** Core offers `next` from now on, as once an admin connected a provider. */
     offer: (next: readonly string[]) => {

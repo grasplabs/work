@@ -593,7 +593,7 @@ describe("Home", () => {
         rows: [
           ["Linear", "alex.smith@acme.test"],
           ["Slack", "Connected"],
-          ["Notion", "Needs sign-in", "Sign in again"],
+          ["Notion", "Sign in again"],
           ["Asana", "Waiting for an admin"],
         ],
       },
@@ -601,7 +601,7 @@ describe("Home", () => {
   });
 
   it("signs in again from the setup to the very account whose access ran out", async () => {
-    await openHome({
+    const { asked } = await openHome({
       items: [],
       accounts: [
         {
@@ -618,11 +618,108 @@ describe("Home", () => {
     });
     await openSetup();
     await press(buttonIn(document, "Sign in to Notion again"));
-    const dialogs = [...document.querySelectorAll('[role="dialog"]')];
-    expect({
-      dialogs: dialogs.length,
-      title: dialogs[0]?.querySelector("h2")?.textContent,
-    }).toStrictEqual({ dialogs: 1, title: "Sign in to Notion again" });
+    await untilGone('[role="dialog"] section');
+    const title = document.querySelector('[role="dialog"] h2')?.textContent;
+    await press(buttonIn(document, "Sign in to Notion"));
+    expect({ title, starts: asked.starts }).toStrictEqual({
+      title: "Sign in to Notion again",
+      starts: [
+        {
+          provider: "notion",
+          scope: "personal",
+          returnTo: "/connectors/connector:notion?again=1",
+        },
+      ],
+    });
+  });
+
+  it("says an app needs the person when one of its accounts ran out beside one that works, as the Connectors page does, offering sign-in again where it is theirs", async () => {
+    await openHome({
+      items: [],
+      accounts: [
+        {
+          scope: "shared",
+          status: "active",
+          provider: "linear",
+          source: "connector",
+        },
+        {
+          scope: "personal",
+          status: "needs_reauth",
+          provider: "linear",
+          source: "connector",
+          accountName: "alex@acme.test",
+        },
+        {
+          scope: "personal",
+          status: "active",
+          provider: "notion",
+          source: "connector",
+          accountName: "alex@acme.test",
+        },
+        {
+          scope: "shared",
+          status: "needs_reauth",
+          provider: "notion",
+          source: "connector",
+        },
+        {
+          scope: "personal",
+          status: "active",
+          provider: "miro",
+          source: "connector",
+          accountName: "alex@acme.test",
+        },
+        {
+          scope: "personal",
+          status: "needs_reauth",
+          provider: "miro",
+          source: "connector",
+          accountName: "alex.smith@acme.test",
+        },
+      ],
+      apps: [
+        { id: "linear", name: "Linear", source: "connector", auth: "managed" },
+        { id: "notion", name: "Notion", source: "connector", auth: "managed" },
+        { id: "miro", name: "Miro", source: "connector", auth: "managed" },
+      ],
+    });
+    await openSetup();
+    expect(rowsOf("Connectors")).toStrictEqual([
+      ["Linear", "Sign in again"],
+      ["Notion", "Waiting for an admin"],
+      ["Miro", "Sign in again"],
+    ]);
+  });
+
+  it("tells an admin to connect again a shared toolkit whose access ran out, and to sign in again to a shared connector", async () => {
+    await openHome({
+      items: [],
+      who: admin,
+      accounts: [
+        {
+          scope: "shared",
+          status: "needs_reauth",
+          provider: "asana",
+          source: "composio",
+        },
+        {
+          scope: "shared",
+          status: "needs_reauth",
+          provider: "notion",
+          source: "connector",
+        },
+      ],
+      apps: [
+        { id: "asana", name: "Asana", source: "composio", auth: "managed" },
+        { id: "notion", name: "Notion", source: "connector", auth: "managed" },
+      ],
+    });
+    await openSetup();
+    expect(rowsOf("Connectors")).toStrictEqual([
+      ["Asana", "Connect again"],
+      ["Notion", "Sign in again"],
+    ]);
   });
 
   it("recommends only what a member can connect, before the six places are filled", async () => {
@@ -692,6 +789,99 @@ describe("Home", () => {
     });
   });
 
+  it("says the person's apps didn't load when the first read of them fails, and reads them again when asked", async () => {
+    const home = await openHome({
+      items: [],
+      accounts: [
+        {
+          scope: "personal",
+          status: "active",
+          provider: "linear",
+          source: "connector",
+          accountName: "alex.smith@acme.test",
+        },
+      ],
+      apps: [
+        { id: "linear", name: "Linear", source: "connector", auth: "managed" },
+      ],
+    });
+    home.fail("list");
+    await openSetup();
+    const failed = {
+      rows: rowsOf("Connectors"),
+      more: document
+        .querySelector('[role="dialog"] a[href="/connectors"]')
+        ?.textContent.trim(),
+    };
+    home.mend("list");
+    await press(
+      buttonIn(
+        document.querySelector('[role="dialog"]') ?? document,
+        "Try again"
+      )
+    );
+    await untilGone('[role="dialog"] [aria-busy="true"]');
+    expect({ failed, again: rowsOf("Connectors") }).toStrictEqual({
+      failed: {
+        rows: [["This didn't load", "Try again"]],
+        more: "All connectors",
+      },
+      again: [["Linear", "alex.smith@acme.test"]],
+    });
+  });
+
+  it("keeps the recommendations shown when a later read of what people asked for fails", async () => {
+    const home = await openHome({
+      items: [],
+      apps: [
+        { id: "linear", name: "Linear", source: "connector", auth: "managed" },
+      ],
+      requests: ["Linear"],
+    });
+    await openSetup();
+    const first = rowsOf("Connectors");
+    await escape();
+    home.fail("appRequests");
+    await openSetup();
+    expect({ first, again: rowsOf("Connectors") }).toStrictEqual({
+      first: [["Linear", "Connect"]],
+      again: [["Linear", "Connect"]],
+    });
+  });
+
+  it("never shows one person's apps in another's setup, even when the other's first read fails", async () => {
+    const home = await openHome({
+      items: [],
+      accounts: [
+        {
+          scope: "personal",
+          status: "active",
+          provider: "linear",
+          source: "connector",
+          accountName: "alex.smith@acme.test",
+        },
+      ],
+      apps: [
+        { id: "linear", name: "Linear", source: "connector", auth: "managed" },
+      ],
+    });
+    await openSetup();
+    const theirs = rowsOf("Connectors");
+    await escape();
+    await home.become({
+      ...person,
+      userId: "user-2",
+      email: "user-2@acme.test",
+      name: "Ben de Vries",
+    });
+    home.fail("list");
+    await openSetup();
+    expect({ theirs, next: rowsOf("Connectors") }).toStrictEqual({
+      theirs: [["Linear", "alex.smith@acme.test"]],
+      next: [["This didn't load", "Try again"]],
+    });
+  });
+
   it("keeps what the setup showed when a later read of the person's connections fails", async () => {
     const home = await openHome({
       items: [],
@@ -711,7 +901,7 @@ describe("Home", () => {
     await openSetup();
     const first = setup();
     await escape();
-    home.failLists();
+    home.fail("list");
     await openSetup();
     expect({ first, again: setup() }).toStrictEqual({
       first: [

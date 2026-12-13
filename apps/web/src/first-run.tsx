@@ -169,11 +169,9 @@ export const FirstRunExample = ({
     <span aria-hidden="true" {...stylex.props(styles.tile, styles.taskTile)}>
       <span {...stylex.props(styles.mark)}>{mark}</span>
     </span>
-    <div {...stylex.props(styles.words)}>
-      <Text color="default" size="sm" weight="medium" truncate>
-        {children}
-      </Text>
-    </div>
+    <Text color="default" size="sm" weight="medium" truncate>
+      {children}
+    </Text>
   </li>
 );
 

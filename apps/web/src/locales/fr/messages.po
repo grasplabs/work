@@ -13551,7 +13551,6 @@ msgid "Needs attention"
 msgstr "À traiter"
 
 #: src/connections/connector-row.tsx
-#: src/home/home-setup.tsx
 msgid "Needs sign-in"
 msgstr "Connexion requise"
 
@@ -22867,6 +22866,7 @@ msgid "This didn't finish at the service, so nothing changed. Try again."
 msgstr "Cela n’a pas abouti auprès du service, rien n’a donc changé. Réessayez."
 
 #: src/frame/part-not-loaded.tsx
+#: src/home/home-setup.tsx
 msgid "This didn't load"
 msgstr "Ceci ne s’est pas chargé"
 
@@ -24071,6 +24071,7 @@ msgstr "Try / En cas d’échec"
 #: src/frame/page-states.tsx
 #: src/frame/part-not-loaded.tsx
 #: src/frame/ui-words.tsx
+#: src/home/home-setup.tsx
 #: src/inbox/decision-card.tsx
 #: src/interview-routes.tsx
 #: src/interview/conversation.tsx
@@ -24899,7 +24900,6 @@ msgstr "En attente d’une décision"
 #: src/apps/app-webhooks.tsx
 #: src/brain/skills-page.tsx
 #: src/connections/connector-row.tsx
-#: src/home/home-setup.tsx
 #: src/workflows/workflow-triggers.tsx
 msgid "Waiting for an admin"
 msgstr "En attente d'un administrateur"
