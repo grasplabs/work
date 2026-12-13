@@ -7,7 +7,6 @@ import type {
 } from "@grasp-os/shared/opportunities";
 import { Badge } from "@grasp-os/ui/components/badge";
 import { Button } from "@grasp-os/ui/components/button";
-import { Card } from "@grasp-os/ui/components/card";
 import {
   Empty,
   EmptyContent,
@@ -78,16 +77,17 @@ import { briefOf, titleOf } from "./opportunity-drafts.ts";
 // Opportunities (GRA-1750): what Grasp could automate or improve, from how
 // the company's teams describe their work and how five or more of a team
 // were seen doing it (GRA-1764), for admins. Built in the family of Brain ›
-// Sources: pill tabs and search laid out by their own width, calm one-line
-// rows (what, for whom, what it would save) in one Card, one clear action
-// that starts the making directly in a new chat via `useNewChat("page")` (or
-// drafts a skill / opens the covered App; any row that cannot be started
-// stays focusable with a one-line tooltip saying why), and full evidence
-// opening in the page's side panel (`frame/page-panel.tsx`). Core holds
-// every rule (opportunities.ts): the page only asks.
+// Sources: pill tabs and search laid out by their own width, calm flat rows
+// with hairlines only (what · for whom, saving, and one clear action at wide
+// widths; full wrapping name and saving alone on narrow screens where the row
+// opens the sheet), direct chat start via `useNewChat("page")` (or drafting a
+// skill / opening the covered App; any row that cannot be started stays
+// focusable with a one-line tooltip saying why), and full evidence opening in
+// the page's side panel (`frame/page-panel.tsx`). Core holds every rule
+// (opportunities.ts): the page only asks.
 
-/** Below this card width, secondary row text gives way so each row stays one line. */
-const ROW_NARROW = "@container (width < 32rem)";
+/** Below this list width, the row drops its icon tile, team and button so the full name wraps beside its hours. */
+const ROW_NARROW = "@container (width < 36rem)";
 
 /** Hides `opportunity` for every admin, or shows it again; why not, when it wasn't. */
 const acting = async (
@@ -174,26 +174,37 @@ const styles = stylex.create({
     paddingBlockStart: space["5"],
     minWidth: 0,
   },
-  // The list card measures itself so each row keeps one line beside the panel
-  // and at 390px wide.
+  // The list measures itself so wide rows keep icon · title · team · hours · button
+  // on one line, while narrow rows (390px) show the whole wrapping name and hours alone.
   listRoom: {
     containerType: "inline-size",
     minWidth: 0,
   },
-  // Keeps the row's content from forcing ItemActions onto a second line on 390px.
+  // Hidden on narrow lists where the whole row opens the sheet (which holds the action).
+  hideNarrow: {
+    display: { default: null, [ROW_NARROW]: "none" },
+  },
+  // Keeps the row's content from forcing the hours onto a second line on 390px.
   rowContent: { flexBasis: 0 },
   rowLine: {
     display: "flex",
     alignItems: "baseline",
+    columnGap: space["1"],
     minWidth: 0,
-    overflow: "hidden",
-    whiteSpace: "nowrap",
+    overflow: { default: "hidden", [ROW_NARROW]: "visible" },
+    whiteSpace: { default: "nowrap", [ROW_NARROW]: "normal" },
   },
   rowName: {
     minWidth: 0,
-    overflow: "hidden",
-    textOverflow: "ellipsis",
-    whiteSpace: "nowrap",
+    overflow: { default: "hidden", [ROW_NARROW]: "visible" },
+    textOverflow: { default: "ellipsis", [ROW_NARROW]: "clip" },
+    whiteSpace: { default: "nowrap", [ROW_NARROW]: "normal" },
+  },
+  rowSep: {
+    display: { default: "inline", [ROW_NARROW]: "none" },
+    flexShrink: 0,
+    fontWeight: font.weightNormal,
+    color: colors.mutedForeground,
   },
   rowWho: {
     display: { default: "inline", [ROW_NARROW]: "none" },
@@ -212,11 +223,6 @@ const styles = stylex.create({
     color: colors.mutedForeground,
     whiteSpace: "nowrap",
     fontVariantNumeric: "tabular-nums",
-  },
-  // Hidden rows show "Show again"; hide the saving on narrow screens so the
-  // row stays one line in every language.
-  rowSavingHidden: {
-    display: { default: "inline", [ROW_NARROW]: "none" },
   },
   // One-line undo strip after hiding an opportunity.
   undoRow: {
@@ -653,7 +659,7 @@ const OpportunityRow = ({
   const { teamName } = opportunity;
   return (
     <Item active={active} onClick={onOpen} size="sm">
-      <ItemMedia variant="icon">
+      <ItemMedia style={styles.hideNarrow} variant="icon">
         <Icon icon={formIconOf(opportunity.form)} />
       </ItemMedia>
       <ItemContent style={styles.rowContent}>
@@ -661,25 +667,21 @@ const OpportunityRow = ({
           <span {...stylex.props(styles.rowLine)}>
             <span {...stylex.props(styles.rowName)}>{title}</span>
             {teamName === undefined ? null : (
-              <span {...stylex.props(styles.rowWho)}>
-                <span aria-hidden="true"> · </span>
-                {teamName}
-              </span>
+              <>
+                {" "}
+                <span aria-hidden="true" {...stylex.props(styles.rowSep)}>
+                  ·
+                </span>
+                <span {...stylex.props(styles.rowWho)}>{teamName}</span>
+              </>
             )}
           </span>
         </ItemTitle>
       </ItemContent>
       {saving === undefined ? null : (
-        <span
-          {...stylex.props(
-            styles.rowSaving,
-            opportunity.dismissed && styles.rowSavingHidden
-          )}
-        >
-          {saving}
-        </span>
+        <span {...stylex.props(styles.rowSaving)}>{saving}</span>
       )}
-      <ItemActions>
+      <ItemActions style={styles.hideNarrow}>
         {opportunity.dismissed ? (
           <Button
             aria-label={t({
@@ -1300,32 +1302,30 @@ export const OpportunitiesPage = ({
               />
             ) : (
               <div ref={listedPart} {...stylex.props(styles.listRoom)}>
-                <Card padding="none">
-                  <ItemGroup
-                    aria-label={t({
-                      message: "Opportunities",
-                      context: "the Brain's opportunities page",
-                    })}
-                    separated
-                  >
-                    {shown.map((opportunity) => (
-                      <OpportunityRow
-                        active={selected?.routine === opportunity.routine}
-                        busy={busy}
-                        key={opportunity.routine}
-                        onOpen={() => {
-                          openRow(opportunity.routine);
-                        }}
-                        onRestore={() => {
-                          act(opportunity, false);
-                        }}
-                        opportunity={opportunity}
-                        saving={rowSaving(opportunity)}
-                        start={start}
-                      />
-                    ))}
-                  </ItemGroup>
-                </Card>
+                <ItemGroup
+                  aria-label={t({
+                    message: "Opportunities",
+                    context: "the Brain's opportunities page",
+                  })}
+                  separated
+                >
+                  {shown.map((opportunity) => (
+                    <OpportunityRow
+                      active={selected?.routine === opportunity.routine}
+                      busy={busy}
+                      key={opportunity.routine}
+                      onOpen={() => {
+                        openRow(opportunity.routine);
+                      }}
+                      onRestore={() => {
+                        act(opportunity, false);
+                      }}
+                      opportunity={opportunity}
+                      saving={rowSaving(opportunity)}
+                      start={start}
+                    />
+                  ))}
+                </ItemGroup>
               </div>
             )}
           </div>

@@ -432,18 +432,21 @@ describe("Opportunities", () => {
     ]);
 
     const firstRow = document.querySelector('[data-slot="item"]');
+    const rowPress = firstRow?.querySelector<HTMLElement>("[data-row-press]");
     const rowText = firstRow?.textContent ?? "";
     expect({
       titles: rowTitles(),
-      hasTeam: rowText.includes("Finance"),
+      rowLabel: rowPress ? wordsOf(rowPress) : "",
       hasSaving: rowText.includes("~9 hrs/wk"),
       hasUnderHour: document.body.textContent.includes("<1 hr/wk"),
+      hasListCard: document.querySelector('[data-slot="card"]') !== null,
       panelBefore: sidePanel() !== null,
     }).toStrictEqual({
       titles: ["Closing the month", "Updating broker details"],
-      hasTeam: true,
+      rowLabel: "Closing the month Finance",
       hasSaving: true,
       hasUnderHour: true,
+      hasListCard: false,
       panelBefore: false,
     });
 

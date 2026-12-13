@@ -28,7 +28,6 @@ import {
 import type { TabsTabState } from "@ui-sdk/react/tabs";
 import {
   createContext,
-  Fragment,
   use,
   useEffect,
   useId,
@@ -424,17 +423,33 @@ const headerStyles = stylex.create({
   // Fixed widths: the head's lines size to their words, so a share of them would be nothing.
   titleWait: { display: "block", width: "10rem", maxWidth: "100%" },
   descriptionWait: { display: "block", width: "14rem", maxWidth: "100%" },
+  // Clips the leading dot of the first item on each wrapped line so no line
+  // ends or starts on a dangling separator.
   meta: {
     position: "relative",
-    display: "flex",
-    flexWrap: "wrap",
-    alignItems: "center",
-    columnGap: space["2"],
-    rowGap: space["1"],
+    width: "100%",
+    maxWidth: "100%",
+    overflowX: "clip",
     marginBlockStart: space["2"],
     fontSize: sizes.sidePanelText,
     lineHeight: sizes.sidePanelTextLine,
     color: colors.mutedForeground,
+  },
+  metaList: {
+    display: "flex",
+    flexWrap: "wrap",
+    alignItems: "center",
+    rowGap: space["1"],
+    marginInlineStart: `calc(-1 * (${space["2"]} + ${sizes.sidePanelDot} + ${space["2"]}))`,
+  },
+  metaItem: {
+    display: "inline-flex",
+    alignItems: "center",
+    gap: space["2"],
+    paddingInlineStart: space["2"],
+    boxSizing: "border-box",
+    maxWidth: "100%",
+    minWidth: 0,
   },
   metaPart: {
     display: "inline-flex",
@@ -752,15 +767,17 @@ const Bar = ({
   );
 };
 
-/** Who and when: short parts with a small dot between them. */
+/** Who and when: short parts with a small dot between them, never dangling at a wrap. */
 const Meta = ({ meta }: { meta: ReactNode[] }) => (
   <div {...stylex.props(headerStyles.meta)}>
-    {meta.map((part, index) => (
-      <Fragment key={index}>
-        {index > 0 && <span aria-hidden {...stylex.props(headerStyles.dot)} />}
-        <span {...stylex.props(headerStyles.metaPart)}>{part}</span>
-      </Fragment>
-    ))}
+    <div {...stylex.props(headerStyles.metaList)}>
+      {meta.map((part, index) => (
+        <span key={index} {...stylex.props(headerStyles.metaItem)}>
+          <span aria-hidden {...stylex.props(headerStyles.dot)} />
+          <span {...stylex.props(headerStyles.metaPart)}>{part}</span>
+        </span>
+      ))}
+    </div>
   </div>
 );
 
