@@ -464,6 +464,11 @@ const stored = (): Record<string, string | null> =>
     Object.keys(localStorage).map((key) => [key, localStorage.getItem(key)])
   );
 
+const starterTitles = () =>
+  [...document.querySelectorAll('[aria-label="Ways to begin"] li')].map(
+    (row) => row.textContent
+  );
+
 const starter = (name: string) =>
   [...document.querySelectorAll("button")].find(
     (button) => button.textContent === name
@@ -844,7 +849,7 @@ describe("Chat's page from Make something", () => {
       models: Promise.resolve([]),
     });
     const before = stored();
-    const ways = document.querySelector('[aria-label="Ways to start"]');
+    const ways = document.querySelector('[aria-label="Ways to begin"]');
     const prompt = ways?.querySelector("button");
     await press(prompt);
     expect({
@@ -878,14 +883,18 @@ describe("Chat's page from Make something", () => {
       await list.promise;
     });
     await settled();
-    const ways = document.querySelector('[aria-label="Ways to start"]');
+    const ways = document.querySelector('[aria-label="Ways to begin"]');
     expect(
-      [...document.querySelectorAll('[aria-label="Ways to start"] a')].map(
+      [...document.querySelectorAll('[aria-label="Ways to begin"] a')].map(
         (link) => link.getAttribute("href")
       )
     ).toStrictEqual(["/connectors", "/apps/new"]);
     const summary = ways?.querySelector("button");
-    expect(summary?.textContent).toContain("What Grasp knows about us");
+    expect(starterTitles()).toStrictEqual([
+      "What Grasp knows about us",
+      "Connect your mail",
+      "Build your first App",
+    ]);
     await press(summary);
     expect(box().textContent).toBe(
       "Summarise what you know about our company, team by team, and where you still have questions."
@@ -904,7 +913,7 @@ describe("Chat's page from Make something", () => {
       overview: async () => await Promise.reject(new Error("Apps unavailable")),
     });
     expect(
-      [...document.querySelectorAll('[aria-label="Ways to start"] a')].map(
+      [...document.querySelectorAll('[aria-label="Ways to begin"] a')].map(
         (link) => link.getAttribute("href")
       )
     ).toStrictEqual(["/connectors", "/?make=workflow"]);
@@ -913,6 +922,12 @@ describe("Chat's page from Make something", () => {
   it("asks a Home starter's whole question at once in a new chat, not what is typed in the box", async () => {
     const { asked, nameOf } = await shown();
     await write("What waits on me today?");
+    expect(starterTitles()).toStrictEqual([
+      "Catch me up",
+      "Draft an email",
+      "Build an App",
+      "Automate a process",
+    ]);
     await press(starter("Draft an email"));
     await settled();
 

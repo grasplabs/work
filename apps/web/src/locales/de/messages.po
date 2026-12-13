@@ -1706,10 +1706,6 @@ msgstr "{teams, plural, one {# Team} other {# Teams}}"
 msgid "{teams, plural, one {# team} other {# teams}}, {statements, plural, one {# statement} other {# statements}}, {candidates, plural, one {# piece of work} other {# pieces of work}}"
 msgstr "{teams, plural, one {# Team} other {# Teams}}, {statements, plural, one {# Aussage} other {# Aussagen}}, {candidates, plural, one {# Tätigkeit} other {# Tätigkeiten}}"
 
-#: src/chat/home-starters.ts
-msgid "{teams, plural, one {A summary of what Grasp learned across # team.} other {A summary of what Grasp learned across # teams.}}"
-msgstr "{teams, plural, one {Eine Zusammenfassung dessen, was Grasp in # Team gelernt hat.} other {Eine Zusammenfassung dessen, was Grasp in # Teams gelernt hat.}}"
-
 #: src/brain/brain.ts
 msgid "{teams, plural, one {Employee interviews from # team} other {Employee interviews from # teams}}"
 msgstr "{teams, plural, one {Interviews mit Mitarbeitenden aus # Team} other {Interviews mit Mitarbeitenden aus # Teams}}"
@@ -2214,10 +2210,6 @@ msgstr "Ein Schritt dieses Workflows ist fehlgeschlagen."
 #: src/agents/agent-templates.ts
 msgid "A summary of at most ten lines, then deadlines and risks, each as a list."
 msgstr "Eine Zusammenfassung von höchstens zehn Zeilen, danach Fristen und Risiken, jeweils als Liste."
-
-#: src/chat/home-starters.ts
-msgid "A summary of what Grasp learned about your company."
-msgstr "Eine Zusammenfassung dessen, was Grasp über dein Unternehmen gelernt hat."
 
 #: src/brain/sources-page.tsx
 msgid "A system's word"
@@ -4544,10 +4536,6 @@ msgstr "Einen archivierten Chat zurückgeholt"
 #: src/activity/audit-words.ts
 msgid "Brought changes from a connected system into the Brain"
 msgstr "Hat Änderungen aus einem verbundenen System ins Brain übernommen"
-
-#: src/chat/home-starters.ts
-msgid "Browse what Grasp knows about your company and teams."
-msgstr "Sieh dir an, was Grasp über dein Unternehmen und deine Teams weiß."
 
 #. A time zone, by its city
 #: src/settings/time-zone-field.tsx
@@ -19420,10 +19408,6 @@ msgstr "Verschiebe eine Aufgabe auf später."
 msgid "Snooze time must be between one minute and thirty days from now."
 msgstr "Die Zeit zum Zurückstellen muss zwischen einer Minute und dreißig Tagen ab jetzt liegen."
 
-#: src/chat/home-starters.ts
-msgid "So Grasp can brief you on meetings and draft replies."
-msgstr "Damit Grasp dich auf Meetings vorbereiten und Antworten entwerfen kann."
-
 #: src/interview/guide.tsx
 msgid "So, that’s pretty much it in a nutshell. There really are no wrong answers—we’re just having a quick chat about what your day-to-day looks like, to see where things could be smarter or easier. Press me whenever you’re ready."
 msgstr "Ja, das war's eigentlich schon in aller Kürze. Es gibt wirklich keine falschen Antworten—wir führen einfach ein kurzes Gespräch darüber, wie dein Arbeitsalltag aussieht, um gemeinsam zu schauen, wo Dinge smarter oder einfacher laufen könnten. Tipp einfach auf mich, sobald du so weit bist."
@@ -19778,10 +19762,6 @@ msgstr "{name} starten?"
 #: src/workflows/start-run.tsx
 msgid "Start a run"
 msgstr "Eine Ausführung starten"
-
-#: src/chat/home-starters.ts
-msgid "Start a workflow on a schedule or when something arrives."
-msgstr "Starte einen Workflow nach Zeitplan oder wenn etwas eintrifft."
 
 #: src/agents/agent-templates.ts
 msgid "Start each day knowing the few things that matter most."
@@ -23811,10 +23791,6 @@ msgstr "Aktivieren Sie das Konto im Verzeichnis wieder, dann hebt Grasp die Sper
 msgid "Turn this customer feedback into clear issues, each with a title, a description and a priority"
 msgstr "Mach aus diesem Kundenfeedback klare Issues, jedes mit Titel, Beschreibung und Priorität"
 
-#: src/chat/home-starters.ts
-msgid "Turn what your team tracks in spreadsheets into a shared tool."
-msgstr "Mach aus dem, was dein Team in Tabellen verfolgt, ein gemeinsames Werkzeug."
-
 #: src/activity/audit-words.ts
 msgid "Turned a kind of tool on or off, or changed for whom"
 msgstr "Eine Art Werkzeug ein- oder ausgeschaltet oder geändert, für wen"
@@ -24753,10 +24729,6 @@ msgstr "Erhebungswege"
 msgid "Ways to begin"
 msgstr "Möglichkeiten für den Einstieg"
 
-#: src/chat/home-first-run.tsx
-msgid "Ways to start"
-msgstr "Möglichkeiten zum Start"
-
 #: src/error-words.ts
 msgid "We have no email address to remind you at. Your interview stays open: come back when it suits you."
 msgstr "Wir haben keine E-Mail-Adresse, an die wir Ihnen eine Erinnerung schicken können. Ihr Interview bleibt offen: Kommen Sie zurück, wann es Ihnen passt."
@@ -24949,7 +24921,6 @@ msgid "What gets in the way"
 msgstr "Was im Weg steht"
 
 #: src/brain/opportunities-frame.tsx
-#: src/chat/home-starters.ts
 msgid "What Grasp could automate, largest first."
 msgstr "Was Grasp automatisieren könnte, das Größte zuerst."
 
@@ -25123,10 +25094,6 @@ msgstr "Welche Art von Feld?"
 #: src/interview/rating.tsx
 msgid "What made it good? Anything that could be better?"
 msgstr "Was war gut? Geht etwas besser?"
-
-#: src/chat/home-starters.ts
-msgid "What needs a reply first, and which meetings to prepare for."
-msgstr "Was zuerst eine Antwort braucht und auf welche Meetings du dich vorbereiten solltest."
 
 #: src/brain/interviews.tsx
 msgid "What needs you"

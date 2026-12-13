@@ -13,7 +13,6 @@ i18n.loadAndActivate({ locale: "en", messages: {} });
 /** Someone of whom nothing is known yet, who doesn't build. */
 const nothing: HomeFacts = {
   brainNotes: 0,
-  brainTeams: 0,
   admin: false,
   mail: "offered",
   canBuild: false,
@@ -24,7 +23,6 @@ const nothing: HomeFacts = {
 const said = (starters: readonly HomeStarter[]) =>
   starters.map((starter) => ({
     title: i18n._(starter.title),
-    description: i18n._(starter.description),
     does:
       starter.kind === "prompt"
         ? { asks: i18n._(starter.prompt) }
@@ -39,12 +37,10 @@ describe("a first time's starting points", () => {
     expect(said(homeStartersOf(nothing))).toStrictEqual([
       {
         title: "Connect your mail",
-        description: "So Grasp can brief you on meetings and draft replies.",
         does: { opens: "/connectors" },
       },
       {
         title: "Explore the Brain",
-        description: "Browse what Grasp knows about your company and teams.",
         does: { opens: "/brain" },
       },
     ]);
@@ -53,7 +49,6 @@ describe("a first time's starting points", () => {
   it("leads with what the Brain learned and the admin's opportunities, then today and making something", () => {
     const starters = homeStartersOf({
       brainNotes: 14,
-      brainTeams: 3,
       admin: true,
       mail: "active",
       canBuild: true,
@@ -62,28 +57,22 @@ describe("a first time's starting points", () => {
     expect(said(starters)).toStrictEqual([
       {
         title: "What Grasp knows about us",
-        description: "A summary of what Grasp learned across 3 teams.",
         does: {
           asks: "Summarise what you know about our company, team by team, and where you still have questions.",
         },
       },
       {
         title: "Where we lose the most time",
-        description: "What Grasp could automate, largest first.",
         does: { opens: "/brain/opportunities" },
       },
       {
         title: "Brief me on today",
-        description:
-          "What needs a reply first, and which meetings to prepare for.",
         does: {
           asks: "Go through my inbox and calendar for today: what needs a reply first, and which meetings should I prepare for?",
         },
       },
       {
         title: "Build your first App",
-        description:
-          "Turn what your team tracks in spreadsheets into a shared tool.",
         does: { opens: "/apps/new" },
       },
     ]);
@@ -99,8 +88,6 @@ describe("a first time's starting points", () => {
     expect(said(starters)).toStrictEqual([
       {
         title: "Automate a routine",
-        description:
-          "Start a workflow on a schedule or when something arrives.",
         does: { opens: "/", search: { make: "workflow" } },
       },
     ]);

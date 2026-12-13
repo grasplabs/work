@@ -27,6 +27,7 @@ import { motionVars } from "@grasp-os/ui/lib/vars.stylex";
 import { Trans, useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 import {
+  Link,
   useNavigate,
   useRouteContext,
   useRouter,
@@ -52,7 +53,8 @@ import { useChatList } from "./chat-list.ts";
 import { openedStarting } from "./chat-starts.ts";
 import { boxOff, Composer, lacksModel } from "./composer.tsx";
 import { useGlobalChat } from "./global-chat.tsx";
-import { HomeFirstRun, StartersPending } from "./home-first-run.tsx";
+import { useFirstStarters } from "./home-first-run.ts";
+import type { HomeStarterLink } from "./home-starters.ts";
 import {
   ModelsUnavailableNotice,
   unavailableText,
@@ -186,6 +188,8 @@ const styles = stylex.create({
   // its words where the box's placeholder starts.
   starters: {
     display: "grid",
+    // Reserve all four rows while history and first-visit choices load.
+    gridTemplateRows: `repeat(4, calc(${space["8"]} + ${space["1"]}))`,
     gap: `calc(${space["1"]} / 2)`,
     width: "100%",
     minWidth: 0,
@@ -204,8 +208,8 @@ const styles = stylex.create({
     gap: `calc(${PLUS_ROOM} + ${space["2"]} + ${space["1"]})`,
     width: "100%",
     minWidth: 0,
-    // A step under the box's row, for words the box's own size.
-    height: `calc(${space["8"]} + ${space["1"]})`,
+    boxSizing: "border-box",
+    paddingBlock: 0,
     paddingInlineStart: `calc(${space["2"]} + ${PLUS_ROOM})`,
     paddingInlineEnd: space["4"],
     borderWidth: 0,
@@ -224,6 +228,7 @@ const styles = stylex.create({
     lineHeight: size.messageTextLine,
     fontWeight: font.weightNormal,
     textAlign: "start",
+    textDecoration: "none",
     whiteSpace: "nowrap",
     cursor: { default: "pointer", ":disabled": "default" },
     transitionProperty: "color",
@@ -320,30 +325,97 @@ const HomeGreeting = ({ fullName }: { fullName: string }) => {
   );
 };
 
-/** One way to begin: a quiet row, its icon the one the sidebar gives what it opens. */
-const Starter = ({
-  icon,
-  disabled = false,
-  onClick,
-  children,
-}: {
-  icon: IconData;
-  disabled?: boolean;
-  onClick: () => void;
-  children: ReactNode;
-}) => (
-  <li {...stylex.props(styles.starterItem)}>
-    <button
-      type="button"
-      disabled={disabled}
-      onClick={onClick}
-      {...stylex.props(styles.starter, focusRing)}
-    >
-      <Icon icon={icon} />
-      <span {...stylex.props(styles.starterWords)}>{children}</span>
-    </button>
-  </li>
+const StartersPending = () => (
+  <div aria-hidden="true" {...stylex.props(styles.starters, styles.homeAsk)} />
 );
+
+const Starters = ({ children }: { children: ReactNode }) => {
+  const { t } = useLingui();
+  return (
+    <ul
+      aria-label={t`Ways to begin`}
+      {...stylex.props(styles.starters, styles.homeAsk)}
+    >
+      {children}
+    </ul>
+  );
+};
+
+type StarterProps = { icon: IconData; children: ReactNode } & (
+  | { link: HomeStarterLink }
+  | { disabled?: boolean; onClick: () => void }
+);
+
+/** A question or a link, each with the whole row as its target. */
+const Starter = (props: StarterProps) => {
+  const row = stylex.props(styles.starter, focusRing);
+  const words = (
+    <>
+      <Icon icon={props.icon} />
+      <span {...stylex.props(styles.starterWords)}>{props.children}</span>
+    </>
+  );
+  let action: ReactNode;
+  if ("link" in props) {
+    const { link } = props;
+    action =
+      link.to === "/" ? (
+        <Link search={link.search} to="/" {...row}>
+          {words}
+        </Link>
+      ) : (
+        <Link preload={false} to={link.to} {...row}>
+          {words}
+        </Link>
+      );
+  } else {
+    action = (
+      <button
+        type="button"
+        disabled={props.disabled}
+        onClick={props.onClick}
+        {...row}
+      >
+        {words}
+      </button>
+    );
+  }
+  return <li {...stylex.props(styles.starterItem)}>{action}</li>;
+};
+
+const FirstStarters = ({
+  onPick,
+}: {
+  onPick: ((text: string) => void) | undefined;
+}) => {
+  const { i18n } = useLingui();
+  const starters = useFirstStarters();
+  if (!starters) {
+    return <StartersPending />;
+  }
+  return (
+    <Starters>
+      {starters.map((starter) =>
+        starter.kind === "prompt" ? (
+          <Starter
+            key={starter.key}
+            icon={starter.icon}
+            disabled={onPick === undefined}
+            onClick={() => {
+              onPick?.(i18n._(starter.prompt));
+            }}
+          >
+            {i18n._(starter.title)}
+          </Starter>
+        ) : (
+          <Starter key={starter.key} icon={starter.icon} link={starter}>
+            {i18n._(starter.title)}
+          </Starter>
+        )
+      )}
+    </Starters>
+  );
+};
 
 /**
  * Ways to begin, under Home's box: two that ask at once, in a new chat,
@@ -367,13 +439,10 @@ const WaysToBegin = ({
     return <StartersPending />;
   }
   if (list.chats.length === 0 && list.archived === 0) {
-    return <HomeFirstRun onPick={onPick} />;
+    return <FirstStarters onPick={onPick} />;
   }
   return (
-    <ul
-      aria-label={t`Ways to begin`}
-      {...stylex.props(styles.starters, styles.homeAsk)}
-    >
+    <Starters>
       <Starter
         icon={HouseIcon}
         disabled={onAsk === undefined}
@@ -416,7 +485,7 @@ const WaysToBegin = ({
           </Starter>
         </>
       ) : null}
-    </ul>
+    </Starters>
   );
 };
 
