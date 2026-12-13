@@ -57,11 +57,6 @@ msgstr "{0, plural, one {{names} volgt later, op een dag die je met het team van
 msgid "{0, plural, one {{names} follows on {on}.} other {{names} follow on {on}.}}"
 msgstr "{0, plural, one {{names} volgt op {on}.} other {{names} volgen op {on}.}}"
 
-#. placeholder {0}: brief.unreachable
-#: src/home/home-brief.tsx
-msgid "{0, plural, one {# app you chose can't be read now.} other {# apps you chose can't be read now.}}"
-msgstr "{0, plural, one {# gekozen app kan nu niet worden gelezen.} other {# gekozen apps kunnen nu niet worden gelezen.}}"
-
 #. placeholder {0}: row.failed
 #: src/workflows/workflow-rows.tsx
 msgid "{0, plural, one {# failed} other {# failed}}"
@@ -1801,6 +1796,10 @@ msgstr "{trigger}: {model}"
 #: src/chat/answer-steps.tsx
 msgid "{unknown, plural, one {a connection} other {# connections}}"
 msgstr "{unknown, plural, one {een verbinding} other {# verbindingen}}"
+
+#: src/home/home-brief.tsx
+msgid "{unreachable, plural, one {# app you chose can't be read now.} other {# apps you chose can't be read now.}}"
+msgstr "{unreachable, plural, one {# gekozen app kan nu niet worden gelezen.} other {# gekozen apps kunnen nu niet worden gelezen.}}"
 
 #: src/workflows/today-lanes.tsx
 msgid "{unseen, plural, one {# more run today, of a workflow you can't see} other {# more runs today, of workflows you can't see}}"

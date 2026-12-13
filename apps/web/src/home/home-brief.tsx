@@ -56,6 +56,15 @@ const styles = stylex.create({
 /** The lines that say what a brief couldn't read, one per app. */
 const useGaps = () => {
   const { t } = useLingui();
+  const unreachableLine = (unreachable: number): string[] =>
+    unreachable > 0
+      ? [
+          t`${plural(unreachable, {
+            one: "# app you chose can't be read now.",
+            other: "# apps you chose can't be read now.",
+          })}`,
+        ]
+      : [];
   return (brief: HomeBrief): string[] => [
     ...brief.sources.flatMap(({ name, items, synced, more }) => {
       if (!synced) {
@@ -66,14 +75,7 @@ const useGaps = () => {
       }
       return more ? [t`Only the newest from ${name} fit in this brief.`] : [];
     }),
-    ...(brief.unreachable > 0
-      ? [
-          plural(brief.unreachable, {
-            one: "# app you chose can't be read now.",
-            other: "# apps you chose can't be read now.",
-          }),
-        ]
-      : []),
+    ...unreachableLine(brief.unreachable),
     ...(brief.sources.length === 0 && brief.unreachable === 0
       ? [t`Choose the apps your brief reads in Home's setup.`]
       : []),
@@ -192,7 +194,7 @@ export const HomeBriefSection = ({
           )}
           {brief.points.length === 0 ? null : (
             <ul {...stylex.props(styles.points)}>
-              {brief.points.map(({ text, cites }) => {
+              {brief.points.map(({ text, cites }, index) => {
                 const from = formatList([
                   ...new Set(
                     cites.flatMap(({ connectionId }) => {
@@ -202,7 +204,7 @@ export const HomeBriefSection = ({
                   ),
                 ]);
                 return (
-                  <li key={`${text}-${from}`}>
+                  <li key={index}>
                     <Text as="span" size="sm">
                       {text}
                     </Text>{" "}

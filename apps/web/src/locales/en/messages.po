@@ -57,11 +57,6 @@ msgstr "{0, plural, one {{names} follows later, on a day you plan with Grasp’s
 msgid "{0, plural, one {{names} follows on {on}.} other {{names} follow on {on}.}}"
 msgstr "{0, plural, one {{names} follows on {on}.} other {{names} follow on {on}.}}"
 
-#. placeholder {0}: brief.unreachable
-#: src/home/home-brief.tsx
-msgid "{0, plural, one {# app you chose can't be read now.} other {# apps you chose can't be read now.}}"
-msgstr "{0, plural, one {# app you chose can't be read now.} other {# apps you chose can't be read now.}}"
-
 #. placeholder {0}: row.failed
 #: src/workflows/workflow-rows.tsx
 msgid "{0, plural, one {# failed} other {# failed}}"
@@ -1801,6 +1796,10 @@ msgstr "{trigger}: {model}"
 #: src/chat/answer-steps.tsx
 msgid "{unknown, plural, one {a connection} other {# connections}}"
 msgstr "{unknown, plural, one {a connection} other {# connections}}"
+
+#: src/home/home-brief.tsx
+msgid "{unreachable, plural, one {# app you chose can't be read now.} other {# apps you chose can't be read now.}}"
+msgstr "{unreachable, plural, one {# app you chose can't be read now.} other {# apps you chose can't be read now.}}"
 
 #: src/workflows/today-lanes.tsx
 msgid "{unseen, plural, one {# more run today, of a workflow you can't see} other {# more runs today, of workflows you can't see}}"
