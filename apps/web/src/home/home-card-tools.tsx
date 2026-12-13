@@ -21,7 +21,8 @@ import { snoozeChoices } from "./snooze-choices.ts";
 // A card's own tools, as icons after its answers: Ask in chat, which
 // starts a question about the card in Grasp's chat for the person to
 // read and send (a title can hold words from outside Grasp, so nothing is
-// sent unread); Remind me later, which puts it off until a time the
+// sent unread), in an empty box only: a draft of the person's stays as it
+// is, and the chat just opens (`useAskInChat`); Remind me later, which puts it off until a time the
 // person picks, for them alone, and it comes back on its own then; and
 // Mark done, only on what settles nothing (a notice), never on what
 // waits for a decision.

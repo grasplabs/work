@@ -67,7 +67,7 @@ export const useYesNo = (
     {
       label: t`Decline`,
       onPress: () => {
-        void act.settle(give(no), t`Declined: ${title}`);
+        void act.settle(give(no), t`Declined: ${title}`, "declined");
       },
     },
     {
@@ -76,7 +76,7 @@ export const useYesNo = (
       disabled: heldBy !== undefined,
       describedBy: heldBy,
       onPress: () => {
-        void act.settle(give(yes), t`Approved: ${title}`);
+        void act.settle(give(yes), t`Approved: ${title}`, "approved");
       },
     },
   ];

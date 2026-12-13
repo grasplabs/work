@@ -117,11 +117,9 @@ export const HomePage = ({
   const read = { ...loaded, feed: useReminders(loaded.feed, role) };
   const stream = useRef<HTMLDivElement>(null);
   const [all, setAll] = useState(false);
-  const { cards, rows, outcomes, later, arriving, onOutcome, onBack, said } =
+  const { cards, rows, outcomes, later, onOutcome, onBack, said } =
     useDeparted(read);
   const { selected, flash, pick } = useLookedAt(stream, chosen);
-  /** A beat of the page's arrival, while Home is as it arrived. */
-  const beat = (step: number) => (arriving ? step : undefined);
   const notLoaded = read.notRead
     .map((part) => notLoadedText(part, i18n))
     .filter((text) => text !== undefined);
@@ -132,7 +130,6 @@ export const HomePage = ({
           <div {...stylex.props(homeStyles.page)}>
             <div {...stylex.props(homeStyles.left)}>
               <HomeGreeting
-                arriving={arriving}
                 name={name}
                 open={countOpenHomeItems(read.feed)}
                 complete={notLoaded.length === 0}
@@ -140,7 +137,6 @@ export const HomePage = ({
               {rows.length === 0 ? null : (
                 <HomeList
                   all={all}
-                  beat={beat}
                   onPick={pick}
                   rows={rows}
                   selected={selected}
@@ -167,7 +163,7 @@ export const HomePage = ({
               ) : null}
               {cards.length > 0 && (
                 <ul aria-label={t`Cards`} {...stylex.props(homeStyles.stream)}>
-                  {cards.map((item, index) => (
+                  {cards.map((item) => (
                     <HomeCard
                       directory={read.directory}
                       flash={item.id === flash}
@@ -175,7 +171,6 @@ export const HomePage = ({
                       key={item.id}
                       onOutcome={onOutcome}
                       outcome={outcomes.get(item.id)}
-                      step={beat(3 + index * 0.6)}
                     />
                   ))}
                 </ul>

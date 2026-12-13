@@ -77,30 +77,28 @@ const useSummary = (open: number): [string, string] => {
 /**
  * Home's title, the greeting (Damsko's serif at 32px), and how many
  * things wait on the person now, `open`: the sidebar's Home row counts the
- * same. `arriving` lets them rise into place on the visit's first showing.
+ * same. They rise into place once, as Home first shows (`arrival`).
  */
 export const HomeGreeting = ({
   name,
   open,
-  arriving,
   complete,
 }: {
   name: string | undefined;
   open: number;
-  arriving: boolean;
   complete: boolean;
 }) => {
   const { first, words } = useGreeting(name);
   const [now, next] = useSummary(open);
   return (
     <div {...stylex.props(homeStyles.intro)}>
-      <div {...stylex.props(arriving && arrival.rise(0))}>
+      <div {...stylex.props(arrival.rise)}>
         <Heading level={1} size="lg">
           {words} <span {...stylex.props(homeStyles.name)}>{first}</span>
         </Heading>
       </div>
       {complete ? (
-        <p {...stylex.props(homeStyles.said, arriving && arrival.rise(1))}>
+        <p {...stylex.props(homeStyles.said, arrival.rise)}>
           <Text as="span" color="muted" size="lg">
             {now}
           </Text>

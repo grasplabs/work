@@ -2,6 +2,7 @@ import {
   colors,
   duration,
   font,
+  radius,
   shadow,
   size,
   space,
@@ -53,6 +54,36 @@ export const cardStyles = stylex.create({
     animationDuration: motionVars.swap,
     animationTimingFunction: duration.ease,
   },
+  // The source's mark as the control that names it: bare, at the mark's
+  // own size, its ring round it with focus.
+  markButton: {
+    display: "inline-flex",
+    alignItems: "center",
+    margin: 0,
+    padding: 0,
+    borderWidth: 0,
+    borderRadius: radius.sm,
+    backgroundColor: "transparent",
+    color: "inherit",
+  },
+  // Declined: a neutral mark, in the muted ink, never a tick.
+  declined: { display: "inline-flex", color: colors.mutedForeground },
+  // Undo, and under it why core refused it, at the head's end.
+  undo: {
+    display: "flex",
+    flexDirection: "column",
+    alignItems: "flex-end",
+    gap: space["1"],
+    flexShrink: 0,
+    maxWidth: "16rem",
+  },
+  undoProblem: {
+    margin: 0,
+    fontSize: font.textXs,
+    lineHeight: font.textXsLine,
+    color: colors.destructive,
+    textAlign: "end",
+  },
   // The mark stands by the title's first line when the title wraps.
   lead: {
     display: "flex",
@@ -95,12 +126,6 @@ export const cardStyles = stylex.create({
     flexWrap: "wrap",
     alignItems: "center",
     gap: space["2"],
-  },
-  // Buttons' words at the body's weight: Damsko's Button sets
-  // `weight-medium`, so within a card's button row that token reads as
-  // the normal weight. Nothing else there stands in the medium weight.
-  regularLabels: {
-    "--damsko-font-weight-medium": font.weightNormal,
   },
   // The foot's note: muted, at its end, wrapping under the buttons when
   // the card has no room beside them.

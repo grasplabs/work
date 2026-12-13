@@ -312,8 +312,10 @@ export const useGlobalChat = (): GlobalChat => {
 /**
  * Starts a question in Grasp's chat: `text` in its box, to finish and send,
  * and the chat open where this page has it; with `mentions`, each a token
- * where its `@` and name stand in `text`. None where the chat isn't on the
- * page, and never outside the chat's provider.
+ * where its `@` and name stand in `text`. A box that holds the person's
+ * own draft (words, mentions or files) keeps it: the chat only opens, and
+ * nothing of theirs is lost. None where the chat isn't on the page, and
+ * never outside the chat's provider.
  */
 export const useAskInChat = ():
   | ((text: string, mentions?: readonly BoxMention[]) => void)
@@ -323,10 +325,17 @@ export const useAskInChat = ():
     return undefined;
   }
   return (text, mentions) => {
-    if (mentions !== undefined) {
-      chat.composer.onMentions(mentions);
+    const { composer } = chat;
+    const empty =
+      composer.text.trim() === "" &&
+      composer.mentions.length === 0 &&
+      composer.files.length === 0;
+    if (empty) {
+      if (mentions !== undefined) {
+        composer.onMentions(mentions);
+      }
+      composer.onText(text);
     }
-    chat.composer.onText(text);
     openChat(chat.placement);
   };
 };

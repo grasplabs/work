@@ -7,8 +7,12 @@ import type { RefObject } from "react";
 // (`selected`): the last card whose top has passed a line near the top of
 // the view, moved to only once it is a little past it (or the one before
 // once the current one is a little back under it), so it never flickers.
+// Where each card starts is measured once, and again only when the cards
+// change size or the window does; a scroll looks it up (a binary search),
+// so a long feed costs no more on each frame than a short one.
 // A row picked (`pick`) brings its card into view with a ring for a
-// moment, and holds the light on it until the person scrolls away.
+// moment, and holds the light on it until the person scrolls away. A card
+// more than a view away comes into view at once, never in a long glide.
 
 /** Where in the view a card is "the one you are looking at": its top past this share of the view's height. */
 const lookLine = 0.3;
@@ -34,6 +38,42 @@ const cardIn = (list: HTMLElement | null, id: string) =>
     (card) => card.dataset.homeItem === id
   );
 
+/** The view `scroller` shows: its top on the screen, and its height. */
+const viewOf = (scroller: HTMLElement) =>
+  scroller === document.documentElement
+    ? { top: 0, height: window.innerHeight }
+    : scroller.getBoundingClientRect();
+
+/** Where each card starts, by its item, in `scroller`'s content, in order. */
+const measured = (list: HTMLElement, scroller: HTMLElement) => {
+  const { top } = viewOf(scroller);
+  const scrolled = scroller.scrollTop;
+  const cards = [...list.querySelectorAll<HTMLElement>("[data-home-item]")];
+  return {
+    ids: cards.map((card) => card.dataset.homeItem),
+    tops: cards.map(
+      (card) => card.getBoundingClientRect().top - top + scrolled
+    ),
+  };
+};
+
+/** The last of `tops` (ascending) at or above `line`; the first when none is. */
+const lastAtOrAbove = (tops: readonly number[], line: number): number => {
+  let low = 0;
+  let high = tops.length - 1;
+  let found = 0;
+  while (low <= high) {
+    const middle = Math.floor((low + high) / 2);
+    if ((tops[middle] ?? line) <= line) {
+      found = middle;
+      low = middle + 1;
+    } else {
+      high = middle - 1;
+    }
+  }
+  return found;
+};
+
 /** The card looked at, the one just picked, and picking one; `initial` picked by the address. */
 export const useLookedAt = (
   stream: RefObject<HTMLElement | null>,
@@ -44,6 +84,9 @@ export const useLookedAt = (
   const [flash, setFlash] = useState<string>();
   const first = useRef(initial);
   const picked = useRef<{ id: string; top?: number } | null>(null);
+  // A pick's own timer and frame: a new pick, or leaving Home, ends them.
+  const pickTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
+  const pickFrame = useRef(0);
   useEffect(() => {
     const list = stream.current;
     if (list === null) {
@@ -52,6 +95,7 @@ export const useLookedAt = (
       };
     }
     const scroller = scrollerOf(list);
+    let layout: ReturnType<typeof measured> | undefined;
     let frame = 0;
     const follow = () => {
       frame = 0;
@@ -65,20 +109,14 @@ export const useLookedAt = (
         }
         picked.current = null;
       }
-      const view =
-        scroller === document.documentElement
-          ? { top: 0, height: window.innerHeight }
-          : scroller.getBoundingClientRect();
-      const line = view.top + view.height * lookLine;
-      const cards = [...list.querySelectorAll<HTMLElement>("[data-home-item]")];
-      const tops = cards.map((card) => card.getBoundingClientRect().top);
-      const under = Math.max(
-        tops.findLastIndex((top) => top <= line),
-        0
-      );
+      const known = layout ?? measured(list, scroller);
+      layout = known;
+      const { ids, tops } = known;
+      const line = scroller.scrollTop + viewOf(scroller).height * lookLine;
+      const under = lastAtOrAbove(tops, line);
       setSelected((was) => {
-        const now = cards.findIndex((card) => card.dataset.homeItem === was);
-        const next = cards[under]?.dataset.homeItem;
+        const now = ids.indexOf(was);
+        const next = ids[under];
         if (now === -1 || now === under) {
           return next;
         }
@@ -94,21 +132,40 @@ export const useLookedAt = (
         frame = requestAnimationFrame(follow);
       }
     };
+    /** The cards moved or changed size: measured again when next needed. */
+    const moved = () => {
+      layout = undefined;
+      soon();
+    };
     const settled = () => {
       const pin = picked.current;
       if (pin !== null && pin.top === undefined) {
         picked.current = { ...pin, top: scroller.scrollTop };
       }
     };
+    // The cards, and all the scroller holds: what grows above the cards
+    // (the list over them on a phone) moves them too.
+    const resized = new ResizeObserver(moved);
+    resized.observe(list);
+    const content =
+      scroller === document.documentElement
+        ? document.body
+        : scroller.firstElementChild;
+    if (content !== null) {
+      resized.observe(content);
+    }
     const target = scroller === document.documentElement ? window : scroller;
     target.addEventListener("scroll", soon, { passive: true });
     target.addEventListener("scrollend", settled);
-    window.addEventListener("resize", soon);
+    window.addEventListener("resize", moved);
     return () => {
       cancelAnimationFrame(frame);
+      resized.disconnect();
       target.removeEventListener("scroll", soon);
       target.removeEventListener("scrollend", settled);
-      window.removeEventListener("resize", soon);
+      window.removeEventListener("resize", moved);
+      clearTimeout(pickTimer.current);
+      cancelAnimationFrame(pickFrame.current);
     };
   }, [stream]);
   useEffect(() => {
@@ -125,8 +182,10 @@ export const useLookedAt = (
   /** Brings `id`'s card into view, holds the light on it, and rings it. */
   const pick = (id: string) => {
     picked.current = { id };
+    clearTimeout(pickTimer.current);
+    cancelAnimationFrame(pickFrame.current);
     // A card already in place moves nothing, so no scroll ends.
-    setTimeout(() => {
+    pickTimer.current = setTimeout(() => {
       const pin = picked.current;
       const list = stream.current;
       if (pin?.id === id && pin.top === undefined && list !== null) {
@@ -135,12 +194,18 @@ export const useLookedAt = (
     }, durations.hold);
     setSelected(id);
     setFlash(undefined);
-    cardIn(stream.current, id)?.scrollIntoView({
-      block: "start",
-      behavior: still ? "auto" : "smooth",
-    });
+    const list = stream.current;
+    const card = cardIn(list, id);
+    if (list !== null && card !== undefined) {
+      const view = viewOf(scrollerOf(list));
+      const away = Math.abs(card.getBoundingClientRect().top - view.top);
+      card.scrollIntoView({
+        block: "start",
+        behavior: still || away > view.height ? "auto" : "smooth",
+      });
+    }
     // The ring comes on the next frame, so a second pick lights it again.
-    requestAnimationFrame(() => {
+    pickFrame.current = requestAnimationFrame(() => {
       setFlash(id);
     });
   };

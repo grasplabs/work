@@ -40,14 +40,15 @@ const QuestionBody = ({
 }) => {
   const { t } = useLingui();
   const { notification } = subject;
-  const { question } = notification;
+  const { question, owner } = notification;
   const [draft, setDraft] = useState("");
   const disabled = act.busy || act.closed;
   return (
     <div {...stylex.props(cardStyles.parts)}>
       <Field name={notification.gap}>
         <FieldLabel>{question}</FieldLabel>
-        <FieldDescription>{t`Everyone in the company reads your answer, with your name.`}</FieldDescription>
+        {/* Whom it was asked of: the role that can answer it, as the Brain names it. */}
+        <FieldDescription>{t`Asked of ${owner}. Everyone in the company reads your answer, with your name.`}</FieldDescription>
         <Textarea
           disabled={disabled}
           maxLength={brainGapTextMaxLength}
@@ -64,7 +65,8 @@ const QuestionBody = ({
             void act.settle(
               async (session) =>
                 await session.brain.answerGap(notification.gap, draft.trim()),
-              t`Answered: ${question}`
+              t`Answered: ${question}`,
+              "answered"
             );
           }}
         >{t`Answer`}</Button>
@@ -97,6 +99,7 @@ const BindingsBody = ({
         );
       },
       t`Approved: ${alias} of ${name}.`,
+      "approved",
       pending.bindings.length > 1
     );
   };
@@ -130,7 +133,7 @@ export const HomeDecisionBody = ({
         held={act.busy}
         level={3}
         onAnswered={(said) => {
-          act.settled(said);
+          act.settled(said, "answered");
         }}
       />
     );

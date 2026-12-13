@@ -133,10 +133,10 @@ const AnswerButton = ({ answer, busy }: { answer: Answer; busy: boolean }) => {
 };
 
 /**
- * What the foot says after its buttons: why core refused what was asked,
- * said at once to a screen reader, else why an answer waits (`held`, the
- * line that answer names as its description). One line at the row's end,
- * under the buttons where the card is narrow.
+ * What the foot says after its buttons: why an answer waits (`held`, the
+ * line that answer names as its description), for as long as it waits,
+ * and why core refused what was asked, said at once to a screen reader.
+ * Each a line at the row's end, under the buttons where the card is narrow.
  */
 const FootNote = ({
   problem,
@@ -144,20 +144,20 @@ const FootNote = ({
 }: {
   problem: string | undefined;
   held: { id: string; text: string } | undefined;
-}) => {
-  if (problem !== undefined) {
-    return (
+}) => (
+  <>
+    {held === undefined ? null : (
+      <p id={held.id} {...stylex.props(cardStyles.note)}>
+        {held.text}
+      </p>
+    )}
+    {problem === undefined ? null : (
       <p role="alert" {...stylex.props(cardStyles.note)}>
         {problem}
       </p>
-    );
-  }
-  return held === undefined ? null : (
-    <p id={held.id} {...stylex.props(cardStyles.note)}>
-      {held.text}
-    </p>
-  );
-};
+    )}
+  </>
+);
 
 /**
  * A card's foot: its answers, the next step first, then its tools, then
@@ -173,7 +173,7 @@ export const HomeAnswers = ({
   /** Why an answer waits, while one does. */
   held?: { id: string; text: string } | undefined;
 }) => (
-  <div {...stylex.props(cardStyles.foot, cardStyles.regularLabels)}>
+  <div {...stylex.props(cardStyles.foot)}>
     {[
       ...answers.filter(({ primary }) => primary === true),
       ...answers.filter(({ primary }) => primary !== true),

@@ -12,18 +12,13 @@ import { GraspMark } from "../frame/grasp-mark.ts";
 // catalog entry's mark (the logo core serves, else the product's own mark
 // for a connector Grasp knows by its exact id, else the first letter),
 // whatever the vendor, or Grasp's own mark for what Grasp itself asks.
-// On a tile in the list (`HomeSourceBadge`); bare beside a card's title
-// and in a hover card's tile (`HomeSourceMark`). The name beside it says
-// who it is; the mark is decorative.
+// On a tile in the list (`HomeSourceBadge`), beside the row's title; bare
+// beside a card's title (`HomeSourceMark`), in the control that names it
+// (home-card-head.tsx). The mark itself is decorative.
 
 const styles = stylex.create({
   // A served logo, bare: at the mark's own size beside words.
-  sm: { width: size.iconSm, height: size.iconSm, objectFit: "contain" },
-  xs: {
-    width: `calc(${size.avatarXs} / 2)`,
-    height: `calc(${size.avatarXs} / 2)`,
-    objectFit: "contain",
-  },
+  logo: { width: size.iconSm, height: size.iconSm, objectFit: "contain" },
 });
 
 /** The item's source mark, on a 32px tile. */
@@ -39,16 +34,14 @@ export const HomeSourceBadge = ({
   );
 
 /**
- * The item's source mark alone, without a tile: `sm` (16px) beside a
- * card's title, `xs` (12px) in a chip or a hover card's tile. A source
- * with no mark at all shows its first letter on the smallest tile.
+ * The item's source mark alone, without a tile, beside a card's title
+ * (16px). A source with no mark at all shows its first letter on the
+ * smallest tile.
  */
 export const HomeSourceMark = ({
   source,
-  scale = "sm",
 }: {
   source: HomeItemSource | undefined;
-  scale?: "sm" | "xs";
 }) => {
   const [missing, setMissing] = useState<string>();
   if (source === undefined) {
@@ -57,7 +50,7 @@ export const HomeSourceMark = ({
         decorative
         logo={GraspMark}
         name="Grasp"
-        size={scale}
+        size="sm"
         tile={false}
       />
     );
@@ -74,7 +67,7 @@ export const HomeSourceMark = ({
           setMissing(logo);
         }}
         src={logo}
-        {...stylex.props(styles[scale])}
+        {...stylex.props(styles.logo)}
       />
     );
   }

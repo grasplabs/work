@@ -1379,6 +1379,10 @@ msgstr "{place, selectordinal, one {trié en #er} other {trié en #e}}"
 msgid "{plus}, {minus}"
 msgstr "{plus}, {minus}"
 
+#: src/home/home-card-head.tsx
+msgid "{provider} ({account})"
+msgstr "{provider} ({account})"
+
 #: src/apps/indexes-view.tsx
 msgid "{query} (on {routes})"
 msgstr "{query} (sur {routes})"
@@ -3380,6 +3384,10 @@ msgctxt "a question's step, on the Brain's list of questions"
 msgid "Answered"
 msgstr "Répondue"
 
+#: src/home/home-card-head.tsx
+msgid "Answered · {time}"
+msgstr "Répondu · {time}"
+
 #: src/brain/brain.ts
 msgid "Answered by"
 msgstr "Répondu par"
@@ -3576,6 +3584,10 @@ msgstr "Approuver : {what}"
 #: src/frame/ui-words.tsx
 msgid "Approved"
 msgstr "Approuvé"
+
+#: src/home/home-card-head.tsx
+msgid "Approved · {time}"
+msgstr "Approuvé · {time}"
 
 #: src/activity/audit-words.ts
 msgid "Approved a page's code"
@@ -4010,6 +4022,10 @@ msgstr "Votre accord a été demandé"
 #: src/activity/audit-words.ts
 msgid "Asked Grasp which Apps an agent needs"
 msgstr "A demandé à Grasp de quelles applications un agent a besoin"
+
+#: src/home/home-decision-body.tsx
+msgid "Asked of {owner}. Everyone in the company reads your answer, with your name."
+msgstr "Adressée à {owner}. Toute l'entreprise lit votre réponse, avec votre nom."
 
 #: src/activity/audit-words.ts
 msgid "Asked people for a decision"
@@ -6548,6 +6564,10 @@ msgctxt "how a held call stands"
 msgid "Declined"
 msgstr "Refusé"
 
+#: src/home/home-card-head.tsx
+msgid "Declined · {time}"
+msgstr "Refusé · {time}"
+
 #: src/activity/audit-words.ts
 msgid "Declined a held action"
 msgstr "A refusé une action en attente"
@@ -8253,7 +8273,6 @@ msgid "Everyone in the company can ask it."
 msgstr "Tout le monde dans l’entreprise peut lui poser des questions."
 
 #: src/chat/brain-questions.tsx
-#: src/home/home-decision-body.tsx
 msgid "Everyone in the company reads your answer, with your name."
 msgstr "Toute l'entreprise lit votre réponse, avec votre nom."
 
@@ -12388,9 +12407,8 @@ msgid "Markdown (.md)"
 msgstr "Markdown (.md)"
 
 #: src/home/home-card-head.tsx
-msgctxt "a card's result"
-msgid "Marked done"
-msgstr "Marqué comme fait"
+msgid "Marked done · {time}"
+msgstr "Marqué comme fait · {time}"
 
 #: src/home/home-card.tsx
 msgid "Marked done: {title}"

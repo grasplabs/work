@@ -82,8 +82,6 @@ export const useDeparted = (read: WaitingRead) => {
     rows,
     outcomes,
     later: snoozedItems,
-    /** Nothing left yet this visit: Home is as it arrived. */
-    arriving: departed.length === 0,
     onOutcome,
     onBack,
     said,

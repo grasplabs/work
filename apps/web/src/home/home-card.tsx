@@ -26,13 +26,17 @@ import { HomeNoticeBody } from "./home-notice-body.tsx";
 // and at its foot its answers and its own tools (ask in chat, remind me
 // later, mark done), with why core refused what was asked at the row's
 // end; pressed again, it tries again. Settled, its body folds away and its
-// head says what was done, ticked: a verdict acts outside Grasp and is
-// never undone here, so there is no Undo. Put off until later or marked
-// done, its head says so, with Undo, which puts it back.
+// head says in a word what was done, and when: a verdict acts outside
+// Grasp and is never undone here, so there is no Undo. Put off until later
+// or marked done, its head says so, with Undo, which puts it back; an Undo
+// core refused says why beside it.
+
+/** What became of a settled card, in a word: approved, declined or answered. */
+export type SettledResult = "approved" | "declined" | "answered";
 
 /** How a card left what waits, this visit. */
 export type CardOutcome =
-  | { kind: "settled"; said: string; at: string }
+  | { kind: "settled"; result: SettledResult; said: string; at: string }
   | { kind: "setAside"; state: HomeItemStateEntry };
 
 /** The kinds of notice of what waits a person may mark done. */
@@ -49,17 +53,19 @@ export interface CardAct {
   /** The card's own tools, after the body's answers at its foot. */
   tools: ReactNode;
   /**
-   * Gives `work` (a verdict, an answer) to core. Through, the card settles,
-   * saying `said`; or, `keep`, it stays, as something of it still waits.
+   * Gives `work` (a verdict, an answer) to core. Through, the card settles
+   * as `result`, saying `said` (the whole of it, with its title, for a
+   * screen reader); or, `keep`, it stays, as something of it still waits.
    * Refused, it stays, saying why.
    */
   settle: (
     work: (session: Session) => Promise<unknown>,
     said: string,
+    result: SettledResult,
     keep?: boolean
   ) => Promise<void>;
-  /** Settled already where it was answered: the card settles, saying `said`. */
-  settled: (said: string) => void;
+  /** Settled already where it was answered: the card settles as `result`, saying `said`. */
+  settled: (said: string, result: SettledResult) => void;
 }
 
 /** The kinds whose body draws its own foot: the card's tools stand under it. */
@@ -113,7 +119,6 @@ export const HomeCard = ({
   directory,
   outcome,
   flash,
-  step,
   onOutcome,
 }: {
   item: HomeItem;
@@ -122,8 +127,6 @@ export const HomeCard = ({
   outcome: CardOutcome | undefined;
   /** Its row was just picked: a ring for a moment. */
   flash: boolean;
-  /** Its beat in the page's arrival, while it arrives. */
-  step: number | undefined;
   /** It left what waits (or came back, `undefined`), saying `said`. */
   onOutcome: (
     item: HomeItem,
@@ -197,19 +200,19 @@ export const HomeCard = ({
     closed,
     problem,
     tools,
-    settle: async (work, said, keep = false) => {
+    settle: async (work, said, result, keep = false) => {
       await attempt(work, async () => {
         const at = new Date().toISOString();
         await onOutcome(
           item,
-          keep ? undefined : { kind: "settled", said, at },
+          keep ? undefined : { kind: "settled", result, said, at },
           said
         );
       });
     },
-    settled: (said) => {
+    settled: (said, result) => {
       const at = new Date().toISOString();
-      void onOutcome(item, { kind: "settled", said, at }, said);
+      void onOutcome(item, { kind: "settled", result, said, at }, said);
     },
   };
   const undo = () => {
@@ -231,12 +234,12 @@ export const HomeCard = ({
           cardStyles.card,
           flash && cardStyles.flash,
           stylex.defaultMarker(),
-          step !== undefined && arrival.rise(step)
+          arrival.rise
         )}
       >
-        {/* Named by what to do while it waits; once it left, by what became of it. */}
+        {/* Named by what to do while it waits; once it left, by that and what became of it. */}
         <section
-          aria-labelledby={open ? titleId : resultId}
+          aria-labelledby={open ? titleId : `${titleId} ${resultId}`}
           {...stylex.props(cardStyles.stack)}
         >
           <CardHead
@@ -245,6 +248,7 @@ export const HomeCard = ({
             item={item}
             onUndo={undo}
             outcome={outcome}
+            problem={problem}
             resultId={resultId}
             titleId={titleId}
           />

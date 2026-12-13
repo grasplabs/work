@@ -7,7 +7,7 @@ import {
 import { ChevronRightIcon, Icon } from "@grasp-os/ui/lib/icons";
 import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
-import { Link } from "@tanstack/react-router";
+import { useLinkProps } from "@tanstack/react-router";
 
 import { arrival, CollapsibleSection } from "./collapsible-section.tsx";
 import { CompletionCheckmark } from "./completion-checkmark.tsx";
@@ -20,7 +20,10 @@ import { HomeSourceBadge } from "./home-source-badge.tsx";
 // settled this visit) and what to do, nothing more. A row leads to its
 // card (`?item=`), which comes into view with a ring; the row of the card
 // looked at stands out, and a row shows its chevron only under the pointer
-// or with focus. Past the first few, the rest fold under Show all.
+// or with focus. Past the first few, the rest fold under Show all. Only
+// that row is the current one (`aria-current`): the address keeps the row
+// last picked, which the person may since have scrolled away from, so the
+// router's own sense of the current link is left out.
 
 /** Rows the list shows before Show all. */
 export const SHOWN_ROWS = 6;
@@ -36,30 +39,24 @@ const HomeListRow = ({
   row: { item, settled },
   selected,
   onPick,
-  step,
 }: {
   row: HomeRow;
   selected: boolean;
   onPick: (id: string) => void;
-  step: number | undefined;
 }) => {
   const { t } = useLingui();
+  const link = useLinkProps({
+    to: "/inbox",
+    search: { item: item.id },
+    replace: true,
+    onClick: () => {
+      onPick(item.id);
+    },
+  });
   return (
-    <li
-      {...stylex.props(
-        stylex.defaultMarker(),
-        step !== undefined && arrival.row(step)
-      )}
-    >
+    <li {...stylex.props(stylex.defaultMarker(), arrival.rise)}>
       <Item active={selected} asChild showChevron={false} size="sm">
-        <Link
-          onClick={() => {
-            onPick(item.id);
-          }}
-          replace
-          search={{ item: item.id }}
-          to="/inbox"
-        >
+        <a {...link} aria-current={selected ? "page" : undefined}>
           <ItemMedia>
             {settled ? (
               <span {...stylex.props(listStyles.tick)}>
@@ -85,7 +82,7 @@ const HomeListRow = ({
           <span aria-hidden="true" {...stylex.props(listStyles.rowChevron)}>
             <Icon icon={ChevronRightIcon} />
           </span>
-        </Link>
+        </a>
       </Item>
     </li>
   );
@@ -97,24 +94,20 @@ export const HomeList = ({
   selected,
   all,
   onPick,
-  beat,
 }: {
   rows: readonly HomeRow[];
   /** The row whose card is looked at. */
   selected: string | undefined;
   all: boolean;
   onPick: (id: string) => void;
-  /** Each row's beat in the page's arrival, while it arrives. */
-  beat: (step: number) => number | undefined;
 }) => {
   const { t } = useLingui();
-  const row = (each: HomeRow, step?: number) => (
+  const row = (each: HomeRow) => (
     <HomeListRow
       key={each.item.id}
       onPick={onPick}
       row={each}
       selected={each.item.id === selected}
-      step={step}
     />
   );
   const rest = rows.slice(SHOWN_ROWS);
@@ -123,9 +116,7 @@ export const HomeList = ({
       aria-label={t`What waits on you`}
       {...stylex.props(listStyles.list, listStyles.listOutset)}
     >
-      {rows
-        .slice(0, SHOWN_ROWS)
-        .map((each, index) => row(each, beat(2.4 + index * 0.5)))}
+      {rows.slice(0, SHOWN_ROWS).map((each) => row(each))}
       {rest.length === 0 ? null : (
         <CollapsibleSection as="li" open={all}>
           <ul {...stylex.props(listStyles.list)}>

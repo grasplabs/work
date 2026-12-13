@@ -25,6 +25,8 @@ import { act } from "react";
 import { createRoot } from "react-dom/client";
 import type { Root } from "react-dom/client";
 
+import { Composer } from "../chat/composer.tsx";
+import { GlobalChatProvider, useGlobalChat } from "../chat/global-chat.tsx";
 import { useWaitingFeed } from "../inbox/sidebar-inbox.tsx";
 import { Route as homeRoute } from "../routes/_shell.inbox.tsx";
 import { tabOn } from "../test-core.ts";
@@ -33,7 +35,8 @@ import { at, person } from "./home-fixtures.ts";
 import { countOpenHomeItems } from "./home-items.ts";
 
 // Home at its address in tests, under a frame that counts what waits as
-// the sidebar's Home row does (`useWaitingFeed`), over the tab's
+// the sidebar's Home row does (`useWaitingFeed`) and holds Grasp's chat
+// with its box, as the shell does (global-chat.tsx), over the tab's
 // connection to a fake core at its RPC session: core's feed of what waits,
 // which keeps what each verdict settles, and what the person snoozes,
 // dismisses and reopens, as core does. Nothing of Home's own is faked.
@@ -65,7 +68,13 @@ export const closeHome = () => {
   document.body.replaceChildren();
 };
 
-/** The frame's count of what waits, as the sidebar's Home row shows it. */
+/** The chat's box, as its panel shows it. */
+const ChatBox = () => {
+  const { composer } = useGlobalChat();
+  return <Composer {...composer} label="Ask Grasp" />;
+};
+
+/** The frame's count of what waits, as the sidebar's Home row shows it, and the chat's box. */
 const Frame = ({ who }: { who: Identity }) => {
   const feed = useWaitingFeed(who);
   return (
@@ -74,6 +83,7 @@ const Frame = ({ who }: { who: Identity }) => {
         <span data-sidebar-count="">{countOpenHomeItems(feed)}</span>
       )}
       <Outlet />
+      <ChatBox />
     </>
   );
 };
@@ -97,6 +107,7 @@ export const openHome = async ({
   who?: Identity;
   refuse?:
     | "settle"
+    | "reopen"
     | "approveBinding"
     | "brain.gap_invalid"
     | "brain.gap_closed";
@@ -170,8 +181,12 @@ export const openHome = async ({
       },
       reopen: async (input: { itemId: string }) => {
         asked.reopen.push(input);
-        states.delete(input.itemId);
         await Promise.resolve();
+        if (refusing === "reopen") {
+          refusing = undefined;
+          throw waitingErrors.create("waiting.invalid_item");
+        }
+        states.delete(input.itemId);
       },
     },
     bindingApprovals: {
@@ -233,11 +248,16 @@ export const openHome = async ({
     },
     workflows: { overview: async () => await Promise.resolve([]) },
   });
-  const top = createRootRoute({ component: () => <Frame who={who} /> });
+  const top = createRootRoute({ component: Outlet });
   const shell = createRoute({
     getParentRoute: () => top,
     id: "_shell",
     beforeLoad: () => ({ identity: who }),
+    component: () => (
+      <GlobalChatProvider>
+        <Frame who={who} />
+      </GlobalChatProvider>
+    ),
   });
   // SAFETY: Home's place in the tree, as routeTree.gen.ts gives it.
   // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- see SAFETY

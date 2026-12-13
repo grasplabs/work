@@ -54,7 +54,8 @@ export const OutcomeBody = ({
           claim: outcome.claim,
           verdict,
         }),
-      said
+      said,
+      "answered"
     );
   };
   return (

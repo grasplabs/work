@@ -55,23 +55,18 @@ const styles = stylex.create({
   moving: { overflow: "clip" },
 });
 
-/** Rising into place on arrival, after `step` beats of Damsko's stagger. */
+/**
+ * Rising into place once, as it first shows: within Damsko's `open`, all
+ * at once with no beat between them, and never again while it stays on
+ * the page. Under reduced motion it is simply there.
+ */
 export const arrival = stylex.create({
-  rise: (step: number) => ({
+  rise: {
     animationName: riseIn,
     animationDuration: motionVars.open,
     animationTimingFunction: duration.ease,
     animationFillMode: "both",
-    animationDelay: `calc(${motionVars.stagger} * ${step})`,
-  }),
-  // A row coming in with others: no blur, a shorter way, the same beat.
-  row: (step: number) => ({
-    animationName: riseIn,
-    animationDuration: motionVars.ui,
-    animationTimingFunction: duration.ease,
-    animationFillMode: "both",
-    animationDelay: `calc(${motionVars.stagger} * ${step})`,
-  }),
+  },
   fade: {
     animationName: fadeIn,
     animationDuration: motionVars.ui,
