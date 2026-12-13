@@ -2,12 +2,11 @@ import type { Agent, AgentWake } from "@grasp-os/shared/agents";
 import { agentWakeOpeningMax } from "@grasp-os/shared/agents";
 import type { Member } from "@grasp-os/shared/members";
 import { Button } from "@grasp-os/ui/components/button";
-import { DialogBody, DialogFooter } from "@grasp-os/ui/components/dialog";
 import {
-  Empty,
-  EmptyHeader,
-  EmptyDescription,
-} from "@grasp-os/ui/components/empty";
+  DialogBody,
+  DialogFooter,
+  DialogClose,
+} from "@grasp-os/ui/components/dialog";
 import {
   Field,
   FieldDescription,
@@ -18,12 +17,8 @@ import { Input } from "@grasp-os/ui/components/input";
 import {
   Item,
   ItemActions,
-  ItemContent,
-  ItemDescription,
-  ItemDetail,
   ItemGroup,
   ItemMedia,
-  ItemTitle,
 } from "@grasp-os/ui/components/item";
 import {
   Select,
@@ -38,12 +33,13 @@ import { toast } from "@grasp-os/ui/components/toast";
 import { Icon, CalendarIcon, TrashIcon } from "@grasp-os/ui/lib/icons";
 import { useLingui } from "@lingui/react/macro";
 import { useRouteContext } from "@tanstack/react-router";
-import type { ReactNode } from "react";
+import type { ReactNode, RefObject } from "react";
 import { useId, useState } from "react";
 
 import type { Session } from "../core.ts";
-import { ErrorText } from "../error-text.tsx";
 import { formatZone } from "../format.ts";
+import { AgentFailure } from "./agent-facts.tsx";
+import { AgentItemLine } from "./agent-line.tsx";
 import { DayPills } from "./day-pills.tsx";
 import { weekOf } from "./schedule-read.ts";
 
@@ -53,14 +49,11 @@ import { weekOf } from "./schedule-read.ts";
 // expression; core keeps the schedule as one (agent-wakes.ts) and refuses
 // anything more often than hourly. A woken turn only reads: what the
 // agent wants to change waits for the person it works for, in their chat.
-// Each wake-up says how its last one went. A card of Grasp UI's Items,
-// a new one asked for in a dialog.
+// Each wake-up says how its last one went, below the form for a new one.
 
-/** What a page change asks of core, then the page read again. */
 /**
  * A change asked of core, then the page read again; whether it was made.
- * Why it wasn't goes under the page's header, or to `report` (a dialog's
- * own line, where the person is looking).
+ * The open dialog or page shows the failure unless `report` handles it.
  */
 type Change = (
   action: (session: Session) => Promise<unknown>,
@@ -157,7 +150,7 @@ export const useLast = () => {
 /**
  * Removes `wake` at once and offers Undo in a toast, as the library's
  * Confirmations pattern has an undoable removal: Undo makes it again, as
- * it was (paused again if it was), through the same call as Add a time.
+ * it was (paused again if it was), through the same call as Add.
  */
 const removeWithUndo = async (
   wake: AgentWake,
@@ -196,12 +189,18 @@ const removeWithUndo = async (
 /** Only the three supported rhythms are selectable. The pills show their days. */
 const NewWake = ({
   children,
+  failure,
+  setDirty,
+  cancel,
   agent,
   people,
   can,
   change,
 }: {
   children: ReactNode;
+  failure: string | undefined;
+  setDirty: (dirty: boolean) => void;
+  cancel: RefObject<HTMLButtonElement | null>;
   agent: Agent;
   people: readonly Member[];
   can: boolean;
@@ -220,8 +219,7 @@ const NewWake = ({
       ""
   );
   const [opening, setOpening] = useState("");
-  // Why the last Add didn't go through, in the dialog the person is in.
-  const [why, setWhy] = useState<string>();
+
   const cron = cronOf(rhythm, time);
   let reason: string | undefined;
   if (!can) {
@@ -256,6 +254,7 @@ const NewWake = ({
   return (
     <>
       <DialogBody>
+        <AgentFailure>{failure}</AgentFailure>
         <Form
           id={formId}
           onSubmit={(event) => {
@@ -264,18 +263,18 @@ const NewWake = ({
               return;
             }
             void (async () => {
-              setWhy(undefined);
               const added = await change(async (session) => {
                 await session.connections.makeAgentWake(agent.id, {
                   cron,
                   personId: person,
                   opening: opening.trim(),
                 });
-              }, setWhy);
+              });
               // Only what was added is cleared: one core refused stays
               // to be corrected.
               if (added) {
                 setOpening("");
+                setDirty(false);
               }
             })();
           }}
@@ -294,6 +293,7 @@ const NewWake = ({
                   const next = rhythms.find((one) => one === value);
                   if (next !== undefined) {
                     setRhythm(next);
+                    setDirty(true);
                   }
                 }}
                 value={rhythm}
@@ -306,8 +306,22 @@ const NewWake = ({
             </Field>
             <Field disabled={!can}>
               <FieldLabel>{t`Time`}</FieldLabel>
-              <Input onValueChange={setTime} type="time" value={time} />
-              <FieldDescription>{t`In the company's time zone`}</FieldDescription>
+              <Input
+                onValueChange={(next) => {
+                  setTime(next);
+                  setDirty(true);
+                }}
+                type="time"
+                value={time}
+              />
+              <FieldDescription>
+                <Text
+                  as="span"
+                  size="sm"
+                  color="muted"
+                  truncate
+                >{t`In the company's time zone`}</Text>
+              </FieldDescription>
             </Field>
           </FormRow>
           <Field disabled={!can}>
@@ -319,6 +333,7 @@ const NewWake = ({
               }))}
               onValueChange={(value) => {
                 setPerson(value ?? "");
+                setDirty(true);
               }}
               value={person}
             >
@@ -332,7 +347,10 @@ const NewWake = ({
             <FieldLabel>{t`What to ask it each time`}</FieldLabel>
             <Textarea
               maxLength={agentWakeOpeningMax}
-              onValueChange={setOpening}
+              onValueChange={(next) => {
+                setOpening(next);
+                setDirty(true);
+              }}
               placeholder={t`Look for overdue invoices and say which.`}
               rows={3}
               value={opening}
@@ -340,13 +358,14 @@ const NewWake = ({
           </Field>
           <Text
             size="sm"
+            truncate
             color="muted"
           >{t`It only reads. What it wants to change waits in that person's chat.`}</Text>
         </Form>
-        <ErrorText>{why}</ErrorText>
         {children}
       </DialogBody>
       <DialogFooter>
+        <DialogClose ref={cancel}>{t`Cancel`}</DialogClose>
         <Button
           shape="pill"
           disabled={reason !== undefined}
@@ -363,23 +382,26 @@ const NewWake = ({
   );
 };
 
-/** An agent's wake-ups, a row each, and Add a time: the Schedule dialog's card. */
+/** The Schedule dialog lists wake-ups and lets an editor add one. */
 export const AgentWakes = ({
   children,
+  failure,
+  setDirty,
+  cancel,
   agent,
   wakes,
   people,
-  editable,
   can,
   change,
 }: {
   agent: Agent;
   children: ReactNode;
+  failure: string | undefined;
+  setDirty: (dirty: boolean) => void;
+  cancel: RefObject<HTMLButtonElement | null>;
   wakes: readonly AgentWake[];
   /** The company's people, whom a wake-up can work for. */
   people: readonly Member[];
-  /** Whether the person may change wake-ups at all. */
-  editable: boolean;
   /** Whether they may now: not while a change is on its way to core. */
   can: boolean;
   change: Change;
@@ -387,7 +409,6 @@ export const AgentWakes = ({
   const { t } = useLingui();
   const whenOf = useWhen();
   const lastOf = useLast();
-  const { name } = agent;
   const nameOf = (userId: string): string => {
     const found = people.find((each) => each.userId === userId);
     if (found === undefined) {
@@ -397,14 +418,6 @@ export const AgentWakes = ({
   };
   const list = (
     <>
-      {" "}
-      {wakes.length === 0 && !editable ? (
-        <Empty size="sm">
-          <EmptyHeader>
-            <EmptyDescription>{t`${name} only works when asked.`}</EmptyDescription>
-          </EmptyHeader>
-        </Empty>
-      ) : null}
       {wakes.length === 0 ? null : (
         <ItemGroup separated>
           {wakes.map((wake) => {
@@ -417,19 +430,20 @@ export const AgentWakes = ({
                 <ItemMedia variant="default">
                   <Icon icon={CalendarIcon} />
                 </ItemMedia>
-                <ItemContent>
-                  <ItemTitle>
-                    {when}
-                    {/* With the zone it was made in: the company's then,
-                        which it keeps if the company's changes. */}
-                    <ItemDetail>{formatZone(wake.timeZone)}</ItemDetail>
-                  </ItemTitle>
-                  <ItemDescription>
-                    {last === undefined
-                      ? t`For ${person}: ${opening}`
-                      : t`For ${person}: ${opening} · ${last}`}
-                  </ItemDescription>
-                </ItemContent>
+
+                <AgentItemLine
+                  detail={
+                    <>
+                      {formatZone(wake.timeZone)} ·{" "}
+                      {last === undefined
+                        ? t`For ${person}: ${opening}`
+                        : t`For ${person}: ${opening} · ${last}`}
+                    </>
+                  }
+                >
+                  {when}
+                </AgentItemLine>
+
                 <ItemActions>
                   <Field orientation="horizontal" disabled={!can}>
                     <FieldLabel>{t`On`}</FieldLabel>
@@ -445,24 +459,22 @@ export const AgentWakes = ({
                       }}
                     />
                   </Field>
-                  {editable ? (
-                    <Button
-                      aria-label={t`Remove ${when}, for ${person}`}
-                      disabled={!can}
-                      focusableWhenDisabled
-                      tooltip={can ? undefined : t`Saving…`}
-                      onClick={() => {
-                        void removeWithUndo(wake, change, {
-                          done: t`Time removed`,
-                          undo: t`Undo`,
-                        });
-                      }}
-                      size="icon-sm"
-                      variant="ghost"
-                    >
-                      <Icon icon={TrashIcon} />
-                    </Button>
-                  ) : null}
+                  <Button
+                    aria-label={t`Remove ${when}, for ${person}`}
+                    disabled={!can}
+                    focusableWhenDisabled
+                    tooltip={can ? undefined : t`Saving…`}
+                    onClick={() => {
+                      void removeWithUndo(wake, change, {
+                        done: t`Time removed`,
+                        undo: t`Undo`,
+                      });
+                    }}
+                    size="icon-sm"
+                    variant="ghost"
+                  >
+                    <Icon icon={TrashIcon} />
+                  </Button>
                 </ItemActions>
               </Item>
             );
@@ -472,11 +484,17 @@ export const AgentWakes = ({
       {children}
     </>
   );
-  return editable ? (
-    <NewWake agent={agent} people={people} can={can} change={change}>
+  return (
+    <NewWake
+      failure={failure}
+      cancel={cancel}
+      setDirty={setDirty}
+      agent={agent}
+      people={people}
+      can={can}
+      change={change}
+    >
       {list}
     </NewWake>
-  ) : (
-    <DialogBody>{list}</DialogBody>
   );
 };

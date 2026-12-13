@@ -1147,10 +1147,6 @@ msgstr "{name} lo editó"
 msgid "{name} got no reminder. {why}"
 msgstr "{name} no recibió recordatorio. {why}"
 
-#: src/agents/agent-documents.tsx
-msgid "{name} has no documents."
-msgstr "{name} no tiene documentos."
-
 #: src/settings/directory-reads.tsx
 msgid "{name} hasn’t been read yet."
 msgstr "{name} aún no se ha leído."
@@ -1242,10 +1238,6 @@ msgstr "{name} puede usar cualquier app que permitan sus tipos de trabajo. Dale 
 #: src/agents/agent-apps-card.tsx
 msgid "{name} may use no app: each was taken off. Give one back, or add one."
 msgstr "{name} no puede usar ninguna app: se quitaron todas. Devuelve una o añade otra."
-
-#: src/agents/agent-wakes.tsx
-msgid "{name} only works when asked."
-msgstr "{name} solo trabaja cuando se le pide."
 
 #: src/frame/ui-words.tsx
 msgid "{name} removed"
@@ -2952,12 +2944,9 @@ msgid "Agents"
 msgstr "Agentes"
 
 #: src/agents/agent-empty.tsx
+#: src/agents/agents-off.tsx
 msgid "Agents don't answer in chats or Teams yet."
 msgstr "Aún no responden en el chat ni en Teams."
-
-#: src/agents/agents-off.tsx
-msgid "Agents don't answer yet"
-msgstr "Los agentes aún no responden"
 
 #: src/agents/agent-share.tsx
 msgid "Agents people made for themselves and offered to the company. Taking one on makes it the company's: it starts reaching nobody, with nothing it may do, until you say so."
@@ -3517,10 +3506,6 @@ msgstr "Responde {model} en su lugar."
 #: src/agents/agent-page.tsx
 msgid "Answers"
 msgstr "Responde a"
-
-#: src/agents/agent-templates.ts
-msgid "Answers questions from what the company knows."
-msgstr "Responde preguntas con lo que sabe la empresa."
 
 #: src/agents/agent-templates.ts
 msgid "Answers the team's questions from what the company knows."
@@ -4706,6 +4691,7 @@ msgstr "No se puede mostrar ahora."
 
 #: src/activity/audit-log.tsx
 #: src/agents/agent-page.tsx
+#: src/agents/agent-wakes.tsx
 #: src/apps/app-access-requests.tsx
 #: src/apps/app-data-model.tsx
 #: src/apps/app-own-link.tsx
@@ -7366,6 +7352,7 @@ msgstr "Desconectada el {since}."
 msgid "Disconnecting"
 msgstr "Desconectando"
 
+#: src/agents/agents-off.tsx
 #: src/settings/chat-accounts.tsx
 msgid "Dismiss"
 msgstr "Cerrar"
@@ -9080,10 +9067,6 @@ msgstr "Busca lo último que se acordó con ellos y lo que sigue pendiente."
 #: src/connections/connector-prompts.ts
 msgid "Find where people drop off most, and suggest one thing to try"
 msgstr "Busca dónde abandona más gente y sugiere una cosa que probar"
-
-#: src/agents/agent-templates.ts
-msgid "Finds overdue invoices and drafts friendly reminders."
-msgstr "Busca facturas vencidas y redacta recordatorios amables."
 
 #: src/activity/audit-words.ts
 msgid "Finished deleting the records a deletion reached"
@@ -12286,10 +12269,6 @@ msgid "Lists"
 msgstr "Listas"
 
 #: src/agents/agent-templates.ts
-msgid "Lists what matters today from mail, tasks and calendar."
-msgstr "Enumera lo que importa hoy del correo, las tareas y el calendario."
-
-#: src/agents/agent-templates.ts
 msgid "Lists what matters today from mail, tasks and the calendar."
 msgstr "Enumera lo que importa hoy del correo, las tareas y el calendario."
 
@@ -12392,6 +12371,7 @@ msgstr "Cargando tus resultados…"
 #: src/routes/_shell.workflows.index.tsx
 #: src/settings/erasures.tsx
 #: src/settings/section.tsx
+#: src/settings/stephen-card.tsx
 #: src/workflows/runs.tsx
 #: src/workflows/workflow-triggers.tsx
 msgid "Loading…"
@@ -12825,7 +12805,6 @@ msgstr "Modo"
 
 #: src/activity/audit-event.tsx
 #: src/agents/agent-form.tsx
-#: src/agents/agent-page.tsx
 #: src/workflows/step-inspector.tsx
 msgid "Model"
 msgstr "Modelo"
@@ -12842,6 +12821,10 @@ msgstr "Llamada al modelo"
 #: src/settings/ai-providers.tsx
 msgid "Model for small tasks"
 msgstr "Modelo para tareas pequeñas"
+
+#: src/agents/agent-page.tsx
+msgid "Model: {model}"
+msgstr "Modelo: {model}"
 
 #: src/chat/composer.tsx
 msgid "Model: {name}, thinking {effort, select, low {low} medium {medium} high {high} xhigh {extra high} other {max}}. Change model or thinking"
@@ -16526,7 +16509,6 @@ msgstr "Leído de una conexión compartida, versión {version}"
 msgid "Read how knowledge is used"
 msgstr "Leyó cómo se usa el conocimiento"
 
-#: src/agents/agent-page.tsx
 #: src/frame/ui-words.tsx
 #: src/workflows/workflow-flow.tsx
 msgid "Read only"
@@ -19632,10 +19614,6 @@ msgid "Spoken only: you talk with Stephen, Grasp’s AI interviewer. Audio is sa
 msgstr "Solo hablado: hablas con Stephen, el entrevistador de IA de Grasp. El audio solo se guarda si eliges que te graben."
 
 #: src/agents/agent-templates.ts
-msgid "Spots leads gone quiet and drafts a follow-up."
-msgstr "Detecta leads que se han enfriado y redacta un seguimiento."
-
-#: src/agents/agent-templates.ts
 msgid "Spots leads that went quiet and drafts a follow-up."
 msgstr "Detecta leads que se han enfriado y redacta un seguimiento."
 
@@ -21853,10 +21831,6 @@ msgstr "Se cierran todas sus sesiones, se desconectan sus conexiones personales 
 #: src/onboarding/plan-story.tsx
 msgid "They can do the chat whenever it suits them."
 msgstr "Pueden hacer la charla cuando les venga bien."
-
-#: src/agents/agents-off.tsx
-msgid "They don't answer in chats or Teams for now."
-msgstr "Por ahora no responden en chats ni en Teams."
 
 #: src/drafts/draft-history.tsx
 msgid "They go, for everyone who builds it. Its history in Settings keeps them, so you can bring them back."
@@ -26124,6 +26098,10 @@ msgstr "Ya no puedes leer este recuerdo."
 msgid "You can no longer read what the Brain learned from this version."
 msgstr "Ya no puedes leer lo que el Brain aprendió de esta versión."
 
+#: src/agents/agents-off.tsx
+msgid "You can set up and edit agents, but they don’t answer in chats or Teams yet."
+msgstr "Puedes configurar y editar agentes, pero aún no responden en los chats ni en Teams."
+
 #: src/error-words.ts
 msgid "You can share a skill only with a team you're in."
 msgstr "Solo puedes compartir una skill con un equipo del que formas parte."
@@ -26139,10 +26117,6 @@ msgstr "Solo puedes compartir con un equipo del que formas parte, o con todos, y
 #: src/brain/memory-share.tsx
 msgid "You can share with a team of yours, or with everyone, once it has three people or more."
 msgstr "Puedes compartir con uno de tus equipos, o con todos, cuando tenga tres personas o más."
-
-#: src/agents/agents-off.tsx
-msgid "You can still set them up and change them here."
-msgstr "Aun así, puedes configurarlos y cambiarlos aquí."
 
 #: ../research/client/info.tsx
 msgid "You can stop recording at any time from your private link. That deletes every recording of your interview and records nothing more, while your interview stays. Deleting your interview deletes its recordings too."

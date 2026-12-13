@@ -23,7 +23,7 @@ import { SettingRow } from "./setting-row.tsx";
 // Orb's own evergreen.
 
 const styles = stylex.create({
-  control: { width: "12rem", maxWidth: "100%" },
+  control: { width: "12rem", maxWidth: "55%" },
 });
 
 /** The words each palette is said in. */
@@ -64,7 +64,7 @@ export const AgentLook = ({
       aside={<AgentOrb palette={palette} size="sm" />}
       title={t`Look`}
     >
-      <FieldGroup>
+      <FieldGroup controls="fit">
         <SettingRow label={t`Colours`}>
           {(field) => (
             <Select

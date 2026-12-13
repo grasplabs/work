@@ -53,12 +53,12 @@ import {
   PlayIcon,
   TrashIcon,
 } from "@grasp-os/ui/lib/icons";
-import { focusRingText } from "@grasp-os/ui/lib/styles";
+import { focusRingText, visuallyHidden } from "@grasp-os/ui/lib/styles";
 import { colors, font, media, space } from "@grasp-os/ui/lib/tokens.stylex";
 import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 import { useNavigate, useRouter } from "@tanstack/react-router";
-import { useEffect, useId, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 
 import { changeThenRefresh } from "../change-then-refresh.ts";
 import { modelName } from "../chat/composer.tsx";
@@ -88,6 +88,7 @@ import { AgentLook } from "./agent-look.tsx";
 import { ShareAgent } from "./agent-share.tsx";
 import {
   StatusLine,
+  LastUpdated,
   FailingAlert,
   failingRun,
   RunHistory,
@@ -104,8 +105,7 @@ import type { UnsavedInstructions } from "./unsaved-instructions.ts";
 
 /**
  * A change asked of core, then the page read again; whether it was made.
- * Why it wasn't goes under the page's header, or to `report` (a dialog's
- * own line, where the person is looking).
+ * The open dialog or page shows the failure unless `report` handles it.
  */
 type Change = (
   action: (session: Session) => Promise<unknown>,
@@ -132,7 +132,6 @@ const styles = stylex.create({
     display: "flex",
     alignItems: "center",
     gap: space[2],
-    flexWrap: "wrap",
   },
   scheduleText: { display: { default: "inline", [media.maxSm]: "none" } },
   column: {
@@ -302,6 +301,7 @@ const EditAgent = ({
   agent,
   first,
   typed,
+  busy,
   models,
   can,
   save,
@@ -314,6 +314,7 @@ const EditAgent = ({
   /** The company's first agent, whose look is fixed. */
   first: boolean;
   typed: Typed;
+  busy: boolean;
   models: readonly string[];
   can: boolean;
   save: (
@@ -323,21 +324,41 @@ const EditAgent = ({
 }) => {
   const { t } = useLingui();
   const formId = useId();
+  const cancel = useRef<HTMLButtonElement>(null);
   const { name } = agent;
 
+  const [edited, setEdited] = useState<Typed>();
   // The picture picked, saved with the rest on Save; Cancel drops it.
   const [face, setFace] = useState<AgentFace>();
   // Why the last Save didn't go through, in the dialog the person is in.
   const [why, setWhy] = useState<string>();
   const close = (next: boolean): void => {
     if (!next) {
+      setEdited(undefined);
       setFace(undefined);
       setWhy(undefined);
     }
     setOpen(next);
   };
   return (
-    <Dialog onOpenChange={close} open={open}>
+    <Dialog
+      onDismissAttempt={() => {
+        cancel.current?.focus();
+      }}
+      dismissible={
+        (face === undefined || face === agent.face) &&
+        (edited === undefined ||
+          (edited.job === typed.job && edited.model === typed.model))
+      }
+      onOpenChange={(next, details) => {
+        if (busy) {
+          details.cancel();
+          return;
+        }
+        close(next);
+      }}
+      open={open}
+    >
       <DialogContent>
         <DialogHeader>
           <DialogTitle>{t`Edit ${name}`}</DialogTitle>
@@ -348,7 +369,8 @@ const EditAgent = ({
             <AgentForm
               can={can}
               id={formId}
-              initial={typed}
+              typed={edited ?? typed}
+              setTyped={setEdited}
               models={models}
               onSave={async (said) => {
                 setWhy(undefined);
@@ -375,7 +397,7 @@ const EditAgent = ({
           <ErrorText>{why}</ErrorText>
         </DialogBody>
         <DialogFooter>
-          <DialogClose>{t`Cancel`}</DialogClose>
+          <DialogClose ref={cancel}>{t`Cancel`}</DialogClose>
           <Button
             disabled={!can}
             focusableWhenDisabled
@@ -472,8 +494,6 @@ interface PageProps {
   documents: readonly AgentDocument[] | undefined;
   /** The company's people, whom a wake-up can work for. */
   people: readonly Member[];
-  /** Whether the person may change agents at all. */
-  editable: boolean;
   /** Who reads the page. */
   userId: string;
   /**
@@ -488,12 +508,12 @@ interface PageProps {
 }
 
 const useEditor = (props: PageProps) => {
-  const { agent, editable, instructions, unsaved, tab } = props;
+  const { agent, instructions, unsaved, tab } = props;
 
   const { t } = useLingui();
   const router = useRouter();
   const navigate = useNavigate();
-  const { busy, failure, run } = useCoreAction();
+  const { busy, failure, run, clear } = useCoreAction();
   const change: Change = async (action, report) => {
     const done = await run(async (session) => {
       await changeThenRefresh(
@@ -518,11 +538,16 @@ const useEditor = (props: PageProps) => {
       forgetUnsaved(agent.id);
     }
   }, [agent.id, unsaved, instructions]);
-  const can = editable && !busy && !draft.busy;
+  const can = !busy && !draft.busy;
   const [title, setTitle] = useState<string>();
   const [panel, setPanel] = useState<"apps" | "documents" | "sharing">();
-  const [editing, setEditing] = useState(false);
-  const [deleting, setDeleting] = useState(false);
+  const [action, setAction] = useState<"edit" | "delete">();
+  const setEditing = (open: boolean) => {
+    setAction(open ? "edit" : undefined);
+  };
+  const setDeleting = (open: boolean) => {
+    setAction(open ? "delete" : undefined);
+  };
   const { name } = agent;
   const typed: Typed = {
     name: agent.name,
@@ -555,6 +580,13 @@ const useEditor = (props: PageProps) => {
   const failing = failingRun(agent, props.wakes);
   const current =
     !own && (tab === "access" || tab === "schedule") ? tab : panel;
+  // This includes dialogs opened directly through their address.
+  const dialog = action ?? current;
+  const [previousDialog, setPreviousDialog] = useState(dialog);
+  if (previousDialog !== dialog) {
+    setPreviousDialog(dialog);
+    clear();
+  }
   const show = (next?: "schedule" | "access") => {
     void navigate({
       to: "/agents/$agent",
@@ -617,11 +649,11 @@ const useEditor = (props: PageProps) => {
     changed,
     reason,
     savePage,
-    panel,
+    busy,
     setPanel,
-    editing,
+    editing: action === "edit",
     setEditing,
-    deleting,
+    deleting: action === "delete",
     setDeleting,
   };
 };
@@ -633,7 +665,6 @@ const AgentHeader = ({ editor }: { editor: Editor }) => {
   const {
     agent,
     name,
-    editable,
     changed,
     reason,
     savePage,
@@ -654,7 +685,7 @@ const AgentHeader = ({ editor }: { editor: Editor }) => {
         crumbs={[{ label: t`Agents`, to: "/agents" }, { label: name }]}
       />
       <div {...stylex.props(styles.actions, styles.headerActions)}>
-        {editable && changed ? (
+        {changed ? (
           <Button
             shape="pill"
             size="sm"
@@ -683,55 +714,53 @@ const AgentHeader = ({ editor }: { editor: Editor }) => {
             </span>
           </Button>
         )}
-        {editable ? (
-          <DropdownMenuMore
-            aria-label={t`More for ${name}`}
-            items={[
-              {
-                label: t`Edit`,
-                icon: PencilIcon,
-                disabled: !can,
-                onSelect: () => {
-                  setEditing(true);
-                },
+        <DropdownMenuMore
+          aria-label={t`More for ${name}`}
+          items={[
+            {
+              label: t`Edit`,
+              icon: PencilIcon,
+              disabled: !can,
+              onSelect: () => {
+                setEditing(true);
               },
-              ...(own
-                ? [
-                    {
-                      label: labels.sharing,
-                      icon: ShareIcon,
-                      onSelect: () => {
-                        setPanel("sharing");
-                      },
+            },
+            ...(own
+              ? [
+                  {
+                    label: labels.sharing,
+                    icon: ShareIcon,
+                    onSelect: () => {
+                      setPanel("sharing");
                     },
-                  ]
-                : []),
-              {
-                label: on ? t`Pause` : t`Resume`,
-                icon: on ? PauseIcon : PlayIcon,
-                disabled: !can,
-                onSelect: () => {
-                  void change(async (session) => {
-                    await session.connections.setAgentPaused(agent.id, on);
-                  });
-                },
+                  },
+                ]
+              : []),
+            {
+              label: on ? t`Pause` : t`Resume`,
+              icon: on ? PauseIcon : PlayIcon,
+              disabled: !can,
+              onSelect: () => {
+                void change(async (session) => {
+                  await session.connections.setAgentPaused(agent.id, on);
+                });
               },
-              ...(first
-                ? []
-                : [
-                    {
-                      label: t`Delete`,
-                      icon: TrashIcon,
-                      variant: "destructive" as const,
-                      disabled: !can,
-                      onSelect: () => {
-                        setDeleting(true);
-                      },
+            },
+            ...(first
+              ? []
+              : [
+                  {
+                    label: t`Delete`,
+                    icon: TrashIcon,
+                    variant: "destructive" as const,
+                    disabled: !can,
+                    onSelect: () => {
+                      setDeleting(true);
                     },
-                  ]),
-            ]}
-          />
-        ) : null}
+                  },
+                ]),
+          ]}
+        />
       </div>
     </header>
   );
@@ -748,7 +777,6 @@ const AgentColumn = ({ editor }: { editor: Editor }) => {
     failing,
     current,
     failure,
-    editable,
 
     setEditing,
     own,
@@ -760,7 +788,6 @@ const AgentColumn = ({ editor }: { editor: Editor }) => {
     draft,
   } = editor;
   const { people, userId, wakes } = editor;
-  const modelReason = editable ? t`Saving…` : t`Read only`;
   const model =
     agent.model === null ? t`Picked in the chat` : modelName(agent.model);
   return (
@@ -772,6 +799,7 @@ const AgentColumn = ({ editor }: { editor: Editor }) => {
           live
           state={on ? "idle" : "sleep"}
         />
+        <h1 {...stylex.props(visuallyHidden)}>{agent.name}</h1>
         <input
           {...stylex.props(styles.field, styles.name, focusRingText)}
           aria-label={t`Name`}
@@ -784,18 +812,12 @@ const AgentColumn = ({ editor }: { editor: Editor }) => {
             setTitle(event.currentTarget.value);
           }}
         />
-        <StatusLine
-          agent={agent}
-          failing={failing}
-          wakes={wakes}
-          people={people}
-          userId={userId}
-        />
+        <StatusLine agent={agent} failing={failing} wakes={wakes} />
       </div>
       <AgentsOff />
       {current === undefined ? <AgentFailure>{failure}</AgentFailure> : null}
       {failing === undefined ? null : (
-        <FailingAlert agent={agent} editable={editable} run={failing} />
+        <FailingAlert agent={agent} run={failing} />
       )}
       <div {...stylex.props(styles.label)}>
         <Text color="muted" size="sm" truncate>
@@ -808,8 +830,8 @@ const AgentColumn = ({ editor }: { editor: Editor }) => {
             variant="outline"
             disabled={!can}
             focusableWhenDisabled
-            aria-label={model}
-            tooltip={can ? t`Model` : modelReason}
+            aria-label={t`Model: ${model}`}
+            tooltip={can ? t`Model: ${model}` : t`Saving…`}
             onClick={() => {
               setEditing(true);
             }}
@@ -858,11 +880,14 @@ const AgentColumn = ({ editor }: { editor: Editor }) => {
           {labels.documents}
         </Button>
       </div>
-      <label {...stylex.props(styles.label)}>
-        {t`Instructions`}
-        {instructions === undefined ? (
+      {instructions === undefined ? (
+        <div {...stylex.props(styles.label)}>
+          {t`Instructions`}
           <Text color="muted">{t`Not shown`}</Text>
-        ) : (
+        </div>
+      ) : (
+        <label {...stylex.props(styles.label)}>
+          {t`Instructions`}
           <textarea
             {...stylex.props(styles.field, styles.document, focusRingText)}
             aria-label={t`Instructions`}
@@ -873,9 +898,10 @@ const AgentColumn = ({ editor }: { editor: Editor }) => {
               draft.setText(event.currentTarget.value);
             }}
           />
-        )}
-      </label>
+        </label>
+      )}
       {draft.feedback}
+      <LastUpdated agent={agent} people={people} userId={userId} />
     </div>
   );
 };
@@ -884,7 +910,7 @@ const AgentDialog = ({ editor }: { editor: Editor }) => {
   const {
     agent,
     current,
-    panel,
+    busy,
     setPanel,
     show,
     labels,
@@ -892,26 +918,39 @@ const AgentDialog = ({ editor }: { editor: Editor }) => {
     instructions,
     can,
     change,
-    editable,
     first,
     own,
   } = editor;
   const { apps, documents, firstAccess, teams, wakes, people, settings } =
     editor;
+  const [dirty, setDirty] = useState(false);
+  const cancel = useRef<HTMLButtonElement>(null);
   return (
     <Dialog
       open={current !== undefined}
-      onOpenChange={(open) => {
+      onDismissAttempt={() => {
+        cancel.current?.focus();
+      }}
+      dismissible={current !== "schedule" || !dirty}
+      onOpenChange={(open, details) => {
+        if (busy) {
+          details.cancel();
+          return;
+        }
         if (!open) {
-          if (panel === undefined) {
+          if (current === "access" || current === "schedule") {
             show();
-          } else {
-            setPanel(undefined);
           }
+          setDirty(false);
+          setPanel(undefined);
         }
       }}
     >
-      <DialogContent>
+      <DialogContent
+        size={
+          current === "schedule" || current === "access" ? "full" : "default"
+        }
+      >
         <DialogHeader>
           <DialogTitle>
             {current === undefined ? null : labels[current]}
@@ -919,14 +958,15 @@ const AgentDialog = ({ editor }: { editor: Editor }) => {
         </DialogHeader>
         {current === "schedule" ? (
           <AgentWakes
+            failure={failure}
+            cancel={cancel}
+            setDirty={setDirty}
             agent={agent}
             can={can}
             change={change}
-            editable={editable}
             people={people}
             wakes={wakes}
           >
-            <AgentFailure>{failure}</AgentFailure>
             <RunHistory agent={agent} wakes={wakes} />
           </AgentWakes>
         ) : (
@@ -939,7 +979,6 @@ const AgentDialog = ({ editor }: { editor: Editor }) => {
                 apps={apps}
                 can={can}
                 change={change}
-                editable={editable}
                 first={first}
               />
             ) : null}
@@ -949,7 +988,6 @@ const AgentDialog = ({ editor }: { editor: Editor }) => {
                 can={can}
                 change={change}
                 documents={documents}
-                editable={editable}
               />
             ) : null}
             {current === "sharing" && own ? (
@@ -969,7 +1007,6 @@ const AgentDialog = ({ editor }: { editor: Editor }) => {
                 <AssistantSettingsNote />
                 <StephenSettings
                   classes={firstAccess.classes}
-                  editable={editable}
                   reach={firstAccess.reach}
                   week={firstAccess.week}
                   workflows={firstAccess.workflows}
@@ -1005,6 +1042,7 @@ export const AgentPage = (props: PageProps) => {
         <AgentHeader editor={editor} />
         <AgentColumn editor={editor} />
         <EditAgent
+          busy={editor.busy}
           agent={agent}
           first={first}
           can={can}

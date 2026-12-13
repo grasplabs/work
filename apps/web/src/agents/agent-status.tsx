@@ -12,6 +12,7 @@ import {
 } from "@grasp-os/ui/components/empty";
 import { Link } from "@grasp-os/ui/components/link";
 import { SectionHeader } from "@grasp-os/ui/components/section-header";
+import { Text } from "@grasp-os/ui/components/text";
 import {
   CircleAlertIcon,
   CircleCheckIcon,
@@ -32,6 +33,7 @@ import { Link as RouterLink } from "@tanstack/react-router";
 import type { ReactNode } from "react";
 
 import { nextWakeAt, wakesOn } from "./agent-facts.tsx";
+import { AgentLine } from "./agent-line.tsx";
 import type { AgentTab } from "./tabs.tsx";
 
 const styles = stylex.create({
@@ -39,19 +41,14 @@ const styles = stylex.create({
     fontSize: font.textSm,
     color: colors.mutedForeground,
     display: "flex",
-    flexWrap: "wrap",
-    alignItems: "baseline",
-    justifyContent: "space-between",
-    columnGap: space["4"],
-    rowGap: space["1"],
+    alignItems: "center",
+    gap: space[2],
   },
-  state: {
-    display: "inline-flex",
-    flexWrap: "wrap",
-    alignItems: "baseline",
-    columnGap: space["2"],
+  stateWord: {
+    whiteSpace: "nowrap",
+    color: colors.foreground,
+    fontWeight: font.weightMedium,
   },
-  stateWord: { color: colors.foreground, fontWeight: font.weightMedium },
   dot: {
     flexShrink: 0,
     alignSelf: "center",
@@ -87,23 +84,6 @@ const styles = stylex.create({
     borderBlockEndWidth: size.hairline,
     borderBlockEndStyle: "solid",
     borderBlockEndColor: colors.border,
-  },
-  runWords: { display: "grid", minWidth: 0 },
-  // Which schedule ran, when there are several: what it is asked, on one line.
-  runOpening: {
-    overflow: "hidden",
-    color: colors.mutedForeground,
-    fontSize: font.textSm,
-    lineHeight: font.textSmLine,
-    textOverflow: "ellipsis",
-    whiteSpace: "nowrap",
-  },
-  runTitle: {
-    minWidth: 0,
-    color: colors.foreground,
-    fontSize: font.textSm,
-    lineHeight: font.textSmLine,
-    fontWeight: font.weightMedium,
   },
 });
 
@@ -214,22 +194,18 @@ const TabLink = ({
   </Link>
 );
 
-/** How the agent stands, on the left; who last changed it and when, on the right. */
+/** State and schedule beside the agent's name. */
 export const StatusLine = ({
   agent,
   wakes,
   failing,
-  people,
-  userId,
 }: {
   agent: Agent;
   wakes: readonly AgentWake[];
   failing: Run | undefined;
-  people: readonly Member[];
-  userId: string;
 }) => {
   const { t } = useLingui();
-  const { moment, day } = useDates();
+  const { moment } = useDates();
   const next = nextWakeAt(wakes);
   const ran = wakes.some(({ lastAt }) => lastAt !== null);
   let tone: "success" | "neutral" | "danger" = "success";
@@ -253,6 +229,30 @@ export const StatusLine = ({
     const when = moment(next);
     detail = ran ? t`Next run ${when}` : t`First run ${when}`;
   }
+  return (
+    <span {...stylex.props(styles.status)}>
+      <span aria-hidden="true" {...stylex.props(styles.dot, styles[tone])} />
+      <span {...stylex.props(styles.stateWord)}>{word}</span>
+      {detail === undefined ? null : (
+        <Text as="span" size="sm" color="muted" truncate>
+          · {detail}
+        </Text>
+      )}
+    </span>
+  );
+};
+
+export const LastUpdated = ({
+  agent,
+  people,
+  userId,
+}: {
+  agent: Agent;
+  people: readonly Member[];
+  userId: string;
+}) => {
+  const { t } = useLingui();
+  const { day } = useDates();
   const changedAt = agent.changedAt === null ? undefined : day(agent.changedAt);
   const changedBy = people.find(
     ({ userId: id }) => id === agent.changedBy
@@ -267,15 +267,10 @@ export const StatusLine = ({
   } else {
     changed = t`Last updated by ${changedBy} · ${changedAt}`;
   }
-  return (
-    <span {...stylex.props(styles.status)}>
-      <span {...stylex.props(styles.state)}>
-        <span aria-hidden="true" {...stylex.props(styles.dot, styles[tone])} />
-        <span {...stylex.props(styles.stateWord)}>{word}</span>
-        {detail === undefined ? null : <span>· {detail}</span>}
-      </span>
-      {changed === undefined ? null : <span>{changed}</span>}
-    </span>
+  return changed === undefined ? null : (
+    <Text color="muted" size="sm" truncate>
+      {changed}
+    </Text>
   );
 };
 
@@ -321,16 +316,9 @@ export const RunHistory = ({
               <span {...stylex.props(markOf[outcome].look)}>
                 <Icon icon={markOf[outcome].icon} />
               </span>
-              <span {...stylex.props(styles.runWords)}>
-                <span {...stylex.props(styles.runTitle)}>
-                  {titles[outcome]}
-                </span>
-                {runs.length > 1 ? (
-                  <span {...stylex.props(styles.runOpening)}>
-                    {wake.opening}
-                  </span>
-                ) : null}
-              </span>
+              <AgentLine detail={runs.length > 1 ? wake.opening : undefined}>
+                {titles[outcome]}
+              </AgentLine>
               <span {...stylex.props(styles.date)}>{moment(at)}</span>
             </li>
           ))}
@@ -341,15 +329,7 @@ export const RunHistory = ({
 };
 
 /** Why it is failing, and the next step where there is one. */
-export const FailingAlert = ({
-  agent,
-  run,
-  editable,
-}: {
-  agent: Agent;
-  run: Run;
-  editable: boolean;
-}) => {
+export const FailingAlert = ({ agent, run }: { agent: Agent; run: Run }) => {
   const { t } = useLingui();
   const { moment } = useDates();
   const when = moment(run.at);
@@ -369,19 +349,19 @@ export const FailingAlert = ({
       ? "other"
       : run.outcome;
   let action: ReactNode;
-  if (editable && outcome === "agent.not_for_you") {
+  if (outcome === "agent.not_for_you") {
     action = (
       <TabLink agentId={agent.id} tab="access">
         {t`Edit access`}
       </TabLink>
     );
-  } else if (editable && outcome === "permission.person_inactive") {
+  } else if (outcome === "permission.person_inactive") {
     action = (
       <TabLink agentId={agent.id} tab="schedule">
         {t`Edit schedule`}
       </TabLink>
     );
-  } else if (editable && outcome === "model.no_provider") {
+  } else if (outcome === "model.no_provider") {
     action = (
       <Link asChild>
         <RouterLink to="/settings/ai-providers">{t`Connect a provider`}</RouterLink>

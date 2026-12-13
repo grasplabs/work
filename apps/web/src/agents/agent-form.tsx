@@ -9,7 +9,6 @@ import {
   SelectContent,
 } from "@grasp-os/ui/components/select";
 import { useLingui } from "@lingui/react/macro";
-import { useState } from "react";
 
 import { modelName } from "../chat/composer.tsx";
 
@@ -26,21 +25,23 @@ const askersOwn = "asker";
 
 export const AgentForm = ({
   id,
-  initial,
+  typed,
+  setTyped,
   can,
   models,
   onSave,
 }: {
   /** The form's id, which its submit button names. */
   id: string;
-  initial: Typed;
+  typed: Typed;
+  setTyped: (typed: Typed) => void;
   can: boolean;
   /** The models the organization chose, which an agent can be given. */
   models: readonly string[];
   onSave: (said: Partial<Typed>) => Promise<void>;
 }) => {
   const { t } = useLingui();
-  const [typed, setTyped] = useState<Typed>(initial);
+
   // Its own model stays offered while it has one the organization no longer chose.
   const offered = [
     ...models,

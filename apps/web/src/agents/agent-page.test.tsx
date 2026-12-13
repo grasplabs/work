@@ -413,11 +413,11 @@ type Open = { agent: string; tab?: AgentTab } | "new" | "new-own-off";
 /** The page for `open` on the agents its route read, its tab kept as its route would. */
 const Page = ({
   data,
-  editable,
+  admin,
   open,
 }: {
   data: Shown;
-  editable: boolean;
+  admin: boolean;
   open: Open;
 }) => {
   const tab: AgentTab =
@@ -425,7 +425,7 @@ const Page = ({
   if (typeof open === "string") {
     return (
       <NewAgent
-        company={editable}
+        company={admin}
         own={open === "new"}
         personId={anna.userId}
         taken={data.agents.map(({ name }) => name)}
@@ -463,8 +463,6 @@ const Page = ({
         connected: ["google"],
       }}
       documents={data.documents[agent.id]}
-      editable={editable}
-      // Read only for whoever may change it, as its route reads it.
       instructions={data.instructions[agent.id]}
       unsaved={data.unsaved[agent.id]}
       first={agent.id === data.agents.at(0)?.id}
@@ -483,11 +481,11 @@ const Page = ({
 /** The router of the page shown, to open another of its parts. */
 let shownRouter: AnyRouter | undefined;
 
-/** `open` on what `fake` holds, for the company's admin when `editable`. */
+/** `open` on what `fake` holds, for the company's admin when `admin`. */
 const shown = async (
   { connections, instructions }: Fake,
   open: Open,
-  editable = true
+  admin = true
 ) => {
   const core = {
     withSession: async <T,>(
@@ -506,17 +504,11 @@ const shown = async (
       ])
     );
     // Each agent's file and what its New agent page couldn't save, read
-    // as the route reads them; none for someone who may not change it, as
-    // core refuses its file to them.
+    // as the route reads them.
     const told = await Promise.all(
       agents.map(
         async ({ id }) =>
-          [
-            id,
-            editable
-              ? await agentInstructionsFor({ instructions }, id)
-              : { instructions: undefined, unsaved: undefined },
-          ] as const
+          [id, await agentInstructionsFor({ instructions }, id)] as const
       )
     );
     const given = await Promise.all(
@@ -548,7 +540,7 @@ const shown = async (
     path: "/",
     loader: load,
     component: () => (
-      <Page data={start.useLoaderData()} editable={editable} open={open} />
+      <Page data={start.useLoaderData()} admin={admin} open={open} />
     ),
   });
   // An agent's own address, its tab in the search, as its tab links lead.
@@ -566,7 +558,7 @@ const shown = async (
       return (
         <Page
           data={data}
-          editable={editable}
+          admin={admin}
           open={{ agent: name, tab: agentTabOf(tab) }}
         />
       );
@@ -610,6 +602,16 @@ const settled = async (): Promise<void> => {
     }, 0);
     await promise;
   });
+};
+
+const escapeDialog = async () => {
+  await act(async () => {
+    document.activeElement?.dispatchEvent(
+      new KeyboardEvent("keydown", { key: "Escape", bubbles: true })
+    );
+    await Promise.resolve();
+  });
+  await settled();
 };
 
 const press = async (element: HTMLElement) => {
@@ -1043,6 +1045,63 @@ describe("an agent's page", () => {
     );
   });
 
+  it("keeps a failed edit in its dialog until the person cancels", async () => {
+    const fake = await withClaire();
+    const save = Promise.withResolvers<never>();
+    fake.connections.changeAgent = async () => {
+      await save.promise;
+    };
+    await shown(fake, { agent: "Claire" });
+    await press(await fromMenu("Edit"));
+    await set(field("What it is for"), "Checks invoices.", "input");
+    await escapeDialog();
+    expect(document.activeElement).toBe(dialogButton("Cancel"));
+    await press(dialogButton("Save"));
+    await press(dialogButton("Cancel"));
+    await act(async () => {
+      save.reject(new Error("Could not save this job."));
+      await Promise.resolve();
+    });
+    expect(document.querySelector("[role='dialog']")?.textContent).toContain(
+      "Could not save this job."
+    );
+    await press(dialogButton("Cancel"));
+    await press(await fromMenu("Edit"));
+    expect(field("What it is for").value).toBe(claire.job);
+    expect(document.body.textContent).not.toContain("Could not save this job.");
+  });
+
+  it("keeps a pending schedule open and leaves its failure behind on Cancel", async () => {
+    const fake = await withClaire();
+    const add = Promise.withResolvers<AgentWake>();
+    fake.connections.makeAgentWake = async () => await add.promise;
+    await shown(fake, { agent: "Claire" });
+    await press(button("Schedule"));
+    await set(field("What to ask it each time"), "Check invoices.", "input");
+    await escapeDialog();
+    expect(document.activeElement).toBe(dialogButton("Cancel"));
+    await press(dialogButton("Add"));
+    await press(dialogButton("Cancel"));
+    await act(async () => {
+      add.reject(new Error("Could not save this schedule."));
+      await Promise.resolve();
+    });
+    expect(document.querySelector("[role='dialog']")?.textContent).toContain(
+      "Could not save this schedule."
+    );
+    await press(dialogButton("Cancel"));
+    expect(document.body.textContent).not.toContain(
+      "Could not save this schedule."
+    );
+    await press(button("Documents"));
+    expect(document.querySelector("[role='dialog']")?.textContent).toContain(
+      "Files Claire reads"
+    );
+    expect(document.body.textContent).not.toContain(
+      "Could not save this schedule."
+    );
+  });
+
   it("saves a picture picked in Edit only with Save, and drops it on Cancel", async () => {
     const fake = await withClaire();
     const { asked } = fake;
@@ -1121,20 +1180,8 @@ describe("an agent's page", () => {
     expect(document.body.textContent).toContain("No runs yet; the first is");
     await openTab("overview");
     await press(await fromMenu("Pause"));
-    expect(document.body.textContent).not.toContain("the first is");
-  });
-
-  it("offers someone who isn't the company's admin nothing to change", async () => {
-    const fake = await withClaire();
-    const { asked } = fake;
-    await shown(fake, { agent: "Claire" }, false);
-    expect(field("Name").readOnly).toBeTruthy();
     await press(button("Schedule"));
-    expect(document.body.textContent).toContain(
-      "Claire only works when asked."
-    );
-    expect(document.body.textContent).not.toContain("Add a time");
-    expect(asked).toStrictEqual([]);
+    expect(document.body.textContent).toContain("No runs yet.");
   });
 
   it("takes no name another agent has, and says why where it was typed", async () => {
@@ -1258,9 +1305,16 @@ describe("an agent's page", () => {
 
     await set(field("Instructions"), "Only invoices over 30 days.", "input");
     await set(field("Name"), "Clara", "input");
+    expect(document.querySelector("h1")?.textContent).toBe("Claire");
+    await press(button("Model: Picked in the chat"));
+    const job = "Checks invoices.";
+    await set(field("What it is for"), job, "input");
+    await press(dialogButton("Save"));
+    expect(field("Name").value).toBe("Clara");
     await press(exactButton("Save"));
     expect(asked).toStrictEqual([
-      ["change", "agent-1", { ...claire, name: "Clara" }],
+      ["change", "agent-1", { ...claire, job }],
+      ["change", "agent-1", { ...claire, job, name: "Clara" }],
       ["told", "agent-1", "Only invoices over 30 days."],
     ]);
   });
@@ -1351,35 +1405,6 @@ describe("an agent's page", () => {
         "tool.exe is not a kind of file this takes."
       ),
     }).toStrictEqual({ asked: [], tooLarge: true, unsupported: true });
-  });
-
-  it("shows someone who isn't the company's admin an agent's documents, with no way to add or remove one", async () => {
-    const fake = await withClaire();
-    const { connections, asked } = fake;
-    await connections.addAgentDocument("agent-1", {
-      name: "Terms.txt",
-      bytes: new TextEncoder().encode("Net 30."),
-    });
-    asked.length = 0;
-    await shown(fake, { agent: "Claire" }, false);
-    await press(button("Documents"));
-    expect({
-      listed: document.body.textContent.includes("Terms.txt"),
-      add: document.body.textContent.includes("Add document"),
-      picker: document.querySelector(
-        "[data-slot='file-upload'] input[type='file']"
-      ),
-      remove: [...document.querySelectorAll("button")].some(
-        (each) => each.getAttribute("aria-label") === "Remove Terms.txt"
-      ),
-      asked,
-    }).toStrictEqual({
-      listed: true,
-      add: false,
-      picker: null,
-      remove: false,
-      asked: [],
-    });
   });
 
   it("refuses instructions their save would refuse, counted as it counts them, before anything is made", async () => {
@@ -1622,14 +1647,14 @@ describe("an agent's page", () => {
     expect({
       alone: text.includes("Just for you"),
       access,
-      schedule: [...document.querySelectorAll("button")].some(
-        (each) => inView(each) && each.textContent?.trim() === "Add a time"
+      schedule: document.querySelector(
+        "button[aria-label='Schedule'], [role='dialog']"
       ),
       asked,
     }).toStrictEqual({
       alone: true,
       access: null,
-      schedule: false,
+      schedule: null,
       asked: [["change", "agent-1", { ...claire, name: "Clara" }]],
     });
   });
@@ -1656,7 +1681,8 @@ describe("an agent's page", () => {
   it("offers no company agent to the company", async () => {
     const fake = await withClaire();
     await shown(fake, { agent: "Claire" });
-    expect(document.body.textContent).not.toContain("Offer to the company");
+    await fromMenu("Edit");
+    expect(menuItem("Sharing")).toBeUndefined();
   });
 
   it("suggests Google Workspace from its Dutch description", async () => {

@@ -223,6 +223,8 @@ const UnknownRow = ({ row }: { row: StephenWeek["unanswered"][number] }) => {
     >
       <Button
         disabled={busy}
+        focusableWhenDisabled
+        tooltip={busy ? t`Loading…` : undefined}
         onClick={() => {
           void ask(
             wording,
@@ -296,7 +298,7 @@ export const StephenCard = ({
       {week === null || week.unanswered.length === 0 ? null : (
         <FieldSet>
           <FieldLegend variant="label">{t`What he didn’t know`}</FieldLegend>
-          <FieldGroup>
+          <FieldGroup controls="fit">
             {week.unanswered.map((row) => (
               <UnknownRow key={row.question} row={row} />
             ))}

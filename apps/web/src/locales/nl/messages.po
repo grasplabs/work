@@ -1147,10 +1147,6 @@ msgstr "{name} heeft het bewerkt"
 msgid "{name} got no reminder. {why}"
 msgstr "{name} kreeg geen herinnering. {why}"
 
-#: src/agents/agent-documents.tsx
-msgid "{name} has no documents."
-msgstr "{name} heeft geen documenten."
-
 #: src/settings/directory-reads.tsx
 msgid "{name} hasn’t been read yet."
 msgstr "{name} is nog niet uitgelezen."
@@ -1242,10 +1238,6 @@ msgstr "{name} mag elke app gebruiken die zijn soorten werk toestaan. Geef het a
 #: src/agents/agent-apps-card.tsx
 msgid "{name} may use no app: each was taken off. Give one back, or add one."
 msgstr "{name} mag geen app gebruiken: elke is weggehaald. Geef er een terug, of voeg er een toe."
-
-#: src/agents/agent-wakes.tsx
-msgid "{name} only works when asked."
-msgstr "{name} werkt alleen als het gevraagd wordt."
 
 #: src/frame/ui-words.tsx
 msgid "{name} removed"
@@ -2952,12 +2944,9 @@ msgid "Agents"
 msgstr "Agents"
 
 #: src/agents/agent-empty.tsx
+#: src/agents/agents-off.tsx
 msgid "Agents don't answer in chats or Teams yet."
 msgstr "Agents antwoorden nog niet in chats of Teams."
-
-#: src/agents/agents-off.tsx
-msgid "Agents don't answer yet"
-msgstr "Agents antwoorden nog niet"
 
 #: src/agents/agent-share.tsx
 msgid "Agents people made for themselves and offered to the company. Taking one on makes it the company's: it starts reaching nobody, with nothing it may do, until you say so."
@@ -3517,10 +3506,6 @@ msgstr "{model} antwoordt in plaats daarvan."
 #: src/agents/agent-page.tsx
 msgid "Answers"
 msgstr "Antwoordt"
-
-#: src/agents/agent-templates.ts
-msgid "Answers questions from what the company knows."
-msgstr "Beantwoordt vragen met wat het bedrijf weet."
 
 #: src/agents/agent-templates.ts
 msgid "Answers the team's questions from what the company knows."
@@ -4706,6 +4691,7 @@ msgstr "Kan nu niet worden getoond."
 
 #: src/activity/audit-log.tsx
 #: src/agents/agent-page.tsx
+#: src/agents/agent-wakes.tsx
 #: src/apps/app-access-requests.tsx
 #: src/apps/app-data-model.tsx
 #: src/apps/app-own-link.tsx
@@ -7366,6 +7352,7 @@ msgstr "Ontkoppeld op {since}."
 msgid "Disconnecting"
 msgstr "Ontkoppelen"
 
+#: src/agents/agents-off.tsx
 #: src/settings/chat-accounts.tsx
 msgid "Dismiss"
 msgstr "Sluiten"
@@ -9080,10 +9067,6 @@ msgstr "Zoek wat het laatst met hen is afgesproken, en wat nog openstaat."
 #: src/connections/connector-prompts.ts
 msgid "Find where people drop off most, and suggest one thing to try"
 msgstr "Zoek waar de meeste mensen afhaken en stel één ding voor om te proberen"
-
-#: src/agents/agent-templates.ts
-msgid "Finds overdue invoices and drafts friendly reminders."
-msgstr "Zoekt achterstallige facturen en schrijft vriendelijke herinneringen voor."
 
 #: src/activity/audit-words.ts
 msgid "Finished deleting the records a deletion reached"
@@ -12286,10 +12269,6 @@ msgid "Lists"
 msgstr "Lijsten"
 
 #: src/agents/agent-templates.ts
-msgid "Lists what matters today from mail, tasks and calendar."
-msgstr "Zet op een rij wat vandaag telt uit mail, taken en agenda."
-
-#: src/agents/agent-templates.ts
 msgid "Lists what matters today from mail, tasks and the calendar."
 msgstr "Zet op een rij wat vandaag telt uit mail, taken en de agenda."
 
@@ -12392,6 +12371,7 @@ msgstr "Je resultaten laden…"
 #: src/routes/_shell.workflows.index.tsx
 #: src/settings/erasures.tsx
 #: src/settings/section.tsx
+#: src/settings/stephen-card.tsx
 #: src/workflows/runs.tsx
 #: src/workflows/workflow-triggers.tsx
 msgid "Loading…"
@@ -12825,7 +12805,6 @@ msgstr "Modus"
 
 #: src/activity/audit-event.tsx
 #: src/agents/agent-form.tsx
-#: src/agents/agent-page.tsx
 #: src/workflows/step-inspector.tsx
 msgid "Model"
 msgstr "Model"
@@ -12842,6 +12821,10 @@ msgstr "Modelaanroep"
 #: src/settings/ai-providers.tsx
 msgid "Model for small tasks"
 msgstr "Model voor kleine taken"
+
+#: src/agents/agent-page.tsx
+msgid "Model: {model}"
+msgstr "Model: {model}"
 
 #: src/chat/composer.tsx
 msgid "Model: {name}, thinking {effort, select, low {low} medium {medium} high {high} xhigh {extra high} other {max}}. Change model or thinking"
@@ -16526,7 +16509,6 @@ msgstr "Gelezen uit een gedeelde verbinding, versie {version}"
 msgid "Read how knowledge is used"
 msgstr "Gelezen hoe kennis wordt gebruikt"
 
-#: src/agents/agent-page.tsx
 #: src/frame/ui-words.tsx
 #: src/workflows/workflow-flow.tsx
 msgid "Read only"
@@ -19632,10 +19614,6 @@ msgid "Spoken only: you talk with Stephen, Grasp’s AI interviewer. Audio is sa
 msgstr "Alleen gesproken: je praat met Stephen, de AI-interviewer van Grasp. Audio wordt alleen bewaard als je ervoor kiest om opgenomen te worden."
 
 #: src/agents/agent-templates.ts
-msgid "Spots leads gone quiet and drafts a follow-up."
-msgstr "Ziet stilgevallen leads en schrijft een opvolgbericht voor."
-
-#: src/agents/agent-templates.ts
 msgid "Spots leads that went quiet and drafts a follow-up."
 msgstr "Ziet leads die stil zijn gevallen en schrijft een opvolgbericht voor."
 
@@ -21853,10 +21831,6 @@ msgstr "Ze worden overal uitgelogd, hun persoonlijke koppelingen worden ontkoppe
 #: src/onboarding/plan-story.tsx
 msgid "They can do the chat whenever it suits them."
 msgstr "Ze kunnen het gesprek doen wanneer het hun uitkomt."
-
-#: src/agents/agents-off.tsx
-msgid "They don't answer in chats or Teams for now."
-msgstr "Ze antwoorden voorlopig niet in chats of in Teams."
 
 #: src/drafts/draft-history.tsx
 msgid "They go, for everyone who builds it. Its history in Settings keeps them, so you can bring them back."
@@ -26124,6 +26098,10 @@ msgstr "Je kunt deze herinnering niet meer lezen."
 msgid "You can no longer read what the Brain learned from this version."
 msgstr "Je kunt niet meer lezen wat het Brain uit deze versie leerde."
 
+#: src/agents/agents-off.tsx
+msgid "You can set up and edit agents, but they don’t answer in chats or Teams yet."
+msgstr "Je kunt agents instellen en aanpassen, maar ze antwoorden nog niet in chats of Teams."
+
 #: src/error-words.ts
 msgid "You can share a skill only with a team you're in."
 msgstr "Je kunt een skill alleen delen met een team waar je in zit."
@@ -26139,10 +26117,6 @@ msgstr "Je kunt alleen delen met een team waar je in zit, of met iedereen, en me
 #: src/brain/memory-share.tsx
 msgid "You can share with a team of yours, or with everyone, once it has three people or more."
 msgstr "Je kunt delen met een team van je, of met iedereen, zodra het drie of meer mensen heeft."
-
-#: src/agents/agents-off.tsx
-msgid "You can still set them up and change them here."
-msgstr "Je kunt ze hier wel instellen en aanpassen."
 
 #: ../research/client/info.tsx
 msgid "You can stop recording at any time from your private link. That deletes every recording of your interview and records nothing more, while your interview stays. Deleting your interview deletes its recordings too."

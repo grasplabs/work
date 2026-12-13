@@ -26,11 +26,8 @@ import { FileUpload } from "@grasp-os/ui/components/file-upload";
 import {
   Item,
   ItemActions,
-  ItemContent,
-  ItemDescription,
   ItemGroup,
   ItemMedia,
-  ItemTitle,
 } from "@grasp-os/ui/components/item";
 import { Text } from "@grasp-os/ui/components/text";
 import { Icon, FileIcon, TrashIcon } from "@grasp-os/ui/lib/icons";
@@ -40,14 +37,14 @@ import { useState } from "react";
 import type { Session } from "../core.ts";
 import { formatBytes } from "../format.ts";
 import { useHeldDialog } from "../workflows/held-dialog.ts";
+import { AgentItemLine } from "./agent-line.tsx";
 
 // Anyone who can ask the agent may learn what a document says. Show
 // that before the drop zone, where each file is sent as it is chosen.
 
 /**
  * A change asked of core, then the page read again; whether it was made.
- * Why it wasn't goes under the page's header, or to `report` (a dialog's
- * own line, where the person is looking).
+ * The open dialog or page shows the failure unless `report` handles it.
  */
 type Change = (
   action: (session: Session) => Promise<unknown>,
@@ -116,15 +113,12 @@ const RemoveDocument = ({
 export const AgentDocuments = ({
   agent,
   documents,
-  editable,
   can,
   change,
 }: {
   agent: Agent;
   /** Its documents, the oldest first; undefined where core didn't say. */
   documents: readonly AgentDocument[] | undefined;
-  /** Whether the person may change documents at all. */
-  editable: boolean;
   /** Whether they may now: not while a change is on its way to core. */
   can: boolean;
   change: Change;
@@ -161,7 +155,7 @@ export const AgentDocuments = ({
     }
     setFiles((current) => current.filter((each) => each !== file));
   };
-  const editing = editable && documents !== undefined;
+  const editing = documents !== undefined;
   return (
     <>
       <Text
@@ -190,14 +184,6 @@ export const AgentDocuments = ({
           </EmptyHeader>
         </Empty>
       ) : null}
-      {/* Where documents can be added, the button to add them says enough. */}
-      {documents?.length === 0 && !editing ? (
-        <Empty size="sm">
-          <EmptyHeader>
-            <EmptyDescription>{t`${name} has no documents.`}</EmptyDescription>
-          </EmptyHeader>
-        </Empty>
-      ) : null}
       {documents === undefined || documents.length === 0 ? null : (
         <ItemGroup aria-label={t`Documents`} separated>
           {documents.map((document) => {
@@ -209,27 +195,26 @@ export const AgentDocuments = ({
                 <ItemMedia variant="default">
                   <Icon icon={FileIcon} />
                 </ItemMedia>
-                <ItemContent>
-                  <ItemTitle>{file}</ItemTitle>
-                  <ItemDescription>{t`${size} · Added ${when}`}</ItemDescription>
-                </ItemContent>
-                {editable ? (
-                  <ItemActions>
-                    {/* Asks first: a removed document can't be put back without its file. */}
-                    <RemoveDocument
-                      can={can}
-                      file={file}
-                      remove={async () =>
-                        await change(async (session) => {
-                          await session.connections.removeAgentDocument(
-                            agent.id,
-                            document.id
-                          );
-                        })
-                      }
-                    />
-                  </ItemActions>
-                ) : null}
+
+                <AgentItemLine detail={t`${size} · Added ${when}`}>
+                  {file}
+                </AgentItemLine>
+
+                <ItemActions>
+                  {/* Asks first: a removed document can't be put back without its file. */}
+                  <RemoveDocument
+                    can={can}
+                    file={file}
+                    remove={async () =>
+                      await change(async (session) => {
+                        await session.connections.removeAgentDocument(
+                          agent.id,
+                          document.id
+                        );
+                      })
+                    }
+                  />
+                </ItemActions>
               </Item>
             );
           })}

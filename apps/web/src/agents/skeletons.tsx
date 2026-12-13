@@ -100,8 +100,12 @@ const asking = stylex.create({
     height: "clamp(11rem, 20dvh, 19rem)",
     backgroundColor: colors.background,
   },
-  question: { display: "grid", gap: space[3] },
-  title: { width: "70%", height: font.textBaseLine },
+  question: {
+    display: "grid",
+    gridTemplateColumns: "repeat(auto-fit,minmax(min(100%, 16rem),1fr))",
+    gap: space[2],
+  },
+  title: { gridColumn: "1 / -1", width: "70%", height: font.textBaseLine },
   choice: { width: "100%", height: size.controlLg },
 });
 

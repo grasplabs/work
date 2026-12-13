@@ -16,8 +16,6 @@ export interface AgentTemplate {
   key: string;
   /** The choice, short. */
   label: MessageDescriptor;
-  /** One line under it. */
-  description: MessageDescriptor;
   /** The names Grasp suggests for it. */
   names: readonly MessageDescriptor[];
   /** What it is for, in one sentence. */
@@ -30,7 +28,6 @@ export const agentTemplates: readonly AgentTemplate[] = [
   {
     key: "invoices",
     label: msg`Chase unpaid invoices`,
-    description: msg`Finds overdue invoices and drafts friendly reminders.`,
     names: [msg`Invoice chaser`, msg`Payment pal`],
     job: msg`Chases unpaid invoices and drafts the reminders.`,
     brief: {
@@ -56,7 +53,6 @@ export const agentTemplates: readonly AgentTemplate[] = [
   {
     key: "inbox",
     label: msg`Sort the inbox`,
-    description: msg`Sorts new mail and drafts replies to what is urgent.`,
     names: [msg`Inbox sorter`, msg`Mail desk`],
     job: msg`Sorts new mail and drafts replies to what is urgent.`,
     brief: {
@@ -81,7 +77,6 @@ export const agentTemplates: readonly AgentTemplate[] = [
   {
     key: "meetings",
     label: msg`Prepare meetings`,
-    description: msg`Gathers what to know before each meeting.`,
     names: [msg`Meeting prep`, msg`Briefing desk`],
     job: msg`Gathers what to know before each meeting.`,
     brief: {
@@ -106,7 +101,6 @@ export const agentTemplates: readonly AgentTemplate[] = [
   {
     key: "report",
     label: msg`Write the weekly report`,
-    description: msg`Sums up the week's work for the team.`,
     names: [msg`Weekly reporter`, msg`Week in review`],
     job: msg`Sums up the week's work for the team.`,
     brief: {
@@ -132,7 +126,6 @@ export const agentTemplates: readonly AgentTemplate[] = [
   {
     key: "questions",
     label: msg`Answer team questions`,
-    description: msg`Answers questions from what the company knows.`,
     names: [msg`Help desk`, msg`Ask the team`],
     job: msg`Answers the team's questions from what the company knows.`,
     brief: {
@@ -156,7 +149,6 @@ export const agentTemplates: readonly AgentTemplate[] = [
   {
     key: "leads",
     label: msg`Follow up on leads`,
-    description: msg`Spots leads gone quiet and drafts a follow-up.`,
     names: [msg`Lead follow-up`, msg`Deal keeper`],
     job: msg`Spots leads that went quiet and drafts a follow-up.`,
     brief: {
@@ -180,7 +172,6 @@ export const agentTemplates: readonly AgentTemplate[] = [
   {
     key: "documents",
     label: msg`Summarise documents`,
-    description: msg`Turns long documents into the points that matter.`,
     names: [msg`Summary writer`, msg`Doc reader`],
     job: msg`Turns long documents into the points that matter.`,
     brief: {
@@ -201,7 +192,6 @@ export const agentTemplates: readonly AgentTemplate[] = [
   {
     key: "day",
     label: msg`Plan the day`,
-    description: msg`Lists what matters today from mail, tasks and calendar.`,
     names: [msg`Day planner`, msg`Morning brief`],
     job: msg`Lists what matters today from mail, tasks and the calendar.`,
     brief: {

@@ -357,8 +357,7 @@ const Overview = ({
   );
 };
 
-const bannerDescription = () =>
-  document.querySelector('[data-slot="alert-description"]')?.textContent;
+const notice = () => document.querySelector("aside")?.textContent;
 
 /** The overview's tabs, by their words, and which is chosen. */
 const tabs = () =>
@@ -413,7 +412,6 @@ const page = (agent: Agent, tab: AgentTab) => (
   <AgentPage
     agent={agent}
     documents={[]}
-    editable
     first={agent.id === stephen.id}
     firstAccess={agent.id === stephen.id ? firstAccess : undefined}
     instructions={{ version: 3, text: `${agent.name}'s instructions.` }}
@@ -546,7 +544,9 @@ describe("the company's agents, on pages of their own", () => {
       );
       await press(document.querySelector("a[href='/agents/new']"));
       expect(asked).toStrictEqual([["own"], ["setting"]]);
-      expect(document.body.textContent).toContain("Agents don't answer yet");
+      expect(document.body.textContent).toContain(
+        "they don’t answer in chats or Teams yet."
+      );
       expect(document.body.textContent).toContain("What should the agent do?");
       expect(document.body.textContent).toContain("Chase unpaid invoices");
     });
@@ -832,23 +832,23 @@ describe("the company's agents, on pages of their own", () => {
       });
     });
 
-    it("offers setup in the banner only to people who can make agents", async () => {
+    it("mentions setup in the notice only to people who can make agents", async () => {
       const scribe = agentOf("agent-scribe", "Scribe", { ownerId: "user-me" });
       await mounted(
         <Overview makes={false} managed={undefined} own={[scribe]} />
       );
-      expect(bannerDescription()).toBe(
-        "They don't answer in chats or Teams for now."
-      );
+      expect(notice()).toBe("Agents don't answer in chats or Teams yet.");
 
       const setup =
-        "They don't answer in chats or Teams for now. You can still set them up and change them here.";
+        "You can set up and edit agents, but they don’t answer in chats or Teams yet.";
       await remounted(
         <Overview makes={false} makesOwn managed={undefined} own={[scribe]} />
       );
-      expect(bannerDescription()).toBe(setup);
+      expect(notice()).toBe(setup);
       await remounted(<Overview at="organization" makes managed={allShared} />);
-      expect(bannerDescription()).toBe(setup);
+      expect(notice()).toBe(setup);
+      await press(document.querySelector("button[aria-label='Dismiss']"));
+      expect(notice()).toBeUndefined();
     });
 
     it("puts New agent first in each grid for whoever may make one there, and nothing at the header's end", async () => {
@@ -989,7 +989,6 @@ describe("the company's agents, on pages of their own", () => {
         <AgentPage
           agent={claire}
           documents={[]}
-          editable
           first={false}
           instructions={undefined}
           models={[]}
@@ -1081,7 +1080,6 @@ describe("the company's agents, on pages of their own", () => {
         <AgentPage
           agent={claire}
           documents={[]}
-          editable={false}
           first={false}
           instructions={undefined}
           models={[]}

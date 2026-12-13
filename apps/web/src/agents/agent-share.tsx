@@ -28,14 +28,11 @@ import { SettingRow } from "./setting-row.tsx";
 // until an admin says so, and its owner no longer changes it. What it is
 // told is its instruction file, which stays in its owner's own store,
 // read by them alone: neither the offer nor taking it on carries it
-// (core's instruction-files.ts). Both are Section cards, as the agent's
-// page has its other parts.
+// (core's instruction-files.ts).
 
-/** What a page change asks of core, then the page read again. */
 /**
  * A change asked of core, then the page read again; whether it was made.
- * Why it wasn't goes under the page's header, or to `report` (a dialog's
- * own line, where the person is looking).
+ * The open dialog or page shows the failure unless `report` handles it.
  */
 type Change = (
   action: (session: Session) => Promise<unknown>,
@@ -72,7 +69,7 @@ export const ShareAgent = ({
   // a long sentence and a loose button didn't feel right): a switch, one
   // short line, and what it means behind the info mark.
   return (
-    <FieldGroup>
+    <FieldGroup controls="fit">
       <SettingRow
         help={
           offered

@@ -56,10 +56,8 @@ const styles = stylex.create({
     gap: space["2"],
     minWidth: 0,
     width: "100%",
-    // Its own width where a narrow row lays its name and control side by
-    // side (a flex row, FieldGroup `fit`), as the old setting row held its
-    // control; the whole control column elsewhere (a sheet's rows).
-    flexBasis: "content",
+    // Leave room for the label in a narrow FieldGroup.
+    flexBasis: "min(52%, 14rem)",
   },
   fill: { width: "100%" },
   teams: {

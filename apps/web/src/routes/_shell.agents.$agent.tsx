@@ -75,13 +75,11 @@ const AgentRoutePage = () => {
     documents,
     apps,
   } = page.data;
-  const mine = agent.ownerId !== null;
   return (
     <AgentPage
       agent={agent}
       apps={apps}
       documents={documents}
-      editable={mine || isAdmin(identity.role)}
       instructions={instructions}
       unsaved={unsaved}
       first={agent.id === firstAgentId}

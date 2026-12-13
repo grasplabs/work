@@ -23,7 +23,6 @@ import { FieldGroup } from "@grasp-os/ui/components/field";
 import {
   Item,
   ItemContent,
-  ItemDescription,
   ItemGroup,
   ItemMedia,
   ItemTitle,
@@ -37,6 +36,7 @@ import {
   SheetTitle,
 } from "@grasp-os/ui/components/sheet";
 import { Switch } from "@grasp-os/ui/components/switch";
+import { Text } from "@grasp-os/ui/components/text";
 import {
   Icon,
   LayoutDashboardIcon,
@@ -129,7 +129,7 @@ const placeIcon = (place: string): IconData =>
   marks[place] ?? MessageCircleIcon;
 
 const styles = stylex.create({
-  // The fact under a row's name, after its dot.
+  // State, name and usage on one line.
   line: {
     display: "inline-flex",
     alignItems: "center",
@@ -199,15 +199,16 @@ const OpenRow = ({
         </ItemMedia>
       )}
       <ItemContent>
-        <ItemTitle>{name}</ItemTitle>
-        <ItemDescription>
+        <ItemTitle>
           <span {...stylex.props(styles.line)}>
             {state === undefined ? null : (
               <span aria-hidden="true" {...stylex.props(stateDot[state])} />
             )}
-            {line}
+            <Text as="span" size="sm" truncate>
+              {name} · {line}
+            </Text>
           </span>
-        </ItemDescription>
+        </ItemTitle>
       </ItemContent>
     </>
   );
@@ -259,7 +260,7 @@ const PlacePanel = ({
         <SheetDescription>{on ? t`On` : t`Off`}</SheetDescription>
       </SheetHeader>
       <SheetBody>
-        <FieldGroup>
+        <FieldGroup controls="fit">
           <Row
             description={t`Off, he answers nobody here. A place only ever narrows who he reaches.`}
             name={t`On in ${name}`}
@@ -368,18 +369,16 @@ const AddPlace = ({
 
 /**
  * Settings › Stephen: his card, his places, the kinds of action on, his
- * apps; `editable` for the company's admins.
+ * apps. Only the company's admins can open his settings.
  */
 export const StephenSettings = ({
   reach,
   classes,
-  editable,
   week = null,
   workflows = null,
 }: {
   reach: StephenReach;
   classes: ToolClassSetting[];
-  editable: boolean;
   week?: StephenWeek | null;
   workflows?: AskableWorkflow[] | null;
 }) => {
@@ -399,7 +398,7 @@ export const StephenSettings = ({
       );
     });
   };
-  const can = editable && !busy;
+  const can = !busy;
   const shownPlaces = new Set(reach.places.map(({ place }) => place));
   const toAdd = addable.filter((place) => !shownPlaces.has(place));
   const openPlace = reach.places.find(({ place }) => opened === place);
@@ -419,7 +418,7 @@ export const StephenSettings = ({
       <ErrorText>{failure}</ErrorText>
       <SectionCard
         actions={
-          editable && toAdd.length > 0 ? (
+          toAdd.length > 0 ? (
             <AddPlace change={change} disabled={!can} places={toAdd} />
           ) : undefined
         }
@@ -531,7 +530,11 @@ export const StephenSettings = ({
                     to="/workflows/$workflow"
                   >
                     <ItemContent>
-                      <ItemTitle>{workflow.name}</ItemTitle>
+                      <ItemTitle>
+                        <Text as="span" size="sm" truncate>
+                          {workflow.name}
+                        </Text>
+                      </ItemTitle>
                     </ItemContent>
                   </Link>
                 </Item>
