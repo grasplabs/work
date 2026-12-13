@@ -8,11 +8,10 @@ import { Link } from "@tanstack/react-router";
 import { useId, useState } from "react";
 import type { ReactNode } from "react";
 
+import { CardBackdrop } from "../../frame/card-backdrop.tsx";
 import { ditherMarker } from "../../make/dither-card-hover.stylex.ts";
 import { DitherCardHover, ditherHover } from "../../make/dither-card-hover.tsx";
 import { cardMarker } from "./app-card.stylex.ts";
-import { AppCardGround } from "./ground.tsx";
-import type { AppCardGroundFinish, AppCardGroundTone } from "./ground.tsx";
 import { styles } from "./styles.ts";
 
 // An App on the Apps page (apps-overview.tsx), an editorial gallery print: one bordered card, its
@@ -83,8 +82,7 @@ export const AppCard = ({
   description,
   status,
   picture,
-  tone,
-  finish,
+  draft,
   actions,
 }: {
   /** The App's ID: the card opens it (/apps/$app). */
@@ -99,9 +97,8 @@ export const AppCard = ({
   status: ReactNode;
   /** Where its current version's picture is read (`AppOverview.picture`); null while it has none. */
   picture: string | null;
-  /** The calm editorial wash and subtle finish behind the window (`appCardGroundOf`). */
-  tone: AppCardGroundTone;
-  finish: AppCardGroundFinish;
+  /** Whether the window stands on the warm draft backdrop. */
+  draft: boolean;
   /** The actions in the "…" menu. */
   actions: readonly AppCardAction[];
 }) => {
@@ -114,7 +111,7 @@ export const AppCard = ({
   return (
     <article {...stylex.props(styles.card, cardMarker)}>
       <div {...stylex.props(styles.stage)}>
-        <AppCardGround finish={finish} tone={tone} />
+        <CardBackdrop seed={app} tone={draft ? "draft" : "evergreen"} />
         <AppWindow mark={mark} picture={picture} />
       </div>
       <div {...stylex.props(styles.plate)}>
