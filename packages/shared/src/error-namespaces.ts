@@ -44,6 +44,7 @@ export const familyNamespaces = [
   "function",
   "grasp_ai",
   "hear",
+  "home",
   "hr",
   "instructions",
   "internal",
