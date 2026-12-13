@@ -823,10 +823,18 @@ export const aiProvidersFake = () => {
       // A bridged key's speech and transcription answer as the provider
       // does: only its text requests wait for the test.
       const voiced = /^[/]v1[/](?:audio[/]|realtime$)/u.test(url.pathname);
-      if (key !== null && (bridged.has(key) || stopped.has(key)) && !voiced) {
+      // What a test planned comes first: a key of Grasp's stays bridged
+      // once a test's provider took it (test/model-provider.ts), and this
+      // fake outlives each file.
+      const reply = plannedFor(key, request, url);
+      if (
+        reply === undefined &&
+        key !== null &&
+        (bridged.has(key) || stopped.has(key)) &&
+        !voiced
+      ) {
         return await answerBridged(request, url, key, body);
       }
-      const reply = plannedFor(key, request, url);
       if (reply !== undefined && "release" in reply) {
         // Waited for on a timer of this request's own: nothing of another
         // request's is touched.
