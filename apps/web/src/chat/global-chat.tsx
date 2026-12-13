@@ -25,6 +25,7 @@ import {
   useShownSlot,
 } from "./active-chat.ts";
 import type { ChatSlot } from "./active-chat.ts";
+import type { AskOffer } from "./ask-offer.tsx";
 import { pendingAsk } from "./asked-questions.tsx";
 import { useChatBuilds } from "./builds.tsx";
 import { readChatNames, useChatSummary } from "./chat-details.ts";
@@ -47,7 +48,7 @@ import {
   useSubjectChat,
 } from "./chat-subject.ts";
 import { useFollowedChat } from "./chat-watch.ts";
-import type { AskOffer } from "./composer.tsx";
+import { lacksModel } from "./composer.tsx";
 import type { BoxMention } from "./mentions.tsx";
 import type { SourceName } from "./sources.tsx";
 import { useAsk } from "./use-ask.ts";
@@ -244,8 +245,19 @@ const useGlobalChatValue = () => {
   });
   const { value: names } = useFrameRead(chatNames);
   // A question asked from the page (`useAskInChat`) while the box held a
-  // draft: offered above the box, the newest only, until added or let go.
+  // draft: offered above that box, the newest only, until added or let
+  // go. It is that chat's alone: once the box shows another chat's draft
+  // (another chat, or another page's subject), the offer goes.
   const [offeredAsk, setOfferedAsk] = useState<Asked>();
+  if (
+    offeredAsk !== undefined &&
+    (offeredAsk.box !== box || offeredAsk.slot !== slot)
+  ) {
+    setOfferedAsk(undefined);
+  }
+  // Each ask from the page, counted: the chat shows its box for it, even
+  // over questions that wait for the person (`AskOrCompose`'s `reveal`).
+  const [asks, setAsks] = useState(0);
   return {
     chatId,
     view,
@@ -257,6 +269,12 @@ const useGlobalChatValue = () => {
     offeredAsk,
     /** Offers a question above the box, or takes the offer away. */
     setOfferedAsk,
+    /** How many times the page asked in the chat: each shows the box. */
+    asks,
+    /** Counts one more ask from the page. */
+    asked: () => {
+      setAsks((count) => count + 1);
+    },
     /** Which draft the box shows, which starts its editor afresh. */
     box,
     ask,
@@ -305,11 +323,24 @@ const useGlobalChatValue = () => {
   };
 };
 
-/** A question to start in the chat: its words, and the mentions among them. */
+/**
+ * A question to start in the chat: its words, the mentions among them,
+ * its short name (a card's title), and the box and slot it was offered in.
+ */
 interface Asked {
   text: string;
+  label: string;
   mentions: readonly BoxMention[] | undefined;
+  box: number;
+  slot: ChatSlot;
 }
+
+/**
+ * Whether the chat can't be asked anything yet: models read, and none to
+ * name, as the box itself says (`lacksModel`).
+ */
+const noProviderIn = ({ offered, composer }: GlobalChat): boolean =>
+  offered !== undefined && lacksModel(composer.model);
 
 export type GlobalChat = ReturnType<typeof useGlobalChatValue>;
 
@@ -320,11 +351,12 @@ export type GlobalChat = ReturnType<typeof useGlobalChatValue>;
  */
 export const askOfferOf = (chat: GlobalChat): AskOffer | undefined => {
   const { offeredAsk: offered, setOfferedAsk: setOffered, composer } = chat;
-  if (offered === undefined) {
+  if (offered === undefined || noProviderIn(chat)) {
     return undefined;
   }
   return {
     text: offered.text,
+    label: offered.label,
     onAdd: () => {
       const own = composer.text.trimEnd();
       if (offered.mentions !== undefined) {
@@ -352,21 +384,28 @@ export const useGlobalChat = (): GlobalChat => {
 
 /**
  * Starts a question in Grasp's chat: `text` in its box, to finish and send,
- * and the chat open where this page has it; with `mentions`, each a token
- * where its `@` and name stand in `text`. A box that holds the person's
- * own draft (words, mentions or files) keeps it: the question is offered
- * above the box instead (`askOfferOf`), to add after their words, so
- * neither is lost. None where the chat isn't on the page, and never
- * outside the chat's provider.
+ * and the chat open where this page has it, its box shown; `label` its
+ * short name (a card's title, a prompt's words); with `mentions`, each a
+ * token where its `@` and name stand in `text`. A box that holds the
+ * person's own draft (words, mentions or files) keeps it: the question is
+ * offered above the box instead (`askOfferOf`), to add after their words,
+ * so neither is lost. With no AI provider the chat only opens, saying so,
+ * and nothing of the box's changes. None where the chat isn't on the
+ * page, and never outside the chat's provider.
  */
 export const useAskInChat = ():
-  | ((text: string, mentions?: readonly BoxMention[]) => void)
+  | ((text: string, label: string, mentions?: readonly BoxMention[]) => void)
   | undefined => {
   const chat = use(GlobalChatContext);
   if (chat === null || !chat.available) {
     return undefined;
   }
-  return (text, mentions) => {
+  return (text, label, mentions) => {
+    openChat(chat.placement);
+    if (noProviderIn(chat)) {
+      return;
+    }
+    chat.asked();
     const { composer } = chat;
     const empty =
       composer.text.trim() === "" &&
@@ -379,9 +418,14 @@ export const useAskInChat = ():
       composer.onText(text);
       chat.setOfferedAsk(undefined);
     } else {
-      chat.setOfferedAsk({ text, mentions });
+      chat.setOfferedAsk({
+        text,
+        label,
+        mentions,
+        box: chat.box,
+        slot: chat.slot,
+      });
     }
-    openChat(chat.placement);
   };
 };
 

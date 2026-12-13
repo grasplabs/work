@@ -25,12 +25,8 @@ import { act } from "react";
 import { createRoot } from "react-dom/client";
 import type { Root } from "react-dom/client";
 
-import { Composer } from "../chat/composer.tsx";
-import {
-  askOfferOf,
-  GlobalChatProvider,
-  useGlobalChat,
-} from "../chat/global-chat.tsx";
+import { ChatFooter } from "../chat/chat-body.tsx";
+import { GlobalChatProvider, useGlobalChat } from "../chat/global-chat.tsx";
 import { useWaitingFeed } from "../inbox/sidebar-inbox.tsx";
 import { Route as homeRoute } from "../routes/_shell.inbox.tsx";
 import { tabOn } from "../test-core.ts";
@@ -72,18 +68,8 @@ export const closeHome = () => {
   document.body.replaceChildren();
 };
 
-/** The chat's box, as its panel shows it, with a question offered above it. */
-const ChatBox = () => {
-  const chat = useGlobalChat();
-  const offer = askOfferOf(chat);
-  return (
-    <Composer
-      {...chat.composer}
-      {...(offer === undefined ? {} : { offer })}
-      label="Ask Grasp"
-    />
-  );
-};
+/** The chat's foot, as its panel shows it: the box, and a question offered above it. */
+const ChatBox = () => <ChatFooter chat={useGlobalChat()} listening={false} />;
 
 /** The frame's count of what waits, as the sidebar's Home row shows it, and the chat's box. */
 const Frame = ({ who }: { who: Identity }) => {
@@ -110,8 +96,11 @@ export const openHome = async ({
   item,
   setAside = {},
   unread = [],
+  models,
 }: {
   items: WaitingItem[];
+  /** The models core offers the chat; `[]` while no AI provider is connected. Unread without. */
+  models?: readonly string[];
   unread?: WaitingFeed["unread"];
   /** What the person set aside already, by item ID. */
   setAside?: Record<string, HomeItemStateEntry>;
@@ -258,6 +247,14 @@ export const openHome = async ({
       teams: async () => await Promise.resolve([]),
     },
     workflows: { overview: async () => await Promise.resolve([]) },
+    ...(models === undefined
+      ? {}
+      : {
+          chats: {
+            offered: async () =>
+              await Promise.resolve({ models: [...models], efforts: {} }),
+          },
+        }),
   });
   const top = createRootRoute({ component: Outlet });
   const shell = createRoute({

@@ -8,7 +8,7 @@ import {
   createRouter,
   RouterProvider,
 } from "@tanstack/react-router";
-import { act } from "react";
+import { act, useState } from "react";
 import { createRoot } from "react-dom/client";
 import type { Root } from "react-dom/client";
 import { afterEach, describe, expect, it } from "vite-plus/test";
@@ -102,6 +102,72 @@ const placed = async (model = "openai/gpt-5") => {
     await router.load();
   });
   return { sent, core };
+};
+
+/**
+ * The box's place, waiting on `asked`, with `text` in the box and `offered`
+ * above it, and a button of the page's that asks in the chat (`reveal`).
+ */
+const placedUnderAsk = async (text: string, offered: string | undefined) => {
+  const Place = () => {
+    const [asks, setAsks] = useState(0);
+    return (
+      <>
+        <button
+          onClick={() => {
+            setAsks(asks + 1);
+          }}
+          type="button"
+        >
+          Ask from the page
+        </button>
+        <AskOrCompose
+          asking={asked}
+          busy={false}
+          model="openai/gpt-5"
+          models={["openai/gpt-5"]}
+          {...(offered === undefined
+            ? {}
+            : {
+                offer: {
+                  text: `What is this about? “${offered}”`,
+                  label: offered,
+                  onAdd: () => {
+                    // Added elsewhere.
+                  },
+                  onDismiss: () => {
+                    // Let go elsewhere.
+                  },
+                },
+              })}
+          onAnswer={async () => await Promise.resolve(true)}
+          onSend={() => {
+            // Typed questions go elsewhere.
+          }}
+          onText={() => {
+            // Typed elsewhere.
+          }}
+          reveal={asks}
+          text={text}
+        />
+      </>
+    );
+  };
+  const router = createRouter({
+    routeTree: createRootRoute({ component: Place }),
+    history: createMemoryHistory(),
+  });
+  const host = document.createElement("div");
+  document.body.append(host);
+  await act(async () => {
+    root = createRoot(host);
+    root.render(
+      <I18nProvider i18n={i18n}>
+        <RouterProvider router={router} />
+      </I18nProvider>
+    );
+    await router.load();
+  });
 };
 
 /** Lets the questions settle: what they scheduled, focus moved a frame on. */
@@ -363,6 +429,34 @@ describe("questions in place of the box", () => {
       choicesOnceTaken: 0,
     });
   });
+
+  it.each([
+    { draft: "", offered: undefined },
+    { draft: "My own question", offered: "Invoices overdue" },
+  ])(
+    "shows the box when the page asks in the chat, over the questions, with the way back to them (draft $draft)",
+    async ({ draft, offered }) => {
+      await placedUnderAsk(draft, offered);
+      const before = typing();
+      await click(button("Ask from the page"));
+
+      expect({
+        before,
+        after: typing(),
+        back: says("Back to the"),
+        offered:
+          offered === undefined
+            ? null
+            : (document.querySelector('[data-slot="ask-offer"]')?.textContent ??
+              ""),
+      }).toStrictEqual({
+        before: false,
+        after: true,
+        back: true,
+        offered: offered === undefined ? null : `${offered}Add to draft`,
+      });
+    }
+  );
 
   it("sends nothing while there is no model to answer, and shows how to connect an AI provider", async () => {
     const { sent } = await placed("");

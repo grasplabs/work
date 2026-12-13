@@ -3,7 +3,14 @@ import type { WaitingItem } from "@grasp-os/shared/waiting";
 import { act } from "react";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
-import { appMessage, at, heldAction, heldWrite } from "./home-fixtures.ts";
+import { setActiveChat } from "../chat/active-chat.ts";
+import {
+  appMessage,
+  at,
+  heldAction,
+  heldWrite,
+  person,
+} from "./home-fixtures.ts";
 import {
   buttonIn,
   closeHome,
@@ -24,7 +31,8 @@ import {
 // verdict; a card that left kept in its place, saying in a word what
 // became of it and when, its row ticked; one row the current one, that of
 // the card looked at; Ask in chat, which never takes the place of the
-// person's draft but offers its question above it; the count Home says and the sidebar's, the same through
+// person's draft but offers its question above it, and offers nothing
+// while the chat is off for want of an AI provider; the count Home says and the sidebar's, the same through
 // all of it; and a clear day, with what waits for later and Bring back.
 
 Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
@@ -65,13 +73,25 @@ const localDay = new Date(at).toLocaleDateString("en-US", {
   year: "numeric",
 });
 
-/** The chat's box, and the draft it keeps for the person's next chat. */
-const draftKey = "grasp.chat.draft.user-1.new.chat";
+/** The chat's box, and the drafts it keeps: a chat's, and the person's next chat's. */
+const newChat = "new.chat";
+const draftKey = (chat: string): string => `grasp.chat.draft.user-1.${chat}`;
+const saveDraft = (chat: string, text: string): void => {
+  localStorage.setItem(draftKey(chat), JSON.stringify({ text, mentions: [] }));
+};
+/** Whether `chat`'s kept draft reads `text`. */
+const draftHas = (chat: string, text: string): boolean =>
+  localStorage.getItem(draftKey(chat))?.includes(JSON.stringify(text)) ?? false;
+/** Whether what a screen reader is told politely includes `text`. */
+const statusSays = (text: string): boolean =>
+  [...document.querySelectorAll('output, [role="status"]')].some((each) =>
+    each.textContent.includes(text)
+  );
 const chatBox = (): string =>
   document.querySelector('[role="textbox"]')?.textContent ?? "";
 /** The line above the chat's box that offers a question asked over a draft. */
 const offerLine = (): HTMLElement | null =>
-  document.querySelector<HTMLElement>('[data-slot="prompt-input-banner"]');
+  document.querySelector<HTMLElement>('[data-slot="ask-offer"]');
 
 /** The card whose head or body says `words`. */
 const cardWith = (words: string): HTMLElement => {
@@ -448,45 +468,53 @@ describe("Home", () => {
     });
   });
 
-  it("asks about a card in the chat's empty box", async () => {
-    await openHome({ items: [appMessage("note-2", "Invoices overdue")] });
+  it("asks about a card in the chat's empty box, its title quoted whole", async () => {
+    await openHome({ items: [appMessage("note-2", "Invoices overdue?")] });
     await press(buttonIn(card("appMessage:note-2"), "Ask in chat"));
 
     expect(chatBox()).toBe(
-      "Help me with this from Home: Invoices overdue. What is it about, and what should I do next?"
+      "What is this about, and what should I do next? “Invoices overdue?”"
     );
   });
 
-  it("offers the question above a draft of the person's, which Add to your draft puts after their words", async () => {
-    localStorage.setItem(
-      draftKey,
-      JSON.stringify({ text: "My own question", mentions: [] })
-    );
+  it("offers a card's question by its title above a draft of the person's, said in full, and Add to draft puts it after their words", async () => {
+    saveDraft(newChat, "My own question");
     await openHome({ items: [appMessage("note-2", "Invoices overdue")] });
     const asked =
-      "Help me with this from Home: Invoices overdue. What is it about, and what should I do next?";
+      "What is this about, and what should I do next? “Invoices overdue”";
     await press(buttonIn(card("appMessage:note-2"), "Ask in chat"));
     const offered = {
       box: chatBox(),
-      line: offerLine()?.textContent.includes(asked) ?? false,
+      line: offerLine()?.textContent,
+      said: statusSays(asked),
     };
-    await press(buttonIn(offerLine() ?? document.body, "Add to your draft"));
+    await press(
+      buttonIn(
+        offerLine() ?? document.body,
+        "Add to your draft: Invoices overdue"
+      )
+    );
+    await vi.waitFor(() => {
+      expect(document.activeElement?.getAttribute("role")).toBe("textbox");
+    });
 
     expect({
       offered,
-      added:
-        localStorage
-          .getItem(draftKey)
-          ?.includes(JSON.stringify(`My own question\n\n${asked}`)) ?? false,
+      added: draftHas(newChat, `My own question\n\n${asked}`),
       line: offerLine(),
     }).toStrictEqual({
-      offered: { box: "My own question", line: true },
+      offered: {
+        box: "My own question",
+        line: "Invoices overdueAdd to draft",
+        said: true,
+      },
       added: true,
       line: null,
     });
   });
 
-  it("offers a second card's question over the first's in the open chat, and lets it go on Dismiss", async () => {
+  it("offers a second card's question in place of the first's in the open chat, and lets it go", async () => {
+    saveDraft(newChat, "My own question");
     await openHome({
       items: [
         appMessage("note-2", "Invoices overdue"),
@@ -494,20 +522,93 @@ describe("Home", () => {
       ],
     });
     await press(buttonIn(card("appMessage:note-2"), "Ask in chat"));
-    const first = chatBox();
+    const first = offerLine()?.textContent;
     await press(buttonIn(card("appMessage:note-3"), "Ask in chat"));
-    const offered = offerLine()?.textContent.includes("Contract renewal");
-    await press(buttonIn(offerLine() ?? document.body, "Dismiss"));
+    const second = offerLine()?.textContent;
+    await press(buttonIn(offerLine() ?? document.body, "Don't add it"));
 
-    expect({ first, offered, box: chatBox(), line: offerLine() }).toStrictEqual(
-      {
-        first:
-          "Help me with this from Home: Invoices overdue. What is it about, and what should I do next?",
-        offered: true,
-        box: first,
-        line: null,
-      }
-    );
+    expect({
+      first,
+      second,
+      box: chatBox(),
+      kept: draftHas(newChat, "My own question"),
+      line: offerLine(),
+    }).toStrictEqual({
+      first: "Invoices overdueAdd to draft",
+      second: "Contract renewalAdd to draft",
+      box: "My own question",
+      kept: true,
+      line: null,
+    });
+  });
+
+  it("lets an offer go once the chat shows another chat's draft, and never adds it there", async () => {
+    saveDraft(newChat, "My own question");
+    saveDraft("chat-b", "Another chat's words");
+    await openHome({ items: [appMessage("note-2", "Invoices overdue")] });
+    await press(buttonIn(card("appMessage:note-2"), "Ask in chat"));
+    const offered = offerLine() !== null;
+    act(() => {
+      setActiveChat("chat-b", "chat");
+    });
+    const elsewhere = { box: chatBox(), line: offerLine() };
+    act(() => {
+      setActiveChat(undefined, "chat");
+    });
+
+    expect({
+      offered,
+      elsewhere,
+      back: { box: chatBox(), line: offerLine() },
+      other: draftHas("chat-b", "Another chat's words"),
+    }).toStrictEqual({
+      offered: true,
+      elsewhere: { box: "Another chat's words", line: null },
+      back: { box: "My own question", line: null },
+      other: true,
+    });
+  });
+
+  it("says the chat is off until an AI provider is connected, keeps the draft out of sight and untouched, and offers nothing on Ask", async () => {
+    saveDraft(newChat, "My own question");
+    const kept = localStorage.getItem(draftKey(newChat));
+    await openHome({
+      items: [appMessage("note-2", "Invoices overdue")],
+      models: [],
+    });
+    await press(buttonIn(card("appMessage:note-2"), "Ask in chat"));
+    const box = document.querySelector('[data-slot="no-provider-box"]');
+
+    expect({
+      says: box?.textContent,
+      link: box?.closest("a") !== null,
+      editor: document.querySelector('[role="textbox"]'),
+      line: offerLine(),
+      kept: localStorage.getItem(draftKey(newChat)),
+    }).toStrictEqual({
+      says: "Off until an AI provider is connected",
+      link: false,
+      editor: null,
+      line: null,
+      kept,
+    });
+  });
+
+  it("takes an admin from the chat that is off to the AI providers page", async () => {
+    await openHome({
+      items: [],
+      models: [],
+      who: { ...person, role: "admin" },
+    });
+    const box = document.querySelector('[data-slot="no-provider-box"]');
+
+    expect({
+      name: box?.getAttribute("aria-label"),
+      to: box?.getAttribute("href"),
+    }).toStrictEqual({
+      name: "Off until an AI provider is connected. Go to AI providers.",
+      to: "/settings/ai-providers",
+    });
   });
 
   it("keeps saying why Confirm waits when core refuses another answer", async () => {

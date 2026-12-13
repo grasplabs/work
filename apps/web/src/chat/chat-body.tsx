@@ -580,6 +580,7 @@ export const ChatFooter = ({
           composer.onText(text);
         }}
         {...(offer === undefined ? {} : { offer })}
+        reveal={chat.asks}
         {...(unavailable === undefined ? {} : { unavailable })}
         {...(bar === undefined ? {} : { subject: bar })}
         asking={asking}

@@ -56,8 +56,10 @@ export const CardTools = ({
         <Button
           aria-label={t`Ask in chat`}
           onClick={() => {
+            // The title quoted whole: it may end in its own question mark.
             ask(
-              t`Help me with this from Home: ${title}. What is it about, and what should I do next?`
+              t`What is this about, and what should I do next? “${title}”`,
+              title
             );
           }}
           size="icon"

@@ -2631,13 +2631,17 @@ msgstr "Eerste stap toevoegen"
 msgid "Add the trigger"
 msgstr "Trigger toevoegen"
 
+#: src/chat/ask-offer.tsx
+msgid "Add to draft"
+msgstr "Aan concept toevoegen"
+
 #: src/frame/ui-words.tsx
 msgid "Add to message"
 msgstr "Aan bericht toevoegen"
 
-#: src/chat/composer.tsx
-msgid "Add to your draft"
-msgstr "Toevoegen aan je concept"
+#: src/chat/ask-offer.tsx
+msgid "Add to your draft: {name}"
+msgstr "Aan je concept toevoegen: {name}"
 
 #: src/brain/skills-page.tsx
 msgid "Add to your skills"
@@ -5716,13 +5720,8 @@ msgid "Connect an AI provider"
 msgstr "Koppel een AI-aanbieder"
 
 #: src/apps/test-data.tsx
-#: src/chat/composer.tsx
 msgid "Connect an AI provider to start asking"
 msgstr "Koppel een AI-provider om vragen te stellen"
-
-#: src/chat/composer.tsx
-msgid "Connect an AI provider to start asking. Ask your admin to connect one."
-msgstr "Koppel een AI-aanbieder om vragen te stellen. Vraag je beheerder er een te koppelen."
 
 #: src/connections/app/words.ts
 msgid "Connect another account"
@@ -7246,6 +7245,10 @@ msgstr "Doet hier dingen voor mensen"
 #: src/settings/stephen-settings.tsx
 msgid "Does things for people in {name}"
 msgstr "Doet dingen voor mensen in {name}"
+
+#: src/chat/ask-offer.tsx
+msgid "Don't add it"
+msgstr "Niet toevoegen"
 
 #: src/apps/field-editor.tsx
 msgid "Don’t allow it while this record links to it"
@@ -9325,7 +9328,6 @@ msgstr "Loop onze recente ontwerpen door en wijs aan wat niet bij ons merk past"
 msgid "Go to {target}"
 msgstr "Naar {target}"
 
-#: src/chat/composer.tsx
 #: src/chat/connect-ai-provider.tsx
 msgid "Go to AI providers"
 msgstr "Naar AI-aanbieders"
@@ -10095,10 +10097,6 @@ msgstr "Helpdesk"
 #: src/interview/research.tsx
 msgid "Help Grasp improve its AI interviewer"
 msgstr "Help Grasp de AI-interviewer te verbeteren"
-
-#: src/home/home-card-tools.tsx
-msgid "Help me with this from Home: {title}. What is it about, and what should I do next?"
-msgstr "Help me hiermee vanaf Start: {title}. Waar gaat het over, en wat moet ik nu doen?"
 
 #: src/chat/chat-start.tsx
 msgid "Help me write an email about"
@@ -11473,6 +11471,10 @@ msgstr "Sinds {date} met de hand in {team} gehouden."
 #: src/settings/directory-placement.tsx
 msgid "Kept out of {team} by hand since {date}."
 msgstr "Sinds {date} met de hand buiten {team} gehouden."
+
+#: src/chat/ask-offer.tsx
+msgid "Kept out of your draft, to add to it: {question}"
+msgstr "Buiten je concept gehouden, om toe te voegen: {question}"
 
 #: src/activity/audit-words.ts
 msgid "Kept something the chat can no longer read from the model"
@@ -14372,6 +14374,14 @@ msgstr "Uit"
 msgctxt "what Grasp may do"
 msgid "Off"
 msgstr "Uit"
+
+#: src/chat/no-provider-box.tsx
+msgid "Off until an AI provider is connected"
+msgstr "Uit tot er een AI-provider gekoppeld is"
+
+#: src/chat/no-provider-box.tsx
+msgid "Off until an AI provider is connected. Go to AI providers."
+msgstr "Uit tot er een AI-provider gekoppeld is. Naar AI-aanbieders."
 
 #: src/settings/stephen-settings.tsx
 msgid "Off, he answers nobody here. A place only ever narrows who he reaches."
@@ -24246,6 +24256,10 @@ msgstr "Wat klopt er wel?"
 #: src/settings/teams.tsx
 msgid "What is shared with this team stops being shared with its members through it, and the workflows it owns no longer have a team. Its members stay in the organization."
 msgstr "Wat met dit team gedeeld is, wordt niet meer via het team met de leden gedeeld, en de workflows van dit team hebben geen team meer. De leden blijven in de organisatie."
+
+#: src/home/home-card-tools.tsx
+msgid "What is this about, and what should I do next? “{title}”"
+msgstr "Waar gaat dit over, en wat moet ik nu doen? ‘{title}’"
 
 #: src/agents/new-agent.tsx
 msgid "What it always knows"

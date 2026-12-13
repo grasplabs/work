@@ -1,5 +1,4 @@
 import type { ModelEffort, ModelEfforts } from "@grasp-os/shared/models";
-import { Button } from "@grasp-os/ui/components/button";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -36,9 +35,8 @@ import type { IconData } from "@grasp-os/ui/lib/icons";
 import { colors, font } from "@grasp-os/ui/lib/tokens.stylex";
 import type { LayoutStyle } from "@grasp-os/ui/lib/utils";
 import { msg, select } from "@lingui/core/macro";
-import { Trans, useLingui } from "@lingui/react/macro";
+import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
-import { Link } from "@tanstack/react-router";
 import { createTokenInputController } from "@ui-sdk/react/token-input";
 import type { TokenInputController } from "@ui-sdk/react/token-input";
 import { useEffect, useEffectEvent, useState } from "react";
@@ -66,6 +64,7 @@ import {
 } from "./mentions.tsx";
 import type { BoxMention, BoxValue } from "./mentions.tsx";
 import { isEffort } from "./model-choice.ts";
+import { NoProviderBox } from "./no-provider-box.tsx";
 
 // Where a question is written, on Damsko's PromptInput: a capsule, one
 // 48px row, that opens into a card once the words take more than their
@@ -92,8 +91,8 @@ import { isEffort } from "./model-choice.ts";
 // (a kind it doesn't take is said under the box) and shows each in the tray
 // tucked over the capsule, with what the question is about, on one line
 // that scrolls sideways, until the question carries them.
-// While the organization has no AI provider, the box takes nothing and its
-// banner says how to connect one. A maker's mark is the product's own only
+// While the organization has no AI provider, the box is one quiet line that
+// says so, the way to connect one for whoever can (no-provider-box.tsx). A maker's mark is the product's own only
 // for an AI provider whose id is exactly one it has a mark for
 // (frame/brands.ts), else Damsko's first letter.
 
@@ -611,71 +610,6 @@ export const NoModelNotice = ({
     <ConnectAiProvider />
   );
 
-/**
- * No AI provider to call yet: the box's banner, with the way to connect one
- * for whoever can (`canConnect`). Made by a call, not a component of its
- * own: PromptInput finds its banner and note among its own children only.
- */
-/**
- * A question asked elsewhere (`useAskInChat`) while the box held the
- * person's own draft: kept out of the box, so nothing of theirs is
- * overwritten, until they add it after their words or let it go.
- */
-export interface AskOffer {
-  /** The question, as it would stand in the box. */
-  text: string;
-  /** Puts it into the box after the person's own words. */
-  onAdd: () => void;
-  onDismiss: () => void;
-}
-
-/** One quiet line above the box: the question offered, Add to your draft, and close. */
-const offerBanner = (offer: AskOffer) => (
-  <PromptInputBanner
-    action={
-      <Button
-        onClick={() => {
-          offer.onAdd();
-        }}
-        size="xs"
-        type="button"
-        variant="ghost"
-      >
-        <Trans>Add to your draft</Trans>
-      </Button>
-    }
-    icon={false}
-    onClose={() => {
-      offer.onDismiss();
-    }}
-  >
-    {offer.text}
-  </PromptInputBanner>
-);
-
-const noProviderBanner = (canConnect: boolean) => (
-  <PromptInputBanner
-    action={
-      canConnect ? (
-        <Button asChild size="sm" variant="outline">
-          <Link to="/settings/ai-providers">
-            <Trans>Go to AI providers</Trans>
-          </Link>
-        </Button>
-      ) : undefined
-    }
-    variant="warning"
-  >
-    {canConnect ? (
-      <Trans>Connect an AI provider to start asking</Trans>
-    ) : (
-      <Trans>
-        Connect an AI provider to start asking. Ask your admin to connect one.
-      </Trans>
-    )}
-  </PromptInputBanner>
-);
-
 /** The files in the tray: not removable while the question is on its way. */
 const trayFiles = (
   files: readonly CardFile[],
@@ -689,8 +623,9 @@ const trayFiles = (
 /**
  * The tray tucked over the capsule: what the question is about, and under
  * it the files the question will carry, on one line that scrolls sideways
- * however many there are; none while there is neither. A call too, as
- * `noProviderBanner`.
+ * however many there are; none while there is neither. Made by a call, not
+ * a component of its own: PromptInput finds its banner and note among its
+ * own children only.
  */
 const trayBanner = (subject: SubjectBar | undefined, files: ReactNode) =>
   subject === undefined && files === null ? null : (
@@ -975,7 +910,6 @@ export const Composer = ({
   files = noFiles,
   onAttach,
   onRemoveFile,
-  offer,
   style,
 }: {
   text: string;
@@ -1039,8 +973,6 @@ export const Composer = ({
   /** Adds files to the question; without it, the box takes none. */
   onAttach?: (files: readonly File[]) => void;
   onRemoveFile?: (id: string) => void;
-  /** A question asked elsewhere while the box held a draft, offered above it. */
-  offer?: AskOffer;
   /** Layout only: where the box sits and how wide it is (Damsko's PromptInput's own width at most, by default). */
   style?: LayoutStyle;
 }) => {
@@ -1090,13 +1022,22 @@ export const Composer = ({
     />
   );
 
+  // No AI provider to call yet: the box says so in its own place, and is
+  // nothing else (no-provider-box.tsx).
+  if (noProvider) {
+    return (
+      <NoProviderBox
+        canConnect={canConnect}
+        {...(style === undefined ? {} : { style })}
+      />
+    );
+  }
   return (
     <PromptInput
       accent={look.accent}
       compact={compact}
       controller={controller}
       voiceField={loadVoiceHill}
-      disabled={noProvider}
       edge={look.edge}
       maxLength={maxQuestionLength}
       onSubmit={() => {
@@ -1113,12 +1054,9 @@ export const Composer = ({
       {...(style === undefined ? {} : { style })}
       value={value}
     >
-      {offer === undefined ? null : offerBanner(offer)}
-      {/* The tray above the box: no AI provider yet, else what the
-          question is about and the files it will carry. */}
-      {noProvider
-        ? noProviderBanner(canConnect)
-        : trayBanner(subject, trayFiles(files, busy, onRemoveFile))}
+      {/* The tray above the box: what the question is about and the
+          files it will carry. */}
+      {trayBanner(subject, trayFiles(files, busy, onRemoveFile))}
       {/* Under the box: why dictating stopped, else why the last question
           didn't go, else that the connection is coming back. Each send
           clears the first, so the newest shows. */}

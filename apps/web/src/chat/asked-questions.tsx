@@ -30,6 +30,8 @@ import { useEffect, useRef, useState } from "react";
 import type { ComponentProps, ReactNode } from "react";
 
 import { formatList } from "../format.ts";
+import { AskOfferLine } from "./ask-offer.tsx";
+import type { AskOffer } from "./ask-offer.tsx";
 import { Composer, lacksModel, NoModelNotice } from "./composer.tsx";
 import { FailureLine } from "./failure-line.tsx";
 
@@ -54,6 +56,18 @@ const focusIn = (room: HTMLElement, to: FocusTo): void => {
     "[role=radio], [role=checkbox], textarea"
   );
   [...answers].find((answer) => answer.closest("[hidden]") === null)?.focus();
+};
+
+/** The box's text in `room`, focused with the cursor after its last word. */
+const focusEnd = (room: HTMLElement): void => {
+  const box = room.querySelector<HTMLElement>('[role="textbox"]');
+  if (box === null) {
+    return;
+  }
+  box.focus();
+  const selection = getSelection();
+  selection?.selectAllChildren(box);
+  selection?.collapseToEnd();
 };
 
 // What the chat's agent asks the person (`askQuestions`), in place of the
@@ -301,12 +315,31 @@ const BackToQuestions = ({
 export const AskOrCompose = ({
   asking,
   onAnswer,
+  offer,
+  reveal = 0,
   ...composer
 }: ComponentProps<typeof Composer> & {
   asking: ChatAsked | undefined;
   onAnswer: (text: string, given: readonly AskAnswer[]) => Promise<boolean>;
+  /** A question asked from the page over a draft, offered above the box (ask-offer.tsx). */
+  offer?: AskOffer;
+  /**
+   * Counts the page's asks in the chat: each shows the box, over questions
+   * that wait too, as Type instead does, keeping their answers.
+   */
+  reveal?: number;
 }) => {
   const [typing, setTyping] = useState<string>();
+  const [revealed, setRevealed] = useState(reveal);
+  if (revealed !== reveal) {
+    setRevealed(reveal);
+    if (asking !== undefined) {
+      setTyping(asking.callId);
+    }
+  }
+  // No AI provider: the box says so, and nothing is offered over it.
+  const noProvider =
+    composer.models !== undefined && lacksModel(composer.model);
   const asked = asking !== undefined && typing !== asking.callId;
   // Type instead (or Escape) takes focus to the box; Back to the question,
   // to the question; once each is drawn.
@@ -356,6 +389,17 @@ export const AskOrCompose = ({
               }}
             />
           )}
+          <AskOfferLine
+            offer={noProvider ? undefined : offer}
+            onAdded={() => {
+              // Once the question stands in the box: the cursor at its end.
+              requestAnimationFrame(() => {
+                if (room.current !== null) {
+                  focusEnd(room.current);
+                }
+              });
+            }}
+          />
           <Composer {...composer} />
         </>
       )}
