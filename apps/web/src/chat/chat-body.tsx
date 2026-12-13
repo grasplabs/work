@@ -1,6 +1,7 @@
 import { waitingOf } from "@grasp-os/shared/chat";
 import type { ChatHeldStep, ChatWaits } from "@grasp-os/shared/chat";
 import { Button } from "@grasp-os/ui/components/button";
+import { buttonMarker } from "@grasp-os/ui/components/button.stylex";
 import { MessageSkeleton } from "@grasp-os/ui/components/message";
 import {
   MessageScroller,
@@ -11,7 +12,7 @@ import {
 } from "@grasp-os/ui/components/message-scroller";
 import { Icon, RefreshCwIcon } from "@grasp-os/ui/lib/icons";
 import { visuallyHidden } from "@grasp-os/ui/lib/styles";
-import { space } from "@grasp-os/ui/lib/tokens.stylex";
+import { colors, duration, space } from "@grasp-os/ui/lib/tokens.stylex";
 import { Trans, useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 import { useMatch, useNavigate } from "@tanstack/react-router";
@@ -72,12 +73,22 @@ const styles = stylex.create({
   ideas: {
     display: "flex",
     flexDirection: "column",
-    alignItems: "flex-start",
+    alignItems: "flex-end",
     gap: space["2"],
     margin: 0,
     padding: 0,
     borderWidth: 0,
     marginBlockEnd: space["2"],
+  },
+  ideaLabel: {
+    whiteSpace: "nowrap",
+    color: {
+      default: colors.bodyForeground,
+      [stylex.when.ancestor(":hover", buttonMarker)]: colors.foreground,
+      [stylex.when.ancestor(":focus-visible", buttonMarker)]: colors.foreground,
+    },
+    transitionProperty: "color",
+    transitionDuration: duration.hover,
   },
   stack: { display: "grid", gap: space["2"] },
   // The box at the chat's foot, and what stands with it: as far in from
@@ -506,10 +517,11 @@ const AppIdeas = ({
           onClick={() => {
             onPick(i18n._(idea.idea));
           }}
-          size="xs"
-          variant="outline"
+          shape="pill"
+          size="sm"
+          variant="secondary"
         >
-          {i18n._(idea.title)}
+          <span {...stylex.props(styles.ideaLabel)}>{i18n._(idea.title)}</span>
         </Button>
       ))}
     </fieldset>

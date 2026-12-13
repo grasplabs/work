@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import type { ChatQuestion } from "@grasp-os/shared/chat";
+import type { ChatQuestion, ChatUpdate } from "@grasp-os/shared/chat";
 import type { Identity } from "@grasp-os/shared/rpc";
 import { SidebarProvider } from "@grasp-os/ui/components/sidebar";
 import { i18n } from "@lingui/core";
@@ -57,6 +57,7 @@ const settle = async () => {
 
 const show = async (path: string, role: Identity["role"]) => {
   const sent: { id: string; question: ChatQuestion }[] = [];
+  let receive: ((update: ChatUpdate) => void) | undefined;
   const session = {
     apps: { overview: async () => await Promise.resolve([]) },
     chats: {
@@ -66,7 +67,14 @@ const show = async (path: string, role: Identity["role"]) => {
         sent.push({ id, question });
         await Promise.resolve();
       },
-      watch: async () => await Promise.withResolvers<never>().promise,
+      watch: async (
+        _id: string,
+        _after: number | null,
+        onUpdate: (update: ChatUpdate) => void
+      ) => {
+        receive = onUpdate;
+        return await Promise.withResolvers<never>().promise;
+      },
       summary: async () => await Promise.withResolvers<never>().promise,
     },
   };
@@ -113,7 +121,7 @@ const show = async (path: string, role: Identity["role"]) => {
     await router.load();
   });
   await settle();
-  return { router, sent };
+  return { router, sent, update: (next: ChatUpdate) => receive?.(next) };
 };
 
 const press = async (name: string) => {
@@ -165,9 +173,7 @@ describe("New app", () => {
 
   it("explains how to start on the canvas and keeps the chosen idea editable until sent", async () => {
     const { sent, router } = await show("/apps/new", "builder");
-    expect(document.body.textContent).toContain(
-      "Describe your App in chat to get a plan you can review."
-    );
+    expect(wordsOf(document.body)).toContain("Describe your App in chat.");
     await press("Track open quotes");
     await press("Onboard new hires");
     expect(promptBox().textContent).toContain("their checklist");
@@ -235,10 +241,37 @@ describe("New app", () => {
 
   it("resumes the chat in the address, leaving the personal chat alone", async () => {
     setActiveChat("personal", "chat");
-    const { sent } = await show("/apps/new?chat=existing", "builder");
+    const { sent, update } = await show("/apps/new?chat=existing", "builder");
     expect(activeChat()).toBe("existing");
     expect(activeChat("chat")).toBe("personal");
-    expect(document.body.textContent).toContain("Continue in chat.");
+    expect(wordsOf(document.body)).toContain("Continue in chat.");
+    act(() => {
+      update({
+        messages: [
+          {
+            id: 1,
+            role: "assistant",
+            text: "",
+            code: [],
+            tools: [],
+            planned: {
+              callId: "plan",
+              parts: [{ kind: "app", name: "Quotes", does: "Tracks quotes." }],
+              who: "Sales",
+            },
+            end: "done",
+            at: "2026-11-11T09:01:00.000Z",
+          },
+        ],
+        partial: null,
+        running: false,
+        stopped: null,
+        cutOff: false,
+        worked: [],
+      });
+    });
+    await settle();
+    expect(wordsOf(document.body)).toContain("Review the plan in chat.");
     expect(sent).toHaveLength(0);
   });
 
