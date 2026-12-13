@@ -1,14 +1,12 @@
 import { describe, expect, it } from "vite-plus/test";
 
 import {
-  isSkillName,
   miniatureOf,
   parseSkillDoc,
   serializeSkillDoc,
-  skillSlugOf,
   skillTitleOf,
-  typedSkillName,
 } from "./parse-skill-doc.ts";
+import { isSkillName, skillSlugOf, typedSkillName } from "./skill-name.ts";
 
 // A skill's SKILL.md as the skills page reads and writes it: its fields
 // from YAML frontmatter, its instructions after it, a card's miniature of

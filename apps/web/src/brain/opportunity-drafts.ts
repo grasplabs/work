@@ -7,7 +7,7 @@ import { useEffect, useRef } from "react";
 import type { Session } from "../core.ts";
 import { formatDecimal, formatList } from "../format.ts";
 import type { Loaded } from "../load-from-core.tsx";
-import { skillSlugOf } from "./skill-card/parse-skill-doc.ts";
+import { skillSlugOf } from "./skill-card/skill-name.ts";
 
 // Drafting from an opportunity an admin picks (GRA-1751), through the
 // paths a builder already has, never one of its own: a workflow or an

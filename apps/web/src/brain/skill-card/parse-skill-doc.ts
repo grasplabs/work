@@ -14,12 +14,6 @@ import { Document, parseDocument } from "yaml";
 /** The frontmatter block at the top of a `SKILL.md`, as core finds it. */
 const frontmatterBlock = /^---\r?\n(?<yaml>[\s\S]*?)\r?\n---(?:\r?\n|$)/u;
 
-/** A skill's name, as the Agent Skills format has it: lowercase letters, digits and single hyphens. */
-const skillNamePattern = /^[a-z0-9]+(?:-[a-z0-9]+)*$/u;
-
-/** Most characters of a skill's name, as the format has it. */
-export const skillNameMaxLength = 64;
-
 /** Control characters, line breaks among them. */
 const controlCharacters = /\p{Cc}+/gu;
 
@@ -110,32 +104,6 @@ export const serializeSkillDoc = (
 };
 
 /**
- * A skill's name from any words: lowercase letters, digits and hyphens,
- * as a `SKILL.md` names it; empty when nothing of them is left.
- */
-export const skillSlugOf = (words: string): string =>
-  words
-    .normalize("NFKD")
-    .replaceAll(/\p{M}/gu, "")
-    .toLowerCase()
-    .replaceAll(/[^a-z0-9]+/gu, "-")
-    .slice(0, skillNameMaxLength)
-    .replaceAll(/^-+|-+$/gu, "");
-
-/**
- * A name as it is typed: what the format allows, with a hyphen for
- * anything else, and a hyphen at its end kept so the next word can follow.
- */
-export const typedSkillName = (typed: string): string =>
-  typed
-    .normalize("NFKD")
-    .replaceAll(/\p{M}/gu, "")
-    .toLowerCase()
-    .replaceAll(/[^a-z0-9]+/gu, "-")
-    .replace(/^-+/u, "")
-    .slice(0, skillNameMaxLength);
-
-/**
  * A skill's name as people read it on its card: its hyphens as spaces and
  * its first letter a capital ("chase-missing-documents" reads "Chase
  * missing documents"). The name itself stays what is searched and edited.
@@ -144,10 +112,6 @@ export const skillTitleOf = (name: string): string => {
   const words = name.replaceAll(/[-_]+/gu, " ").trim();
   return `${words.charAt(0).toLocaleUpperCase()}${words.slice(1)}`;
 };
-
-/** Whether `name` is a skill's name as the format has it. */
-export const isSkillName = (name: string): boolean =>
-  name.length <= skillNameMaxLength && skillNamePattern.test(name);
 
 /** One line of a skill's miniature sheet. */
 export interface MiniatureLine {

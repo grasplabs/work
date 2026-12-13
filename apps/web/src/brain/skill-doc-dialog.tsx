@@ -77,11 +77,10 @@ import { loadFromCore } from "../load-from-core.tsx";
 import { useCore } from "../use-core.ts";
 import {
   serializeSkillDoc,
-  isSkillName,
   parseSkillDoc,
   skillTitleOf,
-  typedSkillName,
 } from "./skill-card/parse-skill-doc.ts";
+import { isSkillName, typedSkillName } from "./skill-card/skill-name.ts";
 
 // A skill opened from the skills library (skills-page.tsx), in a dialog
 // over it: to read, as a document. One bar at its top holds its mark (the
