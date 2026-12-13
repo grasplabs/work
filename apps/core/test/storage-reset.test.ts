@@ -12,7 +12,11 @@ import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vite-plus/test";
 
 import { restoreConfiguredEnv } from "./configured-env.ts";
-import { clearAlarms, resetStorage } from "./reset-storage.ts";
+import {
+  alarmClearConcurrency,
+  clearAlarms,
+  resetStorage,
+} from "./reset-storage.ts";
 
 type Ledger = DurableObjectStub;
 
@@ -157,5 +161,94 @@ describe("the reset between test files", () => {
     await resetStorage();
 
     await expect(noteOf(namedLedger(name))).resolves.toBeUndefined();
+  });
+
+  it("empties an evicted object behind a full batch of objects that never answer", async () => {
+    const blockedNames = Array.from({ length: alarmClearConcurrency }, () =>
+      crypto.randomUUID()
+    );
+    const evictedName = crypto.randomUUID();
+    for (const name of blockedNames) {
+      namedLedger(name);
+    }
+    await leaveNote(namedLedger(evictedName));
+    await abortAllDurableObjects();
+
+    await Promise.all(
+      blockedNames.map(async (name) => {
+        await runInDurableObject(namedLedger(name), (_object, state) => {
+          state.storage.kv.put("note", "blocked");
+          state.waitUntil(
+            (async () => {
+              await scheduler.wait(busyMs);
+              await state.blockConcurrencyWhile(
+                async () => await Promise.withResolvers<never>().promise
+              );
+            })()
+          );
+        });
+      })
+    );
+    await scheduler.wait(busyMs * 2);
+    const asked = blockedNames.map(
+      async (name) =>
+        await runInDurableObject(namedLedger(name), () => "answered").catch(
+          () => "aborted"
+        )
+    );
+
+    await resetStorage();
+
+    await expect(Promise.all(asked)).resolves.toStrictEqual(
+      blockedNames.map(() => "aborted")
+    );
+    await expect(noteOf(namedLedger(evictedName))).resolves.toBeUndefined();
+  });
+
+  it("clears alarms across multiple batches and rejects with an unreached object's ID when clean-up cannot finish", async () => {
+    const manyNames = Array.from({ length: alarmClearConcurrency + 2 }, () =>
+      crypto.randomUUID()
+    );
+    await Promise.all(
+      manyNames.map(async (name) => {
+        await runInDurableObject(namedLedger(name), async (_object, state) => {
+          await state.storage.setAlarm(Date.now() + 60_000);
+        });
+      })
+    );
+
+    await clearAlarms();
+
+    const cleared = await Promise.all(
+      manyNames.map(
+        async (name) =>
+          await runInDurableObject(
+            namedLedger(name),
+            async (_object, state) => await state.storage.getAlarm()
+          )
+      )
+    );
+    expect(cleared).toStrictEqual(manyNames.map(() => null));
+
+    const blocked = namedLedger(crypto.randomUUID());
+    try {
+      await runInDurableObject(blocked, async (_object, state) => {
+        await state.storage.setAlarm(Date.now() + 60_000);
+        state.waitUntil(
+          (async () => {
+            await scheduler.wait(busyMs);
+            await state.blockConcurrencyWhile(
+              async () => await Promise.withResolvers<never>().promise
+            );
+          })()
+        );
+      });
+      await scheduler.wait(busyMs * 2);
+
+      await expect(clearAlarms()).rejects.toThrow(blocked.id.toString());
+    } finally {
+      await abortAllDurableObjects();
+      await resetStorage();
+    }
   });
 });

@@ -59,6 +59,8 @@ const reached = new Map<
  * namespace shares their methods, and resetting runs in its object.
  */
 const note = (namespace: DurableObjectNamespace, id: DurableObjectId) => {
+  // Core's tests set DURABLE_OBJECT_JURISDICTION: "none" (vite.config.ts), so
+  // jurisdiction sub-namespaces aren't used here.
   if (namespaces.includes(namespace)) {
     reached.set(id.toString(), { namespace, id });
   }
@@ -151,32 +153,87 @@ const wakeStorage = async (): Promise<void> => {
 };
 
 /**
+ * How many objects `clearAlarms` wakes at once. Firing hundreds of
+ * `runInDurableObject` calls together floods the isolate and the test pool's
+ * single runner object (`importModule` runs inside it), starving the 5 s
+ * deadline past Vitest's 10 s hook limit.
+ */
+export const alarmClearConcurrency = 8;
+
+/**
  * Deletes the alarm of every object reached since the last reset that
- * was ever made (one never made has none, `stored`), as a
- * file's tests end. A change to many of core's objects sets their alarm
- * for later, a person's own Brain store's a minute on (packages/brain-next
- * store.ts `#armAlarm`), and nothing in a file's tests runs or clears it.
- * Left set, it fired after the file's last test, and its call into the
- * object imported core's main module over the file's channel to Vitest,
- * which Vitest was closing: the run failed on "Closing rpc while
- * "resolve" was pending" though every test passed (background-calls.ts;
- * merge queue, December 2026). An alarm a test means to see it sets and
- * runs inside that test. An alarm already running is left to finish: the
- * quiet wait that follows waits for it (`backgroundCallsQuiet`). Bounded
- * as the reset's wakes are: an object still busy with a request a test
- * left going is reset with the rest by the next file.
+ * was ever made (one never made has none, `stored`), after a file's tests
+ * and background work settle (`start-each-file.ts`). A change to many of
+ * core's objects sets their alarm for later, a person's own Brain store's
+ * a minute on (packages/brain-next store.ts `#armAlarm`), and nothing in a
+ * file's tests runs or clears it. Left set, it fired after the file's last
+ * test, and its call into the object imported core's main module over the
+ * file's channel to Vitest, which Vitest was closing: the run failed on
+ * "Closing rpc while "resolve" was pending" though every test passed
+ * (background-calls.ts; merge queue, December 2026).
+ *
+ * Wakes at most {@link alarmClearConcurrency} objects at a time so a file
+ * with hundreds of stored objects (`channels-slack.test.ts`) never floods
+ * the isolate past Vitest's 10 s hook timeout. Fails loudly with any
+ * listing or deletion error, or with the outstanding IDs if clean-up
+ * cannot finish within {@link wakeTimeoutMs}.
  */
 export const clearAlarms = async (): Promise<void> => {
-  const objects = await stored();
-  const cleared = Promise.allSettled(
-    objects.map(async ({ namespace, id }) => {
-      await runInDurableObject(namespace.get(id), async (_object, state) => {
-        await state.storage.deleteAlarm();
-      });
-    })
-  );
+  const timer = new AbortController();
   // `scheduler.wait`, which a test's fake timers leave alone.
-  await Promise.race([cleared, scheduler.wait(wakeTimeoutMs)]);
+  const deadline = (async (): Promise<"time up" | "aborted"> => {
+    try {
+      await scheduler.wait(wakeTimeoutMs, { signal: timer.signal });
+      return "time up";
+    } catch {
+      return "aborted";
+    }
+  })();
+  try {
+    const objects = await Promise.race([stored(), deadline]);
+    if (objects === "time up" || objects === "aborted") {
+      throw new Error(
+        `clearAlarms timed out after ${wakeTimeoutMs}ms while listing stored objects`
+      );
+    }
+    const outstanding = new Set(objects.map(({ id }) => id.toString()));
+    for (
+      let start = 0;
+      start < objects.length;
+      start += alarmClearConcurrency
+    ) {
+      const batch = objects.slice(start, start + alarmClearConcurrency);
+      // oxlint-disable-next-line no-await-in-loop -- bounded batches of 8
+      const outcome = await Promise.race([
+        Promise.all(
+          batch.map(async ({ namespace, id }) => {
+            try {
+              await runInDurableObject(
+                namespace.get(id),
+                async (_object, state) => {
+                  await state.storage.deleteAlarm();
+                }
+              );
+              outstanding.delete(id.toString());
+            } catch (error) {
+              throw new Error(
+                `clearAlarms failed for object ${id.toString()}`,
+                { cause: error }
+              );
+            }
+          })
+        ),
+        deadline,
+      ]);
+      if (outcome === "time up" || outcome === "aborted") {
+        throw new Error(
+          `clearAlarms timed out after ${wakeTimeoutMs}ms with ${outstanding.size} object(s) left: ${[...outstanding].join(", ")}`
+        );
+      }
+    }
+  } finally {
+    timer.abort();
+  }
 };
 
 /**

@@ -369,14 +369,19 @@ export const draftRunOf = async (
   env: Env,
   by: Pick<Identity, "userId" | "role" | "teams" | "staff">,
   app: AppId,
-  admitted?: WriterRoles
+  options: {
+    readonly admitted?: WriterRoles;
+    readonly origin?: DraftCallOptions["origin"];
+  } = {}
 ): Promise<DraftRun> => {
-  if (admitted === undefined) {
+  if (options.admitted === undefined) {
     await editableApp(env, by, app);
-  } else if (!admitted.appBuilder) {
+  } else if (!options.admitted.appBuilder) {
     throw roleErrors.create("role.forbidden");
   }
-  const { shown, seed } = await appPreview(env, app).run();
+  const { shown, seed } = await appPreview(env, app).run(
+    options.origin !== "agent"
+  );
   // An App with no server code has nothing to call.
   if (shown.run === undefined) {
     throw appErrors.create("app.not_running");
@@ -877,7 +882,10 @@ export const callDraftOn = async (
 ): Promise<FunctionAnswer> => {
   let run: DraftRun;
   try {
-    run = await draftRunOf(env, by, app, options.admitted);
+    run = await draftRunOf(env, by, app, {
+      admitted: options.admitted,
+      origin: options.origin,
+    });
   } catch (error) {
     if (!(isExpectedError(error) && error.code === "page.build_slow")) {
       throw error;

@@ -741,9 +741,11 @@ export class AppPreview extends CoreObject {
    * A call never waits for a build: with none kept, it is refused at once,
    * with why the draft's build failed, or else as still being prepared
    * (`page.build_slow`) while the build it starts runs, for the frame's
-   * update or the next open to hand out.
+   * update or the next open to hand out. `viewer` is false for the agent's
+   * own calls (`buildCall`), which don't count as a viewer having the
+   * preview open (preview-reports.ts).
    */
-  async run(): Promise<{
+  async run(viewer = true): Promise<{
     shown: {
       revision: number;
       own: boolean;
@@ -752,7 +754,9 @@ export class AppPreview extends CoreObject {
     };
     seed: string;
   }> {
-    this.#reports.markOpen();
+    if (viewer) {
+      this.#reports.markOpen();
+    }
     const stored = this.#stored();
     const { revision } = stored;
     const pageless = await this.#pagelessRun(revision);

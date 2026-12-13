@@ -1759,8 +1759,10 @@ export class BuildApi extends RunApi {
         let loaded: DraftRun | undefined;
         let kind: "query" | "mutation" | "action";
         try {
-          // What the preview shows, as a builder's call runs it.
-          run = await draftRunOf(this.env, by, id);
+          // What the preview shows, as a builder's call runs it: the agent's
+          // own calls never count as a viewer having the preview open
+          // (preview-reports.ts).
+          run = await draftRunOf(this.env, by, id, { origin: "agent" });
           loaded = run;
           const fn = Object.hasOwn(run.release.app.functions, method)
             ? run.release.app.functions[method]
