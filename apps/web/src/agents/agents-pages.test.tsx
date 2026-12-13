@@ -348,6 +348,9 @@ const Overview = ({
   );
 };
 
+const bannerDescription = () =>
+  document.querySelector('[data-slot="alert-description"]')?.textContent;
+
 /** The overview's tabs, by their words, and which is chosen. */
 const tabs = () =>
   [...document.querySelectorAll("[role='tab']")].map((tab) => ({
@@ -760,6 +763,25 @@ describe("the company's agents, on pages of their own", () => {
         cards: [{ name: "Scribe", to: "/agents/agent-scribe", chat: [] }],
         scribe: "ScribeScribe's job.",
       });
+    });
+
+    it("offers setup in the banner only to people who can make agents", async () => {
+      const scribe = agentOf("agent-scribe", "Scribe", { ownerId: "user-me" });
+      await mounted(
+        <Overview makes={false} managed={undefined} own={[scribe]} />
+      );
+      expect(bannerDescription()).toBe(
+        "They don't answer in chats or Teams for now."
+      );
+
+      const setup =
+        "They don't answer in chats or Teams for now. You can still set them up and change them here.";
+      await remounted(
+        <Overview makes={false} makesOwn managed={undefined} own={[scribe]} />
+      );
+      expect(bannerDescription()).toBe(setup);
+      await remounted(<Overview at="organization" makes managed={allShared} />);
+      expect(bannerDescription()).toBe(setup);
     });
 
     it("puts New agent first in each grid for whoever may make one there, and nothing at the header's end", async () => {

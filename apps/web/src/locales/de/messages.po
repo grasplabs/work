@@ -22306,8 +22306,8 @@ msgid "They can do the chat whenever it suits them."
 msgstr "Sie können das Gespräch führen, wann es ihnen passt."
 
 #: src/agents/agents-off.tsx
-msgid "They don't answer in chats or Teams for now. You can still set them up and change them here."
-msgstr "In Chats und in Teams antworten sie vorerst nicht. Einrichten und ändern können Sie sie hier trotzdem."
+msgid "They don't answer in chats or Teams for now."
+msgstr "In Chats und in Teams antworten sie vorerst nicht."
 
 #: src/drafts/draft-history.tsx
 msgid "They go, for everyone who builds it. Its history in Settings keeps them, so you can bring them back."
@@ -26709,6 +26709,10 @@ msgstr "Sie können nur mit einem Team teilen, in dem Sie sind, oder mit allen, 
 #: src/brain/memory-share.tsx
 msgid "You can share with a team of yours, or with everyone, once it has three people or more."
 msgstr "Sie können mit einem Ihrer Teams oder mit allen teilen, sobald es drei oder mehr Personen hat."
+
+#: src/agents/agents-off.tsx
+msgid "You can still set them up and change them here."
+msgstr "Einrichten und ändern können Sie sie hier trotzdem."
 
 #: ../research/client/info.tsx
 msgid "You can stop recording at any time from your private link. That deletes every recording of your interview and records nothing more, while your interview stays. Deleting your interview deletes its recordings too."

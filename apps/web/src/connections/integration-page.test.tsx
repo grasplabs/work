@@ -846,7 +846,9 @@ const appsIn = (label: string): string[] =>
 
 /** What the page shows of itself, as a reader goes through it. */
 const view = () => ({
-  title: document.querySelector("h1")?.textContent,
+  headings: [...document.querySelectorAll("h1")].map(
+    (heading) => heading.textContent
+  ),
   under: document.querySelector("header p")?.textContent,
   accounts: rows().length,
   tools: card() !== undefined,
@@ -1925,7 +1927,7 @@ describe("the Connectors pages, back from a sign-in", () => {
 
     expect({ overview, settings, back }).toStrictEqual({
       overview: {
-        title: "HubSpot",
+        headings: ["HubSpot"],
         under: "Composio·Other·Connected",
         accounts: 0,
         tools: false,
@@ -1933,14 +1935,14 @@ describe("the Connectors pages, back from a sign-in", () => {
         toast: "HubSpot is connected",
       },
       settings: {
-        title: "HubSpot",
+        headings: ["HubSpot"],
         under: "Settings",
         accounts: 1,
         tools: true,
         hero: false,
       },
       back: {
-        title: "HubSpot",
+        headings: ["HubSpot"],
         under: "Composio·Other·Connected",
         accounts: 0,
         tools: false,

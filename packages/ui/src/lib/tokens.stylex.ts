@@ -89,7 +89,6 @@ export const colors = stylex.defineConsts({
   inputBorderHover: "var(--damsko-input-border-hover)",
   inputBorderInvalid: "var(--damsko-input-border-invalid)",
   inputBorderFocus: "var(--damsko-input-border-focus)",
-  inputFocusHalo: "var(--damsko-input-focus-halo)",
   inputFocusHaloInvalid: "var(--damsko-input-focus-halo-invalid)",
   promptInputBorderFocus: "var(--damsko-prompt-input-border-focus)",
   // Checkbox: checkbox.

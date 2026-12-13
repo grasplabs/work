@@ -1156,9 +1156,9 @@ const styles = stylex.create({
   // The card: text over the footer, the one corner of the prompt input, drawn crisp: a hairline
   // edge, the outline Button's own, and a short, tight lift under it rather than a wide soft
   // shadow. Its parts keep their own insets (the text 16px, the footer's buttons 8px, which the
-  // card's corner nests round). While the text has focus the edge goes a step stronger (a field's
-  // edge under a pointer): no ring and no halo, the caret says where the words go. The card's own
-  // edge, never the shared field-edge-focus, so every other field keeps its stronger focus.
+  // card's corner nests round). While the text has focus the edge takes prompt-input-border-focus:
+  // no ring and no halo, the caret says where the words go. The card's own lighter edge, never the
+  // shared input-border-focus, so every other field keeps its 3:1 focus.
   card: {
     [iconVars.size]: size.iconSm,
     [iconVars.stroke]: size.iconStroke,
@@ -1178,8 +1178,8 @@ const styles = stylex.create({
     backgroundColor: { default: colors.card, ":disabled": colors.muted },
     boxShadow: {
       default: `inset 0 0 0 ${size.hairline} ${colors.bevelMutedBorder}, ${cardLift}`,
-      // Writing in it: a crisp hairline in every field's focus edge, with no outer halo.
-      ":has([contenteditable=true]:focus)": `inset 0 0 0 ${size.hairline} ${colors.inputBorderFocus}, ${cardLift}`,
+      // Writing in it: the prompt input's own lighter focus hairline, with no outer halo.
+      ":has([contenteditable=true]:focus)": `inset 0 0 0 ${size.hairline} ${colors.promptInputBorderFocus}, ${cardLift}`,
     },
     color: colors.foreground,
     cursor: { default: "text", ":disabled": "not-allowed" },
@@ -1221,11 +1221,11 @@ const styles = stylex.create({
     borderRadius: CAPSULE_CORNER,
     cornerShape: "round",
     // Flat and calm: a hairline edge and a one-pixel contact shadow in the faintest shade, barely
-    // there and never a halo under it, in light and dark alike. Writing in it, the edge itself takes
-    // every field's focus edge, crisp one pixel, with no halo.
+    // there and never a halo under it, in light and dark alike. Writing in it, the edge takes
+    // prompt-input-border-focus, crisp one pixel, with no halo.
     boxShadow: {
       default: `inset 0 0 0 ${size.hairline} ${colors.border}, 0 1px 1px ${colors.shadowColorFaint}`,
-      ":has([contenteditable=true]:focus)": `inset 0 0 0 ${size.hairline} ${colors.inputBorderFocus}, 0 1px 1px ${colors.shadowColorFaint}`,
+      ":has([contenteditable=true]:focus)": `inset 0 0 0 ${size.hairline} ${colors.promptInputBorderFocus}, 0 1px 1px ${colors.shadowColorFaint}`,
     },
     // Opening into a card and closing back, the corner eases as the edge does on focus; under reduced
     // motion it is simply the other shape.

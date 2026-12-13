@@ -12,13 +12,16 @@ import { PageBanner } from "../frame/page-banner.tsx";
 // `AssistantSettingsNote`.
 
 /** The note across the top of the agents pages that agents don't answer yet. */
-export const AgentsOff = () => {
+export const AgentsOff = ({ readOnly = false }: { readOnly?: boolean }) => {
   const { t } = useLingui();
   return (
     <PageBanner cause="agents-off" shows variant="info">
       <AlertTitle>{t`Agents don't answer yet`}</AlertTitle>
       <AlertDescription>
-        {t`They don't answer in chats or Teams for now. You can still set them up and change them here.`}
+        {t`They don't answer in chats or Teams for now.`}
+        {readOnly ? null : (
+          <> {t`You can still set them up and change them here.`}</>
+        )}
       </AlertDescription>
     </PageBanner>
   );

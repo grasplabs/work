@@ -47,7 +47,7 @@ import { useChange } from "./use-change.ts";
 // now starts a question in the chat, its name a mention token); three
 // questions to ask of it on a wash of its colour (connector-hero.tsx); what
 // it is for, the workflows that use it and a strip of its few facts
-// (connector-information.tsx). The sidebar and the crumbs lead back to
+// (connector-information.tsx). The sidebar leads back to
 // Connectors, so the column has no way back of its own. Its settings
 // (`?tab=settings`, from Settings in the head), under the way back to the
 // overview: a row for each account (who connected it and when, who can use it, where
