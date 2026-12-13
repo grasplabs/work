@@ -845,7 +845,7 @@ const deployerBinding = (
 
 describe("the admin's private services", () => {
   it("rejects a second lab caller and a lab accepting another stage's staff tokens", () => {
-    const labFile = "apps/interview-lab/wrangler.jsonc";
+    const labFile = "apps/research/wrangler.jsonc";
     expect(
       adminServiceErrors([
         { file: adminFile, text: adminBinding(adminAud) },

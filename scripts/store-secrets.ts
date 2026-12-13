@@ -49,7 +49,7 @@ const root = path.join(import.meta.dirname, "..");
 const configs = [
   "apps/deployer/wrangler.jsonc",
   "apps/admin/wrangler.jsonc",
-  "apps/interview-lab/wrangler.jsonc",
+  "apps/research/wrangler.jsonc",
   "apps/router/wrangler.jsonc",
 ];
 

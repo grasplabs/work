@@ -9,9 +9,16 @@ import type {
   VoiceSessionJoin,
 } from "@grasp-os/shared/interview-voice";
 
-import { closeVoice, farewell, isRefused, openVoice } from "./api.ts";
+import {
+  closeVoice,
+  discardVoice,
+  farewell,
+  isRefused,
+  openVoice,
+} from "./api.ts";
 import type { Refused } from "./api.ts";
 import { beforeLeave } from "./kept.ts";
+import { recordVoice } from "./research-audio.ts";
 import { leadsIn, summaryChars } from "./summary-words.ts";
 
 // The interview held as one live conversation with Grasp's ElevenLabs
@@ -38,7 +45,7 @@ import { leadsIn, summaryChars } from "./summary-words.ts";
 // (`noteFunction`): the page checks each fact against what it heard
 // (loop.ts) and keeps it.
 //
-// Nothing said leaves the page but to ElevenLabs and core. The SDK and the
+// Consented Research audio goes to its own private service (research-audio.ts). The SDK and the
 // audio transport it brings are loaded when a conversation begins, never
 // with the page: they are large, and only a talk needs them.
 
@@ -118,6 +125,7 @@ export interface Live {
   typing: () => void;
   /** Tells him something mid-conversation, as context, not as their words: time is up. */
   nudge: (note: string) => void;
+  record: (muted: boolean) => void;
   setMuted: (muted: boolean) => Promise<void>;
   /**
    * Stops his voice here at once, or lets it be heard again: what is
@@ -303,6 +311,7 @@ export const joinAgent = async (
   opening: AgentOpening = noOpening
 ): Promise<Live | null> => {
   let closed = false;
+  let recording: ReturnType<typeof recordVoice> = null;
   /** The conversation as heard here: what his notes are checked against. */
   const said: VoiceLine[] = [];
   /** Their stretch being heard now, and how many came before. */
@@ -462,6 +471,9 @@ export const joinAgent = async (
         [notThemFunction]: () => {
           if (!closed && ending !== "notThem") {
             ending = "notThem";
+            recording?.discard();
+            // What was already sent of it goes too, told now: the page may go during his goodbye.
+            discardVoice(join.pass);
             window.clearTimeout(notThemTimer);
             on.discard();
             // Typed, his last line comes whole and is soon read: no voice to wait out.
@@ -498,6 +510,9 @@ export const joinAgent = async (
         },
       },
       onStatusChange: ({ status }) => {
+        if (status === "disconnecting" || status === "disconnected") {
+          recording?.stop();
+        }
         if (!closed && status === "connecting") {
           on.doing("initializing");
         }
@@ -661,6 +676,7 @@ export const joinAgent = async (
         }
       },
       onDisconnect: (details) => {
+        recording?.stop();
         window.clearInterval(quietWatch);
         if (!closed) {
           closed = true;
@@ -700,6 +716,7 @@ export const joinAgent = async (
     };
     let closing: Promise<void> | undefined;
     const close = async (): Promise<void> => {
+      recording?.stop();
       window.clearInterval(quietWatch);
       if (!closed) {
         closed = true;
@@ -788,7 +805,13 @@ export const joinAgent = async (
         }
       },
       // A conversation without sound has no microphone to mute and no voice to hush.
+      record: (muted) => {
+        if (!closed && !textOnly && ending === null) {
+          recording ??= recordVoice(conversation, join.pass, muted);
+        }
+      },
       setMuted: async (muted) => {
+        recording?.mute(muted);
         if (!closed && !textOnly) {
           conversation.setMicMuted(muted);
         }
@@ -998,6 +1021,17 @@ const takeWarm = async (
   return opened;
 };
 
+/** How each joined conversation ends once core no longer holds it, by its pass (`voiceLost`). */
+const lostBy = new Map<string, () => void>();
+
+/**
+ * Core no longer holds the conversation on `pass` (the research lab's
+ * renewal was refused): the page ends it, as one that dropped.
+ */
+export const voiceLost = (pass: string): void => {
+  lostBy.get(pass)?.();
+};
+
 /**
  * Joins a live conversation for `request`, without sound when `textOnly`:
  * the conversation, or why core opened none; null when core opened one but
@@ -1053,6 +1087,7 @@ export const joinLive = async (
   const notAskedAgain = (): void => {
     unhook?.();
     listening.abort();
+    lostBy.delete(pass);
   };
   const onPageHide = (): void => {
     if (gone) {
@@ -1069,6 +1104,17 @@ export const joinLive = async (
     on.ended();
   };
   unhook = beforeLeave(onPageHide);
+  lostBy.set(pass, () => {
+    if (gone) {
+      return;
+    }
+    gone = true;
+    // Core let it go already: there is nothing to tell it.
+    told = true;
+    notAskedAgain();
+    void live.close();
+    on.ended();
+  });
   window.addEventListener("pagehide", onPageHide, {
     once: true,
     signal: listening.signal,

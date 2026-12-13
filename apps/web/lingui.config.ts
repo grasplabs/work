@@ -13,7 +13,7 @@ export default defineConfig({
   catalogs: [
     {
       path: "<rootDir>/src/locales/{locale}/messages",
-      include: ["<rootDir>/src"],
+      include: ["<rootDir>/src", "<rootDir>/../research/client"],
       exclude: ["**/*.test.ts", "**/*.test.tsx"],
     },
   ],

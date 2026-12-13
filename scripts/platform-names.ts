@@ -14,6 +14,7 @@ import {
   packagesBucketName,
   platformWorkerName,
   releasesBucketName,
+  researchAudioBucketName,
   routerHostsName,
   stageNamed,
 } from "@grasp-os/shared/names";
@@ -31,6 +32,7 @@ const names: Record<string, string> = {
   deployerDatabase: platformDatabaseName("deployer", stage),
   releasesBucket: releasesBucketName(stage),
   packagesBucket: packagesBucketName(stage),
+  researchAudioBucket: researchAudioBucketName(stage),
   routerHosts: routerHostsName(stage),
   clientsNamespace: clientsNamespace(stage),
   accountId: platformAccountId,

@@ -110,7 +110,7 @@ const consumer = (name: string) => [
 ];
 
 describe("the interview lab's Worker for cf", () => {
-  const labText = configOf("interview-lab");
+  const labText = configOf("research");
 
   it.each(["production", "staging"] as const)(
     "deploys %s without provider credentials and binds only its own stage's keys",
@@ -125,6 +125,7 @@ describe("the interview lab's Worker for cf", () => {
         service: bindingOf(admin, "INTERVIEW_LAB"),
         assets: lab.assets,
         files: bindingOf(lab, "ASSETS"),
+        sender: bindingOf(lab, "RESEARCH_MAIL")?.allowedSenderAddresses,
         metadata: bindingOf(lab, "VERSION_METADATA"),
         object: bindingOf(lab, "LAB"),
         classes: lab.exports,
@@ -132,12 +133,19 @@ describe("the interview lab's Worker for cf", () => {
           "LAB_AGENTS",
           "LAB_MISTRAL_KEY",
           "LAB_ELEVENLABS_KEY",
+          "LAB_TURNSTILE_SECRET",
+          "LAB_TURNSTILE_SITE_KEY",
         ].map((key) => bindingOf(lab, key)),
         agents: bindingOf(configured, "LAB_AGENTS")?.secretName,
       }).toStrictEqual({
         service: { type: "worker", worker: lab.name, exportName: "LabAdmin" },
         assets: { runWorkerFirst: true },
         files: { type: "assets" },
+        sender: [
+          stage === "staging"
+            ? "onboarding@mail.staging.joingrasp.app"
+            : "onboarding@mail.joingrasp.app",
+        ],
         metadata: { type: "version-metadata" },
         object: {
           type: "durable-object",
@@ -147,7 +155,7 @@ describe("the interview lab's Worker for cf", () => {
         classes: {
           InterviewLab: { type: "durable-object", storage: "sqlite" },
         },
-        unconfigured: [undefined, undefined, undefined],
+        unconfigured: [undefined, undefined, undefined, undefined, undefined],
         agents: stage === "production" ? "LAB_AGENTS" : "LAB_AGENTS_STAGING",
       });
     }
@@ -625,7 +633,7 @@ const workspaceImports = (entry: string): string[] => {
 describe("the cf configs as Vite's Cloudflare plugin loads them", () => {
   it("load from their own files and the repo's scripts alone, reaching no workspace package", () => {
     expect(
-      ["admin", "deployer", "interview-lab"].flatMap((app) =>
+      ["admin", "deployer", "research"].flatMap((app) =>
         workspaceImports(
           path.join(import.meta.dirname, `../apps/${app}/cloudflare.config.ts`)
         )

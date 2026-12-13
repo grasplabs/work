@@ -348,7 +348,7 @@ jobs:
       # stage; a stage without its Access application (CF_ACCESS_AUD and
       # CF_ACCESS_ISS), which would lock staff out, isn't deployed
       # (scripts/cf-worker.ts).
-      - name: Deploy the interview lab and then the admin that binds it
+      - name: Deploy Research and then the admin that binds it
         if: ${{ !inputs.secrets-only && steps.head.outputs.current == 'true' }}
         run: |
           set -euo pipefail
@@ -358,7 +358,8 @@ jobs:
           # the deployer's alone.
           STORED_SECRETS=$(cf secrets-store secrets list --store-id "$SECRETS_STORE_ID" --per-page 100 | jq -r '[.[].name] | join(",")')
           export STORED_SECRETS
-          for app in interview-lab admin; do
+          bash scripts/research-storage.sh
+          for app in research admin; do
             (cd "apps/$app" && env -u ALERTS_MAIL_FROM -u ALERTS_MAIL_TO node ../../scripts/cf-deploy.ts --mode "$STAGE" --message "deploy-platform $GITHUB_SHA")
           done
       # The package builder's smoke test (scripts/builder-smoke.ts): a

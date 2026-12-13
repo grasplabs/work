@@ -177,6 +177,31 @@ export const unlockAudio = (): void => {
   })();
 };
 
+/**
+ * Two short soft notes through the page's own audio, on a press: whether their speakers work,
+ * with nothing fetched. The press also lets his voice be heard later.
+ */
+export const playTestSound = (): void => {
+  unlockAudio();
+  const made = audio();
+  if (made === null) {
+    return;
+  }
+  const start = made.currentTime + 0.05;
+  for (const [index, hertz] of [523.25, 783.99].entries()) {
+    const at = start + index * 0.22;
+    const tone = made.createOscillator();
+    const loudness = made.createGain();
+    tone.frequency.value = hertz;
+    loudness.gain.setValueAtTime(0.0001, at);
+    loudness.gain.exponentialRampToValueAtTime(0.3, at + 0.02);
+    loudness.gain.exponentialRampToValueAtTime(0.0001, at + 0.4);
+    tone.connect(loudness).connect(made.destination);
+    tone.start(at);
+    tone.stop(at + 0.45);
+  }
+};
+
 /** The page's language, as the voice takes it. */
 const languageNow = () => {
   const parsed = interviewLocaleSchema.safeParse(i18n.locale);

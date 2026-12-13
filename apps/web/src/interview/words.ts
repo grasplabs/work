@@ -2,6 +2,7 @@ import type { FactTag } from "@grasp-os/shared/interview-turn";
 import { useLingui } from "@lingui/react/macro";
 
 import type { Locale } from "../i18n.ts";
+import type { MicProblem } from "./mic.ts";
 
 // What an interview says by itself, in the language on screen: what
 // Stephen's conversation is opened with and told, what the bar says when
@@ -54,7 +55,19 @@ export interface LoopWords {
   offline: string;
   /** The conversation is open in another tab now: this one stands still until they take it back. */
   elsewhere: string;
+  /** Why the microphone can't be had and what to do, where the interview is spoken only (a research one). */
+  micHelp: Record<MicProblem, string>;
 }
+
+/** Why the microphone can't be had, and what to do about it: for interviews that are spoken only. */
+export const useMicHelp = (): Record<MicProblem, string> => {
+  const { t } = useLingui();
+  return {
+    blocked: t`Your browser blocked the microphone. Allow it for this site in your browser’s address bar or settings, then try again.`,
+    missing: t`No microphone was found. Connect one, or choose another in your device’s sound settings, then try again.`,
+    unsupported: t`This browser can’t use a microphone, which the interview needs. Contact info@joingrasp.com for help.`,
+  };
+};
 
 /** The words of the conversation, in `locale`. */
 export const useLoopWords = (locale: Locale): LoopWords => {
@@ -97,6 +110,7 @@ export const useLoopWords = (locale: Locale): LoopWords => {
     dropped: t`The conversation with Stephen was cut off. What you said is kept, and it goes on by itself in a moment.`,
     offline: t`No connection. What you said is kept, and the conversation goes on by itself once you're back online.`,
     elsewhere: t`This interview is open in another tab. Go on there, or continue here.`,
+    micHelp: useMicHelp(),
   };
 };
 

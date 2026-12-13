@@ -1,0 +1,119 @@
+import type {
+  LabDetail,
+  LabInvite,
+  LabRow,
+  PersonaVersion,
+} from "@grasp-os/shared/interview-lab";
+
+import { assessmentOf } from "./assessment.ts";
+import { progressStats } from "./progress.ts";
+import type { LabProgress } from "./progress.ts";
+import { unknownConfiguration } from "./providers.ts";
+
+export interface StudyInterview {
+  // Staff can find a participant by name while the live interviewer sees only the role.
+  participantName?: string;
+  recordingConsent?: number;
+  recordedMs?: number;
+  finalUpload?: { pass: string; until: number };
+  metrics?: LabRow["metrics"];
+  configuration?: LabDetail["configuration"];
+  id: string;
+  invite: LabInvite;
+  personaVersion?: PersonaVersion;
+  discovered?: number[];
+  email?: string;
+  delivery?: LabRow["delivery"];
+  returning?: boolean;
+  message?: string;
+  agent: string;
+  build: string;
+  createdAt: number;
+  expiresAt: number;
+  invitation: string | null;
+  session: string | null;
+  revoked: boolean;
+  notice: number | null;
+  state: LabProgress;
+  notes: LabDetail["notes"];
+  review: LabDetail["review"];
+  grader: string | null;
+  findings: LabDetail["findings"];
+  reviewStatus: LabDetail["reviewStatus"];
+  reviewAt: number | null;
+  reviewAttempts: number;
+  voice: { pass: string; until: number; deadline: number } | null;
+  voiceStarts: number;
+  speechCharacters: number;
+}
+
+const statusOf = (record: StudyInterview): LabRow["status"] => {
+  if (record.revoked) {
+    return "revoked";
+  }
+  if (record.state.completedAt !== null) {
+    return "completed";
+  }
+  if (record.state.consentAt !== null) {
+    return "started";
+  }
+  return record.session === null ? "invited" : "opened";
+};
+
+export const resultsOf = (record: StudyInterview, reviewing = false) => {
+  const { progress } = record.state;
+  if (progress?.person !== "completed") {
+    return null;
+  }
+  return assessmentOf(
+    progress,
+    record.personaVersion,
+    record.discovered,
+    reviewing || record.reviewStatus === "pending",
+    record.invite.locale
+  );
+};
+
+export const rowOf = (record: StudyInterview): LabRow => ({
+  ...record.invite,
+  name: record.participantName ?? record.invite.name,
+  metrics: record.metrics,
+  recordedMs: record.recordedMs,
+  ...(record.email !== undefined && {
+    email: record.email,
+    delivery: record.delivery,
+    returning: record.returning,
+  }),
+  ...(record.personaVersion && { personaName: record.personaVersion.name }),
+  score: resultsOf(record)?.score ?? undefined,
+  id: record.id,
+  createdAt: record.createdAt,
+  expiresAt: record.expiresAt,
+  status: statusOf(record),
+  completedAt: record.state.completedAt,
+  review: record.review,
+  ...progressStats(record.state),
+});
+
+export const detailOf = (
+  record: StudyInterview,
+  access: LabDetail["access"],
+  reviewing = false
+): LabDetail => ({
+  access,
+  ...rowOf(record),
+  personaVersion: record.personaVersion,
+  assessment: resultsOf(record, reviewing) ?? undefined,
+  build: record.build,
+  grader: record.grader,
+  agent: record.agent,
+  configuration: record.configuration ?? unknownConfiguration,
+  consentAt: record.state.consentAt,
+  progress: record.state.progress,
+  feedback: record.state.feedback,
+  notes: record.notes,
+  lineTimes: record.state.lineTimes,
+  corrected: record.state.corrected,
+  findings: record.findings,
+  reviewStatus: reviewing ? "pending" : record.reviewStatus,
+});

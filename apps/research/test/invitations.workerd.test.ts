@@ -1,0 +1,230 @@
+import { platformMailSender } from "@grasp-os/shared/names";
+import { reset, runInDurableObject } from "cloudflare:test";
+import { env } from "cloudflare:workers";
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vite-plus/test";
+
+import {
+  emailLimitKeys,
+  enrollmentConfig,
+  pruneEmailLimits,
+  reserveEmail,
+  sendInvitation,
+  verifyEnrollment,
+} from "../src/invitations.ts";
+
+const reserveSend = async (
+  storage: DurableObjectStorage,
+  recipient: string,
+  address: string | null,
+  dailyLimit: number
+) =>
+  reserveEmail(storage, await emailLimitKeys(recipient, address), dailyLimit);
+
+const ip = "192.0.2.1";
+const email = "person@example.com";
+const settings = {
+  LAB_ORIGIN: "https://research.test",
+  LAB_TURNSTILE_SITE_KEY: "public",
+  LAB_TURNSTILE_SECRET: "private",
+  RESEARCH_MAIL: {
+    send: vi.fn<(message: EmailMessageBuilder) => Promise<EmailSendResult>>(),
+  },
+};
+
+describe("Research invitations", () => {
+  beforeEach(reset);
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.useRealTimers();
+  });
+
+  it("only exposes the public key when both verification and mail are configured", async () => {
+    await expect(enrollmentConfig(settings)).resolves.toStrictEqual({
+      enabled: true,
+      siteKey: "public",
+    });
+    const closed = { enabled: false, siteKey: null };
+    await expect(
+      enrollmentConfig({ ...settings, RESEARCH_MAIL: undefined })
+    ).resolves.toStrictEqual(closed);
+    await expect(
+      enrollmentConfig({
+        ...settings,
+        LAB_TURNSTILE_SECRET: {
+          get: vi
+            .fn<() => Promise<string>>()
+            .mockRejectedValue(new Error("unavailable")),
+        },
+      })
+    ).resolves.toStrictEqual(closed);
+  });
+
+  it("checks the participant's challenge and IP with Turnstile and requires this host", async () => {
+    const request = vi.fn<typeof fetch>();
+    vi.stubGlobal("fetch", request);
+    const success = {
+      success: true,
+      action: "enroll",
+      hostname: "research.test",
+    };
+    request
+      .mockResolvedValueOnce(Response.json(success))
+      .mockResolvedValueOnce(Response.json({ ...success, action: "other" }))
+      .mockResolvedValueOnce(
+        Response.json({ ...success, hostname: "other.test" })
+      )
+      .mockResolvedValueOnce(Response.json({ ...success, success: false }))
+      .mockResolvedValueOnce(Response.json(success, { status: 503 }))
+      .mockResolvedValueOnce(
+        Response.json({ ...success, extra: "x".repeat(16_384) })
+      )
+      .mockRejectedValueOnce(new Error("offline"));
+    await expect(
+      verifyEnrollment(settings, "challenge", ip)
+    ).resolves.toBeTruthy();
+    expect(request.mock.calls[0]?.[0]).toBe(
+      "https://challenges.cloudflare.com/turnstile/v0/siteverify"
+    );
+    const body = request.mock.calls[0]?.[1]?.body;
+    expect(body instanceof URLSearchParams && body.toString()).toBe(
+      "secret=private&response=challenge&remoteip=192.0.2.1"
+    );
+    const rejected = await Promise.all(
+      [
+        "other-action",
+        "other-host",
+        "expired",
+        "unavailable",
+        "oversize",
+        "offline",
+      ].map(async (token) => await verifyEnrollment(settings, token, ip))
+    );
+    expect(rejected).toStrictEqual([false, false, false, false, false, false]);
+  });
+
+  it("shares the recipient cooldown with staff and expires public IP limits", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    const noon = Date.UTC(2026, 1, 1, 12);
+    vi.setSystemTime(noon);
+    await runInDurableObject(
+      env.LAB.getByName("research"),
+      async (_, { storage }) => {
+        const reserve = async (recipient: string, address: string | null) =>
+          await reserveSend(storage, recipient, address, 6);
+        await expect(reserve(email, ip)).resolves.toBe("reserved");
+        await expect(reserve(email.toUpperCase(), null)).resolves.toBe(
+          "cooldown"
+        );
+        const attempts = await Promise.all(
+          Array.from(
+            { length: 5 },
+            async (_item, i) => await reserve(`other${i}@example.com`, ip)
+          )
+        );
+        expect(attempts.filter((status) => status === "reserved")).toHaveLength(
+          4
+        );
+        expect(pruneEmailLimits(storage)).toBe(noon + 900_000);
+        vi.setSystemTime(noon + 900_000);
+        await expect(reserve(email, ip)).resolves.toBe("reserved");
+      }
+    );
+  });
+
+  it("resets the global budget at UTC midnight after short-lived counters expire", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    const noon = Date.UTC(2026, 1, 1, 12);
+    vi.setSystemTime(noon);
+    await runInDurableObject(
+      env.LAB.getByName("research"),
+      async (_, { storage }) => {
+        await expect(reserveSend(storage, email, ip, 1)).resolves.toBe(
+          "reserved"
+        );
+        await expect(
+          reserveSend(storage, "staff@example.com", null, 1)
+        ).resolves.toBe("limited");
+        vi.setSystemTime(noon + 1_800_000);
+        const midnight = Date.UTC(2026, 1, 2);
+        expect(pruneEmailLimits(storage)).toBe(midnight);
+        vi.setSystemTime(midnight);
+        expect(pruneEmailLimits(storage)).toBeNull();
+        await expect(
+          reserveSend(storage, "staff@example.com", null, 1)
+        ).resolves.toBe("reserved");
+      }
+    );
+  });
+
+  it("charges public repeats equally and preserves the budget on staff cooldown", async () => {
+    await runInDurableObject(
+      env.LAB.getByName("research"),
+      async (_, { storage }) => {
+        await expect(reserveSend(storage, email, null, 2)).resolves.toBe(
+          "reserved"
+        );
+        await expect(reserveSend(storage, email, null, 2)).resolves.toBe(
+          "cooldown"
+        );
+        await expect(reserveSend(storage, email, ip, 2)).resolves.toBe(
+          "cooldown"
+        );
+        await expect(reserveSend(storage, email, ip, 2)).resolves.toBe(
+          "limited"
+        );
+        await expect(
+          reserveSend(storage, "new@example.com", ip, 2)
+        ).resolves.toBe("limited");
+      }
+    );
+  });
+
+  it("reserves the final send once across concurrent requests", async () => {
+    await runInDurableObject(
+      env.LAB.getByName("research"),
+      async (_, { storage }) => {
+        const results = await Promise.all([
+          reserveSend(storage, email, ip, 1),
+          reserveSend(storage, "second@example.com", null, 1),
+        ]);
+        expect(results.filter((status) => status === "reserved")).toHaveLength(
+          1
+        );
+      }
+    );
+  });
+
+  it("sends a localized plain text link from the stage sender and reports delivery failures", async () => {
+    const send = vi
+      .fn<(message: EmailMessageBuilder) => Promise<EmailSendResult>>()
+      .mockResolvedValueOnce({ messageId: "accepted" })
+      .mockRejectedValueOnce(new Error("unavailable"));
+    const sender = { STAGE: "staging", RESEARCH_MAIL: { send } };
+    const mail = {
+      email,
+      locale: "nl",
+      url: "https://research.test/experiments/interview?i=id#key",
+      message: "Welkom <Alex>",
+    } as const;
+    await expect(sendInvitation(sender, mail)).resolves.toBeTruthy();
+    expect(send.mock.calls[0]?.[0]).toMatchObject({
+      from: {
+        name: "Grasp Research",
+        email: platformMailSender("staging").address,
+      },
+      to: email,
+      subject: "Je interview met Grasp Research",
+      headers: { "Content-Language": "nl" },
+    });
+    expect(send.mock.calls[0]?.[0].text).toContain(mail.url);
+    await expect(sendInvitation(sender, mail)).resolves.toBeFalsy();
+    await expect(sendInvitation({}, mail)).resolves.toBeFalsy();
+  });
+});

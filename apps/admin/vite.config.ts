@@ -95,7 +95,7 @@ export const localEnv = Object.fromEntries(
 );
 
 /** Local service bindings run beside the admin, without public asset routes. */
-const localService = (app: "deployer" | "interview-lab") => {
+const localService = (app: "deployer" | "research") => {
   const directory = path.join(import.meta.dirname, "..", app);
   const worker = cfWorker(
     readFileSync(path.join(directory, "wrangler.jsonc"), "utf-8"),
@@ -128,7 +128,7 @@ export const adminWorker = (command: "serve" | "build"): PluginConfig => {
         env: { ...loaded.worker.env, ...localEnv },
       },
     }),
-    auxiliaryWorkers: [localService("deployer"), localService("interview-lab")],
+    auxiliaryWorkers: [localService("deployer"), localService("research")],
   };
 };
 

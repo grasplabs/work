@@ -66,6 +66,16 @@ msgstr "{0, plural, one {# chose qui y a été dite part avec.} other {# choses 
 msgid "{0, plural, one {# waiting for a decision} other {# waiting for a decision}}"
 msgstr "{0, plural, one {# attend une décision} other {# attendent une décision}}"
 
+#. placeholder {0}: content.minutes
+#: ../research/client/interview.tsx
+msgid "{0, plural, one {About # minute, at a time that suits you.} other {About # minutes, at a time that suits you.}}"
+msgstr "{0, plural, one {Environ # minute, au moment qui vous convient.} other {Environ # minutes, au moment qui vous convient.}}"
+
+#. placeholder {0}: content.minutes
+#: ../research/client/site.tsx
+msgid "{0, plural, one {About # minute} other {About # minutes}}"
+msgstr "{0, plural, one {Environ # minute} other {Environ # minutes}}"
+
 #. placeholder {0}: missing.length
 #: src/onboarding/leads-step.tsx
 msgid "{0, plural, one {Not on the list yet} other {# addresses not on the list yet}}"
@@ -759,6 +769,10 @@ msgstr "{firstShown}–{lastShown}"
 msgid "{folded, plural, one {# earlier} other {# earlier}}"
 msgstr "{folded, plural, one {# antérieure} other {# antérieures}}"
 
+#: ../research/client/results.tsx
+msgid "{found, plural, one {The interviewer noted # fact about your work.} other {The interviewer noted # facts about your work.}}"
+msgstr "{found, plural, one {L’intervieweur a noté # fait sur votre travail.} other {L’intervieweur a noté # faits sur votre travail.}}"
+
 #: src/home/home-item-details.ts
 msgid "{found} was reported as malware, so Grasp revoked the packages approved with it: nothing of {name} that uses them is built or started. Remove the package, then ask for a new set to be approved."
 msgstr "{found} a été signalé comme logiciel malveillant, Grasp a donc révoqué les paquets approuvés avec lui : rien de {name} qui les utilise n'est compilé ni démarré. Retirez le paquet, puis demandez l'approbation de nouveaux paquets."
@@ -909,6 +923,14 @@ msgstr "{label} :"
 #: src/frame/ui-words.tsx
 msgid "{label}. {summary}"
 msgstr "{label}. {summary}"
+
+#: ../research/client/interview.tsx
+msgid "{labInviteDays, plural, one {Grasp emails you a private link. It works for # day.} other {Grasp emails you a private link. It works for # days.}}"
+msgstr "{labInviteDays, plural, one {Grasp vous envoie un lien privé par e-mail. Il est valable # jour.} other {Grasp vous envoie un lien privé par e-mail. Il est valable # jours.}}"
+
+#: ../research/client/enroll.tsx
+msgid "{labInviteDays, plural, one {If {email} can take part, a private link is on its way. It works for # day. Look in your spam folder if it doesn’t arrive within a few minutes.} other {If {email} can take part, a private link is on its way. It works for # days. Look in your spam folder if it doesn’t arrive within a few minutes.}}"
+msgstr "{labInviteDays, plural, one {Si {email} peut participer, un lien privé est en route. Il est valable # jour. S’il n’arrive pas d’ici quelques minutes, regardez dans vos spams.} other {Si {email} peut participer, un lien privé est en route. Il est valable # jours. S’il n’arrive pas d’ici quelques minutes, regardez dans vos spams.}}"
 
 #: src/onboarding/plan-story.tsx
 msgid "{leadCount, plural, one {{when}, {who} gets a link for a short chat with me about their day, the tools they use, and where their time goes.} other {{when}, {who} each get a link for a short chat with me about their day, the tools they use, and where their time goes.}}"
@@ -1726,6 +1748,10 @@ msgstr "{total, plural, one {# entretien terminé jusqu’ici.} other {# entreti
 msgid "{total, plural, one {Ran # test} other {Ran # tests}}"
 msgstr "{total, plural, one {# test exécuté} other {# tests exécutés}}"
 
+#: ../research/client/results.tsx
+msgid "{total, plural, one {The interviewer found {found} of # fact.} other {The interviewer found {found} of # facts.}}"
+msgstr "{total, plural, one {Faits trouvés par l’intervieweur : {found} sur #.} other {Faits trouvés par l’intervieweur : {found} sur #.}}"
+
 #: src/settings/ai-spend.tsx
 msgid "{total} so far this month."
 msgstr "{total} depuis le début du mois."
@@ -1967,6 +1993,14 @@ msgstr "Une équipe supprimée"
 msgid "A document or an image"
 msgstr "Un document ou une image"
 
+#: ../research/client/enroll.tsx
+msgid "A fictional person I choose"
+msgstr "Une personne fictive que je choisis"
+
+#: ../research/client/enroll.tsx
+msgid "A fictional person, chosen for me"
+msgstr "Une personne fictive, choisie pour moi"
+
 #: src/apps/data-model-changes.tsx
 msgid "A field of this kind can't be given a value here. Make it optional, or ask in the chat for a change in code."
 msgstr "Un champ de ce type ne peut pas recevoir de valeur ici. Rendez-le facultatif, ou demandez dans le chat une modification du code."
@@ -2089,6 +2123,10 @@ msgstr "Une autorisation utilisée par cette étape a été désactivée pendant
 #: src/brain/opportunities-page.tsx
 msgid "A person approves"
 msgstr "Une personne valide"
+
+#: ../research/client/interview.tsx
+msgid "A private link, just for you, by email."
+msgstr "Un lien privé, rien que pour vous, par e-mail."
 
 #: src/connections/permissions/permission-choice.tsx
 msgid "A Read tool runs without asking, except when a chat would visit a web address the person didn't type there."
@@ -2213,6 +2251,7 @@ msgctxt "what an opportunity could become"
 msgid "A workflow"
 msgstr "Un workflow"
 
+#: ../research/client/site.tsx
 #: src/activity/audit-event.tsx
 #: src/apps/app-settings.tsx
 #: src/workflows/workflow-settings.tsx
@@ -2246,9 +2285,17 @@ msgctxt "what a question is about"
 msgid "About {subjects}"
 msgstr "Sur {subjects}"
 
+#: ../research/client/info.tsx
+msgid "About Grasp Research"
+msgstr "À propos de Grasp Research"
+
 #: src/brain/brain.ts
 msgid "About teams"
 msgstr "À propos des équipes"
+
+#: ../research/client/site.tsx
+msgid "About the research"
+msgstr "À propos de la recherche"
 
 #. Folder of the statements about tools
 #: src/brain/brain.ts
@@ -2814,6 +2861,10 @@ msgstr "Les admins peuvent changer le rôle de chacun, mettre fin à ses session
 msgid "Advanced"
 msgstr "Avancé"
 
+#: ../research/client/results.tsx
+msgid "Advice from Grasp’s review, not something said in the interview. Weigh it against what you know."
+msgstr "Des conseils issus de l’analyse de Grasp, pas des propos tenus pendant l’entretien. Confrontez-les à ce que vous savez."
+
 #: src/home/home-item-details.ts
 msgid "Advisory"
 msgstr "Avis de sécurité"
@@ -2830,6 +2881,10 @@ msgstr "Après une mise à jour de Grasp, la version de votre équipe ne s’ouv
 #: src/brain/opportunities-page.tsx
 msgid "After step {position}, some go to {system}: {step}"
 msgstr "Après l'étape {position}, certains passent à {system} : {step}"
+
+#: ../research/client/info.tsx
+msgid "After the interview, Grasp reviews the transcript. For a fictional person, the review compares what the interviewer found with the person’s facts: what it found, what it missed, and a score out of 100. For your own work, it lists what the interviewer noted."
+msgstr "Après l’entretien, Grasp examine la transcription. Pour une personne fictive, l’examen compare ce que l’intervieweur a trouvé avec les faits de cette personne : ce qu’il a trouvé, ce qu’il a manqué, et une note sur 100. Pour votre propre travail, il liste ce que l’intervieweur a noté."
 
 #: src/activity/audit-event.tsx
 #: src/connections/app/words.ts
@@ -2912,6 +2967,10 @@ msgstr "L’IA n’est pas encore configurée pour votre entreprise. Un administ
 msgid "AI spend"
 msgstr "Dépenses d’IA"
 
+#: ../research/client/pages.tsx
+msgid "All"
+msgstr "Tout"
+
 #: src/brain/brain-list.tsx
 msgctxt "a Brain list's filter: every row"
 msgid "All"
@@ -2956,6 +3015,10 @@ msgstr "Tous les connecteurs"
 #: src/settings/add-connection/words.ts
 msgid "All providers"
 msgstr "Tous les fournisseurs"
+
+#: ../research/client/site.tsx
+msgid "All research"
+msgstr "Toutes les recherches"
 
 #: src/routes/_shell.workflows.runs.tsx
 msgid "All runs"
@@ -3044,6 +3107,10 @@ msgstr "Supprime et annule aussi. Grasp demande d’abord."
 #: src/workflows/delete-workflow.tsx
 msgid "Also free up its name, so a new workflow can use it."
 msgstr "Libérer aussi son nom, pour qu’un nouveau workflow puisse l’utiliser."
+
+#: src/interview/research.tsx
+msgid "Also record my conversation (optional)"
+msgstr "Enregistrer aussi ma conversation (facultatif)"
 
 #: src/chat/subject-bar.tsx
 msgid "Also worked on"
@@ -3352,6 +3419,14 @@ msgstr "Réponse"
 #: src/chat/thread.tsx
 msgid "Answer actions"
 msgstr "Actions sur la réponse"
+
+#: src/interview/role.tsx
+msgid "Answer as {name} would, in your own words. Bring up what to get across when it fits. You can read this again during the interview."
+msgstr "Répondez comme le ferait {name}, avec vos propres mots. Abordez ce qu’il faut faire passer quand l’occasion se présente. Vous pourrez relire ceci pendant l’entretien."
+
+#: src/interview/role.tsx
+msgid "Answer as {name} would, in your own words. The interview goes on meanwhile."
+msgstr "Répondez comme le ferait {name}, avec vos propres mots. L’entretien continue pendant ce temps."
 
 #: src/make/examples.ts
 msgid "Answer client questions"
@@ -4171,6 +4246,7 @@ msgctxt "a tool's state"
 msgid "Awaiting approval"
 msgstr "En attente d’approbation"
 
+#: ../research/client/results.tsx
 #: src/agents/agent-section.tsx
 #: src/agents/new-agent.tsx
 #: src/brain/back-button.tsx
@@ -4211,6 +4287,10 @@ msgstr "Retour à la référence {number}"
 msgid "Back to reference {number}-{mark}"
 msgstr "Retour à la référence {number}-{mark}"
 
+#: src/interview/role.tsx
+msgid "Back to the interview"
+msgstr "Retour à l’entretien"
+
 #: src/workflows/workflow-menu.tsx
 msgid "Back to workflow"
 msgstr "Retour au workflow"
@@ -4219,6 +4299,7 @@ msgstr "Retour au workflow"
 msgid "Back to your version"
 msgstr "Revenir à votre version"
 
+#: src/interview/role.tsx
 #: src/settings/backdrop-settings.tsx
 msgid "Background"
 msgstr "Arrière-plan"
@@ -4245,6 +4326,18 @@ msgctxt "an email's field"
 msgid "Bcc"
 msgstr "Cci"
 
+#: src/interview/role.tsx
+msgid "Be a little distracted, as on a busy day. Drift off now and then."
+msgstr "Ayez la tête un peu ailleurs, comme lors d’une journée chargée. Décrochez de temps en temps."
+
+#: src/interview/role.tsx
+msgid "Be open and talkative. Share details freely."
+msgstr "Parlez volontiers et ouvertement. Partagez les détails sans retenue."
+
+#: src/interview/role.tsx
+msgid "Be reserved. Keep answers short and share details only when asked."
+msgstr "Restez sur la réserve. Donnez des réponses courtes et ne partagez des détails que si on vous le demande."
+
 #: src/frame/ui-words.tsx
 msgctxt "a change's old side"
 msgid "Before"
@@ -4262,6 +4355,14 @@ msgstr "Avant les réunions"
 #: src/apps/data-model-changes.tsx
 msgid "Before you make this change"
 msgstr "Avant de faire cette modification"
+
+#: ../research/client/words.ts
+msgid "Benchmark"
+msgstr "Benchmark"
+
+#: ../research/client/words.ts
+msgid "Benchmarks"
+msgstr "Benchmarks"
 
 #. A time zone, by its city
 #: src/settings/time-zone-field.tsx
@@ -4323,6 +4424,10 @@ msgstr "Direction"
 #: src/brain/goals-editor.tsx
 msgid "Board goals"
 msgstr "Objectifs du conseil"
+
+#: ../research/client/results.tsx
+msgid "Bottlenecks"
+msgstr "Points de blocage"
 
 #: src/apps/app-workflows.tsx
 #: src/apps/resource-bindings.tsx
@@ -4471,6 +4576,10 @@ msgstr "A construit une version d’une application"
 msgid "Built approved packages"
 msgstr "A compilé des paquets approuvés"
 
+#: ../research/client/results.tsx
+msgid "Built only from the facts you approved, grouped by kind. It doesn’t show order, timing or cause."
+msgstr "Établie uniquement à partir des faits que vous avez approuvés, regroupés par type. Elle n’indique ni ordre, ni durée, ni cause."
+
 #: src/connections/connector-information.tsx
 msgctxt "where a connector comes from"
 msgid "Built-in"
@@ -4513,6 +4622,10 @@ msgstr "À la main"
 #: src/workflows/canvas/workflow-canvas.tsx
 msgid "By hand or from a chat"
 msgstr "À la main ou depuis un chat"
+
+#: ../research/client/interview.tsx
+msgid "By invitation for now"
+msgstr "Sur invitation pour le moment"
 
 #: src/brain/sources-page.tsx
 msgctxt "how search found a memory"
@@ -5133,6 +5246,7 @@ msgstr "Chats et brouillons"
 msgid "Chats with Grasp"
 msgstr "Échanges avec Grasp"
 
+#: ../research/client/results.tsx
 #: src/workflows/workflow-flow.tsx
 msgid "Check again"
 msgstr "Vérifier à nouveau"
@@ -5156,6 +5270,18 @@ msgstr "Vérifiez les informations de facturation : une adresse e-mail valide, l
 #: src/frame/ui-words.tsx
 msgid "Check the connection, then try again."
 msgstr "Vérifiez la connexion, puis réessayez."
+
+#: ../research/client/enroll.tsx
+msgid "Check your email address and the fields above, then try again."
+msgstr "Vérifiez votre adresse e-mail et les champs ci-dessus, puis réessayez."
+
+#: ../research/client/enroll.tsx
+msgid "Check your inbox"
+msgstr "Consultez votre boîte de réception"
+
+#: src/interview/sound-check.tsx
+msgid "Check your sound"
+msgstr "Vérifiez le son"
 
 #: src/activity/audit-words.ts
 msgid "Checked a run's call against its review"
@@ -5320,6 +5446,10 @@ msgstr "Choisissez qui peut utiliser l’agent."
 #: src/onboarding/leads-step.tsx
 msgid "Choose who to interview"
 msgstr "Choisissez qui interviewer"
+
+#: ../research/client/interview.tsx
+msgid "Choose who you’ll be: yourself, talking about your own work, or a fictional person whose background and facts you’re given."
+msgstr "Choisissez qui vous serez : vous-même, en parlant de votre propre travail, ou une personne fictive dont on vous donne le profil et les faits."
 
 #: src/workflows/start-run.tsx
 #: src/workflows/workflow-triggers.tsx
@@ -5543,6 +5673,7 @@ msgid "Commerce"
 msgstr "Commerce"
 
 #: src/brain/brain.ts
+#: src/interview/role.tsx
 #: src/settings/billing-card.tsx
 msgid "Company"
 msgstr "Entreprise"
@@ -5551,6 +5682,10 @@ msgstr "Entreprise"
 msgctxt "connectors the company connects"
 msgid "Company"
 msgstr "Entreprise"
+
+#: ../research/client/enroll.tsx
+msgid "Company (optional)"
+msgstr "Entreprise (facultatif)"
 
 #: src/apps/apps-overview.tsx
 msgid "Company apps"
@@ -5915,6 +6050,10 @@ msgstr "Se connecte avec des identifiants"
 msgid "Consent"
 msgstr "Consentement"
 
+#: ../research/client/info.tsx
+msgid "Contact"
+msgstr "Contact"
+
 #: src/brain/memories-page.tsx
 msgctxt "what the Brain remembers about something"
 msgid "Contact"
@@ -5949,6 +6088,7 @@ msgstr "Contexte utilisé"
 
 #: src/interview/conversation.tsx
 #: src/interview/rating.tsx
+#: src/interview/role.tsx
 #: src/interview/start.tsx
 #: src/onboarding/company-step.tsx
 #: src/onboarding/documents-step.tsx
@@ -6431,6 +6571,14 @@ msgstr "Modèle de données"
 msgid "Data passed in"
 msgstr "Données transmises"
 
+#: ../research/client/words.ts
+msgid "Dataset"
+msgstr "Jeu de données"
+
+#: ../research/client/words.ts
+msgid "Datasets"
+msgstr "Jeux de données"
+
 #: src/apps/field-kinds.tsx
 msgctxt "a kind of field"
 msgid "Date"
@@ -6687,6 +6835,10 @@ msgstr "Supprimer la clé"
 msgid "Delete my interview"
 msgstr "Supprimer mon entretien"
 
+#: src/interview/closed.tsx
+msgid "Delete recordings only"
+msgstr "Supprimer uniquement les enregistrements"
+
 #: src/settings/ai-providers.tsx
 msgid "Delete the {label} key?"
 msgstr "Supprimer la clé {label} ?"
@@ -6821,9 +6973,16 @@ msgid "Deleting this would also delete more than {linkedMax} linked records. Del
 msgstr "Supprimer ceci supprimerait aussi plus de {linkedMax} enregistrements liés. Supprimez-en d’abord une partie."
 
 #: src/interview/closed.tsx
-#: src/interview/research.tsx
-msgid "Deleting your interview withdraws consent and removes your interview and feedback from the lab. Backups may retain a copy for up to 30 days."
-msgstr "En supprimant votre entretien, vous retirez votre consentement et vous effacez votre entretien et vos commentaires du laboratoire. Les sauvegardes peuvent en conserver une copie pendant 30 jours maximum."
+msgid "Deleting your interview withdraws your consent and deletes your interview, feedback, measurements and any recordings. Backups may keep a copy for up to 30 days."
+msgstr "En supprimant votre entretien, vous retirez votre consentement et supprimez votre entretien, vos commentaires, les mesures et les éventuels enregistrements. Les sauvegardes peuvent en conserver une copie pendant 30 jours maximum."
+
+#: ../research/client/words.ts
+msgid "Demo"
+msgstr "Démo"
+
+#: ../research/client/words.ts
+msgid "Demos"
+msgstr "Démos"
 
 #: src/frame/ui-words.tsx
 msgctxt "a tool's state"
@@ -6846,6 +7005,10 @@ msgstr "Refuser {name}"
 #: src/chat/package-requests.tsx
 msgid "Deny the packages for {subject}"
 msgstr "Refuser les paquets pour {subject}"
+
+#: ../research/client/results.tsx
+msgid "Dependencies"
+msgstr "Dépendances"
 
 #: src/apps/apps-overview.tsx
 msgid "Describe it and Grasp builds it."
@@ -7007,6 +7170,10 @@ msgstr "N’a pas remis un événement d’une connexion à l’exécution qui l
 #: src/activity/audit-words.ts
 msgid "Didn't hand a webhook event to the run waiting for it"
 msgstr "N’a pas remis un événement de webhook à l’exécution qui l’attendait"
+
+#: src/interview/sound-check.tsx
+msgid "Didn’t hear two notes? Turn up the volume, or check which speakers or headphones your device uses."
+msgstr "Vous n’avez pas entendu deux notes ? Montez le volume, ou vérifiez quels haut-parleurs ou écouteurs votre appareil utilise."
 
 #: src/activity/audit-words.ts
 msgid "Didn't keep a connection's event: it keeps as many as it may"
@@ -7174,6 +7341,10 @@ msgstr "A écarté un signal de connaissances"
 #: src/activity/audit-words.ts
 msgid "Dismissed an opportunity"
 msgstr "A écarté une opportunité"
+
+#: ../research/client/words.ts
+msgid "Distracted"
+msgstr "Distrait"
 
 #: src/settings/composer-settings.tsx
 msgctxt "the chat box's edge"
@@ -7582,6 +7753,10 @@ msgctxt "what the Brain remembers about something"
 msgid "Duration"
 msgstr "Durée"
 
+#: ../research/client/info.tsx
+msgid "During the interview"
+msgstr "Pendant l’entretien"
+
 #: src/agents/agent-look.tsx
 #: src/settings/backdrop-settings.tsx
 msgid "Dusk"
@@ -7716,9 +7891,9 @@ msgstr "Modification d'un workflow"
 msgid "Effort"
 msgstr "Effort"
 
-#: src/interview/research.tsx
-msgid "ElevenLabs processes your voice or text. Mistral reviews the transcript. The lab saves no audio. Providers may keep separate copies for up to 30 days after processing."
-msgstr "ElevenLabs traite votre voix ou votre texte. Mistral analyse la transcription. Le laboratoire ne conserve aucun enregistrement audio. Les prestataires peuvent conserver des copies distinctes jusqu’à 30 jours après le traitement."
+#: ../research/client/interview.tsx
+msgid "ElevenLabs processes your voice and Mistral reviews the transcript. Grasp researchers read your interview to improve the interviewer; nothing goes to your employer. Recording is optional, and you can delete the recordings or your whole interview at any time. Read the full <0>privacy page</0>."
+msgstr "ElevenLabs traite votre voix et Mistral analyse la transcription. Les chercheurs de Grasp lisent votre entretien pour améliorer l’intervieweur ; rien n’est transmis à votre employeur. L’enregistrement est facultatif, et vous pouvez supprimer les enregistrements ou tout votre entretien à tout moment. Lisez la <0>page de confidentialité</0> complète."
 
 #: src/brain/interview-links.tsx
 #: src/chat/draft-card.tsx
@@ -7769,6 +7944,10 @@ msgstr "Factures par e-mail"
 #: src/guest-sign-in.tsx
 msgid "Email me a code"
 msgstr "M’envoyer un code par e-mail"
+
+#: ../research/client/enroll.tsx
+msgid "Email me my link"
+msgstr "M’envoyer mon lien"
 
 #: src/routes/_shell.settings.billing.tsx
 msgid "Email payment receipts"
@@ -8402,6 +8581,10 @@ msgstr "Tout ce que nous disons, disponible à l'écrit."
 msgid "Everything you told me is removed for good and cannot be brought back. Is only something wrong? Then put it right with “Add it” instead."
 msgstr "Tout ce que vous m’avez dit est supprimé définitivement et ne peut pas être récupéré. Seul un point est faux ? Corrigez-le plutôt avec « Ajoutez-le »."
 
+#: src/interview/research.tsx
+msgid "Everything, including your email address if you gave one, is deleted by {date}; if you don’t agree, within 30 days. Backups may keep a copy for up to 30 days after deletion. Delete your interview at any time from your private link in this browser, or write to info@joingrasp.com."
+msgstr "Tout, y compris votre adresse e-mail si vous l’avez donnée, est supprimé au plus tard le {date} ; si vous ne donnez pas votre accord, sous 30 jours. Les sauvegardes peuvent en conserver une copie pendant 30 jours maximum après la suppression. Supprimez votre entretien à tout moment depuis votre lien privé dans ce navigateur, ou écrivez à info@joingrasp.com."
+
 #: src/brain/memories-page.tsx
 msgctxt "what the Brain remembers about something"
 msgid "Evidence"
@@ -8432,6 +8615,22 @@ msgstr "Exactement ce qui sera envoyé"
 #: src/interview/words.ts
 msgid "Example"
 msgstr "Exemple"
+
+#: ../research/client/words.ts
+msgid "Experiment"
+msgstr "Expérience"
+
+#: ../research/client/words.ts
+msgid "Experiments"
+msgstr "Expériences"
+
+#: ../research/client/info.tsx
+msgid "Experiments you can take part in, and the studies, papers and other resources that come out of them. Each says what it is, how long it takes and what happens with what you share."
+msgstr "Des expériences auxquelles vous pouvez participer, et les études, articles et autres ressources qui en découlent. Chacune indique ce qu’elle est, combien de temps elle prend et ce que deviennent les informations que vous partagez."
+
+#: ../research/client/pages.tsx
+msgid "Experiments you can take part in, and what we learn from them."
+msgstr "Des expériences auxquelles vous pouvez participer, et ce que nous en apprenons."
 
 #: src/brain/memories-page.tsx
 msgctxt "what the Brain remembers about something"
@@ -8525,6 +8724,14 @@ msgctxt "thinking effort"
 msgid "Extra high"
 msgstr "Très élevé"
 
+#: ../research/client/results.tsx
+msgid "Facts the interviewer found"
+msgstr "Faits trouvés par l’intervieweur"
+
+#: ../research/client/results.tsx
+msgid "Facts the interviewer missed"
+msgstr "Faits manqués par l’intervieweur"
+
 #: src/workflows/today-lanes.tsx
 msgctxt "a run that ended in failure"
 msgid "failed"
@@ -8596,6 +8803,10 @@ msgctxt "what the Brain remembers about something"
 msgid "Feature"
 msgstr "Fonctionnalité"
 
+#: ../research/client/pages.tsx
+msgid "Featured"
+msgstr "À la une"
+
 #: src/brain/sources-page.tsx
 msgctxt "a source of the Brain"
 msgid "Fetched from a connection"
@@ -8608,6 +8819,10 @@ msgstr "Récupéré depuis une connexion, version {version}"
 #: src/apps/field-editor.tsx
 msgid "Fewest characters"
 msgstr "Nombre minimal de caractères"
+
+#: ../research/client/enroll.tsx
+msgid "Fictional person"
+msgstr "Personne fictive"
 
 #: src/apps/indexes-view.tsx
 msgid "Field"
@@ -9022,6 +9237,10 @@ msgstr "Pour plus tard"
 msgid "For Microsoft 365 and Google Workspace, Grasp asks each sign-in only for the access of the kinds that are on. What each tool may do in chats is chosen on each connection's page, under Connectors."
 msgstr "Pour Microsoft 365 et Google Workspace, Grasp ne demande à chaque connexion que l’accès des types activés. Ce que chaque outil peut faire dans les chats se choisit sur la page de chaque connexion, sous Connecteurs."
 
+#: src/interview/research.tsx
+msgid "For people aged 18 or older. Taking part is optional. Grasp uses what you share only for this research, never to train AI models."
+msgstr "Pour les personnes de 18 ans ou plus. La participation est facultative. Grasp utilise ce que vous partagez uniquement pour cette recherche, jamais pour entraîner des modèles d’IA."
+
 #: src/settings/time-zone-field.tsx
 msgid "For schedules and the times Grasp shows"
 msgstr "Pour les planifications et les heures qu'affiche Grasp"
@@ -9045,6 +9264,10 @@ msgstr "Pour quand le fournisseur du modèle par défaut est en panne"
 #: src/agents/agent-wakes.tsx
 msgid "For whom"
 msgstr "Pour qui"
+
+#: ../research/client/info.tsx
+msgid "For your latest visit, Grasp also keeps your screen size category, estimated speaking time, pauses, overlap, response delays and any microphone or connection problems. These measurements contain no audio."
+msgstr "Pour votre dernière visite, Grasp conserve aussi la catégorie de taille de votre écran, votre temps de parole estimé, les pauses, les chevauchements, les délais de réponse et les éventuels problèmes de micro ou de connexion. Ces mesures ne contiennent aucun son."
 
 #: src/onboarding/forget-kickoff.tsx
 msgid "Forget our first conversation"
@@ -9498,6 +9721,10 @@ msgstr "Grasp demande"
 msgid "Grasp asks what it should do, one question at a time."
 msgstr "Grasp vous demande ce qu’il doit faire, une question à la fois."
 
+#: ../research/client/info.tsx
+msgid "Grasp builds AI that learns how a company works by talking with its people. Grasp Research is where we test that work in the open and share what we learn."
+msgstr "Grasp conçoit une IA qui apprend comment fonctionne une entreprise en parlant avec ses collaborateurs. Grasp Research, c’est là que nous testons ce travail en toute transparence et partageons ce que nous apprenons."
+
 #: src/apps/app-data.tsx
 msgid "Grasp can add a few records so you can try the App."
 msgstr "Grasp peut ajouter quelques enregistrements pour que vous puissiez essayer l’App."
@@ -9753,6 +9980,10 @@ msgstr "Grasp met encore les accords en place. Les liens partent à l’heure ch
 msgid "Grasp is still putting the agreements in place. Your people’s links go out once that is done."
 msgstr "Grasp met encore les accords en place. Les liens de vos équipes seront disponibles dès que ce sera fait."
 
+#: ../research/client/results.tsx
+msgid "Grasp is still reviewing your interview. This usually takes a few minutes."
+msgstr "Grasp examine encore votre entretien. Cela prend généralement quelques minutes."
+
 #: src/apps/app-workspace.tsx
 msgid "Grasp is still working on it."
 msgstr "Grasp y travaille encore."
@@ -9795,6 +10026,10 @@ msgstr "Grasp lui-même, exécutions des workflows comprises"
 msgid "Grasp keeps it sealed and never shows it again."
 msgstr "Grasp le conserve scellé et ne l’affiche plus jamais."
 
+#: ../research/client/info.tsx
+msgid "Grasp keeps no audio unless you choose to be recorded, a separate choice next to your agreement that is off until you turn it on. Grasp records both voices during the interview. Muting stops recording your microphone. Stephen’s voice is still recorded. The sound check, guide and pauses are excluded. A sign shows while recording is on."
+msgstr "Grasp ne conserve aucun son, sauf si vous choisissez d’être enregistré : un choix distinct, à côté de votre accord, désactivé tant que vous ne l’activez pas. Grasp enregistre les deux voix pendant l’entretien. Quand vous coupez votre micro, il n’est plus enregistré. La voix de Stephen reste enregistrée. Le test du son, la visite guidée et les pauses ne sont pas enregistrés. Un indicateur s’affiche tant que l’enregistrement est actif."
+
 #: src/settings/erasures.tsx
 msgid "Grasp keeps no copy of it, so type it in full."
 msgstr "Grasp n’en garde aucune copie, saisissez-la donc en entier."
@@ -9806,6 +10041,10 @@ msgstr "Grasp conserve ces identifiants scellés, ne les utilise que pour se con
 #: src/settings/chat-accounts.tsx
 msgid "Grasp keeps what you say to Stephen in a chat app, so he can follow the conversation and learn from it."
 msgstr "Grasp garde ce que vous dites à Stephen dans une application de chat, pour qu’il puisse suivre la conversation et en apprendre."
+
+#: ../research/client/info.tsx
+msgid "Grasp keeps your interview, feedback, review notes, measurements and any recordings, and your email address if you gave one, for a fixed period of up to one year, then deletes them. You see the exact date before you agree. An invite nobody agrees to is deleted within 30 days."
+msgstr "Grasp conserve votre entretien, vos commentaires, les notes d’évaluation, les mesures et les éventuels enregistrements, ainsi que votre adresse e-mail si vous l’avez donnée, pendant une durée fixe d’un an maximum, puis les supprime. Vous voyez la date exacte avant de donner votre accord. Une invitation que personne n’accepte est supprimée sous 30 jours."
 
 #: src/brain/work-knowledge.tsx
 msgid "Grasp knows nothing about this work in its own words yet."
@@ -9860,6 +10099,10 @@ msgstr "Grasp lit de lui-même et demande dans le chat avant d’envoyer ou de m
 msgid "Grasp reads your directory once a day, and keeps members, their teams and their suspensions as it says."
 msgstr "Grasp lit votre annuaire une fois par jour, et tient les membres, leurs équipes et leurs suspensions comme il l’indique."
 
+#: src/interview/research.tsx
+msgid "Grasp records both voices during the interview. Muting stops recording your microphone. Stephen’s voice is still recorded. The sound check, guide and pauses are excluded. Recordings are stored privately in the EU, heard only by Grasp researchers to check interview quality, never used to train AI and deleted by {date}. You can stop recording and delete the recordings at any time and keep your interview."
+msgstr "Grasp enregistre les deux voix pendant l’entretien. Quand vous coupez votre micro, il n’est plus enregistré. La voix de Stephen reste enregistrée. Le test du son, la visite guidée et les pauses ne sont pas enregistrés. Les enregistrements sont stockés de façon confidentielle dans l’UE, écoutés uniquement par les chercheurs de Grasp pour vérifier la qualité de l’entretien, jamais utilisés pour entraîner une IA et supprimés au plus tard le {date}. Vous pouvez arrêter l’enregistrement et supprimer les enregistrements à tout moment, tout en gardant votre entretien."
+
 #: src/inbox/decision-confirmation.tsx
 msgid "Grasp records this answer only once you confirm it here. Check what is asked and what you answer."
 msgstr "Grasp n’enregistre cette réponse qu’une fois que vous l’avez confirmée ici. Vérifiez ce qui est demandé et ce que vous répondez."
@@ -9867,6 +10110,26 @@ msgstr "Grasp n’enregistre cette réponse qu’une fois que vous l’avez conf
 #: src/home/home-outcome-body.tsx
 msgid "Grasp records your word that it took effect and never sends it again; a run waiting on it goes on without the answer that was lost. Nothing is changed or undone on {connection}."
 msgstr "Grasp enregistre votre parole qu'il a pris effet et ne l'envoie plus jamais ; une exécution qui l'attend continue sans la réponse perdue. Rien n'est modifié ni annulé sur {connection}."
+
+#: ../research/client/pages.tsx
+msgid "Grasp Research couldn’t load. Check your connection and try again."
+msgstr "Impossible de charger Grasp Research. Vérifiez votre connexion et réessayez."
+
+#: ../research/client/enroll.tsx
+msgid "Grasp Research uses your address to send your link and keeps it no longer than your interview. You decide whether to take part when you open the link. Read more about <0>privacy</0>."
+msgstr "Grasp Research utilise votre adresse pour vous envoyer votre lien et ne la conserve pas plus longtemps que votre entretien. Vous décidez de participer ou non en ouvrant le lien. En savoir plus sur la <0>confidentialité</0>."
+
+#: ../research/client/info.tsx
+msgid "Grasp researchers can read your transcript, facts and feedback as you go. Nothing goes to your employer or to any company’s Grasp."
+msgstr "Les chercheurs de Grasp peuvent lire votre transcription, les faits notés et vos commentaires au fil de l’entretien. Rien n’est transmis à votre employeur ni au Grasp d’aucune entreprise."
+
+#: ../research/client/info.tsx
+msgid "Grasp researchers compare interviewer versions over time on these results, your feedback and the transcripts. Results show only what the review found: nothing is estimated."
+msgstr "Les chercheurs de Grasp comparent les versions de l’intervieweur au fil du temps à partir de ces résultats, de vos commentaires et des transcriptions. Les résultats ne montrent que ce que l’examen a trouvé : rien n’est estimé."
+
+#: src/interview/research.tsx
+msgid "Grasp researchers read your transcript, facts and feedback. For your latest visit Grasp also keeps your screen size category, speaking time, pauses, overlap, response delays and any microphone or connection problems; these measurements contain no audio. Nothing goes to your employer or the Brain."
+msgstr "Les chercheurs de Grasp lisent votre transcription, les faits notés et vos commentaires. Pour votre dernière visite, Grasp conserve aussi la catégorie de taille de votre écran, votre temps de parole, les pauses, les chevauchements, les délais de réponse et les éventuels problèmes de micro ou de connexion ; ces mesures ne contiennent aucun son. Rien n’est transmis à votre employeur ni au Cerveau."
 
 #: src/brain/interview-links.tsx
 msgid "Grasp sends no email here, so every link goes out by you: copy it, send it, then mark it as sent."
@@ -10053,6 +10316,10 @@ msgstr "A transmis une pièce jointe d’e-mail à une exécution"
 #: src/activity/audit-words.ts
 msgid "Handed something over to the Brain"
 msgstr "A transmis quelque chose au Brain"
+
+#: ../research/client/results.tsx
+msgid "Handoffs"
+msgstr "Transmissions"
 
 #: src/brain/brain.ts
 msgid "Handover"
@@ -10302,6 +10569,14 @@ msgstr "Comment se fait la connexion"
 msgid "How it went then"
 msgstr "Comment cela s’est passé alors"
 
+#: ../research/client/interview.tsx
+msgid "How it works"
+msgstr "Comment ça marche"
+
+#: ../research/client/info.tsx
+msgid "How long it’s kept"
+msgstr "Durée de conservation"
+
 #: src/workflows/step-inspector.tsx
 msgid "How many"
 msgstr "Combien"
@@ -10330,6 +10605,10 @@ msgstr "Comment cette lumière est dessinée"
 #: src/interview/start.tsx
 msgid "How the interview did:"
 msgstr "Comment l’entretien s’est passé :"
+
+#: ../research/client/info.tsx
+msgid "How the interview experiment works, and how we read its results."
+msgstr "Comment fonctionne l’expérience d’entretien, et comment nous en lisons les résultats."
 
 #: src/brain/opportunity-drafts.ts
 msgid "How the team does it today:"
@@ -10361,6 +10640,10 @@ msgstr "Comment on fait les choses ici : des guides qui ne donnent jamais d'acc�
 #: src/apps/app-settings.tsx
 msgid "How this App is built and what to keep in mind when changing it."
 msgstr "Comment cette App est construite et ce qu’il faut garder en tête pour la modifier."
+
+#: src/interview/role.tsx
+msgid "How to answer"
+msgstr "Comment répondre"
 
 #: src/interview/rating.tsx
 msgid "How was talking to {who}?"
@@ -10394,10 +10677,6 @@ msgstr "Comment vos équipes se connectent"
 msgctxt "kind of app"
 msgid "HR"
 msgstr "RH"
-
-#: src/interview/research.tsx
-msgid "I agree to participate"
-msgstr "J’accepte de participer"
 
 #: src/onboarding/send-plan-form.tsx
 msgid "I can’t plan that day. Type one like {example}, from {earliest} to {latest}."
@@ -10452,6 +10731,10 @@ msgstr "Je n’ai trouvé personne dans {signIn}."
 #: src/onboarding/forget-kickoff.tsx
 msgid "I’ll delete what was said and everything I learned from it, including what your Brain saved. I’ll know less about your company, which may delay when Grasp is ready. This can’t be undone."
 msgstr "Je vais supprimer cet échange et tout ce que j’en ai retenu, y compris ce que votre Brain a enregistré. J’en saurai moins sur votre entreprise, ce qui peut retarder le lancement de Grasp. Cette action est irréversible."
+
+#: src/interview/research.tsx
+msgid "I’m 18 or older and agree to take part"
+msgstr "J’ai 18 ans ou plus et j’accepte de participer"
 
 #: src/routes/waiting.tsx
 msgid "I’m almost ready for you"
@@ -10569,6 +10852,10 @@ msgstr "S’il n’y a rien à faire, dis-le en une ligne et arrête-toi."
 #: src/agents/agent-templates.ts
 msgid "If you can't find the answer, say so and say who might know."
 msgstr "Si tu ne trouves pas la réponse, dis-le et indique qui pourrait savoir."
+
+#: ../research/client/info.tsx
+msgid "If you lose access to your link, or want your interview deleted, write to info@joingrasp.com."
+msgstr "Si vous perdez l’accès à votre lien, ou si vous voulez que votre entretien soit supprimé, écrivez à info@joingrasp.com."
 
 #: src/guest-sign-in.tsx
 msgid "If you were invited, a code is on its way to you. It works for five minutes."
@@ -10789,6 +11076,10 @@ msgstr "Intégrité et archives"
 msgctxt "a source of the Brain"
 msgid "Interview"
 msgstr "Entretien"
+
+#: ../research/client/enroll.tsx
+msgid "Interview language"
+msgstr "Langue de l’entretien"
 
 #. Something that has not happened yet, on a timeline
 #: src/brain/brain.ts
@@ -11046,6 +11337,10 @@ msgstr "Il peut"
 #: src/frame/page-states.tsx
 msgid "It may have been renamed or removed."
 msgstr "Cet élément a peut-être été renommé ou supprimé."
+
+#: ../research/client/pages.tsx
+msgid "It may have moved, or isn’t published anymore."
+msgstr "Elle a peut-être été déplacée, ou n’est plus publiée."
 
 #: src/apps/draft-changes.tsx
 msgid "It may read the name, email and teams of everyone in the organization."
@@ -11349,6 +11644,14 @@ msgstr "Tout son résultat"
 msgid "Its work"
 msgstr "Son travail"
 
+#: src/interview/role.tsx
+msgid "Job title"
+msgstr "Poste"
+
+#: ../research/client/enroll.tsx
+msgid "Job title (optional)"
+msgstr "Poste (facultatif)"
+
 #: src/activity/audit-words.ts
 msgid "Joined from the directory, writing to Stephen"
 msgstr "A rejoint depuis l’annuaire, en écrivant à Stephen"
@@ -11426,6 +11729,10 @@ msgstr "Tiens-t’en à une page."
 #: src/interview/closed.tsx
 msgid "Keep my interview"
 msgstr "Garder mon entretien"
+
+#: src/interview/research.tsx
+msgid "Keep recording"
+msgstr "Continuer l’enregistrement"
 
 #: src/make/examples.ts
 msgid "Keep the compliance checks"
@@ -12053,6 +12360,7 @@ msgstr "En production, en cours de mesure"
 msgid "Loaded"
 msgstr "Chargé"
 
+#: ../research/client/pages.tsx
 #: src/brain/forget.tsx
 #: src/brain/learned-section.tsx
 #: src/frame/ui-words.tsx
@@ -12100,6 +12408,10 @@ msgstr "Chargement du son"
 #: src/frame/ui-words.tsx
 msgid "Loading the value"
 msgstr "Chargement de la valeur"
+
+#: ../research/client/results.tsx
+msgid "Loading your results…"
+msgstr "Chargement de vos résultats…"
 
 #: src/activity/audit-log.tsx
 #: src/frame/page-states.tsx
@@ -12403,6 +12715,10 @@ msgstr "Responsable hiérarchique"
 msgid "Manages people, teams and permissions, and can do everything a Builder can."
 msgstr "Gère les personnes, les équipes et les autorisations, et peut tout faire comme un Concepteur."
 
+#: ../research/client/results.tsx
+msgid "Manner: {manner}"
+msgstr "Style : {manner}"
+
 #: src/brain/interview-links.tsx
 msgid "Mark as sent"
 msgstr "Marquer comme envoyé"
@@ -12538,6 +12854,19 @@ msgstr "Messages"
 msgctxt "a conversation's messages"
 msgid "Messages"
 msgstr "Messages"
+
+#: ../research/client/info.tsx
+#: ../research/client/site.tsx
+msgid "Methodology"
+msgstr "Méthodologie"
+
+#: src/interview/sound-check.tsx
+msgid "Microphone"
+msgstr "Micro"
+
+#: src/interview/sound-check.tsx
+msgid "Microphone level"
+msgstr "Niveau du micro"
 
 #: src/settings/backdrop-settings.tsx
 #: src/settings/composer-settings.tsx
@@ -12804,6 +13133,10 @@ msgstr "A déplacé d’anciennes entrées hors du journal d’audit"
 msgid "Mutations and actions of {app}"
 msgstr "Mutations et actions de {app}"
 
+#: src/interview/conversation.tsx
+msgid "Mute"
+msgstr "Couper le micro"
+
 #: src/frame/ui-words.tsx
 msgctxt "turn your microphone off for a moment"
 msgid "Mute"
@@ -12821,9 +13154,17 @@ msgstr "Mes agents"
 msgid "My apps"
 msgstr "Mes applications"
 
+#: ../research/client/enroll.tsx
+msgid "My own work"
+msgstr "Mon propre travail"
+
 #: src/apps/app-workspace.tsx
 msgid "My version of the App didn't start. Find out why and fix it:"
 msgstr "Ma version de l’App n’a pas démarré. Trouve pourquoi et corrige-le :"
+
+#: ../research/client/enroll.tsx
+msgid "Myself"
+msgstr "Moi-même"
 
 #: src/agents/agent-form.tsx
 #: src/agents/new-agent.tsx
@@ -12833,6 +13174,7 @@ msgstr "Ma version de l’App n’a pas démarré. Trouve pourquoi et corrige-le
 #: src/apps/field-editor.tsx
 #: src/brain/interview-links.tsx
 #: src/connections/add-connector.tsx
+#: src/interview/role.tsx
 #: src/routes/_shell.settings.members.tsx
 #: src/routes/_shell.settings.profile.tsx
 #: src/settings/add-connection/words.ts
@@ -13421,6 +13763,10 @@ msgstr "Aucun résultat parmi les {runsPageSize} premières exécutions."
 #: src/chat/dictation.ts
 msgid "No microphone was found."
 msgstr "Aucun micro n'a été trouvé."
+
+#: src/interview/words.ts
+msgid "No microphone was found. Connect one, or choose another in your device’s sound settings, then try again."
+msgstr "Aucun micro n’a été trouvé. Branchez-en un, ou choisissez-en un autre dans les réglages son de votre appareil, puis réessayez."
 
 #: src/settings/ai-providers.tsx
 msgid "No model has that name"
@@ -14175,6 +14521,10 @@ msgstr "Rien n'est encore conservé."
 msgid "Nothing is made until you say Build it. You can change any of it first."
 msgstr "Rien n’est créé tant que vous n’avez pas cliqué sur Construire. Vous pouvez d’abord tout modifier."
 
+#: ../research/client/pages.tsx
+msgid "Nothing is published yet. Check back soon."
+msgstr "Rien n’est encore publié. Revenez bientôt."
+
 #: src/interview/start.tsx
 msgid "Nothing is shared until you’ve reviewed and approved it."
 msgstr "Rien n’est partagé avant que vous l’ayez relu et approuvé."
@@ -14814,6 +15164,11 @@ msgstr "Seuls vos propres chats peuvent l'utiliser. Vos données restent privée
 msgid "Open"
 msgstr "Ouvrir"
 
+#: ../research/client/words.ts
+msgctxt "a manner of answering"
+msgid "Open"
+msgstr "Ouvert"
+
 #: src/brain/brain-markdown.ts
 #: src/routes/_shell.brain.$noteId.tsx
 msgctxt "on a timeline: not happened yet"
@@ -14871,6 +15226,14 @@ msgstr "Ouvrir l’entretien"
 msgid "Open invoices in the accounting system, with their due dates."
 msgstr "Les factures impayées dans la comptabilité, avec leurs dates d’échéance."
 
+#: ../research/client/pages.tsx
+msgid "Open it on {host}"
+msgstr "Ouvrir sur {host}"
+
+#: ../research/client/interview.tsx
+msgid "Open it on a phone or computer with a microphone, in a quiet place. Read what happens with your interview, then agree to start."
+msgstr "Ouvrez-le sur un téléphone ou un ordinateur équipé d’un micro, dans un endroit calme. Lisez ce que devient votre entretien, puis donnez votre accord pour commencer."
+
 #: src/connections/connection-audience.tsx
 msgid "Open it to them"
 msgstr "La leur ouvrir"
@@ -14896,6 +15259,10 @@ msgstr "Ouvrez « Publier » pour voir ce qui bloque la publication."
 msgid "Open questions"
 msgstr "Questions ouvertes"
 
+#: ../research/client/pages.tsx
+msgid "Open research from Grasp"
+msgstr "La recherche ouverte de Grasp"
+
 #: src/brain/brain.ts
 msgid "Open since {date}. Until it is answered, this stays unknown, never zero."
 msgstr "Ouverte depuis le {date}. Tant qu’elle reste sans réponse, cette valeur reste inconnue, jamais nulle."
@@ -14911,6 +15278,10 @@ msgstr "Ouvrir l’application"
 #: src/home/home-notice-body.tsx
 msgid "Open the connection"
 msgstr "Ouvrir la connexion"
+
+#: ../research/client/enroll.tsx
+msgid "Open the link on the phone or computer you’ll talk on. Keep it to yourself: it opens your interview."
+msgstr "Ouvrez le lien sur le téléphone ou l’ordinateur avec lequel vous parlerez. Gardez-le pour vous : il ouvre votre entretien."
 
 #: src/brain/interviews.tsx
 msgid "Open the onboarding"
@@ -15023,6 +15394,10 @@ msgstr "Options"
 #: src/onboarding/people-add.tsx
 msgid "or"
 msgstr "ou"
+
+#: src/interview/closed.tsx
+msgid "Or delete only the recordings: recording stops, and your interview stays."
+msgstr "Ou supprimez uniquement les enregistrements : l’enregistrement s’arrête, et votre entretien est conservé."
 
 #: src/onboarding/company-step.tsx
 msgid "Or use a staff list"
@@ -15230,6 +15605,14 @@ msgstr "Pages d'événements"
 #: src/frame/ui-words.tsx
 msgid "Pagination"
 msgstr "Pagination"
+
+#: ../research/client/words.ts
+msgid "Paper"
+msgstr "Article"
+
+#: ../research/client/words.ts
+msgid "Papers"
+msgstr "Articles"
 
 #: src/workflows/resource-params.tsx
 msgid "Parameters"
@@ -15561,6 +15944,10 @@ msgstr "Choisis les trois points les plus importants."
 msgid "Pick what it may do. You can change this later."
 msgstr "Choisissez ce qu’il peut faire. Vous pourrez le modifier plus tard."
 
+#: ../research/client/enroll.tsx
+msgid "Pick whom to play from the list."
+msgstr "Choisissez dans la liste qui incarner."
+
 #: src/interview/start.tsx
 #: src/onboarding/setup-steps.tsx
 msgid "Pick your language"
@@ -15675,6 +16062,22 @@ msgstr "Mise à jour de la plateforme"
 msgid "Play"
 msgstr "Lire"
 
+#: src/interview/sound-check.tsx
+msgid "Play a short sound to check you can hear the interview."
+msgstr "Jouez un son court pour vérifier que vous entendez l’entretien."
+
+#: src/interview/sound-check.tsx
+msgid "Play again"
+msgstr "Rejouer"
+
+#: ../research/client/enroll.tsx
+msgid "Play someone whose work and facts you’re given. Nothing of your own is asked."
+msgstr "Incarnez quelqu’un dont on vous donne le travail et les faits. Rien de personnel ne vous est demandé."
+
+#: src/interview/sound-check.tsx
+msgid "Play test sound"
+msgstr "Jouer le son de test"
+
 #: src/settings/workspace-name.tsx
 msgid "PNG, JPEG or WebP, up to {most}."
 msgstr "PNG, JPEG ou WebP, jusqu’à {most}."
@@ -15726,6 +16129,10 @@ msgstr "Prépare trois variantes de la diapositive de titre de notre pitch, chac
 msgid "Prepared a decision for review"
 msgstr "A préparé une décision pour examen"
 
+#: ../research/client/results.tsx
+msgid "Prepared on {date}"
+msgstr "Préparé le {date}"
+
 #: src/apps/draft-preview.tsx
 #: src/pages/page-frame.tsx
 msgid "Preparing the preview"
@@ -15747,6 +16154,10 @@ msgstr "Appuyez sur Entrée pour l’ajouter."
 #: src/frame/ui-words.tsx
 msgid "Press Space or Enter to pick it up, the arrow keys to move it, Space or Enter to put it down, or Escape to put it back."
 msgstr "Appuyez sur Espace ou Entrée pour le saisir, sur les flèches pour le déplacer, sur Espace ou Entrée pour le déposer, ou sur Échap pour le remettre à sa place."
+
+#: src/interview/sound-check.tsx
+msgid "Press Test microphone and allow it when your browser asks."
+msgstr "Appuyez sur Tester le micro et autorisez-le quand votre navigateur le demande."
 
 #: src/frame/ui-words.tsx
 msgid "Presses \"{words}\""
@@ -15803,6 +16214,12 @@ msgctxt "what the Brain remembers about something"
 msgid "Price"
 msgstr "Prix"
 
+#: ../research/client/results.tsx
+msgid "Print or save as PDF"
+msgstr "Imprimer ou enregistrer en PDF"
+
+#: ../research/client/info.tsx
+#: ../research/client/site.tsx
 #: src/frame/sign-in/sign-in.tsx
 msgid "Privacy"
 msgstr "Confidentialité"
@@ -15986,6 +16403,10 @@ msgstr "Question posée : {question}"
 msgctxt "a group of notes in the brain: what is still unknown"
 msgid "Questions"
 msgstr "Questions"
+
+#: ../research/client/info.tsx
+msgid "Questions about the research, or about your own interview: info@joingrasp.com."
+msgstr "Des questions sur la recherche ou sur votre propre entretien : info@joingrasp.com."
 
 #: src/chat/thread.tsx
 msgid "Queued"
@@ -16422,6 +16843,26 @@ msgstr "Consigné par"
 #: src/activity/audit-words.ts
 msgid "Recorded what a connected tool's call read from"
 msgstr "A consigné d’où l’appel d’un outil connecté a lu"
+
+#: src/interview/research.tsx
+msgid "Recording"
+msgstr "Enregistrement"
+
+#: src/interview/research.tsx
+msgid "Recording failed"
+msgstr "Échec de l’enregistrement"
+
+#: src/interview/research.tsx
+msgid "Recording stops now and Grasp deletes every recording of this interview. Your interview stays, and you can go on talking."
+msgstr "L’enregistrement s’arrête maintenant et Grasp supprime tous les enregistrements de cet entretien. Votre entretien est conservé, et vous pouvez continuer à parler."
+
+#: ../research/client/info.tsx
+msgid "Recordings"
+msgstr "Enregistrements"
+
+#: ../research/client/info.tsx
+msgid "Recordings are stored privately in the EU. Only Grasp researchers listen to them, to check the quality of the interview. They are never used to train AI models and never shared outside Grasp."
+msgstr "Les enregistrements sont stockés de façon confidentielle dans l’UE. Seuls les chercheurs de Grasp les écoutent, pour vérifier la qualité de l’entretien. Ils ne servent jamais à entraîner des modèles d’IA et ne sont jamais partagés en dehors de Grasp."
 
 #: src/apps/app-data.tsx
 msgid "records"
@@ -16914,6 +17355,14 @@ msgctxt "what the Brain remembers about something"
 msgid "Requirement"
 msgstr "Exigence"
 
+#: ../research/client/pages.tsx
+msgid "Research"
+msgstr "Recherche"
+
+#: ../research/client/words.ts
+msgid "Reserved"
+msgstr "Réservé"
+
 #: src/apps/app-reset.tsx
 #: src/apps/reset-test-data.tsx
 #: src/workflows/kept-state.tsx
@@ -17044,6 +17493,7 @@ msgctxt "what a piece of work's knowledge rests on: said, written, seen or done"
 msgid "Rests on"
 msgstr "Repose sur"
 
+#: ../research/client/results.tsx
 #: src/workflows/step-inspector.tsx
 msgid "Result"
 msgstr "Résultat"
@@ -17704,6 +18154,10 @@ msgstr "Dire que c'est arrivé ?"
 msgid "Say it like you'd tell a colleague. Grasp works out what to make."
 msgstr "Dites-le comme vous le diriez à un collègue. Grasp décide quoi faire."
 
+#: src/interview/sound-check.tsx
+msgid "Say something. The bar moves when your microphone hears you."
+msgstr "Dites quelque chose. La barre bouge quand votre micro vous entend."
+
 #: src/brain/memories-page.tsx
 msgid "Say this is wrong: {statement}"
 msgstr "Signaler que c’est faux : {statement}"
@@ -17742,6 +18196,10 @@ msgstr "Planifiez les entretiens"
 #: src/workflows/trigger-description.ts
 msgid "Schedule trigger"
 msgstr "Déclencheur planifié"
+
+#: ../research/client/results.tsx
+msgid "Score out of 100"
+msgstr "Note sur 100"
 
 #: src/activity/audit-words.ts
 msgid "Sealed a release of an App"
@@ -17965,6 +18423,10 @@ msgctxt "connectors not shown yet"
 msgid "See {list}"
 msgstr "Voir {list}"
 
+#: ../research/client/pages.tsx
+msgid "See all research"
+msgstr "Voir toutes les recherches"
+
 #: src/onboarding/company-step.tsx
 #: src/onboarding/people-add.tsx
 msgid "See an example"
@@ -18105,6 +18567,10 @@ msgstr "Envoyez d’abord ce message à votre équipe. L’équipe de Grasp choi
 #: src/settings/invitations.tsx
 msgid "Sending"
 msgstr "Envoi en cours"
+
+#: ../research/client/enroll.tsx
+msgid "Sending your link…"
+msgstr "Envoi de votre lien…"
 
 #: src/workflows/resource-params.tsx
 msgid "Sensitive"
@@ -18412,6 +18878,7 @@ msgstr "Libellé d’erreur court"
 msgid "Should it work on its own?"
 msgstr "Doit-il travailler seul ?"
 
+#: ../research/client/pages.tsx
 #: src/apps/app-data-model.tsx
 #: src/brain/atlas-overlays.tsx
 msgid "Show"
@@ -18671,6 +19138,10 @@ msgstr "Déconnecter partout"
 msgid "Sign out this device?"
 msgstr "Déconnecter cet appareil ?"
 
+#: ../research/client/enroll.tsx
+msgid "Sign up again"
+msgstr "S’inscrire à nouveau"
+
 #: src/settings/sign-in-settings.tsx
 msgid "Sign-in"
 msgstr "Connexion"
@@ -18691,6 +19162,10 @@ msgstr "La connexion a pris trop de temps ou a été lancée dans un autre navig
 #: src/sign-in-errors.ts
 msgid "Sign-in was cancelled or turned down. Sign in again, or ask an admin if it keeps happening."
 msgstr "La connexion a été annulée ou refusée. Connectez-vous à nouveau, ou demandez à un administrateur si cela se reproduit."
+
+#: ../research/client/enroll.tsx
+msgid "Sign-ups are paused right now. Try again later."
+msgstr "Les inscriptions sont suspendues pour le moment. Réessayez plus tard."
 
 #: src/activity/audit-words.ts
 msgid "Signed a connection in again with its login"
@@ -18733,6 +19208,10 @@ msgstr "A déconnecté un appareil"
 msgctxt "kind of app"
 msgid "Signing"
 msgstr "Signature électronique"
+
+#: ../research/client/info.tsx
+msgid "Signing up"
+msgstr "Inscription"
 
 #: src/home/home-item-details.ts
 #: src/routes/_shell.settings.members.tsx
@@ -19021,6 +19500,10 @@ msgstr "Un problème est survenu. Réessayez, et contactez le support Grasp si c
 msgid "something without a name"
 msgstr "quelque chose sans nom"
 
+#: ../research/client/results.tsx
+msgid "Something wrong or missing? Go back and tell us in your feedback."
+msgstr "Quelque chose d’inexact ou de manquant ? Revenez en arrière et dites-le-nous dans vos commentaires."
+
 #: src/brain/memories-page.tsx
 msgid "Something you corrected, which you can no longer read"
 msgstr "Quelque chose que vous avez corrigé et que vous ne pouvez plus lire"
@@ -19098,6 +19581,10 @@ msgstr "Les sources n’ont pas d’état"
 msgid "Sources you may read"
 msgstr "Sources que vous pouvez lire"
 
+#: src/interview/sound-check.tsx
+msgid "Speakers"
+msgstr "Haut-parleurs"
+
 #: src/frame/ui-words.tsx
 msgctxt "the other voice's turn"
 msgid "Speaking"
@@ -19127,6 +19614,10 @@ msgstr "Les réponses parlées sont épuisées pour aujourd’hui. Continuez à 
 #: src/error-words.ts
 msgid "Spoken answers aren't set up for your company yet."
 msgstr "Les réponses parlées ne sont pas encore configurées pour votre entreprise."
+
+#: ../research/client/interview.tsx
+msgid "Spoken only: you talk with Stephen, Grasp’s AI interviewer. Audio is saved only if you choose to be recorded."
+msgstr "Uniquement à l’oral : vous parlez avec Stephen, l’intervieweur IA de Grasp. Le son n’est conservé que si vous choisissez d’être enregistré."
 
 #: src/agents/agent-templates.ts
 msgid "Spots leads gone quiet and drafts a follow-up."
@@ -19176,6 +19667,10 @@ msgstr "Fais en sorte que chaque journée commence avec les quelques points qui 
 #: src/chat/chat-body.tsx
 msgid "Start from an idea"
 msgstr "Partez d’une idée"
+
+#: src/interview/sound-check.tsx
+msgid "Start interview"
+msgstr "Commencer l’entretien"
 
 #: src/home/home-action-body.tsx
 msgid "Start it"
@@ -19386,6 +19881,14 @@ msgstr "Stephen en dehors de Grasp"
 msgid "Stephen stopped, because this conversation is meant for {name}. What you typed or said here was removed. Are you {name}? Then open the link again to carry on."
 msgstr "Stephen s’est arrêté, car cette conversation est destinée à {name}. Ce que vous avez écrit ou dit ici a été supprimé. Vous êtes {name} ? Ouvrez à nouveau le lien pour continuer."
 
+#: ../research/client/enroll.tsx
+msgid "Stephen uses it to address you. A first name is enough."
+msgstr "Stephen l’utilise pour s’adresser à vous. Votre prénom suffit."
+
+#: ../research/client/info.tsx
+msgid "Stephen, Grasp’s AI interviewer, holds a spoken conversation about someone’s work and notes the facts he learns. You see those facts as you go and can correct them."
+msgstr "Stephen, l’intervieweur IA de Grasp, mène un entretien oral sur le travail de quelqu’un et note les faits qu’il apprend. Vous voyez ces faits au fil de l’échange et pouvez les corriger."
+
 #: src/agents/agent-brief.ts
 #: src/onboarding/calm-frame.tsx
 #: src/workflows/run-panel.tsx
@@ -19476,6 +19979,18 @@ msgstr "Arrêt · Termine l’exécution et dit pourquoi"
 msgid "Stop and ask"
 msgstr "S’arrêter et demander"
 
+#: src/interview/research.tsx
+msgid "Stop and delete recordings"
+msgstr "Arrêter et supprimer les enregistrements"
+
+#: src/interview/research.tsx
+msgid "Stop recording"
+msgstr "Arrêter l’enregistrement"
+
+#: src/interview/research.tsx
+msgid "Stop recording?"
+msgstr "Arrêter l’enregistrement ?"
+
 #: src/drafts/sharing.tsx
 msgid "Stop sharing"
 msgstr "Ne plus partager"
@@ -19559,6 +20074,14 @@ msgstr "Arrête l’exécution"
 msgid "Stored encrypted. Only the last four characters remain visible."
 msgstr "Stockée de manière chiffrée. Seuls les quatre derniers caractères restent visibles."
 
+#: ../research/client/words.ts
+msgid "Studies"
+msgstr "Études"
+
+#: ../research/client/words.ts
+msgid "Study"
+msgstr "Étude"
+
 #: src/chat/draft-card.tsx
 msgctxt "an email's field"
 msgid "Subject"
@@ -19584,6 +20107,7 @@ msgstr "Suggérée pour {name}"
 msgid "Suggested for {name}: connect it first"
 msgstr "Suggérée pour {name} : connectez-la d’abord"
 
+#: ../research/client/results.tsx
 #: src/frame/ui-words.tsx
 msgid "Suggestions"
 msgstr "Suggestions"
@@ -19687,6 +20211,14 @@ msgstr "Très bien, collez votre clé et je vérifie qu’elle fonctionne."
 msgid "Sure, let’s go on in English."
 msgstr "Très bien, continuons en français."
 
+#: ../research/client/words.ts
+msgid "Survey"
+msgstr "Enquête"
+
+#: ../research/client/words.ts
+msgid "Surveys"
+msgstr "Enquêtes"
+
 #: src/settings/member-suspension.tsx
 msgid "Suspended"
 msgstr "Suspendu"
@@ -19783,6 +20315,10 @@ msgstr "Retirer de {name}"
 msgid "Take on"
 msgstr "Reprendre"
 
+#: ../research/client/interview.tsx
+msgid "Take part"
+msgstr "Participer"
+
 #: src/agents/agent-apps-card.tsx
 msgid "Taken off"
 msgstr "Retirée"
@@ -19799,13 +20335,25 @@ msgstr "Effectue une étape"
 msgid "Taking long? Try again"
 msgstr "Ça prend du temps ? Réessayer"
 
-#: src/interview/research.tsx
-msgid "Taking part is optional. Grasp researchers can read your transcript, facts and feedback as you go. Nothing goes to your employer or the Brain."
-msgstr "La participation est facultative. L’équipe de recherche de Grasp peut lire votre transcription, les faits et vos commentaires au fil de l’entretien. Rien n’est transmis à votre employeur ni au Brain."
+#: ../research/client/interview.tsx
+msgid "Taking part is by invitation at the moment. If you were invited, open the private link from your email."
+msgstr "Pour le moment, la participation se fait sur invitation. Si vous avez été invité, ouvrez le lien privé reçu par e-mail."
+
+#: ../research/client/info.tsx
+msgid "Taking part is optional, and nothing starts before you agree. Grasp uses what you share only for this research, never to train AI models. Once you start the interview, ElevenLabs processes your voice and Mistral reviews the transcript. Providers may keep separate copies for up to 30 days after processing."
+msgstr "La participation est facultative, et rien ne commence avant votre accord. Grasp utilise ce que vous partagez uniquement pour cette recherche, jamais pour entraîner des modèles d’IA. Dès que vous commencez l’entretien, ElevenLabs traite votre voix et Mistral analyse la transcription. Les prestataires peuvent conserver des copies distinctes jusqu’à 30 jours après le traitement."
 
 #: src/routes/_shell.connect-microsoft.tsx
 msgid "Taking you to the Microsoft sign-in…"
 msgstr "Redirection vers la connexion Microsoft…"
+
+#: ../research/client/enroll.tsx
+msgid "Talk about your real work. Share only what you’re comfortable with."
+msgstr "Parlez de votre vrai travail. Ne partagez que ce que vous souhaitez."
+
+#: ../research/client/interview.tsx
+msgid "Talk with Stephen. You can pause, and come back to the same link later in the same browser."
+msgstr "Parlez avec Stephen. Vous pouvez faire une pause, et revenir plus tard sur le même lien dans le même navigateur."
 
 #: src/brain/interview-teams.tsx
 #: src/brain/interviews.tsx
@@ -19828,10 +20376,15 @@ msgstr "Conception cible validée"
 msgid "tasks"
 msgstr "taches"
 
+#: ../research/client/results.tsx
+msgid "Tasks"
+msgstr "Tâches"
+
 #: src/brain/brain-source-contents.tsx
 #: src/brain/brain.ts
 #: src/brain/interview-links.tsx
 #: src/brain/interview-teams.tsx
+#: src/interview/role.tsx
 #: src/onboarding/people-add.tsx
 msgid "Team"
 msgstr "Équipe"
@@ -19840,6 +20393,10 @@ msgstr "Équipe"
 msgctxt "what the Brain remembers about something"
 msgid "Team"
 msgstr "Équipe"
+
+#: ../research/client/enroll.tsx
+msgid "Team (optional)"
+msgstr "Équipe (facultatif)"
 
 #: src/brain/memories-page.tsx
 #: src/brain/sources-page.tsx
@@ -19971,6 +20528,10 @@ msgstr "Données de test vidées"
 #: src/settings/ai-providers.tsx
 msgid "Test failed: {testFailure}"
 msgstr "Le test a échoué : {testFailure}"
+
+#: src/interview/sound-check.tsx
+msgid "Test microphone"
+msgstr "Tester le micro"
 
 #: src/workflows/item-test.tsx
 msgid "Test on recent items"
@@ -20481,6 +21042,14 @@ msgstr "Le chat n’a pas pu être exporté. Réessayez."
 msgid "The chat couldn't be renamed. Try again."
 msgstr "Impossible de renommer le chat. Réessayez."
 
+#: ../research/client/enroll.tsx
+msgid "The check that you’re a person couldn’t load. Turn off anything that blocks it, or try another browser."
+msgstr "La vérification que vous êtes une personne n’a pas pu se charger. Désactivez ce qui la bloque, ou essayez un autre navigateur."
+
+#: ../research/client/enroll.tsx
+msgid "The check that you’re a person didn’t pass. Try again."
+msgstr "La vérification que vous êtes une personne a échoué. Réessayez."
+
 #: src/workflows/business-process.tsx
 msgid "The checks, reviews and records the regulator expects from you."
 msgstr "Les contrôles, revues et registres que le régulateur attend de vous."
@@ -20688,6 +21257,10 @@ msgstr "Le texte du fichier n’a pas pu être lu pour le moment. Joignez-le de 
 msgid "The file's text couldn't be read. Check that it opens, then upload it again."
 msgstr "Le texte du fichier n’a pas pu être lu. Vérifiez qu’il s’ouvre, puis importez-le à nouveau."
 
+#: ../research/client/info.tsx
+msgid "The first experiment is a spoken <0>interview with Stephen</0>, Grasp’s AI interviewer."
+msgstr "La première expérience est un <0>entretien oral avec Stephen</0>, l’intervieweur IA de Grasp."
+
 #: src/connections/add-connector.tsx
 msgid "The header is a name of letters, digits and dashes, and not one Grasp sets itself."
 msgstr "L’en-tête est un nom fait de lettres, de chiffres et de tirets, et pas un que Grasp définit lui-même."
@@ -20709,10 +21282,30 @@ msgstr "Les champs d’entrée ne sont pas du JSON."
 msgid "The input isn't JSON."
 msgstr "L'entrée n'est pas du JSON."
 
+#: ../research/client/info.tsx
+msgid "The interview"
+msgstr "L’entretien"
+
 #: src/error-words.ts
 #: src/interview/words.ts
 msgid "The interview could not start. Try again."
 msgstr "L’entretien n’a pas pu démarrer. Réessayez."
+
+#: src/interview/role.tsx
+msgid "The interview is about"
+msgstr "L’entretien porte sur"
+
+#: src/interview/research.tsx
+msgid "The interview is spoken, so you need a microphone. Once you start, ElevenLabs processes your voice and Mistral reviews the transcript; they may keep copies for up to 30 days. Grasp keeps audio only if you choose to be recorded below."
+msgstr "L’entretien se fait à l’oral, vous avez donc besoin d’un micro. Dès que vous commencez, ElevenLabs traite votre voix et Mistral analyse la transcription ; ils peuvent en conserver des copies jusqu’à 30 jours. Grasp ne conserve le son que si vous choisissez d’être enregistré ci-dessous."
+
+#: src/interview/research.tsx
+msgid "The interview is spoken, so you need a microphone. Once you start, ElevenLabs processes your voice and Mistral reviews the transcript; they may keep copies for up to 30 days. Grasp keeps no audio."
+msgstr "L’entretien se fait à l’oral, vous avez donc besoin d’un micro. Dès que vous commencez, ElevenLabs traite votre voix et Mistral analyse la transcription ; ils peuvent en conserver des copies jusqu’à 30 jours. Grasp ne conserve aucun son."
+
+#: src/interview/sound-check.tsx
+msgid "The interview is spoken. Make sure {who} can hear you and you can hear {who}. Headphones and a quiet room work best."
+msgstr "L’entretien se fait à l’oral. Assurez-vous que {who} vous entend et que vous entendez {who}. Des écouteurs et une pièce calme, c’est l’idéal."
 
 #: src/onboarding/team-step.tsx
 msgid "The interview links have already gone out, so the day stays as it is. Your message to the team is still here if you need it."
@@ -20901,6 +21494,10 @@ msgstr "L’enregistrement en JSON"
 msgid "The request allows nothing until an admin grants it. They see what the app asks for and decide."
 msgstr "La demande n’autorise rien tant qu’un administrateur ne l’accorde pas : les administrateurs voient ce que l’app demande et décident."
 
+#: ../research/client/info.tsx
+msgid "The research is for people aged 18 or older. Grasp Research uses your email address to send your private link and keeps it no longer than your interview. Cloudflare Turnstile checks that a person is signing up."
+msgstr "La recherche s’adresse aux personnes de 18 ans ou plus. Grasp Research utilise votre adresse e-mail pour vous envoyer votre lien privé et ne la conserve pas plus longtemps que votre entretien. Cloudflare Turnstile vérifie que c’est bien une personne qui s’inscrit."
+
 #: src/brain/interview-teams.tsx
 msgid "The rest of the team gets their links once the lead has talked, on {date} at the latest."
 msgstr "Le reste de l’équipe reçoit ses liens dès que le responsable a parlé, au plus tard le {date}."
@@ -20908,6 +21505,10 @@ msgstr "Le reste de l’équipe reçoit ses liens dès que le responsable a parl
 #: src/error-words.ts
 msgid "The restore didn't start because Grasp couldn't prepare the Brain. Try again in a few minutes."
 msgstr "La restauration n’a pas démarré, car Grasp n’a pas pu préparer le Brain. Réessayez dans quelques minutes."
+
+#: ../research/client/info.tsx
+msgid "The results"
+msgstr "Les résultats"
 
 #: src/error-words.ts
 msgid "The run didn't start because Grasp couldn't check what the workflow keeps between runs. Try again in a moment."
@@ -21085,6 +21686,14 @@ msgstr "Le secret du webhook"
 msgid "the whole connection"
 msgstr "toute la connexion"
 
+#: ../research/client/enroll.tsx
+msgid "The work of a team I lead"
+msgstr "Le travail d’une équipe que je dirige"
+
+#: src/interview/role.tsx
+msgid "The work of the team they lead"
+msgstr "Le travail de l’équipe sous sa responsabilité"
+
 #: src/error-words.ts
 msgid "The workflow can't start with this input. Check what you entered and try again."
 msgstr "Le workflow ne peut pas démarrer avec ces données. Vérifiez ce que vous avez saisi et réessayez."
@@ -21136,6 +21745,10 @@ msgstr "Leurs pages ouvertes s'arrêtent en quelques secondes et ils ne peuvent 
 #: src/settings/stephen-settings.tsx
 msgid "Their own mail, calendar and files. Runs at once."
 msgstr "Leur propre courrier, agenda et fichiers. S'exécute tout de suite."
+
+#: src/interview/role.tsx
+msgid "Their own work"
+msgstr "Son propre travail"
 
 #: src/settings/erasures.tsx
 msgid "Their personal data goes for good. Their name stays on the company’s records, so what they did stays traceable."
@@ -21601,6 +22214,10 @@ msgstr "Cette approbation n’existe plus. Rechargez la page."
 #: src/error-words.ts
 msgid "This blueprint no longer exists."
 msgstr "Ce modèle n’existe plus."
+
+#: src/interview/words.ts
+msgid "This browser can’t use a microphone, which the interview needs. Contact info@joingrasp.com for help."
+msgstr "Ce navigateur ne peut pas utiliser de micro, or l’entretien en a besoin. Écrivez à info@joingrasp.com pour obtenir de l’aide."
 
 #: src/pages/frame-failure.tsx
 msgid "This browser is blocking what Apps need to open. Update it, or allow cookies for Grasp's Apps."
@@ -22105,6 +22722,10 @@ msgstr "Cette page n’a pas démarré"
 msgid "This page doesn't exist"
 msgstr "Cette page n’existe pas"
 
+#: ../research/client/pages.tsx
+msgid "This page doesn’t exist"
+msgstr "Cette page n’existe pas"
+
 #: src/error-words.ts
 #: src/pages/frame-failure.tsx
 msgid "This page doesn't exist in the App."
@@ -22295,6 +22916,10 @@ msgstr "Cet horaire ne peut pas être enregistré. Choisissez un moment à venir
 #: src/error-words.ts
 msgid "This schedule no longer exists."
 msgstr "Cet horaire n’existe plus."
+
+#: ../research/client/results.tsx
+msgid "This score is about how much the interviewer found out, not about you."
+msgstr "Ce score porte sur ce que l’intervieweur a découvert, pas sur vous."
 
 #: src/error-words.ts
 msgid "This server was already added."
@@ -22677,10 +23302,6 @@ msgctxt "an email's recipients"
 msgid "To"
 msgstr "À"
 
-#: src/interview/research.tsx
-msgid "To compare interviewer versions over time, Grasp keeps your interview, feedback and review notes until {date}, then deletes them. Keep your link private and return in this browser."
-msgstr "Pour comparer les versions de l’intervieweur au fil du temps, Grasp conserve votre entretien, vos commentaires et les notes d’évaluation jusqu’au {date}, puis les supprime. Gardez votre lien confidentiel et revenez dans ce navigateur."
-
 #: src/onboarding/team-step.tsx
 msgid "To do that well, we don’t want to guess from the sidelines what could be better. You know best how the work really goes, and where it chafes."
 msgstr "Pour bien le faire, nous ne voulons pas deviner de l’extérieur ce qui pourrait être amélioré. C’est vous qui savez le mieux comment le travail se passe en pratique, et où ça coince."
@@ -22787,6 +23408,10 @@ msgstr "Trop d’autres étapes de workflows sont en cours. Cette étape démarr
 msgid "Too many runs of this workflow are already going for this person. Wait for one to finish, or stop one."
 msgstr "Trop d’exécutions de ce workflow sont déjà en cours pour cette personne. Attendez qu’une se termine ou arrêtez-en une."
 
+#: ../research/client/enroll.tsx
+msgid "Too many sign-ups right now. Try again later."
+msgstr "Trop d’inscriptions en ce moment. Réessayez plus tard."
+
 #: src/guest-sign-in.tsx
 msgid "Too many tries. Wait a minute, then try again."
 msgstr "Trop d’essais. Attendez une minute, puis réessayez."
@@ -22840,6 +23465,7 @@ msgstr "A retiré des outils à une app connectée"
 msgid "Tool"
 msgstr "Outil"
 
+#: ../research/client/results.tsx
 #: src/brain/brain-section.tsx
 #: src/brain/brain.ts
 #: src/brain/region-list.tsx
@@ -22955,6 +23581,8 @@ msgstr "Try / Catch"
 msgid "Try / On failure"
 msgstr "Try / En cas d’échec"
 
+#: ../research/client/pages.tsx
+#: ../research/client/results.tsx
 #: src/apps/app-owner.tsx
 #: src/apps/app-settings.tsx
 #: src/brain/own-export.tsx
@@ -22974,6 +23602,7 @@ msgstr "Try / En cas d’échec"
 #: src/interview/conversation.tsx
 #: src/interview/lab.tsx
 #: src/interview/route.tsx
+#: src/interview/sound-check.tsx
 #: src/onboarding/company-step.tsx
 #: src/onboarding/document-shelf.tsx
 #: src/onboarding/last-screen.tsx
@@ -22984,6 +23613,10 @@ msgstr "Try / En cas d’échec"
 #: src/workflows/workflow-triggers.tsx
 msgid "Try again"
 msgstr "Réessayer"
+
+#: ../research/client/results.tsx
+msgid "Try another role"
+msgstr "Essayer un autre rôle"
 
 #: src/connections/app-page.tsx
 msgid "Try now"
@@ -23201,6 +23834,10 @@ msgstr "Dissocier le compte {app} {shown}"
 #: src/activity/audit-words.ts
 msgid "Unlinked a chat app account"
 msgstr "A dissocié un compte d’application de chat"
+
+#: src/interview/conversation.tsx
+msgid "Unmute"
+msgstr "Rallumer le micro"
 
 #: src/frame/ui-words.tsx
 msgctxt "turn your microphone back on"
@@ -23628,6 +24265,10 @@ msgstr "Consultation seule"
 msgid "View triggers"
 msgstr "Voir les déclencheurs"
 
+#: ../research/client/results.tsx
+msgid "View your report"
+msgstr "Voir votre rapport"
+
 #: src/activity/audit-words.ts
 msgid "Viewed something as Grasp staff"
 msgstr "A consulté quelque chose en tant que personnel de Grasp"
@@ -23708,6 +24349,10 @@ msgstr "Attendre · Jusqu'à ce qu'il se passe quelque chose"
 #: src/workflows/canvas/action-picker.tsx
 msgid "Wait for an event"
 msgstr "Attendre un événement"
+
+#: ../research/client/enroll.tsx
+msgid "Wait for the check that you’re a person to finish."
+msgstr "Attendez la fin de la vérification que vous êtes une personne."
 
 #: src/home/home-item-details.ts
 #: src/interview/words.ts
@@ -23798,6 +24443,10 @@ msgstr "En attente de votre réponse dans le chat."
 #: src/workflows/files-and-apps.tsx
 msgid "Waiting for your approval"
 msgstr "En attente de votre approbation"
+
+#: src/interview/sound-check.tsx
+msgid "Waiting for your browser…"
+msgstr "En attente de votre navigateur…"
 
 #: src/chat/approval-card.tsx
 msgid "Waiting for your OK"
@@ -24190,6 +24839,10 @@ msgstr "La suite"
 msgid "What happens to your answers"
 msgstr "Ce que deviennent vos réponses"
 
+#: ../research/client/info.tsx
+msgid "What happens with what you share in an experiment, and how to take it back."
+msgstr "Ce que deviennent les informations que vous partagez dans une expérience, et comment les retirer."
+
 #: src/settings/stephen-card.tsx
 msgid "What he didn’t know"
 msgstr "Ce qu’il ne savait pas"
@@ -24427,6 +25080,10 @@ msgstr "Ce que répondent les appels n’est pas du JSON."
 msgid "What the client shares, and our own desk research. Adds policies, procedures and process examples."
 msgstr "Ce que le client partage, et notre propre recherche documentaire. Ajoute des politiques, des procédures et des exemples de processus."
 
+#: ../research/client/results.tsx
+msgid "What the interviewer noted"
+msgstr "Ce que l’intervieweur a noté"
+
 #: src/agents/agent-brief.ts
 msgid "What the person asking shares or names."
 msgstr "Ce que la personne qui demande partage ou cite."
@@ -24495,6 +25152,10 @@ msgstr "Ce qu’on lui demande à chaque fois"
 msgid "What to deliver"
 msgstr "Ce qu’il faut livrer"
 
+#: src/interview/role.tsx
+msgid "What to get across"
+msgstr "Ce qu’il faut faire passer"
+
 #: src/agents/agent-brief.ts
 msgid "What to look at"
 msgstr "Ce qu’il faut consulter"
@@ -24502,6 +25163,10 @@ msgstr "Ce qu’il faut consulter"
 #: src/workflows/traces.tsx
 msgid "What to show of the traces"
 msgstr "Ce qu’il faut montrer des traces"
+
+#: ../research/client/enroll.tsx
+msgid "What to talk about"
+msgstr "De quoi parler"
 
 #: src/home/home-list.tsx
 #: src/home/home-pending.tsx
@@ -24584,6 +25249,10 @@ msgstr "Ce que vous réglez ici est ce que l’assistant de Grasp peut faire dan
 #: src/brain/memories-page.tsx
 msgid "What you shared"
 msgstr "Ce que vous avez partagé"
+
+#: ../research/client/info.tsx
+msgid "What you’ll find here"
+msgstr "Ce que vous trouverez ici"
 
 #: src/routes/_shell.settings.instructions.tsx
 msgid "What your own chats with Grasp start with. Only you read them."
@@ -24688,6 +25357,10 @@ msgstr "Quand est-ce que ça vous arrange ?"
 #: src/apps/app-data-model.tsx
 msgid "When you publish"
 msgstr "Quand vous publiez"
+
+#: ../research/client/interview.tsx
+msgid "When you’re done, see your results and print a report."
+msgstr "Une fois l’entretien terminé, consultez vos résultats et imprimez un rapport."
 
 #: src/workflows/workflow-triggers.tsx
 msgid "When, as a cron expression"
@@ -24971,6 +25644,14 @@ msgstr "Impossible de lire avec qui partager. Réessayez dans un instant."
 msgid "Who uses it"
 msgstr "Qui l’utilise"
 
+#: ../research/client/enroll.tsx
+msgid "Who will you be in the interview?"
+msgstr "Qui serez-vous pendant l’entretien ?"
+
+#: ../research/client/results.tsx
+msgid "Who you played"
+msgstr "Qui vous avez incarné"
+
 #: src/apps/draft-changes.tsx
 msgid "whoever added the row"
 msgstr "la personne qui a ajouté la ligne"
@@ -25000,6 +25681,7 @@ msgstr "Largeur de {header}"
 msgid "Wish"
 msgstr "Souhait"
 
+#: ../research/client/results.tsx
 #: src/brain/brain.ts
 msgid "Wishes"
 msgstr "Souhaits"
@@ -25468,6 +26150,14 @@ msgstr "Vous pouvez tout modifier ou supprimer jusqu’à 7 jours après l’ent
 msgid "You can choose places only on a connection shared with the company."
 msgstr "Vous ne pouvez choisir des emplacements que sur une connexion partagée avec l’entreprise."
 
+#: ../research/client/results.tsx
+msgid "You can delete your interview and any recording from your private link."
+msgstr "Vous pouvez supprimer votre entretien et les éventuels enregistrements depuis votre lien privé."
+
+#: ../research/client/info.tsx
+msgid "You can delete your interview at any time from your private link. That withdraws your consent. Backups may keep a copy for up to 30 days after deletion."
+msgstr "Vous pouvez supprimer votre entretien à tout moment depuis votre lien privé. Vous retirez ainsi votre consentement. Les sauvegardes peuvent en conserver une copie pendant 30 jours maximum après la suppression."
+
 #: src/workflows/workflow-triggers.tsx
 msgid "You can no longer build this workflow, so you can't add a trigger to it. Ask its owner to share it with you as a builder, or ask an admin if you can no longer build any workflows."
 msgstr "Vous n’êtes plus concepteur de ce workflow, vous ne pouvez donc pas y ajouter de déclencheur. Demandez à son propriétaire de le partager avec vous en tant que concepteur, ou demandez à un administrateur si vous ne pouvez plus concevoir aucun workflow."
@@ -25496,9 +26186,9 @@ msgstr "Vous ne pouvez partager qu’avec une équipe dont vous faites partie, o
 msgid "You can share with a team of yours, or with everyone, once it has three people or more."
 msgstr "Vous pourrez partager avec l’une de vos équipes, ou avec tout le monde, dès qu’elle compte trois personnes ou plus."
 
-#: src/interview/research.tsx
-msgid "You can withdraw at any time. If you lose access, contact info@joingrasp.com."
-msgstr "Vous pouvez retirer votre consentement à tout moment. En cas de perte d’accès, écrivez à info@joingrasp.com."
+#: ../research/client/info.tsx
+msgid "You can stop recording at any time from your private link. That deletes every recording of your interview and records nothing more, while your interview stays. Deleting your interview deletes its recordings too."
+msgstr "Vous pouvez arrêter l’enregistrement à tout moment depuis votre lien privé. Tous les enregistrements de votre entretien sont alors supprimés et plus rien n’est enregistré, tandis que votre entretien est conservé. Supprimer votre entretien supprime aussi ses enregistrements."
 
 #: src/error-words.ts
 msgid "You can't confirm an answer right now. Reload the page to answer again."
@@ -25564,6 +26254,14 @@ msgstr "Vous n’avez pas accès à ceci."
 msgid "You don't have permission to do this."
 msgstr "Vous n’avez pas l’autorisation de faire cela."
 
+#: ../research/client/info.tsx
+msgid "You either talk about your own work, or play a fictional person. A fictional person comes with a background and a list of facts about their work, and you’re asked to play them in a set manner: open, reserved or distracted."
+msgstr "Soit vous parlez de votre propre travail, soit vous incarnez une personne fictive. Une personne fictive est fournie avec un profil et une liste de faits sur son travail, et on vous demande de l’incarner avec une attitude définie : ouverte, réservée ou distraite."
+
+#: ../research/client/enroll.tsx
+msgid "You get their background and facts once you open your link."
+msgstr "Vous recevez son profil et ses faits à l’ouverture de votre lien."
+
 #: src/error-words.ts
 msgid "You have access to other parts of this service, not this one, so nothing was read."
 msgstr "Vous avez accès à d’autres parties de ce service, pas à celle-ci, rien n’a donc été lu."
@@ -25621,6 +26319,10 @@ msgstr "Vous vous connectez sur {host}. L’accès reste dans votre déploiement
 #: src/connections/connect-dialog.tsx
 msgid "You sign in on {app}’s own page. The access stays in your deployment, and Grasp uses it only for what you allow."
 msgstr "Vous vous connectez sur la page de {app}. L’accès reste dans votre déploiement, et Grasp ne l’utilise que pour ce que vous autorisez."
+
+#: ../research/client/results.tsx
+msgid "You talked about your own work."
+msgstr "Vous avez parlé de votre propre travail."
 
 #: src/error-words.ts
 msgid "You talked with Stephen already. There is nothing to remind you of."
@@ -25751,6 +26453,10 @@ msgstr "Votre clé API fonctionne. L’IA est prête."
 #: src/interview/composer.tsx
 msgid "Your browser blocked the microphone."
 msgstr "Votre navigateur a bloqué le micro."
+
+#: src/interview/words.ts
+msgid "Your browser blocked the microphone. Allow it for this site in your browser’s address bar or settings, then try again."
+msgstr "Votre navigateur a bloqué le micro. Autorisez-le pour ce site dans la barre d’adresse ou les réglages de votre navigateur, puis réessayez."
 
 #: src/chat/dictation.ts
 msgid "Your browser doesn't let Grasp use the microphone. Allow it in the browser's settings to dictate."
@@ -25896,6 +26602,7 @@ msgstr "Votre annuaire n’a pas laissé Grasp les lister, personne n’a donc �
 msgid "Your draft becomes this version, for everyone who builds it. Nothing your team uses changes until you publish."
 msgstr "Votre brouillon devient cette version, pour tous ceux qui le construisent. Rien de ce qu’utilise votre équipe ne change avant que vous ne publiiez."
 
+#: ../research/client/enroll.tsx
 #: src/guest-sign-in.tsx
 msgid "Your email address"
 msgstr "Votre adresse e-mail"
@@ -25921,12 +26628,16 @@ msgid "Your instructions"
 msgstr "Vos instructions"
 
 #: src/interview/page.tsx
-msgid "Your interview has been deleted from the lab."
-msgstr "Votre entretien a été supprimé du laboratoire."
+msgid "Your interview and any recordings have been deleted."
+msgstr "Votre entretien et les éventuels enregistrements ont été supprimés."
 
 #: src/error-words.ts
 msgid "Your interview is already open in another window. Close it there, then try again."
 msgstr "Votre entretien est déjà ouvert dans une autre fenêtre. Fermez-le là-bas, puis réessayez."
+
+#: ../research/client/results.tsx
+msgid "Your interview is saved. We couldn’t score the interviewer. You can check again later."
+msgstr "Votre entretien est enregistré. Nous n’avons pas pu évaluer l’intervieweur. Vous pouvez réessayer plus tard."
 
 #: src/error-words.ts
 msgid "Your interview isn't open yet. Come back once it is."
@@ -25935,6 +26646,10 @@ msgstr "Votre entretien n’est pas encore ouvert. Revenez dès qu’il le sera.
 #: src/interview/page.tsx
 msgid "Your interview isn’t saved yet, so your words weren’t sent. Try again in a moment."
 msgstr "Votre entretien n’est pas encore enregistré, vos mots n’ont donc pas été envoyés. Réessayez dans un instant."
+
+#: ../research/client/results.tsx
+msgid "Your interview report"
+msgstr "Le rapport de votre entretien"
 
 #: src/interview/lab.tsx
 msgid "Your interview with Stephen"
@@ -25955,6 +26670,14 @@ msgstr "Votre lien expire et le laboratoire supprime votre entretien le {date}."
 #: src/interview/transcript-looks.tsx
 msgid "Your message"
 msgstr "Votre message"
+
+#: src/interview/sound-check.tsx
+msgid "Your microphone works."
+msgstr "Votre micro fonctionne."
+
+#: ../research/client/enroll.tsx
+msgid "Your name"
+msgstr "Votre nom"
 
 #: src/settings/sign-in-settings.tsx
 msgid "your organization’s work accounts"
@@ -25977,6 +26700,10 @@ msgstr "Votre propre clé est connectée et fonctionne. Vous pouvez la garder, o
 msgid "Your own word"
 msgstr "Votre propre parole"
 
+#: ../research/client/interview.tsx
+msgid "Your privacy"
+msgstr "Votre vie privée"
+
 #: src/chat/composer.tsx
 msgid "Your question"
 msgstr "Votre question"
@@ -25985,6 +26712,19 @@ msgstr "Votre question"
 msgid "Your quote template, perhaps?"
 msgstr "Votre modèle de devis, peut-être ?"
 
+#: ../research/client/results.tsx
+msgid "Your results"
+msgstr "Vos résultats"
+
+#: ../research/client/results.tsx
+msgid "Your results couldn’t load. Try again."
+msgstr "Impossible de charger vos résultats. Réessayez."
+
+#: ../research/client/results.tsx
+msgid "Your results show once your interview is complete."
+msgstr "Vos résultats s’affichent une fois votre entretien terminé."
+
+#: src/interview/role.tsx
 #: src/routes/_shell.settings.members.tsx
 msgid "Your role"
 msgstr "Votre rôle"
@@ -26004,6 +26744,10 @@ msgstr "Votre configuration est terminée"
 #: src/routes/_shell.settings.profile.tsx
 msgid "Your sign-in, which your admin changes"
 msgstr "Votre identifiant, que votre admin modifie"
+
+#: ../research/client/enroll.tsx
+msgid "Your sign-up didn’t reach Grasp Research. Check your connection and try again."
+msgstr "Votre inscription n’est pas parvenue à Grasp Research. Vérifiez votre connexion et réessayez."
 
 #: src/brain/skills-page.tsx
 msgid "Your skills"
@@ -26093,6 +26837,10 @@ msgstr "Votre version fonctionne avec des données de test que seules les person
 #: src/interview/start.tsx
 msgid "Your voice isn’t saved, only the text."
 msgstr "Votre voix n’est pas enregistrée, seulement le texte."
+
+#: ../research/client/results.tsx
+msgid "Your work map"
+msgstr "Votre carte du travail"
 
 #: src/agents/agents-overview.tsx
 msgid "Yours"

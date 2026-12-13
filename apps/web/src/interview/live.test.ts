@@ -11,7 +11,7 @@ import {
 } from "vite-plus/test";
 
 import { agentSockets } from "./agent-socket.ts";
-import { leaveInterview } from "./api.ts";
+import { leaveInterview, reachLab } from "./api.ts";
 import { holdInterview, releaseInterview, update } from "./kept.ts";
 import {
   asksToType,
@@ -21,6 +21,7 @@ import {
   notThemFunction,
   stopFunction,
   typeFunction,
+  voiceLost,
 } from "./live.ts";
 import type {
   AgentOpening,
@@ -30,7 +31,11 @@ import type {
 } from "./live.ts";
 import { freshProgress } from "./progress.ts";
 import { agentSdkLoaded } from "./test-agent-sdk.ts";
-import { askedNames, reachFakeInterview } from "./test-interview.ts";
+import {
+  askedNames,
+  fakeInterview,
+  reachFakeInterview,
+} from "./test-interview.ts";
 
 // The live interview with the ElevenLabs agent (live.ts, `joinAgent`),
 // with the SDK's start faked: their words as our own ear hears them stand
@@ -213,8 +218,7 @@ const voiceCore = (save?: (progress: unknown) => void) =>
   });
 
 /** Joins the live interview as a conversation opens; fails the test if it is refused. */
-const join = async () => {
-  const { on } = handlers();
+const join = async (on = handlers().on) => {
   const live = await joinLive(
     {
       event: "start",
@@ -526,6 +530,25 @@ describe("the live interview with the ElevenLabs agent", () => {
     });
   });
 
+  it("erases a stranger's call in the lab once, as he knows, before it ends and whatever was recorded", async () => {
+    const erased: { pass: string; ends: string[] }[] = [];
+    // Spoken, with nothing ever recorded of it.
+    const lab = await joined();
+    reachLab(fakeInterview({}).api, 1, async (pass) => {
+      erased.push({ pass, ends: [...lab.ends] });
+      // Offline: the page goes on all the same.
+      await Promise.reject(new TypeError("offline"));
+    });
+    lab.options.onMessage?.(lineOf("agent", "Hi Tim."));
+    await lab.options.clientTools?.[notThemFunction]?.({});
+    await lab.options.clientTools?.[notThemFunction]?.({});
+    lab.options.onDisconnect?.({ reason: "agent" });
+    expect({ erased, ends: lab.ends }).toStrictEqual({
+      erased: [{ pass: "pass", ends: [] }],
+      ends: ["notThem"],
+    });
+  });
+
   it("goes on typed once he said so, when they asked to type from now on", async () => {
     const said = await joined();
     said.options.onMessage?.(lineOf("agent", "Hi Tim."));
@@ -622,6 +645,31 @@ describe("the live interview with the ElevenLabs agent", () => {
     expect(poses.filter((pose) => pose === "listening")).toStrictEqual([
       "listening",
     ]);
+  });
+
+  it("closes only the call whose renewal was refused, once, without another farewell", async () => {
+    vi.useRealTimers();
+    const { asked, farewells } = voiceCore();
+    const sockets = agentSockets();
+    const { on, ends } = handlers();
+    const live = await join(on);
+    voiceLost("earlier");
+    expect(ends).toStrictEqual([]);
+    voiceLost(live.pass);
+    voiceLost(live.pass);
+    window.dispatchEvent(new Event("pagehide"));
+    await live.close();
+    expect({
+      ends,
+      closes: sockets.map(({ closed }) => closed),
+      calls: askedNames(asked),
+      farewells,
+    }).toStrictEqual({
+      ends: ["ended"],
+      closes: [1],
+      calls: ["openVoice"],
+      farewells: [],
+    });
   });
 
   it("ends the conversation and tells core as the page goes; one the page ended itself leaves nothing to do then", async () => {

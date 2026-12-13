@@ -1,0 +1,189 @@
+/**
+ * An interview's audio as staff hear it: the participant's 10-second
+ * clips joined end to end into one recording, and what its consent says.
+ * Gaps between clips (muted, with the guide, reconnecting) are left out,
+ * so a place in the recording is audio time, not time of day. Clip times
+ * come from the participant's device clock and transcript lines are timed
+ * when they were saved, so a line's place in the recording is only near.
+ */
+import type {
+  LabDetail,
+  LabRecordingClip,
+} from "@grasp-os/shared/interview-lab";
+
+/** One clip and where it starts in the recording, in ms. */
+export interface PlacedClip {
+  clip: LabRecordingClip;
+  start: number;
+}
+
+export interface Session {
+  clips: PlacedClip[];
+  /** The recording's length, in ms. */
+  total: number;
+}
+
+/** The clips in the order they were recorded, end to end. */
+export const sessionOf = (clips: readonly LabRecordingClip[]): Session => {
+  let start = 0;
+  const placed = clips
+    .toSorted((a, b) => a.at - b.at || a.id.localeCompare(b.id))
+    .map((clip) => {
+      const entry = { clip, start };
+      start += clip.durationMs;
+      return entry;
+    });
+  return { clips: placed, total: start };
+};
+
+/** The clip that plays at `ms` in the recording, and how far into it. */
+export const locate = (
+  session: Session,
+  ms: number
+): { index: number; offset: number } => {
+  const at = Math.min(Math.max(0, ms), session.total);
+  const index = session.clips.findLastIndex(
+    (entry, position) =>
+      entry.start <= at &&
+      (at < entry.start + entry.clip.durationMs ||
+        position === session.clips.length - 1)
+  );
+  const entry = session.clips[Math.max(0, index)];
+  return entry === undefined
+    ? { index: 0, offset: 0 }
+    : {
+        index: Math.max(0, index),
+        offset: Math.min(at - entry.start, entry.clip.durationMs),
+      };
+};
+
+/**
+ * How far before a line's save time playback starts: a line is saved
+ * after it was said, and one clip is as long as a spoken turn usually is.
+ */
+export const leadMs = 10_000;
+
+/** A transcript line and the place in the recording to hear it from. */
+export interface LineMark {
+  line: number;
+  at: number;
+}
+
+/**
+ * Where to hear each transcript line from: `leadMs` before the place it
+ * was saved at. Only lines saved during a clip, or within `leadMs` after
+ * one ended, have a place; lines saved while nothing was recorded don't.
+ */
+export const marksOf = (
+  session: Session,
+  lineTimes: readonly (number | null)[],
+  lines: readonly { removed?: boolean }[]
+): LineMark[] =>
+  lineTimes.flatMap((time, line) => {
+    if (time === null || lines[line]?.removed === true) {
+      return [];
+    }
+    const entry = session.clips.findLast(({ clip }) => clip.at <= time);
+    if (
+      entry === undefined ||
+      time > entry.clip.at + entry.clip.durationMs + leadMs
+    ) {
+      return [];
+    }
+    const saved =
+      entry.start + Math.min(time - entry.clip.at, entry.clip.durationMs);
+    return [{ line, at: Math.max(0, saved - leadMs) }];
+  });
+
+/** "1:05", or "1:02:05" past an hour, as the player writes a place. */
+export const clock = (ms: number): string => {
+  const whole = Number.isFinite(ms) ? Math.max(0, Math.floor(ms / 1000)) : 0;
+  const hours = Math.floor(whole / 3600);
+  const minutes = Math.floor((whole % 3600) / 60);
+  const seconds = String(whole % 60).padStart(2, "0");
+  return hours > 0
+    ? `${hours}:${String(minutes).padStart(2, "0")}:${seconds}`
+    : `${minutes}:${seconds}`;
+};
+
+// What the participant's browser sends (apps/web research-wav.ts): a
+// 44-byte header, 16-bit PCM at 16 kHz, one or two channels, 10 s at most.
+const headerBytes = 44;
+const sampleRate = 16_000;
+const maxClipBytes = headerBytes + 10 * sampleRate * 2 * 2;
+const tag = (view: DataView, at: number) =>
+  String.fromCodePoint(
+    view.getUint8(at),
+    view.getUint8(at + 1),
+    view.getUint8(at + 2),
+    view.getUint8(at + 3)
+  );
+
+/**
+ * The clip Research sent, as a sound file the browser can play, or null
+ * when it isn't a clip as recorded: then it is not played at all.
+ */
+export const wavOf = (base64: string): Blob | null => {
+  let binary: string;
+  try {
+    binary = atob(base64);
+  } catch {
+    return null;
+  }
+  if (binary.length <= headerBytes || binary.length > maxClipBytes) {
+    return null;
+  }
+  const bytes = Uint8Array.from(binary, (char) => char.codePointAt(0) ?? 0);
+  const view = new DataView(bytes.buffer);
+  const channels = view.getUint16(22, true);
+  return tag(view, 0) === "RIFF" &&
+    tag(view, 8) === "WAVE" &&
+    tag(view, 12) === "fmt " &&
+    tag(view, 36) === "data" &&
+    view.getUint16(20, true) === 1 &&
+    (channels === 1 || channels === 2) &&
+    view.getUint32(24, true) === sampleRate &&
+    view.getUint16(34, true) === 16
+    ? new Blob([bytes], { type: "audio/wav" })
+    : null;
+};
+
+/** What an interview's audio consent says, and what is kept of it. */
+export type RecordingState =
+  /** Held before audio could be recorded: its record says nothing. */
+  | { kind: "unknown" }
+  /** The participant didn't opt in, or opted out on a later notice. */
+  | { kind: "declined" }
+  /** The participant opted in, then removed the recording. */
+  | { kind: "removed" }
+  | { kind: "kept"; consentedAt: number; session: Session };
+
+export const recordingOf = (interview: LabDetail): RecordingState => {
+  if (interview.recording !== undefined) {
+    return {
+      kind: "kept",
+      consentedAt: interview.recording.consentedAt,
+      session: sessionOf(interview.recording.clips),
+    };
+  }
+  if (interview.configuration === undefined) {
+    return { kind: "unknown" };
+  }
+  // The configuration keeps the first opt-in; removing the recording
+  // takes away only the consent and the audio.
+  return interview.configuration.recordingEnabled
+    ? { kind: "removed" }
+    : { kind: "declined" };
+};
+
+/** How the clips' channels were recorded, in words. */
+export const channelWords = (clips: readonly PlacedClip[]): string => {
+  const stereo = clips.filter(({ clip }) => clip.channels === 2).length;
+  if (stereo === clips.length) {
+    return "Stereo: participant left, Stephen right";
+  }
+  if (stereo === 0) {
+    return "Mono: one channel";
+  }
+  return `Stereo (participant left, Stephen right) in ${stereo} of ${clips.length} clips, mono in the rest`;
+};

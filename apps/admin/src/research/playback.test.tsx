@@ -1,0 +1,462 @@
+// @vitest-environment happy-dom
+import type {
+  LabCommand,
+  LabDetail,
+  LabRecordingClip,
+  LabResult,
+} from "@grasp-os/shared/interview-lab";
+import { act } from "react";
+import { createRoot } from "react-dom/client";
+import { afterEach, describe, expect, it, vi } from "vite-plus/test";
+
+import { ConversationDetails } from "./conversation.tsx";
+import { marksOf, sessionOf, wavOf } from "./recording.ts";
+
+Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
+
+const start = Date.UTC(2026, 11, 12, 10);
+const clipId = (index: number) =>
+  `00000000-0000-4000-8000-${String(index).padStart(12, "0")}`;
+const clip = (
+  index: number,
+  change: Partial<LabRecordingClip> = {}
+): LabRecordingClip => ({
+  id: clipId(index),
+  at: start + index * 10_000,
+  durationMs: 10_000,
+  bytes: 640_044,
+  channels: 2,
+  ...change,
+});
+
+/** A clip as the participant's browser records it: a WAV header and a little silence. */
+const wavBase64 = (channels = 2) => {
+  const data = 64;
+  const view = new DataView(new ArrayBuffer(44 + data));
+  const text = (at: number, words: string) => {
+    for (let index = 0; index < words.length; index += 1) {
+      view.setUint8(at + index, words.codePointAt(index) ?? 0);
+    }
+  };
+  text(0, "RIFF");
+  view.setUint32(4, 36 + data, true);
+  text(8, "WAVE");
+  text(12, "fmt ");
+  view.setUint32(16, 16, true);
+  view.setUint16(20, 1, true);
+  view.setUint16(22, channels, true);
+  view.setUint32(24, 16_000, true);
+  view.setUint32(28, 16_000 * 2 * channels, true);
+  view.setUint16(32, 2 * channels, true);
+  view.setUint16(34, 16, true);
+  text(36, "data");
+  view.setUint32(40, data, true);
+  return btoa(String.fromCodePoint(...new Uint8Array(view.buffer)));
+};
+
+describe("the recording as one", () => {
+  it("joins clips end to end and places a line near where it was saved", () => {
+    const session = sessionOf([
+      clip(2),
+      clip(0),
+      // The participant muted for a minute between these.
+      clip(1, { at: start + 70_000, durationMs: 4000 }),
+    ]);
+    expect(session.total).toBe(24_000);
+    expect(session.clips.map((entry) => entry.start)).toStrictEqual([
+      0, 10_000, 20_000,
+    ]);
+    expect(
+      marksOf(
+        session,
+        [start + 8000, start + 15_000, null, start + 72_000, start + 40_000],
+        [{}, { removed: true }, {}, {}, {}]
+      )
+    ).toStrictEqual([
+      { line: 0, at: 0 },
+      // Saved 2 s into the clip after the gap, 22 s into the recording.
+      { line: 3, at: 12_000 },
+      // Saved within a clip's length after clip 2 ended: from its end.
+      { line: 4, at: 10_000 },
+    ]);
+  });
+
+  it("plays only clips recorded as WAV", () => {
+    expect(wavOf(wavBase64())?.type).toBe("audio/wav");
+    expect(wavOf(wavBase64(1))?.type).toBe("audio/wav");
+    expect(wavOf(btoa("<html>not a clip</html>".repeat(4)))).toBeNull();
+    expect(wavOf("not base64!")).toBeNull();
+  });
+});
+
+// The browser's media playback, which happy-dom doesn't do: each play is
+// heard here, on the element the player made.
+const media: HTMLMediaElement[] = [];
+const urls = { made: new Set<string>(), let: new Set<string>() };
+const browser = () => {
+  vi.spyOn(HTMLMediaElement.prototype, "play").mockImplementation(
+    async function play(this: HTMLMediaElement) {
+      media.push(this);
+      // It plays at once, as a browser does once the clip is in.
+      await Promise.resolve();
+    }
+  );
+  let next = 0;
+  vi.spyOn(URL, "createObjectURL").mockImplementation(() => {
+    next += 1;
+    const url = `blob:test/${next}`;
+    urls.made.add(url);
+    return url;
+  });
+  vi.spyOn(URL, "revokeObjectURL").mockImplementation((url: string) => {
+    urls.let.add(url);
+  });
+};
+const held = () => [...urls.made].filter((url) => !urls.let.has(url));
+const forget = () => {
+  vi.restoreAllMocks();
+  media.length = 0;
+  urls.made.clear();
+  urls.let.clear();
+  document.body.replaceChildren();
+};
+
+/** Research answering reads of the interview's clips, each once asked; `failing` it can't read. */
+const research = (failing: string[] = []) => {
+  const asked: string[] = [];
+  const waiting: ((value: null) => void)[] = [];
+  const ask = async (command: LabCommand): Promise<LabResult> => {
+    if (command.action !== "audio") {
+      throw new Error(`Unexpected ${command.action}`);
+    }
+    asked.push(command.clip);
+    const { promise, resolve } = Promise.withResolvers<null>();
+    waiting.push(resolve);
+    await promise;
+    return failing.includes(command.clip)
+      ? { type: "error", message: "This interview isn’t available." }
+      : { type: "audio", base64: wavBase64() };
+  };
+  /** Answers every read asked so far. */
+  const answer = async () => {
+    await act(async () => {
+      for (const resolve of waiting.splice(0)) {
+        resolve(null);
+      }
+      // oxlint-disable-next-line promise/avoid-new -- setTimeout has no promise form here
+      await new Promise((resolve) => {
+        setTimeout(resolve, 0);
+      });
+    });
+  };
+  return { ask, asked, answer };
+};
+
+const configuration = (recordingEnabled: boolean) => ({
+  promptVersion: "prompt 3",
+  model: "model",
+  voice: "Ruth",
+  conversationSettings: "",
+  rubricRevision: "rubric 1",
+  activeVersions: ["Stephen v1"],
+  assignmentMode: "manual" as const,
+  recordingEnabled,
+  trainingAllowed: false as const,
+});
+
+const interview = (change: Partial<LabDetail> = {}): LabDetail => ({
+  id: "row-1",
+  name: "Maya",
+  team: "Finance",
+  title: "",
+  company: "Acme",
+  locale: "en",
+  kind: "own",
+  version: "Stephen v1",
+  retentionDays: 30,
+  status: "completed",
+  createdAt: start - 60_000,
+  completedAt: start + 60_000,
+  expiresAt: Date.UTC(2027, 0, 11),
+  durationMs: 600_000,
+  rating: 4,
+  facts: 10,
+  corrections: 0,
+  turns: 12,
+  review: null,
+  agent: "test",
+  build: "build",
+  grader: null,
+  access: [],
+  consentAt: start - 30_000,
+  feedback: null,
+  notes: [],
+  corrected: [],
+  findings: [],
+  reviewStatus: "ready",
+  progress: {
+    person: "completed",
+    told: true,
+    mode: "talk",
+    phase: "readback",
+    wants: "end",
+    startedAt: start,
+    confirmed: 0,
+    adding: false,
+    addedAt: 0,
+    lines: [
+      { from: "stephen", text: "What do you do each month?" },
+      { from: "person", text: "I close the books." },
+    ],
+    facts: [],
+  },
+  lineTimes: [start + 4000, start + 33_000],
+  configuration: configuration(true),
+  recording: {
+    consentedAt: start - 30_000,
+    clips: [clip(0), clip(1), clip(2), clip(3, { durationMs: 6000 })],
+  },
+  ...change,
+});
+
+const show = async (
+  detail: LabDetail,
+  ask?: (command: LabCommand) => Promise<LabResult>
+) => {
+  const container = document.createElement("div");
+  document.body.replaceChildren(container);
+  const root = createRoot(container);
+  await act(async () => {
+    root.render(<ConversationDetails interview={detail} ask={ask} />);
+    await Promise.resolve();
+  });
+  return root;
+};
+const button = (name: string) => {
+  const found = [...document.querySelectorAll("button")].find(
+    (element) => element.getAttribute("aria-label") === name
+  );
+  if (found === undefined) {
+    throw new Error(`No button ${name}`);
+  }
+  return found;
+};
+const press = async (name: string) => {
+  await act(async () => {
+    button(name).click();
+    await Promise.resolve();
+  });
+};
+const clipEnds = async () => {
+  await act(async () => {
+    media.at(-1)?.dispatchEvent(new Event("ended"));
+    await Promise.resolve();
+  });
+};
+const text = () => document.body.textContent;
+/** What the player shows and holds now: the clips read (by number), blobs held and let go. */
+const look = (lab: { asked: string[] }) => ({
+  asked: lab.asked.map((id) => Number(id.slice(-12))),
+  held: held().length,
+  let: urls.let.size,
+  control:
+    [...document.querySelectorAll("button")]
+      .map((element) => element.getAttribute("aria-label") ?? "")
+      .find((label) => label.endsWith(" recording")) ?? "",
+  time: /\d+:\d\d \/ \d+:\d\d/u.exec(text())?.[0] ?? "",
+});
+
+describe("playing an interview's recording", () => {
+  afterEach(forget);
+
+  it("reads one clip at a time, at most one ahead, and lets each go once past it", async () => {
+    browser();
+    const lab = research();
+    const root = await show(interview(), lab.ask);
+    expect(
+      [
+        "36 s in 4 clips",
+        "Stereo: participant left, Stephen right",
+        "Staff quality review only, never training",
+        "On, for staff quality review",
+      ].filter((words) => !text().includes(words))
+    ).toStrictEqual([]);
+    const steps = [look(lab)];
+    await press("Play recording");
+    steps.push(look(lab));
+    await lab.answer();
+    steps.push(look(lab));
+    await lab.answer();
+    steps.push(look(lab));
+    await clipEnds();
+    steps.push(look(lab));
+    await lab.answer();
+    steps.push(look(lab));
+    const audio = media.at(-1);
+    await act(async () => {
+      if (audio !== undefined) {
+        audio.currentTime = 4;
+        audio.dispatchEvent(new Event("timeupdate"));
+      }
+      await Promise.resolve();
+    });
+    steps.push(look(lab));
+    expect(steps).toStrictEqual([
+      // Nothing is read before staff press play.
+      {
+        asked: [],
+        held: 0,
+        let: 0,
+        control: "Play recording",
+        time: "0:00 / 0:36",
+      },
+      {
+        asked: [0],
+        held: 0,
+        let: 0,
+        control: "Loading recording",
+        time: "0:00 / 0:36",
+      },
+      // The next clip is read only once the first is in, one at a time.
+      {
+        asked: [0, 1],
+        held: 1,
+        let: 0,
+        control: "Pause recording",
+        time: "0:00 / 0:36",
+      },
+      {
+        asked: [0, 1],
+        held: 2,
+        let: 0,
+        control: "Pause recording",
+        time: "0:00 / 0:36",
+      },
+      // The first clip is let go once the second plays.
+      {
+        asked: [0, 1, 2],
+        held: 1,
+        let: 1,
+        control: "Pause recording",
+        time: "0:10 / 0:36",
+      },
+      {
+        asked: [0, 1, 2],
+        held: 2,
+        let: 1,
+        control: "Pause recording",
+        time: "0:10 / 0:36",
+      },
+      {
+        asked: [0, 1, 2],
+        held: 2,
+        let: 1,
+        control: "Pause recording",
+        time: "0:14 / 0:36",
+      },
+    ]);
+    await act(async () => {
+      root.unmount();
+      await Promise.resolve();
+    });
+    expect(held()).toStrictEqual([]);
+  });
+
+  it("goes to a transcript line, reading only the clip there and the next", async () => {
+    browser();
+    const lab = research();
+    const root = await show(interview(), lab.ask);
+    // Line 2 was saved 33 s in: it plays from 23 s, 3 s into the third clip.
+    await press("Play from 10 seconds before line 2 was saved");
+    await lab.answer();
+    await lab.answer();
+    const steps = [{ ...look(lab), at: media.at(-1)?.currentTime }];
+    await press("Pause recording");
+    await press("Play from 10 seconds before line 1 was saved");
+    await lab.answer();
+    await lab.answer();
+    steps.push({ ...look(lab), at: media.at(-1)?.currentTime });
+    expect(steps).toStrictEqual([
+      {
+        asked: [2, 3],
+        held: 2,
+        let: 0,
+        control: "Pause recording",
+        time: "0:23 / 0:36",
+        at: 3,
+      },
+      // Clips 2 and 3 are let go: only the one playing and the next are held.
+      {
+        asked: [2, 3, 0, 1],
+        held: 2,
+        let: 2,
+        control: "Pause recording",
+        time: "0:00 / 0:36",
+        at: 0,
+      },
+    ]);
+    await act(async () => {
+      root.unmount();
+      await Promise.resolve();
+    });
+    expect(held()).toStrictEqual([]);
+  });
+
+  it("says when a clip can't be read, and reads it again on play", async () => {
+    browser();
+    const lab = research([clipId(0)]);
+    const root = await show(interview(), lab.ask);
+    await press("Play recording");
+    await lab.answer();
+    expect(text()).toContain("This interview isn’t available.");
+    expect(button("Play recording")).toBeDefined();
+    expect(held()).toStrictEqual([]);
+
+    await press("Play recording");
+    expect(text()).not.toContain("This interview isn’t available.");
+    expect(lab.asked).toStrictEqual([clipId(0), clipId(0)]);
+    await act(async () => {
+      root.unmount();
+      await Promise.resolve();
+    });
+  });
+
+  it("says plainly when there is no audio to play", async () => {
+    const cases = [
+      [
+        interview({ recording: undefined }),
+        "The participant removed the recording.",
+      ],
+      [
+        interview({
+          recording: undefined,
+          configuration: configuration(false),
+        }),
+        "The participant didn’t opt in to audio recording.",
+      ],
+      [
+        interview({ recording: { consentedAt: start, clips: [] } }),
+        "No audio kept. Audio is recorded only while the participant talks with Stephen",
+      ],
+      [
+        interview({ recording: undefined, configuration: undefined }),
+        "Held before audio could be recorded.",
+      ],
+    ] as const;
+    const shown: boolean[] = [];
+    for (const [detail, words] of cases) {
+      // oxlint-disable-next-line no-await-in-loop -- one page at a time
+      const root = await show(detail);
+      shown.push(
+        text().includes(words) &&
+          document.querySelector('[aria-label="Play recording"]') === null
+      );
+      // oxlint-disable-next-line no-await-in-loop -- one page at a time
+      await act(async () => {
+        root.unmount();
+        await Promise.resolve();
+      });
+    }
+    expect(shown).toStrictEqual([true, true, true, true]);
+  });
+});

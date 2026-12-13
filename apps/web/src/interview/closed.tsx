@@ -282,15 +282,19 @@ const holdMs = 4000;
  * The way to delete the interview, top right and quiet on purpose: theirs
  * to do, never something to be invited to. Held for four seconds, filling
  * up as it goes, it asks first, and says what would be lost and what they
- * can do instead.
+ * can do instead. Research opens that choice with a single press, including
+ * on a phone where access to withdrawal must work without a hold.
  */
 export const DeleteInterview = ({
   onDelete,
   onWithdraw,
+  onRemoveRecording,
 }: {
   onDelete: () => void;
   /** Withdrawing instead, while they still take part. */
   onWithdraw?: () => void;
+  /** A research interview they agreed to record: deleting only the recordings instead. */
+  onRemoveRecording?: (() => void) | undefined;
 }) => {
   const { t } = useLingui();
   const research = useResearch();
@@ -300,17 +304,30 @@ export const DeleteInterview = ({
       {/* One of the header's tools, as quiet as the rest: an icon, named on a pause. */}
       <Tooltip>
         <TooltipTrigger asChild>
-          <HoldButton
-            aria-label={t`Delete my interview`}
-            duration={holdMs}
-            onConfirm={() => {
-              setAsking(true);
-            }}
-            size={tool.button}
-            variant="ghost"
-          >
-            <Icon icon={TrashIcon} />
-          </HoldButton>
+          {research === null ? (
+            <HoldButton
+              aria-label={t`Delete my interview`}
+              duration={holdMs}
+              onConfirm={() => {
+                setAsking(true);
+              }}
+              size={tool.button}
+              variant="ghost"
+            >
+              <Icon icon={TrashIcon} />
+            </HoldButton>
+          ) : (
+            <Button
+              aria-label={t`Delete my interview`}
+              size={tool.button}
+              variant="ghost"
+              onClick={() => {
+                setAsking(true);
+              }}
+            >
+              <Icon icon={TrashIcon} />
+            </Button>
+          )}
         </TooltipTrigger>
         <TooltipContent>{t`Delete my interview`}</TooltipContent>
       </Tooltip>
@@ -321,8 +338,13 @@ export const DeleteInterview = ({
             <AlertDialogDescription>
               {research === null
                 ? t`Everything you told me is removed for good and cannot be brought back. Is only something wrong? Then put it right with “Add it” instead.`
-                : t`Deleting your interview withdraws consent and removes your interview and feedback from the lab. Backups may retain a copy for up to 30 days.`}
+                : t`Deleting your interview withdraws your consent and deletes your interview, feedback, measurements and any recordings. Backups may keep a copy for up to 30 days.`}
             </AlertDialogDescription>
+            {onRemoveRecording === undefined ? null : (
+              <AlertDialogDescription>
+                {t`Or delete only the recordings: recording stops, and your interview stays.`}
+              </AlertDialogDescription>
+            )}
             {research !== null || onWithdraw === undefined ? null : (
               <AlertDialogDescription>
                 {t`Or withdraw: nothing you said is used from now on, and you can still read it here.`}
@@ -334,6 +356,11 @@ export const DeleteInterview = ({
             {research !== null || onWithdraw === undefined ? null : (
               <AlertDialogAction onClick={onWithdraw} variant="outline">
                 {t`Withdraw instead`}
+              </AlertDialogAction>
+            )}
+            {onRemoveRecording === undefined ? null : (
+              <AlertDialogAction onClick={onRemoveRecording} variant="outline">
+                {t`Delete recordings only`}
               </AlertDialogAction>
             )}
             <AlertDialogAction onClick={onDelete} variant="destructive">

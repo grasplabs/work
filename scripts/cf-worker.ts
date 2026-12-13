@@ -296,6 +296,11 @@ const classBindings = (
     });
     declared[exportName] = exports.workflow({ name: text(workflow.name) });
   }
+  for (const mail of list(config.send_email)) {
+    env[text(mail.name)] = bindings.sendEmail({
+      allowedSenderAddresses: strings(mail.allowed_sender_addresses),
+    });
+  }
   for (const limit of list(config.ratelimits)) {
     const simple = objectOf(limit.simple);
     // Cloudflare takes a rate limit's period in 10 or 60 seconds alone.

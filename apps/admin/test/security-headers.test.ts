@@ -57,6 +57,7 @@ const secured = {
     "script-src 'self' 'nonce-<nonce>'",
     "style-src 'self' 'unsafe-inline'",
     "img-src 'self' data:",
+    "media-src 'self' blob:",
     "connect-src 'self'",
     "worker-src 'none'",
     "object-src 'none'",

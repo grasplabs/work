@@ -3,31 +3,190 @@ import { z } from "zod";
 import type { InterviewProgress } from "./interview-links.ts";
 import type { InterviewReview } from "./interview-review.ts";
 import { interviewKindSchema, interviewLocaleSchema } from "./onboarding.ts";
+import type { ResearchMetrics } from "./research-metrics.ts";
+
+export { researchMetricsSchema } from "./research-metrics.ts";
+export type { ResearchMetrics } from "./research-metrics.ts";
 
 // The lab's staff interface. Only the private service binding accepts these
 // commands. A participant never sees a staff id, note or review.
-export const labNotice = 4;
+export const labNotice = 6;
 // Compare changes across one annual cycle. Invites without consent lapse
 // sooner. Neither opening a link nor editing a transcript renews a deadline.
 export const labRetentionDays = 365;
 export const labInviteDays = 30;
-export const labInviteSchema = z.strictObject({
+const id = z.uuid();
+const version = z.int().positive();
+const label = z
+  .string()
+  .trim()
+  .min(1)
+  .max(64)
+  .regex(/^[^\p{Cc}]+$/u);
+const retentionDays = z.int().min(1).max(labRetentionDays);
+const profile = {
   name: z.string().trim().min(1).max(80),
   company: z.string().trim().max(80),
   team: z.string().trim().max(80),
   title: z.string().trim().max(80),
   kind: interviewKindSchema,
+};
+
+export const personaVariants = ["open", "reserved", "distracted"] as const;
+export type PersonaVariant = (typeof personaVariants)[number];
+export const personaRefSchema = z.strictObject({
+  id,
+  version,
+  variant: z.enum(personaVariants),
+});
+export type PersonaRef = z.infer<typeof personaRefSchema>;
+const text = z.string().trim().min(1);
+export const personaInputSchema = z.strictObject({
+  ...profile,
+  background: text.max(4000),
+  facts: z.array(text.max(500)).min(1).max(30),
+});
+export type PersonaInput = z.infer<typeof personaInputSchema>;
+export interface PersonaVersion extends PersonaInput {
+  id: string;
+  version: number;
+  createdAt: number;
+  archived: boolean;
+}
+export type PersonaOption = Pick<
+  PersonaVersion,
+  "id" | "version" | "name" | "title" | "company"
+>;
+export interface PersonaBrief extends PersonaVersion {
+  variant: PersonaVariant;
+}
+
+export const researchContentSchema = z
+  .strictObject({
+    slug: z
+      .string()
+      .max(100)
+      .regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/u),
+    kind: z.enum([
+      "experiment",
+      "paper",
+      "study",
+      "benchmark",
+      "demo",
+      "survey",
+      "dataset",
+    ]),
+    title: text.max(160),
+    description: text.max(500),
+    body: z.string().trim().max(50_000),
+    url: z.union([
+      z.literal(""),
+      z.url({ protocol: /^https$/u, hostname: z.regexes.domain }).max(2048),
+    ]),
+    minutes: z.int().min(0).max(1440),
+    featured: z.boolean(),
+    published: z.boolean(),
+  })
+  .refine(
+    (content) => content.slug !== "interview" || content.kind === "experiment"
+  );
+export type ResearchContent = z.infer<typeof researchContentSchema>;
+export const researchSettingsSchema = z.strictObject({
+  paused: z.boolean(),
+  publicRegistration: z.boolean(),
+  versions: z
+    .array(label)
+    .max(50)
+    .refine((values) => new Set(values).size === values.length),
+  retentionDays,
+  dailyLimit: z.int().positive(),
+});
+export type ResearchSettings = z.infer<typeof researchSettingsSchema>;
+export interface ResearchCatalog {
+  inviteDays: number;
+  content: ResearchContent[];
+  personas: PersonaOption[];
+  registrationOpen: boolean;
+  turnstileSiteKey: string | null;
+}
+
+const email = z.string().trim().max(254).pipe(z.email());
+export const publicEnrollmentSchema = z
+  .strictObject({
+    email,
+    locale: interviewLocaleSchema,
+    turnstileToken: text.max(2048),
+    role: z.enum(["self", "random", "persona"]),
+    ...z.strictObject(profile).partial().shape,
+    personaId: id.optional(),
+  })
+  .refine((input) => {
+    if (input.role === "self") {
+      return (
+        input.name !== undefined &&
+        input.kind !== undefined &&
+        input.personaId === undefined
+      );
+    }
+    return (
+      (input.role === "persona") === (input.personaId !== undefined) &&
+      Object.keys(profile).every((key) => !Object.hasOwn(input, key))
+    );
+  });
+export type PublicEnrollment = z.infer<typeof publicEnrollmentSchema>;
+export interface Assessment {
+  work?: Pick<InterviewProgress["facts"][number], "tag" | "text">[];
+  score: number | null;
+  discovered: string[];
+  missed: string[];
+  suggestions: string[];
+  pending: boolean;
+}
+
+export const labInviteSchema = z.strictObject({
+  ...profile,
+  persona: personaRefSchema.optional(),
   locale: interviewLocaleSchema,
-  version: z.string().trim().min(1).max(64),
-  retentionDays: z.int().min(1).max(labRetentionDays),
+  version: label,
+  retentionDays,
 });
 export type LabInvite = z.infer<typeof labInviteSchema>;
 
-const id = z.uuid();
 export const labCommandSchema = z.discriminatedUnion("action", [
+  z.strictObject({ action: z.literal("research") }),
+  z
+    .strictObject({
+      action: z.literal("savePersona"),
+      id: id.optional(),
+      version: version.optional(),
+      persona: personaInputSchema,
+    })
+    .refine(
+      (command) =>
+        (command.id === undefined) === (command.version === undefined)
+    ),
+  z.strictObject({ action: z.literal("archivePersona"), id, version }),
+  z.strictObject({
+    action: z.literal("saveContent"),
+    content: researchContentSchema,
+    expected: researchContentSchema.nullable().optional(),
+  }),
+  z.strictObject({
+    action: z.literal("settings"),
+    settings: researchSettingsSchema,
+    expected: researchSettingsSchema.optional(),
+  }),
+  z.strictObject({
+    action: z.literal("email"),
+    invite: labInviteSchema,
+    emails: z.array(email).min(1).max(20),
+    message: z.string().trim().max(2000),
+  }),
+  z.strictObject({ action: z.literal("resend"), id }),
   z.strictObject({ action: z.literal("list"), before: z.number().optional() }),
   z.strictObject({ action: z.literal("create"), invite: labInviteSchema }),
   z.strictObject({ action: z.literal("read"), id }),
+  z.strictObject({ action: z.literal("audio"), id, clip: z.uuid() }),
   z.strictObject({ action: z.literal("revoke"), id }),
   z.strictObject({ action: z.literal("delete"), id }),
   z.strictObject({ action: z.literal("review"), id }),
@@ -39,7 +198,25 @@ export const labCommandSchema = z.discriminatedUnion("action", [
   }),
 ]);
 export type LabCommand = z.infer<typeof labCommandSchema>;
+export interface LabRecordingClip {
+  id: string;
+  at: number;
+  durationMs: number;
+  bytes: number;
+  channels: 1 | 2;
+}
+export interface LabRecording {
+  consentedAt: number;
+  clips: LabRecordingClip[];
+}
 export interface LabRow extends LabInvite {
+  recordedMs?: number;
+  metrics?: ResearchMetrics;
+  email?: string;
+  delivery?: "pending" | "sent" | "failed";
+  returning?: boolean;
+  personaName?: string;
+  score?: number;
   id: string;
   createdAt: number;
   expiresAt: number;
@@ -53,6 +230,20 @@ export interface LabRow extends LabInvite {
   review: InterviewReview | null;
 }
 export interface LabDetail extends LabRow {
+  recording?: LabRecording;
+  configuration?: {
+    promptVersion: string;
+    model: string;
+    voice: string;
+    conversationSettings: string;
+    rubricRevision: string;
+    activeVersions: string[];
+    assignmentMode: "manual" | "random" | "unspecified";
+    recordingEnabled: boolean;
+    trainingAllowed: false;
+  };
+  personaVersion?: PersonaVersion;
+  assessment?: Assessment;
   grader: string | null;
   access: { at: number; staff: string; action: string }[];
   build: string;
@@ -67,7 +258,21 @@ export interface LabDetail extends LabRow {
   reviewStatus: "pending" | "ready" | "failed" | "unavailable";
 }
 export type LabResult =
-  | { type: "list"; rows: LabRow[]; versions: string[]; before: number | null }
+  | { type: "audio"; base64: string }
+  | {
+      type: "research";
+      personas: PersonaVersion[];
+      content: ResearchContent[];
+      settings: ResearchSettings;
+    }
+  | { type: "delivery"; sent: number; failed: number }
+  | {
+      type: "list";
+      rows: LabRow[];
+      versions: string[];
+      enrollmentConfigured: boolean;
+      before: number | null;
+    }
   | { type: "created"; id: string; url: string }
   | { type: "detail"; interview: LabDetail }
   | { type: "done" }
