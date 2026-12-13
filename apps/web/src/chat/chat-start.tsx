@@ -262,7 +262,7 @@ const Starter = (props: StarterProps) => {
         {words}
       </Link>
     ) : (
-      <StarterTip reason={props.reason}>
+      <StarterTip reason={props.reason} side="end">
         <button type="button" onClick={props.onClick} {...row}>
           {words}
         </button>
