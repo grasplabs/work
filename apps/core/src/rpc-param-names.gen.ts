@@ -306,6 +306,10 @@ export const rpcParamNames: ParamNames = {
     "decline": ["id"],
     "list": [],
   },
+  "HomeRpc": {
+    "preferences": [],
+    "setPreferences": ["preferences","version"],
+  },
   "InstructionsRpc": {
     "read": ["file"],
     "save": ["saved"],

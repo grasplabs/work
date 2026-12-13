@@ -20,6 +20,7 @@ import type { DependenciesApi } from "./dependencies.ts";
 import type { DirectoryGroupsApi } from "./directory.ts";
 import type { DraftsApi, VersionsApi } from "./drafts.ts";
 import type { HeldStartsApi } from "./held-starts.ts";
+import type { HomeApi } from "./home-preferences.ts";
 import type { InstructionsApi } from "./instruction-files.ts";
 import type { InterviewApi } from "./interview-links.ts";
 import type { MembersApi } from "./members.ts";
@@ -196,6 +197,8 @@ export interface SessionApi {
    * verdicts it takes: what the inbox shows.
    */
   readonly waiting: WaitingApi;
+  /** The person's own Home: what they chose it shows and reads. */
+  readonly home: HomeApi;
   /**
    * Decisions workflow runs wait for, answered by the people they are
    * from, whatever their role.

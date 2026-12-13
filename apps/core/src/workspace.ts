@@ -17,7 +17,17 @@ import type {
 import { foldOf, hasEvery, searchWordsOf } from "@grasp-os/shared/chat-search";
 import type { ConnectionPerson } from "@grasp-os/shared/connect";
 import { toHex } from "@grasp-os/shared/encoding";
-import { internalErrors } from "@grasp-os/shared/errors";
+import { authErrors, internalErrors } from "@grasp-os/shared/errors";
+import {
+  homePreferencesErrors,
+  homePreferencesSchema,
+  homePreferencesVersionSchema,
+  noHomePreferences,
+} from "@grasp-os/shared/home-preferences";
+import type {
+  HomePreferences,
+  HomePreferencesView,
+} from "@grasp-os/shared/home-preferences";
 import {
   chatIdSchema,
   chatRefSchema,
@@ -70,6 +80,7 @@ import {
   chatRequestKeys,
   chats,
   deletedChats,
+  homePreferences,
   keptEventPayloads,
   memoryUses,
 } from "./db/workspace/schema.ts";
@@ -2130,6 +2141,104 @@ export class Workspace extends CoreObject {
       return;
     }
     this.#deliverAudit();
+  }
+
+  /**
+   * Refuses unless this is `personId`'s own personal workspace, and their
+   * erasure hasn't begun: what is kept here of them is read and written
+   * for them alone, never in a team's workspace or another person's.
+   */
+  #ownPersonal(personId: string): void {
+    if (this.ctx.id.name !== personalWorkspaceId(personId) || this.#erasing) {
+      throw authErrors.create("auth.unauthenticated");
+    }
+  }
+
+  /**
+   * What `personId` chose for their Home, as kept (`home_preferences`),
+   * and its version; none chosen, version 0, before their first save.
+   * Unreadable choices are refused (`home.invalid_preferences`), never
+   * read as more than was chosen. Which connections of these they can
+   * still use is the caller's to check (home-rpc.ts).
+   */
+  homePreferences(personId: string): HomePreferencesView {
+    this.#ownPersonal(personId);
+    const row = this.#db
+      .select()
+      .from(homePreferences)
+      .where(eq(homePreferences.id, 1))
+      .get();
+    if (row === undefined) {
+      return { preferences: noHomePreferences, version: 0 };
+    }
+    try {
+      const stored: Record<keyof HomePreferences, unknown> = {
+        enabledConnectionIds: JSON.parse(row.enabledConnectionIds),
+        focusRules: JSON.parse(row.focusRules),
+        muteRules: JSON.parse(row.muteRules),
+      };
+      const parsed = homePreferencesSchema.safeParse(stored);
+      if (parsed.success) {
+        return { preferences: parsed.data, version: row.version };
+      }
+    } catch {
+      // Refused below.
+    }
+    log.warn("home.preferences_unread", { personId });
+    throw homePreferencesErrors.create("home.invalid_preferences");
+  }
+
+  /**
+   * Keeps `preferences` as `personId`'s Home choices if `version` is still
+   * the version kept: compared in the write itself, the insert of the
+   * first save or the update of a later one, so a window that read them
+   * before another saved changes nothing (`home.preferences_changed`).
+   * That each connection is one they can use is the caller's to check
+   * (home-rpc.ts). Not audited: how their own Home looks, which nobody
+   * else reads.
+   */
+  saveHomePreferences(
+    personId: string,
+    preferences: unknown,
+    version: unknown
+  ): HomePreferencesView {
+    this.#ownPersonal(personId);
+    const chosen = homePreferencesSchema.safeParse(preferences);
+    const replaces = homePreferencesVersionSchema.safeParse(version);
+    if (!chosen.success || !replaces.success) {
+      throw homePreferencesErrors.create("home.invalid_preferences");
+    }
+    const values = {
+      enabledConnectionIds: JSON.stringify(chosen.data.enabledConnectionIds),
+      focusRules: JSON.stringify(chosen.data.focusRules),
+      muteRules: JSON.stringify(chosen.data.muteRules),
+      version: replaces.data + 1,
+      updatedAt: new Date(),
+    };
+    const kept =
+      replaces.data === 0
+        ? this.#db
+            .insert(homePreferences)
+            .values({ id: 1, ...values })
+            .onConflictDoNothing()
+            .returning({ version: homePreferences.version })
+            .all()
+        : this.#db
+            .update(homePreferences)
+            .set(values)
+            .where(
+              and(
+                eq(homePreferences.id, 1),
+                eq(homePreferences.version, replaces.data)
+              )
+            )
+            .returning({ version: homePreferences.version })
+            .all();
+    const [saved] = kept;
+    if (saved === undefined) {
+      throw homePreferencesErrors.create("home.preferences_changed");
+    }
+    return { preferences: chosen.data, version: saved.version };
   }
 
   /**

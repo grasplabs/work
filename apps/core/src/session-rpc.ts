@@ -87,6 +87,7 @@ export const sessionAreaNames = [
   "pendingActions",
   "unknownOutcomes",
   "waiting",
+  "home",
 ] as const;
 
 /** The name of an area of a session. */
@@ -317,6 +318,11 @@ export const sessionAreas = (
         skills,
       });
     }),
+    // The person's own Home: what they chose it shows and reads.
+    home: once(ended, async () => {
+      const { HomeRpc } = await import("./home-rpc.ts");
+      return new HomeRpc(env, check);
+    }),
   } satisfies Record<SessionAreaName, () => Promise<Bounded>>;
   return { check, whoami: openToGuests(audited, "whoami"), areas };
 };
@@ -405,6 +411,7 @@ export class SessionRpc
   declare readonly pendingActions: RpcPromise<SessionArea<"pendingActions">>;
   declare readonly unknownOutcomes: RpcPromise<SessionArea<"unknownOutcomes">>;
   declare readonly waiting: RpcPromise<SessionArea<"waiting">>;
+  declare readonly home: RpcPromise<SessionArea<"home">>;
 
   readonly #env: Env;
   readonly #whoami: SessionCheck;
