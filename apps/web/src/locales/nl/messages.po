@@ -3192,10 +3192,6 @@ msgstr "Toegestane tools"
 msgid "Already covered by <0><1>{app}</1></0>: a change to it, nothing new."
 msgstr "Al gedekt door <0><1>{app}</1></0>: een wijziging daarvan, niets nieuws."
 
-#: src/brain/opportunities-page.tsx
-msgid "Already covered by an existing App."
-msgstr "Al gedekt door een bestaande App."
-
 #: src/connections/request-app-dialog.tsx
 msgid "Already here, in case you mean one of these"
 msgstr "Staat er al, voor het geval je een van deze bedoelt"
@@ -7844,14 +7840,14 @@ msgctxt "drafts a skill from an opportunity"
 msgid "Draft skill"
 msgstr "Skill opstellen"
 
-#: src/brain/opportunities-page.tsx
-msgctxt "drafts a skill from an opportunity, named for it"
-msgid "Draft skill for “{title}”"
-msgstr "Skill opstellen voor “{title}”"
-
 #: src/connections/connector-prompts.ts
 msgid "Draft three subject lines for our next campaign, each in a different tone"
 msgstr "Bedenk drie onderwerpregels voor onze volgende campagne, elk in een andere toon"
+
+#: src/brain/opportunities-page.tsx
+msgctxt "drafts a skill from an opportunity, named for it"
+msgid "Draft: “{title}”"
+msgstr "Opstellen: “{title}”"
 
 #: src/home/first-account.tsx
 msgid "Drafted replies, ready to send"
@@ -15438,10 +15434,6 @@ msgctxt "opens the App that already covers an opportunity"
 msgid "Open"
 msgstr "Openen"
 
-#: src/brain/opportunities-page.tsx
-msgid "Open “{app}”"
-msgstr "“{app}” openen"
-
 #: src/frame/ui-words.tsx
 msgid "Open {name}"
 msgstr "{name} openen"
@@ -15585,6 +15577,11 @@ msgstr "Wat hij mag gebruiken openen"
 #: src/workflows/run-panel.tsx
 msgid "Open workflow"
 msgstr "Workflow openen"
+
+#: src/brain/opportunities-page.tsx
+msgctxt "opens the App that already covers an opportunity, named for it"
+msgid "Open: “{app}”"
+msgstr "Openen: “{app}”"
 
 #: src/settings/ai-providers.tsx
 msgid "OpenAI-compatible endpoint"
@@ -19245,10 +19242,6 @@ msgstr "Moet hij zelfstandig werken?"
 msgid "Show"
 msgstr "Tonen"
 
-#: src/brain/opportunities-page.tsx
-msgid "Show “{title}” again"
-msgstr "“{title}” weer tonen"
-
 #: src/connections/app/words.ts
 msgid "Show {app} in Connectors for everyone at your company."
 msgstr "Toon {app} in Connectoren voor iedereen in je bedrijf."
@@ -19261,6 +19254,11 @@ msgstr "Nog {rest} tonen"
 msgctxt "shows a hidden opportunity again for every admin"
 msgid "Show again"
 msgstr "Weer tonen"
+
+#: src/brain/opportunities-page.tsx
+msgctxt "shows a hidden opportunity again for every admin, named for it"
+msgid "Show again: “{title}”"
+msgstr "Weer tonen: “{title}”"
 
 #: src/chat/sidebar-chats.tsx
 #: src/frame/ui-words.tsx
@@ -20097,10 +20095,6 @@ msgstr "Een run starten"
 msgid "Start chat"
 msgstr "Chat starten"
 
-#: src/brain/opportunities-page.tsx
-msgid "Start chat about “{title}”"
-msgstr "Chat starten over ‘{title}’"
-
 #: src/agents/agent-templates.ts
 msgid "Start each day knowing the few things that matter most."
 msgstr "Begin elke dag met de paar dingen die het meest tellen."
@@ -20120,6 +20114,11 @@ msgstr "Starten"
 #: src/workflows/start-run.tsx
 msgid "Start the run"
 msgstr "Run starten"
+
+#: src/brain/opportunities-page.tsx
+msgctxt "starts building an opportunity in chat, named for it"
+msgid "Start: “{title}”"
+msgstr "Starten: “{title}”"
 
 #: src/workflows/resource-runs.tsx
 msgid "Started"

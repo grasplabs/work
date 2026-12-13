@@ -3192,10 +3192,6 @@ msgstr "Erlaubte Tools"
 msgid "Already covered by <0><1>{app}</1></0>: a change to it, nothing new."
 msgstr "Schon abgedeckt durch <0><1>{app}</1></0>: eine Änderung daran, nichts Neues."
 
-#: src/brain/opportunities-page.tsx
-msgid "Already covered by an existing App."
-msgstr "Bereits durch eine bestehende App abgedeckt."
-
 #: src/connections/request-app-dialog.tsx
 msgid "Already here, in case you mean one of these"
 msgstr "Schon da, falls Sie eine davon meinen"
@@ -7785,7 +7781,7 @@ msgstr "Entwurf"
 #: src/brain/opportunities-page.tsx
 msgctxt "drafts a skill from an opportunity"
 msgid "Draft"
-msgstr "Entwurf"
+msgstr "Entwerfen"
 
 #: src/connections/connector-prompts.ts
 msgid "Draft a clear help center answer to the question customers ask most"
@@ -7844,14 +7840,14 @@ msgctxt "drafts a skill from an opportunity"
 msgid "Draft skill"
 msgstr "Skill entwerfen"
 
-#: src/brain/opportunities-page.tsx
-msgctxt "drafts a skill from an opportunity, named for it"
-msgid "Draft skill for “{title}”"
-msgstr "Skill für „{title}“ entwerfen"
-
 #: src/connections/connector-prompts.ts
 msgid "Draft three subject lines for our next campaign, each in a different tone"
 msgstr "Entwirf drei Betreffzeilen für unsere nächste Kampagne, jede in einem anderen Ton"
+
+#: src/brain/opportunities-page.tsx
+msgctxt "drafts a skill from an opportunity, named for it"
+msgid "Draft: “{title}”"
+msgstr "Entwerfen: „{title}“"
 
 #: src/home/first-account.tsx
 msgid "Drafted replies, ready to send"
@@ -15438,10 +15434,6 @@ msgctxt "opens the App that already covers an opportunity"
 msgid "Open"
 msgstr "Öffnen"
 
-#: src/brain/opportunities-page.tsx
-msgid "Open “{app}”"
-msgstr "„{app}“ öffnen"
-
 #: src/frame/ui-words.tsx
 msgid "Open {name}"
 msgstr "{name} öffnen"
@@ -15585,6 +15577,11 @@ msgstr "„Was er nutzen darf“ öffnen"
 #: src/workflows/run-panel.tsx
 msgid "Open workflow"
 msgstr "Workflow öffnen"
+
+#: src/brain/opportunities-page.tsx
+msgctxt "opens the App that already covers an opportunity, named for it"
+msgid "Open: “{app}”"
+msgstr "Öffnen: „{app}“"
 
 #: src/settings/ai-providers.tsx
 msgid "OpenAI-compatible endpoint"
@@ -19245,10 +19242,6 @@ msgstr "Soll er selbstständig arbeiten?"
 msgid "Show"
 msgstr "Anzeigen"
 
-#: src/brain/opportunities-page.tsx
-msgid "Show “{title}” again"
-msgstr "„{title}“ wieder anzeigen"
-
 #: src/connections/app/words.ts
 msgid "Show {app} in Connectors for everyone at your company."
 msgstr "{app} für alle in Ihrem Unternehmen unter Konnektoren anzeigen."
@@ -19261,6 +19254,11 @@ msgstr "{rest} weitere anzeigen"
 msgctxt "shows a hidden opportunity again for every admin"
 msgid "Show again"
 msgstr "Wieder anzeigen"
+
+#: src/brain/opportunities-page.tsx
+msgctxt "shows a hidden opportunity again for every admin, named for it"
+msgid "Show again: “{title}”"
+msgstr "Wieder anzeigen: „{title}“"
 
 #: src/chat/sidebar-chats.tsx
 #: src/frame/ui-words.tsx
@@ -20097,10 +20095,6 @@ msgstr "Eine Ausführung starten"
 msgid "Start chat"
 msgstr "Chat starten"
 
-#: src/brain/opportunities-page.tsx
-msgid "Start chat about “{title}”"
-msgstr "Chat über „{title}“ starten"
-
 #: src/agents/agent-templates.ts
 msgid "Start each day knowing the few things that matter most."
 msgstr "Jeden Tag mit dem Wissen beginnen, welche wenigen Dinge am meisten zählen."
@@ -20120,6 +20114,11 @@ msgstr "Starten"
 #: src/workflows/start-run.tsx
 msgid "Start the run"
 msgstr "Ausführung starten"
+
+#: src/brain/opportunities-page.tsx
+msgctxt "starts building an opportunity in chat, named for it"
+msgid "Start: “{title}”"
+msgstr "Starten: „{title}“"
 
 #: src/workflows/resource-runs.tsx
 msgid "Started"

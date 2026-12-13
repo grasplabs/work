@@ -418,7 +418,7 @@ describe("Opportunities", () => {
     });
   });
 
-  it("shows each row in one line with team and rounded savings, and opens full details in the side panel", async () => {
+  it("shows each row's title, team and rounded savings, and opens full details in the side panel", async () => {
     const { router } = await shown([
       proposed(1, "closing the month", "workflow", 9.4, {
         teamName: "Finance",
@@ -712,16 +712,16 @@ describe("Opportunities", () => {
 
     expect({
       skillHref: controlNamed(
-        "Draft skill for “Answering how-to questions”"
+        "Draft: “Answering how-to questions”"
       )?.getAttribute("href"),
-      changeHref: controlNamed("Open “Purchase-to-Pay”")?.getAttribute("href"),
+      changeHref: controlNamed("Open: “Purchase-to-Pay”")?.getAttribute("href"),
     }).toStrictEqual({
       skillHref: "/brain/skills?opportunity=work-3",
       changeHref: "/apps/app-p2p",
     });
 
     act(() => {
-      controlNamed("Start chat about “Tracking tenders”")?.click();
+      controlNamed("Start: “Tracking tenders”")?.click();
     });
     await settle();
 
@@ -738,7 +738,7 @@ describe("Opportunities", () => {
       proposed(1, "closing the month", "workflow", 9, { personApproves: [2] }),
     ]);
     act(() => {
-      controlNamed("Start chat about “Closing the month”")?.click();
+      controlNamed("Start: “Closing the month”")?.click();
     });
     await settle();
     expect(sent).toHaveLength(1);
@@ -771,9 +771,9 @@ describe("Opportunities", () => {
       }),
     ]);
 
-    const connectionBtn = controlNamed("Start chat about “Filing receipts”");
+    const connectionBtn = controlNamed("Start: “Filing receipts”");
     const observedBtn = controlNamed(
-      "Start chat about “Exact invoices.read → sheets rows.add”"
+      "Start: “Exact invoices.read → sheets rows.add”"
     );
     if (connectionBtn === undefined || observedBtn === undefined) {
       throw new Error("Missing disabled Start buttons");
@@ -881,11 +881,10 @@ describe("Opportunities", () => {
       models.promise
     );
     await settle();
-    const startChat = controlNamed("Start chat about “Closing the month”");
+    const startChat = controlNamed("Start: “Closing the month”");
     if (!(startChat instanceof HTMLButtonElement)) {
       throw new TypeError("Missing Start button");
     }
-    const blockedClass = startChat.className;
     await act(async () => {
       models.resolve([]);
       await models.promise;
@@ -959,48 +958,60 @@ describe("Opportunities", () => {
     expect({
       tooltip: openTooltip()?.textContent,
       description: descriptionOf(startChat),
-      sameBlockedStyle:
-        controlNamed("Start chat about “Closing the month”")?.className ===
-        blockedClass,
+      ariaDisabled: controlNamed("Start: “Closing the month”")?.getAttribute(
+        "aria-disabled"
+      ),
     }).toStrictEqual({
       tooltip: reason,
       description: reason,
-      sameBlockedStyle: true,
+      ariaDisabled: "true",
     });
     vi.useRealTimers();
   });
 
-  it("switches Start from disabled to enabled styling when models finish loading", async () => {
+  it("enables Start and starts the chat on press once models finish loading", async () => {
     const models = Promise.withResolvers<string[]>();
-    await shown(
+    const { sent, router } = await shown(
       [proposed(1, "closing the month", "workflow", 9)],
       undefined,
       "/brain/opportunities",
       models.promise
     );
     await settle();
-    const startChat = controlNamed("Start chat about “Closing the month”");
-    if (startChat === undefined) {
-      throw new Error("Missing Start button");
-    }
-    const blockedClass = startChat.className;
+    const before = controlNamed("Start: “Closing the month”")?.getAttribute(
+      "aria-disabled"
+    );
     await act(async () => {
       models.resolve(["openai/gpt-5"]);
       await models.promise;
     });
     await settle();
-    const after = controlNamed("Start chat about “Closing the month”");
-
-    expect({
-      stylingChanged: after?.className !== blockedClass,
+    const after = controlNamed("Start: “Closing the month”");
+    const stateAfter = {
       dataDisabled: after?.dataset.disabled !== undefined,
       ariaDisabled: after?.getAttribute("aria-disabled"),
       ariaDescribedBy: after?.getAttribute("aria-describedby"),
+    };
+
+    act(() => {
+      after?.click();
+    });
+    await settle();
+
+    expect({
+      before,
+      stateAfter,
+      sent: sent.length,
+      pathname: router.state.location.pathname,
     }).toStrictEqual({
-      stylingChanged: true,
-      dataDisabled: false,
-      ariaDisabled: null,
-      ariaDescribedBy: null,
+      before: "true",
+      stateAfter: {
+        dataDisabled: false,
+        ariaDisabled: null,
+        ariaDescribedBy: null,
+      },
+      sent: 1,
+      pathname: `/chats/${sent[0]?.id}`,
     });
   });
 });

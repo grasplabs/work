@@ -503,9 +503,6 @@ const useCannotStartReason = (): ((opportunity: Opportunity) => string) => {
       }
       return t`This only needs a connection.`;
     }
-    if (opportunity.form === "change") {
-      return t`Already covered by an existing App.`;
-    }
     return t`Grasp hasn't proposed how to build this yet.`;
   };
 };
@@ -514,7 +511,7 @@ const useCannotStartReason = (): ((opportunity: Opportunity) => string) => {
  * One clear action for an opportunity:
  * - Workflow or App: starts a new chat immediately with the first prompt sent (`useNewChat("page")`).
  * - Skill: opens Brain › Skills pre-filled with the skill draft.
- * - Change to an existing App: opens that App.
+ * - Change to an existing App: opens that App (core drops a change whose App is gone into no proposal).
  * - Anything else (unproposed, connection-only, or blocked chat): stays focusable and says why on hover and focus.
  */
 const OpportunityAction = ({
@@ -532,12 +529,24 @@ const OpportunityAction = ({
   const { form, routine, covers } = opportunity;
   const title = titleOf(opportunity, i18n.locale);
   const variant = compact ? "outline" : "default";
+  const startName = compact
+    ? t({
+        message: `Start: “${title}”`,
+        context: "starts building an opportunity in chat, named for it",
+      })
+    : undefined;
+  const startLabel = compact
+    ? t({
+        message: "Start",
+        context: "starts building an opportunity in chat",
+      })
+    : t`Start chat`;
 
   if (form === "workflow" || form === "app") {
     const blocked = start.reason !== undefined;
     return (
       <Button
-        aria-label={t`Start chat about “${title}”`}
+        aria-label={startName}
         disabled={blocked}
         focusableWhenDisabled={blocked}
         size="sm"
@@ -548,21 +557,18 @@ const OpportunityAction = ({
           start.send?.(briefOf(opportunity, form, i18n), { kind: form })
         }
       >
-        {compact
-          ? t({
-              message: "Start",
-              context: "starts building an opportunity in chat",
-            })
-          : t`Start chat`}
+        {startLabel}
       </Button>
     );
   }
 
   if (form === "skill") {
-    const named = t({
-      message: `Draft skill for “${title}”`,
-      context: "drafts a skill from an opportunity, named for it",
-    });
+    const named = compact
+      ? t({
+          message: `Draft: “${title}”`,
+          context: "drafts a skill from an opportunity, named for it",
+        })
+      : undefined;
     const label = compact
       ? t({
           message: "Draft",
@@ -583,6 +589,13 @@ const OpportunityAction = ({
 
   if (form === "change" && covers !== null) {
     const app = covers.name;
+    const named = compact
+      ? t({
+          message: `Open: “${app}”`,
+          context:
+            "opens the App that already covers an opportunity, named for it",
+        })
+      : undefined;
     const label = compact
       ? t({
           message: "Open",
@@ -590,7 +603,7 @@ const OpportunityAction = ({
         })
       : t`Open App`;
     return (
-      <Button aria-label={t`Open “${app}”`} asChild size="sm" variant={variant}>
+      <Button aria-label={named} asChild size="sm" variant={variant}>
         <Link params={{ app: covers.app }} to="/apps/$app">
           {label}
         </Link>
@@ -600,7 +613,7 @@ const OpportunityAction = ({
 
   return (
     <Button
-      aria-label={t`Start chat about “${title}”`}
+      aria-label={startName}
       disabled
       focusableWhenDisabled
       size="sm"
@@ -608,12 +621,7 @@ const OpportunityAction = ({
       type="button"
       variant="outline"
     >
-      {compact
-        ? t({
-            message: "Start",
-            context: "starts building an opportunity in chat",
-          })
-        : t`Start chat`}
+      {startLabel}
     </Button>
   );
 };
@@ -674,7 +682,11 @@ const OpportunityRow = ({
       <ItemActions>
         {opportunity.dismissed ? (
           <Button
-            aria-label={t`Show “${title}” again`}
+            aria-label={t({
+              message: `Show again: “${title}”`,
+              context:
+                "shows a hidden opportunity again for every admin, named for it",
+            })}
             disabled={busy}
             onClick={onRestore}
             size="sm"

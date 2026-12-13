@@ -10,7 +10,7 @@ export type FormFilter = (typeof formFilters)[number];
 export type OpportunitiesTab = "all" | FormFilter | "hidden";
 
 /** The address's search, as the route keeps it. */
-export interface OpportunitiesSearch {
+interface OpportunitiesSearch {
   opportunity?: string;
 }
 

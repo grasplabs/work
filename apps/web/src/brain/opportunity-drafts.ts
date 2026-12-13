@@ -9,9 +9,9 @@ import { formatDecimal, formatList } from "../format.ts";
 import type { Loaded } from "../load-from-core.tsx";
 import { skillSlugOf } from "./skill-card/skill-name.ts";
 
-// An admin starts a workflow chat with the opportunity's brief, opens an
-// editable App brief on New app or starts a skill on Brain › Skills. The
-// brief only holds what the opportunity's card shows them.
+// An admin starts a workflow or App chat with the opportunity's brief, or
+// drafts a skill on Brain › Skills. The brief only holds what the
+// opportunity's details show them.
 // For a routine only seen in activity (GRA-1764), its steps are the ones
 // seen, each with its system and the steps that copy data marked, as the
 // card shows them.
@@ -132,9 +132,9 @@ const figureLinesOf = (opportunity: Opportunity, i18n: I18n): string[] => {
 };
 
 /**
- * The opening question for `opportunity`, drafted as
- * `kind`: what to make and from which opportunity, its steps, its
- * figures and what to connect first, for the admin to change and send.
+ * The opening question for `opportunity`, drafted as `kind`: what to make
+ * and from which opportunity, its steps, its figures and what to connect
+ * first, sent as the first message in chat.
  */
 export const briefOf = (
   opportunity: Opportunity,

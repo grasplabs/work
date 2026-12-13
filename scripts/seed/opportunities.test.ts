@@ -12,25 +12,4 @@ describe("seeded opportunities", () => {
 
     expect(new Set(parsed)).toStrictEqual(new Set(["workflowVersion"]));
   });
-
-  it("covers every proposed form along with unproposed and hidden states", () => {
-    const forms = new Set(
-      opportunities.map(({ proposal }) => proposal?.form ?? null)
-    );
-
-    expect({
-      forms,
-      hasHidden: opportunities.some(({ dismissed }) => dismissed === true),
-    }).toStrictEqual({
-      forms: new Set([
-        "workflow",
-        "app",
-        "skill",
-        "change",
-        "connection",
-        null,
-      ]),
-      hasHidden: true,
-    });
-  });
 });

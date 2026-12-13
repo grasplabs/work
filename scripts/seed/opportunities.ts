@@ -6,15 +6,17 @@
  * In production, `brain_drawings` rows are synthesized from employee
  * interviews by a model (`onboarding/store.ts` `drawNext`) and
  * `opportunity_proposals` rows are proposed by a model
- * (`opportunities.ts` `propose`). Because a local dev stack has no model
- * key, this module writes those two tables directly into local storage —
- * the same pattern `scripts/seed/chats.ts` and `scripts/seed/runs.ts` use
- * — and dismisses the hidden opportunity through the real
+ * (`opportunities.ts` `propose`). Unlike `scripts/seed/chats.ts` and
+ * `scripts/seed/runs.ts` (which create each entity through the API first),
+ * this seed inserts those domain rows directly into local storage because
+ * generating them through the real path requires a model key that a local
+ * stack does not have, then dismisses hidden opportunities through the real
  * `session.opportunities.dismiss` RPC.
  *
  * Safe to run again on an already-seeded stack: `INSERT OR IGNORE` adds
  * missing drawings and proposals without touching existing ones, and
- * `dismiss` runs only for opportunities inserted by this run.
+ * `dismiss` runs idempotently on every run so a partial prior run still
+ * ends with the hidden opportunity dismissed.
  */
 import type { DatabaseSync } from "node:sqlite";
 
@@ -531,9 +533,9 @@ export const seedOpportunities = async (
       );
       if (Number(inserted.changes) > 0) {
         added += 1;
-        if (seed.dismissed === true) {
-          toDismiss.push({ routine, evidence });
-        }
+      }
+      if (seed.dismissed === true) {
+        toDismiss.push({ routine, evidence });
       }
       if (seed.proposal !== null) {
         const covers =

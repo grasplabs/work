@@ -323,6 +323,7 @@ describe("opportunities", { timeout: 120_000 }, () => {
       first: { calls: 1, asked: 1 },
       again: { calls: 0, asked: 0 },
       listed: {
+        teamName: "Ops",
         casesPerWeek: 42,
         hoursPerWeek: 16.8,
         basis: "described",
@@ -836,10 +837,16 @@ describe("opportunities", { timeout: 120_000 }, () => {
       proposing({ form: "workflow", systems: ["Zendesk", "Excel"] }),
     ]);
     const admin = await signedInApi(idp, "admin");
+    // Before a Settings › Members team exists, the staff-list name ("Ops") shows.
+    const initial = await ticketsOf(admin.api, ids);
+    const beforeMembers = initial.tickets?.teamName;
     // The team whose tickets were described, under its one id (GRA-2055):
-    // renamed in Settings › Members since, which splits nothing.
+    // renamed to "Operations" in Settings › Members while the staff list still
+    // calls it "Ops", so Settings › Members' name wins and nothing splits.
     const ops = await membersOf(5);
     await teamAs(ids.team, "Operations", ...ops);
+    const roster = await onboardingStore(env).companyTeams();
+    const staffListName = roster?.teams.find(({ id }) => id === ids.team)?.name;
     const finance = await membersOf(5);
     const financeTeam = await teamAs(
       crypto.randomUUID(),
@@ -874,7 +881,14 @@ describe("opportunities", { timeout: 120_000 }, () => {
     await erasedBy(admin, ops[0] ?? "");
     await erasedBy(admin, finance[0] ?? "");
 
-    expect({ both, after: await seenOf() }).toStrictEqual({
+    expect({
+      beforeMembers,
+      staffListName,
+      both,
+      after: await seenOf(),
+    }).toStrictEqual({
+      beforeMembers: "Ops",
+      staffListName: "Ops",
       // The described one first: it has hours a week to rank by.
       both: [
         {
