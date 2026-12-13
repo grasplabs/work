@@ -15627,12 +15627,8 @@ msgid "Overview"
 msgstr "Resumen"
 
 #: src/agents/agents-overview.tsx
-msgid "Own agents are off in Settings."
-msgstr "Agentes propios inactivos (Ajustes)."
-
-#: src/agents/agents-overview.tsx
 msgid "Own agents are turned off."
-msgstr "Agentes propios desactivados."
+msgstr "Los agentes propios están apagados."
 
 #: src/interview/words.ts
 msgid "Own list or tool"

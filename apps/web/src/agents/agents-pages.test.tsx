@@ -1012,7 +1012,7 @@ describe("the company's agents, on pages of their own", () => {
       if (mineWithoutOwn.disabledButton === null) {
         throw new TypeError("Missing disabled New agent card for admin");
       }
-      const adminReason = "Own agents are off in Settings.";
+      const adminReason = "Own agents are turned off.";
       await pressAndEnter(mineWithoutOwn.disabledButton);
       const adminStayedAt = adminHistory.location.pathname;
       const adminTip = await disabledTipState(mineWithoutOwn.disabledButton);

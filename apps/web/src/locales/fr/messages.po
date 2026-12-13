@@ -15627,12 +15627,8 @@ msgid "Overview"
 msgstr "Vue d’ensemble"
 
 #: src/agents/agents-overview.tsx
-msgid "Own agents are off in Settings."
-msgstr "Désactivés dans Paramètres."
-
-#: src/agents/agents-overview.tsx
 msgid "Own agents are turned off."
-msgstr "Agents personnels désactivés."
+msgstr "Vos propres agents sont désactivés."
 
 #: src/interview/words.ts
 msgid "Own list or tool"

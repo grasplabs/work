@@ -15627,10 +15627,6 @@ msgid "Overview"
 msgstr "Overzicht"
 
 #: src/agents/agents-overview.tsx
-msgid "Own agents are off in Settings."
-msgstr "Eigen agents uit in Instellingen."
-
-#: src/agents/agents-overview.tsx
 msgid "Own agents are turned off."
 msgstr "Eigen agents staan uit."
 

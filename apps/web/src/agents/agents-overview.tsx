@@ -209,12 +209,9 @@ export const AgentsOverview = ({
   onTab: (tab: AgentsTab) => void;
 }) => {
   const { t } = useLingui();
-  let ownDisabledReason: string | undefined;
-  if (!makesOwn) {
-    ownDisabledReason = makes
-      ? t`Own agents are off in Settings.`
-      : t`Own agents are turned off.`;
-  }
+  const ownDisabledReason = makesOwn
+    ? undefined
+    : t`Own agents are turned off.`;
   // Pending offers need an admin's decision. An explicit tab still wins.
   const hasOffers = (offered?.agents.length ?? 0) > 0;
   const selected =
