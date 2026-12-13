@@ -179,7 +179,6 @@ const styles = stylex.create({
   listRoom: {
     containerType: "inline-size",
     minWidth: 0,
-    overflowX: { default: "visible", [ROW_NARROW]: "clip" },
   },
   // Pulls narrow rows flush with the page header and search box while keeping
   // hairlines at full column width; repeats Item's own wide width and margin
