@@ -25,6 +25,7 @@ import { createRoot } from "react-dom/client";
 import type { Root } from "react-dom/client";
 import { afterEach, describe, expect, it } from "vite-plus/test";
 
+import { useAgentChange } from "../agents/use-agent-change.ts";
 import { StephenSettings } from "./stephen-settings.tsx";
 
 // Settings › Stephen against core's connections API as the page reaches it
@@ -115,7 +116,17 @@ const Page = ({
   data,
 }: {
   data: { reach: StephenReach; classes: ToolClassSetting[] };
-}) => <StephenSettings classes={data.classes} reach={data.reach} />;
+}) => {
+  const { busy, change } = useAgentChange();
+  return (
+    <StephenSettings
+      can={!busy}
+      change={change}
+      classes={data.classes}
+      reach={data.reach}
+    />
+  );
+};
 
 /** The page on what `connections` holds. */
 const shown = async (

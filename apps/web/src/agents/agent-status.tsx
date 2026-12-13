@@ -33,11 +33,12 @@ import { Link as RouterLink } from "@tanstack/react-router";
 import type { ReactNode } from "react";
 
 import { nextWakeAt, wakesOn } from "./agent-facts.tsx";
-import { AgentLine } from "./agent-line.tsx";
 import type { AgentTab } from "./tabs.tsx";
 
 const styles = stylex.create({
   status: {
+    minWidth: 0,
+    maxWidth: "100%",
     fontSize: font.textSm,
     color: colors.mutedForeground,
     display: "flex",
@@ -115,7 +116,7 @@ interface Run {
 }
 
 /** Each wake-up's last run, the latest first. */
-export const runsOf = (wakes: readonly AgentWake[]): Run[] =>
+const runsOf = (wakes: readonly AgentWake[]): Run[] =>
   wakes
     .flatMap((wake) =>
       wake.lastAt === null || wake.lastOutcome === null
@@ -316,9 +317,15 @@ export const RunHistory = ({
               <span {...stylex.props(markOf[outcome].look)}>
                 <Icon icon={markOf[outcome].icon} />
               </span>
-              <AgentLine detail={runs.length > 1 ? wake.opening : undefined}>
+              <Text size="sm" color="default" truncate>
                 {titles[outcome]}
-              </AgentLine>
+                {runs.length > 1 ? (
+                  <Text as="span" size="sm" color="muted">
+                    {" "}
+                    · {wake.opening}
+                  </Text>
+                ) : null}
+              </Text>
               <span {...stylex.props(styles.date)}>{moment(at)}</span>
             </li>
           ))}

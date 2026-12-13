@@ -1,12 +1,12 @@
 import { Alert, AlertDescription } from "@grasp-os/ui/components/alert";
 import { Button } from "@grasp-os/ui/components/button";
+import { Text } from "@grasp-os/ui/components/text";
 import { Icon, InfoIcon, XIcon } from "@grasp-os/ui/lib/icons";
 import { colors, space } from "@grasp-os/ui/lib/tokens.stylex";
 import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 
 import { closeBanner, useBannerClosed } from "../frame/closed-banners.ts";
-import { AgentLine } from "./agent-line.tsx";
 
 const styles = stylex.create({
   note: {
@@ -34,13 +34,13 @@ export const AgentsOff = ({ readOnly = false }: { readOnly?: boolean }) => {
     return null;
   }
   return (
-    <aside {...stylex.props(styles.note)}>
+    <div role="note" {...stylex.props(styles.note)}>
       <Icon icon={InfoIcon} />
-      <AgentLine muted>
+      <Text size="sm" color="muted" truncate>
         {readOnly
           ? t`Agents don't answer in chats or Teams yet.`
           : t`You can set up and edit agents, but they don’t answer in chats or Teams yet.`}
-      </AgentLine>
+      </Text>
       <Button
         size="icon-sm"
         variant="ghost"
@@ -51,7 +51,7 @@ export const AgentsOff = ({ readOnly = false }: { readOnly?: boolean }) => {
       >
         <Icon icon={XIcon} />
       </Button>
-    </aside>
+    </div>
   );
 };
 

@@ -49,18 +49,15 @@ import type { MessageDescriptor } from "@lingui/core";
 import { msg } from "@lingui/core/macro";
 import { Trans, useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
-import { Link, useRouter } from "@tanstack/react-router";
+import { Link } from "@tanstack/react-router";
 import { useState } from "react";
 import type { ReactNode } from "react";
 
 import { SectionCard } from "../agents/section-card.tsx";
 import { SettingRow } from "../agents/setting-row.tsx";
-import { changeThenRefresh } from "../change-then-refresh.ts";
-import type { Session } from "../core.ts";
-import { ErrorText } from "../error-text.tsx";
+import type { Change } from "../agents/use-agent-change.ts";
 import { formatNumber } from "../format.ts";
 import { brands, placeMarks } from "../frame/brands.ts";
-import { useCoreAction } from "../use-core-action.ts";
 import {
   AudienceControl,
   audienceOf,
@@ -129,9 +126,12 @@ const placeIcon = (place: string): IconData =>
   marks[place] ?? MessageCircleIcon;
 
 const styles = stylex.create({
+  block: { display: "block" },
+  content: { flexBasis: 0 },
   // State, name and usage on one line.
   line: {
-    display: "inline-flex",
+    display: "flex",
+    maxWidth: "100%",
     alignItems: "center",
     gap: space["2"],
     minWidth: 0,
@@ -198,13 +198,13 @@ const OpenRow = ({
           <Icon icon={icon} />
         </ItemMedia>
       )}
-      <ItemContent>
+      <ItemContent style={styles.content}>
         <ItemTitle>
           <span {...stylex.props(styles.line)}>
             {state === undefined ? null : (
               <span aria-hidden="true" {...stylex.props(stateDot[state])} />
             )}
-            <Text as="span" size="sm" truncate>
+            <Text style={styles.block} as="span" size="sm" truncate>
               {name} · {line}
             </Text>
           </span>
@@ -228,9 +228,6 @@ const markOf = (key: string): ReactNode => {
     <BrandIcon decorative logo={logo} name={key} tile={false} />
   );
 };
-
-/** What a page change asks of core, then the page read again. */
-type Change = (action: (session: Session) => Promise<unknown>) => Promise<void>;
 
 /** A workflow people may start by asking him. */
 export interface AskableWorkflow {
@@ -372,33 +369,22 @@ const AddPlace = ({
  * apps. Only the company's admins can open his settings.
  */
 export const StephenSettings = ({
+  can,
+  change,
   reach,
   classes,
   week = null,
   workflows = null,
 }: {
+  can: boolean;
+  change: Change;
   reach: StephenReach;
   classes: ToolClassSetting[];
   week?: StephenWeek | null;
   workflows?: AskableWorkflow[] | null;
 }) => {
   const { t, i18n } = useLingui();
-  const router = useRouter();
-  const { busy, failure, run } = useCoreAction();
   const [opened, setOpened] = useState<Opened>(null);
-  const change: Change = async (action) => {
-    await run(async (session) => {
-      await changeThenRefresh(
-        async () => {
-          await action(session);
-        },
-        async () => {
-          await router.invalidate({ sync: true });
-        }
-      );
-    });
-  };
-  const can = !busy;
   const shownPlaces = new Set(reach.places.map(({ place }) => place));
   const toAdd = addable.filter((place) => !shownPlaces.has(place));
   const openPlace = reach.places.find(({ place }) => opened === place);
@@ -415,7 +401,6 @@ export const StephenSettings = ({
         reach={reach}
         week={week}
       />
-      <ErrorText>{failure}</ErrorText>
       <SectionCard
         actions={
           toAdd.length > 0 ? (
@@ -529,9 +514,9 @@ export const StephenSettings = ({
                     params={{ workflow: workflow.id }}
                     to="/workflows/$workflow"
                   >
-                    <ItemContent>
+                    <ItemContent style={styles.content}>
                       <ItemTitle>
-                        <Text as="span" size="sm" truncate>
+                        <Text style={styles.block} as="span" size="sm" truncate>
                           {workflow.name}
                         </Text>
                       </ItemTitle>

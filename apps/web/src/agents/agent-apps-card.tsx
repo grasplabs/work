@@ -33,8 +33,8 @@ import { useState } from "react";
 import { matchedDescriptionOf } from "../connections/descriptions.ts";
 import { integrationKey } from "../connections/integrations.ts";
 import { ProviderMark } from "../connections/provider-mark.tsx";
-import type { Session } from "../core.ts";
-import { AgentItemLine } from "./agent-line.tsx";
+import { AgentItemLine } from "./agent-facts.tsx";
+import type { Change } from "./use-agent-change.ts";
 
 // An agent's apps (core's agent-app-access.ts), in its Apps dialog:
 // the apps it may use, which whoever manages it takes off or adds by
@@ -52,15 +52,6 @@ export interface AgentAppsShown {
   /** The apps connected now, by their catalog id: a suggestion says whether one needs connecting. */
   connected?: readonly string[];
 }
-
-/**
- * A change asked of core, then the page read again; whether it was made.
- * The open dialog or page shows the failure unless `report` handles it.
- */
-type Change = (
-  action: (session: Session) => Promise<unknown>,
-  report?: (why: string) => void
-) => Promise<boolean>;
 
 /** An app the company offers, as the catalog has it. */
 type Offered = Pick<

@@ -32,7 +32,6 @@ export const SectionCard = ({
   info,
   aside,
   actions,
-
   children,
 }: {
   title: string;
@@ -44,7 +43,6 @@ export const SectionCard = ({
   aside?: ReactNode;
   /** What it does, at the end of the title's row: xs buttons. */
   actions?: ReactNode;
-
   children?: ReactNode;
 }) => {
   const id = useId();

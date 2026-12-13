@@ -34,22 +34,13 @@ import { Icon, FileIcon, TrashIcon } from "@grasp-os/ui/lib/icons";
 import { useLingui } from "@lingui/react/macro";
 import { useState } from "react";
 
-import type { Session } from "../core.ts";
 import { formatBytes } from "../format.ts";
 import { useHeldDialog } from "../workflows/held-dialog.ts";
-import { AgentItemLine } from "./agent-line.tsx";
+import { AgentItemLine } from "./agent-facts.tsx";
+import type { Change } from "./use-agent-change.ts";
 
 // Anyone who can ask the agent may learn what a document says. Show
 // that before the drop zone, where each file is sent as it is chosen.
-
-/**
- * A change asked of core, then the page read again; whether it was made.
- * The open dialog or page shows the failure unless `report` handles it.
- */
-type Change = (
-  action: (session: Session) => Promise<unknown>,
-  report?: (why: string) => void
-) => Promise<boolean>;
 
 /** The kinds of file core takes, by their extensions. */
 const accepted = Object.keys(chatFileTypes).map((extension) => `.${extension}`);
@@ -133,7 +124,7 @@ export const AgentDocuments = ({
       new Date(at)
     );
   // One file to core. It throws when core didn't take it, so File upload
-  // says so on the file's row; why is said under the page's header.
+  // says so on the file's row; the dialog explains why.
   const send = async (file: File): Promise<void> => {
     const sent = await change(async (session) => {
       // Refused here as core would, before it is sent at all: a file past

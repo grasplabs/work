@@ -357,7 +357,7 @@ const Overview = ({
   );
 };
 
-const notice = () => document.querySelector("aside")?.textContent;
+const notice = () => document.querySelector("[role=note]")?.textContent;
 
 /** The overview's tabs, by their words, and which is chosen. */
 const tabs = () =>

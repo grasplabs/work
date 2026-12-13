@@ -57,12 +57,10 @@ import { focusRingText, visuallyHidden } from "@grasp-os/ui/lib/styles";
 import { colors, font, media, space } from "@grasp-os/ui/lib/tokens.stylex";
 import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
-import { useNavigate, useRouter } from "@tanstack/react-router";
+import { useNavigate } from "@tanstack/react-router";
 import { useEffect, useId, useRef, useState } from "react";
 
-import { changeThenRefresh } from "../change-then-refresh.ts";
 import { modelName } from "../chat/composer.tsx";
-import type { Session } from "../core.ts";
 import { ErrorText } from "../error-text.tsx";
 import { calmPageStyles } from "../frame/calm-page-styles.ts";
 import { CalmPage } from "../frame/calm-page.tsx";
@@ -77,7 +75,6 @@ import {
 } from "../settings/stephen-audience.tsx";
 import { classNames, StephenSettings } from "../settings/stephen-settings.tsx";
 import type { AskableWorkflow } from "../settings/stephen-settings.tsx";
-import { useCoreAction } from "../use-core-action.ts";
 import { AgentAppsPanel } from "./agent-apps-card.tsx";
 import type { AgentAppsShown } from "./agent-apps-card.tsx";
 import { AgentDocuments } from "./agent-documents.tsx";
@@ -102,15 +99,8 @@ import { SettingRow } from "./setting-row.tsx";
 import type { AgentTab } from "./tabs.tsx";
 import { forgetUnsaved } from "./unsaved-instructions.ts";
 import type { UnsavedInstructions } from "./unsaved-instructions.ts";
-
-/**
- * A change asked of core, then the page read again; whether it was made.
- * The open dialog or page shows the failure unless `report` handles it.
- */
-type Change = (
-  action: (session: Session) => Promise<unknown>,
-  report?: (why: string) => void
-) => Promise<boolean>;
+import { useAgentChange } from "./use-agent-change.ts";
+import type { Change } from "./use-agent-change.ts";
 
 /** What the first agent's access is read from, as Settings › Stephen read it. */
 export interface FirstAgentAccess {
@@ -511,23 +501,8 @@ const useEditor = (props: PageProps) => {
   const { agent, instructions, unsaved, tab } = props;
 
   const { t } = useLingui();
-  const router = useRouter();
   const navigate = useNavigate();
-  const { busy, failure, run, clear } = useCoreAction();
-  const change: Change = async (action, report) => {
-    const done = await run(async (session) => {
-      await changeThenRefresh(
-        async () => {
-          await action(session);
-        },
-        async () => {
-          await router.invalidate({ sync: true });
-        }
-      );
-      return true;
-    }, report);
-    return done === true;
-  };
+  const { busy, failure, run, clear, change } = useAgentChange();
   const draft = useInstructionDraft({
     file: { scope: "agent", agentId: agent.id },
     saved: instructions ?? null,
@@ -639,7 +614,6 @@ const useEditor = (props: PageProps) => {
     draft,
     own,
     on,
-
     failing,
     current,
     show,
@@ -777,7 +751,6 @@ const AgentColumn = ({ editor }: { editor: Editor }) => {
     failing,
     current,
     failure,
-
     setEditing,
     own,
     show,
@@ -925,6 +898,9 @@ const AgentDialog = ({ editor }: { editor: Editor }) => {
     editor;
   const [dirty, setDirty] = useState(false);
   const cancel = useRef<HTMLButtonElement>(null);
+  if (current !== "schedule" && dirty) {
+    setDirty(false);
+  }
   return (
     <Dialog
       open={current !== undefined}
@@ -941,7 +917,6 @@ const AgentDialog = ({ editor }: { editor: Editor }) => {
           if (current === "access" || current === "schedule") {
             show();
           }
-          setDirty(false);
           setPanel(undefined);
         }
       }}
@@ -1006,6 +981,8 @@ const AgentDialog = ({ editor }: { editor: Editor }) => {
               <>
                 <AssistantSettingsNote />
                 <StephenSettings
+                  change={change}
+                  can={can}
                   classes={firstAccess.classes}
                   reach={firstAccess.reach}
                   week={firstAccess.week}

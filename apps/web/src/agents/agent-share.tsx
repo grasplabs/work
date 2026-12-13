@@ -15,11 +15,11 @@ import { useLingui } from "@lingui/react/macro";
 import { useRouter } from "@tanstack/react-router";
 
 import { changeThenRefresh } from "../change-then-refresh.ts";
-import type { Session } from "../core.ts";
 import { ErrorText } from "../error-text.tsx";
 import { useCoreAction } from "../use-core-action.ts";
 import { SectionCard } from "./section-card.tsx";
 import { SettingRow } from "./setting-row.tsx";
+import type { Change } from "./use-agent-change.ts";
 
 // A person's own agent offered to the company (core's agent-builder.ts,
 // `offerOwnAgent`, `adoptAgent`): its owner offers it from its page, and
@@ -29,15 +29,6 @@ import { SettingRow } from "./setting-row.tsx";
 // told is its instruction file, which stays in its owner's own store,
 // read by them alone: neither the offer nor taking it on carries it
 // (core's instruction-files.ts).
-
-/**
- * A change asked of core, then the page read again; whether it was made.
- * The open dialog or page shows the failure unless `report` handles it.
- */
-type Change = (
-  action: (session: Session) => Promise<unknown>,
-  report?: (why: string) => void
-) => Promise<boolean>;
 
 /**
  * On a person's own agent's page: offering it to the company, or taking

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { cronOf, readCron } from "./agent-wakes.tsx";
+import { cronOf } from "./agent-wakes.tsx";
 
 // The schedule an admin picks in words, as core keeps it. These start
 // from the ways it can fail: a time that isn't one sent to core as a
@@ -19,26 +19,5 @@ describe("a wake-up's schedule, picked in words", () => {
       cronOf("daily", "24:00"),
       cronOf("daily", "9:00"),
     ]).toStrictEqual([undefined, undefined, undefined]);
-  });
-
-  it("reads back as the rhythm and time it was made from", () => {
-    expect(readCron("0 9 * * 1-5")).toStrictEqual({
-      rhythm: "weekdays",
-      time: "09:00",
-    });
-    expect(readCron("5 23 * * *")).toStrictEqual({
-      rhythm: "daily",
-      time: "23:05",
-    });
-    expect(readCron("30 7 * * 1")).toStrictEqual({
-      rhythm: "mondays",
-      time: "07:30",
-    });
-  });
-
-  it("is no rhythm of ours when it was made another way", () => {
-    expect(readCron("0 9 1 * *")).toBeUndefined();
-    expect(readCron("0 */2 * * *")).toBeUndefined();
-    expect(readCron("0 9 * * 2")).toBeUndefined();
   });
 });

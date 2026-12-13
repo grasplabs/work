@@ -17,6 +17,7 @@ import { InfoTip } from "../frame/info-tip.tsx";
 
 // Keep each control beside its label, including in the narrow Access sheet.
 const styles = stylex.create({
+  block: { display: "block" },
   words: { flexBasis: 0 },
   named: {
     display: "flex",
@@ -93,7 +94,7 @@ export const SettingRow = ({
 }) => {
   const name = (
     <FieldLabel>
-      <Text as="span" size="sm" truncate>
+      <Text style={styles.block} as="span" size="sm" truncate>
         {label}
         {help === undefined ? null : <> · {help}</>}
       </Text>
@@ -131,7 +132,7 @@ export const FactRow = ({
 }) => {
   const name = (
     <FieldTitle>
-      <Text as="span" size="sm" truncate>
+      <Text style={styles.block} as="span" size="sm" truncate>
         {label}
         {help === undefined ? null : <> · {help}</>}
       </Text>

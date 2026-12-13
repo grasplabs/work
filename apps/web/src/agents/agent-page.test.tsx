@@ -174,6 +174,9 @@ const fakeConnections = () => {
     wakes: wakes.filter((wake) => wake.agentId === agent.id),
   });
   const connections = {
+    setStephenReach: async () => {
+      await Promise.resolve();
+    },
     agents: async (): Promise<AgentDetails[]> => {
       await Promise.resolve();
       return agents.map(detailsOf);
@@ -602,6 +605,24 @@ const settled = async (): Promise<void> => {
     }, 0);
     await promise;
   });
+};
+
+const disabledReason = async (control: HTMLButtonElement) => {
+  expect(control.getAttribute("aria-disabled")).toBe("true");
+  await act(async () => {
+    document.dispatchEvent(
+      new KeyboardEvent("keydown", { key: "Tab", bubbles: true })
+    );
+    control.focus();
+    await Promise.resolve();
+  });
+  await settled();
+  expect(document.activeElement).toBe(control);
+  const description = control.getAttribute("aria-describedby");
+  return description === null
+    ? undefined
+    : document.querySelector(`[role="tooltip"][id="${description}"]`)
+        ?.textContent;
 };
 
 const escapeDialog = async () => {
@@ -1042,6 +1063,97 @@ describe("an agent's page", () => {
     expect(chosenIn("Who may use Claire")).toBe("Everyone");
     expect(chosenIn("Read their own, for Claire")).toBe(
       "As the company has it"
+    );
+  });
+
+  it("explains why Save needs a name and a review of conflicting instructions", async () => {
+    const fake = await withClaire();
+    const router = await shown(fake, { agent: "Claire" });
+    await set(field("Name"), "", "input");
+    await expect(disabledReason(button("Save"))).resolves.toBe(
+      "Give it a name."
+    );
+    await set(field("Name"), "Claire", "input");
+    await set(field("Instructions"), "Check overdue invoices.", "input");
+    await fake.instructions.save({
+      file: { scope: "agent", agentId: "agent-1" },
+      change: "another-editor",
+      text: "Read receipts.",
+      after: 1,
+    });
+    await act(async () => {
+      await router.invalidate({ sync: true });
+    });
+    await expect(disabledReason(button("Save"))).resolves.toBe(
+      "Check the instructions."
+    );
+  });
+
+  it("clears a failed rename when opening Documents", async () => {
+    const fake = await withClaire();
+    fake.connections.changeAgent = async () => {
+      await Promise.resolve();
+      throw new Error("Could not rename Claire.");
+    };
+    await shown(fake, { agent: "Claire" });
+    await set(field("Name"), "Clara", "input");
+    await press(button("Save"));
+    expect(document.body.textContent).toContain("Could not rename Claire.");
+    await press(button("Documents"));
+    expect(document.querySelector("[role='dialog']")?.textContent).toContain(
+      "Files Claire reads"
+    );
+    expect(document.body.textContent).not.toContain("Could not rename Claire.");
+  });
+
+  it("explains what Add needs and allows Escape after restoring the schedule", async () => {
+    const router = await shown(await withClaire(), { agent: "Claire" });
+    await press(button("Schedule"));
+    await expect(disabledReason(dialogButton("Add"))).resolves.toBe(
+      "Enter a question."
+    );
+    await set(field("What to ask it each time"), "Read invoices.", "input");
+    await set(field("Time"), "", "input");
+    await expect(disabledReason(dialogButton("Add"))).resolves.toBe(
+      "Choose a time."
+    );
+    await set(field("Time"), "09:00", "input");
+    await set(field("What to ask it each time"), "", "input");
+    await escapeDialog();
+    expect(router.state.location.href).toBe("/agents/agent-1");
+  });
+
+  it("opens a clean schedule after going back from a draft", async () => {
+    const router = await shown(await withClaire(), { agent: "Claire" });
+    await openTab("schedule");
+    await set(field("What to ask it each time"), "Read invoices.", "input");
+    await act(async () => {
+      router.history.back();
+      await Promise.resolve();
+    });
+    await settled();
+    expect(router.state.location.href).toBe("/agents/agent-1");
+    await press(button("Schedule"));
+    expect(field("What to ask it each time").value).toBe("");
+    await escapeDialog();
+    expect(router.state.location.href).toBe("/agents/agent-1");
+  });
+
+  it("keeps Access open while saving the first agent's reach and shows a refusal there", async () => {
+    const fake = fakeConnections();
+    const save = Promise.withResolvers<never>();
+    fake.connections.setStephenReach = async () => {
+      await save.promise;
+    };
+    await shown(fake, { agent: "Stephen", tab: "access" });
+    await choose("Who can talk to him", "Nobody yet");
+    await escapeDialog();
+    await act(async () => {
+      save.reject(new Error("Could not change access."));
+      await Promise.resolve();
+    });
+    expect(document.querySelector("[role='dialog']")?.textContent).toContain(
+      "Could not change access."
     );
   });
 
@@ -1590,8 +1702,7 @@ describe("an agent's page", () => {
     expect({
       stephens: own === faceOf(stephensPalette),
       asked,
-      page: router.state.location.pathname,
-      tab: router.state.location.href.includes("tab=instructions"),
+      page: router.state.location.href,
     }).toStrictEqual({
       stephens: false,
       asked: [
@@ -1599,7 +1710,6 @@ describe("an agent's page", () => {
         ["told", "agent-1", claireTold],
       ],
       page: "/agents/agent-1",
-      tab: false,
     });
   });
 
