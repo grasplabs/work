@@ -979,9 +979,11 @@ const sharedUploads = (): string =>
 
 /** Searches for `question`, asked with the box's Search button. */
 const search = async (question: string): Promise<void> => {
-  const box = document.querySelector("input");
+  const box = document.querySelector<HTMLInputElement>('input[type="search"]');
   const asks = [
-    ...document.querySelectorAll<HTMLButtonElement>("form button[type=submit]"),
+    ...document.querySelectorAll<HTMLButtonElement>(
+      'form [data-align="inline-end"] button[type=submit]'
+    ),
   ].find((each) => each.textContent === "Search");
   if (!box || !asks) {
     throw new TypeError("No search box");

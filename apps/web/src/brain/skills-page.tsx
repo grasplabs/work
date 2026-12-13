@@ -1047,6 +1047,7 @@ export const SkillsPage = ({
           setQuery(value);
         }}
         placeholder={t`Search skills`}
+        type="search"
         value={query}
       />
     </InputGroup>

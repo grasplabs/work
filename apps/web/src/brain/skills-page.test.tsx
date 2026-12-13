@@ -1045,11 +1045,13 @@ describe("the skills page", () => {
   it("finds skills by their name, as written or as their card reads it, or what they are for, and says when none is", async () => {
     await shown({ admin: false });
     const searchBar = document
-      .querySelector<HTMLInputElement>('[aria-label="Search skills"]')
+      .querySelector<HTMLInputElement>(
+        'input[type="search"][aria-label="Search skills"]'
+      )
       ?.closest('[data-slot="input-group"]')?.parentElement;
     await act(async () => {
       const search = document.querySelector<HTMLInputElement>(
-        '[aria-label="Search skills"]'
+        'input[type="search"][aria-label="Search skills"]'
       );
       if (search === null) {
         throw new Error("No search");

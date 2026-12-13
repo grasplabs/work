@@ -359,7 +359,7 @@ export const AppsOverview = ({
             label: tabName[reach],
           }))}
           trailing={
-            <InputGroup size="sm" style={styles.search}>
+            <InputGroup style={styles.search}>
               <InputGroupAddon>
                 <Icon icon={SearchIcon} />
               </InputGroupAddon>
@@ -369,6 +369,7 @@ export const AppsOverview = ({
                   setQuery(value);
                 }}
                 placeholder={t`Search`}
+                type="search"
                 value={query}
               />
             </InputGroup>

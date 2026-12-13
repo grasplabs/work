@@ -357,7 +357,7 @@ export const BrainList = <Row extends ListRow>({
             toolbar={
               <PageHeaderToolbar
                 end={
-                  <InputGroup size="sm" style={styles.search}>
+                  <InputGroup style={styles.search}>
                     <InputGroupAddon>
                       <Icon icon={SearchIcon} />
                     </InputGroupAddon>
@@ -392,7 +392,7 @@ export const BrainList = <Row extends ListRow>({
                         ...(search.q === undefined ? {} : { q: search.q }),
                       });
                     }}
-                    size="sm"
+                    size="default"
                     value={[chosen?.value ?? "all"]}
                   >
                     <ToggleGroupItem value="all">

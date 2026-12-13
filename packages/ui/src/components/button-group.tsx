@@ -98,13 +98,8 @@ const styles = stylex.create({
     position: "relative",
     backgroundColor: colors.control,
     boxShadow: shadow.inputShadow,
-    borderRadius: {
-      default: `min(${radius.xl}, calc(${size.controlDefault} / 2))`,
-      [sized("xs icon-xs")]: `min(${radius.xl}, calc(${size.controlXs} / 2))`,
-      [sized("sm icon-sm")]: `min(${radius.xl}, calc(${size.controlSm} / 2))`,
-      [sized("lg icon-lg")]: `min(${radius.xl}, calc(${size.controlLg} / 2))`,
-    },
-    cornerShape: radius.shape,
+    borderRadius: radius.full,
+    cornerShape: "round",
     "::after": {
       content: '""',
       position: "absolute",
@@ -124,10 +119,17 @@ const styles = stylex.create({
     "--tap-room-inline": "0px",
   },
   // Edge to edge: each button's touch target stops at its own edge towards the next (tapTarget),
-  // which a row gives by default and a column says.
+  // which a row gives by default and a column says. Keep outer corners capped at half a button's
+  // height so stacked groups never turn into an oval.
   vertical: {
     flexDirection: "column",
     alignItems: "stretch",
+    borderRadius: {
+      default: `calc(${size.controlDefault} / 2)`,
+      [sized("xs icon-xs")]: `calc(${size.controlXs} / 2)`,
+      [sized("sm icon-sm")]: `calc(${size.controlSm} / 2)`,
+      [sized("lg icon-lg")]: `calc(${size.controlLg} / 2)`,
+    },
     "--tap-room-inline": size.tapTarget,
     "--tap-room-block": "0px",
   },

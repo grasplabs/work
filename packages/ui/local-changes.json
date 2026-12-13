@@ -21,17 +21,17 @@
   },
   {
     "path": "src/components/button-group.tsx",
-    "reason": "The line beside a button goes while its menu is open (data-open) too, as it does while it is pressed or held on, now that a ghost Button shows its fill then. And the group's edge is the outline Button's own (bevel-muted-border), not the fainter border-strong, so a group beside a Button (an App preview's controls beside Share) reads as one of a kind.",
+    "reason": "The line beside a button goes while its menu is open (data-open) too, as it does while it is pressed or held on, now that a ghost Button shows its fill then. And the group's edge is the outline Button's own (bevel-muted-border), not the fainter border-strong, so a group beside a Button (an App preview's controls beside Share) reads as one of a kind. Horizontal groups have fully round pill outer ends (vertical groups cap outer corners at half a button's height) while inner joins stay straight.",
     "since": "2026-12-01"
   },
   {
     "path": "src/components/button.tsx",
-    "reason": "A ghost Button keeps its pressed fill while the menu or popover it opens is open (data-open), as it does held on (aria-pressed): a bar's menu button (an App preview's width) shows which one is open. Standalone icon buttons are circles at every size. Groups keep their joins. Small text actions in AppShellHeader retain round ends and smaller header icons still reach into the gap for presses.",
+    "reason": "A ghost Button keeps its pressed fill while the menu or popover it opens is open (data-open), as it does held on (aria-pressed): a bar's menu button (an App preview's width) shows which one is open. Every standalone Button is a round pill at every size and variant (icon-only sizes stay circles), with inline padding scaled so text clears the round ends; buttons in a ButtonGroup keep straight inner joins and inherit the group's outer corners, and smaller header icons still reach into the gap for presses.",
     "since": "2026-12-01"
   },
   {
     "path": "src/components/button.tsx",
-    "reason": "The first-run actions use shape=\"pill\" for a flat text button with round ends, without the bevel or sheen.",
+    "reason": "The first-run actions use shape=\"pill\" for a flat text button without the bevel or sheen.",
     "since": "2026-12-13"
   },
   {
@@ -51,7 +51,12 @@
   },
   {
     "path": "src/components/input-group.tsx",
-    "reason": "The clear control is round like an icon Button.",
+    "reason": "The clear control is round like an icon Button, and search InputGroups (holding an input[type=search]) are round pills while other InputGroups keep their squircle shape.",
+    "since": "2026-12-13"
+  },
+  {
+    "path": "src/components/input.tsx",
+    "reason": "Standalone search inputs (type=\"search\") are round pills, matching search InputGroups and Buttons, while other text inputs keep their squircle shape.",
     "since": "2026-12-13"
   },
   {
@@ -116,7 +121,7 @@
   },
   {
     "path": "src/components/toggle.tsx",
-    "reason": "Icon-only toggles use the same circular shape as icon Buttons.",
+    "reason": "Standalone toggles are round pills (circles when icon-only), matching Buttons, while ToggleGroupItem keeps its segmented track shape.",
     "since": "2026-12-13"
   },
   {

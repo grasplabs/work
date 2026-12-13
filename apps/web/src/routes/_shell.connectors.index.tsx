@@ -161,7 +161,7 @@ const styles = stylex.create({
     minWidth: { default: null, [PHONE]: "9rem" },
   },
   // The way back from a kind to every app, quiet over the title.
-  back: { justifySelf: "start", marginInlineStart: `calc(-1 * ${space["2"]})` },
+  back: { justifySelf: "start", marginInlineStart: `calc(-1 * ${space["3"]})` },
   lists: {
     display: "flex",
     flexDirection: "column",
@@ -191,7 +191,7 @@ const Search = ({ q }: { q: string | undefined }) => {
     }
   }
   return (
-    <InputGroup style={styles.search} size="sm">
+    <InputGroup style={styles.search}>
       <InputGroupAddon>
         <Icon icon={SearchIcon} />
       </InputGroupAddon>
@@ -762,7 +762,7 @@ const AddMenu = ({ onRequest }: { onRequest: () => void }) => {
     <>
       <DropdownMenu>
         <DropdownMenuTrigger asChild>
-          <Button size="sm">
+          <Button>
             <Icon icon={PlusIcon} />
             {t({ message: "Add", context: "add a connector or request one" })}
             <Icon icon={ChevronDownIcon} />
@@ -888,8 +888,6 @@ const Integrations = () => {
                     onClick={() => {
                       setRequesting(true);
                     }}
-                    size="sm"
-                    variant="outline"
                   >
                     <Icon icon={PlusIcon} />
                     {t`Request app`}
