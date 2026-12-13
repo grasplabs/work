@@ -22678,6 +22678,7 @@ msgid "This didn't finish at the service, so nothing changed. Try again."
 msgstr "Esto no se terminó en el servicio, así que no ha cambiado nada. Vuelve a intentarlo."
 
 #: src/frame/part-not-loaded.tsx
+#: src/home/home-brief.tsx
 #: src/home/home-setup-parts.tsx
 msgid "This didn't load"
 msgstr "Esto no se cargó"
@@ -23887,6 +23888,7 @@ msgstr "Try / Si falla"
 #: src/frame/page-states.tsx
 #: src/frame/part-not-loaded.tsx
 #: src/frame/ui-words.tsx
+#: src/home/home-brief.tsx
 #: src/home/home-setup-parts.tsx
 #: src/inbox/decision-card.tsx
 #: src/interview-routes.tsx
@@ -26725,11 +26727,11 @@ msgstr "Tu resumen"
 
 #: src/error-words.ts
 msgid "Your brief couldn't be made. Try again soon."
-msgstr "No se pudo hacer. Inténtalo pronto."
+msgstr "No se pudo hacer el resumen. Inténtalo de nuevo pronto."
 
 #: src/error-words.ts
 msgid "Your brief is being made. Wait a moment."
-msgstr "Se está haciendo. Espera un momento."
+msgstr "Tu resumen se está haciendo. Espera un momento."
 
 #: src/interview/composer.tsx
 msgid "Your browser blocked the microphone."

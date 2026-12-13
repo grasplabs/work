@@ -54,11 +54,11 @@ import { NotLoaded, Part, Waiting } from "./home-setup-parts.tsx";
 import { setupStyles } from "./home-setup-styles.ts";
 import { HomeSourceMark } from "./home-source-badge.tsx";
 
-// Home's setup: one dialog of parts, each a title and one line over its
-// rows, in the order a person sets Home up. The work account, then the
-// other apps Grasp can use for them, as the Connectors page recommends
-// them, then what their brief reads and shows (home-preferences-part.tsx). Each row is an app's mark,
-// its name and, at its end, Connect or the account it is connected as.
+// Home's setup: one dialog of parts, each a title over its rows, in the
+// order a person sets Home up. The work account, then the other apps Grasp
+// can use for them, as the Connectors page recommends them, then what their
+// brief reads and shows (home-preferences-part.tsx). Each row is an app's
+// mark, its name and, at its end, Connect or the account it is connected as.
 // Connect hands on to the app's own ConnectDialog (first-account.tsx).
 
 const styles = stylex.create({

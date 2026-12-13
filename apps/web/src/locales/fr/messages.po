@@ -5437,7 +5437,7 @@ msgstr "Choisir à nouveau une app"
 
 #: src/home/home-brief.tsx
 msgid "Choose an app in Preferences first."
-msgstr "Choisissez d'abord une app dans Préférences."
+msgstr "Choisissez d’abord une app dans Préférences."
 
 #: src/workflows/workflow-triggers.tsx
 msgid "Choose an event."
@@ -13701,7 +13701,7 @@ msgstr "Aucune application ne s’appelle « {asked} »"
 
 #: src/home/home-brief.tsx
 msgid "No apps chosen yet."
-msgstr "Aucune app choisie pour l'instant."
+msgstr "Aucune app choisie pour l’instant."
 
 #: src/routes/_shell.connectors.index.tsx
 msgid "No apps match your search"
@@ -13725,7 +13725,7 @@ msgstr "Pas encore d’informations de facturation"
 
 #: src/home/home-brief.tsx
 msgid "No brief made yet."
-msgstr "Aucun résumé pour l'instant."
+msgstr "Aucun résumé pour l’instant."
 
 #: src/workflows/business-process.tsx
 msgid "No business process"
@@ -22678,6 +22678,7 @@ msgid "This didn't finish at the service, so nothing changed. Try again."
 msgstr "Cela n’a pas abouti auprès du service, rien n’a donc changé. Réessayez."
 
 #: src/frame/part-not-loaded.tsx
+#: src/home/home-brief.tsx
 #: src/home/home-setup-parts.tsx
 msgid "This didn't load"
 msgstr "Ceci ne s’est pas chargé"
@@ -23887,6 +23888,7 @@ msgstr "Try / En cas d’échec"
 #: src/frame/page-states.tsx
 #: src/frame/part-not-loaded.tsx
 #: src/frame/ui-words.tsx
+#: src/home/home-brief.tsx
 #: src/home/home-setup-parts.tsx
 #: src/inbox/decision-card.tsx
 #: src/interview-routes.tsx
@@ -26725,11 +26727,11 @@ msgstr "Votre résumé"
 
 #: src/error-words.ts
 msgid "Your brief couldn't be made. Try again soon."
-msgstr "Échec du résumé. Réessayez dans un instant."
+msgstr "Impossible de faire le résumé. Réessayez bientôt."
 
 #: src/error-words.ts
 msgid "Your brief is being made. Wait a moment."
-msgstr "En cours. Patientez un instant."
+msgstr "Votre résumé est en cours. Patientez un instant."
 
 #: src/interview/composer.tsx
 msgid "Your browser blocked the microphone."

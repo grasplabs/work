@@ -123,14 +123,17 @@ export const openHome = async ({
   emptyBrief = false,
   briefReads = [],
   briefGap,
+  briefRead,
 }: {
   items: WaitingItem[];
   /** Whether the brief core makes has nothing left to show, each of its sentences having named an address. */
   emptyBrief?: boolean;
   /** The connections the person's brief reads, as chosen in Home's setup before Home opens. */
   briefReads?: string[];
-  /** What the brief core makes couldn't read: two chosen apps, or its apps Grasp hasn't synced yet. */
-  briefGap?: "unreachable" | "unsynced";
+  /** What the brief core makes couldn't read: two chosen apps, its apps Grasp hasn't synced yet, or any app at all. */
+  briefGap?: "unreachable" | "unsynced" | "sourceless";
+  /** How core answers the first read of the brief: it fails once, or waits for `releaseBrief`. */
+  briefRead?: "failsOnce" | "held";
   /** The facts sources disagree on that core lists, each settled once a side is kept. */
   contested?: BrainContestedFact[];
   /** The models core offers the chat; `[]` while no AI provider is connected. Unread without. */
@@ -175,6 +178,10 @@ export const openHome = async ({
   let failing = false;
   const states = new Map<string, HomeItemStateEntry>(Object.entries(setAside));
   let refusing = refuse;
+  let briefFirst = briefRead;
+  const briefHeld = Promise.withResolvers<boolean>();
+  // A brief being made, held until let go (`holdMake`).
+  let making: Promise<unknown> = Promise.resolve();
   // Who is signed in, and their connections: another may sign in meanwhile.
   let current = who;
   let listing = accounts;
@@ -341,42 +348,53 @@ export const openHome = async ({
         return await Promise.resolve(chosen);
       },
       // Without models given, as if a provider were connected.
-      brief: async () =>
-        await Promise.resolve({
+      brief: async () => {
+        if (briefFirst === "failsOnce") {
+          briefFirst = undefined;
+          throw new Error("Core couldn't read the brief.");
+        }
+        if (briefFirst === "held") {
+          briefFirst = undefined;
+          await briefHeld.promise;
+        }
+        return {
           brief,
           making: false,
           canMake: models === undefined || offering.length > 0,
-        }),
+        };
+      },
       makeBrief: async () => {
         await Promise.resolve();
         if (unavailable.has("makeBrief")) {
           throw homePreferencesErrors.create("home.brief_failed");
         }
+        // Made from the apps chosen when it was asked for.
+        const from =
+          briefGap === "sourceless"
+            ? []
+            : chosen.preferences.enabledConnectionIds;
+        await making;
         brief = {
           madeAt: at,
           since: at,
           summary: emptyBrief ? "" : "A quiet week.",
           points: (emptyBrief ? [] : [0]).map(() => ({
             text: "Acme sent a quote.",
-            cites: chosen.preferences.enabledConnectionIds.map(
-              (connectionId) => ({
-                key: `sync:${connectionId}/1/a`,
-                connectionId,
-              })
-            ),
-          })),
-          sources: chosen.preferences.enabledConnectionIds.map(
-            (connectionId) => ({
+            cites: from.map((connectionId) => ({
+              key: `sync:${connectionId}/1/a`,
               connectionId,
-              // As connect names the person's own work accounts.
-              name: connectionId.endsWith("-1")
-                ? "Microsoft 365"
-                : "Google Workspace",
-              items: briefGap === "unsynced" ? 0 : 1,
-              synced: briefGap !== "unsynced",
-              more: false,
-            })
-          ),
+            })),
+          })),
+          sources: from.map((connectionId) => ({
+            connectionId,
+            // As connect names the person's own work accounts.
+            name: connectionId.endsWith("-1")
+              ? "Microsoft 365"
+              : "Google Workspace",
+            items: briefGap === "unsynced" ? 0 : 1,
+            synced: briefGap !== "unsynced",
+            more: false,
+          })),
           unreachable: briefGap === "unreachable" ? 2 : 0,
         };
         return await Promise.resolve({ brief, making: false, canMake: true });
@@ -557,6 +575,24 @@ export const openHome = async ({
   await untilShown("[data-sidebar-count]");
   return {
     asked,
+    /** Core answers the brief's first read, held until now (`briefRead: "held"`). */
+    releaseBrief: async () => {
+      await act(async () => {
+        briefHeld.resolve(true);
+        await Promise.resolve();
+      });
+    },
+    /** Holds the next brief being made until the returned call lets it go. */
+    holdMake: () => {
+      const held = Promise.withResolvers<boolean>();
+      making = held.promise;
+      return async () => {
+        await act(async () => {
+          held.resolve(true);
+          await Promise.resolve();
+        });
+      };
+    },
     /** Someone else settled every disagreement meanwhile: core lists none. */
     settledElsewhere: () => {
       disagreeing = [];
@@ -633,4 +669,7 @@ export const counts = () => {
 
 /** What Home said was done, for a screen reader. */
 export const said = (): string =>
-  document.querySelector("output[aria-live]")?.textContent ?? "";
+  [...document.querySelectorAll("output[aria-live]")].find(
+    // The brief's section says its own.
+    (each) => each.closest("[aria-labelledby$='-title']") === null
+  )?.textContent ?? "";

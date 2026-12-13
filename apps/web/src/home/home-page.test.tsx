@@ -168,6 +168,28 @@ const reasonOnFocus = async (control: HTMLElement | undefined) => {
 const briefLine = (): string | undefined =>
   document.querySelector("[aria-labelledby$='-title'] > p")?.textContent.trim();
 
+/** What the brief's section says politely to a screen reader. */
+const briefSaid = (): string | undefined =>
+  document
+    .querySelector("[aria-labelledby$='-title'] > output[aria-live='polite']")
+    ?.textContent.trim();
+
+/** Turns off the one app the brief reads, in Preferences, and closes it. */
+const chooseNoApp = async () => {
+  await press(buttonIn(document, "Preferences"));
+  await press(
+    document.querySelector<HTMLElement>(
+      '[role="dialog"] [role="switch"][aria-checked="true"]'
+    ) ?? undefined
+  );
+  await press(
+    buttonIn(
+      document.querySelector<HTMLElement>('[role="dialog"]') ?? document,
+      "Done"
+    )
+  );
+};
+
 /** The element whose id is `id`. */
 const byId = (id: string): Element | null =>
   document.querySelector(`[id="${id}"]`);
@@ -1032,16 +1054,21 @@ describe("Home", () => {
     });
     await untilShown("[aria-labelledby$='-title']");
     const before = briefLine();
+    const saidBefore = briefSaid();
     await press(buttonIn(document, "Make a brief"));
     const brief = document.querySelector("[aria-labelledby$='-title']");
     expect({
       before,
+      saidBefore,
+      said: briefSaid() === briefLine(),
       again: buttonIn(document, "Make a new brief") !== undefined,
       after: /^Made .+ from your apps\.$/u.test(briefLine() ?? ""),
       summary: brief?.textContent.includes("A quiet week."),
       links: brief?.querySelectorAll("p a, li a").length,
     }).toStrictEqual({
       before: "No brief made yet.",
+      saidBefore: "",
+      said: true,
       again: true,
       after: true,
       summary: true,
@@ -1102,10 +1129,94 @@ describe("Home", () => {
     fail("makeBrief");
     await press(buttonIn(document, "Make a brief"));
     const brief = document.querySelector("[aria-labelledby$='-title']");
-    // Under the heading, only the line that says it failed.
-    expect(
-      [...(brief?.children ?? [])].slice(1).map((line) => line.textContent)
-    ).toStrictEqual(["Your brief couldn't be made. Try again soon."]);
+    // Under the heading, only the line that says it failed, said once.
+    expect({
+      lines: [...(brief?.children ?? [])]
+        .slice(1)
+        .filter((line) => line.tagName !== "OUTPUT")
+        .map((line) => line.textContent),
+      said: briefSaid(),
+    }).toStrictEqual({
+      lines: ["Your brief couldn't be made. Try again soon."],
+      said: "",
+    });
+  });
+
+  it("keeps no app chosen when apps are switched off while a brief is being made", async () => {
+    const { holdMake } = await openHome({
+      items: [],
+      accounts: [{ scope: "personal", status: "active" }],
+      briefReads: ["connection-0"],
+    });
+    await untilShown("[aria-labelledby$='-title']");
+    const letGo = holdMake();
+    await press(buttonIn(document, "Make a brief"));
+    await chooseNoApp();
+    await vi.waitFor(() => {
+      expect(briefLine()).toBe("No apps chosen yet.");
+    });
+    await letGo();
+    expect({
+      line: briefLine(),
+      disabled: buttonIn(document, "Make a brief")?.getAttribute(
+        "aria-disabled"
+      ),
+    }).toStrictEqual({ line: "No apps chosen yet.", disabled: "true" });
+  });
+
+  it("says no app is chosen of a brief made from none", async () => {
+    await openHome({
+      items: [],
+      accounts: [{ scope: "personal", status: "active" }],
+      briefReads: ["connection-0"],
+      emptyBrief: true,
+      briefGap: "sourceless",
+    });
+    await untilShown("[aria-labelledby$='-title']");
+    await press(buttonIn(document, "Make a brief"));
+    expect(briefLine()).toBe("No apps chosen yet.");
+  });
+
+  it("keeps Preferences open when the brief's first read arrives", async () => {
+    const { releaseBrief } = await openHome({
+      items: [],
+      accounts: [{ scope: "personal", status: "active" }],
+      briefReads: ["connection-0"],
+      briefRead: "held",
+    });
+    await untilShown("[aria-labelledby$='-title']");
+    await press(buttonIn(document, "Preferences"));
+    await releaseBrief();
+    await vi.waitFor(() => {
+      expect(briefLine()).toBe("No brief made yet.");
+    });
+    expect(document.querySelector('[role="dialog"]')).not.toBeNull();
+  });
+
+  it("says in its one line that the brief didn't load, and reads it again from Try again in that line", async () => {
+    await openHome({
+      items: [],
+      accounts: [{ scope: "personal", status: "active" }],
+      briefReads: ["connection-0"],
+      briefRead: "failsOnce",
+    });
+    const section = await untilShown("[aria-labelledby$='-title']");
+    // The line, with Try again in it.
+    const failed = await vi.waitFor(() => {
+      const line = buttonIn(section, "Try again")?.parentElement;
+      if (line === null || line === undefined) {
+        throw new Error("Not yet");
+      }
+      return line.textContent;
+    });
+    await press(buttonIn(section, "Try again"));
+    await vi.waitFor(() => {
+      expect(briefLine()).toBe("No brief made yet.");
+    });
+    expect({
+      failed,
+      make: buttonIn(document, "Make a brief") !== undefined,
+    }).toStrictEqual({ failed: "This didn't loadTry again", make: true });
   });
 
   it("can't make a brief with no app chosen: says so in one line, Make says why, and Preferences, beside it, is the fix", async () => {

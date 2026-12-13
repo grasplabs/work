@@ -5437,7 +5437,7 @@ msgstr "Erneut eine App wählen"
 
 #: src/home/home-brief.tsx
 msgid "Choose an app in Preferences first."
-msgstr "Wählen Sie zuerst eine App in Einstellungen."
+msgstr "Wählen Sie zuerst eine App in den Einstellungen."
 
 #: src/workflows/workflow-triggers.tsx
 msgid "Choose an event."
@@ -22678,6 +22678,7 @@ msgid "This didn't finish at the service, so nothing changed. Try again."
 msgstr "Das wurde beim Dienst nicht abgeschlossen, deshalb wurde nichts geändert. Versuchen Sie es noch einmal."
 
 #: src/frame/part-not-loaded.tsx
+#: src/home/home-brief.tsx
 #: src/home/home-setup-parts.tsx
 msgid "This didn't load"
 msgstr "Das wurde nicht geladen"
@@ -23887,6 +23888,7 @@ msgstr "Try / Bei Fehler"
 #: src/frame/page-states.tsx
 #: src/frame/part-not-loaded.tsx
 #: src/frame/ui-words.tsx
+#: src/home/home-brief.tsx
 #: src/home/home-setup-parts.tsx
 #: src/inbox/decision-card.tsx
 #: src/interview-routes.tsx
@@ -26725,11 +26727,11 @@ msgstr "Ihre Zusammenfassung"
 
 #: src/error-words.ts
 msgid "Your brief couldn't be made. Try again soon."
-msgstr "Das ging nicht. Bitte später erneut."
+msgstr "Das hat nicht geklappt. Versuchen Sie es bald erneut."
 
 #: src/error-words.ts
 msgid "Your brief is being made. Wait a moment."
-msgstr "Wird erstellt. Bitte einen Moment warten."
+msgstr "Ihre Zusammenfassung wird erstellt. Bitte warten Sie."
 
 #: src/interview/composer.tsx
 msgid "Your browser blocked the microphone."
