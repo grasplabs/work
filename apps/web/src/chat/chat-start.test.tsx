@@ -910,16 +910,19 @@ describe("Chat's page from Make something", () => {
     ).toStrictEqual(["/connectors", "/?make=workflow"]);
   });
 
-  it("switches between Home starters until the person edits the text", async () => {
-    await shown();
-    await write("   ");
-    await press(starter("Catch me up"));
-    expect(box().textContent).toBe("Catch me up on what happened this week.");
+  it("asks a Home starter's whole question at once in a new chat, not what is typed in the box", async () => {
+    const { asked, nameOf } = await shown();
+    await write("What waits on me today?");
     await press(starter("Draft an email"));
-    expect(box().textContent).toBe("Help me write an email about");
-    await write("Help me write an email about next week");
-    await press(starter("Catch me up"));
-    expect(box().textContent).toBe("Help me write an email about next week");
+    await settled();
+
+    expect({ asked, open: nameOf(activeChat() ?? "") }).toStrictEqual({
+      asked: [
+        "create Help me draft an email. Ask me who it is for and what it should say. null",
+        "send chat-1 Help me draft an email. Ask me who it is for and what it should say.",
+      ],
+      open: "chat-1",
+    });
   });
 
   it("keeps what is typed for a new chat when the page is left or loaded again, and lets it go once sent", async () => {
@@ -934,12 +937,6 @@ describe("Chat's page from Make something", () => {
     });
     document.body.replaceChildren();
     const { asked } = await shown();
-    const starters = [...document.querySelectorAll("button")].filter((button) =>
-      ["Catch me up", "Draft an email"].includes(button.textContent)
-    );
-    expect(starters).toHaveLength(2);
-    await press(starters[0]);
-    await press(starters[1]);
     const back = box().textContent;
     await act(async () => {
       box().closest("form")?.requestSubmit();

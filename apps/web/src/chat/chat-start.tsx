@@ -4,13 +4,22 @@ import type { Opportunity } from "@grasp-os/shared/opportunities";
 import { canBuild } from "@grasp-os/shared/roles";
 import { Heading } from "@grasp-os/ui/components/heading";
 import { SidebarTrigger, useSidebar } from "@grasp-os/ui/components/sidebar";
-import { Suggestion, Suggestions } from "@grasp-os/ui/components/suggestion";
 import { Text } from "@grasp-os/ui/components/text";
+import {
+  CubeIcon,
+  HouseIcon,
+  Icon,
+  MailIcon,
+  RepeatIcon,
+} from "@grasp-os/ui/lib/icons";
+import type { IconData } from "@grasp-os/ui/lib/icons";
+import { focusRing } from "@grasp-os/ui/lib/styles";
 import {
   colors,
   font,
   duration,
   media,
+  radius,
   size,
   space,
 } from "@grasp-os/ui/lib/tokens.stylex";
@@ -24,6 +33,7 @@ import {
 } from "@tanstack/react-router";
 import type { AnyRoute } from "@tanstack/react-router";
 import { useEffect, useRef, useState } from "react";
+import type { ReactNode } from "react";
 
 import { briefOf, useStartFrom } from "../brain/opportunity-drafts.ts";
 import type { Session } from "../core.ts";
@@ -40,7 +50,7 @@ import { preloadThread } from "./chat-body.tsx";
 import { chatLink } from "./chat-link.ts";
 import { useChatList } from "./chat-list.ts";
 import { openedStarting } from "./chat-starts.ts";
-import { boxOff, Composer } from "./composer.tsx";
+import { boxOff, Composer, lacksModel } from "./composer.tsx";
 import { useGlobalChat } from "./global-chat.tsx";
 import { HomeFirstRun, StartersPending } from "./home-first-run.tsx";
 import {
@@ -72,6 +82,18 @@ import { useAsk } from "./use-ask.ts";
 // (Home).
 
 const NARROW = media.maxSm;
+
+const REDUCED = media.reducedMotion;
+// A way to begin under the pointer, or in focus: its icon and words in ink.
+const STARTER_LIT = ":is(:hover, :focus-visible):not(:disabled)";
+// A starter's ink comes in the frame the pointer arrives and goes in this,
+// as the sidebar's rows do, so it never trails the pointer.
+const STARTER_LEAVE = "70ms";
+// Where the box's + stands in its row: the capsule's own inset, then half
+// of what its button has round its icon (Damsko's compact PromptInput).
+const PLUS_ROOM = `(${size.controlSm} - ${size.iconSm}) / 2`;
+// The box's own text size: 16px on a phone or a touch screen.
+const TYPING = media.maxSmOrCoarse;
 
 const styles = stylex.create({
   // The whole screen: as tall as the page, its column in the middle.
@@ -166,8 +188,64 @@ const styles = stylex.create({
   },
   // The greeting's room over the box; its type is Heading's.
   greeting: { marginBlockEnd: space["2"] },
-  // The ways to begin, under the box, in the middle.
-  begin: { justifySelf: "center" },
+  // The ways to begin: bare rows, one under the other, the box's whole
+  // width each, on the box's own lines: each icon's middle under the +'s,
+  // its words where the box's placeholder starts.
+  starters: {
+    display: "grid",
+    gap: `calc(${space["1"]} / 2)`,
+    width: "100%",
+    minWidth: 0,
+    margin: 0,
+    padding: 0,
+    listStyle: "none",
+  },
+  starterItem: { display: "flex", minWidth: 0 },
+  // A row, its whole width the target, with no fill: lit, its icon and
+  // words step from the quiet ink to the words' own.
+  starter: {
+    display: "flex",
+    alignItems: "center",
+    // From the icon's end to where the box's words start: the rest of the
+    // +'s button, the row's gap and the text's own inset.
+    gap: `calc(${PLUS_ROOM} + ${space["2"]} + ${space["1"]})`,
+    width: "100%",
+    minWidth: 0,
+    // A step under the box's row, for words the box's own size.
+    height: `calc(${space["8"]} + ${space["1"]})`,
+    paddingInlineStart: `calc(${space["2"]} + ${PLUS_ROOM})`,
+    paddingInlineEnd: space["4"],
+    borderWidth: 0,
+    borderRadius: radius.lg,
+    cornerShape: radius.shape,
+    backgroundColor: "transparent",
+    color: {
+      default: colors.mutedForeground,
+      [STARTER_LIT]: colors.foreground,
+    },
+    // Off with the box: there, as quiet as Damsko's other off controls.
+    opacity: { default: null, ":disabled": size.opacityDisabled },
+    // The words as the box writes what is typed, at its weight.
+    fontFamily: font.sans,
+    fontSize: { default: size.messageText, [TYPING]: size.inputTextTouch },
+    lineHeight: size.messageTextLine,
+    fontWeight: font.weightNormal,
+    textAlign: "start",
+    whiteSpace: "nowrap",
+    cursor: { default: "pointer", ":disabled": "default" },
+    transitionProperty: "color",
+    transitionDuration: {
+      default: STARTER_LEAVE,
+      [STARTER_LIT]: "0s",
+      [REDUCED]: "0s",
+    },
+    transitionTimingFunction: duration.ease,
+  },
+  starterWords: {
+    minWidth: 0,
+    overflow: "hidden",
+    textOverflow: "ellipsis",
+  },
   // With no bar over the page: the sidebar's way back at its top corner,
   // the sidebar's round icon button as it is in the sidebar's head (no
   // ground of its own, the same fill under a pointer). It comes in as the
@@ -249,15 +327,44 @@ const HomeGreeting = ({ fullName }: { fullName: string }) => {
   );
 };
 
+/** One way to begin: a quiet row, its icon the one the sidebar gives what it opens. */
+const Starter = ({
+  icon,
+  disabled = false,
+  onClick,
+  children,
+}: {
+  icon: IconData;
+  disabled?: boolean;
+  onClick: () => void;
+  children: ReactNode;
+}) => (
+  <li {...stylex.props(styles.starterItem)}>
+    <button
+      type="button"
+      disabled={disabled}
+      onClick={onClick}
+      {...stylex.props(styles.starter, focusRing)}
+    >
+      <Icon icon={icon} />
+      <span {...stylex.props(styles.starterWords)}>{children}</span>
+    </button>
+  </li>
+);
+
 /**
- * Ways to begin, under Home's box: two that fill the box with a sentence
- * to finish, and, for who builds, Make something's two ways in.
+ * Ways to begin, under Home's box: two that ask at once, in a new chat,
+ * a question whole on its own, never written into the box (`onAsk`, none
+ * while the box can't send); and, for who builds, Make something's two
+ * ways in. A first time's starters fill the box (`onPick`).
  */
 const WaysToBegin = ({
   builds,
+  onAsk,
   onPick,
 }: {
   builds: boolean;
+  onAsk: ((question: string) => void) | undefined;
   onPick: ((text: string) => void) | undefined;
 }) => {
   const { t } = useLingui();
@@ -270,38 +377,53 @@ const WaysToBegin = ({
     return <HomeFirstRun onPick={onPick} />;
   }
   return (
-    <Suggestions aria-label={t`Ways to begin`} style={styles.begin}>
-      <Suggestion
-        disabled={onPick === undefined}
-        onClick={(text) => onPick?.(text)}
-        suggestion={t`Catch me up on what happened this week.`}
+    <ul
+      aria-label={t`Ways to begin`}
+      {...stylex.props(styles.starters, styles.homeAsk)}
+    >
+      <Starter
+        icon={HouseIcon}
+        disabled={onAsk === undefined}
+        onClick={() => {
+          onAsk?.(
+            t`Catch me up on what happened this week and what needs my attention.`
+          );
+        }}
       >
         <Trans>Catch me up</Trans>
-      </Suggestion>
-      <Suggestion
-        disabled={onPick === undefined}
-        onClick={(text) => onPick?.(text)}
-        suggestion={t`Help me write an email about`}
+      </Starter>
+      <Starter
+        icon={MailIcon}
+        disabled={onAsk === undefined}
+        onClick={() => {
+          onAsk?.(
+            t`Help me draft an email. Ask me who it is for and what it should say.`
+          );
+        }}
       >
         <Trans>Draft an email</Trans>
-      </Suggestion>
+      </Starter>
       {builds ? (
         <>
-          <Suggestion
+          <Starter
+            icon={CubeIcon}
             onClick={() => {
               void navigate({ to: "/", search: { make: "app" } });
             }}
-            suggestion={t`Build an App`}
-          />
-          <Suggestion
+          >
+            <Trans>Build an App</Trans>
+          </Starter>
+          <Starter
+            icon={RepeatIcon}
             onClick={() => {
               void navigate({ to: "/", search: { make: "workflow" } });
             }}
-            suggestion={t`Automate a process`}
-          />
+          >
+            <Trans>Automate a process</Trans>
+          </Starter>
         </>
       ) : null}
-    </Suggestions>
+    </ul>
   );
 };
 
@@ -422,7 +544,7 @@ export const ChatStart = ({
   const unavailable = unavailableText(modelsUnavailable);
   const navigate = useNavigate();
   const scope = startDraft({ opportunityId, make });
-  const { composer } = useAsk(
+  const { composer, ask } = useAsk(
     undefined,
     offered?.models,
     offered?.efforts,
@@ -527,6 +649,16 @@ export const ChatStart = ({
             {home ? (
               <WaysToBegin
                 builds={canBuild(identity.role)}
+                // Asked for the person, not from the box: what they typed
+                // stays theirs. Only while the box could send: never with
+                // no AI provider, or before the models are read.
+                onAsk={
+                  lacksModel(composer.model)
+                    ? undefined
+                    : (question) => {
+                        void ask(question);
+                      }
+                }
                 onPick={canPick ? pick : undefined}
               />
             ) : null}

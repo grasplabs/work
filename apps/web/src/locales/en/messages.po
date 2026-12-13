@@ -4845,8 +4845,8 @@ msgid "Catch me up"
 msgstr "Catch me up"
 
 #: src/chat/chat-start.tsx
-msgid "Catch me up on what happened this week."
-msgstr "Catch me up on what happened this week."
+msgid "Catch me up on what happened this week and what needs my attention."
+msgstr "Catch me up on what happened this week and what needs my attention."
 
 #: src/workflows/step-inspector.tsx
 msgid "Catches"
@@ -10459,8 +10459,8 @@ msgid "Help Grasp improve its AI interviewer"
 msgstr "Help Grasp improve its AI interviewer"
 
 #: src/chat/chat-start.tsx
-msgid "Help me write an email about"
-msgstr "Help me write an email about"
+msgid "Help me draft an email. Ask me who it is for and what it should say."
+msgstr "Help me draft an email. Ask me who it is for and what it should say."
 
 #. A time zone, by its city
 #: src/settings/time-zone-field.tsx
