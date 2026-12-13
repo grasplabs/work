@@ -87,24 +87,24 @@ export const pruneEmailLimits = (
     .one().next;
 };
 
+// Do the asynchronous hashing first. This leaves no await between
+// choosing an available role, charging the budget and issuing its link.
+export const emailLimitKeys = async (email: string, ip: string | null) => ({
+  recipient: await sha256Hex(email.trim().toLowerCase()),
+  address: ip === null ? null : await sha256Hex(ip),
+});
+
 // Only accepted attempts allocate rows, bounded by the daily quota. A
 // failure after reservation still costs a send. Staff share the recipient
 // cooldown and the UTC daily budget, but have no public IP bucket.
-export const reserveEmail = async (
+export const reserveEmail = (
   storage: DurableObjectStorage,
-  email: string,
-  ip: string | null,
+  { recipient, address }: Awaited<ReturnType<typeof emailLimitKeys>>,
   dailyLimit: number
-): Promise<boolean> => {
-  if (
-    !Number.isSafeInteger(dailyLimit) ||
-    dailyLimit < 1 ||
-    ip?.trim() === ""
-  ) {
+): boolean => {
+  if (!Number.isSafeInteger(dailyLimit) || dailyLimit < 1) {
     return false;
   }
-  const recipient = await sha256Hex(email.trim().toLowerCase());
-  const address = ip === null ? null : await sha256Hex(ip);
   return storage.transactionSync(() => {
     pruneEmailLimits(storage);
     const now = Date.now();
@@ -154,10 +154,10 @@ const invitations = {
       "Deel deze link met niemand. Als je deze uitnodiging niet verwachtte, kun je hem negeren.",
   },
   de: {
-    subject: "Ihr Interview mit Grasp Research",
-    intro: "Starten Sie das Sprachinterview über Ihren persönlichen Link.",
+    subject: "Dein Interview mit Grasp Research",
+    intro: "Starte das Sprachinterview über deinen persönlichen Link.",
     privacy:
-      "Bitte geben Sie diesen Link nicht weiter. Falls Sie diese Einladung nicht erwartet haben, können Sie sie ignorieren.",
+      "Gib diesen Link bitte nicht weiter. Falls du diese Einladung nicht erwartet hast, kannst du sie ignorieren.",
   },
   fr: {
     subject: "Votre entretien avec Grasp Research",

@@ -248,6 +248,54 @@ describe("Grasp Research sessions", () => {
     expect(JSON.stringify(publicData)).not.toContain("test-secret");
   });
 
+  it("leaves the last email for a valid choice when a role has been archived", async () => {
+    const messages = await mailbox();
+    const { settings, personas } = await research();
+    const [role] = personas;
+    if (!role) {
+      throw new Error("Missing persona");
+    }
+    await manage({
+      action: "settings",
+      settings: {
+        ...settings,
+        dailyLimit: 1,
+        publicRegistration: true,
+        versions: [invite.version],
+      },
+    });
+    await manage({
+      action: "archivePersona",
+      id: role.id,
+      version: role.version,
+    });
+    const verify = vi.spyOn(globalThis, "fetch").mockImplementation(
+      providerResponse({
+        success: true,
+        action: "enroll",
+        hostname: "interviews.test",
+      })
+    );
+    try {
+      const request = {
+        email: "participant@example.com",
+        locale: "en",
+        turnstileToken: "valid",
+      };
+      const archived = await enroll({
+        ...request,
+        role: "persona",
+        personaId: role.id,
+      });
+      const retry = await enroll({ ...request, role: "random" });
+      expect([archived.status, retry.status, messages.length]).toStrictEqual([
+        400, 202, 1,
+      ]);
+    } finally {
+      verify.mockRestore();
+    }
+  });
+
   it("issues one private link after verification and throttles a repeat", async () => {
     const messages = await mailbox();
     const { settings, personas } = await research();

@@ -149,19 +149,16 @@ describe("taking the platform build into a deploy's checkout", () => {
     }
   });
 
-  it("accepts only the two Research Workers for an independent deployment", async () => {
+  it("accepts only the public proxy for the Research domain deployment", async () => {
     const root = checkout();
     const app = honest.filter((entry) =>
       entry.path.startsWith("apps/research/")
     );
-    const research = [
-      ...app,
-      ...app.map((entry) => ({
-        ...entry,
-        path: entry.path.replace("research/", "research/edge/"),
-      })),
-    ];
-    await unpackPlatform(archiveOf(research), root, "research");
+    const proxy = app.map((entry) => ({
+      ...entry,
+      path: entry.path.replace("research/", "research/edge/"),
+    }));
+    await unpackPlatform(archiveOf(proxy), root, "research-edge");
     expect(
       readFileSync(
         path.join(
@@ -172,11 +169,11 @@ describe("taking the platform build into a deploy's checkout", () => {
       )
     ).toContain("research");
     await expect(
-      unpackPlatform(archiveOf([...research, ...builder]), root, "research")
+      unpackPlatform(archiveOf([...proxy, ...builder]), root, "research-edge")
     ).rejects.toThrow("not what the build writes");
     await expect(
-      unpackPlatform(archiveOf(app), root, "research")
-    ).rejects.toThrow("missing");
+      unpackPlatform(archiveOf([...proxy, ...app]), root, "research-edge")
+    ).rejects.toThrow("not what the build writes");
   });
 
   it("puts each output in place of the checkout's, and nothing else", async () => {

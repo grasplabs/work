@@ -107,10 +107,14 @@ const approved = {
   record: "Internal",
   agreed: true,
 } as const;
+const pinned = { ...approved, id: "f4", text: "Added", pin: 0 };
+const corrected = { ...approved, id: "f5", text: "Corrected" };
 const readBack: InterviewProgress = {
   ...progress,
   facts: [
     { ...approved, id: "f2", text: "Removed", out: true },
+    pinned,
+    corrected,
     approved,
     { id: "f3", tag: "wait", text: "Unconfirmed", record: "" },
   ],
@@ -130,8 +134,11 @@ describe("research assessments", () => {
     expect(
       assessmentOf(readBack, undefined, undefined, true, "nl")
     ).toStrictEqual({
-      work: [{ tag: approved.tag, text: approved.text }],
-      discovered: [approved.text],
+      work: [pinned, corrected, approved].map(({ tag, text }) => ({
+        tag,
+        text,
+      })),
+      discovered: [pinned.text, corrected.text, approved.text],
       missed: [],
       score: null,
       pending: false,
@@ -342,9 +349,15 @@ describe("lab providers", () => {
     expect(request).not.toHaveBeenCalled();
   });
 
-  it("grades approved facts against the pinned targets in the same EU review", async () => {
+  it("credits only unchanged interviewer facts against the pinned targets", async () => {
     const request = completion([finding], [{ target: 1, evidence: 0 }]);
-    const result = await evaluateInterview(env, "own", readBack, persona);
+    const result = await evaluateInterview(
+      env,
+      "own",
+      readBack,
+      [corrected.id],
+      persona
+    );
     expect(result).toStrictEqual({
       review,
       findings: [finding],
@@ -387,14 +400,14 @@ describe("lab providers", () => {
   ])("rejects invalid persona matches $matches", async ({ matches }) => {
     completion([], matches);
     await expect(
-      evaluateInterview(env, "own", readBack, persona)
+      evaluateInterview(env, "own", readBack, [corrected.id], persona)
     ).rejects.toThrow("Could not review");
   });
 
   it("sends only retained speech and counts to the EU reviewer, preserving original line numbers", async () => {
     const request = completion([finding]);
     await expect(
-      evaluateInterview(env, "own", progress)
+      evaluateInterview(env, "own", progress, [])
     ).resolves.toStrictEqual({
       review,
       findings: [finding],
@@ -438,7 +451,7 @@ describe("lab providers", () => {
     },
   ])("rejects $reason evidence", async ({ findings }) => {
     completion(findings);
-    await expect(evaluateInterview(env, "own", progress)).rejects.toThrow(
+    await expect(evaluateInterview(env, "own", progress, [])).rejects.toThrow(
       "Could not review the interview."
     );
   });
@@ -451,7 +464,7 @@ describe("lab providers", () => {
     await expect(
       joinInterview(env, invite, "agent_saved", open, "pass")
     ).rejects.toThrow(/^Could not start the interview\.$/u);
-    await expect(evaluateInterview(env, "own", progress)).rejects.toThrow(
+    await expect(evaluateInterview(env, "own", progress, [])).rejects.toThrow(
       /^Could not review the interview\.$/u
     );
     expect(request).toHaveBeenCalledTimes(2);
@@ -472,7 +485,8 @@ describe("lab providers", () => {
       evaluateInterview(
         { LAB_ELEVENLABS_KEY: env.LAB_ELEVENLABS_KEY },
         "own",
-        progress
+        progress,
+        []
       )
     ).rejects.toThrow("Could not review");
     expect(request).not.toHaveBeenCalled();
@@ -485,7 +499,7 @@ describe("lab providers", () => {
       text: "x".repeat(4000),
     }));
     await expect(
-      evaluateInterview(env, "own", { ...progress, lines })
+      evaluateInterview(env, "own", { ...progress, lines }, [])
     ).rejects.toThrow("Could not review");
     expect(request).not.toHaveBeenCalled();
   });

@@ -42,12 +42,11 @@ import path from "node:path";
 import { extract, list } from "tar";
 
 /** Each Worker's build output (Build Output Specification v1). */
-const research = "apps/research/.cloudflare/output";
 const edge = "apps/research/edge/.cloudflare/output";
 const workerOutputs = [
   "apps/deployer/.cloudflare/output",
   "apps/admin/.cloudflare/output",
-  research,
+  "apps/research/.cloudflare/output",
 ];
 /** The package builder's image context and its code's smoke answer. */
 const builderImage = "packages/builder/image";
@@ -66,14 +65,12 @@ type Kind = "file" | "directory" | "other";
  * and the directories that hold them. Nothing else (no other Worker, no
  * container).
  */
-type Build = "platform" | "research";
+type Build = "platform" | "research-edge";
 const allowed = (entry: string, kind: Kind, build: Build): boolean => {
   const files: string[] = build === "platform" ? [builderAnswer] : [];
   const directories: string[] = [];
   const trees: string[] = build === "platform" ? [builderImage] : [];
-  for (const output of build === "platform"
-    ? workerOutputs
-    : [research, edge]) {
+  for (const output of build === "platform" ? workerOutputs : [edge]) {
     const worker = `${output}/v1/workers/default`;
     files.push(`${output}/v1/config.json`, `${worker}/worker.config.json`);
     directories.push(output, `${output}/v1`, `${output}/v1/workers`, worker);
@@ -195,7 +192,7 @@ export const unpackPlatform = async (
   root: string,
   build: Build = "platform"
 ): Promise<void> => {
-  const outputs = build === "platform" ? platformOutputs : [research, edge];
+  const outputs = build === "platform" ? platformOutputs : [edge];
   // A plain tar, as the build writes it: the reader would decompress gzip
   // or zstd by their first bytes, with no bound on what comes out.
   const { size } = statSync(archive);
@@ -295,6 +292,6 @@ if (import.meta.main) {
   await unpackPlatform(
     archive,
     process.cwd(),
-    process.argv[3] === "--research" ? "research" : "platform"
+    process.argv[3] === "--research-edge" ? "research-edge" : "platform"
   );
 }

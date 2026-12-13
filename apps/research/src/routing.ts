@@ -35,7 +35,9 @@ export const researchRoute = (request: Request, env: Settings) => {
   const api = url.pathname.startsWith("/api/");
   const page = !api && routeOf(url.pathname).page !== "missing";
   const privateLink = url.searchParams.has("i");
-  // Existing invitations and host-only session cookies stay on .app.
+  // Remove direct .app access and the root-link rewrite in the first
+  // release of 2028, after the last 365-day Lab invitations expire.
+  // Keep the upstream host itself for the public proxy.
   // Never allow new registrations or expose the catalog through that host.
   if (
     legacy &&

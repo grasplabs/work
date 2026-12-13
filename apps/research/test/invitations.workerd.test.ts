@@ -11,12 +11,21 @@ import {
 } from "vite-plus/test";
 
 import {
+  emailLimitKeys,
   enrollmentConfig,
   pruneEmailLimits,
   reserveEmail,
   sendInvitation,
   verifyEnrollment,
 } from "../src/invitations.ts";
+
+const reserveSend = async (
+  storage: DurableObjectStorage,
+  recipient: string,
+  address: string | null,
+  dailyLimit: number
+) =>
+  reserveEmail(storage, await emailLimitKeys(recipient, address), dailyLimit);
 
 const ip = "192.0.2.1";
 const email = "person@example.com";
@@ -100,7 +109,7 @@ describe("Research invitations", () => {
       env.LAB.getByName("research"),
       async (_, { storage }) => {
         const reserve = async (recipient: string, address: string | null) =>
-          await reserveEmail(storage, recipient, address, 6);
+          await reserveSend(storage, recipient, address, 6);
         await expect(reserve(email, ip)).resolves.toBeTruthy();
         await expect(reserve(email.toUpperCase(), null)).resolves.toBeFalsy();
         const attempts = await Promise.all(
@@ -124,9 +133,9 @@ describe("Research invitations", () => {
     await runInDurableObject(
       env.LAB.getByName("research"),
       async (_, { storage }) => {
-        await expect(reserveEmail(storage, email, ip, 1)).resolves.toBeTruthy();
+        await expect(reserveSend(storage, email, ip, 1)).resolves.toBeTruthy();
         await expect(
-          reserveEmail(storage, "staff@example.com", null, 1)
+          reserveSend(storage, "staff@example.com", null, 1)
         ).resolves.toBeFalsy();
         vi.setSystemTime(noon + 1_800_000);
         const midnight = Date.UTC(2026, 1, 2);
@@ -134,7 +143,7 @@ describe("Research invitations", () => {
         vi.setSystemTime(midnight);
         expect(pruneEmailLimits(storage)).toBeNull();
         await expect(
-          reserveEmail(storage, "staff@example.com", null, 1)
+          reserveSend(storage, "staff@example.com", null, 1)
         ).resolves.toBeTruthy();
       }
     );
@@ -145,11 +154,11 @@ describe("Research invitations", () => {
       env.LAB.getByName("research"),
       async (_, { storage }) => {
         await expect(
-          reserveEmail(storage, email, null, 2)
+          reserveSend(storage, email, null, 2)
         ).resolves.toBeTruthy();
-        await expect(reserveEmail(storage, email, ip, 2)).resolves.toBeFalsy();
+        await expect(reserveSend(storage, email, ip, 2)).resolves.toBeFalsy();
         await expect(
-          reserveEmail(storage, "new@example.com", ip, 2)
+          reserveSend(storage, "new@example.com", ip, 2)
         ).resolves.toBeTruthy();
       }
     );
@@ -160,8 +169,8 @@ describe("Research invitations", () => {
       env.LAB.getByName("research"),
       async (_, { storage }) => {
         const results = await Promise.all([
-          reserveEmail(storage, email, ip, 1),
-          reserveEmail(storage, "second@example.com", null, 1),
+          reserveSend(storage, email, ip, 1),
+          reserveSend(storage, "second@example.com", null, 1),
         ]);
         expect(results.filter(Boolean)).toHaveLength(1);
       }

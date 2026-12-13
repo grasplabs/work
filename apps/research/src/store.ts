@@ -30,6 +30,7 @@ import { ResearchAudio } from "./audio.ts";
 import type { Upload } from "./audio.ts";
 import { ResearchCatalogStore } from "./catalog.ts";
 import {
+  emailLimitKeys,
   enrollmentConfig,
   verifyEnrollment,
   reserveEmail,
@@ -39,6 +40,7 @@ import {
 import {
   approveProgress,
   emptyProgress,
+  reviewInput,
   saveProgress,
   sessionOf,
 } from "./progress.ts";
@@ -85,17 +87,6 @@ const voiceAgents = (config: Awaited<ReturnType<typeof voiceConfig>>) =>
 const retainUntil = (record: StudyInterview) =>
   record.createdAt + record.invite.retentionDays * day;
 
-// Rating and read-back saves can arrive while a grading request is in
-// flight. Only changes to the material being evaluated invalidate it.
-const reviewInput = (state: StudyInterview["state"]) => {
-  const { progress } = state;
-  return JSON.stringify([
-    progress?.phase,
-    progress?.lines,
-    progress?.person,
-    progress?.facts.map(({ id, text, out, agreed }) => [id, text, out, agreed]),
-  ]);
-};
 const noInterview = () => interviewErrors.create("interview.closed");
 const unavailable: LabResult = {
   type: "error",
@@ -439,11 +430,10 @@ export class InterviewLab extends DurableObject<Settings> {
     };
   }
 
-  async #reserve(email: string, ip: string | null) {
-    const reserved = await reserveEmail(
+  #reserve(keys: Awaited<ReturnType<typeof emailLimitKeys>>) {
+    const reserved = reserveEmail(
       this.ctx.storage,
-      email,
-      ip,
+      keys,
       this.#catalog.settings().dailyLimit
     );
     this.#arm();
@@ -492,10 +482,10 @@ export class InterviewLab extends DurableObject<Settings> {
     if (!(await verifyEnrollment(this.env, input.turnstileToken, ip))) {
       return 403;
     }
-    if (!(await this.#reserve(input.email, ip))) {
-      return 429;
-    }
-    const link = await newLink();
+    const [link, keys] = await Promise.all([
+      newLink(),
+      emailLimitKeys(input.email, ip),
+    ]);
     // Re-check the active experiment and pin both choices after all awaits.
     const versions = this.#publicVersions(agents);
     const version = versions[Math.floor(Math.random() * versions.length)];
@@ -506,6 +496,9 @@ export class InterviewLab extends DurableObject<Settings> {
       input.role === "self" ? undefined : this.#catalog.choose(input.personaId);
     if (persona === null) {
       return 400;
+    }
+    if (!this.#reserve(keys)) {
+      return 429;
     }
     const invite: LabInvite = {
       persona,
@@ -539,7 +532,7 @@ export class InterviewLab extends DurableObject<Settings> {
     const { invite, emails, message } = command;
     const deliveries = await Promise.all(
       emails.map(async (email) => {
-        if (!(await this.#reserve(email, null))) {
+        if (!this.#reserve(await emailLimitKeys(email, null))) {
           return false;
         }
         const result = this.#issue(invite, agents, await newLink(), staff, {
@@ -567,7 +560,7 @@ export class InterviewLab extends DurableObject<Settings> {
     if (this.#catalog.settings().paused) {
       return paused;
     }
-    if (!(await this.#reserve(before.email, null))) {
+    if (!this.#reserve(await emailLimitKeys(before.email, null))) {
       return {
         type: "error",
         message: "The email limit has been reached. Try again later.",
@@ -1157,6 +1150,7 @@ export class InterviewLab extends DurableObject<Settings> {
             config,
             record.invite.kind,
             record.state.progress,
+            record.state.corrected,
             record.personaVersion
           ).catch(() => null)
         : null;

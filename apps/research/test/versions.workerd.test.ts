@@ -62,7 +62,7 @@ describe("interviewer versions", () => {
           ...metadata,
           assignmentMode: "manual",
           activeVersions: ["pilot"],
-          rubricRevision: "research-1",
+          rubricRevision: "research-2",
           recordingEnabled: false,
           trainingAllowed: false,
         },

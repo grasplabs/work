@@ -44,6 +44,23 @@ export const emptyProgress = (): LabProgress => ({
   corrected: [],
 });
 
+// Rating and read-back saves can arrive while a grading request is in
+// flight. Only changes to the material being evaluated invalidate it.
+export const reviewInput = ({ progress, corrected }: LabProgress) =>
+  JSON.stringify([
+    progress?.phase,
+    progress?.lines,
+    progress?.person,
+    corrected,
+    progress?.facts.map(({ id, text, out, agreed, pin }) => [
+      id,
+      text,
+      out,
+      agreed,
+      pin,
+    ]),
+  ]);
+
 export const sessionOf = (
   state: LabProgress,
   invite: LabInvite,
@@ -102,12 +119,20 @@ export const saveProgress = async (
 
   const previous = new Map(held?.facts.map((fact) => [fact.id, fact]));
   const corrected = new Set(state.corrected);
+  // Voice notes can add a fact during the spoken read-back without a page pin.
+  const readingBack =
+    held?.phase === "readback" ||
+    held?.wants === "readback" ||
+    progress.phase === "readback" ||
+    progress.wants === "readback";
+
   progress.facts = await Promise.all(
     progress.facts.map(async ({ agreed: _agreed, ...fact }) => {
       const before = previous.get(fact.id);
       if (
         fact.out ||
         fact.pin !== undefined ||
+        (!before && readingBack) ||
         (before && (before.text !== fact.text || before.record !== fact.record))
       ) {
         corrected.add(fact.id);

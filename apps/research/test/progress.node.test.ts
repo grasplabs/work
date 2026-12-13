@@ -11,10 +11,12 @@ import type {
 } from "@grasp-os/shared/interview-links";
 import { describe, expect, it } from "vite-plus/test";
 
+import { assessmentOf, discoveryEvidence } from "../src/assessment.ts";
 import {
   approveProgress,
   emptyProgress,
   progressStats,
+  reviewInput,
   saveProgress,
   sessionOf,
 } from "../src/progress.ts";
@@ -106,6 +108,100 @@ describe("Interview lab progress", () => {
       undefined,
       true,
     ]);
+  });
+
+  it("invalidates a pending grade when a pin changes eligibility without changing the receipt", async () => {
+    const state = participating();
+    await saveProgress(state, { version: 0, progress }, 900);
+    const input = [{ id: fact.id, revision: await factRevision(fact) }];
+    const unapproved = reviewInput(state);
+    const receipt = await approveProgress(state, input, 1000);
+    const grading = reviewInput(state);
+    expect(grading).not.toBe(unapproved);
+    await saveProgress(
+      state,
+      {
+        version: 1,
+        progress: { ...progress, facts: [{ ...fact, pin: 0 }, other] },
+      },
+      1100
+    );
+    expect(reviewInput(state)).not.toBe(grading);
+    await saveProgress(state, { version: 2, progress }, 1200);
+    await expect(approveProgress(state, input, 1300)).resolves.toStrictEqual(
+      receipt
+    );
+    expect(reviewInput(state)).not.toBe(grading);
+    expect(progressStats(state).corrections).toBe(1);
+  });
+
+  it("keeps read-back additions and corrections in the work report through reapproval", async () => {
+    const state = participating();
+    const added = { ...fact, id: "f3", text: "Pack orders", pin: 0 };
+    const corrected = { ...fact, record: "Check paid orders" };
+    const spoken = { ...fact, id: "f4", text: "Track orders" };
+    const save = async (
+      facts: InterviewFact[],
+      phase: InterviewProgress["phase"]
+    ) =>
+      await saveProgress(
+        state,
+        { version: state.version, progress: { ...progress, facts, phase } },
+        900
+      );
+    const approve = async (facts: InterviewFact[]) =>
+      await approveProgress(
+        state,
+        await Promise.all(
+          facts.map(async (item) => ({
+            id: item.id,
+            revision: await factRevision(item),
+          }))
+        ),
+        1000
+      );
+
+    await save([fact, other, added], "steps");
+    const receipt = await approve([fact, other, added]);
+    const unpinned = { ...fact, id: added.id, text: added.text };
+    await save([corrected, other, unpinned, spoken], "readback");
+    expect(state.progress?.facts.map((item) => item.agreed)).toStrictEqual([
+      undefined,
+      true,
+      true,
+      undefined,
+    ]);
+    await approve([corrected, spoken]);
+    await save([fact, other, unpinned, spoken], "readback");
+    await expect(approve([fact, other, unpinned])).resolves.toStrictEqual(
+      receipt
+    );
+    if (!state.progress) {
+      throw new Error("Missing saved progress");
+    }
+    expect(discoveryEvidence(state.progress, state.corrected)).toStrictEqual([
+      other.text,
+    ]);
+    expect(
+      assessmentOf(state.progress, undefined, undefined, false).discovered
+    ).toStrictEqual([fact.text, other.text, added.text, spoken.text]);
+  });
+
+  it("tracks additions on the first saved read-back", async () => {
+    const state = participating();
+    await saveProgress(
+      state,
+      {
+        version: 0,
+        progress: {
+          ...progress,
+          phase: "readback",
+          facts: [fact, { ...other, pin: 0 }],
+        },
+      },
+      900
+    );
+    expect(progressStats(state).corrections).toBe(2);
   });
 
   it("keeps corrections and approvals tied to current facts through repeated replacements", async () => {

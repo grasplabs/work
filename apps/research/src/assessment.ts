@@ -5,8 +5,18 @@ import type {
 import type { InterviewProgress } from "@grasp-os/shared/interview-links";
 import type { InterviewLocale } from "@grasp-os/shared/onboarding";
 
-export const approvedFacts = (progress: InterviewProgress) =>
+const approvedFacts = (progress: InterviewProgress) =>
   progress.facts.filter((fact) => fact.agreed === true && !fact.out);
+
+export const discoveryEvidence = (
+  progress: InterviewProgress,
+  corrected: readonly string[]
+) => {
+  const excluded = new Set(corrected);
+  return approvedFacts(progress)
+    .filter(({ id, pin }) => pin === undefined && !excluded.has(id))
+    .map(({ text }) => text);
+};
 
 const advice = {
   en: {

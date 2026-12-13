@@ -26,7 +26,7 @@ import type {
 } from "@grasp-os/shared/interview-voice";
 import { z } from "zod";
 
-import { approvedFacts } from "./assessment.ts";
+import { discoveryEvidence } from "./assessment.ts";
 import { elevenHost, labLocation } from "./settings.ts";
 
 // A bad version must never open production. Redirects must never move
@@ -101,7 +101,7 @@ export const unknownConfiguration: Configuration = {
 };
 
 // Bump with changes to the review rubric, grading prompts or scoring rules.
-const rubricRevision = "research-1";
+const rubricRevision = "research-2";
 export const versionsOf = (env: ProviderConfig): Map<string, Interviewer> => {
   try {
     const config = researchAgents.parse(JSON.parse(env.LAB_AGENTS ?? "{}"));
@@ -138,7 +138,7 @@ export const matchesVersion = (
   // Historical records remain usable under the initial rubric only.
   current.rubricRevision ===
     (pinned.rubricRevision === "unspecified"
-      ? "research-1"
+      ? "research-2"
       : pinned.rubricRevision);
 
 const tokenSchema = z.object({
@@ -296,6 +296,7 @@ export const evaluateInterview = async (
   env: ProviderConfig,
   kind: LabInvite["kind"],
   progress: InterviewProgress,
+  corrected: readonly string[],
   persona?: PersonaVersion
 ): Promise<{
   discovered?: number[];
@@ -310,9 +311,7 @@ export const evaluateInterview = async (
     const evidence = new Set(
       lines.filter(({ from }) => from === "stephen").map(({ line }) => line)
     );
-    const approved = persona
-      ? approvedFacts(progress).map(({ text }) => text)
-      : [];
+    const approved = persona ? discoveryEvidence(progress, corrected) : [];
     const content = JSON.stringify({
       ...(persona && { targets: persona.facts, approved }),
       kind,

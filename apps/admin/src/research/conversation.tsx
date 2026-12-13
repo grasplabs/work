@@ -113,7 +113,8 @@ const howMeasured = [
   "Interviewer share of speech: of the time one side alone spoke. Both speaking: of all measured time.",
   "Interruptions: the participant starting to speak while the interviewer speaks, per 10 minutes measured. A rough sign only.",
   "Screen size is a rough category of the browser’s width, not the device itself.",
-  "Corrected facts: facts the participant edited, took out or added when they were read back.",
+  "Discovery scores count only facts the interviewer noted and the participant approved unchanged. The participant’s browser supplies the notes. Check unusual scores against the conversation.",
+  "Corrections include facts the participant edited, took out or added during read-back.",
   "Audio kept: interviews whose participant opted in to audio recording and hasn’t removed it, and the length of audio kept. It is only for staff quality review, never used for training, and is deleted with the interview.",
   "Small groups vary a lot by chance. Compare versions only once each has a fair number of completed interviews.",
 ];

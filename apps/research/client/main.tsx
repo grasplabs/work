@@ -12,8 +12,8 @@ import { useAddress } from "./router.ts";
 import { interviewPath, inviteOf, routeOf } from "./routes.ts";
 
 // Invitations sent before the portal held their links at the root, on the
-// old host (src/routing.ts). Remove once every interview invited before the
-// portal's first release is past its retention.
+// old host. Remove with direct .app access in the first release of 2028
+// (src/routing.ts), after the 365-day invitation retention window.
 if (location.pathname === "/" && inviteOf(location.search) !== null) {
   history.replaceState(
     null,
