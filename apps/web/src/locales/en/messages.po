@@ -4448,6 +4448,7 @@ msgstr "Build an App to onboard new hires: each person's start date, their check
 msgid "Build it"
 msgstr "Build it"
 
+#: src/apps/apps-overview.tsx
 #: src/chat/home-starters.ts
 msgid "Build your first App"
 msgstr "Build your first App"
@@ -6882,6 +6883,7 @@ msgstr "Describe the App"
 msgid "Describe the App you need"
 msgstr "Describe the App you need"
 
+#: src/apps/apps-overview.tsx
 #: src/apps/new-app-workspace.tsx
 msgid "Describe your App in chat to get a plan you can review."
 msgstr "Describe your App in chat to get a plan you can review."
@@ -9271,6 +9273,10 @@ msgstr "Give back"
 #: src/workflows/step-inspector.tsx
 msgid "Give each field a name."
 msgstr "Give each field a name."
+
+#: src/apps/apps-overview.tsx
+msgid "Give each new hire a checklist for their first week."
+msgstr "Give each new hire a checklist for their first week."
 
 #: src/connections/add-connector.tsx
 msgid "Give it a name of at most 80 characters."
@@ -14586,6 +14592,7 @@ msgstr "Onboard a new hire"
 msgid "Onboard a new hire: laptop, accounts and a first-week plan."
 msgstr "Onboard a new hire: laptop, accounts and a first-week plan."
 
+#: src/apps/apps-overview.tsx
 #: src/chat/chat-body.tsx
 msgid "Onboard new hires"
 msgstr "Onboard new hires"
@@ -18035,6 +18042,14 @@ msgstr "See what Grasp staff did"
 #: src/apps/app-workspace.tsx
 msgid "See what your team sees"
 msgstr "See what your team sees"
+
+#: src/apps/apps-overview.tsx
+msgid "See which clients need a follow-up."
+msgstr "See which clients need a follow-up."
+
+#: src/apps/apps-overview.tsx
+msgid "See who needs to approve each invoice."
+msgstr "See who needs to approve each invoice."
 
 #: src/agents/agent-empty.tsx
 msgid "See your organization's agents"
@@ -22938,10 +22953,12 @@ msgstr "Tools your company built with Grasp, ready to open."
 msgid "Total cost"
 msgstr "Total cost"
 
+#: src/apps/apps-overview.tsx
 #: src/chat/chat-body.tsx
 msgid "Track invoice approvals"
 msgstr "Track invoice approvals"
 
+#: src/apps/apps-overview.tsx
 #: src/chat/chat-body.tsx
 msgid "Track open quotes"
 msgstr "Track open quotes"

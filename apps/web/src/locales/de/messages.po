@@ -4448,6 +4448,7 @@ msgstr "Erstelle eine App für die Einarbeitung neuer Mitarbeiter mit Startdatum
 msgid "Build it"
 msgstr "Bauen"
 
+#: src/apps/apps-overview.tsx
 #: src/chat/home-starters.ts
 msgid "Build your first App"
 msgstr "Deine erste App bauen"
@@ -6882,6 +6883,7 @@ msgstr "Beschreiben Sie die App"
 msgid "Describe the App you need"
 msgstr "Beschreibe die App, die du brauchst"
 
+#: src/apps/apps-overview.tsx
 #: src/apps/new-app-workspace.tsx
 msgid "Describe your App in chat to get a plan you can review."
 msgstr "Beschreibe deine App im Chat. Du erhältst einen Plan zur Prüfung."
@@ -9271,6 +9273,10 @@ msgstr "Zurückgeben"
 #: src/workflows/step-inspector.tsx
 msgid "Give each field a name."
 msgstr "Gib jedem Feld einen Namen."
+
+#: src/apps/apps-overview.tsx
+msgid "Give each new hire a checklist for their first week."
+msgstr "Gib neuen Mitarbeitenden eine Checkliste für die erste Woche."
 
 #: src/connections/add-connector.tsx
 msgid "Give it a name of at most 80 characters."
@@ -14586,6 +14592,7 @@ msgstr "Neue Mitarbeitende einarbeiten"
 msgid "Onboard a new hire: laptop, accounts and a first-week plan."
 msgstr "Neue Mitarbeitende einarbeiten: Laptop, Konten und ein Plan für die erste Woche."
 
+#: src/apps/apps-overview.tsx
 #: src/chat/chat-body.tsx
 msgid "Onboard new hires"
 msgstr "Neue Mitarbeiter einarbeiten"
@@ -18035,6 +18042,14 @@ msgstr "Sehen, was Grasp-Mitarbeitende getan haben"
 #: src/apps/app-workspace.tsx
 msgid "See what your team sees"
 msgstr "Sehen, was Ihr Team sieht"
+
+#: src/apps/apps-overview.tsx
+msgid "See which clients need a follow-up."
+msgstr "Sieh, bei welchen Kunden du nachhaken solltest."
+
+#: src/apps/apps-overview.tsx
+msgid "See who needs to approve each invoice."
+msgstr "Sieh, wer die jeweilige Rechnung freigeben muss."
 
 #: src/agents/agent-empty.tsx
 msgid "See your organization's agents"
@@ -22938,10 +22953,12 @@ msgstr "Tools, die Ihr Unternehmen mit Grasp gebaut hat, bereit zum Öffnen."
 msgid "Total cost"
 msgstr "Gesamtkosten"
 
+#: src/apps/apps-overview.tsx
 #: src/chat/chat-body.tsx
 msgid "Track invoice approvals"
 msgstr "Rechnungsfreigaben verfolgen"
 
+#: src/apps/apps-overview.tsx
 #: src/chat/chat-body.tsx
 msgid "Track open quotes"
 msgstr "Offene Angebote verfolgen"
