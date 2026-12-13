@@ -397,6 +397,8 @@ describe("the Orbs' stage", () => {
       drawn: countOf(drawn),
       unsized: countOf(unsized),
       below: countOf(below),
+      // Not even sized: a fresh canvas's own 300 by 150.
+      belowSized: [below.width, below.height],
       asked: frames.length,
     };
     const picture = pictureOf(drawn);
@@ -427,21 +429,63 @@ describe("the Orbs' stage", () => {
       atMount,
       afterFrames: countOf(drawn),
       belowOnceSeen: countOf(below),
+      belowSizedOnceSeen: below.width === drawn.width && below.width !== 300,
       sameAsTheLoops: picture === pictureOf(later),
       liveAtMount,
       liveFrames: countOf(alive) - liveAtMount,
     }).toStrictEqual({
       // Drawn before any frame, and no frame asked for it.
-      atMount: { drawn: 1, unsized: 0, below: 0, asked: 0 },
+      atMount: {
+        drawn: 1,
+        unsized: 0,
+        below: 0,
+        belowSized: [300, 150],
+        asked: 0,
+      },
       // The loop leaves the still it already has.
       afterFrames: 1,
       // Off the window: drawn by the loop once it is seen, as ever.
       belowOnceSeen: 1,
+      belowSizedOnceSeen: true,
       sameAsTheLoops: true,
       // A live one drawn as it is mounted, then every frame as before.
       liveAtMount: 1,
       liveFrames: 3,
     });
+  });
+
+  it("draws a live Orb under reduced motion once as it is mounted, the still the loop would draw", () => {
+    reduce = true;
+    const { canvas: alive } = canvasOf();
+    const live = mountOrb(alive, {
+      colour: "#2F6B4F",
+      framing: "solo",
+      state: "idle",
+      live: true,
+    });
+    if (live !== undefined) {
+      mounted.push(live);
+    }
+    const atMount = countOf(alive);
+    // The same Orb drawn by the loop alone: mounted with no size, then seen.
+    const { canvas: later, box } = canvasOf(0);
+    const loops = mountOrb(later, {
+      colour: "#2F6B4F",
+      framing: "solo",
+      state: "idle",
+      live: true,
+    });
+    if (loops !== undefined) {
+      mounted.push(loops);
+    }
+    box.size = 40;
+    inView();
+    untilStill();
+    expect({
+      atMount,
+      afterSeen: countOf(alive),
+      same: pictureOf(alive) === pictureOf(later),
+    }).toStrictEqual({ atMount: 1, afterSeen: 1, same: true });
   });
 
   it("gives back all it holds with its last Orb, and makes it again for the next", () => {

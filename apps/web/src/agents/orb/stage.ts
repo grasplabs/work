@@ -403,8 +403,8 @@ const onScreen = (canvas: HTMLCanvasElement): boolean => {
 /**
  * Puts an Orb on the stage in `canvas`, in `colour` (`#RRGGBB`), still,
  * already in `state` (alive from the start with `live`), and draws it there
- * at once where the canvas has a size; none where the canvas has no 2D
- * context.
+ * at once where the canvas has a size and is on the screen; none where the
+ * canvas has no 2D context.
  */
 export const mountOrb = (
   canvas: HTMLCanvasElement,
@@ -456,15 +456,17 @@ export const mountOrb = (
   let looked = "";
   instances.add(each);
   byCanvas.set(canvas, each);
-  measure(each);
   // Drawn at once where it already has a size and is on the screen: a view
   // transition captures the new page before the frame loop's first frame
   // (styles.css `agent-new`: a new agent's Orb gliding to its chat), and
   // would take a blank canvas. A still, or any Orb under reduced motion, as
   // the loop would paint it first, which the loop then leaves; a live one in
   // its pose now, with no time passed, so its frames after it are those it
-  // would have had. An Orb off the screen waits for the loop, as ever.
+  // would have had. An Orb off the screen, or with no size, is neither
+  // measured nor drawn here: the size observer's first answer measures it
+  // and the loop draws it once it is seen, as ever.
   if (onScreen(canvas)) {
+    measure(each);
     if (live && !calmNow) {
       paint(each, 0, false);
     } else {

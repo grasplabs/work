@@ -1544,6 +1544,28 @@ describe("an agent's page", () => {
     });
   });
 
+  it("says why an answer can't be changed while the agent is being made", async () => {
+    const fake = fakeConnections();
+    const make = fake.connections.makeAgent;
+    const held = Promise.withResolvers<boolean>();
+    fake.connections.makeAgent = async (input) => {
+      await held.promise;
+      return await make(input);
+    };
+    await shown(fake, "new");
+    await makeInChat({
+      name: "Claire",
+      instructions: claireTold,
+      whose: "offered",
+      make: false,
+    });
+    await press(button("Make agent"));
+    const why = await disabledReason(button("Change: Name"));
+    held.resolve(true);
+    await settled();
+    expect(why).toBe("The agent is being made.");
+  });
+
   it("keeps the person's own name and instructions when the job changes to a starting point, and asks a suggested name again when the job changes", async () => {
     const fake = fakeConnections();
     const { asked } = fake;

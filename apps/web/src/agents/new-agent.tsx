@@ -642,11 +642,8 @@ export const NewAgent = ({
     const [first] = given;
     const index = first?.picked[0];
     const ownWords = first?.own?.trim() ?? "";
-    const typed = [...asked.options, ...(asked.typedToo ?? [])].find(
-      (option) =>
-        option.label.localeCompare(ownWords, i18n.locale, {
-          sensitivity: "base",
-        }) === 0
+    const typed = [...asked.options, ...(asked.typedToo ?? [])].find((option) =>
+      says(option.label, ownWords, i18n.locale)
     );
     const picked = index === undefined ? undefined : asked.options[index];
     const value = (ownWords === "" ? picked : typed)?.value;
