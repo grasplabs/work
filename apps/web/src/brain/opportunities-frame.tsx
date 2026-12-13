@@ -1,5 +1,7 @@
 import type { Opportunity } from "@grasp-os/shared/opportunities";
 import { PageHeader } from "@grasp-os/ui/components/page-header";
+import { Text } from "@grasp-os/ui/components/text";
+import { space } from "@grasp-os/ui/lib/tokens.stylex";
 import { Trans } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 import type { ReactNode } from "react";
@@ -15,6 +17,13 @@ import { PageSkeletonList } from "./page-skeletons.tsx";
 // loader and the skeleton come with the app and the page's code stays in
 // its own file (routes/_shell.brain.opportunities.tsx).
 
+const styles = stylex.create({
+  // The page's parts a calm step apart, matching Brain › Sources.
+  page: { gap: space["6"] },
+  // The title, and the line under it close below.
+  head: { display: "grid", rowGap: space["1"] },
+});
+
 /** The admin's opportunities; never sent once the page was left (`left`). */
 export const readOpportunities = async (
   core: Pick<CoreConnection, "withSession">,
@@ -26,16 +35,33 @@ export const readOpportunities = async (
     left
   );
 
-/** The page's pane, header and column, round what it shows. */
-export const OpportunitiesFrame = ({ children }: { children: ReactNode }) => (
+/** The page's pane, optional side panel, header and column, round what it shows. */
+export const OpportunitiesFrame = ({
+  children,
+  panel,
+  title,
+}: {
+  children: ReactNode;
+  panel?: ReactNode;
+  title?: ReactNode;
+}) => (
   <div {...stylex.props(brainStyles.pane)}>
-    <div {...stylex.props(brainStyles.wideColumn)}>
-      <PageHeader
-        description={<Trans>What Grasp could automate, largest first.</Trans>}
-        title={
-          <Trans context="the Brain's opportunities page">Opportunities</Trans>
-        }
-      />
+    {panel}
+    <div {...stylex.props(brainStyles.wideColumn, styles.page)}>
+      <div {...stylex.props(styles.head)}>
+        <PageHeader
+          title={
+            title ?? (
+              <Trans context="the Brain's opportunities page">
+                Opportunities
+              </Trans>
+            )
+          }
+        />
+        <Text color="muted">
+          <Trans>What Grasp could automate, largest first.</Trans>
+        </Text>
+      </div>
       {children}
     </div>
   </div>

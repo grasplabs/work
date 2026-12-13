@@ -322,6 +322,11 @@ msgstr "{by} maakte haar <0>{since}</0>"
 msgid "{by} shared it <0>{since}</0>"
 msgstr "{by} heeft het gedeeld <0>{since}</0>"
 
+#: src/brain/opportunities-page.tsx
+msgctxt "short weekly case count on an opportunity row"
+msgid "{cases, plural, one {# case/wk} other {# cases/wk}}"
+msgstr "{cases, plural, one {# zaak/wk} other {# zaken/wk}}"
+
 #: src/apps/app-data-model.tsx
 msgid "{changeCount, plural, one {# change to publish} other {# changes to publish}}"
 msgstr "{changeCount, plural, one {# wijziging om te publiceren} other {# wijzigingen om te publiceren}}"
@@ -877,6 +882,15 @@ msgstr "{hours, plural, one {# uur na de stap ervoor} other {# uur na de stap er
 #: src/frame/ui-words.tsx
 msgid "{hours, plural, one {# hour} other {# hours}}"
 msgstr "{hours, plural, one {# uur} other {# uur}}"
+
+#: src/brain/opportunities-page.tsx
+msgctxt "short weekly time saving on an opportunity row"
+msgid "{hours, plural, one {~# hr/wk} other {~# hrs/wk}}"
+msgstr "{hours, plural, one {~# u/wk} other {~# u/wk}}"
+
+#: src/brain/opportunities-page.tsx
+msgid "{hours, plural, one {About # hour a week} other {About # hours a week}}"
+msgstr "{hours, plural, one {Ongeveer # uur per week} other {Ongeveer # uur per week}}"
 
 #: src/brain/thinking/use-thinking.ts
 msgid "{hours} of the {all} hours a week"
@@ -1923,6 +1937,11 @@ msgstr "**Jij:**"
 #: src/brain/memory-share.tsx
 msgid "<0>{label}</0>: {held}"
 msgstr "<0>{label}</0>: {held}"
+
+#: src/brain/opportunities-page.tsx
+msgctxt "short weekly time saving on an opportunity row"
+msgid "<1 hr/wk"
+msgstr "<1 u/wk"
 
 #: src/interview/countdown.tsx
 msgid "1 minute left"
@@ -3068,6 +3087,11 @@ msgctxt "all connectors"
 msgid "All"
 msgstr "Alle"
 
+#: src/brain/opportunities-page.tsx
+msgctxt "all open opportunities"
+msgid "All"
+msgstr "Alle"
+
 #: src/brain/interview-links.tsx
 msgctxt "every link that is out"
 msgid "All"
@@ -3167,6 +3191,10 @@ msgstr "Toegestane tools"
 #: src/brain/opportunities-page.tsx
 msgid "Already covered by <0><1>{app}</1></0>: a change to it, nothing new."
 msgstr "Al gedekt door <0><1>{app}</1></0>: een wijziging daarvan, niets nieuws."
+
+#: src/brain/opportunities-page.tsx
+msgid "Already covered by an existing App."
+msgstr "Al gedekt door een bestaande App."
 
 #: src/connections/request-app-dialog.tsx
 msgid "Already here, in case you mean one of these"
@@ -3838,6 +3866,11 @@ msgstr "Met goedkeuring vervangt hij de eigen skill {name} van het team {team} v
 #: src/routes/_shell.apps.$app.tsx
 #: src/routes/_shell.apps.index.tsx
 #: src/settings/stephen-settings.tsx
+msgid "Apps"
+msgstr "Apps"
+
+#: src/brain/opportunities-page.tsx
+msgctxt "a filter of opportunities by what they could become"
 msgid "Apps"
 msgstr "Apps"
 
@@ -5591,6 +5624,7 @@ msgstr "Alles wissen"
 #: src/brain/brain-overview.tsx
 #: src/brain/interview-links.tsx
 #: src/brain/memories-page.tsx
+#: src/brain/opportunities-page.tsx
 #: src/frame/ui-words.tsx
 #: src/routes/_shell.connectors.index.tsx
 #: src/settings/add-connection/words.ts
@@ -5943,6 +5977,10 @@ msgstr "{name} opnieuw koppelen"
 msgid "Connect {signIn} again"
 msgstr "{signIn} opnieuw koppelen"
 
+#: src/brain/opportunities-page.tsx
+msgid "Connect {systems} first — nothing to build."
+msgstr "Koppel eerst {systems} — er hoeft niets te worden gebouwd."
+
 #: src/agents/agent-status.tsx
 msgid "Connect a provider"
 msgstr "Aanbieder koppelen"
@@ -5976,6 +6014,10 @@ msgstr "Verbind een app om die hier te kiezen."
 #: src/connections/app/words.ts
 msgid "Connect another account"
 msgstr "Nog een account koppelen"
+
+#: src/brain/opportunities-page.tsx
+msgid "Connect first"
+msgstr "Eerst koppelen"
 
 #: src/brain/opportunities-page.tsx
 #: src/brain/opportunity-drafts.ts
@@ -7159,6 +7201,10 @@ msgid "Describe your App in chat."
 msgstr "Beschrijf je App in de chat."
 
 #: src/brain/opportunities-page.tsx
+msgid "Described and seen"
+msgstr "Beschreven en gezien"
+
+#: src/brain/opportunities-page.tsx
 msgid "Described in the team's interviews, and seen in its activity."
 msgstr "Beschreven in de interviews van het team, en gezien in zijn activiteit."
 
@@ -7736,6 +7782,11 @@ msgctxt "a skill's miniature sheet"
 msgid "Draft"
 msgstr "Concept"
 
+#: src/brain/opportunities-page.tsx
+msgctxt "drafts a skill from an opportunity"
+msgid "Draft"
+msgstr "Opstellen"
+
 #: src/connections/connector-prompts.ts
 msgid "Draft a clear help center answer to the question customers ask most"
 msgstr "Schrijf een helder antwoord voor het helpcentrum op de vraag die klanten het vaakst stellen"
@@ -7789,14 +7840,14 @@ msgid "Draft an onboarding checklist for our next new hire"
 msgstr "Maak een onboardingchecklist voor onze volgende nieuwe collega"
 
 #: src/brain/opportunities-page.tsx
-msgctxt "drafts what an opportunity proposes"
-msgid "Draft it"
-msgstr "Uitwerken"
+msgctxt "drafts a skill from an opportunity"
+msgid "Draft skill"
+msgstr "Skill opstellen"
 
 #: src/brain/opportunities-page.tsx
-msgctxt "drafts what an opportunity proposes, named for it"
-msgid "Draft it for “{title}”"
-msgstr "Uitwerken: ‘{title}’"
+msgctxt "drafts a skill from an opportunity, named for it"
+msgid "Draft skill for “{title}”"
+msgstr "Skill opstellen voor “{title}”"
 
 #: src/connections/connector-prompts.ts
 msgid "Draft three subject lines for our next campaign, each in a different tone"
@@ -8746,6 +8797,10 @@ msgstr "Precies wat wordt verstuurd"
 msgid "Example"
 msgstr "Voorbeeld"
 
+#: src/brain/opportunities-page.tsx
+msgid "Existing App"
+msgstr "Bestaande App"
+
 #: ../research/client/words.ts
 msgid "Experiment"
 msgstr "Experiment"
@@ -9081,6 +9136,10 @@ msgstr "Filterveld"
 #: src/frame/ui-words.tsx
 msgid "Filter operator"
 msgstr "Filteroperator"
+
+#: src/brain/opportunities-page.tsx
+msgid "Filter opportunities"
+msgstr "Kansen filteren"
 
 #: src/frame/ui-words.tsx
 msgid "Filter value"
@@ -10564,10 +10623,6 @@ msgctxt "opportunities hidden for every admin"
 msgid "Hidden"
 msgstr "Verborgen"
 
-#: src/brain/opportunities-page.tsx
-msgid "Hidden for every admin until their evidence changes, or until one of you shows them again."
-msgstr "Verborgen voor alle beheerders tot het bewijs ervoor verandert, of tot een van jullie ze weer toont."
-
 #: src/frame/ui-words.tsx
 msgid "Hide column"
 msgstr "Kolom verbergen"
@@ -10748,6 +10803,10 @@ msgstr "Hoe het interview ging:"
 #: ../research/client/info.tsx
 msgid "How the interview experiment works, and how we read its results."
 msgstr "Hoe het interviewexperiment werkt, en hoe we de resultaten lezen."
+
+#: src/brain/opportunities-page.tsx
+msgid "How the team does it today"
+msgstr "Zo doet het team het nu"
 
 #: src/brain/opportunity-drafts.ts
 msgid "How the team does it today:"
@@ -13854,6 +13913,10 @@ msgstr "Geen eerste regel"
 msgid "No goals yet."
 msgstr "Nog geen doelen."
 
+#: src/brain/opportunities-page.tsx
+msgid "No hidden opportunities"
+msgstr "Geen verborgen kansen"
+
 #: src/error-words.ts
 msgid "No interview is waiting for this account. Sign in with the work account your invitation was sent to."
 msgstr "Er wacht geen interview op dit account. Log in met het werkaccount waar je uitnodiging naartoe is gestuurd."
@@ -13939,6 +14002,11 @@ msgstr "Nog niemand doet mee"
 #: src/settings/teams.tsx
 msgid "No one yet: open it to add people"
 msgstr "Nog niemand: open het om mensen toe te voegen"
+
+#. Use the quotation marks of your language.
+#: src/brain/opportunities-page.tsx
+msgid "No opportunities match “{trimmed}”"
+msgstr "Geen kansen komen overeen met “{trimmed}”"
 
 #: src/apps/preview-controls.tsx
 msgid "No page has that name or address"
@@ -15222,6 +15290,10 @@ msgstr "Alleen de laatste vier tekens worden nog getoond."
 msgid "Only me"
 msgstr "Alleen ik"
 
+#: src/brain/opportunities-page.tsx
+msgid "Only needs a connection — nothing to build."
+msgstr "Alleen een koppeling nodig — er hoeft niets te worden gebouwd."
+
 #: src/workflows/step-inspector.tsx
 msgid "Only run when…"
 msgstr "Alleen draaien als…"
@@ -15361,6 +15433,15 @@ msgctxt "open a link to another site"
 msgid "Open"
 msgstr "Openen"
 
+#: src/brain/opportunities-page.tsx
+msgctxt "opens the App that already covers an opportunity"
+msgid "Open"
+msgstr "Openen"
+
+#: src/brain/opportunities-page.tsx
+msgid "Open “{app}”"
+msgstr "“{app}” openen"
+
 #: src/frame/ui-words.tsx
 msgid "Open {name}"
 msgstr "{name} openen"
@@ -15373,6 +15454,10 @@ msgstr "Een link buiten Grasp openen?"
 msgid "Open a web page"
 msgstr "Een webpagina openen"
 
+#: src/brain/opportunities-page.tsx
+msgid "Open App"
+msgstr "App openen"
+
 #: src/frame/panels/head.tsx
 msgid "Open as a page"
 msgstr "Openen als pagina"
@@ -15380,6 +15465,10 @@ msgstr "Openen als pagina"
 #: src/apps/new-app-workspace.tsx
 msgid "Open Chat"
 msgstr "Chat openen"
+
+#: src/brain/opportunities-page.tsx
+msgid "Open connectors"
+msgstr "Connectoren openen"
 
 #: src/chat/answer-words.tsx
 msgid "Open external link?"
@@ -15555,9 +15644,14 @@ msgstr "Meningen en feedback:"
 #: src/brain/brain-overview.tsx
 #: src/brain/brain-section.tsx
 #: src/brain/opportunities-frame.tsx
+#: src/brain/opportunities-page.tsx
 msgctxt "the Brain's opportunities page"
 msgid "Opportunities"
 msgstr "Kansen"
+
+#: src/brain/opportunities-page.tsx
+msgid "Opportunity"
+msgstr "Kans"
 
 #: src/workflows/business-process.tsx
 msgctxt "business process"
@@ -18534,6 +18628,10 @@ msgstr "Modellen zoeken"
 msgid "Search names and what they hold"
 msgstr "Zoek op namen en inhoud"
 
+#: src/brain/opportunities-page.tsx
+msgid "Search opportunities"
+msgstr "Kansen doorzoeken"
+
 #: src/brain/brain-overview.tsx
 msgid "Search pages"
 msgstr "Pagina's doorzoeken"
@@ -18723,6 +18821,10 @@ msgstr "Gezien"
 #: src/brain/opportunities-page.tsx
 msgid "Seen in activity"
 msgstr "Gezien in activiteit"
+
+#: src/brain/opportunities-page.tsx
+msgid "Seen in activity only — nothing proposed yet."
+msgstr "Alleen gezien in activiteit — nog niets voorgesteld."
 
 #: src/brain/opportunities-page.tsx
 msgid "Seen in the team's activity."
@@ -19143,6 +19245,10 @@ msgstr "Moet hij zelfstandig werken?"
 msgid "Show"
 msgstr "Tonen"
 
+#: src/brain/opportunities-page.tsx
+msgid "Show “{title}” again"
+msgstr "“{title}” weer tonen"
+
 #: src/connections/app/words.ts
 msgid "Show {app} in Connectors for everyone at your company."
 msgstr "Toon {app} in Connectoren voor iedereen in je bedrijf."
@@ -19524,6 +19630,11 @@ msgid "Skill · v{version}"
 msgstr "Skill · v{version}"
 
 #: src/brain/skills-page.tsx
+msgid "Skills"
+msgstr "Skills"
+
+#: src/brain/opportunities-page.tsx
+msgctxt "a filter of opportunities by what they could become"
 msgid "Skills"
 msgstr "Skills"
 
@@ -19967,6 +20078,11 @@ msgstr "Stakeholder aangewezen: de {role}"
 #: src/settings/backdrop-settings.tsx
 msgid "Starry night"
 msgstr "Sterrennacht"
+
+#: src/brain/opportunities-page.tsx
+msgctxt "starts building an opportunity in chat"
+msgid "Start"
+msgstr "Starten"
 
 #: src/chat/approvals.tsx
 #: src/home/home-item-text.ts
@@ -24095,6 +24211,10 @@ msgstr "Type: {type}"
 msgid "Unarchive"
 msgstr "Dearchiveren"
 
+#: src/brain/opportunities-page.tsx
+msgid "Under an hour a week"
+msgstr "Minder dan een uur per week"
+
 #: src/agents/agent-wakes.tsx
 #: src/brain/memory-document.tsx
 #: src/chat/saved-memory.tsx
@@ -24783,6 +24903,10 @@ msgstr "Wacht op {label}, dat sinds {since} niet reageert. De run gaat vanzelf v
 msgctxt "status of a workflow run"
 msgid "Waiting for a decision"
 msgstr "Wacht op een beslissing"
+
+#: src/brain/opportunities-page.tsx
+msgid "Waiting for a proposal before starting."
+msgstr "Wacht op een voorstel voordat je kunt starten."
 
 #: src/apps/app-webhooks.tsx
 #: src/brain/skill-doc-dialog.tsx
@@ -26269,6 +26393,11 @@ msgstr "Workflowruns van een App, in oudere gebeurtenissen"
 #: src/settings/stephen-settings.tsx
 #: src/workflows/run-page.tsx
 #: src/workflows/workflow-section.tsx
+msgid "Workflows"
+msgstr "Workflows"
+
+#: src/brain/opportunities-page.tsx
+msgctxt "a filter of opportunities by what they could become"
 msgid "Workflows"
 msgstr "Workflows"
 

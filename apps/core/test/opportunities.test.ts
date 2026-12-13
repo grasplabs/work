@@ -862,10 +862,11 @@ describe("opportunities", { timeout: 120_000 }, () => {
     ]);
     const seenOf = async () => {
       const listed = await admin.api.opportunities.list();
-      return listed.flatMap(({ basis, team: of, name, seen, differs }) =>
-        of === ids.team || basis === "observed"
-          ? [{ basis, team: of, name, seen, differs }]
-          : []
+      return listed.flatMap(
+        ({ basis, team: of, teamName, name, seen, differs }) =>
+          of === ids.team || basis === "observed"
+            ? [{ basis, team: of, teamName, name, seen, differs }]
+            : []
       );
     };
     const both = await seenOf();
@@ -880,6 +881,7 @@ describe("opportunities", { timeout: 120_000 }, () => {
           basis: "both",
           // Described and seen: one team, by its one id (GRA-2035).
           team: ids.team,
+          teamName: "Operations",
           name: "handling new tickets",
           seen: {
             steps: [
@@ -903,6 +905,7 @@ describe("opportunities", { timeout: 120_000 }, () => {
         {
           basis: "observed",
           team: financeTeam,
+          teamName: "Finance",
           name: "exact invoices.read → sheets rows.add",
           seen: {
             steps: [
@@ -928,6 +931,7 @@ describe("opportunities", { timeout: 120_000 }, () => {
         {
           basis: "described",
           team: ids.team,
+          teamName: "Operations",
           name: "handling new tickets",
           seen: null,
           differs: null,

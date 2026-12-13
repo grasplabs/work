@@ -51,6 +51,8 @@ export interface Opportunity {
   local?: string;
   /** The team that does it: by its id on the staff list when described, else by its id in Settings › Members. */
   team: string;
+  /** The team's name, as it reads in Settings › Members or on the staff list; omitted when unknown. */
+  teamName?: string;
   /** Its steps, in order, as described: none when it was only seen. */
   steps: string[];
   /** How many come in a week, for the whole team: none when nobody said. */

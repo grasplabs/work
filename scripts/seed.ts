@@ -53,6 +53,7 @@ import {
   signInAs,
 } from "./seed/local.ts";
 import type { Session } from "./seed/local.ts";
+import { seedOpportunities } from "./seed/opportunities.ts";
 import { boardCsv, boards } from "./seed/pages.ts";
 import type { Board } from "./seed/pages.ts";
 import { seedRuns } from "./seed/runs.ts";
@@ -802,6 +803,11 @@ const main = async (): Promise<void> => {
 
     const created = await seedChats(sessions, uploadsDeleted);
     console.info(`${created} new chats`);
+    const addedOpportunities = await seedOpportunities(
+      sessionFor(sessions, admin.key),
+      core
+    );
+    console.info(`${addedOpportunities} new opportunities`);
     console.info(
       `Done. Sign in at http://localhost:5173 as ${admin.email} (${admin.name}), or as any of its members (people in scripts/seed/company.ts).`
     );

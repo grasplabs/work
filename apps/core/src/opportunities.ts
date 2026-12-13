@@ -778,6 +778,15 @@ export const listOpportunities = async (
   const listKeys = new Map(
     (roster?.teams ?? []).map(({ id, name }) => [id, teamNameKey(name)])
   );
+  // A team's display name: Settings › Members wins when both have the id, so a rename shows here too.
+  const teamNames = new Map<string, string>([
+    ...(roster?.teams ?? []).map(({ id, name }) => [id, name] as const),
+    ...memberTeams.map(({ id, name }) => [id, name] as const),
+  ]);
+  const namedTeam = (team: string): Partial<Pick<Opportunity, "teamName">> => {
+    const name = teamNames.get(team)?.trim();
+    return name === undefined || name === "" ? {} : { teamName: name };
+  };
   const named = new Map<string, number>();
   for (const key of teamKeys.values()) {
     named.set(key, (named.get(key) ?? 0) + 1);
@@ -804,6 +813,7 @@ export const listOpportunities = async (
     const opportunity = await seenOnlyOf(each, catalog);
     opportunities.push({
       ...opportunity,
+      ...namedTeam(opportunity.team),
       dismissed: kept.dismissed.has(
         keyOf(opportunity.routine, opportunity.evidence)
       ),
@@ -825,6 +835,7 @@ export const listOpportunities = async (
     if (pair === undefined) {
       opportunities.push({
         ...opportunityOf(drawing, proposal, appNames, connected, doers, own),
+        ...namedTeam(drawing.team),
         dismissed: kept.dismissed.has(key),
       });
       continue;
@@ -837,6 +848,7 @@ export const listOpportunities = async (
     const evidence = await pairedEvidenceOf(drawing, pair);
     opportunities.push({
       ...opportunityOf(drawing, proposal, appNames, connected, doers, own),
+      ...namedTeam(drawing.team),
       evidence,
       basis: "both",
       seen: seenRoutineOf(pair, catalog),

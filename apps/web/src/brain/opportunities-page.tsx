@@ -8,46 +8,86 @@ import type {
 import { Badge } from "@grasp-os/ui/components/badge";
 import { Button } from "@grasp-os/ui/components/button";
 import { Card } from "@grasp-os/ui/components/card";
-import { Empty, EmptyHeader, EmptyTitle } from "@grasp-os/ui/components/empty";
-import { Heading } from "@grasp-os/ui/components/heading";
+import {
+  Empty,
+  EmptyContent,
+  EmptyHeader,
+  EmptyTitle,
+} from "@grasp-os/ui/components/empty";
+import {
+  InputGroup,
+  InputGroupAddon,
+  InputGroupClear,
+  InputGroupInput,
+} from "@grasp-os/ui/components/input-group";
 import {
   Item,
   ItemActions,
   ItemContent,
   ItemGroup,
-  ItemSeparator,
+  ItemMedia,
   ItemTitle,
 } from "@grasp-os/ui/components/item";
 import { Link as TextLink } from "@grasp-os/ui/components/link";
+import {
+  SidePanel,
+  SidePanelContent,
+  SidePanelSection,
+} from "@grasp-os/ui/components/side-panel";
 import { StatGroup } from "@grasp-os/ui/components/stat";
 import { Text } from "@grasp-os/ui/components/text";
-import { space } from "@grasp-os/ui/lib/tokens.stylex";
+import {
+  AppWindowIcon,
+  CableIcon,
+  Icon,
+  SearchIcon,
+  SparklesIcon,
+  WorkflowIcon,
+  ZapIcon,
+} from "@grasp-os/ui/lib/icons";
+import type { IconData } from "@grasp-os/ui/lib/icons";
+import { colors, font, media, space } from "@grasp-os/ui/lib/tokens.stylex";
 import { plural } from "@lingui/core/macro";
 import { Trans, useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 import { Link } from "@tanstack/react-router";
-import { Fragment, useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import type { ReactNode } from "react";
 
 import { useNewChat } from "../chat/use-new-chat.ts";
 import type { CoreConnection } from "../core-connection.ts";
 import { changeFailureText } from "../core-dropped-error.ts";
 import { ErrorText } from "../error-text.tsx";
 import { formatDecimal, formatList } from "../format.ts";
+import { PagePanel, PagePanelHeader } from "../frame/page-panel.tsx";
 import { NotLoadedState } from "../frame/page-states.tsx";
+import { PillTabs } from "../frame/pill-tabs.tsx";
+import type { PillTab } from "../frame/pill-tabs.tsx";
 import type { Loaded } from "../load-from-core.tsx";
 import { useCore } from "../use-core.ts";
 import { OpportunitiesFrame } from "./opportunities-frame.tsx";
+import {
+  formFilters,
+  hoursOf,
+  inOpenTab,
+  matchesOpportunity,
+} from "./opportunities-view.ts";
+import type { FormFilter, OpportunitiesTab } from "./opportunities-view.ts";
 import { briefOf, titleOf } from "./opportunity-drafts.ts";
 
 // Opportunities (GRA-1750): what Grasp could automate or improve, from how
 // the company's teams describe their work and how five or more of a team
-// were seen doing it (GRA-1764), for admins. Each is one of a team's
-// routines, the largest first, with what it rests on and what Grasp
-// proposes; an admin dismisses one until its evidence changes, or drafts
-// it (GRA-1751): an App on New app, a workflow in a chat, a skill on
-// Skills, each started with what the card shows, under the admin's own
-// name (opportunity-drafts.ts). Core holds every rule (opportunities.ts):
-// the page only asks.
+// were seen doing it (GRA-1764), for admins. Built in the family of Brain ›
+// Sources: pill tabs and search laid out by their own width, calm one-line
+// rows (what, for whom, what it would save) in one Card, one clear action
+// that starts the making directly in a new chat via `useNewChat("page")` (or
+// drafts a skill / opens the covered App; any row that cannot be started
+// stays focusable with a one-line tooltip saying why), and full evidence
+// opening in the page's side panel (`frame/page-panel.tsx`). Core holds
+// every rule (opportunities.ts): the page only asks.
+
+/** Below this card width, secondary row text gives way so each row stays one line. */
+const ROW_NARROW = "@container (width < 32rem)";
 
 /** Hides `opportunity` for every admin, or shows it again; why not, when it wasn't. */
 const acting = async (
@@ -80,36 +120,140 @@ const readAgain = async (reread: () => Promise<void>): Promise<void> => {
   }
 };
 
+/** Where focus goes as the detail panel closes: its row's place, and what opened it. */
+interface Back {
+  /** Its row's place in the list; -1 where it has none. */
+  at: number;
+  opener: Element | null;
+}
+
+/**
+ * Where focus goes back to as an opportunity closes (`back`): the row in its
+ * place (the last where it was last); else what opened it while connected;
+ * else the page's heading.
+ */
+const backTarget = (
+  back: Back,
+  listed: HTMLElement | null,
+  heading: HTMLElement | null
+): HTMLElement | null => {
+  const rows = [
+    ...(listed?.querySelectorAll<HTMLElement>("[data-row-press]") ?? []),
+  ];
+  const row =
+    back.at === -1 ? undefined : rows[Math.min(back.at, rows.length - 1)];
+  const opener =
+    back.opener instanceof HTMLElement && back.opener.isConnected
+      ? back.opener
+      : undefined;
+  return row ?? opener ?? heading;
+};
+
 const styles = stylex.create({
-  section: { display: "flex", flexDirection: "column", gap: space["3"] },
-  card: { display: "flex", flexDirection: "column", gap: space["4"] },
-  head: {
+  // The search at the pills' end: takes the room left, never the pills' own;
+  // on a phone, from the start across the full width. Matches Brain › Sources.
+  toolbar: {
     display: "flex",
     flexWrap: "wrap",
-    alignItems: "flex-start",
-    justifyContent: "space-between",
-    gap: space["3"],
+    flexGrow: 1,
+    flexBasis: 0,
+    justifyContent: { default: "flex-end", [media.maxSm]: "flex-start" },
+    alignItems: "center",
+    gap: space["2"],
+    minWidth: 0,
   },
-  words: { display: "flex", flexDirection: "column", gap: space["1"] },
-  row: {
+  search: {
+    flexGrow: 1,
+    maxWidth: { default: "18rem", [media.maxSm]: "none" },
+  },
+  // Body under the pill bar: calm spacing matching Brain › Sources.
+  body: {
+    display: "flex",
+    flexDirection: "column",
+    gap: space["4"],
+    paddingBlockStart: space["5"],
+    minWidth: 0,
+  },
+  // The list card measures itself so each row keeps one line beside the panel
+  // and at 390px wide.
+  listRoom: {
+    containerType: "inline-size",
+    minWidth: 0,
+  },
+  // Keeps the row's content from forcing ItemActions onto a second line on 390px.
+  rowContent: { flexBasis: 0 },
+  rowLine: {
+    display: "flex",
+    alignItems: "baseline",
+    minWidth: 0,
+    overflow: "hidden",
+    whiteSpace: "nowrap",
+  },
+  rowName: {
+    minWidth: 0,
+    overflow: "hidden",
+    textOverflow: "ellipsis",
+    whiteSpace: "nowrap",
+  },
+  rowWho: {
+    display: { default: "inline", [ROW_NARROW]: "none" },
+    flexShrink: 0,
+    maxWidth: "40%",
+    overflow: "hidden",
+    textOverflow: "ellipsis",
+    whiteSpace: "nowrap",
+    fontWeight: font.weightNormal,
+    color: colors.mutedForeground,
+  },
+  rowSaving: {
+    flexShrink: 0,
+    fontSize: font.textSm,
+    lineHeight: font.textSmLine,
+    color: colors.mutedForeground,
+    whiteSpace: "nowrap",
+    fontVariantNumeric: "tabular-nums",
+  },
+  // Hidden rows show "Show again"; hide the saving on narrow screens so the
+  // row stays one line in every language.
+  rowSavingHidden: {
+    display: { default: "inline", [ROW_NARROW]: "none" },
+  },
+  // One-line undo strip after hiding an opportunity.
+  undoRow: {
     display: "flex",
     flexWrap: "wrap",
     alignItems: "center",
     gap: space["2"],
   },
-  cards: {
+  // Inside the side panel: aligned with SidePanel's inset, matching Sources.
+  panelBody: {
     display: "flex",
     flexDirection: "column",
-    gap: space["4"],
-    margin: 0,
-    padding: 0,
-    listStyle: "none",
+    gap: space["3"],
+    paddingBlock: space["3"],
+    paddingInline: space.sidePanelPadding,
+  },
+  panelActions: {
+    display: "flex",
+    flexWrap: "wrap",
+    alignItems: "center",
+    gap: space["2"],
+    paddingBlockStart: space["4"],
+    paddingBlockEnd: space["1"],
+    paddingInline: space.sidePanelPadding,
+  },
+  words: { display: "flex", flexDirection: "column", gap: space["1"] },
+  inlineRow: {
+    display: "flex",
+    flexWrap: "wrap",
+    alignItems: "center",
+    gap: space["2"],
   },
   // A routine's steps, numbered.
   steps: {
     display: "flex",
     flexDirection: "column",
-    gap: space["1"],
+    gap: space["2"],
     margin: 0,
     paddingInlineStart: space["5"],
     listStyleType: "decimal",
@@ -122,10 +266,28 @@ const styles = stylex.create({
     padding: 0,
     listStyle: "none",
   },
+  start: { alignSelf: "flex-start" },
 });
 
-/** What Grasp proposes, as the page names it; none proposed yet, when it couldn't ask a model. */
-const FormTag = ({ form }: { form: OpportunityForm | null }) => {
+/** Icon for what Grasp proposes an opportunity could become. */
+const formIconOf = (form: OpportunityForm | null): IconData => {
+  if (form === "workflow") {
+    return WorkflowIcon;
+  }
+  if (form === "app" || form === "change") {
+    return AppWindowIcon;
+  }
+  if (form === "skill") {
+    return ZapIcon;
+  }
+  if (form === "connection") {
+    return CableIcon;
+  }
+  return SparklesIcon;
+};
+
+/** What Grasp proposes, as a short label. */
+const useFormLabel = (): ((form: OpportunityForm | null) => string) => {
   const { t } = useLingui();
   const labels: Record<OpportunityForm, string> = {
     workflow: t({
@@ -149,18 +311,63 @@ const FormTag = ({ form }: { form: OpportunityForm | null }) => {
       context: "what an opportunity could become",
     }),
   };
-  return form === null ? (
-    <Badge size="sm" variant="outline">
-      {t`Nothing proposed yet`}
-    </Badge>
-  ) : (
-    <Badge size="sm" variant="secondary">
-      {labels[form]}
-    </Badge>
-  );
+  return (form) => (form === null ? t`Nothing proposed yet` : labels[form]);
 };
 
-/** Where an opportunity's evidence comes from, as its card says it. */
+/** Short weekly saving for the one-line row: whole hours (or under an hour), or cases when hours are unknown. */
+const useRowSaving = (): ((opportunity: Opportunity) => string | undefined) => {
+  const { t } = useLingui();
+  return (opportunity) => {
+    const hours = hoursOf(opportunity.hoursPerWeek);
+    let label: string | undefined;
+    if (hours === "under") {
+      label = t({
+        message: "<1 hr/wk",
+        context: "short weekly time saving on an opportunity row",
+      });
+    } else if (hours !== undefined) {
+      label = t({
+        message: plural(hours, {
+          one: "~# hr/wk",
+          other: "~# hrs/wk",
+        }),
+        context: "short weekly time saving on an opportunity row",
+      });
+    } else if (opportunity.casesPerWeek !== null) {
+      const cases = Math.max(1, Math.round(opportunity.casesPerWeek));
+      label = t({
+        message: plural(cases, {
+          one: "# case/wk",
+          other: "# cases/wk",
+        }),
+        context: "short weekly case count on an opportunity row",
+      });
+    }
+    return label;
+  };
+};
+
+/** Full weekly hours summary for the detail panel header, rebuilt from the demo's wording. */
+const useHoursSummary = (): ((
+  hoursPerWeek: number | null
+) => string | undefined) => {
+  const { t } = useLingui();
+  return (hoursPerWeek) => {
+    const hours = hoursOf(hoursPerWeek);
+    let summary: string | undefined;
+    if (hours === "under") {
+      summary = t`Under an hour a week`;
+    } else if (hours !== undefined) {
+      summary = t`${plural(hours, {
+        one: "About # hour a week",
+        other: "About # hours a week",
+      })}`;
+    }
+    return summary;
+  };
+};
+
+/** Where an opportunity's evidence comes from. */
 const BasisText = ({ basis }: { basis: OpportunityBasis }) => {
   if (basis === "observed") {
     return <Trans>Seen in the team&apos;s activity.</Trans>;
@@ -193,7 +400,7 @@ const SeenStepItem = ({
   seen: SeenStep;
 }) => (
   <li>
-    <span {...stylex.props(styles.row)}>
+    <span {...stylex.props(styles.inlineRow)}>
       <Text as="span" size="sm">
         <Trans context="a system and a step taken in it">
           {system}: {step}
@@ -214,11 +421,8 @@ const SeenStepItem = ({
 );
 
 /** What was seen of a routine in activity: its steps, and what some do instead. */
-const SeenSection = ({ seen }: { seen: SeenRoutine }) => (
-  <section {...stylex.props(styles.words)}>
-    <Heading level={3} size="2xs">
-      <Trans>Seen in activity</Trans>
-    </Heading>
+const SeenDetails = ({ seen }: { seen: SeenRoutine }) => (
+  <div {...stylex.props(styles.panelBody)}>
     <ol {...stylex.props(styles.steps)}>
       {seen.steps.map((step, at) => (
         <SeenStepItem key={`${at}:${step.system}:${step.step}`} seen={step} />
@@ -240,8 +444,13 @@ const SeenSection = ({ seen }: { seen: SeenRoutine }) => (
         })}
       </ul>
     )}
-  </section>
+  </div>
 );
+
+/** Whether `differs` has something to say (wait until a proposal names systems when nothing was seen-only). */
+const hasDiffers = (differs: Opportunity["differs"]): boolean =>
+  differs !== null &&
+  (differs.toldOnly !== null || differs.seenOnly.length > 0);
 
 /** Where what a team described and what it was seen doing differ, by system. */
 const DiffersText = ({
@@ -250,8 +459,6 @@ const DiffersText = ({
   differs: NonNullable<Opportunity["differs"]>;
 }) => {
   const seenOnly = formatList(differs.seenOnly);
-  // Null until a proposal says which systems the description names: then
-  // nothing is said of those described and not seen, nor that they match.
   const toldOnlyList = differs.toldOnly ?? [];
   const toldOnly = formatList(toldOnlyList);
   if (
@@ -285,23 +492,50 @@ const DiffersText = ({
 
 type Start = ReturnType<typeof useNewChat>["start"];
 
-/** A workflow asks immediately. An App or skill opens an editable draft. */
-const DraftAction = ({
+/** Why an opportunity without a buildable chat/editor path cannot be started. */
+const useCannotStartReason = (): ((opportunity: Opportunity) => string) => {
+  const { t } = useLingui();
+  return (opportunity) => {
+    if (opportunity.form === "connection") {
+      if (opportunity.setup.length > 0) {
+        const systems = formatList(opportunity.setup);
+        return t`Connect ${systems} first — nothing to build.`;
+      }
+      return t`Only needs a connection — nothing to build.`;
+    }
+    if (opportunity.form === "change") {
+      return t`Already covered by an existing App.`;
+    }
+    return opportunity.basis === "observed"
+      ? t`Seen in activity only — nothing proposed yet.`
+      : t`Waiting for a proposal before starting.`;
+  };
+};
+
+/**
+ * One clear action for an opportunity:
+ * - Workflow or App: starts a new chat immediately with the first prompt sent (`useNewChat("page")`).
+ * - Skill: opens Brain › Skills pre-filled with the skill draft.
+ * - Change to an existing App: opens that App.
+ * - Anything else (unproposed, connection-only, or blocked chat): stays focusable and says why on hover and focus.
+ */
+const OpportunityAction = ({
   opportunity,
   start,
+  compact = false,
 }: {
   opportunity: Opportunity;
   start: Start;
+  /** Short one-word label for narrow 1-line rows; full explicit label inside the panel. */
+  compact?: boolean;
 }) => {
   const { t, i18n } = useLingui();
-  const { form, routine } = opportunity;
-  if (form !== "app" && form !== "skill" && form !== "workflow") {
-    return null;
-  }
-  // Named for its opportunity, so a list of the page's links tells them
-  // apart; it starts with the words it shows.
+  const cannotStartReason = useCannotStartReason();
+  const { form, routine, covers } = opportunity;
   const title = titleOf(opportunity, i18n.locale);
-  if (form === "workflow") {
+  const variant = compact ? "outline" : "default";
+
+  if (form === "workflow" || form === "app") {
     const blocked = start.reason !== undefined;
     return (
       <Button
@@ -310,36 +544,78 @@ const DraftAction = ({
         focusableWhenDisabled={blocked}
         size="sm"
         tooltip={start.reason}
-        variant="outline"
+        type="button"
+        variant={variant}
         onClick={() =>
-          start.send?.(briefOf(opportunity, "workflow", i18n), {
-            kind: "workflow",
-          })
+          start.send?.(briefOf(opportunity, form, i18n), { kind: form })
         }
       >
-        <Trans>Start chat</Trans>
+        {compact
+          ? t({
+              message: "Start",
+              context: "starts building an opportunity in chat",
+            })
+          : t`Start chat`}
       </Button>
     );
   }
-  const named = t({
-    message: `Draft it for “${title}”`,
-    context: "drafts what an opportunity proposes, named for it",
-  });
-  const label = t({
-    message: "Draft it",
-    context: "drafts what an opportunity proposes",
-  });
-  return (
-    <Button aria-label={named} asChild size="sm" variant="outline">
-      {form === "skill" ? (
+
+  if (form === "skill") {
+    const named = t({
+      message: `Draft skill for “${title}”`,
+      context: "drafts a skill from an opportunity, named for it",
+    });
+    const label = compact
+      ? t({
+          message: "Draft",
+          context: "drafts a skill from an opportunity",
+        })
+      : t({
+          message: "Draft skill",
+          context: "drafts a skill from an opportunity",
+        });
+    return (
+      <Button aria-label={named} asChild size="sm" variant={variant}>
         <Link search={{ opportunity: routine }} to="/brain/skills">
           {label}
         </Link>
-      ) : (
-        <Link search={{ opportunity: routine }} to="/apps/new">
+      </Button>
+    );
+  }
+
+  if (form === "change" && covers !== null) {
+    const app = covers.name;
+    const label = compact
+      ? t({
+          message: "Open",
+          context: "opens the App that already covers an opportunity",
+        })
+      : t`Open App`;
+    return (
+      <Button aria-label={t`Open “${app}”`} asChild size="sm" variant={variant}>
+        <Link params={{ app: covers.app }} to="/apps/$app">
           {label}
         </Link>
-      )}
+      </Button>
+    );
+  }
+
+  return (
+    <Button
+      aria-label={t`Start chat about “${title}”`}
+      disabled
+      focusableWhenDisabled
+      size="sm"
+      tooltip={cannotStartReason(opportunity)}
+      type="button"
+      variant="outline"
+    >
+      {compact
+        ? t({
+            message: "Start",
+            context: "starts building an opportunity in chat",
+          })
+        : t`Start chat`}
     </Button>
   );
 };
@@ -348,106 +624,141 @@ const DraftAction = ({
 const figure = (value: number | null): string =>
   value === null ? "–" : formatDecimal(value);
 
-/** One opportunity, as its card shows it. */
-const OpportunityCard = ({
-  start,
+/** One opportunity as a single calm row: icon, what · for whom, saving, and one clear action. */
+const OpportunityRow = ({
   opportunity,
+  active,
   busy,
-  onDismiss,
+  start,
+  saving,
+  onOpen,
+  onRestore,
+}: {
+  opportunity: Opportunity;
+  active: boolean;
+  busy: boolean;
+  start: Start;
+  saving: string | undefined;
+  onOpen: () => void;
+  onRestore: () => void;
+}) => {
+  const { t, i18n } = useLingui();
+  const title = titleOf(opportunity, i18n.locale);
+  const { teamName } = opportunity;
+  return (
+    <Item active={active} onClick={onOpen} size="sm">
+      <ItemMedia variant="icon">
+        <Icon icon={formIconOf(opportunity.form)} />
+      </ItemMedia>
+      <ItemContent style={styles.rowContent}>
+        <ItemTitle>
+          <span {...stylex.props(styles.rowLine)}>
+            <span {...stylex.props(styles.rowName)}>{title}</span>
+            {teamName === undefined ? null : (
+              <span {...stylex.props(styles.rowWho)}>
+                <span aria-hidden="true"> · </span>
+                {teamName}
+              </span>
+            )}
+          </span>
+        </ItemTitle>
+      </ItemContent>
+      {saving === undefined ? null : (
+        <span
+          {...stylex.props(
+            styles.rowSaving,
+            opportunity.dismissed && styles.rowSavingHidden
+          )}
+        >
+          {saving}
+        </span>
+      )}
+      <ItemActions>
+        {opportunity.dismissed ? (
+          <Button
+            aria-label={t`Show “${title}” again`}
+            disabled={busy}
+            onClick={onRestore}
+            size="sm"
+            type="button"
+            variant="outline"
+          >
+            {t({
+              message: "Show again",
+              context: "shows a hidden opportunity again for every admin",
+            })}
+          </Button>
+        ) : (
+          <OpportunityAction compact opportunity={opportunity} start={start} />
+        )}
+      </ItemActions>
+    </Item>
+  );
+};
+
+/** One opportunity's full details in the page's side panel. */
+const OpportunityPanel = ({
+  opportunity,
+  start,
+  busy,
+  onClose,
+  onToggleHidden,
 }: {
   opportunity: Opportunity;
   start: Start;
   busy: boolean;
-  onDismiss: () => void;
+  onClose: () => void;
+  onToggleHidden: (hide: boolean) => void;
 }) => {
   const { t, i18n } = useLingui();
+  const formLabel = useFormLabel();
+  const hoursSummary = useHoursSummary();
+  const title = titleOf(opportunity, i18n.locale);
   const { steps, covers, setup, personApproves, seen, differs } = opportunity;
   const approves = new Set(personApproves);
   const systems = formatList(setup);
   const app = covers?.name ?? "";
+  const summary = hoursSummary(opportunity.hoursPerWeek);
+  const meta: ReactNode[] = [
+    opportunity.teamName,
+    formLabel(opportunity.form),
+    summary,
+  ].filter((part): part is string => part !== undefined && part !== "");
+
   return (
-    <Card asChild padding="lg">
-      <li>
-        <div {...stylex.props(styles.card)}>
-          <div {...stylex.props(styles.head)}>
-            <div {...stylex.props(styles.words)}>
-              <Heading level={2} size="xs">
-                {titleOf(opportunity, i18n.locale)}
-              </Heading>
-              <Text size="sm" color="muted">
-                <BasisText basis={opportunity.basis} />
-              </Text>
-            </div>
-            <FormTag form={opportunity.form} />
-          </div>
-          <StatGroup
-            aria-label={t`What it takes now`}
-            columns={2}
-            items={[
-              {
-                label: t`Hours a week`,
-                value: figure(opportunity.hoursPerWeek),
-              },
-              {
-                label: t`Cases a week`,
-                value: figure(opportunity.casesPerWeek),
-                // Sized from people's own counts: the team's figure going by the quietest
-                // person's count to the busiest's, or, for an older drawing, a quiet week to a busy one.
-                ...(opportunity.casesRange === null ||
-                opportunity.casesRange === undefined
-                  ? {}
-                  : {
-                      change:
-                        opportunity.casesRange.between === "people"
-                          ? t`${figure(opportunity.casesRange.low)}–${figure(opportunity.casesRange.high)}, going by the quietest to the busiest person`
-                          : t`${figure(opportunity.casesRange.low)}–${figure(opportunity.casesRange.high)}, quiet to busy week`,
-                    }),
-              },
-            ]}
-          />
-          {covers === null ? null : (
-            <Text size="sm">
-              <Trans>
-                Already covered by{" "}
-                <TextLink asChild>
-                  <Link params={{ app: covers.app }} to="/apps/$app">
-                    {app}
-                  </Link>
-                </TextLink>
-                : a change to it, nothing new.
-              </Trans>
-            </Text>
+    <SidePanel aria-label={title}>
+      <PagePanelHeader
+        description={<BasisText basis={opportunity.basis} />}
+        meta={meta}
+        onClose={onClose}
+        title={title}
+      />
+      <SidePanelContent>
+        <div {...stylex.props(styles.panelActions)}>
+          {opportunity.dismissed ? null : (
+            <OpportunityAction opportunity={opportunity} start={start} />
           )}
-          {steps.length === 0 ? null : (
-            <ol {...stylex.props(styles.steps)}>
-              {steps.map((step, at) => (
-                <li key={`${at}:${step}`}>
-                  <span {...stylex.props(styles.row)}>
-                    <Text as="span" size="sm">
-                      {step}
-                    </Text>
-                    {approves.has(at + 1) ? (
-                      <Badge size="sm" variant="warning">
-                        <Trans>A person approves</Trans>
-                      </Badge>
-                    ) : null}
-                  </span>
-                </li>
-              ))}
-            </ol>
-          )}
-          {setup.length === 0 ? null : (
-            <Text size="sm">
-              <Trans>Connect first: {systems}.</Trans>
-            </Text>
-          )}
-          {seen === null ? null : <SeenSection seen={seen} />}
-          {differs === null ? null : <DiffersText differs={differs} />}
-          <div {...stylex.props(styles.row)}>
-            <DraftAction opportunity={opportunity} start={start} />
+          {opportunity.dismissed ? (
             <Button
               disabled={busy}
-              onClick={onDismiss}
+              onClick={() => {
+                onToggleHidden(false);
+              }}
+              size="sm"
+              type="button"
+              variant="outline"
+            >
+              {t({
+                message: "Show again",
+                context: "shows a hidden opportunity again for every admin",
+              })}
+            </Button>
+          ) : (
+            <Button
+              disabled={busy}
+              onClick={() => {
+                onToggleHidden(true);
+              }}
               size="sm"
               type="button"
               variant="ghost"
@@ -458,90 +769,238 @@ const OpportunityCard = ({
                   "hides an opportunity for every admin until its evidence changes",
               })}
             </Button>
-          </div>
+          )}
         </div>
-      </li>
-    </Card>
+
+        {opportunity.hoursPerWeek !== null ||
+        opportunity.casesPerWeek !== null ? (
+          <SidePanelSection title={t`What it takes now`}>
+            <div {...stylex.props(styles.panelBody)}>
+              <StatGroup
+                aria-label={t`What it takes now`}
+                columns={2}
+                items={[
+                  {
+                    label: t`Hours a week`,
+                    value: figure(opportunity.hoursPerWeek),
+                  },
+                  {
+                    label: t`Cases a week`,
+                    value: figure(opportunity.casesPerWeek),
+                    ...(opportunity.casesRange === null ||
+                    opportunity.casesRange === undefined
+                      ? {}
+                      : {
+                          change:
+                            opportunity.casesRange.between === "people"
+                              ? t`${figure(opportunity.casesRange.low)}–${figure(opportunity.casesRange.high)}, going by the quietest to the busiest person`
+                              : t`${figure(opportunity.casesRange.low)}–${figure(opportunity.casesRange.high)}, quiet to busy week`,
+                        }),
+                  },
+                ]}
+              />
+            </div>
+          </SidePanelSection>
+        ) : null}
+
+        {covers === null ? null : (
+          <SidePanelSection title={t`Existing App`}>
+            <div {...stylex.props(styles.panelBody)}>
+              <Text size="sm">
+                <Trans>
+                  Already covered by{" "}
+                  <TextLink asChild>
+                    <Link params={{ app: covers.app }} to="/apps/$app">
+                      {app}
+                    </Link>
+                  </TextLink>
+                  : a change to it, nothing new.
+                </Trans>
+              </Text>
+            </div>
+          </SidePanelSection>
+        )}
+
+        {setup.length === 0 ? null : (
+          <SidePanelSection title={t`Connect first`}>
+            <div {...stylex.props(styles.panelBody)}>
+              <Text size="sm">
+                <Trans>Connect first: {systems}.</Trans>
+              </Text>
+              <Button asChild size="xs" style={styles.start} variant="outline">
+                <Link to="/connectors">
+                  <Trans>Open connectors</Trans>
+                </Link>
+              </Button>
+            </div>
+          </SidePanelSection>
+        )}
+
+        {steps.length === 0 ? null : (
+          <SidePanelSection title={t`How the team does it today`}>
+            <div {...stylex.props(styles.panelBody)}>
+              <ol {...stylex.props(styles.steps)}>
+                {steps.map((step, at) => (
+                  <li key={`${at}:${step}`}>
+                    <span {...stylex.props(styles.inlineRow)}>
+                      <Text as="span" size="sm">
+                        {step}
+                      </Text>
+                      {approves.has(at + 1) ? (
+                        <Badge size="sm" variant="warning">
+                          <Trans>A person approves</Trans>
+                        </Badge>
+                      ) : null}
+                    </span>
+                  </li>
+                ))}
+              </ol>
+            </div>
+          </SidePanelSection>
+        )}
+
+        {seen === null ? null : (
+          <SidePanelSection title={t`Seen in activity`}>
+            <SeenDetails seen={seen} />
+          </SidePanelSection>
+        )}
+
+        {hasDiffers(differs) && differs !== null ? (
+          <SidePanelSection title={t`Described and seen`}>
+            <div {...stylex.props(styles.panelBody)}>
+              <DiffersText differs={differs} />
+            </div>
+          </SidePanelSection>
+        ) : null}
+      </SidePanelContent>
+    </SidePanel>
   );
 };
 
-/** The opportunities an admin hid, each with a way to show it again. */
-const Dismissed = ({
-  dismissed,
-  busy,
-  onRestore,
+/** Calm one-line empty state inside the normal page frame. */
+const OpportunitiesEmpty = ({
+  tab,
+  query,
+  onClearSearch,
 }: {
-  dismissed: readonly Opportunity[];
-  busy: boolean;
-  onRestore: (opportunity: Opportunity) => void;
+  tab: OpportunitiesTab;
+  query: string;
+  onClearSearch: () => void;
 }) => {
-  const { t, i18n } = useLingui();
+  const trimmed = query.trim();
+  if (trimmed !== "") {
+    return (
+      <Empty>
+        <EmptyHeader>
+          <EmptyTitle level={2}>
+            <Trans comment="Use the quotation marks of your language.">
+              No opportunities match “{trimmed}”
+            </Trans>
+          </EmptyTitle>
+        </EmptyHeader>
+        <EmptyContent>
+          <Button onClick={onClearSearch} size="sm" variant="ghost">
+            <Trans>Clear search</Trans>
+          </Button>
+        </EmptyContent>
+      </Empty>
+    );
+  }
+  if (tab === "hidden") {
+    return (
+      <Empty>
+        <EmptyHeader>
+          <EmptyTitle level={2}>
+            <Trans>No hidden opportunities</Trans>
+          </EmptyTitle>
+        </EmptyHeader>
+      </Empty>
+    );
+  }
   return (
-    <section {...stylex.props(styles.section)}>
-      <Heading level={2} size="2xs">
-        <Trans context="opportunities hidden for every admin">Hidden</Trans>
-      </Heading>
-      <Text size="sm" color="muted">
-        <Trans>
-          Hidden for every admin until their evidence changes, or until one of
-          you shows them again.
-        </Trans>
-      </Text>
-      <ItemGroup>
-        {dismissed.map((opportunity, index) => (
-          <Fragment key={opportunity.routine}>
-            {index > 0 ? <ItemSeparator /> : null}
-            <Item size="xs">
-              <ItemContent>
-                <ItemTitle>{titleOf(opportunity, i18n.locale)}</ItemTitle>
-              </ItemContent>
-              <ItemActions>
-                <Button
-                  disabled={busy}
-                  onClick={() => {
-                    onRestore(opportunity);
-                  }}
-                  size="sm"
-                  type="button"
-                  variant="outline"
-                >
-                  {t({
-                    message: "Show again",
-                    context: "shows a hidden opportunity again for every admin",
-                  })}
-                </Button>
-              </ItemActions>
-            </Item>
-          </Fragment>
-        ))}
-      </ItemGroup>
-    </section>
+    <Empty>
+      <EmptyHeader>
+        <EmptyTitle level={2}>
+          <Trans>Nothing to automate yet</Trans>
+        </EmptyTitle>
+      </EmptyHeader>
+    </Empty>
   );
 };
 
 /**
- * The admin's Opportunities page, as its route read it
- * (`readOpportunities`); `reread` has the route read it again, and waits
- * for that.
+ * Builds the pill tabs (`All`, dynamic form filters when multiple forms exist,
+ * and `Hidden`) and filters the active tab's opportunities.
  */
-export const OpportunitiesPage = ({
-  read,
-  reread,
-}: {
-  read: Loaded<Opportunity[]>;
-  reread: () => Promise<void>;
-}) => {
+const useOpportunityTabs = (
+  openList: readonly Opportunity[],
+  dismissed: readonly Opportunity[],
+  chosenTab: OpportunitiesTab
+) => {
+  const { t } = useLingui();
+  const presentForms = formFilters.filter((kind) => {
+    const count = openList.filter(({ form }) => form === kind).length;
+    return count > 0 && count < openList.length;
+  });
+  const activeTab: OpportunitiesTab =
+    chosenTab === "all" ||
+    chosenTab === "hidden" ||
+    presentForms.includes(chosenTab)
+      ? chosenTab
+      : "all";
+  const formTabLabels: Record<FormFilter, string> = {
+    workflow: t({
+      message: "Workflows",
+      context: "a filter of opportunities by what they could become",
+    }),
+    app: t({
+      message: "Apps",
+      context: "a filter of opportunities by what they could become",
+    }),
+    skill: t({
+      message: "Skills",
+      context: "a filter of opportunities by what they could become",
+    }),
+  };
+  const tabs: PillTab<OpportunitiesTab>[] = [
+    {
+      value: "all",
+      label: t({ message: "All", context: "all open opportunities" }),
+      ...(openList.length > 0 ? { count: openList.length } : {}),
+    },
+    ...presentForms.map((kind): PillTab<OpportunitiesTab> => ({
+      value: kind,
+      label: formTabLabels[kind],
+      count: openList.filter(({ form }) => form === kind).length,
+    })),
+    {
+      value: "hidden",
+      label: t({
+        message: "Hidden",
+        context: "opportunities hidden for every admin",
+      }),
+      ...(dismissed.length > 0 ? { count: dismissed.length } : {}),
+    },
+  ];
+  const baseList =
+    activeTab === "hidden"
+      ? dismissed
+      : openList.filter((each) => inOpenTab(each, activeTab));
+  return { tabs, activeTab, baseList };
+};
+
+/**
+ * Tracks optimistic dismiss/restore state until `reread` settles, plus the
+ * last hidden opportunity for one-line Undo while core keeps it hidden.
+ */
+const useDismissals = (
+  read: Loaded<Opportunity[]>,
+  reread: () => Promise<void>
+) => {
   const core = useCore();
-  const { start, composer } = useNewChat("page");
-  const { i18n, t } = useLingui();
-  // Whether each opportunity hidden or shown again on this page is hidden
-  // now, by its routine, until the route has read them again: from then
-  // on, as core says, which may differ (its evidence changed, another
-  // admin showed it again).
   const [changed, setChanged] = useState<ReadonlyMap<string, boolean>>(
     new Map()
   );
-  // The one hidden last on this page, with Undo, while core keeps it hidden.
   const [hidden, setHidden] = useState<Opportunity | undefined>();
   const [changedOn, setChangedOn] = useState(read);
   if (read !== changedOn) {
@@ -558,8 +1017,11 @@ export const OpportunitiesPage = ({
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState<string | undefined>();
 
-  /** Hides `opportunity` for every admin, or shows it again; one at a time. */
-  const act = (opportunity: Opportunity, hide: boolean) => {
+  const act = (
+    opportunity: Opportunity,
+    hide: boolean,
+    onDone?: () => void
+  ) => {
     if (busy) {
       return;
     }
@@ -570,8 +1032,7 @@ export const OpportunitiesPage = ({
       if (refused === undefined) {
         setHidden(hide ? opportunity : undefined);
         setChanged((now) => new Map(now).set(opportunity.routine, hide));
-        // What core keeps now, for this page and for coming back to it:
-        // nothing else is taken until it is read.
+        onDone?.();
         await readAgain(reread);
       } else {
         setFailed(refused);
@@ -587,84 +1048,281 @@ export const OpportunitiesPage = ({
           dismissed: changed.get(each.routine) ?? each.dismissed,
         }))
       : [];
-  const open = all.filter(({ dismissed }) => !dismissed);
+  const openList = all.filter(({ dismissed }) => !dismissed);
   const dismissed = all.filter(({ dismissed: hiddenNow }) => hiddenNow);
-  // Said only while the one hidden last is hidden, as core lists it (or
-  // as just asked): not once core says it is open again, nor while the
-  // list can't be read.
   const stillHidden =
     hidden === undefined
       ? undefined
       : dismissed.find(({ routine }) => routine === hidden.routine);
+  return { all, openList, dismissed, stillHidden, busy, failed, act };
+};
+
+/**
+ * The admin's Opportunities page, as its route read it (`readOpportunities`);
+ * `reread` has the route read it again, and waits for that.
+ */
+export const OpportunitiesPage = ({
+  read,
+  reread,
+  opened,
+  onOpen,
+}: {
+  read: Loaded<Opportunity[]>;
+  reread: () => Promise<void>;
+  /** Routine id open in the page's side panel, from the address. */
+  opened?: string | undefined;
+  /** Opens `routine` in the side panel, or closes it when undefined. */
+  onOpen?: (routine: string | undefined, replace?: boolean) => void;
+}) => {
+  const { start, composer } = useNewChat("page");
+  const { i18n, t } = useLingui();
+  const formLabel = useFormLabel();
+  const rowSaving = useRowSaving();
+  const [chosenTab, setChosenTab] = useState<OpportunitiesTab>("all");
+  const [query, setQuery] = useState("");
+  const [localOpened, setLocalOpened] = useState<string | undefined>();
+  const currentOpened = onOpen === undefined ? localOpened : opened;
+  const setOpened = (routine: string | undefined, replace?: boolean) => {
+    if (onOpen === undefined) {
+      setLocalOpened(routine);
+    } else {
+      onOpen(routine, replace);
+    }
+  };
+
+  // Focus restoration when the side panel closes, matching Brain › Sources.
+  const listedPart = useRef<HTMLDivElement>(null);
+  const heading = useRef<HTMLSpanElement>(null);
+  const opener = useRef<Element | null>(null);
+  const back = useRef<Back | undefined>(undefined);
+
+  const { all, openList, dismissed, stillHidden, busy, failed, act } =
+    useDismissals(read, reread);
+  const { tabs, activeTab, baseList } = useOpportunityTabs(
+    openList,
+    dismissed,
+    chosenTab
+  );
+  const shown = baseList.filter((each) =>
+    matchesOpportunity(
+      each,
+      titleOf(each, i18n.locale),
+      formLabel(each.form),
+      query
+    )
+  );
+  const selected =
+    currentOpened === undefined
+      ? undefined
+      : all.find(({ routine }) => routine === currentOpened);
+
+  // Drop a stale ?opportunity= link once core's list is ready and doesn't hold it.
+  const openAction = useRef(onOpen);
+  useEffect(() => {
+    openAction.current = onOpen;
+  }, [onOpen]);
+  const stale =
+    read.state === "ready" &&
+    currentOpened !== undefined &&
+    selected === undefined;
+  useEffect(() => {
+    if (!stale) {
+      return;
+    }
+    if (openAction.current === undefined) {
+      setLocalOpened(undefined);
+    } else {
+      openAction.current(undefined, true);
+    }
+  }, [stale]);
+
+  const openRow = (routine: string) => {
+    back.current = undefined;
+    if (currentOpened !== routine) {
+      opener.current = document.activeElement;
+    }
+    setOpened(routine);
+  };
+
+  const closePanel = () => {
+    if (currentOpened !== undefined) {
+      back.current = {
+        at: shown.findIndex(({ routine }) => routine === currentOpened),
+        opener: opener.current,
+      };
+    }
+    setOpened(undefined);
+  };
+
+  const isPanelOpen = selected !== undefined;
+  useEffect(() => {
+    if (back.current === undefined || isPanelOpen) {
+      return;
+    }
+    const target = backTarget(
+      back.current,
+      listedPart.current,
+      heading.current
+    );
+    if (target === null || target.closest("[inert]") !== null) {
+      return;
+    }
+    back.current = undefined;
+    const active = document.activeElement;
+    if (
+      active === null ||
+      !active.isConnected ||
+      active === heading.current ||
+      active.contains(target)
+    ) {
+      target.focus();
+    }
+  }, [isPanelOpen]);
+
+  const sheetFocus = (): HTMLElement | null =>
+    back.current === undefined
+      ? null
+      : backTarget(back.current, listedPart.current, heading.current);
+
   const hiddenTitle =
     stillHidden === undefined ? "" : titleOf(stillHidden, i18n.locale);
 
+  const panel = (
+    <PagePanel
+      byRequest
+      finalFocus={sheetFocus}
+      label={t`Opportunity`}
+      onOpenChange={(isOpen) => {
+        if (!isOpen) {
+          closePanel();
+        }
+      }}
+      open={isPanelOpen}
+    >
+      {selected === undefined ? null : (
+        <OpportunityPanel
+          busy={busy}
+          key={selected.routine}
+          onClose={closePanel}
+          onToggleHidden={(hide) => {
+            act(selected, hide, () => {
+              if (hide && currentOpened === selected.routine) {
+                closePanel();
+              }
+            });
+          }}
+          opportunity={selected}
+          start={start}
+        />
+      )}
+    </PagePanel>
+  );
+
   return (
-    <OpportunitiesFrame>
-      {read.state === "ready" ? null : (
+    <OpportunitiesFrame
+      panel={panel}
+      title={
+        <span ref={heading} tabIndex={-1}>
+          <Trans context="the Brain's opportunities page">Opportunities</Trans>
+        </span>
+      }
+    >
+      {read.state === "ready" ? (
+        <PillTabs
+          label={t`Filter opportunities`}
+          onChange={setChosenTab}
+          tabs={tabs}
+          trailing={
+            <div {...stylex.props(styles.toolbar)}>
+              <InputGroup size="sm" style={styles.search}>
+                <InputGroupAddon>
+                  <Icon icon={SearchIcon} />
+                </InputGroupAddon>
+                <InputGroupInput
+                  aria-label={t`Search opportunities`}
+                  onValueChange={setQuery}
+                  placeholder={t`Search opportunities`}
+                  type="search"
+                  value={query}
+                />
+                <InputGroupClear aria-label={t`Clear search`} />
+              </InputGroup>
+            </div>
+          }
+          value={activeTab}
+        >
+          <div {...stylex.props(styles.body)}>
+            {failed === undefined ? null : <ErrorText>{failed}</ErrorText>}
+            {composer.failure === undefined ? null : (
+              <ErrorText>{composer.failure}</ErrorText>
+            )}
+            {stillHidden === undefined ? null : (
+              <div {...stylex.props(styles.undoRow)}>
+                <Text as="span" size="sm">
+                  <Trans>
+                    {hiddenTitle} is hidden for every admin until its evidence
+                    changes.
+                  </Trans>
+                </Text>
+                <Button
+                  disabled={busy}
+                  onClick={() => {
+                    act(stillHidden, false);
+                  }}
+                  size="sm"
+                  type="button"
+                  variant="outline"
+                >
+                  {t({
+                    message: "Undo",
+                    context: "shows the opportunity just hidden again",
+                  })}
+                </Button>
+              </div>
+            )}
+            {shown.length === 0 ? (
+              <OpportunitiesEmpty
+                onClearSearch={() => {
+                  setQuery("");
+                }}
+                query={query}
+                tab={activeTab}
+              />
+            ) : (
+              <div ref={listedPart} {...stylex.props(styles.listRoom)}>
+                <Card padding="none">
+                  <ItemGroup
+                    aria-label={t({
+                      message: "Opportunities",
+                      context: "the Brain's opportunities page",
+                    })}
+                    separated
+                  >
+                    {shown.map((opportunity) => (
+                      <OpportunityRow
+                        active={selected?.routine === opportunity.routine}
+                        busy={busy}
+                        key={opportunity.routine}
+                        onOpen={() => {
+                          openRow(opportunity.routine);
+                        }}
+                        onRestore={() => {
+                          act(opportunity, false);
+                        }}
+                        opportunity={opportunity}
+                        saving={rowSaving(opportunity)}
+                        start={start}
+                      />
+                    ))}
+                  </ItemGroup>
+                </Card>
+              </div>
+            )}
+          </div>
+        </PillTabs>
+      ) : (
         <NotLoadedState heading="h2" page={read} reread={reread} />
       )}
-      {failed === undefined ? null : <ErrorText>{failed}</ErrorText>}
-      {composer.failure === undefined ? null : (
-        <ErrorText>{composer.failure}</ErrorText>
-      )}
-      {stillHidden === undefined ? null : (
-        <div {...stylex.props(styles.row)}>
-          <Text as="span" size="sm">
-            <Trans>
-              {hiddenTitle} is hidden for every admin until its evidence
-              changes.
-            </Trans>
-          </Text>
-          <Button
-            disabled={busy}
-            onClick={() => {
-              act(stillHidden, false);
-            }}
-            size="sm"
-            type="button"
-            variant="outline"
-          >
-            {t({
-              message: "Undo",
-              context: "shows the opportunity just hidden again",
-            })}
-          </Button>
-        </div>
-      )}
-      {read.state === "ready" && all.length === 0 ? (
-        <Empty>
-          <EmptyHeader>
-            <EmptyTitle level={2}>
-              <Trans>Nothing to automate yet</Trans>
-            </EmptyTitle>
-          </EmptyHeader>
-        </Empty>
-      ) : null}
-      {open.length > 0 ? (
-        <ul {...stylex.props(styles.cards)}>
-          {open.map((opportunity) => (
-            <OpportunityCard
-              start={start}
-              busy={busy}
-              key={opportunity.routine}
-              onDismiss={() => {
-                act(opportunity, true);
-              }}
-              opportunity={opportunity}
-            />
-          ))}
-        </ul>
-      ) : null}
-      {dismissed.length > 0 ? (
-        <Dismissed
-          busy={busy}
-          dismissed={dismissed}
-          onRestore={(opportunity) => {
-            act(opportunity, false);
-          }}
-        />
-      ) : null}
     </OpportunitiesFrame>
   );
 };
