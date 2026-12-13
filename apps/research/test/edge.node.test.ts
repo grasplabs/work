@@ -171,10 +171,17 @@ describe("Research public edge", () => {
   );
 
   it("stops redirects at the edge", async () => {
-    upstream.mockResolvedValueOnce(Response.redirect("https://other.example"));
+    const cancel = vi.fn<() => void>();
+    upstream.mockResolvedValueOnce(
+      new Response(new ReadableStream({ cancel }), {
+        status: 302,
+        headers: { location: "https://other.example" },
+      })
+    );
     const response = await visit(production);
     expect(upstream.mock.calls[0]?.[1].redirect).toBe("manual");
     expect(response.status).toBe(502);
     expect(response.headers.has("location")).toBeFalsy();
+    expect(cancel).toHaveBeenCalledOnce();
   });
 });

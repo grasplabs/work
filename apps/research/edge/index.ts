@@ -81,6 +81,7 @@ export default {
       cache: "no-store",
     });
     if (upstream.status >= 300 && upstream.status < 400) {
+      await upstream.body?.cancel();
       return refuse(502);
     }
     const response = new Response(upstream.body, upstream);
