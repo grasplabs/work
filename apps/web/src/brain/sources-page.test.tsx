@@ -1460,6 +1460,48 @@ describe(SourcesPage, () => {
     });
   });
 
+  it("closes a source open in the card on Back, the shelf back with focus on its card, and opens it there again on Forward", async () => {
+    const { router } = await shown([]);
+    await resizedTo(...DOCKED);
+    // The card pressed takes focus, as a browser's click gives it.
+    await act(async () => {
+      [...document.querySelectorAll<HTMLElement>("[data-card-open]")]
+        .find((each) => each.textContent.startsWith("Handbook"))
+        ?.focus();
+      await Promise.resolve();
+    });
+    await press("Handbook");
+    const opened = placed();
+    await act(async () => {
+      router.history.back();
+      await router.load();
+    });
+    await settle();
+    const back = {
+      placed: placed(),
+      shelf: shelfAway(),
+      focus: document.activeElement?.textContent,
+    };
+    await act(async () => {
+      router.history.forward();
+      await router.load();
+    });
+    await settle();
+    expect({
+      opened,
+      back,
+      forward: {
+        placed: placed(),
+        text: panel().includes("Invoices are paid on Fridays."),
+        focus: document.activeElement?.getAttribute("aria-label"),
+      },
+    }).toStrictEqual({
+      opened: "card",
+      back: { placed: "none", shelf: false, focus: "Handbook" },
+      forward: { placed: "card", text: true, focus: "Close" },
+    });
+  });
+
   it("gives the close focus as a source opens in the card while its text loads", async () => {
     const read = Promise.withResolvers<boolean>();
     await shown([], { firstRead: read.promise });

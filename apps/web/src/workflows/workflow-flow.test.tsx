@@ -15,9 +15,10 @@ import { act } from "react";
 import type { ReactNode } from "react";
 import { createRoot } from "react-dom/client";
 import type { Root } from "react-dom/client";
-import { afterEach, beforeAll, describe, expect, it } from "vite-plus/test";
+import { afterEach, beforeAll, describe, expect, it, vi } from "vite-plus/test";
 
 import { CoreDroppedError } from "../core-dropped-error.ts";
+import { PagePanel, PageWithPanel } from "../frame/page-panel.tsx";
 import { catalogOf } from "./canvas/step-app.tsx";
 import type { DraftStore } from "./use-workflow-editing.ts";
 import {
@@ -281,6 +282,8 @@ describe("a workflow's Flow", () => {
     });
     root = undefined;
     document.body.replaceChildren();
+    vi.restoreAllMocks();
+    vi.unstubAllGlobals();
   });
 
   it("draws the draft under what starts it, opens a step in its panel with its fields to change, saves a new title on Enter as the draft's next revision, and closes it with Escape back to its card", async () => {
@@ -530,6 +533,62 @@ describe("a workflow's Flow", () => {
     await undo();
 
     expect({ away, back: saved.length }).toStrictEqual({ away: 1, back: 2 });
+  });
+
+  it("undoes nothing while a panel takes the card in the canvas's place, focus on nothing, and undoes again once it closes", async () => {
+    // A chat docked beside the page on a laptop's window: the card 766px across.
+    vi.stubGlobal("innerWidth", 1440);
+    vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockReturnValue(
+      DOMRect.fromRect({ width: 766, height: 800 })
+    );
+    const draft = draftOf(4, ["greet"]);
+    const { saved, store } = storeOf(draft);
+    const page = (runs: boolean) => (
+      <PageWithPanel>
+        <WorkflowFlow
+          catalog={new Map()}
+          draft={draft}
+          store={store}
+          trigger={null}
+        />
+        <PagePanel byRequest label="Runs" open={runs}>
+          <aside aria-label="Runs">
+            <button type="button">All runs</button>
+          </aside>
+        </PagePanel>
+      </PageWithPanel>
+    );
+    await shown(page(false));
+    await pressNamed("Add a step after Greet");
+    await pick("Wait");
+    const steps = drawn();
+    const undo = async (): Promise<void> => {
+      await act$(() => {
+        if (document.activeElement instanceof HTMLElement) {
+          document.activeElement.blur();
+        }
+        window.dispatchEvent(
+          new KeyboardEvent("keydown", { key: "z", metaKey: true })
+        );
+      });
+    };
+    await act$(() => {
+      root?.render(<I18nProvider i18n={i18n}>{page(true)}</I18nProvider>);
+    });
+    const inCard =
+      document.querySelector("[data-slot='app-shell-page-in-card']") !== null;
+    await undo();
+    const away = { saved: saved.length, steps: drawn() };
+    await act$(() => {
+      root?.render(<I18nProvider i18n={i18n}>{page(false)}</I18nProvider>);
+    });
+    await undo();
+
+    expect({ inCard, away, back: saved.length }).toStrictEqual({
+      inCard: true,
+      away: { saved: 1, steps },
+      back: 2,
+    });
   });
 
   it("changes nothing while Grasp's chat changes the draft, and says so", async () => {

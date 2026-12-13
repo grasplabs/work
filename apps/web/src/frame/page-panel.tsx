@@ -19,6 +19,8 @@ import {
 import type { ReactNode, RefObject } from "react";
 import { createPortal } from "react-dom";
 
+import { usePageAway } from "./header-presence.tsx";
+
 // A page's own side panel (the Inbox's inspector, a note's details in the
 // Brain, an integration's facts), which the frame seats as the reference's
 // App shell does (#2503's grasp/app-shell `pagePanel`): beside the page in
@@ -537,6 +539,9 @@ export const PageWithPanel = ({
   const drawn = seated || shown;
   // In the card in the page's place where only the card is narrow.
   const inCard = narrow && !small && narrowOpen;
+  // The page's own bar goes with it: the frame's floating sidebar button
+  // stands in the card's top-start corner meanwhile.
+  usePageAway(inCard);
   useInCardFocus({
     stood: { page: claim?.page, shown, inCard },
     column,

@@ -358,6 +358,10 @@ const useUndoKeys = (
       ) {
         return;
       }
+      // Nor while the canvas is out of reach, under a panel in its place.
+      if (root.current?.closest("[inert]") instanceof Element) {
+        return;
+      }
       const key = event.key.toLowerCase();
       const redo =
         (key === "z" && event.shiftKey) || (key === "y" && event.ctrlKey);

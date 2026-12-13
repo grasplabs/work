@@ -42,6 +42,8 @@ interface Asked {
   bare?: boolean;
   /** Whether the panel has a dialog open, drawn elsewhere, as a delete's. */
   dialog?: boolean;
+  /** Which page it is: another one claims the panel afresh. */
+  which?: string;
 }
 
 /** An Escape the field answers itself, as a list's search clears. */
@@ -109,7 +111,7 @@ const Harness = (asked: Asked) => (
   <I18nProvider i18n={i18n}>
     <SidebarProvider>
       <PageWithPanel>
-        <Page {...asked} />
+        <Page key={asked.which} {...asked} />
       </PageWithPanel>
       <textarea aria-label="Chat box" />
     </SidebarProvider>
@@ -566,6 +568,77 @@ describe("a page's side panel", () => {
       gone: placed(),
       opener: document.activeElement === toggle,
     }).toStrictEqual({ shown: "card", gone: "none", opener: false });
+  });
+
+  it.each([
+    ["beside the page", 1440, "beside"],
+    ["into a sheet", 390, "sheet"],
+  ] as const)(
+    "takes focus from the card's close on into the panel as it moves %s open",
+    async (_where, across, where) => {
+      windowOf(...DOCKED);
+      const { root } = mounted();
+      await drawn(root, { open: false, byRequest: true });
+      await drawn(root, { open: true, byRequest: true });
+      const onClose = document.activeElement === cardClose();
+      await resizedTo(across);
+      expect({
+        onClose,
+        placed: placed(),
+        inPanel: document.activeElement === note(),
+      }).toStrictEqual({ onClose: true, placed: where, inPanel: true });
+    }
+  );
+
+  it("takes focus from the sheet's close to the card's as a sheet becomes the card, and keeps it where it was in the panel", async () => {
+    windowOf(390);
+    const { root } = mounted();
+    await drawn(root, { open: true, byRequest: true });
+    await act(async () => {
+      document
+        .querySelector<HTMLButtonElement>("[data-slot=sheet-close]")
+        ?.focus();
+      await settled();
+    });
+    await resizedTo(...DOCKED);
+    const fromSheetClose = {
+      placed: placed(),
+      onClose: document.activeElement === cardClose(),
+    };
+    await resizedTo(390);
+    await act(async () => {
+      note()?.focus();
+      await settled();
+    });
+    await resizedTo(...DOCKED);
+    expect({
+      fromSheetClose,
+      fromPanel: {
+        placed: placed(),
+        inNote: document.activeElement === note(),
+      },
+    }).toStrictEqual({
+      fromSheetClose: { placed: "card", onClose: true },
+      fromPanel: { placed: "card", inNote: true },
+    });
+  });
+
+  it("gives the card back to the page as another page comes while a panel is open in it, and takes it for that page's own when asked", async () => {
+    windowOf(...DOCKED);
+    const { root } = mounted();
+    await drawn(root, { open: true, byRequest: true, which: "first" });
+    const first = placed();
+    await drawn(root, { open: false, byRequest: true, which: "second" });
+    const next = {
+      placed: placed(),
+      inert: document.querySelector("[data-page]")?.closest("[inert]") !== null,
+    };
+    await drawn(root, { open: true, byRequest: true, which: "second" });
+    expect({ first, next, asked: placed() }).toStrictEqual({
+      first: "card",
+      next: { placed: "none", inert: false },
+      asked: "card",
+    });
   });
 
   it("does not cover the page on a phone's first look, though the page opens with it open", async () => {

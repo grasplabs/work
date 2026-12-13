@@ -5,11 +5,16 @@ const HasOwnTriggerContext = createContext(false);
 const SetOwnTriggerCountContext = createContext<
   Dispatch<SetStateAction<number>> | undefined
 >(undefined);
+const SetPageAwayContext = createContext<
+  Dispatch<SetStateAction<boolean>> | undefined
+>(undefined);
 
 /**
  * Tracks whether the current page mounts its own bar or corner trigger
  * (`SiteHeader` or `ChatStart`), so `AppFrame` knows when to render a
  * floating `SidebarTrigger` for collapsed-desktop and mobile viewports.
+ * A page out of sight under its own panel (`usePageAway`) owns none: its
+ * bar is hidden with it.
  */
 export const HeaderPresenceProvider = ({
   children,
@@ -17,9 +22,14 @@ export const HeaderPresenceProvider = ({
   children: ReactNode;
 }) => {
   const [count, setCount] = useState(0);
+  const [away, setAway] = useState(false);
   return (
     <SetOwnTriggerCountContext value={setCount}>
-      <HasOwnTriggerContext value={count > 0}>{children}</HasOwnTriggerContext>
+      <SetPageAwayContext value={setAway}>
+        <HasOwnTriggerContext value={count > 0 && !away}>
+          {children}
+        </HasOwnTriggerContext>
+      </SetPageAwayContext>
     </SetOwnTriggerCountContext>
   );
 };
@@ -40,5 +50,21 @@ export const useOwnSidebarTrigger = (): void => {
   }, [setCount]);
 };
 
-/** Whether a mounted component on the page already renders its own `SidebarTrigger`. */
+/** Marks the page's column as out of sight (`away`), its panel in its place, its own trigger with it. */
+export const usePageAway = (away: boolean): void => {
+  const setAway = use(SetPageAwayContext);
+  useLayoutEffect(() => {
+    if (setAway === undefined || !away) {
+      return () => {
+        // Nothing marked.
+      };
+    }
+    setAway(true);
+    return () => {
+      setAway(false);
+    };
+  }, [setAway, away]);
+};
+
+/** Whether a mounted component on the page already renders its own `SidebarTrigger` in sight. */
 export const useHasOwnSidebarTrigger = (): boolean => use(HasOwnTriggerContext);
