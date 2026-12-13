@@ -190,6 +190,7 @@ export const AskedQuestions = ({
   busy,
   children,
   failure,
+  focusOnShow = false,
   hidden,
   model,
   models,
@@ -200,22 +201,36 @@ export const AskedQuestions = ({
   busy: boolean;
   children?: ReactNode;
   failure: string | undefined;
+  /**
+   * The question takes focus as it is drawn (its first answer), for a page
+   * that asks one question after another in the box's place (a new agent's
+   * chat): the chat's own questions leave focus where the person put it.
+   */
+  focusOnShow?: boolean;
   hidden: boolean;
   model?: string;
   models?: readonly string[];
   /** Sends the answers: true once core took them, false when it did not. */
   onSend: (text: string, given: readonly AskAnswer[]) => Promise<boolean>;
-  onType: () => void;
+  /** Type instead, to the box: without it, no Type instead (the question's own words are the way). */
+  onType?: () => void;
 }) => {
   const { t } = useLingui();
   const canSend = !busy && !lacksModel(model);
   const place = useRef<HTMLDivElement>(null);
+  const focusFirst = useRef(focusOnShow);
+  useEffect(() => {
+    if (focusFirst.current && place.current !== null) {
+      focusFirst.current = false;
+      focusIn(place.current, "questions");
+    }
+  }, []);
   useEffect(() => {
     const element = place.current;
     // Listened to here: the Questionnaire takes its own keys, and has no
     // way out of the questions.
     const onKey = (event: KeyboardEvent): void => {
-      if (event.key === "Escape" && !event.defaultPrevented) {
+      if (event.key === "Escape" && !event.defaultPrevented && onType) {
         // Not also the chat's own Escape, which closes it.
         event.preventDefault();
         onType();
@@ -258,30 +273,35 @@ export const AskedQuestions = ({
             {item.header === undefined ? null : (
               <QuestionnaireDescription>{item.header}</QuestionnaireDescription>
             )}
-            <QuestionnaireChoices>
-              {item.options.map((option, at) => (
-                <QuestionnaireChoice
-                  key={option.label}
-                  recommended={item.recommended === at}
-                  value={String(at)}
-                >
-                  {option.label}
-                  {option.description === undefined ? null : (
-                    <QuestionnaireChoiceDescription>
-                      {option.description}
-                    </QuestionnaireChoiceDescription>
-                  )}
-                </QuestionnaireChoice>
-              ))}
-            </QuestionnaireChoices>
+            {/* No choices: the person's own words alone, on lines of their own. */}
+            {item.options.length === 0 ? null : (
+              <QuestionnaireChoices>
+                {item.options.map((option, at) => (
+                  <QuestionnaireChoice
+                    key={option.label}
+                    recommended={item.recommended === at}
+                    value={String(at)}
+                  >
+                    {option.label}
+                    {option.description === undefined ? null : (
+                      <QuestionnaireChoiceDescription>
+                        {option.description}
+                      </QuestionnaireChoiceDescription>
+                    )}
+                  </QuestionnaireChoice>
+                ))}
+              </QuestionnaireChoices>
+            )}
             <QuestionnaireInput />
             <QuestionnaireError />
           </QuestionnaireItem>
         ))}
         <QuestionnaireActions>
-          <Button onClick={onType} size="sm" variant="ghost">
-            <Trans>Type instead</Trans>
-          </Button>
+          {onType === undefined ? null : (
+            <Button onClick={onType} size="sm" variant="ghost">
+              <Trans>Type instead</Trans>
+            </Button>
+          )}
           {children}
           <QuestionnairePrevious />
           <QuestionnaireNext />

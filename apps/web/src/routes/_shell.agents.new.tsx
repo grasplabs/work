@@ -3,11 +3,8 @@ import { useLingui } from "@lingui/react/macro";
 import { createFileRoute, redirect } from "@tanstack/react-router";
 
 import { agentTemplates } from "../agents/agent-templates.ts";
-import { NewAgent } from "../agents/new-agent.tsx";
-import { QuestionSkeleton } from "../agents/skeletons.tsx";
+import { NewAgent, NewAgentWaiting } from "../agents/new-agent.tsx";
 import { chatPresence } from "../chat/chat-presence.ts";
-import { CrumbBand } from "../frame/calm-page.tsx";
-import { PageCrumbs } from "../frame/page-crumbs.tsx";
 import { PageNotLoaded } from "../frame/page-states.tsx";
 import { loadFromCore } from "../load-from-core.tsx";
 
@@ -39,18 +36,6 @@ const NewAgentPage = () => {
   );
 };
 
-const NewAgentLoading = () => {
-  const { t } = useLingui();
-  // The new agent's name where it will stand, over its first question.
-  return (
-    <>
-      <CrumbBand>
-        <PageCrumbs crumbs={[{ label: t`New agent` }]} />
-      </CrumbBand>
-      <QuestionSkeleton choices={agentTemplates.length} />
-    </>
-  );
-};
 export const Route = createFileRoute("/_shell/agents/new")({
   // The page is a chat with Grasp, so it needs no chat panel beside it.
   staticData: { chat: chatPresence.hidden },
@@ -59,7 +44,7 @@ export const Route = createFileRoute("/_shell/agents/new")({
     const template = agentTemplates.find(({ key }) => key === search.template);
     return template === undefined ? {} : { template: template.key };
   },
-  pendingComponent: NewAgentLoading,
+  pendingComponent: NewAgentWaiting,
   loader: async ({ context: { core, identity } }) => {
     const admin = isAdmin(identity.role);
     const page = await loadFromCore(core, async (session) => {

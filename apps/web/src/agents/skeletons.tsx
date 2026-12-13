@@ -1,7 +1,7 @@
-import { Card, CardMedia } from "@grasp-os/ui/components/card";
+import { Card } from "@grasp-os/ui/components/card";
 import { PageHeader } from "@grasp-os/ui/components/page-header";
 import { Skeleton } from "@grasp-os/ui/components/skeleton";
-import { colors, font, size, space } from "@grasp-os/ui/lib/tokens.stylex";
+import { colors, font, space } from "@grasp-os/ui/lib/tokens.stylex";
 import * as stylex from "@stylexjs/stylex";
 import type { ReactNode } from "react";
 
@@ -74,57 +74,5 @@ export const SettingsSkeleton = () => (
     <Skeleton style={styles.job} />
     <Skeleton style={styles.line} />
     <Skeleton style={styles.line} />
-  </div>
-);
-
-const asking = stylex.create({
-  // A page's room with no chat box under it, as New agent has it.
-  page: {
-    display: "flex",
-    flexDirection: "column",
-    gap: space[6],
-    paddingTop: space[7],
-    paddingBottom: space[8],
-    paddingInline: space[6],
-  },
-  // As the questions of a chat stand (new-agent.tsx).
-  column: {
-    display: "grid",
-    gap: space[5],
-    width: "100%",
-    maxWidth: "44rem",
-    marginInline: "auto",
-  },
-  stage: {
-    display: "block",
-    height: "clamp(11rem, 20dvh, 19rem)",
-    backgroundColor: colors.background,
-  },
-  question: {
-    display: "grid",
-    gridTemplateColumns: "repeat(auto-fit,minmax(min(100%, 16rem),1fr))",
-    gap: space[2],
-  },
-  title: { gridColumn: "1 / -1", width: "70%", height: font.textBaseLine },
-  choice: { width: "100%", height: size.controlLg },
-});
-
-/** The questions of a chat waiting: the header, the agent's card, its first question's quiet choices. */
-export const QuestionSkeleton = ({ choices }: { choices: number }) => (
-  <div {...stylex.props(asking.page)}>
-    <PageHeader loading title="" />
-    <div aria-busy="true" {...stylex.props(asking.column)}>
-      <Card>
-        <CardMedia>
-          <span {...stylex.props(asking.stage)} />
-        </CardMedia>
-      </Card>
-      <div aria-hidden="true" {...stylex.props(asking.question)}>
-        <Skeleton style={asking.title} />
-        {Array.from({ length: choices }, (_, index) => (
-          <Skeleton key={index} style={asking.choice} variant="rectangular" />
-        ))}
-      </div>
-    </div>
   </div>
 );

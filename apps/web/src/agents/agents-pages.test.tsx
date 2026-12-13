@@ -652,6 +652,7 @@ describe("the company's agents, on pages of their own", () => {
         }).toStrictEqual({
           said: [
             "Let's make a new agent. I'll ask a few short questions, one at a time.",
+            "What should it do? Pick a starting point or say it in your own words.",
           ],
           answered: true,
           asked: true,

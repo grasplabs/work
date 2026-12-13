@@ -965,6 +965,24 @@ const graspSaid = (): string[] =>
     (line) => line.textContent ?? ""
   );
 
+/** What describes the question Grasp asks now: why it asks it again, where it does. */
+const askedAgainWhy = (): string | null | undefined =>
+  document.querySelector(
+    "[data-slot='questionnaire-item']:not([hidden]) [data-slot='questionnaire-description']"
+  )?.textContent;
+
+/** The question Grasp asks now, by its words. */
+const askedNow = (): string | null | undefined =>
+  document.querySelector(
+    "[data-slot='questionnaire-item']:not([hidden]) [data-slot='questionnaire-title']"
+  )?.textContent;
+
+/** Whether focus is in the question Grasp asks now. */
+const focusInQuestion = (): boolean =>
+  document.activeElement?.closest(
+    "[data-slot='questionnaire-item']:not([hidden])"
+  ) !== null && document.activeElement !== document.body;
+
 /** The new agent at the chat's top-left: its name, or New agent. */
 const headName = (): string | null | undefined =>
   document.querySelector("[data-slot='new-agent-head']")?.textContent;
@@ -980,9 +998,12 @@ const makeInChat = async ({
   name,
   instructions,
   whose,
+  make = true,
 }: {
   name: string;
   instructions: string;
+  /** Presses Make agent at the end; false leaves the whole agent waiting. */
+  make?: boolean;
   /** `offered` as recommended, `mine` Just for me, `unasked` for one who isn't asked. */
   whose: "offered" | "mine" | "unasked";
 }) => {
@@ -998,7 +1019,9 @@ const makeInChat = async ({
     await pickRecommended();
   }
   await sayAnswer(instructions);
-  await press(button("Make agent"));
+  if (make) {
+    await press(button("Make agent"));
+  }
 };
 
 describe("an agent's page", () => {
@@ -1083,7 +1106,7 @@ describe("an agent's page", () => {
     await pickRecommended();
     await pickAnswer("Everyone in the company");
     await pickAnswer("Every weekday at 9:00");
-    await pickRecommended();
+    await press(button("What the starting point says"));
     await press(button("Make agent"));
     const [made] = asked;
     expect(made?.[1]).toMatchObject({ name: "Invoice chaser" });
@@ -1491,24 +1514,82 @@ describe("an agent's page", () => {
     expect(document.body.textContent).toContain("No runs yet.");
   });
 
-  it("takes no name another agent has: Grasp says why in the chat and asks for another", async () => {
+  it("takes no name another agent has: Grasp says why over the name question asked again, which has focus", async () => {
     const fake = fakeConnections();
     const { asked } = fake;
     await shown(fake, "new");
     await sayAnswer("Answers questions about leave.");
+    const afterAnswer = focusInQuestion();
     await sayAnswer("stephen");
     expect({
-      said: graspSaid().at(-1),
-      again: document.querySelector(
-        "[data-slot='questionnaire-item']:not([hidden]) [data-slot='questionnaire-title']"
-      )?.textContent,
+      afterAnswer,
+      why: askedAgainWhy(),
+      again: askedNow(),
+      focused: focusInQuestion(),
       head: headName(),
       asked,
     }).toStrictEqual({
-      said: "Another agent is called stephen. What else should we call it?",
+      afterAnswer: true,
+      why: "Another agent is called stephen. What else should we call it?",
       again: "What should we call it?",
+      focused: true,
       head: "New agent",
       asked: [],
+    });
+  });
+
+  it("keeps the person's own name and instructions when the job changes to a starting point, and asks a suggested name again when the job changes", async () => {
+    const fake = fakeConnections();
+    const { asked } = fake;
+    await shown(fake, "new");
+    await makeInChat({
+      name: "Claire",
+      instructions: claireTold,
+      whose: "offered",
+      make: false,
+    });
+    await press(button("Change: What it does"));
+    await pickAnswer("Chase unpaid invoices");
+    // Nothing of the person's own replaced: straight back to the whole agent.
+    const own = {
+      head: headName(),
+      ready: button("Make agent") instanceof HTMLButtonElement,
+    };
+    await press(button("Make agent"));
+    expect({ own, made: asked.slice(0, 2) }).toStrictEqual({
+      own: { head: "Claire", ready: true },
+      made: [
+        ["make", expect.objectContaining({ name: "Claire" })],
+        ["told", "agent-1", claireTold],
+      ],
+    });
+  });
+
+  it("asks the name again when a changed starting point brings another, and when all of its names are taken", async () => {
+    const fake = fakeConnections();
+    await fake.connections.makeAgent({ ...claire, name: "Inbox sorter" });
+    await fake.connections.makeAgent({ ...claire, name: "Mail desk" });
+    await shown(fake, "new");
+    await pickAnswer("Chase unpaid invoices");
+    await pickRecommended();
+    const suggested = headName();
+    await pickRecommended();
+    await pickRecommended();
+    await pickRecommended();
+    await press(button("What the starting point says"));
+    await press(button("Change: What it does"));
+    await pickAnswer("Sort the inbox");
+    expect({
+      suggested,
+      again: askedNow(),
+      offered: document.querySelectorAll(
+        "[data-slot='questionnaire-item']:not([hidden]) [role='radio']"
+      ).length,
+    }).toStrictEqual({
+      suggested: "Invoice chaser",
+      again: "What should we call it?",
+      // Both of its names taken: none offered, the person's own asked for.
+      offered: 0,
     });
   });
 
@@ -1829,7 +1910,7 @@ describe("an agent's page", () => {
       instructions: claireTold,
       whose: "offered",
     });
-    await press(button("Change Who may ask it"));
+    await press(button("Change: Who may ask it"));
     await pickAnswer("Just for me");
     await press(button("Make agent"));
     expect(fake.asked).toStrictEqual([

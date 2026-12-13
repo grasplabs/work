@@ -4905,10 +4905,6 @@ msgstr "Änderung {at} von {of}: {size}"
 msgid "Change {name}"
 msgstr "{name} ändern"
 
-#: src/agents/new-agent.tsx
-msgid "Change {part}"
-msgstr "{part} ändern"
-
 #: src/apps/app-workflows.tsx
 msgid "Change in the draft"
 msgstr "Im Entwurf ändern"
@@ -4952,6 +4948,10 @@ msgstr "Ändern, was {alias} startet"
 #: src/error-words.ts
 msgid "Change who can use the company's first agent, and what it may do, on its own page under Access."
 msgstr "Wer den ersten Agenten des Unternehmens nutzen darf und was er tun darf, ändern Sie auf seiner eigenen Seite unter Zugriff."
+
+#: src/agents/new-agent.tsx
+msgid "Change: {question}"
+msgstr "Ändern: {question}"
 
 #: src/apps/app-data.tsx
 #: src/home/home-item-details.ts
@@ -25569,6 +25569,10 @@ msgstr "Was du über deine Arbeit erzählst, wird nur auf Teamebene geteilt, nie
 #: src/brain/memory-share.tsx
 msgid "What you shared"
 msgstr "Was Sie geteilt haben"
+
+#: src/agents/new-agent.tsx
+msgid "What you wrote"
+msgstr "Was Sie geschrieben haben"
 
 #: ../research/client/info.tsx
 msgid "What you’ll find here"
