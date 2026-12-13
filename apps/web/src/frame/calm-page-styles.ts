@@ -1,3 +1,4 @@
+import { appShellVars } from "@grasp-os/ui/blocks/app-shell-01/app-shell-01.stylex";
 import { sidebarWrapperMarker } from "@grasp-os/ui/components/sidebar.stylex";
 import { size, space } from "@grasp-os/ui/lib/tokens.stylex";
 import * as stylex from "@stylexjs/stylex";
@@ -13,15 +14,13 @@ export const calmPageStyles = stylex.create({
       [stylex.when.ancestor(EXPANDED, sidebarWrapperMarker)]: 0,
     },
   },
-  // At the normal top inset, actions on the first line share the corner
-  // with the chat toggle. Keep the rest of the page at its full width.
+  // Use the room PageWithPanel reserves for the chat button. The gap
+  // beside it also goes to zero when the shell has no button.
   heading: {
     marginInlineEnd: {
       default: null,
-      [stylex.when.ancestor(
-        `${EXPANDED}:has([data-slot="chat-toggle"])`,
-        sidebarWrapperMarker
-      )]: `calc(${size.sidebarIconButton} + ${space["3"]})`,
+      [stylex.when.ancestor(EXPANDED, sidebarWrapperMarker)]:
+        `calc(${appShellVars.barEndRoom} + min(${appShellVars.barEndRoom}, ${space["3"]}))`,
     },
   },
   skeletonOffset: {
@@ -33,10 +32,7 @@ export const calmPageStyles = stylex.create({
   crumbBand: {
     display: "flex",
     alignItems: "center",
-    paddingBlockStart: {
-      default: `calc(${size.appShellBar} + ${space["2"]})`,
-      [stylex.when.ancestor(EXPANDED, sidebarWrapperMarker)]: space["6"],
-    },
+    paddingBlockStart: space["7"],
     paddingInline: size.appShellPageInline,
   },
 });

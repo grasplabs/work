@@ -7,7 +7,12 @@ import type { ReactNode } from "react";
 
 import { calmPageStyles } from "./calm-page-styles.ts";
 
-/** A page without a top bar, clear of the floating sidebar trigger. */
+/**
+ * A page without a top bar, clear of the floating sidebar trigger.
+ * Give a PageHeader with first-line actions calmPageStyles.heading so
+ * the actions clear the chat button. A breadcrumb already puts them below it.
+ * AppShellPage inherits the room below for the idle bar from PageWithPanel.
+ */
 export const CalmPage = ({ children }: { children: ReactNode }) => (
   <AppShellPage style={calmPageStyles.clearance}>{children}</AppShellPage>
 );
@@ -23,5 +28,7 @@ export const CalmSkeleton = () => (
 
 /** Borderless inline breadcrumb row aligned to the page's horizontal margins. */
 export const CrumbBand = ({ children }: { children: ReactNode }) => (
-  <div {...stylex.props(calmPageStyles.crumbBand)}>{children}</div>
+  <div {...stylex.props(calmPageStyles.crumbBand, calmPageStyles.clearance)}>
+    {children}
+  </div>
 );

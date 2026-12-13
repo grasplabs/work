@@ -26,6 +26,7 @@ import { useState } from "react";
 
 import { ErrorText } from "../error-text.tsx";
 import { formatDuration, formatSince } from "../format.ts";
+import { calmPageStyles } from "../frame/calm-page-styles.ts";
 import { PageCrumbs } from "../frame/page-crumbs.tsx";
 import type { Crumb } from "../frame/site-header.tsx";
 import { DecisionCard } from "../inbox/decision-card.tsx";
@@ -55,16 +56,15 @@ import { RunTraceDetail } from "./traces.tsx";
 // read by its builders alone (core need 83), under Workshop, folded away.
 
 const styles = stylex.create({
-  // The room round it the reference's shell gives a page (28px above,
-  // 32px below, 24px at its sides).
+  // Match the loading page's insets while keeping the run's own bottom room.
   room: {
     // The text the reference's shell gives a page, which what isn't sized
     // itself inherits (the item shell here sets a smaller one).
     fontSize: font.textBase,
     lineHeight: font.textBaseLine,
-    paddingBlockStart: `calc(${size.appShellBar} + ${space["3"]})`,
+    paddingBlockStart: space["7"],
     paddingBlockEnd: space["8"],
-    paddingInline: space["6"],
+    paddingInline: size.appShellPageInline,
   },
   page: {
     display: "flex",
@@ -242,7 +242,7 @@ export const RunPage = ({
       ? undefined
       : formatDuration(Date.parse(run.endedAt) - Date.parse(run.createdAt));
   return (
-    <div {...stylex.props(styles.room)}>
+    <div {...stylex.props(styles.room, calmPageStyles.clearance)}>
       <Container size="lg">
         <div {...stylex.props(styles.page)}>
           <PageHeader
