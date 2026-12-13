@@ -405,6 +405,7 @@ export const rpcParamNames: ParamNames = {
     "ownAgents": [],
     "signIn": [],
     "staffAccess": [],
+    "storage": [],
     "updateBilling": ["input"],
     "updateOwnAgents": ["input"],
     "updateStaffAccess": ["input"],

@@ -98,10 +98,11 @@ const failed = new WeakSet<Promise<unknown>>();
 export const loadFromCore = <T,>(
   core: Pick<CoreConnection, "withSession">,
   read: (session: Session, signal: AbortSignal) => Promise<T>,
-  left?: AbortSignal
+  left?: AbortSignal,
+  timeoutMs?: number
 ): Promise<Loaded<T>> => {
-  const signal =
-    left === undefined ? deadline() : AbortSignal.any([deadline(), left]);
+  const limit = deadline(timeoutMs);
+  const signal = left === undefined ? limit : AbortSignal.any([limit, left]);
   const { promise, resolve } = Promise.withResolvers<Loaded<T>>();
   reads.add(promise);
   void (async () => {

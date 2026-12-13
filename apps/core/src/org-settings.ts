@@ -20,6 +20,7 @@ import type {
   StaffAccessSettings,
   StaffAccessView,
 } from "@grasp-os/shared/org-settings";
+import type { OrgStorageSummary } from "@grasp-os/shared/org-storage";
 import { isAdmin, roleErrors } from "@grasp-os/shared/roles";
 import type { Identity } from "@grasp-os/shared/rpc";
 import { and, eq, not, sql } from "drizzle-orm";
@@ -53,7 +54,8 @@ import {
 // be here. A change writes only while the admin still is one and the
 // value differs, with its audit event in the same batch, naming the
 // fields that changed, never their values (an address or an email is the
-// client's business, not the log's).
+// client's business, not the log's). Beside them, what the organization
+// stores (org-storage.ts).
 
 /** A kind of setting: its row, how it is checked, and what it is until set. */
 interface Kind<T> {
@@ -326,6 +328,20 @@ export class OrgSettingsRpc extends CoreRpcTarget implements OrgSettingsApi {
       // otherwise (staff-access.ts).
       on: await staffAccessOn(this.#env),
     };
+  }
+
+  async storage(): Promise<OrgStorageSummary> {
+    return await withPerson(this.#check, async (by) => {
+      requireReader(by);
+      // Loaded at its first use: a scan of the buckets, rarely asked for.
+      const { storageOf } = await import("./org-storage.ts");
+      const summary = await storageOf(this.#env);
+      // Re-check before returning: a role change or staff switch-off during
+      // the scan drops the cached reading (identity-changes.ts), so someone
+      // who lost access mid-scan gets the plain refusal, not the totals.
+      await withPerson(this.#check, requireReader);
+      return summary;
+    });
   }
 
   async signIn(): Promise<SignInSettings> {

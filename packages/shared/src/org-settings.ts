@@ -1,6 +1,7 @@
 import { z } from "zod";
 
 import { defineErrorFamily } from "./errors.ts";
+import type { OrgStorageSummary } from "./org-storage.ts";
 
 // The organization's settings an admin keeps in Grasp (core's
 // org-settings.ts), beside its name and time zone (organization.ts): how
@@ -222,4 +223,9 @@ export interface OrgSettingsApi {
   updateStaffAccess: (
     settings: StaffAccessSettings
   ) => Promise<StaffAccessView>;
+  /**
+   * What the organization keeps, counted now, in its parts
+   * (@grasp-os/shared/org-storage). Admins, Grasp staff included.
+   */
+  storage: () => Promise<OrgStorageSummary>;
 }
