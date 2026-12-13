@@ -8,6 +8,7 @@ import {
   font,
   media,
   radius,
+  size,
   space,
 } from "@grasp-os/ui/lib/tokens.stylex";
 import * as stylex from "@stylexjs/stylex";
@@ -15,6 +16,7 @@ import { Link } from "@tanstack/react-router";
 import { useId } from "react";
 
 import { agentCardMarker } from "./agent-card.stylex.ts";
+import { useCardGaze } from "./card-gaze.tsx";
 import { AgentOrb } from "./orb/agent-orb.tsx";
 import { orbColours } from "./orb/palette.ts";
 import type { AgentPalette } from "./orb/palette.ts";
@@ -44,13 +46,14 @@ export const agentCardStyles = stylex.create({
     columnGap: space["3"],
     minHeight: "7rem",
     height: "100%",
-    paddingBlock: space["4"],
+    paddingBlock: space["5"],
     paddingInlineStart: space["5"],
     paddingInlineEnd: space["4"],
     borderRadius: radius.xl,
     cornerShape: radius.shape,
   },
   words: {
+    alignSelf: "start",
     position: "relative",
     display: "grid",
     gridTemplateColumns: "minmax(0, 1fr)",
@@ -69,9 +72,10 @@ export const agentCardStyles = stylex.create({
 const styles = stylex.create({
   host: { display: "grid", minWidth: 0, height: "100%" },
   link: { height: "100%" },
-  // Fade a single layer so neither its gradient nor the words need to be redrawn.
+  // Keep the Orb's hue. Equal lightness and chroma keep the pale wash equally
+  // legible for the brighter greens and the deeper reds on a light card.
   wash: (colour: string) => ({
-    backgroundImage: `linear-gradient(to left, light-dark(color-mix(in srgb, ${colour} 16%, transparent), color-mix(in srgb, ${colour} 22%, transparent)), transparent 54%)`,
+    backgroundImage: `linear-gradient(to left, light-dark(oklch(from ${colour} 0.69 0.135 h / 20%), color-mix(in srgb, ${colour} 22%, transparent)), transparent 54%)`,
   }),
   ground: {
     position: "absolute",
@@ -113,6 +117,12 @@ const styles = stylex.create({
     transitionDuration: duration.hover,
     transitionTimingFunction: duration.ease,
   },
+  twoLines: {
+    display: "-webkit-box",
+    WebkitBoxOrient: "vertical",
+    WebkitLineClamp: 2,
+    overflow: "hidden",
+  },
   job: {
     fontSize: font.textSm,
     lineHeight: font.textSmLine,
@@ -129,7 +139,8 @@ const styles = stylex.create({
   make: {
     gridTemplateColumns: "auto minmax(0, 1fr)",
     columnGap: space["4"],
-    borderWidth: 1,
+    paddingBlock: `calc(${space["5"]} - ${size.hairline})`,
+    borderWidth: size.hairline,
     borderStyle: "dashed",
     borderColor: colors.border,
     backgroundColor: {
@@ -144,6 +155,8 @@ const styles = stylex.create({
     transitionTimingFunction: duration.ease,
   },
   makeBadge: {
+    alignSelf: "start",
+    marginBlockStart: space["1"],
     display: "grid",
     placeItems: "center",
     width: "2.5rem",
@@ -179,7 +192,7 @@ export const NewAgentCard = ({
       <Heading level={2} size="xs">
         <span {...stylex.props(styles.line, styles.name)}>{title}</span>
       </Heading>
-      <span {...stylex.props(styles.line, styles.job)}>{line}</span>
+      <span {...stylex.props(styles.twoLines, styles.job)}>{line}</span>
     </span>
   </Link>
 );
@@ -203,8 +216,10 @@ export const AgentCard = ({
   status,
 }: AgentCardProps) => {
   const description = useId();
+  const { host, orb } = useCardGaze(paused);
   return (
     <span
+      ref={host}
       data-slot="agent-card"
       data-paused={paused ? "" : undefined}
       {...stylex.props(agentCardMarker, styles.host)}
@@ -238,7 +253,13 @@ export const AgentCard = ({
               <Heading level={2} size="xs">
                 <span {...stylex.props(styles.line, styles.name)}>{name}</span>
               </Heading>
-              <span id={description} {...stylex.props(styles.line, styles.job)}>
+              <span
+                id={description}
+                {...stylex.props(
+                  status === undefined ? styles.twoLines : styles.line,
+                  styles.job
+                )}
+              >
                 {job}
               </span>
               {status === undefined ? null : (
@@ -252,6 +273,7 @@ export const AgentCard = ({
               )}
             </span>
             <span
+              ref={orb}
               data-slot="agent-card-orb"
               {...stylex.props(agentCardStyles.orb)}
             >

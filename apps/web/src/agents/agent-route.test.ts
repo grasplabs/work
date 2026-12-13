@@ -83,7 +83,6 @@ const answers = (
     claire,
     { ...claire, id: "agent-milan", name: "Milan" },
   ],
-  "connections.agentsUsage": () => [],
   "connections.offeredAgents": () => [],
   ...over,
 });
@@ -314,10 +313,8 @@ describe("the Agents page's read", () => {
       admin: [
         [
           "connections.agents",
-          "connections.agentsUsage",
           "connections.offeredAgents",
           "connections.ownAgents",
-          "connections.stephenReach",
           "members.list",
           "orgSettings.ownAgents",
         ],
@@ -326,10 +323,7 @@ describe("the Agents page's read", () => {
       shown: {
         state: "ready",
         data: {
-          managed: {
-            agents: [{ id: firstAgentId }, claire, { id: "agent-milan" }],
-            teams: reach.teams,
-          },
+          managed: [{ id: firstAgentId }, claire, { id: "agent-milan" }],
         },
       },
     });

@@ -25,6 +25,7 @@ import { AgentCard, agentCardStyles, NewAgentCard } from "./agent-card.tsx";
 import { wakesOn } from "./agent-facts.tsx";
 import { OfferedAgents } from "./agent-share.tsx";
 import { AgentsOff } from "./agents-off.tsx";
+import { CardGlances } from "./card-gaze.tsx";
 import { AgentOrb } from "./orb/agent-orb.tsx";
 import { paletteOf, stephensPalette } from "./orb/palette.ts";
 import { weekOf } from "./schedule-read.ts";
@@ -261,53 +262,55 @@ export const AgentsOverview = ({
     );
   return (
     <CalmPage>
-      <div {...stylex.props(pageText.text)}>
-        <AgentsOff />
-        {/* Nothing at the header's end: New agent is the grid's first card. */}
-        <PageHeader title={t`Agents`} />
-        {none ? (
-          <Empty size="lg">
-            <EmptyHeader>
-              <Waiting />
-              <EmptyTitle>{t`No agents yet`}</EmptyTitle>
-              {/* Only who can make one is told what to do. */}
-              {emptyLine === undefined ? null : (
-                <EmptyDescription>{emptyLine}</EmptyDescription>
+      <CardGlances>
+        <div {...stylex.props(pageText.text)}>
+          <AgentsOff />
+          {/* Nothing at the header's end: New agent is the grid's first card. */}
+          <PageHeader title={t`Agents`} />
+          {none ? (
+            <Empty size="lg">
+              <EmptyHeader>
+                <Waiting />
+                <EmptyTitle>{t`No agents yet`}</EmptyTitle>
+                {/* Only who can make one is told what to do. */}
+                {emptyLine === undefined ? null : (
+                  <EmptyDescription>{emptyLine}</EmptyDescription>
+                )}
+              </EmptyHeader>
+              {newAgent === undefined ? null : (
+                <EmptyContent>{newAgent}</EmptyContent>
               )}
-            </EmptyHeader>
-            {newAgent === undefined ? null : (
-              <EmptyContent>{newAgent}</EmptyContent>
-            )}
-          </Empty>
-        ) : null}
-        {!none && managed !== undefined ? (
-          <AgentTabs
-            agents={managed}
-            company={company}
-            makes={makes}
-            makesOwn={makesOwn}
-            mine={own}
-            onTab={onTab}
-            tab={tab}
-          />
-        ) : null}
-        {!none && managed === undefined ? (
-          <section {...stylex.props(styles.group)}>
-            <SectionHeader
-              description={t`Only you see and ask these.`}
-              size="sm"
-              title={t`Yours`}
+            </Empty>
+          ) : null}
+          {!none && managed !== undefined ? (
+            <AgentTabs
+              agents={managed}
+              company={company}
+              makes={makes}
+              makesOwn={makesOwn}
+              mine={own}
+              onTab={onTab}
+              tab={tab}
             />
-            <AgentGrid
-              agents={own}
-              scope="mine"
-              createLine={makesOwn ? t`Set it up just for you.` : undefined}
-            />
-          </section>
-        ) : null}
-        {/* Without tabs, what an admin keeps of the company stands under the cards. */}
-        {none || managed === undefined ? company : null}
-      </div>
+          ) : null}
+          {!none && managed === undefined ? (
+            <section {...stylex.props(styles.group)}>
+              <SectionHeader
+                description={t`Only you see and ask these.`}
+                size="sm"
+                title={t`Yours`}
+              />
+              <AgentGrid
+                agents={own}
+                scope="mine"
+                createLine={makesOwn ? t`Set it up just for you.` : undefined}
+              />
+            </section>
+          ) : null}
+          {/* Without tabs, what an admin keeps of the company stands under the cards. */}
+          {none || managed === undefined ? company : null}
+        </div>
+      </CardGlances>
     </CalmPage>
   );
 };
