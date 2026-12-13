@@ -235,20 +235,6 @@ const snooze = async (id: string) => {
   );
 };
 
-/** The list's rows: each one's words, and whether it is the one looked at. */
-const rows = () =>
-  [
-    ...document.querySelectorAll<HTMLElement>(
-      '[aria-label="What waits on you"] a'
-    ),
-  ].map((row) => ({
-    title: row.textContent.trim(),
-    current: row.getAttribute("aria-current") !== null,
-    done:
-      (row.closest("li")?.querySelector('[aria-label="Done"]') ?? null) !==
-      null,
-  }));
-
 /** The cards, by their items, in the order Home shows them. */
 const order = () =>
   [...document.querySelectorAll<HTMLElement>("[data-home-item]")].map(
@@ -1052,7 +1038,7 @@ describe("Home", () => {
     });
   });
 
-  it("makes the person's brief when they press for it, and shows it as plain lines under one line of when it was made", async () => {
+  it("lays out the person's day when they press for it: today's meetings, tomorrow's, mail that waits, then the rest, a line each, under one line of when it was made", async () => {
     await openHome({
       items: [],
       accounts: [{ scope: "personal", status: "active" }],
@@ -1069,18 +1055,71 @@ describe("Home", () => {
       said: briefSaid() === briefLine(),
       again: buttonIn(document, "Make a new brief") !== undefined,
       after: /^Made .+ from your apps\.$/u.test(briefLine() ?? ""),
-      summary: brief?.textContent.includes("A quiet week."),
-      links: brief?.querySelectorAll("p a, li a").length,
+      groups: [...(brief?.querySelectorAll("section") ?? [])].map((group) => [
+        group.querySelector("h3")?.textContent,
+        ...[...group.querySelectorAll("li")].map((row) =>
+          row.querySelector("button")?.getAttribute("aria-label")
+        ),
+      ]),
+      links: brief?.querySelectorAll("a").length,
     }).toStrictEqual({
-      before: "No brief made yet.",
+      before: "No brief made today yet.",
       saidBefore: "",
       said: true,
       again: true,
       after: true,
-      summary: true,
+      groups: [
+        [
+          "Today's meetings",
+          "Prepare for “Quarterly review with Acme”, from Google Workspace",
+        ],
+        [
+          "Tomorrow's meetings",
+          "Prepare for “Planning with Acme”, from Google Workspace",
+        ],
+        [
+          "Waiting for your answer",
+          "Draft a reply to “Lena asks for the signed contract”, from Google Workspace",
+        ],
+        [
+          "Also worth knowing",
+          "Plan a meeting about “Invoices are due Friday”, from Google Workspace",
+        ],
+      ],
       links: 0,
     });
   });
+
+  it.each([
+    ["with its words", 0],
+    ["with its mark", 1],
+  ])(
+    "starts a chat from a line of the day's action %s, its first prompt sent, built from the line Home shows",
+    async (_form, which) => {
+      const { asked } = await openHome({
+        items: [],
+        models: ["model-1"],
+        accounts: [{ scope: "personal", status: "active" }],
+        briefReads: ["connection-0"],
+      });
+      await untilLine();
+      await press(buttonIn(document, "Make a brief"));
+      // The action in both its forms, by its name: the column shows one.
+      const named = [...document.querySelectorAll("button")].filter(
+        (each) =>
+          each.getAttribute("aria-label") ===
+          "Draft a reply to “Lena asks for the signed contract”, from Google Workspace"
+      );
+      await press(named[which]);
+      await vi.waitFor(() => {
+        expect(asked.sent).toHaveLength(1);
+      });
+
+      expect(asked.sent).toStrictEqual([
+        "Draft a reply to the mail “Lena asks for the signed contract”. Find it in my mail and write a draft for me to check. Don't send anything.",
+      ]);
+    }
+  );
 
   it("says in its one line that a brief had nothing new to show", async () => {
     await openHome({
@@ -1170,7 +1209,7 @@ describe("Home", () => {
     }).toStrictEqual({ line: "No apps chosen yet.", disabled: "true" });
   });
 
-  it("says no app is chosen of a brief made from none", async () => {
+  it("takes a brief made from no app for none: no brief today while an app is chosen, and no app chosen once none is", async () => {
     await openHome({
       items: [],
       accounts: [{ scope: "personal", status: "active" }],
@@ -1180,7 +1219,18 @@ describe("Home", () => {
     });
     await untilLine();
     await press(buttonIn(document, "Make a brief"));
-    expect(briefLine()).toBe("No apps chosen yet.");
+    const chosen = {
+      line: briefLine(),
+      make: buttonIn(document, "Make a brief") !== undefined,
+    };
+    await chooseNoApp();
+    await vi.waitFor(() => {
+      expect(briefLine()).toBe("No apps chosen yet.");
+    });
+    expect(chosen).toStrictEqual({
+      line: "No brief made today yet.",
+      make: true,
+    });
   });
 
   it("keeps Preferences open when the brief's first read arrives, and what a newer read said", async () => {
@@ -1203,7 +1253,7 @@ describe("Home", () => {
       )
     );
     await vi.waitFor(() => {
-      expect(briefLine()).toBe("No brief made yet.");
+      expect(briefLine()).toBe("No brief made today yet.");
     });
     await press(buttonIn(document, "Preferences"));
     await releaseBrief();
@@ -1213,7 +1263,7 @@ describe("Home", () => {
       open: dialog !== null,
       focused: dialog?.contains(document.activeElement) ?? false,
     }).toStrictEqual({
-      line: "No brief made yet.",
+      line: "No brief made today yet.",
       open: true,
       focused: true,
     });
@@ -1236,7 +1286,7 @@ describe("Home", () => {
     });
     await press(buttonIn(section, "Try again"));
     await vi.waitFor(() => {
-      expect(briefLine()).toBe("No brief made yet.");
+      expect(briefLine()).toBe("No brief made today yet.");
     });
     expect(line).toBe("Your brief is being made. Wait a moment.Try again");
   });
@@ -1259,7 +1309,7 @@ describe("Home", () => {
     });
     await press(buttonIn(section, "Try again"));
     await vi.waitFor(() => {
-      expect(briefLine()).toBe("No brief made yet.");
+      expect(briefLine()).toBe("No brief made today yet.");
     });
     expect({
       failed,
@@ -1293,7 +1343,7 @@ describe("Home", () => {
       )
     );
     await vi.waitFor(() => {
-      expect(briefLine()).toBe("No brief made yet.");
+      expect(briefLine()).toBe("No brief made today yet.");
     });
 
     expect({
@@ -1352,7 +1402,7 @@ describe("Home", () => {
       [...document.querySelectorAll('[role="dialog"] section h3')].map(
         (heading) => heading.textContent
       )
-    ).toStrictEqual(["Connectors", "Preferences"]);
+    ).toStrictEqual(["Work account", "Connectors", "Preferences"]);
   });
 
   it("shows a clear day when the person has connected their own account", async () => {
@@ -1393,7 +1443,6 @@ describe("Home", () => {
         buttonIn(notice, "Mark done") !== undefined,
         notice.textContent.includes("Open the App"),
       ],
-      rows: rows().map(({ title }) => title),
     }).toStrictEqual({
       write: [true, true, true],
       writeDone: undefined,
@@ -1402,11 +1451,6 @@ describe("Home", () => {
       writeMark: true,
       answer: true,
       notice: [true, true, true],
-      rows: [
-        "Approve Create an invoice on Custom ERP (ops@acme.test)?",
-        "Invoices overdue",
-        "Who signs off on travel?",
-      ],
     });
   });
 
@@ -1435,7 +1479,7 @@ describe("Home", () => {
     });
   });
 
-  it("keeps a card that left in its place for the visit, saying in a word what became of it and when, with its row ticked while settled and gone while marked done", async () => {
+  it("keeps a card that left in its place for the visit, saying in a word what became of it and when", async () => {
     const sent = heldWrite(
       heldAction({
         id: "write-2",
@@ -1491,7 +1535,6 @@ describe("Home", () => {
         buttonIn(card(sent.id), "Undo"),
         buttonIn(card("appMessage:note-2"), "Undo") !== undefined,
       ],
-      rows: rows().map(({ title, done }) => ({ title, done })),
       counts: counts(),
     }).toStrictEqual({
       order: before,
@@ -1501,17 +1544,6 @@ describe("Home", () => {
         "Declined: Approve Send an invoice on Custom ERP (ops@acme.test)?",
       marks: [true, false],
       undo: [undefined, undefined, true],
-      rows: [
-        {
-          title: "Approve Create an invoice on Custom ERP (ops@acme.test)?",
-          done: true,
-        },
-        {
-          title: "Approve Send an invoice on Custom ERP (ops@acme.test)?",
-          done: true,
-        },
-        { title: "Who signs off on travel?", done: false },
-      ],
       counts: { home: 1, sidebar: 1 },
     });
   });
@@ -1546,96 +1578,6 @@ describe("Home", () => {
     expect(
       buttonIn(card("heldWrite:write-1"), "Custom ERP (ops@acme.test)")
     ).toBeDefined();
-  });
-
-  it("lights the row of the card scrolled to, and of the card a row picks", async () => {
-    await openHome({
-      items: [heldWrite(), appMessage("note-2", "Invoices overdue"), question],
-    });
-    // Laid out as when the first card has scrolled past and the second's
-    // top just went under the view's top: the second is the one looked at.
-    const tops: Record<string, number> = {
-      "heldWrite:write-1": -600,
-      "appMessage:note-2": -40,
-      "openQuestion:note-1": 900,
-    };
-    vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(
-      function rect(this: HTMLElement) {
-        return new DOMRect(0, tops[this.dataset.homeItem ?? ""] ?? 0, 0, 0);
-      }
-    );
-    const atFirst = rows().map(({ current }) => current);
-    const cards = document.querySelector('[aria-label="Cards"]');
-    await act(async () => {
-      window.dispatchEvent(new Event("scroll"));
-      // Whichever scrolls Home, the page or its pane, says so.
-      for (
-        let node = cards?.parentElement ?? null;
-        node !== null;
-        node = node.parentElement
-      ) {
-        node.dispatchEvent(new Event("scroll"));
-      }
-      await Promise.resolve();
-    });
-    await vi.waitFor(() => {
-      expect(rows().map(({ current }) => current)).toStrictEqual([
-        false,
-        true,
-        false,
-      ]);
-    });
-    await press(
-      document.querySelectorAll<HTMLElement>(
-        '[aria-label="What waits on you"] a'
-      )[2]
-    );
-
-    const picked = rows().map(({ current }) => current);
-    // Scrolled on from the card picked: the light follows the view, and the
-    // row the address still names is no longer the current one.
-    await act(async () => {
-      window.dispatchEvent(new Event("scrollend"));
-      for (
-        let node = cards?.parentElement ?? null;
-        node !== null;
-        node = node.parentElement
-      ) {
-        node.dispatchEvent(new Event("scrollend"));
-      }
-      await Promise.resolve();
-    });
-    await act(async () => {
-      for (
-        let node = cards?.parentElement ?? null;
-        node !== null;
-        node = node.parentElement
-      ) {
-        node.scrollTop = 300;
-        node.dispatchEvent(new Event("scroll"));
-      }
-      window.dispatchEvent(new Event("scroll"));
-      await Promise.resolve();
-    });
-    await vi.waitFor(() => {
-      expect(rows().map(({ current }) => current)).toStrictEqual([
-        false,
-        true,
-        false,
-      ]);
-    });
-
-    expect({
-      atFirst,
-      picked,
-      current: document.querySelectorAll(
-        '[aria-label="What waits on you"] [aria-current]'
-      ).length,
-    }).toStrictEqual({
-      atFirst: [false, false, false],
-      picked: [false, false, true],
-      current: 1,
-    });
   });
 
   it("asks about a card in the chat's empty box, its title quoted whole", async () => {

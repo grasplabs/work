@@ -6,9 +6,13 @@ import type {
   BrainMemoryPlace,
 } from "@grasp-os/shared/brain-memories";
 import { brainGapErrors } from "@grasp-os/shared/brain-records";
-import { homePreferencesErrors } from "@grasp-os/shared/home-preferences";
+import {
+  homeBriefFormat,
+  homePreferencesErrors,
+} from "@grasp-os/shared/home-preferences";
 import type {
   HomeBrief,
+  HomeBriefEntry,
   HomePreferencesView,
 } from "@grasp-os/shared/home-preferences";
 import { connectionIdSchema } from "@grasp-os/shared/ids";
@@ -378,17 +382,43 @@ export const openHome = async ({
             ? []
             : chosen.preferences.enabledConnectionIds;
         await making;
+        // Made now, with a meeting later today and one tomorrow morning.
+        const now = new Date();
+        const today = new Date(now);
+        today.setHours(23, 30, 0, 0);
+        const tomorrow = new Date(now);
+        tomorrow.setDate(now.getDate() + 1);
+        tomorrow.setHours(9, 0, 0, 0);
+        const cites = from.map((connectionId) => ({
+          key: `sync:${connectionId}/1/a`,
+          connectionId,
+        }));
+        const entries: HomeBriefEntry[] = [
+          {
+            kind: "reply",
+            text: "Lena asks for the signed contract",
+            at: null,
+            cites,
+          },
+          {
+            kind: "meeting",
+            text: "Planning with Acme",
+            at: tomorrow.toISOString(),
+            cites,
+          },
+          {
+            kind: "meeting",
+            text: "Quarterly review with Acme",
+            at: today.toISOString(),
+            cites,
+          },
+          { kind: "other", text: "Invoices are due Friday", at: null, cites },
+        ];
         brief = {
-          madeAt: at,
+          format: homeBriefFormat,
+          madeAt: now.toISOString(),
           since: at,
-          summary: emptyBrief ? "" : "A quiet week.",
-          points: (emptyBrief ? [] : [0]).map(() => ({
-            text: "Acme sent a quote.",
-            cites: from.map((connectionId) => ({
-              key: `sync:${connectionId}/1/a`,
-              connectionId,
-            })),
-          })),
+          entries: emptyBrief ? [] : entries,
           sources: from.map((connectionId) => ({
             connectionId,
             // As connect names the person's own work accounts.

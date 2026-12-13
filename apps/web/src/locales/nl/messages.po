@@ -461,7 +461,7 @@ msgstr "{count, plural, one {# overdracht} other {# overdrachten}}"
 msgid "{count, plural, one {# item} other {# items}}"
 msgstr "{count, plural, one {# item} other {# items}}"
 
-#: src/home/home-list-foot.tsx
+#: src/home/home-later.tsx
 msgid "{count, plural, one {# later} other {# later}}"
 msgstr "{count, plural, one {# voor later} other {# voor later}}"
 
@@ -3201,6 +3201,10 @@ msgstr "Neem mijn gesprek ook op (optioneel)"
 msgid "Also worked on"
 msgstr "Ook aan gewerkt"
 
+#: src/home/home-brief.tsx
+msgid "Also worth knowing"
+msgstr "Ook goed om te weten"
+
 #: src/workflows/step-inspector.tsx
 msgctxt "when a workflow step runs"
 msgid "Always"
@@ -4330,7 +4334,7 @@ msgid "Back 10 seconds"
 msgstr "10 seconden terug"
 
 #: src/home/home-card-head.tsx
-#: src/home/home-list-foot.tsx
+#: src/home/home-later.tsx
 msgid "Back at {back}"
 msgstr "Terug op {back}"
 
@@ -4555,12 +4559,12 @@ msgstr "Praat me bij over vandaag"
 msgid "Briefing desk"
 msgstr "Briefingdesk"
 
-#: src/home/home-list-foot.tsx
+#: src/home/home-later.tsx
 msgctxt "puts a card off until later back on Home"
 msgid "Bring back"
 msgstr "Terughalen"
 
-#: src/home/home-list-foot.tsx
+#: src/home/home-later.tsx
 msgid "Bring back: {title}"
 msgstr "Terughalen: {title}"
 
@@ -7582,7 +7586,6 @@ msgstr "klaar"
 #: src/apps/blueprints.tsx
 #: src/drafts/share-with-team.tsx
 #: src/frame/ui-words.tsx
-#: src/home/home-list.tsx
 #: src/home/home-setup.tsx
 #: src/settings/add-connection/words.ts
 #: src/settings/event-sources.tsx
@@ -7751,6 +7754,22 @@ msgstr "Schrijf een eerste versie van de klantnieuwsbrief van deze week"
 #: src/connections/connector-prompts.ts
 msgid "Draft a friendly reminder for everyone who hasn't signed yet"
 msgstr "Schrijf een vriendelijke herinnering voor iedereen die nog niet heeft getekend"
+
+#: src/home/home-brief.tsx
+msgid "Draft a reply"
+msgstr "Antwoord opstellen"
+
+#: src/home/home-brief.tsx
+msgid "Draft a reply to “{text}”"
+msgstr "Antwoord op ‘{text}’ opstellen"
+
+#: src/home/home-brief.tsx
+msgid "Draft a reply to “{text}”, from {from}"
+msgstr "Antwoord op ‘{text}’ uit {from} opstellen"
+
+#: src/home/home-brief.tsx
+msgid "Draft a reply to the mail “{text}”. Find it in my mail and write a draft for me to check. Don't send anything."
+msgstr "Stel een antwoord op de mail ‘{text}’ op. Zoek hem in mijn mail en schrijf een concept dat ik kan nakijken. Verstuur niets."
 
 #: src/connections/connector-prompts.ts
 msgid "Draft a short cash update for the leadership team"
@@ -9337,7 +9356,7 @@ msgstr "Bijvoorbeeld Personio of Twinfield"
 msgid "For example: read new hires and prepare their first day"
 msgstr "Bijvoorbeeld: nieuwe medewerkers lezen en hun eerste dag voorbereiden"
 
-#: src/home/home-list-foot.tsx
+#: src/home/home-later.tsx
 msgid "For later"
 msgstr "Voor later"
 
@@ -9449,7 +9468,6 @@ msgid "From"
 msgstr "Van"
 
 #: src/agents/agent-share.tsx
-#: src/home/home-brief.tsx
 msgid "From {from}"
 msgstr "Van {from}"
 
@@ -13738,8 +13756,8 @@ msgid "No billing details yet"
 msgstr "Nog geen factuurgegevens"
 
 #: src/home/home-brief.tsx
-msgid "No brief made yet."
-msgstr "Nog geen samenvatting gemaakt."
+msgid "No brief made today yet."
+msgstr "Vandaag nog geen samenvatting gemaakt."
 
 #: src/workflows/business-process.tsx
 msgid "No business process"
@@ -16238,6 +16256,22 @@ msgstr "Plekken"
 msgid "Plan"
 msgstr "Abonnement"
 
+#: src/home/home-brief.tsx
+msgid "Plan a meeting"
+msgstr "Afspraak plannen"
+
+#: src/home/home-brief.tsx
+msgid "Plan a meeting about “{text}”"
+msgstr "Afspraak over ‘{text}’ plannen"
+
+#: src/home/home-brief.tsx
+msgid "Plan a meeting about “{text}”, from {from}"
+msgstr "Afspraak over ‘{text}’ uit {from} plannen"
+
+#: src/home/home-brief.tsx
+msgid "Plan a meeting about “{text}”. Find a time that works in my calendar and draft the invitation for me to check. Don't send anything."
+msgstr "Plan een afspraak over ‘{text}’. Zoek een tijd die past in mijn agenda en stel de uitnodiging op zodat ik die kan nakijken. Verstuur niets."
+
 #: src/apps/app-ideas.ts
 msgid "Plan each hire’s first week."
 msgstr "Plan de eerste werkweek."
@@ -16313,6 +16347,26 @@ msgstr "Voorkeur"
 #: src/home/home-preferences-part.tsx
 msgid "Preferences"
 msgstr "Voorkeuren"
+
+#: src/home/home-brief.tsx
+msgid "Prepare"
+msgstr "Voorbereiden"
+
+#: src/home/home-brief.tsx
+msgid "Prepare for “{text}”"
+msgstr "Voorbereiden op ‘{text}’"
+
+#: src/home/home-brief.tsx
+msgid "Prepare for “{text}”, from {from}"
+msgstr "Voorbereiden op ‘{text}’ uit {from}"
+
+#: src/home/home-brief.tsx
+msgid "Prepare me for the meeting “{text}” at {time}. Find what I need to know in my calendar and mail, and list it briefly."
+msgstr "Bereid me voor op de afspraak ‘{text}’ om {time}. Zoek in mijn agenda en mail wat ik moet weten en zet het kort op een rij."
+
+#: src/home/home-brief.tsx
+msgid "Prepare me for the meeting “{text}”. Find what I need to know in my calendar and mail, and list it briefly."
+msgstr "Bereid me voor op de afspraak ‘{text}’. Zoek in mijn agenda en mail wat ik moet weten en zet het kort op een rij."
 
 #: src/agents/agent-templates.ts
 msgid "Prepare meetings"
@@ -19158,7 +19212,6 @@ msgstr "Weer tonen"
 
 #: src/chat/sidebar-chats.tsx
 #: src/frame/ui-words.tsx
-#: src/home/home-list-foot.tsx
 #: src/routes/_shell.brain.$noteId.tsx
 msgid "Show all"
 msgstr "Alles tonen"
@@ -19216,7 +19269,6 @@ msgstr "Sleutel tonen"
 #: src/chat/held-writes.tsx
 #: src/connections/app/words.ts
 #: src/frame/ui-words.tsx
-#: src/home/home-list-foot.tsx
 #: src/routes/_shell.brain.$noteId.tsx
 msgid "Show less"
 msgstr "Minder tonen"
@@ -23695,6 +23747,10 @@ msgstr "De e-maillimiet van vandaag is bereikt. Grasp verstuurt tot {limit} e-ma
 msgid "Today’s email limit is reached. The rest go out over the coming days."
 msgstr "De e-maillimiet van vandaag is bereikt. De rest gaat de komende dagen de deur uit."
 
+#: src/home/home-brief.tsx
+msgid "Today's meetings"
+msgstr "Afspraken vandaag"
+
 #: src/agents/agent-templates.ts
 msgid "Today's meetings in the calendar."
 msgstr "De vergaderingen van vandaag in de agenda."
@@ -23715,6 +23771,10 @@ msgstr "Morgen {time}"
 #: src/interview/start.tsx
 msgid "Tomorrow morning"
 msgstr "Morgenochtend"
+
+#: src/home/home-brief.tsx
+msgid "Tomorrow's meetings"
+msgstr "Afspraken morgen"
 
 #: src/onboarding/documents-step.tsx
 msgid "Too large to read"
@@ -24826,6 +24886,10 @@ msgstr "Wacht op meer stemmen"
 msgid "Waiting for you"
 msgstr "Wacht op jou"
 
+#: src/home/home-brief.tsx
+msgid "Waiting for your answer"
+msgstr "Wacht op je antwoord"
+
 #: src/apps/app-workspace.tsx
 #: src/frame/setting-up.tsx
 msgid "Waiting for your answer in the chat."
@@ -25556,7 +25620,6 @@ msgstr "Wat van de sporen te tonen"
 msgid "What to talk about"
 msgstr "Waarover je praat"
 
-#: src/home/home-list.tsx
 #: src/home/home-pending.tsx
 msgid "What waits on you"
 msgstr "Wat op je wacht"

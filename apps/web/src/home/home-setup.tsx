@@ -35,6 +35,7 @@ import type { ReactNode } from "react";
 import { appStateFor } from "../connections/app-of.tsx";
 import {
   canConnect,
+  membersConnect,
   signInAgainTarget,
 } from "../connections/connect-dialog.tsx";
 import { useNoteOf } from "../connections/connector-row.tsx";
@@ -362,6 +363,17 @@ export const HomeSetup = ({
     read?.known ?? nothingKnown
   ).map(({ integration }) => integration);
   const others = [...connected, ...recommended].slice(0, shownAtMost);
+  // A full Home reads no work accounts of its own (routes/_shell.inbox.tsx
+  // reads them only for a first run): then they come from this read.
+  const accounts =
+    suites.length > 0
+      ? suites
+      : integrations.filter(
+          (integration) =>
+            integration.suite === true &&
+            integration.offered &&
+            membersConnect(integration)
+        );
   const account = t`Work account`;
   const apps = t`Connectors`;
   return (
@@ -380,10 +392,10 @@ export const HomeSetup = ({
         <DialogBody>
           {/* Offered only while no work account is connected: with none to
               offer, the part is left out rather than shown empty. */}
-          {suites.length === 0 ? null : (
+          {accounts.length === 0 ? null : (
             <Part title={account}>
               <ItemGroup aria-label={account} separated>
-                {suites.map((suite) => {
+                {accounts.map((suite) => {
                   const integration = latest(suite);
                   return (
                     <Row

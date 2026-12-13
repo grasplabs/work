@@ -6,7 +6,7 @@ import type { Page } from "@playwright/test";
 
 import { coreAnswers } from "./core-answers.ts";
 import { test } from "./csp.ts";
-import { inboxList, showAll, toItem } from "./inbox.ts";
+import { inboxCards, toItem } from "./inbox.ts";
 import { approvalDrawn, modelScripts } from "./model-scripts.ts";
 import { peopleIn } from "./people.ts";
 import type { Person } from "./people.ts";
@@ -63,22 +63,21 @@ const pick = async (page: Page, person: Person): Promise<void> => {
 };
 
 /**
- * Opens on Home the decision a run of workflow `name` asks:
+ * Brings into view on Home the decision a run of workflow `name` asks:
  * read again until it is there, as Home reads once and the run asks
  * on its own time, after its start or delivery was answered.
  */
 const decisionIn = async (page: Page, name: string): Promise<void> => {
-  const listed = inboxList(page)
-    .getByRole("link")
+  const listed = inboxCards(page)
+    .getByRole("region")
     .filter({ hasText: new RegExp(name, "u") })
     .first();
   await expect(async () => {
     await page.goto("/inbox");
-    await showAll(page);
-    // However long a read takes: then it is listed, or not yet.
-    await expect(listed).toBeVisible(pageRead);
+    // However long a read takes: then it is shown, or not yet.
+    await expect(listed).toBeAttached(pageRead);
   }).toPass(untilItHappens);
-  await listed.click();
+  await listed.scrollIntoViewIfNeeded();
 };
 
 /**
@@ -206,7 +205,7 @@ test("a builder draws an approval with Grasp, an admin names who answers it, the
   // The approver finds the decision on Home.
   const asDecider = await pageOf(decider);
   await decisionIn(asDecider, name);
-  // Opened beside the list, to be answered there: what it asks.
+  // Its card, to be answered there: what it asks.
   await expect(
     asDecider.getByRole("region", { name: "Approve invoice INV-42" })
   ).toBeVisible(pageRead);

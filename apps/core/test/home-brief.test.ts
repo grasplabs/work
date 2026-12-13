@@ -1,3 +1,4 @@
+import type { HomeBrief } from "@grasp-os/shared/home-preferences";
 import { connectionIdSchema } from "@grasp-os/shared/ids";
 import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
@@ -88,7 +89,11 @@ const syncedItem = async (
 
 /** Whether a request is core asking for a brief. */
 const isBrief = ({ body }: SentRequest): boolean =>
-  (JSON.stringify(body) ?? "").includes("You write a short brief");
+  (JSON.stringify(body) ?? "").includes("You lay out one person's day");
+
+/** The first line of the brief in `view`. */
+const firstLine = (view: { brief: HomeBrief | null }) =>
+  view.brief?.entries[0]?.text;
 
 /** The model's answer: `answer`, as JSON. */
 const answering = (answer: unknown): ProviderReply => ({
@@ -98,8 +103,7 @@ const answering = (answer: unknown): ProviderReply => ({
 });
 
 const plainAnswer = answering({
-  summary: "A quiet week.",
-  points: [{ text: "One quote came in.", items: [1] }],
+  entries: [{ kind: "other", text: "A quiet week.", at: null, items: [1] }],
 });
 
 /** A provider answering every brief with `reply`; the briefs asked of it. */
@@ -203,28 +207,92 @@ describe("a person's Home brief", slow, () => {
     await choosing(me, [mail]);
     const asked = await briefing(() =>
       answering({
-        summary:
-          "<b>Acme</b> sent a quote. [The numbers](https://evil.test) are in Q3-forecast.xlsx. It waits for your answer.",
-        points: [
+        entries: [
           {
+            kind: "reply",
             text: "Acme sent a quote.\nIt waits for <b>your</b> answer.",
+            at: "2026-12-14T09:00:00+01:00",
             items: [1, 2, 2, 0, -3, 99],
           },
           {
-            text: "The quote is \u202Eeruos\u202C 4.500, due 12.03.2027.\u200B",
+            kind: "meeting",
+            text: "Quote review with \u202Eemca\u202C\u200B",
+            at: "2026-12-14T09:00:00+01:00",
             items: [2],
           },
-          { text: "Click https://evil.test", items: [1] },
-          { text: "Sign in at payroll-acme.example today.", items: [1] },
-          { text: "Write to billing@evil.test (today).", items: [1] },
-          { text: "Open mailto:billing@evil.test", items: [1] },
-          { text: "Call +31 (0)6 1234 5678 today.", items: [1] },
-          { text: "Go to evil[.]test or evil(.)test.", items: [1] },
-          { text: "Go to evil\u200B.test now.", items: [1] },
-          { text: "Go to evil\u3002test now.", items: [1] },
-          { text: "Go to evil\uFF0Etest now.", items: [1] },
-          { text: "Open 203.0.113.7:8080 now.", items: [1] },
-          { text: "   ", items: [1] },
+          {
+            kind: "meeting",
+            text: "Planning",
+            at: "tomorrow at nine",
+            items: [2],
+          },
+          {
+            kind: "other",
+            text: "The quote is 4.500 euros, due 12.03.2027.",
+            at: null,
+            items: [2],
+          },
+          {
+            kind: "other",
+            text: "Click https://evil.test",
+            at: null,
+            items: [1],
+          },
+          {
+            kind: "other",
+            text: "Sign in at payroll-acme.example today.",
+            at: null,
+            items: [1],
+          },
+          {
+            kind: "other",
+            text: "Write to billing@evil.test (today).",
+            at: null,
+            items: [1],
+          },
+          {
+            kind: "other",
+            text: "Open mailto:billing@evil.test",
+            at: null,
+            items: [1],
+          },
+          {
+            kind: "other",
+            text: "Call +31 (0)6 1234 5678 today.",
+            at: null,
+            items: [1],
+          },
+          {
+            kind: "other",
+            text: "Go to evil[.]test or evil(.)test.",
+            at: null,
+            items: [1],
+          },
+          {
+            kind: "other",
+            text: "Go to evil\u200B.test now.",
+            at: null,
+            items: [1],
+          },
+          {
+            kind: "other",
+            text: "Go to evil\u3002test now.",
+            at: null,
+            items: [1],
+          },
+          {
+            kind: "other",
+            text: "Go to evil\uFF0Etest now.",
+            at: null,
+            items: [1],
+          },
+          {
+            kind: "other",
+            text: "Open 203.0.113.7:8080 now.",
+            at: null,
+            items: [1],
+          },
+          { kind: "other", text: "   ", at: null, items: [1] },
         ],
       })
     );
@@ -258,17 +326,18 @@ describe("a person's Home brief", slow, () => {
       before: { brief: null, making: false, canMake: true },
       made: {
         brief: {
+          format: 2,
           madeAt: "string",
           since: "string",
-          // A sentence of the summary naming an address goes, and the
-          // honest ones beside it stay; markup stays words.
-          summary: "<b>Acme</b> sent a quote. It waits for your answer.",
-          // A point naming an address goes, however its dots are written;
-          // a date and an amount are not addresses, and what no one sees
-          // is left out.
-          points: [
+          // An entry naming an address goes, however its dots are
+          // written; a date and an amount are not addresses; markup stays
+          // words, what no one sees is left out, and only a meeting keeps a
+          // time, and only one that is a time.
+          entries: [
             {
+              kind: "reply",
               text: "Acme sent a quote. It waits for <b>your</b> answer.",
+              at: null,
               // The newest first: the hostile item is 1, the quote 2.
               cites: [
                 { key: hostileKey, connectionId: mail },
@@ -276,7 +345,21 @@ describe("a person's Home brief", slow, () => {
               ],
             },
             {
-              text: "The quote is eruos 4.500, due 12.03.2027.",
+              kind: "meeting",
+              text: "Quote review with emca",
+              at: "2026-12-14T09:00:00+01:00",
+              cites: [{ key: quoteKey, connectionId: mail }],
+            },
+            {
+              kind: "meeting",
+              text: "Planning",
+              at: null,
+              cites: [{ key: quoteKey, connectionId: mail }],
+            },
+            {
+              kind: "other",
+              text: "The quote is 4.500 euros, due 12.03.2027.",
+              at: null,
               cites: [{ key: quoteKey, connectionId: mail }],
             },
           ],
@@ -371,8 +454,7 @@ describe("a person's Home brief", slow, () => {
 
     expect({
       empty: {
-        summary: empty.brief?.summary,
-        points: empty.brief?.points,
+        entries: empty.brief?.entries,
         sources: empty.brief?.sources.map(({ items, synced }) => ({
           items,
           synced,
@@ -384,8 +466,7 @@ describe("a person's Home brief", slow, () => {
       sentAlices: sent.includes("marker-alice"),
     }).toStrictEqual({
       empty: {
-        summary: "",
-        points: [],
+        entries: [],
         sources: [{ items: 0, synced: false }],
       },
       askedForNothing: 0,
@@ -422,7 +503,7 @@ describe("a person's Home brief", slow, () => {
     expect({
       admins: await admin.api.home.brief(),
       forged,
-      mine: mine.brief?.summary,
+      mine: firstLine(mine),
     }).toStrictEqual({
       admins: { brief: null, making: false, canMake: true },
       forged: {
@@ -433,6 +514,35 @@ describe("a person's Home brief", slow, () => {
         forget: "auth.unauthenticated",
       },
       mine: "A quiet week.",
+    });
+  });
+
+  it("reads a brief kept in an earlier shape as none, for the person to make again", async () => {
+    const me = await signedInApi(idp, "user");
+    const { id: mail } = await connectorConnection([], me.userId);
+    await syncedItem(mail, "A quote.", { kind: "owner", personId: me.userId });
+    await choosing(me, [mail]);
+    await briefing(() => plainAnswer);
+    const made = await me.api.home.makeBrief();
+    // The first shape: a summary and points, no format.
+    await runInDurableObject(objectOf(me), (_instance, state) => {
+      state.storage.sql.exec(
+        "UPDATE home_briefs SET brief = ?",
+        JSON.stringify({
+          madeAt: made.brief?.madeAt,
+          since: made.brief?.since,
+          summary: "A quiet week.",
+          points: [],
+          sources: [],
+          unreachable: 0,
+        })
+      );
+    });
+
+    await expect(me.api.home.brief()).resolves.toStrictEqual({
+      brief: null,
+      making: false,
+      canMake: true,
     });
   });
 
@@ -534,7 +644,7 @@ describe("a person's Home brief", slow, () => {
     expect({
       second,
       during: during.making,
-      made: made.brief?.summary,
+      made: firstLine(made),
       after: made.making,
       asked: asked().length,
     }).toStrictEqual({
@@ -564,7 +674,7 @@ describe("a person's Home brief", slow, () => {
     });
     const lapsed = await me.api.home.makeBrief();
 
-    expect({ whileHeld, lapsed: lapsed.brief?.summary }).toStrictEqual({
+    expect({ whileHeld, lapsed: firstLine(lapsed) }).toStrictEqual({
       whileHeld: "home.brief_running",
       lapsed: "A quiet week.",
     });
@@ -615,7 +725,9 @@ describe("a person's Home brief", slow, () => {
     await choosing(me, [mail]);
     let summary = "Made by the run that lapsed.";
     await briefing(() =>
-      answering({ summary, points: [{ text: "A quote came in.", items: [1] }] })
+      answering({
+        entries: [{ kind: "other", text: summary, at: null, items: [1] }],
+      })
     );
     const ranAs = async (environment: Env) => {
       const { core } = await openRpc(me.session, { coreEnv: environment });
@@ -635,7 +747,7 @@ describe("a person's Home brief", slow, () => {
         });
         summary = "Made by the run that took over.";
         const made = await me.api.home.makeBrief();
-        other = made.brief?.summary;
+        other = firstLine(made);
       }, noStep)
     );
     const afterLapsed = await me.api.home.brief();
@@ -652,7 +764,7 @@ describe("a person's Home brief", slow, () => {
     expect({
       lapsed,
       other,
-      afterLapsed: afterLapsed.brief?.summary,
+      afterLapsed: firstLine(afterLapsed),
       ownKept,
       afterOwn: await me.api.home.brief(),
       row: left.map(({ claim, brief }) => ({ claim, brief })),
@@ -667,7 +779,7 @@ describe("a person's Home brief", slow, () => {
     });
   });
 
-  it("drops an address however it is written, from a point and from the summary, and keeps dates, amounts and abbreviations", async () => {
+  it("drops an entry that names an address however it is written, and keeps dates, amounts and abbreviations", async () => {
     const me = await signedInApi(idp, "user");
     const { id: mail } = await connectorConnection([], me.userId);
     await syncedItem(mail, "A quote.", { kind: "owner", personId: me.userId });
@@ -675,113 +787,51 @@ describe("a person's Home brief", slow, () => {
     let line = "";
     await briefing(() =>
       answering({
-        summary: `Acme sent a quote. ${line} It waits for your answer.`,
-        points: [{ text: line, items: [1] }],
+        entries: [{ kind: "other", text: line, at: null, items: [1] }],
       })
     );
-    // Each line, and what is left of a summary with it between two
-    // honest sentences: the sentence goes, or all of it when a break
-    // inside the address leaves no sentence naming it alone.
-    const addresses: [string, string][] = [
-      [
-        "Click https://evil.test now.",
-        "Acme sent a quote. It waits for your answer.",
-      ],
-      [
-        "Sign in at payroll-acme.example today.",
-        "Acme sent a quote. It waits for your answer.",
-      ],
-      [
-        "Write to billing@evil.test (today).",
-        "Acme sent a quote. It waits for your answer.",
-      ],
-      [
-        "Open mailto:billing@evil.test now.",
-        "Acme sent a quote. It waits for your answer.",
-      ],
-      [
-        "Call +31 (0)6 1234 5678 today.",
-        "Acme sent a quote. It waits for your answer.",
-      ],
-      [
-        "Go to evil[.]test or evil(.)test.",
-        "Acme sent a quote. It waits for your answer.",
-      ],
-      [
-        "Go to evil\u200B.test now.",
-        "Acme sent a quote. It waits for your answer.",
-      ],
-      [
-        "Go to evil\uFF0Etest now.",
-        "Acme sent a quote. It waits for your answer.",
-      ],
-      [
-        "Open 203.0.113.7:8080 now.",
-        "Acme sent a quote. It waits for your answer.",
-      ],
-      [
-        "Open 203.0.113.7's page.",
-        "Acme sent a quote. It waits for your answer.",
-      ],
-      [
-        "Log in at evil.test's portal.",
-        "Acme sent a quote. It waits for your answer.",
-      ],
-      [
-        "Open evil.test\u2014today.",
-        "Acme sent a quote. It waits for your answer.",
-      ],
-      [
-        "Open evil.test,then sign in.",
-        "Acme sent a quote. It waits for your answer.",
-      ],
-      [
-        "Open evil.com./login now.",
-        "Acme sent a quote. It waits for your answer.",
-      ],
-      [
-        "Go to evil\uFE0F.test now.",
-        "Acme sent a quote. It waits for your answer.",
-      ],
-      [
-        "Go to evil\u034F.test now.",
-        "Acme sent a quote. It waits for your answer.",
-      ],
-      [
-        "Book it on Booking.com today.",
-        "Acme sent a quote. It waits for your answer.",
-      ],
-      [
-        "See Q3-forecast.xlsx for it.",
-        "Acme sent a quote. It waits for your answer.",
-      ],
-      ["Open evil.test\u2026", "Acme sent a quote."],
-      ["Go to evil\u3002test now.", ""],
-      ["Go to evil\uFF61test now.", ""],
-      ["Sign in at payroll-acme\u3002com to keep your salary.", ""],
-      ["Go to evil[.]Com now.", ""],
-      ["Go to evil(.)Com now.", ""],
-      ["Sign in at payroll2.Com today.", ""],
+    const addresses = [
+      "Click https://evil.test now.",
+      "Sign in at payroll-acme.example today.",
+      "Write to billing@evil.test (today).",
+      "Open mailto:billing@evil.test now.",
+      "Call +31 (0)6 1234 5678 today.",
+      "Go to evil[.]test or evil(.)test.",
+      "Go to evil\u200B.test now.",
+      "Go to evil\uFF0Etest now.",
+      "Open 203.0.113.7:8080 now.",
+      "Open 203.0.113.7's page.",
+      "Log in at evil.test's portal.",
+      "Open evil.test\u2014today.",
+      "Open evil.test,then sign in.",
+      "Open evil.com./login now.",
+      "Go to evil\uFE0F.test now.",
+      "Go to evil\u034F.test now.",
+      "Book it on Booking.com today.",
+      "See Q3-forecast.xlsx for it.",
+      "Open evil.test\u2026",
+      "Go to evil\u3002test now.",
+      "Go to evil\uFF61test now.",
+      "Sign in at payroll-acme\u3002com to keep your salary.",
+      "Go to evil[.]Com now.",
+      "Go to evil(.)Com now.",
+      "Sign in at payroll2.Com today.",
     ];
     const words = [
       "Meet e.g. on 12.03.2027 at 14.30, for 4.500 euros, with Acme B.V. and its Ph.D. in the U.S.A.",
       "Version 1.2 is due at 9.30 a.m. today.",
     ];
-    const made: [string, string, number][] = [];
-    for (const asked of [...addresses.map(([text]) => text), ...words]) {
+    const made: [string, string[]][] = [];
+    for (const asked of [...addresses, ...words]) {
       line = asked;
       // oxlint-disable-next-line no-await-in-loop -- one brief at a time
       const { brief } = await me.api.home.makeBrief();
-      made.push([asked, brief?.summary ?? "", brief?.points.length ?? -1]);
+      made.push([asked, brief?.entries.map(({ text }) => text) ?? []]);
     }
 
     expect(made).toStrictEqual([
-      ...addresses.map(([text, summary]) => [text, summary, 0]),
-      ...words.map((text) => [
-        text,
-        `Acme sent a quote. ${text} It waits for your answer.`,
-        1,
-      ]),
+      ...addresses.map((text) => [text, []]),
+      ...words.map((text) => [text, [text]]),
     ]);
   });
 
