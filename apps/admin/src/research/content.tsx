@@ -112,6 +112,12 @@ const ContentEditor = ({
   const fixed = initial.slug === interviewSlug;
   const change = (next: boolean) => {
     if (!busy) {
+      if (next) {
+        setFeatured(initial.featured);
+        setPublished(initial.published);
+        setKind(initial.kind);
+        setSlug(initial.slug);
+      }
       setOpen(next);
       setError(null);
     }

@@ -154,10 +154,16 @@ describe("taking the platform build into a deploy's checkout", () => {
     const app = honest.filter((entry) =>
       entry.path.startsWith("apps/research/")
     );
-    const proxy = app.map((entry) => ({
+    const withAssets = app.map((entry) => ({
       ...entry,
       path: entry.path.replace("research/", "research/edge/"),
     }));
+    const proxy = withAssets.filter(
+      (entry) => !entry.path.includes("/assets/")
+    );
+    await expect(
+      unpackPlatform(archiveOf(withAssets), root, "research-edge")
+    ).rejects.toThrow("not what the build writes");
     await unpackPlatform(archiveOf(proxy), root, "research-edge");
     expect(
       readFileSync(

@@ -524,6 +524,26 @@ describe("Research", () => {
     expect(page.main()).not.toContain("Maya");
   });
 
+  it("shows personal suggestions alongside the participant’s facts without a persona score", async () => {
+    const page = await openAdmin(`/research/interviews?interview=${row.id}`, {
+      manageInterview: () => ({
+        type: "detail",
+        interview: {
+          ...interview,
+          assessment: {
+            score: null,
+            discovered: ["Manager approval"],
+            missed: [],
+            suggestions: ["Map the approval steps."],
+            pending: false,
+          },
+        },
+      }),
+    });
+    expect(page.main()).toContain("Map the approval steps.");
+    expect(page.main()).not.toContain("Persona results");
+  });
+
   it("shows feedback, persona results and connects suggestions to transcript lines, saving notes on the intended turn", async () => {
     const notes: LabDetail["notes"] = [];
     const detail: LabDetail = {
@@ -652,6 +672,20 @@ describe("Research", () => {
         expected: settings,
       },
     ]);
+  });
+
+  it("starts a fresh draft after cancelling a new publication", async () => {
+    await openAdmin("/research/content", { manageInterview: research({}) });
+    await press("New content");
+    await type('input[name="slug"]', "a-survey");
+    await choose('select[name="kind"]', "survey");
+    await press("Cancel");
+    await press("New content");
+    expect({
+      slug: document.querySelector<HTMLInputElement>('input[name="slug"]')
+        ?.value,
+      kind: selectOf('select[name="kind"]').value,
+    }).toStrictEqual({ slug: "", kind: "paper" });
   });
 
   it("edits published content against what was read and keeps the interview's slug and kind", async () => {

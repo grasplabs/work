@@ -13,6 +13,8 @@ const turnstile = "https://challenges.cloudflare.com";
 
 // Cloudflare sets both headers on cross-zone subrequests. A direct client
 // must never be able to choose the address charged for registration.
+// This trusts Workers on Grasp's own .com zone for IP accounting only.
+// Turnstile, recipient cooldown, daily cap and session checks remain local.
 export const researchRoute = (request: Request, env: Settings) => {
   const url = new URL(request.url);
   const { headers } = request;

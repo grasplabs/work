@@ -74,7 +74,10 @@ const allowed = (entry: string, kind: Kind, build: Build): boolean => {
     const worker = `${output}/v1/workers/default`;
     files.push(`${output}/v1/config.json`, `${worker}/worker.config.json`);
     directories.push(output, `${output}/v1`, `${output}/v1/workers`, worker);
-    trees.push(`${worker}/bundle`, `${worker}/assets`);
+    trees.push(`${worker}/bundle`);
+    if (build === "platform") {
+      trees.push(`${worker}/assets`);
+    }
   }
   // The directories that hold the outputs, which extracting them makes.
   directories.push(

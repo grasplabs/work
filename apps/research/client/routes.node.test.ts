@@ -2,6 +2,7 @@ import type { ResearchContent } from "@grasp-os/shared/interview-lab";
 import { describe, expect, it } from "vite-plus/test";
 
 import {
+  anotherInterview,
   contentKinds,
   interviewPath,
   inviteOf,
@@ -43,6 +44,18 @@ describe("Research portal routes", () => {
       kind: "experiment",
       slug: "interview",
     });
+  });
+
+  it("returns an earlier invitation to its stage’s public experiment", () => {
+    expect(anotherInterview("https://interviews.staging.joingrasp.app")).toBe(
+      "https://research.staging.joingrasp.com/experiments/interview"
+    );
+    expect(anotherInterview("https://interviews.joingrasp.app")).toBe(
+      "https://research.joingrasp.com/experiments/interview"
+    );
+    expect(anotherInterview("https://research.joingrasp.com")).toBe(
+      interviewPath
+    );
   });
 
   it("opens the home and information pages, with or without a trailing slash", () => {

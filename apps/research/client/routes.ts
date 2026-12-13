@@ -1,5 +1,7 @@
 import type { ResearchContent } from "@grasp-os/shared/interview-lab";
 
+import { stages } from "../edge/stages.ts";
+
 // The portal's addresses, as plain paths the Worker serves the page on. A
 // piece of content lives at /<its kind, plural>/<its slug>, the interview
 // experiment too (/experiments/interview), so one rule names them all.
@@ -36,6 +38,13 @@ export type Route =
   | { page: "missing" };
 
 export const interviewPath = "/experiments/interview";
+
+// Only old invitation pages use the upstream host. Return to the public
+// catalog without forwarding a private link's query or fragment.
+export const anotherInterview = (origin: string) => {
+  const stage = Object.values(stages).find((item) => item.upstream === origin);
+  return stage ? `https://${stage.domain}${interviewPath}` : interviewPath;
+};
 
 export const pathOf = ({
   kind,

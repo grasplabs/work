@@ -383,6 +383,13 @@ const AssessmentPart = ({ interview }: { interview: LabDetail }) => {
   if (assessment === undefined) {
     return null;
   }
+  if (!interview.persona) {
+    return assessment.suggestions.length > 0 ? (
+      <PagePart title="Suggestions in the participant’s report">
+        <FactList facts={assessment.suggestions} />
+      </PagePart>
+    ) : null;
+  }
   const lists = [
     ["Discovered", assessment.discovered, "Nothing discovered."],
     ["Missed", assessment.missed, "Nothing missed."],
