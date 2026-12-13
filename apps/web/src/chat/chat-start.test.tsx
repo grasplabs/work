@@ -838,6 +838,28 @@ describe("Chat's page from Make something", () => {
     });
   });
 
+  it("keeps first-chat prompts off and setup links available without an AI provider", async () => {
+    await shown(undefined, undefined, {
+      archived: 0,
+      models: Promise.resolve([]),
+    });
+    const before = stored();
+    const ways = document.querySelector('[aria-label="Ways to start"]');
+    const prompt = ways?.querySelector("button");
+    await press(prompt);
+    expect({
+      disabled: prompt?.disabled,
+      links: [...(ways?.querySelectorAll("a") ?? [])].map((link) =>
+        link.getAttribute("href")
+      ),
+      kept: stored(),
+    }).toStrictEqual({
+      disabled: true,
+      links: ["/connectors", "/apps/new"],
+      kept: before,
+    });
+  });
+
   it("offers a first chat without sending or replacing an edited draft", async () => {
     const list = Promise.withResolvers<boolean>();
     const { asked } = await shown(undefined, undefined, {

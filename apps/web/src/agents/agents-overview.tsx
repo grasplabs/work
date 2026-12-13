@@ -146,22 +146,23 @@ const AgentTabs = ({
   const { t } = useLingui();
   // Both tabs open the same setup. An admin chooses the audience there.
   const createLine = t`Choose who can use the agent.`;
-  const panel = tab === "mine" ? (
-    <AgentGrid
-      agents={mine}
-      scope="mine"
-      createLine={makesOwn ? createLine : undefined}
-    />
-  ) : (
-    <div {...stylex.props(styles.groups)}>
+  const panel =
+    tab === "mine" ? (
       <AgentGrid
-        agents={agents}
-        scope="organization"
-        createLine={makes ? createLine : undefined}
+        agents={mine}
+        scope="mine"
+        createLine={makesOwn ? createLine : undefined}
       />
-      {company}
-    </div>
-  );
+    ) : (
+      <div {...stylex.props(styles.groups)}>
+        <AgentGrid
+          agents={agents}
+          scope="organization"
+          createLine={makes ? createLine : undefined}
+        />
+        {company}
+      </div>
+    );
   return (
     <AgentsPillTabs
       onChange={onTab}
@@ -205,7 +206,10 @@ export const AgentsOverview = ({
   const hasOffers = (offered?.agents.length ?? 0) > 0;
   const selected =
     tab ?? (own.length === 0 && hasOffers ? "organization" : "mine");
-  if (own.length === 0 && (selected !== "organization" || managed === undefined)) {
+  if (
+    own.length === 0 &&
+    (selected !== "organization" || managed === undefined)
+  ) {
     return (
       <CalmPage>
         <EmptyAgents
@@ -225,17 +229,7 @@ export const AgentsOverview = ({
         <AgentsOff />
         {/* Nothing at the header's end: New agent is the grid's first card. */}
         <PageHeader title={t`Agents`} />
-        {managed !== undefined ? (
-          <AgentTabs
-            agents={managed}
-            company={company}
-            makes={makes}
-            makesOwn={makesOwn}
-            mine={own}
-            onTab={onTab}
-            tab={selected}
-          />
-        ) : (
+        {managed === undefined ? (
           <section {...stylex.props(styles.group)}>
             <SectionHeader
               description={t`Only you see and ask these.`}
@@ -250,6 +244,16 @@ export const AgentsOverview = ({
               />
             </CardGlances>
           </section>
+        ) : (
+          <AgentTabs
+            agents={managed}
+            company={company}
+            makes={makes}
+            makesOwn={makesOwn}
+            mine={own}
+            onTab={onTab}
+            tab={selected}
+          />
         )}
       </div>
     </CalmPage>
