@@ -126,7 +126,7 @@
   },
   {
     "path": "src/lib/icons.ts",
-    "reason": "Export CubeIcon, PinIcon, and PinOffIcon (Hugeicons) for Apps and pinned chats in the product sidebar, and PinFilledIcon (PinIcon's filled form) for a pinned row's pin.",
+    "reason": "Export CubeIcon, PinIcon, and PinOffIcon (Hugeicons) for Apps and pinned chats in the product sidebar, and PinFilledIcon (PinIcon's filled form) for a pinned row's pin. And OrbIcon, an agent as an orb with two eyes: the product owner's line icon for agents in a sidebar (two paths on the 24 grid, stroked by Icon), not a Hugeicons drawing.",
     "since": "2026-12-09"
   },
   {

@@ -12,7 +12,7 @@ import { Shimmer } from "@grasp-os/ui/components/shimmer";
 import { StepperNav } from "@grasp-os/ui/components/stepper";
 import { useAction } from "@grasp-os/ui/hooks/use-action";
 import { fadeIn } from "@grasp-os/ui/lib/styles";
-import { font, radius, size, space } from "@grasp-os/ui/lib/tokens.stylex";
+import { font, size, space } from "@grasp-os/ui/lib/tokens.stylex";
 import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 import { useNavigate, useRouter } from "@tanstack/react-router";
@@ -28,8 +28,8 @@ import { briefOf, instructionsOf, ownBrief } from "./agent-brief.ts";
 import { AgentFailure } from "./agent-facts.tsx";
 import { agentTemplates } from "./agent-templates.ts";
 import type { AgentTemplate } from "./agent-templates.ts";
-import { AgentFigure, AgentFigureAura } from "./figure/agent-figure.tsx";
-import { faceOf, lookFromName } from "./figure/look.ts";
+import { AgentOrb } from "./orb/agent-orb.tsx";
+import { faceOf, paletteFrom, stephensPalette } from "./orb/palette.ts";
 import { makeSetupAgent } from "./setup-agent.ts";
 import { AbilitiesStep } from "./setup/abilities-step.tsx";
 import { AppsStep } from "./setup/apps-step.tsx";
@@ -56,7 +56,7 @@ import { saveFirstInstructions } from "./unsaved-instructions.ts";
 // person by the hand, one question at a time, never a page of blocks.
 // It has the whole card, on the backdrop's dither, with no chat box at
 // its foot (the route says so). Above each question the agent takes form
-// as it is answered: its figure, drawn from its name. The backdrop is the
+// as it is answered: its Orb, in the colour its name gives it. The backdrop is the
 // canvas (Ruben: no cards): each question stands straight on it, large,
 // its answer in the card's very middle, Back and Next under it, and comes
 // in as the last one goes. Each step is a file of its own (setup/), on
@@ -89,9 +89,6 @@ const questions: Record<Step, ComponentType<StepProps>> = {
   audience: AudienceStep,
   review: ReviewStep,
 };
-
-/** The figure before it has a name: Grasp's own orb, waiting for one. */
-const unnamed = { shape: "orb", palette: "evergreen" } as const;
 
 const styles = stylex.create({
   // Under the page's bar, the backdrop takes the card's room left, no more.
@@ -146,18 +143,6 @@ const styles = stylex.create({
     gap: space["6"],
     textAlign: "center",
   },
-  // Its light: a round of the aura behind the figure.
-  light: {
-    position: "relative",
-    display: "grid",
-    placeItems: "center",
-    width: "24rem",
-    maxWidth: "100%",
-    aspectRatio: "1",
-    overflow: "hidden",
-    borderRadius: radius.circle,
-    isolation: "isolate",
-  },
   // Never taller than the card leaves it; a step that is taller still
   // scrolls in here, not the page.
   middle: {
@@ -181,29 +166,36 @@ const styles = stylex.create({
   bar: { width: "100%", maxWidth: size.containerSm },
 });
 
-/** The pose the figure takes at a step: listening while it is told about itself, done at the end. */
-const poseAt = (step: Step, named: boolean) => {
+/** The state the Orb takes at a step: listening while it is told about itself, complete at the end. */
+const stateAt = (step: Step, named: boolean) => {
   if (step === "review") {
-    return "done" as const;
+    return "complete" as const;
   }
-  return named ? ("listening" as const) : ("idle" as const);
+  return named ? ("listen" as const) : ("idle" as const);
 };
 
-/** The agent taking form above its question: its figure, drawn from its name. */
+/**
+ * The agent taking form above its question: Grasp's own jade Orb until it
+ * is named, then turning round into the colour its name gives it, nodding
+ * at each answer.
+ */
 const Becoming = ({ setup, step }: { setup: Setup; step: Step }) => {
   const { t } = useLingui();
   const named = setup.name.trim() !== "";
-  const look = named ? lookFromName(setup.name.trim()) : unnamed;
+  const palette = named ? paletteFrom(setup.name.trim()) : stephensPalette;
   return (
-    <AgentFigure
-      follow
+    <AgentOrb
       aria-label={named ? setup.name : t`The new agent`}
-      look={look}
+      follow
+      live
+      nodOn={step}
+      palette={palette}
       // Large until it is named, smaller once the questions need the room.
       size={
-        step === "audience" || step === "name" || step === "job" ? "lg" : "md"
+        step === "audience" || step === "name" || step === "job" ? "lg" : "sm"
       }
-      state={poseAt(step, named)}
+      state={stateAt(step, named)}
+      turnOn={palette}
     />
   );
 };
@@ -213,24 +205,22 @@ export const readyFor = 1600;
 
 /**
  * The agent coming to life once Make agent is pressed: the setup gives
- * way to the agent alone, large on its own light, thinking while core
- * makes it, then done, its name said as ready before its page opens.
+ * way to the agent alone, large, thinking while core makes it, then
+ * complete, its name said as ready before its page opens.
  */
 const Birth = ({ name, made }: { name: string; made: boolean }) => {
   const { t } = useLingui();
-  const look = lookFromName(name);
   return (
     <div {...stylex.props(styles.birth)}>
-      <span {...stylex.props(styles.light)}>
-        <AgentFigureAura ground="page" look={look} />
-        <AgentFigure
-          follow
-          aria-label={name}
-          look={look}
-          size="xl"
-          state={made ? "done" : "thinking"}
-        />
-      </span>
+      <AgentOrb
+        aria-label={name}
+        follow
+        live
+        palette={paletteFrom(name)}
+        room
+        size="xl"
+        state={made ? "complete" : "think"}
+      />
       {made ? (
         <span {...stylex.props(fadeIn)}>
           <Heading level={1} size="xl">
@@ -363,7 +353,7 @@ export const ManualAgent = ({
       const input = {
         name,
         job,
-        face: faceOf(lookFromName(name)),
+        face: faceOf(paletteFrom(name)),
         model: setup.model,
         modelRole: null,
       };

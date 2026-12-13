@@ -3,24 +3,20 @@ import * as stylex from "@stylexjs/stylex";
 import { useEffect, useSyncExternalStore } from "react";
 import type { ReactNode } from "react";
 
-import { AgentFigure } from "../agents/figure/agent-figure.tsx";
-import type { FigureState } from "../agents/figure/body.ts";
-import { stephensLook } from "../agents/figure/look.ts";
+import { AgentOrb } from "../agents/orb/agent-orb.tsx";
+import type { OrbState } from "../agents/orb/engine.ts";
+import { stephensPalette } from "../agents/orb/palette.ts";
 import { liveLevels, useLoop } from "./loop.ts";
 import { voiceLevel } from "./speech.ts";
 
-// Stephen on the stage while they talk: his orb, the one the agents' pages
-// draw (agents/figure), large, in the middle where his question stood.
-// Its surface turns, slowly while nobody speaks, quicker as
-// he listens; a thought goes round it while he thinks; while he speaks
-// the light comes round to you and brightens with his voice, and the
-// turning speeds up with it. Their voice lights it a little. Each pose is
-// eased into, and sleep slowest: paused, the turning runs down and the
-// colour drains to grey where it stands, and comes back the same way. Its
-// size never changes. With reduced motion, one still picture of the pose.
-
-/** How much a voice lights him at its loudest: his own, and theirs. */
-const lights = { his: 1, theirs: 0.3 } as const;
+// Stephen on the stage while they talk: his Orb, the one the agents' pages
+// draw (agents/orb), in his jade, large, in the middle where his question
+// stood, its eyes on the pointer. It breathes and blinks while nobody
+// speaks; it leans in and looks at you as he listens; its eyes go up and
+// round while he thinks; while he speaks it talks with his voice, louder
+// as he is. Each state is eased into: paused, it falls asleep in grey and
+// wakes the same way. Its size never changes. With reduced motion, one
+// still picture of the state.
 
 const styles = stylex.create({
   orb: { display: "grid", placeItems: "center" },
@@ -90,19 +86,19 @@ export const OrbPress = ({
 
 type Doing = ReturnType<typeof useLoop>["doing"];
 
-/** The pose his orb takes while the conversation is doing `doing`; asleep while paused. */
-const poseOf = (doing: Doing, asleep: boolean): FigureState => {
+/** The state his Orb takes while the conversation is doing `doing`; asleep while paused. */
+const stateOf = (doing: Doing, asleep: boolean): OrbState => {
   if (asleep) {
-    return "asleep";
+    return "sleep";
   }
   if (doing === "listening") {
-    return "listening";
+    return "listen";
   }
   if (doing === "thinking") {
-    return "thinking";
+    return "think";
   }
   if (doing === "speaking") {
-    return "speaking";
+    return "speak";
   }
   return "idle";
 };
@@ -122,27 +118,20 @@ const hisLevel = (heard: number, at: number): number => {
   return (0.25 + 0.75 * syllable * phrase) * breath;
 };
 
-/** What the orb on the stage shows now: the one orb there is, read by its figure every frame. */
+/** What the Orb on the stage shows now: the one there is, read by it every frame. */
 const shown: { doing: Doing; asleep: boolean } = {
   doing: "idle",
   asleep: false,
 };
 
-/** How loud the voice his orb follows is now, 0 to 1: his while he speaks, a little of theirs while he listens. */
+/** How loud he is now, 0 to 1, for his Orb's mouth while he speaks. */
 const voiceNow = (): number => {
-  if (shown.asleep) {
+  if (shown.asleep || shown.doing !== "speaking") {
     return 0;
   }
-  const levels = liveLevels();
-  if (shown.doing === "speaking") {
-    // In the session, or a line said outside one (the guide), as it is heard.
-    const heard = Math.max(levels.his, voiceLevel());
-    return hisLevel(heard, performance.now()) * lights.his;
-  }
-  if (shown.doing === "listening") {
-    return Math.min(1, levels.theirs * 1.6) * lights.theirs;
-  }
-  return 0;
+  // In the session, or a line said outside one (the guide), as it is heard.
+  const heard = Math.max(liveLevels().his, voiceLevel());
+  return hisLevel(heard, performance.now());
 };
 
 /** His orb's size: smaller on the screen he isn't the whole of, and smallest on a short window. */
@@ -192,12 +181,13 @@ export const StephenOrb = ({
   }, [doing, asleep]);
   return (
     <div {...stylex.props(styles.orb)}>
-      <AgentFigure
-        alive
-        look={stephensLook}
+      <AgentOrb
+        follow
+        levelOf={voiceNow}
+        live
+        palette={stephensPalette}
         size={orbSize(small, short)}
-        state={poseOf(doing, asleep)}
-        voiceOf={voiceNow}
+        state={stateOf(doing, asleep)}
       />
     </div>
   );

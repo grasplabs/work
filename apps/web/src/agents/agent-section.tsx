@@ -1,21 +1,25 @@
 import type { AppShellNavRow } from "@grasp-os/ui/blocks/app-shell-01/app-shell-01-sidebar";
-import { CalendarIcon, LockIcon, StickyNoteIcon } from "@grasp-os/ui/lib/icons";
+import {
+  CalendarIcon,
+  Icon,
+  LockIcon,
+  OrbIcon,
+  StickyNoteIcon,
+} from "@grasp-os/ui/lib/icons";
 import type { IconData } from "@grasp-os/ui/lib/icons";
 import { useLingui } from "@lingui/react/macro";
 import { Link, useLocation, useMatch } from "@tanstack/react-router";
 
 import type { SidebarSection } from "../frame/sidebar.tsx";
 import { wakesOn } from "./agent-facts.tsx";
-import { AgentFigure } from "./figure/agent-figure.tsx";
-import { lookOf } from "./figure/look.ts";
 import { agentTabOf } from "./tabs.tsx";
 import type { AgentTab } from "./tabs.tsx";
 
 // One agent as a level of the sidebar while its page is open, as the
-// reference's (#2503's agents/agent-section.tsx): the agent's figure and
-// name, which open its overview, beside Back to the Agents page; then a
-// row per other part of its page. The parts are its page's tabs, kept in
-// the address (`?tab=`), so a row is a link the page reads. A person's own
+// reference's (#2503's agents/agent-section.tsx): the Orb's line icon and
+// the agent's name, which open its overview, beside Back to the Agents
+// page; then a row per other part of its page. The parts are its page's
+// tabs, kept in the address (`?tab=`), so a row is a link the page reads. A person's own
 // agent has no access or schedule to set, so no row for either. What it
 // shows is what the agent's route read: no read of its own.
 
@@ -63,7 +67,7 @@ export const useAgentSection = (): SidebarSection | undefined => {
   return {
     id: `agent/${agent.id}`,
     title: name,
-    mark: <AgentFigure look={lookOf(agent)} size="icon" />,
+    mark: <Icon icon={OrbIcon} />,
     navLabel: t`${name}'s pages`,
     // Its name opens its overview: no Overview row of its own.
     home: (lead, title) => (

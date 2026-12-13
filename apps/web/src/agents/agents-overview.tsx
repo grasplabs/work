@@ -21,7 +21,7 @@ import {
 import { PageHeader } from "@grasp-os/ui/components/page-header";
 import { SectionHeader } from "@grasp-os/ui/components/section-header";
 import { Tabs, TabsContent } from "@grasp-os/ui/components/tabs";
-import { Icon, PlusIcon, UserSparklesIcon } from "@grasp-os/ui/lib/icons";
+import { Icon, PlusIcon } from "@grasp-os/ui/lib/icons";
 import { space } from "@grasp-os/ui/lib/tokens.stylex";
 import { plural } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
@@ -38,14 +38,16 @@ import type { AgentCardFact } from "./agent-card.tsx";
 import { nextWakeAt, useAudienceLine, wakesOn } from "./agent-facts.tsx";
 import { OfferedAgents } from "./agent-share.tsx";
 import { AgentsOff } from "./agents-off.tsx";
-import { lookOf, motionOf } from "./figure/look.ts";
+import { AgentOrb } from "./orb/agent-orb.tsx";
+import { paletteOf, stephensPalette } from "./orb/palette.ts";
 import { AgentTabList, agentsTabOf } from "./tabs.tsx";
 import type { AgentsTab } from "./tabs.tsx";
 
 // The Agents page: the agents as compact desk cards (agent-card.tsx): its name and how it stands,
-// its job in two lines, whom it answers and when it works on its own, and at the card's end its
-// living orb, in the palette it was given and turning in a way of its own (figure/). The whole card
-// is one link. A paused agent's orb sleeps, and the card says so. Whoever may make an agent where a
+// its job in two lines, whom it answers and when it works on its own, and at the card's end the
+// agent as the Orb (orb/), in the colour it was given, alive while its card is pointed at. The
+// whole card is one link. A paused agent's Orb sleeps, and the card says so. With no agents, an
+// Orb of Grasp's own jade waits where they will stand. Whoever may make an agent where a
 // grid stands finds New agent as its first card.
 //
 // Agents don't answer in chats or chat apps yet: the page says so at its top (agents-off.tsx), and
@@ -79,7 +81,16 @@ const styles = stylex.create({
   group: { display: "grid", gap: space["4"] },
   // The room between the tabs and the cards: with the tab panel's own 16px, the page gap (24px).
   tabsRoom: { marginBlockEnd: space["2"] },
+  // An empty place's Orb, in the icon's place but at its own size.
+  waiting: { width: "auto", height: "auto" },
 });
+
+/** The Orb an empty place shows: Grasp's own jade, alive, waiting for the agents to come. */
+const Waiting = () => (
+  <EmptyMedia style={styles.waiting}>
+    <AgentOrb live palette={stephensPalette} size="lg" />
+  </EmptyMedia>
+);
 
 /** What a card shows of one agent. */
 interface Shown {
@@ -218,7 +229,6 @@ const AgentPortrait = ({ shown, facts }: { shown: Shown; facts: Facts }) => {
   const { t } = useLingui();
   const { name } = shown;
   const job = shown.job === "" ? t`No job written yet` : shown.job;
-  const look = lookOf(shown);
   const paused = (shown.managed?.state ?? shown.own) === "paused";
   return (
     <AgentCard
@@ -227,8 +237,7 @@ const AgentPortrait = ({ shown, facts }: { shown: Shown; facts: Facts }) => {
       details={facts.details}
       headingLevel={2}
       job={job}
-      look={look}
-      motion={motionOf(shown.id)}
+      palette={paletteOf(shown)}
       name={name}
       paused={paused}
       opens={{ page: shown.id }}
@@ -331,7 +340,7 @@ const AgentTabs = ({
         {mine.length === 0 && !makesOwn ? (
           <Empty>
             <EmptyHeader>
-              <EmptyMedia illustration="nothing" />
+              <Waiting />
               <EmptyDescription>
                 {t`Agents only you can use stand here.`}
               </EmptyDescription>
@@ -432,7 +441,7 @@ export const AgentsOverview = ({
         {none ? (
           <Empty size="lg">
             <EmptyHeader>
-              <EmptyMedia icon={UserSparklesIcon} />
+              <Waiting />
               <EmptyTitle>{t`No agents yet`}</EmptyTitle>
               {/* Only who can make one is told what to do. */}
               {emptyLine === undefined ? null : (

@@ -3,9 +3,8 @@ import { BAYER_MATRIX, DITHER_LEVELS } from "@grasp-os/ui/lib/utils";
 // The five rating faces, in the system's own dither: a round head lit from
 // the top left, cut into a 20 × 20 grid of cells and set in the brand's
 // seven stops (night, ink, pine, mint, sea, lime, paper) by the 4 × 4 Bayer
-// matrix, the same way an agent's mark is (agents/figure/mark-field.ts). The
-// better the mood, the more light: a bad one is a dim pine, a great one
-// glows lime and paper. The eyes, brows and mouth are drawn cell by cell in
+// matrix. The better the mood, the more light: a bad one is a dim pine, a
+// great one glows lime and paper. The eyes, brows and mouth are drawn cell by cell in
 // night, so each face reads at a glance, with a sea tear on the sad one and
 // lime cheeks on the happy ones.
 //

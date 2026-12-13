@@ -3047,7 +3047,6 @@ msgid "Always uses this model"
 msgstr "Usa siempre este modelo"
 
 #: src/agents/agent-look.tsx
-#: src/agents/new-agent.tsx
 msgid "Amber"
 msgstr "Ámbar"
 
@@ -5320,7 +5319,6 @@ msgid "Chosen teams"
 msgstr "Equipos elegidos"
 
 #: src/agents/agent-look.tsx
-#: src/agents/new-agent.tsx
 msgid "Clay"
 msgstr "Arcilla"
 
@@ -6311,11 +6309,6 @@ msgstr "CRM"
 #: src/workflows/resource-params.tsx
 msgid "Cron fields"
 msgstr "Campos cron"
-
-#: src/agents/agent-look.tsx
-#: src/agents/new-agent.tsx
-msgid "Crystal"
-msgstr "Cristal"
 
 #: src/apps/app-data.tsx
 msgid "CSV file"
@@ -7556,7 +7549,6 @@ msgid "Duration"
 msgstr "Duración"
 
 #: src/agents/agent-look.tsx
-#: src/agents/new-agent.tsx
 #: src/settings/backdrop-settings.tsx
 msgid "Dusk"
 msgstr "Crepúsculo"
@@ -7773,7 +7765,6 @@ msgid "Emailed by Grasp, from {domain}"
 msgstr "Enviados por correo por Grasp, desde {domain}"
 
 #: src/agents/agent-look.tsx
-#: src/agents/new-agent.tsx
 msgid "Ember"
 msgstr "Brasa"
 
@@ -8068,7 +8059,6 @@ msgid "Events: every {action} event"
 msgstr "Eventos: todo evento {action}"
 
 #: src/agents/agent-look.tsx
-#: src/agents/new-agent.tsx
 msgid "Evergreen"
 msgstr "Perenne"
 
@@ -12410,7 +12400,6 @@ msgid "Max"
 msgstr "Máximo"
 
 #: src/agents/agent-look.tsx
-#: src/agents/new-agent.tsx
 msgid "Meadow"
 msgstr "Pradera"
 
@@ -12577,7 +12566,6 @@ msgid "Monthly budget for AI"
 msgstr "Presupuesto mensual para IA"
 
 #: src/agents/agent-look.tsx
-#: src/agents/new-agent.tsx
 msgid "Moon"
 msgstr "Luna"
 
@@ -14317,7 +14305,6 @@ msgid "Number"
 msgstr "Número"
 
 #: src/agents/agent-look.tsx
-#: src/agents/new-agent.tsx
 msgid "Ocean"
 msgstr "Océano"
 
@@ -14995,11 +14982,6 @@ msgstr "O retírate: nada de lo que dijiste se usa a partir de ahora, y todavía
 msgid "Or write it yourself"
 msgstr "O escríbelo tú"
 
-#: src/agents/agent-look.tsx
-#: src/agents/new-agent.tsx
-msgid "Orb"
-msgstr "Esfera"
-
 #: src/agents/tabs.tsx
 #: src/routes/_shell.settings.workspace.tsx
 #: src/settings/org-card.tsx
@@ -15190,11 +15172,6 @@ msgstr "Páginas de eventos"
 #: src/frame/ui-words.tsx
 msgid "Pagination"
 msgstr "Paginación"
-
-#: src/agents/agent-look.tsx
-#: src/agents/new-agent.tsx
-msgid "Pair in orbit"
-msgstr "Pareja en órbita"
 
 #: src/workflows/resource-params.tsx
 msgid "Parameters"
@@ -15623,11 +15600,6 @@ msgstr "Plan"
 #: src/agents/agent-templates.ts
 msgid "Plan the day"
 msgstr "Planificar el día"
-
-#: src/agents/agent-look.tsx
-#: src/agents/new-agent.tsx
-msgid "Planet"
-msgstr "Planeta"
 
 #: src/brain/brain-atlas.ts
 msgid "Plans and goals"
@@ -17433,7 +17405,6 @@ msgid "Runs your company's workflows."
 msgstr "Ejecuta los flujos de trabajo de tu empresa."
 
 #: src/agents/agent-look.tsx
-#: src/agents/new-agent.tsx
 msgid "Sage"
 msgstr "Salvia"
 
@@ -18241,11 +18212,6 @@ msgstr "Configuración"
 #: src/activity/audit-log.tsx
 msgid "Several kinds of event at once"
 msgstr "Varios tipos de evento a la vez"
-
-#: src/agents/agent-look.tsx
-#: src/agents/new-agent.tsx
-msgid "Shape"
-msgstr "Forma"
 
 #: src/brain/memories-page.tsx
 #: src/drafts/share-with-team.tsx
@@ -19662,11 +19628,6 @@ msgstr "Claro, sigamos en español."
 #: src/settings/member-suspension.tsx
 msgid "Suspended"
 msgstr "Suspendido"
-
-#: src/agents/agent-look.tsx
-#: src/agents/new-agent.tsx
-msgid "Swarm"
-msgstr "Enjambre"
 
 #: src/interview/composer.tsx
 msgid "Switch back to voice"
@@ -22554,11 +22515,6 @@ msgstr "Pensó"
 msgid "Thought for {time}"
 msgstr "Pensó durante {time}"
 
-#: src/agents/agent-look.tsx
-#: src/agents/new-agent.tsx
-msgid "Three circling"
-msgstr "Tres en círculo"
-
 #: src/activity/audit-event.tsx
 msgid "Through"
 msgstr "A través de"
@@ -22867,11 +22823,6 @@ msgstr "Transcripción"
 msgctxt "a source of the Brain"
 msgid "Transcript"
 msgstr "Transcripción"
-
-#: src/agents/agent-look.tsx
-#: src/agents/new-agent.tsx
-msgid "Triangle"
-msgstr "Triángulo"
 
 #: src/workflows/run-panel.tsx
 msgid "Tries a step"
@@ -24320,9 +24271,6 @@ msgstr "Lo que dicen las personas de toda la empresa"
 msgid "What people see instead of {name}."
 msgstr "Lo que ven las personas en lugar de {name}."
 
-#: src/agents/new-agent.tsx
-msgid "What shape should it take?"
-msgstr "¿Qué forma debe tener?"
 
 #: src/agents/setup/job-step.tsx
 msgid "What should {name} do?"

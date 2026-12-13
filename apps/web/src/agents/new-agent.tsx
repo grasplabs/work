@@ -58,33 +58,27 @@ import { pageText } from "../frame/page-text.ts";
 import { useCoreAction } from "../use-core-action.ts";
 import { briefOf, instructionsOf } from "./agent-brief.ts";
 import { AgentFailure } from "./agent-facts.tsx";
+import { usePaletteNames } from "./agent-look.tsx";
 import { agentTemplates } from "./agent-templates.ts";
 import { cronOf } from "./agent-wakes.tsx";
-import { AgentFigure, AgentFigureAura } from "./figure/agent-figure.tsx";
-import type { FigureShape as AgentFigureShape } from "./figure/body.ts";
-import { agentFigurePalettes, faceOf, lookFromName } from "./figure/look.ts";
-import type { AgentFigureLook, AgentFigurePalette } from "./figure/look.ts";
+import { AgentOrb } from "./orb/agent-orb.tsx";
+import {
+  agentPalettes,
+  faceOf,
+  paletteFrom,
+  stephensPalette,
+} from "./orb/palette.ts";
+import type { AgentPalette } from "./orb/palette.ts";
 import { makeSetupAgent } from "./setup-agent.ts";
 import { saveFirstInstructions } from "./unsaved-instructions.ts";
-
-/** The shapes the shape question offers: the library's lit bodies a person can tell apart. */
-const offeredShapes = [
-  "orb",
-  "trio",
-  "pair",
-  "swarm",
-  "prism",
-  "crystal",
-  "planet",
-] as const satisfies readonly AgentFigureShape[];
 
 // A new agent: one of the company's, for its admins, or one of the person's own, for anyone
 // (core's agents.ts). Grasp asks what it should be, one question at a time,
 // on Damsko's Questionnaire, the way a chat asks: what it should do (a starting point or the
-// person's own words), what to call it, its shape and its colours, who may ask it, whether it
-// works on its own and what it should always know. Above the questions the agent itself takes
-// form as they are answered: its figure on its own night (figure/), changing shape and colour as
-// a choice is pointed at, and its name and job under it. The answers so far stand under it, each
+// person's own words), what to call it, its colours, who may ask it, whether it works on its
+// own and what it should always know. Above the questions the agent itself takes form as they
+// are answered: its Orb (orb/), listening, its eyes on the pointer, taking a colour as one is
+// pointed at, and its name and job under it. The answers so far stand under it, each
 // a line. Once the last is answered, the whole agent waits in a Drawer, each answer with Change,
 // and Make agent makes it. Core makes one of the company's on, reaching nobody and with nothing it
 // may do (agent-builder.ts); the answers then set who may ask it and its schedule, and its page
@@ -97,7 +91,6 @@ const offeredShapes = [
 const steps = [
   "job",
   "name",
-  "shape",
   "palette",
   "audience",
   "schedule",
@@ -118,7 +111,7 @@ interface Draft {
   template: string | undefined;
   job: string;
   name: string;
-  look: AgentFigureLook;
+  palette: AgentPalette;
   /** `me`: one of the person's own. */
   audience: "everyone" | "nobody" | "me";
   schedule: Schedule;
@@ -129,7 +122,7 @@ const blank: Draft = {
   template: undefined,
   job: "",
   name: "",
-  look: { shape: "orb", palette: "evergreen" },
+  palette: stephensPalette,
   audience: "nobody",
   schedule: "asked",
   instructions: "",
@@ -226,26 +219,7 @@ const styles = stylex.create({
 /** The words each question, choice and answer is said in. */
 const useWording = () => {
   const { t } = useLingui();
-  const shapeNames: Partial<Record<AgentFigureShape, string>> = {
-    orb: t`Orb`,
-    trio: t`Three circling`,
-    pair: t`Pair in orbit`,
-    swarm: t`Swarm`,
-    prism: t`Triangle`,
-    crystal: t`Crystal`,
-    planet: t`Planet`,
-  };
-  const paletteNames: Record<AgentFigurePalette, string> = {
-    evergreen: t`Evergreen`,
-    meadow: t`Meadow`,
-    ember: t`Ember`,
-    amber: t`Amber`,
-    ocean: t`Ocean`,
-    moon: t`Moon`,
-    dusk: t`Dusk`,
-    sage: t`Sage`,
-    clay: t`Clay`,
-  };
+  const paletteNames = usePaletteNames();
   const scheduleNames: Record<Schedule, string> = {
     asked: t`Only when asked`,
     weekdays: t`Every weekday at 9:00`,
@@ -260,7 +234,6 @@ const useWording = () => {
   const short: Record<Step, string> = {
     job: t`What it does`,
     name: t`Name`,
-    shape: t`Shape`,
     palette: t`Colours`,
     audience: t`Who may ask it`,
     schedule: t`On its own`,
@@ -270,8 +243,7 @@ const useWording = () => {
     const byStep: Record<Step, () => string> = {
       job: () => draft.job,
       name: () => draft.name,
-      shape: () => shapeNames[draft.look.shape] ?? "",
-      palette: () => paletteNames[draft.look.palette],
+      palette: () => paletteNames[draft.palette],
       audience: () => audienceNames[draft.audience],
       schedule: () => scheduleNames[draft.schedule],
       instructions: () =>
@@ -280,7 +252,6 @@ const useWording = () => {
     return byStep[step]();
   };
   return {
-    shapeNames,
     paletteNames,
     scheduleNames,
     audienceNames,
@@ -289,20 +260,21 @@ const useWording = () => {
   };
 };
 
-/** The agent taking form: its figure on its own night, and its name and job once said. */
+/** The agent taking form: its Orb, listening, and its name and job once said. */
 const Forming = ({ draft }: { draft: Draft }) => {
   const { t } = useLingui();
   return (
     <Card>
       <CardMedia>
         <span {...stylex.props(styles.stage)}>
-          <AgentFigureAura ground="page" look={draft.look} />
-          <AgentFigure
-            follow
+          <AgentOrb
             aria-label={draft.name === "" ? t`The new agent` : draft.name}
-            look={draft.look}
+            follow
+            live
+            palette={draft.palette}
             size="xl"
-            state="idle"
+            state="listen"
+            turnOn={draft.palette}
           />
         </span>
       </CardMedia>
@@ -496,15 +468,11 @@ export const NewAgent = ({
 
   const keep = (next: QuestionAnswer, where: Step = step) => {
     setAnswers({ ...answers, [where]: next });
-    // The figure answers a choice as it is pointed at, before Next.
+    // The Orb takes a colour as it is pointed at, before Next.
     const [value] = next.values;
-    const shape = offeredShapes.find((each) => each === value);
-    const palette = agentFigurePalettes.find((each) => each === value);
-    if (where === "shape" && shape !== undefined) {
-      setDraft({ ...draft, look: { ...draft.look, shape } });
-    }
+    const palette = agentPalettes.find((each) => each === value);
     if (where === "palette" && palette !== undefined) {
-      setDraft({ ...draft, look: { ...draft.look, palette } });
+      setDraft({ ...draft, palette });
     }
   };
 
@@ -523,16 +491,15 @@ export const NewAgent = ({
           chosen.key === draft.template && draft.name !== ""
             ? draft.name
             : (freeNames(chosen)[0] ?? "");
-        // A look of its own from the start, so two agents made in a row differ,
-        // until a shape or colours were chosen.
-        const chosenLook =
-          answers.shape !== undefined || answers.palette !== undefined;
+        // A colour of its own from the start, so two agents made in a row
+        // differ, until colours were chosen.
+        const chosenLook = answers.palette !== undefined;
         return {
           ...draft,
           template: chosen.key,
           job: i18n._(chosen.job),
           name,
-          look: chosenLook ? draft.look : lookFromName(name),
+          palette: chosenLook ? draft.palette : paletteFrom(name),
           instructions: instructionsOf(briefOf(chosen, i18n), i18n),
         };
       },
@@ -549,8 +516,7 @@ export const NewAgent = ({
         schedule: schedules.find((each) => each === value) ?? "asked",
       }),
       instructions: () => ({ ...draft, instructions: given.words.trim() }),
-      // The look follows the choice as it is pointed at (keep).
-      shape: () => draft,
+      // The colour follows the choice as it is pointed at (keep).
       palette: () => draft,
     };
     return byStep[of]();
@@ -589,20 +555,10 @@ export const NewAgent = ({
           otherLabel: t`Another name`,
         };
       },
-      shape: () => ({
-        question: t`What shape should it take?`,
-        kind: "single" as const,
-        options: offeredShapes.map((shape): Option => ({
-          value: shape,
-          label: words.shapeNames[shape] ?? shape,
-        })),
-        other: false,
-        columns: 2 as const,
-      }),
       palette: () => ({
         question: t`Which colours should it have?`,
         kind: "single" as const,
-        options: agentFigurePalettes.map((palette): Option => ({
+        options: agentPalettes.map((palette): Option => ({
           value: palette,
           label: words.paletteNames[palette],
         })),
@@ -676,9 +632,8 @@ export const NewAgent = ({
           ? { values: [draft.name], other: false, words: "" }
           : { values: [], other: draft.name !== "", words: draft.name };
       },
-      shape: () => ({ values: [draft.look.shape], other: false, words: "" }),
       palette: () => ({
-        values: [draft.look.palette],
+        values: [draft.palette],
         other: false,
         words: "",
       }),
@@ -739,7 +694,7 @@ export const NewAgent = ({
       const input = {
         name: draft.name,
         job: draft.job,
-        face: faceOf(draft.look),
+        face: faceOf(draft.palette),
         model: null,
         modelRole: null,
       };
