@@ -38,7 +38,7 @@ export const homePreferencesErrors = defineErrorFamily({
   "home.brief_running":
     "Your brief is already being made. Wait a moment, then open Home again.",
   "home.brief_failed":
-    "Home couldn't make your brief this time. Your last one is still here. Try again in a minute.",
+    "Home couldn't make your brief this time. Try again in a minute.",
 });
 
 /**

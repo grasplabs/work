@@ -118,8 +118,11 @@ export const openHome = async ({
   unread = [],
   models,
   contested = [],
+  emptyBrief = false,
 }: {
   items: WaitingItem[];
+  /** Whether the brief core makes has nothing left to show, each of its sentences having named an address. */
+  emptyBrief?: boolean;
   /** The facts sources disagree on that core lists, each settled once a side is kept. */
   contested?: BrainContestedFact[];
   /** The models core offers the chat; `[]` while no AI provider is connected. Unread without. */
@@ -334,18 +337,16 @@ export const openHome = async ({
         brief = {
           madeAt: at,
           since: at,
-          summary: "A quiet week.",
-          points: [
-            {
-              text: "Acme sent a quote.",
-              cites: chosen.preferences.enabledConnectionIds.map(
-                (connectionId) => ({
-                  key: `sync:${connectionId}/1/a`,
-                  connectionId,
-                })
-              ),
-            },
-          ],
+          summary: emptyBrief ? "" : "A quiet week.",
+          points: (emptyBrief ? [] : [0]).map(() => ({
+            text: "Acme sent a quote.",
+            cites: chosen.preferences.enabledConnectionIds.map(
+              (connectionId) => ({
+                key: `sync:${connectionId}/1/a`,
+                connectionId,
+              })
+            ),
+          })),
           sources: chosen.preferences.enabledConnectionIds.map(
             (connectionId) => ({
               connectionId,

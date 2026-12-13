@@ -1024,6 +1024,20 @@ describe("Home", () => {
     });
   });
 
+  it("says in one plain line that a brief has nothing to show when nothing of it was kept", async () => {
+    await openHome({
+      items: [],
+      accounts: [{ scope: "personal", status: "active" }],
+      emptyBrief: true,
+    });
+    await untilShown("[aria-labelledby$='-title']");
+    await press(buttonIn(document, "Make a brief"));
+    const brief = document.querySelector("[aria-labelledby$='-title']");
+    expect({
+      said: brief?.textContent.includes("This brief has nothing to show you."),
+    }).toStrictEqual({ said: true });
+  });
+
   it("keeps Make a brief focusable but unpressable without an AI provider, saying why, and gives an admin the way to fix it", async () => {
     await openHome({
       items: [],

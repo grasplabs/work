@@ -318,7 +318,7 @@ const words: Readonly<Record<string, MessageDescriptor>> = {
   "home.preferences_changed": msg`Your Home choices changed in another window. Here is what was saved.`,
   "home.preferences_unreadable": msg`Home couldn't read your saved choices. Choose again to replace them.`,
   "home.brief_running": msg`Your brief is already being made. Wait a moment, then open Home again.`,
-  "home.brief_failed": msg`Home couldn't make your brief this time. Your last one is still here. Try again in a minute.`,
+  "home.brief_failed": msg`Home couldn't make your brief this time. Try again in a minute.`,
   "model.no_provider": msg`AI isn't set up for your company yet. An admin can set it up in Settings › AI and spend.`,
   "model.provider_key_failed": msg`Your AI provider is refusing your company's key. An admin can check or replace it in Settings › AI and spend.`,
   "model.provider_unavailable": msg`The AI model isn't responding, probably because of an outage. Try again later.`,

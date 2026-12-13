@@ -10653,8 +10653,8 @@ msgid "Home can't keep those choices. Check your topics and try again."
 msgstr "Home can't keep those choices. Check your topics and try again."
 
 #: src/error-words.ts
-msgid "Home couldn't make your brief this time. Your last one is still here. Try again in a minute."
-msgstr "Home couldn't make your brief this time. Your last one is still here. Try again in a minute."
+msgid "Home couldn't make your brief this time. Try again in a minute."
+msgstr "Home couldn't make your brief this time. Try again in a minute."
 
 #: src/error-words.ts
 msgid "Home couldn't read your saved choices. Choose again to replace them."
@@ -22498,6 +22498,10 @@ msgstr "This approval no longer exists. Reload the page."
 #: src/error-words.ts
 msgid "This blueprint no longer exists."
 msgstr "This blueprint no longer exists."
+
+#: src/home/home-brief.tsx
+msgid "This brief has nothing to show you."
+msgstr "This brief has nothing to show you."
 
 #: src/interview/words.ts
 msgid "This browser can’t use a microphone, which the interview needs. Contact info@joingrasp.com for help."

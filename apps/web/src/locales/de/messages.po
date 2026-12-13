@@ -10653,8 +10653,8 @@ msgid "Home can't keep those choices. Check your topics and try again."
 msgstr "Start kann diese Auswahl nicht speichern. Prüfen Sie Ihre Themen und versuchen Sie es erneut."
 
 #: src/error-words.ts
-msgid "Home couldn't make your brief this time. Your last one is still here. Try again in a minute."
-msgstr "Start konnte Ihre Zusammenfassung diesmal nicht erstellen. Ihre letzte ist noch da. Versuchen Sie es in einer Minute erneut."
+msgid "Home couldn't make your brief this time. Try again in a minute."
+msgstr "Start konnte Ihre Zusammenfassung diesmal nicht erstellen. Versuchen Sie es in einer Minute erneut."
 
 #: src/error-words.ts
 msgid "Home couldn't read your saved choices. Choose again to replace them."
@@ -22498,6 +22498,10 @@ msgstr "Diese Freigabe gibt es nicht mehr. Laden Sie die Seite neu."
 #: src/error-words.ts
 msgid "This blueprint no longer exists."
 msgstr "Diese Vorlage gibt es nicht mehr."
+
+#: src/home/home-brief.tsx
+msgid "This brief has nothing to show you."
+msgstr "Diese Zusammenfassung enthält nichts, was wir Ihnen zeigen können."
 
 #: src/interview/words.ts
 msgid "This browser can’t use a microphone, which the interview needs. Contact info@joingrasp.com for help."

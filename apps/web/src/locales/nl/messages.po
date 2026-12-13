@@ -10653,8 +10653,8 @@ msgid "Home can't keep those choices. Check your topics and try again."
 msgstr "Je startpagina kan deze keuzes niet bewaren. Controleer je onderwerpen en probeer het opnieuw."
 
 #: src/error-words.ts
-msgid "Home couldn't make your brief this time. Your last one is still here. Try again in a minute."
-msgstr "Je samenvatting kon deze keer niet worden gemaakt. Je vorige staat er nog. Probeer het over een minuut opnieuw."
+msgid "Home couldn't make your brief this time. Try again in a minute."
+msgstr "Je samenvatting kon deze keer niet worden gemaakt. Probeer het over een minuut opnieuw."
 
 #: src/error-words.ts
 msgid "Home couldn't read your saved choices. Choose again to replace them."
@@ -22498,6 +22498,10 @@ msgstr "Deze goedkeuring bestaat niet meer. Laad de pagina opnieuw."
 #: src/error-words.ts
 msgid "This blueprint no longer exists."
 msgstr "Deze blauwdruk bestaat niet meer."
+
+#: src/home/home-brief.tsx
+msgid "This brief has nothing to show you."
+msgstr "Deze samenvatting heeft niets om je te laten zien."
 
 #: src/interview/words.ts
 msgid "This browser can’t use a microphone, which the interview needs. Contact info@joingrasp.com for help."

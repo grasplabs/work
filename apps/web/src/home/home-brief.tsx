@@ -189,6 +189,9 @@ export const HomeBriefSection = ({
           <Text color="muted" size="sm" truncate>
             {t`Made ${when}, from what Grasp synced from the apps you chose.`}
           </Text>
+          {brief.summary.length === 0 && brief.points.length === 0 ? (
+            <Text size="sm">{t`This brief has nothing to show you.`}</Text>
+          ) : null}
           {brief.summary.length === 0 ? null : (
             <Text size="sm">{brief.summary}</Text>
           )}
