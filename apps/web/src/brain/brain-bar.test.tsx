@@ -233,6 +233,11 @@ describe("the Brain's headerless layout", () => {
 
   it("names the note it ends on: after a link that leads on, a note that failed, and two asked for in a row", async () => {
     const { go } = await brainOn("/brain/sources");
+    const parent = document.querySelector('[data-slot="breadcrumb"] a');
+    expect([parent?.textContent, parent?.getAttribute("href")]).toStrictEqual([
+      "Brain",
+      "/brain",
+    ]);
     await go("/brain/skills");
     await untilShown('[data-page="team-service"]');
     const ledOn = crumbs();

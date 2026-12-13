@@ -43,8 +43,8 @@ import { useChatBarShown } from "../chat/global-chat.tsx";
 // over the atlas (brain/thinking/*), the legend stepping aside; "See it in
 // the brain" plays an answer's thinking again (`?think=`).
 
-/** What the full-bleed brain keeps clear, in pixels: top for the floating pill, bottom for the chat bar when docked at the foot. */
-const CLEAR_TOP = 52;
+/** What the full-bleed brain keeps clear, in pixels: a little above, room for the chat bar below when docked at the foot. */
+const CLEAR_TOP = 12;
 const CLEAR_BOTTOM_BAR = 84;
 const CLEAR_BOTTOM_PLAIN = 16;
 
@@ -507,9 +507,8 @@ const page = stylex.create({
     flexDirection: { default: "row", [NARROW]: "column" },
     overflowY: { default: null, [NARROW]: "auto" },
   },
-  // Full-bleed atlas filling its column, with the combined controls floating top-left.
+  // The toolbar, then the atlas filling the rest.
   column: {
-    position: "relative",
     display: "flex",
     flexDirection: "column",
     flexGrow: 1,

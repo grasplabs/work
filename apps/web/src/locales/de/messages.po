@@ -2863,10 +2863,6 @@ msgstr "KI ist für Ihr Unternehmen noch nicht eingerichtet. Ein Admin kann sie 
 msgid "AI spend"
 msgstr "KI-Ausgaben"
 
-#: src/brain/atlas-overlays.tsx
-msgid "All"
-msgstr "Alle"
-
 #: src/brain/brain-list.tsx
 msgctxt "a Brain list's filter: every row"
 msgid "All"
@@ -2891,6 +2887,10 @@ msgstr "Alle"
 msgctxt "every link that is out"
 msgid "All"
 msgstr "Alle"
+
+#: src/brain/atlas-overlays.tsx
+msgid "All ({total})"
+msgstr "Alle ({total})"
 
 #: src/agents/setup/apps-picker.tsx
 msgid "All apps"
@@ -4208,6 +4208,7 @@ msgid "Bound to"
 msgstr "Gebunden an"
 
 #: src/apps/resource-bindings.tsx
+#: src/brain/brain-crumb.tsx
 #: src/brain/brain-section.tsx
 #: src/frame/app-sidebar.tsx
 #: src/routes/_shell.brain.tsx

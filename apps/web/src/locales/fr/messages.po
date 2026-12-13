@@ -2863,10 +2863,6 @@ msgstr "L’IA n’est pas encore configurée pour votre entreprise. Un administ
 msgid "AI spend"
 msgstr "Dépenses d’IA"
 
-#: src/brain/atlas-overlays.tsx
-msgid "All"
-msgstr "Tout"
-
 #: src/brain/brain-list.tsx
 msgctxt "a Brain list's filter: every row"
 msgid "All"
@@ -2891,6 +2887,10 @@ msgstr "Tous"
 msgctxt "every link that is out"
 msgid "All"
 msgstr "Tous"
+
+#: src/brain/atlas-overlays.tsx
+msgid "All ({total})"
+msgstr "Tous ({total})"
 
 #: src/agents/setup/apps-picker.tsx
 msgid "All apps"
@@ -4208,6 +4208,7 @@ msgid "Bound to"
 msgstr "Lié à"
 
 #: src/apps/resource-bindings.tsx
+#: src/brain/brain-crumb.tsx
 #: src/brain/brain-section.tsx
 #: src/frame/app-sidebar.tsx
 #: src/routes/_shell.brain.tsx

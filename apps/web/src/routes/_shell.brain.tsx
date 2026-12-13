@@ -6,6 +6,7 @@ import { createFileRoute, Outlet } from "@tanstack/react-router";
 
 import { atlasOf, TEAM_FOLDER } from "../brain/brain-atlas.ts";
 import type { Atlas } from "../brain/brain-atlas.ts";
+import { BrainCrumb } from "../brain/brain-crumb.tsx";
 import type { BrainData } from "../brain/brain-data.ts";
 import { BrainPending } from "../brain/brain-pending.tsx";
 import { brainStyles } from "../brain/brain-styles.ts";
@@ -152,6 +153,7 @@ const BrainLayout = () => {
       <div {...stylex.props(brainStyles.page)}>
         {/* The map's heading, for a screen reader: the map itself shows where you are. */}
         {isMap ? <h1 {...stylex.props(visuallyHidden)}>{brainLabel}</h1> : null}
+        {!isMap && noteId === undefined ? <BrainCrumb /> : null}
         {note === undefined ? null : (
           <div {...stylex.props(noteBarStyles.row)}>
             <PageCrumbs crumbs={noteCrumbs ?? []} />

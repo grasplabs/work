@@ -14,6 +14,7 @@ import * as stylex from "@stylexjs/stylex";
 
 import { useChatBarShown } from "../chat/global-chat.tsx";
 import { useOpenedAt } from "../current-page.ts";
+import { BrainCrumb } from "./brain-crumb.tsx";
 import { brainStyles } from "./brain-styles.ts";
 import { InterviewsLoading } from "./interviews-loading.tsx";
 import { PageSkeletonList } from "./page-skeletons.tsx";
@@ -214,6 +215,7 @@ export const BrainPending = () => {
       )}
     >
       <div {...stylex.props(brainStyles.page)}>
+        {page === "note" || page === "map" ? null : <BrainCrumb />}
         <BrainBody page={page} />
       </div>
     </div>
