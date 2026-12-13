@@ -7105,8 +7105,8 @@ msgid "Describe the App"
 msgstr "Describe the App"
 
 #: src/chat/global-chat.tsx
-msgid "Describe the App you need"
-msgstr "Describe the App you need"
+msgid "Describe your App"
+msgstr "Describe your App"
 
 #: src/apps/new-app-workspace.tsx
 msgid "Describe your App in chat."
