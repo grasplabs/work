@@ -415,19 +415,17 @@
   --damsko-input-border-hover: light-dark(oklch(0.173 0.028 169.36 / 0.13), oklch(0.96 0.02 150 / 0.16));
   /* The hairline of a field whose value is wrong: the danger tone itself, 3:1 or more on every ground, drawn inside so the field is no bigger. Its message says what is wrong, never the colour alone. */
   --damsko-input-border-invalid: var(--damsko-destructive);
-  /* Keep the focus edge at 3:1 against both the field and the surrounding surface. Selects and read-only fields rely on the edge alone. */
+  /* The hairline of a field you are typing in: the theme's ink at the lowest opacity that holds 3:1 or more on the page, the field's fill and every ground round it, so the keyboard finds it (2.4.7) — selects and read-only fields show focus by the edge alone — and plainly apart from the resting hairline. */
   --damsko-input-border-focus: light-dark(oklch(0.173 0.028 169.36 / 0.454), oklch(0.96 0.02 150 / 0.375));
-  /* The mint halo colour is independent of the field focus shadow. */
-  --damsko-input-focus-halo: light-dark(oklch(0.8005 0.1625 165.25 / 0.14), oklch(0.8 0.15 165 / 0.16));
-  /* A field with an error keeps its 3px danger halo on focus. */
+  /* The halo round a wrong field in focus: a faint 3px, tinted danger. */
   --damsko-input-focus-halo-invalid: light-dark(oklch(0.52 0.175 28 / 0.1), oklch(0.7 0.16 28 / 0.22));
-  /* The field keeps its lift. Only the inset hairline changes on focus. */
+  /* A field in focus, by a press or the keyboard alike: its hairline a step darker (field-edge-focus), with no halo. No ring and no dark fill: the caret says where the words go. */
   --damsko-input-focus: inset 0 0 0 1px var(--damsko-input-border-focus), var(--damsko-input-shadow);
-  /* PromptInput uses the shared input-border-focus edge for its card and capsule. */
+  /* The Prompt input's edge while you type in it: lighter than a field's (field-edge-focus), a hairline only a little stronger than rest, because the card is large, lifted and already the one place to type ("still too dark … make it lighter, less visible"). About 1.7:1 in light and 2.2:1 in dark; the caret carries the rest. */
   --damsko-prompt-input-border-focus: light-dark(oklch(0.173 0.028 169.36 / 0.24), oklch(0.96 0.02 150 / 0.26));
   /* A read-only field in focus: only the darker hairline, no halo and no lift, so it never looks open for typing. */
   --damsko-input-focus-read: inset 0 0 0 1px var(--damsko-input-border-focus);
-  /* A wrong field in focus: its red hairline stays and the faint halo turns red, so it stays wrong while you type. */
+  /* A wrong field in focus: its red hairline stays with a faint red halo round it, so it stays wrong while you type. */
   --damsko-input-focus-invalid: inset 0 0 0 1px var(--damsko-input-border-invalid), var(--damsko-input-shadow), 0 0 0 3px var(--damsko-input-focus-halo-invalid);
   /* The size of the words in every field on a phone or a touch screen (media.typing), a Select's trigger too, so fields side by side stay one size: under 16px, Safari zooms the page in on focus. Never under 16px, and in rem above it, since words follow the reader's text size. */
   --damsko-input-text-touch: max(16px, 1rem);

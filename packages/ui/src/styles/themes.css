@@ -102,7 +102,6 @@
   --damsko-input-border-hover: light-dark(oklch(0.173 0.028 169.36 / 0.13), oklch(0.96 0.02 150 / 0.16));
   --damsko-input-border-invalid: var(--damsko-destructive);
   --damsko-input-border-focus: light-dark(oklch(0.173 0.028 169.36 / 0.454), oklch(0.96 0.02 150 / 0.375));
-  --damsko-input-focus-halo: light-dark(oklch(0.8005 0.1625 165.25 / 0.14), oklch(0.8 0.15 165 / 0.16));
   --damsko-input-focus-halo-invalid: light-dark(oklch(0.52 0.175 28 / 0.1), oklch(0.7 0.16 28 / 0.22));
   --damsko-input-focus: inset 0 0 0 1px var(--damsko-input-border-focus), var(--damsko-input-shadow);
   --damsko-prompt-input-border-focus: light-dark(oklch(0.173 0.028 169.36 / 0.24), oklch(0.96 0.02 150 / 0.26));
@@ -391,7 +390,6 @@
   --damsko-input-border-hover: light-dark(oklch(0.173 0.056 178 / 0.13), oklch(0.96 0.04 178 / 0.16));
   --damsko-input-border-invalid: var(--damsko-destructive);
   --damsko-input-border-focus: light-dark(oklch(0.173 0.056 178 / 0.467), oklch(0.96 0.04 178 / 0.413));
-  --damsko-input-focus-halo: light-dark(oklch(0.8005 0.1625 165.25 / 0.14), oklch(0.8 0.15 165 / 0.16));
   --damsko-input-focus-halo-invalid: light-dark(oklch(0.52 0.175 28 / 0.1), oklch(0.7 0.16 28 / 0.22));
   --damsko-input-focus: inset 0 0 0 1px var(--damsko-input-border-focus), var(--damsko-input-shadow);
   --damsko-prompt-input-border-focus: light-dark(oklch(0.173 0.056 178 / 0.24), oklch(0.96 0.04 178 / 0.26));
@@ -680,7 +678,6 @@
   --damsko-input-border-hover: light-dark(oklch(0.173 0.006 75 / 0.13), oklch(0.96 0.004 75 / 0.16));
   --damsko-input-border-invalid: var(--damsko-destructive);
   --damsko-input-border-focus: light-dark(oklch(0.173 0.006 75 / 0.462), oklch(0.96 0.004 75 / 0.387));
-  --damsko-input-focus-halo: light-dark(oklch(0.8005 0.1625 165.25 / 0.14), oklch(0.8 0.15 165 / 0.16));
   --damsko-input-focus-halo-invalid: light-dark(oklch(0.52 0.175 28 / 0.1), oklch(0.7 0.16 28 / 0.22));
   --damsko-input-focus: inset 0 0 0 1px var(--damsko-input-border-focus), var(--damsko-input-shadow);
   --damsko-prompt-input-border-focus: light-dark(oklch(0.173 0.006 75 / 0.24), oklch(0.96 0.004 75 / 0.26));
