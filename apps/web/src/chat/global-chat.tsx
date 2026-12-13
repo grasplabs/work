@@ -189,6 +189,18 @@ const askOptions = (
   return subject === undefined ? undefined : { subject };
 };
 
+/** Whether the box holds nothing of the person's: no words, mentions or files. */
+const isEmptyDraft = ({
+  text,
+  mentions,
+  files,
+}: {
+  text: string;
+  mentions: readonly unknown[];
+  files: readonly unknown[];
+}): boolean =>
+  text.trim() === "" && mentions.length === 0 && files.length === 0;
+
 const useGlobalChatValue = () => {
   const presence = usePresenceHere();
   const available = presence.placements.length > 0;
@@ -246,12 +258,15 @@ const useGlobalChatValue = () => {
   const { value: names } = useFrameRead(chatNames);
   // A question asked from the page (`useAskInChat`) while the box held a
   // draft: offered above that box, the newest only, until added or let
-  // go. It is that chat's alone: once the box shows another chat's draft
-  // (another chat, or another page's subject), the offer goes.
+  // go. It is that draft's alone: once the box shows another chat's draft
+  // (another chat, or another page's subject), or the draft is gone (sent,
+  // or cleared by the person), the offer goes.
   const [offeredAsk, setOfferedAsk] = useState<Asked>();
   if (
     offeredAsk !== undefined &&
-    (offeredAsk.box !== box || offeredAsk.slot !== slot)
+    (offeredAsk.box !== box ||
+      offeredAsk.slot !== slot ||
+      isEmptyDraft(composer))
   ) {
     setOfferedAsk(undefined);
   }
@@ -407,11 +422,7 @@ export const useAskInChat = ():
     }
     chat.asked();
     const { composer } = chat;
-    const empty =
-      composer.text.trim() === "" &&
-      composer.mentions.length === 0 &&
-      composer.files.length === 0;
-    if (empty) {
+    if (isEmptyDraft(composer)) {
       if (mentions !== undefined) {
         composer.onMentions(mentions);
       }

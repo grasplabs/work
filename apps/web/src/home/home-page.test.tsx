@@ -4,6 +4,7 @@ import { act } from "react";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
 import { setActiveChat } from "../chat/active-chat.ts";
+import { typeInPrompt } from "../chat/test-typing.ts";
 import {
   appMessage,
   at,
@@ -89,6 +90,28 @@ const statusSays = (text: string): boolean =>
   );
 const chatBox = (): string =>
   document.querySelector('[role="textbox"]')?.textContent ?? "";
+/** Types `text` into the chat's box, in place of what it held, as a person would. */
+const typeInChat = async (text: string): Promise<void> => {
+  await act(async () => {
+    const into = document.querySelector('[role="textbox"]');
+    if (into === null) {
+      throw new Error("No chat box");
+    }
+    into.replaceChildren();
+    typeInPrompt(into, text);
+    await Promise.resolve();
+  });
+};
+/** Sends what the chat's box holds. */
+const sendChat = async (): Promise<void> => {
+  await act(async () => {
+    document
+      .querySelector('[role="textbox"]')
+      ?.closest("form")
+      ?.requestSubmit();
+    await Promise.resolve();
+  });
+};
 /** The line above the chat's box that offers a question asked over a draft. */
 const offerLine = (): HTMLElement | null =>
   document.querySelector<HTMLElement>('[data-slot="ask-offer"]');
@@ -193,6 +216,8 @@ const writeAnswer = async (text: string) => {
 describe("Home", () => {
   afterEach(() => {
     closeHome();
+    // A question sent from the chat opens the chat it made: none for the next.
+    setActiveChat(undefined, "chat");
     localStorage.clear();
     vi.useRealTimers();
     vi.restoreAllMocks();
@@ -566,6 +591,57 @@ describe("Home", () => {
       elsewhere: { box: "Another chat's words", line: null },
       back: { box: "My own question", line: null },
       other: true,
+    });
+  });
+
+  it("lets an offer go with the draft it was offered over once that draft is sent, and never adds it to the next", async () => {
+    saveDraft(newChat, "My own question");
+    const { asked } = await openHome({
+      items: [appMessage("note-2", "Invoices overdue")],
+      models: ["anthropic/claude-sonnet-5-5"],
+    });
+    await press(buttonIn(card("appMessage:note-2"), "Ask in chat"));
+    const offered = offerLine() !== null;
+    await sendChat();
+    await vi.waitFor(() => {
+      expect(asked.sent).toStrictEqual(["My own question"]);
+    });
+    const afterSend = { box: chatBox(), line: offerLine() };
+    await typeInChat("A follow-up");
+
+    expect({
+      offered,
+      afterSend,
+      next: { box: chatBox(), line: offerLine() },
+    }).toStrictEqual({
+      offered: true,
+      afterSend: { box: "", line: null },
+      next: { box: "A follow-up", line: null },
+    });
+  });
+
+  it("lets an offer go once the person clears the draft it was offered over, and never adds it to what they type next", async () => {
+    saveDraft(newChat, "My own question");
+    const { asked } = await openHome({
+      items: [appMessage("note-2", "Invoices overdue")],
+      models: ["anthropic/claude-sonnet-5-5"],
+    });
+    await press(buttonIn(card("appMessage:note-2"), "Ask in chat"));
+    const offered = offerLine() !== null;
+    await typeInChat("");
+    const cleared = { box: chatBox(), line: offerLine() };
+    await typeInChat("Something else");
+
+    expect({
+      offered,
+      cleared,
+      next: { box: chatBox(), line: offerLine() },
+      sent: asked.sent,
+    }).toStrictEqual({
+      offered: true,
+      cleared: { box: "", line: null },
+      next: { box: "Something else", line: null },
+      sent: [],
     });
   });
 

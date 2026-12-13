@@ -125,8 +125,10 @@ export const openHome = async ({
   const approved: { subject: BindingSubject; input: unknown }[] = [];
   const answers: string[] = [];
   const markRead: { ids: string[]; upTo: string }[] = [];
+  const sent: string[] = [];
   const asked = {
     answers,
+    sent,
     settle: settled,
     snooze: snoozed,
     dismiss: dismissed,
@@ -253,6 +255,13 @@ export const openHome = async ({
           chats: {
             offered: async () =>
               await Promise.resolve({ models: [...models], efforts: {} }),
+            // A question sent from the box: its words, taken.
+            send: async (_chatId: string, question: { text: string }) => {
+              sent.push(question.text);
+              await Promise.resolve();
+            },
+            // The chat a question made: it never ends, and sends nothing.
+            watch: async () => await Promise.withResolvers<never>().promise,
           },
         }),
   });
