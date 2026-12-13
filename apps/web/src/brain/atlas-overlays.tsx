@@ -6,12 +6,13 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@grasp-os/ui/components/select";
+import { useSidebar } from "@grasp-os/ui/components/sidebar";
 import {
   ToggleGroup,
   ToggleGroupItem,
 } from "@grasp-os/ui/components/toggle-group";
 import { Icon, MinusIcon, PlusIcon, ScanIcon } from "@grasp-os/ui/lib/icons";
-import { space } from "@grasp-os/ui/lib/tokens.stylex";
+import { media, size, space } from "@grasp-os/ui/lib/tokens.stylex";
 import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 import { useState } from "react";
@@ -24,8 +25,11 @@ import { Mark } from "./region-marks.tsx";
  * packages/grasp: components/knowledge/atlas-overlays.tsx), on the library's parts: above it a
  * row, with what a dot says at its start (pointing lights those dots, a press keeps them
  * lit) and at its end a region's groups to narrow it to and the zoom. The way back is the
- * sidebar's and the bar's crumbs. The chat has the bottom centre (chat/global-chat.tsx).
+ * sidebar's and the note's crumbs. The chat has the bottom centre (chat/global-chat.tsx).
  */
+
+// Leave the corner controls clear. On a phone the row fits below them.
+const cornerRoom = `calc(${size.appShellPageInline} + ${size.sidebarIconButton} + ${space["2"]})`;
 
 const styles = stylex.create({
   // One row at every width: the legend at the start, the zoom pinned at the end. The library's
@@ -35,9 +39,17 @@ const styles = stylex.create({
     display: "flex",
     alignItems: "center",
     justifyContent: "space-between",
+    minHeight: size.appShellBar,
+    marginBlockStart: { default: 0, [media.maxSm]: size.appShellBar },
+    paddingInlineStart: size.appShellPageInline,
+    paddingInlineEnd: {
+      default: cornerRoom,
+      [media.maxSm]: size.appShellPageInline,
+    },
     gap: space["3"],
     minWidth: 0,
   },
+  afterSidebarTrigger: { paddingInlineStart: cornerRoom },
   // Where even the legend's words don't fit (a phone), it scrolls sideways rather than wrap:
   // its marks stay on one line, as wide as they are, as #2503's legend keeps them.
   legend: { minWidth: 0, overflowX: "auto", scrollbarWidth: "none" },
@@ -97,6 +109,7 @@ export const AtlasToolbar = ({
   onReset: () => void;
 }) => {
   const { t } = useLingui();
+  const { state, isMobile } = useSidebar();
   // The mark that is kept lit: what a press chose.
   const [picked, setPicked] = useState<Spot>();
   const marks: { state: Spot; label: string }[] = [
@@ -110,7 +123,10 @@ export const AtlasToolbar = ({
     <div
       aria-label={t`The brain's view`}
       role="toolbar"
-      {...stylex.props(styles.row)}
+      {...stylex.props(
+        styles.row,
+        !isMobile && state === "collapsed" && styles.afterSidebarTrigger
+      )}
     >
       <div {...stylex.props(styles.legend)}>
         <ToggleGroup

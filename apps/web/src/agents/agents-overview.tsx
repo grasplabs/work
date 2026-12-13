@@ -8,7 +8,6 @@ import type {
 } from "@grasp-os/shared/agents";
 import type { Member } from "@grasp-os/shared/members";
 import type { StephenReach } from "@grasp-os/shared/stephen-reach";
-import { AppShellPage } from "@grasp-os/ui/blocks/app-shell-01/app-shell-01";
 import { Badge } from "@grasp-os/ui/components/badge";
 import { Button } from "@grasp-os/ui/components/button";
 import {
@@ -32,6 +31,7 @@ import type { ReactNode } from "react";
 
 import { modelName } from "../chat/composer.tsx";
 import { formatDollars } from "../format.ts";
+import { CalmPage } from "../frame/calm-page.tsx";
 import { pageText } from "../frame/page-text.ts";
 import { AgentCard, agentCardStyles } from "./agent-card.tsx";
 import type { AgentCardFact } from "./agent-card.tsx";
@@ -378,7 +378,7 @@ export const AgentsOverview = ({
       <OfferedAgents offered={offered.agents} people={offered.people} />
     );
   return (
-    <AppShellPage>
+    <CalmPage>
       <div {...stylex.props(pageText.text)}>
         <AgentsOff />
         <PageHeader actions={newAgent} title={t`Agents`} />
@@ -420,6 +420,6 @@ export const AgentsOverview = ({
         {/* Without tabs, what an admin keeps of the company stands under the cards. */}
         {none || managed === undefined ? company : null}
       </div>
-    </AppShellPage>
+    </CalmPage>
   );
 };

@@ -9,8 +9,7 @@ import type { CatalogGroup } from "@grasp-os/shared/connect-names";
 import { isAdmin } from "@grasp-os/shared/roles";
 import type { Identity } from "@grasp-os/shared/rpc";
 import type { ConnectionWorkflows } from "@grasp-os/shared/workflows";
-import { AppShellPage } from "@grasp-os/ui/blocks/app-shell-01/app-shell-01";
-import { Alert, AlertTitle } from "@grasp-os/ui/components/alert";
+import { AlertTitle } from "@grasp-os/ui/components/alert";
 import { Button } from "@grasp-os/ui/components/button";
 import {
   DropdownMenu,
@@ -85,9 +84,10 @@ import { RequestedApps } from "../connections/requested-apps.tsx";
 import { RevocationsByHand } from "../connections/revocations-by-hand.tsx";
 import { SupportDetails, supportOf } from "../connections/support-details.tsx";
 import { formatNumber } from "../format.ts";
+import { CalmPage } from "../frame/calm-page.tsx";
+import { PageBanner } from "../frame/page-banner.tsx";
 import { PageNotLoaded } from "../frame/page-states.tsx";
 import { PartNotLoaded } from "../frame/part-not-loaded.tsx";
-import { SiteHeader } from "../frame/site-header.tsx";
 import { loadFromCore } from "../load-from-core.tsx";
 import type { Loaded } from "../load-from-core.tsx";
 
@@ -513,47 +513,46 @@ const Notices = ({
   const navigate = useNavigate({ from: "/connectors/" });
   return (
     <>
-      {connectionError === undefined ? null : (
-        // Keyed by what it says: a new failure shows again after one was dismissed.
-        <Alert
-          key={connectionError}
-          onClose={() => {
-            void navigate({
-              replace: true,
-              resetScroll: false,
-              search: (last) => ({
-                ...last,
-                connectionError: undefined,
-                connectionReason: undefined,
-                connectionRelease: undefined,
-                connectionVersion: undefined,
-              }),
-            });
-          }}
-          variant="destructive"
-        >
+      {/* Closed, the failed flow leaves the address, so the next one shows. */}
+      <PageBanner
+        cause="connection-error"
+        key={connectionError}
+        onClose={() => {
+          void navigate({
+            replace: true,
+            resetScroll: false,
+            search: (last) => ({
+              ...last,
+              connectionError: undefined,
+              connectionReason: undefined,
+              connectionRelease: undefined,
+              connectionVersion: undefined,
+            }),
+          });
+        }}
+        shows={connectionError !== undefined}
+        variant="destructive"
+      >
+        {connectionError === undefined ? null : (
           <AlertTitle>{connectionErrorMessage(connectionError)}</AlertTitle>
-          {isAdmin(identity.role) ? (
-            <SupportDetails
-              {...supportOf({
-                reason: support.connectionReason,
-                release: support.connectionRelease,
-                version: support.connectionVersion,
-              })}
-            />
-          ) : null}
-        </Alert>
-      )}
-      {unlisted ? (
-        <Alert
-          onClose={() => {
-            // Gone until the page is read again; it shows then if still so.
-          }}
-          variant="warning"
-        >
-          <AlertTitle>{t`Some connectors can't be loaded right now. Try again in a few minutes.`}</AlertTitle>
-        </Alert>
-      ) : null}
+        )}
+        {connectionError !== undefined && isAdmin(identity.role) ? (
+          <SupportDetails
+            {...supportOf({
+              reason: support.connectionReason,
+              release: support.connectionRelease,
+              version: support.connectionVersion,
+            })}
+          />
+        ) : null}
+      </PageBanner>
+      <PageBanner
+        cause="connectors-unlisted"
+        shows={unlisted}
+        variant="warning"
+      >
+        <AlertTitle>{t`Some connectors can't be loaded right now. Try again in a few minutes.`}</AlertTitle>
+      </PageBanner>
       <RevocationsByHand
         nameOf={(provider) =>
           integrations.find(
@@ -880,8 +879,7 @@ const Integrations = () => {
         onOpenChange={setRequesting}
         open={requesting}
       />
-      <SiteHeader crumbs={crumbs} />
-      <AppShellPage>
+      <CalmPage>
         <div {...stylex.props(styles.column)}>
           <PageHeader
             actions={
@@ -951,7 +949,7 @@ const Integrations = () => {
             lists
           )}
         </div>
-      </AppShellPage>
+      </CalmPage>
       {opened === undefined ? null : (
         <IntegrationPanel
           from={from}

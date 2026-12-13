@@ -12,7 +12,6 @@ import { space } from "@grasp-os/ui/lib/tokens.stylex";
 import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 
-import { SiteHeader } from "../frame/site-header.tsx";
 import { homeStyles } from "./home-styles.ts";
 
 // Home before what waits is read, in the room the read page takes
@@ -41,7 +40,6 @@ export const HomePending = () => {
   const { t } = useLingui();
   return (
     <div {...stylex.props(homeStyles.screen)}>
-      <SiteHeader crumbs={[{ label: t`Home` }]} />
       <div {...stylex.props(homeStyles.pane)}>
         <div {...stylex.props(homeStyles.frame)}>
           <div {...stylex.props(homeStyles.page)}>

@@ -9,7 +9,6 @@ import { useEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
 
 import { keepRead } from "../frame/frame-read.ts";
-import { SiteHeader } from "../frame/site-header.tsx";
 import { markListedRead, readWaitingFeed } from "../inbox/read-waiting.ts";
 import type { WaitingRead } from "../inbox/read-waiting.ts";
 import { waitingFor } from "../inbox/sidebar-inbox.tsx";
@@ -202,7 +201,6 @@ export const HomePage = ({
     .filter((text) => text !== undefined);
   return (
     <div {...stylex.props(homeStyles.screen)}>
-      <SiteHeader crumbs={[{ label: t`Home` }]} />
       <div {...stylex.props(homeStyles.pane)}>
         <div {...stylex.props(homeStyles.frame)}>
           <div {...stylex.props(homeStyles.page)}>

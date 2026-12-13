@@ -3,9 +3,11 @@ import {
   AppShellCard,
   AppShellContent,
 } from "@grasp-os/ui/blocks/app-shell-01/app-shell-01";
+import { alertVars } from "@grasp-os/ui/components/alert.stylex";
 import {
   SidebarProvider,
   SidebarTrigger,
+  useSidebar,
 } from "@grasp-os/ui/components/sidebar";
 import { Toaster } from "@grasp-os/ui/components/toast";
 import {
@@ -15,6 +17,7 @@ import {
   size,
   space,
 } from "@grasp-os/ui/lib/tokens.stylex";
+import { motionVars } from "@grasp-os/ui/lib/vars.stylex";
 import * as stylex from "@stylexjs/stylex";
 import { useEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
@@ -26,43 +29,70 @@ import type { CoreConnection } from "../core-connection.ts";
 import { frameSidebar } from "../outline/outline.tsx";
 import { AiKeyBanner } from "./ai-key-banner.tsx";
 import { AppSidebar } from "./app-sidebar.tsx";
+import {
+  HeaderPresenceProvider,
+  useHasOwnSidebarTrigger,
+} from "./header-presence.tsx";
 import { InFrame } from "./in-frame.ts";
+import { PageBannerProvider } from "./page-banner.tsx";
 import { PageWithPanel } from "./page-panel.tsx";
 import {
   ChatPanelsBeside,
   useChatCover,
 } from "./panels/chat-panels-beside.tsx";
 
+/**
+ * How far in from the card's end its corner buttons stand (the chat's):
+ * their icon on the page's edge, their empty rim hanging out past it.
+ */
+const cornerInsetEnd = `calc(${size.appShellPageInline} - (${size.sidebarIconButton} - ${size.sidebarIcon}) / 2)`;
+
 const styles = stylex.create({
   // The dock fades out under a panel gone full screen, as the card's page
   // does, and back a beat after the panel starts to leave.
   covered: { opacity: 0, transitionDelay: "0s" },
+  // Edge-to-edge top banner stack across the card's top edge, with square
+  // inner corners, each close button (an icon-xs Button, as the chat's)
+  // on the line of the chat's button under it.
+  banners: {
+    [alertVars.bannerCorner]: "0px",
+    [alertVars.bannerInsetEnd]: cornerInsetEnd,
+    display: "flex",
+    flexDirection: "column",
+    flexShrink: 0,
+  },
+  bannerStack: { position: "relative" },
   // The chat's button at the card's end, at the page bar's height, its
   // empty rim hanging out past the page's room, as the reference's (over
   // the page's panel too, when it has one).
   chatToggle: {
     position: "absolute",
     insetBlockStart: `calc((${size.appShellBar} - ${size.sidebarIconButton}) / 2)`,
-    insetInlineEnd: `calc(${size.appShellPageInline} - (${size.sidebarIconButton} - ${size.sidebarIcon}) / 2)`,
+    insetInlineEnd: cornerInsetEnd,
     zIndex: 25,
   },
   // On a phone the menu's button is #2503's Menu button, a ghost Button:
   // in the chat button's ink, not the sidebar's greys (site-header.tsx).
-  menuInk: {
-    display: "contents",
+  menu: {
+    display: "flex",
     "--damsko-sidebar-secondary-foreground": {
       default: null,
       [media.maxSm]: colors.foreground,
     },
-  },
-  // The menu's button at the row's start on a phone, where the page's bar
-  // has its trigger (site-header.tsx), while the chat covers the page.
-  menu: {
+    // Crossfade with the sidebar's own trigger as it folds.
+    transitionProperty: "opacity, visibility",
+    transitionDuration: motionVars.sidebarFold,
+    transitionTimingFunction: duration.easeDrawer,
     position: "absolute",
     insetBlockStart: `calc((${size.appShellBar} - ${size.sidebarIconButton}) / 2)`,
     insetInlineStart: `calc(${size.appShellPageInline} + (${size.sidebarIcon} - ${size.sidebarIconButton}) / 2)`,
     zIndex: 25,
   },
+  // The first stop in the card, drawn just below the notices however tall they are.
+  belowBanners: {
+    insetBlockStart: `calc(100% + (${size.appShellBar} - ${size.sidebarIconButton}) / 2)`,
+  },
+  menuAway: { opacity: 0, visibility: "hidden" },
   // Over the page, centred at the card's foot, clear of its edges: what
   // stays at hand on every page. Not in the card's own box, which is the
   // main landmark (SidebarInset), so it is no part of the page's content:
@@ -189,13 +219,42 @@ const useDockHeight = (on: boolean): number | null => {
   return on ? height : null;
 };
 
+/** Floating sidebar toggle for pages without a bar (when collapsed or mobile). */
+export const FloatingSidebarTrigger = ({
+  force,
+  covered = false,
+}: {
+  force: boolean;
+  covered?: boolean;
+}) => {
+  const { state, isMobile } = useSidebar();
+  const hasOwnTrigger = useHasOwnSidebarTrigger();
+  if (!force && (covered || hasOwnTrigger)) {
+    return null;
+  }
+  const away = !force && !isMobile && state === "expanded";
+  return (
+    <span
+      inert={away}
+      {...stylex.props(
+        styles.menu,
+        !force && styles.belowBanners,
+        away && styles.menuAway
+      )}
+    >
+      <SidebarTrigger />
+    </span>
+  );
+};
+
 /**
  * The signed-in product's frame, composed from Damsko's AppShell parts:
  * the sidebar (AppShellSidebar, in app-sidebar.tsx) beside the page, or a
  * sheet from the start on a narrow window, folded as the person left it
  * (`storageKey`); the page's card (AppShellCard, the main landmark) with
- * the AI providers' banner across its top, the page under it with its own
- * bar (SiteHeader) and, when the page has one, its side panel
+ * the AI providers' banner across its top, the page under it (with its own
+ * item bar on canvas pages, or floating corner controls on calm pages) and,
+ * when the page has one, its side panel
  * (page-panel.tsx), and over its foot what stays at hand on every page
  * (`dock`); beside or over the card, its panels (`panels`), Grasp's chat.
  * The shell's pages are in it, with all of them, and a page outside the
@@ -233,35 +292,41 @@ export const AppFrame = ({
   const chatBeside =
     toggles &&
     (placements.includes("floating") || placements.includes("docked"));
+  const [bannerSlot, setBannerSlot] = useState<HTMLDivElement | null>(null);
   const card = (
     <AppShellCard
-      banner={<AiKeyBanner core={core} identity={identity} />}
+      banner={
+        <div {...stylex.props(styles.banners, styles.bannerStack)}>
+          {phone ? null : (
+            <FloatingSidebarTrigger covered={covered} force={false} />
+          )}
+          <AiKeyBanner core={core} identity={identity} />
+          <div ref={setBannerSlot} {...stylex.props(styles.banners)} />
+        </div>
+      }
       covered={covered}
       overlay={
         <>
+          {/* On a phone the open chat covers the page and makes the banner stack inert. */}
+          {phone ? <FloatingSidebarTrigger force /> : null}
           <ChatToggle style={styles.chatToggle} />
-          {/* On a phone the chat lies over the page under the bar's row,
-              which keeps the menu's button, as #2503's shell does. */}
-          {phone ? (
-            <span {...stylex.props(styles.menuInk)}>
-              <SidebarTrigger style={styles.menu} />
-            </span>
-          ) : null}
         </>
       }
       style={[panels !== undefined && styles.card, covered && styles.spans]}
     >
-      <PageWithPanel chatButtonRoom={chatBeside} dockHeight={dockHeight}>
-        <AppShellContent ref={page}>
-          <InFrame value>{children}</InFrame>
-        </AppShellContent>
-      </PageWithPanel>
+      <PageBannerProvider slot={bannerSlot}>
+        <PageWithPanel chatButtonRoom={chatBeside} dockHeight={dockHeight}>
+          <AppShellContent ref={page}>
+            <InFrame value>{children}</InFrame>
+          </AppShellContent>
+        </PageWithPanel>
+      </PageBannerProvider>
     </AppShellCard>
   );
   return (
     // Damsko's Toaster (below) is the app's one place for toasts: a page
     // mounts none of its own and calls Damsko's `toast`.
-    <>
+    <HeaderPresenceProvider>
       <SidebarProvider {...frameSidebar}>
         <AppSidebar core={core} identity={identity} />
         {panels === undefined ? (
@@ -285,6 +350,6 @@ export const AppFrame = ({
         )}
       </SidebarProvider>
       <Toaster />
-    </>
+    </HeaderPresenceProvider>
   );
 };

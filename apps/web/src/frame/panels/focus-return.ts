@@ -5,7 +5,7 @@ import { useEffect, useRef } from "react";
 import type { RefObject } from "react";
 
 import { FOCUSABLE } from "./focus-place.ts";
-import { BAR, PAGE, SHELL, TOGGLE } from "./shell.ts";
+import { BAR, CARD, PAGE, SHELL, TOGGLE } from "./shell.ts";
 
 /** What a stop is called: its label, else its words. */
 const nameOf = (element: HTMLElement) =>
@@ -44,13 +44,17 @@ const landing = (
       ? undefined
       : stops.find((element) => nameOf(element) === name && reachable(element));
   const toggle = shell.querySelector<HTMLElement>(TOGGLE);
-  // The first stop that can take focus now: the bar's, else the page's (a phone's Menu has no box on a wide shell).
+  // The first stop that can take focus now: the bar's, else the page's, else the card's overlay (calm/skeleton pages have no bar).
   const firstIn = (slot: string) =>
     [
       ...(shell.querySelector(slot)?.querySelectorAll<HTMLElement>(FOCUSABLE) ??
         []),
     ].find(reachable);
-  return [same, toggle, firstIn(BAR), firstIn(PAGE)].find(reachable) ?? null;
+  return (
+    [same, toggle, firstIn(BAR), firstIn(PAGE), firstIn(CARD)].find(
+      reachable
+    ) ?? null
+  );
 };
 
 type Opener = RefObject<{ element: HTMLElement | null; name: string }>;

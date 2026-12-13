@@ -8,8 +8,7 @@ import * as stylex from "@stylexjs/stylex";
 const leftWidth = `calc(${size.containerDefault} * 2 / 3)`;
 
 export const homeStyles = stylex.create({
-  // What the frame's card leaves under its banners, filled: the bar, then
-  // the pane that scrolls under it.
+  // Fill the card below its banners.
   screen: {
     display: "flex",
     flexDirection: "column",
@@ -18,7 +17,7 @@ export const homeStyles = stylex.create({
     minWidth: 0,
     minHeight: 0,
   },
-  // The page scrolls on its own under its bar, with room for the chat's
+  // The page scrolls on its own, with room for the chat's
   // box and a notice over it at its foot, so the last card is never under
   // them.
   pane: {

@@ -10,23 +10,19 @@ import {
   colors,
 } from "@grasp-os/ui/lib/tokens.stylex";
 import { iconVars } from "@grasp-os/ui/lib/vars.stylex";
-import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 
 import { useChatBarShown } from "../chat/global-chat.tsx";
 import { useOpenedAt } from "../current-page.ts";
-import { SiteHeader } from "../frame/site-header.tsx";
-import type { Crumb } from "../frame/site-header.tsx";
-import { brainSections } from "./brain-sections.ts";
+import { BrainCrumb } from "./brain-crumb.tsx";
 import { brainStyles } from "./brain-styles.ts";
-import { groupLabel } from "./brain.ts";
 import { InterviewsLoading } from "./interviews-loading.tsx";
 import { PageSkeletonList } from "./page-skeletons.tsx";
 
 // The Brain while its records are read on the way in (the layout's
 // loader, which every page of it waits for), from the reference's frame
 // (#2503's BrainPending in `frame/page-skeletons-b.tsx`): the page the
-// address names, under its bar, each in its own column and the shape it
+// address names, each in its own column and the shape it
 // will have, so nothing moves when it arrives. The map is a canvas: it
 // waits blank.
 
@@ -102,35 +98,26 @@ type BrainPage =
  * whose skeleton this is, as the page shown is still the last one until
  * the brain is read.
  */
-const useBrainPage = (): {
-  page: BrainPage;
-  section: string | undefined;
-  /** For the memory skeleton: which of its two pages it is. */
-  records?: "memories" | "skills";
-} => {
+const useBrainPage = (): BrainPage => {
   const opened = useOpenedAt();
   const at = (to: string) => opened({ to }) !== false;
   // Memories and Skills: each a list of records under its title.
-  if (at("/brain/memories")) {
-    return { page: "memory", section: undefined, records: "memories" };
-  }
-  if (at("/brain/skills")) {
-    return { page: "memory", section: undefined, records: "skills" };
+  if (at("/brain/memories") || at("/brain/skills")) {
+    return "memory";
   }
   if (at("/brain/opportunities")) {
-    return { page: "opportunities", section: undefined };
+    return "opportunities";
   }
   if (at("/brain/interviews")) {
-    return { page: "interviews", section: undefined };
+    return "interviews";
   }
   if (at("/brain/sources")) {
-    return { page: "sources", section: undefined };
+    return "sources";
   }
-  const section = opened({ to: "/brain/sections/$sectionId" });
-  if (section !== false) {
-    return { page: "section", section: section.sectionId };
+  if (opened({ to: "/brain/sections/$sectionId" }) !== false) {
+    return "section";
   }
-  return { page: at("/brain") ? "map" : "note", section: undefined };
+  return at("/brain") ? "map" : "note";
 };
 
 /** A note's page before it arrives: its title, then its text. */
@@ -214,65 +201,23 @@ const BrainBody = ({ page }: { page: BrainPage }) => {
 
 /**
  * The Brain while its records are read on the way in: the page the
- * address names, under its bar. Its crumbs where the address alone says
- * them; a note's need its records, so they wait.
+ * address names, calmly inset without a top bar.
  */
 export const BrainPending = () => {
-  const { t, i18n } = useLingui();
   const chatBar = useChatBarShown();
-  const { page, section, records } = useBrainPage();
-  const brain = t`Brain`;
-  const shown = brainSections.find((candidate) => candidate.slug === section);
-  const crumbsOf: Record<BrainPage, Crumb[]> = {
-    map: [{ label: brain }],
-    // As the layout says them while they show.
-    memory: [
-      { label: brain, to: "/brain" },
-      records === "skills"
-        ? {
-            label: t({ message: "Skills", context: "the Brain's skills page" }),
-          }
-        : {
-            label: t({
-              message: "Memories",
-              context: "the Brain's memories page",
-            }),
-          },
-    ],
-    opportunities: [
-      { label: brain, to: "/brain" },
-      {
-        label: t({
-          message: "Opportunities",
-          context: "the Brain's opportunities page",
-        }),
-      },
-    ],
-    interviews: [{ label: brain, to: "/brain" }, { label: t`Interviews` }],
-    sources: [
-      { label: brain, to: "/brain" },
-      { label: t({ message: "Sources", context: "the Brain's sources page" }) },
-    ],
-    section:
-      shown === undefined
-        ? [{ label: brain, to: "/brain" }]
-        : [
-            { label: brain, to: "/brain" },
-            { label: i18n._(groupLabel[shown.group]) },
-          ],
-    // A note's crumbs need its records: the bar waits with the Brain alone.
-    note: [{ label: brain, to: "/brain" }],
-  };
+  const page = useBrainPage();
   return (
-    <>
-      <SiteHeader crumbs={crumbsOf[page]} />
-      <div
-        {...stylex.props(brainStyles.body, chatBar && brainStyles.underChatBar)}
-      >
-        <div {...stylex.props(brainStyles.page)}>
-          <BrainBody page={page} />
-        </div>
+    <div
+      {...stylex.props(
+        page === "map"
+          ? brainStyles.canvasBody
+          : [brainStyles.body, chatBar && brainStyles.underChatBar]
+      )}
+    >
+      <div {...stylex.props(brainStyles.page)}>
+        {page === "note" || page === "map" ? null : <BrainCrumb />}
+        <BrainBody page={page} />
       </div>
-    </>
+    </div>
   );
 };

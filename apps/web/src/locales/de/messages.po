@@ -2805,6 +2805,8 @@ msgstr "Agent für {person}"
 msgid "Agent not found"
 msgstr "Agent nicht gefunden"
 
+#: src/agents/agent-overview.tsx
+#: src/agents/agent-page.tsx
 #: src/agents/agents-overview.tsx
 #: src/agents/tabs.tsx
 #: src/brain/sources-page.tsx
@@ -4206,7 +4208,7 @@ msgid "Bound to"
 msgstr "Gebunden an"
 
 #: src/apps/resource-bindings.tsx
-#: src/brain/brain-pending.tsx
+#: src/brain/brain-crumb.tsx
 #: src/brain/brain-section.tsx
 #: src/frame/app-sidebar.tsx
 #: src/routes/_shell.brain.tsx
@@ -9732,8 +9734,6 @@ msgid "Hold to delete the key"
 msgstr "Gedrückt halten, um den Schlüssel zu löschen"
 
 #: src/frame/app-sidebar.tsx
-#: src/home/home-page.tsx
-#: src/home/home-pending.tsx
 #: src/routes/_shell.inbox.tsx
 msgid "Home"
 msgstr "Start"
@@ -10281,11 +10281,9 @@ msgstr "Interviewt"
 msgid "Interviewed: the {role}"
 msgstr "Interviewt: {role}"
 
-#: src/brain/brain-pending.tsx
 #: src/brain/brain-section.tsx
 #: src/brain/brain.ts
 #: src/brain/interviews-loading.tsx
-#: src/routes/_shell.brain.tsx
 msgid "Interviews"
 msgstr "Interviews"
 
@@ -11959,11 +11957,9 @@ msgstr "Mitglieder und Rollen"
 msgid "members of the team in {field}"
 msgstr "Mitgliedern des Teams in {field}"
 
-#: src/brain/brain-pending.tsx
 #: src/brain/brain-section.tsx
 #: src/brain/memories-page.tsx
 #: src/brain/sources-page.tsx
-#: src/routes/_shell.brain.tsx
 msgctxt "the Brain's memories page"
 msgid "Memories"
 msgstr "Erinnerungen"
@@ -14437,10 +14433,8 @@ msgstr "Operator"
 msgid "Opinions and feedback:"
 msgstr "Meinungen und Feedback:"
 
-#: src/brain/brain-pending.tsx
 #: src/brain/brain-section.tsx
 #: src/brain/opportunities-frame.tsx
-#: src/routes/_shell.brain.tsx
 msgctxt "the Brain's opportunities page"
 msgid "Opportunities"
 msgstr "Chancen"
@@ -17493,7 +17487,6 @@ msgstr "{name} wird eingerichtet…"
 #: src/connections/app/words.ts
 #: src/frame/app-sidebar.tsx
 #: src/frame/person-menu.tsx
-#: src/routes/_shell.apps.$app_.settings.tsx
 #: src/routes/_shell.settings.tsx
 #: src/routes/_shell.settings.workspace.tsx
 msgid "Settings"
@@ -18042,10 +18035,8 @@ msgstr "Größe geändert auf {people}"
 msgid "Size changed to unknown"
 msgstr "Größe geändert auf unbekannt"
 
-#: src/brain/brain-pending.tsx
 #: src/brain/brain-section.tsx
 #: src/brain/skills-page.tsx
-#: src/routes/_shell.brain.tsx
 msgctxt "the Brain's skills page"
 msgid "Skills"
 msgstr "Skills"
@@ -18350,10 +18341,8 @@ msgstr "Quelle"
 msgid "Sources"
 msgstr "Quellen"
 
-#: src/brain/brain-pending.tsx
 #: src/brain/brain-section.tsx
 #: src/brain/sources-page.tsx
-#: src/routes/_shell.brain.tsx
 msgctxt "the Brain's sources page"
 msgid "Sources"
 msgstr "Quellen"
@@ -24351,6 +24340,7 @@ msgstr "Workflow-Ausführungen"
 #: src/routes/_shell.workflows.$workflow_.runs.$run.tsx
 #: src/routes/_shell.workflows.$workflow.tsx
 #: src/routes/_shell.workflows.index.tsx
+#: src/routes/_shell.workflows.runs.tsx
 #: src/routes/decisions.$decision.tsx
 #: src/settings/stephen-settings.tsx
 #: src/workflows/run-page.tsx

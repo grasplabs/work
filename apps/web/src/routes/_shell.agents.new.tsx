@@ -15,8 +15,9 @@ import {
   SetupSkeleton,
 } from "../agents/skeletons.tsx";
 import { chatPresence } from "../chat/chat-presence.ts";
+import { CrumbBand } from "../frame/calm-page.tsx";
+import { PageCrumbs } from "../frame/page-crumbs.tsx";
 import { PageNotLoaded } from "../frame/page-states.tsx";
-import { SiteHeader } from "../frame/site-header.tsx";
 import { loadFromCore } from "../load-from-core.tsx";
 import type { Loaded } from "../load-from-core.tsx";
 
@@ -39,7 +40,9 @@ const NewAgentPage = () => {
   const { taken, models, apps, teams, ownOn } = page.data;
   return (
     <>
-      <SiteHeader crumbs={crumbs} />
+      <CrumbBand>
+        <PageCrumbs crumbs={[{ label: t`Agents`, to: "/agents" }]} />
+      </CrumbBand>
       {way === undefined ? <NewAgentStart /> : null}
       {way === "manual" ? (
         <ManualAgent
@@ -65,7 +68,7 @@ const NewAgentPage = () => {
 };
 
 /**
- * New agent before what it offers arrives: its crumbs, then the library's
+ * New agent before what it offers arrives: its breadcrumb, then the library's
  * skeleton for the way shown: the choice of two ways, the guided setup, or
  * the questions of a chat.
  */
@@ -73,25 +76,20 @@ const NewAgentLoading = () => {
   const { t } = useLingui();
   const { way } = Route.useSearch();
   const { identity } = Route.useRouteContext();
+  const crumbs = (
+    <CrumbBand>
+      <PageCrumbs crumbs={[{ label: t`Agents`, to: "/agents" }]} />
+    </CrumbBand>
+  );
   if (way === "chat") {
     // In a chat: the library's question skeleton, as its first question stands.
     return (
       <>
-        <SiteHeader
-          crumbs={[
-            { label: t`Agents`, to: "/agents" },
-            { label: t`New agent` },
-          ]}
-        />
+        {crumbs}
         <QuestionSkeleton choices={agentTemplates.length} />
       </>
     );
   }
-  const crumbs = (
-    <SiteHeader
-      crumbs={[{ label: t`Agents`, to: "/agents" }, { label: t`New agent` }]}
-    />
-  );
   if (way === "manual") {
     // Set up by hand: the library's setup skeleton, its first question,
     // who can use it for the company's admins, who have the choice.
@@ -124,7 +122,7 @@ const NewAgentLoading = () => {
 export const Route = createFileRoute("/_shell/agents/new")({
   // The setup has the whole card, edge to edge on its backdrop, and no
   // chat box at its foot: it is a task of its own (Ruben, 19 Nov 2026).
-  // The chat stays a press away in the bar, as on the reference.
+  // The chat stays a press away at the top corner, as on calm pages.
   staticData: { chat: chatPresence.barless },
   validateSearch: (
     search: Record<string, unknown>

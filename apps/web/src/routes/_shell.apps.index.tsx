@@ -3,7 +3,6 @@ import { createFileRoute } from "@tanstack/react-router";
 
 import { AppsOverview } from "../apps/apps-overview.tsx";
 import { PageLoading, PageNotLoaded } from "../frame/page-states.tsx";
-import { SiteHeader } from "../frame/site-header.tsx";
 import { loadFromCore } from "../load-from-core.tsx";
 import { noneIfRefused } from "../workflows/reads.ts";
 
@@ -18,12 +17,7 @@ const AppsPage = () => {
   if (page.state !== "ready") {
     return <PageNotLoaded crumbs={[{ label: t`Apps` }]} page={page} />;
   }
-  return (
-    <>
-      <SiteHeader crumbs={[{ label: t`Apps` }]} />
-      <AppsOverview listed={page.data} viewer={identity} />
-    </>
-  );
+  return <AppsOverview listed={page.data} viewer={identity} />;
 };
 
 export const Route = createFileRoute("/_shell/apps/")({

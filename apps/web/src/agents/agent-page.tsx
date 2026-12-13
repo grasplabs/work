@@ -9,7 +9,6 @@ import type { InstructionFileText } from "@grasp-os/shared/instruction-files";
 import type { Member } from "@grasp-os/shared/members";
 import type { StephenReach } from "@grasp-os/shared/stephen-reach";
 import type { StephenWeek } from "@grasp-os/shared/stephen-requests";
-import { AppShellPage } from "@grasp-os/ui/blocks/app-shell-01/app-shell-01";
 import {
   AlertDialog,
   AlertDialogCancel,
@@ -55,6 +54,8 @@ import { useEffect, useId, useState } from "react";
 import { changeThenRefresh } from "../change-then-refresh.ts";
 import type { Session } from "../core.ts";
 import { ErrorText } from "../error-text.tsx";
+import { CalmPage } from "../frame/calm-page.tsx";
+import { PageCrumbs } from "../frame/page-crumbs.tsx";
 import { pageText } from "../frame/page-text.ts";
 import { InstructionFileEditor } from "../settings/instruction-file.tsx";
 import {
@@ -528,6 +529,7 @@ const AgentHead = ({
           {own ? <Badge>{t`Just for you`}</Badge> : null}
         </span>
       }
+      breadcrumb={<PageCrumbs crumbs={[{ label: t`Agents`, to: "/agents" }]} />}
       // What it is for, under its name: the details no longer repeat it.
       description={agent.job === "" ? undefined : agent.job}
       size="sm"
@@ -659,7 +661,7 @@ export const AgentPage = ({
   const shownTab =
     own && (tab === "access" || tab === "schedule") ? "overview" : tab;
   return (
-    <AppShellPage>
+    <CalmPage>
       <div {...stylex.props(pageText.text)}>
         <Container size="sm">
           {first && shownTab === "access" ? (
@@ -810,6 +812,6 @@ export const AgentPage = ({
           </div>
         </Container>
       </div>
-    </AppShellPage>
+    </CalmPage>
   );
 };
