@@ -357,13 +357,13 @@ const open = async (text: string): Promise<void> => {
   await settled();
 };
 
-/** Opens Apps and waits for the gallery's New app card. */
+/** The empty Apps page offers three examples and a New app link. */
 const openApps = async (): Promise<void> => {
   await open("Apps");
   await vi.waitFor(() => {
-    expect(
-      document.querySelector('[role="tabpanel"] a[href="/apps/new"]')
-    ).toBeInstanceOf(HTMLAnchorElement);
+    expect(document.querySelector('a[href="/apps/new"]')).toBeInstanceOf(
+      HTMLAnchorElement
+    );
   });
 };
 

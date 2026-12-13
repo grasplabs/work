@@ -38,9 +38,11 @@ import { useLook } from "./backdrop-look.ts";
 import { Backdrop } from "./backdrop/backdrop.tsx";
 import { preloadThread } from "./chat-body.tsx";
 import { chatLink } from "./chat-link.ts";
+import { useChatList } from "./chat-list.ts";
 import { openedStarting } from "./chat-starts.ts";
 import { boxOff, Composer } from "./composer.tsx";
 import { useGlobalChat } from "./global-chat.tsx";
+import { HomeFirstRun, StartersPending } from "./home-first-run.tsx";
 import {
   ModelsUnavailableNotice,
   unavailableText,
@@ -260,6 +262,13 @@ const WaysToBegin = ({
 }) => {
   const { t } = useLingui();
   const navigate = useNavigate();
+  const list = useChatList();
+  if (!list.loaded) {
+    return <StartersPending />;
+  }
+  if (list.chats.length === 0 && list.archived === 0) {
+    return <HomeFirstRun onPick={onPick} />;
+  }
   return (
     <Suggestions aria-label={t`Ways to begin`} style={styles.begin}>
       <Suggestion

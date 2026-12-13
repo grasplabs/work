@@ -31,7 +31,7 @@ import { AppsOverview } from "./apps-overview.tsx";
 // the Apps in three tabs by how core says the person reaches each, their
 // own, shared with them by name and the company's, read in one call; a
 // search over their names; for who builds, New app as the gallery's first
-// card, even before there is any App.
+// card, or first-run examples before there is any App.
 
 Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
 
@@ -611,25 +611,31 @@ describe(AppsOverview, () => {
     });
   });
 
-  it("opens My apps with just the New app card for a builder making their first App", async () => {
-    await shown([], "builder");
-
+  it("opens the New app workspace from each example and the first App action", async () => {
+    const calls = await shown([], "builder");
+    const links = [...document.querySelectorAll("a")];
     expect({
+      heading: document.querySelector("h1")?.textContent,
       tabs: tabs(),
-      card: newAppCard(),
-      gallery: document.querySelector('[role="tabpanel"]')?.textContent,
+      choices: links.map((link) => link.textContent),
+      destinations: links.map((link) => link.getAttribute("href")),
+      calls,
     }).toStrictEqual({
-      tabs: [
-        { says: "My apps", shown: true },
-        { says: "Shared apps", shown: false },
-        { says: "Company apps", shown: false },
+      heading: "Build your first App",
+      tabs: [],
+      choices: [
+        expect.stringContaining("Track invoice approvals"),
+        expect.stringContaining("Track open quotes"),
+        expect.stringContaining("Onboard new hires"),
+        expect.stringContaining("New app"),
       ],
-      card: {
-        says: "New appDescribe it and Grasp builds it.",
-        to: "/apps/new",
-        first: true,
-      },
-      gallery: "New appDescribe it and Grasp builds it.",
+      destinations: [
+        "/apps/new?idea=invoice",
+        "/apps/new?idea=quote",
+        "/apps/new?idea=checklist",
+        "/apps/new",
+      ],
+      calls: [],
     });
   });
 

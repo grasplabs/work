@@ -71,7 +71,7 @@ import { saveFirstInstructions } from "./unsaved-instructions.ts";
 // company. Who may use it is asked first, and only where there is a
 // choice, so the questions after it are the ones its answer leaves: what
 // it may do and when it works only for one of the company's. An admin's
-// starts as the company's, for everyone. The rest (web, workflows and
+// starts as the company's unless they picked a task under My agents. The rest (web, workflows and
 // Apps access, its effort) is asked as Ruben decided and waits on core
 // (.context/core-needs.md).
 // Should its instructions not save once it is made, its page opens on
@@ -236,6 +236,7 @@ const Birth = ({ name, made }: { name: string; made: boolean }) => {
 
 /** A new agent set up by hand, a question at a time: see the file's head. */
 export const ManualAgent = ({
+  templateKey,
   models,
   apps,
   teams,
@@ -244,6 +245,7 @@ export const ManualAgent = ({
   company,
   own,
 }: {
+  templateKey?: string | undefined;
   /** The models the organization chose, which an agent can be given. */
   models: readonly string[];
   /** The company's catalog of apps, connected ones marked. */
@@ -266,9 +268,23 @@ export const ManualAgent = ({
   // Who it may be for: one of their own only while the company lets them,
   // the company's only for its admins.
   const offered = audiences.filter((each) => (each === "me" ? own : company));
-  const [setup, setSetup] = useState<Setup>({
-    ...blank,
-    audience: company ? "everyone" : "me",
+  const [setup, setSetup] = useState<Setup>(() => {
+    const start = agentTemplates.find(({ key }) => key === templateKey);
+    const audience =
+      company && (!own || start === undefined) ? "everyone" : "me";
+    if (start === undefined) {
+      return { ...blank, audience };
+    }
+    // A task is a local draft. Leaving the job step proposes its brief
+    // through the same path as a task picked in the setup itself.
+    const [name] = start.names;
+    return {
+      ...blank,
+      audience,
+      template: start.key,
+      name: name === undefined ? "" : i18n._(name),
+      job: i18n._(start.job),
+    };
   });
   const asked = steps.filter((each) =>
     each === "audience"

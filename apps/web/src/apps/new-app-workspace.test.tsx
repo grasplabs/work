@@ -189,6 +189,39 @@ describe("New app", () => {
     });
   });
 
+  it("takes an example from Apps into the box without starting a chat", async () => {
+    const { router, sent } = await show("/apps", "builder");
+    const example = [...document.links].find((item) =>
+      item.textContent.startsWith("Track open quotes")
+    );
+    await act(async () => {
+      example?.click();
+      await Promise.resolve();
+    });
+    await settle();
+    expect(router.state.location.href).toBe("/apps/new");
+    expect(promptBox().textContent).toContain("every open quote");
+    await press("Onboard new hires");
+    expect(promptBox().textContent).toContain("their checklist");
+    expect(activeChat()).toBeUndefined();
+    expect(sent).toHaveLength(0);
+  });
+
+  it("ignores an unknown example and keeps an edited draft on a later visit", async () => {
+    const { router, sent } = await show("/apps/new?idea=unknown", "builder");
+    expect(promptBox().textContent).toBe("");
+    act(() => {
+      typeInPrompt(promptBox(), "My own plan");
+    });
+    await act(async () => {
+      await router.navigate({ to: "/apps" });
+      await router.navigate({ to: "/apps/new", search: { idea: "invoice" } });
+    });
+    await settle();
+    expect(promptBox().textContent).toBe("My own plan");
+    expect(sent).toHaveLength(0);
+  });
+
   it("restores a previously closed chat panel on return to Apps", async () => {
     const { router } = await show("/apps/new", "builder");
     expect(panel()).toBe("true");

@@ -13,13 +13,19 @@ import { ItemBar, ItemShell } from "../frame/item-shell.tsx";
 import { AppBlueprintCanvas } from "./app-blueprint-canvas.tsx";
 
 // Build it hands this chat to the App it creates (chat/build-progress.tsx).
-export const NewAppWorkspace = ({ chat }: { chat: string | undefined }) => {
+export const NewAppWorkspace = ({
+  chat,
+  fromIdea,
+}: {
+  chat: string | undefined;
+  fromIdea: boolean;
+}) => {
   const { t } = useLingui();
   const navigate = useNavigate();
   const { slot, chatId, open, roomBeside, view } = useGlobalChat();
   const layout = useChatLayout();
-  // Only open automatically beside the canvas. Restore a closed panel on exit.
-  const initial = useRef(roomBeside && !layout.open);
+  // A chosen example opens the box even on phones. Restore a closed panel on exit.
+  const initial = useRef((roomBeside || fromIdea) && !layout.open);
   useEffect(() => {
     const openedHere = initial.current;
     showSlot(newAppSlot);

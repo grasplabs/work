@@ -5,8 +5,7 @@ import { createFileRoute, redirect } from "@tanstack/react-router";
 import { agentTemplates } from "../agents/agent-templates.ts";
 import { ManualAgent } from "../agents/manual-agent.tsx";
 import { NewAgentStart } from "../agents/new-agent-start.tsx";
-import { newAgentWayOf } from "../agents/new-agent-way.ts";
-import type { NewAgentWay } from "../agents/new-agent-way.ts";
+import { newAgentSearch } from "../agents/new-agent-way.ts";
 import { NewAgent } from "../agents/new-agent.tsx";
 import type { CatalogApp } from "../agents/setup/model.ts";
 import {
@@ -29,7 +28,7 @@ import type { Loaded } from "../load-from-core.tsx";
 const NewAgentPage = () => {
   const { t } = useLingui();
   const { identity } = Route.useRouteContext();
-  const { way } = Route.useSearch();
+  const { way, template } = Route.useSearch();
   const page = Route.useLoaderData();
   const company = isAdmin(identity.role);
   const crumbs = [{ label: t`Agents`, to: "/agents" }, { label: t`New agent` }];
@@ -45,6 +44,8 @@ const NewAgentPage = () => {
       {way === undefined ? <NewAgentStart /> : null}
       {way === "manual" ? (
         <ManualAgent
+          key={template}
+          templateKey={template}
           apps={apps}
           company={company}
           models={models}
@@ -122,12 +123,7 @@ export const Route = createFileRoute("/_shell/agents/new")({
   // The setup has the whole card, edge to edge on its backdrop: it is a
   // task of its own (Ruben, 19 Nov 2026). The chat stays a press away, as
   // on every page.
-  validateSearch: (
-    search: Record<string, unknown>
-  ): { way?: NewAgentWay | undefined } => {
-    const way = newAgentWayOf(search.way);
-    return way === undefined ? {} : { way };
-  },
+  validateSearch: newAgentSearch,
   component: NewAgentPage,
   pendingComponent: NewAgentLoading,
   // What the setup offers, each none when core won't say: the names other

@@ -1,11 +1,12 @@
 // @vitest-environment happy-dom
 
 import { agentErrors } from "@grasp-os/shared/agent";
-import type { Blueprint } from "@grasp-os/shared/apps";
+import type { AppOverview, Blueprint } from "@grasp-os/shared/apps";
 import { defaultLook } from "@grasp-os/shared/backdrop";
 import type { BackdropLook } from "@grasp-os/shared/backdrop";
 import type {
   ChatFile,
+  ChatListUpdate,
   ChatMake,
   ChatPlanKind,
   ChatQuestion,
@@ -129,6 +130,9 @@ const shown = async (
   ideas?: MakeIdeas,
   {
     from,
+    archived = 1,
+    overview = async () => await Promise.resolve([]),
+    listed,
     models = Promise.resolve(["openai/gpt-5"]),
     modelsAgain = models,
     efforts = {},
@@ -139,6 +143,9 @@ const shown = async (
     look = defaultLook,
   }: {
     from?: Opportunity;
+    archived?: number;
+    overview?: () => Promise<AppOverview[]>;
+    listed?: Promise<boolean>;
     /** What core says the models are, once it does. */
     models?: Promise<string[]>;
     /** What it says when the page asks again (Try again). */
@@ -183,6 +190,11 @@ const shown = async (
   const reached = { reach: "reachable", watchers: new Set<() => void>() };
   let modelReads = 0;
   const chats = {
+    watchList: async (onUpdate: (update: ChatListUpdate) => void) => {
+      await listed;
+      onUpdate({ kind: "first", chats: [], archived, searchComplete: true });
+      return await Promise.withResolvers<never>().promise;
+    },
     offered: async () => {
       modelReads += 1;
       return {
@@ -249,6 +261,30 @@ const shown = async (
       return await withSessionOn({
         chats,
         backdrop: async () => await Promise.resolve(look),
+        brain: {
+          thinking: async () =>
+            await Promise.resolve({ statements: ["A note"], teams: [] }),
+        },
+        connections: {
+          catalog: async () =>
+            await Promise.resolve({
+              entries: [
+                {
+                  id: "google",
+                  name: "Google Workspace",
+                  source: "native",
+                  suite: true,
+                  offered: true,
+                  categories: [],
+                },
+              ],
+            }),
+          list: async () =>
+            await Promise.resolve([
+              { scope: "shared", suite: true, status: "active" },
+            ]),
+        },
+        apps: { overview },
       })(action, signal, repeat);
     },
     get reach() {
@@ -800,6 +836,78 @@ describe("Chat's page from Make something", () => {
       kept: before,
       brief: null,
     });
+  });
+
+  it("keeps first-chat prompts off and setup links available without an AI provider", async () => {
+    await shown(undefined, undefined, {
+      archived: 0,
+      models: Promise.resolve([]),
+    });
+    const before = stored();
+    const ways = document.querySelector('[aria-label="Ways to start"]');
+    const prompt = ways?.querySelector("button");
+    await press(prompt);
+    expect({
+      disabled: prompt?.disabled,
+      links: [...(ways?.querySelectorAll("a") ?? [])].map((link) =>
+        link.getAttribute("href")
+      ),
+      kept: stored(),
+    }).toStrictEqual({
+      disabled: true,
+      links: ["/connectors", "/apps/new"],
+      kept: before,
+    });
+  });
+
+  it("offers a first chat without sending or replacing an edited draft", async () => {
+    const list = Promise.withResolvers<boolean>();
+    const { asked } = await shown(undefined, undefined, {
+      archived: 0,
+      listed: list.promise,
+    });
+    expect({
+      draft: box().textContent,
+      suggestion: starter("Catch me up"),
+    }).toStrictEqual({
+      draft: "",
+      suggestion: undefined,
+    });
+    await act(async () => {
+      list.resolve(true);
+      await list.promise;
+    });
+    await settled();
+    const ways = document.querySelector('[aria-label="Ways to start"]');
+    expect(
+      [...document.querySelectorAll('[aria-label="Ways to start"] a')].map(
+        (link) => link.getAttribute("href")
+      )
+    ).toStrictEqual(["/connectors", "/apps/new"]);
+    const summary = ways?.querySelector("button");
+    expect(summary?.textContent).toContain("What Grasp knows about us");
+    await press(summary);
+    expect(box().textContent).toBe(
+      "Summarise what you know about our company, team by team, and where you still have questions."
+    );
+    await write("My own question");
+    await press(summary);
+    expect({ draft: box().textContent, asked }).toStrictEqual({
+      draft: "My own question",
+      asked: [],
+    });
+  });
+
+  it("offers a workflow when a builder's Apps could not be read", async () => {
+    await shown(undefined, undefined, {
+      archived: 0,
+      overview: async () => await Promise.reject(new Error("Apps unavailable")),
+    });
+    expect(
+      [...document.querySelectorAll('[aria-label="Ways to start"] a')].map(
+        (link) => link.getAttribute("href")
+      )
+    ).toStrictEqual(["/connectors", "/?make=workflow"]);
   });
 
   it("switches between Home starters until the person edits the text", async () => {

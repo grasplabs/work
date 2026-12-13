@@ -12,12 +12,14 @@ import {
 import { Icon, RefreshCwIcon } from "@grasp-os/ui/lib/icons";
 import { visuallyHidden } from "@grasp-os/ui/lib/styles";
 import { space } from "@grasp-os/ui/lib/tokens.stylex";
-import { msg } from "@lingui/core/macro";
 import { Trans, useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
-import { lazy, Suspense, useState } from "react";
+import { useMatch, useNavigate } from "@tanstack/react-router";
+import { lazy, Suspense, useEffect, useEffectEvent, useState } from "react";
 import type { ReactNode } from "react";
 
+import { appIdeaOf, appIdeas } from "../apps/app-ideas.ts";
+import type { AppIdea } from "../apps/app-ideas.ts";
 import { failureText } from "../error-words.ts";
 import { panelFoot } from "../frame/panels/open-margin.stylex.ts";
 import { notLoadedText } from "../load-from-core.tsx";
@@ -469,20 +471,50 @@ export const ChatConversation = ({
   );
 };
 
-const appIdeas = [
-  {
-    title: msg`Track invoice approvals`,
-    idea: msg`Build an App for supplier invoices: each one's amount, due date and who approves it, and which still wait for a yes.`,
-  },
-  {
-    title: msg`Track open quotes`,
-    idea: msg`Build an App that lists every open quote with its client, value, owner and next step, so none goes quiet.`,
-  },
-  {
-    title: msg`Onboard new hires`,
-    idea: msg`Build an App to onboard new hires: each person's start date, their checklist, and who owns each item on it.`,
-  },
-] as const;
+const AppIdeas = ({
+  disabled,
+  onPick,
+}: {
+  disabled: boolean;
+  onPick: (text: string) => void;
+}) => {
+  const { t, i18n } = useLingui();
+  const navigate = useNavigate();
+  const key = useMatch({ from: "/_shell/apps/new", shouldThrow: false })?.search
+    .idea;
+  // Consume the link once. Clearing a suggestion or reopening the panel
+  // must not fill it again, and an existing edited draft wins.
+  const start = useEffectEvent((idea: AppIdea) => {
+    if (!disabled) {
+      onPick(i18n._(idea.idea));
+    }
+    void navigate({ to: "/apps/new", search: {}, replace: true });
+  });
+  useEffect(() => {
+    const idea = appIdeaOf(key);
+    if (idea !== undefined) {
+      start(idea);
+    }
+  }, [key]);
+  return (
+    <fieldset {...stylex.props(styles.ideas)}>
+      <legend {...stylex.props(visuallyHidden)}>{t`Start from an idea`}</legend>
+      {appIdeas.map((idea) => (
+        <Button
+          key={idea.key}
+          disabled={disabled}
+          onClick={() => {
+            onPick(i18n._(idea.idea));
+          }}
+          size="xs"
+          variant="outline"
+        >
+          {i18n._(idea.title)}
+        </Button>
+      ))}
+    </fieldset>
+  );
+};
 
 /**
  * The box to ask in, or the agent's questions in its place; dictating only
@@ -498,7 +530,7 @@ export const ChatFooter = ({
   listening: boolean;
   inColumn?: boolean;
 }) => {
-  const { t, i18n } = useLingui();
+  const { t } = useLingui();
   const {
     builds,
     subject,
@@ -552,26 +584,13 @@ export const ChatFooter = ({
     >
       <BuildsFailure read={builds} />
       {chat.slot === newAppSlot && chatId === undefined ? (
-        <fieldset {...stylex.props(styles.ideas)}>
-          <legend
-            {...stylex.props(visuallyHidden)}
-          >{t`Start from an idea`}</legend>
-          {appIdeas.map((idea) => (
-            <Button
-              key={idea.title.id}
-              disabled={composer.busy || !canPick}
-              onClick={() => {
-                const text = i18n._(idea.idea);
-                setPicked({ box, text });
-                composer.onText(text);
-              }}
-              size="xs"
-              variant="outline"
-            >
-              {i18n._(idea.title)}
-            </Button>
-          ))}
-        </fieldset>
+        <AppIdeas
+          disabled={composer.busy || !canPick}
+          onPick={(text) => {
+            setPicked({ box, text });
+            composer.onText(text);
+          }}
+        />
       ) : null}
       <AskOrCompose
         {...composer}

@@ -2,6 +2,7 @@ import type { AppOverview, AppReach } from "@grasp-os/shared/apps";
 import { canBuild } from "@grasp-os/shared/roles";
 import type { Identity } from "@grasp-os/shared/rpc";
 import { Badge } from "@grasp-os/ui/components/badge";
+import { Button } from "@grasp-os/ui/components/button";
 import {
   Empty,
   EmptyDescription,
@@ -26,12 +27,14 @@ import {
   SettingsIcon,
   UndoIcon,
 } from "@grasp-os/ui/lib/icons";
+import { visuallyHidden } from "@grasp-os/ui/lib/styles";
 import { Trans, useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 import { Link, useRouter } from "@tanstack/react-router";
 import { useState } from "react";
 
 import { changeThenRefresh } from "../change-then-refresh.ts";
+import { FirstRun, FirstRunTask } from "../first-run.tsx";
 import { CalmPage } from "../frame/calm-page.tsx";
 import { PillTabs } from "../frame/pill-tabs.tsx";
 import { useCoreAction } from "../use-core-action.ts";
@@ -39,9 +42,11 @@ import { ProcessTile } from "../workflows/business-process.tsx";
 import { AppCard, AppCardGrid, NewAppCard } from "./app-card/app-card.tsx";
 import type { AppCardAction } from "./app-card/app-card.tsx";
 import { appCardGroundOf } from "./app-card/ground.tsx";
+import { appIdeas } from "./app-ideas.ts";
 import { buildsApp } from "./app-role.ts";
 import { ArchiveDialog, statusOf } from "./app-status.tsx";
 import type { Transition } from "./app-status.tsx";
+import { FirstAppScene } from "./first-app-scene.tsx";
 
 // The Apps page: every App the person can open, newest first, in three
 // tabs by how they reach it (`AppOverview.reach`): their own, shared with them,
@@ -61,6 +66,7 @@ import type { Transition } from "./app-status.tsx";
 const BAR_NARROW = "@container (width < 40rem)";
 
 const styles = stylex.create({
+  exampleMark: { display: "block", width: "100%", height: "100%" },
   // The slim search stands beside the pills; on a narrow page it spans the
   // column, its edges the cards'.
   search: {
@@ -198,13 +204,11 @@ const AppsTab = ({
   apps,
   asked,
   builds,
-  hasApps,
   reach,
 }: {
   apps: readonly AppOverview[];
   asked: string;
   builds: boolean;
-  hasApps: boolean;
   reach: AppReach;
 }) => {
   const { t } = useLingui();
@@ -226,26 +230,69 @@ const AppsTab = ({
         ) : undefined
       }
       empty={
-        hasApps || !offers ? (
-          <Empty>
-            <EmptyHeader>
-              <EmptyMedia illustration={asked === "" ? "nothing" : "search"} />
-              <EmptyDescription>
-                {asked === "" ? (
-                  none[reach]
-                ) : (
-                  <Trans>No App is called “{asked}”</Trans>
-                )}
-              </EmptyDescription>
-            </EmptyHeader>
-          </Empty>
-        ) : null
+        <Empty>
+          <EmptyHeader>
+            <EmptyMedia illustration={asked === "" ? "nothing" : "search"} />
+            <EmptyDescription>
+              {asked === "" ? (
+                none[reach]
+              ) : (
+                <Trans>No App is called “{asked}”</Trans>
+              )}
+            </EmptyDescription>
+          </EmptyHeader>
+        </Empty>
       }
     >
       {apps.map((overview) => (
         <OneApp key={overview.app.id} overview={overview} />
       ))}
     </AppCardGrid>
+  );
+};
+
+const FirstApp = () => {
+  const { t, i18n } = useLingui();
+  return (
+    <CalmPage>
+      <FirstRun
+        tasks
+        title={t`Build your first App`}
+        description={t`Describe your App in chat to get a plan you can review.`}
+        hero={<FirstAppScene />}
+        primary={
+          <Button asChild size="lg" shape="pill">
+            <Link to="/apps/new">
+              {t`New app`}
+              <span
+                {...stylex.props(visuallyHidden)}
+              >{t`Describe it and Grasp builds it.`}</span>
+            </Link>
+          </Button>
+        }
+      >
+        {appIdeas.map(({ key, title, detail }) => (
+          <li key={key}>
+            <FirstRunTask
+              to="/apps/new"
+              search={{ idea: key }}
+              mark={
+                <img
+                  alt=""
+                  aria-hidden="true"
+                  src={`/first-run/${key}.webp`}
+                  width={256}
+                  height={256}
+                  {...stylex.props(styles.exampleMark)}
+                />
+              }
+              label={i18n._(title)}
+              detail={i18n._(detail)}
+            />
+          </li>
+        ))}
+      </FirstRun>
+    </CalmPage>
   );
 };
 
@@ -269,6 +316,9 @@ export const AppsOverview = ({
   const [tab, setTab] = useState<AppReach>(
     () => REACHES.find((reach) => reached(reach).length > 0) ?? "mine"
   );
+  if (apps.length === 0 && builds) {
+    return <FirstApp />;
+  }
   const asked = query.trim();
   const needle = asked.toLocaleLowerCase();
   const found = (reach: AppReach) =>
@@ -292,7 +342,7 @@ export const AppsOverview = ({
         }
         title={<Trans>Apps</Trans>}
       />
-      {apps.length === 0 && !builds ? (
+      {apps.length === 0 ? (
         <Empty size="lg">
           <EmptyHeader>
             <EmptyMedia illustration="nothing" />
@@ -328,7 +378,6 @@ export const AppsOverview = ({
             apps={found(tab)}
             asked={asked}
             builds={builds}
-            hasApps={apps.length > 0}
             reach={tab}
           />
         </PillTabs>

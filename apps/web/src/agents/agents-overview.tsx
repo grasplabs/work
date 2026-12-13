@@ -1,33 +1,22 @@
 import type { Agent, AgentDetails } from "@grasp-os/shared/agents";
 import type { Member } from "@grasp-os/shared/members";
-import { Button } from "@grasp-os/ui/components/button";
-import {
-  Empty,
-  EmptyContent,
-  EmptyDescription,
-  EmptyHeader,
-  EmptyMedia,
-  EmptyTitle,
-} from "@grasp-os/ui/components/empty";
 import { PageHeader } from "@grasp-os/ui/components/page-header";
 import { SectionHeader } from "@grasp-os/ui/components/section-header";
-import { Icon, PlusIcon } from "@grasp-os/ui/lib/icons";
 import { space } from "@grasp-os/ui/lib/tokens.stylex";
 import { plural } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
-import { Link } from "@tanstack/react-router";
 import type { ReactNode } from "react";
 
 import { CalmPage } from "../frame/calm-page.tsx";
 import { pageText } from "../frame/page-text.ts";
 import { AgentCard, agentCardStyles, NewAgentCard } from "./agent-card.tsx";
+import { EmptyAgents } from "./agent-empty.tsx";
 import { wakesOn } from "./agent-facts.tsx";
 import { OfferedAgents } from "./agent-share.tsx";
 import { AgentsOff } from "./agents-off.tsx";
 import { CardGlances } from "./card-gaze.tsx";
-import { AgentOrb } from "./orb/agent-orb.tsx";
-import { paletteOf, stephensPalette } from "./orb/palette.ts";
+import { paletteOf } from "./orb/palette.ts";
 import { weekOf } from "./schedule-read.ts";
 import { AgentsPillTabs } from "./tabs.tsx";
 import type { AgentsTab } from "./tabs.tsx";
@@ -44,16 +33,7 @@ const styles = stylex.create({
     gap: space["7"],
   },
   group: { display: "grid", gap: space["4"] },
-  // An empty place's Orb, in the icon's place but at its own size.
-  waiting: { width: "auto", height: "auto" },
 });
-
-/** The Orb an empty place shows: Grasp's own jade, alive, waiting for the agents to come. */
-const Waiting = () => (
-  <EmptyMedia style={styles.waiting}>
-    <AgentOrb live palette={stephensPalette} size="lg" />
-  </EmptyMedia>
-);
 
 /** Show a configured rhythm, never a promise that a wake-up will fire. */
 const useStatus = () => {
@@ -160,37 +140,20 @@ const AgentTabs = ({
   makes: boolean;
   /** New agent first under My agents. */
   makesOwn: boolean;
-  tab: AgentsTab | undefined;
+  tab: AgentsTab;
   onTab: (tab: AgentsTab) => void;
 }) => {
   const { t } = useLingui();
   // Both tabs open the same setup. An admin chooses the audience there.
   const createLine = t`Choose who can use the agent.`;
-  // With no tab in the address, My agents while there are any, else the company's.
-  const active: AgentsTab = tab ?? (mine.length > 0 ? "mine" : "organization");
-  let panel: ReactNode;
-  if (active === "mine" && mine.length === 0 && !makesOwn) {
-    panel = (
-      <Empty>
-        <EmptyHeader>
-          <Waiting />
-          <EmptyDescription>
-            {t`Agents only you can use stand here.`}
-          </EmptyDescription>
-        </EmptyHeader>
-      </Empty>
-    );
-  } else if (active === "mine") {
-    panel = (
+  const panel =
+    tab === "mine" ? (
       <AgentGrid
         agents={mine}
         scope="mine"
         createLine={makesOwn ? createLine : undefined}
       />
-    );
-  } else {
-    panel = (
-      /* Never empty: the company's first agent is always the organization's. */
+    ) : (
       <div {...stylex.props(styles.groups)}>
         <AgentGrid
           agents={agents}
@@ -200,12 +163,11 @@ const AgentTabs = ({
         {company}
       </div>
     );
-  }
   return (
     <AgentsPillTabs
       onChange={onTab}
       organizationCount={agents.length}
-      value={active}
+      value={tab}
     >
       <CardGlances>{panel}</CardGlances>
     </AgentsPillTabs>
@@ -234,28 +196,29 @@ export const AgentsOverview = ({
   makesOwn: boolean;
   /** For admins: the agents people offered the company, and who they are. */
   offered?: { agents: readonly Agent[]; people: readonly Member[] } | undefined;
-  /** The tab the address names; none shows the first with agents in it. */
+  /** The tab the address names. Without one, pending offers on an otherwise empty page come first. */
   tab: AgentsTab | undefined;
   /** Puts the tab chosen in the address. */
   onTab: (tab: AgentsTab) => void;
 }) => {
   const { t } = useLingui();
-  const newAgent =
-    makes || makesOwn ? (
-      <Button asChild size="sm">
-        <Link to="/agents/new">
-          <Icon icon={PlusIcon} />
-          {t`New agent`}
-        </Link>
-      </Button>
-    ) : undefined;
-  let emptyLine: string | undefined;
-  if (managed !== undefined) {
-    emptyLine = t`Make one for a job, such as chasing unpaid invoices.`;
-  } else if (makesOwn) {
-    emptyLine = t`Make an agent of your own. Only you see it.`;
+  // Pending offers need an admin's decision. An explicit tab still wins.
+  const hasOffers = (offered?.agents.length ?? 0) > 0;
+  const selected =
+    tab ?? (own.length === 0 && hasOffers ? "organization" : "mine");
+  if (
+    own.length === 0 &&
+    (selected !== "organization" || managed === undefined)
+  ) {
+    return (
+      <CalmPage>
+        <EmptyAgents
+          canCreate={makesOwn || makes}
+          organization={(managed?.length ?? 0) > 0 || hasOffers}
+        />
+      </CalmPage>
+    );
   }
-  const none = (managed?.length ?? 0) === 0 && own.length === 0;
   const company =
     offered === undefined ? null : (
       <OfferedAgents offered={offered.agents} people={offered.people} />
@@ -266,33 +229,7 @@ export const AgentsOverview = ({
         <AgentsOff />
         {/* Nothing at the header's end: New agent is the grid's first card. */}
         <PageHeader title={t`Agents`} />
-        {none ? (
-          <Empty size="lg">
-            <EmptyHeader>
-              <Waiting />
-              <EmptyTitle>{t`No agents yet`}</EmptyTitle>
-              {/* Only who can make one is told what to do. */}
-              {emptyLine === undefined ? null : (
-                <EmptyDescription>{emptyLine}</EmptyDescription>
-              )}
-            </EmptyHeader>
-            {newAgent === undefined ? null : (
-              <EmptyContent>{newAgent}</EmptyContent>
-            )}
-          </Empty>
-        ) : null}
-        {!none && managed !== undefined ? (
-          <AgentTabs
-            agents={managed}
-            company={company}
-            makes={makes}
-            makesOwn={makesOwn}
-            mine={own}
-            onTab={onTab}
-            tab={tab}
-          />
-        ) : null}
-        {!none && managed === undefined ? (
+        {managed === undefined ? (
           <section {...stylex.props(styles.group)}>
             <SectionHeader
               description={t`Only you see and ask these.`}
@@ -307,9 +244,17 @@ export const AgentsOverview = ({
               />
             </CardGlances>
           </section>
-        ) : null}
-        {/* Without tabs, what an admin keeps of the company stands under the cards. */}
-        {none || managed === undefined ? company : null}
+        ) : (
+          <AgentTabs
+            agents={managed}
+            company={company}
+            makes={makes}
+            makesOwn={makesOwn}
+            mine={own}
+            onTab={onTab}
+            tab={selected}
+          />
+        )}
       </div>
     </CalmPage>
   );
