@@ -7104,10 +7104,6 @@ msgstr "Beschrijf hem en Grasp bouwt hem."
 msgid "Describe the App"
 msgstr "Beschrijf de App"
 
-#: src/chat/global-chat.tsx
-msgid "Describe the App you need"
-msgstr "Beschrijf de App die je nodig hebt"
-
 #: src/apps/new-app-workspace.tsx
 msgid "Describe your App in chat."
 msgstr "Beschrijf je App in de chat."
@@ -26646,6 +26642,10 @@ msgstr "Je API-sleutel is gekoppeld."
 #: src/onboarding/setup-steps.tsx
 msgid "Your API key is working. The AI is ready."
 msgstr "Je eigen sleutel werkt. De AI staat klaar."
+
+#: src/chat/global-chat.tsx
+msgid "Your App idea"
+msgstr "Je App-idee"
 
 #: src/interview/composer.tsx
 msgid "Your browser blocked the microphone."
