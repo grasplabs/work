@@ -37,6 +37,7 @@ import { useLook } from "./backdrop-look.ts";
 import { Backdrop } from "./backdrop/backdrop.tsx";
 import { preloadThread } from "./chat-body.tsx";
 import { chatLink } from "./chat-link.ts";
+import { openedStarting } from "./chat-starts.ts";
 import { Composer } from "./composer.tsx";
 import { useGlobalChat } from "./global-chat.tsx";
 import {
@@ -404,8 +405,10 @@ export const ChatStart = ({
     undefined,
     {
       // The chat's own page (chat-link.ts), as soon as the chat is there,
-      // the question shown in it as it goes.
+      // the question shown in it as it goes, and its title coming
+      // (chat-title.tsx).
       onChat: (chatId) => {
+        openedStarting(chatId);
         void navigate({ ...chatLink(chatId), ...pageTransitionAs("chat-ask") });
       },
       ...(make === undefined ? {} : { make }),

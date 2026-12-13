@@ -185,7 +185,7 @@ const morph = async (expanded: boolean): Promise<void> => {
     },
     // Growing, the box shows only its new self, cut round to its width at
     // each moment (styles.css `chat-grow`), never two boxes at once.
-    types: ["chat-expand", expanded ? "chat-grow" : "chat-shrink"],
+    types: expanded ? ["chat-expand", "chat-grow"] : ["chat-expand"],
   });
   try {
     await transition.finished;

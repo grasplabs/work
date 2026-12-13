@@ -35,6 +35,7 @@ import { droppedUnder, withSessionOn } from "../test-core.ts";
 import { wordsOf } from "../test-words.ts";
 import { activeChat, forgetActiveChats, setActiveChat } from "./active-chat.ts";
 import { LoadedChatPage } from "./chat-page.tsx";
+import { openedStarting, starting } from "./chat-starts.ts";
 import { GlobalChatProvider, useGlobalChat } from "./global-chat.tsx";
 import type { GlobalChat } from "./global-chat.tsx";
 import { setPending } from "./pending-question.ts";
@@ -370,6 +371,19 @@ const buttonLabelled = (name: string): HTMLButtonElement | undefined =>
     (each) => each.getAttribute("aria-label") === name || wordsOf(each) === name
   );
 
+/**
+ * The chat page head's title: renamed where it stands once it is the
+ * head's own (InlineEdit), else only shown.
+ */
+const headTitle = () => {
+  const own = document.querySelector('header [data-slot="inline-edit"] button');
+  const shown = own ?? document.querySelector("header");
+  return {
+    renamable: own !== null,
+    words: shown === null ? undefined : wordsOf(shown),
+  };
+};
+
 const press = async (control: HTMLElement | undefined) => {
   if (control === undefined) {
     throw new Error("Missing chat control");
@@ -560,6 +574,43 @@ describe("a chat's own page", () => {
     expect(document.querySelector("header")?.textContent).toContain(
       "Chat leave"
     );
+  });
+
+  it("says a chat Chat's start opened is being named while its name is still its first words, then draws in the name it gets, and names it as it stands when opened again", async () => {
+    // The name drawn in is handed to the page's head on a clock of the
+    // test's own, moved on by hand.
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      // The name its start gave it, which core and the person's list say
+      // until core's own comes.
+      const seed = summaryOf("chat-new").title;
+      starting("chat-new", { key: crypto.randomUUID(), title: seed });
+      openedStarting("chat-new");
+      await opened("chat-new");
+      const naming = headTitle();
+
+      act(() => {
+        seen.chat?.retitle("chat-new", "Late invoices");
+      });
+      const drawing = headTitle();
+      act(() => {
+        vi.advanceTimersByTime(300);
+      });
+      const named = headTitle();
+      act(() => {
+        root?.unmount();
+      });
+      await opened("chat-new");
+
+      expect({ naming, drawing, named, again: headTitle() }).toStrictEqual({
+        naming: { renamable: false, words: "Naming the chat" },
+        drawing: { renamable: false, words: "Late invoices" },
+        named: { renamable: true, words: "Late invoices" },
+        again: { renamable: true, words: seed },
+      });
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("keeps its own chat open and asks only in it when something late selects another", async () => {
@@ -1113,7 +1164,7 @@ describe("a chat's own page", () => {
     }
   );
 
-  it("shows what was queued under the stop as not answered after Stop, the empty box left as it was", async () => {
+  it("shows what was queued under the stop as not answered after Stop, the box with no words left as it was, a file in its tray kept", async () => {
     let update: ((next: ChatUpdate) => void) | undefined;
     const { asked } = await opened(
       "chat-a",
@@ -1126,7 +1177,13 @@ describe("a chat's own page", () => {
       }
     );
     await settled();
-    // Stop stands in Send's place while nothing is typed.
+    // A file alone is no question: Stop still stands in Send's place.
+    await act(async () => {
+      seen.chat?.composer.onAttach?.([new File(["a,b"], "rows.csv")]);
+      await Promise.resolve();
+    });
+    await settled();
+    const stoppable = offered();
     act(() => {
       buttonLabelled("Stop")?.click();
     });
@@ -1164,13 +1221,17 @@ describe("a chat's own page", () => {
     );
 
     expect({
+      stoppable,
       asked,
       kept: kept?.textContent.endsWith("Not answered"),
       box: box()?.textContent,
+      files: seen.chat?.composer.files.map(({ name }) => name),
     }).toStrictEqual({
+      stoppable: { stop: true, send: false, working: true },
       asked: ["cancel chat-a"],
       kept: true,
       box: "",
+      files: ["rows.csv"],
     });
   });
 

@@ -12399,6 +12399,10 @@ msgstr "Mencionadas, sin enlazar"
 msgid "Names {title} under {under}"
 msgstr "Nombra a {title} en {under}"
 
+#: src/chat/chat-title.tsx
+msgid "Naming the chat"
+msgstr "Poniendo nombre al chat"
+
 #: src/interview/guide.tsx
 msgid "Need a break? Click on me."
 msgstr "¿Un descanso? Haz clic en mí."

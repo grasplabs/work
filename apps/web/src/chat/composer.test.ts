@@ -2,7 +2,7 @@
 
 import { describe, expect, it } from "vite-plus/test";
 
-import { shortModelName } from "./composer.tsx";
+import { shortModelName, shownModelName } from "./composer.tsx";
 
 describe("a model's short name in the box", () => {
   it("drops the maker's prefix, a date and a tag, capitalises each word and joins a version's parts", () => {
@@ -26,6 +26,24 @@ describe("a model's short name in the box", () => {
       "Gemini 2.5 Flash",
       "Mistral Large",
       "o3 Mini",
+    ]);
+  });
+
+  it("keeps the tag, or the whole ID, where offered models would share a short name, in the picker and on its trigger", () => {
+    const offered = [
+      "ollama/llama:8b",
+      "ollama/llama:70b",
+      "openai/gpt-5.5",
+      "azure/gpt-5.5",
+      "anthropic/claude-opus-5-5",
+    ];
+
+    expect(offered.map((each) => shownModelName(each, offered))).toStrictEqual([
+      "llama:8b",
+      "llama:70b",
+      "openai/gpt-5.5",
+      "azure/gpt-5.5",
+      "Opus 5.5",
     ]);
   });
 });

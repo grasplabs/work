@@ -22,6 +22,7 @@ import {
 } from "./chat-body.tsx";
 import { useChatList } from "./chat-list.ts";
 import { ChatMoreMenu, useRenameChat } from "./chat-more.tsx";
+import { ChatTitleComing, useTitleStage } from "./chat-title.tsx";
 import { useFollowedChat } from "./chat-watch.ts";
 import { useGlobalChat } from "./global-chat.tsx";
 import { usePending } from "./pending-question.ts";
@@ -125,7 +126,11 @@ export const ChatPage = ({
   // As the person's list has it until the page's own read answers.
   const listed = useChatList().chats.find(({ id }) => id === chatId);
   // Renamed since, or named by its agent once a turn ended: the newer name.
-  const name = summary?.title ?? title ?? listed?.title ?? words.title;
+  const known = summary?.title ?? title ?? listed?.title;
+  // Opened by Chat's start as it started the chat: its title comes in
+  // (chat-title.tsx), never its first question shown and then swapped.
+  const { stage, seed } = useTitleStage(chatId, known);
+  const name = known ?? seed ?? words.title;
   const { state, isMobile } = useSidebar();
   const away = isMobile || state === "collapsed";
   const uiWords = useI18n();
@@ -145,18 +150,22 @@ export const ChatPage = ({
         {...stylex.props(styles.header, away && styles.headerWithTrigger)}
       >
         <div {...stylex.props(styles.title)}>
-          <InlineEdit
-            aria-label={uiWords.appShell.rename}
-            editing={renaming}
-            errorText={errorText}
-            maxLength={maxLength}
-            onEditingChange={setRenaming}
-            onSubmit={handleRename}
-            value={name}
-            variant="popup"
-          >
-            <span {...stylex.props(styles.titleText)}>{name}</span>
-          </InlineEdit>
+          {stage === "named" ? (
+            <InlineEdit
+              aria-label={uiWords.appShell.rename}
+              editing={renaming}
+              errorText={errorText}
+              maxLength={maxLength}
+              onEditingChange={setRenaming}
+              onSubmit={handleRename}
+              value={name}
+              variant="popup"
+            >
+              <span {...stylex.props(styles.titleText)}>{name}</span>
+            </InlineEdit>
+          ) : (
+            <ChatTitleComing name={name} stage={stage} />
+          )}
         </div>
         {summary === undefined ? null : (
           <div {...stylex.props(styles.actions)}>

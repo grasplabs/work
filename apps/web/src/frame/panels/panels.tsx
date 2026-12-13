@@ -1068,6 +1068,7 @@ export const Panels = ({
     max,
     onWidthChange,
     docked: shown,
+    morph: morph === true,
   });
   const crowded = crowdedOf(phase, tight, float.on);
   // Full screen by the host's word: the page's side takes the whole column (its card the panels'

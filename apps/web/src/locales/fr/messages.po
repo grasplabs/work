@@ -12399,6 +12399,10 @@ msgstr "Cité, sans lien"
 msgid "Names {title} under {under}"
 msgstr "Cite {title} sous {under}"
 
+#: src/chat/chat-title.tsx
+msgid "Naming the chat"
+msgstr "Nom du chat en cours"
+
 #: src/interview/guide.tsx
 msgid "Need a break? Click on me."
 msgstr "Une pause ? Cliquez sur moi."

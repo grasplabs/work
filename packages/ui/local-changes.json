@@ -36,7 +36,7 @@
   },
   {
     "path": "src/components/context-menu.tsx",
-    "reason": "A radio item in a menu takes an icon before its words (a model's maker's mark), its words then flush where an icon's row's words start rather than behind an empty gutter, and its chosen one carries a check, as a checked item does, not a dot.",
+    "reason": "The comment on its radio item says the chosen one carries a check, not a dot, as the shared menu (lib/menu.tsx) now draws it.",
     "since": "2026-12-11"
   },
   {
@@ -51,7 +51,7 @@
   },
   {
     "path": "src/components/menubar.tsx",
-    "reason": "A radio item in a menu takes an icon before its words (a model's maker's mark), its words then flush where an icon's row's words start rather than behind an empty gutter, and its chosen one carries a check, as a checked item does, not a dot.",
+    "reason": "The comment on its radio item says the chosen one carries a check, not a dot, as the shared menu (lib/menu.tsx) now draws it.",
     "since": "2026-12-11"
   },
   {
@@ -66,7 +66,7 @@
   },
   {
     "path": "src/components/prompt-input.tsx",
-    "reason": "A product's own drawing of a voice (voiceField), fetched as the first voice starts, in the field's place on a canvas that reaches from the bar's foot to its top (in a compact card, from the card's foot). And timed={false} on PromptInputVoice leaves the running time out, where the page keeps its own. A voice's mute shows the microphone struck through while it is off, named Unmute, with no held fill; and its close is the words Type instead, not an X. In a compact card on a coarse pointer, compactEditor centres its single line inside the 44px tap target instead of leaving the text flush with its top. A compact card is a capsule: 48px tall (8px round its 32px controls), as round as it is tall (a 24px corner, half its height) with round-arc ends (a squircle reads boxy at that size), its edge a hairline with a one-pixel contact shadow in the faintest shade, never a halo, and while the text has focus that edge turns crisp, one pixel, with no halo; tall, it opens into a card a step less round (22px, round arcs), its corner easing between the two. A banner over a capsule stands further in, under the capsule's curve, its top corners 18px round arcs, and holds a tray: one line under its notice (or alone) for the files a message carries, which scrolls sideways and never wraps. And primary on PromptInputSpeechButton draws it as the primary button with a waveform, where it stands in Submit's place while nothing is typed. And PromptInputMenuChip, the quiet chip in the row that opens a DropdownMenu (the model): its short name and a small chevron, a size down at regular weight, muted at rest and in ink under the pointer or while open, on a round pill a whisper of a tint. While a dictation hears words into an empty capsule they wrap as words do, never cut to the placeholder's one line, and the text scrolls on with what was heard last, unless scrolled back (useHeardInView). PromptInputSpeechButton takes a tooltip, as PromptInputButton does; out of use with one it keeps the focus (aria-disabled), so the keyboard reaches why it can't dictate. Mention tokens render as soft tinted pills with an optional leading icon or logo mark.",
+    "reason": "A product's own drawing of a voice (voiceField), fetched as the first voice starts, in the field's place on a canvas that reaches from the bar's foot to its top (in a compact card, from the card's foot). And timed={false} on PromptInputVoice leaves the running time out, where the page keeps its own. A voice's mute shows the microphone struck through while it is off, named Unmute, with no held fill; and its close is the words Type instead, not an X. In a compact card on a coarse pointer, compactEditor centres its single line inside the 44px tap target instead of leaving the text flush with its top. A compact card is a capsule: 48px tall (8px round its 32px controls), as round as it is tall (a 24px corner, half its height) with round-arc ends (a squircle reads boxy at that size), its edge a hairline with a one-pixel contact shadow in the faintest shade, never a halo, and while the text has focus that edge steps up, one pixel, with no halo; tall, it opens into a card a step less round (22px, round arcs), its corner easing between the two. A banner over a capsule stands further in, under the capsule's curve, its top corners 18px round arcs, and holds a tray: one line under its notice (or alone) for the files a message carries, which scrolls sideways and never wraps. And PromptInputMenuChip, the quiet chip in the row that opens a DropdownMenu (the model): its short name and a small chevron, a size down at regular weight, muted at rest and in ink under the pointer or while open, on a round pill a whisper of a tint. While a dictation hears words into an empty capsule they wrap as words do, never cut to the placeholder's one line, and the text scrolls on with what was heard last, unless scrolled back (useHeardInView). PromptInputSpeechButton takes a tooltip, as PromptInputButton does; out of use with one it keeps the focus (aria-disabled), so the keyboard reaches why it can't dictate. The card is drawn crisp: a hairline edge in the outline Button's own colour (bevel-muted-border) and a short, tight lift (0 1px 2px and 0 4px 12px of shadow-color-soft) in place of shadow-md's wide soft one; while the text has focus a card's or a capsule's edge goes a step stronger in its own colour (input-border-hover), never the shared input-border-focus, so every other field keeps its focus ring; and Submit with nothing to send is the outline Button, its arrow in a hairline edge, in place of the ghost. Mention tokens render as soft tinted pills with an optional leading icon or logo mark.",
     "since": "2026-11-25"
   },
   {
@@ -111,12 +111,12 @@
   },
   {
     "path": "src/styles/themes.css",
-    "reason": "Each theme's sidebar-hover is clearly visible in the light (6% black, not 3.5%) and quieter in the dark (3.5% white, not 5%), and sidebar-accent, the row of the page you are on, is a raised card (the page's card in the light, a step above it in the dark), so a row under the pointer never outshines the page you are on. Keep input focus crisp and subtle across every field: input-border-focus steps just slightly darker than the hover hairline instead of a dark highlight, and input-focus drops the outer 3px halo.",
+    "reason": "Each theme's sidebar-hover is clearly visible in the light (6% black, not 3.5%) and quieter in the dark (3.5% white, not 5%), and sidebar-accent, the row of the page you are on, is a raised card (the page's card in the light, a step above it in the dark), so a row under the pointer never outshines the page you are on.",
     "since": "2026-12-12"
   },
   {
     "path": "src/styles/tokens.css",
-    "reason": "sidebar-row-leave (70ms): how long a sidebar row's hover fill and its action take to go, no duration token being near it; sidebar-hover as in themes.css; and sidebar-accent, unused till now, is the row of the page you are on, a raised card above the hover fill in both schemes. Keep input focus crisp and subtle across every field: input-border-focus steps just slightly darker than the hover hairline instead of a dark highlight, and input-focus drops the outer 3px halo.",
+    "reason": "sidebar-row-leave (70ms): how long a sidebar row's hover fill and its action take to go, no duration token being near it; sidebar-hover as in themes.css; and sidebar-accent, unused till now, is the row of the page you are on, a raised card above the hover fill in both schemes.",
     "since": "2026-12-12"
   }
 ]

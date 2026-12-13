@@ -1063,14 +1063,6 @@ describe("dictating in the box", () => {
       },
       "Dictation stopped because the microphone was disconnected. What you said is kept.",
     ],
-    [
-      "the day's 30 minutes used",
-      async (fake: ReturnType<typeof rig>) => {
-        await fake.give();
-        fake.line().options.onRefused?.("transcription.limited");
-      },
-      "You've dictated as much as you can today.",
-    ],
   ] as const)(
     "tells the person when it stops for %s",
     async (_, stop, words) => {
@@ -1099,6 +1091,47 @@ describe("dictating in the box", () => {
     }
   );
 
+  it("offers no dictation once the day's is spent, saying why beside the microphone, until a send clears why", async () => {
+    const fake = rig();
+    const { now } = await shown(fake.parts);
+
+    await act(async () => {
+      speechOf(now()).onListeningChange?.(true);
+      await Promise.resolve();
+    });
+    await act(async () => {
+      await fake.give();
+      fake.line().options.onRefused?.("transcription.limited");
+    });
+    const spent = {
+      problem: now().hook.problem,
+      offered: now().hook.speech,
+      unavailable: now().hook.unavailable,
+      stopped: fake.mics.every(({ stopped }) => stopped),
+      closed: fake.lines.every(({ closed }) => closed),
+    };
+    act(() => {
+      now().hook.clearProblem();
+    });
+
+    expect({
+      spent,
+      again: now().hook.speech === undefined,
+      unavailable: now().hook.unavailable,
+    }).toStrictEqual({
+      spent: {
+        // It stops, says why under the box and beside the microphone, and offers no more.
+        problem: "You've dictated as much as you can today.",
+        offered: undefined,
+        unavailable: "You've dictated as much as you can today.",
+        stopped: true,
+        closed: true,
+      },
+      again: false,
+      unavailable: undefined,
+    });
+  });
+
   // Last: core's word that it isn't set up holds for the rest of the visit.
   it("says dictation isn't set up when core says so, and offers it no more", async () => {
     const fake = rig();
@@ -1126,40 +1159,6 @@ describe("dictating in the box", () => {
       unavailable: "Dictation isn't set up here yet.",
       stopped: true,
       closed: true,
-    });
-  });
-
-  it("offers no dictation once the day's is spent, saying why beside the microphone, until a send clears why", async () => {
-    const fake = rig();
-    const { now } = await shown(fake.parts);
-
-    await act(async () => {
-      speechOf(now()).onListeningChange?.(true);
-      await Promise.resolve();
-    });
-    await act(async () => {
-      await fake.give();
-      fake.line().options.onRefused?.("transcription.limited");
-    });
-    const spent = {
-      offered: now().hook.speech,
-      unavailable: now().hook.unavailable,
-    };
-    act(() => {
-      now().hook.clearProblem();
-    });
-
-    expect({
-      spent,
-      again: now().hook.speech === undefined,
-      unavailable: now().hook.unavailable,
-    }).toStrictEqual({
-      spent: {
-        offered: undefined,
-        unavailable: "You've dictated as much as you can today.",
-      },
-      again: false,
-      unavailable: undefined,
     });
   });
 });

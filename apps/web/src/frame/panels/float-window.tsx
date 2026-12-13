@@ -406,6 +406,11 @@ interface FloatOptions {
   onHeightChange?: (height: number) => void;
   /** The docked panels' width, for the docked box the card moves to and from, and the ghost. */
   docked: number;
+  /**
+   * The host draws this change of shape itself, as one view transition (chat-layout.ts
+   * `expandChat`): the card takes its new box at once, with no move of its own after it.
+   */
+  morph?: boolean;
 }
 
 /** What a drag or a resize shows until the host's value comes back: none at rest. */
@@ -469,7 +474,8 @@ export const useFloat = (options: FloatOptions) => {
   // whole card's and back, as between docked and floating.
   const full = placement === "floating" && options.covered && !options.narrow;
   const shape = shapeOf(on, full);
-  const morph = useMorph(shape, column, measured);
+  // A move the host draws has no second one of ours: its snapshot is the new box, at once.
+  const morph = useMorph(shape, column, measured && options.morph !== true);
   useEffect(() => {
     const element = column.current;
     return on && element !== null ? watchFrom(element, from) : undefined;

@@ -12399,6 +12399,10 @@ msgstr "Genoemd, niet gelinkt"
 msgid "Names {title} under {under}"
 msgstr "Noemt {title} onder {under}"
 
+#: src/chat/chat-title.tsx
+msgid "Naming the chat"
+msgstr "Chat krijgt een naam"
+
 #: src/interview/guide.tsx
 msgid "Need a break? Click on me."
 msgstr "Even pauze? Klik op mij."

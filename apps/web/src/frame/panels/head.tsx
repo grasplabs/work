@@ -48,7 +48,8 @@ const COLUMN = `max(${size.appShellPageInline}, calc((100cqi - ${size.promptInpu
 
 const styles = stylex.create({
   // One bar's height (shellBar), the name where the page's words begin and the last button's glyph
-  // the same room from the card's end (FRESH.md F63), as the page's bar.
+  // the same room from the card's end (FRESH.md F63), as the page's bar. Its buttons are the
+  // sidebar's fold's size (`icon-xs`), so the close's glyph ends where the chat button's does.
   head: {
     position: "relative",
     display: "flex",
@@ -58,7 +59,7 @@ const styles = stylex.create({
     minWidth: 0,
     minHeight: size.appShellBar,
     paddingInlineStart: size.appShellPageInline,
-    paddingInlineEnd: `calc(${size.appShellPageInline} - (${size.controlSm} - ${size.iconSm}) / 2)`,
+    paddingInlineEnd: `calc(${size.appShellPageInline} - (${size.sidebarIconButton} - ${size.sidebarIcon}) / 2)`,
     color: colors.sidebarForeground,
   },
   // Floating: the head's ground is the window's handle, a control under the name and the buttons. It
@@ -245,9 +246,6 @@ const menuOf = ({
     (item): item is DropdownMenuMoreItem => item !== undefined
   );
 
-/** The head's buttons: the bar's own (32px) beside the page, the page bar's small ones (28px) full screen. */
-type HeadButtonSize = "icon-sm" | "icon-xs";
-
 /** The head's own controls: full screen, then "…" with everything else. */
 const HeadControls = ({
   setPlacement,
@@ -259,7 +257,6 @@ const HeadControls = ({
   narrow,
   onRename,
   menu,
-  buttonSize,
 }: {
   setPlacement?: (placement: PanelPlacement) => void;
   next: PanelPlacement;
@@ -270,7 +267,6 @@ const HeadControls = ({
   narrow: boolean;
   onRename: (() => void) | undefined;
   menu: readonly DropdownMenuMoreItem[];
-  buttonSize: HeadButtonSize;
 }) => {
   const { t } = useLingui();
   const page = pageHref !== undefined || pageRender !== undefined;
@@ -306,13 +302,14 @@ const HeadControls = ({
   return (
     <>
       {onExpandedChange === undefined ? null : (
+        // Its name says which way it goes, so it is never held pressed: full
+        // screen it reads as any other button of the head, not as one left on.
         <Button
           aria-label={expanded ? t`Leave full screen` : t`Full screen`}
-          aria-pressed={expanded}
           onClick={() => {
             onExpandedChange(!expanded);
           }}
-          size={buttonSize}
+          size="icon-xs"
           variant="ghost"
         >
           <Icon icon={expanded ? Minimize2Icon : Maximize2Icon} />
@@ -322,7 +319,7 @@ const HeadControls = ({
         <DropdownMenuMore
           aria-label={t`More actions`}
           items={items}
-          size={buttonSize}
+          size="icon-xs"
         />
       )}
     </>
@@ -350,7 +347,7 @@ const HeadEnd = ({
         <Button
           aria-label={t`Close`}
           onClick={onClose}
-          size={controls.buttonSize}
+          size="icon-xs"
           variant="ghost"
         >
           <Icon icon={XIcon} />
@@ -447,7 +444,6 @@ export const PanelHead = ({
         narrow={narrow}
         onRename={rename}
         menu={menu}
-        buttonSize={expanded ? "icon-xs" : "icon-sm"}
         onClose={onClose}
       />
     </div>

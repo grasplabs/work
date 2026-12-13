@@ -157,6 +157,24 @@ export const shortModelName = (model: string): string => {
   return words.length === 0 ? name : words.join(" ");
 };
 
+/**
+ * `model`'s name among `models`, as the box's picker and its trigger say
+ * it: its short name where no other offered model shares it; else its name
+ * with its tag kept (`llama:8b` beside `llama:70b`); else its whole ID, so
+ * no two of them ever read the same.
+ */
+export const shownModelName = (
+  model: string,
+  models: readonly string[]
+): string => {
+  const sharing = (name: (each: string) => string): boolean =>
+    models.some((each) => each !== model && name(each) === name(model));
+  if (!sharing(shortModelName)) {
+    return shortModelName(model);
+  }
+  return sharing(modelName) ? model : modelName(model);
+};
+
 /** Who makes `model`: the first part of its ID (`anthropic/…`). */
 const makerOf = (model: string): string => model.split("/")[0] ?? "";
 
@@ -203,6 +221,7 @@ const levelsOf = (
  */
 const ThinkingModel = ({
   each,
+  shown,
   chosen,
   effort,
   levels,
@@ -210,6 +229,8 @@ const ThinkingModel = ({
   onLevel,
 }: {
   each: string;
+  /** Its name in the menu (`shownModelName`). */
+  shown: string;
   chosen: boolean;
   effort: ModelEffort | undefined;
   levels: readonly ModelEffort[];
@@ -217,7 +238,6 @@ const ThinkingModel = ({
   onLevel: (effort: ModelEffort) => void;
 }) => {
   const { t } = useLingui();
-  const shown = shortModelName(each);
   return (
     <DropdownMenuSub>
       <DropdownMenuSubTrigger
@@ -286,7 +306,7 @@ const ModelPicker = ({
   // Held here, as a model that thinks is picked from its submenu's trigger,
   // which closes nothing itself.
   const [open, setOpen] = useState(false);
-  const name = shortModelName(model);
+  const name = shownModelName(model, models);
   return (
     <DropdownMenu onOpenChange={setOpen} open={open}>
       <PromptInputMenuChip
@@ -322,6 +342,7 @@ const ModelPicker = ({
                   effort={effort}
                   key={each}
                   levels={levels}
+                  shown={shownModelName(each, models)}
                   onLevel={(level) => {
                     onEffort(each, level);
                   }}
@@ -332,7 +353,7 @@ const ModelPicker = ({
                 />
               );
             }
-            const shown = shortModelName(each);
+            const shown = shownModelName(each, models);
             return (
               <DropdownMenuRadioItem
                 closeOnSelect
@@ -1010,10 +1031,11 @@ export const Composer = ({
   const note = noteOf(dictation.problem ?? failed, reconnecting);
   const typed = text.trim() !== "";
   const canConnect = useAdmin();
-  // Something to send, typed or attached: Send takes Stop's place.
+  // Something typed to send: Send takes Stop's place. A file alone is no
+  // question (Send needs words), so Stop stays while it waits in the tray.
   const status = statusesOf({
     answer,
-    typed: typed || files.length > 0,
+    typed,
     busy: busy || held,
     failed: failed !== undefined,
   });
