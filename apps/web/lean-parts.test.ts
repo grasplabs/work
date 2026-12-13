@@ -5,8 +5,8 @@ import { leanModules, stylesheetPart } from "./lean-parts.ts";
 // The stylesheet in two parts. What every page paints first, which
 // index.html links: every rule written by hand, fonts and layers among
 // them. Then the rules Tailwind's utilities layer and StyleX generated for
-// class names, with every keyframe and registered property: a lean page's
-// copy keeps the rules its modules name, the whole every one. Each part
+// class names. A lean page keeps the rules its modules name and the
+// keyframes they reference. The whole keeps every one. Each part
 // keeps the whole's order, so loaded one after the other they win as the
 // whole alone.
 
@@ -54,12 +54,29 @@ describe("the stylesheet's parts", () => {
         "@layer base;",
         "@layer utilities{.flex{display:flex}",
         "@media (width>=40rem){.sm\\:grid{display:grid}}}",
-        "@keyframes xk1abcd{0%{opacity:0}}",
         '@property --x5abcde{syntax:"*";inherits:false}',
         ".x2fghij:not(#\\#){padding:0}",
         ".x3klmno:hover{color:red}",
       ].join("")
     );
+  });
+
+  it("keeps only the keyframes the page uses, including names inside a shorthand and a media query", () => {
+    const css = [
+      "@keyframes draw{to{opacity:1}}",
+      "@keyframes build{to{opacity:1}}",
+      ".x1abcde{animation-name:draw}",
+      ".x2fghij{animation:3s build}",
+      "@media (width>=40rem){.x1abcde{animation:1s slide,2s fade}}",
+      "@keyframes slide{to{opacity:0}}",
+      "@keyframes fade{to{opacity:0}}",
+    ].join("");
+    const part = stylesheetPart(css, { used: new Set(["x1abcde"]) });
+    expect(part.match(/@keyframes [a-z]+/gu)).toStrictEqual([
+      "@keyframes draw",
+      "@keyframes slide",
+      "@keyframes fade",
+    ]);
   });
 
   it("keeps a generated rule only where a selector names used classes alone", () => {

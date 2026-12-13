@@ -17,7 +17,7 @@ import type { AnyRouter } from "@tanstack/react-router";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import type { Root } from "react-dom/client";
-import { afterEach, describe, expect, it } from "vite-plus/test";
+import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
 import { navigation, readAheadFor } from "../navigation.ts";
 import { Route } from "../routes/_shell.apps.index.tsx";
@@ -332,6 +332,38 @@ const newAppCard = () => {
       };
 };
 
+const foreground = () => [
+  ...document.querySelectorAll<HTMLImageElement>(
+    "[data-slot='first-run-hero'] img"
+  ),
+];
+
+// The browser tells the hero it has entered the viewport. The test can
+// choose when this happens independently of the page's router settling.
+const observeHero = () => {
+  const enter = vi.fn<() => void>();
+  vi.stubGlobal(
+    "IntersectionObserver",
+    class {
+      notify: ((entries: { isIntersecting: boolean }[]) => void) | undefined;
+      constructor(notify: (entries: { isIntersecting: boolean }[]) => void) {
+        this.notify = notify;
+      }
+      observe(element: Element) {
+        if (element.matches("[data-slot='first-run-hero']")) {
+          enter.mockImplementation(() => {
+            this.notify?.([{ isIntersecting: true }]);
+          });
+        }
+      }
+      disconnect() {
+        this.notify = undefined;
+      }
+    }
+  );
+  return enter;
+};
+
 describe(AppsOverview, () => {
   afterEach(() => {
     act(() => {
@@ -339,6 +371,10 @@ describe(AppsOverview, () => {
     });
     root = undefined;
     document.body.replaceChildren();
+    vi.useRealTimers();
+    vi.restoreAllMocks();
+    vi.unstubAllGlobals();
+    sessionStorage.removeItem("grasp.apps.builders");
   });
 
   it("lists each App once, the newest first, with where it stands, each opening the App", async () => {
@@ -612,7 +648,18 @@ describe(AppsOverview, () => {
   });
 
   it("opens the New app workspace from each example and the first App action", async () => {
+    const media = window.matchMedia.bind(window);
+    vi.spyOn(window, "matchMedia").mockImplementation((query) => {
+      const result = media(query);
+      if (query.includes("prefers-reduced-motion")) {
+        Object.defineProperty(result, "matches", { value: true });
+      }
+      return result;
+    });
     const calls = await shown([], "builder");
+    const hero = document.querySelector("[data-slot='first-run-hero']");
+    expect(hero?.getAttribute("aria-hidden")).toBe("true");
+    expect(foreground().map((image) => image.alt)).toStrictEqual([""]);
     const links = [...document.querySelectorAll("a")];
     expect({
       heading: document.querySelector("h1")?.textContent,
@@ -637,6 +684,108 @@ describe(AppsOverview, () => {
       ],
       calls: [],
     });
+  });
+
+  it("shows the finished illustration if a layer cannot decode", async () => {
+    const enter = observeHero();
+    vi.spyOn(HTMLImageElement.prototype, "decode").mockRejectedValue(
+      new Error("broken image")
+    );
+    await shown([]);
+    expect(foreground().length).toBeGreaterThan(1);
+    await act(async () => {
+      enter();
+      await Promise.resolve();
+    });
+    expect(foreground()).toHaveLength(1);
+  });
+
+  it("gives up waiting for a stalled layer even if it decodes later", async () => {
+    const enter = observeHero();
+    const layer = Promise.withResolvers<boolean>();
+    vi.spyOn(HTMLImageElement.prototype, "decode").mockImplementation(
+      async () => {
+        await layer.promise;
+      }
+    );
+    await shown([]);
+    vi.useFakeTimers();
+    act(() => {
+      enter();
+      vi.advanceTimersByTime(6000);
+    });
+    expect(foreground()).toHaveLength(1);
+    await act(async () => {
+      layer.resolve(true);
+      await layer.promise;
+    });
+    expect(foreground()).toHaveLength(1);
+  });
+
+  it("puts away the grips, socket and off track and returns to a single finished picture on the next visit", async () => {
+    const enter = observeHero();
+    vi.spyOn(HTMLImageElement.prototype, "decode").mockImplementation(
+      async () => {
+        await Promise.resolve();
+      }
+    );
+    await shown([]);
+    await act(async () => {
+      enter();
+      await Promise.resolve();
+    });
+    const layers = foreground();
+    act(() => {
+      for (const layer of layers) {
+        layer.dispatchEvent(new Event("animationend", { bubbles: true }));
+      }
+    });
+    expect(foreground()).toHaveLength(layers.length - 4);
+    act(() => {
+      root?.unmount();
+    });
+    await shown([]);
+    expect(foreground()).toHaveLength(1);
+  });
+
+  it("counts visible time only and finishes even without an animation end event", async () => {
+    const enter = observeHero();
+    vi.spyOn(HTMLImageElement.prototype, "decode").mockImplementation(
+      async () => {
+        await Promise.resolve();
+      }
+    );
+    const visibility = vi
+      .spyOn(document, "visibilityState", "get")
+      .mockReturnValue("hidden");
+    await shown([]);
+    vi.useFakeTimers();
+    await act(async () => {
+      enter();
+      await Promise.resolve();
+    });
+    const layers = foreground().length;
+    expect(sessionStorage.getItem("grasp.apps.builders")).toBeNull();
+    const show = (state: DocumentVisibilityState) => {
+      visibility.mockReturnValue(state);
+      act(() => {
+        document.dispatchEvent(new Event("visibilitychange"));
+      });
+    };
+    show("visible");
+    act(() => {
+      vi.advanceTimersByTime(2000);
+    });
+    show("hidden");
+    act(() => {
+      vi.advanceTimersByTime(6000);
+    });
+    expect(foreground()).toHaveLength(layers);
+    show("visible");
+    act(() => {
+      vi.advanceTimersByTime(2100);
+    });
+    expect(foreground()).toHaveLength(layers - 4);
   });
 
   it("tells a reader there are no Apps yet", async () => {

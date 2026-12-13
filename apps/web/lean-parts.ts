@@ -153,7 +153,7 @@ export interface Part {
 }
 
 /**
- * A part of the stylesheet `css` (above), in one pass. A rule is generated
+ * A part of the stylesheet `css` (above). A rule is generated
  * when it names classes, all of them made by Tailwind's `utilities` layer
  * or by StyleX; anything else that isn't a rule for a selector (a font, a
  * layer's order) goes with the hand-written rules. A rule only goes: one
@@ -206,15 +206,49 @@ export const stylesheetPart = (
     minify: true,
     exclude: Features.LightDark,
   };
+  // A definition can precede its use. Lightning CSS visits declarations
+  // only in the rules we keep, so collect names here and prune in the
+  // existing second pass. The whole app still gets every keyframe.
+  const referenced = new Set<string>();
   const kept = transform({
     ...options,
     code,
     visitor: {
       Rule: (rule) => (keeps(rule) ? undefined : []),
+      Declaration: (declaration) => {
+        if (
+          declaration.property === "animation-name" ||
+          declaration.property === "animation"
+        ) {
+          for (const value of declaration.value) {
+            const name = "name" in value ? value.name : value;
+            if (name.type !== "none") {
+              referenced.add(name.value);
+            }
+          }
+        }
+      },
+      // Custom properties and declarations containing var() have raw tokens.
+      Token: (token) => {
+        if (token.type === "ident" || token.type === "string") {
+          referenced.add(token.value);
+        }
+      },
     },
   }).code;
   // Once more, which drops what holds nothing any more (`@media …{}`).
-  return transform({ ...options, code: kept }).code.toString();
+  return transform({
+    ...options,
+    code: kept,
+    visitor: {
+      Rule: {
+        keyframes: (rule) =>
+          used !== undefined && !referenced.has(rule.value.name.value)
+            ? []
+            : undefined,
+      },
+    },
+  }).code.toString();
 };
 
 /** The build's module graph, as far as a page's modules need. */
