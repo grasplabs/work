@@ -9,6 +9,7 @@ import type {
   BrainSourcePage,
   BrainSourceProducer,
   BrainSourceRef,
+  BrainSourcesAfter,
   BrainSourceText,
   BrainSourceVersionPage,
   BrainSharedUploadPage,
@@ -20,11 +21,7 @@ import {
   brainUploadErrors,
   firstLineOf,
 } from "@grasp-os/shared/brain-sources";
-import {
-  uploadErrors,
-  uploadMaxBytes,
-  uploadTypes,
-} from "@grasp-os/shared/uploads";
+import { uploadErrors, uploadMaxBytes } from "@grasp-os/shared/uploads";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -39,6 +36,7 @@ import {
 import { Badge } from "@grasp-os/ui/components/badge";
 import { BrandIcon } from "@grasp-os/ui/components/brand-icon";
 import { Button } from "@grasp-os/ui/components/button";
+import { Card } from "@grasp-os/ui/components/card";
 import {
   Collapsible,
   CollapsibleContent,
@@ -47,21 +45,21 @@ import {
 import {
   Dialog,
   DialogBody,
-  DialogClose,
   DialogContent,
-  DialogFooter,
+  DialogDescription,
   DialogHeader,
   DialogTitle,
-  DialogTrigger,
 } from "@grasp-os/ui/components/dialog";
-import { Empty, EmptyHeader, EmptyTitle } from "@grasp-os/ui/components/empty";
+import { DropdownMenuMore } from "@grasp-os/ui/components/dropdown-menu";
 import {
-  Field,
-  FieldDescription,
-  FieldLabel,
-} from "@grasp-os/ui/components/field";
+  Empty,
+  EmptyDescription,
+  EmptyHeader,
+  EmptyMedia,
+  EmptyTitle,
+} from "@grasp-os/ui/components/empty";
+import { Field, FieldLabel } from "@grasp-os/ui/components/field";
 import { FileUpload } from "@grasp-os/ui/components/file-upload";
-import { Form } from "@grasp-os/ui/components/form";
 import { Heading } from "@grasp-os/ui/components/heading";
 import {
   InputGroup,
@@ -81,69 +79,95 @@ import {
   ItemTitle,
 } from "@grasp-os/ui/components/item";
 import { PageHeader } from "@grasp-os/ui/components/page-header";
-import {
-  Select,
-  SelectContent,
-  SelectTrigger,
-  SelectValue,
-} from "@grasp-os/ui/components/select";
+import { SectionHeader } from "@grasp-os/ui/components/section-header";
 import {
   SidePanel,
   SidePanelContent,
-  SidePanelHeader,
   SidePanelSection,
   SidePanelText,
 } from "@grasp-os/ui/components/side-panel";
 import { Skeleton } from "@grasp-os/ui/components/skeleton";
 import { Text } from "@grasp-os/ui/components/text";
-import { CableIcon, Icon, SearchIcon, TrashIcon } from "@grasp-os/ui/lib/icons";
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipTrigger,
+} from "@grasp-os/ui/components/tooltip";
+import {
+  CableIcon,
+  Icon,
+  SearchIcon,
+  TrashIcon,
+  UploadIcon,
+} from "@grasp-os/ui/lib/icons";
+import { fadeIn, visuallyHidden } from "@grasp-os/ui/lib/styles";
 import {
   colors,
+  font,
   media,
+  radius,
   size as sizes,
   space,
 } from "@grasp-os/ui/lib/tokens.stylex";
+import { iconVars } from "@grasp-os/ui/lib/vars.stylex";
 import { i18n } from "@lingui/core";
 import { plural } from "@lingui/core/macro";
 import { Plural, Trans, useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
+import { Link } from "@tanstack/react-router";
 import { Fragment, useEffect, useId, useRef, useState } from "react";
-import type { ReactNode } from "react";
+import type { DragEvent as ReactDragEvent, ReactNode } from "react";
 
 import { brands } from "../connections/brands.ts";
 import type { CoreConnection } from "../core-connection.ts";
 import { changeFailureText } from "../core-dropped-error.ts";
 import type { Session } from "../core.ts";
 import { ErrorText } from "../error-text.tsx";
-import { formatBytes, formatDate, formatDay, formatList } from "../format.ts";
+import { formatDate, formatDay, formatList } from "../format.ts";
+import { PagePanel, PagePanelHeader } from "../frame/page-panel.tsx";
+import { PillTabs } from "../frame/pill-tabs.tsx";
+import type { PillTab } from "../frame/pill-tabs.tsx";
 import { loadFromCore, notLoadedText } from "../load-from-core.tsx";
 import { useCore } from "../use-core.ts";
 import { brainStyles } from "./brain-styles.ts";
 import { given } from "./brain.ts";
 import { LearnedSection } from "./learned-section.tsx";
 import { OwnExportSection } from "./own-export.tsx";
-import { SourceItem, SourceItemParts, sourcesByKind } from "./source-item.tsx";
-import type { Source, SourceKind } from "./source-item.tsx";
+import { SourceCard, SourceCardGrid } from "./source-card/source-card.tsx";
+import { sourceFormat } from "./source-card/source-mark.tsx";
+import type { SourceOrigin } from "./source-card/source-mark.tsx";
+import { kindIcons } from "./source-item.tsx";
+import type { SourceKind } from "./source-item.tsx";
+import { onShelf } from "./sources-view.ts";
+import type { Shelf, SourcesView } from "./sources-view.ts";
+import {
+  UploadFilesDialog,
+  droppedFiles,
+  uploadAccept,
+} from "./upload-files-dialog.tsx";
 
-// The Brain's sources, a section per kind on the library's rows: the
-// interviews, documents, chats, imports and run logs the Brain learned
-// from (each opens its own page, an interview on the library's Interview),
-// and what the new Brain keeps that the person may read (GRA-1734), a page
-// at a time, newest first; one kept source's versions and text, in an
-// inspector beside the list; search, which is recall as that person, shown as recall packs it (no
-// ranking of the page's own), its memories each with where it came from,
-// and everything the pack holds shown, as its budget was spent on it; and
-// how each of their connections feeds the Brain today. Core answers each
-// from what they may read alone. Texts are shown as text, never markup.
-// A file uploaded here goes straight into the Brain, for who the person
-// chooses: only them, a team of theirs, or everyone (GRA-1824); its
-// uploader adds its next version. Its uploader deletes one for only them,
-// erasing it; one shared with a team or everyone its uploader removes,
-// out of use for everyone with its history kept (GRA-1877), and an admin
-// erases, from the shared uploads listed for admins, removed ones among
-// them. What each may do to an upload, and what their Delete does, is
-// core's to say (`uploadOf`). At its foot, the person's own export of
-// what only they may read (own-export.tsx).
+// The Brain's sources, on a shelf per who the Brain may answer with each
+// for (All, Only you), each source a miniature-sheet card: the interviews,
+// documents, chats, imports and run logs the Brain learned from (each
+// opens its own page), and what the new Brain keeps that the person may
+// read (GRA-1734), a page at a time, newest first, each marked when only
+// they may read it; one kept source's versions and text, in an inspector
+// beside the shelf, its source and version in the address so a link opens
+// it; search, which is recall as that person, shown as recall packs it (no
+// ranking of the page's own) in place of the shelf, its memories each with
+// where it came from, and everything the pack holds shown, as its budget
+// was spent on it; and, on All, how each of their connections feeds the
+// Brain today. Core answers each from what they may read alone. Texts are
+// shown as text, never markup. Files chosen in Import files, or dropped on
+// the page, go straight into the Brain, for who the person chooses: only
+// them, a team of theirs, or everyone (GRA-1824); its uploader adds its
+// next version. Its uploader deletes one for only them, erasing it; one
+// shared with a team or everyone its uploader removes, out of use for
+// everyone with its history kept (GRA-1877), and an admin erases, from the
+// shared uploads behind the page's "…", removed ones among them. What each
+// may do to an upload, and what their Delete does, is core's to say
+// (`uploadOf`). At the foot of Only you, the person's own export of what
+// only they may read (own-export.tsx).
 
 /** A team the person is in. */
 interface Team {
@@ -221,19 +245,6 @@ const fileOf = async (file: File) => {
 const notFound = (answer: Read<unknown>): boolean =>
   answer.state === "refused" && answer.code === "brain.upload_not_found";
 
-/** The file types an upload may be, for the file picker: core's own list. */
-const uploadAccept = Object.keys(uploadTypes)
-  .map((extension) => `.${extension}`)
-  .join(",");
-
-/** Who may read an upload, as the form's choice names it: `me`, `everyone` or a team's id. */
-const readersOf = (choice: string): BrainUploadReaders => {
-  if (choice === "me" || choice === "everyone") {
-    return { kind: choice };
-  }
-  return { kind: "team", teamId: choice };
-};
-
 /** The same source, by its producer and id. */
 const sameSource = (one: BrainSourceRef, other: BrainSourceRef): boolean =>
   one.producer === other.producer && one.id === other.id;
@@ -258,23 +269,67 @@ const producerKind: Record<BrainSourceProducer, SourceKind> = {
   sync: "record",
 };
 
-/** The library's kind for each of the Brain's own sources. */
-const sourceKind: Record<BrainSource["kind"], SourceKind> = {
-  interview: "meeting",
-  chat: "message",
-  document: "file",
-  import: "record",
-  runLog: "workflow",
-};
-
-/** One row of the list: its key, the source, and what opening it does when it is no link. */
-interface Row {
-  key: string;
-  item: Source;
-  open?: () => void;
-}
-
 const styles = stylex.create({
+  // The page, under files dragged over it: the veil that says they are
+  // imported when dropped stands over it.
+  dropArea: { position: "relative" },
+  veil: {
+    position: "absolute",
+    inset: space["3"],
+    zIndex: 1,
+    display: "flex",
+    flexDirection: "column",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: space["3"],
+    borderWidth: "2px",
+    borderStyle: "dashed",
+    borderColor: colors.brandPine,
+    borderRadius: radius.xl,
+    cornerShape: radius.shape,
+    backgroundColor: `color-mix(in oklch, ${colors.background} 78%, transparent)`,
+    backdropFilter: "blur(6px)",
+    pointerEvents: "none",
+    color: colors.pine,
+    fontFamily: font.sans,
+    fontSize: font.textLg,
+    lineHeight: font.textLgLine,
+    fontWeight: font.weightMedium,
+    [iconVars.size]: "1.5rem",
+  },
+  // The page's parts a calm step apart.
+  page: { gap: space["6"] },
+  // The title, and the line under it close below.
+  head: { display: "grid", rowGap: space["1"] },
+  // The search, Import files and the "…" at the pills' end: the room the
+  // pills leave, never theirs (no basis of its own), its controls at the
+  // row's end; on a phone, from the start.
+  toolbar: {
+    display: "flex",
+    flexWrap: "wrap",
+    flexGrow: 1,
+    flexBasis: 0,
+    justifyContent: { default: "flex-end", [media.maxSm]: "flex-start" },
+    alignItems: "center",
+    gap: space["2"],
+    minWidth: 0,
+  },
+  // The search, beside Import files, grows into the room there is: at least
+  // what the longest placeholder (French) and the Search button need, so
+  // neither is cut, and no wider than a field; where that does not fit
+  // beside Import files it takes a line of its own. The whole row on a phone.
+  search: {
+    flexGrow: 1,
+    flexBasis: { default: "24rem", [media.maxSm]: "100%" },
+    maxWidth: { default: "32rem", [media.maxSm]: "none" },
+  },
+  // A shelf: its sources first, then what else it holds, each part a step apart.
+  shelf: {
+    display: "flex",
+    flexDirection: "column",
+    gap: space["10"],
+    paddingBlockStart: space["5"],
+  },
   section: { display: "flex", flexDirection: "column", gap: space["3"] },
   stack: { display: "flex", flexDirection: "column", gap: space["4"] },
   list: { display: "flex", flexDirection: "column", gap: space["3"] },
@@ -289,47 +344,19 @@ const styles = stylex.create({
     alignItems: { default: "stretch", [media.md]: "flex-end" },
     gap: space["3"],
   },
-  // The opened source beside the list, or under it where there is no
-  // room for both.
-  split: {
-    display: "flex",
-    flexWrap: "wrap",
-    alignItems: "flex-start",
-    gap: space["6"],
-    minWidth: 0,
-  },
+  // The shelf's cards, or a search's answer in their place.
   listed: {
     display: "flex",
     flexDirection: "column",
     gap: space["3"],
-    flexGrow: 1,
-    flexBasis: "24rem",
     minWidth: 0,
   },
-  inspector: {
-    flexShrink: 0,
-    width: `min(${sizes.sidePanelWidth}, 100%)`,
-  },
-  // The panel itself, as inspector-01's root.
-  panel: { display: "flex", flexDirection: "column", minWidth: 0 },
   // What a section of the inspector holds, other than its rows and its
   // text: at the panel's own inset, as the text is.
   cardBody: {
     paddingBlock: space["3"],
     paddingInline: space.sidePanelPadding,
   },
-  // The list's sections, one per kind.
-  groups: { display: "flex", flexDirection: "column", gap: space["6"] },
-  // Search's passages, each its source's row with the passage under it.
-  passages: {
-    display: "flex",
-    flexDirection: "column",
-    gap: space["3"],
-    margin: 0,
-    padding: 0,
-    listStyle: "none",
-  },
-  passage: { marginInline: space["4"] },
   // A row's facts: its kind, how it was found, its version.
   facts: {
     display: "flex",
@@ -340,6 +367,7 @@ const styles = stylex.create({
   // The words of its source a memory rests on, set off by a line.
   quote: {
     margin: 0,
+    marginBlockStart: space["2"],
     paddingInlineStart: space["3"],
     borderInlineStartWidth: sizes.hairline,
     borderInlineStartStyle: "solid",
@@ -418,28 +446,6 @@ const useFoundLabel = () => {
     })[found];
 };
 
-/** A group of the list's heading: the kind of its sources, in a word. */
-const useKindHeading = () => {
-  const { t } = useLingui();
-  return (kind: SourceKind): string =>
-    ({
-      meeting: t`Meetings`,
-      file: t`Documents`,
-      message: t`Messages`,
-      record: t({ message: "Records", context: "a table's records" }),
-      workflow: t`Workflows`,
-      person: t`People`,
-      table: t`Tables`,
-      memory: t({ message: "Memories", context: "the Brain's memories page" }),
-      web: t({
-        message: "Web pages",
-        context: "a kind of source of the Brain",
-      }),
-      agent: t`Agents`,
-      code: t`Code`,
-    })[kind];
-};
-
 const MemoryFoundBadge = ({ found }: { found: BrainMemoryFoundBy }) => {
   const { t } = useLingui();
   const label = {
@@ -497,7 +503,7 @@ const MemoryResult = ({
   const { source, context } = memory;
   const version = source?.version;
   return (
-    <Item size="sm" variant="outline">
+    <Item size="sm">
       <ItemContent>
         <ItemTitle>{memory.statement}</ItemTitle>
         {memory.quote === null ? null : (
@@ -562,39 +568,70 @@ const MemoryResult = ({
   );
 };
 
-/** The pack, as recall gave it: its memories and passages in its order, what it didn't find, and whether it was cut short. */
+/** A kept source's parts as a row: its kind's mark in a tile, its title, and the line under it. */
+const SourceParts = ({
+  kind,
+  title,
+  detail,
+  children,
+}: {
+  kind: SourceKind;
+  title: string;
+  /** Where it came from and when, quiet under the title. */
+  detail: string;
+  /** What follows the line under the title: a passage. */
+  children?: ReactNode;
+}) => (
+  <>
+    <ItemMedia variant="icon">
+      <Icon icon={kindIcons[kind]} />
+    </ItemMedia>
+    <ItemContent>
+      <ItemTitle>{title}</ItemTitle>
+      {detail === "" ? null : <ItemDescription>{detail}</ItemDescription>}
+      {children}
+    </ItemContent>
+  </>
+);
+
+/**
+ * The pack, as recall gave it, in place of the shelf: its memories and passages in its order, each
+ * part on its card, what it didn't find, and whether it was cut short; and the way back to the
+ * shelf.
+ */
 const SearchResults = ({
+  asked,
   pack,
   titleOf,
   onOpen,
+  onClear,
 }: {
+  /** The question asked. */
+  asked: string;
   pack: BrainSearchPack;
   /** A kept source's first line, once the list has read it. */
   titleOf: (source: BrainSourceRef) => string | undefined;
   onOpen: (source: BrainSourceRef, version: number) => void;
+  /** Back to the shelf. */
+  onClear: () => void;
 }) => {
   const { t } = useLingui();
   const producerLabel = useProducerLabel();
   const foundLabel = useFoundLabel();
   const heading = useId();
+  const memoriesHeading = useId();
   const passagesHeading = useId();
   const missing = formatList(pack.notFound);
-  if (pack.items.length === 0 && pack.memories.length === 0) {
-    return (
-      <Text size="sm" color="muted">
-        <Trans>Nothing you may read matched.</Trans>
-      </Text>
-    );
-  }
+  const nothing = pack.items.length === 0 && pack.memories.length === 0;
   const remembers = pack.memories.length > 0;
   const passages = pack.items.map((item) => {
     const { version } = item;
     const producer = producerLabel(item.source.producer);
     const first = titleOf(item.source);
-    const source: Source = {
-      kind: producerKind[item.source.producer],
+    return {
+      item,
       title: given(first) ? first : producer,
-      origin: [
+      detail: [
         given(first) ? producer : undefined,
         t`Version ${version}`,
         foundLabel(item.found),
@@ -603,54 +640,80 @@ const SearchResults = ({
         .filter(given)
         .join(" · "),
     };
-    return { item, source };
   });
   return (
-    // With memories, the Results hold two parts: what the Brain remembers,
-    // then the passages.
-    <section
-      aria-labelledby={remembers ? heading : undefined}
-      {...stylex.props(styles.list)}
-    >
-      {remembers ? (
-        <Heading id={heading} level={2} size="2xs">
-          <Trans>Results</Trans>
-        </Heading>
+    <section aria-labelledby={heading} {...stylex.props(styles.stack)}>
+      <SectionHeader
+        actions={
+          <Button onClick={onClear} size="xs" type="button" variant="ghost">
+            <Trans>Back to sources</Trans>
+          </Button>
+        }
+        description={<Trans>What you may read about “{asked}”</Trans>}
+        id={heading}
+        title={<Trans>Results</Trans>}
+        variant="group"
+      />
+      {nothing ? (
+        <Card padding="lg">
+          <Text size="sm" color="muted">
+            <Trans>Nothing you may read matched.</Trans>
+          </Text>
+        </Card>
       ) : null}
       {remembers ? (
-        <div {...stylex.props(styles.group)}>
-          <Heading level={3} size="2xs">
+        <section
+          aria-labelledby={memoriesHeading}
+          {...stylex.props(styles.group)}
+        >
+          <Heading id={memoriesHeading} level={3} size="2xs">
             <Trans>What the Brain remembers</Trans>
           </Heading>
-          <ItemGroup>
-            {pack.memories.map((memory) => (
-              <MemoryResult
-                key={`${memory.store}:${memory.id}`}
-                memory={memory}
-                onOpen={onOpen}
-              />
-            ))}
-          </ItemGroup>
-        </div>
+          <Card padding="none">
+            <ItemGroup separated>
+              {pack.memories.map((memory) => (
+                <MemoryResult
+                  key={`${memory.store}:${memory.id}`}
+                  memory={memory}
+                  onOpen={onOpen}
+                />
+              ))}
+            </ItemGroup>
+          </Card>
+        </section>
       ) : null}
       {passages.length === 0 ? null : (
         <section
-          aria-labelledby={passagesHeading}
+          aria-labelledby={remembers ? passagesHeading : undefined}
           {...stylex.props(styles.group)}
         >
-          <Heading id={passagesHeading} level={remembers ? 3 : 2} size="2xs">
-            {remembers ? <Trans>Passages</Trans> : <Trans>Results</Trans>}
-          </Heading>
-          <ul {...stylex.props(styles.passages)}>
-            {passages.map(({ item, source }) => {
-              const { version } = item;
-              return (
-                <li
-                  key={`${keyOf(item.source)}@${version}#${item.position}`}
-                  {...stylex.props(styles.group)}
-                >
-                  <Item size="sm">
-                    <SourceItemParts source={source} />
+          {remembers ? (
+            <Heading id={passagesHeading} level={3} size="2xs">
+              <Trans>Passages</Trans>
+            </Heading>
+          ) : null}
+          <Card padding="none">
+            <ItemGroup separated>
+              {passages.map(({ item, title, detail }) => {
+                const { version } = item;
+                return (
+                  <Item
+                    key={`${keyOf(item.source)}@${version}#${item.position}`}
+                    size="sm"
+                  >
+                    <SourceParts
+                      detail={detail}
+                      kind={producerKind[item.source.producer]}
+                      title={title}
+                    >
+                      <blockquote {...stylex.props(styles.quote)}>
+                        <Text size="sm" color="muted">
+                          <span {...stylex.props(styles.plain)}>
+                            {item.text}
+                          </span>
+                        </Text>
+                      </blockquote>
+                    </SourceParts>
                     <ItemActions>
                       <Button
                         onClick={() => {
@@ -664,18 +727,13 @@ const SearchResults = ({
                       </Button>
                     </ItemActions>
                   </Item>
-                  <blockquote {...stylex.props(styles.quote, styles.passage)}>
-                    <Text size="sm" color="muted">
-                      <span {...stylex.props(styles.plain)}>{item.text}</span>
-                    </Text>
-                  </blockquote>
-                </li>
-              );
-            })}
-          </ul>
+                );
+              })}
+            </ItemGroup>
+          </Card>
         </section>
       )}
-      {pack.notFound.length === 0 ? null : (
+      {nothing || pack.notFound.length === 0 ? null : (
         <Text size="sm" color="muted">
           <Trans>Nothing you may read holds {missing}.</Trans>
         </Text>
@@ -689,169 +747,62 @@ const SearchResults = ({
   );
 };
 
-/** Uploading a file into the Brain: the file, and who may read it, then Upload. */
-const UploadForm = ({
+/**
+ * The page's Upload, in its head (upload-files-dialog.tsx), each file sent
+ * to core on the person's session.
+ */
+const UploadDialog = ({
+  importing,
   teams,
+  onImportingChange,
   onUploaded,
-  onUploading,
 }: {
+  importing: Importing;
   teams: Team[];
-  onUploaded: (source: BrainSourceRef) => void;
-  /** Whether it uploads now: the dialog stays open meanwhile. */
-  onUploading: (uploading: boolean) => void;
+  onImportingChange: (importing: Importing) => void;
+  onUploaded: (source: BrainSourceRef, done: boolean) => void;
 }) => {
-  const { t } = useLingui();
   const core = useCore();
-  // The upload's id, minted for the file chosen and sent again when it is
-  // retried, so a retry after a lost answer is the same upload.
-  const [file, setFile] = useState<{ chosen: File; uploadId: string }>();
-  const [choice, setChoice] = useState("me");
-  const [sent, setSent] = useState<Read<{ source: BrainSourceRef }>>();
-  const busy = sent?.state === "loading";
-  // The limit, from core's own.
-  const size = formatBytes(uploadMaxBytes);
-  const readers = [
-    { value: "me", label: t`Only me` },
-    ...teams.map(({ id, name }) => ({ value: id, label: t`Team ${name}` })),
-    { value: "everyone", label: t`Everyone` },
-  ];
   return (
-    <>
-      <DialogHeader>
-        <DialogTitle>
-          <Trans>Upload a file</Trans>
-        </DialogTitle>
-      </DialogHeader>
-      <DialogBody>
-        <Form>
-          <Field>
-            <FieldLabel>
-              <Trans>File</Trans>
-            </FieldLabel>
-            <FileUpload
-              accept={uploadAccept}
-              // Out of reach while a file uploads: the dialog closes when
-              // it is done, which would drop a file chosen meanwhile.
-              disabled={busy}
-              onValueChange={([chosen]) => {
-                setFile(
-                  chosen === undefined
-                    ? undefined
-                    : { chosen, uploadId: crypto.randomUUID() }
-                );
-              }}
-              variant="button"
-            />
-            <FieldDescription>
-              <Trans>PDF, Word, Excel or transcripts, up to {size}.</Trans>
-            </FieldDescription>
-          </Field>
-          <Field>
-            <FieldLabel>
-              <Trans context="a file uploaded into the Brain">
-                Who may read it
-              </Trans>
-            </FieldLabel>
-            <Select
-              items={readers}
-              onValueChange={(value) => {
-                if (value !== null) {
-                  setChoice(value);
-                }
-              }}
-              value={choice}
-            >
-              <SelectTrigger>
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent />
-            </Select>
-          </Field>
-          {sent?.state === "refused" ? (
-            <ErrorText>{sent.message}</ErrorText>
-          ) : null}
-        </Form>
-      </DialogBody>
-      <DialogFooter>
-        <DialogClose>{t`Cancel`}</DialogClose>
-        {/* While it uploads the dialog stays open, whatever closes it
-            otherwise, so the form keeps the file, the upload's id and
-            what core answers. */}
-        <Button
-          disabled={file === undefined || busy}
-          errorText={t`Couldn't upload`}
-          loadingText={t`Uploading…`}
-          onClick={async () => {
-            if (file === undefined) {
-              return;
-            }
-            setSent({ state: "loading" });
-            onUploading(true);
-            const answer = await changeIn(
-              core,
-              async (sources) =>
-                await sources.upload(
-                  await fileOf(file.chosen),
-                  readersOf(choice),
-                  file.uploadId
-                )
-            );
-            setSent(answer);
-            onUploading(false);
-            if (answer.state !== "ready") {
-              throw new Error("Not uploaded");
-            }
-            onUploaded(answer.data.source);
-          }}
-        >
-          {t`Upload`}
-        </Button>
-      </DialogFooter>
-    </>
+    <UploadFilesDialog
+      files={importing.files}
+      onOpenChange={(open) => {
+        onImportingChange({ open, files: [] });
+      }}
+      onUploaded={onUploaded}
+      open={importing.open}
+      teams={teams}
+      upload={async (file, readers, uploadId) => {
+        const answer = await changeIn(
+          core,
+          async (sources) =>
+            await sources.upload(await fileOf(file), readers, uploadId)
+        );
+        if (answer.state === "ready") {
+          return { state: "ready", source: answer.data.source };
+        }
+        return {
+          state: "refused",
+          message: answer.state === "refused" ? answer.message : "",
+        };
+      }}
+    />
   );
 };
 
-/**
- * The page's Upload, in its head: a dialog with the upload's form, which
- * starts afresh each time it opens and closes once the file is uploaded.
- */
-const UploadDialog = ({
-  teams,
-  onUploaded,
-}: {
-  teams: Team[];
-  onUploaded: (source: BrainSourceRef) => void;
-}) => {
-  const { t } = useLingui();
-  const [open, setOpen] = useState(false);
-  const [uploading, setUploading] = useState(false);
-  return (
-    <Dialog
-      onOpenChange={(next, details) => {
-        if (!next && uploading) {
-          details.cancel();
-          return;
-        }
-        setOpen(next);
-      }}
-      open={open}
-    >
-      <DialogTrigger asChild>
-        <Button variant="outline">{t`Upload`}</Button>
-      </DialogTrigger>
-      <DialogContent>
-        <UploadForm
-          onUploaded={(source) => {
-            setOpen(false);
-            onUploaded(source);
-          }}
-          onUploading={setUploading}
-          teams={teams}
-        />
-      </DialogContent>
-    </Dialog>
-  );
-};
+/** Import files open or not, and the files dropped on the page it starts with. */
+interface Importing {
+  open: boolean;
+  files: readonly File[];
+}
+/** Files over the shelf: says they are imported into Sources when dropped. */
+const DropVeil = ({ shown }: { shown: boolean }) =>
+  shown ? (
+    <div aria-hidden="true" {...stylex.props(styles.veil, fadeIn)}>
+      <Icon icon={UploadIcon} />
+      <Trans>Drop files to import into Sources</Trans>
+    </div>
+  ) : null;
 
 /** Who may read an upload, in words. */
 const ReadersLine = ({
@@ -903,6 +854,14 @@ const UploadActions = ({
   const [uploading, setUploading] = useState(false);
   const { readers, mayAddVersion, deletes } = upload;
   const busy = acting?.state === "loading";
+  // What waits for the other action under way says so; the one under
+  // way shows it works.
+  let versionWhy: string | undefined;
+  if (busy && !uploading) {
+    versionWhy = t`This upload is being deleted.`;
+  } else if (!busy && file === undefined) {
+    versionWhy = t`Choose a file first.`;
+  }
   return (
     <div {...stylex.props(styles.stack, styles.cardBody)}>
       <Text size="sm" color="muted">
@@ -952,13 +911,26 @@ const UploadActions = ({
               variant="button"
             />
           </Field>
-          <Button
-            variant="outline"
-            disabled={file === undefined || busy}
-            type="submit"
-          >
-            {uploading ? t`Uploading…` : t`Upload new version`}
-          </Button>
+          {/* Why it waits shows under it, never over the file chooser above
+              or beside it, where a pointer moving to the chooser would rest
+              on the tooltip and keep it open. */}
+          <Tooltip>
+            <TooltipTrigger asChild>
+              <Button
+                variant="outline"
+                disabled={versionWhy !== undefined}
+                focusableWhenDisabled
+                loadingText={t`Uploading…`}
+                status={uploading ? "loading" : "idle"}
+                type="submit"
+              >
+                {t`Upload new version`}
+              </Button>
+            </TooltipTrigger>
+            {versionWhy === undefined ? null : (
+              <TooltipContent side="bottom">{versionWhy}</TooltipContent>
+            )}
+          </Tooltip>
         </form>
       ) : null}
       {deletes === null ? null : (
@@ -966,8 +938,11 @@ const UploadActions = ({
           <AlertDialogTrigger asChild style={styles.start}>
             <Button
               aria-label={t`Delete this upload`}
-              disabled={busy}
+              disabled={uploading}
+              focusableWhenDisabled
               size="sm"
+              status={busy && !uploading ? "loading" : "idle"}
+              tooltip={uploading ? t`A new version is uploading.` : undefined}
               variant="ghost"
             >
               <Icon icon={TrashIcon} />
@@ -1023,68 +998,126 @@ const UploadActions = ({
   );
 };
 
-/** Search: the question, and recall's pack for it. */
-const Search = ({
-  titleOf,
-  onOpen,
-}: {
-  titleOf: (source: BrainSourceRef) => string | undefined;
-  onOpen: (source: BrainSourceRef, version: number) => void;
-}) => {
-  const { t } = useLingui();
+/** Search: the question, what was asked, and recall's pack for it, one search at a time. */
+const useSearch = () => {
   const core = useCore();
   const [question, setQuestion] = useState("");
+  const [asked, setAsked] = useState("");
   const [result, setResult] = useState<Read<BrainSearchPack>>();
+  const ask = () => {
+    const words = question.trim();
+    // One search at a time, so answers can't arrive out of order.
+    if (words === "" || result?.state === "loading") {
+      return;
+    }
+    setAsked(words);
+    setResult({ state: "loading" });
+    void (async () => {
+      setResult(
+        await readFrom(core, async (sources) => await sources.search(words))
+      );
+    })();
+  };
+  const clear = () => {
+    setQuestion("");
+    setResult(undefined);
+  };
+  return { question, setQuestion, asked, result, ask, clear };
+};
+
+/**
+ * The search box, at the scopes' end: its Search button or Enter asks (an
+ * ask reads the Brain, so it is never sent as one types), and emptying it
+ * goes back to the shelf.
+ */
+const SearchBox = ({
+  question,
+  onQuestion,
+  onAsk,
+  onCleared,
+}: {
+  question: string;
+  onQuestion: (question: string) => void;
+  onAsk: () => void;
+  /** It was emptied. */
+  onCleared: () => void;
+}) => {
+  const { t } = useLingui();
+  return (
+    <form
+      onSubmit={(event) => {
+        event.preventDefault();
+        onAsk();
+      }}
+      {...stylex.props(styles.search)}
+    >
+      <InputGroup>
+        <InputGroupAddon>
+          <Icon icon={SearchIcon} />
+        </InputGroupAddon>
+        <InputGroupInput
+          aria-label={t`Search the Brain`}
+          maxLength={brainQuestionMaxLength}
+          onValueChange={(value) => {
+            onQuestion(value);
+            if (value.trim() === "") {
+              onCleared();
+            }
+          }}
+          placeholder={t`Search the Brain`}
+          type="search"
+          value={question}
+        />
+        <InputGroupClear aria-label={t`Clear`} />
+        <InputGroupButton type="submit">{t`Search`}</InputGroupButton>
+      </InputGroup>
+    </form>
+  );
+};
+
+/** In place of the shelf while there is a search: recall's pack, it searching, or why not. */
+const SearchPart = ({
+  asked,
+  result,
+  titleOf,
+  onOpen,
+  onClear,
+}: {
+  asked: string;
+  result: Read<BrainSearchPack>;
+  titleOf: (source: BrainSourceRef) => string | undefined;
+  onOpen: (source: BrainSourceRef, version: number) => void;
+  onClear: () => void;
+}) => {
+  if (result.state === "ready") {
+    return (
+      <SearchResults
+        asked={asked}
+        onClear={onClear}
+        onOpen={onOpen}
+        pack={result.data}
+        titleOf={titleOf}
+      />
+    );
+  }
   return (
     <div {...stylex.props(styles.stack)}>
-      <form
-        onSubmit={(event) => {
-          event.preventDefault();
-          const asked = question.trim();
-          // One search at a time, so answers can't arrive out of order.
-          if (asked === "" || result?.state === "loading") {
-            return;
-          }
-          setResult({ state: "loading" });
-          void (async () => {
-            setResult(
-              await readFrom(
-                core,
-                async (sources) => await sources.search(asked)
-              )
-            );
-          })();
-        }}
-      >
-        <InputGroup>
-          <InputGroupAddon>
-            <Icon icon={SearchIcon} />
-          </InputGroupAddon>
-          <InputGroupInput
-            aria-label={t`Search the Brain`}
-            maxLength={brainQuestionMaxLength}
-            onValueChange={(value) => {
-              setQuestion(value);
-            }}
-            placeholder={t`Ask what you're looking for`}
-            type="search"
-            value={question}
-          />
-          <InputGroupClear aria-label={t`Clear`} />
-          <InputGroupButton
-            disabled={result?.state === "loading" || question.trim() === ""}
-            type="submit"
-          >
-            {t`Search`}
-          </InputGroupButton>
-        </InputGroup>
-      </form>
-      {result?.state === "refused" ? (
+      {result.state === "refused" ? (
         <ErrorText>{result.message}</ErrorText>
-      ) : null}
-      {result?.state === "ready" ? (
-        <SearchResults onOpen={onOpen} pack={result.data} titleOf={titleOf} />
-      ) : null}
+      ) : (
+        <Text size="sm" color="muted">
+          <Trans>Searching the Brain…</Trans>
+        </Text>
+      )}
+      <Button
+        onClick={onClear}
+        size="sm"
+        style={styles.start}
+        type="button"
+        variant="ghost"
+      >
+        <Trans>Back to sources</Trans>
+      </Button>
     </div>
   );
 };
@@ -1338,7 +1371,7 @@ const VersionList = ({
           ) : null}
           {before === null ? null : (
             <Button
-              disabled={more?.state === "loading"}
+              status={more?.state === "loading" ? "loading" : "idle"}
               style={styles.start}
               onClick={() => {
                 setMore({ state: "loading" });
@@ -1371,11 +1404,15 @@ const aboutOf = (versions: Read<BrainSourceVersionPage>): ReactNode => {
   if (versions.state === "refused") {
     return <ErrorText>{versions.message}</ErrorText>;
   }
-  if (versions.state === "ready" && versions.data.versions.length === 0) {
-    return <Trans>You can&apos;t read this source.</Trans>;
-  }
   return undefined;
 };
+
+/**
+ * Whether core answered that no version of a source is the person's to
+ * read: alike for one it hasn't and one they may not read.
+ */
+const noneReadable = (versions: Read<BrainSourceVersionPage>): boolean =>
+  versions.state === "ready" && versions.data.versions.length === 0;
 
 /** One section of a source's panel: its words, or what it holds. */
 interface PanelPart {
@@ -1411,31 +1448,29 @@ const SourceInspector = ({
 }) => {
   const { t } = useLingui();
   return (
-    <div data-slot="inspector" {...stylex.props(styles.panel)}>
-      <SidePanel aria-label={title}>
-        <SidePanelHeader
-          description={description}
-          loading={loading}
-          meta={meta}
-          onClose={onClose}
-          title={title}
-        />
-        <SidePanelContent>
-          {sections.map((section) => (
-            <SidePanelSection key={section.id} title={section.label}>
-              {section.text === undefined ? (
-                section.content
-              ) : (
-                <SidePanelText aria-label={t`Show the whole text`}>
-                  {section.text}
-                </SidePanelText>
-              )}
-            </SidePanelSection>
-          ))}
-          {foot}
-        </SidePanelContent>
-      </SidePanel>
-    </div>
+    <SidePanel aria-label={title}>
+      <PagePanelHeader
+        description={description}
+        loading={loading}
+        meta={meta}
+        onClose={onClose}
+        title={title}
+      />
+      <SidePanelContent>
+        {sections.map((section) => (
+          <SidePanelSection key={section.id} title={section.label}>
+            {section.text === undefined ? (
+              section.content
+            ) : (
+              <SidePanelText aria-label={t`Show the whole text`}>
+                {section.text}
+              </SidePanelText>
+            )}
+          </SidePanelSection>
+        ))}
+        {foot}
+      </SidePanelContent>
+    </SidePanel>
   );
 };
 
@@ -1494,6 +1529,7 @@ const useUploadSection = (
 ): PanelPart[] => {
   const core = useCore();
   const producerLabel = useProducerLabel();
+  const { producer, id } = source;
   const [upload, setUpload] = useState<Read<BrainUpload | null>>({
     state: "loading",
   });
@@ -1502,19 +1538,19 @@ const useUploadSection = (
     const read = async (): Promise<void> => {
       const answer = await readFrom(
         core,
-        async (sources) => await sources.uploadOf(source.id)
+        async (sources) => await sources.uploadOf(id)
       );
       if (!left) {
         setUpload(answer);
       }
     };
-    if (source.producer === "upload") {
+    if (producer === "upload") {
       void read();
     }
     return () => {
       left = true;
     };
-  }, [core, source]);
+  }, [core, producer, id]);
   if (upload.state === "refused") {
     return [
       {
@@ -1550,20 +1586,29 @@ const useUploadSection = (
 
 /**
  * One source, in an inspector: its first line, its versions the person may
- * read, the text of the one in hand, and what they may do to an upload.
+ * read, the text of the one the address names (else the newest), and what
+ * they may do to an upload. Choosing a version changes the address, so the
+ * address and the panel never disagree. A source with no version the
+ * person may read closes the panel: a link to one opens the shelf.
  */
 const SourcePanel = ({
   source,
   version: asked,
   teams,
   connectedNames,
+  onChoose,
   onChanged,
   onDeleted,
   onClose,
+  onGone,
 }: {
   source: BrainSourceRef;
-  /** The version to show first: the newest they may read when left out. */
+  /** The version the address names: the newest they may read when left out. */
   version: number | undefined;
+  /** Shows another of its versions. */
+  onChoose: (version: number) => void;
+  /** None of its versions is theirs to read, or core has no such source. */
+  onGone: () => void;
   teams: Team[];
   /** The names of the shared connections whose kept reads they may read, by ID. */
   connectedNames: ReadonlyMap<string, string>;
@@ -1576,10 +1621,12 @@ const SourcePanel = ({
   const { t } = useLingui();
   const core = useCore();
   const producerLabel = useProducerLabel();
+  // Read by its producer and id: the address gives an equal source anew
+  // on each step, such as choosing a version.
+  const { producer, id } = source;
   const [versions, setVersions] = useState<Read<BrainSourceVersionPage>>({
     state: "loading",
   });
-  const [chosen, setChosen] = useState(asked);
   // Each read is kept with the version it is of, so a version picked
   // after it shows as loading, never under the text of the one before.
   const [readOf, setReadOf] = useState<{
@@ -1596,7 +1643,7 @@ const SourcePanel = ({
     const read = async (): Promise<void> => {
       const answer = await readFrom(
         core,
-        async (sources) => await sources.versions(source)
+        async (sources) => await sources.versions({ producer, id })
       );
       if (!left) {
         setVersions(answer);
@@ -1606,16 +1653,22 @@ const SourcePanel = ({
     return () => {
       left = true;
     };
-  }, [core, source]);
+  }, [core, producer, id]);
   const newest =
     versions.state === "ready" ? versions.data.versions[0]?.version : undefined;
-  const shown = chosen ?? newest;
+  const shown = asked ?? newest;
+  const gone = noneReadable(versions);
+  useEffect(() => {
+    if (gone) {
+      onGone();
+    }
+  }, [gone, onGone]);
   useEffect(() => {
     let left = false;
     const read = async (version: number): Promise<void> => {
       const answer = await readFrom(
         core,
-        async (sources) => await sources.read(source, version)
+        async (sources) => await sources.read({ producer, id }, version)
       );
       if (!left) {
         setReadOf({ version, answer });
@@ -1627,7 +1680,7 @@ const SourcePanel = ({
     return () => {
       left = true;
     };
-  }, [core, source, shown]);
+  }, [core, producer, id, shown]);
 
   const text: Read<BrainSourceText | null> =
     readOf !== undefined && readOf.version === shown
@@ -1652,7 +1705,7 @@ const SourcePanel = ({
       label: t`Versions`,
       content: (
         <VersionList
-          onChoose={setChosen}
+          onChoose={onChoose}
           page={versions.data}
           shown={shown}
           source={source}
@@ -1749,7 +1802,8 @@ const SharedUploads = ({ onErased }: { onErased: () => void }) => {
       left = true;
     };
   }, [core]);
-  const busy = acting?.state === "loading";
+  // The upload being erased, which shows it works; the others wait.
+  const [erasing, setErasing] = useState<string>();
   return (
     <section aria-labelledby={heading} {...stylex.props(styles.section)}>
       <Heading id={heading} level={2} size="2xs">
@@ -1778,6 +1832,7 @@ const SharedUploads = ({ onErased }: { onErased: () => void }) => {
             const uploaded = formatDate(upload.uploadedAt);
             const removed =
               upload.removedAt === null ? null : formatDate(upload.removedAt);
+            const waits = erasing !== undefined && erasing !== upload.source.id;
             let readBy = t`Everyone`;
             if (readers.kind === "team") {
               readBy =
@@ -1816,8 +1871,17 @@ const SharedUploads = ({ onErased }: { onErased: () => void }) => {
                               ? t`Erase this upload for good`
                               : t`Erase ${name} for good`
                           }
-                          disabled={busy}
+                          disabled={waits}
+                          focusableWhenDisabled
                           size="sm"
+                          status={
+                            erasing === upload.source.id ? "loading" : "idle"
+                          }
+                          tooltip={
+                            waits
+                              ? t`Another upload is being erased.`
+                              : undefined
+                          }
                           variant="ghost"
                         >
                           {t`Erase for good`}
@@ -1837,7 +1901,8 @@ const SharedUploads = ({ onErased }: { onErased: () => void }) => {
                           <AlertDialogAction
                             // It closes at once; what goes wrong shows under the list.
                             onClick={() => {
-                              setActing({ state: "loading" });
+                              setActing(undefined);
+                              setErasing(upload.source.id);
                               void (async () => {
                                 const answer = await changeIn(
                                   core,
@@ -1847,6 +1912,7 @@ const SharedUploads = ({ onErased }: { onErased: () => void }) => {
                                     );
                                   }
                                 );
+                                setErasing(undefined);
                                 // Not found: read the lists again, which show what
                                 // is there (or that they may no longer list it).
                                 if (
@@ -1880,7 +1946,7 @@ const SharedUploads = ({ onErased }: { onErased: () => void }) => {
       {listed.state === "ready" && listed.data.next !== null ? (
         <Button
           variant="outline"
-          disabled={more?.state === "loading"}
+          status={more?.state === "loading" ? "loading" : "idle"}
           style={styles.start}
           onClick={() => {
             const { next, uploads } = listed.data;
@@ -1911,72 +1977,430 @@ const SharedUploads = ({ onErased }: { onErased: () => void }) => {
   );
 };
 
-/** The Brain's sources page: Upload in its head, search, then every source, newest first; the connections and the person's own export last. */
-export const SourcesPage = ({
-  sources,
-  connections,
-  teams,
-  admin,
+/** An admin's "…" at the end of the toolbar: the shared uploads, to erase one. */
+const SourcesMore = ({
+  listing,
+  onErased,
 }: {
-  /** The Brain's own sources, as `brain.read` gave them. */
-  sources: BrainSource[];
-  /** The person's connections, each one they have connected. */
-  connections: Connection[];
-  /** The teams the person is in, whom they may upload for. */
-  teams: Team[];
-  /** Whether they are an admin, who erases shared uploads. */
-  admin: boolean;
+  /** How often the sources changed: the shared uploads read again on each. */
+  listing: number;
+  onErased: () => void;
 }) => {
   const { t } = useLingui();
-  const core = useCore();
+  const [open, setOpen] = useState(false);
+  return (
+    <>
+      <DropdownMenuMore
+        aria-label={t`More, sources`}
+        items={[
+          {
+            label: t`Manage shared uploads…`,
+            onSelect: () => {
+              setOpen(true);
+            },
+          },
+        ]}
+      />
+      <Dialog onOpenChange={setOpen} open={open}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>
+              <Trans>Shared uploads</Trans>
+            </DialogTitle>
+            <DialogDescription>
+              <Trans>
+                Only an admin can erase an upload shared with a team or
+                everyone.
+              </Trans>
+            </DialogDescription>
+          </DialogHeader>
+          <DialogBody>
+            <SharedUploads
+              // Read again from the start whenever the sources are (an
+              // upload, a new version, a delete), as the shelf is.
+              key={`shared-${listing}`}
+              onErased={onErased}
+            />
+          </DialogBody>
+        </DialogContent>
+      </Dialog>
+    </>
+  );
+};
+
+/** What wrote each kind of source, for the mark on its card when its title names no format. */
+const originOf: Readonly<Record<BrainSourceProducer, SourceOrigin>> = {
+  upload: "document",
+  chat: "chat",
+  channel: "chat",
+  run: "run",
+  capture: "document",
+  interview: "interview",
+  claim: "foundation",
+  drawing: "foundation",
+  opinion: "foundation",
+  kickoff: "foundation",
+  roster: "directory",
+  connected: "document",
+  sync: "document",
+};
+
+/**
+ * One kept source as a miniature-sheet card: its kind and the connection
+ * it came through, its first line, when it was last read, its versions,
+ * when it was added and, on All, whether only the person may read it.
+ */
+const ShelfCard = ({
+  listed,
+  scoped,
+  connectedNames,
+  onOpen,
+}: {
+  listed: BrainSourceListed;
+  /** Whether to say it is the person's alone: on All, where others' sit beside it. */
+  scoped: boolean;
+  /** The shared connections by ID, for the one a kept read came through. */
+  connectedNames: ReadonlyMap<string, string>;
+  onOpen: () => void;
+}) => {
+  const { t } = useLingui();
   const producerLabel = useProducerLabel();
-  const kindHeading = useKindHeading();
-  const listHeading = useId();
-  // Each opening counts, so opening a source again (a search result
-  // citing a version, after another was picked in its panel) starts its
-  // panel afresh at what was asked.
-  const [opened, setOpened] = useState<{
-    source: BrainSourceRef;
-    version?: number;
-    opening: number;
+  const { source, personal, versions } = listed;
+  const lastRead =
+    listed.readAt === undefined ? undefined : formatDate(listed.readAt);
+  const connectionId = connectionOfSource(source);
+  const channel =
+    connectionId === undefined ? undefined : connectedNames.get(connectionId);
+  // Where it came from, by name: the connection it came through, else what
+  // produced it, as one mark stands for several (an upload and a capture
+  // are both a document; every foundation source is one).
+  const origin = channel ?? producerLabel(source.producer);
+  const title = listed.firstLine === "" ? t`No first line` : listed.firstLine;
+  return (
+    <SourceCard
+      actions={[
+        {
+          label: t({ message: "Open", context: "a source" }),
+          onSelect: onOpen,
+        },
+        ...(versions > 1
+          ? [{ label: t`View versions`, onSelect: onOpen }]
+          : []),
+      ]}
+      format={sourceFormat({
+        title,
+        system: channel,
+        origin: originOf[source.producer],
+      })}
+      id={keyOf(source)}
+      lines={[
+        origin,
+        ...(lastRead === undefined ? [] : [t`Last read ${lastRead}`]),
+        ...(versions > 1
+          ? [t`${plural(versions, { one: "# version", other: "# versions" })}`]
+          : []),
+      ]}
+      meta={[
+        formatDate(listed.addedAt),
+        scoped && personal
+          ? t({ message: "Only you", context: "a source nobody else may read" })
+          : undefined,
+      ]
+        .filter(given)
+        .join(" · ")}
+      open={{ onOpen }}
+      personal={personal}
+      title={title}
+    />
+  );
+};
+
+/** What wrote each kind of the Brain's own sources, for the mark on its card. */
+const ownOrigin: Readonly<Record<BrainSource["kind"], SourceOrigin>> = {
+  interview: "interview",
+  chat: "chat",
+  document: "document",
+  import: "directory",
+  runLog: "run",
+};
+
+/** One of the Brain's own sources as a miniature-sheet card, which opens its own page. */
+const OwnSourceCard = ({ source }: { source: BrainSource }) => {
+  const { t } = useLingui();
+  const kindWord = {
+    interview: t({ message: "Interview", context: "a source of the Brain" }),
+    chat: t({ message: "Chat", context: "a source of the Brain" }),
+    document: t({ message: "Document", context: "a source of the Brain" }),
+    import: t({ message: "Import", context: "a source of the Brain" }),
+    runLog: t({ message: "Run log", context: "a source of the Brain" }),
+  }[source.kind];
+  // What it is, then who added it and how, on one line: a transcript is
+  // said as one, as its mark is a document's.
+  const origin = [
+    source.transcriptTurns === undefined
+      ? kindWord
+      : t({ message: "Transcript", context: "a source of the Brain" }),
+    source.who,
+    source.how,
+  ]
+    .filter(given)
+    .join(" · ");
+  return (
+    <SourceCard
+      actions={[
+        {
+          label: t({ message: "Open", context: "a source" }),
+          // Its own page, in this tab, at its own address.
+          render: <Link params={{ noteId: source.id }} to="/brain/$noteId" />,
+        },
+      ]}
+      format={sourceFormat({
+        title: source.title,
+        origin: ownOrigin[source.kind],
+      })}
+      id={`note:${source.id}`}
+      lines={[origin]}
+      meta={formatDay(source.date)}
+      open={{ noteId: source.id }}
+      title={source.title}
+    />
+  );
+};
+
+/** A shelf with nothing on it: what would be there, and how it gets there. */
+const ShelfEmpty = ({ shelf }: { shelf: Shelf }) => {
+  const words = {
+    all: {
+      title: <Trans>Nothing in the Brain you may read yet</Trans>,
+      description: (
+        <Trans>
+          Upload a file or connect a system, and what the Brain learns from it
+          shows here.
+        </Trans>
+      ),
+    },
+    own: {
+      title: <Trans>Nothing only you may read yet</Trans>,
+      description: (
+        <Trans>
+          Upload a file just for you, or connect an account of your own.
+        </Trans>
+      ),
+    },
+  }[shelf];
+  return (
+    <Empty>
+      <EmptyHeader>
+        <EmptyMedia illustration="nothing" />
+        <EmptyTitle level={2}>{words.title}</EmptyTitle>
+        <EmptyDescription>{words.description}</EmptyDescription>
+      </EmptyHeader>
+    </Empty>
+  );
+};
+
+/** A shelf's cards in their grid, newest first, and its Show more while core has more. */
+const ShelfList = ({
+  rows,
+  next,
+  more,
+  onMore,
+}: {
+  rows: readonly { key: string; row: ReactNode }[];
+  next: BrainSourcesAfter | null;
+  more: Read<BrainSourcePage> | undefined;
+  onMore: (next: BrainSourcesAfter) => void;
+}) => {
+  const heading = useId();
+  return (
+    <div {...stylex.props(styles.list)}>
+      {rows.length === 0 ? null : (
+        // Named for a screen reader: the page's title and the pills say it to the eye.
+        <section aria-labelledby={heading}>
+          <h2 id={heading} {...stylex.props(visuallyHidden)}>
+            <Trans>Sources you may read</Trans>
+          </h2>
+          <SourceCardGrid
+            cards={rows.map(({ key, row }) => ({ key, card: row }))}
+          />
+        </section>
+      )}
+      {more?.state === "refused" ? <ErrorText>{more.message}</ErrorText> : null}
+      {next === null ? null : (
+        <Button
+          status={more?.state === "loading" ? "loading" : "idle"}
+          style={styles.start}
+          onClick={() => {
+            onMore(next);
+          }}
+          size="sm"
+          type="button"
+          variant="ghost"
+        >
+          <Trans>Show more</Trans>
+        </Button>
+      )}
+    </div>
+  );
+};
+
+/** While the shelf is read: rows waiting in their own shape. */
+const ShelfWaiting = () => (
+  <Card padding="none">
+    <ItemGroup separated>
+      {["first", "second", "third"].map((each) => (
+        <Item key={each} loading>
+          <ItemMedia variant="icon" />
+          <ItemContent>
+            <ItemTitle />
+            <ItemDescription />
+          </ItemContent>
+        </Item>
+      ))}
+    </ItemGroup>
+  </Card>
+);
+
+/** The shelves, as the pills name them. */
+const useShelfTabs = () => {
+  const { t } = useLingui();
+  return [
+    {
+      value: "all",
+      label: t({ message: "All", context: "every source the person may read" }),
+    },
+    {
+      value: "own",
+      label: t({
+        message: "Only you",
+        context: "a source nobody else may read",
+      }),
+    },
+  ] satisfies PillTab<Shelf>[];
+};
+
+/** Whether a drag carries files from outside the page. */
+const carriesFiles = (event: DragEvent): boolean =>
+  event.dataTransfer?.types.includes("Files") === true;
+
+/**
+ * Files dragged over an area and dropped there: whether they are over it
+ * now, the handlers to spread on it, and `onFiles` with those dropped.
+ */
+const useFileDrop = (onFiles: (files: File[]) => void) => {
+  const [over, setOver] = useState(false);
+  const holding = (event: ReactDragEvent<HTMLElement>) => {
+    if (!carriesFiles(event.nativeEvent)) {
+      return;
+    }
+    event.preventDefault();
+    event.dataTransfer.dropEffect = "copy";
+    setOver(true);
+  };
+  return {
+    over,
+    handlers: {
+      onDragEnter: holding,
+      onDragOver: holding,
+      onDragLeave: (event: ReactDragEvent<HTMLElement>) => {
+        // Only leaving the area itself, not moving between its parts.
+        if (!(
+          event.relatedTarget instanceof Node &&
+          event.currentTarget.contains(event.relatedTarget)
+        )) {
+          setOver(false);
+        }
+      },
+      onDrop: (event: ReactDragEvent<HTMLElement>) => {
+        if (!carriesFiles(event.nativeEvent)) {
+          return;
+        }
+        event.preventDefault();
+        setOver(false);
+        const files = droppedFiles(event.dataTransfer);
+        if (files.length > 0) {
+          onFiles(files);
+        }
+      },
+    },
+  };
+};
+
+/**
+ * The sources core keeps that the person may read, newest first, a page
+ * at a time: read from the start on each `listing` (an upload, a delete),
+ * and the next page on asking. A page that answers once the list was read
+ * again belongs to the list before it, and is dropped.
+ */
+const useKept = (listing: number) => {
+  const core = useCore();
+  const [listed, setListed] = useState<{
+    listing: number;
+    read: Read<BrainSourcePage>;
   }>();
-  // Each change to the sources counts, so the shared uploads read them again.
-  const [listing, setListing] = useState(0);
-  const [listed, setListed] = useState<Read<BrainSourcePage>>({
-    state: "loading",
-  });
-  const [more, setMore] = useState<Read<BrainSourcePage>>();
-  // The list's reads, counted, so only the latest one's answer is shown.
-  const reads = useRef(0);
+  const [more, setMore] = useState<{
+    listing: number;
+    read: Read<BrainSourcePage>;
+  }>();
   useEffect(() => {
     let left = false;
-    const mine = reads.current;
     const read = async (): Promise<void> => {
       const answer = await readFrom(core, async (kept) => await kept.list());
-      // A read again from the start since (a change) answers in its place.
-      if (!left && mine === reads.current) {
-        setListed(answer);
+      if (!left) {
+        setListed({ listing, read: answer });
       }
     };
     void read();
     return () => {
       left = true;
     };
-  }, [core]);
-  // After a change to the sources, the list and the shared uploads read
-  // them again from the start.
-  const relist = () => {
-    setListing((before) => before + 1);
-    reads.current += 1;
-    const mine = reads.current;
+  }, [core, listing]);
+  const current: Read<BrainSourcePage> =
+    listed?.listing === listing ? listed.read : { state: "loading" };
+  const loadMore = (next: BrainSourcesAfter) => {
+    setMore({ listing, read: { state: "loading" } });
     void (async () => {
-      const answer = await readFrom(core, async (kept) => await kept.list());
-      if (mine === reads.current) {
-        setListed(answer);
-        setMore(undefined);
+      const answer = await readFrom(
+        core,
+        async (read) => await read.list(next)
+      );
+      setMore((before) =>
+        before?.listing === listing && answer.state === "refused"
+          ? { listing, read: answer }
+          : undefined
+      );
+      if (answer.state !== "ready") {
+        return;
       }
+      setListed((before) =>
+        before?.listing === listing && before.read.state === "ready"
+          ? {
+              listing,
+              read: {
+                state: "ready",
+                data: {
+                  sources: [
+                    ...before.read.data.sources,
+                    ...answer.data.sources,
+                  ],
+                  next: answer.data.next,
+                },
+              },
+            }
+          : before
+      );
     })();
   };
+  return {
+    current,
+    more: more?.listing === listing ? more.read : undefined,
+    loadMore,
+  };
+};
+
+/** The shared connections whose kept reads the person may read, read once. */
+const useConnected = (): Read<BrainConnectedSource[]> => {
+  const core = useCore();
   const [connected, setConnected] = useState<Read<BrainConnectedSource[]>>({
     state: "loading",
   });
@@ -1996,264 +2420,407 @@ export const SourcesPage = ({
       left = true;
     };
   }, [core]);
-  const connectedList = connected.state === "ready" ? connected.data : [];
-  const connectedNames = new Map(
-    connectedList.map(({ connectionId, name }) => [connectionId, name])
+  return connected;
+};
+
+/** Where focus goes as a source closes: its place on the shelf, and what opened it. */
+interface Back {
+  /** Its card's place among the shelf's cards; -1 where it has none. */
+  at: number;
+  opener: Element | null;
+}
+
+/**
+ * Where focus goes back to as a source closes (`back`): the shelf's card
+ * in its place, the source's own or, where it went, the one that took its
+ * place (the last where it was last); else what opened it, while still
+ * there; else the page's heading.
+ */
+const backTarget = (
+  back: Back,
+  listed: HTMLElement | null,
+  heading: HTMLElement | null
+): HTMLElement | null => {
+  const cards = [
+    ...(listed?.querySelectorAll<HTMLElement>("[data-card-open]") ?? []),
+  ];
+  const card =
+    back.at === -1 ? undefined : cards[Math.min(back.at, cards.length - 1)];
+  const opener =
+    back.opener instanceof HTMLElement && back.opener.isConnected
+      ? back.opener
+      : undefined;
+  return card ?? opener ?? heading;
+};
+
+/**
+ * The Brain's sources page: the title and a line under it; one row with
+ * the shelves (All, Only you) at its start and the search, Import files
+ * and an admin's "…" at its end; on the shelf its sources as cards, newest
+ * first, a page at a time, then, on All, how the connections feed the
+ * Brain, and on Only you the person's own export. A search shows recall's
+ * pack in place of the shelf until it is cleared. Files dropped on the
+ * page open Import files with them. A kept source opens in the inspector
+ * beside the shelf, at the version the address names.
+ */
+export const SourcesPage = ({
+  sources,
+  connections,
+  teams,
+  admin,
+  view,
+  onView,
+}: {
+  /** The Brain's own sources, as `brain.read` gave them: on All alone. */
+  sources: BrainSource[];
+  /** The person's connections, each one they have connected. */
+  connections: Connection[];
+  /** The teams the person is in, whom they may upload for. */
+  teams: Team[];
+  /** Whether they are an admin, who erases shared uploads. */
+  admin: boolean;
+  /** What the address shows. */
+  view: SourcesView;
+  /**
+   * Shows another shelf, or opens or closes a source; with `replace`, in
+   * place of what the address showed, as for a link to nothing.
+   */
+  onView: (view: SourcesView, replace?: boolean) => void;
+}) => {
+  const { t } = useLingui();
+  const { shelf, open: opened } = view;
+  const tabs = useShelfTabs();
+  const searching = useSearch();
+  // What the address shows now, for an action that finishes later: the
+  // person may have opened another source or shelf meanwhile, which stays.
+  const shownNow = useRef(view);
+  useEffect(() => {
+    shownNow.current = view;
+  }, [view]);
+  // Each change to the sources counts, so the shelf and the shared
+  // uploads read them again, and a page asked for before is dropped.
+  const [listing, setListing] = useState(0);
+  // Each opening of the source open again counts (a change to it, a
+  // search's result citing a version), so its panel starts afresh at what
+  // was asked.
+  const [opening, setOpening] = useState(0);
+  const [importing, setImporting] = useState<Importing>({
+    open: false,
+    files: [],
+  });
+  const drop = useFileDrop((files) => {
+    setImporting({ open: true, files });
+  });
+  const { current, more, loadMore } = useKept(listing);
+  const connected = useConnected();
+  const relist = () => {
+    setListing((before) => before + 1);
+  };
+  const connectedNames: ReadonlyMap<string, string> = new Map(
+    (connected.state === "ready" ? connected.data : []).map(
+      ({ connectionId, name }) => [connectionId, name]
+    )
   );
+  /** Whether `source` is the one open now. */
+  const openNow = (source: BrainSourceRef): boolean => {
+    const now = shownNow.current.open;
+    return now !== undefined && sameSource(now.source, source);
+  };
+  // The shelf's cards, and what had focus as a source opened (a search's
+  // result, a card where the browser focuses what is pressed), so closing
+  // it gives focus back there.
+  const listedPart = useRef<HTMLDivElement>(null);
+  const heading = useRef<HTMLSpanElement>(null);
+  const opener = useRef<Element | null>(null);
+  // Where focus goes once the source open has closed, until it got there.
+  const back = useRef<Back | undefined>(undefined);
   const open = (source: BrainSourceRef, version?: number) => {
-    const opening = (opened?.opening ?? 0) + 1;
-    setOpened(
-      version === undefined ? { source, opening } : { source, version, opening }
-    );
-  };
-  // What an action on `source` changed, once it finished: read from the
-  // state as it is then, as the person may have opened another source
-  // meanwhile, which stays open.
-  const changed = (source: BrainSourceRef) => {
-    relist();
-    setOpened((current) =>
-      current !== undefined && sameSource(current.source, source)
-        ? { source, opening: current.opening + 1 }
-        : current
-    );
-  };
-  const deleted = (source: BrainSourceRef) => {
-    relist();
-    setOpened((current) =>
-      current !== undefined && sameSource(current.source, source)
-        ? undefined
-        : current
-    );
+    // Another opening: where focus was to go back to is past.
+    back.current = undefined;
+    if (openNow(source)) {
+      setOpening((before) => before + 1);
+    } else {
+      opener.current = document.activeElement;
+    }
+    onView({
+      shelf: shownNow.current.shelf,
+      open: version === undefined ? { source } : { source, version },
+    });
   };
   const kept: BrainSourceListed[] =
-    listed.state === "ready" ? listed.data.sources : [];
-  const next = listed.state === "ready" ? listed.data.next : null;
+    current.state === "ready" ? current.data.sources : [];
+  const next = current.state === "ready" ? current.data.next : null;
   const titleOf = (source: BrainSourceRef): string | undefined =>
     kept.find((each) => sameSource(each.source, source))?.firstLine;
-  const sourceWord = {
-    interview: t({ message: "Interview", context: "a source of the Brain" }),
-    chat: t({ message: "Chat", context: "a source of the Brain" }),
-    document: t({ message: "Document", context: "a source of the Brain" }),
-    import: t({ message: "Import", context: "a source of the Brain" }),
-    runLog: t({ message: "Run log", context: "a source of the Brain" }),
-  };
-
-  // Newest first, whoever added them. A source taken out of the brain is
-  // no longer one.
-  const dated: { at: string; row: Row }[] = [
-    ...sources
+  // Newest first, whoever added them. The Brain's own sources sit on All
+  // alone, and wait, older than the last kept one given, while core has
+  // older ones to give, so the shelf stays newest first as "Show more"
+  // adds them. A source taken out of the brain is no longer one.
+  const rows = [
+    ...(shelf === "all" ? sources : [])
       .filter((source) => source.removedAt === undefined)
       .map((source) => ({
         at: source.date,
-        row: {
-          key: `note:${source.id}`,
-          item: {
-            kind:
-              source.transcriptTurns === undefined
-                ? sourceKind[source.kind]
-                : "meeting",
-            title: source.title,
-            origin: [
-              source.transcriptTurns === undefined
-                ? sourceWord[source.kind]
-                : t({
-                    message: "Transcript",
-                    context: "a source of the Brain",
-                  }),
-              source.who,
-              source.how,
-            ]
-              .filter(given)
-              .join(" · "),
-            when: formatDay(source.date),
-            // Its own page, in this tab, at its own address.
-            noteId: source.id,
-          },
-        },
+        key: `note:${source.id}`,
+        row: <OwnSourceCard source={source} />,
       })),
-    ...kept.map((each) => {
-      const { versions } = each;
-      const lastRead =
-        each.readAt === undefined ? undefined : formatDate(each.readAt);
-      return {
+    ...kept
+      .filter((each) => onShelf(shelf, each.personal))
+      .map((each) => ({
         at: each.addedAt,
-        row: {
-          key: keyOf(each.source),
-          item: {
-            kind: producerKind[each.source.producer],
-            title: each.firstLine === "" ? t`No first line` : each.firstLine,
-            origin: [
-              producerLabel(each.source.producer),
-              each.personal
-                ? t({
-                    message: "Only you",
-                    context: "a source nobody else may read",
-                  })
-                : undefined,
-              lastRead === undefined ? undefined : t`Last read ${lastRead}`,
-              versions > 1
-                ? t`${plural(versions, { one: "# version", other: "# versions" })}`
-                : undefined,
-            ]
-              .filter(given)
-              .join(" · "),
-            when: formatDate(each.addedAt),
-          },
-          open: () => {
-            open(each.source);
-          },
-        },
-      };
-    }),
-  ];
-  // While core has older kept sources to give, the Brain's own sources
-  // older than the last one given wait for them, so each kind's section
-  // stays newest first as "Show more" adds older ones.
-  const rows: Row[] = dated
+        key: keyOf(each.source),
+        row: (
+          <ShelfCard
+            connectedNames={connectedNames}
+            listed={each}
+            onOpen={() => {
+              open(each.source);
+            }}
+            scoped={shelf === "all"}
+          />
+        ),
+      })),
+  ]
     .filter(({ at }) => next === null || at >= next.addedAt)
-    .toSorted((a, b) => Number(a.at < b.at) - Number(a.at > b.at))
-    .map(({ row }) => row);
-  // Each source's row, as sourcesByKind gives the sources back.
-  const rowOf = new Map(rows.map((row) => [row.item, row]));
+    .toSorted((a, b) => Number(a.at < b.at) - Number(a.at > b.at));
+  const empty = current.state === "ready" && rows.length === 0 && next === null;
+  const backOf = (source: BrainSourceRef): Back => ({
+    at: rows.findIndex(({ key }) => key === keyOf(source)),
+    opener: opener.current,
+  });
+  const close = () => {
+    const was = shownNow.current.open;
+    if (was !== undefined) {
+      back.current = backOf(was.source);
+    }
+    onView({ shelf: shownNow.current.shelf });
+  };
+  // Focus back once nothing is open and the shelf has listed again, where
+  // the panel took it with it, or the sheet gave it to the heading while
+  // the shelf was listed again; never where the person moved on meanwhile.
+  // On a phone the page is inert until the sheet lets it go, and the sheet
+  // gives focus back itself (`sheetFocus`).
+  const shelfState = current.state;
+  useEffect(() => {
+    if (
+      back.current === undefined ||
+      opened !== undefined ||
+      shelfState === "loading"
+    ) {
+      return;
+    }
+    const target = backTarget(
+      back.current,
+      listedPart.current,
+      heading.current
+    );
+    if (target === null || target.closest("[inert]") !== null) {
+      return;
+    }
+    back.current = undefined;
+    const active = document.activeElement;
+    if (
+      active === null ||
+      !active.isConnected ||
+      active === heading.current ||
+      active.contains(target)
+    ) {
+      target.focus();
+    }
+  }, [opened, shelfState]);
+  // Where the sheet gives focus as it closes, as often as it asks: the
+  // page's heading while the shelf is listed again.
+  const sheetFocus = (): HTMLElement | null =>
+    back.current === undefined
+      ? null
+      : backTarget(back.current, listedPart.current, heading.current);
+  // A version of the source open, chosen in its panel: only the address
+  // changes, so back and forward step between the versions.
+  const choose = (source: BrainSourceRef, version: number) => {
+    onView({ shelf: shownNow.current.shelf, open: { source, version } });
+  };
+  // A source open that core has no readable version of: the shelf alone,
+  // in place of the link to it.
+  const gone = (source: BrainSourceRef) => {
+    if (openNow(source)) {
+      back.current = backOf(source);
+      onView({ shelf: shownNow.current.shelf }, true);
+    }
+  };
+
+  // What an action on `source` changed, once it finished: the shelf reads
+  // again, and the source, if it is still the one open, shows afresh at
+  // its newest version.
+  const changed = (source: BrainSourceRef) => {
+    relist();
+    if (openNow(source)) {
+      open(source);
+    }
+  };
+  const deleted = (source: BrainSourceRef) => {
+    relist();
+    if (openNow(source)) {
+      close();
+    }
+  };
+
+  // Under the shelf, while no search stands in its place: on All how the
+  // connections feed the Brain, on Only you the person's own export.
+  let foot: ReactNode = null;
+  if (searching.result === undefined) {
+    foot =
+      shelf === "all" ? (
+        <>
+          <ConnectionFeeds connections={connections} />
+          {connected.state === "refused" ? (
+            <ErrorText>{connected.message}</ErrorText>
+          ) : (
+            <SharedConnectionReads
+              connected={connected.state === "ready" ? connected.data : []}
+            />
+          )}
+        </>
+      ) : (
+        <OwnExportSection />
+      );
+  }
+  // The shelf, or recall's pack in its place while there is a search.
+  const shelfBody = (
+    <div {...stylex.props(styles.shelf)}>
+      <div ref={listedPart} {...stylex.props(styles.listed)}>
+        {searching.result === undefined ? (
+          <>
+            {current.state === "refused" ? (
+              <ErrorText>{current.message}</ErrorText>
+            ) : null}
+            {current.state === "loading" ? <ShelfWaiting /> : null}
+            {empty ? <ShelfEmpty shelf={shelf} /> : null}
+            {current.state !== "loading" && !empty && rows.length > 0 ? (
+              <ShelfList
+                more={more}
+                next={next}
+                onMore={loadMore}
+                rows={rows}
+              />
+            ) : null}
+          </>
+        ) : (
+          <SearchPart
+            asked={searching.asked}
+            onClear={() => {
+              searching.clear();
+            }}
+            onOpen={open}
+            result={searching.result}
+            titleOf={titleOf}
+          />
+        )}
+      </div>
+      {foot}
+    </div>
+  );
 
   return (
-    <div {...stylex.props(brainStyles.pane)}>
-      <div {...stylex.props(brainStyles.wideColumn)}>
-        <PageHeader
-          actions={
-            <UploadDialog
-              onUploaded={(source) => {
-                relist();
-                open(source);
-              }}
-              teams={teams}
-            />
+    <div
+      {...drop.handlers}
+      {...stylex.props(brainStyles.pane, styles.dropArea)}
+    >
+      <DropVeil shown={drop.over} />
+      {/* The source open, in the frame's page panel: beside the page in its
+          card, outside the page's scroll, so it is in view wherever the
+          shelf was scrolled to; in a sheet over it on a narrow card. */}
+      <PagePanel
+        byRequest
+        finalFocus={sheetFocus}
+        label={t`Source`}
+        onOpenChange={(shown) => {
+          if (!shown) {
+            close();
           }
-          title={<Trans context="the Brain's sources page">Sources</Trans>}
-        />
-        <Search onOpen={open} titleOf={titleOf} />
-        {listed.state === "refused" ? (
-          <ErrorText>{listed.message}</ErrorText>
-        ) : null}
-        {listed.state === "ready" && rows.length === 0 ? (
-          <Empty>
-            <EmptyHeader>
-              <EmptyTitle level={2}>
-                <Trans>Nothing in the Brain you may read yet</Trans>
-              </EmptyTitle>
-            </EmptyHeader>
-          </Empty>
-        ) : null}
-        {opened === undefined &&
-        (listed.state === "loading" || rows.length === 0) ? null : (
-          <div {...stylex.props(styles.split)}>
-            <div {...stylex.props(styles.listed)}>
-              {rows.length === 0 ? null : (
-                <section
-                  aria-labelledby={listHeading}
-                  {...stylex.props(styles.section)}
-                >
-                  <Heading id={listHeading} level={2} size="2xs">
-                    <Trans>Sources you may read</Trans>
-                  </Heading>
-                  <div {...stylex.props(styles.groups)}>
-                    {sourcesByKind(rows.map(({ item }) => item)).map(
-                      ({ kind, sources: ofKind }) => (
-                        <SidePanelSection
-                          key={kind}
-                          level={3}
-                          title={kindHeading(kind)}
-                        >
-                          <ItemGroup stack>
-                            {ofKind.map((item, index) => (
-                              <Fragment key={rowOf.get(item)?.key}>
-                                {index > 0 ? <ItemSeparator /> : null}
-                                <SourceItem
-                                  onOpen={rowOf.get(item)?.open}
-                                  source={item}
-                                />
-                              </Fragment>
-                            ))}
-                          </ItemGroup>
-                        </SidePanelSection>
-                      )
-                    )}
-                  </div>
-                </section>
-              )}
-              {more?.state === "refused" ? (
-                <ErrorText>{more.message}</ErrorText>
-              ) : null}
-              {next === null ? null : (
-                <Button
-                  disabled={more?.state === "loading"}
-                  style={styles.start}
-                  onClick={() => {
-                    setMore({ state: "loading" });
-                    const mine = reads.current;
-                    void (async () => {
-                      const answer = await readFrom(
-                        core,
-                        async (read) => await read.list(next)
-                      );
-                      // The list read again from the start meanwhile (an upload,
-                      // a delete): this older page belongs to the list before it.
-                      if (mine !== reads.current) {
-                        return;
-                      }
-                      setMore(answer.state === "refused" ? answer : undefined);
-                      if (answer.state === "ready") {
-                        setListed({
-                          state: "ready",
-                          data: {
-                            sources: [...kept, ...answer.data.sources],
-                            next: answer.data.next,
-                          },
-                        });
-                      }
-                    })();
-                  }}
-                  size="sm"
-                  type="button"
-                  variant="ghost"
-                >
-                  <Trans>Show more</Trans>
-                </Button>
-              )}
-            </div>
-            {opened === undefined ? null : (
-              <div {...stylex.props(styles.inspector)}>
-                <SourcePanel
-                  connectedNames={connectedNames}
-                  key={`panel-${opened.opening}`}
-                  onChanged={changed}
-                  onClose={() => {
-                    setOpened(undefined);
-                  }}
-                  onDeleted={deleted}
-                  source={opened.source}
-                  teams={teams}
-                  version={opened.version}
-                />
-              </div>
-            )}
-          </div>
-        )}
-        {admin ? (
-          <SharedUploads
-            // Read again from the start whenever the sources are (an
-            // upload, a new version, a delete), as the list above is.
-            key={`shared-${listing}`}
-            onErased={relist}
+        }}
+        open={opened !== undefined}
+      >
+        {opened === undefined ? null : (
+          <SourcePanel
+            connectedNames={connectedNames}
+            key={`${keyOf(opened.source)}#${opening}`}
+            onChanged={changed}
+            onChoose={(version) => {
+              choose(opened.source, version);
+            }}
+            onClose={close}
+            onDeleted={deleted}
+            onGone={() => {
+              gone(opened.source);
+            }}
+            source={opened.source}
+            teams={teams}
+            version={opened.version}
           />
-        ) : null}
-        <ConnectionFeeds connections={connections} />
-        {connected.state === "refused" ? (
-          <ErrorText>{connected.message}</ErrorText>
-        ) : (
-          <SharedConnectionReads connected={connectedList} />
         )}
-        <OwnExportSection />
+      </PagePanel>
+      <div {...stylex.props(brainStyles.wideColumn, styles.page)}>
+        <div {...stylex.props(styles.head)}>
+          <PageHeader
+            title={
+              // Where focus lands when what had it went and nothing on
+              // the shelf takes its place.
+              <span ref={heading} tabIndex={-1}>
+                <Trans context="the Brain's sources page">Sources</Trans>
+              </span>
+            }
+          />
+          <Text color="muted">
+            <Trans>
+              What the Brain learns from, and who it may answer with each for.
+            </Trans>
+          </Text>
+        </div>
+        <PillTabs
+          label={t`Who the Brain answers for`}
+          onChange={(chosen) => {
+            // Another shelf: back from a search, to its sources.
+            searching.clear();
+            onView({
+              shelf: chosen,
+              ...(opened === undefined ? {} : { open: opened }),
+            });
+          }}
+          tabs={tabs}
+          trailing={
+            <div {...stylex.props(styles.toolbar)}>
+              <SearchBox
+                onAsk={() => {
+                  searching.ask();
+                }}
+                onCleared={() => {
+                  searching.clear();
+                }}
+                onQuestion={(question) => {
+                  searching.setQuestion(question);
+                }}
+                question={searching.question}
+              />
+              <UploadDialog
+                importing={importing}
+                onImportingChange={setImporting}
+                onUploaded={(source, done) => {
+                  relist();
+                  if (done) {
+                    open(source);
+                  }
+                }}
+                teams={teams}
+              />
+              {admin ? (
+                <SourcesMore listing={listing} onErased={relist} />
+              ) : null}
+            </div>
+          }
+          value={shelf}
+        >
+          {shelfBody}
+        </PillTabs>
       </div>
     </div>
   );

@@ -1,8 +1,17 @@
 import { appShellVars } from "@grasp-os/ui/blocks/app-shell-01/app-shell-01.stylex";
+import { Button } from "@grasp-os/ui/components/button";
 import { Sheet, SheetContent } from "@grasp-os/ui/components/sheet";
-import { SidePanelPlacementProvider } from "@grasp-os/ui/components/side-panel";
-import type { SidePanelPlacement } from "@grasp-os/ui/components/side-panel";
-import { colors, size } from "@grasp-os/ui/lib/tokens.stylex";
+import {
+  SidePanelHeader,
+  SidePanelPlacementProvider,
+} from "@grasp-os/ui/components/side-panel";
+import type {
+  SidePanelHeaderProps,
+  SidePanelPlacement,
+} from "@grasp-os/ui/components/side-panel";
+import { Icon, XIcon } from "@grasp-os/ui/lib/icons";
+import { colors, size, space } from "@grasp-os/ui/lib/tokens.stylex";
+import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 import {
   createContext,
@@ -43,6 +52,10 @@ interface Claim {
   page: string;
   label: string;
   open: boolean | undefined;
+  /** Whether it is open only at the person's request (`PagePanel`'s `byRequest`). */
+  byRequest: boolean;
+  /** Where focus lands as its sheet closes (`PagePanel`'s `finalFocus`). */
+  finalFocus: () => HTMLElement | null | undefined;
   /** The least the page's own column needs beside the panel, in pixels. */
   pageMinWidth: number;
   change: (open: boolean) => void;
@@ -57,6 +70,8 @@ interface Seat {
   /** Shows or hides it, as the person asked: in the sheet where the card is narrow. */
   show: (shown: boolean) => void;
   claim: (claim?: Claim) => void;
+  /** Whether the frame's chat button lies over the panel's top end: beside the page, while it is drawn. */
+  underChatButton: boolean;
 }
 
 const SeatContext = createContext<Seat | undefined>(undefined);
@@ -157,6 +172,12 @@ const styles = stylex.create({
   // Room at the page bar's end for the chat's button, which the frame lays
   // over the card's end at the bar's height (app-frame.tsx).
   chatButtonRoom: { [appShellVars.barEndRoom]: size.sidebarIconButton },
+  // The panel's close beside the page, clear of the chat's button the frame
+  // lays over the card's end at the bar's height (app-frame.tsx): past the
+  // button's end inset and the button, less the panel bar's own end padding.
+  closeClearOfChat: {
+    marginInlineEnd: `calc(${size.appShellPageInline} - (${size.sidebarIconButton} - ${size.sidebarIcon}) / 2 + ${size.sidebarIconButton} + ${space["1"]} - ${space["2"]})`,
+  },
 
   // In the page's card, at its end, flush with its end and foot: a hairline
   // at its start, on the card's ground.
@@ -178,6 +199,14 @@ const styles = stylex.create({
   host: { display: "grid", height: "100%", minHeight: 0 },
 });
 
+/** The element the page's panel is drawn in, filling the seat it is in. */
+const createHost = (): HTMLElement => {
+  const host = document.createElement("div");
+  const { className } = stylex.props(styles.host);
+  host.className = className ?? "";
+  return host;
+};
+
 /**
  * The page's column (`children`) and its side panel, when a page in it
  * claims one. One group always, the page its first panel, so the panel
@@ -186,15 +215,26 @@ const styles = stylex.create({
  */
 export const PageWithPanel = ({
   chatButtonRoom = false,
+  chatButton,
   children,
 }: {
   /** Whether the page's bar keeps room at its end for the chat's button. */
   chatButtonRoom?: boolean;
+  /** Whether the frame draws the chat's button over the card's top end, the chat open or not. */
+  chatButton?: boolean;
   children: ReactNode;
 }) => {
   const body = useRef<HTMLDivElement>(null);
   const width = useWidth(body);
-  const [host, setHost] = useState<HTMLElement | null>(null);
+  // Where the panel is drawn: one element for as long as the frame is, moved
+  // into whichever seat is drawn, beside the page or in the sheet, so the
+  // panel is never drawn anew as the card narrows or widens: what was
+  // picked, typed or under way in it stays.
+  // oxlint-disable-next-line react/hook-use-state -- made once, never set
+  const [host] = useState(createHost);
+  // Whether a seat holds it, and what had focus in it as it moved.
+  const [seated, setSeated] = useState(false);
+  const held = useRef<Element | null>(null);
   const [claim, setClaim] = useState<Claim>();
   // What the person last chose, kept from page to page.
   const [own, setOwn] = useState<boolean>();
@@ -202,25 +242,62 @@ export const PageWithPanel = ({
   // Unset by the page, open beside a page with room, and never a sheet on
   // its own: it would cover the page.
   const open = claim !== undefined && (claim.open ?? own ?? true);
-  const { asked: sheetOpen, ask } = useAskedOpen(claim?.page, open, narrow);
+  const { asked, ask } = useAskedOpen(claim?.page, open, narrow);
+  // A panel open only at the person's request is where they can see it
+  // for as long as it is open: beside a page with room, else its sheet,
+  // whenever and however the card narrowed.
+  const sheetOpen = claim?.byRequest === true ? open && narrow : asked;
   const setOpen = (next: boolean) => {
-    setOwn(next);
+    // The person's choice for the pages that leave it to the frame: not
+    // a page's own, such as a source closed.
+    if (claim?.open === undefined) {
+      setOwn(next);
+    }
     // Where the card is narrow, the person's choice is the sheet.
     if (narrow) {
       ask(next);
     }
     claim?.change(next);
   };
-  const seat = <div ref={setHost} {...stylex.props(styles.host)} />;
+  const seat = (
+    <div
+      ref={(slot) => {
+        if (slot === null) {
+          return holdNothing;
+        }
+        if (host.parentElement !== slot) {
+          slot.append(host);
+        }
+        // Focus in the panel as it moved stays in it.
+        const back = held.current;
+        held.current = null;
+        if (back instanceof HTMLElement && host.contains(back)) {
+          back.focus({ preventScroll: true });
+        }
+        setSeated(true);
+        return () => {
+          const active = document.activeElement;
+          held.current =
+            active !== null && host.contains(active) ? active : null;
+          setSeated(false);
+        };
+      }}
+      {...stylex.props(styles.host)}
+    />
+  );
+  // Drawn while a seat holds it or is about to: as it moves, the page's
+  // panel stays drawn in it.
+  const drawn = seated || (narrow ? sheetOpen : open);
   return (
     <SeatContext
       // oxlint-disable-next-line react/jsx-no-constructed-context-values -- compiled
       value={{
-        host,
+        host: drawn ? host : null,
         placement: narrow ? "sheet" : "beside",
         shown: narrow ? sheetOpen : open,
         show: setOpen,
         claim: setClaim,
+        underChatButton: chatButton === true && !narrow,
       }}
     >
       <div ref={body} {...stylex.props(styles.body)}>
@@ -240,7 +317,12 @@ export const PageWithPanel = ({
       </div>
       {narrow ? (
         <Sheet onOpenChange={setOpen} open={sheetOpen}>
-          <SheetContent aria-label={claim.label}>{seat}</SheetContent>
+          <SheetContent
+            aria-label={claim.label}
+            finalFocus={() => claim.finalFocus() ?? undefined}
+          >
+            {seat}
+          </SheetContent>
         </Sheet>
       ) : null}
     </SeatContext>
@@ -267,12 +349,58 @@ export const usePagePanelShown = (): {
 };
 
 /**
+ * A page panel's head: SidePanelHeader, whose close stays clear of the
+ * frame's chat button where that lies over the panel's top end. There the
+ * close is the last of the bar's actions, moved off the button; elsewhere
+ * it is the header's own (in the sheet, the sheet's).
+ */
+export const PagePanelHeader = ({
+  actions,
+  onClose,
+  ...header
+}: SidePanelHeaderProps) => {
+  const { t } = useLingui();
+  const under = use(SeatContext)?.underChatButton === true;
+  if (!under || onClose === undefined) {
+    return <SidePanelHeader actions={actions} onClose={onClose} {...header} />;
+  }
+  return (
+    <SidePanelHeader
+      actions={
+        <>
+          {actions}
+          <Button
+            aria-label={t({
+              message: "Close",
+              context: "close a dialog or panel",
+            })}
+            onClick={onClose}
+            size="icon-xs"
+            style={styles.closeClearOfChat}
+            variant="ghost"
+          >
+            <Icon icon={XIcon} />
+          </Button>
+        </>
+      }
+      {...header}
+    />
+  );
+};
+
+/**
  * The page's side panel, seated by the frame. `open` is the page's own
  * state: it shows the panel beside a page with room at once, and in a
  * sheet only when it turns true there (the page's own button), so a page
  * opening with its panel open does not cover itself on a phone. Left out,
  * the frame shows it beside a page with room, keeps it closed where it
  * would be a sheet, and keeps what the person chose for the next page.
+ * With `byRequest`, the panel is open only at the person's request (a
+ * press, or a link naming what it shows): open, it shows wherever there is
+ * room, beside the page or as its sheet, as the page comes and as the card
+ * narrows or widens, until the page closes it or the person closes the
+ * sheet. `finalFocus` names where focus lands as the sheet closes, where
+ * what opened it may be gone (the sheet's own default otherwise).
  * `onOpenChange` hears the frame close it (the sheet closed). `pageMinWidth`
  * is the least the page's own column needs beside the panel, in pixels
  * (`PAGE_MIN_WIDTH` unless the page needs more): on a card narrower than
@@ -281,12 +409,16 @@ export const usePagePanelShown = (): {
 export const PagePanel = ({
   label,
   open,
+  byRequest = false,
+  finalFocus,
   onOpenChange,
   pageMinWidth = PAGE_MIN_WIDTH,
   children,
 }: {
   label: string;
   open?: boolean;
+  byRequest?: boolean;
+  finalFocus?: () => HTMLElement | null | undefined;
   onOpenChange?: (open: boolean) => void;
   pageMinWidth?: number;
   children: ReactNode;
@@ -296,20 +428,24 @@ export const PagePanel = ({
   const page = useId();
   // The page's latest handler, so the claim stays one object as the page redraws.
   const heard = useRef(onOpenChange);
+  const landing = useRef(finalFocus);
   useEffect(() => {
     heard.current = onOpenChange;
-  }, [onOpenChange]);
+    landing.current = finalFocus;
+  }, [onOpenChange, finalFocus]);
   useEffect(() => {
     claim?.({
       page,
       label,
       open,
+      byRequest,
+      finalFocus: () => landing.current?.(),
       pageMinWidth,
       change: (next) => {
         heard.current?.(next);
       },
     });
-  }, [claim, page, label, open, pageMinWidth]);
+  }, [claim, page, label, open, byRequest, pageMinWidth]);
   // Given back as the page leaves, and only then: not between two claims.
   useEffect(
     () => () => {

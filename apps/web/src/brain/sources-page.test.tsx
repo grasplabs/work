@@ -13,6 +13,7 @@ import type {
   BrainUploadReaders,
 } from "@grasp-os/shared/brain-sources";
 import { uploadMaxBytes, uploadTypes } from "@grasp-os/shared/uploads";
+import { SidebarProvider } from "@grasp-os/ui/components/sidebar";
 import { durations } from "@grasp-os/ui/lib/tokens.values";
 import { i18n } from "@lingui/core";
 import { I18nProvider } from "@lingui/react";
@@ -24,6 +25,8 @@ import {
   Outlet,
   RouterProvider,
   useLocation,
+  useNavigate,
+  useSearch,
 } from "@tanstack/react-router";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
@@ -38,7 +41,9 @@ import {
 } from "vite-plus/test";
 
 import { formatDate, formatDateTime } from "../format.ts";
+import { PageWithPanel } from "../frame/page-panel.tsx";
 import { SourcesPage } from "./sources-page.tsx";
+import { searchOf, sourcesSearchOf, viewOf } from "./sources-view.ts";
 
 // The Brain's Sources page, against core's `brainSources` as the page
 // reaches it over RPC, faked: the sources core lists, a page at a time,
@@ -93,7 +98,13 @@ const texts: Record<string, string> = {
   "u-1@2": "Handbook\nInvoices are paid on Fridays.",
   "u-1@1": "Handbook draft\nInvoices are paid monthly.",
   "c-1@1": "Board minutes",
+  "u-8@1": "Pricing sheet",
 };
+
+/** An upload past the shelf's first page, read by its link alone. */
+const pricing: BrainSourceRef = { producer: "upload", id: "u-8" };
+/** An upload the person may not read, or that core hasn't: no version is theirs. */
+const foreign: BrainSourceRef = { producer: "upload", id: "u-9" };
 
 const pack: BrainSearchPack = {
   items: [
@@ -196,6 +207,8 @@ interface Faked {
   uploading?: Promise<boolean>;
   /** Holds each later page of the list until it settles. */
   laterPage?: Promise<boolean>;
+  /** Holds each reading of the list after the first until it settles. */
+  relisting?: Promise<boolean>;
   /** Refuses the first upload with this coded error, as core refuses one. */
   firstUploadRefused?: { code: string; message: string };
   /** Holds each new version until it settles. */
@@ -216,7 +229,99 @@ interface Faked {
   learned?: Record<string, BrainLearned | null | string>;
   /** The Brain's own sources, as `brain.read` gives them. */
   sources?: Source[];
+  /** Refuses reading a source's versions with this, as core refuses one. */
+  versionsRefusal?: string;
+  /** The window's width, the page's card as the frame lays it there: 1440 unless said. */
+  window?: number;
+  /** The address the page opens at: the shelf unless said. */
+  at?: string;
 }
+
+/** What watches the card's size: told as a test resizes the window. */
+const watchers = new Set<() => void>();
+
+/** A ResizeObserver this test tells, as the browser's would be told. */
+class Watching {
+  readonly #told: () => void;
+  constructor(told: () => void) {
+    this.#told = told;
+  }
+  observe() {
+    watchers.add(this.#told);
+  }
+  disconnect() {
+    watchers.delete(this.#told);
+  }
+}
+
+/**
+ * The card the frame reads to seat the page's panel, on a window `across`:
+ * the whole window under 1024px, where the sidebar is a sheet, else beside it.
+ */
+const windowOf = (across: number) => {
+  vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockReturnValue(
+    DOMRect.fromRect({
+      width: across < 1024 ? across : across - 252,
+      height: 800,
+    })
+  );
+};
+
+/** The window made `across` wide under the drawn page, as docking the chat or turning a tablet does. */
+const resizedTo = async (across: number): Promise<void> => {
+  windowOf(across);
+  await act(async () => {
+    for (const told of watchers) {
+      told();
+    }
+    await Promise.resolve();
+  });
+  await settle();
+};
+
+/** Where the opened source stands: beside the page, in a sheet over it, or nowhere. */
+const placed = (): "beside" | "sheet" | "none" => {
+  if (
+    document.querySelector(
+      "[data-slot=app-shell-page-panel] [data-slot=side-panel]"
+    ) !== null
+  ) {
+    return "beside";
+  }
+  return document.querySelector('[role="dialog"] [data-slot=side-panel]') ===
+    null
+    ? "none"
+    : "sheet";
+};
+
+/**
+ * What a blocked control says as keyboard focus reaches it: the words of
+ * the tooltip it opens, and its description, read from `aria-describedby`.
+ */
+const whyOf = async (
+  control: Element | null | undefined
+): Promise<{ tooltip: string; described: string } | undefined> => {
+  if (!(control instanceof HTMLElement)) {
+    return undefined;
+  }
+  await act(async () => {
+    // A key first, so the focus is a keyboard's, which opens a tooltip.
+    document.dispatchEvent(
+      new KeyboardEvent("keydown", { key: "Tab", bubbles: true })
+    );
+    control.focus();
+    await Promise.resolve();
+  });
+  await settle();
+  const described = (control.getAttribute("aria-describedby") ?? "")
+    .split(" ")
+    .filter((id) => id !== "")
+    .map((id) => document.querySelector(`#${id}`)?.textContent ?? "")
+    .join(" ");
+  const tooltip =
+    document.querySelector('[role="tooltip"][data-open]')?.textContent ?? "";
+  return { tooltip, described };
+};
 
 /** A question nothing the person may read holds: its pack is empty. */
 const unmatched = "zeppelin";
@@ -231,6 +336,36 @@ const MemoriesStandIn = () => {
 const refusedBy = (message: string): Error =>
   Object.assign(new Error(message), { code: "auth.forbidden" });
 
+/** The page at the address the route reads, its view kept there as the app's route keeps it. */
+const SourcesAt = ({
+  admin,
+  connections,
+  sources,
+}: {
+  admin: boolean;
+  connections: Connection[];
+  sources: Source[];
+}) => {
+  const navigate = useNavigate();
+  const search: Record<string, unknown> = useSearch({ strict: false });
+  return (
+    <SourcesPage
+      admin={admin}
+      connections={connections}
+      onView={(view, replace) => {
+        void navigate({
+          to: "/brain/sources",
+          search: searchOf(view),
+          ...(replace === true ? { replace } : {}),
+        });
+      }}
+      sources={sources}
+      teams={teams}
+      view={viewOf(search)}
+    />
+  );
+};
+
 /** Shows the page on a faked core, answering as `faked` says. */
 const shown = async (
   connections: Connection[],
@@ -242,6 +377,7 @@ const shown = async (
     uploadRefusal,
     uploading,
     laterPage,
+    relisting,
     firstUploadRefused,
     versioning,
     deleting,
@@ -252,8 +388,13 @@ const shown = async (
     kept = false,
     learned = {},
     sources = [],
+    versionsRefusal,
+    window: across = 1440,
+    at = "/brain/sources",
   }: Faked = {}
 ) => {
+  windowOf(across);
+  vi.stubGlobal("ResizeObserver", Watching);
   const calls: string[] = [];
   /** The upload id each upload was sent with, in order. */
   const uploadIds: string[] = [];
@@ -273,13 +414,18 @@ const shown = async (
       }
       if (after !== undefined) {
         await (laterPage ?? Promise.resolve());
+      } else if (calls.filter((call) => call === "list").length > 1) {
+        await (relisting ?? Promise.resolve());
       }
       return after === undefined
         ? {
+            // An upload deleted is no longer listed.
             sources: [
               listed(handbook, "Handbook", 2, true),
               listed(minutes, "Board minutes"),
-            ],
+            ].filter(
+              ({ source }) => !calls.includes(`deleteUpload ${source.id}`)
+            ),
             next: { addedAt: "2026-11-10T09:00:00.000Z", source: minutes },
           }
         : {
@@ -291,14 +437,20 @@ const shown = async (
     versions: async (source: BrainSourceRef) => {
       await Promise.resolve();
       calls.push(`versions ${source.id}`);
+      if (versionsRefusal !== undefined) {
+        throw refusedBy(versionsRefusal);
+      }
+      const all: Record<string, { version: number; addedAt: string }[]> = {
+        [handbook.id]: [
+          { version: 2, addedAt: "2026-11-10T09:00:00.000Z" },
+          { version: 1, addedAt: "2026-11-09T09:00:00.000Z" },
+        ],
+        [foreign.id]: [],
+      };
       return {
-        versions:
-          source.id === handbook.id
-            ? [
-                { version: 2, addedAt: "2026-11-10T09:00:00.000Z" },
-                { version: 1, addedAt: "2026-11-09T09:00:00.000Z" },
-              ]
-            : [{ version: 1, addedAt: "2026-11-10T09:00:00.000Z" }],
+        versions: all[source.id] ?? [
+          { version: 1, addedAt: "2026-11-10T09:00:00.000Z" },
+        ],
         before: null,
       };
     },
@@ -469,17 +621,22 @@ const shown = async (
       action: (session: { brainSources: typeof brainSources }) => Promise<T>
     ): Promise<T> => await action({ brainSources }),
   };
-  const rootRoute = createRootRoute({ component: Outlet });
+  // The app's frame, which seats a page's panel beside it or in a sheet.
+  const rootRoute = createRootRoute({
+    component: () => (
+      <SidebarProvider>
+        <PageWithPanel>
+          <Outlet />
+        </PageWithPanel>
+      </SidebarProvider>
+    ),
+  });
   const page = createRoute({
     getParentRoute: () => rootRoute,
-    path: "/",
+    path: "/brain/sources",
+    validateSearch: sourcesSearchOf,
     component: () => (
-      <SourcesPage
-        admin={admin}
-        connections={connections}
-        sources={sources}
-        teams={teams}
-      />
+      <SourcesAt admin={admin} connections={connections} sources={sources} />
     ),
   });
   const memoriesPage = createRoute({
@@ -494,7 +651,7 @@ const shown = async (
   });
   const router = createRouter({
     routeTree: rootRoute.addChildren([page, memoriesPage, note]),
-    history: createMemoryHistory(),
+    history: createMemoryHistory({ initialEntries: [at] }),
     context: { core },
   });
   const host = document.createElement("div");
@@ -555,7 +712,7 @@ const uploadPressed = async (): Promise<void> => {
   await settle();
 };
 
-/** Opens the upload's dialog by the page head's Upload, unless it is open. */
+/** Opens the upload's dialog by the page head's Import files, unless it is open. */
 const openUpload = async (): Promise<void> => {
   if (uploadDialog() !== null) {
     return;
@@ -564,9 +721,9 @@ const openUpload = async (): Promise<void> => {
     ...document.querySelectorAll<HTMLButtonElement>(
       'button[aria-haspopup="dialog"]'
     ),
-  ].find((each) => each.textContent.trim() === "Upload");
+  ].find((each) => each.textContent.trim() === "Import files");
   if (trigger === undefined) {
-    throw new TypeError("No Upload in the page's head");
+    throw new TypeError("No Import files in the page's head");
   }
   await act(async () => {
     trigger.click();
@@ -601,50 +758,103 @@ const uploadPicker = (): HTMLInputElement => {
   return picker;
 };
 
-/** The upload's form. */
-const uploadForm = (): HTMLFormElement => {
-  const form = uploadPicker().closest("form");
-  if (!form) {
-    throw new TypeError("No upload form");
-  }
-  return form;
-};
+/** Who may read the upload: each card's radio, by the title it is labelled with. */
+const readerCards = (): { title: string; radio: HTMLInputElement }[] =>
+  [
+    ...(uploadDialog()?.querySelectorAll<HTMLInputElement>(
+      'input[type="radio"]'
+    ) ?? []),
+  ].map((radio) => ({
+    title:
+      document.querySelector(
+        `[id="${radio.getAttribute("aria-labelledby") ?? ""}"]`
+      )?.textContent ?? "",
+    radio,
+  }));
 
-/** The upload's choice of who may read it, a library Select's trigger. */
-const readersChoice = (): HTMLElement => {
-  const control = uploadForm().querySelector<HTMLElement>('[role="combobox"]');
-  if (control === null) {
-    throw new TypeError("No choice of readers");
+/** Chooses the readers card titled `title`. */
+const chooseReaders = async (title: string): Promise<void> => {
+  const card = readerCards().find((each) => each.title === title);
+  if (card === undefined) {
+    throw new TypeError(`No readers card ${title}`);
   }
-  return control;
-};
-
-/** What the choice of readers shows as chosen, without what is hidden from a screen reader. */
-const readersChosen = (): string => {
-  const copy = readersChoice().cloneNode(true);
-  if (!(copy instanceof Element)) {
-    return "";
-  }
-  for (const hidden of copy.querySelectorAll("[aria-hidden='true']")) {
-    hidden.remove();
-  }
-  return copy.textContent.trim();
-};
-
-/** Opens the choice of readers and gives its options. */
-const readerOptions = async (): Promise<HTMLElement[]> => {
-  const control = readersChoice();
   await act(async () => {
-    control.click();
+    card.radio.click();
     await Promise.resolve();
   });
   await settle();
-  const list = document.querySelector(
-    `[id="${control.getAttribute("aria-controls") ?? ""}"]`
+};
+
+/** The files listed to upload, as their rows read. */
+const queuedFiles = (): {
+  name: string | null;
+  text: string;
+  format: string | null;
+}[] =>
+  [
+    ...(uploadDialog()?.querySelectorAll('[aria-label="Files to upload"] li') ??
+      []),
+  ].map((row) => ({
+    name: row.querySelector("[title]")?.getAttribute("title") ?? null,
+    text: row.textContent,
+    format:
+      row.querySelector<HTMLElement>("[data-format]")?.dataset.format ?? null,
+  }));
+
+/** A file item of a drop, a folder's if `isDirectory`. */
+const fileItem = (file: File, isDirectory: boolean) => ({
+  kind: "file",
+  getAsFile: () => file,
+  webkitGetAsEntry: () => ({ isDirectory }),
+});
+
+/**
+ * What a drop of `files` carries, as a browser hands it on: each a file
+ * item, a folder one too (named like a file, its entry a directory's),
+ * and any dragged text as a string item beside them.
+ */
+const transferOf = (
+  files: File[],
+  {
+    folders = [],
+    strings = [],
+  }: { folders?: string[]; strings?: string[] } = {}
+) => ({
+  files: [...files, ...folders.map((name) => new File([], name))],
+  items: [
+    ...files.map((file) => fileItem(file, false)),
+    ...folders.map((name) => fileItem(new File([], name), true)),
+    ...strings.map(() => ({
+      kind: "string",
+      getAsFile: () => null,
+      webkitGetAsEntry: () => null,
+    })),
+  ],
+  types: ["Files", ...(strings.length > 0 ? ["text/plain"] : [])],
+  dropEffect: "none",
+});
+
+/** Drops `files` on the upload's dropzone, as a drag from the desktop does, with what else `more` adds. */
+const dropped = async (
+  files: File[],
+  more?: Parameters<typeof transferOf>[1]
+): Promise<void> => {
+  const zone = [...(uploadDialog()?.querySelectorAll("button") ?? [])].find(
+    (each) => each.textContent.includes("Drop")
   );
-  return [
-    ...(list ?? document).querySelectorAll<HTMLElement>('[role="option"]'),
-  ];
+  if (zone === undefined) {
+    throw new TypeError("No dropzone in the upload's dialog");
+  }
+  const dataTransfer = transferOf(files, more);
+  await act(async () => {
+    for (const type of ["dragenter", "dragover", "drop"]) {
+      const event = new Event(type, { bubbles: true, cancelable: true });
+      Object.defineProperty(event, "dataTransfer", { value: dataTransfer });
+      zone.dispatchEvent(event);
+    }
+    await Promise.resolve();
+  });
+  await settle();
 };
 
 /** The page's text as a person sees it: nothing hidden, such as a closed panel. */
@@ -682,6 +892,25 @@ const fileSized = (name: string, size: number): File => {
   return file;
 };
 
+/** The button a screen reader names `label`. */
+const labelled = (label: string): HTMLButtonElement | null =>
+  document.querySelector<HTMLButtonElement>(`button[aria-label="${label}"]`);
+
+/** A turn of the event loop, as a timer of 0 ms waits. */
+const settleTurn = async (): Promise<void> => {
+  const { promise, resolve } = Promise.withResolvers<undefined>();
+  setTimeout(resolve, 0);
+  await promise;
+};
+
+/** The opened source's button whose words are `label`. */
+const sidePanelButton = (label: string): HTMLButtonElement | undefined =>
+  [
+    ...document.querySelectorAll<HTMLButtonElement>(
+      "[data-slot=side-panel] button"
+    ),
+  ].find((each) => each.textContent.trim() === label);
+
 /** Presses the button whose text starts with `label`. */
 const press = async (label: string): Promise<void> => {
   const button = [...document.querySelectorAll("button")].find((each) =>
@@ -717,11 +946,44 @@ const answer = async (label: string): Promise<void> => {
   await settle();
 };
 
-/** Searches for `question`. */
+/** Opens the admin's shared uploads, from the page's "…". */
+const openSharedUploads = async (): Promise<void> => {
+  const more = document.querySelector<HTMLElement>(
+    '[aria-label="More, sources"]'
+  );
+  if (more === null) {
+    throw new TypeError("No More, sources");
+  }
+  await act(async () => {
+    more.click();
+    await Promise.resolve();
+  });
+  const item = [
+    ...document.querySelectorAll<HTMLElement>('[role="menuitem"]'),
+  ].find((each) => each.textContent.trim() === "Manage shared uploads…");
+  if (item === undefined) {
+    throw new TypeError("No Manage shared uploads…");
+  }
+  await act(async () => {
+    item.click();
+    await Promise.resolve();
+  });
+  await settle();
+};
+
+/** The text of the open Shared uploads dialog. */
+const sharedUploads = (): string =>
+  [...document.querySelectorAll('[role="dialog"]')].find((each) =>
+    each.textContent.startsWith("Shared uploads")
+  )?.textContent ?? "";
+
+/** Searches for `question`, asked with the box's Search button. */
 const search = async (question: string): Promise<void> => {
   const box = document.querySelector("input");
-  const form = document.querySelector("form");
-  if (!box || !form) {
+  const asks = [
+    ...document.querySelectorAll<HTMLButtonElement>("form button[type=submit]"),
+  ].find((each) => each.textContent === "Search");
+  if (!box || !asks) {
     throw new TypeError("No search box");
   }
   await act(async () => {
@@ -733,7 +995,7 @@ const search = async (question: string): Promise<void> => {
     await Promise.resolve();
   });
   await act(async () => {
-    form.requestSubmit();
+    asks.click();
     await Promise.resolve();
   });
   await settle();
@@ -742,6 +1004,12 @@ const search = async (question: string): Promise<void> => {
 /** The text of the opened source's panel. */
 const panel = (): string =>
   document.querySelector("[data-slot=side-panel]")?.textContent ?? "";
+
+/** The open-version action of the search result whose source is titled `title`. */
+const resultButton = (title: string): HTMLButtonElement | null | undefined =>
+  [...document.querySelectorAll("[data-slot=item]")]
+    .find((each) => each.textContent.startsWith(title))
+    ?.querySelector("button");
 
 /** Opens the search result whose source is titled `title`, by its open-version action. */
 const openResult = async (title: string): Promise<void> => {
@@ -938,6 +1206,7 @@ describe(SourcesPage, () => {
     document.body.replaceChildren();
     vi.unstubAllGlobals();
     vi.useRealTimers();
+    watchers.clear();
   });
 
   it("lists the sources core gives a page at a time, says when one read through a connection was last read, and opens one at its newest version, then an older one", async () => {
@@ -1012,9 +1281,15 @@ describe(SourcesPage, () => {
     }).toStrictEqual({ older: false, more: true });
   });
 
-  it("closes the source opened, and leaves the list as it was", async () => {
+  it("opens a source beside the page, outside its scroll, and on closing it gives focus back to its card, the list as it was", async () => {
     await shown([]);
-    await press("Handbook");
+    await press("Show more");
+    // A card at the shelf's end, under the page's scroll.
+    await press("No first line");
+    const beside = document.querySelector(
+      "[data-slot=app-shell-page-panel] [data-slot=side-panel]"
+    );
+    const page = document.querySelector("main, h1")?.parentElement;
     const opened = panel();
     const close = document.querySelector<HTMLButtonElement>(
       '[data-slot=side-panel] button[aria-label="Close"]'
@@ -1026,10 +1301,319 @@ describe(SourcesPage, () => {
     await settle();
 
     expect({
-      opened: opened.includes("Invoices are paid on Fridays."),
+      opened: opened.includes("Workflow run"),
+      // In the frame's panel beside the page, not in the page's column.
+      beside: beside !== null && page?.contains(beside) === false,
       closed: panel(),
+      focus: document.activeElement?.textContent,
       listed: section("Sources you may read").includes("Handbook"),
-    }).toStrictEqual({ opened: true, closed: "", listed: true });
+    }).toStrictEqual({
+      opened: true,
+      beside: true,
+      closed: "",
+      focus: "No first line",
+      listed: true,
+    });
+  });
+
+  it("opens a source a link names in a sheet as a phone opens it, closed by the sheet's button or Escape, focus back on the page", async () => {
+    const { router } = await shown([], {
+      window: 390,
+      at: "/brain/sources?producer=upload&id=u-1",
+    });
+    const linked = {
+      placed: placed(),
+      text: panel().includes("Invoices are paid on Fridays."),
+    };
+    const closeButton = document.querySelector<HTMLButtonElement>(
+      "[data-slot=sheet-close]"
+    );
+    await act(async () => {
+      closeButton?.click();
+      await Promise.resolve();
+    });
+    await settle();
+    // Opened by a link, it gives focus to its card on the shelf.
+    const byButton = {
+      placed: placed(),
+      address: { ...router.state.location.search },
+      focus: document.activeElement?.textContent,
+    };
+    await press("Board minutes");
+    const pressed = {
+      placed: placed(),
+      text: panel().includes("Board minutes"),
+    };
+    await act(async () => {
+      document.dispatchEvent(
+        new KeyboardEvent("keydown", { key: "Escape", bubbles: true })
+      );
+      await Promise.resolve();
+    });
+    await settle();
+
+    expect({
+      linked,
+      byButton,
+      pressed,
+      byEscape: {
+        placed: placed(),
+        address: { ...router.state.location.search },
+        focus: document.activeElement?.closest("[data-card-open]") !== null,
+      },
+    }).toStrictEqual({
+      linked: { placed: "sheet", text: true },
+      byButton: { placed: "none", address: {}, focus: "Handbook" },
+      pressed: { placed: "sheet", text: true },
+      byEscape: { placed: "none", address: {}, focus: true },
+    });
+  });
+
+  it("keeps a source open in sight as the card narrows and widens, and shows a card pressed while it is narrow", async () => {
+    await shown([]);
+    await press("Handbook");
+    const wide = placed();
+    // The chat docked beside the page: too narrow for the panel beside it.
+    await resizedTo(1030);
+    const narrowed = {
+      placed: placed(),
+      text: panel().includes("Invoices are paid on Fridays."),
+    };
+    await act(async () => {
+      document.dispatchEvent(
+        new KeyboardEvent("keydown", { key: "Escape", bubbles: true })
+      );
+      await Promise.resolve();
+    });
+    await settle();
+    const closed = placed();
+    await press("Board minutes");
+    const pressed = {
+      placed: placed(),
+      text: panel().includes("Board minutes"),
+    };
+    await resizedTo(1440);
+
+    expect({
+      wide,
+      narrowed,
+      closed,
+      pressed,
+      widened: { placed: placed(), text: panel().includes("Board minutes") },
+    }).toStrictEqual({
+      wide: "beside",
+      narrowed: { placed: "sheet", text: true },
+      closed: "none",
+      pressed: { placed: "sheet", text: true },
+      widened: { placed: "beside", text: true },
+    });
+  });
+
+  it("keeps a file picked in the opened source, and focus in it, as the card narrows and widens", async () => {
+    await shown([]);
+    await press("Handbook");
+    const { picker } = versionFormOf();
+    await pick(
+      picker,
+      new File(["WEBVTT"], "handbook.vtt", { type: "text/vtt" })
+    );
+    const upload = sidePanelButton("Upload new version");
+    await act(async () => {
+      upload?.focus();
+      await Promise.resolve();
+    });
+    await resizedTo(1030);
+    const narrowed = placed();
+    await resizedTo(1440);
+
+    expect({
+      narrowed,
+      widened: placed(),
+      same: sidePanelButton("Upload new version") === upload,
+      chosen: upload?.getAttribute("aria-disabled"),
+      // The sheet, opening, takes focus to its start; it stays in the panel.
+      focused:
+        document.activeElement?.closest("[data-slot=side-panel]") !== null,
+    }).toStrictEqual({
+      narrowed: "sheet",
+      widened: "beside",
+      same: true,
+      chosen: null,
+      focused: true,
+    });
+  });
+
+  it("keeps a delete under way as the card narrows, its button working and not to be pressed again", async () => {
+    const deleted = Promise.withResolvers<boolean>();
+    const { calls } = await shown([], { deleting: deleted.promise });
+    await press("Handbook");
+    await press("Delete");
+    await press("Delete for good");
+    await resizedTo(1030);
+    const button = sidePanelButton("Delete");
+    const busy = button?.getAttribute("aria-busy");
+    await act(async () => {
+      button?.click();
+      await Promise.resolve();
+    });
+    await settle();
+    const askedAgain = document.querySelector('[role="alertdialog"]') !== null;
+    deleted.resolve(true);
+    await settle();
+
+    expect({
+      busy,
+      askedAgain,
+      calls: calls.filter((call) => call.startsWith("delete")),
+    }).toStrictEqual({
+      busy: "true",
+      askedAgain: false,
+      calls: ["deleteUpload u-1"],
+    });
+  });
+
+  it("keeps a new version's Upload in reach until a file is chosen, saying why on focus", async () => {
+    await shown([]);
+    await press("Handbook");
+    const upload = [
+      ...document.querySelectorAll<HTMLButtonElement>(
+        "[data-slot=side-panel] button"
+      ),
+    ].find((each) => each.textContent.trim() === "Upload new version");
+    const why = await whyOf(upload);
+
+    expect({
+      off: [upload?.getAttribute("aria-disabled"), upload?.disabled],
+      focused: document.activeElement === upload,
+      why,
+    }).toStrictEqual({
+      off: ["true", false],
+      focused: true,
+      why: {
+        tooltip: "Choose a file first.",
+        described: "Choose a file first.",
+      },
+    });
+  });
+
+  it("holds Upload new version while the upload is deleted, and Delete while a new version uploads, each saying why", async () => {
+    const versioned = Promise.withResolvers<boolean>();
+    const deleted = Promise.withResolvers<boolean>();
+    await shown([], {
+      versioning: versioned.promise,
+      deleting: deleted.promise,
+    });
+    await press("Handbook");
+    const { picker, form } = versionFormOf();
+    await pick(
+      picker,
+      new File(["WEBVTT"], "handbook.vtt", { type: "text/vtt" })
+    );
+    await submitted(form);
+    const deleteButton = [
+      ...document.querySelectorAll<HTMLButtonElement>(
+        "[data-slot=side-panel] button"
+      ),
+    ].find((each) => each.textContent.trim() === "Delete");
+    const whileUploading = await whyOf(deleteButton);
+    versioned.resolve(true);
+    await settle();
+    await press("Delete");
+    await press("Delete for good");
+    const upload = [
+      ...document.querySelectorAll<HTMLButtonElement>(
+        "[data-slot=side-panel] button"
+      ),
+    ].find((each) => each.textContent.trim() === "Upload new version");
+    const whileDeleting = await whyOf(upload);
+    deleted.resolve(true);
+    await settle();
+
+    expect({ whileUploading, whileDeleting }).toStrictEqual({
+      whileUploading: {
+        tooltip: "A new version is uploading.",
+        described: "A new version is uploading.",
+      },
+      whileDeleting: {
+        tooltip: "This upload is being deleted.",
+        described: "This upload is being deleted.",
+      },
+    });
+  });
+
+  it("gives focus to the card that took the place of the upload deleted", async () => {
+    await shown([]);
+    await press("Handbook");
+    const at = [...document.querySelectorAll("[data-card-open]")].findIndex(
+      (each) => each.textContent.includes("Handbook")
+    );
+    await press("Delete");
+    await press("Delete for good");
+    await settle();
+    const cards = [...document.querySelectorAll("[data-card-open]")];
+
+    expect({
+      closed: panel(),
+      focus: document.activeElement === cards[Math.min(at, cards.length - 1)],
+      handbook: cards.some((each) => each.textContent.includes("Handbook")),
+    }).toStrictEqual({ closed: "", focus: true, handbook: false });
+  });
+
+  it("gives focus on a phone to the card that took the place of the upload deleted, though the shelf lists again after the sheet closed", async () => {
+    const relisted = Promise.withResolvers<boolean>();
+    await shown([], { window: 390, relisting: relisted.promise });
+    await press("Handbook");
+    await press("Delete");
+    await press("Delete for good");
+    const whileListing = placed();
+    relisted.resolve(true);
+    await settle();
+    // The sheet asks again where focus goes, a turn later.
+    await act(async () => {
+      await settleTurn();
+    });
+
+    expect({
+      whileListing,
+      focus: document.activeElement?.closest("[data-card-open]")?.textContent,
+    }).toStrictEqual({
+      whileListing: "none",
+      focus: "Board minutes",
+    });
+  });
+
+  it("gives focus to the page's heading as a source a link opened turns out gone, with no card in its place", async () => {
+    await shown([], { at: "/brain/sources?producer=upload&id=u-9" });
+
+    expect({
+      closed: panel(),
+      focus: document.activeElement?.textContent,
+    }).toStrictEqual({ closed: "", focus: "Sources" });
+  });
+
+  it("gives focus back to a search's result as the source it opened closes", async () => {
+    await shown([]);
+    await search("invoices");
+    // Focused as it is pressed, as a browser does.
+    await act(async () => {
+      resultButton("Handbook")?.focus();
+      await Promise.resolve();
+    });
+    await openResult("Handbook");
+    const close = document.querySelector<HTMLButtonElement>(
+      '[data-slot=side-panel] button[aria-label="Close"]'
+    );
+    await act(async () => {
+      close?.click();
+      await Promise.resolve();
+    });
+    await settle();
+    const result = resultButton("Handbook");
+
+    expect({
+      closed: panel(),
+      focus: result !== undefined && document.activeElement === result,
+    }).toStrictEqual({ closed: "", focus: true });
   });
 
   it("shows recall's pack as core gives it, and opens a result's source at its version", async () => {
@@ -1269,6 +1853,14 @@ describe(SourcesPage, () => {
           date: "2026-11-01",
         },
         {
+          id: "src-standup",
+          kind: "document",
+          title: "Standup",
+          date: "2026-11-02",
+          who: "Ops",
+          transcriptTurns: 12,
+        },
+        {
           id: "src-gone",
           kind: "chat",
           title: "Forgotten chat",
@@ -1294,28 +1886,292 @@ describe(SourcesPage, () => {
       found: order.every((at) => at >= 0),
       order: order.toSorted((a, b) => a - b),
       gone: listedText.includes("Forgotten chat"),
-      origin: listedText.includes(
-        "Interview · Finance lead · Live, 45 minutes"
-      ),
+      // What each is, then who added it and how; a transcript said as one,
+      // and a kept source by what produced it.
+      origin: [
+        "Interview · Finance lead · Live, 45 minutes",
+        "Transcript · Ops",
+        "Import",
+        "Workflow run",
+      ].map((words) => listedText.includes(words)),
       at: router.state.location.pathname,
     }).toStrictEqual({
       waited: false,
       found: true,
       order,
       gone: false,
-      origin: true,
+      origin: [true, true, true, true],
       at: "/brain/src-finance",
     });
   });
 
-  it("says why core refused, and shows nothing as listed", async () => {
-    await shown([], { refusal: "You aren't a member of this organization." });
+  it("holds on Only you what only the person may read, keeps the shelf in the address, and opens the source and version a link names", async () => {
+    const { router } = await shown([], {
+      sources: [
+        {
+          id: "src-finance",
+          kind: "interview",
+          title: "Finance lead interview",
+          date: "2026-11-12",
+        },
+      ],
+    });
+    const pill = [
+      ...document.querySelectorAll<HTMLElement>('[role="tab"]'),
+    ].find((each) => each.textContent.trim() === "Only you");
+    await act(async () => {
+      pill?.click();
+      await Promise.resolve();
+    });
+    await settle();
+    const own = section("Sources you may read");
+    const ownSearch = { ...router.state.location.search };
+    await act(async () => {
+      await router.navigate({
+        to: "/brain/sources",
+        search: { producer: "upload", id: "u-1", version: 1 },
+      });
+    });
+    await settle();
+    const linked = panel();
+    // As typed in the address bar, read through the route's own reading.
+    await act(async () => {
+      router.history.push("/brain/sources?producer=nobody&id=u-1");
+      await router.load();
+    });
+    await settle();
+
+    expect({
+      own: ["Handbook", "Board minutes", "Finance lead interview"].map(
+        (title) => own.includes(title)
+      ),
+      ownSearch,
+      linked: ["Handbook draft", "Invoices are paid monthly."].map((text) =>
+        linked.includes(text)
+      ),
+      // A link that names something malformed opens the shelf, nothing guessed.
+      malformed: panel(),
+    }).toStrictEqual({
+      own: [true, false, false],
+      ownSearch: { scope: "own" },
+      linked: [true, true],
+      malformed: "",
+    });
+  });
+
+  it("keeps the version chosen in the address, so a copy of it opens that version and back shows the one before", async () => {
+    const { router } = await shown([]);
+    await act(async () => {
+      await router.navigate({
+        to: "/brain/sources",
+        search: { producer: "upload", id: "u-1", version: 2 },
+      });
+    });
+    await settle();
+    await press("Version 1");
+    const chosen = { ...router.state.location.search };
+    const copied = router.state.location.href;
+    const shownChosen = panel();
+    await act(async () => {
+      router.history.back();
+      await router.load();
+    });
+    await settle();
+    const back = { search: { ...router.state.location.search }, text: panel() };
+    await act(async () => {
+      router.history.push(copied);
+      await router.load();
+    });
+    await settle();
+
+    expect({
+      chosen,
+      shownChosen: shownChosen.includes("Invoices are paid monthly."),
+      back: {
+        search: back.search,
+        text: back.text.includes("Invoices are paid on Fridays."),
+      },
+      copied: panel().includes("Invoices are paid monthly."),
+    }).toStrictEqual({
+      chosen: { producer: "upload", id: "u-1", version: 1 },
+      shownChosen: true,
+      back: {
+        search: { producer: "upload", id: "u-1", version: 2 },
+        text: true,
+      },
+      copied: true,
+    });
+  });
+
+  it("opens the shelf for a link with a malformed version or id, or to a source with no version the person may read, and opens one past the shelf's first page", async () => {
+    const { router, calls } = await shown([]);
+    const at = async (address: string): Promise<string> => {
+      await act(async () => {
+        router.history.push(address);
+        await router.load();
+      });
+      await settle();
+      return panel();
+    };
+    const malformed = [
+      await at("/brain/sources?producer=upload&id=u-1&version=0"),
+      await at("/brain/sources?producer=upload&id=u-1&version=two"),
+      await at("/brain/sources?producer=upload&id=%20%20"),
+    ];
+    const asked = calls.filter((call) => call.startsWith("versions"));
+    const foreignPanel = await at(
+      `/brain/sources?producer=upload&id=${foreign.id}`
+    );
+    const afterForeign = {
+      search: { ...router.state.location.search },
+      text: document.body.textContent.includes("You can't read this source"),
+    };
+    const past = await at(`/brain/sources?producer=upload&id=${pricing.id}`);
+
+    expect({
+      malformed,
+      asked,
+      foreignPanel,
+      afterForeign,
+      past: past.includes("Pricing sheet"),
+    }).toStrictEqual({
+      malformed: ["", "", ""],
+      asked: [],
+      foreignPanel: "",
+      // The shelf, in place of the link to it.
+      afterForeign: { search: {}, text: false },
+      past: true,
+    });
+  });
+
+  it("says why core refused reading a linked source's versions, and keeps it open", async () => {
+    const { router } = await shown([], {
+      versionsRefusal: "Core is busy. Try again in a moment.",
+    });
+    await act(async () => {
+      await router.navigate({
+        to: "/brain/sources",
+        search: { producer: "upload", id: "u-1" },
+      });
+    });
+    await settle();
+
+    expect({
+      said: panel().includes("Core is busy. Try again in a moment."),
+      search: { ...router.state.location.search },
+    }).toStrictEqual({
+      said: true,
+      search: { producer: "upload", id: "u-1" },
+    });
+  });
+
+  it("lists the files chosen or dropped with their formats' marks, takes one away, and uploads the rest for everyone", async () => {
+    const { calls, uploadIds } = await shown([]);
+    await openUpload();
+    await pick(
+      uploadPicker(),
+      new File(["%PDF"], "Plan.pdf", { type: "application/pdf" })
+    );
+    // A folder dropped beside them is no file to upload; dragged text isn't either.
+    await dropped(
+      [
+        new File(["deck"], "Pitch.pptx"),
+        new File(["a,b"], "Budget.xlsx"),
+        new File(["?"], "photo.heic"),
+      ],
+      { folders: ["archive.txt"], strings: ["Plan"] }
+    );
+    const queued = queuedFiles();
+    const label = [...(uploadDialog()?.querySelectorAll("button") ?? [])]
+      .find((each) => each.textContent.startsWith("Upload"))
+      ?.textContent.startsWith("Upload 3 files");
+    await act(async () => {
+      uploadDialog()
+        ?.querySelector<HTMLElement>('[aria-label="Remove Budget.xlsx"]')
+        ?.click();
+      await Promise.resolve();
+    });
+    await settle();
+    const left = queuedFiles().map(({ name }) => name);
+    await chooseReaders("Everyone");
+    await uploadPressed();
+
+    expect({
+      listed: queued.map(({ format }) => format),
+      unreadable: queued[3]?.text.includes(
+        "Grasp can't read this kind of file"
+      ),
+      label,
+      left,
+      closed: uploadDialog() === null,
+      ids: new Set(uploadIds).size,
+      calls: calls.filter((call) => call.startsWith("upload")),
+    }).toStrictEqual({
+      listed: ["pdf", "powerpoint", "excel", "document"],
+      unreadable: true,
+      label: true,
+      left: ["Plan.pdf", "Pitch.pptx", "photo.heic"],
+      // The file Grasp can't read, named so on its row, is left out.
+      closed: true,
+      ids: 2,
+      calls: [
+        "upload Plan.pdf (4 bytes) for everyone",
+        "upload Pitch.pptx (4 bytes) for everyone",
+      ],
+    });
+  });
+
+  it("opens Import files with the files dropped anywhere on the page, and veils the page while they are over it", async () => {
+    await shown([]);
+    const head = document.querySelector("h1");
+    if (head === null) {
+      throw new TypeError("No page head");
+    }
+    // A folder among the files dropped is left out, the files kept.
+    const dataTransfer = transferOf(
+      [new File(["%PDF"], "Plan.pdf", { type: "application/pdf" })],
+      { folders: ["archive.txt"] }
+    );
+    const drag = async (type: string) => {
+      await act(async () => {
+        const event = new Event(type, { bubbles: true, cancelable: true });
+        Object.defineProperty(event, "dataTransfer", { value: dataTransfer });
+        head.dispatchEvent(event);
+        await Promise.resolve();
+      });
+      await settle();
+    };
+    await drag("dragenter");
+    await drag("dragover");
+    const veiled = visibleText().includes("Drop files to import into Sources");
+    await drag("drop");
+
+    expect({
+      veiled,
+      after: visibleText().includes("Drop files to import into Sources"),
+      queued: queuedFiles().map(({ name }) => name),
+    }).toStrictEqual({ veiled: true, after: false, queued: ["Plan.pdf"] });
+  });
+
+  it("says why core refused its list, beside the Brain's own sources it still shows, and never that there is nothing", async () => {
+    await shown([], {
+      refusal: "You aren't a member of this organization.",
+      sources: [
+        {
+          id: "src-finance",
+          kind: "interview",
+          title: "Finance lead interview",
+          date: "2026-11-12",
+        },
+      ],
+    });
     const text = document.body.textContent;
 
     expect({
       refusal: text.includes("You aren't a member of this organization."),
+      own: text.includes("Finance lead interview"),
       empty: text.includes("Nothing in the Brain you may read yet"),
-    }).toStrictEqual({ refusal: true, empty: false });
+    }).toStrictEqual({ refusal: true, own: true, empty: false });
   });
 
   it("uploads a file for the team chosen, then offers its uploader a new version and deleting it", async () => {
@@ -1327,16 +2183,13 @@ describe(SourcesPage, () => {
       uploadPicker(),
       new File(["WEBVTT"], "notes.vtt", { type: "text/vtt" })
     );
-    const offered = await readerOptions();
-    const options = offered.map(({ textContent }) => textContent.trim());
-    const team = offered.find(
-      ({ textContent }) => textContent.trim() === "Team Finance"
-    );
-    await act(async () => {
-      team?.click();
-      await Promise.resolve();
-    });
-    await settle();
+    const options = readerCards().map(({ title }) => title);
+    const teamBefore = uploadDialog()?.querySelector('[aria-label="Team"]');
+    await chooseReaders("A team");
+    // A team of theirs is chosen at once: the first, here their one.
+    const team = uploadDialog()
+      ?.querySelector('[aria-label="Team"]')
+      ?.textContent.trim();
     await uploadPressed();
     await settle();
     const dialogClosed = uploadDialog() === null;
@@ -1349,6 +2202,8 @@ describe(SourcesPage, () => {
 
     expect({
       options,
+      teamBefore: teamBefore ?? null,
+      team,
       errors: errors.mock.calls.map(([message]) => String(message)),
       dialogClosed,
       opened: [
@@ -1359,7 +2214,9 @@ describe(SourcesPage, () => {
       closed: panel(),
       calls: calls.filter((call) => !call.startsWith("read")),
     }).toStrictEqual({
-      options: ["Only me", "Team Finance", "Everyone"],
+      options: ["Only me", "Everyone", "A team"],
+      teamBefore: null,
+      team: "Finance",
       errors: [],
       dialogClosed: true,
       opened: [true, true, true],
@@ -1381,7 +2238,10 @@ describe(SourcesPage, () => {
     await shown([], { uploadRefusal: refused });
     await openUpload();
     const picker = uploadPicker();
-    const chosen = readersChosen();
+    const chosen = readerCards()
+      .filter(({ radio }) => radio.checked)
+      .map(({ title }) => title);
+    const emptyText = uploadText();
     await pick(picker, new File(["WEBVTT"], "notes.vtt", { type: "text/vtt" }));
     await uploadPressed();
     const refusedText = uploadText();
@@ -1393,13 +2253,13 @@ describe(SourcesPage, () => {
       chosen,
       accepts: picker.accept,
       // The limit, as core's own holds it.
-      says: refusedText.includes(
-        "PDF, Word, Excel or transcripts, up to 10 MB."
+      says: emptyText.includes(
+        "PDF, Word, Excel, PowerPoint or text, up to 10 MB"
       ),
       uploadSaysWhy: refusedText.includes(refused),
       panelSaysWhy: panel().includes(refused),
     }).toStrictEqual({
-      chosen: "Only me",
+      chosen: ["Only me"],
       accepts: Object.keys(uploadTypes)
         .map((type) => `.${type}`)
         .join(","),
@@ -1460,9 +2320,61 @@ describe(SourcesPage, () => {
       uploadPicker(),
       new File(["WEBVTT"], "first.vtt", { type: "text/vtt" })
     );
+    await chooseReaders("A team");
     const before = uploadPicker().disabled;
     await uploadPressed();
     const whileUploading = uploadPicker().disabled;
+    // What waits for the upload stays in reach, off, and says why.
+    const dialog = uploadDialog();
+    const waiting = [
+      ...(dialog?.querySelectorAll<HTMLElement>(
+        '[aria-label="Remove first.vtt"], input[type="radio"]'
+      ) ?? []),
+      ...[...(dialog?.querySelectorAll("button") ?? [])].filter((each) =>
+        each.textContent.includes("Drop more files")
+      ),
+    ];
+    const waitingOff = waiting.every(
+      (each) =>
+        each.getAttribute("aria-disabled") === "true" &&
+        !each.hasAttribute("disabled")
+    );
+    // The team chosen stays shown, in reach, and doesn't open.
+    const team = dialog?.querySelector<HTMLElement>('[aria-label="Team"]');
+    const teamShown = {
+      words: team?.textContent.trim(),
+      off: team?.hasAttribute("disabled"),
+      why: team?.dataset.tooltipTrigger !== undefined,
+      readOnly: team?.getAttribute("aria-readonly"),
+    };
+    // Each in a tooltip saying why (a browser shows it on hover and focus).
+    const said = waiting.every(
+      (each) => each.closest("[data-tooltip-trigger]") !== null
+    );
+    // Each says why as keyboard focus reaches it: the radio, Cancel and
+    // the team chosen, in a tooltip and as their description.
+    const everyone = readerCards().find(
+      (each) => each.title === "Everyone"
+    )?.radio;
+    const cancel = [...(dialog?.querySelectorAll("button") ?? [])].find(
+      (each) => each.textContent.trim() === "Cancel"
+    );
+    const why = {
+      // Its own words first, then why.
+      radio: await whyOf(everyone),
+      cancel: await whyOf(cancel),
+      team: await whyOf(team),
+    };
+    // Pressed, or opened by its keys, the team chosen opens no list.
+    await act(async () => {
+      team?.click();
+      team?.dispatchEvent(
+        new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true })
+      );
+      await Promise.resolve();
+    });
+    await settle();
+    const listbox = team?.getAttribute("aria-expanded");
     // Cancel can't take the form, and the file it holds, away meanwhile.
     await cancelUpload();
     const stillOpen =
@@ -1475,13 +2387,64 @@ describe(SourcesPage, () => {
     expect({
       before,
       whileUploading,
+      waiting: {
+        // Remove, the three choices of readers, and the strip to add more.
+        count: waiting.length,
+        off: waitingOff,
+        said,
+      },
+      teamShown,
+      why,
+      radioType: everyone?.type,
+      listbox,
       stillOpen,
       after: uploadPicker().disabled,
     }).toStrictEqual({
       before: false,
       whileUploading: true,
+      waiting: { count: 5, off: true, said: true },
+      teamShown: { words: "Finance", off: false, why: true, readOnly: "true" },
+      why: {
+        radio: {
+          tooltip: "Files are still uploading.",
+          described: "Anyone in your company Files are still uploading.",
+        },
+        cancel: {
+          tooltip: "Files are still uploading.",
+          described: "Files are still uploading.",
+        },
+        team: {
+          tooltip: "Files are still uploading.",
+          described: "Files are still uploading.",
+        },
+      },
+      radioType: "radio",
+      listbox: "false",
       stillOpen: true,
       after: false,
+    });
+  });
+
+  it("keeps Upload in reach while there is no file Grasp can read, saying why", async () => {
+    await shown([]);
+    await openUpload();
+    await pick(
+      uploadPicker(),
+      new File(["MZ"], "setup.exe", { type: "application/x-msdownload" })
+    );
+    const upload = [...(uploadDialog()?.querySelectorAll("button") ?? [])].find(
+      (each) => each.textContent.trim().startsWith("Upload")
+    );
+
+    expect({
+      off: [upload?.getAttribute("aria-disabled"), upload?.disabled],
+      why: await whyOf(upload),
+    }).toStrictEqual({
+      off: ["true", false],
+      why: {
+        tooltip: "Add a file Grasp can read.",
+        described: "Add a file Grasp can read.",
+      },
     });
   });
 
@@ -1581,9 +2544,11 @@ describe(SourcesPage, () => {
     }).toStrictEqual({ deleteOffered: false, sharedListed: false });
   });
 
-  it("lists shared uploads for an admin, by name only if they may read it, team and uploader, and erases one for good", async () => {
+  it("lists shared uploads for an admin from the page's menu, by name only if they may read it, team and uploader, and erases one for good", async () => {
     const { calls } = await shown([], { admin: true });
-    const sharedText = section("Shared uploads");
+    const before = calls.filter((call) => call.startsWith("sharedUploads"));
+    await openSharedUploads();
+    const sharedText = sharedUploads();
     // Each row's button, by what a screen reader says of it.
     const labels = [...document.querySelectorAll("button")].flatMap(
       (button) => {
@@ -1616,11 +2581,13 @@ describe(SourcesPage, () => {
         "What a workflow kept from it between its runs isn't erased, but it is no longer shown or used.",
       ].map((text) => told.includes(text)),
       after: ["Payroll.vtt", "An upload"].map((text) =>
-        section("Shared uploads").includes(text)
+        sharedUploads().includes(text)
       ),
       calls: calls.filter(
         (call) => call.startsWith("sharedUploads") || call.startsWith("delete")
       ),
+      // Read only once the dialog opens.
+      before,
     }).toStrictEqual({
       listed: [true, true, true, true, true, true, true],
       removedMarks: 1,
@@ -1628,6 +2595,32 @@ describe(SourcesPage, () => {
       told: [true, true],
       after: [false, true],
       calls: ["sharedUploads", "deleteUpload u-3", "sharedUploads"],
+      before: [],
+    });
+  });
+
+  it("shows the shared upload being erased at work, and holds the others' Erase for good saying why", async () => {
+    const erasing = Promise.withResolvers<boolean>();
+    await shown([], { admin: true, deleting: erasing.promise });
+    await openSharedUploads();
+    await press("Erase for good");
+    await answer("Erase for good");
+    const erased = labelled("Erase Payroll.vtt for good");
+    const other = labelled("Erase this upload for good");
+    const state = {
+      erased: erased?.getAttribute("aria-busy"),
+      other: [other?.getAttribute("aria-disabled"), other?.disabled],
+    };
+    const why = await whyOf(other);
+    erasing.resolve(true);
+    await settle();
+
+    expect({ state, why }).toStrictEqual({
+      state: { erased: "true", other: ["true", false] },
+      why: {
+        tooltip: "Another upload is being erased.",
+        described: "Another upload is being erased.",
+      },
     });
   });
 
@@ -1648,9 +2641,12 @@ describe(SourcesPage, () => {
     expect({
       sent: [uploadIds.length, versionIds.length],
       calls: calls.filter((call) => call.startsWith("upload")),
-      said: [refusedText, panel()].map((text) =>
-        text.includes("This file is larger than 10 MB.")
-      ),
+      // Named on its row as soon as it is chosen; a new version says so when sent.
+      said: [
+        refusedText.includes("large.vtt") &&
+          refusedText.includes("Larger than 10 MB"),
+        panel().includes("This file is larger than 10 MB."),
+      ],
     }).toStrictEqual({ sent: [0, 0], calls: [], said: [true, true] });
   });
 
@@ -1695,6 +2691,7 @@ describe(SourcesPage, () => {
     await settle();
     const afterPanel = calls.slice(before);
     // The first row's: Payroll.vtt.
+    await openSharedUploads();
     await press("Erase for good");
     const beforeErase = calls.length;
     await answer("Erase for good");
@@ -1714,15 +2711,24 @@ describe(SourcesPage, () => {
         .filter((call) => call !== "list" && !call.startsWith("read")),
     }).toStrictEqual({
       refusalShown: false,
-      afterPanel: ["list", "versions u-1"],
+      // The opened source's panel first, then the list round it.
+      afterPanel: ["versions u-1", "list"],
       stillOpen: true,
       afterErase: ["deleteUpload u-3", "sharedUploads"],
     });
   });
 
-  it("reads an admin's shared uploads again after an upload", async () => {
+  it("reads an admin's shared uploads afresh each time their dialog opens, so an upload since is among them", async () => {
     const { calls } = await shown([], { admin: true });
-    const before = calls.length;
+    await openSharedUploads();
+    await act(async () => {
+      document
+        .querySelector<HTMLElement>('[role="dialog"] [aria-label="Close"]')
+        ?.click();
+      await Promise.resolve();
+    });
+    await settle();
+    const closed = sharedUploads();
     await openUpload();
     await pick(
       uploadPicker(),
@@ -1730,39 +2736,15 @@ describe(SourcesPage, () => {
     );
     await uploadPressed();
     await settle();
+    await openSharedUploads();
 
-    expect(
-      calls.slice(before).filter((call) => call.startsWith("sharedUploads"))
-    ).toStrictEqual(["sharedUploads"]);
-  });
-
-  it("reads an admin's shared uploads again after a new version from the panel", async () => {
-    const { calls } = await shown([], { admin: true });
-    await press("Handbook");
-    await settle();
-    const { picker, form } = versionFormOf();
-    const before = calls.length;
-    await pick(picker, new File(["WEBVTT"], "v2.vtt", { type: "text/vtt" }));
-    await submitted(form);
-    await settle();
-
-    expect(
-      calls.slice(before).filter((call) => call.startsWith("sharedUploads"))
-    ).toStrictEqual(["sharedUploads"]);
-  });
-
-  it("reads an admin's shared uploads again after a delete from the panel", async () => {
-    const { calls } = await shown([], { admin: true });
-    await press("Handbook");
-    await settle();
-    await press("Delete");
-    const before = calls.length;
-    await press("Delete for good");
-    await settle();
-
-    expect(
-      calls.slice(before).filter((call) => call.startsWith("sharedUploads"))
-    ).toStrictEqual(["sharedUploads"]);
+    expect({
+      closed,
+      calls: calls.filter((call) => call.startsWith("sharedUploads")),
+    }).toStrictEqual({
+      closed: "",
+      calls: ["sharedUploads", "sharedUploads"],
+    });
   });
 
   it("shows what the Brain learned from the version shown: what it added, replaced, what is no longer in it, and what contradicts it", async () => {

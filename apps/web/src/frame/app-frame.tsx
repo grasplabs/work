@@ -190,7 +190,10 @@ export const AppFrame = ({
       style={[panels !== undefined && styles.card, covered && styles.spans]}
     >
       <PageBannerProvider slot={bannerSlot}>
-        <PageWithPanel chatButtonRoom={chatBeside}>
+        <PageWithPanel
+          chatButton={!chatOver && toggles}
+          chatButtonRoom={chatBeside}
+        >
           <AppShellContent>
             <InFrame value>{children}</InFrame>
           </AppShellContent>

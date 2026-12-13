@@ -1,5 +1,6 @@
 // @vitest-environment happy-dom
 
+import { SidePanel } from "@grasp-os/ui/components/side-panel";
 import { SidebarProvider } from "@grasp-os/ui/components/sidebar";
 import { i18n } from "@lingui/core";
 import { I18nProvider } from "@lingui/react";
@@ -15,7 +16,12 @@ import {
   vi,
 } from "vite-plus/test";
 
-import { PagePanel, PageWithPanel } from "./page-panel.tsx";
+import {
+  PagePanel,
+  PagePanelHeader,
+  PageWithPanel,
+  usePagePanelShown,
+} from "./page-panel.tsx";
 
 // A page's side panel, as the frame seats it: beside the page where the
 // page keeps its least beside it, in a sheet where it would not, and gone
@@ -27,22 +33,47 @@ Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
 interface Asked {
   shown?: boolean;
   open?: boolean;
+  byRequest?: boolean;
   onOpenChange?: (open: boolean) => void;
   pageMinWidth?: number;
 }
 
+/** The page's own button that shows and hides a panel it leaves to the frame. */
+const Toggle = () => {
+  const { shown, show } = usePagePanelShown();
+  return (
+    <button
+      onClick={() => {
+        show(!shown);
+      }}
+      type="button"
+    >
+      Details
+    </button>
+  );
+};
+
 /** The page under test: its column, and its panel while `shown`. */
-const Page = ({ shown = true, open, onOpenChange, pageMinWidth }: Asked) => (
+const Page = ({
+  shown = true,
+  open,
+  byRequest,
+  onOpenChange,
+  pageMinWidth,
+}: Asked) => (
   <p>
     The page
+    <Toggle />
     {shown ? (
       <PagePanel
+        byRequest={byRequest}
         label="Details"
         onOpenChange={onOpenChange}
         open={open}
         pageMinWidth={pageMinWidth}
       >
         <span>The facts</span>
+        <input aria-label="Note" />
       </PagePanel>
     ) : null}
   </p>
@@ -117,6 +148,10 @@ const drawn = async (root: Root, asked: Asked): Promise<void> => {
   });
 };
 
+/** What was typed in the panel. */
+const note = () =>
+  document.querySelector<HTMLInputElement>('input[aria-label="Note"]');
+
 /** Where the panel stands: beside the page, in a sheet, or nowhere in sight. */
 const placed = () => {
   if (document.querySelector('[data-slot="app-shell-page-panel"]') !== null) {
@@ -125,6 +160,14 @@ const placed = () => {
   const sheet = document.querySelector('[role="dialog"]');
   return sheet?.textContent?.includes("The facts") === true ? "sheet" : "none";
 };
+
+/** The Close buttons in the panel's head. */
+const closes = () =>
+  [
+    ...document.querySelectorAll<HTMLButtonElement>(
+      '[data-slot="side-panel"] button'
+    ),
+  ].filter((each) => each.getAttribute("aria-label") === "Close");
 
 describe("a page's side panel", () => {
   const roots: Root[] = [];
@@ -152,6 +195,42 @@ describe("a page's side panel", () => {
     document.body.replaceChildren();
   });
 
+  it("keeps one Close in the head beside the page, whether or not the chat's button lies over its corner, and it closes", async () => {
+    const closed = vi.fn<() => void>();
+    const headed = (chatButton: boolean) => (
+      <I18nProvider i18n={i18n}>
+        <SidebarProvider>
+          <PageWithPanel chatButton={chatButton}>
+            <PagePanel label="Details" open>
+              <SidePanel aria-label="Details">
+                <PagePanelHeader onClose={closed} title="Board minutes" />
+              </SidePanel>
+            </PagePanel>
+          </PageWithPanel>
+        </SidebarProvider>
+      </I18nProvider>
+    );
+    cardOf(1200);
+    const { root } = mounted();
+    const counted: number[] = [];
+    for (const chatButton of [false, true]) {
+      // oxlint-disable-next-line no-await-in-loop -- one drawing after another
+      await act(async () => {
+        root.render(headed(chatButton));
+        await settled();
+      });
+      counted.push(closes().length);
+    }
+    act(() => {
+      closes()[0]?.click();
+    });
+
+    expect({ counted, closed: closed.mock.calls.length }).toStrictEqual({
+      counted: [1, 1],
+      closed: 1,
+    });
+  });
+
   it("stands beside the page while the page has one, and goes with it", async () => {
     cardOf(1200);
     const { host, root } = mounted();
@@ -165,7 +244,7 @@ describe("a page's side panel", () => {
       after: null,
     });
     // The page itself never moved into the panel.
-    expect(host.querySelector("p")?.textContent).toBe("The page");
+    expect(host.querySelector("p")?.textContent).toBe("The pageDetails");
   });
 
   // Where the page asks it open (its button), at windows either side of
@@ -210,6 +289,46 @@ describe("a page's side panel", () => {
     expect({ first, asked: placed() }).toStrictEqual({
       first: "none",
       asked: "sheet",
+    });
+  });
+
+  it("is a sheet on a phone's first look when it is open only at the person's request, as by a link", async () => {
+    windowOf(390);
+    const { root } = mounted();
+    await drawn(root, { open: true, byRequest: true });
+    expect(placed()).toBe("sheet");
+  });
+
+  it("stays in sight while open at the person's request as the card narrows and widens, and tells the page when its sheet closes", async () => {
+    windowOf(1440);
+    const heard: boolean[] = [];
+    const asked: Asked = {
+      open: true,
+      byRequest: true,
+      onOpenChange: (open) => {
+        heard.push(open);
+      },
+    };
+    const { root } = mounted();
+    await drawn(root, asked);
+    const wide = placed();
+    // The chat docked beside it: the card too narrow for both.
+    await resizedTo(780);
+    const narrowed = placed();
+    await resizedTo(1440);
+    const widened = placed();
+    await resizedTo(780);
+    await act(async () => {
+      document.dispatchEvent(
+        new KeyboardEvent("keydown", { key: "Escape", bubbles: true })
+      );
+      await settled();
+    });
+    expect({ wide, narrowed, widened, heard }).toStrictEqual({
+      wide: "beside",
+      narrowed: "sheet",
+      widened: "beside",
+      heard: [false],
     });
   });
 
@@ -276,21 +395,80 @@ describe("a page's side panel", () => {
   });
 
   it("keeps the person's choice for the next page that leaves it to the frame", async () => {
+    windowOf(1440);
+    const { root } = mounted();
+    await drawn(root, {});
+    // The person hides it with the page's own button.
+    await act(async () => {
+      document.querySelector("button")?.click();
+      await settled();
+    });
+    // The next page leaves it to the frame too.
+    await drawn(root, { shown: false });
+    await drawn(root, {});
+    expect(placed()).toBe("none");
+  });
+
+  it("keeps no choice for the next page when the person closes a panel its page opened", async () => {
     windowOf(600);
     const { root } = mounted();
-    // The sheet open on one page, and closed by the person.
-    await drawn(root, { open: false });
-    await drawn(root, { open: true });
+    await drawn(root, { open: false, byRequest: true });
+    await drawn(root, { open: true, byRequest: true });
     await act(async () => {
       document.dispatchEvent(
         new KeyboardEvent("keydown", { key: "Escape", bubbles: true })
       );
       await settled();
     });
-    // The next page, on a window wide enough, leaves it to the frame.
     await resizedTo(1440);
     await drawn(root, { shown: false });
     await drawn(root, {});
-    expect(placed()).toBe("none");
+    expect(placed()).toBe("beside");
   });
+
+  // Narrowed again, one open at the person's request is its sheet again;
+  // one left to the frame does not cover the page on its own.
+  it.each([
+    ["open at the person's request", { open: true, byRequest: true }, "sheet"],
+    ["left to the frame and shown by the page's button", {}, "none"],
+  ])(
+    "keeps a panel %s drawn as it moves between beside the page and its sheet, what was typed in it and focus with it",
+    async (_, asked: Asked, again: string) => {
+      windowOf(390);
+      const { root } = mounted();
+      await drawn(root, asked);
+      if (placed() === "none") {
+        await act(async () => {
+          document.querySelector("button")?.click();
+          await settled();
+        });
+      }
+      const first = note();
+      await act(async () => {
+        if (first !== null) {
+          first.value = "kept";
+          first.focus();
+        }
+        await settled();
+      });
+      const narrow = placed();
+      await resizedTo(1440);
+      const wide = {
+        placed: placed(),
+        same: note() === first,
+        value: note()?.value,
+        focused: document.activeElement === first,
+      };
+      await resizedTo(390);
+      expect({
+        narrow,
+        wide,
+        narrowAgain: placed(),
+      }).toStrictEqual({
+        narrow: "sheet",
+        wide: { placed: "beside", same: true, value: "kept", focused: true },
+        narrowAgain: again,
+      });
+    }
+  );
 });
