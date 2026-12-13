@@ -5212,7 +5212,7 @@ msgstr "Elige un proveedor."
 msgid "Choose a source."
 msgstr "Elige una fuente."
 
-#: src/agents/first-agent.tsx
+#: src/agents/agent-empty.tsx
 msgid "Choose a task you'd like your agent to handle for you."
 msgstr "Elige una tarea que quieras dejar en manos de tu agente."
 
@@ -13001,8 +13001,8 @@ msgctxt "the line in a chat over the answers the person hasn't read"
 msgid "New"
 msgstr "Nuevo"
 
+#: src/agents/agent-empty.tsx
 #: src/agents/agents-overview.tsx
-#: src/agents/first-agent.tsx
 #: src/agents/new-agent.tsx
 #: src/routes/_shell.agents.new.tsx
 msgid "New agent"
@@ -13198,7 +13198,7 @@ msgstr "No se ha pedido a ningún administrador que le permita leer estos evento
 msgid "No admin has been asked to let it start this workflow: it starts nothing until one allows it."
 msgstr "Aún no se ha pedido a ningún administrador que le permita iniciar este flujo de trabajo: no inicia nada hasta que uno lo permita."
 
-#: src/agents/agents-overview.tsx
+#: src/agents/agent-empty.tsx
 msgid "No agents yet"
 msgstr "Aún no hay agentes"
 
@@ -18197,7 +18197,7 @@ msgstr "Definir el enlace"
 msgid "Set up a schedule for an agent"
 msgstr "Configuró una programación para un agente"
 
-#: src/agents/first-agent.tsx
+#: src/agents/agent-empty.tsx
 msgid "Set up your first agent"
 msgstr "Configura tu primer agente"
 

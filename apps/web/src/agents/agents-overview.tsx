@@ -10,16 +10,10 @@ import type { Member } from "@grasp-os/shared/members";
 import type { StephenReach } from "@grasp-os/shared/stephen-reach";
 import { Badge } from "@grasp-os/ui/components/badge";
 import { Button } from "@grasp-os/ui/components/button";
-import {
-  Empty,
-  EmptyHeader,
-  EmptyMedia,
-  EmptyTitle,
-} from "@grasp-os/ui/components/empty";
 import { PageHeader } from "@grasp-os/ui/components/page-header";
 import { SectionHeader } from "@grasp-os/ui/components/section-header";
 import { Tabs, TabsContent } from "@grasp-os/ui/components/tabs";
-import { Icon, PlusIcon, UserSparklesIcon } from "@grasp-os/ui/lib/icons";
+import { Icon, PlusIcon } from "@grasp-os/ui/lib/icons";
 import { space } from "@grasp-os/ui/lib/tokens.stylex";
 import { plural } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
@@ -33,11 +27,11 @@ import { CalmPage } from "../frame/calm-page.tsx";
 import { pageText } from "../frame/page-text.ts";
 import { AgentCard, agentCardStyles, NewAgentCard } from "./agent-card.tsx";
 import type { AgentCardFact } from "./agent-card.tsx";
+import { EmptyAgents } from "./agent-empty.tsx";
 import { nextWakeAt, useAudienceLine, wakesOn } from "./agent-facts.tsx";
 import { OfferedAgents } from "./agent-share.tsx";
 import { AgentsOff } from "./agents-off.tsx";
 import { paletteOf } from "./orb/palette.ts";
-import { FirstAgent } from "./first-agent.tsx";
 import { AgentTabList, agentsTabOf } from "./tabs.tsx";
 import type { AgentsTab } from "./tabs.tsx";
 
@@ -396,7 +390,7 @@ export const AgentsOverview = ({
           failed: false,
         }
       : factsOf(shown.managed);
-  const none = managed === undefined && mine.length === 0;
+  const none = agents.length === 0 && mine.length === 0;
   const starting = makesOwn && mine.length === 0 && (none || tab === "mine");
   const newAgent =
     !starting && (makes || makesOwn) ? (
@@ -407,16 +401,6 @@ export const AgentsOverview = ({
         </Link>
       </Button>
     ) : undefined;
-  const empty = makesOwn ? (
-    <FirstAgent />
-  ) : (
-    <Empty size="lg">
-      <EmptyHeader>
-        <EmptyMedia icon={UserSparklesIcon} />
-        <EmptyTitle>{t`No agents yet`}</EmptyTitle>
-      </EmptyHeader>
-    </Empty>
-  );
   const company =
     offered === undefined ? null : (
       <OfferedAgents offered={offered.agents} people={offered.people} />
@@ -426,12 +410,17 @@ export const AgentsOverview = ({
       <div {...stylex.props(pageText.text)}>
         <AgentsOff />
         <PageHeader title={t`Agents`} />
-        {none ? empty : null}
-        {managed === undefined ? null : (
+        {none ? (
+          <EmptyAgents
+            makesOwn={makesOwn}
+            companyAction={makes ? newAgent : undefined}
+          />
+        ) : null}
+        {!none && managed !== undefined ? (
           <AgentTabs
             agents={agents}
             company={company}
-            empty={empty}
+            empty={<EmptyAgents makesOwn={makesOwn} />}
             facts={facts}
             makes={makes}
             makesOwn={makesOwn}
@@ -439,7 +428,7 @@ export const AgentsOverview = ({
             onTab={onTab}
             tab={tab}
           />
-        )}
+        ) : null}
         {!none && managed === undefined ? (
           <section {...stylex.props(styles.group)}>
             <SectionHeader
@@ -455,6 +444,8 @@ export const AgentsOverview = ({
             />
           </section>
         ) : null}
+        {/* Without tabs, what an admin keeps of the company stands under the cards. */}
+        {none || managed === undefined ? company : null}
       </div>
     </CalmPage>
   );

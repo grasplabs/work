@@ -5212,7 +5212,7 @@ msgstr "Kies een provider."
 msgid "Choose a source."
 msgstr "Kies een bron."
 
-#: src/agents/first-agent.tsx
+#: src/agents/agent-empty.tsx
 msgid "Choose a task you'd like your agent to handle for you."
 msgstr "Kies een taak die je aan je agent wilt overlaten."
 
@@ -13001,8 +13001,8 @@ msgctxt "the line in a chat over the answers the person hasn't read"
 msgid "New"
 msgstr "Nieuw"
 
+#: src/agents/agent-empty.tsx
 #: src/agents/agents-overview.tsx
-#: src/agents/first-agent.tsx
 #: src/agents/new-agent.tsx
 #: src/routes/_shell.agents.new.tsx
 msgid "New agent"
@@ -13198,7 +13198,7 @@ msgstr "Er is nog geen beheerder gevraagd om hem deze gebeurtenissen op zijn ver
 msgid "No admin has been asked to let it start this workflow: it starts nothing until one allows it."
 msgstr "Er is nog geen beheerder gevraagd hem deze workflow te laten starten: hij start niets tot een beheerder dat toestaat."
 
-#: src/agents/agents-overview.tsx
+#: src/agents/agent-empty.tsx
 msgid "No agents yet"
 msgstr "Nog geen agents"
 
@@ -18197,7 +18197,7 @@ msgstr "Link instellen"
 msgid "Set up a schedule for an agent"
 msgstr "Een schema voor een agent ingesteld"
 
-#: src/agents/first-agent.tsx
+#: src/agents/agent-empty.tsx
 msgid "Set up your first agent"
 msgstr "Stel je eerste agent in"
 

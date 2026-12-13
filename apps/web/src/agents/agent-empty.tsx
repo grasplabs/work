@@ -1,6 +1,15 @@
 import { Button } from "@grasp-os/ui/components/button";
+import {
+  Empty,
+  EmptyContent,
+  EmptyHeader,
+  EmptyMedia,
+  EmptyTitle,
+} from "@grasp-os/ui/components/empty";
+import { UserSparklesIcon } from "@grasp-os/ui/lib/icons";
 import { useLingui } from "@lingui/react/macro";
 import { Link } from "@tanstack/react-router";
+import type { ReactNode } from "react";
 
 import { brands } from "../connections/brands.ts";
 import type { Brand } from "../connections/brands.ts";
@@ -12,8 +21,28 @@ const mark = (id: Brand) => (
   <ProviderMark id={id} logo={null} name={brands[id].name} size="default" />
 );
 
-export const FirstAgent = () => {
+export const EmptyAgents = ({
+  makesOwn,
+  companyAction,
+}: {
+  makesOwn: boolean;
+  /** Only on an empty page, never inside My agents. */
+  companyAction?: ReactNode;
+}) => {
   const { t, i18n } = useLingui();
+  if (!makesOwn) {
+    return (
+      <Empty size="lg">
+        <EmptyHeader>
+          <EmptyMedia icon={UserSparklesIcon} />
+          <EmptyTitle>{t`No agents yet`}</EmptyTitle>
+        </EmptyHeader>
+        {companyAction === undefined ? null : (
+          <EmptyContent>{companyAction}</EmptyContent>
+        )}
+      </Empty>
+    );
+  }
   return (
     <FirstRun
       title={t`Set up your first agent`}
