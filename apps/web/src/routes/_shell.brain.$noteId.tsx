@@ -110,18 +110,18 @@ const styles = stylex.create({
     color: colors.bodyForeground,
   },
   paragraph: { margin: 0 },
-  // The page scrolls on its own, clear of the chat's box at the card's foot.
+  // The note scrolls inside the Brain page, which keeps the space below it.
   page: {
     flexGrow: 1,
     minHeight: 0,
     overflowY: "auto",
     paddingInline: { default: space["6"], [media.md]: space["12"] },
-    paddingBlockEnd: space["24"],
   },
   // What the note holds beyond its text, in the page's reading column (page-brain's own measure,
   // its gutter's room before it on a wider window).
   rest: {
     display: "flex",
+    marginBlockStart: { default: space["16"], ":empty": 0 },
     flexDirection: "column",
     gap: space["8"],
     boxSizing: "border-box",

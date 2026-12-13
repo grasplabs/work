@@ -23,7 +23,7 @@ export const brainStyles = stylex.create({
     flexBasis: 0,
     minHeight: 0,
     paddingBlockStart: space["7"],
-    paddingBlockEnd: space["8"],
+    paddingBlockEnd: size.appShellPageRoomBelow,
     paddingInline: size.appShellPageInline,
   },
   // The brain, a part or a note, over which a note's dots are carried in.

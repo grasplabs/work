@@ -127,7 +127,6 @@ const styles = stylex.create({
     display: "flex",
     flexDirection: "column",
     gap: space["4"],
-    paddingBottom: space["8"],
   },
   search: { width: { default: "100%", [media.md]: "16rem" } },
   // The row's name: its link stretches over the whole row (`data-row-target`).

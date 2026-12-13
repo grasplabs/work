@@ -43,7 +43,6 @@ const styles = stylex.create({
       default: space["8"],
       [media.maxSm]: space["2"],
     },
-    paddingBlockEnd: space["16"],
     paddingInlineStart: { default: space["16"], [media.maxSm]: 0 },
     display: "flex",
     flexDirection: "column",

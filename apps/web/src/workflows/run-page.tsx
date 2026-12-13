@@ -56,21 +56,20 @@ import { RunTraceDetail } from "./traces.tsx";
 // read by its builders alone (core need 83), under Workshop, folded away.
 
 const styles = stylex.create({
-  // Match the loading page's insets while keeping the run's own bottom room.
+  // Match the loading page's insets.
   room: {
     // The text the reference's shell gives a page, which what isn't sized
     // itself inherits (the item shell here sets a smaller one).
     fontSize: font.textBase,
     lineHeight: font.textBaseLine,
     paddingBlockStart: space["7"],
-    paddingBlockEnd: space["8"],
+    paddingBlockEnd: size.appShellPageRoomBelow,
     paddingInline: size.appShellPageInline,
   },
   page: {
     display: "flex",
     flexDirection: "column",
     gap: space["8"],
-    paddingBlockEnd: space["8"],
   },
   section: { display: "flex", flexDirection: "column", gap: space["3"] },
   when: {

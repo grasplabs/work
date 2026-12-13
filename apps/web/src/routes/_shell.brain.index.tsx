@@ -33,12 +33,8 @@ import { ThinkingDive } from "../brain/thinking/dive.tsx";
 import { useChatLayout } from "../chat/chat-layout.ts";
 import type { ChatLayout } from "../chat/chat-layout.ts";
 
-// The brain's own address: the brain as an atlas, as in the prototype
-// (`routes/brain/index.tsx`). The prototype's chat at its foot, which tells
-// a region's story and answers its open questions there, is the app's own
-// chat here (chat/global-chat.tsx), the same on every page: the atlas keeps
-// its bar clear, and lights nothing until an answer can name notes. While
-// Grasp answers in it and shows its thinking, the brain plays it as a dive
+// The brain's own address: the brain as an atlas. While Grasp answers
+// in the chat and shows its thinking, the brain plays it as a dive
 // over the atlas (brain/thinking/*), the legend stepping aside; "See it in
 // the brain" plays an answer's thinking again (`?think=`).
 
@@ -480,8 +476,7 @@ const AtlasPage = () => {
 const NARROW = "@container brain-whole (width < 60rem)";
 
 const page = stylex.create({
-  // The brain, and seen whole the list: beside it, each in a column of its own that stops above the
-  // chat's bar; or on a narrow page under it, the page scrolling down to it, never under the bar.
+  // The list stands beside the atlas or, on a narrow page, scrolls below it.
   whole: {
     containerName: "brain-whole",
     containerType: "inline-size",
@@ -524,8 +519,7 @@ const page = stylex.create({
     overflowY: { default: "auto", [NARROW]: "visible" },
     paddingInline: space["6"],
     paddingBlockStart: { default: space["12"], [NARROW]: space["4"] },
-    // Its last row scrolls clear of what may stand over the chat's bar, taller than the room kept for it (a notice that no AI provider is connected).
-    paddingBlockEnd: space["16"],
+    paddingBlockEnd: size.appShellPageRoomBelow,
     borderStyle: "solid",
     borderColor: colors.border,
     borderWidth: 0,
