@@ -62,7 +62,7 @@ const SizeContext = createContext<InputGroupSize>("default");
 const HOVER = media.hover;
 const FORCED = media.forcedColors;
 const TYPING = media.maxSmOrCoarse;
-const SEARCH = ":has(> input[type=search])";
+const SEARCH = ":has(> input[type=search]):not(:has(> [data-align^=block]))";
 
 const edge = `inset 0 0 0 1px ${colors.input}, ${shadow.inputShadow}`;
 

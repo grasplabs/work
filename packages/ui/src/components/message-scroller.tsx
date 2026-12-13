@@ -383,8 +383,8 @@ const styles = stylex.create({
   jumpButton: {
     display: "inline-flex",
     pointerEvents: "auto",
-    borderRadius: `min(${radius.xl}, calc(${size.controlSm} / 2))`,
-    cornerShape: radius.shape,
+    borderRadius: radius.full,
+    cornerShape: "round",
     backgroundColor: colors.card,
     boxShadow: shadow.sm,
   },

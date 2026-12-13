@@ -306,7 +306,7 @@ const answer = async (label: string): Promise<void> => {
 /** Types `value` into the search, as React hears a person type. */
 const search = async (value: string): Promise<void> => {
   const box = document.querySelector<HTMLInputElement>(
-    'input[type="search"][aria-label="Search the Apps"]'
+    'input[aria-label="Search the Apps"]'
   );
   if (box === null) {
     throw new TypeError("No search");

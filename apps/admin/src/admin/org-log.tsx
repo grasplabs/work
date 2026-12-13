@@ -510,6 +510,7 @@ export const OrgLog = ({
                   setQuery(event.target.value);
                 }}
                 placeholder="Search: a name, a team, a word"
+                type="search"
                 value={query}
               />
             </InputGroup>

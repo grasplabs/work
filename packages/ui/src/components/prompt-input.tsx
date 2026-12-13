@@ -1109,7 +1109,7 @@ const styles = stylex.create({
     columnGap: space["1"],
     minWidth: 0,
     marginBlock: `calc((${font.textSmLine} - ${size.controlXs}) / 2)`,
-    marginInline: `calc(-1 * ${space["2"]})`,
+    marginInline: `calc(-1 * ${space["3"]})`,
     paddingBlock: `calc((${size.controlXs} - ${font.textSmLine}) / 2)`,
     paddingInline: `calc(${space["2"]} + ${space["1"]} / 2)`,
     borderRadius: radius.full,

@@ -213,7 +213,7 @@ const styles = stylex.create({
     // A tap presses at once: no wait for a second tap's zoom, as Button's.
     touchAction: "manipulation",
   },
-  // Button's corner at each size: the one corner, capped at half the height.
+  // The one corner at each size, capped at half the height.
   iconXs: {
     width: size.controlXs,
     height: size.controlXs,
