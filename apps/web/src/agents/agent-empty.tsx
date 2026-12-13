@@ -6,6 +6,7 @@ import {
   EmptyTitle,
 } from "@grasp-os/ui/components/empty";
 import { Text } from "@grasp-os/ui/components/text";
+import { msg } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 import { Link } from "@tanstack/react-router";
@@ -20,9 +21,25 @@ const styles = stylex.create({
   full: { width: "100%" },
 });
 
-const tasks = agentTemplates.filter(({ key }) =>
-  ["inbox", "meetings", "report"].includes(key)
-);
+// Keep the full descriptions in setup. These lines share its task labels.
+const examples = [
+  { key: "inbox", mark: "mail", detail: msg`Sorts mail and drafts replies.` },
+  {
+    key: "meetings",
+    mark: "calendar",
+    detail: msg`Gathers what you need to know.`,
+  },
+  {
+    key: "report",
+    mark: "report",
+    detail: msg`Sums up the week for your team.`,
+  },
+] as const;
+
+const tasks = agentTemplates.flatMap(({ key, label }) => {
+  const example = examples.find((item) => item.key === key);
+  return example === undefined ? [] : [{ ...example, label }];
+});
 
 export const EmptyAgents = ({
   canCreate,
@@ -52,14 +69,14 @@ export const EmptyAgents = ({
     <FirstRun
       tasks
       title={t`Set up your first agent`}
-      description={t`Pick a task to get a draft you can edit, or start from scratch.`}
+      description={t`Choose a task or start from scratch.`}
       items={["chat", "bell", "calendar", "person", "report", "mail"]}
       primary={
         <>
           <Text
             color="muted"
             size="xs"
-          >{t`You can set up agents now, but they don't answer in chats or Teams yet.`}</Text>
+          >{t`Agents don't answer in chats or Teams yet.`}</Text>
           <Button asChild size="lg" shape="pill" style={styles.full}>
             <Link to="/agents/new">{t`New agent`}</Link>
           </Button>
@@ -82,25 +99,14 @@ export const EmptyAgents = ({
         ) : null
       }
     >
-      {tasks.map(({ key, label, description }) => (
+      {tasks.map(({ key, label, detail, mark }) => (
         <li key={key}>
           <FirstRunTask
             to="/agents/new"
             search={{ way: "manual", template: key }}
             label={i18n._(label)}
-            detail={i18n._(description)}
-            mark={
-              key === "inbox" ? (
-                <img
-                  src="/logos/microsoft-outlook.svg"
-                  alt=""
-                  width={26}
-                  height={26}
-                />
-              ) : (
-                <WorkMark kind={key === "meetings" ? "calendar" : "report"} />
-              )
-            }
+            detail={i18n._(detail)}
+            mark={<WorkMark kind={mark} />}
           />
         </li>
       ))}
