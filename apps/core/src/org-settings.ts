@@ -335,19 +335,17 @@ export class OrgSettingsRpc extends CoreRpcTarget implements OrgSettingsApi {
 
   async storage(): Promise<OrgStorageSummary> {
     return await withPerson(this.#check, async (by) => {
+      requireReader(by);
       // Loaded at its first use: a scan of the buckets, rarely asked for.
-      const { requireStorageAdmin, storageOf } =
-        await import("./org-storage.ts");
-      requireStorageAdmin(by);
+      const { storageOf } = await import("./org-storage.ts");
       return await storageOf(this.#env);
     });
   }
 
   async clearCaches(): Promise<ClearCachesResult> {
     return await withPerson(this.#check, async (by) => {
-      const { clearCaches, requireStorageAdmin } =
-        await import("./org-storage.ts");
-      requireStorageAdmin(by);
+      requireReader(by);
+      const { clearCaches } = await import("./org-storage.ts");
       return await clearCaches(this.#env, by);
     });
   }

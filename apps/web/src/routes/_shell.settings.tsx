@@ -15,9 +15,10 @@ import { sectionsFor } from "../settings/sections.ts";
 //
 // A section stands in one column in the page's middle, Damsko's
 // settings column (Container `sm`, 40rem): a settings page needs no more, and its rows
-// read as one group. Its loading state stands in the same column. Only a
-// section that needs the room (the Audit trail's log beside its details)
-// says `wide` and keeps the page's whole width.
+// read as one group. Its loading state stands in the same column. A
+// section whose layout needs a wider column (Storage) says `roomy`
+// (Container `lg`); one that needs the page's whole width (the Audit
+// trail's log beside its details) says `wide`.
 
 /** Settings: the section the address names, under its name. */
 const SettingsLayout = () => {

@@ -20,13 +20,14 @@ import {
 
 // Settings → Billing, for admins: the billing details as a card at its
 // head (settings/billing-card.tsx), their form in a dialog from its one
-// button; the plan, with the ways to what AI costs (on AI and spend) and to
-// what the organization stores (on Storage), neither repeated here; and which billing emails go out. Core keeps the
-// billing details (`orgSettings.billing()`), which the organization's
-// admins change here, each field saved as it is left. No payment provider
-// is linked yet, so there is no plan, card or invoice, and no way into
-// Stripe: what would only lead there is left out until it is.
-// Which emails Stripe sends is kept with the details.
+// button; the plan, with links to what AI costs (on AI and spend) and to
+// what the organization stores (on Storage), neither repeated here; and
+// which billing emails go out. Core keeps the billing details
+// (`orgSettings.billing()`), which the organization's admins change here,
+// each field saved as it is left. No payment provider is linked yet, so
+// there is no plan, card or invoice, and no way into Stripe: what would
+// only lead there is left out until it is. Which emails Stripe sends is
+// kept with the details.
 
 /** The plan: none until Grasp links Stripe and sets one up. */
 const Plan = () => {
@@ -45,9 +46,9 @@ const Plan = () => {
             <Link to="/settings/ai-providers">{t`AI and spend`}</Link>
           </Button>
         </SettingRow>
-        {/* What the organization stores, against the plan's: its own page too. */}
+        {/* What the organization stores: its own page too. */}
         <SettingRow
-          help={t`What your files, the Brain and the database take up`}
+          help={t`Stored files, Brain files and index, audit archive, and the main database`}
           label={t`Storage`}
         >
           <Button asChild size="sm" variant="outline">

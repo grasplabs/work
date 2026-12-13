@@ -1,19 +1,12 @@
 import { isSourceObject } from "@grasp-os/brain-next/objects";
 import { actorOf } from "@grasp-os/shared/audit";
-import { log } from "@grasp-os/shared/log";
-import {
-  storageCategoryIds,
-  storageIncludedBytes,
-  storageOverageStepBytes,
-  storageOverageStepEur,
-} from "@grasp-os/shared/org-storage";
+import { storageCategoryIds } from "@grasp-os/shared/org-storage";
 import type {
   ClearCachesResult,
   OrgStorageSummary,
   StorageCategory,
   StorageCategoryId,
 } from "@grasp-os/shared/org-storage";
-import { isAdmin, roleErrors } from "@grasp-os/shared/roles";
 import type { Identity } from "@grasp-os/shared/rpc";
 import { drizzle } from "drizzle-orm/d1";
 
@@ -27,27 +20,32 @@ import { stagedEmailPrefix } from "./workflows/kept-email.ts";
 import { runFilesPrefix } from "./workflows/run-files.ts";
 
 // What the organization keeps in its deployment (@grasp-os/shared/
-// org-storage), counted for its admins in Settings → Storage: every object
-// of its own three buckets, each in the part its key says it is, and its
-// database's size as D1 tells it after a query (`size_after`, SQLite's
-// pages times their size, on Cloudflare, Miniflare and on-prem alike).
-// Never the embedding model's weights (`MODEL_FILES`): Grasp's, the same
-// for every client. Every profile binds all three buckets (on-prem binds
-// each of wrangler.jsonc's, scripts/workerd-r2.ts).
+// org-storage), counted for its admins in Settings → Storage: stored
+// objects across its own three buckets, each in the part its key says it
+// is, and its main database's size as D1 tells it after a query
+// (`size_after`, SQLite's pages times their size, on Cloudflare, Miniflare
+// and on-prem alike). Durable Object SQLite (chat conversations, the
+// Brain's own database, workflow runs and drafts) and the shared embedding
+// model's weights (`MODEL_FILES`) are not counted. Every profile binds all
+// three buckets (on-prem binds each of wrangler.jsonc's,
+// scripts/workerd-r2.ts).
 //
 // Clearing caches deletes what Apps and voice make again when they need
 // it: the build cache's entries (build-cache.ts) but those a build of an
 // App's preview holds (`isHeld`), and the lines said before
 // (speech-cache.ts). The same as the clock's sweeps do once entries are a
-// month old (builds.ts `sweepBuilds`, `sweepSpokenLines`), now: each page
-// listed is deleted at once, as the sweep does, so an entry a preview
-// comes to hold in between is the one that can go, and that preview builds
-// again at its next open, as when the sweep took its seal
-// (app-preview.ts). The sweeps' own bookmarks stay: they are where each
-// sweep resumes. One audit event per clear, with what it freed.
+// month old (builds.ts `sweepBuilds`, `sweepSpokenLines`), now: clearable
+// keys are batched up to `pageSize` (R2's single-delete limit) across both
+// prefixes, deleted in R2, and immediately recorded to the D1 audit outbox
+// (`keepAuditEvent`, which never throws). Because R2 deletes cannot share
+// a D1 transaction, auditing right after each delete batch keeps the
+// unrecorded window to at most one batch and preserves the audit trail if
+// a later page fails or the isolate is cut off; a clear of up to 1,000
+// objects records a single event. The sweeps' own bookmarks stay: they are
+// where each sweep resumes.
 
-/** Most objects one page of a listing holds: R2's most. */
-const pageSize = 1000;
+/** Most objects one page of a listing or one batch delete holds: R2's most. */
+export const storagePageSize = 1000;
 
 /**
  * Most pages read of one bucket (or prefix) at a time: 50,000 objects, a
@@ -55,10 +53,16 @@ const pageSize = 1000;
  * scan past it says so (`truncated`), each number then at least what it
  * says; a clear past it clears the rest at the next.
  */
-const pageBudget = 50;
+export const storagePageBudget = 50;
 
 /** What the storage scan reads. */
 type StorageEnv = Pick<Env, "FILES" | "BRAIN_OBJECTS" | "AUDIT_ARCHIVE" | "DB">;
+
+/** Bounds for scanning or clearing, overridable in tests. */
+export interface StorageLimits {
+  pageSize?: number;
+  pageBudget?: number;
+}
 
 /**
  * Hands each page of `bucket`'s objects (under `prefix`, and with their
@@ -67,7 +71,17 @@ type StorageEnv = Pick<Env, "FILES" | "BRAIN_OBJECTS" | "AUDIT_ARCHIVE" | "DB">;
  */
 const eachPage = async (
   bucket: R2Bucket,
-  { prefix, withMetadata = false }: { prefix?: string; withMetadata?: boolean },
+  {
+    prefix,
+    withMetadata = false,
+    pageSize = storagePageSize,
+    pageBudget = storagePageBudget,
+  }: {
+    prefix?: string;
+    withMetadata?: boolean;
+    pageSize?: number;
+    pageBudget?: number;
+  },
   take: (objects: readonly R2Object[]) => void | Promise<void>
 ): Promise<boolean> => {
   let cursor: string | undefined;
@@ -130,13 +144,13 @@ const databaseBytes = async (db: D1Database): Promise<number> => {
 /** The organization's storage, counted now. */
 export const storageOf = async (
   env: StorageEnv,
-  now: Date = new Date()
+  now: Date = new Date(),
+  limits: StorageLimits = {}
 ): Promise<OrgStorageSummary> => {
   const categories: StorageCategory[] = storageCategoryIds.map((id) => ({
     id,
     bytes: 0,
     count: 0,
-    largestBytes: 0,
     reclaimableBytes: 0,
   }));
   const byId = new Map(categories.map((category) => [category.id, category]));
@@ -147,23 +161,22 @@ export const storageOf = async (
     }
     category.bytes += size;
     category.count += 1;
-    category.largestBytes = Math.max(category.largestBytes, size);
     if (clearable) {
       category.reclaimableBytes += size;
     }
   };
   const [files, brain, audit, database] = await Promise.all([
-    eachPage(env.FILES, { withMetadata: true }, (objects) => {
+    eachPage(env.FILES, { ...limits, withMetadata: true }, (objects) => {
       for (const object of objects) {
         count(filePartOf(object.key), object.size, isClearable(object));
       }
     }),
-    eachPage(env.BRAIN_OBJECTS, {}, (objects) => {
+    eachPage(env.BRAIN_OBJECTS, limits, (objects) => {
       for (const { key, size } of objects) {
         count(isSourceObject(key) ? "brain_sources" : "brain_index", size);
       }
     }),
-    eachPage(env.AUDIT_ARCHIVE, {}, (objects) => {
+    eachPage(env.AUDIT_ARCHIVE, limits, (objects) => {
       for (const { size } of objects) {
         count("audit_archive", size);
       }
@@ -174,9 +187,6 @@ export const storageOf = async (
     count("workspace_db", database);
   }
   return {
-    includedBytes: storageIncludedBytes,
-    overageStepBytes: storageOverageStepBytes,
-    overageStepEur: storageOverageStepEur,
     totalBytes: categories.reduce((sum, { bytes }) => sum + bytes, 0),
     reclaimableCacheBytes: categories.reduce(
       (sum, { reclaimableBytes }) => sum + reclaimableBytes,
@@ -188,48 +198,72 @@ export const storageOf = async (
   };
 };
 
-/** Admins only, Grasp staff among them: whoever else asks is refused, and logged. */
-export const requireStorageAdmin = (by: Identity): void => {
-  if (!isAdmin(by.role)) {
-    log.warn("org_settings.refused", { actor: by.userId, kind: "storage" });
-    throw roleErrors.create("role.forbidden");
-  }
-};
-
 /**
- * Deletes every clearable cache entry (`isClearable`), a page at a time
- * as it is listed, for `by`, then counts the storage again. Audited once
- * when it deleted anything, even when a later page failed.
+ * Deletes every clearable cache entry (`isClearable`) in batches of up to
+ * `pageSize` across both cache prefixes, recording each deleted batch in
+ * core's audit outbox right after its R2 delete so a partial failure or
+ * isolate cutoff still leaves completed deletes audited. Then counts the
+ * storage again.
  */
 export const clearCaches = async (
   env: Env,
-  by: Identity
+  by: Identity,
+  limits: StorageLimits = {}
 ): Promise<ClearCachesResult> => {
+  const batchSize = limits.pageSize ?? storagePageSize;
+  const db = drizzle(env.DB);
+  const actor = actorOf(by);
   let freedBytes = 0;
   let deletedCount = 0;
-  const clearPage = async (objects: readonly R2Object[]): Promise<void> => {
-    const clearable = objects.filter(isClearable);
-    if (clearable.length === 0) {
+  let pendingKeys: string[] = [];
+  let pendingBytes = 0;
+
+  const flushBatch = async (): Promise<void> => {
+    if (pendingKeys.length === 0) {
       return;
     }
-    await env.FILES.delete(clearable.map(({ key }) => key));
-    deletedCount += clearable.length;
-    freedBytes += clearable.reduce((sum, { size }) => sum + size, 0);
+    const keys = pendingKeys;
+    const bytes = pendingBytes;
+    pendingKeys = [];
+    pendingBytes = 0;
+    await env.FILES.delete(keys);
+    deletedCount += keys.length;
+    freedBytes += bytes;
+    await keepAuditEvent(env, db, {
+      actor,
+      action: "org_settings.storage_caches.cleared",
+      target: { type: "organization", id: organizationId },
+      detail: { freedBytes: bytes, deletedCount: keys.length },
+    });
   };
-  try {
-    for (const prefix of [buildCachePrefix, spokenLinesPrefix]) {
-      // oxlint-disable-next-line no-await-in-loop -- one prefix after the other
-      await eachPage(env.FILES, { prefix, withMetadata: true }, clearPage);
+
+  const queuePage = async (objects: readonly R2Object[]): Promise<void> => {
+    for (const object of objects) {
+      if (!isClearable(object)) {
+        continue;
+      }
+      pendingKeys.push(object.key);
+      pendingBytes += object.size;
+      if (pendingKeys.length >= batchSize) {
+        // oxlint-disable-next-line no-await-in-loop -- flush full R2 batch before continuing
+        await flushBatch();
+      }
     }
-  } finally {
-    if (deletedCount > 0) {
-      await keepAuditEvent(env, drizzle(env.DB), {
-        actor: actorOf(by),
-        action: "org_settings.storage_caches.cleared",
-        target: { type: "organization", id: organizationId },
-        detail: { freedBytes, deletedCount },
-      });
-    }
+  };
+
+  for (const prefix of [buildCachePrefix, spokenLinesPrefix]) {
+    // oxlint-disable-next-line no-await-in-loop -- one prefix after the other
+    await eachPage(
+      env.FILES,
+      { ...limits, prefix, withMetadata: true },
+      queuePage
+    );
   }
-  return { freedBytes, deletedCount, storage: await storageOf(env) };
+  await flushBatch();
+
+  return {
+    freedBytes,
+    deletedCount,
+    storage: await storageOf(env, new Date(), limits),
+  };
 };

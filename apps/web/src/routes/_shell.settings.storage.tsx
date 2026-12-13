@@ -9,8 +9,8 @@ import { StorageSettings } from "../settings/storage-card.tsx";
 
 // Settings → Storage, for admins: what the organization stores, counted by
 // core when the page opens (`orgSettings.storage()`), as one card
-// (settings/storage-card.tsx), and the plan's allowance under it. Reached
-// from Billing's plan and the Settings sidebar.
+// (settings/storage-card.tsx). Reached from Billing and the Settings
+// sidebar.
 
 const StoragePage = () => {
   const { t } = useLingui();
@@ -25,9 +25,9 @@ const StoragePage = () => {
   return <StorageSettings initial={page.data} />;
 };
 
-/** The storage card, then the allowance. */
+/** The storage card while loading. */
 const StoragePending = () => (
-  <PageSkeletonSettings sections={[{ rows: 4, title: false }, 3]} />
+  <PageSkeletonSettings sections={[{ rows: 4, title: false }]} />
 );
 
 export const Route = createFileRoute("/_shell/settings/storage")({

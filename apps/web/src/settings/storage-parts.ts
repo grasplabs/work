@@ -17,8 +17,8 @@ import { msg } from "@lingui/core/macro";
 
 // Settings › Storage's parts as the page names and draws them: each one's
 // name, its mark and its ink (styles.css, which the dot matrix reads by
-// name), and how the page writes sizes and prices: in the units the plan
-// counts in, where a gigabyte is 10^9 bytes, as R2's are.
+// name), and how the page writes sizes in decimal units (1 GB = 10^9
+// bytes, as R2 counts them), plus reading Damsko's CSS duration tokens.
 
 /** A part of the storage, as the page shows it. */
 interface StoragePart {
@@ -83,9 +83,8 @@ const byteUnits = [
 ] as const;
 
 /**
- * A size as the plan counts it, in the page's language: "512 bytes",
- * "14.2 GB". A step up from where it would round to a thousand, so it
- * never reads "1,000 MB".
+ * A size in decimal units, in the page's language: "512 bytes", "14.2 GB".
+ * Steps up before it would round to a thousand, so it never reads "1,000 MB".
  */
 export const storageBytes = (bytes: number): string => {
   let value = Math.max(0, bytes);
@@ -102,10 +101,24 @@ export const storageBytes = (bytes: number): string => {
   }).format(unit === 0 ? Math.round(value) : value);
 };
 
-/** An amount in euros, whole: "€200". */
-export const euros = (amount: number): string =>
-  new Intl.NumberFormat(i18n.locale, {
-    style: "currency",
-    currency: "EUR",
-    maximumFractionDigits: 0,
-  }).format(amount);
+/**
+ * Parses a CSS time value (`"300ms"`, `"0.3s"`) to milliseconds, returning
+ * `fallback` when the property is unset or unreadable (as in tests without
+ * stylesheets).
+ */
+export const durationTokenMs = (
+  element: Element,
+  name: `--damsko-duration-${string}`,
+  fallback: number
+): number => {
+  const raw = getComputedStyle(element).getPropertyValue(name).trim();
+  if (raw.endsWith("ms")) {
+    const parsed = Number(raw.slice(0, -2));
+    return Number.isFinite(parsed) && parsed >= 0 ? parsed : fallback;
+  }
+  if (raw.endsWith("s")) {
+    const parsed = Number(raw.slice(0, -1)) * 1000;
+    return Number.isFinite(parsed) && parsed >= 0 ? parsed : fallback;
+  }
+  return fallback;
+};

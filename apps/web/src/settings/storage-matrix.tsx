@@ -9,8 +9,12 @@ import { useEffect, useLayoutEffect, useRef } from "react";
 
 import { lightness, rgb, token } from "../brain/dot-ink.ts";
 import { StoragePaint } from "./storage-paint.ts";
-import type { MatrixData, MatrixInks } from "./storage-paint.ts";
-import { storageParts } from "./storage-parts.ts";
+import type {
+  MatrixData,
+  MatrixDurations,
+  MatrixInks,
+} from "./storage-paint.ts";
+import { durationTokenMs, storageParts } from "./storage-parts.ts";
 
 // Settings › Storage's dither (storage-paint.ts) in its tray: a sunken
 // well of the card, the canvas filling it edge to edge at the screen's own
@@ -57,10 +61,23 @@ const inksOf = (element: Element): MatrixInks => ({
   dark: lightness(rgb(token(element, "--damsko-card"))) < 0.5,
 });
 
-/** What the matrix stands for: each part's bytes, against the plan's storage or all that is stored. */
+/** Motion lengths read from Damsko's CSS duration tokens, each within 300 ms. */
+const durationsOf = (element: Element): MatrixDurations => {
+  const open = durationTokenMs(element, "--damsko-duration-open", 300);
+  return {
+    reveal: open,
+    work: open,
+    settle: open,
+    hover: durationTokenMs(element, "--damsko-duration-hover", 150),
+    dissolveSpread: durationTokenMs(element, "--damsko-duration-mark", 200),
+    dissolveJitter: durationTokenMs(element, "--damsko-duration-stagger", 90),
+    drift: durationTokenMs(element, "--damsko-duration-ui", 250),
+  };
+};
+
+/** What the matrix stands for: each part's bytes, in order. */
 const dataOf = (summary: OrgStorageSummary): MatrixData => ({
   parts: summary.categories.map(({ id, bytes }) => ({ id, bytes })),
-  capacity: summary.includedBytes,
 });
 
 const reducedMotion = (): boolean =>
@@ -75,7 +92,12 @@ const paintOn = (
   canvas: HTMLCanvasElement,
   paintRef: { current: StoragePaint | undefined }
 ): (() => void) => {
-  const paint = new StoragePaint(canvas, inksOf(canvas), reducedMotion());
+  const paint = new StoragePaint(
+    canvas,
+    inksOf(canvas),
+    durationsOf(canvas),
+    reducedMotion()
+  );
   paintRef.current = paint;
   const measure = (): void => {
     const { width, height } = canvas.getBoundingClientRect();
@@ -95,10 +117,16 @@ const paintOn = (
   });
   const scheme = matchMedia("(prefers-color-scheme: dark)");
   scheme.addEventListener("change", recolour);
+  const motion = matchMedia("(prefers-reduced-motion: reduce)");
+  const onMotion = (): void => {
+    paint.setReduced(motion.matches);
+  };
+  motion.addEventListener("change", onMotion);
   return () => {
     resized.disconnect();
     themeWatch.disconnect();
     scheme.removeEventListener("change", recolour);
+    motion.removeEventListener("change", onMotion);
     paint.destroy();
     paintRef.current = undefined;
   };

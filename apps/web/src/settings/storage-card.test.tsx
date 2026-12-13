@@ -33,23 +33,27 @@ const gigabyte = 1_000_000_000;
 /** Storage holding `parts`' bytes (every other part empty), `reclaimable` of the caches clearable. */
 const summaryOf = (
   parts: Partial<Record<StorageCategoryId, number>>,
-  reclaimable: number
+  reclaimable: number,
+  { truncated = false }: { truncated?: boolean } = {}
 ): OrgStorageSummary => {
-  const categories = storageCategoryIds.map((id): StorageCategory => ({
-    id,
-    bytes: parts[id] ?? 0,
-    count: (parts[id] ?? 0) > 0 ? 12 : 0,
-    largestBytes: Math.round((parts[id] ?? 0) / 4),
-    reclaimableBytes: id === "caches" ? reclaimable : 0,
-  }));
+  const categories = storageCategoryIds.map((id): StorageCategory => {
+    const bytes = parts[id] ?? 0;
+    let count = 0;
+    if (bytes > 0) {
+      count = id === "workspace_db" ? 1 : 12;
+    }
+    return {
+      id,
+      bytes,
+      count,
+      reclaimableBytes: id === "caches" ? reclaimable : 0,
+    };
+  });
   return {
-    includedBytes: 500 * gigabyte,
-    overageStepBytes: 100 * gigabyte,
-    overageStepEur: 200,
     totalBytes: categories.reduce((sum, { bytes }) => sum + bytes, 0),
     reclaimableCacheBytes: reclaimable,
     scannedAt: "2026-12-10T09:00:00.000Z",
-    truncated: false,
+    truncated,
     categories,
   };
 };
@@ -76,7 +80,8 @@ const fakeSettings = (stored: OrgStorageSummary) => {
             id === "caches" ? bytes - (caches?.reclaimableBytes ?? 0) : bytes,
           ])
         ),
-        0
+        0,
+        { truncated: current.truncated }
       );
       return {
         freedBytes,
@@ -161,7 +166,7 @@ const press = async (name: string): Promise<void> => {
   await settled();
 };
 
-const text = (): string => document.body.textContent ?? "";
+const text = (): string => wordsOf(document.body);
 
 describe("Settings › Storage", () => {
   afterEach(() => {
@@ -172,7 +177,7 @@ describe("Settings › Storage", () => {
     document.body.innerHTML = "";
   });
 
-  it("says what is stored against the plan, part by part", async () => {
+  it("shows what is stored, part by part, with its scope note and no pricing", async () => {
     const { session } = fakeSettings(
       summaryOf(
         {
@@ -186,18 +191,20 @@ describe("Settings › Storage", () => {
     await shown(session);
     const legend = [...document.querySelectorAll("li button")].map(wordsOf);
     expect({
-      total: text().includes("126 GB"),
-      plan: text().includes("of 500 GB used"),
-      available: text().includes("374 GB available · Included in your plan"),
+      total: text().includes("126 GB stored"),
+      files: text().includes("24 files stored across your deployment"),
       legend,
       reclaim: text().includes(
         "Caches are using 3 GB. Apps and voice rebuild them automatically when needed."
       ),
-      overage: text().includes("€200 a month per 100 GB"),
+      scope: text().includes(
+        "Counts stored files, Brain files and index, the audit archive, and the main database. Chat conversations and the Brain's own database aren't counted."
+      ),
+      hasEuro: text().includes("€"),
+      hasPlanLimit: text().includes("500 GB"),
     }).toStrictEqual({
       total: true,
-      plan: true,
-      available: true,
+      files: true,
       legend: [
         "Brain sources120 GB",
         "Brain index0 bytes",
@@ -210,11 +217,13 @@ describe("Settings › Storage", () => {
         "Database2 GB",
       ],
       reclaim: true,
-      overage: true,
+      scope: true,
+      hasEuro: false,
+      hasPlanLimit: false,
     });
   });
 
-  it("says what a part holds while it is pointed at, and keeps it when pressed", async () => {
+  it("says what a part holds while it is pointed at, and keeps it when pressed, without single-file sizes", async () => {
     const { session } = fakeSettings(
       summaryOf({ chat_files: 8 * gigabyte }, 0)
     );
@@ -226,9 +235,8 @@ describe("Settings › Storage", () => {
       chat?.dispatchEvent(new FocusEvent("focusin", { bubbles: true }));
       await Promise.resolve();
     });
-    const pointed = text().includes(
-      "Chat attachments · 8 GB · 12 files · Largest 2 GB"
-    );
+    const pointed = text().includes("Chat attachments · 8 GB · 12 files");
+    const hasLargest = text().includes("Largest");
     await act(async () => {
       chat?.dispatchEvent(new FocusEvent("focusout", { bubbles: true }));
       await Promise.resolve();
@@ -237,16 +245,61 @@ describe("Settings › Storage", () => {
     await press("Chat attachments8 GB");
     expect({
       pointed,
+      hasLargest,
       left,
-      pinned: text().includes(
-        "Chat attachments · 8 GB · 12 files · Largest 2 GB"
-      ),
+      pinned: text().includes("Chat attachments · 8 GB · 12 files"),
       pressed: chat?.getAttribute("aria-pressed"),
     }).toStrictEqual({
       pointed: true,
+      hasLargest: false,
       left: false,
       pinned: true,
       pressed: "true",
+    });
+  });
+
+  it("marks every figure as a minimum and explains next steps when the scan was cut off", async () => {
+    const { session } = fakeSettings(
+      summaryOf(
+        { brain_sources: 200 * gigabyte, caches: 5 * gigabyte },
+        4 * gigabyte,
+        { truncated: true }
+      )
+    );
+    await shown(session);
+    const brain = [...document.querySelectorAll("li button")].find((each) =>
+      each.textContent?.startsWith("Brain sources")
+    );
+    await act(async () => {
+      brain?.dispatchEvent(new FocusEvent("focusin", { bubbles: true }));
+      await Promise.resolve();
+    });
+    const focused = text().includes(
+      "Brain sources · At least 200 GB · at least 12 files"
+    );
+    await act(async () => {
+      brain?.dispatchEvent(new FocusEvent("focusout", { bubbles: true }));
+      await Promise.resolve();
+    });
+    const legend = [...document.querySelectorAll("li button")].map(wordsOf);
+    expect({
+      total: text().includes("At least 205 GB stored"),
+      idle: text().includes("At least 24 files counted across your deployment"),
+      focused,
+      note: text().includes(
+        "Only the first 50,000 files per storage area were counted, so every figure here is a minimum. Clear caches or remove unused files and rescan, or contact Grasp for a full count."
+      ),
+      caches: text().includes(
+        "Caches are using at least 4 GB. Apps and voice rebuild them automatically when needed."
+      ),
+      everyLegendHasAtLeast: legend.every((row) => row.includes("At least ")),
+    }).toStrictEqual({
+      total: true,
+      idle: true,
+      focused: true,
+      note: true,
+      caches: true,
+      everyLegendHasAtLeast: true,
     });
   });
 
@@ -263,7 +316,7 @@ describe("Settings › Storage", () => {
 
     expect({
       asked,
-      freed: text().includes("Freed 5 GB · 459 GB available"),
+      freed: text().includes("Freed 5 GB"),
       total: text().includes("41 GB"),
       nothingLeft: text().includes("Nothing else needs clearing right now."),
       button: buttonNamed("Clear caches"),

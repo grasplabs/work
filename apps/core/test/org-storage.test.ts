@@ -1,18 +1,17 @@
 import { chatRefSchema } from "@grasp-os/shared/ids";
-import {
-  storageCategoryIds,
-  storageIncludedBytes,
-} from "@grasp-os/shared/org-storage";
+import { storageCategoryIds } from "@grasp-os/shared/org-storage";
 import type {
   ClearCachesResult,
   StorageCategory,
 } from "@grasp-os/shared/org-storage";
+import type { Identity } from "@grasp-os/shared/rpc";
 import { env } from "cloudflare:workers";
 import { beforeEach, describe, expect, it } from "vite-plus/test";
 
 import { buildSweepKey, cacheKeyOf, writeCache } from "../src/build-cache.ts";
 import { chatFileKey } from "../src/chat-file-store.ts";
 import { appFilesPrefix } from "../src/file-host.ts";
+import { clearCaches, storageOf } from "../src/org-storage.ts";
 import { packageFileKey } from "../src/packages/files.ts";
 import { artifactKey } from "../src/sealed-artifacts.ts";
 import { spokenLinesSweepKey, storedKeyOf } from "../src/speech-cache.ts";
@@ -33,8 +32,9 @@ import {
 // reading how much the organization keeps, or clearing it; a clear that
 // deletes what an App's preview runs on, a file that isn't a cache, or a
 // sweep's bookmark; an object counted in the wrong part, or Grasp's model
-// weights counted as the client's; and a clear left out of the audit log,
-// or recorded once per object.
+// weights counted as the client's; a scan that hits its page budget
+// without saying so; and a clear left out of the audit log, recorded once
+// per object, or losing its audit event when a later batch fails.
 
 const idp = mockIdp();
 
@@ -108,9 +108,8 @@ const part = (
   id: StorageCategory["id"],
   bytes: number,
   count: number,
-  largestBytes: number,
   reclaimableBytes = 0
-): StorageCategory => ({ id, bytes, count, largestBytes, reclaimableBytes });
+): StorageCategory => ({ id, bytes, count, reclaimableBytes });
 
 describe("the organization's storage", () => {
   beforeEach(async () => {
@@ -137,32 +136,51 @@ describe("the organization's storage", () => {
       database: {
         count: database?.count,
         kept: (database?.bytes ?? 0) > 0,
-        largest: database?.largestBytes === database?.bytes,
         reclaimable: database?.reclaimableBytes,
       },
       total: storage.totalBytes - (database?.bytes ?? 0),
       reclaimable: storage.reclaimableCacheBytes,
-      included: storage.includedBytes,
       truncated: storage.truncated,
     }).toStrictEqual({
       ids: [...storageCategoryIds],
       parts: [
-        part("brain_sources", 33, 2, 22),
-        part("brain_index", 105, 3, 55),
-        part("app_files", 1000, 2, 700),
-        part("workflow_files", 200, 2, 120),
-        part("chat_files", 50, 1, 50),
+        part("brain_sources", 33, 2),
+        part("brain_index", 105, 3),
+        part("app_files", 1000, 2),
+        part("workflow_files", 200, 2),
+        part("chat_files", 50, 1),
         // The loose entry and the spoken line, never what a preview holds
         // or a sweep's bookmark.
-        part("caches", 1105, 5, 600, 490),
-        part("apps_releases", 90, 4, 30),
-        part("audit_archive", 100, 2, 77),
+        part("caches", 1105, 5, 490),
+        part("apps_releases", 90, 4),
+        part("audit_archive", 100, 2),
       ],
-      database: { count: 1, kept: true, largest: true, reclaimable: 0 },
+      database: { count: 1, kept: true, reclaimable: 0 },
       total: 33 + 105 + 1000 + 200 + 50 + 1105 + 90 + 100,
       reclaimable: 490,
-      included: storageIncludedBytes,
       truncated: false,
+    });
+  });
+
+  it("marks the summary truncated when a bucket exceeds the scan budget", async () => {
+    await Promise.all([
+      put(env.BRAIN_OBJECTS, "sources/a", 10),
+      put(env.BRAIN_OBJECTS, "sources/b", 20),
+      put(env.BRAIN_OBJECTS, "sources/c", 30),
+    ]);
+
+    const summary = await storageOf(env, new Date("2026-12-13T12:00:00.000Z"), {
+      pageSize: 2,
+      pageBudget: 1,
+    });
+    const sources = summary.categories.find(({ id }) => id === "brain_sources");
+
+    expect({
+      truncated: summary.truncated,
+      sources,
+    }).toStrictEqual({
+      truncated: true,
+      sources: part("brain_sources", 30, 2),
     });
   });
 
@@ -199,7 +217,7 @@ describe("the organization's storage", () => {
       deleted: 2,
       gone: [kept.entry, kept.spoken].toSorted(),
       heldKept: true,
-      caches: part("caches", 615, 3, 600),
+      caches: part("caches", 615, 3),
       reclaimable: 0,
       again: [0, 0],
       events: [
@@ -208,6 +226,85 @@ describe("the organization's storage", () => {
           actor: { type: "person", userId: admin.userId },
           target: { type: "organization", id: "organization" },
           detail: { freedBytes: 490, deletedCount: 2 },
+        },
+      ],
+    });
+  });
+
+  it("records completed delete batches even when a later batch fails", async () => {
+    const [first, second, third] = await Promise.all([
+      cacheKeyOf("page-build", ["storage", "batch-1"]),
+      cacheKeyOf("page-build", ["storage", "batch-2"]),
+      cacheKeyOf("page-build", ["storage", "batch-3"]),
+    ]);
+    await Promise.all([
+      writeCache(env, first, "a".repeat(100)),
+      writeCache(env, second, "b".repeat(200)),
+      writeCache(env, third, "c".repeat(300)),
+    ]);
+
+    let deleteCalls = 0;
+    const failingFiles = new Proxy(env.FILES, {
+      get(target, prop, receiver) {
+        if (prop === "list") {
+          return async (options?: R2ListOptions) => await target.list(options);
+        }
+        if (prop === "delete") {
+          return async (keys: string | string[]) => {
+            deleteCalls += 1;
+            if (deleteCalls === 2) {
+              throw new Error("r2-batch-failed");
+            }
+            await target.delete(keys);
+          };
+        }
+        // SAFETY: Proxy get trap delegates untouched R2Bucket properties to the underlying binding.
+        return Reflect.get(target, prop, receiver) as unknown;
+      },
+    });
+    const partialEnv: Env = { ...env, FILES: failingFiles };
+    const admin: Identity = {
+      userId: "admin-partial-test",
+      email: "admin@acme.test",
+      name: "Admin",
+      role: "admin",
+      staff: false,
+      teams: [],
+      expiresAt: "2026-12-13T15:00:00.000Z",
+    };
+
+    let caught: unknown;
+    const events = await auditedDuring(async () => {
+      try {
+        await clearCaches(partialEnv, admin, { pageSize: 2 });
+      } catch (error) {
+        caught = error;
+      }
+    });
+    const remaining = await keysOf(env.FILES);
+    const leftover = await env.FILES.head(remaining[0] ?? "");
+
+    expect({
+      error: caught instanceof Error ? caught.message : undefined,
+      remainingCount: remaining.length,
+      events: events.map(({ action, actor, target, detail }) => ({
+        action,
+        actor,
+        target,
+        detail,
+      })),
+    }).toStrictEqual({
+      error: "r2-batch-failed",
+      remainingCount: 1,
+      events: [
+        {
+          action: "org_settings.storage_caches.cleared",
+          actor: { type: "person", userId: admin.userId },
+          target: { type: "organization", id: "organization" },
+          detail: {
+            freedBytes: 600 - (leftover?.size ?? 0),
+            deletedCount: 2,
+          },
         },
       ],
     });

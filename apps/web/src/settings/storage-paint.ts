@@ -21,18 +21,20 @@ import type { MatrixBlock } from "./storage-layout.ts";
 // bar. Nothing moves unless something happens, and only while it does:
 //
 // - a scan sweeps a light across, left to right: a pass in Damsko's
-//   `arrive` (600 ms) to reveal what was counted, and while a count is
-//   still out, passes in its `work` (1.2 s) until it answers, then on to
-//   the end at the reveal's pace, the new parts behind the light and the
-//   old ones, dimmed, ahead of it;
+//   `open` (300 ms) to reveal what was counted, and while a count is
+//   still out, passes at the same pace until it answers, then on to the
+//   end, the new parts behind the light and the old ones, dimmed, ahead
+//   of it;
 // - pointing at a part (here or in the legend) brightens it and quiets the
 //   rest, in Damsko's `hover` (150 ms);
 // - clearing caches lets the part's clearable columns go, right to left,
-//   each cell drifting up and fading (a sample of them, where a part is
-//   wide); once core answers, the parts after it close up in Damsko's
-//   `open` (300 ms).
+//   across Damsko's `mark` + `stagger` (290 ms), each cell drifting up
+//   and fading in Damsko's `ui` (250 ms); once core answers, the parts
+//   after it close up in Damsko's `open` (300 ms).
 //
-// Under reduced motion every change is drawn at once.
+// All durations are read from Damsko's CSS tokens (`MatrixDurations`),
+// capped at 300 ms, and under reduced motion every change is drawn at
+// once with no animation.
 
 /** A colour's red, green and blue, 0 to 255. */
 export type Rgb = readonly [number, number, number];
@@ -48,10 +50,20 @@ export interface MatrixInks {
   dark: boolean;
 }
 
-/** What the matrix shows: each part's bytes, in order, and what the matrix stands for. */
+/** What the matrix shows: each part's bytes, in order. */
 export interface MatrixData {
   parts: readonly { id: StorageCategoryId; bytes: number }[];
-  capacity: number;
+}
+
+/** Motion lengths in milliseconds, read from Damsko's CSS duration tokens. */
+export interface MatrixDurations {
+  reveal: number;
+  work: number;
+  settle: number;
+  hover: number;
+  dissolveSpread: number;
+  dissolveJitter: number;
+  drift: number;
 }
 
 /** A cell's side, in CSS pixels: rounded to whole screen pixels, one at least. */
@@ -65,19 +77,6 @@ const freeDark = 0.12;
 /** How much of the free room's grain prints. */
 const freeCover = 0.4;
 
-/** A reveal's pass across: Damsko's `arrive`. */
-const revealMs = 600;
-/** A pass while a scan is still out: Damsko's `work`. */
-const workMs = 1200;
-/** Parts closing up where they now stand: Damsko's `open`. */
-const settleMs = 300;
-/** A part brightening under the pointer: Damsko's `hover`. */
-const hoverMs = 150;
-/** How long the clearable columns take to go, right to left, and each dot's own delay at most. */
-const dissolveSpreadMs = 700;
-const dissolveJitterMs = 250;
-/** How long a dot drifts once it let go. */
-const driftMs = 900;
 /** The most cells drifting at once: a wide clear lets a sample of its cells drift, the rest simply go. */
 const mostMotes = 900;
 /** How far behind the scan's light its trail stays lit, in CSS pixels. */
@@ -207,7 +206,8 @@ interface ColumnLook {
 /** The matrix on `canvas`: its parts, and every change to them, painted. */
 export class StoragePaint {
   readonly #canvas: HTMLCanvasElement;
-  readonly #reduced: boolean;
+  readonly #durations: MatrixDurations;
+  #reduced: boolean;
   #inks: MatrixInks;
   #height = 0;
   #ratio = 1;
@@ -238,10 +238,33 @@ export class StoragePaint {
   #frame = 0;
   #paintedAt = 0;
 
-  constructor(canvas: HTMLCanvasElement, inks: MatrixInks, reduced: boolean) {
+  constructor(
+    canvas: HTMLCanvasElement,
+    inks: MatrixInks,
+    durations: MatrixDurations,
+    reduced: boolean
+  ) {
     this.#canvas = canvas;
     this.#inks = inks;
+    this.#durations = durations;
     this.#reduced = reduced;
+  }
+
+  /** Updates whether motion is reduced; when enabled, stops any running animation immediately. */
+  setReduced(reduced: boolean): void {
+    this.#reduced = reduced;
+    if (reduced) {
+      this.#scan = undefined;
+      this.#dissolve = undefined;
+      this.#from = undefined;
+      this.#motes = [];
+      this.#quiet = this.#focus === undefined ? 0 : 1;
+      this.#lit.clear();
+      if (this.#focus !== undefined) {
+        this.#lit.set(this.#focus, 1);
+      }
+      this.#wake();
+    }
   }
 
   /**
@@ -416,7 +439,7 @@ export class StoragePaint {
   #laid(): MatrixBlock[] {
     return this.#data === undefined
       ? []
-      : matrixBlocks(this.#data.parts, this.#data.capacity, this.#columns);
+      : matrixBlocks(this.#data.parts, this.#columns);
   }
 
   /** Where the parts stand at `now`, on their way if they are moving. */
@@ -425,7 +448,8 @@ export class StoragePaint {
     if (from === undefined) {
       return this.#blocks;
     }
-    const progress = clamp01((now - this.#movedAt) / settleMs);
+    const span = Math.max(1, this.#durations.settle);
+    const progress = clamp01((now - this.#movedAt) / span);
     if (progress >= 1) {
       this.#from = undefined;
       return this.#blocks;
@@ -472,9 +496,11 @@ export class StoragePaint {
       return undefined;
     }
     if (scan.endedAt === undefined || scan.endedFrom === undefined) {
-      return ((now - scan.startedAt) / workMs) % 1;
+      return ((now - scan.startedAt) / Math.max(1, this.#durations.work)) % 1;
     }
-    const across = scan.endedFrom + (now - scan.endedAt) / revealMs;
+    const across =
+      scan.endedFrom +
+      (now - scan.endedAt) / Math.max(1, this.#durations.reveal);
     if (across * this.#columns > this.#columns + this.#trail) {
       this.#scan = undefined;
       return undefined;
@@ -522,7 +548,8 @@ export class StoragePaint {
     if (this.#reduced) {
       return false;
     }
-    const step = 1 - Math.exp(-elapsed / (hoverMs / 3));
+    const step =
+      1 - Math.exp(-elapsed / (Math.max(1, this.#durations.hover) / 3));
     let moving = false;
     const settle = (from: number, to: number): number => {
       const next = from + (to - from) * step;
@@ -559,7 +586,8 @@ export class StoragePaint {
     // after it, while a count is still out, sweeps over the parts as they
     // stand, and the answer's pass then shows the new ones behind it.
     const dim =
-      scan !== undefined && (scan.endedAt ?? now) - scan.startedAt < workMs
+      scan !== undefined &&
+      (scan.endedAt ?? now) - scan.startedAt < this.#durations.work
         ? aheadDim
         : 1;
     // The cells and hairlines in screen pixels, the light and motes in CSS ones.
@@ -581,7 +609,8 @@ export class StoragePaint {
     this.#paintMotes(context, now);
     const dissolving =
       this.#dissolve !== undefined &&
-      now - this.#dissolve.startedAt < dissolveSpreadMs + dissolveJitterMs;
+      now - this.#dissolve.startedAt <
+        this.#durations.dissolveSpread + this.#durations.dissolveJitter;
     if (
       easing ||
       this.#scan !== undefined ||
@@ -799,8 +828,8 @@ export class StoragePaint {
       dissolve.columns <= 1 ? 0 : (last - column) / (last - goesFrom);
     const due =
       dissolve.startedAt +
-      order * dissolveSpreadMs +
-      hashOf(column, row, 7) * dissolveJitterMs;
+      order * this.#durations.dissolveSpread +
+      hashOf(column, row, 7) * this.#durations.dissolveJitter;
     if (now < due) {
       return false;
     }
@@ -830,13 +859,14 @@ export class StoragePaint {
 
   /** Each mote where its drift has taken it, fading; those faded out are forgotten. */
   #paintMotes(context: CanvasRenderingContext2D, now: number): void {
-    this.#motes = this.#motes.filter(({ bornAt }) => now - bornAt < driftMs);
+    const drift = Math.max(1, this.#durations.drift);
+    this.#motes = this.#motes.filter(({ bornAt }) => now - bornAt < drift);
     if (this.#motes.length === 0) {
       return;
     }
     let ink: Rgb | undefined;
     for (const mote of this.#motes) {
-      const age = (now - mote.bornAt) / driftMs;
+      const age = (now - mote.bornAt) / drift;
       const seconds = (now - mote.bornAt) / 1000;
       const size = mote.size * (1 - 0.5 * age);
       if (mote.ink !== ink) {
