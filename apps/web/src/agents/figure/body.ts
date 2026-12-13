@@ -1,14 +1,5 @@
 import { BAYER_MATRIX } from "@grasp-os/ui/lib/utils";
 
-import {
-  breathOf,
-  eyeLifeOf,
-  shutOf,
-  stepEye,
-  twitchOf,
-  warmthOf,
-} from "./eye.ts";
-import type { EyeLife } from "./eye.ts";
 import { laterParts } from "./figures.ts";
 import type { Drawn, Hit, OrbMotion, Sphere } from "./solid.ts";
 import { TAU, clamp, missed, noise, sphereHit } from "./solid.ts";
@@ -64,8 +55,6 @@ const PARAMS = [
   "spread",
   "size",
   "wander",
-  "open",
-  "pupil",
 ] as const;
 type Param = (typeof PARAMS)[number];
 type Pose = Record<Param, number>;
@@ -83,8 +72,6 @@ const poses: Record<FigureState, Pose> = {
     spread: 0.94,
     size: 0.96,
     wander: 0,
-    open: 0,
-    pupil: 1,
   },
   idle: {
     key: 1,
@@ -98,8 +85,6 @@ const poses: Record<FigureState, Pose> = {
     spread: 1,
     size: 1,
     wander: 0.15,
-    open: 1,
-    pupil: 1,
   },
   listening: {
     key: 1.08,
@@ -113,8 +98,6 @@ const poses: Record<FigureState, Pose> = {
     spread: 1.07,
     size: 1.04,
     wander: 0.08,
-    open: 1.3,
-    pupil: 1.35,
   },
   thinking: {
     key: 1,
@@ -128,8 +111,6 @@ const poses: Record<FigureState, Pose> = {
     spread: 0.92,
     size: 0.98,
     wander: 0.6,
-    open: 0.9,
-    pupil: 0.8,
   },
   done: {
     key: 1.25,
@@ -143,8 +124,6 @@ const poses: Record<FigureState, Pose> = {
     spread: 1.12,
     size: 1.06,
     wander: 0.1,
-    open: 1,
-    pupil: 1.2,
   },
   // Telling: the light comes round toward you and its surface turns quicker; the voice does the rest (`Body.voice`).
   speaking: {
@@ -159,8 +138,6 @@ const poses: Record<FigureState, Pose> = {
     spread: 1.04,
     size: 1.02,
     wander: 0.12,
-    open: 1.1,
-    pupil: 1.1,
   },
 };
 
@@ -194,24 +171,15 @@ export interface Body {
   seconds: number;
   state: FigureState;
   shape: FigureShape;
-  /** The main agent's orb looks out with one eye (Stephen's own). */
-  eye: boolean;
-  /** Its eye is alive (it looks about, blinks, breathes): never in a still picture. */
-  blinks: boolean;
-  /** Seconds since its pose was last set: the squint of a job done. */
+  /** Seconds in this pose, used for the sleeping orb's breathing light. */
   since: number;
-  /** Where the eye is asked to look, -1 to 1 each way: the pointer, a focused control, or straight out. */
-  look: Lean;
-  /** The eye's life (eye.ts). */
-  life: EyeLife;
   /** How far into thinking it is, 0 to 1, eased: the main agent's thought comes and goes with it. */
   thinking: number;
   /** Where that thought is on its way round, an angle. */
   orbit: number;
   /**
-   * Stephen alive without his eye, as he holds a conversation (the interview's orb): his surface
-   * turns, a thought goes round him while he thinks, his light follows his voice, and he eases
-   * into a pose rather than taking it.
+   * On a card or in the interview, the surface turns. During a conversation, a thought
+   * circles the orb while Stephen thinks and the light follows his voice.
    */
   alive: boolean;
   /** How far his surface has turned, an angle: faster as he attends, thinks and speaks, still asleep. */
@@ -225,16 +193,10 @@ export interface Body {
   morph: number;
 }
 
-/**
- * The main agent thinking: a thought, a small light of its own, goes round its orb on a tilted
- * way, in front and behind, and its eye follows it. Looking away alone (as the other figures
- * think) was too little to see.
- */
+/** A small light travels around the thinking orb on a tilted path. */
 const THOUGHT_SECONDS = 2.6;
 const THOUGHT_WAY = 0.86;
 const THOUGHT_SIZE = 0.14;
-/** The orb is this much smaller while it thinks, so the thought has room to go round. */
-const THOUGHT_ROOM = 0.14;
 
 const thoughtOf = (body: Body): Sphere => {
   const tilt = 1.2;
@@ -256,7 +218,6 @@ export const bodyOf = (
   state: FigureState,
   shape: FigureShape,
   seed = 1,
-  eye = false,
   alive = false,
   motion: OrbMotion = "silk"
 ): Body => ({
@@ -267,13 +228,8 @@ export const bodyOf = (
   seconds: seed * 2.1,
   state,
   shape,
-  eye,
-  blinks: true,
   since: 9,
-  look: { x: 0, y: 0 },
-  life: eyeLifeOf(seed),
   thinking: state === "thinking" ? 1 : 0,
-  // A still picture has it up and to the side, where the eye looks.
   orbit: 0.75,
   alive,
   spin: seed * 0.9,
@@ -322,17 +278,6 @@ export const stepBody = (body: Body, dt: number): void => {
     const toward = body.voiceGoal > body.voice ? 0.06 : 0.22;
     body.voice += (body.voiceGoal - body.voice) * (1 - Math.exp(-dt / toward));
     body.spin += dt * (SPIN * now.speed + SPIN_VOICE * body.voice);
-  }
-  if (body.eye && body.blinks) {
-    const thought = busy && body.shape === "orb" ? thoughtOf(body) : undefined;
-    stepEye(
-      body.life,
-      body.state,
-      dt,
-      body.look,
-      body.since,
-      thought && { x: thought.x * 1.25, y: thought.y * 1.25 + 0.12 }
-    );
   }
 };
 
@@ -488,13 +433,11 @@ const orbParts = (body: Body, size: number): Part[] => {
     y: 0,
     z: 0,
     // Alive, his size stays: the thought goes round him, in front and behind.
-    r: 0.74 * size * (body.eye ? 1 - THOUGHT_ROOM * body.thinking : 1),
+    r: 0.74 * size,
     silk: true,
     ...(body.alive ? { spin: body.spin, motion: body.motion } : {}),
   };
-  return (body.eye || body.alive) && body.thinking > 0.03
-    ? [orb, thoughtOf(body)]
-    : [orb];
+  return body.alive && body.thinking > 0.03 ? [orb, thoughtOf(body)] : [orb];
 };
 
 /** How large its pose makes it: alive, his size stays, whatever the pose. */
@@ -615,7 +558,7 @@ const lit = (
   const nz = hit.nz / length;
   const facing = nx * light.x + ny * light.y + nz * light.z;
   const diffuse = clamp((facing + now.wrap) / (1 + now.wrap));
-  // The gloss: where the light glances off toward the eye.
+  // The gloss where the light reflects toward the viewer.
   const reflected = 2 * facing * nz - light.z;
   const gloss = now.gloss * clamp(reflected) ** 24;
   const rim = now.rim * (1 - nz) ** 2.4;
@@ -623,216 +566,9 @@ const lit = (
   return now.key * diffuse ** 1.2 * grain + gloss + rim;
 };
 
-// ---- The main agent's eye: one, in the middle of its orb, drawn in the same light and dither.
-
-/** How the eye stands this frame: how open, where it looks (-1 to 1 each way), its pupil, its squint, a dream's twitch. */
-interface Gaze {
-  open: number;
-  x: number;
-  y: number;
-  pupil: number;
-  squint: number;
-  twitch: number;
-}
-
-const gazeOf = (body: Body): Gaze => {
-  const { now, life } = body;
-  if (!body.blinks) {
-    // A still picture: open (or shut, asleep), looking out.
-    return {
-      open: now.open,
-      x: 0,
-      y: 0,
-      pupil: now.pupil,
-      squint: warmthOf(body.state),
-      twitch: 0,
-    };
-  }
-  const x = clamp(life.x, -1.2, 1.2);
-  const y = clamp(life.y, -1.2, 1.2);
-  // The lids follow the gaze: looking down lowers the upper lid a little, looking up lifts it.
-  const lids = 1 - 0.3 * Math.max(0, -y) + 0.08 * Math.max(0, y);
-  return {
-    open: now.open * (1 - shutOf(life)) * lids,
-    x,
-    y,
-    pupil: now.pupil,
-    squint: life.squint,
-    twitch: twitchOf(life),
-  };
-};
-
-/** The eye's half width and its open half height, in the orb's radius. */
-// Round, not a person's almond eye: with a full pupil and a clear glint it reads as friendly,
-// where the narrow one stared.
-const EYE_WIDE = 0.33;
-const EYE_HIGH = 0.28;
-const IRIS = 0.21;
-const PUPIL = 0.11;
-const SPARK = 0.055;
-
-/**
- * A fine line round the opening, in cells, in the orb's own shadow: on a bright orb (listening,
- * done) the white of the eye is as light as what is round it, and without the line it was lost.
- */
-const RIM = 0.6;
-
-/** How far round the opening the lids' shading reaches, in the orb's radius. */
-const LID = 0.1;
-
-/** A soft step from 0 to 1 as `x` goes from `low` to `high`. */
-const ramp = (x: number, low: number, high: number) =>
-  clamp((x - low) / (high - low));
-
-/**
- * The eye at list size: a bright opening in a band of the orb's shadow, and a pupil. A cell of
- * shadow stands for the lids (not night): any softer and it blurs into the orb at 24 pixels.
- */
-const smallEyeLight = (
-  gaze: Gaze,
-  u: number,
-  v: number,
-  light: number,
-  cell: number
-): number | undefined => {
-  const across = 1 - (u / EYE_WIDE) ** 2;
-  if (across <= 0) {
-    return undefined;
-  }
-  if (gaze.open < 0.12) {
-    return Math.abs(v + EYE_HIGH * 0.2 * across) < cell * 0.6
-      ? light * 0.3
-      : undefined;
-  }
-  const inside = EYE_HIGH * Math.max(1, gaze.open) * across - Math.abs(v);
-  if (inside < -cell * 0.5) {
-    return undefined;
-  }
-  if (inside < cell * 0.5) {
-    return light * (v > 0 ? 0.25 : 0.5);
-  }
-  return Math.hypot(u - gaze.x * cell, v - gaze.y * cell) < cell * 1.1
-    ? 0
-    : 0.5 + 0.6 * light;
-};
-
-/** The lids round the opening: the upper a soft band of the orb's own shadow, the lower lighter. */
-const lidLight = (
-  outside: number,
-  upper: boolean,
-  light: number
-): number | undefined => {
-  const fade = ramp(outside, 0, LID);
-  if (fade >= 1) {
-    return undefined;
-  }
-  return upper
-    ? light * (0.8 + 0.2 * fade ** 1.5)
-    : light * (0.8 + 0.2 * fade) + 0.06 * (1 - fade);
-};
-
-/**
- * What the eye makes of a cell on the orb at (u, v), in the orb's radius: undefined where the
- * orb's own light shows, else the light it takes. It is drawn on the sphere, not over it: placed by
- * the surface's own angles (so it narrows a little toward the limb), every part lit by the orb's
- * light at that cell, and no outline: the opening shows by the sclera's light against the lids'
- * shading.
- */
-const eyeLight = (
-  gaze: Gaze,
-  flatU: number,
-  flatV: number,
-  light: number,
-  cell: number
-): number | undefined => {
-  // The whole eye shifts a hair with its gaze, so it turns its attention, not just its pupil.
-  const u = Math.asin(clamp(flatU, -0.99, 0.99)) - gaze.x * 0.035;
-  const v = Math.asin(clamp(flatV, -0.99, 0.99)) - gaze.y * 0.03;
-  // Under a dozen cells to the orb's radius (24 pixels) an iris is a smudge: a bolder eye.
-  if (cell > 1 / 12) {
-    return smallEyeLight(gaze, u / 1.25, v / 1.25, light, cell / 1.25);
-  }
-  const across = 1 - (u / EYE_WIDE) ** 2;
-  if (across <= 0) {
-    return undefined;
-  }
-  // Shut: the lids meet in a seam of shadow, curved a little down, the upper lid shaded above it.
-  if (gaze.open < 0.12) {
-    const below = v + EYE_HIGH * 0.28 * across - gaze.twitch * 0.02 * across;
-    if (Math.abs(below) < cell * 0.8) {
-      return light * 0.3;
-    }
-    return below > 0 && below < LID * across
-      ? light * (0.6 + 0.4 * ramp(below, 0, LID * across))
-      : undefined;
-  }
-  // Glad, the lower lid rises and arcs up in the middle, as a cheek pushes it: the opening
-  // narrows toward a crescent, the way eyes smile.
-  const reach = EYE_HIGH * gaze.open * across;
-  const lower = -reach * (1 - gaze.squint) + reach * 0.5 * gaze.squint;
-  const inside = Math.min(reach - v, v - lower);
-  if (inside <= 0) {
-    return lidLight(
-      -inside / Math.max(0.3, across),
-      v > (reach + lower) / 2,
-      light
-    );
-  }
-  if (inside < cell * RIM) {
-    return Math.min(light, 1) * 0.22;
-  }
-  // The upper lid's shadow falls on the top of the opening.
-  const shade =
-    v > 0
-      ? 0.9 + 0.1 * ramp(inside, 0, 0.07)
-      : 0.85 + 0.15 * ramp(inside, 0, 0.05);
-  const ix = gaze.x * (EYE_WIDE - IRIS) * 0.75;
-  const iy = gaze.y * Math.max(0, EYE_HIGH * gaze.open - IRIS) * 0.75;
-  const fromIris = Math.hypot(u - ix, v - iy);
-  if (
-    Math.hypot(u - ix + IRIS * 0.35, v - iy - IRIS * 0.35) <
-    SPARK + cell * 0.3
-  ) {
-    return 1.2;
-  }
-  if (fromIris < PUPIL * gaze.pupil) {
-    return 0;
-  }
-  if (fromIris < IRIS) {
-    // Kept dark on a bright orb, so the pupil and the glint stay clear.
-    return (0.12 + 0.22 * Math.min(light, 1)) * shade;
-  }
-  return (0.32 + 0.8 * light) * shade;
-};
-
-/**
- * The light of a cell of the main agent: on its orb the eye's, where the eye is; on its thought a
- * light of its own, bright at the middle whatever side the orb is lit from, with a dark edge that
- * keeps it apart from the orb where it passes in front of the lit side.
- */
-const mainLight = (
-  orb: Sphere,
-  onOrb: boolean,
-  front: Hit,
-  gaze: Gaze,
-  x: number,
-  y: number,
-  shone: number,
-  cell: number
-): number => {
-  if (!onOrb) {
-    return front.nz < 0.42 ? 0.12 : 0.3 + 0.8 * front.nz ** 1.6;
-  }
-  return (
-    eyeLight(
-      gaze,
-      (x - orb.x) / orb.r,
-      (y - orb.y) / orb.r,
-      shone,
-      cell / orb.r
-    ) ?? shone
-  );
-};
+/** The circling thought has a bright centre and a dark edge, even on the lit side of the orb. */
+const thoughtLight = (front: Hit): number =>
+  front.nz < 0.42 ? 0.12 : 0.3 + 0.8 * front.nz ** 1.6;
 
 /** The glow round a figure: how fast it fades (figure units), its gain, and the floor a lit dot clears. */
 const GLOW_FADE = 0.11;
@@ -985,11 +721,7 @@ const paintScene = (
   from: number,
   to: number
 ): void => {
-  // The main agent breathes in its sleep: its light rising and falling, slowly.
-  const breathing = body.eye && body.blinks && body.state === "asleep";
-  const now = breathing
-    ? { ...body.now, key: body.now.key * (1 + 0.1 * breathOf(body.life)) }
-    : aliveNow(body);
+  const now = aliveNow(body);
   const drift = 0.04 + 0.5 * now.wander;
   const az = now.az + drift * Math.sin(body.seconds * 0.55) + lean.x * 0.45;
   const el =
@@ -1017,9 +749,7 @@ const paintScene = (
     parts.filter((part) => part.kind === "drawn" && part.rough === true)
   );
   const sight: Seen = { front: undefined, part: undefined, nearest: 9 };
-  const gaze = gazeOf(body);
-  const orb =
-    (body.eye || body.alive) && body.shape === "orb" ? parts[0] : undefined;
+  const thought = body.shape === "orb" ? parts[1] : undefined;
   for (let row = from; row < to; row += 1) {
     if ((row - from) % TILE === 0) {
       markBand(
@@ -1069,20 +799,10 @@ const paintScene = (
       front.surface?.();
       // Its outline catches the rim light too, so a solid lit from behind still has an edge.
       const outline = now.rim * clamp(1 + front.edge / (cell * 2));
-      const shone = lit(now, light, front) * (front.tone ?? 1) + outline;
-      let value = shone;
-      if (orb?.kind === "sphere" && (body.eye || frontPart !== orb)) {
-        value = mainLight(
-          orb,
-          frontPart === orb,
-          front,
-          gaze,
-          x,
-          y,
-          shone,
-          cell
-        );
-      }
+      const value =
+        thought !== undefined && frontPart === thought
+          ? thoughtLight(front)
+          : lit(now, light, front) * (front.tone ?? 1) + outline;
       const level = clamp(Math.floor(value * 5 + threshold - 0.15), 0, 5);
       out[at] = level + 1;
     }
@@ -1110,11 +830,8 @@ export const paintStill = (
   shape: FigureShape,
   n: number,
   out: Uint8Array,
-  eye = false,
   motion?: OrbMotion
 ): void => {
-  const body = bodyOf(state, shape, 1, eye, motion !== undefined, motion);
-  // A still picture never blinks or looks about: open (or shut, asleep), looking out.
-  body.blinks = false;
+  const body = bodyOf(state, shape, 1, motion !== undefined, motion);
   paintBody(body, { x: 0, y: 0 }, n, out);
 };

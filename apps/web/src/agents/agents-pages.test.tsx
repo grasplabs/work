@@ -624,8 +624,7 @@ describe("the company's agents, on pages of their own", () => {
       expect({
         shape: orb?.dataset.shape,
         palette: orb?.dataset.palette,
-        eye: orb?.dataset.eye !== undefined,
-      }).toStrictEqual({ shape: "orb", palette: "evergreen", eye: false });
+      }).toStrictEqual({ shape: "orb", palette: "evergreen" });
       const organization = {
         tabs: tabs(),
         cards: cards(),

@@ -12,7 +12,7 @@ import type { FigureShape, OrbMotion } from "./body.ts";
 // `figure-<shape>-<palette>`, so a look needs nothing new from core. A new
 // agent's look is drawn from its name while it is being made (it has no id
 // yet), then kept. Stephen, the company's first agent, always has an
-// eyeless evergreen orb. A new agent's palette is never his evergreen,
+// evergreen orb. A new agent's palette is never his evergreen,
 // nor moon's greys, which read as asleep.
 // On its card every agent is an alive orb in its palette, its surface
 // moving in a way of its own (`motionOf`): Stephen's silk, any other one
@@ -37,8 +37,6 @@ export type AgentFigurePalette = (typeof agentFigurePalettes)[number];
 export interface AgentFigureLook {
   shape: FigureShape;
   palette: AgentFigurePalette;
-  /** Whether the orb has an eye. */
-  eye?: boolean;
 }
 
 // The warm lights of ember and amber: the Brain's heat and glow.

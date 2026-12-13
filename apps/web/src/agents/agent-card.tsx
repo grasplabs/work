@@ -29,7 +29,7 @@ import type { AgentFigureLook } from "./figure/look.ts";
 // One agent as a compact desk card, on the rhythm of the Apps and Skills
 // grids: its words at the start (its name with how it stands, its job in
 // two lines, then whom it answers and when it works on its own, quiet) and
-// at the end its orb, the onboarding's living orb without an eye, in the
+// at the end its orb, the same living orb as in onboarding, in the
 // agent's own palette and turning in a way of its own (figure/). Paused,
 // the orb is still and grey. The whole card is one link. Resting on
 // it or reaching it with the keys, a few facts take the words' place,
@@ -479,7 +479,6 @@ export const AgentCard = ({
         />
         <AgentFigure
           alive
-          follow={false}
           look={orb}
           motion={motion}
           size="card"

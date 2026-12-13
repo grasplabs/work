@@ -86,7 +86,6 @@ const watchPage = () => {
     },
     passive
   );
-  // A touch is looked at for a moment, then the eye comes back to the person.
   window.addEventListener(
     "pointerdown",
     (event) => {
@@ -99,7 +98,6 @@ const watchPage = () => {
     },
     passive
   );
-  // The pointer leaving the window: back to looking out.
   document.documentElement.addEventListener(
     "pointerleave",
     () => {
@@ -107,7 +105,7 @@ const watchPage = () => {
     },
     passive
   );
-  // The keyboard: it looks toward the control just focused (measured once, here, not in the loop).
+  // Measure the focused control once, outside the frame loop.
   document.addEventListener(
     "focusin",
     (event) => {
@@ -127,19 +125,14 @@ const watchPage = () => {
 };
 
 /** Where the attention is, seen from a figure's box: -1 to 1 each way, or straight out once it rests. */
-const attentionFrom = (
-  box: DOMRect,
-  reach: number,
-  now: number
-): { x: number; y: number } => {
+const attentionFrom = (box: DOMRect, now: number): { x: number; y: number } => {
   if (!pointer.seen || now - pointer.at > pointer.rest) {
     return { x: 0, y: 0 };
   }
   const dx =
-    (pointer.x - (box.left + box.width / 2)) / Math.max(reach, box.width * 1.6);
+    (pointer.x - (box.left + box.width / 2)) / Math.max(200, box.width * 1.6);
   const dy =
-    -(pointer.y - (box.top + box.height / 2)) /
-    Math.max(reach, box.height * 1.6);
+    -(pointer.y - (box.top + box.height / 2)) / Math.max(200, box.height * 1.6);
   return { x: Math.max(-1, Math.min(1, dx)), y: Math.max(-1, Math.min(1, dy)) };
 };
 
@@ -265,7 +258,7 @@ const ratioOf = () => Math.max(1, Math.round(window.devicePixelRatio || 1));
 
 /** A figure, live on `canvas`. */
 export interface LiveFigure {
-  pose: (state: FigureState, shape: FigureShape, eye?: boolean) => void;
+  pose: (state: FigureState, shape: FigureShape) => void;
   /** New colours: a live figure eases into them (`FADE_MS`), a still one takes them at once. */
   recolour: (colours: readonly string[]) => void;
   stop: () => void;
@@ -284,8 +277,6 @@ export const mountFigure = (
     seed: number;
     /** One picture of its pose, never stepped: a list of many figures. */
     still?: boolean;
-    /** The main agent's eye, on its orb. */
-    eye?: boolean;
     /** Alive, its surface turning (`Body.alive`): Stephen in a conversation, an agent on its card. */
     alive?: boolean;
     /** How an alive orb's surface moves as it turns. @default "silk" */
@@ -321,7 +312,6 @@ export const mountFigure = (
     options.state,
     options.shape,
     options.seed,
-    options.eye === true,
     options.alive === true,
     options.motion
   );
@@ -357,7 +347,6 @@ export const mountFigure = (
         body.shape,
         n,
         out,
-        body.eye,
         body.alive ? body.motion : undefined
       );
     } else {
@@ -371,19 +360,12 @@ export const mountFigure = (
       if (reduced) {
         return;
       }
-      // The one that follows: its eye (if it has one) looks where the attention is, on its own
-      // spring, and its light leans after it, eased (only a little, under an eye).
+      // Ease the light toward the pointer or focused control.
       if (options.follow) {
-        const seen = attentionFrom(
-          box,
-          body.eye ? 260 : 200,
-          performance.now()
-        );
-        body.look = seen;
+        const seen = attentionFrom(box, performance.now());
         const ease = 1 - Math.exp(-dt / 0.4);
-        const give = body.eye ? 0.35 : 1;
-        lean.x += (seen.x * give - lean.x) * ease;
-        lean.y += (seen.y * give - lean.y) * ease;
+        lean.x += (seen.x - lean.x) * ease;
+        lean.y += (seen.y - lean.y) * ease;
       }
       if (options.voiceOf !== undefined) {
         body.voiceGoal = Math.max(0, Math.min(1, options.voiceOf()));
@@ -430,9 +412,8 @@ export const mountFigure = (
   };
   draw();
   return {
-    pose: (state, shape, eye = body.eye) => {
+    pose: (state, shape) => {
       setPose(body, state, shape, options.card);
-      body.eye = eye;
       if (reduced) {
         draw();
       }

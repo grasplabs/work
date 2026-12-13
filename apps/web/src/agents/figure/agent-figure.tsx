@@ -13,8 +13,7 @@ import type { AgentFigureLook } from "./look.ts";
 // (look.ts), in one of five poses: asleep, idle, listening, thinking, done.
 // `alive`, an orb's surface turns in its own `motion` (solid.ts): Stephen's
 // silk, or another agent's own. Paused cards show a still, grey orb.
-// A look with an eye (eye.ts) follows the pointer on a spring, glances,
-// blinks, and takes each state as a mood. It paints cells on a small 2D canvas, scaled up
+// It paints cells on a small 2D canvas, scaled up
 // crisp: no WebGL, so a page of any number holds no GPU context. Every
 // figure on the page shares one frame loop, steps only while it is in view
 // and the tab is shown, and repaints only when a cell changed. With reduced
@@ -133,8 +132,8 @@ export interface AgentFigureProps {
    */
   state?: FigureState;
   /**
-   * Turn toward the pointer, a touch, or the control the keyboard focuses.
-   * @default true for a look with an eye, false otherwise
+   * Lean the light toward the pointer, a touch, or the control the keyboard focuses.
+   * @default false
    */
   follow?: boolean;
   /**
@@ -169,7 +168,7 @@ export const AgentFigure = ({
   look,
   size = "md",
   state = "idle",
-  follow: followGiven,
+  follow = false,
   still: stillGiven,
   alive = false,
   voiceOf,
@@ -178,7 +177,6 @@ export const AgentFigure = ({
   style,
 }: AgentFigureProps) => {
   const still = stillGiven ?? isListSize(size);
-  const follow = followGiven ?? look.eye === true;
   const canvas = useRef<HTMLCanvasElement>(null);
   const [live, setLive] = useState<LiveFigure | null>(null);
   // Mounted once per size; a new look or pose reaches the live figure without mounting it again.
@@ -198,7 +196,6 @@ export const AgentFigure = ({
       follow,
       seed: seedOf(first.look),
       still,
-      eye: first.look.eye === true,
       alive: first.alive,
       motion: first.motion,
       ...(first.voiceOf === undefined ? {} : { voiceOf: first.voiceOf }),
@@ -208,10 +205,9 @@ export const AgentFigure = ({
       made.stop();
     };
   }, [size, follow, still]);
-  const eye = look.eye === true;
   useEffect(() => {
-    live?.pose(state, look.shape, eye);
-  }, [live, state, look.shape, eye]);
+    live?.pose(state, look.shape);
+  }, [live, state, look.shape]);
   const asleep = state === "asleep";
   useEffect(() => {
     live?.recolour(
@@ -223,7 +219,6 @@ export const AgentFigure = ({
       data-slot="agent-figure"
       data-shape={look.shape}
       data-palette={look.palette}
-      data-eye={eye ? "" : undefined}
       data-state={state}
       data-motion={alive ? motion : undefined}
       {...(label === undefined

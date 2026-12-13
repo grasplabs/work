@@ -536,7 +536,7 @@ describe("the sidebar's rows", () => {
   });
 
   it.each(["overview", "instructions"])(
-    "shows Stephen's eyeless evergreen orb in the sidebar on his %s page",
+    "shows Stephen's evergreen orb in the sidebar on his %s page",
     async (tab) => {
       const { go } = await sidebarOn("/");
       await act(async () => {
@@ -550,8 +550,7 @@ describe("the sidebar's rows", () => {
       expect({
         shape: mark?.shape,
         palette: mark?.palette,
-        eye: mark?.eye !== undefined,
-      }).toStrictEqual({ shape: "orb", palette: "evergreen", eye: false });
+      }).toStrictEqual({ shape: "orb", palette: "evergreen" });
     }
   );
 
