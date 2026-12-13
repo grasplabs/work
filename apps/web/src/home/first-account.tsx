@@ -1,26 +1,21 @@
+import type { ListedConnection } from "@grasp-os/shared/connect";
 import type { Identity } from "@grasp-os/shared/rpc";
 import { Button } from "@grasp-os/ui/components/button";
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuTrigger,
-} from "@grasp-os/ui/components/dropdown-menu";
-import {
-  BellIcon,
-  CalendarIcon,
-  ChevronDownIcon,
-  FolderIcon,
-  Icon,
-  MailIcon,
-} from "@grasp-os/ui/lib/icons";
 import { useLingui } from "@lingui/react/macro";
-import { useState } from "react";
+import { useRef, useState } from "react";
 
 import { ConnectDialog } from "../connections/connect-dialog.tsx";
 import type { Integration } from "../connections/integrations.ts";
-import { ProviderMark } from "../connections/provider-mark.tsx";
 import { FirstRun, FirstRunExample } from "../first-run.tsx";
+import { WorkMark } from "../work-objects.tsx";
+import { FirstHomeScene } from "./first-home-scene.tsx";
+import { HomeSetup } from "./home-setup.tsx";
+
+// Home before any work account is connected: what Home does for the
+// person, and the one way on, its setup (home-setup.tsx). An app chosen
+// there goes on to its own ConnectDialog. Both stay drawn once opened, so
+// each closes as a dialog does, and focus goes back to the button when
+// either closes; none while the setup hands on to the app's dialog.
 
 export const FirstAccount = ({
   identity,
@@ -30,87 +25,73 @@ export const FirstAccount = ({
   suites: readonly Integration[];
 }) => {
   const { t } = useLingui();
-  const [chosen, setChosen] = useState<Integration | null>(null);
-  const [only] = suites;
-  const app = only?.name;
+  const button = useRef<HTMLButtonElement>(null);
+  const back = () => button.current;
+  const [setting, setSetting] = useState(false);
+  const [handedOn, setHandedOn] = useState(false);
+  // The app chosen last, and the account to sign in to again if that is
+  // what was chosen, kept while its dialog closes.
+  const [chosen, setChosen] = useState<{
+    integration: Integration;
+    again: ListedConnection | undefined;
+  } | null>(null);
+  const [connecting, setConnecting] = useState(false);
   return (
     <>
       <FirstRun
-        title={t`Bring your day together`}
-        description={t`Connect your work account to get started.`}
-        items={["bell", "mail", "calendar", "report", "person"]}
+        title={t`Your day, sorted`}
+        description={t`Everything that needs you, in one place.`}
+        hero={<FirstHomeScene />}
         primary={
-          suites.length === 1 && only !== undefined ? (
-            <Button
-              size="lg"
-              onClick={() => {
-                setChosen(only);
-              }}
-            >{t`Connect ${app}`}</Button>
-          ) : (
-            <DropdownMenu>
-              <DropdownMenuTrigger asChild>
-                <Button size="lg">
-                  {t`Connect my account`}
-                  <Icon icon={ChevronDownIcon} />
-                </Button>
-              </DropdownMenuTrigger>
-              <DropdownMenuContent align="center">
-                {suites.map((suite) => (
-                  <DropdownMenuItem
-                    key={suite.key}
-                    onSelect={() => {
-                      setChosen(suite);
-                    }}
-                  >
-                    <ProviderMark
-                      id={suite.id}
-                      name={suite.name}
-                      logo={suite.logo}
-                    />
-                    {suite.name}
-                  </DropdownMenuItem>
-                ))}
-              </DropdownMenuContent>
-            </DropdownMenu>
-          )
+          <Button
+            ref={button}
+            size="lg"
+            onClick={() => {
+              setHandedOn(false);
+              setSetting(true);
+            }}
+          >
+            {t`Set up Home`}
+          </Button>
         }
       >
-        {[
-          {
-            icon: MailIcon,
-            title: t`Mail`,
-            description: t`Get a draft reply.`,
-          },
-          {
-            icon: CalendarIcon,
-            title: t`Calendar`,
-            description: t`Prepare for your next meeting.`,
-          },
-          {
-            icon: FolderIcon,
-            title: t`Files`,
-            description: t`Get a summary of a document.`,
-          },
-          {
-            icon: BellIcon,
-            title: t`Reminders`,
-            description: t`Snooze a task until later.`,
-          },
-        ].map((example) => (
-          <FirstRunExample key={example.title} {...example} />
-        ))}
+        <FirstRunExample mark={<WorkMark kind="mail" />}>
+          {t`Drafted replies, ready to send`}
+        </FirstRunExample>
+        <FirstRunExample mark={<WorkMark kind="calendar" />}>
+          {t`Meeting invites, ready to send`}
+        </FirstRunExample>
+        <FirstRunExample mark={<WorkMark kind="files" />}>
+          {t`File changes, held for your OK`}
+        </FirstRunExample>
+        <FirstRunExample mark={<WorkMark kind="bell" />}>
+          {t`Put off now, back on time`}
+        </FirstRunExample>
       </FirstRun>
+      <HomeSetup
+        open={setting}
+        identity={identity}
+        suites={suites}
+        handedOn={handedOn}
+        back={back}
+        onConnect={(integration, again) => {
+          setHandedOn(true);
+          setSetting(false);
+          setChosen({ integration, again });
+          setConnecting(true);
+        }}
+        onClose={() => {
+          setSetting(false);
+        }}
+      />
       {chosen === null ? null : (
         <ConnectDialog
-          open
+          open={connecting}
           identity={identity}
-          integration={chosen}
-          onOpenChange={(open) => {
-            if (!open) {
-              setChosen(null);
-            }
-          }}
+          integration={chosen.integration}
+          {...(chosen.again === undefined ? {} : { again: chosen.again })}
+          finalFocus={back}
+          onOpenChange={setConnecting}
         />
       )}
     </>

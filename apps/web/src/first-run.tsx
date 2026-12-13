@@ -1,8 +1,6 @@
 import { Card } from "@grasp-os/ui/components/card";
 import { Heading } from "@grasp-os/ui/components/heading";
 import { Text } from "@grasp-os/ui/components/text";
-import { Icon } from "@grasp-os/ui/lib/icons";
-import type { IconData } from "@grasp-os/ui/lib/icons";
 import { focusRing } from "@grasp-os/ui/lib/styles";
 import {
   colors,
@@ -159,27 +157,21 @@ const TaskLink = ({
 
 export const FirstRunTask = createLink(TaskLink);
 
+/** What a first run's page does for the person, in one line, by its rendered object. */
 export const FirstRunExample = ({
-  icon,
-  title,
-  description,
+  mark,
+  children,
 }: {
-  icon: IconData;
-  title: string;
-  description: string;
+  mark: ReactNode;
+  children: string;
 }) => (
   <li {...stylex.props(styles.row)}>
-    <span aria-hidden="true" {...stylex.props(styles.tile)}>
-      <Icon icon={icon} />
+    <span aria-hidden="true" {...stylex.props(styles.tile, styles.taskTile)}>
+      <span {...stylex.props(styles.mark)}>{mark}</span>
     </span>
-    <div {...stylex.props(styles.words)}>
-      <Text color="default" size="sm" weight="medium" truncate>
-        {title}
-      </Text>
-      <Text color="muted" size="sm" truncate>
-        {description}
-      </Text>
-    </div>
+    <Text color="default" size="sm" weight="medium" truncate>
+      {children}
+    </Text>
   </li>
 );
 

@@ -74,6 +74,31 @@ const rowStateOf = (
     : "reconnect";
 };
 
+/**
+ * How an app stands for this person, as its parts say it: the connection
+ * the company relies on, when it ran out, by how it is fixed (`fixOf`);
+ * else every account counts, and one that ran out beside one that works
+ * needs someone. Undefined with no account. The one rule the Connectors
+ * row, the panel, the page and Home's setup read.
+ */
+export const appStateFor = (
+  integration: Integration,
+  identity: Pick<Identity, "role">,
+  uses?: readonly ConnectionWorkflows[]
+): AppConnection["state"] | undefined => {
+  const primary = primaryOf(integration, uses);
+  if (primary === undefined) {
+    return undefined;
+  }
+  return primary.status === "active"
+    ? rollUp(
+        integration.connections.map((each) =>
+          rowStateOf(each, integration, identity)
+        )
+      )
+    : appStateOf(primary, integration, identity);
+};
+
 /** A promise's value once it settles, for as long as it is the promise given; undefined until then. */
 export const useSettled = <T,>(
   promise: Promise<T> | undefined
@@ -134,18 +159,12 @@ export const useAppOf = (identity: Pick<Identity, "role" | "userId">) => {
       state: rowStateOf(each, integration, identity),
     }));
     const row = rows.find(({ id }) => id === primary?.id);
-    // The one the company relies on, when it ran out, says how to fix it
-    // (`fixOf`); else every account counts: one that ran out beside one that
-    // works needs someone.
     const connection: AppConnection | undefined =
-      row === undefined || primary === undefined
+      row === undefined
         ? undefined
         : {
             ...row,
-            state:
-              primary.status === "active"
-                ? (rollUp(rows.map(({ state }) => state)) ?? row.state)
-                : appStateOf(primary, integration, identity),
+            state: appStateFor(integration, identity, uses) ?? row.state,
           };
     const workflows =
       uses === undefined

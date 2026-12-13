@@ -27,3 +27,26 @@ export const untilShown = async (selector: string): Promise<Element> => {
   });
   return await promise;
 };
+
+/**
+ * Once the document has no element matching `selector`: at once if it
+ * has none, or as the change that takes the last away is made.
+ */
+export const untilGone = async (selector: string): Promise<void> => {
+  if (document.querySelector(selector) === null) {
+    return;
+  }
+  const { promise, resolve } = Promise.withResolvers<boolean>();
+  const watch = new MutationObserver(() => {
+    if (document.querySelector(selector) === null) {
+      watch.disconnect();
+      resolve(true);
+    }
+  });
+  watch.observe(document.body, {
+    subtree: true,
+    childList: true,
+    attributes: true,
+  });
+  await promise;
+};

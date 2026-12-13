@@ -65,12 +65,13 @@ export const loadIntegrations = async (
  * (`brain.tools`, not the whole Brain), as far as the person may read
  * them; for the company's admins, the suites the kickoff names (the
  * onboarding is theirs); and the apps people asked for. A read that fails
- * gives no reasons, never an error.
+ * gives what `last` had of it, else no reasons, never an error.
  */
 export const knownOf = async (
   core: CoreConnection,
   identity: Identity,
-  requests: Promise<Loaded<AppRequest[]>>
+  requests: Promise<Loaded<AppRequest[]>>,
+  last: Known = nothingKnown
 ): Promise<Known> => {
   const [brain, onboarding, asked] = await Promise.all([
     loadFromCore(core, async (session) => await session.brain.tools()),
@@ -79,11 +80,19 @@ export const knownOf = async (
       : undefined,
     requests,
   ]);
-  const { tools, teams } = brain.state === "ready" ? brain.data : nothingKnown;
+  const { tools, teams } = brain.state === "ready" ? brain.data : last;
+  // Only the company's admins read the kickoff's suites.
+  let suites: Known["suites"] = [];
+  if (onboarding !== undefined) {
+    suites =
+      onboarding.state === "ready"
+        ? onboarding.data.context.suites
+        : last.suites;
+  }
   return {
-    suites: onboarding?.state === "ready" ? onboarding.data.context.suites : [],
+    suites,
     tools,
     teams,
-    requests: asked.state === "ready" ? asked.data : [],
+    requests: asked.state === "ready" ? asked.data : last.requests,
   };
 };

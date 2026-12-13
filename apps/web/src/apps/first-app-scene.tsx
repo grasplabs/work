@@ -1,21 +1,10 @@
-import { media } from "@grasp-os/ui/lib/tokens.stylex";
-import { nothing, useReducedMotion } from "@grasp-os/ui/lib/utils";
 import * as stylex from "@stylexjs/stylex";
-import { useEffect, useRef, useState } from "react";
 
-import { AgentOrb } from "../agents/orb/agent-orb.tsx";
-import { useTabShown } from "../use-tab-shown.ts";
+import { SceneOrb, sceneStyles, useScenePlay } from "../first-run-scene.tsx";
 
 // The finished plate is the same scene flattened without its three builders.
 // A return visit in this tab needs just that one image.
 const visit = "grasp.apps.builders";
-const seen = () => {
-  try {
-    return sessionStorage.getItem(visit) !== null;
-  } catch {
-    return false;
-  }
-};
 
 const builders = [
   { palette: "evergreen", yaw: -6, pitch: 8 },
@@ -49,41 +38,11 @@ const layers = [
 export const firstAppBuildMs = 5200;
 
 const styles = stylex.create({
-  scene: {
-    width: "100%",
-    maxWidth: { default: 460, [media.maxSm]: 300 },
-    aspectRatio: "920 / 504",
-    position: "relative",
-    isolation: "isolate",
-    pointerEvents: "none",
-    animationPlayState: "paused",
-  },
-  running: { animationPlayState: "running" },
-  layer: { position: "absolute", display: "block", height: "auto" },
-  plate: {
-    position: "absolute",
-    inset: 0,
-    width: "100%",
-    height: "100%",
-    zIndex: 10,
-  },
-  frame: {
-    position: "absolute",
-    aspectRatio: "1",
-    transformOrigin: "50% 51%",
-    translate: "-50% -51%",
-  },
-  fill: { display: "block", width: "100%", height: "100%" },
-  moving: {
-    animationPlayState: "inherit",
-    animationDuration: `${firstAppBuildMs}ms`,
-    animationTimingFunction: "linear",
-    animationFillMode: "both",
-  },
+  moving: { animationDuration: `${firstAppBuildMs}ms` },
 });
 
 // From the 920 × 504 Blender export. Positions are relative to the scene,
-// pivots and translations to each crop. An Orb fills 69% of its solo frame.
+// pivots and translations to each crop.
 const boxes = stylex.create({
   pencil: {
     left: "29.4565%",
@@ -1711,11 +1670,8 @@ const paths = stylex.create({
   },
 });
 
-type Pose = (typeof builders)[number];
-
 // The eyes ease between the main changes in direction on the same timeline
-// as the props. Only a new gaze needs a viewport point, never a frame loop.
-// Each cue gives the fraction of the build, yaw and pitch.
+// as the props. Each cue gives the fraction of the build, yaw and pitch.
 const glances = {
   evergreen: [
     [0, -24, 9],
@@ -1739,173 +1695,28 @@ const glances = {
   ],
 } as const;
 
-const Builder = ({
-  pose,
-  moving,
-  running,
-}: {
-  pose: Pose;
-  moving: boolean;
-  running: boolean;
-}) => {
-  const frame = useRef<HTMLDivElement>(null);
-  const [lookAt, setLookAt] = useState<{ x: number; y: number }>();
-  const { palette, yaw, pitch } = pose;
-  useEffect(() => {
-    const element = frame.current;
-    if (element === null) {
-      return nothing;
-    }
-    const look = (horizontal: number, vertical: number) => {
-      const box = element.getBoundingClientRect();
-      const radians = Math.PI / 180;
-      setLookAt({
-        x: box.left + box.width * (0.5 + Math.tan(horizontal * radians)),
-        y: box.top + box.height * (0.5 - Math.tan(vertical * radians)),
-      });
-    };
-    if (!moving) {
-      look(yaw, pitch);
-      return nothing;
-    }
-    const [clock] = element.getAnimations?.() ?? [];
-    const progress = Number(clock?.currentTime ?? 0) / firstAppBuildMs;
-    const cues = glances[palette];
-    const [, x, y] = cues.findLast(([at]) => at <= progress) ?? cues[0];
-    look(x, y);
-    if (!running) {
-      return nothing;
-    }
-    const timers = cues
-      .filter(([at]) => at > progress)
-      .map(([at, horizontal, vertical]) =>
-        window.setTimeout(
-          () => {
-            look(horizontal, vertical);
-          },
-          (at - progress) * firstAppBuildMs
-        )
-      );
-    return () => {
-      for (const timer of timers) {
-        window.clearTimeout(timer);
-      }
-    };
-  }, [moving, running, palette, yaw, pitch]);
-  return (
-    <div
-      ref={frame}
-      {...stylex.props(
-        styles.frame,
-        boxes[palette],
-        moving && styles.moving,
-        moving && paths[palette]
-      )}
-    >
-      <AgentOrb live palette={palette} lookAt={lookAt} style={styles.fill} />
-    </div>
-  );
-};
-
 export const FirstAppScene = () => {
-  const hero = useRef<HTMLDivElement>(null);
-  const reduced = useReducedMotion();
-  const shown = useTabShown();
-  const [phase, setPhase] = useState(() =>
-    seen() || reduced || typeof IntersectionObserver === "undefined"
-      ? "still"
-      : "waiting"
+  const { scene, still, moving, running, finish } = useScenePlay(
+    visit,
+    firstAppBuildMs
   );
-  // Switching to reduced motion during the build also ends this visit's play.
-  if (reduced && phase !== "still") {
-    setPhase("still");
-  }
-  const still = reduced || phase === "still";
-  const moving = !still && phase !== "finished";
-  const running = shown && moving && phase === "playing";
-  useEffect(() => {
-    const element = hero.current;
-    if (element === null || phase !== "waiting" || reduced) {
-      return nothing;
-    }
-    let active = true;
-    let deadline: number | undefined;
-    const play = async () => {
-      deadline = window.setTimeout(() => {
-        active = false;
-        setPhase("still");
-      }, 5000);
-      try {
-        await Promise.all(
-          [...element.querySelectorAll("img")].map(async (image) => {
-            await image.decode();
-          })
-        );
-        if (active) {
-          setPhase("playing");
-        }
-      } catch {
-        if (active) {
-          setPhase("still");
-        }
-      }
-      window.clearTimeout(deadline);
-    };
-    const observer = new IntersectionObserver(([entry]) => {
-      if (entry?.isIntersecting === true) {
-        observer.disconnect();
-        void play();
-      }
-    });
-    observer.observe(element);
-    return () => {
-      active = false;
-      window.clearTimeout(deadline);
-      observer.disconnect();
-    };
-  }, [phase, reduced]);
-  // A suppressed CSS animation may never send animationend. Count only
-  // visible time, with a little room for the browser to paint the last frame.
-  const elapsed = useRef(0);
-  useEffect(() => {
-    if (!running) {
-      return nothing;
-    }
-    const start = performance.now();
-    const timer = window.setTimeout(
-      () => {
-        setPhase("finished");
-      },
-      firstAppBuildMs - elapsed.current + 200
-    );
-    return () => {
-      window.clearTimeout(timer);
-      elapsed.current += performance.now() - start;
-    };
-  }, [running]);
-
-  useEffect(() => {
-    if (!running && phase !== "finished" && !still) {
-      return;
-    }
-    try {
-      sessionStorage.setItem(visit, "1");
-    } catch {
-      // Storage can be blocked. The mounted scene still plays only once.
-    }
-  }, [phase, running, still]);
-
   return (
     <div
       aria-hidden="true"
-      ref={hero}
+      ref={scene}
       data-slot="first-run-hero"
-      {...stylex.props(styles.scene, running && styles.running)}
+      {...stylex.props(sceneStyles.scene, running && sceneStyles.running)}
     >
-      {builders.map((pose) => (
-        <Builder
-          key={pose.palette}
-          pose={pose}
+      {builders.map(({ palette, yaw, pitch }) => (
+        <SceneOrb
+          key={palette}
+          palette={palette}
+          yaw={yaw}
+          pitch={pitch}
+          glances={glances[palette]}
+          playMs={firstAppBuildMs}
+          place={boxes[palette]}
+          path={[sceneStyles.moving, styles.moving, paths[palette]]}
           moving={moving}
           running={running}
         />
@@ -1916,7 +1727,7 @@ export const FirstAppScene = () => {
           src="/first-run/builders/built.webp"
           width={920}
           height={504}
-          {...stylex.props(styles.plate)}
+          {...stylex.props(sceneStyles.plate)}
         />
       ) : (
         layers.map(({ name, width, height, temporary }) =>
@@ -1927,16 +1738,11 @@ export const FirstAppScene = () => {
               src={`/first-run/builders/${name}.webp`}
               width={width}
               height={height}
-              onAnimationEnd={
-                name === "pencil"
-                  ? () => {
-                      setPhase("finished");
-                    }
-                  : undefined
-              }
+              onAnimationEnd={name === "pencil" ? finish : undefined}
               {...stylex.props(
-                styles.layer,
+                sceneStyles.layer,
                 boxes[name],
+                moving && name !== "screen" && sceneStyles.moving,
                 moving && name !== "screen" && styles.moving,
                 moving && name !== "screen" && paths[name]
               )}

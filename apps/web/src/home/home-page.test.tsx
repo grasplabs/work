@@ -7,6 +7,7 @@ import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 import { setActiveChat } from "../chat/active-chat.ts";
 import { typeInPrompt } from "../chat/test-typing.ts";
 import { frameChanged } from "../frame/frame-read.ts";
+import { untilGone, untilShown } from "../test-dom.ts";
 import {
   admin,
   appMessage,
@@ -248,47 +249,285 @@ const disagreement: BrainContestedFact = {
   more: false,
 };
 
+/** The first run's scene: its plate, or its layers while it plays or rests. */
+const scene = () =>
+  [
+    ...document.querySelectorAll<HTMLImageElement>(
+      "[data-slot='first-run-hero'] img"
+    ),
+  ].map((image) => image.getAttribute("src"));
+
+const plate = ["/first-run/home/sorted.webp"];
+
+// The browser tells the scene it has come into view, when the test says.
+const observeScene = () => {
+  const enter = vi.fn<() => void>();
+  vi.stubGlobal(
+    "IntersectionObserver",
+    class {
+      notify: ((entries: { isIntersecting: boolean }[]) => void) | undefined;
+      constructor(notify: (entries: { isIntersecting: boolean }[]) => void) {
+        this.notify = notify;
+      }
+      observe(element: Element) {
+        if (element.matches("[data-slot='first-run-hero']")) {
+          enter.mockImplementation(() => {
+            this.notify?.([{ isIntersecting: true }]);
+          });
+        }
+      }
+      disconnect() {
+        this.notify = undefined;
+      }
+    }
+  );
+  return enter;
+};
+
+/** Home's first run: a person with no account of their own yet. */
+const firstRun = async () =>
+  await openHome({
+    items: [],
+    who: admin,
+    accounts: [{ scope: "shared", status: "active" }],
+  });
+
+/** Escape, from wherever focus is, and the dialog it closes gone. */
+const escape = async () => {
+  await act(async () => {
+    document.activeElement?.dispatchEvent(
+      new KeyboardEvent("keydown", { key: "Escape", bubbles: true })
+    );
+    await Promise.resolve();
+  });
+  await untilGone('[role="dialog"]');
+};
+
+const focused = () => document.activeElement?.textContent.trim();
+
+/** Opens Home's setup from the first run, once what it reads came. */
+const openSetup = async () => {
+  await press(buttonIn(document, "Set up Home"));
+  await untilShown('[role="dialog"] section');
+  await untilGone('[role="dialog"] [aria-busy="true"]');
+};
+
+/** The setup's parts by their titles, and each row's name and what ends it. */
+const setup = () =>
+  [...document.querySelectorAll('[role="dialog"] section')].map((part) => ({
+    title: part.querySelector("h3")?.textContent,
+    rows: [...part.querySelectorAll("[data-slot='item-content']")].map(
+      (content) => [
+        content.textContent,
+        ...[...(content.nextElementSibling?.children ?? [])].map(
+          (end) => end.textContent
+        ),
+      ]
+    ),
+  }));
+
+/** The rows of the setup's part titled `title`. */
+const rowsOf = (title: string) =>
+  setup().find((part) => part.title === title)?.rows;
+
+/** Toolkits only an admin connects, each asked for by someone. */
+const toolkits = [
+  "Asana",
+  "Basecamp",
+  "ClickUp",
+  "Dropbox",
+  "Figma",
+  "GitHub",
+].map((name) => ({
+  id: name.toLowerCase(),
+  name,
+  source: "composio" as const,
+  auth: "managed" as const,
+}));
+
 describe("Home", () => {
   afterEach(() => {
     closeHome();
     // A question sent from the chat opens the chat it made: none for the next.
     setActiveChat(undefined, "chat");
     localStorage.clear();
+    sessionStorage.removeItem("grasp.home.sorted");
     vi.useRealTimers();
     vi.restoreAllMocks();
+    vi.unstubAllGlobals();
   });
 
-  it("offers both suites beside a shared account and starts personal sign-in for the chosen one", async () => {
+  it("sets Home up in one dialog, the work account to connect as the person beside a shared one, then other apps, and starts personal sign-in for the chosen one", async () => {
     const { asked } = await openHome({
       items: [],
       who: admin,
       accounts: [{ scope: "shared", status: "active" }],
     });
-    await press(buttonIn(document, "Connect my account"));
-    const choices = [
-      ...document.querySelectorAll<HTMLElement>('[role="menuitem"]'),
-    ];
-    expect(choices.map((choice) => choice.textContent)).toStrictEqual([
-      "Google Workspace",
-      "Microsoft 365",
-    ]);
-    await press(choices[1]);
+    await openSetup();
+    const parts = setup();
+    await press(buttonIn(document, "Connect Microsoft 365"));
     await press(buttonIn(document, "Sign in to Microsoft 365"));
-    expect(asked.starts).toStrictEqual([
-      {
-        provider: "microsoft",
-        scope: "personal",
-        returnTo: "/connectors/native:microsoft",
-      },
-    ]);
+    expect({ parts, starts: asked.starts }).toStrictEqual({
+      parts: [
+        {
+          title: "Work account",
+          rows: [
+            ["Google Workspace", "Connect"],
+            ["Microsoft 365", "Connect"],
+          ],
+        },
+        { title: "Connectors", rows: [] },
+      ],
+      starts: [
+        {
+          provider: "microsoft",
+          scope: "personal",
+          returnTo: "/connectors/native:microsoft",
+        },
+      ],
+    });
   });
 
-  it("opens the only offered suite directly after disconnecting", async () => {
+  it("closes the setup on Escape with focus back on its button, and shows it afresh next time", async () => {
+    const { asked } = await firstRun();
+    await openSetup();
+    await escape();
+    const closed = {
+      focus: focused(),
+      dialog: document.querySelector('[role="dialog"]'),
+    };
+    await openSetup();
+    expect({
+      closed,
+      again: setup().map(({ title }) => title),
+      starts: asked.starts,
+    }).toStrictEqual({
+      closed: { focus: "Set up Home", dialog: null },
+      again: ["Work account", "Connectors"],
+      starts: [],
+    });
+  });
+
+  it("puts focus back on Set up Home when the chosen account's sign-in is cancelled", async () => {
+    const { asked } = await firstRun();
+    await openSetup();
+    await press(buttonIn(document, "Connect Microsoft 365"));
+    const signIn = buttonIn(document, "Sign in to Microsoft 365") !== undefined;
+    await escape();
+    expect({
+      signIn,
+      focus: focused(),
+      dialog: document.querySelector('[role="dialog"]'),
+      starts: asked.starts,
+    }).toStrictEqual({
+      signIn: true,
+      focus: "Set up Home",
+      dialog: null,
+      starts: [],
+    });
+  });
+
+  it("shows the first run's scene finished at once under reduced motion, its layers never drawn", async () => {
+    const media = window.matchMedia.bind(window);
+    vi.spyOn(window, "matchMedia").mockImplementation((query) => {
+      const result = media(query);
+      if (query.includes("prefers-reduced-motion")) {
+        Object.defineProperty(result, "matches", { value: true });
+      }
+      return result;
+    });
+    observeScene();
+    await firstRun();
+    const hero = document.querySelector("[data-slot='first-run-hero']");
+    expect({
+      hidden: hero?.getAttribute("aria-hidden"),
+      shown: scene(),
+    }).toStrictEqual({ hidden: "true", shown: plate });
+  });
+
+  it("shows the finished scene when a layer cannot decode", async () => {
+    const enter = observeScene();
+    vi.spyOn(HTMLImageElement.prototype, "decode").mockRejectedValue(
+      new Error("broken image")
+    );
+    await firstRun();
+    const waiting = scene().length;
+    await act(async () => {
+      enter();
+      await Promise.resolve();
+    });
+    expect({ waiting, shown: scene() }).toStrictEqual({
+      waiting: 14,
+      shown: plate,
+    });
+  });
+
+  it("gives up on a stalled layer after five seconds, even if it decodes later", async () => {
+    const enter = observeScene();
+    const layer = Promise.withResolvers<boolean>();
+    vi.spyOn(HTMLImageElement.prototype, "decode").mockImplementation(
+      async () => {
+        await layer.promise;
+      }
+    );
+    await firstRun();
+    vi.useFakeTimers();
+    act(() => {
+      enter();
+      vi.advanceTimersByTime(4900);
+    });
+    const before = scene().length;
+    act(() => {
+      vi.advanceTimersByTime(200);
+    });
+    const given = scene();
+    await act(async () => {
+      layer.resolve(true);
+      await layer.promise;
+    });
+    expect({ before, given, later: scene() }).toStrictEqual({
+      before: 14,
+      given: plate,
+      later: plate,
+    });
+  });
+
+  it("plays the scene once it comes into view, holds it at rest, and shows the finished plate on the next visit in the tab", async () => {
+    const enter = observeScene();
+    vi.spyOn(HTMLImageElement.prototype, "decode").mockImplementation(
+      async () => {
+        await Promise.resolve();
+      }
+    );
+    await firstRun();
+    await act(async () => {
+      enter();
+      await Promise.resolve();
+    });
+    const playing = scene().length;
+    const tick = document.querySelector(
+      "[data-slot='first-run-hero'] img[src$='/tick.webp']"
+    );
+    act(() => {
+      tick?.dispatchEvent(new Event("animationend", { bubbles: true }));
+    });
+    const rested = scene().length;
+    closeHome();
+    await firstRun();
+    expect({ playing, rested, next: scene() }).toStrictEqual({
+      playing: 14,
+      rested: 14,
+      next: plate,
+    });
+  });
+
+  it("opens the only offered suite's sign-in from the setup after disconnecting", async () => {
     const { asked } = await openHome({
       items: [],
       providers: ["google"],
       accounts: [{ scope: "personal", status: "disconnected" }],
     });
+    await openSetup();
     await press(buttonIn(document, "Connect Google Workspace"));
     await press(buttonIn(document, "Sign in to Google Workspace"));
     expect(asked.starts).toStrictEqual([
@@ -298,6 +537,419 @@ describe("Home", () => {
         returnTo: "/connectors/native:google",
       },
     ]);
+  });
+
+  it("lists the person's other apps in the setup: their own account by its name, a shared one only as connected, and one whose access ran out as the Connectors page says it", async () => {
+    await openHome({
+      items: [],
+      accounts: [
+        { scope: "shared", status: "active" },
+        {
+          scope: "personal",
+          status: "active",
+          provider: "linear",
+          source: "connector",
+          accountName: "alex.smith@acme.test",
+        },
+        {
+          scope: "shared",
+          status: "active",
+          provider: "slack",
+          source: "composio",
+          accountName: "ops@acme.test",
+        },
+        {
+          scope: "personal",
+          status: "needs_reauth",
+          provider: "notion",
+          source: "connector",
+          accountName: "alex@acme.test",
+        },
+        {
+          scope: "shared",
+          status: "needs_reauth",
+          provider: "asana",
+          source: "composio",
+        },
+      ],
+      apps: [
+        { id: "linear", name: "Linear", source: "connector", auth: "managed" },
+        { id: "slack", name: "Slack", source: "composio", auth: "managed" },
+        { id: "notion", name: "Notion", source: "connector", auth: "managed" },
+        { id: "asana", name: "Asana", source: "composio", auth: "managed" },
+      ],
+    });
+    await openSetup();
+    expect(setup()).toStrictEqual([
+      {
+        title: "Work account",
+        rows: [
+          ["Google Workspace", "Connect"],
+          ["Microsoft 365", "Connect"],
+        ],
+      },
+      {
+        title: "Connectors",
+        rows: [
+          ["Linear", "alex.smith@acme.test"],
+          ["Slack", "Connected"],
+          ["Notion", "Sign in again"],
+          ["Asana", "Waiting for an admin"],
+        ],
+      },
+    ]);
+  });
+
+  it("signs in again from the setup to the very account whose access ran out", async () => {
+    const { asked } = await openHome({
+      items: [],
+      accounts: [
+        {
+          scope: "personal",
+          status: "needs_reauth",
+          provider: "notion",
+          source: "connector",
+          accountName: "alex@acme.test",
+        },
+      ],
+      apps: [
+        { id: "notion", name: "Notion", source: "connector", auth: "managed" },
+      ],
+    });
+    await openSetup();
+    await press(buttonIn(document, "Sign in to Notion again"));
+    await untilGone('[role="dialog"] section');
+    const title = document.querySelector('[role="dialog"] h2')?.textContent;
+    await press(buttonIn(document, "Sign in to Notion"));
+    expect({ title, starts: asked.starts }).toStrictEqual({
+      title: "Sign in to Notion again",
+      starts: [
+        {
+          provider: "notion",
+          scope: "personal",
+          returnTo: "/connectors/connector:notion?again=1",
+        },
+      ],
+    });
+  });
+
+  it("says an app needs the person when one of its accounts ran out beside one that works, as the Connectors page does, offering sign-in again where it is theirs", async () => {
+    await openHome({
+      items: [],
+      accounts: [
+        {
+          scope: "shared",
+          status: "active",
+          provider: "linear",
+          source: "connector",
+        },
+        {
+          scope: "personal",
+          status: "needs_reauth",
+          provider: "linear",
+          source: "connector",
+          accountName: "alex@acme.test",
+        },
+        {
+          scope: "personal",
+          status: "active",
+          provider: "notion",
+          source: "connector",
+          accountName: "alex@acme.test",
+        },
+        {
+          scope: "shared",
+          status: "needs_reauth",
+          provider: "notion",
+          source: "connector",
+        },
+        {
+          scope: "personal",
+          status: "active",
+          provider: "miro",
+          source: "connector",
+          accountName: "alex@acme.test",
+        },
+        {
+          scope: "personal",
+          status: "needs_reauth",
+          provider: "miro",
+          source: "connector",
+          accountName: "alex.smith@acme.test",
+        },
+      ],
+      apps: [
+        { id: "linear", name: "Linear", source: "connector", auth: "managed" },
+        { id: "notion", name: "Notion", source: "connector", auth: "managed" },
+        { id: "miro", name: "Miro", source: "connector", auth: "managed" },
+      ],
+    });
+    await openSetup();
+    expect(rowsOf("Connectors")).toStrictEqual([
+      ["Linear", "Sign in again"],
+      ["Notion", "Waiting for an admin"],
+      ["Miro", "Sign in again"],
+    ]);
+  });
+
+  it("tells an admin to connect again a shared toolkit whose access ran out, and to sign in again to a shared connector", async () => {
+    await openHome({
+      items: [],
+      who: admin,
+      accounts: [
+        {
+          scope: "shared",
+          status: "needs_reauth",
+          provider: "asana",
+          source: "composio",
+        },
+        {
+          scope: "shared",
+          status: "needs_reauth",
+          provider: "notion",
+          source: "connector",
+        },
+      ],
+      apps: [
+        { id: "asana", name: "Asana", source: "composio", auth: "managed" },
+        { id: "notion", name: "Notion", source: "connector", auth: "managed" },
+      ],
+    });
+    await openSetup();
+    expect(rowsOf("Connectors")).toStrictEqual([
+      ["Asana", "Connect again"],
+      ["Notion", "Sign in again"],
+    ]);
+  });
+
+  it("recommends only what a member can connect, before the six places are filled", async () => {
+    await openHome({
+      items: [],
+      apps: [
+        ...toolkits,
+        { id: "linear", name: "Linear", source: "connector", auth: "managed" },
+      ],
+      requests: [...toolkits.map(({ name }) => name), "Linear"],
+    });
+    await openSetup();
+    expect(rowsOf("Connectors")).toStrictEqual([["Linear", "Connect"]]);
+  });
+
+  it("recommends six apps at most, the rest on Connectors", async () => {
+    await openHome({
+      items: [],
+      who: admin,
+      apps: [
+        ...toolkits,
+        { id: "linear", name: "Linear", source: "connector", auth: "managed" },
+      ],
+      requests: [...toolkits.map(({ name }) => name), "Linear"],
+    });
+    await openSetup();
+    expect({
+      rows: rowsOf("Connectors"),
+      more: document
+        .querySelector('[role="dialog"] a[href="/connectors"]')
+        ?.textContent.trim(),
+    }).toStrictEqual({
+      rows: toolkits.map(({ name }) => [name, "Connect"]),
+      more: "All connectors",
+    });
+  });
+
+  it("connects another app from the setup in its own dialog, the setup closed", async () => {
+    await openHome({
+      items: [],
+      apps: [
+        { id: "linear", name: "Linear", source: "connector", auth: "managed" },
+      ],
+      requests: ["Linear"],
+    });
+    await openSetup();
+    await press(buttonIn(document, "Connect Linear"));
+    await untilGone('[role="dialog"] section');
+    const dialogs = [...document.querySelectorAll('[role="dialog"]')];
+    expect({
+      dialogs: dialogs.length,
+      title: dialogs[0]?.querySelector("h2")?.textContent,
+    }).toStrictEqual({ dialogs: 1, title: "Connect Linear" });
+  });
+
+  it("says plainly why a sign-in could not start, and lets the person try again", async () => {
+    const { asked } = await firstRun();
+    await openSetup();
+    await press(buttonIn(document, "Connect Microsoft 365"));
+    await press(buttonIn(document, "Sign in to Microsoft 365"));
+    const alert = await untilShown('[role="dialog"] [role="alert"]');
+    const failure = alert.textContent;
+    await press(buttonIn(document, "Sign in to Microsoft 365"));
+    expect({ failure, starts: asked.starts.length }).toStrictEqual({
+      failure: "Sign-in unavailable",
+      starts: 2,
+    });
+  });
+
+  it("says the person's apps didn't load when the first read of them fails, and reads them again when asked, keeping focus on Try again", async () => {
+    const home = await openHome({
+      items: [],
+      accounts: [
+        {
+          scope: "personal",
+          status: "active",
+          provider: "linear",
+          source: "connector",
+          accountName: "alex.smith@acme.test",
+        },
+      ],
+      apps: [
+        { id: "linear", name: "Linear", source: "connector", auth: "managed" },
+      ],
+    });
+    home.fail("list");
+    await openSetup();
+    const failed = {
+      rows: rowsOf("Connectors"),
+      more: document
+        .querySelector('[role="dialog"] a[href="/connectors"]')
+        ?.textContent.trim(),
+    };
+    const retry = buttonIn(
+      document.querySelector('[role="dialog"]') ?? document,
+      "Try again"
+    );
+    retry?.focus();
+    await press(retry);
+    await untilGone('[role="dialog"] [aria-busy="true"]');
+    const stillFailing = {
+      rows: rowsOf("Connectors"),
+      focused: document.activeElement === retry,
+    };
+    home.mend("list");
+    await press(retry);
+    await untilGone('[role="dialog"] [aria-busy="true"]');
+    expect({ failed, stillFailing, again: rowsOf("Connectors") }).toStrictEqual(
+      {
+        failed: {
+          rows: [["This didn't load", "Try again"]],
+          more: "All connectors",
+        },
+        stillFailing: {
+          rows: [["This didn't load", "Try again"]],
+          focused: true,
+        },
+        again: [["Linear", "alex.smith@acme.test"]],
+      }
+    );
+  });
+
+  it("reads the setup again for the person's new role, the dialog staying open", async () => {
+    const home = await openHome({
+      items: [],
+      apps: [
+        ...toolkits.slice(0, 1),
+        { id: "linear", name: "Linear", source: "connector", auth: "managed" },
+      ],
+      requests: ["Asana", "Linear"],
+    });
+    await openSetup();
+    const asMember = rowsOf("Connectors");
+    await home.become(admin);
+    await untilGone('[role="dialog"] [aria-busy="true"]');
+    expect({ asMember, asAdmin: rowsOf("Connectors") }).toStrictEqual({
+      asMember: [["Linear", "Connect"]],
+      asAdmin: [
+        ["Asana", "Connect"],
+        ["Linear", "Connect"],
+      ],
+    });
+  });
+
+  it("keeps the recommendations shown when a later read of what people asked for fails", async () => {
+    const home = await openHome({
+      items: [],
+      apps: [
+        { id: "linear", name: "Linear", source: "connector", auth: "managed" },
+      ],
+      requests: ["Linear"],
+    });
+    await openSetup();
+    const first = rowsOf("Connectors");
+    await escape();
+    home.fail("appRequests");
+    await openSetup();
+    expect({ first, again: rowsOf("Connectors") }).toStrictEqual({
+      first: [["Linear", "Connect"]],
+      again: [["Linear", "Connect"]],
+    });
+  });
+
+  it("never shows one person's apps in another's setup, even when the other's first read fails", async () => {
+    const home = await openHome({
+      items: [],
+      accounts: [
+        {
+          scope: "personal",
+          status: "active",
+          provider: "linear",
+          source: "connector",
+          accountName: "alex.smith@acme.test",
+        },
+      ],
+      apps: [
+        { id: "linear", name: "Linear", source: "connector", auth: "managed" },
+      ],
+    });
+    await openSetup();
+    const theirs = rowsOf("Connectors");
+    await escape();
+    await home.become({
+      ...person,
+      userId: "user-2",
+      email: "user-2@acme.test",
+      name: "Ben de Vries",
+    });
+    home.fail("list");
+    await openSetup();
+    expect({ theirs, next: rowsOf("Connectors") }).toStrictEqual({
+      theirs: [["Linear", "alex.smith@acme.test"]],
+      next: [["This didn't load", "Try again"]],
+    });
+  });
+
+  it("keeps what the setup showed when a later read of the person's connections fails", async () => {
+    const home = await openHome({
+      items: [],
+      accounts: [
+        {
+          scope: "personal",
+          status: "active",
+          provider: "linear",
+          source: "connector",
+          accountName: "alex.smith@acme.test",
+        },
+      ],
+      apps: [
+        { id: "linear", name: "Linear", source: "connector", auth: "managed" },
+      ],
+    });
+    await openSetup();
+    const first = setup();
+    await escape();
+    home.fail("list");
+    await openSetup();
+    expect({ first, again: setup() }).toStrictEqual({
+      first: [
+        {
+          title: "Work account",
+          rows: [
+            ["Google Workspace", "Connect"],
+            ["Microsoft 365", "Connect"],
+          ],
+        },
+        { title: "Connectors", rows: [["Linear", "alex.smith@acme.test"]] },
+      ],
+      again: first,
+    });
   });
 
   it("shows a clear day when the person has connected their own account", async () => {
@@ -329,7 +981,7 @@ describe("Home", () => {
       writeDone: buttonIn(write, "Mark done"),
       askedDone: buttonIn(asked, "Mark done"),
       // A connector of no vendor Grasp knows, with no logo: its first letter.
-      writeFrom: write.querySelector('[data-slot="brand-icon"]')?.textContent,
+      writeFrom: buttonIn(write, "Custom ERP")?.textContent,
       // Its title names the account: the mark names the provider alone.
       writeMark: buttonIn(write, "Custom ERP") !== undefined,
       answer: buttonIn(asked, "Answer") !== undefined,

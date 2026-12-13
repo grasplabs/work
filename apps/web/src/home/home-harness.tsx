@@ -67,6 +67,9 @@ const settles = (item: WaitingItem, verdict: WaitingVerdict): boolean => {
 
 let root: Root | undefined;
 
+/** A read of connections core can be made to fail. */
+type Unavailable = "list" | "catalog" | "appRequests";
+
 /** Takes Home down after a test. */
 export const closeHome = () => {
   act(() => {
@@ -101,6 +104,8 @@ const Frame = ({ who }: { who: Identity }) => {
 export const openHome = async ({
   items,
   accounts = [],
+  apps = [],
+  requests = [],
   providers = ["google", "microsoft"],
   who = person,
   refuse,
@@ -115,10 +120,27 @@ export const openHome = async ({
   contested?: BrainContestedFact[];
   /** The models core offers the chat; `[]` while no AI provider is connected. Unread without. */
   models?: readonly string[];
+  /**
+   * The person's connections, as core lists them: to Google Workspace
+   * unless `provider` names another app, by `source` (native unless given).
+   */
   accounts?: {
     scope: "personal" | "shared";
-    status: "active" | "disconnected";
+    status: "active" | "needs_reauth" | "disconnected";
+    provider?: string;
+    source?: "native" | "composio" | "connector";
+    accountName?: string;
   }[];
+  /** Apps besides the two suites in core's catalog, offered unless said. */
+  apps?: {
+    id: string;
+    name: string;
+    source: "native" | "composio" | "connector";
+    auth: "managed" | "key";
+    offered?: boolean;
+  }[];
+  /** The apps people asked for, by name, each by one person. */
+  requests?: string[];
   providers?: string[];
   unread?: WaitingFeed["unread"];
   /** What the person set aside already, by item ID. */
@@ -138,6 +160,16 @@ export const openHome = async ({
   let failing = false;
   const states = new Map<string, HomeItemStateEntry>(Object.entries(setAside));
   let refusing = refuse;
+  // Who is signed in, and their connections: another may sign in meanwhile.
+  let current = who;
+  let listing = accounts;
+  // The reads of connections core fails from now on.
+  const unavailable = new Set<Unavailable>();
+  const refuseIf = (call: Unavailable) => {
+    if (unavailable.has(call)) {
+      throw new Error("Connections unavailable");
+    }
+  };
   let reads = 0;
   const settled: WaitingVerdict[] = [];
   const snoozed: unknown[] = [];
@@ -180,31 +212,73 @@ export const openHome = async ({
     return await Promise.resolve(state);
   };
   const core = tabOn({
-    whoami: async () => await Promise.resolve(who),
+    whoami: async () => await Promise.resolve(current),
     connections: {
-      list: async () =>
-        await Promise.resolve(
-          accounts.map((account) => ({
+      list: async () => {
+        await Promise.resolve();
+        refuseIf("list");
+        return listing.map(
+          (
+            {
+              provider = "google",
+              source = "native",
+              accountName = null,
+              ...account
+            },
+            index
+          ) => ({
             ...account,
-            suite: true,
-            source: "native",
-            provider: "google",
-          }))
-        ),
-      catalog: async () =>
-        await Promise.resolve({
-          entries: ["google", "microsoft"].map((id) => ({
-            id,
-            source: "native",
-            suite: true,
-            auth: "managed",
-            name: id === "google" ? "Google Workspace" : "Microsoft 365",
-            offered: providers.includes(id),
-            logo: null,
-            categories: [],
-            group: "Other",
-          })),
-        }),
+            id: `connection-${index}`,
+            provider,
+            source,
+            accountName,
+            createdAt: at,
+            ...(source === "native" &&
+              (provider === "google" || provider === "microsoft") && {
+                suite: true,
+              }),
+          })
+        );
+      },
+      catalog: async () => {
+        await Promise.resolve();
+        refuseIf("catalog");
+        return {
+          entries: [
+            ...["google", "microsoft"].map((id) => ({
+              id,
+              source: "native",
+              suite: true,
+              auth: "managed",
+              name: id === "google" ? "Google Workspace" : "Microsoft 365",
+              offered: providers.includes(id),
+              logo: null,
+              categories: [],
+              group: "Other",
+            })),
+            ...apps.map(({ offered = true, ...app }) => ({
+              ...app,
+              offered,
+              logo: null,
+              categories: [],
+              group: "Other",
+            })),
+          ],
+        };
+      },
+      appRequests: async () => {
+        await Promise.resolve();
+        refuseIf("appRequests");
+        return requests.map((name, index) => ({
+          id: `request-${index}`,
+          name,
+          why: null,
+          url: null,
+          requestedBy: { userId: `asker-${index}`, name: null },
+          requestedAt: at,
+          askers: [{ userId: `asker-${index}`, askedAt: at }],
+        }));
+      },
       start: async (request: unknown) => {
         starts.push(request);
         await Promise.resolve();
@@ -349,10 +423,10 @@ export const openHome = async ({
   const shell = createRoute({
     getParentRoute: () => top,
     id: "_shell",
-    beforeLoad: () => ({ identity: who }),
+    beforeLoad: () => ({ identity: current }),
     component: () => (
       <GlobalChatProvider>
-        <Frame who={who} />
+        <Frame who={current} />
       </GlobalChatProvider>
     ),
   });
@@ -396,6 +470,22 @@ export const openHome = async ({
     },
     /** Home reads what waits again, the sidebar's count with it, as after an act. */
     readAgain: async () => {
+      await act(async () => {
+        await router.invalidate({ sync: true });
+      });
+    },
+    /** Core fails `call` from now on. */
+    fail: (call: Unavailable) => {
+      unavailable.add(call);
+    },
+    /** Core answers `call` again. */
+    mend: (call: Unavailable) => {
+      unavailable.delete(call);
+    },
+    /** `next` signs in in this tab, with their own connections, and Home reads again. */
+    become: async (next: Identity, theirs: typeof accounts = []) => {
+      current = next;
+      listing = theirs;
       await act(async () => {
         await router.invalidate({ sync: true });
       });

@@ -1,6 +1,6 @@
 import type { HomeItemSource } from "@grasp-os/shared/waiting";
 import { BrandIcon } from "@grasp-os/ui/components/brand-icon";
-import { size } from "@grasp-os/ui/lib/tokens.stylex";
+import { colors, font, size } from "@grasp-os/ui/lib/tokens.stylex";
 import * as stylex from "@stylexjs/stylex";
 import { useState } from "react";
 
@@ -19,7 +19,26 @@ import { GraspMark } from "../frame/grasp-mark.ts";
 const styles = stylex.create({
   // A served logo, bare: at the mark's own size beside words.
   logo: { width: size.iconSm, height: size.iconSm, objectFit: "contain" },
+  // No mark at all: its first letter, bare, in the same 16px square.
+  letter: {
+    display: "inline-grid",
+    placeItems: "center",
+    flexShrink: 0,
+    width: size.iconSm,
+    height: size.iconSm,
+    fontSize: font.textXs,
+    fontWeight: font.weightMedium,
+    lineHeight: 1,
+    color: colors.mutedForeground,
+    userSelect: "none",
+  },
 });
+
+/** A name's first letter, as a person reads it: a whole character, never half of one. */
+const firstLetter = (name: string): string => {
+  const [first] = new Intl.Segmenter().segment(name.trim());
+  return (first?.segment ?? "").toLocaleUpperCase();
+};
 
 /** The item's source mark, on a 32px tile. */
 export const HomeSourceBadge = ({
@@ -34,9 +53,9 @@ export const HomeSourceBadge = ({
   );
 
 /**
- * The item's source mark alone, without a tile, beside a card's title
- * (16px). A source with no mark at all shows its first letter on the
- * smallest tile.
+ * The item's source mark alone, without a tile, beside a card's title or
+ * an app's name (16px), whatever it is drawn from: a served logo, a
+ * product's own mark, or, with no mark at all, its first letter.
  */
 export const HomeSourceMark = ({
   source,
@@ -71,13 +90,20 @@ export const HomeSourceMark = ({
       />
     );
   }
+  if (logo === null && isBrand(id)) {
+    return (
+      <BrandIcon
+        decorative
+        logo={brands[id].logo}
+        name={name}
+        size="sm"
+        tile={false}
+      />
+    );
+  }
   return (
-    <BrandIcon
-      decorative
-      logo={logo === null && isBrand(id) ? brands[id].logo : undefined}
-      name={name}
-      size="xs"
-      tile={false}
-    />
+    <span aria-hidden="true" {...stylex.props(styles.letter)}>
+      {firstLetter(name)}
+    </span>
   );
 };

@@ -1,5 +1,4 @@
 // @vitest-environment happy-dom
-import { CalendarIcon } from "@grasp-os/ui/lib/icons";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { describe, expect, it } from "vite-plus/test";
@@ -43,11 +42,9 @@ describe("First run", () => {
               </button>
             }
           >
-            <FirstRunExample
-              icon={CalendarIcon}
-              title="Meetings"
-              description="See today's agenda."
-            />
+            <FirstRunExample mark={<span>calendar</span>}>
+              See today&apos;s agenda.
+            </FirstRunExample>
           </FirstRun>
         );
       });
@@ -57,7 +54,7 @@ describe("First run", () => {
           ?.getAttribute("aria-hidden")
       ).toBe("true");
       expect(wordsOf(host)).toBe(
-        "Plan the dayStart with the calendar.MeetingsSee today's agenda.StartSkip"
+        "Plan the dayStart with the calendar.See today's agenda.StartSkip"
       );
       for (const button of host.querySelectorAll("button")) {
         button.click();

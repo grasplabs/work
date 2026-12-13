@@ -3093,6 +3093,7 @@ msgstr "Toutes les apps"
 msgid "All chats"
 msgstr "Toutes les discussions"
 
+#: src/home/home-setup.tsx
 #: src/routes/_shell.connectors.index.tsx
 msgid "All connectors"
 msgstr "Tous les connecteurs"
@@ -4605,10 +4606,6 @@ msgstr "Faire revenir"
 msgid "Bring back: {title}"
 msgstr "Faire revenir : {title}"
 
-#: src/home/first-account.tsx
-msgid "Bring your day together"
-msgstr "Votre journée en bref"
-
 #: src/agents/manual-agent.tsx
 msgid "Bringing {name} to life…"
 msgstr "{name} prend vie…"
@@ -4770,10 +4767,6 @@ msgstr "par l’application"
 msgctxt "a model's tokens"
 msgid "Cache"
 msgstr "Cache"
-
-#: src/home/first-account.tsx
-msgid "Calendar"
-msgstr "Agenda"
 
 #: src/connections/app/words.ts
 msgctxt "a group of an app's tools"
@@ -5933,6 +5926,7 @@ msgstr "Confirmé. Continue."
 #: src/connections/app/words.ts
 #: src/connections/integration-item.tsx
 #: src/connections/request-app-dialog.tsx
+#: src/home/home-setup.tsx
 #: src/settings/add-connection/words.ts
 #: src/settings/ai-providers.tsx
 msgid "Connect"
@@ -5946,7 +5940,7 @@ msgstr "Connecter"
 #: src/connections/connect-dialog.tsx
 #: src/connections/connector-row.tsx
 #: src/connections/integration-item.tsx
-#: src/home/first-account.tsx
+#: src/home/home-setup.tsx
 msgid "Connect {app}"
 msgstr "Connecter {app}"
 
@@ -6014,10 +6008,6 @@ msgstr "Connectez-le avec une clé de {app}. Grasp conserve l’accès dans votr
 msgid "Connect it with a key from {app}. It is connected once, for everyone: your organization uses it through the permissions you grant."
 msgstr "Connectez-le avec une clé de {app}. Il est connecté une seule fois, pour tout le monde : votre organisation l’utilise via les autorisations que vous accordez."
 
-#: src/home/first-account.tsx
-msgid "Connect my account"
-msgstr "Connecter mon compte"
-
 #: src/routes/_shell.connectors.index.tsx
 msgid "Connect the tools your work runs on, so Grasp can read and act across them."
 msgstr "Connectez les outils sur lesquels repose votre travail, pour que Grasp puisse les lire et y agir."
@@ -6025,10 +6015,6 @@ msgstr "Connectez les outils sur lesquels repose votre travail, pour que Grasp p
 #: src/chat/home-starters.ts
 msgid "Connect your mail"
 msgstr "Connecter votre messagerie"
-
-#: src/home/first-account.tsx
-msgid "Connect your work account to get started."
-msgstr "Connectez votre compte professionnel."
 
 #: src/onboarding/company-step.tsx
 msgid "Connect your work account, or upload a staff list."
@@ -6041,6 +6027,7 @@ msgstr "connecté"
 
 #: src/agents/setup/apps-picker.tsx
 #: src/agents/setup/apps-step.tsx
+#: src/home/home-setup.tsx
 #: src/settings/add-connection/words.ts
 #: src/settings/ai-providers.tsx
 msgid "Connected"
@@ -6177,6 +6164,7 @@ msgstr "Connecteur"
 #: src/connections/integrations-sidebar.tsx
 #: src/connections/integrations-skeleton.tsx
 #: src/frame/app-sidebar.tsx
+#: src/home/home-setup.tsx
 #: src/routes/_shell.connectors.$integration.tsx
 #: src/routes/_shell.connectors.index.tsx
 msgid "Connectors"
@@ -7615,6 +7603,7 @@ msgstr "terminée"
 #: src/drafts/share-with-team.tsx
 #: src/frame/ui-words.tsx
 #: src/home/home-list.tsx
+#: src/home/home-setup.tsx
 #: src/settings/add-connection/words.ts
 #: src/settings/event-sources.tsx
 #: src/shown-once.tsx
@@ -7850,6 +7839,10 @@ msgstr "Rédige trois objets pour notre prochaine campagne, chacun sur un ton di
 #: src/brain/skills-page.tsx
 msgid "Drafted from your own runs of a workflow that keep succeeding. Only you see them, and none is used until you add it to your skills."
 msgstr "Rédigées d'après vos propres exécutions d'un workflow qui réussissent à chaque fois. Vous seul les voyez, et aucune n'est utilisée avant que vous l'ajoutiez à vos skills."
+
+#: src/home/first-account.tsx
+msgid "Drafted replies, ready to send"
+msgstr "Réponses rédigées, prêtes à partir"
 
 #: src/settings/stephen-settings.tsx
 msgid "Drafts, events and files of their own, after they press a card."
@@ -8744,6 +8737,10 @@ msgstr "Tout ce que Grasp a appris sur {company}, chaque fait rattaché à la co
 msgid "Everything I do—reading your documents, running the interviews, and putting together the plan—runs on AI."
 msgstr "Tout ce que je fais — lire vos documents, mener les entretiens et préparer le plan — repose sur l’IA."
 
+#: src/home/first-account.tsx
+msgid "Everything that needs you, in one place."
+msgstr "Tout ce qui vous attend, au même endroit."
+
 #: src/connections/connection-audience.tsx
 msgid "Everything the Brain kept from it is erased for good, and nobody may use it from now on. This can't be undone. To open it again, choose who may use it once the erasure is done."
 msgstr "Tout ce que le Brain en avait conservé est effacé définitivement, et plus personne ne peut l’utiliser désormais. C’est irréversible. Pour l’ouvrir à nouveau, choisissez qui peut l’utiliser une fois l’effacement terminé."
@@ -9060,10 +9057,13 @@ msgstr "Fichier"
 msgid "File {where}: {message}"
 msgstr "Fichier {where} : {message}"
 
+#: src/home/first-account.tsx
+msgid "File changes, held for your OK"
+msgstr "Changements de fichiers à valider"
+
 #: src/apps/app-code.tsx
 #: src/chat/chat-files.tsx
 #: src/frame/ui-words.tsx
-#: src/home/first-account.tsx
 #: src/home/home-item-text.ts
 #: src/workflows/step-inspector.tsx
 msgid "Files"
@@ -9646,17 +9646,9 @@ msgctxt "an app's settings section"
 msgid "General"
 msgstr "Général"
 
-#: src/home/first-account.tsx
-msgid "Get a draft reply."
-msgstr "Demandez un brouillon de réponse."
-
 #: src/settings/add-connection/words.ts
 msgid "Get a key from {name}"
 msgstr "Obtenir une clé auprès de {name}"
-
-#: src/home/first-account.tsx
-msgid "Get a summary of a document."
-msgstr "Demandez un résumé du document."
 
 #: src/routes/setup.tsx
 msgid "Getting started"
@@ -12800,7 +12792,6 @@ msgstr "Créée le {date}."
 msgid "Madrid"
 msgstr "Madrid"
 
-#: src/home/first-account.tsx
 #: src/home/home-item-text.ts
 msgid "Mail"
 msgstr "E-mail"
@@ -13021,6 +13012,10 @@ msgstr "Moyen"
 msgctxt "thinking effort"
 msgid "Medium"
 msgstr "Moyen"
+
+#: src/home/first-account.tsx
+msgid "Meeting invites, ready to send"
+msgstr "Invitations prêtes à envoyer"
 
 #: src/agents/agent-templates.ts
 msgid "Meeting prep"
@@ -15774,6 +15769,10 @@ msgctxt "the team for people a staff list gives no team"
 msgid "Other"
 msgstr "Autres"
 
+#: src/home/home-setup.tsx
+msgid "Other apps Grasp can use for you."
+msgstr "Les autres apps que Grasp peut utiliser."
+
 #: src/onboarding/send-plan-form.tsx
 msgid "Other day"
 msgstr "Autre jour"
@@ -16454,10 +16453,6 @@ msgctxt "what the Brain remembers about something"
 msgid "Preference"
 msgstr "Préférence"
 
-#: src/home/first-account.tsx
-msgid "Prepare for your next meeting."
-msgstr "Préparez votre prochaine réunion."
-
 #: src/agents/agent-templates.ts
 msgid "Prepare meetings"
 msgstr "Préparer les réunions"
@@ -16722,6 +16717,10 @@ msgstr "Dépôt de {name} à la position {position} sur {total}."
 #: src/settings/instruction-file.tsx
 msgid "Put my changes aside"
 msgstr "Mettre mes modifications de côté"
+
+#: src/home/first-account.tsx
+msgid "Put off now, back on time"
+msgstr "Reporté, puis rappelé à temps"
 
 #: src/home/home-card.tsx
 msgid "Put off until later: {title}"
@@ -17377,10 +17376,6 @@ msgstr "Me le rappeler plus tard"
 #: src/brain/interview-teams.tsx
 msgid "Reminded today"
 msgstr "Relancée aujourd’hui"
-
-#: src/home/first-account.tsx
-msgid "Reminders"
-msgstr "Rappels"
 
 #: src/agents/agent-documents.tsx
 #: src/agents/setup/apps-step.tsx
@@ -19092,6 +19087,11 @@ msgstr "Définir le lien"
 msgid "Set up a schedule for an agent"
 msgstr "A configuré une planification pour un agent"
 
+#: src/home/first-account.tsx
+#: src/home/home-setup.tsx
+msgid "Set up Home"
+msgstr "Configurer l’Accueil"
+
 #: src/agents/agent-empty.tsx
 msgid "Set up your first agent"
 msgstr "Votre premier agent"
@@ -19475,6 +19475,7 @@ msgstr "Se connecter"
 #: src/connections/connection-list.tsx
 #: src/connections/integration-item.tsx
 #: src/home/home-decision-body.tsx
+#: src/home/home-setup.tsx
 msgid "Sign in again"
 msgstr "Se reconnecter"
 
@@ -19497,6 +19498,7 @@ msgstr "Se connecter à {app}"
 #: src/connections/connect-dialog.tsx
 #: src/connections/integration-item.tsx
 #: src/home/home-item-text.ts
+#: src/home/home-setup.tsx
 msgid "Sign in to {app} again"
 msgstr "Se reconnecter à {app}"
 
@@ -19723,10 +19725,6 @@ msgstr "diapositive"
 msgctxt "the chat box's edge"
 msgid "Smooth"
 msgstr "Doux"
-
-#: src/home/first-account.tsx
-msgid "Snooze a task until later."
-msgstr "Reportez une tâche."
 
 #: src/error-words.ts
 msgid "Snooze time must be between one minute and thirty days from now."
@@ -22868,6 +22866,7 @@ msgid "This didn't finish at the service, so nothing changed. Try again."
 msgstr "Cela n’a pas abouti auprès du service, rien n’a donc changé. Réessayez."
 
 #: src/frame/part-not-loaded.tsx
+#: src/home/home-setup.tsx
 msgid "This didn't load"
 msgstr "Ceci ne s’est pas chargé"
 
@@ -24072,6 +24071,7 @@ msgstr "Try / En cas d’échec"
 #: src/frame/page-states.tsx
 #: src/frame/part-not-loaded.tsx
 #: src/frame/ui-words.tsx
+#: src/home/home-setup.tsx
 #: src/inbox/decision-card.tsx
 #: src/interview-routes.tsx
 #: src/interview/conversation.tsx
@@ -26287,6 +26287,10 @@ msgstr "Textes"
 msgid "Words and sentences"
 msgstr "Mots et phrases"
 
+#: src/home/home-setup.tsx
+msgid "Work account"
+msgstr "Compte professionnel"
+
 #: src/settings/sign-in-settings.tsx
 msgid "work accounts at {hostedDomain}"
 msgstr "les comptes professionnels de {hostedDomain}"
@@ -27114,6 +27118,10 @@ msgstr "Vos conversations sont en cours de suppression. S’il en reste, réessa
 msgid "Your conversations in chat apps"
 msgstr "Vos conversations dans les applications de chat"
 
+#: src/home/first-account.tsx
+msgid "Your day, sorted"
+msgstr "Votre journée, triée"
+
 #: src/settings/directory-reads.tsx
 msgid "Your directory didn’t let Grasp list them, so nobody was suspended for an account deleted there. Connect the directory again with an admin account."
 msgstr "Votre annuaire n’a pas laissé Grasp les lister, personne n’a donc été suspendu pour un compte supprimé là-bas. Reconnectez l’annuaire avec un compte administrateur."
@@ -27214,6 +27222,10 @@ msgstr "Votre propre clé"
 #: src/onboarding/setup-steps.tsx
 msgid "Your own key is connected and works. You can keep it, or change it here."
 msgstr "Votre propre clé est connectée et fonctionne. Vous pouvez la garder, ou la changer ici."
+
+#: src/home/home-setup.tsx
+msgid "Your own mail and calendar."
+msgstr "Votre propre messagerie et agenda."
 
 #: src/brain/memory-words.tsx
 #: src/brain/sources-page.tsx

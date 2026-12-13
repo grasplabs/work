@@ -280,7 +280,7 @@ const styles = stylex.create({
 });
 
 /** The word beside a row's name, where there is one: what it needs, or that it isn't offered. */
-const useNoteOf = (identity: Pick<Identity, "role" | "userId">) => {
+export const useNoteOf = (identity: Pick<Identity, "role" | "userId">) => {
   const { t } = useLingui();
   const words = useAppIntegrationWords();
   return (
