@@ -70,6 +70,8 @@ const styles = stylex.create({
   paused: { animationPlayState: "paused" },
   arc: {
     display: "block",
+    width: "100%",
+    height: "100%",
     animationName: across,
     animationTimingFunction: "ease-in-out",
     animationIterationCount: "infinite",

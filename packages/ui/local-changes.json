@@ -26,7 +26,7 @@
   },
   {
     "path": "src/components/button.tsx",
-    "reason": "A ghost Button keeps its pressed fill while the menu or popover it opens is open (data-open), as it does held on (aria-pressed): a bar's menu button (an App preview's width) shows which one is open. Standalone icon buttons are circles at every size. Groups keep their joins. Small text actions in AppShellHeader retain round ends and smaller header icons still reach into the gap for presses.",
+    "reason": "A ghost Button keeps its pressed fill while the menu or popover it opens is open (data-open), as it does held on (aria-pressed): a bar's menu button (an App preview's width) shows which one is open. Standalone icon buttons are circles at every size. Groups keep their joins. Small text actions in AppShellHeader retain round ends and smaller header icons still reach into the gap for presses. Text actions can opt into a flat pill with round ends and no bevel or sheen for first-run pages.",
     "since": "2026-12-01"
   },
   {

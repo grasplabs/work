@@ -108,6 +108,8 @@ interface ButtonBase extends Omit<
    * @default "default"
    */
   variant?: ButtonVariant;
+  /** A flat action with fully round ends. */
+  shape?: "pill";
   /**
    * Draw the one element given as the child (`<a href>`, a router's link) in its place, with the
    * button's look and behaviour. It keeps its own role: a link stays a link.
@@ -300,6 +302,12 @@ const styles = stylex.create({
         [media.maxSm]: "fit-content",
       },
     },
+  },
+  pill: {
+    borderRadius: radius.full,
+    cornerShape: "round",
+    backgroundImage: "none",
+    boxShadow: "none",
   },
   iconOnly: {
     paddingInline: 0,
@@ -715,8 +723,9 @@ const liveStyles = stylex.create({
 });
 
 /** The variants drawn on a fill, which carry the sheen. */
-const filled = (variant: ButtonVariant) =>
-  variant === "default" || variant === "destructive" || variant === "success";
+const hasSheen = (variant: ButtonVariant, shape: ButtonBase["shape"]) =>
+  shape !== "pill" &&
+  (variant === "default" || variant === "destructive" || variant === "success");
 
 /** Whether the element's props say its press failed (`data-status`, from `withStatus`). */
 const hasFailed = (extra: Record<string, unknown>) =>
@@ -789,11 +798,12 @@ const ownOf = (
   {
     variant,
     size,
+    shape,
     disabled,
     truncate,
     style,
   }: Required<Pick<ButtonBase, "variant" | "disabled" | "truncate">> &
-    Pick<ButtonBase, "style"> & { size: ButtonSize | undefined },
+    Pick<ButtonBase, "style" | "shape"> & { size: ButtonSize | undefined },
   extra: Record<string, unknown>,
   agentConfirm: string | undefined,
   words: unknown,
@@ -807,6 +817,7 @@ const ownOf = (
   return {
     ...stylex.props(
       lookOf(variant, size, !disabled),
+      shape === "pill" && styles.pill,
       truncate && styles.cut,
       disabled && !busy && styles.disabled,
       disabled && !busy && variant === "default" && styles.defaultDisabled,
@@ -831,16 +842,16 @@ const ownOf = (
 
 /** The sheen over a filled button, and the touch target. */
 const Inside = ({
-  variant,
+  sheen,
   pressable,
   failed,
 }: {
-  variant: ButtonVariant;
+  sheen: boolean;
   pressable: boolean;
   failed: boolean;
 }) => (
   <>
-    {filled(variant) && !failed && (
+    {sheen && !failed && (
       <span
         aria-hidden="true"
         {...stylex.props(styles.sheen, pressable && styles.sheenLive)}
@@ -1223,6 +1234,7 @@ const usePress = (
 const Pressable = ({
   variant = "default",
   size,
+  shape,
   asChild = false,
   agentConfirm,
   disabled = false,
@@ -1249,14 +1261,18 @@ const Pressable = ({
   const extra = withStatus(rest, status);
   const off = disabled || working;
   const own = ownOf(
-    { variant, size, disabled: off, truncate, style },
+    { variant, size, shape, disabled: off, truncate, style },
     extra,
     agentConfirm,
     textOf(children) || extra["aria-label"],
     { agentAsks, agentPresses }
   );
   const inside = (
-    <Inside variant={variant} pressable={!off} failed={hasFailed(extra)} />
+    <Inside
+      sheen={hasSheen(variant, shape)}
+      pressable={!off}
+      failed={hasFailed(extra)}
+    />
   );
   const element =
     asChild && isValidElement<{ children?: ReactNode }>(children)
