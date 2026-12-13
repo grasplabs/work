@@ -29,6 +29,13 @@ import type { HomeFacts, HomeStarter } from "./home-starters.ts";
 // Knowledge, so nothing is audited for a look at the start page.
 
 const styles = stylex.create({
+  // Reserve two rows under the box, four on phones, while the facts load.
+  room: {
+    width: "100%",
+    maxWidth: "38rem",
+    minHeight: { default: "12rem", [media.maxSm]: "24.75rem" },
+    alignContent: "start",
+  },
   grid: {
     display: "grid",
     gridTemplateColumns: {
@@ -36,8 +43,6 @@ const styles = stylex.create({
       [media.maxSm]: "minmax(0, 1fr)",
     },
     gap: space["3"],
-    width: "100%",
-    maxWidth: "38rem",
     margin: 0,
     padding: 0,
     listStyle: "none",
@@ -204,10 +209,13 @@ export const HomeFirstRun = ({
     async (session) => await readFacts(session, identity)
   );
   if (read?.state !== "ready") {
-    return null;
+    return <div aria-hidden="true" {...stylex.props(styles.room)} />;
   }
   return (
-    <ul aria-label={t`Ways to start`} {...stylex.props(styles.grid)}>
+    <ul
+      aria-label={t`Ways to start`}
+      {...stylex.props(styles.room, styles.grid)}
+    >
       {homeStartersOf(read.data).map((starter) => (
         <li key={starter.key} {...stylex.props(styles.item)}>
           <Starter onPick={onPick} starter={starter} />

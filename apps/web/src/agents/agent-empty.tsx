@@ -39,7 +39,7 @@ export const EmptyAgents = ({
           <EmptyMedia style={styles.waiting}>
             <FirstRunFigure />
           </EmptyMedia>
-          <EmptyTitle>{t`No agents yet`}</EmptyTitle>
+          <EmptyTitle level={1}>{t`No agents yet`}</EmptyTitle>
           <Text
             color="muted"
             size="sm"

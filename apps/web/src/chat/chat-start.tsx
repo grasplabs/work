@@ -263,7 +263,10 @@ const WaysToBegin = ({
   const { t } = useLingui();
   const navigate = useNavigate();
   const list = useChatList();
-  if (list.loaded && list.chats.length === 0 && list.archived === 0) {
+  if (!list.loaded) {
+    return null;
+  }
+  if (list.chats.length === 0 && list.archived === 0) {
     return <HomeFirstRun onPick={onPick} />;
   }
   return (

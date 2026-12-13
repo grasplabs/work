@@ -178,7 +178,6 @@ export const FirstRunExample = ({
 
 export const FirstRun = ({
   tasks = false,
-  centre,
   items,
   title,
   description,
@@ -187,7 +186,6 @@ export const FirstRun = ({
   secondary,
 }: {
   tasks?: boolean;
-  centre?: ReactNode;
   items: readonly ObjectKind[];
   title: string;
   description: string;
@@ -196,7 +194,9 @@ export const FirstRun = ({
   secondary?: ReactNode;
 }) => (
   <div {...stylex.props(styles.column, tasks && styles.tasks)}>
-    <WorkObjects items={items}>{centre ?? <FirstRunFigure />}</WorkObjects>
+    <WorkObjects items={items}>
+      <FirstRunFigure />
+    </WorkObjects>
     <div {...stylex.props(styles.intro)}>
       <Heading level={1} size={tasks ? "xl" : "lg"}>
         {title}

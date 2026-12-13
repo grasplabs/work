@@ -19,7 +19,6 @@ describe("First run", () => {
       act(() => {
         root.render(
           <FirstRun
-            centre={<span>Portrait</span>}
             items={["bell", "mail", "calendar", "report", "person"]}
             title="Plan the day"
             description="Start with the calendar."
@@ -52,7 +51,11 @@ describe("First run", () => {
           </FirstRun>
         );
       });
-      expect(host.textContent).toContain("Portrait");
+      expect(
+        host
+          .querySelector("[data-slot='first-run-hero']")
+          ?.getAttribute("aria-hidden")
+      ).toBe("true");
       expect(wordsOf(host)).toBe(
         "Plan the dayStart with the calendar.MeetingsSee today's agenda.StartSkip"
       );

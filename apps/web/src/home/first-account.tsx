@@ -25,11 +25,9 @@ import { FirstRun, FirstRunExample } from "../first-run.tsx";
 export const FirstAccount = ({
   identity,
   suites,
-  onSkip,
 }: {
   identity: Identity;
   suites: readonly Integration[];
-  onSkip: () => void;
 }) => {
   const { t } = useLingui();
   const [chosen, setChosen] = useState<Integration | null>(null);
@@ -76,9 +74,6 @@ export const FirstAccount = ({
               </DropdownMenuContent>
             </DropdownMenu>
           )
-        }
-        secondary={
-          <Button variant="ghost" onClick={onSkip}>{t`Skip for now`}</Button>
         }
       >
         {[

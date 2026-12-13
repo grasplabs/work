@@ -84,7 +84,7 @@ describe("a first time's starting points", () => {
         title: "Build your first App",
         description:
           "Turn what your team tracks in spreadsheets into a shared tool.",
-        does: { opens: "/", search: { make: "app" } },
+        does: { opens: "/apps/new" },
       },
     ]);
   });

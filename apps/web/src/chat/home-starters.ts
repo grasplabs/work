@@ -1,4 +1,3 @@
-import type { ChatPlanKind } from "@grasp-os/shared/chat";
 import {
   BrainIcon,
   CalendarIcon,
@@ -35,7 +34,8 @@ export interface HomeFacts {
 
 /** Where a starter leads. */
 export type HomeStarterLink =
-  | { to: "/"; search: { make: ChatPlanKind } }
+  | { to: "/"; search: { make: "workflow" } }
+  | { to: "/apps/new" }
   | { to: "/connectors" }
   | { to: "/brain/opportunities" }
   | { to: "/brain" };
@@ -105,8 +105,7 @@ const buildStarter = (facts: HomeFacts): HomeStarter => {
       title: msg`Build your first App`,
       description: msg`Turn what your team tracks in spreadsheets into a shared tool.`,
       kind: "link",
-      to: "/",
-      search: { make: "app" },
+      to: "/apps/new",
     };
   }
   if (facts.canBuild) {
