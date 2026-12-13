@@ -32,29 +32,18 @@ import {
   ItemMedia,
   ItemTitle,
 } from "@grasp-os/ui/components/item";
+import { Text } from "@grasp-os/ui/components/text";
 import { Icon, FileIcon, TrashIcon } from "@grasp-os/ui/lib/icons";
-import { space } from "@grasp-os/ui/lib/tokens.stylex";
 import { useLingui } from "@lingui/react/macro";
-import * as stylex from "@stylexjs/stylex";
 import { useState } from "react";
 
 import type { Session } from "../core.ts";
 import { formatBytes } from "../format.ts";
 import { useHeldDialog } from "../workflows/held-dialog.ts";
-import { SectionCard } from "./section-card.tsx";
 
-// An agent's documents, on its page's Instructions part (agent-page.tsx):
-// files an admin gives it to answer from, such as a checklist or a policy
-// too long for its instructions. Core reads each file's text once and
-// keeps only that (agent-documents.ts); the agent is told its documents
-// by name and reads one when a question needs it. Whoever may ask the
-// agent may learn what a document says, and the card says so where one
-// is added (behind the card's info mark). A card of Grasp UI's Items under
-// File upload's drop zone, with a line on what to give it and why: each
-// file is sent to core as it is dropped or chosen, said on its row in the
-// zone, and once core keeps it, it is a document's row.
+// Anyone who can ask the agent may learn what a document says. Show
+// that before the drop zone, where each file is sent as it is chosen.
 
-/** What a page change asks of core, then the page read again. */
 /**
  * A change asked of core, then the page read again; whether it was made.
  * Why it wasn't goes under the page's header, or to `report` (a dialog's
@@ -64,11 +53,6 @@ type Change = (
   action: (session: Session) => Promise<unknown>,
   report?: (why: string) => void
 ) => Promise<boolean>;
-
-const styles = stylex.create({
-  // The drop zone, inset in the flush card above the documents.
-  zone: { padding: space["3"] },
-});
 
 /** The kinds of file core takes, by their extensions. */
 const accepted = Object.keys(chatFileTypes).map((extension) => `.${extension}`);
@@ -95,6 +79,8 @@ const RemoveDocument = ({
         <Button
           aria-label={t`Remove ${file}`}
           disabled={!can}
+          focusableWhenDisabled
+          tooltip={can ? undefined : t`Saving…`}
           size="icon-sm"
           variant="ghost"
         >
@@ -177,29 +163,23 @@ export const AgentDocuments = ({
   };
   const editing = editable && documents !== undefined;
   return (
-    <SectionCard
-      flush
-      // Behind the info mark: who may learn what a document says.
-      info={t`Files ${name} reads when a question needs them. Anyone who may ask it can learn what they say.`}
-      // What to give it, and what it gets from them (Ruben, 21 November:
-      // say what people should drop in and how it helps the agent).
-      description={t`Give ${name} what it should know by heart: a checklist, a price list, a policy. It reads them when a question needs them, so its answers follow your own documents.`}
-      title={t`Documents`}
-    >
+    <>
+      <Text
+        size="sm"
+        color="muted"
+      >{t`Files ${name} reads when a question needs them. Anyone who may ask it can learn what they say.`}</Text>
       {editing ? (
-        <div {...stylex.props(styles.zone)}>
-          <FileUpload
-            accept={accepted}
-            disabled={!can}
-            description={t`PDF, Word, Excel, Markdown, text, CSV or JSON, up to 10 MB each.`}
-            maxFileSize={chatFileMaxBytes}
-            multiple
-            onUpload={send}
-            onValueChange={setFiles}
-            value={files}
-            variant="dropzone"
-          />
-        </div>
+        <FileUpload
+          accept={accepted}
+          disabled={!can}
+          description={t`PDF, Word, Excel, Markdown, text, CSV or JSON, up to 10 MB each.`}
+          maxFileSize={chatFileMaxBytes}
+          multiple
+          onUpload={send}
+          onValueChange={setFiles}
+          value={files}
+          variant="dropzone"
+        />
       ) : null}
       {documents === undefined ? (
         <Empty size="sm" variant="destructive">
@@ -255,6 +235,6 @@ export const AgentDocuments = ({
           })}
         </ItemGroup>
       )}
-    </SectionCard>
+    </>
   );
 };

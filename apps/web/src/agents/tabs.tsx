@@ -21,7 +21,7 @@ export const agentsTabOf = (value: unknown): AgentsTab | undefined =>
 /** An agent's tabs, by the names its address carries. */
 export const agentTabs = [
   "overview",
-  "instructions",
+
   "access",
   "schedule",
 ] as const;

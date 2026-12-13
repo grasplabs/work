@@ -995,7 +995,7 @@ describe("the company's agents, on pages of their own", () => {
           models={[]}
           people={[]}
           settings={managedOf(claire.id)?.settings ?? undefined}
-          tab="overview"
+          tab="schedule"
           teams={teams}
           userId="user-admin"
           wakes={[{ ...failedWake, agentId: claire.id }]}
@@ -1009,7 +1009,7 @@ describe("the company's agents, on pages of their own", () => {
     });
 
     it("saves new instructions as the agent's instruction file, after the version it showed", async () => {
-      const asked = await mounted(page(claire, "instructions"));
+      const asked = await mounted(page(claire, "overview"));
       const box = document.querySelector("textarea");
       if (box === null) {
         throw new TypeError("No instructions box");

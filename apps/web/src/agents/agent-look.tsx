@@ -62,7 +62,6 @@ export const AgentLook = ({
       // The agent as it looks now, beside the card's name: it changes as
       // its colours are chosen.
       aside={<AgentOrb palette={palette} size="sm" />}
-      flush
       title={t`Look`}
     >
       <FieldGroup>

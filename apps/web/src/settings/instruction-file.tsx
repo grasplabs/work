@@ -85,29 +85,15 @@ const Words = ({
   </>
 );
 
-export const InstructionFileEditor = ({
+export const useInstructionDraft = ({
   file,
   saved,
-  label,
-  labelHidden,
-  description,
   onSaved,
   unsaved,
 }: {
   file: InstructionFileRef;
-  /** The file as it is now; null while it was never written. */
   saved: InstructionFileText | null;
-  label: string;
-  /** The label names the field for a screen reader only: the card's title already says it. */
-  labelHidden?: boolean;
-  description?: string;
-  /** What else a save asks of core, once it landed and before the page is read again. */
-  onSaved?: (session: Session) => Promise<void>;
-  /**
-   * What was typed and couldn't be saved before this editor opened: its
-   * unsaved draft, from no version, its save to be tried again under the
-   * same change, and why it failed, shown until the next save.
-   */
+  onSaved?: ((session: Session) => Promise<void>) | undefined;
   unsaved?: Unsaved | undefined;
 }) => {
   const { t } = useLingui();
@@ -142,7 +128,7 @@ export const InstructionFileEditor = ({
   const stale = !unchanged && draft.from !== (saved?.version ?? 0);
   // Emptying a file is a save; saving an empty file again isn't.
   const nothing = text.trim() === "" && savedText.trim() === "";
-  const save = (): void => {
+  const save = async (): Promise<void> => {
     if (draft === undefined) {
       return;
     }
@@ -156,7 +142,7 @@ export const InstructionFileEditor = ({
         : crypto.randomUUID();
     setTried({ change, text: sent, after: draft.from });
     setHandedFailure(undefined);
-    void run(async (session) => {
+    await run(async (session) => {
       await changeThenRefresh(
         async () => {
           await session.instructions.save({
@@ -175,6 +161,73 @@ export const InstructionFileEditor = ({
       );
     });
   };
+  const setText = (next: string) => {
+    setDraft({
+      text: next,
+      from: unchanged ? (saved?.version ?? 0) : draft.from,
+    });
+  };
+  const feedback = (
+    <>
+      {stale ? (
+        <ErrorText>{changedSince}</ErrorText>
+      ) : (
+        <ErrorText>{failure ?? handedFailure}</ErrorText>
+      )}
+      {stale ? (
+        <Button
+          disabled={busy}
+          onClick={() => {
+            setDraft(undefined);
+            setTried(undefined);
+          }}
+          size="sm"
+          variant="ghost"
+        >
+          {t`Put my changes aside`}
+        </Button>
+      ) : null}
+    </>
+  );
+  return {
+    text,
+    setText,
+    feedback,
+    busy,
+    stale,
+    changed: !unchanged && !nothing,
+    save,
+  };
+};
+
+export const InstructionFileEditor = ({
+  file,
+  saved,
+  label,
+  labelHidden,
+  description,
+  onSaved,
+  unsaved,
+}: {
+  file: InstructionFileRef;
+  /** The file as it is now; null while it was never written. */
+  saved: InstructionFileText | null;
+  label: string;
+  /** The label names the field for a screen reader only: the card's title already says it. */
+  labelHidden?: boolean;
+  description?: string;
+  /** What else a save asks of core, once it landed and before the page is read again. */
+  onSaved?: (session: Session) => Promise<void>;
+  /**
+   * What was typed and couldn't be saved before this editor opened: its
+   * unsaved draft, from no version, its save to be tried again under the
+   * same change, and why it failed, shown until the next save.
+   */
+  unsaved?: Unsaved | undefined;
+}) => {
+  const { t } = useLingui();
+  const { text, setText, feedback, busy, stale, changed, save } =
+    useInstructionDraft({ file, saved, onSaved, unsaved });
   return (
     <Field disabled={busy} style={styles.whole}>
       <Words
@@ -184,37 +237,17 @@ export const InstructionFileEditor = ({
       />
       <Textarea
         aria-label={label}
-        onValueChange={(next) => {
-          setDraft({
-            text: next,
-            from: unchanged ? (saved?.version ?? 0) : draft.from,
-          });
-        }}
+        onValueChange={setText}
         rows={8}
         value={text}
       />
-      {stale ? (
-        <ErrorText>{changedSince}</ErrorText>
-      ) : (
-        <ErrorText>{failure ?? handedFailure}</ErrorText>
-      )}
+      {feedback}
       <div {...stylex.props(styles.buttons)}>
-        {stale ? (
-          <Button
-            disabled={busy}
-            onClick={() => {
-              setDraft(undefined);
-              setTried(undefined);
-            }}
-            size="sm"
-            variant="ghost"
-          >
-            {t`Put my changes aside`}
-          </Button>
-        ) : null}
         <Button
-          disabled={busy || unchanged || stale || nothing}
-          onClick={save}
+          disabled={busy || !changed || stale}
+          onClick={() => {
+            void save();
+          }}
           size="sm"
           variant="outline"
         >

@@ -1,13 +1,3 @@
-// DayPills: the days of the week something happens on, read-only, a small pill per day with its
-// letter: filled in ink on the days it happens, soft on the others, and quieter while it is paused.
-// The product's own until Damsko has the part (DAMS-4's gap list, "Day pills"), as #2503 drew it;
-// the agent's page is its one user (agent-overview.tsx).
-//
-//   <DayPills days={[{ letter: "M", name: "Monday: runs", on: true }, …]} label="Days it runs" />
-//   <DayPills days={days} label="Days it runs" tone="paused" />
-//
-// A screen reader hears the label and each day's words (its whole name and whether it is on): the
-// letters alone are drawn. Every value is a token. A caller may set layout only.
 import { visuallyHidden } from "@grasp-os/ui/lib/styles";
 import {
   colors,
@@ -32,18 +22,13 @@ interface DayPillsProps {
   days: readonly DayPill[];
   /** What the days are, to a screen reader: "Runs on". */
   label: string;
-  /**
-   * `on` the chosen days in ink; `paused` the same days quieter, while it doesn't happen.
-   * @default "on"
-   */
-  tone?: "on" | "paused";
 }
 
 const styles = stylex.create({
   list: {
     display: "flex",
-    flexWrap: "wrap",
-    gap: space[2],
+    justifyContent: "space-between",
+    gap: space[1],
     margin: 0,
     padding: 0,
     listStyle: "none",
@@ -54,7 +39,7 @@ const styles = stylex.create({
     boxSizing: "border-box",
     width: size.controlSm,
     height: size.controlSm,
-    borderRadius: radius.base,
+    borderRadius: radius.circle,
     cornerShape: radius.shape,
     fontFamily: font.sans,
     fontSize: font.textSm,
@@ -72,22 +57,16 @@ const styles = stylex.create({
     outline: { default: "none", [media.forcedColors]: "3px solid CanvasText" },
     outlineOffset: { default: "-1px", [media.forcedColors]: "-3px" },
   },
-  paused: {
-    color: colors.background,
-    backgroundColor: colors.mutedForeground,
-    outline: { default: "none", [media.forcedColors]: "3px solid CanvasText" },
-    outlineOffset: { default: "-1px", [media.forcedColors]: "-3px" },
-  },
 });
 
-export const DayPills = ({ days, label, tone = "on" }: DayPillsProps) => (
+export const DayPills = ({ days, label }: DayPillsProps) => (
   <ul aria-label={label} data-slot="day-pills" {...stylex.props(styles.list)}>
     {days.map((day) => (
       <li
         key={day.name}
         {...stylex.props(
           styles.pill,
-          day.on && styles[tone],
+          day.on && styles.on,
           !day.on && styles.off
         )}
       >

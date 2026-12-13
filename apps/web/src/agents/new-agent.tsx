@@ -743,18 +743,12 @@ export const NewAgent = ({
       // The button says it failed; why stands in the Drawer, from core.
       throw new Error("The agent wasn't made.");
     }
-    let tab: "instructions" | "access" | undefined;
-    if (!made.told) {
-      // Its instructions didn't save: its page opens where they wait.
-      tab = "instructions";
-    } else if (draft.audience === "nobody") {
-      // Nobody may ask it yet: its page opens where that is chosen.
-      tab = "access";
-    }
+    // If the instructions failed to save, leave the editor in view for retry.
+    const chooseAccess = made.told && draft.audience === "nobody";
     await navigate({
       to: "/agents/$agent",
       params: { agent: made.agent.id },
-      search: tab === undefined ? {} : { tab },
+      search: chooseAccess ? { tab: "access" } : {},
     });
   };
 

@@ -25,6 +25,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@grasp-os/ui/components/select";
+import { Text } from "@grasp-os/ui/components/text";
 import { Icon, PlusIcon } from "@grasp-os/ui/lib/icons";
 import { size, space } from "@grasp-os/ui/lib/tokens.stylex";
 import { useLingui } from "@lingui/react/macro";
@@ -36,9 +37,8 @@ import { matchedDescriptionOf } from "../connections/descriptions.ts";
 import { integrationKey } from "../connections/integrations.ts";
 import { ProviderMark } from "../connections/provider-mark.tsx";
 import type { Session } from "../core.ts";
-import { SectionCard } from "./section-card.tsx";
 
-// An agent's apps (core's agent-app-access.ts), on its Instructions part:
+// An agent's apps (core's agent-app-access.ts), in its Apps dialog:
 // the apps it may use, which whoever manages it takes off or adds by
 // hand. An agent with none listed uses any app its kinds of work allow,
 // as before agents had apps; with some, only those. A Section card of
@@ -160,6 +160,7 @@ const AgentApps = ({
   );
   // The apps its job, name and instructions point to and it hasn't got,
   // the best first (Ruben, 21 November: "you need to connect this").
+  const pickReason = picked === "" ? t`Choose an app` : undefined;
   const words = wordsOf(`${agent.name} ${agent.job} ${told}`);
   const suggested = addable
     .map((app) => ({ app, score: scoreOf(app, words) }))
@@ -173,11 +174,12 @@ const AgentApps = ({
     });
   };
   return (
-    <SectionCard
-      description={apps === undefined ? undefined : limitWords()}
-      flush
-      title={t`Apps`}
-    >
+    <>
+      {apps === undefined ? null : (
+        <Text size="sm" color="muted">
+          {limitWords()}
+        </Text>
+      )}
       {apps === undefined ? (
         <Empty size="sm" variant="destructive">
           <EmptyHeader>
@@ -206,6 +208,8 @@ const AgentApps = ({
                           : t`Give ${app} back`
                       }
                       disabled={!can}
+                      focusableWhenDisabled
+                      tooltip={can ? undefined : t`Saving…`}
                       onClick={() => {
                         set(each.app, each.state !== "on");
                       }}
@@ -244,6 +248,8 @@ const AgentApps = ({
                     <Button
                       aria-label={t`Add ${appName}`}
                       disabled={!can}
+                      focusableWhenDisabled
+                      tooltip={can ? undefined : t`Saving…`}
                       onClick={() => {
                         set(agentAppOf(app.source, app.id), true);
                       }}
@@ -297,6 +303,8 @@ const AgentApps = ({
           </Field>
           <Button
             disabled={!can || picked === ""}
+            focusableWhenDisabled
+            tooltip={can ? pickReason : t`Saving…`}
             onClick={() => {
               set(picked, true);
               setPicked("");
@@ -308,7 +316,7 @@ const AgentApps = ({
           </Button>
         </div>
       ) : null}
-    </SectionCard>
+    </>
   );
 };
 

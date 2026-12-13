@@ -1,4 +1,4 @@
-// A wake-up's schedule as the agent's page draws it (agent-overview.tsx):
+// A wake-up's schedule as the agent's page draws it (agent-wakes.tsx):
 // the days of the week it fires on, Monday first, and its time of day.
 // Core keeps the schedule as a five-field cron (agent-wakes.ts); this
 // reads the ones that fire at one time of day on whole days of the week,

@@ -418,7 +418,6 @@ export const StephenSettings = ({
       />
       <ErrorText>{failure}</ErrorText>
       <SectionCard
-        flush
         actions={
           editable && toAdd.length > 0 ? (
             <AddPlace change={change} disabled={!can} places={toAdd} />
@@ -451,7 +450,6 @@ export const StephenSettings = ({
         </ItemGroup>
       </SectionCard>
       <SectionCard
-        flush
         info={t`For Microsoft 365 and Google Workspace, Grasp asks each sign-in only for the access of the kinds that are on. What each tool may do in chats is chosen on each connection's page, under Connectors.`}
         title={t`What he may do`}
       >
@@ -486,7 +484,6 @@ export const StephenSettings = ({
         </FieldGroup>
       </SectionCard>
       <SectionCard
-        flush
         info={t`The systems he acts in, with each person's own sign-in, and how his actions there went.`}
         title={t`Apps`}
       >
@@ -514,7 +511,6 @@ export const StephenSettings = ({
       </SectionCard>
       {workflows === null ? null : (
         <SectionCard
-          flush
           info={t`People can start these by asking him. A workflow's owner opens it to asking on its page.`}
           title={t`Workflows`}
         >

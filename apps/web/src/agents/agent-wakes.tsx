@@ -2,16 +2,7 @@ import type { Agent, AgentWake } from "@grasp-os/shared/agents";
 import { agentWakeOpeningMax } from "@grasp-os/shared/agents";
 import type { Member } from "@grasp-os/shared/members";
 import { Button } from "@grasp-os/ui/components/button";
-import {
-  Dialog,
-  DialogClose,
-  DialogBody,
-  DialogDescription,
-  DialogFooter,
-  DialogContent,
-  DialogHeader,
-  DialogTitle,
-} from "@grasp-os/ui/components/dialog";
+import { DialogBody, DialogFooter } from "@grasp-os/ui/components/dialog";
 import {
   Empty,
   EmptyHeader,
@@ -41,24 +32,22 @@ import {
   SelectContent,
 } from "@grasp-os/ui/components/select";
 import { Switch } from "@grasp-os/ui/components/switch";
+import { Text } from "@grasp-os/ui/components/text";
 import { Textarea } from "@grasp-os/ui/components/textarea";
 import { toast } from "@grasp-os/ui/components/toast";
-import {
-  Icon,
-  CalendarIcon,
-  PlusIcon,
-  TrashIcon,
-} from "@grasp-os/ui/lib/icons";
+import { Icon, CalendarIcon, TrashIcon } from "@grasp-os/ui/lib/icons";
 import { useLingui } from "@lingui/react/macro";
 import { useRouteContext } from "@tanstack/react-router";
+import type { ReactNode } from "react";
 import { useId, useState } from "react";
 
 import type { Session } from "../core.ts";
 import { ErrorText } from "../error-text.tsx";
 import { formatZone } from "../format.ts";
-import { SectionCard } from "./section-card.tsx";
+import { DayPills } from "./day-pills.tsx";
+import { weekOf } from "./schedule-read.ts";
 
-// An agent's wake-ups, on its page's Schedule tab (agent-page.tsx): when it takes a
+// An agent's wake-ups, on its page's Schedule dialog (agent-page.tsx): when it takes a
 // turn nobody asked for, for whom, and what it is asked. An admin picks
 // how often and at what time, in the company's time zone, never a cron
 // expression; core keeps the schedule as one (agent-wakes.ts) and refuses
@@ -204,21 +193,23 @@ const removeWithUndo = async (
   });
 };
 
-/** Add a time: its button, and the dialog that asks when, for whom and what. */
+/** Only the three supported rhythms are selectable. The pills show their days. */
 const NewWake = ({
+  children,
   agent,
   people,
   can,
   change,
 }: {
+  children: ReactNode;
   agent: Agent;
   people: readonly Member[];
   can: boolean;
   change: Change;
 }) => {
-  const { t } = useLingui();
+  const { t, i18n } = useLingui();
   const formId = useId();
-  const [open, setOpen] = useState(false);
+
   const [rhythm, setRhythm] = useState<Rhythm>("weekdays");
   const [time, setTime] = useState("09:00");
   // For the admin adding it, when they are among the people; else the first.
@@ -232,133 +223,149 @@ const NewWake = ({
   // Why the last Add didn't go through, in the dialog the person is in.
   const [why, setWhy] = useState<string>();
   const cron = cronOf(rhythm, time);
-  const ready = cron !== undefined && person !== "" && opening.trim() !== "";
+  let reason: string | undefined;
+  if (!can) {
+    reason = t`Saving…`;
+  } else if (cron === undefined) {
+    reason = t`Choose a time.`;
+  } else if (person === "") {
+    reason = t`Choose a person.`;
+  } else if (opening.trim() === "") {
+    reason = t`Enter a question.`;
+  }
+
+  const short = new Intl.DateTimeFormat(i18n.locale, {
+    weekday: "narrow",
+    timeZone: "UTC",
+  });
+  const long = new Intl.DateTimeFormat(i18n.locale, {
+    weekday: "long",
+    timeZone: "UTC",
+  });
+  const week = weekOf(cronOf(rhythm, "00:00") ?? "");
+  const days = Array.from({ length: 7 }, (_, index) => {
+    const date = new Date(Date.UTC(2024, 0, 1 + index));
+    const on = week?.days[index] === true;
+    const name = long.format(date);
+    return {
+      letter: short.format(date),
+      name: on ? t`${name}: runs` : t`${name}: doesn't run`,
+      on,
+    };
+  });
   return (
     <>
-      <Button
-        variant="outline"
-        disabled={!can}
-        onClick={() => {
-          setOpen(true);
-        }}
-        size="sm"
-      >
-        <Icon icon={PlusIcon} />
-        {t`Add a time`}
-      </Button>
-      <Dialog onOpenChange={setOpen} open={open}>
-        <DialogContent>
-          <DialogHeader>
-            <DialogTitle>{t`Add a time`}</DialogTitle>
-            <DialogDescription>
-              {t`It only reads. What it wants to change waits in that person's chat.`}
-            </DialogDescription>
-          </DialogHeader>
-          <DialogBody>
-            <Form
-              id={formId}
-              onSubmit={(event) => {
-                event.preventDefault();
-                if (cron === undefined || !ready) {
-                  return;
-                }
-                void (async () => {
-                  setWhy(undefined);
-                  const added = await change(async (session) => {
-                    await session.connections.makeAgentWake(agent.id, {
-                      cron,
-                      personId: person,
-                      opening: opening.trim(),
-                    });
-                  }, setWhy);
-                  // Only what was added is cleared: one core refused stays
-                  // to be corrected.
-                  if (added) {
-                    setOpening("");
-                    setOpen(false);
+      <DialogBody>
+        <Form
+          id={formId}
+          onSubmit={(event) => {
+            event.preventDefault();
+            if (cron === undefined || reason !== undefined) {
+              return;
+            }
+            void (async () => {
+              setWhy(undefined);
+              const added = await change(async (session) => {
+                await session.connections.makeAgentWake(agent.id, {
+                  cron,
+                  personId: person,
+                  opening: opening.trim(),
+                });
+              }, setWhy);
+              // Only what was added is cleared: one core refused stays
+              // to be corrected.
+              if (added) {
+                setOpening("");
+              }
+            })();
+          }}
+        >
+          <DayPills days={days} label={t`Days it runs`} />
+          <FormRow>
+            <Field disabled={!can}>
+              <FieldLabel>{t`How often`}</FieldLabel>
+              <Select
+                items={[
+                  { value: "weekdays", label: t`Every weekday` },
+                  { value: "daily", label: t`Every day` },
+                  { value: "mondays", label: t`Every Monday` },
+                ]}
+                onValueChange={(value) => {
+                  const next = rhythms.find((one) => one === value);
+                  if (next !== undefined) {
+                    setRhythm(next);
                   }
-                })();
+                }}
+                value={rhythm}
+              >
+                <SelectTrigger>
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent />
+              </Select>
+            </Field>
+            <Field disabled={!can}>
+              <FieldLabel>{t`Time`}</FieldLabel>
+              <Input onValueChange={setTime} type="time" value={time} />
+              <FieldDescription>{t`In the company's time zone`}</FieldDescription>
+            </Field>
+          </FormRow>
+          <Field disabled={!can}>
+            <FieldLabel>{t`For whom`}</FieldLabel>
+            <Select
+              items={people.map(({ userId, name, email }) => ({
+                value: userId,
+                label: name === "" ? email : name,
+              }))}
+              onValueChange={(value) => {
+                setPerson(value ?? "");
               }}
+              value={person}
             >
-              <FormRow>
-                <Field disabled={!can}>
-                  <FieldLabel>{t`How often`}</FieldLabel>
-                  <Select
-                    items={[
-                      { value: "weekdays", label: t`Every weekday` },
-                      { value: "daily", label: t`Every day` },
-                      { value: "mondays", label: t`Every Monday` },
-                    ]}
-                    onValueChange={(value) => {
-                      const next = rhythms.find((one) => one === value);
-                      if (next !== undefined) {
-                        setRhythm(next);
-                      }
-                    }}
-                    value={rhythm}
-                  >
-                    <SelectTrigger>
-                      <SelectValue />
-                    </SelectTrigger>
-                    <SelectContent />
-                  </Select>
-                </Field>
-                <Field disabled={!can}>
-                  <FieldLabel>{t`Time`}</FieldLabel>
-                  <Input onValueChange={setTime} type="time" value={time} />
-                  <FieldDescription>{t`In the company's time zone`}</FieldDescription>
-                </Field>
-              </FormRow>
-              <Field disabled={!can}>
-                <FieldLabel>{t`For whom`}</FieldLabel>
-                <Select
-                  items={people.map(({ userId, name, email }) => ({
-                    value: userId,
-                    label: name === "" ? email : name,
-                  }))}
-                  onValueChange={(value) => {
-                    setPerson(value ?? "");
-                  }}
-                  value={person}
-                >
-                  <SelectTrigger>
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent />
-                </Select>
-              </Field>
-              <Field disabled={!can}>
-                <FieldLabel>{t`What to ask it each time`}</FieldLabel>
-                <Textarea
-                  maxLength={agentWakeOpeningMax}
-                  onValueChange={setOpening}
-                  placeholder={t`Look for overdue invoices and say which.`}
-                  rows={3}
-                  value={opening}
-                />
-              </Field>
-            </Form>
-            <ErrorText>{why}</ErrorText>
-          </DialogBody>
-          <DialogFooter>
-            <DialogClose>{t`Cancel`}</DialogClose>
-            <Button
-              disabled={!can || !ready}
-              form={formId}
-              type="submit"
-              variant="default"
-            >
-              {t`Add`}
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
+              <SelectTrigger>
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent />
+            </Select>
+          </Field>
+          <Field disabled={!can}>
+            <FieldLabel>{t`What to ask it each time`}</FieldLabel>
+            <Textarea
+              maxLength={agentWakeOpeningMax}
+              onValueChange={setOpening}
+              placeholder={t`Look for overdue invoices and say which.`}
+              rows={3}
+              value={opening}
+            />
+          </Field>
+          <Text
+            size="sm"
+            color="muted"
+          >{t`It only reads. What it wants to change waits in that person's chat.`}</Text>
+        </Form>
+        <ErrorText>{why}</ErrorText>
+        {children}
+      </DialogBody>
+      <DialogFooter>
+        <Button
+          shape="pill"
+          disabled={reason !== undefined}
+          focusableWhenDisabled
+          tooltip={reason}
+          form={formId}
+          type="submit"
+          variant="default"
+        >
+          {t`Add`}
+        </Button>
+      </DialogFooter>
     </>
   );
 };
 
-/** An agent's wake-ups, a row each, and Add a time: the Schedule tab's card. */
+/** An agent's wake-ups, a row each, and Add a time: the Schedule dialog's card. */
 export const AgentWakes = ({
+  children,
   agent,
   wakes,
   people,
@@ -367,6 +374,7 @@ export const AgentWakes = ({
   change,
 }: {
   agent: Agent;
+  children: ReactNode;
   wakes: readonly AgentWake[];
   /** The company's people, whom a wake-up can work for. */
   people: readonly Member[];
@@ -387,31 +395,17 @@ export const AgentWakes = ({
     }
     return found.name === "" ? found.email : found.name;
   };
-  return (
-    // No title: the side nav says "Schedule" already; Add a time at its foot.
-    <SectionCard
-      aria-label={t`Schedule`}
-      flush
-      {...(editable
-        ? {
-            footer: (
-              <NewWake
-                agent={agent}
-                can={can}
-                change={change}
-                people={people}
-              />
-            ),
-          }
-        : {})}
-    >
-      {wakes.length === 0 ? (
+  const list = (
+    <>
+      {" "}
+      {wakes.length === 0 && !editable ? (
         <Empty size="sm">
           <EmptyHeader>
             <EmptyDescription>{t`${name} only works when asked.`}</EmptyDescription>
           </EmptyHeader>
         </Empty>
-      ) : (
+      ) : null}
+      {wakes.length === 0 ? null : (
         <ItemGroup separated>
           {wakes.map((wake) => {
             const when = whenOf(wake);
@@ -455,6 +449,8 @@ export const AgentWakes = ({
                     <Button
                       aria-label={t`Remove ${when}, for ${person}`}
                       disabled={!can}
+                      focusableWhenDisabled
+                      tooltip={can ? undefined : t`Saving…`}
                       onClick={() => {
                         void removeWithUndo(wake, change, {
                           done: t`Time removed`,
@@ -473,6 +469,14 @@ export const AgentWakes = ({
           })}
         </ItemGroup>
       )}
-    </SectionCard>
+      {children}
+    </>
+  );
+  return editable ? (
+    <NewWake agent={agent} people={people} can={can} change={change}>
+      {list}
+    </NewWake>
+  ) : (
+    <DialogBody>{list}</DialogBody>
   );
 };

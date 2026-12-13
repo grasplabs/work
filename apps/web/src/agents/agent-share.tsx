@@ -72,29 +72,27 @@ export const ShareAgent = ({
   // a long sentence and a loose button didn't feel right): a switch, one
   // short line, and what it means behind the info mark.
   return (
-    <SectionCard flush title={t`Sharing`}>
-      <FieldGroup>
-        <SettingRow
-          help={
-            offered
-              ? t`Offered on ${since}`
-              : t`The company's admins may take ${name} on`
-          }
-          info={t`If an admin takes it on, it becomes one of the company's agents: they choose who may ask it and what it may do. What you told it doesn't go with it, and you can no longer change or open it.`}
-          label={t`Offer to the company`}
-        >
-          <Switch
-            checked={offered}
-            disabled={!can}
-            onCheckedChange={(next) => {
-              void change(async (session) => {
-                await session.connections.offerOwnAgent(agent.id, next);
-              });
-            }}
-          />
-        </SettingRow>
-      </FieldGroup>
-    </SectionCard>
+    <FieldGroup>
+      <SettingRow
+        help={
+          offered
+            ? t`Offered on ${since}`
+            : t`The company's admins may take ${name} on`
+        }
+        info={t`If an admin takes it on, it becomes one of the company's agents: they choose who may ask it and what it may do. What you told it doesn't go with it, and you can no longer change or open it.`}
+        label={t`Offer to the company`}
+      >
+        <Switch
+          checked={offered}
+          disabled={!can}
+          onCheckedChange={(next) => {
+            void change(async (session) => {
+              await session.connections.offerOwnAgent(agent.id, next);
+            });
+          }}
+        />
+      </SettingRow>
+    </FieldGroup>
   );
 };
 
@@ -138,7 +136,6 @@ export const OfferedAgents = ({
   return (
     <SectionCard
       description={t`Agents people made for themselves and offered to the company. Taking one on makes it the company's: it starts reaching nobody, with nothing it may do, until you say so.`}
-      flush
       title={t`Offered to the company`}
     >
       <ItemGroup separated aria-label={t`Offered to the company`}>

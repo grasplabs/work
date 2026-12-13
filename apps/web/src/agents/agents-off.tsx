@@ -1,4 +1,8 @@
-import { AlertDescription, AlertTitle } from "@grasp-os/ui/components/alert";
+import {
+  Alert,
+  AlertDescription,
+  AlertTitle,
+} from "@grasp-os/ui/components/alert";
 import { useLingui } from "@lingui/react/macro";
 
 import { PageBanner } from "../frame/page-banner.tsx";
@@ -28,16 +32,16 @@ export const AgentsOff = ({ readOnly = false }: { readOnly?: boolean }) => {
 };
 
 /**
- * The note over the first agent's Access part, in place of `AgentsOff`:
+ * The note inside the first agent's Access dialog:
  * what is set there is what Grasp's assistant may do everywhere.
  */
 export const AssistantSettingsNote = () => {
   const { t } = useLingui();
   return (
-    <PageBanner cause="assistant-settings" shows variant="info">
+    <Alert variant="info">
       <AlertDescription>
         {t`What you set here is what Grasp's assistant may do in every chat and in Teams.`}
       </AlertDescription>
-    </PageBanner>
+    </Alert>
   );
 };

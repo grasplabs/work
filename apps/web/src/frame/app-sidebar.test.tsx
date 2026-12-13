@@ -510,7 +510,7 @@ describe("the sidebar's rows", () => {
     await untilShown('[data-page="An App"]');
     const appCode = currentRows();
     await act(async () => {
-      await go("/agents/scout", { tab: "instructions" });
+      await go("/agents/scout", { tab: "access" });
     });
     await untilShown('[data-page="An agent"]');
 
@@ -522,7 +522,7 @@ describe("the sidebar's rows", () => {
       brain,
       region: region.length,
       appCode,
-      agentTab: currentRows(),
+      agent: currentRows(),
     }).toStrictEqual({
       chat: ["Chat"],
       teams: ["Teams"],
@@ -531,26 +531,9 @@ describe("the sidebar's rows", () => {
       brain: ["Brain"],
       region: 1,
       appCode: ["Code"],
-      agentTab: ["Instructions"],
+      agent: ["Agents"],
     });
   });
-
-  it.each(["overview", "instructions"])(
-    "names Stephen's own row in the sidebar on his %s page, leading to his overview",
-    async (tab) => {
-      const { go } = await sidebarOn("/");
-      await act(async () => {
-        await go("/agents/organization", { tab });
-      });
-      await untilShown('[data-page="An agent"]');
-      const rows = reachable("aside a").filter(
-        (row) => heard(row).trim() === "Stephen"
-      );
-      expect(rows.map((row) => row.getAttribute("href"))).toStrictEqual([
-        "/agents/organization",
-      ]);
-    }
-  );
 
   it("leave the Brain's and enter Connectors' rows as the page is opened, not once it shows", async () => {
     const { gates, go } = await sidebarOn("/brain/sources");
@@ -584,7 +567,7 @@ describe("the sidebar's rows", () => {
     });
   });
 
-  it("leave an App's and an agent's rows as a page outside them is opened, not once it shows", async () => {
+  it("mark the next row from an App or an agent as a page outside them is opened, not once it shows", async () => {
     const { gates, go } = await sidebarOn("/apps/invoices?view=code");
     await untilShown('[data-page="An App"]');
     const inApp = marked();
@@ -598,7 +581,7 @@ describe("the sidebar's rows", () => {
       await fromApp;
     });
     await act(async () => {
-      await go("/agents/scout", { tab: "instructions" });
+      await go("/agents/scout", { tab: "access" });
     });
     await untilShown('[data-page="An agent"]');
     const inAgent = marked();
@@ -617,7 +600,7 @@ describe("the sidebar's rows", () => {
       inApp: { active: ["Code"], current: ["Code"] },
       clickedFromApp: { active: ["Workflows"], current: ["Workflows"] },
       leavingApp: { active: ["Workflows"], current: ["Workflows"] },
-      inAgent: { active: ["Instructions"], current: ["Instructions"] },
+      inAgent: { active: ["Agents"], current: ["Agents"] },
       clickedFromAgent: { active: ["Apps"], current: ["Apps"] },
       leavingAgent: { active: ["Apps"], current: ["Apps"] },
     });

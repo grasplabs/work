@@ -256,7 +256,6 @@ export const StephenCard = ({
   const [pausing, setPausing] = useState(false);
   return (
     <SectionCard
-      flush
       title={t`Outside Grasp`}
       actions={
         <span {...stylex.props(styles.state)}>

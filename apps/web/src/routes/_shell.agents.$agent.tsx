@@ -1,6 +1,5 @@
 import { firstAgentId } from "@grasp-os/shared/agents";
 import { isAdmin } from "@grasp-os/shared/roles";
-import { Container } from "@grasp-os/ui/components/container";
 import { useLingui } from "@lingui/react/macro";
 import { createFileRoute, redirect } from "@tanstack/react-router";
 
@@ -99,18 +98,12 @@ const AgentRoutePage = () => {
   );
 };
 
-/**
- * An agent's page before it arrives: its breadcrumb, then a settings page's
- * skeleton in the page's own column, as #2503 has it: seven rows and one.
- */
 const AgentLoading = () => {
   const { t } = useLingui();
   return (
     <CalmPage>
-      <Container size="sm">
-        <PageCrumbs crumbs={[{ label: t`Agents`, to: "/agents" }]} />
-        <SettingsSkeleton sections={[7, 1]} />
-      </Container>
+      <PageCrumbs crumbs={[{ label: t`Agents`, to: "/agents" }]} />
+      <SettingsSkeleton />
     </CalmPage>
   );
 };

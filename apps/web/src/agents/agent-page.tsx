@@ -5,6 +5,7 @@ import type {
   AgentSettings,
   AgentWake,
 } from "@grasp-os/shared/agents";
+import { agentNameMax } from "@grasp-os/shared/agents";
 import type { ToolClassSetting } from "@grasp-os/shared/connect";
 import type { InstructionFileText } from "@grasp-os/shared/instruction-files";
 import type { Member } from "@grasp-os/shared/members";
@@ -19,9 +20,7 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "@grasp-os/ui/components/alert-dialog";
-import { Badge } from "@grasp-os/ui/components/badge";
 import { Button } from "@grasp-os/ui/components/button";
-import { Container } from "@grasp-os/ui/components/container";
 import {
   Dialog,
   DialogBody,
@@ -39,26 +38,37 @@ import {
   EmptyTitle,
 } from "@grasp-os/ui/components/empty";
 import { FieldGroup } from "@grasp-os/ui/components/field";
-import { PageHeader } from "@grasp-os/ui/components/page-header";
+import { Separator } from "@grasp-os/ui/components/separator";
+import { Text } from "@grasp-os/ui/components/text";
 import {
+  Icon,
+  CalendarIcon,
+  LayoutGridIcon,
+  FileIcon,
+  LockIcon,
+  ShareIcon,
+  SparklesIcon,
   PauseIcon,
   PencilIcon,
   PlayIcon,
   TrashIcon,
 } from "@grasp-os/ui/lib/icons";
-import { space } from "@grasp-os/ui/lib/tokens.stylex";
+import { focusRingText } from "@grasp-os/ui/lib/styles";
+import { colors, font, media, space } from "@grasp-os/ui/lib/tokens.stylex";
 import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 import { useNavigate, useRouter } from "@tanstack/react-router";
 import { useEffect, useId, useState } from "react";
 
 import { changeThenRefresh } from "../change-then-refresh.ts";
+import { modelName } from "../chat/composer.tsx";
 import type { Session } from "../core.ts";
 import { ErrorText } from "../error-text.tsx";
+import { calmPageStyles } from "../frame/calm-page-styles.ts";
 import { CalmPage } from "../frame/calm-page.tsx";
 import { PageCrumbs } from "../frame/page-crumbs.tsx";
 import { pageText } from "../frame/page-text.ts";
-import { InstructionFileEditor } from "../settings/instruction-file.tsx";
+import { useInstructionDraft } from "../settings/instruction-file.tsx";
 import {
   AudienceControl,
   agentAudienceOf,
@@ -73,53 +83,25 @@ import type { AgentAppsShown } from "./agent-apps-card.tsx";
 import { AgentDocuments } from "./agent-documents.tsx";
 import { AgentFailure } from "./agent-facts.tsx";
 import { AgentForm } from "./agent-form.tsx";
-import type { Part, Typed } from "./agent-form.tsx";
+import type { Typed } from "./agent-form.tsx";
 import { AgentLook } from "./agent-look.tsx";
-import { AgentOverview } from "./agent-overview.tsx";
 import { ShareAgent } from "./agent-share.tsx";
+import {
+  StatusLine,
+  FailingAlert,
+  failingRun,
+  RunHistory,
+} from "./agent-status.tsx";
 import { AgentWakes } from "./agent-wakes.tsx";
 import { AgentsOff, AssistantSettingsNote } from "./agents-off.tsx";
+import { AgentOrb } from "./orb/agent-orb.tsx";
+import { paletteOf } from "./orb/palette.ts";
 import { SectionCard } from "./section-card.tsx";
 import { SettingRow } from "./setting-row.tsx";
 import type { AgentTab } from "./tabs.tsx";
 import { forgetUnsaved } from "./unsaved-instructions.ts";
 import type { UnsavedInstructions } from "./unsaved-instructions.ts";
 
-// One agent's page, for the company's admins, or a person's own agent's,
-// for them alone, on Grasp UI, in the library's settings column: one
-// column in the page's middle, a card of rows per topic, the controls on
-// one edge. Its Page
-// header holds the agent (picture, name, what it is for, whether it is
-// on) and the things done most: pausing it and Edit, which changes its
-// name, job, picture and model in a dialog. Its parts
-// are rows of the sidebar, which the agent takes over as Settings does
-// (agent-section.tsx), the part in the address (`?tab=`) so a link can
-// lead to an agent's access or its schedule:
-//
-// - Overview: its own page (agent-overview.tsx): whether it is on and
-//   when it runs next, what it is told, its schedule, and each
-//   schedule's last run.
-// - Instructions: what it is told (its instruction file, as every
-//   instruction file is edited: settings/instruction-file.tsx), the apps
-//   it may use (agent-apps-card.tsx) and the documents it answers from.
-// - Access: whom it answers and what it may do, each kind of work a row.
-//   The first agent's is the company's own, Settings › Stephen's whole:
-//   Grasp's own settings, not the agent's (who reaches Grasp in a chat
-//   app, what any chat may do, the workflows people start by asking),
-//   kept here until they have a page of their own.
-// - Schedule: when it works on its own (agent-wakes.tsx).
-//
-// A person's own agent has no audience, class or schedule to set, so no
-// Access or Schedule; its Overview offers it to the company
-// (agent-share.tsx).
-//
-// Each layer only narrows the one above it: an agent has a class of
-// tools for at most the people the company has it for. Core keeps it all
-// and holds every agent to it from the next message (agent-builder.ts,
-// agent-reach.ts, agent-wakes.ts). Every control saves at once and reads
-// the page again.
-
-/** What a page change asks of core, then the page read again. */
 /**
  * A change asked of core, then the page read again; whether it was made.
  * Why it wasn't goes under the page's header, or to `report` (a dialog's
@@ -139,16 +121,76 @@ export interface FirstAgentAccess {
 }
 
 const styles = stylex.create({
+  bar: {
+    display: "flex",
+    alignItems: "center",
+    justifyContent: "space-between",
+    gap: space[2],
+  },
+  headerActions: { flexShrink: 0 },
   actions: {
     display: "flex",
-    flexWrap: "wrap",
     alignItems: "center",
-    gap: space["3"],
+    gap: space[2],
+    flexWrap: "wrap",
   },
-  // A part's cards, as far apart as the column sets its own.
-  stack: { display: "grid", gap: space["8"] },
-  // The `hidden` attribute alone loses to the stack's own display.
-  hidden: { display: "none" },
+  scheduleText: { display: { default: "inline", [media.maxSm]: "none" } },
+  column: {
+    width: "100%",
+    maxWidth: "42rem",
+    marginInline: "auto",
+    paddingBlock: space[8],
+    display: "grid",
+    gridTemplateColumns: "minmax(0,1fr)",
+    gap: space[6],
+  },
+  identity: {
+    display: "grid",
+    gridTemplateColumns: "minmax(0,1fr)",
+    gap: space[3],
+  },
+  field: {
+    width: "100%",
+    minWidth: 0,
+    boxSizing: "border-box",
+    padding: 0,
+    borderWidth: 0,
+    backgroundColor: "transparent",
+    color: {
+      default: colors.foreground,
+      "::placeholder": colors.mutedForeground,
+    },
+    fontFamily: font.sans,
+  },
+  name: {
+    fontSize: font.headingLg,
+    lineHeight: font.headingLgLine,
+    fontWeight: font.weightMedium,
+    letterSpacing: font.trackingTitle,
+  },
+  document: {
+    fontSize: font.textBase,
+    lineHeight: font.textBaseLine,
+    resize: "vertical",
+    minHeight: "16rem",
+    fieldSizing: "content",
+  },
+  label: {
+    display: "grid",
+    gridTemplateColumns: "minmax(0,1fr)",
+    gap: space[3],
+    fontSize: font.textSm,
+    color: colors.mutedForeground,
+  },
+  cards: {
+    display: "grid",
+    gridTemplateColumns: {
+      default: "repeat(2,minmax(0,1fr))",
+      [media.maxSm]: "minmax(0,1fr)",
+    },
+    gap: space[3],
+  },
+  card: { minWidth: 0, width: "100%" },
 });
 
 /** Whom an agent but the first answers and what it may do, a row each. */
@@ -184,7 +226,7 @@ const Access = ({
     <>
       {/* A card per topic, each titled (Damsko's settings pattern); the
           row doesn't name the agent again under the page's title. */}
-      <SectionCard flush title={t`Who may use it`}>
+      <SectionCard title={t`Who may use it`}>
         <FieldGroup controls="fit">
           <SettingRow
             info={t`Nobody outside it can ask it anything, in Grasp or a chat app.`}
@@ -219,7 +261,6 @@ const Access = ({
         </FieldGroup>
       </SectionCard>
       <SectionCard
-        flush
         info={t`Each as the company has it, or for fewer people. Never more.`}
         title={t`What it may do`}
       >
@@ -257,52 +298,6 @@ const Access = ({
   );
 };
 
-/**
- * What the agent is told: its instruction file, edited as every
- * instruction file is (core's instruction-files.ts).
- */
-const AgentInstructions = ({
-  agentId,
-  saved,
-  unsaved,
-  shown,
-}: {
-  agentId: string;
-  /** Its file as it is now, null while never written; undefined where core didn't say. */
-  saved: InstructionFileText | null | undefined;
-  /** What was typed as it was made and couldn't be saved (unsaved-instructions.ts). */
-  unsaved: UnsavedInstructions | undefined;
-  /** Whether its tab is the one open: only then has the person seen it. */
-  shown: boolean;
-}) => {
-  const { t } = useLingui();
-  // Seen, what was typed is the editor's own draft from here on.
-  useEffect(() => {
-    if (shown && unsaved !== undefined) {
-      forgetUnsaved(agentId);
-    }
-  }, [agentId, shown, unsaved]);
-  if (saved === undefined) {
-    return (
-      <Empty size="sm">
-        <EmptyHeader>
-          <EmptyDescription>{t`Not shown`}</EmptyDescription>
-        </EmptyHeader>
-      </Empty>
-    );
-  }
-  return (
-    <InstructionFileEditor
-      description={t`What it should know and how it should work. Grasp's own rules always hold over these.`}
-      file={{ scope: "agent", agentId }}
-      label={t`Instructions`}
-      saved={saved}
-      unsaved={unsaved}
-    />
-  );
-};
-
-/** Edit: the agent's name, job, picture and model, in a dialog the head's menu opens. */
 const EditAgent = ({
   agent,
   first,
@@ -329,7 +324,7 @@ const EditAgent = ({
   const { t } = useLingui();
   const formId = useId();
   const { name } = agent;
-  const parts: readonly Part[] = ["name", "job", "model"];
+
   // The picture picked, saved with the rest on Save; Cancel drops it.
   const [face, setFace] = useState<AgentFace>();
   // Why the last Save didn't go through, in the dialog the person is in.
@@ -366,7 +361,6 @@ const EditAgent = ({
                   close(false);
                 }
               }}
-              parts={parts}
             />
           ) : null}
           {open && !first ? (
@@ -382,7 +376,14 @@ const EditAgent = ({
         </DialogBody>
         <DialogFooter>
           <DialogClose>{t`Cancel`}</DialogClose>
-          <Button disabled={!can} form={formId} type="submit" variant="default">
+          <Button
+            disabled={!can}
+            focusableWhenDisabled
+            tooltip={can ? undefined : t`Saving…`}
+            form={formId}
+            type="submit"
+            variant="default"
+          >
             {t`Save`}
           </Button>
         </DialogFooter>
@@ -448,116 +449,7 @@ const DeleteAgent = ({
   );
 };
 
-/**
- * The page's head: the agent's name, what it is for under it, whose it is
- * and that it is off beside it; Edit, turning it off or on, and Delete in
- * "…" (Ruben, 21 November: the switch, Edit and Chat side by side were
- * cluttered).
- */
-const AgentHead = ({
-  agent,
-  first,
-  can,
-  change,
-  onEdit,
-  onDelete,
-}: {
-  agent: Agent;
-  first: boolean;
-  can: boolean;
-  change: Change;
-  onEdit: () => void;
-  onDelete: () => void;
-}) => {
-  const { t } = useLingui();
-  const { name } = agent;
-  const on = agent.state === "on";
-  const own = agent.ownerId !== null;
-  return (
-    <PageHeader
-      actions={
-        // In "…" (Ruben, 21 November: the switch, Edit and Chat were
-        // cluttered).
-        <div {...stylex.props(styles.actions)}>
-          <DropdownMenuMore
-            aria-label={t`More for ${name}`}
-            items={[
-              {
-                label: t`Edit`,
-                icon: PencilIcon,
-                disabled: !can,
-                onSelect: () => {
-                  onEdit();
-                },
-              },
-              {
-                label: on ? t`Pause` : t`Resume`,
-                icon: on ? PauseIcon : PlayIcon,
-                disabled: !can,
-                onSelect: () => {
-                  void change(async (session) => {
-                    await session.connections.setAgentPaused(agent.id, on);
-                  });
-                },
-              },
-              ...(first
-                ? []
-                : [
-                    {
-                      label: t`Delete`,
-                      icon: TrashIcon,
-                      variant: "destructive" as const,
-                      disabled: !can,
-                      onSelect: () => {
-                        onDelete();
-                      },
-                    },
-                  ]),
-            ]}
-          />
-        </div>
-      }
-      // Beside its name: whether it works, always (Ruben, 21 November:
-      // with the switch gone it was hard to tell), and whose it is when it
-      // is the person's own.
-      badge={
-        <span {...stylex.props(styles.actions)}>
-          {on ? (
-            <Badge variant="success">{t`On`}</Badge>
-          ) : (
-            <Badge>{t`Paused`}</Badge>
-          )}
-          {own ? <Badge>{t`Just for you`}</Badge> : null}
-        </span>
-      }
-      breadcrumb={<PageCrumbs crumbs={[{ label: t`Agents`, to: "/agents" }]} />}
-      // What it is for, under its name: the details no longer repeat it.
-      description={agent.job === "" ? undefined : agent.job}
-      size="sm"
-      // The agent's name on every part: the side nav marks which part.
-      title={name}
-    />
-  );
-};
-
-/** One agent's page body. */
-export const AgentPage = ({
-  agent,
-  first,
-  settings,
-  teams,
-  wakes,
-  instructions,
-  unsaved,
-  documents,
-  apps,
-  people,
-  editable,
-  userId,
-  firstAccess,
-  models,
-  tab,
-}: {
+interface PageProps {
   agent: Agent;
   /** The company's first agent, whose reach is Settings › Stephen's. */
   first: boolean;
@@ -593,7 +485,11 @@ export const AgentPage = ({
   /** The models the organization chose, which an agent can be given. */
   models: readonly string[];
   tab: AgentTab;
-}) => {
+}
+
+const useEditor = (props: PageProps) => {
+  const { agent, editable, instructions, unsaved, tab } = props;
+
   const { t } = useLingui();
   const router = useRouter();
   const navigate = useNavigate();
@@ -612,7 +508,19 @@ export const AgentPage = ({
     }, report);
     return done === true;
   };
-  const can = editable && !busy;
+  const draft = useInstructionDraft({
+    file: { scope: "agent", agentId: agent.id },
+    saved: instructions ?? null,
+    unsaved,
+  });
+  useEffect(() => {
+    if (unsaved !== undefined && instructions !== undefined) {
+      forgetUnsaved(agent.id);
+    }
+  }, [agent.id, unsaved, instructions]);
+  const can = editable && !busy && !draft.busy;
+  const [title, setTitle] = useState<string>();
+  const [panel, setPanel] = useState<"apps" | "documents" | "sharing">();
   const [editing, setEditing] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const { name } = agent;
@@ -622,29 +530,14 @@ export const AgentPage = ({
     face: agent.face,
     model: agent.model,
   };
-  // What a form says, over the agent as core has it now: a form saves its
-  // own parts and never what another saved since it was shown.
-  const save = async (
-    said: Partial<Typed>,
-    report?: (why: string) => void
-  ): Promise<boolean> => {
-    const done = await run(async (session) => {
-      await changeThenRefresh(
-        async () => {
-          await session.connections.changeAgent(agent.id, {
-            ...typed,
-            ...said,
-            modelRole: agent.modelRole,
-          });
-        },
-        async () => {
-          await router.invalidate({ sync: true });
-        }
-      );
-      return true;
+  const save = async (said: Partial<Typed>, report?: (why: string) => void) =>
+    await change(async (session) => {
+      await session.connections.changeAgent(agent.id, {
+        ...typed,
+        ...said,
+        modelRole: agent.modelRole,
+      });
     }, report);
-    return done === true;
-  };
   const remove = async (report: (why: string) => void): Promise<void> => {
     const done = await run(async (session) => {
       await session.connections.deleteAgent(agent.id);
@@ -656,125 +549,413 @@ export const AgentPage = ({
     }
     await navigate({ to: "/agents", replace: true });
   };
-  // A person's own agent: theirs alone, with no audience, class or
-  // schedule to set, so no Access or Schedule.
   const own = agent.ownerId !== null;
-  const shownTab =
-    own && (tab === "access" || tab === "schedule") ? "overview" : tab;
+
+  const on = agent.state === "on";
+  const failing = failingRun(agent, props.wakes);
+  const current =
+    !own && (tab === "access" || tab === "schedule") ? tab : panel;
+  const show = (next?: "schedule" | "access") => {
+    void navigate({
+      to: "/agents/$agent",
+      params: { agent: agent.id },
+      search: next === undefined ? {} : { tab: next },
+      replace: true,
+    });
+  };
+  const labels = {
+    apps: t`Apps`,
+    documents: t`Documents`,
+    sharing: t`Sharing`,
+    access: t`Access`,
+    schedule: t`Schedule`,
+  };
+  const value = title ?? name;
+  const renamed = value.trim() !== name;
+  const changed = renamed || draft.changed;
+  let reason: string | undefined;
+  if (!can) {
+    reason = t`Saving…`;
+  } else if (!value.trim()) {
+    reason = t`Give it a name.`;
+  } else if (draft.stale || (draft.changed && instructions === undefined)) {
+    reason = t`Check the instructions.`;
+  }
+  const savePage = async () => {
+    if (reason !== undefined) {
+      return;
+    }
+    if (renamed) {
+      if (!(await save({ name: value.trim() }))) {
+        return;
+      }
+      setTitle(undefined);
+    }
+    if (draft.changed) {
+      await draft.save();
+    }
+  };
+  return {
+    ...props,
+    name,
+    typed,
+    can,
+    save,
+    remove,
+    change,
+    failure,
+    draft,
+    own,
+    on,
+
+    failing,
+    current,
+    show,
+    labels,
+    value,
+    setTitle,
+    changed,
+    reason,
+    savePage,
+    panel,
+    setPanel,
+    editing,
+    setEditing,
+    deleting,
+    setDeleting,
+  };
+};
+
+type Editor = ReturnType<typeof useEditor>;
+
+const AgentHeader = ({ editor }: { editor: Editor }) => {
+  const { t } = useLingui();
+  const {
+    agent,
+    name,
+    editable,
+    changed,
+    reason,
+    savePage,
+    own,
+    labels,
+    show,
+    can,
+    setEditing,
+    setPanel,
+    on,
+    change,
+    first,
+    setDeleting,
+  } = editor;
   return (
-    <CalmPage>
-      <div {...stylex.props(pageText.text)}>
-        <Container size="sm">
-          {first && shownTab === "access" ? (
-            <AssistantSettingsNote />
-          ) : (
-            <AgentsOff />
-          )}
-          {shownTab === "overview" ? null : (
-            <AgentHead
-              agent={agent}
-              can={can}
-              change={change}
-              first={first}
-              onDelete={() => {
-                setDeleting(true);
-              }}
-              onEdit={() => {
-                setEditing(true);
-              }}
-            />
-          )}
-          <EditAgent
-            agent={agent}
-            first={first}
-            can={can}
-            models={models}
-            open={editing}
-            save={save}
-            setOpen={setEditing}
-            typed={typed}
+    <header {...stylex.props(styles.bar, calmPageStyles.heading)}>
+      <PageCrumbs
+        crumbs={[{ label: t`Agents`, to: "/agents" }, { label: name }]}
+      />
+      <div {...stylex.props(styles.actions, styles.headerActions)}>
+        {editable && changed ? (
+          <Button
+            shape="pill"
+            size="sm"
+            disabled={reason !== undefined}
+            focusableWhenDisabled
+            aria-label={t`Save`}
+            tooltip={reason}
+            onClick={() => {
+              void savePage();
+            }}
+          >{t`Save`}</Button>
+        ) : null}
+        {own ? null : (
+          <Button
+            aria-label={labels.schedule}
+            variant="ghost"
+            size="sm"
+            shape="pill"
+            onClick={() => {
+              show("schedule");
+            }}
+          >
+            <Icon icon={CalendarIcon} />
+            <span {...stylex.props(styles.scheduleText)}>
+              {labels.schedule}
+            </span>
+          </Button>
+        )}
+        {editable ? (
+          <DropdownMenuMore
+            aria-label={t`More for ${name}`}
+            items={[
+              {
+                label: t`Edit`,
+                icon: PencilIcon,
+                disabled: !can,
+                onSelect: () => {
+                  setEditing(true);
+                },
+              },
+              ...(own
+                ? [
+                    {
+                      label: labels.sharing,
+                      icon: ShareIcon,
+                      onSelect: () => {
+                        setPanel("sharing");
+                      },
+                    },
+                  ]
+                : []),
+              {
+                label: on ? t`Pause` : t`Resume`,
+                icon: on ? PauseIcon : PlayIcon,
+                disabled: !can,
+                onSelect: () => {
+                  void change(async (session) => {
+                    await session.connections.setAgentPaused(agent.id, on);
+                  });
+                },
+              },
+              ...(first
+                ? []
+                : [
+                    {
+                      label: t`Delete`,
+                      icon: TrashIcon,
+                      variant: "destructive" as const,
+                      disabled: !can,
+                      onSelect: () => {
+                        setDeleting(true);
+                      },
+                    },
+                  ]),
+            ]}
           />
-          {first ? null : (
-            <DeleteAgent
-              name={name}
-              open={deleting}
-              remove={remove}
-              setOpen={setDeleting}
-            />
-          )}
-          <AgentFailure>{failure}</AgentFailure>
-          {/* The other tabs stay mounted, hidden: what is typed and not yet
-          saved on one stays while another is looked at. The overview holds
-          nothing typed, so it mounts only when shown. */}
-          {shownTab === "overview" ? (
-            <AgentOverview
-              agent={agent}
-              apps={apps?.apps}
-              can={can}
-              editable={editable}
-              first={first}
-              instructions={instructions}
-              onDelete={() => {
-                setDeleting(true);
+        ) : null}
+      </div>
+    </header>
+  );
+};
+
+const AgentColumn = ({ editor }: { editor: Editor }) => {
+  const { t } = useLingui();
+  const {
+    agent,
+    on,
+    value,
+    can,
+    setTitle,
+    failing,
+    current,
+    failure,
+    editable,
+
+    setEditing,
+    own,
+    show,
+    labels,
+    first,
+    setPanel,
+    instructions,
+    draft,
+  } = editor;
+  const { people, userId, wakes } = editor;
+  const modelReason = editable ? t`Saving…` : t`Read only`;
+  const model =
+    agent.model === null ? t`Picked in the chat` : modelName(agent.model);
+  return (
+    <div {...stylex.props(styles.column)}>
+      <div {...stylex.props(styles.identity)}>
+        <AgentOrb
+          palette={paletteOf(agent)}
+          size="sm"
+          live
+          state={on ? "idle" : "sleep"}
+        />
+        <input
+          {...stylex.props(styles.field, styles.name, focusRingText)}
+          aria-label={t`Name`}
+          placeholder={t`Agent name`}
+          autoComplete="off"
+          maxLength={agentNameMax}
+          value={value}
+          readOnly={!can}
+          onChange={(event) => {
+            setTitle(event.currentTarget.value);
+          }}
+        />
+        <StatusLine
+          agent={agent}
+          failing={failing}
+          wakes={wakes}
+          people={people}
+          userId={userId}
+        />
+      </div>
+      <AgentsOff />
+      {current === undefined ? <AgentFailure>{failure}</AgentFailure> : null}
+      {failing === undefined ? null : (
+        <FailingAlert agent={agent} editable={editable} run={failing} />
+      )}
+      <div {...stylex.props(styles.label)}>
+        <Text color="muted" size="sm" truncate>
+          {agent.job || t`Settings`}
+        </Text>
+        <div {...stylex.props(styles.cards)}>
+          <Button
+            truncate
+            style={styles.card}
+            variant="outline"
+            disabled={!can}
+            focusableWhenDisabled
+            aria-label={model}
+            tooltip={can ? t`Model` : modelReason}
+            onClick={() => {
+              setEditing(true);
+            }}
+          >
+            <Icon icon={SparklesIcon} />
+            {model}
+          </Button>
+          {own ? null : (
+            <Button
+              style={styles.card}
+              variant="outline"
+              onClick={() => {
+                show("access");
               }}
-              onEdit={() => {
-                setEditing(true);
-              }}
-              pause={(paused: boolean) => {
-                void change(async (session) => {
-                  await session.connections.setAgentPaused(agent.id, paused);
-                });
-              }}
-              people={people}
-              userId={userId}
-              wakes={wakes}
             >
-              <ShareAgent agent={agent} can={can} change={change} />
-            </AgentOverview>
-          ) : null}
-          <div
-            hidden={shownTab !== "instructions"}
-            {...stylex.props(
-              styles.stack,
-              shownTab !== "instructions" && styles.hidden
-            )}
+              <Icon icon={LockIcon} />
+              {labels.access}
+            </Button>
+          )}
+        </div>
+      </div>
+      <Separator decorative />
+      <div {...stylex.props(styles.actions)}>
+        {first ? null : (
+          <Button
+            size="sm"
+            variant="outline"
+            shape="pill"
+            onClick={() => {
+              setPanel("apps");
+            }}
           >
-            {/* What it reads first (Ruben, 21 November: documents at the top,
-              for what is worked out of them), then what it is told. */}
-            <AgentDocuments
-              agent={agent}
-              can={can}
-              change={change}
-              documents={documents}
-              editable={editable}
-            />
-            {/* No title: the side nav says "Instructions" already. */}
-            <SectionCard aria-label={t`Instructions`}>
-              <AgentInstructions
-                agentId={agent.id}
-                saved={instructions}
-                shown={shownTab === "instructions"}
-                unsaved={unsaved}
+            <Icon icon={LayoutGridIcon} />
+            {labels.apps}
+          </Button>
+        )}
+        <Button
+          size="sm"
+          variant="outline"
+          shape="pill"
+          onClick={() => {
+            setPanel("documents");
+          }}
+        >
+          <Icon icon={FileIcon} />
+          {labels.documents}
+        </Button>
+      </div>
+      <label {...stylex.props(styles.label)}>
+        {t`Instructions`}
+        {instructions === undefined ? (
+          <Text color="muted">{t`Not shown`}</Text>
+        ) : (
+          <textarea
+            {...stylex.props(styles.field, styles.document, focusRingText)}
+            aria-label={t`Instructions`}
+            placeholder={t`What it should know and how it should work.`}
+            value={draft.text}
+            readOnly={!can}
+            onChange={(event) => {
+              draft.setText(event.currentTarget.value);
+            }}
+          />
+        )}
+      </label>
+      {draft.feedback}
+    </div>
+  );
+};
+
+const AgentDialog = ({ editor }: { editor: Editor }) => {
+  const {
+    agent,
+    current,
+    panel,
+    setPanel,
+    show,
+    labels,
+    failure,
+    instructions,
+    can,
+    change,
+    editable,
+    first,
+    own,
+  } = editor;
+  const { apps, documents, firstAccess, teams, wakes, people, settings } =
+    editor;
+  return (
+    <Dialog
+      open={current !== undefined}
+      onOpenChange={(open) => {
+        if (!open) {
+          if (panel === undefined) {
+            show();
+          } else {
+            setPanel(undefined);
+          }
+        }
+      }}
+    >
+      <DialogContent>
+        <DialogHeader>
+          <DialogTitle>
+            {current === undefined ? null : labels[current]}
+          </DialogTitle>
+        </DialogHeader>
+        {current === "schedule" ? (
+          <AgentWakes
+            agent={agent}
+            can={can}
+            change={change}
+            editable={editable}
+            people={people}
+            wakes={wakes}
+          >
+            <AgentFailure>{failure}</AgentFailure>
+            <RunHistory agent={agent} wakes={wakes} />
+          </AgentWakes>
+        ) : (
+          <DialogBody>
+            <AgentFailure>{failure}</AgentFailure>
+            {current === "apps" ? (
+              <AgentAppsPanel
+                told={instructions?.text ?? ""}
+                agent={agent}
+                apps={apps}
+                can={can}
+                change={change}
+                editable={editable}
+                first={first}
               />
-            </SectionCard>
-            <AgentAppsPanel
-              told={instructions?.text ?? ""}
-              agent={agent}
-              apps={apps}
-              can={can}
-              change={change}
-              editable={editable}
-              first={first}
-            />
-          </div>
-          <div
-            hidden={shownTab !== "access"}
-            {...stylex.props(
-              styles.stack,
-              shownTab !== "access" && styles.hidden
-            )}
-          >
-            {firstAccess === undefined ? (
+            ) : null}
+            {current === "documents" ? (
+              <AgentDocuments
+                agent={agent}
+                can={can}
+                change={change}
+                documents={documents}
+                editable={editable}
+              />
+            ) : null}
+            {current === "sharing" && own ? (
+              <ShareAgent agent={agent} can={can} change={change} />
+            ) : null}
+            {current === "access" && firstAccess === undefined ? (
               <Access
                 agent={agent}
                 can={can}
@@ -782,36 +963,66 @@ export const AgentPage = ({
                 settings={settings}
                 teams={teams}
               />
-            ) : (
-              // The first agent's reach is the company's own, with a place
-              // for each chat app and a row for each app: its settings
-              // whole, as Settings › Stephen had them.
-              <StephenSettings
-                classes={firstAccess.classes}
-                editable={editable}
-                reach={firstAccess.reach}
-                week={firstAccess.week}
-                workflows={firstAccess.workflows}
-              />
-            )}
-          </div>
-          <div
-            hidden={shownTab !== "schedule"}
-            {...stylex.props(
-              styles.stack,
-              shownTab !== "schedule" && styles.hidden
-            )}
-          >
-            <AgentWakes
-              agent={agent}
-              can={can}
-              change={change}
-              editable={editable}
-              people={people}
-              wakes={wakes}
-            />
-          </div>
-        </Container>
+            ) : null}
+            {current === "access" && firstAccess !== undefined ? (
+              <>
+                <AssistantSettingsNote />
+                <StephenSettings
+                  classes={firstAccess.classes}
+                  editable={editable}
+                  reach={firstAccess.reach}
+                  week={firstAccess.week}
+                  workflows={firstAccess.workflows}
+                />
+              </>
+            ) : null}
+          </DialogBody>
+        )}
+      </DialogContent>
+    </Dialog>
+  );
+};
+
+export const AgentPage = (props: PageProps) => {
+  const editor = useEditor(props);
+  const {
+    agent,
+    first,
+    can,
+    models,
+    editing,
+    save,
+    setEditing,
+    typed,
+    name,
+    deleting,
+    remove,
+    setDeleting,
+  } = editor;
+  return (
+    <CalmPage>
+      <div {...stylex.props(pageText.text)}>
+        <AgentHeader editor={editor} />
+        <AgentColumn editor={editor} />
+        <EditAgent
+          agent={agent}
+          first={first}
+          can={can}
+          models={models}
+          open={editing}
+          save={save}
+          setOpen={setEditing}
+          typed={typed}
+        />
+        {first ? null : (
+          <DeleteAgent
+            name={name}
+            open={deleting}
+            remove={remove}
+            setOpen={setDeleting}
+          />
+        )}
+        <AgentDialog editor={editor} />
       </div>
     </CalmPage>
   );

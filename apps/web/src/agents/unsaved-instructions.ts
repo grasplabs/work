@@ -10,7 +10,7 @@ import type { Session } from "../core.ts";
 // agent was made (new-agent.tsx), handed to the agent's page, which opens
 // on Instructions with them as the editor's unsaved draft and why they
 // weren't saved, so nothing typed is dropped. In this tab's memory alone,
-// until its Instructions tab shows them (`forgetUnsaved`). The page's route
+// until the editor shows them (`forgetUnsaved`). The page's route
 // reads them only along with the file it read for the editor
 // (`agentInstructionsFor`), and reading leaves them: a read whose page
 // isn't opened (a link pointed at, navigation.ts) drops nothing, and while
