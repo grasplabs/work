@@ -75,6 +75,7 @@ const styles = stylex.create({
     width: `calc(6 * ${space["16"]})`,
     overflowY: "auto",
     paddingTop: space["3"],
+    paddingBottom: space["5"],
     paddingInline: space["5"],
     backgroundColor: colors.muted,
     borderInlineStartWidth: size.hairline,

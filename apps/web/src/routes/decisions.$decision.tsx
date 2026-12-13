@@ -17,6 +17,7 @@ import type { CoreConnection } from "../core-connection.ts";
 import { CoreTimeoutError } from "../core.ts";
 import { failureText } from "../error-words.ts";
 import { AppFrame } from "../frame/app-frame.tsx";
+import { calmPageStyles } from "../frame/calm-page-styles.ts";
 import { frameReadsIn } from "../frame/frame-entered.ts";
 import { GraspMark } from "../frame/grasp-mark.ts";
 import { PageCrumbs } from "../frame/page-crumbs.tsx";
@@ -48,15 +49,15 @@ const styles = stylex.create({
     padding: space["6"],
     textAlign: "center",
   },
-  // In the frame: the page's column, the chat box floating over its foot.
+  // Center the decision card within the shell's page insets.
   inFrame: {
     display: "flex",
     flexDirection: "column",
     alignItems: "center",
     gap: space["4"],
-    paddingBlockStart: `calc(${size.appShellBar} + ${space["3"]})`,
-    paddingBlockEnd: space["24"],
-    paddingInline: space["6"],
+    paddingBlockStart: space["7"],
+    paddingBlockEnd: size.appShellPageRoomBelow,
+    paddingInline: size.appShellPageInline,
   },
 });
 
@@ -135,7 +136,7 @@ const DecisionInFrame = ({
   const { core } = Route.useRouteContext();
   return (
     <AppFrame core={core} identity={identity}>
-      <div {...stylex.props(styles.inFrame)}>
+      <div {...stylex.props(styles.inFrame, calmPageStyles.clearance)}>
         {crumbs.length > 1 ? <PageCrumbs crumbs={crumbs.slice(0, -1)} /> : null}
         {children}
       </div>
