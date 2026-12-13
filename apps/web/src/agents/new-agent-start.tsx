@@ -13,9 +13,10 @@ import { Link } from "@tanstack/react-router";
 import type { ReactNode } from "react";
 
 import { AgentsOff } from "./agents-off.tsx";
-import { AgentFigure, AgentFigureAura } from "./figure/agent-figure.tsx";
-import { PenFigure } from "./figure/pen-figure.tsx";
 import type { NewAgentWay } from "./new-agent-way.ts";
+import { AgentOrb } from "./orb/agent-orb.tsx";
+import { stephensPalette } from "./orb/palette.ts";
+import { PenFigure } from "./pen-figure.tsx";
 
 // How a new agent is made (Ruben, 19 Nov 2026): it starts with one
 // question, set it up yourself or in a chat, two cards in the page's
@@ -92,13 +93,10 @@ const Way = ({
   </CardLink>
 );
 
-/** The figure the chat's card shows: Grasp, listening. */
-const listener = { shape: "orb", palette: "evergreen" } as const;
-
 /**
  * The first question: which way it is made, two cards in the card's
  * middle, each a picture of its way on the page's own ground: a dithered
- * pencil writing for setting it up yourself, the agent's figure listening
+ * pencil writing for setting it up yourself, Grasp's own Orb listening
  * for a chat. Two
  * paintings side by side, never the same one (AGENTS.md › Design).
  */
@@ -122,7 +120,6 @@ export const NewAgentStart = () => {
             title={t`Set it up yourself`}
             way="manual"
           >
-            <AgentFigureAura ground="page" look={listener} />
             <PenFigure />
           </Way>
           <Way
@@ -130,8 +127,7 @@ export const NewAgentStart = () => {
             title={t`In a chat`}
             way="chat"
           >
-            <AgentFigureAura ground="page" look={listener} />
-            <AgentFigure look={listener} size="lg" state="listening" />
+            <AgentOrb live palette={stephensPalette} size="lg" state="listen" />
           </Way>
         </div>
       </div>

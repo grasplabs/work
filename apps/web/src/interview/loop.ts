@@ -1741,9 +1741,8 @@ export const timeIsUp = (): void => {
   live.nudge(words.timeUpNote);
 };
 
-/** How loud he and they are in the session now, 0 to 1: nothing outside one. */
-export const liveLevels = (): { his: number; theirs: number } =>
-  live?.levels() ?? { his: 0, theirs: 0 };
+/** How loud he is in the session now, 0 to 1: nothing outside one. */
+export const liveLevels = (): { his: number } => live?.levels() ?? { his: 0 };
 
 /** They are typing: in a conversation, he waits for it. */
 export const typingNow = (): void => {

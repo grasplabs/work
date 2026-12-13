@@ -271,7 +271,7 @@ const sidebarOn = async (start: string) => {
           name: params.agent === firstAgentId ? "Stephen" : "Scout",
           ownerId: null,
           wakes: [],
-          face: "",
+          face: "orb-evergreen",
         },
       },
     }),
@@ -536,21 +536,19 @@ describe("the sidebar's rows", () => {
   });
 
   it.each(["overview", "instructions"])(
-    "shows Stephen's evergreen orb in the sidebar on his %s page",
+    "names Stephen's own row in the sidebar on his %s page, leading to his overview",
     async (tab) => {
       const { go } = await sidebarOn("/");
       await act(async () => {
         await go("/agents/organization", { tab });
       });
       await untilShown('[data-page="An agent"]');
-      const [orb] = reachable(
-        'a[href="/agents/organization"] [data-slot="agent-figure"]'
+      const rows = reachable("aside a").filter(
+        (row) => heard(row).trim() === "Stephen"
       );
-      const mark = orb instanceof HTMLElement ? orb.dataset : undefined;
-      expect({
-        shape: mark?.shape,
-        palette: mark?.palette,
-      }).toStrictEqual({ shape: "orb", palette: "evergreen" });
+      expect(rows.map((row) => row.getAttribute("href"))).toStrictEqual([
+        "/agents/organization",
+      ]);
     }
   );
 

@@ -1,4 +1,5 @@
 // @vitest-environment happy-dom
+import { agentInputSchema } from "@grasp-os/shared/agents";
 import type {
   Agent,
   AgentApp,
@@ -42,9 +43,9 @@ import { afterEach, describe, expect, it } from "vite-plus/test";
 
 import { AgentPage } from "./agent-page.tsx";
 import type { FirstAgentAccess } from "./agent-page.tsx";
-import { faceOf, lookOf } from "./figure/look.ts";
 import { ManualAgent, readyFor } from "./manual-agent.tsx";
 import { NewAgent } from "./new-agent.tsx";
+import { faceOf, paletteFrom, stephensPalette } from "./orb/palette.ts";
 import type { CatalogApp } from "./setup/model.ts";
 import { agentTabOf } from "./tabs.tsx";
 import type { AgentTab } from "./tabs.tsx";
@@ -69,7 +70,7 @@ const teams = [sales, { teamId: "team-support", name: "Support" }];
 const stephen: Agent = {
   id: "organization",
   name: "Stephen",
-  face: "stephen",
+  face: "orb-evergreen",
   job: "Answers from what the company told Grasp.",
   modelRole: null,
   model: null,
@@ -186,10 +187,10 @@ const fakeConnections = () => {
       if (agents.some(({ name }) => name === input.name)) {
         throw new Error("Another agent already has that name.");
       }
+      // As core reads what is said: its look as one of the Orb's.
       const made: Agent = {
         id: `agent-${agents.length}`,
-        ...input,
-        model: input.model ?? null,
+        ...agentInputSchema.parse(input),
         state: "on",
         ownerId: null,
         offeredAt: null,
@@ -212,10 +213,10 @@ const fakeConnections = () => {
     makeOwnAgent: async (input: AgentInput): Promise<Agent> => {
       await Promise.resolve();
       asked.push(["make own", input]);
+      // As core reads what is said: its look as one of the Orb's.
       const made: Agent = {
         id: `agent-${agents.length}`,
-        ...input,
-        model: input.model ?? null,
+        ...agentInputSchema.parse(input),
         state: "on",
         ownerId: "user-me",
         offeredAt: null,
@@ -235,7 +236,7 @@ const fakeConnections = () => {
     changeAgent: async (id: string, input: AgentInput) => {
       await Promise.resolve();
       asked.push(["change", id, input]);
-      changed(id, input);
+      changed(id, agentInputSchema.parse(input));
     },
     deleteAgent: async (id: string) => {
       await Promise.resolve();
@@ -907,7 +908,7 @@ const pick = async (...files: File[]) => {
 const claire = {
   name: "Claire",
   job: "Chases unpaid invoices.",
-  face: "stephen",
+  face: "orb-evergreen",
   model: null,
   modelRole: null,
 };
@@ -931,7 +932,7 @@ const withClaire = async () => {
 
 /**
  * Answers the new agent's questions in a chat as a person does: a job in
- * their own words, `name`, the shape and colours offered, then whom it is
+ * their own words, `name`, the colours offered, then whom it is
  * for where they are asked (`whose`: the offered answer, or Just for me),
  * the schedule offered where it is asked, and `instructions`; then
  * Review and Make agent.
@@ -949,7 +950,6 @@ const makeInChat = async ({
   await set(answerBox(), "Chases unpaid invoices.", "input");
   await press(button("Next"));
   await set(answerBox(), name, "input");
-  await press(button("Next"));
   await press(button("Next"));
   await press(button("Next"));
   if (whose === "mine") {
@@ -1035,15 +1035,13 @@ describe("an agent's page", () => {
     expect(document.body.textContent).toContain("Grasp's chat");
   });
 
-  it("makes an agent from the answers to Grasp's questions, in the look chosen, and leads to its access", async () => {
+  it("makes an agent from the answers to Grasp's questions, in the colours chosen, and leads to its access", async () => {
     const fake = fakeConnections();
     const { asked } = fake;
     const router = await shown(fake, "new");
     await set(answerBox(), "Chases unpaid invoices.", "input");
     await press(button("Next"));
     await set(answerBox(), " Claire ", "input");
-    await press(button("Next"));
-    await press(answer("Triangle"));
     await press(button("Next"));
     await press(answer("Ember"));
     await press(button("Next"));
@@ -1055,7 +1053,7 @@ describe("an agent's page", () => {
     await press(button("Review"));
     await press(button("Make agent"));
     expect(asked).toStrictEqual([
-      ["make", { ...claire, face: "figure-prism-ember" }],
+      ["make", { ...claire, face: "orb-ember" }],
       // What it is told: its instruction file's first version.
       ["told", "agent-1", claireTold],
     ]);
@@ -1068,8 +1066,7 @@ describe("an agent's page", () => {
     const router = await shown(fake, "new");
     await press(answer("Chase unpaid invoices"));
     await press(button("Next"));
-    // Its suggested name, shape and colours, as offered.
-    await press(button("Next"));
+    // Its suggested name and colours, as offered.
     await press(button("Next"));
     await press(button("Next"));
     await press(answer("Everyone in the company"));
@@ -1132,11 +1129,11 @@ describe("an agent's page", () => {
     const { asked } = fake;
     await shown(fake, { agent: "Claire" });
     await press(await fromMenu("Edit"));
-    await choose("Shape", "Crystal");
+    await choose("Colours", "Moon");
     await press(dialogButton("Cancel"));
     const cancelled = [...asked];
     await press(await fromMenu("Edit"));
-    await choose("Shape", "Crystal");
+    await choose("Colours", "Moon");
     await press(dialogButton("Save"));
     expect({ cancelled, asked }).toStrictEqual({
       cancelled: [],
@@ -1146,10 +1143,7 @@ describe("an agent's page", () => {
           "agent-1",
           {
             ...claire,
-            face: faceOf({
-              ...lookOf({ ...claire, id: "agent-1" }),
-              shape: "crystal",
-            }),
+            face: faceOf("moon"),
           },
         ],
       ],
@@ -1655,7 +1649,7 @@ describe("an agent's page", () => {
     });
   });
 
-  it("makes an agent of the person's own for someone who isn't an admin, never asking whom it is for, and opens its page", async () => {
+  it("makes an agent of the person's own for someone who isn't an admin, in colours of its own, never asking whom it is for, and opens its page", async () => {
     const fake = fakeConnections();
     const { asked } = fake;
     const router = await shown(fake, "new", false);
@@ -1664,13 +1658,18 @@ describe("an agent's page", () => {
       instructions: claireTold,
       whose: "unasked",
     });
+    // Described in the person's own words, its colours offered as they
+    // were: its own from its name, never Stephen's.
+    const own = faceOf(paletteFrom("Claire"));
     expect({
+      stephens: own === faceOf(stephensPalette),
       asked,
       page: router.state.location.pathname,
       tab: router.state.location.href.includes("tab=instructions"),
     }).toStrictEqual({
+      stephens: false,
       asked: [
-        ["make own", expect.objectContaining({ name: "Claire" })],
+        ["make own", expect.objectContaining({ name: "Claire", face: own })],
         ["told", "agent-1", claireTold],
       ],
       page: "/agents/agent-1",
@@ -1684,7 +1683,6 @@ describe("an agent's page", () => {
     await set(answerBox(), "Chases unpaid invoices.", "input");
     await press(button("Next"));
     await set(answerBox(), "Claire", "input");
-    await press(button("Next"));
     await press(button("Next"));
     await press(button("Next"));
     // Whom it is for: the company's people, never just the admin.

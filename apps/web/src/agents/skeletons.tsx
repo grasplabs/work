@@ -19,7 +19,6 @@ import type { ReactNode } from "react";
 
 import { Backdrop } from "../chat/backdrop/backdrop.tsx";
 import { agentCardStyles } from "./agent-card.tsx";
-import { AgentFigureAura } from "./figure/agent-figure.tsx";
 
 // The Agents pages before what they read arrives, as #2503's library drew
 // them (its page skeletons, which the rename map moves to the product):
@@ -231,14 +230,11 @@ const setup = stylex.create({
     gap: space[3],
     textAlign: "center",
   },
+  // The Orb's room, empty until the setup draws it: nothing moves in a skeleton.
   figure: {
-    position: "relative",
     display: "block",
     width: "128px",
     height: "128px",
-    overflow: "hidden",
-    borderRadius: radius.circle,
-    isolation: "isolate",
   },
   answer: {
     boxSizing: "border-box",
@@ -250,10 +246,7 @@ const setup = stylex.create({
   },
 });
 
-/** The figure before it has a name: Grasp's own orb. */
-const unnamed = { shape: "orb", palette: "evergreen" } as const;
-
-/** The setup by hand waiting: its bar at the first step, the figure's light, its first question. */
+/** The setup by hand waiting: its bar at the first step, the room for its Orb, its first question. */
 export const SetupSkeleton = ({
   question,
   steps,
@@ -278,9 +271,7 @@ export const SetupSkeleton = ({
               total={steps}
               variant="bar"
             />
-            <span aria-hidden="true" {...stylex.props(setup.figure)}>
-              <AgentFigureAura ground="page" look={unnamed} />
-            </span>
+            <span aria-hidden="true" {...stylex.props(setup.figure)} />
           </div>
           <div ref={column} {...stylex.props(setup.middle)}>
             <div {...stylex.props(setup.column)}>

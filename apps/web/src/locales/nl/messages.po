@@ -3043,7 +3043,6 @@ msgid "Always uses this model"
 msgstr "Gebruikt altijd dit model"
 
 #: src/agents/agent-look.tsx
-#: src/agents/new-agent.tsx
 msgid "Amber"
 msgstr "Amber"
 
@@ -5325,7 +5324,6 @@ msgid "Chosen teams"
 msgstr "Gekozen teams"
 
 #: src/agents/agent-look.tsx
-#: src/agents/new-agent.tsx
 msgid "Clay"
 msgstr "Klei"
 
@@ -6320,11 +6318,6 @@ msgstr "CRM"
 #: src/workflows/resource-params.tsx
 msgid "Cron fields"
 msgstr "Cron-velden"
-
-#: src/agents/agent-look.tsx
-#: src/agents/new-agent.tsx
-msgid "Crystal"
-msgstr "Kristal"
 
 #: src/apps/app-data.tsx
 msgid "CSV file"
@@ -7573,7 +7566,6 @@ msgid "Duration"
 msgstr "Duur"
 
 #: src/agents/agent-look.tsx
-#: src/agents/new-agent.tsx
 #: src/settings/backdrop-settings.tsx
 msgid "Dusk"
 msgstr "Schemer"
@@ -7790,7 +7782,6 @@ msgid "Emailed by Grasp, from {domain}"
 msgstr "Gemaild door Grasp, vanaf {domain}"
 
 #: src/agents/agent-look.tsx
-#: src/agents/new-agent.tsx
 msgid "Ember"
 msgstr "Gloed"
 
@@ -8085,7 +8076,6 @@ msgid "Events: every {action} event"
 msgstr "Gebeurtenissen: elke {action}-gebeurtenis"
 
 #: src/agents/agent-look.tsx
-#: src/agents/new-agent.tsx
 msgid "Evergreen"
 msgstr "Groenblijvend"
 
@@ -12427,7 +12417,6 @@ msgid "Max"
 msgstr "Maximaal"
 
 #: src/agents/agent-look.tsx
-#: src/agents/new-agent.tsx
 msgid "Meadow"
 msgstr "Weide"
 
@@ -12594,7 +12583,6 @@ msgid "Monthly budget for AI"
 msgstr "Maandbudget voor AI"
 
 #: src/agents/agent-look.tsx
-#: src/agents/new-agent.tsx
 msgid "Moon"
 msgstr "Maan"
 
@@ -14336,7 +14324,6 @@ msgid "Number"
 msgstr "Getal"
 
 #: src/agents/agent-look.tsx
-#: src/agents/new-agent.tsx
 msgid "Ocean"
 msgstr "Oceaan"
 
@@ -15018,11 +15005,6 @@ msgstr "Of trek je terug: niets van wat je zei wordt nog gebruikt, en je kunt he
 msgid "Or write it yourself"
 msgstr "Of schrijf het zelf"
 
-#: src/agents/agent-look.tsx
-#: src/agents/new-agent.tsx
-msgid "Orb"
-msgstr "Bol"
-
 #: src/agents/tabs.tsx
 #: src/routes/_shell.settings.workspace.tsx
 #: src/settings/org-card.tsx
@@ -15213,11 +15195,6 @@ msgstr "Pagina's met gebeurtenissen"
 #: src/frame/ui-words.tsx
 msgid "Pagination"
 msgstr "Paginering"
-
-#: src/agents/agent-look.tsx
-#: src/agents/new-agent.tsx
-msgid "Pair in orbit"
-msgstr "Paar in een baan"
 
 #: src/workflows/resource-params.tsx
 msgid "Parameters"
@@ -15646,11 +15623,6 @@ msgstr "Abonnement"
 #: src/agents/agent-templates.ts
 msgid "Plan the day"
 msgstr "De dag plannen"
-
-#: src/agents/agent-look.tsx
-#: src/agents/new-agent.tsx
-msgid "Planet"
-msgstr "Planeet"
 
 #: src/brain/brain-atlas.ts
 msgid "Plans and goals"
@@ -17460,7 +17432,6 @@ msgid "Runs your company's workflows."
 msgstr "Voert de workflows van je bedrijf uit."
 
 #: src/agents/agent-look.tsx
-#: src/agents/new-agent.tsx
 msgid "Sage"
 msgstr "Salie"
 
@@ -18264,11 +18235,6 @@ msgstr "Instellen"
 #: src/activity/audit-log.tsx
 msgid "Several kinds of event at once"
 msgstr "Meerdere soorten gebeurtenissen tegelijk"
-
-#: src/agents/agent-look.tsx
-#: src/agents/new-agent.tsx
-msgid "Shape"
-msgstr "Vorm"
 
 #: src/brain/memories-page.tsx
 #: src/drafts/share-with-team.tsx
@@ -19689,11 +19655,6 @@ msgstr "Prima, we gaan verder in het Nederlands."
 #: src/settings/member-suspension.tsx
 msgid "Suspended"
 msgstr "Geschorst"
-
-#: src/agents/agent-look.tsx
-#: src/agents/new-agent.tsx
-msgid "Swarm"
-msgstr "Zwerm"
 
 #: src/interview/composer.tsx
 msgid "Switch back to voice"
@@ -22581,11 +22542,6 @@ msgstr "Nagedacht"
 msgid "Thought for {time}"
 msgstr "{time} nagedacht"
 
-#: src/agents/agent-look.tsx
-#: src/agents/new-agent.tsx
-msgid "Three circling"
-msgstr "Drie cirkelend"
-
 #: src/activity/audit-event.tsx
 msgid "Through"
 msgstr "Via"
@@ -22902,11 +22858,6 @@ msgstr "Transcript"
 msgctxt "a source of the Brain"
 msgid "Transcript"
 msgstr "Transcript"
-
-#: src/agents/agent-look.tsx
-#: src/agents/new-agent.tsx
-msgid "Triangle"
-msgstr "Driehoek"
 
 #: src/workflows/run-panel.tsx
 msgid "Tries a step"
@@ -24354,10 +24305,6 @@ msgstr "Wat mensen in het hele bedrijf zeggen"
 #: src/workflows/workflow-settings.tsx
 msgid "What people see instead of {name}."
 msgstr "Wat mensen zien in plaats van {name}."
-
-#: src/agents/new-agent.tsx
-msgid "What shape should it take?"
-msgstr "Welke vorm moet hij krijgen?"
 
 #: src/agents/setup/job-step.tsx
 msgid "What should {name} do?"

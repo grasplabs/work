@@ -23,7 +23,7 @@ import { saveFirstInstructions } from "./unsaved-instructions.ts";
 const claire: AgentDetails = {
   id: "agent-claire",
   name: "Claire",
-  face: "pen",
+  face: "orb-evergreen",
   job: "Chases invoices.",
   modelRole: null,
   model: null,

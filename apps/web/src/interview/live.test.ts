@@ -80,7 +80,6 @@ const faked = () => {
       setVolume: () => {
         started.sound.push("volume");
       },
-      getInputVolume: () => 0.5,
       getOutputVolume: () => 0.25,
       endSession: async () => {
         await Promise.resolve();
@@ -319,9 +318,9 @@ describe("the live interview with the ElevenLabs agent", () => {
     expect(shown(segments, "you-1")?.text).toBe("Every Monday");
   });
 
-  it("says how loud each is in the session", async () => {
+  it("says how loud he is in the session", async () => {
     const { live } = await joined();
-    expect(live.levels()).toStrictEqual({ his: 0.25, theirs: 0.5 });
+    expect(live.levels()).toStrictEqual({ his: 0.25 });
   });
 
   it("starts a conversation without sound as text only, over a WebSocket, where his line stands and it is their turn", async () => {

@@ -1,6 +1,7 @@
 import type {
   Agent,
   AgentDocument,
+  AgentFace,
   AgentSettings,
   AgentWake,
 } from "@grasp-os/shared/agents";
@@ -330,7 +331,7 @@ const EditAgent = ({
   const { name } = agent;
   const parts: readonly Part[] = ["name", "job", "model"];
   // The picture picked, saved with the rest on Save; Cancel drops it.
-  const [face, setFace] = useState<string>();
+  const [face, setFace] = useState<AgentFace>();
   // Why the last Save didn't go through, in the dialog the person is in.
   const [why, setWhy] = useState<string>();
   const close = (next: boolean): void => {

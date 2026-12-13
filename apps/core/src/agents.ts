@@ -1,4 +1,5 @@
 import { agentErrors } from "@grasp-os/shared/agent";
+import { faceOf } from "@grasp-os/shared/agents";
 import type { Agent } from "@grasp-os/shared/agents";
 import { requireAdmin } from "@grasp-os/shared/roles";
 import type { Identity } from "@grasp-os/shared/rpc";
@@ -31,7 +32,7 @@ export const firstAgentId = organizationId;
 const firstAgent: Agent = {
   id: firstAgentId,
   name: "Stephen",
-  face: "stephen",
+  face: faceOf("evergreen"),
   job: "Answers from what the company told Grasp, and helps people in their own apps.",
   modelRole: null,
   model: null,

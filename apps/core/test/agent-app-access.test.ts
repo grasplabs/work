@@ -16,7 +16,7 @@ const slow = { timeout: 60_000 };
 
 const said = (name: string) => ({
   name,
-  face: "pen",
+  face: "orb-evergreen",
   job: "Answers HR questions.",
   modelRole: null,
 });
