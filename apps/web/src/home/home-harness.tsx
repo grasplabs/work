@@ -38,6 +38,11 @@ import { countOpenHomeItems } from "./home-items.ts";
 // which keeps what each verdict settles, and what the person snoozes,
 // dismisses and reopens, as core does. Nothing of Home's own is faked.
 
+// Home's component and loader share a split chunk. Load it with the
+// harness so a cold transform can't outlive the first test and mount a
+// second Home after teardown.
+await homeRoute.options.component?.preload?.();
+
 /** Whether `verdict` settles `item`, as core takes it by its kind's own ID. */
 const settles = (item: WaitingItem, verdict: WaitingVerdict): boolean => {
   if (verdict.kind === "unknownOutcome") {
@@ -249,7 +254,6 @@ export const openHome = async ({
     }),
     context: { core },
   });
-  await router.loadRouteChunk(home);
   const host = document.createElement("div");
   document.body.append(host);
   await act(async () => {
