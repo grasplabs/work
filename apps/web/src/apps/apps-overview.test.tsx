@@ -22,6 +22,7 @@ import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 import { navigation, readAheadFor } from "../navigation.ts";
 import { Route } from "../routes/_shell.apps.index.tsx";
 import { AppsOverview } from "./apps-overview.tsx";
+import { firstAppBuildMs } from "./first-app-scene.tsx";
 
 // The Apps page as people read it, from the Apps core lists
 // (`apps.overview`), faked at the RPC boundary: each App one card that
@@ -774,16 +775,20 @@ describe(AppsOverview, () => {
     };
     show("visible");
     act(() => {
-      vi.advanceTimersByTime(2000);
+      vi.advanceTimersByTime(firstAppBuildMs / 2);
     });
     show("hidden");
     act(() => {
-      vi.advanceTimersByTime(6000);
+      vi.advanceTimersByTime(firstAppBuildMs * 2);
     });
     expect(foreground()).toHaveLength(layers);
     show("visible");
     act(() => {
-      vi.advanceTimersByTime(2100);
+      vi.advanceTimersByTime(firstAppBuildMs / 2);
+    });
+    expect(foreground()).toHaveLength(layers);
+    act(() => {
+      vi.advanceTimersToNextTimer();
     });
     expect(foreground()).toHaveLength(layers - 4);
   });

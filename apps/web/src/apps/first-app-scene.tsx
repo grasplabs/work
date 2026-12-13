@@ -46,7 +46,7 @@ const layers = [
   { name: "evergreen-shadow", width: 208, height: 50, temporary: false },
 ] as const;
 
-const buildMs = 3720;
+export const firstAppBuildMs = 5200;
 
 const styles = stylex.create({
   scene: {
@@ -76,7 +76,7 @@ const styles = stylex.create({
   fill: { display: "block", width: "100%", height: "100%" },
   moving: {
     animationPlayState: "inherit",
-    animationDuration: `${buildMs}ms`,
+    animationDuration: `${firstAppBuildMs}ms`,
     animationTimingFunction: "linear",
     animationFillMode: "both",
   },
@@ -1715,26 +1715,27 @@ type Pose = (typeof builders)[number];
 
 // The eyes ease between the main changes in direction on the same timeline
 // as the props. Only a new gaze needs a viewport point, never a frame loop.
+// Each cue gives the fraction of the build, yaw and pitch.
 const glances = {
   evergreen: [
     [0, -24, 9],
-    [1350, -24, -3],
-    [2120, -24, -1],
-    [2490, -24, 8],
-    [2870, -14, 7],
-    [3140, -6, 8],
+    [0.3629, -24, -3],
+    [0.56989, -24, -1],
+    [0.66935, -24, 8],
+    [0.77151, -14, 7],
+    [0.84409, -6, 8],
   ],
   ember: [
     [0, 23, 2],
-    [995, 23, 10],
-    [1510, 23, 3],
-    [2910, 23, -2],
-    [3090, 14, 3],
+    [0.26747, 23, 10],
+    [0.40591, 23, 3],
+    [0.78226, 23, -2],
+    [0.83065, 14, 3],
   ],
   ocean: [
     [0, 21, -6],
-    [850, 21, -9],
-    [2930, 12, -6],
+    [0.22849, 21, -9],
+    [0.78763, 12, -6],
   ],
 } as const;
 
@@ -1768,19 +1769,22 @@ const Builder = ({
       return nothing;
     }
     const [clock] = element.getAnimations?.() ?? [];
-    const elapsed = Number(clock?.currentTime ?? 0);
+    const progress = Number(clock?.currentTime ?? 0) / firstAppBuildMs;
     const cues = glances[palette];
-    const [, x, y] = cues.findLast(([at]) => at <= elapsed) ?? cues[0];
+    const [, x, y] = cues.findLast(([at]) => at <= progress) ?? cues[0];
     look(x, y);
     if (!running) {
       return nothing;
     }
     const timers = cues
-      .filter(([at]) => at > elapsed)
+      .filter(([at]) => at > progress)
       .map(([at, horizontal, vertical]) =>
-        window.setTimeout(() => {
-          look(horizontal, vertical);
-        }, at - elapsed)
+        window.setTimeout(
+          () => {
+            look(horizontal, vertical);
+          },
+          (at - progress) * firstAppBuildMs
+        )
       );
     return () => {
       for (const timer of timers) {
@@ -1872,7 +1876,7 @@ export const FirstAppScene = () => {
       () => {
         setPhase("finished");
       },
-      buildMs - elapsed.current + 200
+      firstAppBuildMs - elapsed.current + 200
     );
     return () => {
       window.clearTimeout(timer);
