@@ -24,6 +24,7 @@ import type {
   VoiceOpen,
   VoiceSessionJoin,
 } from "@grasp-os/shared/interview-voice";
+import { boundedText } from "@grasp-os/shared/request-body";
 import { z } from "zod";
 
 import { discoveryEvidence } from "./assessment.ts";
@@ -152,18 +153,11 @@ const requestJson = async (url: URL, init: RequestInit): Promise<unknown> => {
     await response.body?.cancel();
     throw new Error("Provider unavailable");
   }
-  const decoder = new TextDecoder();
-  let bytes = 0;
-  let json = "";
-  const chunks: AsyncIterable<Uint8Array> = response.body;
-  for await (const chunk of chunks) {
-    bytes += chunk.byteLength;
-    if (bytes > 65_536) {
-      throw new Error("Provider response too large");
-    }
-    json += decoder.decode(chunk, { stream: true });
+  const json = await boundedText(response, 65_536);
+  if (json === undefined) {
+    throw new Error("Provider response too large");
   }
-  return JSON.parse(json + decoder.decode());
+  return JSON.parse(json);
 };
 
 export const joinInterview = async (

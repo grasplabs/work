@@ -3,7 +3,9 @@ import {
   shownWordsOf,
   spokenOf,
 } from "@grasp-os/shared/interview-speech";
+import { boundedText } from "@grasp-os/shared/request-body";
 import {
+  maxSpeechChars,
   speechPath,
   speechRequestSchema,
   speechStreamMime,
@@ -15,12 +17,25 @@ import { elevenHost } from "./settings.ts";
 
 const stephenUrl = `https://${elevenHost}/v1/text-to-speech/3svOJAOhuPHXwQC2H5eq/with-timestamps?enable_logging=false&output_format=mp3_44100_128`;
 
+// Allow two minutes at 128 kbps for a 600-character line, plus both
+// raw and normalized alignments. Check lengths before parsing each item.
+const maxAudioChars = (120 * 16_000 * 4) / 3;
+const maxResponseBytes = maxAudioChars + 128 * 1024;
+const alignmentItems = z
+  .unknown()
+  .refine(
+    (items) =>
+      Array.isArray(items) &&
+      items.length > 0 &&
+      items.length <= maxSpeechChars * 2
+  );
+const times = alignmentItems.pipe(z.array(z.number().nonnegative()));
 const spokenSchema = z.object({
-  audio_base64: z.base64().min(1),
+  audio_base64: z.string().min(1).max(maxAudioChars).pipe(z.base64()),
   alignment: z.object({
-    characters: z.array(z.string()).min(1),
-    character_start_times_seconds: z.array(z.number().nonnegative()),
-    character_end_times_seconds: z.array(z.number().nonnegative()),
+    characters: alignmentItems.pipe(z.array(z.string().min(1).max(2))),
+    character_start_times_seconds: times,
+    character_end_times_seconds: times,
   }),
 });
 
@@ -78,7 +93,11 @@ export const labSpeech = async (
       await response.body?.cancel();
       return failure(502);
     }
-    const spoken = spokenSchema.parse(await response.json());
+    const body = await boundedText(response, maxResponseBytes);
+    if (body === undefined) {
+      return failure(502);
+    }
+    const spoken = spokenSchema.parse(JSON.parse(body));
     const words = alignedWordsOf(spoken.alignment);
     if (!words) {
       return failure(502);

@@ -92,6 +92,34 @@ describe("lab speech", () => {
     ]);
   });
 
+  it("rejects oversized audio and alignments even within the response budget", async () => {
+    const network = vi.fn<typeof fetch>();
+    vi.stubGlobal("fetch", network);
+    const replies = [
+      ["A".repeat(2_560_004), ["a"]],
+      ["SUQz", Array.from({ length: maxSpeechChars * 2 + 1 }, () => "a")],
+      ["SUQz", ["oversized"]],
+    ] as const;
+    for (const [audio, characters] of replies) {
+      network.mockResolvedValueOnce(
+        Response.json({
+          audio_base64: audio,
+          alignment: {
+            characters,
+            character_start_times_seconds: characters.map(() => 0),
+            character_end_times_seconds: characters.map(() => 1),
+          },
+        })
+      );
+    }
+    for (const response of await Promise.all(
+      replies.map(async () => await labSpeech(requestFor(line), keys))
+    )) {
+      expect(response.status).toBe(502);
+      expect(response.body).toBeNull();
+    }
+  });
+
   it("keeps provider errors, malformed replies and timeouts private", async () => {
     const network = vi
       .fn<typeof fetch>()

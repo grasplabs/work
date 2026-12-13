@@ -1,12 +1,12 @@
 /**
- * A request's body as text, read no further than `maxBytes`: `undefined`
+ * A request or response body as text, read no further than `maxBytes`: `undefined`
  * when it is longer, by its declared `Content-Length` before anything is
  * read, or else as it streams in, the stream cancelled there. A body that
  * declares no length is never held whole before it is measured.
  */
 
 export const boundedText = async (
-  request: Request,
+  request: Request | Response,
   maxBytes: number
 ): Promise<string | undefined> => {
   if (Number(request.headers.get("content-length") ?? "0") > maxBytes) {
@@ -26,7 +26,7 @@ export const boundedText = async (
     if (done) {
       return text + decoder.decode();
     }
-    // A request's body is bytes; anything else has no length to count.
+    // The body must be bytes; anything else has no length to count.
     bytes += value instanceof Uint8Array ? value.byteLength : 0;
     if (!(value instanceof Uint8Array) || bytes > maxBytes) {
       // oxlint-disable-next-line no-await-in-loop -- the last step
