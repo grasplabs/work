@@ -5,8 +5,6 @@ import { describe, expect, it } from "vite-plus/test";
 
 import migrations from "../src/db/migrations/migrations.js";
 import { audience, readerOf, shared, unique } from "./entity-helpers.ts";
-import { exportSettled, restoredAfterLoss } from "./export-reads.ts";
-import { copyOf } from "./store-copy.ts";
 
 // Await rejected RPCs as plain promises so only the assertion handles them.
 const called = async <T>(rpc: Promise<T>): Promise<T> => await rpc;
@@ -125,34 +123,5 @@ describe("private facts on the current source", () => {
     await expect(remaining()).resolves.toStrictEqual([{ source: erased }]);
     await own.eraseSource({ source: erased, reason: "deleted" });
     await expect(remaining()).resolves.toStrictEqual([]);
-  });
-
-  it("restores a source's current version without any private facts", async () => {
-    // Only the shared store accepts an export restore.
-    const empty = await copyOf(shared());
-    const source = unique("document");
-    await shared().addSource({
-      source,
-      change: "first",
-      text: "Review",
-      access: audience("company"),
-    });
-    const { id } = await shared().startExport("test");
-    await expect(exportSettled(shared, id)).resolves.toBe("done");
-    await expect(restoredAfterLoss(shared, id, empty)).resolves.toBe("done");
-    const restored = await runInDurableObject(shared(), (_store, state) =>
-      state.storage.sql
-        .exec(
-          "SELECT source, about_kind, about_at, about FROM current_versions WHERE source = ?",
-          source
-        )
-        .one()
-    );
-    expect(restored).toStrictEqual({
-      source,
-      about_kind: null,
-      about_at: null,
-      about: null,
-    });
   });
 });

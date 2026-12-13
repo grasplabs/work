@@ -225,10 +225,27 @@ const aboutOf = (raw: unknown): SyncAbout | undefined => {
   if (read instanceof Promise || read.issues !== undefined) {
     return undefined;
   }
-  return {
-    ...read.value,
-    title: cutText(read.value.title, syncItemLimits.titleLength),
-  };
+  const { value } = read;
+  const date = new Date(value.at);
+  // A leap second fits RFC 3339 but has no JavaScript timestamp.
+  if (!Number.isFinite(date.getTime())) {
+    return undefined;
+  }
+  const at = date.toISOString();
+  const title = cutText(value.title, syncItemLimits.titleLength);
+  const about =
+    "pending" in value
+      ? { ...value, at, title }
+      : {
+          ...value,
+          at,
+          title,
+          from: value.from?.toLowerCase() ?? null,
+          to: value.to.map((address) => address.toLowerCase()),
+        };
+  // Lowercasing can expand an address and UTC can cross a four-digit year.
+  // Drop only this item's facts if the normalised values no longer fit.
+  return fits(facts, about) ? about : undefined;
 };
 
 /** Each entry is weighed alone, with any facts in the same budget. */

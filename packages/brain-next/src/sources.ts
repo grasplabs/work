@@ -84,10 +84,10 @@ import type { WordMemo } from "./words.ts";
 //    whatever was added since, so a late retry never brings back what a
 //    later version replaced. The same key with other text or readers is
 //    refused.
-// 2. A new key with the same text and readers as the current version is
-//    that version (nothing changed), and the key is kept for it.
+// 2. A new key with the same text and readers matches the current version.
+//    Keep its key and refresh the source's facts on current_versions unless
+//    it would replace facts from a later read. Then answer newer and write nothing.
 //
-// Facts belong to the source. A same-text add updates them on current_versions.
 // Both are asked again in the transaction that writes a version, so
 // adds racing each other make one version.
 
@@ -223,6 +223,9 @@ const newerThan = (
  * keeping a new change's key for the current version it matches; or
  * `undefined` when it is a new version. Throws when its change was added
  * before with other text or readers.
+ *
+ * A same-text read with different facts can answer `newer` when a later
+ * read is already current. Then neither the facts nor the key are written.
  *
  * An add over an expected version (`after`) never matches the current
  * one: it always makes a new version, so landing moves the version, and a
