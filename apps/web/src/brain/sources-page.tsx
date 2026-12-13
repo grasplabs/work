@@ -78,14 +78,7 @@ import {
   ItemSeparator,
   ItemTitle,
 } from "@grasp-os/ui/components/item";
-import { PageHeader } from "@grasp-os/ui/components/page-header";
 import { SectionHeader } from "@grasp-os/ui/components/section-header";
-import {
-  SidePanel,
-  SidePanelContent,
-  SidePanelSection,
-  SidePanelText,
-} from "@grasp-os/ui/components/side-panel";
 import { Skeleton } from "@grasp-os/ui/components/skeleton";
 import { Text } from "@grasp-os/ui/components/text";
 import {
@@ -123,7 +116,7 @@ import { changeFailureText } from "../core-dropped-error.ts";
 import type { Session } from "../core.ts";
 import { ErrorText } from "../error-text.tsx";
 import { formatDate, formatDay, formatList } from "../format.ts";
-import { PagePanel, PagePanelHeader } from "../frame/page-panel.tsx";
+import { PagePanel } from "../frame/page-panel.tsx";
 import { PillTabs } from "../frame/pill-tabs.tsx";
 import type { PillTab } from "../frame/pill-tabs.tsx";
 import { loadFromCore, notLoadedText } from "../load-from-core.tsx";
@@ -132,6 +125,8 @@ import { brainStyles } from "./brain-styles.ts";
 import { given } from "./brain.ts";
 import { LearnedSection } from "./learned-section.tsx";
 import { OwnExportSection } from "./own-export.tsx";
+import { ShelfHead, ShelfInspector, shelfStyles } from "./shelf-parts.tsx";
+import type { PanelPart } from "./shelf-parts.tsx";
 import { SourceCard, SourceCardGrid } from "./source-card/source-card.tsx";
 import { sourceFormat } from "./source-card/source-mark.tsx";
 import type { SourceOrigin } from "./source-card/source-mark.tsx";
@@ -268,13 +263,6 @@ const producerKind: Record<BrainSourceProducer, SourceKind> = {
   sync: "record",
 };
 
-// The Sources header by its own width, which the page's panel narrows
-// whatever the window's: the pills, a 21rem search, Import files and the
-// "…" on one line from 48rem; under 26rem not even the pills and Import
-// files share a row.
-const ONE_LINE = "@container (width >= 48rem)";
-const STACKED = "@container (width < 26rem)";
-
 const styles = stylex.create({
   // The page, under files dragged over it: the veil that says they are
   // imported when dropped stands over it.
@@ -302,39 +290,6 @@ const styles = stylex.create({
     lineHeight: font.textLgLine,
     fontWeight: font.weightMedium,
     [iconVars.size]: "1.5rem",
-  },
-  // The page's parts a calm step apart.
-  page: { gap: space["6"] },
-  // The title, and the line under it close below.
-  head: { display: "grid", rowGap: space["1"] },
-  // Import files and the "…", side by side always: the "…" never alone.
-  // Beside the search on one line; at the pills' row's end when the search
-  // takes a row of its own; under the search where the pills leave them no
-  // room.
-  toolbar: {
-    display: "flex",
-    alignItems: "center",
-    gap: space["2"],
-    flexShrink: 0,
-    marginInlineStart: { default: "auto", [ONE_LINE]: 0, [STACKED]: 0 },
-  },
-  // The search: on one line with the pills where it has at least what the
-  // longest placeholder (French) and the Search button need, growing to a
-  // field's width; otherwise a row of its own across the whole header, under
-  // the pills and Import files (still before them in the tab order).
-  search: {
-    order: { default: 1, [ONE_LINE]: 0, [STACKED]: 0 },
-    flexGrow: 1,
-    flexBasis: { default: "100%", [ONE_LINE]: "21rem" },
-    maxWidth: { default: "none", [ONE_LINE]: "32rem" },
-    marginInlineStart: { default: 0, [ONE_LINE]: "auto" },
-  },
-  // A shelf: its sources first, then what else it holds, each part a step apart.
-  shelf: {
-    display: "flex",
-    flexDirection: "column",
-    gap: space["10"],
-    paddingBlockStart: space["5"],
   },
   section: { display: "flex", flexDirection: "column", gap: space["3"] },
   stack: { display: "flex", flexDirection: "column", gap: space["4"] },
@@ -1052,7 +1007,7 @@ const SearchBox = ({
         event.preventDefault();
         onAsk();
       }}
-      {...stylex.props(styles.search)}
+      {...stylex.props(shelfStyles.search)}
     >
       <InputGroup>
         <InputGroupAddon>
@@ -1419,66 +1374,6 @@ const aboutOf = (versions: Read<BrainSourceVersionPage>): ReactNode => {
 const noneReadable = (versions: Read<BrainSourceVersionPage>): boolean =>
   versions.state === "ready" && versions.data.versions.length === 0;
 
-/** One section of a source's panel: its words, or what it holds. */
-interface PanelPart {
-  id: string;
-  label: string;
-  text?: ReactNode;
-  content?: ReactNode;
-}
-
-/**
- * A source's panel, as Damsko's inspector-01 lays one out (SidePanel, its
- * head and its sections), with what that block lacks and the reference's
- * had: the head waiting while the source is read, and what the Brain
- * learned from the version after the sections (the registry gap
- * "inspector-01 has no loading state and nothing after its sections").
- */
-const SourceInspector = ({
-  title,
-  description,
-  meta,
-  loading,
-  sections,
-  foot,
-  onClose,
-}: {
-  title: string;
-  description: ReactNode;
-  meta: ReactNode[] | undefined;
-  loading: boolean;
-  sections: readonly PanelPart[];
-  foot: ReactNode;
-  onClose: () => void;
-}) => {
-  const { t } = useLingui();
-  return (
-    <SidePanel aria-label={title}>
-      <PagePanelHeader
-        description={description}
-        loading={loading}
-        meta={meta}
-        onClose={onClose}
-        title={title}
-      />
-      <SidePanelContent>
-        {sections.map((section) => (
-          <SidePanelSection key={section.id} title={section.label}>
-            {section.text === undefined ? (
-              section.content
-            ) : (
-              <SidePanelText aria-label={t`Show the whole text`}>
-                {section.text}
-              </SidePanelText>
-            )}
-          </SidePanelSection>
-        ))}
-        {foot}
-      </SidePanelContent>
-    </SidePanel>
-  );
-};
-
 /** The version's text for its section, a placeholder while it is read, or why it isn't there. */
 const saidOf = (
   text: Read<BrainSourceText | null>
@@ -1736,7 +1631,7 @@ const SourcePanel = ({
       ? producerLabel(source.producer)
       : firstLineOf(read.text) || t`No first line`;
   return (
-    <SourceInspector
+    <ShelfInspector
       description={aboutOf(versions)}
       foot={
         read === undefined ? undefined : (
@@ -2691,7 +2586,7 @@ export const SourcesPage = ({
   }
   // The shelf, or recall's pack in its place while there is a search.
   const shelfBody = (
-    <div {...stylex.props(styles.shelf)}>
+    <div {...stylex.props(shelfStyles.shelf)}>
       <div ref={listedPart} {...stylex.props(styles.listed)}>
         {searching.result === undefined ? (
           <>
@@ -2764,23 +2659,16 @@ export const SourcesPage = ({
           />
         )}
       </PagePanel>
-      <div {...stylex.props(brainStyles.wideColumn, styles.page)}>
-        <div {...stylex.props(styles.head)}>
-          <PageHeader
-            title={
-              // Where focus lands when what had it went and nothing on
-              // the shelf takes its place.
-              <span ref={heading} tabIndex={-1}>
-                <Trans context="the Brain's sources page">Sources</Trans>
-              </span>
-            }
-          />
-          <Text color="muted">
+      <div {...stylex.props(brainStyles.wideColumn, shelfStyles.page)}>
+        <ShelfHead
+          heading={heading}
+          line={
             <Trans>
               What the Brain learns from, and who it may answer with each for.
             </Trans>
-          </Text>
-        </div>
+          }
+          title={<Trans context="the Brain's sources page">Sources</Trans>}
+        />
         <PillTabs
           label={t`Who the Brain answers for`}
           onChange={(chosen) => {
@@ -2806,7 +2694,7 @@ export const SourcesPage = ({
                 }}
                 question={searching.question}
               />
-              <div {...stylex.props(styles.toolbar)}>
+              <div {...stylex.props(shelfStyles.toolbar)}>
                 <UploadDialog
                   importing={importing}
                   onImportingChange={setImporting}

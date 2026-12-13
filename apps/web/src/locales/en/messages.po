@@ -752,8 +752,8 @@ msgid "{deleted, plural, =0 {No conversations to delete.} one {# conversation de
 msgstr "{deleted, plural, =0 {No conversations to delete.} one {# conversation deleted.} other {# conversations deleted.}}"
 
 #: src/brain/memory-document.tsx
-msgid "{disputes, plural, one {# disagreement} other {# disagreements}}"
-msgstr "{disputes, plural, one {# disagreement} other {# disagreements}}"
+msgid "{disagreements, plural, one {# disagreement} other {# disagreements}}"
+msgstr "{disagreements, plural, one {# disagreement} other {# disagreements}}"
 
 #: src/settings/stephen-settings.tsx
 msgid "{done} done · {failed} failed · 30 days"
@@ -4335,10 +4335,6 @@ msgstr "Back on Home: {title}"
 msgid "Back to {name}"
 msgstr "Back to {name}"
 
-#: src/brain/memory-document.tsx
-msgid "Back to Memories"
-msgstr "Back to Memories"
-
 #: src/frame/ui-words.tsx
 msgid "Back to reference {number}"
 msgstr "Back to reference {number}"
@@ -7202,6 +7198,11 @@ msgctxt "a page's side panel"
 msgid "Details"
 msgstr "Details"
 
+#: src/brain/memory-document.tsx
+msgctxt "a thing's facts"
+msgid "Details"
+msgstr "Details"
+
 #: src/inbox/decision-confirmation.tsx
 msgctxt "what else an answer to a decision says"
 msgid "Details"
@@ -7672,6 +7673,7 @@ msgctxt "download a file"
 msgid "Download"
 msgstr "Download"
 
+#: src/brain/memory-document.tsx
 #: src/workflows/run-files.tsx
 msgid "Download {name}"
 msgstr "Download {name}"
@@ -10627,10 +10629,6 @@ msgctxt "an app's settings section"
 msgid "History"
 msgstr "History"
 
-#: src/brain/memory-document.tsx
-msgid "History & details"
-msgstr "History & details"
-
 #: src/settings/ai-providers.tsx
 msgid "Hold to delete the key"
 msgstr "Hold to delete the key"
@@ -12885,6 +12883,11 @@ msgctxt "the Brain's memories page"
 msgid "Memories"
 msgstr "Memories"
 
+#: src/brain/memories-page.tsx
+msgctxt "one thing the Brain remembers"
+msgid "Memory"
+msgstr "Memory"
+
 #: src/chat/mentions.tsx
 msgid "mention"
 msgstr "mention"
@@ -14746,6 +14749,10 @@ msgstr "Nothing to automate yet"
 #: src/settings/audit-chain.tsx
 msgid "Nothing to check yet"
 msgstr "Nothing to check yet"
+
+#: src/brain/memories-page.tsx
+msgid "Nothing to check. Sources agree on everything that is yours to settle."
+msgstr "Nothing to check. Sources agree on everything that is yours to settle."
 
 #: src/connections/sync-places.tsx
 msgid "Nothing to copy into the Brain yet"
@@ -18624,6 +18631,10 @@ msgstr "See all research"
 msgid "See an example"
 msgstr "See an example"
 
+#: src/inbox/conflict-detail.tsx
+msgid "See everything it holds"
+msgstr "See everything it holds"
+
 #: src/onboarding/waiting-for-go.tsx
 msgid "See how the interviews are going"
 msgstr "See how the interviews are going"
@@ -18942,10 +18953,6 @@ msgstr "Settings of {appName}"
 msgid "Settings sections"
 msgstr "Settings sections"
 
-#: src/brain/memory-document.tsx
-msgid "Settle in Inbox"
-msgstr "Settle in Inbox"
-
 #: src/settings/event-sources.tsx
 msgid "Setup"
 msgstr "Setup"
@@ -19230,7 +19237,7 @@ msgstr "Show the time zones"
 msgid "Show the top errors in production from the last 24 hours, grouped by how many people they reach"
 msgstr "Show the top errors in production from the last 24 hours, grouped by how many people they reach"
 
-#: src/brain/sources-page.tsx
+#: src/brain/shelf-parts.tsx
 msgid "Show the whole text"
 msgstr "Show the whole text"
 
@@ -19720,6 +19727,7 @@ msgstr "Something went wrong. Try again, and contact Grasp support if it keeps h
 msgid "Something wrong or missing? Go back and tell us in your feedback."
 msgstr "Something wrong or missing? Go back and tell us in your feedback."
 
+#: src/brain/memories-page.tsx
 #: src/brain/memory-document.tsx
 #: src/brain/memory-words.tsx
 #: src/home/home-item-text.ts
@@ -19816,6 +19824,10 @@ msgstr "Sources disagree on something here"
 #: src/brain/memory-document.tsx
 msgid "Sources disagree on this"
 msgstr "Sources disagree on this"
+
+#: src/brain/memories-page.tsx
+msgid "Sources say different things here. Pick the one Grasp should keep."
+msgstr "Sources say different things here. Pick the one Grasp should keep."
 
 #: src/inbox/conflict-detail.tsx
 msgid "Sources say different things. Pick the one Grasp should keep."
@@ -23573,6 +23585,15 @@ msgctxt "an email's recipients"
 msgid "To"
 msgstr "To"
 
+#: src/brain/memories-page.tsx
+msgctxt "what sources disagree on, waiting to be settled"
+msgid "To check"
+msgstr "To check"
+
+#: src/brain/memory-document.tsx
+msgid "To check: {attribute}"
+msgstr "To check: {attribute}"
+
 #: src/onboarding/team-step.tsx
 msgid "To do that well, we don’t want to guess from the sidelines what could be better. You know best how the work really goes, and where it chafes."
 msgstr "To do that well, we don’t want to guess from the sidelines what could be better. You know best how the work really goes, and where it chafes."
@@ -25210,6 +25231,11 @@ msgstr "What it does"
 msgid "What it holds"
 msgstr "What it holds"
 
+#: src/brain/memory-document.tsx
+msgctxt "the memories about one thing"
+msgid "What it holds"
+msgstr "What it holds"
+
 #: src/apps/resource-bindings.tsx
 msgid "What it is bound to has changed since the binding was approved. Revoke it and approve it again once you've checked it still fits."
 msgstr "What it is bound to has changed since the binding was approved. Revoke it and approve it again once you've checked it still fits."
@@ -25330,6 +25356,10 @@ msgstr "What should we call it?"
 #: src/chat/backdrop/preview.tsx
 msgid "What should we look at today?"
 msgstr "What should we look at today?"
+
+#: src/brain/memories-page.tsx
+msgid "What sources disagree on"
+msgstr "What sources disagree on"
 
 #: src/workflows/step-inspector.tsx
 #: src/workflows/workflow-triggers.tsx
@@ -25768,6 +25798,7 @@ msgstr "Which event"
 msgid "Which invoices are overdue, and by how much in all?"
 msgstr "Which invoices are overdue, and by how much in all?"
 
+#: src/brain/memories-page.tsx
 #: src/home/home-item-text.ts
 msgid "Which is right about {name}?"
 msgstr "Which is right about {name}?"
@@ -26052,6 +26083,7 @@ msgstr "Withdrew packages nothing uses any more"
 msgid "Within the hour of the step before"
 msgstr "Within the hour of the step before"
 
+#: src/brain/memories-page.tsx
 #: src/brain/memory-document.tsx
 #: src/brain/memory-words.tsx
 #: src/home/home-item-text.ts
@@ -26390,6 +26422,7 @@ msgctxt "the person interviewed"
 msgid "You"
 msgstr "You"
 
+#: src/brain/memories-page.tsx
 #: src/brain/memory-document.tsx
 #: src/brain/memory-words.tsx
 #: src/home/home-item-text.ts

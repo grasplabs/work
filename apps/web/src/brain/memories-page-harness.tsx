@@ -14,13 +14,21 @@ import {
   createRouter,
   Outlet,
   RouterProvider,
+  useNavigate,
   useSearch,
 } from "@tanstack/react-router";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import type { Root } from "react-dom/client";
+import { vi } from "vite-plus/test";
 
+import { PageWithPanel } from "../frame/page-panel.tsx";
 import { MemoriesPage } from "./memories-page.tsx";
+import {
+  memoriesSearch,
+  memoriesSearchOf,
+  memoriesViewOf,
+} from "./memories-view.ts";
 
 // The Memories page as its tests show it: on a faked core's
 // `brainMemories`, at an address of its own route as the app's is
@@ -140,32 +148,28 @@ export const showPage = async (
   };
   const rootRoute = createRootRoute({ component: Outlet });
   const Shown = () => {
-    // The address's entity, as the app's route reads it.
-    const { store, entity } = useSearch({ strict: false });
+    // The address's pill and entity, as the app's route reads them.
+    const search = useSearch({ strict: false });
+    const navigate = useNavigate();
     return (
       <MemoriesPage
-        decides={decides}
+        onView={(view, replace) => {
+          void navigate({
+            to: "/brain/memories",
+            search: memoriesSearch(view),
+            ...(replace === true ? { replace } : {}),
+          });
+        }}
         teams={teams}
-        {...(store === undefined || entity === undefined
-          ? {}
-          : { open: { store, id: entity } })}
+        view={memoriesViewOf(memoriesSearchOf(search))}
+        viewer={{ role: decides ? "admin" : "user" }}
       />
     );
   };
   const page = createRoute({
     getParentRoute: () => rootRoute,
     path: "/brain/memories",
-    validateSearch: (
-      search: Record<string, unknown>
-    ): { store?: "own" | "shared"; entity?: string } => {
-      const store = (["own", "shared"] as const).find(
-        (each) => each === search.store
-      );
-      return {
-        ...(store === undefined ? {} : { store }),
-        ...(typeof search.entity === "string" ? { entity: search.entity } : {}),
-      };
-    },
+    validateSearch: memoriesSearchOf,
     component: Shown,
   });
   const router = createRouter({
@@ -173,15 +177,21 @@ export const showPage = async (
     history: createMemoryHistory({ initialEntries: [at] }),
     context: { core },
   });
+  // A window of 1440px, the card beside the sidebar: the panel sits beside the page.
+  vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockReturnValue(
+    DOMRect.fromRect({ width: 1188, height: 800 })
+  );
   const host = document.createElement("div");
   document.body.append(host);
   await act(async () => {
     root = createRoot(host);
     root.render(
       <I18nProvider i18n={i18n}>
-        {/* A document's bar, the Artifact workspace's, has the sidebar's button. */}
+        {/* The frame's card, with room for the page's panel beside it. */}
         <SidebarProvider>
-          <RouterProvider router={router} />
+          <PageWithPanel>
+            <RouterProvider router={router} />
+          </PageWithPanel>
         </SidebarProvider>
         <Toaster />
       </I18nProvider>
@@ -198,6 +208,7 @@ export const closePage = (): void => {
   });
   root = undefined;
   document.body.replaceChildren();
+  vi.restoreAllMocks();
 };
 
 /** The buttons whose text starts with `label`. */
@@ -205,6 +216,14 @@ export const buttons = (label: string): HTMLButtonElement[] =>
   [...document.querySelectorAll("button")].filter((each) =>
     each.textContent.startsWith(label)
   );
+
+/** The buttons in the open memory's panel whose text starts with `label`. */
+export const panelButtons = (label: string): HTMLButtonElement[] =>
+  [
+    ...document.querySelectorAll<HTMLButtonElement>(
+      '[data-slot="side-panel"] button'
+    ),
+  ].filter((each) => each.textContent.startsWith(label));
 
 /** Presses `element`, which takes focus as a press gives it. */
 export const press = async (
@@ -227,11 +246,14 @@ export const link = (label: string): HTMLAnchorElement | undefined =>
     each.textContent.startsWith(label)
   );
 
-/** The document bar's Back, to the shelf. */
+/** The panel's Close, back to the shelf. */
 export const backButton = (): HTMLButtonElement | undefined =>
-  document.querySelector<HTMLButtonElement>(
-    'button[aria-label="Back to Memories"]'
-  ) ?? undefined;
+  document.querySelector<HTMLButtonElement>('button[aria-label="Close"]') ??
+  undefined;
+
+/** The open entity's name, as the panel's head says it. */
+export const panelTitle = (): HTMLElement | null =>
+  document.querySelector('[data-slot="side-panel-header"] h2');
 
 /** The sentence of the memory saying `statement`, which opens its footnote. */
 export const sentence = (statement: string): HTMLButtonElement | undefined =>

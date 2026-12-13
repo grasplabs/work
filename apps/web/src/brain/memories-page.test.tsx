@@ -27,14 +27,17 @@ import {
   showPage,
   submit,
   typeInto,
+  panelButtons,
+  panelTitle,
 } from "./memories-page-harness.tsx";
 import { MemoriesPage } from "./memories-page.tsx";
 
 // The Brain's Memories page, against core's `brainMemories` as the page
 // reaches it over RPC, faked: a shelf of cards, the person themselves
 // first, a page at a time, searched; and a card's document: its memories
-// as sentences, a footnote under each, a fact sources disagree on led to
-// the Inbox of whoever settles it, a correction made in place, a memory
+// as sentences, a footnote under each, a fact sources disagree on settled
+// there by whoever settles it, To check listing what waits on the person
+// and settling it one after another, a correction made in place, a memory
 // of their own forgotten and saved again, one added, and the history;
 // and a refusal said.
 
@@ -197,6 +200,10 @@ const faked = (failing = 0) => {
       failOnce();
       return { memory: "m-new", entity: "e-own-acme" };
     },
+    confirm: async ({ store, memory }: { store: string; memory: string }) => {
+      calls.push(`confirm ${store} ${memory}`);
+      return await Promise.resolve("done" as const);
+    },
     forget: async (memory: string) => {
       calls.push(`forget ${memory}`);
       forgotten.push(memory);
@@ -274,9 +281,24 @@ const refused = async (): Promise<never> => {
   });
 };
 
-/** The line of facts under the open document's name. */
-const headLine = () =>
-  document.querySelector("h1")?.nextElementSibling?.textContent;
+/** The line of facts under the open memory's name. */
+const headLine = () => panelTitle()?.nextElementSibling?.textContent;
+
+/** To check's lines, as they read. */
+const checkLines = (): string[] =>
+  [...document.querySelectorAll("[data-check]")].map(
+    (each) => each.textContent
+  );
+
+/** To check's line about `name`. */
+const checkLine = (name: string): HTMLButtonElement | undefined =>
+  [...document.querySelectorAll<HTMLButtonElement>("[data-check]")].find(
+    (each) => each.textContent.includes(`about ${name}?`)
+  );
+
+/** The line of To check open now. */
+const openCheck = () =>
+  document.querySelector('[data-check][aria-expanded="true"]')?.textContent;
 
 /** How many ways to download Acme's document are offered. */
 const download = () =>
@@ -346,7 +368,7 @@ describe(MemoriesPage, () => {
         "GlobexGlobex pays monthlyOnly you1 memory",
       ],
       found: ["AcmeCustomer4 memories"],
-      after: [],
+      after: ["All"],
     });
   });
 
@@ -355,58 +377,153 @@ describe(MemoriesPage, () => {
     await showPage(api);
 
     expect({
-      list: pageText().includes("to settle"),
-      settle: link("Settle in Inbox"),
+      list: pageText().includes("Which is right"),
       mark: pageText().includes("Sources disagree on something here"),
       calls,
     }).toStrictEqual({
       list: false,
-      settle: undefined,
       mark: true,
       calls: ["shelf"],
     });
   });
 
-  it("leads from a document to the Inbox where its disagreement waits, for whoever settles it, its sides among the rest", async () => {
-    const { api } = faked();
+  it("settles a disagreement in the open memory, for whoever settles it, with Home's card and its call, its sides among the rest", async () => {
+    const { api, calls } = faked();
     const acmeAt = "/brain/memories?store=shared&entity=e-acme";
     // A member who wrote neither side: told of it, not asked.
     await showPage(api, { at: acmeAt });
-    const member = {
-      meta: document.querySelector("h1")?.nextElementSibling?.textContent,
-      settle: link("Settle in Inbox"),
-    };
+    const member = { meta: headLine(), keep: buttons("Keep this one").length };
     closePage();
     // An admin settles what the company's sources disagree on.
     await showPage(api, { at: acmeAt, decides: true });
-    const admin = {
-      meta: document.querySelector("h1")?.nextElementSibling?.textContent,
-      settle: link("Settle in Inbox")?.getAttribute("href"),
-    };
+    const admin = { meta: headLine(), keep: buttons("Keep this one").length };
     await openLine("Acme is Churned");
+    const noted = lineOf("Acme is Churned")?.textContent.includes(
+      "Sources disagree on this"
+    );
+    const quiet = lineOf(
+      "Acme is growing into logistics"
+    )?.textContent.includes("Sources disagree");
+    const before = calls.length;
+    await press(buttons("Keep this one")[1]);
 
     expect({
       member,
       admin,
-      // One paper of every current memory, the sides in it, no question asked.
-      papers: document.querySelectorAll("article > ul").length,
-      asked: buttons("This one is right").length,
-      noted: lineOf("Acme is Churned")?.textContent.includes(
-        "Sources disagree on this"
-      ),
-      quiet: lineOf("Acme is growing into logistics")?.textContent.includes(
-        "Sources disagree"
-      ),
+      noted,
+      quiet,
+      // Kept, and the memory read again.
+      after: calls.slice(before),
     }).toStrictEqual({
-      member: { meta: "Customer·4 memories·1 disagreement", settle: undefined },
-      admin: {
-        meta: "Customer·4 memories·1 disagreement·Settle in Inbox",
-        settle: "/inbox?item=conflict%3Ashared%3Ae-acme%23status",
-      },
-      papers: 1,
-      asked: 0,
+      member: { meta: "Customer4 memories1 disagreement", keep: 0 },
+      admin: { meta: "Customer4 memories1 disagreement", keep: 2 },
       noted: true,
       quiet: false,
+      after: [
+        "confirm shared m-churned",
+        "memories e-acme",
+        "shelf",
+        "memories e-acme next",
+      ],
+    });
+  });
+
+  it("lists what waits to be checked under To check, one line each, with its count, and settles them one after another in place", async () => {
+    const { api, calls } = faked();
+    let waiting = [
+      {
+        about: acme,
+        attribute: "status" as const,
+        sides: sides(),
+        more: false,
+      },
+      {
+        about: globex,
+        attribute: "status" as const,
+        sides: [
+          memoryOf("m-monthly", "Globex", "Monthly", {
+            store: "own",
+            about: "e-globex",
+            contested: true,
+          }),
+          memoryOf("m-yearly", "Globex", "Yearly", {
+            store: "own",
+            about: "e-globex",
+            contested: true,
+          }),
+        ],
+        more: false,
+      },
+    ];
+    await showPage(
+      {
+        ...api,
+        contested: async () =>
+          await Promise.resolve({ facts: waiting, next: null }),
+        confirm: async ({ memory }: { store: string; memory: string }) => {
+          calls.push(`confirm ${memory}`);
+          waiting = waiting.filter(({ sides: each }) =>
+            each.every(({ id }) => id !== memory)
+          );
+          return await Promise.resolve("done" as const);
+        },
+      },
+      { at: "/brain/memories?view=check", decides: true }
+    );
+    const pill = tabs().at(-1);
+    const lines = checkLines();
+    await press(checkLine("Acme"));
+    const opened = { open: openCheck(), keep: buttons("Keep this one").length };
+    await press(buttons("Keep this one")[0]);
+
+    expect({
+      pill,
+      lines,
+      opened,
+      // The next opens under its line, focus on it, the settled one gone.
+      next: {
+        lines: checkLines(),
+        open: openCheck(),
+        focus: document.activeElement?.textContent,
+      },
+      said: pageText().includes("Kept: Acme is Renewing"),
+      count: tabs().at(-1),
+      kept: calls.filter((call) => call.startsWith("confirm")),
+    }).toStrictEqual({
+      pill: "To check2",
+      lines: [
+        "Which is right about Acme?Status",
+        "Which is right about Globex?Status",
+      ],
+      opened: { open: "Which is right about Acme?Status", keep: 2 },
+      next: {
+        lines: ["Which is right about Globex?Status"],
+        open: "Which is right about Globex?Status",
+        focus: "Which is right about Globex?Status",
+      },
+      said: true,
+      count: "To check1",
+      kept: ["confirm m-renewing"],
+    });
+  });
+
+  it("offers To check only while something waits on the person, and says so calmly when nothing does", async () => {
+    const { api } = faked();
+    await showPage(api);
+    const offered = tabs();
+    closePage();
+    await showPage(api, { at: "/brain/memories?view=check" });
+
+    expect({
+      offered,
+      chosen: tabs(),
+      said: pageText().includes(
+        "Nothing to check. Sources agree on everything that is yours to settle."
+      ),
+    }).toStrictEqual({
+      offered: ["All", "Only you", "People", "Customers"],
+      chosen: ["All", "Only you", "People", "Customers", "To check0"],
+      said: true,
     });
   });
 
@@ -414,8 +531,8 @@ describe(MemoriesPage, () => {
     const { api, calls } = faked();
     await showPage(api);
     await press(link("Acme"));
-    const heading = document.querySelector("h1")?.textContent;
-    const meta = document.querySelector("h1")?.nextElementSibling?.textContent;
+    const heading = panelTitle()?.textContent;
+    const meta = panelTitle()?.nextElementSibling?.textContent;
     await openLine("Acme is growing into logistics");
     const fetched = lineOf("Acme is growing into logistics")?.textContent ?? "";
     await openLine("Ben is Acme's contact");
@@ -434,14 +551,17 @@ describe(MemoriesPage, () => {
         expanded("Ben is Acme's contact"),
       ],
       // Every page read on its own: the history of the second one too.
-      more: buttons("Show more").length,
+      more: panelButtons("Show more").length,
       history: (
-        buttons("History")[0]?.closest("div")?.textContent ?? ""
+        [...document.querySelectorAll("section")].find(
+          (each) =>
+            each.querySelector("h3")?.textContent.startsWith("History") === true
+        )?.textContent ?? ""
       ).includes("Acme is Prospect"),
       calls: calls.slice(1),
     }).toStrictEqual({
       heading: "Acme",
-      meta: "Customer·4 memories·1 disagreement",
+      meta: "Customer4 memories1 disagreement",
       fetched: [true, true, true, true],
       open: ["false", "true"],
       more: 0,
@@ -478,22 +598,22 @@ describe(MemoriesPage, () => {
     const partial = {
       meta: headLine(),
       download: download(),
-      more: buttons("Show more").length,
+      more: panelButtons("Show more").length,
     };
-    await press(buttons("Show more")[0]);
+    await press(panelButtons("Show more")[0]);
 
     expect({
       partial,
       whole: {
         meta: headLine(),
         download: download(),
-        more: buttons("Show more").length,
+        more: panelButtons("Show more").length,
       },
     }).toStrictEqual({
       // One side read: no disagreement claimed, no part offered as the whole.
-      partial: { meta: "Customer·1+ memory", download: 0, more: 1 },
+      partial: { meta: "Customer1+ memory", download: 0, more: 1 },
       whole: {
-        meta: "Customer·2 memories·1 disagreement",
+        meta: "Customer2 memories1 disagreement",
         download: 1,
         more: 0,
       },
@@ -505,9 +625,9 @@ describe(MemoriesPage, () => {
     await showPage(api, { at: "/brain/memories?store=own&entity=e-me" });
 
     expect({
-      heading: document.querySelector("h1")?.textContent,
-      meta: document.querySelector("h1")?.nextElementSibling?.textContent,
-    }).toStrictEqual({ heading: "You", meta: "Only you·1 memory" });
+      heading: panelTitle()?.textContent,
+      meta: panelTitle()?.nextElementSibling?.textContent,
+    }).toStrictEqual({ heading: "You", meta: "Only you1 memory" });
   });
 
   it("corrects a memory in place: Escape puts it back, Enter saves it under one id a retry keeps, new words get a new one", async () => {
@@ -543,7 +663,7 @@ describe(MemoriesPage, () => {
       minted: uuid.test(first?.change ?? ""),
       sent: corrections.map(({ wrong, right }) => ({ wrong, right })),
       closed: box() === null,
-      calls: calls.slice(1),
+      calls: calls.filter((call) => !call.startsWith("shelf")).slice(1),
     }).toStrictEqual({
       onRelation: null,
       putBack: true,

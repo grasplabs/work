@@ -38,6 +38,9 @@ import { TargetLink } from "./target-link.tsx";
 // stays, with why, until the person moves on. Its whole document is a
 // link away, on the Memories page.
 
+/** Wide enough for two sides side by side. */
+const SIDE_BY_SIDE = "@container (width >= 40rem)";
+
 const styles = stylex.create({
   marks: {
     display: "flex",
@@ -46,10 +49,20 @@ const styles = stylex.create({
     gap: space["1"],
     paddingBlockStart: space["2"],
   },
-  body: { display: "flex", flexDirection: "column", gap: space["4"] },
-  sides: {
+  body: {
     display: "flex",
     flexDirection: "column",
+    gap: space["4"],
+    containerType: "inline-size",
+  },
+  // The sides one under another, side by side where the body has room for
+  // two at a reading measure each.
+  sides: {
+    display: "grid",
+    gridTemplateColumns: {
+      default: "minmax(0, 1fr)",
+      [SIDE_BY_SIDE]: "repeat(auto-fit, minmax(0, 1fr))",
+    },
     gap: space["3"],
     margin: 0,
     padding: 0,
@@ -84,6 +97,7 @@ const styles = stylex.create({
   keep: {
     display: "flex",
     justifyContent: "flex-end",
+    marginBlockStart: "auto",
     paddingBlockStart: space["1"],
   },
 });
@@ -176,12 +190,19 @@ export const ConflictBody = ({
   busy: held,
   onSettled,
   onChangedElsewhere,
+  onOpen,
 }: {
   subject: ConflictHomeItem;
   busy: boolean;
   onSettled: (said: string) => void;
   /** Settled or changed elsewhere, so nothing was kept: Home reads what waits again, its count with it. */
   onChangedElsewhere: (said: string) => void;
+  /**
+   * On the Memories page itself: opens what it is about beside it, its
+   * foot saying so in place of the link to that page; null where that is
+   * open already, and the foot says nothing.
+   */
+  onOpen?: (() => void) | null;
 }) => {
   const { t } = useLingui();
   const core = useCore();
@@ -241,16 +262,24 @@ export const ConflictBody = ({
           <AlertDescription>{failure}</AlertDescription>
         </Alert>
       )}
-      <span {...stylex.props(styles.keep)}>
-        <Button asChild size="sm" variant="ghost">
-          <TargetLink
-            destination={{ kind: "memory", entity: fact.about.entity }}
-          >
-            {t`Open in Memories`}
-            <Icon icon={ArrowUpRightIcon} />
-          </TargetLink>
-        </Button>
-      </span>
+      {onOpen === null ? null : (
+        <span {...stylex.props(styles.keep)}>
+          {onOpen === undefined ? (
+            <Button asChild size="sm" variant="ghost">
+              <TargetLink
+                destination={{ kind: "memory", entity: fact.about.entity }}
+              >
+                {t`Open in Memories`}
+                <Icon icon={ArrowUpRightIcon} />
+              </TargetLink>
+            </Button>
+          ) : (
+            <Button onClick={onOpen} size="sm" type="button" variant="ghost">
+              {t`See everything it holds`}
+            </Button>
+          )}
+        </span>
+      )}
     </div>
   );
 };
