@@ -24,6 +24,8 @@ import {
   Outlet,
   RouterProvider,
   useLocation,
+  useNavigate,
+  useSearch,
 } from "@tanstack/react-router";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
@@ -39,6 +41,7 @@ import {
 
 import { formatDate, formatDateTime } from "../format.ts";
 import { SourcesPage } from "./sources-page.tsx";
+import { searchOf, sourcesSearchOf, viewOf } from "./sources-view.ts";
 
 // The Brain's Sources page, against core's `brainSources` as the page
 // reaches it over RPC, faked: the sources core lists, a page at a time,
@@ -230,6 +233,32 @@ const MemoriesStandIn = () => {
 /** A refusal core meant, with its code, as core sends one (no code: core out of reach). */
 const refusedBy = (message: string): Error =>
   Object.assign(new Error(message), { code: "auth.forbidden" });
+
+/** The page at the address the route reads, its view kept there as the app's route keeps it. */
+const SourcesAt = ({
+  admin,
+  connections,
+  sources,
+}: {
+  admin: boolean;
+  connections: Connection[];
+  sources: Source[];
+}) => {
+  const navigate = useNavigate();
+  const search: Record<string, unknown> = useSearch({ strict: false });
+  return (
+    <SourcesPage
+      admin={admin}
+      connections={connections}
+      onView={(view) => {
+        void navigate({ to: "/brain/sources", search: searchOf(view) });
+      }}
+      sources={sources}
+      teams={teams}
+      view={viewOf(search)}
+    />
+  );
+};
 
 /** Shows the page on a faked core, answering as `faked` says. */
 const shown = async (
@@ -472,14 +501,10 @@ const shown = async (
   const rootRoute = createRootRoute({ component: Outlet });
   const page = createRoute({
     getParentRoute: () => rootRoute,
-    path: "/",
+    path: "/brain/sources",
+    validateSearch: sourcesSearchOf,
     component: () => (
-      <SourcesPage
-        admin={admin}
-        connections={connections}
-        sources={sources}
-        teams={teams}
-      />
+      <SourcesAt admin={admin} connections={connections} sources={sources} />
     ),
   });
   const memoriesPage = createRoute({
@@ -494,7 +519,7 @@ const shown = async (
   });
   const router = createRouter({
     routeTree: rootRoute.addChildren([page, memoriesPage, note]),
-    history: createMemoryHistory(),
+    history: createMemoryHistory({ initialEntries: ["/brain/sources"] }),
     context: { core },
   });
   const host = document.createElement("div");
@@ -555,7 +580,7 @@ const uploadPressed = async (): Promise<void> => {
   await settle();
 };
 
-/** Opens the upload's dialog by the page head's Upload, unless it is open. */
+/** Opens the upload's dialog by the page head's Import files, unless it is open. */
 const openUpload = async (): Promise<void> => {
   if (uploadDialog() !== null) {
     return;
@@ -564,9 +589,9 @@ const openUpload = async (): Promise<void> => {
     ...document.querySelectorAll<HTMLButtonElement>(
       'button[aria-haspopup="dialog"]'
     ),
-  ].find((each) => each.textContent.trim() === "Upload");
+  ].find((each) => each.textContent.trim() === "Import files");
   if (trigger === undefined) {
-    throw new TypeError("No Upload in the page's head");
+    throw new TypeError("No Import files in the page's head");
   }
   await act(async () => {
     trigger.click();
@@ -601,50 +626,67 @@ const uploadPicker = (): HTMLInputElement => {
   return picker;
 };
 
-/** The upload's form. */
-const uploadForm = (): HTMLFormElement => {
-  const form = uploadPicker().closest("form");
-  if (!form) {
-    throw new TypeError("No upload form");
-  }
-  return form;
-};
+/** Who may read the upload: each card's radio, by the title it is labelled with. */
+const readerCards = (): { title: string; radio: HTMLInputElement }[] =>
+  [
+    ...(uploadDialog()?.querySelectorAll<HTMLInputElement>(
+      'input[type="radio"]'
+    ) ?? []),
+  ].map((radio) => ({
+    title:
+      document.querySelector(
+        `[id="${radio.getAttribute("aria-labelledby") ?? ""}"]`
+      )?.textContent ?? "",
+    radio,
+  }));
 
-/** The upload's choice of who may read it, a library Select's trigger. */
-const readersChoice = (): HTMLElement => {
-  const control = uploadForm().querySelector<HTMLElement>('[role="combobox"]');
-  if (control === null) {
-    throw new TypeError("No choice of readers");
+/** Chooses the readers card titled `title`. */
+const chooseReaders = async (title: string): Promise<void> => {
+  const card = readerCards().find((each) => each.title === title);
+  if (card === undefined) {
+    throw new TypeError(`No readers card ${title}`);
   }
-  return control;
-};
-
-/** What the choice of readers shows as chosen, without what is hidden from a screen reader. */
-const readersChosen = (): string => {
-  const copy = readersChoice().cloneNode(true);
-  if (!(copy instanceof Element)) {
-    return "";
-  }
-  for (const hidden of copy.querySelectorAll("[aria-hidden='true']")) {
-    hidden.remove();
-  }
-  return copy.textContent.trim();
-};
-
-/** Opens the choice of readers and gives its options. */
-const readerOptions = async (): Promise<HTMLElement[]> => {
-  const control = readersChoice();
   await act(async () => {
-    control.click();
+    card.radio.click();
     await Promise.resolve();
   });
   await settle();
-  const list = document.querySelector(
-    `[id="${control.getAttribute("aria-controls") ?? ""}"]`
+};
+
+/** The files listed to upload, as their rows read. */
+const queuedFiles = (): {
+  name: string | null;
+  text: string;
+  format: string | null;
+}[] =>
+  [
+    ...(uploadDialog()?.querySelectorAll('[aria-label="Files to upload"] li') ??
+      []),
+  ].map((row) => ({
+    name: row.querySelector("[title]")?.getAttribute("title") ?? null,
+    text: row.textContent,
+    format:
+      row.querySelector<HTMLElement>("[data-format]")?.dataset.format ?? null,
+  }));
+
+/** Drops `files` on the upload's dropzone, as a drag from the desktop does. */
+const dropped = async (files: File[]): Promise<void> => {
+  const zone = [...(uploadDialog()?.querySelectorAll("button") ?? [])].find(
+    (each) => each.textContent.includes("Drop")
   );
-  return [
-    ...(list ?? document).querySelectorAll<HTMLElement>('[role="option"]'),
-  ];
+  if (zone === undefined) {
+    throw new TypeError("No dropzone in the upload's dialog");
+  }
+  const dataTransfer = { files, types: ["Files"], dropEffect: "none" };
+  await act(async () => {
+    for (const type of ["dragenter", "dragover", "drop"]) {
+      const event = new Event(type, { bubbles: true, cancelable: true });
+      Object.defineProperty(event, "dataTransfer", { value: dataTransfer });
+      zone.dispatchEvent(event);
+    }
+    await Promise.resolve();
+  });
+  await settle();
 };
 
 /** The page's text as a person sees it: nothing hidden, such as a closed panel. */
@@ -716,6 +758,37 @@ const answer = async (label: string): Promise<void> => {
   });
   await settle();
 };
+
+/** Opens the admin's shared uploads, from the page's "…". */
+const openSharedUploads = async (): Promise<void> => {
+  const more = document.querySelector<HTMLElement>(
+    '[aria-label="More, sources"]'
+  );
+  if (more === null) {
+    throw new TypeError("No More, sources");
+  }
+  await act(async () => {
+    more.click();
+    await Promise.resolve();
+  });
+  const item = [
+    ...document.querySelectorAll<HTMLElement>('[role="menuitem"]'),
+  ].find((each) => each.textContent.trim() === "Manage shared uploads…");
+  if (item === undefined) {
+    throw new TypeError("No Manage shared uploads…");
+  }
+  await act(async () => {
+    item.click();
+    await Promise.resolve();
+  });
+  await settle();
+};
+
+/** The text of the open Shared uploads dialog. */
+const sharedUploads = (): string =>
+  [...document.querySelectorAll('[role="dialog"]')].find((each) =>
+    each.textContent.startsWith("Shared uploads")
+  )?.textContent ?? "";
 
 /** Searches for `question`. */
 const search = async (question: string): Promise<void> => {
@@ -1294,9 +1367,7 @@ describe(SourcesPage, () => {
       found: order.every((at) => at >= 0),
       order: order.toSorted((a, b) => a - b),
       gone: listedText.includes("Forgotten chat"),
-      origin: listedText.includes(
-        "Interview · Finance lead · Live, 45 minutes"
-      ),
+      origin: listedText.includes("Finance lead · Live, 45 minutes"),
       at: router.state.location.pathname,
     }).toStrictEqual({
       waited: false,
@@ -1306,6 +1377,144 @@ describe(SourcesPage, () => {
       origin: true,
       at: "/brain/src-finance",
     });
+  });
+
+  it("holds on Only you what only the person may read, keeps the shelf in the address, and opens the source and version a link names", async () => {
+    const { router } = await shown([], {
+      sources: [
+        {
+          id: "src-finance",
+          kind: "interview",
+          title: "Finance lead interview",
+          date: "2026-11-12",
+        },
+      ],
+    });
+    const pill = [
+      ...document.querySelectorAll<HTMLElement>('[role="tab"]'),
+    ].find((each) => each.textContent.trim() === "Only you");
+    await act(async () => {
+      pill?.click();
+      await Promise.resolve();
+    });
+    await settle();
+    const own = section("Sources you may read");
+    const ownSearch = { ...router.state.location.search };
+    await act(async () => {
+      await router.navigate({
+        to: "/brain/sources",
+        search: { producer: "upload", id: "u-1", version: 1 },
+      });
+    });
+    await settle();
+    const linked = panel();
+    // As typed in the address bar, read through the route's own reading.
+    await act(async () => {
+      router.history.push("/brain/sources?producer=nobody&id=u-1");
+      await router.load();
+    });
+    await settle();
+
+    expect({
+      own: ["Handbook", "Board minutes", "Finance lead interview"].map(
+        (title) => own.includes(title)
+      ),
+      ownSearch,
+      linked: ["Handbook draft", "Invoices are paid monthly."].map((text) =>
+        linked.includes(text)
+      ),
+      // A link that names something malformed opens the shelf, nothing guessed.
+      malformed: panel(),
+    }).toStrictEqual({
+      own: [true, false, false],
+      ownSearch: { scope: "own" },
+      linked: [true, true],
+      malformed: "",
+    });
+  });
+
+  it("lists the files chosen or dropped with their formats' marks, takes one away, and uploads the rest for everyone", async () => {
+    const { calls, uploadIds } = await shown([]);
+    await openUpload();
+    await pick(
+      uploadPicker(),
+      new File(["%PDF"], "Plan.pdf", { type: "application/pdf" })
+    );
+    await dropped([
+      new File(["deck"], "Pitch.pptx"),
+      new File(["a,b"], "Budget.xlsx"),
+      new File(["?"], "photo.heic"),
+    ]);
+    const queued = queuedFiles();
+    const label = [...(uploadDialog()?.querySelectorAll("button") ?? [])]
+      .find((each) => each.textContent.startsWith("Upload"))
+      ?.textContent.startsWith("Upload 3 files");
+    await act(async () => {
+      uploadDialog()
+        ?.querySelector<HTMLElement>('[aria-label="Remove Budget.xlsx"]')
+        ?.click();
+      await Promise.resolve();
+    });
+    await settle();
+    const left = queuedFiles().map(({ name }) => name);
+    await chooseReaders("Everyone");
+    await uploadPressed();
+
+    expect({
+      listed: queued.map(({ format }) => format),
+      unreadable: queued[3]?.text.includes(
+        "Grasp can't read this kind of file"
+      ),
+      label,
+      left,
+      closed: uploadDialog() === null,
+      ids: new Set(uploadIds).size,
+      calls: calls.filter((call) => call.startsWith("upload")),
+    }).toStrictEqual({
+      listed: ["pdf", "powerpoint", "excel", "document"],
+      unreadable: true,
+      label: true,
+      left: ["Plan.pdf", "Pitch.pptx", "photo.heic"],
+      // The file Grasp can't read, named so on its row, is left out.
+      closed: true,
+      ids: 2,
+      calls: [
+        "upload Plan.pdf (4 bytes) for everyone",
+        "upload Pitch.pptx (4 bytes) for everyone",
+      ],
+    });
+  });
+
+  it("opens Import files with the files dropped anywhere on the page, and veils the page while they are over it", async () => {
+    await shown([]);
+    const head = document.querySelector("h1");
+    if (head === null) {
+      throw new TypeError("No page head");
+    }
+    const dataTransfer = {
+      files: [new File(["%PDF"], "Plan.pdf", { type: "application/pdf" })],
+      types: ["Files"],
+      dropEffect: "none",
+    };
+    const drag = async (type: string) => {
+      await act(async () => {
+        const event = new Event(type, { bubbles: true, cancelable: true });
+        Object.defineProperty(event, "dataTransfer", { value: dataTransfer });
+        head.dispatchEvent(event);
+        await Promise.resolve();
+      });
+      await settle();
+    };
+    await drag("dragenter");
+    await drag("dragover");
+    const veiled = visibleText().includes("Drop files to import into Sources");
+    await drag("drop");
+
+    expect({
+      veiled,
+      after: visibleText().includes("Drop files to import into Sources"),
+      queued: queuedFiles().map(({ name }) => name),
+    }).toStrictEqual({ veiled: true, after: false, queued: ["Plan.pdf"] });
   });
 
   it("says why core refused, and shows nothing as listed", async () => {
@@ -1327,16 +1536,13 @@ describe(SourcesPage, () => {
       uploadPicker(),
       new File(["WEBVTT"], "notes.vtt", { type: "text/vtt" })
     );
-    const offered = await readerOptions();
-    const options = offered.map(({ textContent }) => textContent.trim());
-    const team = offered.find(
-      ({ textContent }) => textContent.trim() === "Team Finance"
-    );
-    await act(async () => {
-      team?.click();
-      await Promise.resolve();
-    });
-    await settle();
+    const options = readerCards().map(({ title }) => title);
+    const teamBefore = uploadDialog()?.querySelector('[aria-label="Team"]');
+    await chooseReaders("A team");
+    // A team of theirs is chosen at once: the first, here their one.
+    const team = uploadDialog()
+      ?.querySelector('[aria-label="Team"]')
+      ?.textContent.trim();
     await uploadPressed();
     await settle();
     const dialogClosed = uploadDialog() === null;
@@ -1349,6 +1555,8 @@ describe(SourcesPage, () => {
 
     expect({
       options,
+      teamBefore: teamBefore ?? null,
+      team,
       errors: errors.mock.calls.map(([message]) => String(message)),
       dialogClosed,
       opened: [
@@ -1359,7 +1567,9 @@ describe(SourcesPage, () => {
       closed: panel(),
       calls: calls.filter((call) => !call.startsWith("read")),
     }).toStrictEqual({
-      options: ["Only me", "Team Finance", "Everyone"],
+      options: ["Only me", "Everyone", "A team"],
+      teamBefore: null,
+      team: "Finance",
       errors: [],
       dialogClosed: true,
       opened: [true, true, true],
@@ -1367,8 +1577,8 @@ describe(SourcesPage, () => {
       calls: [
         "list",
         "upload notes.vtt (6 bytes) for team t-1",
-        "list",
         "versions u-2",
+        "list",
         "versions u-1",
         "deleteUpload u-1",
         "list",
@@ -1381,7 +1591,10 @@ describe(SourcesPage, () => {
     await shown([], { uploadRefusal: refused });
     await openUpload();
     const picker = uploadPicker();
-    const chosen = readersChosen();
+    const chosen = readerCards()
+      .filter(({ radio }) => radio.checked)
+      .map(({ title }) => title);
+    const emptyText = uploadText();
     await pick(picker, new File(["WEBVTT"], "notes.vtt", { type: "text/vtt" }));
     await uploadPressed();
     const refusedText = uploadText();
@@ -1393,13 +1606,13 @@ describe(SourcesPage, () => {
       chosen,
       accepts: picker.accept,
       // The limit, as core's own holds it.
-      says: refusedText.includes(
-        "PDF, Word, Excel or transcripts, up to 10 MB."
+      says: emptyText.includes(
+        "PDF, Word, Excel, PowerPoint or text, up to 10 MB"
       ),
       uploadSaysWhy: refusedText.includes(refused),
       panelSaysWhy: panel().includes(refused),
     }).toStrictEqual({
-      chosen: "Only me",
+      chosen: ["Only me"],
       accepts: Object.keys(uploadTypes)
         .map((type) => `.${type}`)
         .join(","),
@@ -1581,9 +1794,11 @@ describe(SourcesPage, () => {
     }).toStrictEqual({ deleteOffered: false, sharedListed: false });
   });
 
-  it("lists shared uploads for an admin, by name only if they may read it, team and uploader, and erases one for good", async () => {
+  it("lists shared uploads for an admin from the page's menu, by name only if they may read it, team and uploader, and erases one for good", async () => {
     const { calls } = await shown([], { admin: true });
-    const sharedText = section("Shared uploads");
+    const before = calls.filter((call) => call.startsWith("sharedUploads"));
+    await openSharedUploads();
+    const sharedText = sharedUploads();
     // Each row's button, by what a screen reader says of it.
     const labels = [...document.querySelectorAll("button")].flatMap(
       (button) => {
@@ -1616,11 +1831,13 @@ describe(SourcesPage, () => {
         "What a workflow kept from it between its runs isn't erased, but it is no longer shown or used.",
       ].map((text) => told.includes(text)),
       after: ["Payroll.vtt", "An upload"].map((text) =>
-        section("Shared uploads").includes(text)
+        sharedUploads().includes(text)
       ),
       calls: calls.filter(
         (call) => call.startsWith("sharedUploads") || call.startsWith("delete")
       ),
+      // Read only once the dialog opens.
+      before,
     }).toStrictEqual({
       listed: [true, true, true, true, true, true, true],
       removedMarks: 1,
@@ -1628,6 +1845,7 @@ describe(SourcesPage, () => {
       told: [true, true],
       after: [false, true],
       calls: ["sharedUploads", "deleteUpload u-3", "sharedUploads"],
+      before: [],
     });
   });
 
@@ -1648,9 +1866,12 @@ describe(SourcesPage, () => {
     expect({
       sent: [uploadIds.length, versionIds.length],
       calls: calls.filter((call) => call.startsWith("upload")),
-      said: [refusedText, panel()].map((text) =>
-        text.includes("This file is larger than 10 MB.")
-      ),
+      // Named on its row as soon as it is chosen; a new version says so when sent.
+      said: [
+        refusedText.includes("large.vtt") &&
+          refusedText.includes("Larger than 10 MB"),
+        panel().includes("This file is larger than 10 MB."),
+      ],
     }).toStrictEqual({ sent: [0, 0], calls: [], said: [true, true] });
   });
 
@@ -1695,6 +1916,7 @@ describe(SourcesPage, () => {
     await settle();
     const afterPanel = calls.slice(before);
     // The first row's: Payroll.vtt.
+    await openSharedUploads();
     await press("Erase for good");
     const beforeErase = calls.length;
     await answer("Erase for good");
@@ -1714,15 +1936,24 @@ describe(SourcesPage, () => {
         .filter((call) => call !== "list" && !call.startsWith("read")),
     }).toStrictEqual({
       refusalShown: false,
-      afterPanel: ["list", "versions u-1"],
+      // The opened source's panel first, then the list round it.
+      afterPanel: ["versions u-1", "list"],
       stillOpen: true,
       afterErase: ["deleteUpload u-3", "sharedUploads"],
     });
   });
 
-  it("reads an admin's shared uploads again after an upload", async () => {
+  it("reads an admin's shared uploads afresh each time their dialog opens, so an upload since is among them", async () => {
     const { calls } = await shown([], { admin: true });
-    const before = calls.length;
+    await openSharedUploads();
+    await act(async () => {
+      document
+        .querySelector<HTMLElement>('[role="dialog"] [aria-label="Close"]')
+        ?.click();
+      await Promise.resolve();
+    });
+    await settle();
+    const closed = sharedUploads();
     await openUpload();
     await pick(
       uploadPicker(),
@@ -1730,39 +1961,15 @@ describe(SourcesPage, () => {
     );
     await uploadPressed();
     await settle();
+    await openSharedUploads();
 
-    expect(
-      calls.slice(before).filter((call) => call.startsWith("sharedUploads"))
-    ).toStrictEqual(["sharedUploads"]);
-  });
-
-  it("reads an admin's shared uploads again after a new version from the panel", async () => {
-    const { calls } = await shown([], { admin: true });
-    await press("Handbook");
-    await settle();
-    const { picker, form } = versionFormOf();
-    const before = calls.length;
-    await pick(picker, new File(["WEBVTT"], "v2.vtt", { type: "text/vtt" }));
-    await submitted(form);
-    await settle();
-
-    expect(
-      calls.slice(before).filter((call) => call.startsWith("sharedUploads"))
-    ).toStrictEqual(["sharedUploads"]);
-  });
-
-  it("reads an admin's shared uploads again after a delete from the panel", async () => {
-    const { calls } = await shown([], { admin: true });
-    await press("Handbook");
-    await settle();
-    await press("Delete");
-    const before = calls.length;
-    await press("Delete for good");
-    await settle();
-
-    expect(
-      calls.slice(before).filter((call) => call.startsWith("sharedUploads"))
-    ).toStrictEqual(["sharedUploads"]);
+    expect({
+      closed,
+      calls: calls.filter((call) => call.startsWith("sharedUploads")),
+    }).toStrictEqual({
+      closed: "",
+      calls: ["sharedUploads", "sharedUploads"],
+    });
   });
 
   it("shows what the Brain learned from the version shown: what it added, replaced, what is no longer in it, and what contradicts it", async () => {
