@@ -62,7 +62,7 @@ export const EmptyAgents = ({
           <EmptyTitle level={1}>{t`No agents yet`}</EmptyTitle>
           <Text
             color="muted"
-            size="xs"
+            size="sm"
           >{t`Agents don't answer in chats or Teams yet.`}</Text>
         </EmptyHeader>
         <EmptyContent>

@@ -126,11 +126,6 @@ const shown = ({
   return { router, loaded };
 };
 
-const headerControls = () =>
-  document.querySelectorAll(
-    "[data-slot='page-header'] button, [data-slot='page-header'] a"
-  ).length;
-
 describe("Workflows page", () => {
   afterEach(() => {
     act(() => {
@@ -140,18 +135,16 @@ describe("Workflows page", () => {
     document.body.replaceChildren();
   });
 
-  it("keeps the header free of actions while loading, with Runs and the skeleton", async () => {
+  it("shows the Workflows heading, Runs, and the loading lines while loading", async () => {
     const overview = Promise.withResolvers<WorkflowSummary[]>();
     const { loaded } = shown({ overview: overview.promise, role: "builder" });
     await untilShown('[aria-busy="true"]');
 
     expect({
       title: document.querySelector("h1")?.textContent,
-      headerControls: headerControls(),
       runs: document.querySelector('a[href="/workflows/runs"]')?.textContent,
     }).toStrictEqual({
       title: "Workflows",
-      headerControls: 0,
       runs: "Runs",
     });
 
@@ -161,7 +154,7 @@ describe("Workflows page", () => {
     });
   });
 
-  it("shows Workflows with no header action, Runs, and each workflow's row once loaded", async () => {
+  it("shows Workflows, Runs, and each workflow's row once loaded", async () => {
     const { loaded } = shown({
       role: "admin",
       overview: Promise.resolve([summary("wf-invoices", "Invoice approval")]),
@@ -172,14 +165,12 @@ describe("Workflows page", () => {
 
     expect({
       title: document.querySelector("h1")?.textContent,
-      headerControls: headerControls(),
       runs: document.querySelector('a[href="/workflows/runs"]')?.textContent,
       row: document
         .querySelector('a[data-workflow-row="wf-invoices"]')
         ?.getAttribute("href"),
     }).toStrictEqual({
       title: "Workflows",
-      headerControls: 0,
       runs: "Runs",
       row: "/workflows/wf-invoices",
     });

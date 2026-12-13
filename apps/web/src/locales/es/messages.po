@@ -3640,10 +3640,6 @@ msgstr "Aplicaciones"
 msgid "Applications and systems across teams"
 msgstr "Aplicaciones y sistemas de todos los equipos"
 
-#: src/agents/agents-off.tsx
-msgid "Applies to Grasp in every chat and Teams."
-msgstr "Aplica a Grasp en cada chat y en Teams."
-
 #: src/brain/skills-page.tsx
 msgctxt "skills"
 msgid "Approvals"
@@ -10301,6 +10297,10 @@ msgstr "Grasp deja de usarlo y se borra su clave. Justo después puedes elegir o
 msgid "Grasp tries again every 15 minutes. If it keeps failing, contact Grasp support."
 msgstr "Grasp lo vuelve a intentar cada 15 minutos. Si sigue fallando, contacta con el soporte de Grasp."
 
+#: src/agents/agents-off.tsx
+msgid "Grasp uses these in every chat and Teams."
+msgstr "Grasp los usa en cada chat y en Teams."
+
 #: src/error-words.ts
 msgid "Grasp was updated after this was asked, so it can't be done. Ask for it again."
 msgstr "Grasp se actualizó después de que se pidiera esto, así que no se puede hacer. Vuelve a pedirlo."
@@ -15626,6 +15626,14 @@ msgstr "Terminadas"
 msgid "Overview"
 msgstr "Resumen"
 
+#: src/agents/agents-overview.tsx
+msgid "Own agents are off in Settings."
+msgstr "Agentes propios inactivos (Ajustes)."
+
+#: src/agents/agents-overview.tsx
+msgid "Own agents are turned off."
+msgstr "Agentes propios desactivados."
+
 #: src/interview/words.ts
 msgid "Own list or tool"
 msgstr "Lista o herramienta propia"
@@ -16008,14 +16016,6 @@ msgstr "Persona o ID: {name}"
 msgctxt "connectors each person connects"
 msgid "Personal"
 msgstr "Personal"
-
-#: src/agents/agents-overview.tsx
-msgid "Personal agents are off. Turn on in Settings › Workspace."
-msgstr "Agentes propios desactivados. Actívalos en Ajustes › Espacio de trabajo."
-
-#: src/agents/agents-overview.tsx
-msgid "Personal agents are turned off."
-msgstr "Agentes propios desactivados."
 
 #: src/settings/erasures.tsx
 msgid "Personal connections"

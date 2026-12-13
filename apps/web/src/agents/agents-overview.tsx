@@ -212,8 +212,8 @@ export const AgentsOverview = ({
   let ownDisabledReason: string | undefined;
   if (!makesOwn) {
     ownDisabledReason = makes
-      ? t`Personal agents are off. Turn on in Settings › Workspace.`
-      : t`Personal agents are turned off.`;
+      ? t`Own agents are off in Settings.`
+      : t`Own agents are turned off.`;
   }
   // Pending offers need an admin's decision. An explicit tab still wins.
   const hasOffers = (offered?.agents.length ?? 0) > 0;

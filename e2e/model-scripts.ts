@@ -519,7 +519,7 @@ const task = await tools.connectionsCall({ connection: "OFFICE", action: "me.tod
     ],
   },
   /**
-   * A new workflow from Make something: the agent proposes something that
+   * A new workflow started from Chat: the agent proposes something that
    * runs on its own, and once the person says Build it, saves an invoice
    * approval, a person's decision, as the draft's first revision, and
    * says so.

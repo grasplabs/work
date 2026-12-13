@@ -44,7 +44,7 @@ const definition = (status: string): string =>
 /**
  * Creates a blank workflow of `person`'s, as the agent would for a
  * question (Build it, from a plan), and opens it on `page`: its ID and
- * name, once its page shows it. Making one from Make something asks
+ * name, once its page shows it. Making one from Chat asks
  * Grasp first (workflow-drawn-decides.e2e.ts).
  */
 const create = async (

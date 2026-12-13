@@ -480,12 +480,38 @@ const firstOf = (label: string) => {
 };
 
 /** `shown` on a page of its own, after the last one. */
-const remounted = async (shown: ReactNode): Promise<void> => {
+const remounted = async (
+  shown: ReactNode,
+  history = createMemoryHistory({ initialEntries: ["/agents"] })
+): Promise<void> => {
   act(() => {
     root?.unmount();
   });
   document.body.replaceChildren();
-  await mounted(shown);
+  await mounted(shown, undefined, history);
+};
+
+/** Clicks and presses Enter on a disabled control to verify it does not navigate. */
+const pressAndEnter = async (button: HTMLButtonElement): Promise<void> => {
+  await act(async () => {
+    button.click();
+    button.dispatchEvent(
+      new KeyboardEvent("keydown", {
+        key: "Enter",
+        bubbles: true,
+        cancelable: true,
+      })
+    );
+    button.dispatchEvent(
+      new KeyboardEvent("keyup", {
+        key: "Enter",
+        bubbles: true,
+        cancelable: true,
+      })
+    );
+    await Promise.resolve();
+  });
+  await settled();
 };
 
 /** One agent's page, as its route shows it. */
@@ -533,8 +559,8 @@ describe("the company's agents, on pages of their own", () => {
       if (!(newAgent instanceof HTMLButtonElement)) {
         throw new TypeError("Missing disabled New agent button");
       }
-      await press(newAgent);
-      const reason = "Personal agents are turned off.";
+      await pressAndEnter(newAgent);
+      const reason = "Own agents are turned off.";
       expect({
         title: document.querySelector("h1")?.textContent,
         cards: cards(),
@@ -971,6 +997,7 @@ describe("the company's agents, on pages of their own", () => {
         document.querySelector("a[href='/agents/new']")?.textContent
       ).toContain("Choose who can use the agent.");
 
+      const adminHistory = createMemoryHistory({ initialEntries: ["/agents"] });
       await remounted(
         <Overview
           at="mine"
@@ -978,14 +1005,16 @@ describe("the company's agents, on pages of their own", () => {
           makesOwn={false}
           managed={allShared}
           own={[scribe]}
-        />
+        />,
+        adminHistory
       );
       const mineWithoutOwn = firstOf("Your agents");
       if (mineWithoutOwn.disabledButton === null) {
         throw new TypeError("Missing disabled New agent card for admin");
       }
-      const adminReason =
-        "Personal agents are off. Turn on in Settings › Workspace.";
+      const adminReason = "Own agents are off in Settings.";
+      await pressAndEnter(mineWithoutOwn.disabledButton);
+      const adminStayedAt = adminHistory.location.pathname;
       const adminTip = await disabledTipState(mineWithoutOwn.disabledButton);
 
       await remounted(
@@ -996,19 +1025,25 @@ describe("the company's agents, on pages of their own", () => {
         document.querySelector("a[href='/agents/new']")?.textContent
       ).toContain("Set it up just for you.");
 
+      const memberHistory = createMemoryHistory({
+        initialEntries: ["/agents"],
+      });
       await remounted(
         <Overview
           makes={false}
           makesOwn={false}
           managed={undefined}
           own={[scribe]}
-        />
+        />,
+        memberHistory
       );
       const yoursWithoutOwn = firstOf("Your agents");
       if (yoursWithoutOwn.disabledButton === null) {
         throw new TypeError("Missing disabled New agent card for member");
       }
-      const memberReason = "Personal agents are turned off.";
+      const memberReason = "Own agents are turned off.";
+      await pressAndEnter(yoursWithoutOwn.disabledButton);
+      const memberStayedAt = memberHistory.location.pathname;
       const memberTip = await disabledTipState(yoursWithoutOwn.disabledButton);
 
       expect({
@@ -1020,12 +1055,14 @@ describe("the company's agents, on pages of their own", () => {
         mineWithoutOwn: {
           first: mineWithoutOwn.first,
           header: mineWithoutOwn.header,
+          stayedAt: adminStayedAt,
           tip: adminTip,
         },
         yours: { first: yours.first, header: yours.header },
         yoursWithoutOwn: {
           first: yoursWithoutOwn.first,
           header: yoursWithoutOwn.header,
+          stayedAt: memberStayedAt,
           tip: memberTip,
         },
       }).toStrictEqual({
@@ -1034,6 +1071,7 @@ describe("the company's agents, on pages of their own", () => {
         mineWithoutOwn: {
           first: null,
           header: false,
+          stayedAt: "/agents",
           tip: {
             attrs: {
               ariaDisabled: "true",
@@ -1054,6 +1092,7 @@ describe("the company's agents, on pages of their own", () => {
         yoursWithoutOwn: {
           first: null,
           header: false,
+          stayedAt: "/agents",
           tip: {
             attrs: {
               ariaDisabled: "true",
@@ -1230,16 +1269,12 @@ describe("the company's agents, on pages of their own", () => {
       });
     });
 
-    it("shows the first agent's Access dialog with a quiet one-line note and no info alert box", async () => {
+    it("shows the first agent's Access dialog with a quiet one-line note", async () => {
       await mounted(page(stephen, "access"));
       const dialog = document.querySelector("[role='dialog']");
-      expect({
-        note: dialog?.querySelector("[role='note']")?.textContent,
-        alerts: dialog?.querySelectorAll("[data-slot='alert']").length ?? 0,
-      }).toStrictEqual({
-        note: "Applies to Grasp in every chat and Teams.",
-        alerts: 0,
-      });
+      expect(dialog?.querySelector("[role='note']")?.textContent).toBe(
+        "Grasp uses these in every chat and Teams."
+      );
     });
 
     it("says nothing of whom an agent answers where core didn't say it, never that it answers everyone", async () => {

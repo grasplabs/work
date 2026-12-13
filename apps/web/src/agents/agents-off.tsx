@@ -72,8 +72,8 @@ export const AssistantSettingsNote = () => {
   return (
     <div role="note" {...stylex.props(styles.inlineNote)}>
       <Icon icon={InfoIcon} />
-      <Text size="xs" color="muted" truncate>
-        {t`Applies to Grasp in every chat and Teams.`}
+      <Text size="xs" color="muted">
+        {t`Grasp uses these in every chat and Teams.`}
       </Text>
     </div>
   );

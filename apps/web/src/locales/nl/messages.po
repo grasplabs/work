@@ -2962,7 +2962,7 @@ msgstr "Agents"
 #: src/agents/agent-empty.tsx
 #: src/agents/agents-off.tsx
 msgid "Agents don't answer in chats or Teams yet."
-msgstr "Nog geen antwoorden in chats of Teams."
+msgstr "Agents antwoorden nog nergens."
 
 #: src/agents/agent-share.tsx
 msgid "Agents people made for themselves and offered to the company. Taking one on makes it the company's: it starts reaching nobody, with nothing it may do, until you say so."
@@ -3639,10 +3639,6 @@ msgstr "Applicaties"
 #: src/brain/overview-shelf.ts
 msgid "Applications and systems across teams"
 msgstr "Applicaties en systemen over teams heen"
-
-#: src/agents/agents-off.tsx
-msgid "Applies to Grasp in every chat and Teams."
-msgstr "Geldt voor Grasp in elke chat en Teams."
 
 #: src/brain/skills-page.tsx
 msgctxt "skills"
@@ -10301,6 +10297,10 @@ msgstr "Grasp gebruikt hem niet meer en de sleutel wordt verwijderd. Daarna kun 
 msgid "Grasp tries again every 15 minutes. If it keeps failing, contact Grasp support."
 msgstr "Grasp probeert het elke 15 minuten opnieuw. Blijft het mislukken, neem dan contact op met Grasp-support."
 
+#: src/agents/agents-off.tsx
+msgid "Grasp uses these in every chat and Teams."
+msgstr "Grasp gebruikt dit in elke chat en Teams."
+
 #: src/error-words.ts
 msgid "Grasp was updated after this was asked, so it can't be done. Ask for it again."
 msgstr "Grasp is bijgewerkt nadat hierom werd gevraagd, dus het kan niet worden gedaan. Vraag er opnieuw om."
@@ -15626,6 +15626,14 @@ msgstr "Voorbij"
 msgid "Overview"
 msgstr "Overzicht"
 
+#: src/agents/agents-overview.tsx
+msgid "Own agents are off in Settings."
+msgstr "Eigen agents uit in Instellingen."
+
+#: src/agents/agents-overview.tsx
+msgid "Own agents are turned off."
+msgstr "Eigen agents staan uit."
+
 #: src/interview/words.ts
 msgid "Own list or tool"
 msgstr "Eigen lijst of tool"
@@ -16008,14 +16016,6 @@ msgstr "Persoon of ID: {name}"
 msgctxt "connectors each person connects"
 msgid "Personal"
 msgstr "Persoonlijk"
-
-#: src/agents/agents-overview.tsx
-msgid "Personal agents are off. Turn on in Settings › Workspace."
-msgstr "Eigen agents staan uit. Zet ze aan in Instellingen › Werkruimte."
-
-#: src/agents/agents-overview.tsx
-msgid "Personal agents are turned off."
-msgstr "Eigen agents staan uit."
 
 #: src/settings/erasures.tsx
 msgid "Personal connections"

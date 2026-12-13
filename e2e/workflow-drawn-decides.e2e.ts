@@ -91,18 +91,19 @@ const drawnAndPublished = async (
 ): Promise<{ workflow: string; name: string }> => {
   const core = coreAnswers(page);
   await page.goto("/");
-  const ask = page.getByRole("textbox", { name: "Ask Grasp" });
-  await ask.fill(modelScripts.drawsApproval.opener);
+  const start = page.getByLabel("Your question");
+  await start.fill(modelScripts.drawsApproval.opener);
   await expect(
     page.getByRole("button", { name: "Send", exact: true })
   ).toBeEnabled(pageRead);
-  await ask.press("Enter");
+  await start.press("Enter");
   // Nothing is made until Build it: then it lands on the workflow, where
   // Grasp draws it in the chat docked beside it.
   await expect(page).toHaveURL(/\/chats\/[^/?]+$/u, pageRead);
   await expect(
     page.getByText("Which process do you want to automate?")
   ).toBeVisible(agentTurn);
+  const ask = page.getByRole("textbox", { name: "Ask Grasp" });
   await ask.fill("Approve each invoice: the approver I name decides on it.");
   await expect(
     page.getByRole("button", { name: "Send", exact: true })

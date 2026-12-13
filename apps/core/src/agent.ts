@@ -404,12 +404,12 @@ export interface QuestionAbout {
 }
 
 /**
- * What the model reads beside a question in a chat "Make something"
- * started: what the person came to make. How making goes is in the
+ * What the model reads beside a question in a chat started to make an App
+ * or a workflow: what the person came to make. How making goes is in the
  * prompt's making section.
  */
 const makeNoteText = ({ kind }: ChatMake): string =>
-  `The person started this chat from "Make something", to make ${kind === "app" ? "an App: a page their team opens" : "a workflow: something that runs on its own"}. Make it as Grasp makes anything new: a plan first, with proposePlan.`;
+  `The person started this chat from ${kind === "app" ? '"New app", to make an App: a page their team opens' : "Chat's start, to make a workflow: something that runs on its own"}. Make it as Grasp makes anything new: a plan first, with proposePlan.`;
 
 /** What the model reads beside Build it: what was made, and building it. */
 export const builtNoteText = ({ app, workflow }: QuestionBuilt): string => {

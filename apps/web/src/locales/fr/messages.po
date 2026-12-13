@@ -2962,7 +2962,7 @@ msgstr "Agents"
 #: src/agents/agent-empty.tsx
 #: src/agents/agents-off.tsx
 msgid "Agents don't answer in chats or Teams yet."
-msgstr "Pas encore de réponse par chat ou Teams."
+msgstr "Les agents ne répondent pas encore."
 
 #: src/agents/agent-share.tsx
 msgid "Agents people made for themselves and offered to the company. Taking one on makes it the company's: it starts reaching nobody, with nothing it may do, until you say so."
@@ -3639,10 +3639,6 @@ msgstr "Applications"
 #: src/brain/overview-shelf.ts
 msgid "Applications and systems across teams"
 msgstr "Applications et systèmes des équipes"
-
-#: src/agents/agents-off.tsx
-msgid "Applies to Grasp in every chat and Teams."
-msgstr "S’applique à Grasp dans le chat et Teams."
 
 #: src/brain/skills-page.tsx
 msgctxt "skills"
@@ -10301,6 +10297,10 @@ msgstr "Grasp cesse de l’utiliser et sa clé est supprimée. Vous pourrez choi
 msgid "Grasp tries again every 15 minutes. If it keeps failing, contact Grasp support."
 msgstr "Grasp réessaie toutes les 15 minutes. Si l’échec persiste, contactez le support Grasp."
 
+#: src/agents/agents-off.tsx
+msgid "Grasp uses these in every chat and Teams."
+msgstr "Grasp les utilise dans chaque chat et Teams."
+
 #: src/error-words.ts
 msgid "Grasp was updated after this was asked, so it can't be done. Ask for it again."
 msgstr "Grasp a été mis à jour après cette demande, elle ne peut donc pas être réalisée. Refaites la demande."
@@ -15626,6 +15626,14 @@ msgstr "Terminés"
 msgid "Overview"
 msgstr "Vue d’ensemble"
 
+#: src/agents/agents-overview.tsx
+msgid "Own agents are off in Settings."
+msgstr "Désactivés dans Paramètres."
+
+#: src/agents/agents-overview.tsx
+msgid "Own agents are turned off."
+msgstr "Agents personnels désactivés."
+
 #: src/interview/words.ts
 msgid "Own list or tool"
 msgstr "Liste ou outil personnel"
@@ -16008,14 +16016,6 @@ msgstr "Personne ou ID : {name}"
 msgctxt "connectors each person connects"
 msgid "Personal"
 msgstr "Personnel"
-
-#: src/agents/agents-overview.tsx
-msgid "Personal agents are off. Turn on in Settings › Workspace."
-msgstr "Agents personnels désactivés. Activez-les dans Paramètres › Espace de travail."
-
-#: src/agents/agents-overview.tsx
-msgid "Personal agents are turned off."
-msgstr "Agents personnels désactivés."
 
 #: src/settings/erasures.tsx
 msgid "Personal connections"
