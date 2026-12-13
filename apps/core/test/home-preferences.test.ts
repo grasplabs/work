@@ -292,7 +292,7 @@ describe("a person's Home choices", slow, () => {
         })
       ),
       forgedForget: await outcome(
-        objectOf(me).forgetHomePreferences(other.userId)
+        objectOf(me).forgetHome(other.userId, ["preferences", "brief"])
       ),
       // An ID no workspace could have.
       illFormed: await outcome(objectOf(me).homePreferences("x".repeat(300))),

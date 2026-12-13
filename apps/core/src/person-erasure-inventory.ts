@@ -535,6 +535,9 @@ export const erasureInventory: Readonly<Record<string, ErasureClass>> = {
   // What they chose for their Home: topics in their own words and the
   // connections it may read, theirs alone, erased with their workspace.
   "workspace.home_preferences": { erased: "workspace" },
+  // Their Home brief: what the model made of what synced for them, theirs
+  // alone, erased with their workspace.
+  "workspace.home_briefs": { erased: "workspace" },
   // The onboarding: their interview, by its own deletion.
   // The company's roster (D5): their entry stays, without their address.
   "onboarding.people": { erased: "interview" },

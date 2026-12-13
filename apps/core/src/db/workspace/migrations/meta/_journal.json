@@ -414,6 +414,13 @@
       "when": 1797187188753,
       "tag": "0058_home_preferences",
       "breakpoints": true
+    },
+    {
+      "idx": 59,
+      "version": "6",
+      "when": 1797193833705,
+      "tag": "0059_home_briefs",
+      "breakpoints": true
     }
   ]
 }

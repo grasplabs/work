@@ -250,3 +250,32 @@ export const homePreferences = sqliteTable(
     check("home_preferences_version", sql`${table.version} >= 1`),
   ]
 );
+
+/**
+ * The Home brief of the person whose workspace this is (home-brief.ts):
+ * one row, or none before they first ask for one. Only a personal
+ * workspace keeps one, for that person alone. `claim` is the run making
+ * the next one, taken with `claimed_at` in the same statement that finds
+ * no other run's live claim, so two presses never both run; a run that
+ * stopped leaves a claim that lapses (`homeBriefClaimMs`). The brief is
+ * published only by the run whose claim it still is.
+ */
+export const homeBriefs = sqliteTable(
+  "home_briefs",
+  {
+    /** Always 1: the one row. */
+    id: integer().primaryKey(),
+    /** The run making the next brief, while it does. */
+    claim: text(),
+    claimedAt: integer("claimed_at", { mode: "timestamp_ms" }),
+    /** JSON: the last brief made (@grasp-os/shared/home-preferences `HomeBrief`). */
+    brief: text(),
+  },
+  (table) => [
+    check("home_briefs_one_row", sql`${table.id} = 1`),
+    check(
+      "home_briefs_claim",
+      sql`(${table.claim} IS NULL) = (${table.claimedAt} IS NULL)`
+    ),
+  ]
+);

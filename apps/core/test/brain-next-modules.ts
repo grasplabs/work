@@ -66,6 +66,11 @@ export const brainModules = {
   // erases it with eraseSource and eraseOwnGroup, on the clock and the
   // disconnect drain, and hands nothing of the Brain on.
   "apps/core/src/brain-sync.ts": "core",
+  // A person's Home brief: lists what their chosen connections' syncs
+  // kept with core's listSyncedSourcesAs, whose probe holds what it
+  // returns, and hands it on only to the model call made for them and the
+  // brief kept in their own Workspace object.
+  "apps/core/src/home-brief.ts": "core",
   // Adds what a chat's agent read through a connection with core's
   // addSource, for the chat's person alone, and hands nothing on.
   "apps/core/src/connection-capture.ts": "core",

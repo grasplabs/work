@@ -307,6 +307,8 @@ export const rpcParamNames: ParamNames = {
     "list": [],
   },
   "HomeRpc": {
+    "brief": [],
+    "makeBrief": [],
     "preferences": [],
     "setPreferences": ["preferences","version"],
   },
