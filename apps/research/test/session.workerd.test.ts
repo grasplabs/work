@@ -1102,6 +1102,29 @@ describe("Grasp Research sessions", () => {
     }
   });
 
+  it("limits short guide requests even before opening the conversation", async () => {
+    const browser = await claim();
+    await success(
+      await post(browser, "interview", {
+        action: "participate",
+        input: labNotice,
+      })
+    );
+    await runInDurableObject(env.LAB.getByName("research"), (_, ctx) => {
+      const record = ctx.storage.kv.get<StudyInterview>(browser.id);
+      if (!record) {
+        throw new Error("Missing interview");
+      }
+      ctx.storage.kv.put(browser.id, { ...record, speechCharacters: 11_800 });
+    });
+    const last = await post(browser, "speech", line);
+    expect(last.status).toBe(200);
+    await last.text();
+    const refusedSpeech = await post(browser, "speech", line);
+    expect(refusedSpeech.status).toBe(429);
+    await refusedSpeech.text();
+  });
+
   it("speaks the guide and refuses typed conversations and saves", async () => {
     const browser = await claim();
     await refused(

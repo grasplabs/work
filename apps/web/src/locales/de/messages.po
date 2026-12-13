@@ -26629,6 +26629,10 @@ msgstr "Dein Interview und alle Aufnahmen wurden gelöscht."
 msgid "Your interview is already open in another window. Close it there, then try again."
 msgstr "Ihr Interview ist schon in einem anderen Fenster geöffnet. Schließen Sie es dort und versuchen Sie es dann noch einmal."
 
+#: ../research/client/results.tsx
+msgid "Your interview is saved. We couldn’t score the interviewer. You can check again later."
+msgstr "Dein Interview ist gespeichert. Wir konnten den Interviewer nicht bewerten. Schau später noch einmal nach."
+
 #: src/error-words.ts
 msgid "Your interview isn't open yet. Come back once it is."
 msgstr "Ihr Interview ist noch nicht geöffnet. Kommen Sie zurück, sobald es so weit ist."

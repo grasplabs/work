@@ -136,8 +136,10 @@ const SettingsForm = ({
               <FieldContent>
                 <FieldLabel>Public enrollment</FieldLabel>
                 <FieldDescription>
-                  Lets anyone sign up for the interview on the public site with
-                  their email address. Off by default.
+                  Anyone can sign up by email. Before enabling this, verify the
+                  EU processing agreements, agent settings and retention limits.
+                  Run a graded staging interview and check recording playback
+                  and deletion on a phone.
                 </FieldDescription>
               </FieldContent>
               <Switch

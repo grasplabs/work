@@ -273,6 +273,34 @@ describe("Research recordings", () => {
     });
   });
 
+  it.each([false, true])(
+    "erases earlier clips when agreeing to a new notice with recording set to %s",
+    async (record) => {
+      const browser = await begin();
+      const { id, clip } = browser;
+      await expect(upload(browser)).resolves.toBe(204);
+      await runInDurableObject(store(), (_, ctx) => {
+        const previous = ctx.storage.kv.get<StudyInterview>(id);
+        if (!previous) {
+          throw new Error("Missing interview");
+        }
+        ctx.storage.kv.put(id, { ...previous, notice: labNotice - 1 });
+      });
+      await success(
+        await post(browser, "interview", {
+          action: "participate",
+          input: labNotice,
+          record,
+        })
+      );
+      await expect(
+        manage({ action: "audio", id, clip })
+      ).resolves.toMatchObject({ type: "error" });
+      await runDurableObjectAlarm(store());
+      await expect(objects()).resolves.toBe(0);
+    }
+  );
+
   it("erases the audio and keeps the interview and original receipt", async () => {
     const browser = await begin();
     const { id, clip } = browser;

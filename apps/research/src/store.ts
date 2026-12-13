@@ -981,10 +981,10 @@ export class InterviewLab extends DurableObject<Settings> {
     ) {
       return new Response(null, { status: 503 });
     }
-    // Charge even refused or interrupted requests. The minimum bounds
-    // requests for a single character as well as total speech.
+    // The guide runs before a call. Allow up to 60 short clips including
+    // replays and language changes. The live conversation has its own audio.
     record.speechCharacters += Math.max(200, body.length);
-    if (record.speechCharacters > 60_000) {
+    if (record.speechCharacters > 12_000) {
       return new Response(null, { status: 429 });
     }
     this.#write(record);
@@ -1108,6 +1108,11 @@ export class InterviewLab extends DurableObject<Settings> {
     if (record.notice !== labNotice) {
       if (recordAudio && !this.env.RESEARCH_AUDIO) {
         throw interviewErrors.create("interview.invalid");
+      }
+      // A new choice only covers future calls. Never make clips from
+      // an earlier notice available under this consent.
+      if (record.notice !== null) {
+        this.#audio.remove(record.id);
       }
       state.consentAt = now;
       record.configuration = {

@@ -26629,6 +26629,10 @@ msgstr "Je interview en eventuele opnames zijn verwijderd."
 msgid "Your interview is already open in another window. Close it there, then try again."
 msgstr "Je interview staat al open in een ander venster. Sluit het daar en probeer het dan opnieuw."
 
+#: ../research/client/results.tsx
+msgid "Your interview is saved. We couldn’t score the interviewer. You can check again later."
+msgstr "Je interview is opgeslagen. We konden de interviewer geen score geven. Kijk later nog eens."
+
 #: src/error-words.ts
 msgid "Your interview isn't open yet. Come back once it is."
 msgstr "Je interview is nog niet open. Kom terug zodra het zover is."

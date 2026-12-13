@@ -26629,6 +26629,10 @@ msgstr "Your interview and any recordings have been deleted."
 msgid "Your interview is already open in another window. Close it there, then try again."
 msgstr "Your interview is already open in another window. Close it there, then try again."
 
+#: ../research/client/results.tsx
+msgid "Your interview is saved. We couldn’t score the interviewer. You can check again later."
+msgstr "Your interview is saved. We couldn’t score the interviewer. You can check again later."
+
 #: src/error-words.ts
 msgid "Your interview isn't open yet. Come back once it is."
 msgstr "Your interview isn't open yet. Come back once it is."

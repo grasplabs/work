@@ -211,10 +211,12 @@ const Loaded = ({
       <Heading level={2} size="sm">
         {t`Your results`}
       </Heading>
-      {results.pending ? (
+      {results.pending || (persona !== undefined && results.score === null) ? (
         <>
           <Text>
-            {t`Grasp is still reviewing your interview. This usually takes a few minutes.`}
+            {results.pending
+              ? t`Grasp is still reviewing your interview. This usually takes a few minutes.`
+              : t`Your interview is saved. We couldn’t score the interviewer. You can check again later.`}
           </Text>
           <Button variant="outline" onClick={again}>
             {t`Check again`}
