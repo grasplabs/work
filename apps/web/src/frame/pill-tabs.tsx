@@ -55,6 +55,12 @@ export interface PillTabsProps<T extends string> {
   children?: ReactNode;
   /** Optional trailing control sharing the pill row on wide containers (stacks below `< 40rem`). */
   trailing?: ReactNode;
+  /**
+   * The pills and `trailing`'s controls are one wrapping row instead, which
+   * the caller lays out by the bar's own width (container queries): for
+   * controls that move between the pills' row and a row of their own.
+   */
+  wrap?: boolean;
   /** Layout only: spacing and placement of the pill row (or bar when `trailing` is set). */
   style?: LayoutStyle;
   /** Layout only: spacing and placement of the tabpanel. */
@@ -115,6 +121,13 @@ const styles = stylex.create({
     flexWrap: "nowrap",
     alignItems: { default: "center", [BAR_NARROW]: "stretch" },
     justifyContent: "space-between",
+    columnGap: space[4],
+    rowGap: space[3],
+  },
+  barWrap: {
+    display: "flex",
+    flexWrap: "wrap",
+    alignItems: "center",
     columnGap: space[4],
     rowGap: space[3],
   },
@@ -274,6 +287,7 @@ export const PillTabs = <T extends string>({
   onChange,
   children,
   trailing,
+  wrap = false,
   style,
   panelStyle,
 }: PillTabsProps<T>) => {
@@ -380,7 +394,7 @@ export const PillTabs = <T extends string>({
         tablist
       ) : (
         <div {...stylex.props(styles.barRoom, style)}>
-          <div {...stylex.props(styles.bar)}>
+          <div {...stylex.props(wrap ? styles.barWrap : styles.bar)}>
             {tablist}
             {trailing}
           </div>

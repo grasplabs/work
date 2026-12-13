@@ -104,7 +104,6 @@ import { fadeIn, visuallyHidden } from "@grasp-os/ui/lib/styles";
 import {
   colors,
   font,
-  media,
   radius,
   size as sizes,
   space,
@@ -269,6 +268,13 @@ const producerKind: Record<BrainSourceProducer, SourceKind> = {
   sync: "record",
 };
 
+// The Sources header by its own width, which the page's panel narrows
+// whatever the window's: the pills, a 21rem search, Import files and the
+// "…" on one line from 48rem; under 26rem not even the pills and Import
+// files share a row.
+const ONE_LINE = "@container (width >= 48rem)";
+const STACKED = "@container (width < 26rem)";
+
 const styles = stylex.create({
   // The page, under files dragged over it: the veil that says they are
   // imported when dropped stands over it.
@@ -301,27 +307,27 @@ const styles = stylex.create({
   page: { gap: space["6"] },
   // The title, and the line under it close below.
   head: { display: "grid", rowGap: space["1"] },
-  // The search, Import files and the "…" at the pills' end: the room the
-  // pills leave, never theirs (no basis of its own), its controls at the
-  // row's end; on a phone, from the start.
+  // Import files and the "…", side by side always: the "…" never alone.
+  // Beside the search on one line; at the pills' row's end when the search
+  // takes a row of its own; under the search where the pills leave them no
+  // room.
   toolbar: {
     display: "flex",
-    flexWrap: "wrap",
-    flexGrow: 1,
-    flexBasis: 0,
-    justifyContent: { default: "flex-end", [media.maxSm]: "flex-start" },
     alignItems: "center",
     gap: space["2"],
-    minWidth: 0,
+    flexShrink: 0,
+    marginInlineStart: { default: "auto", [ONE_LINE]: 0, [STACKED]: 0 },
   },
-  // The search, beside Import files, grows into the room there is: at least
-  // what the longest placeholder (French) and the Search button need, so
-  // neither is cut, and no wider than a field; where that does not fit
-  // beside Import files it takes a line of its own. The whole row on a phone.
+  // The search: on one line with the pills where it has at least what the
+  // longest placeholder (French) and the Search button need, growing to a
+  // field's width; otherwise a row of its own across the whole header, under
+  // the pills and Import files (still before them in the tab order).
   search: {
+    order: { default: 1, [ONE_LINE]: 0, [STACKED]: 0 },
     flexGrow: 1,
-    flexBasis: { default: "24rem", [media.maxSm]: "100%" },
-    maxWidth: { default: "32rem", [media.maxSm]: "none" },
+    flexBasis: { default: "100%", [ONE_LINE]: "21rem" },
+    maxWidth: { default: "none", [ONE_LINE]: "32rem" },
+    marginInlineStart: { default: 0, [ONE_LINE]: "auto" },
   },
   // A shelf: its sources first, then what else it holds, each part a step apart.
   shelf: {
@@ -2785,7 +2791,7 @@ export const SourcesPage = ({
           }}
           tabs={tabs}
           trailing={
-            <div {...stylex.props(styles.toolbar)}>
+            <>
               <SearchBox
                 onAsk={() => {
                   searching.ask();
@@ -2798,23 +2804,26 @@ export const SourcesPage = ({
                 }}
                 question={searching.question}
               />
-              <UploadDialog
-                importing={importing}
-                onImportingChange={setImporting}
-                onUploaded={(source, done) => {
-                  relist();
-                  if (done) {
-                    open(source);
-                  }
-                }}
-                teams={teams}
-              />
-              {admin ? (
-                <SourcesMore listing={listing} onErased={relist} />
-              ) : null}
-            </div>
+              <div {...stylex.props(styles.toolbar)}>
+                <UploadDialog
+                  importing={importing}
+                  onImportingChange={setImporting}
+                  onUploaded={(source, done) => {
+                    relist();
+                    if (done) {
+                      open(source);
+                    }
+                  }}
+                  teams={teams}
+                />
+                {admin ? (
+                  <SourcesMore listing={listing} onErased={relist} />
+                ) : null}
+              </div>
+            </>
           }
           value={shelf}
+          wrap
         >
           {shelfBody}
         </PillTabs>
