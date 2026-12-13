@@ -64,6 +64,7 @@ import { Heading } from "@grasp-os/ui/components/heading";
 import {
   InputGroup,
   InputGroupAddon,
+  InputGroupButton,
   InputGroupClear,
   InputGroupInput,
 } from "@grasp-os/ui/components/input-group";
@@ -1002,7 +1003,11 @@ const useSearch = () => {
   return { question, setQuestion, asked, result, ask, clear };
 };
 
-/** The search box, at the scopes' end: Enter asks, and emptying it goes back to the shelf. */
+/**
+ * The search box, at the scopes' end: its Search button or Enter asks (an
+ * ask reads the Brain, so it is never sent as one types), and emptying it
+ * goes back to the shelf.
+ */
 const SearchBox = ({
   question,
   onQuestion,
@@ -1042,6 +1047,7 @@ const SearchBox = ({
           value={question}
         />
         <InputGroupClear aria-label={t`Clear`} />
+        <InputGroupButton type="submit">{t`Search`}</InputGroupButton>
       </InputGroup>
     </form>
   );

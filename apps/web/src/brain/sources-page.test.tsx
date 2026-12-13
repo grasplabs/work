@@ -977,11 +977,13 @@ const sharedUploads = (): string =>
     each.textContent.startsWith("Shared uploads")
   )?.textContent ?? "";
 
-/** Searches for `question`. */
+/** Searches for `question`, asked with the box's Search button. */
 const search = async (question: string): Promise<void> => {
   const box = document.querySelector("input");
-  const form = document.querySelector("form");
-  if (!box || !form) {
+  const asks = [
+    ...document.querySelectorAll<HTMLButtonElement>("form button[type=submit]"),
+  ].find((each) => each.textContent === "Search");
+  if (!box || !asks) {
     throw new TypeError("No search box");
   }
   await act(async () => {
@@ -993,7 +995,7 @@ const search = async (question: string): Promise<void> => {
     await Promise.resolve();
   });
   await act(async () => {
-    form.requestSubmit();
+    asks.click();
     await Promise.resolve();
   });
   await settle();
