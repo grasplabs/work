@@ -45,18 +45,21 @@ const styles = stylex.create({
     width: "100%",
     maxWidth: "35rem",
     flexShrink: 0,
-    aspectRatio: "20 / 13",
+    aspectRatio: "5 / 3",
   },
-  toolbox: {
+  layer: {
+    position: "absolute",
+    inset: 0,
     display: "block",
     width: "100%",
     height: "auto",
   },
+  // The Orb sits between the tools and the rim, which hides its ground shadow.
   orb: {
     position: "absolute",
-    insetInlineStart: "37.5%",
-    insetBlockEnd: 0,
-    width: "25%",
+    insetInlineStart: "38.5%",
+    insetBlockStart: "27%",
+    width: "29.5%",
     height: "auto",
     aspectRatio: "1",
   },
@@ -100,14 +103,21 @@ export const AppBlueprintCanvas = ({
     <div {...stylex.props(styles.frame)}>
       <img
         alt=""
-        src="/first-run/new-app/toolbox.webp"
+        src="/first-run/new-app/tools.webp"
         width={1120}
-        height={728}
-        {...stylex.props(styles.toolbox)}
+        height={672}
+        {...stylex.props(styles.layer)}
       />
       {hint === undefined ? null : (
         <AgentOrb live palette="evergreen" style={styles.orb} />
       )}
+      <img
+        alt=""
+        src="/first-run/new-app/rim.webp"
+        width={1120}
+        height={672}
+        {...stylex.props(styles.layer)}
+      />
     </div>
     {hint === undefined ? null : (
       <span {...stylex.props(styles.cloud)}>{hint}</span>
