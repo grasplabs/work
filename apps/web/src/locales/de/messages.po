@@ -2205,10 +2205,6 @@ msgctxt "what an opportunity could become"
 msgid "A workflow"
 msgstr "Ein Workflow"
 
-#: src/workflows/workflow-rows.tsx
-msgid "A workflow does routine work on its own, such as reading the invoices that arrive by email. Your admin or Grasp sets them up; one shared with you shows here."
-msgstr "Ein Workflow erledigt Routinearbeit selbstständig, etwa das Lesen von Rechnungen, die per E-Mail eintreffen. Ihr Admin oder Grasp richtet ihn ein; einer, der mit Ihnen geteilt wird, erscheint hier."
-
 #: src/activity/audit-event.tsx
 #: src/apps/app-settings.tsx
 #: src/workflows/workflow-settings.tsx
@@ -4409,29 +4405,21 @@ msgstr "Erstelle eine kurze wöchentliche Übersicht unserer wichtigsten Kennzah
 msgid "Build an App"
 msgstr "Eine App erstellen"
 
-#: src/make/examples.ts
+#: src/chat/chat-body.tsx
 msgid "Build an App for supplier invoices: each one's amount, due date and who approves it, and which still wait for a yes."
 msgstr "Erstelle eine App für Lieferantenrechnungen. Zeige für jede Rechnung den Betrag, die Fälligkeit, wer sie freigibt und ob die Freigabe noch aussteht."
 
-#: src/make/examples.ts
+#: src/chat/chat-body.tsx
 msgid "Build an App that lists every open quote with its client, value, owner and next step, so none goes quiet."
 msgstr "Erstelle eine App, die alle offenen Angebote mit Kunde, Wert, zuständiger Person und nächstem Schritt auflistet, damit keines vergessen wird."
 
-#: src/make/examples.ts
+#: src/chat/chat-body.tsx
 msgid "Build an App to onboard new hires: each person's start date, their checklist, and who owns each item on it."
 msgstr "Erstelle eine App für die Einarbeitung neuer Mitarbeiter mit Startdatum, Checkliste und zuständiger Person für jede Aufgabe."
 
 #: src/chat/build-progress.tsx
 msgid "Build it"
 msgstr "Bauen"
-
-#: src/apps/apps-overview.tsx
-msgid "Build new app"
-msgstr "Neue App bauen"
-
-#: src/make/make-start.tsx
-msgid "Build your first App"
-msgstr "Erstelle deine erste App"
 
 #: src/labels.ts
 msgid "Builder"
@@ -6839,14 +6827,6 @@ msgstr "{name} ablehnen"
 #: src/chat/package-requests.tsx
 msgid "Deny the packages for {subject}"
 msgstr "Pakete für {subject} ablehnen"
-
-#: src/make/make-start.tsx
-msgid "Describe a workflow"
-msgstr "Beschreibe einen Workflow"
-
-#: src/make/make-start.tsx
-msgid "Describe an App"
-msgstr "Beschreibe eine App"
 
 #: src/apps/apps-overview.tsx
 msgid "Describe it and Grasp builds it."
@@ -11781,10 +11761,6 @@ msgstr "Leute Stephen bitten lassen, ihn zu starten"
 msgid "Let people make agents of their own"
 msgstr "Eigene Agenten erlauben"
 
-#: src/make/make-start.tsx
-msgid "Let routine work run itself"
-msgstr "Automatisiere Routineaufgaben"
-
 #: src/agents/agent-templates.ts
 msgid "Let someone understand a long document in two minutes."
 msgstr "Sorgen Sie dafür, dass man ein langes Dokument in zwei Minuten versteht."
@@ -14559,7 +14535,7 @@ msgstr "Neue Mitarbeitende einarbeiten"
 msgid "Onboard a new hire: laptop, accounts and a first-week plan."
 msgstr "Neue Mitarbeitende einarbeiten: Laptop, Konten und ein Plan für die erste Woche."
 
-#: src/make/examples.ts
+#: src/chat/chat-body.tsx
 msgid "Onboard new hires"
 msgstr "Neue Mitarbeiter einarbeiten"
 
@@ -22905,11 +22881,11 @@ msgstr "Tools, die Ihr Unternehmen mit Grasp gebaut hat, bereit zum Öffnen."
 msgid "Total cost"
 msgstr "Gesamtkosten"
 
-#: src/make/examples.ts
+#: src/chat/chat-body.tsx
 msgid "Track invoice approvals"
 msgstr "Rechnungsfreigaben verfolgen"
 
-#: src/make/examples.ts
+#: src/chat/chat-body.tsx
 msgid "Track open quotes"
 msgstr "Offene Angebote verfolgen"
 
@@ -24007,10 +23983,6 @@ msgstr "Erhebungswege"
 #: src/chat/chat-start.tsx
 msgid "Ways to begin"
 msgstr "Möglichkeiten für den Einstieg"
-
-#: src/make/make-start.tsx
-msgid "Ways to start"
-msgstr "Einstiegsmöglichkeiten"
 
 #: src/error-words.ts
 msgid "We have no email address to remind you at. Your interview stays open: come back when it suits you."

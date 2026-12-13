@@ -17,13 +17,17 @@ import { createRoot } from "react-dom/client";
 import type { Root } from "react-dom/client";
 import { afterEach, describe, expect, it } from "vite-plus/test";
 
-import { activeChat, forgetActiveChats } from "../chat/active-chat.ts";
+import {
+  activeChat,
+  forgetActiveChats,
+  setActiveChat,
+} from "../chat/active-chat.ts";
 import { ChatFooter } from "../chat/chat-body.tsx";
+import { ChatToggle } from "../chat/chat-toggle.tsx";
 import { GlobalChatProvider, useGlobalChat } from "../chat/global-chat.tsx";
 import { typeInPrompt } from "../chat/test-typing.ts";
 import { Route as apps } from "../routes/_shell.apps.index.tsx";
 import { Route as newApp } from "../routes/_shell.apps.new.tsx";
-import { Route as workflows } from "../routes/_shell.workflows.index.tsx";
 import { withSessionOn } from "../test-core.ts";
 import { wordsOf } from "../test-words.ts";
 
@@ -31,7 +35,6 @@ Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
 await Promise.all([
   apps.options.component?.preload?.(),
   newApp.options.component?.preload?.(),
-  workflows.options.component?.preload?.(),
 ]);
 
 let root: Root | undefined;
@@ -56,8 +59,6 @@ const show = async (path: string, role: Identity["role"]) => {
   const sent: { id: string; question: ChatQuestion }[] = [];
   const session = {
     apps: { overview: async () => await Promise.resolve([]) },
-    workflows: { overview: async () => await Promise.resolve([]) },
-    workflowResources: { list: async () => await Promise.resolve([]) },
     chats: {
       offered: async () =>
         await Promise.resolve({ models: ["openai/gpt-5"], efforts: {} }),
@@ -78,15 +79,11 @@ const show = async (path: string, role: Identity["role"]) => {
       <SidebarProvider>
         <GlobalChatProvider>
           <Outlet />
+          <ChatToggle />
           <Dock />
         </GlobalChatProvider>
       </SidebarProvider>
     ),
-  });
-  const chat = createRoute({
-    path: "chats/$chatId",
-    getParentRoute: () => shell,
-    component: () => "Chat",
   });
   const place = (route: string) => {
     const location = { path: route, getParentRoute: () => shell };
@@ -98,9 +95,7 @@ const show = async (path: string, role: Identity["role"]) => {
     routeTree: top.addChildren([
       shell.addChildren([
         apps.update(place("/apps/")),
-        workflows.update(place("/workflows/")),
         newApp.update(place("/apps/new")),
-        chat,
       ]),
     ]),
     context: { core: { withSession: withSessionOn(session) } },
@@ -135,6 +130,11 @@ const press = async (name: string) => {
   await settle();
 };
 
+const panel = () =>
+  document
+    .querySelector('[aria-label="Show or hide the chat"]')
+    ?.getAttribute("aria-expanded");
+
 const promptBox = () => {
   const box = document.querySelector('[role="textbox"]');
   if (box === null) {
@@ -151,7 +151,7 @@ const submit = async () => {
   await settle();
 };
 
-describe("making an App or a workflow", () => {
+describe("New app", () => {
   afterEach(async () => {
     act(() => {
       root?.unmount();
@@ -163,69 +163,19 @@ describe("making an App or a workflow", () => {
     await settle();
   });
 
-  it("starts an App chat from a builder's own words and keeps the full blueprint picker available", async () => {
-    const { router, sent } = await show("/apps", "builder");
-    expect(document.querySelector('a[href="/?make=app"]')?.textContent).toBe(
-      "Build new app"
-    );
-    act(() => {
-      typeInPrompt(promptBox(), "Track estimates");
-    });
-    await submit();
-    expect(sent[0]?.question).toMatchObject({
-      text: "Track estimates",
-      start: { make: { kind: "app" } },
-    });
-    expect(router.state.location.pathname).toBe(`/chats/${sent[0]?.id}`);
-  });
-
-  it("keeps an edited App idea when the person picks another example", async () => {
-    const { sent } = await show("/apps", "admin");
-    await press("Track invoice approvals");
-    await press("Track open quotes");
-    expect(promptBox().textContent).toContain("every open quote");
-    act(() => {
-      typeInPrompt(promptBox(), " Include VAT.");
-    });
-    await press("Onboard new hires");
-    expect(sent).toHaveLength(0);
-    await submit();
-    expect(sent[0]?.question.text).toContain("every open quote");
-    expect(sent[0]?.question.text).toContain("Include VAT.");
-  });
-
-  it("lets an admin review a workflow example before sending and keeps Runs available", async () => {
-    const { sent, router } = await show("/workflows", "admin");
-    expect({
-      runs: document
-        .querySelector('a[href="/workflows/runs"]')
-        ?.textContent?.includes("Runs"),
-      make: document
-        .querySelector('a[href="/?make=workflow"]')
-        ?.textContent?.includes("Make something"),
-    }).toStrictEqual({ runs: true, make: true });
-    await press("Onboard a new hire");
-    expect(promptBox().textContent).toContain("first-week plan");
-    expect(sent).toHaveLength(0);
-    await submit();
-    expect(sent[0]?.question).toMatchObject({
-      text: "Onboard a new hire: laptop, accounts and a first-week plan.",
-      start: { make: { kind: "workflow" } },
-    });
-    expect(router.state.location.pathname).toBe(`/chats/${sent[0]?.id}`);
-  });
-
   it("explains how to start on the canvas and keeps the chosen idea editable until sent", async () => {
     const { sent, router } = await show("/apps/new", "builder");
     expect(document.body.textContent).toContain(
       "Describe your App in chat to get a plan you can review."
     );
+    await press("Track open quotes");
     await press("Onboard new hires");
     expect(promptBox().textContent).toContain("their checklist");
     expect(sent).toHaveLength(0);
     act(() => {
       typeInPrompt(promptBox(), " Include payroll.");
     });
+    await press("Track invoice approvals");
     await submit();
     expect(sent[0]?.question.text).toContain("Include payroll.");
     expect({
@@ -239,20 +189,22 @@ describe("making an App or a workflow", () => {
     });
   });
 
-  it("returns to the single App starter when leaving the canvas with a previously closed panel", async () => {
+  it("restores a previously closed chat panel on return to Apps", async () => {
     const { router } = await show("/apps/new", "builder");
-    expect(promptBox()).toBeTruthy();
+    expect(panel()).toBe("true");
     await act(async () => {
       await router.navigate({ to: "/apps" });
     });
     await settle();
-    expect(document.body.textContent).toContain("Build your first App");
-    expect(document.querySelectorAll('[role="textbox"]')).toHaveLength(1);
+    expect(router.state.location.pathname).toBe("/apps");
+    expect(panel()).toBe("false");
   });
 
   it("resumes the chat in the address, leaving the personal chat alone", async () => {
+    setActiveChat("personal", "chat");
     const { sent } = await show("/apps/new?chat=existing", "builder");
     expect(activeChat()).toBe("existing");
+    expect(activeChat("chat")).toBe("personal");
     expect(document.body.textContent).toContain("Continue in chat.");
     expect(sent).toHaveLength(0);
   });

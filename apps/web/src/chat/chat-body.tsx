@@ -12,16 +12,15 @@ import {
 import { Icon, RefreshCwIcon } from "@grasp-os/ui/lib/icons";
 import { visuallyHidden } from "@grasp-os/ui/lib/styles";
 import { space } from "@grasp-os/ui/lib/tokens.stylex";
+import { msg } from "@lingui/core/macro";
 import { Trans, useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
-import { lazy, Suspense } from "react";
+import { lazy, Suspense, useState } from "react";
 import type { ReactNode } from "react";
 
 import { failureText } from "../error-words.ts";
 import { panelFoot } from "../frame/panels/open-margin.stylex.ts";
 import { notLoadedText } from "../load-from-core.tsx";
-import { appIdeas } from "../make/examples.ts";
-import { useIdeaPicker } from "../make/use-idea-picker.ts";
 import { AskOrCompose } from "./asked-questions.tsx";
 import { BuildsFailure, workOf } from "./builds.tsx";
 import type { AnswerUnderWay, HeldStatus } from "./chat-states.ts";
@@ -469,6 +468,21 @@ export const ChatConversation = ({
   );
 };
 
+const appIdeas = [
+  {
+    title: msg`Track invoice approvals`,
+    idea: msg`Build an App for supplier invoices: each one's amount, due date and who approves it, and which still wait for a yes.`,
+  },
+  {
+    title: msg`Track open quotes`,
+    idea: msg`Build an App that lists every open quote with its client, value, owner and next step, so none goes quiet.`,
+  },
+  {
+    title: msg`Onboard new hires`,
+    idea: msg`Build an App to onboard new hires: each person's start date, their checklist, and who owns each item on it.`,
+  },
+] as const;
+
 /**
  * The box to ask in, or the agent's questions in its place; dictating only
  * while the chat is seen (`listening`); `inColumn` in the chat's column
@@ -497,7 +511,11 @@ export const ChatFooter = ({
     retry,
     box,
   } = chat;
-  const picker = useIdeaPicker(composer, chat.slot);
+  // Only an untouched idea in this box can be replaced by another.
+  const [picked, setPicked] = useState<{ box: number; text: string }>();
+  const canPick =
+    composer.text.trim() === "" ||
+    (picked?.box === box && picked.text === composer.text);
   const work = workOf(builds);
   const unavailable = unavailableText(modelsUnavailable);
   // Under a plan that waits for the person, the box is where to change it.
@@ -538,10 +556,12 @@ export const ChatFooter = ({
           >{t`Start from an idea`}</legend>
           {appIdeas.map((idea) => (
             <Button
-              key={idea.process}
-              disabled={composer.busy || picker.handlePick === undefined}
+              key={idea.title.id}
+              disabled={composer.busy || !canPick}
               onClick={() => {
-                picker.handlePick?.(i18n._(idea.idea));
+                const text = i18n._(idea.idea);
+                setPicked({ box, text });
+                composer.onText(text);
               }}
               size="xs"
               variant="outline"
@@ -553,7 +573,10 @@ export const ChatFooter = ({
       ) : null}
       <AskOrCompose
         {...composer}
-        onText={picker.handleText}
+        onText={(text) => {
+          setPicked(undefined);
+          composer.onText(text);
+        }}
         {...(unavailable === undefined ? {} : { unavailable })}
         {...(bar === undefined ? {} : { subject: bar })}
         asking={asking}

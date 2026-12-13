@@ -3,13 +3,6 @@ import { Badge } from "@grasp-os/ui/components/badge";
 import type { BadgeVariant } from "@grasp-os/ui/components/badge";
 import { Card } from "@grasp-os/ui/components/card";
 import {
-  Empty,
-  EmptyDescription,
-  EmptyHeader,
-  EmptyMedia,
-  EmptyTitle,
-} from "@grasp-os/ui/components/empty";
-import {
   Item,
   ItemContent,
   ItemDescription,
@@ -41,7 +34,6 @@ import type { ReactNode } from "react";
 
 import { ScopeTabs } from "../brain/scope-tabs.tsx";
 import type { ScopeTab } from "../brain/scope-tabs.tsx";
-import { MakeStart } from "../make/make-start.tsx";
 import { stateOf } from "./overview.ts";
 import type {
   OverviewRow,
@@ -408,7 +400,6 @@ const page = stylex.create({
  */
 export const WorkflowRows = ({
   rows,
-  builds,
   admin,
   aside,
 }: {
@@ -417,8 +408,6 @@ export const WorkflowRows = ({
    * its card's end, whichever phase is shown; on a line of its own over the empty state.
    */
   aside: ReactNode;
-  /** Whether the reader may make a workflow; else they are told who does. */
-  builds: boolean;
   /** Whether the reader is an admin, who allows a trigger. */
   admin: boolean;
   /** In the order of their phases (overview.ts). */
@@ -431,19 +420,7 @@ export const WorkflowRows = ({
     return (
       <>
         <div {...stylex.props(page.aside)}>{aside}</div>
-        {builds ? (
-          <MakeStart kind="workflow" />
-        ) : (
-          <Empty>
-            <EmptyHeader>
-              <EmptyMedia icon={WorkflowIcon} />
-              <EmptyTitle>{t`No workflows yet`}</EmptyTitle>
-              <EmptyDescription>
-                {t`A workflow does routine work on its own, such as reading the invoices that arrive by email. Your admin or Grasp sets them up; one shared with you shows here.`}
-              </EmptyDescription>
-            </EmptyHeader>
-          </Empty>
-        )}
+        <Text>{t`No workflows yet`}</Text>
       </>
     );
   }

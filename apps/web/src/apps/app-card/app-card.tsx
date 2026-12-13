@@ -200,7 +200,7 @@ export const AppCardGrid = ({
   <div {...stylex.props(styles.room)}>
     <div {...stylex.props(styles.grid)}>
       {lead}
-      {children.length === 0 ? (
+      {children.length === 0 && empty !== null ? (
         <div {...stylex.props(styles.empty)}>{empty}</div>
       ) : (
         children
