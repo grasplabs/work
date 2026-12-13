@@ -446,7 +446,7 @@ const task = await tools.connectionsCall({ connection: "OFFICE", action: "me.tod
     ],
   },
   /**
-   * A new App from Make something: the agent proposes a page the team
+   * A new App from New app: the agent proposes a page the team
    * opens, and once the person says Build it, reads how an App's project
    * is laid out in the deployment's docs, writes a contact list's files
    * into its draft, and says it is ready to try. It never shares it: the
@@ -525,8 +525,9 @@ const task = await tools.connectionsCall({ connection: "OFFICE", action: "me.tod
    * says so.
    */
   drawsApproval: {
-    opener: "Approve each invoice: the approver I name decides on it.",
+    opener: "Ask me which process I want to automate and how I do it today.",
     replies: [
+      says("Which process do you want to automate?"),
       calls("plansapr1", "proposePlan", {
         parts: [
           {

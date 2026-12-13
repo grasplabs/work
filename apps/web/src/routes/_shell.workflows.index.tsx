@@ -1,15 +1,18 @@
 import { canBuild, isAdmin } from "@grasp-os/shared/roles";
 import { Button } from "@grasp-os/ui/components/button";
 import { PageHeader } from "@grasp-os/ui/components/page-header";
-import { HistoryIcon, Icon } from "@grasp-os/ui/lib/icons";
+import { HistoryIcon, Icon, PlusIcon } from "@grasp-os/ui/lib/icons";
 import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 import { createFileRoute, Link } from "@tanstack/react-router";
 
+import { workflowPrompt } from "../chat/home-starters.ts";
+import { StarterTip } from "../chat/starter-tip.tsx";
+import { useNewChat } from "../chat/use-new-chat.ts";
+import { ErrorText } from "../error-text.tsx";
 import { calmPageStyles } from "../frame/calm-page-styles.ts";
 import { CalmPage } from "../frame/calm-page.tsx";
 import { LoadingLines, PageNotLoaded } from "../frame/page-states.tsx";
-import { MakeSomethingLink } from "../make/make-link.tsx";
 import { readOverview } from "../workflows/overview.ts";
 import { WorkflowRows } from "../workflows/workflow-rows.tsx";
 
@@ -41,17 +44,34 @@ const RunsLink = () => {
   );
 };
 
-/** The heading's action: a new workflow, for who builds. */
-const WorkflowsActions = () => {
+/** The same first question as Automate a process on Chat's start. */
+const WorkflowsActions = ({
+  start,
+}: {
+  start: ReturnType<typeof useNewChat>["start"];
+}) => {
   const { identity } = Route.useRouteContext();
+  const { t, i18n } = useLingui();
   return canBuild(identity.role) ? (
-    <MakeSomethingLink kind="workflow" size="sm" variant="outline" />
+    <StarterTip reason={start.reason}>
+      <Button
+        size="sm"
+        variant="outline"
+        onClick={() =>
+          start.send?.(i18n._(workflowPrompt), { kind: "workflow" })
+        }
+      >
+        <Icon icon={PlusIcon} />
+        {t`Make something`}
+      </Button>
+    </StarterTip>
   ) : null;
 };
 
 const Workflows = () => {
   const { t } = useLingui();
   const page = Route.useLoaderData();
+  const { start, composer } = useNewChat("page");
   const { identity } = Route.useRouteContext();
   // Without the rows the failure takes the whole page.
   if (page.overview.state !== "ready") {
@@ -63,9 +83,12 @@ const Workflows = () => {
     <CalmPage>
       <PageHeader
         style={calmPageStyles.heading}
-        actions={<WorkflowsActions />}
+        actions={<WorkflowsActions start={start} />}
         title={t`Workflows`}
       />
+      {composer.failure === undefined ? null : (
+        <ErrorText>{composer.failure}</ErrorText>
+      )}
       <WorkflowRows
         admin={isAdmin(identity.role)}
         aside={<RunsLink />}
@@ -85,7 +108,9 @@ const WorkflowsPending = () => {
     <CalmPage>
       <PageHeader
         style={calmPageStyles.heading}
-        actions={<WorkflowsActions />}
+        actions={
+          <WorkflowsActions start={{ reason: t`Loading…`, send: undefined }} />
+        }
         title={t`Workflows`}
       />
       <div {...stylex.props(styles.aside)}>

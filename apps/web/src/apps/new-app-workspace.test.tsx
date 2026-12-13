@@ -206,12 +206,27 @@ describe("New app", () => {
 
   it("keeps linked and clicked ideas out of the draft without an AI provider", async () => {
     const models = Promise.withResolvers<string[]>();
-    await show("/apps/new?idea=quote", "builder", models.promise);
+    const { sent } = await show(
+      "/apps/new?idea=quote",
+      "builder",
+      models.promise
+    );
+    const pill = buttonNamed("Track invoice approvals");
+    expect(pill.getAttribute("aria-description")).toBe("Loading models…");
+    await press("Track invoice approvals");
+    expect(draftFor("person", undefined, newAppSlot).text).toBe("");
     await act(async () => {
       models.resolve([]);
       await models.promise;
     });
     await settle();
+    act(() => {
+      pill.focus();
+    });
+    expect(document.activeElement).toBe(pill);
+    expect(pill.getAttribute("aria-description")).toBe(
+      "Off until an AI provider is connected"
+    );
     await press("Track invoice approvals");
     const starters = [
       "Track invoice approvals",
@@ -220,10 +235,14 @@ describe("New app", () => {
     ];
     expect({
       off: document.querySelector('[data-slot="no-provider-box"]')?.textContent,
-      disabled: starters.map((name) => buttonNamed(name).disabled),
+      sent,
+      disabled: starters.map(
+        (name) => buttonNamed(name).getAttribute("aria-disabled") === "true"
+      ),
       draft: draftFor("person", undefined, newAppSlot).text,
     }).toStrictEqual({
       off: "Off until an AI provider is connected",
+      sent: [],
       disabled: [true, true, true],
       draft: "",
     });
