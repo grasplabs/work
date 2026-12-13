@@ -4,6 +4,7 @@ import { agentErrors } from "@grasp-os/shared/agent";
 import type { Blueprint } from "@grasp-os/shared/apps";
 import type {
   ChatFile,
+  ChatListUpdate,
   ChatMake,
   ChatPlanKind,
   ChatQuestion,
@@ -128,6 +129,7 @@ const shown = async (
   ideas?: MakeIdeas,
   {
     from,
+    archived = 1,
     models = Promise.resolve(["openai/gpt-5"]),
     modelsAgain = models,
     efforts = {},
@@ -137,6 +139,7 @@ const shown = async (
     otherBuildLive = false,
   }: {
     from?: Opportunity;
+    archived?: number;
     /** What core says the models are, once it does. */
     models?: Promise<string[]>;
     /** What it says when the page asks again (Try again). */
@@ -179,6 +182,10 @@ const shown = async (
   const reached = { reach: "reachable", watchers: new Set<() => void>() };
   let modelReads = 0;
   const chats = {
+    watchList: async (onUpdate: (update: ChatListUpdate) => void) => {
+      onUpdate({ kind: "first", chats: [], archived, searchComplete: true });
+      return await Promise.withResolvers<never>().promise;
+    },
     offered: async () => {
       modelReads += 1;
       return {
@@ -239,7 +246,20 @@ const shown = async (
       if (offline) {
         throw new CoreTimeoutError(timeoutMs);
       }
-      return await withSessionOn({ chats })(action, signal, repeat);
+      return await withSessionOn({
+        chats,
+        brain: {
+          thinking: async () =>
+            await Promise.resolve({ statements: ["A note"], teams: [] }),
+        },
+        connections: {
+          list: async () =>
+            await Promise.resolve([
+              { scope: "shared", suite: true, status: "active" },
+            ]),
+        },
+        apps: { overview: async () => await Promise.resolve([]) },
+      })(action, signal, repeat);
     },
     get reach() {
       return reached.reach;
@@ -734,6 +754,28 @@ describe("Chat's page from Make something", () => {
         "create What waits on me today? null",
         "send chat-1 What waits on me today?",
       ],
+    });
+  });
+
+  it("offers a first chat without sending or replacing an edited draft", async () => {
+    const { asked } = await shown(undefined, undefined, { archived: 0 });
+    const ways = document.querySelector('[aria-label="Ways to start"]');
+    expect(
+      [...document.querySelectorAll('[aria-label="Ways to start"] a')].map(
+        (link) => link.getAttribute("href")
+      )
+    ).toStrictEqual(["/connectors", "/?make=app"]);
+    const summary = ways?.querySelector("button");
+    expect(summary?.textContent).toContain("What Grasp knows about us");
+    await press(summary);
+    expect(box().textContent).toBe(
+      "Summarise what you know about our company, team by team, and where you still have questions."
+    );
+    await write("My own question");
+    await press(summary);
+    expect({ draft: box().textContent, asked }).toStrictEqual({
+      draft: "My own question",
+      asked: [],
     });
   });
 

@@ -1,0 +1,213 @@
+import { canBuild, isAdmin } from "@grasp-os/shared/roles";
+import { IconTile } from "@grasp-os/ui/components/icon-tile";
+import {
+  colors,
+  duration,
+  font,
+  media,
+  radius,
+  space,
+} from "@grasp-os/ui/lib/tokens.stylex";
+import { useLingui } from "@lingui/react/macro";
+import * as stylex from "@stylexjs/stylex";
+import { Link, useRouteContext } from "@tanstack/react-router";
+
+import { useCoreRead } from "../apps/use-core-read.ts";
+import type { Session } from "../core.ts";
+import { homeStartersOf, pickTopOpportunity } from "./home-starters.ts";
+import type { HomeFacts, HomeStarter } from "./home-starters.ts";
+
+// Under the box on Chat's start, for someone who has never chatted:
+// up to four quiet starting points, chosen from what Grasp knows of them
+// (home-starters.ts). One that asks fills the box for them to change and
+// send, never sending itself; one that leads opens its page. Read only
+// while it shows (chat-start.tsx mounts it for a first chat alone), each
+// read on its own: one refused only leaves its starter as if nothing
+// were known. The Brain is read through `brain.thinking`, which reads no
+// Knowledge, so nothing is audited for a look at the start page.
+
+const styles = stylex.create({
+  grid: {
+    display: "grid",
+    gridTemplateColumns: {
+      default: "repeat(2, minmax(0, 1fr))",
+      [media.maxSm]: "minmax(0, 1fr)",
+    },
+    gap: space["3"],
+    width: "100%",
+    maxWidth: "38rem",
+    margin: 0,
+    padding: 0,
+    listStyle: "none",
+  },
+  item: { display: "flex", minWidth: 0 },
+  card: {
+    display: "flex",
+    alignItems: "flex-start",
+    gap: space["3"],
+    width: "100%",
+    minWidth: 0,
+    margin: 0,
+    paddingBlock: space["3"],
+    paddingInline: space["4"],
+    borderWidth: 1,
+    borderStyle: "solid",
+    borderColor: {
+      default: colors.border,
+      ":hover": `color-mix(in oklab, ${colors.foreground} 18%, ${colors.border})`,
+    },
+    borderRadius: radius.lg,
+    cornerShape: radius.shape,
+    backgroundColor: {
+      default: `color-mix(in oklab, ${colors.card} 86%, transparent)`,
+      ":hover": colors.card,
+    },
+    color: "inherit",
+    fontFamily: font.sans,
+    textAlign: "start",
+    textDecoration: "none",
+    cursor: { default: "pointer", ":disabled": "default" },
+    opacity: { default: 1, ":disabled": 0.6 },
+    transitionProperty: "background-color, border-color",
+    transitionDuration: {
+      default: duration.ui,
+      "@media (prefers-reduced-motion: reduce)": "0s",
+    },
+    transitionTimingFunction: duration.ease,
+    outlineWidth: { default: 0, ":focus-visible": 2 },
+    outlineStyle: { default: "none", ":focus-visible": "solid" },
+    outlineColor: { default: "transparent", ":focus-visible": colors.ring },
+    outlineOffset: "2px",
+  },
+  words: {
+    display: "flex",
+    flexDirection: "column",
+    gap: space["1"],
+    minWidth: 0,
+  },
+  title: {
+    fontFamily: font.sans,
+    fontSize: font.textSm,
+    lineHeight: font.textSmLine,
+    fontWeight: font.weightMedium,
+    color: colors.foreground,
+  },
+  description: {
+    fontFamily: font.sans,
+    fontSize: font.textXs,
+    lineHeight: font.textXsLine,
+    textWrap: "pretty",
+    color: colors.mutedForeground,
+  },
+});
+
+/** What the starters are chosen from, each read on its own; nothing known where one is refused. */
+const readFacts = async (
+  session: Session,
+  role: string
+): Promise<HomeFacts> => {
+  const builds = canBuild(role);
+  const [brain, connections, opportunities, apps] = await Promise.allSettled([
+    session.brain.thinking(),
+    session.connections.list(),
+    isAdmin(role) ? session.opportunities.list() : Promise.resolve([]),
+    builds ? session.apps.overview() : Promise.resolve([]),
+  ]);
+  return {
+    brainNotes:
+      brain.status === "fulfilled" ? brain.value.statements.length : 0,
+    brainTeams: brain.status === "fulfilled" ? brain.value.teams.length : 0,
+    topOpportunity:
+      opportunities.status === "fulfilled"
+        ? pickTopOpportunity(opportunities.value)
+        : undefined,
+    hasMail:
+      connections.status === "fulfilled" &&
+      connections.value.some(
+        ({ scope, suite, status }) =>
+          scope === "personal" && suite === true && status === "active"
+      ),
+    canBuild: builds,
+    appCount: apps.status === "fulfilled" ? apps.value.length : 0,
+  };
+};
+
+/** One starter's inside: its tile, its title and its line. */
+const StarterWords = ({ starter }: { starter: HomeStarter }) => {
+  const { i18n } = useLingui();
+  return (
+    <>
+      <IconTile icon={starter.icon} size="sm" variant="tinted" />
+      <span {...stylex.props(styles.words)}>
+        <span {...stylex.props(styles.title)}>{i18n._(starter.title)}</span>
+        <span {...stylex.props(styles.description)}>
+          {i18n._(starter.description)}
+        </span>
+      </span>
+    </>
+  );
+};
+
+/** One starter: a button that fills the box, or a link to its page. */
+const Starter = ({
+  starter,
+  onPick,
+}: {
+  starter: HomeStarter;
+  onPick: ((text: string) => void) | undefined;
+}) => {
+  const { i18n } = useLingui();
+  if (starter.kind === "prompt") {
+    const { prompt } = starter;
+    return (
+      <button
+        disabled={onPick === undefined}
+        onClick={() => {
+          onPick?.(i18n._(prompt));
+        }}
+        type="button"
+        {...stylex.props(styles.card)}
+      >
+        <StarterWords starter={starter} />
+      </button>
+    );
+  }
+  if (starter.to === "/") {
+    return (
+      <Link search={starter.search} to="/" {...stylex.props(styles.card)}>
+        <StarterWords starter={starter} />
+      </Link>
+    );
+  }
+  return (
+    <Link to={starter.to} {...stylex.props(styles.card)}>
+      <StarterWords starter={starter} />
+    </Link>
+  );
+};
+
+/** Only mounted for an empty chat history, outside Make and opportunity drafts. */
+export const HomeFirstRun = ({
+  onPick,
+}: {
+  onPick: ((text: string) => void) | undefined;
+}) => {
+  const { t, i18n } = useLingui();
+  const { identity } = useRouteContext({ from: "/_shell" });
+  const read = useCoreRead(
+    `home-first-run/${identity.userId}/${identity.role}`,
+    async (session) => await readFacts(session, identity.role)
+  );
+  if (read?.state !== "ready") {
+    return null;
+  }
+  return (
+    <ul aria-label={t`Ways to start`} {...stylex.props(styles.grid)}>
+      {homeStartersOf(read.data, i18n.locale).map((starter) => (
+        <li key={starter.key} {...stylex.props(styles.item)}>
+          <Starter onPick={onPick} starter={starter} />
+        </li>
+      ))}
+    </ul>
+  );
+};

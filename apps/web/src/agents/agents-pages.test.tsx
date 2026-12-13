@@ -749,10 +749,9 @@ describe("the company's agents, on pages of their own", () => {
         { name: "My agents", chosen: true },
         { name: "Organization, 1 agent", chosen: false },
       ]);
-      const create = document.querySelector("ul[aria-label='Your agents'] a");
+      const create = document.querySelector('[role="tabpanel"] a');
       expect(create?.getAttribute("href")).toBe("/agents/new");
-      expect(create?.textContent).toContain("New agent");
-      expect(create?.textContent).toContain("Choose who can use the agent.");
+      expect(create?.textContent).toBe("New agent");
     });
 
     it("puts an admin's own agents under My agents, and none of the company's", async () => {

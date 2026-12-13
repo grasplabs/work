@@ -283,7 +283,6 @@ const AgentGrid = ({
  */
 const AgentTabs = ({
   mine,
-  empty,
   agents,
   facts,
   company,
@@ -293,7 +292,6 @@ const AgentTabs = ({
   onTab,
 }: {
   mine: readonly Shown[];
-  empty: ReactNode;
   agents: readonly Shown[];
   facts: (shown: Shown) => Facts;
   company: ReactNode;
@@ -323,7 +321,7 @@ const AgentTabs = ({
       </div>
       <TabsContent value="mine">
         {mine.length === 0 ? (
-          empty
+          <EmptyAgents makesOwn={makesOwn} />
         ) : (
           <AgentGrid
             agents={mine}
@@ -391,9 +389,8 @@ export const AgentsOverview = ({
         }
       : factsOf(shown.managed);
   const none = agents.length === 0 && mine.length === 0;
-  const starting = makesOwn && mine.length === 0 && (none || tab === "mine");
   const newAgent =
-    !starting && (makes || makesOwn) ? (
+    makes && !makesOwn ? (
       <Button asChild size="sm">
         <Link to="/agents/new">
           <Icon icon={PlusIcon} />
@@ -411,16 +408,12 @@ export const AgentsOverview = ({
         <AgentsOff />
         <PageHeader title={t`Agents`} />
         {none ? (
-          <EmptyAgents
-            makesOwn={makesOwn}
-            companyAction={makes ? newAgent : undefined}
-          />
+          <EmptyAgents makesOwn={makesOwn} companyAction={newAgent} />
         ) : null}
         {!none && managed !== undefined ? (
           <AgentTabs
             agents={agents}
             company={company}
-            empty={<EmptyAgents makesOwn={makesOwn} />}
             facts={facts}
             makes={makes}
             makesOwn={makesOwn}
