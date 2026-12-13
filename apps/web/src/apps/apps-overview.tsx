@@ -39,7 +39,6 @@ import { FirstRun, FirstRunTask } from "../first-run.tsx";
 import { CalmPage } from "../frame/calm-page.tsx";
 import { PillTabs } from "../frame/pill-tabs.tsx";
 import { useCoreAction } from "../use-core-action.ts";
-import { WorkMark } from "../work-objects.tsx";
 import { ProcessTile } from "../workflows/business-process.tsx";
 import { AppCard, AppCardGrid, NewAppCard } from "./app-card/app-card.tsx";
 import type { AppCardAction } from "./app-card/app-card.tsx";
@@ -66,8 +65,24 @@ import type { Transition } from "./app-status.tsx";
 const BAR_NARROW = "@container (width < 40rem)";
 
 const styles = stylex.create({
-  // The slim search stands beside the pills; on a narrow page it spans the
-  // column, its edges the cards'.
+  exampleMark: { display: "block", width: "100%", height: "100%" },
+  // The tabs, on their own hairline, with the search at the row's end; on a
+  // narrow page the search under them, a toolbar's gap apart.
+  bar: {
+    display: "flex",
+    flexDirection: { default: "row", [BAR_NARROW]: "column" },
+    flexWrap: "wrap",
+    alignItems: { default: "flex-end", [BAR_NARROW]: "flex-start" },
+    justifyContent: "space-between",
+    columnGap: space[4],
+    rowGap: space[3],
+  },
+  // The grid row spans the page column, so the bar measures that width.
+  // With the tab panel's own 16px, the margin below the bar gives us
+  // the page gap (24px), as the Apps page's skeleton lays it.
+  barRoom: { containerType: "inline-size", marginBlockEnd: space[2] },
+  // The slim search stands on the baseline beside the tabs' words; on a
+  // narrow page it spans the column, its edges the cards'.
   search: {
     width: "100%",
     maxWidth: { default: "15rem", [BAR_NARROW]: "none" },
@@ -256,17 +271,17 @@ const FirstApp = () => {
   const { t } = useLingui();
   const examples = [
     {
-      mark: "report",
+      mark: "invoice",
       label: t`Track invoice approvals`,
       detail: t`See who needs to approve each invoice.`,
     },
     {
-      mark: "mail",
+      mark: "quote",
       label: t`Track open quotes`,
       detail: t`See which clients need a follow-up.`,
     },
     {
-      mark: "person",
+      mark: "checklist",
       label: t`Onboard new hires`,
       detail: t`Give each new hire a checklist for their first week.`,
     },
@@ -293,7 +308,16 @@ const FirstApp = () => {
           <li key={mark}>
             <FirstRunTask
               to="/apps/new"
-              mark={<WorkMark kind={mark} />}
+              mark={
+                <img
+                  alt=""
+                  aria-hidden="true"
+                  src={`/first-run/${mark}.webp`}
+                  width={256}
+                  height={256}
+                  {...stylex.props(styles.exampleMark)}
+                />
+              }
               label={label}
               detail={detail}
             />
