@@ -61,6 +61,7 @@ const styles = stylex.create({
     flexDirection: "column",
     flexShrink: 0,
   },
+  bannerStack: { position: "relative" },
   // The chat's button at the card's end, at the page bar's height, its
   // empty rim hanging out past the page's room, as the reference's (over
   // the page's panel too, when it has one).
@@ -86,6 +87,10 @@ const styles = stylex.create({
     insetBlockStart: `calc((${size.appShellBar} - ${size.sidebarIconButton}) / 2)`,
     insetInlineStart: `calc(${size.appShellPageInline} + (${size.sidebarIcon} - ${size.sidebarIconButton}) / 2)`,
     zIndex: 25,
+  },
+  // The first stop in the card, drawn just below the notices however tall they are.
+  belowBanners: {
+    insetBlockStart: `calc(100% + (${size.appShellBar} - ${size.sidebarIconButton}) / 2)`,
   },
   menuAway: { opacity: 0, visibility: "hidden" },
   // Over the page, centred at the card's foot, clear of its edges: what
@@ -229,7 +234,14 @@ export const FloatingSidebarTrigger = ({
   }
   const away = !force && !isMobile && state === "expanded";
   return (
-    <span inert={away} {...stylex.props(styles.menu, away && styles.menuAway)}>
+    <span
+      inert={away}
+      {...stylex.props(
+        styles.menu,
+        !force && styles.belowBanners,
+        away && styles.menuAway
+      )}
+    >
       <SidebarTrigger />
     </span>
   );
@@ -284,7 +296,10 @@ export const AppFrame = ({
   const card = (
     <AppShellCard
       banner={
-        <div {...stylex.props(styles.banners)}>
+        <div {...stylex.props(styles.banners, styles.bannerStack)}>
+          {phone ? null : (
+            <FloatingSidebarTrigger covered={covered} force={false} />
+          )}
           <AiKeyBanner core={core} identity={identity} />
           <div ref={setBannerSlot} {...stylex.props(styles.banners)} />
         </div>
@@ -292,7 +307,8 @@ export const AppFrame = ({
       covered={covered}
       overlay={
         <>
-          <FloatingSidebarTrigger covered={covered} force={phone} />
+          {/* On a phone the open chat covers the page and makes the banner stack inert. */}
+          {phone ? <FloatingSidebarTrigger force /> : null}
           <ChatToggle style={styles.chatToggle} />
         </>
       }

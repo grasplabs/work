@@ -100,6 +100,27 @@ const focusIs = async (page: Page) =>
     return active.closest("aside") === null ? "page" : "sidebar";
   });
 
+for (const width of [390, 1440]) {
+  test(`the sidebar opens from the first Tab stop on Agents at ${width}px`, async ({
+    pageOf,
+  }) => {
+    const { member } = peopleIn("frameSidebar");
+    const page = await pageOf(member, { viewport: { width, height: 844 } });
+    await page.addInitScript(() => {
+      localStorage.setItem("grasp.sidebar", "false");
+    });
+    await page.goto("/agents");
+    const main = page.getByRole("main");
+    await expect(
+      main.getByRole("heading", { name: "Agents", level: 1 })
+    ).toBeVisible();
+    await page.keyboard.press("Tab");
+    await expect(main.getByRole("button", { name: TOGGLE })).toBeFocused();
+    await page.keyboard.press("Enter");
+    await expect(page.getByRole("navigation", { name: "Main" })).toBeVisible();
+  });
+}
+
 test("a person folds the sidebar away and opens it by its triggers and its keys, focus on the trigger that is left", async ({
   pageOf,
 }) => {
