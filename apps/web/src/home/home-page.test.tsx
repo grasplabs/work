@@ -24,7 +24,7 @@ import {
 // verdict; a card that left kept in its place, saying in a word what
 // became of it and when, its row ticked; one row the current one, that of
 // the card looked at; Ask in chat, which never takes the place of the
-// person's draft; the count Home says and the sidebar's, the same through
+// person's draft but offers its question above it; the count Home says and the sidebar's, the same through
 // all of it; and a clear day, with what waits for later and Bring back.
 
 Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
@@ -48,10 +48,30 @@ const question: WaitingItem = {
   },
 };
 
+/** Noon `days` after the fixtures' day, by this machine's calendar, whatever its zone. */
+const localNoon = (days: number): string => {
+  const day = new Date(at);
+  return new Date(
+    day.getFullYear(),
+    day.getMonth(),
+    day.getDate() + days,
+    12
+  ).toISOString();
+};
+/** The fixtures' day, as Home writes a date on this machine's calendar. */
+const localDay = new Date(at).toLocaleDateString("en-US", {
+  month: "short",
+  day: "numeric",
+  year: "numeric",
+});
+
 /** The chat's box, and the draft it keeps for the person's next chat. */
 const draftKey = "grasp.chat.draft.user-1.new.chat";
 const chatBox = (): string =>
   document.querySelector('[role="textbox"]')?.textContent ?? "";
+/** The line above the chat's box that offers a question asked over a draft. */
+const offerLine = (): HTMLElement | null =>
+  document.querySelector<HTMLElement>('[data-slot="prompt-input-banner"]');
 
 /** The card whose head or body says `words`. */
 const cardWith = (words: string): HTMLElement => {
@@ -307,11 +327,11 @@ describe("Home", () => {
   });
 
   it.each([
-    { now: "2026-11-18T12:00:00.000Z", says: /^Marked done · yesterday \d/u },
+    { now: localNoon(1), says: /^Marked done · yesterday \d/u },
     // Two days on: no longer yesterday, the date.
     {
-      now: "2026-11-19T12:00:00.000Z",
-      says: /^Marked done · Nov 17, 2026, \d/u,
+      now: localNoon(2),
+      says: new RegExp(`^Marked done · ${localDay}, \\d`, "u"),
     },
   ])(
     "dates what became of a card by the calendar, at $now",
@@ -437,22 +457,57 @@ describe("Home", () => {
     );
   });
 
-  it("leaves a draft of the person's in the chat's box as it is when they ask about a card", async () => {
-    const draft = JSON.stringify({ text: "My own question", mentions: [] });
-    localStorage.setItem(draftKey, draft);
+  it("offers the question above a draft of the person's, which Add to your draft puts after their words", async () => {
+    localStorage.setItem(
+      draftKey,
+      JSON.stringify({ text: "My own question", mentions: [] })
+    );
     await openHome({ items: [appMessage("note-2", "Invoices overdue")] });
-    const before = chatBox();
+    const asked =
+      "Help me with this from Home: Invoices overdue. What is it about, and what should I do next?";
     await press(buttonIn(card("appMessage:note-2"), "Ask in chat"));
+    const offered = {
+      box: chatBox(),
+      line: offerLine()?.textContent.includes(asked) ?? false,
+    };
+    await press(buttonIn(offerLine() ?? document.body, "Add to your draft"));
 
     expect({
-      before,
-      after: chatBox(),
-      kept: localStorage.getItem(draftKey),
+      offered,
+      added:
+        localStorage
+          .getItem(draftKey)
+          ?.includes(JSON.stringify(`My own question\n\n${asked}`)) ?? false,
+      line: offerLine(),
     }).toStrictEqual({
-      before: "My own question",
-      after: "My own question",
-      kept: draft,
+      offered: { box: "My own question", line: true },
+      added: true,
+      line: null,
     });
+  });
+
+  it("offers a second card's question over the first's in the open chat, and lets it go on Dismiss", async () => {
+    await openHome({
+      items: [
+        appMessage("note-2", "Invoices overdue"),
+        appMessage("note-3", "Contract renewal"),
+      ],
+    });
+    await press(buttonIn(card("appMessage:note-2"), "Ask in chat"));
+    const first = chatBox();
+    await press(buttonIn(card("appMessage:note-3"), "Ask in chat"));
+    const offered = offerLine()?.textContent.includes("Contract renewal");
+    await press(buttonIn(offerLine() ?? document.body, "Dismiss"));
+
+    expect({ first, offered, box: chatBox(), line: offerLine() }).toStrictEqual(
+      {
+        first:
+          "Help me with this from Home: Invoices overdue. What is it about, and what should I do next?",
+        offered: true,
+        box: first,
+        line: null,
+      }
+    );
   });
 
   it("keeps saying why Confirm waits when core refuses another answer", async () => {

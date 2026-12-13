@@ -29,6 +29,7 @@ import { useOlder } from "./chat-watch.ts";
 import { showsThinking } from "./composer.tsx";
 import { FailureLine } from "./failure-line.tsx";
 import type { ChatView } from "./follow-chat.ts";
+import { askOfferOf } from "./global-chat.tsx";
 import type { GlobalChat } from "./global-chat.tsx";
 import { pendingCard } from "./make-card.tsx";
 import {
@@ -517,6 +518,7 @@ export const ChatFooter = ({
     composer.text.trim() === "" ||
     (picked?.box === box && picked.text === composer.text);
   const work = workOf(builds);
+  const offer = askOfferOf(chat);
   const unavailable = unavailableText(modelsUnavailable);
   // Under a plan that waits for the person, the box is where to change it.
   const placeholder =
@@ -577,6 +579,7 @@ export const ChatFooter = ({
           setPicked(undefined);
           composer.onText(text);
         }}
+        {...(offer === undefined ? {} : { offer })}
         {...(unavailable === undefined ? {} : { unavailable })}
         {...(bar === undefined ? {} : { subject: bar })}
         asking={asking}

@@ -2635,6 +2635,10 @@ msgstr "Ajouter le déclencheur"
 msgid "Add to message"
 msgstr "Ajouter au message"
 
+#: src/chat/composer.tsx
+msgid "Add to your draft"
+msgstr "Ajouter à votre brouillon"
+
 #: src/brain/skills-page.tsx
 msgid "Add to your skills"
 msgstr "Ajouter à vos skills"

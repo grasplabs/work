@@ -2635,6 +2635,10 @@ msgstr "Añadir el disparador"
 msgid "Add to message"
 msgstr "Añadir al mensaje"
 
+#: src/chat/composer.tsx
+msgid "Add to your draft"
+msgstr "Añadir a tu borrador"
+
 #: src/brain/skills-page.tsx
 msgid "Add to your skills"
 msgstr "Añadir a tus skills"

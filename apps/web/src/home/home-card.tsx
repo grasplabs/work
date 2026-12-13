@@ -226,6 +226,14 @@ export const HomeCard = ({
     );
   };
   const open = outcome === undefined;
+  // Back among what waits (Bring back, or a reminder come due): what was
+  // refused while it was away no longer stands.
+  const [wasOpen, setWasOpen] = useState(open);
+  if (wasOpen !== open) {
+    setWasOpen(open);
+    setProblem(undefined);
+    setClosed(false);
+  }
   return (
     <Card asChild padding="none">
       <li
@@ -233,7 +241,6 @@ export const HomeCard = ({
         {...stylex.props(
           cardStyles.card,
           flash && cardStyles.flash,
-          stylex.defaultMarker(),
           arrival.rise
         )}
       >

@@ -616,6 +616,43 @@ export const NoModelNotice = ({
  * for whoever can (`canConnect`). Made by a call, not a component of its
  * own: PromptInput finds its banner and note among its own children only.
  */
+/**
+ * A question asked elsewhere (`useAskInChat`) while the box held the
+ * person's own draft: kept out of the box, so nothing of theirs is
+ * overwritten, until they add it after their words or let it go.
+ */
+export interface AskOffer {
+  /** The question, as it would stand in the box. */
+  text: string;
+  /** Puts it into the box after the person's own words. */
+  onAdd: () => void;
+  onDismiss: () => void;
+}
+
+/** One quiet line above the box: the question offered, Add to your draft, and close. */
+const offerBanner = (offer: AskOffer) => (
+  <PromptInputBanner
+    action={
+      <Button
+        onClick={() => {
+          offer.onAdd();
+        }}
+        size="xs"
+        type="button"
+        variant="ghost"
+      >
+        <Trans>Add to your draft</Trans>
+      </Button>
+    }
+    icon={false}
+    onClose={() => {
+      offer.onDismiss();
+    }}
+  >
+    {offer.text}
+  </PromptInputBanner>
+);
+
 const noProviderBanner = (canConnect: boolean) => (
   <PromptInputBanner
     action={
@@ -938,6 +975,7 @@ export const Composer = ({
   files = noFiles,
   onAttach,
   onRemoveFile,
+  offer,
   style,
 }: {
   text: string;
@@ -1001,6 +1039,8 @@ export const Composer = ({
   /** Adds files to the question; without it, the box takes none. */
   onAttach?: (files: readonly File[]) => void;
   onRemoveFile?: (id: string) => void;
+  /** A question asked elsewhere while the box held a draft, offered above it. */
+  offer?: AskOffer;
   /** Layout only: where the box sits and how wide it is (Damsko's PromptInput's own width at most, by default). */
   style?: LayoutStyle;
 }) => {
@@ -1073,6 +1113,7 @@ export const Composer = ({
       {...(style === undefined ? {} : { style })}
       value={value}
     >
+      {offer === undefined ? null : offerBanner(offer)}
       {/* The tray above the box: no AI provider yet, else what the
           question is about and the files it will carry. */}
       {noProvider

@@ -9,7 +9,7 @@ import { BellIcon, CircleMinusIcon, Icon } from "@grasp-os/ui/lib/icons";
 import { focusRing, focusRingText } from "@grasp-os/ui/lib/styles";
 import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
-import type { RefObject } from "react";
+import type { ComponentProps, RefObject } from "react";
 
 import { formatDateTime, formatSince, formatTime } from "../format.ts";
 import { useMinute } from "../use-minute.ts";
@@ -96,6 +96,27 @@ const LeftMark = ({ outcome }: { outcome: CardOutcome }) => {
 };
 
 /**
+ * The source mark's button: its tooltip shows the button's own name, so
+ * a screen reader hears it once, as Damsko's icon buttons do, never again
+ * as its description.
+ */
+const MarkButton = ({
+  label,
+  children,
+  ...trigger
+}: ComponentProps<"button"> & { label: string }) => (
+  <button
+    {...trigger}
+    aria-describedby={undefined}
+    aria-label={label}
+    type="button"
+    {...stylex.props(cardStyles.markButton, focusRing)}
+  >
+    {children}
+  </button>
+);
+
+/**
  * Whose the card is, on its source's mark: the provider, with the account
  * where the title doesn't name it; Grasp for what Grasp itself asks.
  */
@@ -111,13 +132,9 @@ const SourceMark = ({ item }: { item: HomeItem }) => {
   return (
     <Tooltip toggleable>
       <TooltipTrigger asChild>
-        <button
-          aria-label={label}
-          type="button"
-          {...stylex.props(cardStyles.markButton, focusRing)}
-        >
+        <MarkButton label={label}>
           <HomeSourceMark source={source} />
-        </button>
+        </MarkButton>
       </TooltipTrigger>
       <TooltipContent>{label}</TooltipContent>
     </Tooltip>

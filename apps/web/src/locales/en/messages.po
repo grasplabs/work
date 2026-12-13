@@ -2635,6 +2635,10 @@ msgstr "Add the trigger"
 msgid "Add to message"
 msgstr "Add to message"
 
+#: src/chat/composer.tsx
+msgid "Add to your draft"
+msgstr "Add to your draft"
+
 #: src/brain/skills-page.tsx
 msgid "Add to your skills"
 msgstr "Add to your skills"

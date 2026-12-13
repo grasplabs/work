@@ -26,7 +26,11 @@ import { createRoot } from "react-dom/client";
 import type { Root } from "react-dom/client";
 
 import { Composer } from "../chat/composer.tsx";
-import { GlobalChatProvider, useGlobalChat } from "../chat/global-chat.tsx";
+import {
+  askOfferOf,
+  GlobalChatProvider,
+  useGlobalChat,
+} from "../chat/global-chat.tsx";
 import { useWaitingFeed } from "../inbox/sidebar-inbox.tsx";
 import { Route as homeRoute } from "../routes/_shell.inbox.tsx";
 import { tabOn } from "../test-core.ts";
@@ -68,10 +72,17 @@ export const closeHome = () => {
   document.body.replaceChildren();
 };
 
-/** The chat's box, as its panel shows it. */
+/** The chat's box, as its panel shows it, with a question offered above it. */
 const ChatBox = () => {
-  const { composer } = useGlobalChat();
-  return <Composer {...composer} label="Ask Grasp" />;
+  const chat = useGlobalChat();
+  const offer = askOfferOf(chat);
+  return (
+    <Composer
+      {...chat.composer}
+      {...(offer === undefined ? {} : { offer })}
+      label="Ask Grasp"
+    />
+  );
 };
 
 /** The frame's count of what waits, as the sidebar's Home row shows it, and the chat's box. */

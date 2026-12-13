@@ -99,7 +99,7 @@ export const cardStyles = stylex.create({
     minWidth: 0,
   },
   title: { textWrap: "pretty", overflowWrap: "anywhere" },
-  result: { display: "flex", gap: space["2"] },
+  result: { display: "block" },
   // What follows the head (the body) starts with the hairline.
   under: {
     borderBlockStartWidth: size.hairline,
@@ -140,6 +140,8 @@ export const cardStyles = stylex.create({
     color: colors.mutedForeground,
     textAlign: "end",
   },
+  // Why core refused: the note's place, in the error's colour, as Undo's.
+  problem: { color: colors.destructive },
   // A receipt, the effect key's hash: in the code face, broken anywhere.
   receipt: { fontFamily: font.mono, overflowWrap: "anywhere" },
 });

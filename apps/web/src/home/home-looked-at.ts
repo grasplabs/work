@@ -147,6 +147,9 @@ export const useLookedAt = (
     // (the list over them on a phone) moves them too.
     const resized = new ResizeObserver(moved);
     resized.observe(list);
+    // Cards that come, go or change places at the same height.
+    const reordered = new MutationObserver(moved);
+    reordered.observe(list, { childList: true });
     const content =
       scroller === document.documentElement
         ? document.body
@@ -161,6 +164,7 @@ export const useLookedAt = (
     return () => {
       cancelAnimationFrame(frame);
       resized.disconnect();
+      reordered.disconnect();
       target.removeEventListener("scroll", soon);
       target.removeEventListener("scrollend", settled);
       window.removeEventListener("resize", moved);
@@ -197,24 +201,34 @@ export const useLookedAt = (
     const list = stream.current;
     const card = cardIn(list, id);
     if (list !== null && card !== undefined) {
-      const view = viewOf(scrollerOf(list));
+      const scroller = scrollerOf(list);
+      const view = viewOf(scroller);
       const away = Math.abs(card.getBoundingClientRect().top - view.top);
+      const jump = still || away > view.height;
       card.scrollIntoView({
         block: "start",
-        behavior: still || away > view.height ? "auto" : "smooth",
+        behavior: jump ? "auto" : "smooth",
       });
+      // A jump is over at once: the pin holds from where it landed.
+      if (jump) {
+        clearTimeout(pickTimer.current);
+        picked.current = { id, top: scroller.scrollTop };
+      }
     }
     // The ring comes on the next frame, so a second pick lights it again.
     pickFrame.current = requestAnimationFrame(() => {
       setFlash(id);
     });
   };
-  // The card the address picked comes into view as Home opens.
+  // The card the address picked comes into view as Home opens, and stays
+  // the one looked at until the person scrolls away from it.
   useEffect(() => {
-    if (first.current !== undefined) {
-      cardIn(stream.current, first.current)?.scrollIntoView({
-        block: "start",
-      });
+    const id = first.current;
+    const list = stream.current;
+    const card = id === undefined ? undefined : cardIn(list, id);
+    if (id !== undefined && list !== null && card !== undefined) {
+      card.scrollIntoView({ block: "start" });
+      picked.current = { id, top: scrollerOf(list).scrollTop };
     }
   }, [stream]);
   return { selected, flash, pick };

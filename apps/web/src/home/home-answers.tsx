@@ -152,7 +152,7 @@ const FootNote = ({
       </p>
     )}
     {problem === undefined ? null : (
-      <p role="alert" {...stylex.props(cardStyles.note)}>
+      <p role="alert" {...stylex.props(cardStyles.note, cardStyles.problem)}>
         {problem}
       </p>
     )}

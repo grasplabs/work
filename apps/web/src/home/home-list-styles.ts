@@ -122,6 +122,6 @@ export const listStyles = stylex.create({
     marginBlockStart: space["2"],
     fontSize: font.textSm,
     lineHeight: font.textSmLine,
-    color: colors.mutedForeground,
+    color: colors.destructive,
   },
 });

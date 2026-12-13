@@ -2635,6 +2635,10 @@ msgstr "Auslöser hinzufügen"
 msgid "Add to message"
 msgstr "Zur Nachricht hinzufügen"
 
+#: src/chat/composer.tsx
+msgid "Add to your draft"
+msgstr "Zu Ihrem Entwurf hinzufügen"
+
 #: src/brain/skills-page.tsx
 msgid "Add to your skills"
 msgstr "Zu Ihren Skills hinzufügen"

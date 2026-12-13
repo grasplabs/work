@@ -50,6 +50,8 @@ const LaterList = ({
     <>
       <ul
         aria-label={t`For later`}
+        // oxlint-disable-next-line jsx-a11y/no-redundant-roles -- Safari drops a list's role once its markers are hidden
+        role="list"
         {...stylex.props(listStyles.list, listStyles.listOutset)}
       >
         {items.map((item) => {

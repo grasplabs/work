@@ -7,6 +7,7 @@ import {
   use,
   useEffect,
   useEffectEvent,
+  useState,
   useSyncExternalStore,
 } from "react";
 import type { ReactNode } from "react";
@@ -46,6 +47,7 @@ import {
   useSubjectChat,
 } from "./chat-subject.ts";
 import { useFollowedChat } from "./chat-watch.ts";
+import type { AskOffer } from "./composer.tsx";
 import type { BoxMention } from "./mentions.tsx";
 import type { SourceName } from "./sources.tsx";
 import { useAsk } from "./use-ask.ts";
@@ -241,6 +243,9 @@ const useGlobalChatValue = () => {
     roomBeside,
   });
   const { value: names } = useFrameRead(chatNames);
+  // A question asked from the page (`useAskInChat`) while the box held a
+  // draft: offered above the box, the newest only, until added or let go.
+  const [offeredAsk, setOfferedAsk] = useState<Asked>();
   return {
     chatId,
     view,
@@ -248,6 +253,10 @@ const useGlobalChatValue = () => {
     /** Before anything is asked: a chat not made yet, or one made empty. */
     empty: chatId === undefined || (view.loaded && view.messages.length === 0),
     composer,
+    /** A question asked from the page, offered above a box that held a draft. */
+    offeredAsk,
+    /** Offers a question above the box, or takes the offer away. */
+    setOfferedAsk,
     /** Which draft the box shows, which starts its editor afresh. */
     box,
     ask,
@@ -296,7 +305,39 @@ const useGlobalChatValue = () => {
   };
 };
 
+/** A question to start in the chat: its words, and the mentions among them. */
+interface Asked {
+  text: string;
+  mentions: readonly BoxMention[] | undefined;
+}
+
 export type GlobalChat = ReturnType<typeof useGlobalChatValue>;
+
+/**
+ * The question offered above the chat's box, for the box to show: added
+ * after the person's own words (and their mentions after theirs), never in
+ * their place; gone once added or let go. None while nothing is offered.
+ */
+export const askOfferOf = (chat: GlobalChat): AskOffer | undefined => {
+  const { offeredAsk: offered, setOfferedAsk: setOffered, composer } = chat;
+  if (offered === undefined) {
+    return undefined;
+  }
+  return {
+    text: offered.text,
+    onAdd: () => {
+      const own = composer.text.trimEnd();
+      if (offered.mentions !== undefined) {
+        composer.onMentions([...composer.mentions, ...offered.mentions]);
+      }
+      composer.onText(own === "" ? offered.text : `${own}\n\n${offered.text}`);
+      setOffered(undefined);
+    },
+    onDismiss: () => {
+      setOffered(undefined);
+    },
+  };
+};
 
 const GlobalChatContext = createContext<GlobalChat | null>(null);
 
@@ -313,9 +354,10 @@ export const useGlobalChat = (): GlobalChat => {
  * Starts a question in Grasp's chat: `text` in its box, to finish and send,
  * and the chat open where this page has it; with `mentions`, each a token
  * where its `@` and name stand in `text`. A box that holds the person's
- * own draft (words, mentions or files) keeps it: the chat only opens, and
- * nothing of theirs is lost. None where the chat isn't on the page, and
- * never outside the chat's provider.
+ * own draft (words, mentions or files) keeps it: the question is offered
+ * above the box instead (`askOfferOf`), to add after their words, so
+ * neither is lost. None where the chat isn't on the page, and never
+ * outside the chat's provider.
  */
 export const useAskInChat = ():
   | ((text: string, mentions?: readonly BoxMention[]) => void)
@@ -335,6 +377,9 @@ export const useAskInChat = ():
         composer.onMentions(mentions);
       }
       composer.onText(text);
+      chat.setOfferedAsk(undefined);
+    } else {
+      chat.setOfferedAsk({ text, mentions });
     }
     openChat(chat.placement);
   };

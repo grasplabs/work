@@ -49,8 +49,17 @@ const HomeListRow = ({
     to: "/inbox",
     search: { item: item.id },
     replace: true,
-    onClick: () => {
-      onPick(item.id);
+    onClick: (event) => {
+      // A row opened elsewhere (a new tab or window) moves nothing here.
+      const elsewhere =
+        event.button !== 0 ||
+        event.metaKey ||
+        event.ctrlKey ||
+        event.shiftKey ||
+        event.altKey;
+      if (!elsewhere) {
+        onPick(item.id);
+      }
     },
   });
   return (
@@ -114,12 +123,18 @@ export const HomeList = ({
   return (
     <ul
       aria-label={t`What waits on you`}
+      // oxlint-disable-next-line jsx-a11y/no-redundant-roles -- Safari drops a list's role once its markers are hidden
+      role="list"
       {...stylex.props(listStyles.list, listStyles.listOutset)}
     >
       {rows.slice(0, SHOWN_ROWS).map((each) => row(each))}
       {rest.length === 0 ? null : (
         <CollapsibleSection as="li" open={all}>
-          <ul {...stylex.props(listStyles.list)}>
+          <ul
+            // oxlint-disable-next-line jsx-a11y/no-redundant-roles -- Safari drops a list's role once its markers are hidden
+            role="list"
+            {...stylex.props(listStyles.list)}
+          >
             {rest.map((each) => row(each))}
           </ul>
         </CollapsibleSection>
