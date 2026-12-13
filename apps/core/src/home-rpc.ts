@@ -144,11 +144,18 @@ export class HomeRpc extends CoreRpcTarget implements HomeApi {
       // wipes with their object. An erasure is recorded before it empties
       // their object (person-erasure.ts): a save that landed before that
       // goes with the wipe, one that landed during it was refused
-      // (`#erasing`), and one that landed after is deleted here, as the
-      // record is there by then. Should the record not be read, the save
-      // is deleted too and the call fails, for the person to save again:
-      // an erased person's object never keeps one. Its audit event, if it
-      // changed what Home reads, stays: the save did happen, by them.
+      // (`#erasing`). After it, only a first save writes (version 1, an
+      // insert): a later one updates the row at the version it names,
+      // which an emptied object doesn't hold, or a row a first save
+      // inserted after the wipe, whose own check here deletes the row.
+      // So only a first save is checked, and deleted if the person is
+      // erased or that can't be read (the call fails, for them to save
+      // again): all that can go is this call's own save, never earlier
+      // choices. Its audit event, if it changed what Home reads, stays:
+      // the save did happen, by them.
+      if (saved.version !== 1) {
+        return saved;
+      }
       let erased = true;
       try {
         erased = await holds(this.#env, erasedSql(person.userId));

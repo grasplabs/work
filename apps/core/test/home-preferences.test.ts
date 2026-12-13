@@ -139,6 +139,44 @@ const connectDown: Env = {
   }),
 };
 
+/**
+ * Core's env in which, once a save reached a Workspace object, whether an
+ * erasure is recorded can't be read.
+ */
+const erasuresUnreadAfterSave = (): Env => {
+  let saved = false;
+  const unreadAfter = steeredObjects(env.WORKSPACES, {
+    saveHomePreferences:
+      (own) =>
+      async (...args) => {
+        const answer = await own(...args);
+        saved = true;
+        return answer;
+      },
+  });
+  const erasuresDown = new Proxy(env.DB, {
+    get: (target, name): unknown => {
+      if (name === "prepare") {
+        return (query: string) => {
+          if (saved && query.includes("person_erasures")) {
+            throw new Error("D1 is down");
+          }
+          return target.prepare(query);
+        };
+      }
+      const value: unknown = Reflect.get(target, name);
+      return typeof value === "function" ? value.bind(target) : value;
+    },
+  });
+  return {
+    ...env,
+    // SAFETY: the namespace with its objects' saves steered.
+    // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- see SAFETY
+    WORKSPACES: unreadAfter as Env["WORKSPACES"],
+    DB: erasuresDown,
+  };
+};
+
 describe("a person's Home choices", slow, () => {
   it("are none until saved, then theirs on every connection, and nobody else's", async () => {
     const me = await signedInApi(idp, "user");
@@ -669,39 +707,8 @@ describe("a person's Home choices", slow, () => {
       // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- see SAFETY
       coreEnv: { ...env, WORKSPACES: erasedMeanwhile as Env["WORKSPACES"] },
     });
-    // Saved, then whether an erasure is recorded can't be read.
-    let saved = false;
-    const unreadAfter = steeredObjects(env.WORKSPACES, {
-      saveHomePreferences:
-        (own) =>
-        async (...args) => {
-          const answer = await own(...args);
-          saved = true;
-          return answer;
-        },
-    });
-    const erasuresDown = new Proxy(env.DB, {
-      get: (target, name): unknown => {
-        if (name === "prepare") {
-          return (query: string) => {
-            if (saved && query.includes("person_erasures")) {
-              throw new Error("D1 is down");
-            }
-            return target.prepare(query);
-          };
-        }
-        const value: unknown = Reflect.get(target, name);
-        return typeof value === "function" ? value.bind(target) : value;
-      },
-    });
     const { core: otherCore } = await openRpc(other.session, {
-      coreEnv: {
-        ...env,
-        // SAFETY: as above.
-        // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- see SAFETY
-        WORKSPACES: unreadAfter as Env["WORKSPACES"],
-        DB: erasuresDown,
-      },
+      coreEnv: erasuresUnreadAfterSave(),
     });
 
     const outcomes = {
@@ -728,6 +735,28 @@ describe("a person's Home choices", slow, () => {
       },
       erased: { preferences: none, version: 0 },
       unread: { preferences: none, version: 0 },
+    });
+  });
+
+  it("keep a later save, and the choices before it, when whether they were erased can't be read after it", async () => {
+    const me = await signedInApi(idp, "user");
+    await me.api.home.setPreferences({ ...none, focusRules: ["Earlier"] }, 0);
+    const { core } = await openRpc(me.session, {
+      coreEnv: erasuresUnreadAfterSave(),
+    });
+
+    const later = await outcome(
+      core
+        .authenticate()
+        .home.setPreferences({ ...none, focusRules: ["Later"] }, 1)
+    );
+
+    expect({
+      later,
+      kept: await objectOf(me).homePreferences(me.userId),
+    }).toStrictEqual({
+      later: "ok",
+      kept: { preferences: { ...none, focusRules: ["Later"] }, version: 2 },
     });
   });
 
