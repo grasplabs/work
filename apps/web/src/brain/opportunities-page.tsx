@@ -179,10 +179,20 @@ const styles = stylex.create({
   listRoom: {
     containerType: "inline-size",
     minWidth: 0,
+    overflowX: { default: "visible", [ROW_NARROW]: "clip" },
+  },
+  // Pulls narrow rows flush with the page header and search box while keeping
+  // hairlines at full column width; repeats Item's own wide width and margin
+  // so StyleX does not unset them.
+  rowNarrowFlush: {
+    width: { default: "100%", [ROW_NARROW]: "auto" },
+    marginInline: { default: 0, [ROW_NARROW]: `calc(-1 * ${space["4"]})` },
   },
   // Hidden on narrow lists where the whole row opens the sheet (which holds the action).
+  // Repeats ItemMedia and ItemActions' own `display: "flex"` at wide widths so StyleX
+  // does not unset it (a `default: null` strips their flex centring).
   hideNarrow: {
-    display: { default: null, [ROW_NARROW]: "none" },
+    display: { default: "flex", [ROW_NARROW]: "none" },
   },
   // Keeps the row's content from forcing the hours onto a second line on 390px.
   rowContent: { flexBasis: 0 },
@@ -658,7 +668,12 @@ const OpportunityRow = ({
   const title = titleOf(opportunity, i18n.locale);
   const { teamName } = opportunity;
   return (
-    <Item active={active} onClick={onOpen} size="sm">
+    <Item
+      active={active}
+      onClick={onOpen}
+      size="sm"
+      style={styles.rowNarrowFlush}
+    >
       <ItemMedia style={styles.hideNarrow} variant="icon">
         <Icon icon={formIconOf(opportunity.form)} />
       </ItemMedia>
@@ -1246,7 +1261,7 @@ export const OpportunitiesPage = ({
           tabs={tabs}
           trailing={
             <div {...stylex.props(styles.toolbar)}>
-              <InputGroup size="sm" style={styles.search}>
+              <InputGroup style={styles.search}>
                 <InputGroupAddon>
                   <Icon icon={SearchIcon} />
                 </InputGroupAddon>
