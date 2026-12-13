@@ -19,8 +19,8 @@ import { origin } from "./stack.ts";
 // Grasp's chat draws it once they say Build it (the stack's scripted
 // model saves an invoice approval, a person's decision, as its draft,
 // e2e/model-scripts.ts); the builder publishes it with Publish in its
-// bar; an admin names who answers its decision in its Settings'
-// Files and apps; the builder starts a run with Run, naming the
+// bar; an admin names who answers its decision in its Settings' What it
+// may use; the builder starts a run with Run, naming the
 // approver, who opens the decision from Home and answers on its own page,
 // confirmed in Grasp's own dialog: its link, which anyone
 // else who opens it only sees isn't for them; and the run ends with their
@@ -283,13 +283,14 @@ test("a builder draws an approval with Grasp, an admin names who answers it, the
   const url = (await copied("Copy the URL").textContent()) ?? "";
   await adding.getByRole("button", { name: "Done" }).click();
 
-  // The builder starts the workflow on its invoices, from its Triggers,
-  // a row of its own level of the sidebar.
+  // The builder starts the workflow on its invoices, from When it runs, a
+  // row of its Settings that opens its triggers in a dialog.
   await page.goto(`/workflows/${workflow}`);
   await page
     .getByRole("navigation", { name: /s page$/u })
-    .getByRole("link", { name: "Triggers", exact: true })
+    .getByRole("link", { name: "Settings", exact: true })
     .click(pageRead);
+  await page.getByRole("button", { name: /^When it runs: /u }).click(pageRead);
   await page.getByRole("button", { name: "Add a trigger" }).click();
   const adder = page.getByRole("dialog", { name: "Add a trigger" });
   await adder.getByRole("combobox", { name: "What starts it" }).click();

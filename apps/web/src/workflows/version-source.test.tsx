@@ -17,11 +17,11 @@ import { afterEach, describe, expect, it } from "vite-plus/test";
 
 import { VersionSource } from "./version-source.tsx";
 
-// Any published version's source, in Settings' History, against core's
-// versions and workflowResources as the page reaches them over RPC, faked:
-// the builder reads exactly the version they picked, its definition and
-// each source file to download; anyone who doesn't build the workflow is
-// offered nothing.
+// Any published version's source, from that version's menu in History,
+// against core's versions and workflowResources as the page reaches them
+// over RPC, faked: the builder reads exactly the version whose menu they
+// used, named by its label, its definition and each source file to
+// download; anyone who doesn't build the workflow is offered nothing.
 
 Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
 
@@ -52,15 +52,25 @@ const published = (version: number): WorkflowResourceVersion => ({
   createdAt: "2026-10-30T09:00:00.000Z",
 });
 
-/** The section for a builder when `builder`: what core was asked. */
-const shown = async (builder: boolean): Promise<unknown[]> => {
+/**
+ * The section for a builder when `builder`: what core was asked. With
+ * `holding`, core answers version 1's source only once `held` resolves.
+ */
+const shown = async (
+  builder: boolean,
+  holding = false
+): Promise<{ asked: unknown[]; held: PromiseWithResolvers<null> }> => {
   const asked: unknown[] = [];
+  const held = Promise.withResolvers<null>();
   const workflowResources = {
     source: async (id: string, version: number) => {
-      await Promise.resolve();
+      await (holding && version === 1 ? held.promise : Promise.resolve());
       asked.push({ source: id, version });
       return {
-        files: { "code/workflow.ts": "export default {};" },
+        files: {
+          [holding ? `code/v${version}.ts` : "code/workflow.ts"]:
+            "export default {};",
+        },
       };
     },
   };
@@ -88,7 +98,21 @@ const shown = async (builder: boolean): Promise<unknown[]> => {
         builder={builder}
         versions={{ state: "ready", data: [published(2), published(1)] }}
         workflow="workflow-1"
-      />
+      >
+        {(open) =>
+          [2, 1].map((version) => (
+            <button
+              key={version}
+              onClick={() => {
+                open(version);
+              }}
+              type="button"
+            >
+              {`Source of ${version}`}
+            </button>
+          ))
+        }
+      </VersionSource>
     ),
   });
   const router = createRouter({
@@ -108,7 +132,7 @@ const shown = async (builder: boolean): Promise<unknown[]> => {
     await router.load();
     await settled();
   });
-  return asked;
+  return { asked, held };
 };
 
 /** Presses the button whose text is `text`. */
@@ -130,38 +154,18 @@ describe("a version's source", () => {
     document.body.replaceChildren();
   });
 
-  it("names each version by its label, as its page does, and lists the definition and source files of exactly the version picked to download", async () => {
-    const asked = await shown(true);
-    const choice = document.querySelector<HTMLElement>(
-      '[role="combobox"][aria-label="Version"]'
-    );
-    const latest = choice?.textContent.trim();
-    await act(async () => {
-      choice?.click();
-      await settled();
-    });
-    const offered = [
-      ...document.querySelectorAll<HTMLElement>('[role="option"]'),
-    ];
-    // Each version by its label.
-    const options = offered.map((each) => each.textContent.trim());
-    await act(async () => {
-      offered.find((each) => each.textContent.trim() === "26.11.1")?.click();
-      await settled();
-    });
-    await press("Its source files");
+  it("reads and lists the definition and source files of exactly the version whose menu was used, named by its label", async () => {
+    const { asked } = await shown(true);
+    await press("Source of 1");
 
     expect({
-      latest,
-      options,
+      title: document.querySelector('[role="dialog"] h2')?.textContent.trim(),
       asked,
       downloads: [...document.querySelectorAll("button")]
         .map((each) => each.getAttribute("aria-label"))
         .filter((label) => label?.startsWith("Download") === true),
     }).toStrictEqual({
-      // The latest, until another is picked.
-      latest: "26.11.2",
-      options: ["26.11.1", "26.11.2"],
+      title: "Source files of 26.11.1",
       asked: [
         { definition: { kind: "workflow", id: "workflow-1" }, version: 1 },
         { source: "workflow-1", version: 1 },
@@ -170,9 +174,33 @@ describe("a version's source", () => {
     });
   });
 
-  it("offers someone who doesn't build the workflow nothing", async () => {
-    await shown(false);
+  it("reads nothing and opens nothing for someone who doesn't build the workflow", async () => {
+    const { asked } = await shown(false);
+    await press("Source of 1");
 
-    expect(document.body.textContent).toBe("");
+    expect({
+      asked,
+      dialog: document.querySelector('[role="dialog"]'),
+    }).toStrictEqual({ asked: [], dialog: null });
+  });
+
+  it("shows the version opened last when an earlier one's answer comes after it", async () => {
+    const { held } = await shown(true, true);
+    await press("Source of 1");
+    await press("Source of 2");
+    await act(async () => {
+      held.resolve(null);
+      await settled();
+    });
+
+    expect({
+      title: document.querySelector('[role="dialog"] h2')?.textContent.trim(),
+      downloads: [...document.querySelectorAll("button")]
+        .map((each) => each.getAttribute("aria-label"))
+        .filter((label) => label?.startsWith("Download") === true),
+    }).toStrictEqual({
+      title: "Source files of 26.11.2",
+      downloads: ["Download definition.json", "Download code/v2.ts"],
+    });
   });
 });

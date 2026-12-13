@@ -21,9 +21,9 @@ import { afterEach, describe, expect, it } from "vite-plus/test";
 import { formatDateTime } from "../format.ts";
 import { FilesAndApps } from "./files-and-apps.tsx";
 
-// A workflow's Files and apps tab against core's RPC as the page reaches
+// A workflow's What it may use dialog against core's RPC as the page reaches
 // it, faked: core keeps what an admin approves and revokes, and lists as
-// waiting only the bindings no active approval serves, so what the tab
+// waiting only the bindings no active approval serves, so what the dialog
 // shows after a change is what core holds. An admin approves a decision
 // with the people and teams they pick, and a connector with the target
 // core offers, each for the version listed, and revokes an approval once
@@ -130,7 +130,7 @@ const decisionApproval = (
 });
 
 /**
- * Core as the tab reaches it, holding the active approvals `initial` and
+ * Core as the dialog reaches it, holding the active approvals `initial` and
  * keeping each approval and revocation asked of it; its first read of the
  * connections catalog answers only once `answerFirstCatalog` lets it, as a
  * cold catalog can take seconds.
@@ -336,7 +336,7 @@ const listed = (alias: string): string[] | undefined => {
         .map((each) => each.textContent.trim());
 };
 
-/** What the tab says it did, each message apart. */
+/** What the dialog says it did, each message apart. */
 const saidNow = (): string[] =>
   [...document.querySelectorAll("output")].map((each) => each.textContent);
 
@@ -382,7 +382,7 @@ const found = async (words: string): Promise<string[]> => {
   );
 };
 
-describe("a workflow's Files and apps tab", () => {
+describe("a workflow's What it may use dialog", () => {
   afterEach(() => {
     act(() => {
       root?.unmount();
@@ -560,7 +560,7 @@ describe("a workflow's Files and apps tab", () => {
     );
   });
 
-  it("keeps a connector approved once the tab's first, slower read of its apps lands after the approval", async () => {
+  it("keeps a connector approved once the dialog's first, slower read of its apps lands after the approval", async () => {
     const { session, answerFirstCatalog } = fakeCore();
     await shown(session, true);
     await press(button("Approve crm"));

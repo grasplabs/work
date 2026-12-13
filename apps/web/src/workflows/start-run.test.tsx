@@ -495,9 +495,9 @@ describe("starting a workflow by hand", () => {
     await type("times", "2");
     await press("Start the run");
     const refused = said().includes(
-      "Ask an admin to approve it under the workflow's Settings › Files and apps."
+      "Ask an admin to approve it under the workflow's Settings › What it may use."
     );
-    await press("Open Files and apps");
+    await press("Open What it may use");
 
     expect({
       refused,

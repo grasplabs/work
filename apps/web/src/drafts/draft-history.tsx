@@ -744,10 +744,13 @@ const VersionMenu = ({
   onShowChanges,
   onRestore,
   onAsk,
+  items,
 }: {
   subject: Subject;
   version: Version;
   builds: boolean;
+  /** Its kind's own items, after Restore. */
+  items: ReactNode;
   /** Its sealed release, for an admin; none for anyone else. */
   release: AppRelease | undefined;
   disabled: boolean;
@@ -796,6 +799,7 @@ const VersionMenu = ({
             {t`Restore`}
           </DropdownMenuItem>
         ) : null}
+        {items}
         {release === undefined ? null : (
           <>
             <DropdownMenuSeparator />
@@ -869,6 +873,8 @@ interface VersionsOf {
   identity: Pick<Identity, "userId" | "role">;
   /** What its kind says of a version besides, under its line. */
   renderDetails?: ((version: Version) => ReactNode) | undefined;
+  /** What its kind does with a version besides, in its menu: a workflow's source. */
+  renderMenuItems?: ((version: Version) => ReactNode) | undefined;
 }
 
 /**
@@ -882,6 +888,7 @@ const VersionsView = ({
   builds,
   identity,
   renderDetails,
+  renderMenuItems,
   versions,
   releases,
   people,
@@ -977,6 +984,7 @@ const VersionsView = ({
                 <VersionMenu
                   builds={builds}
                   disabled={busy}
+                  items={renderMenuItems?.(each)}
                   onAsk={setAsked}
                   onRestore={() => {
                     askRestore(each.version);

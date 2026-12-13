@@ -143,7 +143,7 @@ describe("deleting a workflow from its page", () => {
 
   it("deletes it only once a builder confirms, then goes to the workflows, offering no release to a builder who isn't an admin", async () => {
     const { asked, at } = await shown("builder", false);
-    await press("Delete the workflow");
+    await press("Delete");
     const beforeConfirming = [...asked];
     const offersRelease = document.body.textContent.includes(
       "Also free up its name"
@@ -160,7 +160,7 @@ describe("deleting a workflow from its page", () => {
 
   it("releases its name too, after deleting it, when an admin asks", async () => {
     const { asked, at } = await shown("builder", true);
-    await press("Delete the workflow");
+    await press("Delete");
     await tickRelease();
     await press("Delete the workflow");
 
@@ -174,7 +174,7 @@ describe("deleting a workflow from its page", () => {
     const bound =
       "This workflow can't be deleted: another workflow or a trigger still uses it.";
     const { asked, at } = await shown("builder", true, { delete: bound });
-    await press("Delete the workflow");
+    await press("Delete");
     await tickRelease();
     await press("Delete the workflow");
 
@@ -193,7 +193,7 @@ describe("deleting a workflow from its page", () => {
     const pinned =
       "This name is still used by another workflow, a trigger, an App or a run that hasn't ended. You can free it up once nothing uses it.";
     const { at } = await shown("builder", true, { release: pinned });
-    await press("Delete the workflow");
+    await press("Delete");
     await tickRelease();
     await press("Delete the workflow");
 

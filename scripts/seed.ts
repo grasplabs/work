@@ -43,6 +43,7 @@ import { chats, writeTranscript } from "./seed/chats.ts";
 import { companyName, people, roster, teamNames } from "./seed/company.ts";
 import type { Person, PersonKey, TeamName } from "./seed/company.ts";
 import { definitionText } from "./seed/definitions.ts";
+import type { DefinitionParts } from "./seed/definitions.ts";
 import {
   authCall,
   localD1,
@@ -553,10 +554,29 @@ const seedAppTriggers = async (
 };
 
 /**
+ * Publishes `parts` as a workflow's next version, as its owner does: its
+ * draft rewritten, then published.
+ */
+const publishRevised = async (
+  owner: Session,
+  id: string,
+  parts: DefinitionParts
+): Promise<void> => {
+  const resources = owner.api.workflowResources;
+  const before = await resources.draft(id);
+  const revised = await resources.edit(id, {
+    revision: before.revision,
+    source: definitionText(parts),
+  });
+  await owner.api.drafts.publish({ kind: "workflow", id }, revised.revision);
+};
+
+/**
  * A workflow of the company's own (scripts/seed/workflows.ts): made by
  * its owner and shared with their team; then, unless it is still being
  * built, published, started by what starts it, run over the last 30 days
- * and paused where someone paused it. One there already is left as it is.
+ * and paused where someone paused it. One there already is left as it is,
+ * but for the second version it should have and doesn't.
  */
 const seedOwnWorkflow = async (
   workflow: OwnWorkflowSeed,
@@ -569,7 +589,25 @@ const seedOwnWorkflow = async (
     sessions,
     admin.key
   ).api.workflowResources.list();
-  if (listed.some(({ name }) => name === workflow.id)) {
+  const existing = listed.find(({ name }) => name === workflow.id);
+  if (existing !== undefined) {
+    // A stack seeded before the workflow had a second version gets it,
+    // through the same calls, from its owner: only while it has the one
+    // version and its draft holds nothing unpublished, which would be
+    // lost. Anyone else's of the name, or one that has moved on, is left
+    // as it is.
+    if (workflow.revised === undefined || existing.owner !== owner.userId) {
+      return "there already";
+    }
+    const seeded = { kind: "workflow", id: existing.id } as const;
+    const [versions, pending] = await Promise.all([
+      owner.api.versions.list(seeded),
+      owner.api.drafts.get(seeded),
+    ]);
+    if (versions.length === 1 && !pending.definitionChanged) {
+      await publishRevised(owner, existing.id, workflow.revised);
+      return "there already, second version published";
+    }
     return "there already";
   }
   const created = await resources.create(workflow.id, workflow.title);
@@ -601,6 +639,9 @@ const seedOwnWorkflow = async (
     sessions,
     db: core,
   });
+  if (workflow.revised !== undefined) {
+    await publishRevised(owner, created.id, workflow.revised);
+  }
   if (workflow.paused === true) {
     await resources.pause(created.id);
   }

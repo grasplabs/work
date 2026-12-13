@@ -20,12 +20,6 @@ import {
   ItemGroup,
   ItemTitle,
 } from "@grasp-os/ui/components/item";
-import {
-  Tabs,
-  TabsContent,
-  TabsList,
-  TabsTrigger,
-} from "@grasp-os/ui/components/tabs";
 import { Text } from "@grasp-os/ui/components/text";
 import {
   Trace,
@@ -46,6 +40,7 @@ import * as stylex from "@stylexjs/stylex";
 import { codeText } from "../error-words.ts";
 import { formatDateTime } from "../format.ts";
 import { NotLoadedState } from "../frame/page-states.tsx";
+import { PillTabs } from "../frame/pill-tabs.tsx";
 import type { Loaded } from "../load-from-core.tsx";
 import { activityKey, activityText } from "./activity-words.ts";
 import type { Names } from "./activity-words.ts";
@@ -70,6 +65,8 @@ export type TracesPart = "runs" | "activity";
 
 const styles = stylex.create({
   traces: { display: "grid", rowGap: space["6"], minWidth: 0 },
+  // A part kept while the other shows.
+  away: { display: "none" },
   // A run's steps, in the card of its "What it did".
   did: {
     display: "grid",
@@ -289,9 +286,12 @@ export const Traces = ({
   testable,
   part,
   onPartChange,
+  labels,
 }: {
   workflow: string;
   runs: Loaded<WorkflowResourceRun[]>;
+  /** Each version's label, as History names it, by its number. */
+  labels: ReadonlyMap<number, string> | undefined;
   activity: Loaded<WorkflowActivity[]>;
   names: Names;
   /** The draft's revision while it passes: what a test runs. */
@@ -302,53 +302,55 @@ export const Traces = ({
   const { t } = useLingui();
   return (
     <div {...stylex.props(styles.traces)}>
-      <Tabs
-        onValueChange={(next) => {
-          if (next === "runs" || next === "activity") {
-            onPartChange(next);
-          }
-        }}
-        value={part}
-      >
-        <TabsList aria-label={t`What to show of the traces`} variant="default">
-          {/* The bar's Runs view already counts the runs. */}
-          <TabsTrigger value="runs">
-            {t({
+      <PillTabs
+        label={t`What to show of the traces`}
+        onChange={onPartChange}
+        tabs={[
+          {
+            value: "runs",
+            label: t({
               message: "Runs",
               context: "activity of a workflow: what ran",
-            })}
-          </TabsTrigger>
-          <TabsTrigger value="activity">
-            {t({ message: "Activity", context: "what a workflow did lately" })}
-            <ListedCount
-              count={
-                activity.state === "ready" ? activity.data.length : undefined
-              }
-            />
-          </TabsTrigger>
-        </TabsList>
+            }),
+          },
+          {
+            value: "activity",
+            label: t({
+              message: "Activity",
+              context: "what a workflow did lately",
+            }),
+            extra: (
+              <ListedCount
+                count={
+                  activity.state === "ready" ? activity.data.length : undefined
+                }
+              />
+            ),
+          },
+        ]}
+        value={part}
+      >
         {/* Kept while Activity shows: a test going on stays followed, and
             the answers typed for it stay. */}
-        <TabsContent keepMounted value="runs">
-          <div {...stylex.props(styles.traces)}>
-            {testable === null ? null : (
-              <ItemTest revision={testable} workflow={workflow} />
-            )}
-            {runs.state === "ready" ? (
-              <WorkflowRunsTable
-                names={names}
-                runs={runs.data}
-                workflow={workflow}
-              />
-            ) : (
-              <NotLoadedState page={runs} />
-            )}
-          </div>
-        </TabsContent>
-        <TabsContent value="activity">
+        <div {...stylex.props(styles.traces, part !== "runs" && styles.away)}>
+          {testable === null ? null : (
+            <ItemTest revision={testable} workflow={workflow} />
+          )}
+          {runs.state === "ready" ? (
+            <WorkflowRunsTable
+              labels={labels}
+              names={names}
+              runs={runs.data}
+              workflow={workflow}
+            />
+          ) : (
+            <NotLoadedState page={runs} />
+          )}
+        </div>
+        {part === "activity" ? (
           <ActivityList activity={activity} names={names} />
-        </TabsContent>
-      </Tabs>
+        ) : null}
+      </PillTabs>
     </div>
   );
 };

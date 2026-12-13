@@ -72,7 +72,7 @@ import { SectionCard } from "./section-card.tsx";
 import { workflowAppsOf } from "./workflow-apps.ts";
 import type { WorkflowApps } from "./workflow-apps.ts";
 
-// A workflow's Files and apps (prototype `inside-files.tsx`,
+// A workflow's What it may use, a dialog of its Settings (prototype `inside-files.tsx`,
 // `inside-connectors.tsx`): for the organization's admins, what it reaches
 // that waits for their approval, approved here, as a start refused for it
 // says; each catalog binding of the version a start runs now, with what an
@@ -561,7 +561,7 @@ const runningBindingsOf = (
 };
 
 /**
- * Files and apps of workflow `workflow`, read each time it is shown;
+ * What workflow `workflow` may use, read each time it is shown;
  * `versions` and `currentVersion` as the page read them, and
  * `names` who approved its bindings. `approves` for one of the
  * organization's admins, who approve and revoke its bindings here.

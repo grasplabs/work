@@ -3,15 +3,7 @@ import {
   workflowRunsListed,
 } from "@grasp-os/shared/workflow-resources";
 import type { AppShellNavRow } from "@grasp-os/ui/blocks/app-shell-01/app-shell-01-sidebar";
-import {
-  ClockIcon,
-  FolderIcon,
-  HistoryIcon,
-  SettingsIcon,
-  SlidersHorizontalIcon,
-  UsersIcon,
-  ZapIcon,
-} from "@grasp-os/ui/lib/icons";
+import { HistoryIcon, SettingsIcon } from "@grasp-os/ui/lib/icons";
 import type { IconData } from "@grasp-os/ui/lib/icons";
 import type { MessageDescriptor } from "@lingui/core";
 import { msg, plural } from "@lingui/core/macro";
@@ -20,29 +12,15 @@ import { Link, useLocation, useMatch } from "@tanstack/react-router";
 
 import { formatNumber } from "../format.ts";
 import type { SidebarSection } from "../frame/sidebar.tsx";
-import {
-  sectionLabels,
-  workflowSettingsSections,
-} from "./settings-sections.ts";
-import type { WorkflowSettingsSection } from "./settings-sections.ts";
 
 // A workflow's page as the sidebar's section, while one who builds it has
 // it open, as an App's workspace is (apps/app-section.tsx): Back to the
 // Workflows and its name as one press (the name opens its canvas), then
-// Runs, with how many there are, and its settings' sections as rows. They are the page's own
-// addresses (`?view=`, `?section=`), so a row is a link the page reads;
-// the page’s bar explains any trigger that needs attention. Readers keep the
-// main list, as for an App.
-
-/** Each settings section's icon, as its row shows it. */
-const sectionIcons: Readonly<Record<WorkflowSettingsSection, IconData>> = {
-  general: SettingsIcon,
-  sharing: UsersIcon,
-  triggers: ZapIcon,
-  files: FolderIcon,
-  parameters: SlidersHorizontalIcon,
-  history: ClockIcon,
-};
+// Runs, with how many there are, and Settings, one column whose rows open
+// what each holds (workflow-settings.tsx). They are the page's own
+// addresses (`?view=`), so a row is a link the page reads; the page’s bar
+// explains any trigger that needs attention. Readers keep the main list,
+// as for an App.
 
 /**
  * How many runs it has, at its row's end, and in words for a screen
@@ -85,15 +63,12 @@ export const useWorkflowSection = (): SidebarSection | undefined => {
   }
   const { search } = match;
   const name = workflowLabel(resource);
-  const section = search.section ?? "general";
   /** A row that opens one of the page's views. */
   const row = (
     id: string,
     label: string,
     icon: IconData,
-    to:
-      | { view: "runs" }
-      | { view: "settings"; section: WorkflowSettingsSection },
+    to: { view: "runs" | "settings" },
     current: boolean,
     end?: { shown: string; said: MessageDescriptor }
   ): AppShellNavRow => ({
@@ -146,20 +121,14 @@ export const useWorkflowSection = (): SidebarSection | undefined => {
             search.view === "runs",
             count === 0 ? undefined : runsCounted(count)
           ),
-        ],
-      },
-      {
-        id: "settings",
-        label: t({ message: "Settings", context: "a workflow's view" }),
-        rows: workflowSettingsSections.map((each) =>
           row(
-            each,
-            i18n._(sectionLabels[each]),
-            sectionIcons[each],
-            { view: "settings", section: each },
-            search.view === "settings" && section === each
-          )
-        ),
+            "settings",
+            t({ message: "Settings", context: "a workflow's view" }),
+            SettingsIcon,
+            { view: "settings" },
+            search.view === "settings"
+          ),
+        ],
       },
     ],
   };

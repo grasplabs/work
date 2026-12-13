@@ -26,7 +26,7 @@ import { afterEach, describe, expect, it } from "vite-plus/test";
 import { messages as dutch } from "../locales/nl/messages.po";
 import { WorkflowTriggers } from "./workflow-triggers.tsx";
 
-// A workflow's Triggers, in its Settings, against core's workflowResources.triggers as
+// When a workflow runs, in its Settings, against core's workflowResources.triggers as
 // the page reaches them over RPC, faked: a stopped schedule says so, and
 // its owner turns it on again; a builder turns another's trigger off and
 // deletes it only once they confirm; a builder adds a schedule, and a
@@ -502,7 +502,7 @@ const submit = async (): Promise<void> => {
   });
 };
 
-describe("a workflow's Triggers", () => {
+describe("when a workflow runs, in its Settings", () => {
   afterEach(() => {
     act(() => {
       root?.unmount();

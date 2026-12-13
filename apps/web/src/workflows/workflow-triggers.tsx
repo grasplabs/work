@@ -100,7 +100,7 @@ import {
   triggerLabel,
 } from "./trigger-description.ts";
 
-// An independent workflow's Triggers, in its Settings (GRA-1303): what starts it on
+// When an independent workflow runs, in its Settings (GRA-1303): what starts it on
 // its own, as core lists its triggers (`workflowResources.triggers`):
 // every one to its builders and the organization's admins, a person's own
 // to anyone else. Its builders add a schedule (a cron expression in a time

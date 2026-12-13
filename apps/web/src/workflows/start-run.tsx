@@ -264,7 +264,7 @@ const StartDialog = ({
   /** Reads whom a field that takes a person may name, as the dialog opens on one. */
   readPeople: () => Promise<PeopleAndTeams | null>;
   start: (input: unknown, key: string) => Promise<Started>;
-  /** Shows the workflow's Files and apps, where a refused binding is approved. */
+  /** Shows the workflow's What it may use, where a refused binding is approved. */
   onFiles?: (() => void) | undefined;
   /** How its button shows. @default "words" */
   face?: RunFace;

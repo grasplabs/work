@@ -16,9 +16,9 @@ import { useRouter } from "@tanstack/react-router";
 
 import { changeThenRefresh } from "../change-then-refresh.ts";
 import { ErrorText } from "../error-text.tsx";
+import { SettingRow } from "../frame/setting-row.tsx";
+import { SettingsGroup } from "../frame/settings-group.tsx";
 import { useCoreAction } from "../use-core-action.ts";
-import { SectionCard } from "./section-card.tsx";
-import { SettingRow } from "./setting-row.tsx";
 import type { Change } from "./use-agent-change.ts";
 
 // A person's own agent offered to the company (core's agent-builder.ts,
@@ -122,7 +122,7 @@ export const OfferedAgents = ({
     });
   };
   return (
-    <SectionCard
+    <SettingsGroup
       description={t`Agents people made for themselves and offered to the company. Taking one on makes it the company's: it starts reaching nobody, with nothing it may do, until you say so.`}
       title={t`Offered to the company`}
     >
@@ -166,6 +166,6 @@ export const OfferedAgents = ({
         })}
       </ItemGroup>
       <ErrorText>{failure}</ErrorText>
-    </SectionCard>
+    </SettingsGroup>
   );
 };

@@ -13,7 +13,7 @@ import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 import type { ReactNode } from "react";
 
-import { InfoTip } from "../frame/info-tip.tsx";
+import { InfoTip } from "./info-tip.tsx";
 
 // Fit rows in Edit and Sharing put the control below a full-width label on phones.
 const styles = stylex.create({

@@ -162,7 +162,7 @@ export const workflowResourceErrors = defineErrorFamily({
   "workflow.contract_exists":
     "The catalog already has this contract key: a contract never changes, so publish another key.",
   "workflow.binding_unapproved":
-    "This workflow can't start until an admin approves what it uses. Ask an admin to approve it under the workflow's Settings › Files and apps.",
+    "This workflow can't start until an admin approves what it uses. Ask an admin to approve it under the workflow's Settings › What it may use.",
   "workflow.params_invalid":
     "The workflow doesn't accept these settings. Check them and try again.",
   "workflow.params_conflict":
@@ -176,7 +176,7 @@ export const workflowResourceErrors = defineErrorFamily({
     "Evidence this run recalled can no longer be read. Recall again before using it.",
   "brain.budget_exceeded": "This request is over the Brain's limits for it.",
   "workflow.state_too_large":
-    "This run failed because the workflow keeps too much between runs. Reset what it keeps under the workflow's Settings › Parameters, or ask Grasp in the chat to fix it.",
+    "This run failed because the workflow keeps too much between runs. Reset what it keeps under the workflow's Settings › What it asks for, or ask Grasp in the chat to fix it.",
   "workflow.state_unchecked":
     "The run didn't start because Grasp couldn't check what the workflow keeps between runs. Try again in a moment.",
   "workflow.app_binding_invalid":

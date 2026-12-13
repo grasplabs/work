@@ -11,7 +11,7 @@ import { msg, select } from "@lingui/core/macro";
 import { eventNameOf } from "../connections/event-names.ts";
 
 // What starts a trigger's runs, in words: one wording for the workflow's
-// Triggers tab and for an admin deciding what a trigger asked for
+// When it runs and for an admin deciding what a trigger asked for
 // (activity/pending.tsx), from what the trigger is (`TriggerSummary`).
 
 /** Each kind of trigger, in words. */

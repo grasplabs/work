@@ -66,6 +66,8 @@ import { calmPageStyles } from "../frame/calm-page-styles.ts";
 import { CalmPage } from "../frame/calm-page.tsx";
 import { PageCrumbs } from "../frame/page-crumbs.tsx";
 import { pageText } from "../frame/page-text.ts";
+import { SettingRow } from "../frame/setting-row.tsx";
+import { SettingsGroup } from "../frame/settings-group.tsx";
 import { useInstructionDraft } from "../settings/instruction-file.tsx";
 import {
   AudienceControl,
@@ -94,8 +96,6 @@ import { AgentWakes } from "./agent-wakes.tsx";
 import { AgentsOff, AssistantSettingsNote } from "./agents-off.tsx";
 import { AgentOrb } from "./orb/agent-orb.tsx";
 import { paletteOf } from "./orb/palette.ts";
-import { SectionCard } from "./section-card.tsx";
-import { SettingRow } from "./setting-row.tsx";
 import type { AgentTab } from "./tabs.tsx";
 import { forgetUnsaved } from "./unsaved-instructions.ts";
 import type { UnsavedInstructions } from "./unsaved-instructions.ts";
@@ -215,7 +215,7 @@ const Access = ({
     <>
       {/* A card per topic, each titled (Damsko's settings pattern); the
           row doesn't name the agent again under the page's title. */}
-      <SectionCard title={t`Who may use it`}>
+      <SettingsGroup title={t`Who may use it`}>
         <FieldGroup>
           <SettingRow
             info={t`Nobody outside it can ask it anything, in Grasp or a chat app.`}
@@ -248,8 +248,8 @@ const Access = ({
             )}
           </SettingRow>
         </FieldGroup>
-      </SectionCard>
-      <SectionCard
+      </SettingsGroup>
+      <SettingsGroup
         info={t`Each as the company has it, or for fewer people. Never more.`}
         title={t`What it may do`}
       >
@@ -282,7 +282,7 @@ const Access = ({
             );
           })}
         </FieldGroup>
-      </SectionCard>
+      </SettingsGroup>
     </>
   );
 };

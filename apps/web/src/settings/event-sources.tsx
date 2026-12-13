@@ -650,7 +650,7 @@ const SourceInspector = ({
           title: t`Workflows it starts`,
           content: (
             <CardWords>
-              {t`None yet: a workflow starts on its events from the workflow's Triggers tab.`}
+              {t`None yet: a workflow starts on its events from the workflow's Settings › When it runs.`}
             </CardWords>
           ),
         };

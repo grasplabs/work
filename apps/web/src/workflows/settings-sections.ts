@@ -2,16 +2,17 @@ import type { MessageDescriptor } from "@lingui/core";
 import { msg } from "@lingui/core/macro";
 
 // A workflow's settings sections on their own: the address that names one
-// (the route's validateSearch) and the workflow's sidebar section come with
-// the app, the settings page (workflow-settings.tsx) doesn't.
+// (the route's validateSearch) comes with the app, the settings page
+// (workflow-settings.tsx) doesn't. Settings is one column; each section is
+// a row of it that opens in a dialog, and `?section=` names the dialog
+// open.
 
-/** The sections, in the order the list shows them. */
+/** The sections, in the order the column shows them. */
 export const workflowSettingsSections = [
-  "general",
-  "sharing",
   "triggers",
-  "files",
   "parameters",
+  "files",
+  "sharing",
   "history",
 ] as const;
 
@@ -23,31 +24,27 @@ export const workflowSettingsSectionOf = (
 ): WorkflowSettingsSection | undefined =>
   workflowSettingsSections.find((section) => section === value);
 
-/** What each section is called, in its list and its sidebar row. */
+/** What each dialog's row, and the dialog, is called. */
 export const sectionLabels: Record<WorkflowSettingsSection, MessageDescriptor> =
   {
-    general: msg({
-      message: "General",
-      context: "a workflow's settings section",
-    }),
-    sharing: msg({
-      message: "Sharing",
-      context: "a workflow's settings section",
-    }),
     triggers: msg({
-      message: "Triggers",
-      context: "a workflow's settings section",
-    }),
-    files: msg({
-      message: "Files and apps",
-      context: "a workflow's settings section",
+      message: "When it runs",
+      context: "a workflow's settings row: its triggers",
     }),
     parameters: msg({
-      message: "Parameters",
-      context: "a workflow's settings section",
+      message: "What it asks for",
+      context: "a workflow's settings row: its inputs and parameters",
+    }),
+    files: msg({
+      message: "What it may use",
+      context: "a workflow's settings row: its apps, connections and files",
+    }),
+    sharing: msg({
+      message: "Who can use it",
+      context: "a workflow's settings row: its sharing",
     }),
     history: msg({
       message: "History",
-      context: "a workflow's settings section",
+      context: "a workflow's settings row: its versions",
     }),
   };

@@ -89,9 +89,10 @@ import { PauseControl, WorkflowStatus } from "../workflows/workflow-status.tsx";
 //
 // - Runs and tests, for its builders: every run, a test of the draft on
 //   recent real items, and what happened to it lately (`traces.tsx`).
-// - Settings (`workflow-settings.tsx`): everything else, a section at a
-//   time, as an App's are, where it stands and Pause, Sharing, its
-//   triggers and History among them.
+// - Settings (`workflow-settings.tsx`): everything else, in one column
+//   as an agent's are: where it stands and Pause, then a row each for
+//   when it runs, what it asks for, what it may use, who can use it and
+//   its History, each opening in a dialog (`?section=` names the open one).
 //
 // For its builders these are the sidebar's rows (workflow-section.tsx), and
 // the bar keeps Publish. Everyone can open Settings from the menu.
@@ -374,6 +375,7 @@ const BuilderViews = ({
   catalog,
   busy,
   onTriggers,
+  labels,
 }: {
   view: WorkflowView | undefined;
   draft: Loaded<WorkflowDraft> | undefined;
@@ -395,6 +397,8 @@ const BuilderViews = ({
   busy: boolean;
   /** Opens its triggers, in its settings. */
   onTriggers: () => void;
+  /** Each version's label, as History names it, by its number. */
+  labels: ReadonlyMap<number, string> | undefined;
 }) => {
   const [part, setPart] = useState<TracesPart>("runs");
   const core = useCore();
@@ -437,6 +441,7 @@ const BuilderViews = ({
           <div {...stylex.props(styles.column)}>
             <Traces
               activity={activity}
+              labels={labels}
               names={names}
               onPartChange={setPart}
               part={part}
@@ -507,6 +512,21 @@ const runOf = (
           {...ways}
         />
       );
+
+/**
+ * Each published version's label, by its number, as History names it;
+ * undefined when the versions couldn't be read.
+ */
+const labelsOf = (
+  versions: Loaded<WorkflowResourceVersion[]>
+): ReadonlyMap<number, string> | undefined =>
+  versions.state === "ready"
+    ? new Map(
+        versions.data.flatMap(({ version, label }) =>
+          label === null ? [] : [[version, label] as const]
+        )
+      )
+    : undefined;
 
 const WorkflowResourceView = ({
   back,
@@ -658,6 +678,7 @@ const WorkflowResourceView = ({
           busy={chat.busy}
           catalog={read.catalog}
           draft={draft}
+          labels={labelsOf(read.versions)}
           latest={latest}
           live={read.published}
           names={names}
@@ -683,6 +704,7 @@ const WorkflowResourceView = ({
         <WorkflowSettings
           read={{
             ...read,
+            who: members === undefined ? undefined : memberNames(members),
             savedAt: shared?.updatedAt ?? null,
             status,
             pause: pauses ? (
@@ -694,6 +716,10 @@ const WorkflowResourceView = ({
                 workflow={resource.id}
               />
             ) : null,
+          }}
+          onSharingClosed={() => {
+            reread();
+            setShares((before) => before + 1);
           }}
           section={section}
         />

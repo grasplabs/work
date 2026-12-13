@@ -204,7 +204,7 @@ export const itemDetails = (item: DetailedItem): ItemDetails => {
     case "stoppedSchedule": {
       return {
         paragraphs: [
-          t`Its runs kept failing to start, so it starts no more. Fix what stopped them, then turn it on again in the workflow's Triggers: it goes on from its next time.`,
+          t`Its runs kept failing to start, so it starts no more. Fix what stopped them, then turn it on again in the workflow's Settings › When it runs: it goes on from its next time.`,
         ],
         facts: [
           { label: t`Stopped`, value: formatDateTime(item.notification.at) },
@@ -214,7 +214,7 @@ export const itemDetails = (item: DetailedItem): ItemDetails => {
     case "workflowChanged": {
       return {
         paragraphs: [
-          t`Someone else made another version of this workflow live. Your triggers start it from now on, acting as you. Its History shows who changed what; turn a trigger off in its Triggers if you don't want that.`,
+          t`Someone else made another version of this workflow live. Your triggers start it from now on, acting as you. Its Settings › History shows who changed what; turn a trigger off in its Settings › When it runs if you don't want that.`,
         ],
         facts: [
           { label: t`Changed`, value: formatDateTime(item.notification.at) },

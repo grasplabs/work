@@ -163,7 +163,7 @@ const runColumns = (words: {
   startedBy: (principal: WorkflowResourceRun["principal"]) => string;
   started: string;
   version: string;
-  /** A version as people call it everywhere: "v3". */
+  /** A version as people call it everywhere: its label, as History has it. */
   versionOf: (version: number) => string;
   by: string;
   ended: string;
@@ -218,11 +218,17 @@ export const WorkflowRunsTable = ({
   workflow,
   runs,
   names,
+  labels,
   own = false,
 }: {
   workflow: string;
   runs: WorkflowResourceRun[];
   names: Names;
+  /**
+   * Each version's label, as History names it, by its number; undefined
+   * when the versions couldn't be read, when each is named by its number.
+   */
+  labels: ReadonlyMap<number, string> | undefined;
   /** Whether core lists the reader's own runs alone: they use it, not build it. */
   own?: boolean;
 }) => {
@@ -238,7 +244,7 @@ export const WorkflowRunsTable = ({
     startedBy,
     started: t`Started`,
     version: t`Version`,
-    versionOf: (version) => t`v${version}`,
+    versionOf: (version) => labels?.get(version) ?? t`Version ${version}`,
     by: t`Started by`,
     ended: t`Ended`,
     status: t`Status`,

@@ -12,12 +12,12 @@ import { useLingui } from "@lingui/react/macro";
 export const isUnapprovedStart = (error: unknown): boolean =>
   workflowResourceErrors.codeOf(error) === "workflow.binding_unapproved";
 
-/** Where its bindings are approved: the workflow's Settings › Files and apps. */
+/** Where its bindings are approved: the workflow's Settings › What it may use. */
 export const ToApprovals = ({ onFiles }: { onFiles: () => void }) => {
   const { t } = useLingui();
   return (
     <Button onClick={onFiles} size="xs" variant="ghost">
-      {t`Open Files and apps`}
+      {t`Open What it may use`}
       <Icon icon={ArrowRightIcon} />
     </Button>
   );

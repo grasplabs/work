@@ -1,11 +1,11 @@
 import { Card } from "@grasp-os/ui/components/card";
 import { SectionHeader } from "@grasp-os/ui/components/section-header";
-import { font, space } from "@grasp-os/ui/lib/tokens.stylex";
+import { colors, font, space } from "@grasp-os/ui/lib/tokens.stylex";
 import * as stylex from "@stylexjs/stylex";
 import { useId } from "react";
 import type { ReactNode } from "react";
 
-import { InfoTip } from "../frame/info-tip.tsx";
+import { InfoTip } from "./info-tip.tsx";
 
 const styles = stylex.create({
   // The title over the card, a small step apart, read as one group.
@@ -31,10 +31,25 @@ const styles = stylex.create({
     height: font.textSmLine,
   },
   flush: { minWidth: 0 },
+  // One calm line on a card that has no rows.
+  line: {
+    margin: 0,
+    paddingBlock: space[3],
+    paddingInline: space.tableCellInline,
+    fontFamily: font.sans,
+    fontSize: font.textSm,
+    lineHeight: font.textSmLine,
+    color: colors.mutedForeground,
+  },
 });
 
+/** The one line a group's card shows where it has no rows: what to do. */
+export const GroupLine = ({ children }: { children: ReactNode }) => (
+  <p {...stylex.props(styles.line)}>{children}</p>
+);
+
 /** One group of rows on a card, its title over it. */
-export const SectionCard = ({
+export const SettingsGroup = ({
   title,
   description,
   info,
