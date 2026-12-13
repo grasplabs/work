@@ -906,7 +906,6 @@
   "@grasp-os/web src/agents/agents-pages.test.tsx": 5.1,
   "@grasp-os/web src/agents/instructions-read.test.ts": 2.4,
   "@grasp-os/web src/agents/schedule-read.test.ts": 0.1,
-  "@grasp-os/web src/agents/setup/apps-recommend.test.ts": 0.4,
   "@grasp-os/web src/apps/app-access-requests.test.tsx": 2.4,
   "@grasp-os/web src/apps/app-code.test.tsx": 5.3,
   "@grasp-os/web src/apps/app-data-model.test.tsx": 8.5,

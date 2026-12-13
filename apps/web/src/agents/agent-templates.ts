@@ -1,24 +1,5 @@
-import {
-  CalendarIcon,
-  ChartLineIcon,
-  FileDocIcon,
-  FileInvoiceIcon,
-  InboxIcon,
-  ListChecksIcon,
-  MessageCircleIcon,
-  UserPlusIcon,
-} from "@grasp-os/ui/lib/icons";
-import type { IconData } from "@grasp-os/ui/lib/icons";
 import type { MessageDescriptor } from "@lingui/core";
 import { msg } from "@lingui/core/macro";
-
-// The starting points Grasp offers when someone makes an agent
-// (manual-agent.tsx, new-agent.tsx): a job most companies have, drawn as
-// a small card (its mark, its name, one line, and when it works → what it
-// delivers), with the names it suggests and its brief: what it is told,
-// in the five parts every agent's instructions have (agent-brief.ts).
-// Fixed choices, so constants here; whatever is chosen is only a start,
-// and every word of it can be changed before the agent is made.
 
 /** What an agent is told, in the five parts of agent-brief.ts. */
 export interface TemplateBrief {
@@ -33,20 +14,10 @@ export interface TemplateBrief {
 export interface AgentTemplate {
   /** A stable key: what the choice sends. */
   key: string;
-  /** Its mark on the card. */
-  icon: IconData;
   /** The choice, short. */
   label: MessageDescriptor;
   /** One line under it. */
   description: MessageDescriptor;
-  /** When it works, and what it delivers: the card's foot. */
-  cadence: MessageDescriptor;
-  outcome: MessageDescriptor;
-  /**
-   * Words in an agent's name that point to this job, lowercase, so the
-   * cards a name brings up come first. English, the product's own words.
-   */
-  keywords: readonly string[];
   /** The names Grasp suggests for it. */
   names: readonly MessageDescriptor[];
   /** What it is for, in one sentence. */
@@ -58,22 +29,8 @@ export interface AgentTemplate {
 export const agentTemplates: readonly AgentTemplate[] = [
   {
     key: "invoices",
-    icon: FileInvoiceIcon,
     label: msg`Chase unpaid invoices`,
     description: msg`Finds overdue invoices and drafts friendly reminders.`,
-    cadence: msg`Every weekday`,
-    outcome: msg`Draft reminders`,
-    keywords: [
-      "invoice",
-      "payment",
-      "pay",
-      "debt",
-      "chase",
-      "finance",
-      "money",
-      "credit",
-      "billing",
-    ],
     names: [msg`Invoice chaser`, msg`Payment pal`],
     job: msg`Chases unpaid invoices and drafts the reminders.`,
     brief: {
@@ -98,22 +55,8 @@ export const agentTemplates: readonly AgentTemplate[] = [
   },
   {
     key: "inbox",
-    icon: InboxIcon,
     label: msg`Sort the inbox`,
     description: msg`Sorts new mail and drafts replies to what is urgent.`,
-    cadence: msg`Every morning`,
-    outcome: msg`Draft replies`,
-    keywords: [
-      "inbox",
-      "mail",
-      "email",
-      "e-mail",
-      "reply",
-      "replies",
-      "desk",
-      "support",
-      "sort",
-    ],
     names: [msg`Inbox sorter`, msg`Mail desk`],
     job: msg`Sorts new mail and drafts replies to what is urgent.`,
     brief: {
@@ -137,20 +80,8 @@ export const agentTemplates: readonly AgentTemplate[] = [
   },
   {
     key: "meetings",
-    icon: CalendarIcon,
     label: msg`Prepare meetings`,
     description: msg`Gathers what to know before each meeting.`,
-    cadence: msg`Before meetings`,
-    outcome: msg`Brief you`,
-    keywords: [
-      "meeting",
-      "meetings",
-      "calendar",
-      "brief",
-      "briefing",
-      "prep",
-      "agenda",
-    ],
     names: [msg`Meeting prep`, msg`Briefing desk`],
     job: msg`Gathers what to know before each meeting.`,
     brief: {
@@ -174,20 +105,8 @@ export const agentTemplates: readonly AgentTemplate[] = [
   },
   {
     key: "report",
-    icon: ChartLineIcon,
     label: msg`Write the weekly report`,
     description: msg`Sums up the week's work for the team.`,
-    cadence: msg`Every Friday`,
-    outcome: msg`Share the report`,
-    keywords: [
-      "report",
-      "weekly",
-      "week",
-      "summary",
-      "review",
-      "wrap",
-      "update",
-    ],
     names: [msg`Weekly reporter`, msg`Week in review`],
     job: msg`Sums up the week's work for the team.`,
     brief: {
@@ -212,21 +131,8 @@ export const agentTemplates: readonly AgentTemplate[] = [
   },
   {
     key: "questions",
-    icon: MessageCircleIcon,
     label: msg`Answer team questions`,
     description: msg`Answers questions from what the company knows.`,
-    cadence: msg`When asked`,
-    outcome: msg`Answer with sources`,
-    keywords: [
-      "question",
-      "questions",
-      "answer",
-      "help",
-      "helpdesk",
-      "faq",
-      "knowledge",
-      "assistant",
-    ],
     names: [msg`Help desk`, msg`Ask the team`],
     job: msg`Answers the team's questions from what the company knows.`,
     brief: {
@@ -249,22 +155,8 @@ export const agentTemplates: readonly AgentTemplate[] = [
   },
   {
     key: "leads",
-    icon: UserPlusIcon,
     label: msg`Follow up on leads`,
     description: msg`Spots leads gone quiet and drafts a follow-up.`,
-    cadence: msg`Every weekday`,
-    outcome: msg`Draft follow-ups`,
-    keywords: [
-      "lead",
-      "leads",
-      "sales",
-      "prospect",
-      "deal",
-      "crm",
-      "follow",
-      "customer",
-      "client",
-    ],
     names: [msg`Lead follow-up`, msg`Deal keeper`],
     job: msg`Spots leads that went quiet and drafts a follow-up.`,
     brief: {
@@ -287,22 +179,8 @@ export const agentTemplates: readonly AgentTemplate[] = [
   },
   {
     key: "documents",
-    icon: FileDocIcon,
     label: msg`Summarise documents`,
     description: msg`Turns long documents into the points that matter.`,
-    cadence: msg`When asked`,
-    outcome: msg`Write a summary`,
-    keywords: [
-      "document",
-      "documents",
-      "doc",
-      "docs",
-      "summary",
-      "summarise",
-      "summarize",
-      "contract",
-      "read",
-    ],
     names: [msg`Summary writer`, msg`Doc reader`],
     job: msg`Turns long documents into the points that matter.`,
     brief: {
@@ -322,23 +200,8 @@ export const agentTemplates: readonly AgentTemplate[] = [
   },
   {
     key: "day",
-    icon: ListChecksIcon,
     label: msg`Plan the day`,
     description: msg`Lists what matters today from mail, tasks and calendar.`,
-    cadence: msg`Every morning`,
-    outcome: msg`Send the plan`,
-    keywords: [
-      "plan",
-      "planner",
-      "day",
-      "daily",
-      "task",
-      "tasks",
-      "todo",
-      "agenda",
-      "focus",
-      "morning",
-    ],
     names: [msg`Day planner`, msg`Morning brief`],
     job: msg`Lists what matters today from mail, tasks and the calendar.`,
     brief: {
@@ -361,22 +224,3 @@ export const agentTemplates: readonly AgentTemplate[] = [
     },
   },
 ];
-
-const wordBreak = /[^\p{L}\p{N}]+/u;
-
-/** A word long enough to point anywhere: "a" or "my" would match too much. */
-const shortest = 3;
-
-/** The starting points that suit a name best first: those whose words the name has. */
-export const templatesFor = (name: string): readonly AgentTemplate[] => {
-  const words = name
-    .toLowerCase()
-    .split(wordBreak)
-    .filter((word) => word.length >= shortest);
-  const score = (template: AgentTemplate) =>
-    template.keywords.filter((keyword) =>
-      words.some((word) => word.startsWith(keyword) || keyword.startsWith(word))
-    ).length;
-  // A stable sort: equal scores keep the order above.
-  return agentTemplates.toSorted((a, b) => score(b) - score(a));
-};

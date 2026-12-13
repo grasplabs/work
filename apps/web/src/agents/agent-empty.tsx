@@ -103,7 +103,7 @@ export const EmptyAgents = ({
         <li key={key}>
           <FirstRunTask
             to="/agents/new"
-            search={{ way: "manual", template: key }}
+            search={{ template: key }}
             label={i18n._(label)}
             detail={i18n._(detail)}
             mark={<WorkMark kind={mark} />}

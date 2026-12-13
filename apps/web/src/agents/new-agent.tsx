@@ -118,16 +118,6 @@ interface Draft {
   instructions: string;
 }
 
-const blank: Draft = {
-  template: undefined,
-  job: "",
-  name: "",
-  palette: stephensPalette,
-  audience: "nobody",
-  schedule: "asked",
-  instructions: "",
-};
-
 /** One answer a question offers. */
 interface Option {
   value: string;
@@ -174,7 +164,8 @@ const styles = stylex.create({
     position: "relative",
     display: "grid",
     placeItems: "center",
-    aspectRatio: { default: "16 / 7", "@media (width < 40rem)": "4 / 3" },
+    height: "clamp(11rem, 20dvh, 19rem)",
+    alignContent: "center",
     isolation: "isolate",
   },
   words: { display: "grid", gap: space["1"], marginBlockStart: space["3"] },
@@ -416,11 +407,13 @@ const AskedItem = ({
 
 /** The new agent's page: the questions, the agent taking form, and the summary in a Drawer. */
 export const NewAgent = ({
+  initialTemplate,
   personId,
   taken,
   company,
   own,
 }: {
+  initialTemplate?: string | undefined;
   /** The person making it: a schedule chosen here works for them. */
   personId: string;
   /** The names other agents have: core keeps each name to one agent, in any case or accent. */
@@ -435,8 +428,13 @@ export const NewAgent = ({
   const navigate = useNavigate();
   const { failure, run } = useCoreAction();
   const [draft, setDraft] = useState<Draft>({
-    ...blank,
-    // An admin's starts as the company's, as the guided setup's does.
+    template: initialTemplate,
+    job: "",
+    name: "",
+    palette: stephensPalette,
+    schedule: "asked",
+    instructions: "",
+    // An admin's starts as the company's.
     audience: company ? "everyone" : "me",
   });
   const [at, setAt] = useState(0);

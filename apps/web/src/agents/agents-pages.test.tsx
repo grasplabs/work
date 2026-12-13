@@ -24,11 +24,12 @@ import { createRoot } from "react-dom/client";
 import type { Root } from "react-dom/client";
 import { afterEach, describe, expect, it } from "vite-plus/test";
 
+import { CoreTimeoutError } from "../core.ts";
+import { InFrame } from "../frame/in-frame.ts";
+import { Route as NewAgentRoute } from "../routes/_shell.agents.new.tsx";
 import { AgentPage } from "./agent-page.tsx";
 import type { FirstAgentAccess } from "./agent-page.tsx";
 import { AgentsOverview } from "./agents-overview.tsx";
-import { ManualAgent } from "./manual-agent.tsx";
-import { newAgentSearch } from "./new-agent-way.ts";
 import { OwnAgentsCard } from "./own-agents-admin.tsx";
 import { agentsTabOf } from "./tabs.tsx";
 import type { AgentsTab, AgentTab } from "./tabs.tsx";
@@ -43,6 +44,8 @@ import type { AgentsTab, AgentTab } from "./tabs.tsx";
 // anyone else, or what it is told shown to an admin.
 
 Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
+
+await NewAgentRoute.options.component?.preload?.();
 
 const teams = [
   { teamId: "team-finance", name: "Finance" },
@@ -158,9 +161,21 @@ let root: Root | undefined;
 type Asked = unknown[][];
 
 /** `shown` on a page of its own, with core's connections faked to keep what is asked. */
-const mounted = async (shown: ReactNode): Promise<Asked> => {
+const mounted = async (
+  shown: ReactNode,
+  ownAgents = () => ({ on: true }),
+  history = createMemoryHistory({ initialEntries: ["/agents"] })
+): Promise<Asked> => {
   const asked: Asked = [];
   const connections = {
+    ownAgents: async () => {
+      asked.push(["own"]);
+      return await Promise.resolve([]);
+    },
+    agents: async () => {
+      asked.push(["managed"]);
+      return await Promise.resolve([]);
+    },
     changeAgent: async (id: string, input: AgentInput) => {
       await Promise.resolve();
       asked.push(["change", id, input]);
@@ -195,6 +210,10 @@ const mounted = async (shown: ReactNode): Promise<Asked> => {
     },
   };
   const orgSettings = {
+    ownAgents: async () => {
+      asked.push(["setting"]);
+      return await Promise.resolve(ownAgents());
+    },
     updateOwnAgents: async (settings: { on: boolean }) => {
       await Promise.resolve();
       asked.push(["own agents", settings]);
@@ -202,6 +221,7 @@ const mounted = async (shown: ReactNode): Promise<Asked> => {
     },
   };
   const core = {
+    onConnected: () => () => {},
     withSession: async <T,>(
       action: (session: {
         connections: typeof connections;
@@ -219,30 +239,17 @@ const mounted = async (shown: ReactNode): Promise<Asked> => {
       tab: agentsTabOf(search.tab),
     }),
   });
-  const create = createRoute({
+  // Place the file route under this test's root as the generated tree does.
+  const at = {
     getParentRoute: () => rootRoute,
     path: "/agents/new",
-    validateSearch: newAgentSearch,
-    component: (): ReactNode => {
-      const { way, template } = create.useSearch();
-      return way === "manual" ? (
-        <ManualAgent
-          apps={[]}
-          company={false}
-          models={[]}
-          own
-          personId="user-me"
-          taken={[]}
-          teams={[]}
-          templateKey={template}
-        />
-      ) : null;
-    },
-  });
+    id: "/agents/new",
+  };
+  const create = NewAgentRoute.update({ ...NewAgentRoute.options, ...at });
   const router = createRouter({
     routeTree: rootRoute.addChildren([overview, create]),
-    history: createMemoryHistory({ initialEntries: ["/agents"] }),
-    context: { core },
+    history,
+    context: { core, identity: anna },
   });
   const host = document.createElement("div");
   document.body.append(host);
@@ -250,7 +257,9 @@ const mounted = async (shown: ReactNode): Promise<Asked> => {
     root = createRoot(host);
     root.render(
       <I18nProvider i18n={i18n}>
-        <RouterProvider router={router} />
+        <InFrame value>
+          <RouterProvider router={router} />
+        </InFrame>
       </I18nProvider>
     );
     await router.load();
@@ -490,30 +499,88 @@ describe("the company's agents, on pages of their own", () => {
       });
     });
 
-    it("opens a chosen task as an editable draft in setup", async () => {
+    it.each([
+      ["inbox", "Inbox sorter"],
+      ["meetings", "Meeting prep"],
+      ["report", "Weekly reporter"],
+    ])(
+      "starts the first question with %s selected and uses it on Next",
+      async (key, name) => {
+        await mounted(<Overview makes={false} makesOwn managed={undefined} />);
+        await press(
+          document.querySelector(`a[href='/agents/new?template=${key}']`)
+        );
+        expect(document.body.textContent).toContain(
+          "What should the agent do?"
+        );
+        expect(
+          document.querySelector(
+            "[data-slot='questionnaire-item']:not([hidden]) [role='radio'][aria-checked='true']"
+          )
+        ).toBeInstanceOf(HTMLElement);
+        await press(buttonStarting("Next"));
+        expect(document.body.textContent).toContain(name);
+      }
+    );
+
+    it("lets someone choose a starting point when the link names an unknown one", async () => {
+      await mounted(
+        null,
+        undefined,
+        createMemoryHistory({
+          initialEntries: ["/agents/new?template=unknown"],
+        })
+      );
+      expect(document.body.textContent).toContain("What should the agent do?");
+      expect(
+        document.querySelector(
+          "[data-slot='questionnaire-item']:not([hidden]) [role='radio'][aria-checked='true']"
+        )
+      ).toBeNull();
+      expect(buttonStarting("Next")?.disabled).toBeTruthy();
+    });
+
+    it("opens the first chat question from New agent", async () => {
       const asked = await mounted(
         <Overview makes={false} makesOwn managed={undefined} />
       );
-      await press(document.querySelector("a[href*='template=meetings']"));
-      expect(
-        document.querySelector<HTMLInputElement>('input[aria-label="Name"]')
-          ?.value
-      ).toBe("Meeting prep");
-      await press(
-        [...document.querySelectorAll("button")].find(
-          (button) => button.textContent === "Next"
-        )
-      );
-      const job = document.querySelector<HTMLInputElement>(
-        'input[aria-label="What it is for"]'
-      );
-      expect({ job: job?.value, editable: job?.readOnly, asked }).toStrictEqual(
-        {
-          job: "Gathers what to know before each meeting.",
-          editable: false,
-          asked: [],
+      await press(document.querySelector("a[href='/agents/new']"));
+      expect(asked).toStrictEqual([["own"], ["setting"]]);
+      expect(document.body.textContent).toContain("Agents don't answer yet");
+      expect(document.body.textContent).toContain("What should the agent do?");
+      expect(document.body.textContent).toContain("Chase unpaid invoices");
+    });
+
+    it("reads the page again after core was out of reach", async () => {
+      let offline = true;
+      await mounted(
+        <Overview makes={false} makesOwn managed={undefined} />,
+        () => {
+          if (offline) {
+            throw new CoreTimeoutError(1000);
+          }
+          return { on: true };
         }
       );
+      await press(document.querySelector("a[href='/agents/new']"));
+      expect(
+        document.querySelector("a[href='/agents']")?.textContent
+      ).toContain("Agents");
+      offline = false;
+      await press(buttonStarting("Try again"));
+      expect(document.body.textContent).toContain("What should the agent do?");
+    });
+
+    it("returns a member to Agents when their organization turns off personal agents", async () => {
+      const history = createMemoryHistory({ initialEntries: ["/agents"] });
+      const asked = await mounted(
+        <Overview makes={false} makesOwn managed={undefined} />,
+        () => ({ on: false }),
+        history
+      );
+      await press(document.querySelector("a[href='/agents/new']"));
+      expect(asked).toStrictEqual([["own"], ["setting"]]);
+      expect(history.location.pathname).toBe("/agents");
     });
 
     it("shows an admin how many agents of their own each person has and what they cost, never their names, and turns them off", async () => {
