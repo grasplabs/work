@@ -1,4 +1,5 @@
 // @vitest-environment happy-dom
+import { agentInputSchema } from "@grasp-os/shared/agents";
 import type {
   Agent,
   AgentApp,
@@ -44,7 +45,7 @@ import { AgentPage } from "./agent-page.tsx";
 import type { FirstAgentAccess } from "./agent-page.tsx";
 import { ManualAgent, readyFor } from "./manual-agent.tsx";
 import { NewAgent } from "./new-agent.tsx";
-import { faceOf } from "./orb/palette.ts";
+import { faceOf, paletteFrom, stephensPalette } from "./orb/palette.ts";
 import type { CatalogApp } from "./setup/model.ts";
 import { agentTabOf } from "./tabs.tsx";
 import type { AgentTab } from "./tabs.tsx";
@@ -186,10 +187,10 @@ const fakeConnections = () => {
       if (agents.some(({ name }) => name === input.name)) {
         throw new Error("Another agent already has that name.");
       }
+      // As core reads what is said: its look as one of the Orb's.
       const made: Agent = {
         id: `agent-${agents.length}`,
-        ...input,
-        model: input.model ?? null,
+        ...agentInputSchema.parse(input),
         state: "on",
         ownerId: null,
         offeredAt: null,
@@ -212,10 +213,10 @@ const fakeConnections = () => {
     makeOwnAgent: async (input: AgentInput): Promise<Agent> => {
       await Promise.resolve();
       asked.push(["make own", input]);
+      // As core reads what is said: its look as one of the Orb's.
       const made: Agent = {
         id: `agent-${agents.length}`,
-        ...input,
-        model: input.model ?? null,
+        ...agentInputSchema.parse(input),
         state: "on",
         ownerId: "user-me",
         offeredAt: null,
@@ -235,7 +236,7 @@ const fakeConnections = () => {
     changeAgent: async (id: string, input: AgentInput) => {
       await Promise.resolve();
       asked.push(["change", id, input]);
-      changed(id, input);
+      changed(id, agentInputSchema.parse(input));
     },
     deleteAgent: async (id: string) => {
       await Promise.resolve();
@@ -1648,7 +1649,7 @@ describe("an agent's page", () => {
     });
   });
 
-  it("makes an agent of the person's own for someone who isn't an admin, never asking whom it is for, and opens its page", async () => {
+  it("makes an agent of the person's own for someone who isn't an admin, in colours of its own, never asking whom it is for, and opens its page", async () => {
     const fake = fakeConnections();
     const { asked } = fake;
     const router = await shown(fake, "new", false);
@@ -1657,13 +1658,18 @@ describe("an agent's page", () => {
       instructions: claireTold,
       whose: "unasked",
     });
+    // Described in the person's own words, its colours offered as they
+    // were: its own from its name, never Stephen's.
+    const own = faceOf(paletteFrom("Claire"));
     expect({
+      stephens: own === faceOf(stephensPalette),
       asked,
       page: router.state.location.pathname,
       tab: router.state.location.href.includes("tab=instructions"),
     }).toStrictEqual({
+      stephens: false,
       asked: [
-        ["make own", expect.objectContaining({ name: "Claire" })],
+        ["make own", expect.objectContaining({ name: "Claire", face: own })],
         ["told", "agent-1", claireTold],
       ],
       page: "/agents/agent-1",

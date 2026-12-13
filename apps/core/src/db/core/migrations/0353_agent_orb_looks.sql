@@ -2,8 +2,8 @@
 -- `orb-<palette>` (packages/shared/src/agents.ts); after this, every row
 -- holds one. The figures the Orb replaced kept `figure-<shape>-<palette>`,
 -- a shape without a hyphen and one of the same nine palettes: each keeps
--- its palette, its shape dropped. The company's first agent's look is
--- fixed, the Orb's own evergreen. Any other face never named a colour (a
+-- its palette, its shape dropped. The company's first agent is given the
+-- Orb's own evergreen, as Grasp ships it. Any other face never named a colour (a
 -- figure's name alone, drawn in a colour taken from the agent's name): it
 -- is given one of the palettes a new agent can be given (neither evergreen
 -- nor moon) from the last two characters of its ID, so they spread over

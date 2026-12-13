@@ -1,10 +1,11 @@
+import { durations } from "@grasp-os/ui/lib/tokens.values";
 import { describe, expect, it } from "vite-plus/test";
 
 import { orbMotion } from "./engine.ts";
 import type { OrbMotion } from "./engine.ts";
 
 /** Damsko's `duration.open`, in seconds, as the stage passes it. */
-const answer = 0.3;
+const answer = durations.open / 1000;
 const frame = 0.016;
 
 /**
@@ -48,5 +49,23 @@ describe("the Orb's motion", () => {
       cameIn: 0,
       still: { seconds: frame, nearest: 1 },
     });
+  });
+
+  it("turns and sends its sub-agents out after it was painted as a still", () => {
+    const motion = orbMotion(answer);
+    // A still's paint, as the stage makes one.
+    motion.step(frame, true);
+    motion.turn();
+    motion.count(2);
+    motion.split(true);
+    let shown = motion.step(frame, false).frame;
+    // Half an answer on.
+    for (let ran = 1; ran < Math.round(answer / frame / 2); ran += 1) {
+      shown = motion.step(frame, false).frame;
+    }
+    expect({
+      turning: Math.abs(shown.yaw) > 0.5,
+      halfOut: shown.split > 0 && shown.split < 1,
+    }).toStrictEqual({ turning: true, halfOut: true });
   });
 });

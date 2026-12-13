@@ -108,6 +108,8 @@ export interface AgentOrbProps {
   /**
    * A point it looks at, in viewport px (as a pointer event's `clientX` and `clientY`), alive or
    * still: a still turns its eyes within 300 ms and stands again, looking there. Left out, ahead.
+   * The point becomes a direction once, where the Orb is when it is given: a scroll or a move
+   * of the Orb afterwards doesn't turn its eyes again.
    */
   lookAt?: { x: number; y: number };
   /** While it speaks, how loud the voice is now, 0 to 1: asked every frame. Left out, the kit's own speech. */

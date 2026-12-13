@@ -1,4 +1,4 @@
-import { paletteOfFace } from "@grasp-os/shared/agents";
+import { faceFrom } from "@grasp-os/shared/agents";
 import { companyToolClasses } from "@grasp-os/shared/connect";
 import { env } from "cloudflare:workers";
 import { beforeEach, describe, expect, it } from "vite-plus/test";
@@ -258,8 +258,8 @@ describe("the agent builder", setUpTime, () => {
     await changeAgent(plain.id, said({ name: "Quill", face: plainNow?.face }));
     expect({
       moon: moonNow?.face,
-      plain: paletteOfFace(plainNow?.face ?? "") === undefined,
-      blank: paletteOfFace(blankNow?.face ?? "") === undefined,
+      plain: faceFrom(plainNow?.face) === undefined,
+      blank: faceFrom(blankNow?.face) === undefined,
       first: firstNow?.face,
       renamed: await Promise.all(
         [moon.id, plain.id].map(async (id) => await readAgent(env, id))

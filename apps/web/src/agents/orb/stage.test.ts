@@ -475,6 +475,18 @@ describe("the Orbs' stage", () => {
     });
   });
 
+  it("moves a still for its turn and its sub-agents, not only paints where they end", () => {
+    const { orb } = still();
+    inView();
+    untilStill();
+    const ran: number[] = [];
+    orb.turn();
+    ran.push(untilStill());
+    orb.agents(2);
+    ran.push(untilStill());
+    expect(ran.map((count) => count > 2)).toStrictEqual([true, true]);
+  });
+
   it("stands as a still within one answer of stopping being alive", () => {
     const { canvas, orb } = still();
     inView();

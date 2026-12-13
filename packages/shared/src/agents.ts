@@ -30,10 +30,8 @@ export interface Agent {
   id: string;
   /** What people call it. */
   name: string;
-  /**
-   * Its look: `orb-<palette>` (`faceOf`), the colour its Orb is drawn in.
-   */
-  face: string;
+  /** Its look: `orb-<palette>` (`faceOf`), the colour its Orb is drawn in. */
+  face: AgentFace;
   /** One line on what it is for. */
   job: string;
   /** The role it asks the gateway for; null: the model a chat uses anyway. */
@@ -86,20 +84,47 @@ export const agentPalettes = [
 ] as const;
 export type AgentPalette = (typeof agentPalettes)[number];
 
-/** The `face` an agent with `palette` keeps. */
-export const faceOf = (palette: AgentPalette): `orb-${AgentPalette}` =>
-  `orb-${palette}`;
+/** An agent's look: the Orb, in one of its palettes. */
+export type AgentFace = `orb-${AgentPalette}`;
 
-/** The palette a `face` names; undefined for one that names none. */
-export const paletteOfFace = (face: string): AgentPalette | undefined =>
-  agentPalettes.find((palette) => faceOf(palette) === face);
+/** The `face` an agent with `palette` keeps. */
+export const faceOf = (palette: AgentPalette): AgentFace => `orb-${palette}`;
+
+/** The palette each face names. */
+const paletteByFace: Record<AgentFace, AgentPalette> = {
+  "orb-evergreen": "evergreen",
+  "orb-meadow": "meadow",
+  "orb-ember": "ember",
+  "orb-amber": "amber",
+  "orb-ocean": "ocean",
+  "orb-moon": "moon",
+  "orb-dusk": "dusk",
+  "orb-sage": "sage",
+  "orb-clay": "clay",
+};
+
+/** The palette a `face` names. */
+export const paletteOfFace = (face: AgentFace): AgentPalette =>
+  paletteByFace[face];
+
+/** `value` as an agent's face; undefined for anything else. */
+export const faceFrom = (value: unknown): AgentFace | undefined =>
+  agentPalettes.map(faceOf).find((face) => face === value);
 
 /** What an admin says of an agent as they make or change it. */
 export const agentInputSchema = z.strictObject({
   name: z.string().trim().min(1).max(agentNameMax),
   /** Its look, `orb-<palette>`: nothing else is kept. */
-  face: z.string().refine((face) => paletteOfFace(face) !== undefined, {
-    message: "An agent's look is orb- and one of its palettes.",
+  face: z.string().transform((value, context) => {
+    const face = faceFrom(value);
+    if (face === undefined) {
+      context.addIssue({
+        code: "custom",
+        message: "An agent's look is orb- and one of its palettes.",
+      });
+      return z.NEVER;
+    }
+    return face;
   }),
   job: z.string().trim().max(agentJobMax),
   modelRole: z.enum(modelRoles).nullable(),

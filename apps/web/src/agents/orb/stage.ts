@@ -44,6 +44,8 @@ export interface OrbHandle {
   /**
    * Looks at `point` (viewport client px) until told otherwise; null looks ahead
    * again. A still turns its eyes within one answer and stands again, gaze kept.
+   * The point becomes a direction once, from where the Orb is as it is called:
+   * a scroll or a move of the Orb afterwards doesn't turn its eyes again.
    */
   lookAt: (point: { x: number; y: number } | null) => void;
   /** Speech driven by this level, 0 to 1, asked every frame; undefined for the kit's own. */

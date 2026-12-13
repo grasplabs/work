@@ -129,8 +129,8 @@ export interface Live {
    * agent's own words for their turn are), only taken as a sign they are still talking.
    */
   overheard: (text: string, settled: boolean) => void;
-  /** How loud he is and how loud they are, 0 to 1, as the conversation hears it now. */
-  levels: () => { his: number; theirs: number };
+  /** How loud he is, 0 to 1, as the conversation plays him now. */
+  levels: () => { his: number };
   /** Ends the conversation; again does nothing. */
   close: () => Promise<void>;
 }
@@ -229,7 +229,6 @@ export type StartAgent = (
     | "sendUserActivity"
     | "setMicMuted"
     | "setVolume"
-    | "getInputVolume"
     | "getOutputVolume"
     | "endSession"
   >
@@ -753,13 +752,7 @@ export const joinAgent = async (
           heardAt = performance.now();
         }
       },
-      levels: () =>
-        closed
-          ? { his: 0, theirs: 0 }
-          : {
-              his: conversation.getOutputVolume(),
-              theirs: conversation.getInputVolume(),
-            },
+      levels: () => ({ his: closed ? 0 : conversation.getOutputVolume() }),
       type: (text) => {
         if (closed || ending !== null) {
           return;

@@ -1,5 +1,6 @@
 import { firstAgentId } from "@grasp-os/shared/agents";
 import type {
+  AgentFace,
   Agent,
   AgentDetails,
   AgentSettings,
@@ -98,7 +99,7 @@ interface Shown {
   name: string;
   job: string;
   /** The look it was given, as core keeps it. */
-  face: string;
+  face: AgentFace;
   /** Whether it answers, for one of the person's own; undefined for any other. */
   own?: Agent["state"];
   /** As an admin reads it; undefined for anyone else. */

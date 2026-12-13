@@ -1,3 +1,4 @@
+import type { AgentFace } from "@grasp-os/shared/agents";
 import type { AppAddressKind } from "@grasp-os/shared/app-addresses";
 import { appWebhookEvents } from "@grasp-os/shared/app-webhooks";
 import type { AppWebhookEvent } from "@grasp-os/shared/app-webhooks";
@@ -3044,7 +3045,9 @@ export const agents = sqliteTable(
      * with every name.
      */
     nameKey: text("name_key"),
-    face: text().notNull(),
+    // Only ever `orb-<palette>`: every write is checked against
+    // `agentInputSchema`, and migration 0353 gave each older look one.
+    face: text().$type<AgentFace>().notNull(),
     job: text().notNull(),
     modelRole: text("model_role", { enum: modelRoles }),
     /** The model its turns use, `<provider>/<model>`; null: the asker's own. */

@@ -836,17 +836,16 @@ export const orbMotion = (answer: number): OrbMotion => {
     count: (value) => {
       m.agents = clamp(Math.round(value) || 1, 1, 3);
     },
+    // Whether these move or show at once is decided as the next frame is
+    // stepped (calm or not), never by how the last one was.
     split: (out) => {
       m.spawning = out;
       if (m.separation === 0) {
         m.activeCount = m.agents;
       }
-      if (m.calm) {
-        m.separation = out ? 1 : 0;
-      }
     },
     turn: () => {
-      if (!m.calm && m.turnAge >= kitTurn) {
+      if (m.turnAge >= kitTurn) {
         m.turnAge = 0;
       }
     },

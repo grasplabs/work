@@ -1,5 +1,5 @@
 import { agentPalettes, paletteOfFace } from "@grasp-os/shared/agents";
-import type { AgentPalette } from "@grasp-os/shared/agents";
+import type { AgentFace, AgentPalette } from "@grasp-os/shared/agents";
 
 // Every agent is drawn as the Orb (agent-orb.tsx), in one colour of its
 // own. Its palette is kept in the agent's `face`, as `orb-<palette>`
@@ -9,7 +9,7 @@ import type { AgentPalette } from "@grasp-os/shared/agents";
 // moon's slate, which is too near the grey an Orb sleeps in.
 
 export { agentPalettes, faceOf } from "@grasp-os/shared/agents";
-export type { AgentPalette } from "@grasp-os/shared/agents";
+export type { AgentFace, AgentPalette } from "@grasp-os/shared/agents";
 
 /**
  * The colour each palette's Orb is drawn in (the Orb takes `#RRGGBB`): the
@@ -57,10 +57,6 @@ const hashOf = (seed: string): number => {
 export const paletteFrom = (seed: string): AgentPalette =>
   newPalettes[hashOf(seed) % newPalettes.length] ?? "meadow";
 
-/**
- * The palette an agent's `face` keeps. Every stored face names one: core
- * refuses any other, and its migration gave one to each face from before
- * the Orb. Stephen's only reads a face that names none, which none does.
- */
-export const paletteOf = ({ face }: { face: string }): AgentPalette =>
-  paletteOfFace(face) ?? stephensPalette;
+/** The palette an agent's `face` keeps. */
+export const paletteOf = ({ face }: { face: AgentFace }): AgentPalette =>
+  paletteOfFace(face);

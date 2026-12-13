@@ -446,7 +446,7 @@ const dayStart = (ago: number): number =>
 const seedAgent = async (state: "on" | "paused" | "deleted"): Promise<void> => {
   const id = `agent-${crypto.randomUUID()}`;
   await env.DB.prepare(
-    "INSERT INTO agents (id, name, name_key, face, job, state, made_by, made_at, changed_by, changed_at) VALUES (?, ?, ?, 'f', 'j', ?, 'user-ada', ?, 'user-ada', ?)"
+    "INSERT INTO agents (id, name, name_key, face, job, state, made_by, made_at, changed_by, changed_at) VALUES (?, ?, ?, 'orb-evergreen', 'j', ?, 'user-ada', ?, 'user-ada', ?)"
   )
     .bind(id, id, id, state, Date.now(), Date.now())
     .run();

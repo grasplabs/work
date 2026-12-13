@@ -11,7 +11,7 @@ import * as stylex from "@stylexjs/stylex";
 
 import { AgentOrb } from "./orb/agent-orb.tsx";
 import { agentPalettes, faceOf, paletteOf } from "./orb/palette.ts";
-import type { AgentPalette } from "./orb/palette.ts";
+import type { AgentFace, AgentPalette } from "./orb/palette.ts";
 import { SectionCard } from "./section-card.tsx";
 import { SettingRow } from "./setting-row.tsx";
 
@@ -19,7 +19,8 @@ import { SettingRow } from "./setting-row.tsx";
 // figure and color"): its Orb as it looks now beside its colours, chosen by
 // name, so the Orb shows what is chosen. Every agent is the Orb (orb/);
 // its colour is kept in the agent's `face` (orb/palette.ts). Never on the
-// company's first agent, whose look is fixed.
+// company's first agent: its page offers no Look, and Grasp ships it in the
+// Orb's own evergreen.
 
 const styles = stylex.create({
   control: { width: "12rem", maxWidth: "100%" },
@@ -51,7 +52,7 @@ export const AgentLook = ({
   /** Whether it may be changed now. */
   can: boolean;
   /** Takes the face picked, for the Edit dialog to save with the rest. */
-  pick: (face: string) => void;
+  pick: (face: AgentFace) => void;
 }) => {
   const { t } = useLingui();
   const palette = paletteOf(agent);

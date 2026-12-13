@@ -480,33 +480,40 @@ export const NewAgent = ({
   const take = (given: QuestionAnswer, of: Step): Draft => {
     const [value] = given.values;
     const typed = given.words.trim();
+    // A colour of its own from its name, so two agents made in a row
+    // differ and none is Stephen's, until colours were chosen.
+    const chosenLook = answers.palette !== undefined;
+    const paletteFor = (name: string) =>
+      chosenLook ? draft.palette : paletteFrom(name);
     const byStep: Record<Step, () => Draft> = {
       job: () => {
         const chosen = agentTemplates.find(({ key }) => key === value);
         if (chosen === undefined || given.other) {
-          return { ...draft, template: undefined, job: typed };
+          return {
+            ...draft,
+            template: undefined,
+            job: typed,
+            palette: paletteFor(draft.name),
+          };
         }
         // Another starting point brings its own name, unless this one's was kept.
         const name =
           chosen.key === draft.template && draft.name !== ""
             ? draft.name
             : (freeNames(chosen)[0] ?? "");
-        // A colour of its own from the start, so two agents made in a row
-        // differ, until colours were chosen.
-        const chosenLook = answers.palette !== undefined;
         return {
           ...draft,
           template: chosen.key,
           job: i18n._(chosen.job),
           name,
-          palette: chosenLook ? draft.palette : paletteFrom(name),
+          palette: paletteFor(name),
           instructions: instructionsOf(briefOf(chosen, i18n), i18n),
         };
       },
-      name: () => ({
-        ...draft,
-        name: given.other || value === undefined ? typed : value,
-      }),
+      name: () => {
+        const name = given.other || value === undefined ? typed : value;
+        return { ...draft, name, palette: paletteFor(name) };
+      },
       audience: () => ({
         ...draft,
         audience: value === "everyone" || value === "me" ? value : "nobody",
