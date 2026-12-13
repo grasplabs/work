@@ -54,7 +54,7 @@ const problemWords: Record<Problem, MessageDescriptor> = {
   blocked: msg`Your browser doesn't let Grasp use the microphone. Allow it in the browser's settings to dictate.`,
   missing: msg`No microphone was found.`,
   unavailable: msg`Dictation isn't set up here yet.`,
-  limited: msg`You've dictated as much as you can today.`,
+  limited: msg`Today's dictation time is used up. Type your message; you can dictate again tomorrow.`,
   failed: msg`Dictation stopped. What you said is kept.`,
   lost: msg`Dictation stopped because the microphone was disconnected. What you said is kept.`,
   hidden: msg`Dictation stopped because you left this tab. What you said is kept.`,

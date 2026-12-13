@@ -1102,7 +1102,7 @@ describe("dictating in the box", () => {
         await fake.give();
         fake.line().options.onRefused?.("transcription.limited");
       },
-      "You've dictated as much as you can today.",
+      "Today's dictation time is used up. Type your message; you can dictate again tomorrow.",
     ],
   ] as const)(
     "tells the person when it stops for %s",
