@@ -4,11 +4,9 @@ import type {
   SkillShareItem,
   StoppedEventsItem,
 } from "@grasp-os/shared/waiting";
-import { i18n } from "@lingui/core";
 import { t } from "@lingui/core/macro";
 
 import { requestAsker, requestQuestion } from "../activity/pending.tsx";
-import { attributeLabelOf } from "../brain/attribute-labels.ts";
 import { eventNameOf } from "../connections/event-names.ts";
 import {
   connectionLabel,
@@ -256,23 +254,6 @@ const askText = (subject: AskSubject, directory: Directory): ItemText => {
   }
 };
 
-/** What a fact sources disagree on is about, as Home names it. */
-const conflictSubject = ({
-  fact,
-  you,
-}: Extract<HomeSubject, { kind: "conflict" }>): string => {
-  if (you) {
-    return t({
-      message: "You",
-      context: "the person themselves, as the Brain names them",
-    });
-  }
-  if (fact.about.unreadable) {
-    return t`Something you corrected, which you can no longer read`;
-  }
-  return fact.about.name ?? t`Without a name`;
-};
-
 /** What Home calls the item, by its kind. */
 export const itemText = (
   subject: HomeSubject,
@@ -315,14 +296,6 @@ export const itemText = (
     case "openQuestion": {
       const { question, owner } = subject.notification;
       return { title: question, context: owner, target: { kind: "brain" } };
-    }
-    case "conflict": {
-      const name = conflictSubject(subject);
-      return {
-        title: t`Which is right about ${name}?`,
-        context: attributeLabelOf(subject.fact.attribute, i18n),
-        target: { kind: "memory", entity: subject.fact.about.entity },
-      };
     }
     case "signInAgain": {
       const { connection, integration } = subject;

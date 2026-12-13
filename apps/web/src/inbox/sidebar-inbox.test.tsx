@@ -186,11 +186,13 @@ const shown = async (
     const drawn = useSyncExternalStore(onRedraw, () => drawnFor);
     const read = useWaitingFeed(drawn);
     const conflicts = useWaitingConflicts(drawn);
-    // As the sidebar counts it, the facts theirs to settle among it.
+    // As the sidebar counts it; the facts theirs to settle as Home's last
+    // line and Memories' To check count them.
     return (
-      <output>
-        {read === undefined ? "" : countOpenHomeItems(read, conflicts)}
-      </output>
+      <>
+        <output>{read === undefined ? "" : countOpenHomeItems(read)}</output>
+        <output data-to-check="">{conflicts?.length ?? ""}</output>
+      </>
     );
   };
   const rootRoute = createRootRoute({ component: Frame });
@@ -354,7 +356,7 @@ describe("the sidebar's Home count", () => {
       [open, open],
     ]);
     await vi.waitFor(() => {
-      expect(counted()).toBe("1");
+      expect(document.querySelector("[data-to-check]")?.textContent).toBe("1");
     });
   });
 });

@@ -42,10 +42,7 @@ import type { Root } from "react-dom/client";
 
 import { ChatFooter } from "../chat/chat-body.tsx";
 import { GlobalChatProvider, useGlobalChat } from "../chat/global-chat.tsx";
-import {
-  useWaitingConflicts,
-  useWaitingFeed,
-} from "../inbox/sidebar-inbox.tsx";
+import { useWaitingFeed } from "../inbox/sidebar-inbox.tsx";
 import { Route as homeRoute } from "../routes/_shell.inbox.tsx";
 import { tabOn } from "../test-core.ts";
 import { untilShown } from "../test-dom.ts";
@@ -95,11 +92,10 @@ const ChatBox = () => <ChatFooter chat={useGlobalChat()} listening={false} />;
 /** The frame's count of what waits, as the sidebar's Home row shows it, and the chat's box. */
 const Frame = ({ who }: { who: Identity }) => {
   const feed = useWaitingFeed(who);
-  const conflicts = useWaitingConflicts(who);
   return (
     <>
       {feed === undefined ? null : (
-        <span data-sidebar-count="">{countOpenHomeItems(feed, conflicts)}</span>
+        <span data-sidebar-count="">{countOpenHomeItems(feed)}</span>
       )}
       <Outlet />
       <ChatBox />
@@ -626,10 +622,6 @@ export const openHome = async ({
           await Promise.resolve();
         });
       };
-    },
-    /** Someone else settled every disagreement meanwhile: core lists none. */
-    settledElsewhere: () => {
-      disagreeing = [];
     },
     /** Core's disagreements fail from their second page on, which their first now names. */
     failsOnPageTwo: () => {

@@ -10,8 +10,8 @@ import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
 import type { CoreConnection } from "../core-connection.ts";
 import { timeoutMs } from "../core.ts";
-import { homeItemsOf } from "../home/home-items.ts";
 import { withSessionOn } from "../test-core.ts";
+import { conflictItemId } from "./conflicts.ts";
 import { readWaiting } from "./read-waiting.ts";
 
 // What waits for the person, read for Home, which marks the
@@ -216,7 +216,7 @@ const pagedAs =
 const page = (...ids: string[]): BrainContestedFact[] =>
   ids.flatMap((id) => contested.filter(({ about }) => about.entity.id === id));
 
-/** The conflicts on the Home of someone of `role`, as core lists `contested` in `pages`. */
+/** The facts someone of `role` has to settle, as core lists `contested` in `pages`. */
 const conflictsFor = async (
   role: Identity["role"],
   listed: (
@@ -247,26 +247,23 @@ const conflictsFor = async (
   const who = { ...identity, role };
   const waiting = await readWaiting(core, who);
   return waiting.state === "ready"
-    ? homeItemsOf(waiting.data)
-        .openItems.filter(({ subject }) => subject.kind === "conflict")
-        .map(({ id, title }) => `${id} ${title}`)
+    ? (waiting.data.conflicts ?? []).map(({ about, attribute }) =>
+        conflictItemId(about.entity, attribute)
+      )
     : [];
 };
 
-describe("what sources disagree on, read for Home", () => {
-  it("waits on the Home of whoever settles it: theirs alone always, the company's for an admin or one who wrote a side, never once settled", async () => {
+describe("what sources disagree on, read for Home's line and Memories' To check", () => {
+  it("waits on whoever settles it: theirs alone always, the company's for an admin or one who wrote a side, never once settled", async () => {
     expect({
       member: await conflictsFor("user"),
       admin: await conflictsFor("admin"),
     }).toStrictEqual({
-      member: [
-        "conflict:shared:Globex#status Which is right about Globex?",
-        "conflict:own:e-me#status Which is right about You?",
-      ],
+      member: ["conflict:own:e-me#status", "conflict:shared:Globex#status"],
       admin: [
-        "conflict:shared:Acme#status Which is right about Acme?",
-        "conflict:shared:Globex#status Which is right about Globex?",
-        "conflict:own:e-me#status Which is right about You?",
+        "conflict:own:e-me#status",
+        "conflict:shared:Acme#status",
+        "conflict:shared:Globex#status",
       ],
     });
   });
@@ -281,8 +278,8 @@ describe("what sources disagree on, read for Home", () => {
         ])
       )
     ).resolves.toStrictEqual([
-      "conflict:shared:Globex#status Which is right about Globex?",
-      "conflict:own:e-me#status Which is right about You?",
+      "conflict:shared:Globex#status",
+      "conflict:own:e-me#status",
     ]);
   });
 
@@ -295,7 +292,7 @@ describe("what sources disagree on, read for Home", () => {
     });
 
     expect({ listed, asked }).toStrictEqual({
-      listed: ["conflict:shared:Globex#status Which is right about Globex?"],
+      listed: ["conflict:shared:Globex#status"],
       asked: [null, again],
     });
   });

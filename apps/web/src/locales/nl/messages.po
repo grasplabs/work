@@ -5753,10 +5753,6 @@ msgctxt "a table's columns"
 msgid "Columns"
 msgstr "Kolommen"
 
-#: src/home/home-greeting.tsx
-msgid "Come back later, or I'll let you know as soon as something needs you."
-msgstr "Kom later terug, of ik laat het je weten zodra iets je nodig heeft."
-
 #: src/inbox/decision-confirmation.tsx
 msgctxt "a comment on an answer to a decision"
 msgid "Comment"
@@ -19828,7 +19824,6 @@ msgstr "Klopt er iets niet of mist er iets? Ga terug en laat het weten in je fee
 
 #: src/brain/memory-document.tsx
 #: src/brain/memory-words.tsx
-#: src/home/home-item-text.ts
 msgid "Something you corrected, which you can no longer read"
 msgstr "Iets wat je hebt gecorrigeerd en niet meer mag lezen"
 
@@ -25915,7 +25910,6 @@ msgid "Which invoices are overdue, and by how much in all?"
 msgstr "Welke facturen zijn te laat, en voor hoeveel in totaal?"
 
 #: src/brain/memories-page.tsx
-#: src/home/home-item-text.ts
 msgid "Which is right about {name}?"
 msgstr "Wat klopt er over {name}?"
 
@@ -26213,7 +26207,6 @@ msgstr "Binnen het uur na de stap ervoor"
 
 #: src/brain/memory-document.tsx
 #: src/brain/memory-words.tsx
-#: src/home/home-item-text.ts
 msgid "Without a name"
 msgstr "Zonder naam"
 
@@ -26551,7 +26544,6 @@ msgstr "Jij"
 
 #: src/brain/memory-document.tsx
 #: src/brain/memory-words.tsx
-#: src/home/home-item-text.ts
 msgctxt "the person themselves, as the Brain names them"
 msgid "You"
 msgstr "Jij"

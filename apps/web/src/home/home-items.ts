@@ -9,7 +9,6 @@ import type {
 } from "@grasp-os/shared/waiting";
 
 import type { Directory } from "../directory.ts";
-import { conflictItemId } from "../inbox/conflicts.ts";
 import type { WaitingRead } from "../inbox/read-waiting.ts";
 import type { Target } from "../inbox/target-link.tsx";
 import { itemText } from "./home-item-text.ts";
@@ -39,8 +38,8 @@ export interface EveryonesOutcomeItem {
 }
 
 /**
- * A fact sources disagree on that is the person's to settle (`inbox/conflicts.ts`): read beside
- * the feed from the Brain, so it is never set aside, only settled.
+ * A fact sources disagree on that is the person's to settle (`inbox/conflicts.ts`), drawn on
+ * Home's decision body on Brain's Memories page (To check), never on Home.
  */
 export interface ConflictHomeItem {
   kind: "conflict";
@@ -53,7 +52,7 @@ export interface ConflictHomeItem {
 }
 
 /** What an item on Home was made from. */
-export type HomeSubject = WaitingItem | EveryonesOutcomeItem | ConflictHomeItem;
+export type HomeSubject = WaitingItem | EveryonesOutcomeItem;
 
 /** The body an item is drawn on: to approve, to decide, or to know. */
 export type HomeBodyKind = "action" | "decision" | "notice";
@@ -70,7 +69,6 @@ const bodyKinds: Readonly<Record<HomeSubject["kind"], HomeBodyKind>> = {
   bindingApproval: "decision",
   skillShare: "decision",
   everyonesOutcome: "decision",
-  conflict: "decision",
   stoppedSchedule: "notice",
   workflowChanged: "notice",
   packageNotice: "notice",
@@ -130,11 +128,13 @@ const backAt = ({ state }: HomeItem): string =>
 export const openWaitingItems = (feed: WaitingFeed): WaitingItem[] =>
   feed.items.filter(({ id }) => feed.itemStates[id] === undefined);
 
-/** How many things wait on the person now, the facts theirs to settle among them: Home's count and the sidebar's. */
-export const countOpenHomeItems = (
-  feed: WaitingFeed,
-  conflicts: readonly BrainContestedFact[] = []
-): number => openWaitingItems(feed).length + conflicts.length;
+/**
+ * How many things wait on the person now: Home's count and the sidebar's.
+ * The facts their sources disagree on are not among them: those wait in
+ * Brain's Memories (To check).
+ */
+export const countOpenHomeItems = (feed: WaitingFeed): number =>
+  openWaitingItems(feed).length;
 
 /** One item on Home, from what it was made of. */
 const homeItemOf = (
@@ -142,8 +142,7 @@ const homeItemOf = (
   directory: Directory,
   feed: WaitingFeed
 ): HomeItem => {
-  const inFeed =
-    subject.kind !== "everyonesOutcome" && subject.kind !== "conflict";
+  const inFeed = subject.kind !== "everyonesOutcome";
   return {
     id: subject.id,
     subject,
@@ -172,35 +171,13 @@ const everyonesOf = ({
       everyonesOutcomes?.people.get(listing.onBehalfOf) ?? listing.onBehalfOf,
   }));
 
-/** The facts sources disagree on, as Home lists them: each at its newest side. */
-const conflictsOf = (
-  read: Pick<WaitingRead, "feed" | "conflicts" | "ownEntity">
-): ConflictHomeItem[] =>
-  (read.conflicts ?? []).map((fact) => ({
-    kind: "conflict",
-    id: conflictItemId(fact.about.entity, fact.attribute),
-    at:
-      fact.sides
-        .map((side) => side.learnedAt)
-        .toSorted()
-        .at(-1) ?? read.feed.readAt,
-    urgent: false,
-    fact,
-    you:
-      fact.about.entity.store === "own" &&
-      fact.about.entity.id === read.ownEntity,
-  }));
-
 /** Home's items from what it read, each in its place. */
 export const homeItemsOf = (
-  read: Pick<
-    WaitingRead,
-    "feed" | "directory" | "everyonesOutcomes" | "conflicts" | "ownEntity"
-  >
+  read: Pick<WaitingRead, "feed" | "directory" | "everyonesOutcomes">
 ): HomeItems => {
   const { feed, directory } = read;
-  const items = [...feed.items, ...everyonesOf(read), ...conflictsOf(read)].map(
-    (subject) => homeItemOf(subject, directory, feed)
+  const items = [...feed.items, ...everyonesOf(read)].map((subject) =>
+    homeItemOf(subject, directory, feed)
   );
   return {
     openItems: items

@@ -2003,44 +2003,35 @@ describe("Home", () => {
     });
   });
 
-  it("reads what waits again, the sidebar's count with it, when a disagreement was settled elsewhere before Keep", async () => {
-    const { settledElsewhere } = await openHome({
+  it("leaves the facts sources disagree on off Home and its counts", async () => {
+    await openHome({
       items: [heldWrite()],
       contested: [disagreement],
     });
-    const before = counts();
-    settledElsewhere();
 
-    await press(
-      buttonIn(
-        card("conflict:own:e-acme#status"),
-        "Keep this one: Acme is active"
-      )
-    );
-    await vi.waitFor(() => {
-      expect(counts()).toStrictEqual({ home: 1, sidebar: 1 });
-    });
-
-    expect({ before, said: said() }).toStrictEqual({
-      before: { home: 2, sidebar: 2 },
-      said: "This was settled or changed elsewhere. Look at it again in Memories.",
+    expect({
+      counts: counts(),
+      cards: [
+        ...document.querySelectorAll<HTMLElement>("[data-home-item]"),
+      ].map((each) => each.dataset.homeItem),
+      said: document.body.textContent.includes("One thing is waiting for you."),
+    }).toStrictEqual({
+      counts: { home: 1, sidebar: 1 },
+      cards: ["heldWrite:write-1"],
+      said: true,
     });
   });
 
-  it("keeps the sidebar's count of disagreements, and warns on Home, when reading them fails part-way", async () => {
+  it("warns on Home, keeping the sidebar's count, when reading the facts to check fails part-way", async () => {
     const { failsOnPageTwo, readAgain } = await openHome({
       items: [heldWrite()],
       contested: [disagreement],
     });
-    const before = counts();
     failsOnPageTwo();
 
     await readAgain();
 
-    expect({ before, sidebar: counts().sidebar }).toStrictEqual({
-      before: { home: 2, sidebar: 2 },
-      sidebar: 2,
-    });
+    expect(counts().sidebar).toBe(1);
     expect(document.body.textContent).toContain(
       "Grasp can't be reached right now. Try again in a moment."
     );

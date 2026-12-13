@@ -63,13 +63,11 @@ export const Route = createFileRoute("/_shell/inbox")({
         keepRead(core, conflictsFor(identity.role), waiting.data.conflicts);
       }
     }
-    // Never displace a reminder, an admin's follow-up, a disagreement or a
-    // failed read.
+    // Never displace a reminder, an admin's follow-up or a failed read.
     const suite =
       waiting.state === "ready" &&
       waiting.data.notRead.length === 0 &&
       waiting.data.feed.items.length === 0 &&
-      (waiting.data.conflicts ?? []).length === 0 &&
       (waiting.data.everyonesOutcomes?.listed.length ?? 0) === 0
         ? await account
         : undefined;

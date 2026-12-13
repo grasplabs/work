@@ -34,7 +34,8 @@ import { homeStyles } from "./home-styles.ts";
 // of the visit, saying what became of it, while Home reads again
 // (home-departed.ts); the card the address names comes into view
 // (home-addressed.ts). The count here and the sidebar's are the same read
-// (`countOpenHomeItems`).
+// (`countOpenHomeItems`). The facts sources disagree on wait in Brain's
+// Memories (To check), not on Home.
 
 // The shared clock ticks each minute and when the tab becomes visible.
 // Only bring back due cards still open for this person. A full reload
@@ -148,7 +149,7 @@ export const HomePage = ({
             <div {...stylex.props(homeStyles.left)}>
               <HomeGreeting
                 name={name}
-                open={countOpenHomeItems(read.feed, read.conflicts)}
+                open={countOpenHomeItems(read.feed)}
                 complete={notLoaded.length === 0}
               />
               <HomeBriefSection identity={identity} suites={suites} />
