@@ -5244,6 +5244,10 @@ msgstr "Choisissez un fournisseur."
 msgid "Choose a source."
 msgstr "Choisissez une source."
 
+#: src/agents/first-agent.tsx
+msgid "Choose a task you'd like your agent to handle for you."
+msgstr "Choisissez une tâche que vous aimeriez confier à votre agent."
+
 #: src/settings/directory-placement.tsx
 msgid "Choose a team"
 msgstr "Choisissez une équipe"
@@ -15540,10 +15544,6 @@ msgstr "Personnel ou pour toute l'entreprise"
 #: src/apps/preview-controls.tsx
 msgid "Phone"
 msgstr "Téléphone"
-
-#: src/agents/first-agent.tsx
-msgid "Pick a job or describe your own. Agents don't answer in chats or Teams yet."
-msgstr "Choisissez une tâche ou décrivez la vôtre. Les agents ne répondent pas encore dans les chats ou dans Teams."
 
 #: src/apps/field-editor.tsx
 msgid "Pick a table"

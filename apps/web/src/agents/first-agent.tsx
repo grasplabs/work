@@ -17,7 +17,7 @@ export const FirstAgent = () => {
   return (
     <FirstRun
       title={t`Set up your first agent`}
-      description={t`Pick a job or describe your own. Agents don't answer in chats or Teams yet.`}
+      description={t`Choose a task you'd like your agent to handle for you.`}
       headingLevel={2}
       items={[
         mark("microsoft"),
