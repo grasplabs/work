@@ -310,11 +310,28 @@ const escape = async () => {
 
 const focused = () => document.activeElement?.textContent.trim();
 
-const suiteChoices = () => [
-  ...document.querySelectorAll<HTMLElement>(
-    '[role="dialog"] [aria-label="Work accounts"] button'
-  ),
-];
+/** Opens Home's setup from the first run, its reads settled. */
+const openSetup = async () => {
+  await press(buttonIn(document, "Set up Home"));
+  await act(async () => {
+    for (let tick = 0; tick < 10; tick += 1) {
+      // oxlint-disable-next-line no-await-in-loop -- one tick after another
+      await Promise.resolve();
+    }
+  });
+};
+
+/** The setup's parts by their titles, and each row's name and what ends it. */
+const setup = () =>
+  [...document.querySelectorAll('[role="dialog"] section')].map((part) => ({
+    title: part.querySelector("h3")?.textContent,
+    rows: [...part.querySelectorAll("[data-slot='item-content']")].map(
+      (content) => [
+        content.textContent,
+        content.nextElementSibling?.textContent,
+      ]
+    ),
+  }));
 
 describe("Home", () => {
   afterEach(() => {
@@ -328,57 +345,61 @@ describe("Home", () => {
     vi.unstubAllGlobals();
   });
 
-  it("asks which suite in a dialog beside a shared account and starts personal sign-in for the chosen one", async () => {
+  it("sets Home up in one dialog, the work account to connect as the person beside a shared one, then other apps, and starts personal sign-in for the chosen one", async () => {
     const { asked } = await openHome({
       items: [],
       who: admin,
       accounts: [{ scope: "shared", status: "active" }],
     });
-    await press(buttonIn(document, "Connect my account"));
-    const choices = [
-      ...document.querySelectorAll<HTMLElement>(
-        '[role="dialog"] [aria-label="Work accounts"] button'
-      ),
-    ];
-    expect(choices.map((choice) => choice.textContent)).toStrictEqual([
-      "Google Workspace",
-      "Microsoft 365",
-    ]);
-    await press(choices[1]);
+    await openSetup();
+    const parts = setup();
+    await press(buttonIn(document, "Connect Microsoft 365"));
     await press(buttonIn(document, "Sign in to Microsoft 365"));
-    expect(asked.starts).toStrictEqual([
-      {
-        provider: "microsoft",
-        scope: "personal",
-        returnTo: "/connectors/native:microsoft",
-      },
-    ]);
+    expect({ parts, starts: asked.starts }).toStrictEqual({
+      parts: [
+        {
+          title: "Work account",
+          rows: [
+            ["Google Workspace", "Connect"],
+            ["Microsoft 365", "Connect"],
+          ],
+        },
+        { title: "Connectors", rows: [] },
+      ],
+      starts: [
+        {
+          provider: "microsoft",
+          scope: "personal",
+          returnTo: "/connectors/native:microsoft",
+        },
+      ],
+    });
   });
 
-  it("closes the choice of account on Escape with focus back on its button, and asks afresh next time", async () => {
+  it("closes the setup on Escape with focus back on its button, and shows it afresh next time", async () => {
     const { asked } = await firstRun();
-    await press(buttonIn(document, "Connect my account"));
+    await openSetup();
     await escape();
     const closed = {
       focus: focused(),
       dialog: document.querySelector('[role="dialog"]'),
     };
-    await press(buttonIn(document, "Connect my account"));
+    await openSetup();
     expect({
       closed,
-      again: suiteChoices().map((choice) => choice.textContent),
+      again: setup().map(({ title }) => title),
       starts: asked.starts,
     }).toStrictEqual({
-      closed: { focus: "Connect my account", dialog: null },
-      again: ["Google Workspace", "Microsoft 365"],
+      closed: { focus: "Set up Home", dialog: null },
+      again: ["Work account", "Connectors"],
       starts: [],
     });
   });
 
-  it("puts focus back on Connect my account when the chosen suite's sign-in is cancelled", async () => {
+  it("puts focus back on Set up Home when the chosen account's sign-in is cancelled", async () => {
     const { asked } = await firstRun();
-    await press(buttonIn(document, "Connect my account"));
-    await press(suiteChoices()[1]);
+    await openSetup();
+    await press(buttonIn(document, "Connect Microsoft 365"));
     const signIn = buttonIn(document, "Sign in to Microsoft 365") !== undefined;
     await escape();
     expect({
@@ -388,7 +409,7 @@ describe("Home", () => {
       starts: asked.starts,
     }).toStrictEqual({
       signIn: true,
-      focus: "Connect my account",
+      focus: "Set up Home",
       dialog: null,
       starts: [],
     });
@@ -488,12 +509,13 @@ describe("Home", () => {
     });
   });
 
-  it("opens the only offered suite directly after disconnecting", async () => {
+  it("opens the only offered suite's sign-in from the setup after disconnecting", async () => {
     const { asked } = await openHome({
       items: [],
       providers: ["google"],
       accounts: [{ scope: "personal", status: "disconnected" }],
     });
+    await openSetup();
     await press(buttonIn(document, "Connect Google Workspace"));
     await press(buttonIn(document, "Sign in to Google Workspace"));
     expect(asked.starts).toStrictEqual([
