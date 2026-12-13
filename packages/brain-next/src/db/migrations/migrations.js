@@ -34,6 +34,7 @@ import m0031 from './0031_person_erasure_events.sql';
 import m0032 from './0032_events_system.sql';
 import m0033 from './0033_memory_replacements.sql';
 import m0034 from './0034_older_release_rows.sql';
+import m0035 from './0035_empty_senator_kelly.sql';
 
   export default {
     journal,
@@ -72,7 +73,8 @@ m0030,
 m0031,
 m0032,
 m0033,
-m0034
+m0034,
+m0035
     }
   }
   

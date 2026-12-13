@@ -1,9 +1,9 @@
-import { syncContentSchema } from "@grasp-os/shared/sync";
+import { syncAboutSchema, syncContentSchema } from "@grasp-os/shared/sync";
 import { syncItemLimits } from "@grasp-os/shared/sync-limits";
 import { z } from "zod";
 
+import { contentBytes } from "./brain-item.ts";
 import { maxContentBytes } from "./content.ts";
-import { utf8Bytes } from "./protocol.ts";
 
 // What connect takes as a sync of Brain items' content (brain-item.ts,
 // event.ts `ContentDeclaration`): with Zod, which a connector's isolate
@@ -33,16 +33,23 @@ export const syncContentResultSchemaOf = (ids: readonly string[]) =>
       resultType: z.literal("complete"),
       contents: z
         .array(
-          z.strictObject({
-            id: recordIdSchema,
-            content: syncContentSchema.nullable(),
-            version: z
-              .string()
-              .min(1)
-              .max(syncItemLimits.versionLength)
-              .optional(),
-            moved: z.literal(true).optional(),
-          })
+          z
+            .strictObject({
+              id: recordIdSchema,
+              content: syncContentSchema.nullable(),
+              about: syncAboutSchema.optional(),
+              version: z
+                .string()
+                .min(1)
+                .max(syncItemLimits.versionLength)
+                .optional(),
+              moved: z.literal(true).optional(),
+            })
+            .refine(
+              ({ about, content }) =>
+                about === undefined || content?.type === "text",
+              "Only text can carry facts"
+            )
         )
         .max(ids.length),
     })
@@ -55,10 +62,10 @@ export const syncContentResultSchemaOf = (ids: readonly string[]) =>
     }, "Only the IDs asked for, each once")
     .refine(
       ({ contents }) =>
-        // The server weighs each content alone: the brackets and commas
-        // of the list are past its bound.
-        utf8Bytes(JSON.stringify(contents.map(({ content }) => content))) <=
-        maxContentBytes + 2 * contents.length,
+        contents.reduce(
+          (size, { content, about }) => size + contentBytes(content, about),
+          0
+        ) <= maxContentBytes,
       `Their content together at most ${maxContentBytes} bytes of JSON`
     );
 export type SyncContentResult = z.infer<

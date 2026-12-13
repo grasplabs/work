@@ -3,6 +3,9 @@ import type {
   OutboxedConnectorEvent,
 } from "@grasp-os/shared/connect";
 import { sha256Hex } from "@grasp-os/shared/encoding";
+import { syncAboutSchema } from "@grasp-os/shared/sync";
+import type { SyncAbout } from "@grasp-os/shared/sync";
+import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import {
   afterEach,
@@ -18,6 +21,7 @@ import { z } from "zod";
 import { drainAuditOutboxes } from "../src/audit-drains.ts";
 import { recallAs } from "../src/brain-next.ts";
 import { chooseAudience } from "./brain-audiences.ts";
+import { ownStoreOf, sharedStore } from "./brain-next-leaks-harness.ts";
 import { appliedOf, connectWith } from "./brain-sync-libraries-world.ts";
 import {
   budget,
@@ -137,6 +141,7 @@ const ackSchema = z.object({
  * as connect hands a failed one again; each event's text read by its ID.
  */
 const outbox = (texts: Record<string, string>) => {
+  const facts = new Map<string, SyncAbout>();
   const offered = new Map<string, OutboxedConnectorEvent>();
   const acks: z.infer<typeof ackSchema> = {
     done: [],
@@ -207,6 +212,7 @@ const outbox = (texts: Record<string, string>) => {
                 {
                   id,
                   content: { type: "text", text },
+                  about: facts.get(id),
                   ...(version === undefined ? {} : { version }),
                 },
               ];
@@ -232,6 +238,7 @@ const outbox = (texts: Record<string, string>) => {
   });
   return {
     given,
+    facts,
     texts,
     acks,
     named,
@@ -362,6 +369,41 @@ const firstKeyOf = async (
 ): Promise<string> =>
   `${connectionId}/1/${await sha256Hex(JSON.stringify([of, itemId]))}`;
 
+// Only the stored row can show which facts were kept. Ordinary Brain
+// reads continue to return just the text.
+const factsFor = async (
+  at: { owner: Person; colleague: Person },
+  key: string
+) => {
+  const read = async (store: ReturnType<typeof ownStoreOf>) =>
+    await runInDurableObject(store, (_store, state) =>
+      state.storage.sql
+        .exec<{ about: string | null }>(
+          "SELECT about FROM current_versions WHERE source = ?",
+          `sync:${key}`
+        )
+        .toArray()
+        .map(({ about }) =>
+          about === null ? null : syncAboutSchema.parse(JSON.parse(about))
+        )
+    );
+  return {
+    owner: await read(ownStoreOf(at.owner.userId)),
+    colleague: await read(ownStoreOf(at.colleague.userId)),
+    shared: await read(sharedStore()),
+  };
+};
+
+const mailFacts = (sent: boolean | null) => ({
+  at: "2026-11-10T09:00:00Z",
+  thread: "thread",
+  title: "Quote",
+  sent,
+  from: "sales@example.test",
+  to: ["me@example.test"],
+  automated: false,
+});
+
 /** Whether `personId` finds `marker` as an App's or a workflow's recall reads: at the company's reach. */
 const findsAsCode = async (
   personId: string,
@@ -451,6 +493,12 @@ describe("a person's own calendar in the Brain", () => {
         { kind: "account", id: String(colleague.person.oid) },
         { kind: "tenant", id: acmeTenant },
       ]);
+      const invitation = {
+        at: "2026-11-10T09:00:00Z",
+        title: "Review",
+        pending: true,
+      };
+      at.box.facts.set(at.eventId, invitation);
       at.box.offer(
         pageEvent(
           { connectionId: at.connectionId, sequence: 1, source: at.source },
@@ -490,6 +538,27 @@ describe("a person's own calendar in the Brain", () => {
         colleague: false,
         colleagueAsCode: false,
         applied: [{ feed, added: 1, changed: 0, removed: 0, skipped: 0 }],
+      });
+      const key = await firstKeyOf(at.connectionId, at.eventId);
+      await expect(factsFor(at, key)).resolves.toStrictEqual({
+        owner: [invitation],
+        colleague: [],
+        shared: [],
+      });
+      const accepted = { ...invitation, pending: false };
+      at.box.facts.set(at.eventId, accepted);
+      at.box.offer(
+        pageEvent(
+          { connectionId: at.connectionId, sequence: 2, source: at.source },
+          { owner: at.owner.userId },
+          [{ ...at.record, version: "accepted" }]
+        )
+      );
+      await run(at.box);
+      await expect(factsFor(at, key)).resolves.toStrictEqual({
+        owner: [accepted],
+        colleague: [],
+        shared: [],
       });
     }
   );
@@ -1276,7 +1345,19 @@ describe("a person's own Gmail mailbox in the Brain", () => {
           at.records
         )
       );
+      const facts = mailFacts(false);
+      at.box.facts.set(at.message.id, facts);
+      at.box.facts.set(at.attachment.id, facts);
       await run(at.box);
+      await expect(
+        factsFor(at, await firstKeyOf(at.connectionId, at.message.id, mailFeed))
+      ).resolves.toStrictEqual({ owner: [facts], colleague: [], shared: [] });
+      await expect(
+        factsFor(
+          at,
+          await firstKeyOf(at.connectionId, at.attachment.id, mailFeed)
+        )
+      ).resolves.toStrictEqual({ owner: [null], colleague: [], shared: [] });
       const markers = [at.message.marker, at.attachment.marker];
 
       expect({
@@ -1711,7 +1792,22 @@ describe("a person's own Outlook mailbox in the Brain", () => {
           at.records
         )
       );
+      const facts = mailFacts(null);
+      at.box.facts.set(at.message.id, facts);
+      at.box.facts.set(at.attachment.id, facts);
       await run(at.box);
+      await expect(
+        factsFor(
+          at,
+          await firstKeyOf(at.connectionId, at.message.id, outlookFeed)
+        )
+      ).resolves.toStrictEqual({ owner: [facts], colleague: [], shared: [] });
+      await expect(
+        factsFor(
+          at,
+          await firstKeyOf(at.connectionId, at.attachment.id, outlookFeed)
+        )
+      ).resolves.toStrictEqual({ owner: [null], colleague: [], shared: [] });
       const markers = [at.message.marker, at.attachment.marker];
 
       expect({

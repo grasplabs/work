@@ -16,7 +16,7 @@ export {
   toolContractOf,
   withNativeSyncs,
 } from "./define.ts";
-export { brainItem } from "./brain-item.ts";
+export { brainItem, mailAbout } from "./brain-item.ts";
 export { syncContentResultSchemaOf } from "./brain-content.ts";
 export type { BrainContent } from "./brain-item.ts";
 export type { SyncContentResult } from "./brain-content.ts";

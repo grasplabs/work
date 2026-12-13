@@ -11,6 +11,8 @@ import type {
   VersionChange,
   VersionChangeCursor,
 } from "@grasp-os/brain-next/contract";
+import { runInDurableObject } from "cloudflare:test";
+import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vite-plus/test";
 
 import { audience, readerOf, shared, unique } from "./entity-helpers.ts";
@@ -892,5 +894,119 @@ describe("what an erasure took from a version's change", () => {
 
     const after = await changeOf(doc.second, reader);
     expect(after?.contested).toStrictEqual({});
+  });
+});
+
+const invitation = () => {
+  const person = unique("owner");
+  const store = env.BRAIN_STORE.getByName(`person:${person}`);
+  const group = unique("sync:calendar");
+  const source = `${group}/event`;
+  const base = {
+    group,
+    source,
+    text: "Planning",
+    access: { kind: "owner" as const, person },
+  };
+  const at = "2026-12-01T10:00:00Z";
+  const about = { at, pending: true, title: "Planning" };
+  const first = { ...base, change: "invited", readAt: 1, about };
+  const current = async () =>
+    await runInDurableObject(store, (_store, state) =>
+      state.storage.sql
+        .exec(
+          "SELECT version, about_kind, about_at, json_extract(about, '$.pending') AS pending FROM source_versions JOIN current_versions ON version_row = row WHERE current_versions.source = ?",
+          source
+        )
+        .one()
+    );
+  const event = { version: 1, about_kind: "event", about_at: Date.parse(at) };
+  return { store, source, base, first, event, about, at, current };
+};
+
+describe("a synced invitation's current facts", () => {
+  it("keeps the latest invitation response on the same text version across retries and late reads", async () => {
+    const { store, source, base, first, event, about, at, current } =
+      invitation();
+    const counts = async () =>
+      await runInDurableObject(store, (_store, state) =>
+        state.storage.sql
+          .exec(
+            `SELECT
+      (SELECT count(*) FROM source_versions WHERE source = ?1) AS versions,
+      (SELECT count(*) FROM source_changes WHERE source = ?1) AS changes`,
+            source
+          )
+          .one()
+      );
+    await store.addSource(first);
+    await expect(current()).resolves.toStrictEqual({ ...event, pending: 1 });
+    // An equal read with its keys in a different order must only record
+    // its change. Refuse even a rewrite of the same facts in this store.
+    await runInDurableObject(store, (_store, state) => {
+      state.storage.sql
+        .exec(`CREATE TRIGGER keep_facts BEFORE UPDATE OF about, about_kind, about_at ON current_versions
+      BEGIN SELECT RAISE(ABORT, 'equal facts rewritten'); END`);
+    });
+    await store.addSource({
+      ...first,
+      change: "same",
+      readAt: 2,
+      about: { title: "Planning", pending: true, at },
+    });
+    await runInDurableObject(store, (_store, state) => {
+      state.storage.sql.exec("DROP TRIGGER keep_facts");
+    });
+    await expect(counts()).resolves.toStrictEqual({ versions: 1, changes: 2 });
+    await store.addSource({
+      ...base,
+      change: "accepted",
+      readAt: 3,
+      about: { ...about, pending: false },
+    });
+    await expect(
+      store.addSource({ ...first, change: "late", readAt: 2 })
+    ).resolves.toMatchObject({ version: 1, newer: true });
+    await store.addSource(first);
+    await expect(current()).resolves.toStrictEqual({ ...event, pending: 0 });
+    await expect(counts()).resolves.toStrictEqual({ versions: 1, changes: 3 });
+  });
+
+  it("clears missing facts and replaces them with each new version's own facts", async () => {
+    const { store, base, first, event, about, current } = invitation();
+    await store.addSource(first);
+    await store.addSource({ ...base, change: "unknown", readAt: 4 });
+    await expect(current()).resolves.toStrictEqual({
+      version: 1,
+      about_kind: null,
+      about_at: null,
+      pending: null,
+    });
+    const later = "2026-12-02T10:00:00Z";
+    await store.addSource({
+      ...first,
+      text: "Planning tomorrow",
+      change: "rescheduled",
+      readAt: 5,
+      about: { ...about, at: later },
+    });
+    await expect(current()).resolves.toStrictEqual({
+      ...event,
+      version: 2,
+      about_at: Date.parse(later),
+      pending: 1,
+    });
+    await store.addSource({
+      ...base,
+      text: "Meeting cancelled",
+      change: "cancelled",
+      readAt: 6,
+    });
+    await expect(current()).resolves.toStrictEqual({
+      version: 3,
+      about_kind: null,
+      about_at: null,
+      pending: null,
+    });
   });
 });

@@ -15,6 +15,7 @@ import { nativeConnector } from "../src/bundled-connectors.ts";
 import { contentServer, eventServer } from "../src/connectors.ts";
 import { connections } from "../src/db/schema.ts";
 import { McpError } from "../src/mcp.ts";
+import { recordHash } from "../src/sync-index.ts";
 import { agentFor, appFor, callAs, choose, outcome } from "./connect.ts";
 import {
   connected,
@@ -725,6 +726,61 @@ describe("a folder's changes when Graph no longer has them from where they were"
 });
 
 describe("an item's content, read by its ID", () => {
+  it("reads sender and recipients in one GET per message, outside the folder record hash", async () => {
+    const { connectionId, mailbox } = await connected();
+    const names = ["sent", "direct", "copy", "many", "list"];
+    const address = { emailAddress: { address: "Me@Acme.test" } };
+    const messages = [
+      message(mailbox, "sent", { from: address }),
+      message(mailbox, "direct", { toRecipients: [address] }),
+      message(mailbox, "copy", { toRecipients: [], ccRecipients: [address] }),
+      message(mailbox, "many", {
+        toRecipients: Array.from({ length: 51 }, () => address),
+      }),
+      message(mailbox, "list", {
+        internetMessageHeaders: [
+          { name: "list-Unsubscribe", value: "<mailto:list@example.test>" },
+        ],
+      }),
+    ];
+    mailbox.feeds.inbox = feedOf(messages);
+    const hash = async () => {
+      const listed = await page(connectionId, "inbox", "listing", null);
+      return await recordHash(listed.records);
+    };
+    const before = await hash();
+    for (const each of messages) {
+      each.receivedDateTime = "2026-11-10T09:00:00Z";
+      each.conversationId = "thread";
+    }
+    const start = sentToGraph(mailbox).length;
+    const read = await contentOf(
+      connectionId,
+      "inbox",
+      names.map((name) => `inbox/${name}`)
+    );
+    expect(
+      sentToGraph(mailbox)
+        .slice(start)
+        .map(({ path }) => path.split("?")[0])
+    ).toStrictEqual(names.map((name) => `${messagesPath}/${name}`));
+    expect(read.contents.map(({ about }) => about)).toMatchObject([
+      { sent: null, from: "me@acme.test", automated: false },
+      {
+        sent: null,
+        from: "ann@acme.test",
+        thread: "thread",
+        to: ["me@acme.test"],
+        at: "2026-11-10T09:00:00.000Z",
+        title: "About direct",
+      },
+      { sent: null, to: [] },
+      { sent: null, to: [] },
+      { sent: null, automated: true },
+    ]);
+    await expect(hash()).resolves.toBe(before);
+  });
+
   it("answers none for a message gone or a file too large, and leaves out what doesn't fit the read, never reading its bytes", async () => {
     const { connectionId, mailbox } = await connected();
     const mebibyte = 1024 * 1024;

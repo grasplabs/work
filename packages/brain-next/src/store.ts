@@ -891,6 +891,12 @@ export class BrainStore extends DurableObject<BrainStoreEnv> {
       throw new Error(notInstructions);
     }
     this.#mayKeep(adding.access);
+    if (
+      adding.about !== undefined &&
+      (this.#kind.kind !== "person" || adding.group === undefined)
+    ) {
+      throw new Error(onlyInOwnStore);
+    }
     if (adding.group !== undefined) {
       if (this.#kind.kind !== "person") {
         throw new Error(groupsOwnOnly);

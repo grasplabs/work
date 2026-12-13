@@ -78,7 +78,7 @@ const contentIds = 50;
  * https://developers.google.com/workspace/calendar/api/guides/performance
  */
 const eventFields =
-  "id,status,etag,updated,summary,description,location,start,end,recurrence,organizer(email,displayName),attendees(email,displayName)";
+  "id,status,etag,updated,summary,description,location,start,end,recurrence,recurringEventId,organizer(email,displayName,self),attendees(email,displayName,self,responseStatus)";
 
 /**
  * The content one read answers together, as JSON (`syncPageLimits
@@ -106,6 +106,8 @@ const Time = v
   .optional();
 
 const Person = v.object({
+  self: v.boolean().nullable().optional(),
+  responseStatus: v.string().nullable().optional(),
   email: v.string().nullable().optional(),
   displayName: v.string().nullable().optional(),
 });
@@ -121,6 +123,7 @@ const EventSchema = v.object({
   start: Time,
   end: Time,
   recurrence: v.array(v.string()).nullable().optional(),
+  recurringEventId: v.string().nullable().optional(),
   organizer: Person.nullable().optional(),
   attendees: v.array(Person.nullable()).nullable().optional(),
 });
@@ -370,6 +373,14 @@ const isPathSegment = (id: string): boolean => {
   return !(checked instanceof Promise) && checked.issues === undefined;
 };
 
+const isPending = (read: CalendarEvent): boolean =>
+  Boolean(read.start?.dateTime) &&
+  (read.recurrence?.length ?? 0) === 0 &&
+  (read.recurringEventId ?? "") === "" &&
+  read.organizer?.self !== true &&
+  read.attendees?.find((person) => person?.self === true)?.responseStatus ===
+    "needsAction";
+
 /**
  * An event's content: its text, or none once it is cancelled or gone
  * (Google answers 404, or 410 `deleted`, for an event deleted for good).
@@ -388,12 +399,22 @@ const contentOf = async (api: Api, id: string): Promise<BrainContent> => {
       query: { fields: eventFields },
       returns: EventSchema,
     });
+    if (read.status === "cancelled") {
+      return { id, content: null };
+    }
+    const start = Date.parse(read.start?.dateTime ?? read.start?.date ?? "");
     return {
       id,
-      content:
-        read.status === "cancelled"
-          ? null
-          : { type: "text", text: textOf(read) },
+      content: { type: "text", text: textOf(read) },
+      ...(Number.isFinite(start)
+        ? {
+            about: {
+              at: new Date(start).toISOString(),
+              title: read.summary ?? "",
+              pending: isPending(read),
+            },
+          }
+        : {}),
     };
   } catch (error) {
     // Gone for good (404, or a 410 `deleted`), or past what connect's

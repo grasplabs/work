@@ -89,6 +89,10 @@ const eventFields = [
   "start",
   "end",
   "isAllDay",
+  "type",
+  "isOrganizer",
+  "responseRequested",
+  "responseStatus",
   "isCancelled",
   "originalStartTimeZone",
   "originalEndTimeZone",
@@ -166,6 +170,13 @@ const EventSchema = v.object({
   start: DateTime,
   end: DateTime,
   isAllDay: v.boolean().nullable().optional(),
+  type: v.string().nullable().optional(),
+  isOrganizer: v.boolean().nullable().optional(),
+  responseRequested: v.boolean().nullable().optional(),
+  responseStatus: v
+    .object({ response: v.string().nullable().optional() })
+    .nullable()
+    .optional(),
   isCancelled: v.boolean().nullable().optional(),
   originalStartTimeZone: v.string().nullable().optional(),
   originalEndTimeZone: v.string().nullable().optional(),
@@ -665,7 +676,27 @@ const contentOf = async (
     repeats = await repeatsOfSeries(read.api, master);
     read.repeats.set(master, repeats);
   }
-  return { id, content: { type: "text", text: textOf(found, repeats) } };
+  // Graph supplies a local dateTime in the zone requested by eventPrefer.
+  const start = Date.parse(`${found.start?.dateTime ?? ""}Z`);
+  const pending =
+    found.type === "singleInstance" &&
+    found.isAllDay === false &&
+    found.isOrganizer === false &&
+    found.responseRequested !== false &&
+    found.responseStatus?.response === "notResponded";
+  return {
+    id,
+    content: { type: "text", text: textOf(found, repeats) },
+    ...(Number.isFinite(start)
+      ? {
+          about: {
+            at: new Date(start).toISOString(),
+            title: found.subject ?? "",
+            pending,
+          },
+        }
+      : {}),
+  };
 };
 
 /** What `content` takes of a read's answer: its bytes as JSON. */
