@@ -142,11 +142,7 @@ export const HomePreferencesPart = ({
   };
   const apps = t`Apps your brief reads`;
   return (
-    <Part
-      busy={reading}
-      line={t`What your brief reads and shows first.`}
-      title={title}
-    >
+    <Part busy={reading} title={title}>
       {read === undefined ? <Waiting title={title} /> : null}
       {read === "failed" ? (
         <NotLoaded

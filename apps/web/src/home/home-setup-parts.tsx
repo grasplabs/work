@@ -17,17 +17,15 @@ import type { ReactNode } from "react";
 import { setupStyles } from "./home-setup-styles.ts";
 
 // The pieces every part of Home's setup (home-setup.tsx) is drawn with:
-// a part's title and one line, a row that didn't load, a row on its way.
+// a part's title, a row that didn't load, a row on its way.
 
-/** A part of the setup: its title, its one line, and its rows. */
+/** A part of the setup: its title and its rows. */
 export const Part = ({
   title,
-  line,
   busy = false,
   children,
 }: {
   title: string;
-  line: string;
   /** While what its rows show is being read. */
   busy?: boolean;
   children: ReactNode;
@@ -39,14 +37,9 @@ export const Part = ({
       aria-labelledby={id}
       {...stylex.props(setupStyles.part)}
     >
-      <div {...stylex.props(setupStyles.said)}>
-        <Heading id={id} level={3} size="2xs">
-          {title}
-        </Heading>
-        <Text color="muted" size="sm" truncate>
-          {line}
-        </Text>
-      </div>
+      <Heading id={id} level={3} size="2xs">
+        {title}
+      </Heading>
       {children}
     </section>
   );

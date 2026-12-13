@@ -142,6 +142,10 @@ const card = (id: string): HTMLElement => {
   return found;
 };
 
+/** The one line under the brief's heading, where it says where the brief stands. */
+const briefLine = (): string | undefined =>
+  document.querySelector("[aria-labelledby$='-title'] > p")?.textContent.trim();
+
 /** The element whose id is `id`. */
 const byId = (id: string): Element | null =>
   document.querySelector(`[id="${id}"]`);
@@ -998,44 +1002,104 @@ describe("Home", () => {
     });
   });
 
-  it("makes the person's brief when they press for it, and shows it as plain lines with when it was made", async () => {
+  it("makes the person's brief when they press for it, and shows it as plain lines under one line of when it was made", async () => {
     await openHome({
       items: [],
       accounts: [{ scope: "personal", status: "active" }],
+      briefReads: ["connection-0"],
     });
     await untilShown("[aria-labelledby$='-title']");
-    const before = buttonIn(document, "Make a brief") !== undefined;
+    const before = briefLine();
     await press(buttonIn(document, "Make a brief"));
     const brief = document.querySelector("[aria-labelledby$='-title']");
     expect({
       before,
       again: buttonIn(document, "Make a new brief") !== undefined,
-      made: brief?.textContent.includes(
-        "from what Grasp synced from the apps you chose."
-      ),
+      after: /^Made .+ from your apps\.$/u.test(briefLine() ?? ""),
       summary: brief?.textContent.includes("A quiet week."),
       links: brief?.querySelectorAll("p a, li a").length,
     }).toStrictEqual({
-      before: true,
+      before: "No brief made yet.",
       again: true,
-      made: true,
+      after: true,
       summary: true,
       links: 0,
     });
   });
 
-  it("says in one plain line that a brief has nothing to show when nothing of it was kept", async () => {
+  it("says in its one line that a brief had nothing new to show", async () => {
     await openHome({
       items: [],
       accounts: [{ scope: "personal", status: "active" }],
+      briefReads: ["connection-0"],
       emptyBrief: true,
     });
     await untilShown("[aria-labelledby$='-title']");
     await press(buttonIn(document, "Make a brief"));
+    expect(briefLine()).toMatch(/^Made .+, with nothing new to show\.$/u);
+  });
+
+  it("says in its one line that a brief couldn't be made, in place of where it stood", async () => {
+    const { fail } = await openHome({
+      items: [],
+      accounts: [{ scope: "personal", status: "active" }],
+      briefReads: ["connection-0"],
+    });
+    await untilShown("[aria-labelledby$='-title']");
+    fail("makeBrief");
+    await press(buttonIn(document, "Make a brief"));
     const brief = document.querySelector("[aria-labelledby$='-title']");
+    // Under the heading, only the line that says it failed.
+    expect(
+      [...(brief?.children ?? [])].slice(1).map((line) => line.textContent)
+    ).toStrictEqual(["Your brief couldn't be made. Try again soon."]);
+  });
+
+  it("can't make a brief with no app chosen: says so in one line, Make says why, and Preferences, beside it, is the fix", async () => {
+    await openHome({
+      items: [],
+      accounts: [{ scope: "personal", status: "active" }],
+    });
+    await untilShown("[aria-labelledby$='-title']");
+    const button = buttonIn(document, "Make a brief");
+    button?.focus();
+    const blocked = {
+      line: briefLine(),
+      disabled: button?.getAttribute("aria-disabled"),
+      focused: document.activeElement === button,
+      why: document.querySelector(
+        `[id="${button?.getAttribute("aria-describedby") ?? ""}"]`
+      )?.textContent,
+    };
+    await press(buttonIn(document, "Preferences"));
+    await press(
+      document.querySelector<HTMLElement>('[role="dialog"] [role="switch"]') ??
+        undefined
+    );
+    await press(
+      buttonIn(
+        document.querySelector<HTMLElement>('[role="dialog"]') ?? document,
+        "Done"
+      )
+    );
+    await vi.waitFor(() => {
+      expect(briefLine()).toBe("No brief made yet.");
+    });
+
     expect({
-      said: brief?.textContent.includes("This brief has nothing to show you."),
-    }).toStrictEqual({ said: true });
+      blocked,
+      disabled: buttonIn(document, "Make a brief")?.getAttribute(
+        "aria-disabled"
+      ),
+    }).toStrictEqual({
+      blocked: {
+        line: "No apps chosen yet.",
+        disabled: "true",
+        focused: true,
+        why: "Choose an app in Preferences first.",
+      },
+      disabled: null,
+    });
   });
 
   it("keeps Make a brief focusable but unpressable without an AI provider, saying why, and gives an admin the way to fix it", async () => {
@@ -1044,6 +1108,7 @@ describe("Home", () => {
       who: admin,
       models: [],
       accounts: [{ scope: "personal", status: "active" }],
+      briefReads: ["connection-0"],
     });
     await untilShown("[aria-labelledby$='-title']");
     const button = buttonIn(document, "Make a brief");
@@ -1066,6 +1131,21 @@ describe("Home", () => {
       why: "Your company has no AI provider yet.",
       fix: "/settings/ai-providers",
     });
+  });
+
+  it("offers Preferences beside the brief on a Home full of cards, opening Home's setup", async () => {
+    await openHome({
+      items: [heldWrite()],
+      accounts: [{ scope: "personal", status: "active" }],
+      briefReads: ["connection-0"],
+    });
+    await untilShown("[aria-labelledby$='-title']");
+    await press(buttonIn(document, "Preferences"));
+    expect(
+      [...document.querySelectorAll('[role="dialog"] section h3')].map(
+        (heading) => heading.textContent
+      )
+    ).toStrictEqual(["Connectors", "Preferences"]);
   });
 
   it("shows a clear day when the person has connected their own account", async () => {

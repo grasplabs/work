@@ -6,7 +6,6 @@ import * as stylex from "@stylexjs/stylex";
 
 export const setupStyles = stylex.create({
   part: { display: "grid", rowGap: space["3"] },
-  said: { display: "grid", rowGap: space["1"] },
   // A row stays on one line: the name gives way first, cut with an
   // ellipsis; words that end the row take at most half of it, a button
   // stays whole.

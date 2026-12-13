@@ -6,10 +6,12 @@ import type {
   BrainMemoryPlace,
 } from "@grasp-os/shared/brain-memories";
 import { brainGapErrors } from "@grasp-os/shared/brain-records";
+import { homePreferencesErrors } from "@grasp-os/shared/home-preferences";
 import type {
   HomeBrief,
   HomePreferencesView,
 } from "@grasp-os/shared/home-preferences";
+import { connectionIdSchema } from "@grasp-os/shared/ids";
 import type { Identity } from "@grasp-os/shared/rpc";
 import type {
   HomeItemStateEntry,
@@ -72,7 +74,7 @@ const settles = (item: WaitingItem, verdict: WaitingVerdict): boolean => {
 let root: Root | undefined;
 
 /** A read of connections core can be made to fail. */
-type Unavailable = "list" | "catalog" | "appRequests";
+type Unavailable = "list" | "catalog" | "appRequests" | "makeBrief";
 
 /** Takes Home down after a test. */
 export const closeHome = () => {
@@ -119,10 +121,13 @@ export const openHome = async ({
   models,
   contested = [],
   emptyBrief = false,
+  briefReads = [],
 }: {
   items: WaitingItem[];
   /** Whether the brief core makes has nothing left to show, each of its sentences having named an address. */
   emptyBrief?: boolean;
+  /** The connections the person's brief reads, as chosen in Home's setup before Home opens. */
+  briefReads?: string[];
   /** The facts sources disagree on that core lists, each settled once a side is kept. */
   contested?: BrainContestedFact[];
   /** The models core offers the chat; `[]` while no AI provider is connected. Unread without. */
@@ -191,7 +196,13 @@ export const openHome = async ({
   const starts: unknown[] = [];
   // The person's Home choices and brief, as core keeps them.
   let chosen: HomePreferencesView = {
-    preferences: { enabledConnectionIds: [], focusRules: [], muteRules: [] },
+    preferences: {
+      enabledConnectionIds: briefReads.map((id) =>
+        connectionIdSchema.parse(id)
+      ),
+      focusRules: [],
+      muteRules: [],
+    },
     version: 0,
   };
   let brief: HomeBrief | null = null;
@@ -334,6 +345,10 @@ export const openHome = async ({
           canMake: models === undefined || offering.length > 0,
         }),
       makeBrief: async () => {
+        await Promise.resolve();
+        if (unavailable.has("makeBrief")) {
+          throw homePreferencesErrors.create("home.brief_failed");
+        }
         brief = {
           madeAt: at,
           since: at,

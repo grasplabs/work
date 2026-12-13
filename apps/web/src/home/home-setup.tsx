@@ -378,28 +378,28 @@ export const HomeSetup = ({
           <DialogTitle>{t`Set up Home`}</DialogTitle>
         </DialogHeader>
         <DialogBody>
-          <Part title={account} line={t`Your own mail and calendar.`}>
-            <ItemGroup aria-label={account} separated>
-              {suites.map((suite) => {
-                const integration = latest(suite);
-                return (
-                  <Row
-                    key={suite.key}
-                    integration={integration}
-                    stand={standOf(integration)}
-                    onConnect={(again) => {
-                      onConnect(integration, again);
-                    }}
-                  />
-                );
-              })}
-            </ItemGroup>
-          </Part>
-          <Part
-            busy={reading}
-            line={t`Other apps Grasp can use for you.`}
-            title={apps}
-          >
+          {/* Offered only while no work account is connected: with none to
+              offer, the part is left out rather than shown empty. */}
+          {suites.length === 0 ? null : (
+            <Part title={account}>
+              <ItemGroup aria-label={account} separated>
+                {suites.map((suite) => {
+                  const integration = latest(suite);
+                  return (
+                    <Row
+                      key={suite.key}
+                      integration={integration}
+                      stand={standOf(integration)}
+                      onConnect={(again) => {
+                        onConnect(integration, again);
+                      }}
+                    />
+                  );
+                })}
+              </ItemGroup>
+            </Part>
+          )}
+          <Part busy={reading} title={apps}>
             {read === undefined ? <Waiting title={apps} /> : null}
             {known === undefined && read !== undefined ? (
               <NotLoaded again={readAgain} busy={reading} title={apps} />

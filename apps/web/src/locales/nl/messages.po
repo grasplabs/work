@@ -1797,10 +1797,6 @@ msgstr "{trigger}: {model}"
 msgid "{unknown, plural, one {a connection} other {# connections}}"
 msgstr "{unknown, plural, one {een verbinding} other {# verbindingen}}"
 
-#: src/home/home-brief.tsx
-msgid "{unreachable, plural, one {# app you chose can't be read now.} other {# apps you chose can't be read now.}}"
-msgstr "{unreachable, plural, one {# gekozen app kan nu niet worden gelezen.} other {# gekozen apps kunnen nu niet worden gelezen.}}"
-
 #: src/workflows/today-lanes.tsx
 msgid "{unseen, plural, one {# more run today, of a workflow you can't see} other {# more runs today, of workflows you can't see}}"
 msgstr "{unseen, plural, one {Nog # run vandaag, van een workflow die je niet kunt zien} other {Nog # runs vandaag, van workflows die je niet kunt zien}}"
@@ -2216,10 +2212,6 @@ msgstr "Een schema werkt namens de persoon die het noemt: kies iemand van deze o
 #: src/agents/agent-templates.ts
 msgid "A short answer, then its sources."
 msgstr "Een kort antwoord, daarna de bronnen."
-
-#: src/home/home-brief.tsx
-msgid "A short brief of what came in this week, from the apps you choose."
-msgstr "Een korte samenvatting van wat er deze week binnenkwam, uit de apps die je kiest."
 
 #: src/workflows/step-inspector.tsx
 msgid "A short error label, like invoice.rejected. Leave it empty to catch any failure."
@@ -5439,6 +5431,10 @@ msgstr "Kies een app"
 msgid "Choose an app again"
 msgstr "Kies opnieuw een app"
 
+#: src/home/home-brief.tsx
+msgid "Choose an app in Preferences first."
+msgstr "Kies eerst een app in Voorkeuren."
+
 #: src/workflows/workflow-triggers.tsx
 msgid "Choose an event."
 msgstr "Kies een gebeurtenis."
@@ -5450,10 +5446,6 @@ msgstr "Kies een afbeelding van hooguit 4096 bij 4096 pixels."
 #: src/error-words.ts
 msgid "Choose an image of at most 512 KB."
 msgstr "Kies een afbeelding van hooguit 512 KB."
-
-#: src/home/home-brief.tsx
-msgid "Choose apps"
-msgstr "Apps kiezen"
 
 #: src/frame/ui-words.tsx
 msgid "Choose date"
@@ -5492,10 +5484,6 @@ msgstr "Kies iemand in je bedrijf die deze app kan openen."
 #: src/onboarding/setup-steps.tsx
 msgid "Choose the AI Grasp runs on"
 msgstr "Kies de AI waarop Grasp draait"
-
-#: src/home/home-brief.tsx
-msgid "Choose the apps your brief reads in Home's setup."
-msgstr "Kies bij het instellen van je startpagina de apps voor je samenvatting."
 
 #: src/error-words.ts
 msgid "Choose today or a later start date."
@@ -10074,10 +10062,6 @@ msgstr "Grasp mailt iedereen een eigen link. Hier staat wat jij nog moet doen."
 msgid "Grasp emails their link to this address. Already sent it yourself? Mark it as sent instead."
 msgstr "Grasp mailt de link naar dit adres. Heb je hem al zelf gestuurd? Markeer hem dan als verstuurd."
 
-#: src/home/home-brief.tsx
-msgid "Grasp hasn't synced anything from {name} yet."
-msgstr "Grasp heeft nog niets uit {name} gesynchroniseerd."
-
 #: src/apps/app-workspace.tsx
 msgid "Grasp is building"
 msgstr "Grasp is aan het bouwen"
@@ -10651,10 +10635,6 @@ msgstr "Startpagina"
 #: src/error-words.ts
 msgid "Home can't keep those choices. Check your topics and try again."
 msgstr "Je startpagina kan deze keuzes niet bewaren. Controleer je onderwerpen en probeer het opnieuw."
-
-#: src/error-words.ts
-msgid "Home couldn't make your brief this time. Try again in a minute."
-msgstr "Je samenvatting kon deze keer niet worden gemaakt. Probeer het over een minuut opnieuw."
 
 #: src/error-words.ts
 msgid "Home couldn't read your saved choices. Choose again to replace them."
@@ -12624,8 +12604,12 @@ msgid "Lowest"
 msgstr "Laagste"
 
 #: src/home/home-brief.tsx
-msgid "Made {when}, from what Grasp synced from the apps you chose."
-msgstr "Gemaakt {when}, uit wat Grasp uit je gekozen apps heeft gesynchroniseerd."
+msgid "Made {when} from your apps."
+msgstr "Gemaakt {when} uit je apps."
+
+#: src/home/home-brief.tsx
+msgid "Made {when}, with nothing new to show."
+msgstr "Gemaakt {when}, niets nieuws te tonen."
 
 #: src/activity/audit-words.ts
 msgid "Made a webhook source a new secret"
@@ -13707,6 +13691,10 @@ msgstr "Nog geen antwoord van Grasp"
 msgid "No App is called “{asked}”"
 msgstr "Geen app heet ‘{asked}’"
 
+#: src/home/home-brief.tsx
+msgid "No apps chosen yet."
+msgstr "Nog geen apps gekozen."
+
 #: src/routes/_shell.connectors.index.tsx
 msgid "No apps match your search"
 msgstr "Geen apps gevonden voor je zoekopdracht"
@@ -13726,6 +13714,10 @@ msgstr "Geen audio-opslag:"
 #: src/settings/billing-card.tsx
 msgid "No billing details yet"
 msgstr "Nog geen factuurgegevens"
+
+#: src/home/home-brief.tsx
+msgid "No brief made yet."
+msgstr "Nog geen samenvatting gemaakt."
 
 #: src/workflows/business-process.tsx
 msgid "No business process"
@@ -14711,10 +14703,6 @@ msgstr "Niets meer"
 msgid "Nothing needs you right now."
 msgstr "Er is nu niets wat jou nodig heeft."
 
-#: src/home/home-brief.tsx
-msgid "Nothing new from {name} this week."
-msgstr "Deze week niets nieuws uit {name}."
-
 #: src/workflows/workflow-status.tsx
 msgid "Nothing new starts while it's paused. Scheduled times that pass are skipped, and emails and events that come in are dropped, not started later. Resuming it doesn't bring them back."
 msgstr "Zolang hij gepauzeerd is, start er niets nieuws. Geplande tijden die voorbijgaan worden overgeslagen, en e-mails en gebeurtenissen die binnenkomen vervallen en starten ook later niet. Als je hem hervat, komen ze niet terug."
@@ -15212,10 +15200,6 @@ msgstr "Alleen de eerste {runsPageSize} runs tellen mee."
 msgid "Only the newest {newest} runs show here."
 msgstr "Alleen de nieuwste {newest} runs staan hier."
 
-#: src/home/home-brief.tsx
-msgid "Only the newest from {name} fit in this brief."
-msgstr "Alleen het nieuwste uit {name} past in deze samenvatting."
-
 #: src/routes/decisions.$decision.tsx
 msgid "Only the people this decision is from can answer it."
 msgstr "Alleen de mensen voor wie deze beslissing is, kunnen erop antwoorden."
@@ -15619,10 +15603,6 @@ msgstr "Overig"
 msgctxt "the team for people a staff list gives no team"
 msgid "Other"
 msgstr "Overig"
-
-#: src/home/home-setup.tsx
-msgid "Other apps Grasp can use for you."
-msgstr "Andere apps die Grasp voor je kan gebruiken."
 
 #: src/onboarding/send-plan-form.tsx
 msgid "Other day"
@@ -16298,6 +16278,7 @@ msgctxt "what the Brain remembers about something"
 msgid "Preference"
 msgstr "Voorkeur"
 
+#: src/home/home-brief.tsx
 #: src/home/home-preferences-part.tsx
 msgid "Preferences"
 msgstr "Voorkeuren"
@@ -22499,10 +22480,6 @@ msgstr "Deze goedkeuring bestaat niet meer. Laad de pagina opnieuw."
 msgid "This blueprint no longer exists."
 msgstr "Deze blauwdruk bestaat niet meer."
 
-#: src/home/home-brief.tsx
-msgid "This brief has nothing to show you."
-msgstr "Deze samenvatting heeft niets om je te laten zien."
-
 #: src/interview/words.ts
 msgid "This browser can’t use a microphone, which the interview needs. Contact info@joingrasp.com for help."
 msgstr "Deze browser kan geen microfoon gebruiken, en die heeft het interview nodig. Neem contact op met info@joingrasp.com voor hulp."
@@ -25572,10 +25549,6 @@ msgstr "Wat je hebt gedeeld"
 msgid "What you’ll find here"
 msgstr "Wat je hier vindt"
 
-#: src/home/home-preferences-part.tsx
-msgid "What your brief reads and shows first."
-msgstr "Wat je samenvatting leest en eerst toont."
-
 #: src/routes/_shell.settings.instructions.tsx
 msgid "What your own chats with Grasp start with. Only you read them."
 msgstr "Waar jouw eigen chats met Grasp mee beginnen. Alleen jij leest ze."
@@ -26743,8 +26716,12 @@ msgid "Your brief"
 msgstr "Je samenvatting"
 
 #: src/error-words.ts
-msgid "Your brief is already being made. Wait a moment, then open Home again."
-msgstr "Je samenvatting wordt al gemaakt. Wacht even en open je startpagina dan opnieuw."
+msgid "Your brief couldn't be made. Try again soon."
+msgstr "Dat lukte niet. Probeer het zo opnieuw."
+
+#: src/error-words.ts
+msgid "Your brief is being made. Wait a moment."
+msgstr "Wordt gemaakt. Wacht even."
 
 #: src/interview/composer.tsx
 msgid "Your browser blocked the microphone."
@@ -26998,10 +26975,6 @@ msgstr "Je eigen sleutel"
 #: src/onboarding/setup-steps.tsx
 msgid "Your own key is connected and works. You can keep it, or change it here."
 msgstr "Je eigen sleutel is gekoppeld en werkt. Je kunt hem houden, of hier wijzigen."
-
-#: src/home/home-setup.tsx
-msgid "Your own mail and calendar."
-msgstr "Je eigen mail en agenda."
 
 #: src/brain/memory-words.tsx
 #: src/brain/sources-page.tsx

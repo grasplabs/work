@@ -7,13 +7,7 @@ import { Button } from "@grasp-os/ui/components/button";
 import { Heading } from "@grasp-os/ui/components/heading";
 import { Link as TextLink } from "@grasp-os/ui/components/link";
 import { Text } from "@grasp-os/ui/components/text";
-import {
-  Tooltip,
-  TooltipContent,
-  TooltipTrigger,
-} from "@grasp-os/ui/components/tooltip";
 import { space } from "@grasp-os/ui/lib/tokens.stylex";
-import { plural } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 import { Link } from "@tanstack/react-router";
@@ -30,21 +24,28 @@ import { SetUpHome } from "./first-account.tsx";
 
 // The person's brief on Home (core's home-brief.ts): made when they press
 // for it, from what Grasp synced from the apps they chose in Home's setup.
-// One line says when it was made and what it is drawn from; a chosen app
-// with nothing in it says so in a line of its own. Its words are the
-// model's, shown as text only: never Markdown, never a link. Without an
-// AI provider the button stays, can't be pressed, and says why on hover
-// and focus; an admin gets the way to fix it beside it.
+// Its heading keeps one line; its two buttons, making it and Preferences
+// (the setup, always there), sit beside it, or together on the next line
+// where they don't fit. Under it, one quiet line says where the brief
+// stands, whole, never cut: it failed; no app is chosen (Make says why
+// it can't be pressed, Preferences beside it is the fix); there's no AI
+// provider (an admin gets the way to connect one); none was made yet; or
+// when it was made, and that it had nothing to show. Then the brief
+// itself, the model's words shown as text only: never Markdown, never a
+// link. What was chosen is read again each time the setup closes.
 
 const styles = stylex.create({
   brief: { display: "grid", rowGap: space["2"] },
+  // The heading never wraps or shrinks; the buttons go to the next line,
+  // together, where they don't fit beside it.
   head: {
     display: "flex",
+    flexWrap: "wrap",
     alignItems: "center",
-    columnGap: space["2"],
-    minWidth: 0,
+    gap: space["2"],
   },
-  title: { flexGrow: 1, minWidth: 0 },
+  title: { flexGrow: 1, flexShrink: 0 },
+  actions: { display: "flex", alignItems: "center", gap: space["2"] },
   points: {
     display: "grid",
     rowGap: space["1"],
@@ -53,33 +54,114 @@ const styles = stylex.create({
   },
 });
 
-/** The lines that say what a brief couldn't read, one per app. */
-const useGaps = () => {
+/** What the section read: the brief, and whether an app is chosen (undefined: unread). */
+interface Read {
+  view: HomeBriefView;
+  chosen: boolean | undefined;
+}
+
+/** Whether one of the apps the person can choose is chosen. */
+const readChosen = async (
+  core: ReturnType<typeof useCore>
+): Promise<boolean | undefined> => {
+  const [preferences, choosable] = await Promise.all([
+    loadFromCore(core, async (session) => await session.home.preferences()),
+    loadFromCore(core, async (session) => await session.home.choosable()),
+  ]);
+  if (preferences.state !== "ready" || choosable.state !== "ready") {
+    return undefined;
+  }
+  const on = new Set(preferences.data.preferences.enabledConnectionIds);
+  return choosable.data.some(({ id }) => on.has(id));
+};
+
+/** A quiet line of the brief's. */
+const quiet = (words: string) => (
+  <Text color="muted" size="sm">
+    {words}
+  </Text>
+);
+
+/** The one line under the heading: where the brief stands, whole. */
+const BriefStanding = ({
+  view,
+  none,
+  admin,
+  failure,
+}: {
+  view: HomeBriefView;
+  /** No app is chosen for it to read. */
+  none: boolean;
+  admin: boolean;
+  failure: string | undefined;
+}) => {
   const { t } = useLingui();
-  const unreachableLine = (unreachable: number): string[] =>
-    unreachable > 0
-      ? [
-          t`${plural(unreachable, {
-            one: "# app you chose can't be read now.",
-            other: "# apps you chose can't be read now.",
-          })}`,
-        ]
-      : [];
-  return (brief: HomeBrief): string[] => [
-    ...brief.sources.flatMap(({ name, items, synced, more }) => {
-      if (!synced) {
-        return [t`Grasp hasn't synced anything from ${name} yet.`];
-      }
-      if (items === 0) {
-        return [t`Nothing new from ${name} this week.`];
-      }
-      return more ? [t`Only the newest from ${name} fit in this brief.`] : [];
-    }),
-    ...unreachableLine(brief.unreachable),
-    ...(brief.sources.length === 0 && brief.unreachable === 0
-      ? [t`Choose the apps your brief reads in Home's setup.`]
-      : []),
-  ];
+  if (failure !== undefined) {
+    return <ErrorText>{failure}</ErrorText>;
+  }
+  if (none) {
+    return quiet(t`No apps chosen yet.`);
+  }
+  if (!view.canMake) {
+    return admin ? (
+      <TextLink asChild variant="plain">
+        <Link to="/settings/ai-providers">{t`Connect an AI provider`}</Link>
+      </TextLink>
+    ) : (
+      quiet(t`Your company has no AI provider yet.`)
+    );
+  }
+  const { brief } = view;
+  if (brief === null) {
+    return quiet(t`No brief made yet.`);
+  }
+  const when = formatSince(brief.madeAt);
+  return quiet(
+    brief.summary.length === 0 && brief.points.length === 0
+      ? t`Made ${when}, with nothing new to show.`
+      : t`Made ${when} from your apps.`
+  );
+};
+
+/** The brief's words, as text only, each point with the apps it came from. */
+const BriefText = ({ brief }: { brief: HomeBrief }) => {
+  const { t } = useLingui();
+  const sources = new Map(
+    brief.sources.map(({ connectionId, name }) => [connectionId, name])
+  );
+  return (
+    <>
+      {brief.summary.length === 0 ? null : (
+        <Text size="sm">{brief.summary}</Text>
+      )}
+      {brief.points.length === 0 ? null : (
+        <ul {...stylex.props(styles.points)}>
+          {brief.points.map(({ text, cites }, index) => {
+            const from = formatList([
+              ...new Set(
+                cites.flatMap(({ connectionId }) => {
+                  const name = sources.get(connectionId);
+                  return name === undefined ? [] : [name];
+                })
+              ),
+            ]);
+            return (
+              <li key={index}>
+                <Text as="span" size="sm">
+                  {text}
+                </Text>{" "}
+                {from.length === 0 ? null : (
+                  <Text as="span" color="muted" size="sm">
+                    {t`From ${from}`}
+                  </Text>
+                )}
+              </li>
+            );
+          })}
+        </ul>
+      )}
+    </>
+  );
 };
 
 export const HomeBriefSection = ({
@@ -92,19 +174,18 @@ export const HomeBriefSection = ({
   const { t } = useLingui();
   const core = useCore();
   const admin = useAdmin();
-  const gapsOf = useGaps();
   const why = useId();
-  const [view, setView] = useState<HomeBriefView>();
+  const [read, setRead] = useState<Read>();
   const { busy, failure, run } = useCoreAction();
   useEffect(() => {
     let left = false;
     const load = async () => {
-      const read = await loadFromCore(
-        core,
-        async (session) => await session.home.brief()
-      );
-      if (!left && read.state === "ready") {
-        setView(read.data);
+      const [view, chosen] = await Promise.all([
+        loadFromCore(core, async (session) => await session.home.brief()),
+        readChosen(core),
+      ]);
+      if (!left && view.state === "ready") {
+        setRead({ view: view.data, chosen });
       }
     };
     void load();
@@ -112,123 +193,82 @@ export const HomeBriefSection = ({
       left = true;
     };
   }, [core]);
-  if (view === undefined) {
-    return null;
+  const preferences = (
+    <SetUpHome
+      identity={identity}
+      label={t`Preferences`}
+      onClosed={() => {
+        void (async () => {
+          const chosen = await readChosen(core);
+          setRead((last) => (last === undefined ? last : { ...last, chosen }));
+        })();
+      }}
+      size="sm"
+      suites={suites}
+      variant="ghost"
+    />
+  );
+  const heading = (
+    <Heading id={`${why}-title`} level={2} size="2xs" style={styles.title}>
+      {t`Your brief`}
+    </Heading>
+  );
+  if (read === undefined) {
+    return (
+      <section aria-labelledby={`${why}-title`} {...stylex.props(styles.brief)}>
+        <div {...stylex.props(styles.head)}>
+          {heading}
+          <div {...stylex.props(styles.actions)}>{preferences}</div>
+        </div>
+      </section>
+    );
   }
-  const { brief } = view;
+  const { view, chosen } = read;
   const make = async () => {
     const made = await run(async (session) => await session.home.makeBrief());
     if (made !== undefined) {
-      setView(made);
+      setRead({ view: made, chosen });
     }
   };
-  const label = brief === null ? t`Make a brief` : t`Make a new brief`;
+  const none = chosen === false;
+  const brief = none ? null : view.brief;
   let cannot: string | undefined;
-  if (!view.canMake) {
+  if (none) {
+    cannot = t`Choose an app in Preferences first.`;
+  } else if (!view.canMake) {
     cannot = admin
       ? t`Your company has no AI provider yet.`
       : t`Your company has no AI provider yet. Ask an admin to connect one.`;
   }
-  const making = busy || view.making;
-  const when = brief === null ? "" : formatSince(brief.madeAt);
-  const sources = new Map(
-    brief?.sources.map(({ connectionId, name }) => [connectionId, name])
-  );
   return (
     <section aria-labelledby={`${why}-title`} {...stylex.props(styles.brief)}>
       <div {...stylex.props(styles.head)}>
-        <Heading id={`${why}-title`} level={2} size="2xs" style={styles.title}>
-          {t`Your brief`}
-        </Heading>
-        {cannot === undefined ? (
+        {heading}
+        <div {...stylex.props(styles.actions)}>
           <Button
+            aria-describedby={cannot === undefined ? undefined : why}
+            disabled={cannot !== undefined}
+            focusableWhenDisabled={cannot !== undefined}
             onClick={() => {
               void make();
             }}
             size="sm"
-            status={making ? "loading" : "idle"}
+            status={busy || view.making ? "loading" : "idle"}
+            tooltip={cannot}
             variant="outline"
           >
-            {label}
+            {view.brief === null ? t`Make a brief` : t`Make a new brief`}
           </Button>
-        ) : (
-          <Tooltip>
-            <TooltipTrigger asChild>
-              <Button
-                aria-describedby={why}
-                disabled
-                focusableWhenDisabled
-                size="sm"
-                variant="outline"
-              >
-                {label}
-              </Button>
-            </TooltipTrigger>
-            <TooltipContent id={why}>{cannot}</TooltipContent>
-          </Tooltip>
-        )}
-        <SetUpHome
-          identity={identity}
-          label={t`Choose apps`}
-          size="sm"
-          suites={suites}
-          variant="ghost"
-        />
+          {preferences}
+        </div>
       </div>
-      {cannot !== undefined && admin ? (
-        <TextLink asChild variant="plain">
-          <Link to="/settings/ai-providers">{t`Connect an AI provider`}</Link>
-        </TextLink>
-      ) : null}
-      {brief === null ? (
-        <Text color="muted" size="sm">
-          {t`A short brief of what came in this week, from the apps you choose.`}
-        </Text>
-      ) : (
-        <>
-          <Text color="muted" size="sm" truncate>
-            {t`Made ${when}, from what Grasp synced from the apps you chose.`}
-          </Text>
-          {brief.summary.length === 0 && brief.points.length === 0 ? (
-            <Text size="sm">{t`This brief has nothing to show you.`}</Text>
-          ) : null}
-          {brief.summary.length === 0 ? null : (
-            <Text size="sm">{brief.summary}</Text>
-          )}
-          {brief.points.length === 0 ? null : (
-            <ul {...stylex.props(styles.points)}>
-              {brief.points.map(({ text, cites }, index) => {
-                const from = formatList([
-                  ...new Set(
-                    cites.flatMap(({ connectionId }) => {
-                      const name = sources.get(connectionId);
-                      return name === undefined ? [] : [name];
-                    })
-                  ),
-                ]);
-                return (
-                  <li key={index}>
-                    <Text as="span" size="sm">
-                      {text}
-                    </Text>{" "}
-                    {from.length === 0 ? null : (
-                      <Text as="span" color="muted" size="sm">
-                        {t`From ${from}`}
-                      </Text>
-                    )}
-                  </li>
-                );
-              })}
-            </ul>
-          )}
-          {gapsOf(brief).map((gap) => (
-            <Text color="muted" key={gap} size="sm" truncate>
-              {gap}
-            </Text>
-          ))}
-        </>
+      <BriefStanding admin={admin} failure={failure} none={none} view={view} />
+      {cannot === undefined ? null : (
+        <span hidden id={why}>
+          {cannot}
+        </span>
       )}
-      <ErrorText>{failure}</ErrorText>
+      {brief === null ? null : <BriefText brief={brief} />}
     </section>
   );
 };

@@ -19,7 +19,8 @@ import { HomeSetup } from "./home-setup.tsx";
 
 /**
  * The button that opens Home's setup, and the setup with the app's own
- * ConnectDialog it hands on to: at the first run, and beside the brief.
+ * ConnectDialog it hands on to: at the first run, and beside the brief,
+ * which reads what was chosen again once either closes (`onClosed`).
  */
 export const SetUpHome = ({
   identity,
@@ -27,12 +28,14 @@ export const SetUpHome = ({
   label,
   size = "lg",
   variant = "default",
+  onClosed,
 }: {
   identity: Identity;
   suites: readonly Integration[];
   label: string;
   size?: "lg" | "sm";
   variant?: "default" | "ghost";
+  onClosed?: () => void;
 }) => {
   const button = useRef<HTMLButtonElement>(null);
   const back = () => button.current;
@@ -72,6 +75,7 @@ export const SetUpHome = ({
         }}
         onClose={() => {
           setSetting(false);
+          onClosed?.();
         }}
       />
       {chosen === null ? null : (
@@ -81,7 +85,12 @@ export const SetUpHome = ({
           integration={chosen.integration}
           {...(chosen.again === undefined ? {} : { again: chosen.again })}
           finalFocus={back}
-          onOpenChange={setConnecting}
+          onOpenChange={(next) => {
+            setConnecting(next);
+            if (!next) {
+              onClosed?.();
+            }
+          }}
         />
       )}
     </>
