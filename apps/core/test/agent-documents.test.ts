@@ -2,6 +2,7 @@ import { agentDocumentsTextMaxBytes } from "@grasp-os/shared/agents";
 import { env } from "cloudflare:workers";
 import { beforeEach, describe, expect, it } from "vite-plus/test";
 
+import { firstAgentId } from "../src/agents.ts";
 import { chatFileTextMaxBytes } from "../src/chat-files.ts";
 import { allEvents } from "./audit-events.ts";
 import { mockIdp } from "./idp.ts";
@@ -13,7 +14,9 @@ import { outcome, signedInApi } from "./sign-in.ts";
 // one; two under one name, or a file that isn't what its name says, taken;
 // more text kept than an agent holds, by files added one by one or at
 // once; a deleted agent's documents left behind, or one added to it after;
-// a change unrecorded, or recorded with the file's name or words.
+// one removed from an agent no longer whose it was, or a removal answered
+// as done that removed nothing; a change unrecorded, recorded twice, or
+// recorded with the file's name or words.
 
 const idp = mockIdp();
 
@@ -35,6 +38,14 @@ const agentFor = async (admin: Person, name: string) => {
     who: "everyone",
   });
   return agent;
+};
+
+/** The audit actions recorded of the document `documentId`, in order. */
+const recordedOf = async (documentId: string): Promise<string[]> => {
+  const events = await allEvents();
+  return events
+    .filter(({ detail }) => detail?.documentId === documentId)
+    .map(({ action }) => action);
 };
 
 /** More documents than one at a time, made at once. */
@@ -62,6 +73,7 @@ describe("an agent's documents", slow, () => {
       env.DB.prepare("DELETE FROM agent_reach"),
       env.DB.prepare("DELETE FROM agent_tool_classes"),
       env.DB.prepare("DELETE FROM agent_documents"),
+      env.DB.prepare("DELETE FROM org_settings WHERE kind = 'own_agents'"),
     ]);
   });
 
@@ -245,6 +257,89 @@ describe("an agent's documents", slow, () => {
       kept: 0,
       added: "agent.unknown",
       listed: "agent.unknown",
+    });
+  });
+
+  it("are removed from the first agent, which has no row until it is changed, as from any other", async () => {
+    const admin = await signedInApi(idp, "admin");
+    const added = await admin.api.connections.addAgentDocument(firstAgentId, {
+      name: "a.md",
+      bytes: utf8("a"),
+    });
+    await admin.api.connections.removeAgentDocument(firstAgentId, added.id);
+
+    expect({
+      listed: await admin.api.connections.agentDocuments(firstAgentId),
+      kept: await keptFor(firstAgentId),
+      recorded: await recordedOf(added.id),
+    }).toStrictEqual({
+      listed: [],
+      kept: 0,
+      recorded: ["agent.document.added", "agent.document.removed"],
+    });
+  });
+
+  it("are removed from a person's own agent by its owner while it is theirs, and kept once the company took it on", async () => {
+    const ann = await signedInApi(idp, "user");
+    const admin = await signedInApi(idp, "admin");
+    const mine = await ann.api.connections.makeOwnAgent({
+      name: "Scribe",
+      face: "orb-evergreen",
+      job: "Drafts my weekly notes.",
+      modelRole: null,
+    });
+    const add = async (name: string) =>
+      await ann.api.connections.addAgentDocument(mine.id, {
+        name,
+        bytes: utf8(name),
+      });
+    const removed = await add("a.md");
+    const kept = await add("b.md");
+    await ann.api.connections.removeAgentDocument(mine.id, removed.id);
+    const listedWhileHers = await ann.api.connections.agentDocuments(mine.id);
+    await ann.api.connections.offerOwnAgent(mine.id, true);
+    await admin.api.connections.adoptAgent(mine.id);
+
+    expect({
+      listedWhileHers: listedWhileHers.map(({ id }) => id),
+      removedAfter: await outcome(
+        ann.api.connections.removeAgentDocument(mine.id, kept.id)
+      ),
+      kept: await keptFor(mine.id),
+      recordedRemoved: await recordedOf(removed.id),
+      recordedKept: await recordedOf(kept.id),
+    }).toStrictEqual({
+      listedWhileHers: [kept.id],
+      removedAfter: "role.forbidden",
+      kept: 1,
+      recordedRemoved: ["agent.document.added", "agent.document.removed"],
+      recordedKept: ["agent.document.added"],
+    });
+  });
+
+  it("removed twice at once are removed once, recorded once, and only one removal is answered as done", async () => {
+    const admin = await signedInApi(idp, "admin");
+    const added = await admin.api.connections.addAgentDocument(firstAgentId, {
+      name: "a.md",
+      bytes: utf8("a"),
+    });
+    const removals = await Promise.all([
+      outcome(
+        admin.api.connections.removeAgentDocument(firstAgentId, added.id)
+      ),
+      outcome(
+        admin.api.connections.removeAgentDocument(firstAgentId, added.id)
+      ),
+    ]);
+
+    expect({
+      removals: removals.toSorted(),
+      kept: await keptFor(firstAgentId),
+      recorded: await recordedOf(added.id),
+    }).toStrictEqual({
+      removals: ["agent.document_unknown", "ok"],
+      kept: 0,
+      recorded: ["agent.document.added", "agent.document.removed"],
     });
   });
 });
