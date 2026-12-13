@@ -134,7 +134,7 @@ const styles = stylex.create({
   // The title with its actions on its line, and the line under it close below.
   head: { display: "grid", rowGap: space["1"] },
   // The search, beside New skill at the title's end; the whole row on a phone.
-  search: { width: { default: "16rem", [media.maxSm]: "100%" } },
+  search: { width: { default: "16rem", [media.maxSm]: "100cqi" } },
   // The scopes on their own row, a step above the cards.
   tabs: { marginBlockEnd: space["4"] },
   unread: {
