@@ -207,7 +207,7 @@ const AgentTabs = ({
       organizationCount={agents.length}
       value={active}
     >
-      {panel}
+      <CardGlances>{panel}</CardGlances>
     </AgentsPillTabs>
   );
 };
@@ -262,55 +262,55 @@ export const AgentsOverview = ({
     );
   return (
     <CalmPage>
-      <CardGlances>
-        <div {...stylex.props(pageText.text)}>
-          <AgentsOff />
-          {/* Nothing at the header's end: New agent is the grid's first card. */}
-          <PageHeader title={t`Agents`} />
-          {none ? (
-            <Empty size="lg">
-              <EmptyHeader>
-                <Waiting />
-                <EmptyTitle>{t`No agents yet`}</EmptyTitle>
-                {/* Only who can make one is told what to do. */}
-                {emptyLine === undefined ? null : (
-                  <EmptyDescription>{emptyLine}</EmptyDescription>
-                )}
-              </EmptyHeader>
-              {newAgent === undefined ? null : (
-                <EmptyContent>{newAgent}</EmptyContent>
+      <div {...stylex.props(pageText.text)}>
+        <AgentsOff />
+        {/* Nothing at the header's end: New agent is the grid's first card. */}
+        <PageHeader title={t`Agents`} />
+        {none ? (
+          <Empty size="lg">
+            <EmptyHeader>
+              <Waiting />
+              <EmptyTitle>{t`No agents yet`}</EmptyTitle>
+              {/* Only who can make one is told what to do. */}
+              {emptyLine === undefined ? null : (
+                <EmptyDescription>{emptyLine}</EmptyDescription>
               )}
-            </Empty>
-          ) : null}
-          {!none && managed !== undefined ? (
-            <AgentTabs
-              agents={managed}
-              company={company}
-              makes={makes}
-              makesOwn={makesOwn}
-              mine={own}
-              onTab={onTab}
-              tab={tab}
+            </EmptyHeader>
+            {newAgent === undefined ? null : (
+              <EmptyContent>{newAgent}</EmptyContent>
+            )}
+          </Empty>
+        ) : null}
+        {!none && managed !== undefined ? (
+          <AgentTabs
+            agents={managed}
+            company={company}
+            makes={makes}
+            makesOwn={makesOwn}
+            mine={own}
+            onTab={onTab}
+            tab={tab}
+          />
+        ) : null}
+        {!none && managed === undefined ? (
+          <section {...stylex.props(styles.group)}>
+            <SectionHeader
+              description={t`Only you see and ask these.`}
+              size="sm"
+              title={t`Yours`}
             />
-          ) : null}
-          {!none && managed === undefined ? (
-            <section {...stylex.props(styles.group)}>
-              <SectionHeader
-                description={t`Only you see and ask these.`}
-                size="sm"
-                title={t`Yours`}
-              />
+            <CardGlances>
               <AgentGrid
                 agents={own}
                 scope="mine"
                 createLine={makesOwn ? t`Set it up just for you.` : undefined}
               />
-            </section>
-          ) : null}
-          {/* Without tabs, what an admin keeps of the company stands under the cards. */}
-          {none || managed === undefined ? company : null}
-        </div>
-      </CardGlances>
+            </CardGlances>
+          </section>
+        ) : null}
+        {/* Without tabs, what an admin keeps of the company stands under the cards. */}
+        {none || managed === undefined ? company : null}
+      </div>
     </CalmPage>
   );
 };
