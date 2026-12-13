@@ -422,6 +422,20 @@ const ReaderCard = ({
   );
 };
 
+/**
+ * The files a drop carries: each file item, never a folder (which a
+ * browser may hand on as a File named like one) or a dragged string, so
+ * the ordinary files of a mixed drop are kept and the rest left out.
+ */
+export const droppedFiles = (transfer: Pick<DataTransfer, "items">): File[] =>
+  [...transfer.items].flatMap((item) => {
+    if (item.kind !== "file" || item.webkitGetAsEntry()?.isDirectory === true) {
+      return [];
+    }
+    const file = item.getAsFile();
+    return file === null ? [] : [file];
+  });
+
 /** A place to drop files or press to choose them: the empty zone, or the strip under the files. */
 const DropZone = ({
   strip,
@@ -464,7 +478,7 @@ const DropZone = ({
         event.preventDefault();
         setOver(false);
         if (!disabled) {
-          onFiles([...event.dataTransfer.files]);
+          onFiles(droppedFiles(event.dataTransfer));
         }
       }}
       type="button"

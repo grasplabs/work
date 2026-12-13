@@ -134,7 +134,11 @@ import { kindIcons } from "./source-item.tsx";
 import type { SourceKind } from "./source-item.tsx";
 import { onShelf } from "./sources-view.ts";
 import type { Shelf, SourcesView } from "./sources-view.ts";
-import { UploadFilesDialog, uploadAccept } from "./upload-files-dialog.tsx";
+import {
+  UploadFilesDialog,
+  droppedFiles,
+  uploadAccept,
+} from "./upload-files-dialog.tsx";
 
 // The Brain's sources, on a shelf per who the Brain may answer with each
 // for (All, Only you), each source a miniature-sheet card: the interviews,
@@ -1372,11 +1376,15 @@ const aboutOf = (versions: Read<BrainSourceVersionPage>): ReactNode => {
   if (versions.state === "refused") {
     return <ErrorText>{versions.message}</ErrorText>;
   }
-  if (versions.state === "ready" && versions.data.versions.length === 0) {
-    return <Trans>You can&apos;t read this source.</Trans>;
-  }
   return undefined;
 };
+
+/**
+ * Whether core answered that no version of a source is the person's to
+ * read: alike for one it hasn't and one they may not read.
+ */
+const noneReadable = (versions: Read<BrainSourceVersionPage>): boolean =>
+  versions.state === "ready" && versions.data.versions.length === 0;
 
 /** One section of a source's panel: its words, or what it holds. */
 interface PanelPart {
@@ -1495,6 +1503,7 @@ const useUploadSection = (
 ): PanelPart[] => {
   const core = useCore();
   const producerLabel = useProducerLabel();
+  const { producer, id } = source;
   const [upload, setUpload] = useState<Read<BrainUpload | null>>({
     state: "loading",
   });
@@ -1503,19 +1512,19 @@ const useUploadSection = (
     const read = async (): Promise<void> => {
       const answer = await readFrom(
         core,
-        async (sources) => await sources.uploadOf(source.id)
+        async (sources) => await sources.uploadOf(id)
       );
       if (!left) {
         setUpload(answer);
       }
     };
-    if (source.producer === "upload") {
+    if (producer === "upload") {
       void read();
     }
     return () => {
       left = true;
     };
-  }, [core, source]);
+  }, [core, producer, id]);
   if (upload.state === "refused") {
     return [
       {
@@ -1551,20 +1560,29 @@ const useUploadSection = (
 
 /**
  * One source, in an inspector: its first line, its versions the person may
- * read, the text of the one in hand, and what they may do to an upload.
+ * read, the text of the one the address names (else the newest), and what
+ * they may do to an upload. Choosing a version changes the address, so the
+ * address and the panel never disagree. A source with no version the
+ * person may read closes the panel: a link to one opens the shelf.
  */
 const SourcePanel = ({
   source,
   version: asked,
   teams,
   connectedNames,
+  onChoose,
   onChanged,
   onDeleted,
   onClose,
+  onGone,
 }: {
   source: BrainSourceRef;
-  /** The version to show first: the newest they may read when left out. */
+  /** The version the address names: the newest they may read when left out. */
   version: number | undefined;
+  /** Shows another of its versions. */
+  onChoose: (version: number) => void;
+  /** None of its versions is theirs to read, or core has no such source. */
+  onGone: () => void;
   teams: Team[];
   /** The names of the shared connections whose kept reads they may read, by ID. */
   connectedNames: ReadonlyMap<string, string>;
@@ -1577,10 +1595,12 @@ const SourcePanel = ({
   const { t } = useLingui();
   const core = useCore();
   const producerLabel = useProducerLabel();
+  // Read by its producer and id: the address gives an equal source anew
+  // on each step, such as choosing a version.
+  const { producer, id } = source;
   const [versions, setVersions] = useState<Read<BrainSourceVersionPage>>({
     state: "loading",
   });
-  const [chosen, setChosen] = useState(asked);
   // Each read is kept with the version it is of, so a version picked
   // after it shows as loading, never under the text of the one before.
   const [readOf, setReadOf] = useState<{
@@ -1597,7 +1617,7 @@ const SourcePanel = ({
     const read = async (): Promise<void> => {
       const answer = await readFrom(
         core,
-        async (sources) => await sources.versions(source)
+        async (sources) => await sources.versions({ producer, id })
       );
       if (!left) {
         setVersions(answer);
@@ -1607,16 +1627,22 @@ const SourcePanel = ({
     return () => {
       left = true;
     };
-  }, [core, source]);
+  }, [core, producer, id]);
   const newest =
     versions.state === "ready" ? versions.data.versions[0]?.version : undefined;
-  const shown = chosen ?? newest;
+  const shown = asked ?? newest;
+  const gone = noneReadable(versions);
+  useEffect(() => {
+    if (gone) {
+      onGone();
+    }
+  }, [gone, onGone]);
   useEffect(() => {
     let left = false;
     const read = async (version: number): Promise<void> => {
       const answer = await readFrom(
         core,
-        async (sources) => await sources.read(source, version)
+        async (sources) => await sources.read({ producer, id }, version)
       );
       if (!left) {
         setReadOf({ version, answer });
@@ -1628,7 +1654,7 @@ const SourcePanel = ({
     return () => {
       left = true;
     };
-  }, [core, source, shown]);
+  }, [core, producer, id, shown]);
 
   const text: Read<BrainSourceText | null> =
     readOf !== undefined && readOf.version === shown
@@ -1653,7 +1679,7 @@ const SourcePanel = ({
       label: t`Versions`,
       content: (
         <VersionList
-          onChoose={setChosen}
+          onChoose={onChoose}
           page={versions.data}
           shown={shown}
           source={source}
@@ -1980,15 +2006,6 @@ const originOf: Readonly<Record<BrainSourceProducer, SourceOrigin>> = {
   sync: "document",
 };
 
-/** The producers that wrote the company's foundation in onboarding, whose mark never names them. */
-const foundationProducers: ReadonlySet<BrainSourceProducer> = new Set([
-  "claim",
-  "drawing",
-  "opinion",
-  "kickoff",
-  "roster",
-]);
-
 /**
  * One kept source as a miniature-sheet card: its kind and the connection
  * it came through, its first line, when it was last read, its versions,
@@ -2015,14 +2032,10 @@ const ShelfCard = ({
   const connectionId = connectionOfSource(source);
   const channel =
     connectionId === undefined ? undefined : connectedNames.get(connectionId);
-  // Where it came from, by name, on its sheet: the connection it came
-  // through, or what wrote the company's foundation (whose mark is one for
-  // all of it). A file's or a chat's own mark says it already.
-  const origin =
-    channel ??
-    (foundationProducers.has(source.producer)
-      ? producerLabel(source.producer)
-      : undefined);
+  // Where it came from, by name: the connection it came through, else what
+  // produced it, as one mark stands for several (an upload and a capture
+  // are both a document; every foundation source is one).
+  const origin = channel ?? producerLabel(source.producer);
   const title = listed.firstLine === "" ? t`No first line` : listed.firstLine;
   return (
     <SourceCard
@@ -2042,7 +2055,7 @@ const ShelfCard = ({
       })}
       id={keyOf(source)}
       lines={[
-        ...(origin === undefined ? [] : [origin]),
+        origin,
         ...(lastRead === undefined ? [] : [t`Last read ${lastRead}`]),
         ...(versions > 1
           ? [t`${plural(versions, { one: "# version", other: "# versions" })}`]
@@ -2075,7 +2088,24 @@ const ownOrigin: Readonly<Record<BrainSource["kind"], SourceOrigin>> = {
 /** One of the Brain's own sources as a miniature-sheet card, which opens its own page. */
 const OwnSourceCard = ({ source }: { source: BrainSource }) => {
   const { t } = useLingui();
-  const origin = [source.who, source.how].filter(given).join(" · ");
+  const kindWord = {
+    interview: t({ message: "Interview", context: "a source of the Brain" }),
+    chat: t({ message: "Chat", context: "a source of the Brain" }),
+    document: t({ message: "Document", context: "a source of the Brain" }),
+    import: t({ message: "Import", context: "a source of the Brain" }),
+    runLog: t({ message: "Run log", context: "a source of the Brain" }),
+  }[source.kind];
+  // What it is, then who added it and how, on one line: a transcript is
+  // said as one, as its mark is a document's.
+  const origin = [
+    source.transcriptTurns === undefined
+      ? kindWord
+      : t({ message: "Transcript", context: "a source of the Brain" }),
+    source.who,
+    source.how,
+  ]
+    .filter(given)
+    .join(" · ");
   return (
     <SourceCard
       actions={[
@@ -2090,7 +2120,7 @@ const OwnSourceCard = ({ source }: { source: BrainSource }) => {
         origin: ownOrigin[source.kind],
       })}
       id={`note:${source.id}`}
-      lines={origin === "" ? [] : [origin]}
+      lines={[origin]}
       meta={formatDay(source.date)}
       open={{ noteId: source.id }}
       title={source.title}
@@ -2248,7 +2278,7 @@ const useFileDrop = (onFiles: (files: File[]) => void) => {
         }
         event.preventDefault();
         setOver(false);
-        const files = [...event.dataTransfer.files];
+        const files = droppedFiles(event.dataTransfer);
         if (files.length > 0) {
           onFiles(files);
         }
@@ -2382,8 +2412,11 @@ export const SourcesPage = ({
   admin: boolean;
   /** What the address shows. */
   view: SourcesView;
-  /** Shows another shelf, or opens or closes a source. */
-  onView: (view: SourcesView) => void;
+  /**
+   * Shows another shelf, or opens or closes a source; with `replace`, in
+   * place of what the address showed, as for a link to nothing.
+   */
+  onView: (view: SourcesView, replace?: boolean) => void;
 }) => {
   const { t } = useLingui();
   const { shelf, open: opened } = view;
@@ -2435,6 +2468,18 @@ export const SourcesPage = ({
   };
   const close = () => {
     onView({ shelf: shownNow.current.shelf });
+  };
+  // A version of the source open, chosen in its panel: only the address
+  // changes, so back and forward step between the versions.
+  const choose = (source: BrainSourceRef, version: number) => {
+    onView({ shelf: shownNow.current.shelf, open: { source, version } });
+  };
+  // A source open that core has no readable version of: the shelf alone,
+  // in place of the link to it.
+  const gone = (source: BrainSourceRef) => {
+    if (openNow(source)) {
+      onView({ shelf: shownNow.current.shelf }, true);
+    }
   };
 
   // What an action on `source` changed, once it finished: the shelf reads
@@ -2523,7 +2568,7 @@ export const SourcesPage = ({
               ) : null}
               {current.state === "loading" ? <ShelfWaiting /> : null}
               {empty ? <ShelfEmpty shelf={shelf} /> : null}
-              {current.state === "ready" && !empty ? (
+              {current.state !== "loading" && !empty && rows.length > 0 ? (
                 <ShelfList
                   more={more}
                   next={next}
@@ -2550,8 +2595,14 @@ export const SourcesPage = ({
               connectedNames={connectedNames}
               key={`${keyOf(opened.source)}#${opening}`}
               onChanged={changed}
+              onChoose={(version) => {
+                choose(opened.source, version);
+              }}
               onClose={close}
               onDeleted={deleted}
+              onGone={() => {
+                gone(opened.source);
+              }}
               source={opened.source}
               teams={teams}
               version={opened.version}

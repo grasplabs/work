@@ -45,9 +45,9 @@ export interface SourcesSearch {
   version?: number;
 }
 
-/** A non-empty string, else undefined. */
+/** An id: a string with something besides white space, else undefined. */
 const textOf = (value: unknown): string | undefined =>
-  typeof value === "string" && value !== "" ? value : undefined;
+  typeof value === "string" && value.trim() !== "" ? value : undefined;
 
 /** A version as the address writes it: a whole number from 1. */
 const versionOf = (value: unknown): number | undefined => {
@@ -62,7 +62,12 @@ const versionOf = (value: unknown): number | undefined => {
     : undefined;
 };
 
-/** The address's search, read strictly: what is malformed is left out. */
+/**
+ * The address's search, read strictly: a malformed scope is left out, and
+ * the source it opens only whole. A producer, id or version that is there
+ * but malformed drops the open source entirely, so a bad link opens the
+ * shelf rather than a guess at what it meant; a version left out is fine.
+ */
 export const sourcesSearchOf = (
   search: Record<string, unknown>
 ): SourcesSearch => {
@@ -70,15 +75,19 @@ export const sourcesSearchOf = (
   const producer = producers.find((each) => each === search.producer);
   const id = textOf(search.id);
   const version = versionOf(search.version);
+  const opens =
+    producer !== undefined &&
+    id !== undefined &&
+    (search.version === undefined || version !== undefined);
   return {
     ...(scope === undefined || scope === "all" ? {} : { scope }),
-    ...(producer === undefined || id === undefined
-      ? {}
-      : {
+    ...(opens
+      ? {
           producer,
           id,
           ...(version === undefined ? {} : { version }),
-        }),
+        }
+      : {}),
   };
 };
 

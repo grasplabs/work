@@ -27,8 +27,12 @@ const Sources = () => {
       connections={workspace.connections.filter(
         ({ status }) => status === "connected"
       )}
-      onView={(view) => {
-        void navigate({ to: "/brain/sources", search: searchOf(view) });
+      onView={(view, replace) => {
+        void navigate({
+          to: "/brain/sources",
+          search: searchOf(view),
+          ...(replace === true ? { replace } : {}),
+        });
       }}
       sources={workspace.sources}
       teams={identity.teams}

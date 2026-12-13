@@ -96,7 +96,13 @@ const texts: Record<string, string> = {
   "u-1@2": "Handbook\nInvoices are paid on Fridays.",
   "u-1@1": "Handbook draft\nInvoices are paid monthly.",
   "c-1@1": "Board minutes",
+  "u-8@1": "Pricing sheet",
 };
+
+/** An upload past the shelf's first page, read by its link alone. */
+const pricing: BrainSourceRef = { producer: "upload", id: "u-8" };
+/** An upload the person may not read, or that core hasn't: no version is theirs. */
+const foreign: BrainSourceRef = { producer: "upload", id: "u-9" };
 
 const pack: BrainSearchPack = {
   items: [
@@ -219,6 +225,8 @@ interface Faked {
   learned?: Record<string, BrainLearned | null | string>;
   /** The Brain's own sources, as `brain.read` gives them. */
   sources?: Source[];
+  /** Refuses reading a source's versions with this, as core refuses one. */
+  versionsRefusal?: string;
 }
 
 /** A question nothing the person may read holds: its pack is empty. */
@@ -250,8 +258,12 @@ const SourcesAt = ({
     <SourcesPage
       admin={admin}
       connections={connections}
-      onView={(view) => {
-        void navigate({ to: "/brain/sources", search: searchOf(view) });
+      onView={(view, replace) => {
+        void navigate({
+          to: "/brain/sources",
+          search: searchOf(view),
+          ...(replace === true ? { replace } : {}),
+        });
       }}
       sources={sources}
       teams={teams}
@@ -281,6 +293,7 @@ const shown = async (
     kept = false,
     learned = {},
     sources = [],
+    versionsRefusal,
   }: Faked = {}
 ) => {
   const calls: string[] = [];
@@ -320,14 +333,20 @@ const shown = async (
     versions: async (source: BrainSourceRef) => {
       await Promise.resolve();
       calls.push(`versions ${source.id}`);
+      if (versionsRefusal !== undefined) {
+        throw refusedBy(versionsRefusal);
+      }
+      const all: Record<string, { version: number; addedAt: string }[]> = {
+        [handbook.id]: [
+          { version: 2, addedAt: "2026-11-10T09:00:00.000Z" },
+          { version: 1, addedAt: "2026-11-09T09:00:00.000Z" },
+        ],
+        [foreign.id]: [],
+      };
       return {
-        versions:
-          source.id === handbook.id
-            ? [
-                { version: 2, addedAt: "2026-11-10T09:00:00.000Z" },
-                { version: 1, addedAt: "2026-11-09T09:00:00.000Z" },
-              ]
-            : [{ version: 1, addedAt: "2026-11-10T09:00:00.000Z" }],
+        versions: all[source.id] ?? [
+          { version: 1, addedAt: "2026-11-10T09:00:00.000Z" },
+        ],
         before: null,
       };
     },
@@ -669,15 +688,51 @@ const queuedFiles = (): {
       row.querySelector<HTMLElement>("[data-format]")?.dataset.format ?? null,
   }));
 
-/** Drops `files` on the upload's dropzone, as a drag from the desktop does. */
-const dropped = async (files: File[]): Promise<void> => {
+/** A file item of a drop, a folder's if `isDirectory`. */
+const fileItem = (file: File, isDirectory: boolean) => ({
+  kind: "file",
+  getAsFile: () => file,
+  webkitGetAsEntry: () => ({ isDirectory }),
+});
+
+/**
+ * What a drop of `files` carries, as a browser hands it on: each a file
+ * item, a folder one too (named like a file, its entry a directory's),
+ * and any dragged text as a string item beside them.
+ */
+const transferOf = (
+  files: File[],
+  {
+    folders = [],
+    strings = [],
+  }: { folders?: string[]; strings?: string[] } = {}
+) => ({
+  files: [...files, ...folders.map((name) => new File([], name))],
+  items: [
+    ...files.map((file) => fileItem(file, false)),
+    ...folders.map((name) => fileItem(new File([], name), true)),
+    ...strings.map(() => ({
+      kind: "string",
+      getAsFile: () => null,
+      webkitGetAsEntry: () => null,
+    })),
+  ],
+  types: ["Files", ...(strings.length > 0 ? ["text/plain"] : [])],
+  dropEffect: "none",
+});
+
+/** Drops `files` on the upload's dropzone, as a drag from the desktop does, with what else `more` adds. */
+const dropped = async (
+  files: File[],
+  more?: Parameters<typeof transferOf>[1]
+): Promise<void> => {
   const zone = [...(uploadDialog()?.querySelectorAll("button") ?? [])].find(
     (each) => each.textContent.includes("Drop")
   );
   if (zone === undefined) {
     throw new TypeError("No dropzone in the upload's dialog");
   }
-  const dataTransfer = { files, types: ["Files"], dropEffect: "none" };
+  const dataTransfer = transferOf(files, more);
   await act(async () => {
     for (const type of ["dragenter", "dragover", "drop"]) {
       const event = new Event(type, { bubbles: true, cancelable: true });
@@ -1342,6 +1397,14 @@ describe(SourcesPage, () => {
           date: "2026-11-01",
         },
         {
+          id: "src-standup",
+          kind: "document",
+          title: "Standup",
+          date: "2026-11-02",
+          who: "Ops",
+          transcriptTurns: 12,
+        },
+        {
           id: "src-gone",
           kind: "chat",
           title: "Forgotten chat",
@@ -1367,14 +1430,21 @@ describe(SourcesPage, () => {
       found: order.every((at) => at >= 0),
       order: order.toSorted((a, b) => a - b),
       gone: listedText.includes("Forgotten chat"),
-      origin: listedText.includes("Finance lead · Live, 45 minutes"),
+      // What each is, then who added it and how; a transcript said as one,
+      // and a kept source by what produced it.
+      origin: [
+        "Interview · Finance lead · Live, 45 minutes",
+        "Transcript · Ops",
+        "Import",
+        "Workflow run",
+      ].map((words) => listedText.includes(words)),
       at: router.state.location.pathname,
     }).toStrictEqual({
       waited: false,
       found: true,
       order,
       gone: false,
-      origin: true,
+      origin: [true, true, true, true],
       at: "/brain/src-finance",
     });
   });
@@ -1433,6 +1503,112 @@ describe(SourcesPage, () => {
     });
   });
 
+  it("keeps the version chosen in the address, so a copy of it opens that version and back shows the one before", async () => {
+    const { router } = await shown([]);
+    await act(async () => {
+      await router.navigate({
+        to: "/brain/sources",
+        search: { producer: "upload", id: "u-1", version: 2 },
+      });
+    });
+    await settle();
+    await press("Version 1");
+    const chosen = { ...router.state.location.search };
+    const copied = router.state.location.href;
+    const shownChosen = panel();
+    await act(async () => {
+      router.history.back();
+      await router.load();
+    });
+    await settle();
+    const back = { search: { ...router.state.location.search }, text: panel() };
+    await act(async () => {
+      router.history.push(copied);
+      await router.load();
+    });
+    await settle();
+
+    expect({
+      chosen,
+      shownChosen: shownChosen.includes("Invoices are paid monthly."),
+      back: {
+        search: back.search,
+        text: back.text.includes("Invoices are paid on Fridays."),
+      },
+      copied: panel().includes("Invoices are paid monthly."),
+    }).toStrictEqual({
+      chosen: { producer: "upload", id: "u-1", version: 1 },
+      shownChosen: true,
+      back: {
+        search: { producer: "upload", id: "u-1", version: 2 },
+        text: true,
+      },
+      copied: true,
+    });
+  });
+
+  it("opens the shelf for a link with a malformed version or id, or to a source with no version the person may read, and opens one past the shelf's first page", async () => {
+    const { router, calls } = await shown([]);
+    const at = async (address: string): Promise<string> => {
+      await act(async () => {
+        router.history.push(address);
+        await router.load();
+      });
+      await settle();
+      return panel();
+    };
+    const malformed = [
+      await at("/brain/sources?producer=upload&id=u-1&version=0"),
+      await at("/brain/sources?producer=upload&id=u-1&version=two"),
+      await at("/brain/sources?producer=upload&id=%20%20"),
+    ];
+    const asked = calls.filter((call) => call.startsWith("versions"));
+    const foreignPanel = await at(
+      `/brain/sources?producer=upload&id=${foreign.id}`
+    );
+    const afterForeign = {
+      search: { ...router.state.location.search },
+      text: document.body.textContent.includes("You can't read this source"),
+    };
+    const past = await at(`/brain/sources?producer=upload&id=${pricing.id}`);
+
+    expect({
+      malformed,
+      asked,
+      foreignPanel,
+      afterForeign,
+      past: past.includes("Pricing sheet"),
+    }).toStrictEqual({
+      malformed: ["", "", ""],
+      asked: [],
+      foreignPanel: "",
+      // The shelf, in place of the link to it.
+      afterForeign: { search: {}, text: false },
+      past: true,
+    });
+  });
+
+  it("says why core refused reading a linked source's versions, and keeps it open", async () => {
+    const { router } = await shown([], {
+      versionsRefusal: "Core is busy. Try again in a moment.",
+    });
+    await act(async () => {
+      await router.navigate({
+        to: "/brain/sources",
+        search: { producer: "upload", id: "u-1" },
+      });
+    });
+    await settle();
+
+    expect({
+      said: panel().includes("Core is busy. Try again in a moment."),
+      search: { ...router.state.location.search },
+    }).toStrictEqual({
+      said: true,
+      search: { producer: "upload", id: "u-1" },
+    });
+  });
+
   it("lists the files chosen or dropped with their formats' marks, takes one away, and uploads the rest for everyone", async () => {
     const { calls, uploadIds } = await shown([]);
     await openUpload();
@@ -1440,11 +1616,15 @@ describe(SourcesPage, () => {
       uploadPicker(),
       new File(["%PDF"], "Plan.pdf", { type: "application/pdf" })
     );
-    await dropped([
-      new File(["deck"], "Pitch.pptx"),
-      new File(["a,b"], "Budget.xlsx"),
-      new File(["?"], "photo.heic"),
-    ]);
+    // A folder dropped beside them is no file to upload; dragged text isn't either.
+    await dropped(
+      [
+        new File(["deck"], "Pitch.pptx"),
+        new File(["a,b"], "Budget.xlsx"),
+        new File(["?"], "photo.heic"),
+      ],
+      { folders: ["archive.txt"], strings: ["Plan"] }
+    );
     const queued = queuedFiles();
     const label = [...(uploadDialog()?.querySelectorAll("button") ?? [])]
       .find((each) => each.textContent.startsWith("Upload"))
@@ -1491,11 +1671,11 @@ describe(SourcesPage, () => {
     if (head === null) {
       throw new TypeError("No page head");
     }
-    const dataTransfer = {
-      files: [new File(["%PDF"], "Plan.pdf", { type: "application/pdf" })],
-      types: ["Files"],
-      dropEffect: "none",
-    };
+    // A folder among the files dropped is left out, the files kept.
+    const dataTransfer = transferOf(
+      [new File(["%PDF"], "Plan.pdf", { type: "application/pdf" })],
+      { folders: ["archive.txt"] }
+    );
     const drag = async (type: string) => {
       await act(async () => {
         const event = new Event(type, { bubbles: true, cancelable: true });
@@ -1517,14 +1697,25 @@ describe(SourcesPage, () => {
     }).toStrictEqual({ veiled: true, after: false, queued: ["Plan.pdf"] });
   });
 
-  it("says why core refused, and shows nothing as listed", async () => {
-    await shown([], { refusal: "You aren't a member of this organization." });
+  it("says why core refused its list, beside the Brain's own sources it still shows, and never that there is nothing", async () => {
+    await shown([], {
+      refusal: "You aren't a member of this organization.",
+      sources: [
+        {
+          id: "src-finance",
+          kind: "interview",
+          title: "Finance lead interview",
+          date: "2026-11-12",
+        },
+      ],
+    });
     const text = document.body.textContent;
 
     expect({
       refusal: text.includes("You aren't a member of this organization."),
+      own: text.includes("Finance lead interview"),
       empty: text.includes("Nothing in the Brain you may read yet"),
-    }).toStrictEqual({ refusal: true, empty: false });
+    }).toStrictEqual({ refusal: true, own: true, empty: false });
   });
 
   it("uploads a file for the team chosen, then offers its uploader a new version and deleting it", async () => {
