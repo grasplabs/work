@@ -43,8 +43,10 @@ interface Claim {
   page: string;
   label: string;
   open: boolean | undefined;
-  /** Whether it is open only as the person asked (`PagePanel`'s `asked`). */
-  asked: boolean;
+  /** Whether it is open only at the person's request (`PagePanel`'s `byRequest`). */
+  byRequest: boolean;
+  /** Where focus lands as its sheet closes (`PagePanel`'s `finalFocus`). */
+  finalFocus: () => HTMLElement | null | undefined;
   /** The least the page's own column needs beside the panel, in pixels. */
   pageMinWidth: number;
   change: (open: boolean) => void;
@@ -117,15 +119,12 @@ interface Seen {
  * as the reference's is: by the page, its `open` turning true there, or by
  * the person (`ask`). A page's first `open`, on a phone's first look or as
  * it comes, and a panel open beside the page when the card narrows, never
- * cover the page with a sheet; but a panel open only as the person asked
- * (`byAsking`: a link that names what it shows) is in its sheet as the
- * page comes.
+ * cover the page with a sheet.
  */
 const useAskedOpen = (
   page: string | undefined,
   open: boolean,
-  narrow: boolean,
-  byAsking: boolean
+  narrow: boolean
 ): { asked: boolean; ask: (asked: boolean) => void } => {
   const [seen, setSeen] = useState<Seen>({
     page,
@@ -138,10 +137,7 @@ const useAskedOpen = (
       page,
       open,
       narrow,
-      asked:
-        seen.page === page
-          ? open && narrow && !seen.open && seen.narrow
-          : open && narrow && byAsking,
+      asked: seen.page === page && open && narrow && !seen.open && seen.narrow,
     });
   }
   return {
@@ -210,12 +206,11 @@ export const PageWithPanel = ({
   // Unset by the page, open beside a page with room, and never a sheet on
   // its own: it would cover the page.
   const open = claim !== undefined && (claim.open ?? own ?? true);
-  const { asked: sheetOpen, ask } = useAskedOpen(
-    claim?.page,
-    open,
-    narrow,
-    claim?.asked === true
-  );
+  const { asked, ask } = useAskedOpen(claim?.page, open, narrow);
+  // A panel open only at the person's request is where they can see it
+  // for as long as it is open: beside a page with room, else its sheet,
+  // whenever and however the card narrowed.
+  const sheetOpen = claim?.byRequest === true ? open && narrow : asked;
   const setOpen = (next: boolean) => {
     setOwn(next);
     // Where the card is narrow, the person's choice is the sheet.
@@ -253,7 +248,12 @@ export const PageWithPanel = ({
       </div>
       {narrow ? (
         <Sheet onOpenChange={setOpen} open={sheetOpen}>
-          <SheetContent aria-label={claim.label}>{seat}</SheetContent>
+          <SheetContent
+            aria-label={claim.label}
+            finalFocus={() => claim.finalFocus() ?? undefined}
+          >
+            {seat}
+          </SheetContent>
         </Sheet>
       ) : null}
     </SeatContext>
@@ -286,8 +286,12 @@ export const usePagePanelShown = (): {
  * opening with its panel open does not cover itself on a phone. Left out,
  * the frame shows it beside a page with room, keeps it closed where it
  * would be a sheet, and keeps what the person chose for the next page.
- * With `asked`, it is open only as the person asked (a press, or a link
- * naming what it shows), so its sheet opens as the page comes too.
+ * With `byRequest`, the panel is open only at the person's request (a
+ * press, or a link naming what it shows): open, it shows wherever there is
+ * room, beside the page or as its sheet, as the page comes and as the card
+ * narrows or widens, until the page closes it or the person closes the
+ * sheet. `finalFocus` names where focus lands as the sheet closes, where
+ * what opened it may be gone (the sheet's own default otherwise).
  * `onOpenChange` hears the frame close it (the sheet closed). `pageMinWidth`
  * is the least the page's own column needs beside the panel, in pixels
  * (`PAGE_MIN_WIDTH` unless the page needs more): on a card narrower than
@@ -296,14 +300,16 @@ export const usePagePanelShown = (): {
 export const PagePanel = ({
   label,
   open,
-  asked = false,
+  byRequest = false,
+  finalFocus,
   onOpenChange,
   pageMinWidth = PAGE_MIN_WIDTH,
   children,
 }: {
   label: string;
   open?: boolean;
-  asked?: boolean;
+  byRequest?: boolean;
+  finalFocus?: () => HTMLElement | null | undefined;
   onOpenChange?: (open: boolean) => void;
   pageMinWidth?: number;
   children: ReactNode;
@@ -313,21 +319,24 @@ export const PagePanel = ({
   const page = useId();
   // The page's latest handler, so the claim stays one object as the page redraws.
   const heard = useRef(onOpenChange);
+  const landing = useRef(finalFocus);
   useEffect(() => {
     heard.current = onOpenChange;
-  }, [onOpenChange]);
+    landing.current = finalFocus;
+  }, [onOpenChange, finalFocus]);
   useEffect(() => {
     claim?.({
       page,
       label,
       open,
-      asked,
+      byRequest,
+      finalFocus: () => landing.current?.(),
       pageMinWidth,
       change: (next) => {
         heard.current?.(next);
       },
     });
-  }, [claim, page, label, open, asked, pageMinWidth]);
+  }, [claim, page, label, open, byRequest, pageMinWidth]);
   // Given back as the page leaves, and only then: not between two claims.
   useEffect(
     () => () => {

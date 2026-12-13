@@ -2128,6 +2128,10 @@ msgstr "Eine neue Version wird veröffentlicht"
 msgid "A new version is ready: it opens once your changes are saved."
 msgstr "Eine neue Version ist bereit: Sie öffnet sich, sobald Ihre Änderungen gespeichert sind."
 
+#: src/brain/sources-page.tsx
+msgid "A new version is uploading."
+msgstr "Neue Version wird hochgeladen."
+
 #: src/pages/page-frame.tsx
 msgid "A new version of this App is ready"
 msgstr "Eine neue Version dieser App ist bereit"
@@ -2535,8 +2539,8 @@ msgid "Add a fallback"
 msgstr "Ausweichmodell hinzufügen"
 
 #: src/brain/upload-files-dialog.tsx
-msgid "Add a file Grasp can read first."
-msgstr "Füge zuerst eine Datei hinzu, die Grasp lesen kann."
+msgid "Add a file Grasp can read."
+msgstr "Noch keine lesbare Datei."
 
 #: src/brain/goals-editor.tsx
 msgid "Add a goal"
@@ -3430,6 +3434,10 @@ msgstr "Eine andere Seite eines strittigen Fakts"
 #: src/workflows/canvas/workflow-canvas.tsx
 msgid "Another system calls an address an admin made."
 msgstr "Ein anderes System ruft eine von einem Admin angelegte Adresse auf."
+
+#: src/brain/sources-page.tsx
+msgid "Another upload is being erased."
+msgstr "Ein anderer Upload wird gelöscht."
 
 #: src/error-words.ts
 msgid "Another upload is still running. Wait for it to finish, or cancel it."
@@ -5369,7 +5377,7 @@ msgstr "Wählen Sie eine Verbindung."
 
 #: src/brain/sources-page.tsx
 msgid "Choose a file first."
-msgstr "Wähle zuerst eine Datei."
+msgstr "Wählen Sie zuerst eine Datei."
 
 #: src/agents/agent-wakes.tsx
 msgid "Choose a person."
@@ -8977,6 +8985,10 @@ msgstr "Dateien und Dokumente"
 #: src/error-words.ts
 msgid "Files are being read for many people at the moment. Upload it again in a minute."
 msgstr "Gerade werden Dateien für viele Personen gelesen. Laden Sie sie in einer Minute erneut hoch."
+
+#: src/brain/upload-files-dialog.tsx
+msgid "Files are still uploading."
+msgstr "Dateien werden noch hochgeladen."
 
 #: src/workflows/run-page.tsx
 msgid "Files it wrote"
@@ -23253,6 +23265,10 @@ msgstr "Diesen Auslöser gibt es nicht mehr, oder er ist ausgeschaltet."
 msgid "This upload can't go on. Choose the file again to upload it."
 msgstr "Dieser Upload kann nicht fortgesetzt werden. Wählen Sie die Datei erneut aus, um sie hochzuladen."
 
+#: src/brain/sources-page.tsx
+msgid "This upload is being deleted."
+msgstr "Dieser Upload wird gelöscht."
+
 #: src/error-words.ts
 msgid "This upload no longer exists, or you can't see it."
 msgstr "Diesen Upload gibt es nicht mehr, oder Sie können ihn nicht sehen."
@@ -24598,22 +24614,6 @@ msgstr "Auf ein Ereignis warten"
 #: ../research/client/enroll.tsx
 msgid "Wait for the check that you’re a person to finish."
 msgstr "Warte, bis die Prüfung, ob du ein Mensch bist, abgeschlossen ist."
-
-#: src/brain/sources-page.tsx
-msgid "Wait until it is deleted."
-msgstr "Warte, bis es gelöscht ist."
-
-#: src/brain/sources-page.tsx
-msgid "Wait until the new version is uploaded."
-msgstr "Warte, bis die neue Version hochgeladen ist."
-
-#: src/brain/sources-page.tsx
-msgid "Wait until the upload being erased is gone."
-msgstr "Warte, bis der Upload, der gelöscht wird, weg ist."
-
-#: src/brain/upload-files-dialog.tsx
-msgid "Wait until these files are uploaded."
-msgstr "Warte, bis diese Dateien hochgeladen sind."
 
 #: src/home/home-item-details.ts
 #: src/interview/words.ts

@@ -2128,6 +2128,10 @@ msgstr "Se publica una nueva versión"
 msgid "A new version is ready: it opens once your changes are saved."
 msgstr "Hay una versión nueva lista: se abre en cuanto se guarden tus cambios."
 
+#: src/brain/sources-page.tsx
+msgid "A new version is uploading."
+msgstr "Subiendo una versión nueva."
+
 #: src/pages/page-frame.tsx
 msgid "A new version of this App is ready"
 msgstr "Hay una nueva versión de esta aplicación lista"
@@ -2535,8 +2539,8 @@ msgid "Add a fallback"
 msgstr "Añadir un modelo de reserva"
 
 #: src/brain/upload-files-dialog.tsx
-msgid "Add a file Grasp can read first."
-msgstr "Primero añade un archivo que Grasp pueda leer."
+msgid "Add a file Grasp can read."
+msgstr "Añade un archivo que Grasp lea."
 
 #: src/brain/goals-editor.tsx
 msgid "Add a goal"
@@ -3430,6 +3434,10 @@ msgstr "Otra versión de un hecho en disputa"
 #: src/workflows/canvas/workflow-canvas.tsx
 msgid "Another system calls an address an admin made."
 msgstr "Otro sistema llama a una dirección creada por un administrador."
+
+#: src/brain/sources-page.tsx
+msgid "Another upload is being erased."
+msgstr "Se está borrando otra subida."
 
 #: src/error-words.ts
 msgid "Another upload is still running. Wait for it to finish, or cancel it."
@@ -8977,6 +8985,10 @@ msgstr "Archivos y documentos"
 #: src/error-words.ts
 msgid "Files are being read for many people at the moment. Upload it again in a minute."
 msgstr "Ahora mismo se están leyendo archivos de muchas personas. Vuelve a subirlo dentro de un minuto."
+
+#: src/brain/upload-files-dialog.tsx
+msgid "Files are still uploading."
+msgstr "Aún se suben los archivos."
 
 #: src/workflows/run-page.tsx
 msgid "Files it wrote"
@@ -23253,6 +23265,10 @@ msgstr "Este disparador ya no existe o está desactivado."
 msgid "This upload can't go on. Choose the file again to upload it."
 msgstr "Esta subida no puede continuar. Vuelve a elegir el archivo para subirlo."
 
+#: src/brain/sources-page.tsx
+msgid "This upload is being deleted."
+msgstr "Se está eliminando esta subida."
+
 #: src/error-words.ts
 msgid "This upload no longer exists, or you can't see it."
 msgstr "Esta subida ya no existe o no puedes verla."
@@ -24598,22 +24614,6 @@ msgstr "Esperar un evento"
 #: ../research/client/enroll.tsx
 msgid "Wait for the check that you’re a person to finish."
 msgstr "Espera a que termine la comprobación de que eres una persona."
-
-#: src/brain/sources-page.tsx
-msgid "Wait until it is deleted."
-msgstr "Espera a que se elimine."
-
-#: src/brain/sources-page.tsx
-msgid "Wait until the new version is uploaded."
-msgstr "Espera a que se suba la nueva versión."
-
-#: src/brain/sources-page.tsx
-msgid "Wait until the upload being erased is gone."
-msgstr "Espera a que desaparezca la subida que se está borrando."
-
-#: src/brain/upload-files-dialog.tsx
-msgid "Wait until these files are uploaded."
-msgstr "Espera a que se suban estos archivos."
 
 #: src/home/home-item-details.ts
 #: src/interview/words.ts

@@ -231,7 +231,95 @@ interface Faked {
   versionsRefusal?: string;
   /** The window's width, the page's card as the frame lays it there: 1440 unless said. */
   window?: number;
+  /** The address the page opens at: the shelf unless said. */
+  at?: string;
 }
+
+/** What watches the card's size: told as a test resizes the window. */
+const watchers = new Set<() => void>();
+
+/** A ResizeObserver this test tells, as the browser's would be told. */
+class Watching {
+  readonly #told: () => void;
+  constructor(told: () => void) {
+    this.#told = told;
+  }
+  observe() {
+    watchers.add(this.#told);
+  }
+  disconnect() {
+    watchers.delete(this.#told);
+  }
+}
+
+/**
+ * The card the frame reads to seat the page's panel, on a window `across`:
+ * the whole window under 1024px, where the sidebar is a sheet, else beside it.
+ */
+const windowOf = (across: number) => {
+  vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockReturnValue(
+    DOMRect.fromRect({
+      width: across < 1024 ? across : across - 252,
+      height: 800,
+    })
+  );
+};
+
+/** The window made `across` wide under the drawn page, as docking the chat or turning a tablet does. */
+const resizedTo = async (across: number): Promise<void> => {
+  windowOf(across);
+  await act(async () => {
+    for (const told of watchers) {
+      told();
+    }
+    await Promise.resolve();
+  });
+  await settle();
+};
+
+/** Where the opened source stands: beside the page, in a sheet over it, or nowhere. */
+const placed = (): "beside" | "sheet" | "none" => {
+  if (
+    document.querySelector(
+      "[data-slot=app-shell-page-panel] [data-slot=side-panel]"
+    ) !== null
+  ) {
+    return "beside";
+  }
+  return document.querySelector('[role="dialog"] [data-slot=side-panel]') ===
+    null
+    ? "none"
+    : "sheet";
+};
+
+/**
+ * What a blocked control says as keyboard focus reaches it: the words of
+ * the tooltip it opens, and its description, read from `aria-describedby`.
+ */
+const whyOf = async (
+  control: Element | null | undefined
+): Promise<{ tooltip: string; described: string } | undefined> => {
+  if (!(control instanceof HTMLElement)) {
+    return undefined;
+  }
+  await act(async () => {
+    // A key first, so the focus is a keyboard's, which opens a tooltip.
+    document.dispatchEvent(
+      new KeyboardEvent("keydown", { key: "Tab", bubbles: true })
+    );
+    control.focus();
+    await Promise.resolve();
+  });
+  await settle();
+  const described = (control.getAttribute("aria-describedby") ?? "")
+    .split(" ")
+    .filter((id) => id !== "")
+    .map((id) => document.querySelector(`#${id}`)?.textContent ?? "")
+    .join(" ");
+  const tooltip =
+    document.querySelector('[role="tooltip"][data-open]')?.textContent ?? "";
+  return { tooltip, described };
+};
 
 /** A question nothing the person may read holds: its pack is empty. */
 const unmatched = "zeppelin";
@@ -299,16 +387,11 @@ const shown = async (
     sources = [],
     versionsRefusal,
     window: across = 1440,
+    at = "/brain/sources",
   }: Faked = {}
 ) => {
-  // The card the frame reads to seat the page's panel: the whole window
-  // under 1024px, where the sidebar is a sheet, else beside it.
-  vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockReturnValue(
-    DOMRect.fromRect({
-      width: across < 1024 ? across : across - 252,
-      height: 800,
-    })
-  );
+  windowOf(across);
+  vi.stubGlobal("ResizeObserver", Watching);
   const calls: string[] = [];
   /** The upload id each upload was sent with, in order. */
   const uploadIds: string[] = [];
@@ -331,10 +414,13 @@ const shown = async (
       }
       return after === undefined
         ? {
+            // An upload deleted is no longer listed.
             sources: [
               listed(handbook, "Handbook", 2, true),
               listed(minutes, "Board minutes"),
-            ],
+            ].filter(
+              ({ source }) => !calls.includes(`deleteUpload ${source.id}`)
+            ),
             next: { addedAt: "2026-11-10T09:00:00.000Z", source: minutes },
           }
         : {
@@ -560,7 +646,7 @@ const shown = async (
   });
   const router = createRouter({
     routeTree: rootRoute.addChildren([page, memoriesPage, note]),
-    history: createMemoryHistory({ initialEntries: ["/brain/sources"] }),
+    history: createMemoryHistory({ initialEntries: [at] }),
     context: { core },
   });
   const host = document.createElement("div");
@@ -801,6 +887,10 @@ const fileSized = (name: string, size: number): File => {
   return file;
 };
 
+/** The button a screen reader names `label`. */
+const labelled = (label: string): HTMLButtonElement | null =>
+  document.querySelector<HTMLButtonElement>(`button[aria-label="${label}"]`);
+
 /** Presses the button whose text starts with `label`. */
 const press = async (label: string): Promise<void> => {
   const button = [...document.querySelectorAll("button")].find((each) =>
@@ -892,6 +982,12 @@ const search = async (question: string): Promise<void> => {
 /** The text of the opened source's panel. */
 const panel = (): string =>
   document.querySelector("[data-slot=side-panel]")?.textContent ?? "";
+
+/** The open-version action of the search result whose source is titled `title`. */
+const resultButton = (title: string): HTMLButtonElement | null | undefined =>
+  [...document.querySelectorAll("[data-slot=item]")]
+    .find((each) => each.textContent.startsWith(title))
+    ?.querySelector("button");
 
 /** Opens the search result whose source is titled `title`, by its open-version action. */
 const openResult = async (title: string): Promise<void> => {
@@ -1088,6 +1184,7 @@ describe(SourcesPage, () => {
     document.body.replaceChildren();
     vi.unstubAllGlobals();
     vi.useRealTimers();
+    watchers.clear();
   });
 
   it("lists the sources core gives a page at a time, says when one read through a connection was last read, and opens one at its newest version, then an older one", async () => {
@@ -1197,37 +1294,100 @@ describe(SourcesPage, () => {
     });
   });
 
-  it("opens a source a link names, or a card opens, in a sheet over the page on a phone", async () => {
-    const { router } = await shown([], { window: 390 });
+  it("opens a source a link names in a sheet as a phone opens it, closed by the sheet's button or Escape, focus back on the page", async () => {
+    const { router } = await shown([], {
+      window: 390,
+      at: "/brain/sources?producer=upload&id=u-1",
+    });
+    const linked = {
+      placed: placed(),
+      text: panel().includes("Invoices are paid on Fridays."),
+    };
+    const closeButton = document.querySelector<HTMLButtonElement>(
+      "[data-slot=sheet-close]"
+    );
     await act(async () => {
-      router.history.push("/brain/sources?producer=upload&id=u-1");
-      await router.load();
+      closeButton?.click();
+      await Promise.resolve();
     });
     await settle();
-    const linked = {
-      text: panel().includes("Invoices are paid on Fridays."),
-      beside: document.querySelector("[data-slot=app-shell-page-panel]"),
+    // Opened by a link, it gives focus to its card on the shelf.
+    const byButton = {
+      placed: placed(),
+      address: { ...router.state.location.search },
+      focus: document.activeElement?.textContent,
+    };
+    await press("Board minutes");
+    const pressed = {
+      placed: placed(),
+      text: panel().includes("Board minutes"),
     };
     await act(async () => {
-      router.history.push("/brain/sources");
-      await router.load();
+      document.dispatchEvent(
+        new KeyboardEvent("keydown", { key: "Escape", bubbles: true })
+      );
+      await Promise.resolve();
     });
     await settle();
-    const closed = panel();
-    await press("Board minutes");
 
     expect({
       linked,
-      closed,
-      pressed: panel().includes("Board minutes"),
+      byButton,
+      pressed,
+      byEscape: {
+        placed: placed(),
+        address: { ...router.state.location.search },
+        focus: document.activeElement?.closest("[data-card-open]") !== null,
+      },
     }).toStrictEqual({
-      linked: { text: true, beside: null },
-      closed: "",
-      pressed: true,
+      linked: { placed: "sheet", text: true },
+      byButton: { placed: "none", address: {}, focus: "Handbook" },
+      pressed: { placed: "sheet", text: true },
+      byEscape: { placed: "none", address: {}, focus: true },
     });
   });
 
-  it("keeps a new version's Upload in reach until a file is chosen, with a tooltip saying why", async () => {
+  it("keeps a source open in sight as the card narrows and widens, and shows a card pressed while it is narrow", async () => {
+    await shown([]);
+    await press("Handbook");
+    const wide = placed();
+    // The chat docked beside the page: too narrow for the panel beside it.
+    await resizedTo(1030);
+    const narrowed = {
+      placed: placed(),
+      text: panel().includes("Invoices are paid on Fridays."),
+    };
+    await act(async () => {
+      document.dispatchEvent(
+        new KeyboardEvent("keydown", { key: "Escape", bubbles: true })
+      );
+      await Promise.resolve();
+    });
+    await settle();
+    const closed = placed();
+    await press("Board minutes");
+    const pressed = {
+      placed: placed(),
+      text: panel().includes("Board minutes"),
+    };
+    await resizedTo(1440);
+
+    expect({
+      wide,
+      narrowed,
+      closed,
+      pressed,
+      widened: { placed: placed(), text: panel().includes("Board minutes") },
+    }).toStrictEqual({
+      wide: "beside",
+      narrowed: { placed: "sheet", text: true },
+      closed: "none",
+      pressed: { placed: "sheet", text: true },
+      widened: { placed: "beside", text: true },
+    });
+  });
+
+  it("keeps a new version's Upload in reach until a file is chosen, saying why on focus", async () => {
     await shown([]);
     await press("Handbook");
     const upload = [
@@ -1235,18 +1395,117 @@ describe(SourcesPage, () => {
         "[data-slot=side-panel] button"
       ),
     ].find((each) => each.textContent.trim() === "Upload new version");
-    await act(async () => {
-      upload?.focus();
-      await Promise.resolve();
-    });
-    await settle();
+    const why = await whyOf(upload);
 
     expect({
       off: [upload?.getAttribute("aria-disabled"), upload?.disabled],
       focused: document.activeElement === upload,
-      // Its tooltip says why (a browser shows it on hover and focus).
-      why: upload?.dataset.tooltipTrigger !== undefined,
-    }).toStrictEqual({ off: ["true", false], focused: true, why: true });
+      why,
+    }).toStrictEqual({
+      off: ["true", false],
+      focused: true,
+      why: {
+        tooltip: "Choose a file first.",
+        described: "Choose a file first.",
+      },
+    });
+  });
+
+  it("holds Upload new version while the upload is deleted, and Delete while a new version uploads, each saying why", async () => {
+    const versioned = Promise.withResolvers<boolean>();
+    const deleted = Promise.withResolvers<boolean>();
+    await shown([], {
+      versioning: versioned.promise,
+      deleting: deleted.promise,
+    });
+    await press("Handbook");
+    const { picker, form } = versionFormOf();
+    await pick(
+      picker,
+      new File(["WEBVTT"], "handbook.vtt", { type: "text/vtt" })
+    );
+    await submitted(form);
+    const deleteButton = [
+      ...document.querySelectorAll<HTMLButtonElement>(
+        "[data-slot=side-panel] button"
+      ),
+    ].find((each) => each.textContent.trim() === "Delete");
+    const whileUploading = await whyOf(deleteButton);
+    versioned.resolve(true);
+    await settle();
+    await press("Delete");
+    await press("Delete for good");
+    const upload = [
+      ...document.querySelectorAll<HTMLButtonElement>(
+        "[data-slot=side-panel] button"
+      ),
+    ].find((each) => each.textContent.trim() === "Upload new version");
+    const whileDeleting = await whyOf(upload);
+    deleted.resolve(true);
+    await settle();
+
+    expect({ whileUploading, whileDeleting }).toStrictEqual({
+      whileUploading: {
+        tooltip: "A new version is uploading.",
+        described: "A new version is uploading.",
+      },
+      whileDeleting: {
+        tooltip: "This upload is being deleted.",
+        described: "This upload is being deleted.",
+      },
+    });
+  });
+
+  it("gives focus to the card that took the place of the upload deleted", async () => {
+    await shown([]);
+    await press("Handbook");
+    const at = [...document.querySelectorAll("[data-card-open]")].findIndex(
+      (each) => each.textContent.includes("Handbook")
+    );
+    await press("Delete");
+    await press("Delete for good");
+    await settle();
+    const cards = [...document.querySelectorAll("[data-card-open]")];
+
+    expect({
+      closed: panel(),
+      focus: document.activeElement === cards[Math.min(at, cards.length - 1)],
+      handbook: cards.some((each) => each.textContent.includes("Handbook")),
+    }).toStrictEqual({ closed: "", focus: true, handbook: false });
+  });
+
+  it("gives focus to the page's heading as a source a link opened turns out gone, with no card in its place", async () => {
+    await shown([], { at: "/brain/sources?producer=upload&id=u-9" });
+
+    expect({
+      closed: panel(),
+      focus: document.activeElement?.textContent,
+    }).toStrictEqual({ closed: "", focus: "Sources" });
+  });
+
+  it("gives focus back to a search's result as the source it opened closes", async () => {
+    await shown([]);
+    await search("invoices");
+    // Focused as it is pressed, as a browser does.
+    await act(async () => {
+      resultButton("Handbook")?.focus();
+      await Promise.resolve();
+    });
+    await openResult("Handbook");
+    const close = document.querySelector<HTMLButtonElement>(
+      '[data-slot=side-panel] button[aria-label="Close"]'
+    );
+    await act(async () => {
+      close?.click();
+      await Promise.resolve();
+    });
+    await settle();
+    const result = resultButton("Handbook");
+
+    expect({
+      closed: panel(),
+      focus: result !== undefined && document.activeElement === result,
+    }).toStrictEqual({ closed: "", focus: true });
   });
 
   it("shows recall's pack as core gives it, and opens a result's source at its version", async () => {
@@ -1967,6 +2226,11 @@ describe(SourcesPage, () => {
         each.textContent.includes("Drop more files")
       ),
     ];
+    const waitingOff = waiting.every(
+      (each) =>
+        each.getAttribute("aria-disabled") === "true" &&
+        !each.hasAttribute("disabled")
+    );
     // The team chosen stays shown, in reach, and doesn't open.
     const team = dialog?.querySelector<HTMLElement>('[aria-label="Team"]');
     const teamShown = {
@@ -1977,10 +2241,32 @@ describe(SourcesPage, () => {
     };
     // Each in a tooltip saying why (a browser shows it on hover and focus).
     const said = waiting.every(
-      (each) =>
-        each.closest("[data-tooltip-trigger]") !== null ||
-        each.closest("label")?.dataset.tooltipTrigger !== undefined
+      (each) => each.closest("[data-tooltip-trigger]") !== null
     );
+    // Each says why as keyboard focus reaches it: the radio, Cancel and
+    // the team chosen, in a tooltip and as their description.
+    const everyone = readerCards().find(
+      (each) => each.title === "Everyone"
+    )?.radio;
+    const cancel = [...(dialog?.querySelectorAll("button") ?? [])].find(
+      (each) => each.textContent.trim() === "Cancel"
+    );
+    const why = {
+      // Its own words first, then why.
+      radio: await whyOf(everyone),
+      cancel: await whyOf(cancel),
+      team: await whyOf(team),
+    };
+    // Pressed, or opened by its keys, the team chosen opens no list.
+    await act(async () => {
+      team?.click();
+      team?.dispatchEvent(
+        new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true })
+      );
+      await Promise.resolve();
+    });
+    await settle();
+    const listbox = team?.getAttribute("aria-expanded");
     // Cancel can't take the form, and the file it holds, away meanwhile.
     await cancelUpload();
     const stillOpen =
@@ -1996,14 +2282,13 @@ describe(SourcesPage, () => {
       waiting: {
         // Remove, the three choices of readers, and the strip to add more.
         count: waiting.length,
-        off: waiting.every(
-          (each) =>
-            each.getAttribute("aria-disabled") === "true" &&
-            !each.hasAttribute("disabled")
-        ),
+        off: waitingOff,
         said,
       },
       teamShown,
+      why,
+      radioType: everyone?.type,
+      listbox,
       stillOpen,
       after: uploadPicker().disabled,
     }).toStrictEqual({
@@ -2011,8 +2296,47 @@ describe(SourcesPage, () => {
       whileUploading: true,
       waiting: { count: 5, off: true, said: true },
       teamShown: { words: "Finance", off: false, why: true, readOnly: "true" },
+      why: {
+        radio: {
+          tooltip: "Files are still uploading.",
+          described: "Anyone in your company Files are still uploading.",
+        },
+        cancel: {
+          tooltip: "Files are still uploading.",
+          described: "Files are still uploading.",
+        },
+        team: {
+          tooltip: "Files are still uploading.",
+          described: "Files are still uploading.",
+        },
+      },
+      radioType: "radio",
+      listbox: "false",
       stillOpen: true,
       after: false,
+    });
+  });
+
+  it("keeps Upload in reach while there is no file Grasp can read, saying why", async () => {
+    await shown([]);
+    await openUpload();
+    await pick(
+      uploadPicker(),
+      new File(["MZ"], "setup.exe", { type: "application/x-msdownload" })
+    );
+    const upload = [...(uploadDialog()?.querySelectorAll("button") ?? [])].find(
+      (each) => each.textContent.trim().startsWith("Upload")
+    );
+
+    expect({
+      off: [upload?.getAttribute("aria-disabled"), upload?.disabled],
+      why: await whyOf(upload),
+    }).toStrictEqual({
+      off: ["true", false],
+      why: {
+        tooltip: "Add a file Grasp can read.",
+        described: "Add a file Grasp can read.",
+      },
     });
   });
 
@@ -2164,6 +2488,31 @@ describe(SourcesPage, () => {
       after: [false, true],
       calls: ["sharedUploads", "deleteUpload u-3", "sharedUploads"],
       before: [],
+    });
+  });
+
+  it("shows the shared upload being erased at work, and holds the others' Erase for good saying why", async () => {
+    const erasing = Promise.withResolvers<boolean>();
+    await shown([], { admin: true, deleting: erasing.promise });
+    await openSharedUploads();
+    await press("Erase for good");
+    await answer("Erase for good");
+    const erased = labelled("Erase Payroll.vtt for good");
+    const other = labelled("Erase this upload for good");
+    const state = {
+      erased: erased?.getAttribute("aria-busy"),
+      other: [other?.getAttribute("aria-disabled"), other?.disabled],
+    };
+    const why = await whyOf(other);
+    erasing.resolve(true);
+    await settle();
+
+    expect({ state, why }).toStrictEqual({
+      state: { erased: "true", other: ["true", false] },
+      why: {
+        tooltip: "Another upload is being erased.",
+        described: "Another upload is being erased.",
+      },
     });
   });
 

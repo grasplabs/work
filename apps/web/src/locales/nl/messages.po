@@ -2128,6 +2128,10 @@ msgstr "Er wordt een nieuwe versie gepubliceerd"
 msgid "A new version is ready: it opens once your changes are saved."
 msgstr "Er staat een nieuwe versie klaar: die opent zodra je wijzigingen zijn opgeslagen."
 
+#: src/brain/sources-page.tsx
+msgid "A new version is uploading."
+msgstr "Nieuwe versie wordt geüpload."
+
 #: src/pages/page-frame.tsx
 msgid "A new version of this App is ready"
 msgstr "Er staat een nieuwe versie van deze app klaar"
@@ -2535,8 +2539,8 @@ msgid "Add a fallback"
 msgstr "Reservemodel toevoegen"
 
 #: src/brain/upload-files-dialog.tsx
-msgid "Add a file Grasp can read first."
-msgstr "Voeg eerst een bestand toe dat Grasp kan lezen."
+msgid "Add a file Grasp can read."
+msgstr "Voeg een leesbaar bestand toe."
 
 #: src/brain/goals-editor.tsx
 msgid "Add a goal"
@@ -3430,6 +3434,10 @@ msgstr "Een andere kant van een betwist feit"
 #: src/workflows/canvas/workflow-canvas.tsx
 msgid "Another system calls an address an admin made."
 msgstr "Een ander systeem roept een adres aan dat een beheerder maakte."
+
+#: src/brain/sources-page.tsx
+msgid "Another upload is being erased."
+msgstr "Een andere upload wordt gewist."
 
 #: src/error-words.ts
 msgid "Another upload is still running. Wait for it to finish, or cancel it."
@@ -8977,6 +8985,10 @@ msgstr "Bestanden en documenten"
 #: src/error-words.ts
 msgid "Files are being read for many people at the moment. Upload it again in a minute."
 msgstr "Er worden op dit moment bestanden voor veel mensen gelezen. Upload het over een minuut opnieuw."
+
+#: src/brain/upload-files-dialog.tsx
+msgid "Files are still uploading."
+msgstr "Bestanden worden nog geüpload."
 
 #: src/workflows/run-page.tsx
 msgid "Files it wrote"
@@ -23253,6 +23265,10 @@ msgstr "Deze trigger bestaat niet meer of staat uit."
 msgid "This upload can't go on. Choose the file again to upload it."
 msgstr "Deze upload kan niet verder. Kies het bestand opnieuw om het te uploaden."
 
+#: src/brain/sources-page.tsx
+msgid "This upload is being deleted."
+msgstr "Deze upload wordt verwijderd."
+
 #: src/error-words.ts
 msgid "This upload no longer exists, or you can't see it."
 msgstr "Deze upload bestaat niet meer, of je kunt hem niet zien."
@@ -24598,22 +24614,6 @@ msgstr "Wachten op een gebeurtenis"
 #: ../research/client/enroll.tsx
 msgid "Wait for the check that you’re a person to finish."
 msgstr "Wacht tot de controle of je een mens bent klaar is."
-
-#: src/brain/sources-page.tsx
-msgid "Wait until it is deleted."
-msgstr "Wacht tot het verwijderd is."
-
-#: src/brain/sources-page.tsx
-msgid "Wait until the new version is uploaded."
-msgstr "Wacht tot de nieuwe versie geüpload is."
-
-#: src/brain/sources-page.tsx
-msgid "Wait until the upload being erased is gone."
-msgstr "Wacht tot de upload die gewist wordt weg is."
-
-#: src/brain/upload-files-dialog.tsx
-msgid "Wait until these files are uploaded."
-msgstr "Wacht tot deze bestanden geüpload zijn."
 
 #: src/home/home-item-details.ts
 #: src/interview/words.ts

@@ -2128,6 +2128,10 @@ msgstr "Une nouvelle version est publiée"
 msgid "A new version is ready: it opens once your changes are saved."
 msgstr "Une nouvelle version est prête : elle s’ouvre dès que vos modifications sont enregistrées."
 
+#: src/brain/sources-page.tsx
+msgid "A new version is uploading."
+msgstr "Import d'une version en cours."
+
 #: src/pages/page-frame.tsx
 msgid "A new version of this App is ready"
 msgstr "Une nouvelle version de cette application est prête"
@@ -2535,8 +2539,8 @@ msgid "Add a fallback"
 msgstr "Ajouter un modèle de secours"
 
 #: src/brain/upload-files-dialog.tsx
-msgid "Add a file Grasp can read first."
-msgstr "Ajoutez d'abord un fichier que Grasp peut lire."
+msgid "Add a file Grasp can read."
+msgstr "Ajoutez un fichier lisible."
 
 #: src/brain/goals-editor.tsx
 msgid "Add a goal"
@@ -3430,6 +3434,10 @@ msgstr "Une autre version d’un fait contesté"
 #: src/workflows/canvas/workflow-canvas.tsx
 msgid "Another system calls an address an admin made."
 msgstr "Un autre système appelle une adresse créée par un admin."
+
+#: src/brain/sources-page.tsx
+msgid "Another upload is being erased."
+msgstr "Effacement d'un autre import."
 
 #: src/error-words.ts
 msgid "Another upload is still running. Wait for it to finish, or cancel it."
@@ -8977,6 +8985,10 @@ msgstr "Fichiers et documents"
 #: src/error-words.ts
 msgid "Files are being read for many people at the moment. Upload it again in a minute."
 msgstr "Des fichiers sont en cours de lecture pour de nombreuses personnes. Importez-le à nouveau dans une minute."
+
+#: src/brain/upload-files-dialog.tsx
+msgid "Files are still uploading."
+msgstr "Import des fichiers en cours."
 
 #: src/workflows/run-page.tsx
 msgid "Files it wrote"
@@ -23253,6 +23265,10 @@ msgstr "Ce déclencheur n’existe plus ou est désactivé."
 msgid "This upload can't go on. Choose the file again to upload it."
 msgstr "Cette importation ne peut pas continuer. Choisissez à nouveau le fichier pour l’importer."
 
+#: src/brain/sources-page.tsx
+msgid "This upload is being deleted."
+msgstr "Suppression en cours."
+
 #: src/error-words.ts
 msgid "This upload no longer exists, or you can't see it."
 msgstr "Cette importation n’existe plus, ou vous ne pouvez pas la voir."
@@ -24598,22 +24614,6 @@ msgstr "Attendre un événement"
 #: ../research/client/enroll.tsx
 msgid "Wait for the check that you’re a person to finish."
 msgstr "Attendez la fin de la vérification que vous êtes une personne."
-
-#: src/brain/sources-page.tsx
-msgid "Wait until it is deleted."
-msgstr "Attendez qu'il soit supprimé."
-
-#: src/brain/sources-page.tsx
-msgid "Wait until the new version is uploaded."
-msgstr "Attendez que la nouvelle version soit importée."
-
-#: src/brain/sources-page.tsx
-msgid "Wait until the upload being erased is gone."
-msgstr "Attendez que l'import en cours d'effacement ait disparu."
-
-#: src/brain/upload-files-dialog.tsx
-msgid "Wait until these files are uploaded."
-msgstr "Attendez que ces fichiers soient importés."
 
 #: src/home/home-item-details.ts
 #: src/interview/words.ts

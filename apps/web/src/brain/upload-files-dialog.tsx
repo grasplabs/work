@@ -40,7 +40,12 @@ import {
   XIcon,
 } from "@grasp-os/ui/lib/icons";
 import type { IconData } from "@grasp-os/ui/lib/icons";
-import { fadeIn, focusRing, focusWithin } from "@grasp-os/ui/lib/styles";
+import {
+  fadeIn,
+  focusRing,
+  focusWithin,
+  visuallyHidden,
+} from "@grasp-os/ui/lib/styles";
 import {
   colors,
   duration,
@@ -332,6 +337,7 @@ const styles = stylex.create({
     opacity: 0,
     cursor: "pointer",
   },
+  radioOff: { cursor: "default" },
   cardHead: {
     display: "flex",
     alignItems: "center",
@@ -384,8 +390,10 @@ const useProblemOf = () => {
 };
 
 /**
- * A control that can't be used now, in Damsko's Tooltip saying `why` on
- * hover and focus; the control alone while it can be.
+ * A control in Damsko's Tooltip, which says `why` it can't be used now on
+ * hover and focus, and opens not at all while it can be. Always the same
+ * tree, so the control is not drawn anew, and focus kept, as `why` comes
+ * and goes.
  */
 const Why = ({
   why,
@@ -393,15 +401,12 @@ const Why = ({
 }: {
   why: string | undefined;
   children: ReactElement;
-}) =>
-  why === undefined ? (
-    children
-  ) : (
-    <Tooltip>
-      <TooltipTrigger asChild>{children}</TooltipTrigger>
-      <TooltipContent>{why}</TooltipContent>
-    </Tooltip>
-  );
+}) => (
+  <Tooltip disabled={why === undefined}>
+    <TooltipTrigger asChild>{children}</TooltipTrigger>
+    {why === undefined ? null : <TooltipContent>{why}</TooltipContent>}
+  </Tooltip>
+);
 
 /** One choice of readers, as a card with its radio. */
 const ReaderCard = ({
@@ -423,18 +428,22 @@ const ReaderCard = ({
   onChoose: () => void;
 }) => {
   const id = useId();
+  // The radio, the whole card's size, is the control a screen reader is
+  // on and the pointer over: its tooltip says why it can't be chosen now,
+  // and its description what the choice means, then why.
+  const described = why === undefined ? `${id}-text` : `${id}-text ${id}-why`;
   return (
-    <Why why={why}>
-      <label
-        {...stylex.props(
-          styles.card,
-          chosen && styles.cardOn,
-          why !== undefined && styles.off,
-          focusWithin
-        )}
-      >
+    <label
+      {...stylex.props(
+        styles.card,
+        chosen && styles.cardOn,
+        why !== undefined && styles.off,
+        focusWithin
+      )}
+    >
+      <Why why={why}>
         <input
-          aria-describedby={`${id}-text`}
+          aria-describedby={described}
           aria-disabled={why !== undefined}
           aria-labelledby={`${id}-title`}
           checked={chosen}
@@ -445,20 +454,25 @@ const ReaderCard = ({
             }
           }}
           type="radio"
-          {...stylex.props(styles.radio)}
+          {...stylex.props(styles.radio, why !== undefined && styles.radioOff)}
         />
-        <span aria-hidden="true" {...stylex.props(styles.cardHead)}>
-          <Icon icon={icon} />
-          <span {...stylex.props(styles.dot, chosen && styles.dotOn)} />
+      </Why>
+      <span aria-hidden="true" {...stylex.props(styles.cardHead)}>
+        <Icon icon={icon} />
+        <span {...stylex.props(styles.dot, chosen && styles.dotOn)} />
+      </span>
+      <span id={`${id}-title`} {...stylex.props(styles.cardTitle)}>
+        {title}
+      </span>
+      <span id={`${id}-text`} {...stylex.props(styles.cardText)}>
+        {text}
+      </span>
+      {why === undefined ? null : (
+        <span id={`${id}-why`} {...stylex.props(visuallyHidden)}>
+          {why}
         </span>
-        <span id={`${id}-title`} {...stylex.props(styles.cardTitle)}>
-          {title}
-        </span>
-        <span id={`${id}-text`} {...stylex.props(styles.cardText)}>
-          {text}
-        </span>
-      </label>
-    </Why>
+      )}
+    </label>
   );
 };
 
@@ -574,9 +588,7 @@ const UploadFilesForm = ({
   const [busy, setBusy] = useState(false);
   const [refusal, setRefusal] = useState<string>();
   // Why a control waits: everything holds while the files upload.
-  const uploadingWhy = busy
-    ? t`Wait until these files are uploaded.`
-    : undefined;
+  const uploadingWhy = busy ? t`Files are still uploading.` : undefined;
   const sendable = queued.filter(({ file }) => problemOf(file) === undefined);
   const limit = formatBytes(uploadMaxBytes);
   const team = teams.find(({ id }) => id === teamId);
@@ -636,7 +648,7 @@ const UploadFilesForm = ({
   const count = sendable.length;
   // Upload says it works while it does; with nothing to send, why not.
   const uploadWhy =
-    !busy && count === 0 ? t`Add a file Grasp can read first.` : undefined;
+    !busy && count === 0 ? t`Add a file Grasp can read.` : undefined;
   return (
     <>
       <DialogHeader>
@@ -846,7 +858,17 @@ const UploadFilesForm = ({
         </div>
       </DialogBody>
       <DialogFooter>
-        <DialogClose>{t`Cancel`}</DialogClose>
+        <DialogClose asChild>
+          <Button
+            disabled={busy}
+            focusableWhenDisabled
+            size="sm"
+            tooltip={uploadingWhy}
+            variant="outline"
+          >
+            {t`Cancel`}
+          </Button>
+        </DialogClose>
         {/* While it uploads the dialog stays open, whatever closes it
             otherwise, so the form keeps the files, their uploads' ids and
             what core answers. */}

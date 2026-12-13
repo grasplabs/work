@@ -27,7 +27,7 @@ Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
 interface Asked {
   shown?: boolean;
   open?: boolean;
-  asked?: boolean;
+  byRequest?: boolean;
   onOpenChange?: (open: boolean) => void;
   pageMinWidth?: number;
 }
@@ -36,7 +36,7 @@ interface Asked {
 const Page = ({
   shown = true,
   open,
-  asked,
+  byRequest,
   onOpenChange,
   pageMinWidth,
 }: Asked) => (
@@ -44,7 +44,7 @@ const Page = ({
     The page
     {shown ? (
       <PagePanel
-        asked={asked}
+        byRequest={byRequest}
         label="Details"
         onOpenChange={onOpenChange}
         open={open}
@@ -221,11 +221,44 @@ describe("a page's side panel", () => {
     });
   });
 
-  it("is a sheet on a phone's first look when it is open only as the person asked, as by a link", async () => {
+  it("is a sheet on a phone's first look when it is open only at the person's request, as by a link", async () => {
     windowOf(390);
     const { root } = mounted();
-    await drawn(root, { open: true, asked: true });
+    await drawn(root, { open: true, byRequest: true });
     expect(placed()).toBe("sheet");
+  });
+
+  it("stays in sight while open at the person's request as the card narrows and widens, and tells the page when its sheet closes", async () => {
+    windowOf(1440);
+    const heard: boolean[] = [];
+    const asked: Asked = {
+      open: true,
+      byRequest: true,
+      onOpenChange: (open) => {
+        heard.push(open);
+      },
+    };
+    const { root } = mounted();
+    await drawn(root, asked);
+    const wide = placed();
+    // The chat docked beside it: the card too narrow for both.
+    await resizedTo(780);
+    const narrowed = placed();
+    await resizedTo(1440);
+    const widened = placed();
+    await resizedTo(780);
+    await act(async () => {
+      document.dispatchEvent(
+        new KeyboardEvent("keydown", { key: "Escape", bubbles: true })
+      );
+      await settled();
+    });
+    expect({ wide, narrowed, widened, heard }).toStrictEqual({
+      wide: "beside",
+      narrowed: "sheet",
+      widened: "beside",
+      heard: [false],
+    });
   });
 
   it("does not become a sheet over the page as the card narrows under it", async () => {

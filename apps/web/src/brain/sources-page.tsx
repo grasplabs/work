@@ -330,8 +330,7 @@ const styles = stylex.create({
     alignItems: { default: "stretch", [media.md]: "flex-end" },
     gap: space["3"],
   },
-  // The opened source beside the list, or under it where there is no
-  // room for both.
+  // The shelf's cards, or a search's answer in their place.
   listed: {
     display: "flex",
     flexDirection: "column",
@@ -845,7 +844,7 @@ const UploadActions = ({
   // way shows it works.
   let versionWhy: string | undefined;
   if (busy && !uploading) {
-    versionWhy = t`Wait until it is deleted.`;
+    versionWhy = t`This upload is being deleted.`;
   } else if (!busy && file === undefined) {
     versionWhy = t`Choose a file first.`;
   }
@@ -902,11 +901,12 @@ const UploadActions = ({
             variant="outline"
             disabled={versionWhy !== undefined}
             focusableWhenDisabled
+            loadingText={t`Uploading…`}
             status={uploading ? "loading" : "idle"}
             tooltip={versionWhy}
             type="submit"
           >
-            {uploading ? t`Uploading…` : t`Upload new version`}
+            {t`Upload new version`}
           </Button>
         </form>
       ) : null}
@@ -919,11 +919,7 @@ const UploadActions = ({
               focusableWhenDisabled
               size="sm"
               status={busy && !uploading ? "loading" : "idle"}
-              tooltip={
-                uploading
-                  ? t`Wait until the new version is uploaded.`
-                  : undefined
-              }
+              tooltip={uploading ? t`A new version is uploading.` : undefined}
               variant="ghost"
             >
               <Icon icon={TrashIcon} />
@@ -1778,7 +1774,8 @@ const SharedUploads = ({ onErased }: { onErased: () => void }) => {
       left = true;
     };
   }, [core]);
-  const busy = acting?.state === "loading";
+  // The upload being erased, which shows it works; the others wait.
+  const [erasing, setErasing] = useState<string>();
   return (
     <section aria-labelledby={heading} {...stylex.props(styles.section)}>
       <Heading id={heading} level={2} size="2xs">
@@ -1807,6 +1804,7 @@ const SharedUploads = ({ onErased }: { onErased: () => void }) => {
             const uploaded = formatDate(upload.uploadedAt);
             const removed =
               upload.removedAt === null ? null : formatDate(upload.removedAt);
+            const waits = erasing !== undefined && erasing !== upload.source.id;
             let readBy = t`Everyone`;
             if (readers.kind === "team") {
               readBy =
@@ -1845,12 +1843,15 @@ const SharedUploads = ({ onErased }: { onErased: () => void }) => {
                               ? t`Erase this upload for good`
                               : t`Erase ${name} for good`
                           }
-                          disabled={busy}
+                          disabled={waits}
                           focusableWhenDisabled
                           size="sm"
+                          status={
+                            erasing === upload.source.id ? "loading" : "idle"
+                          }
                           tooltip={
-                            busy
-                              ? t`Wait until the upload being erased is gone.`
+                            waits
+                              ? t`Another upload is being erased.`
                               : undefined
                           }
                           variant="ghost"
@@ -1872,7 +1873,8 @@ const SharedUploads = ({ onErased }: { onErased: () => void }) => {
                           <AlertDialogAction
                             // It closes at once; what goes wrong shows under the list.
                             onClick={() => {
-                              setActing({ state: "loading" });
+                              setActing(undefined);
+                              setErasing(upload.source.id);
                               void (async () => {
                                 const answer = await changeIn(
                                   core,
@@ -1882,6 +1884,7 @@ const SharedUploads = ({ onErased }: { onErased: () => void }) => {
                                     );
                                   }
                                 );
+                                setErasing(undefined);
                                 // Not found: read the lists again, which show what
                                 // is there (or that they may no longer list it).
                                 if (
@@ -2392,24 +2395,34 @@ const useConnected = (): Read<BrainConnectedSource[]> => {
   return connected;
 };
 
+/** Where focus goes as a source closes: its place on the shelf, and what opened it. */
+interface Back {
+  /** Its card's place among the shelf's cards; -1 where it has none. */
+  at: number;
+  opener: Element | null;
+}
+
 /**
- * Focus back on the shelf's card of the source closed (`key`, among the
- * shelf's rows `keys`, in their order), which brings it into view where
- * the page scrolled meanwhile; else on what opened it, while still there.
+ * Where focus goes back to as a source closes (`back`): the shelf's card
+ * in its place, the source's own or, where it went, the one that took its
+ * place (the last where it was last); else what opened it, while still
+ * there; else the page's heading.
  */
-const focusBack = (
+const backTarget = (
+  back: Back,
   listed: HTMLElement | null,
-  keys: readonly string[],
-  key: string,
-  opener: Element | null
-) => {
-  const at = keys.indexOf(key);
+  heading: HTMLElement | null
+): HTMLElement | null => {
+  const cards = [
+    ...(listed?.querySelectorAll<HTMLElement>("[data-card-open]") ?? []),
+  ];
   const card =
-    at === -1 ? undefined : listed?.querySelectorAll("[data-card-open]")[at];
-  const back = card ?? opener;
-  if (back instanceof HTMLElement && back.isConnected) {
-    back.focus();
-  }
+    back.at === -1 ? undefined : cards[Math.min(back.at, cards.length - 1)];
+  const opener =
+    back.opener instanceof HTMLElement && back.opener.isConnected
+      ? back.opener
+      : undefined;
+  return card ?? opener ?? heading;
 };
 
 /**
@@ -2489,7 +2502,10 @@ export const SourcesPage = ({
   // result, a card where the browser focuses what is pressed), so closing
   // it gives focus back there.
   const listedPart = useRef<HTMLDivElement>(null);
+  const heading = useRef<HTMLSpanElement>(null);
   const opener = useRef<Element | null>(null);
+  // Where focus goes once the source open has closed, until it got there.
+  const back = useRef<Back | undefined>(undefined);
   const open = (source: BrainSourceRef, version?: number) => {
     if (openNow(source)) {
       setOpening((before) => before + 1);
@@ -2538,17 +2554,55 @@ export const SourcesPage = ({
     .filter(({ at }) => next === null || at >= next.addedAt)
     .toSorted((a, b) => Number(a.at < b.at) - Number(a.at > b.at));
   const empty = current.state === "ready" && rows.length === 0 && next === null;
+  const backOf = (source: BrainSourceRef): Back => ({
+    at: rows.findIndex(({ key }) => key === keyOf(source)),
+    opener: opener.current,
+  });
   const close = () => {
     const was = shownNow.current.open;
-    onView({ shelf: shownNow.current.shelf });
     if (was !== undefined) {
-      focusBack(
-        listedPart.current,
-        rows.map(({ key }) => key),
-        keyOf(was.source),
-        opener.current
-      );
+      back.current = backOf(was.source);
     }
+    onView({ shelf: shownNow.current.shelf });
+  };
+  // Focus back once the panel has gone and the shelf has listed again,
+  // where the panel took it with it; not where the person moved on
+  // meanwhile. On a phone, the sheet gives it back as it lets the page go
+  // (`finalFocus`): until then the page is inert.
+  useEffect(() => {
+    if (
+      back.current === undefined ||
+      opened !== undefined ||
+      current.state === "loading"
+    ) {
+      return;
+    }
+    const target = backTarget(
+      back.current,
+      listedPart.current,
+      heading.current
+    );
+    if (target === null || target.closest("[inert]") !== null) {
+      return;
+    }
+    back.current = undefined;
+    // Lost: on nothing, or fallen to what holds its place (the shelf).
+    const active = document.activeElement;
+    if (active === null || !active.isConnected || active.contains(target)) {
+      target.focus();
+    }
+  });
+  const sheetFocus = (): HTMLElement | null => {
+    if (back.current === undefined) {
+      return null;
+    }
+    const target = backTarget(
+      back.current,
+      listedPart.current,
+      heading.current
+    );
+    back.current = undefined;
+    return target;
   };
   // A version of the source open, chosen in its panel: only the address
   // changes, so back and forward step between the versions.
@@ -2559,6 +2613,7 @@ export const SourcesPage = ({
   // in place of the link to it.
   const gone = (source: BrainSourceRef) => {
     if (openNow(source)) {
+      back.current = backOf(source);
       onView({ shelf: shownNow.current.shelf }, true);
     }
   };
@@ -2645,13 +2700,14 @@ export const SourcesPage = ({
           card, outside the page's scroll, so it is in view wherever the
           shelf was scrolled to; in a sheet over it on a narrow card. */}
       <PagePanel
+        byRequest
+        finalFocus={sheetFocus}
         label={t`Source`}
         onOpenChange={(shown) => {
           if (!shown) {
             close();
           }
         }}
-        asked
         open={opened !== undefined}
       >
         {opened === undefined ? null : (
@@ -2676,7 +2732,13 @@ export const SourcesPage = ({
       <div {...stylex.props(brainStyles.wideColumn, styles.page)}>
         <div {...stylex.props(styles.head)}>
           <PageHeader
-            title={<Trans context="the Brain's sources page">Sources</Trans>}
+            title={
+              // Where focus lands when what had it went and nothing on
+              // the shelf takes its place.
+              <span ref={heading} tabIndex={-1}>
+                <Trans context="the Brain's sources page">Sources</Trans>
+              </span>
+            }
           />
           <Text color="muted">
             <Trans>

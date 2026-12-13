@@ -2128,6 +2128,10 @@ msgstr "A new version is published"
 msgid "A new version is ready: it opens once your changes are saved."
 msgstr "A new version is ready: it opens once your changes are saved."
 
+#: src/brain/sources-page.tsx
+msgid "A new version is uploading."
+msgstr "A new version is uploading."
+
 #: src/pages/page-frame.tsx
 msgid "A new version of this App is ready"
 msgstr "A new version of this App is ready"
@@ -2535,8 +2539,8 @@ msgid "Add a fallback"
 msgstr "Add a fallback"
 
 #: src/brain/upload-files-dialog.tsx
-msgid "Add a file Grasp can read first."
-msgstr "Add a file Grasp can read first."
+msgid "Add a file Grasp can read."
+msgstr "Add a file Grasp can read."
 
 #: src/brain/goals-editor.tsx
 msgid "Add a goal"
@@ -3430,6 +3434,10 @@ msgstr "Another side of a disputed fact"
 #: src/workflows/canvas/workflow-canvas.tsx
 msgid "Another system calls an address an admin made."
 msgstr "Another system calls an address an admin made."
+
+#: src/brain/sources-page.tsx
+msgid "Another upload is being erased."
+msgstr "Another upload is being erased."
 
 #: src/error-words.ts
 msgid "Another upload is still running. Wait for it to finish, or cancel it."
@@ -8977,6 +8985,10 @@ msgstr "Files and documents"
 #: src/error-words.ts
 msgid "Files are being read for many people at the moment. Upload it again in a minute."
 msgstr "Files are being read for many people at the moment. Upload it again in a minute."
+
+#: src/brain/upload-files-dialog.tsx
+msgid "Files are still uploading."
+msgstr "Files are still uploading."
 
 #: src/workflows/run-page.tsx
 msgid "Files it wrote"
@@ -23253,6 +23265,10 @@ msgstr "This trigger no longer exists or is turned off."
 msgid "This upload can't go on. Choose the file again to upload it."
 msgstr "This upload can't go on. Choose the file again to upload it."
 
+#: src/brain/sources-page.tsx
+msgid "This upload is being deleted."
+msgstr "This upload is being deleted."
+
 #: src/error-words.ts
 msgid "This upload no longer exists, or you can't see it."
 msgstr "This upload no longer exists, or you can't see it."
@@ -24598,22 +24614,6 @@ msgstr "Wait for an event"
 #: ../research/client/enroll.tsx
 msgid "Wait for the check that you’re a person to finish."
 msgstr "Wait for the check that you’re a person to finish."
-
-#: src/brain/sources-page.tsx
-msgid "Wait until it is deleted."
-msgstr "Wait until it is deleted."
-
-#: src/brain/sources-page.tsx
-msgid "Wait until the new version is uploaded."
-msgstr "Wait until the new version is uploaded."
-
-#: src/brain/sources-page.tsx
-msgid "Wait until the upload being erased is gone."
-msgstr "Wait until the upload being erased is gone."
-
-#: src/brain/upload-files-dialog.tsx
-msgid "Wait until these files are uploaded."
-msgstr "Wait until these files are uploaded."
 
 #: src/home/home-item-details.ts
 #: src/interview/words.ts
