@@ -2,7 +2,7 @@ import type { Agent, AgentInput } from "@grasp-os/shared/agents";
 
 import type { Session } from "../core.ts";
 
-// The agent a New agent setup makes (manual-agent.tsx, new-agent.tsx),
+// The agent a New agent setup makes (new-agent.tsx),
 // before the rest of it is saved call by call. When one of those saves
 // fails, the person may change any answer and press Make agent again: the
 // agent the earlier try made is deleted and made anew from the answers as

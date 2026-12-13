@@ -27,8 +27,7 @@ import { afterEach, describe, expect, it } from "vite-plus/test";
 import { AgentPage } from "./agent-page.tsx";
 import type { FirstAgentAccess } from "./agent-page.tsx";
 import { AgentsOverview } from "./agents-overview.tsx";
-import { ManualAgent } from "./manual-agent.tsx";
-import { newAgentSearch } from "./new-agent-way.ts";
+import { NewAgent } from "./new-agent.tsx";
 import { OwnAgentsCard } from "./own-agents-admin.tsx";
 import { agentsTabOf } from "./tabs.tsx";
 import type { AgentsTab, AgentTab } from "./tabs.tsx";
@@ -222,22 +221,9 @@ const mounted = async (shown: ReactNode): Promise<Asked> => {
   const create = createRoute({
     getParentRoute: () => rootRoute,
     path: "/agents/new",
-    validateSearch: newAgentSearch,
-    component: (): ReactNode => {
-      const { way, template } = create.useSearch();
-      return way === "manual" ? (
-        <ManualAgent
-          apps={[]}
-          company={false}
-          models={[]}
-          own
-          personId="user-me"
-          taken={[]}
-          teams={[]}
-          templateKey={template}
-        />
-      ) : null;
-    },
+    component: () => (
+      <NewAgent company={false} own personId="user-me" taken={[]} />
+    ),
   });
   const router = createRouter({
     routeTree: rootRoute.addChildren([overview, create]),
@@ -490,30 +476,11 @@ describe("the company's agents, on pages of their own", () => {
       });
     });
 
-    it("opens a chosen task as an editable draft in setup", async () => {
-      const asked = await mounted(
-        <Overview makes={false} makesOwn managed={undefined} />
-      );
-      await press(document.querySelector("a[href*='template=meetings']"));
-      expect(
-        document.querySelector<HTMLInputElement>('input[aria-label="Name"]')
-          ?.value
-      ).toBe("Meeting prep");
-      await press(
-        [...document.querySelectorAll("button")].find(
-          (button) => button.textContent === "Next"
-        )
-      );
-      const job = document.querySelector<HTMLInputElement>(
-        'input[aria-label="What it is for"]'
-      );
-      expect({ job: job?.value, editable: job?.readOnly, asked }).toStrictEqual(
-        {
-          job: "Gathers what to know before each meeting.",
-          editable: false,
-          asked: [],
-        }
-      );
+    it("opens the first chat question from New agent", async () => {
+      await mounted(<Overview makes={false} makesOwn managed={undefined} />);
+      await press(document.querySelector("a[href='/agents/new']"));
+      expect(document.body.textContent).toContain("What should the agent do?");
+      expect(document.body.textContent).toContain("Chase unpaid invoices");
     });
 
     it("shows an admin how many agents of their own each person has and what they cost, never their names, and turns them off", async () => {
@@ -718,16 +685,10 @@ describe("the company's agents, on pages of their own", () => {
       }).toStrictEqual({
         headings: ["Set up your first agent"],
         tabs: [],
-        actions: [
-          expect.stringContaining("Sort the inbox"),
-          expect.stringContaining("Prepare meetings"),
-          expect.stringContaining("Write the weekly report"),
-          "New agent",
-          "See your organization's agents",
-        ],
+        actions: ["New agent", "See your organization's agents"],
         notice: true,
       });
-      expect(links[3]?.getAttribute("href")).toBe("/agents/new");
+      expect(links[0]?.getAttribute("href")).toBe("/agents/new");
       await press(links.at(-1));
       expect({
         title: document.querySelector("h1")?.textContent,

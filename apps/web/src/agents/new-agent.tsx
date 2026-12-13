@@ -436,7 +436,7 @@ export const NewAgent = ({
   const { failure, run } = useCoreAction();
   const [draft, setDraft] = useState<Draft>({
     ...blank,
-    // An admin's starts as the company's, as the guided setup's does.
+    // An admin's starts as the company's.
     audience: company ? "everyone" : "me",
   });
   const [at, setAt] = useState(0);

@@ -32,11 +32,11 @@ import * as stylex from "@stylexjs/stylex";
 import { Link } from "@tanstack/react-router";
 import { useState } from "react";
 
+import { matchedDescriptionOf } from "../connections/descriptions.ts";
 import { integrationKey } from "../connections/integrations.ts";
 import { ProviderMark } from "../connections/provider-mark.tsx";
 import type { Session } from "../core.ts";
 import { SectionCard } from "./section-card.tsx";
-import { scoreOf, wordsOf } from "./setup/apps-recommend.ts";
 
 // An agent's apps (core's agent-app-access.ts), on its Instructions part:
 // the apps it may use, which whoever manages it takes off or adds by
@@ -72,6 +72,26 @@ type Offered = Pick<
   CatalogEntry,
   "source" | "id" | "name" | "categories" | "description" | "logo"
 >;
+
+const wordBreak = /[^\p{L}\p{N}]+/u;
+
+/** A word long enough to point anywhere: "the" or "and" would match too much. */
+const shortest = 4;
+
+/** The words of `text`, lowercase, long enough to mean something. */
+const wordsOf = (text: string): string[] =>
+  text
+    .toLowerCase()
+    .split(wordBreak)
+    .filter((word) => word.length >= shortest);
+
+/** How well `app` suits the words; 0 when none of them points to it. */
+const scoreOf = (app: Offered, words: readonly string[]): number => {
+  const about = [app.id, app.name, ...app.categories, matchedDescriptionOf(app)]
+    .join(" ")
+    .toLowerCase();
+  return words.filter((word) => about.includes(word)).length;
+};
 
 const styles = stylex.create({
   // The picker beside its Add: as wide as the row leaves it, up to the control column.
