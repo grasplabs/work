@@ -126,6 +126,8 @@ export const openHome = async ({
   const answers: string[] = [];
   const markRead: { ids: string[]; upTo: string }[] = [];
   const sent: string[] = [];
+  // The models core offers now: an admin may connect a provider meanwhile.
+  let offering = models ?? [];
   const asked = {
     answers,
     sent,
@@ -254,7 +256,7 @@ export const openHome = async ({
       : {
           chats: {
             offered: async () =>
-              await Promise.resolve({ models: [...models], efforts: {} }),
+              await Promise.resolve({ models: [...offering], efforts: {} }),
             // A question sent from the box: its words, taken.
             send: async (_chatId: string, question: { text: string }) => {
               sent.push(question.text);
@@ -304,7 +306,13 @@ export const openHome = async ({
     await router.load();
   });
   await untilShown("[data-sidebar-count]");
-  return { asked };
+  return {
+    asked,
+    /** Core offers `next` from now on, as once an admin connected a provider. */
+    offer: (next: readonly string[]) => {
+      offering = next;
+    },
+  };
 };
 
 /** The button in `within` whose name is `name`: its label, else its words. */

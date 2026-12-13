@@ -2635,13 +2635,13 @@ msgstr "Ajouter le déclencheur"
 msgid "Add to draft"
 msgstr "Ajouter au brouillon"
 
+#: src/chat/ask-offer.tsx
+msgid "Add to draft: {name}"
+msgstr "Ajouter au brouillon : {name}"
+
 #: src/frame/ui-words.tsx
 msgid "Add to message"
 msgstr "Ajouter au message"
-
-#: src/chat/ask-offer.tsx
-msgid "Add to your draft: {name}"
-msgstr "Ajouter à votre brouillon : {name}"
 
 #: src/brain/skills-page.tsx
 msgid "Add to your skills"

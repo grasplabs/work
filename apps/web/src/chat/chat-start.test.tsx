@@ -422,6 +422,12 @@ const ideas = (): string[][] =>
       ?.textContent ?? "",
   ]);
 
+/** Everything the browser keeps for the page, by key. */
+const stored = (): Record<string, string | null> =>
+  Object.fromEntries(
+    Object.keys(localStorage).map((key) => [key, localStorage.getItem(key)])
+  );
+
 const starter = (name: string) =>
   [...document.querySelectorAll("button")].find(
     (button) => button.textContent === name
@@ -744,6 +750,55 @@ describe("Chat's page from Make something", () => {
         "create What waits on me today? null",
         "send chat-1 What waits on me today?",
       ],
+    });
+  });
+
+  it("keeps the box off with no AI provider: Home's starters are disabled and write nothing", async () => {
+    await shown(undefined, undefined, { models: Promise.resolve([]) });
+    const before = stored();
+    const starters = ["Catch me up", "Draft an email"].map(starter);
+    await press(starters[0]);
+    await press(starters[1]);
+
+    expect({
+      off: document.querySelector('[data-slot="no-provider-box"]')?.textContent,
+      editor: document.querySelector('[role="textbox"]'),
+      disabled: starters.map((each) => each?.disabled),
+      kept: stored(),
+    }).toStrictEqual({
+      off: "Off until an AI provider is connected",
+      editor: null,
+      disabled: [true, true],
+      kept: before,
+    });
+  });
+
+  it("keeps the box off with no AI provider: Make's ideas are disabled, and an opportunity's brief is written into no draft", async () => {
+    await shown(
+      { kind: "workflow" },
+      { kind: "workflow", examples: examplesFor(["r2r"]) },
+      { from: opportunity, models: Promise.resolve([]) }
+    );
+    const before = stored();
+    const [first, second, third] = tiles();
+    await press(first);
+    await press(second);
+    await press(third);
+
+    expect({
+      off: document.querySelector('[data-slot="no-provider-box"]')?.textContent,
+      disabled: tiles().map(
+        (each) => each.getAttribute("aria-disabled") === "true"
+      ),
+      kept: stored(),
+      brief: localStorage.getItem(
+        "grasp.chat.draft.user-1.new.opportunity.opportunity-1"
+      ),
+    }).toStrictEqual({
+      off: "Off until an AI provider is connected",
+      disabled: [true, true, true],
+      kept: before,
+      brief: null,
     });
   });
 

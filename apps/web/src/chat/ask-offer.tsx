@@ -11,7 +11,8 @@ import * as stylex from "@stylexjs/stylex";
 // page's own surface: its short name (a card's title), cut to the line,
 // then Add to draft, which puts the whole question after their words, and
 // the close mark. A screen reader hears the whole question as it is
-// offered, politely, and the line is gone once added or let go.
+// offered, politely (`AskOfferSaid`), and the line is gone once added or
+// let go, the focus back in the box.
 
 /** A question offered above the box. */
 export interface AskOffer {
@@ -47,59 +48,69 @@ const styles = stylex.create({
 });
 
 /**
- * The line above the box, while a question is offered; and, always there,
- * what a screen reader is told of it as it comes or changes.
+ * What a screen reader is told of the question offered, as it comes or
+ * changes: politely, the whole question. Kept on the page while nothing is
+ * offered (and while questions wait in the box's place), so the words of
+ * one that comes are heard.
  */
-export const AskOfferLine = ({
-  offer,
-  onAdded,
-}: {
-  offer: AskOffer | undefined;
-  /** After the question went into the box: the box takes the focus. */
-  onAdded: () => void;
-}) => {
+export const AskOfferSaid = ({ offer }: { offer: AskOffer | undefined }) => {
   const { t } = useLingui();
   const question = offer?.text;
-  const name = offer?.label;
   return (
-    <>
-      <output {...stylex.props(visuallyHidden)}>
-        {offer === undefined
-          ? null
-          : t`Kept out of your draft, to add to it: ${question}`}
-      </output>
-      {offer === undefined ? null : (
-        <div data-slot="ask-offer" {...stylex.props(styles.line)}>
-          <span title={offer.text} {...stylex.props(styles.label)}>
-            {offer.label}
-          </span>
-          <Button
-            aria-label={t`Add to your draft: ${name}`}
-            onClick={() => {
-              offer.onAdd();
-              onAdded();
-            }}
-            size="xs"
-            style={styles.action}
-            type="button"
-            variant="ghost"
-          >
-            {t`Add to draft`}
-          </Button>
-          <Button
-            aria-label={t`Don't add it`}
-            onClick={() => {
-              offer.onDismiss();
-            }}
-            size="icon-xs"
-            style={styles.action}
-            type="button"
-            variant="ghost"
-          >
-            <Icon icon={XIcon} />
-          </Button>
-        </div>
-      )}
-    </>
+    <output {...stylex.props(visuallyHidden)}>
+      {offer === undefined
+        ? null
+        : t`Kept out of your draft, to add to it: ${question}`}
+    </output>
+  );
+};
+
+/** The line above the box, while a question is offered. */
+export const AskOfferLine = ({
+  offer,
+  onDone,
+}: {
+  offer: AskOffer | undefined;
+  /** Once the question went into the box or was let go: the box takes the focus. */
+  onDone: (added: boolean) => void;
+}) => {
+  const { t } = useLingui();
+  if (offer === undefined) {
+    return null;
+  }
+  const name = offer.label;
+  return (
+    <div data-slot="ask-offer" {...stylex.props(styles.line)}>
+      <span title={offer.text} {...stylex.props(styles.label)}>
+        {offer.label}
+      </span>
+      <Button
+        // Its name starts with the words it shows, for whoever says them.
+        aria-label={t`Add to draft: ${name}`}
+        onClick={() => {
+          offer.onAdd();
+          onDone(true);
+        }}
+        size="xs"
+        style={styles.action}
+        type="button"
+        variant="ghost"
+      >
+        {t`Add to draft`}
+      </Button>
+      <Button
+        aria-label={t`Don't add it`}
+        onClick={() => {
+          offer.onDismiss();
+          onDone(false);
+        }}
+        size="icon-xs"
+        style={styles.action}
+        type="button"
+        variant="ghost"
+      >
+        <Icon icon={XIcon} />
+      </Button>
+    </div>
   );
 };

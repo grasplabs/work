@@ -5,6 +5,7 @@ import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
 import { setActiveChat } from "../chat/active-chat.ts";
 import { typeInPrompt } from "../chat/test-typing.ts";
+import { frameChanged } from "../frame/frame-read.ts";
 import {
   appMessage,
   at,
@@ -514,10 +515,7 @@ describe("Home", () => {
       said: statusSays(asked),
     };
     await press(
-      buttonIn(
-        offerLine() ?? document.body,
-        "Add to your draft: Invoices overdue"
-      )
+      buttonIn(offerLine() ?? document.body, "Add to draft: Invoices overdue")
     );
     await vi.waitFor(() => {
       expect(document.activeElement?.getAttribute("role")).toBe("textbox");
@@ -551,6 +549,10 @@ describe("Home", () => {
     await press(buttonIn(card("appMessage:note-3"), "Ask in chat"));
     const second = offerLine()?.textContent;
     await press(buttonIn(offerLine() ?? document.body, "Don't add it"));
+    // The line gone, the focus is back in the box, not lost to the page.
+    await vi.waitFor(() => {
+      expect(document.activeElement?.getAttribute("role")).toBe("textbox");
+    });
 
     expect({
       first,
@@ -668,6 +670,30 @@ describe("Home", () => {
       line: null,
       kept,
     });
+  });
+
+  it("shows the draft kept while the chat was off again once an AI provider is connected", async () => {
+    saveDraft(newChat, "My own question");
+    const { offer } = await openHome({
+      items: [appMessage("note-2", "Invoices overdue")],
+      models: [],
+    });
+    await press(buttonIn(card("appMessage:note-2"), "Ask in chat"));
+    const wasOff =
+      document.querySelector('[data-slot="no-provider-box"]') !== null;
+    await act(async () => {
+      offer(["anthropic/claude-sonnet-5-5"]);
+      frameChanged();
+      await Promise.resolve();
+    });
+    await vi.waitFor(() => {
+      expect(chatBox()).toBe("My own question");
+    });
+
+    expect({
+      wasOff,
+      offAfter: document.querySelector('[data-slot="no-provider-box"]'),
+    }).toStrictEqual({ wasOff: true, offAfter: null });
   });
 
   it("takes an admin from the chat that is off to the AI providers page", async () => {

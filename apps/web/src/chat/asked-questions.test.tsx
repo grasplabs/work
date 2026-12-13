@@ -434,27 +434,53 @@ describe("questions in place of the box", () => {
     { draft: "", offered: undefined },
     { draft: "My own question", offered: "Invoices overdue" },
   ])(
-    "shows the box when the page asks in the chat, over the questions, with the way back to them (draft $draft)",
+    "shows the box when the page asks in the chat, over the questions, with the way back to them and the answer chosen kept (draft $draft)",
     async ({ draft, offered }) => {
       await placedUnderAsk(draft, offered);
+      await pick("Weekly");
       const before = typing();
+      // What a screen reader is told of an offer: there before one comes.
+      const told = document.querySelector("output");
       await click(button("Ask from the page"));
-
-      expect({
-        before,
+      const shown = {
         after: typing(),
-        back: says("Back to the"),
         offered:
           offered === undefined
             ? null
             : (document.querySelector('[data-slot="ask-offer"]')?.textContent ??
               ""),
-      }).toStrictEqual({
+        said: told?.isConnected === true ? told.textContent : null,
+      };
+      await click(button("Back to the 2 questions"));
+
+      expect({ before, ...shown, kept: picked("Weekly") }).toStrictEqual({
         before: false,
         after: true,
-        back: true,
         offered: offered === undefined ? null : `${offered}Add to draft`,
+        said:
+          offered === undefined
+            ? ""
+            : `Kept out of your draft, to add to it: What is this about? “${offered}”`,
+        kept: true,
       });
+    }
+  );
+
+  it.each(["Type instead", "Escape"])(
+    "keeps the focus on the way back to the questions when the person types instead (%s) while the box is off",
+    async (how) => {
+      await placed("");
+      if (how === "Escape") {
+        choice("Daily").focus();
+        await press("Escape");
+      } else {
+        await click(button("Type instead"));
+      }
+
+      expect({
+        off: says("Off until an AI provider is connected"),
+        focused: document.activeElement?.textContent.trim(),
+      }).toStrictEqual({ off: true, focused: "Back to the 2 questions" });
     }
   );
 

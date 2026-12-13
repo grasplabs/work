@@ -147,9 +147,19 @@ export const useLookedAt = (
     // (the list over them on a phone) moves them too.
     const resized = new ResizeObserver(moved);
     resized.observe(list);
-    // Cards that come, go or change places at the same height.
-    const reordered = new MutationObserver(moved);
-    reordered.observe(list, { childList: true });
+    // Cards that come, go or change places at the same height: in the
+    // list of cards (a child of `list`, there only while it has cards), or
+    // that list itself coming or going; never what changes inside a card.
+    const reordered = new MutationObserver((records) => {
+      if (
+        records.some(
+          ({ target }) => target === list || target.parentNode === list
+        )
+      ) {
+        moved();
+      }
+    });
+    reordered.observe(list, { childList: true, subtree: true });
     const content =
       scroller === document.documentElement
         ? document.body

@@ -69,7 +69,10 @@ export interface HomeItem {
   body: HomeBodyKind;
   /** What to do, a verb first: the list's row and the card's head say it. */
   title: string;
-  /** What it is about, in a few words: the row's second line. */
+  /**
+   * What it is about, in a few words: who it comes from. Only the card of
+   * a change whose answer was lost says it (`OutcomeBody`), as who made it.
+   */
   context: string;
   /** When it came in (ISO 8601); as of the read when core keeps no date. */
   at: string;

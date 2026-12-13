@@ -2635,13 +2635,13 @@ msgstr "Auslöser hinzufügen"
 msgid "Add to draft"
 msgstr "Zum Entwurf hinzufügen"
 
+#: src/chat/ask-offer.tsx
+msgid "Add to draft: {name}"
+msgstr "Zum Entwurf hinzufügen: {name}"
+
 #: src/frame/ui-words.tsx
 msgid "Add to message"
 msgstr "Zur Nachricht hinzufügen"
-
-#: src/chat/ask-offer.tsx
-msgid "Add to your draft: {name}"
-msgstr "Zu Ihrem Entwurf hinzufügen: {name}"
 
 #: src/brain/skills-page.tsx
 msgid "Add to your skills"

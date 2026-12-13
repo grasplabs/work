@@ -2635,13 +2635,13 @@ msgstr "Trigger toevoegen"
 msgid "Add to draft"
 msgstr "Aan concept toevoegen"
 
+#: src/chat/ask-offer.tsx
+msgid "Add to draft: {name}"
+msgstr "Aan concept toevoegen: {name}"
+
 #: src/frame/ui-words.tsx
 msgid "Add to message"
 msgstr "Aan bericht toevoegen"
-
-#: src/chat/ask-offer.tsx
-msgid "Add to your draft: {name}"
-msgstr "Aan je concept toevoegen: {name}"
 
 #: src/brain/skills-page.tsx
 msgid "Add to your skills"
@@ -14377,11 +14377,11 @@ msgstr "Uit"
 
 #: src/chat/no-provider-box.tsx
 msgid "Off until an AI provider is connected"
-msgstr "Uit tot er een AI-provider gekoppeld is"
+msgstr "Uit tot er een AI-aanbieder gekoppeld is"
 
 #: src/chat/no-provider-box.tsx
 msgid "Off until an AI provider is connected. Go to AI providers."
-msgstr "Uit tot er een AI-provider gekoppeld is. Naar AI-aanbieders."
+msgstr "Uit tot er een AI-aanbieder gekoppeld is. Naar AI-aanbieders."
 
 #: src/settings/stephen-settings.tsx
 msgid "Off, he answers nobody here. A place only ever narrows who he reaches."

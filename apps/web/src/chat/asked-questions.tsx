@@ -30,9 +30,9 @@ import { useEffect, useRef, useState } from "react";
 import type { ComponentProps, ReactNode } from "react";
 
 import { formatList } from "../format.ts";
-import { AskOfferLine } from "./ask-offer.tsx";
+import { AskOfferLine, AskOfferSaid } from "./ask-offer.tsx";
 import type { AskOffer } from "./ask-offer.tsx";
-import { Composer, lacksModel, NoModelNotice } from "./composer.tsx";
+import { boxOff, Composer, lacksModel, NoModelNotice } from "./composer.tsx";
 import { FailureLine } from "./failure-line.tsx";
 
 const styles = stylex.create({
@@ -46,10 +46,18 @@ const styles = stylex.create({
 /** Where focus goes as the questions and the box change places. */
 type FocusTo = "box" | "questions";
 
-/** The box's text, or the question shown and its first answer, in `room`. */
+/**
+ * The box's text, or the question shown and its first answer, in `room`.
+ * A box that is off (no AI provider) has no text: its link to the AI
+ * providers (an admin's), else the way back to the questions.
+ */
 const focusIn = (room: HTMLElement, to: FocusTo): void => {
   if (to === "box") {
-    room.querySelector<HTMLElement>('[role="textbox"]')?.focus();
+    (
+      room.querySelector<HTMLElement>('[role="textbox"]') ??
+      room.querySelector<HTMLElement>('a[data-slot="no-provider-box"]') ??
+      room.querySelector<HTMLElement>('[data-slot="back-to-questions"] button')
+    )?.focus();
     return;
   }
   const answers = room.querySelectorAll<HTMLElement>(
@@ -297,7 +305,7 @@ const BackToQuestions = ({
   const { t } = useLingui();
   const count = asked.questions.length;
   return (
-    <div>
+    <div data-slot="back-to-questions">
       <Button onClick={onBack} size="sm" variant="outline">
         <Icon icon={CircleHelpIcon} />
         {t`${plural(count, { one: "Back to the question", other: "Back to the # questions" })}`}
@@ -338,8 +346,7 @@ export const AskOrCompose = ({
     }
   }
   // No AI provider: the box says so, and nothing is offered over it.
-  const noProvider =
-    composer.models !== undefined && lacksModel(composer.model);
+  const noProvider = boxOff(composer.models, composer.model);
   const asked = asking !== undefined && typing !== asking.callId;
   // Type instead (or Escape) takes focus to the box; Back to the question,
   // to the question; once each is drawn.
@@ -360,6 +367,7 @@ export const AskOrCompose = ({
   }, [asked]);
   return (
     <div ref={room} {...stylex.props(styles.room)}>
+      <AskOfferSaid offer={asked || noProvider ? undefined : offer} />
       {asking === undefined ? null : (
         <AskedQuestions
           asked={asking}
@@ -391,11 +399,16 @@ export const AskOrCompose = ({
           )}
           <AskOfferLine
             offer={noProvider ? undefined : offer}
-            onAdded={() => {
-              // Once the question stands in the box: the cursor at its end.
+            onDone={(added) => {
+              // Once the line is gone: the cursor at the end of the box's
+              // text, after the question added; else in the box as it was.
               requestAnimationFrame(() => {
                 if (room.current !== null) {
-                  focusEnd(room.current);
+                  if (added) {
+                    focusEnd(room.current);
+                  } else {
+                    focusIn(room.current, "box");
+                  }
                 }
               });
             }}

@@ -594,6 +594,13 @@ export const noModels: readonly string[] = [];
 export const lacksModel = (model: string | undefined): boolean => model === "";
 
 /**
+ * Whether the box is off: the models are read (`offered`), and there is
+ * none to name, as no AI provider is connected (`NoProviderBox`).
+ */
+export const boxOff = (offered: unknown, model: string | undefined): boolean =>
+  offered !== undefined && lacksModel(model);
+
+/**
  * Where a question names a model (`model` given) but there are none to
  * name: the way to connect an AI provider, under the questions asked in
  * the box's place.
@@ -984,11 +991,12 @@ export const Composer = ({
   const models = offered ?? noModels;
   // No AI provider to call yet: the box takes nothing. Not while the models
   // are still being read, so what is typed then stays.
-  const noProvider = offered !== undefined && lacksModel(model);
+  const noProvider = boxOff(offered, model);
   // The person's own look at work (Settings › Appearance).
   const look = useOwnComposerLook();
+  // A box turned off (no AI provider) stops dictating into it at once.
   const dictation = useDictation(text, onText, {
-    off: !dictates,
+    off: !dictates || noProvider,
     note: stopNote,
   });
   const { held, heldFailure, submit, letGo } = useSend({

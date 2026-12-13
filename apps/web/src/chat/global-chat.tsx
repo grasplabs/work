@@ -48,7 +48,7 @@ import {
   useSubjectChat,
 } from "./chat-subject.ts";
 import { useFollowedChat } from "./chat-watch.ts";
-import { lacksModel } from "./composer.tsx";
+import { boxOff } from "./composer.tsx";
 import type { BoxMention } from "./mentions.tsx";
 import type { SourceName } from "./sources.tsx";
 import { useAsk } from "./use-ask.ts";
@@ -352,10 +352,10 @@ interface Asked {
 
 /**
  * Whether the chat can't be asked anything yet: models read, and none to
- * name, as the box itself says (`lacksModel`).
+ * name, as the box itself says (`boxOff`).
  */
 const noProviderIn = ({ offered, composer }: GlobalChat): boolean =>
-  offered !== undefined && lacksModel(composer.model);
+  boxOff(offered, composer.model);
 
 export type GlobalChat = ReturnType<typeof useGlobalChatValue>;
 

@@ -2635,13 +2635,13 @@ msgstr "Add the trigger"
 msgid "Add to draft"
 msgstr "Add to draft"
 
+#: src/chat/ask-offer.tsx
+msgid "Add to draft: {name}"
+msgstr "Add to draft: {name}"
+
 #: src/frame/ui-words.tsx
 msgid "Add to message"
 msgstr "Add to message"
-
-#: src/chat/ask-offer.tsx
-msgid "Add to your draft: {name}"
-msgstr "Add to your draft: {name}"
 
 #: src/brain/skills-page.tsx
 msgid "Add to your skills"

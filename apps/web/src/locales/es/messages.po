@@ -2635,13 +2635,13 @@ msgstr "Añadir el disparador"
 msgid "Add to draft"
 msgstr "Añadir al borrador"
 
+#: src/chat/ask-offer.tsx
+msgid "Add to draft: {name}"
+msgstr "Añadir al borrador: {name}"
+
 #: src/frame/ui-words.tsx
 msgid "Add to message"
 msgstr "Añadir al mensaje"
-
-#: src/chat/ask-offer.tsx
-msgid "Add to your draft: {name}"
-msgstr "Añadir a tu borrador: {name}"
 
 #: src/brain/skills-page.tsx
 msgid "Add to your skills"
