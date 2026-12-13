@@ -21061,6 +21061,10 @@ msgstr "The agent already has another document with that name. Remove it first, 
 msgid "The agent asks for npm packages for {subject}"
 msgstr "The agent asks for npm packages for {subject}"
 
+#: src/agents/new-agent.tsx
+msgid "The agent is being made."
+msgstr "The agent is being made."
+
 #: src/activity/audit-words.ts
 msgid "The agent looked something up"
 msgstr "The agent looked something up"

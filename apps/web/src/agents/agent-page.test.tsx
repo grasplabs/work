@@ -2076,7 +2076,10 @@ describe("an agent's page", () => {
     const name = askedNow();
     await sayAnswer("Claire");
     // The starting point's words went with it: asked again, with none kept.
-    const words = { asked: askedNow(), keep: button("Nothing more") !== null };
+    const words = {
+      asked: askedNow(),
+      keep: button("Nothing more").textContent,
+    };
     await sayAnswer(claireTold);
     await press(button("Change: What it does"));
     await sayAnswer("Chases unpaid bills.");
@@ -2086,7 +2089,7 @@ describe("an agent's page", () => {
       name: "What should we call it?",
       words: {
         asked: "Anything it should always know? Say it in your own words.",
-        keep: true,
+        keep: "Nothing more",
       },
       kept: "Here is Claire. Make it, or change an answer first.",
       made: [
@@ -2113,7 +2116,8 @@ describe("an agent's page", () => {
     await pickRecommended();
     await press(button("Nothing more"));
     await press(button("Make agent"));
-    expect(asked.map(([call]) => call)).not.toContain("told");
+    // Made and reaching everyone, and given no instruction file.
+    expect(asked.map(([call]) => call)).toStrictEqual(["make", "reach"]);
   });
 
   it("lets an admin make an agent just for themselves instead of one for the company", async () => {

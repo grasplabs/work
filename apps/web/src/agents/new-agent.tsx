@@ -191,9 +191,9 @@ const styles = stylex.create({
   },
 });
 
-/** Whether `typed` says the same as `other`, whatever its case. */
-const says = (typed: string, other: string) =>
-  typed.localeCompare(other, undefined, { sensitivity: "base" }) === 0;
+/** Whether `typed` says the same as `other` in `locale`, whatever its case. */
+const says = (typed: string, other: string, locale: string) =>
+  typed.localeCompare(other, locale, { sensitivity: "base" }) === 0;
 
 /**
  * What stands answered once `of` is answered, `before` becoming `after`: a
@@ -608,10 +608,10 @@ export const NewAgent = ({
       },
       // Keep pressed (no words), or its words typed: as they are.
       instructions: () => {
-        if (typed === "" || says(typed, keepInstructions)) {
+        if (typed === "" || says(typed, keepInstructions, i18n.locale)) {
           return draft;
         }
-        return says(typed, nothingMore)
+        return says(typed, nothingMore, i18n.locale)
           ? { ...draft, instructions: "", ownInstructions: false }
           : { ...draft, instructions: typed, ownInstructions: true };
       },
@@ -644,7 +644,7 @@ export const NewAgent = ({
     const ownWords = first?.own?.trim() ?? "";
     const typed = [...asked.options, ...(asked.typedToo ?? [])].find(
       (option) =>
-        option.label.localeCompare(ownWords, undefined, {
+        option.label.localeCompare(ownWords, i18n.locale, {
           sensitivity: "base",
         }) === 0
     );
@@ -805,6 +805,8 @@ export const NewAgent = ({
                         aria-label={t`Change: ${question}`}
                         // Not while it is being made from the answers as they are.
                         disabled={busy}
+                        focusableWhenDisabled={busy}
+                        tooltip={busy ? t`The agent is being made.` : undefined}
                         onClick={() => {
                           clear();
                           setRound(round + 1);

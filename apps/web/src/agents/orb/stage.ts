@@ -386,6 +386,20 @@ const release = () => {
   layer = undefined;
 };
 
+/** Whether `canvas` has a size and some of it is within the window (its layout read now). */
+const onScreen = (canvas: HTMLCanvasElement): boolean => {
+  if (canvas.clientWidth === 0 || canvas.clientHeight === 0) {
+    return false;
+  }
+  const box = canvas.getBoundingClientRect();
+  return (
+    box.bottom > 0 &&
+    box.right > 0 &&
+    box.top < window.innerHeight &&
+    box.left < window.innerWidth
+  );
+};
+
 /**
  * Puts an Orb on the stage in `canvas`, in `colour` (`#RRGGBB`), still,
  * already in `state` (alive from the start with `live`), and draws it there
@@ -443,14 +457,16 @@ export const mountOrb = (
   instances.add(each);
   byCanvas.set(canvas, each);
   measure(each);
-  // Drawn at once where it already has a size, so a page taken as it is
-  // drawn (a view transition's capture) has it before the frame loop's
-  // first frame: a still as the loop would paint it, which the loop then
-  // leaves; a live one in its pose now, with no time passed, so its frames
-  // after it are those it would have had.
-  if (canvas.clientWidth > 0 && canvas.clientHeight > 0) {
-    if (live) {
-      paint(each, 0, calmNow);
+  // Drawn at once where it already has a size and is on the screen: a view
+  // transition captures the new page before the frame loop's first frame
+  // (styles.css `agent-new`: a new agent's Orb gliding to its chat), and
+  // would take a blank canvas. A still, or any Orb under reduced motion, as
+  // the loop would paint it first, which the loop then leaves; a live one in
+  // its pose now, with no time passed, so its frames after it are those it
+  // would have had. An Orb off the screen waits for the loop, as ever.
+  if (onScreen(canvas)) {
+    if (live && !calmNow) {
+      paint(each, 0, false);
     } else {
       paint(each, 0.016, true);
       each.dirty = false;

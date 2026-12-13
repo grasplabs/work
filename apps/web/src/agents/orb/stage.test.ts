@@ -150,8 +150,8 @@ const layerNow = () => {
   return layer;
 };
 
-/** A canvas on the page, its box `size` px square (0: none, as when hidden). */
-const canvasOf = (size = 40) => {
+/** A canvas on the page, its box `size` px square (0: none, as when hidden), `top` px down the window. */
+const canvasOf = (size = 40, top = 0) => {
   const canvas = document.createElement("canvas");
   const context = contextOf(canvas);
   const box = { size };
@@ -161,7 +161,7 @@ const canvasOf = (size = 40) => {
   Object.defineProperty(canvas, "clientWidth", { get: () => box.size });
   Object.defineProperty(canvas, "clientHeight", { get: () => box.size });
   Object.defineProperty(canvas, "getBoundingClientRect", {
-    value: () => new DOMRect(0, 0, box.size, box.size),
+    value: () => new DOMRect(0, top, box.size, box.size),
   });
   document.body.append(canvas);
   return { canvas, box };
@@ -385,14 +385,18 @@ describe("the Orbs' stage", () => {
     });
   });
 
-  it("draws an Orb as it is mounted where its box has a size, as its first frame would, and none where it has none", () => {
+  it("draws an Orb as it is mounted where its box has a size on the screen, as its first frame would, and none elsewhere", () => {
     const { canvas: drawn } = canvasOf();
     const { canvas: unsized } = canvasOf(0);
+    // Further down a long page, out of the window.
+    const { canvas: below } = canvasOf(40, window.innerHeight + 400);
     mountIn(drawn);
     mountIn(unsized);
+    mountIn(below);
     const atMount = {
       drawn: countOf(drawn),
       unsized: countOf(unsized),
+      below: countOf(below),
       asked: frames.length,
     };
     const picture = pictureOf(drawn);
@@ -422,14 +426,17 @@ describe("the Orbs' stage", () => {
     expect({
       atMount,
       afterFrames: countOf(drawn),
+      belowOnceSeen: countOf(below),
       sameAsTheLoops: picture === pictureOf(later),
       liveAtMount,
       liveFrames: countOf(alive) - liveAtMount,
     }).toStrictEqual({
       // Drawn before any frame, and no frame asked for it.
-      atMount: { drawn: 1, unsized: 0, asked: 0 },
+      atMount: { drawn: 1, unsized: 0, below: 0, asked: 0 },
       // The loop leaves the still it already has.
       afterFrames: 1,
+      // Off the window: drawn by the loop once it is seen, as ever.
+      belowOnceSeen: 1,
       sameAsTheLoops: true,
       // A live one drawn as it is mounted, then every frame as before.
       liveAtMount: 1,
