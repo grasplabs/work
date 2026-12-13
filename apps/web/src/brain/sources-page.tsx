@@ -119,6 +119,7 @@ import { changeFailureText } from "../core-dropped-error.ts";
 import type { Session } from "../core.ts";
 import { ErrorText } from "../error-text.tsx";
 import { formatDate, formatDay, formatList } from "../format.ts";
+import { PagePanel } from "../frame/page-panel.tsx";
 import { PillTabs } from "../frame/pill-tabs.tsx";
 import type { PillTab } from "../frame/pill-tabs.tsx";
 import { loadFromCore, notLoadedText } from "../load-from-core.tsx";
@@ -331,27 +332,12 @@ const styles = stylex.create({
   },
   // The opened source beside the list, or under it where there is no
   // room for both.
-  split: {
-    display: "flex",
-    flexWrap: "wrap",
-    alignItems: "flex-start",
-    gap: space["6"],
-    minWidth: 0,
-  },
   listed: {
     display: "flex",
     flexDirection: "column",
     gap: space["3"],
-    flexGrow: 1,
-    flexBasis: "24rem",
     minWidth: 0,
   },
-  inspector: {
-    flexShrink: 0,
-    width: `min(${sizes.sidePanelWidth}, 100%)`,
-  },
-  // The panel itself, as inspector-01's root.
-  panel: { display: "flex", flexDirection: "column", minWidth: 0 },
   // What a section of the inspector holds, other than its rows and its
   // text: at the panel's own inset, as the text is.
   cardBody: {
@@ -855,6 +841,14 @@ const UploadActions = ({
   const [uploading, setUploading] = useState(false);
   const { readers, mayAddVersion, deletes } = upload;
   const busy = acting?.state === "loading";
+  // What waits for the other action under way says so; the one under
+  // way shows it works.
+  let versionWhy: string | undefined;
+  if (busy && !uploading) {
+    versionWhy = t`Wait until it is deleted.`;
+  } else if (!busy && file === undefined) {
+    versionWhy = t`Choose a file first.`;
+  }
   return (
     <div {...stylex.props(styles.stack, styles.cardBody)}>
       <Text size="sm" color="muted">
@@ -906,7 +900,10 @@ const UploadActions = ({
           </Field>
           <Button
             variant="outline"
-            disabled={file === undefined || busy}
+            disabled={versionWhy !== undefined}
+            focusableWhenDisabled
+            status={uploading ? "loading" : "idle"}
+            tooltip={versionWhy}
             type="submit"
           >
             {uploading ? t`Uploading…` : t`Upload new version`}
@@ -918,8 +915,15 @@ const UploadActions = ({
           <AlertDialogTrigger asChild style={styles.start}>
             <Button
               aria-label={t`Delete this upload`}
-              disabled={busy}
+              disabled={uploading}
+              focusableWhenDisabled
               size="sm"
+              status={busy && !uploading ? "loading" : "idle"}
+              tooltip={
+                uploading
+                  ? t`Wait until the new version is uploaded.`
+                  : undefined
+              }
               variant="ghost"
             >
               <Icon icon={TrashIcon} />
@@ -1343,7 +1347,7 @@ const VersionList = ({
           ) : null}
           {before === null ? null : (
             <Button
-              disabled={more?.state === "loading"}
+              status={more?.state === "loading" ? "loading" : "idle"}
               style={styles.start}
               onClick={() => {
                 setMore({ state: "loading" });
@@ -1420,31 +1424,29 @@ const SourceInspector = ({
 }) => {
   const { t } = useLingui();
   return (
-    <div data-slot="inspector" {...stylex.props(styles.panel)}>
-      <SidePanel aria-label={title}>
-        <SidePanelHeader
-          description={description}
-          loading={loading}
-          meta={meta}
-          onClose={onClose}
-          title={title}
-        />
-        <SidePanelContent>
-          {sections.map((section) => (
-            <SidePanelSection key={section.id} title={section.label}>
-              {section.text === undefined ? (
-                section.content
-              ) : (
-                <SidePanelText aria-label={t`Show the whole text`}>
-                  {section.text}
-                </SidePanelText>
-              )}
-            </SidePanelSection>
-          ))}
-          {foot}
-        </SidePanelContent>
-      </SidePanel>
-    </div>
+    <SidePanel aria-label={title}>
+      <SidePanelHeader
+        description={description}
+        loading={loading}
+        meta={meta}
+        onClose={onClose}
+        title={title}
+      />
+      <SidePanelContent>
+        {sections.map((section) => (
+          <SidePanelSection key={section.id} title={section.label}>
+            {section.text === undefined ? (
+              section.content
+            ) : (
+              <SidePanelText aria-label={t`Show the whole text`}>
+                {section.text}
+              </SidePanelText>
+            )}
+          </SidePanelSection>
+        ))}
+        {foot}
+      </SidePanelContent>
+    </SidePanel>
   );
 };
 
@@ -1844,7 +1846,13 @@ const SharedUploads = ({ onErased }: { onErased: () => void }) => {
                               : t`Erase ${name} for good`
                           }
                           disabled={busy}
+                          focusableWhenDisabled
                           size="sm"
+                          tooltip={
+                            busy
+                              ? t`Wait until the upload being erased is gone.`
+                              : undefined
+                          }
                           variant="ghost"
                         >
                           {t`Erase for good`}
@@ -1907,7 +1915,7 @@ const SharedUploads = ({ onErased }: { onErased: () => void }) => {
       {listed.state === "ready" && listed.data.next !== null ? (
         <Button
           variant="outline"
-          disabled={more?.state === "loading"}
+          status={more?.state === "loading" ? "loading" : "idle"}
           style={styles.start}
           onClick={() => {
             const { next, uploads } = listed.data;
@@ -2189,7 +2197,7 @@ const ShelfList = ({
       {more?.state === "refused" ? <ErrorText>{more.message}</ErrorText> : null}
       {next === null ? null : (
         <Button
-          disabled={more?.state === "loading"}
+          status={more?.state === "loading" ? "loading" : "idle"}
           style={styles.start}
           onClick={() => {
             onMore(next);
@@ -2385,6 +2393,26 @@ const useConnected = (): Read<BrainConnectedSource[]> => {
 };
 
 /**
+ * Focus back on the shelf's card of the source closed (`key`, among the
+ * shelf's rows `keys`, in their order), which brings it into view where
+ * the page scrolled meanwhile; else on what opened it, while still there.
+ */
+const focusBack = (
+  listed: HTMLElement | null,
+  keys: readonly string[],
+  key: string,
+  opener: Element | null
+) => {
+  const at = keys.indexOf(key);
+  const card =
+    at === -1 ? undefined : listed?.querySelectorAll("[data-card-open]")[at];
+  const back = card ?? opener;
+  if (back instanceof HTMLElement && back.isConnected) {
+    back.focus();
+  }
+};
+
+/**
  * The Brain's sources page: the title and a line under it; one row with
  * the shelves (All, Only you) at its start and the search, Import files
  * and an admin's "…" at its end; on the shelf its sources as cards, newest
@@ -2457,45 +2485,21 @@ export const SourcesPage = ({
     const now = shownNow.current.open;
     return now !== undefined && sameSource(now.source, source);
   };
+  // The shelf's cards, and what had focus as a source opened (a search's
+  // result, a card where the browser focuses what is pressed), so closing
+  // it gives focus back there.
+  const listedPart = useRef<HTMLDivElement>(null);
+  const opener = useRef<Element | null>(null);
   const open = (source: BrainSourceRef, version?: number) => {
     if (openNow(source)) {
       setOpening((before) => before + 1);
+    } else {
+      opener.current = document.activeElement;
     }
     onView({
       shelf: shownNow.current.shelf,
       open: version === undefined ? { source } : { source, version },
     });
-  };
-  const close = () => {
-    onView({ shelf: shownNow.current.shelf });
-  };
-  // A version of the source open, chosen in its panel: only the address
-  // changes, so back and forward step between the versions.
-  const choose = (source: BrainSourceRef, version: number) => {
-    onView({ shelf: shownNow.current.shelf, open: { source, version } });
-  };
-  // A source open that core has no readable version of: the shelf alone,
-  // in place of the link to it.
-  const gone = (source: BrainSourceRef) => {
-    if (openNow(source)) {
-      onView({ shelf: shownNow.current.shelf }, true);
-    }
-  };
-
-  // What an action on `source` changed, once it finished: the shelf reads
-  // again, and the source, if it is still the one open, shows afresh at
-  // its newest version.
-  const changed = (source: BrainSourceRef) => {
-    relist();
-    if (openNow(source)) {
-      open(source);
-    }
-  };
-  const deleted = (source: BrainSourceRef) => {
-    relist();
-    if (openNow(source)) {
-      close();
-    }
   };
   const kept: BrainSourceListed[] =
     current.state === "ready" ? current.data.sources : [];
@@ -2534,6 +2538,46 @@ export const SourcesPage = ({
     .filter(({ at }) => next === null || at >= next.addedAt)
     .toSorted((a, b) => Number(a.at < b.at) - Number(a.at > b.at));
   const empty = current.state === "ready" && rows.length === 0 && next === null;
+  const close = () => {
+    const was = shownNow.current.open;
+    onView({ shelf: shownNow.current.shelf });
+    if (was !== undefined) {
+      focusBack(
+        listedPart.current,
+        rows.map(({ key }) => key),
+        keyOf(was.source),
+        opener.current
+      );
+    }
+  };
+  // A version of the source open, chosen in its panel: only the address
+  // changes, so back and forward step between the versions.
+  const choose = (source: BrainSourceRef, version: number) => {
+    onView({ shelf: shownNow.current.shelf, open: { source, version } });
+  };
+  // A source open that core has no readable version of: the shelf alone,
+  // in place of the link to it.
+  const gone = (source: BrainSourceRef) => {
+    if (openNow(source)) {
+      onView({ shelf: shownNow.current.shelf }, true);
+    }
+  };
+
+  // What an action on `source` changed, once it finished: the shelf reads
+  // again, and the source, if it is still the one open, shows afresh at
+  // its newest version.
+  const changed = (source: BrainSourceRef) => {
+    relist();
+    if (openNow(source)) {
+      open(source);
+    }
+  };
+  const deleted = (source: BrainSourceRef) => {
+    relist();
+    if (openNow(source)) {
+      close();
+    }
+  };
 
   // Under the shelf, while no search stands in its place: on All how the
   // connections feed the Brain, on Only you the person's own export.
@@ -2555,59 +2599,36 @@ export const SourcesPage = ({
         <OwnExportSection />
       );
   }
-  // The shelf, or recall's pack in its place while there is a search;
-  // either way the source open stands beside it.
+  // The shelf, or recall's pack in its place while there is a search.
   const shelfBody = (
     <div {...stylex.props(styles.shelf)}>
-      <div {...stylex.props(styles.split)}>
-        <div {...stylex.props(styles.listed)}>
-          {searching.result === undefined ? (
-            <>
-              {current.state === "refused" ? (
-                <ErrorText>{current.message}</ErrorText>
-              ) : null}
-              {current.state === "loading" ? <ShelfWaiting /> : null}
-              {empty ? <ShelfEmpty shelf={shelf} /> : null}
-              {current.state !== "loading" && !empty && rows.length > 0 ? (
-                <ShelfList
-                  more={more}
-                  next={next}
-                  onMore={loadMore}
-                  rows={rows}
-                />
-              ) : null}
-            </>
-          ) : (
-            <SearchPart
-              asked={searching.asked}
-              onClear={() => {
-                searching.clear();
-              }}
-              onOpen={open}
-              result={searching.result}
-              titleOf={titleOf}
-            />
-          )}
-        </div>
-        {opened === undefined ? null : (
-          <div {...stylex.props(styles.inspector)}>
-            <SourcePanel
-              connectedNames={connectedNames}
-              key={`${keyOf(opened.source)}#${opening}`}
-              onChanged={changed}
-              onChoose={(version) => {
-                choose(opened.source, version);
-              }}
-              onClose={close}
-              onDeleted={deleted}
-              onGone={() => {
-                gone(opened.source);
-              }}
-              source={opened.source}
-              teams={teams}
-              version={opened.version}
-            />
-          </div>
+      <div ref={listedPart} {...stylex.props(styles.listed)}>
+        {searching.result === undefined ? (
+          <>
+            {current.state === "refused" ? (
+              <ErrorText>{current.message}</ErrorText>
+            ) : null}
+            {current.state === "loading" ? <ShelfWaiting /> : null}
+            {empty ? <ShelfEmpty shelf={shelf} /> : null}
+            {current.state !== "loading" && !empty && rows.length > 0 ? (
+              <ShelfList
+                more={more}
+                next={next}
+                onMore={loadMore}
+                rows={rows}
+              />
+            ) : null}
+          </>
+        ) : (
+          <SearchPart
+            asked={searching.asked}
+            onClear={() => {
+              searching.clear();
+            }}
+            onOpen={open}
+            result={searching.result}
+            titleOf={titleOf}
+          />
         )}
       </div>
       {foot}
@@ -2620,6 +2641,38 @@ export const SourcesPage = ({
       {...stylex.props(brainStyles.pane, styles.dropArea)}
     >
       <DropVeil shown={drop.over} />
+      {/* The source open, in the frame's page panel: beside the page in its
+          card, outside the page's scroll, so it is in view wherever the
+          shelf was scrolled to; in a sheet over it on a narrow card. */}
+      <PagePanel
+        label={t`Source`}
+        onOpenChange={(shown) => {
+          if (!shown) {
+            close();
+          }
+        }}
+        asked
+        open={opened !== undefined}
+      >
+        {opened === undefined ? null : (
+          <SourcePanel
+            connectedNames={connectedNames}
+            key={`${keyOf(opened.source)}#${opening}`}
+            onChanged={changed}
+            onChoose={(version) => {
+              choose(opened.source, version);
+            }}
+            onClose={close}
+            onDeleted={deleted}
+            onGone={() => {
+              gone(opened.source);
+            }}
+            source={opened.source}
+            teams={teams}
+            version={opened.version}
+          />
+        )}
+      </PagePanel>
       <div {...stylex.props(brainStyles.wideColumn, styles.page)}>
         <div {...stylex.props(styles.head)}>
           <PageHeader

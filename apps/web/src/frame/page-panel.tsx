@@ -43,6 +43,8 @@ interface Claim {
   page: string;
   label: string;
   open: boolean | undefined;
+  /** Whether it is open only as the person asked (`PagePanel`'s `asked`). */
+  asked: boolean;
   /** The least the page's own column needs beside the panel, in pixels. */
   pageMinWidth: number;
   change: (open: boolean) => void;
@@ -115,12 +117,15 @@ interface Seen {
  * as the reference's is: by the page, its `open` turning true there, or by
  * the person (`ask`). A page's first `open`, on a phone's first look or as
  * it comes, and a panel open beside the page when the card narrows, never
- * cover the page with a sheet.
+ * cover the page with a sheet; but a panel open only as the person asked
+ * (`byAsking`: a link that names what it shows) is in its sheet as the
+ * page comes.
  */
 const useAskedOpen = (
   page: string | undefined,
   open: boolean,
-  narrow: boolean
+  narrow: boolean,
+  byAsking: boolean
 ): { asked: boolean; ask: (asked: boolean) => void } => {
   const [seen, setSeen] = useState<Seen>({
     page,
@@ -133,7 +138,10 @@ const useAskedOpen = (
       page,
       open,
       narrow,
-      asked: seen.page === page && open && narrow && !seen.open && seen.narrow,
+      asked:
+        seen.page === page
+          ? open && narrow && !seen.open && seen.narrow
+          : open && narrow && byAsking,
     });
   }
   return {
@@ -202,7 +210,12 @@ export const PageWithPanel = ({
   // Unset by the page, open beside a page with room, and never a sheet on
   // its own: it would cover the page.
   const open = claim !== undefined && (claim.open ?? own ?? true);
-  const { asked: sheetOpen, ask } = useAskedOpen(claim?.page, open, narrow);
+  const { asked: sheetOpen, ask } = useAskedOpen(
+    claim?.page,
+    open,
+    narrow,
+    claim?.asked === true
+  );
   const setOpen = (next: boolean) => {
     setOwn(next);
     // Where the card is narrow, the person's choice is the sheet.
@@ -273,6 +286,8 @@ export const usePagePanelShown = (): {
  * opening with its panel open does not cover itself on a phone. Left out,
  * the frame shows it beside a page with room, keeps it closed where it
  * would be a sheet, and keeps what the person chose for the next page.
+ * With `asked`, it is open only as the person asked (a press, or a link
+ * naming what it shows), so its sheet opens as the page comes too.
  * `onOpenChange` hears the frame close it (the sheet closed). `pageMinWidth`
  * is the least the page's own column needs beside the panel, in pixels
  * (`PAGE_MIN_WIDTH` unless the page needs more): on a card narrower than
@@ -281,12 +296,14 @@ export const usePagePanelShown = (): {
 export const PagePanel = ({
   label,
   open,
+  asked = false,
   onOpenChange,
   pageMinWidth = PAGE_MIN_WIDTH,
   children,
 }: {
   label: string;
   open?: boolean;
+  asked?: boolean;
   onOpenChange?: (open: boolean) => void;
   pageMinWidth?: number;
   children: ReactNode;
@@ -304,12 +321,13 @@ export const PagePanel = ({
       page,
       label,
       open,
+      asked,
       pageMinWidth,
       change: (next) => {
         heard.current?.(next);
       },
     });
-  }, [claim, page, label, open, pageMinWidth]);
+  }, [claim, page, label, open, asked, pageMinWidth]);
   // Given back as the page leaves, and only then: not between two claims.
   useEffect(
     () => () => {

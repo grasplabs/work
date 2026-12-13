@@ -393,7 +393,7 @@ export const LearnedSection = ({
       ) : null}
       {next === null ? null : (
         <Button
-          disabled={more?.state === "loading"}
+          status={more?.state === "loading" ? "loading" : "idle"}
           style={styles.start}
           onClick={() => {
             void readMore();

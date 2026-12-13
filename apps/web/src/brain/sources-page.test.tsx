@@ -13,6 +13,7 @@ import type {
   BrainUploadReaders,
 } from "@grasp-os/shared/brain-sources";
 import { uploadMaxBytes, uploadTypes } from "@grasp-os/shared/uploads";
+import { SidebarProvider } from "@grasp-os/ui/components/sidebar";
 import { durations } from "@grasp-os/ui/lib/tokens.values";
 import { i18n } from "@lingui/core";
 import { I18nProvider } from "@lingui/react";
@@ -40,6 +41,7 @@ import {
 } from "vite-plus/test";
 
 import { formatDate, formatDateTime } from "../format.ts";
+import { PageWithPanel } from "../frame/page-panel.tsx";
 import { SourcesPage } from "./sources-page.tsx";
 import { searchOf, sourcesSearchOf, viewOf } from "./sources-view.ts";
 
@@ -227,6 +229,8 @@ interface Faked {
   sources?: Source[];
   /** Refuses reading a source's versions with this, as core refuses one. */
   versionsRefusal?: string;
+  /** The window's width, the page's card as the frame lays it there: 1440 unless said. */
+  window?: number;
 }
 
 /** A question nothing the person may read holds: its pack is empty. */
@@ -294,8 +298,17 @@ const shown = async (
     learned = {},
     sources = [],
     versionsRefusal,
+    window: across = 1440,
   }: Faked = {}
 ) => {
+  // The card the frame reads to seat the page's panel: the whole window
+  // under 1024px, where the sidebar is a sheet, else beside it.
+  vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockReturnValue(
+    DOMRect.fromRect({
+      width: across < 1024 ? across : across - 252,
+      height: 800,
+    })
+  );
   const calls: string[] = [];
   /** The upload id each upload was sent with, in order. */
   const uploadIds: string[] = [];
@@ -517,7 +530,16 @@ const shown = async (
       action: (session: { brainSources: typeof brainSources }) => Promise<T>
     ): Promise<T> => await action({ brainSources }),
   };
-  const rootRoute = createRootRoute({ component: Outlet });
+  // The app's frame, which seats a page's panel beside it or in a sheet.
+  const rootRoute = createRootRoute({
+    component: () => (
+      <SidebarProvider>
+        <PageWithPanel>
+          <Outlet />
+        </PageWithPanel>
+      </SidebarProvider>
+    ),
+  });
   const page = createRoute({
     getParentRoute: () => rootRoute,
     path: "/brain/sources",
@@ -1140,9 +1162,15 @@ describe(SourcesPage, () => {
     }).toStrictEqual({ older: false, more: true });
   });
 
-  it("closes the source opened, and leaves the list as it was", async () => {
+  it("opens a source beside the page, outside its scroll, and on closing it gives focus back to its card, the list as it was", async () => {
     await shown([]);
-    await press("Handbook");
+    await press("Show more");
+    // A card at the shelf's end, under the page's scroll.
+    await press("No first line");
+    const beside = document.querySelector(
+      "[data-slot=app-shell-page-panel] [data-slot=side-panel]"
+    );
+    const page = document.querySelector("main, h1")?.parentElement;
     const opened = panel();
     const close = document.querySelector<HTMLButtonElement>(
       '[data-slot=side-panel] button[aria-label="Close"]'
@@ -1154,10 +1182,71 @@ describe(SourcesPage, () => {
     await settle();
 
     expect({
-      opened: opened.includes("Invoices are paid on Fridays."),
+      opened: opened.includes("Workflow run"),
+      // In the frame's panel beside the page, not in the page's column.
+      beside: beside !== null && page?.contains(beside) === false,
       closed: panel(),
+      focus: document.activeElement?.textContent,
       listed: section("Sources you may read").includes("Handbook"),
-    }).toStrictEqual({ opened: true, closed: "", listed: true });
+    }).toStrictEqual({
+      opened: true,
+      beside: true,
+      closed: "",
+      focus: "No first line",
+      listed: true,
+    });
+  });
+
+  it("opens a source a link names, or a card opens, in a sheet over the page on a phone", async () => {
+    const { router } = await shown([], { window: 390 });
+    await act(async () => {
+      router.history.push("/brain/sources?producer=upload&id=u-1");
+      await router.load();
+    });
+    await settle();
+    const linked = {
+      text: panel().includes("Invoices are paid on Fridays."),
+      beside: document.querySelector("[data-slot=app-shell-page-panel]"),
+    };
+    await act(async () => {
+      router.history.push("/brain/sources");
+      await router.load();
+    });
+    await settle();
+    const closed = panel();
+    await press("Board minutes");
+
+    expect({
+      linked,
+      closed,
+      pressed: panel().includes("Board minutes"),
+    }).toStrictEqual({
+      linked: { text: true, beside: null },
+      closed: "",
+      pressed: true,
+    });
+  });
+
+  it("keeps a new version's Upload in reach until a file is chosen, with a tooltip saying why", async () => {
+    await shown([]);
+    await press("Handbook");
+    const upload = [
+      ...document.querySelectorAll<HTMLButtonElement>(
+        "[data-slot=side-panel] button"
+      ),
+    ].find((each) => each.textContent.trim() === "Upload new version");
+    await act(async () => {
+      upload?.focus();
+      await Promise.resolve();
+    });
+    await settle();
+
+    expect({
+      off: [upload?.getAttribute("aria-disabled"), upload?.disabled],
+      focused: document.activeElement === upload,
+      // Its tooltip says why (a browser shows it on hover and focus).
+      why: upload?.dataset.tooltipTrigger !== undefined,
+    }).toStrictEqual({ off: ["true", false], focused: true, why: true });
   });
 
   it("shows recall's pack as core gives it, and opens a result's source at its version", async () => {
@@ -1768,8 +1857,8 @@ describe(SourcesPage, () => {
       calls: [
         "list",
         "upload notes.vtt (6 bytes) for team t-1",
-        "versions u-2",
         "list",
+        "versions u-2",
         "versions u-1",
         "deleteUpload u-1",
         "list",
@@ -1867,6 +1956,22 @@ describe(SourcesPage, () => {
     const before = uploadPicker().disabled;
     await uploadPressed();
     const whileUploading = uploadPicker().disabled;
+    // What waits for the upload stays in reach, off, and says why.
+    const dialog = uploadDialog();
+    const waiting = [
+      ...(dialog?.querySelectorAll<HTMLElement>(
+        '[aria-label="Remove first.vtt"], input[type="radio"]'
+      ) ?? []),
+      ...[...(dialog?.querySelectorAll("button") ?? [])].filter((each) =>
+        each.textContent.includes("Drop more files")
+      ),
+    ];
+    // Each in a tooltip saying why (a browser shows it on hover and focus).
+    const said = waiting.every(
+      (each) =>
+        each.closest("[data-tooltip-trigger]") !== null ||
+        each.closest("label")?.dataset.tooltipTrigger !== undefined
+    );
     // Cancel can't take the form, and the file it holds, away meanwhile.
     await cancelUpload();
     const stillOpen =
@@ -1879,11 +1984,22 @@ describe(SourcesPage, () => {
     expect({
       before,
       whileUploading,
+      waiting: {
+        // Remove, the three choices of readers, and the strip to add more.
+        count: waiting.length,
+        off: waiting.every(
+          (each) =>
+            each.getAttribute("aria-disabled") === "true" &&
+            !each.hasAttribute("disabled")
+        ),
+        said,
+      },
       stillOpen,
       after: uploadPicker().disabled,
     }).toStrictEqual({
       before: false,
       whileUploading: true,
+      waiting: { count: 5, off: true, said: true },
       stillOpen: true,
       after: false,
     });

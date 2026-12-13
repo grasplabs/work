@@ -676,6 +676,10 @@ msgstr "{count, plural, one {Ceci n’est pas une adresse e-mail :} other {Ce ne
 msgid "{count, plural, one {This run started without # kept value: it came from something that has since been removed.} other {This run started without # kept values: they came from something that has since been removed.}}"
 msgstr "{count, plural, one {Cette exécution a démarré sans # valeur conservée : elle provenait de quelque chose qui a depuis été supprimé.} other {Cette exécution a démarré sans # valeurs conservées : elles provenaient de quelque chose qui a depuis été supprimé.}}"
 
+#: src/brain/upload-files-dialog.tsx
+msgid "{count, plural, one {Upload # file} other {Upload # files}}"
+msgstr "{count, plural, one {Importer # fichier} other {Importer # fichiers}}"
+
 #: src/connections/workflows-using.tsx
 msgid "{count, plural, one {Used by # workflow} other {Used by # workflows}}"
 msgstr "{count, plural, one {Utilisée par # workflow} other {Utilisée par # workflows}}"
@@ -2234,6 +2238,10 @@ msgstr "Un résumé de dix lignes au plus, puis les échéances et les risques, 
 msgid "A system's word"
 msgstr "La parole d’un système"
 
+#: src/brain/upload-files-dialog.tsx
+msgid "A team"
+msgstr "Une équipe"
+
 #: src/brain/sources-page.tsx
 msgid "A team can read this upload."
 msgstr "Une équipe peut lire ce fichier importé."
@@ -2526,6 +2534,10 @@ msgstr "Ajouter un connecteur par URL"
 msgid "Add a fallback"
 msgstr "Ajouter un modèle de secours"
 
+#: src/brain/upload-files-dialog.tsx
+msgid "Add a file Grasp can read first."
+msgstr "Ajoutez d'abord un fichier que Grasp peut lire."
+
 #: src/brain/goals-editor.tsx
 msgid "Add a goal"
 msgstr "Ajouter un objectif"
@@ -2712,6 +2724,11 @@ msgstr "Ajouter au brouillon : {name}"
 #: src/frame/ui-words.tsx
 msgid "Add to message"
 msgstr "Ajouter au message"
+
+#: src/brain/upload-files-dialog.tsx
+msgctxt "uploading files into the Brain"
+msgid "Add to the Brain"
+msgstr "Ajouter au cerveau"
 
 #: src/apps/app-webhooks.tsx
 msgid "Add webhook"
@@ -2931,7 +2948,6 @@ msgstr "Agent introuvable"
 #: src/agents/agent-page.tsx
 #: src/agents/agents-overview.tsx
 #: src/agents/tabs.tsx
-#: src/brain/sources-page.tsx
 #: src/frame/app-sidebar.tsx
 #: src/routes/_shell.agents.$agent.tsx
 #: src/routes/_shell.agents.index.tsx
@@ -3015,6 +3031,11 @@ msgstr "Tous"
 
 #: src/brain/memories-page.tsx
 msgctxt "every memory on the shelf"
+msgid "All"
+msgstr "Tout"
+
+#: src/brain/sources-page.tsx
+msgctxt "every source the person may read"
 msgid "All"
 msgstr "Tout"
 
@@ -3557,6 +3578,10 @@ msgstr "Tout le monde"
 msgid "Anyone in the company can make agents of their own."
 msgstr "Toute personne de l'entreprise peut créer ses propres agents."
 
+#: src/brain/upload-files-dialog.tsx
+msgid "Anyone in your company"
+msgstr "Toute personne de votre entreprise"
+
 #: src/apps/blueprints.tsx
 msgid "Anyone who builds and has a role in {name} can now start a new app from it. {name} itself stays as it is."
 msgstr "Quiconque construit et a un rôle dans {name} peut maintenant en partir pour une nouvelle application. {name} reste tel quel."
@@ -4029,10 +4054,6 @@ msgstr "Demander à {role} : {question}"
 msgid "Ask the team"
 msgstr "Questions d’équipe"
 
-#: src/brain/sources-page.tsx
-msgid "Ask what you're looking for"
-msgstr "Demandez ce que vous cherchez"
-
 #: src/chat/connect-ai-provider.tsx
 msgid "Ask your admin to connect an AI provider."
 msgstr "Demandez à votre admin de connecter un fournisseur d'IA."
@@ -4281,6 +4302,10 @@ msgstr "Retour à la référence {number}"
 #: src/frame/ui-words.tsx
 msgid "Back to reference {number}-{mark}"
 msgstr "Retour à la référence {number}-{mark}"
+
+#: src/brain/sources-page.tsx
+msgid "Back to sources"
+msgstr "Retour aux sources"
 
 #: src/interview/role.tsx
 msgid "Back to the interview"
@@ -4716,7 +4741,7 @@ msgstr "Ne peut pas être affiché pour le moment."
 #: src/brain/memory-share.tsx
 #: src/brain/organize-spaces-dialog.tsx
 #: src/brain/skill-doc-dialog.tsx
-#: src/brain/sources-page.tsx
+#: src/brain/upload-files-dialog.tsx
 #: src/chat/answer-words.tsx
 #: src/chat/brain-questions.tsx
 #: src/chat/chat-window.tsx
@@ -5342,6 +5367,10 @@ msgstr "Choisir {name}"
 msgid "Choose a connection."
 msgstr "Choisissez une connexion."
 
+#: src/brain/sources-page.tsx
+msgid "Choose a file first."
+msgstr "Choisissez d'abord un fichier."
+
 #: src/agents/agent-wakes.tsx
 msgid "Choose a person."
 msgstr "Choisissez une personne."
@@ -5415,6 +5444,7 @@ msgstr "Choisir des documents"
 msgid "Choose every {one} shown"
 msgstr "Choisir chaque {one} affiché"
 
+#: src/brain/upload-files-dialog.tsx
 #: src/frame/ui-words.tsx
 msgid "Choose files"
 msgstr "Choisir des fichiers"
@@ -5634,7 +5664,6 @@ msgstr "Se terminent le {close}"
 msgid "Closing the books and producing the numbers leadership looks at."
 msgstr "Clôturer les comptes et produire les chiffres que regarde la direction."
 
-#: src/brain/sources-page.tsx
 #: src/guest-sign-in.tsx
 msgid "Code"
 msgstr "Code"
@@ -6462,7 +6491,7 @@ msgstr "Impossible de partager"
 msgid "Couldn't stop sharing"
 msgstr "Impossible d’arrêter le partage"
 
-#: src/brain/sources-page.tsx
+#: src/brain/upload-files-dialog.tsx
 msgid "Couldn't upload"
 msgstr "Échec de l'envoi"
 
@@ -7432,7 +7461,6 @@ msgstr "Document"
 #: src/agents/agent-documents.tsx
 #: src/agents/agent-page.tsx
 #: src/brain/brain.ts
-#: src/brain/sources-page.tsx
 msgid "Documents"
 msgstr "Documents"
 
@@ -7746,6 +7774,18 @@ msgstr "Lecteur"
 #: src/frame/ui-words.tsx
 msgid "Drop files here, or"
 msgstr "Déposez vos fichiers ici, ou"
+
+#: src/brain/upload-files-dialog.tsx
+msgid "Drop files here, or <0>browse</0>"
+msgstr "Déposez des fichiers ici ou <0>parcourez</0>"
+
+#: src/brain/sources-page.tsx
+msgid "Drop files to import into Sources"
+msgstr "Déposez des fichiers pour les importer dans les sources"
+
+#: src/brain/upload-files-dialog.tsx
+msgid "Drop more files, or add another"
+msgstr "Déposez d'autres fichiers ou ajoutez-en un"
 
 #: src/frame/ui-words.tsx
 msgid "Drop to add"
@@ -8459,6 +8499,7 @@ msgstr "Chaque mot aide {who} à progresser."
 #: src/brain/interview-rows.ts
 #: src/brain/memory-share.tsx
 #: src/brain/sources-page.tsx
+#: src/brain/upload-files-dialog.tsx
 #: src/connections/app/words.ts
 #: src/onboarding/leads-step.tsx
 #: src/settings/stephen-audience.tsx
@@ -8888,10 +8929,6 @@ msgstr "Champs"
 msgid "Fields to search"
 msgstr "Champs à rechercher"
 
-#: src/brain/sources-page.tsx
-msgid "File"
-msgstr "Fichier"
-
 #: src/apps/field-kinds.tsx
 msgctxt "a kind of field"
 msgid "File"
@@ -8952,6 +8989,10 @@ msgstr "Fichiers écrits par ses exécutions"
 #: src/frame/ui-words.tsx
 msgid "Files to send"
 msgstr "Fichiers à envoyer"
+
+#: src/brain/upload-files-dialog.tsx
+msgid "Files to upload"
+msgstr "Fichiers à importer"
 
 #: src/connections/connect-dialog.tsx
 msgid "Fill in {label}."
@@ -9824,6 +9865,10 @@ msgstr "Grasp ne peut pas lire ce fichier : il est peut-être endommagé ou trop
 msgid "Grasp can't read this file: it's too large or complex. Try a smaller or simpler file."
 msgstr "Grasp ne peut pas lire ce fichier : il est trop volumineux ou trop complexe. Essayez un fichier plus petit ou plus simple."
 
+#: src/brain/upload-files-dialog.tsx
+msgid "Grasp can't read this kind of file"
+msgstr "Grasp ne peut pas lire ce type de fichier"
+
 #: src/error-words.ts
 msgid "Grasp can't read this kind of file. Add a PDF, a Word, Excel or PowerPoint file, a web page or a text file."
 msgstr "Grasp ne peut pas lire ce type de fichier. Ajoutez un PDF, un fichier Word, Excel ou PowerPoint, une page web ou un fichier texte."
@@ -10133,6 +10178,10 @@ msgstr "Grasp lit de lui-même et demande dans le chat avant d’envoyer ou de m
 #: src/settings/directory-reads.tsx
 msgid "Grasp reads your directory once a day, and keeps members, their teams and their suspensions as it says."
 msgstr "Grasp lit votre annuaire une fois par jour, et tient les membres, leurs équipes et leurs suspensions comme il l’indique."
+
+#: src/brain/upload-files-dialog.tsx
+msgid "Grasp reads your files and makes them searchable for whoever you share them with."
+msgstr "Grasp lit vos fichiers et les rend consultables par les personnes avec qui vous les partagez."
 
 #: src/interview/research.tsx
 msgid "Grasp records both voices during the interview. Muting stops recording your microphone. Stephen’s voice is still recorded. The sound check, guide and pauses are excluded. Recordings are stored privately in the EU, heard only by Grasp researchers to check interview quality, never used to train AI and deleted by {date}. You can stop recording and delete the recordings at any time and keep your interview."
@@ -10891,6 +10940,10 @@ msgstr "Importer"
 msgctxt "a source of the Brain"
 msgid "Import"
 msgstr "Import"
+
+#: src/brain/upload-files-dialog.tsx
+msgid "Import files"
+msgstr "Importer des fichiers"
 
 #: src/apps/app-data.tsx
 msgid "Import from CSV"
@@ -11852,6 +11905,10 @@ msgstr "Langue : {language}"
 msgid "Language: {name}"
 msgstr "Langue : {name}"
 
+#: src/brain/upload-files-dialog.tsx
+msgid "Larger than {limit}"
+msgstr "Plus de {limit}"
+
 #: src/activity/audit-log.tsx
 msgid "Last 24 hours"
 msgstr "24 dernières heures"
@@ -12658,6 +12715,10 @@ msgstr "Gérer {label}"
 msgid "Manage in Settings"
 msgstr "Gérer dans les paramètres"
 
+#: src/brain/sources-page.tsx
+msgid "Manage shared uploads…"
+msgstr "Gérer les fichiers importés partagés…"
+
 #: src/brain/brain-lists.tsx
 msgctxt "a link on the Brain's list of tools, as a screen reader says it"
 msgid "Manage the connection to {tool}"
@@ -12740,10 +12801,6 @@ msgstr "Invitations prêtes à envoyer"
 msgid "Meeting prep"
 msgstr "Préparation des réunions"
 
-#: src/brain/sources-page.tsx
-msgid "Meetings"
-msgstr "Réunions"
-
 #: src/connections/app/words.ts
 msgctxt "a group of an app's tools"
 msgid "Meetings"
@@ -12775,7 +12832,6 @@ msgstr "Souvenirs"
 #: src/brain/brain-section.tsx
 #: src/brain/memories-page.tsx
 #: src/brain/memory-document.tsx
-#: src/brain/sources-page.tsx
 msgctxt "the Brain's memories page"
 msgid "Memories"
 msgstr "Souvenirs"
@@ -12801,7 +12857,6 @@ msgstr "Diagramme Mermaid"
 msgid "Message actions"
 msgstr "Actions du message"
 
-#: src/brain/sources-page.tsx
 #: src/chat/chat-body.tsx
 #: src/chat/thread.tsx
 msgid "Messages"
@@ -13041,8 +13096,13 @@ msgstr "D’autres workflows ont moins dépensé."
 #: src/apps/app-card/app-card.tsx
 #: src/brain/skill-card/skill-card.tsx
 #: src/brain/skill-doc-dialog.tsx
+#: src/brain/source-card/source-card.tsx
 msgid "More, {title}"
 msgstr "Plus, {title}"
+
+#: src/brain/sources-page.tsx
+msgid "More, sources"
+msgstr "Plus, sources"
 
 #: src/agents/agent-templates.ts
 msgid "Morning brief"
@@ -14588,6 +14648,10 @@ msgstr "Tant qu’il est en pause, rien de nouveau ne démarre. Les horaires pla
 msgid "Nothing new: it needs no admin."
 msgstr "Rien de nouveau : aucun administrateur n’est nécessaire."
 
+#: src/brain/sources-page.tsx
+msgid "Nothing only you may read yet"
+msgstr "Rien encore que vous seul puissiez lire"
+
 #: src/brain/opportunities-page.tsx
 msgid "Nothing proposed yet"
 msgstr "Rien de proposé pour l'instant"
@@ -15005,6 +15069,10 @@ msgstr "Seul le nom d’un workflow supprimé peut être libéré."
 msgid "Only admins can change teams."
 msgstr "Seuls les administrateurs peuvent modifier les équipes."
 
+#: src/brain/sources-page.tsx
+msgid "Only an admin can erase an upload shared with a team or everyone."
+msgstr "Seul un administrateur peut effacer un fichier importé partagé avec une équipe ou avec tout le monde."
+
 #: src/apps/app-settings.tsx
 msgid "Only an admin resets an App’s data: every record goes for good, and its current version runs again with no records."
 msgstr "Seul un administrateur réinitialise les données d'une App : tous les enregistrements disparaissent définitivement et sa version actuelle repart sans enregistrements."
@@ -15035,7 +15103,7 @@ msgstr "Seuls ses créateurs l’ouvrent, et ses déclencheurs ne se lancent pas
 msgid "Only its last four characters are shown again."
 msgstr "Seuls ses quatre derniers caractères seront à nouveau affichés."
 
-#: src/brain/sources-page.tsx
+#: src/brain/upload-files-dialog.tsx
 msgid "Only me"
 msgstr "Moi seul"
 
@@ -15163,6 +15231,11 @@ msgstr "Ouvert"
 
 #: src/brain/skills-page.tsx
 msgctxt "a skill"
+msgid "Open"
+msgstr "Ouvrir"
+
+#: src/brain/sources-page.tsx
+msgctxt "a source"
 msgid "Open"
 msgstr "Ouvrir"
 
@@ -15792,13 +15865,13 @@ msgstr "A mis en pause ou relancé la planification d’un agent"
 msgid "Payment pal"
 msgstr "Copain des paiements"
 
-#: src/brain/sources-page.tsx
-msgid "PDF, Word, Excel or transcripts, up to {size}."
-msgstr "PDF, Word, Excel ou transcriptions, jusqu’à {size}."
-
 #: src/agents/agent-documents.tsx
 msgid "PDF, Word, Excel, Markdown, text, CSV or JSON, up to 10 MB each."
 msgstr "PDF, Word, Excel, Markdown, texte, CSV ou JSON, jusqu'à 10 Mo chacun."
+
+#: src/brain/upload-files-dialog.tsx
+msgid "PDF, Word, Excel, PowerPoint or text, up to {limit}"
+msgstr "PDF, Word, Excel, PowerPoint ou texte, jusqu’à {limit}"
 
 #: src/frame/ui-words.tsx
 msgctxt "a table row's state"
@@ -15820,7 +15893,6 @@ msgid "people"
 msgstr "personnes"
 
 #: src/activity/audit-log.tsx
-#: src/brain/sources-page.tsx
 #: src/chat/mentions.tsx
 #: src/onboarding/leads-step.tsx
 #: src/people/people-teams-picker.tsx
@@ -15855,6 +15927,10 @@ msgstr "Les gens peuvent les lancer en le lui demandant. Le propriétaire d’un
 #: src/settings/teams.tsx
 msgid "People in {name}"
 msgstr "Personnes dans {name}"
+
+#: src/brain/upload-files-dialog.tsx
+msgid "People in one team"
+msgstr "Les personnes d'une équipe"
 
 #: src/routes/_shell.settings.members.tsx
 msgid "People outside your organization, invited to what is shared with them. They reach nothing else."
@@ -16257,6 +16333,10 @@ msgstr "Imprimer ou enregistrer en PDF"
 #: src/frame/sign-in/sign-in.tsx
 msgid "Privacy"
 msgstr "Confidentialité"
+
+#: src/brain/upload-files-dialog.tsx
+msgid "Private to your own chats"
+msgstr "Uniquement dans vos propres chats"
 
 #: src/drafts/share-with-team.tsx
 msgid "Problems"
@@ -16912,7 +16992,6 @@ msgid "records"
 msgstr "enregistrements"
 
 #: src/apps/app-data-model.tsx
-#: src/brain/sources-page.tsx
 msgctxt "a table's records"
 msgid "Records"
 msgstr "Enregistrements"
@@ -17097,6 +17176,7 @@ msgid "Remove {model} from favourites"
 msgstr "Retirer {model} des favoris"
 
 #: src/activity/audit-event.tsx
+#: src/brain/upload-files-dialog.tsx
 #: src/chat/chat-files.tsx
 #: src/frame/ui-words.tsx
 #: src/onboarding/document-shelf.tsx
@@ -18242,7 +18322,6 @@ msgid "Sealed a release of an App"
 msgstr "A scellé une version d’une application"
 
 #: src/apps/apps-overview.tsx
-#: src/brain/sources-page.tsx
 msgid "Search"
 msgstr "Rechercher"
 
@@ -18448,6 +18527,10 @@ msgstr "Recherche de {query} dans le cerveau"
 #: src/chat/thread.tsx
 msgid "Searching the brain for your question"
 msgstr "Recherche de votre question dans le cerveau"
+
+#: src/brain/sources-page.tsx
+msgid "Searching the Brain…"
+msgstr "Recherche dans le cerveau…"
 
 #: src/chat/thread.tsx
 msgid "Searching the docs for {query}"
@@ -19627,6 +19710,7 @@ msgid "Sorts new mail and drafts replies to what is urgent."
 msgstr "Trie le nouveau courrier et rédige des réponses à ce qui est urgent."
 
 #: src/brain/brain.ts
+#: src/brain/sources-page.tsx
 #: src/workflows/workflow-triggers.tsx
 msgid "Source"
 msgstr "Source"
@@ -20386,7 +20470,6 @@ msgstr "Tableau"
 
 #: src/apps/app-data-model.tsx
 #: src/apps/app-data.tsx
-#: src/brain/sources-page.tsx
 msgid "Tables"
 msgstr "Tables"
 
@@ -20499,6 +20582,7 @@ msgstr "Tâches"
 #: src/brain/brain.ts
 #: src/brain/interview-links.tsx
 #: src/brain/interview-teams.tsx
+#: src/brain/upload-files-dialog.tsx
 #: src/interview/role.tsx
 #: src/onboarding/people-add.tsx
 msgid "Team"
@@ -20519,7 +20603,6 @@ msgid "Team (optional)"
 msgstr "Équipe (facultatif)"
 
 #: src/brain/memory-share.tsx
-#: src/brain/sources-page.tsx
 #: src/connections/connection-audience.tsx
 msgid "Team {name}"
 msgstr "Équipe {name}"
@@ -24042,7 +24125,7 @@ msgstr "Mises à jour"
 msgid "Updating the App's existing data failed, so nothing was published. Ask Grasp in the chat to fix it, then publish again."
 msgstr "La mise à jour des données existantes de l’application a échoué : rien n’a donc été publié. Demandez à Grasp dans le chat de corriger cela, puis publiez à nouveau."
 
-#: src/brain/sources-page.tsx
+#: src/brain/upload-files-dialog.tsx
 msgid "Upload"
 msgstr "Importer"
 
@@ -24052,8 +24135,12 @@ msgid "Upload"
 msgstr "Fichier importé"
 
 #: src/brain/sources-page.tsx
-msgid "Upload a file"
-msgstr "Importer un fichier"
+msgid "Upload a file just for you, or connect an account of your own."
+msgstr "Importez un fichier rien que pour vous, ou connectez un compte à vous."
+
+#: src/brain/sources-page.tsx
+msgid "Upload a file or connect a system, and what the Brain learns from it shows here."
+msgstr "Importez un fichier ou connectez un système, et ce que le cerveau en apprend s’affiche ici."
 
 #: src/onboarding/documents-step.tsx
 msgid "Upload documents about how you work"
@@ -24088,6 +24175,7 @@ msgid "Uploading, {percent}%"
 msgstr "Envoi, {percent} %"
 
 #: src/brain/sources-page.tsx
+#: src/brain/upload-files-dialog.tsx
 #: src/onboarding/document-shelf.tsx
 msgid "Uploading…"
 msgstr "Import en cours…"
@@ -24410,6 +24498,10 @@ msgstr "Consultation seule"
 msgid "View triggers"
 msgstr "Voir les déclencheurs"
 
+#: src/brain/sources-page.tsx
+msgid "View versions"
+msgstr "Voir les versions"
+
 #: ../research/client/results.tsx
 msgid "View your report"
 msgstr "Voir votre rapport"
@@ -24506,6 +24598,22 @@ msgstr "Attendre un événement"
 #: ../research/client/enroll.tsx
 msgid "Wait for the check that you’re a person to finish."
 msgstr "Attendez la fin de la vérification que vous êtes une personne."
+
+#: src/brain/sources-page.tsx
+msgid "Wait until it is deleted."
+msgstr "Attendez qu'il soit supprimé."
+
+#: src/brain/sources-page.tsx
+msgid "Wait until the new version is uploaded."
+msgstr "Attendez que la nouvelle version soit importée."
+
+#: src/brain/sources-page.tsx
+msgid "Wait until the upload being erased is gone."
+msgstr "Attendez que l'import en cours d'effacement ait disparu."
+
+#: src/brain/upload-files-dialog.tsx
+msgid "Wait until these files are uploaded."
+msgstr "Attendez que ces fichiers soient importés."
 
 #: src/home/home-item-details.ts
 #: src/interview/words.ts
@@ -24810,11 +24918,6 @@ msgstr "Nous y sommes presque. Avant que je contacte qui que ce soit, il est uti
 #: src/onboarding/team-step.tsx
 msgid "We’re nearly there. Before I reach out to anyone, it helps if they hear about me from you first. People open up a lot more when they know why I’m asking. So send them this message yourself, and then pick the day I can start."
 msgstr "Nous y sommes presque. Avant que je contacte qui que ce soit, il est utile qu’on entende d’abord parler de moi par vous. Les gens se confient beaucoup plus quand ils savent pourquoi je pose la question. Envoyez-leur donc ce message vous-même, puis choisissez le jour où je peux commencer."
-
-#: src/brain/sources-page.tsx
-msgctxt "a kind of source of the Brain"
-msgid "Web pages"
-msgstr "Pages web"
 
 #: src/workflows/canvas/workflow-canvas.tsx
 msgid "Webhook"
@@ -25194,6 +25297,10 @@ msgstr "Ce que le Brain a appris de cette version"
 msgid "What the Brain learns from sources and from what you tell it shows here."
 msgstr "Ce que le Brain apprend des sources et de ce que vous lui dites s’affiche ici."
 
+#: src/brain/sources-page.tsx
+msgid "What the Brain learns from, and who it may answer with each for."
+msgstr "Les sources dont le cerveau apprend et les personnes auxquelles il peut répondre à partir de chaque source."
+
 #: src/brain/brain-overview.tsx
 #: src/brain/sources-page.tsx
 msgid "What the Brain remembers"
@@ -25356,6 +25463,10 @@ msgstr "Ce que vous avez validé est enregistré. Les 7 jours pour ajouter quelq
 #: src/brain/skill-doc-dialog.tsx
 msgid "What you asked to share"
 msgstr "Ce que vous avez demandé à partager"
+
+#: src/brain/sources-page.tsx
+msgid "What you may read about “{asked}”"
+msgstr "Ce que vous pouvez lire sur « {asked} »"
 
 #: src/interview/start.tsx
 msgid "What you say about your work is only shared at team level, never traceable to you."
@@ -25702,7 +25813,7 @@ msgstr "Qui peut lui demander"
 msgid "Who may ask it?"
 msgstr "Qui peut lui demander ?"
 
-#: src/brain/sources-page.tsx
+#: src/brain/upload-files-dialog.tsx
 msgctxt "a file uploaded into the Brain"
 msgid "Who may read it"
 msgstr "Qui peut le lire"
@@ -25743,6 +25854,10 @@ msgstr "Qui le joint dans {name}"
 #: src/apps/draft-changes.tsx
 msgid "Who sees which rows"
 msgstr "Qui voit quelles lignes"
+
+#: src/brain/sources-page.tsx
+msgid "Who the Brain answers for"
+msgstr "À qui le cerveau répond"
 
 #: src/drafts/sharing.tsx
 msgid "Who to share with couldn't be read. Try again in a moment."
@@ -25971,7 +26086,6 @@ msgid "Workflow runs of an App, in older events"
 msgstr "Exécutions des workflows d’une App, dans les événements plus anciens"
 
 #: src/brain/goals-editor.tsx
-#: src/brain/sources-page.tsx
 #: src/chat/mentions.tsx
 #: src/frame/app-sidebar.tsx
 #: src/routes/_shell.workflows.$workflow_.runs.$run.tsx
@@ -26295,10 +26409,6 @@ msgstr "Vous ne pouvez pas ouvrir cette application : votre rôle ne le permet p
 #: src/brain/memory-document.tsx
 msgid "You can't read anything the Brain remembers about this."
 msgstr "Vous ne pouvez rien lire de ce que le Brain retient à ce sujet."
-
-#: src/brain/sources-page.tsx
-msgid "You can't read this source."
-msgstr "Vous ne pouvez pas lire cette source."
 
 #: src/brain/sources-page.tsx
 msgid "You can't read this version."

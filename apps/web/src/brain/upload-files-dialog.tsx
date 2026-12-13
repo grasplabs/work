@@ -26,6 +26,11 @@ import {
   SelectValue,
 } from "@grasp-os/ui/components/select";
 import {
+  Tooltip,
+  TooltipContent,
+  TooltipTrigger,
+} from "@grasp-os/ui/components/tooltip";
+import {
   BuildingIcon,
   Icon,
   LockIcon,
@@ -51,7 +56,7 @@ import { plural } from "@lingui/core/macro";
 import { Trans, useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 import { useId, useRef, useState } from "react";
-import type { DragEvent, ReactNode } from "react";
+import type { DragEvent, ReactElement, ReactNode } from "react";
 
 import { ErrorText } from "../error-text.tsx";
 import { formatBytes } from "../format.ts";
@@ -138,12 +143,13 @@ const styles = stylex.create({
     backgroundColor: colors.muted,
     fontFamily: font.sans,
     textAlign: "center",
-    cursor: { default: "pointer", ":disabled": "default" },
-    opacity: { default: 1, ":disabled": 0.6 },
+    cursor: "pointer",
     transitionProperty: "border-color, background-color",
     transitionDuration: duration.hover,
     transitionTimingFunction: duration.ease,
   },
+  // Out of use while files upload: still a Tab stop, its tooltip saying why.
+  off: { cursor: "default", opacity: 0.6 },
   // The narrow strip under the files listed, to drop or choose more.
   strip: {
     flexDirection: "row",
@@ -377,6 +383,26 @@ const useProblemOf = () => {
   };
 };
 
+/**
+ * A control that can't be used now, in Damsko's Tooltip saying `why` on
+ * hover and focus; the control alone while it can be.
+ */
+const Why = ({
+  why,
+  children,
+}: {
+  why: string | undefined;
+  children: ReactElement;
+}) =>
+  why === undefined ? (
+    children
+  ) : (
+    <Tooltip>
+      <TooltipTrigger asChild>{children}</TooltipTrigger>
+      <TooltipContent>{why}</TooltipContent>
+    </Tooltip>
+  );
+
 /** One choice of readers, as a card with its radio. */
 const ReaderCard = ({
   group,
@@ -384,7 +410,7 @@ const ReaderCard = ({
   title,
   text,
   chosen,
-  disabled,
+  why,
   onChoose,
 }: {
   group: string;
@@ -392,33 +418,47 @@ const ReaderCard = ({
   title: string;
   text: string;
   chosen: boolean;
-  disabled: boolean;
+  /** Why it can't be chosen now; left out while it can. */
+  why: string | undefined;
   onChoose: () => void;
 }) => {
   const id = useId();
   return (
-    <label {...stylex.props(styles.card, chosen && styles.cardOn, focusWithin)}>
-      <input
-        aria-describedby={`${id}-text`}
-        aria-labelledby={`${id}-title`}
-        checked={chosen}
-        disabled={disabled}
-        name={group}
-        onChange={onChoose}
-        type="radio"
-        {...stylex.props(styles.radio)}
-      />
-      <span aria-hidden="true" {...stylex.props(styles.cardHead)}>
-        <Icon icon={icon} />
-        <span {...stylex.props(styles.dot, chosen && styles.dotOn)} />
-      </span>
-      <span id={`${id}-title`} {...stylex.props(styles.cardTitle)}>
-        {title}
-      </span>
-      <span id={`${id}-text`} {...stylex.props(styles.cardText)}>
-        {text}
-      </span>
-    </label>
+    <Why why={why}>
+      <label
+        {...stylex.props(
+          styles.card,
+          chosen && styles.cardOn,
+          why !== undefined && styles.off,
+          focusWithin
+        )}
+      >
+        <input
+          aria-describedby={`${id}-text`}
+          aria-disabled={why !== undefined}
+          aria-labelledby={`${id}-title`}
+          checked={chosen}
+          name={group}
+          onChange={() => {
+            if (why === undefined) {
+              onChoose();
+            }
+          }}
+          type="radio"
+          {...stylex.props(styles.radio)}
+        />
+        <span aria-hidden="true" {...stylex.props(styles.cardHead)}>
+          <Icon icon={icon} />
+          <span {...stylex.props(styles.dot, chosen && styles.dotOn)} />
+        </span>
+        <span id={`${id}-title`} {...stylex.props(styles.cardTitle)}>
+          {title}
+        </span>
+        <span id={`${id}-text`} {...stylex.props(styles.cardText)}>
+          {text}
+        </span>
+      </label>
+    </Why>
   );
 };
 
@@ -439,18 +479,20 @@ export const droppedFiles = (transfer: Pick<DataTransfer, "items">): File[] =>
 /** A place to drop files or press to choose them: the empty zone, or the strip under the files. */
 const DropZone = ({
   strip,
-  disabled,
+  why,
   onFiles,
   onBrowse,
   children,
 }: {
   strip: boolean;
-  disabled: boolean;
+  /** Why it takes no files now; left out while it does. */
+  why: string | undefined;
   onFiles: (files: File[]) => void;
   onBrowse: () => void;
   children: ReactNode;
 }) => {
   const [over, setOver] = useState(false);
+  const disabled = why !== undefined;
   const holding = (event: DragEvent<HTMLButtonElement>) => {
     if (disabled || !event.dataTransfer.types.includes("Files")) {
       return;
@@ -460,37 +502,44 @@ const DropZone = ({
     setOver(true);
   };
   return (
-    <button
-      disabled={disabled}
-      onClick={onBrowse}
-      onDragEnter={holding}
-      onDragLeave={(event) => {
-        // Only leaving the zone itself, not moving between its parts.
-        if (!(
-          event.relatedTarget instanceof Node &&
-          event.currentTarget.contains(event.relatedTarget)
-        )) {
+    <Why why={why}>
+      <button
+        aria-disabled={disabled}
+        onClick={() => {
+          if (!disabled) {
+            onBrowse();
+          }
+        }}
+        onDragEnter={holding}
+        onDragLeave={(event) => {
+          // Only leaving the zone itself, not moving between its parts.
+          if (!(
+            event.relatedTarget instanceof Node &&
+            event.currentTarget.contains(event.relatedTarget)
+          )) {
+            setOver(false);
+          }
+        }}
+        onDragOver={holding}
+        onDrop={(event) => {
+          event.preventDefault();
           setOver(false);
-        }
-      }}
-      onDragOver={holding}
-      onDrop={(event) => {
-        event.preventDefault();
-        setOver(false);
-        if (!disabled) {
-          onFiles(droppedFiles(event.dataTransfer));
-        }
-      }}
-      type="button"
-      {...stylex.props(
-        styles.zone,
-        strip && styles.strip,
-        over && styles.over,
-        focusRing
-      )}
-    >
-      {children}
-    </button>
+          if (!disabled) {
+            onFiles(droppedFiles(event.dataTransfer));
+          }
+        }}
+        type="button"
+        {...stylex.props(
+          styles.zone,
+          strip && styles.strip,
+          over && styles.over,
+          disabled && styles.off,
+          focusRing
+        )}
+      >
+        {children}
+      </button>
+    </Why>
   );
 };
 
@@ -524,6 +573,10 @@ const UploadFilesForm = ({
   const [teamId, setTeamId] = useState(teams[0]?.id ?? "");
   const [busy, setBusy] = useState(false);
   const [refusal, setRefusal] = useState<string>();
+  // Why a control waits: everything holds while the files upload.
+  const uploadingWhy = busy
+    ? t`Wait until these files are uploaded.`
+    : undefined;
   const sendable = queued.filter(({ file }) => problemOf(file) === undefined);
   const limit = formatBytes(uploadMaxBytes);
   const team = teams.find(({ id }) => id === teamId);
@@ -581,6 +634,9 @@ const UploadFilesForm = ({
   };
 
   const count = sendable.length;
+  // Upload says it works while it does; with nothing to send, why not.
+  const uploadWhy =
+    !busy && count === 0 ? t`Add a file Grasp can read first.` : undefined;
   return (
     <>
       <DialogHeader>
@@ -615,10 +671,10 @@ const UploadFilesForm = ({
           />
           {queued.length === 0 ? (
             <DropZone
-              disabled={busy}
               onBrowse={browse}
               onFiles={add}
               strip={false}
+              why={uploadingWhy}
             >
               <span aria-hidden="true" {...stylex.props(styles.fan)}>
                 {fanned.map((format, index) => (
@@ -691,6 +747,8 @@ const UploadFilesForm = ({
                       <Button
                         aria-label={t`Remove ${name}`}
                         disabled={busy}
+                        focusableWhenDisabled
+                        tooltip={uploadingWhy}
                         onClick={() => {
                           setQueued((before) =>
                             before.filter((one) => one.uploadId !== uploadId)
@@ -705,7 +763,12 @@ const UploadFilesForm = ({
                   );
                 })}
               </ul>
-              <DropZone disabled={busy} onBrowse={browse} onFiles={add} strip>
+              <DropZone
+                onBrowse={browse}
+                onFiles={add}
+                strip
+                why={uploadingWhy}
+              >
                 <Icon icon={PlusIcon} />
                 <span {...stylex.props(styles.caption)}>
                   <Trans>Drop more files, or add another</Trans>
@@ -722,7 +785,6 @@ const UploadFilesForm = ({
             <div {...stylex.props(styles.cards)}>
               <ReaderCard
                 chosen={choice === "me"}
-                disabled={busy}
                 group={group}
                 icon={LockIcon}
                 onChoose={() => {
@@ -730,10 +792,10 @@ const UploadFilesForm = ({
                 }}
                 text={t`Private to your own chats`}
                 title={t`Only me`}
+                why={uploadingWhy}
               />
               <ReaderCard
                 chosen={choice === "everyone"}
-                disabled={busy}
                 group={group}
                 icon={BuildingIcon}
                 onChoose={() => {
@@ -741,11 +803,11 @@ const UploadFilesForm = ({
                 }}
                 text={t`Anyone in your company`}
                 title={t`Everyone`}
+                why={uploadingWhy}
               />
               {teams.length === 0 ? null : (
                 <ReaderCard
                   chosen={choice === "team"}
-                  disabled={busy}
                   group={group}
                   icon={UsersIcon}
                   onChoose={() => {
@@ -753,6 +815,7 @@ const UploadFilesForm = ({
                   }}
                   text={t`People in one team`}
                   title={t`A team`}
+                  why={uploadingWhy}
                 />
               )}
             </div>
@@ -789,6 +852,8 @@ const UploadFilesForm = ({
             what core answers. */}
         <Button
           disabled={count === 0 || busy}
+          focusableWhenDisabled
+          tooltip={uploadWhy}
           errorText={t`Couldn't upload`}
           loadingText={t`Uploading…`}
           onClick={send}

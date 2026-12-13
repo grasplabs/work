@@ -27,16 +27,24 @@ Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
 interface Asked {
   shown?: boolean;
   open?: boolean;
+  asked?: boolean;
   onOpenChange?: (open: boolean) => void;
   pageMinWidth?: number;
 }
 
 /** The page under test: its column, and its panel while `shown`. */
-const Page = ({ shown = true, open, onOpenChange, pageMinWidth }: Asked) => (
+const Page = ({
+  shown = true,
+  open,
+  asked,
+  onOpenChange,
+  pageMinWidth,
+}: Asked) => (
   <p>
     The page
     {shown ? (
       <PagePanel
+        asked={asked}
         label="Details"
         onOpenChange={onOpenChange}
         open={open}
@@ -211,6 +219,13 @@ describe("a page's side panel", () => {
       first: "none",
       asked: "sheet",
     });
+  });
+
+  it("is a sheet on a phone's first look when it is open only as the person asked, as by a link", async () => {
+    windowOf(390);
+    const { root } = mounted();
+    await drawn(root, { open: true, asked: true });
+    expect(placed()).toBe("sheet");
   });
 
   it("does not become a sheet over the page as the card narrows under it", async () => {
