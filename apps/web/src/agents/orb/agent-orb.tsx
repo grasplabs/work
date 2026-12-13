@@ -30,10 +30,6 @@ const styles = stylex.create({
   box: {
     position: "relative",
     display: "inline-grid",
-    // Its drawing changes nothing round it. Not `size` too: an Orb sized at
-    // 100% of a box (the first-run scene, an App's blueprint) would lose its
-    // height where that box's is auto. Nothing of it draws outside its box.
-    contain: "layout",
     flexShrink: 0,
     placeItems: "center",
   },

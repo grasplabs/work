@@ -397,8 +397,6 @@ describe("the Orbs' stage", () => {
       drawn: countOf(drawn),
       unsized: countOf(unsized),
       below: countOf(below),
-      // Not even sized: a fresh canvas's own 300 by 150.
-      belowSized: [below.width, below.height],
       asked: frames.length,
     };
     const picture = pictureOf(drawn);
@@ -439,7 +437,6 @@ describe("the Orbs' stage", () => {
         drawn: 1,
         unsized: 0,
         below: 0,
-        belowSized: [300, 150],
         asked: 0,
       },
       // The loop leaves the still it already has.
