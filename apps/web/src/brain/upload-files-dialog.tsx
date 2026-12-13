@@ -935,7 +935,11 @@ export const UploadFilesDialog = ({
       </DialogTrigger>
       {/* Focus starts on the dialog itself, so opening it lights no ring
           on a control below; Tab goes on from there. */}
-      <DialogContent initialFocus="content">
+      <DialogContent
+        initialFocus="content"
+        // Nothing closes it while it uploads: its Cancel says why.
+        showCloseButton={!uploading}
+      >
         <UploadFilesForm
           dropped={files}
           onUploaded={(source, done) => {

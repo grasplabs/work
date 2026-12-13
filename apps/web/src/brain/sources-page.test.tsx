@@ -207,6 +207,8 @@ interface Faked {
   uploading?: Promise<boolean>;
   /** Holds each later page of the list until it settles. */
   laterPage?: Promise<boolean>;
+  /** Holds each reading of the list after the first until it settles. */
+  relisting?: Promise<boolean>;
   /** Refuses the first upload with this coded error, as core refuses one. */
   firstUploadRefused?: { code: string; message: string };
   /** Holds each new version until it settles. */
@@ -375,6 +377,7 @@ const shown = async (
     uploadRefusal,
     uploading,
     laterPage,
+    relisting,
     firstUploadRefused,
     versioning,
     deleting,
@@ -411,6 +414,8 @@ const shown = async (
       }
       if (after !== undefined) {
         await (laterPage ?? Promise.resolve());
+      } else if (calls.filter((call) => call === "list").length > 1) {
+        await (relisting ?? Promise.resolve());
       }
       return after === undefined
         ? {
@@ -890,6 +895,21 @@ const fileSized = (name: string, size: number): File => {
 /** The button a screen reader names `label`. */
 const labelled = (label: string): HTMLButtonElement | null =>
   document.querySelector<HTMLButtonElement>(`button[aria-label="${label}"]`);
+
+/** A turn of the event loop, as a timer of 0 ms waits. */
+const settleTurn = async (): Promise<void> => {
+  const { promise, resolve } = Promise.withResolvers<undefined>();
+  setTimeout(resolve, 0);
+  await promise;
+};
+
+/** The opened source's button whose words are `label`. */
+const sidePanelButton = (label: string): HTMLButtonElement | undefined =>
+  [
+    ...document.querySelectorAll<HTMLButtonElement>(
+      "[data-slot=side-panel] button"
+    ),
+  ].find((each) => each.textContent.trim() === label);
 
 /** Presses the button whose text starts with `label`. */
 const press = async (label: string): Promise<void> => {
@@ -1387,6 +1407,69 @@ describe(SourcesPage, () => {
     });
   });
 
+  it("keeps a file picked in the opened source, and focus in it, as the card narrows and widens", async () => {
+    await shown([]);
+    await press("Handbook");
+    const { picker } = versionFormOf();
+    await pick(
+      picker,
+      new File(["WEBVTT"], "handbook.vtt", { type: "text/vtt" })
+    );
+    const upload = sidePanelButton("Upload new version");
+    await act(async () => {
+      upload?.focus();
+      await Promise.resolve();
+    });
+    await resizedTo(1030);
+    const narrowed = placed();
+    await resizedTo(1440);
+
+    expect({
+      narrowed,
+      widened: placed(),
+      same: sidePanelButton("Upload new version") === upload,
+      chosen: upload?.getAttribute("aria-disabled"),
+      // The sheet, opening, takes focus to its start; it stays in the panel.
+      focused:
+        document.activeElement?.closest("[data-slot=side-panel]") !== null,
+    }).toStrictEqual({
+      narrowed: "sheet",
+      widened: "beside",
+      same: true,
+      chosen: null,
+      focused: true,
+    });
+  });
+
+  it("keeps a delete under way as the card narrows, its button working and not to be pressed again", async () => {
+    const deleted = Promise.withResolvers<boolean>();
+    const { calls } = await shown([], { deleting: deleted.promise });
+    await press("Handbook");
+    await press("Delete");
+    await press("Delete for good");
+    await resizedTo(1030);
+    const button = sidePanelButton("Delete");
+    const busy = button?.getAttribute("aria-busy");
+    await act(async () => {
+      button?.click();
+      await Promise.resolve();
+    });
+    await settle();
+    const askedAgain = document.querySelector('[role="alertdialog"]') !== null;
+    deleted.resolve(true);
+    await settle();
+
+    expect({
+      busy,
+      askedAgain,
+      calls: calls.filter((call) => call.startsWith("delete")),
+    }).toStrictEqual({
+      busy: "true",
+      askedAgain: false,
+      calls: ["deleteUpload u-1"],
+    });
+  });
+
   it("keeps a new version's Upload in reach until a file is chosen, saying why on focus", async () => {
     await shown([]);
     await press("Handbook");
@@ -1472,6 +1555,29 @@ describe(SourcesPage, () => {
       focus: document.activeElement === cards[Math.min(at, cards.length - 1)],
       handbook: cards.some((each) => each.textContent.includes("Handbook")),
     }).toStrictEqual({ closed: "", focus: true, handbook: false });
+  });
+
+  it("gives focus on a phone to the card that took the place of the upload deleted, though the shelf lists again after the sheet closed", async () => {
+    const relisted = Promise.withResolvers<boolean>();
+    await shown([], { window: 390, relisting: relisted.promise });
+    await press("Handbook");
+    await press("Delete");
+    await press("Delete for good");
+    const whileListing = placed();
+    relisted.resolve(true);
+    await settle();
+    // The sheet asks again where focus goes, a turn later.
+    await act(async () => {
+      await settleTurn();
+    });
+
+    expect({
+      whileListing,
+      focus: document.activeElement?.closest("[data-card-open]")?.textContent,
+    }).toStrictEqual({
+      whileListing: "none",
+      focus: "Board minutes",
+    });
   });
 
   it("gives focus to the page's heading as a source a link opened turns out gone, with no card in its place", async () => {

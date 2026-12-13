@@ -2507,6 +2507,8 @@ export const SourcesPage = ({
   // Where focus goes once the source open has closed, until it got there.
   const back = useRef<Back | undefined>(undefined);
   const open = (source: BrainSourceRef, version?: number) => {
+    // Another opening: where focus was to go back to is past.
+    back.current = undefined;
     if (openNow(source)) {
       setOpening((before) => before + 1);
     } else {
@@ -2565,15 +2567,17 @@ export const SourcesPage = ({
     }
     onView({ shelf: shownNow.current.shelf });
   };
-  // Focus back once the panel has gone and the shelf has listed again,
-  // where the panel took it with it; not where the person moved on
-  // meanwhile. On a phone, the sheet gives it back as it lets the page go
-  // (`finalFocus`): until then the page is inert.
+  // Focus back once nothing is open and the shelf has listed again, where
+  // the panel took it with it, or the sheet gave it to the heading while
+  // the shelf was listed again; never where the person moved on meanwhile.
+  // On a phone the page is inert until the sheet lets it go, and the sheet
+  // gives focus back itself (`sheetFocus`).
+  const shelfState = current.state;
   useEffect(() => {
     if (
       back.current === undefined ||
       opened !== undefined ||
-      current.state === "loading"
+      shelfState === "loading"
     ) {
       return;
     }
@@ -2586,24 +2590,22 @@ export const SourcesPage = ({
       return;
     }
     back.current = undefined;
-    // Lost: on nothing, or fallen to what holds its place (the shelf).
     const active = document.activeElement;
-    if (active === null || !active.isConnected || active.contains(target)) {
+    if (
+      active === null ||
+      !active.isConnected ||
+      active === heading.current ||
+      active.contains(target)
+    ) {
       target.focus();
     }
-  });
-  const sheetFocus = (): HTMLElement | null => {
-    if (back.current === undefined) {
-      return null;
-    }
-    const target = backTarget(
-      back.current,
-      listedPart.current,
-      heading.current
-    );
-    back.current = undefined;
-    return target;
-  };
+  }, [opened, shelfState]);
+  // Where the sheet gives focus as it closes, as often as it asks: the
+  // page's heading while the shelf is listed again.
+  const sheetFocus = (): HTMLElement | null =>
+    back.current === undefined
+      ? null
+      : backTarget(back.current, listedPart.current, heading.current);
   // A version of the source open, chosen in its panel: only the address
   // changes, so back and forward step between the versions.
   const choose = (source: BrainSourceRef, version: number) => {

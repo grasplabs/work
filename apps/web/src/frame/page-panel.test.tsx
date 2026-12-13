@@ -15,7 +15,7 @@ import {
   vi,
 } from "vite-plus/test";
 
-import { PagePanel, PageWithPanel } from "./page-panel.tsx";
+import { PagePanel, PageWithPanel, usePagePanelShown } from "./page-panel.tsx";
 
 // A page's side panel, as the frame seats it: beside the page where the
 // page keeps its least beside it, in a sheet where it would not, and gone
@@ -32,6 +32,21 @@ interface Asked {
   pageMinWidth?: number;
 }
 
+/** The page's own button that shows and hides a panel it leaves to the frame. */
+const Toggle = () => {
+  const { shown, show } = usePagePanelShown();
+  return (
+    <button
+      onClick={() => {
+        show(!shown);
+      }}
+      type="button"
+    >
+      Details
+    </button>
+  );
+};
+
 /** The page under test: its column, and its panel while `shown`. */
 const Page = ({
   shown = true,
@@ -42,6 +57,7 @@ const Page = ({
 }: Asked) => (
   <p>
     The page
+    <Toggle />
     {shown ? (
       <PagePanel
         byRequest={byRequest}
@@ -51,6 +67,7 @@ const Page = ({
         pageMinWidth={pageMinWidth}
       >
         <span>The facts</span>
+        <input aria-label="Note" />
       </PagePanel>
     ) : null}
   </p>
@@ -125,6 +142,10 @@ const drawn = async (root: Root, asked: Asked): Promise<void> => {
   });
 };
 
+/** What was typed in the panel. */
+const note = () =>
+  document.querySelector<HTMLInputElement>('input[aria-label="Note"]');
+
 /** Where the panel stands: beside the page, in a sheet, or nowhere in sight. */
 const placed = () => {
   if (document.querySelector('[data-slot="app-shell-page-panel"]') !== null) {
@@ -173,7 +194,7 @@ describe("a page's side panel", () => {
       after: null,
     });
     // The page itself never moved into the panel.
-    expect(host.querySelector("p")?.textContent).toBe("The page");
+    expect(host.querySelector("p")?.textContent).toBe("The pageDetails");
   });
 
   // Where the page asks it open (its button), at windows either side of
@@ -324,21 +345,80 @@ describe("a page's side panel", () => {
   });
 
   it("keeps the person's choice for the next page that leaves it to the frame", async () => {
+    windowOf(1440);
+    const { root } = mounted();
+    await drawn(root, {});
+    // The person hides it with the page's own button.
+    await act(async () => {
+      document.querySelector("button")?.click();
+      await settled();
+    });
+    // The next page leaves it to the frame too.
+    await drawn(root, { shown: false });
+    await drawn(root, {});
+    expect(placed()).toBe("none");
+  });
+
+  it("keeps no choice for the next page when the person closes a panel its page opened", async () => {
     windowOf(600);
     const { root } = mounted();
-    // The sheet open on one page, and closed by the person.
-    await drawn(root, { open: false });
-    await drawn(root, { open: true });
+    await drawn(root, { open: false, byRequest: true });
+    await drawn(root, { open: true, byRequest: true });
     await act(async () => {
       document.dispatchEvent(
         new KeyboardEvent("keydown", { key: "Escape", bubbles: true })
       );
       await settled();
     });
-    // The next page, on a window wide enough, leaves it to the frame.
     await resizedTo(1440);
     await drawn(root, { shown: false });
     await drawn(root, {});
-    expect(placed()).toBe("none");
+    expect(placed()).toBe("beside");
   });
+
+  // Narrowed again, one open at the person's request is its sheet again;
+  // one left to the frame does not cover the page on its own.
+  it.each([
+    ["open at the person's request", { open: true, byRequest: true }, "sheet"],
+    ["left to the frame and shown by the page's button", {}, "none"],
+  ])(
+    "keeps a panel %s drawn as it moves between beside the page and its sheet, what was typed in it and focus with it",
+    async (_, asked: Asked, again: string) => {
+      windowOf(390);
+      const { root } = mounted();
+      await drawn(root, asked);
+      if (placed() === "none") {
+        await act(async () => {
+          document.querySelector("button")?.click();
+          await settled();
+        });
+      }
+      const first = note();
+      await act(async () => {
+        if (first !== null) {
+          first.value = "kept";
+          first.focus();
+        }
+        await settled();
+      });
+      const narrow = placed();
+      await resizedTo(1440);
+      const wide = {
+        placed: placed(),
+        same: note() === first,
+        value: note()?.value,
+        focused: document.activeElement === first,
+      };
+      await resizedTo(390);
+      expect({
+        narrow,
+        wide,
+        narrowAgain: placed(),
+      }).toStrictEqual({
+        narrow: "sheet",
+        wide: { placed: "beside", same: true, value: "kept", focused: true },
+        narrowAgain: again,
+      });
+    }
+  );
 });

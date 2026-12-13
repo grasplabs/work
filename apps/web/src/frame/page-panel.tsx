@@ -182,6 +182,14 @@ const styles = stylex.create({
   host: { display: "grid", height: "100%", minHeight: 0 },
 });
 
+/** The element the page's panel is drawn in, filling the seat it is in. */
+const createHost = (): HTMLElement => {
+  const host = document.createElement("div");
+  const { className } = stylex.props(styles.host);
+  host.className = className ?? "";
+  return host;
+};
+
 /**
  * The page's column (`children`) and its side panel, when a page in it
  * claims one. One group always, the page its first panel, so the panel
@@ -198,7 +206,15 @@ export const PageWithPanel = ({
 }) => {
   const body = useRef<HTMLDivElement>(null);
   const width = useWidth(body);
-  const [host, setHost] = useState<HTMLElement | null>(null);
+  // Where the panel is drawn: one element for as long as the frame is, moved
+  // into whichever seat is drawn, beside the page or in the sheet, so the
+  // panel is never drawn anew as the card narrows or widens: what was
+  // picked, typed or under way in it stays.
+  // oxlint-disable-next-line react/hook-use-state -- made once, never set
+  const [host] = useState(createHost);
+  // Whether a seat holds it, and what had focus in it as it moved.
+  const [seated, setSeated] = useState(false);
+  const held = useRef<Element | null>(null);
   const [claim, setClaim] = useState<Claim>();
   // What the person last chose, kept from page to page.
   const [own, setOwn] = useState<boolean>();
@@ -212,19 +228,51 @@ export const PageWithPanel = ({
   // whenever and however the card narrowed.
   const sheetOpen = claim?.byRequest === true ? open && narrow : asked;
   const setOpen = (next: boolean) => {
-    setOwn(next);
+    // The person's choice for the pages that leave it to the frame: not
+    // a page's own, such as a source closed.
+    if (claim?.open === undefined) {
+      setOwn(next);
+    }
     // Where the card is narrow, the person's choice is the sheet.
     if (narrow) {
       ask(next);
     }
     claim?.change(next);
   };
-  const seat = <div ref={setHost} {...stylex.props(styles.host)} />;
+  const seat = (
+    <div
+      ref={(slot) => {
+        if (slot === null) {
+          return holdNothing;
+        }
+        if (host.parentElement !== slot) {
+          slot.append(host);
+        }
+        // Focus in the panel as it moved stays in it.
+        const back = held.current;
+        held.current = null;
+        if (back instanceof HTMLElement && host.contains(back)) {
+          back.focus({ preventScroll: true });
+        }
+        setSeated(true);
+        return () => {
+          const active = document.activeElement;
+          held.current =
+            active !== null && host.contains(active) ? active : null;
+          setSeated(false);
+        };
+      }}
+      {...stylex.props(styles.host)}
+    />
+  );
+  // Drawn while a seat holds it or is about to: as it moves, the page's
+  // panel stays drawn in it.
+  const drawn = seated || (narrow ? sheetOpen : open);
   return (
     <SeatContext
       // oxlint-disable-next-line react/jsx-no-constructed-context-values -- compiled
       value={{
-        host,
+        host: drawn ? host : null,
         placement: narrow ? "sheet" : "beside",
         shown: narrow ? sheetOpen : open,
         show: setOpen,
