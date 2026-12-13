@@ -1301,6 +1301,10 @@ msgstr "{open, plural, =0 {Er staan geen vragen meer open.} one {# vraag staat n
 msgid "{open, plural, one {One thing is waiting for you.} other {# things are waiting for you.}}"
 msgstr "{open, plural, one {Er wacht één ding op je.} other {Er wachten # dingen op je.}}"
 
+#: src/agents/tabs.tsx
+msgid "{organizationCount, plural, one {Organization, # agent} other {Organization, # agents}}"
+msgstr "{organizationCount, plural, one {Organisatie, # agent} other {Organisatie, # agenten}}"
+
 #: src/onboarding/plan-story.tsx
 msgid "{others, plural, one {{when}, the one person taking part gets a link for a short chat with me about their day, the tools they use, and where their time goes.} other {{when}, all # people taking part get their own link for a short chat with me about their day, the tools they use, and where their time goes.}}"
 msgstr "{others, plural, one {{when} krijgt de enige deelnemer een link voor een kort gesprek met mij over hun dag, de tools die ze gebruiken en waar hun tijd heen gaat.} other {{when} krijgen alle # deelnemers een eigen link voor een kort gesprek met mij over hun dag, de tools die ze gebruiken en waar hun tijd heen gaat.}}"
@@ -5062,6 +5066,10 @@ msgstr "Kies wat Grasp in {app} mag doen en vul daarna de sleutel in."
 msgid "Choose what Grasp may do in {app}, then sign in there."
 msgstr "Kies wat Grasp in {app} mag doen en meld je daarna daar aan."
 
+#: src/agents/agents-overview.tsx
+msgid "Choose who can use the agent."
+msgstr "Kies wie de agent mag gebruiken."
+
 #: src/onboarding/leads-step.tsx
 msgid "Choose who to interview"
 msgstr "Kies wie je wilt laten interviewen"
@@ -5082,6 +5090,11 @@ msgstr "Gekozen"
 #: src/settings/stephen-audience.tsx
 msgid "Chosen teams"
 msgstr "Gekozen teams"
+
+#: src/agents/agent-look.tsx
+#: src/agents/new-agent.tsx
+msgid "Clay"
+msgstr "Klei"
 
 #: src/activity/audit-log.tsx
 #: src/brain/sources-page.tsx
@@ -7203,6 +7216,8 @@ msgctxt "what the Brain remembers about something"
 msgid "Duration"
 msgstr "Duur"
 
+#: src/agents/agent-look.tsx
+#: src/agents/new-agent.tsx
 #: src/settings/backdrop-settings.tsx
 msgid "Dusk"
 msgstr "Schemer"
@@ -12479,7 +12494,6 @@ msgstr "Nieuw"
 
 #: src/agents/agents-overview.tsx
 #: src/agents/new-agent.tsx
-#: src/routes/_shell.agents.index.tsx
 #: src/routes/_shell.agents.new.tsx
 msgid "New agent"
 msgstr "Nieuwe agent"
@@ -12589,11 +12603,13 @@ msgstr "Volgende persoon"
 msgid "Next report {inDays, plural, one {tomorrow} other {in # days}}"
 msgstr "Volgend rapport {inDays, plural, one {morgen} other {over # dagen}}"
 
+#: src/agents/agents-overview.tsx
 #: src/workflows/run-panel.tsx
 msgid "Next run"
 msgstr "Volgende run"
 
 #: src/agents/agent-overview.tsx
+#: src/agents/agents-overview.tsx
 msgid "Next run {when}"
 msgstr "Volgende keer {when}"
 
@@ -16774,6 +16790,11 @@ msgstr "Draait op verzoek"
 msgid "Runs your company's workflows."
 msgstr "Voert de workflows van je bedrijf uit."
 
+#: src/agents/agent-look.tsx
+#: src/agents/new-agent.tsx
+msgid "Sage"
+msgstr "Salie"
+
 #: src/brain/rests-on.ts
 msgctxt "what something known rests on: people said it"
 msgid "Said"
@@ -17466,6 +17487,10 @@ msgstr "Vastgesteld in {source}"
 msgctxt "a kind of field"
 msgid "Set in code"
 msgstr "Vastgelegd in code"
+
+#: src/agents/agents-overview.tsx
+msgid "Set it up just for you."
+msgstr "Stel de agent alleen voor jezelf in."
 
 #: src/agents/new-agent-start.tsx
 msgid "Set it up yourself"

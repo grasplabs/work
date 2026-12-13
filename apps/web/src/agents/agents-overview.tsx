@@ -33,19 +33,20 @@ import { modelName } from "../chat/composer.tsx";
 import { formatDollars } from "../format.ts";
 import { CalmPage } from "../frame/calm-page.tsx";
 import { pageText } from "../frame/page-text.ts";
-import { AgentCard, agentCardStyles } from "./agent-card.tsx";
+import { AgentCard, agentCardStyles, NewAgentCard } from "./agent-card.tsx";
 import type { AgentCardFact } from "./agent-card.tsx";
 import { nextWakeAt, useAudienceLine, wakesOn } from "./agent-facts.tsx";
 import { OfferedAgents } from "./agent-share.tsx";
 import { AgentsOff } from "./agents-off.tsx";
-import { lookOf } from "./figure/look.ts";
+import { lookOf, motionOf } from "./figure/look.ts";
 import { AgentTabList, agentsTabOf } from "./tabs.tsx";
 import type { AgentsTab } from "./tabs.tsx";
 
-// The Agents page: the agents as portraits, on the library's AgentCard: the agent's own light on the
-// page's ground, its name in the serif with its job under it, its figure (in the shape and palette
-// it was given, figure/) large and cropped by the card's corner, and whom it answers as a pill at
-// its foot. The whole card is one link. A paused agent sleeps, and says so.
+// The Agents page: the agents as compact desk cards (agent-card.tsx): its name and how it stands,
+// its job in two lines, whom it answers and when it works on its own, and at the card's end its
+// living orb, in the palette it was given and turning in a way of its own (figure/). The whole card
+// is one link. A paused agent's orb sleeps, and the card says so. Whoever may make an agent where a
+// grid stands finds New agent as its first card.
 //
 // Agents don't answer in chats or chat apps yet: the page says so at its top (agents-off.tsx), and
 // nothing on it leads to a chat. A person's own agents (`connections.ownAgents`), which nobody else
@@ -70,7 +71,11 @@ export interface ManagedAgents {
 
 const styles = stylex.create({
   // The person's own and the company's, a group each.
-  groups: { display: "grid", gap: space["7"] },
+  groups: {
+    display: "grid",
+    gridTemplateColumns: "minmax(0, 1fr)",
+    gap: space["7"],
+  },
   group: { display: "grid", gap: space["4"] },
   // The room between the tabs and the cards: with the tab panel's own 16px, the page gap (24px).
   tabsRoom: { marginBlockEnd: space["2"] },
@@ -145,8 +150,10 @@ const failed = (wake: AgentWake | undefined): boolean =>
 
 /** What a card says of an agent beyond its name and job. */
 interface Facts {
-  /** Whom it answers, as the pill at the card's foot; none where core didn't say. */
+  /** Whom it answers, on the card's quiet line; none where core didn't say. */
   audience: string | undefined;
+  /** When it works on its own, beside whom it answers; none for one of the person's own. */
+  cadence: string | undefined;
   /** What grows inside the card: on its own, its model, this month. */
   details: AgentCardFact[];
   /** Its last run didn't start. */
@@ -169,7 +176,7 @@ const useFacts = (teams: StephenReach["teams"]) => {
       hour: "numeric",
       minute: "2-digit",
     }).format(new Date(iso));
-  return ({ settings, first, model, usage, wakes }: Managed): Facts => {
+  return ({ settings, first, model, usage, wakes, state }: Managed): Facts => {
     let audience: string | undefined;
     if (first) {
       audience = t`Everyone`;
@@ -177,17 +184,18 @@ const useFacts = (teams: StephenReach["teams"]) => {
       audience = audienceLine(settings.audience);
     }
     const scheduled = wakesOn(wakes).length;
-    const next = nextWakeAt(wakes);
-    let own = t`Only when asked`;
+    const next = state === "on" ? nextWakeAt(wakes) : undefined;
+    let when = t`Only when asked`;
     if (next !== undefined) {
-      own = moment(next);
+      when = moment(next);
     } else if (scheduled > 0) {
-      own = plural(scheduled, { one: "# schedule", other: "# schedules" });
+      when = plural(scheduled, { one: "# schedule", other: "# schedules" });
     }
     return {
       audience,
+      cadence: next === undefined ? when : t`Next run ${when}`,
       details: [
-        { key: t`On its own`, value: own },
+        { key: next === undefined ? t`On its own` : t`Next run`, value: when },
         {
           key: t`Model`,
           value: model === null ? t`The asker's` : modelName(model),
@@ -215,10 +223,12 @@ const AgentPortrait = ({ shown, facts }: { shown: Shown; facts: Facts }) => {
   return (
     <AgentCard
       audience={facts.audience}
+      {...(facts.cadence === undefined ? {} : { cadence: facts.cadence })}
       details={facts.details}
       headingLevel={2}
       job={job}
       look={look}
+      motion={motionOf(shown.id)}
       name={name}
       paused={paused}
       opens={{ page: shown.id }}
@@ -242,24 +252,37 @@ const AgentPortrait = ({ shown, facts }: { shown: Shown; facts: Facts }) => {
   );
 };
 
-/** A group of agents' cards. */
+/** A group of agents' cards, New agent first where the person may make one here. */
 const AgentGrid = ({
   agents,
   facts,
-  label,
+  scope,
+  createLine,
 }: {
   agents: readonly Shown[];
   facts: (shown: Shown) => Facts;
-  label: string;
-}) => (
-  <ul aria-label={label} {...stylex.props(agentCardStyles.grid)}>
-    {agents.map((agent) => (
-      <li key={agent.id}>
-        <AgentPortrait facts={facts(agent)} shown={agent} />
-      </li>
-    ))}
-  </ul>
-);
+  scope: AgentsTab;
+  createLine: string | undefined;
+}) => {
+  const { t } = useLingui();
+  return (
+    <ul
+      aria-label={scope === "mine" ? t`Your agents` : t`Agents`}
+      {...stylex.props(agentCardStyles.grid)}
+    >
+      {createLine === undefined ? null : (
+        <li data-slot="agent-new">
+          <NewAgentCard line={createLine} title={t`New agent`} />
+        </li>
+      )}
+      {agents.map((agent) => (
+        <li key={agent.id}>
+          <AgentPortrait facts={facts(agent)} shown={agent} />
+        </li>
+      ))}
+    </ul>
+  );
+};
 
 /**
  * An admin's agents under their two tabs, the chosen one's shown: their own (`mine`) under My
@@ -271,6 +294,8 @@ const AgentTabs = ({
   agents,
   facts,
   company,
+  makes,
+  makesOwn,
   tab,
   onTab,
 }: {
@@ -278,10 +303,16 @@ const AgentTabs = ({
   agents: readonly Shown[];
   facts: (shown: Shown) => Facts;
   company: ReactNode;
+  /** New agent first under Organization. */
+  makes: boolean;
+  /** New agent first under My agents. */
+  makesOwn: boolean;
   tab: AgentsTab | undefined;
   onTab: (tab: AgentsTab) => void;
 }) => {
   const { t } = useLingui();
+  // Both tabs open the same setup. An admin chooses the audience there.
+  const createLine = t`Choose who can use the agent.`;
   return (
     <Tabs
       onValueChange={(value) => {
@@ -294,10 +325,10 @@ const AgentTabs = ({
       value={tab ?? (mine.length > 0 ? "mine" : "organization")}
     >
       <div {...stylex.props(styles.tabsRoom)}>
-        <AgentTabList />
+        <AgentTabList organizationCount={agents.length} />
       </div>
       <TabsContent value="mine">
-        {mine.length === 0 ? (
+        {mine.length === 0 && !makesOwn ? (
           <Empty>
             <EmptyHeader>
               <EmptyMedia illustration="nothing" />
@@ -307,13 +338,23 @@ const AgentTabs = ({
             </EmptyHeader>
           </Empty>
         ) : (
-          <AgentGrid agents={mine} facts={facts} label={t`Your agents`} />
+          <AgentGrid
+            agents={mine}
+            facts={facts}
+            scope="mine"
+            createLine={makesOwn ? createLine : undefined}
+          />
         )}
       </TabsContent>
       <TabsContent value="organization">
         {/* Never empty: the company's first agent is always the organization's. */}
         <div {...stylex.props(styles.groups)}>
-          <AgentGrid agents={agents} facts={facts} label={t`Agents`} />
+          <AgentGrid
+            agents={agents}
+            facts={facts}
+            scope="organization"
+            createLine={makes ? createLine : undefined}
+          />
           {company}
         </div>
       </TabsContent>
@@ -355,7 +396,12 @@ export const AgentsOverview = ({
   // One of the person's own says at its foot that it is theirs alone.
   const facts = (shown: Shown): Facts =>
     shown.managed === undefined
-      ? { audience: t`Just for me`, details: [], failed: false }
+      ? {
+          audience: t`Just for me`,
+          cadence: undefined,
+          details: [],
+          failed: false,
+        }
       : factsOf(shown.managed);
   const newAgent =
     makes || makesOwn ? (
@@ -381,7 +427,8 @@ export const AgentsOverview = ({
     <CalmPage>
       <div {...stylex.props(pageText.text)}>
         <AgentsOff />
-        <PageHeader actions={newAgent} title={t`Agents`} />
+        {/* Nothing at the header's end: New agent is the grid's first card. */}
+        <PageHeader title={t`Agents`} />
         {none ? (
           <Empty size="lg">
             <EmptyHeader>
@@ -402,6 +449,8 @@ export const AgentsOverview = ({
             agents={agents}
             company={company}
             facts={facts}
+            makes={makes}
+            makesOwn={makesOwn}
             mine={mine}
             onTab={onTab}
             tab={tab}
@@ -414,7 +463,12 @@ export const AgentsOverview = ({
               size="sm"
               title={t`Yours`}
             />
-            <AgentGrid agents={mine} facts={facts} label={t`Your agents`} />
+            <AgentGrid
+              agents={mine}
+              facts={facts}
+              scope="mine"
+              createLine={makesOwn ? t`Set it up just for you.` : undefined}
+            />
           </section>
         ) : null}
         {/* Without tabs, what an admin keeps of the company stands under the cards. */}

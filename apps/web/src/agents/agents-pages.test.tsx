@@ -293,7 +293,7 @@ const names = ["Stephen", "Claire", "Milan", "Scribe", "Idle"];
 const cards = () =>
   [
     ...document.querySelectorAll(
-      "ul[aria-label='Your agents'] > li, ul[aria-label='Agents'] > li"
+      "ul[aria-label='Your agents'] > li:not([data-slot=agent-new]), ul[aria-label='Agents'] > li:not([data-slot=agent-new])"
     ),
   ].map((row) => {
     const text = row.textContent ?? "";
@@ -342,7 +342,7 @@ const Overview = ({
 /** The overview's tabs, by their words, and which is chosen. */
 const tabs = () =>
   [...document.querySelectorAll("[role='tab']")].map((tab) => ({
-    name: tab.textContent,
+    name: tab.getAttribute("aria-label") ?? tab.textContent,
     chosen: tab.getAttribute("aria-selected") === "true",
   }));
 
@@ -367,6 +367,25 @@ const buttonStarting = (words: string) =>
   [...document.querySelectorAll("button")].find((each) =>
     each.textContent?.trim().startsWith(words)
   );
+
+/** Whether the grid named `label` opens on New agent's link, and whether the header holds a link. */
+const firstOf = (label: string) => ({
+  first:
+    document
+      .querySelector(`ul[aria-label='${label}'] > li`)
+      ?.querySelector("a")
+      ?.getAttribute("href") ?? null,
+  header: document.querySelector("[data-slot='page-header'] a") !== null,
+});
+
+/** `shown` on a page of its own, after the last one. */
+const remounted = async (shown: ReactNode): Promise<void> => {
+  act(() => {
+    root?.unmount();
+  });
+  document.body.replaceChildren();
+  await mounted(shown);
+};
 
 /** One agent's page, as its route shows it. */
 const page = (agent: Agent, tab: AgentTab) => (
@@ -599,7 +618,19 @@ describe("the company's agents, on pages of their own", () => {
       );
       // With no tab in the address and none of their own, the company's:
       // Milan too, though he answers nobody yet.
-      const organization = { tabs: tabs(), cards: cards() };
+      const orb = document.querySelector<HTMLElement>(
+        "a[href='/agents/organization'] [data-slot='agent-figure']"
+      );
+      expect({
+        shape: orb?.dataset.shape,
+        palette: orb?.dataset.palette,
+      }).toStrictEqual({ shape: "orb", palette: "evergreen" });
+      const organization = {
+        tabs: tabs(),
+        cards: cards(),
+        // New agent is the organization grid's first card.
+        newAgent: document.querySelector("a[href='/agents/new']") !== null,
+      };
       await press(tabNamed("My agents"));
       expect({
         organization: {
@@ -615,7 +646,7 @@ describe("the company's agents, on pages of their own", () => {
         organization: {
           tabs: [
             { name: "My agents", chosen: false },
-            { name: "Organization", chosen: true },
+            { name: "Organization, 3 agents", chosen: true },
           ],
           cards: [
             { name: "Stephen", to: "/agents/organization", chat: [] },
@@ -635,7 +666,7 @@ describe("the company's agents, on pages of their own", () => {
         milan: ["Nobody yet", "Paused"].map((words) =>
           milansCard?.text.includes(words)
         ),
-        newAgent: document.querySelector("a[href='/agents/new']") !== null,
+        newAgent: organization.newAgent,
       }).toStrictEqual({
         claire: true,
         stephen: [true, true],
@@ -652,7 +683,7 @@ describe("the company's agents, on pages of their own", () => {
       }).toStrictEqual({
         tabs: [
           { name: "My agents", chosen: false },
-          { name: "Organization", chosen: true },
+          { name: "Organization, 3 agents", chosen: true },
         ],
         cards: ["Stephen", "Claire", "Milan"],
       });
@@ -669,11 +700,30 @@ describe("the company's agents, on pages of their own", () => {
       }).toStrictEqual({
         tabs: [
           { name: "My agents", chosen: true },
-          { name: "Organization", chosen: false },
+          { name: "Organization, 3 agents", chosen: false },
         ],
         cards: [],
         says: true,
       });
+    });
+
+    it("offers New agent on an empty My agents tab when personal creation is on", async () => {
+      await mounted(
+        <Overview
+          at="mine"
+          makes
+          makesOwn
+          managed={{ ...managed, agents: managed.agents.slice(0, 1) }}
+        />
+      );
+      expect(tabs()).toStrictEqual([
+        { name: "My agents", chosen: true },
+        { name: "Organization, 1 agent", chosen: false },
+      ]);
+      const create = document.querySelector("ul[aria-label='Your agents'] a");
+      expect(create?.getAttribute("href")).toBe("/agents/new");
+      expect(create?.textContent).toContain("New agent");
+      expect(create?.textContent).toContain("Choose who can use the agent.");
     });
 
     it("puts an admin's own agents under My agents, and none of the company's", async () => {
@@ -687,10 +737,60 @@ describe("the company's agents, on pages of their own", () => {
       }).toStrictEqual({
         tabs: [
           { name: "My agents", chosen: true },
-          { name: "Organization", chosen: false },
+          { name: "Organization, 3 agents", chosen: false },
         ],
         cards: [{ name: "Scribe", to: "/agents/agent-scribe", chat: [] }],
         alone: true,
+      });
+    });
+
+    it("puts New agent first in each grid for whoever may make one there, and nothing at the header's end", async () => {
+      const scribe = agentOf("agent-scribe", "Scribe", { ownerId: "user-me" });
+      const seen: Record<string, unknown> = {};
+      await remounted(<Overview at="organization" makes managed={allShared} />);
+      seen.organization = firstOf("Agents");
+      expect(
+        document.querySelector("a[href='/agents/new']")?.textContent
+      ).toContain("Choose who can use the agent.");
+      await remounted(
+        <Overview at="mine" makes makesOwn managed={allShared} own={[scribe]} />
+      );
+      seen.mine = firstOf("Your agents");
+      expect(
+        document.querySelector("a[href='/agents/new']")?.textContent
+      ).toContain("Choose who can use the agent.");
+      await remounted(
+        <Overview
+          at="mine"
+          makes
+          makesOwn={false}
+          managed={allShared}
+          own={[scribe]}
+        />
+      );
+      seen.mineWithoutOwn = firstOf("Your agents");
+      await remounted(
+        <Overview makes={false} makesOwn managed={undefined} own={[scribe]} />
+      );
+      seen.yours = firstOf("Your agents");
+      expect(
+        document.querySelector("a[href='/agents/new']")?.textContent
+      ).toContain("Set it up just for you.");
+      await remounted(
+        <Overview
+          makes={false}
+          makesOwn={false}
+          managed={undefined}
+          own={[scribe]}
+        />
+      );
+      seen.yoursWithoutOwn = firstOf("Your agents");
+      expect(seen).toStrictEqual({
+        organization: { first: "/agents/new", header: false },
+        mine: { first: "/agents/new", header: false },
+        mineWithoutOwn: { first: "/agents/agent-scribe", header: false },
+        yours: { first: "/agents/new", header: false },
+        yoursWithoutOwn: { first: "/agents/agent-scribe", header: false },
       });
     });
 
@@ -711,9 +811,17 @@ describe("the company's agents, on pages of their own", () => {
         .split(" ")
         .map((id) => document.querySelector(`#${id}`)?.textContent ?? "")
         .join(" ");
+      const when = new Intl.DateTimeFormat("en", {
+        day: "numeric",
+        month: "short",
+        hour: "numeric",
+        minute: "2-digit",
+      }).format(new Date("2026-11-13T06:30:00.000Z"));
+      expect(card?.textContent).toContain(`Next run ${when}`);
+      expect(said.split(when)).toHaveLength(2);
       expect(
-        ["Finance", "On its own", "Model", "This month", "$12.50"].map(
-          (words) => said.includes(words)
+        ["Finance", "Next run", "Model", "This month", "$12.50"].map((words) =>
+          said.includes(words)
         )
       ).toStrictEqual([true, true, true, true, true]);
     });

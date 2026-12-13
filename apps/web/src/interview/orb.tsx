@@ -5,24 +5,19 @@ import type { ReactNode } from "react";
 
 import { AgentFigure } from "../agents/figure/agent-figure.tsx";
 import type { FigureState } from "../agents/figure/body.ts";
-import type { AgentFigureLook } from "../agents/figure/look.ts";
+import { stephensLook } from "../agents/figure/look.ts";
 import { liveLevels, useLoop } from "./loop.ts";
 import { voiceLevel } from "./speech.ts";
 
 // Stephen on the stage while they talk: his orb, the one the agents' pages
-// draw (agents/figure), large, in the middle where his question stood, and
-// without the eye (the owner's asks, 2026-11-26). It is alive as the
-// agents' Stephen is, never a bubble that swells (the owner's ask,
-// 2026-11-27): its surface turns, slowly while nobody speaks, quicker as
+// draw (agents/figure), large, in the middle where his question stood.
+// Its surface turns, slowly while nobody speaks, quicker as
 // he listens; a thought goes round it while he thinks; while he speaks
 // the light comes round to you and brightens with his voice, and the
 // turning speeds up with it. Their voice lights it a little. Each pose is
 // eased into, and sleep slowest: paused, the turning runs down and the
 // colour drains to grey where it stands, and comes back the same way. Its
 // size never changes. With reduced motion, one still picture of the pose.
-
-/** His orb: Stephen's own, in evergreen, without the eye. */
-const orbLook: AgentFigureLook = { shape: "orb", palette: "evergreen" };
 
 /** How much a voice lights him at its loudest: his own, and theirs. */
 const lights = { his: 1, theirs: 0.3 } as const;
@@ -199,8 +194,7 @@ export const StephenOrb = ({
     <div {...stylex.props(styles.orb)}>
       <AgentFigure
         alive
-        follow={false}
-        look={orbLook}
+        look={stephensLook}
         size={orbSize(small, short)}
         state={poseOf(doing, asleep)}
         voiceOf={voiceNow}

@@ -11,9 +11,8 @@ import * as stylex from "@stylexjs/stylex";
 
 import { AgentFigure } from "./figure/agent-figure.tsx";
 import type { FigureShape as AgentFigureShape } from "./figure/body.ts";
-import { faceOf, lookOf } from "./figure/look.ts";
-import { agentFigurePalettes } from "./figure/palettes.ts";
-import type { AgentFigureLook, AgentFigurePalette } from "./figure/palettes.ts";
+import { agentFigurePalettes, faceOf, lookOf } from "./figure/look.ts";
+import type { AgentFigureLook, AgentFigurePalette } from "./figure/look.ts";
 import { SectionCard } from "./section-card.tsx";
 import { SettingRow } from "./setting-row.tsx";
 
@@ -68,6 +67,9 @@ export const AgentLook = ({
     amber: t`Amber`,
     ocean: t`Ocean`,
     moon: t`Moon`,
+    dusk: t`Dusk`,
+    sage: t`Sage`,
+    clay: t`Clay`,
   };
   // The shapes offered, and the agent's own where it has another.
   const shapes: readonly AgentFigureShape[] = offeredShapes.some(

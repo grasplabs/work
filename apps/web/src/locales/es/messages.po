@@ -1301,6 +1301,10 @@ msgstr "{open, plural, =0 {No queda ninguna pregunta pendiente.} one {# pregunta
 msgid "{open, plural, one {One thing is waiting for you.} other {# things are waiting for you.}}"
 msgstr "{open, plural, one {Hay una cosa esperándote.} other {Hay # cosas esperándote.}}"
 
+#: src/agents/tabs.tsx
+msgid "{organizationCount, plural, one {Organization, # agent} other {Organization, # agents}}"
+msgstr "{organizationCount, plural, one {Organización, # agente} other {Organización, # agentes}}"
+
 #: src/onboarding/plan-story.tsx
 msgid "{others, plural, one {{when}, the one person taking part gets a link for a short chat with me about their day, the tools they use, and where their time goes.} other {{when}, all # people taking part get their own link for a short chat with me about their day, the tools they use, and where their time goes.}}"
 msgstr "{others, plural, one {{when}, la única persona que participa recibe un enlace para una breve charla conmigo sobre su día, las herramientas que usa y en qué se le va el tiempo.} other {{when}, las # personas que participan reciben su propio enlace para una breve charla conmigo sobre su día, las herramientas que usan y en qué se les va el tiempo.}}"
@@ -5062,6 +5066,10 @@ msgstr "Elige qué puede hacer Grasp en {app} y luego introduce su clave."
 msgid "Choose what Grasp may do in {app}, then sign in there."
 msgstr "Elige qué puede hacer Grasp en {app} y luego inicia sesión allí."
 
+#: src/agents/agents-overview.tsx
+msgid "Choose who can use the agent."
+msgstr "Elige quién puede usar el agente."
+
 #: src/onboarding/leads-step.tsx
 msgid "Choose who to interview"
 msgstr "Elige a quién entrevistar"
@@ -5082,6 +5090,11 @@ msgstr "Seleccionado"
 #: src/settings/stephen-audience.tsx
 msgid "Chosen teams"
 msgstr "Equipos elegidos"
+
+#: src/agents/agent-look.tsx
+#: src/agents/new-agent.tsx
+msgid "Clay"
+msgstr "Arcilla"
 
 #: src/activity/audit-log.tsx
 #: src/brain/sources-page.tsx
@@ -7203,6 +7216,8 @@ msgctxt "what the Brain remembers about something"
 msgid "Duration"
 msgstr "Duración"
 
+#: src/agents/agent-look.tsx
+#: src/agents/new-agent.tsx
 #: src/settings/backdrop-settings.tsx
 msgid "Dusk"
 msgstr "Crepúsculo"
@@ -12479,7 +12494,6 @@ msgstr "Nuevo"
 
 #: src/agents/agents-overview.tsx
 #: src/agents/new-agent.tsx
-#: src/routes/_shell.agents.index.tsx
 #: src/routes/_shell.agents.new.tsx
 msgid "New agent"
 msgstr "Nuevo agente"
@@ -12589,11 +12603,13 @@ msgstr "Siguiente persona"
 msgid "Next report {inDays, plural, one {tomorrow} other {in # days}}"
 msgstr "Próximo informe {inDays, plural, one {mañana} other {en # días}}"
 
+#: src/agents/agents-overview.tsx
 #: src/workflows/run-panel.tsx
 msgid "Next run"
 msgstr "Siguiente ejecución"
 
 #: src/agents/agent-overview.tsx
+#: src/agents/agents-overview.tsx
 msgid "Next run {when}"
 msgstr "Próxima ejecución: {when}"
 
@@ -16774,6 +16790,11 @@ msgstr "Se ejecuta cuando se le pide"
 msgid "Runs your company's workflows."
 msgstr "Ejecuta los flujos de trabajo de tu empresa."
 
+#: src/agents/agent-look.tsx
+#: src/agents/new-agent.tsx
+msgid "Sage"
+msgstr "Salvia"
+
 #: src/brain/rests-on.ts
 msgctxt "what something known rests on: people said it"
 msgid "Said"
@@ -17466,6 +17487,10 @@ msgstr "Se fijó en {source}"
 msgctxt "a kind of field"
 msgid "Set in code"
 msgstr "Definido en código"
+
+#: src/agents/agents-overview.tsx
+msgid "Set it up just for you."
+msgstr "Configúralo solo para ti."
 
 #: src/agents/new-agent-start.tsx
 msgid "Set it up yourself"

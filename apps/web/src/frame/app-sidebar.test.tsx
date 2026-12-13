@@ -1,4 +1,5 @@
 // @vitest-environment happy-dom
+import { firstAgentId } from "@grasp-os/shared/agents";
 import type { ChatListUpdate, ChatSummary } from "@grasp-os/shared/chat";
 import { catalogGroups } from "@grasp-os/shared/connect-names";
 import type { Identity } from "@grasp-os/shared/rpc";
@@ -267,7 +268,7 @@ const sidebarOn = async (start: string) => {
       data: {
         agent: {
           id: params.agent,
-          name: "Scout",
+          name: params.agent === firstAgentId ? "Stephen" : "Scout",
           ownerId: null,
           wakes: [],
           face: "",
@@ -533,6 +534,25 @@ describe("the sidebar's rows", () => {
       agentTab: ["Instructions"],
     });
   });
+
+  it.each(["overview", "instructions"])(
+    "shows Stephen's evergreen orb in the sidebar on his %s page",
+    async (tab) => {
+      const { go } = await sidebarOn("/");
+      await act(async () => {
+        await go("/agents/organization", { tab });
+      });
+      await untilShown('[data-page="An agent"]');
+      const [orb] = reachable(
+        'a[href="/agents/organization"] [data-slot="agent-figure"]'
+      );
+      const mark = orb instanceof HTMLElement ? orb.dataset : undefined;
+      expect({
+        shape: mark?.shape,
+        palette: mark?.palette,
+      }).toStrictEqual({ shape: "orb", palette: "evergreen" });
+    }
+  );
 
   it("leave the Brain's and enter Connectors' rows as the page is opened, not once it shows", async () => {
     const { gates, go } = await sidebarOn("/brain/sources");
