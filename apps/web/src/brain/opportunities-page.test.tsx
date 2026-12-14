@@ -729,7 +729,7 @@ describe("Opportunities", () => {
     expect(sent).toHaveLength(1);
     expect(sent[0]?.question.start?.make).toStrictEqual({ kind: "app" });
     expect(sent[0]?.question.text).toContain(
-      "Draft an App for the opportunity “Tracking tenders”."
+      "Draft an app for the opportunity “Tracking tenders”."
     );
     expect(router.state.location.pathname).toBe(`/chats/${sent[0]?.id}`);
   });

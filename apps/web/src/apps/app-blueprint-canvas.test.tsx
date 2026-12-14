@@ -38,7 +38,7 @@ const show = async () => {
   root = createRoot(host);
   await act(async () => {
     root?.render(
-      <AppBlueprintCanvas hint="Describe your App in chat.">
+      <AppBlueprintCanvas hint="Describe your app in chat.">
         <button type="button">Open Chat</button>
       </AppBlueprintCanvas>
     );
@@ -131,7 +131,7 @@ describe("the New app canvas", () => {
     expect({
       hidden: sketch?.getAttribute("aria-hidden"),
       orb: sketch?.querySelector("[data-slot=agent-orb]") !== null,
-      hint: host.textContent.includes("Describe your App in chat."),
+      hint: host.textContent.includes("Describe your app in chat."),
       control: host.querySelector("button")?.textContent,
     }).toStrictEqual({
       hidden: "true",

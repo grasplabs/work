@@ -63,7 +63,7 @@ describe("the Apps' address row", () => {
       value: "Not set up",
       readOnly: true,
       warnings: [
-        "No address is set up for Apps yet, so no App can open. Whoever installed Grasp sets it up, with a DNS record and a certificate for it.",
+        "No address is set up for apps yet, so no app can open. Whoever installed Grasp sets it up, with a DNS record and a certificate for it.",
       ],
     });
   });

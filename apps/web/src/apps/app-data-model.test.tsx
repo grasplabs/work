@@ -1273,7 +1273,7 @@ describe("an App's data model, changed in its workspace", () => {
 
     await press(button("Reset test data"));
     const warned = document.body.textContent.includes(
-      "Every test record goes, for everyone who builds this App."
+      "Every test record goes, for everyone who builds this app."
     );
     await press(confirmation());
 

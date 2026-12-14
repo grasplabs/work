@@ -69,7 +69,7 @@ describe("a first time's starting points", () => {
         },
       },
       {
-        title: "Build your first App",
+        title: "Build your first app",
         does: { opens: "/apps/new" },
       },
     ]);

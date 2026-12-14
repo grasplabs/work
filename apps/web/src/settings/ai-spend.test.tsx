@@ -64,7 +64,7 @@ describe("Settings › AI and spend › Spend", () => {
     expect({
       total: text.includes("$0.00"),
       said: text.includes(
-        "What Apps spent couldn't be loaded, so it's left out here. Core refused the read."
+        "What apps spent couldn't be loaded, so it's left out here. Core refused the read."
       ),
     }).toStrictEqual({ total: true, said: true });
   });

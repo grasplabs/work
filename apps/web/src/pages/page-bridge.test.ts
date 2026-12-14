@@ -741,7 +741,7 @@ describe("the page's bridge to a page", () => {
       tool:
         typeof worded.tool === "string" && worded.tool.includes("Quota hit."),
     }).toStrictEqual({
-      known: "This table is no longer in the App. Reload the page.",
+      known: "This table is no longer in the app. Reload the page.",
       unknown: "The notebook is full.",
       tool: true,
       notText: "page.invalid",

@@ -195,7 +195,7 @@ describe("New app", () => {
 
   it("explains how to start on the canvas and keeps the chosen idea editable until sent", async () => {
     const { sent, router } = await show("/apps/new", "builder");
-    expect(wordsOf(document.body)).toContain("Describe your App in chat.");
+    expect(wordsOf(document.body)).toContain("Describe your app in chat.");
     await press("Track open quotes");
     await press("Onboard new hires");
     expect(promptBox().textContent).toContain("their checklist");
@@ -354,6 +354,6 @@ describe("New app", () => {
   it("takes a reader back to the Apps they can open", async () => {
     const { router } = await show("/apps/new", "user");
     expect(router.state.location.pathname).toBe("/apps");
-    expect(document.body.textContent).toContain("No Apps yet");
+    expect(document.body.textContent).toContain("No apps yet");
   });
 });

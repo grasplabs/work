@@ -703,7 +703,7 @@ const exactShown = (): string | undefined =>
 
 const neutral = (): boolean =>
   pageText().includes(
-    "The App changes waiting for you can't be shown right now."
+    "The app changes waiting for you can't be shown right now."
   );
 
 /** Whether each of the email's answers can be pressed. */
@@ -1129,7 +1129,7 @@ describe("a step's held calls", () => {
 
   it("show a write to an App with every part across the card, its quiet line wrapped and never cut, and Decline, Details and Approve in that order on a row of their own after all of it", async () => {
     await shown([], { apps: [{ ...note, expiresAt: tomorrow() }] });
-    await press("Details: Make a change in this App");
+    await press("Details: Make a change in this app");
     const value = [...document.querySelectorAll("span")].find(
       (each) => each.textContent === "Invoice sent"
     );
@@ -1148,9 +1148,9 @@ describe("a step's held calls", () => {
       cut: [false, false],
       order: [
         "exact",
-        "Decline: Make a change in this App",
-        "Details: Make a change in this App",
-        "Approve: Make a change in this App",
+        "Decline: Make a change in this app",
+        "Details: Make a change in this app",
+        "Approve: Make a change in this app",
       ],
     });
   });
@@ -1170,7 +1170,7 @@ describe("a step's held calls", () => {
         },
       ],
     });
-    await press("Details: Make a change in this App");
+    await press("Details: Make a change in this app");
     const words = [
       ...document.querySelectorAll<HTMLElement>("[data-slot=text], dd, time"),
     ];
@@ -1194,12 +1194,12 @@ describe("a step's held calls", () => {
       request: JSON.stringify({ args: { title: "Chase Kestrel" } }),
     };
     const { holdApps, changed } = await shown([], { apps: [first] });
-    await press("Details: Make a change in this App");
+    await press("Details: Make a change in this app");
     holdApps([first, second]);
     await changed();
     const both = [
-      button("Details: Make a change in this App, 1 of 2"),
-      button("Details: Make a change in this App, 2 of 2"),
+      button("Details: Make a change in this app, 1 of 2"),
+      button("Details: Make a change in this app, 2 of 2"),
     ].map((each) => each.getAttribute("aria-expanded"));
     // An erasure withdrew the second.
     holdApps([first]);
@@ -1207,7 +1207,7 @@ describe("a step's held calls", () => {
 
     expect({
       both,
-      alone: button("Details: Make a change in this App").getAttribute(
+      alone: button("Details: Make a change in this app").getAttribute(
         "aria-expanded"
       ),
     }).toStrictEqual({ both: ["true", "false"], alone: "true" });
@@ -1229,20 +1229,20 @@ describe("a step's held calls", () => {
       requestHash: "c".repeat(64),
     };
     const withOthers = await shown([], { apps: [live, tasks] });
-    await press("Details: Make a change in this App, 1 of 2");
+    await press("Details: Make a change in this app, 1 of 2");
     withOthers.holdApps([tasks]);
     await withOthers.changed();
     withOthers.holdApps([tasks, again]);
     await withOthers.changed();
     const reusedBeside = button(
-      "Details: Make a change in this App, 2 of 2"
+      "Details: Make a change in this app, 2 of 2"
     ).getAttribute("aria-expanded");
     act(() => {
       root?.unmount();
     });
     document.body.replaceChildren();
     const alone = await shown([], { apps: [live] });
-    await press("Details: Make a change in this App");
+    await press("Details: Make a change in this app");
     alone.holdApps([tasks]);
     await alone.changed();
     alone.holdApps([again]);
@@ -1250,7 +1250,7 @@ describe("a step's held calls", () => {
 
     expect({
       reusedBeside,
-      reusedAlone: button("Details: Make a change in this App").getAttribute(
+      reusedAlone: button("Details: Make a change in this app").getAttribute(
         "aria-expanded"
       ),
     }).toStrictEqual({ reusedBeside: "false", reusedAlone: "false" });
@@ -1299,9 +1299,9 @@ describe("a step's held calls", () => {
 
   it("keep focus on Details as it opens them, and name on it the part it opened", async () => {
     await shown([], { apps: [{ ...note, expiresAt: tomorrow() }] });
-    const details = button("Details: Make a change in this App");
+    const details = button("Details: Make a change in this app");
     details.focus();
-    await press("Details: Make a change in this App");
+    await press("Details: Make a change in this app");
     const controls = details.getAttribute("aria-controls") ?? "";
 
     expect({
@@ -1311,7 +1311,7 @@ describe("a step's held calls", () => {
           .querySelector(`#${CSS.escape(controls)}`)
           ?.contains(document.querySelector("pre")) ?? false,
     }).toStrictEqual({
-      focused: "Details: Make a change in this App",
+      focused: "Details: Make a change in this app",
       opened: true,
     });
   });
@@ -1495,8 +1495,8 @@ describe("a step's held calls", () => {
     await later(pauseMs);
 
     expect(answersOf()).toStrictEqual([
-      "Decline: Make a change in this App",
-      "Approve: Make a change in this App",
+      "Decline: Make a change in this app",
+      "Approve: Make a change in this app",
     ]);
   });
 
@@ -1593,8 +1593,8 @@ describe("a step's held calls", () => {
       shown: [
         "Decline: Create issue",
         "Approve: Create issue",
-        "Decline: Make a change in this App",
-        "Approve: Make a change in this App",
+        "Decline: Make a change in this app",
+        "Approve: Make a change in this app",
       ],
     });
   });
@@ -1652,7 +1652,7 @@ describe("a step's held calls", () => {
         throw new Error("This step has ended.");
       },
     });
-    await press("Approve: Make a change in this App");
+    await press("Approve: Make a change in this app");
     await press("Approve: Create issue");
     await page.changed();
     await page.run(false);
@@ -1678,7 +1678,7 @@ describe("a step's held calls", () => {
           answers: [],
           // Neither listed any more: the App's name goes with the rest of
           // what it held, the connection is the chat's.
-          where: ["Linear", "An App"],
+          where: ["Linear", "An app"],
           carriedOn: [],
         },
         dismissed: [true, false],
@@ -1691,7 +1691,7 @@ describe("a step's held calls", () => {
     const { carriedOn } = await shown([visit], { apps: [note] });
     await press("Approve: Open a web page on example.com");
     const afterVisit = [...carriedOn];
-    await press("Approve: Make a change in this App");
+    await press("Approve: Make a change in this app");
 
     expect({ afterVisit, carriedOn }).toStrictEqual({
       afterVisit: [],
@@ -2003,8 +2003,8 @@ describe("a step's held calls", () => {
       before: [true, true],
       after: [false, false],
       waits: [
-        "Decline: Make a change in this App",
-        "Approve: Make a change in this App",
+        "Decline: Make a change in this app",
+        "Approve: Make a change in this app",
       ],
     });
   });
@@ -2196,8 +2196,8 @@ describe("a step's held calls", () => {
       apps: [tasks, { ...note, expiresAt: tomorrow() }],
       appFailure: failed,
     });
-    await press("Approve: Make a change in this App, 2 of 2");
-    await press("Approve: Make a change in this App, 1 of 2");
+    await press("Approve: Make a change in this app, 2 of 2");
+    await press("Approve: Make a change in this app, 1 of 2");
     const dismiss = button("Dismiss");
     const held =
       dismiss.getAttribute("aria-disabled") ?? String(dismiss.disabled);
@@ -2245,7 +2245,7 @@ describe("a step's held calls", () => {
         await promise;
       },
     });
-    await press("Decline: Make a change in this App");
+    await press("Decline: Make a change in this app");
     page.holdApps([]);
     page.end();
     await page.changed();
@@ -2260,7 +2260,7 @@ describe("a step's held calls", () => {
       meanwhile,
       reason: pageText().includes("Grasp can't be reached right now."),
     }).toStrictEqual({
-      meanwhile: "Make a change in this App: Declined",
+      meanwhile: "Make a change in this app: Declined",
       reason: true,
     });
   });

@@ -955,7 +955,7 @@ describe("Home", () => {
       notice: [
         notice.textContent.includes("Three invoices are overdue."),
         buttonIn(notice, "Mark done") !== undefined,
-        notice.textContent.includes("Open the App"),
+        notice.textContent.includes("Open the app"),
       ],
       rows: rows().map(({ title }) => title),
     }).toStrictEqual({

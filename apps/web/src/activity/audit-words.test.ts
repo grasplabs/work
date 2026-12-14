@@ -124,9 +124,9 @@ describe("an audit entry's words", () => {
       unblocked: "Let a connector's blocked tool through again",
       created: "Created a workflow",
       held: "Held a run's start for someone to confirm",
-      reset: "Reset an App's data",
+      reset: "Reset an app's data",
       draft: "Saved a draft",
-      appCreated: "Created an App",
+      appCreated: "Created an app",
     });
   });
 

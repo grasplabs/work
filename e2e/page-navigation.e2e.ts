@@ -91,7 +91,7 @@ test("a new version made current switches a clean page at once, and asks an edit
   const note = frameOf(dirty);
   await note.getByLabel("Title").fill("Groceries", { timeout: 20_000 });
   const ask = dirty.getByRole("alertdialog", {
-    name: "A new version of this App is ready",
+    name: "A new version of this app is ready",
   });
 
   await releaseAgain("v2");
