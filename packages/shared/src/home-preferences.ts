@@ -121,13 +121,6 @@ export const homeBriefLimits = {
 } as const;
 
 /**
- * What a brief's entry is: a meeting, mail that waits for the person's
- * answer, or anything else worth knowing.
- */
-export const homeBriefKinds = ["meeting", "reply", "other"] as const;
-export type HomeBriefKind = (typeof homeBriefKinds)[number];
-
-/**
  * The shape of a brief kept now. One of another shape is none, and the
  * person makes it again.
  */
@@ -156,7 +149,8 @@ const briefSourceSchema = z.strictObject({
 
 /** One line of a brief. */
 const briefEntrySchema = z.strictObject({
-  kind: z.enum(homeBriefKinds),
+  /** A meeting, or mail that waits for the person's answer. */
+  kind: z.enum(["meeting", "reply"]),
   /**
    * What it is about, the same in every brief: a meeting's connection and
    * event, a mail's connection and thread. What the person did with an

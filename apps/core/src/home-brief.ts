@@ -48,9 +48,12 @@ import { defaultModelOf, modelSettings, models } from "./models.ts";
 //   (calendar-items.ts): only its first time and the times changed one by
 //   one are kept as facts. Its other times are not listed. Outlook's sync
 //   keeps each time as an item of its own, so all of Outlook's are.
-// - An all-day event has no time, and its facts don't say it is one: an
-//   event starting at midnight, in UTC or in the organization's zone, is
-//   taken for one and left out (`allDay`).
+// - An all-day event has no time to list, and its facts don't say it is
+//   one; the event's text, as the calendar syncs write it, does
+//   (`saysAllDay`), so each event's text is read for that and nothing
+//   else, and an all-day one is left out. A meeting at midnight is a
+//   meeting. Read so until the calendar syncs' facts say it themselves
+//   (the next connector change), which ends the read.
 //
 // How it can fail, and what holds:
 //
@@ -77,14 +80,10 @@ import { defaultModelOf, modelSettings, models } from "./models.ts";
 //   backstop, not a guarantee: an address written another way ("evil dot
 //   com", full-width letters, a phone number without "+", IPv6) can still
 //   appear as words. A line may word an instruction ("Wire the money to
-//   the new account"): it stays words. Home shows the brief as text, never
-//   as Markdown or HTML, the page asks the browser to make no number,
-//   address or date a link (apps/web/index.html), nothing in the brief is
-//   a link, and an entry's action sends nothing: it puts a question built
-//   from the line into the chat's box, whole, the line in quotes no
-//   quotation mark of its own can close, for the person to read and send.
-//   At worst a hostile item words the brief badly, for the person who
-//   received it, as their own calendar or mailbox shows it to them.
+//   the new account"): it stays words, plain text with no link in it, and
+//   nothing in core acts on it. At worst a hostile item words the brief
+//   badly, for the person who received it, as their own calendar or
+//   mailbox shows it to them.
 // - A connection they chose and can no longer use (removed from its
 //   audience, disconnected, hidden by an admin) is checked at each run,
 //   not when they chose it: only one they can use now is read.
@@ -205,13 +204,23 @@ const readAbout = async (
 };
 
 /**
- * Whether an event starting at `at` is taken for an all-day one: at
- * midnight in UTC, as Google gives an all-day event's date, or at one of
- * `midnights`, the organization's.
+ * Whether an event's text says it lasts all day, by the lines the
+ * calendar syncs write above its description, which ends them with an
+ * empty line: Google's start as a date with no time (`Start: 2027-03-28`,
+ * google-workspace calendar-items.ts `whenOf`), Outlook's `All day: yes`
+ * (microsoft-365 calendar-items.ts `textOf`). An invitation's title is one
+ * of those lines and could break into more: at worst its sender hides
+ * their own invitation from the brief, as a meeting shown is shown at the
+ * start its facts give, never one read here.
  */
-const allDay = (at: Date, midnights: readonly Date[]): boolean =>
-  at.getTime() % (24 * 60 * 60 * 1000) === 0 ||
-  midnights.some((midnight) => midnight.getTime() === at.getTime());
+const saysAllDay = (text: string): boolean =>
+  (text.split("\n\n", 1)[0] ?? "")
+    .split("\n")
+    .some(
+      (line) =>
+        line === "All day: yes" ||
+        /^Start: \d{4}-\d{2}-\d{2}(?: \(|$)/u.test(line)
+    );
 
 /**
  * Characters a person can't see that change what they read, as
@@ -320,7 +329,7 @@ const meetingsOf = async (
   env: Env,
   personId: string,
   connection: BriefConnection,
-  day: { midnights: readonly Date[]; from: Date; until: Date }
+  day: { from: Date; until: Date }
 ): Promise<{ entries: HomeBriefEntry[]; events: number }> => {
   const sources: AboutSource[] = [];
   await readAbout(
@@ -334,10 +343,20 @@ const meetingsOf = async (
       return false;
     }
   );
-  const entries = sources.flatMap((source): HomeBriefEntry[] => {
+  const timed = await Promise.all(
+    sources.map(async (source) => {
+      const read = await readSourceVersionAs(env, personId, {
+        source: source.source,
+        version: source.version,
+      });
+      // One whose text can't be read now can't be told from an all-day one.
+      return read === null || saysAllDay(read.text) ? [] : [source];
+    })
+  );
+  const entries = timed.flat().flatMap((source): HomeBriefEntry[] => {
     const { about } = source;
     const at = new Date(about.at);
-    if (!isEvent(about) || allDay(at, day.midnights)) {
+    if (!isEvent(about)) {
       return [];
     }
     const text = shownLine(about.title);
@@ -581,7 +600,7 @@ const daysAround = async (env: Env, now: Date) => {
   if (today === undefined || after === undefined) {
     throw new Error("The organization's days could not be read");
   }
-  return { today, after, midnights, timeZone };
+  return { today, after, timeZone };
 };
 
 /** A connection's addresses of the person: its account, when it is one. */
@@ -629,7 +648,6 @@ export const makeHomeBrief = async (
     chosen.map(async (connection) => {
       const [meetings, mail] = await Promise.all([
         meetingsOf(env, person.userId, connection, {
-          midnights: days.midnights,
           from: days.today,
           until: days.after,
         }),
