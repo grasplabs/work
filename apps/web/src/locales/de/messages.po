@@ -18861,7 +18861,7 @@ msgstr "Ereignisse nach Person oder ID suchen"
 
 #: src/apps/app-code.tsx
 msgid "Search files"
-msgstr "Dateien durchsuchen"
+msgstr "Dateien suchen"
 
 #: src/brain/memories-page.tsx
 msgid "Search finds names and what memories you may read say. Try other words."

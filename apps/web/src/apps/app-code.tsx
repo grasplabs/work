@@ -66,7 +66,7 @@ import type { KeyboardEvent, ReactNode } from "react";
 import { hasChanges } from "../drafts/use-draft.ts";
 import { LoadingLines, NotLoadedState } from "../frame/page-states.tsx";
 import type { Loaded } from "../load-from-core.tsx";
-import { fileMarkOf } from "./file-icon.ts";
+import { extensionOf, fileMarkOf } from "./file-icon.ts";
 import { useHeldCoreRead } from "./use-core-read.ts";
 
 // An App's code in its workspace, for its builders (app-workspace.tsx's
@@ -375,6 +375,14 @@ const styles = stylex.create({
     overflowX: "auto",
     overflowY: "hidden",
   },
+  // Single inner wrapper observed by useScrollEdges so edgeFade updates
+  // immediately whenever tabs are opened or closed.
+  tabTrack: {
+    display: "inline-flex",
+    alignItems: "stretch",
+    height: "100%",
+    minWidth: "max-content",
+  },
   tabShell: {
     position: "relative",
     display: "flex",
@@ -639,8 +647,12 @@ const languages: Readonly<Record<string, string>> = {
   sql: "sql",
 };
 
-const languageOf = (path: string): string =>
-  languages[path.slice(path.lastIndexOf(".") + 1)] ?? "text";
+const languageOf = (path: string): string => {
+  const extension = extensionOf(path);
+  return extension !== undefined && Object.hasOwn(languages, extension)
+    ? (languages[extension] ?? "text")
+    : "text";
+};
 
 /** Compact monochrome file-kind mark aligned in a fixed-width slot. */
 const FileKindMark = ({
@@ -763,21 +775,55 @@ const CodeTabBar = ({
   text,
   onSelect,
   onClose,
+  onEmptyFocus,
 }: {
   tabs: readonly string[];
   active: string | undefined;
   text: string;
   onSelect: (path: string) => void;
   onClose: (path: string) => void;
+  /** Moves focus to a reachable control in the sidebar when the last tab closes. */
+  onEmptyFocus: () => void;
 }) => {
   const { t } = useLingui();
   const tabEdges = useScrollEdges();
   const listRef = useRef<HTMLDivElement>(null);
 
+  const closeWithFocus = (
+    name: string,
+    index: number,
+    shell: Element | null
+  ): void => {
+    const held = shell !== null && shell.contains(document.activeElement);
+    const buttons = [
+      ...(listRef.current?.querySelectorAll<HTMLButtonElement>(
+        '[role="tab"]'
+      ) ?? []),
+    ];
+    const neighbor = buttons[index + 1] ?? buttons[index - 1] ?? null;
+    onClose(name);
+    if (!held) {
+      return;
+    }
+    queueMicrotask(() => {
+      if (neighbor?.isConnected === true) {
+        neighbor.focus();
+      } else {
+        onEmptyFocus();
+      }
+    });
+  };
+
   const handleTabKeyDown = (
     event: KeyboardEvent<HTMLButtonElement>,
+    name: string,
     index: number
   ) => {
+    if (event.key === "Delete" || event.key === "Backspace") {
+      event.preventDefault();
+      closeWithFocus(name, index, event.currentTarget.parentElement);
+      return;
+    }
     if (tabs.length < 2) {
       return;
     }
@@ -810,72 +856,94 @@ const CodeTabBar = ({
         aria-label={t`Open files`}
         ref={(node) => {
           listRef.current = node;
-          tabEdges(node);
+          const stop = tabEdges(node);
+          return () => {
+            listRef.current = null;
+            if (typeof stop === "function") {
+              stop();
+            }
+          };
         }}
         role="tablist"
         {...stylex.props(styles.tabList, scrollbarHidden, edgeFade)}
       >
-        {tabs.map((name, index) => {
-          const isActive = name === active;
-          return (
-            <div
-              data-active={isActive ? "" : undefined}
-              key={name}
-              {...stylex.props(
-                stylex.defaultMarker(),
-                styles.tabShell,
-                isActive && styles.tabShellActive
-              )}
-            >
-              <button
-                aria-selected={isActive}
-                onAuxClick={(event) => {
-                  if (event.button === 1) {
-                    event.preventDefault();
-                    onClose(name);
-                  }
-                }}
-                onClick={() => {
-                  onSelect(name);
-                }}
-                onKeyDown={(event) => {
-                  handleTabKeyDown(event, index);
-                }}
-                role="tab"
-                tabIndex={isActive ? 0 : -1}
-                type="button"
+        <div role="presentation" {...stylex.props(styles.tabTrack)}>
+          {tabs.map((name, index) => {
+            const isActive = name === active;
+            return (
+              <span
+                data-active={isActive ? "" : undefined}
+                data-tab-closable=""
+                key={name}
+                role="presentation"
                 {...stylex.props(
-                  styles.tabTrigger,
-                  isActive && styles.tabTriggerActive,
-                  focusRingInset
+                  stylex.defaultMarker(),
+                  styles.tabShell,
+                  isActive && styles.tabShellActive
                 )}
               >
-                <FileKindMark active={isActive} path={name} />
-                <span
-                  data-slot="tab-path"
-                  title={name}
-                  {...stylex.props(styles.tabLabel)}
+                <button
+                  aria-selected={isActive}
+                  onAuxClick={(event) => {
+                    if (event.button === 1) {
+                      event.preventDefault();
+                      closeWithFocus(
+                        name,
+                        index,
+                        event.currentTarget.parentElement
+                      );
+                    }
+                  }}
+                  onClick={() => {
+                    onSelect(name);
+                  }}
+                  onKeyDown={(event) => {
+                    handleTabKeyDown(event, name, index);
+                  }}
+                  role="tab"
+                  tabIndex={isActive ? 0 : -1}
+                  type="button"
+                  {...stylex.props(
+                    styles.tabTrigger,
+                    isActive && styles.tabTriggerActive,
+                    focusRingInset
+                  )}
                 >
-                  {name}
-                </span>
-              </button>
-              <button
-                aria-label={t`Close ${name}`}
-                onClick={() => {
-                  onClose(name);
-                }}
-                type="button"
-                {...stylex.props(
-                  styles.tabClose,
-                  isActive && styles.tabCloseActive,
-                  focusRingInset
-                )}
-              >
-                <Icon icon={XIcon} />
-              </button>
-            </div>
-          );
-        })}
+                  <FileKindMark active={isActive} path={name} />
+                  <span
+                    data-slot="tab-path"
+                    title={name}
+                    {...stylex.props(styles.tabLabel)}
+                  >
+                    {name}
+                  </span>
+                </button>
+                <button
+                  aria-label={t`Close ${name}`}
+                  onClick={(event) => {
+                    closeWithFocus(
+                      name,
+                      index,
+                      event.currentTarget.parentElement
+                    );
+                  }}
+                  // Active tab's close button is the one Tab stop after it;
+                  // other tabs are reached with arrows and closed with Delete,
+                  // matching Damsko's closable TabsTrigger pattern.
+                  tabIndex={isActive ? 0 : -1}
+                  type="button"
+                  {...stylex.props(
+                    styles.tabClose,
+                    isActive && styles.tabCloseActive,
+                    focusRingInset
+                  )}
+                >
+                  <Icon icon={XIcon} />
+                </button>
+              </span>
+            );
+          })}
+        </div>
       </div>
       {active === undefined ? null : (
         <div {...stylex.props(styles.tabActions)}>
@@ -957,11 +1025,13 @@ const FileTreeSidebar = ({
   folders,
   activeFile,
   onOpen,
+  searchRef,
 }: {
   nodes: readonly CodeTreeNode[];
   folders: readonly string[];
   activeFile: string | undefined;
   onOpen: (path: string) => void;
+  searchRef: (node: HTMLInputElement | null) => void;
 }) => {
   const { t } = useLingui();
   const treeBox = useRef<HTMLDivElement>(null);
@@ -1009,6 +1079,7 @@ const FileTreeSidebar = ({
               setSearchText(value);
             }}
             placeholder={t`Search files`}
+            ref={searchRef}
             type="search"
             value={searchText}
           />
@@ -1067,6 +1138,7 @@ const FileTreeSidebar = ({
 /** The files of one version: their tree on the left, open tabs and code on the right. */
 const FilesView = ({ files, asked, onAsk }: OpenFile & { files: AppFiles }) => {
   const { t } = useLingui();
+  const searchInputRef = useRef<HTMLInputElement | null>(null);
   const paths = Object.keys(files).filter(
     (path) => !isGeneratedServerFile(path)
   );
@@ -1104,6 +1176,16 @@ const FilesView = ({ files, asked, onAsk }: OpenFile & { files: AppFiles }) => {
     fallback,
   });
 
+  // Prune tabs whose files disappeared so a deleted-then-recreated file never
+  // silently resurrects an old tab.
+  if (
+    tabsState !== null &&
+    (tabsState.length !== openTabs.length ||
+      tabsState.some((path, index) => path !== openTabs[index]))
+  ) {
+    setTabsState(openTabs);
+  }
+
   const openFile = (path: string): void => {
     setTabsState(openTabs.includes(path) ? openTabs : [...openTabs, path]);
     onAsk(path);
@@ -1131,6 +1213,9 @@ const FilesView = ({ files, asked, onAsk }: OpenFile & { files: AppFiles }) => {
         folders={folders}
         nodes={nodes}
         onOpen={openFile}
+        searchRef={(node) => {
+          searchInputRef.current = node;
+        }}
       />
       <section
         aria-label={file === undefined ? t`Code` : t`Code of ${file}`}
@@ -1139,6 +1224,9 @@ const FilesView = ({ files, asked, onAsk }: OpenFile & { files: AppFiles }) => {
         <CodeTabBar
           active={file}
           onClose={closeTab}
+          onEmptyFocus={() => {
+            searchInputRef.current?.focus();
+          }}
           onSelect={openFile}
           tabs={openTabs}
           text={text}
@@ -1208,8 +1296,13 @@ const VersionFiles = ({
       await session.versions.files({ kind: "app", id: app }, version)
   );
   return files?.state === "ready" ? (
-    // A version's own tree and open tabs, reset when the version changes.
-    <FilesView asked={asked} files={files.data} key={version} onAsk={onAsk} />
+    // A version's own tree and open tabs, reset when the app or version changes.
+    <FilesView
+      asked={asked}
+      files={files.data}
+      key={`${app}/${version}`}
+      onAsk={onAsk}
+    />
   ) : (
     <ReadState again={again} loaded={files} />
   );
@@ -1227,7 +1320,7 @@ const DraftFiles = ({ app, revision }: { app: string; revision: number }) => {
     app
   );
   return files?.state === "ready" ? (
-    <FilesView asked={asked} files={files.data} onAsk={setAsked} />
+    <FilesView asked={asked} files={files.data} key={app} onAsk={setAsked} />
   ) : (
     <ReadState again={again} loaded={files} />
   );

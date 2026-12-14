@@ -30,14 +30,24 @@ const marksByExtension: Readonly<Record<string, FileMark>> = {
 
 const plainFile: FileMark = { kind: "icon", icon: FileIcon };
 
+/**
+ * The lowercase extension of the file at `path`, or `undefined` when its
+ * basename has none (including dotfiles like `.gitignore` or extensionless
+ * files inside dotted folders like `v1.0/Makefile`).
+ */
+export const extensionOf = (path: string): string | undefined => {
+  const name = path.slice(path.lastIndexOf("/") + 1);
+  const dot = name.lastIndexOf(".");
+  if (dot <= 0 || dot === name.length - 1) {
+    return undefined;
+  }
+  return name.slice(dot + 1).toLowerCase();
+};
+
 /** The mark of the file at `path`, a plain file icon for a type it doesn't know. */
 export const fileMarkOf = (path: string): FileMark => {
-  const dot = path.lastIndexOf(".");
-  if (dot === -1) {
-    return plainFile;
-  }
-  const extension = path.slice(dot + 1).toLowerCase();
-  return Object.hasOwn(marksByExtension, extension)
+  const extension = extensionOf(path);
+  return extension !== undefined && Object.hasOwn(marksByExtension, extension)
     ? (marksByExtension[extension] ?? plainFile)
     : plainFile;
 };
