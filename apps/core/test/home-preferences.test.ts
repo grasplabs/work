@@ -22,6 +22,9 @@ import { connectDb } from "./test-env.ts";
 // `homePreferences`), kept in their own Workspace object. The ways it can
 // fail, attacks included, first:
 //
+// - Before their first save, the choices read as other than every
+//   connection they may use now (one they may not, or none), or the first
+//   save stores other than what was sent.
 // - Someone reads or writes another person's choices: by a call that names
 //   a person, a field more in what they save, or a core caller handing
 //   one person's ID to another's object (a forged owner).
@@ -54,6 +57,22 @@ const slow = { timeout: 60_000 };
 const none = { enabledConnectionIds: [], focusRules: [], muteRules: [] };
 
 type Person = Awaited<ReturnType<typeof signedInApi>>;
+
+/**
+ * `person`'s choices without the connections: before a save those are
+ * every one they may use, which includes earlier tests' shared ones.
+ */
+const topicsOf = async (person: Person) => {
+  const { preferences, version } = await person.api.home.preferences();
+  return {
+    focusRules: preferences.focusRules,
+    muteRules: preferences.muteRules,
+    version,
+  };
+};
+
+/** No topics, before a first save. */
+const unsaved = { focusRules: [], muteRules: [], version: 0 };
 
 /** `owner`'s own connector connection. */
 const ownConnection = async (owner: string): Promise<string> => {
@@ -178,7 +197,7 @@ const erasuresUnreadAfterSave = (): Env => {
 };
 
 describe("a person's Home choices", slow, () => {
-  it("are none until saved, then theirs on every connection, and nobody else's", async () => {
+  it("are every connection they may use until saved, then what they saved, theirs on every connection, and nobody else's", async () => {
     const me = await signedInApi(idp, "user");
     const other = await signedInApi(idp, "user");
     const mine = await ownConnection(me.userId);
@@ -196,12 +215,25 @@ describe("a person's Home choices", slow, () => {
     const { core } = await openRpc(me.session);
 
     expect({
-      first,
+      first: {
+        ...first,
+        preferences: {
+          ...first.preferences,
+          enabledConnectionIds:
+            first.preferences.enabledConnectionIds.toSorted(),
+        },
+      },
       saved,
       elsewhere: await core.authenticate().home.preferences(),
       theirs: await other.api.home.preferences(),
     }).toStrictEqual({
-      first: { preferences: none, version: 0 },
+      first: {
+        preferences: {
+          ...none,
+          enabledConnectionIds: [mine, shared].toSorted(),
+        },
+        version: 0,
+      },
       saved: {
         preferences: {
           enabledConnectionIds: [mine, shared],
@@ -211,7 +243,10 @@ describe("a person's Home choices", slow, () => {
         version: 1,
       },
       elsewhere: saved,
-      theirs: { preferences: none, version: 0 },
+      theirs: {
+        preferences: { ...none, enabledConnectionIds: [shared] },
+        version: 0,
+      },
     });
   });
 
@@ -258,7 +293,12 @@ describe("a person's Home choices", slow, () => {
     expect({
       refused,
       listed: choosable.map(({ id }) => id).filter((id) => ours.has(id)),
-      kept: await me.api.home.preferences(),
+      kept: await me.api.home
+        .preferences()
+        .then(({ preferences, version }) => ({
+          version,
+          ids: preferences.enabledConnectionIds.filter((id) => ours.has(id)),
+        })),
       ofMyTeam: await me.api.home.setPreferences(
         { ...none, enabledConnectionIds: [ofMyTeam] },
         0
@@ -274,7 +314,7 @@ describe("a person's Home choices", slow, () => {
         none: "home.connection_not_accessible",
       },
       listed: [ofMyTeam],
-      kept: { preferences: none, version: 0 },
+      kept: { version: 0, ids: [ofMyTeam] },
       ofMyTeam: {
         preferences: { ...none, enabledConnectionIds: [ofMyTeam] },
         version: 1,
@@ -314,7 +354,7 @@ describe("a person's Home choices", slow, () => {
 
     expect({
       refused,
-      mine: await me.api.home.preferences(),
+      mine: await topicsOf(me),
       theirs: await other.api.home.preferences(),
     }).toStrictEqual({
       refused: {
@@ -324,7 +364,7 @@ describe("a person's Home choices", slow, () => {
         forgedForget: "auth.unauthenticated",
         illFormed: "auth.unauthenticated",
       },
-      mine: { preferences: none, version: 0 },
+      mine: unsaved,
       theirs: {
         preferences: { ...none, focusRules: ["Theirs"] },
         version: 1,
@@ -516,11 +556,11 @@ describe("a person's Home choices", slow, () => {
     expect({
       refused: new Set(refused),
       badVersions: new Set(badVersions),
-      kept: await me.api.home.preferences(),
+      kept: await topicsOf(me),
     }).toStrictEqual({
       refused: new Set(["home.invalid_preferences"]),
       badVersions: new Set(["home.invalid_preferences"]),
-      kept: { preferences: none, version: 0 },
+      kept: unsaved,
     });
   });
 

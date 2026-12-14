@@ -47,6 +47,9 @@ import { connectDb } from "./test-env.ts";
 //   did with it can't be kept.
 // - A connection they chose and can no longer use is read, because it was
 //   checked when they chose it and not when the brief is made.
+// - Before their first save, Home reads other than what it shows them, so
+//   the first save stores something they didn't see; after it, a
+//   connection added later, or one they switched off, is read anyway.
 // - Another person's mail or calendar reaches their brief, by naming a
 //   connection that isn't theirs.
 // - Someone other than the person, an admin among them, reads or writes
@@ -711,6 +714,78 @@ describe("a person's Home brief", slow, () => {
         { connectionId: empty, items: 0, synced: false },
       ],
       unreachable: 1,
+      sentGone: false,
+    });
+  });
+
+  it("reads every connection they can use until they first save, the same ones Home shows them, and after it only what they kept", async () => {
+    const me = await signedInApi(idp, "user");
+    const { id: gmail } = await connectorConnection([], me.userId);
+    const { id: outlook } = await connectorConnection([], me.userId);
+    const { id: lost } = await connectorConnection([], me.userId);
+    await aMail(me, gmail);
+    await aMail(me, outlook);
+    await aMail(me, lost, "Please call back. marker-gone");
+    await connectDb()
+      .prepare("UPDATE connections SET status = 'disconnected' WHERE id = ?")
+      .bind(lost)
+      .run();
+    const asked = await briefing(() => plainAnswer);
+    const readFrom = (
+      made: Awaited<ReturnType<typeof me.api.home.makeBrief>>
+    ) =>
+      (made.brief?.sources ?? [])
+        .map(({ connectionId }) => connectionId)
+        .toSorted();
+
+    const shown = await me.api.home.preferences();
+    const unsaved = await me.api.home.makeBrief();
+    const saved = await me.api.home.setPreferences(shown.preferences, 0);
+    // Added after their first save: off until they switch it on.
+    const { id: later } = await connectorConnection([], me.userId);
+    await aMail(me, later);
+    const afterSave = await me.api.home.preferences();
+    const keptRead = await me.api.home.makeBrief();
+    await me.api.home.setPreferences(
+      { ...shown.preferences, enabledConnectionIds: [] },
+      saved.version
+    );
+    const noneRead = await me.api.home.makeBrief();
+
+    const both = [gmail, outlook].toSorted();
+    expect({
+      shown: {
+        ...shown,
+        preferences: {
+          ...shown.preferences,
+          enabledConnectionIds:
+            shown.preferences.enabledConnectionIds.toSorted(),
+        },
+      },
+      unsaved: readFrom(unsaved),
+      unreachable: unsaved.brief?.unreachable,
+      saved,
+      afterSave: afterSave.preferences.enabledConnectionIds.toSorted(),
+      keptRead: readFrom(keptRead),
+      noneRead: readFrom(noneRead),
+      sentGone: asked().some((call) =>
+        JSON.stringify(call.body).includes("marker-gone")
+      ),
+    }).toStrictEqual({
+      shown: {
+        preferences: {
+          enabledConnectionIds: both,
+          focusRules: [],
+          muteRules: [],
+        },
+        version: 0,
+      },
+      unsaved: both,
+      unreachable: 0,
+      saved: { preferences: shown.preferences, version: 1 },
+      afterSave: both,
+      keptRead: both,
+      noneRead: [],
       sentGone: false,
     });
   });

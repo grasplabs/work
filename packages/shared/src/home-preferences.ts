@@ -8,9 +8,10 @@ import { oneLineText } from "./members.ts";
 // What a person chose for their Home: the topics to show them and to leave
 // out, and the connections Home may read for them. Their own, kept only in
 // their own Workspace object (core's workspace.ts) and never read for
-// anyone else. A connection they chose and can no longer reach is left out
-// whenever the choices are read: a choice never outlives the person's
-// access to what it names.
+// anyone else. Until their first save every connection they can use is
+// on; after it, only what they kept. A connection they chose and can no
+// longer reach is left out whenever the choices are read: a choice never
+// outlives the person's access to what it names.
 
 /** The bounds of a person's Home choices. */
 export const homePreferencesLimits = {
@@ -65,7 +66,9 @@ const rulesSchema = z
 export const homePreferencesSchema = z.strictObject({
   /**
    * The connections Home may read for them, by ID, each one they can
-   * use. Empty for none: only a connection named here is ever read.
+   * use. Once saved, only a connection named here is ever read, and empty
+   * is none; before their first save, Home reads every connection they
+   * can use, and shows them so (core's home-rpc.ts).
    */
   enabledConnectionIds: z
     .array(connectionIdSchema)
@@ -80,7 +83,11 @@ export const homePreferencesSchema = z.strictObject({
 });
 export type HomePreferences = z.output<typeof homePreferencesSchema>;
 
-/** A person's choices before they chose any. */
+/**
+ * A person's choices as kept before they saved any (version 0). Not what
+ * Home reads then: that is every connection they can use (core's
+ * home-rpc.ts).
+ */
 export const noHomePreferences: HomePreferences = {
   enabledConnectionIds: [],
   focusRules: [],
@@ -231,8 +238,8 @@ export interface HomeApi {
   /** Their last brief, and whether one is being made or can be. */
   brief: () => Promise<HomeBriefView>;
   /**
-   * Makes a new brief from what Grasp synced from the connections they
-   * chose and can still use, and keeps it in place of the last. Refused
+   * Makes a new brief from what Grasp synced from the connections Home
+   * reads for them (`preferences`) and they can still use, and keeps it in place of the last. Refused
    * while one is being made (`home.brief_running`); one that fails keeps
    * the last (`home.brief_failed`, or the model's own refusal).
    */

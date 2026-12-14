@@ -2,6 +2,7 @@ import { actorOf } from "@grasp-os/shared/audit";
 import { authErrors, isExpectedError } from "@grasp-os/shared/errors";
 import {
   homePreferencesErrors,
+  homePreferencesLimits,
   homePreferencesSchema,
   homePreferencesVersionSchema,
 } from "@grasp-os/shared/home-preferences";
@@ -9,6 +10,7 @@ import type {
   ChoosableConnection,
   HomeApi,
   HomeBriefView,
+  HomePreferences,
   HomePreferencesView,
 } from "@grasp-os/shared/home-preferences";
 import { connectionIdSchema } from "@grasp-os/shared/ids";
@@ -43,7 +45,9 @@ import { readsWithoutGrant, sharedFor } from "./ungranted-reads.ts";
 // their own, or shared with an audience that holds them (`sharedFor`,
 // `readsWithoutGrant`). Checked when they save and again whenever the
 // choices are read; if what it reads can't be read, neither are the
-// choices.
+// choices. Until they first save, every one of those is on
+// (`homeChoicesOf`); after it, only what they kept, so a connection added
+// later stays off until they switch it on.
 
 /**
  * The connections `person` may have Home read now, by ID: the rule above,
@@ -76,6 +80,27 @@ const usableBy = async (
     })
   );
 };
+
+/**
+ * What Home reads for a person: before their first save (version 0),
+ * every connection they may use now, as the chat's agent reads them with
+ * no grant; after it, what they kept, and an empty list is none. Both the
+ * choices they are shown and the brief go by this, so the first save
+ * stores what they saw. A connection they may no longer use is left out
+ * where it is read, never here.
+ */
+const homeChoicesOf = (
+  kept: HomePreferencesView,
+  usable: ReadonlyMap<string, ChoosableConnection>
+): HomePreferences =>
+  kept.version === 0
+    ? {
+        ...kept.preferences,
+        enabledConnectionIds: [...usable.values()]
+          .map(({ id }) => id)
+          .slice(0, homePreferencesLimits.maxConnections),
+      }
+    : kept.preferences;
 
 /** That an erasure of `userId` is recorded, as SQL. */
 const erasedSql = (userId: string): SQL =>
@@ -114,17 +139,18 @@ export class HomeRpc extends CoreRpcTarget implements HomeApi {
         this.#own(person).homePreferences(person.userId),
         usableBy(this.#env, person),
       ]);
+      const choices = homeChoicesOf(kept, usable);
       return {
         version: kept.version,
         preferences: {
-          ...kept.preferences,
+          ...choices,
           // A connection they may no longer read is left out here, never
           // deleted from what they chose: should they be let use it again
           // (an audience widened again, a connection signed in to again),
           // it is theirs to read once more, as the Brain keeps a shared
           // connection's reads through a narrowed audience.
-          enabledConnectionIds: kept.preferences.enabledConnectionIds.filter(
-            (id) => usable.has(id)
+          enabledConnectionIds: choices.enabledConnectionIds.filter((id) =>
+            usable.has(id)
           ),
         },
       };
@@ -226,7 +252,7 @@ export class HomeRpc extends CoreRpcTarget implements HomeApi {
         const brief = await makeHomeBrief(
           this.#env,
           person,
-          kept.preferences,
+          homeChoicesOf(kept, usable),
           usable,
           new Date()
         );
