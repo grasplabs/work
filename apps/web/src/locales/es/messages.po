@@ -6139,10 +6139,6 @@ msgstr "Conéctala con una clave de {app}. Grasp guarda el acceso en tu implemen
 msgid "Connect it with a key from {app}. It is connected once, for everyone: your organization uses it through the permissions you grant."
 msgstr "Conéctala con una clave de {app}. Se conecta una sola vez, para todos: tu organización la usa mediante los permisos que concedes."
 
-#: src/routes/_shell.connectors.index.tsx
-msgid "Connect the tools your work runs on, so Grasp can read and act across them."
-msgstr "Conecta las herramientas con las que trabajas para que Grasp pueda leerlas y actuar en ellas."
-
 #: src/chat/home-starters.ts
 msgid "Connect your mail"
 msgstr "Conecta tu correo"
@@ -6706,6 +6702,10 @@ msgstr "Crear tabla"
 #: src/settings/teams.tsx
 msgid "Create team"
 msgstr "Crear equipo"
+
+#: src/connections/descriptions.ts
+msgid "Create, review, and update team designs"
+msgstr "Crea, revisa y actualiza diseños del equipo"
 
 #: src/activity/audit-words.ts
 msgid "Created a collection"
@@ -9871,6 +9871,10 @@ msgstr "Se rinde tras"
 msgid "Gives up after {time}"
 msgstr "Se rinde tras {time}"
 
+#: src/connections/descriptions.ts
+msgid "Gmail, Google Calendar, and Drive files"
+msgstr "Gmail, Google Calendar y archivos de Drive"
+
 #: src/chat/home-starters.ts
 msgid "Go through my inbox and calendar for today: what needs a reply first, and which meetings should I prepare for?"
 msgstr "Revisa mi bandeja de entrada y mi calendario de hoy: ¿qué necesita respuesta primero y para qué reuniones debo prepararme?"
@@ -11409,6 +11413,10 @@ msgstr "Insertar datos en {label}"
 #: src/workflows/workflow-rows.tsx
 msgid "Inspect"
 msgstr "Inspeccionar"
+
+#: src/connections/descriptions.ts
+msgid "Inspect errors, stack traces, and releases"
+msgstr "Revisa errores, trazas de pila y versiones"
 
 #: src/activity/audit-words.ts
 msgid "Installed Grasp's skills with a release"
@@ -16033,6 +16041,10 @@ msgstr "Resultado"
 msgid "Outcome unknown"
 msgstr "Resultado desconocido"
 
+#: src/connections/descriptions.ts
+msgid "Outlook email, calendar, and OneDrive files"
+msgstr "Correo de Outlook, calendario y archivos de OneDrive"
+
 #: src/apps/resource-bindings.tsx
 msgid "Output"
 msgstr "Salida"
@@ -18851,6 +18863,10 @@ msgstr "Buscar acciones…"
 #: src/brain/brain-overview.tsx
 msgid "Search all spaces"
 msgstr "Buscar en todos los espacios"
+
+#: src/connections/descriptions.ts
+msgid "Search and update pages, wikis, and databases"
+msgstr "Busca y actualiza páginas, wikis y bases de datos"
 
 #: src/apps/apps-overview.tsx
 #: src/onboarding/connector-search.tsx
@@ -24295,6 +24311,10 @@ msgstr "Coste total"
 msgid "Track invoice approvals"
 msgstr "Seguir la aprobación de facturas"
 
+#: src/connections/descriptions.ts
+msgid "Track issues, cycles, and team projects"
+msgstr "Sigue issues, ciclos y proyectos del equipo"
+
 #: src/apps/app-ideas.ts
 msgid "Track open quotes"
 msgstr "Seguir las ofertas abiertas"
@@ -24810,29 +24830,9 @@ msgstr "Usa una dirección de correo de uno de los dominios con los que inicia s
 msgid "Use an OpenAI-compatible endpoint"
 msgstr "Usar un endpoint compatible con OpenAI"
 
-#: src/connections/descriptions.ts
-msgid "Use Canva in Grasp to find, review, and update your team's designs and assets."
-msgstr "Usa Canva en Grasp para encontrar, revisar y actualizar los diseños y recursos de tu equipo."
-
 #: src/apps/app-access-requests.tsx
 msgid "Use capital letters, digits and underscores, starting with a letter, and not a name the platform uses itself."
 msgstr "Use mayúsculas, dígitos y guiones bajos, empezando por una letra, y no un nombre que use la propia plataforma."
-
-#: src/connections/descriptions.ts
-msgid "Use Google Workspace in Grasp to search and draft Gmail messages, check Google Calendar, and work with files in Google Drive."
-msgstr "Usa Google Workspace en Grasp para buscar y redactar mensajes de Gmail, consultar Google Calendar y trabajar con archivos en Google Drive."
-
-#: src/connections/descriptions.ts
-msgid "Use Linear in Grasp to find, create, and update issues, cycles, and projects across your team."
-msgstr "Usa Linear en Grasp para encontrar, crear y actualizar issues, ciclos y proyectos de todo tu equipo."
-
-#: src/connections/descriptions.ts
-msgid "Use Microsoft 365 in Grasp to triage Outlook email, prepare for calendar meetings, and find or summarize files in OneDrive and SharePoint."
-msgstr "Usa Microsoft 365 en Grasp para clasificar el correo de Outlook, preparar las reuniones del calendario y encontrar o resumir archivos en OneDrive y SharePoint."
-
-#: src/connections/descriptions.ts
-msgid "Use Notion in Grasp to search, read, and update pages, wikis, and databases in your workspace."
-msgstr "Usa Notion en Grasp para buscar, leer y actualizar páginas, wikis y bases de datos de tu espacio de trabajo."
 
 #: src/onboarding/ai-choice.tsx
 msgid "Use our built-in system"
@@ -24841,10 +24841,6 @@ msgstr "Usar nuestro sistema"
 #: src/onboarding/setup-steps.tsx
 msgid "Use our built-in system, or your own API key."
 msgstr "Usa nuestro sistema integrado o tu propia clave API."
-
-#: src/connections/descriptions.ts
-msgid "Use Sentry in Grasp to inspect errors, stack traces, and releases without leaving chat."
-msgstr "Usa Sentry en Grasp para revisar errores, trazas de pila y versiones sin salir del chat."
 
 #: src/brain/skills-page.tsx
 msgid "Use the {title} skill: "
@@ -25670,10 +25666,6 @@ msgstr "Lo que se vio hacer a cinco o más personas del equipo:"
 #: src/interview/role.tsx
 msgid "What gets in the way"
 msgstr "Lo que estorba"
-
-#: src/brain/opportunities-frame.tsx
-msgid "What Grasp could automate, largest first."
-msgstr "Lo que Grasp podría automatizar, lo más grande primero."
 
 #: src/brain/brain-overview.tsx
 msgid "What Grasp could take on"

@@ -236,7 +236,7 @@ describe("filters, search and sections", () => {
 
   it("finds by name before what an app is for, whatever the case", () => {
     expect(find(all, "GOO").map(({ id }) => id)).toStrictEqual(["google"]);
-    expect(find(all, "sharepoint").map(({ id }) => id)).toStrictEqual([
+    expect(find(all, "onedrive").map(({ id }) => id)).toStrictEqual([
       "microsoft",
     ]);
     // Google by its name, Microsoft by its kind and what it is for.

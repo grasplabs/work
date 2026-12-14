@@ -43,15 +43,15 @@ describe(descriptionOf, () => {
     const inDutch = entries.map(descriptionOf);
     expect({ english, inDutch }).toStrictEqual({
       english: [
-        "Use Microsoft 365 in Grasp to triage Outlook email, prepare for calendar meetings, and find or summarize files in OneDrive and SharePoint.",
-        "Use Notion in Grasp to search, read, and update pages, wikis, and databases in your workspace.",
+        "Outlook email, calendar, and OneDrive files",
+        "Search and update pages, wikis, and databases",
         "A toolkit.",
         "Notion's toolkit.",
         null,
       ],
       inDutch: [
-        "Gebruik Microsoft 365 in Grasp om je Outlook-mail te sorteren, je voor te bereiden op agendaafspraken en bestanden in OneDrive en SharePoint te vinden of samen te vatten.",
-        "Gebruik Notion in Grasp om pagina's, wiki's en databases in je workspace te doorzoeken, te lezen en bij te werken.",
+        "Outlook-e-mail, agenda en OneDrive-bestanden",
+        "Doorzoek en werk pagina's, wiki's en databases bij",
         "A toolkit.",
         "Notion's toolkit.",
         null,

@@ -50,7 +50,7 @@ import { ProviderMark } from "./provider-mark.tsx";
 // opens it in the panel over the list; for one this person can connect, +, which opens the connect
 // dialog; for one an admin connects, a lock that says so. A word beside the name asks for attention
 // only where something needs someone, in amber; one not offered is muted instead and says why on
-// hover or focus. Rows stand one to four to a line by the page's width, edgeless until the pointer
+// hover or focus. Rows stand one or two to a line by the page's width, edgeless until the pointer
 // lights one, their words on the section title's start; a line's rows share its height, so the
 // grid stays even. A kind shows its first rows, then one line that names what follows and opens
 // the kind whole.
@@ -64,8 +64,7 @@ export type OpenApp = (key: string, row: HTMLElement | null) => void;
 const ring = `${sizes.ringWidth} solid ${colors.ring}`;
 
 // How many rows stand to a line, by the page's room (not the window: the sidebar and a docked chat
-// take from it): three on a laptop's or desktop's page, sidebar open or not; four only on a
-// widescreen's; two and one as it narrows.
+// take from it): two airy columns on desktop, one as it narrows.
 const columns = (count: number) => `repeat(${count}, minmax(0, 1fr))`;
 
 const styles = stylex.create({
@@ -75,12 +74,10 @@ const styles = stylex.create({
     display: "grid",
     gridTemplateColumns: {
       default: columns(1),
-      "@container (44rem <= width < 60rem)": columns(2),
-      "@container (60rem <= width < 100rem)": columns(3),
-      "@container (width >= 100rem)": columns(4),
+      "@container (width >= 44rem)": columns(2),
     },
-    columnGap: space["6"],
-    rowGap: space["1"],
+    columnGap: space["12"],
+    rowGap: space["2"],
     margin: 0,
     marginInline: `calc(-1 * ${space["3"]})`,
     padding: 0,
@@ -551,7 +548,7 @@ export const ConnectorSection = ({
 };
 
 /**
- * Rows of connectors, one to four to a line by the room there is, as one list named `label`. With `group`,
+ * Rows of connectors, one or two to a line by the room there is, as one list named `label`. With `group`,
  * the first `rowsShown`, then a line naming the next two and how many more, which opens the kind
  * whole.
  */

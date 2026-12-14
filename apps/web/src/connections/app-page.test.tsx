@@ -716,7 +716,7 @@ describe("changing what Grasp may do in a connected app", () => {
     );
     expect(marks).toStrictEqual(["drawn"]);
     expect(page === null ? "" : wordsOf(page)).toContain(
-      "Gebruik Notion in Grasp om pagina's, wiki's en databases in je workspace te doorzoeken, te lezen en bij te werken."
+      "Doorzoek en werk pagina's, wiki's en databases bij"
     );
   });
 

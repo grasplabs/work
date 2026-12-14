@@ -46,7 +46,6 @@ export const OpportunitiesFrame = ({
     {panel}
     <div {...stylex.props(brainStyles.wideColumn, styles.page)}>
       <PageHeader
-        description={<Trans>What Grasp could automate, largest first.</Trans>}
         title={
           title ?? (
             <Trans context="the Brain's opportunities page">
