@@ -962,7 +962,7 @@ export const ShareWithTeam = ({
     status,
     variant:
       status === "loading" || status === "success" || (changed && !blocked)
-        ? "success"
+        ? "default"
         : "outline",
     tooltip: blocked ? t`Open Publish to see what’s holding it up.` : undefined,
   } as const;

@@ -186,13 +186,15 @@ describe("Publish's dialog on a workflow's page", () => {
       shareHasIcon: share?.querySelector("svg") !== null,
       publishVariant: publishWide?.dataset.variant,
       publishHasIcon: publishWide?.querySelector("svg") !== null,
+      narrowVariant: publishNarrow?.dataset.variant,
       narrowSize: publishNarrow?.dataset.size,
       narrowHasIcon: publishNarrow?.querySelector("svg") !== null,
     }).toStrictEqual({
       shareVariant: "outline",
       shareHasIcon: false,
-      publishVariant: "success",
+      publishVariant: "default",
       publishHasIcon: false,
+      narrowVariant: "default",
       narrowSize: "icon-sm",
       narrowHasIcon: true,
     });

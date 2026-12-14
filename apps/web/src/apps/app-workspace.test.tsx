@@ -684,7 +684,7 @@ const shareWith = async (name: string): Promise<void> => {
 
 /** Whether `element` is the page's main action. */
 const highlighted = (element: HTMLElement): boolean =>
-  element.dataset.variant === "success";
+  element.dataset.variant === "default";
 
 /** Share, in the bar. */
 const shareButton = (): HTMLButtonElement => button("Share");
