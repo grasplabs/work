@@ -33,7 +33,7 @@ import { CoreRpcTarget } from "./rpc-target.ts";
 import { withPerson } from "./session-check.ts";
 import type { SessionCheck } from "./session-check.ts";
 import { outOfSubrequests } from "./subrequests.ts";
-import { readsWithoutGrant, sharedFor } from "./ungranted-reads.ts";
+import { ownedBy } from "./ungranted-reads.ts";
 
 // A person's own Home (@grasp-os/shared/home-preferences): what they chose
 // it shows and reads, kept in their own Workspace object, never in core's
@@ -41,15 +41,19 @@ import { readsWithoutGrant, sharedFor } from "./ungranted-reads.ts";
 // person's, by the user ID their session check returned: no call names
 // whose.
 //
-// Which connections they may choose is the rule the chat's agent reads by
-// with no grant (ungranted-reads.ts), not one of Home's own: an active
+// Home is the person's own: it shows and reads only what they connected
+// themself, never a shared connection, whose items are the company's
+// Brain's, not theirs. Which connections they may choose: an active
 // connection of an entry no admin hid (`offeredConnections`) that is
-// their own, or shared with an audience that holds them (`sharedFor`,
-// `readsWithoutGrant`). Checked when they save and again whenever the
-// choices are read; if what it reads can't be read, neither are the
+// their own (`ownedBy`, the one rule of whose a connection is, which the
+// chat's agent reads by too). Checked when they save and again whenever
+// the choices are read; if what it reads can't be read, neither are the
 // choices. Until they first save, every one of those is on
 // (`homeChoicesOf`); after it, only what they kept, so a connection added
-// later stays off until they switch it on.
+// later stays off until they switch it on. One they kept that is no
+// longer theirs to choose (a shared one, kept before Home was theirs
+// alone) stays stored and is left out wherever the choices are read: the
+// dialog neither shows it nor sends it back, so their next save drops it.
 
 /**
  * The connections `person` may have Home read now, by ID: the rule above,
@@ -59,15 +63,11 @@ const usableBy = async (
   env: Env,
   person: Identity
 ): Promise<Map<string, ChoosableConnection>> => {
-  const asConnect = await personOf(env, person);
-  const [offered, shared] = await Promise.all([
-    offeredConnections(env, asConnect),
-    sharedFor(env, person.userId),
-  ]);
+  const offered = await offeredConnections(env, await personOf(env, person));
   return new Map(
     offered.flatMap((connection) => {
       const id = connectionIdSchema.safeParse(connection.id);
-      return id.success && readsWithoutGrant(connection, person.userId, shared)
+      return id.success && ownedBy(connection, person.userId)
         ? [
             [
               id.data,
@@ -85,8 +85,7 @@ const usableBy = async (
 
 /**
  * What Home reads for a person: before their first save (version 0),
- * every connection they may use now, as the chat's agent reads them with
- * no grant; after it, what they kept, and an empty list is none. Both the
+ * every connection of their own they may use now; after it, what they kept, and an empty list is none. Both the
  * choices they are shown and the brief go by this, so the first save
  * stores what they saw. A connection they may no longer use is left out
  * where it is read, never here.
@@ -146,11 +145,11 @@ export class HomeRpc extends CoreRpcTarget implements HomeApi {
         version: kept.version,
         preferences: {
           ...choices,
-          // A connection they may no longer read is left out here, never
-          // deleted from what they chose: should they be let use it again
-          // (an audience widened again, a connection signed in to again),
-          // it is theirs to read once more, as the Brain keeps a shared
-          // connection's reads through a narrowed audience.
+          // A connection they may no longer choose is left out here, never
+          // deleted from what they chose: one signed in to again, or no
+          // longer hidden, is theirs to read once more. A shared one kept
+          // before Home was theirs alone never is: the dialog doesn't
+          // show it or send it back, so their next save drops it.
           enabledConnectionIds: choices.enabledConnectionIds.filter((id) =>
             usable.has(id)
           ),

@@ -23,19 +23,21 @@ import { connectDb } from "./test-env.ts";
 // fail, attacks included, first:
 //
 // - Before their first save, the choices read as other than every
-//   connection they may use now (one they may not, or none), or the first
-//   save stores other than what was sent.
+//   connection of their own they may use now (one they may not, a shared
+//   one, or none), or the first save stores other than what was sent.
 // - Someone reads or writes another person's choices: by a call that names
 //   a person, a field more in what they save, or a core caller handing
 //   one person's ID to another's object (a forged owner).
-// - Someone chooses a connection they may not read with no grant: another
-//   person's own, a shared one whose audience is nobody or a team they
-//   aren't in, one of an entry an admin hid, one that waits for someone to
-//   sign in again, or one there isn't, so whatever reads the choices later
-//   reads it for them; or learns from the refusal which of those it was.
-// - One they may no longer read (disconnected, its audience narrowed)
-//   still reads as chosen; or, when what they may read can't be read,
-//   everything they once chose does.
+// - Someone chooses a connection that isn't their own: another person's,
+//   a shared one (whatever its audience: Home is theirs alone, the
+//   company's items are the Brain's), one of an entry an admin hid, one
+//   that waits for someone to sign in again, or one there isn't, so
+//   whatever reads the choices later reads it for them; or learns from
+//   the refusal which of those it was.
+// - One they may no longer choose (disconnected, or a shared one kept
+//   before Home was theirs alone) still reads as chosen, or keeps every
+//   later save from going through; or, when what they may read can't be
+//   read, everything they once chose does.
 // - A window that read the choices before another saved overwrites the
 //   newer ones, an undo widens what was narrowed since, or two saves at
 //   once both win.
@@ -197,17 +199,18 @@ const erasuresUnreadAfterSave = (): Env => {
 };
 
 describe("a person's Home choices", slow, () => {
-  it("are every connection they may use until saved, then what they saved, theirs on every connection, and nobody else's", async () => {
+  it("are every connection of their own until saved, never a shared one, then what they saved, theirs on every connection, and nobody else's", async () => {
     await noSharedReads();
     const me = await signedInApi(idp, "user");
     const other = await signedInApi(idp, "user");
     const mine = await ownConnection(me.userId);
-    const shared = await sharedConnection("everyone");
+    const alsoMine = await ownConnection(me.userId);
+    await sharedConnection("everyone");
 
     const first = await me.api.home.preferences();
     const saved = await me.api.home.setPreferences(
       {
-        enabledConnectionIds: [mine, shared],
+        enabledConnectionIds: [mine, alsoMine],
         focusRules: ["Invoices"],
         muteRules: ["Newsletters"],
       },
@@ -231,27 +234,24 @@ describe("a person's Home choices", slow, () => {
       first: {
         preferences: {
           ...none,
-          enabledConnectionIds: [mine, shared].toSorted(),
+          enabledConnectionIds: [mine, alsoMine].toSorted(),
         },
         version: 0,
       },
       saved: {
         preferences: {
-          enabledConnectionIds: [mine, shared],
+          enabledConnectionIds: [mine, alsoMine],
           focusRules: ["Invoices"],
           muteRules: ["Newsletters"],
         },
         version: 1,
       },
       elsewhere: saved,
-      theirs: {
-        preferences: { ...none, enabledConnectionIds: [shared] },
-        version: 0,
-      },
+      theirs: { preferences: none, version: 0 },
     });
   });
 
-  it("list and take only a connection they may read with no grant, and say the same of every other", async () => {
+  it("list and take only a connection of their own, and say the same of every other, shared ones their audience holds them in among them", async () => {
     await noSharedReads();
     const admin = await signedInApi(idp, "admin");
     const me = await signedInApi(idp, "user");
@@ -262,7 +262,7 @@ describe("a person's Home choices", slow, () => {
     await hideEntryOf(hidden);
     const waiting = await ownConnection(me.userId);
     await statusOf(waiting, "needs_reauth");
-    const ofMyTeam = await sharedConnection({ teamId: myTeam });
+    const usable = await ownConnection(me.userId);
 
     const refusedFor = async (id: string) =>
       await outcome(
@@ -270,6 +270,8 @@ describe("a person's Home choices", slow, () => {
       );
     const made = {
       theirs: await ownConnection(other.userId),
+      ofEveryone: await sharedConnection("everyone"),
+      ofMyTeam: await sharedConnection({ teamId: myTeam }),
       audienceNobody: await sharedConnection("nobody"),
       otherTeam: await sharedConnection({ teamId: theirTeam }),
       hidden,
@@ -287,7 +289,7 @@ describe("a person's Home choices", slow, () => {
         )
       )
     );
-    const ours = new Set([...Object.values(made), ofMyTeam]);
+    const ours = new Set([...Object.values(made), usable]);
     const choosable = await me.api.home.choosable();
 
     expect({
@@ -299,13 +301,15 @@ describe("a person's Home choices", slow, () => {
           version,
           ids: preferences.enabledConnectionIds.filter((id) => ours.has(id)),
         })),
-      ofMyTeam: await me.api.home.setPreferences(
-        { ...none, enabledConnectionIds: [ofMyTeam] },
+      usable: await me.api.home.setPreferences(
+        { ...none, enabledConnectionIds: [usable] },
         0
       ),
     }).toStrictEqual({
       refused: {
         theirs: "home.connection_not_accessible",
+        ofEveryone: "home.connection_not_accessible",
+        ofMyTeam: "home.connection_not_accessible",
         audienceNobody: "home.connection_not_accessible",
         otherTeam: "home.connection_not_accessible",
         hidden: "home.connection_not_accessible",
@@ -313,10 +317,10 @@ describe("a person's Home choices", slow, () => {
         erasing: "home.connection_not_accessible",
         none: "home.connection_not_accessible",
       },
-      listed: [ofMyTeam],
-      kept: { version: 0, ids: [ofMyTeam] },
-      ofMyTeam: {
-        preferences: { ...none, enabledConnectionIds: [ofMyTeam] },
+      listed: [usable],
+      kept: { version: 0, ids: [usable] },
+      usable: {
+        preferences: { ...none, enabledConnectionIds: [usable] },
         version: 1,
       },
     });
@@ -378,37 +382,54 @@ describe("a person's Home choices", slow, () => {
     });
   });
 
-  it("leave out a connection they may no longer read, and refuse to save it again", async () => {
-    const admin = await signedInApi(idp, "admin");
+  it("leave out a connection they may no longer choose, a shared one kept before Home was theirs alone among them, refuse to save it again, and save what they are shown", async () => {
     const me = await signedInApi(idp, "user");
     const kept = await ownConnection(me.userId);
     const lost = await ownConnection(me.userId);
-    const narrowed = await sharedConnection("everyone");
+    const shared = await sharedConnection("everyone");
     const waiting = await ownConnection(me.userId);
     await me.api.home.setPreferences(
-      { ...none, enabledConnectionIds: [kept, lost, narrowed, waiting] },
+      { ...none, enabledConnectionIds: [kept, lost, waiting] },
       0
+    );
+    // Kept as a save before Home was theirs alone kept it: with a shared
+    // connection among them.
+    await objectOf(me).saveHomePreferences(
+      me.userId,
+      { ...none, enabledConnectionIds: [kept, lost, shared, waiting] },
+      1,
+      { type: "person", userId: me.userId },
+      []
     );
 
     await statusOf(lost, "disconnected");
-    await audienceOf(narrowed, { teamId: await newTeam(admin, []) });
     await statusOf(waiting, "needs_reauth");
     const read = await me.api.home.preferences();
+    const again = await outcome(
+      me.api.home.setPreferences(
+        { ...none, enabledConnectionIds: [kept, shared] },
+        read.version
+      )
+    );
 
     expect({
       read,
-      again: await outcome(
-        me.api.home.setPreferences(
-          { ...none, enabledConnectionIds: [kept, narrowed] },
-          read.version
-        )
+      again,
+      // What the dialog sends back is what it was shown.
+      savedShown: await me.api.home.setPreferences(
+        read.preferences,
+        read.version
       ),
     }).toStrictEqual({
       read: {
         preferences: { ...none, enabledConnectionIds: [kept] },
-        version: 1,
+        version: 2,
       },
       again: "home.connection_not_accessible",
+      savedShown: {
+        preferences: { ...none, enabledConnectionIds: [kept] },
+        version: 3,
+      },
     });
   });
 
@@ -639,6 +660,8 @@ describe("a person's Home choices", slow, () => {
     await ownConnection(quitter.userId);
     await ownConnection(quitter.userId);
     await ownConnection(quitter.userId);
+    // Everyone may read it in the Brain: still not Home's to read.
+    await sharedConnection("everyone");
     const shownToKeeper = await keeper.api.home.preferences();
 
     const keeping = await auditedDuring(
@@ -668,7 +691,7 @@ describe("a person's Home choices", slow, () => {
   it("record a change of which connections Home may read, counted, and not one of topics alone", async () => {
     const me = await signedInApi(idp, "user");
     const first = await ownConnection(me.userId);
-    const second = await sharedConnection("everyone");
+    const second = await ownConnection(me.userId);
     await me.api.home.setPreferences(
       { ...none, enabledConnectionIds: [first] },
       0

@@ -12,6 +12,7 @@ import type {
   HomePreferences,
 } from "@grasp-os/shared/home-preferences";
 import type { ConnectionId } from "@grasp-os/shared/ids";
+import { modelErrors } from "@grasp-os/shared/models";
 import type { Identity } from "@grasp-os/shared/rpc";
 import type { SyncAbout } from "@grasp-os/shared/sync";
 import { z } from "zod";
@@ -25,7 +26,8 @@ import type {
 } from "./brain-next.ts";
 import { companyMidnightsBetween } from "./company-day.ts";
 import { connectionOwnersOf } from "./connections.ts";
-import { defaultModelOf, modelSettings, models } from "./models.ts";
+import { modelSettings, models } from "./models.ts";
+import { ownedBy } from "./ungranted-reads.ts";
 
 // A person's Home brief, made when they press for one (home-rpc.ts): their
 // meetings today and tomorrow, and the mail that waits for their answer,
@@ -36,7 +38,7 @@ import { defaultModelOf, modelSettings, models } from "./models.ts";
 // with each item (`SyncAbout`: a message's thread, sender, recipients,
 // whether they sent it and whether a machine did; an event's start, title
 // and whether their answer is pending), by the time they are about, on
-// the Brain's index of them (`listAboutAs`). Meetings come from those
+// the Brain's index of them (`ownSyncedReaderAs`). Meetings come from those
 // facts alone, with no model: their title, start and whether the person
 // still has to answer. Mail is grouped by thread; a thread whose latest
 // message the person sent, or a machine sent, is left out; of the most
@@ -90,14 +92,16 @@ import { defaultModelOf, modelSettings, models } from "./models.ts";
 //   nothing in core acts on it. At worst a hostile item words the brief
 //   badly, for the person who received it, as their own calendar or
 //   mailbox shows it to them.
-// - A connection they chose and can no longer use (removed from its
-//   audience, disconnected, hidden by an admin) is checked at each run,
-//   not when they chose it: only one they can use now is read.
-// - Another person's items: each read is theirs (the Brain's own reader
-//   rule, in its store's SQL), and the facts are kept only in their own
-//   store, of their own syncs, so naming a connection grants nothing; a
-//   connection that isn't their own isn't read at all, and gives no
-//   address to the model as theirs.
+// - A connection they chose and can no longer use (disconnected, hidden by
+//   an admin, or a shared one kept before Home was theirs alone) is
+//   checked at each run, not when they chose it: only one of their own
+//   they can use now is read.
+// - Another person's items, or the company's: Home is offered only the
+//   connections the person connected themself (home-rpc.ts), and every
+//   read is of their own store alone (`ownSyncedReaderAs`), never the
+//   shared Brain; the facts are kept only there, of their own syncs, so
+//   naming a connection grants nothing. Only an address connect keeps for
+//   a connection of their own is given to the model as theirs.
 // - An item deleted or erased between its listing and its read: left out,
 //   before the model is told of it.
 // - Staff or an admin reading someone's brief: it is kept only in that
@@ -154,7 +158,8 @@ const perConnection = {
  * their reader resolved once (`ownSyncedReaderAs`). The worst case of a
  * brief, in calls:
  *
- * - their reader, once: a D1 batch and connect's account reads, under 10;
+ * - their reader, once: a D1 batch, connect's account reads and one look
+ *   per 100 shared audiences at whose they are, under 10;
  * - whose each connection is (`connectionOwnersOf`): 1 per 100;
  * - the model's settings and the organization's days: under 5;
  * - `ownConnections` own connections, each at most one read of whether it
@@ -219,11 +224,9 @@ const smallWindow = { tokens: 32_000, answer: 4096 };
 export interface BriefConnection {
   id: ConnectionId;
   name: string;
-  /** Whether it is the person's own: only such a one keeps facts for them. */
-  mine: boolean;
   /**
    * The addresses the person sends from at it, in lower case, as connect
-   * keeps them (`connectionOwnersOf`): none for one that isn't their own.
+   * keeps them (`connectionOwnersOf`).
    */
   own: ReadonlySet<string>;
 }
@@ -884,7 +887,7 @@ const ownAddressesOf = (
 ): Map<string, ReadonlySet<string>> =>
   new Map(
     owners.flatMap((owner) =>
-      owner.ownerUserId === personId
+      ownedBy(owner, personId)
         ? [
             [
               owner.id,
@@ -921,9 +924,15 @@ export const makeHomeBrief = async (
   usable: ReadonlyMap<string, ChoosableConnection>,
   now: Date
 ): Promise<HomeBrief> => {
-  // A brief is made with the organization's model, so none is made while
-  // it has none, whatever there is to brief on (`HomeBriefView.canMake`).
-  defaultModelOf(await modelSettings(env));
+  // The brief's one model call is a small one (`models(env).small`: the
+  // organization's model for small tasks, `smallModelOf`), which has a
+  // model exactly when the organization has any. So none is made while it
+  // has none, whatever there is to brief on, and nothing is read first:
+  // the rule `HomeBriefView.canMake` shows.
+  const settings = await modelSettings(env);
+  if (settings.models.length === 0) {
+    throw modelErrors.create("model.no_provider");
+  }
   const ids = preferences.enabledConnectionIds.filter((id) => usable.has(id));
   const owners = await connectionOwnersOf(env, ids);
   const owned = ownAddressesOf(person.userId, owners);
@@ -936,7 +945,6 @@ export const makeHomeBrief = async (
           {
             id,
             name: connection.name,
-            mine: own !== undefined,
             own: own ?? new Set<string>(),
           },
         ];
@@ -950,11 +958,6 @@ export const makeHomeBrief = async (
     mail: { threads: [], messages: 0, more: false },
   };
   const reads = await inTurns(chosen, async (connection) => {
-    // Another's or a shared connection keeps nothing in their own store:
-    // not read at all.
-    if (!connection.mine) {
-      return { connection, ...nothing, synced: false };
-    }
     // Past the brief's bound: not read, and said so.
     if (!take(budget, "ownConnections")) {
       return {

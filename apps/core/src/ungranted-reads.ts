@@ -66,16 +66,25 @@ export const sharedFor = async (
 };
 
 /**
+ * Whether `owner` is a connection `personId` connected themself: their
+ * own, as connect records whose it is. A shared one is no one's.
+ */
+export const ownedBy = (
+  owner: Pick<ConnectionOwner, "ownerUserId">,
+  personId: string
+): boolean => owner.ownerUserId === personId;
+
+/**
  * Whether `owner` is a connection `personId` uses with no grant, as far
- * as whose it is: their own, or shared with an audience in `shared`
- * (`sharedFor`). Its status is the caller's to judge.
+ * as whose it is: their own (`ownedBy`), or shared with an audience in
+ * `shared` (`sharedFor`). Its status is the caller's to judge.
  */
 export const readsWithoutGrant = (
   owner: Pick<ConnectionOwner, "id" | "ownerUserId">,
   personId: string,
   shared: ReadonlySet<string>
 ): boolean =>
-  owner.ownerUserId === personId ||
+  ownedBy(owner, personId) ||
   (owner.ownerUserId === null && shared.has(owner.id));
 
 /**

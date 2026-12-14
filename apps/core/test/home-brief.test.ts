@@ -256,6 +256,12 @@ const countedService = (binding: object, calls: string[]): object =>
 const longAddress = (index: number): string =>
   `${"a".repeat(60)}${index}@${"b".repeat(60)}.${"c".repeat(60)}.${"d".repeat(55)}.test`;
 
+/** The model a provider request named, as the provider's API names it. */
+const modelOf = (body: unknown): unknown =>
+  typeof body === "object" && body !== null && "model" in body
+    ? body.model
+    : undefined;
+
 /** A provider answering every brief with `reply`; the briefs asked of it. */
 const briefing = async (
   reply: (
@@ -1049,10 +1055,12 @@ describe("a person's Home brief", slow, () => {
     });
   });
 
-  it("makes a brief of a never-saved person with many connections in a bounded number of calls, reading none that isn't theirs", async () => {
+  it("makes a never-saved person's brief from their own connections alone, on the small model, in a bounded number of calls, with nothing shared read or told", async () => {
     const me = await signedInApi(idp, "user");
     await worksIn("Europe/Amsterdam");
-    const now = new Date("2027-03-10T12:00:00Z");
+    // Within today and tomorrow, whenever the test runs: only counts are
+    // compared, never a time.
+    const base = Date.now();
     const own: string[] = [];
     for (let made = 0; made < 3; made += 1) {
       // oxlint-disable-next-line no-await-in-loop -- one connection at a time
@@ -1064,7 +1072,10 @@ describe("a person's Home brief", slow, () => {
           me.userId,
           id,
           `Title: Pitch ${made}.${index}`,
-          event(tomorrowAt(index), `Pitch ${made}.${index}`)
+          event(
+            new Date(base + (index + 1) * 60_000).toISOString(),
+            `Pitch ${made}.${index}`
+          )
         );
       }
       for (let index = 0; index < 25; index += 1) {
@@ -1081,20 +1092,14 @@ describe("a person's Home brief", slow, () => {
           mailText({ ...fields, body: `Can you answer ${index}?` }),
           message({
             ...fields,
-            at: new Date(now.getTime() - (index + 1) * 60_000),
+            at: new Date(base - (index + 1) * 60_000),
             thread: `${made}.${index}`,
           })
         );
       }
     }
-    const shared: string[] = [];
-    for (let made = 0; made < 40; made += 1) {
-      // oxlint-disable-next-line no-await-in-loop -- one connection at a time
-      const { id } = await connectorConnection([]);
-      shared.push(id);
-    }
-    await briefing(() => allWait);
-    const made = async (ids: readonly string[]) => {
+    const asked = await briefing(() => allWait);
+    const made = async () => {
       const calls: { brain: string[]; connect: string[] } = {
         brain: [],
         connect: [],
@@ -1110,36 +1115,65 @@ describe("a person's Home brief", slow, () => {
         // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- see SAFETY
         CONNECT: countedService(env.CONNECT, calls.connect) as Env["CONNECT"],
       };
-      const brief = await makeHomeBrief(
-        counted,
-        await me.api.whoami(),
-        reading(ids),
-        usableAs(ids.map((id) => ({ id, account: null }))),
-        now
-      );
-      return { brief, calls: calls.brain.length + calls.connect.length };
+      const { core } = await openRpc(me.session, { coreEnv: counted });
+      const view = await core.authenticate().home.makeBrief();
+      return { view, ...calls };
     };
 
-    const ownOnly = await made(own);
-    const all = await made([...shared, ...own]);
+    const ownOnly = await made();
+    // Forty shared connections everyone may read, each with an item in the
+    // company's Brain that everyone may read.
+    const shared: string[] = [];
+    for (let index = 0; index < 40; index += 1) {
+      // oxlint-disable-next-line no-await-in-loop -- one connection at a time
+      const { id } = await connectorConnection([]);
+      shared.push(id);
+      // oxlint-disable-next-line no-await-in-loop -- as above
+      await env.DB.prepare(
+        "INSERT INTO connection_brain_audiences (connection_id, team_id, changed_by, changed_at) VALUES (?, NULL, 'test-admin', ?)"
+      )
+        .bind(id, Date.now())
+        .run();
+      // oxlint-disable-next-line no-await-in-loop -- as above
+      await addSource(env, {
+        source: { producer: "sync", id: `${id}/1/${crypto.randomUUID()}` },
+        change: crypto.randomUUID(),
+        text: "From: lena@customer.test\n\nThe company's marker-shared",
+        readers: { kind: "everyone" },
+      });
+    }
+    const all = await made();
+    const told = JSON.stringify(asked().map(({ body }) => body));
+    const { entries = [], sources = [] } = all.view.brief ?? {};
 
     expect({
-      // The bound of a brief (home-brief.ts `briefReads`), and what forty
-      // shared connections add to it: nothing.
-      withinBound: all.calls <= 150,
-      sharedAdd: all.calls - ownOnly.calls,
-      meetings: all.brief.entries.filter(({ kind }) => kind === "meeting")
-        .length,
-      replies: all.brief.entries.filter(({ kind }) => kind === "reply").length,
-      sharedRead: all.brief.sources
-        .filter(({ connectionId }) => shared.includes(connectionId))
-        .some(({ items, synced: s }) => items > 0 || s),
+      // A brief and what home-rpc.ts reads around it (home-brief.ts
+      // `briefReads`), and what forty shared connections add: no read of
+      // the Brain, and of connect only the one look at whose audiences
+      // hold the person, as their reader is resolved (`personReaderOf`).
+      withinBound: all.brain.length + all.connect.length <= 200,
+      brainAdded: all.brain.length - ownOnly.brain.length,
+      connectAdded: all.connect.filter(
+        (call) => !ownOnly.connect.includes(call)
+      ),
+      connectAddedCount: all.connect.length - ownOnly.connect.length,
+      meetings: entries.filter(({ kind }) => kind === "meeting").length,
+      replies: entries.filter(({ kind }) => kind === "reply").length,
+      listed: sources.map(({ connectionId }) => connectionId).toSorted(),
+      // The organization's model for small tasks: the default is Claude
+      // Sonnet 4.5, so Anthropic's newest generation's cheapest.
+      models: [...new Set(asked().map(({ body }) => modelOf(body)))],
+      sharedTold: told.includes("marker-shared"),
     }).toStrictEqual({
       withinBound: true,
-      sharedAdd: 0,
+      brainAdded: 0,
+      connectAdded: [],
+      connectAddedCount: 1,
       meetings: 12,
       replies: 12,
-      sharedRead: false,
+      listed: own.toSorted(),
+      models: ["claude-haiku-5-5"],
+      sharedTold: false,
     });
   });
 
