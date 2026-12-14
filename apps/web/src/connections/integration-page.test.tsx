@@ -1928,7 +1928,7 @@ describe("the Connectors pages, back from a sign-in", () => {
     expect({ overview, settings, back }).toStrictEqual({
       overview: {
         headings: ["HubSpot"],
-        under: "Composio·Other·Connected",
+        under: "Composio·Other",
         accounts: 0,
         tools: false,
         hero: true,
@@ -1943,7 +1943,7 @@ describe("the Connectors pages, back from a sign-in", () => {
       },
       back: {
         headings: ["HubSpot"],
-        under: "Composio·Other·Connected",
+        under: "Composio·Other",
         accounts: 0,
         tools: false,
         hero: true,
@@ -2000,7 +2000,7 @@ describe("the Connectors pages, back from a sign-in", () => {
       facts,
       questions: questions.map((each) => each.slice(0, 40)),
     }).toStrictEqual({
-      head: "Built-in·Outlook, OneDrive, and SharePoint·Connected",
+      head: "Built-in·Outlook, OneDrive, and SharePoint",
       facts: {
         Permissions:
           "Reads run on their own · changes ask firstManage in Settings",

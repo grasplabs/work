@@ -1687,6 +1687,11 @@ msgctxt "when a workflow run started, and who started it"
 msgid "{started} · by {who}"
 msgstr "{started} · von {who}"
 
+#. Accessible name of the Connected button that disconnects on press: its current state and its action.
+#: src/connections/app-page.tsx
+msgid "{state}. {action}"
+msgstr "{state}. {action}"
+
 #: src/brain/brain.ts
 msgid "{statements, plural, one {# statement: {breakdown}} other {# statements: {breakdown}}}"
 msgstr "{statements, plural, one {# Aussage: {breakdown}} other {# Aussagen: {breakdown}}}"
@@ -5699,6 +5704,10 @@ msgstr "Wählen Sie, was Grasp in {app} darf, und geben Sie dann den Schlüssel 
 msgid "Choose what Grasp may do in {app}, then sign in there."
 msgstr "Wählen Sie, was Grasp in {app} darf, und melden Sie sich dann dort an."
 
+#: src/connections/app-page.tsx
+msgid "Choose which account to disconnect."
+msgstr "Wählen Sie aus, welches Konto getrennt werden soll."
+
 #: src/agents/new-agent.tsx
 msgid "Choose which workspace connections and permissions it may use."
 msgstr "Wähle, welche Workspace-Verbindungen und Berechtigungen er nutzen darf."
@@ -7667,6 +7676,7 @@ msgstr "Einen Entwurf verworfen"
 msgid "Disconnect"
 msgstr "Trennen"
 
+#: src/connections/app-page.tsx
 #: src/connections/connection-list.tsx
 msgid "Disconnect {label}"
 msgstr "{label} trennen"
@@ -9646,6 +9656,7 @@ msgstr "Für Personen ab 18 Jahren. Die Teilnahme ist freiwillig. Grasp nutzt, w
 msgid "For schedules and the times Grasp shows"
 msgstr "Für Zeitpläne und die Uhrzeiten, die Grasp anzeigt"
 
+#: src/connections/app-page.tsx
 #: src/connections/scope-cards.tsx
 msgid "For the company"
 msgstr "Für die Firma"
@@ -20231,6 +20242,7 @@ msgid "Someone it is no longer shared with"
 msgstr "Jemand, mit dem sie nicht mehr geteilt ist"
 
 #: src/connections/app-of.tsx
+#: src/connections/app-page.tsx
 msgid "Someone no longer here"
 msgstr "Jemand, der nicht mehr da ist"
 
@@ -24563,10 +24575,6 @@ msgstr "Probier eine andere Rolle"
 msgid "Try in chat"
 msgstr "Im Chat ausprobieren"
 
-#: src/connections/app-page.tsx
-msgid "Try now"
-msgstr "Jetzt ausprobieren"
-
 #: src/brain/brain-overview.tsx
 msgid "Try other words, or clear the search."
 msgstr "Versuchen Sie andere Wörter oder löschen Sie die Suche."
@@ -27112,6 +27120,7 @@ msgid "Yesterday {time}"
 msgstr "Gestern {time}"
 
 #: src/connections/app-of.tsx
+#: src/connections/app-page.tsx
 #: src/drafts/draft-history.tsx
 #: src/workflows/run-detail.tsx
 #: src/workflows/runs.tsx

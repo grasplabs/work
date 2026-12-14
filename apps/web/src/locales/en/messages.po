@@ -1687,6 +1687,11 @@ msgctxt "when a workflow run started, and who started it"
 msgid "{started} · by {who}"
 msgstr "{started} · by {who}"
 
+#. Accessible name of the Connected button that disconnects on press: its current state and its action.
+#: src/connections/app-page.tsx
+msgid "{state}. {action}"
+msgstr "{state}. {action}"
+
 #: src/brain/brain.ts
 msgid "{statements, plural, one {# statement: {breakdown}} other {# statements: {breakdown}}}"
 msgstr "{statements, plural, one {# statement: {breakdown}} other {# statements: {breakdown}}}"
@@ -5699,6 +5704,10 @@ msgstr "Choose what Grasp may do in {app}, then enter its key."
 msgid "Choose what Grasp may do in {app}, then sign in there."
 msgstr "Choose what Grasp may do in {app}, then sign in there."
 
+#: src/connections/app-page.tsx
+msgid "Choose which account to disconnect."
+msgstr "Choose which account to disconnect."
+
 #: src/agents/new-agent.tsx
 msgid "Choose which workspace connections and permissions it may use."
 msgstr "Choose which workspace connections and permissions it may use."
@@ -7667,6 +7676,7 @@ msgstr "Discarded a draft"
 msgid "Disconnect"
 msgstr "Disconnect"
 
+#: src/connections/app-page.tsx
 #: src/connections/connection-list.tsx
 msgid "Disconnect {label}"
 msgstr "Disconnect {label}"
@@ -9646,6 +9656,7 @@ msgstr "For people aged 18 or older. Taking part is optional. Grasp uses what yo
 msgid "For schedules and the times Grasp shows"
 msgstr "For schedules and the times Grasp shows"
 
+#: src/connections/app-page.tsx
 #: src/connections/scope-cards.tsx
 msgid "For the company"
 msgstr "For the company"
@@ -20231,6 +20242,7 @@ msgid "Someone it is no longer shared with"
 msgstr "Someone it is no longer shared with"
 
 #: src/connections/app-of.tsx
+#: src/connections/app-page.tsx
 msgid "Someone no longer here"
 msgstr "Someone no longer here"
 
@@ -24563,10 +24575,6 @@ msgstr "Try another role"
 msgid "Try in chat"
 msgstr "Try in chat"
 
-#: src/connections/app-page.tsx
-msgid "Try now"
-msgstr "Try now"
-
 #: src/brain/brain-overview.tsx
 msgid "Try other words, or clear the search."
 msgstr "Try other words, or clear the search."
@@ -27112,6 +27120,7 @@ msgid "Yesterday {time}"
 msgstr "Yesterday {time}"
 
 #: src/connections/app-of.tsx
+#: src/connections/app-page.tsx
 #: src/drafts/draft-history.tsx
 #: src/workflows/run-detail.tsx
 #: src/workflows/runs.tsx

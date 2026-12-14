@@ -3,9 +3,9 @@
 //
 // The overview:
 //   head      on the page's ground: the app's mark, its name and the host's one quiet line under it
-//             (what kind of app it is, how it stands), and its actions at the line's end: connected,
-//             the ⋯ that manages it, Settings and the host's main action (Try now); else Settings
-//             and Connect, or for a member who can't, who does
+//             (what kind of app it is, and any attention state), and its actions at the line's end:
+//             connected, the ⋯ that manages it (when it has items), Settings and the host's main
+//             status/action; else Settings and Connect, or for a member who can't, who does
 //   hero      the host's: what to ask of the app
 //   about     what the app is for, as body copy; the workflows and agents that use it, only when
 //             something does; then the host's facts and its notices
@@ -338,7 +338,7 @@ export interface AppPageProps extends AppActions {
   notices?: ReactNode;
   /** The one quiet line under the name: what kind of app it is, and how it stands. */
   meta?: ReactNode;
-  /** The host's main action for a connected app, last at the head's end (Try now). */
+  /** The host's main status or action for a connected app, last at the head's end. */
   primary?: ReactNode;
   /** Under the head: the host's showcase of what to ask of the app. */
   hero?: ReactNode;
@@ -347,9 +347,9 @@ export interface AppPageProps extends AppActions {
 }
 
 /**
- * The head's actions. Connected: the quiet ⋯ that manages it, Settings, and the host's main action
- * (Try now). Waiting to be connected: Settings where there are any, and Connect (or, for a member who
- * can't, who does).
+ * The head's actions. Connected: the quiet ⋯ that manages it (when it has items), Settings, and
+ * the host's main status or action. Waiting to be connected: Settings where there are any, and
+ * Connect (or, for a member who can't, who does).
  */
 const HeadActions = ({
   app,
