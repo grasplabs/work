@@ -77,22 +77,33 @@ test("a person finds a write held for them on Home, puts it off, brings it back 
   const tag = randomUUID().slice(0, 8);
   const id = await heldFor(member, tag);
   const page = await pageOf(member);
+  await page.clock.install();
   await page.goto("/inbox");
 
-  const card = page.locator(`[data-home-item="heldWrite:${id}"]`);
+  const itemId = `heldWrite:${id}`;
+  const card = page.locator(`[data-home-item="${itemId}"]`);
+  const row = page.locator(`[data-home-row="${itemId}"]`);
   await expect(card).toBeVisible();
+  await expect(row).toBeVisible();
   await expect(card.getByRole("button", { name: "Confirm" })).toBeVisible();
   await expect.poll(async () => await homeCount(page)).toBeGreaterThan(0);
   const before = await homeCount(page);
 
-  // Put off for an hour: it leaves the count, and Undo is offered.
+  // Put off for an hour: count drops at once, left row stays struck, and done card settles with Undo.
   await card.getByRole("button", { name: "Remind me later" }).click();
   await page.getByRole("menuitem", { name: "In an hour" }).click();
-  await expect(card.getByRole("button", { name: "Undo" })).toBeVisible();
   await expect.poll(async () => await homeCount(page)).toBe(before - 1);
+  await expect(row).toBeVisible();
+  await expect(card.getByRole("button", { name: "Undo" })).toBeVisible();
+  await expect(row).toHaveAttribute("data-home-row-stage", "done");
 
-  // Read afresh, it waits under the later pill, and comes back from there.
+  // Read afresh, it waits under the later pill (and the closed shutter shows if nothing else waits), and comes back from there.
   await page.reload();
+  if (before === 1) {
+    await expect(
+      page.locator('[data-slot="home-done-shutter"]')
+    ).toHaveAttribute("data-shutter-state", "closed");
+  }
   await page.getByRole("button", { name: /^\d+ later$/u }).click();
   await page
     .getByRole("list", { name: "For later" })
@@ -100,11 +111,23 @@ test("a person finds a write held for them on Home, puts it off, brings it back 
     .first()
     .click();
   await expect(card.getByRole("button", { name: "Confirm" })).toBeVisible();
+  await expect(page.locator('[data-slot="home-done-shutter"]')).toHaveCount(0);
   await expect.poll(async () => await homeCount(page)).toBe(before);
 
-  // Declined, it is settled: said so, with no Undo, and counted no more.
+  // Declined, it is settled: row stays struck, card settles with no Undo, count drops, and after 15 s both fade out.
   await card.getByRole("button", { name: "Decline" }).click();
+  await page.mouse.move(0, 0);
   await expect(saidOf(page).filter({ hasText: /^Declined: /u })).toHaveCount(1);
+  await expect(card).toHaveAttribute("data-home-card-stage", "done");
+  await expect(row).toHaveAttribute("data-home-row-stage", "done");
   await expect(card.getByRole("button", { name: "Undo" })).toHaveCount(0);
   await expect.poll(async () => await homeCount(page)).toBe(before - 1);
+
+  await page.clock.fastForward(15_000);
+  await page.clock.fastForward(200);
+  await expect(card).toHaveCount(0);
+  await expect(row).toHaveCount(0);
+  if (before === 1) {
+    await expect(page.locator('[data-slot="home-done-shutter"]')).toBeVisible();
+  }
 });

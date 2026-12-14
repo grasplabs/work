@@ -3,9 +3,10 @@ import type { HomePreferences } from "@grasp-os/shared/home-preferences";
 import { dismissItemSchema } from "@grasp-os/shared/waiting";
 import type { HomeItemStateEntry } from "@grasp-os/shared/waiting";
 import { Card } from "@grasp-os/ui/components/card";
+import { nothing } from "@grasp-os/ui/lib/utils";
 import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
-import { useId, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import type { z } from "zod";
 
@@ -21,6 +22,7 @@ import { CardHead } from "./home-card-head.tsx";
 import { cardStyles } from "./home-card-styles.ts";
 import { CardTools } from "./home-card-tools.tsx";
 import { HomeDecisionBody } from "./home-decision-body.tsx";
+import type { DepartStage } from "./home-departed.ts";
 import type { HomeItem } from "./home-items.ts";
 import { HomeNoticeBody } from "./home-notice-body.tsx";
 
@@ -123,21 +125,126 @@ const doneCall = (item: HomeItem) => {
 };
 
 /**
+ * Tracks pointer vs keyboard interaction and focus inside a card without
+ * attaching interactive listeners to non-interactive JSX elements.
+ */
+const useCardInteraction = (
+  cardRef: React.RefObject<HTMLElement | null>,
+  itemId: string,
+  active: boolean,
+  hovered: boolean,
+  onHold: ((id: string, held: boolean) => void) | undefined
+) => {
+  const byPointer = useRef(false);
+  const [focused, setFocused] = useState(false);
+  const [wasActive, setWasActive] = useState(active);
+  if (wasActive !== active) {
+    setWasActive(active);
+    if (!active) {
+      setFocused(false);
+    }
+  }
+  useEffect(() => {
+    const node = cardRef.current;
+    if (node === null) {
+      return nothing;
+    }
+    const onPointerDown = () => {
+      byPointer.current = true;
+    };
+    const onKeyDown = () => {
+      byPointer.current = false;
+    };
+    const onFocusIn = () => {
+      setFocused(true);
+    };
+    const onFocusOut = (event: FocusEvent) => {
+      if (!(
+        event.relatedTarget instanceof Node &&
+        node.contains(event.relatedTarget)
+      )) {
+        setFocused(false);
+      }
+    };
+    node.addEventListener("pointerdown", onPointerDown);
+    node.addEventListener("keydown", onKeyDown);
+    node.addEventListener("focusin", onFocusIn);
+    node.addEventListener("focusout", onFocusOut);
+    return () => {
+      node.removeEventListener("pointerdown", onPointerDown);
+      node.removeEventListener("keydown", onKeyDown);
+      node.removeEventListener("focusin", onFocusIn);
+      node.removeEventListener("focusout", onFocusOut);
+    };
+  }, [cardRef]);
+  const held = active && (hovered || focused);
+  useEffect(() => {
+    onHold?.(itemId, held);
+    return () => {
+      onHold?.(itemId, false);
+    };
+  }, [onHold, itemId, held]);
+  return byPointer;
+};
+
+/** The card's body, chosen by its kind, with shared footer answers when needed. */
+const HomeCardBody = ({
+  item,
+  directory,
+  act,
+  muteFull,
+  onMute,
+}: {
+  item: HomeItem;
+  directory: Directory;
+  act: CardAct;
+  muteFull: boolean;
+  onMute: () => void;
+}) => (
+  <div {...stylex.props(cardStyles.body)}>
+    {item.body === "action" ? (
+      <HomeActionBody act={act} directory={directory} item={item} />
+    ) : null}
+    {item.body === "decision" ? (
+      <HomeDecisionBody act={act} item={item} />
+    ) : null}
+    {item.body === "notice" ? <HomeNoticeBody act={act} item={item} /> : null}
+    {item.body === "brief" && item.subject.kind === "brief" ? (
+      <HomeBriefBody
+        act={act}
+        entry={item.subject.entry}
+        item={item}
+        muteFull={muteFull}
+        onMute={onMute}
+      />
+    ) : null}
+    {ownFoot.has(item.subject.kind) ? (
+      <HomeAnswers act={act} answers={[]} />
+    ) : null}
+  </div>
+);
+
+/**
  * A card on Home. `outcome`: how it left what waits this visit, kept in
- * place; `onOutcome` hears it, as the page reads what waits again.
+ * place until it fades out; `stage`: where it is in the two-beat leave;
+ * `onOutcome` hears it, as the page reads what waits again.
  */
 export const HomeCard = ({
   item,
   directory,
   outcome,
+  stage,
   flash,
   muteFull = false,
   onOutcome,
+  onHold,
 }: {
   item: HomeItem;
   /** Who and what the read names, by ID. */
   directory: Directory;
   outcome: CardOutcome | undefined;
+  /** Departure stage: body stays open during `striking`, settles in `done`, collapses in `leaving`. */
+  stage?: DepartStage | undefined;
   /** Its row was just picked: a ring for a moment. */
   flash: boolean;
   /** True when the person already keeps 20 "Don't show me" topics. */
@@ -148,34 +255,64 @@ export const HomeCard = ({
     outcome: CardOutcome | undefined,
     said: string
   ) => Promise<void>;
+  /** Pauses or resumes the 15 s hold timer while the done card is hovered or focused. */
+  onHold?: (id: string, held: boolean) => void;
 }) => {
   const { t } = useLingui();
   const core = useCore();
   const titleId = useId();
   const resultId = useId();
+  const cardRef = useRef<HTMLElement>(null);
   const heading = useRef<HTMLSpanElement>(null);
+  const pendingFocus = useRef(false);
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string>();
   const [closed, setClosed] = useState(false);
+  const [hovered, setHovered] = useState(false);
   const { id: itemId, title } = item;
+  // Beat 1 (`striking`): the left row strikes first while the card holds briefly.
+  // Beat 2 (`done` / `leaving`): the card settles into its done form with Undo.
+  const shownOutcome = stage === "striking" ? undefined : outcome;
+  const open = shownOutcome === undefined;
+  const done = stage === "done";
+  const leaving = stage === "leaving";
+  const effectiveBusy = busy || stage === "striking";
+  const byPointer = useCardInteraction(
+    cardRef,
+    itemId,
+    done,
+    hovered || busy || problem !== undefined,
+    onHold
+  );
   /** Gives `work` to core, then `after` with its answer; refused, says why. */
   const attempt = async <T,>(
     work: (session: Session) => Promise<T>,
     after: (value: T) => Promise<void>
   ): Promise<void> => {
+    const keepFocus =
+      !byPointer.current &&
+      cardRef.current?.contains(document.activeElement) === true;
     setBusy(true);
     setProblem(undefined);
     const given = await give(core, work);
     if (given.went) {
+      pendingFocus.current = keepFocus;
       await after(given.value);
-      // The button pressed went with the body: focus stays on the card.
-      heading.current?.focus();
     } else {
       setProblem(given.reason);
       setClosed(given.closed);
     }
     setBusy(false);
   };
+  // Keyboard or screen-reader activation whose button left with the body
+  // keeps focus on the card heading once the card settles (or reopens on Undo).
+  useEffect(() => {
+    if (!pendingFocus.current || stage === "striking") {
+      return;
+    }
+    pendingFocus.current = false;
+    heading.current?.focus();
+  }, [stage]);
   /** Sets the card aside as core keeps it. */
   const setAside = async (state: HomeItemStateEntry) => {
     await onOutcome(
@@ -186,16 +323,16 @@ export const HomeCard = ({
         : t`Put off until later: ${title}`
     );
   };
-  const done = doneCall(item);
+  const doneAction = doneCall(item);
   const tools = (
     <CardTools
-      busy={busy}
+      busy={effectiveBusy}
       item={item}
       onDone={
-        done === undefined
+        doneAction === undefined
           ? undefined
           : () => {
-              void attempt(done, setAside);
+              void attempt(doneAction, setAside);
             }
       }
       onSnooze={(until) => {
@@ -211,7 +348,7 @@ export const HomeCard = ({
     />
   );
   const act: CardAct = {
-    busy,
+    busy: effectiveBusy,
     closed,
     problem,
     tools,
@@ -273,7 +410,6 @@ export const HomeCard = ({
       }
     );
   };
-  const open = outcome === undefined;
   // Back among what waits (Bring back, or a reminder come due): what was
   // refused while it was away no longer stands.
   const [wasOpen, setWasOpen] = useState(open);
@@ -281,59 +417,62 @@ export const HomeCard = ({
     setWasOpen(open);
     setProblem(undefined);
     setClosed(false);
+    if (open) {
+      setHovered(false);
+    }
   }
   return (
-    <Card asChild padding="none">
-      <li
-        data-home-item={itemId}
+    <li
+      aria-hidden={leaving ? true : undefined}
+      data-home-item={itemId}
+      data-home-card-stage={stage ?? "open"}
+      inert={leaving}
+      {...stylex.props(
+        cardStyles.slot,
+        !leaving && arrival.rise,
+        leaving && cardStyles.slotLeaving
+      )}
+    >
+      <div
         {...stylex.props(
-          cardStyles.card,
-          flash && cardStyles.flash,
-          arrival.rise
+          cardStyles.slotInner,
+          leaving && cardStyles.slotClipping
         )}
       >
-        {/* Named by what to do while it waits; once it left, by that and what became of it. */}
-        <section
-          aria-labelledby={open ? titleId : `${titleId} ${resultId}`}
-          {...stylex.props(cardStyles.stack)}
-        >
-          <CardHead
-            busy={busy}
-            heading={heading}
-            item={item}
-            onUndo={undo}
-            outcome={outcome}
-            problem={problem}
-            resultId={resultId}
-            titleId={titleId}
-          />
-          <CollapsibleSection open={open} style={cardStyles.under}>
-            <div {...stylex.props(cardStyles.body)}>
-              {item.body === "action" ? (
-                <HomeActionBody act={act} directory={directory} item={item} />
-              ) : null}
-              {item.body === "decision" ? (
-                <HomeDecisionBody act={act} item={item} />
-              ) : null}
-              {item.body === "notice" ? (
-                <HomeNoticeBody act={act} item={item} />
-              ) : null}
-              {item.body === "brief" && item.subject.kind === "brief" ? (
-                <HomeBriefBody
+        <Card asChild padding="none">
+          <div {...stylex.props(cardStyles.card, flash && cardStyles.flash)}>
+            {/* Named by what to do while it waits; once it left, by that and what became of it. */}
+            <section
+              aria-labelledby={open ? titleId : `${titleId} ${resultId}`}
+              ref={cardRef}
+              {...stylex.props(cardStyles.stack)}
+            >
+              <CardHead
+                busy={busy}
+                heading={heading}
+                item={item}
+                onHoverChange={(over) => {
+                  setHovered(over);
+                }}
+                onUndo={undo}
+                outcome={shownOutcome}
+                problem={problem}
+                resultId={resultId}
+                titleId={titleId}
+              />
+              <CollapsibleSection open={open} style={cardStyles.under}>
+                <HomeCardBody
                   act={act}
-                  entry={item.subject.entry}
+                  directory={directory}
                   item={item}
                   muteFull={muteFull}
                   onMute={mute}
                 />
-              ) : null}
-              {ownFoot.has(item.subject.kind) ? (
-                <HomeAnswers act={act} answers={[]} />
-              ) : null}
-            </div>
-          </CollapsibleSection>
-        </section>
-      </li>
-    </Card>
+              </CollapsibleSection>
+            </section>
+          </div>
+        </Card>
+      </div>
+    </li>
   );
 };

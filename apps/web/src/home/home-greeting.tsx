@@ -2,17 +2,10 @@ import type {
   BriefSyncIssue,
   WaitingBriefMeta,
 } from "@grasp-os/shared/waiting";
-import { Card } from "@grasp-os/ui/components/card";
-import {
-  Empty,
-  EmptyDescription,
-  EmptyHeader,
-  EmptyMedia,
-  EmptyTitle,
-} from "@grasp-os/ui/components/empty";
 import { Heading } from "@grasp-os/ui/components/heading";
-import { Link } from "@grasp-os/ui/components/link";
+import { Shimmer } from "@grasp-os/ui/components/shimmer";
 import { Text } from "@grasp-os/ui/components/text";
+import { focusRingText } from "@grasp-os/ui/lib/styles";
 import { plural } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
@@ -21,14 +14,12 @@ import { formatList } from "../format.ts";
 import { useMinute } from "../use-minute.ts";
 import { Why } from "../why-tooltip.tsx";
 import { arrival } from "./collapsible-section.tsx";
-import { CompletionCheckmark } from "./completion-checkmark.tsx";
 import { listStyles } from "./home-list-styles.ts";
 import { homeStyles } from "./home-styles.ts";
 
 // Home's greeting ("Good morning, Sanne") and, under it, in Grasp's voice,
-// how many things wait on the person now; where the cards stand when none
-// does, a quiet card that says the day is clear (`HomeEmpty`), so the page
-// keeps its shape.
+// how many things wait on the person now, with "Look again" (shimmering
+// while it checks).
 
 /** The part of the day it is, at `hour`, for the greeting. */
 const partOfDay = (hour: number): "morning" | "afternoon" | "evening" => {
@@ -91,8 +82,7 @@ const useSummary = (
   if (open === 0) {
     return [
       t`There are no open tasks at the moment.`,
-      syncNote ??
-        t`Come back later, or I'll let you know as soon as something needs you.`,
+      syncNote ?? t`New tasks appear here.`,
     ];
   }
   return [
@@ -150,28 +140,34 @@ export const HomeGreeting = ({
               <>
                 {" "}
                 <Why why={noAiReason}>
-                  <Link asChild>
-                    <button
-                      aria-disabled={looking || !brief.canMake || undefined}
-                      onClick={() => {
-                        if (!looking && brief.canMake) {
-                          onLookAgain();
-                        }
-                      }}
-                      type="button"
-                      {...stylex.props(
-                        listStyles.again,
-                        !brief.canMake && listStyles.againOff
-                      )}
-                    >
-                      {looking
-                        ? t`Checking…`
-                        : t({
-                            message: "Look again",
-                            context: "Grasp checks the connected apps again",
-                          })}
-                    </button>
-                  </Link>
+                  <button
+                    aria-busy={looking || undefined}
+                    aria-disabled={looking || !brief.canMake || undefined}
+                    aria-label={looking ? t`Checking…` : undefined}
+                    onClick={() => {
+                      if (!looking && brief.canMake) {
+                        onLookAgain();
+                      }
+                    }}
+                    type="button"
+                    {...stylex.props(
+                      listStyles.again,
+                      focusRingText,
+                      looking ? listStyles.againChecking : listStyles.againLink,
+                      !brief.canMake && listStyles.againOff
+                    )}
+                  >
+                    {looking ? (
+                      <span {...stylex.props(listStyles.checkingShimmer)}>
+                        <Shimmer>{t`Checking…`}</Shimmer>
+                      </span>
+                    ) : (
+                      t({
+                        message: "Look again",
+                        context: "Grasp checks the connected apps again",
+                      })
+                    )}
+                  </button>
                 </Why>
               </>
             ) : null}
@@ -179,28 +175,5 @@ export const HomeGreeting = ({
         </p>
       ) : null}
     </div>
-  );
-};
-
-/**
- * Where the cards stand when nothing waits now: a quiet card that says
- * the day is clear and that new tasks show up here.
- */
-export const HomeEmpty = () => {
-  const { t } = useLingui();
-  return (
-    <Card padding="lg">
-      <Empty size="sm">
-        <EmptyHeader>
-          {/* Home's own done mark, not the outlined check: the clear day
-              reads as the cards' done. */}
-          <EmptyMedia>
-            <CompletionCheckmark scale="md" />
-          </EmptyMedia>
-          <EmptyTitle level={2}>{t`You're all clear for today`}</EmptyTitle>
-          <EmptyDescription>{t`New tasks will show up here.`}</EmptyDescription>
-        </EmptyHeader>
-      </Empty>
-    </Card>
   );
 };

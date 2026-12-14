@@ -4,10 +4,11 @@ import type { Identity } from "@grasp-os/shared/rpc";
 import type { WaitingFeed } from "@grasp-os/shared/waiting";
 import { Alert, AlertDescription } from "@grasp-os/ui/components/alert";
 import { visuallyHidden } from "@grasp-os/ui/lib/styles";
+import { useReducedMotion } from "@grasp-os/ui/lib/utils";
 import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 import { useRouter } from "@tanstack/react-router";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 
 import type { Integration } from "../connections/integrations.ts";
 import { keepRead } from "../frame/frame-read.ts";
@@ -21,7 +22,9 @@ import { useTabShown } from "../use-tab-shown.ts";
 import { FirstAccount } from "./first-account.tsx";
 import { HomeCard } from "./home-card.tsx";
 import { useDeparted } from "./home-departed.ts";
-import { HomeEmpty, HomeGreeting } from "./home-greeting.tsx";
+import { HomeDoneShutter } from "./home-done-shutter.tsx";
+import type { ShutterMode } from "./home-done-shutter.tsx";
+import { HomeGreeting } from "./home-greeting.tsx";
 import { countOpenHomeItems } from "./home-items.ts";
 import { HomeListFoot } from "./home-list-foot.tsx";
 import { HomeList, SHOWN_ROWS } from "./home-list.tsx";
@@ -131,17 +134,66 @@ export const HomePage = ({
   const tune = () => {
     setDialog(({ round }) => ({ open: true, round: round + 1 }));
   };
-  const { cards, rows, outcomes, later, onOutcome, onBack, said, say } =
-    useDeparted(read);
+  const {
+    cards,
+    rows,
+    outcomes,
+    stages,
+    later,
+    onOutcome,
+    onBack,
+    onHold,
+    said,
+    say,
+  } = useDeparted(read);
   const { selected, flash, pick } = useLookedAt(stream, chosen);
   const look = useLookAgain(read.feed.brief?.making === true);
+  const still = useReducedMotion();
   const muteFull =
     (read.feed.brief?.muteRuleCount ?? 0) >=
     homePreferencesLimits.maxRulesPerList;
   const notLoaded = read.notRead
     .map((part) => notLoadedText(part, i18n))
     .filter((text) => text !== undefined);
-  if (cards.length === 0 && suites.length > 0 && read.feed.items.length === 0) {
+  const firstRun =
+    cards.length === 0 && suites.length > 0 && read.feed.items.length === 0;
+  const empty = !firstRun && cards.length === 0 && notLoaded.length === 0;
+  const [wasEmpty, setWasEmpty] = useState(empty);
+  const [shutter, setShutter] = useState<ShutterMode | null>(() =>
+    empty ? "closed" : null
+  );
+  const [mobileShift, setMobileShift] = useState(0);
+  const lastEmptyTop = useRef<number | null>(null);
+  if (wasEmpty !== empty) {
+    setWasEmpty(empty);
+    if (empty) {
+      setShutter("closing");
+      setMobileShift(0);
+    } else if (shutter !== null) {
+      setShutter(still ? null : "opening");
+    }
+  }
+  useLayoutEffect(() => {
+    const box = stream.current;
+    if (box === null) {
+      return;
+    }
+    if (empty) {
+      lastEmptyTop.current = box.getBoundingClientRect().top;
+      return;
+    }
+    if (shutter === "opening" && lastEmptyTop.current !== null) {
+      const shift = Math.max(
+        0,
+        box.getBoundingClientRect().top - lastEmptyTop.current
+      );
+      lastEmptyTop.current = null;
+      if (shift > 0.5) {
+        setMobileShift(shift);
+      }
+    }
+  }, [empty, shutter]);
+  if (firstRun) {
     return (
       <div {...stylex.props(homeStyles.screen)}>
         <div {...stylex.props(homeStyles.pane)}>
@@ -197,9 +249,6 @@ export const HomePage = ({
                   <AlertDescription>{notLoaded.join(" ")}</AlertDescription>
                 </Alert>
               )}
-              {cards.length === 0 && notLoaded.length === 0 ? (
-                <HomeEmpty />
-              ) : null}
               {cards.length > 0 && (
                 <ul aria-label={t`Cards`} {...stylex.props(homeStyles.stream)}>
                   {cards.map((item) => (
@@ -209,11 +258,24 @@ export const HomePage = ({
                       item={item}
                       key={item.id}
                       muteFull={muteFull}
+                      onHold={onHold}
                       onOutcome={onOutcome}
                       outcome={outcomes.get(item.id)}
+                      stage={stages.get(item.id)}
                     />
                   ))}
                 </ul>
+              )}
+              {shutter === null ? null : (
+                <HomeDoneShutter
+                  mobileShift={mobileShift}
+                  mode={shutter}
+                  onOpened={() => {
+                    setShutter(null);
+                    setMobileShift(0);
+                  }}
+                  overlay={shutter === "opening"}
+                />
               )}
             </div>
           </div>

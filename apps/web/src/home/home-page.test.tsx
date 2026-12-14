@@ -8,6 +8,11 @@ import { typeInPrompt } from "../chat/test-typing.ts";
 import { frameChanged } from "../frame/frame-read.ts";
 import { untilGone, untilShown } from "../test-dom.ts";
 import {
+  DEPART_BEAT_MS,
+  DEPART_HOLD_MS,
+  DEPART_LEAVE_MS,
+} from "./home-departed.ts";
+import {
   admin,
   appMessage,
   at,
@@ -187,7 +192,7 @@ const snooze = async (id: string) => {
   );
 };
 
-/** The list's rows: each one's words, and whether it is the one looked at. */
+/** The list's rows: each one's words, whether it is the one looked at, and its departure state. */
 const rows = () =>
   [
     ...document.querySelectorAll<HTMLElement>(
@@ -196,10 +201,15 @@ const rows = () =>
   ].map((row) => ({
     title: row.textContent.trim(),
     current: row.getAttribute("aria-current") !== null,
+    stage: row.closest<HTMLElement>("li")?.dataset.homeRowStage ?? "open",
     done:
       (row.closest("li")?.querySelector('[aria-label="Done"]') ?? null) !==
       null,
   }));
+
+/** The shutter empty-state container, if mounted. */
+const shutter = (): HTMLElement | null =>
+  document.querySelector<HTMLElement>('[data-slot="home-done-shutter"]');
 
 /** The cards, by their items, in the order Home shows them. */
 const order = () =>
@@ -1006,7 +1016,7 @@ describe("Home", () => {
     });
   });
 
-  it("keeps a card that left in its place for the visit, saying in a word what became of it and when, with its row ticked while settled and gone while marked done", async () => {
+  it("keeps a card that left in its place until it fades out, saying in a word what became of it and when, with its row kept struck for every departure", async () => {
     const sent = heldWrite(
       heldAction({
         id: "write-2",
@@ -1024,16 +1034,16 @@ describe("Home", () => {
     const before = order();
     await press(buttonIn(card("heldWrite:write-1"), "Confirm"));
     await vi.waitFor(() => {
-      expect(said()).toMatch(/^Approved: /u);
+      expect(card("heldWrite:write-1").dataset.homeCardStage).toBe("done");
     });
     await press(buttonIn(card(sent.id), "Decline"));
     await vi.waitFor(() => {
-      expect(said()).toMatch(/^Declined: /u);
+      expect(card(sent.id).dataset.homeCardStage).toBe("done");
     });
     const declined = said();
     await press(buttonIn(card("appMessage:note-2"), "Mark done"));
     await vi.waitFor(() => {
-      expect(said()).toMatch(/^Marked done: /u);
+      expect(card("appMessage:note-2").dataset.homeCardStage).toBe("done");
     });
 
     expect({
@@ -1062,7 +1072,7 @@ describe("Home", () => {
         buttonIn(card(sent.id), "Undo"),
         buttonIn(card("appMessage:note-2"), "Undo") !== undefined,
       ],
-      rows: rows().map(({ title, done }) => ({ title, done })),
+      rows: rows().map(({ title, stage }) => ({ title, stage })),
       counts: counts(),
     }).toStrictEqual({
       order: before,
@@ -1075,13 +1085,14 @@ describe("Home", () => {
       rows: [
         {
           title: "Approve Create an invoice on Custom ERP (ops@acme.test)?",
-          done: true,
+          stage: "done",
         },
         {
           title: "Approve Send an invoice on Custom ERP (ops@acme.test)?",
-          done: true,
+          stage: "done",
         },
-        { title: "Who signs off on travel?", done: false },
+        { title: "Invoices overdue", stage: "done" },
+        { title: "Who signs off on travel?", stage: "open" },
       ],
       counts: { home: 1, sidebar: 1 },
     });
@@ -1102,7 +1113,7 @@ describe("Home", () => {
       await openHome({ items: [appMessage("note-2", "Invoices overdue")] });
       await press(buttonIn(card("appMessage:note-2"), "Mark done"));
       await vi.waitFor(() => {
-        expect(said()).toMatch(/^Marked done: /u);
+        expect(card("appMessage:note-2").dataset.homeCardStage).toBe("done");
       });
 
       expect(resultOf("appMessage:note-2")).toMatch(says);
@@ -1532,11 +1543,12 @@ describe("Home", () => {
       const { asked } = await openHome({ items: [heldWrite(action)] });
       const write = card("heldWrite:write-1");
       const shown = write.textContent.includes(says);
+      const held = off(buttonIn(write, "Confirm"));
       await press(buttonIn(write, "Confirm"));
 
       expect({
         shown,
-        held: off(buttonIn(write, "Confirm")),
+        held,
         asked: asked.settle.length,
       }).toStrictEqual({
         shown: true,
@@ -1591,6 +1603,7 @@ describe("Home", () => {
     await snooze("heldWrite:write-1");
     await vi.waitFor(() => {
       expect(counts().sidebar).toBe(1);
+      expect(buttonIn(card("heldWrite:write-1"), "Undo")).toBeDefined();
     });
     seen.push(counts());
     await press(buttonIn(card("heldWrite:write-1"), "Undo"));
@@ -1601,6 +1614,7 @@ describe("Home", () => {
     await press(buttonIn(card("appMessage:note-2"), "Mark done"));
     await vi.waitFor(() => {
       expect(counts().sidebar).toBe(1);
+      expect(buttonIn(card("appMessage:note-2"), "Undo")).toBeDefined();
     });
     seen.push(counts());
     const undoAfterDismiss =
@@ -1641,11 +1655,11 @@ describe("Home", () => {
     expect(text).toContain(
       "Part of Home couldn't be loaded, so some items may be missing. Reload the page to try again."
     );
-    expect(text).not.toContain("You're all clear for today");
+    expect(shutter()).toBeNull();
     expect(text).not.toContain("There are no open tasks at the moment.");
   });
 
-  it("says the day is clear, with what waits for later and Bring back", async () => {
+  it("shows the closed shutter when clear, without promising notifications, with what waits for later and Bring back", async () => {
     vi.useFakeTimers({ toFake: ["Date"] });
     vi.setSystemTime(at);
     const { asked } = await openHome({
@@ -1660,10 +1674,11 @@ describe("Home", () => {
     });
     expect(asked.markRead).toHaveLength(0);
     const clear = {
-      says: [
-        "You're all clear for today",
-        "There are no open tasks at the moment.",
-      ].map((words) => document.body.textContent.includes(words)),
+      shutterState: shutter()?.dataset.shutterState,
+      saysEmpty: document.body.textContent.includes(
+        "There are no open tasks at the moment."
+      ),
+      noPromise: !document.body.textContent.includes("I'll let you know"),
       counts: counts(),
     };
     await press(buttonIn(document.body, "1 later"));
@@ -1673,7 +1688,12 @@ describe("Home", () => {
     });
 
     expect({ clear, reopened: asked.reopen, after: counts() }).toStrictEqual({
-      clear: { says: [true, true], counts: { home: 0, sidebar: 0 } },
+      clear: {
+        shutterState: "closed",
+        saysEmpty: true,
+        noPromise: true,
+        counts: { home: 0, sidebar: 0 },
+      },
       reopened: [{ itemId: "appMessage:note-2" }],
       after: { home: 1, sidebar: 1 },
     });
@@ -1854,7 +1874,6 @@ describe("Home", () => {
         mailButtons: [
           "Gmail (anna@acme.test)",
           "Don't show similar",
-          "Don't show similar",
           "Ask in chat",
           "Remind me later",
           "Mark done",
@@ -1874,6 +1893,7 @@ describe("Home", () => {
     await press(buttonIn(card(mail.id), "Don't show similar"));
     await vi.waitFor(() => {
       expect(counts()).toStrictEqual({ home: 0, sidebar: 0 });
+      expect(buttonIn(card(mail.id), "Undo")).toBeDefined();
     });
     const mutedResult = resultOf(mail.id);
     const mutedAnnouncement = said();
@@ -1961,6 +1981,365 @@ describe("Home", () => {
       hasSyncNote: true,
       refreshes: 1,
       rows: ["New mail from Look again"],
+    });
+  });
+
+  it("shimmers Checking… while Look again runs and returns to Look again when done", async () => {
+    const refreshed = briefReply("c", "New mail from Look again");
+    const home = await openHome({
+      items: [],
+      accounts: [{ scope: "personal", status: "active" }],
+      brief: { canMake: true },
+      holdRefresh: true,
+      writtenOnRefresh: [refreshed],
+    });
+
+    await press(buttonIn(document.body, "Look again"));
+    const checkingButton = buttonIn(document.body, "Checking…");
+    const shimmer = checkingButton?.querySelector<HTMLElement>(
+      '[data-slot="shimmer"]'
+    );
+    const whileChecking = {
+      busy: checkingButton?.getAttribute("aria-busy"),
+      disabled: checkingButton?.getAttribute("aria-disabled"),
+      shimmerActive: shimmer?.dataset.active,
+    };
+
+    await home.letRefreshThrough();
+    await vi.waitFor(() => {
+      expect(buttonIn(document.body, "Look again")).toBeDefined();
+    });
+
+    expect({
+      whileChecking,
+      afterShimmer: document.querySelector('[data-slot="shimmer"]'),
+      counts: counts(),
+    }).toStrictEqual({
+      whileChecking: {
+        busy: "true",
+        disabled: "true",
+        shimmerActive: "true",
+      },
+      afterShimmer: null,
+      counts: { home: 1, sidebar: 1 },
+    });
+  });
+
+  it("keeps a ticked item struck for 15 s in two beats, restores it on Undo, and fades row and card out after 15 s", async () => {
+    vi.useFakeTimers({
+      toFake: ["Date", "setTimeout", "clearTimeout"],
+    });
+    vi.setSystemTime(at);
+    const firstTitle = "Invoices overdue";
+    const secondTitle =
+      "A very long notice title that truncates cleanly on a done card with its full title preserved";
+    const first = appMessage("note-1", firstTitle);
+    const second = appMessage("note-2", secondTitle);
+    await openHome({ items: [first, second] });
+
+    // Beat 1: counts change at once, left row stays struck immediately, right card waits a beat.
+    await press(buttonIn(card(first.id), "Mark done"));
+    const atBeat1 = {
+      counts: counts(),
+      rowStage: rows().find(({ title }) => title === firstTitle)?.stage,
+      cardStage: card(first.id).dataset.homeCardStage,
+      hasUndo: buttonIn(card(first.id), "Undo") !== undefined,
+    };
+
+    // Beat 2: after DEPART_BEAT_MS, the right card settles into done with Undo.
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(DEPART_BEAT_MS);
+    });
+    const atBeat2 = {
+      cardStage: card(first.id).dataset.homeCardStage,
+      hasUndo: buttonIn(card(first.id), "Undo") !== undefined,
+      doneTitleAttr: card(first.id)
+        .querySelector<HTMLElement>("[title]")
+        ?.getAttribute("title"),
+    };
+
+    // Before 15 s elapse, Undo brings both back as they were.
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(DEPART_HOLD_MS - 1000);
+    });
+    const stillThereBefore15s = order().includes(first.id);
+    await press(buttonIn(card(first.id), "Undo"));
+    const afterUndo = {
+      counts: counts(),
+      rowStage: rows().find(({ title }) => title === firstTitle)?.stage,
+      cardStage: card(first.id).dataset.homeCardStage,
+    };
+
+    // Tick the second item off and let 15 s + leave pass: row and card are both gone.
+    await press(buttonIn(card(second.id), "Mark done"));
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(DEPART_BEAT_MS);
+    });
+    const longDoneTitle = card(second.id)
+      .querySelector<HTMLElement>("[title]")
+      ?.getAttribute("title");
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(DEPART_HOLD_MS);
+    });
+    const whileLeaving = {
+      rowStage: rows().find(({ title }) => title === secondTitle)?.stage,
+      cardStage: card(second.id).dataset.homeCardStage,
+    };
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(DEPART_LEAVE_MS);
+    });
+
+    expect({
+      atBeat1,
+      atBeat2,
+      stillThereBefore15s,
+      afterUndo,
+      longDoneTitle,
+      whileLeaving,
+      remainingOrder: order(),
+      remainingRows: rows().map(({ title }) => title),
+    }).toStrictEqual({
+      atBeat1: {
+        counts: { home: 1, sidebar: 1 },
+        rowStage: "striking",
+        cardStage: "striking",
+        hasUndo: false,
+      },
+      atBeat2: {
+        cardStage: "done",
+        hasUndo: true,
+        doneTitleAttr: "Invoices overdue",
+      },
+      stillThereBefore15s: true,
+      afterUndo: {
+        counts: { home: 2, sidebar: 2 },
+        rowStage: "open",
+        cardStage: "open",
+      },
+      longDoneTitle:
+        "A very long notice title that truncates cleanly on a done card with its full title preserved",
+      whileLeaving: {
+        rowStage: "leaving",
+        cardStage: "leaving",
+      },
+      remainingOrder: [first.id],
+      remainingRows: ["Invoices overdue"],
+    });
+  });
+
+  it("pauses the 15 s fade-out timer while focus is inside the done card and resumes when focus leaves", async () => {
+    vi.useFakeTimers({
+      toFake: ["Date", "setTimeout", "clearTimeout"],
+    });
+    vi.setSystemTime(at);
+    const first = appMessage("note-1", "Invoices overdue");
+    const second = appMessage("note-2", "Contract renewal");
+    await openHome({ items: [first, second] });
+
+    await press(buttonIn(card(first.id), "Mark done"));
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(DEPART_BEAT_MS);
+    });
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(5000);
+    });
+
+    // Move keyboard focus onto Undo inside the done card: timer pauses indefinitely.
+    const undoBtn = buttonIn(card(first.id), "Undo");
+    if (undoBtn === undefined) {
+      throw new Error("Expected Undo button");
+    }
+    act(() => {
+      undoBtn.focus();
+      undoBtn.dispatchEvent(new FocusEvent("focusin", { bubbles: true }));
+    });
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(DEPART_HOLD_MS * 2);
+    });
+    const whileFocused = {
+      cardStage: card(first.id).dataset.homeCardStage,
+      rowPresent: rows().some(({ title }) => title === "Invoices overdue"),
+    };
+
+    // Move focus out of the done card: remaining 10 s run, then both fade out.
+    act(() => {
+      undoBtn.blur();
+      undoBtn.dispatchEvent(
+        new FocusEvent("focusout", { bubbles: true, relatedTarget: null })
+      );
+    });
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(9000);
+    });
+    const stillPresentBeforeResumeEnd = order().includes(first.id);
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(1000);
+    });
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(DEPART_LEAVE_MS);
+    });
+
+    expect({
+      whileFocused,
+      stillPresentBeforeResumeEnd,
+      afterBlur: order(),
+    }).toStrictEqual({
+      whileFocused: { cardStage: "done", rowPresent: true },
+      stillPresentBeforeResumeEnd: true,
+      afterBlur: [second.id],
+    });
+  });
+
+  it("closes the shutter when the last done card fades out and opens it again when a new item arrives", async () => {
+    vi.useFakeTimers({
+      toFake: [
+        "Date",
+        "setTimeout",
+        "clearTimeout",
+        "requestAnimationFrame",
+        "cancelAnimationFrame",
+      ],
+    });
+    vi.setSystemTime(at);
+    const only = briefReply("only", "Weekly digest");
+    const fresh = briefReply("fresh", "New urgent note");
+    await openHome({
+      items: [only],
+      brief: { canMake: true },
+      writtenOnRefresh: [fresh],
+    });
+
+    await press(buttonIn(card(only.id), "Mark done"));
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(DEPART_BEAT_MS);
+    });
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(DEPART_HOLD_MS);
+    });
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(DEPART_LEAVE_MS);
+    });
+
+    const whenCleared = {
+      cards: order(),
+      shutterState: shutter()?.dataset.shutterState,
+      counts: counts(),
+    };
+
+    // Advance shutter animation frames past closing + walk + settle + tooltip beat.
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(4200);
+    });
+    const tipAfterSettle =
+      shutter()?.querySelector<HTMLElement>('[role="tooltip"]')?.dataset.open;
+
+    // Pressing Escape dismisses the tooltip.
+    act(() => {
+      document.dispatchEvent(
+        new KeyboardEvent("keydown", { key: "Escape", bubbles: true })
+      );
+    });
+    const tipAfterEscape =
+      shutter()?.querySelector<HTMLElement>('[role="tooltip"]')?.dataset.open;
+
+    // A new item arrives via Look again: the shutter opens and clears away.
+    await press(buttonIn(document.body, "Look again"));
+    const whileOpening = {
+      cards: order(),
+      shutterState: shutter()?.dataset.shutterState,
+    };
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(400);
+    });
+
+    expect({
+      whenCleared,
+      tipAfterSettle,
+      tipAfterEscape,
+      whileOpening,
+      afterOpened: {
+        shutter: shutter(),
+        cards: order(),
+        counts: counts(),
+      },
+    }).toStrictEqual({
+      whenCleared: {
+        cards: [],
+        shutterState: "closing",
+        counts: { home: 0, sidebar: 0 },
+      },
+      tipAfterSettle: "true",
+      tipAfterEscape: "false",
+      whileOpening: {
+        cards: [fresh.id],
+        shutterState: "opening",
+      },
+      afterOpened: {
+        shutter: null,
+        cards: [fresh.id],
+        counts: { home: 1, sidebar: 1 },
+      },
+    });
+  });
+
+  it("skips beat delays and closing slides under reduced motion, and pauses the 15 s hold while hovered", async () => {
+    vi.useFakeTimers({
+      toFake: ["Date", "setTimeout", "clearTimeout"],
+    });
+    vi.setSystemTime(at);
+    const media = window.matchMedia.bind(window);
+    vi.spyOn(window, "matchMedia").mockImplementation((query) => {
+      const result = media(query);
+      if (query.includes("prefers-reduced-motion")) {
+        Object.defineProperty(result, "matches", { value: true });
+      }
+      return result;
+    });
+    const only = appMessage("note-1", "Invoices overdue");
+    await openHome({ items: [only] });
+
+    // Under reduced motion, ticking off settles immediately to done with no striking beat.
+    await press(buttonIn(card(only.id), "Mark done"));
+    const immediateStage = card(only.id).dataset.homeCardStage;
+
+    // Hovering the done card bar pauses the 15 s hold.
+    const bar = card(only.id).querySelector("section > div");
+    act(() => {
+      bar?.dispatchEvent(new PointerEvent("pointerover", { bubbles: true }));
+    });
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(DEPART_HOLD_MS * 2);
+    });
+    const stillHovered = order().includes(only.id);
+
+    // Leaving the bar resumes the full 15 s hold; under reduced motion it goes straight to closed shutter.
+    act(() => {
+      bar?.dispatchEvent(
+        new PointerEvent("pointerout", { bubbles: true, relatedTarget: null })
+      );
+    });
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(DEPART_HOLD_MS);
+    });
+
+    expect({
+      immediateStage,
+      stillHovered,
+      afterHold: {
+        cards: order(),
+        shutterState: shutter()?.dataset.shutterState,
+        tipOpen:
+          shutter()?.querySelector<HTMLElement>('[role="tooltip"]')?.dataset
+            .open,
+      },
+    }).toStrictEqual({
+      immediateStage: "done",
+      stillHovered: true,
+      afterHold: {
+        cards: [],
+        shutterState: "closed",
+        tipOpen: "false",
+      },
     });
   });
 });

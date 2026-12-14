@@ -1,6 +1,8 @@
+import { durations } from "@grasp-os/ui/lib/tokens.values";
+import { useReducedMotion } from "@grasp-os/ui/lib/utils";
 import { useLingui } from "@lingui/react/macro";
 import { useRouter } from "@tanstack/react-router";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 
 import type { WaitingRead } from "../inbox/read-waiting.ts";
 import type { CardOutcome } from "./home-card.tsx";
@@ -8,25 +10,51 @@ import { homeItemsOf, homeOrder } from "./home-items.ts";
 import type { HomeItem } from "./home-items.ts";
 import type { HomeRow } from "./home-list.tsx";
 
-// What Home shows of what it read: what waits now, and each card that
-// left this visit (settled, put off, marked done), kept where it was for
-// the rest of the visit, saying what became of it, while Home reads
-// again. Its row stays ticked and struck while it was settled; put off or
-// marked done, its row goes. A card read open again since it left (put
-// back elsewhere, or a binding still waits) is open again here.
+// What Home shows of what it read: what waits now, and each item that
+// left this visit (settled, put off, marked done or left out). When an
+// item leaves, its row on the left stays in place and draws a line
+// through its title (`striking`), then after a beat (`DEPART_BEAT_MS`)
+// its card on the right settles into its done form (`done`) for
+// `DEPART_HOLD_MS` (pausing while the pointer rests on the done card or
+// focus is inside it), and then both fade out together (`leaving`,
+// `DEPART_LEAVE_MS`). A card read open again since it left (put back
+// elsewhere, or a due reminder) is open again here.
 
-/** A card that left what waits this visit, kept in place. */
+/** Beat between the left row's strike-through and the right card settling. */
+export const DEPART_BEAT_MS = durations.mark;
+
+/** How long a settled/done row and card stay before fading out together. */
+export const DEPART_HOLD_MS = 15_000;
+
+/** Fade-out and collapse duration, matching Damsko's `leave` token. */
+export const DEPART_LEAVE_MS = durations.leave;
+
+/** Lifecycle stage of an item that left what waits this visit. */
+export type DepartStage = "striking" | "done" | "leaving";
+
+/** A card that left what waits this visit, kept in place until it fades out. */
 interface Departed {
   item: HomeItem;
   outcome: CardOutcome;
   /** The read it left in: a later read that lists it open again wins. */
   readAt: string;
+  stage: DepartStage;
+  /** Remaining ms of `DEPART_HOLD_MS` before fade-out. */
+  remainingMs: number;
+  /** Clock ms when the active hold countdown started, or null when paused / not in `done`. */
+  startedAt: number | null;
+  /** True while pointer is over the done card, focus is inside it, or Undo is busy/errored. */
+  paused: boolean;
 }
 
 /** Home's cards and rows from what it read, and what left this visit. */
-export const useDeparted = (read: WaitingRead) => {
+export const useDeparted = (
+  read: WaitingRead,
+  clock: () => number = Date.now
+) => {
   const { t } = useLingui();
   const router = useRouter();
+  const still = useReducedMotion();
   const [departed, setDeparted] = useState<Departed[]>([]);
   // What Home said last, and how often it spoke: the same words said again are a new saying.
   const [said, setSaid] = useState({ words: "", count: 0 });
@@ -48,17 +76,106 @@ export const useDeparted = (read: WaitingRead) => {
       ? { kind: "setAside", state }
       : outcome;
   };
+
+  const [wasStill, setWasStill] = useState(still);
+  // Switching to reduced motion mid-flight skips any striking beat or leaving slide.
+  if (wasStill !== still) {
+    setWasStill(still);
+    if (still && departed.some(({ stage }) => stage !== "done")) {
+      const now = clock();
+      setDeparted((was) =>
+        was.flatMap((each): Departed[] => {
+          if (each.stage === "leaving") {
+            return [];
+          }
+          if (each.stage === "striking") {
+            return [
+              {
+                ...each,
+                stage: "done",
+                startedAt: each.paused ? null : now,
+              },
+            ];
+          }
+          return [each];
+        })
+      );
+    }
+  }
+
+  // Advance striking → done → leaving → gone on deterministic timers.
+  useEffect(() => {
+    const timers: ReturnType<typeof setTimeout>[] = [];
+    for (const entry of kept) {
+      const { id } = entry.item;
+      if (entry.stage === "striking") {
+        timers.push(
+          setTimeout(() => {
+            const now = clock();
+            setDeparted((was) =>
+              was.map((each) =>
+                each.item.id === id && each.stage === "striking"
+                  ? {
+                      ...each,
+                      stage: "done",
+                      startedAt: each.paused ? null : now,
+                    }
+                  : each
+              )
+            );
+          }, DEPART_BEAT_MS)
+        );
+      } else if (
+        entry.stage === "done" &&
+        !entry.paused &&
+        entry.startedAt !== null
+      ) {
+        const elapsed = Math.max(0, clock() - entry.startedAt);
+        const wait = Math.max(0, entry.remainingMs - elapsed);
+        timers.push(
+          setTimeout(() => {
+            setDeparted((was) =>
+              still
+                ? was.filter((each) => each.item.id !== id)
+                : was.map((each) =>
+                    each.item.id === id && each.stage === "done"
+                      ? {
+                          ...each,
+                          stage: "leaving",
+                          remainingMs: 0,
+                          startedAt: null,
+                        }
+                      : each
+                  )
+            );
+          }, wait)
+        );
+      } else if (entry.stage === "leaving") {
+        timers.push(
+          setTimeout(() => {
+            setDeparted((was) => was.filter((each) => each.item.id !== id));
+          }, DEPART_LEAVE_MS)
+        );
+      }
+    }
+    return () => {
+      for (const timer of timers) {
+        clearTimeout(timer);
+      }
+    };
+  }, [kept, still, clock]);
+
   const cards = [
     ...openItems.filter(({ id }) => !keptIds.has(id)),
     ...kept.map(({ item }) => item),
   ].toSorted(homeOrder);
   const outcomes = new Map(kept.map((left) => [left.item.id, outcomeOf(left)]));
-  const rows: HomeRow[] = cards
-    .filter(({ id }) => {
-      const outcome = outcomes.get(id);
-      return outcome?.kind !== "setAside" && outcome?.kind !== "muted";
-    })
-    .map((item) => ({ item, settled: outcomes.has(item.id) }));
+  const stages = new Map(kept.map((left) => [left.item.id, left.stage]));
+  const rows: HomeRow[] = cards.map((item) => ({
+    item,
+    outcome: outcomes.get(item.id),
+    stage: stages.get(item.id),
+  }));
   const readAgain = async () => {
     // `sync` waits for the read: the sidebar's frame read follows it.
     await router.invalidate({ sync: true });
@@ -70,9 +187,22 @@ export const useDeparted = (read: WaitingRead) => {
     words: string
   ): Promise<void> => {
     const { readAt } = read.feed;
+    const now = clock();
     setDeparted((was) => [
       ...was.filter((left) => left.item.id !== item.id),
-      ...(outcome === undefined ? [] : [{ item, outcome, readAt }]),
+      ...(outcome === undefined
+        ? []
+        : [
+            {
+              item,
+              outcome,
+              readAt,
+              stage: still ? ("done" as const) : ("striking" as const),
+              remainingMs: DEPART_HOLD_MS,
+              startedAt: still ? now : null,
+              paused: false,
+            },
+          ]),
     ]);
     await readAgain();
     say(words);
@@ -84,13 +214,46 @@ export const useDeparted = (read: WaitingRead) => {
     const { title } = item;
     say(t`Back on Home: ${title}`);
   };
+  /** Pauses or resumes the 15 s hold timer for a departed card. */
+  const onHold = (id: string, held: boolean) => {
+    const now = clock();
+    setDeparted((was) => {
+      let changed = false;
+      const next = was.map((each) => {
+        if (each.item.id !== id || each.paused === held) {
+          return each;
+        }
+        changed = true;
+        if (held) {
+          const elapsed =
+            each.stage === "done" && each.startedAt !== null
+              ? Math.max(0, now - each.startedAt)
+              : 0;
+          return {
+            ...each,
+            paused: true,
+            remainingMs: Math.max(0, each.remainingMs - elapsed),
+            startedAt: null,
+          };
+        }
+        return {
+          ...each,
+          paused: false,
+          startedAt: each.stage === "done" ? now : null,
+        };
+      });
+      return changed ? next : was;
+    });
+  };
   return {
     cards,
     rows,
     outcomes,
+    stages,
     later: snoozedItems,
     onOutcome,
     onBack,
+    onHold,
     said,
     say,
   };

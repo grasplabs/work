@@ -108,18 +108,22 @@ export const homeStyles = stylex.create({
     margin: 0,
     textWrap: "balance",
   },
-  // The cards' column: what couldn't be read, over the cards.
+  // The cards' column: what couldn't be read, over the cards (or the shutter).
   cards: {
+    position: "relative",
     display: "flex",
     flexDirection: "column",
     gap: space["4"],
     minWidth: 0,
   },
+  // Each card carries its own bottom gap inside its collapsible grid slot so
+  // leaving cards close up smoothly; the negative end margin keeps the bottom flush.
   stream: {
     display: "flex",
     flexDirection: "column",
-    gap: space["6"],
+    gap: 0,
     margin: 0,
+    marginBlockEnd: `calc(-1 * ${space["6"]})`,
     padding: 0,
     listStyleType: "none",
   },

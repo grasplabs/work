@@ -159,6 +159,7 @@ export const CardHead = ({
   busy,
   problem,
   onUndo,
+  onHoverChange,
   titleId,
   resultId,
   heading,
@@ -169,6 +170,8 @@ export const CardHead = ({
   /** Why core refused what was last asked: said beside Undo once the card left. */
   problem: string | undefined;
   onUndo: () => void;
+  /** Pointer entered or left the done card's bar, pausing its 15 s fade-out. */
+  onHoverChange?: (hovered: boolean) => void;
   titleId: string;
   resultId: string;
   /** Where focus stays once the card's body went with the button pressed. */
@@ -177,7 +180,15 @@ export const CardHead = ({
   const { t } = useLingui();
   const open = outcome === undefined;
   return (
-    <div {...stylex.props(cardStyles.bar, !open && cardStyles.barDone)}>
+    <div
+      onPointerEnter={() => {
+        onHoverChange?.(true);
+      }}
+      onPointerLeave={() => {
+        onHoverChange?.(false);
+      }}
+      {...stylex.props(cardStyles.bar, !open && cardStyles.barDone)}
+    >
       <span {...stylex.props(cardStyles.lead)}>
         <span key={open ? "open" : "left"} {...stylex.props(cardStyles.mark)}>
           {outcome === undefined ? (
@@ -191,10 +202,17 @@ export const CardHead = ({
             id={titleId}
             ref={heading}
             tabIndex={-1}
-            {...stylex.props(focusRingText)}
+            title={open ? undefined : item.title}
+            {...stylex.props(cardStyles.titleBox, focusRingText)}
           >
             <Text as="span" color={open ? "default" : "muted"} size="lg">
-              <span {...stylex.props(cardStyles.title)}>{item.title}</span>
+              <span
+                {...stylex.props(
+                  open ? cardStyles.title : cardStyles.titleDone
+                )}
+              >
+                {item.title}
+              </span>
             </Text>
           </span>
           {outcome === undefined ? null : (
