@@ -758,6 +758,10 @@ export const actionWordList: readonly ActionWords[] = [
     text: msg`A held action expired before anyone confirmed it`,
   },
   {
+    action: "connection.action.confirm_refused",
+    text: msg`Was refused confirming a held action`,
+  },
+  {
     action: "connection.action.decline_refused",
     text: msg`Was refused declining a held action`,
   },

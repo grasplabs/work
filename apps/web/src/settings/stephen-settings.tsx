@@ -488,9 +488,11 @@ export const StephenSettings = ({
               <OpenRow
                 key={app}
                 icon={isBrand(app) ? undefined : LayoutDashboardIcon}
+                // Counted in chat apps alone: Grasp's own chat isn't
+                // (`@grasp-os/shared/stephen-requests`).
                 line={
                   pack === undefined
-                    ? t`Not used in the last 30 days`
+                    ? t`Not used in chat apps in the last 30 days`
                     : t`${done} done · ${failed} failed · 30 days`
                 }
                 logo={markOf(app)}

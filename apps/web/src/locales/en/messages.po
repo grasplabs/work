@@ -14714,8 +14714,8 @@ msgid "Not ticked"
 msgstr "Not ticked"
 
 #: src/settings/stephen-settings.tsx
-msgid "Not used in the last 30 days"
-msgstr "Not used in the last 30 days"
+msgid "Not used in chat apps in the last 30 days"
+msgstr "Not used in chat apps in the last 30 days"
 
 #: src/settings/ai-providers.tsx
 msgid "Not used yet"
@@ -25220,6 +25220,10 @@ msgstr "Was refused an upload into the Brain, or its removal"
 #: src/activity/audit-words.ts
 msgid "Was refused approving packages that couldn't be checked"
 msgstr "Was refused approving packages that couldn't be checked"
+
+#: src/activity/audit-words.ts
+msgid "Was refused confirming a held action"
+msgstr "Was refused confirming a held action"
 
 #: src/activity/audit-words.ts
 msgid "Was refused creating a workflow"

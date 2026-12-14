@@ -78,6 +78,16 @@ describe("an audit entry's words", () => {
     });
   });
 
+  it("say a held action's refused confirm and refused decline each as what was refused, as connect records them", () => {
+    expect({
+      confirm: said("connection.action.confirm_refused"),
+      decline: said("connection.action.decline_refused"),
+    }).toStrictEqual({
+      confirm: "Was refused confirming a held action",
+      decline: "Was refused declining a held action",
+    });
+  });
+
   it("say code read entities, each by its own name", () => {
     expect({
       get: said("brain.entities.get"),

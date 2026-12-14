@@ -325,6 +325,16 @@ describe("Settings › Stephen", () => {
     }).toStrictEqual({ who: "Chosen teams", teams: "Nobody yet", on: "false" });
   });
 
+  it("says an app he didn't act in from a chat app these 30 days is unused there alone, as Grasp's own chat isn't counted", async () => {
+    const { connections } = fakeConnections();
+    await shown(connections);
+    const apps = document.querySelector('[aria-label="Apps"]');
+
+    expect(apps === null ? "" : wordsOf(apps)).toContain(
+      "Not used in chat apps in the last 30 days"
+    );
+  });
+
   it("lets an admin turn a kind of action on or off for the whole company, never for some teams, and narrows nothing per app", async () => {
     const { connections, asked } = fakeConnections();
     await shown(connections);
