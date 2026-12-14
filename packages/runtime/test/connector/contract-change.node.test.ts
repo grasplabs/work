@@ -2465,6 +2465,52 @@ describe(nextContractRecord, () => {
     expect(record["example.items"]?.actions.list?.tool).toBe("items.list");
   });
 
+  test("refuses an action a binding reads that a change to can't be compared on, never leaving it out", () => {
+    const uncompared = (v: Schema): ActionManifest =>
+      declared(object({ v }, ["v"]));
+    // Alone in its family, which would otherwise be left out whole.
+    expect(() =>
+      nextContractRecord({}, [
+        manifest({ "items.list": uncompared({ enum: ["a"], minLength: 2 }) }),
+      ])
+    ).toThrow(
+      "example.items list (items.list) can be bound, but a change to it can't be compared, so no major could be kept for it (input.v: minLength beside enum): write its schema without that constraint"
+    );
+    // Beside an action the rule compares.
+    expect(() =>
+      nextContractRecord({}, [
+        manifest({
+          "items.list": declared(object({ q: text() })),
+          "items.get": uncompared({ anyOf: [text(), number], minLength: 5 }),
+        }),
+      ])
+    ).toThrow(
+      /^example\.items get \(items\.get\) .*\(input\.v: minLength beside anyOf\)/u
+    );
+    // A recorded action changed to one.
+    const previous = nextContractRecord({}, [served]);
+    expect(() =>
+      nextContractRecord(previous, [
+        manifest({
+          "items.list": uncompared(list(text(), { minItems: 1.5 })),
+          "people.find": declared(object({ name: text() }, ["name"])),
+        }),
+      ])
+    ).toThrow(
+      /^example\.items list .*\(input\.v: minItems that isn't a count\)/u
+    );
+    // One no binding can read binds nothing, and is left out.
+    const recorded = nextContractRecord({}, [
+      manifest({
+        "items.list": declared(object({ q: text() })),
+        "items.get": uncompared({ $ref: "#" }),
+      }),
+    ]);
+    expect(Object.keys(recorded["example.items"]?.actions ?? {})).toStrictEqual(
+      ["list"]
+    );
+  });
+
   test("keeps a major while it serves, and raises it on a break alone", () => {
     const previous: ContractRecord = nextContractRecord({}, [served]);
     const widened = nextContractRecord(previous, [

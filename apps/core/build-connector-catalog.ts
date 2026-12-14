@@ -17,8 +17,9 @@
  * Each contract is at the major the release's record gives it, which it
  * writes first (connect's contracts.gen.json, runtime/connector's
  * contract-change.ts): made from the record at the branch's merge base
- * with main, so a major is set by what the branch changed since, never by
- * an edit of the record itself, and connect's build reads the same one.
+ * with main (in the merge queue, at the commit its entry is built on), so
+ * a major is set by what the branch changed since, never by an edit of the
+ * record itself, and connect's build reads the same one.
  *
  * It also writes core's table of each native tool's class
  * (src/native-tool-classes.gen.ts), from the same manifests, which core
@@ -83,7 +84,7 @@ type OnBreak = "raise" | "refuse";
 const onBreak: OnBreak = "raise";
 
 /** `next`, unless it raises a major where a break is to be refused. */
-const settled = (
+export const settled = (
   previous: ContractRecord,
   next: ContractRecord,
   decided: OnBreak
@@ -104,35 +105,87 @@ const settled = (
 
 const repository = path.join(import.meta.dirname, "../..");
 
+/** The record's path in the repository, as git names it. */
+export const recordPath = path
+  .relative(repository, contractRecordFile)
+  .split(path.sep)
+  .join("/");
+
 /**
- * The record at the merge base of HEAD and main (origin/main, as
- * scripts/check-migrations.ts reads it): none where main has none yet.
+ * How much of git's answer is read: the record keeps every contract ever
+ * served, and git's answer is read whole (Node's own limit is 1 MiB).
  */
-const recordAtMergeBase = (): ContractRecord => {
-  const git = (...args: string[]): string =>
+const gitAnswer = 256 * 1024 * 1024;
+
+/**
+ * The git command naming the commit whose record a build starts from, by
+ * the GitHub Actions event it runs for (`GITHUB_EVENT_NAME`, unset
+ * elsewhere). In the merge queue, the commit its entry is built on, its
+ * first parent: main, or the entry ahead of it, whose record a change to
+ * the same contract must start from, or both would land at one major
+ * with two shapes. Elsewhere, where HEAD left main (origin/main, as
+ * scripts/check-migrations.ts reads it).
+ */
+export const recordBase = (event: string | undefined): readonly string[] =>
+  event === "merge_group"
+    ? ["rev-parse", "--verify", "HEAD^1"]
+    : ["merge-base", "origin/main", "HEAD"];
+
+/** What git said when it failed, for a message of our own. */
+const gitSaid = (error: unknown): string =>
+  error instanceof Error &&
+  "stderr" in error &&
+  typeof error.stderr === "string"
+    ? error.stderr.trim()
+    : String(error);
+
+/**
+ * The record at the commit `recordBase` names, in the repository at
+ * `root`: none only where that commit's tree holds none. Any failure of
+ * git fails the build, saying what to do: read as no record, it would
+ * set every raised major back to 1.
+ */
+export const recordAtBase = (root: string, event?: string): ContractRecord => {
+  const git = (args: readonly string[]): string =>
     execFileSync("git", args, {
-      cwd: repository,
+      cwd: root,
       encoding: "utf-8",
+      maxBuffer: gitAnswer,
       stdio: ["ignore", "pipe", "pipe"],
     });
   let base: string;
   try {
-    base = git("merge-base", "origin/main", "HEAD").trim();
-  } catch {
+    base = git(recordBase(event)).trim();
+  } catch (error) {
     throw new Error(
-      "Typegen reads the record of connector contracts where this branch left main, and found no origin/main: fetch it (a shallow clone has none) and run it again"
+      event === "merge_group"
+        ? `Typegen reads the record of connector contracts at the commit this queue entry is built on, and git found none: ${gitSaid(error)}`
+        : "Typegen reads the record of connector contracts where this branch left main, and found no origin/main: fetch it (a shallow clone has none) and run it again",
+      { cause: error }
     );
   }
-  const file = path
-    .relative(repository, contractRecordFile)
-    .split(path.sep)
-    .join("/");
+  let listed: string;
   try {
-    git("cat-file", "-e", `${base}:${file}`);
-  } catch {
+    listed = git(["ls-tree", "--name-only", base, "--", recordPath]).trim();
+  } catch (error) {
+    throw new Error(
+      `Typegen couldn't list ${recordPath} at ${base}: ${gitSaid(error)}`,
+      { cause: error }
+    );
+  }
+  if (listed === "") {
     return {};
   }
-  return readContractRecord(git("show", `${base}:${file}`));
+  let text: string;
+  try {
+    text = git(["show", `${base}:${recordPath}`]);
+  } catch (error) {
+    throw new Error(
+      `Typegen couldn't read ${recordPath} at ${base}, which holds it: fetch ${base} and run it again (${gitSaid(error)})`,
+      { cause: error }
+    );
+  }
+  return readContractRecord(text);
 };
 
 /**
@@ -463,7 +516,7 @@ ${byKey(tenants)
 
 if (import.meta.main) {
   const manifests = await connectorManifests(connectorEntries());
-  const previous = recordAtMergeBase();
+  const previous = recordAtBase(repository, process.env.GITHUB_EVENT_NAME);
   const record = settled(
     previous,
     nextContractRecord(previous, manifests),

@@ -60,7 +60,7 @@ import type {
 //   `type` beside `anyOf`, `enum` or `const`, an array's bounds that
 //   aren't counts), and the run-time check enforces them
 //   (contract-schema-check.ts). A schema holding one is read here as
-//   unreadable (`comparedInFull`), so it is a break.
+//   unreadable (`uncompared`), so it is a break.
 // - Changes that each serve while together they break: an answer's
 //   optional field left out, then answered again as something else. Each
 //   version is compared with the one before it alone, so an answer's
@@ -233,54 +233,85 @@ const isCount = (value: Json | undefined): boolean =>
   typeof value !== "number" || (Number.isSafeInteger(value) && value >= 0);
 
 /**
- * Whether every constraint of `schema`, at every depth, is one this rule
- * compares: one its descriptor holds, or a string rule on a typed schema.
- * The reader admits a few more, which the run-time check enforces
+ * The first constraint of `schema`, at any depth, that this rule doesn't
+ * compare, with where it is under `at`; undefined when it compares every
+ * one: one its descriptor holds, or a string rule on a typed schema. The
+ * reader admits a few more, which the run-time check enforces
  * (contract-schema-check.ts) and the descriptor drops: any constraint
- * beside `const` but a `type` that admits the constant, beside `enum` but
- * a `type` that admits a string, and beside `anyOf` at all, and an
+ * beside `const` but a `type` that admits the constant, beside `enum`
+ * but a `type` that admits a string, and beside `anyOf` at all, and an
  * array's `minItems` or `maxItems` that isn't a count. Only that is
- * refused here; what the reader reads alone is left as it is.
+ * named here; what the reader reads alone is left as it is.
  */
-const comparedInFull = (schema: Json | undefined): boolean => {
+const uncompared = (
+  schema: Json | undefined,
+  at: string
+): string | undefined => {
   if (!isRecord(schema)) {
-    return false;
+    return `${at}: no schema`;
   }
   const { anyOf, type, items, properties, additionalProperties } = schema;
   const keywords = Object.keys(schema).filter(
     (key) => !annotationKeywords.has(key)
   );
-  const only = (...allowed: readonly string[]): boolean =>
-    keywords.every((key) => allowed.includes(key));
+  /** The first keyword beside `anchor` but those `allowed`, as words. */
+  const beside = (
+    anchor: string,
+    ...allowed: readonly string[]
+  ): string | undefined => {
+    const other = keywords.find(
+      (key) => key !== anchor && !allowed.includes(key)
+    );
+    return other === undefined ? undefined : `${at}: ${other} beside ${anchor}`;
+  };
   if (Object.hasOwn(schema, "const")) {
     return (
-      only("const") ||
-      (only("const", "type") && typeAdmits(type, schema.const ?? null))
+      beside("const", "type") ??
+      (type === undefined || typeAdmits(type, schema.const ?? null)
+        ? undefined
+        : `${at}: a type beside const that doesn't admit it`)
     );
   }
   if (isList(schema.enum)) {
     // Its values are strings, or the reader refuses it.
-    return only("enum") || (only("enum", "type") && typeAdmits(type, ""));
+    return (
+      beside("enum", "type") ??
+      (type === undefined || typeAdmits(type, "")
+        ? undefined
+        : `${at}: a type beside enum that admits no string`)
+    );
   }
   if (isList(anyOf)) {
-    return only("anyOf") && anyOf.every(comparedInFull);
+    return (
+      beside("anyOf") ??
+      anyOf
+        .map((member, index) => uncompared(member, `${at}|${index}`))
+        .find((found) => found !== undefined)
+    );
   }
   const types = typesOf(type);
-  const arrayCompared =
-    !types.includes("array") ||
-    (isCount(schema.minItems) &&
-      isCount(schema.maxItems) &&
-      comparedInFull(items));
+  if (types.includes("array")) {
+    for (const bound of ["minItems", "maxItems"] as const) {
+      if (!isCount(schema[bound])) {
+        return `${at}: ${bound} that isn't a count`;
+      }
+    }
+    const inItems = uncompared(items, `${at}[]`);
+    if (inItems !== undefined) {
+      return inItems;
+    }
+  }
   if (!types.includes("object")) {
-    return arrayCompared;
+    return undefined;
   }
   if (isRecord(additionalProperties)) {
-    return arrayCompared && comparedInFull(additionalProperties);
+    return uncompared(additionalProperties, `${at}{}`);
   }
-  return (
-    arrayCompared &&
-    (!isRecord(properties) || Object.values(properties).every(comparedInFull))
-  );
+  return isRecord(properties)
+    ? Object.entries(properties)
+        .map(([name, property]) => uncompared(property, `${at}.${name}`))
+        .find((found) => found !== undefined)
+    : undefined;
 };
 
 /**
@@ -331,7 +362,7 @@ const withoutAnnotations = (schema: Json): Json => {
  * `schema` read as a binding reads it, or undefined when it can't be: a
  * keyword outside the allow-list, a reference, a depth past the reader's,
  * a value no JSON text holds (a cycle), or a constraint this rule can't
- * compare (`comparedInFull`). What is kept is the copy parsed from the
+ * compare (`uncompared`). What is kept is the copy parsed from the
  * text that was read, never `schema` itself.
  */
 const readSide = (schema: Json): ReadSide | undefined => {
@@ -348,23 +379,50 @@ const readSide = (schema: Json): ReadSide | undefined => {
   // SAFETY: canonical JSON text parses to the JSON it was made of.
   // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- see SAFETY
   const parsed = JSON.parse(text) as Json;
-  return comparedInFull(parsed)
+  return uncompared(parsed, "") === undefined
     ? { descriptor: read.schema.descriptor, schema: withoutAnnotations(parsed) }
     : undefined;
 };
 
-/** The actions of one family a binding can read, as a record keeps them. */
+/** Whether a binding can read `schema`, as core reads it to bind it. */
+const bindable = (schema: Json): boolean => {
+  try {
+    return readContractSchema(canonicalJson(schema)) !== undefined;
+  } catch {
+    return false;
+  }
+};
+
+/**
+ * The actions of family `family` a binding can read, as a record keeps
+ * them. One a binding can't read binds nothing: it isn't in the contract
+ * anyone could be bound to. One a binding reads that holds a constraint
+ * this rule doesn't compare is refused, so the build fails: left out, a
+ * change to it would keep its contract's major, and kept, it would be a
+ * break even against itself, raising its major on every build.
+ */
 const recordedActions = (
+  family: string,
   actions: ReadonlyMap<string, ContractAction>
 ): Record<string, RecordedAction> => {
   const recorded: Record<string, RecordedAction> = {};
   for (const [name, { tool, declared }] of [...actions].toSorted(([a], [b]) =>
     byCodeUnits(a, b)
   )) {
-    const input = readSide(declared.contract.input);
-    const output = readSide(declared.contract.output);
-    // One a binding can't read binds nothing: it isn't in the contract
-    // anyone could be bound to.
+    const { input: taken, output: answered } = declared.contract;
+    const input = readSide(taken);
+    const output = readSide(answered);
+    if (
+      (input === undefined || output === undefined) &&
+      bindable(taken) &&
+      bindable(answered)
+    ) {
+      const where =
+        uncompared(taken, "input") ?? uncompared(answered, "output") ?? "";
+      throw new Error(
+        `${family} ${name} (${tool}) can be bound, but a change to it can't be compared, so no major could be kept for it (${where}): write its schema without that constraint`
+      );
+    }
     if (input !== undefined && output !== undefined) {
       recorded[name] = {
         tool,
@@ -965,7 +1023,8 @@ export const asksMore = (
 
 /**
  * The record after `manifests` are served, from `previous`: each contract
- * they serve with the actions a binding can read, at its major: the first
+ * they serve with the actions a binding can read (one a binding reads that
+ * this rule can't compare is refused: `recordedActions`), at its major: the first
  * for one never served, the major it had while it serves every binding
  * made to it (`contractBreaks`), else the next one, with why. A contract
  * no longer served, or with no action a binding can read, stays as it
@@ -978,7 +1037,7 @@ export const nextContractRecord = (
   const next = new Map<string, ContractAtMajor>(Object.entries(previous));
   for (const manifest of manifests) {
     for (const [family, actions] of contractFamilies(manifest)) {
-      const recorded = recordedActions(actions);
+      const recorded = recordedActions(family, actions);
       if (Object.keys(recorded).length > 0) {
         const was = next.get(family);
         const breaks =
