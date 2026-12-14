@@ -44,6 +44,7 @@ export const homePreferencesErrors = defineErrorFamily({
     "Home couldn't make your brief this time. Try again in a minute.",
   "home.rules_limit_reached":
     "You already have 20 topics to leave out. Remove one in Home preferences first.",
+  "home.mute_not_supported": "Only mail items can leave out similar ones.",
 });
 
 /**
@@ -316,10 +317,11 @@ export interface HomeApi {
    */
   makeBrief: () => Promise<HomeBriefView>;
   /**
-   * Builds a sanitized visible rule on core from the verified brief entry
+   * Builds a sanitized visible rule on core from the verified mail brief entry
    * `itemId`, adds it to the person's "Don't show me" list (`muteRules`), and
    * marks that card done. Refused if `itemId` is not in the person's own brief
-   * (`waiting.invalid_item`), if `muteRules` already holds 20 rules
+   * (`waiting.invalid_item`), if the entry is not a mail reply
+   * (`home.mute_not_supported`), if `muteRules` already holds 20 rules
    * (`home.rules_limit_reached`), or if saved preferences can't be read
    * (`home.preferences_unreadable`).
    */

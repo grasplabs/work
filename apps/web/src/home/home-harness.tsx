@@ -484,6 +484,9 @@ export const openHome = async ({
         if (found?.kind !== "brief") {
           throw waitingErrors.create("waiting.invalid_item");
         }
+        if (found.entry.kind !== "reply") {
+          throw homePreferencesErrors.create("home.mute_not_supported");
+        }
         const clean = found.entry.text
           .replaceAll(/[\p{Cc}\p{Cf}\u2028\u2029"'`“”‘’«»„‟‹›<>\\]/gu, " ")
           .replaceAll(/\s+/gu, " ")

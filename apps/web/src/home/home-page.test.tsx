@@ -1813,6 +1813,7 @@ describe("Home", () => {
       counts: counts(),
       attendees: meetCard.textContent.includes("Thomas, Sophie +1"),
       pending: meetCard.textContent.includes("Not answered"),
+      meetingMuteButton: buttonIn(meetCard, "Don't show similar"),
       subject: mailCard.textContent.includes("Renewal contract"),
       snippet: mailCard.textContent.includes(
         "Can you send over the signed PDF before Friday?"
@@ -1836,6 +1837,7 @@ describe("Home", () => {
         counts: { home: 4, sidebar: 4 },
         attendees: true,
         pending: true,
+        meetingMuteButton: undefined,
         subject: true,
         snippet: true,
         sendButton: undefined,
@@ -1856,6 +1858,7 @@ describe("Home", () => {
       expect(counts()).toStrictEqual({ home: 0, sidebar: 0 });
     });
     const mutedResult = resultOf(mail.id);
+    const mutedAnnouncement = said();
 
     // Open Home preferences and verify the rule is visibly listed there.
     await press(buttonIn(document.body, "Tune Home"));
@@ -1891,12 +1894,15 @@ describe("Home", () => {
     expect({
       muted: asked.muted,
       resultMatches: mutedResult.startsWith("Left out similar · "),
+      mutedAnnouncement,
       inDialog,
       undoneRules: asked.saves[0]?.preferences.muteRules,
       fullDisabled,
     }).toStrictEqual({
       muted: [{ itemId: mail.id }],
       resultMatches: true,
+      mutedAnnouncement:
+        "Added to Don't show me: Things like “Weekly digest check-in” from Gmail",
       inDialog: true,
       undoneRules: [],
       fullDisabled: true,

@@ -21,7 +21,7 @@ import { connectionIdSchema } from "@grasp-os/shared/ids";
 import { errorFields, log } from "@grasp-os/shared/log";
 import type { Identity } from "@grasp-os/shared/rpc";
 import { waitingErrors } from "@grasp-os/shared/waiting";
-import { and, eq, notInArray, sql } from "drizzle-orm";
+import { and, eq, lte, notInArray, sql } from "drizzle-orm";
 import type { SQL } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import type { z } from "zod";
@@ -33,7 +33,7 @@ import { homeItemState, personErasures } from "./db/core/schema.ts";
 import { holds } from "./db/d1.ts";
 import { insertWhere } from "./db/insert-where.ts";
 import { workspace } from "./durable-objects.ts";
-import { makeHomeBrief } from "./home-brief.ts";
+import { homeBriefMailWindowMs, makeHomeBrief } from "./home-brief.ts";
 import { modelSettings } from "./models.ts";
 import { personalWorkspaceId } from "./personal-workspace.ts";
 import { CoreRpcTarget } from "./rpc-target.ts";
@@ -128,10 +128,16 @@ const ownOf = (env: Env, person: Identity) =>
 
 const graphemes = new Intl.Segmenter(undefined, { granularity: "grapheme" });
 
-/** Strips quote marks, angle brackets, backslashes, and control/format characters. */
+/**
+ * Strips all quotation marks (`\p{Pi}`, `\p{Pf}`, ASCII/low/fullwidth/CJK/
+ * ornament quotes), angle brackets, backslashes, and control/format characters.
+ */
 const cleanRuleText = (raw: string): string =>
   raw
-    .replaceAll(/[\p{Cc}\p{Cf}\u2028\u2029"'`“”‘’«»„‟‹›<>\\]/gu, " ")
+    .replaceAll(
+      /[\p{Cc}\p{Cf}\p{Pi}\p{Pf}\u2028\u2029"'`\u201A\u201E\u275B-\u2760\u300C-\u300F\u301D-\u301F\uFF02\uFF07\uFF40<>\\]/gu,
+      " "
+    )
     .replaceAll(/\s+/gu, " ")
     .trim();
 
@@ -189,27 +195,36 @@ const muteSourceNameOf = (
 };
 
 /**
- * Deletes `userId`'s D1 `home_item_state` rows for brief items no longer in
- * the just-published brief (`keptIds`). Runs in one D1 statement keyed by
- * `user_id` AFTER `Workspace.publishHomeBrief` commits the new brief (and
- * `#unlessErased` confirms the user wasn't erased), so a lapsed, changed, or
- * failed publish never removes dismissals for the still-active brief.
+ * Deletes `userId`'s D1 `home_item_state` rows for brief items that are both
+ * absent from the just-published brief (`keptIds`) AND last updated at or
+ * before the oldest moment a brief can still cover (`homeBriefMailWindowMs`,
+ * which is also longer than the 2-day meeting horizon). Runs in one D1
+ * statement keyed by `user_id` AFTER `Workspace.publishHomeBrief` commits the
+ * new brief (and `#unlessErased` confirms the user wasn't erased), so:
+ * - a lapsed, changed, or failed publish never removes dismissals;
+ * - a dismissed thread omitted by the model for one brief stays dismissed if
+ *   it reappears within the look-back window; and
+ * - a late prune from an earlier run cannot delete fresh rows from a newer run.
  */
 const pruneBriefStates = async (
   env: Env,
   userId: string,
-  keptIds: readonly string[]
+  keptIds: readonly string[],
+  nowMs: number = Date.now()
 ): Promise<void> => {
   const db = drizzle(env.DB);
+  const cutoff = new Date(nowMs - homeBriefMailWindowMs);
   const condition =
     keptIds.length === 0
       ? and(
           eq(homeItemState.userId, userId),
-          sql`${homeItemState.itemId} LIKE 'brief:%'`
+          sql`${homeItemState.itemId} LIKE 'brief:%'`,
+          lte(homeItemState.updatedAt, cutoff)
         )
       : and(
           eq(homeItemState.userId, userId),
           sql`${homeItemState.itemId} LIKE 'brief:%'`,
+          lte(homeItemState.updatedAt, cutoff),
           notInArray(homeItemState.itemId, [...keptIds])
         );
   try {
@@ -430,8 +445,8 @@ export class HomeRpc extends CoreRpcTarget implements HomeApi {
         // the choices before is not theirs now, and the last stays.
         throw homePreferencesErrors.create("home.preferences_changed");
       }
-      // Workspace now holds the new brief; prune D1 state rows for brief items
-      // that are no longer in it, keeping state for entries still present.
+      // Workspace now holds the new brief; prune aged D1 state rows for brief
+      // items no longer in it, keeping recent dismissals and active entries.
       await pruneBriefStates(this.#env, person.userId, published.itemIds);
       return { ...(await own.homeBrief(person.userId)), canMake: true };
     });
@@ -455,6 +470,9 @@ export class HomeRpc extends CoreRpcTarget implements HomeApi {
       );
       if (entry === null) {
         throw waitingErrors.create("waiting.invalid_item");
+      }
+      if (entry.kind !== "reply") {
+        throw homePreferencesErrors.create("home.mute_not_supported");
       }
       const offered = await offeredConnections(
         this.#env,

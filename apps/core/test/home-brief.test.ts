@@ -12,7 +12,7 @@ import { z } from "zod";
 
 import { addSource, removeSource } from "../src/brain-next.ts";
 import { workspace } from "../src/durable-objects.ts";
-import { makeHomeBrief } from "../src/home-brief.ts";
+import { homeBriefMailWindowMs, makeHomeBrief } from "../src/home-brief.ts";
 import { personalWorkspaceId } from "../src/personal-workspace.ts";
 import { homeBriefClaimMs } from "../src/workspace.ts";
 import { steeredObjects } from "./agent-chat.ts";
@@ -1878,7 +1878,7 @@ describe("a person's Home brief", slow, () => {
     });
   });
 
-  it("prunes D1 dismissed brief rows once a published brief drops them, while keeping dismissals for entries still in the brief", async () => {
+  it("prunes D1 dismissed brief rows only once absent and past the brief window, keeps returning threads dismissed, and leaves rows alone on a changed publish", async () => {
     const me = await signedInApi(idp, "user");
     const { id: gmail } = await connectorConnection([], me.userId);
     const mine = "alice@acme.test";
@@ -1905,9 +1905,26 @@ describe("a person's Home brief", slow, () => {
     await synced(me.userId, gmail, mailText(staysFields), message(staysFields));
     await synced(me.userId, gmail, mailText(goesFields), message(goesFields));
 
+    const keptIdsInDb = async () => {
+      const rows = await env.DB.prepare(
+        "SELECT item_id FROM home_item_state WHERE user_id = ? ORDER BY item_id"
+      )
+        .bind(me.userId)
+        .all<{ item_id: string }>();
+      return rows.results.map(({ item_id }) => item_id);
+    };
+
     // First brief has both threads; dismiss both.
     let dropSecond = false;
-    await briefing((requests) => {
+    let savePrefsMidRun = false;
+    await briefing(async (requests) => {
+      if (savePrefsMidRun) {
+        savePrefsMidRun = false;
+        await me.api.home.setPreferences(
+          { enabledConnectionIds: [gmail], focusRules: [], muteRules: [] },
+          0
+        );
+      }
       const { threads } = dataOf(requests.at(-1));
       return answering({
         threads: threads.flatMap(({ subject }, index) =>
@@ -1931,31 +1948,48 @@ describe("a person's Home brief", slow, () => {
     await me.api.waiting.dismiss({ itemId: staysId, kind: "brief" });
     await me.api.waiting.dismiss({ itemId: goesId, kind: "brief" });
 
-    // Second brief still includes both: both dismissals survive in D1.
-    await me.api.home.makeBrief();
-    const afterKeep = await env.DB.prepare(
-      "SELECT item_id FROM home_item_state WHERE user_id = ? ORDER BY item_id"
-    )
-      .bind(me.userId)
-      .all<{ item_id: string }>();
-
-    // Third brief drops "Will leave": its D1 row is pruned, while "Stays waiting" stays dismissed.
+    // Brief 2 omits "Will leave", but its dismissal is recent (within look-back
+    // window): it stays in D1, so when brief 3 includes it again it stays dismissed.
     dropSecond = true;
     await me.api.home.makeBrief();
-    const afterDrop = await env.DB.prepare(
-      "SELECT item_id FROM home_item_state WHERE user_id = ? ORDER BY item_id"
+    const afterRecentOmit = await keptIdsInDb();
+    dropSecond = false;
+    await me.api.home.makeBrief();
+    const backFeed = await me.api.waiting.list();
+
+    // Age both rows past the brief's look-back window (15 days ago).
+    const pastWindow = Date.now() - homeBriefMailWindowMs - 24 * 60 * 60 * 1000;
+    await env.DB.prepare(
+      "UPDATE home_item_state SET updated_at = ? WHERE user_id = ?"
     )
-      .bind(me.userId)
-      .all<{ item_id: string }>();
+      .bind(pastWindow, me.userId)
+      .run();
+
+    // A changed publish (preferences saved mid-run) must leave even old rows alone.
+    dropSecond = true;
+    savePrefsMidRun = true;
+    const changed = await outcome(me.api.home.makeBrief());
+    const afterChanged = await keptIdsInDb();
+
+    // Now a real publish drops "Will leave": its aged row is pruned, while
+    // "Stays waiting" (still in the brief) stays dismissed.
+    await me.api.home.makeBrief();
+    const afterAgedPrune = await keptIdsInDb();
     const finalFeed = await me.api.waiting.list();
 
     expect({
-      afterKeep: afterKeep.results.map(({ item_id }) => item_id),
-      afterDrop: afterDrop.results.map(({ item_id }) => item_id),
+      afterRecentOmit,
+      returnedStillDismissed: backFeed.itemStates[goesId]?.status,
+      changed,
+      afterChanged,
+      afterAgedPrune,
       finalStates: Object.keys(finalFeed.itemStates),
     }).toStrictEqual({
-      afterKeep: [staysId, goesId].toSorted(),
-      afterDrop: [staysId],
+      afterRecentOmit: [staysId, goesId].toSorted(),
+      returnedStillDismissed: "dismissed",
+      changed: "home.preferences_changed",
+      afterChanged: [staysId, goesId].toSorted(),
+      afterAgedPrune: [staysId],
       finalStates: [staysId],
     });
   });

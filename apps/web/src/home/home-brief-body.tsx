@@ -58,9 +58,9 @@ import type { HomeItem } from "./home-items.ts";
 // - Mail: a quiet inset row for the thread (sender avatar, subject, sender
 //   and time/message count) and a short plain excerpt, with no draft and
 //   no Send button yet.
-// Both carry "Don't show similar" in the card's foot alongside the card's
-// own tools: one press adds a server-built rule to "Don't show me" and puts
-// the card aside; disabled with a one-line tooltip once 20 rules are kept.
+// Mail cards carry "Don't show similar" in the card's foot alongside the
+// card's own tools: one press adds a server-built rule to "Don't show me" and
+// puts the card aside; disabled with a one-line tooltip once 20 rules are kept.
 // When the card is narrow (< 24rem, e.g. on a phone or with the chat docked),
 // "Don't show similar" collapses to a round icon button with its name as
 // tooltip and accessible name so the foot stays on one row in every locale.
@@ -370,35 +370,39 @@ export const HomeBriefBody = ({
         <MailDetails entry={entry} fallbackTitle={title} />
       )}
       <div {...stylex.props(cardStyles.foot)}>
-        <span {...stylex.props(styles.mutePill)}>
-          <Why why={fullReason}>
-            <Button
-              disabled={disabled}
-              focusableWhenDisabled
-              onClick={onMute}
-              tooltip={false}
-              variant="outline"
-            >
-              <Icon icon={EyeOffIcon} />
-              {muteLabel}
-            </Button>
-          </Why>
-        </span>
-        <span {...stylex.props(styles.muteIcon)}>
-          <Why why={fullReason ?? muteLabel}>
-            <Button
-              aria-label={muteLabel}
-              disabled={disabled}
-              focusableWhenDisabled
-              onClick={onMute}
-              size="icon"
-              tooltip={false}
-              variant="outline"
-            >
-              <Icon icon={EyeOffIcon} />
-            </Button>
-          </Why>
-        </span>
+        {entry.kind === "reply" ? (
+          <>
+            <span {...stylex.props(styles.mutePill)}>
+              <Why why={fullReason}>
+                <Button
+                  disabled={disabled}
+                  focusableWhenDisabled
+                  onClick={onMute}
+                  tooltip={false}
+                  variant="outline"
+                >
+                  <Icon icon={EyeOffIcon} />
+                  {muteLabel}
+                </Button>
+              </Why>
+            </span>
+            <span {...stylex.props(styles.muteIcon)}>
+              <Why why={fullReason ?? muteLabel}>
+                <Button
+                  aria-label={muteLabel}
+                  disabled={disabled}
+                  focusableWhenDisabled
+                  onClick={onMute}
+                  size="icon"
+                  tooltip={false}
+                  variant="outline"
+                >
+                  <Icon icon={EyeOffIcon} />
+                </Button>
+              </Why>
+            </span>
+          </>
+        ) : null}
         {act.tools}
         {act.problem === undefined ? null : (
           <p

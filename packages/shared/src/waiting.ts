@@ -208,8 +208,9 @@ export interface SkillShareItem extends ItemBase {
 /**
  * One item from the person's own Home brief: a meeting today or tomorrow,
  * or a mail thread that waits for their reply. Its content lives only in
- * the person's own Workspace object; its `id` is an opaque hash of its
- * connection and event or thread (`briefItemId`).
+ * the person's own Workspace object; its `id` is a per-person HMAC-SHA256
+ * of `entry.key` derived in `Workspace` (`workspace.ts`), which is the
+ * only identifier stored in D1 `home_item_state`.
  */
 export interface BriefItem extends ItemBase {
   kind: "brief";
@@ -218,10 +219,10 @@ export interface BriefItem extends ItemBase {
 }
 
 /**
- * Format of a brief item's opaque ID: `brief:` followed by 64 lowercase hex
+ * Format of a brief item's keyed ID: `brief:` followed by 64 lowercase hex
  * digits, derived inside the person's own Workspace object via HMAC-SHA256
- * keyed by a per-person secret (`workspace.ts`), so D1 and clients only ever
- * see the keyed digest.
+ * keyed by a per-person secret (`workspace.ts`), so D1 `home_item_state`
+ * stores only the keyed digest.
  */
 export const briefItemIdPattern = /^brief:[0-9a-f]{64}$/u;
 

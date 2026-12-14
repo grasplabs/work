@@ -247,7 +247,7 @@ export const HomeCard = ({
             version,
             state: { status: "dismissed", updatedAt },
           },
-          t`Grasp leaves out “${rule}” from now on.`
+          t`Added to Don't show me: ${rule}`
         );
       }
     );

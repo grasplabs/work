@@ -2457,8 +2457,8 @@ export class Workspace extends CoreObject {
 
   /**
    * `personId`'s kept Home brief together with each entry's per-person HMAC
-   * item ID (`brief:<64 hex>`), derived inside their Workspace object so
-   * D1 and clients never see an unkeyed hash.
+   * item ID (`brief:<64 hex>`), derived inside their Workspace object so D1
+   * `home_item_state` stores only the keyed digest.
    */
   async homeBriefForFeed(personId: string): Promise<{
     brief: HomeBrief | null;

@@ -514,6 +514,7 @@ const settingsCodes: [string, string][] = [
     "home.brief_running": true,
     "home.brief_failed": true,
     "home.rules_limit_reached": true,
+    "home.mute_not_supported": true,
   }),
   ...personCodes(internalErrors, { "internal.unexpected": true }),
 ];

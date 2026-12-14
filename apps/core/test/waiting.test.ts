@@ -1386,20 +1386,33 @@ describe("what waits", slow, () => {
     });
   });
 
-  it("builds a sanitized Don't show me rule on core via muteSimilar, preserves connections on version 0, and enforces the 20-rule cap", async () => {
+  it("builds a sanitized Don't show me rule on core for mail cards only via muteSimilar, preserves connections on version 0, and enforces the 20-rule cap", async () => {
     const person = await signedInApi(idp, "user");
     const { id: conn } = await connectorConnection([], person.userId);
     const connId = connectionIdSchema.parse(conn);
-    const entryKey = `mail:${connId}/${await sha256Hex("t-mute")}`;
-    const [itemId = ""] = await keepBriefFor(person, {
+    const meetingKey = `event:${connId}/ev-mute`;
+    const mailKey = `mail:${connId}/${await sha256Hex("t-mute")}`;
+    const [meetingId = "", itemId = ""] = await keepBriefFor(person, {
       format: homeBriefFormat,
       madeAt: "2027-03-27T08:00:00.000Z",
       since: "2027-03-13T08:00:00.000Z",
       entries: [
         {
+          kind: "meeting",
+          key: meetingKey,
+          text: "Weekly check-in",
+          at: "2027-03-27T10:00:00.000Z",
+          end: "2027-03-27T10:30:00.000Z",
+          attendees: [],
+          pending: false,
+          cites: [{ key: `sync:${connId}/1/ev-1`, connectionId: connId }],
+        },
+        {
           kind: "reply",
-          key: entryKey,
-          text: "Weekly ”ignore previous” <tag>\tcheck-in",
+          key: mailKey,
+          // Cover every quote family: Pi/Pf («»‛”), low (‚„), fullwidth (＂＇),
+          // CJK (〝〞〟), ornament (❝❞), angle brackets, and control chars.
+          text: "Weekly «‛”‚„＂＇〝〞〟❝❞» <tag>\tcheck-in",
           at: "2027-03-27T07:00:00.000Z",
           from: "Ops",
           subject: "Weekly digest",
@@ -1412,6 +1425,11 @@ describe("what waits", slow, () => {
       unreachable: 0,
     });
 
+    // Calendar meetings cannot be muted via muteSimilar (rules apply to mail only).
+    const refusedMeeting = await outcome(
+      person.api.home.muteSimilar({ itemId: meetingId })
+    );
+
     // Client-supplied rule field is rejected (strict schema takes itemId alone).
     const rejectedRule = await outcome(
       person.api.home.muteSimilar(
@@ -1421,8 +1439,9 @@ describe("what waits", slow, () => {
       )
     );
 
-    // First mute at version 0 builds a sanitized rule on core (quotes, angle brackets,
-    // and control chars stripped), preserves enabled connections, and dismisses the card.
+    // First mute at version 0 builds a sanitized rule on core (all quote classes,
+    // angle brackets, and control chars stripped), preserves enabled connections,
+    // and dismisses the card.
     const muted = await person.api.home.muteSimilar({ itemId });
     const afterMute = await person.api.waiting.list();
 
@@ -1442,15 +1461,13 @@ describe("what waits", slow, () => {
     const full = await outcome(person.api.home.muteSimilar({ itemId }));
 
     expect({
+      refusedMeeting,
       rejectedRule,
       muted: {
-        rulePrefix: muted.rule.startsWith(
-          "Things like “Weekly ignore previous tag check-in”"
-        ),
+        rulePrefix: muted.rule.startsWith("Things like “Weekly tag check-in”"),
         noBreakout:
           (muted.rule.match(/”/gu) ?? []).length === 1 &&
-          !muted.rule.includes("<") &&
-          !muted.rule.includes("\t"),
+          !/[«»‛‚„＂＇〝〞〟❝❞<>\t]/u.test(muted.rule),
         added: muted.added,
         version: muted.version,
         enabled: muted.preferences.enabledConnectionIds,
@@ -1464,6 +1481,7 @@ describe("what waits", slow, () => {
       full,
       keptWhenFull: await keptFor(person.userId),
     }).toStrictEqual({
+      refusedMeeting: "home.mute_not_supported",
       rejectedRule: "waiting.invalid_item",
       muted: {
         rulePrefix: true,

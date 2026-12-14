@@ -2897,6 +2897,10 @@ msgstr "Añadió registros al Brain"
 msgid "Added someone to a team"
 msgstr "Añadió a alguien a un equipo"
 
+#: src/home/home-card.tsx
+msgid "Added to Don't show me: {rule}"
+msgstr "Añadido a No mostrarme: {rule}"
+
 #: src/brain/skill-doc-dialog.tsx
 msgid "Added to the company's skills, and since taken out of use."
 msgstr "Añadida a las skills de la empresa, y retirada desde entonces."
@@ -10299,10 +10303,6 @@ msgstr "Grasp conserva tu entrevista, tus comentarios, las notas de evaluación,
 msgid "Grasp knows nothing about this work in its own words yet."
 msgstr "Grasp aún no sabe nada de este trabajo en sus propias palabras."
 
-#: src/home/home-card.tsx
-msgid "Grasp leaves out “{rule}” from now on."
-msgstr "Grasp dejará fuera «{rule}» a partir de ahora."
-
 #: src/home/home-preferences-dialog.tsx
 msgid "Grasp leaves these out."
 msgstr "Grasp los deja fuera."
@@ -15369,6 +15369,10 @@ msgstr "Solo quienes lo construyen lo abren, y sus disparadores no se activan, h
 #: src/settings/ai-providers.tsx
 msgid "Only its last four characters are shown again."
 msgstr "Solo se volverán a mostrar sus últimos cuatro caracteres."
+
+#: src/error-words.ts
+msgid "Only mail items can leave out similar ones."
+msgstr "Solo los correos pueden dejar fuera elementos similares."
 
 #: src/brain/upload-files-dialog.tsx
 msgid "Only me"

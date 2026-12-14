@@ -2897,6 +2897,10 @@ msgstr "Records aan het Brain toegevoegd"
 msgid "Added someone to a team"
 msgstr "Iemand aan een team toegevoegd"
 
+#: src/home/home-card.tsx
+msgid "Added to Don't show me: {rule}"
+msgstr "Toegevoegd aan Niet tonen: {rule}"
+
 #: src/brain/skill-doc-dialog.tsx
 msgid "Added to the company's skills, and since taken out of use."
 msgstr "Toegevoegd aan de skills van het bedrijf, en sindsdien niet meer in gebruik."
@@ -10299,10 +10303,6 @@ msgstr "Grasp bewaart je interview, feedback, beoordelingsnotities, metingen en 
 msgid "Grasp knows nothing about this work in its own words yet."
 msgstr "Grasp weet nog niets over dit werk in eigen woorden."
 
-#: src/home/home-card.tsx
-msgid "Grasp leaves out “{rule}” from now on."
-msgstr "Grasp laat “{rule}” voortaan weg."
-
 #: src/home/home-preferences-dialog.tsx
 msgid "Grasp leaves these out."
 msgstr "Grasp laat deze weg."
@@ -15369,6 +15369,10 @@ msgstr "Alleen de bouwers openen het, en de triggers gaan niet af, tot het met h
 #: src/settings/ai-providers.tsx
 msgid "Only its last four characters are shown again."
 msgstr "Alleen de laatste vier tekens worden nog getoond."
+
+#: src/error-words.ts
+msgid "Only mail items can leave out similar ones."
+msgstr "Alleen e-mails kunnen vergelijkbare berichten weglaten."
 
 #: src/brain/upload-files-dialog.tsx
 msgid "Only me"
