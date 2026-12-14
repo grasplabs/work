@@ -126,8 +126,10 @@ const styles = stylex.create({
     transitionDuration: motionVars.ui,
     transitionTimingFunction: duration.ease,
   },
-  // The ground: soft, rounded, the App standing on it. It deepens a little
-  // under the pointer.
+  // The ground: soft, rounded, the App standing on it, a step below the page
+  // in either mode (muted in light, the darker background in dark, where
+  // muted is all but the page's own tone). It deepens a little under the
+  // pointer.
   ground: {
     position: "relative",
     display: "grid",
@@ -137,9 +139,9 @@ const styles = stylex.create({
     borderRadius: radius["2xl"],
     cornerShape: radius.shape,
     backgroundColor: {
-      default: colors.muted,
+      default: `light-dark(${colors.muted}, ${colors.background})`,
       [stylex.when.ancestor(":hover", tileMarker)]: {
-        default: colors.muted,
+        default: `light-dark(${colors.muted}, ${colors.background})`,
         [media.hover]: colors.accent,
       },
     },
@@ -156,7 +158,8 @@ const styles = stylex.create({
     transitionTimingFunction: duration.ease,
   },
   // The App's picture, a window on its ground: its first words at its top
-  // start, the rest cut by the window's edge.
+  // start, the rest cut by the window's edge. A step above the ground: the
+  // page's tone in light, a card's in dark.
   picture: {
     display: "block",
     width: "72%",
@@ -165,7 +168,7 @@ const styles = stylex.create({
     objectPosition: "left top",
     borderRadius: radius.md,
     cornerShape: radius.shape,
-    backgroundColor: colors.background,
+    backgroundColor: `light-dark(${colors.background}, ${colors.card})`,
     boxShadow: `0 0 0 1px ${colors.border}, 0 12px 28px -16px ${colors.shadowColorSoft}`,
   },
   // A row's mark: a picture this small would be noise.

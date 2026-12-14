@@ -7,9 +7,9 @@ import { colors, radius } from "@grasp-os/ui/lib/tokens.stylex";
 //
 // Ten pages, so a grid of Apps without pictures reads as different Apps,
 // not one placeholder over and over. Which one an App gets is told by its
-// name where that says what kind of App it is (an invoice log, a
-// dashboard, a calendar), among the two or three pages of that kind, and
-// by its id otherwise: the same App gets the same page on every visit,
+// name where that says, in any of the product's languages, what kind of
+// App it is (a dashboard, a calendar, an invoice log), among the two or
+// three pages of that kind, and by its id otherwise: the same App gets the same page on every visit,
 // and two Apps of one kind side by side mostly differ. Nothing moves: it
 // is a page waiting for its picture, not one loading.
 import * as stylex from "@stylexjs/stylex";
@@ -28,7 +28,7 @@ const styles = stylex.create({
     overflow: "clip",
     borderRadius: radius.md,
     cornerShape: radius.shape,
-    backgroundColor: colors.background,
+    backgroundColor: `light-dark(${colors.background}, ${colors.card})`,
     boxShadow: `0 0 0 1px ${colors.border}, 0 12px 28px -16px ${colors.shadowColorSoft}`,
   },
   ink: { fill: ink },
@@ -59,43 +59,370 @@ export const silhouettes = [
 export type Silhouette = (typeof silhouettes)[number];
 
 /**
- * The pages of each kind of App a name may say it is, checked in this
- * order (a "sales dashboard" is figures before it is records).
+ * The words that say what kind of App a name is, in the five languages the
+ * product speaks, case and accents folded (`fold`), each word once, with
+ * the pages that kind may draw. First the kinds of page (a dashboard, a
+ * calendar, a form), which win over the second, what an App is about (its
+ * invoices, its money): a "Finance Dashboard" is figures, never a table.
  */
-const kinds: readonly (readonly [RegExp, readonly Silhouette[]])[] = [
-  [
-    /\b(?:dashboards?|reports?|reporting|revenue|metrics?|kpis?|analytics|forecasts?|finance|budgets?)\b/iu,
-    ["columns", "line", "table"],
-  ],
-  [
-    /\b(?:boards?|pipelines?|kanban|sprints?|stages?|deals|tasks|tickets)\b/iu,
-    ["board", "list"],
-  ],
-  [
-    /\b(?:calendars?|schedules?|scheduling|planner|rotas?|shifts?|bookings?|events|agenda)\b/iu,
-    ["calendar", "timeline"],
-  ],
-  [
-    /\b(?:roadmaps?|timelines?|projects?|plans?|steps|process|onboarding|journey)\b/iu,
-    ["timeline", "board", "calendar"],
-  ],
-  [
-    /\b(?:forms?|requests?|intake|surveys?|applications?|sign-?ups?|feedback)\b/iu,
-    ["form", "document"],
-  ],
-  [
-    /\b(?:gallery|catalog(?:ue)?|products?|assets|library|portfolio|designs?)\b/iu,
-    ["gallery", "table"],
-  ],
-  [
-    /\b(?:docs?|documents?|notes|wiki|polic(?:y|ies)|handbook|contracts?|proposals?)\b/iu,
-    ["document", "list"],
-  ],
-  [
-    /\b(?:logs?|lists?|tables?|trackers?|invoices?|invoicing|registers?|inventory|orders|crm|contacts|clients|customers|leads)\b/iu,
-    ["table", "list"],
-  ],
+const kinds: readonly {
+  words: readonly string[];
+  pages: readonly Silhouette[];
+}[] = [
+  {
+    // Figures: a dashboard, a report, an overview.
+    words: [
+      "dashboard",
+      "dashboards",
+      "report",
+      "reports",
+      "reporting",
+      "overview",
+      "analytics",
+      "metrics",
+      "kpi",
+      "kpis",
+      "statistics",
+      "stats",
+      "forecast",
+      "rapport",
+      "rapportage",
+      "overzicht",
+      "statistieken",
+      "prognose",
+      "bericht",
+      "berichte",
+      "ubersicht",
+      "auswertung",
+      "kennzahlen",
+      "statistik",
+      "informe",
+      "informes",
+      "panel",
+      "resumen",
+      "estadisticas",
+      "metricas",
+      "prevision",
+      "apercu",
+      "statistiques",
+      "indicateurs",
+      "bilan",
+    ],
+    pages: ["columns", "line"],
+  },
+  {
+    // A board of stages.
+    words: [
+      "board",
+      "pipeline",
+      "kanban",
+      "sprint",
+      "sprints",
+      "bord",
+      "pijplijn",
+      "trechter",
+      "tablero",
+      "embudo",
+    ],
+    pages: ["board", "list"],
+  },
+  {
+    // A calendar or a schedule.
+    words: [
+      "calendar",
+      "schedule",
+      "planner",
+      "rota",
+      "roster",
+      "agenda",
+      "bookings",
+      "shifts",
+      "kalender",
+      "planning",
+      "rooster",
+      "diensten",
+      "reserveringen",
+      "terminplan",
+      "dienstplan",
+      "schichtplan",
+      "buchungen",
+      "zeitplan",
+      "calendario",
+      "horario",
+      "turnos",
+      "reservas",
+      "planificacion",
+      "calendrier",
+      "horaires",
+      "reservations",
+    ],
+    pages: ["calendar", "timeline"],
+  },
+  {
+    // Steps along a line.
+    words: [
+      "roadmap",
+      "timeline",
+      "steps",
+      "milestones",
+      "journey",
+      "onboarding",
+      "tijdlijn",
+      "stappenplan",
+      "mijlpalen",
+      "inwerken",
+      "zeitleiste",
+      "fahrplan",
+      "meilensteine",
+      "einarbeitung",
+      "cronograma",
+      "hitos",
+      "etapas",
+      "chronologie",
+      "jalons",
+      "etapes",
+    ],
+    pages: ["timeline", "board", "calendar"],
+  },
+  {
+    // A form to fill in.
+    words: [
+      "form",
+      "forms",
+      "request",
+      "requests",
+      "intake",
+      "survey",
+      "application",
+      "applications",
+      "feedback",
+      "formulier",
+      "aanvraag",
+      "aanvragen",
+      "enquete",
+      "aanmelding",
+      "verzoek",
+      "formular",
+      "antrag",
+      "antrage",
+      "anfrage",
+      "umfrage",
+      "anmeldung",
+      "formulario",
+      "solicitud",
+      "solicitudes",
+      "encuesta",
+      "inscripcion",
+      "formulaire",
+      "demande",
+      "demandes",
+      "inscription",
+    ],
+    pages: ["form", "document"],
+  },
+  {
+    // A gallery of things.
+    words: [
+      "gallery",
+      "catalog",
+      "catalogue",
+      "products",
+      "assets",
+      "library",
+      "portfolio",
+      "galerij",
+      "catalogus",
+      "producten",
+      "bibliotheek",
+      "galerie",
+      "katalog",
+      "produkte",
+      "bibliothek",
+      "galeria",
+      "catalogo",
+      "productos",
+      "biblioteca",
+      "produits",
+      "bibliotheque",
+    ],
+    pages: ["gallery", "table"],
+  },
+  {
+    // Pages of words.
+    words: [
+      "docs",
+      "document",
+      "documents",
+      "notes",
+      "wiki",
+      "policy",
+      "policies",
+      "handbook",
+      "contract",
+      "contracts",
+      "proposal",
+      "proposals",
+      "manual",
+      "documenten",
+      "notities",
+      "beleid",
+      "handboek",
+      "contracten",
+      "offerte",
+      "offertes",
+      "handleiding",
+      "dokumente",
+      "notizen",
+      "richtlinie",
+      "richtlinien",
+      "handbuch",
+      "vertrag",
+      "vertrage",
+      "angebot",
+      "documentos",
+      "notas",
+      "politica",
+      "contrato",
+      "contratos",
+      "propuesta",
+      "politique",
+      "manuel",
+      "contrat",
+      "contrats",
+      "proposition",
+    ],
+    pages: ["document", "list"],
+  },
+  {
+    // What an App keeps a record of: its invoices, clients, orders.
+    words: [
+      "log",
+      "list",
+      "table",
+      "tracker",
+      "invoice",
+      "invoices",
+      "register",
+      "inventory",
+      "orders",
+      "crm",
+      "contacts",
+      "clients",
+      "customers",
+      "leads",
+      "suppliers",
+      "logboek",
+      "lijst",
+      "tabel",
+      "facturen",
+      "factuur",
+      "voorraad",
+      "bestellingen",
+      "klanten",
+      "contacten",
+      "leveranciers",
+      "liste",
+      "tabelle",
+      "rechnung",
+      "rechnungen",
+      "verzeichnis",
+      "inventar",
+      "bestellungen",
+      "kunden",
+      "kontakte",
+      "lieferanten",
+      "registro",
+      "lista",
+      "tabla",
+      "factura",
+      "facturas",
+      "inventario",
+      "pedidos",
+      "clientes",
+      "contactos",
+      "proveedores",
+      "journal",
+      "facture",
+      "factures",
+      "inventaire",
+      "commandes",
+      "fournisseurs",
+    ],
+    pages: ["table", "list"],
+  },
+  {
+    // What an App counts: its money.
+    words: [
+      "finance",
+      "finances",
+      "revenue",
+      "budget",
+      "budgets",
+      "sales",
+      "costs",
+      "expenses",
+      "financien",
+      "omzet",
+      "begroting",
+      "verkoop",
+      "kosten",
+      "uitgaven",
+      "finanzen",
+      "umsatz",
+      "vertrieb",
+      "ausgaben",
+      "finanzas",
+      "ingresos",
+      "presupuesto",
+      "ventas",
+      "costes",
+      "gastos",
+      "ventes",
+      "couts",
+      "depenses",
+    ],
+    pages: ["columns", "line", "table"],
+  },
 ];
+
+/** `text` in lower case without its accents ("Übersicht", "übersicht" → "ubersicht"). */
+const fold = (text: string): string =>
+  text
+    .normalize("NFD")
+    .replaceAll(/\p{Diacritic}/gu, "")
+    .toLowerCase();
+
+const segmenter = new Intl.Segmenter(undefined, { granularity: "word" });
+
+/**
+ * The shortest word a longer one may end in and still mean it: the last
+ * part of a Dutch or German compound is what it is ("Verlofkalender" is a
+ * calendar, "Klantenoverzicht" an overview).
+ */
+const shortestEnding = 6;
+
+/** Which of `kinds` the word `word` says, or -1. */
+const kindOfWord = (word: string): number => {
+  const whole = kinds.findIndex(({ words }) => words.includes(word));
+  return whole === -1
+    ? kinds.findIndex(({ words }) =>
+        words.some(
+          (each) => each.length >= shortestEnding && word.endsWith(each)
+        )
+      )
+    : whole;
+};
+
+/** The pages `name` says its App's kind may draw, or every one. */
+const pagesSaid = (name: string): readonly Silhouette[] => {
+  const said = [...segmenter.segment(fold(name))]
+    .filter(({ isWordLike }) => isWordLike === true)
+    .map(({ segment }) => kindOfWord(segment))
+    .filter((kind) => kind !== -1);
+  return said.length === 0
+    ? silhouettes
+    : (kinds[Math.min(...said)]?.pages ?? silhouettes);
+};
 
 /** `text` as a number, the same on every visit. */
 const hashOf = (text: string): number => {
@@ -112,7 +439,7 @@ const pick = (seed: number, n: number): number => {
   return wave - Math.floor(wave);
 };
 
-/** The page an App without a picture shows: by its name's kind, else by its id. */
+/** The page an App without a picture shows: by what its name says, else by its id. */
 export const silhouetteOf = ({
   id,
   name,
@@ -120,9 +447,8 @@ export const silhouetteOf = ({
   id: string;
   name: string;
 }): Silhouette => {
-  const seed = hashOf(id);
-  const pages = kinds.find(([says]) => says.test(name))?.[1] ?? silhouettes;
-  return pages[seed % pages.length] ?? "table";
+  const pages = pagesSaid(name);
+  return pages[hashOf(id) % pages.length] ?? "table";
 };
 
 /** What a page is drawn from: its App's seed. */
