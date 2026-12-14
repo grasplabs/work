@@ -10,7 +10,10 @@ export type { ResearchMetrics } from "./research-metrics.ts";
 
 // The lab's staff interface. Only the private service binding accepts these
 // commands. A participant never sees a staff id, note or review.
+// Reserve the next revision for guided roles. Advance the base past both
+// revisions when changing the notice shared by all participants.
 export const labNotice = 6;
+const guidedRoleNotice = labNotice + 1;
 // Compare changes across one annual cycle. Invites without consent lapse
 // sooner. Neither opening a link nor editing a transcript renews a deadline.
 export const labRetentionDays = 365;
@@ -98,8 +101,8 @@ export const personaInputSchema = z
 export type PersonaInput = z.infer<typeof personaInputSchema>;
 // Only guided roles add the private review of how the role was played.
 // Other interviews keep their original consent and recordings.
-export const labNoticeFor = (persona?: PersonaInput) =>
-  persona?.factGuides ? 7 : labNotice;
+export const labNoticeFor = (persona?: Pick<PersonaBrief, "factGuides">) =>
+  persona?.factGuides ? guidedRoleNotice : labNotice;
 
 export interface PersonaVersion extends PersonaInput {
   id: string;
@@ -111,7 +114,8 @@ export type PersonaOption = Pick<
   PersonaVersion,
   "id" | "version" | "name" | "title" | "company"
 >;
-export interface PersonaBrief extends PersonaVersion {
+export interface PersonaBrief extends Omit<PersonaVersion, "factGuides"> {
+  factGuides?: Pick<FactGuide, "topic">[];
   variant: PersonaVariant;
 }
 

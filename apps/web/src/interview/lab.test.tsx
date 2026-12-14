@@ -257,13 +257,16 @@ describe("lab participation", () => {
   it("discloses staff estimates and records the guided role notice only for guided roles", async () => {
     const { asked } = await openRole({
       ...persona,
-      factGuides: [{ topic: "workflow", depth: "operational" }],
+      factGuides: [{ topic: "workflow" }],
     });
     expect(document.body.textContent).toContain(
       "Only Grasp researchers see these estimates"
     );
     await press("I’m 18 or older and agree to take part");
-    expect(asked[1]).toStrictEqual({ method: "participate", args: [7] });
+    expect(asked[1]).toStrictEqual({
+      method: "participate",
+      args: [labNotice + 1],
+    });
   });
 
   it("explains participation and waits for consent before showing a role", async () => {

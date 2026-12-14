@@ -62,7 +62,7 @@ describe("interviewer versions", () => {
           ...metadata,
           assignmentMode: "manual",
           activeVersions: ["pilot"],
-          rubricRevision: "research-3",
+          rubricRevision: "research-2",
           recordingEnabled: false,
           trainingAllowed: false,
         },
@@ -74,7 +74,7 @@ describe("interviewer versions", () => {
     ).resolves.toMatchObject({ type: "created" });
   });
 
-  it("allows a rubric upgrade only for the same pinned interviewer", async () => {
+  it("keeps the existing rubric for own work and verifies the pinned interviewer", async () => {
     const store = env.LAB.getByName("research");
     await runInDurableObject(store, (_, state) => {
       state.storage.kv.put("version:pilot", {
@@ -96,7 +96,7 @@ describe("interviewer versions", () => {
       store.manage("staff", { action: "read", id: created.id })
     ).resolves.toMatchObject({
       interview: {
-        configuration: { ...metadata, rubricRevision: "research-3" },
+        configuration: { ...metadata, rubricRevision: "research-2" },
       },
     });
   });

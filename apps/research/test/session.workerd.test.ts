@@ -192,7 +192,13 @@ describe("Grasp Research sessions", () => {
     await refused(await post(browser, "results", {}));
     await expect(
       success(await post(browser, "session", { token: browser.token }))
-    ).resolves.toMatchObject({ persona: { ...original, variant: "reserved" } });
+    ).resolves.toMatchObject({
+      persona: {
+        ...original,
+        factGuides: original.factGuides?.map(({ topic }) => ({ topic })),
+        variant: "reserved",
+      },
+    });
     await expect(post(browser, "results", {})).resolves.toMatchObject({
       status: 409,
     });
@@ -216,7 +222,15 @@ describe("Grasp Research sessions", () => {
       throw new Error("Missing invitation");
     }
     const browser = fromMessage(issued.url);
-    await success(await post(browser, "session", { token: browser.token }));
+    const claimed = await success(
+      await post(browser, "session", { token: browser.token })
+    );
+    expect(claimed).not.toHaveProperty("persona.factGuides.0.depth");
+    await expect(
+      manage({ action: "read", id: issued.id })
+    ).resolves.toMatchObject({
+      interview: { configuration: { rubricRevision: "research-3" } },
+    });
     await refused(
       await post(browser, "interview", {
         action: "participate",
@@ -417,7 +431,12 @@ describe("Grasp Research sessions", () => {
       const browser = fromMessage(messages[0]);
       await expect(
         success(await post(browser, "session", { token: browser.token }))
-      ).resolves.toMatchObject({ persona: role });
+      ).resolves.toMatchObject({
+        persona: {
+          ...role,
+          factGuides: role.factGuides?.map(({ topic }) => ({ topic })),
+        },
+      });
       await expect(
         manage({ action: "read", id: browser.id })
       ).resolves.toMatchObject({

@@ -90,7 +90,7 @@ const researchAgents = z
 type Configuration = NonNullable<LabDetail["configuration"]>;
 export type Interviewer = z.infer<typeof metadata> & {
   agent: string;
-  rubricRevision: string;
+  rubricRevision?: string;
 };
 const unspecified = {
   promptVersion: "unspecified",
@@ -110,7 +110,10 @@ export const unknownConfiguration: Configuration = {
 };
 
 // Bump with changes to the review rubric, grading prompts or scoring rules.
-const rubricRevision = "research-3";
+const originalRubric = "research-2";
+const guidedRubric = "research-3";
+export const rubricFor = (persona?: PersonaVersion) =>
+  persona?.factGuides ? guidedRubric : originalRubric;
 export const versionsOf = (env: ProviderConfig): Map<string, Interviewer> => {
   try {
     const config = researchAgents.parse(JSON.parse(env.LAB_AGENTS ?? "{}"));
@@ -118,7 +121,7 @@ export const versionsOf = (env: ProviderConfig): Map<string, Interviewer> => {
     return new Map(
       Object.entries(config.agents).map(([label, agent]) => [
         label,
-        { agent, rubricRevision, ...(labels.get(label) ?? unspecified) },
+        { agent, ...(labels.get(label) ?? unspecified) },
       ])
     );
   } catch {
@@ -144,11 +147,11 @@ export const matchesVersion = (
   current.model === pinned.model &&
   current.voice === pinned.voice &&
   current.conversationSettings === pinned.conversationSettings &&
-  // The interviewer did not change. Existing snapshots without guides
-  // still run the original review and retain their original revision.
-  (pinned.rubricRevision === "unspecified" ||
-    pinned.rubricRevision === "research-2" ||
-    current.rubricRevision === pinned.rubricRevision);
+  // A single interviewer supports both rubrics. Only an interview pins one.
+  (pinned.rubricRevision === undefined ||
+    pinned.rubricRevision === "unspecified" ||
+    pinned.rubricRevision === originalRubric ||
+    pinned.rubricRevision === guidedRubric);
 
 const tokenSchema = z.object({
   token: z.string().min(1).max(8192),

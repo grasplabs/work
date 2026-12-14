@@ -162,8 +162,15 @@ export const ConversationComparison = ({
     setFilters((current) => ({ ...current, ...change }));
   };
   const inGroup = rows.filter((row) => groupOf(row) === group.key);
-  const versions = compare(matching(rows, { ...filters, group: group.key }));
-  const role = group.persona
+  const showRoleReview = inGroup.some((row) => row.roleReview !== undefined);
+  const versions = compare(
+    matching(rows, {
+      ...filters,
+      group: group.key,
+      role: showRoleReview ? filters.role : anyValue,
+    })
+  );
+  const role = showRoleReview
     ? roleNote(
         matching(rows, { ...filters, group: group.key, role: anyValue }),
         filters.role
@@ -185,6 +192,7 @@ export const ConversationComparison = ({
           onChange={(value) => {
             set({
               group: value,
+              role: anyValue,
               variant: anyValue,
               locale: anyValue,
               month: anyValue,
@@ -207,7 +215,7 @@ export const ConversationComparison = ({
             ]}
           />
         ) : null}
-        {group.persona ? (
+        {showRoleReview ? (
           <Choice
             label="Role play"
             value={filters.role}

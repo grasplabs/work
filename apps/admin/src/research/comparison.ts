@@ -366,7 +366,7 @@ export const roleNote = (
     ).length;
     return left.length === 0
       ? null
-      : `Filtering for interviews played as assigned left ${left.length} of ${persona.length} out${unreviewed === 0 ? "" : `, ${unreviewed} of them without a role review`}.`;
+      : `Filtering for interviews played as assigned left ${left.length} of ${persona.length} out${unreviewed === 0 ? "" : `, ${unreviewed} of them without a role review`}. Interviewers can influence how people play a role, so this filter can bias comparisons.`;
   }
   const off = persona.filter((row) => rolePlayOf(row) === "off").length;
   return off === 0
@@ -400,6 +400,8 @@ export const measuresOf = (
   versions: readonly VersionFigures[],
   persona: boolean
 ): MeasureGroup[] => {
+  const showRoleReview =
+    persona && versions.some(({ summary }) => summary.roles.reviewed > 0);
   const row = (label: string, cell: (figures: VersionFigures) => Cell) => ({
     label,
     cells: versions.map(cell),
@@ -444,8 +446,10 @@ export const measuresOf = (
               row("Average raw score", ({ summary }) =>
                 outOf100(summary.score, summary.scored, "No scores yet")
               ),
-              row("Weighted score", ({ summary }) => weightedCell(summary)),
             ]
+          : []),
+        ...(showRoleReview
+          ? [row("Weighted score", ({ summary }) => weightedCell(summary))]
           : []),
         row("Participant rating", ({ summary }) =>
           summary.rating === null
@@ -535,7 +539,7 @@ export const measuresOf = (
         }),
       ],
     },
-    ...(persona
+    ...(showRoleReview
       ? roleRows.map(({ title, rows }) => ({
           title,
           measures: rows.map(([label, cell]) =>

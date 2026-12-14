@@ -47,6 +47,7 @@ import {
 import {
   unknownConfiguration,
   matchesVersion,
+  rubricFor,
   versionsOf,
   evaluateInterview,
   grader,
@@ -427,6 +428,7 @@ export class InterviewLab extends DurableObject<Settings> {
       agent,
       configuration: {
         ...metadata,
+        rubricRevision: rubricFor(personaVersion),
         activeVersions,
         assignmentMode: staff === null ? "random" : "manual",
         recordingEnabled: false,
@@ -828,6 +830,9 @@ export class InterviewLab extends DurableObject<Settings> {
         record.invite.persona && {
           persona: {
             ...record.personaVersion,
+            factGuides: record.personaVersion.factGuides?.map(({ topic }) => ({
+              topic,
+            })),
             variant: record.invite.persona.variant,
           },
         }),

@@ -355,6 +355,8 @@ describe("Research", () => {
       Reserved: "No interviews yet",
       Distracted: "No interviews yet",
     });
+    await choose('select[name="results-persona"]', `${personaId}:2`);
+    expect(document.querySelector('select[name="results-role"]')).toBeNull();
   });
 
   it("compares the three variants of one persona revision with one interviewer version, never mixing results", async () => {

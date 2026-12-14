@@ -40,10 +40,10 @@ const persona: PersonaBrief = {
     "When a driver calls in sick before six, I call the agency myself.",
   ],
   factGuides: [
-    { topic: "responsibilities", depth: "surface" },
-    { topic: "workflow", depth: "operational" },
-    { topic: "tools", depth: "surface" },
-    { topic: "exceptions", depth: "hidden" },
+    { topic: "responsibilities" },
+    { topic: "workflow" },
+    { topic: "tools" },
+    { topic: "exceptions" },
   ],
   variant: "reserved",
 };

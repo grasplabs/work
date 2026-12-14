@@ -6,9 +6,24 @@ import type {
 } from "@grasp-os/shared/interview-lab";
 import { interviewLimits } from "@grasp-os/shared/interview-links";
 import type { InterviewProgress } from "@grasp-os/shared/interview-links";
+import { log } from "@grasp-os/shared/log";
 import { z } from "zod";
 
 import { capturedFacts } from "./assessment.ts";
+
+// Never log the provider response or schema errors. They may contain participant text.
+const invalidEvidence = (
+  reason:
+    | "missing_role_assignment"
+    | "invalid_discovery_evidence"
+    | "invalid_role_evidence"
+    | "invalid_statement_evidence"
+    | "missing_statement_evaluation"
+    | "unsubstantiated_discovery"
+) => {
+  log.warn("research.invalid_evidence", { reason });
+  return new Error("Invalid role evidence");
+};
 
 const index = z.int().nonnegative();
 const estimateSchema = z.strictObject({
@@ -60,7 +75,7 @@ export const roleInput = (
   variant?: PersonaVariant
 ) => {
   if (!variant) {
-    throw new Error("Missing role assignment");
+    throw invalidEvidence("missing_role_assignment");
   }
   const statements = new Map<string, { text: string; approved: boolean }>();
   for (const { text, agreed } of capturedFacts(progress, corrected)) {
@@ -102,7 +117,7 @@ const discoveries = (
           speakers.get(question) !== "stephen"
         : question !== null)
     ) {
-      throw new Error("Invalid discovery evidence");
+      throw invalidEvidence("invalid_discovery_evidence");
     }
     discovered.add(target);
     roleReview[discovery] += 1;
@@ -124,7 +139,7 @@ export const roleResult = (
       new Set(estimate.lines).size !== estimate.lines.length ||
       !estimate.lines.every(person)
     ) {
-      throw new Error("Invalid role evidence");
+      throw invalidEvidence("invalid_role_evidence");
     }
   }
   const roleReview: RoleReview = {
@@ -145,16 +160,16 @@ export const roleResult = (
       evaluated.has(evidence) ||
       (verdict === "uncertain" ? line !== null : !person(line))
     ) {
-      throw new Error("Invalid statement evidence");
+      throw invalidEvidence("invalid_statement_evidence");
     }
     evaluated.set(evidence, verdict === "supported");
     roleReview[verdict] += 1;
   }
   if (evaluated.size !== input.captured.length) {
-    throw new Error("Missing statement evaluation");
+    throw invalidEvidence("missing_statement_evaluation");
   }
   if (result.matches.some(({ evidence }) => evaluated.get(evidence) !== true)) {
-    throw new Error("Unsubstantiated discovery");
+    throw invalidEvidence("unsubstantiated_discovery");
   }
   const discovered = discoveries(result.matches, input, speakers, roleReview);
   return { discovered, roleReview };

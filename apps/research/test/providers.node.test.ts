@@ -8,6 +8,7 @@ import {
 import type { LabInvite, PersonaVersion } from "@grasp-os/shared/interview-lab";
 import type { InterviewProgress } from "@grasp-os/shared/interview-links";
 import type { VoiceOpen } from "@grasp-os/shared/interview-voice";
+import { log } from "@grasp-os/shared/log";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 import { z } from "zod";
 
@@ -569,6 +570,15 @@ describe("lab providers", () => {
     await expect(evaluateRole()).resolves.toMatchObject({
       roleReview: { [source.discovery]: 1 },
     });
+  });
+
+  it("reports evidence failures with a fixed reason and no interview data", async () => {
+    const warning = vi.spyOn(log, "warn").mockImplementation(() => {});
+    gradeRole({ matches: [{ ...match, evidence: 2 }] });
+    await expect(evaluateRole()).rejects.toThrow("Could not review");
+    expect(warning.mock.calls).toStrictEqual([
+      ["research.invalid_evidence", { reason: "unsubstantiated_discovery" }],
+    ]);
   });
 
   it.each([

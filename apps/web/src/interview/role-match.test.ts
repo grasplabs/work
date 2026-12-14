@@ -26,11 +26,11 @@ const persona: PersonaBrief = {
     "I keep a paper list of customers who refuse early deliveries.",
   ],
   factGuides: [
-    { topic: "responsibilities", depth: "surface" },
-    { topic: "workflow", depth: "operational" },
-    { topic: "tools", depth: "surface" },
-    { topic: "exceptions", depth: "hidden" },
-    { topic: "workarounds", depth: "hidden" },
+    { topic: "responsibilities" },
+    { topic: "workflow" },
+    { topic: "tools" },
+    { topic: "exceptions" },
+    { topic: "workarounds" },
   ],
   variant: "open",
 };

@@ -246,6 +246,13 @@ describe("role play in the comparison", () => {
     ]);
   });
 
+  it("omits unmeasured role play and weights on older revisions", () => {
+    const rows = [row({ score: 65 })];
+    expect(cellsOf(rows, "Weighted score")).toBeUndefined();
+    expect(cellsOf(rows, "Matched style")).toBeUndefined();
+    expect(cellsOf(rows, "Average raw score")).toBeDefined();
+  });
+
   it("leaves own work alone and shows no warning when roles match", () => {
     const own = row({ persona: undefined, personaName: undefined });
     expect(
@@ -269,7 +276,7 @@ describe("role play in the comparison", () => {
       "1 interview was off script according to the AI review. It stays in these figures. Choose “Played as assigned only” to leave it out."
     );
     expect(roleNote(rows, "assigned")).toBe(
-      "Filtering for interviews played as assigned left 3 of 4 out, 1 of them without a role review."
+      "Filtering for interviews played as assigned left 3 of 4 out, 1 of them without a role review. Interviewers can influence how people play a role, so this filter can bias comparisons."
     );
   });
 });
