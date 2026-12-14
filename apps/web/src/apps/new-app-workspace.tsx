@@ -70,7 +70,7 @@ export const NewAppWorkspace = ({
       bar={<ItemBar back={{ label: t`Apps`, to: "/apps" }} name={t`New app`} />}
     >
       <AppBlueprintCanvas
-        hint={chat === undefined ? t`Describe your App in chat.` : undefined}
+        hint={chat === undefined ? t`Describe your app in chat.` : undefined}
       >
         {planning ? <Text>{instruction()}</Text> : null}
         {open ? null : (
@@ -80,7 +80,7 @@ export const NewAppWorkspace = ({
             }}
             variant="outline"
           >
-            <Trans>Open Chat</Trans>
+            <Trans>Open chat</Trans>
           </Button>
         )}
       </AppBlueprintCanvas>
