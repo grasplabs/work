@@ -154,9 +154,18 @@ export const fallbackOf = (error: unknown, tryAgain: () => void): ReactNode =>
     )
   );
 
+/** Whether `error` says this preview frame's build is out of date and needs a fresh open. */
+export const isPreviewOutdated = (error: unknown): boolean =>
+  error instanceof GraspError && error.code === "app.preview_outdated";
+
 interface BoundaryProps {
-  /** Reads the queries that failed again, before the page renders again. */
-  retry: () => void;
+  /**
+   * Recovers from `error` when the person clicks Try again: returns
+   * `true` when it asked the page around the frame to open anew (keeping
+   * the fallback until the new frame takes over), or `false` after
+   * retrying failed queries in place before the page renders again.
+   */
+  retry: (error: unknown) => boolean;
   children?: ReactNode;
 }
 
@@ -188,7 +197,9 @@ export class PageBoundary extends Component<BoundaryProps, BoundaryState> {
       return this.props.children;
     }
     return fallbackOf(failure.error, () => {
-      this.props.retry();
+      if (this.props.retry(failure.error)) {
+        return;
+      }
       this.setState({ failure: null });
     });
   }

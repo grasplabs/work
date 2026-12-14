@@ -1053,4 +1053,62 @@ describe("a preview whose builder loses the App", () => {
       expect(preview.stopped).toStrictEqual(stopped);
     }
   );
+
+  it("reopens an editable preview once only for the person's click, and never on a read-only preview", async () => {
+    const states: PageState[] = [];
+    const tab = answeringOpens();
+    const { source } = previewPage(
+      { app: bundle.app },
+      atRoot,
+      (state) => {
+        states.push(state);
+      },
+      { latest: 1, built: undefined, listener: undefined }
+    );
+    const opened = await openedOn(tab.link, source.open);
+    const cleanups: (() => void)[] = [];
+    const clicks = [false, true, true];
+    const { target } = source.connect(
+      tab.link,
+      opened,
+      neverRefused,
+      cleanups,
+      {
+        acted: () => false,
+        take: () => clicks.shift() ?? false,
+      }
+    );
+
+    // Without a click: ignored (never auto-loops).
+    target.reopen?.();
+    const withoutClick = [...states];
+    // With a click: requests a fresh open once.
+    target.reopen?.();
+    const afterFirstClick = [...states];
+    // A second call on the same frame does nothing.
+    target.reopen?.();
+    const afterSecondClick = [...states];
+
+    for (const cleanup of cleanups) {
+      cleanup();
+    }
+    tab.leave();
+
+    // Read-only previews (checkpoint or version) have no reopen target.
+    const readOnly = await previewLosing(true);
+    const readOnlyHasReopen = readOnly.target.reopen !== undefined;
+    readOnly.close();
+
+    expect({
+      withoutClick,
+      afterFirstClick,
+      afterSecondClick,
+      readOnlyHasReopen,
+    }).toStrictEqual({
+      withoutClick: [],
+      afterFirstClick: [{ status: "updated", why: "retried" }],
+      afterSecondClick: [{ status: "updated", why: "retried" }],
+      readOnlyHasReopen: false,
+    });
+  });
 });

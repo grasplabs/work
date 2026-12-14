@@ -596,6 +596,61 @@ describe("a draft preview's throwaway store", { timeout: 180_000 }, () => {
     await previewOf(app).prepare();
     await expect(titles()).resolves.toStrictEqual(["Typed in"]);
   });
+
+  it("drops an unreadable kept server seal on a call without clobbering a concurrent newer build", async () => {
+    const { builder, app, titles } = await withNote();
+    const corruptSeal = `${buildCachePrefix}draft-seal/${app}/unreadable-seal.json`;
+    await runInDurableObject(previewOf(app), (_instance, state) => {
+      const now = state.storage.kv.get<{
+        run: Record<string, unknown>;
+      }>("built");
+      if (now === undefined) {
+        throw new Error("The preview kept no build.");
+      }
+      state.storage.kv.put("built", {
+        ...now,
+        run: { ...now.run, seal: corruptSeal },
+      });
+    });
+
+    // The call refuses as outdated and clears the unreadable kept build so
+    // the next open rebuilds cleanly.
+    const refused = await refusalOf(titles());
+    const afterRefusal = await runInDurableObject(
+      previewOf(app),
+      (_instance, state) => state.storage.kv.get("built")
+    );
+    const reopened = await builder.api.apps.preview.open(app);
+    const recovered = await titles();
+
+    // A stale invalidation for an older revision or different seal never
+    // clobbers the newer kept build.
+    const kept = await runInDurableObject(previewOf(app), (_instance, state) =>
+      state.storage.kv.get<{ revision: number; run: { seal: string } }>("built")
+    );
+    if (kept === undefined) {
+      throw new Error("Expected a kept build after reopen.");
+    }
+    await previewOf(app).dropUnreadableRun(kept.revision - 1, kept.run.seal);
+    await previewOf(app).dropUnreadableRun(kept.revision, corruptSeal);
+    const fast = await builder.api.apps.preview.open(app);
+
+    expect({
+      refused,
+      afterRefusal,
+      reopenedCold: reopened.cold,
+      recovered,
+      fastCold: fast.cold,
+      fastArtifactMatches: fast.artifact === reopened.artifact,
+    }).toStrictEqual({
+      refused: "app.preview_outdated",
+      afterRefusal: undefined,
+      reopenedCold: true,
+      recovered: ["Typed in"],
+      fastCold: undefined,
+      fastArtifactMatches: true,
+    });
+  });
 });
 
 /** The schema App `app`'s preview records its test store holding. */

@@ -388,6 +388,17 @@ export const draftRunOf = async (
   }
   const release = await releaseOfRun(env, app, shown.run);
   if (release === undefined) {
+    try {
+      await appPreview(env, app).dropUnreadableRun(
+        shown.revision,
+        shown.run.seal
+      );
+    } catch (error) {
+      log.warn("preview.drop_unreadable_failed", {
+        appId: app,
+        ...errorFields(error),
+      });
+    }
     throw appErrors.create("app.preview_outdated");
   }
   await requireApprovedPackages(env, release);

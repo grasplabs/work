@@ -125,6 +125,12 @@ export interface FrameTarget {
   followUpdates?: (
     toFrame: (load: PreviewLoad) => Promise<PreviewApplied>
   ) => void;
+  /**
+   * The App's editable preview's alone: asks the page to open a fresh
+   * preview frame once the person clicked Try again on an outdated build.
+   * Absent on live pages and read-only previews.
+   */
+  reopen?: () => void;
 }
 
 /** The page's theme, as the `dark` class on its root says (theme.js). */
@@ -580,6 +586,28 @@ class Bridge extends FrameRpcTarget implements PageBridge {
       const answer: unknown = await toFrame(load);
       return isPreviewAnswer(answer) ? answer : "refused";
     });
+  }
+
+  /**
+   * Asks the page to open a fresh preview frame once the person clicked
+   * Try again on an outdated build: counted against the frame's requests
+   * and ignored on any target that takes none (live pages, read-only
+   * previews).
+   */
+  reopen(): void {
+    const { reopen } = this.#target;
+    if (reopen === undefined) {
+      return;
+    }
+    const { taken, bucket } = takeToken(
+      this.#requests,
+      pageLimits.requests,
+      Date.now()
+    );
+    this.#requests = bucket;
+    if (taken) {
+      reopen();
+    }
   }
 }
 

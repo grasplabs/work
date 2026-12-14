@@ -663,8 +663,13 @@ export const frameTransport = (
         }
       };
       const callback = Object.assign(
-        async (snapshot: unknown): Promise<unknown> =>
-          onSnapshot(await answerInWords(page, snapshot)),
+        async (snapshot: unknown): Promise<unknown> => {
+          const failed = failedWith(snapshot);
+          if (failed !== null) {
+            called?.(failed);
+          }
+          return onSnapshot(await answerInWords(page, snapshot));
+        },
         {
           [Symbol.dispose]: (): void => {
             state.lost = true;

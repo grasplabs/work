@@ -372,6 +372,13 @@ export class AppPreview extends CoreObject {
   #reading: { revision: number; decided: Promise<null> } | undefined;
   /** The draft's seals running here, and its recent failures (draft-seals.ts). */
   readonly #seals = new DraftSeals();
+  /**
+   * The key of the kept build's server seal last confirmed readable in
+   * this object's life (`#kept`): avoids re-reading R2 on every open
+   * without touching the caller isolate's `sealedDrafts` cache (which
+   * would capture this object's own `withOwnObject` env proxy).
+   */
+  #verifiedSeal: string | undefined;
 
   /** The draft's builds for its frames (preview-results.ts). */
   readonly #results = new PreviewResults<Prepared>(
@@ -1564,6 +1571,21 @@ export class AppPreview extends CoreObject {
   }
 
   /**
+   * Lets go of the build kept when it is still the one at `revision`
+   * running `seal` (`draftRunOf` found its sealed server code no longer
+   * loads): a newer build kept meanwhile is left untouched. Clears the
+   * verdicts too so the next open or prepare builds it again cleanly.
+   */
+  dropUnreadableRun(revision: number, seal: string): void {
+    const kept = this.#results.kept();
+    if (kept?.revision === revision && kept.run?.seal === seal) {
+      this.#verifiedSeal = undefined;
+      this.#results.clearKept();
+      this.#dropVerdicts();
+    }
+  }
+
+  /**
    * Lets go of the frame of the build kept when it lists `gone`, one of
    * its App modules or package files, gone or not as core staged it
    * (page-frame.ts `dropManifestListing`): its manifest goes, so the next
@@ -2105,9 +2127,11 @@ export class AppPreview extends CoreObject {
    * builder's files of its packages, only while they are far from the
    * sweep; past that a refused draft stages it again, `#keepVersion`),
    * and every package graph it bundles still approved, as its frame's
-   * document checks (`bundlesRevoked`). Every way a kept build reaches a
+   * document checks (`bundlesRevoked`), and its sealed server code still
+   * loading (`readSeal`). Every way a kept build reaches a
    * frame reads it here. One that bundles a graph no longer approved
-   * (revoked, or replaced by a newer approval) is let go of, so the draft
+   * (revoked, or replaced by a newer approval), or whose server seal no
+   * longer loads, is let go of, so the draft
    * is built again, and none of it reaches a frame meanwhile. What a call
    * runs on (`run`, `testStore`) is the kept build as it is: a graph its
    * server code bundles that was revoked since refuses the call in
@@ -2123,9 +2147,23 @@ export class AppPreview extends CoreObject {
       return undefined;
     }
     if (await bundlesRevoked(this.#env, kept.graphs)) {
+      this.#verifiedSeal = undefined;
       this.#results.clearKept();
       this.#dropVerdicts();
       return undefined;
+    }
+    if (kept.run !== undefined && this.#verifiedSeal !== kept.run.seal) {
+      const loaded = await readSeal(this.#env, kept.run.seal, {
+        app: this.#app,
+        version: kept.run.version,
+      });
+      if (loaded === undefined) {
+        this.#verifiedSeal = undefined;
+        this.#results.clearKept();
+        this.#dropVerdicts();
+        return undefined;
+      }
+      this.#verifiedSeal = kept.run.seal;
     }
     return kept;
   }

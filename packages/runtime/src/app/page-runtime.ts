@@ -40,6 +40,7 @@ import type { PageBridge } from "./page-bridge.ts";
 import {
   describe,
   fallbackOf,
+  isPreviewOutdated,
   PageBoundary,
   report,
   reportProblems,
@@ -301,8 +302,32 @@ export const runPage = async (
       ),
       functionsOf(module)
     );
-    const retry = (): void => {
+    // An editable preview has a build mark and can ask Grasp's page to
+    // open a fresh frame when its build goes out of date; read-only
+    // previews (`build === undefined`) and live pages retry in place.
+    const canReopen =
+      hooks.preview === true &&
+      hooks.pictured === undefined &&
+      build !== undefined;
+    const reopen = (): void => {
+      void (async () => {
+        try {
+          await page.reopen();
+        } catch {
+          // The page went away.
+        }
+      })();
+    };
+    if (canReopen) {
+      clientInternals(client).onRetryOutdated(reopen);
+    }
+    const retry = (error?: unknown): boolean => {
+      if (canReopen && isPreviewOutdated(error)) {
+        reopen();
+        return true;
+      }
       clientInternals(client).retryFailed();
+      return false;
     };
     // The frame has no address of its own to route by: a sandbox's is
     // core's document, so the router keeps its own in memory, in step
@@ -313,8 +338,9 @@ export const runPage = async (
       history,
       defaultErrorComponent: ({ error, reset }): ReactNode =>
         fallbackOf(error, () => {
-          retry();
-          reset();
+          if (!retry(error)) {
+            reset();
+          }
         }),
     });
     clients.set(router, client);

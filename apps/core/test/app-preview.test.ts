@@ -2663,4 +2663,90 @@ export const Route = createFileRoute("/")({ component: Desk });
       checked: "refused",
     });
   });
+
+  it("invalidates and rebuilds on open when a kept build is of an earlier format or release format, or its server seal no longer loads", async () => {
+    const builder = await signedInApi(idp, "builder");
+    const app = await notesApp(builder);
+    const { apps } = builder.api;
+
+    // Seed a note so live queries against the rebuilt server code prove it runs.
+    const first = await apps.preview.open(app);
+    expect(first.cold).toBeUndefined();
+
+    // 1) Pre-bump kept build (format 11, no releaseFormat / contractsFormat)
+    //    pointing at an unreadable seal: discarded immediately on open.
+    await runInDurableObject(previewOf(app), (_instance, state) => {
+      const kept = z
+        .looseObject({
+          releaseFormat: z.number(),
+          contractsFormat: z.number(),
+          run: z.looseObject({ seal: z.string() }),
+        })
+        .parse(state.storage.kv.get("built"));
+      const { releaseFormat: _r, contractsFormat: _c, run, ...rest } = kept;
+      state.storage.kv.put("built", {
+        ...rest,
+        format: 11,
+        run: {
+          ...run,
+          seal: `build-cache/draft-seal/${app}/stale-format-11.json`,
+        },
+      });
+    });
+    await evictDurableObject(previewOf(app));
+    const fromOldFormat = await apps.preview.open(app);
+    const titlesAfterOldFormat = await titlesOf(builder, app);
+
+    // 2) Current format, but mismatched releaseFormat (simulating a future
+    //    releaseFormatVersion bump): discarded immediately on open.
+    await runInDurableObject(previewOf(app), (_instance, state) => {
+      const kept = z
+        .looseObject({ releaseFormat: z.number() })
+        .parse(state.storage.kv.get("built"));
+      state.storage.kv.put("built", {
+        ...kept,
+        releaseFormat: kept.releaseFormat - 1,
+      });
+    });
+    await evictDurableObject(previewOf(app));
+    const fromOldRelease = await apps.preview.open(app);
+    const titlesAfterOldRelease = await titlesOf(builder, app);
+
+    // 3) Current format & release/contracts formats, but the server seal no
+    //    longer loads in R2: invalidated in `#kept()` and rebuilt cleanly.
+    await runInDurableObject(previewOf(app), (_instance, state) => {
+      const kept = z
+        .looseObject({ run: z.looseObject({ seal: z.string() }) })
+        .parse(state.storage.kv.get("built"));
+      state.storage.kv.put("built", {
+        ...kept,
+        run: {
+          ...kept.run,
+          seal: `build-cache/draft-seal/${app}/missing-seal.json`,
+        },
+      });
+    });
+    await evictDurableObject(previewOf(app));
+    const fromMissingSeal = await apps.preview.open(app);
+    const titlesAfterMissingSeal = await titlesOf(builder, app);
+
+    expect({
+      fromOldFormat: {
+        cold: fromOldFormat.cold,
+        titles: titlesAfterOldFormat,
+      },
+      fromOldRelease: {
+        cold: fromOldRelease.cold,
+        titles: titlesAfterOldRelease,
+      },
+      fromMissingSeal: {
+        cold: fromMissingSeal.cold,
+        titles: titlesAfterMissingSeal,
+      },
+    }).toStrictEqual({
+      fromOldFormat: { cold: true, titles: [] },
+      fromOldRelease: { cold: true, titles: [] },
+      fromMissingSeal: { cold: true, titles: [] },
+    });
+  });
 });

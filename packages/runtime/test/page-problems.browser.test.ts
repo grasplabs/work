@@ -1,7 +1,15 @@
 import type { PageProblem } from "@grasp-os/shared/pages";
-import { describe, expect, it } from "vite-plus/test";
+import { createElement } from "react";
+import { createRoot } from "react-dom/client";
+import { describe, expect, it, vi } from "vite-plus/test";
 
-import { reportProblems, reportTo } from "../src/app/page-problems.ts";
+import { GraspError } from "../src/app/client-error.ts";
+import {
+  isPreviewOutdated,
+  PageBoundary,
+  reportProblems,
+  reportTo,
+} from "../src/app/page-problems.ts";
 
 // What a frame's page reports to its App's error log as it runs
 // (page-problems.ts), in a real browser: a module the browser couldn't
@@ -24,6 +32,59 @@ const unhandled = (reason: unknown): PromiseRejectionEvent =>
     reason,
   });
 
+/** Renders `PageBoundary` around a child that throws `error`, then clicks Try again. */
+const renderBoundary = async (error: GraspError, reopenOnOutdated: boolean) => {
+  let renders = 0;
+  let shouldThrow = true;
+  const retries: string[] = [];
+  let reopened = 0;
+  const Child = () => {
+    renders += 1;
+    if (shouldThrow) {
+      throw error;
+    }
+    return createElement("p", null, "Recovered");
+  };
+  const container = document.createElement("div");
+  document.body.append(container);
+  const root = createRoot(container);
+  root.render(
+    createElement(
+      PageBoundary,
+      {
+        retry: (caught) => {
+          retries.push(caught instanceof GraspError ? caught.code : "");
+          if (reopenOnOutdated && isPreviewOutdated(caught)) {
+            reopened += 1;
+            return true;
+          }
+          shouldThrow = false;
+          return false;
+        },
+      },
+      createElement(Child)
+    )
+  );
+  await vi.waitFor(() => {
+    expect(container.querySelector("button")?.textContent).toBe("Try again");
+  });
+  const rendersBeforeClick = renders;
+  container.querySelector("button")?.click();
+  await vi.waitFor(() => {
+    expect(retries).toHaveLength(1);
+  });
+  const textAfterClick = container.textContent ?? "";
+  const rendersAfterClick = renders;
+  root.unmount();
+  container.remove();
+  return {
+    retries,
+    reopened,
+    remounted: rendersAfterClick > rendersBeforeClick,
+    textAfterClick,
+  };
+};
+
 describe("a frame's page reporting what went wrong as it runs", () => {
   it("never reports a module the browser couldn't load as the page imported it to the App's error log, and reports what the App's own code threw", async () => {
     const reported: Pick<PageProblem, "kind" | "message">[] = [];
@@ -42,5 +103,52 @@ describe("a frame's page reporting what went wrong as it runs", () => {
     expect(reported).toStrictEqual([
       { kind: "rejection", message: "parts is not a function" },
     ]);
+  });
+
+  it("asks to reopen rather than reset in place when Try again handles app.preview_outdated, and resets in place for other errors", async () => {
+    const outdated = new GraspError({
+      code: "app.preview_outdated",
+      message: "The App changed since this preview opened. Reload the page.",
+      category: "operational",
+      retryable: false,
+      requestId: null,
+    });
+    const transient = new GraspError({
+      code: "function.unreachable",
+      message: "Try again.",
+      category: "operational",
+      retryable: true,
+      requestId: null,
+    });
+
+    const outdatedResult = await renderBoundary(outdated, true);
+    const transientResult = await renderBoundary(transient, true);
+    const readOnlyResult = await renderBoundary(outdated, false);
+
+    expect({
+      outdatedResult,
+      transientResult,
+      readOnlyResult,
+    }).toStrictEqual({
+      outdatedResult: {
+        retries: ["app.preview_outdated"],
+        reopened: 1,
+        remounted: false,
+        textAfterClick:
+          "The App changed since this preview opened. Reload the page.Try again",
+      },
+      transientResult: {
+        retries: ["function.unreachable"],
+        reopened: 0,
+        remounted: true,
+        textAfterClick: "Recovered",
+      },
+      readOnlyResult: {
+        retries: ["app.preview_outdated"],
+        reopened: 0,
+        remounted: true,
+        textAfterClick: "Recovered",
+      },
+    });
   });
 });
