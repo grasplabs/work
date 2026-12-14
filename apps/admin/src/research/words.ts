@@ -163,3 +163,8 @@ export const average = (values: readonly number[]): number | null =>
 /** A form field's text; a file is none. */
 export const textOf = (value: FormDataEntryValue | null | undefined): string =>
   typeof value === "string" ? value : "";
+
+export const uncheckedNotes = (uncertain: number) =>
+  uncertain === 0
+    ? "None checked"
+    : `None checked, ${uncertain} uncertain left out`;

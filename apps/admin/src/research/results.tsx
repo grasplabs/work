@@ -123,7 +123,7 @@ const figuresOf = (
     ? [
         [
           "Weighted score",
-          outOf100(summary.weighted, summary.weightedScored, "Not weighted"),
+          outOf100(summary.weighted, summary.weightedScored, "No scores yet"),
         ] satisfies [string, string],
       ]
     : []),

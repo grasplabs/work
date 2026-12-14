@@ -468,6 +468,50 @@ describe("one interview's role play", () => {
     });
   });
 
+  it("distinguishes a pending guided review from a missing one", async () => {
+    const root = await show(
+      <RoleReviewPart
+        interview={interview({
+          reviewStatus: "pending",
+          personaVersion: {
+            ...persona,
+            createdAt: 1,
+            archived: false,
+            name: "Jo",
+            title: "Planner",
+            company: "Transit",
+            kind: "own",
+            team: "Planning",
+            background: "Plans routes.",
+            facts: ["I plan routes."],
+            factGuides: [{ topic: "workflow", depth: "operational" }],
+          },
+        })}
+      />
+    );
+    expect(document.body.textContent).toContain("The role review is pending.");
+    await act(async () => {
+      root.unmount();
+      await Promise.resolve();
+    });
+  });
+
+  it("keeps the uncertain count when none of the notes can be checked", async () => {
+    const roleReview = review({ supported: 0, unsupported: 0, uncertain: 3 });
+    const root = await show(
+      <RoleReviewPart interview={interview({ roleReview })} />
+    );
+    const value = "None checked, 3 uncertain left out";
+    expect(document.body.textContent).toContain(value);
+    expect(
+      cellsOf([row({ roleReview })], "Supported by the participant")
+    ).toStrictEqual([{ value }]);
+    await act(async () => {
+      root.unmount();
+      await Promise.resolve();
+    });
+  });
+
   it("says an older interview has no role review, and shows nothing for own work", async () => {
     const root = await show(
       <>

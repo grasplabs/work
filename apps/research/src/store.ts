@@ -99,6 +99,14 @@ const voiceAgents = (config: Awaited<ReturnType<typeof voiceConfig>>) =>
   config.LAB_ELEVENLABS_KEY === undefined
     ? new Map<string, Interviewer>()
     : versionsOf(config);
+const clearReview = (record: StudyInterview) => {
+  record.review = null;
+  record.grader = null;
+  record.findings = [];
+  record.discovered = undefined;
+  record.roleReview = undefined;
+};
+
 const reviewEnabled = (
   record: StudyInterview,
   config: Awaited<ReturnType<typeof reviewConfig>>
@@ -793,6 +801,7 @@ export class InterviewLab extends DurableObject<Settings> {
             message: "Wait for the interview and its review to finish.",
           };
         }
+        clearReview(record);
         record.reviewAt = Date.now();
         record.reviewStatus = "pending";
         break;
@@ -1026,11 +1035,7 @@ export class InterviewLab extends DurableObject<Settings> {
 
   #writeProgress(record: StudyInterview, changed: boolean, now: number) {
     if (changed) {
-      record.review = null;
-      record.grader = null;
-      record.findings = [];
-      record.discovered = undefined;
-      record.roleReview = undefined;
+      clearReview(record);
       record.reviewStatus = record.reviewAttempts >= 3 ? "failed" : "pending";
       record.reviewAt = null;
     }

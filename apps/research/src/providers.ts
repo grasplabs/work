@@ -134,6 +134,15 @@ export const agentsOf = (env: ProviderConfig) =>
     [...versionsOf(env)].map(([label, version]) => [label, version.agent])
   );
 
+// Version labels have no rubric. The first interviews without metadata
+// predate guided roles and can only use the original research-2 grader.
+const supportsRubric = (revision?: string) => {
+  const pinned = revision === "unspecified" ? "research-2" : revision;
+  return (
+    pinned === undefined || pinned === originalRubric || pinned === guidedRubric
+  );
+};
+
 // Earlier pins contain just an ID. Adding metadata to one would retroactively
 // attribute settings to interviews whose actual configuration is unknown.
 export const matchesVersion = (
@@ -147,11 +156,7 @@ export const matchesVersion = (
   current.model === pinned.model &&
   current.voice === pinned.voice &&
   current.conversationSettings === pinned.conversationSettings &&
-  // A single interviewer supports both rubrics. Only an interview pins one.
-  (pinned.rubricRevision === undefined ||
-    pinned.rubricRevision === "unspecified" ||
-    pinned.rubricRevision === originalRubric ||
-    pinned.rubricRevision === guidedRubric);
+  supportsRubric(pinned.rubricRevision);
 
 const tokenSchema = z.object({
   token: z.string().min(1).max(8192),

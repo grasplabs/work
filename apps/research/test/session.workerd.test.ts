@@ -134,6 +134,78 @@ const startRole = async () => {
   return { role, browser };
 };
 
+const scoredRole = async () => {
+  vi.useFakeTimers({ toFake: ["Date"] });
+  const evaluation = {
+    coverage: "mixed",
+    flow: "good",
+    understanding: "good",
+    problems: ["cut_short"],
+    findings: [],
+    adherence: { rating: "unclear", lines: [] },
+    consistency: { rating: "consistent", lines: [1] },
+    accuracy: [{ evidence: 0, verdict: "supported", line: 1 }],
+    matches: [
+      {
+        target: 0,
+        evidence: 0,
+        discovery: "prompted",
+        answer: 1,
+        question: 0,
+      },
+    ],
+  };
+  const provider = vi.spyOn(globalThis, "fetch").mockImplementationOnce(
+    providerResponse({
+      choices: [
+        {
+          finish_reason: "stop",
+          message: { content: JSON.stringify(evaluation) },
+        },
+      ],
+    })
+  );
+  try {
+    const { role, browser } = await startRole();
+    const store = env.LAB.getByName("research");
+    await runInDurableObject(store, (instance) => {
+      Reflect.set(instance, "env", { ...env, LAB_MISTRAL_KEY: "test" });
+    });
+    const [text] = role.facts;
+    if (text === undefined) {
+      throw new Error("Missing role facts");
+    }
+    const fact = { id: "f1", tag: "step" as const, text, record: text };
+    const progress = {
+      ...save.progress,
+      person: "completed",
+      lines: [
+        { from: "stephen", text: "What do you do?" },
+        { from: "person", text },
+      ],
+      facts: [fact],
+    };
+    await success(
+      await post(browser, "interview", {
+        action: "save",
+        input: { version: 0, progress },
+      })
+    );
+    await success(
+      await post(browser, "interview", {
+        action: "approve",
+        input: [{ id: fact.id, revision: await factRevision(fact) }],
+      })
+    );
+    vi.setSystemTime(Date.now() + 3000);
+    await runDurableObjectAlarm(store);
+    return { browser, text, fact, progress, store };
+  } finally {
+    provider.mockRestore();
+    vi.useRealTimers();
+  }
+};
+
 const catalog = async () => {
   const response = await exports.default.fetch(`${origin}/api/catalog`);
   return await success(response);
@@ -694,116 +766,95 @@ describe("Grasp Research sessions", () => {
   });
 
   it("scores only approved evidence and clears the result on a same-length edit", async () => {
-    vi.useFakeTimers({ toFake: ["Date"] });
-    const evaluation = {
-      coverage: "mixed",
-      flow: "good",
-      understanding: "good",
-      problems: ["cut_short"],
-      findings: [],
-      adherence: { rating: "unclear", lines: [] },
-      consistency: { rating: "consistent", lines: [1] },
-      accuracy: [{ evidence: 0, verdict: "supported", line: 1 }],
-      matches: [
-        {
-          target: 0,
-          evidence: 0,
-          discovery: "prompted",
-          answer: 1,
-          question: 0,
-        },
-      ],
+    const { browser, text, fact, progress } = await scoredRole();
+    const score = 50;
+    const weightedScore = 25;
+    const results = await success(await post(browser, "results", {}));
+    expect(results).toMatchObject({
+      score,
+      weightedScore,
+      discovered: [text],
+      pending: false,
+    });
+    expect(results).not.toHaveProperty("roleReview");
+    const summary = {
+      score,
+      weightedScore,
+      roleReview: {
+        adherence: "unclear",
+        consistency: "consistent",
+        prompted: 1,
+        supported: 1,
+      },
     };
-    const provider = vi.spyOn(globalThis, "fetch").mockImplementationOnce(
-      providerResponse({
-        choices: [
-          {
-            finish_reason: "stop",
-            message: { content: JSON.stringify(evaluation) },
-          },
-        ],
+    await expect(manage({ action: "list" })).resolves.toMatchObject({
+      rows: [summary],
+    });
+    await success(
+      await post(browser, "interview", {
+        action: "save",
+        input: {
+          version: 1,
+          progress: { ...progress, facts: [{ ...fact, text: "Correction" }] },
+        },
       })
     );
+    await expect(
+      success(await post(browser, "results", {}))
+    ).resolves.toMatchObject({ score: null, discovered: [], pending: true });
+    const updated = await manage({ action: "read", id: browser.id });
+    if (updated.type !== "detail") {
+      throw new Error("Missing interview");
+    }
+    expect([
+      updated.interview.roleReview,
+      updated.interview.weightedScore,
+    ]).toStrictEqual([undefined, undefined]);
+  });
+
+  it("removes the previous grade during a manual review and after provider failure", async () => {
+    const { browser, store } = await scoredRole();
+    const { id } = browser;
+    const provider = vi
+      .spyOn(globalThis, "fetch")
+      .mockRejectedValueOnce(new Error("unavailable"));
     try {
-      const { role, browser } = await startRole();
-      const store = env.LAB.getByName("research");
-      await runInDurableObject(store, (instance) => {
-        Reflect.set(instance, "env", { ...env, LAB_MISTRAL_KEY: "test" });
+      await expect(manage({ action: "review", id })).resolves.toMatchObject({
+        type: "done",
       });
-      const [text] = role.facts;
-      if (text === undefined) {
-        throw new Error("Missing role facts");
-      }
-      const fact = { id: "f1", tag: "step" as const, text, record: text };
-      const progress = {
-        ...save.progress,
-        person: "completed",
-        lines: [
-          { from: "stephen", text: "What do you do?" },
-          { from: "person", text },
-        ],
-        facts: [fact],
-      };
-      await success(
-        await post(browser, "interview", {
-          action: "save",
-          input: { version: 0, progress },
-        })
-      );
-      await success(
-        await post(browser, "interview", {
-          action: "approve",
-          input: [{ id: fact.id, revision: await factRevision(fact) }],
-        })
-      );
-      vi.setSystemTime(Date.now() + 3000);
-      await runDurableObjectAlarm(store);
-      const score = 50;
-      const weightedScore = 25;
-      const results = await success(await post(browser, "results", {}));
-      expect(results).toMatchObject({
-        score,
-        weightedScore,
-        discovered: [text],
-        pending: false,
-      });
-      expect(results).not.toHaveProperty("roleReview");
-      const summary = {
-        score,
-        weightedScore,
-        roleReview: {
-          adherence: "unclear",
-          consistency: "consistent",
-          prompted: 1,
-          supported: 1,
+      await expect(manage({ action: "read", id })).resolves.toMatchObject({
+        interview: {
+          reviewStatus: "pending",
+          review: null,
+          grader: null,
+          findings: [],
         },
-      };
-      await expect(manage({ action: "list" })).resolves.toMatchObject({
-        rows: [summary],
       });
-      await success(
-        await post(browser, "interview", {
-          action: "save",
-          input: {
-            version: 1,
-            progress: { ...progress, facts: [{ ...fact, text: "Correction" }] },
-          },
-        })
-      );
+      await runDurableObjectAlarm(store);
       await expect(
         success(await post(browser, "results", {}))
-      ).resolves.toMatchObject({ score: null, discovered: [], pending: true });
-      const updated = await manage({ action: "read", id: browser.id });
-      if (updated.type !== "detail") {
-        throw new Error("Missing interview");
+      ).resolves.toMatchObject({ score: null, discovered: [], pending: false });
+      await expect(manage({ action: "read", id })).resolves.toMatchObject({
+        interview: {
+          reviewStatus: "failed",
+          review: null,
+          grader: null,
+          findings: [],
+        },
+      });
+      const list = await manage({ action: "list" });
+      if (list.type !== "list") {
+        throw new Error("Missing list");
       }
+      const [row] = list.rows;
       expect([
-        updated.interview.roleReview,
-        updated.interview.weightedScore,
-      ]).toStrictEqual([undefined, undefined]);
+        row?.score,
+        row?.weightedScore,
+        row?.roleReview,
+        row?.review,
+      ]).toStrictEqual([undefined, undefined, undefined, null]);
     } finally {
       provider.mockRestore();
-      vi.useRealTimers();
     }
   });
 

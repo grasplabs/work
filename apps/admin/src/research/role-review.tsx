@@ -18,6 +18,7 @@ import {
   revealWords,
   reveals,
   rolePlayOf,
+  uncheckedNotes,
   variantWords,
 } from "./words.ts";
 
@@ -63,7 +64,7 @@ const itemsOf = (
       label: "Notes supported by the participant",
       value:
         checked === 0
-          ? "None checked"
+          ? uncheckedNotes(review.uncertain)
           : `${review.supported} of ${notes(checked)} (${formatPercent(review.supported / checked)})${review.uncertain === 0 ? "" : `, ${review.uncertain} uncertain left out`}`,
       group: "notes",
     },
@@ -96,8 +97,10 @@ export const RoleReviewPart = ({ interview }: { interview: LabDetail }) => {
     >
       {roleReview === undefined ? (
         <PartNote>
-          No role review for this interview. It counts as unknown in every
-          figure.
+          {interview.reviewStatus === "pending" &&
+          interview.personaVersion?.factGuides
+            ? "The role review is pending. Refresh to check again."
+            : "No role review for this interview. It counts as unknown in every figure."}
         </PartNote>
       ) : (
         <>

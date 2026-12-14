@@ -30,6 +30,7 @@ import {
   reveals,
   revisionLabel,
   rolePlayOf,
+  uncheckedNotes,
   variantWords,
 } from "./words.ts";
 
@@ -248,8 +249,12 @@ const outOf100 = (score: number | null, scored: number, none: string): Cell =>
     : { value: `${Math.round(score)} / 100`, basis: `${scored} scored` };
 
 /** The weighted score: deeper facts count more. Older revisions have none. */
-export const weightedCell = ({ weighted, weightedScored }: Summary): Cell =>
-  outOf100(weighted, weightedScored, "Not weighted");
+export const weightedCell = ({
+  weighted,
+  weightedScored,
+  scored,
+}: Summary): Cell =>
+  outOf100(weighted, weightedScored, scored ? "Not weighted" : "No scores yet");
 
 const noReviews: Cell = { value: "No role reviews" };
 const fitsCell = (
@@ -325,7 +330,7 @@ export const roleRows: {
             return noReviews;
           }
           return checked === 0
-            ? { value: "None checked" }
+            ? { value: uncheckedNotes(roles.uncertain) }
             : {
                 value: formatPercent(roles.supported / checked),
                 basis: `${roles.supported} of ${checked} ${plural(checked, "note", "notes")}${roles.uncertain === 0 ? "" : `, ${roles.uncertain} uncertain left out`}`,

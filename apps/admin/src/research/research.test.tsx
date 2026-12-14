@@ -346,7 +346,7 @@ describe("Research", () => {
     expect(matrix("Weighted score")).toStrictEqual({
       Open: "70 / 100 (1)",
       Reserved: "30 / 100 (1)",
-      Distracted: "Not weighted",
+      Distracted: "No scores yet",
     });
     expect(matrix("Matched style").Open).toBe("1 of 1");
     await choose('select[name="results-role"]', "assigned");

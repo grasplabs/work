@@ -69,7 +69,7 @@ export const resultsOf = (record: StudyInterview, reviewing = false) => {
   return assessmentOf(
     progress,
     record.personaVersion,
-    record.discovered,
+    record.reviewStatus === "ready" ? record.discovered : undefined,
     reviewing || record.reviewStatus === "pending",
     record.invite.locale
   );
@@ -99,7 +99,7 @@ export const rowOf = (
   expiresAt: record.expiresAt,
   status: statusOf(record),
   completedAt: record.state.completedAt,
-  review: record.review,
+  review: record.reviewStatus === "ready" ? record.review : null,
   ...progressStats(record.state),
 });
 
@@ -115,7 +115,7 @@ export const detailOf = (
     personaVersion: record.personaVersion,
     assessment: assessment ?? undefined,
     build: record.build,
-    grader: record.grader,
+    grader: record.reviewStatus === "ready" ? record.grader : null,
     agent: record.agent,
     configuration: record.configuration ?? unknownConfiguration,
     consentAt: record.state.consentAt,
@@ -124,7 +124,7 @@ export const detailOf = (
     notes: record.notes,
     lineTimes: record.state.lineTimes,
     corrected: record.state.corrected,
-    findings: record.findings,
+    findings: record.reviewStatus === "ready" ? record.findings : [],
     reviewStatus: reviewing ? "pending" : record.reviewStatus,
   };
 };
