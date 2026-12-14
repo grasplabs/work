@@ -62,6 +62,8 @@ const example = (
 const first = nextContractRecord({}, [example({ type: "string" })]);
 /** `example.items` raised to 2: `q` taken as a number now. */
 const raised = nextContractRecord(first, [example({ type: "number" })]);
+/** `example.items` raised to 3: `q` taken as a boolean now. */
+const third = nextContractRecord(raised, [example({ type: "boolean" })]);
 
 /** The repositories each test made, removed after it. */
 const made: string[] = [];
@@ -150,7 +152,7 @@ describe(recordAtBase, () => {
     const root = repository();
     commit(root, raised);
     expect(() => recordAtBase(root, "pull_request")).toThrow(
-      /found no origin\/main: fetch it/u
+      /where this branch left main, and git couldn't find it \(.+\): fetch origin\/main if it is missing/u
     );
   });
 
@@ -172,11 +174,32 @@ describe(recordAtBase, () => {
     const root = repository();
     const main = commit(root, first);
     git(root, "update-ref", "refs/remotes/origin/main", main);
-    // The entry ahead raised the contract; this one is built on it.
+    // The entry ahead raised the contract; this one, built on it, raised
+    // it again.
     commit(root, raised);
-    commit(root, raised);
+    commit(root, third);
     expect(recordAtBase(root, "merge_group")).toStrictEqual(raised);
     expect(recordAtBase(root, "pull_request")).toStrictEqual(first);
+  });
+
+  test("in the merge queue, stops where the entry is built on nothing", () => {
+    const root = repository();
+    commit(root, first);
+    expect(() => recordAtBase(root, "merge_group")).toThrow(
+      /^Typegen reads the record of connector contracts at the commit this queue entry is built on, and git found none: /u
+    );
+  });
+
+  test("fails, never reads none, where git can't list the base's tree", () => {
+    const root = repository();
+    const main = commit(root, first);
+    git(root, "update-ref", "refs/remotes/origin/main", main);
+    commit(root, raised);
+    const tree = git(root, "rev-parse", `${main}^{tree}`);
+    rmSync(path.join(root, ".git", "objects", tree.slice(0, 2), tree.slice(2)));
+    expect(() => recordAtBase(root)).toThrow(
+      /^Typegen couldn't list apps\/connect\/contracts\.gen\.json at /u
+    );
   });
 });
 

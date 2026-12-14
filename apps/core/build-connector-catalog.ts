@@ -160,7 +160,7 @@ export const recordAtBase = (root: string, event?: string): ContractRecord => {
     throw new Error(
       event === "merge_group"
         ? `Typegen reads the record of connector contracts at the commit this queue entry is built on, and git found none: ${gitSaid(error)}`
-        : "Typegen reads the record of connector contracts where this branch left main, and found no origin/main: fetch it (a shallow clone has none) and run it again",
+        : `Typegen reads the record of connector contracts where this branch left main, and git couldn't find it (${gitSaid(error)}): fetch origin/main if it is missing (a shallow clone has none) and run it again`,
       { cause: error }
     );
   }
