@@ -425,16 +425,18 @@ const buttonStarting = (words: string) =>
     each.textContent?.trim().startsWith(words)
   );
 
-/** What the new agent's chat has said and asks now. */
-const conversation = () => ({
-  said: [
-    ...document.querySelectorAll(
-      "[data-slot='message-response'], [data-slot='message-content']"
-    ),
-  ].map((line) => line.textContent),
-  question: document.querySelector(
-    "[data-slot='questionnaire-item']:not([hidden]) [data-slot='questionnaire-title']"
-  )?.textContent,
+/** What the new agent's guided stage shows right now: its heading and Name field value. */
+const stageSnapshot = () => ({
+  heading: document.querySelector("h1")?.textContent,
+  name: [...document.querySelectorAll<HTMLInputElement>("input")].find(
+    (input) => {
+      const id = input.getAttribute("aria-labelledby") ?? input.id;
+      return (
+        document.querySelector(`label[for='${id}'], #${CSS.escape(id)}`)
+          ?.textContent === "Name"
+      );
+    }
+  )?.value,
 });
 
 /** Whether the page says it didn't load. */
@@ -681,32 +683,28 @@ describe("the company's agents, on pages of their own", () => {
       ["meetings", "Prepare meetings", "Meeting prep"],
       ["report", "Write the weekly report", "Weekly reporter"],
     ])(
-      "starts the chat with %s as the person's first answer and asks its name, offering its own",
+      "skips straight to Shape with %s prefilled when arriving from a starting point",
       async (key, label, name) => {
         await mounted(<Overview makes={false} makesOwn managed={undefined} />);
         await press(
           document.querySelector(`a[href='/agents/new?template=${key}']`)
         );
+        const pill = [...document.querySelectorAll("button")].find(
+          (each) => each.textContent?.trim() === label
+        );
         expect({
-          said: [
-            ...document.querySelectorAll("[data-slot='message-response']"),
-          ].map((line) => line.textContent),
-          answered: document.body.textContent.includes(label),
-          asked: document.body.textContent.includes("What should we call it?"),
-          offered: document.body.textContent.includes(name),
+          heading: document.querySelector("h1")?.textContent,
+          selected: pill?.getAttribute("aria-pressed"),
+          name: stageSnapshot().name,
         }).toStrictEqual({
-          said: [
-            "Let's make a new agent. I'll ask a few short questions, one at a time.",
-            "What should it do? Pick a starting point or say it in your own words.",
-          ],
-          answered: true,
-          asked: true,
-          offered: true,
+          heading: "Shape your agent",
+          selected: "true",
+          name,
         });
       }
     );
 
-    it("lets someone choose a starting point when the link names an unknown one", async () => {
+    it("opens on Meet your agent when the link names an unknown starting point", async () => {
       await mounted(
         null,
         undefined,
@@ -714,16 +712,11 @@ describe("the company's agents, on pages of their own", () => {
           initialEntries: ["/agents/new?template=unknown"],
         })
       );
-      expect(document.body.textContent).toContain("What should it do?");
-      expect(
-        document.querySelector(
-          "[data-slot='questionnaire-item']:not([hidden]) [role='radio'][aria-checked='true']"
-        )
-      ).toBeNull();
-      expect(buttonStarting("Send answer")?.disabled).toBeTruthy();
+      expect(document.querySelector("h1")?.textContent).toBe("Meet your agent");
+      expect(buttonNamed("Continue")).toBeInstanceOf(HTMLButtonElement);
     });
 
-    it("starts a chat from New agent, the new agent at its top-left, offering the first run's starting points", async () => {
+    it("opens Meet your agent from New agent with the living Orb and three value rows", async () => {
       const asked = await mounted(
         <Overview makes={false} makesOwn managed={undefined} />
       );
@@ -731,34 +724,27 @@ describe("the company's agents, on pages of their own", () => {
       expect({
         asked,
         notice: notice(),
-        head: document.querySelector("[data-slot='new-agent-head']")
-          ?.textContent,
-        question: document.querySelector(
-          "[data-slot='questionnaire-item']:not([hidden]) [data-slot='questionnaire-title']"
-        )?.textContent,
-        offered: [
-          ...document.querySelectorAll(
-            "[data-slot='questionnaire-item']:not([hidden]) [role='radio']"
-          ),
-        ]
-          .map((choice) => choice.getAttribute("aria-labelledby") ?? "")
-          .map((id) => document.querySelector(`#${id}`)?.textContent),
+        heading: document.querySelector("h1")?.textContent,
+        orb:
+          document.querySelector(
+            "[data-slot='new-agent-head'] [data-slot='agent-orb']"
+          ) !== null,
+        rows: [
+          "Built for real work",
+          "Connected to your tools",
+          "Always in your control",
+        ].map((title) => document.body.textContent.includes(title)),
       }).toStrictEqual({
         asked: [["own"], ["setting"]],
-        // The Agents pages say it; the chat doesn't stand under it.
+        // The Agents pages say it; the onboarding stage doesn't stand under it.
         notice: undefined,
-        head: "New agent",
-        question:
-          "What should it do? Pick a starting point or say it in your own words.",
-        offered: [
-          "Sort the inbox",
-          "Prepare meetings",
-          "Write the weekly report",
-        ],
+        heading: "Meet your agent",
+        orb: true,
+        rows: [true, true, true],
       });
     });
 
-    it("draws the new agent's head as New agent is pressed, while core is still answering, and asks once it has", async () => {
+    it("draws the living Orb as New agent is pressed, while core is still answering, and reveals Meet your agent once it has", async () => {
       const answer = Promise.withResolvers<{ on: boolean }>();
       await mounted(
         <Overview makes={false} makesOwn managed={undefined} />,
@@ -768,21 +754,17 @@ describe("the company's agents, on pages of their own", () => {
       await press(document.querySelector("a[href='/agents/new']"));
       const head = document.querySelector("[data-slot='new-agent-head']");
       const waiting = {
-        head: head?.textContent,
         orb: head?.querySelector("[data-slot='agent-orb']") !== null,
-        asked: document.querySelector("[data-slot='questionnaire-title']"),
+        heading: document.querySelector("h1"),
       };
       answer.resolve({ on: true });
       await settled();
       expect({
         waiting,
-        asked: document.querySelector(
-          "[data-slot='questionnaire-item']:not([hidden]) [data-slot='questionnaire-title']"
-        )?.textContent,
+        heading: document.querySelector("h1")?.textContent,
       }).toStrictEqual({
-        waiting: { head: "New agent", orb: true, asked: null },
-        asked:
-          "What should it do? Pick a starting point or say it in your own words.",
+        waiting: { orb: true, heading: null },
+        heading: "Meet your agent",
       });
     });
 
@@ -803,15 +785,19 @@ describe("the company's agents, on pages of their own", () => {
       await settled();
       expect({
         whileLoading,
-        head: document.querySelector("[data-slot='new-agent-head']")
-          ?.textContent,
+        heading: document.querySelector("h1")?.textContent,
+        orb:
+          document.querySelector(
+            "[data-slot='new-agent-head'] [data-slot='agent-orb']"
+          ) !== null,
       }).toStrictEqual({
         whileLoading: { agents: true, head: null },
-        head: "New agent",
+        heading: "Meet your agent",
+        orb: true,
       });
     });
 
-    it("keeps the conversation while the page is read again, as the sidebar has it read when a chat changes", async () => {
+    it("keeps the setup stage while the page is read again, as the sidebar has it read when a chat changes", async () => {
       const again = Promise.withResolvers<{ on: boolean }>();
       let reads = 0;
       await mounted(
@@ -824,22 +810,22 @@ describe("the company's agents, on pages of their own", () => {
       await press(
         document.querySelector("a[href='/agents/new?template=inbox']")
       );
-      const before = conversation();
+      const before = stageSnapshot();
       await act(async () => {
         await shownRouter?.invalidate();
       });
       await settled();
-      const whileRead = conversation();
+      const whileRead = stageSnapshot();
       again.resolve({ on: true });
       await settled();
       expect({
         reads,
-        question: before.question,
+        before,
         whileRead,
-        after: conversation(),
+        after: stageSnapshot(),
       }).toStrictEqual({
         reads: 2,
-        question: "What should we call it?",
+        before: { heading: "Shape your agent", name: "Inbox sorter" },
         whileRead: before,
         after: before,
       });
@@ -868,7 +854,7 @@ describe("the company's agents, on pages of their own", () => {
       const whileRead = {
         reads,
         notLoaded: notLoaded(),
-        asked: document.querySelector("[data-slot='questionnaire-title']"),
+        orb: document.querySelector("[data-slot='new-agent-head']"),
       };
       held.reject(new CoreTimeoutError(1000));
       await settled();
@@ -879,7 +865,7 @@ describe("the company's agents, on pages of their own", () => {
         after: { reads, notLoaded: notLoaded() },
       }).toStrictEqual({
         first: { reads: 2, notLoaded: true },
-        whileRead: { reads: 3, notLoaded: true, asked: null },
+        whileRead: { reads: 3, notLoaded: true, orb: null },
         after: { reads: 3, notLoaded: true },
       });
     });
@@ -901,7 +887,7 @@ describe("the company's agents, on pages of their own", () => {
       ).toContain("Agents");
       offline = false;
       await press(buttonStarting("Try again"));
-      expect(document.body.textContent).toContain("What should it do?");
+      expect(document.querySelector("h1")?.textContent).toBe("Meet your agent");
     });
 
     it("returns a member to Agents when their organization turns off personal agents", async () => {
