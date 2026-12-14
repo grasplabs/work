@@ -3311,8 +3311,8 @@ msgstr "Un administrateur peut toujours supprimer un document précis."
 msgid "An admin connects this"
 msgstr "Un admin le connecte"
 
+#: src/connections/app-page.tsx
 #: src/connections/connect-dialog.tsx
-#: src/connections/integration-facts.ts
 msgid "An admin connects this for everyone."
 msgstr "Un admin le connecte pour tout le monde."
 

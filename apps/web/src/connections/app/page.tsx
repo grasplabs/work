@@ -59,6 +59,7 @@ import {
   asksConnect,
   canConnect,
   ConnectAction,
+  headSaysAdminConnects,
   ManageMenu,
   OfferSetting,
   StateWord,
@@ -386,7 +387,7 @@ const HeadActions = ({
     );
   }
   let connect: ReactNode = null;
-  if (actions.member === true) {
+  if (headSaysAdminConnects(app, actions)) {
     connect = <span {...stylex.props(styles.help)}>{words.adminConnects}</span>;
   } else if (canConnect(actions)) {
     connect = (

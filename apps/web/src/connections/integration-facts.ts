@@ -51,10 +51,9 @@ export const sentenceOf = (integration: Integration): string => {
 };
 
 /**
- * Why this person can't connect it, where they can't: an entry not
- * offered, one that needs the organization's own sign-in app, a toolkit
- * or a login app only admins connect, or a built-in waiting for the
- * client the company registers at its vendor.
+ * Why this person can't connect it, where no one can: an entry not
+ * offered, or one that needs the organization's own sign-in app. That an
+ * admin connects it, the page says itself (app-page.tsx).
  */
 export const useWhyNoConnect = () => {
   const { t } = useLingui();
@@ -74,12 +73,6 @@ export const useWhyNoConnect = () => {
       }
       return t`It isn't offered any more, so no one can connect it again.`;
     }
-    // One that waits for the client the company registers at its vendor
-    // stays so however many it had before a release moved it.
-    return integration.companyClient === "needed" ||
-      ((integration.source === "composio" || integration.sharedOnly === true) &&
-        integration.connections.length === 0)
-      ? t`An admin connects this for everyone.`
-      : undefined;
+    return undefined;
   };
 };

@@ -3311,8 +3311,8 @@ msgstr "An admin can still delete a specific document."
 msgid "An admin connects this"
 msgstr "An admin connects this"
 
+#: src/connections/app-page.tsx
 #: src/connections/connect-dialog.tsx
-#: src/connections/integration-facts.ts
 msgid "An admin connects this for everyone."
 msgstr "An admin connects this for everyone."
 

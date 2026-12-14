@@ -3,6 +3,7 @@ import type { CatalogTool, ConnectorToolView } from "@grasp-os/shared/connect";
 import { isAdmin } from "@grasp-os/shared/roles";
 import type { Identity } from "@grasp-os/shared/rpc";
 import type { ConnectionWorkflows } from "@grasp-os/shared/workflows";
+import { AlertTitle } from "@grasp-os/ui/components/alert";
 import { Button } from "@grasp-os/ui/components/button";
 import {
   Dialog,
@@ -34,14 +35,16 @@ import { Fragment, useState } from "react";
 import type { ReactNode } from "react";
 
 import { formatDate } from "../format.ts";
+import { PageBanner } from "../frame/page-banner.tsx";
 import { PartNotLoaded } from "../frame/part-not-loaded.tsx";
 import type { Loaded } from "../load-from-core.tsx";
 import { useAppActions } from "./app-actions.tsx";
 import { useAppOf } from "./app-of.tsx";
 import { ConnectedButton } from "./app/connected-button.tsx";
-import type { AppState, AppToolChoice } from "./app/model.ts";
+import type { App, AppState, AppToolChoice } from "./app/model.ts";
 import { AppPage } from "./app/page.tsx";
-import { StateWord } from "./app/parts.tsx";
+import { headSaysAdminConnects, StateWord } from "./app/parts.tsx";
+import type { AppActions } from "./app/parts.tsx";
 import { useAppIntegrationWords } from "./app/words.ts";
 import { membersConnect, waitsForAdmin } from "./connect-dialog.tsx";
 import type { PageAudiences } from "./connection-audience.tsx";
@@ -354,6 +357,28 @@ const BackToOverview = ({ name }: { name: string }) => {
   );
 };
 
+/**
+ * Whether the page's notice says that an admin connects it. A member
+ * waiting for an admin reads it once in each view: in the overview's head
+ * where it says so (`headSaysAdminConnects`), else here, where the head
+ * would say it, or where the app waits for the client the company
+ * registers at its vendor, which it does however many accounts it has, a
+ * release having moved them.
+ */
+const noticeSaysAdminConnects = (
+  integration: Integration,
+  app: App,
+  actions: AppActions,
+  view: "overview" | "settings"
+): boolean => {
+  if (actions.member !== true) {
+    return false;
+  }
+  return headSaysAdminConnects(app, actions)
+    ? view === "settings"
+    : integration.companyClient === "needed";
+};
+
 /** One app's page, its actions' dialogs beside it. */
 export const IntegrationAppPage = ({
   integration,
@@ -504,6 +529,7 @@ export const IntegrationAppPage = ({
       }
     );
   };
+  const member = waitsForAdmin(integration, identity);
   // Whether the app is offered: the organization's admins choose.
   const offers = integration.listed && isAdmin(identity.role);
   const changeOffered = (offered: boolean): void => {
@@ -541,6 +567,17 @@ export const IntegrationAppPage = ({
             {view === "overview" && uses !== undefined ? (
               <PartNotLoaded page={uses} what={words.usedBy} />
             ) : null}
+            <PageBanner
+              cause={`connector-admin-connects:${integration.id}`}
+              shows={noticeSaysAdminConnects(
+                integration,
+                shown,
+                { ...actions, member },
+                view
+              )}
+            >
+              <AlertTitle>{t`An admin connects this for everyone.`}</AlertTitle>
+            </PageBanner>
             {notices}
           </>
         }
@@ -581,7 +618,7 @@ export const IntegrationAppPage = ({
         {...actions}
         accountActions={(row) => rowActions.get(row.id ?? "")}
         accountNote={(row) => rowNotes.get(row.id ?? "")}
-        member={waitsForAdmin(integration, identity)}
+        member={member}
         {...(offers
           ? {
               offered: integration.offered,

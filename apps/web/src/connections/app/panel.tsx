@@ -47,6 +47,7 @@ import {
   Clamped,
   ConnectAction,
   groupChoice,
+  headSaysAdminConnects,
   ManageMenu,
   useAppTint,
 } from "./parts.tsx";
@@ -330,7 +331,7 @@ export const AppPanel = ({
             description={<Clamped text={app.description} words={words} />}
             icon={<AppMark app={app} size="default" />}
             // A member, where the app waits to be connected: why there is no Connect.
-            {...(actions.member === true && asksConnect(app, actions)
+            {...(headSaysAdminConnects(app, actions)
               ? { meta: [words.adminConnects] }
               : {})}
             onClose={close}

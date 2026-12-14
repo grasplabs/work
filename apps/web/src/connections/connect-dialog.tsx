@@ -128,11 +128,17 @@ export const canConnect = (
 export const membersConnect = (integration: Integration): boolean =>
   canConnect({ ...integration, offered: true }, { role: "user" });
 
-/** Whether an admin connects it for this person: they can't connect it, and they aren't one of the organization's admins. */
+/**
+ * Whether an admin connects it for this person: they can't connect it, and
+ * an admin could. Not where no one can (an entry not offered, one Grasp
+ * still has to set up): that isn't waiting for an admin.
+ */
 export const waitsForAdmin = (
   integration: Integration,
   identity: Identity
-): boolean => !canConnect(integration, identity) && !isAdmin(identity.role);
+): boolean =>
+  !canConnect(integration, identity) &&
+  canConnect(integration, { role: "admin" });
 
 /** Whether this person can sign in again to `connection`, as core decides it. */
 export const canReconnect = (
