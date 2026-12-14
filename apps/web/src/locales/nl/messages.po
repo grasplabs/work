@@ -2469,6 +2469,10 @@ msgctxt "who reaches a table's records"
 msgid "Access"
 msgstr "Toegang"
 
+#: src/agents/agent-page.tsx
+msgid "Access & connections"
+msgstr "Toegang en koppelingen"
+
 #: src/drafts/share-access.tsx
 msgid "Access for {name}"
 msgstr "Toegang voor {name}"
@@ -2550,6 +2554,8 @@ msgstr "Acties voor {who}"
 msgid "Actions for the version not shared yet"
 msgstr "Acties voor de versie die nog niet gedeeld is"
 
+#: src/agents/agent-activity-panel.tsx
+#: src/agents/agent-page.tsx
 #: src/brain/interviews.tsx
 msgid "Activity"
 msgstr "Activiteit"
@@ -2654,6 +2660,10 @@ msgstr "Plek toevoegen"
 #: src/settings/ai-providers.tsx
 msgid "Add a provider"
 msgstr "Aanbieder toevoegen"
+
+#: src/agents/agent-page.tsx
+msgid "Add a short description"
+msgstr "Korte beschrijving toevoegen"
 
 #: src/settings/event-sources.tsx
 msgid "Add a source"
@@ -4009,6 +4019,10 @@ msgstr "Artikel"
 msgid "As"
 msgstr "Als"
 
+#: src/agents/agent-activity-panel.tsx
+msgid "As {name} works on tasks, updates will appear here."
+msgstr "Zodra {name} aan taken werkt, verschijnen updates hier."
+
 #: src/activity/audit-event.tsx
 msgid "As an export holds it"
 msgstr "Zoals een export het bevat"
@@ -5039,6 +5053,10 @@ msgstr "Wijziging {at} van {of}: {size}"
 msgid "Change {name}"
 msgstr "{name} wijzigen"
 
+#: src/agents/agent-orb-picker.tsx
+msgid "Change colours"
+msgstr "Kleuren wijzigen"
+
 #: src/apps/app-workflows.tsx
 msgid "Change in the draft"
 msgstr "Wijzigen in het concept"
@@ -5802,6 +5820,10 @@ msgstr "Sluiten"
 msgid "Close {name}"
 msgstr "{name} sluiten"
 
+#: src/agents/agent-activity-panel.tsx
+msgid "Close activity"
+msgstr "Activiteit sluiten"
+
 #: src/brain/gap-actions.tsx
 msgid "Close it"
 msgstr "Sluiten"
@@ -5872,6 +5894,7 @@ msgid "Colour"
 msgstr "Kleur"
 
 #: src/agents/agent-look.tsx
+#: src/agents/agent-orb-picker.tsx
 #: src/agents/new-agent.tsx
 #: src/frame/ui-words.tsx
 msgid "Colours"
@@ -12838,6 +12861,7 @@ msgid "London"
 msgstr "Londen"
 
 #: src/agents/agent-look.tsx
+#: src/agents/agent-orb-picker.tsx
 msgid "Look"
 msgstr "Uiterlijk"
 
@@ -13948,6 +13972,10 @@ msgstr "Geen {unit}"
 #: src/workflows/canvas/action-picker.tsx
 msgid "No action matches."
 msgstr "Geen actie gevonden."
+
+#: src/agents/agent-activity-panel.tsx
+msgid "No activity yet"
+msgstr "Nog geen activiteit"
 
 #: src/settings/apps-address.tsx
 msgid "No address is set up for Apps yet, so no App can open. Whoever installed Grasp sets it up, with a DNS record and a certificate for it."
@@ -19346,7 +19374,6 @@ msgstr "Wordt opgezet"
 msgid "Setting up {name}…"
 msgstr "{name} wordt opgezet…"
 
-#: src/agents/agent-page.tsx
 #: src/apps/app-page.tsx
 #: src/apps/app-tiles.tsx
 #: src/connections/app/words.ts

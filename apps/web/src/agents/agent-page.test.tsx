@@ -2264,4 +2264,117 @@ describe("an agent's page", () => {
       asked: [["app", "agent-1", "native:google", true]],
     });
   });
+
+  it("opens the Orb look popover to save a new palette immediately, and keeps the first agent's Orb fixed", async () => {
+    const fake = await withClaire();
+    const { asked } = fake;
+    await shown(fake, { agent: "Claire" });
+
+    await press(button("Change colours"));
+    const group = document.querySelector('fieldset[aria-label="Colours"]');
+    const choices = [...(group?.querySelectorAll("button") ?? [])].map(
+      (each) => each.getAttribute("aria-label") ?? ""
+    );
+    await press(button("Ocean"));
+
+    const afterPick = {
+      choices,
+      evergreenOffered: choices.includes("Evergreen"),
+      orbPalette: document.querySelector<HTMLElement>(
+        '[data-slot="agent-orb-trigger"] [data-slot="agent-orb"]'
+      )?.dataset.palette,
+      popoverOpen: document.querySelector('[data-slot="popover-content"]'),
+      asked: [...asked],
+    };
+
+    act(() => {
+      root?.unmount();
+      toast.dismiss();
+    });
+    document.body.replaceChildren();
+    await shown(fake, { agent: "Stephen" });
+
+    expect({
+      ...afterPick,
+      firstTrigger: document.querySelector('[data-slot="agent-orb-trigger"]'),
+      firstPalette: document.querySelector<HTMLElement>(
+        '[data-slot="agent-orb"]'
+      )?.dataset.palette,
+    }).toStrictEqual({
+      choices: [
+        "Meadow",
+        "Ember",
+        "Amber",
+        "Ocean",
+        "Moon",
+        "Dusk",
+        "Sage",
+        "Clay",
+      ],
+      evergreenOffered: false,
+      orbPalette: "ocean",
+      popoverOpen: null,
+      asked: [["change", "agent-1", { ...claire, face: faceOf("ocean") }]],
+      firstTrigger: null,
+      firstPalette: "evergreen",
+    });
+  });
+
+  it("toggles the Activity panel with a calm empty state or recent runs, and closes cleanly", async () => {
+    const fake = await withClaire();
+    await shown(fake, { agent: "Claire" });
+
+    expect(
+      document.querySelector('[data-slot="agent-activity-panel"]')
+    ).toBeNull();
+
+    await press(button("Activity"));
+    const emptyPanel = document.querySelector(
+      '[data-slot="agent-activity-panel"]'
+    )?.textContent;
+    expect(button("Activity").getAttribute("aria-pressed")).toBe("true");
+
+    await press(button("Close activity"));
+    const closedByButton = document.querySelector(
+      '[data-slot="agent-activity-panel"]'
+    );
+
+    const wake = await fake.connections.makeAgentWake("agent-1", {
+      cron: "0 9 * * 1-5",
+      personId: "user-anna",
+      opening: "Chase invoices.",
+    });
+    fake.fired(wake.id, "2026-11-12T08:00:00.000Z", "started");
+    await act(async () => {
+      await shownRouter?.invalidate({ sync: true });
+    });
+
+    await press(button("Activity"));
+    const withRuns = document.querySelector(
+      '[data-slot="agent-activity-panel"]'
+    )?.textContent;
+
+    await press(button("Activity"));
+    const closedByToggle = document.querySelector(
+      '[data-slot="agent-activity-panel"]'
+    );
+
+    expect({
+      emptyTitle: emptyPanel?.includes("No activity yet"),
+      emptyDetail: emptyPanel?.includes(
+        "As Claire works on tasks, updates will appear here."
+      ),
+      closedByButton,
+      ranOnSchedule: withRuns?.includes("Ran on its schedule"),
+      closedByToggle,
+      pressedAfterClose: button("Activity").getAttribute("aria-pressed"),
+    }).toStrictEqual({
+      emptyTitle: true,
+      emptyDetail: true,
+      closedByButton: null,
+      ranOnSchedule: true,
+      closedByToggle: null,
+      pressedAfterClose: "false",
+    });
+  });
 });
