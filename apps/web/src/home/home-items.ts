@@ -39,8 +39,8 @@ export interface EveryonesOutcomeItem {
 /** What an item on Home was made from. */
 export type HomeSubject = WaitingItem | EveryonesOutcomeItem;
 
-/** The body an item is drawn on: to approve, to decide, or to know. */
-export type HomeBodyKind = "action" | "decision" | "notice";
+/** The body an item is drawn on: to approve, to decide, to know, or a brief item. */
+export type HomeBodyKind = "action" | "decision" | "notice" | "brief";
 
 /** Each kind's body: the one place a kind is dispatched. */
 const bodyKinds: Readonly<Record<HomeSubject["kind"], HomeBodyKind>> = {
@@ -60,6 +60,7 @@ const bodyKinds: Readonly<Record<HomeSubject["kind"], HomeBodyKind>> = {
   stoppedEvents: "notice",
   droppedEvents: "notice",
   appMessage: "notice",
+  brief: "brief",
 };
 
 export interface HomeItem {
@@ -99,11 +100,27 @@ export interface HomeItems {
   dismissedItems: HomeItem[];
 }
 
-/** Urgent first, then the newest, then by title: Home's own order. */
-export const homeOrder = (a: HomeItem, b: HomeItem): number =>
-  Number(b.urgent) - Number(a.urgent) ||
-  b.at.localeCompare(a.at) ||
-  a.title.localeCompare(b.title);
+/** Priority bucket: urgent first, then upcoming brief meetings (soonest first), then newest first. */
+const orderBucket = (item: HomeItem): number => {
+  if (item.urgent) {
+    return 0;
+  }
+  return item.subject.kind === "brief" && item.subject.entry.kind === "meeting"
+    ? 1
+    : 2;
+};
+
+/** Urgent first, then soonest meetings, then newest, then by title: Home's own order. */
+export const homeOrder = (a: HomeItem, b: HomeItem): number => {
+  const bucket = orderBucket(a) - orderBucket(b);
+  if (bucket !== 0) {
+    return bucket;
+  }
+  if (orderBucket(a) === 1) {
+    return a.at.localeCompare(b.at) || a.title.localeCompare(b.title);
+  }
+  return b.at.localeCompare(a.at) || a.title.localeCompare(b.title);
+};
 
 /** When a snoozed item comes back; the end of time for any other. */
 const backAt = ({ state }: HomeItem): string =>

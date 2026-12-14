@@ -42,6 +42,8 @@ export const homePreferencesErrors = defineErrorFamily({
     "Your brief is already being made. Wait a moment, then open Home again.",
   "home.brief_failed":
     "Home couldn't make your brief this time. Try again in a minute.",
+  "home.rules_limit_reached":
+    "You already have 20 topics to leave out. Remove one in Home preferences first.",
 });
 
 /**
@@ -129,13 +131,23 @@ export const homeBriefLimits = {
   maxCitations: 8,
   /** Longest key of an entry. */
   maxKeyLength: 256,
+  /** Most attendees listed on a meeting card. */
+  maxAttendees: 20,
+  /** Longest attendee display name, in characters. */
+  maxAttendeeLength: 80,
+  /** Longest sender display name on a mail card, in characters. */
+  maxSenderLength: 120,
+  /** Longest subject on a mail card, in characters. */
+  maxSubjectLength: 160,
+  /** Longest plain-text excerpt on a mail card, in characters. */
+  maxSnippetLength: 280,
 } as const;
 
 /**
  * The shape of a brief kept now. One of another shape is none, and the
  * person makes it again.
  */
-export const homeBriefFormat = 3;
+export const homeBriefFormat = 4;
 
 /** An item an entry cites: one core listed for the brief. */
 const citedSchema = z.strictObject({
@@ -167,10 +179,8 @@ const briefSourceSchema = z.strictObject({
   meetingsLeft: z.int().min(0),
 });
 
-/** One line of a brief. */
-const briefEntrySchema = z.strictObject({
-  /** A meeting, or mail that waits for the person's answer. */
-  kind: z.enum(["meeting", "reply"]),
+/** Shared fields of one line of a brief. */
+const briefEntryBase = {
   /**
    * What it is about, the same in every brief: a meeting's connection and
    * event, a mail's connection and thread. What the person did with an
@@ -184,10 +194,36 @@ const briefEntrySchema = z.strictObject({
    * a thread; null if none.
    */
   at: z.iso.datetime({ offset: true }).nullable(),
-  /** Whether the person has yet to answer the meeting's invitation. */
-  pending: z.boolean(),
   cites: z.array(citedSchema).max(homeBriefLimits.maxCitations),
-});
+};
+
+/** One line of a brief: a meeting today or tomorrow, or a mail thread that waits for a reply. */
+const briefEntrySchema = z.discriminatedUnion("kind", [
+  z.strictObject({
+    ...briefEntryBase,
+    kind: z.literal("meeting"),
+    /** When the meeting ends (ISO 8601 with offset), or null when unknown. */
+    end: z.iso.datetime({ offset: true }).nullable(),
+    /** Cleaned attendee display names, plain text, no addresses. */
+    attendees: z
+      .array(z.string().min(1).max(homeBriefLimits.maxAttendeeLength))
+      .max(homeBriefLimits.maxAttendees),
+    /** Whether the person has yet to answer the meeting's invitation. */
+    pending: z.boolean(),
+  }),
+  z.strictObject({
+    ...briefEntryBase,
+    kind: z.literal("reply"),
+    /** Cleaned display name of who sent the latest message, or null. */
+    from: z.string().min(1).max(homeBriefLimits.maxSenderLength).nullable(),
+    /** Cleaned thread subject, or null. */
+    subject: z.string().min(1).max(homeBriefLimits.maxSubjectLength).nullable(),
+    /** Cleaned plain-text excerpt of the latest message, no addresses, or null. */
+    snippet: z.string().min(1).max(homeBriefLimits.maxSnippetLength).nullable(),
+    /** How many messages of the thread were read. */
+    messages: z.int().min(1),
+  }),
+]);
 export type HomeBriefEntry = z.output<typeof briefEntrySchema>;
 
 /** A person's Home brief. */
@@ -228,6 +264,24 @@ export interface ChoosableConnection {
   account: string | null;
 }
 
+/** Adds a visible "Don't show me" rule from a brief card and dismisses that card. */
+export const muteSimilarSchema = z.strictObject({
+  /** The brief item's opaque ID (`brief:<64 hex>`), verified against the person's own brief. */
+  itemId: z.string().regex(/^brief:[0-9a-f]{64}$/u),
+  /** The rule added to `muteRules`, on one line. */
+  rule: ruleSchema,
+});
+
+/** What `muteSimilar` returns: the updated preferences, whether the rule was newly added, and the card's dismissed state. */
+export interface HomeMutedSimilar {
+  preferences: HomePreferences;
+  version: number;
+  /** False when a matching rule (case-insensitive) was already in `muteRules`. */
+  added: boolean;
+  /** The dismissed state recorded for the card. */
+  updatedAt: string;
+}
+
 /** The signed-in person's Home. */
 export interface HomeApi {
   /**
@@ -261,4 +315,15 @@ export interface HomeApi {
    * (`home.preferences_changed`).
    */
   makeBrief: () => Promise<HomeBriefView>;
+  /**
+   * Adds `rule` to the person's "Don't show me" list (`muteRules`) and
+   * marks the brief card `itemId` done. Refused if `itemId` is not in the
+   * person's own brief (`waiting.invalid_item`), if `rule` is invalid
+   * (`home.invalid_preferences`), if `muteRules` already holds 20 rules
+   * (`home.rules_limit_reached`), or if saved preferences can't be read
+   * (`home.preferences_unreadable`).
+   */
+  muteSimilar: (
+    input: z.input<typeof muteSimilarSchema>
+  ) => Promise<HomeMutedSimilar>;
 }

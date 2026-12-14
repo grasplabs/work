@@ -112,7 +112,8 @@ type NoticeSubject = Extract<
       | "packageNotice"
       | "stoppedEvents"
       | "droppedEvents"
-      | "appMessage";
+      | "appMessage"
+      | "brief";
   }
 >;
 
@@ -128,6 +129,27 @@ type AskSubject = Extract<
       | "permissionRequest";
   }
 >;
+
+/** What Home calls a dropped-events notice. */
+const droppedEventsText = (
+  subject: Extract<NoticeSubject, { kind: "droppedEvents" }>
+): ItemText => {
+  const { notification } = subject;
+  const name = subject.account?.name ?? undefined;
+  // One of the release's own events in the page's language; any other
+  // in the connector's words; its type once they have none.
+  const event =
+    eventNameOf(notification.event, notification.description) ??
+    notification.event;
+  return {
+    title:
+      name === undefined
+        ? t`Your triggers missed events at a connection`
+        : t`Your triggers missed events at ${name}`,
+    context: name ?? event,
+    target: accountTarget(subject),
+  };
+};
 
 /** What Home calls something to know. */
 const noticeText = (subject: NoticeSubject): ItemText => {
@@ -170,25 +192,18 @@ const noticeText = (subject: NoticeSubject): ItemText => {
       };
     }
     case "droppedEvents": {
-      const { notification } = subject;
-      const name = subject.account?.name ?? undefined;
-      // One of the release's own events in the page's language; any other
-      // in the connector's words; its type once they have none.
-      const event =
-        eventNameOf(notification.event, notification.description) ??
-        notification.event;
-      return {
-        title:
-          name === undefined
-            ? t`Your triggers missed events at a connection`
-            : t`Your triggers missed events at ${name}`,
-        context: name ?? event,
-        target: accountTarget(subject),
-      };
+      return droppedEventsText(subject);
     }
     case "appMessage": {
       const { app, appName, title } = subject.notification;
       return { title, context: appName, target: { kind: "app", app } };
+    }
+    case "brief": {
+      return {
+        title: subject.entry.text,
+        context: subject.source?.name ?? "",
+        target: undefined,
+      };
     }
     default: {
       return subject satisfies never;
@@ -272,7 +287,8 @@ export const itemText = (
     case "packageNotice":
     case "stoppedEvents":
     case "droppedEvents":
-    case "appMessage": {
+    case "appMessage":
+    case "brief": {
       return noticeText(subject);
     }
     case "bindingApproval": {

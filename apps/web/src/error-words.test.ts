@@ -511,9 +511,9 @@ const settingsCodes: [string, string][] = [
     "home.preferences_not_kept": true,
     // Home's preferences open empty on it, and say so in their own line.
     "home.preferences_unreadable": false,
-    // Only the brief's making gets these, and no page shows it yet.
-    "home.brief_running": false,
-    "home.brief_failed": false,
+    "home.brief_running": true,
+    "home.brief_failed": true,
+    "home.rules_limit_reached": true,
   }),
   ...personCodes(internalErrors, { "internal.unexpected": true }),
 ];

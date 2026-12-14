@@ -5,26 +5,32 @@ import {
   homePreferencesLimits,
   homePreferencesSchema,
   homePreferencesVersionSchema,
+  muteSimilarSchema,
   noHomePreferences,
 } from "@grasp-os/shared/home-preferences";
 import type {
   ChoosableConnection,
   HomeApi,
   HomeBriefView,
+  HomeMutedSimilar,
   HomePreferences,
   HomePreferencesView,
 } from "@grasp-os/shared/home-preferences";
 import { connectionIdSchema } from "@grasp-os/shared/ids";
 import { errorFields, log } from "@grasp-os/shared/log";
 import type { Identity } from "@grasp-os/shared/rpc";
+import { briefItemIdPattern, waitingErrors } from "@grasp-os/shared/waiting";
 import { sql } from "drizzle-orm";
 import type { SQL } from "drizzle-orm";
+import { drizzle } from "drizzle-orm/d1";
 import type { z } from "zod";
 
+import { activeMember as activeMemberCondition } from "./auth/auth.ts";
 import { activeMember } from "./auth/membership-sql.ts";
 import { offeredConnections, personOf } from "./connections.ts";
-import { personErasures } from "./db/core/schema.ts";
+import { homeItemState, personErasures } from "./db/core/schema.ts";
 import { holds } from "./db/d1.ts";
+import { insertWhere } from "./db/insert-where.ts";
 import { workspace } from "./durable-objects.ts";
 import { makeHomeBrief } from "./home-brief.ts";
 import { modelSettings } from "./models.ts";
@@ -329,6 +335,99 @@ export class HomeRpc extends CoreRpcTarget implements HomeApi {
         throw homePreferencesErrors.create("home.preferences_changed");
       }
       return { ...(await own.homeBrief(person.userId)), canMake: true };
+    });
+  }
+
+  async muteSimilar(
+    input: z.input<typeof muteSimilarSchema>
+  ): Promise<HomeMutedSimilar> {
+    return await withPerson(this.#check, async (person) => {
+      const rawItemId =
+        typeof input === "object" && input !== null && "itemId" in input
+          ? input.itemId
+          : undefined;
+      if (
+        typeof rawItemId !== "string" ||
+        !briefItemIdPattern.test(rawItemId)
+      ) {
+        throw waitingErrors.create("waiting.invalid_item");
+      }
+      const parsed = muteSimilarSchema.safeParse(input);
+      if (!parsed.success) {
+        throw homePreferencesErrors.create("home.invalid_preferences");
+      }
+      if (!(await standing(this.#env, person.userId))) {
+        throw authErrors.create("auth.unauthenticated");
+      }
+      const own = this.#own(person);
+      if (!(await own.hasHomeBriefItem(person.userId, parsed.data.itemId))) {
+        throw waitingErrors.create("waiting.invalid_item");
+      }
+      let shown: string[] = [];
+      try {
+        const current = await own.homePreferences(person.userId);
+        if (current.version === 0) {
+          const usable = await usableBy(this.#env, person);
+          shown = homeChoicesOf(
+            { preferences: noHomePreferences, version: 0 },
+            usable
+          ).enabledConnectionIds;
+        }
+      } catch (error) {
+        if (
+          !isExpectedError(error) ||
+          error.code !== "home.preferences_unreadable"
+        ) {
+          throw error;
+        }
+      }
+      const muted = await own.addHomeMuteRule(
+        person.userId,
+        parsed.data.rule,
+        shown
+      );
+      if (muted.added && muted.version === 1) {
+        try {
+          await this.#unlessErased(person, async (fresh) => {
+            await fresh.forgetHome(person.userId, ["preferences"]);
+          });
+        } catch (error) {
+          if (isExpectedError(error)) {
+            throw error;
+          }
+          log.warn("home.preferences_check_failed", errorFields(error));
+          throw homePreferencesErrors.create("home.preferences_not_kept");
+        }
+      }
+      const now = Date.now();
+      const db = drizzle(this.#env.DB);
+      const state = {
+        status: "dismissed",
+        snoozeUntil: null,
+        updatedAt: new Date(now),
+      } as const;
+      const written = await insertWhere(
+        db,
+        homeItemState,
+        { userId: person.userId, itemId: parsed.data.itemId, ...state },
+        activeMemberCondition(this.#env, person.userId)
+      ).onConflictDoUpdate({
+        target: [homeItemState.userId, homeItemState.itemId],
+        set: state,
+      });
+      if (written.meta.changes === 0) {
+        throw authErrors.create("auth.unauthenticated");
+      }
+      log.info("home.brief_muted", {
+        userId: person.userId,
+        added: muted.added ? 1 : 0,
+      });
+      return {
+        preferences: muted.preferences,
+        version: muted.version,
+        added: muted.added,
+        updatedAt: new Date(now).toISOString(),
+      };
     });
   }
 

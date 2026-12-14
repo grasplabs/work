@@ -10,6 +10,7 @@ import type { HomePreferences } from "@grasp-os/shared/home-preferences";
 import type { Identity } from "@grasp-os/shared/rpc";
 import type {
   HomeItemStateEntry,
+  WaitingBriefMeta,
   WaitingFeed,
   WaitingItem,
   WaitingVerdict,
@@ -115,8 +116,14 @@ export const openHome = async ({
   unreadableAt,
   holdSaves = false,
   failReads = 0,
+  brief,
+  writtenOnRefresh,
 }: {
   items: WaitingItem[];
+  /** Optional Home brief metadata on the feed. */
+  brief?: Partial<WaitingBriefMeta>;
+  /** Items added when Look again (`home.makeBrief`) runs. */
+  writtenOnRefresh?: WaitingItem[];
   /** The models core offers the chat; `[]` while no AI provider is connected. Unread without. */
   models?: readonly string[];
   /**
@@ -196,6 +203,8 @@ export const openHome = async ({
     version: 1,
   };
   const saves: { preferences: HomePreferences; version: number }[] = [];
+  const muted: { itemId: string; rule: string }[] = [];
+  let refreshes = 0;
   let unreadable = unreadableAt;
   // The saves held, each let through when the test says.
   let held = Promise.withResolvers<null>();
@@ -205,6 +214,10 @@ export const openHome = async ({
   const asked = {
     starts,
     saves,
+    muted,
+    get refreshes() {
+      return refreshes;
+    },
     answers,
     sent,
     settle: settled,
@@ -226,6 +239,18 @@ export const openHome = async ({
     ),
     unread,
     unreadNotifications: 0,
+    ...(brief === undefined
+      ? {}
+      : {
+          brief: {
+            making: false,
+            canMake: true,
+            madeAt: at,
+            muteRuleCount: kept.preferences.muteRules.length,
+            syncIssues: [],
+            ...brief,
+          },
+        }),
   });
   /** Keeps what the person set aside, as core answers it. */
   const keep = async (id: string, state: HomeItemStateEntry) => {
@@ -435,6 +460,47 @@ export const openHome = async ({
         kept = { preferences: next, version: version + 1 };
         unreadable = undefined;
         return kept;
+      },
+      brief: async () =>
+        await Promise.resolve({
+          brief: null,
+          making: brief?.making ?? false,
+          canMake: brief?.canMake ?? true,
+        }),
+      makeBrief: async () => {
+        refreshes += 1;
+        await Promise.resolve();
+        if (writtenOnRefresh !== undefined) {
+          listed = [...writtenOnRefresh, ...listed];
+        }
+        return { brief: null, making: false, canMake: true };
+      },
+      muteSimilar: async (input: { itemId: string; rule: string }) => {
+        muted.push(input);
+        await Promise.resolve();
+        const lower = input.rule.toLowerCase();
+        const exists = kept.preferences.muteRules.some(
+          (each) => each.toLowerCase() === lower
+        );
+        if (!exists && kept.preferences.muteRules.length >= 20) {
+          throw homePreferencesErrors.create("home.rules_limit_reached");
+        }
+        if (!exists) {
+          kept = {
+            preferences: {
+              ...kept.preferences,
+              muteRules: [...kept.preferences.muteRules, input.rule],
+            },
+            version: kept.version + 1,
+          };
+        }
+        await keep(input.itemId, { status: "dismissed", updatedAt: at });
+        return {
+          preferences: kept.preferences,
+          version: kept.version,
+          added: !exists,
+          updatedAt: at,
+        };
       },
     },
     unknownOutcomes: { listAll: async () => await Promise.resolve([]) },

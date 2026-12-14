@@ -520,6 +520,7 @@ msgstr "{count, plural, one {# partie qui travaille derrière les pages} other {
 msgid "{count, plural, one {# person in the team} other {# people in the team}}"
 msgstr "{count, plural, one {# personne dans l’équipe} other {# personnes dans l’équipe}}"
 
+#: src/home/home-brief-body.tsx
 #: src/onboarding/company-step.tsx
 #: src/settings/teams.tsx
 msgid "{count, plural, one {# person} other {# people}}"
@@ -1078,6 +1079,10 @@ msgstr "{memories, plural, one {Cette version a ajouté # souvenir.} other {Cett
 msgid "{memories, plural, one {This version replaced # memory from an earlier version.} other {This version replaced # memories from earlier versions.}}"
 msgstr "{memories, plural, one {Cette version a remplacé # souvenir d’une version précédente.} other {Cette version a remplacé # souvenirs de versions précédentes.}}"
 
+#: src/home/home-brief-body.tsx
+msgid "{messageCount, plural, one {# message} other {# messages}}"
+msgstr "{messageCount, plural, one {# message} other {# messages}}"
+
 #: src/frame/ui-words.tsx
 msgid "{minutes, plural, one {# minute} other {# minutes}}"
 msgstr "{minutes, plural, one {# minute} other {# minutes}}"
@@ -1332,6 +1337,22 @@ msgstr "Page de {name}"
 #: src/apps/app-section.tsx
 msgid "{name}'s workspace"
 msgstr "Espace de travail de {name}"
+
+#: src/home/home-brief-body.tsx
+msgid "{names} +{rest}"
+msgstr "{names} +{rest}"
+
+#: src/home/home-greeting.tsx
+msgid "{names} couldn't sync."
+msgstr "Impossible de synchroniser {names}."
+
+#: src/home/home-greeting.tsx
+msgid "{names} hasn't synced recently."
+msgstr "{names} n’a pas été synchronisé récemment."
+
+#: src/home/home-greeting.tsx
+msgid "{names} haven't synced recently."
+msgstr "{names} n’ont pas été synchronisés récemment."
 
 #: src/drafts/status-badge.tsx
 msgid "{names} use it"
@@ -4296,6 +4317,10 @@ msgstr "A joint un fichier à une discussion"
 msgid "Attaches files from"
 msgstr "Joint des fichiers depuis"
 
+#: src/home/home-brief-body.tsx
+msgid "Attendees: {summary}"
+msgstr "Participants : {summary}"
+
 #: src/settings/sections.ts
 msgid "Audit trail"
 msgstr "Journal d’audit"
@@ -5419,6 +5444,10 @@ msgstr "Vérification de l’App…"
 msgid "Checking whether Grasp can be reached"
 msgstr "Vérification de la disponibilité de Grasp"
 
+#: src/home/home-greeting.tsx
+msgid "Checking…"
+msgstr "Vérification…"
+
 #: src/drafts/draft-history.tsx
 msgid "Checkpoints"
 msgstr "Points de contrôle"
@@ -6008,6 +6037,10 @@ msgstr "Connectez un compte pour choisir ce que Grasp peut faire."
 #: src/chat/connect-ai-provider.tsx
 msgid "Connect an AI provider"
 msgstr "Connectez un fournisseur d’IA"
+
+#: src/home/home-greeting.tsx
+msgid "Connect an AI provider in Settings first."
+msgstr "Connectez d’abord un fournisseur d’IA dans Paramètres."
 
 #: src/apps/test-data.tsx
 msgid "Connect an AI provider to start asking"
@@ -7622,6 +7655,10 @@ msgstr "Ne pas réessayer"
 #: src/home/home-preferences-dialog.tsx
 msgid "Don't show me"
 msgstr "Ne pas me montrer"
+
+#: src/home/home-brief-body.tsx
+msgid "Don't show similar"
+msgstr "Masquer les similaires"
 
 #: src/frame/ui-words.tsx
 msgctxt "a row's status, after its name"
@@ -10262,6 +10299,10 @@ msgstr "Grasp conserve votre entretien, vos commentaires, les notes d’évaluat
 msgid "Grasp knows nothing about this work in its own words yet."
 msgstr "Grasp ne sait encore rien de ce travail dans ses propres mots."
 
+#: src/home/home-card.tsx
+msgid "Grasp leaves out “{rule}” from now on."
+msgstr "Grasp écarte désormais « {rule} »."
+
 #: src/home/home-preferences-dialog.tsx
 msgid "Grasp leaves these out."
 msgstr "Grasp les laisse de côté."
@@ -10746,6 +10787,10 @@ msgstr "Accueil"
 msgctxt "an App's first page"
 msgid "Home"
 msgstr "Accueil"
+
+#: src/error-words.ts
+msgid "Home couldn't make your brief this time. Try again in a minute."
+msgstr "L’accueil n’a pas pu préparer votre résumé cette fois-ci. Réessayez dans une minute."
 
 #: src/home/home-preferences-dialog.tsx
 msgid "Home preferences"
@@ -12226,6 +12271,10 @@ msgstr "Laisse de côté les éléments privés de l’agenda."
 msgid "Leave this page?"
 msgstr "Quitter cette page ?"
 
+#: src/home/home-card-head.tsx
+msgid "Left out similar · {time}"
+msgstr "Similaires masqués · {time}"
+
 #: src/apps/release-controls.tsx
 msgid "Legal hold: {hold}"
 msgstr "Conservation légale : {hold}"
@@ -12670,6 +12719,11 @@ msgstr "Londres"
 #: src/agents/agent-look.tsx
 msgid "Look"
 msgstr "Apparence"
+
+#: src/home/home-greeting.tsx
+msgctxt "Grasp checks the connected apps again"
+msgid "Look again"
+msgstr "Vérifier à nouveau"
 
 #: src/connections/connector-prompts.ts
 msgid "Look at my calendar for tomorrow and plan a realistic day, with focus blocks and the meetings to prepare first"
@@ -14401,6 +14455,11 @@ msgid "not an email address"
 msgstr "pas une adresse e-mail"
 
 #: src/chat/thread.tsx
+msgid "Not answered"
+msgstr "Sans réponse"
+
+#: src/home/home-brief-body.tsx
+msgctxt "an invitation's answer"
 msgid "Not answered"
 msgstr "Sans réponse"
 
@@ -22402,6 +22461,14 @@ msgstr "Cette personne est déjà invitée."
 msgid "They're removed, but some of their personal connections aren't disconnected yet. Grasp keeps trying by itself."
 msgstr "Cette personne est retirée, mais certaines de ses connexions personnelles ne sont pas encore déconnectées. Grasp continue d’essayer de lui-même."
 
+#: src/home/home-brief-body.tsx
+msgid "Things like “{title}”"
+msgstr "Des éléments comme « {title} »"
+
+#: src/home/home-brief-body.tsx
+msgid "Things like “{title}” from {tool}"
+msgstr "Des éléments comme « {title} » de {tool}"
+
 #: src/chat/thread.tsx
 msgid "Thinking"
 msgstr "Réflexion"
@@ -23867,6 +23934,11 @@ msgstr "Aujourd’hui"
 msgid "Today {time}"
 msgstr "Aujourd'hui {time}"
 
+#: src/home/home-brief-body.tsx
+msgctxt "a meeting's day and time"
+msgid "Today, {time}"
+msgstr "Aujourd’hui, {time}"
+
 #: src/agents/agent-templates.ts
 msgid "Today's calendar."
 msgstr "L’agenda du jour."
@@ -23899,6 +23971,11 @@ msgstr "Demain {time}"
 #: src/interview/start.tsx
 msgid "Tomorrow morning"
 msgstr "Demain matin"
+
+#: src/home/home-brief-body.tsx
+msgctxt "a meeting's day and time"
+msgid "Tomorrow, {time}"
+msgstr "Demain, {time}"
 
 #: src/onboarding/documents-step.tsx
 msgid "Too large to read"
@@ -26167,6 +26244,10 @@ msgctxt "a workflow's settings row: its sharing"
 msgid "Who can use it"
 msgstr "Qui peut l'utiliser"
 
+#: src/home/home-brief-body.tsx
+msgid "Who comes"
+msgstr "Participants"
+
 #: src/workflows/step-inspector.tsx
 msgid "Who decides"
 msgstr "Qui décide"
@@ -26707,6 +26788,10 @@ msgid "You"
 msgstr "Vous"
 
 #: src/error-words.ts
+msgid "You already have 20 topics to leave out. Remove one in Home preferences first."
+msgstr "Vous avez déjà 20 sujets à écarter. Retirez-en un dans les préférences de l’accueil."
+
+#: src/error-words.ts
 msgid "You already have a skill with this name. Choose another name."
 msgstr "Vous avez déjà un skill portant ce nom. Choisissez un autre nom."
 
@@ -27046,6 +27131,10 @@ msgstr "Votre clé API est connectée."
 msgid "Your API key is working. The AI is ready."
 msgstr "Votre clé API fonctionne. L’IA est prête."
 
+#: src/error-words.ts
+msgid "Your brief is already being made. Wait a moment, then open Home again."
+msgstr "Votre résumé est déjà en cours de préparation. Patientez un instant puis rouvrez l’accueil."
+
 #: src/interview/composer.tsx
 msgid "Your browser blocked the microphone."
 msgstr "Votre navigateur a bloqué le micro."
@@ -27193,6 +27282,10 @@ msgstr "Votre journée, triée"
 #: src/settings/directory-reads.tsx
 msgid "Your directory didn’t let Grasp list them, so nobody was suspended for an account deleted there. Connect the directory again with an admin account."
 msgstr "Votre annuaire n’a pas laissé Grasp les lister, personne n’a donc été suspendu pour un compte supprimé là-bas. Reconnectez l’annuaire avec un compte administrateur."
+
+#: src/home/home-brief-body.tsx
+msgid "Your Don't show me list is full. Remove one in Home preferences."
+msgstr "Votre liste Ne pas me montrer est pleine. Retirez-en un dans les préférences."
 
 #: src/drafts/draft-history.tsx
 msgid "Your draft becomes this version, for everyone who builds it. Nothing your team uses changes until you publish."

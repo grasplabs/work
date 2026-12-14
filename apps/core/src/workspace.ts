@@ -21,6 +21,7 @@ import { authErrors, internalErrors } from "@grasp-os/shared/errors";
 import {
   homeBriefSchema,
   homePreferencesErrors,
+  homePreferencesLimits,
   homePreferencesSchema,
   homePreferencesVersionSchema,
   keptHomePreferencesVersionSchema,
@@ -40,6 +41,7 @@ import type { ChatId, ChatRef } from "@grasp-os/shared/ids";
 import { errorFields, log } from "@grasp-os/shared/log";
 import { bindingNameSchema } from "@grasp-os/shared/permissions";
 import type { ChatSubject } from "@grasp-os/shared/subject";
+import { briefItemId, briefItemIdPattern } from "@grasp-os/shared/waiting";
 import {
   and,
   asc,
@@ -2320,6 +2322,112 @@ export class Workspace extends CoreObject {
       this.#deliverAudit();
     }
     return { preferences: chosen.data, version: saved.version };
+  }
+
+  /**
+   * Adds `rule` to `personId`'s "Don't show me" list (`muteRules`) inside
+   * one transaction using compare-and-set on the kept version. Case-insensitive
+   * duplicates leave preferences unchanged (`added: false`). Refuses once
+   * `muteRules` is full (`home.rules_limit_reached`), on an invalid rule
+   * (`home.invalid_preferences`), or on unreadable kept preferences
+   * (`home.preferences_unreadable`). Before the person's first save
+   * (`version === 0`), keeps `shown` as `enabledConnectionIds` so adding a
+   * mute rule does not turn off their sources.
+   */
+  addHomeMuteRule(
+    personId: string,
+    rule: unknown,
+    shown: unknown
+  ): { preferences: HomePreferences; version: number; added: boolean } {
+    this.#ownPersonal(personId);
+    const parsedRule =
+      homePreferencesSchema.shape.muteRules.element.safeParse(rule);
+    const wasShown =
+      homePreferencesSchema.shape.enabledConnectionIds.safeParse(shown);
+    if (!parsedRule.success || !wasShown.success) {
+      throw homePreferencesErrors.create("home.invalid_preferences");
+    }
+    const addedRule = parsedRule.data;
+    const lower = addedRule.toLowerCase();
+    return this.ctx.storage.transactionSync(() => {
+      const kept = this.#keptHomePreferences();
+      if (
+        kept.preferences.muteRules.some((each) => each.toLowerCase() === lower)
+      ) {
+        return {
+          preferences: kept.preferences,
+          version: kept.version,
+          added: false,
+        };
+      }
+      if (
+        kept.preferences.muteRules.length >=
+        homePreferencesLimits.maxRulesPerList
+      ) {
+        throw homePreferencesErrors.create("home.rules_limit_reached");
+      }
+      const next: HomePreferences = {
+        enabledConnectionIds:
+          kept.version === 0
+            ? wasShown.data
+            : kept.preferences.enabledConnectionIds,
+        focusRules: kept.preferences.focusRules,
+        muteRules: [...kept.preferences.muteRules, addedRule],
+      };
+      const values = {
+        enabledConnectionIds: JSON.stringify(next.enabledConnectionIds),
+        focusRules: JSON.stringify(next.focusRules),
+        muteRules: JSON.stringify(next.muteRules),
+        version: kept.version + 1,
+        updatedAt: new Date(),
+      };
+      const [written] =
+        kept.version === 0
+          ? this.#db
+              .insert(homePreferences)
+              .values({ id: 1, ...values })
+              .onConflictDoNothing()
+              .returning({ version: homePreferences.version })
+              .all()
+          : this.#db
+              .update(homePreferences)
+              .set(values)
+              .where(
+                and(
+                  eq(homePreferences.id, 1),
+                  eq(homePreferences.version, kept.version)
+                )
+              )
+              .returning({ version: homePreferences.version })
+              .all();
+      if (written === undefined) {
+        throw homePreferencesErrors.create("home.preferences_changed");
+      }
+      return { preferences: next, version: written.version, added: true };
+    });
+  }
+
+  /**
+   * Whether `personId`'s kept Home brief holds an entry whose opaque ID is
+   * `itemId`. Used to ensure a person can only finish, snooze or mute items
+   * from their own brief.
+   */
+  async hasHomeBriefItem(personId: string, itemId: string): Promise<boolean> {
+    this.#ownPersonal(personId);
+    if (!briefItemIdPattern.test(itemId)) {
+      return false;
+    }
+    const { brief } = this.homeBrief(personId);
+    if (brief === null) {
+      return false;
+    }
+    for (const entry of brief.entries) {
+      // oxlint-disable-next-line no-await-in-loop -- at most 24 entries in a brief
+      if ((await briefItemId(entry.key)) === itemId) {
+        return true;
+      }
+    }
+    return false;
   }
 
   /**

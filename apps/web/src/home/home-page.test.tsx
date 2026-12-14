@@ -11,6 +11,8 @@ import {
   admin,
   appMessage,
   at,
+  briefMeeting,
+  briefReply,
   heldAction,
   heldWrite,
   person,
@@ -1777,5 +1779,169 @@ describe("Home", () => {
     expect(asked.markRead).toStrictEqual([
       { ids: ["stop", "newer"], upTo: at },
     ]);
+  });
+
+  it("renders brief meetings and mail replies as ordinary Home rows and cards alongside approvals, and supports Mark done", async () => {
+    const meetingToday = briefMeeting("1", "Van Dijk renewal", {
+      start: "2026-11-17T10:00:00.000Z",
+      end: "2026-11-17T10:30:00.000Z",
+      attendees: ["Thomas Vermeer", "Sophie Bakker", "Daan de Jong"],
+      pending: true,
+    });
+    const meetingTomorrow = briefMeeting("2", "Product design sync", {
+      start: "2026-11-18T14:00:00.000Z",
+      end: "2026-11-18T14:45:00.000Z",
+      attendees: ["Anna Jansen"],
+    });
+    const mail = briefReply("3", "Lena asks for the signed contract", {
+      sentAt: "2026-11-17T08:15:00.000Z",
+      from: "Lena de Vries",
+      subject: "Renewal contract",
+      snippet: "Can you send over the signed PDF before Friday?",
+      messages: 3,
+    });
+    const { asked } = await openHome({
+      items: [heldWrite(), meetingTomorrow, meetingToday, mail],
+      brief: { canMake: true },
+    });
+
+    // Urgent approval first, then meetings earliest-first, then mail replies.
+    const meetCard = card(meetingToday.id);
+    const mailCard = card(mail.id);
+    const before = {
+      rows: rows().map(({ title }) => title),
+      counts: counts(),
+      attendees: meetCard.textContent.includes("Thomas, Sophie +1"),
+      pending: meetCard.textContent.includes("Not answered"),
+      subject: mailCard.textContent.includes("Renewal contract"),
+      snippet: mailCard.textContent.includes(
+        "Can you send over the signed PDF before Friday?"
+      ),
+      sendButton: buttonIn(mailCard, "Send"),
+    };
+
+    // Mark done on a brief item uses waiting.dismiss with kind "brief".
+    await press(buttonIn(mailCard, "Mark done"));
+    await vi.waitFor(() => {
+      expect(counts()).toStrictEqual({ home: 3, sidebar: 3 });
+    });
+    expect({ before, dismissed: asked.dismiss }).toStrictEqual({
+      before: {
+        rows: [
+          "Approve Create an invoice on Custom ERP (ops@acme.test)?",
+          "Van Dijk renewal",
+          "Product design sync",
+          "Lena asks for the signed contract",
+        ],
+        counts: { home: 4, sidebar: 4 },
+        attendees: true,
+        pending: true,
+        subject: true,
+        snippet: true,
+        sendButton: undefined,
+      },
+      dismissed: [{ itemId: mail.id, kind: "brief" }],
+    });
+  });
+
+  it("adds a visible Don't show me rule in one press on Don't show similar, supports Undo, and disables at 20 rules", async () => {
+    const mail = briefReply("a", "Weekly digest check-in");
+    const { asked } = await openHome({
+      items: [mail],
+      brief: { canMake: true },
+    });
+
+    await press(buttonIn(card(mail.id), "Don't show similar"));
+    await vi.waitFor(() => {
+      expect(counts()).toStrictEqual({ home: 0, sidebar: 0 });
+    });
+    const mutedResult = resultOf(mail.id);
+
+    // Open Home preferences and verify the rule is visibly listed there.
+    await press(buttonIn(document.body, "Tune Home"));
+    await untilShown('[role="dialog"]');
+    const dialog = document.querySelector('[role="dialog"]');
+    const inDialog =
+      dialog?.textContent.includes(
+        "Things like “Weekly digest check-in” from Gmail"
+      ) ?? false;
+    await press(dialog === null ? undefined : buttonIn(dialog, "Cancel"));
+
+    // Undo puts the card back and removes the rule via setPreferences.
+    await press(buttonIn(card(mail.id), "Undo"));
+    await vi.waitFor(() => {
+      expect(counts()).toStrictEqual({ home: 1, sidebar: 1 });
+    });
+    closeHome();
+
+    // At 20 rules, Don't show similar is disabled and explains why.
+    const fullRules = Array.from({ length: 20 }, (_, i) => `Topic ${i + 1}`);
+    const fullMail = briefReply("b", "Another newsletter");
+    await openHome({
+      items: [fullMail],
+      preferences: {
+        enabledConnectionIds: [],
+        focusRules: [],
+        muteRules: fullRules,
+      },
+      brief: { canMake: true, muteRuleCount: 20 },
+    });
+    const fullDisabled = off(buttonIn(card(fullMail.id), "Don't show similar"));
+
+    expect({
+      muted: asked.muted,
+      resultMatches: mutedResult.startsWith("Left out similar · "),
+      inDialog,
+      undoneRules: asked.saves[0]?.preferences.muteRules,
+      fullDisabled,
+    }).toStrictEqual({
+      muted: [
+        {
+          itemId: mail.id,
+          rule: "Things like “Weekly digest check-in” from Gmail",
+        },
+      ],
+      resultMatches: true,
+      inDialog: true,
+      undoneRules: [],
+      fullDisabled: true,
+    });
+  });
+
+  it("shows stale or failing sync in one line in the greeting and refreshes via Look again", async () => {
+    const refreshed = briefReply("c", "New mail from Look again");
+    const { asked } = await openHome({
+      items: [],
+      accounts: [{ scope: "personal", status: "active" }],
+      brief: {
+        canMake: true,
+        syncIssues: [
+          {
+            connectionId: "connection-0",
+            name: "Gmail",
+            status: "failing",
+            lastSuccessAt: null,
+          },
+        ],
+      },
+      writtenOnRefresh: [refreshed],
+    });
+
+    const hasSyncNote = document.body.textContent.includes(
+      "Gmail couldn't sync."
+    );
+    await press(buttonIn(document.body, "Look again"));
+    await vi.waitFor(() => {
+      expect(counts()).toStrictEqual({ home: 1, sidebar: 1 });
+    });
+    expect({
+      hasSyncNote,
+      refreshes: asked.refreshes,
+      rows: rows().map(({ title }) => title),
+    }).toStrictEqual({
+      hasSyncNote: true,
+      refreshes: 1,
+      rows: ["New mail from Look again"],
+    });
   });
 });

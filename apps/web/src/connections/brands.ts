@@ -4,6 +4,8 @@ import type { IconData } from "@grasp-os/ui/lib/icons";
 import {
   AnthropicLogo,
   CanvaLogo,
+  GmailLogo,
+  GoogleCalendarLogo,
   GoogleLogo,
   HubSpotLogo,
   LinearLogo,
@@ -36,6 +38,8 @@ const suites = {
  */
 export const brands = {
   ...suites,
+  gmail: { logo: GmailLogo, name: "Gmail" },
+  "google-calendar": { logo: GoogleCalendarLogo, name: "Google Calendar" },
   linear: { logo: LinearLogo, name: "Linear" },
   notion: { logo: NotionLogo, name: "Notion" },
   sentry: { logo: SentryLogo, name: "Sentry" },

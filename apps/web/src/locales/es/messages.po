@@ -520,6 +520,7 @@ msgstr "{count, plural, one {# parte que funciona detrás de las páginas} other
 msgid "{count, plural, one {# person in the team} other {# people in the team}}"
 msgstr "{count, plural, one {# persona en el equipo} other {# personas en el equipo}}"
 
+#: src/home/home-brief-body.tsx
 #: src/onboarding/company-step.tsx
 #: src/settings/teams.tsx
 msgid "{count, plural, one {# person} other {# people}}"
@@ -1078,6 +1079,10 @@ msgstr "{memories, plural, one {Esta versión añadió # recuerdo.} other {Esta 
 msgid "{memories, plural, one {This version replaced # memory from an earlier version.} other {This version replaced # memories from earlier versions.}}"
 msgstr "{memories, plural, one {Esta versión sustituyó # recuerdo de una versión anterior.} other {Esta versión sustituyó # recuerdos de versiones anteriores.}}"
 
+#: src/home/home-brief-body.tsx
+msgid "{messageCount, plural, one {# message} other {# messages}}"
+msgstr "{messageCount, plural, one {# mensaje} other {# mensajes}}"
+
 #: src/frame/ui-words.tsx
 msgid "{minutes, plural, one {# minute} other {# minutes}}"
 msgstr "{minutes, plural, one {# minuto} other {# minutos}}"
@@ -1332,6 +1337,22 @@ msgstr "Página de {name}"
 #: src/apps/app-section.tsx
 msgid "{name}'s workspace"
 msgstr "Espacio de trabajo de {name}"
+
+#: src/home/home-brief-body.tsx
+msgid "{names} +{rest}"
+msgstr "{names} +{rest}"
+
+#: src/home/home-greeting.tsx
+msgid "{names} couldn't sync."
+msgstr "No se pudo sincronizar {names}."
+
+#: src/home/home-greeting.tsx
+msgid "{names} hasn't synced recently."
+msgstr "{names} no se ha sincronizado recientemente."
+
+#: src/home/home-greeting.tsx
+msgid "{names} haven't synced recently."
+msgstr "{names} no se han sincronizado recientemente."
 
 #: src/drafts/status-badge.tsx
 msgid "{names} use it"
@@ -4296,6 +4317,10 @@ msgstr "Adjuntó un archivo a un chat"
 msgid "Attaches files from"
 msgstr "Adjunta archivos de"
 
+#: src/home/home-brief-body.tsx
+msgid "Attendees: {summary}"
+msgstr "Asistentes: {summary}"
+
 #: src/settings/sections.ts
 msgid "Audit trail"
 msgstr "Registro de auditoría"
@@ -5419,6 +5444,10 @@ msgstr "Comprobando la App…"
 msgid "Checking whether Grasp can be reached"
 msgstr "Comprobando si Grasp está disponible"
 
+#: src/home/home-greeting.tsx
+msgid "Checking…"
+msgstr "Comprobando…"
+
 #: src/drafts/draft-history.tsx
 msgid "Checkpoints"
 msgstr "Puntos de control"
@@ -6008,6 +6037,10 @@ msgstr "Conecta una cuenta para elegir qué puede hacer Grasp."
 #: src/chat/connect-ai-provider.tsx
 msgid "Connect an AI provider"
 msgstr "Conecta un proveedor de IA"
+
+#: src/home/home-greeting.tsx
+msgid "Connect an AI provider in Settings first."
+msgstr "Conecta primero un proveedor de IA en Ajustes."
 
 #: src/apps/test-data.tsx
 msgid "Connect an AI provider to start asking"
@@ -7622,6 +7655,10 @@ msgstr "No reintentar"
 #: src/home/home-preferences-dialog.tsx
 msgid "Don't show me"
 msgstr "No mostrarme"
+
+#: src/home/home-brief-body.tsx
+msgid "Don't show similar"
+msgstr "No mostrar similares"
 
 #: src/frame/ui-words.tsx
 msgctxt "a row's status, after its name"
@@ -10262,6 +10299,10 @@ msgstr "Grasp conserva tu entrevista, tus comentarios, las notas de evaluación,
 msgid "Grasp knows nothing about this work in its own words yet."
 msgstr "Grasp aún no sabe nada de este trabajo en sus propias palabras."
 
+#: src/home/home-card.tsx
+msgid "Grasp leaves out “{rule}” from now on."
+msgstr "Grasp dejará fuera «{rule}» a partir de ahora."
+
 #: src/home/home-preferences-dialog.tsx
 msgid "Grasp leaves these out."
 msgstr "Grasp los deja fuera."
@@ -10746,6 +10787,10 @@ msgstr "Inicio"
 msgctxt "an App's first page"
 msgid "Home"
 msgstr "Inicio"
+
+#: src/error-words.ts
+msgid "Home couldn't make your brief this time. Try again in a minute."
+msgstr "Inicio no pudo preparar tu resumen esta vez. Inténtalo de nuevo en un minuto."
 
 #: src/home/home-preferences-dialog.tsx
 msgid "Home preferences"
@@ -12226,6 +12271,10 @@ msgstr "Deja fuera las citas privadas del calendario."
 msgid "Leave this page?"
 msgstr "¿Salir de esta página?"
 
+#: src/home/home-card-head.tsx
+msgid "Left out similar · {time}"
+msgstr "Similares ocultos · {time}"
+
 #: src/apps/release-controls.tsx
 msgid "Legal hold: {hold}"
 msgstr "Retención legal: {hold}"
@@ -12670,6 +12719,11 @@ msgstr "Londres"
 #: src/agents/agent-look.tsx
 msgid "Look"
 msgstr "Aspecto"
+
+#: src/home/home-greeting.tsx
+msgctxt "Grasp checks the connected apps again"
+msgid "Look again"
+msgstr "Volver a mirar"
 
 #: src/connections/connector-prompts.ts
 msgid "Look at my calendar for tomorrow and plan a realistic day, with focus blocks and the meetings to prepare first"
@@ -14403,6 +14457,11 @@ msgstr "no es una dirección de correo"
 #: src/chat/thread.tsx
 msgid "Not answered"
 msgstr "Sin responder"
+
+#: src/home/home-brief-body.tsx
+msgctxt "an invitation's answer"
+msgid "Not answered"
+msgstr "Sin respuesta"
 
 #: src/brain/page-properties.tsx
 msgid "Not answered yet"
@@ -22402,6 +22461,14 @@ msgstr "Ya está invitada."
 msgid "They're removed, but some of their personal connections aren't disconnected yet. Grasp keeps trying by itself."
 msgstr "Se ha quitado a esta persona, pero algunas de sus conexiones personales aún no se han desconectado. Grasp lo sigue intentando por su cuenta."
 
+#: src/home/home-brief-body.tsx
+msgid "Things like “{title}”"
+msgstr "Cosas como «{title}»"
+
+#: src/home/home-brief-body.tsx
+msgid "Things like “{title}” from {tool}"
+msgstr "Cosas como «{title}» de {tool}"
+
 #: src/chat/thread.tsx
 msgid "Thinking"
 msgstr "Pensando"
@@ -23867,6 +23934,11 @@ msgstr "Hoy"
 msgid "Today {time}"
 msgstr "Hoy {time}"
 
+#: src/home/home-brief-body.tsx
+msgctxt "a meeting's day and time"
+msgid "Today, {time}"
+msgstr "Hoy, {time}"
+
 #: src/agents/agent-templates.ts
 msgid "Today's calendar."
 msgstr "El calendario de hoy."
@@ -23899,6 +23971,11 @@ msgstr "Mañana {time}"
 #: src/interview/start.tsx
 msgid "Tomorrow morning"
 msgstr "Mañana por la mañana"
+
+#: src/home/home-brief-body.tsx
+msgctxt "a meeting's day and time"
+msgid "Tomorrow, {time}"
+msgstr "Mañana, {time}"
 
 #: src/onboarding/documents-step.tsx
 msgid "Too large to read"
@@ -26167,6 +26244,10 @@ msgctxt "a workflow's settings row: its sharing"
 msgid "Who can use it"
 msgstr "Quién puede usarlo"
 
+#: src/home/home-brief-body.tsx
+msgid "Who comes"
+msgstr "Quién asiste"
+
 #: src/workflows/step-inspector.tsx
 msgid "Who decides"
 msgstr "Quién decide"
@@ -26707,6 +26788,10 @@ msgid "You"
 msgstr "Tú"
 
 #: src/error-words.ts
+msgid "You already have 20 topics to leave out. Remove one in Home preferences first."
+msgstr "Ya tienes 20 temas en No mostrarme. Quita uno primero en Preferencias de Inicio."
+
+#: src/error-words.ts
 msgid "You already have a skill with this name. Choose another name."
 msgstr "Ya tienes una skill con este nombre. Elige otro nombre."
 
@@ -27046,6 +27131,10 @@ msgstr "Tu clave API está conectada."
 msgid "Your API key is working. The AI is ready."
 msgstr "Tu clave API funciona. La IA está lista."
 
+#: src/error-words.ts
+msgid "Your brief is already being made. Wait a moment, then open Home again."
+msgstr "Tu resumen ya se está preparando. Espera un momento y vuelve a abrir Inicio."
+
 #: src/interview/composer.tsx
 msgid "Your browser blocked the microphone."
 msgstr "Tu navegador ha bloqueado el micrófono."
@@ -27193,6 +27282,10 @@ msgstr "Tu día, ordenado"
 #: src/settings/directory-reads.tsx
 msgid "Your directory didn’t let Grasp list them, so nobody was suspended for an account deleted there. Connect the directory again with an admin account."
 msgstr "Tu directorio no dejó que Grasp las listara, así que no se suspendió a nadie por una cuenta borrada allí. Vuelve a conectar el directorio con una cuenta de administrador."
+
+#: src/home/home-brief-body.tsx
+msgid "Your Don't show me list is full. Remove one in Home preferences."
+msgstr "Tu lista No mostrarme está llena. Quita uno en Preferencias de Inicio."
 
 #: src/drafts/draft-history.tsx
 msgid "Your draft becomes this version, for everyone who builds it. Nothing your team uses changes until you publish."

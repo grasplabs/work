@@ -3,16 +3,21 @@ import {
   unknownOutcomeListLimit,
 } from "@grasp-os/shared/connect";
 import type {
+  ListedConnection,
   PendingAction,
   UnknownOutcome,
   UnknownOutcomeCursor,
 } from "@grasp-os/shared/connect";
+import { sha256Hex } from "@grasp-os/shared/encoding";
 import { isExpectedError } from "@grasp-os/shared/errors";
+import { noHomePreferences } from "@grasp-os/shared/home-preferences";
 import { errorFields, log } from "@grasp-os/shared/log";
 import type { Permission } from "@grasp-os/shared/permissions";
 import { isAdmin } from "@grasp-os/shared/roles";
 import type { Identity } from "@grasp-os/shared/rpc";
 import {
+  briefItemId,
+  briefItemIdPattern,
   dismissItemSchema,
   homeItemIdSchema,
   homeItemLimits,
@@ -23,10 +28,13 @@ import {
   waitingVerdictSchema,
 } from "@grasp-os/shared/waiting";
 import type {
+  BriefItem,
+  BriefSyncIssue,
   HomeItemSource,
   HomeItemStateEntry,
   StoppedEventsItem,
   WaitingApi,
+  WaitingBriefMeta,
   WaitingFeed,
   WaitingItem,
   WaitingKind,
@@ -35,28 +43,38 @@ import type {
   WaitingVerdict,
 } from "@grasp-os/shared/waiting";
 import { waitUntil } from "cloudflare:workers";
-import { and, eq, exists, isNull, lte, or } from "drizzle-orm";
+import { and, eq, exists, isNull, lte, or, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import type { DrizzleD1Database } from "drizzle-orm/d1";
-import type { z } from "zod";
+import { z } from "zod";
 
 import type { AppsRpc } from "./apps-rpc.ts";
 import { activeMember } from "./auth/auth.ts";
 import type { BindingApprovalsRpc } from "./binding-approvals-rpc.ts";
+import { offeredAmong } from "./connections.ts";
 import type { ConnectionsRpc } from "./connections.ts";
-import { homeItemState, notifications } from "./db/core/schema.ts";
+import {
+  brainSyncItems,
+  brainSyncSources,
+  homeItemState,
+  notifications,
+} from "./db/core/schema.ts";
 import { inList } from "./db/d1.ts";
 import { insertWhere } from "./db/insert-where.ts";
 import type { DecisionsRpc } from "./decisions/rpc.ts";
+import { workspace } from "./durable-objects.ts";
 import type { HeldStartsRpc } from "./held-starts-rpc.ts";
+import { modelSettings } from "./models.ts";
 import { waitingNotifications } from "./notifications.ts";
 import type { NotificationsRpc } from "./notifications.ts";
 import type { PendingActionsRpc } from "./pending-actions.ts";
 import type { PermissionsRpc } from "./permissions-rpc.ts";
+import { personalWorkspaceId } from "./personal-workspace.ts";
 import { CoreRpcTarget } from "./rpc-target.ts";
 import { withPerson } from "./session-check.ts";
 import type { SessionCheck } from "./session-check.ts";
 import type { SkillsRpc } from "./skills-rpc.ts";
+import { ownedBy } from "./ungranted-reads.ts";
 import type { UnknownOutcomesRpc } from "./unknown-outcomes.ts";
 
 // What waits on a person, in one feed (@grasp-os/shared/waiting). It
@@ -108,10 +126,14 @@ interface Reader {
   admin: boolean;
 }
 
-/** What one part came to: its items, and for notifications, what the page says besides. */
+/** How old a personal mail/calendar sync's last success may be before Home flags it stale. */
+export const homeBriefSyncStaleMs = 60 * 60 * 1000;
+
+/** What one part came to: its items, and for notifications/brief, what the page says besides. */
 interface PartRead {
   items: WaitingItem[];
   notifications?: Pick<WaitingFeed, "unreadNotifications">;
+  brief?: WaitingBriefMeta;
 }
 
 /** Each part's read, through its namespace, into the feed's items. */
@@ -340,6 +362,114 @@ const connectionItems = async (
   };
 };
 
+/** Per-connection sync state accumulated from `brain_sync_sources`. */
+interface ConnectionSyncState {
+  failing: boolean;
+  feeds: Map<string, number | null>;
+  latestSuccess: number | null;
+}
+
+/** Records one `brain_sync_sources` row into `byConnection`. */
+const recordSyncRow = (
+  byConnection: Map<string, ConnectionSyncState>,
+  row: {
+    connectionId: string;
+    feed: string;
+    lastSuccessAt: Date | null;
+    lastError: string | null;
+    lastErrorAt: Date | null;
+  }
+) => {
+  let state = byConnection.get(row.connectionId);
+  if (state === undefined) {
+    state = { failing: false, feeds: new Map(), latestSuccess: null };
+    byConnection.set(row.connectionId, state);
+  }
+  const successMs = row.lastSuccessAt?.getTime() ?? null;
+  const errorMs = row.lastErrorAt?.getTime() ?? null;
+  if (
+    row.lastError !== null &&
+    (successMs === null || (errorMs !== null && errorMs > successMs))
+  ) {
+    state.failing = true;
+  }
+  if (successMs !== null) {
+    state.latestSuccess =
+      state.latestSuccess === null
+        ? successMs
+        : Math.max(state.latestSuccess, successMs);
+    const feedSuccess = state.feeds.get(row.feed) ?? null;
+    state.feeds.set(
+      row.feed,
+      feedSuccess === null ? successMs : Math.max(feedSuccess, successMs)
+    );
+  } else if (!state.feeds.has(row.feed)) {
+    state.feeds.set(row.feed, null);
+  }
+};
+
+/**
+ * Stale or failing mail/calendar syncs among `personId`'s own enabled active
+ * connections, read from `brain_sync_sources` (`person_id = personId` alone:
+ * never shared connections or another person's rows).
+ */
+const syncIssuesOf = async (
+  env: Env,
+  personId: string,
+  enabledIds: readonly string[],
+  ownActive: ReadonlyMap<string, ListedConnection>,
+  now: number
+): Promise<BriefSyncIssue[]> => {
+  if (enabledIds.length === 0) {
+    return [];
+  }
+  const rows = await drizzle(env.DB)
+    .select({
+      connectionId: brainSyncSources.connectionId,
+      feed: brainSyncSources.feed,
+      lastSuccessAt: brainSyncSources.lastSuccessAt,
+      lastError: brainSyncSources.lastError,
+      lastErrorAt: brainSyncSources.lastErrorAt,
+    })
+    .from(brainSyncSources)
+    .where(
+      and(
+        eq(brainSyncSources.personId, personId),
+        eq(brainSyncSources.dropped, false),
+        inList(brainSyncSources.connectionId, enabledIds),
+        inList(brainSyncSources.kind, ["mail", "event"])
+      )
+    )
+    .all();
+  const byConnection = new Map<string, ConnectionSyncState>();
+  for (const row of rows) {
+    recordSyncRow(byConnection, row);
+  }
+  const issues: BriefSyncIssue[] = [];
+  for (const connectionId of enabledIds) {
+    const state = byConnection.get(connectionId);
+    const connection = ownActive.get(connectionId);
+    if (state === undefined || connection === undefined) {
+      continue;
+    }
+    const stale = [...state.feeds.values()].some(
+      (syncedAt) => syncedAt !== null && now - syncedAt > homeBriefSyncStaleMs
+    );
+    if (state.failing || stale) {
+      issues.push({
+        connectionId,
+        name: connection.name,
+        status: state.failing ? "failing" : "stale",
+        lastSuccessAt:
+          state.latestSuccess === null
+            ? null
+            : new Date(state.latestSuccess).toISOString(),
+      });
+    }
+  }
+  return issues;
+};
+
 const parts: Parts = {
   held: async (sources, { person, forMe }) => {
     const held = await sources.held(person);
@@ -450,6 +580,86 @@ const parts: Parts = {
       })),
     };
   },
+  // The person's own Home brief (meetings today/tomorrow, mail needing a
+  // reply), kept only in their own Workspace object. Personal connections
+  // only: nothing of a shared connection or the company Brain reaches here.
+  brief: async ({ connections }, { env, person, forMe }) => {
+    const own = workspace(env, personalWorkspaceId(person.userId));
+    const readPrefs = async () => {
+      try {
+        return await own.homePreferences(person.userId);
+      } catch (error) {
+        if (
+          isExpectedError(error) &&
+          error.code === "home.preferences_unreadable"
+        ) {
+          return { preferences: noHomePreferences, version: 0 };
+        }
+        throw error;
+      }
+    };
+    const [keptBrief, keptPrefs, settings, listed] = await Promise.all([
+      own.homeBrief(person.userId),
+      readPrefs(),
+      modelSettings(env),
+      connections.list(),
+    ]);
+    // Personal active connections of unhidden entries only (`ownedBy` +
+    // `offeredAmong`, the same rule Home preferences and the brief use):
+    // shared connections, another person's connections, disconnected ones,
+    // admin-hidden entries and connections needing re-auth (`signInAgain`)
+    // are excluded.
+    const offered = await offeredAmong(env, listed);
+    const offeredIds = new Set(
+      offered
+        .filter((connection) => ownedBy(connection, person.userId))
+        .map(({ id }) => id)
+    );
+    const ownActive = new Map<string, ListedConnection>(
+      listed
+        .filter((connection) => offeredIds.has(connection.id))
+        .map((connection) => [connection.id, connection])
+    );
+    const enabledIds =
+      keptPrefs.version === 0
+        ? [...ownActive.keys()]
+        : keptPrefs.preferences.enabledConnectionIds.filter((id) =>
+            ownActive.has(id)
+          );
+    const enabledSet = new Set(enabledIds);
+    const entries = (keptBrief.brief?.entries ?? []).filter((entry) => {
+      const connectionId = entry.cites[0]?.connectionId;
+      return connectionId !== undefined && enabledSet.has(connectionId);
+    });
+    const items: BriefItem[] = await Promise.all(
+      entries.map(async (entry) => ({
+        kind: "brief",
+        id: await briefItemId(entry.key),
+        at: entry.at,
+        urgent: false,
+        waitsOn: forMe,
+        verdicts: [],
+        entry,
+      }))
+    );
+    const syncIssues = await syncIssuesOf(
+      env,
+      person.userId,
+      enabledIds,
+      ownActive,
+      Date.now()
+    );
+    return {
+      items,
+      brief: {
+        making: keptBrief.making,
+        canMake: settings.models.length > 0,
+        madeAt: keptBrief.brief?.madeAt ?? null,
+        muteRuleCount: keptPrefs.preferences.muteRules.length,
+        syncIssues,
+      },
+    };
+  },
 };
 
 /**
@@ -471,14 +681,31 @@ const readPart = async (
   }
 };
 
-/** Urgent first, then the newest (one without a date as of `readAt`), then by ID. */
+/** Priority bucket: urgent first, then upcoming brief meetings (earliest first), then newest first. */
+const orderBucket = (item: WaitingItem): number => {
+  if (item.urgent) {
+    return 0;
+  }
+  return item.kind === "brief" && item.entry.kind === "meeting" ? 1 : 2;
+};
+
+/** Urgent first, then soonest meetings, then newest (one without a date as of `readAt`), then by ID. */
 const ordered = (items: WaitingItem[], readAt: string): WaitingItem[] =>
-  items.toSorted(
-    (a, b) =>
-      Number(b.urgent) - Number(a.urgent) ||
-      (b.at ?? readAt).localeCompare(a.at ?? readAt) ||
-      a.id.localeCompare(b.id)
-  );
+  items.toSorted((a, b) => {
+    const bucket = orderBucket(a) - orderBucket(b);
+    if (bucket !== 0) {
+      return bucket;
+    }
+    if (orderBucket(a) === 1) {
+      return (
+        (a.at ?? readAt).localeCompare(b.at ?? readAt) ||
+        a.id.localeCompare(b.id)
+      );
+    }
+    return (
+      (b.at ?? readAt).localeCompare(a.at ?? readAt) || a.id.localeCompare(b.id)
+    );
+  });
 
 /**
  * The person's connections and the catalog, each asked of connect at most
@@ -511,6 +738,9 @@ const connectionOf = (item: WaitingItem): string | undefined => {
     case "droppedEvents": {
       return item.notification.connection;
     }
+    case "brief": {
+      return item.entry.cites[0]?.connectionId;
+    }
     case "heldStart":
     case "permissionRequest":
     case "openQuestion":
@@ -527,6 +757,45 @@ const connectionOf = (item: WaitingItem): string | undefined => {
       return item satisfies never;
     }
   }
+};
+
+/** Product-specific source mark for a brief item on a native suite, else its catalog source. */
+const briefSourceOf = (
+  item: BriefItem,
+  connection: ListedConnection,
+  fallback: HomeItemSource
+): HomeItemSource => {
+  if (connection.source === "native" && connection.provider === "google") {
+    return item.entry.kind === "meeting"
+      ? {
+          id: "google-calendar",
+          name: "Google Calendar",
+          logo: null,
+          account: connection.accountName,
+        }
+      : {
+          id: "gmail",
+          name: "Gmail",
+          logo: null,
+          account: connection.accountName,
+        };
+  }
+  if (connection.source === "native" && connection.provider === "microsoft") {
+    return item.entry.kind === "meeting"
+      ? {
+          id: "microsoft",
+          name: "Outlook Calendar",
+          logo: null,
+          account: connection.accountName,
+        }
+      : {
+          id: "microsoft",
+          name: "Outlook",
+          logo: null,
+          account: connection.accountName,
+        };
+  }
+  return fallback;
 };
 
 /**
@@ -549,6 +818,9 @@ const withSources = async (
     const entries = new Map(
       catalog.entries.map((entry) => [`${entry.source}:${entry.id}`, entry])
     );
+    const byId = new Map(
+      listed.map((connection) => [connection.id, connection])
+    );
     const sources = new Map(
       listed.map((connection): [string, HomeItemSource] => {
         const entry = entries.get(
@@ -566,10 +838,19 @@ const withSources = async (
       })
     );
     return items.map((item) => {
-      const connection = connectionOf(item);
-      const source =
-        connection === undefined ? undefined : sources.get(connection);
-      return source === undefined ? item : { ...item, source };
+      const connectionId = connectionOf(item);
+      const base =
+        connectionId === undefined ? undefined : sources.get(connectionId);
+      if (base === undefined || connectionId === undefined) {
+        return item;
+      }
+      if (item.kind === "brief") {
+        const connection = byId.get(connectionId);
+        return connection === undefined
+          ? { ...item, source: base }
+          : { ...item, source: briefSourceOf(item, connection, base) };
+      }
+      return { ...item, source: base };
     });
   } catch (error) {
     if (!isExpectedError(error)) {
@@ -664,6 +945,145 @@ const kinds: Record<WaitingKind, true> = {
   signInAgain: true,
   decision: true,
   skillShare: true,
+  brief: true,
+};
+
+/**
+ * Drops any brief item already represented by a `signInAgain` item for the
+ * same connection or a `heldWrite` for the same thread or event: the
+ * actionable item wins, so the person never sees the same thing twice.
+ */
+const dedupBriefItems = async (
+  env: Env,
+  items: WaitingItem[]
+): Promise<WaitingItem[]> => {
+  const briefItems = items.filter(
+    (item): item is BriefItem => item.kind === "brief"
+  );
+  if (briefItems.length === 0) {
+    return items;
+  }
+  const reauthConnections = new Set(
+    items.flatMap((item) =>
+      item.kind === "signInAgain" ? [item.connection.id] : []
+    )
+  );
+  const briefConnections = new Set<string>(
+    briefItems.flatMap((item) =>
+      item.entry.cites.map(({ connectionId }) => connectionId)
+    )
+  );
+  const heldBriefKeys = new Set<string>();
+  const heldCiteKeys = new Set<string>();
+  const heldSuffixes = new Set<string>();
+  const lookupIdsByConn = new Map<string, Set<string>>();
+  const addLookup = (connectionId: string, rawId: string) => {
+    heldBriefKeys.add(`event:${connectionId}/${rawId}`);
+    heldBriefKeys.add(`mail:${connectionId}/${rawId}`);
+    heldSuffixes.add(`${connectionId}\0${rawId}`);
+    let ids = lookupIdsByConn.get(connectionId);
+    if (ids === undefined) {
+      ids = new Set();
+      lookupIdsByConn.set(connectionId, ids);
+    }
+    ids.add(rawId);
+  };
+  for (const item of items) {
+    if (
+      item.kind !== "heldWrite" ||
+      !briefConnections.has(item.action.connectionId) ||
+      typeof item.action.input !== "string"
+    ) {
+      continue;
+    }
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(item.action.input);
+    } catch {
+      continue;
+    }
+    const parsedInput = z.record(z.string(), z.unknown()).safeParse(parsed);
+    if (!parsedInput.success) {
+      continue;
+    }
+    const input = parsedInput.data;
+    const { connectionId } = item.action;
+    for (const field of ["threadId", "conversationId"]) {
+      const value = input[field];
+      if (typeof value === "string" && value.length > 0) {
+        // oxlint-disable-next-line no-await-in-loop -- few held writes per connection
+        heldBriefKeys.add(`mail:${connectionId}/${await sha256Hex(value)}`);
+      }
+    }
+    for (const field of ["eventId", "event", "messageId", "message", "id"]) {
+      const value = input[field];
+      if (typeof value === "string" && value.length > 0) {
+        addLookup(connectionId, value);
+      }
+    }
+  }
+  if (lookupIdsByConn.size > 0) {
+    const db = drizzle(env.DB);
+    const connIds = [...lookupIdsByConn.keys()];
+    const rawIds = [
+      ...new Set([...lookupIdsByConn.values()].flatMap((set) => [...set])),
+    ];
+    // Look up synced items by exact item_id (Gmail, Google/Outlook Calendar)
+    // and also handle Outlook mail `<folder>/<messageId>` item IDs.
+    const rows = await db
+      .select({
+        connectionId: brainSyncItems.connectionId,
+        itemId: brainSyncItems.itemId,
+        key: brainSyncItems.key,
+      })
+      .from(brainSyncItems)
+      .where(
+        and(
+          inList(brainSyncItems.connectionId, connIds),
+          or(
+            inList(brainSyncItems.itemId, rawIds),
+            inList(
+              // Outlook mail stores `<folder>/<messageId>`; match the last segment.
+              sql`substr(${brainSyncItems.itemId}, instr(${brainSyncItems.itemId}, '/') + 1)`,
+              rawIds
+            )
+          )
+        )
+      )
+      .all();
+    for (const row of rows) {
+      const wanted = lookupIdsByConn.get(row.connectionId);
+      const tail = row.itemId.includes("/")
+        ? row.itemId.slice(row.itemId.indexOf("/") + 1)
+        : row.itemId;
+      if (
+        wanted !== undefined &&
+        (wanted.has(row.itemId) || wanted.has(tail))
+      ) {
+        heldCiteKeys.add(`sync:${row.key}`);
+      }
+    }
+  }
+  return items.filter((item) => {
+    if (item.kind !== "brief") {
+      return true;
+    }
+    if (
+      item.entry.cites.some(({ connectionId }) =>
+        reauthConnections.has(connectionId)
+      )
+    ) {
+      return false;
+    }
+    if (heldBriefKeys.has(item.entry.key)) {
+      return false;
+    }
+    return !item.entry.cites.some(
+      ({ key, connectionId }) =>
+        heldCiteKeys.has(key) ||
+        heldSuffixes.has(`${connectionId}\0${key.split("/").at(-1) ?? ""}`)
+    );
+  });
 };
 
 /** The kind an item's ID names, for a log: never the rest of the ID. */
@@ -699,20 +1119,24 @@ const feedOf = async (
   const items: WaitingItem[] = [];
   const unread: WaitingFeed["unread"] = [];
   let counts: PartRead["notifications"];
+  let brief: WaitingBriefMeta | undefined;
   for (const result of read) {
     if ("code" in result) {
       unread.push(result);
     } else {
       items.push(...result.items);
       counts ??= result.notifications;
+      brief ??= result.brief;
     }
   }
+  const deduped = await dedupBriefItems(env, items);
   return {
     readAt,
-    items: ordered(await withSources(items, sources.connections), readAt),
+    items: ordered(await withSources(deduped, sources.connections), readAt),
     itemStates,
     unread,
     unreadNotifications: counts?.unreadNotifications ?? 0,
+    ...(brief === undefined ? {} : { brief }),
   };
 };
 
@@ -729,7 +1153,7 @@ const itemIdOf = (input: unknown): string => {
   return parsed.data;
 };
 
-type NoticeKind = z.output<typeof dismissItemSchema>["kind"];
+type NoticeKind = Exclude<z.output<typeof dismissItemSchema>["kind"], "brief">;
 
 /** A guessed prefix must not dismiss a different kind or mark a question read. */
 const noticeTypes = {
@@ -783,6 +1207,18 @@ export class WaitingRpc extends CoreRpcTarget implements WaitingApi {
       ) {
         throw waitingErrors.create("waiting.invalid_snooze");
       }
+      // A person may only put off brief items from their own brief: never
+      // another person's or a forged brief ID.
+      if (
+        itemId.startsWith("brief:") &&
+        (!briefItemIdPattern.test(itemId) ||
+          !(await workspace(
+            this.#env,
+            personalWorkspaceId(userId)
+          ).hasHomeBriefItem(userId, itemId)))
+      ) {
+        throw waitingErrors.create("waiting.invalid_item");
+      }
       await this.#set(userId, itemId, now, until);
       log.info("home.item_snoozed", { userId, itemKind: kindOf(itemId) });
       return {
@@ -806,6 +1242,20 @@ export class WaitingRpc extends CoreRpcTarget implements WaitingApi {
       }
       const { kind } = parsed.data;
       const now = Date.now();
+      if (kind === "brief") {
+        if (
+          !briefItemIdPattern.test(itemId) ||
+          !(await workspace(
+            this.#env,
+            personalWorkspaceId(userId)
+          ).hasHomeBriefItem(userId, itemId))
+        ) {
+          throw waitingErrors.create("waiting.invalid_item");
+        }
+        await this.#set(userId, itemId, now, "brief");
+        log.info("home.item_dismissed", { userId, itemKind: kind });
+        return { status: "dismissed", updatedAt: new Date(now).toISOString() };
+      }
       const id = itemId.slice(kind.length + 1);
       await this.#set(userId, itemId, now, { kind, id });
       // Every dismissible kind is a notification: read once dismissed, so
@@ -850,7 +1300,7 @@ export class WaitingRpc extends CoreRpcTarget implements WaitingApi {
     userId: string,
     itemId: string,
     now: number,
-    choice: number | { kind: NoticeKind; id: string }
+    choice: number | "brief" | { kind: NoticeKind; id: string }
   ): Promise<void> {
     const db = drizzle(this.#env.DB);
     const state = {
@@ -862,7 +1312,7 @@ export class WaitingRpc extends CoreRpcTarget implements WaitingApi {
     // may also have gone away. Neither can leave a new row behind.
     const allowed = and(
       activeMember(this.#env, userId),
-      typeof choice === "number"
+      typeof choice === "number" || choice === "brief"
         ? undefined
         : exists(
             db

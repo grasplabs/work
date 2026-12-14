@@ -1,10 +1,20 @@
-import { identifierMaxLength } from "@grasp-os/shared/ids";
+import { sha256Hex } from "@grasp-os/shared/encoding";
+import { homeBriefFormat } from "@grasp-os/shared/home-preferences";
+import type { HomeBrief } from "@grasp-os/shared/home-preferences";
+import { connectionIdSchema, identifierMaxLength } from "@grasp-os/shared/ids";
 import { listedNotifications } from "@grasp-os/shared/notifications";
-import { homeItemLimits } from "@grasp-os/shared/waiting";
+import {
+  briefItemId,
+  briefItemIdPattern,
+  homeItemLimits,
+} from "@grasp-os/shared/waiting";
 import type { WaitingFeed, WaitingKind } from "@grasp-os/shared/waiting";
 import { env } from "cloudflare:workers";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
+import { workspace } from "../src/durable-objects.ts";
+import { personalWorkspaceId } from "../src/personal-workspace.ts";
+import { homeBriefSyncStaleMs } from "../src/waiting-rpc.ts";
 import { chatOf, codeStep, says } from "./agent-chat.ts";
 import { endEarlierChatGrants, outlook, standInLive } from "./apps.ts";
 import { allEvents } from "./audit-events.ts";
@@ -17,7 +27,11 @@ import {
   jsonWorkflowAppsOf,
   startedBy,
 } from "./json-workflow-apps.ts";
-import { appConnection, mailWithSearch } from "./mail-connection.ts";
+import {
+  appConnection,
+  connectorConnection,
+  mailWithSearch,
+} from "./mail-connection.ts";
 import { seededWorkflows } from "./seeded-workflows.ts";
 import {
   openRpc,
@@ -26,6 +40,7 @@ import {
   signedInWithRole,
   unique,
 } from "./sign-in.ts";
+import { connectDb } from "./test-env.ts";
 
 // What waits on a person, in one feed (waiting-rpc.ts). Its threat model
 // comes first: an item reaches someone it doesn't wait on (another
@@ -138,6 +153,64 @@ const countingConnect = (base: Env = env) => {
     }),
   };
   return { counted, connect };
+};
+
+/** Publishes `brief` into `person`'s own Workspace object. */
+const keepBriefFor = async (person: Person, brief: HomeBrief) => {
+  const own = workspace(env, personalWorkspaceId(person.userId));
+  const claim = crypto.randomUUID();
+  const { version } = await person.api.home.preferences();
+  const claimed = await own.claimHomeBrief(person.userId, claim);
+  const published = await own.publishHomeBrief(
+    person.userId,
+    claim,
+    brief,
+    version
+  );
+  if (!claimed || published !== "kept") {
+    throw new Error(`Failed to keep brief: ${String(claimed)}/${published}`);
+  }
+};
+
+/** Seeds a `brain_sync_sources` row for testing sync health. */
+const seedSyncSource = async ({
+  connectionId,
+  personId,
+  feed = "gmail",
+  kind = "mail",
+  lastSuccessAt = null,
+  lastError = null,
+  lastErrorAt = null,
+  dropped = false,
+}: {
+  connectionId: string;
+  personId: string | null;
+  feed?: string;
+  kind?: "mail" | "event" | "file";
+  lastSuccessAt?: number | null;
+  lastError?: string | null;
+  lastErrorAt?: number | null;
+  dropped?: boolean;
+}) => {
+  const now = Date.now();
+  await env.DB.prepare(
+    `INSERT INTO brain_sync_sources
+      (connection_id, feed, place, person_id, provider, listing, listing_open, due_at, last_success_at, last_error, last_error_at, added, changed, removed, relisting, relist_at, leaves_owed, kind, dropped, relist_catch_up, throttled)
+     VALUES (?, ?, 'own', ?, 'google', 1, 0, ?, ?, ?, ?, 0, 0, 0, 0, ?, 0, ?, ?, 0, 0)`
+  )
+    .bind(
+      connectionId,
+      feed,
+      personId,
+      now,
+      lastSuccessAt,
+      lastError,
+      lastErrorAt,
+      now,
+      kind,
+      dropped ? 1 : 0
+    )
+    .run();
 };
 
 /** A chat of `person`'s whose agent, granted mail, holds a mail for them to approve. */
@@ -897,5 +970,438 @@ describe("what waits", slow, () => {
       "waiting.invalid_verdict",
       "waiting.invalid_verdict",
     ]);
+  });
+
+  it("enforces ownership, opaque IDs, and personal-only boundaries on brief items, dismissals, snoozes, and muting", async () => {
+    const alice = await signedInApi(idp, "user");
+    const bob = await signedInApi(idp, "user");
+    const { id: aliceConn } = await connectorConnection([], alice.userId);
+    const { id: sharedConn } = await connectorConnection([]);
+    const connId = connectionIdSchema.parse(aliceConn);
+    const sharedId = connectionIdSchema.parse(sharedConn);
+    const meetingKey = `event:${connId}/ev-1`;
+    const mailKey = `mail:${connId}/${await sha256Hex("thread-1")}`;
+    const sharedKey = `event:${sharedId}/ev-shared`;
+    const nowIso = "2027-03-27T08:00:00.000Z";
+    await keepBriefFor(alice, {
+      format: homeBriefFormat,
+      madeAt: nowIso,
+      since: "2027-03-13T08:00:00.000Z",
+      entries: [
+        {
+          kind: "meeting",
+          key: meetingKey,
+          text: "Van Dijk renewal",
+          at: "2027-03-27T10:00:00.000Z",
+          end: "2027-03-27T10:30:00.000Z",
+          attendees: ["Thomas Vermeer"],
+          pending: false,
+          cites: [{ key: `sync:${connId}/1/ev-1`, connectionId: connId }],
+        },
+        {
+          kind: "reply",
+          key: mailKey,
+          text: "Lena asks for the signed contract",
+          at: "2027-03-27T07:30:00.000Z",
+          from: "Lena de Vries",
+          subject: "Signed contract",
+          snippet: "Can you sign before Friday?",
+          messages: 2,
+          cites: [{ key: `sync:${connId}/1/msg-1`, connectionId: connId }],
+        },
+        // Even if a shared connection entry somehow landed in storage, the feed never serves it.
+        {
+          kind: "meeting",
+          key: sharedKey,
+          text: "Company all-hands",
+          at: "2027-03-27T15:00:00.000Z",
+          end: null,
+          attendees: [],
+          pending: false,
+          cites: [
+            { key: `sync:${sharedId}/1/ev-shared`, connectionId: sharedId },
+          ],
+        },
+      ],
+      sources: [],
+      unreachable: 0,
+    });
+
+    const aliceFeed = await alice.api.waiting.list();
+    const aliceBrief = aliceFeed.items.filter(({ kind }) => kind === "brief");
+    const expectedMeetingId = await briefItemId(meetingKey);
+    const expectedMailId = await briefItemId(mailKey);
+
+    // Threat: Bob cannot see, dismiss, snooze, or mute Alice's brief item ID,
+    // and forged/mismatched brief IDs are refused for Alice too.
+    const bobBrief = await itemsOf(bob, "brief");
+    const forgedId = `brief:${"f".repeat(64)}`;
+    const refused = await Promise.all([
+      outcome(
+        bob.api.waiting.dismiss({ itemId: expectedMeetingId, kind: "brief" })
+      ),
+      outcome(
+        bob.api.waiting.snooze({
+          itemId: expectedMeetingId,
+          snoozeUntil: fromNow(hourMs),
+        })
+      ),
+      outcome(
+        bob.api.home.muteSimilar({
+          itemId: expectedMeetingId,
+          rule: "Things like Van Dijk",
+        })
+      ),
+      outcome(alice.api.waiting.dismiss({ itemId: forgedId, kind: "brief" })),
+      outcome(
+        alice.api.waiting.snooze({
+          itemId: forgedId,
+          snoozeUntil: fromNow(hourMs),
+        })
+      ),
+      outcome(
+        alice.api.waiting.dismiss({
+          itemId: expectedMeetingId,
+          kind: "appMessage",
+        })
+      ),
+      outcome(
+        alice.api.home.muteSimilar({
+          itemId: forgedId,
+          rule: "Things like forged",
+        })
+      ),
+    ]);
+    expect({
+      aliceIds: aliceBrief.map(({ id }) => id),
+      opaque:
+        briefItemIdPattern.test(expectedMeetingId) &&
+        !expectedMeetingId.includes(connId),
+      bobBrief,
+      refused,
+      keptBob: await keptFor(bob.userId),
+      keptAlice: await keptFor(alice.userId),
+    }).toStrictEqual({
+      aliceIds: [expectedMeetingId, expectedMailId],
+      opaque: true,
+      bobBrief: [],
+      refused: [
+        "waiting.invalid_item",
+        "waiting.invalid_item",
+        "waiting.invalid_item",
+        "waiting.invalid_item",
+        "waiting.invalid_item",
+        "waiting.not_dismissible",
+        "waiting.invalid_item",
+      ],
+      keptBob: [],
+      keptAlice: [],
+    });
+
+    // Alice dismisses her meeting and snoozes her mail: both survive a brief refresh
+    // AND survive notification orphan cleanup.
+    await alice.api.waiting.dismiss({
+      itemId: expectedMeetingId,
+      kind: "brief",
+    });
+    await alice.api.waiting.snooze({
+      itemId: expectedMailId,
+      snoozeUntil: fromNow(hourMs),
+    });
+    const oldNotice = await appMessageFor(alice.userId);
+    await env.DB.prepare(
+      "UPDATE notifications SET created_at = ?, updated_at = ? WHERE id = ?"
+    )
+      .bind(Date.now() - 40 * dayMs, Date.now() - 40 * dayMs, oldNotice)
+      .run();
+    await keepBriefFor(alice, {
+      format: homeBriefFormat,
+      madeAt: "2027-03-28T07:00:00.000Z",
+      since: "2027-03-14T07:00:00.000Z",
+      entries: [
+        {
+          kind: "meeting",
+          key: meetingKey,
+          text: "Van Dijk renewal",
+          at: "2027-03-27T10:00:00.000Z",
+          end: "2027-03-27T10:30:00.000Z",
+          attendees: ["Thomas Vermeer"],
+          pending: false,
+          cites: [{ key: `sync:${connId}/2/ev-1`, connectionId: connId }],
+        },
+        {
+          kind: "reply",
+          key: mailKey,
+          text: "Lena asks for the signed contract",
+          at: "2027-03-27T07:30:00.000Z",
+          from: "Lena de Vries",
+          subject: "Signed contract",
+          snippet: "Can you sign before Friday?",
+          messages: 2,
+          cites: [{ key: `sync:${connId}/2/msg-1`, connectionId: connId }],
+        },
+      ],
+      sources: [],
+      unreachable: 0,
+    });
+    const afterRefresh = await alice.api.waiting.list();
+
+    // Turning off the connection in Home preferences immediately hides its brief items.
+    const prefsBefore = await alice.api.home.preferences();
+    await alice.api.home.setPreferences(
+      { enabledConnectionIds: [], focusRules: [], muteRules: [] },
+      prefsBefore.version
+    );
+    expect({
+      meetingState: afterRefresh.itemStates[expectedMeetingId]?.status,
+      mailState: afterRefresh.itemStates[expectedMailId]?.status,
+      afterDisabled: await itemsOf(alice, "brief"),
+    }).toStrictEqual({
+      meetingState: "dismissed",
+      mailState: "snoozed",
+      afterDisabled: [],
+    });
+  });
+
+  it("deduplicates brief items against held writes and sign-in-again, and reports personal sync health only", async () => {
+    const person = await signedInApi(idp, "user");
+    const other = await signedInApi(idp, "user");
+    const { id: myConn } = await connectorConnection([], person.userId);
+    const { id: reauthConn } = await connectorConnection([], person.userId);
+    const { id: otherConn } = await connectorConnection([], other.userId);
+    const { id: sharedConn } = await connectorConnection([]);
+    const myId = connectionIdSchema.parse(myConn);
+    const reauthId = connectionIdSchema.parse(reauthConn);
+
+    // Mark reauthConn as needs_reauth so it waits as signInAgain.
+    await connectDb()
+      .prepare("UPDATE connections SET status = 'needs_reauth' WHERE id = ?")
+      .bind(reauthConn)
+      .run();
+
+    // Seed a held write on myConn for thread-held and a held write for event-held via brain_sync_items.
+    const heldThreadId = "thread-held";
+    const heldEventId = "event-held";
+    const heldEventCiteKey = `${myId}/1/hash-ev-held`;
+    const now = Date.now();
+    await env.DB.prepare(
+      `INSERT INTO brain_sync_items (connection_id, feed, item_id, place, key, generation, store, listing)
+       VALUES (?, 'calendar', ?, 'own', ?, 1, 'own', 1)`
+    )
+      .bind(myId, heldEventId, heldEventCiteKey)
+      .run();
+    const seedHeld = async (id: string, input: Record<string, unknown>) => {
+      const json = JSON.stringify(input);
+      await connectDb()
+        .prepare(
+          `INSERT INTO pending_actions (id, subject_type, subject_id, on_behalf_of, mode, connection_id, action, idempotency_key, input, input_hash, context, created_at)
+           VALUES (?, 'app', 'app-1', ?, 'interactive', ?, 'reply', ?, ?, ?, ?, ?)`
+        )
+        .bind(
+          id,
+          person.userId,
+          myId,
+          `idem-${id}`,
+          json,
+          await sha256Hex(json),
+          JSON.stringify({ type: "app", appId: "app-1" }),
+          now
+        )
+        .run();
+    };
+    await seedHeld("held-mail-1", { threadId: heldThreadId });
+    await seedHeld("held-event-1", { eventId: heldEventId });
+
+    const keptMailKey = `mail:${myId}/${await sha256Hex("thread-keep")}`;
+    await keepBriefFor(person, {
+      format: homeBriefFormat,
+      madeAt: "2027-03-27T08:00:00.000Z",
+      since: "2027-03-13T08:00:00.000Z",
+      entries: [
+        {
+          kind: "meeting",
+          key: `event:${myId}/hash-ev-held`,
+          text: "Held meeting",
+          at: "2027-03-27T10:00:00.000Z",
+          end: null,
+          attendees: [],
+          pending: false,
+          cites: [{ key: `sync:${heldEventCiteKey}`, connectionId: myId }],
+        },
+        {
+          kind: "meeting",
+          key: `event:${reauthId}/ev-reauth`,
+          text: "Reauth meeting",
+          at: "2027-03-27T11:00:00.000Z",
+          end: null,
+          attendees: [],
+          pending: false,
+          cites: [
+            { key: `sync:${reauthId}/1/ev-reauth`, connectionId: reauthId },
+          ],
+        },
+        {
+          kind: "reply",
+          key: `mail:${myId}/${await sha256Hex(heldThreadId)}`,
+          text: "Held mail thread",
+          at: "2027-03-27T07:00:00.000Z",
+          from: "Sam",
+          subject: "Held",
+          snippet: null,
+          messages: 1,
+          cites: [{ key: `sync:${myId}/1/m-held`, connectionId: myId }],
+        },
+        {
+          kind: "reply",
+          key: keptMailKey,
+          text: "Kept mail thread",
+          at: "2027-03-27T07:30:00.000Z",
+          from: "Lena",
+          subject: "Kept",
+          snippet: "Please reply",
+          messages: 1,
+          cites: [{ key: `sync:${myId}/1/m-keep`, connectionId: myId }],
+        },
+      ],
+      sources: [],
+      unreachable: 0,
+    });
+
+    // Seed sync sources: stale on myConn, failing on sharedConn and otherConn (neither may leak!).
+    await seedSyncSource({
+      connectionId: myId,
+      personId: person.userId,
+      feed: "gmail",
+      kind: "mail",
+      lastSuccessAt: now - homeBriefSyncStaleMs - 60_000,
+    });
+    await seedSyncSource({
+      connectionId: sharedConn,
+      personId: null,
+      feed: "drive",
+      kind: "mail",
+      lastError: "sync.failed",
+      lastErrorAt: now,
+    });
+    await seedSyncSource({
+      connectionId: otherConn,
+      personId: other.userId,
+      feed: "gmail",
+      kind: "mail",
+      lastError: "sync.failed",
+      lastErrorAt: now,
+    });
+
+    const feed = await person.api.waiting.list();
+    const briefTitles = feed.items
+      .filter((item) => item.kind === "brief")
+      .map((item) => item.entry.text);
+    expect(briefTitles).toStrictEqual(["Kept mail thread"]);
+    expect(feed.brief?.syncIssues).toMatchObject([
+      { connectionId: myId, status: "stale" },
+    ]);
+
+    // A newer error marks myConn failing.
+    await env.DB.prepare(
+      "UPDATE brain_sync_sources SET last_error = 'sync.provider_failed', last_error_at = ? WHERE connection_id = ? AND person_id = ?"
+    )
+      .bind(now, myId, person.userId)
+      .run();
+    const failingFeed = await person.api.waiting.list();
+    expect(failingFeed.brief?.syncIssues).toMatchObject([
+      { connectionId: myId, status: "failing" },
+    ]);
+  });
+
+  it("adds a visible Don't show me rule via muteSimilar, preserves connections on version 0, and enforces the 20-rule cap", async () => {
+    const person = await signedInApi(idp, "user");
+    const { id: conn } = await connectorConnection([], person.userId);
+    const connId = connectionIdSchema.parse(conn);
+    const entryKey = `mail:${connId}/${await sha256Hex("t-mute")}`;
+    await keepBriefFor(person, {
+      format: homeBriefFormat,
+      madeAt: "2027-03-27T08:00:00.000Z",
+      since: "2027-03-13T08:00:00.000Z",
+      entries: [
+        {
+          kind: "reply",
+          key: entryKey,
+          text: "Weekly digest check-in",
+          at: "2027-03-27T07:00:00.000Z",
+          from: "Ops",
+          subject: "Weekly digest",
+          snippet: null,
+          messages: 1,
+          cites: [{ key: `sync:${connId}/1/m-1`, connectionId: connId }],
+        },
+      ],
+      sources: [],
+      unreachable: 0,
+    });
+    const itemId = await briefItemId(entryKey);
+
+    // Invalid rule (multi-line) is refused without writing anything.
+    const invalid = await outcome(
+      person.api.home.muteSimilar({ itemId, rule: "Line one\nLine two" })
+    );
+
+    // First mute at version 0 preserves the person's enabled connections and dismisses the card.
+    const muted = await person.api.home.muteSimilar({
+      itemId,
+      rule: "Things like Weekly digest",
+    });
+    const afterMute = await person.api.waiting.list();
+
+    // Case-insensitive duplicate is idempotent.
+    const dup = await person.api.home.muteSimilar({
+      itemId,
+      rule: "things like weekly digest",
+    });
+
+    // At 20 rules, muteSimilar is refused with home.rules_limit_reached.
+    await person.api.waiting.reopen({ itemId });
+    await person.api.home.setPreferences(
+      {
+        enabledConnectionIds: [connId],
+        focusRules: [],
+        muteRules: Array.from({ length: 20 }, (_, i) => `Rule ${i + 1}`),
+      },
+      1
+    );
+    const full = await outcome(
+      person.api.home.muteSimilar({ itemId, rule: "Twenty-first rule" })
+    );
+
+    expect({
+      invalid,
+      muted: {
+        added: muted.added,
+        version: muted.version,
+        enabled: muted.preferences.enabledConnectionIds,
+        muteRules: muted.preferences.muteRules,
+      },
+      afterMute: {
+        status: afterMute.itemStates[itemId]?.status,
+        muteRuleCount: afterMute.brief?.muteRuleCount,
+      },
+      dup: { added: dup.added, version: dup.version },
+      full,
+      keptWhenFull: await keptFor(person.userId),
+    }).toStrictEqual({
+      invalid: "home.invalid_preferences",
+      muted: {
+        added: true,
+        version: 1,
+        enabled: [connId],
+        muteRules: ["Things like Weekly digest"],
+      },
+      afterMute: {
+        status: "dismissed",
+        muteRuleCount: 1,
+      },
+      dup: { added: false, version: 1 },
+      full: "home.rules_limit_reached",
+      keptWhenFull: [],
+    });
   });
 });

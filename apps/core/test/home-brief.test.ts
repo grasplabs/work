@@ -483,6 +483,8 @@ describe("a person's Home brief", slow, () => {
       key: `event:${calendar}/${cite.split("/").at(-1)}`,
       text,
       at,
+      end: null,
+      attendees: [],
       pending,
       cites: [{ key: cite, connectionId: calendar }],
     });
@@ -702,7 +704,10 @@ describe("a person's Home brief", slow, () => {
           key: first.entries[0]?.key,
           text: "Bob asks you to sign page four.",
           at: hoursAgo(1).toISOString(),
-          pending: false,
+          from: "bob",
+          subject: "Re: Contract",
+          snippet: `${"Thanks for sending this over. ".repeat(9)}Thanks for`,
+          messages: 12,
           // Its latest messages, latest first, as many as an entry cites.
           cites: [asked2, asked1, ...earlier.slice(0, 6)].map((key) => ({
             key,
@@ -781,6 +786,104 @@ describe("a person's Home brief", slow, () => {
       lines: ["A quiet week."],
       sentBehind: true,
     });
+  });
+
+  it("extracts meeting end times, cleaned attendees and mail card fields without carrying addresses", async () => {
+    const me = await signedInApi(idp, "user");
+    const { id: cal } = await connectorConnection([], me.userId);
+    const { id: gmail } = await connectorConnection([], me.userId);
+    await worksIn("Europe/Amsterdam");
+    const now = new Date("2027-03-27T08:00:00Z");
+    await synced(
+      me.userId,
+      cal,
+      [
+        "Title: Van Dijk renewal",
+        "Start: 2027-03-27T11:00:00+01:00 (Europe/Amsterdam)",
+        "End: 2027-03-27T11:30:00+01:00 (Europe/Amsterdam)",
+        "Attendees: Thomas Vermeer <thomas@acme.test>, sophie.bakker@acme.test, Click https://evil.test <hostile@evil.test>",
+        "",
+        "Agenda notes.",
+      ].join("\n"),
+      event("2027-03-27T10:00:00Z", "Van Dijk renewal")
+    );
+    await synced(
+      me.userId,
+      cal,
+      [
+        "Subject: Outlook sync",
+        "Start: 2027-03-28T13:00:00.0000000 UTC",
+        "End: 2027-03-28T13:45:00.0000000 UTC",
+        "Attendees: Daan <daan@acme.test>",
+        "",
+        "",
+      ].join("\n"),
+      event("2027-03-28T13:00:00Z", "Outlook sync")
+    );
+    await synced(
+      me.userId,
+      gmail,
+      [
+        "From: Lena de Vries <lena@customer.test>",
+        "To: me@acme.test",
+        "Subject: Signed contract",
+        "",
+        "Can you send the signed PDF before Friday?",
+        "> Previous quoted line",
+        "Reach me at lena@customer.test or https://customer.test",
+      ].join("\n"),
+      message({
+        at: new Date("2027-03-27T07:30:00Z"),
+        thread: "t-contract",
+        from: "lena@customer.test",
+        to: ["me@acme.test"],
+        subject: "Signed contract",
+        sent: false,
+      })
+    );
+    await briefing(() =>
+      answering({
+        threads: [{ thread: 1, text: "Lena asks for the signed contract" }],
+      })
+    );
+
+    const brief = await makeHomeBrief(
+      env,
+      await me.api.whoami(),
+      reading([cal, gmail]),
+      usableAs([
+        { id: cal, account: "me@acme.test" },
+        { id: gmail, account: "me@acme.test" },
+      ]),
+      now
+    );
+
+    expect(brief.entries).toMatchObject([
+      {
+        kind: "meeting",
+        text: "Van Dijk renewal",
+        at: "2027-03-27T10:00:00.000Z",
+        end: "2027-03-27T10:30:00.000Z",
+        attendees: ["Thomas Vermeer", "sophie bakker", "hostile"],
+        pending: false,
+      },
+      {
+        kind: "meeting",
+        text: "Outlook sync",
+        at: "2027-03-28T13:00:00.000Z",
+        end: "2027-03-28T13:45:00.000Z",
+        attendees: ["Daan"],
+        pending: false,
+      },
+      {
+        kind: "reply",
+        text: "Lena asks for the signed contract",
+        from: "Lena de Vries",
+        subject: "Signed contract",
+        snippet: "Can you send the signed PDF before Friday?",
+        messages: 1,
+      },
+    ]);
   });
 
   it("never reads another person's mail or calendar, even through a connection named for them", async () => {
