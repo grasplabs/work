@@ -3,6 +3,7 @@ import { roleErrors } from "@grasp-os/shared/roles";
 import type { I18n } from "@lingui/core";
 import { msg } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
+import { useEffect, useState } from "react";
 
 import { readWithin } from "./core-connection.ts";
 import type { CoreConnection } from "./core-connection.ts";
@@ -201,4 +202,31 @@ export const notLoadedText = (
 export const NotLoaded = ({ page }: { page: Loaded<unknown> }) => {
   const { i18n } = useLingui();
   return <ErrorText>{notLoadedText(page, i18n)}</ErrorText>;
+};
+
+/** What `page` answers, once it has: nothing before, or with no read. */
+export const useAnswered = <T,>(
+  page: Promise<T> | undefined
+): T | undefined => {
+  const [answered, setAnswered] = useState<{ page: Promise<T>; value: T }>();
+  useEffect(() => {
+    if (page === undefined) {
+      return () => {
+        // Nothing read.
+      };
+    }
+    let current = true;
+    void (async () => {
+      const value = await page;
+      if (current) {
+        setAnswered({ page, value });
+      }
+    })();
+    return () => {
+      current = false;
+    };
+  }, [page]);
+  return answered !== undefined && answered.page === page
+    ? answered.value
+    : undefined;
 };

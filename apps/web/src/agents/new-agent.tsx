@@ -1,26 +1,12 @@
 import type { Agent } from "@grasp-os/shared/agents";
+import type { ChatAsked } from "@grasp-os/shared/chat";
 import {
   instructionFileErrors,
   instructionsMaxLength,
   instructionsTooLong,
 } from "@grasp-os/shared/instruction-files";
+import { Bubble, BubbleContent } from "@grasp-os/ui/components/bubble";
 import { Button } from "@grasp-os/ui/components/button";
-import {
-  Card,
-  CardDescription,
-  CardMedia,
-  CardTitle,
-} from "@grasp-os/ui/components/card";
-import {
-  Drawer,
-  DrawerClose,
-  DrawerBody,
-  DrawerDescription,
-  DrawerFooter,
-  DrawerHeader,
-  DrawerContent,
-  DrawerTitle,
-} from "@grasp-os/ui/components/drawer";
 import {
   Item,
   ItemActions,
@@ -29,39 +15,39 @@ import {
   ItemGroup,
   ItemTitle,
 } from "@grasp-os/ui/components/item";
-import { KeyValueList } from "@grasp-os/ui/components/key-value";
-import { PageHeader } from "@grasp-os/ui/components/page-header";
 import {
-  Questionnaire,
-  QuestionnaireActions,
-  QuestionnaireChoice,
-  QuestionnaireChoiceDescription,
-  QuestionnaireChoices,
-  QuestionnaireError,
-  QuestionnaireInput,
-  QuestionnaireItem,
-  QuestionnaireNext,
-  QuestionnairePrevious,
-  QuestionnaireProgress,
-  QuestionnaireSkip,
-  QuestionnaireSubmit,
-  QuestionnaireTitle,
-} from "@grasp-os/ui/components/questionnaire";
-import { Text } from "@grasp-os/ui/components/text";
+  Message,
+  MessageContent,
+  MessageResponse,
+} from "@grasp-os/ui/components/message";
+import {
+  MessageScroller,
+  MessageScrollerContent,
+  MessageScrollerItem,
+  MessageScrollerProvider,
+  MessageScrollerViewport,
+} from "@grasp-os/ui/components/message-scroller";
 import { colors, font, space } from "@grasp-os/ui/lib/tokens.stylex";
 import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
-import { useNavigate } from "@tanstack/react-router";
-import { useState } from "react";
+import { Navigate, useNavigate } from "@tanstack/react-router";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import type { ReactNode } from "react";
 
-import { pageText } from "../frame/page-text.ts";
+import { AskedQuestions } from "../chat/asked-questions.tsx";
+import type { AskAnswer } from "../chat/asked-questions.tsx";
+import { chatColumn } from "../chat/chat-body.tsx";
+import { CrumbBand } from "../frame/calm-page.tsx";
+import { PageNotLoaded } from "../frame/page-states.tsx";
+import { useAnswered } from "../load-from-core.tsx";
+import type { Loaded } from "../load-from-core.tsx";
 import { useCoreAction } from "../use-core-action.ts";
 import { briefOf, instructionsOf } from "./agent-brief.ts";
+import { firstStartingPoints } from "./agent-empty.tsx";
 import { AgentFailure } from "./agent-facts.tsx";
 import { usePaletteNames } from "./agent-look.tsx";
 import { agentTemplates } from "./agent-templates.ts";
 import { cronOf } from "./agent-wakes.tsx";
-import { AgentsOff } from "./agents-off.tsx";
 import { AgentOrb } from "./orb/agent-orb.tsx";
 import {
   agentPalettes,
@@ -73,20 +59,27 @@ import type { AgentPalette } from "./orb/palette.ts";
 import { makeSetupAgent } from "./setup-agent.ts";
 import { saveFirstInstructions } from "./unsaved-instructions.ts";
 
-// A new agent: one of the company's, for its admins, or one of the person's own, for anyone
-// (core's agents.ts). Grasp asks what it should be, one question at a time,
-// on Damsko's Questionnaire, the way a chat asks: what it should do (a starting point or the
-// person's own words), what to call it, its colours, who may ask it, whether it works on its
-// own and what it should always know. Above the questions the agent itself takes form as they
-// are answered: its Orb (orb/), listening, its eyes on the pointer, taking a colour as one is
-// pointed at, and its name and job under it. The answers so far stand under it, each
-// a line. Once the last is answered, the whole agent waits in a Drawer, each answer with Change,
-// and Make agent makes it. Core makes one of the company's on, reaching nobody and with nothing it
-// may do (agent-builder.ts); the answers then set who may ask it and its schedule, and its page
-// opens. One of the person's own ("Just for me") is theirs to ask at once, and is never asked who
-// may ask it or when it works. Its instructions are saved as its instruction file once it is made;
-// should that fail, its page opens on Instructions with them as an unsaved draft
-// (unsaved-instructions.ts).
+// A new agent is a chat: one of the company's, for its admins, or one of the person's own, for
+// anyone (core's agents.ts). The page is laid out as a chat's own page (chat/chat-page.tsx): at
+// its top-left the new agent itself, its Orb (orb/) listening and its name, "New agent" until it
+// has one, where the Agents page's crumb stood; the Orb arrives there from the New agent card that
+// was pressed, or from the first-run page's own Orb (styles.css `agent-new`). Under it Grasp asks, one question at a time, in the chat's
+// own way: each question and its choices in the box's place (chat/asked-questions.tsx), the
+// person's answer then standing in the conversation as their message under Grasp's question. What
+// it should do (a starting point or the person's own words), what to call it, its colours, who may
+// ask it, whether it works on its own and what it should always know. An answer that can't be
+// taken (a name another agent has, words that are none of the choices) is said by Grasp, and the
+// question asked again. Once all are answered, Grasp lists them, each with Change, and Make agent
+// makes it, through the same calls as ever: core makes one of the company's on, reaching nobody
+// and with nothing it may do (agent-builder.ts); the answers then set who may ask it and its
+// schedule, and its page opens. One of the person's own ("Just for me") is theirs to ask at once,
+// and is never asked who may ask it or when it works. Its instructions are saved as its
+// instruction file once it is made; should that fail, its page opens on Instructions with them as
+// an unsaved draft (unsaved-instructions.ts). Nothing is made before Make agent: leaving half-way
+// leaves nothing behind.
+//
+// The questions are the page's, not a model's: a chat with Grasp's model would need a tool in core
+// to make an agent, and an agent is made here through exactly the calls the Agents pages make.
 
 /** The questions, in the order they are asked. */
 const steps = [
@@ -117,6 +110,10 @@ interface Draft {
   audience: "everyone" | "nobody" | "me";
   schedule: Schedule;
   instructions: string;
+  /** The name is the person's own words, not one a starting point suggested. */
+  ownName: boolean;
+  /** The instructions are the person's own words, not a starting point's. */
+  ownInstructions: boolean;
 }
 
 /** One answer a question offers. */
@@ -127,66 +124,110 @@ interface Option {
   recommended?: boolean;
 }
 
-/** What a question asks: a choice of options (with words of one's own unless `other` is false), or words alone. */
+/** What a question asks: its words and its choices; words of one's own are always taken. */
 interface Asked {
   question: string;
-  kind: "single" | "text";
-  options?: Option[];
-  other?: boolean;
-  otherLabel?: string;
-  columns?: 1 | 2;
-  placeholder?: string;
+  /** Why the answer before couldn't be taken, as Grasp says it over the question asked again. */
+  refusal?: string;
+  options: Option[];
+  /** Answers taken when their words are typed, not offered (the other starting points). */
+  typedToo?: Option[];
 }
 
-/** A question's answer as the page holds it: what was picked, and words of one's own. */
-interface QuestionAnswer {
-  values: string[];
-  other: boolean;
+/** A question's answer: what was picked, by value, or words of one's own. */
+interface Given {
+  value: string | undefined;
   words: string;
 }
 
+/** A line in the conversation: Grasp's, or the person's. */
+interface Line {
+  id: number;
+  from: "grasp" | "person";
+  text: string;
+}
+
 const styles = stylex.create({
-  // The tallest starting point sets the height of every choice in the grid.
-  option: { display: "block", minWidth: 0, maxWidth: "100%" },
-  // A page's room, as #2503's frame gives it (28px above, 32px below, 24px
-  // at its sides).
+  // A chat's own page down the card (chat-page.tsx).
   page: {
-    gap: space["6"],
-    paddingTop: space["7"],
-    paddingBottom: space["8"],
-    paddingInline: space["6"],
+    display: "flex",
+    flexDirection: "column",
+    height: "100%",
+    minHeight: 0,
   },
-  column: {
-    display: "grid",
-    gridTemplateColumns: "minmax(0,1fr)",
-    gap: space["5"],
-    width: "100%",
-    maxWidth: "44rem",
-    marginInline: "auto",
-  },
-  stage: {
-    position: "relative",
-    display: "grid",
-    placeItems: "center",
-    height: "clamp(11rem, 20dvh, 19rem)",
-    alignContent: "center",
-    isolation: "isolate",
-  },
-  words: { display: "grid", gap: space["1"], marginBlockStart: space["3"] },
-  // The question as wide as the agent's card above it.
-  whole: { width: "100%", maxWidth: "none" },
-  // Why Next waits, at the start of the actions' row, as a held Send says it.
-  reason: {
-    order: -1,
-    flexGrow: 1,
-    flexBasis: 0,
-    minWidth: "10rem",
+  // The new agent where the page's crumb stands: its Orb and its name, one line.
+  head: {
+    display: "flex",
+    alignItems: "center",
+    gap: space["2"],
+    minWidth: 0,
     margin: 0,
-    fontSize: font.textXs,
-    lineHeight: font.textXsLine,
-    color: colors.mutedForeground,
+    fontFamily: font.sans,
+    fontSize: font.textSm,
+    lineHeight: font.textSmLine,
+    fontWeight: font.weightMedium,
+    color: colors.foreground,
+  },
+  orb: { flexShrink: 0, width: space["8"], height: space["8"] },
+  name: {
+    minWidth: 0,
+    overflow: "hidden",
+    textOverflow: "ellipsis",
+    whiteSpace: "nowrap",
+  },
+  room: { display: "flex", flexDirection: "column", flexGrow: 1, minHeight: 0 },
+  foot: {
+    display: "grid",
+    gap: space["3"],
+    flexShrink: 0,
+    paddingBlock: space["4"],
+  },
+  ready: { display: "flex", justifyContent: "flex-end", gap: space["2"] },
+  // A fieldset with none of its own frame.
+  summary: {
+    display: "grid",
+    gap: space["3"],
+    minWidth: 0,
+    margin: 0,
+    padding: 0,
+    borderWidth: 0,
   },
 });
+
+/** Whether `typed` says the same as `other` in `locale`, whatever its case. */
+const says = (typed: string, other: string, locale: string) =>
+  typed.localeCompare(other, locale, { sensitivity: "base" }) === 0;
+
+/**
+ * What stands answered once `of` is answered, `before` becoming `after`: a
+ * name asked again when there is none, or when a changed starting point
+ * changed it or it was only that starting point's suggestion (one of the
+ * person's own never is); the instructions when a changed job changed them.
+ */
+const answeredAfter = (
+  answered: ReadonlySet<Step>,
+  of: Step,
+  before: Draft,
+  after: Draft
+): Set<Step> => {
+  const done = new Set([...answered, of]);
+  const newJob = of === "job";
+  if (
+    after.name === "" ||
+    (newJob && after.name !== before.name) ||
+    (newJob && after.template !== before.template && !after.ownName)
+  ) {
+    done.delete("name");
+  }
+  if (newJob && after.instructions !== before.instructions) {
+    done.delete("instructions");
+  }
+  return done;
+};
+
+/** The starting point whose key is `key`. */
+const templateOf = (key: string | undefined) =>
+  agentTemplates.find((each) => each.key === key);
 
 /** The words each question, choice and answer is said in. */
 const useWording = () => {
@@ -218,138 +259,138 @@ const useWording = () => {
       palette: () => paletteNames[draft.palette],
       audience: () => audienceNames[draft.audience],
       schedule: () => scheduleNames[draft.schedule],
-      instructions: () =>
-        draft.instructions === "" ? t`Nothing more` : draft.instructions,
+      // Named, never shown as their source: a starting point's are Markdown
+      // with headings, and the person's own may run over lines.
+      instructions: () => {
+        if (draft.instructions === "") {
+          return t`Nothing more`;
+        }
+        return draft.ownInstructions
+          ? t`What you wrote`
+          : t`What the starting point says`;
+      },
     };
     return byStep[step]();
   };
+  return { paletteNames, scheduleNames, audienceNames, short, answerOf };
+};
+
+/** The question as the chat asks one (`ChatAsked`), its call named by `callId`. */
+const chatAskedOf = (asked: Asked, callId: string): ChatAsked => {
+  const recommended = asked.options.findIndex(
+    (option) => option.recommended === true
+  );
   return {
-    paletteNames,
-    scheduleNames,
-    audienceNames,
-    short,
-    answerOf,
+    callId,
+    questions: [
+      {
+        kind: "choice",
+        question: asked.question,
+        // Grasp's refusal describes the question asked again, so it is read with it.
+        ...(asked.refusal === undefined ? {} : { header: asked.refusal }),
+        options: asked.options.map(({ label, description }) =>
+          description === undefined ? { label } : { label, description }
+        ),
+        ...(recommended === -1 ? {} : { recommended }),
+      },
+    ],
   };
 };
 
-/** The agent taking form: its Orb, listening, and its name and job once said. */
-const Forming = ({ draft }: { draft: Draft }) => {
-  const { t } = useLingui();
-  return (
-    <Card>
-      <CardMedia>
-        <span {...stylex.props(styles.stage)}>
-          <AgentOrb
-            aria-label={draft.name === "" ? t`The new agent` : draft.name}
-            follow
-            live
-            palette={draft.palette}
-            size="xl"
-            state="listen"
-            turnOn={draft.palette}
-          />
-        </span>
-      </CardMedia>
-      {draft.name === "" && draft.job === "" ? null : (
-        <span {...stylex.props(styles.words)}>
-          {draft.name === "" ? null : <CardTitle>{draft.name}</CardTitle>}
-          {draft.job === "" ? null : (
-            <CardDescription>{draft.job}</CardDescription>
-          )}
-        </span>
-      )}
-    </Card>
+/** One line of the conversation, as a chat's thread draws it (chat/thread.tsx). */
+const ConversationLine = ({ line }: { line: Line }) =>
+  line.from === "grasp" ? (
+    <Message aria-label="Grasp">
+      <MessageContent>
+        <MessageResponse streaming={false}>{line.text}</MessageResponse>
+      </MessageContent>
+    </Message>
+  ) : (
+    <Message align="end">
+      <MessageContent>
+        <Bubble align="end" variant="secondary">
+          <BubbleContent>{line.text}</BubbleContent>
+        </Bubble>
+      </MessageContent>
+    </Message>
   );
-};
 
-/** One question as the Questionnaire's item: its options as choices, words of one's own, or both. */
-const AskedItem = ({
+/**
+ * A new agent's chat as a chat's own page: the agent at its top-left, its
+ * Orb (decoration: the heading's name is its words) and its `name`, New
+ * agent until it has one; under it the chat's column.
+ */
+const NewAgentFrame = ({
+  palette,
   name,
-  asked,
-  answer,
-  keep,
-  taken,
+  children,
 }: {
-  name: Step;
-  asked: Asked;
-  answer: QuestionAnswer;
-  keep: (next: QuestionAnswer) => void;
-  /** The name written is another agent's. */
-  taken: boolean;
+  palette: AgentPalette;
+  name: string | undefined;
+  children?: ReactNode;
 }) => {
   const { t } = useLingui();
-  const words =
-    asked.kind === "text" || asked.other !== false ? (
-      <QuestionnaireInput
-        {...(asked.kind === "text" ? {} : { "aria-label": asked.otherLabel })}
-        onValueChange={(value) => {
-          keep({ values: [], other: asked.kind !== "text", words: value });
-        }}
-        placeholder={asked.placeholder ?? asked.otherLabel}
-        value={answer.other || asked.kind === "text" ? answer.words : ""}
-      />
-    ) : null;
   return (
-    <QuestionnaireItem
-      invalid={taken}
-      name={name}
-      required={name !== "instructions"}
-    >
-      <QuestionnaireTitle>{asked.question}</QuestionnaireTitle>
-      {asked.options === undefined ? null : (
-        <QuestionnaireChoices columns={asked.columns ?? 1}>
-          {asked.options.map((option) => (
-            <QuestionnaireChoice
-              checked={!answer.other && answer.values.includes(option.value)}
-              key={option.value}
-              onCheckedChange={(checked) => {
-                if (checked) {
-                  keep({ values: [option.value], other: false, words: "" });
-                }
-              }}
-              recommended={option.recommended === true}
-              value={option.value}
-            >
-              {name === "job" ? (
-                <Text
-                  as="span"
-                  color="default"
-                  size="sm"
-                  weight="medium"
-                  style={styles.option}
-                  truncate
-                >
-                  {option.label}
-                </Text>
-              ) : (
-                option.label
-              )}
-              {option.description === undefined ? null : (
-                <QuestionnaireChoiceDescription>
-                  {option.description}
-                </QuestionnaireChoiceDescription>
-              )}
-            </QuestionnaireChoice>
-          ))}
-        </QuestionnaireChoices>
-      )}
-      {words}
-      <QuestionnaireError>
-        {taken ? t`Another agent has this name` : undefined}
-      </QuestionnaireError>
-    </QuestionnaireItem>
+    <div {...stylex.props(styles.page)}>
+      <CrumbBand>
+        <h1 data-slot="new-agent-head" {...stylex.props(styles.head)}>
+          <AgentOrb
+            live
+            palette={palette}
+            size="sm"
+            state="listen"
+            style={styles.orb}
+            turnOn={palette}
+          />
+          <span {...stylex.props(styles.name)}>{name ?? t`New agent`}</span>
+        </h1>
+      </CrumbBand>
+      <section aria-label={t`New agent`} {...stylex.props(chatColumn.column)}>
+        {children}
+      </section>
+    </div>
   );
 };
 
-/** The new agent's page: the questions, the agent taking form, and the summary in a Drawer. */
-export const NewAgent = ({
+/**
+ * The colours the head starts in before core has answered: those of the
+ * starting point's first name, which the draft takes unless another agent
+ * has that name already.
+ */
+const startingPalette = (
+  key: string | undefined,
+  i18n: ReturnType<typeof useLingui>["i18n"]
+): AgentPalette => {
+  const first = templateOf(key)?.names[0];
+  return first === undefined ? stephensPalette : paletteFrom(i18n._(first));
+};
+
+/** What the head shows of the new agent: its colours, and its name once it has one. */
+interface Head {
+  palette: AgentPalette;
+  name: string | undefined;
+}
+
+/** What the page reads from core before Grasp asks. */
+export interface NewAgentData {
+  /** The names other agents have. */
+  taken: readonly string[];
+  /** Whether the company lets people have agents of their own. */
+  ownOn: boolean;
+}
+
+/** The chat with Grasp that asks what the new agent should be, and makes it. */
+const NewAgentChat = ({
   initialTemplate,
+  onHead,
   personId,
   taken,
   company,
   own,
 }: {
   initialTemplate?: string | undefined;
+  /** Tells the page's head the agent's colours and name as they change. */
+  onHead: (head: Head) => void;
   /** The person making it: a schedule chosen here works for them. */
   personId: string;
   /** The names other agents have: core keeps each name to one agent, in any case or accent. */
@@ -362,32 +403,13 @@ export const NewAgent = ({
   const { t, i18n } = useLingui();
   const words = useWording();
   const navigate = useNavigate();
-  const { failure, run } = useCoreAction();
-  const [draft, setDraft] = useState<Draft>({
-    template: initialTemplate,
-    job: "",
-    name: "",
-    palette: stephensPalette,
-    schedule: "asked",
-    instructions: "",
-    // An admin's starts as the company's.
-    audience: company ? "everyone" : "me",
-  });
-  const [at, setAt] = useState(0);
-  const [answers, setAnswers] = useState<Partial<Record<Step, QuestionAnswer>>>(
-    {}
-  );
-  const [reviewing, setReviewing] = useState(false);
-  // The agent once made, while its other saves are still to go through.
-  const [created, setCreated] = useState<Agent>();
-  // Only one of the company's is asked who may ask it and when it works.
-  const asked = steps.filter(
-    (each) =>
-      (each !== "audience" || company) &&
-      (each !== "schedule" || draft.audience !== "me")
-  );
-  const step: Step = asked[at] ?? "instructions";
-  const template = agentTemplates.find(({ key }) => key === draft.template);
+  const { busy, clear, failure, run } = useCoreAction();
+  const jobQuestion = t`What should it do? Pick a starting point or say it in your own words.`;
+  const opening: Line = {
+    id: 0,
+    from: "grasp",
+    text: t`Let's make a new agent. I'll ask a few short questions, one at a time.`,
+  };
   const isTaken = (name: string): boolean =>
     taken.some(
       (other) =>
@@ -395,231 +417,284 @@ export const NewAgent = ({
         0
     );
   /** The names the starting point suggests that no other agent has. */
-  const freeNames = (from: typeof template): string[] =>
-    (from?.names ?? [])
+  const freeNames = (key: string | undefined): string[] =>
+    (templateOf(key)?.names ?? [])
       .map((name) => i18n._(name))
       .filter((name) => !isTaken(name));
 
-  const keep = (next: QuestionAnswer, where: Step = step) => {
-    setAnswers({ ...answers, [where]: next });
-    // The Orb takes a colour as it is pointed at, before Next.
-    const [value] = next.values;
-    const palette = agentPalettes.find((each) => each === value);
-    if (where === "palette" && palette !== undefined) {
-      setDraft({ ...draft, palette });
+  const empty: Draft = {
+    template: undefined,
+    job: "",
+    name: "",
+    palette: stephensPalette,
+    schedule: "asked",
+    instructions: "",
+    ownName: false,
+    ownInstructions: false,
+    // An admin's starts as the company's.
+    audience: company ? "everyone" : "me",
+  };
+  /**
+   * The draft a starting point makes: its job, its colours, and, where the
+   * person hasn't said their own, the first of its names no other agent has
+   * (none when all are taken) and its instructions.
+   */
+  const fromTemplate = (from: Draft, key: string, colours: boolean): Draft => {
+    const chosen = templateOf(key);
+    if (chosen === undefined) {
+      return from;
     }
-  };
-
-  /** What a step's answer makes of the agent. */
-  const take = (given: QuestionAnswer, of: Step): Draft => {
-    const [value] = given.values;
-    const typed = given.words.trim();
-    // A colour of its own from its name, so two agents made in a row
-    // differ and none is Stephen's, until colours were chosen.
-    const chosenLook = answers.palette !== undefined;
-    const paletteFor = (name: string) =>
-      chosenLook ? draft.palette : paletteFrom(name);
-    const byStep: Record<Step, () => Draft> = {
-      job: () => {
-        const chosen = agentTemplates.find(({ key }) => key === value);
-        if (chosen === undefined || given.other) {
-          return {
-            ...draft,
-            template: undefined,
-            job: typed,
-            palette: paletteFor(draft.name),
-          };
-        }
-        // Another starting point brings its own name, unless this one's was kept.
-        const name =
-          chosen.key === draft.template && draft.name !== ""
-            ? draft.name
-            : (freeNames(chosen)[0] ?? "");
-        return {
-          ...draft,
-          template: chosen.key,
-          job: i18n._(chosen.job),
-          name,
-          palette: paletteFor(name),
-          instructions: instructionsOf(briefOf(chosen, i18n), i18n),
-        };
-      },
-      name: () => {
-        const name = given.other || value === undefined ? typed : value;
-        return { ...draft, name, palette: paletteFor(name) };
-      },
-      audience: () => ({
-        ...draft,
-        audience: value === "everyone" || value === "me" ? value : "nobody",
-      }),
-      schedule: () => ({
-        ...draft,
-        schedule: schedules.find((each) => each === value) ?? "asked",
-      }),
-      instructions: () => ({ ...draft, instructions: given.words.trim() }),
-      // The colour follows the choice as it is pointed at (keep).
-      palette: () => draft,
+    const name =
+      from.ownName || (chosen.key === from.template && from.name !== "")
+        ? from.name
+        : (freeNames(chosen.key)[0] ?? "");
+    return {
+      ...from,
+      template: chosen.key,
+      job: i18n._(chosen.job),
+      name,
+      // A colour of its own from its name, so two agents made in a row
+      // differ and none is Stephen's, until colours were chosen.
+      palette: colours ? from.palette : paletteFrom(name),
+      instructions: from.ownInstructions
+        ? from.instructions
+        : instructionsOf(briefOf(chosen, i18n), i18n),
     };
-    return byStep[of]();
   };
 
-  // Each question as the Questionnaire asks it.
+  // A starting point chosen on the Agents page is the first answer, given already.
+  const started = templateOf(initialTemplate);
+  const [draft, setDraft] = useState<Draft>(() =>
+    started === undefined ? empty : fromTemplate(empty, started.key, false)
+  );
+  const [lines, setLines] = useState<Line[]>(() =>
+    started === undefined
+      ? [opening]
+      : [
+          opening,
+          { id: 1, from: "grasp", text: jobQuestion },
+          { id: 2, from: "person", text: i18n._(started.label) },
+        ]
+  );
+  // The question asked now, or the whole agent to make (`ready`).
+  const [now, setNow] = useState<Step | "ready">(
+    started === undefined ? "job" : "name"
+  );
+  // The answers given, so a changed one goes back to the whole agent, and
+  // the name stands at the top only once it is given.
+  const [answered, setAnswered] = useState<ReadonlySet<Step>>(
+    () => new Set(started === undefined ? [] : ["job"])
+  );
+  // Each question asked anew is another call, so its choices start afresh.
+  const [round, setRound] = useState(0);
+  // Why the last answer couldn't be taken, over the question asked again.
+  const [refusal, setRefusal] = useState<string>();
+  // The agent once made, while its other saves are still to go through.
+  const [created, setCreated] = useState<Agent>();
+
+  // Only one of the company's is asked who may ask it and when it works.
+  const askedFor = (of: Draft): Step[] =>
+    steps.filter(
+      (each) =>
+        (each !== "audience" || company) &&
+        (each !== "schedule" || of.audience !== "me")
+    );
+
+  // Each question as Grasp asks it.
   const questionOf = (of: Step): Asked => {
     const byStep: Record<Step, () => Asked> = {
       job: () => ({
-        question: t`What should the agent do? Pick a starting point or say it in your own words.`,
-        kind: "single" as const,
-        columns: 2,
-        options: agentTemplates.map(({ key, label }): Option => ({
-          value: key,
-          label: i18n._(label),
-        })),
-        otherLabel: t`Something else`,
-      }),
-      name: (): Asked => {
-        const free = freeNames(template);
-        if (free.length === 0) {
-          return {
-            question: t`What should we call it?`,
-            kind: "text" as const,
-            placeholder: t`Invoice chaser`,
-          };
-        }
-        return {
-          question: t`What should we call it?`,
-          kind: "single" as const,
-          options: free.map((name, index): Option => ({
-            value: name,
-            label: name,
-            recommended: index === 0,
+        question: jobQuestion,
+        // The first-run page's starting points, in its order; the others
+        // are taken by their words.
+        options: agentTemplates
+          .filter(({ key }) => firstStartingPoints.includes(key))
+          .map(({ key, label }): Option => ({
+            value: key,
+            label: i18n._(label),
           })),
-          otherLabel: t`Another name`,
-        };
-      },
+        typedToo: agentTemplates
+          .filter(({ key }) => !firstStartingPoints.includes(key))
+          .map(({ key, label }): Option => ({
+            value: key,
+            label: i18n._(label),
+          })),
+      }),
+      name: () => ({
+        question: t`What should we call it?`,
+        options: freeNames(draft.template).map((name, index): Option => ({
+          value: name,
+          label: name,
+          recommended: index === 0,
+        })),
+      }),
       palette: () => ({
         question: t`Which colours should it have?`,
-        kind: "single" as const,
         options: agentPalettes.map((palette): Option => ({
           value: palette,
           label: words.paletteNames[palette],
+          recommended: palette === draft.palette,
         })),
-        other: false,
-        columns: 2 as const,
       }),
       audience: () => ({
         question: t`Who may ask it?`,
-        kind: "single" as const,
         options: [
           {
             value: "everyone",
             label: words.audienceNames.everyone,
-            description: t`Everyone in the company can ask it.`,
             recommended: true,
           },
           {
             value: "nobody",
             label: words.audienceNames.nobody,
-            description: t`You choose people and teams on its page`,
+            description: t`You choose who later.`,
           },
           ...(own
             ? [
                 {
                   value: "me",
                   label: words.audienceNames.me,
-                  description: t`Only you see and ask it. It does at most what Grasp may do for you.`,
+                  description: t`Only you see and ask it.`,
                 },
               ]
             : []),
         ],
-        other: false,
       }),
       schedule: () => ({
         question: t`Should it work on its own?`,
-        kind: "single" as const,
         options: schedules.map((each): Option => ({
           value: each,
           label: words.scheduleNames[each],
-          ...(each === "asked" ? { recommended: true } : {}),
           ...(each === "asked"
-            ? {}
+            ? { recommended: true }
             : {
-                description: t`It reads, and what it wants to change waits for you`,
+                description: t`Its changes wait for you.`,
               }),
         })),
-        other: false,
       }),
+      // Words alone, over lines (the agent's instruction file); keeping
+      // what it has is one press beside Send (`keepInstructions`).
       instructions: () => ({
-        question: t`Anything it should always know?`,
-        kind: "text" as const,
-        placeholder: t`What it should know and how it should work.`,
+        question: t`Anything it should always know? Say it in your own words.`,
+        options: [],
       }),
     };
-    return byStep[of]();
+    return { ...byStep[of](), ...(refusal === undefined ? {} : { refusal }) };
   };
+  /** The one press that keeps the instructions as they are: none, a starting point's, or the person's. */
+  const keepInstructions = words.answerOf("instructions", draft);
+  /** The one press that leaves it none, beside keeping those it has. */
+  const nothingMore = t`Nothing more`;
 
-  // Where the answer was never touched, the card starts from what the draft already holds.
-  const startingAnswer = (of: Step): QuestionAnswer => {
-    const byStep: Record<Step, () => QuestionAnswer> = {
+  /** What `given` makes of the agent at `of`; a reason Grasp says instead when it can't be taken. */
+  const take = (given: Given, of: Step): Draft | string => {
+    const typed = given.words.trim();
+    const chosenColours = answered.has("palette");
+    const byStep: Record<Step, () => Draft | string> = {
       job: () =>
-        draft.template === undefined
-          ? { values: [], other: draft.job !== "", words: draft.job }
-          : { values: [draft.template], other: false, words: "" },
+        given.value === undefined
+          ? {
+              ...draft,
+              template: undefined,
+              job: typed,
+              palette: chosenColours ? draft.palette : paletteFrom(draft.name),
+              // A starting point's instructions were for its job, not this one.
+              instructions: draft.ownInstructions ? draft.instructions : "",
+            }
+          : fromTemplate(draft, given.value, chosenColours),
       name: () => {
-        const offered = freeNames(template);
-        if (offered.length === 0) {
-          return { values: [], other: false, words: draft.name };
+        const name = given.value ?? typed;
+        if (isTaken(name)) {
+          return t`Another agent is called ${name}. What else should we call it?`;
         }
-        return offered.includes(draft.name)
-          ? { values: [draft.name], other: false, words: "" }
-          : { values: [], other: draft.name !== "", words: draft.name };
+        return {
+          ...draft,
+          name,
+          ownName: given.value === undefined,
+          palette: chosenColours ? draft.palette : paletteFrom(name),
+        };
       },
-      palette: () => ({
-        values: [draft.palette],
-        other: false,
-        words: "",
-      }),
-      audience: () => ({ values: [draft.audience], other: false, words: "" }),
-      schedule: () => ({ values: [draft.schedule], other: false, words: "" }),
-      instructions: () => ({
-        values: [],
-        other: false,
-        words: draft.instructions,
-      }),
+      palette: () => {
+        const palette = agentPalettes.find((each) => each === given.value);
+        return palette === undefined
+          ? t`Pick one of the colours, please.`
+          : { ...draft, palette };
+      },
+      audience: () => {
+        const audience = given.value;
+        return audience === "everyone" ||
+          audience === "nobody" ||
+          audience === "me"
+          ? { ...draft, audience }
+          : t`Pick one of the answers, please.`;
+      },
+      schedule: () => {
+        const schedule = schedules.find((each) => each === given.value);
+        return schedule === undefined
+          ? t`Pick one of the answers, please.`
+          : { ...draft, schedule };
+      },
+      // Keep pressed (no words), or its words typed: as they are.
+      instructions: () => {
+        if (typed === "" || says(typed, keepInstructions, i18n.locale)) {
+          return draft;
+        }
+        return says(typed, nothingMore, i18n.locale)
+          ? { ...draft, instructions: "", ownInstructions: false }
+          : { ...draft, instructions: typed, ownInstructions: true };
+      },
     };
     return byStep[of]();
   };
 
-  // What the questions show, touched or not, is what Next takes.
-  const shownAt = (each: Step): QuestionAnswer =>
-    answers[each] ?? startingAnswer(each);
-  const shown = shownAt(step);
-  const named =
-    shown.other || shown.values.length === 0
-      ? shown.words
-      : (shown.values[0] ?? "");
-  const nameTaken = step === "name" && isTaken(named);
-  const asking = questionOf(step);
-  const given =
-    asking.kind === "text"
-      ? shown.words.trim() !== ""
-      : shown.values.length > 0 || (shown.other && shown.words.trim() !== "");
-  // Next waits for an answer, and says why while it does.
-  const ready = !nameTaken && (step === "instructions" || given);
-  /** On to `next` (a step after this one takes this one's answer), or back. */
-  const moveTo = (next: string) => {
-    const going = asked.find((each) => each === next);
-    const index = going === undefined ? -1 : asked.indexOf(going);
-    if (index === -1) {
-      return;
+  const say = (...said: Omit<Line, "id">[]) => {
+    setLines((before) => [
+      ...before,
+      ...said.map((line, index) => ({ ...line, id: before.length + index })),
+    ]);
+  };
+
+  /**
+   * The person's answer to the question asked now: the choice they picked,
+   * or the one whose words they typed, or their own words. Grasp's question
+   * and their answer then stand in the conversation; an answer that can't be
+   * taken asks the question again under Grasp's reason. A changed job that
+   * changes the name or the instructions asks those again, and a name is
+   * asked again whenever there is none.
+   */
+  const answer = (text: string, given: readonly AskAnswer[]): boolean => {
+    if (now === "ready") {
+      return false;
     }
-    if (index > at) {
-      // Not on while the answer can't be taken (a name another agent has).
-      if (!ready) {
-        return;
-      }
-      setDraft(take(shown, step));
+    const asked = questionOf(now);
+    const [first] = given;
+    const index = first?.picked[0];
+    const ownWords = first?.own?.trim() ?? "";
+    const typed = [...asked.options, ...(asked.typedToo ?? [])].find((option) =>
+      says(option.label, ownWords, i18n.locale)
+    );
+    const picked = index === undefined ? undefined : asked.options[index];
+    const value = (ownWords === "" ? picked : typed)?.value;
+    const next = take(
+      { value, words: value === undefined ? ownWords : "" },
+      now
+    );
+    say(
+      { from: "grasp", text: asked.refusal ?? asked.question },
+      { from: "person", text: text === "" ? keepInstructions : text }
+    );
+    setRound(round + 1);
+    if (typeof next === "string") {
+      setRefusal(next);
+      return true;
     }
-    setAt(index);
+    setRefusal(undefined);
+    const done = answeredAfter(answered, now, draft, next);
+    setDraft(next);
+    setAnswered(done);
+    // On to the next question not answered yet, or the whole agent.
+    setNow(askedFor(next).find((each) => !done.has(each)) ?? "ready");
+    return true;
   };
 
   const make = async (): Promise<void> => {
@@ -676,7 +751,7 @@ export const NewAgent = ({
       return { agent, told };
     });
     if (made === undefined) {
-      // The button says it failed; why stands in the Drawer, from core.
+      // The button says it failed; why stands over the answers, from core.
       throw new Error("The agent wasn't made.");
     }
     // If the instructions failed to save, leave the editor in view for retry.
@@ -688,117 +763,205 @@ export const NewAgent = ({
     });
   };
 
-  const answered = asked.slice(0, reviewing ? asked.length : at);
+  // Reaching the whole agent, focus goes to it from the question that held
+  // it: it is said, and the next Tab is on its first Change.
+  const summaryPlace = useRef<HTMLFieldSetElement>(null);
+  useEffect(() => {
+    if (now === "ready") {
+      summaryPlace.current?.focus();
+    }
+  }, [now]);
+
+  const named = answered.has("name") && draft.name !== "";
+  const headName = named ? draft.name : undefined;
+  // Before paint: the head never shows other colours or name than the answers do.
+  useLayoutEffect(() => {
+    onHead({ palette: draft.palette, name: headName });
+  }, [onHead, draft.palette, headName]);
+  const { name } = draft;
+  const summary = askedFor(draft);
+  const here = t`Here is ${name}. Make it, or change an answer first.`;
+  const shown: Line[] =
+    now === "ready"
+      ? [
+          ...lines,
+          // Its own key: the lines a Change adds come after it.
+          { id: -1, from: "grasp", text: here },
+        ]
+      : lines;
   return (
-    <div {...stylex.props(pageText.text, styles.page)}>
-      <PageHeader title={t`New agent`} />
-      <div {...stylex.props(styles.column)}>
-        <AgentsOff />
-        <Forming draft={draft} />
-        {answered.length === 0 ? null : (
-          <KeyValueList
-            orientation="horizontal"
-            items={answered.map((each) => ({
-              id: each,
-              label: words.short[each],
-              value: words.answerOf(each, draft),
-            }))}
-          />
-        )}
-        {/* While the Drawer holds the whole agent, no question stands under it. */}
-        {reviewing ? null : (
-          <Questionnaire
-            item={step}
-            items={asked.map((each) => ({
-              name: each,
-              required: each !== "instructions",
-            }))}
-            onItemChange={moveTo}
-            onSubmit={(sent) => {
-              // The last question: its words, or nothing where it was skipped.
-              setDraft({
-                ...take(shown, step),
-                ...(sent[step] === undefined ? { instructions: "" } : {}),
-              });
-              setReviewing(true);
-            }}
-            style={styles.whole}
-          >
-            <QuestionnaireProgress>{t`Question`}</QuestionnaireProgress>
-            {asked.map((each) => (
-              <AskedItem
-                answer={shownAt(each)}
-                asked={questionOf(each)}
-                key={each}
-                keep={(next) => {
-                  keep(next, each);
-                }}
-                name={each}
-                taken={each === "name" && each === step && nameTaken}
-              />
-            ))}
-            <QuestionnaireActions>
-              <QuestionnairePrevious variant="ghost">
-                {t`Back`}
-              </QuestionnairePrevious>
-              <QuestionnaireSkip />
-              <QuestionnaireNext />
-              <QuestionnaireSubmit>{t`Review`}</QuestionnaireSubmit>
-            </QuestionnaireActions>
-          </Questionnaire>
-        )}
+    <>
+      <div {...stylex.props(styles.room)}>
+        <MessageScrollerProvider autoScroll>
+          <MessageScroller>
+            <MessageScrollerViewport aria-label={t`Messages`}>
+              <MessageScrollerContent>
+                {shown.map((line) => (
+                  <MessageScrollerItem
+                    key={line.id}
+                    messageId={String(line.id)}
+                  >
+                    <ConversationLine line={line} />
+                  </MessageScrollerItem>
+                ))}
+              </MessageScrollerContent>
+            </MessageScrollerViewport>
+          </MessageScroller>
+        </MessageScrollerProvider>
       </div>
-      <Drawer
-        onOpenChange={(open) => {
-          setReviewing(open);
-        }}
-        open={reviewing}
-      >
-        <DrawerContent>
-          <DrawerHeader>
-            <DrawerTitle>{draft.name}</DrawerTitle>
-            <DrawerDescription>{draft.job}</DrawerDescription>
-          </DrawerHeader>
-          <DrawerBody>
+      <div {...stylex.props(styles.foot)}>
+        {now === "ready" ? (
+          <fieldset
+            aria-label={here}
+            ref={summaryPlace}
+            tabIndex={-1}
+            {...stylex.props(styles.summary)}
+          >
             {/* Why it wasn't made, from core, above what to change. */}
             <AgentFailure>{failure}</AgentFailure>
             <ItemGroup separated aria-label={t`The new agent`}>
-              {asked.map((each, index) => (
-                <Item key={each} size="sm">
-                  <ItemContent>
-                    <ItemTitle>{words.short[each]}</ItemTitle>
-                    <ItemDescription>
-                      {words.answerOf(each, draft)}
-                    </ItemDescription>
-                  </ItemContent>
-                  <ItemActions>
-                    <Button
-                      onClick={() => {
-                        setReviewing(false);
-                        setAt(index);
-                      }}
-                      size="sm"
-                      variant="ghost"
-                    >
-                      {t`Change`}
-                    </Button>
-                  </ItemActions>
-                </Item>
-              ))}
+              {summary.map((each) => {
+                const question = words.short[each];
+                return (
+                  <Item key={each} size="sm">
+                    <ItemContent>
+                      <ItemTitle>{words.short[each]}</ItemTitle>
+                      <ItemDescription>
+                        {words.answerOf(each, draft)}
+                      </ItemDescription>
+                    </ItemContent>
+                    <ItemActions>
+                      <Button
+                        aria-label={t`Change: ${question}`}
+                        // Not while it is being made from the answers as they are.
+                        disabled={busy}
+                        focusableWhenDisabled={busy}
+                        tooltip={busy ? t`The agent is being made.` : undefined}
+                        onClick={() => {
+                          clear();
+                          setRound(round + 1);
+                          setRefusal(undefined);
+                          setNow(each);
+                        }}
+                        size="sm"
+                        variant="ghost"
+                      >
+                        {t`Change`}
+                      </Button>
+                    </ItemActions>
+                  </Item>
+                );
+              })}
             </ItemGroup>
-          </DrawerBody>
-          <DrawerFooter>
-            <DrawerClose>{t`Keep editing`}</DrawerClose>
-            <Button
-              errorText={t`Couldn't make it`}
-              loadingText={t`Making`}
-              onClick={make}
-            >
-              {t`Make agent`}
-            </Button>
-          </DrawerFooter>
-        </DrawerContent>
-      </Drawer>
-    </div>
+            <div {...stylex.props(styles.ready)}>
+              <Button
+                errorText={t`Couldn't make it`}
+                loadingText={t`Making`}
+                onClick={make}
+              >
+                {t`Make agent`}
+              </Button>
+            </div>
+          </fieldset>
+        ) : (
+          <AskedQuestions
+            asked={chatAskedOf(questionOf(now), `${now}-${round}`)}
+            busy={false}
+            failure={undefined}
+            focusOnShow
+            hidden={false}
+            key={`${now}-${round}`}
+            // No Type instead: each question takes the person's own words itself.
+            onSend={async (text, given) =>
+              await Promise.resolve(answer(text, given))
+            }
+          >
+            {now === "instructions" ? (
+              <Button onClick={() => answer("", [])} size="sm" variant="ghost">
+                {keepInstructions}
+              </Button>
+            ) : null}
+            {now === "instructions" && draft.instructions !== "" ? (
+              <Button
+                onClick={() =>
+                  answer(nothingMore, [{ picked: [], own: nothingMore }])
+                }
+                size="sm"
+                variant="ghost"
+              >
+                {nothingMore}
+              </Button>
+            ) : null}
+          </AskedQuestions>
+        )}
+      </div>
+    </>
+  );
+};
+
+/**
+ * The new agent's page, drawn at once: its head (the Orb and "New agent")
+ * needs nothing from core, so it is there as the page is, and the Orb that
+ * glides to it (styles.css `agent-new`) has it to land on, however long
+ * core takes. Grasp asks once core has answered what the page reads
+ * (`page`, handed on unawaited by its route); a read that failed is the
+ * page's failure, as any page's.
+ */
+export const NewAgent = ({
+  page,
+  initialTemplate,
+  personId,
+  company,
+}: {
+  page: Promise<Loaded<NewAgentData>>;
+  initialTemplate?: string | undefined;
+  /** The person making it: a schedule chosen here works for them. */
+  personId: string;
+  /** Whether they may make one for the company: its admins. */
+  company: boolean;
+}) => {
+  const { i18n, t } = useLingui();
+  const answer = useAnswered(page);
+  // What the page shows: the last read that answered. A read again (the
+  // router reads every page anew when something changes in the sidebar,
+  // and on Try again) is a new promise, unanswered at first; until it
+  // answers the page stays as it was, so the conversation isn't lost and a
+  // failed read keeps saying so. A read that fails after one that loaded
+  // doesn't end the conversation either: its answers are the person's, and
+  // the names it knew are enough, as core refuses a name taken since.
+  const [read, setRead] = useState<Loaded<NewAgentData>>();
+  const keeps = read?.state === "ready" && answer?.state !== "ready";
+  if (answer !== undefined && answer !== read && !keeps) {
+    setRead(answer);
+  }
+  const [head, setHead] = useState<Head>(() => ({
+    palette: startingPalette(initialTemplate, i18n),
+    name: undefined,
+  }));
+  if (read !== undefined && read.state !== "ready") {
+    return (
+      <PageNotLoaded
+        crumbs={[{ label: t`Agents`, to: "/agents" }, { label: t`New agent` }]}
+        page={read}
+      />
+    );
+  }
+  if (read !== undefined && !read.data.ownOn && !company) {
+    // Their organization turned agents of their own off: none to make here.
+    return <Navigate replace to="/agents" />;
+  }
+  return (
+    <NewAgentFrame palette={head.palette} name={head.name}>
+      {read === undefined ? null : (
+        <NewAgentChat
+          company={company}
+          initialTemplate={initialTemplate}
+          onHead={setHead}
+          own={read.data.ownOn}
+          personId={personId}
+          taken={read.data.taken}
+        />
+      )}
+    </NewAgentFrame>
   );
 };

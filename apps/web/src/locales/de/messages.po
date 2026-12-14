@@ -3010,11 +3010,11 @@ msgstr "Agent nicht gefunden"
 #: src/activity/audit-log.tsx
 #: src/agents/agent-page.tsx
 #: src/agents/agents-overview.tsx
+#: src/agents/new-agent.tsx
 #: src/agents/tabs.tsx
 #: src/frame/app-sidebar.tsx
 #: src/routes/_shell.agents.$agent.tsx
 #: src/routes/_shell.agents.index.tsx
-#: src/routes/_shell.agents.new.tsx
 msgid "Agents"
 msgstr "Agenten"
 
@@ -3471,8 +3471,8 @@ msgid "Another agent already has that name."
 msgstr "Ein anderer Agent hat diesen Namen bereits."
 
 #: src/agents/new-agent.tsx
-msgid "Another agent has this name"
-msgstr "Ein anderer Agent hat diesen Namen"
+msgid "Another agent is called {name}. What else should we call it?"
+msgstr "Ein anderer Agent heißt {name}. Wie sollen wir ihn sonst nennen?"
 
 #: src/apps/draft-changes.tsx
 msgid "Another App"
@@ -3485,10 +3485,6 @@ msgstr "Eine andere App nutzt diesen Link bereits. Wählen Sie einen anderen."
 #: src/error-words.ts
 msgid "Another link is waiting for your answer, or you just turned one down. Try again in a moment."
 msgstr "Ein anderer Link wartet auf Ihre Antwort, oder Sie haben gerade einen abgelehnt. Versuchen Sie es gleich noch einmal."
-
-#: src/agents/new-agent.tsx
-msgid "Another name"
-msgstr "Ein anderer Name"
 
 #: src/brain/sources-page.tsx
 msgctxt "how search found a memory"
@@ -3659,8 +3655,8 @@ msgid "Anyone who builds and has a role in {name} can now start a new app from i
 msgstr "Wer baut und eine Rolle in {name} hat, kann jetzt eine neue App damit beginnen. {name} selbst bleibt, wie es ist."
 
 #: src/agents/new-agent.tsx
-msgid "Anything it should always know?"
-msgstr "Gibt es etwas, das er immer wissen sollte?"
+msgid "Anything it should always know? Say it in your own words."
+msgstr "Gibt es etwas, das er immer wissen sollte? Sagen Sie es in Ihren eigenen Worten."
 
 #: src/activity/audit-event.tsx
 #: src/connections/request-app-dialog.tsx
@@ -4341,7 +4337,6 @@ msgid "Awaiting approval"
 msgstr "Wartet auf Freigabe"
 
 #: ../research/client/results.tsx
-#: src/agents/new-agent.tsx
 #: src/brain/back-button.tsx
 #: src/brain/brain-section.tsx
 #: src/connections/integrations-sidebar.tsx
@@ -4918,7 +4913,7 @@ msgstr "Cc"
 #: src/drafts/share-with-team.tsx
 #: src/settings/ai-providers.tsx
 msgid "Change"
-msgstr "Änderung"
+msgstr "Ändern"
 
 #: src/onboarding/ai-choice.tsx
 msgctxt "button"
@@ -4994,6 +4989,10 @@ msgstr "Ändern, was {alias} startet"
 #: src/error-words.ts
 msgid "Change who can use the company's first agent, and what it may do, on its own page under Access."
 msgstr "Wer den ersten Agenten des Unternehmens nutzen darf und was er tun darf, ändern Sie auf seiner eigenen Seite unter Zugriff."
+
+#: src/agents/new-agent.tsx
+msgid "Change: {question}"
+msgstr "Ändern: {question}"
 
 #: src/apps/app-data.tsx
 #: src/home/home-item-details.ts
@@ -8638,10 +8637,6 @@ msgstr "Alle in {team} können {label} in ihren eigenen Chats nutzen, mit allem,
 msgid "Everyone in the company"
 msgstr "Alle in der Firma"
 
-#: src/agents/new-agent.tsx
-msgid "Everyone in the company can ask it."
-msgstr "Alle im Unternehmen können ihn fragen."
-
 #: src/chat/brain-questions.tsx
 msgid "Everyone in the company reads your answer, with your name."
 msgstr "Alle im Unternehmen lesen Ihre Antwort, mit Ihrem Namen."
@@ -10583,6 +10578,10 @@ msgstr "Helfen Sie mir, eine E-Mail zu schreiben. Fragen Sie mich, an wen sie ge
 msgid "Helsinki"
 msgstr "Helsinki"
 
+#: src/agents/new-agent.tsx
+msgid "Here is {name}. Make it, or change an answer first."
+msgstr "Hier ist {name}. Erstellen Sie ihn oder ändern Sie zuerst eine Antwort."
+
 #: src/chat/plan-card.tsx
 msgid "Here's what Grasp will make"
 msgstr "Das wird Grasp bauen"
@@ -11329,7 +11328,6 @@ msgid "Invited someone"
 msgstr "Hat jemanden eingeladen"
 
 #: src/agents/agent-templates.ts
-#: src/agents/new-agent.tsx
 msgid "Invoice chaser"
 msgstr "Rechnungsjäger"
 
@@ -11525,10 +11523,6 @@ msgstr "Er liest nur. Was er ändern will, wartet im Chat dieser Person."
 msgid "It opens for the member who created it, the admins, and whoever it is shared with."
 msgstr "Es öffnet sich für das Mitglied, das es erstellt hat, die Admins und alle, mit denen es geteilt ist."
 
-#: src/agents/new-agent.tsx
-msgid "It reads, and what it wants to change waits for you"
-msgstr "Er liest, und was er ändern will, wartet auf Sie"
-
 #: src/settings/ai-providers.tsx
 msgid "It refused the call."
 msgstr "Er hat den Aufruf abgelehnt."
@@ -11694,6 +11688,10 @@ msgstr "Seine Apps konnten nicht geladen werden. Laden Sie die Seite neu."
 msgid "Its bindings"
 msgstr "Seine Bindungen"
 
+#: src/agents/new-agent.tsx
+msgid "Its changes wait for you."
+msgstr "Änderungen warten auf Sie."
+
 #: src/apps/draft-changes.tsx
 msgid "Its code can't be read"
 msgstr "Ihr Code kann nicht gelesen werden"
@@ -11852,7 +11850,6 @@ msgstr "Sprich einfach, wie mit einer Kollegin oder einem Kollegen."
 msgid "Keep each meeting to a few lines."
 msgstr "Fassen Sie jedes Meeting in wenigen Zeilen zusammen."
 
-#: src/agents/new-agent.tsx
 #: src/workflows/step-inspector.tsx
 msgid "Keep editing"
 msgstr "Weiter bearbeiten"
@@ -12276,6 +12273,10 @@ msgstr "Hat Webhook-Ereignisse verfallen lassen, auf die keine Ausführung gewar
 #: src/workflows/run-panel.tsx
 msgid "Let whoever builds this workflow know: they can see where it stopped and change it."
 msgstr "Sag der Person Bescheid, die diesen Workflow baut: Sie sieht, wo er angehalten hat, und kann ihn ändern."
+
+#: src/agents/new-agent.tsx
+msgid "Let's make a new agent. I'll ask a few short questions, one at a time."
+msgstr "Erstellen wir einen neuen Agenten. Ich stelle ein paar kurze Fragen, eine nach der anderen."
 
 #: src/interview/start.tsx
 msgid "Let’s start"
@@ -12998,6 +12999,7 @@ msgstr "Mermaid-Diagramm"
 msgid "Message actions"
 msgstr "Aktionen zur Nachricht"
 
+#: src/agents/new-agent.tsx
 #: src/chat/chat-body.tsx
 #: src/chat/thread.tsx
 msgid "Messages"
@@ -13549,7 +13551,6 @@ msgstr "Neu"
 #: src/agents/agent-empty.tsx
 #: src/agents/agents-overview.tsx
 #: src/agents/new-agent.tsx
-#: src/routes/_shell.agents.new.tsx
 msgid "New agent"
 msgstr "Neuer Agent"
 
@@ -15372,8 +15373,8 @@ msgid "Only you can use it."
 msgstr "Nur Sie können es nutzen."
 
 #: src/agents/new-agent.tsx
-msgid "Only you see and ask it. It does at most what Grasp may do for you."
-msgstr "Nur Sie sehen ihn und fragen ihn. Er tut höchstens, was Grasp für Sie tun darf."
+msgid "Only you see and ask it."
+msgstr "Nur Sie sehen und fragen ihn."
 
 #: src/agents/agents-overview.tsx
 msgid "Only you see and ask these."
@@ -16210,6 +16211,14 @@ msgstr "Wähle eine Idee oder nenne deine."
 msgid "Pick one"
 msgstr "Eine auswählen"
 
+#: src/agents/new-agent.tsx
+msgid "Pick one of the answers, please."
+msgstr "Bitte wählen Sie eine der Antworten."
+
+#: src/agents/new-agent.tsx
+msgid "Pick one of the colours, please."
+msgstr "Bitte wählen Sie eine der Farben."
+
 #: src/agents/agent-templates.ts
 msgid "Pick out the main points, the decisions and the deadlines."
 msgstr "Arbeiten Sie die Hauptpunkte, die Entscheidungen und die Fristen heraus."
@@ -16703,7 +16712,6 @@ msgstr "Abfragen von {app}"
 msgid "Queries, mutations and actions of {app}"
 msgstr "Abfragen, Mutationen und Aktionen von {app}"
 
-#: src/agents/new-agent.tsx
 #: src/workflows/step-inspector.tsx
 msgid "Question"
 msgstr "Frage"
@@ -17877,7 +17885,6 @@ msgstr "Zurückgegebene Felder"
 msgid "Returns"
 msgstr "Gibt zurück"
 
-#: src/agents/new-agent.tsx
 #: src/home/home-decision-body.tsx
 #: src/workflows/workflow-rows.tsx
 msgid "Review"
@@ -19839,7 +19846,6 @@ msgstr "Die Aussage einer Person"
 msgid "Someone's word"
 msgstr "Die Aussage einer Person"
 
-#: src/agents/new-agent.tsx
 #: src/onboarding/sources-step.tsx
 msgid "Something else"
 msgstr "Etwas anderes"
@@ -21235,6 +21241,10 @@ msgstr "Der Agent hat bereits ein anderes Dokument mit diesem Namen. Entfernen S
 #: src/chat/package-requests.tsx
 msgid "The agent asks for npm packages for {subject}"
 msgstr "Der Agent bittet um npm-Pakete für {subject}"
+
+#: src/agents/new-agent.tsx
+msgid "The agent is being made."
+msgstr "Der Agent wird erstellt."
 
 #: src/activity/audit-words.ts
 msgid "The agent looked something up"
@@ -25451,7 +25461,6 @@ msgid "What it sends"
 msgstr "Was es sendet"
 
 #: src/agents/agent-page.tsx
-#: src/agents/new-agent.tsx
 msgid "What it should know and how it should work."
 msgstr "Was er wissen und wie er arbeiten soll."
 
@@ -25513,8 +25522,8 @@ msgid "What should Grasp do there?"
 msgstr "Was soll Grasp dort tun?"
 
 #: src/agents/new-agent.tsx
-msgid "What should the agent do? Pick a starting point or say it in your own words."
-msgstr "Was soll der Agent tun? Wählen Sie einen Ausgangspunkt oder sagen Sie es in Ihren eigenen Worten."
+msgid "What should it do? Pick a starting point or say it in your own words."
+msgstr "Was soll er tun? Wählen Sie einen Ausgangspunkt oder sagen Sie es in Ihren eigenen Worten."
 
 #: src/apps/app-start.tsx
 msgid "What should this App do?"
@@ -25609,6 +25618,10 @@ msgstr "Was die Ausführung von Version {version} getan hat"
 #: src/settings/event-sources.tsx
 msgid "What the sender needs: the URL, and the secret it signs with."
 msgstr "Was der Absender braucht: die URL und das Geheimnis, mit dem er signiert."
+
+#: src/agents/new-agent.tsx
+msgid "What the starting point says"
+msgstr "Was der Ausgangspunkt vorgibt"
 
 #: src/agents/own-agents-admin.tsx
 msgid "What they cost couldn't be loaded."
@@ -25751,6 +25764,10 @@ msgstr "Was du über deine Arbeit erzählst, wird nur auf Teamebene geteilt, nie
 #: src/brain/memory-share.tsx
 msgid "What you shared"
 msgstr "Was Sie geteilt haben"
+
+#: src/agents/new-agent.tsx
+msgid "What you wrote"
+msgstr "Was Sie geschrieben haben"
 
 #: ../research/client/info.tsx
 msgid "What you’ll find here"
@@ -26742,8 +26759,8 @@ msgid "You cannot open this"
 msgstr "Das können Sie nicht öffnen"
 
 #: src/agents/new-agent.tsx
-msgid "You choose people and teams on its page"
-msgstr "Sie wählen Personen und Teams auf seiner Seite"
+msgid "You choose who later."
+msgstr "Sie wählen später, wer."
 
 #: src/error-words.ts
 msgid "You deleted a skill with this name before, so the name can't be used again. Choose another name."

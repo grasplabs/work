@@ -21,6 +21,7 @@ import * as stylex from "@stylexjs/stylex";
 import { Link } from "@tanstack/react-router";
 import { useId } from "react";
 
+import { pageTransitionAs, useCodeAhead } from "../navigation.ts";
 import { agentCardMarker } from "./agent-card.stylex.ts";
 import { useCardGaze } from "./card-gaze.tsx";
 import { AgentOrb } from "./orb/agent-orb.tsx";
@@ -208,9 +209,12 @@ export const NewAgentCard = ({
   line: string;
   disabledReason?: string | undefined;
 }) => {
+  // The new agent's page is there before the card is pressed, so its Orb
+  // glides at once (navigation.ts).
+  useCodeAhead("/_shell/agents/new");
   const badge = (
     <span aria-hidden="true" {...stylex.props(agentCardStyles.orb)}>
-      <span {...stylex.props(styles.makeBadge)}>
+      <span data-slot="agent-card-new-orb" {...stylex.props(styles.makeBadge)}>
         <Icon icon={PlusIcon} />
       </span>
     </span>
@@ -248,6 +252,8 @@ export const NewAgentCard = ({
     <Link
       data-slot="agent-card-new"
       to="/agents/new"
+      // Its badge becomes the new agent's Orb at the chat's top-left (styles.css `agent-new`).
+      {...pageTransitionAs("agent-new")}
       {...stylex.props(
         agentCardMarker,
         agentCardStyles.desk,

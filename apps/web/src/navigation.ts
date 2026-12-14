@@ -1,5 +1,11 @@
 import type { Identity } from "@grasp-os/shared/rpc";
-import type { AnyRouter, NavigateOptions } from "@tanstack/react-router";
+import { useRouter } from "@tanstack/react-router";
+import type {
+  AnyRoute,
+  AnyRouter,
+  NavigateOptions,
+} from "@tanstack/react-router";
+import { useEffect } from "react";
 
 import { hasNotLoaded } from "./load-from-core.tsx";
 
@@ -85,6 +91,34 @@ export const readAheadFor = (
   if (router.options.defaultPreload !== preload) {
     router.update({ defaultPreload: preload });
   }
+};
+
+/**
+ * Loads the code of the page `routeId` ahead, while what opens it is on
+ * screen: the press then finds it there, with no pointer having rested on
+ * the link first (an instant click, a touch), and the page's view
+ * transition starts at once. Its code only: no loader runs, so core is
+ * asked nothing, for staff too. A file that fails here is the router's to
+ * ask for again as the page opens, and to say so. A router without the
+ * page (a test's) has nothing to load.
+ */
+export const useCodeAhead = (routeId: string): void => {
+  const router = useRouter();
+  useEffect(() => {
+    const page = new Map<string, AnyRoute>(
+      Object.entries(router.routesById)
+    ).get(routeId);
+    if (page === undefined) {
+      return;
+    }
+    void (async () => {
+      try {
+        await router.loadRouteChunk(page);
+      } catch {
+        // Asked for again as the page opens.
+      }
+    })();
+  }, [router, routeId]);
 };
 
 /**

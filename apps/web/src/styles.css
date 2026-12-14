@@ -243,6 +243,35 @@
   animation: none;
 }
 
+/*
+ * New agent pressed on the Agents page (`agent-new`: agents/agent-card.tsx,
+ * agents/agent-empty.tsx): where the new agent will be, the New agent card's
+ * badge or the first-run page's Orb, travels to the top-left of the chat that
+ * makes it (agents/new-agent.tsx) and becomes its Orb there, the one fading
+ * into the other on the interface's time and the ease of what arrives, while
+ * the rest of the page cross-fades. The Orb that lands is drawn as it mounts
+ * (orb/stage.ts `mountOrb`), so it is on the page when the page is captured.
+ * A browser that can't tell a transition's types apart starts none here
+ * (navigation.ts `pageTransitionAs`); under reduced motion the page changes
+ * with no transition at all (`transitionAs`).
+ */
+:root:active-view-transition-type(agent-new) [data-slot="agent-card-new-orb"],
+:root:active-view-transition-type(agent-new)
+  [data-slot="first-run-hero"]
+  [data-slot="agent-orb"],
+:root:active-view-transition-type(agent-new)
+  [data-slot="new-agent-head"]
+  [data-slot="agent-orb"] {
+  view-transition-name: new-agent-orb;
+}
+
+::view-transition-group(new-agent-orb),
+::view-transition-old(new-agent-orb),
+::view-transition-new(new-agent-orb) {
+  animation-duration: var(--damsko-duration-ui);
+  animation-timing-function: var(--damsko-ease);
+}
+
 @media (prefers-reduced-motion: reduce) {
   ::view-transition-old(root),
   ::view-transition-new(root),
@@ -255,7 +284,10 @@
   ::view-transition-new(chat-panel),
   ::view-transition-group(chat-panel-box),
   ::view-transition-old(chat-panel-box),
-  ::view-transition-new(chat-panel-box) {
+  ::view-transition-new(chat-panel-box),
+  ::view-transition-group(new-agent-orb),
+  ::view-transition-old(new-agent-orb),
+  ::view-transition-new(new-agent-orb) {
     animation: none;
   }
 }

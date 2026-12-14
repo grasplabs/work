@@ -1,7 +1,7 @@
 import { media } from "@grasp-os/ui/lib/tokens.stylex";
 import type { LayoutStyle } from "@grasp-os/ui/lib/utils";
 import * as stylex from "@stylexjs/stylex";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 
 import type { OrbState } from "./engine.ts";
 import { orbColours } from "./palette.ts";
@@ -143,8 +143,10 @@ export const AgentOrb = ({
   const canvas = useRef<HTMLCanvasElement>(null);
   const [orb, setOrb] = useState<OrbHandle | null>(null);
   // What it mounts with; the colour follows later, the frame never does.
-  const firstSeen = useRef({ palette, roomy, state });
-  useEffect(() => {
+  const firstSeen = useRef({ palette, roomy, state, live });
+  // Mounted as the page is drawn, before it is shown or captured (a view
+  // transition's new page), so the Orb is on it from its first picture.
+  useLayoutEffect(() => {
     const element = canvas.current;
     const first = firstSeen.current;
     if (element === null) {
@@ -154,6 +156,7 @@ export const AgentOrb = ({
       colour: orbColours[first.palette],
       framing: first.roomy ? "room" : "solo",
       state: first.state,
+      live: first.live,
     });
     if (made === undefined) {
       return keep;

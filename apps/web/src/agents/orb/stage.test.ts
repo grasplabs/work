@@ -150,8 +150,8 @@ const layerNow = () => {
   return layer;
 };
 
-/** A canvas on the page, its box `size` px square (0: none, as when hidden). */
-const canvasOf = (size = 40) => {
+/** A canvas on the page, its box `size` px square (0: none, as when hidden), `top` px down the window. */
+const canvasOf = (size = 40, top = 0) => {
   const canvas = document.createElement("canvas");
   const context = contextOf(canvas);
   const box = { size };
@@ -161,7 +161,7 @@ const canvasOf = (size = 40) => {
   Object.defineProperty(canvas, "clientWidth", { get: () => box.size });
   Object.defineProperty(canvas, "clientHeight", { get: () => box.size });
   Object.defineProperty(canvas, "getBoundingClientRect", {
-    value: () => new DOMRect(0, 0, box.size, box.size),
+    value: () => new DOMRect(0, top, box.size, box.size),
   });
   document.body.append(canvas);
   return { canvas, box };
@@ -379,9 +379,133 @@ describe("the Orbs' stage", () => {
       bystander: countOf(bystander.canvas),
     }).toStrictEqual({
       watched: [true, true],
-      painted: [1, true],
+      // Each Orb mounted in it drew itself once, as it was mounted.
+      painted: [2, true],
       bystander: 1,
     });
+  });
+
+  it("draws an Orb as it is mounted where its box has a size on the screen, as its first frame would, and none elsewhere", () => {
+    const { canvas: drawn } = canvasOf();
+    const { canvas: unsized } = canvasOf(0);
+    // Further down a long page, out of the window.
+    const { canvas: below } = canvasOf(40, window.innerHeight + 400);
+    mountIn(drawn);
+    mountIn(unsized);
+    mountIn(below);
+    const atMount = {
+      drawn: countOf(drawn),
+      unsized: countOf(unsized),
+      below: countOf(below),
+      asked: frames.length,
+    };
+    const picture = pictureOf(drawn);
+    inView();
+    untilStill();
+    // The same still drawn by the frame loop alone, in a canvas mounted out of view.
+    const { canvas: later, box } = canvasOf(0);
+    mountIn(later);
+    box.size = 40;
+    inView();
+    untilStill();
+
+    const { canvas: alive } = canvasOf();
+    const live = mountOrb(alive, {
+      colour: "#2F6B4F",
+      framing: "solo",
+      state: "idle",
+      live: true,
+    });
+    if (live !== undefined) {
+      mounted.push(live);
+    }
+    const liveAtMount = countOf(alive);
+    inView();
+    framesFor(3);
+
+    expect({
+      atMount,
+      afterFrames: countOf(drawn),
+      belowOnceSeen: countOf(below),
+      belowSizedOnceSeen: below.width === drawn.width && below.width !== 300,
+      sameAsTheLoops: picture === pictureOf(later),
+      liveAtMount,
+      liveFrames: countOf(alive) - liveAtMount,
+    }).toStrictEqual({
+      // Drawn before any frame, and no frame asked for it.
+      atMount: {
+        drawn: 1,
+        unsized: 0,
+        below: 0,
+        asked: 0,
+      },
+      // The loop leaves the still it already has.
+      afterFrames: 1,
+      // Off the window: drawn by the loop once it is seen, as ever.
+      belowOnceSeen: 1,
+      belowSizedOnceSeen: true,
+      sameAsTheLoops: true,
+      // A live one drawn as it is mounted, then every frame as before.
+      liveAtMount: 1,
+      liveFrames: 3,
+    });
+  });
+
+  it("draws a live Orb as it is mounted already in its state, not easing into it after", () => {
+    const { canvas: idle } = canvasOf();
+    const { canvas: listens } = canvasOf();
+    for (const [canvas, state] of [
+      [idle, "idle"],
+      [listens, "listen"],
+    ] as const) {
+      const orb = mountOrb(canvas, {
+        colour: "#2F6B4F",
+        framing: "solo",
+        state,
+        live: true,
+      });
+      if (orb !== undefined) {
+        mounted.push(orb);
+      }
+    }
+    expect({
+      drawn: [countOf(idle), countOf(listens)],
+      listening: pictureOf(listens) !== pictureOf(idle),
+    }).toStrictEqual({ drawn: [1, 1], listening: true });
+  });
+
+  it("draws a live Orb under reduced motion once as it is mounted, the still the loop would draw", () => {
+    reduce = true;
+    const { canvas: alive } = canvasOf();
+    const live = mountOrb(alive, {
+      colour: "#2F6B4F",
+      framing: "solo",
+      state: "idle",
+      live: true,
+    });
+    if (live !== undefined) {
+      mounted.push(live);
+    }
+    const atMount = countOf(alive);
+    // The same Orb drawn by the loop alone: mounted with no size, then seen.
+    const { canvas: later, box } = canvasOf(0);
+    const loops = mountOrb(later, {
+      colour: "#2F6B4F",
+      framing: "solo",
+      state: "idle",
+      live: true,
+    });
+    if (loops !== undefined) {
+      mounted.push(loops);
+    }
+    box.size = 40;
+    inView();
+    untilStill();
+    expect({
+      atMount,
+      afterSeen: countOf(alive),
+      same: pictureOf(alive) === pictureOf(later),
+    }).toStrictEqual({ atMount: 1, afterSeen: 1, same: true });
   });
 
   it("gives back all it holds with its last Orb, and makes it again for the next", () => {
