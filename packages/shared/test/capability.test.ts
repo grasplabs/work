@@ -4,6 +4,7 @@ import { describe, expect, it } from "vite-plus/test";
 import { z } from "zod";
 
 import {
+  capabilityClaimsSchema,
   capabilityClockSkewMs,
   capabilityTtlMs,
   signCapability,
@@ -84,6 +85,28 @@ describe("capabilities", () => {
     await expect(
       signCapability(key, authority, withoutOrigin, now)
     ).rejects.toThrow(/origin/u);
+  });
+
+  it("are made for an agent only with the shared mailboxes pointed at it, an empty list for none", async () => {
+    // Connect holds an agent's mail calls to its own mailbox and these:
+    // nothing may sign or accept an agent's capability that leaves the
+    // list out. An App's names none; its permission says what it reaches.
+    const agent = acting("agent", "interactive");
+    await expect(signCapability(key, agent, scope, now)).rejects.toThrow(
+      /mailboxes/u
+    );
+    const claims = await verifyCapability(
+      [key],
+      await signCapability(key, agent, { ...scope, mailboxes: [] }, now),
+      scope,
+      now
+    );
+    expect(claims.mailboxes).toStrictEqual([]);
+    const { mailboxes: _left, ...unlisted } = claims;
+    expect({
+      agent: capabilityClaimsSchema.safeParse(unlisted).success,
+      app: capabilityClaimsSchema.safeParse({ ...unlisted, authority }).success,
+    }).toStrictEqual({ agent: false, app: true });
   });
 
   it("are refused when made with another key", async () => {
@@ -271,7 +294,16 @@ describe("capabilities", () => {
         async () =>
           await verifyCapability(
             [key],
-            await signCapability(key, by, { ...where, readOnly }, now),
+            await signCapability(
+              key,
+              by,
+              {
+                ...where,
+                readOnly,
+                ...(by.subject.type === "agent" ? { mailboxes: [] } : {}),
+              },
+              now
+            ),
             where,
             now
           )

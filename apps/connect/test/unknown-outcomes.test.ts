@@ -1,4 +1,3 @@
-import { signCapability } from "@grasp-os/shared/capability";
 import { unknownOutcomeKeySchema } from "@grasp-os/shared/connect";
 import type {
   ConnectionPerson,
@@ -19,6 +18,7 @@ import {
   originOf,
   outcome,
   ownAccount,
+  signedAs,
   someone,
 } from "./connect.ts";
 import type { Signed } from "./connect.ts";
@@ -121,7 +121,7 @@ const resolutionCapability = async (
   extra: Signed & { claim?: number } = {}
 ): Promise<string> => {
   const { claim = await claimOf(key), ...signed } = extra;
-  return await signCapability(env.CAPABILITY_SIGNING_KEY, authority, {
+  return await signedAs(authority, {
     origin: originOf(authority),
     classesOn: classesNow.classes,
     connectionId: key.connectionId,

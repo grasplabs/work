@@ -1,5 +1,4 @@
 import { connectorManifestSchema } from "@grasp-os/runtime/connector";
-import { signCapability } from "@grasp-os/shared/capability";
 import type { CompanyToolClass } from "@grasp-os/shared/connect";
 import { sha256Hex } from "@grasp-os/shared/encoding";
 import { authoritySchema } from "@grasp-os/shared/permissions";
@@ -23,6 +22,7 @@ import {
   mailboxAccount,
   outcome,
   ownAccount,
+  signedAs,
   someone,
 } from "./connect.ts";
 import {
@@ -327,7 +327,7 @@ describe("the Google Workspace connector's scoping", () => {
     await expect(own(invoices, [invoices])).resolves.toBe("ok");
   });
 
-  it("refuses every mail call of an agent whose capability carries no pointed mailboxes, while an App or a workflow run goes by its grant", async () => {
+  it("reads an agent's own mailbox with no shared mailbox pointed, while an App or a workflow run goes by its grant", async () => {
     const connection = await connected();
     const { userId, email } = connection.person;
     const labels = (mailbox: string) => ({
@@ -335,37 +335,11 @@ describe("the Google Workspace connector's scoping", () => {
       action: "gmail.users.labels.list",
       input: { userId: mailbox },
     });
-    // With the list, even an empty one, its own mailbox is read as before
-    // (its tool chosen for it, as for every agent's call here).
+    // With no shared mailbox pointed (`[]`), its own mailbox is read (its
+    // tool chosen for it, as for every agent's call here).
     await expect(
       outcome(callAs(agentFor(userId), labels(email), { mailboxes: [] }))
     ).resolves.toBe("ok");
-    const sent = google.sent.length;
-    // As a core path that left the list out would sign it: nothing goes
-    // out, not even for the person's own mailbox.
-    const unlisted = async (mailbox: string) =>
-      await outcome(
-        exports.default.call({
-          ...labels(mailbox),
-          capability: await signCapability(
-            env.CAPABILITY_SIGNING_KEY,
-            agentFor(userId),
-            {
-              origin: chatOrigin,
-              classesOn: classesNow.classes,
-              ...labels(mailbox),
-            }
-          ),
-        })
-      );
-    expect({
-      own: await unlisted(email),
-      further: await unlisted(invoices),
-    }).toStrictEqual({
-      own: "connect.mailbox_not_pointed",
-      further: "connect.mailbox_not_pointed",
-    });
-    expect(google.sent).toHaveLength(sent);
     // An App and an independent workflow's run are signed no list: their
     // grant, for the whole connection here, names what they reach.
     const run = authoritySchema.parse({
@@ -552,7 +526,7 @@ describe("the Google Workspace connector's scoping", () => {
         person: member,
         id: pendingActionId,
         inputHash: waiting?.inputHash ?? "",
-        capability: await signCapability(env.CAPABILITY_SIGNING_KEY, inChat, {
+        capability: await signedAs(inChat, {
           ...modify,
           idempotencyKey: waiting?.idempotencyKey,
           origin: chatOrigin,

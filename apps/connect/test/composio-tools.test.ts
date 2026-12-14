@@ -1,7 +1,6 @@
-import { signCapability } from "@grasp-os/shared/capability";
 import { composioConsentText } from "@grasp-os/shared/connect";
 import type { ComposioToolRule } from "@grasp-os/shared/connect";
-import { env, exports } from "cloudflare:workers";
+import { exports } from "cloudflare:workers";
 import { describe, expect, it } from "vite-plus/test";
 
 import { forgetComposioCatalog } from "../src/catalog.ts";
@@ -17,6 +16,7 @@ import {
   clientOrigin,
   composioSession,
   outcome,
+  signedAs,
   someone,
 } from "./connect.ts";
 import type { Call } from "./connect.ts";
@@ -501,7 +501,7 @@ describe("a Composio tool the admin marked as a read", () => {
       person: anna,
       id: held.id,
       inputHash: held.inputHash,
-      capability: await signCapability(env.CAPABILITY_SIGNING_KEY, inChat, {
+      capability: await signedAs(inChat, {
         connectionId,
         action: held.action,
         idempotencyKey: held.idempotencyKey,
@@ -562,7 +562,7 @@ describe("a Composio tool the admin marked as a read", () => {
         person: anna,
         id: held.id,
         inputHash: held.inputHash,
-        capability: await signCapability(env.CAPABILITY_SIGNING_KEY, inChat, {
+        capability: await signedAs(inChat, {
           connectionId,
           action: held.action,
           idempotencyKey: held.idempotencyKey,
