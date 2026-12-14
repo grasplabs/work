@@ -110,7 +110,7 @@ describe("reading the calendar's content for the Brain", () => {
               },
               content: {
                 type: "text",
-                text: "Title: Event a\nStart: 2026-12-08\nEnd: 2026-12-09\n\n",
+                text: "Format: calendar-v2\nTitle: Event a\nStart: 2026-12-08\nEnd: 2026-12-09\n\n",
               },
             },
           ],
@@ -166,7 +166,7 @@ describe("reading the calendar's content for the Brain", () => {
     const empty = new TextEncoder().encode(
       JSON.stringify({
         type: "text",
-        text: "Title: Event a\nStart: 2026-12-08\nEnd: 2026-12-09\n\n",
+        text: "Format: calendar-v2\nTitle: Event a\nStart: 2026-12-08\nEnd: 2026-12-09\n\n",
       })
     ).byteLength;
     described = new Map([
