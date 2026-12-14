@@ -2176,26 +2176,6 @@ export const listSourcesAs = async (
   };
 };
 
-/**
- * A page of what the syncs of connection `connectionId` kept that the
- * member `personId` may read, newest first, after `after` when given, each
- * with the opening of its text (`openedSourcesAs`). Only what the Brain's
- * own rule lets them read: naming a connection grants nothing. Refused
- * once they are no longer a member.
- */
-export const listSyncedSourcesAs = async (
-  env: BrainEnv & ReaderEnv,
-  personId: string,
-  connectionId: string,
-  { after }: { after?: SourcesAfter } = {}
-): Promise<{ sources: OpenedSource[]; next: SourcesAfter | null }> =>
-  await openedSourcesAs(
-    env,
-    personId,
-    [`sync:${checked(connectionIdSchema, connectionId)}/`],
-    after
-  );
-
 /** Where a page of a listing by what sources are about starts. */
 export interface AboutAfter {
   at: Date;

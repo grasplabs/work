@@ -238,11 +238,18 @@ interface ListedMessage {
   about: Extract<SyncAbout, { thread: string }>;
 }
 
-/** A thread that may wait for the person's answer: its messages, latest first. */
+/**
+ * A thread that may wait for the person's answer: its latest message, how
+ * many of its messages were read, and the cite keys of its latest few
+ * (`maxCitations`), latest first. Nothing more of its other messages is
+ * kept, so what a thread holds stays the same however long it is.
+ */
 interface Thread {
   key: string;
   connection: BriefConnection;
-  messages: ListedMessage[];
+  latest: ListedMessage;
+  messages: number;
+  cites: string[];
 }
 
 /** Whether `about` is a mail's facts. */
@@ -570,10 +577,12 @@ const threadsOf = async (
               ? `mail:${itemOf(source.source)}`
               : // oxlint-disable-next-line no-await-in-loop -- one hash at a time, in order
                 `mail:${connection.id}/${await sha256Hex(about.thread)}`;
-          const message = { connection, source, about };
           const known = threads.get(key);
           if (known !== undefined) {
-            known.messages.push(message);
+            known.messages += 1;
+            if (known.cites.length < homeBriefLimits.maxCitations) {
+              known.cites.push(citeKeyOf(source));
+            }
           } else if (!decided.has(key)) {
             // Listed latest first: a thread's first message read is its
             // latest, and says whether it may wait for them.
@@ -585,7 +594,13 @@ const threadsOf = async (
             const theirs =
               about.sent ?? (from !== null && connection.own.has(from));
             if (!theirs && !about.automated) {
-              threads.set(key, { key, connection, messages: [message] });
+              threads.set(key, {
+                key,
+                connection,
+                latest: { connection, source, about },
+                messages: 1,
+                cites: [citeKeyOf(source)],
+              });
             }
           }
         }
@@ -747,17 +762,12 @@ const repliesOf = async (
   }
 ): Promise<HomeBriefEntry[]> => {
   const reads = await inTurns(listed, async (thread) => {
-    const [latest] = thread.messages;
-    const read =
-      latest === undefined
-        ? null
-        : await reader.version({
-            source: latest.source.source,
-            version: latest.source.version,
-          });
-    return read === null || latest === undefined
-      ? []
-      : [{ thread, latest, text: read.text }];
+    const { latest } = thread;
+    const read = await reader.version({
+      source: latest.source.source,
+      version: latest.source.version,
+    });
+    return read === null ? [] : [{ thread, latest, text: read.text }];
   });
   const threads = reads.flat();
   if (threads.length === 0) {
@@ -771,7 +781,7 @@ const repliesOf = async (
     );
     return {
       thread: index + 1,
-      messages: thread.messages.length,
+      messages: thread.messages,
       from: addressOf(latest.about.from),
       toYou: to.some((address) => address !== null && fixed.own.has(address)),
       to: others.slice(0, recipientsMax),
@@ -815,9 +825,7 @@ const repliesOf = async (
     work: { platform: "home_briefing" },
     effort: "low",
     timeoutMs: briefTimeoutMs,
-    provenance: threads.flatMap(({ thread }) =>
-      thread.messages.map(({ source }) => citeKeyOf(source))
-    ),
+    provenance: threads.flatMap(({ thread }) => thread.cites),
     system: briefSystem,
     input: `<data>\n${fencedJson({ ...asked, threads: shown })}\n</data>`,
     schema: answerSchema,
@@ -836,21 +844,17 @@ const repliesOf = async (
       return [];
     }
     seen.add(thread);
-    const [latest] = picked.messages;
     return [
       {
         kind: "reply",
         key: picked.key,
         text: line,
-        at:
-          latest === undefined ? null : new Date(latest.about.at).toISOString(),
+        at: new Date(picked.latest.about.at).toISOString(),
         pending: false,
-        cites: picked.messages
-          .slice(0, homeBriefLimits.maxCitations)
-          .map(({ source }) => ({
-            key: citeKeyOf(source),
-            connectionId: picked.connection.id,
-          })),
+        cites: picked.cites.map((key) => ({
+          key,
+          connectionId: picked.connection.id,
+        })),
       },
     ];
   });
@@ -995,9 +999,7 @@ export const makeHomeBrief = async (
   const threads = reads
     .flatMap(({ mail }) => mail.threads)
     .toSorted(
-      (a, b) =>
-        Date.parse(b.messages[0]?.about.at ?? "") -
-        Date.parse(a.messages[0]?.about.at ?? "")
+      (a, b) => Date.parse(b.latest.about.at) - Date.parse(a.latest.about.at)
     )
     .slice(0, shortlistMax);
   const replies = await repliesOf(env, person, reader, threads, {

@@ -206,6 +206,7 @@ const dataOf = (request: SentRequest | undefined) => {
       you: z.array(z.string()),
       threads: z.array(
         z.object({
+          messages: z.int(),
           from: z.string().nullable(),
           toYou: z.boolean(),
           to: z.array(z.string()),
@@ -520,7 +521,7 @@ describe("a person's Home brief", slow, () => {
     });
   });
 
-  it("lists a thread once when it waits for the person, judged on more than its opening, and leaves out what they answered last or a machine sent", async () => {
+  it("lists a thread once when it waits for the person, judged on more than its opening, however long it is, and leaves out what they answered last or a machine sent", async () => {
     const me = await signedInApi(idp, "user");
     const { id: gmail } = await connectorConnection([], me.userId);
     const { id: outlook } = await connectorConnection([], me.userId);
@@ -568,8 +569,22 @@ describe("a person's Home brief", slow, () => {
       sent: true,
       body: "Friday works.",
     });
-    // A thread of two, the other side's last: what it asks is past its
+    // A thread of twelve, the other side's last: what it asks is past its
     // opening, under a long quote of headers.
+    const earlier: string[] = [];
+    for (let index = 0; index < 10; index += 1) {
+      // oxlint-disable-next-line no-await-in-loop -- kept one by one, as a sync keeps them
+      const key = await mail(gmail, {
+        at: hoursAgo(6 + index),
+        thread: "contract",
+        from: "bob@customer.test",
+        to: [mine],
+        subject: "Contract",
+        sent: false,
+        body: `An earlier word on the contract. marker-earlier-${index}`,
+      });
+      earlier.push(key);
+    }
     const asked1 = await mail(gmail, {
       at: hoursAgo(5),
       thread: "contract",
@@ -657,6 +672,7 @@ describe("a person's Home brief", slow, () => {
     const first = await make();
     const second = await make();
     const sent = JSON.stringify(asked()[0]?.body);
+    const told = dataOf(asked()[0]);
 
     expect({
       entries: first.entries,
@@ -674,7 +690,10 @@ describe("a person's Home brief", slow, () => {
         newsletter: sent.includes("marker-newsletter"),
         outlookMine: sent.includes("marker-outlook-mine"),
         spoof: sent.includes("marker-spoof"),
+        earlier: sent.includes("marker-earlier"),
       },
+      // Bob's thread: how many of its messages were read.
+      counted: told.threads[1]?.messages,
       sources: first.sources.map(({ items, more }) => ({ items, more })),
     }).toStrictEqual({
       entries: [
@@ -684,10 +703,11 @@ describe("a person's Home brief", slow, () => {
           text: "Bob asks you to sign page four.",
           at: hoursAgo(1).toISOString(),
           pending: false,
-          cites: [
-            { key: asked2, connectionId: gmail },
-            { key: asked1, connectionId: gmail },
-          ],
+          // Its latest messages, latest first, as many as an entry cites.
+          cites: [asked2, asked1, ...earlier.slice(0, 6)].map((key) => ({
+            key,
+            connectionId: gmail,
+          })),
         },
       ],
       keyOfThread: true,
@@ -699,7 +719,9 @@ describe("a person's Home brief", slow, () => {
         newsletter: false,
         outlookMine: false,
         spoof: true,
+        earlier: false,
       },
+      counted: 12,
       // Threads weighed: Gmail's spoofed one and Bob's, Outlook's Carol's.
       sources: [
         { items: 2, more: false },

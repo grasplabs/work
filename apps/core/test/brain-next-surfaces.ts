@@ -2676,60 +2676,6 @@ export const coreProbes = {
     );
     return asked;
   },
-  listSyncedSourcesAs: async ({ personId, hiddenVersions, markers }) => {
-    const list = async (
-      name: string,
-      connectionId: string,
-      after?: { addedAt: Date; source: SourceRef },
-      as = personId
-    ) =>
-      await answer(
-        name,
-        async () =>
-          await coreBrain.listSyncedSourcesAs(
-            env,
-            as,
-            connectionId,
-            after === undefined ? {} : { after }
-          )
-      );
-    // The connections the hidden versions were synced from: what the
-    // reader may read of each, and nothing of those.
-    const connections = [
-      ...new Set(
-        hiddenVersions.flatMap(({ source }) =>
-          source.producer === "sync"
-            ? [source.id.slice(0, source.id.indexOf("/"))]
-            : []
-        )
-      ),
-    ];
-    const asked: Answer[] = [];
-    for (const [index, connectionId] of connections.entries()) {
-      // oxlint-disable-next-line no-await-in-loop -- one listing at a time
-      asked.push(await list(`hidden sync connection ${index}`, connectionId));
-      for (const [at, { source }] of hiddenVersions.entries()) {
-        // oxlint-disable-next-line no-await-in-loop -- as above
-        const answered = await list(
-          `hidden sync connection ${index} after hidden source ${at}`,
-          connectionId,
-          { addedAt: pastAll, source }
-        );
-        asked.push(answered);
-      }
-    }
-    const some = connections[0] ?? "connection-none";
-    asked.push(
-      await list("of a connection named by the markers", markers.join("")),
-      await list("as someone who isn't a member", some, undefined, stranger()),
-      await list(
-        "after a moment named by the markers",
-        some,
-        unchecked({ addedAt: markers.join(" "), source: missingSource() })
-      )
-    );
-    return asked;
-  },
   ownSyncedReaderAs: async ({ personId, hiddenVersions, markers }) => {
     const aboutAs = async (
       connectionId: string,
