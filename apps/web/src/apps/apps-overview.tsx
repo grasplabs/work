@@ -187,10 +187,11 @@ export const AppsOverview = ({
   );
   const asked = query.trim();
   const needle = asked.toLocaleLowerCase();
-  const shown = reached(tab).filter(
-    ({ app }) =>
-      (standing === "any" || statusOf(app) === standing) &&
-      (needle === "" || app.name.toLocaleLowerCase().includes(needle))
+  const found = reached(tab).filter(
+    ({ app }) => needle === "" || app.name.toLocaleLowerCase().includes(needle)
+  );
+  const shown = found.filter(
+    ({ app }) => standing === "any" || statusOf(app) === standing
   );
   const tabName: Record<AppsTab, string> = {
     mine: t`My apps`,
@@ -204,10 +205,14 @@ export const AppsOverview = ({
     company: t`Your company has no apps here yet.`,
     all: t`There are no apps yet.`,
   };
+  // Said of what is true: no app by that name here at all, or apps by that
+  // name the filter leaves out, or apps the filter leaves out.
   let empty = none[tab];
-  if (asked !== "") {
+  if (asked !== "" && found.length === 0) {
     empty = t`No app is called “${asked}”.`;
-  } else if (standing !== "any" && reached(tab).length > 0) {
+  } else if (asked !== "") {
+    empty = t`The filter hides “${asked}”: choose Every app.`;
+  } else if (standing !== "any" && found.length > 0) {
     empty = t`No app here matches this filter.`;
   }
   return (
@@ -260,10 +265,22 @@ export const AppsOverview = ({
               }}
               value={[view]}
             >
-              <ToggleGroupItem aria-label={t`Grid`} value="grid">
+              <ToggleGroupItem
+                aria-label={t({
+                  message: "Grid",
+                  context: "apps laid out as tiles",
+                })}
+                value="grid"
+              >
                 <Icon icon={LayoutGridIcon} />
               </ToggleGroupItem>
-              <ToggleGroupItem aria-label={t`List`} value="list">
+              <ToggleGroupItem
+                aria-label={t({
+                  message: "List",
+                  context: "apps laid out as rows",
+                })}
+                value="list"
+              >
                 <Icon icon={ListIcon} />
               </ToggleGroupItem>
             </ToggleGroup>

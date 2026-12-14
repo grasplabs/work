@@ -11,6 +11,7 @@ import {
 import { IconTile } from "@grasp-os/ui/components/icon-tile";
 import { toast } from "@grasp-os/ui/components/toast";
 import {
+  createTooltipHandle,
   Tooltip,
   TooltipContent,
   TooltipTrigger,
@@ -43,9 +44,10 @@ import { motionVars } from "@grasp-os/ui/lib/vars.stylex";
 import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 import { Link, useRouter } from "@tanstack/react-router";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import type { ComponentProps, ReactNode } from "react";
 
+import { copyText } from "../copy.ts";
 import { ProcessTile } from "../workflows/business-process.tsx";
 import { RemoveAppDialog, removesApp } from "./app-remove.tsx";
 import { buildsApp, sharesApp } from "./app-role.ts";
@@ -272,32 +274,74 @@ const Shown = ({ overview }: { overview: AppOverview }) => {
 };
 
 /**
- * The App's name, the link that opens it. Cut to one line, its whole name
- * shows over it on hover and focus.
+ * Whether `element`'s words run past its box, watched ahead of any hover or
+ * focus (as Damsko's `Text` and `PanelTitle` do), so the first look at a
+ * cut name already shows it whole. Returns the clean-up.
  */
-const NameLink = ({ overview }: { overview: AppOverview }) => {
-  const { name, id } = overview.app;
-  const [cut, setCut] = useState(false);
-  const measure = (event: { currentTarget: HTMLElement }): void => {
-    const link = event.currentTarget;
-    setCut(link.scrollWidth > link.clientWidth);
+const watchCut = (element: HTMLElement, setCut: (cut: boolean) => void) => {
+  const observer = new ResizeObserver(() => {
+    setCut(element.scrollWidth > element.clientWidth);
+  });
+  observer.observe(element);
+  return () => {
+    observer.disconnect();
   };
+};
+
+/**
+ * What the name's tooltip describes the link by: nothing, as Damsko's `Text`
+ * does, for it only repeats the name the link already says, which a screen
+ * reader would otherwise read twice.
+ */
+const repeatsName = "";
+
+/**
+ * The App's name, a heading whose link opens the App. Cut to one line, its
+ * whole name shows over it on hover and focus. The tooltip stands beside
+ * the heading, joined to the link by its handle: kept in place while
+ * closed, its words inside the heading would say the name twice.
+ */
+const NameLink = ({
+  overview,
+  row,
+}: {
+  overview: AppOverview;
+  row: boolean;
+}) => {
+  const { name, id } = overview.app;
+  const [element, setElement] = useState<HTMLElement | null>(null);
+  const [cut, setCut] = useState(false);
+  // oxlint-disable-next-line react/hook-use-state -- made once, never set
+  const [handle] = useState(() => createTooltipHandle());
+  useEffect(
+    () =>
+      element === null || typeof ResizeObserver === "undefined"
+        ? undefined
+        : watchCut(element, setCut),
+    [element]
+  );
   return (
-    <Tooltip disabled={!cut}>
-      <TooltipTrigger asChild>
-        <Link
-          data-tile-link=""
-          onFocus={measure}
-          onPointerEnter={measure}
-          params={{ app: id }}
-          to="/apps/$app"
-          {...stylex.props(styles.link)}
-        >
-          {name}
-        </Link>
-      </TooltipTrigger>
-      {cut ? <TooltipContent>{name}</TooltipContent> : null}
-    </Tooltip>
+    <>
+      <h3
+        {...stylex.props(styles.name, row ? styles.rowName : styles.tileName)}
+      >
+        <TooltipTrigger asChild handle={handle}>
+          <Link
+            aria-describedby={repeatsName}
+            data-tile-link=""
+            params={{ app: id }}
+            ref={setElement}
+            to="/apps/$app"
+            {...stylex.props(styles.link)}
+          >
+            {name}
+          </Link>
+        </TooltipTrigger>
+      </h3>
+      <Tooltip disabled={!cut} handle={handle}>
+        <TooltipContent>{name}</TooltipContent>
+      </Tooltip>
+    </>
   );
 };
 
@@ -390,28 +434,33 @@ const AppMenu = ({
   } else if (!sharesApp(app)) {
     shareWhy = t`Restore it to share it.`;
   }
+  let editWhy: string | undefined;
+  if (!builds) {
+    editWhy = t`Only its builders can edit it.`;
+  } else if (status === "archived") {
+    editWhy = t`Restore it to edit it.`;
+  }
   let openWhy: string | undefined;
   if (status === "archived") {
     openWhy = t`An archived app doesn’t open.`;
   } else if (status !== "live" || !contents.pages) {
-    openWhy = t`It opens here once it is published with a page.`;
+    openWhy = t`Publish it with a page to open it.`;
   }
   let deleteWhy: string | undefined;
   if (!removesApp(app, viewer)) {
     deleteWhy =
       app.owner === viewer.userId || isAdmin(viewer.role)
         ? t`Archive it in its settings first.`
-        : t`Only its owner or an admin can delete it.`;
+        : t`Its owner or an admin can delete it.`;
   }
 
   const copyLink = async (): Promise<void> => {
     const address = new URL(`/apps/${id}`, window.location.origin).href;
-    try {
-      await navigator.clipboard.writeText(address);
+    if (await copyText(address)) {
       toast.success(t`Link copied`);
-    } catch {
-      toast.error(t`Could not copy the link. Try again.`);
+      return;
     }
+    toast.error(t`Copying didn't work`);
   };
 
   const acts: Act[] = [
@@ -454,7 +503,7 @@ const AppMenu = ({
     {
       label: t`Edit`,
       icon: PencilIcon,
-      why: builds ? undefined : t`Only its builders can edit it.`,
+      why: editWhy,
       render: (
         <Link params={{ app: id }} to="/apps/$app">
           {t`Edit`}
@@ -582,9 +631,7 @@ const AppTile = ({
         <span aria-hidden="true" {...stylex.props(styles.small)}>
           <Mark overview={overview} />
         </span>
-        <h3 {...stylex.props(styles.name, styles.rowName)}>
-          <NameLink overview={overview} />
-        </h3>
+        <NameLink overview={overview} row />
         <span {...stylex.props(styles.status)}>
           {words[statusOf(overview.app)]}
         </span>
@@ -606,9 +653,7 @@ const AppTile = ({
       <div aria-hidden="true" {...stylex.props(styles.ground)}>
         <Shown overview={overview} />
       </div>
-      <h3 {...stylex.props(styles.name, styles.tileName)}>
-        <NameLink overview={overview} />
-      </h3>
+      <NameLink overview={overview} row={false} />
       <span
         {...stylex.props(
           styles.control,

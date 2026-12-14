@@ -3330,7 +3330,7 @@ msgstr "Eine App für {name}"
 
 #: src/apps/app-tiles.tsx
 msgid "An archived app doesn’t open."
-msgstr "Eine archivierte App öffnet sich nicht."
+msgstr "Archiviert öffnet sie sich nicht."
 
 #: src/apps/app-status.tsx
 msgid "An archived App is kept as it is and goes offline: nobody opens its pages, its triggers stop and its unfinished runs are cancelled. A builder can restore it later."
@@ -3921,7 +3921,7 @@ msgstr "Archivieren und offline nehmen"
 
 #: src/apps/app-tiles.tsx
 msgid "Archive it in its settings first."
-msgstr "Archivieren Sie sie zuerst in ihren Einstellungen."
+msgstr "Archivieren Sie sie zuerst."
 
 #: src/chat/chat-window.tsx
 msgid "Archived"
@@ -6424,6 +6424,7 @@ msgstr "URL kopieren"
 msgid "Copy the URL of {name}"
 msgstr "URL von {name} kopieren"
 
+#: src/apps/app-tiles.tsx
 #: src/brain/interview-links.tsx
 #: src/brain/note-actions.tsx
 #: src/chat/chat-more.tsx
@@ -6478,10 +6479,6 @@ msgstr "Ließ sich nicht öffnen"
 #: src/apps/app-workflows.tsx
 msgid "Could not change"
 msgstr "Konnte nicht geändert werden"
-
-#: src/apps/app-tiles.tsx
-msgid "Could not copy the link. Try again."
-msgstr "Der Link konnte nicht kopiert werden. Versuchen Sie es noch einmal."
 
 #: src/apps/app-remove.tsx
 msgid "Could not delete"
@@ -10522,10 +10519,14 @@ msgstr "Alles klar, dann machen wir auf Deutsch weiter."
 msgid "Great, we’re using our built-in system. The AI is ready."
 msgstr "Alles klar, wir nutzen unser System. Die KI ist startklar."
 
-#: src/apps/apps-overview.tsx
 #: src/settings/backdrop-settings.tsx
 msgid "Grid"
 msgstr "Punktraster"
+
+#: src/apps/apps-overview.tsx
+msgctxt "apps laid out as tiles"
+msgid "Grid"
+msgstr "Raster"
 
 #: src/drafts/sharing.tsx
 #: src/routes/_shell.settings.members.tsx
@@ -11567,10 +11568,6 @@ msgstr "Er liest nur. Was er ändern will, wartet im Chat dieser Person."
 msgid "It opens for the member who created it, the admins, and whoever it is shared with."
 msgstr "Es öffnet sich für das Mitglied, das es erstellt hat, die Admins und alle, mit denen es geteilt ist."
 
-#: src/apps/app-tiles.tsx
-msgid "It opens here once it is published with a page."
-msgstr "Sie öffnet sich hier, sobald sie mit einer Seite veröffentlicht ist."
-
 #: src/settings/ai-providers.tsx
 msgid "It refused the call."
 msgstr "Er hat den Aufruf abgelehnt."
@@ -11788,6 +11785,10 @@ msgstr "Seine Nachrichten werden endgültig gelöscht, und jede Änderung, die s
 #: src/settings/add-connection/words.ts
 msgid "Its models are ready to use."
 msgstr "Die Modelle sind einsatzbereit."
+
+#: src/apps/app-tiles.tsx
+msgid "Its owner or an admin can delete it."
+msgstr "Das dürfen Inhaber und Admins."
 
 #: src/apps/draft-changes.tsx
 msgid "Its pages and server code may hand files people can read to the workflows it binds."
@@ -12476,13 +12477,14 @@ msgstr "Verweist auf"
 msgid "Lisbon"
 msgstr "Lissabon"
 
-#: src/apps/apps-overview.tsx
-msgid "List"
-msgstr "Liste"
-
 #: src/workflows/output-fields.tsx
 #: src/workflows/step-inspector.tsx
 msgctxt "a kind of value"
+msgid "List"
+msgstr "Liste"
+
+#: src/apps/apps-overview.tsx
+msgctxt "apps laid out as rows"
 msgid "List"
 msgstr "Liste"
 
@@ -15299,11 +15301,11 @@ msgstr "Nur die Ersteller"
 
 #: src/apps/app-tiles.tsx
 msgid "Only its builders can edit it."
-msgstr "Nur ihre Builder können sie bearbeiten."
+msgstr "Nur ihre Builder bearbeiten sie."
 
 #: src/apps/app-tiles.tsx
 msgid "Only its builders can share it."
-msgstr "Nur ihre Builder können sie teilen."
+msgstr "Nur ihre Builder teilen sie."
 
 #: src/apps/app-settings.tsx
 msgid "Only its builders change these settings."
@@ -15316,10 +15318,6 @@ msgstr "Nur seine Entwickler öffnen es, und seine Auslöser feuern nicht, bis e
 #: src/settings/ai-providers.tsx
 msgid "Only its last four characters are shown again."
 msgstr "Nur die letzten vier Zeichen werden wieder angezeigt."
-
-#: src/apps/app-tiles.tsx
-msgid "Only its owner or an admin can delete it."
-msgstr "Nur ihr Owner oder ein Admin kann sie löschen."
 
 #: src/brain/upload-files-dialog.tsx
 msgid "Only me"
@@ -16650,6 +16648,10 @@ msgid "Publish it to set its parameters."
 msgstr "Veröffentlichen Sie ihn, um seine Parameter festzulegen."
 
 #: src/apps/app-tiles.tsx
+msgid "Publish it with a page to open it."
+msgstr "Mit einer Seite veröffentlichen."
+
+#: src/apps/app-tiles.tsx
 #: src/apps/apps-overview.tsx
 msgctxt "an App's status"
 msgid "Published"
@@ -17833,8 +17835,12 @@ msgid "Restore it to change it again."
 msgstr "Stellen Sie sie wieder her, um sie erneut zu ändern."
 
 #: src/apps/app-tiles.tsx
+msgid "Restore it to edit it."
+msgstr "Zum Bearbeiten wiederherstellen."
+
+#: src/apps/app-tiles.tsx
 msgid "Restore it to share it."
-msgstr "Stellen Sie sie wieder her, um sie zu teilen."
+msgstr "Zum Teilen wiederherstellen."
 
 #: src/settings/member-suspension.tsx
 msgid "Restore the account in the directory, and Grasp lifts the suspension at its next daily read. To end their access for good, remove them."
@@ -21758,6 +21764,10 @@ msgstr "Der Text der Datei konnte gerade nicht gelesen werden. Hängen Sie sie g
 #: src/error-words.ts
 msgid "The file's text couldn't be read. Check that it opens, then upload it again."
 msgstr "Der Text der Datei konnte nicht gelesen werden. Prüfen Sie, ob sie sich öffnen lässt, und laden Sie sie dann erneut hoch."
+
+#: src/apps/apps-overview.tsx
+msgid "The filter hides “{asked}”: choose Every app."
+msgstr "Der Filter blendet „{asked}“ aus: Wählen Sie Alle Apps."
 
 #: ../research/client/info.tsx
 msgid "The first experiment is a spoken <0>interview with Stephen</0>, Grasp’s AI interviewer."

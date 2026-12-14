@@ -6424,6 +6424,7 @@ msgstr "Copy the URL"
 msgid "Copy the URL of {name}"
 msgstr "Copy the URL of {name}"
 
+#: src/apps/app-tiles.tsx
 #: src/brain/interview-links.tsx
 #: src/brain/note-actions.tsx
 #: src/chat/chat-more.tsx
@@ -6478,10 +6479,6 @@ msgstr "Could not be opened"
 #: src/apps/app-workflows.tsx
 msgid "Could not change"
 msgstr "Could not change"
-
-#: src/apps/app-tiles.tsx
-msgid "Could not copy the link. Try again."
-msgstr "Could not copy the link. Try again."
 
 #: src/apps/app-remove.tsx
 msgid "Could not delete"
@@ -10522,8 +10519,12 @@ msgstr "Great, we’ll continue in English."
 msgid "Great, we’re using our built-in system. The AI is ready."
 msgstr "Great, we’re using our built-in system. The AI is ready."
 
-#: src/apps/apps-overview.tsx
 #: src/settings/backdrop-settings.tsx
+msgid "Grid"
+msgstr "Grid"
+
+#: src/apps/apps-overview.tsx
+msgctxt "apps laid out as tiles"
 msgid "Grid"
 msgstr "Grid"
 
@@ -11567,10 +11568,6 @@ msgstr "It only reads. What it wants to change waits in that person's chat."
 msgid "It opens for the member who created it, the admins, and whoever it is shared with."
 msgstr "It opens for the member who created it, the admins, and whoever it is shared with."
 
-#: src/apps/app-tiles.tsx
-msgid "It opens here once it is published with a page."
-msgstr "It opens here once it is published with a page."
-
 #: src/settings/ai-providers.tsx
 msgid "It refused the call."
 msgstr "It refused the call."
@@ -11788,6 +11785,10 @@ msgstr "Its messages are deleted for good, and every change its agent holds for 
 #: src/settings/add-connection/words.ts
 msgid "Its models are ready to use."
 msgstr "Its models are ready to use."
+
+#: src/apps/app-tiles.tsx
+msgid "Its owner or an admin can delete it."
+msgstr "Its owner or an admin can delete it."
 
 #: src/apps/draft-changes.tsx
 msgid "Its pages and server code may hand files people can read to the workflows it binds."
@@ -12476,13 +12477,14 @@ msgstr "Links to"
 msgid "Lisbon"
 msgstr "Lisbon"
 
-#: src/apps/apps-overview.tsx
-msgid "List"
-msgstr "List"
-
 #: src/workflows/output-fields.tsx
 #: src/workflows/step-inspector.tsx
 msgctxt "a kind of value"
+msgid "List"
+msgstr "List"
+
+#: src/apps/apps-overview.tsx
+msgctxt "apps laid out as rows"
 msgid "List"
 msgstr "List"
 
@@ -15317,10 +15319,6 @@ msgstr "Only its builders open it, and its triggers don't fire, until it is shar
 msgid "Only its last four characters are shown again."
 msgstr "Only its last four characters are shown again."
 
-#: src/apps/app-tiles.tsx
-msgid "Only its owner or an admin can delete it."
-msgstr "Only its owner or an admin can delete it."
-
 #: src/brain/upload-files-dialog.tsx
 msgid "Only me"
 msgstr "Only me"
@@ -16650,6 +16648,10 @@ msgid "Publish it to set its parameters."
 msgstr "Publish it to set its parameters."
 
 #: src/apps/app-tiles.tsx
+msgid "Publish it with a page to open it."
+msgstr "Publish it with a page to open it."
+
+#: src/apps/app-tiles.tsx
 #: src/apps/apps-overview.tsx
 msgctxt "an App's status"
 msgid "Published"
@@ -17831,6 +17833,10 @@ msgstr "Restore"
 #: src/apps/app-workspace.tsx
 msgid "Restore it to change it again."
 msgstr "Restore it to change it again."
+
+#: src/apps/app-tiles.tsx
+msgid "Restore it to edit it."
+msgstr "Restore it to edit it."
 
 #: src/apps/app-tiles.tsx
 msgid "Restore it to share it."
@@ -21758,6 +21764,10 @@ msgstr "The file's text couldn't be read just now. Attach it again in a moment."
 #: src/error-words.ts
 msgid "The file's text couldn't be read. Check that it opens, then upload it again."
 msgstr "The file's text couldn't be read. Check that it opens, then upload it again."
+
+#: src/apps/apps-overview.tsx
+msgid "The filter hides “{asked}”: choose Every app."
+msgstr "The filter hides “{asked}”: choose Every app."
 
 #: ../research/client/info.tsx
 msgid "The first experiment is a spoken <0>interview with Stephen</0>, Grasp’s AI interviewer."

@@ -190,6 +190,14 @@ test("a builder finds an App in the list, opens it and uses its page with live d
   await page.getByRole("button", { name: "Filter", exact: true }).click();
   await page.getByRole("menuitemradio", { name: "Draft" }).click();
   await expect(tiles).toHaveCount(2);
+  // A published App searched for under that filter: the filter hides it,
+  // and the line says so and how to show it.
+  await search.fill(`payroll ${run}`);
+  await expect(tiles).toHaveCount(0);
+  await expect(page.getByRole("tabpanel")).toHaveText(
+    `The filter hides “payroll ${run}”: choose Every app.`
+  );
+  await search.fill(run);
   await page.getByRole("button", { name: "Filter: Draft" }).click();
   await page.getByRole("menuitemradio", { name: "Every app" }).click();
   await expect(tiles).toHaveCount(7);

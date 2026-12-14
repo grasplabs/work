@@ -63,7 +63,16 @@ export const RemoveAppDialog = ({
     await onRemoved();
   };
   return (
-    <AlertDialog onOpenChange={onOpenChange} open={open}>
+    <AlertDialog
+      onOpenChange={(next) => {
+        // Opened again, the dialog asks afresh: no failure from before.
+        if (!next) {
+          setFailure(undefined);
+        }
+        onOpenChange(next);
+      }}
+      open={open}
+    >
       <AlertDialogContent>
         <AlertDialogHeader>
           <AlertDialogTitle>{t`Delete ${name}?`}</AlertDialogTitle>

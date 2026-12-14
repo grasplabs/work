@@ -36,7 +36,7 @@ export const statusOf = (
 };
 
 /** What a builder can move an App along, as core's `apps` names it. */
-export type Transition = "archive" | "restore";
+type Transition = "archive" | "restore";
 
 /**
  * Asks before archiving: it takes the App offline and stops its runs,

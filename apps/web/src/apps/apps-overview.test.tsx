@@ -412,6 +412,76 @@ describe(AppsOverview, () => {
     ]);
   });
 
+  it("keeps an archived App's sharing and editing closed until it is restored, and lets its owner delete it", async () => {
+    const old = overview("Old desk", "2026-09-01T08:00:00.000Z", true, {
+      archived: true,
+    });
+    await shown([old]);
+
+    expect(said(await menuOf("Old desk"))).toStrictEqual([
+      { says: "Pin", to: null, open: true },
+      { says: "Share", to: null, open: false },
+      { says: "Copy link", to: null, open: true },
+      { says: "Open in a new tab", to: null, open: false },
+      { says: "Edit", to: null, open: false },
+      { says: "Settings", to: `/apps/${old.app.id}/settings`, open: true },
+      { says: "Delete", to: null, open: true },
+    ]);
+  });
+
+  it("shows a name too long for its tile in full the first time its link has focus", async () => {
+    const long =
+      "Stock count for the warehouse in Rotterdam and the shop floor";
+    // The page lays nothing out here: a link's words run past its box
+    // when its name is long, and each size watch hears the sizes once, as
+    // a browser's first does.
+    vi.spyOn(HTMLElement.prototype, "scrollWidth", "get").mockImplementation(
+      function scrollWidth(this: HTMLElement) {
+        return this.textContent.length * 8;
+      }
+    );
+    vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockReturnValue(200);
+    vi.stubGlobal(
+      "ResizeObserver",
+      class implements ResizeObserver {
+        #heard: ResizeObserverCallback;
+        constructor(heard: ResizeObserverCallback) {
+          this.#heard = heard;
+        }
+        observe() {
+          queueMicrotask(() => {
+            this.#heard([], this);
+          });
+        }
+        unobserve() {
+          this.#heard = () => {};
+        }
+        disconnect() {
+          this.#heard = () => {};
+        }
+      }
+    );
+    await shown([
+      overview(long, "2026-10-01T08:00:00.000Z", true),
+      overview("Fleet log", "2026-10-02T08:00:00.000Z", true),
+    ]);
+
+    await act(async () => {
+      document.body.dispatchEvent(
+        new KeyboardEvent("keydown", { key: "Tab", bubbles: true })
+      );
+      placeOf(long).querySelector("a")?.focus();
+      await Promise.resolve();
+    });
+    await settled();
+
+    expect(
+      [...document.querySelectorAll('[role="tooltip"]:not([hidden])')].map(
+        (tip) => tip.textContent
+      )
+    ).toStrictEqual([long]);
+  });
+
   it("copies an App's address from its menu", async () => {
     const writeText = vi.fn<(text: string) => Promise<void>>(async () => {
       await Promise.resolve();
@@ -605,7 +675,7 @@ describe(AppsOverview, () => {
     });
   });
 
-  it("filters the Apps by where they stand, and says when none in the view does", async () => {
+  it("filters the Apps by where they stand, and says when none in the view does, or when the filter hides what is searched", async () => {
     await shown([
       overview("Invoices", "2026-10-01T08:00:00.000Z", true),
       overview("Holidays", "2026-10-02T08:00:00.000Z", false),
@@ -614,13 +684,25 @@ describe(AppsOverview, () => {
     const drafts = names();
     await filterBy("Archived");
     const archived = { names: names(), line: line() };
+    await search("invoice");
+    const hidden = { names: names(), line: line() };
+    await search("payroll");
+    const nowhere = line();
+    await search("");
     await filterBy("Every app");
 
-    expect({ drafts, archived, every: names() }).toStrictEqual({
-      drafts: ["Holidays"],
-      archived: { names: [], line: "No app here matches this filter." },
-      every: ["Holidays", "Invoices"],
-    });
+    expect({ drafts, archived, hidden, nowhere, every: names() }).toStrictEqual(
+      {
+        drafts: ["Holidays"],
+        archived: { names: [], line: "No app here matches this filter." },
+        hidden: {
+          names: [],
+          line: "The filter hides “invoice”: choose Every app.",
+        },
+        nowhere: "No app is called “payroll”.",
+        every: ["Holidays", "Invoices"],
+      }
+    );
   });
 
   it("shows the Apps as a list of rows with where each stands, and keeps that choice for the next visit", async () => {
