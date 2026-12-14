@@ -141,7 +141,11 @@ const BrainBody = ({ page }: { page: BrainPage }) => {
       <div {...stylex.props(brainStyles.wideColumn)}>
         {page === "memory" || page === "opportunities" ? (
           // Its records as Items under the title; its pills come with the records they sort.
-          <PageSkeletonList descriptionLines={1} rows={6} variant="items" />
+          <PageSkeletonList
+            descriptionLines={page === "opportunities" ? 0 : 1}
+            rows={6}
+            variant="items"
+          />
         ) : null}
         {page === "sources" ? (
           // The search under the title, then the sources.

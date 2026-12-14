@@ -51,7 +51,7 @@ describe(descriptionOf, () => {
       ],
       inDutch: [
         "Outlook-e-mail, agenda en OneDrive-bestanden",
-        "Doorzoek en werk pagina's, wiki's en databases bij",
+        "Pagina's, wiki's en databases doorzoeken en bijwerken",
         "A toolkit.",
         "Notion's toolkit.",
         null,

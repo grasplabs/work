@@ -6705,7 +6705,7 @@ msgstr "Team maken"
 
 #: src/connections/descriptions.ts
 msgid "Create, review, and update team designs"
-msgstr "Maak, bekijk en werk teamontwerpen bij"
+msgstr "Teamontwerpen maken, bekijken en bijwerken"
 
 #: src/activity/audit-words.ts
 msgid "Created a collection"
@@ -18866,7 +18866,7 @@ msgstr "Alle ruimtes doorzoeken"
 
 #: src/connections/descriptions.ts
 msgid "Search and update pages, wikis, and databases"
-msgstr "Doorzoek en werk pagina's, wiki's en databases bij"
+msgstr "Pagina's, wiki's en databases doorzoeken en bijwerken"
 
 #: src/apps/apps-overview.tsx
 #: src/onboarding/connector-search.tsx
