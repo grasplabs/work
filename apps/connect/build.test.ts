@@ -15,6 +15,7 @@ import { inspect } from "node:util";
 
 import {
   declarationMethod,
+  nextContractRecord,
   recordedFixtures,
 } from "@grasp-os/runtime/connector";
 import type {
@@ -1462,6 +1463,67 @@ export default {
         declaredImport: [true, false],
         kitImport: [true, false],
       });
+    });
+  }
+);
+
+/** What a bundle holds of each connector's contracts: their majors. */
+const majorsSchema = z.array(
+  z.object({ majors: z.record(z.string(), z.int()).optional() })
+);
+
+/** The majors each connector `outFile` bundles serves its contracts at. */
+const bundledMajors = (outFile: string) =>
+  majorsSchema
+    .parse(
+      JSON.parse(
+        readFileSync(outFile, "utf-8")
+          .replace(/^export default /u, "")
+          .replace(/;\n$/u, "")
+      )
+    )
+    .map(({ majors }) => majors);
+
+describe(
+  "connect's build, serving each contract at the major the release's record gives it",
+  { timeout: 60_000 },
+  () => {
+    afterAll(removeFolders);
+
+    it("bundles the record's majors, refuses a record its connectors would change, and sets none for a test", async () => {
+      mkdirSync(scratch, { recursive: true });
+      const folder = mkdtempSync(path.join(scratch, "majors-"));
+      folders.push(folder);
+      const entry = path.join(folder, "connector.ts");
+      writeFileSync(entry, connector);
+      const outFile = path.join(folder, "connectors.js");
+      // As a test builds: no record, so every contract at its first.
+      const manifests = await buildConnectors([entry], outFile);
+      expect(bundledMajors(outFile)).toStrictEqual([undefined]);
+      const first = nextContractRecord({}, manifests);
+      const items = first["replayed.items"];
+      if (items === undefined) {
+        throw new Error("The connector serves no replayed.items");
+      }
+      // A record whose items contract rose twice since it was first served.
+      const record = { ...first, "replayed.items": { ...items, major: 3 } };
+      await buildConnectors([entry], outFile, { record });
+      expect(bundledMajors(outFile)).toStrictEqual([
+        Object.fromEntries(
+          Object.keys(first).map((family) => [
+            family,
+            family === "replayed.items" ? 3 : 1,
+          ])
+        ),
+      ]);
+      // One that doesn't yet hold a family these connectors serve: made
+      // from other code than what is built.
+      const { "replayed.items": _items, ...stale } = record;
+      await expect(
+        buildConnectors([entry], outFile, { record: stale })
+      ).rejects.toThrow(
+        `contracts.gen.json isn't the record of these connectors' contracts: run "vp run -r typegen" and commit it`
+      );
     });
   }
 );

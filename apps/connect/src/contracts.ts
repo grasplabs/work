@@ -47,7 +47,9 @@ import {
 // Composio, never serves the other's contract:
 //
 // - a native connection serves its connector's actions of one family, such
-//   as its `mail.*` tools, as `<connector>.<family>@1`, with the JSON
+//   as its `mail.*` tools, as `<connector>.<family>@<major>`, at the major
+//   the release's build set (build.ts, from contracts.gen.json; the first
+//   for a client's connector), with the JSON
 //   Schemas the connector's own schemas make of each action's input and
 //   output (runtime/connector's manifest, `generatedContracts`). Read from the
 //   release's manifests alone: nothing is loaded and no token is read;
@@ -83,7 +85,7 @@ const nativeContract = async (
   const served =
     connector === undefined
       ? undefined
-      : generatedContracts(connector.manifest).get(contract);
+      : generatedContracts(connector.manifest, connector.majors).get(contract);
   if (
     served === undefined ||
     connector?.manifest.provider !== connection.provider
@@ -183,7 +185,7 @@ export const connectorContracts = async (
   ) {
     return [];
   }
-  return [...generatedContracts(connector.manifest).keys()];
+  return [...generatedContracts(connector.manifest, connector.majors).keys()];
 };
 
 /** Most characters of a tool's description a search reads: its start. */
@@ -473,8 +475,8 @@ export const nativeOperation = (request: unknown): NativeOperation => {
   const input = canonicalOf(parsed.data.input);
   const output = canonicalOf(parsed.data.output);
   if (input !== undefined && output !== undefined) {
-    for (const { manifest } of nativeConnectors()) {
-      for (const [contract, served] of generatedContracts(manifest)) {
+    for (const { manifest, majors } of nativeConnectors()) {
+      for (const [contract, served] of generatedContracts(manifest, majors)) {
         for (const action of served.values()) {
           if (
             action.tool === tool &&

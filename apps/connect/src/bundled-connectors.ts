@@ -4,8 +4,13 @@ import {
   recordlessConnectors,
   shadowingConnectors,
 } from "@grasp-os/runtime/connector";
-import type { ConnectorManifest, SignIn } from "@grasp-os/runtime/connector";
+import type {
+  ConnectorManifest,
+  ContractMajors,
+  SignIn,
+} from "@grasp-os/runtime/connector";
 import { log } from "@grasp-os/shared/log";
+import { z } from "zod";
 
 import bundled from "#connectors";
 
@@ -16,11 +21,18 @@ import bundled from "#connectors";
 // connector carries its provider record (runtime/connector's sign-in.ts),
 // which is all connect knows of how to sign in to the app.
 
-/** A connector of this release: its manifest and its bundled module. */
+/**
+ * A connector of this release: its manifest, its bundled module, and the
+ * majors its contracts are served at (build.ts, from the release's
+ * record; none where a family is at its first).
+ */
 export interface NativeConnector {
   manifest: ConnectorManifest;
   code: string;
+  majors: ContractMajors;
 }
+
+const majorsSchema = z.record(z.string(), z.int().min(1)).default({});
 
 /** An app's provider record, and the connector that carries out its calls. */
 export interface AppRecord {
@@ -33,10 +45,15 @@ export interface AppRecord {
 
 /** The release's connectors by name. */
 const connectors = new Map<string, NativeConnector>();
-for (const { manifest, code } of bundled) {
+for (const { manifest, code, majors } of bundled) {
   const parsed = connectorManifestSchema.safeParse(manifest);
-  if (parsed.success) {
-    connectors.set(parsed.data.name, { manifest: parsed.data, code });
+  const parsedMajors = majorsSchema.safeParse(majors);
+  if (parsed.success && parsedMajors.success) {
+    connectors.set(parsed.data.name, {
+      manifest: parsed.data,
+      code,
+      majors: parsedMajors.data,
+    });
   } else {
     log.error("connectors.invalid_manifest", {});
   }
