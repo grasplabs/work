@@ -470,6 +470,29 @@ const HeldWarnings = ({
 };
 
 /**
+ * Returns the held field key to mark seen when expanding a draft's body/notes,
+ * only when the draft covers every property inside that field (`shownByDraft`).
+ */
+const coveredBodyKeyOf = (
+  action: HeldWriteItem["action"],
+  shownByDraft: ReadonlySet<string>
+): string | undefined => {
+  const shows = action.description?.shows;
+  const key = shows?.kind === "email" ? shows.body[0] : shows?.notes?.[0];
+  return key !== undefined && shownByDraft.has(key) ? key : undefined;
+};
+
+/** Top-level input keys whose `description.fields` value is a single string. */
+const describedStringKeysOf = (
+  action: HeldWriteItem["action"]
+): ReadonlySet<string> =>
+  new Set(
+    (action.description?.fields ?? [])
+      .filter(({ value }) => typeof value === "string")
+      .map(({ input }) => input)
+  );
+
+/**
  * A held write: confirming it is for what the person was shown, all of
  * it, through the binding it came by. Confirm waits, with why, while part
  * of it is unseen, and for good when the binding can no longer be read.
@@ -522,10 +545,8 @@ export const HeldWriteBody = ({
         typeof value === "string" &&
         value.trim().toLowerCase() === account)
   );
-  const bodyFieldKey =
-    action.description?.shows?.kind === "email"
-      ? action.description.shows.body[0]
-      : action.description?.shows?.notes?.[0];
+  const coveredBodyKey = coveredBodyKeyOf(action, shownByDraft);
+  const describedStringKeys = describedStringKeysOf(action);
   const files = (action.attachments ?? []).map(({ name }) => name);
   const count = files.length;
   const attached = formatList(files);
@@ -546,8 +567,8 @@ export const HeldWriteBody = ({
           draft={draft}
           now={now}
           onExpandBody={() => {
-            if (bodyFieldKey !== undefined) {
-              shown.onShowAll(bodyFieldKey);
+            if (coveredBodyKey !== undefined) {
+              shown.onShowAll(coveredBodyKey);
             }
           }}
         />
@@ -556,7 +577,9 @@ export const HeldWriteBody = ({
         <div {...stylex.props(styles.summaryBox)}>
           <SummaryList
             onShowAll={(key) => {
-              shown.onShowAll(key);
+              if (describedStringKeys.has(key)) {
+                shown.onShowAll(key);
+              }
             }}
             summary={summary}
           />

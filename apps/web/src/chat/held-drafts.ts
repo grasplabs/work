@@ -165,13 +165,12 @@ const dayOf = (text: string): Date => {
 
 /**
  * A time, as written: `at`, as `onClock` makes it; `clock`, its time of
- * day exactly as written; `seconds`, whether it names them; `offset`, the
- * offset it carries, exactly as written.
+ * day exactly as written; `offset`, the offset it carries, exactly as
+ * written.
  */
 interface Time {
   at: Date;
   clock: string;
-  seconds: boolean;
   offset: string | undefined;
 }
 
@@ -188,20 +187,16 @@ const timeOf = (text: string): Time => {
   return {
     at: onClock([year, month, day, hour, minute, second ?? "0"]),
     clock: time.clock ?? "",
-    seconds: second !== undefined,
     offset: time.offset,
   };
 };
 
 /**
  * One end of an event, as its draft shows it: its day, or its time on a
- * UTC clock (`at`); its time of day as written when it names seconds,
- * which the card then shows as it is (`written`); and the offset it
- * carries as written, `UTC` for `Z`.
+ * UTC clock (`at`), and the offset it carries as written, `UTC` for `Z`.
  */
 export interface EventTime {
   at: Date;
-  written: string | undefined;
   offset: string | undefined;
 }
 
@@ -226,18 +221,16 @@ const eventEnd = (
     return {
       when: {
         at: dayOf(atTime ?? atDay ?? ""),
-        written: undefined,
         offset: undefined,
       },
       allDay: true,
       zone: named,
     };
   }
-  const { at, clock, seconds, offset } = timeOf(atTime);
+  const { at, offset } = timeOf(atTime);
   return {
     when: {
       at,
-      written: seconds ? clock : undefined,
       offset: offset?.toUpperCase() === "Z" ? "UTC" : offset,
     },
     allDay: false,

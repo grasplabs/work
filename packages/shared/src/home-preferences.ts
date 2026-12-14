@@ -158,32 +158,20 @@ export const homeBriefLimits = {
  */
 export const homeBriefFormat = 5;
 
-/** An attendee's known invitation answer on a meeting card (null when unreported). */
-export const briefAttendeeResponseSchema = z.enum([
+/** An invitation answer on a meeting card (null on an attendee when unreported). */
+export const briefResponseSchema = z.enum([
   "organizer",
   "accepted",
   "tentative",
   "declined",
   "pending",
 ]);
-export type BriefAttendeeResponse = z.output<
-  typeof briefAttendeeResponseSchema
->;
-
-/** The person's own standing on a meeting card. */
-export const briefMyResponseSchema = z.enum([
-  "organizer",
-  "accepted",
-  "tentative",
-  "declined",
-  "pending",
-]);
-export type BriefMyResponse = z.output<typeof briefMyResponseSchema>;
+export type BriefResponse = z.output<typeof briefResponseSchema>;
 
 /** One attendee on a meeting card: cleaned display name and invitation answer (null when unknown). */
 export const briefAttendeeSchema = z.strictObject({
   name: z.string().min(1).max(homeBriefLimits.maxAttendeeLength),
-  response: briefAttendeeResponseSchema.nullable(),
+  response: briefResponseSchema.nullable(),
 });
 export type BriefAttendee = z.output<typeof briefAttendeeSchema>;
 
@@ -251,7 +239,7 @@ const briefEntrySchema = z.discriminatedUnion("kind", [
     /** Cleaned attendee display names and their invitation answers. */
     attendees: z.array(briefAttendeeSchema).max(homeBriefLimits.maxAttendees),
     /** The person's own standing on this meeting. */
-    myResponse: briefMyResponseSchema,
+    myResponse: briefResponseSchema,
     /** Whether the person has yet to answer the meeting's invitation. */
     pending: z.boolean(),
     /** Physical room or place (plain text, not a raw URL), or null. */

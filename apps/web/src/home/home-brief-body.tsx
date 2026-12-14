@@ -1,7 +1,6 @@
 import type {
   BriefAttendee,
-  BriefAttendeeResponse,
-  BriefMyResponse,
+  BriefResponse,
   HomeBriefEntry,
 } from "@grasp-os/shared/home-preferences";
 import { Avatar, AvatarFallback } from "@grasp-os/ui/components/avatar";
@@ -49,6 +48,7 @@ import * as stylex from "@stylexjs/stylex";
 import { useState } from "react";
 import type { ReactNode } from "react";
 
+import { cutOf } from "../chat/held-summary.ts";
 import { formatMeetingTime, formatSince } from "../format.ts";
 import { useMinute } from "../use-minute.ts";
 import { Why } from "../why-tooltip.tsx";
@@ -237,36 +237,7 @@ const styles = stylex.create({
   },
 });
 
-const descriptionCutLines = 3;
-const descriptionCutChars = 220;
-const lastPartWord = /\S+$/u;
-
 type MeetingEntry = Extract<HomeBriefEntry, { kind: "meeting" }>;
-
-/** Cuts a cleaned meeting description to a few calm non-empty lines, ending on a whole word. */
-const cutDescription = (text: string): { start: string; cut: boolean } => {
-  const taken: string[] = [];
-  let nonEmpty = 0;
-  for (const line of text.split("\n")) {
-    if (line.trim() !== "") {
-      if (nonEmpty >= descriptionCutLines) {
-        break;
-      }
-      nonEmpty += 1;
-    }
-    taken.push(line);
-  }
-  while (taken.at(-1)?.trim() === "") {
-    taken.pop();
-  }
-  const start = taken.join("\n").slice(0, descriptionCutChars);
-  if (start.length >= text.length) {
-    return { start: text, cut: false };
-  }
-  const inWord = /\S/u.test(text.charAt(start.length));
-  const whole = inWord ? start.replace(lastPartWord, "") : start;
-  return { start: (whole === "" ? start : whole).trimEnd(), cut: true };
-};
 
 /** Provider name for a validated conferencing link, or undefined for generic hosts. */
 const videoProviderOf = (joinUrl: string): string | undefined => {
@@ -331,7 +302,7 @@ const DetailRow = ({
 const AnswerBadge = ({
   response,
 }: {
-  response: Exclude<BriefAttendeeResponse, "organizer">;
+  response: Exclude<BriefResponse, "organizer">;
 }) => {
   const { t } = useLingui();
   if (response === "accepted") {
@@ -370,7 +341,7 @@ const AttendeesPill = ({
 }: {
   attendees: readonly BriefAttendee[];
   organizer: string | null;
-  myResponse: BriefMyResponse | null;
+  myResponse: BriefResponse | null;
 }) => {
   const { t } = useLingui();
   if (attendees.length === 0) {
@@ -450,7 +421,7 @@ const AttendeesPill = ({
 const DescriptionBlock = ({ text }: { text: string }) => {
   const { t } = useLingui();
   const [expanded, setExpanded] = useState(false);
-  const { start, cut } = cutDescription(text);
+  const { start, cut } = cutOf(text);
   return (
     <div {...stylex.props(styles.context)}>
       <p {...stylex.props(styles.description)}>
@@ -477,7 +448,7 @@ const DescriptionBlock = ({ text }: { text: string }) => {
 const PeopleRow = ({ entry }: { entry: MeetingEntry }) => {
   const { t } = useLingui();
   const organizerName = entry.organizer;
-  const ownAnswer: Exclude<BriefAttendeeResponse, "organizer"> | null =
+  const ownAnswer: Exclude<BriefResponse, "organizer"> | null =
     entry.myResponse === "pending" ||
     entry.myResponse === "tentative" ||
     entry.myResponse === "declined"

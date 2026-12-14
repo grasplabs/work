@@ -810,7 +810,9 @@ describe("a person's Home brief", slow, () => {
         "Title: Van Dijk renewal",
         "Start: 2027-03-27T11:00:00+01:00 (Europe/Amsterdam)",
         "End: 2027-03-27T11:30:00+01:00 (Europe/Amsterdam)",
-        "Attendees: Thomas Vermeer <thomas@acme.test>, sophie.bakker@acme.test, Click https://evil.test <hostile@evil.test>",
+        "Attendee: Thomas Vermeer <thomas@acme.test>",
+        "Attendee: sophie.bakker@acme.test",
+        "Attendee: Click https://evil.test <hostile@evil.test>",
         "",
         "Agenda notes.",
       ].join("\n"),
@@ -823,7 +825,7 @@ describe("a person's Home brief", slow, () => {
         "Subject: Outlook sync",
         "Start: 2027-03-28T13:00:00.0000000 UTC",
         "End: 2027-03-28T13:45:00.0000000 UTC",
-        "Attendees: Daan <daan@acme.test>",
+        "Attendee: Daan <daan@acme.test>",
         "",
         "",
       ].join("\n"),
@@ -2145,7 +2147,7 @@ describe("a person's Home brief", slow, () => {
     );
 
     // Outlook meeting (Subject: header): body stays plain text (never HTML-stripped),
-    // legacy comma Attendees with organizer + missing/unknown statuses.
+    // Attendee: lines with organizer + missing/unknown statuses (no fake pending).
     await addEvent(
       60,
       "Customer call",
@@ -2153,18 +2155,33 @@ describe("a person's Home brief", slow, () => {
         "Location: https://acme.zoom.us/j/987654321",
         "Link: https://outlook.office365.com/owa/?itemid=ok2",
         "Your response: organizer",
-        "Attendees: Ann <ann@acme.test> (organizer), Legacy Person <old@acme.test>, Bob (Sales), Strange <s@acme.test> (custom)",
+        "Attendee: Ann <ann@acme.test> (organizer)",
+        "Attendee: Unreported Person <old@acme.test>",
+        "Attendee: Bob (Sales)",
+        "Attendee: Strange <s@acme.test> (custom)",
       ],
       "Bring renewal numbers where a < b and c > d.\n\nMicrosoft Teams Need help?\nIgnored footer",
       { outlook: true }
     );
 
-    // Hostile large unclosed-tag HTML body (300 KB of "<a ") and deeply nested markup:
-    // bounded before parse5 so it finishes fast without burning CPU.
+    // Pre-cut stored item with legacy comma-separated Attendees: hard cut yields no attendees.
+    await addEvent(70, "Legacy attendees format", [
+      "Attendees: Ann <ann@acme.test>, Bob <bob@acme.test>",
+    ]);
+
+    // Hostile large unclosed-tag HTML body (300 KB of "<a "), deeply nested markup,
+    // and quadratic-bait 160,000-space attendee line + 120 attendee lines: all bounded.
     await addEvent(
       75,
       "Hostile 300KB body",
-      [],
+      [
+        `Attendee: ${" ".repeat(160_000)}(accepted)`,
+        `Attendee: Valid Guest ${" ".repeat(160_000)}`,
+        ...Array.from(
+          { length: 120 },
+          (_, index) => `Attendee: Guest ${index + 1} (accepted)`
+        ),
+      ],
       `<p>Real agenda item.</p>${"<a ".repeat(100_000)}`
     );
     await addEvent(
@@ -2189,6 +2206,7 @@ describe("a person's Home brief", slow, () => {
     );
     const q4 = byTitle.get("Q4 planning");
     const customer = byTitle.get("Customer call");
+    const legacy = byTitle.get("Legacy attendees format");
     const hostileBig = byTitle.get("Hostile 300KB body");
     const hostileNested = byTitle.get("Hostile nested body");
 
@@ -2210,7 +2228,12 @@ describe("a person's Home brief", slow, () => {
         attendees: customer.attendees,
         description: customer.description,
       },
-      hostileBig: hostileBig?.description,
+      legacyAttendees: legacy?.attendees,
+      hostileBig: hostileBig && {
+        description: hostileBig.description,
+        attendeeCount: hostileBig.attendees.length,
+        firstAttendee: hostileBig.attendees[0],
+      },
       hostileNested: hostileNested?.description,
     }).toStrictEqual({
       q4: {
@@ -2236,13 +2259,18 @@ describe("a person's Home brief", slow, () => {
         eventUrl: "https://outlook.office365.com/owa/?itemid=ok2",
         attendees: [
           { name: "Ann", response: "organizer" },
-          { name: "Legacy Person", response: null },
+          { name: "Unreported Person", response: null },
           { name: "Bob (Sales)", response: null },
           { name: "Strange", response: null },
         ],
         description: "Bring renewal numbers where a < b and c > d.",
       },
-      hostileBig: "Real agenda item.",
+      legacyAttendees: [],
+      hostileBig: {
+        description: "Real agenda item.",
+        attendeeCount: 20,
+        firstAttendee: { name: "Valid Guest", response: null },
+      },
       hostileNested: null,
     });
   });

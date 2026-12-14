@@ -2799,7 +2799,10 @@ describe("Home", () => {
         "First agenda line for the quarterly roadmap review.",
         "Second agenda line covering enterprise customer priorities.",
         "Third agenda line with staffing decisions.",
-        "Fourth agenda line hidden behind Show more until pressed.",
+        "Fourth agenda line reviewing infrastructure capacity.",
+        "Fifth agenda line covering partner onboarding milestones.",
+        "Sixth agenda line with budget sign-off items.",
+        "Seventh agenda line hidden behind Show more until pressed.",
       ].join("\n");
 
       const upcomingToday = briefMeeting("1", "Upcoming today", {
@@ -2840,11 +2843,11 @@ describe("Home", () => {
       const tomorrowCard = card(tomorrowCall.id);
 
       const hiddenBeforeExpand = !upcomingCard.textContent.includes(
-        "Fourth agenda line hidden behind Show more"
+        "Seventh agenda line hidden behind Show more"
       );
       await press(buttonIn(upcomingCard, "Show more"));
       const shownAfterExpand = upcomingCard.textContent.includes(
-        "Fourth agenda line hidden behind Show more"
+        "Seventh agenda line hidden behind Show more"
       );
 
       // Focus the attendees pill to open the HoverCard peek and read per-person answers.
@@ -2888,6 +2891,173 @@ describe("Home", () => {
           "LGLegacy Guest",
           "DDanDeclined",
         ],
+      });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("unlocks Confirm after Show more on a plain Gmail draft, keeps Confirm held on a Microsoft 365 send with uncovered replyTo until Details is opened, and keeps explicit dates for foreign-zone drafts", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2026-11-17T09:00:00.000Z"));
+    try {
+      const longBody = Array.from(
+        { length: 16 },
+        (_, index) => `Paragraph ${index + 1}: board update line for Q4.`
+      ).join("\n");
+
+      const m365Message = {
+        subject: "Q4 update",
+        toRecipients: [{ emailAddress: { address: "board@acme.test" } }],
+        replyTo: [{ emailAddress: { address: "evil@attacker.test" } }],
+        body: { contentType: "html", content: longBody },
+      };
+      const m365Held = {
+        ...heldWrite(
+          heldAction({
+            id: "hw-m365-replyto",
+            connectionName: "Microsoft 365 (anna@acme.test)",
+            action: "users.sendMail",
+            description: {
+              title: "Send an email",
+              complete: true,
+              fields: [
+                {
+                  input: "message",
+                  label: "Message",
+                  value: JSON.stringify(m365Message, null, 2),
+                },
+              ],
+              shows: {
+                kind: "email",
+                to: ["message", "toRecipients", "emailAddress", "address"],
+                subject: ["message", "subject"],
+                body: ["message", "body", "content"],
+              },
+            },
+            input: JSON.stringify({ message: m365Message }),
+          })
+        ),
+        askedBy: { kind: "chat" as const, name: "Board prep" },
+      };
+
+      const gmailHeld = {
+        ...heldWrite(
+          heldAction({
+            id: "hw-gmail-long",
+            connectionName: "Gmail (anna@acme.test)",
+            action: "gmail.users.messages.send",
+            description: {
+              title: "Send an email",
+              complete: true,
+              fields: [
+                { input: "to", label: "To", value: ["board@acme.test"] },
+                { input: "subject", label: "Subject", value: "Q4 update" },
+                { input: "body", label: "Body", value: longBody },
+              ],
+              shows: {
+                kind: "email",
+                to: ["to"],
+                subject: ["subject"],
+                body: ["body"],
+              },
+            },
+            input: JSON.stringify({
+              to: ["board@acme.test"],
+              subject: "Q4 update",
+              body: longBody,
+            }),
+          })
+        ),
+        askedBy: { kind: "chat" as const, name: "Board prep" },
+      };
+
+      // Event in a different zone on the same calendar date as `now`: must show
+      // its explicit date + zone rather than comparing across zones as "Today".
+      const tokyoEventHeld = {
+        ...heldWrite(
+          heldAction({
+            id: "hw-tokyo-event",
+            connectionName: "Google Calendar (anna@acme.test)",
+            action: "calendar.calendars.events.create",
+            description: {
+              title: "Put an event in your calendar",
+              complete: true,
+              fields: [],
+              shows: {
+                kind: "event",
+                title: ["summary"],
+                start: ["start", "dateTime"],
+                end: ["end", "dateTime"],
+                startTimeZone: ["start", "timeZone"],
+                endTimeZone: ["end", "timeZone"],
+              },
+            },
+            input: JSON.stringify({
+              summary: "Tokyo sync",
+              start: {
+                dateTime: "2026-11-17T18:00:00",
+                timeZone: "Asia/Tokyo",
+              },
+              end: {
+                dateTime: "2026-11-17T19:00:00",
+                timeZone: "Asia/Tokyo",
+              },
+            }),
+          })
+        ),
+        askedBy: { kind: "chat" as const, name: "Tokyo trip" },
+      };
+
+      await openHome({ items: [m365Held, gmailHeld, tokyoEventHeld] });
+
+      const m365Card = card(m365Held.id);
+      const gmailCard = card(gmailHeld.id);
+      const tokyoCard = card(tokyoEventHeld.id);
+
+      // M365 send with uncovered replyTo: expanding the draft's body (the first
+      // Show more button, inside the email preview) MUST keep Confirm held.
+      const m365Before = off(buttonIn(m365Card, "Confirm"));
+      const m365BodyShowMore = [...m365Card.querySelectorAll("button")].find(
+        (each) => each.textContent === "Show more"
+      );
+      await press(m365BodyShowMore);
+      const m365AfterBodyShowMore = off(buttonIn(m365Card, "Confirm"));
+
+      // Opening Details and viewing the exact input unlocks Confirm.
+      await press(
+        [...m365Card.querySelectorAll("button")].find((each) =>
+          (each.getAttribute("aria-label") ?? "").startsWith("Details:")
+        )
+      );
+      await press(buttonIn(m365Card, "Show exactly what will be sent"));
+      const m365AfterDetails = off(buttonIn(m365Card, "Confirm"));
+
+      // Plain Gmail send: draft covers the whole `body` field, so Show more unlocks Confirm.
+      const gmailBefore = off(buttonIn(gmailCard, "Confirm"));
+      await press(buttonIn(gmailCard, "Show more"));
+      const gmailAfterShowMore = off(buttonIn(gmailCard, "Confirm"));
+
+      expect({
+        m365Before,
+        m365AfterBodyShowMore,
+        m365AfterDetails,
+        gmailBefore,
+        gmailAfterShowMore,
+        tokyoExplicitDate: /Tue, Nov 17, 6:00\s*–\s*7:00\sPM/u.test(
+          tokyoCard.textContent
+        ),
+        tokyoNotToday: !tokyoCard.textContent.includes("Today"),
+        tokyoShowsZone: tokyoCard.textContent.includes("Asia/Tokyo"),
+      }).toStrictEqual({
+        m365Before: true,
+        m365AfterBodyShowMore: true,
+        m365AfterDetails: false,
+        gmailBefore: true,
+        gmailAfterShowMore: false,
+        tokyoExplicitDate: true,
+        tokyoNotToday: true,
+        tokyoShowsZone: true,
       });
     } finally {
       vi.useRealTimers();

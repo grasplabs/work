@@ -1619,6 +1619,19 @@ describe("what waits", slow, () => {
         chatId: removedChat.chat.id,
       }
     );
+    // A chat-app conversation (`channel:<person>`) is never a Grasp chat: even
+    // if its chatId matches an active Grasp chat, askedBy must never resolve a title.
+    await seedPending(
+      "pa-channel-chat",
+      "agent",
+      aliceChat.agent.agentId,
+      "interactive",
+      {
+        type: "chat",
+        workspaceId: `channel:${alice.userId}`,
+        chatId: aliceChat.chat.id,
+      }
+    );
     await seedPending("pa-own-app", "app", aliceApp.id, "interactive", {
       type: "app",
       appId: aliceApp.id,
@@ -1636,6 +1649,7 @@ describe("what waits", slow, () => {
     const chatHeld = held.find(
       ({ action }) =>
         action.context.type === "chat" &&
+        action.context.workspaceId === personalWorkspaceId(alice.userId) &&
         action.context.chatId === aliceChat.chat.id
     );
     const byId = Object.fromEntries(
@@ -1661,6 +1675,7 @@ describe("what waits", slow, () => {
       ownChat: chatHeld?.askedBy,
       bobChatInFeed: byId["pa-bob-chat"],
       removedChatInFeed: byId["pa-removed-chat"],
+      channelChatInFeed: byId["pa-channel-chat"],
       ownApp: byId["pa-own-app"],
       bobApp: byId["pa-bob-app"],
       workflow: byId["pa-workflow"],
@@ -1670,6 +1685,7 @@ describe("what waits", slow, () => {
       ownChat: { kind: "chat", name: "Q4 budget wrap-up" },
       bobChatInFeed: undefined,
       removedChatInFeed: undefined,
+      channelChatInFeed: undefined,
       ownApp: { kind: "app", name: "Deal Desk" },
       bobApp: { kind: "app", name: null },
       workflow: { kind: "workflow", name: null },

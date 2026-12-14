@@ -300,16 +300,21 @@ const formatEventRange = ({
 }): { when: string; zone: string | undefined; isToday: boolean } => {
   const tomorrow = new Date(now);
   tomorrow.setDate(now.getDate() + 1);
+  const zone = zoneLabelOf(timeZone, offset);
+  // Compare relative days (Today/Tomorrow) only in the viewer's own zone:
+  // for a draft in a different zone or carrying an explicit offset (`zone`
+  // defined), keep the event's own calendar date instead of comparing across zones.
+  const sameViewerZone = !utc || zone === undefined;
   const startDayKey = calendarDayKey(start, utc);
-  const isToday = startDayKey === calendarDayKey(now, false);
-  const isTomorrow = startDayKey === calendarDayKey(tomorrow, false);
+  const isToday = sameViewerZone && startDayKey === calendarDayKey(now, false);
+  const isTomorrow =
+    sameViewerZone && startDayKey === calendarDayKey(tomorrow, false);
   const sameDay = end === null || startDayKey === calendarDayKey(end, utc);
   const showYear =
     yearOf(start, utc) !== now.getFullYear() ||
     (end !== null && yearOf(end, utc) !== now.getFullYear());
   const zoneOpt = utc ? { timeZone: "UTC" } : {};
   const yearOpt = showYear ? { year: "numeric" as const } : {};
-  const zone = zoneLabelOf(timeZone, offset);
 
   if (allDay) {
     const dayFmt = new Intl.DateTimeFormat(i18n.locale, {
@@ -421,7 +426,7 @@ export const formatDraftEventTime = (
   to: EventTime,
   allDay: boolean,
   timeZone: string | undefined,
-  now: Date = new Date()
+  now: Date
 ): { when: string; zone: string | undefined } => {
   const { when, zone } = formatEventRange({
     start: from.at,
@@ -444,7 +449,7 @@ const dueTimePattern =
  */
 export const formatDue = (
   due: { day: string; time?: string },
-  now: Date = new Date()
+  now: Date
 ): string => {
   const day = new Date(`${due.day.slice(0, 10)}T00:00:00Z`);
   if (Number.isNaN(day.getTime())) {

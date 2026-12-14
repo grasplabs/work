@@ -726,6 +726,7 @@ const contentShown = (): boolean[] => [
 describe("a step's held calls", () => {
   beforeEach(() => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
+    vi.setSystemTime(new Date("2026-11-17T09:00:00Z"));
   });
 
   afterEach(() => {

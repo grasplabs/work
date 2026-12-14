@@ -7,8 +7,7 @@ import {
 } from "@grasp-os/shared/home-preferences";
 import type {
   BriefAttendee,
-  BriefAttendeeResponse,
-  BriefMyResponse,
+  BriefResponse,
   ChoosableConnection,
   HomeBrief,
   HomeBriefEntry,
@@ -367,7 +366,7 @@ const saysAllDay = (text: string): boolean =>
 const endOf = (text: string, startIso: string): string | null => {
   const raw = headerLinesOf(text)
     .find((line) => line.startsWith("End: "))
-    ?.slice("End: ".length)
+    ?.slice("End: ".length, "End: ".length + 64)
     .trim();
   if (raw === undefined || raw === "") {
     return null;
@@ -506,7 +505,8 @@ const shownLine = (
  * passes `shownLine`.
  */
 const personNameOf = (raw: string, most: number): string | null => {
-  const trimmed = raw.trim();
+  // Bound before trimming/cleaning so hostile header lines stay cheap.
+  const trimmed = raw.slice(0, most + 280).trim();
   if (trimmed === "") {
     return null;
   }
@@ -558,7 +558,7 @@ const lastHeaderOf = (text: string, label: string): string | undefined => {
 };
 
 /** Known Google / Graph attendee response words (anything else is unknown, not pending). */
-const knownAttendeeStatus: Readonly<Record<string, BriefAttendeeResponse>> = {
+const knownAttendeeStatus: Readonly<Record<string, BriefResponse>> = {
   organizer: "organizer",
   accepted: "accepted",
   tentative: "tentative",
@@ -568,19 +568,29 @@ const knownAttendeeStatus: Readonly<Record<string, BriefAttendeeResponse>> = {
   notresponded: "pending",
 };
 
-/** Trailing `(responseStatus)` written by the calendar syncs after an attendee. */
-const trailingStatus = /\s*\((?<status>[A-Za-z]+)\)\s*$/u;
+/** Most raw characters read from one attendee line before parsing its trailing status. */
+const maxRawAttendeeLength = homeBriefLimits.maxAttendeeLength + 32;
 
-/** Parses one attendee entry, stripping a trailing `(...)` only when it is a known status word. */
+/** Most `Attendee:` lines examined per event so hostile invites cannot spin unbounded loops. */
+const maxAttendeeLines = homeBriefLimits.maxAttendees * 4;
+
+/** Trailing `(responseStatus)` written by the calendar syncs after an attendee (trimmed first). */
+const trailingStatus = /\((?<status>[A-Za-z]+)\)$/u;
+
+/** Parses one bounded attendee entry, stripping a trailing `(...)` only when it is a known status word. */
 const parseAttendee = (raw: string): BriefAttendee | null => {
-  const match = trailingStatus.exec(raw);
+  const bounded = raw.slice(0, maxRawAttendeeLength).trim();
+  if (bounded === "") {
+    return null;
+  }
+  const match = trailingStatus.exec(bounded);
   const statusKey = match?.groups?.status?.toLowerCase();
   const mapped =
     statusKey === undefined ? undefined : knownAttendeeStatus[statusKey];
   const withoutStatus =
     mapped === undefined || match === null
-      ? raw
-      : raw.slice(0, match.index).trim();
+      ? bounded
+      : bounded.slice(0, match.index).trim();
   const name = personNameOf(withoutStatus, homeBriefLimits.maxAttendeeLength);
   if (name === null) {
     return null;
@@ -590,18 +600,15 @@ const parseAttendee = (raw: string): BriefAttendee | null => {
 
 /**
  * Cleaned attendees (display name + known invitation answer, or null when
- * unreported) from one-per-line `Attendee:` headers (immune to commas in names),
- * falling back to legacy comma-separated `Attendees:` for stored items.
+ * unreported) from one-per-line `Attendee:` headers (immune to commas in names).
+ * Hard cut: older stored items with comma-separated `Attendees:` show no
+ * attendees until the event changes and re-syncs.
  */
 const attendeesOf = (text: string): BriefAttendee[] => {
-  const lines = headerLinesOf(text);
-  const perLine = lines
+  const rawParts = headerLinesOf(text)
     .filter((line) => line.startsWith("Attendee: "))
+    .slice(0, maxAttendeeLines)
     .map((line) => line.slice("Attendee: ".length));
-  const rawParts =
-    perLine.length > 0
-      ? perLine
-      : (lastHeaderOf(text, "Attendees")?.split(",") ?? []);
   if (rawParts.length === 0) {
     return [];
   }
@@ -632,7 +639,7 @@ const organizerOf = (text: string): string | null => {
 };
 
 /** The calendar owner's own standing from `Your response:` or `pending`. */
-const myResponseOf = (text: string, pending: boolean): BriefMyResponse => {
+const myResponseOf = (text: string, pending: boolean): BriefResponse => {
   const raw = lastHeaderOf(text, "Your response")?.trim().toLowerCase() ?? "";
   if (raw === "organizer") {
     return "organizer";
@@ -732,7 +739,9 @@ const eventUrlOf = (text: string): string | null =>
 
 /** Physical room/location from `Location:`, omitting http(s) URLs and `joinUrl`. */
 const locationOf = (text: string, joinUrl: string | null): string | null => {
-  const raw = headerOf(text, "Location")?.trim();
+  const raw = headerOf(text, "Location")
+    ?.slice(0, homeBriefLimits.maxLocationLength * 4)
+    .trim();
   if (raw === undefined || raw === "") {
     return null;
   }
@@ -1002,6 +1011,7 @@ const bodyOf = (text: string): string => {
  */
 const snippetOf = (text: string): string | null => {
   const cleanLines = bodyOf(text)
+    .slice(0, mailTextMax)
     .split(/\r?\n/u)
     .map((line) => line.trim())
     .filter((line) => line.length > 0 && !line.startsWith(">"))

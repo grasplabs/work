@@ -1,7 +1,7 @@
 import type { PendingAction } from "@grasp-os/shared/connect";
 import type {
   BriefAttendee,
-  BriefMyResponse,
+  BriefResponse,
 } from "@grasp-os/shared/home-preferences";
 import { appIdSchema, connectionIdSchema } from "@grasp-os/shared/ids";
 import type { Identity } from "@grasp-os/shared/rpc";
@@ -119,7 +119,7 @@ export const briefMeeting = (
     end?: string | null;
     organizer?: string | null;
     attendees?: readonly (string | BriefAttendee)[];
-    myResponse?: BriefMyResponse;
+    myResponse?: BriefResponse;
     pending?: boolean;
     location?: string | null;
     joinUrl?: string | null;

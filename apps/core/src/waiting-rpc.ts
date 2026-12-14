@@ -493,8 +493,14 @@ const syncIssuesOf = async (
 const parts: Parts = {
   held: async (sources, { env, person, forMe }) => {
     const held = await sources.held(person);
+    const ownWorkspace = personalWorkspaceId(person.userId);
+    // Only resolve titles for the person's own Grasp chats, never chat-app
+    // conversations (`channel:<person>`) or another workspace.
     const chatIds = held.flatMap((action) =>
-      action.context.type === "chat" ? [action.context.chatId] : []
+      action.context.type === "chat" &&
+      action.context.workspaceId === ownWorkspace
+        ? [action.context.chatId]
+        : []
     );
     const needsApps = held.some(
       (action) => action.subject.type === "app" || action.context.type === "app"
@@ -502,10 +508,7 @@ const parts: Parts = {
     const [chatNames, appList] = await Promise.all([
       chatIds.length === 0
         ? Promise.resolve<Record<string, string>>({})
-        : workspace(env, personalWorkspaceId(person.userId)).chatTitles(
-            person.userId,
-            chatIds
-          ),
+        : workspace(env, ownWorkspace).chatTitles(person.userId, chatIds),
       needsApps ? sources.apps.list() : Promise.resolve([]),
     ]);
     const appNames = new Map(appList.map(({ id, name }) => [id, name]));
@@ -517,7 +520,10 @@ const parts: Parts = {
         } else if (action.context.type === "chat") {
           askedBy = {
             kind: "chat",
-            name: chatNames[action.context.chatId] ?? null,
+            name:
+              action.context.workspaceId === ownWorkspace
+                ? (chatNames[action.context.chatId] ?? null)
+                : null,
           };
         } else {
           const appId =
