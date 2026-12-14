@@ -97,9 +97,11 @@ test("a person finds a write held for them on Home, puts it off, brings it back 
   await expect(card.getByRole("button", { name: "Undo" })).toBeVisible();
   await expect(row).toHaveAttribute("data-home-row-stage", "done");
 
-  // Read afresh, it waits under the later pill (and the closed shutter shows if nothing else waits), and comes back from there.
+  // Read afresh, it waits under the later pill (and the shutter rolls down to closed if nothing else waits), and comes back from there.
   await page.reload();
   if (before === 1) {
+    await expect(page.locator('[data-slot="home-done-shutter"]')).toBeVisible();
+    await page.clock.fastForward(4000);
     await expect(
       page.locator('[data-slot="home-done-shutter"]')
     ).toHaveAttribute("data-shutter-state", "closed");

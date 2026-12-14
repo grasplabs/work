@@ -20552,6 +20552,10 @@ msgstr "Stop the run"
 msgid "Stop this run?"
 msgstr "Stop this run?"
 
+#: src/home/home-done-shutter.tsx
+msgid "Stop tickling me!"
+msgstr "Stop tickling me!"
+
 #: src/workflows/canvas/action-picker.tsx
 msgid "Stop with an error"
 msgstr "Stop with an error"

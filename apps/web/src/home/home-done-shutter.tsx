@@ -19,32 +19,42 @@ import rightHandSrc from "../first-run-pictures/home/right.webp";
 import { shutterStyles } from "./home-done-shutter-styles.ts";
 
 // Home's roller shutter empty state (Round 5 design):
-// - Just cleared the last task (`mode="closing"`): the open well fades in,
-//   the Orb hangs on the center handle and pulls the slatted shutter down
-//   with a subtle slat pulse, lets go as the handle settles on the bottom
-//   rail, takes three light cushioned hops to the bottom-right corner,
-//   turns back toward the person with a soft blink, and shows its tooltip
-//   once for 4 s.
-// - Fresh / later visit (`mode="closed"`): already closed in the settled
-//   corner pose with no replay and no auto-shown tooltip until hover/focus.
+// - Empty Home arrival or just cleared the last task (`mode="closing"`):
+//   the open well fades in, the Orb hangs on the center handle and pulls the
+//   slatted shutter down with a subtle slat pulse, lets go as the handle
+//   settles on the bottom rail, takes three light cushioned hops to the
+//   bottom-right corner, turns back toward the person with a soft blink, and
+//   keeps its speech bubble visible above it while closed.
+// - Already settled (`mode="closed"`): closed in the corner pose with the
+//   speech bubble visible immediately.
+// - Pressing the settled Orb gives a playful poke/wiggle/squint reaction;
+//   pressing it four times within a rolling 3 s window triggers a tickled
+//   laugh reaction and switches the bubble to "Stop tickling me!" until 4 s
+//   of calm pass.
 // - New task arrives (`mode="opening"`): within 300 ms (`durations.open`)
 //   the Orb glances up, nudges the bottom rail, hops off to the right, and
 //   the shutter rolls straight up (counter-translating any narrow-screen
 //   list shift so the rail stays locked in place).
-// - Reduced motion: straight to closed in the settled pose (no closing
-//   animation, no auto-tooltip, opacity-only tooltip on hover/focus) and
-//   straight to open.
+// - Reduced motion or hidden tab: straight to closed in the settled pose
+//   with the speech bubble visible (opacity-only transition, no canvas poke
+//   motion under reduced motion) and straight to open.
 
 /** Exact shutter timeline constants (ms), matching Round 5. */
 const CLOSE_MS = 2480;
 const RELEASE_MS = 2740;
 const WALK_STOP_MS = 3640;
 const WALK_END_MS = 3860;
-const TIP_IN_MS = 4080;
-const TIP_STAY_MS = 4000;
 const OPEN_MS = durations.open;
-const HOVER_DELAY_MS = durations.tooltipDelay;
+const POKE_MS = 460;
+const TICKLE_ANIM_MS = 920;
 const PIVOT = -10;
+
+/** Consecutive Orb presses within `TICKLE_WINDOW_MS` needed to trigger the tickle easter egg. */
+const TICKLE_THRESHOLD = 4;
+/** Rolling window (ms) for counting consecutive Orb presses. */
+export const TICKLE_WINDOW_MS = 3000;
+/** Calm duration (ms) before the tickled bubble returns to its resting line. */
+export const TICKLE_COOLDOWN_MS = 4000;
 
 const PIGMENT = rgbOf(orbColours[stephensPalette]);
 
@@ -225,6 +235,84 @@ const walkPose = (ms: number, targetX: number): WalkPose => {
   };
 };
 
+type ReactionKind = "poke" | "tickle";
+
+interface ReactionState {
+  kind: ReactionKind;
+  dir: 1 | -1;
+  start: number | null;
+  elapsed: number;
+  last: number;
+  duration: number;
+}
+
+interface ReactionDelta {
+  dx: number;
+  dy: number;
+  offsetX: number;
+  lift: number;
+  angle: number;
+  squish: number;
+  blink: number;
+  smile: number;
+}
+
+const reactionDelta = (
+  kind: ReactionKind,
+  dir: 1 | -1,
+  elapsed: number,
+  duration: number
+): ReactionDelta => {
+  const u = clamp(elapsed / duration);
+  if (u <= 0 || u >= 1) {
+    return {
+      dx: 0,
+      dy: 0,
+      offsetX: 0,
+      lift: 0,
+      angle: 0,
+      squish: 0,
+      blink: 0,
+      smile: 0,
+    };
+  }
+  if (kind === "poke") {
+    const impact = Math.sin(Math.PI * ease(u, 0, 0.22));
+    const air = Math.sin(Math.PI * ease(u, 0.12, 0.84));
+    const land = Math.sin(Math.PI * ease(u, 0.78, 1));
+    const decay = (1 - u) ** 1.35;
+    return {
+      dx: dir * 0.34 * Math.sin(Math.PI * u),
+      dy: -0.34 * Math.sin(Math.PI * u),
+      offsetX:
+        -2 * Math.sin(Math.PI * u) +
+        dir * 3.5 * Math.sin(u * Math.PI * 2) * decay,
+      lift: 10.5 * air ** 0.9 - 2.2 * impact,
+      angle: dir * 11 * Math.sin(u * Math.PI * 2.5) * decay,
+      squish: 0.095 * impact - 0.055 * air + 0.04 * land,
+      blink: Math.sin(Math.PI * ease(u, 0, 0.24)) ** 2,
+      smile: 0.65 * Math.sin(Math.PI * ease(u, 0.16, 0.92)),
+    };
+  }
+  const hop1 = Math.sin(Math.PI * ease(u, 0.04, 0.48));
+  const hop2 = Math.sin(Math.PI * ease(u, 0.46, 0.92));
+  const decay = (1 - u) ** 1.1;
+  const smile = ease(u, 0.03, 0.15) * (1 - ease(u, 0.78, 1));
+  return {
+    dx: 0.38 * Math.sin(u * Math.PI * 4) * decay,
+    dy:
+      -0.28 * Math.sin(Math.PI * u) - 0.18 * Math.sin(u * Math.PI * 2) * decay,
+    offsetX:
+      -3.5 * Math.sin(Math.PI * u) +
+      dir * 5.5 * Math.sin(u * Math.PI * 4) * decay,
+    lift: 14 * hop1 ** 0.85 + 11 * hop2 ** 0.85,
+    angle: dir * 16 * Math.sin(u * Math.PI * 5.5) * decay,
+    squish: 0.09 * Math.cos(u * Math.PI * 6) * decay,
+    blink: 0,
+    smile: 0.95 * smile,
+  };
+};
+
 interface CanvasKit {
   ctx: CanvasRenderingContext2D;
   stamp: OrbStamp;
@@ -249,6 +337,7 @@ interface EngineState {
   dpr: number;
   targetX: number;
   orb: ReturnType<typeof orbMotion>;
+  reaction: ReactionState | null;
   rafId: number;
   origin: number | null;
   dark: boolean;
@@ -390,11 +479,15 @@ const drawOrb = (
   blink: number,
   quiet: boolean,
   dt: number,
-  alpha = 1
+  alpha = 1,
+  smile = 0
 ) => {
   orb.gaze({ x: dx, y: dy });
   const { rig, frame, t } = orb.step(dt, quiet);
   frame.blink = blink;
+  if (smile > 0) {
+    rig.gesture.smile = Math.max(rig.gesture.smile, smile);
+  }
   rig.stretch = [rig.stretch[0] * (1 + squish), rig.stretch[1] * (1 - squish)];
   rig.lift = 0;
   const parts = orbParts(rig, frame, t, PIGMENT);
@@ -506,6 +599,52 @@ const drawClosingPhase = (
   c.restore();
 };
 
+interface ComposedWalkPose extends WalkPose {
+  smile: number;
+  quiet: boolean;
+}
+
+const ZERO_DELTA: ReactionDelta = {
+  dx: 0,
+  dy: 0,
+  offsetX: 0,
+  lift: 0,
+  angle: 0,
+  squish: 0,
+  blink: 0,
+  smile: 0,
+};
+
+const composeWalkPose = (
+  ms: number,
+  targetX: number,
+  done: boolean,
+  reaction: ReactionState | null
+): ComposedWalkPose => {
+  const base = walkPose(ms, targetX);
+  const delta =
+    reaction === null
+      ? ZERO_DELTA
+      : reactionDelta(
+          reaction.kind,
+          reaction.dir,
+          reaction.elapsed,
+          reaction.duration
+        );
+  return {
+    orbX: base.orbX + delta.offsetX,
+    bodyY: base.bodyY - delta.lift,
+    lift: Math.max(0, base.lift + delta.lift),
+    angle: base.angle + delta.angle,
+    dx: clamp(base.dx + delta.dx, -1, 1),
+    dy: clamp(base.dy + delta.dy, -1, 1),
+    squish: base.squish + delta.squish,
+    blink: clamp(Math.max(base.blink, delta.blink)),
+    smile: delta.smile,
+    quiet: done && reaction === null,
+  };
+};
+
 const drawWalkPhase = (
   kit: CanvasKit,
   state: EngineState,
@@ -524,7 +663,7 @@ const drawWalkPhase = (
           [RELEASE_MS, -20],
         ])
       : -20;
-  const p = walkPose(ms, targetX);
+  const p = composeWalkPose(ms, targetX, done, state.reaction);
   state.curOrbX = p.orbX;
   state.scroll = 0;
   const orbInFront = ms >= 2785;
@@ -554,8 +693,10 @@ const drawWalkPhase = (
     p.dy,
     p.squish,
     p.blink,
-    done,
-    dt
+    p.quiet,
+    dt,
+    1,
+    p.smile
   );
   if (!orbInFront) {
     drawGrip(c, dark, 0, bailY);
@@ -703,8 +844,9 @@ const shutterStateOf = (mode: ShutterMode, settled: boolean): ShutterMode => {
 
 /**
  * Home's empty state: the roller shutter pulled down by Grasp's Orb.
- * - `mode="closed"` on a fresh visit with 0 open tasks (settled pose, no auto-tooltip).
- * - `mode="closing"` when the last task just faded out (plays closing + walk + 4 s tooltip once).
+ * - `mode="closing"` on empty Home arrival or when the last task just faded out
+ *   (plays closing + walk, then settles with the speech bubble always visible).
+ * - `mode="closed"` already settled in the corner pose with the speech bubble visible.
  * - `mode="opening"` when a new task arrives while shuttered (300 ms roll-up over the new card).
  */
 export const HomeDoneShutter = ({
@@ -731,7 +873,7 @@ export const HomeDoneShutter = ({
   const shadeRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const orbHitRef = useRef<HTMLButtonElement>(null);
-  const tipRef = useRef<HTMLDivElement>(null);
+  const tipRef = useRef<HTMLOutputElement>(null);
   const tipArrowRef = useRef<HTMLSpanElement>(null);
   const onOpenedRef = useRef(onOpened);
 
@@ -742,40 +884,37 @@ export const HomeDoneShutter = ({
   const [settled, setSettled] = useState(
     () => mode === "closed" || still || document.hidden
   );
-  const [introActive, setIntroActive] = useState(false);
-  const [hovered, setHovered] = useState(false);
-  const [focused, setFocused] = useState(false);
-  const [tapped, setTapped] = useState(false);
-  const introTimerRef = useRef<ReturnType<typeof setTimeout>>(undefined);
-  const introHideTimerRef = useRef<ReturnType<typeof setTimeout>>(undefined);
-  const hoverTimerRef = useRef<ReturnType<typeof setTimeout>>(undefined);
-  const pointerActiveRef = useRef(false);
+  const [tickled, setTickled] = useState(false);
+  const pokeCountRef = useRef(0);
+  const pokeDirRef = useRef<1 | -1>(1);
+  const windowTimerRef = useRef<ReturnType<typeof setTimeout>>(undefined);
+  const cooldownTimerRef = useRef<ReturnType<typeof setTimeout>>(undefined);
 
-  // Sync settled and tooltip state whenever `mode` or `still` changes.
-  const [prevKey, setPrevKey] = useState(`${mode}:${String(still)}`);
-  const nextKey = `${mode}:${String(still)}`;
-  if (prevKey !== nextKey) {
-    setPrevKey(nextKey);
-    setIntroActive(false);
-    setHovered(false);
-    setFocused(false);
-    setTapped(false);
+  // Sync settled and tickle state whenever `mode` or `still` changes.
+  const [syncedMode, setSyncedMode] = useState(mode);
+  if (syncedMode !== mode) {
+    setSyncedMode(mode);
+    setTickled(false);
     if (mode === "opening") {
       setSettled(false);
     } else {
       setSettled(mode === "closed" || still || document.hidden);
     }
+  } else if (still && mode !== "opening" && !settled) {
+    setSettled(true);
   }
 
-  const tipOpen =
-    mode !== "opening" &&
-    settled &&
-    (introActive || hovered || focused || tapped);
+  const tipOpen = mode !== "opening" && settled;
 
   // Persistent animation state across mode transitions (closing -> opening mid-flight).
   const engineRef = useRef<EngineState | null>(null);
   const kitRef = useRef<CanvasKit | null>(null);
-  const drawRef = useRef<((ms: number) => void) | null>(null);
+  const drawRef = useRef<((ms: number, dtOverride?: number) => void) | null>(
+    null
+  );
+  const triggerReactionRef = useRef<
+    ((kind: ReactionKind, dir: 1 | -1) => void) | null
+  >(null);
 
   // Set up shared WebGL Orb stamp, hand images, resize observer and theme observer once.
   useEffect(() => {
@@ -827,6 +966,7 @@ export const HomeDoneShutter = ({
       dpr: 2,
       targetX: 250,
       orb: orbMotion(0.3),
+      reaction: null,
       rafId: 0,
       origin: null,
       dark: isDarkDocument(),
@@ -881,10 +1021,11 @@ export const HomeDoneShutter = ({
       positionOrbUI();
     };
 
-    const draw = (ms: number) => {
+    const draw = (ms: number, dtOverride?: number) => {
       state.time = ms;
       const opening = state.mode === "opening";
-      const dt = Math.max(0, Math.min(0.045, (ms - state.last) / 1000));
+      const dt =
+        dtOverride ?? Math.max(0, Math.min(0.045, (ms - state.last) / 1000));
       state.last = ms;
       const end = opening ? OPEN_MS : WALK_END_MS;
       const done = ms >= end;
@@ -929,12 +1070,52 @@ export const HomeDoneShutter = ({
     };
     drawRef.current = draw;
 
+    const triggerReaction = (kind: ReactionKind, dir: 1 | -1) => {
+      cancelAnimationFrame(state.rafId);
+      state.rafId = 0;
+      const duration = kind === "tickle" ? TICKLE_ANIM_MS : POKE_MS;
+      const reaction: ReactionState = {
+        kind,
+        dir,
+        start: null,
+        elapsed: 0,
+        last: 0,
+        duration,
+      };
+      state.reaction = reaction;
+      draw(WALK_END_MS, 0);
+      const step = (now: number) => {
+        if (state.reaction !== reaction) {
+          return;
+        }
+        const start = reaction.start ?? now;
+        reaction.start = start;
+        const elapsed = Math.max(0, Math.min(duration, now - start));
+        const dt = Math.max(
+          0,
+          Math.min(0.045, (elapsed - reaction.last) / 1000)
+        );
+        reaction.elapsed = elapsed;
+        reaction.last = elapsed;
+        draw(WALK_END_MS, dt);
+        if (elapsed < duration) {
+          state.rafId = requestAnimationFrame(step);
+        } else {
+          state.reaction = null;
+          state.rafId = 0;
+          draw(WALK_END_MS, 0);
+        }
+      };
+      state.rafId = requestAnimationFrame(step);
+    };
+    triggerReactionRef.current = triggerReaction;
+
     const repaint = () => {
       measure();
-      draw(state.time);
+      draw(state.time, 0);
     };
     const onHandReady = () => {
-      draw(state.time);
+      draw(state.time, 0);
     };
     left.addEventListener("load", onHandReady);
     right.addEventListener("load", onHandReady);
@@ -962,6 +1143,7 @@ export const HomeDoneShutter = ({
       if (document.hidden && state.rafId !== 0) {
         cancelAnimationFrame(state.rafId);
         state.rafId = 0;
+        state.reaction = null;
         if (state.mode === "opening") {
           draw(OPEN_MS);
           onOpenedRef.current?.();
@@ -978,9 +1160,9 @@ export const HomeDoneShutter = ({
     return () => {
       cancelAnimationFrame(state.rafId);
       state.rafId = 0;
-      clearTimeout(introTimerRef.current);
-      clearTimeout(introHideTimerRef.current);
-      clearTimeout(hoverTimerRef.current);
+      state.reaction = null;
+      clearTimeout(windowTimerRef.current);
+      clearTimeout(cooldownTimerRef.current);
       left.removeEventListener("load", onHandReady);
       right.removeEventListener("load", onHandReady);
       resizeObserver?.disconnect();
@@ -990,6 +1172,7 @@ export const HomeDoneShutter = ({
       stamp?.dispose();
       kitRef.current = null;
       drawRef.current = null;
+      triggerReactionRef.current = null;
       engineRef.current = null;
     };
   }, []);
@@ -1003,12 +1186,22 @@ export const HomeDoneShutter = ({
     }
     cancelAnimationFrame(state.rafId);
     state.rafId = 0;
-    clearTimeout(introTimerRef.current);
-    clearTimeout(introHideTimerRef.current);
-    clearTimeout(hoverTimerRef.current);
+    state.reaction = null;
 
     const prevMode = state.mode;
     const prevTime = state.time;
+    if (prevMode !== mode || mode === "opening") {
+      clearTimeout(windowTimerRef.current);
+      clearTimeout(cooldownTimerRef.current);
+      pokeCountRef.current = 0;
+    }
+
+    // Already settled in this mode (e.g. reduced-motion toggled after landing): stay settled.
+    if (prevMode === mode && mode !== "opening" && prevTime >= WALK_END_MS) {
+      draw(WALK_END_MS, 0);
+      return nothing;
+    }
+
     state.from = prevMode === "closing" ? state.ride : 1;
     state.launchSwing = state.scroll;
     state.openFromCorner = prevMode === "closing" ? prevTime >= CLOSE_MS : true;
@@ -1051,12 +1244,6 @@ export const HomeDoneShutter = ({
           onOpenedRef.current?.();
         } else {
           setSettled(true);
-          introTimerRef.current = setTimeout(() => {
-            setIntroActive(true);
-            introHideTimerRef.current = setTimeout(() => {
-              setIntroActive(false);
-            }, TIP_STAY_MS);
-          }, TIP_IN_MS - WALK_END_MS);
         }
       }
     };
@@ -1067,27 +1254,34 @@ export const HomeDoneShutter = ({
     };
   }, [mode, still, mobileShift]);
 
-  // Dismiss tooltip on Escape when visible.
-  useEffect(() => {
-    if (!tipOpen) {
-      return nothing;
+  const handleOrbPress = () => {
+    if (!settled || mode === "opening") {
+      return;
     }
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === "Escape") {
-        clearTimeout(introTimerRef.current);
-        clearTimeout(introHideTimerRef.current);
-        clearTimeout(hoverTimerRef.current);
-        setIntroActive(false);
-        setHovered(false);
-        setFocused(false);
-        setTapped(false);
-      }
-    };
-    document.addEventListener("keydown", onKeyDown);
-    return () => {
-      document.removeEventListener("keydown", onKeyDown);
-    };
-  }, [tipOpen]);
+    clearTimeout(windowTimerRef.current);
+    const nextCount = pokeCountRef.current + 1;
+    pokeCountRef.current = nextCount;
+    const nextDir: 1 | -1 = pokeDirRef.current === 1 ? -1 : 1;
+    pokeDirRef.current = nextDir;
+
+    const isTickle = tickled || nextCount >= TICKLE_THRESHOLD;
+    if (isTickle) {
+      setTickled(true);
+      clearTimeout(cooldownTimerRef.current);
+      cooldownTimerRef.current = setTimeout(() => {
+        setTickled(false);
+        pokeCountRef.current = 0;
+      }, TICKLE_COOLDOWN_MS);
+    } else {
+      windowTimerRef.current = setTimeout(() => {
+        pokeCountRef.current = 0;
+      }, TICKLE_WINDOW_MS);
+    }
+
+    if (!still && !document.hidden) {
+      triggerReactionRef.current?.(isTickle ? "tickle" : "poke", nextDir);
+    }
+  };
 
   const shutterState = shutterStateOf(mode, settled);
 
@@ -1126,93 +1320,30 @@ export const HomeDoneShutter = ({
           aria-describedby={tipOpen ? tipId : undefined}
           aria-label="Grasp"
           hidden={mode === "opening" || !settled}
-          onBlur={() => {
-            pointerActiveRef.current = false;
-            setFocused(false);
-            setTapped(false);
-          }}
-          onClick={() => {
-            pointerActiveRef.current = false;
-            if (!settled || mode === "opening") {
-              return;
-            }
-            if (tipOpen) {
-              clearTimeout(introTimerRef.current);
-              clearTimeout(introHideTimerRef.current);
-              clearTimeout(hoverTimerRef.current);
-              hoverTimerRef.current = undefined;
-              setIntroActive(false);
-              setHovered(false);
-              setFocused(false);
-              setTapped(false);
-            } else {
-              clearTimeout(hoverTimerRef.current);
-              hoverTimerRef.current = undefined;
-              setTapped(true);
-            }
-          }}
-          onFocus={() => {
-            if (pointerActiveRef.current) {
-              pointerActiveRef.current = false;
-              return;
-            }
-            if (!settled || mode === "opening") {
-              return;
-            }
-            clearTimeout(hoverTimerRef.current);
-            hoverTimerRef.current = undefined;
-            setFocused(true);
-          }}
-          onPointerCancel={() => {
-            pointerActiveRef.current = false;
-          }}
-          onPointerDown={() => {
-            pointerActiveRef.current = true;
-          }}
-          onPointerEnter={(event) => {
-            if (
-              event.pointerType === "touch" ||
-              !settled ||
-              mode === "opening"
-            ) {
-              return;
-            }
-            clearTimeout(hoverTimerRef.current);
-            if (introActive) {
-              setHovered(true);
-              return;
-            }
-            hoverTimerRef.current = setTimeout(() => {
-              setHovered(true);
-            }, HOVER_DELAY_MS);
-          }}
-          onPointerLeave={() => {
-            pointerActiveRef.current = false;
-            clearTimeout(hoverTimerRef.current);
-            hoverTimerRef.current = undefined;
-            setHovered(false);
-          }}
+          onClick={handleOrbPress}
           ref={orbHitRef}
           type="button"
           {...stylex.props(shutterStyles.orbHit)}
         />
-        <div
+        <output
           aria-hidden={!tipOpen || undefined}
           data-open={tipOpen ? "true" : "false"}
+          data-slot="shutter-bubble"
           id={tipId}
           ref={tipRef}
-          role="tooltip"
           {...stylex.props(shutterStyles.tip, tipOpen && shutterStyles.tipOpen)}
         >
           <span {...stylex.props(shutterStyles.tipWords)}>
-            {t`I'll wait here for the next task.`}
+            {tickled
+              ? t`Stop tickling me!`
+              : t`I'll wait here for the next task.`}
           </span>
           <span
             aria-hidden="true"
             ref={tipArrowRef}
             {...stylex.props(shutterStyles.tipArrow)}
           />
-        </div>
+        </output>
       </div>
     </div>
   );

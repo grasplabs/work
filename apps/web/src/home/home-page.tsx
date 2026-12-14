@@ -162,7 +162,7 @@ export const HomePage = ({
   const empty = !firstRun && cards.length === 0 && notLoaded.length === 0;
   const [wasEmpty, setWasEmpty] = useState(empty);
   const [shutter, setShutter] = useState<ShutterMode | null>(() =>
-    empty ? "closed" : null
+    empty ? "closing" : null
   );
   const [mobileShift, setMobileShift] = useState(0);
   if (wasEmpty !== empty) {
