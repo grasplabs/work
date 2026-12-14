@@ -1083,6 +1083,32 @@ const barControls = (): string[] =>
     )
     .map((each) => `${nameOf(each)} ${each.getAttribute("href") ?? ""}`.trim());
 
+/** Where the workspace bar's regions and controls sit right now. */
+const barLayout = () => {
+  const bar = document.querySelector<HTMLElement>(
+    '[data-slot="app-shell-header"]'
+  );
+  if (bar === null) {
+    throw new Error("No header bar");
+  }
+  const start = bar.querySelector('[data-slot="site-header-start"]');
+  const center = bar.querySelector('[data-slot="site-header-center"]');
+  const end = bar.querySelector('[data-slot="site-header-end"]');
+  const controls = bar.querySelector('fieldset[aria-label="Preview"]');
+  const buttons = end === null ? [] : [...end.querySelectorAll("button")];
+  return {
+    slots: [...bar.children].map((child) =>
+      child instanceof HTMLElement ? child.dataset.slot : undefined
+    ),
+    crumbInStart: start?.querySelector('[data-slot="breadcrumb"]') !== null,
+    testDataInStart: start?.textContent.includes("Test data") ?? false,
+    controlsInStart: controls !== null && Boolean(start?.contains(controls)),
+    controlsInCenter: controls !== null && Boolean(center?.contains(controls)),
+    statusInEnd: end?.querySelector("output") !== null,
+    publishInEnd: buttons.some((each) => nameOf(each) === "Publish"),
+  };
+};
+
 /** Each "\u2026" there is, its items, as a press opens it. */
 const moreMenus = async (): Promise<string[][]> => {
   const seen: string[][] = [];
@@ -4244,5 +4270,101 @@ describe(AppWorkspace, () => {
       settingUp: says("Setting up"),
       frame: document.querySelector("iframe") !== null,
     }).toStrictEqual({ settingUp: false, frame: true });
+  });
+
+  it("centers preview controls in the header's own middle track and keeps the bar stable across preview, live, code, data and settings views", async () => {
+    socketsTo(new PreviewingCore(undefined, deskOfVersion1));
+    const { router } = await opened(
+      fakeApps({ currentVersion: 1 }).apps,
+      builder,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      "draft",
+      undefined,
+      "desktop"
+    );
+    await settled();
+
+    const preview = barLayout();
+    const publishBefore = publishButton();
+
+    await act(async () => {
+      router.history.push("/apps/invoice-desk?env=live");
+      await router.load();
+    });
+    await settled();
+    const live = barLayout();
+
+    const otherViews: Record<string, unknown> = {};
+    for (const view of ["code", "data", "settings"] as const) {
+      // oxlint-disable-next-line no-await-in-loop -- one view at a time
+      await act(async () => {
+        router.history.push(`/apps/invoice-desk?view=${view}`);
+        await router.load();
+      });
+      // oxlint-disable-next-line no-await-in-loop -- one view at a time
+      await settled();
+      otherViews[view] = {
+        ...barLayout(),
+        keptPublishNode: publishButton() === publishBefore,
+      };
+    }
+
+    expect({ preview, live, otherViews }).toStrictEqual({
+      preview: {
+        slots: ["site-header-start", "site-header-center", "site-header-end"],
+        crumbInStart: true,
+        testDataInStart: true,
+        controlsInStart: false,
+        controlsInCenter: true,
+        statusInEnd: true,
+        publishInEnd: true,
+      },
+      live: {
+        slots: ["site-header-start", "site-header-center", "site-header-end"],
+        crumbInStart: true,
+        testDataInStart: false,
+        controlsInStart: false,
+        controlsInCenter: true,
+        statusInEnd: true,
+        publishInEnd: true,
+      },
+      otherViews: {
+        code: {
+          slots: ["site-header-start", "site-header-end"],
+          crumbInStart: true,
+          testDataInStart: false,
+          controlsInStart: false,
+          controlsInCenter: false,
+          statusInEnd: false,
+          publishInEnd: true,
+          keptPublishNode: true,
+        },
+        data: {
+          slots: ["site-header-start", "site-header-end"],
+          crumbInStart: true,
+          testDataInStart: false,
+          controlsInStart: false,
+          controlsInCenter: false,
+          statusInEnd: false,
+          publishInEnd: true,
+          keptPublishNode: true,
+        },
+        settings: {
+          slots: ["site-header-start", "site-header-end"],
+          crumbInStart: true,
+          testDataInStart: false,
+          controlsInStart: false,
+          controlsInCenter: false,
+          statusInEnd: false,
+          publishInEnd: true,
+          keptPublishNode: true,
+        },
+      },
+    });
   });
 });

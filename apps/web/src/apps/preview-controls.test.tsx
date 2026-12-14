@@ -1,4 +1,5 @@
 // @vitest-environment happy-dom
+import { SidebarProvider } from "@grasp-os/ui/components/sidebar";
 import { i18n } from "@lingui/core";
 import { I18nProvider } from "@lingui/react";
 import {
@@ -14,6 +15,7 @@ import { createRoot } from "react-dom/client";
 import type { Root } from "react-dom/client";
 import { afterEach, describe, expect, it } from "vite-plus/test";
 
+import { ItemBar, ItemShell } from "../frame/item-shell.tsx";
 import type { ReadOnlyShown } from "./app-workspace.tsx";
 import {
   PreviewControls,
@@ -475,6 +477,74 @@ describe("the preview's controls", () => {
     }).toStrictEqual({
       shown: "Preview width: Phone",
       address: "phone",
+    });
+  });
+
+  it("places preview controls in the dedicated centered header slot separate from the breadcrumb and actions", async () => {
+    await rendered(() => (
+      <SidebarProvider defaultOpen>
+        <ItemShell
+          bar={
+            <ItemBar
+              actions={
+                <>
+                  <button type="button">Share</button>
+                  <button type="button">Publish</button>
+                </>
+              }
+              back={{ label: "Apps", to: "/apps" }}
+              middle={
+                <PreviewControls
+                  at="/"
+                  onPage={() => {}}
+                  onReload={() => {}}
+                  opens="/apps/desk/draft"
+                  pages={pages}
+                  width="desktop"
+                />
+              }
+              name="Blockworld"
+              state={<span>Test data</span>}
+              status={<output>Updating…</output>}
+            />
+          }
+        >
+          <div />
+        </ItemShell>
+      </SidebarProvider>
+    ));
+
+    const header = document.querySelector<HTMLElement>(
+      '[data-slot="app-shell-header"]'
+    );
+    const start = header?.querySelector('[data-slot="site-header-start"]');
+    const center = header?.querySelector('[data-slot="site-header-center"]');
+    const end = header?.querySelector('[data-slot="site-header-end"]');
+    const breadcrumb = header?.querySelector('[data-slot="breadcrumb"]');
+    const group = header?.querySelector('fieldset[aria-label="Preview"]');
+    const status = header?.querySelector("output");
+    const publish = [...(header?.querySelectorAll("button") ?? [])].find(
+      (each) => each.textContent?.trim() === "Publish"
+    );
+
+    expect({
+      slots: [...(header?.children ?? [])].map((child) =>
+        child instanceof HTMLElement ? child.dataset.slot : undefined
+      ),
+      breadcrumbInStart: inside(start, breadcrumb),
+      testDataInStart: start?.textContent?.includes("Test data") ?? false,
+      controlsInStart: inside(start, group),
+      controlsInCenter: inside(center, group),
+      statusInEnd: inside(end, status),
+      publishInEnd: inside(end, publish),
+    }).toStrictEqual({
+      slots: ["site-header-start", "site-header-center", "site-header-end"],
+      breadcrumbInStart: true,
+      testDataInStart: true,
+      controlsInStart: false,
+      controlsInCenter: true,
+      statusInEnd: true,
+      publishInEnd: true,
     });
   });
 });
