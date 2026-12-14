@@ -42,9 +42,8 @@ import {
   TooltipTrigger,
 } from "@grasp-os/ui/components/tooltip";
 import { EyeIcon, EyeOffIcon, Icon } from "@grasp-os/ui/lib/icons";
-import { colors, font, media, space } from "@grasp-os/ui/lib/tokens.stylex";
+import { media, space } from "@grasp-os/ui/lib/tokens.stylex";
 import { nothing } from "@grasp-os/ui/lib/utils";
-import { plural } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 import { useEffect, useRef, useState } from "react";
@@ -52,10 +51,11 @@ import { useEffect, useRef, useState } from "react";
 import type { Integration } from "../connections/integrations.ts";
 import { suitesOf } from "../connections/personal-suite.ts";
 import type { CoreConnection } from "../core-connection.ts";
+import { ErrorText } from "../error-text.tsx";
 import { loadFromCore } from "../load-from-core.tsx";
 import { useCoreAction } from "../use-core-action.ts";
 import { useCore } from "../use-core.ts";
-import { Part, Sources } from "./home-preferences-parts.tsx";
+import { Part, Sources, WaitingTip } from "./home-preferences-parts.tsx";
 import type { HomeSourceConnection } from "./home-preferences-parts.tsx";
 import { RulePills, ruleLooks } from "./home-rule-pills.tsx";
 
@@ -83,11 +83,12 @@ const styles = stylex.create({
   },
   // The parts, with room between them and a hairline across it.
   parts: { display: "grid", rowGap: space["5"] },
+  // Why a save was refused: under the scrolling parts, over the actions,
+  // where it shows however far the parts are scrolled.
   problem: {
-    margin: 0,
-    fontSize: font.textSm,
-    lineHeight: font.textSmLine,
-    color: colors.destructive,
+    flexShrink: 0,
+    marginBlockStart: space["4"],
+    paddingInline: space["6"],
   },
   words: { flexBasis: 0 },
   line: { display: "block" },
@@ -122,7 +123,8 @@ const sourcesOf = (
     return {
       id,
       source: {
-        id: connection?.provider ?? name,
+        // No provider known, no brand: a name never picks a mark.
+        id: connection?.provider ?? "",
         name,
         logo: app?.logo ?? null,
         account,
@@ -251,18 +253,25 @@ interface Draft {
 
 /**
  * A topic as typed or pasted, on one line as core keeps it
- * (`oneLineText`): a tab or a line or paragraph break is a space, and
- * each character no line holds (a control, a bidi control, a tag) goes.
+ * (`oneLineText`): a tab or a line or paragraph break is a space, each
+ * character no line holds (a control, a bidi control, a tag) goes, and
+ * it is cut, at a whole character, to the length core takes.
  */
 const characters = new Intl.Segmenter(undefined, { granularity: "grapheme" });
-const topicOf = (typed: string): string =>
-  Array.from(
+const topicOf = (typed: string): string => {
+  const kept = Array.from(
     characters.segment(typed.replaceAll(/[\t\u2028\u2029]+/gu, " ")),
     ({ segment }) => segment
-  )
-    .filter((each) => oneLineText.test(each))
-    .join("")
-    .trim();
+  ).filter((each) => oneLineText.test(each));
+  let topic = "";
+  for (const { segment } of characters.segment(kept.join("").trim())) {
+    if (topic.length + segment.length > homePreferencesLimits.maxRuleLength) {
+      break;
+    }
+    topic += segment;
+  }
+  return topic.trimEnd();
+};
 
 /** Topics in one list: the field that adds one, then each as a pill with its cross. */
 const Topics = ({
@@ -272,6 +281,7 @@ const Topics = ({
   line,
   placeholder,
   locked,
+  savingText,
   first = false,
   onChange,
 }: {
@@ -282,6 +292,8 @@ const Topics = ({
   placeholder: string;
   /** While Save works: nothing changes. */
   locked: boolean;
+  /** Why nothing changes while Save works. */
+  savingText: string;
   /** The form's first part: the keyboard starts here. */
   first?: boolean;
   onChange: (rules: string[]) => void;
@@ -319,7 +331,7 @@ const Topics = ({
     >
       <InputGroup size="sm">
         {/* One field whether or not it is full, so it keeps focus as it fills. */}
-        <Tooltip disabled={!full}>
+        <Tooltip disabled={!(full || locked)}>
           <TooltipTrigger asChild>
             <InputGroupInput
               aria-label={title}
@@ -328,11 +340,16 @@ const Topics = ({
                 if (event.key !== "Enter" || event.nativeEvent.isComposing) {
                   return;
                 }
-                const rule = topicOf(typed);
-                if (rule === "" || full || locked) {
+                if (full || locked) {
                   return;
                 }
                 event.preventDefault();
+                const rule = topicOf(typed);
+                if (rule === "") {
+                  // Nothing a topic holds: the field clears.
+                  setTyped("");
+                  return;
+                }
                 const known = rules.some(
                   (each) => each.toLowerCase() === rule.toLowerCase()
                 );
@@ -349,8 +366,9 @@ const Topics = ({
               value={typed}
             />
           </TooltipTrigger>
+          {/* While Save works, that says why; else that the field is full. */}
           <TooltipContent>
-            {t`${plural(most, { one: "At most # topic. Remove it first.", other: "At most # topics. Remove one first." })}`}
+            {locked ? savingText : t`Remove a topic to add one.`}
           </TooltipContent>
         </Tooltip>
         {/* Enter adds the topic: its key says so, where the field ends. */}
@@ -392,6 +410,8 @@ const PreferencesForm = ({
 }) => {
   const { t } = useLingui();
   const { busy, failure, run } = useCoreAction();
+  // One line for every control that waits while Save works.
+  const savingText = t`Saving your preferences…`;
   const { preferences, version } = read.view;
   const [draft, setDraft] = useState<Draft>(() => {
     // Only a connection with a switch here is chosen: one the person can
@@ -426,7 +446,7 @@ const PreferencesForm = ({
       <DialogBody>
         {read.unreadable ? (
           <Text color="muted" size="sm">
-            {t`Your saved choices couldn't be read. Saving replaces them.`}
+            {t`Saved choices couldn't be read. Choose again.`}
           </Text>
         ) : null}
         <div {...stylex.props(styles.parts)}>
@@ -435,6 +455,7 @@ const PreferencesForm = ({
             line={t`Grasp looks for these first.`}
             list="show"
             locked={busy}
+            savingText={savingText}
             onChange={(show) => {
               setDraft((was) => ({ ...was, show }));
             }}
@@ -447,6 +468,7 @@ const PreferencesForm = ({
             line={t`Grasp leaves these out.`}
             list="hide"
             locked={busy}
+            savingText={savingText}
             onChange={(hide) => {
               setDraft((was) => ({ ...was, hide }));
             }}
@@ -458,6 +480,7 @@ const PreferencesForm = ({
           <Sources
             enabled={draft.enabled}
             locked={busy}
+            savingText={savingText}
             onChange={(enabled) => {
               setDraft((was) => ({ ...was, enabled }));
             }}
@@ -466,34 +489,38 @@ const PreferencesForm = ({
             sources={read.sources}
           />
         </div>
-        {failure === undefined ? null : (
-          <p role="alert" {...stylex.props(styles.problem)}>
-            {failure}
-          </p>
-        )}
       </DialogBody>
+      {failure === undefined ? null : (
+        <div {...stylex.props(styles.problem)}>
+          <ErrorText>{failure}</ErrorText>
+        </div>
+      )}
       <DialogFooter>
-        <DialogClose asChild>
+        <WaitingTip text={savingText} waiting={busy}>
+          <DialogClose asChild>
+            <Button
+              disabled={busy}
+              focusableWhenDisabled
+              size="sm"
+              tooltip={false}
+              variant="outline"
+            >
+              {t`Cancel`}
+            </Button>
+          </DialogClose>
+        </WaitingTip>
+        <WaitingTip text={savingText} waiting={busy}>
           <Button
-            disabled={busy}
-            focusableWhenDisabled
+            onClick={() => {
+              void save();
+            }}
             size="sm"
-            tooltip={busy ? t`Wait until your preferences are saved.` : false}
-            variant="outline"
+            status={busy ? "loading" : "idle"}
+            tooltip={false}
           >
-            {t`Cancel`}
+            {t({ message: "Save", context: "applies Home's preferences" })}
           </Button>
-        </DialogClose>
-        <Button
-          onClick={() => {
-            void save();
-          }}
-          size="sm"
-          status={busy ? "loading" : "idle"}
-          tooltip={busy ? t`Saving your Home preferences.` : undefined}
-        >
-          {t({ message: "Save", context: "applies Home's preferences" })}
-        </Button>
+        </WaitingTip>
       </DialogFooter>
     </>
   );
@@ -534,15 +561,18 @@ const NotReady = ({
                 </Text>
               </ItemContent>
               <ItemActions>
-                <Button
-                  onClick={again}
-                  ref={button}
-                  size="xs"
-                  status={retrying ? "loading" : "idle"}
-                  variant="ghost"
-                >
-                  {t`Try again`}
-                </Button>
+                <WaitingTip text={t`Trying again…`} waiting={retrying}>
+                  <Button
+                    onClick={again}
+                    ref={button}
+                    size="xs"
+                    status={retrying ? "loading" : "idle"}
+                    tooltip={false}
+                    variant="ghost"
+                  >
+                    {t`Try again`}
+                  </Button>
+                </WaitingTip>
               </ItemActions>
             </Item>
           ) : (
@@ -598,7 +628,8 @@ export const HomePreferencesDialog = ({
       }}
       open={open}
     >
-      <DialogContent style={styles.popup}>
+      {/* While Save works there is no cross: nothing closes it. */}
+      <DialogContent showCloseButton={!saving} style={styles.popup}>
         <DialogHeader>
           <DialogTitle>{t`Home preferences`}</DialogTitle>
         </DialogHeader>

@@ -4,14 +4,16 @@ import { act } from "react";
 import { afterEach, describe, expect, it } from "vite-plus/test";
 
 import { untilGone, untilShown } from "../test-dom.ts";
-import { buttonIn, closeHome, openHome, press } from "./home-harness.tsx";
+import { appMessage } from "./home-fixtures.ts";
+import { buttonIn, closeHome, openHome, press, said } from "./home-harness.tsx";
 
 // Home's preferences, from Tune Home, against core's `home` faked at its
 // RPC session (home-harness.tsx): the topics to show first and to leave
 // out, added on Enter and removed by their pill's cross, the connections
 // Home reads switched on and off as core keeps them, a draft that Save
-// sends with the version it read and Cancel or Escape drop, and a save
-// refused because another window saved since, the draft kept.
+// sends with the version it read and Cancel or Escape drop, a save
+// refused because another window saved since, the draft kept, and a
+// dialog that holds still while a save runs.
 
 Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
 
@@ -59,11 +61,29 @@ const dialog = (): HTMLElement => {
   return found;
 };
 
-/** Opens the preferences from Tune Home, once what they read came. */
+/** Presses Tune Home, from the keyboard on it, as a person does. */
+const openDialog = async () => {
+  const tune = buttonIn(document, "Tune Home");
+  tune?.focus();
+  await press(tune);
+};
+
+/** Opens the preferences from Tune Home, the keyboard on it, once what they read came. */
 const openPreferences = async () => {
-  await press(buttonIn(document, "Tune Home"));
+  await openDialog();
   await untilShown('[role="dialog"] section');
 };
+
+/** Whether `control` can be pressed or typed in. */
+const usable = (control: HTMLElement | undefined): boolean =>
+  control !== undefined &&
+  !control.hasAttribute("disabled") &&
+  !Object.hasOwn(control.dataset, "disabled") &&
+  control.getAttribute("aria-disabled") !== "true" &&
+  !(control instanceof HTMLInputElement && control.readOnly);
+
+/** The dialog's corner cross. */
+const cross = () => buttonIn(dialog(), "Close");
 
 /** The field of the part titled `title`. */
 const field = (title: string): HTMLInputElement => {
@@ -207,9 +227,7 @@ describe("Home preferences", () => {
     expect({
       shown,
       saves: asked.saves,
-      said: document.body.textContent.includes(
-        "Your Home preferences are saved."
-      ),
+      said: said(),
     }).toStrictEqual({
       shown: [
         ["Gmail (ann@acme.test)", false],
@@ -225,25 +243,166 @@ describe("Home preferences", () => {
           version: 1,
         },
       ],
-      said: true,
+      said: "Your Home preferences are saved.",
     });
   });
 
-  it("says a save another window overtook was refused, and keeps the draft", async () => {
+  it("says a save another window overtook was refused, keeps the draft and every control, and saves it the next time", async () => {
     const { asked } = await tuned("home.preferences_changed");
     await openPreferences();
     await addTopic("Show me", "Customer escalations");
     await press(buttonIn(dialog(), "Save"));
     await untilShown('[role="dialog"] [role="alert"]');
-    expect({
+    const refused = {
       alert: dialog().querySelector('[role="alert"]')?.textContent,
       show: topics("Show me"),
+      usable: [
+        buttonIn(dialog(), "Save"),
+        buttonIn(dialog(), "Cancel"),
+        cross(),
+        buttonIn(dialog(), "Remove Board prep"),
+        field("Show me"),
+        switchOf("Outlook (ann@acme.test)"),
+      ].map(usable),
+    };
+    await press(buttonIn(dialog(), "Save"));
+    await untilGone('[role="dialog"]');
+    expect({
+      refused,
+      saves: asked.saves.map(({ preferences }) => preferences.focusRules),
+    }).toStrictEqual({
+      refused: {
+        alert: "Changed in another window. Open them again.",
+        show: ["Board prep", "Customer escalations"],
+        usable: [true, true, true, true, true, true],
+      },
+      saves: [
+        ["Board prep", "Customer escalations"],
+        ["Board prep", "Customer escalations"],
+      ],
+    });
+  });
+
+  it("keeps the keyboard on Try again while a failed read is asked again, and puts it in Show me once it came", async () => {
+    const { letReadsThrough } = await openHome({
+      items: [],
+      accounts: mailboxes,
+      failReads: 1,
+    });
+    await openDialog();
+    // The failed read's row: its Try again is the only button in it.
+    await untilShown('[role="dialog"] [data-slot="item-actions"] button');
+    const again = buttonIn(dialog(), "Try again");
+    const failed = document.activeElement === again;
+    await press(again);
+    const retrying = document.activeElement === buttonIn(dialog(), "Try again");
+    await letReadsThrough();
+    await untilShown('[role="dialog"] section');
+    expect({
+      failed,
+      retrying,
+      came: document.activeElement === field("Show me"),
+    }).toStrictEqual({ failed: true, retrying: true, came: true });
+  });
+
+  it("changes nothing while it saves: no switch, no pill's cross, and no cross in its corner", async () => {
+    const { asked, letSavesThrough } = await openHome({
+      items: [],
+      accounts: mailboxes,
+      preferences: {
+        enabledConnectionIds: ["connection-0"],
+        focusRules: ["Board prep"],
+        muteRules: [],
+      },
+      holdSaves: true,
+    });
+    await openPreferences();
+    const before = cross() !== undefined;
+    await press(buttonIn(dialog(), "Save"));
+    await press(switchOf("Outlook (ann@acme.test)"));
+    await press(buttonIn(dialog(), "Remove Board prep"));
+    const whileSaving = {
+      cross: cross() !== undefined,
+      show: topics("Show me"),
+      sources: switches(),
+    };
+    await letSavesThrough();
+    await untilGone('[role="dialog"]');
+    expect({
+      before,
+      whileSaving,
       saves: asked.saves.length,
     }).toStrictEqual({
-      alert:
-        "Your Home choices changed in another window. Open them again to see what was saved.",
-      show: ["Board prep", "Customer escalations"],
+      before: true,
+      whileSaving: {
+        cross: false,
+        show: ["Board prep"],
+        sources: [
+          ["Gmail (ann@acme.test)", true],
+          ["Outlook (ann@acme.test)", false],
+        ],
+      },
       saves: 1,
+    });
+  });
+
+  it("opens on the first pill's cross while Show me is full, and gives the keyboard back to Tune Home as it closes", async () => {
+    await openHome({
+      items: [],
+      accounts: mailboxes,
+      preferences: {
+        enabledConnectionIds: [],
+        focusRules: Array.from(
+          { length: 20 },
+          (_, index) => `Topic ${index + 1}`
+        ),
+        muteRules: [],
+      },
+    });
+    await openPreferences();
+    const opened =
+      document.activeElement === buttonIn(dialog(), "Remove Topic 1");
+    await escape();
+    expect({
+      opened,
+      closed: document.activeElement === buttonIn(document, "Tune Home"),
+    }).toStrictEqual({ opened: true, closed: true });
+  });
+
+  it("suggests the work accounts to a person with no sources, each with Connect, and every connector; Connect waits while it saves", async () => {
+    const { letSavesThrough } = await openHome({
+      items: [appMessage("note-1", "Invoices overdue")],
+      holdSaves: true,
+    });
+    await openPreferences();
+    const sources = [...dialog().querySelectorAll("section")].at(-1);
+    const offered = {
+      connect: [...(sources?.querySelectorAll("a") ?? [])].map(
+        (each) => each.getAttribute("aria-label") ?? each.textContent
+      ),
+      switches: switches(),
+    };
+    await press(buttonIn(dialog(), "Save"));
+    const connect = [...dialog().querySelectorAll("a")].find(
+      (each) => each.getAttribute("aria-label") === "Connect Google Workspace"
+    );
+    await press(connect);
+    const whileSaving = {
+      open: document.querySelector('[role="dialog"]') !== null,
+      connect: connect?.getAttribute("aria-disabled"),
+    };
+    await letSavesThrough();
+    await untilGone('[role="dialog"]');
+    expect({ offered, whileSaving }).toStrictEqual({
+      offered: {
+        connect: [
+          "Connect Google Workspace",
+          "Connect Microsoft 365",
+          "All connectors",
+        ],
+        switches: [],
+      },
+      whileSaving: { open: true, connect: "true" },
     });
   });
 
@@ -383,7 +542,7 @@ describe("Home preferences", () => {
     await openPreferences();
     const shown = {
       said: dialog().textContent.includes(
-        "Your saved choices couldn't be read. Saving replaces them."
+        "Saved choices couldn't be read. Choose again."
       ),
       show: topics("Show me"),
       sources: switches(),

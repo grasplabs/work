@@ -26,7 +26,7 @@ import { HomeList, SHOWN_ROWS } from "./home-list.tsx";
 import { useLookedAt } from "./home-looked-at.ts";
 import { HomePreferencesDialog } from "./home-preferences-dialog.tsx";
 import { homeStyles } from "./home-styles.ts";
-import { TuneButton, TuneSaved } from "./home-tune.tsx";
+import { TuneButton } from "./home-tune.tsx";
 
 // Home: what waits on the person, for every person, in two columns. On
 // the left the greeting, which says how many things wait, the list of
@@ -124,11 +124,10 @@ export const HomePage = ({
   const stream = useRef<HTMLDivElement>(null);
   const [all, setAll] = useState(false);
   const [dialog, setDialog] = useState({ open: false, round: 0 });
-  const [saved, setSaved] = useState(false);
   const tune = () => {
     setDialog(({ round }) => ({ open: true, round: round + 1 }));
   };
-  const { cards, rows, outcomes, later, onOutcome, onBack, said } =
+  const { cards, rows, outcomes, later, onOutcome, onBack, said, say } =
     useDeparted(read);
   const { selected, flash, pick } = useLookedAt(stream, chosen);
   const notLoaded = read.notRead
@@ -180,7 +179,6 @@ export const HomePage = ({
               />
             </div>
             <div ref={stream} {...stylex.props(homeStyles.cards)}>
-              {saved ? <TuneSaved onOpen={tune} /> : null}
               {notLoaded.length === 0 ? null : (
                 <Alert variant="warning">
                   <AlertDescription>{notLoaded.join(" ")}</AlertDescription>
@@ -209,9 +207,11 @@ export const HomePage = ({
       </div>
       {/* After the page, so the keyboard reaches it just before the chat's button. */}
       <TuneButton onOpen={tune} />
-      {/* What was done with a card, for a screen reader: the card says it too. */}
+      {/* What was done with a card or Home's preferences, for a screen
+          reader: the card says it too. Each saying is a new node, so the
+          same words said again are heard again. */}
       <output aria-live="polite" {...stylex.props(visuallyHidden)}>
-        {said}
+        <span key={said.count}>{said.words}</span>
       </output>
       <HomePreferencesDialog
         onOpenChange={(open) => {
@@ -222,7 +222,7 @@ export const HomePage = ({
           setDialog((was) =>
             was.round === round ? { ...was, open: false } : was
           );
-          setSaved(true);
+          say(t`Your Home preferences are saved.`);
         }}
         open={dialog.open}
         round={dialog.round}

@@ -1119,10 +1119,6 @@ msgstr "{more, plural, one {and # more} other {and # more}}"
 msgid "{more, plural, one {Show # more run} other {Show # more runs}}"
 msgstr "{more, plural, one {Show # more run} other {Show # more runs}}"
 
-#: src/home/home-preferences-dialog.tsx
-msgid "{most, plural, one {At most # topic. Remove it first.} other {At most # topics. Remove one first.}}"
-msgstr "{most, plural, one {At most # topic. Remove it first.} other {At most # topics. Remove one first.}}"
-
 #: src/frame/ui-words.tsx
 msgid "{name} · {share}"
 msgstr "{name} · {share}"
@@ -3308,6 +3304,10 @@ msgstr "An App"
 msgid "An App can only be shared with a person or a team in your company."
 msgstr "An App can only be shared with a person or a team in your company."
 
+#: src/error-words.ts
+msgid "An app is no longer yours. Turn it off and save."
+msgstr "An app is no longer yours. Turn it off and save."
+
 #: src/activity/audit-words.ts
 msgid "An App read the organization's people"
 msgstr "An App read the organization's people"
@@ -5115,6 +5115,10 @@ msgstr "Changed files"
 msgid "Changed for whom an agent has a kind of tool"
 msgstr "Changed for whom an agent has a kind of tool"
 
+#: src/error-words.ts
+msgid "Changed in another window. Open them again."
+msgstr "Changed in another window. Open them again."
+
 #: src/apps/app-workflows.tsx
 msgid "Changed in the draft: publish the App for it to start the new workflow."
 msgstr "Changed in the draft: publish the App for it to start the new workflow."
@@ -5378,6 +5382,10 @@ msgstr "Check your inbox"
 #: src/interview/sound-check.tsx
 msgid "Check your sound"
 msgstr "Check your sound"
+
+#: src/error-words.ts
+msgid "Check your topics and save again."
+msgstr "Check your topics and save again."
 
 #: src/activity/audit-words.ts
 msgid "Checked a run's call against its review"
@@ -10726,10 +10734,6 @@ msgctxt "an App's first page"
 msgid "Home"
 msgstr "Home"
 
-#: src/error-words.ts
-msgid "Home can't keep those choices. Check your topics and try again."
-msgstr "Home can't keep those choices. Check your topics and try again."
-
 #: src/home/home-preferences-dialog.tsx
 msgid "Home preferences"
 msgstr "Home preferences"
@@ -15214,10 +15218,6 @@ msgstr "one of its options"
 msgid "One of these code packages is known to be harmful, so Grasp blocks it. Ask Grasp in the chat to build this without it."
 msgstr "One of these code packages is known to be harmful, so Grasp blocks it. Ask Grasp in the chat to build this without it."
 
-#: src/error-words.ts
-msgid "One of those apps isn't one you can use anymore. Turn it off and save again."
-msgstr "One of those apps isn't one you can use anymore. Turn it off and save again."
-
 #: src/connections/app/words.ts
 msgid "One rule for {app}, applied across every connection in your company."
 msgstr "One rule for {app}, applied across every connection in your company."
@@ -15506,10 +15506,6 @@ msgstr "Open leads and deals in the CRM."
 #: src/chat/answer-words.tsx
 msgid "Open link"
 msgstr "Open link"
-
-#: src/home/home-tune.tsx
-msgid "Open preferences"
-msgstr "Open preferences"
 
 #: src/drafts/share-with-team.tsx
 msgid "Open Publish to see what’s holding it up."
@@ -17415,6 +17411,10 @@ msgstr "Remove {who}’s message: {words}"
 msgid "Remove {words}"
 msgstr "Remove {words}"
 
+#: src/home/home-preferences-dialog.tsx
+msgid "Remove a topic to add one."
+msgstr "Remove a topic to add one."
+
 #: src/brain/brain-article/kern.tsx
 #: src/brain/note-actions.tsx
 msgid "Remove from the brain"
@@ -18428,6 +18428,10 @@ msgstr "Saved as a blueprint"
 msgid "Saved changes to an App"
 msgstr "Saved changes to an App"
 
+#: src/home/home-preferences-dialog.tsx
+msgid "Saved choices couldn't be read. Choose again."
+msgstr "Saved choices couldn't be read. Choose again."
+
 #: src/brain/memory-document.tsx
 msgid "Saved for you alone. <0><1>See your own notes on it</1></0>"
 msgstr "Saved for you alone. <0><1>See your own notes on it</1></0>"
@@ -18472,8 +18476,8 @@ msgid "Saving to memory"
 msgstr "Saving to memory"
 
 #: src/home/home-preferences-dialog.tsx
-msgid "Saving your Home preferences."
-msgstr "Saving your Home preferences."
+msgid "Saving your preferences…"
+msgstr "Saving your preferences…"
 
 #: src/agents/agent-apps-card.tsx
 #: src/agents/agent-documents.tsx
@@ -24121,6 +24125,7 @@ msgstr "Trying again"
 
 #: src/chat/builds.tsx
 #: src/frame/part-not-loaded.tsx
+#: src/home/home-preferences-dialog.tsx
 msgid "Trying again…"
 msgstr "Trying again…"
 
@@ -24893,10 +24898,6 @@ msgstr "Wait for an event"
 #: ../research/client/enroll.tsx
 msgid "Wait for the check that you’re a person to finish."
 msgstr "Wait for the check that you’re a person to finish."
-
-#: src/home/home-preferences-dialog.tsx
-msgid "Wait until your preferences are saved."
-msgstr "Wait until your preferences are saved."
 
 #: src/home/home-item-details.ts
 #: src/interview/words.ts
@@ -27168,11 +27169,7 @@ msgstr "Your export is ready. Download each of its files:"
 msgid "Your export's files"
 msgstr "Your export's files"
 
-#: src/error-words.ts
-msgid "Your Home choices changed in another window. Open them again to see what was saved."
-msgstr "Your Home choices changed in another window. Open them again to see what was saved."
-
-#: src/home/home-tune.tsx
+#: src/home/home-page.tsx
 msgid "Your Home preferences are saved."
 msgstr "Your Home preferences are saved."
 
@@ -27289,10 +27286,6 @@ msgstr "Your role"
 #: src/workflows/activity-words.ts
 msgid "Your run of version {version} ended: {status}"
 msgstr "Your run of version {version} ended: {status}"
-
-#: src/home/home-preferences-dialog.tsx
-msgid "Your saved choices couldn't be read. Saving replaces them."
-msgstr "Your saved choices couldn't be read. Saving replaces them."
 
 #: src/pages/frame-failure.tsx
 msgid "Your session has ended"

@@ -114,6 +114,7 @@ export const openHome = async ({
   preferences = noHomePreferences,
   unreadableAt,
   holdSaves = false,
+  failReads = 0,
 }: {
   items: WaitingItem[];
   /** The models core offers the chat; `[]` while no AI provider is connected. Unread without. */
@@ -159,6 +160,11 @@ export const openHome = async ({
   unreadableAt?: number;
   /** Each save waits until the test lets it through (`letSavesThrough`). */
   holdSaves?: boolean;
+  /**
+   * The reads of Home's choices that fail, the first ones; each read after
+   * them waits until the test lets it through (`letReadsThrough`).
+   */
+  failReads?: number;
 }) => {
   let listed = items;
   const states = new Map<string, HomeItemStateEntry>(Object.entries(setAside));
@@ -194,6 +200,9 @@ export const openHome = async ({
   let unreadable = unreadableAt;
   // The saves held, each let through when the test says.
   let held = Promise.withResolvers<null>();
+  // The reads of Home's choices still to fail, and the reads held after them.
+  let failing = failReads;
+  let heldReads = Promise.withResolvers<null>();
   const asked = {
     starts,
     saves,
@@ -387,6 +396,13 @@ export const openHome = async ({
     home: {
       preferences: async () => {
         await Promise.resolve();
+        if (failReads > 0) {
+          if (failing > 0) {
+            failing -= 1;
+            throw new Error("Core unavailable");
+          }
+          await heldReads.promise;
+        }
         if (unreadable !== undefined) {
           throw homePreferencesErrors.create("home.preferences_unreadable", {
             version: unreadable,
@@ -511,6 +527,14 @@ export const openHome = async ({
     /** Core offers `next` from now on, as once an admin connected a provider. */
     offer: (next: readonly string[]) => {
       offering = next;
+    },
+    /** Lets the reads of Home's choices held so far through, and what they read settle. */
+    letReadsThrough: async () => {
+      await act(async () => {
+        heldReads.resolve(null);
+        heldReads = Promise.withResolvers<null>();
+        await Promise.resolve();
+      });
     },
     /** Lets the saves held so far through, and what core answers settle. */
     letSavesThrough: async () => {

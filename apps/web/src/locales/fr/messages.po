@@ -1119,10 +1119,6 @@ msgstr "{more, plural, one {et # autre} other {et # autres}}"
 msgid "{more, plural, one {Show # more run} other {Show # more runs}}"
 msgstr "{more, plural, one {Afficher # exécution de plus} other {Afficher # exécutions de plus}}"
 
-#: src/home/home-preferences-dialog.tsx
-msgid "{most, plural, one {At most # topic. Remove it first.} other {At most # topics. Remove one first.}}"
-msgstr "{most, plural, one {# sujet au plus. Retirez-le d’abord.} other {# sujets au plus. Retirez-en un d’abord.}}"
-
 #: src/frame/ui-words.tsx
 msgid "{name} · {share}"
 msgstr "{name} · {share}"
@@ -3308,6 +3304,10 @@ msgstr "Une App"
 msgid "An App can only be shared with a person or a team in your company."
 msgstr "Une application ne peut être partagée qu’avec une personne ou une équipe de votre entreprise."
 
+#: src/error-words.ts
+msgid "An app is no longer yours. Turn it off and save."
+msgstr "Une app a disparu. Désactivez-la, enregistrez."
+
 #: src/activity/audit-words.ts
 msgid "An App read the organization's people"
 msgstr "Une application a lu les personnes de l’organisation"
@@ -5115,6 +5115,10 @@ msgstr "Fichiers modifiés"
 msgid "Changed for whom an agent has a kind of tool"
 msgstr "A modifié pour qui un agent dispose d’un type d’outil"
 
+#: src/error-words.ts
+msgid "Changed in another window. Open them again."
+msgstr "Modifié dans une autre fenêtre. Rouvrez-les."
+
 #: src/apps/app-workflows.tsx
 msgid "Changed in the draft: publish the App for it to start the new workflow."
 msgstr "Modifié dans le brouillon : publiez l’application pour qu’elle lance le nouveau workflow."
@@ -5378,6 +5382,10 @@ msgstr "Consultez votre boîte de réception"
 #: src/interview/sound-check.tsx
 msgid "Check your sound"
 msgstr "Vérifiez le son"
+
+#: src/error-words.ts
+msgid "Check your topics and save again."
+msgstr "Vérifiez vos sujets et enregistrez à nouveau."
 
 #: src/activity/audit-words.ts
 msgid "Checked a run's call against its review"
@@ -10726,10 +10734,6 @@ msgctxt "an App's first page"
 msgid "Home"
 msgstr "Accueil"
 
-#: src/error-words.ts
-msgid "Home can't keep those choices. Check your topics and try again."
-msgstr "L’accueil ne peut pas garder ces choix. Vérifiez vos sujets et réessayez."
-
 #: src/home/home-preferences-dialog.tsx
 msgid "Home preferences"
 msgstr "Préférences de l’accueil"
@@ -15214,10 +15218,6 @@ msgstr "l’une de ses options"
 msgid "One of these code packages is known to be harmful, so Grasp blocks it. Ask Grasp in the chat to build this without it."
 msgstr "L’un de ces paquets de code est connu pour être malveillant : Grasp le bloque. Demandez à Grasp dans le chat de le créer sans lui."
 
-#: src/error-words.ts
-msgid "One of those apps isn't one you can use anymore. Turn it off and save again."
-msgstr "Vous ne pouvez plus utiliser l’une de ces applications. Désactivez-la et enregistrez à nouveau."
-
 #: src/connections/app/words.ts
 msgid "One rule for {app}, applied across every connection in your company."
 msgstr "Une règle pour {app}, appliquée à toutes les connexions de votre entreprise."
@@ -15506,10 +15506,6 @@ msgstr "Les prospects et affaires en cours dans le CRM."
 #: src/chat/answer-words.tsx
 msgid "Open link"
 msgstr "Ouvrir le lien"
-
-#: src/home/home-tune.tsx
-msgid "Open preferences"
-msgstr "Ouvrir les préférences"
 
 #: src/drafts/share-with-team.tsx
 msgid "Open Publish to see what’s holding it up."
@@ -17415,6 +17411,10 @@ msgstr "Retirer le message de {who} : {words}"
 msgid "Remove {words}"
 msgstr "Retirer {words}"
 
+#: src/home/home-preferences-dialog.tsx
+msgid "Remove a topic to add one."
+msgstr "Retirez un sujet d’abord."
+
 #: src/brain/brain-article/kern.tsx
 #: src/brain/note-actions.tsx
 msgid "Remove from the brain"
@@ -18428,6 +18428,10 @@ msgstr "Enregistrée comme blueprint"
 msgid "Saved changes to an App"
 msgstr "A enregistré des modifications d’une application"
 
+#: src/home/home-preferences-dialog.tsx
+msgid "Saved choices couldn't be read. Choose again."
+msgstr "Choix illisibles. Choisissez à nouveau."
+
 #: src/brain/memory-document.tsx
 msgid "Saved for you alone. <0><1>See your own notes on it</1></0>"
 msgstr "Enregistré pour vous seul. <0><1>Voir vos propres notes à ce sujet</1></0>"
@@ -18472,8 +18476,8 @@ msgid "Saving to memory"
 msgstr "Enregistrement en mémoire"
 
 #: src/home/home-preferences-dialog.tsx
-msgid "Saving your Home preferences."
-msgstr "Enregistrement de vos préférences de l’accueil."
+msgid "Saving your preferences…"
+msgstr "Enregistrement en cours…"
 
 #: src/agents/agent-apps-card.tsx
 #: src/agents/agent-documents.tsx
@@ -24121,6 +24125,7 @@ msgstr "Nouvel essai"
 
 #: src/chat/builds.tsx
 #: src/frame/part-not-loaded.tsx
+#: src/home/home-preferences-dialog.tsx
 msgid "Trying again…"
 msgstr "Nouvel essai…"
 
@@ -24893,10 +24898,6 @@ msgstr "Attendre un événement"
 #: ../research/client/enroll.tsx
 msgid "Wait for the check that you’re a person to finish."
 msgstr "Attendez la fin de la vérification que vous êtes une personne."
-
-#: src/home/home-preferences-dialog.tsx
-msgid "Wait until your preferences are saved."
-msgstr "Attendez que vos préférences soient enregistrées."
 
 #: src/home/home-item-details.ts
 #: src/interview/words.ts
@@ -27168,11 +27169,7 @@ msgstr "Votre export est prêt. Téléchargez chacun de ses fichiers :"
 msgid "Your export's files"
 msgstr "Les fichiers de votre export"
 
-#: src/error-words.ts
-msgid "Your Home choices changed in another window. Open them again to see what was saved."
-msgstr "Vos choix pour l’accueil ont changé dans une autre fenêtre. Rouvrez-les pour voir ce qui a été enregistré."
-
-#: src/home/home-tune.tsx
+#: src/home/home-page.tsx
 msgid "Your Home preferences are saved."
 msgstr "Vos préférences de l’accueil sont enregistrées."
 
@@ -27289,10 +27286,6 @@ msgstr "Votre rôle"
 #: src/workflows/activity-words.ts
 msgid "Your run of version {version} ended: {status}"
 msgstr "Votre exécution de la version {version} est terminée : {status}"
-
-#: src/home/home-preferences-dialog.tsx
-msgid "Your saved choices couldn't be read. Saving replaces them."
-msgstr "Vos choix enregistrés sont illisibles. Enregistrer les remplace."
 
 #: src/pages/frame-failure.tsx
 msgid "Your session has ended"

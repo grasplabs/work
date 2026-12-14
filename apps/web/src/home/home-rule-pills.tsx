@@ -55,13 +55,13 @@ const styles = stylex.create({
     color: "inherit",
     backgroundColor: {
       default: "transparent",
-      ":hover": {
+      ":hover:not(:disabled)": {
         default: null,
         [media.hover]: "color-mix(in oklab, currentColor 14%, transparent)",
       },
     },
-    opacity: { default: 0.75, ":hover": 1 },
-    cursor: "pointer",
+    opacity: { default: 0.75, ":hover:not(:disabled)": 1, ":disabled": 0.4 },
+    cursor: { default: "pointer", ":disabled": "default" },
     transitionProperty: "background-color, opacity",
     transitionDuration: motionVars.hover,
     transitionTimingFunction: duration.ease,

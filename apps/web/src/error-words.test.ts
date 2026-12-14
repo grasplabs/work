@@ -504,18 +504,23 @@ const settingsCodes: [string, string][] = [
     "hear.unavailable": true,
     "hear.failed": true,
   }),
-  ...personCodes(homePreferencesErrors, {
-    "home.invalid_preferences": true,
-    "home.connection_not_accessible": true,
-    "home.preferences_changed": true,
-    // Home's preferences open empty on it, and say so in their own line.
-    "home.preferences_unreadable": false,
-    // Only the brief's making gets these, and no page shows it yet.
-    "home.brief_running": false,
-    "home.brief_failed": false,
-  }),
   ...personCodes(internalErrors, { "internal.unexpected": true }),
 ];
+
+/**
+ * The codes Home's preferences read, in one line over the dialog's actions:
+ * the page's own shorter words, not core's English.
+ */
+const homeCodes: [string, string][] = personCodes(homePreferencesErrors, {
+  "home.invalid_preferences": true,
+  "home.connection_not_accessible": true,
+  "home.preferences_changed": true,
+  // Home's preferences open empty on it, and say so in their own line.
+  "home.preferences_unreadable": false,
+  // Only the brief's making gets these, and no page shows it yet.
+  "home.brief_running": false,
+  "home.brief_failed": false,
+});
 
 /** A tool's failure as connect sends it, with what its service said. */
 const failed = (output: string): Error =>
@@ -650,6 +655,26 @@ describe("a refusal's text", () => {
     });
 
     expect(untranslated).toStrictEqual([]);
+  });
+
+  it("has short words of its own, translated, for every code Home's preferences read", () => {
+    i18n.loadAndActivate({ locale: "en", messages: englishCatalog });
+    const english = new Map(
+      homeCodes.map(([code]) => [code, codeText(code, "")])
+    );
+    i18n.loadAndActivate({ locale: "nl", messages: dutch });
+    const unfit = homeCodes.flatMap(([code]) => {
+      const said = english.get(code) ?? "";
+      const dutchSaid = codeText(code, "");
+      return said === "" ||
+        said.length > 48 ||
+        dutchSaid === "" ||
+        dutchSaid === said
+        ? [code]
+        : [];
+    });
+
+    expect(unfit).toStrictEqual([]);
   });
 
   it('says a person no longer a member to them as "you", and to anyone else as the person it runs for', () => {

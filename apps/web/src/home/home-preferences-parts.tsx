@@ -13,13 +13,18 @@ import {
 import { Link as TextLink } from "@grasp-os/ui/components/link";
 import { Switch } from "@grasp-os/ui/components/switch";
 import { Text } from "@grasp-os/ui/components/text";
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipTrigger,
+} from "@grasp-os/ui/components/tooltip";
 import { ArrowRightIcon, Icon, PlusIcon } from "@grasp-os/ui/lib/icons";
 import { space } from "@grasp-os/ui/lib/tokens.stylex";
 import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 import { Link } from "@tanstack/react-router";
 import { useId } from "react";
-import type { ReactNode } from "react";
+import type { ReactElement, ReactNode } from "react";
 
 import type { Integration } from "../connections/integrations.ts";
 import { HomeSourceBadge } from "./home-source-badge.tsx";
@@ -43,6 +48,8 @@ const styles = stylex.create({
   line: { display: "block" },
   // The quiet link under the list, at its start, its icon on the words' line.
   more: { justifySelf: "start" },
+  // While the dialog saves, the link waits, and looks it.
+  waiting: { opacity: 0.5, cursor: "not-allowed" },
   moreRow: {
     display: "inline-flex",
     alignItems: "center",
@@ -50,6 +57,26 @@ const styles = stylex.create({
     whiteSpace: "nowrap",
   },
 });
+
+/**
+ * Why `children` waits, as its tooltip, while `waiting`. Always there, so
+ * the control is never drawn again (and its focus lost) as it starts or
+ * stops waiting, as giving and taking a Button's own `tooltip` does.
+ */
+export const WaitingTip = ({
+  waiting,
+  text,
+  children,
+}: {
+  waiting: boolean;
+  text: string;
+  children: ReactElement;
+}) => (
+  <Tooltip disabled={!waiting}>
+    <TooltipTrigger asChild>{children}</TooltipTrigger>
+    <TooltipContent>{text}</TooltipContent>
+  </Tooltip>
+);
 
 /** A connection the person may choose for Home, as its app is marked. */
 export interface HomeSourceConnection {
@@ -111,36 +138,41 @@ const ToConnectors = ({
   onClose,
   adding,
   locked,
+  savingText,
 }: {
   onClose: () => void;
   /** While the dialog saves: it stays, and so does the page. */
   locked: boolean;
+  /** Why it waits while the dialog saves. */
+  savingText: string;
   /** Adds a source (a plus before it), else leads to every connector (an arrow after it). */
   adding: boolean;
 }) => {
   const { t } = useLingui();
   return (
-    <TextLink asChild style={styles.more} variant="plain">
-      <Link
-        aria-disabled={locked || undefined}
-        onClick={(event) => {
-          if (locked) {
-            event.preventDefault();
-            return;
-          }
-          onClose();
-        }}
-        to="/connectors"
-      >
-        <span {...stylex.props(styles.moreRow)}>
-          {adding ? <Icon icon={PlusIcon} /> : null}
-          {adding
-            ? t({ message: "Add source", context: "an app for Home to read" })
-            : t`All connectors`}
-          {adding ? null : <Icon icon={ArrowRightIcon} />}
-        </span>
-      </Link>
-    </TextLink>
+    <WaitingTip text={savingText} waiting={locked}>
+      <TextLink asChild style={styles.more} variant="plain">
+        <Link
+          aria-disabled={locked || undefined}
+          onClick={(event) => {
+            if (locked) {
+              event.preventDefault();
+              return;
+            }
+            onClose();
+          }}
+          to="/connectors"
+        >
+          <span {...stylex.props(styles.moreRow, locked && styles.waiting)}>
+            {adding ? <Icon icon={PlusIcon} /> : null}
+            {adding
+              ? t({ message: "Add source", context: "an app for Home to read" })
+              : t`All connectors`}
+            {adding ? null : <Icon icon={ArrowRightIcon} />}
+          </span>
+        </Link>
+      </TextLink>
+    </WaitingTip>
   );
 };
 
@@ -149,11 +181,13 @@ const Recommended = ({
   title,
   recommended,
   locked,
+  savingText,
   onClose,
 }: {
   title: string;
   recommended: readonly Integration[];
   locked: boolean;
+  savingText: string;
   onClose: () => void;
 }) => {
   const { t } = useLingui();
@@ -167,23 +201,31 @@ const Recommended = ({
             </ItemMedia>
             <Name>{name}</Name>
             <ItemActions>
-              <Button asChild size="xs" variant="outline">
-                <Link
-                  aria-disabled={locked || undefined}
-                  aria-label={t`Connect ${name}`}
-                  onClick={(event) => {
-                    if (locked) {
-                      event.preventDefault();
-                      return;
-                    }
-                    onClose();
-                  }}
-                  params={{ integration: key }}
-                  to="/connectors/$integration"
+              <WaitingTip text={savingText} waiting={locked}>
+                <Button
+                  asChild
+                  disabled={locked}
+                  focusableWhenDisabled
+                  size="xs"
+                  tooltip={false}
+                  variant="outline"
                 >
-                  {t({ message: "Connect", context: "connects an app" })}
-                </Link>
-              </Button>
+                  <Link
+                    aria-label={t`Connect ${name}`}
+                    onClick={(event) => {
+                      if (locked) {
+                        event.preventDefault();
+                        return;
+                      }
+                      onClose();
+                    }}
+                    params={{ integration: key }}
+                    to="/connectors/$integration"
+                  >
+                    {t({ message: "Connect", context: "connects an app" })}
+                  </Link>
+                </Button>
+              </WaitingTip>
             </ItemActions>
           </Item>
         ))}
@@ -250,6 +292,7 @@ export const Sources = ({
   recommended,
   enabled,
   locked,
+  savingText,
   onChange,
   onClose,
 }: {
@@ -258,6 +301,8 @@ export const Sources = ({
   enabled: readonly string[];
   /** While the dialog saves: nothing changes, and nothing leads out. */
   locked: boolean;
+  /** Why, while the dialog saves. */
+  savingText: string;
   onChange: (enabled: string[]) => void;
   onClose: () => void;
 }) => {
@@ -273,7 +318,12 @@ export const Sources = ({
           sources={sources}
           title={title}
         />
-        <ToConnectors adding locked={locked} onClose={onClose} />
+        <ToConnectors
+          adding
+          locked={locked}
+          onClose={onClose}
+          savingText={savingText}
+        />
       </Part>
     );
   }
@@ -284,10 +334,16 @@ export const Sources = ({
           locked={locked}
           onClose={onClose}
           recommended={recommended}
+          savingText={savingText}
           title={title}
         />
       )}
-      <ToConnectors adding={false} locked={locked} onClose={onClose} />
+      <ToConnectors
+        adding={false}
+        locked={locked}
+        onClose={onClose}
+        savingText={savingText}
+      />
     </Part>
   );
 };
