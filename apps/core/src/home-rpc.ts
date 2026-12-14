@@ -11,6 +11,7 @@ import {
 import type {
   ChoosableConnection,
   HomeApi,
+  HomeBriefEntry,
   HomeBriefView,
   HomeMutedSimilar,
   HomePreferences,
@@ -19,8 +20,8 @@ import type {
 import { connectionIdSchema } from "@grasp-os/shared/ids";
 import { errorFields, log } from "@grasp-os/shared/log";
 import type { Identity } from "@grasp-os/shared/rpc";
-import { briefItemIdPattern, waitingErrors } from "@grasp-os/shared/waiting";
-import { sql } from "drizzle-orm";
+import { waitingErrors } from "@grasp-os/shared/waiting";
+import { and, eq, notInArray, sql } from "drizzle-orm";
 import type { SQL } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import type { z } from "zod";
@@ -124,6 +125,99 @@ const standing = async (env: Env, userId: string): Promise<boolean> =>
 /** `person`'s own Workspace object. */
 const ownOf = (env: Env, person: Identity) =>
   workspace(env, personalWorkspaceId(person.userId));
+
+const graphemes = new Intl.Segmenter(undefined, { granularity: "grapheme" });
+
+/** Strips quote marks, angle brackets, backslashes, and control/format characters. */
+const cleanRuleText = (raw: string): string =>
+  raw
+    .replaceAll(/[\p{Cc}\p{Cf}\u2028\u2029"'`“”‘’«»„‟‹›<>\\]/gu, " ")
+    .replaceAll(/\s+/gu, " ")
+    .trim();
+
+/** Slices `text` to at most `maxChars` UTF-16 code units without breaking a grapheme. */
+const boundedText = (text: string, maxChars: number): string => {
+  let out = "";
+  for (const { segment } of graphemes.segment(text)) {
+    if (out.length + segment.length > maxChars) {
+      break;
+    }
+    out += segment;
+  }
+  return out.trimEnd();
+};
+
+/**
+ * Builds a visible "Don't show me" rule on core from a verified brief entry.
+ * Quote marks and control characters are stripped from both title and source
+ * name so sender-influenced text cannot break out of the rule phrasing.
+ */
+const briefMuteRuleOf = (
+  entry: HomeBriefEntry,
+  sourceName: string | undefined
+): string => {
+  const tool =
+    sourceName === undefined ? "" : boundedText(cleanRuleText(sourceName), 40);
+  const suffix = tool.length > 0 ? ` from ${tool}` : "";
+  const prefix = "Things like ";
+  const room = Math.max(
+    0,
+    homePreferencesLimits.maxRuleLength - prefix.length - suffix.length - 2
+  );
+  const title = boundedText(cleanRuleText(entry.text), room);
+  if (title.length === 0) {
+    return tool.length > 0 ? `Similar items from ${tool}` : "Similar items";
+  }
+  return `${prefix}“${title}”${suffix}`;
+};
+
+/** Product-specific label for `entry` on a native suite, else the connection's name. */
+const muteSourceNameOf = (
+  entry: HomeBriefEntry,
+  connection: { source: string; provider: string; name: string } | undefined
+): string | undefined => {
+  if (connection === undefined) {
+    return undefined;
+  }
+  if (connection.source === "native" && connection.provider === "google") {
+    return entry.kind === "meeting" ? "Google Calendar" : "Gmail";
+  }
+  if (connection.source === "native" && connection.provider === "microsoft") {
+    return entry.kind === "meeting" ? "Outlook Calendar" : "Outlook";
+  }
+  return connection.name;
+};
+
+/**
+ * Deletes `userId`'s D1 `home_item_state` rows for brief items no longer in
+ * the just-published brief (`keptIds`). Runs in one D1 statement keyed by
+ * `user_id` AFTER `Workspace.publishHomeBrief` commits the new brief (and
+ * `#unlessErased` confirms the user wasn't erased), so a lapsed, changed, or
+ * failed publish never removes dismissals for the still-active brief.
+ */
+const pruneBriefStates = async (
+  env: Env,
+  userId: string,
+  keptIds: readonly string[]
+): Promise<void> => {
+  const db = drizzle(env.DB);
+  const condition =
+    keptIds.length === 0
+      ? and(
+          eq(homeItemState.userId, userId),
+          sql`${homeItemState.itemId} LIKE 'brief:%'`
+        )
+      : and(
+          eq(homeItemState.userId, userId),
+          sql`${homeItemState.itemId} LIKE 'brief:%'`,
+          notInArray(homeItemState.itemId, [...keptIds])
+        );
+  try {
+    await db.delete(homeItemState).where(condition);
+  } catch (error) {
+    log.warn("home.brief_states_prune_failed", errorFields(error));
+  }
+};
 
 export class HomeRpc extends CoreRpcTarget implements HomeApi {
   readonly #env: Env;
@@ -273,7 +367,9 @@ export class HomeRpc extends CoreRpcTarget implements HomeApi {
       if (!(await own.claimHomeBrief(person.userId, claim))) {
         throw homePreferencesErrors.create("home.brief_running");
       }
-      let published: "kept" | "lapsed" | "changed";
+      let published:
+        | { status: "kept"; itemIds: string[] }
+        | { status: "lapsed" | "changed" };
       try {
         const brief = await makeHomeBrief(
           this.#env,
@@ -324,16 +420,19 @@ export class HomeRpc extends CoreRpcTarget implements HomeApi {
       await this.#unlessErased(person, async (fresh) => {
         await fresh.forgetHomeBrief(person.userId, claim);
       });
-      if (published === "lapsed") {
+      if (published.status === "lapsed") {
         // Their claim lapsed and another run took it: that run's brief is
         // the one kept.
         throw homePreferencesErrors.create("home.brief_running");
       }
-      if (published === "changed") {
+      if (published.status !== "kept") {
         // They saved their choices again while it was made: a brief for
         // the choices before is not theirs now, and the last stays.
         throw homePreferencesErrors.create("home.preferences_changed");
       }
+      // Workspace now holds the new brief; prune D1 state rows for brief items
+      // that are no longer in it, keeping state for entries still present.
+      await pruneBriefStates(this.#env, person.userId, published.itemIds);
       return { ...(await own.homeBrief(person.userId)), canMake: true };
     });
   }
@@ -342,36 +441,45 @@ export class HomeRpc extends CoreRpcTarget implements HomeApi {
     input: z.input<typeof muteSimilarSchema>
   ): Promise<HomeMutedSimilar> {
     return await withPerson(this.#check, async (person) => {
-      const rawItemId =
-        typeof input === "object" && input !== null && "itemId" in input
-          ? input.itemId
-          : undefined;
-      if (
-        typeof rawItemId !== "string" ||
-        !briefItemIdPattern.test(rawItemId)
-      ) {
-        throw waitingErrors.create("waiting.invalid_item");
-      }
       const parsed = muteSimilarSchema.safeParse(input);
       if (!parsed.success) {
-        throw homePreferencesErrors.create("home.invalid_preferences");
+        throw waitingErrors.create("waiting.invalid_item");
       }
       if (!(await standing(this.#env, person.userId))) {
         throw authErrors.create("auth.unauthenticated");
       }
       const own = this.#own(person);
-      if (!(await own.hasHomeBriefItem(person.userId, parsed.data.itemId))) {
+      const entry = await own.homeBriefEntryById(
+        person.userId,
+        parsed.data.itemId
+      );
+      if (entry === null) {
         throw waitingErrors.create("waiting.invalid_item");
       }
+      const offered = await offeredConnections(
+        this.#env,
+        await personOf(this.#env, person)
+      );
+      const ownConnections = offered.filter((connection) =>
+        ownedBy(connection, person.userId)
+      );
+      const sourceConnection = ownConnections.find(
+        (connection) => connection.id === entry.cites[0]?.connectionId
+      );
+      const rule = briefMuteRuleOf(
+        entry,
+        muteSourceNameOf(entry, sourceConnection)
+      );
       let shown: string[] = [];
       try {
         const current = await own.homePreferences(person.userId);
         if (current.version === 0) {
-          const usable = await usableBy(this.#env, person);
-          shown = homeChoicesOf(
-            { preferences: noHomePreferences, version: 0 },
-            usable
-          ).enabledConnectionIds;
+          shown = ownConnections
+            .flatMap((connection) => {
+              const id = connectionIdSchema.safeParse(connection.id);
+              return id.success ? [id.data] : [];
+            })
+            .slice(0, homePreferencesLimits.maxConnections);
         }
       } catch (error) {
         if (
@@ -381,11 +489,7 @@ export class HomeRpc extends CoreRpcTarget implements HomeApi {
           throw error;
         }
       }
-      const muted = await own.addHomeMuteRule(
-        person.userId,
-        parsed.data.rule,
-        shown
-      );
+      const muted = await own.addHomeMuteRule(person.userId, rule, shown);
       if (muted.added && muted.version === 1) {
         try {
           await this.#unlessErased(person, async (fresh) => {
@@ -423,6 +527,7 @@ export class HomeRpc extends CoreRpcTarget implements HomeApi {
         added: muted.added ? 1 : 0,
       });
       return {
+        rule,
         preferences: muted.preferences,
         version: muted.version,
         added: muted.added,

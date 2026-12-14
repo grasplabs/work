@@ -22461,14 +22461,6 @@ msgstr "Cette personne est déjà invitée."
 msgid "They're removed, but some of their personal connections aren't disconnected yet. Grasp keeps trying by itself."
 msgstr "Cette personne est retirée, mais certaines de ses connexions personnelles ne sont pas encore déconnectées. Grasp continue d’essayer de lui-même."
 
-#: src/home/home-brief-body.tsx
-msgid "Things like “{title}”"
-msgstr "Des éléments comme « {title} »"
-
-#: src/home/home-brief-body.tsx
-msgid "Things like “{title}” from {tool}"
-msgstr "Des éléments comme « {title} » de {tool}"
-
 #: src/chat/thread.tsx
 msgid "Thinking"
 msgstr "Réflexion"

@@ -1895,12 +1895,7 @@ describe("Home", () => {
       undoneRules: asked.saves[0]?.preferences.muteRules,
       fullDisabled,
     }).toStrictEqual({
-      muted: [
-        {
-          itemId: mail.id,
-          rule: "Things like “Weekly digest check-in” from Gmail",
-        },
-      ],
+      muted: [{ itemId: mail.id }],
       resultMatches: true,
       inDialog: true,
       undoneRules: [],

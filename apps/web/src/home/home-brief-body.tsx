@@ -1,6 +1,4 @@
-import { homePreferencesLimits } from "@grasp-os/shared/home-preferences";
 import type { HomeBriefEntry } from "@grasp-os/shared/home-preferences";
-import { oneLineText } from "@grasp-os/shared/members";
 import {
   Avatar,
   AvatarFallback,
@@ -61,8 +59,14 @@ import type { HomeItem } from "./home-items.ts";
 //   and time/message count) and a short plain excerpt, with no draft and
 //   no Send button yet.
 // Both carry "Don't show similar" in the card's foot alongside the card's
-// own tools: one press adds a visible rule to "Don't show me" and puts
+// own tools: one press adds a server-built rule to "Don't show me" and puts
 // the card aside; disabled with a one-line tooltip once 20 rules are kept.
+// When the card is narrow (< 24rem, e.g. on a phone or with the chat docked),
+// "Don't show similar" collapses to a round icon button with its name as
+// tooltip and accessible name so the foot stays on one row in every locale.
+
+/** Keep the label where the card has room; flip to true to use the round icon everywhere. */
+const muteIconOnly = false;
 
 const styles = stylex.create({
   row: {
@@ -127,28 +131,21 @@ const styles = stylex.create({
     gap: space["2"],
     minWidth: 0,
   },
+  // Labelled pill while the card has room for the longest locale + 3 round tools.
+  mutePill: {
+    display: {
+      default: "inline-flex",
+      "@container (width < 24rem)": "none",
+    },
+  },
+  // Round icon button once the card narrows (phone or docked chat), keeping one row.
+  muteIcon: {
+    display: {
+      default: "none",
+      "@container (width < 24rem)": "inline-flex",
+    },
+  },
 });
-
-const characters = new Intl.Segmenter(undefined, { granularity: "grapheme" });
-
-/**
- * Formats a rule string onto one line within `maxRuleLength`, matching
- * Home preferences' own topic rules (`oneLineText`).
- */
-const muteRuleOf = (raw: string): string => {
-  const kept = Array.from(
-    characters.segment(raw.replaceAll(/[\t\u2028\u2029]+/gu, " ")),
-    ({ segment }) => segment
-  ).filter((each) => oneLineText.test(each));
-  let rule = "";
-  for (const { segment } of characters.segment(kept.join("").trim())) {
-    if (rule.length + segment.length > homePreferencesLimits.maxRuleLength) {
-      break;
-    }
-    rule += segment;
-  }
-  return rule.trimEnd();
-};
 
 /** Meeting time label: "Today, 11:00 – 11:30 · 30 min", "Tomorrow, 14:00 – 14:30 · 30 min", or date and time. */
 const useMeetingSpan = (
@@ -358,20 +355,31 @@ export const HomeBriefBody = ({
   entry: HomeBriefEntry;
   /** True when the person already keeps 20 "Don't show me" topics. */
   muteFull: boolean;
-  /** Adds a visible rule to "Don't show me" and sets this card aside. */
-  onMute: (rule: string) => void;
+  /** Asks core to add a rule for this entry to "Don't show me" and set the card aside. */
+  onMute: () => void;
 }) => {
   const { t } = useLingui();
   const { title } = item;
-  const tool = item.source?.name;
-  const rule = muteRuleOf(
-    tool === undefined
-      ? t`Things like “${title}”`
-      : t`Things like “${title}” from ${tool}`
-  );
+  const muteLabel = t`Don't show similar`;
   const fullReason = muteFull
     ? t`Your Don't show me list is full. Remove one in Home preferences.`
     : undefined;
+  const disabled = act.busy || muteFull;
+  const iconButton = (
+    <Why why={fullReason ?? muteLabel}>
+      <Button
+        aria-label={muteLabel}
+        disabled={disabled}
+        focusableWhenDisabled
+        onClick={onMute}
+        size="icon"
+        tooltip={false}
+        variant="outline"
+      >
+        <Icon icon={EyeOffIcon} />
+      </Button>
+    </Why>
+  );
   return (
     <div {...stylex.props(cardStyles.parts)}>
       {entry.kind === "meeting" ? (
@@ -380,20 +388,27 @@ export const HomeBriefBody = ({
         <MailDetails entry={entry} fallbackTitle={title} />
       )}
       <div {...stylex.props(cardStyles.foot)}>
-        <Why why={fullReason}>
-          <Button
-            disabled={act.busy || muteFull}
-            focusableWhenDisabled
-            onClick={() => {
-              onMute(rule);
-            }}
-            tooltip={false}
-            variant="outline"
-          >
-            <Icon icon={EyeOffIcon} />
-            {t`Don't show similar`}
-          </Button>
-        </Why>
+        {muteIconOnly ? (
+          iconButton
+        ) : (
+          <>
+            <span {...stylex.props(styles.mutePill)}>
+              <Why why={fullReason}>
+                <Button
+                  disabled={disabled}
+                  focusableWhenDisabled
+                  onClick={onMute}
+                  tooltip={false}
+                  variant="outline"
+                >
+                  <Icon icon={EyeOffIcon} />
+                  {muteLabel}
+                </Button>
+              </Why>
+            </span>
+            <span {...stylex.props(styles.muteIcon)}>{iconButton}</span>
+          </>
+        )}
         {act.tools}
         {act.problem === undefined ? null : (
           <p

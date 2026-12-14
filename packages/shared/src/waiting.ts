@@ -9,7 +9,6 @@ import type {
 } from "./connect.ts";
 import { unknownOutcomeKeySchema } from "./connect.ts";
 import type { DecisionView } from "./decisions.ts";
-import { sha256Hex } from "./encoding.ts";
 import { defineErrorFamily } from "./errors.ts";
 import type { HeldStart } from "./held-starts.ts";
 import type { HomeBriefEntry } from "./home-preferences.ts";
@@ -218,16 +217,13 @@ export interface BriefItem extends ItemBase {
   entry: HomeBriefEntry;
 }
 
-/** Format of a brief item's opaque ID: `brief:` followed by 64 lowercase hex digits. */
-export const briefItemIdPattern = /^brief:[0-9a-f]{64}$/u;
-
 /**
- * Stable, opaque ID for a brief entry, derived from its connection and
- * event or thread (`entry.key`): survives refreshes and days without
- * leaking connection IDs, thread IDs or content into `home_item_state`.
+ * Format of a brief item's opaque ID: `brief:` followed by 64 lowercase hex
+ * digits, derived inside the person's own Workspace object via HMAC-SHA256
+ * keyed by a per-person secret (`workspace.ts`), so D1 and clients only ever
+ * see the keyed digest.
  */
-export const briefItemId = async (entryKey: string): Promise<string> =>
-  `brief:${await sha256Hex(entryKey)}`;
+export const briefItemIdPattern = /^brief:[0-9a-f]{64}$/u;
 
 export type WaitingItem =
   | HeldWriteItem

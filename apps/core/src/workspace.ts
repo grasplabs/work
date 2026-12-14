@@ -29,6 +29,7 @@ import {
 } from "@grasp-os/shared/home-preferences";
 import type {
   HomeBrief,
+  HomeBriefEntry,
   HomePreferences,
   HomePreferencesView,
 } from "@grasp-os/shared/home-preferences";
@@ -41,7 +42,7 @@ import type { ChatId, ChatRef } from "@grasp-os/shared/ids";
 import { errorFields, log } from "@grasp-os/shared/log";
 import { bindingNameSchema } from "@grasp-os/shared/permissions";
 import type { ChatSubject } from "@grasp-os/shared/subject";
-import { briefItemId, briefItemIdPattern } from "@grasp-os/shared/waiting";
+import { briefItemIdPattern } from "@grasp-os/shared/waiting";
 import {
   and,
   asc,
@@ -227,6 +228,14 @@ export type HomePart = "preferences" | "brief";
 const searchCheckMs = 3000;
 
 /**
+ * Per-person 256-bit HMAC secret for Home brief item IDs (`#briefItemId`):
+ * generated on first use in this person's Workspace KV so `brief:<hex>` IDs
+ * stored in D1 `home_item_state` cannot be derived or confirmed by someone
+ * who only knows a connection ID and thread/event ID. Wiped on `erasePerson`.
+ */
+const briefIdSecretKey = "homeBriefIdSecret";
+
+/**
  * That its person's erasure began (`erasePerson`), as `erasing`: kept in
  * storage, so a restart before the wipe keeps it, and gone with the wipe,
  * which empties the storage.
@@ -342,6 +351,9 @@ export class Workspace extends CoreObject {
    * (`#listChanged`); undefined once they are told.
    */
   #listChanges: Set<ChatId> | undefined;
+
+  /** Cached HMAC CryptoKey for deriving this person's opaque brief item IDs. */
+  #briefKey: CryptoKey | undefined;
 
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env);
@@ -2407,27 +2419,98 @@ export class Workspace extends CoreObject {
     });
   }
 
+  /** Per-person HMAC key kept in this Workspace's KV for opaque brief item IDs. */
+  async #briefIdKey(): Promise<CryptoKey> {
+    if (this.#briefKey !== undefined) {
+      return this.#briefKey;
+    }
+    let secret = this.ctx.storage.kv.get<string>(briefIdSecretKey);
+    if (typeof secret !== "string" || secret.length !== 64) {
+      secret = toHex(crypto.getRandomValues(new Uint8Array(32)));
+      this.ctx.storage.kv.put(briefIdSecretKey, secret);
+    }
+    const key = await crypto.subtle.importKey(
+      "raw",
+      new TextEncoder().encode(secret),
+      { name: "HMAC", hash: "SHA-256" },
+      false,
+      ["sign"]
+    );
+    this.#briefKey = key;
+    return key;
+  }
+
+  /**
+   * Truly opaque, stable ID for `entryKey`, keyed by this person's Workspace
+   * secret: identical across refreshes and days for the same entry, and
+   * unpredictable from `entryKey` alone.
+   */
+  async #briefItemId(entryKey: string): Promise<string> {
+    const key = await this.#briefIdKey();
+    const mac = await crypto.subtle.sign(
+      "HMAC",
+      key,
+      new TextEncoder().encode(entryKey)
+    );
+    return `brief:${toHex(new Uint8Array(mac))}`;
+  }
+
+  /**
+   * `personId`'s kept Home brief together with each entry's per-person HMAC
+   * item ID (`brief:<64 hex>`), derived inside their Workspace object so
+   * D1 and clients never see an unkeyed hash.
+   */
+  async homeBriefForFeed(personId: string): Promise<{
+    brief: HomeBrief | null;
+    making: boolean;
+    entries: { id: string; entry: HomeBriefEntry }[];
+  }> {
+    const kept = this.homeBrief(personId);
+    if (kept.brief === null) {
+      return { ...kept, entries: [] };
+    }
+    const entries = await Promise.all(
+      kept.brief.entries.map(async (entry) => ({
+        id: await this.#briefItemId(entry.key),
+        entry,
+      }))
+    );
+    return { ...kept, entries };
+  }
+
+  /**
+   * The entry in `personId`'s kept Home brief whose per-person HMAC ID is
+   * `itemId`, or null when absent. Used to verify ownership before dismissing,
+   * snoozing, or building a "Don't show similar" rule on the server.
+   */
+  async homeBriefEntryById(
+    personId: string,
+    itemId: string
+  ): Promise<HomeBriefEntry | null> {
+    this.#ownPersonal(personId);
+    if (!briefItemIdPattern.test(itemId)) {
+      return null;
+    }
+    const { brief } = this.homeBrief(personId);
+    if (brief === null) {
+      return null;
+    }
+    for (const entry of brief.entries) {
+      // oxlint-disable-next-line no-await-in-loop -- at most 24 entries in a brief
+      if ((await this.#briefItemId(entry.key)) === itemId) {
+        return entry;
+      }
+    }
+    return null;
+  }
+
   /**
    * Whether `personId`'s kept Home brief holds an entry whose opaque ID is
    * `itemId`. Used to ensure a person can only finish, snooze or mute items
    * from their own brief.
    */
   async hasHomeBriefItem(personId: string, itemId: string): Promise<boolean> {
-    this.#ownPersonal(personId);
-    if (!briefItemIdPattern.test(itemId)) {
-      return false;
-    }
-    const { brief } = this.homeBrief(personId);
-    if (brief === null) {
-      return false;
-    }
-    for (const entry of brief.entries) {
-      // oxlint-disable-next-line no-await-in-loop -- at most 24 entries in a brief
-      if ((await briefItemId(entry.key)) === itemId) {
-        return true;
-      }
-    }
-    return false;
+    return (await this.homeBriefEntryById(personId, itemId)) !== null;
   }
 
   /**
@@ -2499,39 +2582,50 @@ export class Workspace extends CoreObject {
    * and one made for choices saved again since keeps nothing and lets go
    * of its claim (`changed`), both in the one transaction.
    */
-  publishHomeBrief(
+  async publishHomeBrief(
     personId: string,
     claim: string,
     brief: unknown,
     choices: unknown
-  ): "kept" | "lapsed" | "changed" {
+  ): Promise<
+    { status: "kept"; itemIds: string[] } | { status: "lapsed" | "changed" }
+  > {
     this.#ownPersonal(personId);
     const parsed = homeBriefSchema.parse(brief);
     const madeFor = homePreferencesVersionSchema.parse(choices);
-    return this.ctx.storage.transactionSync(() => {
-      let now: number | null = null;
-      try {
-        now = this.#keptHomePreferences().version;
-      } catch {
-        // Unreadable: not the choices it was made for.
+    const outcome = this.ctx.storage.transactionSync(
+      (): "kept" | "lapsed" | "changed" => {
+        let now: number | null = null;
+        try {
+          now = this.#keptHomePreferences().version;
+        } catch {
+          // Unreadable: not the choices it was made for.
+        }
+        if (now !== madeFor) {
+          this.#letGo(claim);
+          return "changed";
+        }
+        const kept = this.#db
+          .update(homeBriefs)
+          .set({
+            brief: JSON.stringify(parsed),
+            madeBy: claim,
+            claim: null,
+            claimedAt: null,
+          })
+          .where(and(eq(homeBriefs.id, 1), eq(homeBriefs.claim, claim)))
+          .returning({ id: homeBriefs.id })
+          .all();
+        return kept.length > 0 ? "kept" : "lapsed";
       }
-      if (now !== madeFor) {
-        this.#letGo(claim);
-        return "changed";
-      }
-      const kept = this.#db
-        .update(homeBriefs)
-        .set({
-          brief: JSON.stringify(parsed),
-          madeBy: claim,
-          claim: null,
-          claimedAt: null,
-        })
-        .where(and(eq(homeBriefs.id, 1), eq(homeBriefs.claim, claim)))
-        .returning({ id: homeBriefs.id })
-        .all();
-      return kept.length > 0 ? "kept" : "lapsed";
-    });
+    );
+    if (outcome !== "kept") {
+      return { status: outcome };
+    }
+    const itemIds = await Promise.all(
+      parsed.entries.map(async (entry) => await this.#briefItemId(entry.key))
+    );
+    return { status: "kept", itemIds };
   }
 
   /**
@@ -2667,6 +2761,7 @@ export class Workspace extends CoreObject {
       throw internalErrors.create("internal.unexpected");
     }
     endListFollows(this.ctx);
+    this.#briefKey = undefined;
     await this.ctx.storage.deleteAlarm();
     await this.ctx.storage.deleteAll();
     // Its tables went with its storage: they are made again, empty, as for

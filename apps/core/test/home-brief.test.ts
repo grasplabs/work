@@ -1877,4 +1877,86 @@ describe("a person's Home brief", slow, () => {
       kept: [],
     });
   });
+
+  it("prunes D1 dismissed brief rows once a published brief drops them, while keeping dismissals for entries still in the brief", async () => {
+    const me = await signedInApi(idp, "user");
+    const { id: gmail } = await connectorConnection([], me.userId);
+    const mine = "alice@acme.test";
+    await accountOf(gmail, { name: mine, email: mine, addresses: [] });
+    const earlier = new Date(Date.now() - 2 * 60 * 60 * 1000);
+    const staysFields = {
+      at: earlier,
+      thread: "t-stays",
+      from: "bob@customer.test",
+      to: [mine],
+      subject: "Stays waiting",
+      sent: false,
+      body: "Please confirm the timeline.",
+    };
+    const goesFields = {
+      at: justNow(),
+      thread: "t-goes",
+      from: "carol@customer.test",
+      to: [mine],
+      subject: "Will leave",
+      sent: false,
+      body: "Can you reply today?",
+    };
+    await synced(me.userId, gmail, mailText(staysFields), message(staysFields));
+    await synced(me.userId, gmail, mailText(goesFields), message(goesFields));
+
+    // First brief has both threads; dismiss both.
+    let dropSecond = false;
+    await briefing((requests) => {
+      const { threads } = dataOf(requests.at(-1));
+      return answering({
+        threads: threads.flatMap(({ subject }, index) =>
+          dropSecond && subject === "Will leave"
+            ? []
+            : [{ thread: index + 1, text: `Reply on ${subject}` }]
+        ),
+      });
+    });
+    await me.api.home.makeBrief();
+    const firstFeed = await me.api.waiting.list();
+    const bySubject = new Map(
+      firstFeed.items.flatMap((item) =>
+        item.kind === "brief" && item.entry.kind === "reply"
+          ? [[item.entry.subject ?? "", item.id] as const]
+          : []
+      )
+    );
+    const staysId = bySubject.get("Stays waiting") ?? "";
+    const goesId = bySubject.get("Will leave") ?? "";
+    await me.api.waiting.dismiss({ itemId: staysId, kind: "brief" });
+    await me.api.waiting.dismiss({ itemId: goesId, kind: "brief" });
+
+    // Second brief still includes both: both dismissals survive in D1.
+    await me.api.home.makeBrief();
+    const afterKeep = await env.DB.prepare(
+      "SELECT item_id FROM home_item_state WHERE user_id = ? ORDER BY item_id"
+    )
+      .bind(me.userId)
+      .all<{ item_id: string }>();
+
+    // Third brief drops "Will leave": its D1 row is pruned, while "Stays waiting" stays dismissed.
+    dropSecond = true;
+    await me.api.home.makeBrief();
+    const afterDrop = await env.DB.prepare(
+      "SELECT item_id FROM home_item_state WHERE user_id = ? ORDER BY item_id"
+    )
+      .bind(me.userId)
+      .all<{ item_id: string }>();
+    const finalFeed = await me.api.waiting.list();
+
+    expect({
+      afterKeep: afterKeep.results.map(({ item_id }) => item_id),
+      afterDrop: afterDrop.results.map(({ item_id }) => item_id),
+      finalStates: Object.keys(finalFeed.itemStates),
+    }).toStrictEqual({
+      afterKeep: [staysId, goesId].toSorted(),
+      afterDrop: [staysId],
+      finalStates: [staysId],
+    });
+  });
 });

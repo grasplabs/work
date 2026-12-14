@@ -16,7 +16,6 @@ import type { Permission } from "@grasp-os/shared/permissions";
 import { isAdmin } from "@grasp-os/shared/roles";
 import type { Identity } from "@grasp-os/shared/rpc";
 import {
-  briefItemId,
   briefItemIdPattern,
   dismissItemSchema,
   homeItemIdSchema,
@@ -43,7 +42,7 @@ import type {
   WaitingVerdict,
 } from "@grasp-os/shared/waiting";
 import { waitUntil } from "cloudflare:workers";
-import { and, eq, exists, isNull, lte, or, sql } from "drizzle-orm";
+import { and, eq, exists, isNull, lte, or } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import type { DrizzleD1Database } from "drizzle-orm/d1";
 import { z } from "zod";
@@ -445,6 +444,16 @@ const syncIssuesOf = async (
   for (const row of rows) {
     recordSyncRow(byConnection, row);
   }
+  const nameCounts = new Map<string, number>();
+  for (const connectionId of enabledIds) {
+    const connection = ownActive.get(connectionId);
+    if (connection !== undefined) {
+      nameCounts.set(
+        connection.name,
+        (nameCounts.get(connection.name) ?? 0) + 1
+      );
+    }
+  }
   const issues: BriefSyncIssue[] = [];
   for (const connectionId of enabledIds) {
     const state = byConnection.get(connectionId);
@@ -456,9 +465,15 @@ const syncIssuesOf = async (
       (syncedAt) => syncedAt !== null && now - syncedAt > homeBriefSyncStaleMs
     );
     if (state.failing || stale) {
+      const label =
+        (nameCounts.get(connection.name) ?? 0) > 1 &&
+        connection.accountName !== null &&
+        connection.accountName.trim().length > 0
+          ? `${connection.name} (${connection.accountName})`
+          : connection.name;
       issues.push({
         connectionId,
-        name: connection.name,
+        name: label,
         status: state.failing ? "failing" : "stale",
         lastSuccessAt:
           state.latestSuccess === null
@@ -467,7 +482,11 @@ const syncIssuesOf = async (
       });
     }
   }
-  return issues;
+  return issues.toSorted(
+    (a, b) =>
+      a.name.localeCompare(b.name) ||
+      a.connectionId.localeCompare(b.connectionId)
+  );
 };
 
 const parts: Parts = {
@@ -599,7 +618,7 @@ const parts: Parts = {
       }
     };
     const [keptBrief, keptPrefs, settings, listed] = await Promise.all([
-      own.homeBrief(person.userId),
+      own.homeBriefForFeed(person.userId),
       readPrefs(),
       modelSettings(env),
       connections.list(),
@@ -627,21 +646,19 @@ const parts: Parts = {
             ownActive.has(id)
           );
     const enabledSet = new Set(enabledIds);
-    const entries = (keptBrief.brief?.entries ?? []).filter((entry) => {
+    const entries = keptBrief.entries.filter(({ entry }) => {
       const connectionId = entry.cites[0]?.connectionId;
       return connectionId !== undefined && enabledSet.has(connectionId);
     });
-    const items: BriefItem[] = await Promise.all(
-      entries.map(async (entry) => ({
-        kind: "brief",
-        id: await briefItemId(entry.key),
-        at: entry.at,
-        urgent: false,
-        waitsOn: forMe,
-        verdicts: [],
-        entry,
-      }))
-    );
+    const items: BriefItem[] = entries.map(({ id, entry }) => ({
+      kind: "brief",
+      id,
+      at: entry.at,
+      urgent: false,
+      waitsOn: forMe,
+      verdicts: [],
+      entry,
+    }));
     const syncIssues = await syncIssuesOf(
       env,
       person.userId,
@@ -948,46 +965,128 @@ const kinds: Record<WaitingKind, true> = {
   brief: true,
 };
 
-/**
- * Drops any brief item already represented by a `signInAgain` item for the
- * same connection or a `heldWrite` for the same thread or event: the
- * actionable item wins, so the person never sees the same thing twice.
- */
-const dedupBriefItems = async (
-  env: Env,
-  items: WaitingItem[]
-): Promise<WaitingItem[]> => {
-  const briefItems = items.filter(
-    (item): item is BriefItem => item.kind === "brief"
-  );
-  if (briefItems.length === 0) {
-    return items;
+/** Adds `value` to the set keyed by `key` in `map`. */
+const addToMapSet = (
+  map: Map<string, Set<string>>,
+  key: string,
+  value: string
+) => {
+  let set = map.get(key);
+  if (set === undefined) {
+    set = new Set();
+    map.set(key, set);
   }
-  const reauthConnections = new Set(
-    items.flatMap((item) =>
-      item.kind === "signInAgain" ? [item.connection.id] : []
+  set.add(value);
+};
+
+/**
+ * Looks up synced Brain source keys (`sync:<key>`) in `brain_sync_items` by
+ * exact primary key `(connection_id, feed, item_id)` — zero full-connection
+ * scans, purely B-tree point lookups.
+ */
+const lookupSyncKeys = async (
+  db: DrizzleD1Database,
+  feed: "calendar" | "gmail" | "mail",
+  idsByConn: ReadonlyMap<string, ReadonlySet<string>>,
+  out: Set<string>
+): Promise<void> => {
+  if (idsByConn.size === 0) {
+    return;
+  }
+  const connIds = [...idsByConn.keys()];
+  const itemIds = [
+    ...new Set([...idsByConn.values()].flatMap((set) => [...set])),
+  ];
+  if (itemIds.length === 0) {
+    return;
+  }
+  const rows = await db
+    .select({
+      connectionId: brainSyncItems.connectionId,
+      itemId: brainSyncItems.itemId,
+      key: brainSyncItems.key,
+    })
+    .from(brainSyncItems)
+    .where(
+      and(
+        inList(brainSyncItems.connectionId, connIds),
+        eq(brainSyncItems.feed, feed),
+        inList(brainSyncItems.itemId, itemIds)
+      )
     )
-  );
-  const briefConnections = new Set<string>(
-    briefItems.flatMap((item) =>
-      item.entry.cites.map(({ connectionId }) => connectionId)
-    )
-  );
-  const heldBriefKeys = new Set<string>();
-  const heldCiteKeys = new Set<string>();
-  const heldSuffixes = new Set<string>();
-  const lookupIdsByConn = new Map<string, Set<string>>();
-  const addLookup = (connectionId: string, rawId: string) => {
-    heldBriefKeys.add(`event:${connectionId}/${rawId}`);
-    heldBriefKeys.add(`mail:${connectionId}/${rawId}`);
-    heldSuffixes.add(`${connectionId}\0${rawId}`);
-    let ids = lookupIdsByConn.get(connectionId);
-    if (ids === undefined) {
-      ids = new Set();
-      lookupIdsByConn.set(connectionId, ids);
+    .all();
+  for (const row of rows) {
+    if (idsByConn.get(row.connectionId)?.has(row.itemId) === true) {
+      out.add(`sync:${row.key}`);
     }
-    ids.add(rawId);
-  };
+  }
+};
+
+/**
+ * Builds exact Outlook mail `item_id` values (`<place>/<message>`) for active
+ * mail folders of `personId` from `brain_sync_sources` (using its primary key
+ * `(connection_id, feed, place)`), plus any explicit folder named in the held
+ * write. Bounded to 100 folder rows.
+ */
+const outlookMailIdsOf = async (
+  db: DrizzleD1Database,
+  personId: string,
+  messageIdsByConn: ReadonlyMap<string, ReadonlySet<string>>,
+  explicitFoldersByConn: ReadonlyMap<string, ReadonlySet<string>>
+): Promise<Map<string, Set<string>>> => {
+  const out = new Map<string, Set<string>>();
+  if (messageIdsByConn.size === 0) {
+    return out;
+  }
+  const connIds = [...messageIdsByConn.keys()];
+  const sources = await db
+    .select({
+      connectionId: brainSyncSources.connectionId,
+      place: brainSyncSources.place,
+    })
+    .from(brainSyncSources)
+    .where(
+      and(
+        eq(brainSyncSources.personId, personId),
+        eq(brainSyncSources.dropped, false),
+        inList(brainSyncSources.connectionId, connIds),
+        eq(brainSyncSources.feed, "mail")
+      )
+    )
+    .limit(100)
+    .all();
+  const placesByConn = new Map<string, Set<string>>();
+  for (const source of sources) {
+    addToMapSet(placesByConn, source.connectionId, source.place);
+  }
+  for (const [connectionId, folders] of explicitFoldersByConn) {
+    for (const folder of folders) {
+      addToMapSet(placesByConn, connectionId, folder);
+    }
+  }
+  for (const [connectionId, messageIds] of messageIdsByConn) {
+    const places = placesByConn.get(connectionId);
+    if (places === undefined) {
+      continue;
+    }
+    for (const place of places) {
+      for (const messageId of messageIds) {
+        addToMapSet(out, connectionId, `${place}/${messageId}`);
+      }
+    }
+  }
+  return out;
+};
+
+/** Extracts explicit thread, event, and message targets from held writes on brief connections. */
+const heldTargetsOf = async (
+  items: readonly WaitingItem[],
+  briefConnections: ReadonlySet<string>
+) => {
+  const heldBriefKeys = new Set<string>();
+  const eventIdsByConn = new Map<string, Set<string>>();
+  const messageIdsByConn = new Map<string, Set<string>>();
+  const foldersByConn = new Map<string, Set<string>>();
   for (const item of items) {
     if (
       item.kind !== "heldWrite" ||
@@ -1015,54 +1114,71 @@ const dedupBriefItems = async (
         heldBriefKeys.add(`mail:${connectionId}/${await sha256Hex(value)}`);
       }
     }
-    for (const field of ["eventId", "event", "messageId", "message", "id"]) {
+    for (const field of ["eventId", "event"]) {
       const value = input[field];
       if (typeof value === "string" && value.length > 0) {
-        addLookup(connectionId, value);
+        heldBriefKeys.add(`event:${connectionId}/${value}`);
+        addToMapSet(eventIdsByConn, connectionId, value);
+      }
+    }
+    for (const field of ["messageId", "message"]) {
+      const value = input[field];
+      if (typeof value === "string" && value.length > 0) {
+        addToMapSet(messageIdsByConn, connectionId, value);
+      }
+    }
+    for (const field of ["folderId", "folder"]) {
+      const value = input[field];
+      if (typeof value === "string" && value.length > 0) {
+        addToMapSet(foldersByConn, connectionId, value);
       }
     }
   }
-  if (lookupIdsByConn.size > 0) {
+  return { heldBriefKeys, eventIdsByConn, messageIdsByConn, foldersByConn };
+};
+
+/**
+ * Drops any brief item already represented by a `signInAgain` item for the
+ * same connection or a `heldWrite` for the same thread or event: the
+ * actionable item wins, so the person never sees the same thing twice.
+ */
+const dedupBriefItems = async (
+  env: Env,
+  personId: string,
+  items: WaitingItem[]
+): Promise<WaitingItem[]> => {
+  const briefItems = items.filter(
+    (item): item is BriefItem => item.kind === "brief"
+  );
+  if (briefItems.length === 0) {
+    return items;
+  }
+  const reauthConnections = new Set(
+    items.flatMap((item) =>
+      item.kind === "signInAgain" ? [item.connection.id] : []
+    )
+  );
+  const briefConnections = new Set<string>(
+    briefItems.flatMap((item) =>
+      item.entry.cites.map(({ connectionId }) => connectionId)
+    )
+  );
+  const { heldBriefKeys, eventIdsByConn, messageIdsByConn, foldersByConn } =
+    await heldTargetsOf(items, briefConnections);
+  const heldCiteKeys = new Set<string>();
+  if (eventIdsByConn.size > 0 || messageIdsByConn.size > 0) {
     const db = drizzle(env.DB);
-    const connIds = [...lookupIdsByConn.keys()];
-    const rawIds = [
-      ...new Set([...lookupIdsByConn.values()].flatMap((set) => [...set])),
-    ];
-    // Look up synced items by exact item_id (Gmail, Google/Outlook Calendar)
-    // and also handle Outlook mail `<folder>/<messageId>` item IDs.
-    const rows = await db
-      .select({
-        connectionId: brainSyncItems.connectionId,
-        itemId: brainSyncItems.itemId,
-        key: brainSyncItems.key,
-      })
-      .from(brainSyncItems)
-      .where(
-        and(
-          inList(brainSyncItems.connectionId, connIds),
-          or(
-            inList(brainSyncItems.itemId, rawIds),
-            inList(
-              // Outlook mail stores `<folder>/<messageId>`; match the last segment.
-              sql`substr(${brainSyncItems.itemId}, instr(${brainSyncItems.itemId}, '/') + 1)`,
-              rawIds
-            )
-          )
-        )
-      )
-      .all();
-    for (const row of rows) {
-      const wanted = lookupIdsByConn.get(row.connectionId);
-      const tail = row.itemId.includes("/")
-        ? row.itemId.slice(row.itemId.indexOf("/") + 1)
-        : row.itemId;
-      if (
-        wanted !== undefined &&
-        (wanted.has(row.itemId) || wanted.has(tail))
-      ) {
-        heldCiteKeys.add(`sync:${row.key}`);
-      }
-    }
+    const outlookIds = await outlookMailIdsOf(
+      db,
+      personId,
+      messageIdsByConn,
+      foldersByConn
+    );
+    await Promise.all([
+      lookupSyncKeys(db, "calendar", eventIdsByConn, heldCiteKeys),
+      lookupSyncKeys(db, "gmail", messageIdsByConn, heldCiteKeys),
+      lookupSyncKeys(db, "mail", outlookIds, heldCiteKeys),
+    ]);
   }
   return items.filter((item) => {
     if (item.kind !== "brief") {
@@ -1078,11 +1194,7 @@ const dedupBriefItems = async (
     if (heldBriefKeys.has(item.entry.key)) {
       return false;
     }
-    return !item.entry.cites.some(
-      ({ key, connectionId }) =>
-        heldCiteKeys.has(key) ||
-        heldSuffixes.has(`${connectionId}\0${key.split("/").at(-1) ?? ""}`)
-    );
+    return !item.entry.cites.some(({ key }) => heldCiteKeys.has(key));
   });
 };
 
@@ -1129,7 +1241,7 @@ const feedOf = async (
       brief ??= result.brief;
     }
   }
-  const deduped = await dedupBriefItems(env, items);
+  const deduped = await dedupBriefItems(env, person.userId, items);
   return {
     readAt,
     items: ordered(await withSources(deduped, sources.connections), readAt),

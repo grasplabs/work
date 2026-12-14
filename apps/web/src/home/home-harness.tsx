@@ -203,7 +203,7 @@ export const openHome = async ({
     version: 1,
   };
   const saves: { preferences: HomePreferences; version: number }[] = [];
-  const muted: { itemId: string; rule: string }[] = [];
+  const muted: { itemId: string }[] = [];
   let refreshes = 0;
   let unreadable = unreadableAt;
   // The saves held, each let through when the test says.
@@ -475,10 +475,24 @@ export const openHome = async ({
         }
         return { brief: null, making: false, canMake: true };
       },
-      muteSimilar: async (input: { itemId: string; rule: string }) => {
+      muteSimilar: async (input: { itemId: string }) => {
         muted.push(input);
         await Promise.resolve();
-        const lower = input.rule.toLowerCase();
+        const found = listed.find(
+          (each) => each.kind === "brief" && each.id === input.itemId
+        );
+        if (found?.kind !== "brief") {
+          throw waitingErrors.create("waiting.invalid_item");
+        }
+        const clean = found.entry.text
+          .replaceAll(/[\p{Cc}\p{Cf}\u2028\u2029"'`“”‘’«»„‟‹›<>\\]/gu, " ")
+          .replaceAll(/\s+/gu, " ")
+          .trim();
+        const rule =
+          found.source?.name === undefined
+            ? `Things like “${clean}”`
+            : `Things like “${clean}” from ${found.source.name}`;
+        const lower = rule.toLowerCase();
         const exists = kept.preferences.muteRules.some(
           (each) => each.toLowerCase() === lower
         );
@@ -489,13 +503,14 @@ export const openHome = async ({
           kept = {
             preferences: {
               ...kept.preferences,
-              muteRules: [...kept.preferences.muteRules, input.rule],
+              muteRules: [...kept.preferences.muteRules, rule],
             },
             version: kept.version + 1,
           };
         }
         await keep(input.itemId, { status: "dismissed", updatedAt: at });
         return {
+          rule,
           preferences: kept.preferences,
           version: kept.version,
           added: !exists,

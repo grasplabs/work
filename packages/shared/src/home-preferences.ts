@@ -264,16 +264,16 @@ export interface ChoosableConnection {
   account: string | null;
 }
 
-/** Adds a visible "Don't show me" rule from a brief card and dismisses that card. */
+/** Adds a visible "Don't show me" rule built on core from a verified brief card and dismisses that card. */
 export const muteSimilarSchema = z.strictObject({
   /** The brief item's opaque ID (`brief:<64 hex>`), verified against the person's own brief. */
   itemId: z.string().regex(/^brief:[0-9a-f]{64}$/u),
-  /** The rule added to `muteRules`, on one line. */
-  rule: ruleSchema,
 });
 
-/** What `muteSimilar` returns: the updated preferences, whether the rule was newly added, and the card's dismissed state. */
+/** What `muteSimilar` returns: the server-built rule, updated preferences, whether newly added, and dismissed state. */
 export interface HomeMutedSimilar {
+  /** The visible rule built on core from the verified brief entry and added to `muteRules`. */
+  rule: string;
   preferences: HomePreferences;
   version: number;
   /** False when a matching rule (case-insensitive) was already in `muteRules`. */
@@ -316,10 +316,10 @@ export interface HomeApi {
    */
   makeBrief: () => Promise<HomeBriefView>;
   /**
-   * Adds `rule` to the person's "Don't show me" list (`muteRules`) and
-   * marks the brief card `itemId` done. Refused if `itemId` is not in the
-   * person's own brief (`waiting.invalid_item`), if `rule` is invalid
-   * (`home.invalid_preferences`), if `muteRules` already holds 20 rules
+   * Builds a sanitized visible rule on core from the verified brief entry
+   * `itemId`, adds it to the person's "Don't show me" list (`muteRules`), and
+   * marks that card done. Refused if `itemId` is not in the person's own brief
+   * (`waiting.invalid_item`), if `muteRules` already holds 20 rules
    * (`home.rules_limit_reached`), or if saved preferences can't be read
    * (`home.preferences_unreadable`).
    */

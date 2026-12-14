@@ -233,10 +233,10 @@ export const HomeCard = ({
       void onOutcome(item, undefined, said);
     },
   };
-  const mute = (rule: string) => {
+  const mute = () => {
     void attempt(
-      async (session) => await session.home.muteSimilar({ itemId, rule }),
-      async ({ preferences, version, added, updatedAt }) => {
+      async (session) => await session.home.muteSimilar({ itemId }),
+      async ({ rule, preferences, version, added, updatedAt }) => {
         await onOutcome(
           item,
           {
