@@ -57,6 +57,12 @@ import type { AskOptions } from "./use-ask.ts";
 /** Narrower than this, a phone or a narrow window: the chat stands docked, never floating. */
 const narrowQuery = "(max-width: 767px)";
 
+/**
+ * A phone's window (Damsko's `media.maxSm`), where the open chat covers the
+ * page and closes from its own head.
+ */
+const phoneQuery = "(width < 40rem)";
+
 /** Whether the window matches `query` now, followed as it changes; never on the server. */
 const useMatches = (query: string): boolean =>
   useSyncExternalStore(
@@ -461,12 +467,17 @@ export const useShownPresence = (): ChatPresence => {
 };
 
 /**
- * Whether the card's own button may open and close the chat here: where
- * the chat is; none outside the chat's provider.
+ * Whether the card's own button opens and closes the chat here: where the
+ * chat is, but on a phone only where it is about the page (an App's
+ * workspace, a workflow's page, New app), the one way there to ask for a
+ * change to it. Elsewhere on a phone the chat would cover the page as Chat
+ * in the sidebar does, the same chat, so the corner keeps only the
+ * sidebar's button. None outside the chat's provider.
  */
 export const useChatToggles = (): boolean => {
   const chat = use(GlobalChatContext);
-  return chat !== null && chat.available;
+  const phone = useMatches(phoneQuery);
+  return chat !== null && chat.available && (!phone || chat.slot !== "chat");
 };
 
 /** Whether anything in `waits` still waits for the person's decision (not already being sent or decided). */
