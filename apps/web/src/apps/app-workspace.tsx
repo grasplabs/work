@@ -204,10 +204,10 @@ const styles = stylex.create({
     minWidth: 0,
   },
   hidden: { display: "none" },
-  // Code and Data stand in from the pane's edges as the reference's app
-  // shell sets every page in (28px under the bar, 24px at the sides, 32px
-  // at the foot), as Settings does itself. The App never does: it is the
-  // whole canvas (preview-canvas.tsx).
+  // Data stands in from the pane's edges as the reference's app shell sets
+  // every page in (28px under the bar, 24px at the sides, 32px at the foot),
+  // as Settings does itself. Preview and Code never do: they fill the whole
+  // canvas edge to edge.
   inset: {
     boxSizing: "border-box",
     paddingTop: space[7],
@@ -1097,7 +1097,7 @@ const MainArea = ({
       {preview}
     </div>
     {view === "code" ? (
-      <div {...stylex.props(styles.column, styles.inset)}>
+      <div {...stylex.props(styles.column)}>
         <Suspense
           fallback={
             <div {...stylex.props(styles.padded)}>

@@ -5545,6 +5545,10 @@ msgstr "Choose a connection."
 msgid "Choose a file first."
 msgstr "Choose a file first."
 
+#: src/apps/app-code.tsx
+msgid "Choose a file from the tree to read its code."
+msgstr "Choose a file from the tree to read its code."
+
 #: src/agents/agent-wakes.tsx
 msgid "Choose a person."
 msgstr "Choose a person."
@@ -5709,6 +5713,7 @@ msgstr "Clear"
 msgid "Clear all"
 msgstr "Clear all"
 
+#: src/apps/app-code.tsx
 #: src/brain/brain-list.tsx
 #: src/brain/brain-overview.tsx
 #: src/brain/interview-links.tsx
@@ -5789,6 +5794,7 @@ msgctxt "put away the card of one item"
 msgid "Close"
 msgstr "Close"
 
+#: src/apps/app-code.tsx
 #: src/frame/ui-words.tsx
 msgid "Close {name}"
 msgstr "Close {name}"
@@ -5831,6 +5837,7 @@ msgstr "Closes {close}"
 msgid "Closing the books and producing the numbers leadership looks at."
 msgstr "Closing the books and producing the numbers leadership looks at."
 
+#: src/apps/app-code.tsx
 #: src/guest-sign-in.tsx
 msgid "Code"
 msgstr "Code"
@@ -5843,6 +5850,10 @@ msgstr "Code"
 #: src/apps/app-code.tsx
 msgid "Code of {file}"
 msgstr "Code of {file}"
+
+#: src/apps/app-code.tsx
+msgid "Collapse all"
+msgstr "Collapse all"
 
 #: src/brain/interviews-loading.tsx
 msgid "Colleagues talked"
@@ -7827,6 +7838,7 @@ msgstr "Double-click or press F2 to rename"
 msgid "Download"
 msgstr "Download"
 
+#: src/apps/app-code.tsx
 #: src/frame/ui-words.tsx
 #: src/workflows/run-files.tsx
 #: src/workflows/version-source.tsx
@@ -8918,6 +8930,10 @@ msgstr "Example"
 #: src/brain/opportunities-page.tsx
 msgid "Existing App"
 msgstr "Existing App"
+
+#: src/apps/app-code.tsx
+msgid "Expand all"
+msgstr "Expand all"
 
 #: ../research/client/words.ts
 msgid "Experiment"
@@ -14060,6 +14076,10 @@ msgid "No favourites yet"
 msgstr "No favourites yet"
 
 #: src/apps/app-code.tsx
+msgid "No file open"
+msgstr "No file open"
+
+#: src/apps/app-code.tsx
 msgid "No files"
 msgstr "No files"
 
@@ -14120,6 +14140,10 @@ msgstr "No matches"
 #: src/workflows/runs.tsx
 msgid "No matches in the first {runsPageSize} runs."
 msgstr "No matches in the first {runsPageSize} runs."
+
+#: src/apps/app-code.tsx
+msgid "No matching files"
+msgstr "No matching files"
 
 #: src/chat/dictation.ts
 msgid "No microphone was found."
@@ -15647,6 +15671,10 @@ msgstr "Open connectors"
 #: src/chat/answer-words.tsx
 msgid "Open external link?"
 msgstr "Open external link?"
+
+#: src/apps/app-code.tsx
+msgid "Open files"
+msgstr "Open files"
 
 #: src/apps/app-page.tsx
 #: src/apps/app-workspace.tsx
@@ -18830,6 +18858,10 @@ msgstr "Search doesn't cover your most recent messages. Delete chats you no long
 #: src/activity/audit-log.tsx
 msgid "Search events by person or ID"
 msgstr "Search events by person or ID"
+
+#: src/apps/app-code.tsx
+msgid "Search files"
+msgstr "Search files"
 
 #: src/brain/memories-page.tsx
 msgid "Search finds names and what memories you may read say. Try other words."

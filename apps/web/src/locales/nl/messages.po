@@ -5545,6 +5545,10 @@ msgstr "Kies een verbinding."
 msgid "Choose a file first."
 msgstr "Kies eerst een bestand."
 
+#: src/apps/app-code.tsx
+msgid "Choose a file from the tree to read its code."
+msgstr "Kies een bestand in de structuur om de code te lezen."
+
 #: src/agents/agent-wakes.tsx
 msgid "Choose a person."
 msgstr "Kies een persoon."
@@ -5709,6 +5713,7 @@ msgstr "Wissen"
 msgid "Clear all"
 msgstr "Alles wissen"
 
+#: src/apps/app-code.tsx
 #: src/brain/brain-list.tsx
 #: src/brain/brain-overview.tsx
 #: src/brain/interview-links.tsx
@@ -5789,6 +5794,7 @@ msgctxt "put away the card of one item"
 msgid "Close"
 msgstr "Sluiten"
 
+#: src/apps/app-code.tsx
 #: src/frame/ui-words.tsx
 msgid "Close {name}"
 msgstr "{name} sluiten"
@@ -5831,6 +5837,7 @@ msgstr "Sluit op {close}"
 msgid "Closing the books and producing the numbers leadership looks at."
 msgstr "De boeken afsluiten en de cijfers maken waar de directie naar kijkt."
 
+#: src/apps/app-code.tsx
 #: src/guest-sign-in.tsx
 msgid "Code"
 msgstr "Code"
@@ -5843,6 +5850,10 @@ msgstr "Code"
 #: src/apps/app-code.tsx
 msgid "Code of {file}"
 msgstr "Code van {file}"
+
+#: src/apps/app-code.tsx
+msgid "Collapse all"
+msgstr "Alles inklappen"
 
 #: src/brain/interviews-loading.tsx
 msgid "Colleagues talked"
@@ -7827,6 +7838,7 @@ msgstr "Dubbelklik of druk op F2 om de naam te wijzigen"
 msgid "Download"
 msgstr "Downloaden"
 
+#: src/apps/app-code.tsx
 #: src/frame/ui-words.tsx
 #: src/workflows/run-files.tsx
 #: src/workflows/version-source.tsx
@@ -8918,6 +8930,10 @@ msgstr "Voorbeeld"
 #: src/brain/opportunities-page.tsx
 msgid "Existing App"
 msgstr "Bestaande App"
+
+#: src/apps/app-code.tsx
+msgid "Expand all"
+msgstr "Alles uitklappen"
 
 #: ../research/client/words.ts
 msgid "Experiment"
@@ -14060,6 +14076,10 @@ msgid "No favourites yet"
 msgstr "Nog geen favorieten"
 
 #: src/apps/app-code.tsx
+msgid "No file open"
+msgstr "Geen bestand open"
+
+#: src/apps/app-code.tsx
 msgid "No files"
 msgstr "Geen bestanden"
 
@@ -14120,6 +14140,10 @@ msgstr "Geen overeenkomsten"
 #: src/workflows/runs.tsx
 msgid "No matches in the first {runsPageSize} runs."
 msgstr "Geen resultaten in de eerste {runsPageSize} runs."
+
+#: src/apps/app-code.tsx
+msgid "No matching files"
+msgstr "Geen overeenkomende bestanden"
 
 #: src/chat/dictation.ts
 msgid "No microphone was found."
@@ -15647,6 +15671,10 @@ msgstr "Connectoren openen"
 #: src/chat/answer-words.tsx
 msgid "Open external link?"
 msgstr "Externe link openen?"
+
+#: src/apps/app-code.tsx
+msgid "Open files"
+msgstr "Geopende bestanden"
 
 #: src/apps/app-page.tsx
 #: src/apps/app-workspace.tsx
@@ -18830,6 +18858,10 @@ msgstr "Je nieuwste berichten zijn nog niet doorzoekbaar. Verwijder chats die je
 #: src/activity/audit-log.tsx
 msgid "Search events by person or ID"
 msgstr "Gebeurtenissen zoeken op persoon of ID"
+
+#: src/apps/app-code.tsx
+msgid "Search files"
+msgstr "Bestanden zoeken"
 
 #: src/brain/memories-page.tsx
 msgid "Search finds names and what memories you may read say. Try other words."
