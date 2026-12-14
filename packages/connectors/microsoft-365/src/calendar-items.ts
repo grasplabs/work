@@ -400,13 +400,19 @@ const repeatsOf = (recurrence: Recurrence): string => {
     .join("; ");
 };
 
-/** An attendee as an event names them, with their invitation response when present. */
+/**
+ * An attendee as an event names them, always ending with `(<status>)` written
+ * by this connector (`none` when Graph reports none) so a display name ending
+ * in parentheses (such as `Eve (accepted)`) can never fake an answer.
+ */
 const attendeeOf = (person: Infer<typeof Attendee> | null): string => {
   const label = addressOf(person);
-  const status = person?.status?.response ?? "";
-  if (label === "" || status === "" || status === "none") {
-    return label;
+  if (label === "") {
+    return "";
   }
+  const status =
+    (person?.status?.response ?? "").replaceAll(/[\r\n]+/gu, " ").trim() ||
+    "none";
   return `${label} (${status})`;
 };
 
@@ -432,6 +438,7 @@ const textFormatVersion = "v2";
 /** An event's text: its lines, then its body as text. */
 const textOf = (each: CalendarEvent, repeats: string): string => {
   const lines: [string, string][] = [
+    ["Format", "calendar-v2"],
     ["Subject", each.subject ?? ""],
     ["Start", whenOf(each.start)],
     ["End", whenOf(each.end)],
@@ -487,7 +494,7 @@ const itemOf = (owner: string, each: FeedEntry) => {
     // Moves with every change of the event and whenever `textFormatVersion` bumps.
     version: rawVersion === "" ? "" : `${textFormatVersion}:${rawVersion}`,
     changedAt: each.lastModifiedDateTime ?? "",
-    title: each.subject ?? "",
+    title: oneLine(each.subject ?? ""),
     readers: [{ kind: "account" as const, id: owner }],
     changedBy: null,
     partOf: null,
@@ -744,7 +751,7 @@ const contentOf = async (
       ? {
           about: {
             at: new Date(start).toISOString(),
-            title: found.subject ?? "",
+            title: oneLine(found.subject ?? ""),
             pending,
           },
         }

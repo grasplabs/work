@@ -336,6 +336,29 @@ const readAbout = async (
   return { more: true };
 };
 
+/** Unforgeable first header line written by v2 calendar syncs before any sender-controlled field. */
+const calendarV2Format = "Format: calendar-v2";
+
+/**
+ * Extracts the connector-written body from a stored Brain calendar item.
+ * `brain-sync.ts` stores every synced item as `${item.title}\n\n${body}`
+ * (well-formed). Stripping the exact `${aboutTitle}\n\n` prefix (never
+ * splitting on the first `\n\n`) ensures a pre-v2 event whose title contains
+ * `\n\nFormat: calendar-v2` or equals `Format: calendar-v2` can never spoof
+ * the v2 format header.
+ */
+const calendarPayloadOf = (storedText: string, aboutTitle: string): string => {
+  const prefix = `${aboutTitle}\n\n`.toWellFormed();
+  if (storedText.startsWith(prefix)) {
+    return storedText.slice(prefix.length);
+  }
+  return storedText;
+};
+
+/** Whether a stored calendar event's payload was written in v2 format. */
+const isCalendarV2 = (payload: string): boolean =>
+  payload === calendarV2Format || payload.startsWith(`${calendarV2Format}\n`);
+
 /** Header lines of a synced item's text: everything before the first blank line. */
 const headerLinesOf = (text: string): string[] =>
   (text.split("\n\n", 1)[0] ?? "").split("\n");
@@ -436,15 +459,38 @@ const plainLine = (text: string, most: number): string =>
 /** Punctuation around a word in a sentence, not part of an address. */
 const aroundWord = /^[\p{Ps}\p{Pi}"'<]+|[\p{Pe}\p{Pf}"'>.,;:!?]+$/gu;
 
+/** A non-empty hostname label (letters, digits, hyphens). */
+const hostLabel = /^[\p{L}\p{N}-]+$/u;
+
+/** A top-level hostname label (at least two letters). */
+const hostTld = /^\p{L}{2,}$/u;
+
 /**
- * A host name anywhere in a word: labels and dots, ending in a name of two
- * letters or more, with no letter, digit or dash on either side, so what
- * prose attaches to it ("evil.test's", "evil.test—today", "evil.com./login")
- * hides nothing. A date, an amount, a time or an abbreviation of
- * one-letter parts ("12.03.2027", "4.500", "e.g.", "B.V.") is none.
+ * Linear-time check for a host name anywhere in `word`: labels and dots,
+ * ending in a name of two letters or more, with no letter, digit or dash on
+ * either side, so what prose attaches to it ("evil.test's", "evil.test—today",
+ * "evil.com./login") hides nothing. A date, an amount, a time or an
+ * abbreviation of one-letter parts ("12.03.2027", "4.500", "e.g.", "B.V.") is
+ * none. Written without backtracking so long inputs stay strictly O(n).
  */
-const hostName =
-  /(?:^|[^\p{L}\p{N}-])(?:[\p{L}\p{N}-]+\.)+\p{L}{2,}(?![\p{L}\p{N}-])/u;
+const hasHostName = (word: string): boolean => {
+  if (!word.includes(".")) {
+    return false;
+  }
+  for (const run of word.split(/[^\p{L}\p{N}.-]+/u)) {
+    if (!run.includes(".")) {
+      continue;
+    }
+    let prevValid = false;
+    for (const label of run.split(".")) {
+      if (prevValid && hostTld.test(label)) {
+        return true;
+      }
+      prevValid = hostLabel.test(label);
+    }
+  }
+  return false;
+};
 
 /** A dotted IPv4 address anywhere in a word, with no digit or dot on either side. */
 const ipAddress = /(?:^|[^\p{N}.])\d{1,3}(?:\.\d{1,3}){3}(?![\p{N}]|\.\p{N})/u;
@@ -465,14 +511,21 @@ const emailAddress = /^[^\s@]+@(?:[\p{L}\p{N}-]+\.)+\p{L}{2,}$/u;
 /** A scheme that opens something by itself, with no `//`. */
 const bareScheme = /^(?:mailto|tel|sms|data|javascript):/iu;
 
+/** Most characters `namesAddress` scans before failing closed (so no caller can pass unbounded text). */
+const maxAddressScanLength = homeBriefLimits.maxDescriptionLength * 2;
+
 /**
  * Whether `text` names an address: a link (any scheme, a host name on its
  * own, an IP address), an email address or a phone number, its dots
- * written as dots. Read after `plainLine`, so nothing unseen is in it. A
+ * written as dots. Read after `plainLine`, so nothing unseen is in it, and
+ * capped in length here so a new caller cannot pass unbounded input. A
  * brief never carries one, as an item that wants the person to go
  * somewhere would put it there.
  */
 const namesAddress = (text: string): boolean => {
+  if (text.length > maxAddressScanLength) {
+    return true;
+  }
   const plain = text.replaceAll(lookalikeDots, ".");
   return (
     phoneNumber.test(plain) ||
@@ -483,7 +536,7 @@ const namesAddress = (text: string): boolean => {
         bareScheme.test(word) ||
         emailAddress.test(word) ||
         ipAddress.test(word) ||
-        hostName.test(word)
+        hasHostName(word)
       );
     })
   );
@@ -547,8 +600,9 @@ const headerOf = (text: string, label: string): string | undefined => {
 };
 
 /**
- * Last header value for `label`: used for fields written after Title/Location
- * so even a pre-fix stored item with a newline in its title cannot shadow them.
+ * Last header value for `label`: defense-in-depth on v2 calendar texts
+ * (gated by `isCalendarV2`, where `oneLine` already folds newlines in every
+ * header field and pre-v2 items are never read for headers at all).
  */
 const lastHeaderOf = (text: string, label: string): string | undefined => {
   const prefix = `${label}: `;
@@ -557,7 +611,7 @@ const lastHeaderOf = (text: string, label: string): string | undefined => {
     ?.slice(prefix.length);
 };
 
-/** Known Google / Graph attendee response words (anything else is unknown, not pending). */
+/** Known Google / Graph attendee response words (anything else, e.g. none/unknown, is null). */
 const knownAttendeeStatus: Readonly<Record<string, BriefResponse>> = {
   organizer: "organizer",
   accepted: "accepted",
@@ -574,23 +628,25 @@ const maxRawAttendeeLength = homeBriefLimits.maxAttendeeLength + 32;
 /** Most `Attendee:` lines examined per event so hostile invites cannot spin unbounded loops. */
 const maxAttendeeLines = homeBriefLimits.maxAttendees * 4;
 
-/** Trailing `(responseStatus)` written by the calendar syncs after an attendee (trimmed first). */
-const trailingStatus = /\((?<status>[A-Za-z]+)\)$/u;
+/**
+ * Mandatory trailing `(<status>)` written by both v2 calendar syncs on every
+ * `Attendee:` line (e.g. `(accepted)`, `(none)`, `(unknown)`), so a display
+ * name ending in parentheses like `Eve (accepted)` can never fake an answer.
+ */
+const trailingStatus = /\s+\((?<status>[^()]{1,40})\)$/u;
 
-/** Parses one bounded attendee entry, stripping a trailing `(...)` only when it is a known status word. */
+/** Parses one bounded v2 attendee entry, stripping only the connector's trailing `(<status>)`. */
 const parseAttendee = (raw: string): BriefAttendee | null => {
   const bounded = raw.slice(0, maxRawAttendeeLength).trim();
   if (bounded === "") {
     return null;
   }
   const match = trailingStatus.exec(bounded);
-  const statusKey = match?.groups?.status?.toLowerCase();
+  const statusKey = match?.groups?.status?.trim().toLowerCase();
   const mapped =
     statusKey === undefined ? undefined : knownAttendeeStatus[statusKey];
   const withoutStatus =
-    mapped === undefined || match === null
-      ? bounded
-      : bounded.slice(0, match.index).trim();
+    match === null ? bounded : bounded.slice(0, match.index).trim();
   const name = personNameOf(withoutStatus, homeBriefLimits.maxAttendeeLength);
   if (name === null) {
     return null;
@@ -638,8 +694,8 @@ const organizerOf = (text: string): string | null => {
     : personNameOf(raw, homeBriefLimits.maxOrganizerLength);
 };
 
-/** The calendar owner's own standing from `Your response:` or `pending`. */
-const myResponseOf = (text: string, pending: boolean): BriefResponse => {
+/** The calendar owner's own standing from a v2 `Your response:` header, or null when unreported. */
+const myResponseOf = (text: string, pending: boolean): BriefResponse | null => {
   const raw = lastHeaderOf(text, "Your response")?.trim().toLowerCase() ?? "";
   if (raw === "organizer") {
     return "organizer";
@@ -656,7 +712,7 @@ const myResponseOf = (text: string, pending: boolean): BriefResponse => {
   if (raw === "needsaction" || raw === "notresponded") {
     return "pending";
   }
-  return pending ? "pending" : "accepted";
+  return pending ? "pending" : null;
 };
 
 const videoHosts: ReadonlySet<string> = new Set([
@@ -916,12 +972,25 @@ const htmlToPlainText = (bounded: string): string => {
   }
 };
 
+/** Cuts `text` to at most `maxUnits` UTF-16 code units without splitting a surrogate pair. */
+const sliceCodePoints = (text: string, maxUnits: number): string => {
+  let out = "";
+  for (const cp of text) {
+    if (out.length + cp.length > maxUnits) {
+      break;
+    }
+    out += cp;
+  }
+  return out;
+};
+
 /**
- * Cleaned plain-text description from a synced calendar event's body:
+ * Cleaned plain-text description from a synced v2 calendar event's body:
  * cut to a safe bound first, parsed with parse5 only for Google events
- * (`Title:` header; Outlook's `Subject:` body arrives as plain text),
- * vendor conferencing footers and link/phone clutter removed, paragraph
- * breaks preserved, bounded to `maxDescriptionLength`.
+ * (`Title:` on line 2 after `Format: calendar-v2`; Outlook's `Subject:` body
+ * arrives as plain text), vendor conferencing footers and link/phone clutter
+ * removed, paragraph breaks preserved, bounded to `maxDescriptionLength` on a
+ * code-point boundary.
  */
 const eventDescriptionOf = (text: string): string | null => {
   const rawBody = eventBodyOf(text);
@@ -929,7 +998,8 @@ const eventDescriptionOf = (text: string): string | null => {
     return null;
   }
   const bounded = rawBody.slice(0, descriptionInputMax);
-  const plain = text.startsWith("Title: ") ? htmlToPlainText(bounded) : bounded;
+  const isGoogle = headerLinesOf(text)[1]?.startsWith("Title: ") === true;
+  const plain = isGoogle ? htmlToPlainText(bounded) : bounded;
   const kept: string[] = [];
   for (const rawLine of plain.split(/\r?\n/u)) {
     const trimmed = rawLine.trim();
@@ -957,7 +1027,7 @@ const eventDescriptionOf = (text: string): string | null => {
   }
   return joined.length <= homeBriefLimits.maxDescriptionLength
     ? joined
-    : `${joined.slice(0, homeBriefLimits.maxDescriptionLength - 1).trimEnd()}…`;
+    : `${sliceCodePoints(joined, homeBriefLimits.maxDescriptionLength - 1).trimEnd()}…`;
 };
 
 /** Cleaned display name of a synced message's sender, from `From:` or its address. */
@@ -1089,39 +1159,56 @@ const meetingsOf = async (
     for (const [index, source] of turn.entries()) {
       const { about } = source;
       const text = texts[index];
+      const payload =
+        isEvent(about) && text !== null && text !== undefined
+          ? calendarPayloadOf(text.text, about.title)
+          : null;
       // One whose text can't be read now can't be told from an all-day one.
       const line =
-        isEvent(about) &&
-        text !== null &&
-        text !== undefined &&
-        !saysAllDay(text.text)
+        isEvent(about) && payload !== null && !saysAllDay(payload)
           ? shownLine(about.title)
           : null;
-      if (
-        line !== null &&
-        isEvent(about) &&
-        text !== null &&
-        text !== undefined
-      ) {
+      if (line !== null && isEvent(about) && payload !== null) {
         const startIso = new Date(about.at).toISOString();
-        const joinUrl = joinUrlOf(text.text);
-        const myResponse = myResponseOf(text.text, about.pending);
-        entries.push({
-          kind: "meeting",
-          key: `event:${itemOf(source.source)}`,
-          text: line,
-          at: startIso,
-          end: endOf(text.text, startIso),
-          organizer: organizerOf(text.text),
-          attendees: attendeesOf(text.text),
-          myResponse,
-          pending: about.pending,
-          location: locationOf(text.text, joinUrl),
-          joinUrl,
-          eventUrl: eventUrlOf(text.text),
-          description: eventDescriptionOf(text.text),
-          cites: [{ key: citeKeyOf(source), connectionId: connection.id }],
-        });
+        // Hard cut at the reader: only v2 payloads starting with `Format: calendar-v2`
+        // are parsed for structured headers or description. Pre-v2 stored items
+        // give no people, no answer, no links, and no description until rewritten.
+        if (isCalendarV2(payload)) {
+          const joinUrl = joinUrlOf(payload);
+          entries.push({
+            kind: "meeting",
+            key: `event:${itemOf(source.source)}`,
+            text: line,
+            at: startIso,
+            end: endOf(payload, startIso),
+            organizer: organizerOf(payload),
+            attendees: attendeesOf(payload),
+            myResponse: myResponseOf(payload, about.pending),
+            pending: about.pending,
+            location: locationOf(payload, joinUrl),
+            joinUrl,
+            eventUrl: eventUrlOf(payload),
+            description: eventDescriptionOf(payload),
+            cites: [{ key: citeKeyOf(source), connectionId: connection.id }],
+          });
+        } else {
+          entries.push({
+            kind: "meeting",
+            key: `event:${itemOf(source.source)}`,
+            text: line,
+            at: startIso,
+            end: null,
+            organizer: null,
+            attendees: [],
+            myResponse: null,
+            pending: about.pending,
+            location: null,
+            joinUrl: null,
+            eventUrl: null,
+            description: null,
+            cites: [{ key: citeKeyOf(source), connectionId: connection.id }],
+          });
+        }
       }
     }
   }

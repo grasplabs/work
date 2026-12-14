@@ -384,7 +384,13 @@ const TextValue = ({
 };
 
 /** A list value: its first items, the rest behind a press that says how many. */
-const ListValue = ({ items }: { items: readonly string[] }) => {
+const ListValue = ({
+  items,
+  onExpand,
+}: {
+  items: readonly string[];
+  onExpand?: () => void;
+}) => {
   const { t } = useLingui();
   const [all, setAll] = useState(false);
   const rest = items.length - cutItems;
@@ -404,6 +410,9 @@ const ListValue = ({ items }: { items: readonly string[] }) => {
           <button
             aria-expanded={all}
             onClick={() => {
+              if (!all) {
+                onExpand?.();
+              }
               setAll(!all);
             }}
             type="button"
@@ -428,7 +437,7 @@ const RowValue = ({
     return <TextValue onExpand={onExpand} text={value.text} />;
   }
   if (value.kind === "list") {
-    return <ListValue items={value.items} />;
+    return <ListValue items={value.items} onExpand={onExpand} />;
   }
   if (value.kind === "flag") {
     return value.on ? <Trans>Yes</Trans> : <Trans>No</Trans>;

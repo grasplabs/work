@@ -16136,8 +16136,12 @@ msgid "Part of what will be sent is cut short above. Show it all, or exactly wha
 msgstr "Ein Teil dessen, was gesendet wird, ist oben gekürzt. Zeigen Sie alles an oder genau das Gesendete, um zu bestätigen."
 
 #: src/home/home-held-write-body.tsx
-msgid "Part of what will be sent is cut short. Open Details and show it all, or exactly what will be sent, to confirm."
-msgstr "Ein Teil dessen, was gesendet wird, ist gekürzt. Öffnen Sie Details und zeigen Sie alles oder genau das, was gesendet wird, um zu bestätigen."
+msgid "Part of what will be sent is cut short. Press Show more to read it all, or open Details, before you confirm."
+msgstr "Ein Teil dessen, was gesendet wird, ist gekürzt. Klicken Sie auf Mehr anzeigen, um alles zu lesen, oder öffnen Sie Details, bevor Sie bestätigen."
+
+#: src/home/home-held-write-body.tsx
+msgid "Part of what will be sent isn't shown here. Open Details to review all of it before you confirm."
+msgstr "Ein Teil dessen, was gesendet wird, wird hier nicht angezeigt. Öffnen Sie Details, um alles zu prüfen, bevor Sie bestätigen."
 
 #: src/brain/sources-page.tsx
 msgid "Passages"

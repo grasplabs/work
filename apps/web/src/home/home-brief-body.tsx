@@ -49,7 +49,7 @@ import { useState } from "react";
 import type { ReactNode } from "react";
 
 import { cutOf } from "../chat/held-summary.ts";
-import { formatMeetingTime, formatSince } from "../format.ts";
+import { formatList, formatMeetingTime, formatSince } from "../format.ts";
 import { useMinute } from "../use-minute.ts";
 import { Why } from "../why-tooltip.tsx";
 import { cardStyles } from "./home-card-styles.ts";
@@ -333,7 +333,7 @@ const AnswerBadge = ({
   );
 };
 
-/** First two attendee first names ("Sarah, Tom +1"); hovered or focused, all attendees with answers. */
+/** First two attendee names as written ("Thomas Vermeer and Sophie Bakker +1"); hovered or focused, all attendees with answers. */
 const AttendeesPill = ({
   attendees,
   organizer: organizerName,
@@ -347,11 +347,9 @@ const AttendeesPill = ({
   if (attendees.length === 0) {
     return null;
   }
-  const first = attendees
-    .slice(0, 2)
-    .map(({ name }) => name.split(/\s+/u)[0] ?? name);
+  const first = attendees.slice(0, 2).map(({ name }) => name);
   const rest = attendees.length - first.length;
-  const names = first.join(", ");
+  const names = formatList(first);
   const summary = rest > 0 ? t`${names} +${rest}` : names;
   const count = attendees.length;
   const organizerLower = organizerName?.toLowerCase() ?? "";
@@ -509,7 +507,10 @@ const MeetingDetails = ({
       ? undefined
       : (videoProviderOf(entry.joinUrl) ??
         t({ message: "Video call", context: "a meeting's video link" }));
+  // Only claim "Only on your calendar" when v2 details are present (`myResponse !== null`);
+  // pre-v2 events with null details show as a meeting whose details are not there yet.
   const isBare =
+    entry.myResponse !== null &&
     entry.location === null &&
     entry.joinUrl === null &&
     entry.attendees.length === 0 &&

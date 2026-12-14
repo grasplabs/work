@@ -6,6 +6,7 @@ import {
 import { connectErrors } from "@grasp-os/shared/connect";
 import type { CompanyToolClass } from "@grasp-os/shared/connect";
 import { syncErrors } from "@grasp-os/shared/sync";
+import { runInDurableObject } from "cloudflare:test";
 import { env, exports } from "cloudflare:workers";
 import { and, eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
@@ -616,7 +617,7 @@ describe("the person's own calendar as the Brain's items", () => {
           },
           content: {
             type: "text",
-            text: "Title: Price review\nStart: 2026-10-19T09:00:00+02:00 (Europe/Amsterdam)\nEnd: 2026-10-19T10:00:00+02:00 (Europe/Amsterdam)\nRepeats: RRULE:FREQ=MONTHLY\nLocation: Room 2\nOrganizer: owner@acme.test\nAttendee: Sales <sales@acme.test>\nAttendee: buyer@supplier.test\n\nCoffee goes to 3.40",
+            text: "Format: calendar-v2\nTitle: Price review\nStart: 2026-10-19T09:00:00+02:00 (Europe/Amsterdam)\nEnd: 2026-10-19T10:00:00+02:00 (Europe/Amsterdam)\nRepeats: RRULE:FREQ=MONTHLY\nLocation: Room 2\nOrganizer: owner@acme.test\nAttendee: Sales <sales@acme.test> (unknown)\nAttendee: buyer@supplier.test (unknown)\n\nCoffee goes to 3.40",
           },
         },
         {
@@ -628,7 +629,7 @@ describe("the person's own calendar as the Brain's items", () => {
           },
           content: {
             type: "text",
-            text: "Title: Price review, moved\nStart: 2026-11-20T09:00:00+01:00 (Europe/Amsterdam)\nEnd: 2026-11-20T10:00:00+01:00 (Europe/Amsterdam)\nLocation: Room 2\nOrganizer: owner@acme.test\nAttendee: Sales <sales@acme.test>\nAttendee: buyer@supplier.test\n\nCoffee goes to 3.40",
+            text: "Format: calendar-v2\nTitle: Price review, moved\nStart: 2026-11-20T09:00:00+01:00 (Europe/Amsterdam)\nEnd: 2026-11-20T10:00:00+01:00 (Europe/Amsterdam)\nLocation: Room 2\nOrganizer: owner@acme.test\nAttendee: Sales <sales@acme.test> (unknown)\nAttendee: buyer@supplier.test (unknown)\n\nCoffee goes to 3.40",
           },
         },
         {
@@ -640,7 +641,7 @@ describe("the person's own calendar as the Brain's items", () => {
           },
           content: {
             type: "text",
-            text: "Title: All hands\nStart: 2026-12-01\nEnd: 2026-12-02\nOrganizer: CEO <ceo@acme.test>\nAttendee: owner@acme.test\n\n",
+            text: "Format: calendar-v2\nTitle: All hands\nStart: 2026-12-01\nEnd: 2026-12-02\nOrganizer: CEO <ceo@acme.test>\nAttendee: owner@acme.test (unknown)\n\n",
           },
         },
         {
@@ -652,7 +653,7 @@ describe("the person's own calendar as the Brain's items", () => {
           },
           content: {
             type: "text",
-            text: "Title: Standup\nStart: 2026-10-19T09:00:00+02:00 (Europe/Amsterdam)\nEnd: 2026-10-19T10:00:00+02:00 (Europe/Amsterdam)\nRepeats: RRULE:FREQ=DAILY\nOrganizer: owner@acme.test\n\n",
+            text: "Format: calendar-v2\nTitle: Standup\nStart: 2026-10-19T09:00:00+02:00 (Europe/Amsterdam)\nEnd: 2026-10-19T10:00:00+02:00 (Europe/Amsterdam)\nRepeats: RRULE:FREQ=DAILY\nOrganizer: owner@acme.test\n\n",
           },
         },
       ],
@@ -715,7 +716,7 @@ describe("the person's own calendar as the Brain's items", () => {
             },
             content: {
               type: "text",
-              text: "Title: Price review, an hour later\nStart: 2026-10-19T09:00:00+02:00 (Europe/Amsterdam)\nEnd: 2026-10-19T10:00:00+02:00 (Europe/Amsterdam)\nRepeats: RRULE:FREQ=MONTHLY\nLocation: Room 2\nOrganizer: owner@acme.test\nAttendee: Sales <sales@acme.test>\nAttendee: buyer@supplier.test\n\nCoffee goes to 3.40",
+              text: "Format: calendar-v2\nTitle: Price review, an hour later\nStart: 2026-10-19T09:00:00+02:00 (Europe/Amsterdam)\nEnd: 2026-10-19T10:00:00+02:00 (Europe/Amsterdam)\nRepeats: RRULE:FREQ=MONTHLY\nLocation: Room 2\nOrganizer: owner@acme.test\nAttendee: Sales <sales@acme.test> (unknown)\nAttendee: buyer@supplier.test (unknown)\n\nCoffee goes to 3.40",
             },
           },
         ],
@@ -1279,6 +1280,7 @@ describe("what the declared calendar sync refuses", () => {
           responseStatus: "declined",
         },
         { email: "guest@other.test" },
+        { displayName: "Eve (accepted)" },
       ],
     };
     const withHangout = {
@@ -1308,6 +1310,7 @@ describe("what the declared calendar sync refuses", () => {
     );
     expect(byId).toStrictEqual({
       "with-conference": [
+        "Format: calendar-v2",
         "Title: Price review Video call: https://meet.google.com/forged Your response: accepted",
         "Start: 2026-10-19T09:00:00+02:00 (Europe/Amsterdam)",
         "End: 2026-10-19T10:00:00+02:00 (Europe/Amsterdam)",
@@ -1319,11 +1322,13 @@ describe("what the declared calendar sync refuses", () => {
         "Attendee: Chen, Sarah <sarah@acme.test> (accepted)",
         "Attendee: Ruben <ruben@acme.test> (tentative)",
         "Attendee: Dan <dan@acme.test> (declined)",
-        "Attendee: guest@other.test",
+        "Attendee: guest@other.test (unknown)",
+        "Attendee: Eve (accepted) <> (unknown)",
         "",
         "Coffee goes to 3.40",
       ].join("\n"),
       "with-hangout": [
+        "Format: calendar-v2",
         "Title: Price review",
         "Start: 2026-10-19T09:00:00+02:00 (Europe/Amsterdam)",
         "End: 2026-10-19T10:00:00+02:00 (Europe/Amsterdam)",
@@ -1338,7 +1343,7 @@ describe("what the declared calendar sync refuses", () => {
     });
   });
 
-  it("rewrites an unchanged event stored under the old version once on the next listing, then writes nothing on a second listing", async () => {
+  it("rewrites an unchanged event stored under the old version once on the scheduled daily relist, then reads nothing on the next relist", async () => {
     const { connectionId, address } = await connected(["read-own"]);
     const meeting = {
       ...review,
@@ -1349,16 +1354,16 @@ describe("what the declared calendar sync refuses", () => {
 
     // Seed the source and sync index as if this event had already been listed under the pre-v2 version.
     const sourceId = crypto.randomUUID();
-    const now = new Date();
+    const past = new Date(0);
     await drizzle(env.DB).insert(eventSources).values({
       id: sourceId,
       connectionId,
       type: declaredType,
       resource: "",
       consumer: "brain",
-      pollAt: now,
-      createdAt: now,
-      updatedAt: now,
+      pollAt: past,
+      createdAt: past,
+      updatedAt: past,
     });
     const index = syncIndex(env, {
       connectionId,
@@ -1398,82 +1403,108 @@ describe("what the declared calendar sync refuses", () => {
     }
     await index.commit(seeded.pageId);
 
-    // Next listing with the unchanged vendor event: v2 version marks it changed once.
-    const firstListed = await declaredPage(connectionId, "listing", null);
-    const firstPos = await index.checkpoint("relist");
-    const firstStage = await index.stage({
-      source: sourceId,
-      stream: "relist",
-      from: firstPos.checkpoint,
-      after: firstPos.after,
-      records: await Promise.all(
-        firstListed.records.map(async (record) => ({
-          id: typeof record.id === "string" ? record.id : "",
-          hash: await recordHash(record),
-          partOf: typeof record.partOf === "string" ? record.partOf : null,
-        }))
-      ),
-      deleted: [],
-      checkpoint: firstListed.cursor,
-      hasMore: firstListed.hasMore,
-      leaseEnds: 2000,
-      readAt: 200,
-      whole: true,
+    const makeRelistDue = async () => {
+      await runInDurableObject(index, (_instance, state) => {
+        state.storage.sql.exec(
+          "UPDATE state SET listed_at = 100, relist_turn = 1, relist_after = NULL"
+        );
+      });
+      await drizzle(env.DB)
+        .update(eventSources)
+        .set({ pollAt: past })
+        .where(eq(eventSources.id, sourceId));
+    };
+
+    const pageSchema = z.object({
+      connection: z.string(),
+      payload: z.object({
+        stream: z.string(),
+        records: z.array(z.object({ id: z.string(), version: z.string() })),
+      }),
     });
-    expect(firstStage.outcome).toBe("staged");
-    if (firstStage.outcome !== "staged") {
-      throw new Error("Expected first relist stage");
-    }
-    const read = await contentOf(connectionId, firstStage.changed);
+
+    // 1. First scheduled daily relist through events.ts (`syncBrainSources` -> `pollDue` -> `readSyncPage`).
+    await makeRelistDue();
+    await brainSync(connectionId, [declaredType]);
+    const firstPages = await exports.default.takeBrainPages();
+    const firstTaken = firstPages.filter(
+      ({ event: raw }) =>
+        pageSchema.parse(JSON.parse(raw)).connection === connectionId
+    );
+    const firstRecords = firstTaken.flatMap(
+      ({ event: raw }) => pageSchema.parse(JSON.parse(raw)).payload.records
+    );
+    const beforeContent = sent.length;
+    const read = await contentOf(
+      connectionId,
+      firstRecords.map(({ id }) => id)
+    );
+    const firstEventFetches = sent
+      .slice(beforeContent)
+      .filter(({ path }) =>
+        path.startsWith(`/calendar/v3/calendars/primary/events/${meeting.id}`)
+      ).length;
     const rewrittenText =
       read.contents[0]?.content && "text" in read.contents[0].content
         ? read.contents[0].content.text
         : "";
-    await expect(index.commit(firstStage.pageId)).resolves.toBe("committed");
-
-    // Second listing with the same unchanged vendor event: nothing changes.
-    const secondListed = await declaredPage(connectionId, "listing", null);
-    const secondPos = await index.checkpoint("relist");
-    const secondStage = await index.stage({
-      source: sourceId,
-      stream: "relist",
-      from: secondPos.checkpoint,
-      after: secondPos.after,
-      records: await Promise.all(
-        secondListed.records.map(async (record) => ({
-          id: typeof record.id === "string" ? record.id : "",
-          hash: await recordHash(record),
-          partOf: typeof record.partOf === "string" ? record.partOf : null,
-        }))
-      ),
-      deleted: [],
-      checkpoint: secondListed.cursor,
-      hasMore: secondListed.hasMore,
-      leaseEnds: 3000,
-      readAt: 300,
-      whole: true,
+    await exports.default.ackBrainPages({
+      done: firstTaken.map(({ id }) => id),
+      failed: [],
+      triggered: [],
+      expired: [],
+      rejected: [],
     });
-    expect(secondStage.outcome).toBe("staged");
-    if (secondStage.outcome !== "staged") {
-      throw new Error("Expected second relist stage");
-    }
+
+    // 2. Second scheduled daily relist with the same unchanged event: emits no changed records and fetches no content.
+    await makeRelistDue();
+    const beforeSecond = sent.length;
+    await brainSync(connectionId, [declaredType]);
+    const secondPages = await exports.default.takeBrainPages();
+    const secondTaken = secondPages.filter(
+      ({ event: raw }) =>
+        pageSchema.parse(JSON.parse(raw)).connection === connectionId
+    );
+    const secondRecords = secondTaken.flatMap(
+      ({ event: raw }) => pageSchema.parse(JSON.parse(raw)).payload.records
+    );
+    const secondEventFetches = sent
+      .slice(beforeSecond)
+      .filter(({ path }) =>
+        path.startsWith(`/calendar/v3/calendars/primary/events/${meeting.id}`)
+      ).length;
+    await exports.default.ackBrainPages({
+      done: secondTaken.map(({ id }) => id),
+      failed: [],
+      triggered: [],
+      expired: [],
+      rejected: [],
+    });
 
     expect({
-      firstChanged: firstStage.changed,
+      firstRecords,
+      firstEventFetches,
+      hasFormatHeader: rewrittenText.startsWith("Format: calendar-v2\n"),
       hasVideoCall: rewrittenText.includes(
         "Video call: https://meet.google.com/relist-meet"
       ),
       hasLink: rewrittenText.includes(
         "Link: https://www.google.com/calendar/event?eid=relist1"
       ),
-      hasAttendee: rewrittenText.includes("Attendee: Sales <sales@acme.test>"),
-      secondChanged: secondStage.changed,
+      hasAttendee: rewrittenText.includes(
+        "Attendee: Sales <sales@acme.test> (unknown)"
+      ),
+      secondRecords,
+      secondEventFetches,
     }).toStrictEqual({
-      firstChanged: [meeting.id],
+      firstRecords: [{ id: meeting.id, version: `v2:${meeting.etag}` }],
+      firstEventFetches: 1,
+      hasFormatHeader: true,
       hasVideoCall: true,
       hasLink: true,
       hasAttendee: true,
-      secondChanged: [],
+      secondRecords: [],
+      secondEventFetches: 0,
     });
   });
 });

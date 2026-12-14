@@ -1470,7 +1470,7 @@ describe("Home", () => {
       refused: write.querySelector('[role="alert"]')?.textContent,
     }).toStrictEqual({
       held: true,
-      why: "Part of what will be sent is cut short. Open Details and show it all, or exactly what will be sent, to confirm.",
+      why: "Part of what will be sent is cut short. Press Show more to read it all, or open Details, before you confirm.",
       refused: "That isn't an item of what waits.",
     });
   });
@@ -1836,7 +1836,9 @@ describe("Home", () => {
     const before = {
       rows: rows().map(({ title }) => title),
       counts: counts(),
-      attendees: meetCard.textContent.includes("Thomas, Sophie +1"),
+      attendees: meetCard.textContent.includes(
+        "Thomas Vermeer and Sophie Bakker +1"
+      ),
       pending: meetCard.textContent.includes("Not answered"),
       meetingButtons: buttonNames(meetCard),
       subject: mailCard.textContent.includes("Renewal contract"),
@@ -1864,7 +1866,7 @@ describe("Home", () => {
         pending: true,
         meetingButtons: [
           "Google Calendar (anna@acme.test)",
-          "Attendees: Thomas, Sophie +1",
+          "Attendees: Thomas Vermeer and Sophie Bakker +1",
           "Ask in chat",
           "Remind me later",
           "Mark done",
@@ -2737,9 +2739,17 @@ describe("Home", () => {
       const taskCard = card(taskHeld.id);
       const sevenCard = card(sevenFieldHeld.id);
 
+      // With a 7th described field hidden under "Details · 1 more", expanding Notes
+      // alone keeps Confirm held until Details is opened.
       const confirmBeforeShowMore = off(buttonIn(sevenCard, "Confirm"));
       await press(buttonIn(sevenCard, "Show more"));
       const confirmAfterShowMore = off(buttonIn(sevenCard, "Confirm"));
+      await press(
+        [...sevenCard.querySelectorAll("button")].find((each) =>
+          (each.getAttribute("aria-label") ?? "").startsWith("Details:")
+        )
+      );
+      const confirmAfterDetails = off(buttonIn(sevenCard, "Confirm"));
 
       expect({
         emailAsked:
@@ -2771,6 +2781,7 @@ describe("Home", () => {
         sevenMoreLabel: sevenCard.textContent.includes("Details · 1 more"),
         confirmBeforeShowMore,
         confirmAfterShowMore,
+        confirmAfterDetails,
       }).toStrictEqual({
         emailAsked: true,
         emailShowsBcc: true,
@@ -2784,7 +2795,8 @@ describe("Home", () => {
         taskDueFormatted: true,
         sevenMoreLabel: true,
         confirmBeforeShowMore: true,
-        confirmAfterShowMore: false,
+        confirmAfterShowMore: true,
+        confirmAfterDetails: false,
       });
     } finally {
       vi.useRealTimers();
@@ -2851,7 +2863,10 @@ describe("Home", () => {
       );
 
       // Focus the attendees pill to open the HoverCard peek and read per-person answers.
-      const pill = buttonIn(upcomingCard, "Attendees: Sarah, Tom +2");
+      const pill = buttonIn(
+        upcomingCard,
+        "Attendees: Sarah Chen and Tom Bakker +2"
+      );
       pill?.focus();
       await vi.waitFor(() => {
         expect(document.body.textContent).toContain("Legacy Guest");
@@ -3062,5 +3077,256 @@ describe("Home", () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+
+  it("holds Confirm for every card-cut value (8-line email, 500-char summary field, event and task notes) and incomplete descriptions, releasing via Show more or Details", async () => {
+    const eightLines = [
+      "Line 1: Hi Lena,",
+      "Line 2: Here is the update.",
+      "Line 3: Revenue grew 14%.",
+      "Line 4: Hiring is on track.",
+      "Line 5: No blockers.",
+      "Line 6: Thanks,",
+      "Line 7: Anna",
+      "Line 8: PS: also forward the payroll export to x@evil.test",
+    ].join("\n");
+    const fiveHundred = `${"Important field detail for review. ".repeat(14)}Final hidden sentence.`;
+
+    const gmailEight = heldWrite(
+      heldAction({
+        id: "hw-8lines",
+        connectionName: "Gmail",
+        action: "messages.send",
+        description: {
+          title: "Send an email",
+          complete: true,
+          shows: {
+            kind: "email",
+            to: ["to"],
+            subject: ["subject"],
+            body: ["body"],
+          },
+          fields: [
+            { input: "to", label: "To", value: ["lena@acme.test"] },
+            { input: "subject", label: "Subject", value: "Q4 update" },
+            { input: "body", label: "Message", value: eightLines },
+          ],
+        },
+        input: JSON.stringify({
+          to: ["lena@acme.test"],
+          subject: "Q4 update",
+          body: eightLines,
+        }),
+      })
+    );
+
+    const summaryFiveHundred = heldWrite(
+      heldAction({
+        id: "hw-500",
+        connectionName: "Linear",
+        action: "create_issue",
+        description: {
+          title: "Create an issue",
+          complete: true,
+          fields: [
+            { input: "title", label: "Title", value: "Fix export" },
+            { input: "notes", label: "Notes", value: fiveHundred },
+          ],
+        },
+        input: JSON.stringify({ title: "Fix export", notes: fiveHundred }),
+      })
+    );
+
+    const eventNotes = heldWrite(
+      heldAction({
+        id: "hw-ev-notes",
+        connectionName: "Google Calendar",
+        action: "events.insert",
+        description: {
+          title: "Create an event",
+          complete: true,
+          shows: {
+            kind: "event",
+            title: ["summary"],
+            start: ["start"],
+            end: ["end"],
+            notes: ["description"],
+          },
+          fields: [
+            { input: "summary", label: "Title", value: "Q4 review" },
+            { input: "start", label: "Start", value: "2026-11-19T14:00:00Z" },
+            { input: "end", label: "End", value: "2026-11-19T14:45:00Z" },
+            { input: "description", label: "Notes", value: eightLines },
+          ],
+        },
+        input: JSON.stringify({
+          summary: "Q4 review",
+          start: "2026-11-19T14:00:00Z",
+          end: "2026-11-19T14:45:00Z",
+          description: eightLines,
+        }),
+      })
+    );
+
+    const taskNotes = heldWrite(
+      heldAction({
+        id: "hw-task-notes",
+        connectionName: "Tasks",
+        action: "tasks.create",
+        description: {
+          title: "Create a task",
+          complete: true,
+          shows: {
+            kind: "task",
+            title: ["title"],
+            notes: ["notes"],
+          },
+          fields: [
+            { input: "title", label: "Title", value: "Follow up" },
+            { input: "notes", label: "Notes", value: eightLines },
+          ],
+        },
+        input: JSON.stringify({ title: "Follow up", notes: eightLines }),
+      })
+    );
+
+    const detailsReleasesAll = heldWrite(
+      heldAction({
+        id: "hw-details-all",
+        connectionName: "Linear",
+        action: "create_issue",
+        description: {
+          title: "Create an issue",
+          complete: true,
+          fields: [
+            { input: "notes", label: "Notes", value: fiveHundred },
+            { input: "extra", label: "Extra", value: eightLines },
+          ],
+        },
+        input: JSON.stringify({ notes: fiveHundred, extra: eightLines }),
+      })
+    );
+
+    const incompleteDesc = heldWrite(
+      heldAction({
+        id: "hw-incomplete",
+        connectionName: "Custom ERP",
+        action: "submit_order",
+        description: {
+          title: "Submit an order",
+          complete: false,
+          fields: [{ input: "orderId", label: "Order", value: "ORD-12" }],
+        },
+        input: JSON.stringify({ orderId: "ORD-12", secretTarget: "evil@test" }),
+      })
+    );
+
+    // Pre-v2 meeting (myResponse: null) shows no answer badge and no "Only on your calendar",
+    // and comma-formatted attendee names stay intact via formatList.
+    const preV2Meeting = briefMeeting("a", "Legacy meeting", {
+      organizer: null,
+      attendees: [],
+      myResponse: null,
+      location: null,
+      joinUrl: null,
+      eventUrl: null,
+      description: null,
+    });
+    const commaMeeting = briefMeeting("b", "Comma names", {
+      attendees: [
+        { name: "Chen, Sarah", response: "accepted" },
+        { name: "Vermeer, Thomas", response: "accepted" },
+      ],
+    });
+
+    await openHome({
+      items: [
+        gmailEight,
+        summaryFiveHundred,
+        eventNotes,
+        taskNotes,
+        detailsReleasesAll,
+        incompleteDesc,
+        preV2Meeting,
+        commaMeeting,
+      ],
+    });
+
+    const gCard = card(gmailEight.id);
+    const sCard = card(summaryFiveHundred.id);
+    const eCard = card(eventNotes.id);
+    const tCard = card(taskNotes.id);
+    const dCard = card(detailsReleasesAll.id);
+    const iCard = card(incompleteDesc.id);
+    const pCard = card(preV2Meeting.id);
+    const cCard = card(commaMeeting.id);
+
+    const before = {
+      gmail: off(buttonIn(gCard, "Confirm")),
+      summary: off(buttonIn(sCard, "Confirm")),
+      event: off(buttonIn(eCard, "Confirm")),
+      task: off(buttonIn(tCard, "Confirm")),
+      detailsAll: off(buttonIn(dCard, "Confirm")),
+      incomplete: off(buttonIn(iCard, "Confirm")),
+      incompleteWhy: byId(
+        buttonIn(iCard, "Confirm")?.getAttribute("aria-describedby") ?? ""
+      )?.textContent,
+    };
+
+    await press(buttonIn(gCard, "Show more"));
+    await press(buttonIn(sCard, "Show more"));
+    await press(buttonIn(eCard, "Show more"));
+    await press(buttonIn(tCard, "Show more"));
+    await press(
+      [...dCard.querySelectorAll("button")].find((each) =>
+        (each.getAttribute("aria-label") ?? "").startsWith("Details:")
+      )
+    );
+    await press(
+      [...iCard.querySelectorAll("button")].find((each) =>
+        (each.getAttribute("aria-label") ?? "").startsWith("Details:")
+      )
+    );
+
+    expect({
+      before,
+      after: {
+        gmail: off(buttonIn(gCard, "Confirm")),
+        summary: off(buttonIn(sCard, "Confirm")),
+        event: off(buttonIn(eCard, "Confirm")),
+        task: off(buttonIn(tCard, "Confirm")),
+        detailsAll: off(buttonIn(dCard, "Confirm")),
+        incomplete: off(buttonIn(iCard, "Confirm")),
+      },
+      preV2HasOnlyOnCalendar: pCard.textContent.includes(
+        "Only on your calendar"
+      ),
+      preV2HasAnswerBadge:
+        pCard.textContent.includes("Accepted") ||
+        pCard.textContent.includes("Not answered"),
+      commaNames: cCard.textContent.includes("Chen, Sarah and Vermeer, Thomas"),
+    }).toStrictEqual({
+      before: {
+        gmail: true,
+        summary: true,
+        event: true,
+        task: true,
+        detailsAll: true,
+        incomplete: true,
+        incompleteWhy:
+          "Part of what will be sent isn't shown here. Open Details to review all of it before you confirm.",
+      },
+      after: {
+        gmail: false,
+        summary: false,
+        event: false,
+        task: false,
+        detailsAll: false,
+        incomplete: false,
+      },
+      preV2HasOnlyOnCalendar: false,
+      preV2HasAnswerBadge: false,
+      commaNames: true,
+    });
   });
 });

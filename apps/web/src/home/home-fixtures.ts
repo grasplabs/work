@@ -119,45 +119,50 @@ export const briefMeeting = (
     end?: string | null;
     organizer?: string | null;
     attendees?: readonly (string | BriefAttendee)[];
-    myResponse?: BriefResponse;
+    myResponse?: BriefResponse | null;
     pending?: boolean;
     location?: string | null;
     joinUrl?: string | null;
     eventUrl?: string | null;
     description?: string | null;
   } = {}
-): BriefItem => ({
-  kind: "brief",
-  id: `brief:${hexChar.repeat(64)}`,
-  at: start,
-  urgent: false,
-  waitsOn: { type: "person", userId: person.userId },
-  verdicts: [],
-  source: {
-    id: "google-calendar",
-    name: "Google Calendar",
-    logo: null,
-    account: "anna@acme.test",
-  },
-  entry: {
-    kind: "meeting",
-    key: `event:${briefConn}/${hexChar}`,
-    text: title,
+): BriefItem => {
+  const defaultResponse: BriefResponse = pending ? "pending" : "accepted";
+  return {
+    kind: "brief",
+    id: `brief:${hexChar.repeat(64)}`,
     at: start,
-    end,
-    organizer,
-    attendees: attendees.map((each) =>
-      typeof each === "string" ? { name: each, response: "accepted" } : each
-    ),
-    myResponse: myResponse ?? (pending ? "pending" : "accepted"),
-    pending,
-    location,
-    joinUrl,
-    eventUrl,
-    description,
-    cites: [{ key: `sync:${briefConn}/1/${hexChar}`, connectionId: briefConn }],
-  },
-});
+    urgent: false,
+    waitsOn: { type: "person", userId: person.userId },
+    verdicts: [],
+    source: {
+      id: "google-calendar",
+      name: "Google Calendar",
+      logo: null,
+      account: "anna@acme.test",
+    },
+    entry: {
+      kind: "meeting",
+      key: `event:${briefConn}/${hexChar}`,
+      text: title,
+      at: start,
+      end,
+      organizer,
+      attendees: attendees.map((each) =>
+        typeof each === "string" ? { name: each, response: "accepted" } : each
+      ),
+      myResponse: myResponse === undefined ? defaultResponse : myResponse,
+      pending,
+      location,
+      joinUrl,
+      eventUrl,
+      description,
+      cites: [
+        { key: `sync:${briefConn}/1/${hexChar}`, connectionId: briefConn },
+      ],
+    },
+  };
+};
 
 /** A mail thread from the person's Home brief, as core's waiting feed lists it. */
 export const briefReply = (

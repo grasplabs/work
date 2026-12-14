@@ -238,8 +238,8 @@ const briefEntrySchema = z.discriminatedUnion("kind", [
       .nullable(),
     /** Cleaned attendee display names and their invitation answers. */
     attendees: z.array(briefAttendeeSchema).max(homeBriefLimits.maxAttendees),
-    /** The person's own standing on this meeting. */
-    myResponse: briefResponseSchema,
+    /** The person's own standing on this meeting, or null when unreported (e.g. pre-v2 synced event). */
+    myResponse: briefResponseSchema.nullable(),
     /** Whether the person has yet to answer the meeting's invitation. */
     pending: z.boolean(),
     /** Physical room or place (plain text, not a raw URL), or null. */

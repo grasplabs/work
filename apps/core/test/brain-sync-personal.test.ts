@@ -2523,7 +2523,7 @@ describe("who what a person's own syncs bring reaches", () => {
       const oldText =
         "Title: Weekly sync\nStart: 2026-11-20T10:00:00Z\nEnd: 2026-11-20T10:30:00Z\nAttendees: Sarah <sarah@acme.test>\n\nAgenda";
       const newText =
-        "Title: Weekly sync\nStart: 2026-11-20T10:00:00Z\nEnd: 2026-11-20T10:30:00Z\nVideo call: https://meet.google.com/abc-defg-hij\nLink: https://www.google.com/calendar/event?eid=1\nAttendee: Sarah <sarah@acme.test> (accepted)\n\nAgenda";
+        "Format: calendar-v2\nTitle: Weekly sync\nStart: 2026-11-20T10:00:00Z\nEnd: 2026-11-20T10:30:00Z\nVideo call: https://meet.google.com/abc-defg-hij\nLink: https://www.google.com/calendar/event?eid=1\nYour response: accepted\nAttendee: Sarah <sarah@acme.test> (accepted)\n\nAgenda";
       const box = outbox({ "ev-1": oldText });
       box.offer(
         pageEvent(
@@ -2553,7 +2553,8 @@ describe("who what a person's own syncs bring reaches", () => {
       const beforeKey = beforeRows[0]?.key ?? "";
       const beforeReads = box.contentReads();
 
-      // Next relist bumps the format version (`v2:etag-1`) and serves the new header lines.
+      // Next relist (connect delivers a daily relist on the wire as `stream: "listing"`,
+      // which core's brain-sync.ts maps to `relist`) bumps the format version (`v2:etag-1`).
       box.texts["ev-1"] = newText;
       box.offer(
         pageEvent(
@@ -2570,6 +2571,7 @@ describe("who what a person's own syncs bring reaches", () => {
       );
       await run(box);
 
+      const afterFirstReads = box.contentReads();
       const afterRows = await readVersion();
       const reader = await ownSyncedReaderAs(env, owner.userId);
       const storedText = await reader.version({
@@ -2577,7 +2579,7 @@ describe("who what a person's own syncs bring reaches", () => {
         version: afterRows[0]?.version ?? 0,
       });
 
-      // Repeating the same v2 version writes nothing new.
+      // Repeating the same v2 version on a subsequent relist reads and writes nothing.
       box.offer(
         pageEvent(
           {
@@ -2593,6 +2595,7 @@ describe("who what a person's own syncs bring reaches", () => {
       );
       await run(box);
 
+      const afterSecondReads = box.contentReads();
       const repeatRows = await readVersion();
 
       expect({
@@ -2603,13 +2606,16 @@ describe("who what a person's own syncs bring reaches", () => {
         afterVersion: afterRows[0]?.version,
         repeatVersion: repeatRows[0]?.version,
         rewrittenHasNewHeaders:
-          storedText?.text.includes(
+          storedText?.text.startsWith("ev-1\n\nFormat: calendar-v2\n") ===
+            true &&
+          storedText.text.includes(
             "Video call: https://meet.google.com/abc-defg-hij"
-          ) === true &&
+          ) &&
           storedText.text.includes(
             "Attendee: Sarah <sarah@acme.test> (accepted)"
           ),
-        contentReadsIncreasedOnce: box.contentReads() >= beforeReads + 1,
+        firstRelistContentReads: afterFirstReads - beforeReads,
+        secondRelistContentReads: afterSecondReads - afterFirstReads,
       }).toStrictEqual({
         beforeCount: 1,
         beforeVersion: 1,
@@ -2618,7 +2624,8 @@ describe("who what a person's own syncs bring reaches", () => {
         afterVersion: 2,
         repeatVersion: 2,
         rewrittenHasNewHeaders: true,
-        contentReadsIncreasedOnce: true,
+        firstRelistContentReads: 1,
+        secondRelistContentReads: 0,
       });
     }
   );

@@ -234,13 +234,19 @@ const personOf = (person: Infer<typeof Person> | null): string => {
   return name === "" ? email : `${name} <${email}>`;
 };
 
-/** An attendee as an event names them, with their invitation answer when present. */
+/**
+ * An attendee as an event names them, always ending with `(<status>)` written
+ * by this connector (`unknown` when Google reports none) so a display name
+ * ending in parentheses (such as `Eve (accepted)`) can never fake an answer.
+ */
 const attendeeOf = (person: Infer<typeof Person> | null): string => {
   const label = personOf(person);
-  const status = person?.responseStatus ?? "";
-  if (label === "" || status === "") {
-    return label;
+  if (label === "") {
+    return "";
   }
+  const status =
+    (person?.responseStatus ?? "").replaceAll(/[\r\n]+/gu, " ").trim() ||
+    "unknown";
   return `${label} (${status})`;
 };
 
@@ -291,6 +297,7 @@ const textFormatVersion = "v2";
 /** An event's text: what people read of it in their calendar. */
 const textOf = (each: CalendarEvent): string =>
   [
+    "Format: calendar-v2",
     `Title: ${oneLine(each.summary ?? "")}`,
     `Start: ${oneLine(whenOf(each.start))}`,
     `End: ${oneLine(whenOf(each.end))}`,
@@ -340,7 +347,7 @@ const itemOf = (owner: string, each: Listed) => {
     // Moves with every change of the event and whenever `textFormatVersion` bumps.
     version: rawVersion === "" ? "" : `${textFormatVersion}:${rawVersion}`,
     changedAt: updated,
-    title: each.summary ?? "",
+    title: oneLine(each.summary ?? ""),
     readers: [{ kind: "account" as const, id: owner }],
     changedBy: null,
     partOf: null,
@@ -480,7 +487,7 @@ const contentOf = async (api: Api, id: string): Promise<BrainContent> => {
         ? {
             about: {
               at: new Date(start).toISOString(),
-              title: read.summary ?? "",
+              title: oneLine(read.summary ?? ""),
               pending: isPending(read),
             },
           }

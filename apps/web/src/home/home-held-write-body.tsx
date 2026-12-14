@@ -1,4 +1,5 @@
 import { visitedHosts } from "@grasp-os/shared/connect";
+import { isRecord } from "@grasp-os/shared/json";
 import type { HeldWriteItem } from "@grasp-os/shared/waiting";
 import { Alert, AlertDescription } from "@grasp-os/ui/components/alert";
 import { Card } from "@grasp-os/ui/components/card";
@@ -22,7 +23,8 @@ import type { ReactNode } from "react";
 import { DetailsToggle, SummaryList } from "../chat/approval-parts.tsx";
 import { draftOf } from "../chat/held-drafts.ts";
 import type { HeldDraft } from "../chat/held-drafts.ts";
-import { cutOf, summaryOf } from "../chat/held-summary.ts";
+import { cutItems, cutOf, summaryOf } from "../chat/held-summary.ts";
+import type { Summary } from "../chat/held-summary.ts";
 import { HeldWriteDetails, useShown } from "../chat/held-writes.tsx";
 import {
   formatDate,
@@ -492,10 +494,90 @@ const describedStringKeysOf = (
       .map(({ input }) => input)
   );
 
+/** Key identifying a draft body or notes cut on the card. */
+const draftCutKey = "draft:body";
+
+/**
+ * Keys of every value this card renders cut short, derived from the same
+ * `cutOf` and `cutItems` calls that render the cut: draft body/notes, cut
+ * summary text rows, and cut summary list rows.
+ */
+const cutKeysOf = (
+  draft: HeldDraft | undefined,
+  summary: Summary
+): string[] => {
+  const keys: string[] = [];
+  const draftBody = draft?.kind === "email" ? draft.body : draft?.notes;
+  if (draftBody !== undefined && cutOf(draftBody).cut) {
+    keys.push(draftCutKey);
+  }
+  for (const { key, value } of summary.rows) {
+    if (
+      (value.kind === "text" && cutOf(value.text).cut) ||
+      (value.kind === "list" && value.items.length > cutItems)
+    ) {
+      keys.push(`row:${key}`);
+    }
+  }
+  return keys;
+};
+
+/**
+ * Whether any non-empty described field not shown in `draft` or omitted as a
+ * redundant account was left off the card's summary rows (behind Details).
+ */
+const hasHiddenDescribedOf = (
+  action: HeldWriteItem["action"],
+  summary: Summary,
+  omitted: (key: string, value: unknown) => boolean
+): boolean => {
+  const fields = action.description?.fields ?? [];
+  if (fields.length === 0) {
+    return false;
+  }
+  let held: Record<string, unknown> = {};
+  try {
+    const parsed: unknown = JSON.parse(action.input);
+    if (isRecord(parsed)) {
+      held = parsed;
+    }
+  } catch {
+    // Non-JSON input has no keyed properties to compare against `omitted`.
+  }
+  const shownRowKeys = new Set(summary.rows.map(({ key }) => key));
+  return fields.some(({ input, value }) => {
+    const nonEmpty =
+      typeof value === "string" ? value !== "" : value.length > 0;
+    return nonEmpty && !omitted(input, held[input]) && !shownRowKeys.has(input);
+  });
+};
+
+/** Appends `key` to `seen` once. */
+const addSeen = (seen: readonly string[], key: string): string[] =>
+  seen.includes(key) ? [...seen] : [...seen, key];
+
+/** Id of the line explaining why Confirm waits, if any. */
+const heldByIdOf = (
+  unreadable: boolean,
+  needsToSeeMore: boolean,
+  unreadableId: string,
+  unseenId: string
+): string | undefined => {
+  if (unreadable) {
+    return unreadableId;
+  }
+  return needsToSeeMore ? unseenId : undefined;
+};
+
 /**
  * A held write: confirming it is for what the person was shown, all of
- * it, through the binding it came by. Confirm waits, with why, while part
- * of it is unseen, and for good when the binding can no longer be read.
+ * it, through the binding it came by. On Home, Confirm waits while:
+ * - the binding can no longer be read (for good),
+ * - the description is incomplete or hides described fields behind Details and
+ *   Details has not been opened,
+ * - any value the card itself shows cut short (`cutOf`/`cutItems`) has not been
+ *   expanded via Show more and Details has not been opened, or
+ * - any field cut in Details (`useShown`) has not been shown in full.
  */
 export const HeldWriteBody = ({
   act,
@@ -513,13 +595,29 @@ export const HeldWriteBody = ({
   const unseenId = useId();
   const detailsId = useId();
   const [detailsOpen, setDetailsOpen] = useState(false);
+  const [detailsSeen, setDetailsSeen] = useState(false);
+  const [expandedCuts, setExpandedCuts] = useState<string[]>([]);
+  const now = useMinute();
+  const askedLine = useAskedLine(subject);
+  const draft = draftOf(action);
+  const shownByDraft = new Set(draft?.shown);
+  const account = draft === undefined ? null : sourceAccountOf(subject);
+  const omitted = (key: string, value: unknown): boolean =>
+    shownByDraft.has(key) ||
+    (account !== null &&
+      typeof value === "string" &&
+      value.trim().toLowerCase() === account);
+  const summary = summaryOf(action.input, action.description, omitted);
+  const cutKeys = cutKeysOf(draft, summary);
+  const needsDetails =
+    (action.description?.complete !== true ||
+      hasHiddenDescribedOf(action, summary, omitted)) &&
+    !detailsSeen;
+  const hasUnexpandedCut =
+    !detailsSeen && cutKeys.some((key) => !expandedCuts.includes(key));
+  const needsToSeeMore = shown.unseen || needsDetails || hasUnexpandedCut;
   const unreadable = action.binding === "unreadable";
-  let heldBy: string | undefined;
-  if (unreadable) {
-    heldBy = unreadableId;
-  } else if (shown.unseen) {
-    heldBy = unseenId;
-  }
+  const heldBy = heldByIdOf(unreadable, needsToSeeMore, unreadableId, unseenId);
   const answers = useYesNo(act, item, {
     yes: {
       kind: "heldWrite",
@@ -531,20 +629,6 @@ export const HeldWriteBody = ({
     yesLabel: t`Confirm`,
     heldBy,
   });
-  const now = useMinute();
-  const askedLine = useAskedLine(subject);
-  const draft = draftOf(action);
-  const shownByDraft = new Set(draft?.shown);
-  const account = draft === undefined ? null : sourceAccountOf(subject);
-  const summary = summaryOf(
-    action.input,
-    action.description,
-    (key, value) =>
-      shownByDraft.has(key) ||
-      (account !== null &&
-        typeof value === "string" &&
-        value.trim().toLowerCase() === account)
-  );
   const coveredBodyKey = coveredBodyKeyOf(action, shownByDraft);
   const describedStringKeys = describedStringKeysOf(action);
   const files = (action.attachments ?? []).map(({ name }) => name);
@@ -552,6 +636,9 @@ export const HeldWriteBody = ({
   const attached = formatList(files);
   const endsAt =
     action.endsAt === undefined ? "" : formatDateTime(action.endsAt);
+  const heldText = needsDetails
+    ? t`Part of what will be sent isn't shown here. Open Details to review all of it before you confirm.`
+    : t`Part of what will be sent is cut short. Press Show more to read it all, or open Details, before you confirm.`;
   return (
     <div {...stylex.props(cardStyles.parts)}>
       <Text color="muted" size="sm">
@@ -567,6 +654,7 @@ export const HeldWriteBody = ({
           draft={draft}
           now={now}
           onExpandBody={() => {
+            setExpandedCuts((seen) => addSeen(seen, draftCutKey));
             if (coveredBodyKey !== undefined) {
               shown.onShowAll(coveredBodyKey);
             }
@@ -577,6 +665,7 @@ export const HeldWriteBody = ({
         <div {...stylex.props(styles.summaryBox)}>
           <SummaryList
             onShowAll={(key) => {
+              setExpandedCuts((seen) => addSeen(seen, `row:${key}`));
               if (describedStringKeys.has(key)) {
                 shown.onShowAll(key);
               }
@@ -605,6 +694,9 @@ export const HeldWriteBody = ({
           more={summary.more}
           name={item.title}
           onToggle={() => {
+            if (!detailsOpen) {
+              setDetailsSeen(true);
+            }
             setDetailsOpen(!detailsOpen);
           }}
           open={detailsOpen}
@@ -619,11 +711,8 @@ export const HeldWriteBody = ({
         act={act}
         answers={answers}
         held={
-          shown.unseen && !unreadable
-            ? {
-                id: unseenId,
-                text: t`Part of what will be sent is cut short. Open Details and show it all, or exactly what will be sent, to confirm.`,
-              }
+          needsToSeeMore && !unreadable
+            ? { id: unseenId, text: heldText }
             : undefined
         }
       />
