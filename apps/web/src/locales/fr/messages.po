@@ -27036,6 +27036,10 @@ msgstr "Vos modifications sont mises en ligne pour toutes les personnes avec qui
 msgid "Your changes were only partly published. Publish again to finish."
 msgstr "Vos modifications n’ont été publiées qu’en partie. Publiez à nouveau pour terminer."
 
+#: src/error-words.ts
+msgid "Your choices weren't kept. Save them again."
+msgstr "Vos choix n'ont pas été gardés. Enregistrez-les."
+
 #: src/interview/guide.tsx
 msgid "your company"
 msgstr "votre entreprise"

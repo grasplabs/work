@@ -508,6 +508,7 @@ const settingsCodes: [string, string][] = [
     "home.invalid_preferences": true,
     "home.connection_not_accessible": true,
     "home.preferences_changed": true,
+    "home.preferences_not_kept": true,
     // Home's preferences open empty on it, and say so in their own line.
     "home.preferences_unreadable": false,
     // Only the brief's making gets these, and no page shows it yet.

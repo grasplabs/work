@@ -316,6 +316,7 @@ const words: Readonly<Record<string, MessageDescriptor>> = {
   "home.invalid_preferences": msg`Check your topics and save again.`,
   "home.connection_not_accessible": msg`An app is no longer yours. Turn it off and save.`,
   "home.preferences_changed": msg`Changed in another window. Open them again.`,
+  "home.preferences_not_kept": msg`Your choices weren't kept. Save them again.`,
   "model.no_provider": msg`AI isn't set up for your company yet. An admin can set it up in Settings › AI and spend.`,
   "model.provider_key_failed": msg`Your AI provider is refusing your company's key. An admin can check or replace it in Settings › AI and spend.`,
   "model.provider_unavailable": msg`The AI model isn't responding, probably because of an outage. Try again later.`,
