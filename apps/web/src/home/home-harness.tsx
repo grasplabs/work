@@ -1,6 +1,12 @@
 import { bindingErrors } from "@grasp-os/shared/binding-approvals";
 import type { BindingSubject } from "@grasp-os/shared/binding-approvals";
 import { brainGapErrors } from "@grasp-os/shared/brain-records";
+import {
+  homePreferencesErrors,
+  homePreferencesSchema,
+  noHomePreferences,
+} from "@grasp-os/shared/home-preferences";
+import type { HomePreferences } from "@grasp-os/shared/home-preferences";
 import type { Identity } from "@grasp-os/shared/rpc";
 import type {
   HomeItemStateEntry,
@@ -24,6 +30,7 @@ import type { AnyRoute } from "@tanstack/react-router";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import type { Root } from "react-dom/client";
+import type { z } from "zod";
 
 import { ChatFooter } from "../chat/chat-body.tsx";
 import { GlobalChatProvider, useGlobalChat } from "../chat/global-chat.tsx";
@@ -104,6 +111,7 @@ export const openHome = async ({
   setAside = {},
   unread = [],
   models,
+  preferences = noHomePreferences,
 }: {
   items: WaitingItem[];
   /** The models core offers the chat; `[]` while no AI provider is connected. Unread without. */
@@ -139,9 +147,12 @@ export const openHome = async ({
     | "reopen"
     | "approveBinding"
     | "brain.gap_invalid"
-    | "brain.gap_closed";
+    | "brain.gap_closed"
+    | "home.preferences_changed";
   /** The card picked by the address (`?item=`). */
   item?: string;
+  /** What the person chose for Home, as core keeps it: saved once already. */
+  preferences?: z.input<typeof homePreferencesSchema>;
 }) => {
   let listed = items;
   const states = new Map<string, HomeItemStateEntry>(Object.entries(setAside));
@@ -168,8 +179,15 @@ export const openHome = async ({
   // The models core offers now: an admin may connect a provider meanwhile.
   let offering = models ?? [];
   const starts: unknown[] = [];
+  // Home's choices as core keeps them, and which save they are.
+  let kept = {
+    preferences: homePreferencesSchema.parse(preferences),
+    version: 1,
+  };
+  const saves: { preferences: HomePreferences; version: number }[] = [];
   const asked = {
     starts,
+    saves,
     answers,
     sent,
     settle: settled,
@@ -355,6 +373,35 @@ export const openHome = async ({
       markRead: async (ids: string[], upTo: string) => {
         asked.markRead.push({ ids, upTo });
         await Promise.resolve();
+      },
+    },
+    home: {
+      preferences: async () => await Promise.resolve(kept),
+      // Each active connection the person may choose, by its app's name.
+      choosable: async () =>
+        await Promise.resolve(
+          listing.flatMap(
+            ({ status, provider = "google", accountName = null }, index) =>
+              status === "active"
+                ? [
+                    {
+                      id: `connection-${index}`,
+                      name: provider === "google" ? "Gmail" : "Outlook",
+                      account: accountName,
+                    },
+                  ]
+                : []
+          )
+        ),
+      setPreferences: async (next: HomePreferences, version: number) => {
+        saves.push({ preferences: next, version });
+        await Promise.resolve();
+        if (refusing === "home.preferences_changed") {
+          refusing = undefined;
+          throw homePreferencesErrors.create("home.preferences_changed");
+        }
+        kept = { preferences: next, version: version + 1 };
+        return kept;
       },
     },
     unknownOutcomes: { listAll: async () => await Promise.resolve([]) },
