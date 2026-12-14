@@ -4,6 +4,7 @@ import { createFileRoute } from "@tanstack/react-router";
 import { offeredSuites, personalSuite } from "../connections/personal-suite.ts";
 import { keepRead } from "../frame/frame-read.ts";
 import { PageNotLoaded } from "../frame/page-states.tsx";
+import { readBrief } from "../home/home-brief.tsx";
 import { HomePage } from "../home/home-page.tsx";
 import { HomePending } from "../home/home-pending.tsx";
 import { readWaiting } from "../inbox/read-waiting.ts";
@@ -16,17 +17,25 @@ import { loadFromCore } from "../load-from-core.tsx";
 
 const Home = () => {
   const { t } = useLingui();
-  const { waiting, suites } = Route.useLoaderData();
+  const { waiting, brief, suites } = Route.useLoaderData();
   const { identity } = Route.useRouteContext();
   if (waiting.state !== "ready") {
     return <PageNotLoaded crumbs={[{ label: t`Home` }]} page={waiting} />;
   }
-  return <HomePage identity={identity} suites={suites} read={waiting.data} />;
+  return (
+    <HomePage
+      brief={brief}
+      identity={identity}
+      read={waiting.data}
+      suites={suites}
+    />
+  );
 };
 
 export const Route = createFileRoute("/_shell/inbox")({
-  // Its loader reads with what waits (inbox/read-waiting.ts), which only this page's
-  // own file holds: they come in that file together (vite.config.ts).
+  // Its loader reads with what waits (inbox/read-waiting.ts) and the
+  // person's day (home/home-brief.tsx), which only this page's own file
+  // holds: they come in that file together (vite.config.ts).
   codeSplitGroupings: [["loader", "component"]],
   pendingComponent: HomePending,
   // Read only once opened, never as its link is pointed at
@@ -39,9 +48,13 @@ export const Route = createFileRoute("/_shell/inbox")({
     const account = identity.staff
       ? undefined
       : loadFromCore(core, personalSuite, abortController.signal);
-    const waiting = await readWaiting(core, identity, {
-      left: abortController.signal,
-    });
+    // The day with what waits, so Home's first paint has it and nothing
+    // under the brief moves when it comes. One that fails is the brief's
+    // own line, never the page's.
+    const [waiting, brief] = await Promise.all([
+      readWaiting(core, identity, { left: abortController.signal }),
+      readBrief(core, abortController.signal),
+    ]);
     // The sidebar's Home row counts this very read, so the two agree.
     if (waiting.state === "ready") {
       keepRead(core, waitingFor(identity.role), waiting.data.feed);
@@ -60,6 +73,7 @@ export const Route = createFileRoute("/_shell/inbox")({
         : undefined;
     return {
       waiting,
+      brief,
       suites: setup?.state === "ready" ? setup.data : [],
     };
   },

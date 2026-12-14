@@ -18,6 +18,7 @@ import { useMinute } from "../use-minute.ts";
 import { useTabShown } from "../use-tab-shown.ts";
 import { FirstAccount } from "./first-account.tsx";
 import { HomeBriefSection } from "./home-brief.tsx";
+import type { BriefRead } from "./home-brief.tsx";
 import { HomeCard } from "./home-card.tsx";
 import { useDeparted } from "./home-departed.ts";
 import { HomeEmpty, HomeGreeting } from "./home-greeting.tsx";
@@ -104,10 +105,13 @@ const useReminders = (base: WaitingFeed, role: Role): WaitingFeed => {
 
 export const HomePage = ({
   read: loaded,
+  brief,
   suites,
   identity,
 }: {
   read: WaitingRead;
+  /** The person's day, read with the page (`readBrief`). */
+  brief: BriefRead;
   suites: readonly Integration[];
   identity: Identity;
 }) => {
@@ -145,7 +149,11 @@ export const HomePage = ({
                 open={countOpenHomeItems(read.feed)}
                 complete={notLoaded.length === 0}
               />
-              <HomeBriefSection identity={identity} suites={suites} />
+              <HomeBriefSection
+                first={brief}
+                identity={identity}
+                suites={suites}
+              />
               <HomeLater later={later} onBack={onBack} />
             </div>
             <div {...stylex.props(homeStyles.cards)}>

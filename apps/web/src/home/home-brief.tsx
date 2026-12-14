@@ -21,7 +21,7 @@ import { plural } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 import { Link } from "@tanstack/react-router";
-import { Fragment, useEffect, useId, useRef, useState } from "react";
+import { Fragment, useId, useRef, useState } from "react";
 
 import { useAskInChat } from "../chat/global-chat.tsx";
 import type { Integration } from "../connections/integrations.ts";
@@ -57,24 +57,24 @@ import { SetUpHome } from "./first-account.tsx";
 // beside it at its right where the column has room for the heading and
 // both in the longest language (German, about 29rem), else on their own
 // line under it, at its left.
-// While the first read is out, the heading's row keeps a button's height
-// and the line's row is held empty, so nothing under the heading moves
-// when it comes; only the day grows downward. A brief made from no app
-// reads as none.
+// Its first read comes with the page (`readBrief`, in Home's loader), so
+// the page's first paint already has the day and nothing under it moves
+// when it comes. A brief made from no app reads as none.
 // Under it, one line says where the brief stands, never cut: it didn't
 // load (with Try again); making it failed; no app is
 // chosen (Make says why it can't be pressed, Preferences beside it is the
 // fix); there's no AI provider (an admin gets the way to connect one); it
 // is being made since before this visit (with Try again, as nothing reads
-// it again on its own); none was made today; some chosen apps couldn't be
+// it again on its own) or by the person now; none was made today; some
+// chosen apps couldn't be
 // read; an app isn't synced yet; or when it was made, and that it had
 // nothing new to show. Where a name makes it long, it wraps to a second
 // line rather than be cut. Once a Make the person started settles, its line
 // is said once to a screen reader, unless Preferences closed meanwhile. The
-// brief and what was chosen are read together, on load and on Try again,
-// either failing being the line that didn't load. Each time the setup
-// closes both are read again: only the newest read may change what is
-// shown, and one that fails keeps it.
+// brief and what was chosen are read together, with the page and on Try
+// again, either failing being the line that didn't load, which never fails
+// the page. Each time the setup closes both are read again: only the
+// newest read may change what is shown, and one that fails keeps it.
 
 const styles = stylex.create({
   brief: { display: "grid", rowGap: space["2"] },
@@ -99,8 +99,6 @@ const styles = stylex.create({
     alignItems: "center",
     gap: space["2"],
   },
-  // The line's row, held at its size while the first read is out.
-  heldLine: { height: font.textSmLine },
   // The line and its Try again, which wraps under it where it must.
   line: {
     display: "flex",
@@ -158,28 +156,38 @@ const styles = stylex.create({
  * the person may still read (home-rpc.ts), so one read says it.
  */
 const readChosen = async (
-  core: ReturnType<typeof useCore>
+  core: Parameters<typeof loadFromCore>[0],
+  left?: AbortSignal
 ): Promise<boolean | undefined> => {
   const read = await loadFromCore(
     core,
-    async (session) => await session.home.preferences()
+    async (session) => await session.home.preferences(),
+    left
   );
   return read.state === "ready"
     ? read.data.preferences.enabledConnectionIds.length > 0
     : undefined;
 };
 
-/** The brief and whether an app is chosen, read together: undefined if either failed. */
-const readBoth = async (
-  core: ReturnType<typeof useCore>
-): Promise<{ view: HomeBriefView; chosen: boolean } | undefined> => {
+/** The brief and whether an app is chosen, read together, or that either failed. */
+export type BriefRead = { view: HomeBriefView; chosen: boolean } | "failed";
+
+/**
+ * The brief and whether an app is chosen, read together: Home's loader
+ * reads them with the page, Try again and a closed setup again. Given
+ * `left`, the page's signal that it was left.
+ */
+export const readBrief = async (
+  core: Parameters<typeof loadFromCore>[0],
+  left?: AbortSignal
+): Promise<BriefRead> => {
   const [read, chosen] = await Promise.all([
-    loadFromCore(core, async (session) => await session.home.brief()),
-    readChosen(core),
+    loadFromCore(core, async (session) => await session.home.brief(), left),
+    readChosen(core, left),
   ]);
   return read.state === "ready" && chosen !== undefined
     ? { view: read.data, chosen }
-    : undefined;
+    : "failed";
 };
 
 /** The day after `day`, at the same hour. */
@@ -444,9 +452,14 @@ const useStanding = () => {
         ? { kind: "provider", words: t`Connect an AI provider` }
         : quiet(t`Your company has no AI provider yet.`);
     }
+    // Being made by the person now: over a brief shown today too, which
+    // stays shown under the line.
+    if (busy) {
+      return quiet(t`Your brief is being made. Wait a moment.`);
+    }
     // Being made since before this visit: nothing reads it again on its
     // own, so the line offers to.
-    if (view.making && !busy) {
+    if (view.making) {
       return {
         kind: "retry",
         words: t`Your brief is being made. Wait a moment.`,
@@ -486,9 +499,12 @@ const useStanding = () => {
 /** The one line under the heading, drawn as its standing asks. */
 const StandingLine = ({
   standing,
+  retrying,
   onRetry,
 }: {
   standing: Standing;
+  /** Try again's read is out: the line stays as it was until it answers. */
+  retrying: boolean;
   onRetry: () => void;
 }) => {
   const { t } = useLingui();
@@ -508,7 +524,12 @@ const StandingLine = ({
         <Text color="muted" size="sm">
           {standing.words}
         </Text>
-        <Button onClick={onRetry} size="sm" variant="link">
+        <Button
+          onClick={onRetry}
+          size="sm"
+          status={retrying ? "loading" : "idle"}
+          variant="link"
+        >
           {t`Try again`}
         </Button>
       </div>
@@ -625,9 +646,12 @@ const MakeBrief = ({
 export const HomeBriefSection = ({
   identity,
   suites,
+  first,
 }: {
   identity: Identity;
   suites: readonly Integration[];
+  /** What the page's own read found (`readBrief`): what is shown first. */
+  first: BriefRead;
 }) => {
   const { t } = useLingui();
   const core = useCore();
@@ -636,42 +660,33 @@ export const HomeBriefSection = ({
   const standingOf = useStanding();
   const now = useMinute();
   const ask = useAskInChat();
-  const [view, setView] = useState<HomeBriefView | "failed">();
-  const [chosen, setChosen] = useState<boolean>();
+  const [view, setView] = useState<HomeBriefView | "failed">(
+    first === "failed" ? "failed" : first.view
+  );
+  const [chosen, setChosen] = useState<boolean | undefined>(
+    first === "failed" ? undefined : first.chosen
+  );
   // The line said once a Make the person started settles, kept as it was
   // then: a later render never says it again.
   const [said, setSaid] = useState("");
   // Whether that Make's line is still to be said. Closing Preferences
   // meanwhile stops it: what is chosen may have changed under it.
   const saying = useRef(false);
-  // Reads since load: only the newest may change what is shown.
+  // Reads since the page's: only the newest may change what is shown.
   const asked = useRef(0);
+  const [retrying, setRetrying] = useState(false);
   const { busy, failure, run, clear } = useCoreAction();
-  useEffect(() => {
-    let left = false;
-    const load = async () => {
-      asked.current += 1;
-      const mine = asked.current;
-      const both = await readBoth(core);
-      if (!left && mine === asked.current) {
-        setView(both?.view ?? "failed");
-        setChosen(both?.chosen);
-      }
-    };
-    void load();
-    return () => {
-      left = true;
-    };
-  }, [core]);
-  // Try again: both read again, together; either failing is the failed line.
+  // Try again: both read again, together; either failing is the failed
+  // line. The line stays as it was until the read answers.
   const retry = async () => {
     asked.current += 1;
     const mine = asked.current;
-    setView(undefined);
-    const both = await readBoth(core);
+    setRetrying(true);
+    const both = await readBrief(core);
+    setRetrying(false);
     if (mine === asked.current) {
-      setView(both?.view ?? "failed");
-      setChosen(both?.chosen);
+      setView(both === "failed" ? "failed" : both.view);
+      setChosen(both === "failed" ? undefined : both.chosen);
     }
   };
   // Preferences closed: both read again, the newest read only kept, and a
@@ -714,20 +729,10 @@ export const HomeBriefSection = ({
     }
     saying.current = false;
   };
-  const shown = view === undefined || view === "failed" ? undefined : view;
+  const shown = view === "failed" ? undefined : view;
   const none = chosen === false;
   const brief = none || shown === undefined ? null : madeToday(shown, now);
-  const standing =
-    view === undefined
-      ? undefined
-      : standingOf({
-          view,
-          none,
-          admin,
-          failure,
-          busy,
-          now,
-        });
+  const standing = standingOf({ view, none, admin, failure, busy, now });
   return (
     <section
       aria-labelledby={`${titled}-title`}
@@ -769,17 +774,13 @@ export const HomeBriefSection = ({
           />
         </div>
       </div>
-      {/* The line's one row, held while the first read is out. */}
-      {standing === undefined ? (
-        <div aria-hidden {...stylex.props(styles.heldLine)} />
-      ) : (
-        <StandingLine
-          onRetry={() => {
-            void retry();
-          }}
-          standing={standing}
-        />
-      )}
+      <StandingLine
+        onRetry={() => {
+          void retry();
+        }}
+        retrying={retrying}
+        standing={standing}
+      />
       {brief === null ? null : <BriefDay ask={ask} brief={brief} now={now} />}
       {/* The settled line, said once after a Make they started, unless Preferences closed meanwhile: a failure says itself. */}
       <output aria-live="polite" {...stylex.props(visuallyHidden)}>

@@ -132,8 +132,12 @@ export const openHome = async ({
   briefReads?: string[];
   /** What the brief core makes couldn't read: two chosen apps, its apps Grasp hasn't synced yet, or any app at all. */
   briefGap?: "unreachable" | "unsynced" | "sourceless";
-  /** How core answers the first read of the brief: it fails once, waits for `releaseBrief`, or says one is being made. */
-  briefRead?: "failsOnce" | "held" | "making";
+  /**
+   * How core answers the brief's read with the page: it fails once, fails
+   * and then holds the next read until `releaseBrief`, or says one is
+   * being made.
+   */
+  briefRead?: "failsOnce" | "failsThenHeld" | "making";
   /** The models core offers the chat; `[]` while no AI provider is connected. Unread without. */
   models?: readonly string[];
   /**
@@ -172,7 +176,7 @@ export const openHome = async ({
   let listed = items;
   const states = new Map<string, HomeItemStateEntry>(Object.entries(setAside));
   let refusing = refuse;
-  let briefFirst = briefRead;
+  let briefFirst: typeof briefRead | "held" = briefRead;
   const briefHeld = Promise.withResolvers<boolean>();
   // A brief being made, held until let go (`holdMake`).
   let making: Promise<unknown> = Promise.resolve();
@@ -350,8 +354,8 @@ export const openHome = async ({
         if (beingMade) {
           briefFirst = undefined;
         }
-        if (briefFirst === "failsOnce") {
-          briefFirst = undefined;
+        if (briefFirst === "failsOnce" || briefFirst === "failsThenHeld") {
+          briefFirst = briefFirst === "failsThenHeld" ? "held" : undefined;
           throw new Error("Core couldn't read the brief.");
         }
         if (briefFirst === "held") {
@@ -584,7 +588,7 @@ export const openHome = async ({
   await untilShown("[data-sidebar-count]");
   return {
     asked,
-    /** Core answers the brief's first read, held until now (`briefRead: "held"`). */
+    /** Core answers the brief's read after the page's, held until now (`briefRead: "failsThenHeld"`). */
     releaseBrief: async () => {
       await act(async () => {
         briefHeld.resolve(true);

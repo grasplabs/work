@@ -1014,7 +1014,7 @@ describe("Home", () => {
 
   it("lays out the person's day when they press for it: today's meetings, tomorrow's, mail that waits, then the rest, a line each, under one line of when it was made", async () => {
     onTheDay();
-    await openHome({
+    const { holdMake } = await openHome({
       items: [],
       accounts: [{ scope: "personal", status: "active" }],
       briefReads: ["connection-0"],
@@ -1022,11 +1022,19 @@ describe("Home", () => {
     await untilLine();
     const before = briefLine();
     const saidBefore = briefSaid();
+    const letGo = holdMake();
     await press(buttonIn(document, "Make a brief"));
+    // While it is made, the line says so.
+    const making = briefLine();
+    await letGo();
+    await vi.waitFor(() => {
+      expect(buttonIn(document, "Make a new brief")).toBeDefined();
+    });
     const brief = document.querySelector("[aria-labelledby$='-title']");
     expect({
       before,
       saidBefore,
+      making,
       said: briefSaid() === briefLine(),
       again: buttonIn(document, "Make a new brief") !== undefined,
       after: /^Made .+ from your apps\.$/u.test(briefLine() ?? ""),
@@ -1041,6 +1049,7 @@ describe("Home", () => {
     }).toStrictEqual({
       before: "No brief made today yet.",
       saidBefore: "",
+      making: "Your brief is being made. Wait a moment.",
       said: true,
       again: true,
       after: true,
@@ -1278,14 +1287,15 @@ describe("Home", () => {
     });
   });
 
-  it("keeps Preferences open when the brief's first read arrives, and what a newer read said", async () => {
+  it("keeps Preferences open when Try again's read arrives, and what a newer read said", async () => {
     const { releaseBrief } = await openHome({
       items: [],
       accounts: [{ scope: "personal", status: "active" }],
-      briefRead: "held",
+      briefRead: "failsThenHeld",
     });
-    await untilShown("[aria-labelledby$='-title']");
-    // While the first read waits, an app is chosen and read again.
+    const section = await untilShown("[aria-labelledby$='-title']");
+    // While Try again's read waits, an app is chosen and read again.
+    await press(buttonIn(section, "Try again"));
     await press(buttonIn(document, "Preferences"));
     await press(
       document.querySelector<HTMLElement>('[role="dialog"] [role="switch"]') ??
