@@ -32,6 +32,7 @@ import { personalWorkspaceId } from "./personal-workspace.ts";
 import { CoreRpcTarget } from "./rpc-target.ts";
 import { withPerson } from "./session-check.ts";
 import type { SessionCheck } from "./session-check.ts";
+import { outOfSubrequests } from "./subrequests.ts";
 import { readsWithoutGrant, sharedFor } from "./ungranted-reads.ts";
 
 // A person's own Home (@grasp-os/shared/home-preferences): what they chose
@@ -304,7 +305,9 @@ export class HomeRpc extends CoreRpcTarget implements HomeApi {
           }
           log.warn("home.brief_check_failed", errorFields(error_));
         }
-        if (isExpectedError(error)) {
+        // The socket ran out of subrequests: the platform's own error, for
+        // rpc.ts to close the socket on, as nothing more runs on it.
+        if (isExpectedError(error) || outOfSubrequests(error)) {
           throw error;
         }
         log.error("home.brief_failed", errorFields(error));

@@ -3399,8 +3399,8 @@ export interface Brain {
   listSources: (request: SourceListRequest) => Promise<SourceList>;
   /**
    * The sources whose current version the reader may read and is about
-   * what was asked (`AboutListRequest`): latest first by the time it is
-   * about, then by key, a page at a time. Only a person's own store keeps
+   * what was asked (`AboutListRequest`): latest or earliest first by the
+   * time it is about, then by key, a page at a time. Only a person's own store keeps
    * such facts. What they may not read, and what an erasure hid, is left
    * out, as `listSources` leaves it.
    */

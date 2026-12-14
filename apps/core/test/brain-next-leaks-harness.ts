@@ -273,7 +273,7 @@ export const readingSurfaces = new Set([
   "core readInstructionFilesAs",
   "core brainStaffReport",
   "core listSourcesAs",
-  "core listAboutAs",
+  "core ownSyncedReaderAs",
   "core listVersionsAs",
   "core versionChangeAs",
   "sources list",

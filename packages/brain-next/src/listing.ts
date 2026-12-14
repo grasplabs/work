@@ -150,9 +150,9 @@ const aboutSql = { latest: aboutSqlOf(false), earliest: aboutSqlOf(true) };
 /**
  * A page of the sources `reader` may read among `prefixes` whose facts
  * are of `kind` and in the window, latest first unless `order` says
- * earliest, after `after` when given.
- * Facts a sync of an older release kept in another shape are left out,
- * as if the item had none, until its next read keeps them anew.
+ * earliest, after `after` when given. Facts are kept checked against
+ * the one shape there is (`syncAboutSchema`, `NewSource.about`): one that
+ * doesn't parse is a fault, and fails the listing.
  */
 export const listAbout = (
   sql: SqlStorage,
@@ -183,12 +183,11 @@ export const listAbout = (
     )
     .toArray();
   return {
-    sources: rows.slice(0, limit).flatMap((row) => {
-      const about = syncAboutSchema.safeParse(JSON.parse(row.about));
-      return about.success
-        ? [{ source: row.source, version: row.version, about: about.data }]
-        : [];
-    }),
+    sources: rows.slice(0, limit).map((row) => ({
+      source: row.source,
+      version: row.version,
+      about: syncAboutSchema.parse(JSON.parse(row.about)),
+    })),
     more: rows.length > limit,
   };
 };

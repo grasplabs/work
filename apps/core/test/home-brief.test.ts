@@ -8,8 +8,9 @@ import type { SyncAbout } from "@grasp-os/shared/sync";
 import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vite-plus/test";
+import { z } from "zod";
 
-import { addSource } from "../src/brain-next.ts";
+import { addSource, removeSource } from "../src/brain-next.ts";
 import { workspace } from "../src/durable-objects.ts";
 import { makeHomeBrief } from "../src/home-brief.ts";
 import { personalWorkspaceId } from "../src/personal-workspace.ts";
@@ -193,6 +194,67 @@ const shownFrom = (view: { brief: HomeBrief | null }): string[] =>
       )
     ),
   ].toSorted();
+
+/** What core told the model in `request`: the JSON between its `<data>` tags. */
+const dataOf = (request: SentRequest | undefined) => {
+  const raw = JSON.stringify(request?.body) ?? "";
+  const start = raw.indexOf("<data>\\n");
+  const end = raw.indexOf("\\n</data>");
+  const inner: unknown = JSON.parse(`"${raw.slice(start + 8, end)}"`);
+  return z
+    .object({
+      you: z.array(z.string()),
+      threads: z.array(
+        z.object({
+          from: z.string().nullable(),
+          toYou: z.boolean(),
+          to: z.array(z.string()),
+          subject: z.string(),
+          text: z.string(),
+        })
+      ),
+    })
+    .parse(JSON.parse(z.string().parse(inner)));
+};
+
+/**
+ * `namespace`, a Durable Object namespace, with each call on its objects'
+ * stubs named in `calls`, as made: what a brief costs of the Brain.
+ */
+const countedObjects = (namespace: object, calls: string[]): object =>
+  steeredObjects(
+    namespace,
+    new Proxy(
+      {},
+      {
+        get:
+          (_record, name) =>
+          (own: (...args: unknown[]) => unknown) =>
+          (...args: unknown[]) => {
+            calls.push(String(name));
+            return own(...args);
+          },
+      }
+    )
+  );
+
+/** `binding`, a service binding, with each call on it named in `calls`. */
+const countedService = (binding: object, calls: string[]): object =>
+  new Proxy(binding, {
+    get: (target, name): unknown => {
+      const value: unknown = Reflect.get(target, name);
+      return typeof value === "function"
+        ? (...args: unknown[]): unknown => {
+            calls.push(String(name));
+            return Reflect.apply(value, target, args);
+          }
+        : value;
+    },
+  });
+
+/** An address as long as an address may be, told apart by `index`. */
+const longAddress = (index: number): string =>
+  `${"a".repeat(60)}${index}@${"b".repeat(60)}.${"c".repeat(60)}.${"d".repeat(55)}.test`;
 
 /** A provider answering every brief with `reply`; the briefs asked of it. */
 const briefing = async (
@@ -697,12 +759,24 @@ describe("a person's Home brief", slow, () => {
     const alice = await signedInApi(idp, "user");
     const bob = await signedInApi(idp, "user");
     const { id: alices } = await connectorConnection([], alice.userId);
-    await aMail(alice, alices, "Alice's own marker-alice");
+    const now = new Date("2027-03-10T12:00:00Z");
+    const fields = {
+      from: "lena@customer.test",
+      to: ["alice@acme.test"],
+      subject: "Contract",
+      sent: false,
+    };
+    await synced(
+      alice.userId,
+      alices,
+      mailText({ ...fields, body: "Alice's own marker-alice" }),
+      message({ ...fields, at: new Date("2027-03-10T11:00:00Z"), thread: "t" })
+    );
     await synced(
       alice.userId,
       alices,
       "Title: Alice's review",
-      event(new Date().toISOString(), "Alice's review marker-alice")
+      event(now.toISOString(), "Alice's review marker-alice")
     );
     const asked = await briefing(() => plainAnswer);
 
@@ -712,7 +786,7 @@ describe("a person's Home brief", slow, () => {
       await bob.api.whoami(),
       reading([alices]),
       usableAs([{ id: alices, account: null }]),
-      new Date()
+      now
     );
     // Nor through Home, which refuses the choice.
     const chosen = await outcome(
@@ -905,6 +979,13 @@ describe("a person's Home brief", slow, () => {
         event(tomorrowAt(index), `Pitch ${index}`, true)
       );
     }
+    // One they accepted, after all of them: listed before invitations.
+    await synced(
+      me.userId,
+      flooded,
+      "Title: Board meeting",
+      event(tomorrowAt(100), "Board meeting")
+    );
     // Thirty all-day events first, then thirty meetings: past the texts it
     // reads, none of these is known to be a meeting.
     for (let index = 0; index < 60; index += 1) {
@@ -954,14 +1035,310 @@ describe("a person's Home brief", slow, () => {
         meetingsLeft,
       })),
     }).toStrictEqual({
-      meetings: Array.from({ length: 12 }, (_, index) => `Pitch ${index}`),
+      meetings: [
+        ...Array.from({ length: 11 }, (_, index) => `Pitch ${index}`),
+        "Board meeting",
+      ],
       replies: 1,
       sources: [
-        // Twelve listed and the thread weighed; forty-eight more.
-        { items: 13, meetingsLeft: 48 },
+        // Twelve listed and the thread weighed; forty-nine more.
+        { items: 13, meetingsLeft: 49 },
         // Twenty-four texts read, all all-day; thirty-six not read.
         { items: 0, meetingsLeft: 36 },
       ],
+    });
+  });
+
+  it("makes a brief of a never-saved person with many connections in a bounded number of calls, reading none that isn't theirs", async () => {
+    const me = await signedInApi(idp, "user");
+    await worksIn("Europe/Amsterdam");
+    const now = new Date("2027-03-10T12:00:00Z");
+    const own: string[] = [];
+    for (let made = 0; made < 3; made += 1) {
+      // oxlint-disable-next-line no-await-in-loop -- one connection at a time
+      const { id } = await connectorConnection([], me.userId);
+      own.push(id);
+      for (let index = 0; index < 60; index += 1) {
+        // oxlint-disable-next-line no-await-in-loop -- kept one by one, as a sync keeps them
+        await synced(
+          me.userId,
+          id,
+          `Title: Pitch ${made}.${index}`,
+          event(tomorrowAt(index), `Pitch ${made}.${index}`)
+        );
+      }
+      for (let index = 0; index < 25; index += 1) {
+        const fields = {
+          from: `client${index}@customer.test`,
+          to: ["me@acme.test"],
+          subject: `Question ${index}`,
+          sent: false,
+        };
+        // oxlint-disable-next-line no-await-in-loop -- as above
+        await synced(
+          me.userId,
+          id,
+          mailText({ ...fields, body: `Can you answer ${index}?` }),
+          message({
+            ...fields,
+            at: new Date(now.getTime() - (index + 1) * 60_000),
+            thread: `${made}.${index}`,
+          })
+        );
+      }
+    }
+    const shared: string[] = [];
+    for (let made = 0; made < 40; made += 1) {
+      // oxlint-disable-next-line no-await-in-loop -- one connection at a time
+      const { id } = await connectorConnection([]);
+      shared.push(id);
+    }
+    await briefing(() => allWait);
+    const made = async (ids: readonly string[]) => {
+      const calls: { brain: string[]; connect: string[] } = {
+        brain: [],
+        connect: [],
+      };
+      // SAFETY: the namespace and the binding, each call counted and passed on.
+      const counted = {
+        ...env,
+        // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- see SAFETY
+        BRAIN_STORE: countedObjects(
+          env.BRAIN_STORE,
+          calls.brain
+        ) as Env["BRAIN_STORE"],
+        // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- see SAFETY
+        CONNECT: countedService(env.CONNECT, calls.connect) as Env["CONNECT"],
+      };
+      const brief = await makeHomeBrief(
+        counted,
+        await me.api.whoami(),
+        reading(ids),
+        usableAs(ids.map((id) => ({ id, account: null }))),
+        now
+      );
+      return { brief, calls: calls.brain.length + calls.connect.length };
+    };
+
+    const ownOnly = await made(own);
+    const all = await made([...shared, ...own]);
+
+    expect({
+      // The bound of a brief (home-brief.ts `briefReads`), and what forty
+      // shared connections add to it: nothing.
+      withinBound: all.calls <= 150,
+      sharedAdd: all.calls - ownOnly.calls,
+      meetings: all.brief.entries.filter(({ kind }) => kind === "meeting")
+        .length,
+      replies: all.brief.entries.filter(({ kind }) => kind === "reply").length,
+      sharedRead: all.brief.sources
+        .filter(({ connectionId }) => shared.includes(connectionId))
+        .some(({ items, synced: s }) => items > 0 || s),
+    }).toStrictEqual({
+      withinBound: true,
+      sharedAdd: 0,
+      meetings: 12,
+      replies: 12,
+      sharedRead: false,
+    });
+  });
+
+  it("asks about twelve mails with headers at their largest, each with its text, and names only the person's own addresses as theirs", async () => {
+    const me = await signedInApi(idp, "user");
+    const bob = await signedInApi(idp, "user");
+    const { id: gmail } = await connectorConnection([], me.userId);
+    const { id: shared } = await connectorConnection([]);
+    const { id: bobs } = await connectorConnection([], bob.userId);
+    await accountOf(gmail, {
+      name: "me@acme.test",
+      email: "me@acme.test",
+      addresses: [],
+    });
+    await accountOf(shared, {
+      name: "shared@acme.test",
+      email: "shared@acme.test",
+      addresses: [],
+    });
+    await accountOf(bobs, {
+      name: "bob@acme.test",
+      email: "bob@acme.test",
+      addresses: [],
+    });
+    const now = new Date("2027-03-10T12:00:00Z");
+    for (let index = 0; index < 12; index += 1) {
+      const fields = {
+        from: longAddress(100 + index),
+        to: [
+          "me@acme.test",
+          "shared@acme.test",
+          "bob@acme.test",
+          ...Array.from({ length: 47 }, (_, other) => longAddress(other)),
+        ],
+        subject: `${"Subject ".repeat(2000)}${index}`,
+        sent: null,
+      };
+      // oxlint-disable-next-line no-await-in-loop -- kept one by one, as a sync keeps them
+      await synced(
+        me.userId,
+        gmail,
+        mailText({ ...fields, body: `Please answer. marker-body-${index}` }),
+        message({
+          ...fields,
+          at: new Date(now.getTime() - (index + 1) * 60_000),
+          thread: `t${index}`,
+        })
+      );
+    }
+    const asked = await briefing(() => allWait);
+
+    const brief = await makeHomeBrief(
+      env,
+      await me.api.whoami(),
+      reading([gmail, shared, bobs]),
+      usableAs([
+        { id: gmail, account: null },
+        { id: shared, account: null },
+        { id: bobs, account: null },
+      ]),
+      now
+    );
+    const data = dataOf(asked()[0]);
+
+    expect({
+      replies: brief.entries.length,
+      you: data.you,
+      toYou: data.threads.every(({ toYou }) => toYou),
+      bodies: data.threads.map(
+        ({ text }) => /marker-body-\d+/u.exec(text)?.[0]
+      ),
+    }).toStrictEqual({
+      replies: 12,
+      you: ["me@acme.test"],
+      toYou: true,
+      bodies: Array.from({ length: 12 }, (_, index) => `marker-body-${index}`),
+    });
+  });
+
+  it("leaves out a mail gone between its listing and its read, before the model is told of it, and asks nothing when none is left", async () => {
+    const me = await signedInApi(idp, "user");
+    const { id: gmail } = await connectorConnection([], me.userId);
+    const now = new Date("2027-03-10T12:00:00Z");
+    const mailAt = async (minutesAgo: number, marker: string) => {
+      const fields = {
+        from: "lena@customer.test",
+        to: ["me@acme.test"],
+        subject: "Contract",
+        sent: false,
+      };
+      return await synced(
+        me.userId,
+        gmail,
+        mailText({ ...fields, body: `Can you sign it? ${marker}` }),
+        message({
+          ...fields,
+          at: new Date(now.getTime() - minutesAgo * 60_000),
+          thread: marker,
+        })
+      );
+    };
+    const gone = await mailAt(1, "marker-gone");
+    const kept = await mailAt(2, "marker-kept");
+    const asked = await briefing(() =>
+      answering({
+        threads: [{ thread: 1, text: "Lena asks for a signature." }],
+      })
+    );
+    // Removed as soon as the mail is listed, before it is read.
+    const removedAfterListing = (keys: readonly string[]) => {
+      let removed = false;
+      return {
+        ...env,
+        // SAFETY: the namespace with its objects' listings steered.
+        // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- see SAFETY
+        BRAIN_STORE: steeredObjects(env.BRAIN_STORE, {
+          listAbout:
+            (own) =>
+            async (...args) => {
+              const listed = await own(...args);
+              if (!removed && JSON.stringify(args).includes('"mail"')) {
+                removed = true;
+                for (const key of keys) {
+                  // oxlint-disable-next-line no-await-in-loop -- one at a time
+                  await removeSource(env, {
+                    source: { producer: "sync", id: key.slice("sync:".length) },
+                    readers: { kind: "owner", personId: me.userId },
+                  });
+                }
+              }
+              return listed;
+            },
+        }) as Env["BRAIN_STORE"],
+      };
+    };
+    const make = async (environment: Env) =>
+      await makeHomeBrief(
+        environment,
+        await me.api.whoami(),
+        reading([gmail]),
+        usableAs([{ id: gmail, account: null }]),
+        now
+      );
+
+    const one = await make(removedAfterListing([gone]));
+    const sent = dataOf(asked()[0]);
+    const none = await make(removedAfterListing([kept]));
+
+    expect({
+      told: sent.threads.map(({ text }) => /marker-\w+/u.exec(text)?.[0]),
+      cites: one.entries.map(({ cites }) => cites.map(({ key }) => key)),
+      none: none.entries,
+      asked: asked().length,
+    }).toStrictEqual({
+      told: ["marker-kept"],
+      cites: [[kept]],
+      none: [],
+      asked: 1,
+    });
+  });
+
+  it("keeps the last brief and lets go of its claim when connect can't say whose a connection is", async () => {
+    const me = await signedInApi(idp, "user");
+    const { id: mail } = await connectorConnection([], me.userId);
+    await aMail(me, mail);
+    await choosing(me, [mail]);
+    await briefing(() => plainAnswer);
+    await me.api.home.makeBrief();
+    const { core } = await openRpc(me.session, {
+      coreEnv: {
+        ...env,
+        CONNECT: new Proxy(env.CONNECT, {
+          get: (target, name): unknown => {
+            if (name === "connectionOwners") {
+              return (): never => {
+                throw new Error("connect is down");
+              };
+            }
+            const value: unknown = Reflect.get(target, name);
+            return typeof value === "function"
+              ? (...args: unknown[]): unknown =>
+                  Reflect.apply(value, target, args)
+              : value;
+          },
+        }),
+      },
+    });
+
+    const pressed = await outcome(core.authenticate().home.makeBrief());
+    const after = await me.api.home.brief();
+
+    expect({
+      pressed,
+      making: after.making,
+      line: firstLine(after),
+    }).toStrictEqual({
+      pressed: "home.brief_failed",
+      making: false,
+      line: "A quiet week.",
     });
   });
 

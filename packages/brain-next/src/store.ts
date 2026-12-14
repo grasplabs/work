@@ -1299,7 +1299,7 @@ export class BrainStore extends DurableObject<BrainStoreEnv> {
 
   /**
    * A page of the sources the reader may read by what they are about,
-   * latest first: none in a store that holds nothing (never written, or
+   * latest or earliest first, as asked: none in a store that holds nothing (never written, or
    * erased whole), and none in the shared store, which keeps no such facts.
    */
   async listAbout(request: AboutListRequest): Promise<AboutList> {

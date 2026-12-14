@@ -2215,60 +2215,123 @@ export interface AboutSource {
   about: SyncAbout;
 }
 
+/** What a listing by what sources are about asks for (`OwnSyncedReader.about`). */
+export interface AboutWanted {
+  kind: "mail" | "event";
+  from: Date;
+  until: Date;
+  after?: AboutAfter;
+  order?: "latest" | "earliest";
+}
+
 /**
- * A page of what the syncs of connection `connectionId` kept for the
- * member `personId` alone whose facts are of `kind` and whose time is at
- * or after `from` and before `until`, latest first (or `order`
- * `earliest`), after `after` when given. Facts are kept only in a person's own store, of their own
- * personal syncs, so only that store is asked, and only what the Brain's
- * own rule lets them read is listed: naming a connection grants nothing.
- * Refused once they are no longer a member; fails when their store does,
- * as an empty page would read as a day with nothing in it.
+ * The member's own synced items, for one task that reads many of them
+ * (the Home brief, home-brief.ts). Every read asks their own store alone,
+ * under its own reader rule (in its SQL) and its erasure checks, as the
+ * reader `ownSyncedReaderAs` resolved.
  */
-export const listAboutAs = async (
+export interface OwnSyncedReader {
+  /**
+   * A page of what the syncs of `connectionId` kept for them whose facts
+   * are of `kind` and whose time is at or after `from` and before
+   * `until`, latest first (or `order` `earliest`), after `after` when
+   * given. Fails when their store does, as an empty page would read as a
+   * day with nothing in it.
+   */
+  about: (
+    connectionId: string,
+    wanted: AboutWanted
+  ) => Promise<{ sources: AboutSource[]; next: AboutAfter | null }>;
+  /**
+   * Version `version` of a synced `source` of theirs, whole: `null` when
+   * there is none (deleted, erased) or they may not read it, alike.
+   */
+  version: (wanted: {
+    source: SourceRef;
+    version: number;
+  }) => Promise<SourceVersion | null>;
+  /** Whether the syncs of `connectionId` kept anything they may read. */
+  holds: (connectionId: string) => Promise<boolean>;
+}
+
+/** The start of the keys of what the syncs of `connectionId` kept. */
+const syncPrefixOf = (connectionId: string): string =>
+  `sync:${checked(connectionIdSchema, connectionId)}/`;
+
+/**
+ * The member `personId`'s own synced items as one reader
+ * (`OwnSyncedReader`): resolved once here, as each `...As` read resolves
+ * it (`personReaderOf`), rather than at every page and item, which would
+ * spend a task's subrequests on reading the same person again. Facts and
+ * the items of a person's own personal syncs are kept only in their own
+ * store (`onlyInOwnStore`), so the shared store is never asked: nothing
+ * of theirs is there, and nothing shared is read through this. Naming a
+ * connection grants nothing: only what the store's rule lets this reader
+ * read is listed or read. Refused once they are no longer a member. A
+ * change of their membership after this is resolved isn't seen by its
+ * reads, as a `...As` read under way doesn't see it either: whoever keeps
+ * what was read checks them again where it keeps it (home-rpc.ts). Their
+ * erasure is: their store refuses every read once it began.
+ */
+export const ownSyncedReaderAs = async (
   env: BrainEnv & ReaderEnv,
-  personId: string,
-  connectionId: string,
-  wanted: {
-    kind: "mail" | "event";
-    from: Date;
-    until: Date;
-    after?: AboutAfter;
-    order?: "latest" | "earliest";
-  }
-): Promise<{ sources: AboutSource[]; next: AboutAfter | null }> => {
-  const after =
-    wanted.after === undefined
-      ? undefined
-      : checked(aboutAfterSchema, wanted.after);
+  personId: string
+): Promise<OwnSyncedReader> => {
   const reader = await personReaderOf(env, personId);
-  const own = ownBrainOf(env, reader);
-  if (own === undefined) {
-    return { sources: [], next: null };
-  }
-  const { sources, more } = await own.listAbout({
-    reader,
-    kind: wanted.kind,
-    prefixes: [`sync:${checked(connectionIdSchema, connectionId)}/`],
-    from: wanted.from,
-    until: wanted.until,
-    ...(wanted.order === undefined ? {} : { order: wanted.order }),
-    ...(after === undefined
-      ? {}
-      : { after: { at: after.at, source: sourceKeyOf(after.source) } }),
-  });
-  const listed = sources.map(({ source, version, about }) => ({
-    source: sourceRefOf(source),
-    version,
-    about,
-  }));
-  const last = listed.at(-1);
+  const own = ownBrain(env, reader.person);
   return {
-    sources: listed,
-    next:
-      more && last !== undefined
-        ? { at: new Date(last.about.at), source: last.source }
-        : null,
+    about: async (connectionId, wanted) => {
+      const after =
+        wanted.after === undefined
+          ? undefined
+          : checked(aboutAfterSchema, wanted.after);
+      const { sources, more } = await own.listAbout({
+        reader,
+        kind: wanted.kind,
+        prefixes: [syncPrefixOf(connectionId)],
+        from: wanted.from,
+        until: wanted.until,
+        ...(wanted.order === undefined ? {} : { order: wanted.order }),
+        ...(after === undefined
+          ? {}
+          : { after: { at: after.at, source: sourceKeyOf(after.source) } }),
+      });
+      const listed = sources.map(({ source, version, about }) => ({
+        source: sourceRefOf(source),
+        version,
+        about,
+      }));
+      const last = listed.at(-1);
+      return {
+        sources: listed,
+        next:
+          more && last !== undefined
+            ? { at: new Date(last.about.at), source: last.source }
+            : null,
+      };
+    },
+    version: async (wanted) => {
+      const { source, version } = checked(versionRefSchema, wanted);
+      if (source.producer !== "sync") {
+        return null;
+      }
+      const read = await own.readVersion({
+        source: sourceKeyOf(source),
+        version,
+        reader,
+      });
+      return read === null
+        ? null
+        : { source, version, text: read.text, addedAt: read.addedAt };
+    },
+    holds: async (connectionId) => {
+      const { sources } = await own.listSources({
+        reader,
+        prefixes: [syncPrefixOf(connectionId)],
+        limit: 1,
+      });
+      return sources.length > 0;
+    },
   };
 };
 

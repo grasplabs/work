@@ -160,8 +160,9 @@ const briefSourceSchema = z.strictObject({
   /** Whether more mail came in the window than the brief weighed. */
   more: z.boolean(),
   /**
-   * How many more meetings today and tomorrow it holds than the brief had
-   * room for, at least.
+   * How many more events today and tomorrow it holds than the brief
+   * listed: events past what the brief read, which may be all-day ones
+   * until the calendar syncs keep a fact that says so, counted with them.
    */
   meetingsLeft: z.int().min(0),
 });

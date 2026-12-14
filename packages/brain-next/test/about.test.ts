@@ -224,4 +224,61 @@ describe("private facts on the current source", () => {
       ),
     });
   });
+
+  it("pages past items of one time one by one, in either order, with none repeated or skipped", async () => {
+    const person = unique("person");
+    const own = env.BRAIN_STORE.getByName(`person:${person}`);
+    const group = unique("sync:calendar");
+    for (const name of ["b", "a", "c", "d"]) {
+      // oxlint-disable-next-line no-await-in-loop -- kept one by one, as a sync keeps them
+      await own.addSource({
+        source: `${group}/${name}`,
+        group,
+        about: {
+          ...about,
+          at: name === "d" ? "2026-12-01T09:00:00Z" : about.at,
+        },
+        change: unique("read"),
+        text: about.title,
+        access: { kind: "owner" as const, person },
+      });
+    }
+    const window = {
+      reader: readerOf(person),
+      kind: "event" as const,
+      prefixes: [`${group}/`],
+      from: new Date("2026-12-01T00:00:00Z"),
+      until: new Date("2026-12-02T00:00:00Z"),
+    };
+    const paged = async (order: "latest" | "earliest") => {
+      const seen: string[] = [];
+      let after: { at: Date; source: string } | undefined;
+      for (;;) {
+        // oxlint-disable-next-line no-await-in-loop -- each page starts after the last
+        const page = await own.listAbout({ ...window, order, limit: 1, after });
+        const [item] = page.sources;
+        if (item === undefined) {
+          return seen;
+        }
+        seen.push(item.source.slice(group.length + 1));
+        after = { at: new Date(item.about.at), source: item.source };
+      }
+    };
+    const whole = async (order: "latest" | "earliest") => {
+      const { sources } = await own.listAbout({ ...window, order });
+      return sources.map(({ source }) => source.slice(group.length + 1));
+    };
+
+    expect({
+      latest: await paged("latest"),
+      earliest: await paged("earliest"),
+      wholeLatest: await whole("latest"),
+      wholeEarliest: await whole("earliest"),
+    }).toStrictEqual({
+      latest: ["c", "b", "a", "d"],
+      earliest: ["d", "a", "b", "c"],
+      wholeLatest: ["c", "b", "a", "d"],
+      wholeEarliest: ["d", "a", "b", "c"],
+    });
+  });
 });

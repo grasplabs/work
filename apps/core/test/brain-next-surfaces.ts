@@ -2730,26 +2730,47 @@ export const coreProbes = {
     );
     return asked;
   },
-  listAboutAs: async ({ personId, hiddenVersions, markers }) => {
+  ownSyncedReaderAs: async ({ personId, hiddenVersions, markers }) => {
+    const aboutAs = async (
+      connectionId: string,
+      wanted: coreBrain.AboutWanted,
+      as = personId
+    ) => {
+      const reader = await coreBrain.ownSyncedReaderAs(env, as);
+      return await reader.about(connectionId, wanted);
+    };
+    const versionOf = async (wanted: {
+      source: SourceRef;
+      version: number;
+    }) => {
+      const reader = await coreBrain.ownSyncedReaderAs(env, personId);
+      return await reader.version(wanted);
+    };
+    const holdsOf = async (connectionId: string) => {
+      const reader = await coreBrain.ownSyncedReaderAs(env, personId);
+      return await reader.holds(connectionId);
+    };
     const list = async (
       name: string,
       connectionId: string,
       kind: "mail" | "event",
       after?: { at: Date; source: SourceRef },
-      as = personId
+      order?: "latest" | "earliest"
     ) =>
       await answer(
         name,
         async () =>
-          await coreBrain.listAboutAs(env, as, connectionId, {
+          await aboutAs(connectionId, {
             kind,
             from: new Date(0),
             until: pastAll,
             ...(after === undefined ? {} : { after }),
+            ...(order === undefined ? {} : { order }),
           })
       );
     // The connections the hidden versions were synced from: what the
-    // reader may read of each by what it is about, and nothing of those.
+    // reader may read of each by what it is about, whether it holds
+    // anything, and the hidden versions themselves: nothing of those.
     const connections = [
       ...new Set(
         hiddenVersions.flatMap(({ source }) =>
@@ -2762,10 +2783,18 @@ export const coreProbes = {
     const asked: Answer[] = [];
     for (const [index, connectionId] of connections.entries()) {
       for (const kind of ["mail", "event"] as const) {
-        asked.push(
-          // oxlint-disable-next-line no-await-in-loop -- one listing at a time
-          await list(`hidden ${kind} of ${index}`, connectionId, kind)
-        );
+        for (const order of ["latest", "earliest"] as const) {
+          asked.push(
+            // oxlint-disable-next-line no-await-in-loop -- one listing at a time
+            await list(
+              `hidden ${kind} of ${index}, ${order} first`,
+              connectionId,
+              kind,
+              undefined,
+              order
+            )
+          );
+        }
         for (const [at, { source }] of hiddenVersions.entries()) {
           // oxlint-disable-next-line no-await-in-loop -- as above
           const answered = await list(
@@ -2777,6 +2806,22 @@ export const coreProbes = {
           asked.push(answered);
         }
       }
+      asked.push(
+        // oxlint-disable-next-line no-await-in-loop -- as above
+        await answer(
+          `whether ${index} holds anything`,
+          async () => await holdsOf(connectionId)
+        )
+      );
+    }
+    for (const [at, { source, version }] of hiddenVersions.entries()) {
+      asked.push(
+        // oxlint-disable-next-line no-await-in-loop -- one read at a time
+        await answer(
+          `hidden version ${at}`,
+          async () => await versionOf({ source, version })
+        )
+      );
     }
     const some = connections[0] ?? "connection-none";
     asked.push(
@@ -2785,12 +2830,14 @@ export const coreProbes = {
         markers.join(""),
         "mail"
       ),
-      await list(
+      await answer(
         "as someone who isn't a member",
-        some,
-        "mail",
-        undefined,
-        stranger()
+        async () =>
+          await aboutAs(
+            some,
+            { kind: "mail", from: new Date(0), until: pastAll },
+            stranger()
+          )
       ),
       await list(
         "after a moment named by the markers",
@@ -2801,10 +2848,18 @@ export const coreProbes = {
       await answer(
         "of a kind named by the markers",
         async () =>
-          await coreBrain.listAboutAs(env, personId, some, {
+          await aboutAs(some, {
             kind: unchecked(markers.join("")),
             from: new Date(0),
             until: pastAll,
+          })
+      ),
+      await answer(
+        "a version of a source named by the markers",
+        async () =>
+          await versionOf({
+            source: { producer: "sync", id: `${some}/1/${markers.join("")}` },
+            version: 1,
           })
       )
     );
