@@ -22,6 +22,7 @@ export interface StudyInterview {
   invite: LabInvite;
   personaVersion?: PersonaVersion;
   discovered?: number[];
+  roleReview?: LabRow["roleReview"];
   email?: string;
   delivery?: LabRow["delivery"];
   returning?: boolean;
@@ -68,13 +69,16 @@ export const resultsOf = (record: StudyInterview, reviewing = false) => {
   return assessmentOf(
     progress,
     record.personaVersion,
-    record.discovered,
+    record.reviewStatus === "ready" ? record.discovered : undefined,
     reviewing || record.reviewStatus === "pending",
     record.invite.locale
   );
 };
 
-export const rowOf = (record: StudyInterview): LabRow => ({
+export const rowOf = (
+  record: StudyInterview,
+  assessment = resultsOf(record)
+): LabRow => ({
   ...record.invite,
   name: record.participantName ?? record.invite.name,
   metrics: record.metrics,
@@ -85,13 +89,17 @@ export const rowOf = (record: StudyInterview): LabRow => ({
     returning: record.returning,
   }),
   ...(record.personaVersion && { personaName: record.personaVersion.name }),
-  score: resultsOf(record)?.score ?? undefined,
+  score: assessment?.score ?? undefined,
+  ...(assessment?.weightedScore !== undefined && {
+    weightedScore: assessment.weightedScore,
+    roleReview: record.roleReview,
+  }),
   id: record.id,
   createdAt: record.createdAt,
   expiresAt: record.expiresAt,
   status: statusOf(record),
   completedAt: record.state.completedAt,
-  review: record.review,
+  review: record.reviewStatus === "ready" ? record.review : null,
   ...progressStats(record.state),
 });
 
@@ -99,21 +107,24 @@ export const detailOf = (
   record: StudyInterview,
   access: LabDetail["access"],
   reviewing = false
-): LabDetail => ({
-  access,
-  ...rowOf(record),
-  personaVersion: record.personaVersion,
-  assessment: resultsOf(record, reviewing) ?? undefined,
-  build: record.build,
-  grader: record.grader,
-  agent: record.agent,
-  configuration: record.configuration ?? unknownConfiguration,
-  consentAt: record.state.consentAt,
-  progress: record.state.progress,
-  feedback: record.state.feedback,
-  notes: record.notes,
-  lineTimes: record.state.lineTimes,
-  corrected: record.state.corrected,
-  findings: record.findings,
-  reviewStatus: reviewing ? "pending" : record.reviewStatus,
-});
+): LabDetail => {
+  const assessment = resultsOf(record, reviewing);
+  return {
+    access,
+    ...rowOf(record, assessment),
+    personaVersion: record.personaVersion,
+    assessment: assessment ?? undefined,
+    build: record.build,
+    grader: record.reviewStatus === "ready" ? record.grader : null,
+    agent: record.agent,
+    configuration: record.configuration ?? unknownConfiguration,
+    consentAt: record.state.consentAt,
+    progress: record.state.progress,
+    feedback: record.state.feedback,
+    notes: record.notes,
+    lineTimes: record.state.lineTimes,
+    corrected: record.state.corrected,
+    findings: record.reviewStatus === "ready" ? record.findings : [],
+    reviewStatus: reviewing ? "pending" : record.reviewStatus,
+  };
+};

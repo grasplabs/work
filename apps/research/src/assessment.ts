@@ -1,3 +1,4 @@
+import { factWeights } from "@grasp-os/shared/interview-lab";
 import type {
   Assessment,
   PersonaVersion,
@@ -8,15 +9,23 @@ import type { InterviewLocale } from "@grasp-os/shared/onboarding";
 const approvedFacts = (progress: InterviewProgress) =>
   progress.facts.filter((fact) => fact.agreed === true && !fact.out);
 
-export const discoveryEvidence = (
+export const capturedFacts = (
   progress: InterviewProgress,
   corrected: readonly string[]
 ) => {
   const excluded = new Set(corrected);
-  return approvedFacts(progress)
-    .filter(({ id, pin }) => pin === undefined && !excluded.has(id))
-    .map(({ text }) => text);
+  return progress.facts.filter(
+    ({ id, out, pin }) => !out && pin === undefined && !excluded.has(id)
+  );
 };
+
+export const discoveryEvidence = (
+  progress: InterviewProgress,
+  corrected: readonly string[]
+) =>
+  capturedFacts(progress, corrected)
+    .filter(({ agreed }) => agreed)
+    .map(({ text }) => text);
 
 const advice = {
   en: {
@@ -96,9 +105,19 @@ export const assessmentOf = (
     };
   }
   const matches = new Set(discovered);
+  let total = 0;
+  let earned = 0;
+  for (const [index, guide] of (persona.factGuides ?? []).entries()) {
+    const weight = factWeights[guide.depth];
+    total += weight;
+    if (matches.has(index)) {
+      earned += weight;
+    }
+  }
   const found = persona.facts.filter((_, index) => matches.has(index));
   return {
     score: Math.round((100 * found.length) / persona.facts.length),
+    ...(total > 0 && { weightedScore: Math.round((100 * earned) / total) }),
     discovered: found,
     missed: persona.facts.filter((_, index) => !matches.has(index)),
     suggestions: [],

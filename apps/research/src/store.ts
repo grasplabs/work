@@ -5,7 +5,7 @@ import {
 } from "@grasp-os/shared/encoding";
 import {
   labInviteDays,
-  labNotice,
+  labNoticeFor,
   researchMetricsSchema,
 } from "@grasp-os/shared/interview-lab";
 import type {
@@ -47,6 +47,7 @@ import {
 import {
   unknownConfiguration,
   matchesVersion,
+  rubricFor,
   versionsOf,
   evaluateInterview,
   grader,
@@ -98,6 +99,27 @@ const voiceAgents = (config: Awaited<ReturnType<typeof voiceConfig>>) =>
   config.LAB_ELEVENLABS_KEY === undefined
     ? new Map<string, Interviewer>()
     : versionsOf(config);
+const clearReview = (record: StudyInterview) => {
+  record.review = null;
+  record.grader = null;
+  record.findings = [];
+  record.discovered = undefined;
+  record.roleReview = undefined;
+};
+
+const reviewEnabled = (
+  record: StudyInterview,
+  config: Awaited<ReturnType<typeof reviewConfig>>
+) =>
+  config.LAB_MISTRAL_KEY !== undefined &&
+  (!record.personaVersion?.factGuides ||
+    record.notice === labNoticeFor(record.personaVersion)) &&
+  matchesVersion(
+    versionsOf(config).get(record.invite.version),
+    record.agent,
+    record.configuration
+  );
+
 const retainUntil = (record: StudyInterview) =>
   record.createdAt + record.invite.retentionDays * day;
 
@@ -228,7 +250,8 @@ export class InterviewLab extends DurableObject<Settings> {
     }
     if (
       consent &&
-      (record.notice !== labNotice || record.state.consentAt === null)
+      (record.notice !== labNoticeFor(record.personaVersion) ||
+        record.state.consentAt === null)
     ) {
       throw interviewErrors.create("interview.not_participating");
     }
@@ -413,6 +436,7 @@ export class InterviewLab extends DurableObject<Settings> {
       agent,
       configuration: {
         ...metadata,
+        rubricRevision: rubricFor(personaVersion),
         activeVersions,
         assignmentMode: staff === null ? "random" : "manual",
         recordingEnabled: false,
@@ -777,6 +801,7 @@ export class InterviewLab extends DurableObject<Settings> {
             message: "Wait for the interview and its review to finish.",
           };
         }
+        clearReview(record);
         record.reviewAt = Date.now();
         record.reviewStatus = "pending";
         break;
@@ -804,15 +829,19 @@ export class InterviewLab extends DurableObject<Settings> {
     }
     return {
       locale: record.invite.locale,
-      participating: record.notice === labNotice,
+      participating: record.notice === labNoticeFor(record.personaVersion),
       recordingAvailable: this.env.RESEARCH_AUDIO !== undefined,
       recordingConsent:
-        record.notice === labNotice && record.recordingConsent !== undefined,
+        record.notice === labNoticeFor(record.personaVersion) &&
+        record.recordingConsent !== undefined,
       expiresAt: retainUntil(record),
       ...(record.personaVersion &&
         record.invite.persona && {
           persona: {
             ...record.personaVersion,
+            factGuides: record.personaVersion.factGuides?.map(({ topic }) => ({
+              topic,
+            })),
             variant: record.invite.persona.variant,
           },
         }),
@@ -919,7 +948,7 @@ export class InterviewLab extends DurableObject<Settings> {
       !record ||
       record.revoked ||
       record.session !== who.session ||
-      record.notice !== labNotice ||
+      record.notice !== labNoticeFor(record.personaVersion) ||
       record.recordingConsent === undefined ||
       (activeVoice(record, Date.now())?.pass !== pass &&
         !(
@@ -1006,10 +1035,7 @@ export class InterviewLab extends DurableObject<Settings> {
 
   #writeProgress(record: StudyInterview, changed: boolean, now: number) {
     if (changed) {
-      record.review = null;
-      record.grader = null;
-      record.findings = [];
-      record.discovered = undefined;
+      clearReview(record);
       record.reviewStatus = record.reviewAttempts >= 3 ? "failed" : "pending";
       record.reviewAt = null;
     }
@@ -1098,18 +1124,18 @@ export class InterviewLab extends DurableObject<Settings> {
     recordAudio: boolean
   ) {
     const { state } = record;
-    if (notice !== labNotice) {
+    if (notice !== labNoticeFor(record.personaVersion)) {
       throw interviewErrors.create("interview.notice_changed");
     }
     // A second tab with an earlier choice cannot silently switch recording
     // on or off. Reopening the link recovers the choice already on file.
     if (
-      record.notice === labNotice &&
+      record.notice === notice &&
       recordAudio !== (record.recordingConsent !== undefined)
     ) {
       throw interviewErrors.create("interview.notice_changed");
     }
-    if (record.notice !== labNotice) {
+    if (record.notice !== notice) {
       if (recordAudio && !this.env.RESEARCH_AUDIO) {
         throw interviewErrors.create("interview.invalid");
       }
@@ -1129,11 +1155,11 @@ export class InterviewLab extends DurableObject<Settings> {
       record.voice = null;
       record.finalUpload = undefined;
     }
-    record.notice = labNotice;
+    record.notice = notice;
     record.expiresAt = retainUntil(record);
     this.#write(record);
     return {
-      notice: labNotice,
+      notice,
       at: new Date(state.consentAt ?? now).toISOString(),
     };
   }
@@ -1156,7 +1182,10 @@ export class InterviewLab extends DurableObject<Settings> {
         const now = Date.now();
         switch (call.action) {
           case "open": {
-            if (state.progress && record.notice !== labNotice) {
+            if (
+              state.progress &&
+              record.notice !== labNoticeFor(record.personaVersion)
+            ) {
               state.progress.told = false;
             }
             return sessionOf(state, record.invite, retainUntil(record));
@@ -1272,20 +1301,15 @@ export class InterviewLab extends DurableObject<Settings> {
       ) {
         return;
       }
-      const enabled =
-        config.LAB_MISTRAL_KEY !== undefined &&
-        matchesVersion(
-          versionsOf(config).get(record.invite.version),
-          record.agent,
-          record.configuration
-        );
+      const enabled = reviewEnabled(live, config);
       const result = enabled
         ? await evaluateInterview(
             config,
             record.invite.kind,
             record.state.progress,
             record.state.corrected,
-            record.personaVersion
+            record.personaVersion,
+            record.invite.persona?.variant
           ).catch(() => null)
         : null;
       const current = this.#read(record.id);
@@ -1300,6 +1324,7 @@ export class InterviewLab extends DurableObject<Settings> {
       current.reviewStatus = enabled ? "failed" : "unavailable";
       if (result) {
         current.discovered = result.discovered;
+        current.roleReview = result.roleReview;
         current.review = result.review;
         current.grader = grader;
         current.findings = result.findings;

@@ -34,14 +34,23 @@ import {
  * three variants. Results are never combined across revisions or versions:
  * the person picks exactly one of each.
  */
+import {
+  anyValue,
+  cellText,
+  playsRole,
+  roleNote,
+  roleRows,
+} from "./comparison.ts";
 import { ConversationComparison } from "./conversation.tsx";
 import type { Loaded, ResearchData } from "./load.ts";
 import { ResearchLoad, ResearchPage } from "./page.tsx";
 import { statusCounts, summarize } from "./summary.ts";
 import type { Summary } from "./summary.ts";
 import {
+  estimateNote,
   kindWords,
   personasOf,
+  playedAsAssigned,
   revisionLabel,
   usedRevision,
   variantWords,
@@ -52,7 +61,7 @@ const styles = stylex.create({
     display: "grid",
     gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 16rem), 1fr))",
     gap: space["4"],
-    maxWidth: "48rem",
+    maxWidth: "52rem",
   },
   matrix: {
     display: "grid",
@@ -85,13 +94,21 @@ const styles = stylex.create({
     color: colors.foreground,
   },
   pair: { display: "contents" },
+  groups: { display: "grid", gap: space["4"] },
+  group: { display: "grid", gap: space["2"] },
   persona: { display: "grid", gap: space["1"] },
 });
 
 const outOf = (count: number, total: number, none: string) =>
   total === 0 ? none : `${count} of ${total}`;
 
-const figuresOf = (summary: Summary): [string, string][] => [
+const outOf100 = (score: number | null, scored: number, none: string) =>
+  score === null ? none : `${Math.round(score)} / 100 (${scored})`;
+
+const figuresOf = (
+  summary: Summary,
+  showRoleReview: boolean
+): [string, string][] => [
   [
     "Completed",
     summary.invited === 0
@@ -99,11 +116,17 @@ const figuresOf = (summary: Summary): [string, string][] => [
       : `${summary.completed} of ${summary.invited}`,
   ],
   [
-    "Average score",
-    summary.score === null
-      ? "No scores yet"
-      : `${Math.round(summary.score)} / 100 (${summary.scored})`,
+    "Average raw score",
+    outOf100(summary.score, summary.scored, "No scores yet"),
   ],
+  ...(showRoleReview
+    ? [
+        [
+          "Weighted score",
+          outOf100(summary.weighted, summary.weightedScored, "No scores yet"),
+        ] satisfies [string, string],
+      ]
+    : []),
   [
     "Average rating",
     summary.rating === null
@@ -142,15 +165,15 @@ const figuresOf = (summary: Summary): [string, string][] => [
   ],
 ];
 
-const Figures = ({
-  rows,
+const FigureList = ({
+  figures,
   label,
 }: {
-  rows: readonly LabRow[];
+  figures: readonly [string, string][];
   label: string;
 }) => (
   <dl aria-label={label} {...stylex.props(styles.figures)}>
-    {figuresOf(summarize(rows)).map(([term, value]) => (
+    {figures.map(([term, value]) => (
       <div key={term} {...stylex.props(styles.pair)}>
         <dt {...stylex.props(styles.term)}>{term}</dt>
         <dd {...stylex.props(styles.value)}>{value}</dd>
@@ -159,14 +182,51 @@ const Figures = ({
   </dl>
 );
 
+// A persona's figures go on with the role-play estimates, each under its
+// own heading; own work has no role to play.
+const Figures = ({
+  rows,
+  label,
+  showRoleReview,
+}: {
+  rows: readonly LabRow[];
+  label: string;
+  showRoleReview: boolean;
+}) => {
+  const summary = summarize(rows);
+  return (
+    <div {...stylex.props(styles.groups)}>
+      <FigureList figures={figuresOf(summary, showRoleReview)} label={label} />
+      {showRoleReview
+        ? roleRows.map(({ title, rows: measures }) => (
+            <div key={title} {...stylex.props(styles.group)}>
+              <Text size="sm" weight="medium">
+                {title}
+              </Text>
+              <FigureList
+                label={`${label}, ${title}`}
+                figures={measures.map(([term, cell]) => [
+                  term,
+                  cellText(cell(summary)),
+                ])}
+              />
+            </div>
+          ))
+        : null}
+    </div>
+  );
+};
+
 const VariantColumn = ({
   variant,
   rows,
   revision,
+  showRoleReview,
 }: {
   variant: PersonaVariant;
   rows: readonly LabRow[];
   revision: number;
+  showRoleReview: boolean;
 }) => {
   const { label, cue } = variantWords[variant];
   return (
@@ -178,7 +238,11 @@ const VariantColumn = ({
         </CardHeader>
         <CardContent>
           <PartNote>{`Same persona data, revision ${revision}`}</PartNote>
-          <Figures rows={rows} label={`${label} results`} />
+          <Figures
+            rows={rows}
+            label={`${label} results`}
+            showRoleReview={showRoleReview}
+          />
         </CardContent>
       </section>
     </Card>
@@ -262,10 +326,17 @@ export const Results = ({ data }: { data: ResearchData }) => {
   const start = firstChoice(data);
   const [persona, setPersona] = useState(start.persona);
   const [version, setVersion] = useState(start.version);
+  const [role, setRole] = useState(anyValue);
   const revision = data.personas.find(
     (option) => `${option.id}:${option.version}` === persona
   );
   const forVersion = data.rows.filter((row) => row.version === version);
+  const used = revision === undefined ? [] : usedRevision(forVersion, revision);
+  const showRoleReview = used.some((row) => row.roleReview !== undefined);
+  const played = showRoleReview
+    ? used.filter((row) => playsRole(row, role))
+    : used;
+  const note = roleNote(used, role);
   return (
     <>
       <PagePart
@@ -286,6 +357,7 @@ export const Results = ({ data }: { data: ResearchData }) => {
               value={persona}
               onChange={(event) => {
                 setPersona(event.target.value);
+                setRole(anyValue);
               }}
             >
               {personasOf(data.personas).flatMap(({ history }) =>
@@ -311,6 +383,7 @@ export const Results = ({ data }: { data: ResearchData }) => {
               disabled={start.versions.length === 0}
               onChange={(event) => {
                 setVersion(event.target.value);
+                setRole(anyValue);
               }}
             >
               {start.versions.map((option) => (
@@ -320,6 +393,25 @@ export const Results = ({ data }: { data: ResearchData }) => {
               ))}
             </NativeSelect>
           </Field>
+          {showRoleReview ? (
+            <Field>
+              <FieldLabel>Role play</FieldLabel>
+              <NativeSelect
+                name="results-role"
+                value={role}
+                onChange={(event) => {
+                  setRole(event.target.value);
+                }}
+              >
+                <NativeSelectOption value={anyValue}>
+                  All interviews
+                </NativeSelectOption>
+                <NativeSelectOption value={playedAsAssigned}>
+                  Played as assigned only
+                </NativeSelectOption>
+              </NativeSelect>
+            </Field>
+          ) : null}
         </div>
         {revision === undefined ? (
           <Card asChild variant="outline">
@@ -337,6 +429,7 @@ export const Results = ({ data }: { data: ResearchData }) => {
                 <Figures
                   rows={forVersion.filter((row) => row.persona === undefined)}
                   label="Own work results"
+                  showRoleReview={false}
                 />
               </CardContent>
             </section>
@@ -375,7 +468,7 @@ export const Results = ({ data }: { data: ResearchData }) => {
                 </div>
               </CardContent>
             </Card>
-            {usedRevision(forVersion, revision).length === 0 ? (
+            {used.length === 0 ? (
               <EmptyPart>
                 {`No interviews with ${revisionLabel(revision)} and ${version || "this version"} yet.`}
               </EmptyPart>
@@ -386,12 +479,18 @@ export const Results = ({ data }: { data: ResearchData }) => {
                   key={variant}
                   variant={variant}
                   revision={revision.version}
-                  rows={usedRevision(forVersion, revision).filter(
+                  showRoleReview={showRoleReview}
+                  rows={played.filter(
                     (row) => row.persona?.variant === variant
                   )}
                 />
               ))}
             </div>
+            {showRoleReview ? (
+              <PartNote>
+                {note === null ? estimateNote : `${note} ${estimateNote}`}
+              </PartNote>
+            ) : null}
           </>
         )}
       </PagePart>

@@ -5,6 +5,7 @@
  */
 import type { LabResult, LabRow } from "@grasp-os/shared/interview-lab";
 import { Alert, AlertTitle } from "@grasp-os/ui/components/alert";
+import { Badge } from "@grasp-os/ui/components/badge";
 import { Button } from "@grasp-os/ui/components/button";
 import {
   Empty,
@@ -37,7 +38,7 @@ import type { Loaded, ResearchData } from "./load.ts";
 import { requestLab } from "./manage.ts";
 import { ResearchLoad, ResearchPage, researchCrumb } from "./page.tsx";
 import { Delivery, Status, statusWords } from "./status.tsx";
-import { personasOf, variantWords } from "./words.ts";
+import { personasOf, rolePlayOf, variantWords } from "./words.ts";
 
 const styles = stylex.create({
   filters: {
@@ -57,8 +58,24 @@ const personaOf = (row: LabRow) =>
     ? "Own work"
     : `${row.personaName ?? "Persona"} · ${variantWords[row.persona.variant].label}`;
 
+// Off-script interviews stay in every figure; the flag says which they are.
 const columns: DataColumn<LabRow>[] = [
-  { id: "persona", head: "Persona", cell: personaOf, wrap: true },
+  {
+    id: "persona",
+    head: "Persona",
+    cell: (row) =>
+      rolePlayOf(row) === "off" ? (
+        <span {...stylex.props(styles.delivery)}>
+          {personaOf(row)}
+          <Badge variant="warning" size="sm">
+            Off script
+          </Badge>
+        </span>
+      ) : (
+        personaOf(row)
+      ),
+    wrap: true,
+  },
   { id: "version", head: "Version", cell: (row) => row.version, wrap: true },
   {
     id: "status",
@@ -78,8 +95,14 @@ const columns: DataColumn<LabRow>[] = [
   {
     id: "score",
     head: "Score",
-    cell: (row) =>
-      row.score === undefined ? "No score" : `${row.score} / 100`,
+    cell: (row) => {
+      if (row.score === undefined) {
+        return "No score";
+      }
+      return row.weightedScore === undefined
+        ? `${row.score} / 100`
+        : `${row.score} / 100 · ${row.weightedScore} weighted`;
+    },
   },
   {
     id: "rating",

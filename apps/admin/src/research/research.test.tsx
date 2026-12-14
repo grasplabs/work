@@ -210,13 +210,16 @@ const selectOf = (selector: string): HTMLSelectElement => {
 };
 
 // Types into an input or a text area as a person does, through React.
-const type = async (selector: string, value: string) => {
-  const element = document.querySelector(selector);
+const type = async (selector: string | Element, value: string) => {
+  const element =
+    typeof selector === "string" ? document.querySelector(selector) : selector;
   if (!(
     element instanceof HTMLInputElement ||
     element instanceof HTMLTextAreaElement
   )) {
-    throw new TypeError(`Missing ${selector}`);
+    throw new TypeError(
+      `Missing ${typeof selector === "string" ? selector : "field"}`
+    );
   }
   await act(() => {
     Reflect.getOwnPropertyDescriptor(
@@ -227,13 +230,62 @@ const type = async (selector: string, value: string) => {
   });
 };
 
-const choose = async (selector: string, value: string) => {
-  const select = selectOf(selector);
+const choose = async (selector: string | Element, value: string) => {
+  const select = typeof selector === "string" ? selectOf(selector) : selector;
+  if (!(select instanceof HTMLSelectElement)) {
+    throw new TypeError("Not a select");
+  }
   await act(() => {
     select.value = value;
     select.dispatchEvent(new Event("change", { bubbles: true }));
   });
 };
+
+// The editor's row of the fact with these words: its fact, topic, depth and
+// remove button.
+const factRow = (words: string) => {
+  const fact = [
+    ...document.querySelectorAll<HTMLInputElement>(
+      '[role="dialog"] input[aria-label="Fact"]'
+    ),
+  ].find((input) => input.value === words);
+  let holder = fact?.parentElement ?? null;
+  while (
+    holder !== null &&
+    holder.querySelector('select[aria-label="Topic"]') === null
+  ) {
+    holder = holder.parentElement;
+  }
+  if (fact === undefined || holder === null) {
+    throw new Error(`Missing fact: ${words}`);
+  }
+  const part = (selector: string) => {
+    const found = holder.querySelector(selector);
+    if (found === null) {
+      throw new Error(`Missing ${selector} of ${words}`);
+    }
+    return found;
+  };
+  return {
+    fact,
+    topic: part('select[aria-label="Topic"]'),
+    depth: part('select[aria-label="Depth"]'),
+    remove: async () => {
+      const button = part('button[aria-label="Remove fact"]');
+      await act(() => {
+        if (button instanceof HTMLElement) {
+          button.click();
+        }
+      });
+      await settle();
+    },
+  };
+};
+
+// The words of one topic of the persona's facts as the page shows them.
+const topicText = (name: string) =>
+  document.querySelector(`main section[aria-label="${name}"]`)?.textContent ??
+  "";
 
 // What the page shows that `expected` lists, so one assertion names every miss.
 const missing = (shown: string, expected: string[]) =>
@@ -252,6 +304,61 @@ const matrix = (term: string) =>
   );
 
 describe("Research", () => {
+  it("compares weighted discovery and filters the matrix on both role estimates", async () => {
+    const roleReview = {
+      adherence: "consistent",
+      consistency: "consistent",
+      supported: 1,
+      unsupported: 0,
+      uncertain: 0,
+      volunteered: 0,
+      prompted: 1,
+      probed: 0,
+      unclassified: 0,
+    } as const;
+    const rows: LabRow[] = [
+      {
+        ...played(
+          "a1000000-0000-4000-8000-000000000001",
+          1,
+          "open",
+          "Stephen v1",
+          80
+        ),
+        weightedScore: 70,
+        roleReview,
+      },
+      {
+        ...played(
+          "a2000000-0000-4000-8000-000000000002",
+          1,
+          "reserved",
+          "Stephen v1",
+          40
+        ),
+        weightedScore: 30,
+        roleReview: { ...roleReview, consistency: "different" },
+      },
+    ];
+    await openAdmin("/research", { manageInterview: research({ rows }) });
+    await choose('select[name="results-persona"]', `${personaId}:1`);
+    await choose('select[name="results-version"]', "Stephen v1");
+    expect(matrix("Weighted score")).toStrictEqual({
+      Open: "70 / 100 (1)",
+      Reserved: "30 / 100 (1)",
+      Distracted: "No scores yet",
+    });
+    expect(matrix("Matched style").Open).toBe("1 of 1");
+    await choose('select[name="results-role"]', "assigned");
+    expect(matrix("Completed")).toStrictEqual({
+      Open: "1 of 1",
+      Reserved: "No interviews yet",
+      Distracted: "No interviews yet",
+    });
+    await choose('select[name="results-persona"]', `${personaId}:2`);
+    expect(document.querySelector('select[name="results-role"]')).toBeNull();
+  });
+
   it("compares the three variants of one persona revision with one interviewer version, never mixing results", async () => {
     const rows = [
       played(
@@ -294,20 +401,20 @@ describe("Research", () => {
         "Same persona data, revision 1",
       ])
     ).toStrictEqual([]);
-    expect(matrix("Average score")).toStrictEqual({
+    expect(matrix("Average raw score")).toStrictEqual({
       Open: "80 / 100 (1)",
       Reserved: "40 / 100 (1)",
       Distracted: "No scores yet",
     });
     await choose('select[name="results-persona"]', `${personaId}:2`);
-    expect(matrix("Average score")).toStrictEqual({
+    expect(matrix("Average raw score")).toStrictEqual({
       Open: "10 / 100 (1)",
       Reserved: "No scores yet",
       Distracted: "No scores yet",
     });
     await choose('select[name="results-persona"]', `${personaId}:1`);
     await choose('select[name="results-version"]', "Stephen v2");
-    expect(matrix("Average score")).toStrictEqual({
+    expect(matrix("Average raw score")).toStrictEqual({
       Open: "99 / 100 (1)",
       Reserved: "No scores yet",
       Distracted: "No scores yet",
@@ -319,7 +426,7 @@ describe("Research", () => {
     });
   });
 
-  it("saves an edit as a new revision and keeps every earlier one readable", async () => {
+  it("saves an edit of a revision without topics as a new revision, still without topics, and keeps every earlier one readable", async () => {
     const saved: LabCommand[] = [];
     let personas = [revisionOne];
     const page = await openAdmin(`/research/personas?persona=${personaId}`, {
@@ -336,13 +443,25 @@ describe("Research", () => {
           return null;
         })(command),
     });
-    expect(page.main()).toContain("Revision 1");
+    expect(
+      missing(page.main(), ["Revision 1", "results show the raw score only"])
+    ).toStrictEqual([]);
     await press("Edit persona");
-    expect(page.text()).toContain("Saving creates revision 2");
+    expect(
+      missing(page.text(), ["Saving creates revision 2", "Without topic · 2"])
+    ).toStrictEqual([]);
     await type(
-      'textarea[name="facts"]',
-      "Closes the books on day five\n\n  Approves every refund \nReports to the CFO"
+      factRow("Approves every refund").fact,
+      "  Approves every refund "
     );
+    await press("Responsibilities");
+    await press("Add fact");
+    await type(factRow("").fact, "Reports to the CFO");
+    await press("Save new revision");
+    expect(page.text()).toContain("Choose a topic for each fact without one.");
+    await factRow("Reports to the CFO").remove();
+    // A fact left blank is not saved, so it needs no topic.
+    await press("Add fact");
     await press("Save new revision");
     expect(saved).toStrictEqual([
       {
@@ -356,16 +475,65 @@ describe("Research", () => {
           team: "Finance",
           kind: "own",
           background: "Runs the monthly close.",
-          facts: [
-            "Closes the books on day five",
-            "Approves every refund",
-            "Reports to the CFO",
+          facts: ["Closes the books on day five", "Approves every refund"],
+        },
+      },
+    ]);
+    expect(missing(page.main(), ["Revision 2", "Revision 1 ·"])).toStrictEqual(
+      []
+    );
+  });
+
+  it("files each fact under a topic and a depth, keeps them with their fact through every edit and shows them by topic", async () => {
+    const saved: LabCommand[] = [];
+    let personas = [revisionOne];
+    const page = await openAdmin(`/research/personas?persona=${personaId}`, {
+      manageInterview: (command: LabCommand) =>
+        research({ personas }, (asked) => {
+          if (asked.action === "savePersona") {
+            saved.push(asked);
+            personas = [
+              { ...revisionOne, ...asked.persona, version: 2, createdAt: 70 },
+              revisionOne,
+            ];
+            return { type: "done" };
+          }
+          return null;
+        })(command),
+    });
+    await press("Edit persona");
+    await choose(factRow("Closes the books on day five").topic, "workflow");
+    await choose(factRow("Approves every refund").topic, "exceptions");
+    expect(page.text()).not.toContain("Without topic");
+    await choose(factRow("Approves every refund").depth, "operational");
+    await press("Add fact");
+    await type(factRow("").fact, "Reports to the CFO");
+    await choose(factRow("Reports to the CFO").depth, "hidden");
+    await factRow("Closes the books on day five").remove();
+    await press("Save new revision");
+    expect(saved).toMatchObject([
+      {
+        persona: {
+          facts: ["Approves every refund", "Reports to the CFO"],
+          factGuides: [
+            { topic: "exceptions", depth: "operational" },
+            { topic: "responsibilities", depth: "hidden" },
           ],
         },
       },
     ]);
-    expect(page.main()).toContain("Revision 2");
-    expect(page.main()).toContain("Revision 1 ·");
+    expect({
+      responsibilities: topicText("Responsibilities"),
+      exceptions: topicText("Exceptions"),
+    }).toStrictEqual({
+      responsibilities: "Responsibilities · 1Reports to the CFOHidden · 3×",
+      exceptions: "Exceptions · 1Approves every refundOperational · 2×",
+    });
+    await press("Edit persona");
+    expect(
+      missing(page.text(), ["Responsibilities · 1", "Exceptions · 1"])
+    ).toStrictEqual([]);
+    expect(page.text()).not.toContain("Without topic");
   });
 
   it("removes a persona only after confirmation and keeps it listed as removed", async () => {

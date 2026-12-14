@@ -32,6 +32,18 @@ msgstr "«{text}»"
 msgid "“{word}” is already added."
 msgstr "«{word}» ya está añadido."
 
+#: src/interview/role.tsx
+msgid "“Fine, thanks.” If they ask what you did, add “We went to the coast.”"
+msgstr "«Bien, gracias». Si te preguntan qué hiciste, añade «Fuimos a la costa»."
+
+#: src/interview/role.tsx
+msgid "“Good, yes… sorry, I was just reading something. What did you ask? Oh, the weekend. We went to the coast.”"
+msgstr "«Bien, sí… perdona, estaba leyendo una cosa. ¿Qué me preguntabas? Ah, el fin de semana. Fuimos a la costa»."
+
+#: src/interview/role.tsx
+msgid "“Good! We went to the coast on Saturday. It was windy, so we ended up in a café for hours, and on Sunday I finally fixed my bike.”"
+msgstr "«¡Bien! El sábado fuimos a la costa. Hacía viento, así que acabamos horas en una cafetería, y el domingo por fin arreglé la bici»."
+
 #: src/frame/ui-words.tsx
 msgid "(opens in a new tab)"
 msgstr "(se abre en una pestaña nueva)"
@@ -3008,10 +3020,6 @@ msgstr "Tras una actualización de Grasp, la versión de tu equipo ya no se abre
 msgid "After step {position}, some go to {system}: {step}"
 msgstr "Tras el paso {position}, algunos pasan a {system}: {step}"
 
-#: ../research/client/info.tsx
-msgid "After the interview, Grasp reviews the transcript. For a fictional person, the review compares what the interviewer found with the person’s facts: what it found, what it missed, and a score out of 100. For your own work, it lists what the interviewer noted."
-msgstr "Después de la entrevista, Grasp revisa la transcripción. Con una persona ficticia, la revisión compara lo que encontró el entrevistador con los hechos de esa persona: qué encontró, qué se le escapó y una puntuación sobre 100. Con tu propio trabajo, enumera lo que anotó el entrevistador."
-
 #: src/activity/audit-event.tsx
 #: src/connections/app/words.ts
 #: src/routes/_shell.agents.$agent.tsx
@@ -3562,12 +3570,12 @@ msgid "Answer actions"
 msgstr "Acciones de la respuesta"
 
 #: src/interview/role.tsx
-msgid "Answer as {name} would, in your own words. Bring up what to get across when it fits. You can read this again during the interview."
-msgstr "Responde como lo haría {name}, con tus propias palabras. Saca lo que hay que transmitir cuando venga a cuento. Puedes volver a leer esto durante la entrevista."
-
-#: src/interview/role.tsx
 msgid "Answer as {name} would, in your own words. The interview goes on meanwhile."
 msgstr "Responde como lo haría {name}, con tus propias palabras. Mientras tanto, la entrevista sigue."
+
+#: src/interview/role.tsx
+msgid "Answer as {name} would, in your own words. You can read this again during the interview."
+msgstr "Responde como lo haría {name}, con tus propias palabras. Puedes volver a leer esto durante la entrevista."
 
 #: src/agents/agent-templates.ts
 msgid "Answer in a few sentences, in plain words."
@@ -4479,7 +4487,6 @@ msgstr "Volver al flujo de trabajo"
 msgid "Back to your version"
 msgstr "Volver a tu versión"
 
-#: src/interview/role.tsx
 #: src/settings/backdrop-settings.tsx
 msgid "Background"
 msgstr "Fondo"
@@ -4508,16 +4515,12 @@ msgid "Bcc"
 msgstr "CCO"
 
 #: src/interview/role.tsx
-msgid "Be a little distracted, as on a busy day. Drift off now and then."
-msgstr "Ten la cabeza un poco en otra parte, como en un día ajetreado. Despístate de vez en cuando."
+msgid "Be a little distracted, as on a busy day. Now and then lose your thread or ask them to repeat the question, then answer it."
+msgstr "Muéstrate algo distraído, como en un día ajetreado. De vez en cuando pierde el hilo o pide que te repitan la pregunta, y luego respóndela."
 
 #: src/interview/role.tsx
-msgid "Be open and talkative. Share details freely."
-msgstr "Habla con soltura y sin reservas. Comparte detalles libremente."
-
-#: src/interview/role.tsx
-msgid "Be reserved. Keep answers short and share details only when asked."
-msgstr "Mantén la reserva. Da respuestas cortas y comparte detalles solo cuando te pregunten."
+msgid "Be open and talkative. Share details freely, say why things are the way they are, and bring up related things yourself."
+msgstr "Muéstrate abierto y hablador. Comparte detalles sin reparo, explica por qué las cosas son como son y saca tú mismo temas relacionados."
 
 #: src/frame/ui-words.tsx
 msgctxt "a change's old side"
@@ -4597,6 +4600,10 @@ msgstr "Bloqueos"
 #: src/brain/goals-editor.tsx
 msgid "Board goals"
 msgstr "Objetivos del consejo"
+
+#: ../research/client/results.tsx
+msgid "Both are out of 100 and measure what the interviewer captured, not you. The raw score counts every fact once. The weighted score counts surface facts 1×, facts about how the work runs 2× and hidden know-how 3×."
+msgstr "Las dos son sobre 100 y miden lo que recogió el entrevistador, no a ti. La puntuación bruta cuenta cada hecho una vez. La puntuación ponderada cuenta los hechos superficiales 1×, los hechos sobre cómo funciona el trabajo 2× y el conocimiento oculto 3×."
 
 #: ../research/client/results.tsx
 msgid "Bottlenecks"
@@ -5658,10 +5665,6 @@ msgstr "Elige quién puede usar el agente."
 #: src/onboarding/leads-step.tsx
 msgid "Choose who to interview"
 msgstr "Elige a quién entrevistar"
-
-#: ../research/client/interview.tsx
-msgid "Choose who you’ll be: yourself, talking about your own work, or a fictional person whose background and facts you’re given."
-msgstr "Elige quién serás: tú, hablando de tu propio trabajo, o una persona ficticia de la que te damos el perfil y los hechos."
 
 #: src/workflows/start-run.tsx
 #: src/workflows/workflow-triggers.tsx
@@ -8206,8 +8209,8 @@ msgid "Editing a workflow"
 msgstr "Editando un flujo de trabajo"
 
 #: ../research/client/interview.tsx
-msgid "ElevenLabs processes your voice and Mistral reviews the transcript. Grasp researchers read your interview to improve the interviewer; nothing goes to your employer. Recording is optional, and you can delete the recordings or your whole interview at any time. Read the full <0>privacy page</0>."
-msgstr "ElevenLabs procesa tu voz y Mistral revisa la transcripción. Los investigadores de Grasp leen tu entrevista para mejorar al entrevistador; nada llega a tu empleador. La grabación es opcional, y puedes eliminar las grabaciones o toda tu entrevista en cualquier momento. Lee la <0>página de privacidad</0> completa."
+msgid "ElevenLabs processes your voice and Mistral reviews the transcript. Grasp researchers read your interview to improve the interviewer; nothing goes to your employer. If you play a fictional person, an AI review may also estimate how the role was played, for researchers only. Recording is optional, and you can delete the recordings or your whole interview at any time. Read the full <0>privacy page</0>."
+msgstr "ElevenLabs procesa tu voz y Mistral revisa la transcripción. Los investigadores de Grasp leen tu entrevista para mejorar al entrevistador; nada llega a tu empleador. Si interpretas a una persona ficticia, una revisión con IA también puede estimar cómo se interpretó el rol, solo para los investigadores. Grabar es opcional, y puedes eliminar las grabaciones o toda tu entrevista en cualquier momento. Lee la <0>página de privacidad</0> completa."
 
 #: src/brain/interview-links.tsx
 #: src/chat/draft-card.tsx
@@ -9468,6 +9471,10 @@ msgstr "Para {person}: {opening}"
 msgid "For {person}: {opening} · {last}"
 msgstr "Para {person}: {opening} · {last}"
 
+#: src/interview/role.tsx
+msgid "For {who}’s last question"
+msgstr "Para la última pregunta de {who}"
+
 #: src/connections/add-connector.tsx
 msgid "For a server inside your company's own network, with no public address."
 msgstr "Para un servidor dentro de la red propia de tu empresa, sin dirección pública."
@@ -9530,6 +9537,10 @@ msgstr "Para más tarde"
 #: src/settings/stephen-settings.tsx
 msgid "For Microsoft 365 and Google Workspace, Grasp asks each sign-in only for the access of the kinds that are on. What each tool may do in chats is chosen on each connection's page, under Connectors."
 msgstr "En Microsoft 365 y Google Workspace, Grasp pide a cada inicio de sesión solo el acceso de los tipos que están activados. Lo que cada herramienta puede hacer en los chats se elige en la página de cada conexión, en Conectores."
+
+#: ../research/client/info.tsx
+msgid "For newer roles, an AI review estimates how closely the answers followed the role and its style, how each fact came up and whether Stephen’s notes match what was said. Only Grasp researchers see these estimates. They can be wrong and are never used to judge you."
+msgstr "En los roles más nuevos, una revisión con IA estima hasta qué punto las respuestas siguieron el rol y su estilo, cómo surgió cada hecho y si las notas de Stephen coinciden con lo que se dijo. Solo los investigadores de Grasp ven estas estimaciones. Pueden equivocarse y nunca se usan para juzgarte."
 
 #: src/interview/research.tsx
 msgid "For people aged 18 or older. Taking part is optional. Grasp uses what you share only for this research, never to train AI models."
@@ -10444,16 +10455,16 @@ msgid "Grasp Research uses your address to send your link and keeps it no longer
 msgstr "Grasp Research usa tu dirección para enviarte el enlace y no la guarda más tiempo que tu entrevista. Decides si participas cuando abres el enlace. Más información sobre la <0>privacidad</0>."
 
 #: ../research/client/info.tsx
-msgid "Grasp researchers can read your transcript, facts and feedback as you go. Nothing goes to your employer or to any company’s Grasp."
-msgstr "Los investigadores de Grasp pueden leer tu transcripción, los hechos y tus comentarios a medida que avanzas. Nada llega a tu empleador ni al Grasp de ninguna empresa."
-
-#: ../research/client/info.tsx
-msgid "Grasp researchers compare interviewer versions over time on these results, your feedback and the transcripts. Results show only what the review found: nothing is estimated."
-msgstr "Los investigadores de Grasp comparan las versiones del entrevistador a lo largo del tiempo a partir de estos resultados, tus comentarios y las transcripciones. Los resultados muestran solo lo que encontró la revisión: no hay nada estimado."
+msgid "Grasp researchers can read your transcript, facts and feedback as you go. For fictional roles, only researchers can see estimates of how the role was played. They never use these estimates to judge you. Nothing goes to your employer or to any company’s Grasp."
+msgstr "Los investigadores de Grasp pueden leer tu transcripción, los hechos y tus comentarios a medida que avanzas. En los roles ficticios, solo los investigadores ven las estimaciones de cómo se interpretó el rol. Nunca las usan para juzgarte. Nada llega a tu empleador ni al Grasp de ninguna empresa."
 
 #: src/interview/research.tsx
 msgid "Grasp researchers read your transcript, facts and feedback. For your latest visit Grasp also keeps your screen size category, speaking time, pauses, overlap, response delays and any microphone or connection problems; these measurements contain no audio. Nothing goes to your employer or the Brain."
 msgstr "Los investigadores de Grasp leen tu transcripción, los hechos y tus comentarios. De tu última visita, Grasp también guarda la categoría de tamaño de tu pantalla, el tiempo de habla, las pausas, los solapamientos, los retrasos en las respuestas y cualquier problema con el micrófono o la conexión; estas mediciones no contienen audio. Nada llega a tu empleador ni al Cerebro."
+
+#: ../research/client/info.tsx
+msgid "Grasp researchers use results, feedback and transcripts to compare interviewer versions over time. If the review can’t give a score, we leave it blank."
+msgstr "Los investigadores de Grasp usan los resultados, los comentarios y las transcripciones para comparar versiones del entrevistador a lo largo del tiempo. Si la revisión no puede dar una puntuación, la dejamos en blanco."
 
 #: src/brain/interview-links.tsx
 msgid "Grasp sends no email here, so every link goes out by you: copy it, send it, then mark it as sent."
@@ -11018,6 +11029,10 @@ msgstr "Cómo tus conexiones alimentan el cerebro"
 msgid "How your people sign in"
 msgstr "Cómo inicia sesión tu gente"
 
+#: src/interview/role.tsx
+msgid "How your work goes"
+msgstr "Cómo funciona tu trabajo"
+
 #: src/connections/groups.ts
 msgctxt "kind of app"
 msgid "HR"
@@ -11194,9 +11209,17 @@ msgstr "Si no encuentras la respuesta, dilo e indica quién podría saberla."
 msgid "If you lose access to your link, or want your interview deleted, write to info@joingrasp.com."
 msgstr "Si pierdes el acceso a tu enlace o quieres que se elimine tu entrevista, escribe a info@joingrasp.com."
 
+#: ../research/client/info.tsx
+msgid "If you talk about your own work, you’ll see what the interviewer captured. For a fictional role, you’ll see which facts the interviewer found or missed. The raw score counts each fact once. Newer roles also have a weighted score that counts surface facts 1×, how the work runs 2× and hidden know-how 3×. Both scores measure the interviewer’s performance out of 100."
+msgstr "Si hablas de tu propio trabajo, verás lo que recogió el entrevistador. En un rol ficticio, verás qué hechos encontró o se le escaparon al entrevistador. La puntuación bruta cuenta cada hecho una vez. Los roles más nuevos tienen además una puntuación ponderada que cuenta los hechos superficiales 1×, cómo funciona el trabajo 2× y el conocimiento oculto 3×. Las dos puntuaciones miden el desempeño del entrevistador sobre 100."
+
 #: src/guest-sign-in.tsx
 msgid "If you were invited, a code is on its way to you. It works for five minutes."
 msgstr "Si te invitaron, tienes un código en camino. Sirve durante cinco minutos."
+
+#: src/interview/role.tsx
+msgid "Imagine someone asks “How was your weekend?”"
+msgstr "Imagina que alguien te pregunta «¿Qué tal el fin de semana?»"
 
 #: src/apps/app-data.tsx
 msgid "Import"
@@ -12005,6 +12028,10 @@ msgstr "Solo para ti"
 #: src/interview/guide.tsx
 msgid "Just talk, as you would to a colleague."
 msgstr "Habla sin más, como con un compañero."
+
+#: src/interview/role.tsx
+msgid "Keep answers short and share details only when asked. Say more when they ask you to."
+msgstr "Responde de forma breve y da detalles solo cuando te los pidan. Cuéntales más cuando te lo pidan."
 
 #: src/agents/agent-templates.ts
 msgid "Keep each meeting to a few lines."
@@ -16996,6 +17023,10 @@ msgstr "¿Prefieres escribir? Pulsa el botón marcado abajo en tu pantalla y pod
 msgid "Rather type? Press here."
 msgstr "¿Prefieres escribir? Pulsa aquí."
 
+#: ../research/client/results.tsx
+msgid "Raw score"
+msgstr "Puntuación bruta"
+
 #: src/settings/stephen-settings.tsx
 msgid "Reach others"
 msgstr "Contactar a otros"
@@ -18749,6 +18780,10 @@ msgstr "Disparador programado"
 #: ../research/client/results.tsx
 msgid "Score out of 100"
 msgstr "Puntuación sobre 100"
+
+#: ../research/client/results.tsx
+msgid "Scores out of 100"
+msgstr "Puntuaciones sobre 100"
 
 #: src/activity/audit-words.ts
 msgid "Sealed a release of an App"
@@ -20579,6 +20614,10 @@ msgstr "Pasos de dentro"
 msgid "Steps it tries"
 msgstr "Pasos que intenta"
 
+#: src/interview/role.tsx
+msgid "Stick to your role. If your notes don’t cover something, say you don’t know or aren’t sure."
+msgstr "Cíñete a tu rol. Si tus notas no cubren algo, di que no lo sabes o que no estás seguro."
+
 #: src/brain/atlas-map.ts
 #: src/brain/brain-lists.tsx
 #: src/brain/brain.ts
@@ -21008,6 +21047,10 @@ msgstr "Participar es opcional, y no empieza nada antes de que aceptes. Grasp us
 #: src/routes/_shell.connect-microsoft.tsx
 msgid "Taking you to the Microsoft sign-in…"
 msgstr "Te llevamos al inicio de sesión de Microsoft…"
+
+#: ../research/client/interview.tsx
+msgid "Talk about your own work or play a fictional role. We’ll give you a background, work notes and examples of how to answer."
+msgstr "Habla de tu propio trabajo o interpreta un rol ficticio. Te damos una trayectoria, notas de trabajo y ejemplos de cómo responder."
 
 #: ../research/client/enroll.tsx
 msgid "Talk about your real work. Share only what you’re comfortable with."
@@ -22325,6 +22368,10 @@ msgstr "El equipo en {field}"
 #: src/apps/reset-test-data.tsx
 msgid "The test data wasn't reset. Try again."
 msgstr "Los datos de prueba no se restablecieron. Inténtalo de nuevo."
+
+#: src/interview/role.tsx
+msgid "The tools you use"
+msgstr "Las herramientas que usas"
 
 #: src/workflows/workflow-menu.tsx
 msgid "The trigger can’t start this workflow."
@@ -24779,6 +24826,10 @@ msgstr "Usar el predeterminado"
 msgid "Use the work account your invitation was sent to."
 msgstr "Usa la cuenta de trabajo a la que se envió tu invitación."
 
+#: src/interview/role.tsx
+msgid "Use these notes when they fit. You don’t need to memorise them or cover everything. During the interview, open your role at the top of the screen for notes related to the last question."
+msgstr "Usa estas notas cuando encajen. No hace falta que las memorices ni que lo cubras todo. Durante la entrevista, abre tu rol en la parte superior de la pantalla para ver notas relacionadas con la última pregunta."
+
 #: src/onboarding/ai-choice.tsx
 msgid "Use your own API key"
 msgstr "Usar tu propia clave API"
@@ -25402,6 +25453,10 @@ msgstr "Formas de recopilar"
 msgid "Ways to begin"
 msgstr "Formas de empezar"
 
+#: src/interview/role.tsx
+msgid "We couldn’t find a close match. Check your notes below or say you don’t know."
+msgstr "No hemos encontrado nada parecido. Revisa tus notas más abajo o di que no lo sabes."
+
 #: src/error-words.ts
 msgid "We have no email address to remind you at. Your interview stays open: come back when it suits you."
 msgstr "No tenemos una dirección de correo para enviarte un recordatorio. Tu entrevista sigue abierta: vuelve cuando te venga bien."
@@ -25478,6 +25533,10 @@ msgstr "Reportero semanal"
 #: src/workflows/step-inspector.tsx
 msgid "Weeks"
 msgstr "Semanas"
+
+#: ../research/client/results.tsx
+msgid "Weighted score"
+msgstr "Puntuación ponderada"
 
 #: src/interview/words.ts
 msgid "Welcome back. {question}"
@@ -25567,11 +25626,16 @@ msgstr "Con lo que empieza cada chat de la empresa. Solo los administradores las
 msgid "What everyone in the company may read in the Brain, read only"
 msgstr "Lo que todos en la empresa pueden leer en el Cerebro, solo lectura"
 
+#: src/interview/role.tsx
+msgid "What experience taught you"
+msgstr "Lo que te ha enseñado la experiencia"
+
 #: src/brain/opportunity-drafts.ts
 msgid "What five or more of the team were seen doing:"
 msgstr "Lo que se vio hacer a cinco o más personas del equipo:"
 
 #: src/brain/work-knowledge.tsx
+#: src/interview/role.tsx
 msgid "What gets in the way"
 msgstr "Lo que estorba"
 
@@ -25935,10 +25999,6 @@ msgstr "Qué preguntarle cada vez"
 msgid "What to deliver"
 msgstr "Qué entregar"
 
-#: src/interview/role.tsx
-msgid "What to get across"
-msgstr "Qué transmitir"
-
 #: src/agents/agent-brief.ts
 msgid "What to look at"
 msgstr "Qué mirar"
@@ -26013,6 +26073,10 @@ msgstr "Lo que has aprobado está guardado. Ya han pasado los 7 días para añad
 msgid "What you asked to share"
 msgstr "Lo que pediste compartir"
 
+#: src/interview/role.tsx
+msgid "What you know"
+msgstr "Lo que sabes"
+
 #: src/brain/sources-page.tsx
 msgid "What you may read about “{asked}”"
 msgstr "Lo que puedes leer sobre «{asked}»"
@@ -26029,9 +26093,17 @@ msgstr "Lo que has compartido"
 msgid "What you wrote"
 msgstr "Lo que escribiste"
 
+#: src/interview/role.tsx
+msgid "What you’d change"
+msgstr "Lo que cambiarías"
+
 #: ../research/client/info.tsx
 msgid "What you’ll find here"
 msgstr "Qué encontrarás aquí"
+
+#: src/interview/role.tsx
+msgid "What you’re responsible for"
+msgstr "De qué eres responsable"
 
 #: src/routes/_shell.settings.instructions.tsx
 msgid "What your own chats with Grasp start with. Only you read them."
@@ -26121,6 +26193,10 @@ msgstr "Cuándo se envían los enlaces de las entrevistas"
 #: src/apps/field-editor.tsx
 msgid "When the linked record is deleted"
 msgstr "Cuando se elimina el registro enlazado"
+
+#: src/interview/role.tsx
+msgid "When things go differently"
+msgstr "Cuando las cosas salen de otra manera"
 
 #: src/brain/skill-doc-dialog.tsx
 msgid "When to use it, in one sentence."
@@ -26728,6 +26804,10 @@ msgstr "En curso"
 msgid "Working on it"
 msgstr "Trabajando en ello"
 
+#: src/interview/role.tsx
+msgid "Working with others"
+msgstr "Trabajar con otros"
+
 #: src/settings/ai-providers.tsx
 msgid "Works"
 msgstr "Funciona"
@@ -27006,6 +27086,10 @@ msgstr "Puedes compartir con uno de tus equipos, o con todos, cuando tenga tres 
 msgid "You can stop recording at any time from your private link. That deletes every recording of your interview and records nothing more, while your interview stays. Deleting your interview deletes its recordings too."
 msgstr "Puedes dejar de grabar en cualquier momento desde tu enlace privado. Así se eliminan todas las grabaciones de tu entrevista y no se graba nada más, mientras tu entrevista se conserva. Si eliminas tu entrevista, también se eliminan sus grabaciones."
 
+#: ../research/client/info.tsx
+msgid "You can talk about your own work or play a fictional role. You’ll get a background, work notes and a way to answer — open, reserved or distracted. Draw on the notes in your own words. Stephen gets the basic job profile only. Your background and notes stay private during the conversation."
+msgstr "Puedes hablar de tu propio trabajo o interpretar un rol ficticio. Recibes una trayectoria, notas de trabajo y una forma de responder: abierta, reservada o distraída. Apóyate en las notas con tus propias palabras. Stephen solo recibe el perfil básico del puesto. Tu trayectoria y tus notas siguen siendo privadas durante la conversación."
+
 #: src/error-words.ts
 msgid "You can't confirm an answer right now. Reload the page to answer again."
 msgstr "Ahora no puedes confirmar una respuesta. Vuelve a cargar la página para responder de nuevo."
@@ -27065,10 +27149,6 @@ msgstr "No tienes acceso a esto."
 #: src/error-words.ts
 msgid "You don't have permission to do this."
 msgstr "No tienes permiso para hacer esto."
-
-#: ../research/client/info.tsx
-msgid "You either talk about your own work, or play a fictional person. A fictional person comes with a background and a list of facts about their work, and you’re asked to play them in a set manner: open, reserved or distracted."
-msgstr "Puedes hablar de tu propio trabajo o interpretar a una persona ficticia. Una persona ficticia viene con un perfil y una lista de hechos sobre su trabajo, y se te pide que la interpretes de una manera concreta: abierta, reservada o distraída."
 
 #: ../research/client/enroll.tsx
 msgid "You get their background and facts once you open your link."
@@ -27155,6 +27235,10 @@ msgstr "Te retiraste. Lo que el Cerebro guardó de ello se está eliminando."
 #: src/connections/recommended-apps.tsx
 msgid "You work in {name}"
 msgstr "Trabajas en {name}"
+
+#: src/interview/research.tsx
+msgid "You’ll play a fictional person. Stephen is told only who they are and where they work, never their background or notes. After the interview, an AI review estimates whether your answers followed the role and its style, how each fact came up and whether Stephen’s notes match what you said. Only Grasp researchers see these estimates. They can be wrong and are never used to judge you."
+msgstr "Vas a interpretar a una persona ficticia. A Stephen solo se le dice quién es y dónde trabaja, nunca su trayectoria ni sus notas. Después de la entrevista, una revisión con IA estima si tus respuestas siguieron el rol y su estilo, cómo surgió cada hecho y si las notas de Stephen coinciden con lo que dijiste. Solo los investigadores de Grasp ven estas estimaciones. Pueden equivocarse y nunca se usan para juzgarte."
 
 #: src/chat/answer-words.tsx
 msgid "You’re about to visit an external website."
@@ -27257,6 +27341,10 @@ msgstr "Tu clave API está conectada."
 #: src/onboarding/setup-steps.tsx
 msgid "Your API key is working. The AI is ready."
 msgstr "Tu clave API funciona. La IA está lista."
+
+#: src/interview/role.tsx
+msgid "Your background"
+msgstr "Tu trayectoria"
 
 #: src/error-words.ts
 msgid "Your brief is already being made. Wait a moment, then open Home again."
@@ -27519,6 +27607,10 @@ msgstr "Tu propia clave está conectada y funciona. Puedes mantenerla o cambiarl
 msgid "Your own mail and calendar."
 msgstr "Tu propio correo y calendario."
 
+#: src/interview/role.tsx
+msgid "Your own ways around things"
+msgstr "Tus propios trucos"
+
 #: src/brain/memory-words.tsx
 #: src/brain/sources-page.tsx
 msgid "Your own word"
@@ -27653,6 +27745,10 @@ msgstr "Tu versión funciona con datos de prueba que solo ven quienes crean la A
 #: src/interview/start.tsx
 msgid "Your voice isn’t saved, only the text."
 msgstr "Tu voz no se guarda, solo el texto."
+
+#: src/interview/role.tsx
+msgid "Your whole role"
+msgstr "Tu rol completo"
 
 #: ../research/client/results.tsx
 msgid "Your work map"

@@ -32,6 +32,18 @@ msgstr "“{text}”"
 msgid "“{word}” is already added."
 msgstr "“{word}” is already added."
 
+#: src/interview/role.tsx
+msgid "“Fine, thanks.” If they ask what you did, add “We went to the coast.”"
+msgstr "“Fine, thanks.” If they ask what you did, add “We went to the coast.”"
+
+#: src/interview/role.tsx
+msgid "“Good, yes… sorry, I was just reading something. What did you ask? Oh, the weekend. We went to the coast.”"
+msgstr "“Good, yes… sorry, I was just reading something. What did you ask? Oh, the weekend. We went to the coast.”"
+
+#: src/interview/role.tsx
+msgid "“Good! We went to the coast on Saturday. It was windy, so we ended up in a café for hours, and on Sunday I finally fixed my bike.”"
+msgstr "“Good! We went to the coast on Saturday. It was windy, so we ended up in a café for hours, and on Sunday I finally fixed my bike.”"
+
 #: src/frame/ui-words.tsx
 msgid "(opens in a new tab)"
 msgstr "(opens in a new tab)"
@@ -3008,10 +3020,6 @@ msgstr "After a Grasp update your team's version no longer opens. Publishing it 
 msgid "After step {position}, some go to {system}: {step}"
 msgstr "After step {position}, some go to {system}: {step}"
 
-#: ../research/client/info.tsx
-msgid "After the interview, Grasp reviews the transcript. For a fictional person, the review compares what the interviewer found with the person’s facts: what it found, what it missed, and a score out of 100. For your own work, it lists what the interviewer noted."
-msgstr "After the interview, Grasp reviews the transcript. For a fictional person, the review compares what the interviewer found with the person’s facts: what it found, what it missed, and a score out of 100. For your own work, it lists what the interviewer noted."
-
 #: src/activity/audit-event.tsx
 #: src/connections/app/words.ts
 #: src/routes/_shell.agents.$agent.tsx
@@ -3562,12 +3570,12 @@ msgid "Answer actions"
 msgstr "Answer actions"
 
 #: src/interview/role.tsx
-msgid "Answer as {name} would, in your own words. Bring up what to get across when it fits. You can read this again during the interview."
-msgstr "Answer as {name} would, in your own words. Bring up what to get across when it fits. You can read this again during the interview."
-
-#: src/interview/role.tsx
 msgid "Answer as {name} would, in your own words. The interview goes on meanwhile."
 msgstr "Answer as {name} would, in your own words. The interview goes on meanwhile."
+
+#: src/interview/role.tsx
+msgid "Answer as {name} would, in your own words. You can read this again during the interview."
+msgstr "Answer as {name} would, in your own words. You can read this again during the interview."
 
 #: src/agents/agent-templates.ts
 msgid "Answer in a few sentences, in plain words."
@@ -4479,7 +4487,6 @@ msgstr "Back to workflow"
 msgid "Back to your version"
 msgstr "Back to your version"
 
-#: src/interview/role.tsx
 #: src/settings/backdrop-settings.tsx
 msgid "Background"
 msgstr "Background"
@@ -4508,16 +4515,12 @@ msgid "Bcc"
 msgstr "Bcc"
 
 #: src/interview/role.tsx
-msgid "Be a little distracted, as on a busy day. Drift off now and then."
-msgstr "Be a little distracted, as on a busy day. Drift off now and then."
+msgid "Be a little distracted, as on a busy day. Now and then lose your thread or ask them to repeat the question, then answer it."
+msgstr "Be a little distracted, as on a busy day. Now and then lose your thread or ask them to repeat the question, then answer it."
 
 #: src/interview/role.tsx
-msgid "Be open and talkative. Share details freely."
-msgstr "Be open and talkative. Share details freely."
-
-#: src/interview/role.tsx
-msgid "Be reserved. Keep answers short and share details only when asked."
-msgstr "Be reserved. Keep answers short and share details only when asked."
+msgid "Be open and talkative. Share details freely, say why things are the way they are, and bring up related things yourself."
+msgstr "Be open and talkative. Share details freely, say why things are the way they are, and bring up related things yourself."
 
 #: src/frame/ui-words.tsx
 msgctxt "a change's old side"
@@ -4597,6 +4600,10 @@ msgstr "Blockers"
 #: src/brain/goals-editor.tsx
 msgid "Board goals"
 msgstr "Board goals"
+
+#: ../research/client/results.tsx
+msgid "Both are out of 100 and measure what the interviewer captured, not you. The raw score counts every fact once. The weighted score counts surface facts 1×, facts about how the work runs 2× and hidden know-how 3×."
+msgstr "Both are out of 100 and measure what the interviewer captured, not you. The raw score counts every fact once. The weighted score counts surface facts 1×, facts about how the work runs 2× and hidden know-how 3×."
 
 #: ../research/client/results.tsx
 msgid "Bottlenecks"
@@ -5658,10 +5665,6 @@ msgstr "Choose who can use the agent."
 #: src/onboarding/leads-step.tsx
 msgid "Choose who to interview"
 msgstr ""
-
-#: ../research/client/interview.tsx
-msgid "Choose who you’ll be: yourself, talking about your own work, or a fictional person whose background and facts you’re given."
-msgstr "Choose who you’ll be: yourself, talking about your own work, or a fictional person whose background and facts you’re given."
 
 #: src/workflows/start-run.tsx
 #: src/workflows/workflow-triggers.tsx
@@ -8206,8 +8209,8 @@ msgid "Editing a workflow"
 msgstr "Editing a workflow"
 
 #: ../research/client/interview.tsx
-msgid "ElevenLabs processes your voice and Mistral reviews the transcript. Grasp researchers read your interview to improve the interviewer; nothing goes to your employer. Recording is optional, and you can delete the recordings or your whole interview at any time. Read the full <0>privacy page</0>."
-msgstr "ElevenLabs processes your voice and Mistral reviews the transcript. Grasp researchers read your interview to improve the interviewer; nothing goes to your employer. Recording is optional, and you can delete the recordings or your whole interview at any time. Read the full <0>privacy page</0>."
+msgid "ElevenLabs processes your voice and Mistral reviews the transcript. Grasp researchers read your interview to improve the interviewer; nothing goes to your employer. If you play a fictional person, an AI review may also estimate how the role was played, for researchers only. Recording is optional, and you can delete the recordings or your whole interview at any time. Read the full <0>privacy page</0>."
+msgstr "ElevenLabs processes your voice and Mistral reviews the transcript. Grasp researchers read your interview to improve the interviewer; nothing goes to your employer. If you play a fictional person, an AI review may also estimate how the role was played, for researchers only. Recording is optional, and you can delete the recordings or your whole interview at any time. Read the full <0>privacy page</0>."
 
 #: src/brain/interview-links.tsx
 #: src/chat/draft-card.tsx
@@ -9468,6 +9471,10 @@ msgstr "For {person}: {opening}"
 msgid "For {person}: {opening} · {last}"
 msgstr "For {person}: {opening} · {last}"
 
+#: src/interview/role.tsx
+msgid "For {who}’s last question"
+msgstr "For {who}’s last question"
+
 #: src/connections/add-connector.tsx
 msgid "For a server inside your company's own network, with no public address."
 msgstr "For a server inside your company's own network, with no public address."
@@ -9530,6 +9537,10 @@ msgstr "For later"
 #: src/settings/stephen-settings.tsx
 msgid "For Microsoft 365 and Google Workspace, Grasp asks each sign-in only for the access of the kinds that are on. What each tool may do in chats is chosen on each connection's page, under Connectors."
 msgstr "For Microsoft 365 and Google Workspace, Grasp asks each sign-in only for the access of the kinds that are on. What each tool may do in chats is chosen on each connection's page, under Connectors."
+
+#: ../research/client/info.tsx
+msgid "For newer roles, an AI review estimates how closely the answers followed the role and its style, how each fact came up and whether Stephen’s notes match what was said. Only Grasp researchers see these estimates. They can be wrong and are never used to judge you."
+msgstr "For newer roles, an AI review estimates how closely the answers followed the role and its style, how each fact came up and whether Stephen’s notes match what was said. Only Grasp researchers see these estimates. They can be wrong and are never used to judge you."
 
 #: src/interview/research.tsx
 msgid "For people aged 18 or older. Taking part is optional. Grasp uses what you share only for this research, never to train AI models."
@@ -10444,16 +10455,16 @@ msgid "Grasp Research uses your address to send your link and keeps it no longer
 msgstr "Grasp Research uses your address to send your link and keeps it no longer than your interview. You decide whether to take part when you open the link. Read more about <0>privacy</0>."
 
 #: ../research/client/info.tsx
-msgid "Grasp researchers can read your transcript, facts and feedback as you go. Nothing goes to your employer or to any company’s Grasp."
-msgstr "Grasp researchers can read your transcript, facts and feedback as you go. Nothing goes to your employer or to any company’s Grasp."
-
-#: ../research/client/info.tsx
-msgid "Grasp researchers compare interviewer versions over time on these results, your feedback and the transcripts. Results show only what the review found: nothing is estimated."
-msgstr "Grasp researchers compare interviewer versions over time on these results, your feedback and the transcripts. Results show only what the review found: nothing is estimated."
+msgid "Grasp researchers can read your transcript, facts and feedback as you go. For fictional roles, only researchers can see estimates of how the role was played. They never use these estimates to judge you. Nothing goes to your employer or to any company’s Grasp."
+msgstr "Grasp researchers can read your transcript, facts and feedback as you go. For fictional roles, only researchers can see estimates of how the role was played. They never use these estimates to judge you. Nothing goes to your employer or to any company’s Grasp."
 
 #: src/interview/research.tsx
 msgid "Grasp researchers read your transcript, facts and feedback. For your latest visit Grasp also keeps your screen size category, speaking time, pauses, overlap, response delays and any microphone or connection problems; these measurements contain no audio. Nothing goes to your employer or the Brain."
 msgstr "Grasp researchers read your transcript, facts and feedback. For your latest visit Grasp also keeps your screen size category, speaking time, pauses, overlap, response delays and any microphone or connection problems; these measurements contain no audio. Nothing goes to your employer or the Brain."
+
+#: ../research/client/info.tsx
+msgid "Grasp researchers use results, feedback and transcripts to compare interviewer versions over time. If the review can’t give a score, we leave it blank."
+msgstr "Grasp researchers use results, feedback and transcripts to compare interviewer versions over time. If the review can’t give a score, we leave it blank."
 
 #: src/brain/interview-links.tsx
 msgid "Grasp sends no email here, so every link goes out by you: copy it, send it, then mark it as sent."
@@ -11018,6 +11029,10 @@ msgstr "How your connections feed the Brain"
 msgid "How your people sign in"
 msgstr "How your people sign in"
 
+#: src/interview/role.tsx
+msgid "How your work goes"
+msgstr "How your work goes"
+
 #: src/connections/groups.ts
 msgctxt "kind of app"
 msgid "HR"
@@ -11194,9 +11209,17 @@ msgstr "If you can't find the answer, say so and say who might know."
 msgid "If you lose access to your link, or want your interview deleted, write to info@joingrasp.com."
 msgstr "If you lose access to your link, or want your interview deleted, write to info@joingrasp.com."
 
+#: ../research/client/info.tsx
+msgid "If you talk about your own work, you’ll see what the interviewer captured. For a fictional role, you’ll see which facts the interviewer found or missed. The raw score counts each fact once. Newer roles also have a weighted score that counts surface facts 1×, how the work runs 2× and hidden know-how 3×. Both scores measure the interviewer’s performance out of 100."
+msgstr "If you talk about your own work, you’ll see what the interviewer captured. For a fictional role, you’ll see which facts the interviewer found or missed. The raw score counts each fact once. Newer roles also have a weighted score that counts surface facts 1×, how the work runs 2× and hidden know-how 3×. Both scores measure the interviewer’s performance out of 100."
+
 #: src/guest-sign-in.tsx
 msgid "If you were invited, a code is on its way to you. It works for five minutes."
 msgstr "If you were invited, a code is on its way to you. It works for five minutes."
+
+#: src/interview/role.tsx
+msgid "Imagine someone asks “How was your weekend?”"
+msgstr "Imagine someone asks “How was your weekend?”"
 
 #: src/apps/app-data.tsx
 msgid "Import"
@@ -12005,6 +12028,10 @@ msgstr "Just for you"
 #: src/interview/guide.tsx
 msgid "Just talk, as you would to a colleague."
 msgstr "Just talk, as you would to a colleague."
+
+#: src/interview/role.tsx
+msgid "Keep answers short and share details only when asked. Say more when they ask you to."
+msgstr "Keep answers short and share details only when asked. Say more when they ask you to."
 
 #: src/agents/agent-templates.ts
 msgid "Keep each meeting to a few lines."
@@ -16996,6 +17023,10 @@ msgstr "Rather type? Click the button marked at the bottom of your screen, and y
 msgid "Rather type? Press here."
 msgstr "Rather type? Press here."
 
+#: ../research/client/results.tsx
+msgid "Raw score"
+msgstr "Raw score"
+
 #: src/settings/stephen-settings.tsx
 msgid "Reach others"
 msgstr "Reach others"
@@ -18749,6 +18780,10 @@ msgstr "Schedule trigger"
 #: ../research/client/results.tsx
 msgid "Score out of 100"
 msgstr "Score out of 100"
+
+#: ../research/client/results.tsx
+msgid "Scores out of 100"
+msgstr "Scores out of 100"
 
 #: src/activity/audit-words.ts
 msgid "Sealed a release of an App"
@@ -20579,6 +20614,10 @@ msgstr "Steps inside"
 msgid "Steps it tries"
 msgstr "Steps it tries"
 
+#: src/interview/role.tsx
+msgid "Stick to your role. If your notes don’t cover something, say you don’t know or aren’t sure."
+msgstr "Stick to your role. If your notes don’t cover something, say you don’t know or aren’t sure."
+
 #: src/brain/atlas-map.ts
 #: src/brain/brain-lists.tsx
 #: src/brain/brain.ts
@@ -21008,6 +21047,10 @@ msgstr "Taking part is optional, and nothing starts before you agree. Grasp uses
 #: src/routes/_shell.connect-microsoft.tsx
 msgid "Taking you to the Microsoft sign-in…"
 msgstr "Taking you to the Microsoft sign-in…"
+
+#: ../research/client/interview.tsx
+msgid "Talk about your own work or play a fictional role. We’ll give you a background, work notes and examples of how to answer."
+msgstr "Talk about your own work or play a fictional role. We’ll give you a background, work notes and examples of how to answer."
 
 #: ../research/client/enroll.tsx
 msgid "Talk about your real work. Share only what you’re comfortable with."
@@ -22325,6 +22368,10 @@ msgstr "The team in {field}"
 #: src/apps/reset-test-data.tsx
 msgid "The test data wasn't reset. Try again."
 msgstr "The test data wasn't reset. Try again."
+
+#: src/interview/role.tsx
+msgid "The tools you use"
+msgstr "The tools you use"
 
 #: src/workflows/workflow-menu.tsx
 msgid "The trigger can’t start this workflow."
@@ -24779,6 +24826,10 @@ msgstr "Use the default"
 msgid "Use the work account your invitation was sent to."
 msgstr "Use the work account your invitation was sent to."
 
+#: src/interview/role.tsx
+msgid "Use these notes when they fit. You don’t need to memorise them or cover everything. During the interview, open your role at the top of the screen for notes related to the last question."
+msgstr "Use these notes when they fit. You don’t need to memorise them or cover everything. During the interview, open your role at the top of the screen for notes related to the last question."
+
 #: src/onboarding/ai-choice.tsx
 msgid "Use your own API key"
 msgstr "Use your own API key"
@@ -25402,6 +25453,10 @@ msgstr "Ways of collecting"
 msgid "Ways to begin"
 msgstr "Ways to begin"
 
+#: src/interview/role.tsx
+msgid "We couldn’t find a close match. Check your notes below or say you don’t know."
+msgstr "We couldn’t find a close match. Check your notes below or say you don’t know."
+
 #: src/error-words.ts
 msgid "We have no email address to remind you at. Your interview stays open: come back when it suits you."
 msgstr "We have no email address to remind you at. Your interview stays open: come back when it suits you."
@@ -25478,6 +25533,10 @@ msgstr "Weekly reporter"
 #: src/workflows/step-inspector.tsx
 msgid "Weeks"
 msgstr "Weeks"
+
+#: ../research/client/results.tsx
+msgid "Weighted score"
+msgstr "Weighted score"
 
 #: src/interview/words.ts
 msgid "Welcome back. {question}"
@@ -25567,11 +25626,16 @@ msgstr "What every chat in the company starts with. Only admins change them."
 msgid "What everyone in the company may read in the Brain, read only"
 msgstr "What everyone in the company may read in the Brain, read only"
 
+#: src/interview/role.tsx
+msgid "What experience taught you"
+msgstr "What experience taught you"
+
 #: src/brain/opportunity-drafts.ts
 msgid "What five or more of the team were seen doing:"
 msgstr "What five or more of the team were seen doing:"
 
 #: src/brain/work-knowledge.tsx
+#: src/interview/role.tsx
 msgid "What gets in the way"
 msgstr "What gets in the way"
 
@@ -25935,10 +25999,6 @@ msgstr "What to ask it each time"
 msgid "What to deliver"
 msgstr "What to deliver"
 
-#: src/interview/role.tsx
-msgid "What to get across"
-msgstr "What to get across"
-
 #: src/agents/agent-brief.ts
 msgid "What to look at"
 msgstr "What to look at"
@@ -26013,6 +26073,10 @@ msgstr "What you approved is saved. The 7 days to add something or delete it hav
 msgid "What you asked to share"
 msgstr "What you asked to share"
 
+#: src/interview/role.tsx
+msgid "What you know"
+msgstr "What you know"
+
 #: src/brain/sources-page.tsx
 msgid "What you may read about “{asked}”"
 msgstr "What you may read about “{asked}”"
@@ -26029,9 +26093,17 @@ msgstr "What you shared"
 msgid "What you wrote"
 msgstr "What you wrote"
 
+#: src/interview/role.tsx
+msgid "What you’d change"
+msgstr "What you’d change"
+
 #: ../research/client/info.tsx
 msgid "What you’ll find here"
 msgstr "What you’ll find here"
+
+#: src/interview/role.tsx
+msgid "What you’re responsible for"
+msgstr "What you’re responsible for"
 
 #: src/routes/_shell.settings.instructions.tsx
 msgid "What your own chats with Grasp start with. Only you read them."
@@ -26121,6 +26193,10 @@ msgstr ""
 #: src/apps/field-editor.tsx
 msgid "When the linked record is deleted"
 msgstr "When the linked record is deleted"
+
+#: src/interview/role.tsx
+msgid "When things go differently"
+msgstr "When things go differently"
 
 #: src/brain/skill-doc-dialog.tsx
 msgid "When to use it, in one sentence."
@@ -26728,6 +26804,10 @@ msgstr "Working"
 msgid "Working on it"
 msgstr "Working on it"
 
+#: src/interview/role.tsx
+msgid "Working with others"
+msgstr "Working with others"
+
 #: src/settings/ai-providers.tsx
 msgid "Works"
 msgstr "Works"
@@ -27006,6 +27086,10 @@ msgstr "You can share with a team of yours, or with everyone, once it has three 
 msgid "You can stop recording at any time from your private link. That deletes every recording of your interview and records nothing more, while your interview stays. Deleting your interview deletes its recordings too."
 msgstr "You can stop recording at any time from your private link. That deletes every recording of your interview and records nothing more, while your interview stays. Deleting your interview deletes its recordings too."
 
+#: ../research/client/info.tsx
+msgid "You can talk about your own work or play a fictional role. You’ll get a background, work notes and a way to answer — open, reserved or distracted. Draw on the notes in your own words. Stephen gets the basic job profile only. Your background and notes stay private during the conversation."
+msgstr "You can talk about your own work or play a fictional role. You’ll get a background, work notes and a way to answer — open, reserved or distracted. Draw on the notes in your own words. Stephen gets the basic job profile only. Your background and notes stay private during the conversation."
+
 #: src/error-words.ts
 msgid "You can't confirm an answer right now. Reload the page to answer again."
 msgstr "You can't confirm an answer right now. Reload the page to answer again."
@@ -27065,10 +27149,6 @@ msgstr "You don't have access to this."
 #: src/error-words.ts
 msgid "You don't have permission to do this."
 msgstr "You don't have permission to do this."
-
-#: ../research/client/info.tsx
-msgid "You either talk about your own work, or play a fictional person. A fictional person comes with a background and a list of facts about their work, and you’re asked to play them in a set manner: open, reserved or distracted."
-msgstr "You either talk about your own work, or play a fictional person. A fictional person comes with a background and a list of facts about their work, and you’re asked to play them in a set manner: open, reserved or distracted."
 
 #: ../research/client/enroll.tsx
 msgid "You get their background and facts once you open your link."
@@ -27155,6 +27235,10 @@ msgstr "You withdrew. What the Brain kept of it is being removed."
 #: src/connections/recommended-apps.tsx
 msgid "You work in {name}"
 msgstr "You work in {name}"
+
+#: src/interview/research.tsx
+msgid "You’ll play a fictional person. Stephen is told only who they are and where they work, never their background or notes. After the interview, an AI review estimates whether your answers followed the role and its style, how each fact came up and whether Stephen’s notes match what you said. Only Grasp researchers see these estimates. They can be wrong and are never used to judge you."
+msgstr "You’ll play a fictional person. Stephen is told only who they are and where they work, never their background or notes. After the interview, an AI review estimates whether your answers followed the role and its style, how each fact came up and whether Stephen’s notes match what you said. Only Grasp researchers see these estimates. They can be wrong and are never used to judge you."
 
 #: src/chat/answer-words.tsx
 msgid "You’re about to visit an external website."
@@ -27257,6 +27341,10 @@ msgstr "Your API key is connected."
 #: src/onboarding/setup-steps.tsx
 msgid "Your API key is working. The AI is ready."
 msgstr "Your API key is working. The AI is ready."
+
+#: src/interview/role.tsx
+msgid "Your background"
+msgstr "Your background"
 
 #: src/error-words.ts
 msgid "Your brief is already being made. Wait a moment, then open Home again."
@@ -27519,6 +27607,10 @@ msgstr "Your own key is connected and works. You can keep it, or change it here.
 msgid "Your own mail and calendar."
 msgstr "Your own mail and calendar."
 
+#: src/interview/role.tsx
+msgid "Your own ways around things"
+msgstr "Your own ways around things"
+
 #: src/brain/memory-words.tsx
 #: src/brain/sources-page.tsx
 msgid "Your own word"
@@ -27653,6 +27745,10 @@ msgstr "Your version runs on test data that only its builders see. What your tea
 #: src/interview/start.tsx
 msgid "Your voice isn’t saved, only the text."
 msgstr "Your voice isn’t saved, only the text."
+
+#: src/interview/role.tsx
+msgid "Your whole role"
+msgstr "Your whole role"
 
 #: ../research/client/results.tsx
 msgid "Your work map"

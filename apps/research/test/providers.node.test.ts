@@ -1,11 +1,14 @@
 import { productionInterviewAgent } from "@grasp-os/shared/interview-context";
 import {
+  factDepths,
+  personaTopics,
   personaInputSchema,
   personaVariants,
 } from "@grasp-os/shared/interview-lab";
 import type { LabInvite, PersonaVersion } from "@grasp-os/shared/interview-lab";
 import type { InterviewProgress } from "@grasp-os/shared/interview-links";
 import type { VoiceOpen } from "@grasp-os/shared/interview-voice";
+import { log } from "@grasp-os/shared/log";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 import { z } from "zod";
 
@@ -95,6 +98,8 @@ const completion = (findings: unknown, matches?: unknown) =>
 
 const persona: PersonaVersion = {
   ...personaInputSchema.parse(seedPersonas[0]),
+  factGuides: undefined,
+  facts: ["Routes", "The lead checks the pallet count."],
   id: "ea865156-3e2e-462e-9243-96d6e44d1645",
   version: 1,
   archived: false,
@@ -125,7 +130,14 @@ describe("research assessments", () => {
     for (const input of seedPersonas) {
       const parsed = personaInputSchema.parse(input);
       names.add(parsed.name);
-      expect(new Set(parsed.facts).size).toBe(6);
+      expect(parsed.facts.length).toBeGreaterThanOrEqual(25);
+      expect(new Set(parsed.facts).size).toBe(parsed.facts.length);
+      expect(
+        new Set(parsed.factGuides?.map(({ topic }) => topic))
+      ).toStrictEqual(new Set(personaTopics));
+      expect(
+        new Set(parsed.factGuides?.map(({ depth }) => depth))
+      ).toStrictEqual(new Set(factDepths));
     }
     expect(names.size).toBe(30);
   });
@@ -379,7 +391,7 @@ describe("lab providers", () => {
     ).toStrictEqual({
       discovered: [persona.facts[1]],
       missed: persona.facts.filter((_, index) => index !== 1),
-      score: 17,
+      score: 50,
       pending: false,
       suggestions: [],
     });
@@ -402,6 +414,204 @@ describe("lab providers", () => {
     await expect(
       evaluateInterview(env, "own", readBack, [corrected.id], persona)
     ).rejects.toThrow("Could not review");
+  });
+
+  const guided: PersonaVersion = {
+    ...persona,
+    factGuides: [
+      { topic: "workflow", depth: "surface" },
+      { topic: "handoffs", depth: "hidden" },
+    ],
+  };
+  const transcript: InterviewProgress = {
+    ...readBack,
+    lines: [
+      ...progress.lines,
+      { from: "person", text: approved.text },
+      { from: "stephen", text: "What happens next?" },
+      { from: "person", text: "", removed: true },
+      { from: "person", text: "   " },
+    ],
+    facts: [
+      ...readBack.facts,
+      { ...approved, id: "f6" },
+      { ...approved, id: "f7", text: "We never count pallets." },
+    ],
+  };
+  const match = {
+    target: 1,
+    evidence: 0,
+    discovery: "prompted",
+    answer: 3,
+    question: 2,
+  };
+  const statement = { evidence: 0, verdict: "supported", line: 3 };
+  const accuracy = [
+    statement,
+    { evidence: 1, verdict: "uncertain", line: null },
+    { evidence: 2, verdict: "unsupported", line: 3 },
+  ];
+  const gradeRole = (fields: object) =>
+    respond({
+      choices: [
+        {
+          finish_reason: "stop",
+          message: {
+            content: JSON.stringify({
+              ...review,
+              findings: [finding],
+              adherence: { rating: "mixed", lines: [1, 3] },
+              consistency: { rating: "consistent", lines: [3] },
+              accuracy,
+              matches: [match],
+              ...fields,
+            }),
+          },
+        },
+      ],
+    });
+  const evaluateRole = async () =>
+    await evaluateInterview(
+      env,
+      "own",
+      transcript,
+      [corrected.id],
+      guided,
+      "reserved"
+    );
+
+  it("reviews distinct interviewer statements independently of approved discovery and role fit", async () => {
+    const request = gradeRole({});
+    const result = await evaluateRole();
+    expect(result).toStrictEqual({
+      review,
+      findings: [finding],
+      discovered: [1],
+      roleReview: {
+        adherence: "mixed",
+        consistency: "consistent",
+        volunteered: 0,
+        prompted: 1,
+        probed: 0,
+        unclassified: 0,
+        supported: 1,
+        unsupported: 1,
+        uncertain: 1,
+      },
+    });
+    expect(
+      assessmentOf(transcript, guided, result.discovered, false)
+    ).toMatchObject({ score: 50, weightedScore: 75 });
+    expect(request).toHaveBeenCalledOnce();
+    const payload = z
+      .object({
+        max_tokens: z.number().gte(4096),
+        messages: z.tuple([z.unknown(), z.object({ content: z.string() })]),
+      })
+      .parse(JSON.parse(z.string().parse(request.mock.calls[0]?.[1]?.body)));
+    expect(JSON.parse(payload.messages[1].content)).toMatchObject({
+      variant: "reserved",
+      targets: guided.facts,
+      captured: [
+        { text: approved.text, approved: true },
+        { text: "Unconfirmed", approved: false },
+        { text: "We never count pallets.", approved: true },
+      ],
+    });
+  });
+
+  it("leaves estimates unknown when participant speech is missing", async () => {
+    const unclear = { rating: "unclear", lines: [] };
+    gradeRole({
+      adherence: unclear,
+      consistency: unclear,
+      matches: [],
+      accuracy: accuracy.map(({ evidence }) => ({
+        evidence,
+        verdict: "uncertain",
+        line: null,
+      })),
+    });
+    const silent = {
+      ...transcript,
+      lines: transcript.lines.map((line) =>
+        line.from === "person" ? { ...line, text: "" } : line
+      ),
+    };
+    const result = await evaluateInterview(
+      env,
+      "own",
+      silent,
+      [corrected.id],
+      guided,
+      "open"
+    );
+    expect(result.roleReview).toMatchObject({
+      adherence: "unclear",
+      consistency: "unclear",
+      uncertain: 3,
+      supported: 0,
+      unsupported: 0,
+    });
+    expect(
+      assessmentOf(silent, guided, result.discovered, false)
+    ).toMatchObject({ score: 0, weightedScore: 0 });
+    expect(assessmentOf(silent, guided, undefined, false)).not.toHaveProperty(
+      "weightedScore"
+    );
+  });
+
+  it.each([
+    { discovery: "probed", answer: 3, question: 2 },
+    { discovery: "volunteered", answer: 1, question: null },
+    { discovery: "unclassified", answer: null, question: null },
+  ])("counts $discovery discoveries", async (source) => {
+    gradeRole({ matches: [{ ...match, ...source }] });
+    await expect(evaluateRole()).resolves.toMatchObject({
+      roleReview: { [source.discovery]: 1 },
+    });
+  });
+
+  it("reports evidence failures with a fixed reason and no interview data", async () => {
+    const warning = vi.spyOn(log, "warn").mockImplementation(() => {});
+    gradeRole({ matches: [{ ...match, evidence: 2 }] });
+    await expect(evaluateRole()).rejects.toThrow("Could not review");
+    expect(warning.mock.calls).toStrictEqual([
+      ["research.invalid_evidence", { reason: "unsubstantiated_discovery" }],
+    ]);
+  });
+
+  it.each([
+    { matches: [match, match] },
+    { matches: [{ ...match, target: 2 }] },
+    { matches: [{ ...match, evidence: 1 }] },
+    { matches: [{ ...match, evidence: 2 }] },
+    {
+      accuracy: [
+        { ...statement, verdict: "uncertain", line: null },
+        ...accuracy.slice(1),
+      ],
+    },
+    { matches: [{ ...match, evidence: 3 }] },
+    { matches: [{ ...match, answer: 2 }] },
+    { matches: [{ ...match, answer: 5 }] },
+    { matches: [{ ...match, answer: 6 }] },
+    { matches: [{ ...match, question: 0 }] },
+    { matches: [{ ...match, question: 1 }] },
+    { matches: [{ ...match, question: 4 }] },
+    { matches: [{ ...match, discovery: "volunteered" }] },
+    { adherence: { rating: "consistent", lines: [] } },
+    { adherence: { rating: "mixed", lines: [1, 1] } },
+    { consistency: { rating: "mixed", lines: [2] } },
+    { accuracy: [statement, ...accuracy] },
+    { accuracy: accuracy.slice(1) },
+    { accuracy: [{ ...statement, line: 2 }, ...accuracy.slice(1)] },
+    { accuracy: [{ ...statement, line: 5 }, ...accuracy.slice(1)] },
+    { accuracy: [{ ...statement, evidence: 3 }, ...accuracy.slice(1)] },
+    { accuracy: [{ ...statement, quote: "injected" }, ...accuracy.slice(1)] },
+  ])("rejects ungrounded or duplicate role evidence %j", async (fields) => {
+    gradeRole(fields);
+    await expect(evaluateRole()).rejects.toThrow("Could not review");
   });
 
   it("sends only retained speech and counts to the EU reviewer, preserving original line numbers", async () => {

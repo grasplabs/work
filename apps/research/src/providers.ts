@@ -11,6 +11,8 @@ import type {
   LabDetail,
   LabInvite,
   PersonaVersion,
+  PersonaVariant,
+  RoleReview,
 } from "@grasp-os/shared/interview-lab";
 import type { InterviewProgress } from "@grasp-os/shared/interview-links";
 import {
@@ -28,6 +30,12 @@ import { boundedText } from "@grasp-os/shared/request-body";
 import { z } from "zod";
 
 import { discoveryEvidence } from "./assessment.ts";
+import {
+  roleFields,
+  roleInput,
+  roleResult,
+  roleRubric,
+} from "./role-review.ts";
 import { elevenHost, labLocation } from "./settings.ts";
 
 // A bad version must never open production. Redirects must never move
@@ -82,7 +90,7 @@ const researchAgents = z
 type Configuration = NonNullable<LabDetail["configuration"]>;
 export type Interviewer = z.infer<typeof metadata> & {
   agent: string;
-  rubricRevision: string;
+  rubricRevision?: string;
 };
 const unspecified = {
   promptVersion: "unspecified",
@@ -102,7 +110,10 @@ export const unknownConfiguration: Configuration = {
 };
 
 // Bump with changes to the review rubric, grading prompts or scoring rules.
-const rubricRevision = "research-2";
+const originalRubric = "research-2";
+const guidedRubric = "research-3";
+export const rubricFor = (persona?: PersonaVersion) =>
+  persona?.factGuides ? guidedRubric : originalRubric;
 export const versionsOf = (env: ProviderConfig): Map<string, Interviewer> => {
   try {
     const config = researchAgents.parse(JSON.parse(env.LAB_AGENTS ?? "{}"));
@@ -110,7 +121,7 @@ export const versionsOf = (env: ProviderConfig): Map<string, Interviewer> => {
     return new Map(
       Object.entries(config.agents).map(([label, agent]) => [
         label,
-        { agent, rubricRevision, ...(labels.get(label) ?? unspecified) },
+        { agent, ...(labels.get(label) ?? unspecified) },
       ])
     );
   } catch {
@@ -122,6 +133,15 @@ export const agentsOf = (env: ProviderConfig) =>
   new Map(
     [...versionsOf(env)].map(([label, version]) => [label, version.agent])
   );
+
+// Version labels have no rubric. The first interviews without metadata
+// predate guided roles and can only use the original research-2 grader.
+const supportsRubric = (revision?: string) => {
+  const pinned = revision === "unspecified" ? "research-2" : revision;
+  return (
+    pinned === undefined || pinned === originalRubric || pinned === guidedRubric
+  );
+};
 
 // Earlier pins contain just an ID. Adding metadata to one would retroactively
 // attribute settings to interviews whose actual configuration is unknown.
@@ -136,11 +156,7 @@ export const matchesVersion = (
   current.model === pinned.model &&
   current.voice === pinned.voice &&
   current.conversationSettings === pinned.conversationSettings &&
-  // Historical records remain usable under the initial rubric only.
-  current.rubricRevision ===
-    (pinned.rubricRevision === "unspecified"
-      ? "research-2"
-      : pinned.rubricRevision);
+  supportsRubric(pinned.rubricRevision);
 
 const tokenSchema = z.object({
   token: z.string().min(1).max(8192),
@@ -251,6 +267,7 @@ const personaEvaluationSchema = evaluationSchema.extend({
     })
   ),
 });
+const roleEvaluationSchema = evaluationSchema.extend(roleFields);
 const answerSchema = z.object({
   choices: z.tuple([
     z.object({
@@ -286,14 +303,74 @@ const matchedIndexes = (
   return [...discovered].toSorted((a, b) => a - b);
 };
 
+const evaluationOf = (result: z.infer<typeof evaluationSchema>) => ({
+  review: canonicalReview(result),
+  findings: result.findings,
+});
+
+const reviewOf = (
+  progress: InterviewProgress,
+  corrected: readonly string[],
+  lines: readonly { line: number; from: "stephen" | "person" }[],
+  persona?: PersonaVersion,
+  variant?: PersonaVariant
+) => {
+  if (!persona) {
+    return {
+      input: {},
+      schema: evaluationSchema,
+      system: reviewSystem,
+      tokens: 1024,
+      timeout: 30_000,
+      parse: (answer: unknown) => evaluationOf(evaluationSchema.parse(answer)),
+    };
+  }
+  if (!persona.factGuides) {
+    const approved = discoveryEvidence(progress, corrected);
+    return {
+      input: { targets: persona.facts, approved },
+      schema: personaEvaluationSchema,
+      system: personaReviewSystem,
+      tokens: 2048,
+      timeout: 30_000,
+      parse: (answer: unknown) => {
+        const result = personaEvaluationSchema.parse(answer);
+        return {
+          ...evaluationOf(result),
+          discovered: matchedIndexes(
+            result.matches,
+            persona.facts.length,
+            approved.length
+          ),
+        };
+      },
+    };
+  }
+  const input = roleInput(progress, corrected, persona, variant);
+  return {
+    input,
+    schema: roleEvaluationSchema,
+    system: `${reviewSystem}\n${roleRubric}`,
+    // Up to 200 statements, 30 discoveries, two estimates and eight findings.
+    tokens: 8192,
+    timeout: 90_000,
+    parse: (answer: unknown) => {
+      const result = roleEvaluationSchema.parse(answer);
+      return { ...evaluationOf(result), ...roleResult(result, input, lines) };
+    },
+  };
+};
+
 export const evaluateInterview = async (
   env: ProviderConfig,
   kind: LabInvite["kind"],
   progress: InterviewProgress,
   corrected: readonly string[],
-  persona?: PersonaVersion
+  persona?: PersonaVersion,
+  variant?: PersonaVariant
 ): Promise<{
   discovered?: number[];
+  roleReview?: RoleReview;
   review: InterviewReview;
   findings: LabDetail["findings"];
 }> => {
@@ -305,9 +382,9 @@ export const evaluateInterview = async (
     const evidence = new Set(
       lines.filter(({ from }) => from === "stephen").map(({ line }) => line)
     );
-    const approved = persona ? discoveryEvidence(progress, corrected) : [];
+    const rubric = reviewOf(progress, corrected, lines, persona, variant);
     const content = JSON.stringify({
-      ...(persona && { targets: persona.facts, approved }),
+      ...rubric.input,
       kind,
       phase: progress.phase,
       factsWritten: progress.facts.length,
@@ -329,15 +406,15 @@ export const evaluateInterview = async (
           Authorization: `Bearer ${key}`,
           "Content-Type": "application/json",
         },
-        signal: AbortSignal.timeout(30_000),
+        signal: AbortSignal.timeout(rubric.timeout),
         body: JSON.stringify({
           model: grader,
-          max_tokens: 1024,
+          max_tokens: rubric.tokens,
           temperature: 0,
           messages: [
             {
               role: "system",
-              content: persona ? personaReviewSystem : reviewSystem,
+              content: rubric.system,
             },
             { role: "user", content },
           ],
@@ -346,9 +423,7 @@ export const evaluateInterview = async (
             json_schema: {
               name: "interview_review",
               strict: true,
-              schema: z.toJSONSchema(
-                persona ? personaEvaluationSchema : evaluationSchema
-              ),
+              schema: z.toJSONSchema(rubric.schema),
             },
           },
         }),
@@ -356,28 +431,13 @@ export const evaluateInterview = async (
     );
     const [choice] = answerSchema.parse(body).choices;
     const answer: unknown = JSON.parse(choice.message.content);
-    const graded = persona ? personaEvaluationSchema.parse(answer) : undefined;
-    const result = graded ?? evaluationSchema.parse(answer);
+    const result = rubric.parse(answer);
     for (const { line } of result.findings) {
       if (!evidence.delete(line)) {
         throw new Error("Invalid evidence");
       }
     }
-    const evaluation = {
-      review: canonicalReview(result),
-      findings: result.findings,
-    };
-    if (!persona || !graded) {
-      return evaluation;
-    }
-    return {
-      ...evaluation,
-      discovered: matchedIndexes(
-        graded.matches,
-        persona.facts.length,
-        approved.length
-      ),
-    };
+    return result;
   } catch {
     throw new Error("Could not review the interview.");
   }
