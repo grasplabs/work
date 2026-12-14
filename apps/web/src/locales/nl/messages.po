@@ -3328,10 +3328,6 @@ msgstr "Een App die… (wat ze laat zien, en voor wie)"
 msgid "An app to give {name}"
 msgstr "Een app om {name} te geven"
 
-#: src/apps/app-tiles.tsx
-msgid "An archived app doesn’t open."
-msgstr "Een gearchiveerde app opent niet."
-
 #: src/apps/app-status.tsx
 msgid "An archived App is kept as it is and goes offline: nobody opens its pages, its triggers stop and its unfinished runs are cancelled. A builder can restore it later."
 msgstr "Een gearchiveerde App blijft zoals hij is en gaat offline: niemand opent zijn pagina's, zijn triggers stoppen en zijn onafgemaakte runs worden geannuleerd. Een bouwer kan hem later herstellen."
@@ -3635,6 +3631,10 @@ msgstr "Elke gebeurtenis van dit type"
 msgid "Any failure"
 msgstr "Elke fout"
 
+#: src/apps/apps-overview.tsx
+msgid "Any status"
+msgstr "Elke status"
+
 #: src/activity/audit-log.tsx
 msgid "Any time"
 msgstr "Altijd"
@@ -3921,7 +3921,7 @@ msgstr "Archiveren en offline halen"
 
 #: src/apps/app-tiles.tsx
 msgid "Archive it in its settings first."
-msgstr "Archiveer hem eerst."
+msgstr "Archiveer hem eerst in Instellingen."
 
 #: src/chat/chat-window.tsx
 msgid "Archived"
@@ -8503,10 +8503,6 @@ msgstr "Groenblijvend"
 msgid "Every {action} event"
 msgstr "Elke {action}-gebeurtenis"
 
-#: src/apps/apps-overview.tsx
-msgid "Every app"
-msgstr "Elke app"
-
 #: src/settings/apps-address.tsx
 msgid "Every App opens at an address below this one"
 msgstr "Elke app opent op een adres onder dit adres"
@@ -11788,7 +11784,7 @@ msgstr "De modellen zijn klaar voor gebruik."
 
 #: src/apps/app-tiles.tsx
 msgid "Its owner or an admin can delete it."
-msgstr "De eigenaar of een admin mag dat."
+msgstr "Eigenaar of beheerder mag dat."
 
 #: src/apps/draft-changes.tsx
 msgid "Its pages and server code may hand files people can read to the workflows it binds."
@@ -13810,12 +13806,12 @@ msgid "No answer from Grasp yet"
 msgstr "Nog geen antwoord van Grasp"
 
 #: src/apps/apps-overview.tsx
-msgid "No app here matches this filter."
-msgstr "Geen app hier past bij dit filter."
+msgid "No app here is called “{asked}”."
+msgstr "Geen app hier heet ‘{asked}’."
 
 #: src/apps/apps-overview.tsx
-msgid "No app is called “{asked}”."
-msgstr "Geen app heet ‘{asked}’."
+msgid "No app here matches this filter."
+msgstr "Geen app hier past bij dit filter."
 
 #: src/routes/_shell.connectors.index.tsx
 msgid "No apps match your search"
@@ -15301,11 +15297,11 @@ msgstr "Alleen de bouwers"
 
 #: src/apps/app-tiles.tsx
 msgid "Only its builders can edit it."
-msgstr "Alleen bouwers bewerken hem."
+msgstr "Alleen bouwers mogen bewerken."
 
 #: src/apps/app-tiles.tsx
 msgid "Only its builders can share it."
-msgstr "Alleen bouwers delen hem."
+msgstr "Alleen bouwers mogen delen."
 
 #: src/apps/app-settings.tsx
 msgid "Only its builders change these settings."
@@ -17837,6 +17833,10 @@ msgstr "Zet hem terug om hem weer te wijzigen."
 #: src/apps/app-tiles.tsx
 msgid "Restore it to edit it."
 msgstr "Herstel hem om hem te bewerken."
+
+#: src/apps/app-tiles.tsx
+msgid "Restore it to open it."
+msgstr "Herstel hem om hem te openen."
 
 #: src/apps/app-tiles.tsx
 msgid "Restore it to share it."
@@ -21766,8 +21766,8 @@ msgid "The file's text couldn't be read. Check that it opens, then upload it aga
 msgstr "De tekst van het bestand kon niet worden gelezen. Controleer of het opent en upload het dan opnieuw."
 
 #: src/apps/apps-overview.tsx
-msgid "The filter hides “{asked}”: choose Every app."
-msgstr "Het filter verbergt ‘{asked}’: kies Elke app."
+msgid "The filter hides apps named “{asked}”: choose Any status."
+msgstr "Het filter verbergt apps met de naam ‘{asked}’: kies Elke status."
 
 #: ../research/client/info.tsx
 msgid "The first experiment is a spoken <0>interview with Stephen</0>, Grasp’s AI interviewer."

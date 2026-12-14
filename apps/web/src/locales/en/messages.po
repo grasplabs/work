@@ -3328,10 +3328,6 @@ msgstr "An App that… (what it shows, and for whom)"
 msgid "An app to give {name}"
 msgstr "An app to give {name}"
 
-#: src/apps/app-tiles.tsx
-msgid "An archived app doesn’t open."
-msgstr "An archived app doesn’t open."
-
 #: src/apps/app-status.tsx
 msgid "An archived App is kept as it is and goes offline: nobody opens its pages, its triggers stop and its unfinished runs are cancelled. A builder can restore it later."
 msgstr "An archived App is kept as it is and goes offline: nobody opens its pages, its triggers stop and its unfinished runs are cancelled. A builder can restore it later."
@@ -3634,6 +3630,10 @@ msgstr "Any event of its type"
 #: src/workflows/step-inspector.tsx
 msgid "Any failure"
 msgstr "Any failure"
+
+#: src/apps/apps-overview.tsx
+msgid "Any status"
+msgstr "Any status"
 
 #: src/activity/audit-log.tsx
 msgid "Any time"
@@ -8502,10 +8502,6 @@ msgstr "Evergreen"
 #: src/activity/audit-log.tsx
 msgid "Every {action} event"
 msgstr "Every {action} event"
-
-#: src/apps/apps-overview.tsx
-msgid "Every app"
-msgstr "Every app"
 
 #: src/settings/apps-address.tsx
 msgid "Every App opens at an address below this one"
@@ -13810,12 +13806,12 @@ msgid "No answer from Grasp yet"
 msgstr "No answer from Grasp yet"
 
 #: src/apps/apps-overview.tsx
-msgid "No app here matches this filter."
-msgstr "No app here matches this filter."
+msgid "No app here is called “{asked}”."
+msgstr "No app here is called “{asked}”."
 
 #: src/apps/apps-overview.tsx
-msgid "No app is called “{asked}”."
-msgstr "No app is called “{asked}”."
+msgid "No app here matches this filter."
+msgstr "No app here matches this filter."
 
 #: src/routes/_shell.connectors.index.tsx
 msgid "No apps match your search"
@@ -17839,6 +17835,10 @@ msgid "Restore it to edit it."
 msgstr "Restore it to edit it."
 
 #: src/apps/app-tiles.tsx
+msgid "Restore it to open it."
+msgstr "Restore it to open it."
+
+#: src/apps/app-tiles.tsx
 msgid "Restore it to share it."
 msgstr "Restore it to share it."
 
@@ -21766,8 +21766,8 @@ msgid "The file's text couldn't be read. Check that it opens, then upload it aga
 msgstr "The file's text couldn't be read. Check that it opens, then upload it again."
 
 #: src/apps/apps-overview.tsx
-msgid "The filter hides “{asked}”: choose Every app."
-msgstr "The filter hides “{asked}”: choose Every app."
+msgid "The filter hides apps named “{asked}”: choose Any status."
+msgstr "The filter hides apps named “{asked}”: choose Any status."
 
 #: ../research/client/info.tsx
 msgid "The first experiment is a spoken <0>interview with Stephen</0>, Grasp’s AI interviewer."

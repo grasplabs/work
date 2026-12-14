@@ -195,11 +195,11 @@ test("a builder finds an App in the list, opens it and uses its page with live d
   await search.fill(`payroll ${run}`);
   await expect(tiles).toHaveCount(0);
   await expect(page.getByRole("tabpanel")).toHaveText(
-    `The filter hides “payroll ${run}”: choose Every app.`
+    `The filter hides apps named “payroll ${run}”: choose Any status.`
   );
   await search.fill(run);
   await page.getByRole("button", { name: "Filter: Draft" }).click();
-  await page.getByRole("menuitemradio", { name: "Every app" }).click();
+  await page.getByRole("menuitemradio", { name: "Any status" }).click();
   await expect(tiles).toHaveCount(7);
   await page.getByRole("button", { name: "Grid", exact: true }).click();
 
@@ -294,7 +294,7 @@ test("someone with no apps sees the same page, saying so in one line where the a
   ).toBeVisible();
   await page.getByRole("searchbox", { name: "Search apps" }).fill("payroll");
   await expect(
-    page.getByRole("tabpanel").getByText("No app is called “payroll”.")
+    page.getByRole("tabpanel").getByText("No app here is called “payroll”.")
   ).toBeVisible();
 });
 

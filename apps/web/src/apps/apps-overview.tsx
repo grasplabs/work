@@ -125,7 +125,7 @@ const StandingFilter = ({
 }) => {
   const { t } = useLingui();
   const words: Record<Standing, string> = {
-    any: t`Every app`,
+    any: t`Any status`,
     live: t({ message: "Published", context: "an App's status" }),
     draft: t`Draft`,
     archived: t({ message: "Archived", context: "an App put away" }),
@@ -209,9 +209,9 @@ export const AppsOverview = ({
   // name the filter leaves out, or apps the filter leaves out.
   let empty = none[tab];
   if (asked !== "" && found.length === 0) {
-    empty = t`No app is called “${asked}”.`;
+    empty = t`No app here is called “${asked}”.`;
   } else if (asked !== "") {
-    empty = t`The filter hides “${asked}”: choose Every app.`;
+    empty = t`The filter hides apps named “${asked}”: choose Any status.`;
   } else if (standing !== "any" && found.length > 0) {
     empty = t`No app here matches this filter.`;
   }

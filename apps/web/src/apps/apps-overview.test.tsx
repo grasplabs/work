@@ -671,7 +671,7 @@ describe(AppsOverview, () => {
     expect({ found, none: names(), line: line() }).toStrictEqual({
       found: ["Invoice archive", "Invoices"],
       none: [],
-      line: "No app is called “payroll”.",
+      line: "No app here is called “payroll”.",
     });
   });
 
@@ -689,7 +689,7 @@ describe(AppsOverview, () => {
     await search("payroll");
     const nowhere = line();
     await search("");
-    await filterBy("Every app");
+    await filterBy("Any status");
 
     expect({ drafts, archived, hidden, nowhere, every: names() }).toStrictEqual(
       {
@@ -697,9 +697,9 @@ describe(AppsOverview, () => {
         archived: { names: [], line: "No app here matches this filter." },
         hidden: {
           names: [],
-          line: "The filter hides “invoice”: choose Every app.",
+          line: "The filter hides apps named “invoice”: choose Any status.",
         },
-        nowhere: "No app is called “payroll”.",
+        nowhere: "No app here is called “payroll”.",
         every: ["Holidays", "Invoices"],
       }
     );

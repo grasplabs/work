@@ -279,12 +279,24 @@ const Shown = ({ overview }: { overview: AppOverview }) => {
  * cut name already shows it whole. Returns the clean-up.
  */
 const watchCut = (element: HTMLElement, setCut: (cut: boolean) => void) => {
-  const observer = new ResizeObserver(() => {
+  const sized = new ResizeObserver(() => {
     setCut(element.scrollWidth > element.clientWidth);
   });
-  observer.observe(element);
+  // New words in a box of the same size (a renamed App): observed anew, the
+  // box is reported again after the next layout, and measured then.
+  const worded = new MutationObserver(() => {
+    sized.unobserve(element);
+    sized.observe(element);
+  });
+  sized.observe(element);
+  worded.observe(element, {
+    characterData: true,
+    childList: true,
+    subtree: true,
+  });
   return () => {
-    observer.disconnect();
+    sized.disconnect();
+    worded.disconnect();
   };
 };
 
@@ -442,7 +454,7 @@ const AppMenu = ({
   }
   let openWhy: string | undefined;
   if (status === "archived") {
-    openWhy = t`An archived app doesn’t open.`;
+    openWhy = t`Restore it to open it.`;
   } else if (status !== "live" || !contents.pages) {
     openWhy = t`Publish it with a page to open it.`;
   }
