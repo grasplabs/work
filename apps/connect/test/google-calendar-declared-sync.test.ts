@@ -547,7 +547,7 @@ describe("the person's own calendar as the Brain's items", () => {
         {
           id: "review",
           kind: "event",
-          version: '"3181161784712000"',
+          version: 'v2:"3181161784712000"',
           changedAt: "2026-11-10T09:00:00.000Z",
           title: "Price review",
           readers: [
@@ -562,7 +562,7 @@ describe("the person's own calendar as the Brain's items", () => {
         {
           id: "review_20261119T070000Z",
           kind: "event",
-          version: '"3181161784712100"',
+          version: 'v2:"3181161784712100"',
           changedAt: "2026-11-10T09:00:00.000Z",
           title: "Price review, moved",
           readers: [
@@ -577,7 +577,7 @@ describe("the person's own calendar as the Brain's items", () => {
         {
           id: "all-hands",
           kind: "event",
-          version: '"3181161784712200"',
+          version: 'v2:"3181161784712200"',
           changedAt: "2026-11-12T08:00:00.000Z",
           title: "All hands",
           readers: [
@@ -592,7 +592,7 @@ describe("the person's own calendar as the Brain's items", () => {
         {
           id: "standup",
           kind: "event",
-          version: '"3181161784712300"',
+          version: 'v2:"3181161784712300"',
           changedAt: "2026-11-10T09:00:00.000Z",
           title: "Standup",
           readers: [
@@ -691,7 +691,7 @@ describe("the person's own calendar as the Brain's items", () => {
           {
             id: "review",
             kind: "event",
-            version: '"3181161784712001"',
+            version: 'v2:"3181161784712001"',
             changedAt: "2026-11-17T09:00:00.000Z",
             title: "Price review, an hour later",
             readers: [
@@ -1335,6 +1335,145 @@ describe("what the declared calendar sync refuses", () => {
         "",
         "Coffee goes to 3.40",
       ].join("\n"),
+    });
+  });
+
+  it("rewrites an unchanged event stored under the old version once on the next listing, then writes nothing on a second listing", async () => {
+    const { connectionId, address } = await connected(["read-own"]);
+    const meeting = {
+      ...review,
+      htmlLink: "https://www.google.com/calendar/event?eid=relist1",
+      hangoutLink: "https://meet.google.com/relist-meet",
+    };
+    publish({ "/": { items: [meeting], nextSyncToken: "sync-1" } });
+
+    // Seed the source and sync index as if this event had already been listed under the pre-v2 version.
+    const sourceId = crypto.randomUUID();
+    const now = new Date();
+    await drizzle(env.DB).insert(eventSources).values({
+      id: sourceId,
+      connectionId,
+      type: declaredType,
+      resource: "",
+      consumer: "brain",
+      pollAt: now,
+      createdAt: now,
+      updatedAt: now,
+    });
+    const index = syncIndex(env, {
+      connectionId,
+      feed: declaredType,
+      place: "",
+    });
+    const oldRecord = {
+      id: meeting.id,
+      kind: "event",
+      version: meeting.etag,
+      changedAt: meeting.updated,
+      title: meeting.summary,
+      readers: [{ kind: "account", id: address }],
+      changedBy: null,
+      partOf: null,
+    };
+    const seeded = await index.stage({
+      source: sourceId,
+      stream: "listing",
+      from: null,
+      after: null,
+      records: [
+        { id: meeting.id, hash: await recordHash(oldRecord), partOf: null },
+      ],
+      deleted: [],
+      checkpoint: JSON.stringify({
+        changes: { owner: address, sync: "sync-1" },
+      }),
+      hasMore: false,
+      leaseEnds: 1000,
+      readAt: 100,
+      whole: true,
+    });
+    expect(seeded.outcome).toBe("staged");
+    if (seeded.outcome !== "staged") {
+      throw new Error("Expected initial seed stage");
+    }
+    await index.commit(seeded.pageId);
+
+    // Next listing with the unchanged vendor event: v2 version marks it changed once.
+    const firstListed = await declaredPage(connectionId, "listing", null);
+    const firstPos = await index.checkpoint("relist");
+    const firstStage = await index.stage({
+      source: sourceId,
+      stream: "relist",
+      from: firstPos.checkpoint,
+      after: firstPos.after,
+      records: await Promise.all(
+        firstListed.records.map(async (record) => ({
+          id: typeof record.id === "string" ? record.id : "",
+          hash: await recordHash(record),
+          partOf: typeof record.partOf === "string" ? record.partOf : null,
+        }))
+      ),
+      deleted: [],
+      checkpoint: firstListed.cursor,
+      hasMore: firstListed.hasMore,
+      leaseEnds: 2000,
+      readAt: 200,
+      whole: true,
+    });
+    expect(firstStage.outcome).toBe("staged");
+    if (firstStage.outcome !== "staged") {
+      throw new Error("Expected first relist stage");
+    }
+    const read = await contentOf(connectionId, firstStage.changed);
+    const rewrittenText =
+      read.contents[0]?.content && "text" in read.contents[0].content
+        ? read.contents[0].content.text
+        : "";
+    await expect(index.commit(firstStage.pageId)).resolves.toBe("committed");
+
+    // Second listing with the same unchanged vendor event: nothing changes.
+    const secondListed = await declaredPage(connectionId, "listing", null);
+    const secondPos = await index.checkpoint("relist");
+    const secondStage = await index.stage({
+      source: sourceId,
+      stream: "relist",
+      from: secondPos.checkpoint,
+      after: secondPos.after,
+      records: await Promise.all(
+        secondListed.records.map(async (record) => ({
+          id: typeof record.id === "string" ? record.id : "",
+          hash: await recordHash(record),
+          partOf: typeof record.partOf === "string" ? record.partOf : null,
+        }))
+      ),
+      deleted: [],
+      checkpoint: secondListed.cursor,
+      hasMore: secondListed.hasMore,
+      leaseEnds: 3000,
+      readAt: 300,
+      whole: true,
+    });
+    expect(secondStage.outcome).toBe("staged");
+    if (secondStage.outcome !== "staged") {
+      throw new Error("Expected second relist stage");
+    }
+
+    expect({
+      firstChanged: firstStage.changed,
+      hasVideoCall: rewrittenText.includes(
+        "Video call: https://meet.google.com/relist-meet"
+      ),
+      hasLink: rewrittenText.includes(
+        "Link: https://www.google.com/calendar/event?eid=relist1"
+      ),
+      hasAttendee: rewrittenText.includes("Attendee: Sales <sales@acme.test>"),
+      secondChanged: secondStage.changed,
+    }).toStrictEqual({
+      firstChanged: [meeting.id],
+      hasVideoCall: true,
+      hasLink: true,
+      hasAttendee: true,
+      secondChanged: [],
     });
   });
 });

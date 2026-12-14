@@ -422,6 +422,13 @@ const myResponseOf = (each: CalendarEvent): string => {
 /** Folds line breaks to spaces so no header value can forge another header line. */
 const oneLine = (value: string): string => value.replaceAll(/[\r\n]+/gu, " ");
 
+/**
+ * Format version of `textOf`: folded into `item.version` so bumping it
+ * whenever the written header lines change makes the next relist see every
+ * stored event as changed and rewrite its text once.
+ */
+const textFormatVersion = "v2";
+
 /** An event's text: its lines, then its body as text. */
 const textOf = (each: CalendarEvent, repeats: string): string => {
   const lines: [string, string][] = [
@@ -472,17 +479,20 @@ const ownerOf = async (api: Api): Promise<string> => {
  * without a change key or time doesn't fit an item, which the SDK then
  * leaves out by its ID.
  */
-const itemOf = (owner: string, each: FeedEntry) => ({
-  id: each.id,
-  kind: "event" as const,
-  // Moves with every change of the event.
-  version: each.changeKey ?? "",
-  changedAt: each.lastModifiedDateTime ?? "",
-  title: each.subject ?? "",
-  readers: [{ kind: "account" as const, id: owner }],
-  changedBy: null,
-  partOf: null,
-});
+const itemOf = (owner: string, each: FeedEntry) => {
+  const rawVersion = each.changeKey ?? "";
+  return {
+    id: each.id,
+    kind: "event" as const,
+    // Moves with every change of the event and whenever `textFormatVersion` bumps.
+    version: rawVersion === "" ? "" : `${textFormatVersion}:${rawVersion}`,
+    changedAt: each.lastModifiedDateTime ?? "",
+    title: each.subject ?? "",
+    readers: [{ kind: "account" as const, id: owner }],
+    changedBy: null,
+    partOf: null,
+  };
+};
 
 /**
  * The page `entries` make, the last entry of each event counting (an

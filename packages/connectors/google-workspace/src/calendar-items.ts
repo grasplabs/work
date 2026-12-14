@@ -281,6 +281,13 @@ const line = (label: string, value: string | null | undefined): string[] => {
   return clean === "" ? [] : [`${label}: ${clean}`];
 };
 
+/**
+ * Format version of `textOf`: folded into `item.version` so bumping it
+ * whenever the written header lines change makes the next relist see every
+ * stored event as changed and rewrite its text once.
+ */
+const textFormatVersion = "v2";
+
 /** An event's text: what people read of it in their calendar. */
 const textOf = (each: CalendarEvent): string =>
   [
@@ -326,11 +333,12 @@ const ownerOf = async (api: Api): Promise<string> => {
 /** One event as the Brain's item, its owner its one reader. */
 const itemOf = (owner: string, each: Listed) => {
   const updated = each.updated ?? "";
+  const rawVersion = each.etag ?? updated;
   return {
     id: each.id,
     kind: "event" as const,
-    // Moves with every change of the event.
-    version: each.etag ?? updated,
+    // Moves with every change of the event and whenever `textFormatVersion` bumps.
+    version: rawVersion === "" ? "" : `${textFormatVersion}:${rawVersion}`,
     changedAt: updated,
     title: each.summary ?? "",
     readers: [{ kind: "account" as const, id: owner }],

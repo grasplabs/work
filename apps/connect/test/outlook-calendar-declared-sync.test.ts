@@ -509,7 +509,7 @@ describe("the person's own calendar as the Brain's items", () => {
         {
           id: "review",
           kind: "event",
-          version: "review-1",
+          version: "v2:review-1",
           changedAt: "2026-11-10T09:00:00.1234567Z",
           title: "Meeting review",
           readers: [
@@ -524,7 +524,7 @@ describe("the person's own calendar as the Brain's items", () => {
         {
           id: "standup-1123",
           kind: "event",
-          version: "standup-1123-1",
+          version: "v2:standup-1123-1",
           changedAt: "2026-11-10T09:00:00.1234567Z",
           title: "Standup",
           readers: [
@@ -539,7 +539,7 @@ describe("the person's own calendar as the Brain's items", () => {
         {
           id: "offsite",
           kind: "event",
-          version: "offsite-1",
+          version: "v2:offsite-1",
           changedAt: "2026-11-10T09:00:00.1234567Z",
           title: "Offsite",
           readers: [
@@ -629,7 +629,7 @@ describe("the person's own calendar as the Brain's items", () => {
           {
             id: "review",
             kind: "event",
-            version: "review-2",
+            version: "v2:review-2",
             changedAt: "2026-11-17T09:00:00Z",
             title: "Review, an hour later",
             readers: [
@@ -1144,6 +1144,143 @@ describe("the grant the declared calendar sync needs", () => {
           "Agenda of own-event",
         ].join("\n"),
       },
+    });
+  });
+
+  it("rewrites an unchanged event stored under the old version once on the next listing, then writes nothing on a second listing", async () => {
+    const { connectionId, owner } = await connected(["read-own"]);
+    const teams = event("review", {
+      onlineMeeting: {
+        joinUrl: "https://teams.microsoft.com/l/meetup-join/relist",
+      },
+      webLink: "https://outlook.office365.com/owa/?itemid=relist1",
+    });
+    publish({ "": { events: [teams], end: "t1" } });
+
+    // Seed the source and sync index as if this event had already been listed under the pre-v2 version.
+    const sourceId = crypto.randomUUID();
+    const now = new Date();
+    await drizzle(env.DB).insert(eventSources).values({
+      id: sourceId,
+      connectionId,
+      type: declaredType,
+      resource: "",
+      consumer: "brain",
+      pollAt: now,
+      createdAt: now,
+      updatedAt: now,
+    });
+    const index = syncIndex(env, {
+      connectionId,
+      feed: declaredType,
+      place: "",
+    });
+    const oldRecord = {
+      id: teams.id,
+      kind: "event",
+      version: "review-1",
+      changedAt: "2026-11-10T09:00:00.1234567Z",
+      title: "Meeting review",
+      readers: [{ kind: "account", id: owner }],
+      changedBy: null,
+      partOf: null,
+    };
+    const seeded = await index.stage({
+      source: sourceId,
+      stream: "listing",
+      from: null,
+      after: null,
+      records: [
+        { id: teams.id, hash: await recordHash(oldRecord), partOf: null },
+      ],
+      deleted: [],
+      checkpoint: JSON.stringify({
+        changes: { began: 100, token: { kind: "delta", value: "t1" } },
+      }),
+      hasMore: false,
+      leaseEnds: 1000,
+      readAt: 100,
+      whole: true,
+    });
+    expect(seeded.outcome).toBe("staged");
+    if (seeded.outcome !== "staged") {
+      throw new Error("Expected initial seed stage");
+    }
+    await index.commit(seeded.pageId);
+
+    // Next listing with the unchanged vendor event: v2 version marks it changed once.
+    const firstListed = await declaredPage(connectionId, "listing", null);
+    const firstPos = await index.checkpoint("relist");
+    const firstStage = await index.stage({
+      source: sourceId,
+      stream: "relist",
+      from: firstPos.checkpoint,
+      after: firstPos.after,
+      records: await Promise.all(
+        firstListed.records.map(async (record) => ({
+          id: typeof record.id === "string" ? record.id : "",
+          hash: await recordHash(record),
+          partOf: typeof record.partOf === "string" ? record.partOf : null,
+        }))
+      ),
+      deleted: [],
+      checkpoint: firstListed.cursor,
+      hasMore: firstListed.hasMore,
+      leaseEnds: 2000,
+      readAt: 200,
+      whole: true,
+    });
+    expect(firstStage.outcome).toBe("staged");
+    if (firstStage.outcome !== "staged") {
+      throw new Error("Expected first relist stage");
+    }
+    const read = await contentOf(connectionId, firstStage.changed);
+    const rewrittenText = textsOf(read.contents)[teams.id] ?? "";
+    await expect(index.commit(firstStage.pageId)).resolves.toBe("committed");
+
+    // Second listing with the same unchanged vendor event: nothing changes.
+    const secondListed = await declaredPage(connectionId, "listing", null);
+    const secondPos = await index.checkpoint("relist");
+    const secondStage = await index.stage({
+      source: sourceId,
+      stream: "relist",
+      from: secondPos.checkpoint,
+      after: secondPos.after,
+      records: await Promise.all(
+        secondListed.records.map(async (record) => ({
+          id: typeof record.id === "string" ? record.id : "",
+          hash: await recordHash(record),
+          partOf: typeof record.partOf === "string" ? record.partOf : null,
+        }))
+      ),
+      deleted: [],
+      checkpoint: secondListed.cursor,
+      hasMore: secondListed.hasMore,
+      leaseEnds: 3000,
+      readAt: 300,
+      whole: true,
+    });
+    expect(secondStage.outcome).toBe("staged");
+    if (secondStage.outcome !== "staged") {
+      throw new Error("Expected second relist stage");
+    }
+
+    expect({
+      firstChanged: firstStage.changed,
+      hasVideoCall: rewrittenText.includes(
+        "Video call: https://teams.microsoft.com/l/meetup-join/relist"
+      ),
+      hasLink: rewrittenText.includes(
+        "Link: https://outlook.office365.com/owa/?itemid=relist1"
+      ),
+      hasAttendee: rewrittenText.includes("Attendee: Sales <sales@acme.test>"),
+      secondChanged: secondStage.changed,
+    }).toStrictEqual({
+      firstChanged: [teams.id],
+      hasVideoCall: true,
+      hasLink: true,
+      hasAttendee: true,
+      secondChanged: [],
     });
   });
 });

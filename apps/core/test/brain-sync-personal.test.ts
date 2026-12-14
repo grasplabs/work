@@ -19,7 +19,7 @@ import {
 import { z } from "zod";
 
 import { drainAuditOutboxes } from "../src/audit-drains.ts";
-import { recallAs } from "../src/brain-next.ts";
+import { ownSyncedReaderAs, recallAs } from "../src/brain-next.ts";
 import { chooseAudience } from "./brain-audiences.ts";
 import { ownStoreOf, sharedStore } from "./brain-next-leaks-harness.ts";
 import { appliedOf, connectWith } from "./brain-sync-libraries-world.ts";
@@ -2509,6 +2509,116 @@ describe("who what a person's own syncs bring reaches", () => {
           googleCalendar: [false, false],
         },
         rejected: [],
+      });
+    }
+  );
+
+  it(
+    "updates an unchanged calendar event in place under the same Brain item when its format version bumps, then writes nothing on a repeat",
+    setUpTime,
+    async () => {
+      const owner = await signedInApi(idp, "user");
+      const { connectionId } = await personal(owner);
+      const source = crypto.randomUUID();
+      const oldText =
+        "Title: Weekly sync\nStart: 2026-11-20T10:00:00Z\nEnd: 2026-11-20T10:30:00Z\nAttendees: Sarah <sarah@acme.test>\n\nAgenda";
+      const newText =
+        "Title: Weekly sync\nStart: 2026-11-20T10:00:00Z\nEnd: 2026-11-20T10:30:00Z\nVideo call: https://meet.google.com/abc-defg-hij\nLink: https://www.google.com/calendar/event?eid=1\nAttendee: Sarah <sarah@acme.test> (accepted)\n\nAgenda";
+      const box = outbox({ "ev-1": oldText });
+      box.offer(
+        pageEvent(
+          {
+            connectionId,
+            sequence: 1,
+            source,
+            stream: "listing",
+            complete: true,
+          },
+          { owner: owner.userId },
+          [eventRecord("ev-1", [], "etag-1")]
+        )
+      );
+      await run(box);
+
+      const readVersion = async () => {
+        const result = await env.DB.prepare(
+          "SELECT item_id AS itemId, key, version FROM brain_sync_items WHERE connection_id = ? AND feed = ?"
+        )
+          .bind(connectionId, feed)
+          .all<{ itemId: string; key: string; version: number }>();
+        return result.results;
+      };
+
+      const beforeRows = await readVersion();
+      const beforeKey = beforeRows[0]?.key ?? "";
+      const beforeReads = box.contentReads();
+
+      // Next relist bumps the format version (`v2:etag-1`) and serves the new header lines.
+      box.texts["ev-1"] = newText;
+      box.offer(
+        pageEvent(
+          {
+            connectionId,
+            sequence: 2,
+            source,
+            stream: "listing",
+            complete: true,
+          },
+          { owner: owner.userId },
+          [eventRecord("ev-1", [], "v2:etag-1")]
+        )
+      );
+      await run(box);
+
+      const afterRows = await readVersion();
+      const reader = await ownSyncedReaderAs(env, owner.userId);
+      const storedText = await reader.version({
+        source: { producer: "sync", id: beforeKey },
+        version: afterRows[0]?.version ?? 0,
+      });
+
+      // Repeating the same v2 version writes nothing new.
+      box.offer(
+        pageEvent(
+          {
+            connectionId,
+            sequence: 3,
+            source,
+            stream: "listing",
+            complete: true,
+          },
+          { owner: owner.userId },
+          [eventRecord("ev-1", [], "v2:etag-1")]
+        )
+      );
+      await run(box);
+
+      const repeatRows = await readVersion();
+
+      expect({
+        beforeCount: beforeRows.length,
+        beforeVersion: beforeRows[0]?.version,
+        sameKey: afterRows[0]?.key === beforeKey,
+        afterCount: afterRows.length,
+        afterVersion: afterRows[0]?.version,
+        repeatVersion: repeatRows[0]?.version,
+        rewrittenHasNewHeaders:
+          storedText?.text.includes(
+            "Video call: https://meet.google.com/abc-defg-hij"
+          ) === true &&
+          storedText.text.includes(
+            "Attendee: Sarah <sarah@acme.test> (accepted)"
+          ),
+        contentReadsIncreasedOnce: box.contentReads() >= beforeReads + 1,
+      }).toStrictEqual({
+        beforeCount: 1,
+        beforeVersion: 1,
+        sameKey: true,
+        afterCount: 1,
+        afterVersion: 2,
+        repeatVersion: 2,
+        rewrittenHasNewHeaders: true,
+        contentReadsIncreasedOnce: true,
       });
     }
   );
