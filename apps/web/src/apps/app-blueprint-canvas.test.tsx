@@ -66,6 +66,47 @@ const play = (ms: number) => {
 
 const pendingFrames = () => vi.getTimerCount();
 
+/**
+ * Animation frames every `interval` ms, each with its own time, run by the
+ * fake clock: what a screen at another refresh rate gives the play.
+ */
+const framesEvery = (interval: number) => {
+  vi.useRealTimers();
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
+  vi.stubGlobal("requestAnimationFrame", (draw: FrameRequestCallback) =>
+    setTimeout(() => {
+      draw(Date.now());
+    }, interval)
+  );
+  vi.stubGlobal("cancelAnimationFrame", (handle: number) => {
+    clearTimeout(handle);
+  });
+};
+
+/** The sheet's left edge at each moment since `from`, as the page lays it out. */
+const slide = (
+  host: HTMLElement,
+  leftAt: (elapsed: number) => number,
+  from: number
+) => {
+  const sheet = host.querySelector("[data-slot=app-sketch] svg") ?? host;
+  // A new box on every read, where the sheet is by then.
+  const box = () =>
+    DOMRect.fromRect({
+      x: leftAt(Date.now() - from),
+      y: 0,
+      width: 500,
+      height: 300,
+    });
+  vi.spyOn(sheet, "getBoundingClientRect").mockImplementation(box);
+};
+
+/** How many strokes have ink, and whether the Orb is there. */
+const shown = (host: HTMLElement, ink: () => string[]) => ({
+  drawn: state(ink()).drawn,
+  orb: host.querySelector("[data-slot=agent-orb]") !== null,
+});
+
 /** Seen, and the sheet held still long enough for the play to start. */
 const enterAndSettle = () => {
   act(() => {
@@ -184,33 +225,57 @@ describe("the New app canvas", () => {
     });
   });
 
-  it("waits for the sheet to hold still before the Orb arrives, as the chat opening beside it moves the canvas", async () => {
-    const { host, ink } = await show();
-    const sketch = host.querySelector("[data-slot=app-sketch] svg");
-    // The canvas slides left each frame, as a panel opening beside it moves it.
-    let left = 300;
-    vi.spyOn(sketch ?? host, "getBoundingClientRect").mockImplementation(() => {
-      left = Math.max(100, left - 20);
-      return DOMRect.fromRect({ x: left, y: 0, width: 500, height: 300 });
-    });
-    act(() => {
-      enter();
-    });
-    play(160);
-    const moving = {
-      ...state(ink()),
-      orb: host.querySelector("[data-slot=agent-orb]") !== null,
-    };
-    play(400);
-    play(sketchMs);
-    expect({
-      moving,
-      settled: state(ink()),
-    }).toStrictEqual({
-      moving: { drawn: 0, finished: false, orb: false },
-      settled: { drawn: sketchStrokes.length, finished: true },
-    });
-  });
+  it.each([8, 16])(
+    "waits for the sheet to hold still 200 ms before the Orb arrives, as the chat opening beside it moves the canvas (%i ms frames)",
+    async (interval) => {
+      framesEvery(interval);
+      const { host, ink } = await show();
+      // The canvas slides left for its first 400 ms, as a panel opening
+      // beside it moves it, then holds still.
+      const seenAt = Date.now();
+      slide(host, (elapsed) => 300 - Math.min(400, elapsed) / 2, seenAt);
+      act(() => {
+        enter();
+      });
+      play(320);
+      const moving = shown(host, ink);
+      play(240);
+      const justStill = shown(host, ink);
+      play(140);
+      const settled = shown(host, ink);
+      play(sketchMs + 200);
+      expect({
+        moving,
+        justStill,
+        settled: settled.orb,
+        done: state(ink()),
+      }).toStrictEqual({
+        moving: { drawn: 0, orb: false },
+        justStill: { drawn: 0, orb: false },
+        settled: true,
+        done: { drawn: sketchStrokes.length, finished: true },
+      });
+    }
+  );
+
+  it.each([8, 16])(
+    "starts after 1.5 s when the sheet never holds still (%i ms frames)",
+    async (interval) => {
+      framesEvery(interval);
+      const { host, ink } = await show();
+      slide(host, (elapsed) => 300 - elapsed / 2, Date.now());
+      act(() => {
+        enter();
+      });
+      play(1400);
+      const waiting = shown(host, ink);
+      play(200);
+      expect({ waiting, started: shown(host, ink).orb }).toStrictEqual({
+        waiting: { drawn: 0, orb: false },
+        started: true,
+      });
+    }
+  );
 
   it("stops drawing when it leaves the page mid-play", async () => {
     await show();

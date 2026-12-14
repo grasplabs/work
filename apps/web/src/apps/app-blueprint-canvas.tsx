@@ -179,10 +179,10 @@ const onScreen = (drawing: SVGSVGElement, point: Point) => {
   };
 };
 
-/** How many frames the sheet stays put before the play starts: about 200 ms. */
-const stillFrames = 12;
-/** The most frames the play waits for that: about 1.5 s, then it starts anyway. */
-const settleFrames = 90;
+/** How long the sheet stays put before the play starts, ms. */
+const holdStillMs = 200;
+/** The longest the play waits for that, ms, before it starts anyway. */
+const waitAtMostMs = 1500;
 
 type Phase = "waiting" | "playing" | "done";
 
@@ -209,24 +209,30 @@ const AppSketch = () => {
     // Once seen, it starts when the sheet has stayed put for a moment: the
     // chat that opens beside a new App moves the canvas as it comes in, and
     // a play that started then would jump sideways with it.
+    // Time is the frames' own, as the play counts it: at any refresh rate,
+    // and time in a hidden tab doesn't count.
     let frame = 0;
     let where = "";
     let still = 0;
     let waited = 0;
-    const settle = () => {
+    let last: number | undefined;
+    const settle = (now: number) => {
+      const passed =
+        last === undefined ? 0 : Math.min(64, Math.max(0, now - last));
+      last = now;
       const box = element.getBoundingClientRect();
-      const now = `${box.left} ${box.top} ${box.width}`;
-      still = now === where ? still + 1 : 0;
-      where = now;
-      waited += 1;
-      if (still >= stillFrames || waited >= settleFrames) {
+      const at = `${box.left} ${box.top} ${box.width}`;
+      still = at === where ? still + passed : 0;
+      where = at;
+      waited += passed;
+      if (still >= holdStillMs || waited >= waitAtMostMs) {
         setPhase("playing");
         return;
       }
       frame = requestAnimationFrame(settle);
     };
-    const observer = new IntersectionObserver(([entry]) => {
-      if (entry?.isIntersecting === true) {
+    const observer = new IntersectionObserver((entries) => {
+      if (entries.some((entry) => entry.isIntersecting)) {
         observer.disconnect();
         frame = requestAnimationFrame(settle);
       }
