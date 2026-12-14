@@ -10,7 +10,6 @@ import {
   AlertDialogFooter,
   AlertDialogHeader,
   AlertDialogTitle,
-  AlertDialogTrigger,
 } from "@grasp-os/ui/components/alert-dialog";
 import { Button } from "@grasp-os/ui/components/button";
 import { Icon, TrashIcon } from "@grasp-os/ui/lib/icons";
@@ -21,34 +20,36 @@ import { useState } from "react";
 import { changeFailureText } from "../core-dropped-error.ts";
 import { useCore } from "../use-core.ts";
 
-// Deleting an archived App (`apps.remove`), on its bar: for its owner or
-// an admin of the organization, and only once it is archived, as core
-// checks. Its stores and their records stay, and so do
-// the workflows it doesn't own; its grants, members and bindings end, and
-// it is gone from then on, so it asks first and then leaves for Apps.
+// Deleting an archived App (`apps.remove`): for its owner or an admin of
+// the organization, and only once it is archived, as core checks. Its
+// stores and their records stay, and so do the workflows it doesn't own;
+// its grants, members and bindings end, and it is gone from then on, so it
+// asks first. From its settings (`RemoveApp`, which then leaves for Apps)
+// and from its tile's menu on the Apps page (`RemoveAppDialog`).
 
 /** Whether `identity` may delete `app`: archived, and theirs or an admin's. */
-const removesApp = (
+export const removesApp = (
   app: Pick<App, "archived" | "owner">,
   identity: Pick<Identity, "userId" | "role">
 ): boolean =>
   app.archived && (app.owner === identity.userId || isAdmin(identity.role));
 
-export const RemoveApp = ({
+/** Asks before deleting `app` for good; `onRemoved` once core has. */
+export const RemoveAppDialog = ({
   app,
-  identity,
+  open,
+  onOpenChange,
+  onRemoved,
 }: {
-  app: App;
-  identity: Pick<Identity, "userId" | "role">;
+  app: Pick<App, "id" | "name">;
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  onRemoved: () => Promise<void>;
 }) => {
   const { t } = useLingui();
   const core = useCore();
-  const navigate = useNavigate();
   const [failure, setFailure] = useState<string>();
   const { name } = app;
-  if (!removesApp(app, identity)) {
-    return null;
-  }
   const remove = async (): Promise<void> => {
     setFailure(undefined);
     try {
@@ -59,16 +60,10 @@ export const RemoveApp = ({
       setFailure(changeFailureText(error));
       throw error;
     }
-    await navigate({ to: "/apps", replace: true });
+    await onRemoved();
   };
   return (
-    <AlertDialog>
-      <AlertDialogTrigger asChild>
-        <Button variant="destructive">
-          <Icon icon={TrashIcon} />
-          {t`Delete`}
-        </Button>
-      </AlertDialogTrigger>
+    <AlertDialog onOpenChange={onOpenChange} open={open}>
       <AlertDialogContent>
         <AlertDialogHeader>
           <AlertDialogTitle>{t`Delete ${name}?`}</AlertDialogTitle>
@@ -94,5 +89,42 @@ export const RemoveApp = ({
         </AlertDialogFooter>
       </AlertDialogContent>
     </AlertDialog>
+  );
+};
+
+/** Delete on the App's settings, for who may: then back to the Apps. */
+export const RemoveApp = ({
+  app,
+  identity,
+}: {
+  app: App;
+  identity: Pick<Identity, "userId" | "role">;
+}) => {
+  const { t } = useLingui();
+  const navigate = useNavigate();
+  const [asking, setAsking] = useState(false);
+  if (!removesApp(app, identity)) {
+    return null;
+  }
+  return (
+    <>
+      <Button
+        onClick={() => {
+          setAsking(true);
+        }}
+        variant="destructive"
+      >
+        <Icon icon={TrashIcon} />
+        {t`Delete`}
+      </Button>
+      <RemoveAppDialog
+        app={app}
+        onOpenChange={setAsking}
+        onRemoved={async () => {
+          await navigate({ to: "/apps", replace: true });
+        }}
+        open={asking}
+      />
+    </>
   );
 };

@@ -3,6 +3,7 @@ import { roleErrors } from "@grasp-os/shared/roles";
 import type { CoreApi, Identity, SignInOption } from "@grasp-os/shared/rpc";
 import type { RpcStub } from "capnweb";
 
+import { forgetAppPins } from "./apps/kept-apps.ts";
 import { forgetMadeTips } from "./apps/made-tip.ts";
 import { forgetClosedNotices } from "./apps/test-data-closed.ts";
 import { forgetActiveChats } from "./chat/active-chat.ts";
@@ -70,7 +71,7 @@ export type SessionEnded = "signed-out" | "expired" | "principal-changed";
 
 /**
  * Forgets what a page left signed out forgets of whoever was signed in:
- * their open chats and which Apps they made or closed a notice of. Not
+ * their open chats, their pinned chats and Apps, and which Apps they made or closed a notice of. Not
  * what they typed and didn't send (`forgetTyped`), nor what the tab
  * keeps for a sign-in under way (a chat link), which the next sign-in
  * needs.
@@ -78,6 +79,7 @@ export type SessionEnded = "signed-out" | "expired" | "principal-changed";
 const forgetSignedOut = (): void => {
   forgetActiveChats();
   forgetPins();
+  forgetAppPins();
   forgetMadeTips();
   forgetClosedNotices();
 };
@@ -1039,6 +1041,7 @@ export class CoreConnection {
         forgetSignedOut();
       } else {
         forgetPins(person.userId);
+        forgetAppPins(person.userId);
         forgetTyped({ but: person.userId });
         this.#person = person;
       }

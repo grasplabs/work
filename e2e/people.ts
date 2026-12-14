@@ -540,7 +540,7 @@ export const endSession = async (
  */
 const cast = {
   platformWarmUp: { builder: "builder" },
-  apps: { builder: "builder" },
+  apps: { builder: "builder", reader: "user" },
   appPage: { builder: "builder", user: "user", colleague: "builder" },
   pages: { one: "builder", two: "builder" },
   pageAttacks: { builder: "builder" },

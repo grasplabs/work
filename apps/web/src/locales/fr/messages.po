@@ -3109,6 +3109,10 @@ msgctxt "skills"
 msgid "All"
 msgstr "Toutes"
 
+#: src/apps/apps-overview.tsx
+msgid "All apps"
+msgstr "Toutes les apps"
+
 #: src/chat/chat-window.tsx
 msgid "All chats"
 msgstr "Toutes les discussions"
@@ -3323,6 +3327,10 @@ msgstr "Une App qui… (ce qu'elle montre, et pour qui)"
 #: src/agents/agent-apps-card.tsx
 msgid "An app to give {name}"
 msgstr "Une app à donner à {name}"
+
+#: src/apps/app-tiles.tsx
+msgid "An archived app doesn’t open."
+msgstr "Une app archivée ne s’ouvre pas."
 
 #: src/apps/app-status.tsx
 msgid "An archived App is kept as it is and goes offline: nobody opens its pages, its triggers stop and its unfinished runs are cancelled. A builder can restore it later."
@@ -3896,13 +3904,8 @@ msgstr "Ici, les applications partagent un domaine avec Grasp : elles en sont mo
 msgid "Apps shared with you"
 msgstr "Apps partagées avec vous"
 
-#: src/apps/apps-overview.tsx
-msgid "Apps you build or answer for stand here."
-msgstr "Ici figurent les applications que vous créez ou dont vous êtes responsable."
-
 #: src/apps/app-settings.tsx
 #: src/apps/app-status.tsx
-#: src/apps/apps-overview.tsx
 #: src/chat/chat-window.tsx
 #: src/chat/sidebar-chats.tsx
 msgid "Archive"
@@ -3916,10 +3919,15 @@ msgstr "Archiver {name} ?"
 msgid "Archive and take offline"
 msgstr "Archiver et mettre hors ligne"
 
+#: src/apps/app-tiles.tsx
+msgid "Archive it in its settings first."
+msgstr "Archivez-la d’abord dans ses paramètres."
+
 #: src/chat/chat-window.tsx
 msgid "Archived"
 msgstr "Archivés"
 
+#: src/apps/app-tiles.tsx
 #: src/apps/apps-overview.tsx
 #: src/drafts/status-badge.tsx
 msgctxt "an App put away"
@@ -4634,11 +4642,6 @@ msgstr "Construire"
 #: src/chat/home-starters.ts
 msgid "Build your first App"
 msgstr "Créer votre première application"
-
-#: src/apps/apps-overview.tsx
-msgctxt "first App page heading"
-msgid "Build your first App"
-msgstr "Votre première app"
 
 #: src/labels.ts
 msgid "Builder"
@@ -6371,6 +6374,7 @@ msgstr "Copier dans le Brain depuis {label}"
 msgid "Copy it now: it won't be shown again. If you lose it, you'll have to make a new one."
 msgstr "Copiez-le maintenant : il ne sera plus affiché. Si vous le perdez, vous devrez en créer un nouveau."
 
+#: src/apps/app-tiles.tsx
 #: src/brain/interview-links.tsx
 #: src/drafts/share-with-team.tsx
 msgid "Copy link"
@@ -6474,6 +6478,10 @@ msgstr "Impossible de l'ouvrir"
 #: src/apps/app-workflows.tsx
 msgid "Could not change"
 msgstr "Impossible de modifier"
+
+#: src/apps/app-tiles.tsx
+msgid "Could not copy the link. Try again."
+msgstr "Impossible de copier le lien. Réessayez."
 
 #: src/apps/app-remove.tsx
 msgid "Could not delete"
@@ -6937,6 +6945,7 @@ msgstr "Définition"
 
 #: src/agents/agent-page.tsx
 #: src/apps/app-remove.tsx
+#: src/apps/app-tiles.tsx
 #: src/brain/skill-doc-dialog.tsx
 #: src/brain/sources-page.tsx
 #: src/chat/chat-more.tsx
@@ -7185,10 +7194,6 @@ msgstr "Refuser les paquets pour {subject}"
 #: ../research/client/results.tsx
 msgid "Dependencies"
 msgstr "Dépendances"
-
-#: src/apps/apps-overview.tsx
-msgid "Describe it and Grasp builds it."
-msgstr "Décrivez-la, et Grasp la construit."
 
 #: src/apps/app-start.tsx
 msgid "Describe the App"
@@ -7777,6 +7782,7 @@ msgstr "A téléchargé un fichier d’une exécution"
 msgid "Downloaded the export of their own Brain"
 msgstr "A téléchargé l’export de son propre Brain"
 
+#: src/apps/app-tiles.tsx
 #: src/apps/apps-overview.tsx
 #: src/workflows/workflow-rows.tsx
 #: src/workflows/workflow-settings.tsx
@@ -8035,6 +8041,7 @@ msgid "Edge"
 msgstr "Bord"
 
 #: src/agents/agent-page.tsx
+#: src/apps/app-tiles.tsx
 #: src/brain/skill-doc-dialog.tsx
 #: src/brain/skills-page.tsx
 msgid "Edit"
@@ -8498,6 +8505,10 @@ msgstr "Persistant"
 #: src/activity/audit-log.tsx
 msgid "Every {action} event"
 msgstr "Tout événement {action}"
+
+#: src/apps/apps-overview.tsx
+msgid "Every app"
+msgstr "Toutes les apps"
 
 #: src/settings/apps-address.tsx
 msgid "Every App opens at an address below this one"
@@ -9131,6 +9142,10 @@ msgstr "Remplissez ce champ."
 msgid "Filled in a field on an App's records"
 msgstr "A rempli un champ dans les enregistrements d’une application"
 
+#: src/apps/apps-overview.tsx
+msgid "Filter"
+msgstr "Filtrer"
+
 #: src/frame/ui-words.tsx
 msgctxt "a tree's filter field"
 msgid "Filter"
@@ -9163,6 +9178,10 @@ msgstr "Valeur du filtre"
 #: src/workflows/workflow-rows.tsx
 msgid "Filter workflows"
 msgstr "Filtrer les workflows"
+
+#: src/apps/apps-overview.tsx
+msgid "Filter: {filtered}"
+msgstr "Filtre : {filtered}"
 
 #: src/connections/groups.ts
 msgctxt "kind of app"
@@ -10503,6 +10522,7 @@ msgstr "Parfait, nous continuons en français."
 msgid "Great, we’re using our built-in system. The AI is ready."
 msgstr "Parfait, nous utilisons notre système. L’IA est prête."
 
+#: src/apps/apps-overview.tsx
 #: src/settings/backdrop-settings.tsx
 msgid "Grid"
 msgstr "Grille"
@@ -11547,6 +11567,10 @@ msgstr "Il ne fait que lire. Ce qu'il veut changer attend dans le chat de cette 
 msgid "It opens for the member who created it, the admins, and whoever it is shared with."
 msgstr "Il s’ouvre pour le membre qui l’a créé, les administrateurs et les personnes avec qui il est partagé."
 
+#: src/apps/app-tiles.tsx
+msgid "It opens here once it is published with a page."
+msgstr "Elle s’ouvre ici une fois publiée avec une page."
+
 #: src/settings/ai-providers.tsx
 msgid "It refused the call."
 msgstr "Il a refusé l’appel."
@@ -12385,6 +12409,7 @@ msgstr "lien"
 msgid "Link"
 msgstr "Lien"
 
+#: src/apps/app-tiles.tsx
 #: src/brain/interview-links.tsx
 #: src/brain/note-actions.tsx
 #: src/drafts/share-with-team.tsx
@@ -12450,6 +12475,10 @@ msgstr "Renvoie à"
 #: src/settings/time-zone-field.tsx
 msgid "Lisbon"
 msgstr "Lisbonne"
+
+#: src/apps/apps-overview.tsx
+msgid "List"
+msgstr "Liste"
 
 #: src/workflows/output-fields.tsx
 #: src/workflows/step-inspector.tsx
@@ -13241,7 +13270,10 @@ msgstr "Plus de choses seront envoyées que ce qui est affiché ci-dessus. Lisez
 msgid "More workflows spent less."
 msgstr "D’autres workflows ont moins dépensé."
 
-#: src/apps/app-card/app-card.tsx
+#: src/apps/app-tiles.tsx
+msgid "More, {name}"
+msgstr "Plus, {name}"
+
 #: src/brain/skill-card/skill-card.tsx
 #: src/brain/skill-doc-dialog.tsx
 #: src/brain/source-card/source-card.tsx
@@ -13776,16 +13808,16 @@ msgid "No answer from Grasp yet"
 msgstr "Pas encore de réponse de Grasp"
 
 #: src/apps/apps-overview.tsx
-msgid "No App is called “{asked}”"
-msgstr "Aucune application ne s’appelle « {asked} »"
+msgid "No app here matches this filter."
+msgstr "Aucune app ici ne correspond à ce filtre."
+
+#: src/apps/apps-overview.tsx
+msgid "No app is called “{asked}”."
+msgstr "Aucune app ne s’appelle « {asked} »."
 
 #: src/routes/_shell.connectors.index.tsx
 msgid "No apps match your search"
 msgstr "Aucune app ne correspond à votre recherche"
-
-#: src/apps/apps-overview.tsx
-msgid "No Apps yet"
-msgstr "Aucune application pour l’instant"
 
 #: src/chat/chat-window.tsx
 msgid "No archived chats."
@@ -13991,8 +14023,8 @@ msgid "No one can use this connection in chats yet: it's open to nobody. Choose 
 msgstr "Personne ne peut encore utiliser cette connexion dans les chats : elle n’est ouverte à personne. Choisissez qui peut l’utiliser plus bas, sous Qui peut utiliser cette connexion."
 
 #: src/apps/apps-overview.tsx
-msgid "No one has shared an App with you yet."
-msgstr "Personne n’a encore partagé d’application avec vous."
+msgid "No one has shared an app with you yet."
+msgstr "Personne n’a encore partagé d’app avec vous."
 
 #: src/brain/interview-links.tsx
 msgid "No one takes part yet"
@@ -14027,10 +14059,6 @@ msgstr "Aucune page ne correspond à « {query} »"
 #: src/apps/app-workspace.tsx
 msgid "No pages yet"
 msgstr "Aucune page pour l'instant"
-
-#: src/apps/app-card/app-card.tsx
-msgid "No preview yet"
-msgstr "Pas encore d’aperçu"
 
 #: src/settings/ai-providers.tsx
 msgid "No provider of your own is connected: switching to your own keys leaves AI off until you add one."
@@ -15269,6 +15297,14 @@ msgstr "Seulement si sa condition s'applique"
 msgid "Only its builders"
 msgstr "Seulement ses créateurs"
 
+#: src/apps/app-tiles.tsx
+msgid "Only its builders can edit it."
+msgstr "Seuls ses créateurs peuvent la modifier."
+
+#: src/apps/app-tiles.tsx
+msgid "Only its builders can share it."
+msgstr "Seuls ses créateurs peuvent la partager."
+
 #: src/apps/app-settings.tsx
 msgid "Only its builders change these settings."
 msgstr "Seuls ses créateurs modifient ces réglages."
@@ -15280,6 +15316,10 @@ msgstr "Seuls ses créateurs l’ouvrent, et ses déclencheurs ne se lancent pas
 #: src/settings/ai-providers.tsx
 msgid "Only its last four characters are shown again."
 msgstr "Seuls ses quatre derniers caractères seront à nouveau affichés."
+
+#: src/apps/app-tiles.tsx
+msgid "Only its owner or an admin can delete it."
+msgstr "Seul son propriétaire ou un administrateur peut la supprimer."
 
 #: src/brain/upload-files-dialog.tsx
 msgid "Only me"
@@ -15391,7 +15431,6 @@ msgstr "Vous seul voyez ceci"
 msgid "Only your own chats can use it. Your data stays private to you."
 msgstr "Seuls vos propres chats peuvent l'utiliser. Vos données restent privées."
 
-#: src/apps/apps-overview.tsx
 #: src/chat/sidebar-chats.tsx
 #: src/connections/request-app-dialog.tsx
 #: src/home/home-notice-body.tsx
@@ -15463,10 +15502,10 @@ msgstr "Ouvrir le lien externe ?"
 
 #: src/apps/app-page.tsx
 #: src/apps/app-workspace.tsx
-#: src/apps/apps-overview.tsx
 msgid "Open full page"
 msgstr "Ouvrir en pleine page"
 
+#: src/apps/app-tiles.tsx
 #: src/apps/preview-controls.tsx
 msgid "Open in a new tab"
 msgstr "Ouvrir dans un nouvel onglet"
@@ -16202,10 +16241,6 @@ msgstr "Téléphone"
 msgid "Pick a table"
 msgstr "Choisir une table"
 
-#: src/apps/apps-overview.tsx
-msgid "Pick an idea or describe your own."
-msgstr "Choisissez ou proposez une idée."
-
 #: src/apps/data-model-changes.tsx
 msgid "Pick one"
 msgstr "Choisir"
@@ -16280,9 +16315,14 @@ msgctxt "note property: the pieces of work a tool comes up in"
 msgid "Pieces of work"
 msgstr "Tâches"
 
+#: src/apps/app-tiles.tsx
 #: src/chat/sidebar-chats.tsx
 msgid "Pin"
 msgstr "Épingler"
+
+#: src/apps/app-tiles.tsx
+msgid "Pin {name}"
+msgstr "Épingler {name}"
 
 #: src/chat/sidebar-chats.tsx
 msgid "Pin chat"
@@ -16335,10 +16375,6 @@ msgstr "Emplacements"
 #: src/routes/_shell.settings.billing.tsx
 msgid "Plan"
 msgstr "Abonnement"
-
-#: src/apps/app-ideas.ts
-msgid "Plan each hire’s first week."
-msgstr "Planifiez la première semaine."
 
 #: src/agents/agent-templates.ts
 msgid "Plan the day"
@@ -16613,6 +16649,7 @@ msgstr "Publiez-le pour voir ce que demande une exécution."
 msgid "Publish it to set its parameters."
 msgstr "Publiez-le pour définir ses paramètres."
 
+#: src/apps/app-tiles.tsx
 #: src/apps/apps-overview.tsx
 msgctxt "an App's status"
 msgid "Published"
@@ -17787,7 +17824,6 @@ msgstr "Responsabilité"
 
 #: src/apps/app-settings.tsx
 #: src/apps/app-workspace.tsx
-#: src/apps/apps-overview.tsx
 #: src/drafts/draft-history.tsx
 msgid "Restore"
 msgstr "Restaurer"
@@ -17795,6 +17831,10 @@ msgstr "Restaurer"
 #: src/apps/app-workspace.tsx
 msgid "Restore it to change it again."
 msgstr "Restaurez-la pour la modifier à nouveau."
+
+#: src/apps/app-tiles.tsx
+msgid "Restore it to share it."
+msgstr "Restaurez-la pour la partager."
 
 #: src/settings/member-suspension.tsx
 msgid "Restore the account in the directory, and Grasp lifts the suspension at its next daily read. To end their access for good, remove them."
@@ -18571,6 +18611,7 @@ msgstr "Rechercher des actions…"
 msgid "Search all spaces"
 msgstr "Chercher dans tous les espaces"
 
+#: src/apps/apps-overview.tsx
 #: src/onboarding/connector-search.tsx
 msgid "Search apps"
 msgstr "Rechercher des apps"
@@ -18666,10 +18707,6 @@ msgstr "Rechercher des fournisseurs"
 #: src/brain/skills-page.tsx
 msgid "Search skills"
 msgstr "Rechercher des skills"
-
-#: src/apps/apps-overview.tsx
-msgid "Search the Apps"
-msgstr "Rechercher dans les applications"
 
 #: src/activity/audit-log.tsx
 msgid "Search the archive"
@@ -18814,14 +18851,6 @@ msgstr "Voir ce qu’a fait le personnel de Grasp"
 #: src/apps/app-workspace.tsx
 msgid "See what your team sees"
 msgstr "Voir ce que voit votre équipe"
-
-#: src/apps/app-ideas.ts
-msgid "See who needs a follow-up."
-msgstr "Voyez qui relancer."
-
-#: src/apps/app-ideas.ts
-msgid "See who needs to sign off."
-msgstr "Voyez qui doit donner son accord."
 
 #: src/agents/agent-empty.tsx
 msgid "See your organization's agents"
@@ -19074,7 +19103,7 @@ msgstr "Préparation de {name}…"
 
 #: src/agents/agent-page.tsx
 #: src/apps/app-page.tsx
-#: src/apps/apps-overview.tsx
+#: src/apps/app-tiles.tsx
 #: src/connections/app/words.ts
 #: src/frame/app-sidebar.tsx
 #: src/frame/person-menu.tsx
@@ -19116,6 +19145,7 @@ msgstr "Configuration"
 msgid "Several kinds of event at once"
 msgstr "Plusieurs sortes d’événements à la fois"
 
+#: src/apps/app-tiles.tsx
 #: src/brain/memory-share.tsx
 #: src/drafts/share-with-team.tsx
 msgid "Share"
@@ -19251,6 +19281,7 @@ msgstr "Doit-il travailler seul ?"
 
 #: ../research/client/pages.tsx
 #: src/apps/app-data-model.tsx
+#: src/apps/apps-overview.tsx
 #: src/brain/atlas-overlays.tsx
 msgid "Show"
 msgstr "Afficher"
@@ -19296,6 +19327,10 @@ msgstr "Afficher les {devices}"
 #: src/activity/audit-event.tsx
 msgid "Show all the {section}"
 msgstr "Afficher tous les {section}"
+
+#: src/apps/apps-overview.tsx
+msgid "Show apps as"
+msgstr "Afficher les apps en"
 
 #: src/settings/event-source-activity.tsx
 msgid "Show contents"
@@ -22237,6 +22272,10 @@ msgstr "Ensuite, je rassemble tout, et nous parcourons le rapport ensemble : où
 msgid "There are more people in {signIn} than I can take: up to {peopleMost} people in up to {teamsMost} teams. A staff list of those taking part works."
 msgstr "Il y a plus de personnes dans {signIn} que je ne peux en prendre : jusqu’à {peopleMost} personnes dans jusqu’à {teamsMost} équipes. Une liste du personnel de ceux qui participent fonctionne."
 
+#: src/apps/apps-overview.tsx
+msgid "There are no apps yet."
+msgstr "Il n’y a pas encore d’apps."
+
 #: src/error-words.ts
 msgid "There are no changes to publish."
 msgstr "Il n’y a aucune modification à publier."
@@ -23979,10 +24018,6 @@ msgstr "Outils autorisés : aucun enregistré"
 msgid "Tools used here"
 msgstr "Outils utilisés ici"
 
-#: src/apps/apps-overview.tsx
-msgid "Tools your company built with Grasp, ready to open."
-msgstr "Les outils que votre entreprise a créés avec Grasp, prêts à ouvrir."
-
 #: src/frame/ui-words.tsx
 msgid "Total cost"
 msgstr "Coût total"
@@ -24352,10 +24387,15 @@ msgctxt "turn your microphone back on"
 msgid "Unmute"
 msgstr "Rallumer le micro"
 
+#: src/apps/app-tiles.tsx
 #: src/chat/sidebar-chats.tsx
 #: src/frame/ui-words.tsx
 msgid "Unpin"
 msgstr "Désépingler"
+
+#: src/apps/app-tiles.tsx
+msgid "Unpin {name}"
+msgstr "Désépingler {name}"
 
 #: src/chat/sidebar-chats.tsx
 msgid "Unpin chat"
@@ -25983,6 +26023,10 @@ msgstr "Là où s’exécute votre endpoint"
 msgid "Which AI to use"
 msgstr "Quelle IA utiliser"
 
+#: src/apps/apps-overview.tsx
+msgid "Which apps"
+msgstr "Quelles apps"
+
 #: src/routes/_shell.connectors.$integration.tsx
 msgid "Which Apps and agents hold permissions"
 msgstr "Quelles Apps et quels agents ont des autorisations"
@@ -26820,6 +26864,10 @@ msgstr "Vous recevez son profil et ses faits à l’ouverture de votre lien."
 msgid "You have access to other parts of this service, not this one, so nothing was read."
 msgstr "Vous avez accès à d’autres parties de ce service, pas à celle-ci, rien n’a donc été lu."
 
+#: src/apps/apps-overview.tsx
+msgid "You have no apps of your own yet."
+msgstr "Vous n’avez pas encore d’apps à vous."
+
 #: src/workflows/workflow-triggers.tsx
 msgid "You have no connected account that can start a workflow yet. Connect one under Connectors, then come back here."
 msgstr "Vous n’avez encore aucun compte connecté capable de lancer un workflow. Connectez-en un dans Connecteurs, puis revenez ici."
@@ -27071,8 +27119,8 @@ msgid "Your company doesn't offer this connection. An admin can offer it."
 msgstr "Votre entreprise ne propose pas cette connexion. Un administrateur peut la proposer."
 
 #: src/apps/apps-overview.tsx
-msgid "Your company has no other Apps yet."
-msgstr "Votre entreprise n’a pas encore d’autres applications."
+msgid "Your company has no apps here yet."
+msgstr "Votre entreprise n’a pas encore d’apps ici."
 
 #: src/error-words.ts
 msgid "Your company has turned off personal agents. An admin can turn them back on."
