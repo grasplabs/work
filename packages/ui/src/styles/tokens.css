@@ -5,7 +5,7 @@
 :root {
   /* Colour: the light. */
   /* The first stop of the light, at the edge of the glass. */
-  --damsko-brand-paper: oklch(0.978 0.021 130.01);
+  --damsko-brand-paper: oklch(0.978 0.002 260);
   /* The second stop: the highlight. */
   --damsko-brand-lime: oklch(0.941 0.104 126.84);
   /* The third stop: a soft accent between lime and mint. */
@@ -15,7 +15,7 @@
   /* The fifth stop: where the light turns deep. */
   --damsko-brand-pine: oklch(0.4321 0.0778 175.187);
   /* The sixth stop: evergreen, almost dark. Also the words on mint and lime. */
-  --damsko-brand-ink: oklch(0.267 0.048 169.88);
+  --damsko-brand-ink: oklch(0.24 0.014 165);
   /* The last stop: the dark at the centre of the glass. */
   --damsko-brand-night: oklch(0.173 0.028 169.36);
   /* How strongly the light shows as a faint dither behind the head of the one thing a page is about (a banner, a side panel's cover): a texture you find, not a pattern you see. */
@@ -26,22 +26,22 @@
   --damsko-texture-pitch: 3px;
   /* Colour: grounds. */
   /* The page: the ground most things stand on. */
-  --damsko-background: light-dark(oklch(0.992 0.002 165.08), var(--damsko-brand-night));
+  --damsko-background: light-dark(oklch(1 0 none), oklch(0.17 0.005 260));
   /* A quiet band or panel that sets a group apart from the page. */
-  --damsko-muted: light-dark(oklch(0.973 0.006 137.77), oklch(0.205 0.03 168));
+  --damsko-muted: light-dark(oklch(0.97 0.002 260), oklch(0.215 0.005 260));
   /* A surface above the page: a card, a menu, a dialog. */
-  --damsko-card: light-dark(oklch(1 0 none), oklch(0.235 0.032 168));
+  --damsko-card: light-dark(oklch(1 0 none), oklch(0.235 0.006 260));
   /* Colour: inks. */
   /* Titles, values and anything that must be read first. */
-  --damsko-foreground: light-dark(var(--damsko-brand-ink), oklch(0.965 0.014 150));
+  --damsko-foreground: light-dark(var(--damsko-brand-ink), oklch(0.965 0.006 150));
   /* Running text: paragraphs, descriptions, table cells. */
-  --damsko-body-foreground: light-dark(oklch(0.36 0.04 160), oklch(0.88 0.022 155));
+  --damsko-body-foreground: light-dark(oklch(0.34 0.012 165), oklch(0.88 0.008 155));
   /* Secondary words: labels, hints, metadata. */
-  --damsko-muted-foreground: light-dark(oklch(0.5 0.03 160), oklch(0.7 0.025 158));
+  --damsko-muted-foreground: light-dark(oklch(0.5 0.012 165), oklch(0.7 0.008 158));
   /* The quietest text that still reads: counts, notes, a second sentence. */
-  --damsko-subtle-foreground: light-dark(oklch(0.29 0.05 162 / 0.68), oklch(0.96 0.02 150 / 0.54));
+  --damsko-subtle-foreground: light-dark(oklch(0.27 0.014 165 / 0.68), oklch(0.96 0.006 150 / 0.54));
   /* Hairlines and dividers. Never text. */
-  --damsko-border: light-dark(oklch(0.29 0.05 162 / 0.1), oklch(0.96 0.02 150 / 0.12));
+  --damsko-border: light-dark(oklch(0.29 0.006 260 / 0.1), oklch(0.96 0.003 260 / 0.12));
   /* Colour: accents. */
   /* The brand accent as a fill: live, done, you are here, approve. Words on it in light-ink. */
   --damsko-mint: var(--damsko-brand-mint);
@@ -72,7 +72,7 @@
   /* The keyboard focus ring on a control: a neutral ink, never colour. 3:1 on every ground, so the keyboard can find it. */
   --damsko-ring: light-dark(oklch(0.45 0.03 165), oklch(0.78 0.02 155));
   /* The focus ring of what stands on action-fill (a link in a filled bubble): the other mode's ring, since that ground is the other mode's. 3:1 on action-fill. */
-  --damsko-ring-on-color: light-dark(oklch(0.78 0.02 155), oklch(0.45 0.03 165));
+  --damsko-ring-on-color: light-dark(oklch(0.78 0.02 155), oklch(0.45 0.006 260));
   /* The halo round a wrong field in focus: the same faint halo, tinted danger. */
   --damsko-ring-halo-invalid: light-dark(oklch(0.52 0.175 28 / 0.08), oklch(0.7 0.16 28 / 0.16));
   /* The edge of something wrong: the 1px ring tinted red, never a heavier line. Its message says what is wrong. */
@@ -83,7 +83,7 @@
   --damsko-shadow-sm-destructive: 0 1px 2px var(--damsko-destructive-shadow-color), 0 2px 4px var(--damsko-destructive-shadow-color), 0 0 0 1px var(--damsko-destructive-border);
   /* Colour: code and chips. */
   /* The ground of code in a sentence and of a prop's name. */
-  --damsko-code-bg: light-dark(oklch(0.29 0.05 162 / 0.06), oklch(0.96 0.02 150 / 0.09));
+  --damsko-code-bg: light-dark(oklch(0.29 0.006 260 / 0.06), oklch(0.96 0.003 260 / 0.09));
   /* Type: families. */
   /* Everything that is not a title: interface, body, labels. */
   --damsko-font-sans: "Geist", "Geist Fallback", ui-sans-serif, system-ui, sans-serif;
@@ -193,11 +193,11 @@
   --damsko-radius-shape: squircle;
   /* Elevation: edge and lifts. */
   /* The colour of every edge: night at 6%. A control reads by its fill and lift, not by a line. */
-  --damsko-border-strong-color: light-dark(oklch(0.173 0.028 169.36 / 0.06), oklch(0.96 0.02 150 / 0.1));
+  --damsko-border-strong-color: light-dark(oklch(0.173 0.006 260 / 0.06), oklch(0.96 0.003 260 / 0.1));
   /* The faintest shadow: the breath under a control, and the wide glow under a popup. */
-  --damsko-shadow-color-faint: light-dark(oklch(0.173 0.028 169.36 / 0.02), oklch(0 0 none / 0.2));
+  --damsko-shadow-color-faint: light-dark(oklch(0.173 0.006 260 / 0.02), oklch(0 0 none / 0.2));
   /* A soft shadow, one step deeper: the wide fall under a dialog. */
-  --damsko-shadow-color-soft: light-dark(oklch(0.173 0.028 169.36 / 0.06), oklch(0 0 none / 0.4));
+  --damsko-shadow-color-soft: light-dark(oklch(0.173 0.006 260 / 0.06), oklch(0 0 none / 0.4));
   /* The one edge: a 1px ring in edge-tone, drawn outside so it adds no size. Never a border line. */
   --damsko-border-strong: 0 0 0 1px var(--damsko-border-strong-color);
   /* Low lift, for controls and fields: the edge and a breath of shadow, so a white control stands off its ground. */
@@ -244,23 +244,23 @@
   /* action-fill under a pointer. On light the drop grows instead; on dark the fill brightens to white. */
   --damsko-primary-hover: light-dark(var(--damsko-primary), oklch(1 0 none));
   /* Words and icons on a deep fill: ink on a light ground, danger on any. */
-  --damsko-primary-foreground-on-color: oklch(0.99 0.004 160);
+  --damsko-primary-foreground-on-color: oklch(0.99 0.002 260);
   /* Words and icons on action-fill. */
   --damsko-primary-foreground: light-dark(var(--damsko-primary-foreground-on-color), var(--damsko-brand-ink));
   /* action-fill when the action cannot be taken: half its strength on paper; at night a quiet step above the ground, never the brightest thing on it. */
-  --damsko-primary-disabled: light-dark(oklch(0.3231 0.0584 168.334 / 0.5), oklch(0.96 0.02 150 / 0.1));
+  --damsko-primary-disabled: light-dark(oklch(0.3231 0.0584 168.334 / 0.5), oklch(0.96 0.003 260 / 0.1));
   /* Words and icons on action-fill-disabled: half strength on paper, muted at night (still 3:1 on the ground). */
   --damsko-primary-foreground-disabled: light-dark(oklch(0.99 0.004 160 / 0.5), var(--damsko-muted-foreground));
   /* The quiet fill of an outline Button and a field: white on a light ground, a veil of white on a dark one. */
-  --damsko-control: light-dark(oklch(1 0 none), oklch(0.96 0.02 150 / 0.08));
+  --damsko-control: light-dark(oklch(1 0 none), oklch(0.96 0.003 260 / 0.08));
   /* The quiet fill under a pointer: one step down to soft. */
-  --damsko-control-hover: light-dark(var(--damsko-muted), oklch(0.96 0.02 150 / 0.12));
+  --damsko-control-hover: light-dark(var(--damsko-muted), oklch(0.96 0.003 260 / 0.12));
   /* The quiet fill while pressed: one step past hover. */
-  --damsko-control-active: light-dark(oklch(0.95 0.007 160), oklch(0.96 0.02 150 / 0.16));
+  --damsko-control-active: light-dark(oklch(0.95 0.002 260), oklch(0.96 0.003 260 / 0.16));
   /* The fill a ghost control gains under a pointer. */
-  --damsko-accent: light-dark(oklch(0.29 0.05 162 / 0.06), oklch(0.96 0.02 150 / 0.08));
+  --damsko-accent: light-dark(oklch(0.29 0.006 260 / 0.06), oklch(0.96 0.003 260 / 0.08));
   /* A ghost control's fill while pressed. */
-  --damsko-accent-active: light-dark(oklch(0.29 0.05 162 / 0.1), oklch(0.96 0.02 150 / 0.14));
+  --damsko-accent-active: light-dark(oklch(0.29 0.006 260 / 0.1), oklch(0.96 0.003 260 / 0.14));
   /* A secondary Button's flat fill: a veil of ink with no edge and no lift, so it reads on the page, a card and a soft band alike, a step quieter than an outline Button and a step firmer than a ghost one. */
   --damsko-secondary: var(--damsko-accent-active);
   /* secondary under a pointer: the veil one step deeper. */
@@ -297,7 +297,7 @@
   --damsko-opacity-disabled: 0.5;
   /* Controls: bevels. */
   /* The face of the ink bevel: a line of light along the top, a deeper outline and a soft shade at the foot, short and light, so the filled button reads no taller than a quiet one beside it. */
-  --damsko-bevel-ink-face: inset 0 0.75px 0 light-dark(oklch(1 0 0 / 0.14), oklch(1 0 0 / 1)), inset 0 -0.75px 0 light-dark(oklch(1 0 0 / 0.05), oklch(1 0 0 / 0.5)), inset 0 0 0 1px light-dark(var(--damsko-brand-night), oklch(0 0 0 / 0.5)), inset 0 -2px 4px light-dark(oklch(0.12 0.03 162 / 0.12), oklch(0.29 0.05 162 / 0.03));
+  --damsko-bevel-ink-face: inset 0 0.75px 0 light-dark(oklch(1 0 0 / 0.14), oklch(1 0 0 / 1)), inset 0 -0.75px 0 light-dark(oklch(1 0 0 / 0.05), oklch(1 0 0 / 0.5)), inset 0 0 0 1px light-dark(var(--damsko-brand-night), oklch(0 0 0 / 0.5)), inset 0 -2px 4px light-dark(oklch(0.12 0.006 260 / 0.12), oklch(0.29 0.003 260 / 0.03));
   /* The bevelled edge of the main action at rest. */
   --damsko-bevel-ink: var(--damsko-bevel-ink-face), var(--damsko-input-shadow);
   /* bevel-ink under a pointer: the soft drop grows, as if the button rose a little. */
@@ -307,7 +307,7 @@
   /* The edge of the second action: drawn as a field is (an inset hairline and the field's lift), so a quiet button and a field in one row are the same drawn height. Every bevel has the same 1px inset outline and the same lift, so buttons of one size read as one height side by side. */
   --damsko-bevel-muted: inset 0 0 0 1px var(--damsko-bevel-muted-border), var(--damsko-input-shadow);
   /* The quiet bevel's outline, and every field's (field-edge): firm enough that a white button on a white card shows its top edge as a filled one does, so Cancel beside Connect does not read shorter, and a search beside it reads as the same kind of edge. */
-  --damsko-bevel-muted-border: light-dark(oklch(0.173 0.028 169.36 / 0.11), oklch(0.96 0.02 150 / 0.16));
+  --damsko-bevel-muted-border: light-dark(oklch(0.173 0.006 260 / 0.11), oklch(0.96 0.003 260 / 0.16));
   /* A filled button under a pointer: the field's lift, one small step deeper. Nothing dark is drawn far outside its box. */
   --damsko-button-shadow-hover: 0 1px 2px var(--damsko-shadow-color-faint), 0 3px 6px var(--damsko-shadow-color-faint);
   /* A filled button while pressed: the lift tightens to almost nothing, as if it went down. */
@@ -402,27 +402,27 @@
   /* The ground of a field you type in: the quiet button's fill, so a field and a button in one row match. */
   --damsko-input-bg: var(--damsko-control);
   /* The ground of a read-only field: the soft ground (in dark a thinner veil than field-fill's, still above a disabled field's), a hairline and no lift. Settled, not greyed: quieter than a field open for typing, never as faint as a disabled one. */
-  --damsko-input-bg-read: light-dark(var(--damsko-muted), oklch(0.96 0.02 150 / 0.05));
+  --damsko-input-bg-read: light-dark(var(--damsko-muted), oklch(0.96 0.003 260 / 0.05));
   /* The words of a read-only field: the muted step, still easy to read and copy. Disabled fields are weaker again (dim). */
   --damsko-input-foreground-read: var(--damsko-muted-foreground);
   /* A wrong field: its hairline tinted red, drawn inside like field-rest, so it is exactly as big as the fields beside it. */
   --damsko-input-invalid: inset 0 0 0 1px var(--damsko-input-border-invalid), var(--damsko-input-shadow);
   /* Words selected in a field: a mint tint in the palette's own tone, never the browser's blue. Ink on it reads 4.5:1. */
-  --damsko-input-selection: light-dark(oklch(0.9 0.06 165), oklch(0.42 0.07 165));
+  --damsko-input-selection: light-dark(oklch(0.9 0.002 260), oklch(0.42 0.006 260));
   /* The hairline round a field, drawn inside it: the quiet Button's own outline, so a field and the Button beside it share one edge, and a field reads by its white fill and its lift. */
   --damsko-input: var(--damsko-bevel-muted-border);
   /* field-edge under a pointer: one small step stronger. */
-  --damsko-input-border-hover: light-dark(oklch(0.173 0.028 169.36 / 0.13), oklch(0.96 0.02 150 / 0.16));
+  --damsko-input-border-hover: light-dark(oklch(0.173 0.006 260 / 0.13), oklch(0.96 0.003 260 / 0.16));
   /* The hairline of a field whose value is wrong: the danger tone itself, 3:1 or more on every ground, drawn inside so the field is no bigger. Its message says what is wrong, never the colour alone. */
   --damsko-input-border-invalid: var(--damsko-destructive);
   /* The hairline of a field you are typing in: the theme's ink at the lowest opacity that holds 3:1 or more on the page, the field's fill and every ground round it, so the keyboard finds it (2.4.7) — selects and read-only fields show focus by the edge alone — and plainly apart from the resting hairline. */
-  --damsko-input-border-focus: light-dark(oklch(0.173 0.028 169.36 / 0.454), oklch(0.96 0.02 150 / 0.375));
+  --damsko-input-border-focus: light-dark(oklch(0.173 0.006 260 / 0.454), oklch(0.96 0.003 260 / 0.375));
   /* The halo round a wrong field in focus: a faint 3px, tinted danger. */
   --damsko-input-focus-halo-invalid: light-dark(oklch(0.52 0.175 28 / 0.1), oklch(0.7 0.16 28 / 0.22));
   /* A field in focus, by a press or the keyboard alike: its hairline a step darker (field-edge-focus), with no halo. No ring and no dark fill: the caret says where the words go. */
   --damsko-input-focus: inset 0 0 0 1px var(--damsko-input-border-focus), var(--damsko-input-shadow);
   /* The Prompt input's edge while you type in it: lighter than a field's (field-edge-focus), a hairline only a little stronger than rest, because the card is large, lifted and already the one place to type ("still too dark … make it lighter, less visible"). About 1.7:1 in light and 2.2:1 in dark; the caret carries the rest. */
-  --damsko-prompt-input-border-focus: light-dark(oklch(0.173 0.028 169.36 / 0.24), oklch(0.96 0.02 150 / 0.26));
+  --damsko-prompt-input-border-focus: light-dark(oklch(0.173 0.006 260 / 0.24), oklch(0.96 0.003 260 / 0.26));
   /* A read-only field in focus: only the darker hairline, no halo and no lift, so it never looks open for typing. */
   --damsko-input-focus-read: inset 0 0 0 1px var(--damsko-input-border-focus);
   /* A wrong field in focus: its red hairline stays with a faint red halo round it, so it stays wrong while you type. */
@@ -456,7 +456,7 @@
   /* The least room between a dialog and the edges of the window; on a phone, above the sheet. */
   --damsko-dialog-gutter: 24px;
   /* The shade over the page behind a dialog: the page stays in view, out of reach. */
-  --damsko-dialog-scrim: light-dark(oklch(0.173 0.028 169.36 / 0.32), oklch(0 0 none / 0.56));
+  --damsko-dialog-scrim: light-dark(oklch(0.173 0.006 260 / 0.32), oklch(0 0 none / 0.56));
   /* How small a dialog starts as it opens, and ends as it closes, growing from the trigger that opened it (or its own centre with none): 0.92 reads as coming from the button and stays calm; 0.96 was right but unreadable, 0.90 felt thrown. Dropped with reduced motion. */
   --damsko-dialog-from-scale: 0.92;
   /* How far below its place a dialog with no trigger starts as it opens; one opened from a trigger grows from it with no drop, which would fight its origin. Dropped with reduced motion. */
@@ -493,7 +493,7 @@
   /* The ground of a tooltip: night at 90% in light, a lighter raised night in dark, so it separates from either page. */
   --damsko-tooltip: light-dark(oklch(0.173 0.028 169.36 / 0.9), oklch(0.37 0.03 168 / 0.9));
   /* The words on a tooltip. */
-  --damsko-tooltip-foreground: oklch(0.965 0.014 150);
+  --damsko-tooltip-foreground: oklch(0.965 0.002 260);
   /* The quiet words on a tooltip: the keys of its shortcut, at the end of its line. */
   --damsko-tooltip-muted-foreground: oklch(0.78 0.025 158);
   /* How long the pointer rests on a control before its tooltip opens. The next one opens at once. */
@@ -532,7 +532,7 @@
   /* How far a pressed thumb stretches towards the side it will travel to. It settles back on arrival. */
   --damsko-switch-stretch: 4px;
   /* The thumb's soft shadow, drawn round its whole shape, so a stretched thumb casts one shadow. */
-  --damsko-switch-thumb-shadow: drop-shadow(0 0 0.5px light-dark(oklch(0.173 0.028 169.36 / 0.22), oklch(0 0 none / 0.5))) drop-shadow(0 1px 1.5px light-dark(oklch(0.173 0.028 169.36 / 0.14), oklch(0 0 none / 0.4))) drop-shadow(0 2px 3px light-dark(oklch(0.173 0.028 169.36 / 0.08), oklch(0 0 none / 0.3)));
+  --damsko-switch-thumb-shadow: drop-shadow(0 0 0.5px light-dark(oklch(0.173 0.006 260 / 0.22), oklch(0 0 none / 0.5))) drop-shadow(0 1px 1.5px light-dark(oklch(0.173 0.006 260 / 0.14), oklch(0 0 none / 0.4))) drop-shadow(0 2px 3px light-dark(oklch(0.173 0.006 260 / 0.08), oklch(0 0 none / 0.3)));
   /* The light inside a switch that is on: it rests behind the thumb and leans after it, as Approve's light leans. It ends near the thumb's own edge, so only a rim of it shows beside the thumb, not a pale band. */
   --damsko-switch-light: radial-gradient(closest-side, var(--damsko-brand-lime) 0%, color-mix(in oklch, var(--damsko-brand-sea) 70%, transparent) 35%, transparent 62%);
   /* The thumb's spring: a damping ratio of 0.6 in 20 steps. It passes its end by a tenth and settles. */
@@ -542,7 +542,7 @@
   /* The light following the thumb, a little after it lands. At once with reduced motion. */
   --damsko-switch-trail: 300ms;
   /* A switch that is off, under a pointer or pressed: field-edge one small step stronger, so it never looks on. */
-  --damsko-switch-track-hover: light-dark(oklch(0.29 0.05 162 / 0.28), oklch(0.96 0.02 150 / 0.26));
+  --damsko-switch-track-hover: light-dark(oklch(0.29 0.006 260 / 0.28), oklch(0.96 0.003 260 / 0.26));
   /* Radio: radio. */
   /* The circle of a radio: as large as a checkbox's box, so the two stand in one column. */
   --damsko-radio-size: var(--damsko-checkbox-box);
@@ -550,13 +550,13 @@
   --damsko-radio-dot: 6px;
   /* Choice: checkbox, radio and switch. */
   /* The edge of an empty box or circle: soft, so it reads by its shape. */
-  --damsko-control-border: light-dark(oklch(0.173 0.028 169.36 / 0.17), oklch(0.96 0.02 150 / 0.22));
+  --damsko-control-border: light-dark(oklch(0.173 0.006 260 / 0.17), oklch(0.96 0.003 260 / 0.22));
   /* choice-edge under a pointer: one step stronger. */
-  --damsko-control-border-hover: light-dark(oklch(0.173 0.028 169.36 / 0.28), oklch(0.96 0.02 150 / 0.34));
+  --damsko-control-border-hover: light-dark(oklch(0.173 0.006 260 / 0.28), oklch(0.96 0.003 260 / 0.34));
   /* The edge of a checkbox or radio whose answer is wrong: danger itself, a little softened. A field's red hairline (field-edge-invalid) sits on a white fill and a lift; a box has only its edge, so it takes a stronger red to be seen beside its message. */
   --damsko-control-border-invalid: color-mix(in oklch, var(--damsko-destructive) 72%, transparent);
   /* The track of a switch that is off: a soft fill, no edge, so the white thumb stands out. On a light page deep enough to be found (at 0.12 it was 1.25:1 to the page and the off switch all but vanished). */
-  --damsko-switch-track: light-dark(oklch(0.29 0.05 162 / 0.2), oklch(0.96 0.02 150 / 0.16));
+  --damsko-switch-track: light-dark(oklch(0.29 0.006 260 / 0.2), oklch(0.96 0.003 260 / 0.16));
   /* Textarea: textarea. */
   /* The tallest a textarea grows with its text before the text scrolls inside it. */
   --damsko-textarea-height: 15rem;
@@ -627,9 +627,9 @@
   /* A bar that is the point of its panel. */
   --damsko-progress-lg: 12px;
   /* The ground of a bar or a ring: what is still to do. Its own value: a bar is long and reads by its length, so it stays as soft as the off switch was. */
-  --damsko-progress-track: light-dark(oklch(0.29 0.05 162 / 0.12), oklch(0.96 0.02 150 / 0.16));
+  --damsko-progress-track: light-dark(oklch(0.29 0.006 260 / 0.12), oklch(0.96 0.003 260 / 0.16));
   /* The ground of a ring: what is still to do. A ring is small and reads by its whole round, so in dark its track reads at 3:1 against the page (at progress-track it all but vanished and only the arc showed). Light as progress-track. */
-  --damsko-progress-ring-track: light-dark(oklch(0.29 0.05 162 / 0.12), oklch(0.96 0.02 150 / 0.42));
+  --damsko-progress-ring-track: light-dark(oklch(0.29 0.006 260 / 0.12), oklch(0.96 0.003 260 / 0.42));
   /* What is done: the first action's colour. */
   --damsko-progress-bg: var(--damsko-primary);
   /* A ring beside words. */
@@ -658,7 +658,7 @@
   --damsko-data-table-filter-divider: 1px;
   /* Skeleton: skeleton. */
   /* A placeholder's fill while content loads: a soft grey with no edge. */
-  --damsko-skeleton-bg: light-dark(oklch(0.173 0.028 169.36 / 0.14), oklch(0.96 0.02 150 / 0.08));
+  --damsko-skeleton-bg: light-dark(oklch(0.173 0.006 260 / 0.14), oklch(0.96 0.003 260 / 0.08));
   /* One breath of a placeholder, from full to faint and back. Still with reduced motion. */
   --damsko-skeleton-pulse: 2s;
   /* The curve of a placeholder's breath: slow at both ends. */
@@ -795,7 +795,7 @@
   /* How thick a drawer's grip is. */
   --damsko-drawer-handle-height: 4px;
   /* The grip at the top of a drawer: a soft bar, quieter than words. */
-  --damsko-drawer-handle-bg: light-dark(oklch(0.29 0.05 162 / 0.18), oklch(0.96 0.02 150 / 0.22));
+  --damsko-drawer-handle-bg: light-dark(oklch(0.29 0.006 260 / 0.18), oklch(0.96 0.003 260 / 0.22));
   /* The width of a sheet along a side of the window: room for a form's fields. */
   --damsko-sheet-width: 26rem;
   /* A wide sheet: room for a layout of its own. */
@@ -844,9 +844,9 @@
   /* A toggle's icon. */
   --damsko-toggle-icon: var(--damsko-icon-sm);
   /* A pressed toggle alone: a veil of ink clearly deeper than a hovered one's, so pressed reads strongest. */
-  --damsko-toggle-bg-pressed: light-dark(oklch(0.29 0.05 162 / 0.14), oklch(0.96 0.02 150 / 0.2));
+  --damsko-toggle-bg-pressed: light-dark(oklch(0.29 0.006 260 / 0.14), oklch(0.96 0.003 260 / 0.2));
   /* A pressed toggle alone under a pointer: one step past pressed. */
-  --damsko-toggle-bg-pressed-hover: light-dark(oklch(0.29 0.05 162 / 0.19), oklch(0.96 0.02 150 / 0.26));
+  --damsko-toggle-bg-pressed-hover: light-dark(oklch(0.29 0.006 260 / 0.19), oklch(0.96 0.003 260 / 0.26));
   /* Scroll area: scroll area. */
   /* The width of a scroll area's bar. */
   --damsko-scrollbar-size: 10px;
@@ -951,20 +951,20 @@
   /* How long a row's hover fill and its action take to go as the pointer leaves; they come at once, in the frame the pointer arrives, so the fill never trails the pointer. 0s with reduced motion. */
   --damsko-sidebar-row-leave: 70ms;
   /* The sidebar's ground, which the page's card stands on. */
-  --damsko-sidebar: light-dark(oklch(0.957 0 0), oklch(0.18 0 0));
+  --damsko-sidebar: light-dark(oklch(0.985 0.002 260), oklch(0.17 0.005 260));
   /* The height of a row, as Button's small one. */
   --damsko-sidebar-menu-button-height: var(--damsko-control-sm);
   /* The height of a large row: a picture and two lines (a person, a workspace). */
   --damsko-sidebar-menu-button-height-lg: 46px;
   /* The row of the page you are on: a raised card on the ground, the page's card in the light and a step above it in the dark, so it always stands above a row under the pointer (sidebar-hover). */
-  --damsko-sidebar-accent: light-dark(oklch(1 0 0), oklch(0.257 0 0));
+  --damsko-sidebar-accent: light-dark(oklch(0.948 0.003 260), oklch(0.255 0.005 260));
   /* Sidebar: sidebar colours. */
   /* The page's card on the ground. */
-  --damsko-sidebar-card: light-dark(oklch(1 0 0), oklch(0.215 0 0));
+  --damsko-sidebar-card: light-dark(oklch(1 0 none), oklch(0.2 0.005 260));
   /* The menu that opens from the sidebar's foot. */
-  --damsko-sidebar-menu: light-dark(var(--damsko-sidebar-card), oklch(0.26 0 0));
+  --damsko-sidebar-menu: light-dark(oklch(1 0 none), oklch(0.26 0.005 260));
   /* A row or button under the pointer. */
-  --damsko-sidebar-hover: light-dark(oklch(0 0 0 / 0.06), oklch(1 0 0 / 0.035));
+  --damsko-sidebar-hover: light-dark(oklch(0.2 0.005 260 / 0.04), oklch(1 0 0 / 0.04));
   /* A rule that parts the sidebar, and a badge's edge. */
   --damsko-sidebar-border: light-dark(oklch(0 0 0 / 0.08), oklch(1 0 0 / 0.1));
   /* Words read first: the current row, the page bar's last crumb. */
@@ -974,7 +974,7 @@
   /* A mark quieter than the rows' words: the chevrons at the end of a person's row. */
   --damsko-sidebar-tertiary-foreground: light-dark(oklch(0.64 0 0), oklch(0.6 0 0));
   /* The page card's edge beside an inset sidebar: a hairline border, round every corner, which every line inside the card meets; the card has no lift. */
-  --damsko-sidebar-card-border: light-dark(oklch(0 0 0 / 0.1), oklch(1 0 0 / 0.1));
+  --damsko-sidebar-card-border: light-dark(oklch(0.2 0.005 260 / 0.08), oklch(1 0 0 / 0.09));
   /* Sidebar: sidebar sizes. */
   /* The room between two rows. */
   --damsko-sidebar-row-gap: 2px;
@@ -1079,7 +1079,7 @@
   /* A plain bar's fill. */
   --damsko-chart-plain: var(--damsko-mint-deep);
   /* The chart's grid: its own value, a step above the hairline (line), so the axes' lines read on a white card ("no visible axes"). */
-  --damsko-chart-grid: light-dark(oklch(0.29 0.05 162 / 0.18), oklch(0.96 0.02 150 / 0.2));
+  --damsko-chart-grid: light-dark(oklch(0.29 0.006 260 / 0.18), oklch(0.96 0.003 260 / 0.2));
   /* The lit cells of a dither fill, near the value. */
   --damsko-chart-dither-lit: var(--damsko-brand-mint);
   /* The ground of a dither fill, at the floor: evergreen. */
@@ -1099,9 +1099,9 @@
   /* A ring's fourth part, 3:1 or more against the page. */
   --damsko-chart-4: light-dark(oklch(0.556 0.05 170), oklch(0.627 0.066 170));
   /* A ring's fifth part, 3:1 or more against the page. */
-  --damsko-chart-5: light-dark(oklch(0.62 0.036 168), oklch(0.57 0.054 168));
+  --damsko-chart-5: light-dark(oklch(0.62 0.036 168), oklch(0.57 0.006 260));
   /* A Sankey's quiet end (disputed, waiting): muted, and in dark no brighter than the value's nodes. */
-  --damsko-chart-node-muted: light-dark(oklch(0.5 0.03 160), oklch(0.5 0.025 158));
+  --damsko-chart-node-muted: light-dark(oklch(0.5 0.03 160), oklch(0.5 0.006 260));
   /* A Sankey's flow at rest: the value colour, faint, so where flows cross both still show. */
   --damsko-chart-ribbon: color-mix(in oklch, var(--damsko-mint-deep) 26%, transparent);
   /* A Sankey's flow lit, with every flow before and after it. In dark a step fainter, so the ink of a name standing on it keeps 4.5:1. */
@@ -1147,14 +1147,14 @@
   /* A tree row's letter spacing: as set, unless a host draws its rows closer (a sidebar does). */
   --damsko-tree-view-tracking: normal;
   /* A tree's row under a pointer: a third of the current page's fill, so a row under the pointer is never taken for the current page, as the sidebar's hover is to its selected row. */
-  --damsko-tree-view-bg-hover: light-dark(oklch(0.29 0.05 162 / 0.035), oklch(0.96 0.02 150 / 0.05));
+  --damsko-tree-view-bg-hover: light-dark(oklch(0.29 0.006 260 / 0.035), oklch(0.96 0.003 260 / 0.05));
   /* A chosen row in a tree: the mint wash of a chosen row in a Table, so it is told from a row under a pointer. */
   --damsko-tree-view-bg-selected: var(--damsko-data-grid-range-wash);
   /* The current page in a tree of pages: the pointer's fill, nearly twice as strong, under words a step heavier. */
-  --damsko-tree-view-bg-active: light-dark(oklch(0.29 0.05 162 / 0.11), oklch(0.96 0.02 150 / 0.15));
+  --damsko-tree-view-bg-active: light-dark(oklch(0.29 0.006 260 / 0.11), oklch(0.96 0.003 260 / 0.15));
   /* Link: link. */
   /* A link's underline at rest: ink at 30%, so the words stay the thing you read. Under the pointer it takes the words' own colour. */
-  --damsko-link-underline: light-dark(oklch(0.267 0.048 169.88 / 0.3), oklch(0.965 0.014 150 / 0.3));
+  --damsko-link-underline: light-dark(oklch(0.24 0.014 165 / 0.3), oklch(0.965 0.006 150 / 0.3));
   /* How thick a link's underline is: the system's hairline. */
   --damsko-link-underline-width: var(--damsko-hairline);
   /* How far a link's underline sits under its words, clear of the descenders. */
@@ -1191,7 +1191,7 @@
   --damsko-stepper-travel-down: linear-gradient(180deg, transparent, var(--damsko-brand-sea) 30%, var(--damsko-brand-mint) 50%, var(--damsko-brand-sea) 70%, transparent);
   /* Code block: code block. */
   /* The ground of a block of code: a wash over whatever it stands on (night in light, light in dark), so it reads as one step off the page, a card or the App shell's card alike; with the edge round it. Solid soft stood 1.01:1 on the shell's card in dark. */
-  --damsko-code-block-bg: light-dark(oklch(0.29 0.05 162 / 0.035), oklch(0.96 0.02 150 / 0.04));
+  --damsko-code-block-bg: light-dark(oklch(0.29 0.006 260 / 0.035), oklch(0.96 0.003 260 / 0.04));
   /* The row over a block of code: its file name, its language and the copy button. */
   --damsko-code-block-head: 36px;
   /* The height of a line of code: 1.5rem (24px at the usual size), so code has room to breathe. */
@@ -1238,7 +1238,7 @@
   /* The very soft mint wash over a selected range of cells. */
   --damsko-data-grid-range-wash: light-dark(oklch(0.8005 0.1625 165.25 / 0.14), oklch(0.8005 0.1625 165.25 / 0.18));
   /* The fine dots of a range drawn in dither, one of the looks on trial. */
-  --damsko-data-grid-range-dot: light-dark(oklch(0.4321 0.0778 175.187 / 0.28), oklch(0.8005 0.1625 165.25 / 0.28));
+  --damsko-data-grid-range-dot: light-dark(oklch(0.432 0.006 260 / 0.28), oklch(0.8005 0.1625 165.25 / 0.28));
   /* The hairlines between cells inside a selected range: mint and quiet, so the range reads as one block. */
   --damsko-data-grid-range-line: light-dark(oklch(0.8005 0.1625 165.25 / 0.3), oklch(0.8005 0.1625 165.25 / 0.14));
   /* The soft mint edge round a selected range, one of the looks on trial. */

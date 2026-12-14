@@ -205,8 +205,18 @@
     "since": "2026-12-12"
   },
   {
+    "path": "src/styles/themes.css",
+    "reason": "Switch the default evergreen theme to the quieter ink palette (neutral cool-grey grounds, borders, hairlines and shadows at hue 260, near-black ink with a subtle green trace, while keeping forest-green primary and mint accents; pine and paper themes untouched).",
+    "since": "2026-12-14"
+  },
+  {
     "path": "src/styles/tokens.css",
     "reason": "sidebar-row-leave (70ms): how long a sidebar row's hover fill and its action take to go, no duration token being near it; sidebar-hover as in themes.css; and sidebar-accent, unused till now, is the row of the page you are on, a raised card above the hover fill in both schemes. Keep input focus crisp and subtle across every field: the hover hairline is lighter, input-focus drops the outer 3px mint halo (removing the unused input-focus-halo token while keeping input-focus-halo-invalid for wrong fields), and ordinary fields use the theme's ink at the lowest opacity that keeps 3:1 contrast against the fill and its ground because selects and read-only fields show keyboard focus by the edge alone; prompt-input-border-focus stays lighter (under 3:1: about 1.7:1 in light and 2.2:1 in dark) as the owner's recorded choice for the chat box alone.",
     "since": "2026-12-12"
+  },
+  {
+    "path": "src/styles/tokens.css",
+    "reason": "Keep :root in lockstep with the evergreen theme's quieter ink palette (neutral cool-grey grounds, borders, hairlines and shadows at hue 260, near-black ink with a subtle green trace, while keeping forest-green primary and mint accents).",
+    "since": "2026-12-14"
   }
 ]
