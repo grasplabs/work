@@ -5764,7 +5764,7 @@ msgstr "Spalten"
 
 #: src/home/home-greeting.tsx
 msgid "Come back later, or I'll let you know as soon as something needs you."
-msgstr "Schau später wieder vorbei, oder ich sage dir Bescheid, sobald etwas dich braucht."
+msgstr "Schauen Sie später wieder vorbei, oder ich sage Ihnen Bescheid, sobald etwas Sie braucht."
 
 #: src/inbox/decision-confirmation.tsx
 msgctxt "a comment on an answer to a decision"
