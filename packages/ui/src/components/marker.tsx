@@ -219,7 +219,7 @@ const styles = stylex.create({
 
 // Each colour in the shade of it that holds as words on every ground, in light and in dark.
 const inks = stylex.create({
-  primary: { color: colors.primary },
+  primary: { color: colors.progressBg },
   mint: { color: colors.mintDeep },
   pine: { color: colors.pine },
   lavender: { color: colors.lavender },
