@@ -19,12 +19,13 @@ import {
 import { motionVars } from "@grasp-os/ui/lib/vars.stylex";
 import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
-import { useState } from "react";
+import { useRef, useState } from "react";
 
 import type { Typed } from "./agent-form.tsx";
 import { usePaletteNames } from "./agent-look.tsx";
 import { AgentOrb } from "./orb/agent-orb.tsx";
 import { agentPalettes, faceOf, paletteOf } from "./orb/palette.ts";
+import type { AgentPalette } from "./orb/palette.ts";
 
 // The agent's living Orb at the head of its page. For every agent but the
 // company's first (whose evergreen look is fixed), pressing the Orb opens a
@@ -37,6 +38,7 @@ const pickablePalettes = agentPalettes.filter(
 );
 
 const HOVER = media.hover;
+const REDUCED = media.reducedMotion;
 
 const styles = stylex.create({
   trigger: {
@@ -48,14 +50,20 @@ const styles = stylex.create({
     borderRadius: radius.circle,
     backgroundColor: {
       default: "transparent",
-      ":hover": { default: null, [HOVER]: colors.muted },
+      ":hover:not(:disabled)": { default: null, [HOVER]: colors.muted },
       ":is([data-open])": colors.muted,
     },
     cursor: { default: "pointer", ":disabled": "default" },
     transform: {
       default: "none",
-      ":hover:not(:disabled)": { default: null, [HOVER]: "scale(1.04)" },
-      ":active:not(:disabled)": `scale(${size.buttonPressScale})`,
+      ":hover:not(:disabled)": {
+        default: null,
+        [HOVER]: { default: "scale(1.04)", [REDUCED]: "none" },
+      },
+      ":active:not(:disabled)": {
+        default: `scale(${size.buttonPressScale})`,
+        [REDUCED]: "none",
+      },
     },
     transitionProperty: "background-color, transform",
     transitionDuration: `${motionVars.hover}, ${motionVars.press}`,
@@ -133,8 +141,10 @@ export const AgentOrbPicker = ({
   const { t } = useLingui();
   const paletteNames = usePaletteNames();
   const [open, setOpen] = useState(false);
+  const [hovered, setHovered] = useState<AgentPalette | null>(null);
   const [pickedFace, setPickedFace] = useState<AgentFace>();
   const [nods, setNods] = useState(0);
+  const requestRef = useRef(0);
 
   if (first) {
     return (
@@ -151,14 +161,29 @@ export const AgentOrbPicker = ({
   const displayedPalette = paletteOf({ face: displayedFace });
 
   const choose = async (face: AgentFace) => {
+    if (!can) {
+      return;
+    }
     setOpen(false);
-    setNods((count) => count + 1);
+    setHovered(null);
     if (face === agent.face) {
       return;
     }
+    const id = requestRef.current + 1;
+    requestRef.current = id;
     setPickedFace(face);
-    await save({ face });
-    setPickedFace(undefined);
+    let ok = false;
+    try {
+      ok = await save({ face });
+    } catch {
+      ok = false;
+    }
+    if (requestRef.current === id) {
+      setPickedFace(undefined);
+      if (ok) {
+        setNods((count) => count + 1);
+      }
+    }
   };
 
   return (
@@ -168,6 +193,9 @@ export const AgentOrbPicker = ({
         if (next && !can) {
           return;
         }
+        if (!next) {
+          setHovered(null);
+        }
         setOpen(next);
       }}
     >
@@ -175,6 +203,7 @@ export const AgentOrbPicker = ({
         <button
           type="button"
           data-slot="agent-orb-trigger"
+          data-nods={String(nods)}
           aria-label={t`Change colours`}
           disabled={!can}
           {...stylex.props(styles.trigger, focusRing)}
@@ -204,6 +233,22 @@ export const AgentOrbPicker = ({
                 aria-label={label}
                 aria-pressed={selected}
                 disabled={!can}
+                onPointerEnter={() => {
+                  setHovered(palette);
+                }}
+                onPointerLeave={() => {
+                  setHovered((current) =>
+                    current === palette ? null : current
+                  );
+                }}
+                onFocus={() => {
+                  setHovered(palette);
+                }}
+                onBlur={() => {
+                  setHovered((current) =>
+                    current === palette ? null : current
+                  );
+                }}
                 onClick={() => {
                   void choose(face);
                 }}
@@ -213,7 +258,13 @@ export const AgentOrbPicker = ({
                   focusRing
                 )}
               >
-                {open ? <AgentOrb palette={palette} size="sm" live /> : null}
+                {open ? (
+                  <AgentOrb
+                    palette={palette}
+                    size="sm"
+                    live={hovered === palette}
+                  />
+                ) : null}
                 <span {...stylex.props(styles.swatchName)}>{label}</span>
               </button>
             );

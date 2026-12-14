@@ -27,57 +27,64 @@ import {
 } from "@grasp-os/ui/lib/tokens.stylex";
 import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
-import { useEffect, useState } from "react";
+import { useEffect, useLayoutEffect, useState } from "react";
+import type { RefObject } from "react";
 
 import { hasAgentRuns, RunHistory } from "./agent-status.tsx";
 
-// A calm floating card on desktop (and a Sheet on narrow viewports) showing
-// the agent's recent scheduled runs, or a quiet empty state until it has run.
+// A calm Activity card docked as a sibling column when the page container has
+// room for both the 42rem column and the 21rem card without overlapping, or a
+// Damsko Sheet whenever narrower (including when a docked chat narrows the
+// page card).
 
-const NARROW_QUERY = "(width < 64rem)";
+/** Minimum container width (px) to dock the 21rem Activity card beside the 42rem column. */
+const DOCK_MIN_WIDTH = 1040;
 
 const holdNothing = () => {
   // Nothing was started.
 };
 
-const useNarrow = (): boolean => {
-  const [narrow, setNarrow] = useState(
-    () =>
-      typeof window !== "undefined" &&
-      typeof window.matchMedia === "function" &&
-      window.matchMedia(NARROW_QUERY).matches
-  );
-  useEffect(() => {
-    if (
-      typeof window === "undefined" ||
-      typeof window.matchMedia !== "function"
-    ) {
+/**
+ * Whether `container` has enough inline room to dock the Activity card as a
+ * sibling column without overlapping the centered column. Unmeasured DOM
+ * (`width === 0`, e.g. layoutless test DOM) defaults to docked.
+ */
+export const useCanDockActivity = (
+  container: RefObject<HTMLElement | null>
+): boolean => {
+  const [docked, setDocked] = useState(true);
+  useLayoutEffect(() => {
+    const element = container.current;
+    if (element === null) {
       return holdNothing;
     }
-    const query = window.matchMedia(NARROW_QUERY);
-    const sync = () => {
-      setNarrow(query.matches);
+    const measure = () => {
+      const { width } = element.getBoundingClientRect();
+      setDocked(width === 0 || width >= DOCK_MIN_WIDTH);
     };
-    sync();
-    query.addEventListener("change", sync);
+    measure();
+    if (typeof ResizeObserver === "undefined") {
+      return holdNothing;
+    }
+    const observer = new ResizeObserver(measure);
+    observer.observe(element);
     return () => {
-      query.removeEventListener("change", sync);
+      observer.disconnect();
     };
-  }, []);
-  return narrow;
+  }, [container]);
+  return docked;
 };
 
 const styles = stylex.create({
   card: {
-    position: "absolute",
-    insetBlockStart: space["12"],
-    insetInlineEnd: 0,
-    zIndex: 10,
+    position: "sticky",
+    top: space["6"],
+    flexShrink: 0,
     display: "flex",
     flexDirection: "column",
     width: "21rem",
-    maxWidth: `calc(100% - 2 * ${space["4"]})`,
-    maxHeight: "min(34rem, calc(100vh - 10rem))",
+    marginBlockStart: space["8"],
+    maxHeight: "min(34rem, calc(100vh - 8rem))",
     boxSizing: "border-box",
     backgroundColor: colors.card,
     borderWidth: size.hairline,
@@ -146,43 +153,58 @@ const ActivityBody = ({
   );
 };
 
+const OPEN_OVERLAY = '[role="dialog"], [role="alertdialog"], [role="menu"]';
+
 export const AgentActivityPanel = ({
   agent,
   wakes,
   open,
+  docked,
   onOpenChange,
+  returnFocusTo,
 }: {
   agent: Agent;
   wakes: readonly AgentWake[];
   open: boolean;
+  docked: boolean;
   onOpenChange: (open: boolean) => void;
+  returnFocusTo: RefObject<HTMLButtonElement | null>;
 }) => {
   const { t } = useLingui();
-  const narrow = useNarrow();
+
+  const closeAndReturnFocus = () => {
+    onOpenChange(false);
+    returnFocusTo.current?.focus();
+  };
 
   useEffect(() => {
-    if (!open || narrow) {
+    if (!open || !docked) {
       return holdNothing;
     }
     const onKeyDown = (event: KeyboardEvent) => {
       if (
         event.key === "Escape" &&
         !event.defaultPrevented &&
-        document.querySelector('[role="dialog"]') === null
+        document.querySelector(OPEN_OVERLAY) === null
       ) {
+        event.preventDefault();
         onOpenChange(false);
+        returnFocusTo.current?.focus();
       }
     };
     document.addEventListener("keydown", onKeyDown);
     return () => {
       document.removeEventListener("keydown", onKeyDown);
     };
-  }, [open, narrow, onOpenChange]);
+  }, [open, docked, onOpenChange, returnFocusTo]);
 
-  if (narrow) {
+  if (!docked) {
     return (
       <Sheet open={open} onOpenChange={onOpenChange}>
-        <SheetContent side="end">
+        <SheetContent
+          side="end"
+          finalFocus={() => returnFocusTo.current ?? undefined}
+        >
           <SheetHeader>
             <SheetTitle>{t`Activity`}</SheetTitle>
           </SheetHeader>
@@ -210,9 +232,7 @@ export const AgentActivityPanel = ({
           aria-label={t`Close activity`}
           size="icon-xs"
           variant="ghost"
-          onClick={() => {
-            onOpenChange(false);
-          }}
+          onClick={closeAndReturnFocus}
         >
           <Icon icon={XIcon} />
         </Button>

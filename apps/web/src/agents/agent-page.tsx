@@ -72,6 +72,7 @@ import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 import { useNavigate } from "@tanstack/react-router";
 import { useEffect, useId, useRef, useState } from "react";
+import type { RefObject } from "react";
 
 import { modelName } from "../chat/composer.tsx";
 import { ErrorText } from "../error-text.tsx";
@@ -90,7 +91,10 @@ import {
 } from "../settings/stephen-audience.tsx";
 import { classNames, StephenSettings } from "../settings/stephen-settings.tsx";
 import type { AskableWorkflow } from "../settings/stephen-settings.tsx";
-import { AgentActivityPanel } from "./agent-activity-panel.tsx";
+import {
+  AgentActivityPanel,
+  useCanDockActivity,
+} from "./agent-activity-panel.tsx";
 import { AgentAppsPanel } from "./agent-apps-card.tsx";
 import type { AgentAppsShown } from "./agent-apps-card.tsx";
 import { AgentDocuments } from "./agent-documents.tsx";
@@ -125,6 +129,17 @@ export interface FirstAgentAccess {
 
 const styles = stylex.create({
   page: { position: "relative" },
+  workspace: {
+    display: "flex",
+    alignItems: "flex-start",
+    gap: space[6],
+    minWidth: 0,
+    flexGrow: 1,
+  },
+  main: {
+    flexGrow: 1,
+    minWidth: 0,
+  },
   bar: {
     display: "flex",
     alignItems: "center",
@@ -175,7 +190,7 @@ const styles = stylex.create({
     textAlign: "center",
   },
   job: {
-    maxWidth: "34rem",
+    maxWidth: "min(34rem, 100%)",
     margin: 0,
     paddingBlock: space[1],
     paddingInline: space[2],
@@ -692,7 +707,13 @@ const useEditor = (props: PageProps) => {
 
 type Editor = ReturnType<typeof useEditor>;
 
-const AgentHeader = ({ editor }: { editor: Editor }) => {
+const AgentHeader = ({
+  editor,
+  activityButtonRef,
+}: {
+  editor: Editor;
+  activityButtonRef: RefObject<HTMLButtonElement | null>;
+}) => {
   const { t } = useLingui();
   const {
     agent,
@@ -702,7 +723,6 @@ const AgentHeader = ({ editor }: { editor: Editor }) => {
     savePage,
     own,
     labels,
-    show,
     can,
     setEditing,
     setPanel,
@@ -733,6 +753,7 @@ const AgentHeader = ({ editor }: { editor: Editor }) => {
           >{t`Save`}</Button>
         ) : null}
         <Button
+          ref={activityButtonRef}
           aria-label={t`Activity`}
           aria-pressed={activityOpen}
           variant="ghost"
@@ -743,18 +764,6 @@ const AgentHeader = ({ editor }: { editor: Editor }) => {
         >
           <Icon icon={HistoryIcon} />
         </Button>
-        {own ? null : (
-          <Button
-            aria-label={labels.schedule}
-            variant="ghost"
-            size="icon-xs"
-            onClick={() => {
-              show("schedule");
-            }}
-          >
-            <Icon icon={CalendarIcon} />
-          </Button>
-        )}
         <DropdownMenuMore
           size="icon-xs"
           aria-label={t`More for ${name}`}
@@ -1089,6 +1098,9 @@ const AgentDialog = ({ editor }: { editor: Editor }) => {
 
 export const AgentPage = (props: PageProps) => {
   const editor = useEditor(props);
+  const pageRef = useRef<HTMLDivElement>(null);
+  const activityButtonRef = useRef<HTMLButtonElement>(null);
+  const canDockActivity = useCanDockActivity(pageRef);
   const {
     agent,
     first,
@@ -1108,15 +1120,25 @@ export const AgentPage = (props: PageProps) => {
   } = editor;
   return (
     <CalmPage>
-      <div {...stylex.props(pageText.text, styles.page)}>
-        <AgentHeader editor={editor} />
-        <AgentColumn editor={editor} />
-        <AgentActivityPanel
-          agent={agent}
-          wakes={wakes}
-          open={activityOpen}
-          onOpenChange={setActivityOpen}
-        />
+      <div
+        ref={pageRef}
+        data-slot="agent-page"
+        {...stylex.props(pageText.text, styles.page)}
+      >
+        <AgentHeader editor={editor} activityButtonRef={activityButtonRef} />
+        <div {...stylex.props(styles.workspace)}>
+          <div {...stylex.props(styles.main)}>
+            <AgentColumn editor={editor} />
+          </div>
+          <AgentActivityPanel
+            agent={agent}
+            wakes={wakes}
+            open={activityOpen}
+            docked={canDockActivity}
+            onOpenChange={setActivityOpen}
+            returnFocusTo={activityButtonRef}
+          />
+        </div>
         <EditAgent
           busy={editor.busy}
           agent={agent}
