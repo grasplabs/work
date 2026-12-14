@@ -252,6 +252,17 @@ const picked = async (): Promise<string[]> => {
   return listed;
 };
 
+/** Whether `node` sits inside `parent`. */
+const inside = (
+  parent: Element | null | undefined,
+  node: Element | null | undefined
+): boolean =>
+  parent !== null &&
+  parent !== undefined &&
+  node !== null &&
+  node !== undefined &&
+  parent.contains(node);
+
 describe("the preview's controls", () => {
   afterEach(takenDown);
 
@@ -391,6 +402,61 @@ describe("the preview's controls", () => {
       afterQuickSwitch: [],
       afterReload: [],
       afterPageless: [],
+    });
+  });
+
+  it("places device width and open in a new tab outside the center pill holding reload and the page picker", async () => {
+    let reloads = 0;
+    await rendered(() => (
+      <PreviewControls
+        at="/orders"
+        onPage={() => {}}
+        onReload={() => {
+          reloads += 1;
+        }}
+        opens="/apps/desk/draft"
+        pages={pages}
+        width="desktop"
+      />
+    ));
+
+    const group = document.querySelector('fieldset[aria-label="Preview"]');
+    const pill = group?.querySelector('[data-slot="button-group"]');
+    const width = button("Preview width");
+    const reload = button("Reload");
+    const page = button("Page: ");
+    const open = group?.querySelector('a[aria-label="Open in a new tab"]');
+
+    await press(reload);
+
+    expect({
+      widthInGroup: inside(group, width),
+      widthInPill: inside(pill, width),
+      reloadInPill: inside(pill, reload),
+      pageInPill: inside(pill, page),
+      separateButtons: !inside(reload, page) && !inside(page, reload),
+      pillChildren: [...(pill?.children ?? [])].map((child) =>
+        child.getAttribute("aria-label")
+      ),
+      separators: group?.querySelectorAll(
+        '[data-slot="button-group-separator"]'
+      ).length,
+      openInGroup: inside(group, open),
+      openInPill: inside(pill, open),
+      openHref: open?.getAttribute("href"),
+      reloads,
+    }).toStrictEqual({
+      widthInGroup: true,
+      widthInPill: false,
+      reloadInPill: true,
+      pageInPill: true,
+      separateButtons: true,
+      pillChildren: ["Reload", "Page: Orders"],
+      separators: 0,
+      openInGroup: true,
+      openInPill: false,
+      openHref: "/apps/desk/draft/orders",
+      reloads: 1,
     });
   });
 

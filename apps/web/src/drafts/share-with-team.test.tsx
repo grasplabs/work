@@ -61,7 +61,13 @@ const draft: DraftRead = {
 };
 
 /** Shows the bar for workflow-1, live at version 3 labelled `label`. */
-const shown = async (label: string | null): Promise<void> => {
+const shown = async (
+  label: string | null,
+  {
+    alone = true,
+    draftBlocked = false,
+  }: { alone?: boolean; draftBlocked?: boolean } = {}
+): Promise<void> => {
   const drafts = {
     check: async (): Promise<DraftCheck> => {
       await Promise.resolve();
@@ -93,8 +99,9 @@ const shown = async (label: string | null): Promise<void> => {
     path: "/",
     component: () => (
       <ShareWithTeam
-        alone
+        alone={alone}
         draft={draft}
+        draftBlocked={draftBlocked}
         members={[]}
         running={false}
         shared={{
@@ -158,5 +165,62 @@ describe("Publish's dialog on a workflow's page", () => {
     await openPublish();
 
     expect(stands()).toBe("Live, 26.12.3; changes not live yet");
+  });
+
+  it("renders Share and Publish as text-only buttons on wide bars while keeping the narrow icon button", async () => {
+    await shown("26.12.3", { alone: false });
+
+    const buttons = [...document.querySelectorAll("button")];
+    const share = buttons.find((each) => each.textContent.trim() === "Share");
+    const publishWide = buttons.find(
+      (each) => each.textContent.trim() === "Publish"
+    );
+    const publishNarrow = buttons.find(
+      (each) =>
+        each.textContent.trim() === "" &&
+        each.getAttribute("aria-label") === "Publish"
+    );
+
+    expect({
+      shareVariant: share?.dataset.variant,
+      shareHasIcon: share?.querySelector("svg") !== null,
+      publishVariant: publishWide?.dataset.variant,
+      publishHasIcon: publishWide?.querySelector("svg") !== null,
+      narrowSize: publishNarrow?.dataset.size,
+      narrowHasIcon: publishNarrow?.querySelector("svg") !== null,
+    }).toStrictEqual({
+      shareVariant: "outline",
+      shareHasIcon: false,
+      publishVariant: "success",
+      publishHasIcon: false,
+      narrowSize: "icon-sm",
+      narrowHasIcon: true,
+    });
+  });
+
+  it("keeps wide Publish quiet and text-only while keeping the narrow icon when publishing is blocked", async () => {
+    await shown("26.12.3", { alone: false, draftBlocked: true });
+
+    const buttons = [...document.querySelectorAll("button")];
+    const publishWide = buttons.find(
+      (each) => each.textContent.trim() === "Publish"
+    );
+    const publishNarrow = buttons.find(
+      (each) =>
+        each.textContent.trim() === "" &&
+        each.getAttribute("aria-label") === "Publish"
+    );
+
+    expect({
+      variant: publishWide?.dataset.variant,
+      hasIcon: publishWide?.querySelector("svg") !== null,
+      narrowVariant: publishNarrow?.dataset.variant,
+      narrowHasIcon: publishNarrow?.querySelector("svg") !== null,
+    }).toStrictEqual({
+      variant: "outline",
+      hasIcon: false,
+      narrowVariant: "outline",
+      narrowHasIcon: true,
+    });
   });
 });
