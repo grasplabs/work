@@ -123,8 +123,10 @@ const styles = stylex.create({
     cornerShape: radius.shape,
     backgroundColor: colors.muted,
     color: colors.bodyForeground,
-    // Its rendered object is decoration: never part of a selection.
+    // Its rendered object is decoration: never part of a selection, and
+    // never dragged away as an image; the pointer passes to its row.
     userSelect: "none",
+    pointerEvents: "none",
   },
 });
 

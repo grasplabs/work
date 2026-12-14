@@ -6,6 +6,7 @@ import { useEffect, useRef, useState } from "react";
 
 import { AgentOrb } from "./agents/orb/agent-orb.tsx";
 import type { AgentPalette } from "./agents/orb/palette.ts";
+import { whenDecoded } from "./first-run-pictures.ts";
 import { useTabShown } from "./use-tab-shown.ts";
 
 // The player of a first run's scene: crops exported from one 920 × 504
@@ -87,39 +88,25 @@ export const useScenePlay = (visit: string, playMs: number) => {
     if (element === null || phase !== "waiting" || reduced) {
       return nothing;
     }
-    let active = true;
-    let deadline: number | undefined;
-    const play = async () => {
-      deadline = window.setTimeout(() => {
-        active = false;
-        setPhase("still");
-      }, 5000);
-      try {
-        await Promise.all(
-          [...element.querySelectorAll("img")].map(async (image) => {
-            await image.decode();
-          })
-        );
-        if (active) {
-          setPhase("playing");
+    const leave = new AbortController();
+    const play = () => {
+      whenDecoded(
+        [...element.querySelectorAll("img")],
+        leave.signal,
+        (ready) => {
+          setPhase(ready ? "playing" : "still");
         }
-      } catch {
-        if (active) {
-          setPhase("still");
-        }
-      }
-      window.clearTimeout(deadline);
+      );
     };
     const observer = new IntersectionObserver(([entry]) => {
       if (entry?.isIntersecting === true) {
         observer.disconnect();
-        void play();
+        play();
       }
     });
     observer.observe(element);
     return () => {
-      active = false;
-      window.clearTimeout(deadline);
+      leave.abort();
       observer.disconnect();
     };
   }, [phase, reduced]);

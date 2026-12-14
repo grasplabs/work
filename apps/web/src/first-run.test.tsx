@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import { act } from "react";
 import { createRoot } from "react-dom/client";
-import { describe, expect, it } from "vite-plus/test";
+import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
 import { FirstRun, FirstRunExample } from "./first-run.tsx";
 import { wordsOf } from "./test-words.ts";
@@ -9,6 +9,11 @@ import { wordsOf } from "./test-words.ts";
 Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
 
 describe("First run", () => {
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.restoreAllMocks();
+  });
+
   it("keeps the illustration decorative and the examples and actions in reading order", () => {
     const host = document.createElement("main");
     document.body.append(host);
@@ -66,6 +71,59 @@ describe("First run", () => {
         button.click();
       }
       expect(actions).toStrictEqual(["start", "skip"]);
+    } finally {
+      act(() => {
+        root.unmount();
+      });
+      host.remove();
+    }
+  });
+
+  it("brings its objects in after five seconds when a picture stalls", () => {
+    // Never decodes.
+    const stalled = Promise.withResolvers<boolean>();
+    vi.spyOn(HTMLImageElement.prototype, "decode").mockImplementation(
+      async () => {
+        await stalled.promise;
+      }
+    );
+    vi.useFakeTimers();
+    const host = document.createElement("main");
+    document.body.append(host);
+    const root = createRoot(host);
+    // How each object is drawn: the same while it waits, other once it is in.
+    const looks = () =>
+      [...host.querySelectorAll("[data-slot='first-run-hero'] img")].map(
+        (image) => image.parentElement?.parentElement?.className
+      );
+    try {
+      act(() => {
+        root.render(
+          <FirstRun
+            items={["bell", "mail"]}
+            title="Plan the day"
+            description="Start with the calendar."
+            primary={<button type="button">Start</button>}
+          >
+            <FirstRunExample mark={<span>calendar</span>}>
+              See today&apos;s agenda.
+            </FirstRunExample>
+          </FirstRun>
+        );
+      });
+      const waiting = looks();
+      act(() => {
+        vi.advanceTimersByTime(4900);
+      });
+      const before = looks();
+      act(() => {
+        vi.advanceTimersByTime(200);
+      });
+      const after = looks();
+      expect({
+        held: before,
+        cameIn: after.map((look, index) => look !== waiting[index]),
+      }).toStrictEqual({ held: waiting, cameIn: [true, true] });
     } finally {
       act(() => {
         root.unmount();

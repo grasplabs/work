@@ -1,10 +1,18 @@
-import { colors, duration, media } from "@grasp-os/ui/lib/tokens.stylex";
+import { colors, media } from "@grasp-os/ui/lib/tokens.stylex";
 import { nothing } from "@grasp-os/ui/lib/utils";
+import { motionVars } from "@grasp-os/ui/lib/vars.stylex";
 import * as stylex from "@stylexjs/stylex";
 import { useEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
 
-import { pictureIn } from "./first-run-pictures.ts";
+import { whenDecoded } from "./first-run-pictures.ts";
+import badge from "./first-run-pictures/badge.webp";
+import bell from "./first-run-pictures/bell.webp";
+import calendar from "./first-run-pictures/calendar.webp";
+import chart from "./first-run-pictures/chart.webp";
+import chat from "./first-run-pictures/chat.webp";
+import envelope from "./first-run-pictures/envelope.webp";
+import files from "./first-run-pictures/files.webp";
 import { useTabShown } from "./use-tab-shown.ts";
 
 // Each layer drifts about its own resting place. The tilt is in the render.
@@ -64,13 +72,13 @@ const styles = stylex.create({
     animationPlayState: { default: "running", [media.reducedMotion]: "paused" },
   },
   paused: { animationPlayState: "paused" },
-  // The objects come in together once every one has decoded, never one
-  // by one as each arrives.
+  // The objects come in together once every one shown has decoded, or
+  // the wait is over, never one by one as each arrives.
   arriving: { opacity: 0 },
   arrived: {
     opacity: 1,
     transitionProperty: "opacity",
-    transitionDuration: duration.ui,
+    transitionDuration: motionVars.ui,
   },
   arc: {
     display: "block",
@@ -135,25 +143,18 @@ const styles = stylex.create({
   art: { display: "block", width: "100%", height: "100%" },
 });
 
-const pictures = import.meta.glob<string>("./first-run-pictures/*.webp", {
-  eager: true,
-  query: "?url",
-  import: "default",
-});
-
-// Each rendered work object, by what it stands for, and its picture in
-// first-run-pictures/.
-const marks = {
-  calendar: "calendar",
-  mail: "envelope",
-  report: "chart",
-  bell: "bell",
-  person: "badge",
-  chat: "chat",
-  files: "files",
+// Each rendered work object's picture, by what it stands for.
+const workPictures = {
+  calendar,
+  mail: envelope,
+  report: chart,
+  bell,
+  person: badge,
+  chat,
+  files,
 };
 
-export type MarkKind = keyof typeof marks;
+export type MarkKind = keyof typeof workPictures;
 
 // The objects that drift round the figure, each on its own path. The
 // document takes the upper left spot when there is no chat bubble. On
@@ -175,7 +176,7 @@ export const WorkMark = ({ kind }: { kind: MarkKind }) => (
     alt=""
     aria-hidden="true"
     draggable={false}
-    src={pictureIn(pictures, marks[kind])}
+    src={workPictures[kind]}
     width={256}
     height={256}
     {...stylex.props(styles.art)}
@@ -210,21 +211,20 @@ export const WorkObjects = ({
     if (element === null) {
       return nothing;
     }
-    let active = true;
-    const arrive = async () => {
-      // One that can't decode shows as it is: the rest still come in.
-      await Promise.allSettled(
-        [...element.querySelectorAll("img")].map(async (image) => {
-          await image.decode();
-        })
-      );
-      if (active) {
+    const leave = new AbortController();
+    // Only the pictures shown: a phone hides two. One that can't decode,
+    // or hasn't by the deadline, shows as it is; the rest still come in.
+    whenDecoded(
+      [...element.querySelectorAll("img")].filter((image) =>
+        image.checkVisibility()
+      ),
+      leave.signal,
+      () => {
         setDecoded(true);
       }
-    };
-    void arrive();
+    );
     return () => {
-      active = false;
+      leave.abort();
     };
   }, []);
   return (
