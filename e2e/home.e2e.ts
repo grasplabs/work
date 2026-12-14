@@ -101,6 +101,7 @@ test("a person finds a write held for them on Home, puts it off, brings it back 
   await page.reload();
   if (before === 1) {
     await expect(page.locator('[data-slot="home-done-shutter"]')).toBeVisible();
+    await page.clock.fastForward(100);
     await page.clock.fastForward(4000);
     await expect(
       page.locator('[data-slot="home-done-shutter"]')

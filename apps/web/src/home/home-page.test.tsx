@@ -2607,11 +2607,23 @@ describe("Home", () => {
       throw new Error("Expected shutter Orb button");
     }
 
-    // Pressing fewer than 4 times and waiting past the rolling window resets the count.
+    // Four presses spaced 1.2 s apart span 3.6 s (> 3 s rolling window) and do not trigger tickle.
     await press(hit);
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(1200);
+    });
     await press(hit);
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(1200);
+    });
     await press(hit);
-    const afterThree = shutterBubble()?.textContent.trim();
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(1200);
+    });
+    await press(hit);
+    const afterSpacedFour = shutterBubble()?.textContent.trim();
+
+    // Waiting past the rolling window clears prior presses.
     await act(async () => {
       await vi.advanceTimersByTimeAsync(TICKLE_WINDOW_MS + 50);
     });
@@ -2641,13 +2653,13 @@ describe("Home", () => {
     const tickledAgain = shutterBubble()?.textContent.trim();
 
     expect({
-      afterThree,
+      afterSpacedFour,
       beforeFourth,
       whenTickled,
       afterCooldown,
       tickledAgain,
     }).toStrictEqual({
-      afterThree: "I'll wait here for the next task.",
+      afterSpacedFour: "I'll wait here for the next task.",
       beforeFourth: "I'll wait here for the next task.",
       whenTickled: {
         text: "Stop tickling me!",

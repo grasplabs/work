@@ -885,9 +885,8 @@ export const HomeDoneShutter = ({
     () => mode === "closed" || still || document.hidden
   );
   const [tickled, setTickled] = useState(false);
-  const pokeCountRef = useRef(0);
+  const pressTimesRef = useRef<number[]>([]);
   const pokeDirRef = useRef<1 | -1>(1);
-  const windowTimerRef = useRef<ReturnType<typeof setTimeout>>(undefined);
   const cooldownTimerRef = useRef<ReturnType<typeof setTimeout>>(undefined);
 
   // Sync settled and tickle state whenever `mode` or `still` changes.
@@ -1161,7 +1160,6 @@ export const HomeDoneShutter = ({
       cancelAnimationFrame(state.rafId);
       state.rafId = 0;
       state.reaction = null;
-      clearTimeout(windowTimerRef.current);
       clearTimeout(cooldownTimerRef.current);
       left.removeEventListener("load", onHandReady);
       right.removeEventListener("load", onHandReady);
@@ -1191,9 +1189,8 @@ export const HomeDoneShutter = ({
     const prevMode = state.mode;
     const prevTime = state.time;
     if (prevMode !== mode || mode === "opening") {
-      clearTimeout(windowTimerRef.current);
       clearTimeout(cooldownTimerRef.current);
-      pokeCountRef.current = 0;
+      pressTimesRef.current = [];
     }
 
     // Already settled in this mode (e.g. reduced-motion toggled after landing): stay settled.
@@ -1258,24 +1255,25 @@ export const HomeDoneShutter = ({
     if (!settled || mode === "opening") {
       return;
     }
-    clearTimeout(windowTimerRef.current);
-    const nextCount = pokeCountRef.current + 1;
-    pokeCountRef.current = nextCount;
+    const now = Date.now();
+    const recent = pressTimesRef.current.filter(
+      (ts) => now - ts <= TICKLE_WINDOW_MS
+    );
+    recent.push(now);
     const nextDir: 1 | -1 = pokeDirRef.current === 1 ? -1 : 1;
     pokeDirRef.current = nextDir;
 
-    const isTickle = tickled || nextCount >= TICKLE_THRESHOLD;
+    const isTickle = tickled || recent.length >= TICKLE_THRESHOLD;
     if (isTickle) {
+      pressTimesRef.current = [];
       setTickled(true);
       clearTimeout(cooldownTimerRef.current);
       cooldownTimerRef.current = setTimeout(() => {
         setTickled(false);
-        pokeCountRef.current = 0;
+        pressTimesRef.current = [];
       }, TICKLE_COOLDOWN_MS);
     } else {
-      windowTimerRef.current = setTimeout(() => {
-        pokeCountRef.current = 0;
-      }, TICKLE_WINDOW_MS);
+      pressTimesRef.current = recent;
     }
 
     if (!still && !document.hidden) {
