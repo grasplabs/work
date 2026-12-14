@@ -12,6 +12,20 @@ import type { Integration } from "./integrations.ts";
 // wherever they say it: what it is for, and why this person can't connect
 // it.
 
+/** Whether `integration` is listed in the catalog, not connected, and not offered to the organization. */
+export const isNotOffered = (integration: Integration): boolean =>
+  integration.connections.length === 0 &&
+  integration.listed &&
+  !integration.offered;
+
+/** What a grayed-out, non-offered connector says on hover or focus. */
+export const useNotOfferedTip = (identity: Pick<Identity, "role">): string => {
+  const { t } = useLingui();
+  return isAdmin(identity.role)
+    ? t`Not offered in your organization yet. Open to enable it.`
+    : t`Not offered in your organization. Ask an admin to enable it.`;
+};
+
 /** What the app is for: in a sentence where there is one, else its kind. */
 export const aboutOf = (integration: Integration): string | undefined =>
   descriptionOf(integration) ?? integration.categories[0];

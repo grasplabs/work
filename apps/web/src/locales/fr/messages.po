@@ -14602,10 +14602,13 @@ msgstr "Non chargé"
 msgid "Not mine"
 msgstr "Ce n’est pas le mien"
 
-#: src/connections/connector-row.tsx
-#: src/connections/integration-item.tsx
-msgid "Not offered"
-msgstr "Non proposée"
+#: src/connections/integration-facts.ts
+msgid "Not offered in your organization yet. Open to enable it."
+msgstr "Pas encore proposé dans votre organisation. Ouvrez-le pour l’activer."
+
+#: src/connections/integration-facts.ts
+msgid "Not offered in your organization. Ask an admin to enable it."
+msgstr "Non proposé dans votre organisation. Demandez à un administrateur de l’activer."
 
 #: src/brain/interview-links.tsx
 msgid "Not out yet"

@@ -4,6 +4,7 @@ import type {
   OfferedCatalog,
 } from "@grasp-os/shared/connect";
 import type { Identity } from "@grasp-os/shared/rpc";
+import { durations } from "@grasp-os/ui/lib/tokens.values";
 import { i18n } from "@lingui/core";
 import { I18nProvider } from "@lingui/react";
 import {
@@ -18,9 +19,17 @@ import {
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import type { Root } from "react-dom/client";
-import { afterEach, describe, expect, it } from "vite-plus/test";
+import {
+  afterEach,
+  describe,
+  expect,
+  it,
+  onTestFinished,
+  vi,
+} from "vite-plus/test";
 
 import { ConnectorRow, ConnectorRows } from "./connector-row.tsx";
+import { IntegrationItem } from "./integration-item.tsx";
 import { integrationsOf } from "./integrations.ts";
 import type { Integration } from "./integrations.ts";
 import { RecommendedApps } from "./recommended-apps.tsx";
@@ -218,6 +227,70 @@ const endOf = (row: HTMLElement | undefined): string[] =>
     (each) => each.getAttribute("aria-label") ?? ""
   );
 
+/** The open tooltip on the page, where one is open. */
+const openTooltip = (): HTMLElement | undefined =>
+  [...document.querySelectorAll<HTMLElement>('[role="tooltip"]')].find(
+    (each) => !each.hasAttribute("hidden") && each.dataset.open !== undefined
+  );
+
+/** Every description `element` names through `aria-describedby`. */
+const describedBy = (element: HTMLElement): string =>
+  (element.getAttribute("aria-describedby") ?? "")
+    .split(" ")
+    .filter((id) => id !== "")
+    .map(
+      (id) => document.querySelector(`#${CSS.escape(id)}`)?.textContent ?? ""
+    )
+    .join(" ");
+
+/** Checks what `target` says on keyboard focus and pointer hover, and leaves neither open. */
+const tipOf = async (target: HTMLElement) => {
+  await act(async () => {
+    document.dispatchEvent(
+      new KeyboardEvent("keydown", { key: "Tab", bubbles: true })
+    );
+    target.focus();
+    await Promise.resolve();
+  });
+  const onFocus = {
+    tooltip: openTooltip()?.textContent,
+    description: describedBy(target),
+  };
+
+  vi.useFakeTimers();
+  onTestFinished(() => {
+    vi.useRealTimers();
+  });
+  await act(async () => {
+    target.blur();
+    vi.advanceTimersByTime(durations.tooltipLeave + 50);
+    await Promise.resolve();
+  });
+  const afterBlur = openTooltip();
+
+  await act(async () => {
+    target.dispatchEvent(
+      new PointerEvent("pointerenter", { pointerType: "mouse" })
+    );
+    vi.advanceTimersByTime(durations.tooltipDelay + 50);
+    await Promise.resolve();
+  });
+  const onHover = {
+    tooltip: openTooltip()?.textContent,
+    description: describedBy(target),
+  };
+  await act(async () => {
+    target.dispatchEvent(
+      new PointerEvent("pointerleave", { pointerType: "mouse" })
+    );
+    vi.advanceTimersByTime(durations.tooltipLeave + 50);
+    await Promise.resolve();
+  });
+  vi.useRealTimers();
+
+  return { onFocus, afterBlur, onHover };
+};
+
 describe("the Connectors overview", () => {
   afterEach(() => {
     act(() => {
@@ -405,6 +478,181 @@ describe("the Connectors overview", () => {
       rows: 6,
       more: "See App G, App H, and 1 more",
       to: "/connectors?group=Chat",
+    });
+  });
+
+  it("mutes a connector not offered instead of labelling it, explains why on focus and hover, and still opens its page", async () => {
+    const notion: Entry = {
+      ...entry("notion", "Notion", "composio"),
+      offered: false,
+    };
+    const memberTip =
+      "Not offered in your organization. Ask an admin to enable it.";
+    const adminTip = "Not offered in your organization yet. Open to enable it.";
+
+    const forMember = await opened([], member, nothingKnown, [notion]);
+    const memberRow = rowOf(forMember.host, "Apps", "Notion");
+    const memberLink = memberRow?.querySelector<HTMLAnchorElement>("a");
+    if (memberLink === null || memberLink === undefined) {
+      throw new Error("No link on Notion row");
+    }
+    const memberTips = await tipOf(memberLink);
+    const memberNav = await pressed(forMember.router, memberLink);
+    expect({
+      heard: heard(memberRow ?? forMember.host),
+      muted:
+        memberRow?.querySelector<HTMLElement>("[data-connector-row]")?.dataset
+          .notOffered !== undefined,
+      end: endOf(memberRow),
+      tips: memberTips,
+      nav: memberNav,
+    }).toStrictEqual({
+      heard: "NotionNotion, in a sentence.",
+      muted: true,
+      end: [],
+      tips: {
+        onFocus: { tooltip: memberTip, description: memberTip },
+        afterBlur: undefined,
+        onHover: { tooltip: memberTip, description: memberTip },
+      },
+      nav: { path: "/connectors/composio%3Anotion", app: null },
+    });
+
+    act(() => {
+      root?.unmount();
+    });
+    document.body.replaceChildren();
+
+    const forAdmin = await opened([], admin, nothingKnown, [notion]);
+    const adminRow = rowOf(forAdmin.host, "Apps", "Notion");
+    const adminLink = adminRow?.querySelector<HTMLAnchorElement>("a");
+    if (adminLink === null || adminLink === undefined) {
+      throw new Error("No link on Notion row");
+    }
+    const adminTips = await tipOf(adminLink);
+    const adminNav = await pressed(forAdmin.router, adminLink);
+    expect({
+      heard: heard(adminRow ?? forAdmin.host),
+      muted:
+        adminRow?.querySelector<HTMLElement>("[data-connector-row]")?.dataset
+          .notOffered !== undefined,
+      end: endOf(adminRow),
+      tips: adminTips,
+      nav: adminNav,
+    }).toStrictEqual({
+      heard: "NotionNotion, in a sentence.",
+      muted: true,
+      end: [],
+      tips: {
+        onFocus: { tooltip: adminTip, description: adminTip },
+        afterBlur: undefined,
+        onHover: { tooltip: adminTip, description: adminTip },
+      },
+      nav: { path: "/connectors/composio%3Anotion", app: null },
+    });
+  });
+
+  it("keeps a connected connector active when it is no longer offered, and mutes an unoffered IntegrationItem with the same tooltip", async () => {
+    const notion: Entry = {
+      ...entry("notion", "Notion", "composio"),
+      auth: "key",
+      offered: false,
+    };
+    const [connected] = integrationsOf(
+      [notion],
+      [
+        connection("notion", {
+          source: "composio",
+          suite: undefined,
+        }),
+      ]
+    );
+    const [unoffered] = integrationsOf([notion], []);
+    const [uncategorized] = integrationsOf(
+      [{ ...notion, id: "blank", name: "Blank", categories: [] }],
+      []
+    );
+    if (
+      connected === undefined ||
+      unoffered === undefined ||
+      uncategorized === undefined
+    ) {
+      throw new Error("Missing integrations");
+    }
+    const rootRoute = createRootRoute({ component: Outlet });
+    const page = createRoute({
+      getParentRoute: () => rootRoute,
+      path: "/connectors/",
+      component: () => (
+        <>
+          <Rows identity={admin} integrations={[connected]} />
+          <div data-item="">
+            <IntegrationItem identity={member} integration={unoffered} />
+          </div>
+          <div data-blank-item="">
+            <IntegrationItem identity={member} integration={uncategorized} />
+          </div>
+        </>
+      ),
+    });
+    const router = createRouter({
+      routeTree: rootRoute.addChildren([page]),
+      history: createMemoryHistory({ initialEntries: ["/connectors/"] }),
+    });
+    const host = document.createElement("div");
+    document.body.append(host);
+    await act(async () => {
+      root = createRoot(host);
+      root.render(
+        <I18nProvider i18n={i18n}>
+          <RouterProvider router={router} />
+        </I18nProvider>
+      );
+      await router.load();
+    });
+
+    const connectedRow = rowOf(host, "Apps", "Notion");
+    const item = host.querySelector<HTMLElement>("[data-item]");
+    const blankItem = host.querySelector<HTMLElement>("[data-blank-item]");
+    const itemLink = item?.querySelector<HTMLAnchorElement>("a");
+    if (
+      item === null ||
+      blankItem === null ||
+      itemLink === null ||
+      itemLink === undefined
+    ) {
+      throw new Error("Missing IntegrationItem");
+    }
+    const itemTips = await tipOf(itemLink);
+    const itemNav = await pressed(router, itemLink);
+    const memberTip =
+      "Not offered in your organization. Ask an admin to enable it.";
+    expect({
+      connectedMuted:
+        connectedRow?.querySelector<HTMLElement>("[data-connector-row]")
+          ?.dataset.notOffered !== undefined,
+      connectedEnd: endOf(connectedRow),
+      itemHasNotOfferedBadge: item.textContent.includes("Not offered"),
+      itemHasKeyBadge: item.textContent.includes("Connects with a key"),
+      itemNativeTitle: itemLink.getAttribute("title"),
+      itemTips,
+      itemNav,
+      blankDescription: blankItem.querySelector(
+        '[data-slot="item-description"]'
+      ),
+    }).toStrictEqual({
+      connectedMuted: false,
+      connectedEnd: ["Quick view Notion"],
+      itemHasNotOfferedBadge: false,
+      itemHasKeyBadge: false,
+      itemNativeTitle: null,
+      itemTips: {
+        onFocus: { tooltip: memberTip, description: memberTip },
+        afterBlur: undefined,
+        onHover: { tooltip: memberTip, description: memberTip },
+      },
+      itemNav: { path: "/connectors/composio%3Anotion", app: null },
+      blankDescription: null,
     });
   });
 });
