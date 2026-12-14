@@ -2862,12 +2862,19 @@ describe("Home", () => {
         "Seventh agenda line hidden behind Show more"
       );
 
-      // Focus the attendees pill to open the HoverCard peek and read per-person answers.
+      // Move keyboard focus onto the attendees pill to open the HoverCard peek
+      // and read per-person answers (Tab establishes keyboard modality after
+      // any earlier pointer/touch test).
       const pill = buttonIn(
         upcomingCard,
         "Attendees: Sarah Chen and Tom Bakker +2"
       );
-      pill?.focus();
+      act(() => {
+        document.dispatchEvent(
+          new KeyboardEvent("keydown", { key: "Tab", bubbles: true })
+        );
+        pill?.focus();
+      });
       await vi.waitFor(() => {
         expect(document.body.textContent).toContain("Legacy Guest");
       });
