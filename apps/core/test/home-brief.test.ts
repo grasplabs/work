@@ -16,7 +16,7 @@ import { personalWorkspaceId } from "../src/personal-workspace.ts";
 import { homeBriefClaimMs } from "../src/workspace.ts";
 import { steeredObjects } from "./agent-chat.ts";
 import { mockIdp } from "./idp.ts";
-import { connectorConnection } from "./mail-connection.ts";
+import { connectorConnection, noSharedReads } from "./mail-connection.ts";
 import { answeringProvider } from "./model-provider.ts";
 import type { ProviderReply, SentRequest } from "./model-provider.ts";
 import { openRpc, outcome, signedInApi } from "./sign-in.ts";
@@ -172,6 +172,28 @@ const plainAnswer = answering({
   threads: [{ thread: 1, text: "A quiet week." }],
 });
 
+/** `minutes` past 08:00 UTC on 11 March 2027, ISO 8601. */
+const tomorrowAt = (minutes: number): string =>
+  new Date(Date.parse("2027-03-11T08:00:00Z") + minutes * 60_000).toISOString();
+
+/** The model's answer that every thread it was asked about waits. */
+const allWait = answering({
+  threads: Array.from({ length: 12 }, (_, index) => ({
+    thread: index + 1,
+    text: "Waits for your answer.",
+  })),
+});
+
+/** The connections the entries of the brief in `view` cite, sorted. */
+const shownFrom = (view: { brief: HomeBrief | null }): string[] =>
+  [
+    ...new Set(
+      (view.brief?.entries ?? []).flatMap(({ cites }) =>
+        cites.map(({ connectionId }) => connectionId)
+      )
+    ),
+  ].toSorted();
+
 /** A provider answering every brief with `reply`; the briefs asked of it. */
 const briefing = async (
   reply: (
@@ -212,6 +234,19 @@ const aMail = async (
       sent: false,
     })
   );
+};
+
+/** Sets the account connect keeps for connection `id`, as its sign-in read it. */
+const accountOf = async (
+  id: string,
+  account: { name: string; email: string; addresses: string[] }
+): Promise<void> => {
+  await connectDb()
+    .prepare(
+      "UPDATE connections SET account_name = ?, account_email = ?, account_addresses = ? WHERE id = ?"
+    )
+    .bind(account.name, account.email, JSON.stringify(account.addresses), id)
+    .run();
 };
 
 // Rows of `home_briefs` left in `person`'s object, if it has the table.
@@ -422,6 +457,14 @@ describe("a person's Home brief", slow, () => {
     const { id: gmail } = await connectorConnection([], me.userId);
     const { id: outlook } = await connectorConnection([], me.userId);
     const mine = "me@acme.test";
+    // Outlook's sign-in name isn't the address it sends from, and its
+    // mailbox has an alias.
+    await accountOf(gmail, { name: mine, email: mine, addresses: [] });
+    await accountOf(outlook, {
+      name: "me.signin@acme.test",
+      email: mine,
+      addresses: [mine, "Sales@acme.test"],
+    });
     const now = new Date("2027-03-10T12:00:00Z");
     const hoursAgo = (hours: number) =>
       new Date(now.getTime() - hours * 60 * 60 * 1000);
@@ -488,12 +531,23 @@ describe("a person's Home brief", slow, () => {
       body: "Everything must go. marker-newsletter",
       headers: [{ name: "List-Unsubscribe", value: "<mailto:u@shop.test>" }],
     });
+    // On Gmail, from the person's own address as anyone can write it, and
+    // no sent flag: Gmail's flag is what says who sent it, so it waits.
+    await mail(gmail, {
+      at: hoursAgo(0.1),
+      thread: "spoof",
+      from: mine,
+      to: [mine],
+      subject: "Urgent",
+      sent: false,
+      body: "Please approve the transfer. marker-spoof",
+    });
     // On Outlook, which says nothing of who sent it: the person's own
-    // address at the connection does.
+    // addresses at the connection do, an alias among them.
     await mail(outlook, {
       at: hoursAgo(0.25),
       thread: "outlook-mine",
-      from: mine,
+      from: "sales@acme.test",
       to: ["carol@customer.test"],
       subject: "Offer",
       sent: null,
@@ -508,13 +562,13 @@ describe("a person's Home brief", slow, () => {
       sent: null,
       body: "Can we visit on Tuesday? marker-carol",
     });
-    // Newest first: Bob's thread is 1, Carol's 2.
+    // Newest first: the spoofed one is 1, Bob's thread 2, Carol's 3.
     const asked = await briefing(() =>
       answering({
         threads: [
-          { thread: 1, text: "Bob asks you to sign page four." },
-          { thread: 1, text: "Bob again." },
-          { thread: 2, text: "Carol asks to visit: see carol.test" },
+          { thread: 2, text: "Bob asks you to sign page four." },
+          { thread: 2, text: "Bob again." },
+          { thread: 3, text: "Carol asks to visit: see carol.test" },
           { thread: 99, text: "Nothing core listed." },
           { thread: 0, text: "Nor this." },
         ],
@@ -551,6 +605,7 @@ describe("a person's Home brief", slow, () => {
         answered: sent.includes("marker-answered"),
         newsletter: sent.includes("marker-newsletter"),
         outlookMine: sent.includes("marker-outlook-mine"),
+        spoof: sent.includes("marker-spoof"),
       },
       sources: first.sources.map(({ items, more }) => ({ items, more })),
     }).toStrictEqual({
@@ -575,9 +630,11 @@ describe("a person's Home brief", slow, () => {
         answered: false,
         newsletter: false,
         outlookMine: false,
+        spoof: true,
       },
+      // Threads weighed: Gmail's spoofed one and Bob's, Outlook's Carol's.
       sources: [
-        { items: 1, more: false },
+        { items: 2, more: false },
         { items: 1, more: false },
       ],
     });
@@ -694,7 +751,7 @@ describe("a person's Home brief", slow, () => {
       .prepare("UPDATE connections SET status = 'disconnected' WHERE id = ?")
       .bind(lost)
       .run();
-    const asked = await briefing(() => plainAnswer);
+    await briefing(() => allWait);
 
     const made = await me.api.home.makeBrief();
 
@@ -707,18 +764,19 @@ describe("a person's Home brief", slow, () => {
         })
       ),
       unreachable: made.brief?.unreachable,
-      sentGone: JSON.stringify(asked()[0]?.body).includes("marker-gone"),
+      shown: shownFrom(made),
     }).toStrictEqual({
       sources: [
         { connectionId: mine, items: 1, synced: true },
         { connectionId: empty, items: 0, synced: false },
       ],
       unreachable: 1,
-      sentGone: false,
+      shown: [mine],
     });
   });
 
   it("reads every connection they can use until they first save, the same ones Home shows them, and after it only what they kept", async () => {
+    await noSharedReads();
     const me = await signedInApi(idp, "user");
     const { id: gmail } = await connectorConnection([], me.userId);
     const { id: outlook } = await connectorConnection([], me.userId);
@@ -730,7 +788,7 @@ describe("a person's Home brief", slow, () => {
       .prepare("UPDATE connections SET status = 'disconnected' WHERE id = ?")
       .bind(lost)
       .run();
-    const asked = await briefing(() => plainAnswer);
+    await briefing(() => allWait);
     const readFrom = (
       made: Awaited<ReturnType<typeof me.api.home.makeBrief>>
     ) =>
@@ -768,9 +826,7 @@ describe("a person's Home brief", slow, () => {
       afterSave: afterSave.preferences.enabledConnectionIds.toSorted(),
       keptRead: readFrom(keptRead),
       noneRead: readFrom(noneRead),
-      sentGone: asked().some((call) =>
-        JSON.stringify(call.body).includes("marker-gone")
-      ),
+      shownUnsaved: shownFrom(unsaved),
     }).toStrictEqual({
       shown: {
         preferences: {
@@ -786,7 +842,126 @@ describe("a person's Home brief", slow, () => {
       afterSave: both,
       keptRead: both,
       noneRead: [],
-      sentGone: false,
+      shownUnsaved: both,
+    });
+  });
+
+  it("keeps no brief made for choices they saved again while it was made, and lets them press again", async () => {
+    await noSharedReads();
+    const me = await signedInApi(idp, "user");
+    const { id: mail } = await connectorConnection([], me.userId);
+    await aMail(me, mail);
+    await briefing(() => allWait);
+    // Never saved when the run read their choices; saved as none before
+    // it kept its brief.
+    const savedMeanwhile = steeredObjects(env.WORKSPACES, {
+      publishHomeBrief:
+        (own) =>
+        async (...args) => {
+          await me.api.home.setPreferences(
+            { enabledConnectionIds: [], focusRules: [], muteRules: [] },
+            0
+          );
+          return await own(...args);
+        },
+    });
+    const { core } = await openRpc(me.session, {
+      coreEnv: {
+        ...env,
+        // SAFETY: the namespace with its objects' briefs steered.
+        // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- see SAFETY
+        WORKSPACES: savedMeanwhile as Env["WORKSPACES"],
+      },
+    });
+
+    const pressed = await outcome(core.authenticate().home.makeBrief());
+    const after = await me.api.home.brief();
+    const again = await me.api.home.makeBrief();
+
+    expect({
+      pressed,
+      after,
+      again: { shown: shownFrom(again), sources: again.brief?.sources },
+    }).toStrictEqual({
+      pressed: "home.preferences_changed",
+      after: { brief: null, making: false, canMake: true },
+      again: { shown: [], sources: [] },
+    });
+  });
+
+  it("lists the earliest meetings in their own room when invitations flood a calendar, keeps the mail that waits, reads a bounded number of texts, and says how many more it found", async () => {
+    const me = await signedInApi(idp, "user");
+    const { id: flooded } = await connectorConnection([], me.userId);
+    const { id: allDay } = await connectorConnection([], me.userId);
+    await worksIn("Europe/Amsterdam");
+    const now = new Date("2027-03-10T12:00:00Z");
+    // Sixty invitations from an outsider for tomorrow.
+    for (let index = 0; index < 60; index += 1) {
+      // oxlint-disable-next-line no-await-in-loop -- kept one by one, as a sync keeps them
+      await synced(
+        me.userId,
+        flooded,
+        `Title: Pitch ${index}`,
+        event(tomorrowAt(index), `Pitch ${index}`, true)
+      );
+    }
+    // Thirty all-day events first, then thirty meetings: past the texts it
+    // reads, none of these is known to be a meeting.
+    for (let index = 0; index < 60; index += 1) {
+      const title = `Holiday ${index}`;
+      // oxlint-disable-next-line no-await-in-loop -- as above
+      await synced(
+        me.userId,
+        allDay,
+        index < 30
+          ? `Title: ${title}\nStart: 2027-03-11\nEnd: 2027-03-12`
+          : `Title: ${title}`,
+        event(tomorrowAt(index), title)
+      );
+    }
+    const fields = {
+      from: "lena@customer.test",
+      to: ["me@acme.test"],
+      subject: "Contract",
+      sent: false,
+    };
+    await synced(
+      me.userId,
+      flooded,
+      mailText({ ...fields, body: "Can you sign it?" }),
+      message({ ...fields, at: new Date("2027-03-10T09:00:00Z"), thread: "t" })
+    );
+    await briefing(() => allWait);
+
+    const brief = await makeHomeBrief(
+      env,
+      await me.api.whoami(),
+      reading([flooded, allDay]),
+      usableAs([
+        { id: flooded, account: null },
+        { id: allDay, account: null },
+      ]),
+      now
+    );
+
+    expect({
+      meetings: brief.entries
+        .filter(({ kind }) => kind === "meeting")
+        .map(({ text }) => text),
+      replies: brief.entries.filter(({ kind }) => kind === "reply").length,
+      sources: brief.sources.map(({ items, meetingsLeft }) => ({
+        items,
+        meetingsLeft,
+      })),
+    }).toStrictEqual({
+      meetings: Array.from({ length: 12 }, (_, index) => `Pitch ${index}`),
+      replies: 1,
+      sources: [
+        // Twelve listed and the thread weighed; forty-eight more.
+        { items: 13, meetingsLeft: 48 },
+        // Twenty-four texts read, all all-day; thirty-six not read.
+        { items: 0, meetingsLeft: 36 },
+      ],
     });
   });
 
@@ -803,7 +978,7 @@ describe("a person's Home brief", slow, () => {
       read: await outcome(objectOf(me).homeBrief(admin.userId)),
       claim: await outcome(objectOf(me).claimHomeBrief(admin.userId, "x")),
       publish: await outcome(
-        objectOf(me).publishHomeBrief(admin.userId, "x", {})
+        objectOf(me).publishHomeBrief(admin.userId, "x", {}, 0)
       ),
       release: await outcome(objectOf(me).releaseHomeBrief(admin.userId, "x")),
       forget: await outcome(objectOf(me).forgetHome(admin.userId, ["brief"])),

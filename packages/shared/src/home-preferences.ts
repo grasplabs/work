@@ -29,9 +29,13 @@ export const homePreferencesErrors = defineErrorFamily({
   "home.connection_not_accessible":
     "An app is no longer yours. Turn it off and save.",
   "home.preferences_changed": "Changed in another window. Open them again.",
-  // Kept choices that can't be read: never read as more than was chosen,
-  // and carrying the version kept (`details.version`), so the person's
-  // next save replaces them.
+  // Kept choices that can't be read: refused, never read as every
+  // connection (as before a first save) nor as any other choice, and
+  // carrying the version kept (`details.version`), so the person's next
+  // save replaces them.
+  // A first save undone because whether the person was erased couldn't
+  // be read after it (core's home-rpc.ts): nothing of it was kept.
+  "home.preferences_not_kept": "Your choices weren't kept. Save them again.",
   "home.preferences_unreadable":
     "Home couldn't read your saved choices. Choose again and save to replace them.",
   "home.brief_running":
@@ -117,8 +121,8 @@ export interface HomePreferencesView {
 
 /** The bounds of a brief. */
 export const homeBriefLimits = {
-  /** Most entries. */
-  maxEntries: 48,
+  /** Most entries: half for meetings, half for mail (core's home-brief.ts). */
+  maxEntries: 24,
   /** Longest entry, in characters: one line. */
   maxEntryLength: 160,
   /** Most items one entry cites. */
@@ -146,12 +150,20 @@ const briefSourceSchema = z.strictObject({
   connectionId: connectionIdSchema,
   /** What it reaches, as people know it (Gmail, Outlook). */
   name: z.string(),
-  /** How many of its meetings and mail threads the brief weighed. */
+  /**
+   * How much of it the brief weighed: its meetings listed, and its mail
+   * threads the model was asked about.
+   */
   items: z.int().min(0),
   /** Whether Grasp holds anything synced from it that they may read. */
   synced: z.boolean(),
   /** Whether more mail came in the window than the brief weighed. */
   more: z.boolean(),
+  /**
+   * How many more meetings today and tomorrow it holds than the brief had
+   * room for, at least.
+   */
+  meetingsLeft: z.int().min(0),
 });
 
 /** One line of a brief. */
@@ -218,9 +230,10 @@ export interface ChoosableConnection {
 /** The signed-in person's Home. */
 export interface HomeApi {
   /**
-   * Their choices, without a connection they can no longer use. Refused
-   * (`home.preferences_unreadable`, with the version kept) when they can't
-   * be read: never read as more than was chosen.
+   * Their choices, without a connection they can no longer use: before
+   * their first save (version 0), every connection they can use. Refused
+   * (`home.preferences_unreadable`, with the version kept) when kept
+   * choices can't be read: never read as other than what was saved.
    */
   preferences: () => Promise<HomePreferencesView>;
   /** The connections they may choose for Home to read now. */
@@ -239,9 +252,12 @@ export interface HomeApi {
   brief: () => Promise<HomeBriefView>;
   /**
    * Makes a new brief from what Grasp synced from the connections Home
-   * reads for them (`preferences`) and they can still use, and keeps it in place of the last. Refused
-   * while one is being made (`home.brief_running`); one that fails keeps
-   * the last (`home.brief_failed`, or the model's own refusal).
+   * reads for them (`preferences`) and they can still use, and keeps it
+   * in place of the last. Refused while one is being made
+   * (`home.brief_running`); one that fails keeps the last
+   * (`home.brief_failed`, or the model's own refusal), and one made for
+   * choices saved again meanwhile is not kept
+   * (`home.preferences_changed`).
    */
   makeBrief: () => Promise<HomeBriefView>;
 }

@@ -63,10 +63,13 @@ import { defaultModelOf, modelSettings, models } from "./models.ts";
 //   with no tools, and the model answers in a schema: for each thread it
 //   picks, the thread's number in core's own list and one plain line. Core
 //   keeps only numbers it listed, maps them to its own keys and cites, and
-//   never takes a key from the answer. More of a mail's text reaches the
-//   model than its opening (`mailTextMax`), still the person's own mail,
-//   sent as their own work through core's gateway to the organization's
-//   own provider, as their chat would.
+//   never takes a key from the answer. A message can still lead the
+//   model to word another thread's entry with its own words (thread A's
+//   line saying what B asked): the line cites A, which the person opens
+//   to find it isn't so, and nothing in core acts on a line. More of a
+//   mail's text reaches the model than its opening (`mailTextMax`), still
+//   the person's own mail, sent as their own work through core's gateway
+//   to the organization's own provider, as their chat would.
 // - A meeting's title is written by whoever sent the invitation and goes
 //   into the brief with no model between: it gets the same cleaning as a
 //   line a model wrote. Every line is folded to one plain line, with
@@ -95,8 +98,13 @@ import { defaultModelOf, modelSettings, models } from "./models.ts";
 // - Size: the shortlist is bounded, each message's text is cut to its
 //   share of what a small model takes (`roomOf`), counted in UTF-8 bytes,
 //   which no script makes more tokens of; the mail read stops after
-//   `mailPagesMax` pages and the brief says so for that connection.
-//   Nothing caps what a person may keep.
+//   `mailPagesMax` pages and the brief says so for that connection. The
+//   events read stop after `eventPagesMax` pages and `eventTextsMax`
+//   texts, and meetings and mail each have their own room
+//   (`meetingsMax`, `shortlistMax`), so a flood of invitations pushes out
+//   no mail, and the brief says how many more meetings it found. Texts
+//   and connections are read `fewAtATime`. Nothing caps what a person
+//   may keep.
 // - Two presses at once, or a run that dies: the claim and its lapse
 //   (workspace.ts, `claimHomeBrief`).
 // - Their erasure while a run is under way: home-rpc.ts checks it after
@@ -108,6 +116,29 @@ export const homeBriefMailWindowMs = 14 * 24 * 60 * 60 * 1000;
 
 /** Most threads the model is asked about: the most recent that may wait. */
 const shortlistMax = 12;
+
+/**
+ * Most meetings a brief lists: the entries `shortlistMax` leaves, so
+ * meetings never take the room of mail that waits, nor mail theirs. The
+ * earliest are listed; the brief says how many more it found.
+ */
+const meetingsMax = homeBriefLimits.maxEntries - shortlistMax;
+
+/**
+ * Most pages of a connection's events read for today and tomorrow,
+ * earliest first: a calendar flooded with invitations stops here.
+ */
+const eventPagesMax = 2;
+
+/**
+ * Most event texts read per connection to tell an all-day event from a
+ * meeting (`saysAllDay`): a run of all-day events or titles that can't be
+ * shown stops here, and what wasn't read counts as more meetings.
+ */
+const eventTextsMax = 2 * meetingsMax;
+
+/** How many reads of one kind (texts, connections) run at once. */
+const fewAtATime = 4;
 
 /** Most characters of a thread's latest message the model reads. */
 const mailTextMax = 4000;
@@ -132,7 +163,10 @@ const smallWindow = { tokens: 32_000, answer: 4096 };
 export interface BriefConnection {
   id: ConnectionId;
   name: string;
-  /** The person's own addresses at it, in lower case. */
+  /**
+   * The addresses the person sends from at it, in lower case, as connect
+   * keeps them (`connectionOwners`): none for one that isn't their own.
+   */
   own: ReadonlySet<string>;
 }
 
@@ -174,16 +208,36 @@ const itemOf = (source: AboutSource["source"]): string => {
 const citeKeyOf = ({ source }: AboutSource): string =>
   `${source.producer}:${source.id}`;
 
+/** `each` of `items`, `fewAtATime` at once, in order. */
+const inTurns = async <T, R>(
+  items: readonly T[],
+  each: (item: T) => Promise<R>
+): Promise<R[]> => {
+  const done: R[] = [];
+  for (let at = 0; at < items.length; at += fewAtATime) {
+    done.push(
+      // oxlint-disable-next-line no-await-in-loop -- a few at a time, by design
+      ...(await Promise.all(items.slice(at, at + fewAtATime).map(each)))
+    );
+  }
+  return done;
+};
+
 /**
  * Every page of what `connection` kept for `personId` of `kind` in the
- * window, latest first, each handed to `page`, until it says it has what
+ * window, latest first (or `order` `earliest`), each handed to `page`, until it says it has what
  * it needs or `pagesMax` were read: whether pages were left unread.
  */
 const readAbout = async (
   env: Env,
   personId: string,
   connection: BriefConnection,
-  window: { kind: "mail" | "event"; from: Date; until: Date },
+  window: {
+    kind: "mail" | "event";
+    from: Date;
+    until: Date;
+    order?: "latest" | "earliest";
+  },
   pagesMax: number,
   page: (sources: readonly AboutSource[]) => Promise<boolean> | boolean
 ): Promise<{ more: boolean }> => {
@@ -322,58 +376,81 @@ const shownLine = (text: string): string | null => {
 };
 
 /**
- * Today's and tomorrow's meetings of `connection`, by start, as its
- * calendar sync kept them: none that started before today, none all day.
+ * Today's and tomorrow's meetings of `connection`, earliest first, at most
+ * `meetingsMax`, as its calendar sync kept them: none that started before
+ * today, none all day. How many more it found, at least: past
+ * `eventPagesMax` pages or `eventTextsMax` texts, what wasn't read counts
+ * as more, as it may be a meeting.
  */
 const meetingsOf = async (
   env: Env,
   personId: string,
   connection: BriefConnection,
   day: { from: Date; until: Date }
-): Promise<{ entries: HomeBriefEntry[]; events: number }> => {
+): Promise<{ entries: HomeBriefEntry[]; events: number; left: number }> => {
   const sources: AboutSource[] = [];
-  await readAbout(
+  const { more } = await readAbout(
     env,
     personId,
     connection,
-    { kind: "event", from: day.from, until: day.until },
-    Number.POSITIVE_INFINITY,
+    { kind: "event", from: day.from, until: day.until, order: "earliest" },
+    eventPagesMax,
     (page) => {
       sources.push(...page);
       return false;
     }
   );
-  const timed = await Promise.all(
-    sources.map(async (source) => {
-      const read = await readSourceVersionAs(env, personId, {
-        source: source.source,
-        version: source.version,
-      });
+  const entries: HomeBriefEntry[] = [];
+  let read = 0;
+  while (
+    entries.length < meetingsMax &&
+    read < Math.min(sources.length, eventTextsMax)
+  ) {
+    const turn = sources.slice(
+      read,
+      Math.min(read + fewAtATime, eventTextsMax)
+    );
+    read += turn.length;
+    // oxlint-disable-next-line no-await-in-loop -- a few at a time, until there are enough
+    const texts = await Promise.all(
+      turn.map(
+        async (source) =>
+          await readSourceVersionAs(env, personId, {
+            source: source.source,
+            version: source.version,
+          })
+      )
+    );
+    for (const [index, source] of turn.entries()) {
+      const { about } = source;
+      const text = texts[index];
       // One whose text can't be read now can't be told from an all-day one.
-      return read === null || saysAllDay(read.text) ? [] : [source];
-    })
-  );
-  const entries = timed.flat().flatMap((source): HomeBriefEntry[] => {
-    const { about } = source;
-    const at = new Date(about.at);
-    if (!isEvent(about)) {
-      return [];
+      const line =
+        isEvent(about) &&
+        text !== null &&
+        text !== undefined &&
+        !saysAllDay(text.text)
+          ? shownLine(about.title)
+          : null;
+      if (line !== null) {
+        entries.push({
+          kind: "meeting",
+          key: `event:${itemOf(source.source)}`,
+          text: line,
+          at: new Date(about.at).toISOString(),
+          pending: isEvent(about) && about.pending,
+          cites: [{ key: citeKeyOf(source), connectionId: connection.id }],
+        });
+      }
     }
-    const text = shownLine(about.title);
-    return text === null
-      ? []
-      : [
-          {
-            kind: "meeting",
-            key: `event:${itemOf(source.source)}`,
-            text,
-            at: at.toISOString(),
-            pending: about.pending,
-            cites: [{ key: citeKeyOf(source), connectionId: connection.id }],
-          },
-        ];
-  });
-  return { entries, events: sources.length };
+  }
+  const listed = entries.slice(0, meetingsMax);
+  return {
+    entries: listed,
+    events: sources.length,
+    left:
+      entries.length - listed.length + (sources.length - read) + (more ? 1 : 0),
+  };
 };
 
 /**
@@ -416,9 +493,13 @@ const threadsOf = async (
             // Listed latest first: a thread's first message read is its
             // latest, and says whether it may wait for them.
             decided.add(key);
+            // The sync's own flag where it gives one (Gmail), so a forged
+            // From hides nothing; an address of theirs only where it
+            // gives none (Outlook).
             const theirs =
-              about.sent === true ||
-              (about.from !== null && connection.own.has(about.from));
+              about.sent ??
+              (about.from !== null &&
+                connection.own.has(about.from.toLowerCase()));
             if (!theirs && !about.automated) {
               threads.set(key, { key, connection, messages: [message] });
             }
@@ -511,8 +592,9 @@ const repliesOf = async (
     return [];
   }
   const share = Math.floor(roomOf(fixed) / threads.length);
-  const shown = await Promise.all(
-    threads.map(async ({ messages }, index) => {
+  const shown = await inTurns(
+    threads.map((thread, index) => ({ ...thread, index })),
+    async ({ messages, index }) => {
       const [latest] = messages;
       if (latest === undefined) {
         throw new Error("A thread has a message");
@@ -535,7 +617,7 @@ const repliesOf = async (
         ...head,
         text: cutText(read?.text ?? "", mailTextMax, Math.max(0, left)),
       };
-    })
+    }
   );
   const { output } = await models(env).small({
     purpose: "home.brief",
@@ -603,10 +685,36 @@ const daysAround = async (env: Env, now: Date) => {
   return { today, after, timeZone };
 };
 
-/** A connection's addresses of the person: its account, when it is one. */
-const ownAddresses = (account: string | null): ReadonlySet<string> => {
-  const address = account?.trim().toLowerCase() ?? "";
-  return new Set(address.includes("@") ? [address] : []);
+/**
+ * The addresses `personId` sends from at each of `ids` that is their own,
+ * by ID, in lower case, as connect keeps them: its account's name and
+ * email, the addresses its mailbox receives at and those it may send as.
+ */
+const ownAddressesOf = async (
+  env: Env,
+  personId: string,
+  ids: readonly string[]
+): Promise<Map<string, ReadonlySet<string>>> => {
+  const owners =
+    ids.length === 0 ? [] : await env.CONNECT.connectionOwners([...ids]);
+  return new Map(
+    owners.map((owner) => [
+      owner.id,
+      new Set(
+        owner.ownerUserId === personId
+          ? [
+              owner.accountName,
+              owner.accountEmail,
+              ...owner.accountAddresses,
+              ...owner.accountSenders,
+            ].flatMap((address) => {
+              const plain = address?.trim().toLowerCase() ?? "";
+              return plain.includes("@") ? [plain] : [];
+            })
+          : []
+      ),
+    ])
+  );
 };
 
 /**
@@ -625,46 +733,47 @@ export const makeHomeBrief = async (
   usable: ReadonlyMap<string, ChoosableConnection>,
   now: Date
 ): Promise<HomeBrief> => {
-  const chosen = preferences.enabledConnectionIds.flatMap(
-    (id): BriefConnection[] => {
-      const connection = usable.get(id);
-      return connection === undefined
-        ? []
-        : [
-            {
-              id,
-              name: connection.name,
-              own: ownAddresses(connection.account),
-            },
-          ];
-    }
-  );
+  const ids = preferences.enabledConnectionIds.filter((id) => usable.has(id));
   // A brief is made with the organization's model, so none is made while
   // it has none, whatever there is to brief on (`HomeBriefView.canMake`).
   defaultModelOf(await modelSettings(env));
+  const owned = await ownAddressesOf(env, person.userId, ids);
+  const chosen = ids.flatMap((id): BriefConnection[] => {
+    const connection = usable.get(id);
+    return connection === undefined
+      ? []
+      : [
+          {
+            id,
+            name: connection.name,
+            own: owned.get(id) ?? new Set<string>(),
+          },
+        ];
+  });
   const days = await daysAround(env, now);
   const since = new Date(now.getTime() - homeBriefMailWindowMs);
-  const reads = await Promise.all(
-    chosen.map(async (connection) => {
-      const [meetings, mail] = await Promise.all([
-        meetingsOf(env, person.userId, connection, {
-          from: days.today,
-          until: days.after,
-        }),
-        threadsOf(env, person.userId, connection, since, now),
-      ]);
-      const found = meetings.events + mail.messages > 0;
-      // Only when it found nothing: whether it holds anything at all.
-      const held = found
-        ? undefined
-        : await listSyncedSourcesAs(env, person.userId, connection.id);
-      const synced = found || (held?.sources.length ?? 0) > 0;
-      return { connection, meetings, mail, synced };
-    })
-  );
+  const reads = await inTurns(chosen, async (connection) => {
+    const [meetings, mail] = await Promise.all([
+      meetingsOf(env, person.userId, connection, {
+        from: days.today,
+        until: days.after,
+      }),
+      threadsOf(env, person.userId, connection, since, now),
+    ]);
+    const found = meetings.events + mail.messages > 0;
+    // Only when it found nothing: whether it holds anything at all.
+    const held = found
+      ? undefined
+      : await listSyncedSourcesAs(env, person.userId, connection.id);
+    const synced = found || (held?.sources.length ?? 0) > 0;
+    return { connection, meetings, mail, synced };
+  });
+  // The earliest meetings of all, and the latest threads of all: each in
+  // its own room.
   const meetings = reads
     .flatMap(({ meetings: { entries } }) => entries)
-    .toSorted((a, b) => Date.parse(a.at ?? "") - Date.parse(b.at ?? ""));
+    .toSorted((a, b) => Date.parse(a.at ?? "") - Date.parse(b.at ?? ""))
+    .slice(0, meetingsMax);
   const threads = reads
     .flatMap(({ mail }) => mail.threads)
     .toSorted(
@@ -681,18 +790,29 @@ export const makeHomeBrief = async (
     show: preferences.focusRules,
     leaveOut: preferences.muteRules,
   });
+  const listedMeetings = new Set(meetings.map(({ key }) => key));
+  const weighedThreads = new Set(threads);
   return {
     format: homeBriefFormat,
     madeAt: now.toISOString(),
     since: since.toISOString(),
-    entries: [...meetings, ...replies].slice(0, homeBriefLimits.maxEntries),
-    sources: reads.map(({ connection, meetings: met, mail, synced }) => ({
-      connectionId: connection.id,
-      name: connection.name,
-      items: met.entries.length + mail.threads.length,
-      synced,
-      more: mail.more,
-    })),
+    entries: [...meetings, ...replies],
+    sources: reads.map(({ connection, meetings: met, mail, synced }) => {
+      const shownMeetings = met.entries.filter(({ key }) =>
+        listedMeetings.has(key)
+      ).length;
+      const weighed = mail.threads.filter((thread) =>
+        weighedThreads.has(thread)
+      ).length;
+      return {
+        connectionId: connection.id,
+        name: connection.name,
+        items: shownMeetings + weighed,
+        synced,
+        more: mail.more || weighed < mail.threads.length,
+        meetingsLeft: met.left + met.entries.length - shownMeetings,
+      };
+    }),
     unreachable: preferences.enabledConnectionIds.length - chosen.length,
   };
 };

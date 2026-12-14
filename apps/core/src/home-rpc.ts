@@ -5,6 +5,7 @@ import {
   homePreferencesLimits,
   homePreferencesSchema,
   homePreferencesVersionSchema,
+  noHomePreferences,
 } from "@grasp-os/shared/home-preferences";
 import type {
   ChoosableConnection,
@@ -175,8 +176,10 @@ export class HomeRpc extends CoreRpcTarget implements HomeApi {
         throw homePreferencesErrors.create("home.invalid_preferences");
       }
       const chosen = parsed.data.enabledConnectionIds;
+      // A first save needs them all: what Home showed them as on, which
+      // the audit weighs it against.
       const usable =
-        chosen.length > 0
+        chosen.length > 0 || replaces.data === 0
           ? await usableBy(this.#env, person)
           : new Map<string, ChoosableConnection>();
       if (!chosen.every((id) => usable.has(id))) {
@@ -192,7 +195,9 @@ export class HomeRpc extends CoreRpcTarget implements HomeApi {
         person.userId,
         parsed.data,
         replaces.data,
-        actorOf(person)
+        actorOf(person),
+        homeChoicesOf({ preferences: noHomePreferences, version: 0 }, usable)
+          .enabledConnectionIds
       );
       // The object can't read D1, so what is left between the read above
       // and its write is closed here. Someone removed meanwhile keeps a
@@ -205,18 +210,33 @@ export class HomeRpc extends CoreRpcTarget implements HomeApi {
       // which an emptied object doesn't hold, or a row a first save
       // inserted after the wipe, whose own check here deletes the row.
       // So only a first save is checked, and deleted if the person is
-      // erased or that can't be read (the call fails, for them to save
-      // again). What can go is this call's own save and, as the row goes
-      // whole, a save another window made on top of it during the check,
-      // which that window finds gone when it opens them again; never
-      // choices kept before this one. Its audit event, if it changed what
-      // Home reads, stays: the save did happen, by them.
+      // erased or that can't be read. A check before the write can't
+      // take its place: the erasure may be recorded, and their object
+      // emptied, between it and the write. What can go is this call's own
+      // save and, as the row goes whole, a save another window made on
+      // top of it during the check, which that window finds gone when it
+      // opens them again; never choices kept before this one. Undone,
+      // they are back to never saved, which Home reads as every
+      // connection they may use, whatever this save chose: so the call
+      // fails in words that say nothing was kept
+      // (`home.preferences_not_kept`), and the dialog, which keeps what
+      // they chose on a refused save, lets them save it again. Its audit
+      // event, if it changed what Home reads, stays: the save did happen,
+      // by them.
       if (saved.version !== 1) {
         return saved;
       }
-      await this.#unlessErased(person, async (fresh) => {
-        await fresh.forgetHome(person.userId, ["preferences"]);
-      });
+      try {
+        await this.#unlessErased(person, async (fresh) => {
+          await fresh.forgetHome(person.userId, ["preferences"]);
+        });
+      } catch (error) {
+        if (isExpectedError(error)) {
+          throw error;
+        }
+        log.warn("home.preferences_check_failed", errorFields(error));
+        throw homePreferencesErrors.create("home.preferences_not_kept");
+      }
       return saved;
     });
   }
@@ -247,7 +267,7 @@ export class HomeRpc extends CoreRpcTarget implements HomeApi {
       if (!(await own.claimHomeBrief(person.userId, claim))) {
         throw homePreferencesErrors.create("home.brief_running");
       }
-      let published: boolean;
+      let published: "kept" | "lapsed" | "changed";
       try {
         const brief = await makeHomeBrief(
           this.#env,
@@ -256,7 +276,12 @@ export class HomeRpc extends CoreRpcTarget implements HomeApi {
           usable,
           new Date()
         );
-        published = await own.publishHomeBrief(person.userId, claim, brief);
+        published = await own.publishHomeBrief(
+          person.userId,
+          claim,
+          brief,
+          kept.version
+        );
       } catch (error) {
         // The last brief stays; the claim goes, so they can press again.
         try {
@@ -291,10 +316,15 @@ export class HomeRpc extends CoreRpcTarget implements HomeApi {
       await this.#unlessErased(person, async (fresh) => {
         await fresh.forgetHomeBrief(person.userId, claim);
       });
-      if (!published) {
+      if (published === "lapsed") {
         // Their claim lapsed and another run took it: that run's brief is
         // the one kept.
         throw homePreferencesErrors.create("home.brief_running");
+      }
+      if (published === "changed") {
+        // They saved their choices again while it was made: a brief for
+        // the choices before is not theirs now, and the last stays.
+        throw homePreferencesErrors.create("home.preferences_changed");
       }
       return { ...(await own.homeBrief(person.userId)), canMake: true };
     });

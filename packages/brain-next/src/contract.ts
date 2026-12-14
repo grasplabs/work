@@ -861,9 +861,9 @@ export interface SourceList {
  * mail or calendar sync's facts, `NewSource.about`), and who reads them:
  * those of `kind` whose key starts with one of `prefixes` and whose time
  * (a message's, an event's start) is at or after `from` and before
- * `until`, latest first, at most `limit` (at most `listPageMax`, and that
- * when left out), after `after`: the last item of the page before, by its
- * time and its key.
+ * `until`, latest first or (`order` `earliest`) earliest first, at most
+ * `limit` (at most `listPageMax`, and that when left out), after `after`:
+ * the last item of the page before, by its time and its key.
  */
 export const aboutListRequestSchema = z.strictObject({
   reader: readerSchema,
@@ -875,6 +875,7 @@ export const aboutListRequestSchema = z.strictObject({
   from: z.date(),
   until: z.date(),
   after: z.strictObject({ at: z.date(), source: sourceIdSchema }).optional(),
+  order: z.enum(["latest", "earliest"]).optional(),
   limit: z.int().min(1).max(listPageMax).optional(),
 });
 export type AboutListRequest = z.infer<typeof aboutListRequestSchema>;

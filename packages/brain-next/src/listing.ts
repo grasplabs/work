@@ -119,10 +119,10 @@ export const listSources = (
  * the prefixes (JSON), `?5` and `?6` the times (ms) the facts' time is at
  * or after and before, `?7` and `?8` the time and key a page starts after,
  * or null, `?9` the most rows: the current versions the reader may read
- * whose facts are of the kind and in the window, latest first, then by
- * key. The window is read on the facts' index (`current_versions_about_idx`).
+ * whose facts are of the kind and in the window, latest first (or
+ * earliest), then by key. The window is read on the facts' index (`current_versions_about_idx`).
  */
-const aboutSql = `
+const aboutSqlOf = (earliest: boolean): string => `
 WITH ${readableSql}
 SELECT current_versions.source AS source, source_versions.version AS version,
   current_versions.about AS about
@@ -131,20 +131,26 @@ JOIN source_versions ON source_versions.row = current_versions.version_row
 WHERE current_versions.about_kind = ?1
   AND current_versions.about_at >= ?5 AND current_versions.about_at < ?6
   AND (?7 IS NULL
-    OR current_versions.about_at < ?7
-    OR (current_versions.about_at = ?7 AND current_versions.source < ?8))
+    OR current_versions.about_at ${earliest ? ">" : "<"} ?7
+    OR (current_versions.about_at = ?7
+      AND current_versions.source ${earliest ? ">" : "<"} ?8))
   AND source_versions.reader_set IN (SELECT reader_set FROM readable)
   AND source_versions.row NOT IN (SELECT version_row FROM erasing_versions)
   AND EXISTS (
     SELECT 1 FROM json_each(?4) AS prefix
     WHERE substr(current_versions.source, 1, length(prefix.value)) = prefix.value
   )
-ORDER BY current_versions.about_at DESC, current_versions.source DESC
+ORDER BY current_versions.about_at ${earliest ? "ASC" : "DESC"},
+  current_versions.source ${earliest ? "ASC" : "DESC"}
 LIMIT ?9`;
+
+/** Latest first, and earliest first. */
+const aboutSql = { latest: aboutSqlOf(false), earliest: aboutSqlOf(true) };
 
 /**
  * A page of the sources `reader` may read among `prefixes` whose facts
- * are of `kind` and in the window, latest first, after `after` when given.
+ * are of `kind` and in the window, latest first unless `order` says
+ * earliest, after `after` when given.
  * Facts a sync of an older release kept in another shape are left out,
  * as if the item had none, until its next read keeps them anew.
  */
@@ -157,12 +163,13 @@ export const listAbout = (
     from,
     until,
     after,
+    order = "latest",
     limit = listPageMax,
   }: AboutListRequest
 ): AboutList => {
   const rows = sql
     .exec<{ source: string; version: number; about: string }>(
-      aboutSql,
+      aboutSql[order],
       kind,
       reader.person,
       JSON.stringify(reader.groups),

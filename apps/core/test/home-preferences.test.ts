@@ -8,7 +8,7 @@ import { personalWorkspaceId } from "../src/personal-workspace.ts";
 import { newTeam } from "./admin-teams.ts";
 import { steeredObjects } from "./agent-chat.ts";
 import { mockIdp } from "./idp.ts";
-import { connectorConnection } from "./mail-connection.ts";
+import { connectorConnection, noSharedReads } from "./mail-connection.ts";
 import {
   auditedDuring,
   openRpc,
@@ -59,8 +59,8 @@ const none = { enabledConnectionIds: [], focusRules: [], muteRules: [] };
 type Person = Awaited<ReturnType<typeof signedInApi>>;
 
 /**
- * `person`'s choices without the connections: before a save those are
- * every one they may use, which includes earlier tests' shared ones.
+ * `person`'s choices without the connections, which before a save are
+ * every one they may use.
  */
 const topicsOf = async (person: Person) => {
   const { preferences, version } = await person.api.home.preferences();
@@ -198,6 +198,7 @@ const erasuresUnreadAfterSave = (): Env => {
 
 describe("a person's Home choices", slow, () => {
   it("are every connection they may use until saved, then what they saved, theirs on every connection, and nobody else's", async () => {
+    await noSharedReads();
     const me = await signedInApi(idp, "user");
     const other = await signedInApi(idp, "user");
     const mine = await ownConnection(me.userId);
@@ -251,6 +252,7 @@ describe("a person's Home choices", slow, () => {
   });
 
   it("list and take only a connection they may read with no grant, and say the same of every other", async () => {
+    await noSharedReads();
     const admin = await signedInApi(idp, "admin");
     const me = await signedInApi(idp, "user");
     const other = await signedInApi(idp, "user");
@@ -285,8 +287,6 @@ describe("a person's Home choices", slow, () => {
         )
       )
     );
-    // Earlier tests' connections shared with everyone are theirs to list
-    // too: only this test's own are compared.
     const ours = new Set([...Object.values(made), ofMyTeam]);
     const choosable = await me.api.home.choosable();
 
@@ -340,10 +340,16 @@ describe("a person's Home choices", slow, () => {
       // Core handing one person's ID to another's object.
       forgedRead: await outcome(objectOf(me).homePreferences(other.userId)),
       forgedSave: await outcome(
-        objectOf(me).saveHomePreferences(other.userId, none, 1, {
-          type: "person",
-          userId: other.userId,
-        })
+        objectOf(me).saveHomePreferences(
+          other.userId,
+          none,
+          1,
+          {
+            type: "person",
+            userId: other.userId,
+          },
+          []
+        )
       ),
       forgedForget: await outcome(
         objectOf(me).forgetHome(other.userId, ["preferences", "brief"])
@@ -621,6 +627,44 @@ describe("a person's Home choices", slow, () => {
     });
   });
 
+  it("weigh a first save against what Home read before it: keeping that records nothing, switching it all off records each", async () => {
+    await noSharedReads();
+    const keeper = await signedInApi(idp, "user");
+    const quitter = await signedInApi(idp, "user");
+    const kept = [
+      await ownConnection(keeper.userId),
+      await ownConnection(keeper.userId),
+      await ownConnection(keeper.userId),
+    ];
+    await ownConnection(quitter.userId);
+    await ownConnection(quitter.userId);
+    await ownConnection(quitter.userId);
+    const shownToKeeper = await keeper.api.home.preferences();
+
+    const keeping = await auditedDuring(
+      async () =>
+        await keeper.api.home.setPreferences(shownToKeeper.preferences, 0)
+    );
+    const quitting = await auditedDuring(
+      async () => await quitter.api.home.setPreferences(none, 0)
+    );
+
+    expect({
+      shown: shownToKeeper.preferences.enabledConnectionIds.toSorted(),
+      keeping,
+      quitting: quitting.map(({ action, detail }) => ({ action, detail })),
+    }).toStrictEqual({
+      shown: kept.toSorted(),
+      keeping: [],
+      quitting: [
+        {
+          action: "home.connections.changed",
+          detail: { added: 0, removed: 3, enabled: 0 },
+        },
+      ],
+    });
+  });
+
   it("record a change of which connections Home may read, counted, and not one of topics alone", async () => {
     const me = await signedInApi(idp, "user");
     const first = await ownConnection(me.userId);
@@ -703,10 +747,16 @@ describe("a person's Home choices", slow, () => {
     const whileErasing = {
       read: await outcome(erasing.api.home.preferences()),
       save: await outcome(
-        objectOf(erasing).saveHomePreferences(erasing.userId, none, 1, {
-          type: "person",
-          userId: erasing.userId,
-        })
+        objectOf(erasing).saveHomePreferences(
+          erasing.userId,
+          none,
+          1,
+          {
+            type: "person",
+            userId: erasing.userId,
+          },
+          []
+        )
       ),
     };
     await runInDurableObject(objectOf(erasing), (_instance, state) => {
@@ -785,7 +835,7 @@ describe("a person's Home choices", slow, () => {
     }).toStrictEqual({
       outcomes: {
         erased: "auth.unauthenticated",
-        unread: "internal.unexpected",
+        unread: "home.preferences_not_kept",
       },
       erased: { preferences: none, version: 0 },
       unread: { preferences: none, version: 0 },

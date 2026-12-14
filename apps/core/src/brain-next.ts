@@ -2218,8 +2218,8 @@ export interface AboutSource {
 /**
  * A page of what the syncs of connection `connectionId` kept for the
  * member `personId` alone whose facts are of `kind` and whose time is at
- * or after `from` and before `until`, latest first, after `after` when
- * given. Facts are kept only in a person's own store, of their own
+ * or after `from` and before `until`, latest first (or `order`
+ * `earliest`), after `after` when given. Facts are kept only in a person's own store, of their own
  * personal syncs, so only that store is asked, and only what the Brain's
  * own rule lets them read is listed: naming a connection grants nothing.
  * Refused once they are no longer a member; fails when their store does,
@@ -2234,6 +2234,7 @@ export const listAboutAs = async (
     from: Date;
     until: Date;
     after?: AboutAfter;
+    order?: "latest" | "earliest";
   }
 ): Promise<{ sources: AboutSource[]; next: AboutAfter | null }> => {
   const after =
@@ -2251,6 +2252,7 @@ export const listAboutAs = async (
     prefixes: [`sync:${checked(connectionIdSchema, connectionId)}/`],
     from: wanted.from,
     until: wanted.until,
+    ...(wanted.order === undefined ? {} : { order: wanted.order }),
     ...(after === undefined
       ? {}
       : { after: { at: after.at, source: sourceKeyOf(after.source) } }),

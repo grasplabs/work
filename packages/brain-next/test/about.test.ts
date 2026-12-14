@@ -125,7 +125,7 @@ describe("private facts on the current source", () => {
     await expect(remaining()).resolves.toStrictEqual([]);
   });
 
-  it("lists a reader's own sources by the time their facts name, of one kind, latest first, page by page, and nothing of anyone else's", async () => {
+  it("lists a reader's own sources by the time their facts name, of one kind, latest or earliest first, page by page, and nothing of anyone else's", async () => {
     const person = unique("person");
     const other = unique("person");
     const own = env.BRAIN_STORE.getByName(`person:${person}`);
@@ -171,6 +171,20 @@ describe("private facts on the current source", () => {
             ...window,
             after: { at: new Date(last.about.at), source: last.source },
           });
+    const firstEarly = await own.listAbout({
+      ...window,
+      order: "earliest",
+      limit: 1,
+    });
+    const [early] = firstEarly.sources;
+    const restEarly =
+      early === undefined
+        ? undefined
+        : await own.listAbout({
+            ...window,
+            order: "earliest",
+            after: { at: new Date(early.about.at), source: early.source },
+          });
     const mails = await own.listAbout({ ...window, kind: "mail" });
     const theirs = await called(
       own.listAbout({ ...window, reader: readerOf(other) })
@@ -187,6 +201,10 @@ describe("private facts on the current source", () => {
         more: first.more,
       },
       rest: rest?.sources.map(({ source }) => source),
+      earliest: [
+        ...firstEarly.sources.map(({ source }) => source),
+        ...(restEarly?.sources.map(({ source }) => source) ?? []),
+      ],
       mails: mails.sources.map(({ about: facts }) => facts),
       theirs,
     }).toStrictEqual({
@@ -196,6 +214,7 @@ describe("private facts on the current source", () => {
       ],
       first: { sources: [`${group}/late`], more: true },
       rest: [`${group}/early`],
+      earliest: [`${group}/early`, `${group}/late`],
       mails: [mail],
       // Another person's own store answers only them.
       theirs: String(
