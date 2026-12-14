@@ -71,25 +71,6 @@ const styles = stylex.create({
     paddingBlockEnd: space[10],
   },
   question: { textAlign: "center" },
-  // Its own controls in the middle of the room the bar has free, between
-  // the name and the actions; what it is doing after them, at the end.
-  middle: {
-    display: "grid",
-    gridTemplateColumns: "minmax(0, 1fr) auto minmax(0, 1fr)",
-    alignItems: "center",
-    columnGap: space[3],
-    flexGrow: 1,
-    // The controls keep their room; the name before them is cut first.
-    flexShrink: 0,
-  },
-  // What it is doing takes only the room left over, never the name's:
-  // it counts for nothing as the row is measured.
-  middleEnd: {
-    display: "flex",
-    justifyContent: "flex-end",
-    minWidth: 0,
-    contain: "inline-size",
-  },
 });
 
 /** The item's one bar: back, its name and where it stands; its views and actions. */
@@ -114,8 +95,8 @@ export const ItemBar = ({
    */
   status?: ReactNode;
   /**
-   * The thing's own controls (an App's preview's), in the middle of the
-   * room the bar has free; `status` then stands after them.
+   * The thing's own controls (an App's preview's), centered in the bar;
+   * `status` then stands before the actions in the end track.
    */
   middle?: ReactNode;
   /** The page's actions, ending with Publish. */
@@ -126,23 +107,14 @@ export const ItemBar = ({
     <h1 {...stylex.props(styles.unseen)}>{name}</h1>
     <SiteHeader
       actions={actions}
+      center={middle}
       crumbs={crumbs ?? [back, { label: name }]}
+      status={status}
       // Where it stands gives way to its actions where the bar is narrow.
       trailing={
-        <>
-          {state === undefined ? null : (
-            <span {...stylex.props(styles.state)}>{state}</span>
-          )}
-          {middle === undefined ? (
-            status
-          ) : (
-            <div {...stylex.props(styles.middle)}>
-              <span />
-              {middle}
-              <div {...stylex.props(styles.middleEnd)}>{status}</div>
-            </div>
-          )}
-        </>
+        state === undefined ? null : (
+          <span {...stylex.props(styles.state)}>{state}</span>
+        )
       }
     />
   </>

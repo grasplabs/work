@@ -252,8 +252,9 @@ const changeSummaries = (changes: AppReview): string[] =>
     return count === 0 ? [] : [groupCount(group, count)];
   });
 
-// The bar's width (item-shell.tsx names it) below which Share folds into Publish.
-const NARROW_BAR = "@container bar (width < 36rem)";
+// The bar's width (item-shell.tsx names it) below which Share folds into
+// Publish so centered preview controls stay clear in every locale.
+const NARROW_BAR = "@container bar (width < 42rem)";
 
 const styles = stylex.create({
   // Where the bar (item-shell.tsx) narrows, Share folds into Publish's
