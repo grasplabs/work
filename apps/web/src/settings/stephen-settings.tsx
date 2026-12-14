@@ -5,6 +5,7 @@ import type {
   ToolClassSetting,
 } from "@grasp-os/shared/connect";
 import type { StephenReach } from "@grasp-os/shared/stephen-reach";
+import { fewestPeople } from "@grasp-os/shared/stephen-requests";
 import type { StephenWeek } from "@grasp-os/shared/stephen-requests";
 import { BrandIcon } from "@grasp-os/ui/components/brand-icon";
 import { Button } from "@grasp-os/ui/components/button";
@@ -171,9 +172,10 @@ const stateDot = {
 } as const;
 
 /**
- * A row that opens its panel: a mark, a name, one fact, and the chevron.
- * A place's fact has a dot before it: filled where he is on there, hollow
- * where he is off. The mark is `logo`, or `icon` where Grasp has no logo.
+ * A row that opens its panel: a mark, a name, one fact where there is one,
+ * and the chevron. A place's fact has a dot before it: filled where he is
+ * on there, hollow where he is off. The mark is `logo`, or `icon` where
+ * Grasp has no logo.
  */
 const OpenRow = ({
   logo,
@@ -186,7 +188,7 @@ const OpenRow = ({
   logo?: ReactNode;
   icon?: IconData;
   name: string;
-  line: string;
+  line?: string | undefined;
   state?: keyof typeof stateDot;
   onOpen?: () => void;
 }) => {
@@ -206,7 +208,7 @@ const OpenRow = ({
               <span aria-hidden="true" {...stylex.props(stateDot[state])} />
             )}
             <Text style={styles.block} as="span" size="sm" truncate>
-              {name} · {line}
+              {line === undefined ? name : `${name} · ${line}`}
             </Text>
           </span>
         </ItemTitle>
@@ -396,6 +398,24 @@ export const StephenSettings = ({
   const toAdd = addable.filter((place) => !shownPlaces.has(place));
   const openPlace = reach.places.find(({ place }) => opened === place);
   const packs = new Map((week?.packs ?? []).map((each) => [each.pack, each]));
+  const fewest = formatNumber(fewestPeople);
+  // How his actions in an app went these 30 days, as the week counts them
+  // (`@grasp-os/shared/stephen-requests`): asked in chat apps alone, and
+  // only for an app at least `fewestPeople` people used, so a missing one
+  // was used by fewer, none at all among them. No line where the week
+  // couldn't be read.
+  const usageOf = (app: string): string | undefined => {
+    if (week === null) {
+      return undefined;
+    }
+    const pack = packs.get(app);
+    if (pack === undefined) {
+      return t`Fewer than ${fewest} people used it in chat apps · 30 days`;
+    }
+    const done = formatNumber(pack.done);
+    const failed = formatNumber(pack.failed);
+    return t`${done} done · ${failed} failed · 30 days`;
+  };
   return (
     <>
       <StephenCard
@@ -475,26 +495,17 @@ export const StephenSettings = ({
         </FieldGroup>
       </SettingsGroup>
       <SettingsGroup
-        info={t`The systems he acts in, with each person's own sign-in, and how his actions there went.`}
+        info={t`The systems he acts in, with each person's own sign-in, and how his actions there went when he was asked in chat apps, not in Grasp's own chat.`}
         title={t`Apps`}
       >
         <ItemGroup separated aria-label={t`Apps`}>
           {reach.apps.map(({ app }) => {
-            const pack = packs.get(app);
-            const done = formatNumber(pack?.done ?? 0);
-            const failed = formatNumber(pack?.failed ?? 0);
             const appName = appNames[app] ?? app;
             return (
               <OpenRow
                 key={app}
                 icon={isBrand(app) ? undefined : LayoutDashboardIcon}
-                // Counted in chat apps alone: Grasp's own chat isn't
-                // (`@grasp-os/shared/stephen-requests`).
-                line={
-                  pack === undefined
-                    ? t`Not used in chat apps in the last 30 days`
-                    : t`${done} done · ${failed} failed · 30 days`
-                }
+                line={usageOf(app)}
                 logo={markOf(app)}
                 name={appName}
               />
