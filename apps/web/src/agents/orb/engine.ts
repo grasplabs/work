@@ -551,6 +551,8 @@ export interface OrbMotion {
   gaze: (point: { x: number; y: number } | null) => void;
   /** Whether it may look at the pointer. */
   follow: boolean;
+  /** Elapsed animation time in seconds, matching `t` returned by `step`. */
+  readonly time: number;
   /** One step of `dt` seconds; `calm` for reduced motion. The frame and the time to draw it at. */
   step: (dt: number, calm: boolean) => { rig: Rig; frame: Frame; t: number };
 }
@@ -607,6 +609,7 @@ interface Machine {
   resolving: number;
   calm: boolean;
   follow: boolean;
+  externalBlink: boolean;
   state: Record<(typeof eased)[number] | "sleep", number>;
 }
 
@@ -730,7 +733,7 @@ const frameOf = (m: Machine, t: number): Frame => {
     doneAge: m.doneAge,
     attentionAge: calm ? 0 : m.attentionAge,
     reduced: calm,
-    blink: blinkNow(m),
+    blink: m.externalBlink ? 0 : blinkNow(m),
     wobble: calm ? 0 : sin(f * TAU * 1.5) * sin(f * PI),
     yaw: 0,
     pitch: 0,
@@ -780,7 +783,10 @@ const enter = (m: Machine, next: OrbState) => {
 };
 
 /** A new Orb's motion, idle, its sub-agents in; every answer to a person over in `answer` seconds. */
-export const orbMotion = (answer: number): OrbMotion => {
+export const orbMotion = (
+  answer: number,
+  options?: { externalBlink?: boolean }
+): OrbMotion => {
   const m: Machine = {
     mode: "idle",
     clock: 0,
@@ -812,6 +818,7 @@ export const orbMotion = (answer: number): OrbMotion => {
     resolving: 0,
     calm: false,
     follow: false,
+    externalBlink: options?.externalBlink ?? false,
     state: {
       complete: 0,
       lookX: 0,
@@ -829,6 +836,9 @@ export const orbMotion = (answer: number): OrbMotion => {
     },
     set follow(on: boolean) {
       m.follow = on;
+    },
+    get time() {
+      return m.animationTime;
     },
     setState: (next) => {
       enter(m, next);

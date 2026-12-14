@@ -134,6 +134,13 @@ describe("Home shutter Orb living eyes", () => {
 
     const quietFrame = stepOrbLife(life, 0.02, true);
 
+    // Explicit breathTime locks vertical rail settle directly to the engine's 2.15 rad/s phase.
+    const syncedLife = createOrbLife();
+    const peakTime = Math.PI / 2 / 2.15;
+    const troughTime = (3 * Math.PI) / 2 / 2.15;
+    const atPeak = stepOrbLife(syncedLife, 0, false, peakTime);
+    const atTrough = stepOrbLife(syncedLife, 0, false, troughTime);
+
     expect({
       nearBrightens: nearFrame.aperture > 1.02 && nearFrame.smile === 0,
       directHoverSmiles: hoverFrame.smile > 0.12 && hoverFrame.bodyYOffset < 0,
@@ -143,11 +150,15 @@ describe("Home shutter Orb living eyes", () => {
         quietFrame.dy === REST_GAZE_Y &&
         quietFrame.blink === 0 &&
         quietFrame.smile === 0,
+      breathSyncedPeak: Math.abs(atPeak.bodyYOffset + 0.35) < 0.001,
+      breathSyncedTrough: Math.abs(atTrough.bodyYOffset - 0.35) < 0.001,
     }).toStrictEqual({
       nearBrightens: true,
       directHoverSmiles: true,
       blinkedCleanly: true,
       quietStaysResting: true,
+      breathSyncedPeak: true,
+      breathSyncedTrough: true,
     });
   });
 });

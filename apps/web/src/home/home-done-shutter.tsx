@@ -62,6 +62,7 @@ const WALK_END_MS = 3860;
 const OPEN_MS = durations.open;
 const POKE_MS = 460;
 const TICKLE_ANIM_MS = 920;
+const RETARGET_DECAY_MS = 120;
 const PIVOT = -10;
 
 /** Consecutive Orb presses within `TICKLE_WINDOW_MS` needed to trigger the tickle easter egg. */
@@ -257,6 +258,8 @@ interface ReactionState {
   dir: 1 | -1;
   elapsed: number;
   duration: number;
+  carry: ReactionDelta;
+  carryMix: number;
 }
 
 interface ReactionDelta {
@@ -353,6 +356,7 @@ interface EngineState {
   reaction: ReactionState | null;
   life: OrbLifeState;
   lifeFrame: OrbLifeFrame;
+  pendingPointer: { clientX: number; clientY: number; dirty: boolean };
   idleLastNow: number | null;
   still: boolean;
   rafId: number;
@@ -640,6 +644,52 @@ const ZERO_DELTA: ReactionDelta = {
   smile: 0,
 };
 
+const reactionCarryWeight = (elapsed: number): number =>
+  (1 - clamp(elapsed / RETARGET_DECAY_MS)) ** 3;
+
+/** Current reaction delta with smooth cubic-out decay of any prior rapid-press pose. */
+const effectiveReactionDelta = (
+  reaction: ReactionState | null
+): ReactionDelta => {
+  if (reaction === null) {
+    return ZERO_DELTA;
+  }
+  const fresh = reactionDelta(
+    reaction.kind,
+    reaction.dir,
+    reaction.elapsed,
+    reaction.duration
+  );
+  const weight = reactionCarryWeight(reaction.elapsed);
+  if (weight <= 0.0001) {
+    return fresh;
+  }
+  const { carry } = reaction;
+  return {
+    dx: fresh.dx + carry.dx * weight,
+    dy: fresh.dy + carry.dy * weight,
+    offsetX: fresh.offsetX + carry.offsetX * weight,
+    lift: fresh.lift + carry.lift * weight,
+    angle: fresh.angle + carry.angle * weight,
+    squish: fresh.squish + carry.squish * weight,
+    blink: clamp(Math.max(fresh.blink, carry.blink * weight)),
+    smile: clamp(Math.max(fresh.smile, carry.smile * weight)),
+  };
+};
+
+const effectiveReactionMix = (reaction: ReactionState | null): number => {
+  if (reaction === null) {
+    return 0;
+  }
+  const freshMix = Math.sin(
+    Math.PI * clamp(reaction.elapsed / reaction.duration)
+  );
+  return Math.max(
+    freshMix,
+    reaction.carryMix * reactionCarryWeight(reaction.elapsed)
+  );
+};
+
 const composeWalkPose = (
   ms: number,
   targetX: number,
@@ -652,22 +702,11 @@ const composeWalkPose = (
   const quiet = done && (still || document.hidden);
   const alive = done && !quiet;
   const life = alive ? lifeFrame : REST_LIFE_FRAME;
-  const delta =
-    reaction === null
-      ? ZERO_DELTA
-      : reactionDelta(
-          reaction.kind,
-          reaction.dir,
-          reaction.elapsed,
-          reaction.duration
-        );
-  const reactionMix =
-    reaction === null
-      ? 0
-      : Math.sin(Math.PI * clamp(reaction.elapsed / reaction.duration));
+  const delta = effectiveReactionDelta(reaction);
+  const reactionMix = effectiveReactionMix(reaction);
   const gazeDx = alive ? mix(life.dx, base.dx, reactionMix * 0.6) : base.dx;
   const gazeDy = alive ? mix(life.dy, base.dy, reactionMix * 0.6) : base.dy;
-  const idleBlink = alive && reaction === null ? life.blink : 0;
+  const idleBlink = alive ? life.blink : 0;
   return {
     orbX: base.orbX + delta.offsetX,
     bodyY: base.bodyY + life.bodyYOffset - delta.lift,
@@ -678,8 +717,8 @@ const composeWalkPose = (
     squish: base.squish + life.squish + delta.squish,
     blink: clamp(Math.max(base.blink, idleBlink, delta.blink)),
     smile: Math.max(life.smile, delta.smile),
-    aperture: alive && reaction === null ? life.aperture : 1,
-    asym: alive && reaction === null ? life.asym : 0,
+    aperture: alive ? mix(life.aperture, 1, reactionMix) : 1,
+    asym: alive ? mix(life.asym, 0, reactionMix) : 0,
     quiet,
   };
 };
@@ -906,9 +945,10 @@ const prepareEngineForMode = (
   state.last = 0;
   state.origin = null;
   if (mode !== "opening") {
-    state.orb = orbMotion(0.3);
+    state.orb = orbMotion(0.3, { externalBlink: true });
     state.life = createOrbLife();
     state.lifeFrame = REST_LIFE_FRAME;
+    state.pendingPointer.dirty = false;
     if (mode === "closed") {
       state.orb.gaze({ x: REST_GAZE_X, y: REST_GAZE_Y });
       state.orb.step(0, true);
@@ -1046,10 +1086,11 @@ export const HomeDoneShutter = ({
       K: 1,
       dpr: 2,
       targetX: 250,
-      orb: orbMotion(0.3),
+      orb: orbMotion(0.3, { externalBlink: true }),
       reaction: null,
       life: createOrbLife(),
       lifeFrame: REST_LIFE_FRAME,
+      pendingPointer: { clientX: 0, clientY: 0, dirty: false },
       idleLastNow: null,
       still: false,
       rafId: 0,
@@ -1155,6 +1196,32 @@ export const HomeDoneShutter = ({
     };
     drawRef.current = draw;
 
+    const flushPendingPointer = () => {
+      if (!state.pendingPointer.dirty) {
+        return;
+      }
+      state.pendingPointer.dirty = false;
+      const rect = canvas.getBoundingClientRect();
+      if (!(rect.width > 0 && rect.height > 0)) {
+        return;
+      }
+      const scaleX = rect.width / state.W;
+      const scaleY = rect.height / state.H;
+      const orbScreenX =
+        rect.left + (state.W / 2 + state.targetX * state.K) * scaleX;
+      const orbScreenY = rect.top + (state.H - 51 * state.K) * scaleY;
+      noteOrbPointer(
+        state.life,
+        pointerToOrbGaze(
+          state.pendingPointer.clientX,
+          state.pendingPointer.clientY,
+          orbScreenX,
+          orbScreenY,
+          state.K * Math.min(scaleX, scaleY)
+        )
+      );
+    };
+
     const startIdle = () => {
       if (
         state.rafId !== 0 ||
@@ -1177,7 +1244,13 @@ export const HomeDoneShutter = ({
           prevNow === null
             ? 0
             : Math.max(0, Math.min(0.045, (now - prevNow) / 1000));
-        state.lifeFrame = stepOrbLife(state.life, dt, false);
+        flushPendingPointer();
+        state.lifeFrame = stepOrbLife(
+          state.life,
+          dt,
+          false,
+          state.orb.time + dt
+        );
         if (state.reaction !== null) {
           state.reaction.elapsed += dt * 1000;
           if (state.reaction.elapsed >= state.reaction.duration) {
@@ -1193,7 +1266,9 @@ export const HomeDoneShutter = ({
 
     const triggerReaction = (kind: ReactionKind, dir: 1 | -1) => {
       const duration = kind === "tickle" ? TICKLE_ANIM_MS : POKE_MS;
-      state.reaction = { kind, dir, elapsed: 0, duration };
+      const carry = effectiveReactionDelta(state.reaction);
+      const carryMix = effectiveReactionMix(state.reaction);
+      state.reaction = { kind, dir, elapsed: 0, duration, carry, carryMix };
       draw(WALK_END_MS, 0);
       if (state.rafId === 0) {
         startIdle();
@@ -1211,27 +1286,12 @@ export const HomeDoneShutter = ({
       ) {
         return;
       }
-      const rect = canvas.getBoundingClientRect();
-      if (!(rect.width > 0 && rect.height > 0)) {
-        return;
-      }
-      const scaleX = rect.width / state.W;
-      const scaleY = rect.height / state.H;
-      const orbScreenX =
-        rect.left + (state.W / 2 + state.targetX * state.K) * scaleX;
-      const orbScreenY = rect.top + (state.H - 51 * state.K) * scaleY;
-      noteOrbPointer(
-        state.life,
-        pointerToOrbGaze(
-          event.clientX,
-          event.clientY,
-          orbScreenX,
-          orbScreenY,
-          state.K * Math.min(scaleX, scaleY)
-        )
-      );
+      state.pendingPointer.clientX = event.clientX;
+      state.pendingPointer.clientY = event.clientY;
+      state.pendingPointer.dirty = true;
     };
     const onPointerAway = () => {
+      state.pendingPointer.dirty = false;
       clearOrbPointer(state.life);
     };
     window.addEventListener("pointermove", onPointerMove, { passive: true });
@@ -1275,6 +1335,7 @@ export const HomeDoneShutter = ({
         }
         state.idleLastNow = null;
         state.reaction = null;
+        state.pendingPointer.dirty = false;
         if (state.mode === "opening") {
           draw(OPEN_MS, 0);
           onOpenedRef.current?.();
@@ -1348,6 +1409,7 @@ export const HomeDoneShutter = ({
       if (still || document.hidden) {
         state.life = createOrbLife();
         state.lifeFrame = REST_LIFE_FRAME;
+        state.pendingPointer.dirty = false;
         draw(WALK_END_MS, 0);
         return nothing;
       }

@@ -1,5 +1,5 @@
 import { durations } from "@grasp-os/ui/lib/tokens.values";
-import { describe, expect, it } from "vite-plus/test";
+import { describe, expect, it, vi } from "vite-plus/test";
 
 import { orbMotion } from "./engine.ts";
 import type { OrbMotion } from "./engine.ts";
@@ -67,5 +67,30 @@ describe("the Orb's motion", () => {
       turning: Math.abs(shown.yaw) > 0.5,
       halfOut: shown.split > 0 && shown.split < 1,
     }).toStrictEqual({ turning: true, halfOut: true });
+  });
+
+  it("skips its internal Math.random blink scheduler when externalBlink is set and exposes animation time", () => {
+    const randomSpy = vi.spyOn(Math, "random");
+    try {
+      const motion = orbMotion(answer, { externalBlink: true });
+      let lastT = 0;
+      let maxBlink = 0;
+      for (let i = 0; i < 400; i += 1) {
+        const stepped = motion.step(0.025, false);
+        lastT = stepped.t;
+        maxBlink = Math.max(maxBlink, stepped.frame.blink);
+      }
+      expect({
+        randomCalls: randomSpy.mock.calls.length,
+        maxBlink,
+        timeMatches: Math.abs(motion.time - lastT) < 0.0001 && motion.time > 9,
+      }).toStrictEqual({
+        randomCalls: 0,
+        maxBlink: 0,
+        timeMatches: true,
+      });
+    } finally {
+      randomSpy.mockRestore();
+    }
   });
 });

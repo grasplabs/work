@@ -254,11 +254,16 @@ export const setOrbButtonHover = (
   life.buttonHover = hovered;
 };
 
-/** Advances the settled Orb's living eye/posture state by `dt` seconds. */
+/**
+ * Advances the settled Orb's living eye/posture state by `dt` seconds.
+ * Pass `breathTime` (the shared `orbMotion` animation time) to keep vertical
+ * rail compensation locked in phase with the engine's 2.15 rad/s breath cycle.
+ */
 export const stepOrbLife = (
   life: OrbLifeState,
   dt: number,
-  quiet: boolean
+  quiet: boolean,
+  breathTime?: number
 ): OrbLifeFrame => {
   if (quiet) {
     return REST_LIFE_FRAME;
@@ -313,7 +318,7 @@ export const stepOrbLife = (
 
   // Sync subtle vertical rail settle with orbMotion's 2.15 rad/s breathing cycle
   // (~0.9% vertical stretch in engine.ts) so the base stays softly planted.
-  const breath = Math.sin(life.clock * 2.15);
+  const breath = Math.sin((breathTime ?? life.clock) * 2.15);
   const bodyYOffset = -0.35 * breath - 0.65 * life.hoverDirectLevel;
   const squish = -0.012 * life.hoverDirectLevel;
   const aperture =

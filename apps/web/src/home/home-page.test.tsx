@@ -2674,7 +2674,7 @@ describe("Home", () => {
     });
   });
 
-  it("tracks the pointer, blinks organically, pauses while hidden, and stays still under reduced motion once the shutter settles", async () => {
+  it("tracks the pointer, blinks organically, retargets presses smoothly without Math.random, pauses while hidden, and respects reduced motion toggles once settled", async () => {
     const gradient = { addColorStop: canvasNoop };
     let lastStamp: {
       data: Uint8ClampedArray;
@@ -2682,54 +2682,62 @@ describe("Home", () => {
       height: number;
     } | null = null;
     let paintCount = 0;
+    let lastOrbY = 0;
 
-    const fakeContext = (canvas: HTMLCanvasElement) => ({
-      canvas,
-      globalAlpha: 1,
-      globalCompositeOperation: "source-over",
-      fillStyle: "",
-      strokeStyle: "",
-      lineWidth: 1,
-      lineJoin: "round",
-      lineCap: "round",
-      shadowBlur: 0,
-      shadowOffsetY: 0,
-      shadowColor: "",
-      imageSmoothingQuality: "high",
-      save: canvasNoop,
-      restore: canvasNoop,
-      translate: canvasNoop,
-      scale: canvasNoop,
-      rotate: canvasNoop,
-      beginPath: canvasNoop,
-      rect: canvasNoop,
-      clip: canvasNoop,
-      roundRect: canvasNoop,
-      moveTo: canvasNoop,
-      lineTo: canvasNoop,
-      arc: canvasNoop,
-      fill: canvasNoop,
-      stroke: canvasNoop,
-      fillRect: canvasNoop,
-      clearRect: canvasNoop,
-      setTransform: canvasNoop,
-      drawImage: canvasNoop,
-      createRadialGradient: () => gradient,
-      createLinearGradient: () => gradient,
-      createImageData: (width: number, height: number) => ({
-        data: new Uint8ClampedArray(width * height * 4),
-        width,
-        height,
-      }),
-      putImageData: (image: {
-        data: Uint8ClampedArray;
-        width: number;
-        height: number;
-      }) => {
-        paintCount += 1;
-        lastStamp = image;
-      },
-    });
+    const fakeContext = (canvas: HTMLCanvasElement) => {
+      let translateY = 0;
+      return {
+        canvas,
+        globalAlpha: 1,
+        globalCompositeOperation: "source-over",
+        fillStyle: "",
+        strokeStyle: "",
+        lineWidth: 1,
+        lineJoin: "round",
+        lineCap: "round",
+        shadowBlur: 0,
+        shadowOffsetY: 0,
+        shadowColor: "",
+        imageSmoothingQuality: "high",
+        save: canvasNoop,
+        restore: canvasNoop,
+        translate: (_x: number, y: number) => {
+          translateY = y;
+        },
+        scale: canvasNoop,
+        rotate: canvasNoop,
+        beginPath: canvasNoop,
+        rect: canvasNoop,
+        clip: canvasNoop,
+        roundRect: canvasNoop,
+        moveTo: canvasNoop,
+        lineTo: canvasNoop,
+        arc: canvasNoop,
+        fill: canvasNoop,
+        stroke: canvasNoop,
+        fillRect: canvasNoop,
+        clearRect: canvasNoop,
+        setTransform: canvasNoop,
+        drawImage: () => {
+          lastOrbY = translateY;
+        },
+        createRadialGradient: () => gradient,
+        createLinearGradient: () => gradient,
+        createImageData: (width: number, height: number) => ({
+          data: new Uint8ClampedArray(width * height * 4),
+          width,
+          height,
+        }),
+        putImageData: (image: {
+          data: Uint8ClampedArray;
+          width: number;
+          height: number;
+        }) => {
+          paintCount += 1;
+          lastStamp = image;
+        },
+      };
+    };
 
     const eyeStats = () => {
       if (lastStamp === null) {
@@ -2771,6 +2779,8 @@ describe("Home", () => {
         return kind === "2d" ? fakeContext(this) : null;
       },
     });
+
+    const randomSpy = vi.spyOn(Math, "random");
 
     let rafClock = 1000;
     let nextRafId = 1;
@@ -2831,6 +2841,15 @@ describe("Home", () => {
       return result;
     });
 
+    const setReducedMotion = (next: boolean) => {
+      reduced = next;
+      act(() => {
+        for (const hear of reducedListeners) {
+          hear({ matches: next });
+        }
+      });
+    };
+
     try {
       await openHome({
         items: [],
@@ -2838,15 +2857,29 @@ describe("Home", () => {
       });
 
       const canvas = shutter()?.querySelector<HTMLCanvasElement>("canvas");
-      if (canvas === null || canvas === undefined) {
-        throw new Error("Expected shutter canvas");
+      const hit = shutter()?.querySelector<HTMLButtonElement>(
+        'button[aria-label="Grasp"]'
+      );
+      if (
+        canvas === null ||
+        canvas === undefined ||
+        hit === null ||
+        hit === undefined
+      ) {
+        throw new Error("Expected shutter canvas and Orb button");
       }
+      let rectReads = 0;
       Object.defineProperty(canvas, "getBoundingClientRect", {
         configurable: true,
-        value: () => new DOMRect(0, 0, 616, 320),
+        value: () => {
+          rectReads += 1;
+          return new DOMRect(0, 0, 616, 320);
+        },
       });
 
       const pendingWhileInitiallyHidden = rafQueue.size;
+      // Clear any one-time mount calls from the app shell so only shutter/Orb frames are counted.
+      randomSpy.mockClear();
 
       // Tab becomes visible: alive idle rAF loop starts smoothly.
       hidden = false;
@@ -2855,11 +2888,19 @@ describe("Home", () => {
       });
       const pendingAfterVisible = rafQueue.size;
 
+      // Rapid pointermove events defer layout reads until the next animation frame.
+      const rectReadsBeforeBurst = rectReads;
+      for (const clientX of [100, 80, 60, 40, 20]) {
+        window.dispatchEvent(
+          new PointerEvent("pointermove", { clientX, clientY: 269 })
+        );
+      }
+      const rectReadsDuringBurst = rectReads - rectReadsBeforeBurst;
+      stepFrames(1);
+      const rectReadsAfterFrame = rectReads - rectReadsBeforeBurst;
+
       // Pointer left vs right vs above shifts the actual painted white eye pixels.
-      window.dispatchEvent(
-        new PointerEvent("pointermove", { clientX: 20, clientY: 269 })
-      );
-      stepFrames(12);
+      stepFrames(11);
       const lookingLeft = eyeStats();
 
       window.dispatchEvent(
@@ -2874,25 +2915,42 @@ describe("Home", () => {
       stepFrames(12);
       const lookingUp = eyeStats();
 
-      // Advance past the first deterministic blink (~3.75 s): eyelids close then reopen.
-      let minEyePixels = Number.POSITIVE_INFINITY;
+      // Step into the first deterministic blink (~3.75 s) and press right at mid-blink:
+      // eyelids must stay squashed with zero 1-frame pop-open, then reopen cleanly.
+      let blinkPeakCount = Number.POSITIVE_INFINITY;
+      let hitMidBlink = false;
       for (let i = 0; i < 85; i += 1) {
         stepFrames(1, 40);
         const { count } = eyeStats();
-        if (count > 0 && count < minEyePixels) {
-          minEyePixels = count;
+        if (count > 0 && count < blinkPeakCount) {
+          blinkPeakCount = count;
+        }
+        if (count > 0 && count < lookingRight.count * 0.4) {
+          hitMidBlink = true;
+          break;
         }
       }
-      stepFrames(8, 40);
-      const afterBlink = eyeStats();
+      await press(hit);
+      const countRightAfterMidBlinkPress = eyeStats().count;
+      // Advance 200 ms into that poke (mid-air lift), then trigger a rapid 2nd press:
+      // Orb must carry over its lifted height with zero snap back down.
+      stepFrames(5, 40);
+      const orbYBeforeRapidPress = lastOrbY;
+      await press(hit);
+      const orbYAfterRapidPress = lastOrbY;
+      // Finish the poke so eyes are open and settled again.
+      stepFrames(14, 40);
+      const afterPoke = eyeStats();
 
-      // Hiding the tab pauses the rAF loop completely; returning resumes without jumping.
+      // Hiding the tab pauses rAF; returning after 30 s resumes with exact pre-hide pose.
+      const beforeHide = eyeStats();
       hidden = true;
       act(() => {
         document.dispatchEvent(new Event("visibilitychange"));
       });
       const pendingWhenHidden = rafQueue.size;
       const paintsBeforeHiddenStep = paintCount;
+      rafClock += 30_000;
       stepFrames(5, 40);
       const paintsWhileHidden = paintCount - paintsBeforeHiddenStep;
 
@@ -2901,42 +2959,58 @@ describe("Home", () => {
         document.dispatchEvent(new Event("visibilitychange"));
       });
       const pendingAfterResume = rafQueue.size;
-      stepFrames(2, 40);
+      stepFrames(1, 40);
+      const firstResumedFrame = eyeStats();
       const resumedPainted = paintCount > paintsBeforeHiddenStep;
 
-      // Enabling reduced motion halts the continuous rAF loop completely.
-      reduced = true;
-      act(() => {
-        for (const hear of reducedListeners) {
-          hear({ matches: true });
-        }
-      });
+      // Toggling reduced motion on halts continuous rAF; toggling off resumes it cleanly.
+      setReducedMotion(true);
       const pendingWhenReduced = rafQueue.size;
+      setReducedMotion(false);
+      const pendingAfterUnreduced = rafQueue.size;
 
       expect({
         pendingWhileInitiallyHidden,
         pendingAfterVisible,
+        rectReadsDuringBurst,
+        rectReadsAfterFrame,
         shiftedRightOnPointer: lookingRight.meanX > lookingLeft.meanX + 3,
         shiftedUpOnPointer: lookingUp.meanY < lookingRight.meanY - 2,
-        blinkSquashedEyes:
-          minEyePixels < lookingRight.count * 0.5 &&
-          afterBlink.count > minEyePixels * 1.8,
+        midBlinkPreservedOnPress:
+          hitMidBlink && countRightAfterMidBlinkPress <= blinkPeakCount * 1.15,
+        reopenedAfterPoke: afterPoke.count > blinkPeakCount * 1.8,
+        rapidPressNoVerticalSnap:
+          orbYBeforeRapidPress < -56 &&
+          Math.abs(orbYAfterRapidPress - orbYBeforeRapidPress) < 0.5,
         pendingWhenHidden,
         paintsWhileHidden,
         pendingAfterResume,
         resumedPainted,
+        resumePoseContinuous:
+          Math.abs(firstResumedFrame.count - beforeHide.count) <= 2 &&
+          Math.abs(firstResumedFrame.meanX - beforeHide.meanX) < 0.1 &&
+          Math.abs(firstResumedFrame.meanY - beforeHide.meanY) < 0.1,
         pendingWhenReduced,
+        pendingAfterUnreduced,
+        mathRandomCalls: randomSpy.mock.calls.length,
       }).toStrictEqual({
         pendingWhileInitiallyHidden: 0,
         pendingAfterVisible: 1,
+        rectReadsDuringBurst: 0,
+        rectReadsAfterFrame: 1,
         shiftedRightOnPointer: true,
         shiftedUpOnPointer: true,
-        blinkSquashedEyes: true,
+        midBlinkPreservedOnPress: true,
+        reopenedAfterPoke: true,
+        rapidPressNoVerticalSnap: true,
         pendingWhenHidden: 0,
         paintsWhileHidden: 0,
         pendingAfterResume: 1,
         resumedPainted: true,
+        resumePoseContinuous: true,
         pendingWhenReduced: 0,
+        pendingAfterUnreduced: 1,
+        mathRandomCalls: 0,
       });
     } finally {
       if (origGetContext !== undefined) {
@@ -2946,6 +3020,7 @@ describe("Home", () => {
           origGetContext
         );
       }
+      randomSpy.mockRestore();
       hiddenSpy.mockRestore();
     }
   });
