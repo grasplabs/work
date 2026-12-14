@@ -2,7 +2,8 @@ import { colors, size, space } from "@grasp-os/ui/lib/tokens.stylex";
 import * as stylex from "@stylexjs/stylex";
 
 // Home's room, the same whether the day is full, clear, or still loading
-// (home-page.tsx, home-pending.tsx), so Home never moves its first words.
+// (home-page.tsx, home-pending.tsx), so Home never moves its first words;
+// Tune Home's button at its corner, beside the chat's.
 
 /** The list's column at its widest: two thirds of the cards' reading width. */
 const leftWidth = `calc(${size.containerDefault} * 2 / 3)`;
@@ -16,6 +17,19 @@ export const homeStyles = stylex.create({
     flexBasis: 0,
     minWidth: 0,
     minHeight: 0,
+    position: "relative",
+  },
+  // Tune Home's button at the page bar's height, where the frame lays the
+  // chat's button (frame/app-frame.tsx), on its layer…
+  tune: {
+    position: "absolute",
+    insetBlockStart: `calc((${size.appShellBar} - ${size.sidebarIconButton}) / 2)`,
+    insetInlineEnd: `calc(${size.appShellPageInline} - (${size.sidebarIconButton} - ${size.sidebarIcon}) / 2)`,
+    zIndex: 25,
+  },
+  // …and a button and a gap before it, while the card has it.
+  tuneBesideChat: {
+    insetInlineEnd: `calc(${size.appShellPageInline} - (${size.sidebarIconButton} - ${size.sidebarIcon}) / 2 + ${size.sidebarIconButton} + ${space["1"]})`,
   },
   // Home scrolls on its own, with the shell's usual room below the last card.
   pane: {
@@ -80,7 +94,8 @@ export const homeStyles = stylex.create({
     margin: 0,
     textWrap: "balance",
   },
-  // The cards' column: what couldn't be read over the cards.
+  // The cards' column: that Home's preferences were just saved, and
+  // what couldn't be read, over the cards.
   cards: {
     display: "flex",
     flexDirection: "column",

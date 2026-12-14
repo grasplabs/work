@@ -1119,6 +1119,10 @@ msgstr "{more, plural, one {y # más} other {y # más}}"
 msgid "{more, plural, one {Show # more run} other {Show # more runs}}"
 msgstr "{more, plural, one {Mostrar # ejecución más} other {Mostrar # ejecuciones más}}"
 
+#: src/home/home-preferences-dialog.tsx
+msgid "{most, plural, one {You can keep # topic here. Remove it to add another.} other {You can keep # topics here. Remove one to add another.}}"
+msgstr "{most, plural, one {Aquí puedes guardar # tema. Quítalo para añadir otro.} other {Aquí puedes guardar # temas. Quita uno para añadir otro.}}"
+
 #: src/frame/ui-words.tsx
 msgid "{name} · {share}"
 msgstr "{name} · {share}"
@@ -2736,6 +2740,11 @@ msgstr "Añadir algo para recordar"
 msgid "Add something to remember…"
 msgstr "Añadir algo para recordar…"
 
+#: src/home/home-preferences-parts.tsx
+msgctxt "an app for Home to read"
+msgid "Add source"
+msgstr "Añadir fuente"
+
 #: src/brain/organize-spaces-dialog.tsx
 msgid "Add space"
 msgstr "Añadir espacio"
@@ -3108,6 +3117,7 @@ msgstr "Todas"
 msgid "All chats"
 msgstr "Todos los chats"
 
+#: src/home/home-preferences-parts.tsx
 #: src/home/home-setup.tsx
 #: src/routes/_shell.connectors.index.tsx
 msgid "All connectors"
@@ -4810,6 +4820,7 @@ msgstr "No se puede mostrar ahora."
 #: src/connections/request-app-dialog.tsx
 #: src/drafts/share-with-team.tsx
 #: src/frame/ui-words.tsx
+#: src/home/home-preferences-dialog.tsx
 #: src/inbox/decision-confirmation.tsx
 #: src/interview/transcript.tsx
 #: src/link-confirmation.tsx
@@ -5922,6 +5933,11 @@ msgstr "Confirmado. Continúa."
 msgid "Connect"
 msgstr "Conectar"
 
+#: src/home/home-preferences-parts.tsx
+msgctxt "connects an app"
+msgid "Connect"
+msgstr "Conectar"
+
 #: src/onboarding/ai-choice.tsx
 msgctxt "setup"
 msgid "Connect"
@@ -5942,6 +5958,7 @@ msgstr "Volver a conectar {app}"
 msgid "Connect {appName}"
 msgstr "Conectar {appName}"
 
+#: src/home/home-preferences-parts.tsx
 #: src/onboarding/ai-choice.tsx
 #: src/settings/add-connection/words.ts
 #: src/settings/ai-providers.tsx
@@ -5984,6 +6001,10 @@ msgstr "Conecta un proveedor de IA"
 #: src/apps/test-data.tsx
 msgid "Connect an AI provider to start asking"
 msgstr "Conecta un proveedor de IA para empezar a preguntar"
+
+#: src/home/home-preferences-parts.tsx
+msgid "Connect an app, and Grasp reads it for you."
+msgstr "Conecta una app y Grasp la lee por ti."
 
 #: src/connections/app/words.ts
 msgid "Connect another account"
@@ -7588,6 +7609,10 @@ msgstr "Que no te frene, puedes configurarlo más tarde en Ajustes."
 msgid "Don't retry"
 msgstr "No reintentar"
 
+#: src/home/home-preferences-dialog.tsx
+msgid "Don't show me"
+msgstr "No mostrarme"
+
 #: src/frame/ui-words.tsx
 msgctxt "a row's status, after its name"
 msgid "done"
@@ -7932,6 +7957,14 @@ msgstr "Durante la entrevista"
 msgid "Dusk"
 msgstr "Crepúsculo"
 
+#: src/home/home-preferences-dialog.tsx
+msgid "e.g. prep for my meetings"
+msgstr "p. ej., preparar mis reuniones"
+
+#: src/home/home-preferences-dialog.tsx
+msgid "e.g. recruiting reminders"
+msgstr "p. ej., recordatorios de selección"
+
 #: src/settings/erasures.tsx
 msgid "Each area is erased on its own. One that fails is tried again until it is done, even after you close this."
 msgstr "Cada área se borra por separado. Si una falla, se vuelve a intentar hasta completarla, incluso después de cerrar esto."
@@ -8186,6 +8219,11 @@ msgstr "Termina la ejecución y dice por qué."
 #: src/workflows/canvas/workflow-canvas.tsx
 msgid "Ends the workflow"
 msgstr "Termina el flujo de trabajo"
+
+#: src/home/home-preferences-dialog.tsx
+msgctxt "the keyboard key"
+msgid "Enter"
+msgstr "Intro"
 
 #: src/error-words.ts
 msgid "Enter a company name of up to 80 characters, on one line."
@@ -10208,9 +10246,17 @@ msgstr "Grasp conserva tu entrevista, tus comentarios, las notas de evaluación,
 msgid "Grasp knows nothing about this work in its own words yet."
 msgstr "Grasp aún no sabe nada de este trabajo en sus propias palabras."
 
+#: src/home/home-preferences-dialog.tsx
+msgid "Grasp leaves these out."
+msgstr "Grasp los deja fuera."
+
 #: src/home/home-outcome-body.tsx
 msgid "Grasp lets it be sent once more, exactly as before, and a run waiting on it sends it again now. Nothing is undone: if it did take effect on {connection}, it takes effect twice."
 msgstr "Grasp permite enviarlo una vez más, exactamente igual que antes, y una ejecución que lo espera lo envía de nuevo ahora. No se deshace nada: si sí surtió efecto en {connection}, surte efecto dos veces."
+
+#: src/home/home-preferences-dialog.tsx
+msgid "Grasp looks for these first."
+msgstr "Grasp busca esto primero."
 
 #: src/error-words.ts
 msgid "Grasp never deletes, shares, forwards, changes rules or settings, or makes payments, so this wasn't done."
@@ -10679,6 +10725,14 @@ msgstr "Inicio"
 msgctxt "an App's first page"
 msgid "Home"
 msgstr "Inicio"
+
+#: src/error-words.ts
+msgid "Home can't keep those choices. Check your topics and try again."
+msgstr "Inicio no puede guardar esas opciones. Revisa tus temas e inténtalo de nuevo."
+
+#: src/home/home-preferences-dialog.tsx
+msgid "Home preferences"
+msgstr "Preferencias de Inicio"
 
 #: src/workflows/step-inspector.tsx
 msgid "Hours"
@@ -15160,6 +15214,10 @@ msgstr "una de sus opciones"
 msgid "One of these code packages is known to be harmful, so Grasp blocks it. Ask Grasp in the chat to build this without it."
 msgstr "Uno de estos paquetes de código se sabe que es dañino, así que Grasp lo bloquea. Pide a Grasp en el chat que lo cree sin él."
 
+#: src/error-words.ts
+msgid "One of those apps isn't one you can use anymore. Turn it off and try again."
+msgstr "Ya no puedes usar una de esas apps. Desactívala e inténtalo de nuevo."
+
 #: src/connections/app/words.ts
 msgid "One rule for {app}, applied across every connection in your company."
 msgstr "Una regla para {app}, aplicada a todas las conexiones de tu empresa."
@@ -15448,6 +15506,10 @@ msgstr "Leads y oportunidades abiertos en el CRM."
 #: src/chat/answer-words.tsx
 msgid "Open link"
 msgstr "Abrir enlace"
+
+#: src/home/home-tune.tsx
+msgid "Open preferences"
+msgstr "Abrir preferencias"
 
 #: src/drafts/share-with-team.tsx
 msgid "Open Publish to see what’s holding it up."
@@ -17329,6 +17391,10 @@ msgstr "Quitar {name} de los modelos de reserva"
 msgid "Remove {name}?"
 msgstr "¿Quitar a {name}?"
 
+#: src/home/home-rule-pills.tsx
+msgid "Remove {rule}"
+msgstr "Quitar {rule}"
+
 #: src/apps/field-editor.tsx
 msgid "Remove {value}"
 msgstr "Quitar {value}"
@@ -18284,6 +18350,11 @@ msgstr "Arena"
 msgid "Save"
 msgstr "Guardar"
 
+#: src/home/home-preferences-dialog.tsx
+msgctxt "applies Home's preferences"
+msgid "Save"
+msgstr "Guardar"
+
 #: src/apps/blueprints.tsx
 msgid "Save {name} as a blueprint"
 msgstr "Guardar {name} como blueprint"
@@ -18399,6 +18470,10 @@ msgstr "Guardando"
 #: src/chat/thread.tsx
 msgid "Saving to memory"
 msgstr "Guardando en la memoria"
+
+#: src/home/home-preferences-dialog.tsx
+msgid "Saving your Home preferences."
+msgstr "Guardando tus preferencias de Inicio."
 
 #: src/agents/agent-apps-card.tsx
 #: src/agents/agent-documents.tsx
@@ -19259,6 +19334,10 @@ msgstr "Mostrar clave"
 msgid "Show less"
 msgstr "Mostrar menos"
 
+#: src/home/home-preferences-dialog.tsx
+msgid "Show me"
+msgstr "Muéstrame"
+
 #: src/brain/learned-section.tsx
 #: src/brain/memories-show-more.tsx
 #: src/brain/sources-page.tsx
@@ -19876,6 +19955,11 @@ msgstr "Archivos fuente de {label}"
 #: src/chat/chat-markdown.ts
 #: src/routes/_shell.brain.$noteId.tsx
 #: src/settings/event-sources.tsx
+msgid "Sources"
+msgstr "Fuentes"
+
+#: src/home/home-preferences-parts.tsx
+msgctxt "the apps Home reads"
 msgid "Sources"
 msgstr "Fuentes"
 
@@ -21303,6 +21387,10 @@ msgstr "Las páginas de la aplicación todavía se están preparando. Vuelve a i
 #: src/error-words.ts
 msgid "The App's tests fail, so it wasn't published. Ask Grasp in the chat to fix them."
 msgstr "Las pruebas de la aplicación fallan, así que no se publicó. Pide a Grasp en el chat que las corrija."
+
+#: src/home/home-preferences-parts.tsx
+msgid "The apps Grasp reads for you."
+msgstr "Las apps que Grasp lee por ti."
 
 #: src/chat/builds.tsx
 msgid "The Apps this chat builds didn't load."
@@ -22765,6 +22853,7 @@ msgid "This didn't finish at the service, so nothing changed. Try again."
 msgstr "Esto no se terminó en el servicio, así que no ha cambiado nada. Vuelve a intentarlo."
 
 #: src/frame/part-not-loaded.tsx
+#: src/home/home-preferences-dialog.tsx
 #: src/home/home-setup.tsx
 msgid "This didn't load"
 msgstr "Esto no se cargó"
@@ -23987,6 +24076,7 @@ msgstr "Try / Si falla"
 #: src/frame/page-states.tsx
 #: src/frame/part-not-loaded.tsx
 #: src/frame/ui-words.tsx
+#: src/home/home-preferences-dialog.tsx
 #: src/home/home-setup.tsx
 #: src/inbox/decision-card.tsx
 #: src/interview-routes.tsx
@@ -24033,6 +24123,11 @@ msgstr "Reintentando"
 #: src/frame/part-not-loaded.tsx
 msgid "Trying again…"
 msgstr "Reintentando…"
+
+#: src/home/home-tune.tsx
+msgctxt "opens Home's preferences"
+msgid "Tune Home"
+msgstr "Ajustar Inicio"
 
 #: src/agents/agent-templates.ts
 msgid "Turn a full inbox into a short list of what needs a person today."
@@ -27068,6 +27163,14 @@ msgstr "Tu exportación está lista. Descarga cada uno de sus archivos:"
 #: src/brain/own-export.tsx
 msgid "Your export's files"
 msgstr "Los archivos de tu exportación"
+
+#: src/error-words.ts
+msgid "Your Home choices changed in another window. Cancel and open them again to see what was saved."
+msgstr "Tus opciones de Inicio cambiaron en otra ventana. Cancela y ábrelas de nuevo para ver lo que se guardó."
+
+#: src/home/home-tune.tsx
+msgid "Your Home preferences are saved."
+msgstr "Tus preferencias de Inicio están guardadas."
 
 #: src/routes/_shell.settings.instructions.tsx
 msgid "Your instructions"

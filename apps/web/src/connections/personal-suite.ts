@@ -1,3 +1,5 @@
+import type { OfferedCatalog } from "@grasp-os/shared/connect";
+
 import type { Session } from "../core.ts";
 import { membersConnect } from "./connect-dialog.tsx";
 import { integrationsOf } from "./integrations.ts";
@@ -17,10 +19,14 @@ export const personalSuite = async (session: Session) => {
     : "none";
 };
 
-export const offeredSuites = async (session: Session) => {
-  const { entries } = await session.connections.catalog();
-  return integrationsOf(
+/** The work accounts the catalog offers that a member connects themselves. */
+export const suitesOf = (entries: OfferedCatalog["entries"]) =>
+  integrationsOf(
     entries.filter((entry) => entry.suite),
     []
   ).filter((app) => app.offered && membersConnect(app));
+
+export const offeredSuites = async (session: Session) => {
+  const { entries } = await session.connections.catalog();
+  return suitesOf(entries);
 };

@@ -24,7 +24,9 @@ import { countOpenHomeItems } from "./home-items.ts";
 import { HomeListFoot } from "./home-list-foot.tsx";
 import { HomeList, SHOWN_ROWS } from "./home-list.tsx";
 import { useLookedAt } from "./home-looked-at.ts";
+import { HomePreferencesDialog } from "./home-preferences-dialog.tsx";
 import { homeStyles } from "./home-styles.ts";
+import { TuneButton, TuneSaved } from "./home-tune.tsx";
 
 // Home: what waits on the person, for every person, in two columns. On
 // the left the greeting, which says how many things wait, the list of
@@ -33,8 +35,9 @@ import { homeStyles } from "./home-styles.ts";
 // settles, puts off or marks done stays where it was for the rest of the
 // visit, saying what became of it, while Home reads again
 // (home-departed.ts); the row of the card looked at stands out
-// (home-looked-at.ts). The count here and the sidebar's are the same read
-// (`countOpenHomeItems`).
+// (home-looked-at.ts). Tune Home stands at the card's end, beside the
+// chat's button, and opens Home's preferences (home-preferences-dialog.tsx).
+// The count here and the sidebar's are the same read (`countOpenHomeItems`).
 
 // The shared clock ticks each minute and when the tab becomes visible.
 // Only bring back due cards still open for this person. A full reload
@@ -120,6 +123,11 @@ export const HomePage = ({
   const read = { ...loaded, feed: useReminders(loaded.feed, role) };
   const stream = useRef<HTMLDivElement>(null);
   const [all, setAll] = useState(false);
+  const [dialog, setDialog] = useState({ open: false, round: 0 });
+  const [saved, setSaved] = useState(false);
+  const tune = () => {
+    setDialog(({ round }) => ({ open: true, round: round + 1 }));
+  };
   const { cards, rows, outcomes, later, onOutcome, onBack, said } =
     useDeparted(read);
   const { selected, flash, pick } = useLookedAt(stream, chosen);
@@ -144,6 +152,7 @@ export const HomePage = ({
   }
   return (
     <div {...stylex.props(homeStyles.screen)}>
+      <TuneButton onOpen={tune} />
       <div {...stylex.props(homeStyles.pane)}>
         <div {...stylex.props(homeStyles.frame)}>
           <div {...stylex.props(homeStyles.page)}>
@@ -172,6 +181,7 @@ export const HomePage = ({
               />
             </div>
             <div ref={stream} {...stylex.props(homeStyles.cards)}>
+              {saved ? <TuneSaved onOpen={tune} /> : null}
               {notLoaded.length === 0 ? null : (
                 <Alert variant="warning">
                   <AlertDescription>{notLoaded.join(" ")}</AlertDescription>
@@ -202,6 +212,17 @@ export const HomePage = ({
       <output aria-live="polite" {...stylex.props(visuallyHidden)}>
         {said}
       </output>
+      <HomePreferencesDialog
+        onOpenChange={(open) => {
+          setDialog((was) => ({ ...was, open }));
+        }}
+        onSaved={() => {
+          setDialog((was) => ({ ...was, open: false }));
+          setSaved(true);
+        }}
+        open={dialog.open}
+        round={dialog.round}
+      />
     </div>
   );
 };
