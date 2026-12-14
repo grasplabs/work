@@ -314,6 +314,7 @@ const reactionDelta = (
   const hop2 = Math.sin(Math.PI * ease(u, 0.46, 0.92));
   const decay = (1 - u) ** 1.1;
   const smile = ease(u, 0.03, 0.15) * (1 - ease(u, 0.78, 1));
+  const squishIn = ease(u, 0, 0.07);
   return {
     dx: 0.38 * Math.sin(u * Math.PI * 4) * decay,
     dy:
@@ -323,7 +324,7 @@ const reactionDelta = (
       dir * 5.5 * Math.sin(u * Math.PI * 4) * decay,
     lift: 14 * hop1 ** 0.85 + 11 * hop2 ** 0.85,
     angle: dir * 16 * Math.sin(u * Math.PI * 5.5) * decay,
-    squish: 0.09 * Math.cos(u * Math.PI * 6) * decay,
+    squish: 0.09 * Math.cos(u * Math.PI * 6) * decay * squishIn,
     blink: 0,
     smile: 0.95 * smile,
   };

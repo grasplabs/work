@@ -213,6 +213,78 @@ const canvasNoop = (): void => {
   // Only the software Orb pixel buffer is inspected.
 };
 
+interface PaintedStamp {
+  data: Uint8ClampedArray;
+  width: number;
+  height: number;
+}
+
+/** Height-to-width aspect ratio of the opaque Orb pixels in `stamp`. */
+const orbAspectOf = (stamp: PaintedStamp | null): number => {
+  if (stamp === null) {
+    return 0;
+  }
+  const { data, width, height } = stamp;
+  let minX = width;
+  let maxX = 0;
+  let minY = height;
+  let maxY = 0;
+  for (let y = 0; y < height; y += 1) {
+    for (let x = 0; x < width; x += 1) {
+      if ((data[(y * width + x) * 4 + 3] ?? 0) > 200) {
+        minX = Math.min(minX, x);
+        maxX = Math.max(maxX, x);
+        minY = Math.min(minY, y);
+        maxY = Math.max(maxY, y);
+      }
+    }
+  }
+  return maxX > minX ? (maxY - minY) / (maxX - minX) : 0;
+};
+
+/** Bright white eye pixel count and centroid in `stamp`. */
+const eyeStatsOf = (stamp: PaintedStamp | null) => {
+  if (stamp === null) {
+    return { count: 0, meanX: 0, meanY: 0 };
+  }
+  const { data, width, height } = stamp;
+  let count = 0;
+  let sumX = 0;
+  let sumY = 0;
+  for (let y = 0; y < height; y += 1) {
+    for (let x = 0; x < width; x += 1) {
+      const i = (y * width + x) * 4;
+      if (
+        (data[i] ?? 0) > 235 &&
+        (data[i + 1] ?? 0) > 235 &&
+        (data[i + 2] ?? 0) > 235 &&
+        (data[i + 3] ?? 0) > 200
+      ) {
+        count += 1;
+        sumX += x;
+        sumY += y;
+      }
+    }
+  }
+  return {
+    count,
+    meanX: count > 0 ? sumX / count : 0,
+    meanY: count > 0 ? sumY / count : 0,
+  };
+};
+
+/** Largest absolute step between adjacent values. */
+const maxStepOf = (values: readonly number[]): number => {
+  let best = 0;
+  for (let index = 1; index < values.length; index += 1) {
+    best = Math.max(
+      best,
+      Math.abs((values[index] ?? 0) - (values[index - 1] ?? 0))
+    );
+  }
+  return best;
+};
+
 /** The shutter empty-state container, if mounted. */
 const shutter = (): HTMLElement | null =>
   document.querySelector<HTMLElement>('[data-slot="home-done-shutter"]');
@@ -2676,11 +2748,7 @@ describe("Home", () => {
 
   it("tracks the pointer, blinks organically, retargets presses smoothly without Math.random, pauses while hidden, and respects reduced motion toggles once settled", async () => {
     const gradient = { addColorStop: canvasNoop };
-    let lastStamp: {
-      data: Uint8ClampedArray;
-      width: number;
-      height: number;
-    } | null = null;
+    let lastStamp: PaintedStamp | null = null;
     let paintCount = 0;
     let lastOrbY = 0;
 
@@ -2728,46 +2796,15 @@ describe("Home", () => {
           width,
           height,
         }),
-        putImageData: (image: {
-          data: Uint8ClampedArray;
-          width: number;
-          height: number;
-        }) => {
+        putImageData: (image: PaintedStamp) => {
           paintCount += 1;
           lastStamp = image;
         },
       };
     };
 
-    const eyeStats = () => {
-      if (lastStamp === null) {
-        return { count: 0, meanX: 0, meanY: 0 };
-      }
-      const { data, width, height } = lastStamp;
-      let count = 0;
-      let sumX = 0;
-      let sumY = 0;
-      for (let y = 0; y < height; y += 1) {
-        for (let x = 0; x < width; x += 1) {
-          const i = (y * width + x) * 4;
-          if (
-            (data[i] ?? 0) > 235 &&
-            (data[i + 1] ?? 0) > 235 &&
-            (data[i + 2] ?? 0) > 235 &&
-            (data[i + 3] ?? 0) > 200
-          ) {
-            count += 1;
-            sumX += x;
-            sumY += y;
-          }
-        }
-      }
-      return {
-        count,
-        meanX: count > 0 ? sumX / count : 0,
-        meanY: count > 0 ? sumY / count : 0,
-      };
-    };
+    const orbAspect = () => orbAspectOf(lastStamp);
+    const eyeStats = () => eyeStatsOf(lastStamp);
 
     const origGetContext = Object.getOwnPropertyDescriptor(
       HTMLCanvasElement.prototype,
@@ -2938,8 +2975,20 @@ describe("Home", () => {
       const orbYBeforeRapidPress = lastOrbY;
       await press(hit);
       const orbYAfterRapidPress = lastOrbY;
-      // Finish the poke so eyes are open and settled again.
-      stepFrames(14, 40);
+      // Trigger presses 3 and 4 (entering the tickle reaction) and assert smooth
+      // squish aspect continuity across consecutive 16 ms frames (no single-frame jump).
+      stepFrames(2, 16);
+      await press(hit);
+      stepFrames(2, 16);
+      await press(hit);
+      const tickleAspects = [orbAspect()];
+      for (let i = 0; i < 4; i += 1) {
+        stepFrames(1, 16);
+        tickleAspects.push(orbAspect());
+      }
+      const maxTickleAspectStep = maxStepOf(tickleAspects);
+      // Finish the tickle so eyes are open and settled again.
+      stepFrames(26, 40);
       const afterPoke = eyeStats();
 
       // Hiding the tab pauses rAF; returning after 30 s resumes with exact pre-hide pose.
@@ -2982,6 +3031,7 @@ describe("Home", () => {
         rapidPressNoVerticalSnap:
           orbYBeforeRapidPress < -56 &&
           Math.abs(orbYAfterRapidPress - orbYBeforeRapidPress) < 0.5,
+        tickleSquishSmoothAcross16ms: maxTickleAspectStep < 0.06,
         pendingWhenHidden,
         paintsWhileHidden,
         pendingAfterResume,
@@ -3003,6 +3053,7 @@ describe("Home", () => {
         midBlinkPreservedOnPress: true,
         reopenedAfterPoke: true,
         rapidPressNoVerticalSnap: true,
+        tickleSquishSmoothAcross16ms: true,
         pendingWhenHidden: 0,
         paintsWhileHidden: 0,
         pendingAfterResume: 1,
