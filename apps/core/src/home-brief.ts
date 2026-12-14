@@ -332,6 +332,10 @@ const readAbout = async (
   return { more: true };
 };
 
+/** Header lines of a synced item's text: everything before the first blank line. */
+const headerLinesOf = (text: string): string[] =>
+  (text.split("\n\n", 1)[0] ?? "").split("\n");
+
 /**
  * Whether an event's text says it lasts all day, by the lines the
  * calendar syncs write above its description, which ends them with an
@@ -343,13 +347,50 @@ const readAbout = async (
  * start its facts give, never one read here.
  */
 const saysAllDay = (text: string): boolean =>
-  (text.split("\n\n", 1)[0] ?? "")
-    .split("\n")
-    .some(
-      (line) =>
-        line === "All day: yes" ||
-        /^Start: \d{4}-\d{2}-\d{2}(?: \(|$)/u.test(line)
-    );
+  headerLinesOf(text).some(
+    (line) =>
+      line === "All day: yes" ||
+      /^Start: \d{4}-\d{2}-\d{2}(?: \(|$)/u.test(line)
+  );
+
+/**
+ * The end time of a synced calendar event from its `End:` header line, as
+ * ISO 8601 when it parses to a valid instant after `startIso`: Google's
+ * `2027-03-28T09:30:00+01:00 (Zone)` or Outlook's
+ * `2027-03-28T09:30:00.0000000 UTC`. Null when missing or unreadable.
+ */
+const endOf = (text: string, startIso: string): string | null => {
+  const raw = headerLinesOf(text)
+    .find((line) => line.startsWith("End: "))
+    ?.slice("End: ".length)
+    .trim();
+  if (raw === undefined || raw === "") {
+    return null;
+  }
+  const [first = "", second = ""] = raw.split(/\s+/u);
+  let candidate: string | null = null;
+  if (/(?:Z|[+-]\d{2}:\d{2})$/u.test(first)) {
+    candidate = first;
+  } else if (
+    second === "UTC" &&
+    /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/u.test(first)
+  ) {
+    candidate = `${first}Z`;
+  }
+  if (candidate === null) {
+    return null;
+  }
+  const endMs = Date.parse(candidate);
+  const startMs = Date.parse(startIso);
+  if (
+    !Number.isFinite(endMs) ||
+    !Number.isFinite(startMs) ||
+    endMs <= startMs
+  ) {
+    return null;
+  }
+  return new Date(endMs).toISOString();
+};
 
 /**
  * Characters a person can't see that change what they read, as
@@ -445,9 +486,139 @@ const namesAddress = (text: string): boolean => {
 };
 
 /** `text` as a line a brief may show, or null when none is left or it names an address. */
-const shownLine = (text: string): string | null => {
-  const line = plainLine(text, homeBriefLimits.maxEntryLength);
+const shownLine = (
+  text: string,
+  most: number = homeBriefLimits.maxEntryLength
+): string | null => {
+  const line = plainLine(text, most);
   return line.length > 0 && !namesAddress(line) ? line : null;
+};
+
+/**
+ * A person's plain display name from a synced header value (`Name <email>`,
+ * bare email, or plain name), with no address, URL or control character:
+ * falls back to the email's local part spaced cleanly when no display name
+ * passes `shownLine`.
+ */
+const personNameOf = (raw: string, most: number): string | null => {
+  const trimmed = raw.trim();
+  if (trimmed === "") {
+    return null;
+  }
+  const angle = trimmed.indexOf("<");
+  if (angle !== -1) {
+    const close = trimmed.indexOf(">", angle + 1);
+    const display = shownLine(trimmed.slice(0, angle), most);
+    if (display !== null) {
+      return display;
+    }
+    const inside =
+      close === -1 ? trimmed.slice(angle + 1) : trimmed.slice(angle + 1, close);
+    const email = addressOf(inside);
+    if (email !== null) {
+      return shownLine(
+        (email.split("@")[0] ?? "").replaceAll(/[._+-]+/gu, " "),
+        most
+      );
+    }
+    return null;
+  }
+  const email = addressOf(trimmed);
+  if (email !== null) {
+    return shownLine(
+      (email.split("@")[0] ?? "").replaceAll(/[._+-]+/gu, " "),
+      most
+    );
+  }
+  return shownLine(trimmed, most);
+};
+
+/**
+ * Cleaned attendee display names from a synced event's `Attendees:` header
+ * line, deduplicated case-insensitively and capped at `maxAttendees`.
+ */
+const attendeesOf = (text: string): string[] => {
+  const raw = headerLinesOf(text)
+    .find((line) => line.startsWith("Attendees: "))
+    ?.slice("Attendees: ".length);
+  if (raw === undefined || raw.trim() === "") {
+    return [];
+  }
+  const seen = new Set<string>();
+  const names: string[] = [];
+  for (const part of raw.split(",")) {
+    const name = personNameOf(part, homeBriefLimits.maxAttendeeLength);
+    if (name !== null) {
+      const lower = name.toLowerCase();
+      if (!seen.has(lower)) {
+        seen.add(lower);
+        names.push(name);
+        if (names.length >= homeBriefLimits.maxAttendees) {
+          break;
+        }
+      }
+    }
+  }
+  return names;
+};
+
+/** Cleaned display name of a synced message's sender, from `From:` or its address. */
+const mailSenderOf = (
+  text: string,
+  fallbackFrom: string | null
+): string | null => {
+  const header = headerLinesOf(text)
+    .find((line) => line.startsWith("From: "))
+    ?.slice("From: ".length);
+  if (header !== undefined) {
+    const named = personNameOf(header, homeBriefLimits.maxSenderLength);
+    if (named !== null) {
+      return named;
+    }
+  }
+  return fallbackFrom === null
+    ? null
+    : personNameOf(fallbackFrom, homeBriefLimits.maxSenderLength);
+};
+
+/** The header lines the mail syncs start a message's text with. */
+const syncedHeader = /^(?:From|To|Cc|Date|Subject): /u;
+
+/**
+ * `text`, a synced message's, past the header lines the mail syncs start
+ * it with (gmail-items.ts, mail-items.ts) and the blank line after them:
+ * its body. The head the model is given says who and what, bounded; these
+ * lines, a long subject or hundreds of recipients, would take the body's
+ * room. A text that doesn't start with them is kept whole.
+ */
+const bodyOf = (text: string): string => {
+  let at = 0;
+  while (at < text.length) {
+    const end = text.indexOf("\n", at);
+    const line = text.slice(at, end === -1 ? text.length : end);
+    if (!syncedHeader.test(line)) {
+      return text.slice(line === "" && at > 0 ? at + 1 : at);
+    }
+    if (end === -1) {
+      return "";
+    }
+    at = end + 1;
+  }
+  return "";
+};
+
+/**
+ * Short plain-text excerpt from a synced message's body, skipping quoted
+ * replies and any line naming an address/link/phone number.
+ */
+const snippetOf = (text: string): string | null => {
+  const cleanLines = bodyOf(text)
+    .split(/\r?\n/u)
+    .map((line) => line.trim())
+    .filter((line) => line.length > 0 && !line.startsWith(">"))
+    .map((line) => plainLine(line, homeBriefLimits.maxSnippetLength))
+    .filter((line) => line.length > 0 && !namesAddress(line));
+  return shownLine(cleanLines.join(" "), homeBriefLimits.maxSnippetLength);
 };
 
 /**
@@ -460,12 +631,14 @@ const shownLine = (text: string): string | null => {
  * one not read may be all day until the calendar syncs say so in the
  * facts; and at least one more when pages were left unread.
  */
+type MeetingBriefEntry = Extract<HomeBriefEntry, { kind: "meeting" }>;
+
 const meetingsOf = async (
   reader: OwnSyncedReader,
   connection: BriefConnection,
   day: { from: Date; until: Date },
   budget: Budget
-): Promise<{ entries: HomeBriefEntry[]; events: number; left: number }> => {
+): Promise<{ entries: MeetingBriefEntry[]; events: number; left: number }> => {
   const listed: AboutSource[] = [];
   const { more } = await readAbout(
     reader,
@@ -483,7 +656,7 @@ const meetingsOf = async (
     ...events.filter(({ about }) => isEvent(about) && !about.pending),
     ...events.filter(({ about }) => isEvent(about) && about.pending),
   ];
-  const entries: HomeBriefEntry[] = [];
+  const entries: MeetingBriefEntry[] = [];
   let read = 0;
   while (
     entries.length < meetingsMax &&
@@ -525,12 +698,20 @@ const meetingsOf = async (
         !saysAllDay(text.text)
           ? shownLine(about.title)
           : null;
-      if (line !== null && isEvent(about)) {
+      if (
+        line !== null &&
+        isEvent(about) &&
+        text !== null &&
+        text !== undefined
+      ) {
+        const startIso = new Date(about.at).toISOString();
         entries.push({
           kind: "meeting",
           key: `event:${itemOf(source.source)}`,
           text: line,
-          at: new Date(about.at).toISOString(),
+          at: startIso,
+          end: endOf(text.text, startIso),
+          attendees: attendeesOf(text.text),
           pending: about.pending,
           cites: [{ key: citeKeyOf(source), connectionId: connection.id }],
         });
@@ -716,32 +897,6 @@ const fitted = (head: Head, bytes: number): Head => {
   return fits(fewer) ? fewer : { ...fewer, subject: "" };
 };
 
-/** The header lines the mail syncs start a message's text with. */
-const syncedHeader = /^(?:From|To|Cc|Date|Subject): /u;
-
-/**
- * `text`, a synced message's, past the header lines the mail syncs start
- * it with (gmail-items.ts, mail-items.ts) and the blank line after them:
- * its body. The head the model is given says who and what, bounded; these
- * lines, a long subject or hundreds of recipients, would take the body's
- * room. A text that doesn't start with them is kept whole.
- */
-const bodyOf = (text: string): string => {
-  let at = 0;
-  while (at < text.length) {
-    const end = text.indexOf("\n", at);
-    const line = text.slice(at, end === -1 ? text.length : end);
-    if (!syncedHeader.test(line)) {
-      return text.slice(line === "" && at > 0 ? at + 1 : at);
-    }
-    if (end === -1) {
-      return "";
-    }
-    at = end + 1;
-  }
-  return "";
-};
-
 /**
  * Of `threads`, those that wait for `person`'s answer as the small model
  * reads their latest messages, each as an entry; none asked when there is
@@ -833,10 +988,12 @@ const repliesOf = async (
   const seen = new Set<number>();
   return output.threads.flatMap(({ thread, text }): HomeBriefEntry[] => {
     // Only numbers core listed, each once, as core's own keys.
-    const picked = threads[thread - 1]?.thread;
+    const item = threads[thread - 1];
+    const picked = item?.thread;
     const line = shownLine(text);
     if (
       thread < 1 ||
+      item === undefined ||
       picked === undefined ||
       seen.has(thread) ||
       line === null
@@ -844,13 +1001,20 @@ const repliesOf = async (
       return [];
     }
     seen.add(thread);
+    const { latest } = item;
     return [
       {
         kind: "reply",
         key: picked.key,
         text: line,
-        at: new Date(picked.latest.about.at).toISOString(),
-        pending: false,
+        at: new Date(latest.about.at).toISOString(),
+        from: mailSenderOf(item.text, latest.about.from),
+        subject: shownLine(
+          latest.about.title,
+          homeBriefLimits.maxSubjectLength
+        ),
+        snippet: snippetOf(item.text),
+        messages: picked.messages,
         cites: picked.cites.map((key) => ({
           key,
           connectionId: picked.connection.id,

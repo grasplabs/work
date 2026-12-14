@@ -59,6 +59,10 @@ const useResult = (outcome: CardOutcome): string => {
     }
     return t`Answered · ${time}`;
   }
+  if (outcome.kind === "muted") {
+    const time = when(outcome.state.updatedAt);
+    return t`Left out similar · ${time}`;
+  }
   const { state } = outcome;
   if (state.status === "dismissed") {
     const time = when(state.updatedAt);
@@ -79,6 +83,13 @@ const Result = ({ outcome, id }: { outcome: CardOutcome; id: string }) => (
 
 /** The mark for what became of a card that left. */
 const LeftMark = ({ outcome }: { outcome: CardOutcome }) => {
+  if (outcome.kind === "muted") {
+    return (
+      <span {...stylex.props(cardStyles.declined)}>
+        <Icon icon={CircleMinusIcon} />
+      </span>
+    );
+  }
   if (outcome.kind === "setAside") {
     return outcome.state.status === "snoozed" ? (
       <Icon icon={BellIcon} />
@@ -191,8 +202,8 @@ export const CardHead = ({
           )}
         </span>
       </span>
-      {/* Only what was put off or marked done is undone: a verdict acted already. */}
-      {outcome?.kind === "setAside" ? (
+      {/* Only what was put off, marked done or left out is undone: a verdict acted already. */}
+      {outcome?.kind === "setAside" || outcome?.kind === "muted" ? (
         <span {...stylex.props(cardStyles.undo, arrival.fade)}>
           <Button disabled={busy} onClick={onUndo} size="sm" variant="ghost">
             {t({

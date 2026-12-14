@@ -5,28 +5,35 @@ import {
   homePreferencesLimits,
   homePreferencesSchema,
   homePreferencesVersionSchema,
+  muteSimilarSchema,
   noHomePreferences,
 } from "@grasp-os/shared/home-preferences";
 import type {
   ChoosableConnection,
   HomeApi,
+  HomeBriefEntry,
   HomeBriefView,
+  HomeMutedSimilar,
   HomePreferences,
   HomePreferencesView,
 } from "@grasp-os/shared/home-preferences";
 import { connectionIdSchema } from "@grasp-os/shared/ids";
 import { errorFields, log } from "@grasp-os/shared/log";
 import type { Identity } from "@grasp-os/shared/rpc";
-import { sql } from "drizzle-orm";
+import { waitingErrors } from "@grasp-os/shared/waiting";
+import { and, eq, isNull, lte, notInArray, or, sql } from "drizzle-orm";
 import type { SQL } from "drizzle-orm";
+import { drizzle } from "drizzle-orm/d1";
 import type { z } from "zod";
 
+import { activeMember as activeMemberCondition } from "./auth/auth.ts";
 import { activeMember } from "./auth/membership-sql.ts";
 import { offeredConnections, personOf } from "./connections.ts";
-import { personErasures } from "./db/core/schema.ts";
+import { homeItemState, personErasures } from "./db/core/schema.ts";
 import { holds } from "./db/d1.ts";
+import { insertWhere } from "./db/insert-where.ts";
 import { workspace } from "./durable-objects.ts";
-import { makeHomeBrief } from "./home-brief.ts";
+import { homeBriefMailWindowMs, makeHomeBrief } from "./home-brief.ts";
 import { modelSettings } from "./models.ts";
 import { personalWorkspaceId } from "./personal-workspace.ts";
 import { CoreRpcTarget } from "./rpc-target.ts";
@@ -118,6 +125,123 @@ const standing = async (env: Env, userId: string): Promise<boolean> =>
 /** `person`'s own Workspace object. */
 const ownOf = (env: Env, person: Identity) =>
   workspace(env, personalWorkspaceId(person.userId));
+
+const graphemes = new Intl.Segmenter(undefined, { granularity: "grapheme" });
+
+/**
+ * Strips all quotation marks (`\p{Pi}`, `\p{Pf}`, ASCII/low/fullwidth/CJK/
+ * ornament quotes), angle brackets, backslashes, and control/format characters.
+ */
+const cleanRuleText = (raw: string): string =>
+  raw
+    .replaceAll(
+      /[\p{Cc}\p{Cf}\p{Pi}\p{Pf}\u2028\u2029"'`\u201A\u201E\u275B-\u2760\u300C-\u300F\u301D-\u301F\uFF02\uFF07\uFF40<>\\]/gu,
+      " "
+    )
+    .replaceAll(/\s+/gu, " ")
+    .trim();
+
+/** Slices `text` to at most `maxChars` UTF-16 code units without breaking a grapheme. */
+const boundedText = (text: string, maxChars: number): string => {
+  let out = "";
+  for (const { segment } of graphemes.segment(text)) {
+    if (out.length + segment.length > maxChars) {
+      break;
+    }
+    out += segment;
+  }
+  return out.trimEnd();
+};
+
+/**
+ * Builds a visible "Don't show me" rule on core from a verified brief entry.
+ * Quote marks and control characters are stripped from both title and source
+ * name so sender-influenced text cannot break out of the rule phrasing.
+ */
+const briefMuteRuleOf = (
+  entry: HomeBriefEntry,
+  sourceName: string | undefined
+): string => {
+  const tool =
+    sourceName === undefined ? "" : boundedText(cleanRuleText(sourceName), 40);
+  const suffix = tool.length > 0 ? ` from ${tool}` : "";
+  const prefix = "Things like ";
+  const room = Math.max(
+    0,
+    homePreferencesLimits.maxRuleLength - prefix.length - suffix.length - 2
+  );
+  const title = boundedText(cleanRuleText(entry.text), room);
+  if (title.length === 0) {
+    return tool.length > 0 ? `Similar items from ${tool}` : "Similar items";
+  }
+  return `${prefix}“${title}”${suffix}`;
+};
+
+/** Product-specific label for `entry` on a native suite, else the connection's name. */
+const muteSourceNameOf = (
+  entry: HomeBriefEntry,
+  connection: { source: string; provider: string; name: string } | undefined
+): string | undefined => {
+  if (connection === undefined) {
+    return undefined;
+  }
+  if (connection.source === "native" && connection.provider === "google") {
+    return entry.kind === "meeting" ? "Google Calendar" : "Gmail";
+  }
+  if (connection.source === "native" && connection.provider === "microsoft") {
+    return entry.kind === "meeting" ? "Outlook Calendar" : "Outlook";
+  }
+  return connection.name;
+};
+
+/**
+ * Deletes `userId`'s D1 `home_item_state` rows for brief items that are:
+ * - absent from the just-published brief (`keptIds`),
+ * - last updated at or before the oldest moment a brief can still cover
+ *   (`homeBriefMailWindowMs`, which also covers the 2-day meeting horizon), and
+ * - not currently snoozed (`snooze_until IS NULL OR snooze_until <= now`), so
+ *   a 30-day snooze still running is never pruned early.
+ *
+ * Runs in one D1 statement keyed by `user_id` AFTER `Workspace.publishHomeBrief`
+ * commits the new brief (and `#unlessErased` confirms the user wasn't erased), so:
+ * - a lapsed, changed, or failed publish never removes dismissals or snoozes;
+ * - a dismissed thread omitted by the model for one brief stays dismissed if
+ *   it reappears within the look-back window; and
+ * - a late prune from an earlier run cannot delete fresh rows from a newer run.
+ */
+const pruneBriefStates = async (
+  env: Env,
+  userId: string,
+  keptIds: readonly string[]
+): Promise<void> => {
+  const db = drizzle(env.DB);
+  const now = new Date();
+  const cutoff = new Date(now.getTime() - homeBriefMailWindowMs);
+  const notSnoozed = or(
+    isNull(homeItemState.snoozeUntil),
+    lte(homeItemState.snoozeUntil, now)
+  );
+  const condition =
+    keptIds.length === 0
+      ? and(
+          eq(homeItemState.userId, userId),
+          sql`${homeItemState.itemId} LIKE 'brief:%'`,
+          lte(homeItemState.updatedAt, cutoff),
+          notSnoozed
+        )
+      : and(
+          eq(homeItemState.userId, userId),
+          sql`${homeItemState.itemId} LIKE 'brief:%'`,
+          lte(homeItemState.updatedAt, cutoff),
+          notSnoozed,
+          notInArray(homeItemState.itemId, [...keptIds])
+        );
+  try {
+    await db.delete(homeItemState).where(condition);
+  } catch (error) {
+    log.warn("home.brief_states_prune_failed", errorFields(error));
+  }
+};
 
 export class HomeRpc extends CoreRpcTarget implements HomeApi {
   readonly #env: Env;
@@ -267,7 +391,9 @@ export class HomeRpc extends CoreRpcTarget implements HomeApi {
       if (!(await own.claimHomeBrief(person.userId, claim))) {
         throw homePreferencesErrors.create("home.brief_running");
       }
-      let published: "kept" | "lapsed" | "changed";
+      let published:
+        | { status: "kept"; itemIds: string[] }
+        | { status: "lapsed" | "changed" };
       try {
         const brief = await makeHomeBrief(
           this.#env,
@@ -318,17 +444,122 @@ export class HomeRpc extends CoreRpcTarget implements HomeApi {
       await this.#unlessErased(person, async (fresh) => {
         await fresh.forgetHomeBrief(person.userId, claim);
       });
-      if (published === "lapsed") {
+      if (published.status === "lapsed") {
         // Their claim lapsed and another run took it: that run's brief is
         // the one kept.
         throw homePreferencesErrors.create("home.brief_running");
       }
-      if (published === "changed") {
+      if (published.status !== "kept") {
         // They saved their choices again while it was made: a brief for
         // the choices before is not theirs now, and the last stays.
         throw homePreferencesErrors.create("home.preferences_changed");
       }
+      // Workspace now holds the new brief; prune aged D1 state rows for brief
+      // items no longer in it, keeping recent dismissals and active entries.
+      await pruneBriefStates(this.#env, person.userId, published.itemIds);
       return { ...(await own.homeBrief(person.userId)), canMake: true };
+    });
+  }
+
+  async muteSimilar(
+    input: z.input<typeof muteSimilarSchema>
+  ): Promise<HomeMutedSimilar> {
+    return await withPerson(this.#check, async (person) => {
+      const parsed = muteSimilarSchema.safeParse(input);
+      if (!parsed.success) {
+        throw waitingErrors.create("waiting.invalid_item");
+      }
+      if (!(await standing(this.#env, person.userId))) {
+        throw authErrors.create("auth.unauthenticated");
+      }
+      const own = this.#own(person);
+      const entry = await own.homeBriefEntryById(
+        person.userId,
+        parsed.data.itemId
+      );
+      if (entry === null) {
+        throw waitingErrors.create("waiting.invalid_item");
+      }
+      if (entry.kind !== "reply") {
+        throw homePreferencesErrors.create("home.mute_not_supported");
+      }
+      const offered = await offeredConnections(
+        this.#env,
+        await personOf(this.#env, person)
+      );
+      const ownConnections = offered.filter((connection) =>
+        ownedBy(connection, person.userId)
+      );
+      const sourceConnection = ownConnections.find(
+        (connection) => connection.id === entry.cites[0]?.connectionId
+      );
+      const rule = briefMuteRuleOf(
+        entry,
+        muteSourceNameOf(entry, sourceConnection)
+      );
+      let shown: string[] = [];
+      try {
+        const current = await own.homePreferences(person.userId);
+        if (current.version === 0) {
+          shown = ownConnections
+            .flatMap((connection) => {
+              const id = connectionIdSchema.safeParse(connection.id);
+              return id.success ? [id.data] : [];
+            })
+            .slice(0, homePreferencesLimits.maxConnections);
+        }
+      } catch (error) {
+        if (
+          !isExpectedError(error) ||
+          error.code !== "home.preferences_unreadable"
+        ) {
+          throw error;
+        }
+      }
+      const muted = await own.addHomeMuteRule(person.userId, rule, shown);
+      if (muted.added && muted.version === 1) {
+        try {
+          await this.#unlessErased(person, async (fresh) => {
+            await fresh.forgetHome(person.userId, ["preferences"]);
+          });
+        } catch (error) {
+          if (isExpectedError(error)) {
+            throw error;
+          }
+          log.warn("home.preferences_check_failed", errorFields(error));
+          throw homePreferencesErrors.create("home.preferences_not_kept");
+        }
+      }
+      const now = Date.now();
+      const db = drizzle(this.#env.DB);
+      const state = {
+        status: "dismissed",
+        snoozeUntil: null,
+        updatedAt: new Date(now),
+      } as const;
+      const written = await insertWhere(
+        db,
+        homeItemState,
+        { userId: person.userId, itemId: parsed.data.itemId, ...state },
+        activeMemberCondition(this.#env, person.userId)
+      ).onConflictDoUpdate({
+        target: [homeItemState.userId, homeItemState.itemId],
+        set: state,
+      });
+      if (written.meta.changes === 0) {
+        throw authErrors.create("auth.unauthenticated");
+      }
+      log.info("home.brief_muted", {
+        userId: person.userId,
+        added: muted.added ? 1 : 0,
+      });
+      return {
+        rule,
+        preferences: muted.preferences,
+        version: muted.version,
+        added: muted.added,
+        updatedAt: new Date(now).toISOString(),
+      };
     });
   }
 

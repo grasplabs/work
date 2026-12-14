@@ -310,6 +310,7 @@ export const rpcParamNames: ParamNames = {
     "brief": [],
     "choosable": [],
     "makeBrief": [],
+    "muteSimilar": ["input"],
     "preferences": [],
     "setPreferences": ["preferences","version"],
   },

@@ -54,7 +54,10 @@ export const useDeparted = (read: WaitingRead) => {
   ].toSorted(homeOrder);
   const outcomes = new Map(kept.map((left) => [left.item.id, outcomeOf(left)]));
   const rows: HomeRow[] = cards
-    .filter(({ id }) => outcomes.get(id)?.kind !== "setAside")
+    .filter(({ id }) => {
+      const outcome = outcomes.get(id);
+      return outcome?.kind !== "setAside" && outcome?.kind !== "muted";
+    })
     .map((item) => ({ item, settled: outcomes.has(item.id) }));
   const readAgain = async () => {
     // `sync` waits for the read: the sidebar's frame read follows it.

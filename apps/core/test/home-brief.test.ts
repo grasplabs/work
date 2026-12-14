@@ -12,7 +12,7 @@ import { z } from "zod";
 
 import { addSource, removeSource } from "../src/brain-next.ts";
 import { workspace } from "../src/durable-objects.ts";
-import { makeHomeBrief } from "../src/home-brief.ts";
+import { homeBriefMailWindowMs, makeHomeBrief } from "../src/home-brief.ts";
 import { personalWorkspaceId } from "../src/personal-workspace.ts";
 import { homeBriefClaimMs } from "../src/workspace.ts";
 import { steeredObjects } from "./agent-chat.ts";
@@ -483,6 +483,8 @@ describe("a person's Home brief", slow, () => {
       key: `event:${calendar}/${cite.split("/").at(-1)}`,
       text,
       at,
+      end: null,
+      attendees: [],
       pending,
       cites: [{ key: cite, connectionId: calendar }],
     });
@@ -702,7 +704,10 @@ describe("a person's Home brief", slow, () => {
           key: first.entries[0]?.key,
           text: "Bob asks you to sign page four.",
           at: hoursAgo(1).toISOString(),
-          pending: false,
+          from: "bob",
+          subject: "Re: Contract",
+          snippet: `${"Thanks for sending this over. ".repeat(9)}Thanks for`,
+          messages: 12,
           // Its latest messages, latest first, as many as an entry cites.
           cites: [asked2, asked1, ...earlier.slice(0, 6)].map((key) => ({
             key,
@@ -781,6 +786,104 @@ describe("a person's Home brief", slow, () => {
       lines: ["A quiet week."],
       sentBehind: true,
     });
+  });
+
+  it("extracts meeting end times, cleaned attendees and mail card fields without carrying addresses", async () => {
+    const me = await signedInApi(idp, "user");
+    const { id: cal } = await connectorConnection([], me.userId);
+    const { id: gmail } = await connectorConnection([], me.userId);
+    await worksIn("Europe/Amsterdam");
+    const now = new Date("2027-03-27T08:00:00Z");
+    await synced(
+      me.userId,
+      cal,
+      [
+        "Title: Van Dijk renewal",
+        "Start: 2027-03-27T11:00:00+01:00 (Europe/Amsterdam)",
+        "End: 2027-03-27T11:30:00+01:00 (Europe/Amsterdam)",
+        "Attendees: Thomas Vermeer <thomas@acme.test>, sophie.bakker@acme.test, Click https://evil.test <hostile@evil.test>",
+        "",
+        "Agenda notes.",
+      ].join("\n"),
+      event("2027-03-27T10:00:00Z", "Van Dijk renewal")
+    );
+    await synced(
+      me.userId,
+      cal,
+      [
+        "Subject: Outlook sync",
+        "Start: 2027-03-28T13:00:00.0000000 UTC",
+        "End: 2027-03-28T13:45:00.0000000 UTC",
+        "Attendees: Daan <daan@acme.test>",
+        "",
+        "",
+      ].join("\n"),
+      event("2027-03-28T13:00:00Z", "Outlook sync")
+    );
+    await synced(
+      me.userId,
+      gmail,
+      [
+        "From: Lena de Vries <lena@customer.test>",
+        "To: me@acme.test",
+        "Subject: Signed contract",
+        "",
+        "Can you send the signed PDF before Friday?",
+        "> Previous quoted line",
+        "Reach me at lena@customer.test or https://customer.test",
+      ].join("\n"),
+      message({
+        at: new Date("2027-03-27T07:30:00Z"),
+        thread: "t-contract",
+        from: "lena@customer.test",
+        to: ["me@acme.test"],
+        subject: "Signed contract",
+        sent: false,
+      })
+    );
+    await briefing(() =>
+      answering({
+        threads: [{ thread: 1, text: "Lena asks for the signed contract" }],
+      })
+    );
+
+    const brief = await makeHomeBrief(
+      env,
+      await me.api.whoami(),
+      reading([cal, gmail]),
+      usableAs([
+        { id: cal, account: "me@acme.test" },
+        { id: gmail, account: "me@acme.test" },
+      ]),
+      now
+    );
+
+    expect(brief.entries).toMatchObject([
+      {
+        kind: "meeting",
+        text: "Van Dijk renewal",
+        at: "2027-03-27T10:00:00.000Z",
+        end: "2027-03-27T10:30:00.000Z",
+        attendees: ["Thomas Vermeer", "sophie bakker", "hostile"],
+        pending: false,
+      },
+      {
+        kind: "meeting",
+        text: "Outlook sync",
+        at: "2027-03-28T13:00:00.000Z",
+        end: "2027-03-28T13:45:00.000Z",
+        attendees: ["Daan"],
+        pending: false,
+      },
+      {
+        kind: "reply",
+        text: "Lena asks for the signed contract",
+        from: "Lena de Vries",
+        subject: "Signed contract",
+        snippet: "Can you send the signed PDF before Friday?",
+        messages: 1,
+      },
+    ]);
   });
 
   it("never reads another person's mail or calendar, even through a connection named for them", async () => {
@@ -1772,6 +1875,199 @@ describe("a person's Home brief", slow, () => {
       during: "auth.unauthenticated",
       erasedDuring: [],
       kept: [],
+    });
+  });
+
+  it("prunes D1 dismissed brief rows only once absent and past the brief window, keeps returning threads dismissed, and leaves rows alone on a changed publish", async () => {
+    const me = await signedInApi(idp, "user");
+    const { id: gmail } = await connectorConnection([], me.userId);
+    const mine = "alice@acme.test";
+    await accountOf(gmail, { name: mine, email: mine, addresses: [] });
+    const earlier = new Date(Date.now() - 2 * 60 * 60 * 1000);
+    const staysFields = {
+      at: earlier,
+      thread: "t-stays",
+      from: "bob@customer.test",
+      to: [mine],
+      subject: "Stays waiting",
+      sent: false,
+      body: "Please confirm the timeline.",
+    };
+    const goesFields = {
+      at: justNow(),
+      thread: "t-goes",
+      from: "carol@customer.test",
+      to: [mine],
+      subject: "Will leave",
+      sent: false,
+      body: "Can you reply today?",
+    };
+    await synced(me.userId, gmail, mailText(staysFields), message(staysFields));
+    await synced(me.userId, gmail, mailText(goesFields), message(goesFields));
+
+    const keptIdsInDb = async () => {
+      const rows = await env.DB.prepare(
+        "SELECT item_id FROM home_item_state WHERE user_id = ? ORDER BY item_id"
+      )
+        .bind(me.userId)
+        .all<{ item_id: string }>();
+      return rows.results.map(({ item_id }) => item_id);
+    };
+
+    // First brief has both threads; dismiss both.
+    let dropSecond = false;
+    let savePrefsMidRun = false;
+    await briefing(async (requests) => {
+      if (savePrefsMidRun) {
+        savePrefsMidRun = false;
+        await me.api.home.setPreferences(
+          { enabledConnectionIds: [gmail], focusRules: [], muteRules: [] },
+          0
+        );
+      }
+      const { threads } = dataOf(requests.at(-1));
+      return answering({
+        threads: threads.flatMap(({ subject }, index) =>
+          dropSecond && subject === "Will leave"
+            ? []
+            : [{ thread: index + 1, text: `Reply on ${subject}` }]
+        ),
+      });
+    });
+    await me.api.home.makeBrief();
+    const firstFeed = await me.api.waiting.list();
+    const bySubject = new Map(
+      firstFeed.items.flatMap((item) =>
+        item.kind === "brief" && item.entry.kind === "reply"
+          ? [[item.entry.subject ?? "", item.id] as const]
+          : []
+      )
+    );
+    const staysId = bySubject.get("Stays waiting") ?? "";
+    const goesId = bySubject.get("Will leave") ?? "";
+    await me.api.waiting.dismiss({ itemId: staysId, kind: "brief" });
+    await me.api.waiting.dismiss({ itemId: goesId, kind: "brief" });
+
+    // Brief 2 omits "Will leave", but its dismissal is recent (within look-back
+    // window): it stays in D1, so when brief 3 includes it again it stays dismissed.
+    dropSecond = true;
+    await me.api.home.makeBrief();
+    const afterRecentOmit = await keptIdsInDb();
+    dropSecond = false;
+    await me.api.home.makeBrief();
+    const backFeed = await me.api.waiting.list();
+
+    // Age both rows past the brief's look-back window (15 days ago).
+    const pastWindow = Date.now() - homeBriefMailWindowMs - 24 * 60 * 60 * 1000;
+    await env.DB.prepare(
+      "UPDATE home_item_state SET updated_at = ? WHERE user_id = ?"
+    )
+      .bind(pastWindow, me.userId)
+      .run();
+
+    // A changed publish (preferences saved mid-run) must leave even old rows alone.
+    dropSecond = true;
+    savePrefsMidRun = true;
+    const changed = await outcome(me.api.home.makeBrief());
+    const afterChanged = await keptIdsInDb();
+
+    // Now a real publish drops "Will leave": its aged row is pruned, while
+    // "Stays waiting" (still in the brief) stays dismissed.
+    await me.api.home.makeBrief();
+    const afterAgedPrune = await keptIdsInDb();
+    const finalFeed = await me.api.waiting.list();
+
+    expect({
+      afterRecentOmit,
+      returnedStillDismissed: backFeed.itemStates[goesId]?.status,
+      changed,
+      afterChanged,
+      afterAgedPrune,
+      finalStates: Object.keys(finalFeed.itemStates),
+    }).toStrictEqual({
+      afterRecentOmit: [staysId, goesId].toSorted(),
+      returnedStillDismissed: "dismissed",
+      changed: "home.preferences_changed",
+      afterChanged: [staysId, goesId].toSorted(),
+      afterAgedPrune: [staysId],
+      finalStates: [staysId],
+    });
+  });
+
+  it("keeps an aged brief row while its snooze is still running, and prunes it once the snooze has passed", async () => {
+    const me = await signedInApi(idp, "user");
+    const { id: gmail } = await connectorConnection([], me.userId);
+    const mine = "alice@acme.test";
+    await accountOf(gmail, { name: mine, email: mine, addresses: [] });
+    const fields = {
+      at: justNow(),
+      thread: "t-snoozed",
+      from: "bob@customer.test",
+      to: [mine],
+      subject: "Long snooze",
+      sent: false,
+      body: "Can you check this next month?",
+    };
+    await synced(me.userId, gmail, mailText(fields), message(fields));
+
+    let omit = false;
+    await briefing((requests) => {
+      const { threads } = dataOf(requests.at(-1));
+      return answering({
+        threads: omit
+          ? []
+          : threads.map(({ subject }, index) => ({
+              thread: index + 1,
+              text: `Reply on ${subject}`,
+            })),
+      });
+    });
+
+    await me.api.home.makeBrief();
+    const firstFeed = await me.api.waiting.list();
+    const snoozedId =
+      firstFeed.items.find((item) => item.kind === "brief")?.id ?? "";
+    const inFifteenDays = new Date(Date.now() + 15 * 24 * 60 * 60 * 1000);
+    await me.api.waiting.snooze({
+      itemId: snoozedId,
+      snoozeUntil: inFifteenDays.toISOString(),
+    });
+
+    const keptIdsInDb = async () => {
+      const rows = await env.DB.prepare(
+        "SELECT item_id FROM home_item_state WHERE user_id = ? ORDER BY item_id"
+      )
+        .bind(me.userId)
+        .all<{ item_id: string }>();
+      return rows.results.map(({ item_id }) => item_id);
+    };
+
+    // Age updated_at past the 14-day brief window while snooze_until is still in the future.
+    const pastWindow = Date.now() - homeBriefMailWindowMs - 24 * 60 * 60 * 1000;
+    await env.DB.prepare(
+      "UPDATE home_item_state SET updated_at = ? WHERE user_id = ? AND item_id = ?"
+    )
+      .bind(pastWindow, me.userId, snoozedId)
+      .run();
+
+    omit = true;
+    await me.api.home.makeBrief();
+    const whileSnoozeRuns = await keptIdsInDb();
+
+    // Once snooze_until has passed, publishing a brief without the entry prunes the row.
+    const expiredAt = Date.now() - 60 * 1000;
+    await env.DB.prepare(
+      "UPDATE home_item_state SET snooze_until = ? WHERE user_id = ? AND item_id = ?"
+    )
+      .bind(expiredAt, me.userId, snoozedId)
+      .run();
+
+    await me.api.home.makeBrief();
+    const afterSnoozePassed = await keptIdsInDb();
+
+    expect({ whileSnoozeRuns, afterSnoozePassed }).toStrictEqual({
+      whileSnoozeRuns: [snoozedId],
+      afterSnoozePassed: [],
     });
   });
 });

@@ -117,6 +117,19 @@ export const listStyles = stylex.create({
     transitionTimingFunction: duration.easeInOut,
   },
   turned: { transform: "rotate(180deg)" },
+  // "Look again", a button in the sentence's words: no box of its own.
+  again: {
+    margin: 0,
+    padding: 0,
+    borderWidth: 0,
+    font: "inherit",
+    backgroundColor: "transparent",
+    cursor: { default: "pointer", ":is([aria-disabled=true])": "progress" },
+  },
+  againOff: {
+    cursor: "not-allowed",
+    opacity: 0.6,
+  },
   failure: {
     margin: 0,
     marginBlockStart: space["2"],

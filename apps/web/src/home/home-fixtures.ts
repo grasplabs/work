@@ -1,7 +1,7 @@
 import type { PendingAction } from "@grasp-os/shared/connect";
-import { appIdSchema } from "@grasp-os/shared/ids";
+import { appIdSchema, connectionIdSchema } from "@grasp-os/shared/ids";
 import type { Identity } from "@grasp-os/shared/rpc";
-import type { WaitingItem } from "@grasp-os/shared/waiting";
+import type { BriefItem, WaitingItem } from "@grasp-os/shared/waiting";
 
 // What waits, in Home's tests (home-harness.tsx): a person, an admin, a
 // write held for the person's yes from a connection of no vendor Grasp
@@ -82,5 +82,90 @@ export const appMessage = (id: string, title: string): WaitingItem => ({
     body: "Three invoices are overdue.",
     at,
     read: false,
+  },
+});
+
+const briefConn = connectionIdSchema.parse("connection-google");
+
+/** A meeting from the person's Home brief, as core's waiting feed lists it. */
+export const briefMeeting = (
+  hexChar: string,
+  title: string,
+  {
+    start = "2026-11-17T10:00:00.000Z",
+    end = "2026-11-17T10:30:00.000Z",
+    attendees = ["Thomas Vermeer", "Sophie Bakker", "Daan de Jong"],
+    pending = false,
+  }: {
+    start?: string;
+    end?: string | null;
+    attendees?: string[];
+    pending?: boolean;
+  } = {}
+): BriefItem => ({
+  kind: "brief",
+  id: `brief:${hexChar.repeat(64)}`,
+  at: start,
+  urgent: false,
+  waitsOn: { type: "person", userId: person.userId },
+  verdicts: [],
+  source: {
+    id: "google-calendar",
+    name: "Google Calendar",
+    logo: null,
+    account: "anna@acme.test",
+  },
+  entry: {
+    kind: "meeting",
+    key: `event:${briefConn}/${hexChar}`,
+    text: title,
+    at: start,
+    end,
+    attendees,
+    pending,
+    cites: [{ key: `sync:${briefConn}/1/${hexChar}`, connectionId: briefConn }],
+  },
+});
+
+/** A mail thread from the person's Home brief, as core's waiting feed lists it. */
+export const briefReply = (
+  hexChar: string,
+  title: string,
+  {
+    sentAt = "2026-11-17T08:15:00.000Z",
+    from = "Lena de Vries",
+    subject = "Renewal contract",
+    snippet = "Can you send over the signed PDF before Friday?",
+    messages = 2,
+  }: {
+    sentAt?: string;
+    from?: string | null;
+    subject?: string | null;
+    snippet?: string | null;
+    messages?: number;
+  } = {}
+): BriefItem => ({
+  kind: "brief",
+  id: `brief:${hexChar.repeat(64)}`,
+  at: sentAt,
+  urgent: false,
+  waitsOn: { type: "person", userId: person.userId },
+  verdicts: [],
+  source: {
+    id: "gmail",
+    name: "Gmail",
+    logo: null,
+    account: "anna@acme.test",
+  },
+  entry: {
+    kind: "reply",
+    key: `mail:${briefConn}/${hexChar.repeat(64)}`,
+    text: title,
+    at: sentAt,
+    from,
+    subject,
+    snippet,
+    messages,
+    cites: [{ key: `sync:${briefConn}/1/${hexChar}`, connectionId: briefConn }],
   },
 });

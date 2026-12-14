@@ -11,6 +11,7 @@ import { unknownOutcomeKeySchema } from "./connect.ts";
 import type { DecisionView } from "./decisions.ts";
 import { defineErrorFamily } from "./errors.ts";
 import type { HeldStart } from "./held-starts.ts";
+import type { HomeBriefEntry } from "./home-preferences.ts";
 import { identifierMaxLength, identifierSchema } from "./ids.ts";
 import type {
   AppMessageNotification,
@@ -204,6 +205,27 @@ export interface SkillShareItem extends ItemBase {
   share: SkillShare;
 }
 
+/**
+ * One item from the person's own Home brief: a meeting today or tomorrow,
+ * or a mail thread that waits for their reply. Its content lives only in
+ * the person's own Workspace object; its `id` is a per-person HMAC-SHA256
+ * of `entry.key` derived in `Workspace` (`workspace.ts`), which is the
+ * only identifier stored in D1 `home_item_state`.
+ */
+export interface BriefItem extends ItemBase {
+  kind: "brief";
+  verdicts: never[];
+  entry: HomeBriefEntry;
+}
+
+/**
+ * Format of a brief item's keyed ID: `brief:` followed by 64 lowercase hex
+ * digits, derived inside the person's own Workspace object via HMAC-SHA256
+ * keyed by a per-person secret (`workspace.ts`), so D1 `home_item_state`
+ * stores only the keyed digest.
+ */
+export const briefItemIdPattern = /^brief:[0-9a-f]{64}$/u;
+
 export type WaitingItem =
   | HeldWriteItem
   | UnknownOutcomeItem
@@ -219,7 +241,8 @@ export type WaitingItem =
   | SignInAgainItem
   | DecisionItem
   | HeldStartItem
-  | SkillShareItem;
+  | SkillShareItem
+  | BriefItem;
 
 export type WaitingKind = WaitingItem["kind"];
 
@@ -237,6 +260,7 @@ export const waitingParts = [
   "heldStarts",
   "bindings",
   "skillShares",
+  "brief",
 ] as const;
 export type WaitingPart = (typeof waitingParts)[number];
 
@@ -276,6 +300,7 @@ const dismissibleKinds = [
   "stoppedEvents",
   "droppedEvents",
   "appMessage",
+  "brief",
 ] as const satisfies readonly WaitingKind[];
 export const dismissibleWaitingKinds: ReadonlySet<WaitingKind> = new Set(
   dismissibleKinds
@@ -343,6 +368,30 @@ export const reopenItemSchema = z.strictObject({
   itemId: homeItemIdSchema,
 });
 
+/** A chosen personal connection whose sync is stale or failing. */
+export interface BriefSyncIssue {
+  connectionId: string;
+  /** What it reaches, as people know it (e.g. Google Workspace, Microsoft 365). */
+  name: string;
+  status: "failing" | "stale";
+  /** When it last synced successfully (ISO 8601), or null if never. */
+  lastSuccessAt: string | null;
+}
+
+/** Metadata about the person's Home brief, read alongside the waiting feed. */
+export interface WaitingBriefMeta {
+  /** Whether a brief is currently being made. */
+  making: boolean;
+  /** Whether the organization has an AI provider to make a brief. */
+  canMake: boolean;
+  /** When the last brief was made (ISO 8601), or null before the first. */
+  madeAt: string | null;
+  /** How many "Don't show me" topics the person currently keeps (0..20). */
+  muteRuleCount: number;
+  /** Personal enabled connections whose mail or calendar sync is stale or failing. */
+  syncIssues: BriefSyncIssue[];
+}
+
 /** Everything that waits on the person now. */
 export interface WaitingFeed {
   /** When core read it (ISO 8601): what an item without a date of its own waits as of. */
@@ -358,6 +407,8 @@ export interface WaitingFeed {
   unread: { part: WaitingPart; code: string }[];
   /** How many of the person's notifications are unread, of all they can see. */
   unreadNotifications: number;
+  /** Status of the person's own Home brief, when the `brief` part was read. */
+  brief?: WaitingBriefMeta;
 }
 
 /** A verdict on one item, with what the person reviewed as they gave it. */

@@ -1,4 +1,5 @@
 import { isExpectedError } from "@grasp-os/shared/errors";
+import type { HomePreferences } from "@grasp-os/shared/home-preferences";
 import { dismissItemSchema } from "@grasp-os/shared/waiting";
 import type { HomeItemStateEntry } from "@grasp-os/shared/waiting";
 import { Card } from "@grasp-os/ui/components/card";
@@ -15,6 +16,7 @@ import { useCore } from "../use-core.ts";
 import { arrival, CollapsibleSection } from "./collapsible-section.tsx";
 import { HomeActionBody } from "./home-action-body.tsx";
 import { HomeAnswers } from "./home-answers.tsx";
+import { HomeBriefBody } from "./home-brief-body.tsx";
 import { CardHead } from "./home-card-head.tsx";
 import { cardStyles } from "./home-card-styles.ts";
 import { CardTools } from "./home-card-tools.tsx";
@@ -37,7 +39,15 @@ export type SettledResult = "approved" | "declined" | "answered";
 /** How a card left what waits, this visit. */
 export type CardOutcome =
   | { kind: "settled"; result: SettledResult; said: string; at: string }
-  | { kind: "setAside"; state: HomeItemStateEntry };
+  | { kind: "setAside"; state: HomeItemStateEntry }
+  | {
+      kind: "muted";
+      rule: string;
+      added: boolean;
+      preferences: HomePreferences;
+      version: number;
+      state: HomeItemStateEntry;
+    };
 
 /** The kinds of notice of what waits a person may mark done. */
 export type DismissibleKind = z.input<typeof dismissItemSchema>["kind"];
@@ -121,6 +131,7 @@ export const HomeCard = ({
   directory,
   outcome,
   flash,
+  muteFull = false,
   onOutcome,
 }: {
   item: HomeItem;
@@ -129,6 +140,8 @@ export const HomeCard = ({
   outcome: CardOutcome | undefined;
   /** Its row was just picked: a ring for a moment. */
   flash: boolean;
+  /** True when the person already keeps 20 "Don't show me" topics. */
+  muteFull?: boolean;
   /** It left what waits (or came back, `undefined`), saying `said`. */
   onOutcome: (
     item: HomeItem,
@@ -220,9 +233,39 @@ export const HomeCard = ({
       void onOutcome(item, undefined, said);
     },
   };
+  const mute = () => {
+    void attempt(
+      async (session) => await session.home.muteSimilar({ itemId }),
+      async ({ rule, preferences, version, added, updatedAt }) => {
+        await onOutcome(
+          item,
+          {
+            kind: "muted",
+            rule,
+            added,
+            preferences,
+            version,
+            state: { status: "dismissed", updatedAt },
+          },
+          t`Added to Don't show me: ${rule}`
+        );
+      }
+    );
+  };
   const undo = () => {
     void attempt(
       async (session) => {
+        if (outcome?.kind === "muted" && outcome.added) {
+          await session.home.setPreferences(
+            {
+              ...outcome.preferences,
+              muteRules: outcome.preferences.muteRules.filter(
+                (each) => each !== outcome.rule
+              ),
+            },
+            outcome.version
+          );
+        }
         await session.waiting.reopen({ itemId });
       },
       async () => {
@@ -274,6 +317,15 @@ export const HomeCard = ({
               ) : null}
               {item.body === "notice" ? (
                 <HomeNoticeBody act={act} item={item} />
+              ) : null}
+              {item.body === "brief" && item.subject.kind === "brief" ? (
+                <HomeBriefBody
+                  act={act}
+                  entry={item.subject.entry}
+                  item={item}
+                  muteFull={muteFull}
+                  onMute={mute}
+                />
               ) : null}
               {ownFoot.has(item.subject.kind) ? (
                 <HomeAnswers act={act} answers={[]} />

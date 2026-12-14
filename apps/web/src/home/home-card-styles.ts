@@ -107,6 +107,7 @@ export const cardStyles = stylex.create({
     borderBlockStartColor: colors.border,
   },
   body: {
+    containerType: "inline-size",
     display: "flex",
     flexDirection: "column",
     gap: space["5"],

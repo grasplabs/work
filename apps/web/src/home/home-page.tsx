@@ -1,3 +1,4 @@
+import { homePreferencesLimits } from "@grasp-os/shared/home-preferences";
 import type { Role } from "@grasp-os/shared/roles";
 import type { Identity } from "@grasp-os/shared/rpc";
 import type { WaitingFeed } from "@grasp-os/shared/waiting";
@@ -5,6 +6,7 @@ import { Alert, AlertDescription } from "@grasp-os/ui/components/alert";
 import { visuallyHidden } from "@grasp-os/ui/lib/styles";
 import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
+import { useRouter } from "@tanstack/react-router";
 import { useEffect, useRef, useState } from "react";
 
 import type { Integration } from "../connections/integrations.ts";
@@ -23,6 +25,7 @@ import { HomeEmpty, HomeGreeting } from "./home-greeting.tsx";
 import { countOpenHomeItems } from "./home-items.ts";
 import { HomeListFoot } from "./home-list-foot.tsx";
 import { HomeList, SHOWN_ROWS } from "./home-list.tsx";
+import { useLookAgain } from "./home-look-again.ts";
 import { useLookedAt } from "./home-looked-at.ts";
 import { HomePreferencesDialog } from "./home-preferences-dialog.tsx";
 import { homeStyles } from "./home-styles.ts";
@@ -119,6 +122,7 @@ export const HomePage = ({
   chosen: string | undefined;
 }) => {
   const { t, i18n } = useLingui();
+  const router = useRouter();
   const { role, name } = identity;
   const read = { ...loaded, feed: useReminders(loaded.feed, role) };
   const stream = useRef<HTMLDivElement>(null);
@@ -130,6 +134,10 @@ export const HomePage = ({
   const { cards, rows, outcomes, later, onOutcome, onBack, said, say } =
     useDeparted(read);
   const { selected, flash, pick } = useLookedAt(stream, chosen);
+  const look = useLookAgain(read.feed.brief?.making === true);
+  const muteFull =
+    (read.feed.brief?.muteRuleCount ?? 0) >=
+    homePreferencesLimits.maxRulesPerList;
   const notLoaded = read.notRead
     .map((part) => notLoadedText(part, i18n))
     .filter((text) => text !== undefined);
@@ -156,9 +164,14 @@ export const HomePage = ({
           <div {...stylex.props(homeStyles.page)}>
             <div {...stylex.props(homeStyles.left)}>
               <HomeGreeting
-                name={name}
-                open={countOpenHomeItems(read.feed)}
+                brief={read.feed.brief}
                 complete={notLoaded.length === 0}
+                looking={look.looking}
+                name={name}
+                onLookAgain={() => {
+                  look.lookAgain();
+                }}
+                open={countOpenHomeItems(read.feed)}
               />
               {rows.length === 0 ? null : (
                 <HomeList
@@ -195,6 +208,7 @@ export const HomePage = ({
                       flash={item.id === flash}
                       item={item}
                       key={item.id}
+                      muteFull={muteFull}
                       onOutcome={onOutcome}
                       outcome={outcomes.get(item.id)}
                     />
@@ -220,6 +234,7 @@ export const HomePage = ({
         onSaved={() => {
           setDialog((was) => ({ ...was, open: false }));
           say(t`Your Home preferences are saved.`);
+          void router.invalidate();
         }}
         open={dialog.open}
         round={dialog.round}

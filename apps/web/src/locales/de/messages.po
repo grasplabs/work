@@ -520,6 +520,7 @@ msgstr "{count, plural, one {# Teil, der hinter den Seiten arbeitet} other {# Te
 msgid "{count, plural, one {# person in the team} other {# people in the team}}"
 msgstr "{count, plural, one {# Person im Team} other {# Personen im Team}}"
 
+#: src/home/home-brief-body.tsx
 #: src/onboarding/company-step.tsx
 #: src/settings/teams.tsx
 msgid "{count, plural, one {# person} other {# people}}"
@@ -1078,6 +1079,10 @@ msgstr "{memories, plural, one {Diese Version hat # Erinnerung hinzugefügt.} ot
 msgid "{memories, plural, one {This version replaced # memory from an earlier version.} other {This version replaced # memories from earlier versions.}}"
 msgstr "{memories, plural, one {Diese Version hat # Erinnerung aus einer früheren Version ersetzt.} other {Diese Version hat # Erinnerungen aus früheren Versionen ersetzt.}}"
 
+#: src/home/home-brief-body.tsx
+msgid "{messageCount, plural, one {# message} other {# messages}}"
+msgstr "{messageCount, plural, one {# Nachricht} other {# Nachrichten}}"
+
 #: src/frame/ui-words.tsx
 msgid "{minutes, plural, one {# minute} other {# minutes}}"
 msgstr "{minutes, plural, one {# Minute} other {# Minuten}}"
@@ -1332,6 +1337,22 @@ msgstr "Seite von {name}"
 #: src/apps/app-section.tsx
 msgid "{name}'s workspace"
 msgstr "Arbeitsbereich von {name}"
+
+#: src/home/home-brief-body.tsx
+msgid "{names} +{rest}"
+msgstr "{names} +{rest}"
+
+#: src/home/home-greeting.tsx
+msgid "{names} couldn't sync."
+msgstr "{names} konnte nicht synchronisiert werden."
+
+#: src/home/home-greeting.tsx
+msgid "{names} hasn't synced recently."
+msgstr "{names} wurde zuletzt nicht synchronisiert."
+
+#: src/home/home-greeting.tsx
+msgid "{names} haven't synced recently."
+msgstr "{names} wurden zuletzt nicht synchronisiert."
 
 #: src/drafts/status-badge.tsx
 msgid "{names} use it"
@@ -2876,6 +2897,10 @@ msgstr "Dem Brain Einträge hinzugefügt"
 msgid "Added someone to a team"
 msgstr "Jemanden zu einem Team hinzugefügt"
 
+#: src/home/home-card.tsx
+msgid "Added to Don't show me: {rule}"
+msgstr "Zu Nicht anzeigen hinzugefügt: {rule}"
+
 #: src/brain/skill-doc-dialog.tsx
 msgid "Added to the company's skills, and since taken out of use."
 msgstr "Zu den Skills des Unternehmens hinzugefügt und seitdem außer Gebrauch genommen."
@@ -4296,6 +4321,10 @@ msgstr "Eine Datei an einen Chat angehängt"
 msgid "Attaches files from"
 msgstr "Hängt Dateien an aus"
 
+#: src/home/home-brief-body.tsx
+msgid "Attendees: {summary}"
+msgstr "Teilnehmende: {summary}"
+
 #: src/settings/sections.ts
 msgid "Audit trail"
 msgstr "Audit-Trail"
@@ -5419,6 +5448,10 @@ msgstr "Die App wird geprüft…"
 msgid "Checking whether Grasp can be reached"
 msgstr "Prüfen, ob Grasp erreichbar ist"
 
+#: src/home/home-greeting.tsx
+msgid "Checking…"
+msgstr "Wird geprüft…"
+
 #: src/drafts/draft-history.tsx
 msgid "Checkpoints"
 msgstr "Prüfpunkte"
@@ -6008,6 +6041,10 @@ msgstr "Verbinden Sie ein Konto, um festzulegen, was Grasp darf."
 #: src/chat/connect-ai-provider.tsx
 msgid "Connect an AI provider"
 msgstr "KI-Anbieter verbinden"
+
+#: src/home/home-greeting.tsx
+msgid "Connect an AI provider in Settings first."
+msgstr "Verbinde zuerst einen KI-Anbieter in den Einstellungen."
 
 #: src/apps/test-data.tsx
 msgid "Connect an AI provider to start asking"
@@ -7622,6 +7659,10 @@ msgstr "Nicht wiederholen"
 #: src/home/home-preferences-dialog.tsx
 msgid "Don't show me"
 msgstr "Nicht anzeigen"
+
+#: src/home/home-brief-body.tsx
+msgid "Don't show similar"
+msgstr "Ähnliche nicht zeigen"
 
 #: src/frame/ui-words.tsx
 msgctxt "a row's status, after its name"
@@ -10747,6 +10788,10 @@ msgctxt "an App's first page"
 msgid "Home"
 msgstr "Startseite"
 
+#: src/error-words.ts
+msgid "Home couldn't make your brief this time. Try again in a minute."
+msgstr "Home konnte deine Übersicht diesmal nicht erstellen. Versuch es in einer Minute erneut."
+
 #: src/home/home-preferences-dialog.tsx
 msgid "Home preferences"
 msgstr "Einstellungen für Home"
@@ -12226,6 +12271,10 @@ msgstr "Lassen Sie private Kalendereinträge weg."
 msgid "Leave this page?"
 msgstr "Diese Seite verlassen?"
 
+#: src/home/home-card-head.tsx
+msgid "Left out similar · {time}"
+msgstr "Ähnliche ausgeblendet · {time}"
+
 #: src/apps/release-controls.tsx
 msgid "Legal hold: {hold}"
 msgstr "Rechtliche Aufbewahrung: {hold}"
@@ -12670,6 +12719,11 @@ msgstr "London"
 #: src/agents/agent-look.tsx
 msgid "Look"
 msgstr "Aussehen"
+
+#: src/home/home-greeting.tsx
+msgctxt "Grasp checks the connected apps again"
+msgid "Look again"
+msgstr "Erneut prüfen"
 
 #: src/connections/connector-prompts.ts
 msgid "Look at my calendar for tomorrow and plan a realistic day, with focus blocks and the meetings to prepare first"
@@ -14404,6 +14458,11 @@ msgstr "keine E-Mail-Adresse"
 msgid "Not answered"
 msgstr "Nicht beantwortet"
 
+#: src/home/home-brief-body.tsx
+msgctxt "an invitation's answer"
+msgid "Not answered"
+msgstr "Nicht beantwortet"
+
 #: src/brain/page-properties.tsx
 msgid "Not answered yet"
 msgstr "Noch nicht beantwortet"
@@ -15310,6 +15369,10 @@ msgstr "Nur seine Entwickler öffnen es, und seine Auslöser feuern nicht, bis e
 #: src/settings/ai-providers.tsx
 msgid "Only its last four characters are shown again."
 msgstr "Nur die letzten vier Zeichen werden wieder angezeigt."
+
+#: src/error-words.ts
+msgid "Only mail items can leave out similar ones."
+msgstr "Nur E-Mail-Einträge können Ähnliches weglassen."
 
 #: src/brain/upload-files-dialog.tsx
 msgid "Only me"
@@ -23867,6 +23930,11 @@ msgstr "Heute"
 msgid "Today {time}"
 msgstr "Heute {time}"
 
+#: src/home/home-brief-body.tsx
+msgctxt "a meeting's day and time"
+msgid "Today, {time}"
+msgstr "Heute, {time}"
+
 #: src/agents/agent-templates.ts
 msgid "Today's calendar."
 msgstr "Der heutige Kalender."
@@ -23899,6 +23967,11 @@ msgstr "Morgen {time}"
 #: src/interview/start.tsx
 msgid "Tomorrow morning"
 msgstr "Morgen früh"
+
+#: src/home/home-brief-body.tsx
+msgctxt "a meeting's day and time"
+msgid "Tomorrow, {time}"
+msgstr "Morgen, {time}"
 
 #: src/onboarding/documents-step.tsx
 msgid "Too large to read"
@@ -26167,6 +26240,10 @@ msgctxt "a workflow's settings row: its sharing"
 msgid "Who can use it"
 msgstr "Wer ihn nutzen kann"
 
+#: src/home/home-brief-body.tsx
+msgid "Who comes"
+msgstr "Wer teilnimmt"
+
 #: src/workflows/step-inspector.tsx
 msgid "Who decides"
 msgstr "Wer entscheidet"
@@ -26707,6 +26784,10 @@ msgid "You"
 msgstr "Sie"
 
 #: src/error-words.ts
+msgid "You already have 20 topics to leave out. Remove one in Home preferences first."
+msgstr "Du hast bereits 20 Themen zum Weglassen. Entferne zuerst eines in den Home-Einstellungen."
+
+#: src/error-words.ts
 msgid "You already have a skill with this name. Choose another name."
 msgstr "Sie haben bereits einen Skill mit diesem Namen. Wählen Sie einen anderen Namen."
 
@@ -27046,6 +27127,10 @@ msgstr "Ihr API-Schlüssel ist verbunden."
 msgid "Your API key is working. The AI is ready."
 msgstr "Ihr API-Schlüssel funktioniert. Die KI ist startklar."
 
+#: src/error-words.ts
+msgid "Your brief is already being made. Wait a moment, then open Home again."
+msgstr "Deine Übersicht wird bereits erstellt. Warte einen Moment und öffne Home dann erneut."
+
 #: src/interview/composer.tsx
 msgid "Your browser blocked the microphone."
 msgstr "Dein Browser hat das Mikrofon blockiert."
@@ -27193,6 +27278,10 @@ msgstr "Ihr Tag, sortiert"
 #: src/settings/directory-reads.tsx
 msgid "Your directory didn’t let Grasp list them, so nobody was suspended for an account deleted there. Connect the directory again with an admin account."
 msgstr "Ihr Verzeichnis hat Grasp diese Konten nicht auflisten lassen, deshalb wurde niemand wegen eines dort gelöschten Kontos gesperrt. Verbinden Sie das Verzeichnis erneut mit einem Admin-Konto."
+
+#: src/home/home-brief-body.tsx
+msgid "Your Don't show me list is full. Remove one in Home preferences."
+msgstr "Deine Liste „Nicht anzeigen“ ist voll. Entferne eines in den Home-Einstellungen."
 
 #: src/drafts/draft-history.tsx
 msgid "Your draft becomes this version, for everyone who builds it. Nothing your team uses changes until you publish."

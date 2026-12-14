@@ -43,21 +43,25 @@ export const homeStyles = stylex.create({
   tuneBesideChat: {
     insetInlineEnd: `calc(${size.appShellPageInline} - (${size.sidebarIconButton} - ${size.sidebarIcon}) / 2 + ${size.sidebarIconButton} + ${space["1"]})`,
   },
-  // Home scrolls on its own, with the shell's usual room below the last card.
+  // Home scrolls on its own below the floating corner bar (Tune Home, chat
+  // and mobile menu buttons), with the shell's usual room below the last card,
+  // so scrolled rows and cards never pass behind the corner controls.
   pane: {
     flexGrow: 1,
     minHeight: 0,
     overflowY: "auto",
-    paddingBlockStart: space["7"],
+    marginBlockStart: size.appShellBar,
+    paddingBlockStart: 0,
     paddingBlockEnd: size.appShellPageRoomBelow,
     paddingInline: space["6"],
   },
   // The page's own frame: the pane's whole width, which the page queries
-  // for its gutters and columns.
+  // for its gutters and columns. Combined with `pane`'s `appShellBar`
+  // offset (48px + 20px = 68px), the greeting starts at the same line.
   frame: {
     containerType: "inline-size",
     width: "100%",
-    paddingBlockStart: space["10"],
+    paddingBlockStart: space["5"],
   },
   // One column, then two once the page has room for both (`beside`): the
   // list at its own width, the cards at their reading width at most, both
@@ -91,7 +95,7 @@ export const homeStyles = stylex.create({
     flexDirection: "column",
     gap: space["8"],
     position: { default: "static", [beside]: "sticky" },
-    top: space["10"],
+    top: space["5"],
     minWidth: 0,
   },
   intro: { display: "flex", flexDirection: "column", gap: space["4"] },

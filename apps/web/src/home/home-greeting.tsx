@@ -1,3 +1,7 @@
+import type {
+  BriefSyncIssue,
+  WaitingBriefMeta,
+} from "@grasp-os/shared/waiting";
 import { Card } from "@grasp-os/ui/components/card";
 import {
   Empty,
@@ -7,14 +11,18 @@ import {
   EmptyTitle,
 } from "@grasp-os/ui/components/empty";
 import { Heading } from "@grasp-os/ui/components/heading";
+import { Link } from "@grasp-os/ui/components/link";
 import { Text } from "@grasp-os/ui/components/text";
 import { plural } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 
+import { formatList } from "../format.ts";
 import { useMinute } from "../use-minute.ts";
+import { Why } from "../why-tooltip.tsx";
 import { arrival } from "./collapsible-section.tsx";
 import { CompletionCheckmark } from "./completion-checkmark.tsx";
+import { listStyles } from "./home-list-styles.ts";
 import { homeStyles } from "./home-styles.ts";
 
 // Home's greeting ("Good morning, Sanne") and, under it, in Grasp's voice,
@@ -54,13 +62,37 @@ const useGreeting = (name: string | undefined) => {
   };
 };
 
-/** What waits now, in Grasp's voice, as two sentences. */
-const useSummary = (open: number): [string, string] => {
+/** One calm sentence for stale or failing personal sync sources, or undefined when healthy. */
+const useSyncNote = (
+  issues: readonly BriefSyncIssue[] | undefined
+): string | undefined => {
   const { t } = useLingui();
+  if (issues === undefined || issues.length === 0) {
+    return undefined;
+  }
+  const failing = issues.filter(({ status }) => status === "failing");
+  if (failing.length > 0) {
+    const names = formatList(failing.map(({ name }) => name));
+    return t`${names} couldn't sync.`;
+  }
+  const names = formatList(issues.map(({ name }) => name));
+  return issues.length === 1
+    ? t`${names} hasn't synced recently.`
+    : t`${names} haven't synced recently.`;
+};
+
+/** What waits now, in Grasp's voice, as two sentences. */
+const useSummary = (
+  open: number,
+  issues: readonly BriefSyncIssue[] | undefined
+): [string, string] => {
+  const { t } = useLingui();
+  const syncNote = useSyncNote(issues);
   if (open === 0) {
     return [
       t`There are no open tasks at the moment.`,
-      t`Come back later, or I'll let you know as soon as something needs you.`,
+      syncNote ??
+        t`Come back later, or I'll let you know as soon as something needs you.`,
     ];
   }
   return [
@@ -68,7 +100,7 @@ const useSummary = (open: number): [string, string] => {
       one: "One thing is waiting for you.",
       other: "# things are waiting for you.",
     }),
-    t`The most urgent comes first.`,
+    syncNote ?? t`The most urgent comes first.`,
   ];
 };
 
@@ -81,13 +113,25 @@ export const HomeGreeting = ({
   name,
   open,
   complete,
+  brief,
+  looking = false,
+  onLookAgain,
 }: {
   name: string | undefined;
   open: number;
   complete: boolean;
+  brief?: WaitingBriefMeta | undefined;
+  looking?: boolean;
+  onLookAgain?: () => void;
 }) => {
+  const { t } = useLingui();
   const { first, words } = useGreeting(name);
-  const [now, next] = useSummary(open);
+  const [now, next] = useSummary(open, brief?.syncIssues);
+  const canLookAgain = brief !== undefined && onLookAgain !== undefined;
+  const noAiReason =
+    brief !== undefined && !brief.canMake
+      ? t`Connect an AI provider in Settings first.`
+      : undefined;
   return (
     <div {...stylex.props(homeStyles.intro)}>
       <div {...stylex.props(arrival.rise)}>
@@ -102,6 +146,35 @@ export const HomeGreeting = ({
           </Text>
           <Text as="span" color="muted" size="lg">
             {next}
+            {canLookAgain ? (
+              <>
+                {" "}
+                <Why why={noAiReason}>
+                  <Link asChild>
+                    <button
+                      aria-disabled={looking || !brief.canMake || undefined}
+                      onClick={() => {
+                        if (!looking && brief.canMake) {
+                          onLookAgain();
+                        }
+                      }}
+                      type="button"
+                      {...stylex.props(
+                        listStyles.again,
+                        !brief.canMake && listStyles.againOff
+                      )}
+                    >
+                      {looking
+                        ? t`Checking…`
+                        : t({
+                            message: "Look again",
+                            context: "Grasp checks the connected apps again",
+                          })}
+                    </button>
+                  </Link>
+                </Why>
+              </>
+            ) : null}
           </Text>
         </p>
       ) : null}
