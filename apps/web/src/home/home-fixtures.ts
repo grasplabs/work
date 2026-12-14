@@ -172,13 +172,15 @@ export const briefReply = (
     sentAt = "2026-11-17T08:15:00.000Z",
     from = "Lena de Vries",
     subject = "Renewal contract",
-    snippet = "Can you send over the signed PDF before Friday?",
+    summary = "Lena asks you to send the signed PDF before Friday.",
+    mailUrl = `https://mail.google.com/mail/?authuser=anna%40acme.test#all/thread-${hexChar}`,
     messages = 2,
   }: {
     sentAt?: string;
     from?: string | null;
     subject?: string | null;
-    snippet?: string | null;
+    summary?: string | null;
+    mailUrl?: string | null;
     messages?: number;
   } = {}
 ): BriefItem => ({
@@ -201,7 +203,8 @@ export const briefReply = (
     at: sentAt,
     from,
     subject,
-    snippet,
+    summary,
+    mailUrl,
     messages,
     cites: [{ key: `sync:${briefConn}/1/${hexChar}`, connectionId: briefConn }],
   },

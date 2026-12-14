@@ -46,11 +46,21 @@ export const listStyles = stylex.create({
   // line and its light under the pointer reaches out evenly. Only the
   // outer list: the rows folded under Show all sit in it already.
   listOutset: { marginInline: `calc(-1 * ${space["4"]})` },
-  // A row's title: muted at rest, full strength under the pointer or chosen.
+  rowContent: {
+    flexBasis: 0,
+    flexGrow: 1,
+    minWidth: 0,
+  },
+  // A row's title: strictly one line at every viewport, muted at rest, full strength under the pointer or chosen.
   // When struck, a crisp line draws across its middle over Damsko's `mark`
-  // duration (instant under reduced motion) and works across wrapped lines.
+  // duration (instant under reduced motion), fitted to the title text.
   rowTitle: {
-    textWrap: "pretty",
+    display: "block",
+    width: "fit-content",
+    maxWidth: "100%",
+    overflow: "hidden",
+    whiteSpace: "nowrap",
+    textOverflow: "ellipsis",
     fontWeight: font.weightNormal,
     fontSize: font.textBase,
     lineHeight: font.textBaseLine,

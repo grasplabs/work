@@ -128,6 +128,8 @@ export const homeBriefLimits = {
   maxEntries: 24,
   /** Longest entry, in characters: one line. */
   maxEntryLength: 160,
+  /** Longest mail reply title, in characters: fits one line cleanly. */
+  maxReplyTitleLength: 60,
   /** Most items one entry cites. */
   maxCitations: 8,
   /** Longest key of an entry. */
@@ -142,21 +144,21 @@ export const homeBriefLimits = {
   maxLocationLength: 160,
   /** Longest cleaned meeting description kept on a brief entry, in characters. */
   maxDescriptionLength: 600,
-  /** Longest safe meeting or calendar link kept on a brief entry, in characters. */
+  /** Longest safe meeting, calendar or mail link kept on a brief entry, in characters. */
   maxUrlLength: 512,
-  /** Longest sender display name on a mail card, in characters. */
+  /** Longest sender display name or address on a mail card, in characters. */
   maxSenderLength: 120,
   /** Longest subject on a mail card, in characters. */
   maxSubjectLength: 160,
-  /** Longest plain-text excerpt on a mail card, in characters. */
-  maxSnippetLength: 280,
+  /** Longest plain-text summary of what a mail asks, in characters. */
+  maxSummaryLength: 240,
 } as const;
 
 /**
  * The shape of a brief kept now. One of another shape is none, and the
  * person makes it again.
  */
-export const homeBriefFormat = 5;
+export const homeBriefFormat = 6;
 
 /** An invitation answer on a meeting card (null on an attendee when unreported). */
 export const briefResponseSchema = z.enum([
@@ -262,12 +264,16 @@ const briefEntrySchema = z.discriminatedUnion("kind", [
   z.strictObject({
     ...briefEntryBase,
     kind: z.literal("reply"),
-    /** Cleaned display name of who sent the latest message, or null. */
+    /** Short one-line title naming what to do or reply to. */
+    text: z.string().min(1).max(homeBriefLimits.maxReplyTitleLength),
+    /** Cleaned display name of who sent the latest message, or their email address, or null. */
     from: z.string().min(1).max(homeBriefLimits.maxSenderLength).nullable(),
     /** Cleaned thread subject, or null. */
     subject: z.string().min(1).max(homeBriefLimits.maxSubjectLength).nullable(),
-    /** Cleaned plain-text excerpt of the latest message, no addresses, or null. */
-    snippet: z.string().min(1).max(homeBriefLimits.maxSnippetLength).nullable(),
+    /** One or two plain sentences summarizing what the latest message asks, or null. */
+    summary: z.string().min(1).max(homeBriefLimits.maxSummaryLength).nullable(),
+    /** Validated HTTPS link to open the email in Gmail or Outlook, or null. */
+    mailUrl: z.url().max(homeBriefLimits.maxUrlLength).nullable(),
     /** How many messages of the thread were read. */
     messages: z.int().min(1),
   }),

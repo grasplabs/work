@@ -32,6 +32,8 @@ export interface Answer {
   name?: string;
   /** The card's own next step: first in the row. */
   primary?: boolean;
+  /** Filled primary button (used sparingly, e.g. Confirm on an approval card). */
+  filled?: boolean;
   onPress?: () => void;
   /** Done on its own page: the button leads there. */
   to?: Target;
@@ -66,7 +68,7 @@ const ConfirmedAnswer = ({
           aria-label={answer.name}
           disabled={disabled}
           focusableWhenDisabled={disabled && answer.describedBy !== undefined}
-          variant="outline"
+          variant={answer.filled === true ? "default" : "outline"}
         >
           {answer.label}
         </Button>
@@ -125,7 +127,7 @@ const AnswerButton = ({ answer, busy }: { answer: Answer; busy: boolean }) => {
       onClick={() => {
         answer.onPress?.();
       }}
-      variant="outline"
+      variant={answer.filled === true ? "default" : "outline"}
     >
       {answer.label}
     </Button>

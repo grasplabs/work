@@ -1,4 +1,5 @@
 import { Button } from "@grasp-os/ui/components/button";
+import { Link } from "@grasp-os/ui/components/link";
 import { Text } from "@grasp-os/ui/components/text";
 import {
   Tooltip,
@@ -179,6 +180,10 @@ export const CardHead = ({
 }) => {
   const { t } = useLingui();
   const open = outcome === undefined;
+  const mailUrl =
+    open && item.subject.kind === "brief" && item.subject.entry.kind === "reply"
+      ? item.subject.entry.mailUrl
+      : null;
   return (
     <div
       onPointerEnter={(event) => {
@@ -214,7 +219,13 @@ export const CardHead = ({
                   open ? cardStyles.title : cardStyles.titleDone
                 )}
               >
-                {item.title}
+                {mailUrl === null ? (
+                  item.title
+                ) : (
+                  <Link external href={mailUrl} variant="plain">
+                    {item.title}
+                  </Link>
+                )}
               </span>
             </Text>
           </span>

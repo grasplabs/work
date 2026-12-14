@@ -1908,6 +1908,10 @@ msgstr "{what}, {place} van {total}"
 msgid "{what}, as {binding} in its code: {actions}"
 msgstr "{what}, als {binding} in de code: {actions}"
 
+#: src/home/home-item-text.ts
+msgid "{what}: {cleanDetail}"
+msgstr "{what}: {cleanDetail}"
+
 #: src/workflows/step-inspector.tsx
 msgctxt "when a workflow step runs, then its limit, on a row of its panel"
 msgid "{when} · {limit}"
@@ -3767,10 +3771,6 @@ msgstr "Goedkeuren"
 #: src/binding-approvals.tsx
 msgid "Approve {alias}"
 msgstr "{alias} goedkeuren"
-
-#: src/home/home-item-text.ts
-msgid "Approve {name}?"
-msgstr "{name} goedkeuren?"
 
 #: src/chat/approval-card.tsx
 msgid "Approve all"
@@ -14007,6 +14007,10 @@ msgstr "Geen connectoren komen overeen met je zoekopdracht."
 msgid "No connectors yet."
 msgstr "Nog geen connectoren."
 
+#: src/home/home-brief-body.tsx
+msgid "No context was found for this meeting."
+msgstr "Er is geen context gevonden voor deze meeting."
+
 #: src/frame/ui-words.tsx
 msgid "No date"
 msgstr "Geen datum"
@@ -15469,10 +15473,6 @@ msgstr "Alleen e-mails kunnen vergelijkbare berichten weglaten."
 msgid "Only me"
 msgstr "Alleen ik"
 
-#: src/home/home-brief-body.tsx
-msgid "Only on your calendar"
-msgstr "Alleen in je agenda"
-
 #: src/workflows/step-inspector.tsx
 msgid "Only run when…"
 msgstr "Alleen draaien als…"
@@ -15804,6 +15804,7 @@ msgid "Opening your conversation…"
 msgstr "Je gesprek wordt geopend…"
 
 #: src/frame/ui-words.tsx
+#: src/home/home-brief-body.tsx
 msgid "opens in a new tab"
 msgstr "opent in een nieuw tabblad"
 

@@ -132,7 +132,7 @@ const HomeListRow = ({
                 <HomeSourceBadge source={item.source} />
               )}
             </ItemMedia>
-            <ItemContent>
+            <ItemContent style={listStyles.rowContent}>
               <ItemTitle>
                 <span
                   {...stylex.props(

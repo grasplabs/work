@@ -1908,6 +1908,10 @@ msgstr "{what}, {place} von {total}"
 msgid "{what}, as {binding} in its code: {actions}"
 msgstr "{what}, als {binding} im Code: {actions}"
 
+#: src/home/home-item-text.ts
+msgid "{what}: {cleanDetail}"
+msgstr "{what}: {cleanDetail}"
+
 #: src/workflows/step-inspector.tsx
 msgctxt "when a workflow step runs, then its limit, on a row of its panel"
 msgid "{when} · {limit}"
@@ -3767,10 +3771,6 @@ msgstr "Genehmigen"
 #: src/binding-approvals.tsx
 msgid "Approve {alias}"
 msgstr "{alias} freigeben"
-
-#: src/home/home-item-text.ts
-msgid "Approve {name}?"
-msgstr "{name} genehmigen?"
 
 #: src/chat/approval-card.tsx
 msgid "Approve all"
@@ -14007,6 +14007,10 @@ msgstr "Kein Konnektor passt zu Ihrer Suche."
 msgid "No connectors yet."
 msgstr "Noch keine Konnektoren."
 
+#: src/home/home-brief-body.tsx
+msgid "No context was found for this meeting."
+msgstr "Für dieses Meeting wurde kein Kontext gefunden."
+
 #: src/frame/ui-words.tsx
 msgid "No date"
 msgstr "Kein Datum"
@@ -15469,10 +15473,6 @@ msgstr "Nur E-Mail-Einträge können Ähnliches weglassen."
 msgid "Only me"
 msgstr "Nur ich"
 
-#: src/home/home-brief-body.tsx
-msgid "Only on your calendar"
-msgstr "Nur in Ihrem Kalender"
-
 #: src/workflows/step-inspector.tsx
 msgid "Only run when…"
 msgstr "Nur ausführen, wenn…"
@@ -15804,6 +15804,7 @@ msgid "Opening your conversation…"
 msgstr "Dein Gespräch wird geöffnet…"
 
 #: src/frame/ui-words.tsx
+#: src/home/home-brief-body.tsx
 msgid "opens in a new tab"
 msgstr "öffnet in einem neuen Tab"
 

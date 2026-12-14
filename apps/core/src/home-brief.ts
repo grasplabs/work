@@ -224,10 +224,19 @@ const briefTimeoutMs = 5 * 60 * 1000;
  */
 const smallWindow = { tokens: 32_000, answer: 4096 };
 
+/** A connection passed from Home RPC to the brief maker, with optional native provider metadata. */
+export interface BriefUsableConnection extends ChoosableConnection {
+  source?: string;
+  provider?: string;
+}
+
 /** A connection the brief reads: its ID, what it reaches, and its account. */
 export interface BriefConnection {
   id: ConnectionId;
   name: string;
+  source: string | null;
+  provider: string | null;
+  account: string | null;
   /**
    * The addresses the person sends from at it, in lower case, as connect
    * keeps them (`connectionOwnersOf`).
@@ -551,6 +560,34 @@ const shownLine = (
   return line.length > 0 && !namesAddress(line) ? line : null;
 };
 
+/** Trims `line` to at most `most` characters, preferring a whole-word boundary. */
+const trimWholeWords = (line: string, most: number): string => {
+  if (line.length <= most) {
+    return line;
+  }
+  const cut = line.slice(0, most - 1);
+  const space = cut.lastIndexOf(" ");
+  const kept = space >= Math.floor(most / 2) ? cut.slice(0, space) : cut;
+  return `${kept.trimEnd()}…`;
+};
+
+/**
+ * Cleans and checks `text` against `namesAddress` over `scanMost` characters
+ * before bounding to `most` at a whole-word boundary, so a hostile address
+ * past `most` cannot slip through truncation.
+ */
+const shownBounded = (
+  text: string,
+  most: number,
+  scanMost: number = Math.max(most, homeBriefLimits.maxEntryLength)
+): string | null => {
+  const line = plainLine(text, scanMost);
+  if (line.length === 0 || namesAddress(line)) {
+    return null;
+  }
+  return trimWholeWords(line, most);
+};
+
 /**
  * A person's plain display name from a synced header value (`Name <email>`,
  * bare email, or plain name), with no address, URL or control character:
@@ -754,6 +791,21 @@ const isCalendarUrl = (parsed: URL): boolean => {
   return host === "www.google.com" && parsed.pathname.startsWith("/calendar/");
 };
 
+const outlookMailHosts: ReadonlySet<string> = new Set([
+  "outlook.office.com",
+  "outlook.office365.com",
+  "outlook.live.com",
+]);
+
+/** Mail web URL allowlist for Outlook `webLink` headers. */
+const isOutlookMailUrl = (parsed: URL): boolean =>
+  outlookMailHosts.has(parsed.hostname.toLowerCase());
+
+/** Mail web URL allowlist for Gmail thread URLs built from stored thread IDs. */
+const isGmailMailUrl = (parsed: URL): boolean =>
+  parsed.hostname.toLowerCase() === "mail.google.com" &&
+  parsed.pathname.startsWith("/mail/");
+
 /**
  * Validated HTTPS URL matching `allowed` with no embedded credentials or
  * non-default port, bounded to `maxUrlLength`, or null.
@@ -782,6 +834,38 @@ const safeUrlOn = (
     return null;
   }
   return parsed.href;
+};
+
+const gmailThreadIdPattern = /^[A-Za-z0-9_-]{1,128}$/u;
+
+/**
+ * Validated HTTPS link to open a mail thread in Gmail or Outlook:
+ * - Gmail: constructed strictly from stored `threadId` (`SyncAbout.thread`) and
+ *   the connection's own account email (never from mail text or headers).
+ * - Outlook: validated `Link:` header written by `mail-items.ts` from Graph's
+ *   `webLink`, restricted to Outlook web hosts.
+ */
+const mailUrlOf = (
+  connection: BriefConnection,
+  threadId: string,
+  linkHeader: string | undefined
+): string | null => {
+  if (connection.source === "native" && connection.provider === "google") {
+    if (!gmailThreadIdPattern.test(threadId)) {
+      return null;
+    }
+    const account = addressOf(connection.account);
+    const query =
+      account === null ? "" : `?authuser=${encodeURIComponent(account)}`;
+    return safeUrlOn(
+      `https://mail.google.com/mail/${query}#all/${encodeURIComponent(threadId)}`,
+      isGmailMailUrl
+    );
+  }
+  if (connection.provider === "google") {
+    return null;
+  }
+  return safeUrlOn(linkHeader, isOutlookMailUrl);
 };
 
 /** Video call join link from `Video call:` or a bare video URL in `Location:`. */
@@ -1030,19 +1114,89 @@ const eventDescriptionOf = (text: string): string | null => {
     : `${sliceCodePoints(joined, homeBriefLimits.maxDescriptionLength - 1).trimEnd()}…`;
 };
 
-/** Cleaned display name of a synced message's sender, from `From:` or its address. */
+/** Display names that identify no person or organization, so the email address is clearer. */
+const meaninglessSenderNames: ReadonlySet<string> = new Set([
+  "no reply",
+  "noreply",
+  "do not reply",
+  "donotreply",
+  "mailer daemon",
+  "postmaster",
+  "bounce",
+  "bounces",
+  "notification",
+  "notifications",
+  "automated",
+  "auto reply",
+  "autoreply",
+  "system",
+]);
+
+const isMeaninglessSenderName = (name: string): boolean => {
+  const normalized = name
+    .toLowerCase()
+    .replaceAll(/[\s._-]+/gu, " ")
+    .trim();
+  return normalized === "" || meaninglessSenderNames.has(normalized);
+};
+
+const senderAddressOf = (raw: string | null | undefined): string | null => {
+  if (raw === null || raw === undefined) {
+    return null;
+  }
+  const email = addressOf(raw);
+  return email !== null && email.length <= homeBriefLimits.maxSenderLength
+    ? email
+    : null;
+};
+
+/**
+ * Mail sender shown on a reply card: meaningful display name from `From:`,
+ * or the email address itself when there is no display name or the display
+ * name is meaningless (`no-reply`, `do-not-reply`, etc.).
+ */
 const mailSenderOf = (
-  text: string,
+  fromHeader: string | undefined,
   fallbackFrom: string | null
 ): string | null => {
-  const header = headerLinesOf(text)
-    .find((line) => line.startsWith("From: "))
-    ?.slice("From: ".length);
-  if (header !== undefined) {
-    const named = personNameOf(header, homeBriefLimits.maxSenderLength);
-    if (named !== null) {
-      return named;
+  if (fromHeader !== undefined) {
+    const bounded = fromHeader
+      .slice(0, homeBriefLimits.maxSenderLength + 280)
+      .trim();
+    if (bounded !== "") {
+      const angle = bounded.indexOf("<");
+      if (angle === -1) {
+        const addr = senderAddressOf(bounded);
+        if (addr !== null) {
+          return addr;
+        }
+        const display = shownLine(bounded, homeBriefLimits.maxSenderLength);
+        if (display !== null && !isMeaninglessSenderName(display)) {
+          return display;
+        }
+      } else {
+        const close = bounded.indexOf(">", angle + 1);
+        const display = shownLine(
+          bounded.slice(0, angle),
+          homeBriefLimits.maxSenderLength
+        );
+        if (display !== null && !isMeaninglessSenderName(display)) {
+          return display;
+        }
+        const inside =
+          close === -1
+            ? bounded.slice(angle + 1)
+            : bounded.slice(angle + 1, close);
+        const addr = senderAddressOf(inside);
+        if (addr !== null) {
+          return addr;
+        }
+      }
     }
+  }
+  const fallbackAddr = senderAddressOf(fallbackFrom);
+  if (fallbackAddr !== null) {
+    return fallbackAddr;
   }
   return fallbackFrom === null
     ? null
@@ -1050,44 +1204,111 @@ const mailSenderOf = (
 };
 
 /** The header lines the mail syncs start a message's text with. */
-const syncedHeader = /^(?:From|To|Cc|Date|Subject): /u;
+const syncedHeader = /^(?:Format|From|To|Cc|Date|Subject|Link): /u;
 
-/**
- * `text`, a synced message's, past the header lines the mail syncs start
- * it with (gmail-items.ts, mail-items.ts) and the blank line after them:
- * its body. The head the model is given says who and what, bounded; these
- * lines, a long subject or hundreds of recipients, would take the body's
- * room. A text that doesn't start with them is kept whole.
- */
-const bodyOf = (text: string): string => {
-  let at = 0;
-  while (at < text.length) {
-    const end = text.indexOf("\n", at);
-    const line = text.slice(at, end === -1 ? text.length : end);
-    if (!syncedHeader.test(line)) {
-      return text.slice(line === "" && at > 0 ? at + 1 : at);
+/** Unforgeable first header line written by Outlook's v2 mail sync. */
+const mailV2Format = "Format: mail-v2";
+
+/** Parsed mail text: synced `From` and v2-verified `Link` headers plus body without header lines. */
+interface ParsedMailText {
+  from: string | undefined;
+  /** Populated only from Outlook texts carrying `Format: mail-v2` first, so pre-v2 multiline subjects cannot spoof a Link line. */
+  link: string | undefined;
+  body: string;
+}
+
+const extractMailHeaders = (
+  lines: readonly string[],
+  allowLink: boolean
+): { from: string | undefined; link: string | undefined } => ({
+  from: lines.find((line) => line.startsWith("From: "))?.slice("From: ".length),
+  link: allowLink
+    ? lines
+        .findLast((line) => line.startsWith("Link: "))
+        ?.slice("Link: ".length)
+    : undefined,
+});
+
+const parseFencedMailText = (
+  lines: readonly string[]
+): ParsedMailText | null => {
+  let cursor = 0;
+  if ((lines[cursor] ?? "").startsWith("# ")) {
+    cursor += 1;
+    while (cursor < lines.length && lines[cursor] === "") {
+      cursor += 1;
     }
-    if (end === -1) {
-      return "";
-    }
-    at = end + 1;
   }
-  return "";
+  const openFence = /^(?<fence>`{3,})$/u.exec(lines[cursor] ?? "")?.groups
+    ?.fence;
+  if (openFence === undefined) {
+    return null;
+  }
+  const close = lines.indexOf(openFence, cursor + 1);
+  if (close === -1) {
+    return null;
+  }
+  const inside = lines.slice(cursor + 1, close);
+  const looksLikeHeaders =
+    inside.length > 0 &&
+    syncedHeader.test(inside[0] ?? "") &&
+    inside.some(
+      (line) =>
+        line.startsWith("From: ") ||
+        line.startsWith("Date: ") ||
+        line.startsWith("Subject: ")
+    );
+  if (!looksLikeHeaders) {
+    return null;
+  }
+  let bodyStart = close + 1;
+  while (bodyStart < lines.length && lines[bodyStart] === "") {
+    bodyStart += 1;
+  }
+  return {
+    ...extractMailHeaders(inside, false),
+    body: lines.slice(bodyStart).join("\n"),
+  };
 };
 
 /**
- * Short plain-text excerpt from a synced message's body, skipping quoted
- * replies and any line naming an address/link/phone number.
+ * Reads a synced mail's stored text after stripping `brain-sync.ts`'s exact
+ * `${aboutTitle}\n\n` prefix, in either format the syncs produce:
+ * - plain-text headers (`Format: mail-v2` optional first, then `From:`, `To:`,
+ *   `Cc:`, `Date:`, `Subject:`, `Link:`) followed by a blank line and body
+ *   (Outlook and plain-text Gmail); or
+ * - `htmlMarkdown`-extracted HTML Gmail (`apps/core/src/files/extractor/text.ts`),
+ *   where an optional `# <title>` heading precedes a fenced code block holding
+ *   `mime.ts`'s `<pre>` headers, followed by the body.
+ * `Link:` is trusted only when the payload starts with `Format: mail-v2` so a
+ * pre-v2 multiline subject can never spoof an Outlook link.
  */
-const snippetOf = (text: string): string | null => {
-  const cleanLines = bodyOf(text)
-    .slice(0, mailTextMax)
-    .split(/\r?\n/u)
-    .map((line) => line.trim())
-    .filter((line) => line.length > 0 && !line.startsWith(">"))
-    .map((line) => plainLine(line, homeBriefLimits.maxSnippetLength))
-    .filter((line) => line.length > 0 && !namesAddress(line));
-  return shownLine(cleanLines.join(" "), homeBriefLimits.maxSnippetLength);
+const parseMailText = (
+  storedText: string,
+  aboutTitle: string
+): ParsedMailText => {
+  const payload = calendarPayloadOf(storedText, aboutTitle);
+  const lines = payload.split("\n").map((line) => line.replace(/\r$/u, ""));
+  let at = 0;
+  while (at < lines.length && syncedHeader.test(lines[at] ?? "")) {
+    at += 1;
+  }
+  if (at > 0) {
+    const headerLines = lines.slice(0, at);
+    const isV2 = headerLines[0] === mailV2Format;
+    const bodyStart = at < lines.length && lines[at] === "" ? at + 1 : at;
+    return {
+      ...extractMailHeaders(headerLines, isV2),
+      body: lines.slice(bodyStart).join("\n"),
+    };
+  }
+  return (
+    parseFencedMailText(lines) ?? {
+      from: undefined,
+      link: undefined,
+      body: payload,
+    }
+  );
 };
 
 /**
@@ -1332,12 +1553,19 @@ A thread waits for the person's answer when its latest message asks them somethi
 
 Answer in JSON with one field, threads: only those that wait for the person's answer, most important first. Each:
 - thread: its number, only a number from the data.
-- text: one short plain line, who asks what, such as "Lena asks for the signed contract". No time in it.
+- title: a short one-line title of at most 60 characters naming the thing to do or reply to, such as "Sign the Q4 contract" or "Reply on the onboarding slides". No time in it.
+- summary: one or two plain sentences (at most 240 characters) saying what the message asks of them and any key detail or deadline. No greeting, no header lines, no links.
 Plain text only: no Markdown, no links.`;
 
 /** What the model answers. */
 const answerSchema = z.strictObject({
-  threads: z.array(z.strictObject({ thread: z.int(), text: z.string() })),
+  threads: z.array(
+    z.strictObject({
+      thread: z.int(),
+      title: z.string(),
+      summary: z.string(),
+    })
+  ),
 });
 
 /** The room for threads in a small model's request, after the instructions and `fixed`. */
@@ -1391,11 +1619,15 @@ const fitted = (head: Head, bytes: number): Head => {
   return fits(fewer) ? fewer : { ...fewer, subject: "" };
 };
 
+type ReplyBriefEntry = Extract<HomeBriefEntry, { kind: "reply" }>;
+
 /**
  * Of `threads`, those that wait for `person`'s answer as the small model
  * reads their latest messages, each as an entry; none asked when there is
  * none to ask about. A thread whose latest message is gone by the time it
  * is read (deleted, erased) is left out, before the model is told of it.
+ * When a selected thread's latest message has not changed since `priorReplies`,
+ * its title and summary stay the same across "Look again" runs.
  */
 const repliesOf = async (
   env: Env,
@@ -1408,7 +1640,8 @@ const repliesOf = async (
     own: ReadonlySet<string>;
     show: readonly string[];
     leaveOut: readonly string[];
-  }
+  },
+  priorReplies: ReadonlyMap<string, ReplyBriefEntry>
 ): Promise<HomeBriefEntry[]> => {
   const reads = await inTurns(listed, async (thread) => {
     const { latest } = thread;
@@ -1416,7 +1649,15 @@ const repliesOf = async (
       source: latest.source.source,
       version: latest.source.version,
     });
-    return read === null ? [] : [{ thread, latest, text: read.text }];
+    return read === null
+      ? []
+      : [
+          {
+            thread,
+            latest,
+            parsed: parseMailText(read.text, latest.about.title),
+          },
+        ];
   });
   const threads = reads.flat();
   if (threads.length === 0) {
@@ -1462,7 +1703,7 @@ const repliesOf = async (
     return {
       ...fit,
       text: cutText(
-        bodyOf(threads[index]?.text ?? ""),
+        threads[index]?.parsed.body ?? "",
         mailTextMax,
         Math.max(0, left)
       ),
@@ -1480,42 +1721,71 @@ const repliesOf = async (
     schema: answerSchema,
   });
   const seen = new Set<number>();
-  return output.threads.flatMap(({ thread, text }): HomeBriefEntry[] => {
-    // Only numbers core listed, each once, as core's own keys.
-    const item = threads[thread - 1];
-    const picked = item?.thread;
-    const line = shownLine(text);
-    if (
-      thread < 1 ||
-      item === undefined ||
-      picked === undefined ||
-      seen.has(thread) ||
-      line === null
-    ) {
-      return [];
+  return output.threads.flatMap(
+    ({ thread, title, summary }): HomeBriefEntry[] => {
+      // Only numbers core listed, each once, as core's own keys.
+      const item = threads[thread - 1];
+      const picked = item?.thread;
+      if (
+        thread < 1 ||
+        item === undefined ||
+        picked === undefined ||
+        seen.has(thread)
+      ) {
+        return [];
+      }
+      const { latest, parsed } = item;
+      const at = new Date(latest.about.at).toISOString();
+      const prior = priorReplies.get(picked.key);
+      const unchanged =
+        prior !== undefined &&
+        prior.at === at &&
+        prior.messages === picked.messages &&
+        prior.cites[0]?.key === picked.cites[0];
+      const cleanTitle = unchanged
+        ? prior.text
+        : shownBounded(
+            title,
+            homeBriefLimits.maxReplyTitleLength,
+            homeBriefLimits.maxEntryLength
+          );
+      if (cleanTitle === null) {
+        return [];
+      }
+      const cleanSummary = unchanged
+        ? prior.summary
+        : shownBounded(
+            summary,
+            homeBriefLimits.maxSummaryLength,
+            homeBriefLimits.maxSummaryLength * 2
+          );
+      seen.add(thread);
+      return [
+        {
+          kind: "reply",
+          key: picked.key,
+          text: cleanTitle,
+          at,
+          from: mailSenderOf(parsed.from, latest.about.from),
+          subject: shownLine(
+            latest.about.title,
+            homeBriefLimits.maxSubjectLength
+          ),
+          summary: cleanSummary,
+          mailUrl: mailUrlOf(
+            picked.connection,
+            latest.about.thread,
+            parsed.link
+          ),
+          messages: picked.messages,
+          cites: picked.cites.map((key) => ({
+            key,
+            connectionId: picked.connection.id,
+          })),
+        },
+      ];
     }
-    seen.add(thread);
-    const { latest } = item;
-    return [
-      {
-        kind: "reply",
-        key: picked.key,
-        text: line,
-        at: new Date(latest.about.at).toISOString(),
-        from: mailSenderOf(item.text, latest.about.from),
-        subject: shownLine(
-          latest.about.title,
-          homeBriefLimits.maxSubjectLength
-        ),
-        snippet: snippetOf(item.text),
-        messages: picked.messages,
-        cites: picked.cites.map((key) => ({
-          key,
-          connectionId: picked.connection.id,
-        })),
-      },
-    ];
-  });
+  );
 };
 
 /**
@@ -1583,8 +1853,9 @@ export const makeHomeBrief = async (
   env: Env,
   person: Identity,
   preferences: HomePreferences,
-  usable: ReadonlyMap<string, ChoosableConnection>,
-  now: Date
+  usable: ReadonlyMap<string, BriefUsableConnection>,
+  now: Date,
+  previous: HomeBrief | null = null
 ): Promise<HomeBrief> => {
   // The brief's one model call is a small one (`models(env).small`: the
   // organization's model for small tasks, `smallModelOf`), which has a
@@ -1607,6 +1878,9 @@ export const makeHomeBrief = async (
           {
             id,
             name: connection.name,
+            source: connection.source ?? null,
+            provider: connection.provider ?? null,
+            account: connection.account,
             own: own ?? new Set<string>(),
           },
         ];
@@ -1660,13 +1934,25 @@ export const makeHomeBrief = async (
       (a, b) => Date.parse(b.latest.about.at) - Date.parse(a.latest.about.at)
     )
     .slice(0, shortlistMax);
-  const replies = await repliesOf(env, person, reader, threads, {
-    now: now.toISOString(),
-    timeZone: days.timeZone,
-    own: new Set(chosen.flatMap(({ own }) => [...own])),
-    show: preferences.focusRules,
-    leaveOut: preferences.muteRules,
-  });
+  const priorReplies = new Map<string, ReplyBriefEntry>(
+    (previous?.entries ?? []).flatMap((entry) =>
+      entry.kind === "reply" ? [[entry.key, entry] as const] : []
+    )
+  );
+  const replies = await repliesOf(
+    env,
+    person,
+    reader,
+    threads,
+    {
+      now: now.toISOString(),
+      timeZone: days.timeZone,
+      own: new Set(chosen.flatMap(({ own }) => [...own])),
+      show: preferences.focusRules,
+      leaveOut: preferences.muteRules,
+    },
+    priorReplies
+  );
   const listedMeetings = new Set(meetings.map(({ key }) => key));
   const weighedThreads = new Set(threads);
   return {
