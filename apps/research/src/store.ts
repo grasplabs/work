@@ -128,6 +128,12 @@ const retainUntil = (record: StudyInterview) =>
   record.createdAt + record.invite.retentionDays * day;
 
 const noInterview = () => interviewErrors.create("interview.closed");
+/** A required recording taken back ends the interview: nothing of it changes after. */
+const refuseWithdrawn = (record: StudyInterview) => {
+  if (requiresRecording(record) && record.recordingConsent === undefined) {
+    throw interviewErrors.create("interview.withdrawn");
+  }
+};
 const unavailable: LabResult = {
   type: "error",
   message: "This interview is no longer available.",
@@ -496,7 +502,8 @@ export class InterviewLab extends DurableObject<Settings> {
     const registrationOpen =
       config.enabled && this.#publicVersions(voiceAgents(voice)).length > 0;
     return {
-      ...this.#catalog.catalog(),
+      // Personas show only while anyone can sign up for one.
+      ...(registrationOpen ? this.#catalog.catalog() : { personas: [] }),
       inviteDays: Math.min(
         labInviteDays,
         this.#catalog.settings().retentionDays
@@ -838,6 +845,7 @@ export class InterviewLab extends DurableObject<Settings> {
       recordingConsent:
         record.notice === noticeFor(record) &&
         record.recordingConsent !== undefined,
+      recorded: (record.recordedMs ?? 0) > 0,
       expiresAt: retainUntil(record),
       ...(record.personaVersion &&
         record.invite.persona && {
@@ -1100,9 +1108,7 @@ export class InterviewLab extends DurableObject<Settings> {
         progress: record.state.progress,
       };
     }
-    if (requiresRecording(record) && record.recordingConsent === undefined) {
-      throw interviewErrors.create("interview.withdrawn");
-    }
+    refuseWithdrawn(record);
     // A close can precede the last upload. Leave the version untouched so
     // the same save can succeed once the first clip is durable.
     if (
@@ -1245,9 +1251,11 @@ export class InterviewLab extends DurableObject<Settings> {
             return await this.#save(who, state, call, now);
           }
           case "approve": {
+            refuseWithdrawn(record);
             return await this.#approve(who, state, call.input, now);
           }
           case "giveFeedback": {
+            refuseWithdrawn(record);
             state.feedback = call.input.trim() || null;
             this.#write(record);
             return { feedback: state.feedback };

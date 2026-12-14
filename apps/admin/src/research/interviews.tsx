@@ -61,7 +61,12 @@ const personaOf = (row: LabRow) =>
 // Whether recording is required or was opted in to, and how much audio is
 // kept: a length, never a promise that it holds the whole conversation.
 const recordingOf = (row: LabRow): string => {
-  const terms = row.recordingRequired === true ? "Required" : "Optional";
+  // Not yet agreed to, an interview is offered on the recorded terms.
+  const terms =
+    (row.recordingRequired ??
+    (row.status === "invited" || row.status === "opened"))
+      ? "Required"
+      : "Optional";
   if (row.status === "invited" || row.status === "opened") {
     return terms;
   }

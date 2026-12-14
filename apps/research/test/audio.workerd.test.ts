@@ -292,10 +292,12 @@ describe("Research recordings", () => {
         },
       },
     });
+    // Back on the link, the page knows audio of the interview is kept already.
     await expect(
       success(await post(browser, "session", {}))
     ).resolves.toMatchObject({
       recordingConsent: true,
+      recorded: true,
     });
   });
 
@@ -365,6 +367,7 @@ describe("Research recordings", () => {
       success(await post(browser, "session", {}))
     ).resolves.toMatchObject({
       recordingConsent: false,
+      recorded: false,
     });
     await expect(manage({ action: "read", id })).resolves.toMatchObject({
       interview: {
@@ -407,9 +410,38 @@ describe("Research recordings", () => {
     await expect(completion.json()).resolves.toMatchObject({
       code: "interview.withdrawn",
     });
+    const revision = await factRevision(fact);
+    const refused = await Promise.all(
+      [
+        { action: "approve", input: [{ id: fact.id, revision }] },
+        { action: "giveFeedback", input: "Great" },
+      ].map(async (request) => {
+        const response = await post(browser, "interview", request);
+        return await response.json();
+      })
+    );
+    expect(refused).toMatchObject([
+      { code: "interview.withdrawn" },
+      { code: "interview.withdrawn" },
+    ]);
     await expect(
       success(await post(browser, "interview", { action: "delete" }))
     ).resolves.toMatchObject({ deleted: true });
+  });
+
+  it("keeps an optional-recording interview going after its audio is removed", async () => {
+    const browser = await begin(false);
+    await success(
+      await post(browser, "interview", { action: "removeRecording" })
+    );
+    await expect(
+      success(
+        await post(browser, "interview", {
+          action: "giveFeedback",
+          input: "Great",
+        })
+      )
+    ).resolves.toMatchObject({ feedback: "Great" });
   });
 
   it("keeps a call exclusive through uploads and heartbeats until the hard deadline", async () => {

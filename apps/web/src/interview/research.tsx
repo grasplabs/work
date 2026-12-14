@@ -52,6 +52,8 @@ export interface ResearchInvite {
   participating?: boolean | undefined;
   /** The server holds their yes to recording, given with the current notice. */
   recordingConsent?: boolean | undefined;
+  /** Audio of this interview is kept already, from an earlier visit. */
+  recorded?: boolean | undefined;
 }
 
 /**

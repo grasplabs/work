@@ -21160,8 +21160,8 @@ msgid "Taking part is optional, and nothing starts before you agree. Grasp uses 
 msgstr "La participation est facultative, et rien ne commence avant votre accord. Grasp utilise ce que vous partagez uniquement pour cette recherche, jamais pour entraîner des modèles d’IA. Dès que vous commencez l’entretien, ElevenLabs traite votre voix et Mistral analyse la transcription. Les prestataires peuvent conserver des copies distinctes jusqu’à 30 jours après le traitement."
 
 #: ../research/client/info.tsx
-msgid "Taking part means being recorded: you agree to it with the rest of the interview. Grasp records both voices during the interview. Muting stops recording your microphone. Stephen’s voice is still recorded. The sound check, guide and pauses are excluded. A sign shows while recording is on."
-msgstr "Participer implique d’être enregistré : vous l’acceptez avec le reste de l’entretien. Grasp enregistre les deux voix pendant l’entretien. Quand vous coupez votre micro, il n’est plus enregistré. La voix de Stephen reste enregistrée. Le test du son, la visite guidée et les pauses ne sont pas enregistrés. Un signal s’affiche tant que l’enregistrement est actif."
+msgid "Taking part means being recorded: you confirm it with its own tick box before the interview starts. Grasp records both voices during the interview. Muting stops recording your microphone. Stephen’s voice is still recorded. The sound check, guide and pauses are excluded. A sign shows while recording is on."
+msgstr "Participer implique d’être enregistré : vous le confirmez avec une case à cocher distincte avant le début de l’entretien. Grasp enregistre les deux voix pendant l’entretien. Quand vous coupez votre micro, il n’est plus enregistré. La voix de Stephen reste enregistrée. Le test du son, la visite guidée et les pauses ne sont pas enregistrés. Un signal s’affiche tant que l’enregistrement est actif."
 
 #: src/routes/_shell.connect-microsoft.tsx
 msgid "Taking you to the Microsoft sign-in…"

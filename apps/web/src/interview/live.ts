@@ -18,7 +18,13 @@ import {
 } from "./api.ts";
 import type { Refused } from "./api.ts";
 import { beforeLeave } from "./kept.ts";
-import { recordingRequired, recordVoice } from "./research-audio.ts";
+import { micMuted } from "./mic.ts";
+import {
+  readyToRecord,
+  recordable,
+  recordingRequired,
+  recordVoice,
+} from "./research-audio.ts";
 import { leadsIn, summaryChars } from "./summary-words.ts";
 
 // The interview held as one live conversation with Grasp's ElevenLabs
@@ -48,9 +54,11 @@ import { leadsIn, summaryChars } from "./summary-words.ts";
 // Consented Research audio goes to its own private service (research-audio.ts). The SDK and the
 // audio transport it brings are loaded when a conversation begins, never
 // with the page: they are large, and only a talk needs them. Where the
-// recording is required, a spoken conversation is joined only once its
-// recording runs, and ends at once, quietly, when the recording fails: the
-// page pauses on the recorder's own failure, and nothing is said unrecorded.
+// recording is required, none is opened where it can't run, and a spoken
+// conversation is joined only once its recording runs: until then their
+// microphone is muted, his voice silent and the page told nothing, and it
+// ends at once, quietly, when the recording fails. The page pauses on the
+// recorder's own failure, and nothing is said, heard or kept unrecorded.
 
 /** What the session says Stephen is doing. */
 export type LiveDoing =
@@ -308,11 +316,46 @@ const noOpening: AgentOpening = { line: null, note: null };
  */
 export const joinAgent = async (
   join: VoiceSessionJoin,
-  on: LiveHandlers,
+  page: LiveHandlers,
   textOnly: boolean,
   start?: StartAgent,
   opening: AgentOpening = noOpening
 ): Promise<Live | null> => {
+  const recorded = !textOnly && recordingRequired();
+  /** What the page is told while the recording it needs doesn't run yet: told once it does, never if it doesn't. */
+  let unrecorded: (() => void)[] | null = recorded ? [] : null;
+  const later =
+    <A extends unknown[]>(tell: (...args: A) => void) =>
+    (...args: A): void => {
+      if (unrecorded === null) {
+        tell(...args);
+      } else {
+        unrecorded.push(() => {
+          tell(...args);
+        });
+      }
+    };
+  const on: LiveHandlers = {
+    segment: later(page.segment),
+    doing: later(page.doing),
+    part: later(page.part),
+    note: (noted) => {
+      if (unrecorded === null) {
+        return page.note(noted);
+      }
+      unrecorded.push(() => {
+        page.note(noted);
+      });
+      return tookIt;
+    },
+    ended: later(page.ended),
+    finished: later(page.finished),
+    notThem: later(page.notThem),
+    discard: later(page.discard),
+    stopped: later(page.stopped),
+    typeInstead: later(page.typeInstead),
+    failed: later(page.failed),
+  };
   let closed = false;
   let recording: ReturnType<typeof recordVoice> = null;
   /** The conversation as heard here: what his notes are checked against. */
@@ -729,9 +772,15 @@ export const joinAgent = async (
       // same hang-up before telling core to settle this conversation.
       await closing;
     };
-    if (!textOnly && recordingRequired()) {
-      // Recorded from the start, the microphone in it until the loop says it is held (`record`).
-      recording = recordVoice(conversation, join.pass, false, () => {
+    if (recorded) {
+      // Dropped as it started: nothing to record.
+      if (closed) {
+        return null;
+      }
+      // Nothing is heard, either way, until it records.
+      conversation.setMicMuted(true);
+      conversation.setVolume({ volume: 0 });
+      recording = recordVoice(conversation, join.pass, micMuted(), () => {
         if (recordingRequired()) {
           void close();
         }
@@ -739,6 +788,13 @@ export const joinAgent = async (
       if ((await recording?.started) !== true) {
         await close();
         return null;
+      }
+      conversation.setMicMuted(micMuted());
+      conversation.setVolume({ volume: 1 });
+      const told = unrecorded ?? [];
+      unrecorded = null;
+      for (const tell of told) {
+        tell();
       }
     }
     // Long without a word or a key from them, however the turns went: it stops for now too.
@@ -965,7 +1021,10 @@ const leaveWarmLive = (): void => {
  * was let go of (`letGoOnce`).
  */
 export const warmLive = (request: OpenRequest, textOnly = false): void => {
-  if (!textOnly && typeof RTCPeerConnection === "undefined") {
+  if (
+    !textOnly &&
+    (typeof RTCPeerConnection === "undefined" || !recordable())
+  ) {
     return;
   }
   const key = warmKeyOf(request, textOnly);
@@ -1065,6 +1124,11 @@ export const joinLive = async (
 ): Promise<Live | Refused | null> => {
   // Spoken it needs WebRTC; typed, only a WebSocket, which every browser has.
   if (!textOnly && typeof RTCPeerConnection === "undefined") {
+    return null;
+  }
+  // Spoken where its recording can't start, none is opened: the recording fails, and the page pauses.
+  if (!textOnly && !readyToRecord()) {
+    forgetWarmLive();
     return null;
   }
   // Asked ahead as the guide ended, it is there already; else core is asked now.

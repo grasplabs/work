@@ -30,7 +30,7 @@ import type {
   LiveSegment,
   StartAgent,
 } from "./live.ts";
-import { hangUp, reachMic } from "./mic.ts";
+import { hangUp, muteMic, reachMic } from "./mic.ts";
 import { freshProgress } from "./progress.ts";
 import { configureRecording } from "./research-audio.ts";
 import { agentSdkLoaded } from "./test-agent-sdk.ts";
@@ -82,11 +82,11 @@ const faked = () => {
       sendUserActivity: () => {
         // Nobody is told they type here.
       },
-      setMicMuted: () => {
-        started.sound.push("muted");
+      setMicMuted: (muted: boolean) => {
+        started.sound.push(muted ? "muted" : "unmuted");
       },
-      setVolume: () => {
-        started.sound.push("volume");
+      setVolume: ({ volume }: { volume: number }) => {
+        started.sound.push(`volume ${volume}`);
       },
       getOutputVolume: () => 0.25,
       endSession: async () => {
@@ -259,19 +259,27 @@ const recordable = async () => {
   return { connection, voice, batch };
 };
 
-/** Starts a spoken conversation with `connection` in it, and counts its hang-ups. */
-const spokenWith = (connection: object) => {
-  const { start } = faked();
+/**
+ * Starts a spoken conversation with `connection` in it, and counts its hang-ups. `starting` runs
+ * as the SDK connects, before it hands the conversation over.
+ */
+const spokenWith = (
+  connection: object,
+  starting?: (options: Options) => void
+) => {
+  const { start, started } = faked();
   const hungUp = { times: 0 };
-  const withConnection: StartAgent = async (options) =>
-    Object.assign(await start(options), {
+  const withConnection: StartAgent = async (options) => {
+    starting?.(options);
+    return Object.assign(await start(options), {
       connection,
       endSession: async () => {
         hungUp.times += 1;
         await Promise.resolve();
       },
     });
-  const { on, ends } = handlers();
+  };
+  const { on, ends, segments, poses } = handlers();
   const joining = joinAgent(
     {
       conversationToken: "token",
@@ -283,7 +291,7 @@ const spokenWith = (connection: object) => {
     false,
     withConnection
   );
-  return { joining, hungUp, ends };
+  return { joining, hungUp, ends, started, segments, poses };
 };
 
 /** A line of the conversation, as the SDK tells one. */
@@ -504,7 +512,7 @@ describe("the live interview with the ElevenLabs agent", () => {
     expect({
       typing: typing.started.sound,
       spoken: spoken.started.sound,
-    }).toStrictEqual({ typing: [], spoken: ["muted", "volume"] });
+    }).toStrictEqual({ typing: [], spoken: ["muted", "volume 0"] });
   });
 
   it("hands the loop each part he goes to, his pass over the other areas of their work included, and none it doesn't know", async () => {
@@ -976,6 +984,118 @@ describe("the live interview with the ElevenLabs agent", () => {
     expect({ hungUp: hungUp.times, ends }).toStrictEqual({
       hungUp: 1,
       ends: [],
+    });
+  });
+
+  it("plays, hears and tells nothing of a conversation until its required recording runs, then tells what it held", async () => {
+    const { connection, batch } = await recordable();
+    configureRecording(async () => {
+      await Promise.resolve();
+    }, true);
+    const { joining, started, segments, poses } = spokenWith(connection);
+    await vi.advanceTimersByTimeAsync(200);
+    started.options?.onModeChange?.({ mode: "speaking" });
+    started.options?.onMessage?.(lineOf("agent", "Hi Tim, how is your week?"));
+    const held = {
+      sound: [...started.sound],
+      segments: segments.length,
+      poses: [...poses],
+    };
+    batch();
+    await expect(joining).resolves.not.toBeNull();
+    expect({
+      held,
+      sound: started.sound,
+      told: segments.map(({ text }) => text),
+      poses,
+    }).toStrictEqual({
+      held: { sound: ["muted", "volume 0"], segments: 0, poses: [] },
+      sound: ["muted", "volume 0", "unmuted", "volume 1"],
+      told: ["Hi Tim, how is your week?"],
+      poses: ["speaking"],
+    });
+  });
+
+  it("keeps their microphone muted once the recording runs when they joined muted", async () => {
+    const { connection, batch } = await recordable();
+    configureRecording(async () => {
+      await Promise.resolve();
+    }, true);
+    muteMic(true);
+    onTestFinished(() => {
+      muteMic(false);
+    });
+    const { joining, started } = spokenWith(connection);
+    await vi.advanceTimersByTimeAsync(200);
+    batch();
+    await expect(joining).resolves.not.toBeNull();
+    expect(started.sound).toStrictEqual([
+      "muted",
+      "volume 0",
+      "muted",
+      "volume 1",
+    ]);
+  });
+
+  it("tells nothing of a conversation whose required recording fails as it starts", async () => {
+    const { connection, voice } = await recordable();
+    configureRecording(async () => {
+      await Promise.resolve();
+    }, true);
+    const { joining, hungUp, ends, started, segments, poses } =
+      spokenWith(connection);
+    await vi.advanceTimersByTimeAsync(200);
+    started.options?.onModeChange?.({ mode: "speaking" });
+    started.options?.onMessage?.(lineOf("agent", "Hi Tim, how is your week?"));
+    voice.dispatchEvent(new Event("ended"));
+    await expect(joining).resolves.toBeNull();
+    await vi.advanceTimersByTimeAsync(1000);
+    expect({
+      hungUp: hungUp.times,
+      ends,
+      segments,
+      poses,
+    }).toStrictEqual({ hungUp: 1, ends: [], segments: [], poses: [] });
+  });
+
+  it("records nothing of a conversation that dropped as it started", async () => {
+    const { connection } = await recordable();
+    configureRecording(async () => {
+      await Promise.resolve();
+    }, true);
+    const { joining, ends } = spokenWith(connection, (options) => {
+      options.onDisconnect?.({ reason: "agent" });
+    });
+    await vi.advanceTimersByTimeAsync(0);
+    await expect(joining).resolves.toBeNull();
+    expect(ends).toStrictEqual([]);
+  });
+
+  it("opens no conversation for a required recording that can't start here", async () => {
+    await recordable();
+    configureRecording(async () => {
+      await Promise.resolve();
+    }, true);
+    vi.stubGlobal("RTCPeerConnection", vi.fn<() => void>());
+    // A browser without the processor a capture runs in.
+    vi.stubGlobal("AudioWorkletNode", null);
+    const { asked } = voiceCore();
+    const live = await joinLive(
+      {
+        event: "start",
+        locale: "en",
+        facts: [],
+        phase: "open",
+        minutes: 0,
+        adding: false,
+        before: [],
+      },
+      handlers().on,
+      false
+    );
+    expect({ live, asked: askedNames(asked) }).toStrictEqual({
+      live: null,
+      asked: [],
     });
   });
 

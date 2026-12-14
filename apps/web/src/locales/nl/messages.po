@@ -15778,7 +15778,7 @@ msgstr "Openstaande facturen in de boekhouding, met hun vervaldatum."
 
 #: ../research/client/interview.tsx
 msgid "Open it on a phone or computer with a microphone, in a quiet place. Read what happens with your interview and its recording, then agree to start."
-msgstr "Open het op een telefoon of computer met een microfoon, op een rustige plek. Lees wat er met je interview en de opname gebeurt en ga dan akkoord om te beginnen."
+msgstr "Open hem op een telefoon of computer met een microfoon, op een rustige plek. Lees wat er met je interview en de opname gebeurt en ga dan akkoord om te beginnen."
 
 #: src/connections/connection-audience.tsx
 msgid "Open it to them"
@@ -21160,8 +21160,8 @@ msgid "Taking part is optional, and nothing starts before you agree. Grasp uses 
 msgstr "Meedoen is vrijwillig, en er begint niets voordat je akkoord gaat. Grasp gebruikt wat je deelt alleen voor dit onderzoek, nooit om AI-modellen te trainen. Zodra je het interview start, verwerkt ElevenLabs je stem en beoordeelt Mistral het transcript. Aanbieders kunnen na verwerking nog maximaal 30 dagen aparte kopieën bewaren."
 
 #: ../research/client/info.tsx
-msgid "Taking part means being recorded: you agree to it with the rest of the interview. Grasp records both voices during the interview. Muting stops recording your microphone. Stephen’s voice is still recorded. The sound check, guide and pauses are excluded. A sign shows while recording is on."
-msgstr "Meedoen betekent opgenomen worden: daar ga je mee akkoord samen met de rest van het interview. Grasp neemt tijdens het interview beide stemmen op. Dempen stopt de opname van je microfoon. De stem van Stephen wordt nog wel opgenomen. De geluidscheck, de rondleiding en pauzes worden niet opgenomen. Zolang er wordt opgenomen, zie je een teken."
+msgid "Taking part means being recorded: you confirm it with its own tick box before the interview starts. Grasp records both voices during the interview. Muting stops recording your microphone. Stephen’s voice is still recorded. The sound check, guide and pauses are excluded. A sign shows while recording is on."
+msgstr "Meedoen betekent opgenomen worden: dat bevestig je met een eigen vinkje voordat het interview begint. Grasp neemt tijdens het interview beide stemmen op. Dempen stopt de opname van je microfoon. De stem van Stephen wordt nog wel opgenomen. De geluidscheck, de rondleiding en pauzes worden niet opgenomen. Zolang er wordt opgenomen, zie je een teken."
 
 #: src/routes/_shell.connect-microsoft.tsx
 msgid "Taking you to the Microsoft sign-in…"

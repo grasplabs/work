@@ -354,6 +354,7 @@ describe("Research catalog", () => {
           storage.kv.put("settings", settings);
           if (published !== undefined) {
             storage.kv.put("content:interview", { published });
+            storage.kv.put("content:guide", { published });
           }
           const reopened = new ResearchCatalogStore(storage);
           const expected = {
@@ -361,6 +362,7 @@ describe("Research catalog", () => {
             publicRegistration: published === true,
           };
           expect(reopened.settings()).toStrictEqual(expected);
+          expect([...storage.kv.list({ prefix: "content:" })]).toHaveLength(0);
           expect(
             reopened.manage({ action: "settings", expected, settings })
           ).toStrictEqual({ type: "done" });

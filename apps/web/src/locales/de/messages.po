@@ -15778,7 +15778,7 @@ msgstr "Offene Rechnungen in der Buchhaltung, mit ihren Fälligkeitsdaten."
 
 #: ../research/client/interview.tsx
 msgid "Open it on a phone or computer with a microphone, in a quiet place. Read what happens with your interview and its recording, then agree to start."
-msgstr "Öffne es auf einem Handy oder Computer mit Mikrofon, an einem ruhigen Ort. Lies, was mit deinem Interview und seiner Aufnahme passiert, und stimm dann zu, um zu beginnen."
+msgstr "Öffne ihn auf einem Handy oder Computer mit Mikrofon, an einem ruhigen Ort. Lies, was mit deinem Interview und seiner Aufnahme passiert, und stimm dann zu, um zu beginnen."
 
 #: src/connections/connection-audience.tsx
 msgid "Open it to them"
@@ -20787,7 +20787,7 @@ msgstr "Beenden und Aufnahmen löschen"
 
 #: src/interview/research.tsx
 msgid "Stop and end interview"
-msgstr "Beenden und Interview abschließen"
+msgstr "Stoppen und Interview beenden"
 
 #: src/interview/research.tsx
 msgid "Stop recording"
@@ -21160,8 +21160,8 @@ msgid "Taking part is optional, and nothing starts before you agree. Grasp uses 
 msgstr "Die Teilnahme ist freiwillig, und nichts beginnt, bevor du zustimmst. Grasp nutzt, was du teilst, nur für diese Forschung und nie zum Trainieren von KI-Modellen. Sobald du das Interview startest, verarbeitet ElevenLabs deine Stimme und Mistral prüft das Transkript. Die Anbieter können eigene Kopien nach der Verarbeitung bis zu 30 Tage aufbewahren."
 
 #: ../research/client/info.tsx
-msgid "Taking part means being recorded: you agree to it with the rest of the interview. Grasp records both voices during the interview. Muting stops recording your microphone. Stephen’s voice is still recorded. The sound check, guide and pauses are excluded. A sign shows while recording is on."
-msgstr "Teilnehmen heißt aufgenommen werden: Du stimmst dem zusammen mit dem Rest des Interviews zu. Grasp nimmt während des Interviews beide Stimmen auf. Stummschalten stoppt die Aufnahme deines Mikrofons. Stephens Stimme wird weiterhin aufgenommen. Der Tontest, die Einführung und Pausen werden nicht aufgenommen. Solange die Aufnahme läuft, siehst du ein Zeichen."
+msgid "Taking part means being recorded: you confirm it with its own tick box before the interview starts. Grasp records both voices during the interview. Muting stops recording your microphone. Stephen’s voice is still recorded. The sound check, guide and pauses are excluded. A sign shows while recording is on."
+msgstr "Teilnehmen heißt aufgenommen werden: Das bestätigst du mit einem eigenen Häkchen, bevor das Interview beginnt. Grasp nimmt während des Interviews beide Stimmen auf. Stummschalten stoppt die Aufnahme deines Mikrofons. Stephens Stimme wird weiterhin aufgenommen. Der Tontest, die Einführung und Pausen werden nicht aufgenommen. Solange die Aufnahme läuft, siehst du ein Zeichen."
 
 #: src/routes/_shell.connect-microsoft.tsx
 msgid "Taking you to the Microsoft sign-in…"

@@ -484,6 +484,7 @@ describe("Grasp Research sessions", () => {
     await expect(
       enroll({ ...request, version: invite.version })
     ).resolves.toMatchObject({ status: 400 });
+    const closed = JSON.stringify(await catalog());
     await manage({
       action: "settings",
       settings: {
@@ -497,8 +498,19 @@ describe("Grasp Research sessions", () => {
       registrationOpen: true,
       turnstileSiteKey: "test-site",
     });
-    expect(JSON.stringify(publicData)).not.toContain(role.background);
-    expect(JSON.stringify(publicData)).not.toContain("test-secret");
+    // Its roles show only while anyone can sign up for one, and never what is private to them.
+    const shown = JSON.stringify(publicData);
+    expect({
+      closed: closed.includes(role.name),
+      open: shown.includes(role.name),
+      background: shown.includes(role.background),
+      secret: shown.includes("test-secret"),
+    }).toStrictEqual({
+      closed: false,
+      open: true,
+      background: false,
+      secret: false,
+    });
   });
 
   it("closes registration without recording storage even when verification and mail are configured", async () => {
@@ -1086,6 +1098,7 @@ describe("Grasp Research sessions", () => {
         recordingAvailable: z.literal(true),
         recordingRequired: z.literal(true),
         recordingConsent: z.literal(false),
+        recorded: z.literal(false),
       })
       .parse(session);
     expect(metadata.locale).toBe(invite.locale);

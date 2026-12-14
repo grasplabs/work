@@ -126,8 +126,8 @@ const render = async (
   });
 };
 
-/** The browser's audio: microphones it gives and the notes it plays, counted. */
-const audio = { notes: 0 };
+/** The browser's audio: microphones it gives, the notes it plays and the audio it closes, counted. */
+const audio = { notes: 0, closed: 0 };
 const FakeAudioContext = function FakeAudioContext() {
   const ramp = vi.fn<() => void>();
   return {
@@ -162,6 +162,7 @@ const FakeAudioContext = function FakeAudioContext() {
       await Promise.resolve();
     },
     close: async () => {
+      audio.closed += 1;
       await Promise.resolve();
     },
   };
@@ -862,5 +863,61 @@ describe("research that needs recording", () => {
       recorder: document.body.textContent.includes("recorder:ready"),
       carryOn: document.body.textContent.includes("Continue"),
     }).toStrictEqual({ held: false, recorder: true, carryOn: true });
+  });
+
+  it("pauses on the recording, rather than completes, when they say they are done and none of its audio was kept", async () => {
+    noNetwork();
+    browserMic({ given: true });
+    const host = recordingHost();
+    const { api, asked } = fakeInterview({
+      open: async () => await Promise.resolve(underWay),
+      save: async () => await Promise.resolve({ saved: true, version: 2 }),
+    });
+    await render(api, {
+      participating: true,
+      recording: { host, consent: true, required: true },
+    });
+    await act(async () => {
+      await doneNow();
+    });
+    expect({
+      held: document.body.textContent.includes("Recording stopped working"),
+      person: progressNow().person,
+      completedSaves: asked.filter(
+        ({ method, args }) =>
+          method === "save" &&
+          JSON.stringify(args).includes('"person":"completed"')
+      ).length,
+    }).toStrictEqual({ held: true, person: "incomplete", completedSaves: 0 });
+  });
+
+  it("keeps the audio readied by a press to try again after a delete that didn't go through", async () => {
+    noNetwork();
+    browserMic({ given: true });
+    const host = recordingHost();
+    const { api } = fakeInterview({
+      open: async () => await Promise.resolve(underWay),
+      save: async () => await Promise.resolve({ saved: true, version: 2 }),
+      delete: async () => {
+        await Promise.reject(refusedWith("interview.invalid"));
+        return { deleted: true };
+      },
+    });
+    await render(api, {
+      participating: true,
+      recording: { host, consent: true, required: true },
+    });
+    await openDelete();
+    await press("Delete it");
+    await vi.waitFor(() => {
+      expect(document.body.textContent).toContain("Recording stopped working");
+    });
+    const { closed } = audio;
+    await press("Try again");
+    expect({
+      closed: audio.closed - closed,
+      recorder: document.body.textContent.includes("recorder:ready"),
+      carryOn: document.body.textContent.includes("Continue"),
+    }).toStrictEqual({ closed: 0, recorder: true, carryOn: true });
   });
 });

@@ -16,6 +16,8 @@ import { hangUp, reachMic } from "./mic.ts";
 import {
   configureRecording,
   primeRecording,
+  readyToRecord,
+  recordable,
   recordingSaved,
   recordVoice,
   retryRecording,
@@ -512,6 +514,70 @@ describe("Research voice recording", () => {
       status: read(),
       failures,
     }).toStrictEqual({ started: false, status: "failed", failures: ["pass"] });
+  });
+
+  it("never completes a required recording of which no clip was ever kept, before or after a retry, and pauses on it", async () => {
+    const { conversation, batch, connected } = await setup();
+    const read = statusShown();
+    const { upload, answer } = heldUploads();
+    configureRecording(upload, true);
+    const recording = recordVoice(conversation, "pass", false);
+    await connected;
+    batch();
+    await recording?.started;
+    recording?.stop();
+    answer("pass", false);
+    const uploadFailed = await recordingSaved();
+    retryRecording();
+    const afterRetry = await recordingSaved();
+    const status = read();
+    configureRecording(null);
+    // Another visit kept audio of it already.
+    configureRecording(upload, true, true);
+    expect({
+      uploadFailed,
+      afterRetry,
+      status,
+      keptBefore: await recordingSaved(),
+    }).toStrictEqual({
+      uploadFailed: false,
+      afterRetry: false,
+      status: "failed",
+      keptBefore: true,
+    });
+  });
+
+  it("fails a required recording before a conversation opens where it can't start, and never one that isn't needed", async () => {
+    await setup();
+    const read = statusShown();
+    const { upload } = heldUploads();
+    configureRecording(upload);
+    // A browser without the processor a capture runs in.
+    vi.stubGlobal("AudioWorkletNode", null);
+    const optional = {
+      ready: readyToRecord(),
+      askedAhead: recordable(),
+      status: read(),
+    };
+    configureRecording(upload, true);
+    const noProcessor = { askedAhead: recordable(), ready: readyToRecord() };
+    expect({ optional, noProcessor, status: read() }).toStrictEqual({
+      optional: { ready: true, askedAhead: true, status: "ready" },
+      noProcessor: { askedAhead: false, ready: false },
+      status: "failed",
+    });
+  });
+
+  it("starts a required recording only with the microphone held", async () => {
+    await setup();
+    const { upload } = heldUploads();
+    configureRecording(upload, true);
+    const held = readyToRecord();
+    hangUp();
+    expect({ held, released: readyToRecord() }).toStrictEqual({
+      held: true,
+      released: false,
+    });
   });
 
   it("never holds completion for an optional recording, failed or not", async () => {

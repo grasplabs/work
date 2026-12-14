@@ -91,6 +91,9 @@ export class ResearchCatalogStore {
         if (settings.publicRegistration && interview?.published !== true) {
           kv.put("settings", { ...settings, publicRegistration: false });
         }
+        for (const [key] of kv.list({ prefix: "content:" })) {
+          kv.delete(key);
+        }
       }
       kv.put("catalogVersion", 3);
     });

@@ -712,13 +712,24 @@ describe("Research", () => {
             status: "invited",
             completedAt: null,
           },
+          // A row that doesn’t say, not agreed to yet: required, as its detail says.
+          {
+            ...row,
+            id: "a1000000-0000-4000-8000-000000000015",
+            name: "Eli",
+            status: "opened",
+            completedAt: null,
+          },
         ],
       }),
     });
-    expect(["Ana", "Ben", "Cas", "Dee"].map(recordingCell)).toStrictEqual([
+    expect(
+      ["Ana", "Ben", "Cas", "Dee", "Eli"].map(recordingCell)
+    ).toStrictEqual([
       "Required · 9 min of audio",
       "Optional · no audio kept",
       "Required · no audio yet",
+      "Required",
       "Required",
     ]);
   });

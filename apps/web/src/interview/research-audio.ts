@@ -40,6 +40,8 @@ interface Consent {
    * start or stops working fails it (status `failed`), and the page pauses.
    */
   required: boolean;
+  /** A clip of this interview is kept: one of an earlier visit, or one sent since. */
+  saved: boolean;
   pending: number;
   cancel?: () => void;
   /** Ends the running capture as `stop` does: its last clip is sent. */
@@ -82,22 +84,33 @@ const tellSettled = () => {
 let consent: Consent | null = null;
 /**
  * Records with `upload` from now on, or nothing (null). `required`: the
- * interview can't go on unrecorded (see `Consent.required`).
+ * interview can't go on unrecorded (see `Consent.required`). `saved`: an
+ * earlier visit's audio is kept already.
  */
 export const configureRecording = (
   upload: Upload | null,
-  required = false
+  required = false,
+  saved = false
 ): void => {
   if (consent && consent.upload === upload) {
     consent.required = required;
+    consent.saved ||= saved;
     return;
   }
   if (consent) {
     release(consent);
   }
-  consent = upload && { upload, required, pending: 0 };
+  consent = upload && { upload, required, saved, pending: 0 };
   publish(upload ? "ready" : "off");
   tellSettled();
+};
+
+const fail = (owner: Consent) => {
+  if (owner === consent) {
+    release(owner);
+    publish("failed");
+    tellSettled();
+  }
 };
 
 /** Whether the yes to recording holds that the interview isn't held without it. */
@@ -110,9 +123,9 @@ export const recordingRequired = (): boolean => consent?.required === true;
  */
 export const retryRecording = (): void => {
   if (consent && status === "failed") {
-    const { upload, required } = consent;
+    const { upload, required, saved } = consent;
     release(consent);
-    consent = { upload, required, pending: 0 };
+    consent = { upload, required, saved, pending: 0 };
     publish("ready");
     tellSettled();
   }
@@ -121,8 +134,9 @@ export const retryRecording = (): void => {
 /**
  * Before the interview counts as complete, once its capture stopped (a
  * running one is stopped here): whether every clip was saved. Waits for
- * the uploads still in flight; false once any failed. True whenever the
- * recording isn't required, without waiting.
+ * the uploads still in flight; false once any failed, and false, failing
+ * the recording, when none was ever kept. True whenever the recording
+ * isn't required, without waiting.
  */
 export const recordingSaved = async (): Promise<boolean> => {
   const owner = consent;
@@ -146,7 +160,15 @@ export const recordingSaved = async (): Promise<boolean> => {
       settled.delete(waiter);
     }
   }
-  return owner === consent && status !== "failed";
+  if (owner !== consent || status === "failed") {
+    return false;
+  }
+  // Nothing of it was ever kept: the interview can't be complete, and the page pauses on it.
+  if (!owner.saved) {
+    fail(owner);
+    return false;
+  }
+  return true;
 };
 
 /** The consent's audio, made and asked to run now; in a press, that is what lets it run. */
@@ -184,12 +206,29 @@ export const primeRecording = (): void => {
   }
 };
 
-const fail = (owner: Consent) => {
-  if (owner === consent) {
-    release(owner);
-    publish("failed");
-    tellSettled();
+/** Whether this browser can record at all: audio, with the processor a capture runs in. */
+const canCapture = (): boolean =>
+  typeof AudioContext === "function" && typeof AudioWorkletNode === "function";
+
+/** Whether a spoken conversation may be asked of core ahead: not where the recording it needs can't run. */
+export const recordable = (): boolean => !recordingRequired() || canCapture();
+
+/**
+ * Before a spoken conversation is opened: whether the recording it needs
+ * can start here, the microphone held and the browser able to capture. One
+ * that can't fails now, before a conversation is spent on it. True
+ * whenever none is needed.
+ */
+export const readyToRecord = (): boolean => {
+  const owner = consent;
+  if (owner?.required !== true) {
+    return true;
   }
+  if (status !== "failed" && micStream()?.active === true && canCapture()) {
+    return true;
+  }
+  fail(owner);
+  return false;
 };
 
 const saveClip = async (
@@ -207,6 +246,7 @@ const saveClip = async (
   const timeout = window.setTimeout(onFailure, 30_000);
   try {
     await owner.upload(pass, crypto.randomUUID(), at, wav);
+    owner.saved = true;
   } catch {
     onFailure();
   } finally {

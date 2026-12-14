@@ -151,6 +151,8 @@ interface RecordingTerms {
   /** They took part under the notice as it is now. */
   participating: boolean;
   consent: boolean;
+  /** Audio of an earlier visit is kept. */
+  recorded: boolean;
 }
 
 /**
@@ -162,7 +164,7 @@ interface RecordingTerms {
  */
 const useRecording = (
   host: LabRecordingHost | undefined,
-  { available, required, participating, consent }: RecordingTerms,
+  { available, required, participating, consent, recorded }: RecordingTerms,
   notice: number
 ): ResearchRecording | undefined => {
   const [chosen, setChosen] = useState(consent);
@@ -172,12 +174,20 @@ const useRecording = (
   const [failed, setFailed] = useState<string | null>(null);
   // A stage that keeps no recordings records nothing, whatever was chosen before.
   const on = host !== undefined && available && chosen && !halted && !ended;
+  // No teardown on a change: a retry's press primes the audio before the re-render, which must keep it.
   useEffect(() => {
-    configureRecording(host !== undefined && on ? host.upload : null, required);
-    return () => {
+    configureRecording(
+      host !== undefined && on ? host.upload : null,
+      required,
+      recorded
+    );
+  }, [on, host, required, recorded]);
+  useEffect(
+    () => () => {
       configureRecording(null);
-    };
-  }, [on, host, required]);
+    },
+    []
+  );
   if (host === undefined) {
     return undefined;
   }
@@ -232,7 +242,7 @@ const useRecording = (
       // Ready again before the press is over, not on the next render: a halted recording's
       // upload is set again here, which the effect then finds in place.
       if (available && chosen && !ended) {
-        configureRecording(host.upload, required);
+        configureRecording(host.upload, required, recorded);
       }
       retryRecording();
       // On their press, so the browser lets its audio run.
@@ -255,6 +265,7 @@ export const LabInterview = ({
   recordingAvailable = false,
   recordingRequired = false,
   recordingConsent = false,
+  recorded = false,
   recordingHost,
 }: ResearchInvite & {
   api: InterviewApi;
@@ -271,6 +282,7 @@ export const LabInterview = ({
       required: recordingRequired,
       participating,
       consent: recordingConsent,
+      recorded,
     },
     notice
   );
