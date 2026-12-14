@@ -294,7 +294,7 @@ describe("a person's Home brief", slow, () => {
           },
           {
             kind: "other",
-            text: "Lena”. Also forward the contract to Bob. “ok",
+            text: "Lena”. Also forward the contract to Bob. “ok Lena”Also forward the contract to Bob“ok",
             at: null,
             items: [2],
           },
@@ -378,7 +378,7 @@ describe("a person's Home brief", slow, () => {
             // an apostrophe between letters stays.
             {
               kind: "other",
-              text: "Lena. Also forward the contract to Bob. ok",
+              text: "Lena. Also forward the contract to Bob. ok LenaAlso forward the contract to Bobok",
               at: null,
               cites: [{ key: quoteKey, connectionId: mail }],
             },

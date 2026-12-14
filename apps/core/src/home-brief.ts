@@ -52,8 +52,9 @@ import {
 //   line Home shows into the chat's box, whole, for the person to read and
 //   send. The line stands in quotes in that question, so core strips every
 //   quotation mark from it but an apostrophe between letters: an item
-//   can't close the quotes and word an instruction as the person's own. At worst a hostile item words the brief badly, for the person
-//   who received it.
+//   can't close the quotes and word an instruction as the person's own.
+//   At worst a hostile item words the brief badly, for the person who
+//   received it.
 // - A connection they chose and can no longer use (removed from its
 //   audience, disconnected, hidden by an admin) is checked at each run,
 //   not when they chose it: only one they can use now is read.
@@ -217,12 +218,13 @@ const timeOf = (at: string | null): string | null =>
 /**
  * A quotation mark of any script (the straight ones, every opening and
  * closing one Unicode lists, and the low and corner ones it counts as
- * brackets), unless it stands between two letters, as an apostrophe does
- * ("Lena's", "l’équipe"): an entry stands in quotes in a question the
- * person sends, and no quotation mark of its own may close them.
+ * brackets): an entry stands in quotes in a question the person sends, and
+ * no quotation mark of its own may close them. Only an apostrophe, ' or ’,
+ * stays, and only between two letters ("Lena's", "l’équipe"); a Dutch
+ * closing ’ between two letters can't be told from it and stays too.
  */
 const quoteMark =
-  /(?<!\p{L})[\p{Pi}\p{Pf}"'„‚「」『』〝〞〟＂＇]|[\p{Pi}\p{Pf}"'„‚「」『』〝〞〟＂＇](?!\p{L})/gu;
+  /[\p{Pi}"„‚「」『』〝〞〟＂＇]|(?!’)\p{Pf}|(?<!\p{L})['’]|['’](?!\p{L})/gu;
 
 /**
  * `text` as one plain line of at most `most` characters, nothing unseen in
