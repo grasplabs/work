@@ -967,6 +967,16 @@ const plantWorld = async () => {
     text: `Supplier contract ${sharedWord} ${syncMarker}`,
     readers: { kind: "owner", personId: holder },
     group: { producer: "sync", id: syncConnection },
+    // What a personal mail sync keeps with it: theirs alone too.
+    about: {
+      at: new Date().toISOString(),
+      title: `Supplier contract ${syncMarker}`,
+      thread: `thread-${syncMarker}`,
+      sent: false,
+      to: [],
+      automated: false,
+      from: null,
+    },
   });
   ownerIds.push(syncId);
   const goneSyncId = await add(

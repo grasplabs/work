@@ -124,4 +124,85 @@ describe("private facts on the current source", () => {
     await own.eraseSource({ source: erased, reason: "deleted" });
     await expect(remaining()).resolves.toStrictEqual([]);
   });
+
+  it("lists a reader's own sources by the time their facts name, of one kind, latest first, page by page, and nothing of anyone else's", async () => {
+    const person = unique("person");
+    const other = unique("person");
+    const own = env.BRAIN_STORE.getByName(`person:${person}`);
+    const group = unique("sync:calendar");
+    const add = async (source: string, facts: typeof about | typeof mail) =>
+      await own.addSource({
+        source: `${group}/${source}`,
+        group,
+        about: facts,
+        change: unique("read"),
+        text: facts.title,
+        access: { kind: "owner" as const, person },
+      });
+    const mail = {
+      at: "2026-12-01T09:00:00Z",
+      title: "Contract",
+      thread: "t",
+      sent: false,
+      to: [],
+      automated: false,
+      from: null,
+    };
+    await add("early", { ...about, at: "2026-12-01T08:00:00Z" });
+    await add("late", { ...about, at: "2026-12-01T11:00:00+01:00" });
+    await add("before", { ...about, at: "2026-11-30T23:59:59Z" });
+    await add("until", { ...about, at: "2026-12-02T00:00:00Z" });
+    await add("mail", mail);
+    const window = {
+      reader: readerOf(person),
+      kind: "event" as const,
+      prefixes: [`${group}/`],
+      from: new Date("2026-12-01T00:00:00Z"),
+      until: new Date("2026-12-02T00:00:00Z"),
+    };
+
+    const all = await own.listAbout(window);
+    const first = await own.listAbout({ ...window, limit: 1 });
+    const [last] = first.sources;
+    const rest =
+      last === undefined
+        ? undefined
+        : await own.listAbout({
+            ...window,
+            after: { at: new Date(last.about.at), source: last.source },
+          });
+    const mails = await own.listAbout({ ...window, kind: "mail" });
+    const theirs = await called(
+      own.listAbout({ ...window, reader: readerOf(other) })
+    ).catch(String);
+
+    expect({
+      all: all.sources.map(({ source, version, about: facts }) => [
+        source,
+        version,
+        facts.at,
+      ]),
+      first: {
+        sources: first.sources.map(({ source }) => source),
+        more: first.more,
+      },
+      rest: rest?.sources.map(({ source }) => source),
+      mails: mails.sources.map(({ about: facts }) => facts),
+      theirs,
+    }).toStrictEqual({
+      all: [
+        [`${group}/late`, 1, "2026-12-01T11:00:00+01:00"],
+        [`${group}/early`, 1, "2026-12-01T08:00:00Z"],
+      ],
+      first: { sources: [`${group}/late`], more: true },
+      rest: [`${group}/early`],
+      mails: [mail],
+      // Another person's own store answers only them.
+      theirs: String(
+        new Error(
+          "The Brain refused it: this store answers only the person whose it is"
+        )
+      ),
+    });
+  });
 });

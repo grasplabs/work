@@ -2196,6 +2196,80 @@ export const listSyncedSourcesAs = async (
     after
   );
 
+/** Where a page of a listing by what sources are about starts. */
+export interface AboutAfter {
+  at: Date;
+  source: SourceRef;
+}
+
+const aboutAfterSchema = z.strictObject({
+  at: z.date(),
+  source: sourceRefSchema,
+});
+
+/** A synced source, as a listing by what it is about names it. */
+export interface AboutSource {
+  source: SourceRef;
+  /** Its current version, the one its facts were read with. */
+  version: number;
+  about: SyncAbout;
+}
+
+/**
+ * A page of what the syncs of connection `connectionId` kept for the
+ * member `personId` alone whose facts are of `kind` and whose time is at
+ * or after `from` and before `until`, latest first, after `after` when
+ * given. Facts are kept only in a person's own store, of their own
+ * personal syncs, so only that store is asked, and only what the Brain's
+ * own rule lets them read is listed: naming a connection grants nothing.
+ * Refused once they are no longer a member; fails when their store does,
+ * as an empty page would read as a day with nothing in it.
+ */
+export const listAboutAs = async (
+  env: BrainEnv & ReaderEnv,
+  personId: string,
+  connectionId: string,
+  wanted: {
+    kind: "mail" | "event";
+    from: Date;
+    until: Date;
+    after?: AboutAfter;
+  }
+): Promise<{ sources: AboutSource[]; next: AboutAfter | null }> => {
+  const after =
+    wanted.after === undefined
+      ? undefined
+      : checked(aboutAfterSchema, wanted.after);
+  const reader = await personReaderOf(env, personId);
+  const own = ownBrainOf(env, reader);
+  if (own === undefined) {
+    return { sources: [], next: null };
+  }
+  const { sources, more } = await own.listAbout({
+    reader,
+    kind: wanted.kind,
+    prefixes: [`sync:${checked(connectionIdSchema, connectionId)}/`],
+    from: wanted.from,
+    until: wanted.until,
+    ...(after === undefined
+      ? {}
+      : { after: { at: after.at, source: sourceKeyOf(after.source) } }),
+  });
+  const listed = sources.map(({ source, version, about }) => ({
+    source: sourceRefOf(source),
+    version,
+    about,
+  }));
+  const last = listed.at(-1);
+  return {
+    sources: listed,
+    next:
+      more && last !== undefined
+        ? { at: new Date(last.about.at), source: last.source }
+        : null,
+  };
+};
+
 /** A version of a source, as a listing names it. */
 export interface ListedVersion {
   version: number;

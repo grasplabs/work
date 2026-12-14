@@ -2730,6 +2730,86 @@ export const coreProbes = {
     );
     return asked;
   },
+  listAboutAs: async ({ personId, hiddenVersions, markers }) => {
+    const list = async (
+      name: string,
+      connectionId: string,
+      kind: "mail" | "event",
+      after?: { at: Date; source: SourceRef },
+      as = personId
+    ) =>
+      await answer(
+        name,
+        async () =>
+          await coreBrain.listAboutAs(env, as, connectionId, {
+            kind,
+            from: new Date(0),
+            until: pastAll,
+            ...(after === undefined ? {} : { after }),
+          })
+      );
+    // The connections the hidden versions were synced from: what the
+    // reader may read of each by what it is about, and nothing of those.
+    const connections = [
+      ...new Set(
+        hiddenVersions.flatMap(({ source }) =>
+          source.producer === "sync"
+            ? [source.id.slice(0, source.id.indexOf("/"))]
+            : []
+        )
+      ),
+    ];
+    const asked: Answer[] = [];
+    for (const [index, connectionId] of connections.entries()) {
+      for (const kind of ["mail", "event"] as const) {
+        asked.push(
+          // oxlint-disable-next-line no-await-in-loop -- one listing at a time
+          await list(`hidden ${kind} of ${index}`, connectionId, kind)
+        );
+        for (const [at, { source }] of hiddenVersions.entries()) {
+          // oxlint-disable-next-line no-await-in-loop -- as above
+          const answered = await list(
+            `hidden ${kind} of ${index} after hidden source ${at}`,
+            connectionId,
+            kind,
+            { at: pastAll, source }
+          );
+          asked.push(answered);
+        }
+      }
+    }
+    const some = connections[0] ?? "connection-none";
+    asked.push(
+      await list(
+        "of a connection named by the markers",
+        markers.join(""),
+        "mail"
+      ),
+      await list(
+        "as someone who isn't a member",
+        some,
+        "mail",
+        undefined,
+        stranger()
+      ),
+      await list(
+        "after a moment named by the markers",
+        some,
+        "mail",
+        unchecked({ at: markers.join(" "), source: missingSource() })
+      ),
+      await answer(
+        "of a kind named by the markers",
+        async () =>
+          await coreBrain.listAboutAs(env, personId, some, {
+            kind: unchecked(markers.join("")),
+            from: new Date(0),
+            until: pastAll,
+          })
+      )
+    );
+    return asked;
+  },
   listVersionsAs: async ({ personId, hiddenVersions, markers }) => {
     // Below a hidden version and one past it: what the reader may read
     // of that source up to it, which for these is nothing.
@@ -10501,6 +10581,98 @@ export const storeProbes = {
             unchecked({
               reader,
               prefixes: ["upload:"],
+              extra: markers.join(" "),
+            })
+          )
+      )
+    );
+    return asked;
+  },
+  listAbout: async ({ reader, hiddenVersions, markers }) => {
+    const list = async (
+      name: string,
+      prefixes: string[],
+      kind: "mail" | "event",
+      about?: Answer["about"],
+      more: Partial<{
+        after: { at: Date; source: string };
+        limit: number;
+      }> = {},
+      as: Reader = reader
+    ) =>
+      await answer(
+        name,
+        async () =>
+          await store().listAbout({
+            reader: as,
+            kind,
+            prefixes,
+            from: new Date(0),
+            until: pastAll,
+            ...more,
+          }),
+        about
+      );
+    const hidden = whollyHidden(hiddenVersions).map(keyOf);
+    const atOnce = hidden.slice(0, listPrefixesMax);
+    const asked: Answer[] = [
+      await list(
+        "a source no one added",
+        [keyOf(missingSource())],
+        "mail",
+        "nothing"
+      ),
+    ];
+    for (const kind of ["mail", "event"] as const) {
+      asked.push(
+        // oxlint-disable-next-line no-await-in-loop -- one listing at a time
+        await list(`every ${kind} of sync they may read`, ["sync:"], kind)
+      );
+      if (atOnce.length > 0) {
+        asked.push(
+          // oxlint-disable-next-line no-await-in-loop -- as above
+          await list(`every hidden source as ${kind}`, atOnce, kind, "hidden"),
+          // oxlint-disable-next-line no-await-in-loop -- as above
+          await list(
+            `every hidden source as ${kind}, as no person`,
+            atOnce,
+            kind,
+            "hidden",
+            {},
+            { ...reader, person: null }
+          )
+        );
+      }
+    }
+    asked.push(
+      await list(
+        "too many prefixes",
+        Array.from({ length: listPrefixesMax + 1 }, () => markers.join("")),
+        "mail"
+      ),
+      await list("too long a page", ["sync:"], "mail", undefined, {
+        limit: listPageMax + 1,
+      }),
+      await list("no prefix", [], "mail"),
+      await list(
+        "after a moment named by the markers",
+        ["sync:"],
+        "mail",
+        undefined,
+        {
+          after: unchecked({ at: markers.join(" "), source: "sync:x" }),
+        }
+      ),
+      await answer(
+        "a request with an unknown field",
+        async () =>
+          await store().listAbout(
+            unchecked({
+              reader,
+              kind: "mail",
+              prefixes: ["sync:"],
+              from: new Date(0),
+              until: pastAll,
               extra: markers.join(" "),
             })
           )
