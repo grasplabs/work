@@ -5,8 +5,20 @@ import * as stylex from "@stylexjs/stylex";
 // (home-page.tsx, home-pending.tsx), so Home never moves its first words;
 // Tune Home's button at its corner, beside the chat's.
 
-/** The list's column at its widest: two thirds of the cards' reading width. */
-const leftWidth = `calc(${size.containerDefault} * 2 / 3)`;
+// The list's column: room for the longest title the catalogs give a row,
+// with realistic names, on one line in every language: French's "Vos
+// déclencheurs ne reçoivent plus de nouvelles modifications de Microsoft
+// 365" at 550px in the row's type (Geist, text-base), and the row's own
+// 66px around it (its tile 32 and gap 12, a gap 12 and the chevron's 10;
+// the row's insets reach past the column, listOutset), so 616px: 38.5rem.
+const listWidth = "38.5rem";
+
+// The cards stand beside the list only when both have their room, else
+// below it: the list's 38.5rem, the gap's 2.5rem (space-10), a card's 24rem
+// (its foot on one line in every language: Spanish's Rechazar and
+// Concederlo, and three round buttons, 382px), and the page's gutters,
+// 2 × 2rem (space-8): 69rem. Literal, as a container query takes no var().
+const beside = "@container (width >= 69rem)";
 
 export const homeStyles = stylex.create({
   // Fill the card below its banners.
@@ -47,28 +59,26 @@ export const homeStyles = stylex.create({
     width: "100%",
     paddingBlockStart: space["10"],
   },
-  // One column, then two once the page has room for both, the chat docked
-  // beside Home on a laptop's screen too (a frame of about 45rem at 1440
-  // wide): the list as wide
-  // as its rows need, the cards at their reading width, both at most their
-  // own width so a wide screen gives its extra room to both sides evenly,
+  // One column, then two once the page has room for both (`beside`): the
+  // list at its own width, the cards at their reading width at most, both
+  // centred so a wide screen gives its extra room to both sides evenly,
   // never to the middle.
   page: {
     boxSizing: "content-box",
     display: "grid",
     gridTemplateColumns: {
       default: "minmax(0, 1fr)",
-      "@container (width >= 42rem)": "minmax(0, 2fr) minmax(0, 3fr)",
+      [beside]: `${listWidth} minmax(0, 1fr)`,
     },
     maxWidth: {
       default: size.containerDefault,
-      "@container (width >= 42rem)": `calc(${leftWidth} + ${size.containerDefault} + ${space["10"]})`,
+      [beside]: `calc(${listWidth} + ${space["10"]} + ${size.containerDefault})`,
     },
     marginInline: "auto",
     paddingInline: {
       default: space["2"],
       "@container (width >= 42rem)": space["6"],
-      "@container (width >= 68rem)": space["8"],
+      [beside]: space["8"],
     },
     columnGap: space["10"],
     rowGap: space["12"],
@@ -80,7 +90,7 @@ export const homeStyles = stylex.create({
     display: "flex",
     flexDirection: "column",
     gap: space["8"],
-    position: { default: "static", "@container (width >= 42rem)": "sticky" },
+    position: { default: "static", [beside]: "sticky" },
     top: space["10"],
     minWidth: 0,
   },
