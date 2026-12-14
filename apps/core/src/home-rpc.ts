@@ -34,6 +34,7 @@ import { holds } from "./db/d1.ts";
 import { insertWhere } from "./db/insert-where.ts";
 import { workspace } from "./durable-objects.ts";
 import { homeBriefMailWindowMs, makeHomeBrief } from "./home-brief.ts";
+import type { BriefUsableConnection } from "./home-brief.ts";
 import { modelSettings } from "./models.ts";
 import { personalWorkspaceId } from "./personal-workspace.ts";
 import { CoreRpcTarget } from "./rpc-target.ts";
@@ -69,7 +70,7 @@ import { ownedBy } from "./ungranted-reads.ts";
 const usableBy = async (
   env: Env,
   person: Identity
-): Promise<Map<string, ChoosableConnection>> => {
+): Promise<Map<string, BriefUsableConnection>> => {
   const offered = await offeredConnections(env, await personOf(env, person));
   return new Map(
     offered.flatMap((connection) => {
@@ -82,6 +83,8 @@ const usableBy = async (
                 id: id.data,
                 name: connection.name,
                 account: connection.accountName,
+                source: connection.source,
+                provider: connection.provider,
               },
             ] as const,
           ]
@@ -285,7 +288,11 @@ export class HomeRpc extends CoreRpcTarget implements HomeApi {
   async choosable(): Promise<ChoosableConnection[]> {
     return await withPerson(this.#check, async (person) => {
       const usable = await usableBy(this.#env, person);
-      return [...usable.values()];
+      return [...usable.values()].map(({ id, name, account }) => ({
+        id,
+        name,
+        account,
+      }));
     });
   }
 
@@ -383,8 +390,9 @@ export class HomeRpc extends CoreRpcTarget implements HomeApi {
         throw authErrors.create("auth.unauthenticated");
       }
       const own = this.#own(person);
-      const [kept, usable] = await Promise.all([
+      const [kept, priorBrief, usable] = await Promise.all([
         own.homePreferences(person.userId),
+        own.homeBrief(person.userId),
         usableBy(this.#env, person),
       ]);
       const claim = crypto.randomUUID();
@@ -400,7 +408,8 @@ export class HomeRpc extends CoreRpcTarget implements HomeApi {
           person,
           homeChoicesOf(kept, usable),
           usable,
-          new Date()
+          new Date(),
+          priorBrief.brief
         );
         published = await own.publishHomeBrief(
           person.userId,

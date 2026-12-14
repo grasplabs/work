@@ -53,11 +53,13 @@ export const useYesNo = (
     yes,
     no,
     yesLabel,
+    yesFilled,
     heldBy,
   }: {
     yes: WaitingVerdict;
     no: WaitingVerdict;
     yesLabel: string;
+    yesFilled?: boolean;
     heldBy?: string | undefined;
   }
 ): Answer[] => {
@@ -73,6 +75,7 @@ export const useYesNo = (
     {
       label: yesLabel,
       primary: true,
+      ...(yesFilled === true ? { filled: true } : {}),
       disabled: heldBy !== undefined,
       describedBy: heldBy,
       onPress: () => {

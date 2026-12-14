@@ -821,13 +821,26 @@ type Item = InferInput<typeof brainItem>;
  * native sync said them. One without a version or a time doesn't fit an
  * item, which the SDK then leaves out by its ID.
  */
+/** Folds newlines in a header or title field so sender-supplied values cannot inject headers. */
+const oneLine = (value: string): string =>
+  value.replaceAll(/[\r\n]+/gu, " ").trim();
+
+/**
+ * Version of `textOf`'s written text format, folded into `item.version` for
+ * message items (not attachments). Bump whenever header lines or formatting
+ * written by `textOf` change so the next relist sees already-synced messages
+ * as changed and re-writes them in the new format.
+ */
+const textFormatVersion = "v2";
+
 const itemsOf = (place: string, owner: string, entry: Entry): Item[] => {
+  const rawVersion = entry.changeKey ?? entry.lastModifiedDateTime ?? "";
   const message: Item = {
     id: keyIn(place, entry.id),
     kind: "mail",
-    version: entry.changeKey ?? entry.lastModifiedDateTime ?? "",
+    version: rawVersion === "" ? "" : `${textFormatVersion}:${rawVersion}`,
     changedAt: entry.lastModifiedDateTime ?? "",
-    title: entry.subject ?? "",
+    title: oneLine(entry.subject ?? ""),
     readers: [{ kind: "account", id: owner }],
     changedBy: null,
     partOf: null,
@@ -840,6 +853,7 @@ const itemsOf = (place: string, owner: string, entry: Entry): Item[] => {
     ...files.map((file) => ({
       ...message,
       id: `${message.id}/${file.id}`,
+      version: rawVersion,
       title: file.name ?? "",
       partOf: message.id,
     })),
@@ -1063,11 +1077,12 @@ const MessageSchema = v.object({
   toRecipients: v.array(Address.nullable()).nullable().optional(),
   ccRecipients: v.array(Address.nullable()).nullable().optional(),
   sentDateTime: v.string().nullable().optional(),
+  webLink: v.string().nullable().optional(),
 });
 type Message = Infer<typeof MessageSchema>;
 
 const messageFields =
-  "id,subject,body,from,toRecipients,ccRecipients,sentDateTime,conversationId,receivedDateTime,internetMessageHeaders";
+  "id,subject,body,from,toRecipients,ccRecipients,sentDateTime,conversationId,receivedDateTime,internetMessageHeaders,webLink";
 
 /** A recipient, as a mail's header line writes it. */
 const addressOf = (
@@ -1082,16 +1097,18 @@ const addressOf = (
 };
 
 /**
- * A message's text: its header lines, then its body as text, as the
- * native sync wrote it.
+ * A message's text: unforgeable v2 format header, its header lines, then its
+ * body as text.
  */
 const textOf = (message: Message): string => {
   const lines = [
-    ["From", addressOf(message.from)],
-    ["To", (message.toRecipients ?? []).map(addressOf).join(", ")],
-    ["Cc", (message.ccRecipients ?? []).map(addressOf).join(", ")],
-    ["Date", message.sentDateTime ?? ""],
-    ["Subject", message.subject ?? ""],
+    ["Format", "mail-v2"],
+    ["From", oneLine(addressOf(message.from))],
+    ["To", oneLine((message.toRecipients ?? []).map(addressOf).join(", "))],
+    ["Cc", oneLine((message.ccRecipients ?? []).map(addressOf).join(", "))],
+    ["Date", oneLine(message.sentDateTime ?? "")],
+    ["Subject", oneLine(message.subject ?? "")],
+    ["Link", oneLine(message.webLink ?? "")],
   ]
     .filter(([, value]) => value !== "")
     .map(([name, value]) => `${name}: ${value}`);
@@ -1199,7 +1216,7 @@ const messageContent = async (
       to: (found.toRecipients ?? []).map(
         (recipient) => recipient?.emailAddress?.address ?? ""
       ),
-      title: found.subject ?? "",
+      title: oneLine(found.subject ?? ""),
     },
     found.internetMessageHeaders ?? []
   );

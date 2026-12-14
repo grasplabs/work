@@ -7,12 +7,15 @@ import type {
 import { t } from "@lingui/core/macro";
 
 import { requestAsker, requestQuestion } from "../activity/pending.tsx";
+import { draftOf } from "../chat/held-drafts.ts";
+import { summaryOf, tellingOf } from "../chat/held-summary.ts";
 import { eventNameOf } from "../connections/event-names.ts";
 import {
   connectionLabel,
   integrationKey,
 } from "../connections/integrations.ts";
 import type { Directory } from "../directory.ts";
+import { formatList } from "../format.ts";
 import type { Target } from "../inbox/target-link.tsx";
 import type { HomeSubject } from "./home-items.ts";
 
@@ -34,11 +37,32 @@ const connectionOf = ({
 }: Pick<PendingAction, "connectionName" | "connectionId">): string =>
   connectionName ?? connectionId;
 
-/** A held write's name: what it does, on which connection. */
-const heldName = (action: PendingAction): string => {
-  const title = action.description?.title ?? action.action;
-  const connection = connectionOf(action);
-  return t`${title} on ${connection}`;
+/** A held write's short title: what it does, with its subject/title or telling field when available. */
+const heldTitle = (action: PendingAction): string => {
+  const what = (action.description?.title ?? action.action).trim();
+  const draft = draftOf(action);
+  let detail: string | undefined;
+  if (draft === undefined) {
+    const telling = tellingOf(
+      summaryOf(action.input, action.description),
+      formatList
+    );
+    // Skip bare numbers (e.g. `42`) so generic numeric inputs stay plain ("Create an invoice").
+    if (telling !== undefined && !/^\d+(?:[.,]\d+)?$/u.test(telling.trim())) {
+      detail = telling;
+    }
+  } else {
+    detail = draft.kind === "email" ? draft.subject : draft.title;
+  }
+  const cleanDetail = detail?.replaceAll(/\s+/gu, " ").trim();
+  if (
+    cleanDetail === undefined ||
+    cleanDetail === "" ||
+    cleanDetail.toLowerCase() === what.toLowerCase()
+  ) {
+    return what;
+  }
+  return t`${what}: ${cleanDetail}`;
 };
 
 /** What a stopped source's triggers heard: mail, a drive's files, or any connector's changes. */
@@ -216,10 +240,9 @@ const askText = (subject: AskSubject, directory: Directory): ItemText => {
   switch (subject.kind) {
     case "heldWrite": {
       const { action } = subject;
-      const name = heldName(action);
       const { context } = action;
       return {
-        title: t`Approve ${name}?`,
+        title: heldTitle(action),
         context: connectionOf(action),
         target:
           context.type === "chat"

@@ -965,9 +965,9 @@ describe("Home", () => {
       writeDone: buttonIn(write, "Mark done"),
       askedDone: buttonIn(asked, "Mark done"),
       // A connector of no vendor Grasp knows, with no logo: its first letter.
-      writeFrom: buttonIn(write, "Custom ERP")?.textContent,
-      // Its title names the account: the mark names the provider alone.
-      writeMark: buttonIn(write, "Custom ERP") !== undefined,
+      // Because the short title does not repeat the account, the mark names both provider and account.
+      writeFrom: buttonIn(write, "Custom ERP (ops@acme.test)")?.textContent,
+      writeMark: buttonIn(write, "Custom ERP (ops@acme.test)") !== undefined,
       answer: buttonIn(asked, "Answer") !== undefined,
       notice: [
         notice.textContent.includes("Three invoices are overdue."),
@@ -984,7 +984,7 @@ describe("Home", () => {
       answer: true,
       notice: [true, true, true],
       rows: [
-        "Approve Create an invoice on Custom ERP (ops@acme.test)?",
+        "Create an invoice",
         "Invoices overdue",
         "Who signs off on travel?",
       ],
@@ -1049,12 +1049,8 @@ describe("Home", () => {
     expect({
       order: order(),
       names: [
-        /^Approve Create an invoice on Custom ERP \(ops@acme\.test\)\? Approved · \d/u.test(
-          nameOf("heldWrite:write-1")
-        ),
-        /^Approve Send an invoice on Custom ERP \(ops@acme\.test\)\? Declined · \d/u.test(
-          nameOf(sent.id)
-        ),
+        /^Create an invoice Approved · \d/u.test(nameOf("heldWrite:write-1")),
+        /^Send an invoice Declined · \d/u.test(nameOf(sent.id)),
         nameOf("appMessage:note-2").startsWith(
           "Invoices overdue Marked done · "
         ),
@@ -1078,17 +1074,16 @@ describe("Home", () => {
       order: before,
       names: [true, true, true],
       repeated: false,
-      declined:
-        "Declined: Approve Send an invoice on Custom ERP (ops@acme.test)?",
+      declined: "Declined: Send an invoice",
       marks: [true, false],
       undo: [undefined, undefined, true],
       rows: [
         {
-          title: "Approve Create an invoice on Custom ERP (ops@acme.test)?",
+          title: "Create an invoice",
           stage: "done",
         },
         {
-          title: "Approve Send an invoice on Custom ERP (ops@acme.test)?",
+          title: "Send an invoice",
           stage: "done",
         },
         { title: "Invoices overdue", stage: "done" },
@@ -1818,11 +1813,12 @@ describe("Home", () => {
       end: "2026-11-18T14:45:00.000Z",
       attendees: ["Anna Jansen"],
     });
-    const mail = briefReply("3", "Lena asks for the signed contract", {
+    const mail = briefReply("3", "Send the signed renewal contract", {
       sentAt: "2026-11-17T08:15:00.000Z",
       from: "Lena de Vries",
       subject: "Renewal contract",
-      snippet: "Can you send over the signed PDF before Friday?",
+      summary: "Lena asks you to send the signed PDF before Friday.",
+      mailUrl: "https://mail.google.com/mail/?authuser=anna%40acme.test#all/t3",
       messages: 3,
     });
     const { asked } = await openHome({
@@ -1842,8 +1838,8 @@ describe("Home", () => {
       pending: meetCard.textContent.includes("Not answered"),
       meetingButtons: buttonNames(meetCard),
       subject: mailCard.textContent.includes("Renewal contract"),
-      snippet: mailCard.textContent.includes(
-        "Can you send over the signed PDF before Friday?"
+      summary: mailCard.textContent.includes(
+        "Lena asks you to send the signed PDF before Friday."
       ),
       mailButtons: buttonNames(mailCard),
     };
@@ -1856,10 +1852,10 @@ describe("Home", () => {
     expect({ before, dismissed: asked.dismiss }).toStrictEqual({
       before: {
         rows: [
-          "Approve Create an invoice on Custom ERP (ops@acme.test)?",
+          "Create an invoice",
           "Van Dijk renewal",
           "Product design sync",
-          "Lena asks for the signed contract",
+          "Send the signed renewal contract",
         ],
         counts: { home: 4, sidebar: 4 },
         attendees: true,
@@ -1872,7 +1868,7 @@ describe("Home", () => {
           "Mark done",
         ],
         subject: true,
-        snippet: true,
+        summary: true,
         mailButtons: [
           "Gmail (anna@acme.test)",
           "Don't show similar",
@@ -3308,6 +3304,9 @@ describe("Home", () => {
       preV2HasOnlyOnCalendar: pCard.textContent.includes(
         "Only on your calendar"
       ),
+      preV2HasNoContext: pCard.textContent.includes(
+        "No context was found for this meeting."
+      ),
       preV2HasAnswerBadge:
         pCard.textContent.includes("Accepted") ||
         pCard.textContent.includes("Not answered"),
@@ -3332,8 +3331,112 @@ describe("Home", () => {
         incomplete: false,
       },
       preV2HasOnlyOnCalendar: false,
+      preV2HasNoContext: true,
       preV2HasAnswerBadge: false,
       commaNames: true,
+    });
+  });
+
+  it("opens mail cards in Gmail or Outlook from title and quoted mail, shows email senders without NR initials, and uses short approval titles with a filled Confirm button", async () => {
+    const gmailMail = briefReply("e", "Finish the onboarding verification", {
+      from: "no-reply@onboarding.test",
+      subject: "Complete your verification",
+      summary: "Return to finish your verification before Friday.",
+      mailUrl:
+        "https://mail.google.com/mail/?authuser=anna%40acme.test#all/18f4a9b2",
+      messages: 1,
+    });
+    const emailApproval = heldWrite(
+      heldAction({
+        id: "hw-short-mail",
+        connectionName: "Gmail",
+        action: "messages.send",
+        description: {
+          title: "Send an email",
+          complete: true,
+          shows: {
+            kind: "email",
+            to: ["to"],
+            subject: ["subject"],
+            body: ["body"],
+          },
+          fields: [
+            { input: "to", label: "To", value: ["lena@acme.test"] },
+            {
+              input: "subject",
+              label: "Subject",
+              value: "Q4 revenue summary & hiring update",
+            },
+            {
+              input: "body",
+              label: "Message",
+              value: "Hi Lena, see attached.",
+            },
+          ],
+        },
+        input: JSON.stringify({
+          to: ["lena@acme.test"],
+          subject: "Q4 revenue summary & hiring update",
+          body: "Hi Lena, see attached.",
+        }),
+      })
+    );
+    const bareMeeting = briefMeeting("f", "Quick sync", {
+      organizer: "Anna Jansen",
+      myResponse: "organizer",
+      attendees: [],
+      location: null,
+      joinUrl: null,
+      eventUrl: null,
+      description: null,
+    });
+
+    await openHome({ items: [emailApproval, bareMeeting, gmailMail] });
+
+    const approvalCard = card(emailApproval.id);
+    const mailCard = card(gmailMail.id);
+    const meetingCard = card(bareMeeting.id);
+
+    const confirmButton = buttonIn(approvalCard, "Confirm");
+    const declineButton = buttonIn(approvalCard, "Decline");
+    const mailLinks = [
+      ...mailCard.querySelectorAll<HTMLAnchorElement>(
+        'a[href="https://mail.google.com/mail/?authuser=anna%40acme.test#all/18f4a9b2"]'
+      ),
+    ];
+
+    expect({
+      rows: rows().map(({ title }) => title),
+      confirmVariant: confirmButton?.dataset.variant,
+      declineVariant: declineButton?.dataset.variant,
+      mailLinkCount: mailLinks.length,
+      mailLinksSafeNewTab: mailLinks.every(
+        (link) => link.target === "_blank" && link.rel === "noopener noreferrer"
+      ),
+      senderAddressShown: mailCard.textContent.includes(
+        "no-reply@onboarding.test"
+      ),
+      noNrInitials: !mailCard.textContent.includes("NR"),
+      summaryShown: mailCard.textContent.includes(
+        "Return to finish your verification before Friday."
+      ),
+      bareMeetingNoContext: meetingCard.textContent.includes(
+        "No context was found for this meeting."
+      ),
+    }).toStrictEqual({
+      rows: [
+        "Send an email: Q4 revenue summary & hiring update",
+        "Quick sync",
+        "Finish the onboarding verification",
+      ],
+      confirmVariant: "default",
+      declineVariant: "outline",
+      mailLinkCount: 2,
+      mailLinksSafeNewTab: true,
+      senderAddressShown: true,
+      noNrInitials: true,
+      summaryShown: true,
+      bareMeetingNoContext: true,
     });
   });
 });

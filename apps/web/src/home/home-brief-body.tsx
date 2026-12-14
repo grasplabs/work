@@ -22,16 +22,18 @@ import {
 import { Link } from "@grasp-os/ui/components/link";
 import { Text } from "@grasp-os/ui/components/text";
 import {
+  ArrowUpRightIcon,
   CalendarIcon,
   ClockIcon,
   EyeOffIcon,
   Icon,
+  MailIcon,
   MapPinIcon,
   UsersIcon,
   VideoIcon,
 } from "@grasp-os/ui/lib/icons";
 import type { IconData } from "@grasp-os/ui/lib/icons";
-import { focusRing } from "@grasp-os/ui/lib/styles";
+import { focusRing, visuallyHidden } from "@grasp-os/ui/lib/styles";
 import {
   colors,
   duration,
@@ -159,6 +161,12 @@ const styles = stylex.create({
   },
   // Quiet inset frame for a mail thread row, matching the demo's Inset.
   inset: { paddingInline: space["1"] },
+  mailOpenMark: {
+    display: "inline-flex",
+    flexShrink: 0,
+    alignSelf: "center",
+    color: colors.mutedForeground,
+  },
   centred: { alignSelf: "center" },
   lineFlex: { flexBasis: 0, flexGrow: 1, minWidth: 0 },
   block: { display: "block" },
@@ -446,13 +454,15 @@ const DescriptionBlock = ({ text }: { text: string }) => {
 const PeopleRow = ({ entry }: { entry: MeetingEntry }) => {
   const { t } = useLingui();
   const organizerName = entry.organizer;
+  const showOrganizer =
+    organizerName !== null && entry.myResponse !== "organizer";
   const ownAnswer: Exclude<BriefResponse, "organizer"> | null =
     entry.myResponse === "pending" ||
     entry.myResponse === "tentative" ||
     entry.myResponse === "declined"
       ? entry.myResponse
       : null;
-  if (entry.attendees.length === 0 && organizerName === null) {
+  if (entry.attendees.length === 0 && !showOrganizer && ownAnswer === null) {
     return null;
   }
   const hasPeek = entry.attendees.length > 0;
@@ -467,7 +477,7 @@ const PeopleRow = ({ entry }: { entry: MeetingEntry }) => {
         myResponse={entry.myResponse}
         organizer={organizerName}
       />
-      {organizerName !== null && entry.myResponse !== "organizer" ? (
+      {showOrganizer ? (
         <span
           {...stylex.props(
             styles.inlineText,
@@ -507,14 +517,11 @@ const MeetingDetails = ({
       ? undefined
       : (videoProviderOf(entry.joinUrl) ??
         t({ message: "Video call", context: "a meeting's video link" }));
-  // Only claim "Only on your calendar" when v2 details are present (`myResponse !== null`);
-  // pre-v2 events with null details show as a meeting whose details are not there yet.
-  const isBare =
-    entry.myResponse !== null &&
+  // A meeting with no attendees, no description, no call link, and no room says so in one line.
+  const noContext =
     entry.location === null &&
     entry.joinUrl === null &&
     entry.attendees.length === 0 &&
-    entry.organizer === null &&
     entry.description === null;
   const calendarApp =
     entry.eventUrl === null ? undefined : calendarAppOf(entry.eventUrl);
@@ -564,10 +571,10 @@ const MeetingDetails = ({
           </DetailRow>
         )}
         <PeopleRow entry={entry} />
-        {isBare ? (
+        {noContext ? (
           <DetailRow icon={CalendarIcon}>
             <span {...stylex.props(styles.muted)}>
-              {t`Only on your calendar`}
+              {t`No context was found for this meeting.`}
             </span>
           </DetailRow>
         ) : null}
@@ -586,7 +593,7 @@ const MeetingDetails = ({
   );
 };
 
-/** Mail card content: quiet thread row (sender, subject, time, message count) and clean excerpt. */
+/** Mail card content: clickable quoted mail row (opening in Gmail/Outlook) and plain summary. */
 const MailDetails = ({
   entry,
   fallbackTitle,
@@ -594,6 +601,7 @@ const MailDetails = ({
   entry: Extract<HomeBriefEntry, { kind: "reply" }>;
   fallbackTitle: string;
 }) => {
+  const { t } = useLingui();
   const now = useMinute();
   const parts: string[] = [];
   if (entry.from !== null) {
@@ -609,52 +617,82 @@ const MailDetails = ({
   const heading = entry.subject ?? entry.from ?? fallbackTitle;
   const meta = parts.join(" · ");
   const hasRow = entry.from !== null || entry.subject !== null || meta !== "";
+  const isAddressSender = entry.from !== null && entry.from.includes("@");
+  const rowContent = (
+    <>
+      {entry.from === null ? null : (
+        <ItemMedia style={styles.centred}>
+          <Avatar decorative name={entry.from} size="sm">
+            {isAddressSender ? (
+              <AvatarFallback>
+                <Icon icon={MailIcon} />
+              </AvatarFallback>
+            ) : (
+              <AvatarFallback />
+            )}
+          </Avatar>
+        </ItemMedia>
+      )}
+      <ItemContent style={styles.lineFlex}>
+        <ItemTitle>
+          <Text
+            as="span"
+            color="default"
+            size="sm"
+            style={styles.block}
+            truncate
+          >
+            {heading}
+          </Text>
+        </ItemTitle>
+        {meta === "" ? null : (
+          <ItemDescription>
+            <Text
+              as="span"
+              color="muted"
+              size="xs"
+              style={styles.block}
+              truncate
+            >
+              {meta}
+            </Text>
+          </ItemDescription>
+        )}
+      </ItemContent>
+      {entry.mailUrl === null ? null : (
+        <>
+          <span aria-hidden="true" {...stylex.props(styles.mailOpenMark)}>
+            <Icon icon={ArrowUpRightIcon} />
+          </span>
+          <span {...stylex.props(visuallyHidden)}>{t`opens in a new tab`}</span>
+        </>
+      )}
+    </>
+  );
   return (
     <>
       {hasRow ? (
         <Card padding="none" size="sm" variant="outline">
           <div {...stylex.props(styles.inset)}>
-            <Item size="sm">
-              {entry.from === null ? null : (
-                <ItemMedia style={styles.centred}>
-                  <Avatar decorative name={entry.from} size="sm">
-                    <AvatarFallback />
-                  </Avatar>
-                </ItemMedia>
-              )}
-              <ItemContent style={styles.lineFlex}>
-                <ItemTitle>
-                  <Text
-                    as="span"
-                    color="default"
-                    size="sm"
-                    style={styles.block}
-                    truncate
-                  >
-                    {heading}
-                  </Text>
-                </ItemTitle>
-                {meta === "" ? null : (
-                  <ItemDescription>
-                    <Text
-                      as="span"
-                      color="muted"
-                      size="xs"
-                      style={styles.block}
-                      truncate
-                    >
-                      {meta}
-                    </Text>
-                  </ItemDescription>
-                )}
-              </ItemContent>
-            </Item>
+            {entry.mailUrl === null ? (
+              <Item size="sm">{rowContent}</Item>
+            ) : (
+              <Item asChild showChevron={false} size="sm">
+                <a
+                  href={entry.mailUrl}
+                  rel="noopener noreferrer"
+                  target="_blank"
+                >
+                  {rowContent}
+                </a>
+              </Item>
+            )}
           </div>
         </Card>
       ) : null}
-      {entry.snippet === null ? null : (
+      {entry.summary === null ? null : (
         <Text color="muted" size="sm">
-          {entry.snippet}
+          {entry.summary}
         </Text>
       )}
     </>

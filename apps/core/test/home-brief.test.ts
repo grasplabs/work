@@ -1,10 +1,12 @@
 import { mailAbout } from "@grasp-os/runtime/connector";
+import { homeBriefSchema } from "@grasp-os/shared/home-preferences";
 import type {
   ChoosableConnection,
   HomeBrief,
 } from "@grasp-os/shared/home-preferences";
 import { connectionIdSchema } from "@grasp-os/shared/ids";
 import type { SyncAbout } from "@grasp-os/shared/sync";
+import { syncItemLimits } from "@grasp-os/shared/sync-limits";
 import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vite-plus/test";
@@ -138,14 +140,14 @@ const message = (fields: {
   return about;
 };
 
-/** A message's text, as the mail syncs write it: its headers, then its body. */
+/** A message's text, as brain-sync.ts stores what the mail syncs write: fitted title, blank line, headers, then body. */
 const mailText = (fields: {
   from: string;
   to: string[];
   subject: string;
   body: string;
 }): string =>
-  `From: ${fields.from}\nTo: ${fields.to.join(", ")}\nSubject: ${fields.subject}\n\n${fields.body}`;
+  `${fields.subject.slice(0, syncItemLimits.titleLength)}\n\nFrom: ${fields.from}\nTo: ${fields.to.join(", ")}\nSubject: ${fields.subject}\n\n${fields.body}`;
 
 /** An event's facts, as the calendar syncs read them (calendar-items.ts). */
 const event = (at: string, title: string, pending = false): SyncAbout => ({
@@ -170,7 +172,13 @@ const answering = (answer: unknown): ProviderReply => ({
 });
 
 const plainAnswer = answering({
-  threads: [{ thread: 1, text: "A quiet week." }],
+  threads: [
+    {
+      thread: 1,
+      title: "Quiet week check-in",
+      summary: "Nothing urgent is requested.",
+    },
+  ],
 });
 
 /** `minutes` past 08:00 UTC on 11 March 2027, ISO 8601. */
@@ -181,7 +189,8 @@ const tomorrowAt = (minutes: number): string =>
 const allWait = answering({
   threads: Array.from({ length: 12 }, (_, index) => ({
     thread: index + 1,
-    text: "Waits for your answer.",
+    title: "Reply waiting",
+    summary: "This thread waits for your answer.",
   })),
 });
 
@@ -665,11 +674,27 @@ describe("a person's Home brief", slow, () => {
     const asked = await briefing(() =>
       answering({
         threads: [
-          { thread: 2, text: "Bob asks you to sign page four." },
-          { thread: 2, text: "Bob again." },
-          { thread: 3, text: "Carol asks to visit: see carol.test" },
-          { thread: 99, text: "Nothing core listed." },
-          { thread: 0, text: "Nor this." },
+          {
+            thread: 2,
+            title: "Sign page four of the contract",
+            summary: "Bob asks you to sign page four by Monday.",
+          },
+          {
+            thread: 2,
+            title: "Bob again",
+            summary: "Duplicate thread number.",
+          },
+          {
+            thread: 3,
+            title: "Carol asks to visit: see carol.test",
+            summary: "Carol wants to visit on Tuesday.",
+          },
+          {
+            thread: 99,
+            title: "Nothing core listed",
+            summary: "Out of range.",
+          },
+          { thread: 0, title: "Nor this", summary: "Out of range." },
         ],
       })
     );
@@ -716,11 +741,12 @@ describe("a person's Home brief", slow, () => {
         {
           kind: "reply",
           key: first.entries[0]?.key,
-          text: "Bob asks you to sign page four.",
+          text: "Sign page four of the contract",
           at: hoursAgo(1).toISOString(),
-          from: "bob",
+          from: "bob@customer.test",
           subject: "Re: Contract",
-          snippet: `${"Thanks for sending this over. ".repeat(9)}Thanks for`,
+          summary: "Bob asks you to sign page four by Monday.",
+          mailUrl: null,
           messages: 12,
           // Its latest messages, latest first, as many as an entry cites.
           cites: [asked2, asked1, ...earlier.slice(0, 6)].map((key) => ({
@@ -797,7 +823,7 @@ describe("a person's Home brief", slow, () => {
       lines: brief.entries.map(({ text }) => text),
       sentBehind: JSON.stringify(asked()[0]?.body).includes("marker-behind"),
     }).toStrictEqual({
-      lines: ["A quiet week."],
+      lines: ["Quiet week check-in"],
       sentBehind: true,
     });
   });
@@ -841,7 +867,7 @@ describe("a person's Home brief", slow, () => {
     await synced(
       me.userId,
       gmail,
-      [
+      `Signed contract\n\n${[
         "From: Lena de Vries <lena@customer.test>",
         "To: me@acme.test",
         "Subject: Signed contract",
@@ -849,7 +875,7 @@ describe("a person's Home brief", slow, () => {
         "Can you send the signed PDF before Friday?",
         "> Previous quoted line",
         "Reach me at lena@customer.test or https://customer.test",
-      ].join("\n"),
+      ].join("\n")}`,
       message({
         at: new Date("2027-03-27T07:30:00Z"),
         thread: "t-contract",
@@ -861,7 +887,13 @@ describe("a person's Home brief", slow, () => {
     );
     await briefing(() =>
       answering({
-        threads: [{ thread: 1, text: "Lena asks for the signed contract" }],
+        threads: [
+          {
+            thread: 1,
+            title: "Send the signed contract",
+            summary: "Lena asks for the signed PDF before Friday.",
+          },
+        ],
       })
     );
 
@@ -899,10 +931,11 @@ describe("a person's Home brief", slow, () => {
       },
       {
         kind: "reply",
-        text: "Lena asks for the signed contract",
+        text: "Send the signed contract",
         from: "Lena de Vries",
         subject: "Signed contract",
-        snippet: "Can you send the signed PDF before Friday?",
+        summary: "Lena asks for the signed PDF before Friday.",
+        mailUrl: null,
         messages: 1,
       },
     ]);
@@ -1426,7 +1459,13 @@ describe("a person's Home brief", slow, () => {
     const kept = await mailAt(2, "marker-kept");
     const asked = await briefing(() =>
       answering({
-        threads: [{ thread: 1, text: "Lena asks for a signature." }],
+        threads: [
+          {
+            thread: 1,
+            title: "Sign the contract",
+            summary: "Lena asks for a signature.",
+          },
+        ],
       })
     );
     // Removed as soon as the mail is listed, before it is read.
@@ -1519,7 +1558,7 @@ describe("a person's Home brief", slow, () => {
     }).toStrictEqual({
       pressed: "home.brief_failed",
       making: false,
-      line: "A quiet week.",
+      line: "Quiet week check-in",
     });
   });
 
@@ -1557,7 +1596,7 @@ describe("a person's Home brief", slow, () => {
         release: "auth.unauthenticated",
         forget: "auth.unauthenticated",
       },
-      mine: "A quiet week.",
+      mine: "Quiet week check-in",
     });
   });
 
@@ -1625,7 +1664,7 @@ describe("a person's Home brief", slow, () => {
     }).toStrictEqual({
       second: "home.brief_running",
       during: true,
-      made: "A quiet week.",
+      made: "Quiet week check-in",
       after: false,
       asked: 1,
     });
@@ -1651,7 +1690,7 @@ describe("a person's Home brief", slow, () => {
 
     expect({ whileHeld, lapsed: firstLine(lapsed) }).toStrictEqual({
       whileHeld: "home.brief_running",
-      lapsed: "A quiet week.",
+      lapsed: "Quiet week check-in",
     });
   });
 
@@ -1700,7 +1739,9 @@ describe("a person's Home brief", slow, () => {
     await choosing(me, [mail]);
     let summary = "Made by the run that lapsed.";
     await briefing(() =>
-      answering({ threads: [{ thread: 1, text: summary }] })
+      answering({
+        threads: [{ thread: 1, title: summary, summary }],
+      })
     );
     const ranAs = async (environment: Env) => {
       const { core } = await openRpc(me.session, { coreEnv: environment });
@@ -1758,7 +1799,9 @@ describe("a person's Home brief", slow, () => {
     await aMail(me, mail);
     await choosing(me, [mail]);
     let line = "";
-    await briefing(() => answering({ threads: [{ thread: 1, text: line }] }));
+    await briefing(() =>
+      answering({ threads: [{ thread: 1, title: line, summary: line }] })
+    );
     const addresses = [
       "Click https://evil.test now.",
       "Sign in at payroll-acme.example today.",
@@ -1787,8 +1830,8 @@ describe("a person's Home brief", slow, () => {
       "Sign in at payroll2.Com today.",
     ];
     const words = [
-      "Meet e.g. on 12.03.2027 at 14.30, for 4.500 euros, with Acme B.V. and its Ph.D. in the U.S.A.",
-      "Version 1.2 is due at 9.30 a.m. today.",
+      "Meet e.g. on 12.03.2027 at 14.30 for 4.500 euros",
+      "Acme B.V. and its Ph.D. in the U.S.A. due at 9.30 a.m.",
       // No quotation mark of its own closes the question's quotes; an
       // apostrophe between letters stays.
       "Lena's and l’équipe's ‘reply’ «now» „bitte“ 'soon'",
@@ -1796,6 +1839,11 @@ describe("a person's Home brief", slow, () => {
     const made: [string, string[]][] = [];
     for (const asked of [...addresses, ...words]) {
       line = asked;
+      // Clear the previous brief so title stability does not reuse an earlier iteration's title.
+      // oxlint-disable-next-line no-await-in-loop -- one brief at a time
+      await runInDurableObject(objectOf(me), (_instance, state) => {
+        state.storage.sql.exec("DELETE FROM home_briefs");
+      });
       // oxlint-disable-next-line no-await-in-loop -- one brief at a time
       const { brief } = await me.api.home.makeBrief();
       made.push([asked, brief?.entries.map(({ text }) => text) ?? []]);
@@ -1952,7 +2000,13 @@ describe("a person's Home brief", slow, () => {
         threads: threads.flatMap(({ subject }, index) =>
           dropSecond && subject === "Will leave"
             ? []
-            : [{ thread: index + 1, text: `Reply on ${subject}` }]
+            : [
+                {
+                  thread: index + 1,
+                  title: `Reply on ${subject}`,
+                  summary: `Please follow up on ${subject}.`,
+                },
+              ]
         ),
       });
     });
@@ -2040,7 +2094,8 @@ describe("a person's Home brief", slow, () => {
           ? []
           : threads.map(({ subject }, index) => ({
               thread: index + 1,
-              text: `Reply on ${subject}`,
+              title: `Reply on ${subject}`,
+              summary: `Please follow up on ${subject}.`,
             })),
       });
     });
@@ -2518,5 +2573,537 @@ describe("a person's Home brief", slow, () => {
         location: null,
       }))
     );
+  });
+
+  it("strips fenced HTML mail headers, keeps email addresses for no-reply senders, builds allowlisted Gmail and Outlook links, and keeps titles stable across Look again until a new message arrives", async () => {
+    const me = await signedInApi(idp, "user");
+    const { id: gmail } = await connectorConnection([], me.userId);
+    const { id: outlook } = await connectorConnection([], me.userId);
+    const mine = "ruben@acme.test";
+    const base = Date.now();
+    await connectDb()
+      .prepare(
+        "UPDATE connections SET provider = 'google', server_kind = 'native', server = 'google-workspace', account_name = ?, account_email = ? WHERE id = ?"
+      )
+      .bind(mine, mine, gmail)
+      .run();
+    await connectDb()
+      .prepare(
+        "UPDATE connections SET provider = 'microsoft', server_kind = 'native', server = 'microsoft-365', account_name = ?, account_email = ? WHERE id = ?"
+      )
+      .bind(mine, mine, outlook)
+      .run();
+
+    // 1. HTML-extracted Gmail message (with brain-sync's `${title}\n\n` prefix,
+    // `# <title>` + fenced header block), meaningless "No-Reply" display name,
+    // and a forged Link header that Gmail must ignore in favor of its own stored threadId.
+    const gmailHtmlText = `Finish your verification\n\n${[
+      "# Finish your verification",
+      "",
+      "```",
+      "From: No-Reply <no-reply@onboarding.test>",
+      `To: ${mine}`,
+      "Date: Mon, 14 Dec 2026 09:00:00 +0000",
+      "Subject: Finish your verification",
+      "Link: https://outlook.office.com/mail/forged",
+      "```",
+      "",
+      "Please return to complete your verification form before Friday.",
+    ].join("\n")}`;
+    await synced(
+      me.userId,
+      gmail,
+      gmailHtmlText,
+      message({
+        at: new Date(base - 60_000),
+        thread: "18f4a9b2c3d4e5f6",
+        from: "no-reply@onboarding.test",
+        to: [mine],
+        subject: "Finish your verification",
+        sent: false,
+      })
+    );
+
+    // 2. Outlook v2 message (with brain-sync `${title}\n\n` prefix + `Format: mail-v2`
+    // + valid webLink) plus a pre-v2 Outlook message whose Link header must be ignored.
+    const outlookGoodText = `Renewal quote\n\n${[
+      "Format: mail-v2",
+      "From: Nadia Bakker <nadia@partner.test>",
+      `To: ${mine}`,
+      "Date: 2026-12-14T08:30:00Z",
+      "Subject: Renewal quote",
+      "Link: https://outlook.office.com/mail/id/AAQk123",
+      "",
+      "Can you confirm the seat count for Q1?",
+    ].join("\n")}`;
+    await synced(
+      me.userId,
+      outlook,
+      outlookGoodText,
+      message({
+        at: new Date(base - 120_000),
+        thread: "conv-outlook-good",
+        from: "nadia@partner.test",
+        to: [mine],
+        subject: "Renewal quote",
+        sent: null,
+      })
+    );
+    const outlookBadText = `Hostile link\n\n${[
+      "Format: mail-v2",
+      "From: Sam <sam@partner.test>",
+      `To: ${mine}`,
+      "Date: 2026-12-14T08:00:00Z",
+      "Subject: Hostile link",
+      "Link: https://evil.test/owa/?ItemID=1",
+      "",
+      "Please review the attached draft.",
+    ].join("\n")}`;
+    await synced(
+      me.userId,
+      outlook,
+      outlookBadText,
+      message({
+        at: new Date(base - 180_000),
+        thread: "conv-outlook-bad",
+        from: "sam@partner.test",
+        to: [mine],
+        subject: "Hostile link",
+        sent: null,
+      })
+    );
+    const outlookPreV2Text = `Old outlook mail\n\n${[
+      "From: Sam <sam@partner.test>",
+      `To: ${mine}`,
+      "Date: 2026-12-14T07:50:00Z",
+      "Subject: Old outlook mail",
+      "Link: https://outlook.office.com/mail/forged-prev2",
+      "",
+      "Can you check this old message?",
+    ].join("\n")}`;
+    await synced(
+      me.userId,
+      outlook,
+      outlookPreV2Text,
+      message({
+        at: new Date(base - 240_000),
+        thread: "conv-outlook-prev2",
+        from: "sam@partner.test",
+        to: [mine],
+        subject: "Old outlook mail",
+        sent: null,
+      })
+    );
+
+    await choosing(me, [gmail, outlook]);
+    let pass = 0;
+    const asked = await briefing((requests) => {
+      pass += 1;
+      const { threads } = dataOf(requests.at(-1));
+      return answering({
+        threads: threads.map(({ subject }, index) => {
+          if (subject === "Finish your verification") {
+            const byPass: Record<number, { title: string; summary: string }> = {
+              1: {
+                title: "Finish the onboarding verification",
+                summary: "Complete the verification form before Friday.",
+              },
+              2: {
+                title: "Different title on Look again",
+                summary: "Different summary on Look again.",
+              },
+            };
+            const worded = byPass[pass] ?? {
+              title: "Reply to the updated verification note",
+              summary: "The team followed up asking for one more signature.",
+            };
+            return { thread: index + 1, ...worded };
+          }
+          if (subject === "Renewal quote") {
+            return {
+              thread: index + 1,
+              title:
+                "Confirm the seat count for the upcoming Q1 enterprise renewal quote right away",
+              summary: "Nadia asks you to confirm the seat count for Q1.",
+            };
+          }
+          return {
+            thread: index + 1,
+            title: "Review the attached draft",
+            summary: "Sam asks you to review the draft.",
+          };
+        }),
+      });
+    });
+
+    const first = await me.api.home.makeBrief();
+    // Look again with no new mail: unchanged thread keeps its first title and summary.
+    const second = await me.api.home.makeBrief();
+    // A new message arrives in the Gmail thread: title and summary update.
+    await synced(
+      me.userId,
+      gmail,
+      "Finish your verification\n\nFrom: No-Reply <no-reply@onboarding.test>\nSubject: Finish your verification\n\nOne more signature is needed.",
+      message({
+        at: new Date(base - 10_000),
+        thread: "18f4a9b2c3d4e5f6",
+        from: "no-reply@onboarding.test",
+        to: [mine],
+        subject: "Finish your verification",
+        sent: false,
+      })
+    );
+    const third = await me.api.home.makeBrief();
+
+    const bySubject = (view: typeof first, subject: string) =>
+      view.brief?.entries.find(
+        (entry) => entry.kind === "reply" && entry.subject === subject
+      );
+    const sentToModel = dataOf(asked()[0]).threads.find(
+      (thread) => thread.subject === "Finish your verification"
+    );
+    const firstGmail = bySubject(first, "Finish your verification");
+    const secondGmail = bySubject(second, "Finish your verification");
+    const thirdGmail = bySubject(third, "Finish your verification");
+    const goodOutlook = bySubject(first, "Renewal quote");
+    const badOutlook = bySubject(first, "Hostile link");
+    const preV2Outlook = bySubject(first, "Old outlook mail");
+
+    expect({
+      sentBodyHasHeaders: sentToModel?.text.includes("From:") ?? false,
+      sentBodyHasFence: sentToModel?.text.includes("```") ?? false,
+      firstGmail:
+        firstGmail?.kind === "reply"
+          ? {
+              text: firstGmail.text,
+              summary: firstGmail.summary,
+              from: firstGmail.from,
+              mailUrl: firstGmail.mailUrl,
+            }
+          : null,
+      secondGmail:
+        secondGmail?.kind === "reply"
+          ? { text: secondGmail.text, summary: secondGmail.summary }
+          : null,
+      thirdGmail:
+        thirdGmail?.kind === "reply"
+          ? {
+              text: thirdGmail.text,
+              summary: thirdGmail.summary,
+              messages: thirdGmail.messages,
+            }
+          : null,
+      goodOutlook:
+        goodOutlook?.kind === "reply"
+          ? {
+              titleLength: goodOutlook.text.length,
+              endsWithEllipsis: goodOutlook.text.endsWith("…"),
+              from: goodOutlook.from,
+              mailUrl: goodOutlook.mailUrl,
+            }
+          : null,
+      badOutlookUrl: badOutlook?.kind === "reply" ? badOutlook.mailUrl : null,
+      preV2OutlookUrl:
+        preV2Outlook?.kind === "reply" ? preV2Outlook.mailUrl : null,
+    }).toStrictEqual({
+      sentBodyHasHeaders: false,
+      sentBodyHasFence: false,
+      firstGmail: {
+        text: "Finish the onboarding verification",
+        summary: "Complete the verification form before Friday.",
+        from: "no-reply@onboarding.test",
+        mailUrl:
+          "https://mail.google.com/mail/?authuser=ruben%40acme.test#all/18f4a9b2c3d4e5f6",
+      },
+      secondGmail: {
+        text: "Finish the onboarding verification",
+        summary: "Complete the verification form before Friday.",
+      },
+      thirdGmail: {
+        text: "Reply to the updated verification note",
+        summary: "The team followed up asking for one more signature.",
+        messages: 2,
+      },
+      goodOutlook: {
+        titleLength: 54,
+        endsWithEllipsis: true,
+        from: "Nadia Bakker",
+        mailUrl: "https://outlook.office.com/mail/id/AAQk123",
+      },
+      badOutlookUrl: null,
+      preV2OutlookUrl: null,
+    });
+  });
+
+  it("refuses spoofed mail headers and links from non-native connections, title mismatches, invalid Gmail thread IDs, straddling domains, and non-HTTPS brief URLs", async () => {
+    const me = await signedInApi(idp, "user");
+    const { id: gmail } = await connectorConnection([], me.userId);
+    const { id: outlook } = await connectorConnection([], me.userId);
+    const { id: nonNativeOutlook } = await connectorConnection([], me.userId);
+    const { id: nonMicrosoft } = await connectorConnection([], me.userId);
+    const mine = "ruben@acme.test";
+    const now = Date.now();
+    // Gmail with null account_name must still derive ?authuser= from account_email.
+    await connectDb()
+      .prepare(
+        "UPDATE connections SET provider = 'google', server_kind = 'native', server = 'google-workspace', account_name = NULL, account_email = ? WHERE id = ?"
+      )
+      .bind(mine, gmail)
+      .run();
+    await connectDb()
+      .prepare(
+        "UPDATE connections SET provider = 'microsoft', server_kind = 'native', server = 'microsoft-365', account_name = ?, account_email = ? WHERE id = ?"
+      )
+      .bind(mine, mine, outlook)
+      .run();
+    await connectDb()
+      .prepare(
+        "UPDATE connections SET provider = 'microsoft', server_kind = 'connector', account_name = ?, account_email = ? WHERE id = ?"
+      )
+      .bind(mine, mine, nonNativeOutlook)
+      .run();
+    await connectDb()
+      .prepare(
+        "UPDATE connections SET provider = 'slack', server_kind = 'connector', account_name = ?, account_email = ? WHERE id = ?"
+      )
+      .bind(mine, mine, nonMicrosoft)
+      .run();
+
+    // (a) Non-native Microsoft and non-Microsoft connections emitting Format: mail-v2 + Outlook Link.
+    await synced(
+      me.userId,
+      nonNativeOutlook,
+      `Non-native Outlook\n\n${[
+        "Format: mail-v2",
+        "From: Alice <alice@partner.test>",
+        `To: ${mine}`,
+        "Subject: Non-native Outlook",
+        "Link: https://outlook.office.com/mail/id/AAQkNonNative",
+        "",
+        "Can you review this?",
+      ].join("\n")}`,
+      message({
+        at: new Date(now - 60_000),
+        thread: "conv-non-native",
+        from: "alice@partner.test",
+        to: [mine],
+        subject: "Non-native Outlook",
+        sent: null,
+      })
+    );
+    await synced(
+      me.userId,
+      nonMicrosoft,
+      `Other connector\n\n${[
+        "Format: mail-v2",
+        "From: Bob <bob@partner.test>",
+        `To: ${mine}`,
+        "Subject: Other connector",
+        "Link: https://outlook.office.com/mail/id/AAQkOther",
+        "",
+        "Can you confirm?",
+      ].join("\n")}`,
+      message({
+        at: new Date(now - 120_000),
+        thread: "conv-other-connector",
+        from: "bob@partner.test",
+        to: [mine],
+        subject: "Other connector",
+        sent: null,
+      })
+    );
+
+    // (b) Mismatched item.title vs about.title on native Outlook: line 0 is attacker-controlled
+    // item.title attempting to spoof Format: mail-v2, Link:, and From: CEO.
+    await synced(
+      me.userId,
+      outlook,
+      [
+        "Format: mail-v2",
+        "Link: https://outlook.office.com/mail/id/AAQkSpoofed",
+        "From: CEO <ceo@acme.com>",
+        "",
+        "From: Attacker <attacker@evil.test>",
+        `To: ${mine}`,
+        "Subject: Innocent subject",
+        "",
+        "Please approve the wire.",
+      ].join("\n"),
+      message({
+        at: new Date(now - 180_000),
+        thread: "conv-prefix-mismatch",
+        from: "attacker@evil.test",
+        to: [mine],
+        subject: "Innocent subject",
+        sent: null,
+      })
+    );
+
+    // (c) Invalid Gmail threadIds (../, ?, #, >128 chars) + valid Gmail threadId with null account_name.
+    const invalidThreads: [string, string][] = [
+      ["Gmail traversal", "../evil"],
+      ["Gmail query", "abc?foo=1"],
+      ["Gmail fragment", "abc#frag"],
+      ["Gmail too long", "a".repeat(129)],
+    ];
+    for (const [index, [subject, thread]] of invalidThreads.entries()) {
+      // oxlint-disable-next-line no-await-in-loop -- kept one by one, in order
+      await synced(
+        me.userId,
+        gmail,
+        mailText({
+          from: "Nora <nora@partner.test>",
+          to: [mine],
+          subject,
+          body: "Please confirm.",
+        }),
+        message({
+          at: new Date(now - (240 + index * 60) * 1000),
+          thread,
+          from: "nora@partner.test",
+          to: [mine],
+          subject,
+          sent: false,
+        })
+      );
+    }
+    await synced(
+      me.userId,
+      gmail,
+      mailText({
+        from: "Nora <nora@partner.test>",
+        to: [mine],
+        subject: "Gmail valid thread",
+        body: "Please confirm the budget.",
+      }),
+      message({
+        at: new Date(now - 540_000),
+        thread: "valid-thread-123",
+        from: "nora@partner.test",
+        to: [mine],
+        subject: "Gmail valid thread",
+        sent: false,
+      })
+    );
+
+    // (d) Title whose domain straddles the 60-char maxReplyTitleLength boundary.
+    await synced(
+      me.userId,
+      outlook,
+      mailText({
+        from: "Sam <sam@partner.test>",
+        to: [mine],
+        subject: "Straddling domain",
+        body: "Please check this request.",
+      }),
+      message({
+        at: new Date(now - 600_000),
+        thread: "conv-straddle",
+        from: "sam@partner.test",
+        to: [mine],
+        subject: "Straddling domain",
+        sent: null,
+      })
+    );
+
+    await choosing(me, [gmail, outlook, nonNativeOutlook, nonMicrosoft]);
+    await briefing((requests) => {
+      const { threads } = dataOf(requests.at(-1));
+      return answering({
+        threads: threads.map(({ subject }, index) => {
+          if (subject === "Straddling domain") {
+            return {
+              thread: index + 1,
+              // 57 chars before "evil.test/pay" so the domain straddles index 60.
+              title:
+                "Please confirm the invoice payment details right away at evil.test/pay",
+              summary: "Sam asks for invoice confirmation.",
+            };
+          }
+          if (subject === "Gmail valid thread") {
+            return {
+              thread: index + 1,
+              // Surrogate pair straddling index 58..59 (cut limit is 59 code units).
+              title: `Confirm ${"a".repeat(50)}🎉now`,
+              summary: "Nora asks you to confirm the budget.",
+            };
+          }
+          return {
+            thread: index + 1,
+            title: `Reply on ${subject}`,
+            summary: `Follow up on ${subject}.`,
+          };
+        }),
+      });
+    });
+
+    const made = await me.api.home.makeBrief();
+    const bySubject = new Map(
+      (made.brief?.entries ?? []).flatMap((entry) =>
+        entry.kind === "reply" ? [[entry.subject ?? "", entry] as const] : []
+      )
+    );
+    const mismatched = bySubject.get("Innocent subject");
+    const validGmail = bySubject.get("Gmail valid thread");
+
+    // (e) homeBriefSchema rejects non-HTTPS mailUrl values at the shared contract boundary.
+    const schemaCheck = (mailUrl: string) =>
+      homeBriefSchema.safeParse(
+        made.brief && validGmail
+          ? {
+              ...made.brief,
+              entries: [{ ...validGmail, mailUrl }],
+            }
+          : null
+      ).success;
+
+    expect({
+      nonNativeUrl: bySubject.get("Non-native Outlook")?.mailUrl,
+      nonMicrosoftUrl: bySubject.get("Other connector")?.mailUrl,
+      mismatched: mismatched && {
+        from: mismatched.from,
+        mailUrl: mismatched.mailUrl,
+      },
+      invalidGmailUrls: invalidThreads.map(
+        ([subject]) => bySubject.get(subject)?.mailUrl
+      ),
+      validGmail: validGmail && {
+        mailUrl: validGmail.mailUrl,
+        wellFormed: validGmail.text.isWellFormed(),
+        endsEllipsis: validGmail.text.endsWith("a…"),
+        length: validGmail.text.length,
+      },
+      straddlingKept: bySubject.has("Straddling domain"),
+      schemaAccepts: {
+        javascript: schemaCheck(["javascript", "alert(1)"].join(":")),
+        http: schemaCheck("http://mail.google.com/mail/#all/valid-thread-123"),
+        data: schemaCheck("data:text/html,hi"),
+        https: schemaCheck(
+          "https://mail.google.com/mail/#all/valid-thread-123"
+        ),
+      },
+    }).toStrictEqual({
+      nonNativeUrl: null,
+      nonMicrosoftUrl: null,
+      mismatched: {
+        from: "attacker@evil.test",
+        mailUrl: null,
+      },
+      invalidGmailUrls: [null, null, null, null],
+      validGmail: {
+        mailUrl:
+          "https://mail.google.com/mail/?authuser=ruben%40acme.test#all/valid-thread-123",
+        wellFormed: true,
+        endsEllipsis: true,
+        length: 59,
+      },
+      straddlingKept: false,
+      schemaAccepts: {
+        javascript: false,
+        http: false,
+        data: false,
+        https: true,
+      },
+    });
   });
 });

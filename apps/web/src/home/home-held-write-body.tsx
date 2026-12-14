@@ -627,6 +627,7 @@ export const HeldWriteBody = ({
     },
     no: { kind: "heldWrite", id: action.id, verdict: "decline" },
     yesLabel: t`Confirm`,
+    yesFilled: true,
     heldBy,
   });
   const coveredBodyKey = coveredBodyKeyOf(action, shownByDraft);

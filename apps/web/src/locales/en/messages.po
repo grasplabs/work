@@ -1908,6 +1908,10 @@ msgstr "{what}, {place} of {total}"
 msgid "{what}, as {binding} in its code: {actions}"
 msgstr "{what}, as {binding} in its code: {actions}"
 
+#: src/home/home-item-text.ts
+msgid "{what}: {cleanDetail}"
+msgstr "{what}: {cleanDetail}"
+
 #: src/workflows/step-inspector.tsx
 msgctxt "when a workflow step runs, then its limit, on a row of its panel"
 msgid "{when} · {limit}"
@@ -3767,10 +3771,6 @@ msgstr "Approve"
 #: src/binding-approvals.tsx
 msgid "Approve {alias}"
 msgstr "Approve {alias}"
-
-#: src/home/home-item-text.ts
-msgid "Approve {name}?"
-msgstr "Approve {name}?"
 
 #: src/chat/approval-card.tsx
 msgid "Approve all"
@@ -14007,6 +14007,10 @@ msgstr "No connectors match your search."
 msgid "No connectors yet."
 msgstr "No connectors yet."
 
+#: src/home/home-brief-body.tsx
+msgid "No context was found for this meeting."
+msgstr "No context was found for this meeting."
+
 #: src/frame/ui-words.tsx
 msgid "No date"
 msgstr "No date"
@@ -15469,10 +15473,6 @@ msgstr "Only mail items can leave out similar ones."
 msgid "Only me"
 msgstr "Only me"
 
-#: src/home/home-brief-body.tsx
-msgid "Only on your calendar"
-msgstr "Only on your calendar"
-
 #: src/workflows/step-inspector.tsx
 msgid "Only run when…"
 msgstr "Only run when…"
@@ -15804,6 +15804,7 @@ msgid "Opening your conversation…"
 msgstr "Opening your conversation…"
 
 #: src/frame/ui-words.tsx
+#: src/home/home-brief-body.tsx
 msgid "opens in a new tab"
 msgstr "opens in a new tab"
 
