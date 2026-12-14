@@ -350,7 +350,13 @@ export const WarningLine = ({
 );
 
 /** A text value: its start, cut visibly when long, with a press that shows it all. */
-const TextValue = ({ text }: { text: string }) => {
+const TextValue = ({
+  text,
+  onExpand,
+}: {
+  text: string;
+  onExpand?: () => void;
+}) => {
   const { t } = useLingui();
   const [all, setAll] = useState(false);
   const { start, cut } = cutOf(text);
@@ -362,6 +368,9 @@ const TextValue = ({ text }: { text: string }) => {
           <button
             aria-expanded={all}
             onClick={() => {
+              if (!all) {
+                onExpand?.();
+              }
               setAll(!all);
             }}
             type="button"
@@ -375,7 +384,13 @@ const TextValue = ({ text }: { text: string }) => {
 };
 
 /** A list value: its first items, the rest behind a press that says how many. */
-const ListValue = ({ items }: { items: readonly string[] }) => {
+const ListValue = ({
+  items,
+  onExpand,
+}: {
+  items: readonly string[];
+  onExpand?: () => void;
+}) => {
   const { t } = useLingui();
   const [all, setAll] = useState(false);
   const rest = items.length - cutItems;
@@ -395,6 +410,9 @@ const ListValue = ({ items }: { items: readonly string[] }) => {
           <button
             aria-expanded={all}
             onClick={() => {
+              if (!all) {
+                onExpand?.();
+              }
               setAll(!all);
             }}
             type="button"
@@ -408,12 +426,18 @@ const ListValue = ({ items }: { items: readonly string[] }) => {
 };
 
 /** One value of a summary, as the input holds it; a nested one said by what it holds. */
-const RowValue = ({ value }: { value: SummaryValue }) => {
+const RowValue = ({
+  value,
+  onExpand,
+}: {
+  value: SummaryValue;
+  onExpand?: () => void;
+}) => {
   if (value.kind === "text") {
-    return <TextValue text={value.text} />;
+    return <TextValue onExpand={onExpand} text={value.text} />;
   }
   if (value.kind === "list") {
-    return <ListValue items={value.items} />;
+    return <ListValue items={value.items} onExpand={onExpand} />;
   }
   if (value.kind === "flag") {
     return value.on ? <Trans>Yes</Trans> : <Trans>No</Trans>;
@@ -436,9 +460,16 @@ const RowValue = ({ value }: { value: SummaryValue }) => {
 
 /**
  * A call's values, each name with its value, a description list a screen
- * reader hears name by name.
+ * reader hears name by name. `onShowAll` is called with a row's key when a
+ * cut text value is expanded in full.
  */
-export const SummaryList = ({ summary }: { summary: Summary }) => {
+export const SummaryList = ({
+  summary,
+  onShowAll,
+}: {
+  summary: Summary;
+  onShowAll?: (key: string) => void;
+}) => {
   const { t } = useLingui();
   return summary.rows.length === 0 ? null : (
     <dl {...stylex.props(styles.facts)}>
@@ -446,7 +477,16 @@ export const SummaryList = ({ summary }: { summary: Summary }) => {
         <div key={key} {...stylex.props(styles.fact)}>
           <dt {...stylex.props(styles.label)}>{label ?? t`What it sends`}</dt>
           <dd {...stylex.props(styles.factValue)}>
-            <RowValue value={value} />
+            <RowValue
+              onExpand={
+                onShowAll === undefined
+                  ? undefined
+                  : () => {
+                      onShowAll(key);
+                    }
+              }
+              value={value}
+            />
           </dd>
         </div>
       ))}

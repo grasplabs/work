@@ -78,7 +78,7 @@ const contentIds = 50;
  * https://developers.google.com/workspace/calendar/api/guides/performance
  */
 const eventFields =
-  "id,status,etag,updated,summary,description,location,start,end,recurrence,recurringEventId,organizer(email,displayName,self),attendees(email,displayName,self,responseStatus)";
+  "id,status,etag,updated,summary,description,location,start,end,recurrence,recurringEventId,htmlLink,hangoutLink,conferenceData(entryPoints(entryPointType,uri)),organizer(email,displayName,self),attendees(email,displayName,self,responseStatus)";
 
 /**
  * The content one read answers together, as JSON (`syncPageLimits
@@ -112,6 +112,11 @@ const Person = v.object({
   displayName: v.string().nullable().optional(),
 });
 
+const ConferenceEntryPoint = v.object({
+  entryPointType: v.string().nullable().optional(),
+  uri: v.string().nullable().optional(),
+});
+
 const EventSchema = v.object({
   id: v.string(),
   status: v.string().nullable().optional(),
@@ -120,6 +125,17 @@ const EventSchema = v.object({
   summary: v.string().nullable().optional(),
   description: v.string().nullable().optional(),
   location: v.string().nullable().optional(),
+  htmlLink: v.string().nullable().optional(),
+  hangoutLink: v.string().nullable().optional(),
+  conferenceData: v
+    .object({
+      entryPoints: v
+        .array(ConferenceEntryPoint.nullable())
+        .nullable()
+        .optional(),
+    })
+    .nullable()
+    .optional(),
   start: Time,
   end: Time,
   recurrence: v.array(v.string()).nullable().optional(),
@@ -218,27 +234,87 @@ const personOf = (person: Infer<typeof Person> | null): string => {
   return name === "" ? email : `${name} <${email}>`;
 };
 
+/**
+ * An attendee as an event names them, always ending with `(<status>)` written
+ * by this connector (`unknown` when Google reports none) so a display name
+ * ending in parentheses (such as `Eve (accepted)`) can never fake an answer.
+ */
+const attendeeOf = (person: Infer<typeof Person> | null): string => {
+  const label = personOf(person);
+  if (label === "") {
+    return "";
+  }
+  const status =
+    (person?.responseStatus ?? "").replaceAll(/[\r\n]+/gu, " ").trim() ||
+    "unknown";
+  return `${label} (${status})`;
+};
+
+/** The video call URL on an event, from conferenceData or hangoutLink. */
+const videoCallOf = (each: CalendarEvent): string | null => {
+  const video = each.conferenceData?.entryPoints?.find(
+    (entry) =>
+      entry?.entryPointType === "video" &&
+      typeof entry.uri === "string" &&
+      entry.uri !== ""
+  )?.uri;
+  if (video !== undefined && video !== null && video !== "") {
+    return video;
+  }
+  return each.hangoutLink ?? null;
+};
+
+/** The calendar owner's own answer to the event, when Google reports one. */
+const myResponseOf = (each: CalendarEvent): string | null => {
+  if (each.organizer?.self === true) {
+    return "organizer";
+  }
+  return (
+    each.attendees?.find((person) => person?.self === true)?.responseStatus ??
+    null
+  );
+};
+
+/** Folds line breaks to spaces so no header value can forge another header line. */
+const oneLine = (value: string): string => value.replaceAll(/[\r\n]+/gu, " ");
+
 /** A line of an event's text: none for an empty value. */
-const line = (label: string, value: string | null | undefined): string[] =>
-  value === null || value === undefined || value === ""
-    ? []
-    : [`${label}: ${value}`];
+const line = (label: string, value: string | null | undefined): string[] => {
+  if (value === null || value === undefined || value === "") {
+    return [];
+  }
+  const clean = oneLine(value);
+  return clean === "" ? [] : [`${label}: ${clean}`];
+};
+
+/**
+ * Format version of `textOf`: folded into `item.version` so bumping it
+ * whenever the written header lines change makes the next relist see every
+ * stored event as changed and rewrite its text once.
+ */
+const textFormatVersion = "v2";
 
 /** An event's text: what people read of it in their calendar. */
 const textOf = (each: CalendarEvent): string =>
   [
-    `Title: ${each.summary ?? ""}`,
-    `Start: ${whenOf(each.start)}`,
-    `End: ${whenOf(each.end)}`,
+    "Format: calendar-v2",
+    `Title: ${oneLine(each.summary ?? "")}`,
+    `Start: ${oneLine(whenOf(each.start))}`,
+    `End: ${oneLine(whenOf(each.end))}`,
     ...(each.recurrence ?? []).flatMap((rule) => line("Repeats", rule)),
     ...line("Location", each.location),
+    ...line("Video call", videoCallOf(each)),
+    ...line("Link", each.htmlLink),
+    ...line("Your response", myResponseOf(each)),
     ...line(
       "Organizer",
       each.organizer === null || each.organizer === undefined
         ? null
         : personOf(each.organizer)
     ),
-    ...line("Attendees", (each.attendees ?? []).map(personOf).join(", ")),
+    ...(each.attendees ?? []).flatMap((person) =>
+      line("Attendee", attendeeOf(person))
+    ),
     "",
     each.description ?? "",
   ].join("\n");
@@ -264,13 +340,14 @@ const ownerOf = async (api: Api): Promise<string> => {
 /** One event as the Brain's item, its owner its one reader. */
 const itemOf = (owner: string, each: Listed) => {
   const updated = each.updated ?? "";
+  const rawVersion = each.etag ?? updated;
   return {
     id: each.id,
     kind: "event" as const,
-    // Moves with every change of the event.
-    version: each.etag ?? updated,
+    // Moves with every change of the event and whenever `textFormatVersion` bumps.
+    version: rawVersion === "" ? "" : `${textFormatVersion}:${rawVersion}`,
     changedAt: updated,
-    title: each.summary ?? "",
+    title: oneLine(each.summary ?? ""),
     readers: [{ kind: "account" as const, id: owner }],
     changedBy: null,
     partOf: null,
@@ -410,7 +487,7 @@ const contentOf = async (api: Api, id: string): Promise<BrainContent> => {
         ? {
             about: {
               at: new Date(start).toISOString(),
-              title: read.summary ?? "",
+              title: oneLine(read.summary ?? ""),
               pending: isPending(read),
             },
           }

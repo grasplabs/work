@@ -112,6 +112,11 @@ const titled = (
       },
     };
   }
+  if (item.kind === "heldWrite" && item.action.subject.type === "workflow") {
+    const name =
+      titles.get(item.action.subject.workflowId) ?? item.askedBy?.name ?? null;
+    return { ...item, askedBy: { kind: "workflow", name } };
+  }
   if (item.kind === "decision") {
     return { ...item, decision: titledDecision(item.decision, titles) };
   }
@@ -200,10 +205,11 @@ export const readWaiting = async (
     item.kind === "permissionRequest" ? [item.request] : []
   );
   const naming = items.some(
-    ({ kind }) =>
-      kind === "permissionRequest" ||
-      kind === "heldStart" ||
-      kind === "decision"
+    (item) =>
+      item.kind === "permissionRequest" ||
+      item.kind === "heldStart" ||
+      item.kind === "decision" ||
+      (item.kind === "heldWrite" && item.action.subject.type === "workflow")
   );
   const [names, overview] = await Promise.all([
     requests.length === 0

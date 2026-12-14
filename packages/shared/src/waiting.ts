@@ -67,11 +67,19 @@ interface ItemBase {
   source?: HomeItemSource;
 }
 
+/** Who or what asked for a held write, by the name this person may read. */
+export interface HeldWriteAsker {
+  kind: "chat" | "app" | "workflow";
+  name: string | null;
+}
+
 /** A change an agent, App or run wants to make, held until the person approves it. */
 export interface HeldWriteItem extends ItemBase {
   kind: "heldWrite";
   verdicts: ("approve" | "decline")[];
   action: PendingAction;
+  /** The chat, app, or workflow that asked for this write, when resolved. */
+  askedBy?: HeldWriteAsker;
 }
 
 /** A start of a workflow a chat's agent asked for, held until the person confirms it. */

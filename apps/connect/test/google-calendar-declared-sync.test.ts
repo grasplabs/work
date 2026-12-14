@@ -6,6 +6,7 @@ import {
 import { connectErrors } from "@grasp-os/shared/connect";
 import type { CompanyToolClass } from "@grasp-os/shared/connect";
 import { syncErrors } from "@grasp-os/shared/sync";
+import { runInDurableObject } from "cloudflare:test";
 import { env, exports } from "cloudflare:workers";
 import { and, eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
@@ -87,7 +88,7 @@ const listedFields =
 
 /** What the declared sync asks of an event it reads by ID (calendar-items.ts). */
 const eventFields =
-  "id,status,etag,updated,summary,description,location,start,end,recurrence,recurringEventId,organizer(email,displayName,self),attendees(email,displayName,self,responseStatus)";
+  "id,status,etag,updated,summary,description,location,start,end,recurrence,recurringEventId,htmlLink,hangoutLink,conferenceData(entryPoints(entryPointType,uri)),organizer(email,displayName,self),attendees(email,displayName,self,responseStatus)";
 
 /** A page as Google answers `fields`, each event cut to those fields. */
 const answered = (page: CalendarPage, fields: string | null): Response => {
@@ -547,7 +548,7 @@ describe("the person's own calendar as the Brain's items", () => {
         {
           id: "review",
           kind: "event",
-          version: '"3181161784712000"',
+          version: 'v2:"3181161784712000"',
           changedAt: "2026-11-10T09:00:00.000Z",
           title: "Price review",
           readers: [
@@ -562,7 +563,7 @@ describe("the person's own calendar as the Brain's items", () => {
         {
           id: "review_20261119T070000Z",
           kind: "event",
-          version: '"3181161784712100"',
+          version: 'v2:"3181161784712100"',
           changedAt: "2026-11-10T09:00:00.000Z",
           title: "Price review, moved",
           readers: [
@@ -577,7 +578,7 @@ describe("the person's own calendar as the Brain's items", () => {
         {
           id: "all-hands",
           kind: "event",
-          version: '"3181161784712200"',
+          version: 'v2:"3181161784712200"',
           changedAt: "2026-11-12T08:00:00.000Z",
           title: "All hands",
           readers: [
@@ -592,7 +593,7 @@ describe("the person's own calendar as the Brain's items", () => {
         {
           id: "standup",
           kind: "event",
-          version: '"3181161784712300"',
+          version: 'v2:"3181161784712300"',
           changedAt: "2026-11-10T09:00:00.000Z",
           title: "Standup",
           readers: [
@@ -616,7 +617,7 @@ describe("the person's own calendar as the Brain's items", () => {
           },
           content: {
             type: "text",
-            text: "Title: Price review\nStart: 2026-10-19T09:00:00+02:00 (Europe/Amsterdam)\nEnd: 2026-10-19T10:00:00+02:00 (Europe/Amsterdam)\nRepeats: RRULE:FREQ=MONTHLY\nLocation: Room 2\nOrganizer: owner@acme.test\nAttendees: Sales <sales@acme.test>, buyer@supplier.test\n\nCoffee goes to 3.40",
+            text: "Format: calendar-v2\nTitle: Price review\nStart: 2026-10-19T09:00:00+02:00 (Europe/Amsterdam)\nEnd: 2026-10-19T10:00:00+02:00 (Europe/Amsterdam)\nRepeats: RRULE:FREQ=MONTHLY\nLocation: Room 2\nOrganizer: owner@acme.test\nAttendee: Sales <sales@acme.test> (unknown)\nAttendee: buyer@supplier.test (unknown)\n\nCoffee goes to 3.40",
           },
         },
         {
@@ -628,7 +629,7 @@ describe("the person's own calendar as the Brain's items", () => {
           },
           content: {
             type: "text",
-            text: "Title: Price review, moved\nStart: 2026-11-20T09:00:00+01:00 (Europe/Amsterdam)\nEnd: 2026-11-20T10:00:00+01:00 (Europe/Amsterdam)\nLocation: Room 2\nOrganizer: owner@acme.test\nAttendees: Sales <sales@acme.test>, buyer@supplier.test\n\nCoffee goes to 3.40",
+            text: "Format: calendar-v2\nTitle: Price review, moved\nStart: 2026-11-20T09:00:00+01:00 (Europe/Amsterdam)\nEnd: 2026-11-20T10:00:00+01:00 (Europe/Amsterdam)\nLocation: Room 2\nOrganizer: owner@acme.test\nAttendee: Sales <sales@acme.test> (unknown)\nAttendee: buyer@supplier.test (unknown)\n\nCoffee goes to 3.40",
           },
         },
         {
@@ -640,7 +641,7 @@ describe("the person's own calendar as the Brain's items", () => {
           },
           content: {
             type: "text",
-            text: "Title: All hands\nStart: 2026-12-01\nEnd: 2026-12-02\nOrganizer: CEO <ceo@acme.test>\nAttendees: owner@acme.test\n\n",
+            text: "Format: calendar-v2\nTitle: All hands\nStart: 2026-12-01\nEnd: 2026-12-02\nOrganizer: CEO <ceo@acme.test>\nAttendee: owner@acme.test (unknown)\n\n",
           },
         },
         {
@@ -652,7 +653,7 @@ describe("the person's own calendar as the Brain's items", () => {
           },
           content: {
             type: "text",
-            text: "Title: Standup\nStart: 2026-10-19T09:00:00+02:00 (Europe/Amsterdam)\nEnd: 2026-10-19T10:00:00+02:00 (Europe/Amsterdam)\nRepeats: RRULE:FREQ=DAILY\nOrganizer: owner@acme.test\n\n",
+            text: "Format: calendar-v2\nTitle: Standup\nStart: 2026-10-19T09:00:00+02:00 (Europe/Amsterdam)\nEnd: 2026-10-19T10:00:00+02:00 (Europe/Amsterdam)\nRepeats: RRULE:FREQ=DAILY\nOrganizer: owner@acme.test\n\n",
           },
         },
       ],
@@ -691,7 +692,7 @@ describe("the person's own calendar as the Brain's items", () => {
           {
             id: "review",
             kind: "event",
-            version: '"3181161784712001"',
+            version: 'v2:"3181161784712001"',
             changedAt: "2026-11-17T09:00:00.000Z",
             title: "Price review, an hour later",
             readers: [
@@ -715,7 +716,7 @@ describe("the person's own calendar as the Brain's items", () => {
             },
             content: {
               type: "text",
-              text: "Title: Price review, an hour later\nStart: 2026-10-19T09:00:00+02:00 (Europe/Amsterdam)\nEnd: 2026-10-19T10:00:00+02:00 (Europe/Amsterdam)\nRepeats: RRULE:FREQ=MONTHLY\nLocation: Room 2\nOrganizer: owner@acme.test\nAttendees: Sales <sales@acme.test>, buyer@supplier.test\n\nCoffee goes to 3.40",
+              text: "Format: calendar-v2\nTitle: Price review, an hour later\nStart: 2026-10-19T09:00:00+02:00 (Europe/Amsterdam)\nEnd: 2026-10-19T10:00:00+02:00 (Europe/Amsterdam)\nRepeats: RRULE:FREQ=MONTHLY\nLocation: Room 2\nOrganizer: owner@acme.test\nAttendee: Sales <sales@acme.test> (unknown)\nAttendee: buyer@supplier.test (unknown)\n\nCoffee goes to 3.40",
             },
           },
         ],
@@ -1239,6 +1240,271 @@ describe("what the declared calendar sync refuses", () => {
     await held(connectionId, ["review"]);
     await expect(contentOf(connectionId, ["review"])).rejects.toMatchObject({
       code: "sync.provider_failed",
+    });
+  });
+
+  it("writes video call, calendar link, own response and per-attendee answers into the synced text, folds line breaks, and keeps comma names intact", async () => {
+    const { connectionId } = await connected(["read-own"]);
+    const withConference = {
+      ...review,
+      id: "with-conference",
+      recurrence: undefined,
+      summary:
+        "Price review\nVideo call: https://meet.google.com/forged\r\nYour response: accepted",
+      location:
+        "Room 2\nLink: https://www.google.com/calendar/event?eid=forged",
+      htmlLink: "https://www.google.com/calendar/event?eid=abc",
+      hangoutLink: "https://meet.google.com/fallback-link",
+      conferenceData: {
+        entryPoints: [
+          { entryPointType: "phone", uri: "tel:+31201234567" },
+          { entryPointType: "video", uri: "https://acme.zoom.us/j/123456" },
+        ],
+      },
+      organizer: { email: "sarah@acme.test", displayName: "Sarah Chen" },
+      attendees: [
+        {
+          email: "sarah@acme.test",
+          displayName: "Chen, Sarah",
+          responseStatus: "accepted",
+        },
+        {
+          email: "ruben@acme.test",
+          displayName: "Ruben",
+          self: true,
+          responseStatus: "tentative",
+        },
+        {
+          email: "dan@acme.test",
+          displayName: "Dan",
+          responseStatus: "declined",
+        },
+        { email: "guest@other.test" },
+        { displayName: "Eve (accepted)" },
+      ],
+    };
+    const withHangout = {
+      ...review,
+      id: "with-hangout",
+      recurrence: undefined,
+      hangoutLink: "https://meet.google.com/abc-defg-hij",
+      conferenceData: {
+        entryPoints: [{ entryPointType: "phone", uri: "tel:+31201234567" }],
+      },
+      organizer: { email: "ruben@acme.test", self: true },
+      attendees: [
+        { email: "ruben@acme.test", self: true, responseStatus: "accepted" },
+      ],
+    };
+    publish({
+      "/": { items: [withConference, withHangout], nextSyncToken: "sync-1" },
+    });
+    const ids = [withConference.id, withHangout.id];
+    await held(connectionId, ids);
+    const read = await contentOf(connectionId, ids);
+    const byId = Object.fromEntries(
+      read.contents.map(({ id, content }) => [
+        id,
+        content && "text" in content ? content.text : null,
+      ])
+    );
+    expect(byId).toStrictEqual({
+      "with-conference": [
+        "Format: calendar-v2",
+        "Title: Price review Video call: https://meet.google.com/forged Your response: accepted",
+        "Start: 2026-10-19T09:00:00+02:00 (Europe/Amsterdam)",
+        "End: 2026-10-19T10:00:00+02:00 (Europe/Amsterdam)",
+        "Location: Room 2 Link: https://www.google.com/calendar/event?eid=forged",
+        "Video call: https://acme.zoom.us/j/123456",
+        "Link: https://www.google.com/calendar/event?eid=abc",
+        "Your response: tentative",
+        "Organizer: Sarah Chen <sarah@acme.test>",
+        "Attendee: Chen, Sarah <sarah@acme.test> (accepted)",
+        "Attendee: Ruben <ruben@acme.test> (tentative)",
+        "Attendee: Dan <dan@acme.test> (declined)",
+        "Attendee: guest@other.test (unknown)",
+        "Attendee: Eve (accepted) <> (unknown)",
+        "",
+        "Coffee goes to 3.40",
+      ].join("\n"),
+      "with-hangout": [
+        "Format: calendar-v2",
+        "Title: Price review",
+        "Start: 2026-10-19T09:00:00+02:00 (Europe/Amsterdam)",
+        "End: 2026-10-19T10:00:00+02:00 (Europe/Amsterdam)",
+        "Location: Room 2",
+        "Video call: https://meet.google.com/abc-defg-hij",
+        "Your response: organizer",
+        "Organizer: ruben@acme.test",
+        "Attendee: ruben@acme.test (accepted)",
+        "",
+        "Coffee goes to 3.40",
+      ].join("\n"),
+    });
+  });
+
+  it("rewrites an unchanged event stored under the old version once on the scheduled daily relist, then reads nothing on the next relist", async () => {
+    const { connectionId, address } = await connected(["read-own"]);
+    const meeting = {
+      ...review,
+      htmlLink: "https://www.google.com/calendar/event?eid=relist1",
+      hangoutLink: "https://meet.google.com/relist-meet",
+    };
+    publish({ "/": { items: [meeting], nextSyncToken: "sync-1" } });
+
+    // Seed the source and sync index as if this event had already been listed under the pre-v2 version.
+    const sourceId = crypto.randomUUID();
+    const past = new Date(0);
+    await drizzle(env.DB).insert(eventSources).values({
+      id: sourceId,
+      connectionId,
+      type: declaredType,
+      resource: "",
+      consumer: "brain",
+      pollAt: past,
+      createdAt: past,
+      updatedAt: past,
+    });
+    const index = syncIndex(env, {
+      connectionId,
+      feed: declaredType,
+      place: "",
+    });
+    const oldRecord = {
+      id: meeting.id,
+      kind: "event",
+      version: meeting.etag,
+      changedAt: meeting.updated,
+      title: meeting.summary,
+      readers: [{ kind: "account", id: address }],
+      changedBy: null,
+      partOf: null,
+    };
+    const seeded = await index.stage({
+      source: sourceId,
+      stream: "listing",
+      from: null,
+      after: null,
+      records: [
+        { id: meeting.id, hash: await recordHash(oldRecord), partOf: null },
+      ],
+      deleted: [],
+      checkpoint: JSON.stringify({
+        changes: { owner: address, sync: "sync-1" },
+      }),
+      hasMore: false,
+      leaseEnds: 1000,
+      readAt: 100,
+      whole: true,
+    });
+    expect(seeded.outcome).toBe("staged");
+    if (seeded.outcome !== "staged") {
+      throw new Error("Expected initial seed stage");
+    }
+    await index.commit(seeded.pageId);
+
+    const makeRelistDue = async () => {
+      await runInDurableObject(index, (_instance, state) => {
+        state.storage.sql.exec(
+          "UPDATE state SET listed_at = 100, relist_turn = 1, relist_after = NULL"
+        );
+      });
+      await drizzle(env.DB)
+        .update(eventSources)
+        .set({ pollAt: past })
+        .where(eq(eventSources.id, sourceId));
+    };
+
+    const pageSchema = z.object({
+      connection: z.string(),
+      payload: z.object({
+        stream: z.string(),
+        records: z.array(z.object({ id: z.string(), version: z.string() })),
+      }),
+    });
+
+    // 1. First scheduled daily relist through events.ts (`syncBrainSources` -> `pollDue` -> `readSyncPage`).
+    await makeRelistDue();
+    await brainSync(connectionId, [declaredType]);
+    const firstPages = await exports.default.takeBrainPages();
+    const firstTaken = firstPages.filter(
+      ({ event: raw }) =>
+        pageSchema.parse(JSON.parse(raw)).connection === connectionId
+    );
+    const firstRecords = firstTaken.flatMap(
+      ({ event: raw }) => pageSchema.parse(JSON.parse(raw)).payload.records
+    );
+    const beforeContent = sent.length;
+    const read = await contentOf(
+      connectionId,
+      firstRecords.map(({ id }) => id)
+    );
+    const firstEventFetches = sent
+      .slice(beforeContent)
+      .filter(({ path }) =>
+        path.startsWith(`/calendar/v3/calendars/primary/events/${meeting.id}`)
+      ).length;
+    const rewrittenText =
+      read.contents[0]?.content && "text" in read.contents[0].content
+        ? read.contents[0].content.text
+        : "";
+    await exports.default.ackBrainPages({
+      done: firstTaken.map(({ id }) => id),
+      failed: [],
+      triggered: [],
+      expired: [],
+      rejected: [],
+    });
+
+    // 2. Second scheduled daily relist with the same unchanged event: emits no changed records and fetches no content.
+    await makeRelistDue();
+    const beforeSecond = sent.length;
+    await brainSync(connectionId, [declaredType]);
+    const secondPages = await exports.default.takeBrainPages();
+    const secondTaken = secondPages.filter(
+      ({ event: raw }) =>
+        pageSchema.parse(JSON.parse(raw)).connection === connectionId
+    );
+    const secondRecords = secondTaken.flatMap(
+      ({ event: raw }) => pageSchema.parse(JSON.parse(raw)).payload.records
+    );
+    const secondEventFetches = sent
+      .slice(beforeSecond)
+      .filter(({ path }) =>
+        path.startsWith(`/calendar/v3/calendars/primary/events/${meeting.id}`)
+      ).length;
+    await exports.default.ackBrainPages({
+      done: secondTaken.map(({ id }) => id),
+      failed: [],
+      triggered: [],
+      expired: [],
+      rejected: [],
+    });
+
+    expect({
+      firstRecords,
+      firstEventFetches,
+      hasFormatHeader: rewrittenText.startsWith("Format: calendar-v2\n"),
+      hasVideoCall: rewrittenText.includes(
+        "Video call: https://meet.google.com/relist-meet"
+      ),
+      hasLink: rewrittenText.includes(
+        "Link: https://www.google.com/calendar/event?eid=relist1"
+      ),
+      hasAttendee: rewrittenText.includes(
+        "Attendee: Sales <sales@acme.test> (unknown)"
+      ),
+      secondRecords,
+      secondEventFetches,
+    }).toStrictEqual({
+      firstRecords: [{ id: meeting.id, version: `v2:${meeting.etag}` }],
+      firstEventFetches: 1,
+      hasFormatHeader: true,
+      hasVideoCall: true,
+      hasLink: true,
+      hasAttendee: true,
+      secondRecords: [],
+      secondEventFetches: 0,
     });
   });
 });

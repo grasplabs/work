@@ -1,4 +1,7 @@
 import { i18n } from "@lingui/core";
+import { msg } from "@lingui/core/macro";
+
+import type { EventTime } from "./chat/held-drafts.ts";
 
 /**
  * A list as the page's language joins it: "a, b and c", "a, b und c".
@@ -207,6 +210,290 @@ export const formatTime = (value: string | number | Date): string =>
   new Intl.DateTimeFormat(i18n.locale, { timeStyle: "short" }).format(
     new Date(value)
   );
+
+const soonMaxMinutes = 60;
+
+const todayTimeMsg = msg({
+  message: "Today, {clockSpan}",
+  context: "a meeting's day and time",
+});
+const tomorrowTimeMsg = msg({
+  message: "Tomorrow, {clockSpan}",
+  context: "a meeting's day and time",
+});
+const happeningNowMsg = msg({
+  message: "Now",
+  context: "a meeting is happening now",
+});
+const startsInMsg = msg({
+  message: "in {minutes} min",
+  context: "how soon a meeting starts",
+});
+
+/** The viewer's current IANA time zone, if the runtime reports one. */
+const viewerTimeZone = (): string | undefined => {
+  try {
+    return new Intl.DateTimeFormat().resolvedOptions().timeZone;
+  } catch {
+    return undefined;
+  }
+};
+
+/** Calendar day tuple in either local time or UTC (for wall-clock EventTimes). */
+const calendarDayKey = (date: Date, utc: boolean): string =>
+  utc
+    ? `${date.getUTCFullYear()}-${date.getUTCMonth()}-${date.getUTCDate()}`
+    : `${date.getFullYear()}-${date.getMonth()}-${date.getDate()}`;
+
+/** Year of `date` in UTC (for wall-clock times) or local time. */
+const yearOf = (date: Date, utc: boolean): number =>
+  utc ? date.getUTCFullYear() : date.getFullYear();
+
+/** Seconds of `date` in UTC or local time. */
+const secondsOf = (date: Date, utc: boolean): number =>
+  utc ? date.getUTCSeconds() : date.getSeconds();
+
+/** Whether either endpoint carries non-zero seconds that should stay visible. */
+const hasNonZeroSeconds = (
+  start: Date,
+  end: Date | null,
+  utc: boolean
+): boolean =>
+  secondsOf(start, utc) !== 0 || (end !== null && secondsOf(end, utc) !== 0);
+
+/** Quiet zone label when `timeZone` differs from the viewer's own, plus any offset. */
+const zoneLabelOf = (
+  timeZone: string | undefined,
+  offset: string | undefined
+): string | undefined => {
+  const diffZone =
+    timeZone !== undefined && timeZone !== viewerTimeZone()
+      ? timeZone
+      : undefined;
+  return offset !== undefined && diffZone !== undefined
+    ? `${offset} · ${diffZone}`
+    : (diffZone ?? offset);
+};
+
+/**
+ * Shared calendar range formatter used by Home's meeting cards, Home's event
+ * approval cards, and chat's event draft cards. Uses `Intl.DateTimeFormat#formatRange`
+ * for locale-idiomatic spans, omits `:00` seconds, omits the year when it matches
+ * `now`, and returns `zone` quietly only when it differs from the viewer's own.
+ */
+const formatEventRange = ({
+  start,
+  end,
+  allDay,
+  timeZone,
+  offset,
+  now,
+  utc,
+}: {
+  start: Date;
+  end: Date | null;
+  allDay: boolean;
+  timeZone?: string | undefined;
+  offset?: string | undefined;
+  now: Date;
+  utc: boolean;
+}): { when: string; zone: string | undefined; isToday: boolean } => {
+  const tomorrow = new Date(now);
+  tomorrow.setDate(now.getDate() + 1);
+  const zone = zoneLabelOf(timeZone, offset);
+  // Compare relative days (Today/Tomorrow) only in the viewer's own zone:
+  // for a draft in a different zone or carrying an explicit offset (`zone`
+  // defined), keep the event's own calendar date instead of comparing across zones.
+  const sameViewerZone = !utc || zone === undefined;
+  const startDayKey = calendarDayKey(start, utc);
+  const isToday = sameViewerZone && startDayKey === calendarDayKey(now, false);
+  const isTomorrow =
+    sameViewerZone && startDayKey === calendarDayKey(tomorrow, false);
+  const sameDay = end === null || startDayKey === calendarDayKey(end, utc);
+  const showYear =
+    yearOf(start, utc) !== now.getFullYear() ||
+    (end !== null && yearOf(end, utc) !== now.getFullYear());
+  const zoneOpt = utc ? { timeZone: "UTC" } : {};
+  const yearOpt = showYear ? { year: "numeric" as const } : {};
+
+  if (allDay) {
+    const dayFmt = new Intl.DateTimeFormat(i18n.locale, {
+      weekday: "short",
+      month: "short",
+      day: "numeric",
+      ...yearOpt,
+      ...zoneOpt,
+    });
+    const when =
+      end === null || sameDay
+        ? dayFmt.format(start)
+        : dayFmt.formatRange(start, end);
+    return { when, zone, isToday };
+  }
+
+  const clockOpt = {
+    hour: "numeric" as const,
+    minute: "2-digit" as const,
+    ...(hasNonZeroSeconds(start, end, utc)
+      ? { second: "2-digit" as const }
+      : {}),
+    ...zoneOpt,
+  };
+
+  if (sameDay && (isToday || isTomorrow)) {
+    const clockFmt = new Intl.DateTimeFormat(i18n.locale, clockOpt);
+    const clockSpan =
+      end === null ? clockFmt.format(start) : clockFmt.formatRange(start, end);
+    return {
+      when: i18n._({
+        ...(isToday ? todayTimeMsg : tomorrowTimeMsg),
+        values: { clockSpan },
+      }),
+      zone,
+      isToday,
+    };
+  }
+
+  const rangeFmt = new Intl.DateTimeFormat(i18n.locale, {
+    weekday: "short",
+    month: "short",
+    day: "numeric",
+    ...yearOpt,
+    ...clockOpt,
+  });
+  const when =
+    end === null ? rangeFmt.format(start) : rangeFmt.formatRange(start, end);
+  return { when, zone, isToday };
+};
+
+/** Formatted time pieces for a synced calendar meeting (real instants). */
+export interface FormattedMeetingTime {
+  when: string | null;
+  length: string | null;
+  proximity: string | null;
+  /** True only while the meeting is today (or in progress) and has not ended yet. */
+  canJoin: boolean;
+}
+
+/**
+ * Formats a meeting from synced calendar instants (`startIso`, optional `endIso`)
+ * relative to `now` (passed in from `useMinute()`).
+ */
+export const formatMeetingTime = (
+  startIso: string | null,
+  endIso: string | null,
+  now: Date
+): FormattedMeetingTime => {
+  if (startIso === null) {
+    return { when: null, length: null, proximity: null, canJoin: false };
+  }
+  const start = new Date(startIso);
+  const end = endIso === null ? null : new Date(endIso);
+  const durationMs = end === null ? 0 : end.getTime() - start.getTime();
+  const length = durationMs > 0 ? formatDuration(durationMs, "narrow") : null;
+  const { when, isToday } = formatEventRange({
+    start,
+    end,
+    allDay: false,
+    now,
+    utc: false,
+  });
+  const untilStartMs = start.getTime() - now.getTime();
+  const inProgress =
+    untilStartMs <= 0 && end !== null && now.getTime() < end.getTime();
+  const ended = end !== null && now.getTime() >= end.getTime();
+  let proximity: string | null = null;
+  if (inProgress) {
+    proximity = i18n._(happeningNowMsg);
+  } else if (untilStartMs > 0 && untilStartMs <= soonMaxMinutes * minuteMs) {
+    const minutes = Math.max(1, Math.round(untilStartMs / minuteMs));
+    proximity = i18n._({ ...startsInMsg, values: { minutes } });
+  }
+  return {
+    when,
+    length,
+    proximity,
+    canJoin: (isToday || inProgress) && !ended,
+  };
+};
+
+/**
+ * Formats a held calendar-event draft's wall-clock start/end pair using the
+ * shared `Intl.DateTimeFormat#formatRange` helper.
+ */
+export const formatDraftEventTime = (
+  from: EventTime,
+  to: EventTime,
+  allDay: boolean,
+  timeZone: string | undefined,
+  now: Date
+): { when: string; zone: string | undefined } => {
+  const { when, zone } = formatEventRange({
+    start: from.at,
+    end: to.at,
+    allDay,
+    timeZone,
+    offset: from.offset,
+    now,
+    utc: true,
+  });
+  return { when, zone };
+};
+
+const dueTimePattern =
+  /^(?<hour>\d{2}):(?<minute>\d{2})(?::(?<second>\d{2})(?:\.\d+)?)?(?<offset>[Zz]|[+-](?:[01]\d|2[0-3]):[0-5]\d)?$/u;
+
+/**
+ * Formats a task's due date (and optional wall-clock time) cleanly in the
+ * viewer's locale: omits `:00` seconds and omits the year when it matches `now`.
+ */
+export const formatDue = (
+  due: { day: string; time?: string },
+  now: Date
+): string => {
+  const day = new Date(`${due.day.slice(0, 10)}T00:00:00Z`);
+  if (Number.isNaN(day.getTime())) {
+    return due.day;
+  }
+  const yearOpt =
+    day.getUTCFullYear() === now.getFullYear()
+      ? {}
+      : { year: "numeric" as const };
+  if (due.time === undefined) {
+    return new Intl.DateTimeFormat(i18n.locale, {
+      month: "short",
+      day: "numeric",
+      ...yearOpt,
+      timeZone: "UTC",
+    }).format(day);
+  }
+  const match = dueTimePattern.exec(due.time.trim())?.groups;
+  if (match === undefined) {
+    return `${formatDay(due.day)} ${due.time}`;
+  }
+  const at = new Date(day);
+  at.setUTCHours(
+    Number(match.hour),
+    Number(match.minute),
+    Number(match.second ?? "0")
+  );
+  const secondsOpt =
+    at.getUTCSeconds() === 0 ? {} : { second: "2-digit" as const };
+  const formatted = new Intl.DateTimeFormat(i18n.locale, {
+    month: "short",
+    day: "numeric",
+    ...yearOpt,
+    hour: "numeric",
+    minute: "2-digit",
+    ...secondsOpt,
+    timeZone: "UTC",
+  }).format(at);
+  if (match.offset === undefined) {
+    return formatted;
+  }
+  const offset = /^[Zz]$/u.test(match.offset) ? "UTC" : match.offset;
+  return `${formatted} ${offset}`;
+};
 
 /** A value as text: text as it is, anything else as JSON. */
 export const valueText = (value: unknown): string =>

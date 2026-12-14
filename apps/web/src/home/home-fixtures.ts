@@ -1,7 +1,15 @@
 import type { PendingAction } from "@grasp-os/shared/connect";
+import type {
+  BriefAttendee,
+  BriefResponse,
+} from "@grasp-os/shared/home-preferences";
 import { appIdSchema, connectionIdSchema } from "@grasp-os/shared/ids";
 import type { Identity } from "@grasp-os/shared/rpc";
-import type { BriefItem, WaitingItem } from "@grasp-os/shared/waiting";
+import type {
+  BriefItem,
+  HeldWriteItem,
+  WaitingItem,
+} from "@grasp-os/shared/waiting";
 
 // What waits, in Home's tests (home-harness.tsx): a person, an admin, a
 // write held for the person's yes from a connection of no vendor Grasp
@@ -49,7 +57,7 @@ export const heldAction = (
 /** The held write `action`, as Home's feed lists it, from a connection of any vendor's. */
 export const heldWrite = (
   action: PendingAction = heldAction()
-): WaitingItem => ({
+): HeldWriteItem => ({
   kind: "heldWrite",
   id: `heldWrite:${action.id}`,
   at,
@@ -94,38 +102,67 @@ export const briefMeeting = (
   {
     start = "2026-11-17T10:00:00.000Z",
     end = "2026-11-17T10:30:00.000Z",
-    attendees = ["Thomas Vermeer", "Sophie Bakker", "Daan de Jong"],
+    organizer = "Thomas Vermeer",
+    attendees = [
+      { name: "Thomas Vermeer", response: "accepted" },
+      { name: "Sophie Bakker", response: "accepted" },
+      { name: "Daan de Jong", response: "tentative" },
+    ],
+    myResponse,
     pending = false,
+    location = null,
+    joinUrl = null,
+    eventUrl = null,
+    description = null,
   }: {
     start?: string;
     end?: string | null;
-    attendees?: string[];
+    organizer?: string | null;
+    attendees?: readonly (string | BriefAttendee)[];
+    myResponse?: BriefResponse | null;
     pending?: boolean;
+    location?: string | null;
+    joinUrl?: string | null;
+    eventUrl?: string | null;
+    description?: string | null;
   } = {}
-): BriefItem => ({
-  kind: "brief",
-  id: `brief:${hexChar.repeat(64)}`,
-  at: start,
-  urgent: false,
-  waitsOn: { type: "person", userId: person.userId },
-  verdicts: [],
-  source: {
-    id: "google-calendar",
-    name: "Google Calendar",
-    logo: null,
-    account: "anna@acme.test",
-  },
-  entry: {
-    kind: "meeting",
-    key: `event:${briefConn}/${hexChar}`,
-    text: title,
+): BriefItem => {
+  const defaultResponse: BriefResponse = pending ? "pending" : "accepted";
+  return {
+    kind: "brief",
+    id: `brief:${hexChar.repeat(64)}`,
     at: start,
-    end,
-    attendees,
-    pending,
-    cites: [{ key: `sync:${briefConn}/1/${hexChar}`, connectionId: briefConn }],
-  },
-});
+    urgent: false,
+    waitsOn: { type: "person", userId: person.userId },
+    verdicts: [],
+    source: {
+      id: "google-calendar",
+      name: "Google Calendar",
+      logo: null,
+      account: "anna@acme.test",
+    },
+    entry: {
+      kind: "meeting",
+      key: `event:${briefConn}/${hexChar}`,
+      text: title,
+      at: start,
+      end,
+      organizer,
+      attendees: attendees.map((each) =>
+        typeof each === "string" ? { name: each, response: "accepted" } : each
+      ),
+      myResponse: myResponse === undefined ? defaultResponse : myResponse,
+      pending,
+      location,
+      joinUrl,
+      eventUrl,
+      description,
+      cites: [
+        { key: `sync:${briefConn}/1/${hexChar}`, connectionId: briefConn },
+      ],
+    },
+  };
+};
 
 /** A mail thread from the person's Home brief, as core's waiting feed lists it. */
 export const briefReply = (

@@ -5,10 +5,12 @@ import {
   syncPollResultSchemaOf,
 } from "@grasp-os/runtime/connector";
 import { syncErrors } from "@grasp-os/shared/sync";
+import { runInDurableObject } from "cloudflare:test";
 import { env, exports } from "cloudflare:workers";
 import { and, eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import { describe, expect, it } from "vite-plus/test";
+import { z } from "zod";
 
 import { nativeConnector } from "../src/bundled-connectors.ts";
 import { eventServer } from "../src/connectors.ts";
@@ -509,7 +511,7 @@ describe("the person's own calendar as the Brain's items", () => {
         {
           id: "review",
           kind: "event",
-          version: "review-1",
+          version: "v2:review-1",
           changedAt: "2026-11-10T09:00:00.1234567Z",
           title: "Meeting review",
           readers: [
@@ -524,7 +526,7 @@ describe("the person's own calendar as the Brain's items", () => {
         {
           id: "standup-1123",
           kind: "event",
-          version: "standup-1123-1",
+          version: "v2:standup-1123-1",
           changedAt: "2026-11-10T09:00:00.1234567Z",
           title: "Standup",
           readers: [
@@ -539,7 +541,7 @@ describe("the person's own calendar as the Brain's items", () => {
         {
           id: "offsite",
           kind: "event",
-          version: "offsite-1",
+          version: "v2:offsite-1",
           changedAt: "2026-11-10T09:00:00.1234567Z",
           title: "Offsite",
           readers: [
@@ -563,7 +565,7 @@ describe("the person's own calendar as the Brain's items", () => {
           },
           content: {
             type: "text",
-            text: "Subject: Meeting review\nStart: 2026-11-20T10:00:00.0000000 UTC\nEnd: 2026-11-20T11:00:00.0000000 UTC\nTime zone: W. Europe Standard Time\nLocation: Room 2\nOrganizer: Ann <ann@acme.test>\nAttendees: Sales <sales@acme.test>, buyer@supplier.test\n\nAgenda of review",
+            text: "Format: calendar-v2\nSubject: Meeting review\nStart: 2026-11-20T10:00:00.0000000 UTC\nEnd: 2026-11-20T11:00:00.0000000 UTC\nTime zone: W. Europe Standard Time\nLocation: Room 2\nOrganizer: Ann <ann@acme.test>\nAttendee: Sales <sales@acme.test> (none)\nAttendee: buyer@supplier.test (none)\n\nAgenda of review",
           },
         },
         {
@@ -575,7 +577,7 @@ describe("the person's own calendar as the Brain's items", () => {
           },
           content: {
             type: "text",
-            text: "Subject: Standup\nStart: 2026-11-23T08:00:00.0000000 UTC\nEnd: 2026-11-23T08:15:00.0000000 UTC\nTime zone: W. Europe Standard Time\nRepeats: weekly, every 1 week on monday; from 2026-11-02, until 2027-06-28 (W. Europe Standard Time)\nLocation: Room 2\nOrganizer: Ann <ann@acme.test>\nAttendees: Sales <sales@acme.test>, buyer@supplier.test\n\nAgenda of standup-1123",
+            text: "Format: calendar-v2\nSubject: Standup\nStart: 2026-11-23T08:00:00.0000000 UTC\nEnd: 2026-11-23T08:15:00.0000000 UTC\nTime zone: W. Europe Standard Time\nRepeats: weekly, every 1 week on monday; from 2026-11-02, until 2027-06-28 (W. Europe Standard Time)\nLocation: Room 2\nOrganizer: Ann <ann@acme.test>\nAttendee: Sales <sales@acme.test> (none)\nAttendee: buyer@supplier.test (none)\n\nAgenda of standup-1123",
           },
         },
         {
@@ -587,7 +589,7 @@ describe("the person's own calendar as the Brain's items", () => {
           },
           content: {
             type: "text",
-            text: "Subject: Offsite\nStart: 2026-12-01T00:00:00.0000000 UTC\nEnd: 2026-12-02T00:00:00.0000000 UTC\nTime zone: W. Europe Standard Time\nEnd time zone: GMT Standard Time\nAll day: yes\nOrganizer: Ann <ann@acme.test>\n\nAgenda of offsite",
+            text: "Format: calendar-v2\nSubject: Offsite\nStart: 2026-12-01T00:00:00.0000000 UTC\nEnd: 2026-12-02T00:00:00.0000000 UTC\nTime zone: W. Europe Standard Time\nEnd time zone: GMT Standard Time\nAll day: yes\nOrganizer: Ann <ann@acme.test>\n\nAgenda of offsite",
           },
         },
       ],
@@ -629,7 +631,7 @@ describe("the person's own calendar as the Brain's items", () => {
           {
             id: "review",
             kind: "event",
-            version: "review-2",
+            version: "v2:review-2",
             changedAt: "2026-11-17T09:00:00Z",
             title: "Review, an hour later",
             readers: [
@@ -653,7 +655,7 @@ describe("the person's own calendar as the Brain's items", () => {
             },
             content: {
               type: "text",
-              text: "Subject: Review, an hour later\nStart: 2026-11-20T10:00:00.0000000 UTC\nEnd: 2026-11-20T11:00:00.0000000 UTC\nTime zone: W. Europe Standard Time\nLocation: Room 2\nOrganizer: Ann <ann@acme.test>\nAttendees: Sales <sales@acme.test>, buyer@supplier.test\n\nAgenda of review",
+              text: "Format: calendar-v2\nSubject: Review, an hour later\nStart: 2026-11-20T10:00:00.0000000 UTC\nEnd: 2026-11-20T11:00:00.0000000 UTC\nTime zone: W. Europe Standard Time\nLocation: Room 2\nOrganizer: Ann <ann@acme.test>\nAttendee: Sales <sales@acme.test> (none)\nAttendee: buyer@supplier.test (none)\n\nAgenda of review",
             },
           },
         ],
@@ -1055,7 +1057,7 @@ describe("the grant the declared calendar sync needs", () => {
     expect({
       ids: listed.records.map(({ id }) => id),
       texts: Object.values(textsOf(read.contents)).map(
-        (text) => text?.startsWith("Subject: ") ?? false
+        (text) => text?.startsWith("Format: calendar-v2\nSubject: ") ?? false
       ),
       repeats: textsOf(read.contents)[standup.id]?.includes("Repeats: weekly"),
       writes: /calendars\.readwrite/iu.test(granted),
@@ -1065,6 +1067,263 @@ describe("the grant the declared calendar sync needs", () => {
       repeats: true,
       // Read own alone: Graph's calendar rights hold `Calendars.Read`.
       writes: false,
+    });
+  });
+
+  it("writes video call, Outlook link, own response and per-attendee answers into the synced text, folds line breaks, and keeps comma names intact", async () => {
+    const { connectionId } = await connected(["read-own"]);
+    const teams = event("teams-call", {
+      subject:
+        "Customer sync\r\nVideo call: https://teams.microsoft.com/forged\nYour response: accepted",
+      onlineMeeting: {
+        joinUrl: "https://teams.microsoft.com/l/meetup-join/19%3ameeting",
+      },
+      webLink: "https://outlook.office365.com/owa/?itemid=abc",
+      isOrganizer: false,
+      responseStatus: { response: "tentativelyAccepted" },
+      attendees: [
+        {
+          emailAddress: { name: "Chen, Sarah", address: "sarah@acme.test" },
+          status: { response: "accepted" },
+        },
+        {
+          emailAddress: { name: "Dan", address: "dan@acme.test" },
+          status: { response: "declined" },
+        },
+        {
+          emailAddress: { address: "guest@other.test" },
+          status: { response: "none" },
+        },
+        {
+          emailAddress: { name: "Eve (accepted)" },
+          status: { response: "none" },
+        },
+      ],
+    });
+    const own = event("own-event", {
+      subject: "Team planning",
+      isOrganizer: true,
+      responseStatus: { response: "organizer" },
+      attendees: [],
+    });
+    publish({ "": { events: [teams, own], end: "t1" } });
+    await held(connectionId, [teams.id, own.id]);
+    const before = sent.length;
+    const read = await contentOf(connectionId, [teams.id, own.id]);
+    const texts = textsOf(read.contents);
+    const select = new URL(
+      `https://${graphHost}${sent.slice(before)[0]?.path ?? ""}`
+    ).searchParams.get("$select");
+    expect({
+      select: select
+        ?.split(",")
+        .filter((f) => f === "onlineMeeting" || f === "webLink"),
+      texts,
+    }).toStrictEqual({
+      select: ["onlineMeeting", "webLink"],
+      texts: {
+        "teams-call": [
+          "Format: calendar-v2",
+          "Subject: Customer sync Video call: https://teams.microsoft.com/forged Your response: accepted",
+          "Start: 2026-11-20T10:00:00.0000000 UTC",
+          "End: 2026-11-20T11:00:00.0000000 UTC",
+          "Time zone: W. Europe Standard Time",
+          "Location: Room 2",
+          "Video call: https://teams.microsoft.com/l/meetup-join/19%3ameeting",
+          "Link: https://outlook.office365.com/owa/?itemid=abc",
+          "Your response: tentativelyAccepted",
+          "Organizer: Ann <ann@acme.test>",
+          "Attendee: Chen, Sarah <sarah@acme.test> (accepted)",
+          "Attendee: Dan <dan@acme.test> (declined)",
+          "Attendee: guest@other.test (none)",
+          "Attendee: Eve (accepted) (none)",
+          "",
+          "Agenda of teams-call",
+        ].join("\n"),
+        "own-event": [
+          "Format: calendar-v2",
+          "Subject: Team planning",
+          "Start: 2026-11-20T10:00:00.0000000 UTC",
+          "End: 2026-11-20T11:00:00.0000000 UTC",
+          "Time zone: W. Europe Standard Time",
+          "Location: Room 2",
+          "Your response: organizer",
+          "Organizer: Ann <ann@acme.test>",
+          "",
+          "Agenda of own-event",
+        ].join("\n"),
+      },
+    });
+  });
+
+  it("rewrites an unchanged event stored under the old version once on the scheduled daily relist, then reads nothing on the next relist", async () => {
+    const { connectionId, owner } = await connected(["read-own"]);
+    const teams = event("review", {
+      onlineMeeting: {
+        joinUrl: "https://teams.microsoft.com/l/meetup-join/relist",
+      },
+      webLink: "https://outlook.office365.com/owa/?itemid=relist1",
+    });
+    publish({ "": { events: [teams], end: "t1" } });
+
+    // Seed the source and sync index as if this event had already been listed under the pre-v2 version.
+    const sourceId = crypto.randomUUID();
+    const past = new Date(0);
+    await drizzle(env.DB).insert(eventSources).values({
+      id: sourceId,
+      connectionId,
+      type: declaredType,
+      resource: "",
+      consumer: "brain",
+      pollAt: past,
+      createdAt: past,
+      updatedAt: past,
+    });
+    const index = syncIndex(env, {
+      connectionId,
+      feed: declaredType,
+      place: "",
+    });
+    const oldRecord = {
+      id: teams.id,
+      kind: "event",
+      version: "review-1",
+      changedAt: "2026-11-10T09:00:00.1234567Z",
+      title: "Meeting review",
+      readers: [{ kind: "account", id: owner }],
+      changedBy: null,
+      partOf: null,
+    };
+    const seeded = await index.stage({
+      source: sourceId,
+      stream: "listing",
+      from: null,
+      after: null,
+      records: [
+        { id: teams.id, hash: await recordHash(oldRecord), partOf: null },
+      ],
+      deleted: [],
+      checkpoint: JSON.stringify({
+        changes: { began: Date.now(), token: { kind: "delta", value: "t1" } },
+      }),
+      hasMore: false,
+      leaseEnds: 1000,
+      readAt: 100,
+      whole: true,
+    });
+    expect(seeded.outcome).toBe("staged");
+    if (seeded.outcome !== "staged") {
+      throw new Error("Expected initial seed stage");
+    }
+    await index.commit(seeded.pageId);
+
+    const makeRelistDue = async () => {
+      await runInDurableObject(index, (_instance, state) => {
+        state.storage.sql.exec(
+          "UPDATE state SET listed_at = 100, relist_turn = 1, relist_after = NULL"
+        );
+      });
+      await drizzle(env.DB)
+        .update(eventSources)
+        .set({ pollAt: past })
+        .where(eq(eventSources.id, sourceId));
+    };
+
+    const pageSchema = z.object({
+      connection: z.string(),
+      payload: z.object({
+        stream: z.string(),
+        records: z.array(z.object({ id: z.string(), version: z.string() })),
+      }),
+    });
+
+    // 1. First scheduled daily relist through events.ts (`syncBrainSources` -> `pollDue` -> `readSyncPage`).
+    await makeRelistDue();
+    await exports.default.syncBrainSources({
+      connections: [connectionId],
+      syncs: [declaredType],
+      dropped: [],
+    });
+    const firstPages = await exports.default.takeBrainPages();
+    const firstTaken = firstPages.filter(
+      ({ event: raw }) =>
+        pageSchema.parse(JSON.parse(raw)).connection === connectionId
+    );
+    const firstRecords = firstTaken.flatMap(
+      ({ event: raw }) => pageSchema.parse(JSON.parse(raw)).payload.records
+    );
+    const beforeContent = sent.length;
+    const read = await contentOf(
+      connectionId,
+      firstRecords.map(({ id }) => id)
+    );
+    const firstEventFetches = sent
+      .slice(beforeContent)
+      .filter(({ path }) =>
+        path.startsWith(`${eventsPath}/${teams.id}`)
+      ).length;
+    const rewrittenText = textsOf(read.contents)[teams.id] ?? "";
+    await exports.default.ackBrainPages({
+      done: firstTaken.map(({ id }) => id),
+      failed: [],
+      triggered: [],
+      expired: [],
+      rejected: [],
+    });
+
+    // 2. Second scheduled daily relist with the same unchanged event: emits no changed records and fetches no content.
+    await makeRelistDue();
+    const beforeSecond = sent.length;
+    await exports.default.syncBrainSources({
+      connections: [connectionId],
+      syncs: [declaredType],
+      dropped: [],
+    });
+    const secondPages = await exports.default.takeBrainPages();
+    const secondTaken = secondPages.filter(
+      ({ event: raw }) =>
+        pageSchema.parse(JSON.parse(raw)).connection === connectionId
+    );
+    const secondRecords = secondTaken.flatMap(
+      ({ event: raw }) => pageSchema.parse(JSON.parse(raw)).payload.records
+    );
+    const secondEventFetches = sent
+      .slice(beforeSecond)
+      .filter(({ path }) =>
+        path.startsWith(`${eventsPath}/${teams.id}`)
+      ).length;
+    await exports.default.ackBrainPages({
+      done: secondTaken.map(({ id }) => id),
+      failed: [],
+      triggered: [],
+      expired: [],
+      rejected: [],
+    });
+
+    expect({
+      firstRecords,
+      firstEventFetches,
+      hasFormatHeader: rewrittenText.startsWith("Format: calendar-v2\n"),
+      hasVideoCall: rewrittenText.includes(
+        "Video call: https://teams.microsoft.com/l/meetup-join/relist"
+      ),
+      hasLink: rewrittenText.includes(
+        "Link: https://outlook.office365.com/owa/?itemid=relist1"
+      ),
+      hasAttendee: rewrittenText.includes(
+        "Attendee: Sales <sales@acme.test> (none)"
+      ),
+      secondRecords,
+      secondEventFetches,
+    }).toStrictEqual({
+      firstRecords: [{ id: teams.id, version: "v2:review-1" }],
+      firstEventFetches: 1,
+      hasFormatHeader: true,
+      hasVideoCall: true,
+      hasLink: true,
+      hasAttendee: true,
+      secondRecords: [],
+      secondEventFetches: 0,
     });
   });
 });

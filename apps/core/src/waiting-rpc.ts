@@ -29,6 +29,7 @@ import {
 import type {
   BriefItem,
   BriefSyncIssue,
+  HeldWriteItem,
   HomeItemSource,
   HomeItemStateEntry,
   StoppedEventsItem,
@@ -490,19 +491,59 @@ const syncIssuesOf = async (
 };
 
 const parts: Parts = {
-  held: async (sources, { person, forMe }) => {
+  held: async (sources, { env, person, forMe }) => {
     const held = await sources.held(person);
+    const ownWorkspace = personalWorkspaceId(person.userId);
+    // Only resolve titles for the person's own Grasp chats, never chat-app
+    // conversations (`channel:<person>`) or another workspace.
+    const chatIds = held.flatMap((action) =>
+      action.context.type === "chat" &&
+      action.context.workspaceId === ownWorkspace
+        ? [action.context.chatId]
+        : []
+    );
+    const needsApps = held.some(
+      (action) => action.subject.type === "app" || action.context.type === "app"
+    );
+    const [chatNames, appList] = await Promise.all([
+      chatIds.length === 0
+        ? Promise.resolve<Record<string, string>>({})
+        : workspace(env, ownWorkspace).chatTitles(person.userId, chatIds),
+      needsApps ? sources.apps.list() : Promise.resolve([]),
+    ]);
+    const appNames = new Map(appList.map(({ id, name }) => [id, name]));
     return {
-      items: held.map((action) => ({
-        kind: "heldWrite",
-        id: `heldWrite:${action.id}`,
-        at: action.requestedAt,
-        // What asked for it waits on the answer.
-        urgent: true,
-        waitsOn: forMe,
-        verdicts: ["approve", "decline"],
-        action,
-      })),
+      items: held.map((action) => {
+        let askedBy: HeldWriteItem["askedBy"];
+        if (action.subject.type === "workflow") {
+          askedBy = { kind: "workflow", name: null };
+        } else if (action.context.type === "chat") {
+          askedBy = {
+            kind: "chat",
+            name:
+              action.context.workspaceId === ownWorkspace
+                ? (chatNames[action.context.chatId] ?? null)
+                : null,
+          };
+        } else {
+          const appId =
+            action.subject.type === "app"
+              ? action.subject.appId
+              : action.context.appId;
+          askedBy = { kind: "app", name: appNames.get(appId) ?? null };
+        }
+        return {
+          kind: "heldWrite",
+          id: `heldWrite:${action.id}`,
+          at: action.requestedAt,
+          // What asked for it waits on the answer.
+          urgent: true,
+          waitsOn: forMe,
+          verdicts: ["approve", "decline"],
+          action,
+          askedBy,
+        };
+      }),
     };
   },
   outcomes: async ({ unknownOutcomes }, { forMe }) => {

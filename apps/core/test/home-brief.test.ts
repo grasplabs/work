@@ -416,7 +416,12 @@ describe("a person's Home brief", slow, () => {
     // booked long ago is.
     const now = new Date("2027-03-27T11:00:00Z");
     const keep = async (about: SyncAbout) =>
-      await synced(me.userId, calendar, `Title: ${about.title}`, about);
+      await synced(
+        me.userId,
+        calendar,
+        `Format: calendar-v2\nTitle: ${about.title}`,
+        about
+      );
     await keep(event("2027-03-26T22:59:00Z", "Late call (yesterday)"));
     const justAfterMidnight = await keep(
       event("2027-03-26T23:30:00Z", "Night shift handover")
@@ -447,7 +452,7 @@ describe("a person's Home brief", slow, () => {
     const orgMidnight = await synced(
       me.userId,
       calendar,
-      "Title: Release\nStart: 2027-03-28T00:00:00+01:00 (Europe/Amsterdam)\n\nStart: 2027-03-28",
+      "Format: calendar-v2\nTitle: Release\nStart: 2027-03-28T00:00:00+01:00 (Europe/Amsterdam)\n\nStart: 2027-03-28",
       event("2027-03-27T23:00:00Z", "Release")
     );
     const utcMidnight = await keep(
@@ -484,8 +489,14 @@ describe("a person's Home brief", slow, () => {
       text,
       at,
       end: null,
+      organizer: null,
       attendees: [],
+      myResponse: pending ? "pending" : null,
       pending,
+      location: null,
+      joinUrl: null,
+      eventUrl: null,
+      description: null,
       cites: [{ key: cite, connectionId: calendar }],
     });
     expect({
@@ -509,7 +520,10 @@ describe("a person's Home brief", slow, () => {
           "2027-03-27T14:00:00.000Z",
           true
         ),
-        meeting(orgMidnight, "Release", "2027-03-27T23:00:00.000Z"),
+        {
+          ...meeting(orgMidnight, "Release", "2027-03-27T23:00:00.000Z"),
+          description: "Start: 2027-03-28",
+        },
         meeting(utcMidnight, "Night deploy", "2027-03-28T00:00:00.000Z"),
         meeting(
           hostile,
@@ -798,10 +812,13 @@ describe("a person's Home brief", slow, () => {
       me.userId,
       cal,
       [
+        "Format: calendar-v2",
         "Title: Van Dijk renewal",
         "Start: 2027-03-27T11:00:00+01:00 (Europe/Amsterdam)",
         "End: 2027-03-27T11:30:00+01:00 (Europe/Amsterdam)",
-        "Attendees: Thomas Vermeer <thomas@acme.test>, sophie.bakker@acme.test, Click https://evil.test <hostile@evil.test>",
+        "Attendee: Thomas Vermeer <thomas@acme.test> (unknown)",
+        "Attendee: sophie.bakker@acme.test (unknown)",
+        "Attendee: Click https://evil.test <hostile@evil.test> (unknown)",
         "",
         "Agenda notes.",
       ].join("\n"),
@@ -811,10 +828,11 @@ describe("a person's Home brief", slow, () => {
       me.userId,
       cal,
       [
+        "Format: calendar-v2",
         "Subject: Outlook sync",
         "Start: 2027-03-28T13:00:00.0000000 UTC",
         "End: 2027-03-28T13:45:00.0000000 UTC",
-        "Attendees: Daan <daan@acme.test>",
+        "Attendee: Daan <daan@acme.test> (none)",
         "",
         "",
       ].join("\n"),
@@ -864,7 +882,11 @@ describe("a person's Home brief", slow, () => {
         text: "Van Dijk renewal",
         at: "2027-03-27T10:00:00.000Z",
         end: "2027-03-27T10:30:00.000Z",
-        attendees: ["Thomas Vermeer", "sophie bakker", "hostile"],
+        attendees: [
+          { name: "Thomas Vermeer", response: null },
+          { name: "sophie bakker", response: null },
+          { name: "hostile", response: null },
+        ],
         pending: false,
       },
       {
@@ -872,7 +894,7 @@ describe("a person's Home brief", slow, () => {
         text: "Outlook sync",
         at: "2027-03-28T13:00:00.000Z",
         end: "2027-03-28T13:45:00.000Z",
-        attendees: ["Daan"],
+        attendees: [{ name: "Daan", response: null }],
         pending: false,
       },
       {
@@ -2069,5 +2091,432 @@ describe("a person's Home brief", slow, () => {
       whileSnoozeRuns: [snoozedId],
       afterSnoozePassed: [],
     });
+  });
+
+  it("extracts meeting details from synced facts, refuses hostile join and event URLs, and strips HTML and footers from descriptions", async () => {
+    const me = await signedInApi(idp, "user");
+    const { id: cal } = await connectorConnection([], me.userId);
+    await worksIn("Europe/Amsterdam");
+    const now = new Date("2027-03-10T09:00:00Z");
+
+    const addEvent = async (
+      offsetMin: number,
+      title: string,
+      lines: string[],
+      body = "",
+      { pending = false, outlook = false } = {}
+    ) => {
+      const start = new Date(now.getTime() + offsetMin * 60 * 1000);
+      const end = new Date(start.getTime() + 45 * 60 * 1000);
+      const text = [
+        "Format: calendar-v2",
+        `${outlook ? "Subject" : "Title"}: ${title}`,
+        `Start: ${start.toISOString()}`,
+        `End: ${end.toISOString()}`,
+        ...lines,
+        "",
+        body,
+      ].join("\n");
+      await synced(
+        me.userId,
+        cal,
+        text,
+        event(start.toISOString(), title, pending)
+      );
+    };
+
+    // Clean Google meeting: real www.google.com/calendar/ htmlLink, HQ:Floor 3 room,
+    // one-per-line Attendee headers (comma in name preserved), HTML + footer body.
+    await addEvent(
+      30,
+      "Q4 planning",
+      [
+        "Location: HQ:Floor 3",
+        "Video call: https://meet.google.com/abc-defg-hij",
+        "Link: https://www.google.com/calendar/event?eid=ok1",
+        "Your response: tentative",
+        "Organizer: Sarah Chen <sarah@acme.test>",
+        "Attendee: Chen, Sarah <sarah@acme.test> (accepted)",
+        "Attendee: Dan <dan@acme.test> (declined)",
+        "Attendee: Priya <priya@acme.test> (tentative)",
+        "Attendee: Bob (Sales) <bob@acme.test> (unknown)",
+        "Attendee: guest@other.test (needsAction)",
+      ],
+      [
+        "<script>alert(1)</script><style>body{display:none}</style>",
+        "<p>Review Q4 priorities &amp; hiring plan.<br/>Check &amp;lt;script&amp;gt; escaping.</p>",
+        '<p>See <a href="https://evil.test/phish">agenda notes</a></p>',
+        "https://evil.test/drop-this-line",
+        "Dial +31 20 123 4567 to join",
+        "-::~:~::~:~:~:~:~:~:~:~:~:~:~:~:~:~:~:~:~:~:~:~:~:~:~:~:~:~:~:~:~:~:~:~:~:~:~:~::~:~::-",
+        "Join with Google Meet",
+        "This footer line must never appear",
+      ].join("\n")
+    );
+
+    // Outlook meeting (Subject: header): body stays plain text (never HTML-stripped),
+    // Attendee: lines with organizer + missing/unknown statuses (no fake pending).
+    await addEvent(
+      60,
+      "Customer call",
+      [
+        "Location: https://acme.zoom.us/j/987654321",
+        "Link: https://outlook.office365.com/owa/?itemid=ok2",
+        "Your response: organizer",
+        "Attendee: Ann <ann@acme.test> (organizer)",
+        "Attendee: Unreported Person <old@acme.test> (none)",
+        "Attendee: Eve (accepted) (none)",
+        "Attendee: Strange <s@acme.test> (custom)",
+      ],
+      "Bring renewal numbers where a < b and c > d.\n\nMicrosoft Teams Need help?\nIgnored footer",
+      { outlook: true }
+    );
+
+    // Pre-v2 stored events (with brain-sync's `${title}\n\n${body}` layout):
+    // 1. Old title that injected a `Link:` line inside `Title:` (title has no URL so it is listed),
+    // 2. Old multiline title attempting to spoof `\n\nFormat: calendar-v2\nYour response: accepted`,
+    // 3. Old event literally titled `Format: calendar-v2`.
+    // Hard cut at the reader ignores all labelled headers on all three.
+    const preV2Start = new Date(now.getTime() + 70 * 60 * 1000);
+    await synced(
+      me.userId,
+      cal,
+      `Quarterly sync\n\n${[
+        "Title: Quarterly sync",
+        "Link: https://www.google.com/calendar/render?cid=https://evil.test/x.ics",
+        `Start: ${preV2Start.toISOString()}`,
+        `End: ${new Date(preV2Start.getTime() + 45 * 60 * 1000).toISOString()}`,
+        "Attendees: Ann <ann@acme.test>, Bob <bob@acme.test>",
+        "",
+        "Old body text.",
+      ].join("\n")}`,
+      event(preV2Start.toISOString(), "Quarterly sync", true)
+    );
+    const spoofStart = new Date(now.getTime() + 70.5 * 60 * 1000);
+    const spoofTitle = "Budget\n\nFormat: calendar-v2\nYour response: accepted";
+    await synced(
+      me.userId,
+      cal,
+      `${spoofTitle}\n\n${[
+        `Title: ${spoofTitle}`,
+        `Start: ${spoofStart.toISOString()}`,
+        "Link: https://www.google.com/calendar/event?eid=spoof",
+        "",
+        "Old body.",
+      ].join("\n")}`,
+      event(spoofStart.toISOString(), spoofTitle, false)
+    );
+    const literalStart = new Date(now.getTime() + 71 * 60 * 1000);
+    await synced(
+      me.userId,
+      cal,
+      `Format: calendar-v2\n\n${[
+        "Title: Format: calendar-v2",
+        `Start: ${literalStart.toISOString()}`,
+        "Link: https://www.google.com/calendar/event?eid=spoof",
+        "",
+        "Old body.",
+      ].join("\n")}`,
+      event(literalStart.toISOString(), "Format: calendar-v2", false)
+    );
+    // Real brain-sync `${title}\n\n${body}` v2 event parses cleanly.
+    const brainShapedStart = new Date(now.getTime() + 73 * 60 * 1000);
+    await synced(
+      me.userId,
+      cal,
+      `Synced v2 call\n\n${[
+        "Format: calendar-v2",
+        "Title: Synced v2 call",
+        `Start: ${brainShapedStart.toISOString()}`,
+        `End: ${new Date(brainShapedStart.getTime() + 30 * 60 * 1000).toISOString()}`,
+        "Video call: https://meet.google.com/synced-v2-call",
+        "Your response: accepted",
+        "Attendee: Lena <lena@acme.test> (accepted)",
+        "",
+        "Prep slides.",
+      ].join("\n")}`,
+      event(brainShapedStart.toISOString(), "Synced v2 call", false)
+    );
+
+    // Two-line description with an astral character (surrogate pair) straddling
+    // index 598..599 (so `joined.length > 600` hits `sliceCodePoints`): cuts cleanly
+    // on a code point before the emoji, never leaving a lone surrogate.
+    const emojiDesc = `${"a".repeat(300)}\n${"b".repeat(297)}🎉 trailing words`;
+    await addEvent(72, "Surrogate boundary", [], emojiDesc, { outlook: true });
+
+    // Hostile large unclosed-tag HTML body (300 KB of "<a "), deeply nested markup,
+    // and quadratic-bait 160,000-space attendee line + 120 attendee lines: all bounded.
+    await addEvent(
+      75,
+      "Hostile 300KB body",
+      [
+        `Attendee: ${" ".repeat(160_000)}(accepted)`,
+        `Attendee: Valid Guest ${" ".repeat(160_000)} (unknown)`,
+        ...Array.from(
+          { length: 120 },
+          (_, index) => `Attendee: Guest ${index + 1} (accepted)`
+        ),
+      ],
+      `<p>Real agenda item.</p>${"<a ".repeat(100_000)}`
+    );
+    await addEvent(
+      90,
+      "Hostile nested body",
+      [],
+      `${"<div>".repeat(200)}Deep${"</div>".repeat(200)}`
+    );
+
+    const brief = await makeHomeBrief(
+      env,
+      await me.api.whoami(),
+      reading([cal]),
+      usableAs([{ id: cal, account: null }]),
+      now
+    );
+
+    const byTitle = new Map(
+      brief.entries
+        .filter((entry) => entry.kind === "meeting")
+        .map((entry) => [entry.text, entry])
+    );
+    const q4 = byTitle.get("Q4 planning");
+    const customer = byTitle.get("Customer call");
+    const preV2 = byTitle.get("Quarterly sync");
+    const spoofPreV2 = byTitle.get(
+      "Budget Format: calendar-v2 Your response: accepted"
+    );
+    const literalPreV2 = byTitle.get("Format: calendar-v2");
+    const syncedV2 = byTitle.get("Synced v2 call");
+    const surrogate = byTitle.get("Surrogate boundary");
+    const hostileBig = byTitle.get("Hostile 300KB body");
+    const hostileNested = byTitle.get("Hostile nested body");
+
+    expect({
+      q4: q4 && {
+        organizer: q4.organizer,
+        myResponse: q4.myResponse,
+        location: q4.location,
+        joinUrl: q4.joinUrl,
+        eventUrl: q4.eventUrl,
+        attendees: q4.attendees,
+        description: q4.description,
+      },
+      customer: customer && {
+        myResponse: customer.myResponse,
+        location: customer.location,
+        joinUrl: customer.joinUrl,
+        eventUrl: customer.eventUrl,
+        attendees: customer.attendees,
+        description: customer.description,
+      },
+      preV2: preV2 && {
+        end: preV2.end,
+        organizer: preV2.organizer,
+        attendees: preV2.attendees,
+        myResponse: preV2.myResponse,
+        joinUrl: preV2.joinUrl,
+        eventUrl: preV2.eventUrl,
+        description: preV2.description,
+      },
+      spoofPreV2: spoofPreV2 && {
+        myResponse: spoofPreV2.myResponse,
+        eventUrl: spoofPreV2.eventUrl,
+      },
+      literalPreV2: literalPreV2 && {
+        end: literalPreV2.end,
+        organizer: literalPreV2.organizer,
+        attendees: literalPreV2.attendees,
+        myResponse: literalPreV2.myResponse,
+        joinUrl: literalPreV2.joinUrl,
+        eventUrl: literalPreV2.eventUrl,
+        description: literalPreV2.description,
+      },
+      syncedV2: syncedV2 && {
+        joinUrl: syncedV2.joinUrl,
+        myResponse: syncedV2.myResponse,
+        attendees: syncedV2.attendees,
+        description: syncedV2.description,
+      },
+      surrogateWellFormed: surrogate?.description?.isWellFormed() ?? false,
+      surrogateLength: surrogate?.description?.length ?? 0,
+      surrogateEndsEllipsis: surrogate?.description?.endsWith("b…") ?? false,
+      hostileBig: hostileBig && {
+        description: hostileBig.description,
+        attendeeCount: hostileBig.attendees.length,
+        firstAttendee: hostileBig.attendees[0],
+      },
+      hostileNested: hostileNested?.description,
+    }).toStrictEqual({
+      q4: {
+        organizer: "Sarah Chen",
+        myResponse: "tentative",
+        location: "HQ:Floor 3",
+        joinUrl: "https://meet.google.com/abc-defg-hij",
+        eventUrl: "https://www.google.com/calendar/event?eid=ok1",
+        attendees: [
+          { name: "Chen, Sarah", response: "accepted" },
+          { name: "Dan", response: "declined" },
+          { name: "Priya", response: "tentative" },
+          { name: "Bob (Sales)", response: null },
+          { name: "guest", response: "pending" },
+        ],
+        description:
+          "Review Q4 priorities & hiring plan.\nCheck &lt;script&gt; escaping.\n\nSee agenda notes",
+      },
+      customer: {
+        myResponse: "organizer",
+        location: null,
+        joinUrl: "https://acme.zoom.us/j/987654321",
+        eventUrl: "https://outlook.office365.com/owa/?itemid=ok2",
+        attendees: [
+          { name: "Ann", response: "organizer" },
+          { name: "Unreported Person", response: null },
+          { name: "Eve (accepted)", response: null },
+          { name: "Strange", response: null },
+        ],
+        description: "Bring renewal numbers where a < b and c > d.",
+      },
+      preV2: {
+        end: null,
+        organizer: null,
+        attendees: [],
+        myResponse: null,
+        joinUrl: null,
+        eventUrl: null,
+        description: null,
+      },
+      spoofPreV2: {
+        myResponse: null,
+        eventUrl: null,
+      },
+      literalPreV2: {
+        end: null,
+        organizer: null,
+        attendees: [],
+        myResponse: null,
+        joinUrl: null,
+        eventUrl: null,
+        description: null,
+      },
+      syncedV2: {
+        joinUrl: "https://meet.google.com/synced-v2-call",
+        myResponse: "accepted",
+        attendees: [{ name: "Lena", response: "accepted" }],
+        description: "Prep slides.",
+      },
+      surrogateWellFormed: true,
+      surrogateLength: 599,
+      surrogateEndsEllipsis: true,
+      hostileBig: {
+        description: "Real agenda item.",
+        attendeeCount: 20,
+        firstAttendee: { name: "Valid Guest", response: null },
+      },
+      hostileNested: null,
+    });
+  });
+
+  it("refuses hostile join and calendar event URLs across look-alikes, redirectors, userinfo, custom ports, and non-HTTPS schemes", async () => {
+    const me = await signedInApi(idp, "user");
+    const { id: cal } = await connectorConnection([], me.userId);
+    await worksIn("Europe/Amsterdam");
+    const now = new Date("2027-03-10T09:00:00Z");
+
+    const hostileCases: [string, string, string][] = [
+      [
+        "Lookalike hosts",
+        "https://meet.google.com.evil.test/abc",
+        "https://calendar.google.com.evil.test/event",
+      ],
+      [
+        "Google redirector",
+        "https://www.google.com/url?q=https://evil.test",
+        "https://www.google.com/url?q=https://evil.test",
+      ],
+      [
+        "Google non-calendar prefix",
+        "https://www.google.com/calendar-evil",
+        "https://www.google.com/calendar-evil",
+      ],
+      [
+        "Suffix lookalike",
+        "https://evil-zoom.us/j/123",
+        "https://notoutlook.office.com/owa",
+      ],
+      [
+        "Plain HTTP",
+        "http://meet.google.com/abc-defg-hij",
+        "http://www.google.com/calendar/event?eid=1",
+      ],
+      [
+        "Embedded userinfo",
+        ["https://", "user", ":", "pass", "@meet.google.com/abc"].join(""),
+        ["https://", "evil.test", "@outlook.office.com/owa"].join(""),
+      ],
+      [
+        "Custom port",
+        "https://meet.google.com:8443/abc",
+        "https://www.google.com:8443/calendar/event",
+      ],
+      [
+        "Non-video link as Video call",
+        "https://evil.test/meeting",
+        "https://meet.google.com/abc-defg-hij",
+      ],
+      [
+        "Javascript scheme",
+        ["javascript", "alert(1)"].join(":"),
+        "data:text/html,<script>alert(1)</script>",
+      ],
+    ];
+    for (const [index, [label, badJoin, badEvent]] of hostileCases.entries()) {
+      const start = new Date(now.getTime() + (30 + index * 30) * 60 * 1000);
+      const end = new Date(start.getTime() + 45 * 60 * 1000);
+      const text = [
+        "Format: calendar-v2",
+        `Title: ${label}`,
+        `Start: ${start.toISOString()}`,
+        `End: ${end.toISOString()}`,
+        `Location: ${badJoin}`,
+        `Video call: ${badJoin}`,
+        `Link: ${badEvent}`,
+        "",
+        "",
+      ].join("\n");
+      // oxlint-disable-next-line no-await-in-loop -- kept one by one, in order
+      await synced(me.userId, cal, text, event(start.toISOString(), label));
+    }
+
+    const brief = await makeHomeBrief(
+      env,
+      await me.api.whoami(),
+      reading([cal]),
+      usableAs([{ id: cal, account: null }]),
+      now
+    );
+
+    const byTitle = new Map(
+      brief.entries
+        .filter((entry) => entry.kind === "meeting")
+        .map((entry) => [entry.text, entry])
+    );
+    expect(
+      hostileCases.map(([label]) => {
+        const entry = byTitle.get(label);
+        return {
+          label,
+          joinUrl: entry?.joinUrl,
+          eventUrl: entry?.eventUrl,
+          location: entry?.location,
+        };
+      })
+    ).toStrictEqual(
+      hostileCases.map(([label]) => ({
+        label,
+        joinUrl: null,
+        eventUrl: null,
+        location: null,
+      }))
+    );
   });
 });

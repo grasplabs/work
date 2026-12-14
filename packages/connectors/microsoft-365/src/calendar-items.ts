@@ -98,6 +98,8 @@ const eventFields = [
   "originalEndTimeZone",
   "seriesMasterId",
   "location",
+  "onlineMeeting",
+  "webLink",
   "organizer",
   "attendees",
 ].join(",");
@@ -156,6 +158,13 @@ const Address = v.object({
     .optional(),
 });
 
+const Attendee = Address.extend({
+  status: v
+    .object({ response: v.string().nullable().optional() })
+    .nullable()
+    .optional(),
+});
+
 /**
  * An event, as its content read reads it
  * (https://learn.microsoft.com/en-us/graph/api/resources/event?view=graph-rest-1.0).
@@ -185,8 +194,13 @@ const EventSchema = v.object({
     .object({ displayName: v.string().nullable().optional() })
     .nullable()
     .optional(),
+  onlineMeeting: v
+    .object({ joinUrl: v.string().nullable().optional() })
+    .nullable()
+    .optional(),
+  webLink: v.string().nullable().optional(),
   organizer: Address.nullable().optional(),
-  attendees: v.array(Address.nullable()).nullable().optional(),
+  attendees: v.array(Attendee.nullable()).nullable().optional(),
 });
 type CalendarEvent = Infer<typeof EventSchema>;
 
@@ -386,9 +400,45 @@ const repeatsOf = (recurrence: Recurrence): string => {
     .join("; ");
 };
 
+/**
+ * An attendee as an event names them, always ending with `(<status>)` written
+ * by this connector (`none` when Graph reports none) so a display name ending
+ * in parentheses (such as `Eve (accepted)`) can never fake an answer.
+ */
+const attendeeOf = (person: Infer<typeof Attendee> | null): string => {
+  const label = addressOf(person);
+  if (label === "") {
+    return "";
+  }
+  const status =
+    (person?.status?.response ?? "").replaceAll(/[\r\n]+/gu, " ").trim() ||
+    "none";
+  return `${label} (${status})`;
+};
+
+/** The calendar owner's own answer to the event, when Graph reports one. */
+const myResponseOf = (each: CalendarEvent): string => {
+  if (each.isOrganizer === true) {
+    return "organizer";
+  }
+  const response = each.responseStatus?.response ?? "";
+  return response === "none" ? "" : response;
+};
+
+/** Folds line breaks to spaces so no header value can forge another header line. */
+const oneLine = (value: string): string => value.replaceAll(/[\r\n]+/gu, " ");
+
+/**
+ * Format version of `textOf`: folded into `item.version` so bumping it
+ * whenever the written header lines change makes the next relist see every
+ * stored event as changed and rewrite its text once.
+ */
+const textFormatVersion = "v2";
+
 /** An event's text: its lines, then its body as text. */
 const textOf = (each: CalendarEvent, repeats: string): string => {
-  const lines = [
+  const lines: [string, string][] = [
+    ["Format", "calendar-v2"],
     ["Subject", each.subject ?? ""],
     ["Start", whenOf(each.start)],
     ["End", whenOf(each.end)],
@@ -402,12 +452,19 @@ const textOf = (each: CalendarEvent, repeats: string): string => {
     ["Repeats", repeats],
     ["All day", each.isAllDay === true ? "yes" : ""],
     ["Location", each.location?.displayName ?? ""],
+    ["Video call", each.onlineMeeting?.joinUrl ?? ""],
+    ["Link", each.webLink ?? ""],
+    ["Your response", myResponseOf(each)],
     ["Organizer", addressOf(each.organizer)],
-    ["Attendees", (each.attendees ?? []).map(addressOf).join(", ")],
-  ]
+    ...(each.attendees ?? []).map((person): [string, string] => [
+      "Attendee",
+      attendeeOf(person),
+    ]),
+  ];
+  const header = lines
     .filter(([, value]) => value !== "")
-    .map(([name, value]) => `${name}: ${value}`);
-  return `${lines.join("\n")}\n\n${each.body?.content ?? ""}`;
+    .map(([name, value]) => `${name}: ${oneLine(value)}`);
+  return `${header.join("\n")}\n\n${each.body?.content ?? ""}`;
 };
 
 /** Whether an entry says the event is gone: removed, or cancelled. */
@@ -429,17 +486,20 @@ const ownerOf = async (api: Api): Promise<string> => {
  * without a change key or time doesn't fit an item, which the SDK then
  * leaves out by its ID.
  */
-const itemOf = (owner: string, each: FeedEntry) => ({
-  id: each.id,
-  kind: "event" as const,
-  // Moves with every change of the event.
-  version: each.changeKey ?? "",
-  changedAt: each.lastModifiedDateTime ?? "",
-  title: each.subject ?? "",
-  readers: [{ kind: "account" as const, id: owner }],
-  changedBy: null,
-  partOf: null,
-});
+const itemOf = (owner: string, each: FeedEntry) => {
+  const rawVersion = each.changeKey ?? "";
+  return {
+    id: each.id,
+    kind: "event" as const,
+    // Moves with every change of the event and whenever `textFormatVersion` bumps.
+    version: rawVersion === "" ? "" : `${textFormatVersion}:${rawVersion}`,
+    changedAt: each.lastModifiedDateTime ?? "",
+    title: oneLine(each.subject ?? ""),
+    readers: [{ kind: "account" as const, id: owner }],
+    changedBy: null,
+    partOf: null,
+  };
+};
 
 /**
  * The page `entries` make, the last entry of each event counting (an
@@ -691,7 +751,7 @@ const contentOf = async (
       ? {
           about: {
             at: new Date(start).toISOString(),
-            title: found.subject ?? "",
+            title: oneLine(found.subject ?? ""),
             pending,
           },
         }

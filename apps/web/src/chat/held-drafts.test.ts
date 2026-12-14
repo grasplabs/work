@@ -78,12 +78,11 @@ const deep = (levels: number, inner: string) =>
 const deepObject = (levels: number) =>
   `${'{"a":'.repeat(levels)}"x"${"}".repeat(levels)}`;
 
-/** One end of an event as its draft shows it: at `utc`, its time `written` and `offset`. */
-const eventTime = (
-  utc: string,
-  written?: string,
-  offset?: string
-): EventTime => ({ at: new Date(utc), written, offset });
+/** One end of an event as its draft shows it: at `utc` and its `offset`. */
+const eventTime = (utc: string, offset?: string): EventTime => ({
+  at: new Date(utc),
+  offset,
+});
 
 /** The draft, if it is an event's. */
 const eventOf = (draft: HeldDraft | undefined) =>
@@ -179,7 +178,7 @@ describe(draftOf, () => {
     expect(draft?.shown).toStrictEqual(["message"]);
   });
 
-  it("shows an event by its own wall-clock times, a time with seconds as written, each with its offset, and the zone it names apart, and a task by its due day and time", () => {
+  it("shows an event by its own wall-clock times, each with its offset, and the zone it names apart, and a task by its due day and time", () => {
     const event = (start: unknown, end: unknown) =>
       draftOf(
         held(zonedEvent, {
@@ -246,31 +245,31 @@ describe(draftOf, () => {
         ...timed,
         // As those instants on a UTC clock: in UTC, the input's own digits.
         start: eventTime("2026-12-04T14:00:00Z"),
-        end: eventTime("2026-12-04T14:30:15Z", "14:30:15"),
+        end: eventTime("2026-12-04T14:30:15Z"),
         timeZone: "Europe/Amsterdam",
       },
       {
         ...timed,
-        start: eventTime("2026-12-04T14:00:00Z", "14:00:00.0000000"),
-        end: eventTime("2026-12-04T15:00:00Z", "15:00:00.0000000"),
+        start: eventTime("2026-12-04T14:00:00Z"),
+        end: eventTime("2026-12-04T15:00:00Z"),
         timeZone: "Europe/Amsterdam",
       },
       {
         ...timed,
-        start: eventTime("2026-12-04T14:00:00Z", "14:00:00", "+01:00"),
-        end: eventTime("2026-12-04T15:00:00Z", "15:00:00", "+01:00"),
+        start: eventTime("2026-12-04T14:00:00Z", "+01:00"),
+        end: eventTime("2026-12-04T15:00:00Z", "+01:00"),
         timeZone: undefined,
       },
       {
         ...timed,
-        start: eventTime("2026-12-04T13:00:00Z", "13:00:00", "UTC"),
-        end: eventTime("2026-12-04T14:00:00Z", "14:00:00", "UTC"),
+        start: eventTime("2026-12-04T13:00:00Z", "UTC"),
+        end: eventTime("2026-12-04T14:00:00Z", "UTC"),
         timeZone: undefined,
       },
       {
         ...timed,
-        start: eventTime("2026-12-04T14:00:00Z", "14:00:00", "+01:00"),
-        end: eventTime("2026-12-04T15:00:00Z", "15:00:00", "+01:00"),
+        start: eventTime("2026-12-04T14:00:00Z", "+01:00"),
+        end: eventTime("2026-12-04T15:00:00Z", "+01:00"),
         timeZone: "Europe/Amsterdam",
       },
       {

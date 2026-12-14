@@ -408,6 +408,23 @@ export class Workspace extends CoreObject {
   }
 
   /**
+   * Titles of `personId`'s own chats shown in Grasp, keyed by chat ID, for
+   * naming the chat that requested a held write on Home.
+   */
+  chatTitles(personId: string, ids: readonly ChatId[]): Record<string, string> {
+    if (ids.length === 0) {
+      return {};
+    }
+    const unique = [...new Set(ids)];
+    const rows = this.#db
+      .select({ id: chats.id, title: chats.title })
+      .from(chats)
+      .where(and(shownInGrasp(personId), inArray(chats.id, unique)))
+      .all();
+    return Object.fromEntries(rows.map(({ id, title }) => [id, title]));
+  }
+
+  /**
    * `personId`'s own chats that hold every word of `query` in their
    * title or what was said in them, the most recently active first: at most
    * {@link searchHitsMax}. What was said is found by the index
