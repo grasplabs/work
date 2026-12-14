@@ -115,6 +115,7 @@ export const openHome = async ({
   preferences = noHomePreferences,
   unreadableAt,
   holdSaves = false,
+  holdRefresh = false,
   failReads = 0,
   brief,
   writtenOnRefresh,
@@ -124,6 +125,8 @@ export const openHome = async ({
   brief?: Partial<WaitingBriefMeta>;
   /** Items added when Look again (`home.makeBrief`) runs. */
   writtenOnRefresh?: WaitingItem[];
+  /** Each Look again waits until the test lets it through (`letRefreshThrough`). */
+  holdRefresh?: boolean;
   /** The models core offers the chat; `[]` while no AI provider is connected. Unread without. */
   models?: readonly string[];
   /**
@@ -208,6 +211,8 @@ export const openHome = async ({
   let unreadable = unreadableAt;
   // The saves held, each let through when the test says.
   let held = Promise.withResolvers<null>();
+  // The Look again calls held, each let through when the test says.
+  let heldRefresh = Promise.withResolvers<null>();
   // The reads of Home's choices still to fail, and the reads held after them.
   let failing = failReads;
   let heldReads = Promise.withResolvers<null>();
@@ -469,7 +474,7 @@ export const openHome = async ({
         }),
       makeBrief: async () => {
         refreshes += 1;
-        await Promise.resolve();
+        await (holdRefresh ? heldRefresh.promise : Promise.resolve(null));
         if (writtenOnRefresh !== undefined) {
           listed = [...writtenOnRefresh, ...listed];
         }
@@ -635,6 +640,14 @@ export const openHome = async ({
       await act(async () => {
         held.resolve(null);
         held = Promise.withResolvers<null>();
+        await Promise.resolve();
+      });
+    },
+    /** Lets the Look again calls held so far through, and what core answers settle. */
+    letRefreshThrough: async () => {
+      await act(async () => {
+        heldRefresh.resolve(null);
+        heldRefresh = Promise.withResolvers<null>();
         await Promise.resolve();
       });
     },

@@ -1,7 +1,7 @@
 import { durations } from "@grasp-os/ui/lib/tokens.values";
 
 import { orbMotion, orbParts, rgbOf } from "./engine.ts";
-import type { OrbState, Rgb } from "./engine.ts";
+import type { OrbState, Parts, Rgb } from "./engine.ts";
 import { orbPainter } from "./paint-2d.ts";
 import { orbGpu } from "./paint-gl.ts";
 import type { GpuPaint } from "./paint-gl.ts";
@@ -82,6 +82,8 @@ interface Instance {
 
 const instances = new Set<Instance>();
 const byCanvas = new WeakMap<Element, Instance>();
+/** Standalone canvas painters sharing the stage's one WebGL context. */
+let stamps = 0;
 
 /** The page's one WebGL layer, made with the first Orb; its painter undefined until first asked, null where there is none. */
 let layer: HTMLCanvasElement | undefined;
@@ -289,6 +291,33 @@ const onRestored = () => {
   redrawAll();
 };
 
+/** Makes the shared WebGL layer once, for both live Orbs and standalone stamps. */
+const ensureLayer = (): HTMLCanvasElement => {
+  if (layer === undefined) {
+    layer = document.createElement("canvas");
+    layer.addEventListener("webglcontextlost", onLost);
+    layer.addEventListener("webglcontextrestored", onRestored);
+  }
+  return layer;
+};
+
+/** Releases the shared WebGL layer once neither Orbs nor stamps remain. */
+const releaseLayer = () => {
+  if (instances.size > 0 || stamps > 0) {
+    return;
+  }
+  // Its listeners first: losing the context on purpose answers nothing.
+  layer?.removeEventListener("webglcontextlost", onLost);
+  layer?.removeEventListener("webglcontextrestored", onRestored);
+  gpu?.dispose();
+  gpu = undefined;
+  if (layer !== undefined) {
+    layer.width = 0;
+    layer.height = 0;
+  }
+  layer = undefined;
+};
+
 const onReduced = (event: MediaQueryListEvent) => {
   calmNow = event.matches;
   redrawAll();
@@ -319,9 +348,7 @@ const watch = (): Held => {
   if (held !== undefined) {
     return held;
   }
-  layer = document.createElement("canvas");
-  layer.addEventListener("webglcontextlost", onLost);
-  layer.addEventListener("webglcontextrestored", onRestored);
+  ensureLayer();
   const reduced = window.matchMedia("(prefers-reduced-motion: reduce)");
   calmNow = reduced.matches;
   const view = new IntersectionObserver((entries) => {
@@ -374,16 +401,89 @@ const release = () => {
     frameId = 0;
   }
   previous = 0;
-  // Its listeners first: losing the context on purpose answers nothing.
-  layer?.removeEventListener("webglcontextlost", onLost);
-  layer?.removeEventListener("webglcontextrestored", onRestored);
-  gpu?.dispose();
-  gpu = undefined;
-  if (layer !== undefined) {
-    layer.width = 0;
-    layer.height = 0;
-  }
-  layer = undefined;
+  releaseLayer();
+};
+
+/** A standalone Orb stamp that paints into a caller's 2D canvas via the stage's shared WebGL layer. */
+export interface OrbStamp {
+  /** Paints `parts` at radius `scale` inside an `n×n` square and copies it into `into` at `(dx, dy, dw, dh)`. */
+  paint: (
+    parts: Parts,
+    scale: number,
+    n: number,
+    into: CanvasRenderingContext2D,
+    dx: number,
+    dy: number,
+    dw: number,
+    dh: number
+  ) => void;
+  /** Releases this stamp; frees the shared GPU layer when nothing else holds it. */
+  dispose: () => void;
+}
+
+/**
+ * Acquires a stamp backed by the stage's single WebGL 2 context (with 2D
+ * software fallback), for scenes that composite the Orb with other canvas art.
+ */
+export const createOrbStamp = (): OrbStamp => {
+  stamps += 1;
+  ensureLayer();
+  let disposed = false;
+  let soft: HTMLCanvasElement | undefined;
+  let softCtx: CanvasRenderingContext2D | null = null;
+  let paintSoft: ReturnType<typeof orbPainter> | undefined;
+  return {
+    paint: (parts, scale, n, into, dx, dy, dw, dh) => {
+      if (disposed) {
+        return;
+      }
+      const mid = n / 2;
+      const shared = gpuNow();
+      if (shared !== undefined && layer !== undefined) {
+        if (layer.width < n || layer.height < n) {
+          layer.width = Math.max(layer.width, n);
+          layer.height = Math.max(layer.height, n);
+        }
+        shared.paint(parts, scale, mid, mid, n, n);
+        into.drawImage(layer, 0, layer.height - n, n, n, dx, dy, dw, dh);
+        return;
+      }
+      if (soft === undefined) {
+        soft = document.createElement("canvas");
+        soft.width = Math.max(328, n);
+        soft.height = Math.max(328, n);
+        softCtx = soft.getContext("2d");
+        if (softCtx !== null) {
+          paintSoft = orbPainter(softCtx);
+        }
+      }
+      if (softCtx === null || paintSoft === undefined) {
+        return;
+      }
+      if (soft.width < n || soft.height < n) {
+        soft.width = Math.max(soft.width, n);
+        soft.height = Math.max(soft.height, n);
+      }
+      softCtx.clearRect(0, 0, n, n);
+      paintSoft(parts, scale, mid, mid);
+      into.drawImage(soft, 0, 0, n, n, dx, dy, dw, dh);
+    },
+    dispose: () => {
+      if (disposed) {
+        return;
+      }
+      disposed = true;
+      stamps -= 1;
+      if (soft !== undefined) {
+        soft.width = 0;
+        soft.height = 0;
+        soft = undefined;
+      }
+      softCtx = null;
+      paintSoft = undefined;
+      releaseLayer();
+    },
+  };
 };
 
 /** Whether `canvas` has a size and some of it is within the window (its layout read now). */

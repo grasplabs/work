@@ -5817,10 +5817,6 @@ msgctxt "a table's columns"
 msgid "Columns"
 msgstr "Spalten"
 
-#: src/home/home-greeting.tsx
-msgid "Come back later, or I'll let you know as soon as something needs you."
-msgstr "Schauen Sie später wieder vorbei, oder ich sage Ihnen Bescheid, sobald etwas Sie braucht."
-
 #: src/inbox/decision-confirmation.tsx
 msgctxt "a comment on an answer to a decision"
 msgid "Comment"
@@ -6911,6 +6907,7 @@ msgstr "Ablehnen: {what}"
 
 #: src/brain/skill-doc-dialog.tsx
 #: src/frame/ui-words.tsx
+#: src/home/home-list.tsx
 msgid "Declined"
 msgstr "Abgelehnt"
 
@@ -9465,6 +9462,7 @@ msgid "For example: read new hires and prepare their first day"
 msgstr "Zum Beispiel: neue Mitarbeitende lesen und ihren ersten Tag vorbereiten"
 
 #: src/home/home-list-foot.tsx
+#: src/home/home-list.tsx
 msgid "For later"
 msgstr "Für später"
 
@@ -11018,6 +11016,10 @@ msgstr "Ich habe in {signIn} niemanden gefunden."
 msgid "I’ll delete what was said and everything I learned from it, including what your Brain saved. I’ll know less about your company, which may delay when Grasp is ready. This can’t be undone."
 msgstr "Ich lösche das Gespräch und alles, was ich daraus gelernt habe – einschließlich dem, was Ihr Brain gespeichert hat. Dadurch weiß ich weniger über Ihr Unternehmen, was den Start von Grasp verzögern kann. Dies kann nicht rückgängig gemacht werden."
 
+#: src/home/home-done-shutter.tsx
+msgid "I'll wait here for the next task."
+msgstr "Ich warte auf die nächste Aufgabe."
+
 #: src/interview/research.tsx
 msgid "I’m 18 or older and agree to take part"
 msgstr "Ich bin mindestens 18 Jahre alt und stimme der Teilnahme zu"
@@ -12270,6 +12272,10 @@ msgstr "Lassen Sie private Kalendereinträge weg."
 #: src/pages/leave-confirm-dialog.tsx
 msgid "Leave this page?"
 msgstr "Diese Seite verlassen?"
+
+#: src/home/home-list.tsx
+msgid "Left out"
+msgstr "Ausgeblendet"
 
 #: src/home/home-card-head.tsx
 msgid "Left out similar · {time}"
@@ -13703,7 +13709,7 @@ msgid "New table"
 msgstr "Neue Tabelle"
 
 #: src/home/home-greeting.tsx
-msgid "New tasks will show up here."
+msgid "New tasks appear here."
 msgstr "Neue Aufgaben erscheinen hier."
 
 #: src/settings/teams.tsx
@@ -27027,10 +27033,6 @@ msgstr "Sie arbeiten mit {name}"
 #: src/chat/answer-words.tsx
 msgid "You’re about to visit an external website."
 msgstr "Sie sind dabei, eine externe Website zu besuchen."
-
-#: src/home/home-greeting.tsx
-msgid "You're all clear for today"
-msgstr "Für heute ist alles erledigt"
 
 #: src/error-words.ts
 msgid "You're going a bit fast. Wait a minute, then continue."

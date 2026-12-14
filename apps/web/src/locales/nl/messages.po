@@ -5817,10 +5817,6 @@ msgctxt "a table's columns"
 msgid "Columns"
 msgstr "Kolommen"
 
-#: src/home/home-greeting.tsx
-msgid "Come back later, or I'll let you know as soon as something needs you."
-msgstr "Kom later terug, of ik laat het je weten zodra iets je nodig heeft."
-
 #: src/inbox/decision-confirmation.tsx
 msgctxt "a comment on an answer to a decision"
 msgid "Comment"
@@ -6911,6 +6907,7 @@ msgstr "Weigeren: {what}"
 
 #: src/brain/skill-doc-dialog.tsx
 #: src/frame/ui-words.tsx
+#: src/home/home-list.tsx
 msgid "Declined"
 msgstr "Afgewezen"
 
@@ -9465,6 +9462,7 @@ msgid "For example: read new hires and prepare their first day"
 msgstr "Bijvoorbeeld: nieuwe medewerkers lezen en hun eerste dag voorbereiden"
 
 #: src/home/home-list-foot.tsx
+#: src/home/home-list.tsx
 msgid "For later"
 msgstr "Voor later"
 
@@ -11018,6 +11016,10 @@ msgstr "Ik heb in {signIn} niemand gevonden."
 msgid "I’ll delete what was said and everything I learned from it, including what your Brain saved. I’ll know less about your company, which may delay when Grasp is ready. This can’t be undone."
 msgstr "Ik verwijder het gesprek en alles wat ik eruit heb gehaald, inclusief wat je Brain heeft opgeslagen. Ik weet dan minder over jullie bedrijf, waardoor Grasp mogelijk later klaarstaat. Dit kan niet ongedaan worden gemaakt."
 
+#: src/home/home-done-shutter.tsx
+msgid "I'll wait here for the next task."
+msgstr "Ik wacht hier op de volgende taak."
+
 #: src/interview/research.tsx
 msgid "I’m 18 or older and agree to take part"
 msgstr "Ik ben 18 jaar of ouder en ga akkoord met deelname"
@@ -12270,6 +12272,10 @@ msgstr "Laat privéafspraken in de agenda weg."
 #: src/pages/leave-confirm-dialog.tsx
 msgid "Leave this page?"
 msgstr "Deze pagina verlaten?"
+
+#: src/home/home-list.tsx
+msgid "Left out"
+msgstr "Weggelaten"
 
 #: src/home/home-card-head.tsx
 msgid "Left out similar · {time}"
@@ -13703,7 +13709,7 @@ msgid "New table"
 msgstr "Nieuwe tabel"
 
 #: src/home/home-greeting.tsx
-msgid "New tasks will show up here."
+msgid "New tasks appear here."
 msgstr "Nieuwe taken verschijnen hier."
 
 #: src/settings/teams.tsx
@@ -27027,10 +27033,6 @@ msgstr "Jullie werken in {name}"
 #: src/chat/answer-words.tsx
 msgid "You’re about to visit an external website."
 msgstr "Je gaat naar een externe website."
-
-#: src/home/home-greeting.tsx
-msgid "You're all clear for today"
-msgstr "Je bent klaar voor vandaag"
 
 #: src/error-words.ts
 msgid "You're going a bit fast. Wait a minute, then continue."

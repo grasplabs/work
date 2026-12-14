@@ -21,11 +21,41 @@ const swapIn = stylex.keyframes({
   to: { opacity: 1, transform: "none" },
 });
 
+/** A departed card fading out and closing its vertical space without a jump. */
+const shrinkCard = stylex.keyframes({
+  from: { gridTemplateRows: "1fr", opacity: 1 },
+  to: { gridTemplateRows: "0fr", opacity: 0 },
+});
+
 export const cardStyles = stylex.create({
+  // One-row grid slot around each card so it fades out and closes up smoothly.
+  slot: {
+    display: "grid",
+    gridTemplateRows: "1fr",
+    minWidth: 0,
+    scrollMarginBlock: space["10"],
+  },
+  slotLeaving: {
+    animationName: shrinkCard,
+    animationDuration: motionVars.leave,
+    animationTimingFunction: duration.ease,
+    animationFillMode: "both",
+  },
+  // Vertical gap lives inside the grid slot so it shrinks to 0 with the card.
+  slotInner: {
+    minHeight: 0,
+    minWidth: 0,
+    paddingBlockEnd: space["6"],
+  },
+  // Clipped only while leaving, with side bleed so the card shadow never hard-clips.
+  slotClipping: {
+    overflow: "clip",
+    marginInline: `calc(-1 * ${space["3"]})`,
+    paddingInline: space["3"],
+  },
   card: {
     minWidth: 0,
     overflow: "clip",
-    scrollMarginBlock: space["10"],
   },
   flash: {
     boxShadow: `${shadow.md}, 0 0 0 ${size.ringWidth} ${colors.ring}`,
@@ -98,8 +128,26 @@ export const cardStyles = stylex.create({
     flexGrow: 1,
     minWidth: 0,
   },
+  titleBox: {
+    display: "block",
+    minWidth: 0,
+    maxWidth: "100%",
+  },
   title: { textWrap: "pretty", overflowWrap: "anywhere" },
-  result: { display: "block" },
+  // Every done card keeps its title on one line so all done cards share one height.
+  titleDone: {
+    display: "block",
+    overflow: "hidden",
+    whiteSpace: "nowrap",
+    textOverflow: "ellipsis",
+    textWrap: "nowrap",
+  },
+  result: {
+    display: "block",
+    overflow: "hidden",
+    whiteSpace: "nowrap",
+    textOverflow: "ellipsis",
+  },
   // What follows the head (the body) starts with the hairline.
   under: {
     borderBlockStartWidth: size.hairline,
