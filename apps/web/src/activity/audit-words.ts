@@ -39,6 +39,12 @@ export const actionWordList: readonly ActionWords[] = [
   { action: "connection.disconnect", text: msg`Disconnected an account` },
   { action: "connection.consent", text: msg`Gave consent for a connection` },
   {
+    // Recorded with the consent, naming the tools of its allowlist the
+    // admin marked as reads (connect's composio-connections.ts).
+    action: "connection.consent.read_tools",
+    text: msg`Marked which tools of a connected app only read`,
+  },
+  {
     action: "connection.offer_changed",
     text: msg`Changed which connectors are offered`,
   },
@@ -756,6 +762,10 @@ export const actionWordList: readonly ActionWords[] = [
   {
     action: "connection.action.expired",
     text: msg`A held action expired before anyone confirmed it`,
+  },
+  {
+    action: "connection.action.confirm_refused",
+    text: msg`Was refused confirming a held action`,
   },
   {
     action: "connection.action.decline_refused",

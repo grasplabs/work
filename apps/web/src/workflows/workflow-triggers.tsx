@@ -907,6 +907,18 @@ const ConnectionTriggerFields = ({
   let none: string | undefined;
   if (connectionsFailure !== undefined) {
     none = t`Grasp couldn't read your connections just now. Close this and try again in a moment.`;
+  } else if (
+    usable.length === 0 &&
+    connections.some(
+      (each) => each.source === "native" && each.status === "needs_reauth"
+    )
+  ) {
+    // One could start a run once its account is signed in to again.
+    none = t`An account that can start a workflow needs you to sign in to it again. Sign in again under Connectors, then come back here.`;
+  } else if (usable.length === 0 && connections.length > 0) {
+    // Accounts connected, but none of them can start a run: their apps'
+    // servers tell Grasp nothing of what changes.
+    none = t`None of your connected accounts can start a workflow. Connect an account of an app that can under Connectors, then come back here.`;
   } else if (usable.length === 0) {
     none = t`You have no connected account that can start a workflow yet. Connect one under Connectors, then come back here.`;
   }

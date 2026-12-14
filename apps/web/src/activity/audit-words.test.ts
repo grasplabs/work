@@ -110,10 +110,12 @@ describe("an audit entry's words", () => {
     });
   });
 
-  it("say in words what the trail showed as raw codes or its family's words: connector tools, a workflow's settings, a data store", () => {
+  it("say in words what the trail showed as raw codes or its family's words: connector tools, a consent's read tools, a held action, a workflow's settings, a data store", () => {
     expect({
       blocked: said("connector.tool.blocked"),
       unblocked: said("connector.tool.unblocked"),
+      readTools: said("connection.consent.read_tools"),
+      confirmRefused: said("connection.action.confirm_refused"),
       created: said("workflow.created"),
       held: said("workflow.start.held"),
       reset: said("store.reset"),
@@ -122,6 +124,8 @@ describe("an audit entry's words", () => {
     }).toStrictEqual({
       blocked: "Blocked a connector's tool",
       unblocked: "Let a connector's blocked tool through again",
+      readTools: "Marked which tools of a connected app only read",
+      confirmRefused: "Was refused confirming a held action",
       created: "Created a workflow",
       held: "Held a run's start for someone to confirm",
       reset: "Reset an App's data",
