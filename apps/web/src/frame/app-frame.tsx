@@ -16,9 +16,14 @@ import * as stylex from "@stylexjs/stylex";
 import { useState } from "react";
 import type { ReactNode } from "react";
 
+import { ChatEdge } from "../chat/chat-edge.tsx";
 import type { ChatPanels } from "../chat/chat-panel.tsx";
 import { ChatToggle } from "../chat/chat-toggle.tsx";
-import { useChatToggles, useShownPresence } from "../chat/global-chat.tsx";
+import {
+  useChatEdge,
+  useChatToggles,
+  useShownPresence,
+} from "../chat/global-chat.tsx";
 import type { CoreConnection } from "../core-connection.ts";
 import { frameSidebar } from "../outline/outline.tsx";
 import { AiKeyBanner } from "./ai-key-banner.tsx";
@@ -159,13 +164,15 @@ export const AppFrame = ({
   // its Close and Leave full screen: the button would lie over them. On a
   // phone the chat starts under the corner's row, which keeps the button.
   const chatOver = panels?.covered === true && !phone;
-  // Room at the page bar's end for the chat's button wherever the chat
-  // stands beside the page, as #2503's bar keeps it (app-shell's
-  // `data-shell-panels`): only while the button is there.
+  // Room at the page bar's end for the chat's corner button wherever it is
+  // shown (mobile, touch, or narrow windows): on desktop the right-edge opener
+  // replaces it so header actions align flush to the card's end.
   const { placements } = useShownPresence();
   const toggles = useChatToggles();
+  const { mode: edgeMode, available: edge } = useChatEdge();
+  const corner = toggles && !chatOver && !edgeMode;
   const chatBeside =
-    toggles &&
+    corner &&
     (placements.includes("floating") || placements.includes("docked"));
   const [bannerSlot, setBannerSlot] = useState<HTMLDivElement | null>(null);
   const card = (
@@ -184,16 +191,13 @@ export const AppFrame = ({
         <>
           {/* On a phone the open chat covers the page and makes the banner stack inert. */}
           {phone ? <FloatingSidebarTrigger force /> : null}
-          {chatOver ? null : <ChatToggle style={styles.chatToggle} />}
+          {corner ? <ChatToggle style={styles.chatToggle} /> : null}
         </>
       }
       style={[panels !== undefined && styles.card, covered && styles.spans]}
     >
       <PageBannerProvider slot={bannerSlot}>
-        <PageWithPanel
-          chatButtonRoom={chatBeside}
-          chatToggle={toggles && !chatOver}
-        >
+        <PageWithPanel chatButtonRoom={chatBeside} chatToggle={corner}>
           <AppShellContent>
             <InFrame value>{children}</InFrame>
           </AppShellContent>
@@ -212,6 +216,7 @@ export const AppFrame = ({
         ) : (
           <ChatPanelsBeside card={card} cover={cover} panels={panels} />
         )}
+        {edge ? <ChatEdge /> : null}
       </SidebarProvider>
       <Toaster />
     </HeaderPresenceProvider>
