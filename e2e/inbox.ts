@@ -1,19 +1,42 @@
 import { expect } from "@playwright/test";
 import type { Locator, Page } from "@playwright/test";
 
-// Home (/inbox) shows a card for each thing that waits on the person, and
-// other tests' items may wait there too: a test picks the one it is about
-// by its card's own sentence, as a person would, and answers it there
-// (apps/web/src/home/).
+// Home (/inbox) lists what waits on the person, and other tests' items may
+// wait in it too: a test picks the one it is about from its row, as a
+// person would, and answers it on its card (apps/web/src/home/). Past its
+// first rows the list folds the rest under Show all.
 
-/** Home's cards of what waits. */
-export const inboxCards = (page: Page): Locator =>
-  page.getByRole("list", { name: "Cards" });
+/** Home's list of what waits. */
+export const inboxList = (page: Page): Locator =>
+  page.getByRole("list", { name: "What waits on you" });
 
-/** The card named by its own sentence (`card`), brought into view. */
+/** Unfolds the rest of Home's list, where it folds any under Show all. */
+export const showAll = async (page: Page): Promise<void> => {
+  await expect(inboxList(page)).toBeVisible({ timeout: 20_000 });
+  const more = page.getByRole("button", { name: "Show all" });
+  if (await more.isVisible()) {
+    await more.click();
+  }
+};
+
+/**
+ * Picks the item whose row, and card, are named by its own sentence
+ * (`card`): a row says nothing but that.
+ */
 export const toItem = async (page: Page, card: RegExp): Promise<Locator> => {
-  const opened = inboxCards(page).getByRole("region", { name: card });
-  await opened.scrollIntoViewIfNeeded({ timeout: 20_000 });
+  await showAll(page);
+  // Exclude the list item that wraps the folded rows under Show all.
+  const link = inboxList(page)
+    .getByRole("listitem")
+    .filter({ hasNot: page.getByRole("list") })
+    .getByRole("link", { name: card });
+  await link.click({ timeout: 20_000 });
+  const href = await link.getAttribute("href");
+  if (href === null) {
+    throw new Error("Missing Home card address");
+  }
+  await expect(page).toHaveURL(href);
+  const opened = page.getByRole("region", { name: card });
   await expect(opened).toBeVisible();
   return opened;
 };

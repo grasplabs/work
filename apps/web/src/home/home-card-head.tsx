@@ -83,7 +83,7 @@ const LeftMark = ({ outcome }: { outcome: CardOutcome }) => {
     return outcome.state.status === "snoozed" ? (
       <Icon icon={BellIcon} />
     ) : (
-      <CompletionCheckmark />
+      <CompletionCheckmark scale="md" />
     );
   }
   return outcome.result === "declined" ? (
@@ -91,7 +91,7 @@ const LeftMark = ({ outcome }: { outcome: CardOutcome }) => {
       <Icon icon={CircleMinusIcon} />
     </span>
   ) : (
-    <CompletionCheckmark />
+    <CompletionCheckmark scale="md" />
   );
 };
 

@@ -6,7 +6,7 @@ import type { Page } from "@playwright/test";
 
 import { coreAnswers } from "./core-answers.ts";
 import { test } from "./csp.ts";
-import { inboxCards, toItem } from "./inbox.ts";
+import { inboxList, showAll, toItem } from "./inbox.ts";
 import { approvalDrawn, modelScripts } from "./model-scripts.ts";
 import { peopleIn } from "./people.ts";
 import type { Person } from "./people.ts";
@@ -63,21 +63,22 @@ const pick = async (page: Page, person: Person): Promise<void> => {
 };
 
 /**
- * Brings into view on Home the decision a run of workflow `name` asks:
+ * Opens on Home the decision a run of workflow `name` asks:
  * read again until it is there, as Home reads once and the run asks
  * on its own time, after its start or delivery was answered.
  */
 const decisionIn = async (page: Page, name: string): Promise<void> => {
-  const listed = inboxCards(page)
-    .getByRole("region")
+  const listed = inboxList(page)
+    .getByRole("link")
     .filter({ hasText: new RegExp(name, "u") })
     .first();
   await expect(async () => {
     await page.goto("/inbox");
-    // However long a read takes: then it is shown, or not yet.
-    await expect(listed).toBeAttached(pageRead);
+    await showAll(page);
+    // However long a read takes: then it is listed, or not yet.
+    await expect(listed).toBeVisible(pageRead);
   }).toPass(untilItHappens);
-  await listed.scrollIntoViewIfNeeded();
+  await listed.click();
 };
 
 /**
@@ -205,24 +206,15 @@ test("a builder draws an approval with Grasp, an admin names who answers it, the
   // The approver finds the decision on Home.
   const asDecider = await pageOf(decider);
   await decisionIn(asDecider, name);
-  // Its card, to be answered there: what it asks.
+  // Opened beside the list, to be answered there: what it asks.
   await expect(
     asDecider.getByRole("region", { name: "Approve invoice INV-42" })
   ).toBeVisible(pageRead);
   // Its page is the decision's link: opened by anyone else, it only says
-  // it isn't theirs. The approver answers it there. Its card is the one of
-  // a workflow by this name asking this, and only one is: never another's.
-  const asked = asDecider
-    .locator("[data-home-item]")
-    .filter({ hasText: new RegExp(name, "u") })
-    .filter({
-      has: asDecider.getByRole("region", { name: "Approve invoice INV-42" }),
-    });
-  await expect(asked).toHaveCount(1);
-  const decision = ((await asked.getAttribute("data-home-item")) ?? "").replace(
-    /^decision:/u,
-    ""
-  );
+  // it isn't theirs. The approver answers it there.
+  const decision = (
+    new URL(asDecider.url()).searchParams.get("item") ?? ""
+  ).replace(/^decision:/u, "");
   const link = `/decisions/${decision}`;
   await page.goto(link);
   await expect(

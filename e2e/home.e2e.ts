@@ -11,8 +11,8 @@ import type { Person } from "./people.ts";
 
 // Home for a person who isn't an admin: a write held for their yes waits
 // on its card at /inbox, counted beside Home in the sidebar. Put off
-// through Remind me later, it leaves the count and waits under the later
-// pill; brought back, it is counted again; declined, it is settled
+// through Remind me later, it leaves the count and waits under the list's
+// later pill; brought back, it is counted again; declined, it is settled
 // for good and the count drops.
 // The write is held as connect holds one, on the person's own connection,
 // seeded in connect's database: the local stack reaches no vendor to make

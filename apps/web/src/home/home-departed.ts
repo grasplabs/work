@@ -6,12 +6,14 @@ import type { WaitingRead } from "../inbox/read-waiting.ts";
 import type { CardOutcome } from "./home-card.tsx";
 import { homeItemsOf, homeOrder } from "./home-items.ts";
 import type { HomeItem } from "./home-items.ts";
+import type { HomeRow } from "./home-list.tsx";
 
 // What Home shows of what it read: what waits now, and each card that
 // left this visit (settled, put off, marked done), kept where it was for
 // the rest of the visit, saying what became of it, while Home reads
-// again. A card read open again since it left (put back elsewhere, or a
-// binding still waits) is open again here.
+// again. Its row stays ticked and struck while it was settled; put off or
+// marked done, its row goes. A card read open again since it left (put
+// back elsewhere, or a binding still waits) is open again here.
 
 /** A card that left what waits this visit, kept in place. */
 interface Departed {
@@ -21,7 +23,7 @@ interface Departed {
   readAt: string;
 }
 
-/** Home's cards from what it read, and what left this visit. */
+/** Home's cards and rows from what it read, and what left this visit. */
 export const useDeparted = (read: WaitingRead) => {
   const { t } = useLingui();
   const router = useRouter();
@@ -47,6 +49,9 @@ export const useDeparted = (read: WaitingRead) => {
     ...kept.map(({ item }) => item),
   ].toSorted(homeOrder);
   const outcomes = new Map(kept.map((left) => [left.item.id, outcomeOf(left)]));
+  const rows: HomeRow[] = cards
+    .filter(({ id }) => outcomes.get(id)?.kind !== "setAside")
+    .map((item) => ({ item, settled: outcomes.has(item.id) }));
   const readAgain = async () => {
     // `sync` waits for the read: the sidebar's frame read follows it.
     await router.invalidate({ sync: true });
@@ -65,7 +70,7 @@ export const useDeparted = (read: WaitingRead) => {
     await readAgain();
     setSaid(words);
   };
-  /** One put off was brought back from what waits for later. */
+  /** One put off was brought back from under the list. */
   const onBack = async (item: HomeItem) => {
     setDeparted((was) => was.filter((left) => left.item.id !== item.id));
     await readAgain();
@@ -74,6 +79,7 @@ export const useDeparted = (read: WaitingRead) => {
   };
   return {
     cards,
+    rows,
     outcomes,
     later: snoozedItems,
     onOutcome,
