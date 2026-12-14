@@ -93,7 +93,7 @@ export const AppLinkDialog = ({
         <DialogHeader>
           <DialogTitle>{t`Link to ${name}`}</DialogTitle>
           <DialogDescription>
-            {t`Opens the App for the workspace's members who may use it, while it is published.`}
+            {t`Opens the app for the workspace's members who may use it, while it is published.`}
           </DialogDescription>
         </DialogHeader>
         <DialogBody>

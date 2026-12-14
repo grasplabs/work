@@ -212,8 +212,8 @@ const AppsTab = ({
   const { t } = useLingui();
   const none = {
     mine: t`Apps you build or answer for stand here.`,
-    shared: t`No one has shared an App with you yet.`,
-    company: t`Your company has no other Apps yet.`,
+    shared: t`No one has shared an app with you yet.`,
+    company: t`Your company has no other apps yet.`,
   };
   // A new App is the person's own: not offered among those shared with them, nor while searching.
   const offers = builds && asked === "" && reach !== "shared";
@@ -235,7 +235,7 @@ const AppsTab = ({
               {asked === "" ? (
                 none[reach]
               ) : (
-                <Trans>No App is called “{asked}”</Trans>
+                <Trans>No app is called “{asked}”</Trans>
               )}
             </EmptyDescription>
           </EmptyHeader>
@@ -256,7 +256,7 @@ const FirstApp = () => {
       <FirstRun
         tasks
         title={t({
-          message: "Build your first App",
+          message: "Build your first app",
           context: "first App page heading",
         })}
         description={t`Pick an idea or describe your own.`}
@@ -347,7 +347,7 @@ export const AppsOverview = ({
         <Empty size="lg">
           <EmptyHeader>
             <EmptyMedia illustration="nothing" />
-            <EmptyTitle>{t`No Apps yet`}</EmptyTitle>
+            <EmptyTitle>{t`No apps yet`}</EmptyTitle>
           </EmptyHeader>
         </Empty>
       ) : (
@@ -364,7 +364,7 @@ export const AppsOverview = ({
                 <Icon icon={SearchIcon} />
               </InputGroupAddon>
               <InputGroupInput
-                aria-label={t`Search the Apps`}
+                aria-label={t`Search the apps`}
                 onValueChange={(value: string) => {
                   setQuery(value);
                 }}

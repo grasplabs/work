@@ -56,7 +56,7 @@ const styles = stylex.create({
 });
 
 const titles: Readonly<Record<FailureReason, MessageDescriptor>> = {
-  forbidden: msg`You can't open this App`,
+  forbidden: msg`You can't open this app`,
   "not-found": msg`This page doesn't exist`,
   "not-running": msg`Nothing to run yet`,
   broken: msg`This page couldn't load`,
@@ -78,26 +78,26 @@ const titles: Readonly<Record<FailureReason, MessageDescriptor>> = {
 };
 
 const reasons: Readonly<Record<FailureReason, MessageDescriptor>> = {
-  forbidden: msg`You can't open this App: your role doesn't allow it, or it uses data you aren't allowed to see.`,
-  "not-found": msg`This page doesn't exist in the App.`,
-  "not-running": msg`This App hasn't been published yet.`,
-  broken: msg`This page has errors. Ask someone who builds the App to fix them.`,
+  forbidden: msg`You can't open this app: your role doesn't allow it, or it uses data you aren't allowed to see.`,
+  "not-found": msg`This page doesn't exist in the app.`,
+  "not-running": msg`This app hasn't been published yet.`,
+  broken: msg`This page has errors. Ask someone who builds the app to fix them.`,
   "timed-out": msg`It took too long to open, maybe because your connection is slow. Try again.`,
   left: msg`This page tried to do something it isn't allowed to, so it was stopped. Try again to open it.`,
   disconnected: msg`This page lost its connection to Grasp and was stopped.`,
   unreviewed: msg`Grasp couldn't check this page. Try again.`,
-  revoked: msg`This version of the App was turned off, so the page was stopped. Someone who builds it can publish another version from History.`,
-  blocked: msg`A code package this App uses was found to be harmful and is now blocked. Ask Grasp in the chat to replace it.`,
+  revoked: msg`This version of the app was turned off, so the page was stopped. Someone who builds it can publish another version from History.`,
+  blocked: msg`A code package this app uses was found to be harmful and is now blocked. Ask Grasp in the chat to replace it.`,
   "principal-changed": msg`Someone else signed in on this browser, so this page was stopped. Try again to open it as the person signed in now.`,
-  corrupt: msg`This version of the App is damaged and can't be opened. Contact Grasp support.`,
-  "not-sealed": msg`This version of the App can't be opened. Someone who builds the App can publish it again.`,
-  "version-revoked": msg`This version of the App was turned off. Someone who builds it can publish another version from History.`,
-  outdated: msg`This App has to be published again after a Grasp update. Someone who builds it can do that.`,
-  unsupported: msg`This browser is too old for App pages. Update it, or open this page in a current Chrome, Edge, Firefox or Safari.`,
+  corrupt: msg`This version of the app is damaged and can't be opened. Contact Grasp support.`,
+  "not-sealed": msg`This version of the app can't be opened. Someone who builds the app can publish it again.`,
+  "version-revoked": msg`This version of the app was turned off. Someone who builds it can publish another version from History.`,
+  outdated: msg`This app has to be published again after a Grasp update. Someone who builds it can do that.`,
+  unsupported: msg`This browser is too old for app pages. Update it, or open this page in a current Chrome, Edge, Firefox or Safari.`,
   // The browser kept no cookie of the App's address: Safari before 26.2,
   // which keeps none for a frame on another site, or any browser set to
   // block them. The frame can't tell which, so neither is named.
-  "no-cookie": msg`This browser is blocking what Apps need to open. Update it, or allow cookies for Grasp's Apps.`,
+  "no-cookie": msg`This browser is blocking what apps need to open. Update it, or allow cookies for Grasp's apps.`,
   "no-address": msg`Apps can't open yet because their address isn't set up. Ask whoever set up Grasp for your company.`,
   unknown: msg`Something went wrong.`,
 };

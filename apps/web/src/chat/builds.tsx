@@ -178,7 +178,7 @@ export const BuildsFailure = ({ read }: { read: ChatBuildsRead }) => {
   return (
     <Alert variant="warning">
       <AlertTitle>
-        <Trans>The Apps this chat builds didn&apos;t load.</Trans>
+        <Trans>The apps this chat builds didn&apos;t load.</Trans>
       </AlertTitle>
       {/* Gone while trying, so the alert is announced again if it fails again. */}
       {retrying ? null : (

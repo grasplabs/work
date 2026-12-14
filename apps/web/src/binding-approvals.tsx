@@ -321,7 +321,7 @@ const SubjectPage = ({ subject }: { subject: BindingSubject }) => {
           search={{ section: "connections" }}
           to="/apps/$app/settings"
         >
-          {t`Approve it on the App's settings`}
+          {t`Approve it on the app's settings`}
         </RouterLink>
       ) : (
         <RouterLink
@@ -368,7 +368,7 @@ const BindingChoice = ({
     return (
       <Text color="muted" size="sm">
         {subject.type === "app"
-          ? t`Nothing this App has access to can be used for this. Give the App the access it needs, or try again later.`
+          ? t`Nothing this app has access to can be used for this. Give the app the access it needs, or try again later.`
           : t`Nothing this workflow has access to can be used for this. Give the workflow the access it needs, or try again later.`}
       </Text>
     );

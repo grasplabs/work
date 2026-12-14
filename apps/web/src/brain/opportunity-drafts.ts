@@ -144,7 +144,7 @@ export const briefOf = (
   const title = titleOf(opportunity, i18n.locale);
   const opening =
     kind === "app"
-      ? i18n._(msg`Draft an App for the opportunity “${title}”.`)
+      ? i18n._(msg`Draft an app for the opportunity “${title}”.`)
       : i18n._(msg`Draft a workflow for the opportunity “${title}”.`);
   return [
     opening,

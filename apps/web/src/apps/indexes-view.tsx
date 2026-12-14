@@ -356,7 +356,7 @@ export const IndexesView = ({
             <CardContent flush={!none}>
               {none ? (
                 <Text size="sm" color="muted">
-                  {t`The chat adds indexes as it writes the App’s queries.`}
+                  {t`The chat adds indexes as it writes the app’s queries.`}
                 </Text>
               ) : (
                 <ItemGroup aria-label={t`Indexes`}>

@@ -86,7 +86,7 @@ const kindDescriptions: Record<FieldKind, MessageDescriptor> = {
   person: msg`Someone in your organization`,
   file: msg`A document or an image`,
   money: msg`An amount in a currency`,
-  other: msg`A type the App's code declares`,
+  other: msg`A type the app's code declares`,
 };
 
 /** The words for each kind, and the picker's options, in the page's language. */

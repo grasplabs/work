@@ -34,8 +34,8 @@ export const AppsAddressView = ({
   return (
     <>
       <SettingRow
-        help={t`Every App opens at an address below this one`}
-        label={t`Address for Apps`}
+        help={t`Every app opens at an address below this one`}
+        label={t`Address for apps`}
       >
         <Input
           style={controlStyles.fill}
@@ -46,7 +46,7 @@ export const AppsAddressView = ({
       </SettingRow>
       {origin === null ? (
         <RowAlert variant="warning">
-          {t`No address is set up for Apps yet, so no App can open. Whoever installed Grasp sets it up, with a DNS record and a certificate for it.`}
+          {t`No address is set up for apps yet, so no app can open. Whoever installed Grasp sets it up, with a DNS record and a certificate for it.`}
         </RowAlert>
       ) : null}
       {origin !== null && address.sharesSite ? (

@@ -12,8 +12,8 @@ import { roleLabel } from "../labels.ts";
 /** What each role may do, in one line each. */
 export const roleLines: Record<Role, MessageDescriptor> = {
   admin: msg`Manages people, teams and permissions, and can do everything a Builder can.`,
-  builder: msg`Builds Apps and workflows, and asks for the permissions they need.`,
-  user: msg`Uses the Apps and workflows shared with them, and chats with Grasp.`,
+  builder: msg`Builds apps and workflows, and asks for the permissions they need.`,
+  user: msg`Uses the apps and workflows shared with them, and chats with Grasp.`,
 };
 
 /** The roles to pick from, most first, each with its line, in the page's language. */

@@ -61,7 +61,7 @@ export const ArchiveDialog = ({
         </AlertDialogTitle>
         <AlertDialogDescription>
           <Trans>
-            An archived App is kept as it is and goes offline: nobody opens its
+            An archived app is kept as it is and goes offline: nobody opens its
             pages, its triggers stop and its unfinished runs are cancelled. A
             builder can restore it later.
           </Trans>

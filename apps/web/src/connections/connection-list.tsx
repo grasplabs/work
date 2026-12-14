@@ -331,7 +331,7 @@ const DisconnectContent = ({
       <AlertDialogHeader>
         <AlertDialogTitle>{t`Disconnect ${label}?`}</AlertDialogTitle>
         <AlertDialogDescription>
-          {t`Its tokens are deleted, every App and agent loses it, and actions waiting on it are dropped. Connect it again to use it again.`}
+          {t`Its tokens are deleted, every app and agent loses it, and actions waiting on it are dropped. Connect it again to use it again.`}
           {connection.keepsReads === true
             ? ` ${t`Everything the Brain kept from it is erased for good.`}`
             : null}

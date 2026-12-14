@@ -173,8 +173,8 @@ const useWords = () => {
   const { t } = useLingui();
   return {
     unnamed: t`A connection`,
-    removedApp: t`An App that was removed`,
-    someApp: t({ message: "An App", context: "a held write's App, unnamed" }),
+    removedApp: t`An app that was removed`,
+    someApp: t({ message: "An app", context: "a held write's App, unnamed" }),
     unknown: t`Do something outside Grasp`,
     aVisit: t`Open a web page`,
     visit: (hosts: readonly string[]) => {
@@ -187,8 +187,8 @@ const useWords = () => {
     },
     app: (kind: string) =>
       kind === "mutation"
-        ? t`Make a change in this App`
-        : t`Run an action in this App`,
+        ? t`Make a change in this app`
+        : t`Run an action in this app`,
     start: (name: string) => t`Start ${name}?`,
   };
 };
@@ -577,7 +577,7 @@ const CallsRefused = ({ reason }: { reason: string }) => {
   const { t } = useLingui();
   return (
     <Alert variant="warning">
-      <AlertTitle>{t`The App changes waiting for you can't be shown right now.`}</AlertTitle>
+      <AlertTitle>{t`The app changes waiting for you can't be shown right now.`}</AlertTitle>
       <AlertDescription>{reason}</AlertDescription>
     </Alert>
   );

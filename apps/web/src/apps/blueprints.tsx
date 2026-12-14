@@ -74,7 +74,7 @@ export const SaveAsBlueprint = ({
             <DialogDescription>
               {saved
                 ? t`Anyone who builds and has a role in ${name} can now start a new app from it. ${name} itself stays as it is.`
-                : t`New Apps can start from version ${version} of ${name}, as a copy with none of its data. ${name} itself stays as it is.`}
+                : t`New apps can start from version ${version} of ${name}, as a copy with none of its data. ${name} itself stays as it is.`}
             </DialogDescription>
           </DialogHeader>
           {save.error === undefined || saved ? null : (

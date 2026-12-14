@@ -101,7 +101,7 @@ const buildStarter = (facts: HomeFacts): HomeStarter => {
     return {
       key: "app",
       icon: LayoutGridIcon,
-      title: msg`Build your first App`,
+      title: msg`Build your first app`,
       kind: "link",
       to: "/apps/new",
     };
@@ -150,7 +150,7 @@ const building: readonly HomeStarter[] = [
   {
     key: "app",
     icon: CubeIcon,
-    title: msg`Build an App`,
+    title: msg`Build an app`,
     kind: "link",
     to: "/apps/new",
   },

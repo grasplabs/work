@@ -29,7 +29,7 @@ const DraftPage = () => {
     builds: true,
   });
   return (
-    <main aria-label={t`Your version of the App`} {...stylex.props(page.main)}>
+    <main aria-label={t`Your version of the app`} {...stylex.props(page.main)}>
       <PreviewFrame
         bare={false}
         app={app}

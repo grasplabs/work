@@ -249,14 +249,14 @@ export const SpendCard = ({
             ) : null}
             {bound?.bindings.more === true ? (
               <Text size="xs" color="muted">
-                {t`More Apps have models of their own.`}
+                {t`More apps have models of their own.`}
               </Text>
             ) : null}
           </>
         )}
         {appsMissing === undefined ? null : (
           <RowAlert variant="warning">
-            {t`What Apps spent couldn't be loaded, so it's left out here. ${appsMissing}`}
+            {t`What apps spent couldn't be loaded, so it's left out here. ${appsMissing}`}
           </RowAlert>
         )}
         {unreadable.map((binding) => {
@@ -266,7 +266,7 @@ export const SpendCard = ({
               key={`${binding.appId}/${binding.alias}`}
               variant="warning"
             >
-              {t`Grasp can't read which AI model ${app} uses, so its AI requests get no answer. Choose its model again in the App's settings.`}
+              {t`Grasp can't read which AI model ${app} uses, so its AI requests get no answer. Choose its model again in the app's settings.`}
             </RowAlert>
           );
         })}

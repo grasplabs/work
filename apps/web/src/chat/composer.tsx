@@ -432,7 +432,7 @@ const AddMenu = ({
               onMention();
             }}
           >
-            {t`Mention an App, workflow or person`}
+            {t`Mention an app, workflow or person`}
           </DropdownMenuItem>
         )}
       </PromptInputActionMenuContent>

@@ -243,9 +243,9 @@ const ToolChoice = ({
   const full = chosen.length >= permissionMaxActions;
   return (
     <Field>
-      <FieldLabel>{t`What the App may do with it`}</FieldLabel>
+      <FieldLabel>{t`What the app may do with it`}</FieldLabel>
       <ScrollArea
-        aria-label={t`What the App may do with it`}
+        aria-label={t`What the app may do with it`}
         style={styles.tools}
       >
         <CheckboxGroup onValueChange={onChange} value={[...chosen]}>
@@ -335,7 +335,7 @@ const AskDialog = ({
     >
       <DialogContent>
         <DialogHeader>
-          <DialogTitle>{t`Ask for access for this App`}</DialogTitle>
+          <DialogTitle>{t`Ask for access for this app`}</DialogTitle>
           <DialogDescription>
             {t`The request allows nothing until an admin grants it. They see what the app asks for and decide.`}
           </DialogDescription>
@@ -380,7 +380,7 @@ const AskDialog = ({
               />
               {binding === "" || named ? (
                 <FieldDescription>
-                  {t`Tells this access apart from the App's other access. Capital letters, digits and underscores, starting with a letter, such as CRM.`}
+                  {t`Tells this access apart from the app's other access. Capital letters, digits and underscores, starting with a letter, such as CRM.`}
                 </FieldDescription>
               ) : (
                 <FieldError match>
@@ -454,7 +454,7 @@ const RequestsView = ({
         <CardContent flush={requested.length > 0}>
           {requested.length === 0 ? (
             <Text size="sm" color="muted">
-              {t`Nothing this App asked for is waiting.`}
+              {t`Nothing this app asked for is waiting.`}
             </Text>
           ) : (
             <Table
