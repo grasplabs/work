@@ -208,6 +208,11 @@ const rows = () =>
       null,
   }));
 
+/** No-op placeholder for unused 2D canvas drawing operations in shutter tests. */
+const canvasNoop = (): void => {
+  // Only the software Orb pixel buffer is inspected.
+};
+
 /** The shutter empty-state container, if mounted. */
 const shutter = (): HTMLElement | null =>
   document.querySelector<HTMLElement>('[data-slot="home-done-shutter"]');
@@ -2667,6 +2672,282 @@ describe("Home", () => {
       afterCooldown: "I'll wait here for the next task.",
       tickledAgain: "Stop tickling me!",
     });
+  });
+
+  it("tracks the pointer, blinks organically, pauses while hidden, and stays still under reduced motion once the shutter settles", async () => {
+    const gradient = { addColorStop: canvasNoop };
+    let lastStamp: {
+      data: Uint8ClampedArray;
+      width: number;
+      height: number;
+    } | null = null;
+    let paintCount = 0;
+
+    const fakeContext = (canvas: HTMLCanvasElement) => ({
+      canvas,
+      globalAlpha: 1,
+      globalCompositeOperation: "source-over",
+      fillStyle: "",
+      strokeStyle: "",
+      lineWidth: 1,
+      lineJoin: "round",
+      lineCap: "round",
+      shadowBlur: 0,
+      shadowOffsetY: 0,
+      shadowColor: "",
+      imageSmoothingQuality: "high",
+      save: canvasNoop,
+      restore: canvasNoop,
+      translate: canvasNoop,
+      scale: canvasNoop,
+      rotate: canvasNoop,
+      beginPath: canvasNoop,
+      rect: canvasNoop,
+      clip: canvasNoop,
+      roundRect: canvasNoop,
+      moveTo: canvasNoop,
+      lineTo: canvasNoop,
+      arc: canvasNoop,
+      fill: canvasNoop,
+      stroke: canvasNoop,
+      fillRect: canvasNoop,
+      clearRect: canvasNoop,
+      setTransform: canvasNoop,
+      drawImage: canvasNoop,
+      createRadialGradient: () => gradient,
+      createLinearGradient: () => gradient,
+      createImageData: (width: number, height: number) => ({
+        data: new Uint8ClampedArray(width * height * 4),
+        width,
+        height,
+      }),
+      putImageData: (image: {
+        data: Uint8ClampedArray;
+        width: number;
+        height: number;
+      }) => {
+        paintCount += 1;
+        lastStamp = image;
+      },
+    });
+
+    const eyeStats = () => {
+      if (lastStamp === null) {
+        return { count: 0, meanX: 0, meanY: 0 };
+      }
+      const { data, width, height } = lastStamp;
+      let count = 0;
+      let sumX = 0;
+      let sumY = 0;
+      for (let y = 0; y < height; y += 1) {
+        for (let x = 0; x < width; x += 1) {
+          const i = (y * width + x) * 4;
+          if (
+            (data[i] ?? 0) > 235 &&
+            (data[i + 1] ?? 0) > 235 &&
+            (data[i + 2] ?? 0) > 235 &&
+            (data[i + 3] ?? 0) > 200
+          ) {
+            count += 1;
+            sumX += x;
+            sumY += y;
+          }
+        }
+      }
+      return {
+        count,
+        meanX: count > 0 ? sumX / count : 0,
+        meanY: count > 0 ? sumY / count : 0,
+      };
+    };
+
+    const origGetContext = Object.getOwnPropertyDescriptor(
+      HTMLCanvasElement.prototype,
+      "getContext"
+    );
+    Object.defineProperty(HTMLCanvasElement.prototype, "getContext", {
+      configurable: true,
+      value(this: HTMLCanvasElement, kind: string) {
+        return kind === "2d" ? fakeContext(this) : null;
+      },
+    });
+
+    let rafClock = 1000;
+    let nextRafId = 1;
+    const rafQueue = new Map<number, FrameRequestCallback>();
+    vi.stubGlobal("requestAnimationFrame", (next: FrameRequestCallback) => {
+      const id = nextRafId;
+      nextRafId += 1;
+      rafQueue.set(id, next);
+      return id;
+    });
+    vi.stubGlobal("cancelAnimationFrame", (id: number) => {
+      rafQueue.delete(id);
+    });
+    const stepFrames = (count: number, msPerFrame = 40) => {
+      for (let i = 0; i < count; i += 1) {
+        const due = [...rafQueue.values()];
+        rafQueue.clear();
+        rafClock += msPerFrame;
+        for (const run of due) {
+          run(rafClock);
+        }
+      }
+    };
+
+    // Start hidden so arrival settles immediately, then become visible to enter the alive idle loop.
+    let hidden = true;
+    const hiddenSpy = vi
+      .spyOn(document, "hidden", "get")
+      .mockImplementation(() => hidden);
+
+    let reduced = false;
+    const reducedListeners = new Set<(event: { matches: boolean }) => void>();
+    const origMatchMedia = window.matchMedia.bind(window);
+    vi.stubGlobal("matchMedia", (query: string) => {
+      const result = origMatchMedia(query);
+      if (query.includes("prefers-reduced-motion")) {
+        Object.defineProperty(result, "matches", {
+          configurable: true,
+          get: () => reduced,
+        });
+        Object.defineProperty(result, "addEventListener", {
+          value: (
+            _kind: string,
+            hear: (event: { matches: boolean }) => void
+          ) => {
+            reducedListeners.add(hear);
+          },
+        });
+        Object.defineProperty(result, "removeEventListener", {
+          value: (
+            _kind: string,
+            hear: (event: { matches: boolean }) => void
+          ) => {
+            reducedListeners.delete(hear);
+          },
+        });
+      }
+      return result;
+    });
+
+    try {
+      await openHome({
+        items: [],
+        accounts: [{ scope: "personal", status: "active" }],
+      });
+
+      const canvas = shutter()?.querySelector<HTMLCanvasElement>("canvas");
+      if (canvas === null || canvas === undefined) {
+        throw new Error("Expected shutter canvas");
+      }
+      Object.defineProperty(canvas, "getBoundingClientRect", {
+        configurable: true,
+        value: () => new DOMRect(0, 0, 616, 320),
+      });
+
+      const pendingWhileInitiallyHidden = rafQueue.size;
+
+      // Tab becomes visible: alive idle rAF loop starts smoothly.
+      hidden = false;
+      act(() => {
+        document.dispatchEvent(new Event("visibilitychange"));
+      });
+      const pendingAfterVisible = rafQueue.size;
+
+      // Pointer left vs right vs above shifts the actual painted white eye pixels.
+      window.dispatchEvent(
+        new PointerEvent("pointermove", { clientX: 20, clientY: 269 })
+      );
+      stepFrames(12);
+      const lookingLeft = eyeStats();
+
+      window.dispatchEvent(
+        new PointerEvent("pointermove", { clientX: 610, clientY: 269 })
+      );
+      stepFrames(12);
+      const lookingRight = eyeStats();
+
+      window.dispatchEvent(
+        new PointerEvent("pointermove", { clientX: 558, clientY: 10 })
+      );
+      stepFrames(12);
+      const lookingUp = eyeStats();
+
+      // Advance past the first deterministic blink (~3.75 s): eyelids close then reopen.
+      let minEyePixels = Number.POSITIVE_INFINITY;
+      for (let i = 0; i < 85; i += 1) {
+        stepFrames(1, 40);
+        const { count } = eyeStats();
+        if (count > 0 && count < minEyePixels) {
+          minEyePixels = count;
+        }
+      }
+      stepFrames(8, 40);
+      const afterBlink = eyeStats();
+
+      // Hiding the tab pauses the rAF loop completely; returning resumes without jumping.
+      hidden = true;
+      act(() => {
+        document.dispatchEvent(new Event("visibilitychange"));
+      });
+      const pendingWhenHidden = rafQueue.size;
+      const paintsBeforeHiddenStep = paintCount;
+      stepFrames(5, 40);
+      const paintsWhileHidden = paintCount - paintsBeforeHiddenStep;
+
+      hidden = false;
+      act(() => {
+        document.dispatchEvent(new Event("visibilitychange"));
+      });
+      const pendingAfterResume = rafQueue.size;
+      stepFrames(2, 40);
+      const resumedPainted = paintCount > paintsBeforeHiddenStep;
+
+      // Enabling reduced motion halts the continuous rAF loop completely.
+      reduced = true;
+      act(() => {
+        for (const hear of reducedListeners) {
+          hear({ matches: true });
+        }
+      });
+      const pendingWhenReduced = rafQueue.size;
+
+      expect({
+        pendingWhileInitiallyHidden,
+        pendingAfterVisible,
+        shiftedRightOnPointer: lookingRight.meanX > lookingLeft.meanX + 3,
+        shiftedUpOnPointer: lookingUp.meanY < lookingRight.meanY - 2,
+        blinkSquashedEyes:
+          minEyePixels < lookingRight.count * 0.5 &&
+          afterBlink.count > minEyePixels * 1.8,
+        pendingWhenHidden,
+        paintsWhileHidden,
+        pendingAfterResume,
+        resumedPainted,
+        pendingWhenReduced,
+      }).toStrictEqual({
+        pendingWhileInitiallyHidden: 0,
+        pendingAfterVisible: 1,
+        shiftedRightOnPointer: true,
+        shiftedUpOnPointer: true,
+        blinkSquashedEyes: true,
+        pendingWhenHidden: 0,
+        paintsWhileHidden: 0,
+        pendingAfterResume: 1,
+        resumedPainted: true,
+        pendingWhenReduced: 0,
+      });
+    } finally {
+      if (origGetContext !== undefined) {
+        Object.defineProperty(
+          HTMLCanvasElement.prototype,
+          "getContext",
+          origGetContext
+        );
+      }
+      hiddenSpy.mockRestore();
+    }
   });
 
   it("shows held-write substance inline (email with Bcc, event, task with Due, redundant account handling, Details more, and Show more unlocking Confirm)", async () => {
