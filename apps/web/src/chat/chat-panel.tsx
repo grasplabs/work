@@ -223,6 +223,16 @@ const BrainGaps = () => {
   );
 };
 
+/** Puts the cursor in the box, never away from a dialog or menu that has it now. */
+const focusBoxIn = (body: HTMLElement | null) => {
+  const elsewhere = document.activeElement?.closest(
+    '[role="dialog"], [role="alertdialog"], [role="menu"]'
+  );
+  if (elsewhere === null || elsewhere === undefined) {
+    boxOf(body)?.focus();
+  }
+};
+
 /**
  * The open chat's body: its thread, the brain's questions on its pages,
  * and the box, which takes the cursor as the chat opens or moves.
@@ -238,18 +248,18 @@ const Body = ({ open, expanded }: { open: boolean; expanded: boolean }) => {
   // Each time it opens: never away from a dialog or menu that has the
   // cursor now, such as the chats window just opened.
   useEffect(() => {
-    const elsewhere = document.activeElement?.closest(
-      '[role="dialog"], [role="alertdialog"], [role="menu"]'
-    );
-    if (open && (elsewhere === null || elsewhere === undefined)) {
-      boxOf(body.current)?.focus();
+    if (open) {
+      focusBoxIn(body.current);
     }
   }, [open]);
-  // Each time the page asks in it (`useAskInChat`), open already or not:
-  // the person is at the question, to read and send it.
+  // Each time the page asks in it again (`useAskInChat`), open already or
+  // not: the person is at the question, to read and send it. Asks made
+  // before it was drawn are its opening's, not a new one.
+  const asked = useRef(asks);
   useEffect(() => {
-    if (asks > 0) {
-      boxOf(body.current)?.focus();
+    if (asks > asked.current) {
+      asked.current = asks;
+      focusBoxIn(body.current);
     }
   }, [asks]);
   // While open, the whole chat is a layer in UI SDK's stack, as Damsko's

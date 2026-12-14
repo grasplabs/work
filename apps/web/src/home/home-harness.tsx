@@ -1,6 +1,5 @@
 import { bindingErrors } from "@grasp-os/shared/binding-approvals";
 import type { BindingSubject } from "@grasp-os/shared/binding-approvals";
-import type { BrainContestedFact } from "@grasp-os/shared/brain-memories";
 import { brainGapErrors } from "@grasp-os/shared/brain-records";
 import {
   homeBriefFormat,
@@ -71,12 +70,7 @@ const settles = (item: WaitingItem, verdict: WaitingVerdict): boolean => {
 let root: Root | undefined;
 
 /** A read of connections core can be made to fail. */
-type Unavailable =
-  | "list"
-  | "catalog"
-  | "appRequests"
-  | "makeBrief"
-  | "contested";
+type Unavailable = "list" | "catalog" | "appRequests" | "makeBrief";
 
 /** Takes Home down after a test. */
 export const closeHome = () => {
@@ -119,7 +113,6 @@ export const openHome = async ({
   setAside = {},
   unread = [],
   models,
-  contested = [],
   emptyBrief = false,
   briefReads = [],
   briefGap,
@@ -141,8 +134,6 @@ export const openHome = async ({
   briefGap?: "unreachable" | "unsynced" | "sourceless";
   /** How core answers the first read of the brief: it fails once, waits for `releaseBrief`, or says one is being made. */
   briefRead?: "failsOnce" | "held" | "making";
-  /** The facts sources disagree on that core lists, for Memories' To check: Home reads none. */
-  contested?: BrainContestedFact[];
   /** The models core offers the chat; `[]` while no AI provider is connected. Unread without. */
   models?: readonly string[];
   /**
@@ -417,6 +408,8 @@ export const openHome = async ({
             cites,
           },
           { kind: "other", text: "Invoices are due Friday", at: null, cites },
+          // A meeting it found no time for.
+          { kind: "meeting", text: "Coffee with Lena", at: null, cites },
         ];
         brief = {
           format: homeBriefFormat,
@@ -525,15 +518,6 @@ export const openHome = async ({
       },
     },
     unknownOutcomes: { listAll: async () => await Promise.resolve([]) },
-    brainMemories: {
-      // What Memories' To check reads; Home reads none of it.
-      contested: async () => {
-        if (unavailable.has("contested")) {
-          throw new Error("Core couldn't read the facts to check.");
-        }
-        return await Promise.resolve({ facts: [...contested], next: null });
-      },
-    },
     apps: { list: async () => await Promise.resolve([]) },
     members: {
       list: async () => await Promise.resolve([]),

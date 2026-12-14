@@ -1,4 +1,3 @@
-import type { BrainContestedFact } from "@grasp-os/shared/brain-memories";
 import type { UnknownOutcomeListing } from "@grasp-os/shared/connect";
 import { dismissibleWaitingKinds } from "@grasp-os/shared/waiting";
 import type {
@@ -35,20 +34,6 @@ export interface EveryonesOutcomeItem {
   listing: UnknownOutcomeListing;
   /** For whom it acted, by name. */
   person: string;
-}
-
-/**
- * A fact sources disagree on that is the person's to settle (`inbox/conflicts.ts`), drawn on
- * Home's decision body on Brain's Memories page (To check), never on Home.
- */
-export interface ConflictHomeItem {
-  kind: "conflict";
-  id: string;
-  at: string;
-  urgent: false;
-  fact: BrainContestedFact;
-  /** Whether what it is about is the person themselves, in their own store. */
-  you: boolean;
 }
 
 /** What an item on Home was made from. */

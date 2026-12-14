@@ -1,5 +1,4 @@
 // @vitest-environment happy-dom
-import type { BrainContestedFact } from "@grasp-os/shared/brain-memories";
 import type { WaitingItem } from "@grasp-os/shared/waiting";
 import { act } from "react";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
@@ -262,38 +261,6 @@ const writeAnswer = async (text: string) => {
     await Promise.resolve();
   });
   return box;
-};
-
-/** Acme's status, which two of the person's own memories disagree on. */
-const disagreement: BrainContestedFact = {
-  about: {
-    entity: { store: "own", id: "e-acme" },
-    kind: "customer",
-    name: "Acme",
-    unreadable: false,
-    borrowed: false,
-  },
-  attribute: "status",
-  sides: ["active", "churned"].map((value) => ({
-    id: `m-${value}`,
-    store: "own",
-    about: "e-acme",
-    type: "fact",
-    attribute: "status",
-    object: null,
-    value,
-    statement: `Acme is ${value}`,
-    quote: null,
-    source: null,
-    yours: true,
-    learnedAt: at,
-    endedAt: null,
-    confirmed: null,
-    contested: true,
-    validFrom: null,
-    validUntil: null,
-  })),
-  more: false,
 };
 
 /** The first run's scene: its plate, or its layers while it plays or rests. */
@@ -1105,6 +1072,10 @@ describe("Home", () => {
             null,
             "Ask in chat: plan a meeting about “Invoices are due Friday”, from Google Workspace",
           ],
+          [
+            null,
+            "Ask in chat: prepare for “Coffee with Lena”, from Google Workspace",
+          ],
         ],
       ],
       links: 0,
@@ -1127,6 +1098,22 @@ describe("Home", () => {
       "Draft a reply",
       () =>
         "Draft a reply to the mail “Lena asks for the signed contract”. Find it in my mail and write a draft for me to check. Don't send anything.",
+    ],
+    [
+      "anything else's, with its words",
+      "Ask in chat: plan a meeting about “Invoices are due Friday”, from Google Workspace",
+      0,
+      "From Google Workspace",
+      () =>
+        "Plan a meeting about “Invoices are due Friday”. Find a time that works in my calendar and draft the invitation for me to check. Don't send anything.",
+    ],
+    [
+      "a meeting's with no time, with its mark",
+      "Ask in chat: prepare for “Coffee with Lena”, from Google Workspace",
+      1,
+      "Prepare",
+      () =>
+        "Prepare me for the meeting “Coffee with Lena”. Find what I need to know in my calendar and mail, and list it briefly.",
     ],
   ])(
     "puts %s question in the chat's box, whole, for the person to read and send, sending nothing; its tooltip one line, where from beside words, its words over a mark",
@@ -2059,43 +2046,6 @@ describe("Home", () => {
       snoozed: 1,
       dismissed: [{ itemId: "appMessage:note-2", kind: "appMessage" }],
     });
-  });
-
-  it("leaves the facts sources disagree on off Home and its counts", async () => {
-    await openHome({
-      items: [heldWrite()],
-      contested: [disagreement],
-    });
-
-    expect({
-      counts: counts(),
-      cards: [
-        ...document.querySelectorAll<HTMLElement>("[data-home-item]"),
-      ].map((each) => each.dataset.homeItem),
-      said: document.body.textContent.includes("One thing is waiting for you."),
-    }).toStrictEqual({
-      counts: { home: 1, sidebar: 1 },
-      cards: ["heldWrite:write-1"],
-      said: true,
-    });
-  });
-
-  it("loads whole, its count shown and nothing said missing, when reading the facts to check fails", async () => {
-    const { fail, readAgain } = await openHome({
-      items: [heldWrite()],
-      contested: [disagreement],
-    });
-    fail("contested");
-
-    await readAgain();
-
-    expect({
-      counts: counts(),
-      // Home's own warning over its cards, which says what it couldn't read.
-      warned: [...document.querySelectorAll('[data-slot="alert"]')].map(
-        (each) => each.textContent
-      ),
-    }).toStrictEqual({ counts: { home: 1, sidebar: 1 }, warned: [] });
   });
 
   it("warns that Home is incomplete when a source fails with nothing else waiting", async () => {

@@ -27,8 +27,8 @@ import {
 import type { CoreConnection } from "../core-connection.ts";
 import { changeFailureText } from "../core-dropped-error.ts";
 import { formatDate } from "../format.ts";
-import type { ConflictHomeItem } from "../home/home-items.ts";
 import { useCore } from "../use-core.ts";
+import type { ConflictItem } from "./conflicts.ts";
 import { TargetLink } from "./target-link.tsx";
 
 // A fact sources disagree on, in the inbox: what each side says, where it
@@ -192,7 +192,7 @@ export const ConflictBody = ({
   onChangedElsewhere,
   onOpen,
 }: {
-  subject: ConflictHomeItem;
+  subject: ConflictItem;
   busy: boolean;
   onSettled: (said: string) => void;
   /** Settled or changed elsewhere, so nothing was kept: Home reads what waits again, its count with it. */

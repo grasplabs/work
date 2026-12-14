@@ -54,9 +54,9 @@ import { SetUpHome } from "./first-account.tsx";
 //
 // Its heading keeps one line; its buttons, making it and Preferences (the
 // setup, always there, in one place so an open setup stays open), sit
-// beside it at its right where the column has room for the longest
-// language's three (German, about 29rem), else on their own line under it,
-// at its left.
+// beside it at its right where the column has room for the heading and
+// both in the longest language (German, about 29rem), else on their own
+// line under it, at its left.
 // While the first read is out, the heading's row keeps a button's height
 // and the line's row is held empty, so nothing under the heading moves
 // when it comes; only the day grows downward. A brief made from no app
@@ -280,8 +280,8 @@ const useActionOf = () => {
  * the column has room for the longest label beside half a row of words,
  * else a round button with its mark, named alike; a list never mixes the
  * two. Its tooltip keeps one line: where the line came from beside the
- * pill's words, the action's words over the mark. Its name says it all. Without the chat (no provider for it), a line
- * is its words alone.
+ * pill's words, the action's words over the mark. Its name says it all.
+ * Without the chat (no provider for it), a line is its words alone.
  */
 const BriefRow = ({
   entry,

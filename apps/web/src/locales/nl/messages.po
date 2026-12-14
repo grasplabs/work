@@ -4091,19 +4091,19 @@ msgstr "vragen eerst in de chat"
 
 #: src/home/home-brief.tsx
 msgid "Ask in chat: draft a reply to “{text}”"
-msgstr "Vraag in de chat: antwoord op ‘{text}’ opstellen"
+msgstr "Vraag in de chat: antwoord opstellen op ‘{text}’"
 
 #: src/home/home-brief.tsx
 msgid "Ask in chat: draft a reply to “{text}”, from {from}"
-msgstr "Vraag in de chat: antwoord op ‘{text}’ uit {from} opstellen"
+msgstr "Vraag in de chat: antwoord opstellen op ‘{text}’ uit {from}"
 
 #: src/home/home-brief.tsx
 msgid "Ask in chat: plan a meeting about “{text}”"
-msgstr "Vraag in de chat: afspraak over ‘{text}’ plannen"
+msgstr "Vraag in de chat: afspraak plannen over ‘{text}’"
 
 #: src/home/home-brief.tsx
 msgid "Ask in chat: plan a meeting about “{text}”, from {from}"
-msgstr "Vraag in de chat: afspraak over ‘{text}’ uit {from} plannen"
+msgstr "Vraag in de chat: afspraak plannen over ‘{text}’ uit {from}"
 
 #: src/home/home-brief.tsx
 msgid "Ask in chat: prepare for “{text}”"
