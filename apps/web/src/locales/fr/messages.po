@@ -7195,12 +7195,12 @@ msgid "Describe the App"
 msgstr "Décrivez l'App"
 
 #: src/chat/global-chat.tsx
-msgid "Describe your App"
-msgstr "Décrivez votre App"
+msgid "Describe your app"
+msgstr "Décrivez votre app"
 
 #: src/apps/new-app-workspace.tsx
-msgid "Describe your App in chat."
-msgstr "Décrivez votre App dans le chat."
+msgid "Describe your app in chat."
+msgstr "Décrivez votre app dans le chat."
 
 #: src/brain/opportunities-page.tsx
 msgid "Described and seen"
@@ -15450,7 +15450,7 @@ msgid "Open as a page"
 msgstr "Ouvrir en page"
 
 #: src/apps/new-app-workspace.tsx
-msgid "Open Chat"
+msgid "Open chat"
 msgstr "Ouvrir la conversation"
 
 #: src/brain/opportunities-page.tsx

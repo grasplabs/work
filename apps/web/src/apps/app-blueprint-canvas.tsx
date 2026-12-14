@@ -1,6 +1,5 @@
 import {
   colors,
-  duration,
   font,
   media,
   radius,
@@ -16,22 +15,27 @@ import { AgentOrb } from "../agents/orb/agent-orb.tsx";
 import {
   drawnShare,
   orbAt,
+  orbShown,
   orbSize,
+  partAt,
+  partMiddles,
   sketchBox,
   sketchMiddle,
   sketchMs,
   sketchStrokes,
-  strokeAt,
   strokeInk,
 } from "./app-sketch.ts";
 import type { Point } from "./app-sketch.ts";
 
-// The New app canvas: the Orb appears on an empty sheet and sketches an App
-// by hand, stroke by stroke (app-sketch.ts), leading the pen, then rests
-// beside the finished sketch, alive as it always is. The play runs once a
-// tab, when the canvas comes into view, on animation frames that stop when
-// it is done; a return visit and reduced motion show the finished sketch
-// and the Orb at rest at once. Decorative: what to do is said in words
+// The New app canvas: the Orb arrives on an empty sheet and sketches an app
+// by hand, part by part (app-sketch.ts has the timeline), leading the pen,
+// then glides to rest beside the finished sketch, alive as it always is.
+// The play runs once a tab, when the canvas comes into view, on animation
+// frames that write only the drawn strokes' ink and the Orb's translate,
+// scale and opacity, and stop when it is done; time in a hidden tab doesn't
+// count. A return visit and reduced motion show the finished sketch and the
+// Orb at rest at once. Decorative and never in the way: it takes no pointer
+// and the chat beside it works while it draws. What to do is said in words
 // below it.
 
 const visit = "grasp.apps.new.sketch";
@@ -46,11 +50,6 @@ const seen = () => {
 
 /** Every stroke's ink, finished. */
 const finished = sketchStrokes.map((stroke) => strokeInk(stroke));
-
-const appear = stylex.keyframes({
-  from: { opacity: 0, scale: "0.6" },
-  to: { opacity: 1, scale: "1" },
-});
 
 const styles = stylex.create({
   canvas: {
@@ -107,12 +106,6 @@ const styles = stylex.create({
     width: "16.4%",
     aspectRatio: "1",
   },
-  appearing: {
-    animationName: { default: appear, [media.reducedMotion]: "none" },
-    animationDuration: duration.open,
-    animationTimingFunction: duration.ease,
-    animationFillMode: "both",
-  },
   fill: { width: "100%", height: "100%" },
   cloud: {
     position: "relative",
@@ -162,12 +155,19 @@ const inks = stylex.create({
   },
 });
 
-/** Where the Orb's box goes for its centre at `point`, in its own widths. */
-const placeOrb = (box: HTMLElement, point: Point) => {
+/**
+ * The Orb's box at `ms` of the play: moved for its centre to be where the
+ * play has it, in its own widths, and shown as far as it has arrived.
+ */
+const placeOrb = (box: HTMLElement, ms: number) => {
+  const point = orbAt(ms);
   // Its Orb is centred at 50% 51% of its box.
   const x = ((point.x - orbSize * 0.5) / orbSize) * 100;
   const y = ((point.y - orbSize * 0.51) / orbSize) * 100;
   box.style.translate = `${x.toFixed(2)}% ${y.toFixed(2)}%`;
+  const { opacity, scale } = orbShown(ms);
+  box.style.opacity = opacity.toFixed(3);
+  box.style.scale = scale.toFixed(4);
 };
 
 /** A point of the sketch where it is on the screen, for the Orb's gaze. */
@@ -179,10 +179,10 @@ const onScreen = (drawing: SVGSVGElement, point: Point) => {
   };
 };
 
-const middleOf = (index: number): Point => {
-  const points = sketchStrokes[index]?.points ?? [];
-  return points[Math.floor(points.length / 2)] ?? sketchMiddle;
-};
+/** How many frames the sheet stays put before the play starts: about 200 ms. */
+const stillFrames = 12;
+/** The most frames the play waits for that: about 1.5 s, then it starts anyway. */
+const settleFrames = 90;
 
 type Phase = "waiting" | "playing" | "done";
 
@@ -206,15 +206,35 @@ const AppSketch = () => {
     if (element === null || phase !== "waiting") {
       return nothing;
     }
+    // Once seen, it starts when the sheet has stayed put for a moment: the
+    // chat that opens beside a new App moves the canvas as it comes in, and
+    // a play that started then would jump sideways with it.
+    let frame = 0;
+    let where = "";
+    let still = 0;
+    let waited = 0;
+    const settle = () => {
+      const box = element.getBoundingClientRect();
+      const now = `${box.left} ${box.top} ${box.width}`;
+      still = now === where ? still + 1 : 0;
+      where = now;
+      waited += 1;
+      if (still >= stillFrames || waited >= settleFrames) {
+        setPhase("playing");
+        return;
+      }
+      frame = requestAnimationFrame(settle);
+    };
     const observer = new IntersectionObserver(([entry]) => {
       if (entry?.isIntersecting === true) {
         observer.disconnect();
-        setPhase("playing");
+        frame = requestAnimationFrame(settle);
       }
     });
     observer.observe(element);
     return () => {
       observer.disconnect();
+      cancelAnimationFrame(frame);
     };
   }, [phase]);
 
@@ -222,7 +242,7 @@ const AppSketch = () => {
   useLayoutEffect(() => {
     const box = orb.current;
     if (box !== null) {
-      placeOrb(box, orbAt(phase === "done" ? sketchMs : 0));
+      placeOrb(box, phase === "done" ? sketchMs : 0);
     }
   }, [phase]);
 
@@ -249,18 +269,19 @@ const AppSketch = () => {
     const drawn = sketchStrokes.map(() => 0);
     let elapsed = 0;
     let last: number | undefined;
-    let looking = -2;
+    let looking = -1;
     let frame = 0;
     const step = (now: number) => {
       // Time in a hidden tab doesn't count: a frame moves the play on 64 ms at most.
       elapsed += last === undefined ? 0 : Math.min(64, now - last);
       last = now;
-      // Where the Orb looks is read off the layout before this frame writes to it.
-      const at = strokeAt(elapsed);
+      // The Orb looks at the part it draws, then at the whole: read off the
+      // layout before this frame writes to it.
+      const at = partAt(elapsed);
       const glance =
         at === looking
           ? undefined
-          : onScreen(element, at < 0 ? sketchMiddle : middleOf(at));
+          : onScreen(element, partMiddles[at] ?? sketchMiddle);
       for (const [index, stroke] of sketchStrokes.entries()) {
         const share = drawnShare(stroke, elapsed);
         if (share !== drawn[index]) {
@@ -268,7 +289,7 @@ const AppSketch = () => {
           paths[index]?.setAttribute("d", strokeInk(stroke, share));
         }
       }
-      placeOrb(box, orbAt(elapsed));
+      placeOrb(box, elapsed);
       if (glance !== undefined) {
         looking = at;
         setLook(glance);
@@ -306,10 +327,7 @@ const AppSketch = () => {
         ))}
       </svg>
       {phase === "waiting" ? null : (
-        <div
-          ref={orb}
-          {...stylex.props(styles.orb, phase === "playing" && styles.appearing)}
-        >
+        <div ref={orb} {...stylex.props(styles.orb)}>
           <AgentOrb
             live
             palette="evergreen"

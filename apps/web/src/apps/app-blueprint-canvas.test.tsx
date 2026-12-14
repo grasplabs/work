@@ -38,8 +38,8 @@ const show = async () => {
   root = createRoot(host);
   await act(async () => {
     root?.render(
-      <AppBlueprintCanvas hint="Describe your App in chat.">
-        <button type="button">Open Chat</button>
+      <AppBlueprintCanvas hint="Describe your app in chat.">
+        <button type="button">Open chat</button>
       </AppBlueprintCanvas>
     );
     await Promise.resolve();
@@ -65,6 +65,14 @@ const play = (ms: number) => {
 };
 
 const pendingFrames = () => vi.getTimerCount();
+
+/** Seen, and the sheet held still long enough for the play to start. */
+const enterAndSettle = () => {
+  act(() => {
+    enter();
+  });
+  play(400);
+};
 
 describe("the New app canvas", () => {
   beforeEach(() => {
@@ -131,13 +139,13 @@ describe("the New app canvas", () => {
     expect({
       hidden: sketch?.getAttribute("aria-hidden"),
       orb: sketch?.querySelector("[data-slot=agent-orb]") !== null,
-      hint: host.textContent.includes("Describe your App in chat."),
+      hint: host.textContent.includes("Describe your app in chat."),
       control: host.querySelector("button")?.textContent,
     }).toStrictEqual({
       hidden: "true",
       orb: true,
       hint: true,
-      control: "Open Chat",
+      control: "Open chat",
     });
   });
 
@@ -154,9 +162,7 @@ describe("the New app canvas", () => {
   it("draws the sketch stroke by stroke once it is seen, stops when done, and shows it finished on a return visit", async () => {
     const first = await show();
     const unseen = { ...state(first.ink()), frames: pendingFrames() };
-    act(() => {
-      enter();
-    });
+    enterAndSettle();
     play(sketchMs / 2);
     const midway = state(first.ink());
     play(sketchMs);
@@ -178,11 +184,37 @@ describe("the New app canvas", () => {
     });
   });
 
-  it("stops drawing when it leaves the page mid-play", async () => {
-    await show();
+  it("waits for the sheet to hold still before the Orb arrives, as the chat opening beside it moves the canvas", async () => {
+    const { host, ink } = await show();
+    const sketch = host.querySelector("[data-slot=app-sketch] svg");
+    // The canvas slides left each frame, as a panel opening beside it moves it.
+    let left = 300;
+    vi.spyOn(sketch ?? host, "getBoundingClientRect").mockImplementation(() => {
+      left = Math.max(100, left - 20);
+      return DOMRect.fromRect({ x: left, y: 0, width: 500, height: 300 });
+    });
     act(() => {
       enter();
     });
+    play(160);
+    const moving = {
+      ...state(ink()),
+      orb: host.querySelector("[data-slot=agent-orb]") !== null,
+    };
+    play(400);
+    play(sketchMs);
+    expect({
+      moving,
+      settled: state(ink()),
+    }).toStrictEqual({
+      moving: { drawn: 0, finished: false, orb: false },
+      settled: { drawn: sketchStrokes.length, finished: true },
+    });
+  });
+
+  it("stops drawing when it leaves the page mid-play", async () => {
+    await show();
+    enterAndSettle();
     play(500);
     const playing = pendingFrames();
     act(() => {
@@ -197,9 +229,7 @@ describe("the New app canvas", () => {
 
   it("finishes the sketch at once when reduced motion is switched on mid-play", async () => {
     const { ink } = await show();
-    act(() => {
-      enter();
-    });
+    enterAndSettle();
     play(1000);
     const midway = state(ink());
     act(() => {
