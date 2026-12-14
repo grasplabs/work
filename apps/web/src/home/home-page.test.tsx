@@ -2818,6 +2818,8 @@ describe("Home", () => {
     });
 
     const randomSpy = vi.spyOn(Math, "random");
+    let nowMs = Date.parse(at);
+    const nowSpy = vi.spyOn(Date, "now").mockImplementation(() => nowMs);
 
     let rafClock = 1000;
     let nextRafId = 1;
@@ -2971,16 +2973,20 @@ describe("Home", () => {
       const countRightAfterMidBlinkPress = eyeStats().count;
       // Advance 200 ms into that poke (mid-air lift), then trigger a rapid 2nd press:
       // Orb must carry over its lifted height with zero snap back down.
+      nowMs += 200;
       stepFrames(5, 40);
       const orbYBeforeRapidPress = lastOrbY;
       await press(hit);
       const orbYAfterRapidPress = lastOrbY;
-      // Trigger presses 3 and 4 (entering the tickle reaction) and assert smooth
-      // squish aspect continuity across consecutive 16 ms frames (no single-frame jump).
+      // Trigger presses 3 and 4 within the rolling window (entering the tickle reaction)
+      // and assert smooth squish aspect continuity across consecutive 16 ms frames.
+      nowMs += 32;
       stepFrames(2, 16);
       await press(hit);
+      nowMs += 32;
       stepFrames(2, 16);
       await press(hit);
+      const tickledBubbleOnFourth = shutterBubble()?.textContent.trim();
       const tickleAspects = [orbAspect()];
       for (let i = 0; i < 4; i += 1) {
         stepFrames(1, 16);
@@ -3031,6 +3037,7 @@ describe("Home", () => {
         rapidPressNoVerticalSnap:
           orbYBeforeRapidPress < -56 &&
           Math.abs(orbYAfterRapidPress - orbYBeforeRapidPress) < 0.5,
+        tickledBubbleOnFourth,
         tickleSquishSmoothAcross16ms: maxTickleAspectStep < 0.06,
         pendingWhenHidden,
         paintsWhileHidden,
@@ -3053,6 +3060,7 @@ describe("Home", () => {
         midBlinkPreservedOnPress: true,
         reopenedAfterPoke: true,
         rapidPressNoVerticalSnap: true,
+        tickledBubbleOnFourth: "Stop tickling me!",
         tickleSquishSmoothAcross16ms: true,
         pendingWhenHidden: 0,
         paintsWhileHidden: 0,
@@ -3071,6 +3079,7 @@ describe("Home", () => {
           origGetContext
         );
       }
+      nowSpy.mockRestore();
       randomSpy.mockRestore();
       hiddenSpy.mockRestore();
     }
