@@ -349,20 +349,27 @@ const readAbout = async (
 const calendarV2Format = "Format: calendar-v2";
 
 /**
- * Extracts the connector-written body from a stored Brain calendar item.
+ * Extracts the connector-written body from a stored Brain item.
  * `brain-sync.ts` stores every synced item as `${item.title}\n\n${body}`
  * (well-formed). Stripping the exact `${aboutTitle}\n\n` prefix (never
- * splitting on the first `\n\n`) ensures a pre-v2 event whose title contains
- * `\n\nFormat: calendar-v2` or equals `Format: calendar-v2` can never spoof
- * the v2 format header.
+ * splitting on the first `\n\n`) ensures a pre-v2 item whose title contains
+ * `\n\nFormat: ...`, equals `Format: ...`, or differs from `aboutTitle` can
+ * never spoof connector headers from line 0.
  */
-const calendarPayloadOf = (storedText: string, aboutTitle: string): string => {
+const syncedPayloadOf = (
+  storedText: string,
+  aboutTitle: string
+): { payload: string; matched: boolean } => {
   const prefix = `${aboutTitle}\n\n`.toWellFormed();
   if (storedText.startsWith(prefix)) {
-    return storedText.slice(prefix.length);
+    return { payload: storedText.slice(prefix.length), matched: true };
   }
-  return storedText;
+  return { payload: storedText, matched: false };
 };
+
+/** Calendar item body after stripping `brain-sync.ts`'s `${aboutTitle}\n\n` prefix when present. */
+const calendarPayloadOf = (storedText: string, aboutTitle: string): string =>
+  syncedPayloadOf(storedText, aboutTitle).payload;
 
 /** Whether a stored calendar event's payload was written in v2 format. */
 const isCalendarV2 = (payload: string): boolean =>
@@ -560,12 +567,24 @@ const shownLine = (
   return line.length > 0 && !namesAddress(line) ? line : null;
 };
 
-/** Trims `line` to at most `most` characters, preferring a whole-word boundary. */
+/** Cuts `text` to at most `maxUnits` UTF-16 code units without splitting a surrogate pair. */
+const sliceCodePoints = (text: string, maxUnits: number): string => {
+  let out = "";
+  for (const cp of text) {
+    if (out.length + cp.length > maxUnits) {
+      break;
+    }
+    out += cp;
+  }
+  return out;
+};
+
+/** Trims `line` to at most `most` characters on a code-point boundary, preferring a whole-word boundary. */
 const trimWholeWords = (line: string, most: number): string => {
   if (line.length <= most) {
     return line;
   }
-  const cut = line.slice(0, most - 1);
+  const cut = sliceCodePoints(line, most - 1);
   const space = cut.lastIndexOf(" ");
   const kept = space >= Math.floor(most / 2) ? cut.slice(0, space) : cut;
   return `${kept.trimEnd()}…`;
@@ -862,10 +881,10 @@ const mailUrlOf = (
       isGmailMailUrl
     );
   }
-  if (connection.provider === "google") {
-    return null;
+  if (connection.source === "native" && connection.provider === "microsoft") {
+    return safeUrlOn(linkHeader, isOutlookMailUrl);
   }
-  return safeUrlOn(linkHeader, isOutlookMailUrl);
+  return null;
 };
 
 /** Video call join link from `Video call:` or a bare video URL in `Location:`. */
@@ -1056,18 +1075,6 @@ const htmlToPlainText = (bounded: string): string => {
   }
 };
 
-/** Cuts `text` to at most `maxUnits` UTF-16 code units without splitting a surrogate pair. */
-const sliceCodePoints = (text: string, maxUnits: number): string => {
-  let out = "";
-  for (const cp of text) {
-    if (out.length + cp.length > maxUnits) {
-      break;
-    }
-    out += cp;
-  }
-  return out;
-};
-
 /**
  * Cleaned plain-text description from a synced v2 calendar event's body:
  * cut to a safe bound first, parsed with parse5 only for Google events
@@ -1209,7 +1216,19 @@ const syncedHeader = /^(?:Format|From|To|Cc|Date|Subject|Link): /u;
 /** Unforgeable first header line written by Outlook's v2 mail sync. */
 const mailV2Format = "Format: mail-v2";
 
-/** Parsed mail text: synced `From` and v2-verified `Link` headers plus body without header lines. */
+/** Most header lines walked at the start of a synced mail payload. */
+const maxMailHeaderLines = 64;
+
+/** Most raw characters sliced from a synced `From:` header (`mailSenderOf` uses the same bound). */
+const maxFromHeaderRead = homeBriefLimits.maxSenderLength + 280;
+
+/** Most raw characters sliced from a synced `Link:` header before `safeUrlOn` rejects it. */
+const maxLinkHeaderRead = homeBriefLimits.maxUrlLength * 2;
+
+/** Most characters of a parsed mail body kept in memory (`cutText` reads at most `mailTextMax * 2`). */
+const parsedMailBodyMax = mailTextMax * 2;
+
+/** Parsed mail text: synced `From` and v2-verified `Link` headers plus bounded body without header lines. */
 interface ParsedMailText {
   from: string | undefined;
   /** Populated only from Outlook texts carrying `Format: mail-v2` first, so pre-v2 multiline subjects cannot spoof a Link line. */
@@ -1217,62 +1236,159 @@ interface ParsedMailText {
   body: string;
 }
 
-const extractMailHeaders = (
-  lines: readonly string[],
-  allowLink: boolean
-): { from: string | undefined; link: string | undefined } => ({
-  from: lines.find((line) => line.startsWith("From: "))?.slice("From: ".length),
-  link: allowLink
-    ? lines
-        .findLast((line) => line.startsWith("Link: "))
-        ?.slice("Link: ".length)
-    : undefined,
-});
+/** End offset of the line starting at `start` (excluding a trailing `\r`). */
+const lineEndOf = (text: string, start: number, nl: number): number => {
+  const end = nl === -1 ? text.length : nl;
+  return end > start && text[end - 1] === "\r" ? end - 1 : end;
+};
 
-const parseFencedMailText = (
-  lines: readonly string[]
-): ParsedMailText | null => {
-  let cursor = 0;
-  if ((lines[cursor] ?? "").startsWith("# ")) {
-    cursor += 1;
-    while (cursor < lines.length && lines[cursor] === "") {
-      cursor += 1;
+/** Advances past consecutive blank lines (empty or `\r`-only) starting at `start`. */
+const skipBlankLines = (text: string, start: number): number => {
+  let at = start;
+  while (at < text.length) {
+    const nl = text.indexOf("\n", at);
+    if (lineEndOf(text, at, nl) !== at) {
+      break;
+    }
+    at = nl === -1 ? text.length : nl + 1;
+  }
+  return at;
+};
+
+/** Bounded mail body prefix with CRLF normalized to LF, avoiding full-body line splitting. */
+const sliceMailBody = (text: string, start: number): string =>
+  text
+    .slice(start, start + parsedMailBodyMax)
+    .replaceAll("\r\n", "\n")
+    .replace(/\r$/u, "");
+
+/** Parses a leading plain-text mail header block without splitting the full body. */
+const parsePlainMailHeaders = (payload: string): ParsedMailText | null => {
+  let at = 0;
+  let count = 0;
+  let isV2 = false;
+  let from: string | undefined;
+  let link: string | undefined;
+  while (
+    at < payload.length &&
+    count < maxMailHeaderLines &&
+    syncedHeader.test(payload.slice(at, at + 16))
+  ) {
+    const nl = payload.indexOf("\n", at);
+    const lineEnd = lineEndOf(payload, at, nl);
+    if (count === 0 && lineEnd - at === mailV2Format.length) {
+      isV2 = payload.slice(at, lineEnd) === mailV2Format;
+    }
+    if (from === undefined && payload.startsWith("From: ", at)) {
+      const valueStart = at + "From: ".length;
+      from = payload.slice(
+        valueStart,
+        Math.min(lineEnd, valueStart + maxFromHeaderRead)
+      );
+    } else if (isV2 && payload.startsWith("Link: ", at)) {
+      const valueStart = at + "Link: ".length;
+      link =
+        lineEnd - valueStart <= maxLinkHeaderRead
+          ? payload.slice(valueStart, lineEnd)
+          : undefined;
+    }
+    count += 1;
+    at = nl === -1 ? payload.length : nl + 1;
+  }
+  if (count === 0) {
+    return null;
+  }
+  // Skip a single blank line separating headers from body.
+  if (at < payload.length) {
+    const nl = payload.indexOf("\n", at);
+    if (lineEndOf(payload, at, nl) === at) {
+      at = nl === -1 ? payload.length : nl + 1;
     }
   }
-  const openFence = /^(?<fence>`{3,})$/u.exec(lines[cursor] ?? "")?.groups
-    ?.fence;
-  if (openFence === undefined) {
+  return { from, link, body: sliceMailBody(payload, at) };
+};
+
+/** Reads an optional `# <title>` heading plus opening backtick fence at the start of `payload`. */
+const openFenceOf = (
+  payload: string
+): { fence: string; contentStart: number } | null => {
+  let at = 0;
+  if (payload.startsWith("# ", at)) {
+    const nl = payload.indexOf("\n", at);
+    if (nl === -1) {
+      return null;
+    }
+    at = skipBlankLines(payload, nl + 1);
+  }
+  const fenceNl = payload.indexOf("\n", at);
+  if (fenceNl === -1) {
     return null;
   }
-  const close = lines.indexOf(openFence, cursor + 1);
-  if (close === -1) {
+  const fenceEnd = lineEndOf(payload, at, fenceNl);
+  const fenceLen = fenceEnd - at;
+  if (fenceLen < 3 || fenceLen > 64) {
     return null;
   }
-  const inside = lines.slice(cursor + 1, close);
-  const looksLikeHeaders =
-    inside.length > 0 &&
-    syncedHeader.test(inside[0] ?? "") &&
-    inside.some(
-      (line) =>
-        line.startsWith("From: ") ||
-        line.startsWith("Date: ") ||
-        line.startsWith("Subject: ")
-    );
-  if (!looksLikeHeaders) {
+  const fence = payload.slice(at, fenceEnd);
+  return /^`{3,}$/u.test(fence) ? { fence, contentStart: fenceNl + 1 } : null;
+};
+
+/** Parses `htmlMarkdown`-extracted HTML Gmail (`# <title>` + fenced `<pre>` header block) without splitting the body. */
+const parseFencedMailText = (payload: string): ParsedMailText | null => {
+  const opened = openFenceOf(payload);
+  if (opened === null) {
     return null;
   }
-  let bodyStart = close + 1;
-  while (bodyStart < lines.length && lines[bodyStart] === "") {
-    bodyStart += 1;
+  const { fence: openFence, contentStart } = opened;
+  let at = contentStart;
+  let insideCount = 0;
+  let hasIdentifyingHeader = false;
+  let from: string | undefined;
+  let closed = false;
+  while (at < payload.length && insideCount <= maxMailHeaderLines) {
+    const nl = payload.indexOf("\n", at);
+    const lineEnd = lineEndOf(payload, at, nl);
+    if (
+      lineEnd - at === openFence.length &&
+      payload.slice(at, lineEnd) === openFence
+    ) {
+      at = nl === -1 ? payload.length : nl + 1;
+      closed = true;
+      break;
+    }
+    if (insideCount === maxMailHeaderLines) {
+      return null;
+    }
+    const head = payload.slice(at, Math.min(lineEnd, at + 16));
+    if (insideCount === 0 && !syncedHeader.test(head)) {
+      return null;
+    }
+    hasIdentifyingHeader ||=
+      head.startsWith("From: ") ||
+      head.startsWith("Date: ") ||
+      head.startsWith("Subject: ");
+    if (from === undefined && payload.startsWith("From: ", at)) {
+      const valueStart = at + "From: ".length;
+      from = payload.slice(
+        valueStart,
+        Math.min(lineEnd, valueStart + maxFromHeaderRead)
+      );
+    }
+    insideCount += 1;
+    at = nl === -1 ? payload.length : nl + 1;
+  }
+  if (!closed || insideCount === 0 || !hasIdentifyingHeader) {
+    return null;
   }
   return {
-    ...extractMailHeaders(inside, false),
-    body: lines.slice(bodyStart).join("\n"),
+    from,
+    link: undefined,
+    body: sliceMailBody(payload, skipBlankLines(payload, at)),
   };
 };
 
 /**
- * Reads a synced mail's stored text after stripping `brain-sync.ts`'s exact
+ * Reads a synced mail's stored text after verifying `brain-sync.ts`'s exact
  * `${aboutTitle}\n\n` prefix, in either format the syncs produce:
  * - plain-text headers (`Format: mail-v2` optional first, then `From:`, `To:`,
  *   `Cc:`, `Date:`, `Subject:`, `Link:`) followed by a blank line and body
@@ -1280,33 +1396,30 @@ const parseFencedMailText = (
  * - `htmlMarkdown`-extracted HTML Gmail (`apps/core/src/files/extractor/text.ts`),
  *   where an optional `# <title>` heading precedes a fenced code block holding
  *   `mime.ts`'s `<pre>` headers, followed by the body.
- * `Link:` is trusted only when the payload starts with `Format: mail-v2` so a
- * pre-v2 multiline subject can never spoof an Outlook link.
+ * When the `${aboutTitle}\n\n` prefix does not match (for instance a pre-v2
+ * multiline title or a subject that changed between list and read), line 0 is
+ * attacker-controlled `item.title`, so no headers (`Format: mail-v2`, `Link:`,
+ * `From:`) are parsed from it. `Link:` is trusted only when the matched
+ * payload starts with `Format: mail-v2`.
  */
 const parseMailText = (
   storedText: string,
   aboutTitle: string
 ): ParsedMailText => {
-  const payload = calendarPayloadOf(storedText, aboutTitle);
-  const lines = payload.split("\n").map((line) => line.replace(/\r$/u, ""));
-  let at = 0;
-  while (at < lines.length && syncedHeader.test(lines[at] ?? "")) {
-    at += 1;
-  }
-  if (at > 0) {
-    const headerLines = lines.slice(0, at);
-    const isV2 = headerLines[0] === mailV2Format;
-    const bodyStart = at < lines.length && lines[at] === "" ? at + 1 : at;
+  const { payload, matched } = syncedPayloadOf(storedText, aboutTitle);
+  if (!matched) {
     return {
-      ...extractMailHeaders(headerLines, isV2),
-      body: lines.slice(bodyStart).join("\n"),
+      from: undefined,
+      link: undefined,
+      body: sliceMailBody(storedText, 0),
     };
   }
   return (
-    parseFencedMailText(lines) ?? {
+    parsePlainMailHeaders(payload) ??
+    parseFencedMailText(payload) ?? {
       from: undefined,
       link: undefined,
-      body: payload,
+      body: sliceMailBody(payload, 0),
     }
   );
 };
@@ -1869,6 +1982,13 @@ export const makeHomeBrief = async (
   const ids = preferences.enabledConnectionIds.filter((id) => usable.has(id));
   const owners = await connectionOwnersOf(env, ids);
   const owned = ownAddressesOf(person.userId, owners);
+  const ownEmailById = new Map(
+    owners.flatMap((owner) =>
+      ownedBy(owner, person.userId)
+        ? [[owner.id, owner.accountEmail] as const]
+        : []
+    )
+  );
   const chosen = ids.flatMap((id): BriefConnection[] => {
     const connection = usable.get(id);
     const own = owned.get(id);
@@ -1880,7 +2000,9 @@ export const makeHomeBrief = async (
             name: connection.name,
             source: connection.source ?? null,
             provider: connection.provider ?? null,
-            account: connection.account,
+            account:
+              addressOf(connection.account) ??
+              addressOf(ownEmailById.get(id) ?? null),
             own: own ?? new Set<string>(),
           },
         ];

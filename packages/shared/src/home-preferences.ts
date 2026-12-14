@@ -225,6 +225,12 @@ const briefEntryBase = {
   cites: z.array(citedSchema).max(homeBriefLimits.maxCitations),
 };
 
+/** Validated HTTPS URL bounded to `maxUrlLength`, or null. */
+const httpsUrlSchema = z
+  .url({ protocol: /^https$/u })
+  .max(homeBriefLimits.maxUrlLength)
+  .nullable();
+
 /** One line of a brief: a meeting today or tomorrow, or a mail thread that waits for a reply. */
 const briefEntrySchema = z.discriminatedUnion("kind", [
   z.strictObject({
@@ -251,9 +257,9 @@ const briefEntrySchema = z.discriminatedUnion("kind", [
       .max(homeBriefLimits.maxLocationLength)
       .nullable(),
     /** Validated HTTPS video call link on a known conferencing host, or null. */
-    joinUrl: z.url().max(homeBriefLimits.maxUrlLength).nullable(),
+    joinUrl: httpsUrlSchema,
     /** Validated HTTPS link to open the event in Google Calendar or Outlook, or null. */
-    eventUrl: z.url().max(homeBriefLimits.maxUrlLength).nullable(),
+    eventUrl: httpsUrlSchema,
     /** Cleaned plain-text description (HTML and conferencing clutter stripped), or null. */
     description: z
       .string()
@@ -273,7 +279,7 @@ const briefEntrySchema = z.discriminatedUnion("kind", [
     /** One or two plain sentences summarizing what the latest message asks, or null. */
     summary: z.string().min(1).max(homeBriefLimits.maxSummaryLength).nullable(),
     /** Validated HTTPS link to open the email in Gmail or Outlook, or null. */
-    mailUrl: z.url().max(homeBriefLimits.maxUrlLength).nullable(),
+    mailUrl: httpsUrlSchema,
     /** How many messages of the thread were read. */
     messages: z.int().min(1),
   }),
