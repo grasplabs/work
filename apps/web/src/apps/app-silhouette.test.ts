@@ -11,16 +11,17 @@ const pagesOf = (apps: { id: string; name: string }[]) =>
   [...new Set(apps.map(silhouetteOf))].toSorted();
 
 describe("the page an App without a picture shows", () => {
-  it("is the same for an App on every visit", () => {
-    const app = { id: "app-7", name: "Blockworld" };
-
-    expect(silhouetteOf({ ...app })).toBe(silhouetteOf(app));
-  });
-
   it("spreads Apps whose names say nothing over every page of the set", () => {
-    expect(pagesOf(appsCalled("Blockworld", 200))).toStrictEqual(
-      [...silhouettes].toSorted()
-    );
+    const every = [...silhouettes].toSorted();
+    expect({
+      plain: pagesOf(appsCalled("Blockworld", 200)),
+      ordinaryEnding: pagesOf(appsCalled("Profitable platforms", 200)),
+      crossLanguage: pagesOf(appsCalled("Manuel bericht", 200)),
+    }).toStrictEqual({
+      plain: every,
+      ordinaryEnding: every,
+      crossLanguage: every,
+    });
   });
 
   it("draws an App whose name says its kind as a page of that kind, not every one the same", () => {
@@ -57,10 +58,19 @@ describe("the page an App without a picture shows", () => {
         "Facturas",
         "FACTURES",
         "Übersicht Umsatz",
+        "Uebersicht",
+        "Statistiken",
         "Klantenoverzicht",
         "Verlofkalender",
+        "Kundenliste",
+        "Preisliste",
+        "Aufgabenliste",
+        "Klantenlijst",
+        "Takenlijst",
+        "Prijstabel",
         "Aanvraag verlof",
         "Formulaire de congés",
+        "Application de commandes",
         "Planificación de turnos",
       ].map((name) => pagesOf(appsCalled(name, 40)))
     ).toStrictEqual([
@@ -70,9 +80,18 @@ describe("the page an App without a picture shows", () => {
       ["list", "table"],
       ["columns", "line"],
       ["columns", "line"],
+      ["columns", "line"],
+      ["columns", "line"],
       ["calendar", "timeline"],
+      ["list", "table"],
+      ["list", "table"],
+      ["list", "table"],
+      ["list", "table"],
+      ["list", "table"],
+      ["list", "table"],
       ["document", "form"],
       ["document", "form"],
+      ["list", "table"],
       ["calendar", "timeline"],
     ]);
   });

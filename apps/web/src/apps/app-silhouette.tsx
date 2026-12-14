@@ -1,4 +1,7 @@
 import { colors, radius } from "@grasp-os/ui/lib/tokens.stylex";
+import * as stylex from "@stylexjs/stylex";
+import type { ReactNode } from "react";
+
 // The silhouette of an App page, on an App's tile while its current
 // version has no picture (app-tiles.tsx): the same sheet a picture sits
 // on, with a page drawn in the interface's own hairlines and soft fills.
@@ -9,18 +12,21 @@ import { colors, radius } from "@grasp-os/ui/lib/tokens.stylex";
 // not one placeholder over and over. Which one an App gets is told by its
 // name where that says, in any of the product's languages, what kind of
 // App it is (a dashboard, a calendar, an invoice log), among the two or
-// three pages of that kind, and by its id otherwise: the same App gets the same page on every visit,
-// and two Apps of one kind side by side mostly differ. Nothing moves: it
-// is a page waiting for its picture, not one loading.
-import * as stylex from "@stylexjs/stylex";
-import type { ReactNode } from "react";
+// three pages of that kind, and by its id otherwise: the same App gets
+// the same page on every visit, and two Apps of one kind side by side
+// mostly differ. Nothing moves: it is a page waiting for its picture, not
+// one loading.
 
 const ink = `color-mix(in oklch, ${colors.foreground} 11%, transparent)`;
 const inkSoft = `color-mix(in oklch, ${colors.foreground} 5.5%, transparent)`;
 const inkLine = `color-mix(in oklch, ${colors.foreground} 30%, transparent)`;
 
-const styles = stylex.create({
-  // The sheet of a picture (app-tiles.tsx's `picture`), drawn on.
+/**
+ * The sheet on a tile's ground, shared by a picture (app-tiles.tsx) and a
+ * silhouette: a step above the ground — the page's tone in light, a card's
+ * in dark.
+ */
+export const tileSheet = stylex.create({
   sheet: {
     display: "block",
     width: "72%",
@@ -31,6 +37,9 @@ const styles = stylex.create({
     backgroundColor: `light-dark(${colors.background}, ${colors.card})`,
     boxShadow: `0 0 0 1px ${colors.border}, 0 12px 28px -16px ${colors.shadowColorSoft}`,
   },
+});
+
+const styles = stylex.create({
   ink: { fill: ink },
   soft: { fill: inkSoft },
   hair: { stroke: colors.border, strokeWidth: 0.6, fill: "none" },
@@ -67,6 +76,8 @@ export type Silhouette = (typeof silhouettes)[number];
  */
 const kinds: readonly {
   words: readonly string[];
+  /** Shorter endings a Dutch or German compound may close with ("Kundenliste"). */
+  endings?: readonly string[];
   pages: readonly Silhouette[];
 }[] = [
   {
@@ -90,12 +101,13 @@ const kinds: readonly {
       "overzicht",
       "statistieken",
       "prognose",
-      "bericht",
       "berichte",
       "ubersicht",
+      "uebersicht",
       "auswertung",
       "kennzahlen",
       "statistik",
+      "statistiken",
       "informe",
       "informes",
       "panel",
@@ -193,8 +205,6 @@ const kinds: readonly {
       "requests",
       "intake",
       "survey",
-      "application",
-      "applications",
       "feedback",
       "formulier",
       "aanvraag",
@@ -205,6 +215,7 @@ const kinds: readonly {
       "formular",
       "antrag",
       "antrage",
+      "antraege",
       "anfrage",
       "umfrage",
       "anmeldung",
@@ -278,6 +289,7 @@ const kinds: readonly {
       "handbuch",
       "vertrag",
       "vertrage",
+      "vertraege",
       "angebot",
       "documentos",
       "notas",
@@ -286,7 +298,6 @@ const kinds: readonly {
       "contratos",
       "propuesta",
       "politique",
-      "manuel",
       "contrat",
       "contrats",
       "proposition",
@@ -313,7 +324,9 @@ const kinds: readonly {
       "suppliers",
       "logboek",
       "lijst",
+      "lijsten",
       "tabel",
+      "tabellen",
       "facturen",
       "factuur",
       "voorraad",
@@ -322,6 +335,8 @@ const kinds: readonly {
       "contacten",
       "leveranciers",
       "liste",
+      "listen",
+      "listes",
       "tabelle",
       "rechnung",
       "rechnungen",
@@ -348,6 +363,7 @@ const kinds: readonly {
       "commandes",
       "fournisseurs",
     ],
+    endings: ["liste", "lijst", "tabel"],
     pages: ["table", "list"],
   },
   {
@@ -397,7 +413,9 @@ const segmenter = new Intl.Segmenter(undefined, { granularity: "word" });
 /**
  * The shortest word a longer one may end in and still mean it: the last
  * part of a Dutch or German compound is what it is ("Verlofkalender" is a
- * calendar, "Klantenoverzicht" an overview).
+ * calendar, "Klantenoverzicht" an overview). Shorter endings that are safe
+ * on compounds ("Kundenliste", "Klantenlijst", "Prijstabel") sit in a
+ * kind's `endings`.
  */
 const shortestEnding = 6;
 
@@ -405,10 +423,11 @@ const shortestEnding = 6;
 const kindOfWord = (word: string): number => {
   const whole = kinds.findIndex(({ words }) => words.includes(word));
   return whole === -1
-    ? kinds.findIndex(({ words }) =>
-        words.some(
-          (each) => each.length >= shortestEnding && word.endsWith(each)
-        )
+    ? kinds.findIndex(
+        ({ words, endings = [] }) =>
+          words.some(
+            (each) => each.length >= shortestEnding && word.endsWith(each)
+          ) || endings.some((each) => word.endsWith(each))
       )
     : whole;
 };
@@ -962,11 +981,10 @@ export const AppSilhouette = ({
   return (
     <svg
       aria-hidden="true"
-      data-silhouette={silhouette}
       focusable="false"
       preserveAspectRatio="xMidYMid slice"
       viewBox="0 0 160 100"
-      {...stylex.props(styles.sheet)}
+      {...stylex.props(tileSheet.sheet)}
     >
       <Head {...drawn} />
       <Page {...drawn} />

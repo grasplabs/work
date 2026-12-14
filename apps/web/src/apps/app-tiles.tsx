@@ -50,7 +50,7 @@ import { copyText } from "../copy.ts";
 import { ProcessTile } from "../workflows/business-process.tsx";
 import { RemoveAppDialog, removesApp } from "./app-remove.tsx";
 import { buildsApp, sharesApp } from "./app-role.ts";
-import { AppSilhouette } from "./app-silhouette.tsx";
+import { AppSilhouette, tileSheet } from "./app-silhouette.tsx";
 import { statusOf } from "./app-status.tsx";
 import { tileMarker } from "./app-tiles.stylex.ts";
 import type { Viewer } from "./apps-overview.tsx";
@@ -75,6 +75,9 @@ import type { AppsView } from "./kept-apps.ts";
 const NARROW = "@container (width < 36rem)";
 
 const ring = `${size.ringWidth} solid ${colors.ring}`;
+
+const groundRest = `light-dark(${colors.muted}, ${colors.background})`;
+const groundHover = `light-dark(${colors.accent}, color-mix(in oklch, ${colors.background} 60%, ${colors.muted}))`;
 
 const styles = stylex.create({
   room: { containerType: "inline-size", minWidth: 0 },
@@ -128,8 +131,9 @@ const styles = stylex.create({
   },
   // The ground: soft, rounded, the App standing on it, a step below the page
   // in either mode (muted in light, the darker background in dark, where
-  // muted is all but the page's own tone). It deepens a little under the
-  // pointer.
+  // muted is all but the page's own tone). Under the pointer it shifts a
+  // touch — a little deeper in light, a little lifted in dark while staying
+  // below the page.
   ground: {
     position: "relative",
     display: "grid",
@@ -139,10 +143,10 @@ const styles = stylex.create({
     borderRadius: radius["2xl"],
     cornerShape: radius.shape,
     backgroundColor: {
-      default: `light-dark(${colors.muted}, ${colors.background})`,
+      default: groundRest,
       [stylex.when.ancestor(":hover", tileMarker)]: {
-        default: `light-dark(${colors.muted}, ${colors.background})`,
-        [media.hover]: colors.accent,
+        default: groundRest,
+        [media.hover]: groundHover,
       },
     },
     outline: {
@@ -157,19 +161,11 @@ const styles = stylex.create({
     transitionDuration: motionVars.ui,
     transitionTimingFunction: duration.ease,
   },
-  // The App's picture, a window on its ground: its first words at its top
-  // start, the rest cut by the window's edge. A step above the ground: the
-  // page's tone in light, a card's in dark.
+  // The App's picture on the tile's sheet: its first words at its top
+  // start, the rest cut by the window's edge.
   picture: {
-    display: "block",
-    width: "72%",
-    aspectRatio: "16 / 10",
     objectFit: "cover",
     objectPosition: "left top",
-    borderRadius: radius.md,
-    cornerShape: radius.shape,
-    backgroundColor: `light-dark(${colors.background}, ${colors.card})`,
-    boxShadow: `0 0 0 1px ${colors.border}, 0 12px 28px -16px ${colors.shadowColorSoft}`,
   },
   // A row's mark: a picture this small would be noise.
   small: { display: "flex", flexShrink: 0 },
@@ -277,7 +273,7 @@ const Shown = ({ overview }: { overview: AppOverview }) => {
         setFailed(picture);
       }}
       src={picture}
-      {...stylex.props(styles.picture)}
+      {...stylex.props(tileSheet.sheet, styles.picture)}
     />
   );
 };
