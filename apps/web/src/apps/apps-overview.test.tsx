@@ -279,9 +279,14 @@ const search = async (value: string): Promise<void> => {
   });
 };
 
-/** The picture on the tile of `name`; null for its mark. */
-const pictureOf = (name: string) =>
-  placeOf(name).querySelector("img")?.getAttribute("src") ?? null;
+/** What stands on the ground of `name`: its picture's address and whether a silhouette draws. */
+const shownOn = (name: string) => {
+  const ground = placeOf(name).querySelector('div[aria-hidden="true"]');
+  return {
+    picture: ground?.querySelector("img")?.getAttribute("src") ?? null,
+    silhouette: Boolean(ground?.querySelector('svg[aria-hidden="true"]')),
+  };
+};
 
 /** What each App's row or tile says. */
 const rows = () => places().map((place) => place.textContent);
@@ -351,17 +356,16 @@ describe(AppsOverview, () => {
     });
   });
 
-  it("shows the picture core keeps of an App on its tile, and its mark once that won't load", async () => {
+  it("shows the picture core keeps of an App on its tile, and the silhouette of its page without one or once it won't load", async () => {
     const pictured = appPicturePath("invoices", 3, "pic-1");
-    await shown([
-      overview("Invoices", "2026-10-01T08:00:00.000Z", true, {
-        picture: pictured,
-      }),
-      overview("Holidays", "2026-10-20T08:00:00.000Z", true),
-    ]);
+    const invoices = overview("Invoices", "2026-10-01T08:00:00.000Z", true, {
+      picture: pictured,
+    });
+    const holidays = overview("Holidays", "2026-10-20T08:00:00.000Z", true);
+    await shown([invoices, holidays]);
     const before = {
-      invoices: pictureOf("Invoices"),
-      holidays: pictureOf("Holidays"),
+      invoices: shownOn("Invoices"),
+      holidays: shownOn("Holidays"),
     };
 
     // Gone, or no longer the person's to see.
@@ -371,9 +375,12 @@ describe(AppsOverview, () => {
         ?.dispatchEvent(new Event("error"));
     });
 
-    expect({ before, after: pictureOf("Invoices") }).toStrictEqual({
-      before: { invoices: pictured, holidays: null },
-      after: null,
+    expect({ before, after: shownOn("Invoices") }).toStrictEqual({
+      before: {
+        invoices: { picture: pictured, silhouette: false },
+        holidays: { picture: null, silhouette: true },
+      },
+      after: { picture: null, silhouette: true },
     });
   });
 

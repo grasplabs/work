@@ -50,6 +50,7 @@ import { copyText } from "../copy.ts";
 import { ProcessTile } from "../workflows/business-process.tsx";
 import { RemoveAppDialog, removesApp } from "./app-remove.tsx";
 import { buildsApp, sharesApp } from "./app-role.ts";
+import { AppSilhouette, tileSheet } from "./app-silhouette.tsx";
 import { statusOf } from "./app-status.tsx";
 import { tileMarker } from "./app-tiles.stylex.ts";
 import type { Viewer } from "./apps-overview.tsx";
@@ -58,7 +59,8 @@ import type { AppsView } from "./kept-apps.ts";
 // The Apps on the Apps page (apps-overview.tsx), as a grid of tiles or a
 // list of one-line rows. A tile is a soft rounded ground with the App's
 // picture on it (the one core keeps of its current version, app-pictures.ts)
-// or, with none or one that won't load, its mark; its name, one line, under
+// or, with none or one that won't load, the silhouette of an App page
+// (app-silhouette.tsx), or its process's mark; its name, one line, under
 // it. A row is the same App small: its mark, its name and where
 // it stands. The whole tile or row opens the App (/apps/$app).
 //
@@ -73,6 +75,9 @@ import type { AppsView } from "./kept-apps.ts";
 const NARROW = "@container (width < 36rem)";
 
 const ring = `${size.ringWidth} solid ${colors.ring}`;
+
+const groundRest = `light-dark(${colors.muted}, ${colors.background})`;
+const groundHover = `light-dark(${colors.accent}, color-mix(in oklch, ${colors.background} 60%, ${colors.muted}))`;
 
 const styles = stylex.create({
   room: { containerType: "inline-size", minWidth: 0 },
@@ -124,8 +129,11 @@ const styles = stylex.create({
     transitionDuration: motionVars.ui,
     transitionTimingFunction: duration.ease,
   },
-  // The ground: soft, rounded, the App standing on it. It deepens a little
-  // under the pointer.
+  // The ground: soft, rounded, the App standing on it, a step below the page
+  // in either mode (muted in light, the darker background in dark, where
+  // muted is all but the page's own tone). Under the pointer it shifts a
+  // touch — a little deeper in light, a little lifted in dark while staying
+  // below the page.
   ground: {
     position: "relative",
     display: "grid",
@@ -135,10 +143,10 @@ const styles = stylex.create({
     borderRadius: radius["2xl"],
     cornerShape: radius.shape,
     backgroundColor: {
-      default: colors.muted,
+      default: groundRest,
       [stylex.when.ancestor(":hover", tileMarker)]: {
-        default: colors.muted,
-        [media.hover]: colors.accent,
+        default: groundRest,
+        [media.hover]: groundHover,
       },
     },
     outline: {
@@ -153,18 +161,11 @@ const styles = stylex.create({
     transitionDuration: motionVars.ui,
     transitionTimingFunction: duration.ease,
   },
-  // The App's picture, a window on its ground: its first words at its top
+  // The App's picture on the tile's sheet: its first words at its top
   // start, the rest cut by the window's edge.
   picture: {
-    display: "block",
-    width: "72%",
-    aspectRatio: "16 / 10",
     objectFit: "cover",
     objectPosition: "left top",
-    borderRadius: radius.md,
-    cornerShape: radius.shape,
-    backgroundColor: colors.background,
-    boxShadow: `0 0 0 1px ${colors.border}, 0 12px 28px -16px ${colors.shadowColorSoft}`,
   },
   // A row's mark: a picture this small would be noise.
   small: { display: "flex", flexShrink: 0 },
@@ -239,7 +240,7 @@ const styles = stylex.create({
   },
 });
 
-/** The App's mark, while it has no picture: its process's, or an App's. */
+/** The App's mark on its row: its process's, or an App's. */
 const Mark = ({ overview }: { overview: AppOverview }) =>
   overview.app.process === null ? (
     <IconTile icon={AppWindowIcon} />
@@ -248,14 +249,19 @@ const Mark = ({ overview }: { overview: AppOverview }) =>
   );
 
 /**
- * What stands on the ground: the App's picture, or its mark while none is
- * kept or the one kept won't load (gone, or no longer the person's to see).
+ * What stands on the ground: the App's picture, or while none is kept or
+ * the one kept won't load (gone, or no longer the person's to see) its
+ * process's mark, or the silhouette of an App page.
  */
 const Shown = ({ overview }: { overview: AppOverview }) => {
   const [failed, setFailed] = useState<string>();
-  const { picture } = overview;
+  const { picture, app } = overview;
   if (picture === null || picture === failed) {
-    return <Mark overview={overview} />;
+    return app.process === null ? (
+      <AppSilhouette app={app} />
+    ) : (
+      <ProcessTile process={app.process} />
+    );
   }
   return (
     <img
@@ -267,7 +273,7 @@ const Shown = ({ overview }: { overview: AppOverview }) => {
         setFailed(picture);
       }}
       src={picture}
-      {...stylex.props(styles.picture)}
+      {...stylex.props(tileSheet.sheet, styles.picture)}
     />
   );
 };
