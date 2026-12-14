@@ -3111,7 +3111,7 @@ msgstr "Toutes"
 
 #: src/apps/apps-overview.tsx
 msgid "All apps"
-msgstr "Toutes les applications"
+msgstr "Toutes les apps"
 
 #: src/chat/chat-window.tsx
 msgid "All chats"
@@ -3921,7 +3921,7 @@ msgstr "Archiver et mettre hors ligne"
 
 #: src/apps/app-tiles.tsx
 msgid "Archive it in its settings first."
-msgstr "Archivez-la d’abord en Paramètres."
+msgstr "Archivez-la dans ses paramètres."
 
 #: src/chat/chat-window.tsx
 msgid "Archived"
@@ -5830,7 +5830,7 @@ msgstr "Entreprise (facultatif)"
 
 #: src/apps/apps-overview.tsx
 msgid "Company apps"
-msgstr "Applications de l’entreprise"
+msgstr "Apps de l’entreprise"
 
 #: src/activity/pending.tsx
 msgid "Company Brain, read only. This can recall and look up what everyone in the company may read, its entities and their memories included, never a team's or anyone's own content. It can never write to the Brain. Every read is recorded"
@@ -13372,7 +13372,7 @@ msgstr "Mes agents"
 
 #: src/apps/apps-overview.tsx
 msgid "My apps"
-msgstr "Mes applications"
+msgstr "Mes apps"
 
 #: ../research/client/enroll.tsx
 msgid "My own work"
@@ -13595,7 +13595,7 @@ msgstr "Nouvel agent"
 #: src/apps/new-app-workspace.tsx
 #: src/chat/global-chat.tsx
 msgid "New app"
-msgstr "Nouvelle application"
+msgstr "Nouvelle app"
 
 #: src/apps/blueprints.tsx
 msgid "New Apps can start from version {version} of {name}, as a copy with none of its data. {name} itself stays as it is."
@@ -13807,11 +13807,11 @@ msgstr "Pas encore de réponse de Grasp"
 
 #: src/apps/apps-overview.tsx
 msgid "No app here is called “{asked}”."
-msgstr "Aucune application ici ne s’appelle « {asked} »."
+msgstr "Aucune app ici ne s’appelle « {asked} »."
 
 #: src/apps/apps-overview.tsx
 msgid "No app here matches this filter."
-msgstr "Aucune application ici ne correspond à ce filtre."
+msgstr "Aucune app ici ne correspond à ce filtre."
 
 #: src/routes/_shell.connectors.index.tsx
 msgid "No apps match your search"
@@ -14022,7 +14022,7 @@ msgstr "Personne ne peut encore utiliser cette connexion dans les chats : elle n
 
 #: src/apps/apps-overview.tsx
 msgid "No one has shared an app with you yet."
-msgstr "Personne n’a encore partagé d’application avec vous."
+msgstr "Personne n’a encore partagé d’app avec vous."
 
 #: src/brain/interview-links.tsx
 msgid "No one takes part yet"
@@ -18620,7 +18620,7 @@ msgstr "Chercher dans tous les espaces"
 #: src/apps/apps-overview.tsx
 #: src/onboarding/connector-search.tsx
 msgid "Search apps"
-msgstr "Rechercher des applications"
+msgstr "Rechercher des apps"
 
 #: src/onboarding/sources-step.tsx
 msgid "Search apps, for example Dropbox"
@@ -19221,7 +19221,7 @@ msgstr "A partagé un document pour l’onboarding"
 
 #: src/apps/apps-overview.tsx
 msgid "Shared apps"
-msgstr "Applications partagées"
+msgstr "Apps partagées"
 
 #: src/connections/scope-cards.tsx
 msgid "Shared in chats, Apps and workflows. You pick the teams and tools next."
@@ -19336,7 +19336,7 @@ msgstr "Afficher tous les {section}"
 
 #: src/apps/apps-overview.tsx
 msgid "Show apps as"
-msgstr "Afficher les applications en"
+msgstr "Afficher les apps en"
 
 #: src/settings/event-source-activity.tsx
 msgid "Show contents"
@@ -21767,7 +21767,7 @@ msgstr "Le texte du fichier n’a pas pu être lu. Vérifiez qu’il s’ouvre, 
 
 #: src/apps/apps-overview.tsx
 msgid "The filter hides apps named “{asked}”: choose Any status."
-msgstr "Le filtre masque les applications nommées « {asked} » : choisissez Tous les statuts."
+msgstr "Le filtre masque les apps nommées « {asked} » : choisissez Tous les statuts."
 
 #: ../research/client/info.tsx
 msgid "The first experiment is a spoken <0>interview with Stephen</0>, Grasp’s AI interviewer."
@@ -22284,7 +22284,7 @@ msgstr "Il y a plus de personnes dans {signIn} que je ne peux en prendre : jusqu
 
 #: src/apps/apps-overview.tsx
 msgid "There are no apps yet."
-msgstr "Il n’y a pas encore d’applications."
+msgstr "Il n’y a pas encore d’apps."
 
 #: src/error-words.ts
 msgid "There are no changes to publish."
@@ -26035,7 +26035,7 @@ msgstr "Quelle IA utiliser"
 
 #: src/apps/apps-overview.tsx
 msgid "Which apps"
-msgstr "Quelles applications"
+msgstr "Quelles apps"
 
 #: src/routes/_shell.connectors.$integration.tsx
 msgid "Which Apps and agents hold permissions"
@@ -26876,7 +26876,7 @@ msgstr "Vous avez accès à d’autres parties de ce service, pas à celle-ci, r
 
 #: src/apps/apps-overview.tsx
 msgid "You have no apps of your own yet."
-msgstr "Vous n’avez pas encore d’applications à vous."
+msgstr "Vous n’avez pas encore d’apps à vous."
 
 #: src/workflows/workflow-triggers.tsx
 msgid "You have no connected account that can start a workflow yet. Connect one under Connectors, then come back here."
@@ -27130,7 +27130,7 @@ msgstr "Votre entreprise ne propose pas cette connexion. Un administrateur peut 
 
 #: src/apps/apps-overview.tsx
 msgid "Your company has no apps here yet."
-msgstr "Votre entreprise n’a pas encore d’applications ici."
+msgstr "Votre entreprise n’a pas encore d’apps ici."
 
 #: src/error-words.ts
 msgid "Your company has turned off personal agents. An admin can turn them back on."

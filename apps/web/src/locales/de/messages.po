@@ -11784,7 +11784,7 @@ msgstr "Die Modelle sind einsatzbereit."
 
 #: src/apps/app-tiles.tsx
 msgid "Its owner or an admin can delete it."
-msgstr "Eigentümer und Admins löschen."
+msgstr "Nur für Eigentümer und Admins."
 
 #: src/apps/draft-changes.tsx
 msgid "Its pages and server code may hand files people can read to the workflows it binds."
