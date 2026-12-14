@@ -123,12 +123,13 @@ const twoPages = (): TestApp =>
   });
 
 let builder: Person;
+let reader: Person;
 let name: string;
 let app: string;
 
 test.beforeAll(async () => {
   await fileCast();
-  ({ builder } = peopleIn("apps"));
+  ({ builder, reader } = peopleIn("apps"));
   // Builders see every App, other tests' too: this one's name is its own.
   name = `Counter ${crypto.randomUUID()}`;
   app = await newApp(builder, name, twoPages());
@@ -137,8 +138,7 @@ test.beforeAll(async () => {
 test("a builder finds an App in the list, opens it and uses its page with live data", async ({
   pageOf,
 }) => {
-  // Seven more Apps of this run's own: five live, two drafts, so the
-  // Apps page offers its search and tabs. One of them, `books`, has two
+  // Seven more Apps of this run's own: five live, two drafts. One of them, `books`, has two
   // pages: it is one App with two pages, never two apps. Their names
   // carry `run`, which no other test's do.
   const run = Array.from(crypto.getRandomValues(new Uint8Array(8)), (byte) =>
@@ -167,23 +167,82 @@ test("a builder finds an App in the list, opens it and uses its page with live d
   await page.goto("/");
   const nav = page.getByRole("navigation", { name: "Main" });
   await nav.getByRole("link", { name: "Apps" }).click();
-  // The tab open lists its Apps, a card each: the builder's own first.
-  const cards = page.getByRole("tabpanel").getByRole("article");
-  const search = page.getByRole("searchbox", { name: "Search the Apps" });
+  // The view open lists its Apps, a tile each: the builder's own first.
+  const tiles = page.getByRole("tabpanel").getByRole("article");
+  const names = async () => await tiles.getByRole("heading").allTextContents();
+  const search = page.getByRole("searchbox", { name: "Search apps" });
 
-  // A search by name finds this run's Apps, one card each whatever their
-  // pages, each saying where it stands as its status: Published or Draft.
+  // A search by name finds this run's Apps, one tile each whatever their
+  // pages; all of them are the builder's own, so All apps shows the same.
   await search.fill(run);
-  await expect(cards).toHaveCount(7);
+  await expect(tiles).toHaveCount(7);
+  await page.getByRole("tab", { name: "All apps" }).click();
+  await expect(tiles).toHaveCount(7);
+  await page.getByRole("tab", { name: "My apps" }).click();
+
+  // As a list, each row says where its App stands: Published or Draft.
+  await page.getByRole("button", { name: "List", exact: true }).click();
   const marked = (status: string) =>
-    cards.filter({ has: page.getByText(status, { exact: true }) });
+    tiles.filter({ has: page.getByText(status, { exact: true }) });
   await expect(marked("Published")).toHaveCount(5);
   await expect(marked("Draft")).toHaveCount(2);
+  // The filter by where an App stands narrows them the same way.
+  await page.getByRole("button", { name: "Filter", exact: true }).click();
+  await page.getByRole("menuitemradio", { name: "Draft" }).click();
+  await expect(tiles).toHaveCount(2);
+  // A published App searched for under that filter: the filter hides it,
+  // and the line says so and how to show it.
+  await search.fill(`payroll ${run}`);
+  await expect(tiles).toHaveCount(0);
+  await expect(page.getByRole("tabpanel")).toHaveText(
+    `The filter hides apps named “payroll ${run}”: choose Any status.`
+  );
+  await search.fill(run);
+  await page.getByRole("button", { name: "Filter: Draft" }).click();
+  await page.getByRole("menuitemradio", { name: "Any status" }).click();
+  await expect(tiles).toHaveCount(7);
+  await page.getByRole("button", { name: "Grid", exact: true }).click();
 
-  // The App with two pages is one card; opened, it shows its first, `/`.
+  // Pinned, an App stands first; its pin stays pressed.
+  const [newest] = await names();
+  await page.getByRole("button", { name: `Pin payroll ${run}` }).click();
+  await expect(tiles.first().getByRole("heading")).toHaveText(`payroll ${run}`);
+  await expect(
+    page.getByRole("button", { name: `Unpin payroll ${run}` })
+  ).toHaveAttribute("aria-pressed", "true");
+  await page.getByRole("button", { name: `Unpin payroll ${run}` }).click();
+  await expect(tiles.first().getByRole("heading")).toHaveText(newest ?? "");
+
+  // Its menu: what a builder can do with it, Delete out of reach until it
+  // is archived, saying why; Share leads to who it is shared with.
+  await page.getByRole("button", { name: `More, payroll ${run}` }).click();
+  const menu = page.getByRole("menu");
+  await expect(menu.getByRole("menuitem")).toHaveText([
+    "Pin",
+    "Share",
+    "Copy link",
+    "Open in a new tab",
+    "Edit",
+    "Settings",
+    "Delete",
+  ]);
+  await menu.getByRole("menuitem", { name: "Delete" }).hover();
+  await expect(page.getByRole("tooltip")).toHaveText(
+    "Archive it in its settings first."
+  );
+  await menu.getByRole("menuitem", { name: "Share" }).click();
+  await expect(page).toHaveURL(
+    new RegExp(
+      `/apps/${ids.get("payroll") ?? ""}/settings\\?section=sharing$`,
+      "u"
+    )
+  );
+  await page.goBack();
+
+  // The App with two pages is one tile; opened, it shows its first, `/`.
   await search.fill(`books ${run}`);
-  await expect(cards).toHaveCount(1);
-  await cards.getByRole("link", { name: `books ${run}` }).click();
+  await expect(tiles).toHaveCount(1);
+  await tiles.getByRole("link", { name: `books ${run}` }).click();
   await expect(page).toHaveURL(
     new RegExp(`/apps/${ids.get("books") ?? ""}$`, "u")
   );
@@ -191,9 +250,9 @@ test("a builder finds an App in the list, opens it and uses its page with live d
   await page.goBack();
   await search.fill("");
 
-  // Each App's card opens it, on its first page: for its builder, in its
+  // Each App's tile opens it, on its first page: for its builder, in its
   // workspace, the preview of its draft.
-  await cards.filter({ hasText: name }).getByRole("link", { name }).click();
+  await tiles.filter({ hasText: name }).getByRole("link", { name }).click();
   await expect(page).toHaveURL(new RegExp(`/apps/${app}$`, "u"));
   const counter = await counterPage(page);
   await expect(counter.getByRole("status", { name: "Count" })).toHaveText("0");
@@ -215,6 +274,28 @@ test("a builder finds an App in the list, opens it and uses its page with live d
   ).toBeVisible();
   await sections.getByRole("link", { name: "Sharing" }).click();
   await expect(page.getByText("Created by you.")).toBeVisible();
+});
+
+test("someone with no apps sees the same page, saying so in one line where the apps would stand", async ({
+  pageOf,
+}) => {
+  // Nobody shared an App with the reader, nor with a team of theirs.
+  const page = await pageOf(reader);
+  await page.goto("/apps");
+  await expect(page.getByRole("heading", { name: "Apps" })).toBeVisible();
+  await expect(page.getByRole("tab")).toHaveText([
+    "My apps",
+    "Shared apps",
+    "Company apps",
+    "All apps",
+  ]);
+  await expect(
+    page.getByRole("tabpanel").getByText("You have no apps of your own yet.")
+  ).toBeVisible();
+  await page.getByRole("searchbox", { name: "Search apps" }).fill("payroll");
+  await expect(
+    page.getByRole("tabpanel").getByText("No app here is called “payroll”.")
+  ).toBeVisible();
 });
 
 test("a link to an app, opened signed out, leads through sign-in to the app in the frame", async ({

@@ -1,299 +1,163 @@
 import type { AppOverview, AppReach } from "@grasp-os/shared/apps";
 import { canBuild } from "@grasp-os/shared/roles";
 import type { Identity } from "@grasp-os/shared/rpc";
-import { Badge } from "@grasp-os/ui/components/badge";
 import { Button } from "@grasp-os/ui/components/button";
 import {
-  Empty,
-  EmptyDescription,
-  EmptyHeader,
-  EmptyMedia,
-  EmptyTitle,
-} from "@grasp-os/ui/components/empty";
-import { IconTile } from "@grasp-os/ui/components/icon-tile";
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuLabel,
+  DropdownMenuRadioGroup,
+  DropdownMenuRadioItem,
+  DropdownMenuTrigger,
+} from "@grasp-os/ui/components/dropdown-menu";
 import {
   InputGroup,
   InputGroupAddon,
   InputGroupInput,
 } from "@grasp-os/ui/components/input-group";
 import { PageHeader } from "@grasp-os/ui/components/page-header";
-import { toast } from "@grasp-os/ui/components/toast";
 import {
-  AppWindowIcon,
-  ArchiveIcon,
+  ToggleGroup,
+  ToggleGroupItem,
+} from "@grasp-os/ui/components/toggle-group";
+import {
   Icon,
-  Maximize2Icon,
+  LayoutGridIcon,
+  ListIcon,
+  PlusIcon,
   SearchIcon,
-  SettingsIcon,
-  UndoIcon,
+  SlidersHorizontalIcon,
 } from "@grasp-os/ui/lib/icons";
-import { visuallyHidden } from "@grasp-os/ui/lib/styles";
-import { Trans, useLingui } from "@lingui/react/macro";
+import { colors, font, space } from "@grasp-os/ui/lib/tokens.stylex";
+import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
-import { Link, useRouter } from "@tanstack/react-router";
+import { Link } from "@tanstack/react-router";
 import { useState } from "react";
 
-import { changeThenRefresh } from "../change-then-refresh.ts";
-import { FirstRun, FirstRunTask } from "../first-run.tsx";
+import { calmPageStyles } from "../frame/calm-page-styles.ts";
 import { CalmPage } from "../frame/calm-page.tsx";
 import { PillTabs } from "../frame/pill-tabs.tsx";
-import { useCoreAction } from "../use-core-action.ts";
-import { ProcessTile } from "../workflows/business-process.tsx";
-import { AppCard, AppCardGrid, NewAppCard } from "./app-card/app-card.tsx";
-import type { AppCardAction } from "./app-card/app-card.tsx";
-import { appIdeas } from "./app-ideas.ts";
-import { buildsApp } from "./app-role.ts";
-import { ArchiveDialog, statusOf } from "./app-status.tsx";
-import type { Transition } from "./app-status.tsx";
-import { FirstAppScene } from "./first-app-scene.tsx";
+import { statusOf } from "./app-status.tsx";
+import { AppTiles } from "./app-tiles.tsx";
+import { useAppsView, usePinnedApps } from "./kept-apps.ts";
 
-// The Apps page: every App the person can open, newest first, in three
-// tabs by how they reach it (`AppOverview.reach`): their own, shared with them,
-// and the company's. Each is an App card (app-card/), an editorial gallery
-// print up to four to a row on a desktop: its window on a stage of its own
-// ground (kept by the App's ID), then its serif name, what it is for and
-// where it stands as a pill; the card opens the App
-// (/apps/$app), and its "…" opens it, opens it full page, leads to its
-// settings and, for its builders, archives or restores it. The tabs and a
-// search over the names share one baseline under the title, clear of the
-// chat's toggle at the pane's top end: nothing stands at the header's end.
-// For who builds, New app is the gallery's quiet first card (not among the
-// Apps shared with them, nor while searching). It opens the New app workspace.
+// The Apps page: every App the person can open. Its title, and at its end
+// the search and, for who builds, New app (the New app workspace). Under
+// it the views as soft pills, by how the person reaches each App
+// (`AppOverview.reach`): their own, shared with them, the company's, and
+// all; at that row's end, the filter by where an App stands and the switch
+// between a grid of tiles and a list (app-tiles.tsx). Pinned Apps first,
+// then the newest. With nothing to show, the same page says so in one line
+// where the Apps would stand: a new account, a view or a search with none.
 
-// The width under which the tabs and the search stack, measured on the page's
-// own column, as Damsko's PageHeaderToolbar stacks its start and its end.
-const BAR_NARROW = "@container (width < 40rem)";
+// The header's end under 40rem of it, as the Connectors page's: the search
+// takes what New app leaves.
+const PHONE = "@container page-header (width < 40rem)";
 
 const styles = stylex.create({
-  exampleMark: { display: "block", width: "100%", height: "100%" },
-  // The slim search stands beside the pills; on a narrow page it spans the
-  // column, its edges the cards'.
+  actions: {
+    display: "flex",
+    alignItems: "center",
+    gap: space[2],
+    width: { default: "auto", [PHONE]: "100cqi" },
+  },
   search: {
-    width: "100%",
-    maxWidth: { default: "15rem", [BAR_NARROW]: "none" },
+    width: { default: "16rem", [PHONE]: "auto" },
+    flexGrow: { default: 0, [PHONE]: 1 },
+    flexShrink: { default: 0, [PHONE]: 1 },
+    flexBasis: { default: "auto", [PHONE]: 0 },
+    minWidth: 0,
+  },
+  bar: { marginBlockEnd: space[4] },
+  tools: {
+    display: "flex",
+    alignItems: "center",
+    justifyContent: "flex-end",
+    gap: space[2],
+    flexShrink: 0,
+  },
+  none: {
+    margin: 0,
+    paddingBlock: space[16],
+    textAlign: "center",
+    fontSize: font.textSm,
+    lineHeight: font.textSmLine,
+    color: colors.mutedForeground,
   },
 });
 
 /** Who looks at the Apps: what they may make and change follows from it. */
 export type Viewer = Pick<Identity, "role" | "userId">;
 
-/** One App: its card. */
-const OneApp = ({
-  overview: { app, contents, picture },
-}: {
-  overview: AppOverview;
-}) => {
-  const { t } = useLingui();
-  const router = useRouter();
-  const { busy, run } = useCoreAction();
-  const [archiving, setArchiving] = useState(false);
-  const { name } = app;
-  const status = statusOf(app);
+/** The views, in order: the person's own, shared with them, the company's, all. */
+type AppsTab = AppReach | "all";
+const TABS: readonly AppsTab[] = ["mine", "shared", "company", "all"];
 
-  const pill = {
-    live: (
-      <Badge size="sm" variant="success">
-        {t({ message: "Published", context: "an App's status" })}
-      </Badge>
-    ),
-    draft: <Badge size="sm">{t`Draft`}</Badge>,
-    archived: (
-      <Badge size="sm" variant="secondary">
-        {t({ message: "Archived", context: "an App put away" })}
-      </Badge>
-    ),
+/** Where an App stands, as the filter offers it, or every App. */
+type Standing = "any" | "live" | "draft" | "archived";
+const STANDINGS: readonly Standing[] = ["any", "live", "draft", "archived"];
+const standingOf = (value: unknown): Standing | undefined =>
+  STANDINGS.find((each) => each === value);
+
+/** The Apps pinned first, in the order pinned, then the newest first. */
+const ordered = (
+  apps: readonly AppOverview[],
+  pinned: readonly string[]
+): AppOverview[] => {
+  const rank = (id: string): number => {
+    const at = pinned.indexOf(id);
+    return at === -1 ? pinned.length : at;
   };
-  // Archives or restores it, then reads the Apps again; why not, in a toast.
-  const move = (transition: Transition): void => {
-    void run(
-      async (session) => {
-        await changeThenRefresh(
-          async () => await session.apps[transition](app.id),
-          async () => {
-            await router.invalidate({ sync: true });
-          }
-        );
-      },
-      (reason) => {
-        toast.error(reason);
-      }
-    );
-  };
-  // Only a live App with a page has one to run in its window.
-  const runs = status === "live" && contents.pages;
-  const full = `/apps/${app.id}/full`;
-  const putAway: AppCardAction = app.archived
-    ? {
-        label: t`Restore`,
-        icon: UndoIcon,
-        disabled: busy,
-        onSelect: () => {
-          move("restore");
-        },
-      }
-    : {
-        label: t`Archive`,
-        icon: ArchiveIcon,
-        disabled: busy,
-        onSelect: () => {
-          setArchiving(true);
-        },
-      };
-  const actions: AppCardAction[] = [
-    {
-      label: t`Open`,
-      icon: AppWindowIcon,
-      render: <Link params={{ app: app.id }} to="/apps/$app" />,
-    },
-    // Outside the shell: a document of its own.
-    ...(runs
-      ? [{ label: t`Open full page`, icon: Maximize2Icon, href: full }]
-      : []),
-    {
-      label: t`Settings`,
-      icon: SettingsIcon,
-      // A link, so it also opens in a new tab.
-      render: <Link params={{ app: app.id }} to="/apps/$app/settings" />,
-    },
-    ...(buildsApp(app) ? [putAway] : []),
-  ];
-  return (
-    <>
-      <AppCard
-        actions={actions}
-        app={app.id}
-        description={app.description}
-        draft={status === "draft"}
-        status={pill[status]}
-        mark={
-          app.process === null ? (
-            <IconTile icon={AppWindowIcon} size="sm" />
-          ) : (
-            <ProcessTile process={app.process} />
-          )
-        }
-        picture={picture}
-        title={name}
-      />
-      <ArchiveDialog
-        name={name}
-        onArchive={() => {
-          setArchiving(false);
-          move("archive");
-        }}
-        onOpenChange={setArchiving}
-        open={archiving}
-      />
-    </>
+  return apps.toSorted(
+    (one, other) =>
+      rank(one.app.id) - rank(other.app.id) ||
+      other.app.createdAt.localeCompare(one.app.createdAt)
   );
 };
 
-/** The Apps, the newest first. */
-const newestFirst = (apps: readonly AppOverview[]): AppOverview[] =>
-  apps.toSorted((one, other) =>
-    other.app.createdAt.localeCompare(one.app.createdAt)
-  );
-
-/** The tabs, in order: the first with Apps in it is shown first. */
-const REACHES: readonly AppReach[] = ["mine", "shared", "company"];
-
-/** One tab's Apps, or why it has none. */
-const AppsTab = ({
-  apps,
-  asked,
-  builds,
-  reach,
+/** The filter by where an App stands: a round button and its menu. */
+const StandingFilter = ({
+  value,
+  onChange,
 }: {
-  apps: readonly AppOverview[];
-  asked: string;
-  builds: boolean;
-  reach: AppReach;
+  value: Standing;
+  onChange: (value: Standing) => void;
 }) => {
   const { t } = useLingui();
-  const none = {
-    mine: t`Apps you build or answer for stand here.`,
-    shared: t`No one has shared an App with you yet.`,
-    company: t`Your company has no other Apps yet.`,
+  const words: Record<Standing, string> = {
+    any: t`Any status`,
+    live: t({ message: "Published", context: "an App's status" }),
+    draft: t`Draft`,
+    archived: t({ message: "Archived", context: "an App put away" }),
   };
-  // A new App is the person's own: not offered among those shared with them, nor while searching.
-  const offers = builds && asked === "" && reach !== "shared";
+  const filtered = words[value];
   return (
-    <AppCardGrid
-      lead={
-        offers ? (
-          <NewAppCard
-            line={t`Describe it and Grasp builds it.`}
-            title={t`New app`}
-          />
-        ) : undefined
-      }
-      empty={
-        <Empty>
-          <EmptyHeader>
-            <EmptyMedia illustration={asked === "" ? "nothing" : "search"} />
-            <EmptyDescription>
-              {asked === "" ? (
-                none[reach]
-              ) : (
-                <Trans>No App is called “{asked}”</Trans>
-              )}
-            </EmptyDescription>
-          </EmptyHeader>
-        </Empty>
-      }
-    >
-      {apps.map((overview) => (
-        <OneApp key={overview.app.id} overview={overview} />
-      ))}
-    </AppCardGrid>
-  );
-};
-
-const FirstApp = () => {
-  const { t, i18n } = useLingui();
-  return (
-    <CalmPage>
-      <FirstRun
-        tasks
-        title={t({
-          message: "Build your first App",
-          context: "first App page heading",
-        })}
-        description={t`Pick an idea or describe your own.`}
-        hero={<FirstAppScene />}
-        primary={
-          <Button asChild size="lg" shape="pill">
-            <Link to="/apps/new">
-              {t`New app`}
-              <span
-                {...stylex.props(visuallyHidden)}
-              >{t`Describe it and Grasp builds it.`}</span>
-            </Link>
-          </Button>
-        }
-      >
-        {appIdeas.map(({ key, title, detail }) => (
-          <li key={key}>
-            <FirstRunTask
-              to="/apps/new"
-              search={{ idea: key }}
-              mark={
-                <img
-                  alt=""
-                  aria-hidden="true"
-                  src={`/first-run/${key}.webp`}
-                  width={256}
-                  height={256}
-                  {...stylex.props(styles.exampleMark)}
-                />
-              }
-              label={i18n._(title)}
-              detail={i18n._(detail)}
-            />
-          </li>
-        ))}
-      </FirstRun>
-    </CalmPage>
+    <DropdownMenu>
+      <DropdownMenuTrigger asChild>
+        <Button
+          aria-label={value === "any" ? t`Filter` : t`Filter: ${filtered}`}
+          size="icon-sm"
+          variant={value === "any" ? "ghost" : "secondary"}
+        >
+          <Icon icon={SlidersHorizontalIcon} />
+        </Button>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="end">
+        <DropdownMenuRadioGroup
+          onValueChange={(chosen: unknown) => {
+            onChange(standingOf(chosen) ?? "any");
+          }}
+          value={value}
+        >
+          <DropdownMenuLabel>{t`Show`}</DropdownMenuLabel>
+          {STANDINGS.map((each) => (
+            <DropdownMenuRadioItem closeOnSelect key={each} value={each}>
+              {words[each]}
+            </DropdownMenuRadioItem>
+          ))}
+        </DropdownMenuRadioGroup>
+      </DropdownMenuContent>
+    </DropdownMenu>
   );
 };
 
@@ -310,61 +174,58 @@ export const AppsOverview = ({
 }) => {
   const { t } = useLingui();
   const [query, setQuery] = useState("");
+  const [standing, setStanding] = useState<Standing>("any");
+  const { pinned, togglePin } = usePinnedApps(viewer.userId);
+  const { view, choose } = useAppsView(viewer.userId);
   const builds = canBuild(viewer.role);
-  const apps = newestFirst(listed);
-  const reached = (reach: AppReach) =>
-    apps.filter((overview) => overview.reach === reach);
-  const [tab, setTab] = useState<AppReach>(
-    () => REACHES.find((reach) => reached(reach).length > 0) ?? "mine"
+  const apps = ordered(listed, pinned);
+  const reached = (tab: AppsTab) =>
+    tab === "all" ? apps : apps.filter(({ reach }) => reach === tab);
+  // The first view with Apps in it is shown first.
+  const [tab, setTab] = useState<AppsTab>(
+    () => TABS.find((each) => reached(each).length > 0) ?? "mine"
   );
-  if (apps.length === 0 && builds) {
-    return <FirstApp />;
-  }
   const asked = query.trim();
   const needle = asked.toLocaleLowerCase();
-  const found = (reach: AppReach) =>
-    reached(reach).filter(
-      ({ app }) =>
-        needle === "" || app.name.toLocaleLowerCase().includes(needle)
-    );
-  const tabName = {
+  const found = reached(tab).filter(
+    ({ app }) => needle === "" || app.name.toLocaleLowerCase().includes(needle)
+  );
+  const shown = found.filter(
+    ({ app }) => standing === "any" || statusOf(app) === standing
+  );
+  const tabName: Record<AppsTab, string> = {
     mine: t`My apps`,
     shared: t`Shared apps`,
     company: t`Company apps`,
+    all: t`All apps`,
   };
+  const none: Record<AppsTab, string> = {
+    mine: t`You have no apps of your own yet.`,
+    shared: t`No one has shared an app with you yet.`,
+    company: t`Your company has no apps here yet.`,
+    all: t`There are no apps yet.`,
+  };
+  // Said of what is true: no app by that name here at all, or apps by that
+  // name the filter leaves out, or apps the filter leaves out.
+  let empty = none[tab];
+  if (asked !== "" && found.length === 0) {
+    empty = t`No app here is called “${asked}”.`;
+  } else if (asked !== "") {
+    empty = t`The filter hides apps named “${asked}”: choose Any status.`;
+  } else if (standing !== "any" && found.length > 0) {
+    empty = t`No app here matches this filter.`;
+  }
   return (
     <CalmPage>
-      {/* Nothing at the header's end: New app is the gallery's first card. */}
       <PageHeader
-        description={
-          apps.length === 0 ? undefined : (
-            <Trans>Tools your company built with Grasp, ready to open.</Trans>
-          )
-        }
-        title={<Trans>Apps</Trans>}
-      />
-      {apps.length === 0 ? (
-        <Empty size="lg">
-          <EmptyHeader>
-            <EmptyMedia illustration="nothing" />
-            <EmptyTitle>{t`No Apps yet`}</EmptyTitle>
-          </EmptyHeader>
-        </Empty>
-      ) : (
-        <PillTabs
-          label={t`Apps`}
-          onChange={setTab}
-          tabs={REACHES.map((reach) => ({
-            value: reach,
-            label: tabName[reach],
-          }))}
-          trailing={
+        actions={
+          <div {...stylex.props(styles.actions)}>
             <InputGroup style={styles.search}>
               <InputGroupAddon>
                 <Icon icon={SearchIcon} />
               </InputGroupAddon>
               <InputGroupInput
-                aria-label={t`Search the Apps`}
+                aria-label={t`Search apps`}
                 onValueChange={(value: string) => {
                   setQuery(value);
                 }}
@@ -373,17 +234,71 @@ export const AppsOverview = ({
                 value={query}
               />
             </InputGroup>
-          }
-          value={tab}
-        >
-          <AppsTab
-            apps={found(tab)}
-            asked={asked}
-            builds={builds}
-            reach={tab}
-          />
-        </PillTabs>
-      )}
+            {builds ? (
+              <Button asChild shape="pill" variant="default">
+                <Link to="/apps/new">
+                  <Icon icon={PlusIcon} />
+                  {t`New app`}
+                </Link>
+              </Button>
+            ) : null}
+          </div>
+        }
+        style={calmPageStyles.heading}
+        title={t`Apps`}
+      />
+      <PillTabs
+        label={t`Which apps`}
+        onChange={setTab}
+        style={styles.bar}
+        tabs={TABS.map((each) => ({ value: each, label: tabName[each] }))}
+        trailing={
+          <div {...stylex.props(styles.tools)}>
+            <StandingFilter onChange={setStanding} value={standing} />
+            <ToggleGroup
+              aria-label={t`Show apps as`}
+              onValueChange={(value) => {
+                const [next] = value;
+                if (next === "grid" || next === "list") {
+                  choose(next);
+                }
+              }}
+              value={[view]}
+            >
+              <ToggleGroupItem
+                aria-label={t({
+                  message: "Grid",
+                  context: "apps laid out as tiles",
+                })}
+                value="grid"
+              >
+                <Icon icon={LayoutGridIcon} />
+              </ToggleGroupItem>
+              <ToggleGroupItem
+                aria-label={t({
+                  message: "List",
+                  context: "apps laid out as rows",
+                })}
+                value="list"
+              >
+                <Icon icon={ListIcon} />
+              </ToggleGroupItem>
+            </ToggleGroup>
+          </div>
+        }
+        value={tab}
+      >
+        <AppTiles
+          apps={shown}
+          empty={<p {...stylex.props(styles.none)}>{empty}</p>}
+          onPin={(app) => {
+            togglePin(app);
+          }}
+          pinned={pinned}
+          view={view}
+          viewer={viewer}
+        />
+      </PillTabs>
     </CalmPage>
   );
 };

@@ -271,17 +271,18 @@ describe("New app", () => {
     });
   });
 
-  it("takes an example from Apps into the box without starting a chat", async () => {
+  it("opens New app from Apps and takes an example into the box without starting a chat", async () => {
     const { router, sent } = await show("/apps", "builder");
-    const example = [...document.links].find((item) =>
-      item.textContent.startsWith("Track open quotes")
+    const opener = [...document.links].find(
+      (item) => item.textContent === "New app"
     );
     await act(async () => {
-      example?.click();
+      opener?.click();
       await Promise.resolve();
     });
     await settle();
     expect(router.state.location.href).toBe("/apps/new");
+    await press("Track open quotes");
     expect(promptBox().textContent).toContain("every open quote");
     await press("Onboard new hires");
     expect(promptBox().textContent).toContain("their checklist");
@@ -354,6 +355,8 @@ describe("New app", () => {
   it("takes a reader back to the Apps they can open", async () => {
     const { router } = await show("/apps/new", "user");
     expect(router.state.location.pathname).toBe("/apps");
-    expect(document.body.textContent).toContain("No Apps yet");
+    expect(document.body.textContent).toContain(
+      "You have no apps of your own yet."
+    );
   });
 });

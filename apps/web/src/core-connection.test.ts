@@ -513,7 +513,7 @@ describe("the tab's one connection to core", () => {
     });
   });
 
-  it("stops every frame when the person signs out, and forgets the chat link they opened in the tab and what they typed and didn't send, so whoever signs in next isn't offered either", async () => {
+  it("stops every frame when the person signs out, and forgets the chat link they opened in the tab, what they typed and didn't send and the chats and apps they pinned, so whoever signs in next isn't offered either", async () => {
     vi.stubGlobal(
       "fetch",
       vi.fn(async () => await Promise.resolve(new Response("{}")))
@@ -526,6 +526,8 @@ describe("the tab's one connection to core", () => {
     localStorage.setItem(draft, JSON.stringify({ text: "Who owes us?" }));
     const pins = "grasp.chat.pins:one";
     localStorage.setItem(pins, JSON.stringify(["chat-1"]));
+    const appPins = "grasp.apps.pins:one";
+    localStorage.setItem(appPins, JSON.stringify(["app-1"]));
     const kept = pendingChatLink();
 
     await signOut(core);
@@ -536,11 +538,13 @@ describe("the tab's one connection to core", () => {
       after: pendingChatLink(),
       draft: localStorage.getItem(draft),
       pins: localStorage.getItem(pins),
+      appPins: localStorage.getItem(appPins),
     }).toStrictEqual({
       kept: "their-chat-link-secret",
       after: undefined,
       draft: null,
       pins: null,
+      appPins: null,
     });
     expect(frame.told).toStrictEqual(["signed-out"]);
     expect(ended).toStrictEqual(["page reloads"]);

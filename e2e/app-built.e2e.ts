@@ -45,15 +45,10 @@ test("a builder makes an App from what they want done, shares it with their team
   const page = await pageOf(builder);
   const core = coreAnswers(page);
 
-  // The gallery opens a dedicated chat for planning the App. Only Build it
+  // New app on the Apps page opens a dedicated chat for planning the App. Only Build it
   // creates the App and hands the conversation over to its workspace.
   await page.goto("/apps");
-  await page
-    .getByRole("link", {
-      name: "New app Describe it and Grasp builds it.",
-      exact: true,
-    })
-    .click();
+  await page.getByRole("link", { name: "New app", exact: true }).click();
   await expect(page).toHaveURL(/\/apps\/new$/u);
   const ask = page.getByRole("textbox", { name: "New app", exact: true });
   await ask.fill(opener);
