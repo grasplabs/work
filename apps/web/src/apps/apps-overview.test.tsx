@@ -429,7 +429,7 @@ describe(AppsOverview, () => {
     ]);
   });
 
-  it("shows a name too long for its tile in full the first time its link has focus", async () => {
+  it("keeps each name on one line, a name too long for its tile giving its whole self as the link's title", async () => {
     const long =
       "Stock count for the warehouse in Rotterdam and the shop floor";
     // The page lays nothing out here: a link's words run past its box
@@ -466,20 +466,15 @@ describe(AppsOverview, () => {
       overview("Fleet log", "2026-10-02T08:00:00.000Z", true),
     ]);
 
-    await act(async () => {
-      document.body.dispatchEvent(
-        new KeyboardEvent("keydown", { key: "Tab", bubbles: true })
-      );
-      placeOf(long).querySelector("a")?.focus();
-      await Promise.resolve();
-    });
-    await settled();
-
     expect(
-      [...document.querySelectorAll('[role="tooltip"]:not([hidden])')].map(
-        (tip) => tip.textContent
-      )
-    ).toStrictEqual([long]);
+      places().map((place) => {
+        const link = place.querySelector("a");
+        return { says: link?.textContent, title: link?.getAttribute("title") };
+      })
+    ).toStrictEqual([
+      { says: "Fleet log", title: null },
+      { says: long, title: long },
+    ]);
   });
 
   it("copies an App's address from its menu", async () => {
