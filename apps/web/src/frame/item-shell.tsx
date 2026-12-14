@@ -109,15 +109,12 @@ export const ItemBar = ({
       actions={actions}
       center={middle}
       crumbs={crumbs ?? [back, { label: name }]}
-      status={middle === undefined ? undefined : status}
+      status={status}
       // Where it stands gives way to its actions where the bar is narrow.
       trailing={
-        <>
-          {state === undefined ? null : (
-            <span {...stylex.props(styles.state)}>{state}</span>
-          )}
-          {middle === undefined ? status : null}
-        </>
+        state === undefined ? null : (
+          <span {...stylex.props(styles.state)}>{state}</span>
+        )
       }
     />
   </>

@@ -547,4 +547,99 @@ describe("the preview's controls", () => {
       publishInEnd: true,
     });
   });
+
+  it("balances centered bars without actions, keeps collapsed sidebar triggers reachable, and places uncentered status with the breadcrumb", async () => {
+    await rendered(() => (
+      <SidebarProvider defaultOpen={false}>
+        <ItemShell
+          bar={
+            <ItemBar
+              back={{ label: "Apps", to: "/apps" }}
+              middle={
+                <PreviewControls
+                  at="/"
+                  onPage={() => {}}
+                  onReload={() => {}}
+                  opens="/apps/desk/draft"
+                  pages={pages}
+                  width="desktop"
+                />
+              }
+              name="Blockworld"
+            />
+          }
+        >
+          <div />
+        </ItemShell>
+      </SidebarProvider>
+    ));
+
+    const centeredHeader = document.querySelector<HTMLElement>(
+      '[data-slot="app-shell-header"]'
+    );
+    const centeredStart = centeredHeader?.querySelector(
+      '[data-slot="site-header-start"]'
+    );
+    const trigger = centeredHeader?.querySelector(
+      '[data-slot="sidebar-trigger"]'
+    );
+    const centeredOnly = {
+      slots: [...(centeredHeader?.children ?? [])].map((child) =>
+        child instanceof HTMLElement ? child.dataset.slot : undefined
+      ),
+      triggerReachable:
+        inside(centeredStart, trigger) && trigger?.closest("[inert]") === null,
+    };
+
+    takenDown();
+
+    await rendered(() => (
+      <SidebarProvider defaultOpen>
+        <ItemShell
+          bar={
+            <ItemBar
+              actions={<button type="button">Settings</button>}
+              back={{ label: "Apps", to: "/apps" }}
+              name="Blockworld"
+              status={<output>Updating…</output>}
+            />
+          }
+        >
+          <div />
+        </ItemShell>
+      </SidebarProvider>
+    ));
+
+    const uncenteredHeader = document.querySelector<HTMLElement>(
+      '[data-slot="app-shell-header"]'
+    );
+    const uncenteredStart = uncenteredHeader?.querySelector(
+      '[data-slot="site-header-start"]'
+    );
+    const uncenteredEnd = uncenteredHeader?.querySelector(
+      '[data-slot="site-header-end"]'
+    );
+    const status = uncenteredHeader?.querySelector("output");
+
+    expect({
+      centeredOnly,
+      statusWithoutCenter: {
+        slots: [...(uncenteredHeader?.children ?? [])].map((child) =>
+          child instanceof HTMLElement ? child.dataset.slot : undefined
+        ),
+        statusInStart: inside(uncenteredStart, status),
+        statusInEnd: inside(uncenteredEnd, status),
+      },
+    }).toStrictEqual({
+      centeredOnly: {
+        slots: ["site-header-start", "site-header-center", "site-header-end"],
+        triggerReachable: true,
+      },
+      statusWithoutCenter: {
+        slots: ["site-header-start", "site-header-end"],
+        statusInStart: true,
+        statusInEnd: false,
+      },
+    });
+  });
 });

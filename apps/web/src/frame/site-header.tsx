@@ -31,11 +31,11 @@ import type { ComponentPropsWithRef, ReactElement, ReactNode } from "react";
 import { useOwnSidebarTrigger } from "./header-presence.tsx";
 import { UnmarkedLink } from "./unmarked-link.tsx";
 
-// The shell's bar container (item-shell.tsx): below 42rem a 3-column centered
-// bar falls back to flex spacing so long titles and actions never collide;
-// below 30rem (a phone's bar) centered preview controls hide completely.
+// The shell's bar container (item-shell.tsx): the 3-column centered grid stays
+// active down to 30rem (so 1280-1344px laptops with a docked chat keep true
+// centering without a mid-width jump); below 30rem (a phone's bar) centered
+// preview controls hide and the bar switches to flex spacing.
 const BAR = "@container bar";
-const NARROW_CENTERED = `${BAR} (width < 42rem)`;
 const PHONE_BAR = `${BAR} (width < 30rem)`;
 
 // The sidebar folded away, read from the sidebar's attributes alone (matches
@@ -104,22 +104,31 @@ const styles = stylex.create({
     },
   },
   // With centered controls, a 3-column grid places them at exact geometric
-  // center of the bar across wide widths while equal outer padding keeps the
+  // center of the bar down to 30rem while equal outer padding keeps the
   // center invariant to a collapsed chat button (`barEndRoom` sits inside the
   // end track). `minmax(min-content, 1fr)` on the end track stays symmetric
   // with `minmax(0, 1fr)` on the start whenever the actions fit half the
   // remaining width, and freezes at its content width before any collision.
-  // Below 42rem it falls back to flex spacing without overlap or clipping.
+  // Below 30rem, where centered controls hide, it falls back to flex spacing.
   centeredBar: {
-    display: { default: "grid", [NARROW_CENTERED]: "flex" },
+    display: { default: "grid", [PHONE_BAR]: "flex" },
     gridTemplateColumns: {
       default: "minmax(0, 1fr) auto minmax(min-content, 1fr)",
-      [NARROW_CENTERED]: null,
+      [PHONE_BAR]: null,
     },
-    justifyContent: { default: null, [NARROW_CENTERED]: "space-between" },
+    justifyContent: { default: null, [PHONE_BAR]: "space-between" },
     paddingInlineEnd: {
       default: size.appShellPageInline,
-      [NARROW_CENTERED]: `calc(${size.appShellPageInline} + ${appShellVars.barEndRoom})`,
+      [PHONE_BAR]: `calc(${size.appShellPageInline} + ${appShellVars.barEndRoom})`,
+    },
+  },
+  // When the sidebar trigger shows in the bar (folded or narrow window), give
+  // the start track at least the trigger's own width so the toggle can never
+  // collapse into the centered controls while the breadcrumb still truncates.
+  centeredBarWithTrigger: {
+    gridTemplateColumns: {
+      default: `minmax(${size.sidebarIconButton}, 1fr) auto minmax(min-content, 1fr)`,
+      [PHONE_BAR]: null,
     },
   },
   start: {
@@ -131,11 +140,14 @@ const styles = stylex.create({
     minWidth: 0,
   },
   centeredStart: {
-    justifySelf: { default: "stretch", [NARROW_CENTERED]: null },
+    justifySelf: { default: "stretch", [PHONE_BAR]: null },
     flexGrow: {
       default: 0,
       [PHONE_BAR]: 1,
     },
+  },
+  centeredStartWithTrigger: {
+    minWidth: { default: size.sidebarIconButton, [PHONE_BAR]: 0 },
   },
   where: {
     display: "flex",
@@ -192,7 +204,7 @@ const styles = stylex.create({
     display: { default: "flex", [PHONE_BAR]: "none" },
     alignItems: "center",
     justifyContent: "center",
-    justifySelf: { default: "center", [NARROW_CENTERED]: null },
+    justifySelf: { default: "center", [PHONE_BAR]: null },
     flexShrink: 0,
     minWidth: 0,
   },
@@ -201,31 +213,47 @@ const styles = stylex.create({
     flexShrink: 0,
     alignItems: "center",
     justifyContent: "flex-end",
-    columnGap: space["2"],
     minWidth: 0,
     marginInlineStart: "auto",
   },
   centeredEnd: {
-    justifySelf: { default: "stretch", [NARROW_CENTERED]: null },
+    justifySelf: { default: "stretch", [PHONE_BAR]: null },
     marginInlineStart: 0,
     paddingInlineEnd: {
       default: appShellVars.barEndRoom,
-      [NARROW_CENTERED]: 0,
+      [PHONE_BAR]: 0,
     },
   },
+  // An empty end track still balances the 3-column grid and reserves
+  // `barEndRoom`, then hides on phone flex bars so there is no phantom gap.
+  emptyCenteredEnd: {
+    display: { default: "flex", [PHONE_BAR]: "none" },
+  },
   // What it is doing takes only the room left over in the end track, never
-  // pushing the centered controls or squeezing the name: it counts for
-  // nothing as the grid track is measured.
+  // pushing the centered controls or squeezing the name. An idle live region
+  // (`:empty` child) takes 0px with no phantom gap; while active it keeps
+  // `size.iconSm` (16px) plus an 8px gap so the spinner/icon never clips
+  // while long status text still counts for 0px (`contain: "inline-size"`).
   endStatus: {
     display: "flex",
     alignItems: "center",
     justifyContent: "flex-end",
-    flexGrow: { default: 1, [NARROW_CENTERED]: 0 },
+    flexGrow: { default: 1, [PHONE_BAR]: 0 },
     flexShrink: 1,
-    flexBasis: { default: 0, [NARROW_CENTERED]: "auto" },
-    minWidth: 0,
+    flexBasis: { default: 0, [PHONE_BAR]: "auto" },
+    minWidth: {
+      default: 0,
+      ":has(> :not(:empty))": size.iconSm,
+    },
     overflowX: "clip",
-    contain: { default: "inline-size", [NARROW_CENTERED]: "none" },
+    contain: { default: "inline-size", [PHONE_BAR]: "none" },
+  },
+  // Reserve an 8px gap before actions only while the status region is non-empty.
+  endStatusGap: {
+    marginInlineEnd: {
+      default: 0,
+      ":has(> :not(:empty))": space["2"],
+    },
   },
   actions: {
     display: "flex",
@@ -460,6 +488,39 @@ const DesktopStep = ({ crumb, last }: { crumb: Crumb; last: boolean }) => {
   return <span {...stylex.props(styles.step)}>{crumb.label}</span>;
 };
 
+/** The breadcrumb trail: phone form under 640px, full path otherwise. */
+const HeaderTrail = ({
+  crumbs,
+  label,
+  phone,
+}: {
+  crumbs: readonly Crumb[];
+  label: string;
+  phone: boolean;
+}) => {
+  const page = crumbs.at(-1);
+  if (phone && page !== undefined) {
+    return <PhoneTrail label={label} page={page.label} step={crumbs.at(-2)} />;
+  }
+  if (crumbs.length === 0) {
+    return null;
+  }
+  return (
+    <Breadcrumb aria-label={label}>
+      <BreadcrumbList>
+        {crumbs.map((crumb, index) => (
+          <Fragment key={`${crumb.label}-${String(index)}`}>
+            {index > 0 ? <BreadcrumbSeparator>/</BreadcrumbSeparator> : null}
+            <BreadcrumbItem>
+              <DesktopStep crumb={crumb} last={index === crumbs.length - 1} />
+            </BreadcrumbItem>
+          </Fragment>
+        ))}
+      </BreadcrumbList>
+    </Breadcrumb>
+  );
+};
+
 /**
  * The top bar for full-canvas item views (App viewer/workspace and
  * Workflow editor): the page's crumbs (the last is the page itself), where
@@ -485,7 +546,7 @@ export const SiteHeader = ({
   trailing?: ReactNode;
   /** Controls centered horizontally across the bar (such as preview controls). */
   center?: ReactNode;
-  /** Live status shown in the end track beside `actions` when `center` is present. */
+  /** Live status: in the end track beside `actions` when `center` is present, otherwise after `trailing`. */
   status?: ReactNode;
 }) => {
   useOwnSidebarTrigger();
@@ -493,57 +554,40 @@ export const SiteHeader = ({
   const phone = usePhone();
   const { isMobile, state } = useSidebar();
   const away = isMobile || state === "collapsed";
-  const page = crumbs.at(-1);
-  const parents = crumbs.slice(0, -1);
   const centered = center !== undefined;
-  const hasEnd = actions !== undefined || status !== undefined;
-
-  let trail: ReactNode = null;
-  if (phone && page !== undefined) {
-    trail = (
-      <PhoneTrail
-        label={words.breadcrumb.name}
-        page={page.label}
-        step={parents.at(-1)}
-      />
-    );
-  } else if (crumbs.length > 0) {
-    trail = (
-      <Breadcrumb aria-label={words.breadcrumb.name}>
-        <BreadcrumbList>
-          {crumbs.map((crumb, index) => {
-            const last = index === crumbs.length - 1;
-            return (
-              <Fragment key={`${crumb.label}-${String(index)}`}>
-                {index > 0 ? (
-                  <BreadcrumbSeparator>/</BreadcrumbSeparator>
-                ) : null}
-                <BreadcrumbItem>
-                  <DesktopStep crumb={crumb} last={last} />
-                </BreadcrumbItem>
-              </Fragment>
-            );
-          })}
-        </BreadcrumbList>
-      </Breadcrumb>
-    );
-  }
+  const endStatus = centered ? status : undefined;
+  const startStatus = centered ? undefined : status;
+  const hasEndContent = actions !== undefined || endStatus !== undefined;
+  const hasEnd = centered || hasEndContent;
 
   return (
     <header
       data-slot="app-shell-header"
-      {...stylex.props(styles.bar, centered && styles.centeredBar)}
+      {...stylex.props(
+        styles.bar,
+        centered && styles.centeredBar,
+        centered && away && styles.centeredBarWithTrigger
+      )}
     >
       <div
         data-slot="site-header-start"
-        {...stylex.props(styles.start, centered && styles.centeredStart)}
+        {...stylex.props(
+          styles.start,
+          centered && styles.centeredStart,
+          centered && away && styles.centeredStartWithTrigger
+        )}
       >
         <span inert={!away} {...stylex.props(styles.trigger)}>
           <SidebarTrigger />
         </span>
         <div {...stylex.props(styles.where)}>
-          {trail}
+          <HeaderTrail
+            crumbs={crumbs}
+            label={words.breadcrumb.name}
+            phone={phone}
+          />
           {trailing}
+          {startStatus}
         </div>
       </div>
       {centered ? (
@@ -554,10 +598,21 @@ export const SiteHeader = ({
       {hasEnd ? (
         <div
           data-slot="site-header-end"
-          {...stylex.props(styles.end, centered && styles.centeredEnd)}
+          {...stylex.props(
+            styles.end,
+            centered && styles.centeredEnd,
+            centered && !hasEndContent && styles.emptyCenteredEnd
+          )}
         >
-          {status === undefined ? null : (
-            <div {...stylex.props(styles.endStatus)}>{status}</div>
+          {endStatus === undefined ? null : (
+            <div
+              {...stylex.props(
+                styles.endStatus,
+                actions !== undefined && styles.endStatusGap
+              )}
+            >
+              {endStatus}
+            </div>
           )}
           {actions === undefined ? null : (
             <div {...stylex.props(styles.actions)}>{actions}</div>
