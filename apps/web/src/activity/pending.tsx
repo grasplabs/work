@@ -203,7 +203,7 @@ export const objectOf = (
     const app = appName(directory, object.appId);
     const path = functionName ?? object.function;
     return i18n._(
-      msg`Calls ${ph({ path })} of ${ph({ app })}. Each run can read or change whatever that function reads or changes in the App, as the person it runs for`
+      msg`Calls ${ph({ path })} of ${ph({ app })}. Each run can read or change whatever that function reads or changes in the app, as the person it runs for`
     );
   }
   if (object.type === "app") {
@@ -234,8 +234,8 @@ export const objectOf = (
     const teamNames = formatList(named.map((id) => teamName(directory, id)));
     return i18n._(
       msg`${plural(count, {
-        one: `Company Brain, read only. This App can recall what everyone in the company may read and what the team ${teamNames} may read, as far as the person it works for is in that team, and look up the entities and memories everyone in the company may read. Only people in that team can use it, its owner and admins too. It can never write to the Brain. Every read is recorded`,
-        other: `Company Brain, read only. This App can recall what everyone in the company may read and what the teams ${teamNames} may read, as far as the person it works for is in them, and look up the entities and memories everyone in the company may read. Only people in all of them can use it, its owner and admins too. It can never write to the Brain. Every read is recorded`,
+        one: `Company Brain, read only. This app can recall what everyone in the company may read and what the team ${teamNames} may read, as far as the person it works for is in that team, and look up the entities and memories everyone in the company may read. Only people in that team can use it, its owner and admins too. It can never write to the Brain. Every read is recorded`,
+        other: `Company Brain, read only. This app can recall what everyone in the company may read and what the teams ${teamNames} may read, as far as the person it works for is in them, and look up the entities and memories everyone in the company may read. Only people in all of them can use it, its owner and admins too. It can never write to the Brain. Every read is recorded`,
       })}`
     );
   }
@@ -304,7 +304,7 @@ export const reviewedVersionText = (
   return reviewedLabel(request, directory) ?? i18n._(msg`None live`);
 };
 
-const versionChanged = msg`Another version of this App was published since this list was read. The list now shows it: review that version, then approve again.`;
+const versionChanged = msg`Another version of this app was published since this list was read. The list now shows it: review that version, then approve again.`;
 
 /**
  * Grants `request` for `version`, the one the admin reviewed. Core refuses

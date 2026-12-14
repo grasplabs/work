@@ -147,23 +147,23 @@ export const actionWordList: readonly ActionWords[] = [
   },
   {
     action: "chat.app_call.confirmed",
-    text: msg`Confirmed a write to an App`,
+    text: msg`Confirmed a write to an app`,
   },
   {
     action: "chat.app_call.ended",
-    text: msg`Carried out a confirmed write to an App, or failed to`,
+    text: msg`Carried out a confirmed write to an app, or failed to`,
   },
   {
     action: "chat.app_call.lapsed",
-    text: msg`Ended a held write to an App nobody confirmed within a day`,
+    text: msg`Ended a held write to an app nobody confirmed within a day`,
   },
   {
     action: "chat.app_call.withdrawn",
-    text: msg`Withdrew a held write to an App, as something its chat read was erased`,
+    text: msg`Withdrew a held write to an app, as something its chat read was erased`,
   },
   {
     action: "chat.app_call.declined",
-    text: msg`Declined a write to an App`,
+    text: msg`Declined a write to an app`,
   },
   {
     action: "chat.apps_deleted",
@@ -208,12 +208,12 @@ export const actionWordList: readonly ActionWords[] = [
     text: msg`Changed whether Grasp staff may sign in`,
   },
   { action: "app.data.read", text: msg`Read records of a sensitive table` },
-  { action: "app.call", text: msg`Called another App` },
-  { action: "app.called", text: msg`Was called by another App` },
-  { action: "app.member.added", text: msg`Added a member to an App` },
+  { action: "app.call", text: msg`Called another app` },
+  { action: "app.called", text: msg`Was called by another app` },
+  { action: "app.member.added", text: msg`Added a member to an app` },
   {
     action: "app.member.refused",
-    text: msg`Was refused adding a member to an App`,
+    text: msg`Was refused adding a member to an app`,
   },
   // No longer recorded (pages need no approval), but past records stay.
   { action: "app.artifact.approved", text: msg`Approved a page's code` },
@@ -223,31 +223,31 @@ export const actionWordList: readonly ActionWords[] = [
   },
   {
     action: "app.artifact.refused",
-    text: msg`A page was refused the App's data`,
+    text: msg`A page was refused the app's data`,
   },
   {
     action: "app.output.classified",
-    text: msg`Changed whether an App's data goes to code outside Grasp`,
+    text: msg`Changed whether an app's data goes to code outside Grasp`,
   },
-  { action: "app.webhook.added", text: msg`Added a webhook to an App` },
+  { action: "app.webhook.added", text: msg`Added a webhook to an app` },
   {
     action: "app.webhook.approved",
-    text: msg`Let an App's data go to a webhook`,
+    text: msg`Let an app's data go to a webhook`,
   },
   {
     action: "app.webhook.removed",
-    text: msg`Removed a webhook from an App`,
+    text: msg`Removed a webhook from an app`,
   },
   {
     action: "app.webhook.undeliverable",
-    text: msg`Gave up sending an App's event to a webhook`,
+    text: msg`Gave up sending an app's event to a webhook`,
   },
   {
     action: "webhook.call",
     // Recorded for refusals and failures too, as a channel call is.
-    text: msg`Sent an App's event to a webhook`,
+    text: msg`Sent an app's event to a webhook`,
   },
-  { action: "app", text: msg`Changed an App` },
+  { action: "app", text: msg`Changed an app` },
   { action: "session.ended", text: msg`Signed out a device` },
   { action: "organization.renamed", text: msg`Renamed the organization` },
   {
@@ -506,10 +506,10 @@ export const actionWordList: readonly ActionWords[] = [
     action: "agent.adopted",
     text: msg`Took on an agent offered to the company`,
   },
-  { action: "agent.app.changed", text: msg`Changed an App an agent may use` },
+  { action: "agent.app.changed", text: msg`Changed an app an agent may use` },
   {
     action: "agent.apps.worked_out",
-    text: msg`Asked Grasp which Apps an agent needs`,
+    text: msg`Asked Grasp which apps an agent needs`,
   },
   { action: "agent.changed", text: msg`Changed an agent` },
   {
@@ -811,7 +811,7 @@ export const actionWordList: readonly ActionWords[] = [
   { action: "draft.discarded", text: msg`Discarded a draft` },
   { action: "draft", text: msg`Changed a draft` },
   // An App's data stores, and what a version's schema did to its records.
-  { action: "store.reset", text: msg`Reset an App's data` },
+  { action: "store.reset", text: msg`Reset an app's data` },
   {
     action: "store.delete_refused",
     text: msg`Was refused deleting a data store`,
@@ -900,114 +900,114 @@ export const actionWordList: readonly ActionWords[] = [
   },
   { action: "admin.brain.action", text: msg`Acted on the Brain's report` },
   // Apps: made, changed, released, and what their code and data did.
-  { action: "app.created", text: msg`Created an App` },
-  { action: "app.committed", text: msg`Saved changes to an App` },
-  { action: "app.updated", text: msg`Changed an App's settings` },
-  { action: "app.removed", text: msg`Removed an App` },
-  { action: "app.restored", text: msg`Restored an App` },
-  { action: "app.preview.reset", text: msg`Reset an App's preview` },
-  { action: "app.member.removed", text: msg`Removed a member from an App` },
+  { action: "app.created", text: msg`Created an app` },
+  { action: "app.committed", text: msg`Saved changes to an app` },
+  { action: "app.updated", text: msg`Changed an app's settings` },
+  { action: "app.removed", text: msg`Removed an app` },
+  { action: "app.restored", text: msg`Restored an app` },
+  { action: "app.preview.reset", text: msg`Reset an app's preview` },
+  { action: "app.member.removed", text: msg`Removed a member from an app` },
   {
     action: "app.integration.added",
-    text: msg`Added an integration to an App`,
+    text: msg`Added an integration to an app`,
   },
   {
     action: "app.integration.removed",
-    text: msg`Removed an integration from an App`,
+    text: msg`Removed an integration from an app`,
   },
-  { action: "app.link_opened", text: msg`Opened a link from an App's page` },
-  { action: "app.link_set", text: msg`Set a link of an App's own` },
-  { action: "app.blueprint.marked", text: msg`Saved an App as a blueprint` },
+  { action: "app.link_opened", text: msg`Opened a link from an app's page` },
+  { action: "app.link_set", text: msg`Set a link of an app's own` },
+  { action: "app.blueprint.marked", text: msg`Saved an app as a blueprint` },
   {
     action: "app.blueprint.unmarked",
-    text: msg`Stopped offering an App as a blueprint`,
+    text: msg`Stopped offering an app as a blueprint`,
   },
-  { action: "app.blueprint.updated", text: msg`Updated an App's blueprint` },
-  { action: "app.release.sealed", text: msg`Sealed a release of an App` },
-  { action: "app.release.held", text: msg`Held a release of an App` },
+  { action: "app.blueprint.updated", text: msg`Updated an app's blueprint` },
+  { action: "app.release.sealed", text: msg`Sealed a release of an app` },
+  { action: "app.release.held", text: msg`Held a release of an app` },
   {
     action: "app.release.hold_released",
-    text: msg`Let a held release of an App go out`,
+    text: msg`Let a held release of an app go out`,
   },
-  { action: "app.release.revoked", text: msg`Revoked a release of an App` },
+  { action: "app.release.revoked", text: msg`Revoked a release of an app` },
   {
     action: "app.release.deleted",
-    text: msg`Deleted an old release of an App`,
+    text: msg`Deleted an old release of an app`,
   },
-  { action: "app.version.built", text: msg`Built a version of an App` },
+  { action: "app.version.built", text: msg`Built a version of an app` },
   {
     action: "app.version.publish_failed",
-    text: msg`Publishing a version of an App failed`,
+    text: msg`Publishing a version of an app failed`,
   },
   {
     action: "app.version.unfinished",
-    text: msg`Published a version of an App only in part`,
+    text: msg`Published a version of an app only in part`,
   },
   {
     action: "app.definition.exported",
-    text: msg`Exported an App's definition`,
+    text: msg`Exported an app's definition`,
   },
-  { action: "app.data.exported", text: msg`Exported a table of an App` },
+  { action: "app.data.exported", text: msg`Exported a table of an app` },
   {
     action: "app.data.imported",
-    text: msg`Imported rows into a table of an App`,
+    text: msg`Imported rows into a table of an app`,
   },
   {
     action: "app.data.filled",
-    text: msg`Filled in a field on an App's records`,
+    text: msg`Filled in a field on an app's records`,
   },
   {
     action: "app.data.renamed",
-    text: msg`Renamed a table or field of an App's data`,
+    text: msg`Renamed a table or field of an app's data`,
   },
   {
     action: "app.data.kept",
-    text: msg`Kept a table or field a new version of an App left out`,
+    text: msg`Kept a table or field a new version of an app left out`,
   },
   {
     action: "app.data.migrated",
-    text: msg`Rewrote an App's records with its version's migration`,
+    text: msg`Rewrote an app's records with its version's migration`,
   },
-  { action: "app.data.erased", text: msg`Erased an App's data` },
+  { action: "app.data.erased", text: msg`Erased an app's data` },
   {
     action: "app.use.refused",
-    text: msg`Refused an App's code something its manifest doesn't allow`,
+    text: msg`Refused an app's code something its manifest doesn't allow`,
   },
   {
     action: "app.people.read",
-    text: msg`An App read the organization's people`,
+    text: msg`An app read the organization's people`,
   },
   {
     action: "app.people.refused",
-    text: msg`Refused an App reading the organization's people`,
+    text: msg`Refused an app reading the organization's people`,
   },
   {
     action: "app.notification.sent",
-    text: msg`Sent a notification from an App`,
+    text: msg`Sent a notification from an app`,
   },
   {
     action: "app.notification.refused",
-    text: msg`Refused a notification from an App`,
+    text: msg`Refused a notification from an app`,
   },
   {
     action: "app.notification.abandoned",
-    text: msg`Gave up sending a notification from an App`,
+    text: msg`Gave up sending a notification from an app`,
   },
   {
     action: "app.notify_intent.unreadable",
-    text: msg`Couldn't read a notification an App asked to send`,
+    text: msg`Couldn't read a notification an app asked to send`,
   },
   {
     action: "app.resource_binding.approved",
-    text: msg`Let an App reach a resource`,
+    text: msg`Let an app reach a resource`,
   },
   {
     action: "app.resource_binding.revoked",
-    text: msg`Took back an App's reach of a resource`,
+    text: msg`Took back an app's reach of a resource`,
   },
   // No longer recorded (the portable host was removed), but past records stay.
-  { action: "app.token.issued", text: msg`Issued a token to an App` },
-  { action: "app.portable.called", text: msg`Called an App outside Grasp` },
+  { action: "app.token.issued", text: msg`Issued a token to an app` },
+  { action: "app.portable.called", text: msg`Called an app outside Grasp` },
   // Chats, members and teams.
   { action: "chat.renamed", text: msg`Renamed a chat` },
   { action: "chat.archived", text: msg`Archived a chat` },
@@ -1062,11 +1062,11 @@ export const actionWordList: readonly ActionWords[] = [
   },
   {
     action: "workflow.app_binding.bound",
-    text: msg`Bound a workflow to an App`,
+    text: msg`Bound a workflow to an app`,
   },
   {
     action: "workflow.app_binding.removed",
-    text: msg`Took a workflow off an App`,
+    text: msg`Took a workflow off an app`,
   },
   {
     action: "workflow.call.checked",

@@ -377,7 +377,7 @@ const AppInstructions = ({ app }: { app: ViewedApp }) => {
         <CardHeader>
           <WithInfo
             of="title"
-            info={t`What a builder’s chat about this App starts with. Only its builders read and change it.`}
+            info={t`What a builder’s chat about this app starts with. Only its builders read and change it.`}
             label={t`More about its instructions`}
           >
             <CardTitle>{t`Instructions`}</CardTitle>
@@ -387,9 +387,9 @@ const AppInstructions = ({ app }: { app: ViewedApp }) => {
           <Read part="instructions" read={read}>
             {(saved) => (
               <InstructionFileEditor
-                description={t`How this App is built and what to keep in mind when changing it.`}
+                description={t`How this app is built and what to keep in mind when changing it.`}
                 file={{ scope: "app", appId: app.id }}
-                label={t`Instructions for this App`}
+                label={t`Instructions for this app`}
                 saved={saved}
               />
             )}
@@ -450,7 +450,7 @@ const ForBuilders = ({
             <CardHeader>
               <WithInfo
                 of="title"
-                info={t`Only an admin resets an App’s data: every record goes for good, and its current version runs again with no records.`}
+                info={t`Only an admin resets an app’s data: every record goes for good, and its current version runs again with no records.`}
                 label={t`More about its data`}
               >
                 <CardTitle>{t`Its data`}</CardTitle>
@@ -467,7 +467,7 @@ const ForBuilders = ({
           <CardHeader>
             <WithInfo
               of="title"
-              info={t`An archived App is kept as it was and goes offline: nobody opens it, its triggers stop and its unfinished runs are cancelled. A builder can restore it, as a draft.`}
+              info={t`An archived app is kept as it was and goes offline: nobody opens it, its triggers stop and its unfinished runs are cancelled. A builder can restore it, as a draft.`}
               label={t`More about putting it away`}
             >
               <CardTitle>{t`Putting it away`}</CardTitle>
@@ -617,7 +617,7 @@ const GeneralForm = ({
               <Field orientation="responsive">
                 <FieldContent>
                   <WithInfo
-                    info={t`Shown with the App. It opens the App to nobody: who may use it is who it is shared with.`}
+                    info={t`Shown with the app. It opens the app to nobody: who may use it is who it is shared with.`}
                     label={t`More about who it’s for`}
                   >
                     <FieldLabel>{t`Made for`}</FieldLabel>
@@ -651,7 +651,7 @@ const GeneralForm = ({
               <Field orientation="responsive">
                 <FieldContent>
                   <WithInfo
-                    info={t`Who answers for the App: who is asked about it and decides what changes.`}
+                    info={t`Who answers for the app: who is asked about it and decides what changes.`}
                     label={t`More about the owner`}
                   >
                     <FieldTitle>
@@ -871,7 +871,7 @@ const Connections = ({
               {(integrations) =>
                 integrations.length === 0 ? (
                   <Text size="sm" color="muted">
-                    <Trans>This App doesn&apos;t use a connection yet.</Trans>
+                    <Trans>This app doesn&apos;t use a connection yet.</Trans>
                   </Text>
                 ) : (
                   <div>

@@ -371,7 +371,7 @@ const AppNotes = ({ changes }: { changes: AppReview }) => {
       {changes.files.length === 0 ? null : <Summary changes={changes} />}
       {changesData(changes, i18n) ? (
         <Alert appearance="subtle" icon={DatabaseIcon}>
-          <AlertDescription>{t`It changes the App's data: see What changes.`}</AlertDescription>
+          <AlertDescription>{t`It changes the app's data: see What changes.`}</AlertDescription>
         </Alert>
       ) : null}
       {waiting > 0 ? (

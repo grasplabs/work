@@ -209,7 +209,7 @@ const ops = {
 } as const satisfies Record<RecordChange["op"], unknown>;
 
 const sources = {
-  commit: msg({ message: "by the App", context: "a change's source" }),
+  commit: msg({ message: "by the app", context: "a change's source" }),
   cascade: msg({
     message: "with a record it referred to",
     context: "a change's source: deleted with a record it pointed at",
@@ -821,7 +821,7 @@ const RecordNotes = ({
       {stale ? (
         <Alert variant="warning">
           <AlertDescription>
-            {t`This App changed. Reload to see its current version.`}
+            {t`This app changed. Reload to see its current version.`}
           </AlertDescription>
           <AlertAction>
             <Button
@@ -1149,12 +1149,12 @@ export const TableRecords = ({
               read?.source.kind === "test"
                 ? {
                     title: t`No test data yet`,
-                    description: t`Grasp can add a few records so you can try the App.`,
+                    description: t`Grasp can add a few records so you can try the app.`,
                     action: emptyAction,
                   }
                 : {
                     title: t`No records yet`,
-                    description: t`They show here as people use the App.`,
+                    description: t`They show here as people use the app.`,
                   }
             }
             {...(pages.failure === undefined
@@ -1231,7 +1231,7 @@ export const AppData = ({
           <EmptyMedia icon={DatabaseIcon} />
           <EmptyTitle>{t`No tables`}</EmptyTitle>
           <EmptyDescription>
-            {t`The App's live version keeps no data.`}
+            {t`The app's live version keeps no data.`}
           </EmptyDescription>
         </EmptyHeader>
       </Empty>

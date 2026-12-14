@@ -266,7 +266,7 @@ const useToolSummary = (): ((call: ChatToolCall, done: boolean) => string) => {
     const binding = fieldOf(input, "binding");
     switch (tool) {
       case "createApp": {
-        return done ? t`Created the App ${name}` : t`Creating the App ${name}`;
+        return done ? t`Created the app ${name}` : t`Creating the app ${name}`;
       }
       case "readFile": {
         return done ? t`Read ${path}` : t`Reading ${path}`;
@@ -279,8 +279,8 @@ const useToolSummary = (): ((call: ChatToolCall, done: boolean) => string) => {
       }
       case "searchFiles": {
         return done
-          ? t`Searched the App's files for ${text}`
-          : t`Searching the App's files for ${text}`;
+          ? t`Searched the app's files for ${text}`
+          : t`Searching the app's files for ${text}`;
       }
       case "searchBrain": {
         return brainLineOf(input, done);
@@ -304,8 +304,8 @@ const useToolSummary = (): ((call: ChatToolCall, done: boolean) => string) => {
       return lineOf(call, done);
     }
     return done
-      ? t`Changed the App's definition`
-      : t`Changing the App's definition`;
+      ? t`Changed the app's definition`
+      : t`Changing the app's definition`;
   };
 };
 
@@ -407,7 +407,7 @@ const useCallStep = (): ((
         return t`Looked at this chat`;
       }
       case "apps": {
-        return t`Used an App`;
+        return t`Used an app`;
       }
       case "workflows": {
         return t`Used a workflow`;
@@ -528,7 +528,7 @@ const useWorkingLabel = (): ((
   return (doing, file, checking, modelWait) => {
     if (checking) {
       return t({
-        message: "Checking the App…",
+        message: "Checking the app…",
         comment:
           "Grasp checks the App it changed (its types, lint and preview) before its turn ends.",
       });

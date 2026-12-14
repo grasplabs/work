@@ -537,7 +537,7 @@ describe("Chat's start", () => {
         starters: [
           "Catch me up",
           "Draft an email",
-          "Build an App",
+          "Build an app",
           "Automate a process",
         ],
         makeHeading: false,
@@ -658,14 +658,14 @@ describe("Chat's start", () => {
     expect(starterTitles()).toStrictEqual([
       "What Grasp knows about us",
       "Connect your mail",
-      "Build your first App",
+      "Build your first app",
     ]);
     expect(asked).toStrictEqual([]);
   });
 
   it.each([
-    { title: "Build an App", archived: 1 },
-    { title: "Build your first App", archived: 0 },
+    { title: "Build an app", archived: 1 },
+    { title: "Build your first app", archived: 0 },
   ])(
     "opens New app from $title without sending",
     async ({ title, archived }) => {
@@ -936,7 +936,7 @@ describe("Chat's start", () => {
     expect(starterTitles()).toStrictEqual([
       "Catch me up",
       "Draft an email",
-      "Build an App",
+      "Build an app",
       "Automate a process",
     ]);
     await press(starter("Draft an email"));
@@ -1585,7 +1585,7 @@ describe("Chat's start", () => {
         empty: ["Dictate", "Send"],
         // Nothing to send: out of use as it says, never dimmed.
         quiet: "true",
-        menu: ["Add files or photos", "Mention an App, workflow or person"],
+        menu: ["Add files or photos", "Mention an app, workflow or person"],
         typed: ["Dictate", "Send"],
       });
     } finally {

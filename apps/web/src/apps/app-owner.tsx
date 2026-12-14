@@ -96,7 +96,7 @@ export const AppOwner = ({
       {answerers === null ? (
         <div {...stylex.props(styles.failed)}>
           <Alert appearance="subtle" variant="destructive">
-            <AlertTitle>{t`The App's owner couldn't be loaded.`}</AlertTitle>
+            <AlertTitle>{t`The app's owner couldn't be loaded.`}</AlertTitle>
           </Alert>
           <Button onClick={onRetry} size="sm" variant="outline">
             {t`Try again`}

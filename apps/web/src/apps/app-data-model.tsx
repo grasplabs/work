@@ -338,9 +338,9 @@ const NewTableDialog = ({
   const [mode, setMode] = useState<AppDataAccess>("appMembers");
   const named = identifierOf(name);
   const items: { value: AppDataAccess; label: string }[] = [
-    { value: "appMembers", label: t`Everyone who uses the App` },
+    { value: "appMembers", label: t`Everyone who uses the app` },
     { value: "owner", label: t`Only the person who added each record` },
-    { value: "appBuilders", label: t`Only the App's builders` },
+    { value: "appBuilders", label: t`Only the app's builders` },
   ];
   return (
     <Dialog onOpenChange={onOpenChange} open={open}>

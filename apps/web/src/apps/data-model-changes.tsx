@@ -482,7 +482,7 @@ const ReviewDialog = ({
           >
             {lines.length === 0 && asks === undefined ? (
               <Text>
-                <Trans>It changes no record the App holds.</Trans>
+                <Trans>It changes no record the app holds.</Trans>
               </Text>
             ) : (
               <PlanList lines={lines} />

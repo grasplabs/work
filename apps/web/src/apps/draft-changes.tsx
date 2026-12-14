@@ -132,7 +132,7 @@ export const DataChanges = ({
   if (lines.length === 0 && migrations.length === 0) {
     return (
       <Text size="sm" color="muted">
-        <Trans>The App&apos;s data stays as it is.</Trans>
+        <Trans>The app&apos;s data stays as it is.</Trans>
       </Text>
     );
   }
@@ -161,7 +161,7 @@ export const DataChanges = ({
 const objectNames = {
   connection: msg`A connection`,
   workflow: msg`A workflow`,
-  app: msg`Another App`,
+  app: msg`Another app`,
   platform: msg`The Brain`,
 } as const satisfies Record<Permission["object"]["type"], unknown>;
 
@@ -203,8 +203,8 @@ const RowRuleWords = ({ rules }: { rules: ReviewedRowRule[] }) => {
       return t`members of the team in ${field}`;
     }
     return rule.role === "builder"
-      ? t`the App's builders`
-      : t`everyone who uses the App`;
+      ? t`the app's builders`
+      : t`everyone who uses the app`;
   });
   return <>{formatList(words)}</>;
 };

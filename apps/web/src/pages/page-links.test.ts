@@ -292,7 +292,7 @@ describe("a frame's links, as the page opens them", () => {
         type: "failed",
         error: {
           code: "link.not_allowed",
-          message: "This App isn't allowed to open links to this site.",
+          message: "This app isn't allowed to open links to this site.",
         },
       },
       seen: { confirmed: [], opened: [] },
@@ -418,7 +418,7 @@ describe("a frame's links, as the page opens them", () => {
         type: "failed",
         error: {
           code: "link.not_allowed",
-          message: "This App isn't allowed to open links to this site.",
+          message: "This app isn't allowed to open links to this site.",
         },
       },
       seen: { confirmed: ["https://help.example.com"], opened: [] },

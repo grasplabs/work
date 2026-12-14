@@ -44,7 +44,7 @@ const useChoiceLabel = () => {
   return (choice: AccessChoice): string => {
     switch (choice.kind) {
       case "everyone": {
-        return t`Everyone who uses the App`;
+        return t`Everyone who uses the app`;
       }
       case "added": {
         return t`Only the person who added the record`;
@@ -58,13 +58,13 @@ const useChoiceLabel = () => {
         return t`The team in ${field}`;
       }
       case "builders": {
-        return t`Only the App's builders`;
+        return t`Only the app's builders`;
       }
       case "nobody": {
         return t`Nobody`;
       }
       case "code": {
-        return t`As the App's code sets it`;
+        return t`As the app's code sets it`;
       }
       default: {
         return "";
@@ -91,8 +91,8 @@ const useRuleWords = () => {
       }
       case "role": {
         return rule.role === "builder"
-          ? t`the App's builders`
-          : t`everyone who uses the App`;
+          ? t`the app's builders`
+          : t`everyone who uses the app`;
       }
       default: {
         return "";
@@ -108,7 +108,7 @@ const useSeeSentence = () => {
   return (choice: AccessChoice, table: string, rules: DataModelRule[]) => {
     switch (choice.kind) {
       case "everyone": {
-        return t`Sam, like everyone who uses the App, sees every record in ${table}.`;
+        return t`Sam, like everyone who uses the app, sees every record in ${table}.`;
       }
       case "added": {
         return t`Sam sees only the records in ${table} that Sam added.`;
@@ -122,7 +122,7 @@ const useSeeSentence = () => {
         return t`Sam sees only the records in ${table} whose ${field} is one of Sam's teams.`;
       }
       case "builders": {
-        return t`Sam sees the records in ${table} only as one of the App's builders.`;
+        return t`Sam sees the records in ${table} only as one of the app's builders.`;
       }
       case "nobody": {
         return t`Nobody sees the records in ${table}, Sam included.`;
@@ -149,7 +149,7 @@ const useChangeSentence = () => {
   ) => {
     switch (choice.kind) {
       case "everyone": {
-        return t`Sam, like everyone who uses the App, can change any record in ${table}.`;
+        return t`Sam, like everyone who uses the app, can change any record in ${table}.`;
       }
       case "added": {
         return t`Sam can change only the records in ${table} that Sam added.`;
@@ -163,7 +163,7 @@ const useChangeSentence = () => {
         return t`Sam can change only the records in ${table} whose ${field} is one of Sam's teams.`;
       }
       case "builders": {
-        return t`Sam can change the records in ${table} only as one of the App's builders.`;
+        return t`Sam can change the records in ${table} only as one of the app's builders.`;
       }
       case "nobody": {
         return t`Nobody changes the records in ${table}, Sam included.`;

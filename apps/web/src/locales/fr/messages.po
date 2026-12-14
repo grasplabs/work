@@ -606,8 +606,8 @@ msgid "{count, plural, one {Back to the question} other {Back to the # questions
 msgstr "{count, plural, one {Revenir à la question} other {Revenir aux # questions}}"
 
 #: src/activity/pending.tsx
-msgid "{count, plural, one {Company Brain, read only. This App can recall what everyone in the company may read and what the team {teamNames} may read, as far as the person it works for is in that team, and look up the entities and memories everyone in the company may read. Only people in that team can use it, its owner and admins too. It can never write to the Brain. Every read is recorded} other {Company Brain, read only. This App can recall what everyone in the company may read and what the teams {teamNames} may read, as far as the person it works for is in them, and look up the entities and memories everyone in the company may read. Only people in all of them can use it, its owner and admins too. It can never write to the Brain. Every read is recorded}}"
-msgstr "{count, plural, one {Company Brain, en lecture seule. Cette App peut retrouver ce que tout le monde dans l’entreprise peut lire et ce que l’équipe {teamNames} peut lire, dans la mesure où la personne pour qui elle travaille fait partie de cette équipe, et consulter les entités et les souvenirs que tout le monde dans l’entreprise peut lire. Seules les personnes de cette équipe peuvent l’utiliser, son propriétaire et les administrateurs aussi. Elle ne peut jamais écrire dans le Brain. Chaque lecture est enregistrée} other {Company Brain, en lecture seule. Cette App peut retrouver ce que tout le monde dans l’entreprise peut lire et ce que les équipes {teamNames} peuvent lire, dans la mesure où la personne pour qui elle travaille en fait partie, et consulter les entités et les souvenirs que tout le monde dans l’entreprise peut lire. Seules les personnes qui font partie de toutes ces équipes peuvent l’utiliser, son propriétaire et les administrateurs aussi. Elle ne peut jamais écrire dans le Brain. Chaque lecture est enregistrée}}"
+msgid "{count, plural, one {Company Brain, read only. This app can recall what everyone in the company may read and what the team {teamNames} may read, as far as the person it works for is in that team, and look up the entities and memories everyone in the company may read. Only people in that team can use it, its owner and admins too. It can never write to the Brain. Every read is recorded} other {Company Brain, read only. This app can recall what everyone in the company may read and what the teams {teamNames} may read, as far as the person it works for is in them, and look up the entities and memories everyone in the company may read. Only people in all of them can use it, its owner and admins too. It can never write to the Brain. Every read is recorded}}"
+msgstr "{count, plural, one {Company Brain, en lecture seule. Cette app peut retrouver ce que tout le monde dans l’entreprise peut lire et ce que l’équipe {teamNames} peut lire, dans la mesure où la personne pour qui elle travaille fait partie de cette équipe, et consulter les entités et les souvenirs que tout le monde dans l’entreprise peut lire. Seules les personnes de cette équipe peuvent l’utiliser, son propriétaire et les administrateurs aussi. Elle ne peut jamais écrire dans le Brain. Chaque lecture est enregistrée} other {Company Brain, en lecture seule. Cette app peut retrouver ce que tout le monde dans l’entreprise peut lire et ce que les équipes {teamNames} peuvent lire, dans la mesure où la personne pour qui elle travaille en fait partie, et consulter les entités et les souvenirs que tout le monde dans l’entreprise peut lire. Seules les personnes qui font partie de toutes ces équipes peuvent l’utiliser, son propriétaire et les administrateurs aussi. Elle ne peut jamais écrire dans le Brain. Chaque lecture est enregistrée}}"
 
 #: src/connections/app/words.ts
 msgid "{count, plural, one {Connected account} other {Connected accounts}}"
@@ -1966,20 +1966,20 @@ msgstr "Une modification attend votre accord. Prenez d’abord une décision à 
 
 #: src/brain/opportunities-page.tsx
 msgctxt "what an opportunity could become"
-msgid "A change to an existing App"
-msgstr "Une modification d'une App existante"
+msgid "A change to an existing app"
+msgstr "Une modification d'une app existante"
 
 #: src/error-words.ts
-msgid "A change to the App's data has an error, so it wasn't published. Ask Grasp in the chat to fix it."
+msgid "A change to the app's data has an error, so it wasn't published. Ask Grasp in the chat to fix it."
 msgstr "Une modification des données de l’application contient une erreur : elle n’a donc pas été publiée. Demandez à Grasp dans le chat de la corriger."
 
 #: src/error-words.ts
-msgid "A change to the App's existing data failed its check, so it wasn't published. Ask Grasp in the chat to fix it."
+msgid "A change to the app's existing data failed its check, so it wasn't published. Ask Grasp in the chat to fix it."
 msgstr "Une modification des données existantes de l’application n’a pas passé sa vérification : elle n’a donc pas été publiée. Demandez à Grasp dans le chat de la corriger."
 
 #: src/error-words.ts
 #: src/pages/frame-failure.tsx
-msgid "A code package this App uses was found to be harmful and is now blocked. Ask Grasp in the chat to replace it."
+msgid "A code package this app uses was found to be harmful and is now blocked. Ask Grasp in the chat to replace it."
 msgstr "Un paquet de code utilisé par cette application s’est révélé malveillant et est maintenant bloqué. Demandez à Grasp dans le chat de le remplacer."
 
 #: src/apps/app-access-requests.tsx
@@ -2156,7 +2156,7 @@ msgid "A new version is uploading."
 msgstr "Import d'une version en cours."
 
 #: src/pages/page-frame.tsx
-msgid "A new version of this App is ready"
+msgid "A new version of this app is ready"
 msgstr "Une nouvelle version de cette application est prête"
 
 #: src/settings/chat-accounts.tsx
@@ -2174,7 +2174,7 @@ msgid "A number, optional"
 msgstr "Un nombre, facultatif"
 
 #: src/activity/audit-words.ts
-msgid "A page was refused the App's data"
+msgid "A page was refused the app's data"
 msgstr "Une page s’est vu refuser les données de l’application"
 
 #: src/chat/plan-card.tsx
@@ -2318,8 +2318,8 @@ msgid "A tick: yes or no"
 msgstr "Une case : oui ou non"
 
 #: src/apps/field-kinds.tsx
-msgid "A type the App's code declares"
-msgstr "Un type que déclare le code de l’App"
+msgid "A type the app's code declares"
+msgstr "Un type que déclare le code de l’app"
 
 #: src/onboarding/document-visitors.tsx
 msgid "A work instruction, maybe?"
@@ -2717,8 +2717,8 @@ msgid "Add people or teams"
 msgstr "Ajouter des personnes ou des équipes"
 
 #: src/apps/test-data.tsx
-msgid "Add realistic test data to the App, a few records for each table, so I can try it."
-msgstr "Ajoute des données de test réalistes à l’App, quelques enregistrements par table, pour que je puisse l’essayer."
+msgid "Add realistic test data to the app, a few records for each table, so I can try it."
+msgstr "Ajoute des données de test réalistes à l’app, quelques enregistrements par table, pour que je puisse l’essayer."
 
 #: src/apps/indexes-view.tsx
 msgid "Add search"
@@ -2836,7 +2836,7 @@ msgid "Added a document to an agent"
 msgstr "A ajouté un document à un agent"
 
 #: src/activity/audit-words.ts
-msgid "Added a member to an App"
+msgid "Added a member to an app"
 msgstr "A ajouté un membre à une application"
 
 #: src/activity/audit-words.ts
@@ -2844,7 +2844,7 @@ msgid "Added a shared skill to the company's skills"
 msgstr "A ajouté un skill partagé aux skills de l’entreprise"
 
 #: src/activity/audit-words.ts
-msgid "Added a webhook to an App"
+msgid "Added a webhook to an app"
 msgstr "A ajouté un webhook à une application"
 
 #: src/activity/audit-words.ts
@@ -2852,7 +2852,7 @@ msgid "Added an AI provider's key"
 msgstr "A ajouté la clé d’un fournisseur d’IA"
 
 #: src/activity/audit-words.ts
-msgid "Added an integration to an App"
+msgid "Added an integration to an app"
 msgstr "A ajouté une intégration à une application"
 
 #: src/agents/agent-apps-card.tsx
@@ -2905,7 +2905,7 @@ msgid "Address"
 msgstr "Adresse"
 
 #: src/settings/apps-address.tsx
-msgid "Address for Apps"
+msgid "Address for apps"
 msgstr "Adresse des applications"
 
 #: src/brain/interview-links.tsx
@@ -3292,16 +3292,16 @@ msgstr "Un montant dans une devise"
 
 #: src/chat/approvals.tsx
 msgctxt "a held write's App, unnamed"
-msgid "An App"
-msgstr "Une App"
+msgid "An app"
+msgstr "Une app"
 
 #: src/brain/opportunities-page.tsx
 msgctxt "what an opportunity could become"
-msgid "An App"
-msgstr "Une App"
+msgid "An app"
+msgstr "Une app"
 
 #: src/error-words.ts
-msgid "An App can only be shared with a person or a team in your company."
+msgid "An app can only be shared with a person or a team in your company."
 msgstr "Une application ne peut être partagée qu’avec une personne ou une équipe de votre entreprise."
 
 #: src/error-words.ts
@@ -3309,27 +3309,27 @@ msgid "An app is no longer yours. Turn it off and save."
 msgstr "Une app a disparu. Désactivez-la, enregistrez."
 
 #: src/activity/audit-words.ts
-msgid "An App read the organization's people"
+msgid "An app read the organization's people"
 msgstr "Une application a lu les personnes de l’organisation"
 
 #: src/chat/approvals.tsx
-msgid "An App that was removed"
-msgstr "Une App supprimée"
+msgid "An app that was removed"
+msgstr "Une app supprimée"
 
 #: src/apps/app-start.tsx
-msgid "An App that… (what it shows, and for whom)"
-msgstr "Une App qui… (ce qu'elle montre, et pour qui)"
+msgid "An app that… (what it shows, and for whom)"
+msgstr "Une app qui… (ce qu'elle montre, et pour qui)"
 
 #: src/agents/agent-apps-card.tsx
 msgid "An app to give {name}"
 msgstr "Une app à donner à {name}"
 
 #: src/apps/app-status.tsx
-msgid "An archived App is kept as it is and goes offline: nobody opens its pages, its triggers stop and its unfinished runs are cancelled. A builder can restore it later."
-msgstr "Une App archivée est conservée telle quelle et passe hors ligne : personne n'ouvre ses pages, ses déclencheurs s'arrêtent et ses exécutions inachevées sont annulées. Un créateur peut la restaurer plus tard."
+msgid "An archived app is kept as it is and goes offline: nobody opens its pages, its triggers stop and its unfinished runs are cancelled. A builder can restore it later."
+msgstr "Une app archivée est conservée telle quelle et passe hors ligne : personne n'ouvre ses pages, ses déclencheurs s'arrêtent et ses exécutions inachevées sont annulées. Un créateur peut la restaurer plus tard."
 
 #: src/apps/app-settings.tsx
-msgid "An archived App is kept as it was and goes offline: nobody opens it, its triggers stop and its unfinished runs are cancelled. A builder can restore it, as a draft."
+msgid "An archived app is kept as it was and goes offline: nobody opens it, its triggers stop and its unfinished runs are cancelled. A builder can restore it, as a draft."
 msgstr "Une application archivée est conservée telle quelle et passe hors ligne : personne ne l’ouvre, ses déclencheurs s’arrêtent et ses exécutions inachevées sont annulées. Un créateur peut la restaurer, comme brouillon."
 
 #: src/interview/start.tsx
@@ -3477,11 +3477,11 @@ msgid "Another agent is called {name}. What else should we call it?"
 msgstr "Un autre agent s'appelle déjà {name}. Comment l'appeler autrement ?"
 
 #: src/apps/draft-changes.tsx
-msgid "Another App"
-msgstr "Une autre App"
+msgid "Another app"
+msgstr "Une autre app"
 
 #: src/error-words.ts
-msgid "Another App already uses this link. Choose another."
+msgid "Another app already uses this link. Choose another."
 msgstr "Une autre application utilise déjà ce lien. Choisissez-en un autre."
 
 #: src/error-words.ts
@@ -3506,7 +3506,7 @@ msgid "Another upload is still running. Wait for it to finish, or cancel it."
 msgstr "Un autre import est encore en cours. Attendez qu’il se termine ou annulez-le."
 
 #: src/activity/pending.tsx
-msgid "Another version of this App was published since this list was read. The list now shows it: review that version, then approve again."
+msgid "Another version of this app was published since this list was read. The list now shows it: review that version, then approve again."
 msgstr "Une autre version de cette application a été publiée depuis la lecture de cette liste. La liste l’affiche maintenant : relisez cette version, puis approuvez à nouveau."
 
 #: src/error-words.ts
@@ -3739,7 +3739,7 @@ msgid "Approve all"
 msgstr "Tout approuver"
 
 #: src/binding-approvals.tsx
-msgid "Approve it on the App's settings"
+msgid "Approve it on the app's settings"
 msgstr "Approuvez-la dans les paramètres de l’application"
 
 #: src/binding-approvals.tsx
@@ -3878,7 +3878,7 @@ msgstr "Les applications ne sont pas encore configurées"
 
 #: src/pages/frame-failure.tsx
 msgid "Apps can't open in this browser"
-msgstr "Les Apps ne peuvent pas s’ouvrir dans ce navigateur"
+msgstr "Les apps ne peuvent pas s’ouvrir dans ce navigateur"
 
 #: src/pages/frame-failure.tsx
 msgid "Apps can't open yet because their address isn't set up. Ask whoever set up Grasp for your company."
@@ -3976,8 +3976,8 @@ msgid "As JSON: a value worked out from the run is {\"$expr\": \"…\"}."
 msgstr "En JSON : une valeur calculée à partir de l’exécution s’écrit {\"$expr\": \"…\"}."
 
 #: src/apps/access-view.tsx
-msgid "As the App's code sets it"
-msgstr "Comme le code de l’App le définit"
+msgid "As the app's code sets it"
+msgstr "Comme le code de l’app le définit"
 
 #: src/agents/agent-page.tsx
 msgid "As the company has it"
@@ -4068,7 +4068,7 @@ msgid "Ask for access"
 msgstr "Demander un accès"
 
 #: src/apps/app-access-requests.tsx
-msgid "Ask for access for this App"
+msgid "Ask for access for this app"
 msgstr "Demander un accès pour cette application"
 
 #: src/routes/_shell.connectors.index.tsx
@@ -4194,7 +4194,7 @@ msgid "Asked for your OK"
 msgstr "Votre accord a été demandé"
 
 #: src/activity/audit-words.ts
-msgid "Asked Grasp which Apps an agent needs"
+msgid "Asked Grasp which apps an agent needs"
 msgstr "A demandé à Grasp de quelles applications un agent a besoin"
 
 #: src/home/home-decision-body.tsx
@@ -4517,7 +4517,7 @@ msgid "Bound"
 msgstr "Lié"
 
 #: src/activity/audit-words.ts
-msgid "Bound a workflow to an App"
+msgid "Bound a workflow to an app"
 msgstr "A lié un workflow à une application"
 
 #: src/apps/resource-bindings.tsx
@@ -4612,32 +4612,32 @@ msgid "Build a short weekly summary of our key metrics"
 msgstr "Rédige un court résumé hebdomadaire de nos indicateurs clés"
 
 #: src/chat/home-starters.ts
-msgid "Build an App"
-msgstr "Créer une App"
+msgid "Build an app"
+msgstr "Créer une app"
 
 #: src/apps/app-ideas.ts
-msgid "Build an App for supplier invoices: each one's amount, due date and who approves it, and which still wait for a yes."
-msgstr "Créez une App pour les factures fournisseurs. Indiquez le montant, la date d’échéance et la personne chargée de chaque approbation, ainsi que les factures en attente."
+msgid "Build an app for supplier invoices: each one's amount, due date and who approves it, and which still wait for a yes."
+msgstr "Créez une app pour les factures fournisseurs. Indiquez le montant, la date d’échéance et la personne chargée de chaque approbation, ainsi que les factures en attente."
 
 #: src/apps/app-ideas.ts
-msgid "Build an App that lists every open quote with its client, value, owner and next step, so none goes quiet."
-msgstr "Créez une App qui recense les devis en cours avec le client, le montant, le responsable et la prochaine étape pour ne rien oublier."
+msgid "Build an app that lists every open quote with its client, value, owner and next step, so none goes quiet."
+msgstr "Créez une app qui recense les devis en cours avec le client, le montant, le responsable et la prochaine étape pour ne rien oublier."
 
 #: src/apps/app-ideas.ts
-msgid "Build an App to onboard new hires: each person's start date, their checklist, and who owns each item on it."
-msgstr "Créez une App pour accueillir les nouvelles recrues avec leur date d’arrivée, leur liste de tâches et le responsable de chaque tâche."
+msgid "Build an app to onboard new hires: each person's start date, their checklist, and who owns each item on it."
+msgstr "Créez une app pour accueillir les nouvelles recrues avec leur date d’arrivée, leur liste de tâches et le responsable de chaque tâche."
 
 #: src/chat/build-progress.tsx
 msgid "Build it"
 msgstr "Construire"
 
 #: src/chat/home-starters.ts
-msgid "Build your first App"
+msgid "Build your first app"
 msgstr "Créer votre première application"
 
 #: src/apps/apps-overview.tsx
 msgctxt "first App page heading"
-msgid "Build your first App"
+msgid "Build your first app"
 msgstr "Votre première app"
 
 #: src/labels.ts
@@ -4649,15 +4649,15 @@ msgid "Building…"
 msgstr "Construction…"
 
 #: src/settings/roles.ts
-msgid "Builds Apps and workflows, and asks for the permissions they need."
-msgstr "Crée des Apps et des workflows, et demande les autorisations nécessaires."
+msgid "Builds apps and workflows, and asks for the permissions they need."
+msgstr "Crée des apps et des workflows, et demande les autorisations nécessaires."
 
 #: src/activity/audit-words.ts
 msgid "Built a version of a workflow"
 msgstr "A construit une version d’un workflow"
 
 #: src/activity/audit-words.ts
-msgid "Built a version of an App"
+msgid "Built a version of an app"
 msgstr "A construit une version d’une application"
 
 #: src/activity/audit-words.ts
@@ -4736,7 +4736,7 @@ msgstr "Par {role}"
 
 #: src/apps/app-data.tsx
 msgctxt "a change's source"
-msgid "by the App"
+msgid "by the app"
 msgstr "par l’application"
 
 #: src/frame/ui-words.tsx
@@ -4754,15 +4754,15 @@ msgid "Called a model"
 msgstr "A appelé un modèle"
 
 #: src/activity/audit-words.ts
-msgid "Called an App outside Grasp"
+msgid "Called an app outside Grasp"
 msgstr "A appelé une application depuis l’extérieur de Grasp"
 
 #: src/activity/audit-words.ts
-msgid "Called another App"
+msgid "Called another app"
 msgstr "A appelé une autre application"
 
 #: src/activity/pending.tsx
-msgid "Calls {path} of {app}. Each run can read or change whatever that function reads or changes in the App, as the person it runs for"
+msgid "Calls {path} of {app}. Each run can read or change whatever that function reads or changes in the app, as the person it runs for"
 msgstr "Appelle {path} de {app}. Chaque exécution peut lire ou modifier ce que cette fonction lit ou modifie dans l'app, en tant que la personne pour qui elle s'exécute"
 
 #: src/brain/brain.ts
@@ -4853,8 +4853,8 @@ msgid "Cards"
 msgstr "Cartes"
 
 #: src/settings/erasures.tsx
-msgid "Cards about them without the address they signed in with can remain. Those built from documents go when an admin deletes those documents, and those an App wrote go when that App’s data is reset."
-msgstr "Les fiches la concernant sans l’adresse avec laquelle elle se connectait peuvent rester. Celles construites à partir de documents disparaissent quand un administrateur supprime ces documents, et celles qu’une App a écrites, quand les données de cette App sont réinitialisées."
+msgid "Cards about them without the address they signed in with can remain. Those built from documents go when an admin deletes those documents, and those an app wrote go when that app’s data is reset."
+msgstr "Les fiches la concernant sans l’adresse avec laquelle elle se connectait peuvent rester. Celles construites à partir de documents disparaissent quand un administrateur supprime ces documents, et celles qu’une app a écrites, quand les données de cette app sont réinitialisées."
 
 #: src/frame/ui-words.tsx
 msgctxt "what a carousel is"
@@ -4862,7 +4862,7 @@ msgid "carousel"
 msgstr "carrousel"
 
 #: src/activity/audit-words.ts
-msgid "Carried out a confirmed write to an App, or failed to"
+msgid "Carried out a confirmed write to an app, or failed to"
 msgstr "A effectué une modification confirmée dans une application, ou n’y est pas parvenu"
 
 #: src/activity/audit-words.ts
@@ -5080,15 +5080,15 @@ msgid "Changed an agent"
 msgstr "A modifié un agent"
 
 #: src/activity/audit-words.ts
-msgid "Changed an App"
+msgid "Changed an app"
 msgstr "A modifié une application"
 
 #: src/activity/audit-words.ts
-msgid "Changed an App an agent may use"
+msgid "Changed an app an agent may use"
 msgstr "A modifié une application qu’un agent peut utiliser"
 
 #: src/activity/audit-words.ts
-msgid "Changed an App's settings"
+msgid "Changed an app's settings"
 msgstr "A modifié les réglages d’une application"
 
 #: src/activity/audit-words.ts
@@ -5120,7 +5120,7 @@ msgid "Changed in another window. Open them again."
 msgstr "Modifié dans une autre fenêtre. Rouvrez-les."
 
 #: src/apps/app-workflows.tsx
-msgid "Changed in the draft: publish the App for it to start the new workflow."
+msgid "Changed in the draft: publish the app for it to start the new workflow."
 msgstr "Modifié dans le brouillon : publiez l’application pour qu’elle lance le nouveau workflow."
 
 #: src/activity/audit-words.ts
@@ -5140,8 +5140,8 @@ msgid "Changed the answer to: {question}"
 msgstr "Réponse modifiée : {question}"
 
 #: src/chat/thread.tsx
-msgid "Changed the App's definition"
-msgstr "Définition de l'App modifiée"
+msgid "Changed the app's definition"
+msgstr "Définition de l'app modifiée"
 
 #: src/activity/audit-words.ts
 msgid "Changed the Brain's records"
@@ -5208,7 +5208,7 @@ msgid "Changed what the Brain kept from a connection"
 msgstr "A modifié ce que le Brain a gardé d’une connexion"
 
 #: src/activity/audit-words.ts
-msgid "Changed whether an App's data goes to code outside Grasp"
+msgid "Changed whether an app's data goes to code outside Grasp"
 msgstr "A modifié si les données d’une application vont à du code hors de Grasp"
 
 #: src/activity/audit-words.ts
@@ -5266,8 +5266,8 @@ msgid "Changing it here couldn't load. Reload the page to try again."
 msgstr "La modification n’a pas pu se charger ici. Rechargez la page pour réessayer."
 
 #: src/chat/thread.tsx
-msgid "Changing the App's definition"
-msgstr "Modification de la définition de l'App"
+msgid "Changing the app's definition"
+msgstr "Modification de la définition de l'app"
 
 #: src/agents/agent-templates.ts
 msgid "Chase unpaid invoices"
@@ -5409,8 +5409,8 @@ msgstr "Vérification de votre export…"
 
 #. Grasp checks the App it changed (its types, lint and preview) before its turn ends.
 #: src/chat/thread.tsx
-msgid "Checking the App…"
-msgstr "Vérification de l’App…"
+msgid "Checking the app…"
+msgstr "Vérification de l’app…"
 
 #: src/frame/page-states.tsx
 msgid "Checking whether Grasp can be reached"
@@ -5541,7 +5541,7 @@ msgid "Choose one"
 msgstr "Choisissez-en un"
 
 #: src/error-words.ts
-msgid "Choose someone in your company who can open this App."
+msgid "Choose someone in your company who can open this app."
 msgstr "Choisissez une personne de votre entreprise qui peut ouvrir cette application."
 
 #: src/onboarding/setup-steps.tsx
@@ -5907,7 +5907,7 @@ msgid "Confirmed a run's held start"
 msgstr "A confirmé le démarrage en attente d’une exécution"
 
 #: src/activity/audit-words.ts
-msgid "Confirmed a write to an App"
+msgid "Confirmed a write to an app"
 msgstr "A confirmé une modification dans une application"
 
 #: src/brain/brain.ts
@@ -6553,7 +6553,7 @@ msgid "Couldn't make it"
 msgstr "Impossible de le créer"
 
 #: src/activity/audit-words.ts
-msgid "Couldn't read a notification an App asked to send"
+msgid "Couldn't read a notification an app asked to send"
 msgstr "N’a pas pu lire une notification qu’une application a demandé d’envoyer"
 
 #: src/apps/app-settings.tsx
@@ -6621,7 +6621,7 @@ msgid "Created a workflow"
 msgstr "A créé un workflow"
 
 #: src/activity/audit-words.ts
-msgid "Created an App"
+msgid "Created an app"
 msgstr "A créé une application"
 
 #: src/drafts/sharing.tsx
@@ -6629,7 +6629,7 @@ msgid "Created by you. It opens for you, the admins, and whoever it is shared wi
 msgstr "Créé par vous. Il s’ouvre pour vous, les administrateurs et les personnes avec qui il est partagé."
 
 #: src/chat/thread.tsx
-msgid "Created the App {name}"
+msgid "Created the app {name}"
 msgstr "App {name} créée"
 
 #: src/activity/audit-words.ts
@@ -6637,8 +6637,8 @@ msgid "Created the company's own connector"
 msgstr "A créé le connecteur propre à l’entreprise"
 
 #: src/chat/thread.tsx
-msgid "Creating the App {name}"
-msgstr "Création de l'App {name}"
+msgid "Creating the app {name}"
+msgstr "Création de l'app {name}"
 
 #: src/chat/package-requests.tsx
 msgctxt "an advisory's severity"
@@ -6890,7 +6890,7 @@ msgid "Declined a run's held start"
 msgstr "A refusé le démarrage en attente d’une exécution"
 
 #: src/activity/audit-words.ts
-msgid "Declined a write to an App"
+msgid "Declined a write to an app"
 msgstr "A refusé une modification dans une application"
 
 #: src/activity/audit-words.ts
@@ -7114,7 +7114,7 @@ msgid "Deleted an AI provider's key"
 msgstr "A supprimé la clé d’un fournisseur d’IA"
 
 #: src/activity/audit-words.ts
-msgid "Deleted an old release of an App"
+msgid "Deleted an old release of an app"
 msgstr "A supprimé une ancienne version d’une application"
 
 #: src/activity/audit-words.ts
@@ -7191,16 +7191,16 @@ msgid "Describe it and Grasp builds it."
 msgstr "Décrivez-la, et Grasp la construit."
 
 #: src/apps/app-start.tsx
-msgid "Describe the App"
-msgstr "Décrivez l'App"
+msgid "Describe the app"
+msgstr "Décrivez l'app"
 
 #: src/chat/global-chat.tsx
-msgid "Describe your App"
-msgstr "Décrivez votre App"
+msgid "Describe your app"
+msgstr "Décrivez votre app"
 
 #: src/apps/new-app-workspace.tsx
-msgid "Describe your App in chat."
-msgstr "Décrivez votre App dans le chat."
+msgid "Describe your app in chat."
+msgstr "Décrivez votre app dans le chat."
 
 #: src/brain/opportunities-page.tsx
 msgid "Described and seen"
@@ -7834,8 +7834,8 @@ msgid "Draft a workflow for the opportunity “{title}”."
 msgstr "Rédige un brouillon de workflow pour l’opportunité « {title} »."
 
 #: src/brain/opportunity-drafts.ts
-msgid "Draft an App for the opportunity “{title}”."
-msgstr "Rédige un brouillon d’App pour l’opportunité « {title} »."
+msgid "Draft an app for the opportunity “{title}”."
+msgstr "Rédige un brouillon d’app pour l’opportunité « {title} »."
 
 #: src/chat/home-starters.ts
 msgid "Draft an email"
@@ -8216,7 +8216,7 @@ msgid "Ended"
 msgstr "Terminé"
 
 #: src/activity/audit-words.ts
-msgid "Ended a held write to an App nobody confirmed within a day"
+msgid "Ended a held write to an app nobody confirmed within a day"
 msgstr "A mis fin à une modification retenue dans une application que personne n’a confirmée en un jour"
 
 #: src/workflows/canvas/action-picker.tsx
@@ -8376,7 +8376,7 @@ msgid "Erased a removed member"
 msgstr "A effacé un membre retiré"
 
 #: src/activity/audit-words.ts
-msgid "Erased an App's data"
+msgid "Erased an app's data"
 msgstr "A effacé les données d’une application"
 
 #: src/activity/audit-words.ts
@@ -8500,7 +8500,7 @@ msgid "Every {action} event"
 msgstr "Tout événement {action}"
 
 #: src/settings/apps-address.tsx
-msgid "Every App opens at an address below this one"
+msgid "Every app opens at an address below this one"
 msgstr "Chaque application s’ouvre à une adresse sous celle-ci"
 
 #: src/workflows/business-process.tsx
@@ -8586,8 +8586,8 @@ msgid "Every Sunday"
 msgstr "Tous les dimanches"
 
 #: src/apps/reset-test-data.tsx
-msgid "Every test record goes, for everyone who builds this App. The App's live data isn't touched."
-msgstr "Tous les enregistrements de test disparaissent, pour toutes les personnes qui construisent cette App. Les données réelles de l’App ne sont pas touchées."
+msgid "Every test record goes, for everyone who builds this app. The app's live data isn't touched."
+msgstr "Tous les enregistrements de test disparaissent, pour toutes les personnes qui construisent cette app. Les données réelles de l’app ne sont pas touchées."
 
 #: src/agents/agents-overview.tsx
 msgid "Every Thursday"
@@ -8654,8 +8654,8 @@ msgid "Everyone in {0}"
 msgstr "Tout le monde dans {0}"
 
 #: src/connections/connection-audience.tsx
-msgid "Everyone in {team} will be able to use {label} in their own chats, with everything it reaches, whatever their own permissions there, change things through it once they confirm each change, be given Apps that use it, and find in the Brain what came from it, including what was kept before. To open only part of it, connect an account that reaches only that part, or have each person connect their own."
-msgstr "Tout le monde dans {team} pourra utiliser {label} dans ses propres chats, avec tout ce qu’il atteint, quels que soient ses propres droits dans {label}, y modifier des choses une fois chaque modification confirmée, recevoir des Apps qui l’utilisent et trouver dans le Brain ce qui en vient, y compris ce qui a été conservé avant. Pour n’en ouvrir qu’une partie, connectez un compte qui n’atteint que cette partie, ou laissez chacun connecter le sien."
+msgid "Everyone in {team} will be able to use {label} in their own chats, with everything it reaches, whatever their own permissions there, change things through it once they confirm each change, be given apps that use it, and find in the Brain what came from it, including what was kept before. To open only part of it, connect an account that reaches only that part, or have each person connect their own."
+msgstr "Tout le monde dans {team} pourra utiliser {label} dans ses propres chats, avec tout ce qu’il atteint, quels que soient ses propres droits dans {label}, y modifier des choses une fois chaque modification confirmée, recevoir des apps qui l’utilisent et trouver dans le Brain ce qui en vient, y compris ce qui a été conservé avant. Pour n’en ouvrir qu’une partie, connectez un compte qui n’atteint que cette partie, ou laissez chacun connecter le sien."
 
 #: src/agents/new-agent.tsx
 #: src/connections/connection-audience.tsx
@@ -8671,8 +8671,8 @@ msgid "Everyone in the company will be able to read everything in the places you
 msgstr "Tout le monde dans l’entreprise pourra lire tout ce que contiennent les emplacements que vous choisissez, quels que soient ses droits dans {label}."
 
 #: src/connections/connection-audience.tsx
-msgid "Everyone in the company will be able to use {label} in their own chats, with everything it reaches, whatever their own permissions there, change things through it once they confirm each change, be given Apps that use it, and find in the Brain what came from it, including what was kept before. To open only part of it, connect an account that reaches only that part, or have each person connect their own. Choose a team if not everyone should have this."
-msgstr "Tout le monde dans l’entreprise pourra utiliser {label} dans ses propres chats, avec tout ce qu’il atteint, quels que soient ses propres droits dans {label}, y modifier des choses une fois chaque modification confirmée, recevoir des Apps qui l’utilisent et trouver dans le Brain ce qui en vient, y compris ce qui a été conservé avant. Pour n’en ouvrir qu’une partie, connectez un compte qui n’atteint que cette partie, ou laissez chacun connecter le sien. Choisissez une équipe si tout le monde ne doit pas y avoir accès."
+msgid "Everyone in the company will be able to use {label} in their own chats, with everything it reaches, whatever their own permissions there, change things through it once they confirm each change, be given apps that use it, and find in the Brain what came from it, including what was kept before. To open only part of it, connect an account that reaches only that part, or have each person connect their own. Choose a team if not everyone should have this."
+msgstr "Tout le monde dans l’entreprise pourra utiliser {label} dans ses propres chats, avec tout ce qu’il atteint, quels que soient ses propres droits dans {label}, y modifier des choses une fois chaque modification confirmée, recevoir des apps qui l’utilisent et trouver dans le Brain ce qui en vient, y compris ce qui a été conservé avant. Pour n’en ouvrir qu’une partie, connectez un compte qui n’atteint que cette partie, ou laissez chacun connecter le sien. Choisissez une équipe si tout le monde ne doit pas y avoir accès."
 
 #: src/connections/sync-places.tsx
 msgid "Everyone in the team {team} will be able to read everything in the places you pick, whatever their permissions in {label}."
@@ -8695,8 +8695,8 @@ msgid "Everyone in this team will be able to read everything in the places you p
 msgstr "Tout le monde dans cette équipe pourra lire tout ce que contiennent les emplacements que vous choisissez, quels que soient ses droits dans {label}."
 
 #: src/connections/connection-audience.tsx
-msgid "Everyone in this team will be able to use {label} in their own chats, with everything it reaches, whatever their own permissions there, change things through it once they confirm each change, be given Apps that use it, and find in the Brain what came from it, including what was kept before. To open only part of it, connect an account that reaches only that part, or have each person connect their own."
-msgstr "Tout le monde dans cette équipe pourra utiliser {label} dans ses propres chats, avec tout ce qu’il atteint, quels que soient ses propres droits dans {label}, y modifier des choses une fois chaque modification confirmée, recevoir des Apps qui l’utilisent et trouver dans le Brain ce qui en vient, y compris ce qui a été conservé avant. Pour n’en ouvrir qu’une partie, connectez un compte qui n’atteint que cette partie, ou laissez chacun connecter le sien."
+msgid "Everyone in this team will be able to use {label} in their own chats, with everything it reaches, whatever their own permissions there, change things through it once they confirm each change, be given apps that use it, and find in the Brain what came from it, including what was kept before. To open only part of it, connect an account that reaches only that part, or have each person connect their own."
+msgstr "Tout le monde dans cette équipe pourra utiliser {label} dans ses propres chats, avec tout ce qu’il atteint, quels que soient ses propres droits dans {label}, y modifier des choses une fois chaque modification confirmée, recevoir des apps qui l’utilisent et trouver dans le Brain ce qui en vient, y compris ce qui a été conservé avant. Pour n’en ouvrir qu’une partie, connectez un compte qui n’atteint que cette partie, ou laissez chacun connecter le sien."
 
 #: src/drafts/share-with-team.tsx
 msgid "Everyone it is shared with can open it once it is published."
@@ -8720,13 +8720,13 @@ msgstr "Toutes les personnes qui participent apparaissent ici, avec leur lien d�
 
 #: src/apps/access-view.tsx
 #: src/apps/draft-changes.tsx
-msgid "everyone who uses the App"
-msgstr "toutes les personnes qui utilisent l’App"
+msgid "everyone who uses the app"
+msgstr "toutes les personnes qui utilisent l’app"
 
 #: src/apps/access-view.tsx
 #: src/apps/app-data-model.tsx
-msgid "Everyone who uses the App"
-msgstr "Tous ceux qui utilisent l’App"
+msgid "Everyone who uses the app"
+msgstr "Tous ceux qui utilisent l’app"
 
 #: src/people/people-teams-picker.tsx
 #: src/workflows/start-run.tsx
@@ -8813,7 +8813,7 @@ msgid "Example"
 msgstr "Exemple"
 
 #: src/brain/opportunities-page.tsx
-msgid "Existing App"
+msgid "Existing app"
 msgstr "Application existante"
 
 #: ../research/client/words.ts
@@ -8903,11 +8903,11 @@ msgid "Exported"
 msgstr "Exporté"
 
 #: src/activity/audit-words.ts
-msgid "Exported a table of an App"
+msgid "Exported a table of an app"
 msgstr "A exporté une table d’une application"
 
 #: src/activity/audit-words.ts
-msgid "Exported an App's definition"
+msgid "Exported an app's definition"
 msgstr "A exporté la définition d’une application"
 
 #: src/activity/audit-words.ts
@@ -9128,7 +9128,7 @@ msgid "Fill this in."
 msgstr "Remplissez ce champ."
 
 #: src/activity/audit-words.ts
-msgid "Filled in a field on an App's records"
+msgid "Filled in a field on an app's records"
 msgstr "A rempli un champ dans les enregistrements d’une application"
 
 #: src/frame/ui-words.tsx
@@ -9620,11 +9620,11 @@ msgid "Gave up revoking a disconnected account's access at its provider"
 msgstr "A renoncé à révoquer l’accès d’un compte déconnecté chez son fournisseur"
 
 #: src/activity/audit-words.ts
-msgid "Gave up sending a notification from an App"
+msgid "Gave up sending a notification from an app"
 msgstr "A renoncé à envoyer une notification depuis une application"
 
 #: src/activity/audit-words.ts
-msgid "Gave up sending an App's event to a webhook"
+msgid "Gave up sending an app's event to a webhook"
 msgstr "A renoncé à envoyer un événement d'une application à un webhook"
 
 #: src/activity/audit-words.ts
@@ -9906,7 +9906,7 @@ msgid "Grasp already has a connector for this server. Connect it from Connectors
 msgstr "Grasp dispose déjà d’un connecteur pour ce serveur. Connectez-le depuis Connecteurs."
 
 #: src/workflows/step-inspector.tsx
-msgid "Grasp App"
+msgid "Grasp app"
 msgstr "App Grasp"
 
 #: src/chat/asked-questions.tsx
@@ -9918,8 +9918,8 @@ msgid "Grasp builds AI that learns how a company works by talking with its peopl
 msgstr "Grasp conçoit une IA qui apprend comment fonctionne une entreprise en parlant avec ses collaborateurs. Grasp Research, c’est là que nous testons ce travail en toute transparence et partageons ce que nous apprenons."
 
 #: src/apps/app-data.tsx
-msgid "Grasp can add a few records so you can try the App."
-msgstr "Grasp peut ajouter quelques enregistrements pour que vous puissiez essayer l’App."
+msgid "Grasp can add a few records so you can try the app."
+msgstr "Grasp peut ajouter quelques enregistrements pour que vous puissiez essayer l’app."
 
 #: src/frame/page-states.tsx
 msgid "Grasp can be reached"
@@ -10002,7 +10002,7 @@ msgid "Grasp can't read this kind of file. Upload a PDF, a Word (.docx), Excel (
 msgstr "Grasp ne peut pas lire ce type de fichier. Importez un PDF, un fichier Word (.docx), Excel (.xlsx) ou PowerPoint (.pptx), une page web ou un fichier texte comme .txt, .csv ou .md."
 
 #: src/settings/ai-spend.tsx
-msgid "Grasp can't read which AI model {app} uses, so its AI requests get no answer. Choose its model again in the App's settings."
+msgid "Grasp can't read which AI model {app} uses, so its AI requests get no answer. Choose its model again in the app's settings."
 msgstr "Grasp ne peut pas lire quel modèle d’IA {app} utilise, ses requêtes d’IA restent donc sans réponse. Choisissez à nouveau son modèle dans les paramètres de l’application."
 
 #: src/settings/directory-reads.tsx
@@ -10010,7 +10010,7 @@ msgid "Grasp can’t read your company directory with its current connection. Co
 msgstr "Grasp ne peut pas lire l’annuaire de votre entreprise avec la connexion actuelle. Reconnectez-le avec un compte administrateur de votre annuaire."
 
 #: src/error-words.ts
-msgid "Grasp can't run this App's tests yet, so it wasn't published. Contact Grasp support."
+msgid "Grasp can't run this app's tests yet, so it wasn't published. Contact Grasp support."
 msgstr "Grasp ne peut pas encore exécuter les tests de cette application : elle n’a donc pas été publiée. Contactez le support Grasp."
 
 #: src/settings/erasures.tsx
@@ -10376,7 +10376,7 @@ msgid "Grasp sends the sign-in details to this server. Enter your company's own 
 msgstr "Grasp envoie les identifiants à ce serveur. Saisissez le serveur {app} de votre entreprise."
 
 #: src/apps/app-webhooks.tsx
-msgid "Grasp sends this App's events to each address, signed with its secret. Until an admin approves an address, it gets IDs and the event only, never what someone sent in a form."
+msgid "Grasp sends this app's events to each address, signed with its secret. Until an admin approves an address, it gets IDs and the event only, never what someone sent in a form."
 msgstr "Grasp envoie les événements de cette application à chaque adresse, signés avec son secret. Tant qu'un administrateur n'a pas approuvé une adresse, elle ne reçoit que les identifiants et l'événement, jamais ce que quelqu'un a envoyé dans un formulaire."
 
 #: src/settings/chat-accounts.tsx
@@ -10406,8 +10406,8 @@ msgid "Grasp staff signed in"
 msgstr "Le personnel de Grasp s’est connecté"
 
 #: src/apps/app-webhooks.tsx
-msgid "Grasp stops sending the App's events there. Its secret can't be used again."
-msgstr "Grasp cesse d’y envoyer les événements de l’App. Son secret ne peut plus être utilisé."
+msgid "Grasp stops sending the app's events there. Its secret can't be used again."
+msgstr "Grasp cesse d’y envoyer les événements de l’app. Son secret ne peut plus être utilisé."
 
 #: src/onboarding/ai-choice.tsx
 msgid "Grasp stops using it and its key is removed. You can choose another way right after."
@@ -10582,7 +10582,7 @@ msgid "Header name"
 msgstr "Nom de l'en-tête"
 
 #: src/activity/audit-words.ts
-msgid "Held a release of an App"
+msgid "Held a release of an app"
 msgstr "A retenu une version d’une application"
 
 #: src/activity/audit-words.ts
@@ -10866,8 +10866,8 @@ msgid "How things are done here. It never grants access."
 msgstr "Comment les choses se font ici. Il ne donne jamais d’accès."
 
 #: src/apps/app-settings.tsx
-msgid "How this App is built and what to keep in mind when changing it."
-msgstr "Comment cette App est construite et ce qu’il faut garder en tête pour la modifier."
+msgid "How this app is built and what to keep in mind when changing it."
+msgstr "Comment cette app est construite et ce qu’il faut garder en tête pour la modifier."
 
 #: src/interview/role.tsx
 msgid "How to answer"
@@ -11112,7 +11112,7 @@ msgid "Important"
 msgstr "Important"
 
 #: src/activity/audit-words.ts
-msgid "Imported rows into a table of an App"
+msgid "Imported rows into a table of an app"
 msgstr "A importé des lignes dans une table d’une application"
 
 #: src/settings/directory-placement.tsx
@@ -11263,8 +11263,8 @@ msgid "Instructions"
 msgstr "Instructions"
 
 #: src/apps/app-settings.tsx
-msgid "Instructions for this App"
-msgstr "Instructions pour cette App"
+msgid "Instructions for this app"
+msgstr "Instructions pour cette app"
 
 #: src/activity/audit-event.tsx
 msgid "Integrity"
@@ -11385,7 +11385,7 @@ msgid "Issue-to-Resolution"
 msgstr "Issue-to-Resolution"
 
 #: src/activity/audit-words.ts
-msgid "Issued a token to an App"
+msgid "Issued a token to an app"
 msgstr "A émis un jeton pour une application"
 
 #: src/workflows/output-fields.tsx
@@ -11409,12 +11409,12 @@ msgid "It can't start until you approve what each binding reaches, for the versi
 msgstr "Il ne peut pas démarrer tant que vous n'avez pas approuvé ce que chaque liaison atteint, pour la version qu'il exécute."
 
 #: src/apps/data-model-changes.tsx
-msgid "It changes no record the App holds."
-msgstr "Cela ne change aucun enregistrement de l’App."
+msgid "It changes no record the app holds."
+msgstr "Cela ne change aucun enregistrement de l’app."
 
 #: src/drafts/share-with-team.tsx
-msgid "It changes the App's data: see What changes."
-msgstr "Il modifie les données de l’App : voir Ce qui change."
+msgid "It changes the app's data: see What changes."
+msgstr "Il modifie les données de l’app : voir Ce qui change."
 
 #: src/agents/agent-page.tsx
 msgid "It couldn't be read. Load the page again."
@@ -11794,7 +11794,7 @@ msgid "Its tables may say who sees and changes which rows."
 msgstr "Ses tables peuvent dire qui voit et modifie quelles lignes."
 
 #: src/connections/connection-list.tsx
-msgid "Its tokens are deleted, every App and agent loses it, and actions waiting on it are dropped. Connect it again to use it again."
+msgid "Its tokens are deleted, every app and agent loses it, and actions waiting on it are dropped. Connect it again to use it again."
 msgstr "Ses jetons sont supprimés, chaque application et agent la perd, et les actions qui l’attendent sont abandonnées. Reconnectez-la pour l’utiliser à nouveau."
 
 #: src/connections/connection-tools.tsx
@@ -11934,7 +11934,7 @@ msgid "Kept"
 msgstr "Conservée"
 
 #: src/activity/audit-words.ts
-msgid "Kept a table or field a new version of an App left out"
+msgid "Kept a table or field a new version of an app left out"
 msgstr "A conservé une table ou un champ qu’une nouvelle version d’une application a omis"
 
 #: src/activity/audit-words.ts
@@ -12242,15 +12242,15 @@ msgid "Let a connector's blocked tool through again"
 msgstr "A de nouveau laissé passer un outil bloqué d’un connecteur"
 
 #: src/activity/audit-words.ts
-msgid "Let a held release of an App go out"
+msgid "Let a held release of an app go out"
 msgstr "A laissé partir une version retenue d’une application"
 
 #: src/activity/audit-words.ts
-msgid "Let an App reach a resource"
+msgid "Let an app reach a resource"
 msgstr "A permis à une application d’accéder à une ressource"
 
 #: src/activity/audit-words.ts
-msgid "Let an App's data go to a webhook"
+msgid "Let an app's data go to a webhook"
 msgstr "A autorisé les données d'une application à aller vers un webhook"
 
 #: src/activity/audit-words.ts
@@ -12780,8 +12780,8 @@ msgid "Make {name} an admin?"
 msgstr "Faire de {name} un admin ?"
 
 #: src/chat/approvals.tsx
-msgid "Make a change in this App"
-msgstr "Faire une modification dans cette App"
+msgid "Make a change in this app"
+msgstr "Faire une modification dans cette app"
 
 #: src/agents/agent-templates.ts
 msgid "Make a list of what you drafted, the oldest first."
@@ -12990,8 +12990,8 @@ msgid "mention"
 msgstr "mention"
 
 #: src/chat/composer.tsx
-msgid "Mention an App, workflow or person"
-msgstr "Mentionner une App, un workflow ou une personne"
+msgid "Mention an app, workflow or person"
+msgstr "Mentionner une app, un workflow ou une personne"
 
 #: src/brain/brain.ts
 msgctxt "folder of the tools named in interviews"
@@ -13186,8 +13186,8 @@ msgid "More actions"
 msgstr "Plus d’actions"
 
 #: src/settings/ai-spend.tsx
-msgid "More Apps have models of their own."
-msgstr "D’autres Apps ont leurs propres modèles."
+msgid "More apps have models of their own."
+msgstr "D’autres apps ont leurs propres modèles."
 
 #: src/routes/_shell.connectors.index.tsx
 msgctxt "connectors of kinds with one"
@@ -13349,8 +13349,8 @@ msgid "My own work"
 msgstr "Mon propre travail"
 
 #: src/apps/app-workspace.tsx
-msgid "My version of the App didn't start. Find out why and fix it:"
-msgstr "Ma version de l’App n’a pas démarré. Trouve pourquoi et corrige-le :"
+msgid "My version of the app didn't start. Find out why and fix it:"
+msgstr "Ma version de l’app n’a pas démarré. Trouve pourquoi et corrige-le :"
 
 #: ../research/client/enroll.tsx
 msgid "Myself"
@@ -13396,7 +13396,7 @@ msgid "Name each of the workflow's input fields and the place in the message its
 msgstr "Indiquez en JSON chaque champ d’entrée du workflow et l’endroit du message d’où vient sa valeur, par exemple {example}. Chaque endroit est un chemin (un JSON Pointer)."
 
 #: src/apps/app-workflows.tsx
-msgid "Name in the App's code"
+msgid "Name in the app's code"
 msgstr "Nom dans le code de l’application"
 
 #: src/agents/own-agents-admin.tsx
@@ -13568,7 +13568,7 @@ msgid "New app"
 msgstr "Nouvelle app"
 
 #: src/apps/blueprints.tsx
-msgid "New Apps can start from version {version} of {name}, as a copy with none of its data. {name} itself stays as it is."
+msgid "New apps can start from version {version} of {name}, as a copy with none of its data. {name} itself stays as it is."
 msgstr "De nouvelles applications peuvent partir de la version {version} de {name}, comme une copie sans ses données. {name} reste telle quelle."
 
 #: src/brain/goals-editor.tsx
@@ -13744,7 +13744,7 @@ msgid "No action matches."
 msgstr "Aucune action trouvée."
 
 #: src/settings/apps-address.tsx
-msgid "No address is set up for Apps yet, so no App can open. Whoever installed Grasp sets it up, with a DNS record and a certificate for it."
+msgid "No address is set up for apps yet, so no app can open. Whoever installed Grasp sets it up, with a DNS record and a certificate for it."
 msgstr "Aucune adresse n’est encore configurée pour les applications, donc aucune ne peut s’ouvrir. La personne qui a installé Grasp la configure, avec un enregistrement DNS et un certificat."
 
 #: src/workflows/workflow-triggers.tsx
@@ -13776,7 +13776,7 @@ msgid "No answer from Grasp yet"
 msgstr "Pas encore de réponse de Grasp"
 
 #: src/apps/apps-overview.tsx
-msgid "No App is called “{asked}”"
+msgid "No app is called “{asked}”"
 msgstr "Aucune application ne s’appelle « {asked} »"
 
 #: src/routes/_shell.connectors.index.tsx
@@ -13784,7 +13784,7 @@ msgid "No apps match your search"
 msgstr "Aucune app ne correspond à votre recherche"
 
 #: src/apps/apps-overview.tsx
-msgid "No Apps yet"
+msgid "No apps yet"
 msgstr "Aucune application pour l’instant"
 
 #: src/chat/chat-window.tsx
@@ -13991,7 +13991,7 @@ msgid "No one can use this connection in chats yet: it's open to nobody. Choose 
 msgstr "Personne ne peut encore utiliser cette connexion dans les chats : elle n’est ouverte à personne. Choisissez qui peut l’utiliser plus bas, sous Qui peut utiliser cette connexion."
 
 #: src/apps/apps-overview.tsx
-msgid "No one has shared an App with you yet."
+msgid "No one has shared an app with you yet."
 msgstr "Personne n’a encore partagé d’application avec vous."
 
 #: src/brain/interview-links.tsx
@@ -14836,11 +14836,11 @@ msgid "Nothing starts it on its own yet."
 msgstr "Rien ne le démarre encore de lui-même."
 
 #: src/apps/app-access-requests.tsx
-msgid "Nothing this App asked for is waiting."
+msgid "Nothing this app asked for is waiting."
 msgstr "Rien de ce que cette application a demandé n’est en attente."
 
 #: src/binding-approvals.tsx
-msgid "Nothing this App has access to can be used for this. Give the App the access it needs, or try again later."
+msgid "Nothing this app has access to can be used for this. Give the app the access it needs, or try again later."
 msgstr "Rien de ce à quoi cette application a accès ne peut servir ici. Donnez à l’application l’accès nécessaire, ou réessayez plus tard."
 
 #: src/binding-approvals.tsx
@@ -15251,8 +15251,8 @@ msgid "Only an admin can erase an upload shared with a team or everyone."
 msgstr "Seul un administrateur peut effacer un fichier importé partagé avec une équipe ou avec tout le monde."
 
 #: src/apps/app-settings.tsx
-msgid "Only an admin resets an App’s data: every record goes for good, and its current version runs again with no records."
-msgstr "Seul un administrateur réinitialise les données d'une App : tous les enregistrements disparaissent définitivement et sa version actuelle repart sans enregistrements."
+msgid "Only an admin resets an app’s data: every record goes for good, and its current version runs again with no records."
+msgstr "Seul un administrateur réinitialise les données d'une app : tous les enregistrements disparaissent définitivement et sa version actuelle repart sans enregistrements."
 
 #: src/connections/add-connector.tsx
 msgid "Only for a server that doesn't register Grasp itself: the client its vendor issued for Grasp."
@@ -15290,16 +15290,16 @@ msgid "Only run when…"
 msgstr "Exécuter seulement si…"
 
 #: src/error-words.ts
-msgid "Only someone who builds this App can decide on this."
+msgid "Only someone who builds this app can decide on this."
 msgstr "Seule une personne qui crée cette application peut en décider."
 
 #: src/apps/access-view.tsx
 #: src/apps/app-data-model.tsx
-msgid "Only the App's builders"
-msgstr "Seulement les créateurs de l’App"
+msgid "Only the app's builders"
+msgstr "Seulement les créateurs de l’app"
 
 #: src/error-words.ts
-msgid "Only the App's owner or an admin can remove this App."
+msgid "Only the app's owner or an admin can remove this app."
 msgstr "Seul le propriétaire de l’application ou un administrateur peut la supprimer."
 
 #: src/workflows/runs.tsx
@@ -15442,7 +15442,7 @@ msgid "Open a web page"
 msgstr "Ouvrir une page web"
 
 #: src/brain/opportunities-page.tsx
-msgid "Open App"
+msgid "Open app"
 msgstr "Ouvrir l’application"
 
 #: src/frame/panels/head.tsx
@@ -15529,7 +15529,7 @@ msgid "Open tasks and their due dates."
 msgstr "Les tâches en cours et leurs échéances."
 
 #: src/home/home-notice-body.tsx
-msgid "Open the App"
+msgid "Open the app"
 msgstr "Ouvrir l’application"
 
 #: src/home/home-notice-body.tsx
@@ -15592,7 +15592,7 @@ msgid "Opened"
 msgstr "Ouvertes"
 
 #: src/activity/audit-words.ts
-msgid "Opened a link from an App's page"
+msgid "Opened a link from an app's page"
 msgstr "A ouvert un lien depuis la page d’une application"
 
 #: src/activity/audit-words.ts
@@ -15617,7 +15617,7 @@ msgid "opens in a new tab"
 msgstr "s'ouvre dans un nouvel onglet"
 
 #: src/apps/app-own-link.tsx
-msgid "Opens the App for the workspace's members who may use it, while it is published."
+msgid "Opens the app for the workspace's members who may use it, while it is published."
 msgstr "Ouvre l’application pour les membres de l’espace de travail qui peuvent l’utiliser, tant qu’elle est publiée."
 
 #: src/apps/resource-bindings.tsx
@@ -16631,7 +16631,7 @@ msgid "Published a version"
 msgstr "A publié une version"
 
 #: src/activity/audit-words.ts
-msgid "Published a version of an App only in part"
+msgid "Published a version of an app only in part"
 msgstr "N’a publié qu’en partie une version d’une application"
 
 #: src/activity/audit-words.ts
@@ -16639,7 +16639,7 @@ msgid "Published a workflow's contract"
 msgstr "A publié le contrat d’un workflow"
 
 #: src/activity/audit-words.ts
-msgid "Publishing a version of an App failed"
+msgid "Publishing a version of an app failed"
 msgstr "La publication d’une version d’une application a échoué"
 
 #: src/error-words.ts
@@ -17257,7 +17257,7 @@ msgid "Refused"
 msgstr "Refusé"
 
 #: src/activity/audit-words.ts
-msgid "Refused a notification from an App"
+msgid "Refused a notification from an app"
 msgstr "A refusé une notification d’une application"
 
 #: src/activity/audit-words.ts
@@ -17265,11 +17265,11 @@ msgid "Refused a run's call its review doesn't show"
 msgstr "A refusé un appel d’une exécution que sa revue ne montre pas"
 
 #: src/activity/audit-words.ts
-msgid "Refused an App reading the organization's people"
+msgid "Refused an app reading the organization's people"
 msgstr "A refusé à une application la lecture des personnes de l’organisation"
 
 #: src/activity/audit-words.ts
-msgid "Refused an App's code something its manifest doesn't allow"
+msgid "Refused an app's code something its manifest doesn't allow"
 msgstr "A refusé au code d’une application quelque chose que son manifeste n’autorise pas"
 
 #: src/activity/audit-words.ts
@@ -17515,11 +17515,11 @@ msgid "Removed a member"
 msgstr "A retiré un membre"
 
 #: src/activity/audit-words.ts
-msgid "Removed a member from an App"
+msgid "Removed a member from an app"
 msgstr "A retiré un membre d’une application"
 
 #: src/activity/audit-words.ts
-msgid "Removed a webhook from an App"
+msgid "Removed a webhook from an app"
 msgstr "A retiré un webhook d'une application"
 
 #: src/workflows/item-test.tsx
@@ -17527,11 +17527,11 @@ msgid "Removed after a week"
 msgstr "Supprimé au bout d’une semaine"
 
 #: src/activity/audit-words.ts
-msgid "Removed an App"
+msgid "Removed an app"
 msgstr "A retiré une application"
 
 #: src/activity/audit-words.ts
-msgid "Removed an integration from an App"
+msgid "Removed an integration from an app"
 msgstr "A retiré une intégration d’une application"
 
 #: src/brain/sources-page.tsx
@@ -17593,7 +17593,7 @@ msgid "Renamed a chat"
 msgstr "A renommé une discussion"
 
 #: src/activity/audit-words.ts
-msgid "Renamed a table or field of an App's data"
+msgid "Renamed a table or field of an app's data"
 msgstr "A renommé une table ou un champ des données d’une application"
 
 #: src/activity/audit-words.ts
@@ -17702,11 +17702,11 @@ msgid "Reset {name}’s data?"
 msgstr "Réinitialiser les données de {name} ?"
 
 #: src/activity/audit-words.ts
-msgid "Reset an App's data"
+msgid "Reset an app's data"
 msgstr "A réinitialisé les données d’une application"
 
 #: src/activity/audit-words.ts
-msgid "Reset an App's preview"
+msgid "Reset an app's preview"
 msgstr "A réinitialisé l’aperçu d’une application"
 
 #: src/apps/app-reset.tsx
@@ -17809,7 +17809,7 @@ msgid "Restored a draft"
 msgstr "A restauré un brouillon"
 
 #: src/activity/audit-words.ts
-msgid "Restored an App"
+msgid "Restored an app"
 msgstr "A restauré une application"
 
 #: src/chat/saved-memory.tsx
@@ -17961,7 +17961,7 @@ msgid "Revoked a permission"
 msgstr "A révoqué une autorisation"
 
 #: src/activity/audit-words.ts
-msgid "Revoked a release of an App"
+msgid "Revoked a release of an app"
 msgstr "A révoqué une version d’une application"
 
 #: src/activity/audit-words.ts
@@ -17993,7 +17993,7 @@ msgid "Reword the goal"
 msgstr "Reformuler l’objectif"
 
 #: src/activity/audit-words.ts
-msgid "Rewrote an App's records with its version's migration"
+msgid "Rewrote an app's records with its version's migration"
 msgstr "A réécrit les enregistrements d’une application avec la migration de sa version"
 
 #: src/frame/ui-words.tsx
@@ -18116,8 +18116,8 @@ msgid "Run"
 msgstr "Exécution"
 
 #: src/chat/approvals.tsx
-msgid "Run an action in this App"
-msgstr "Exécuter une action dans cette App"
+msgid "Run an action in this app"
+msgstr "Exécuter une action dans cette app"
 
 #: src/agents/agent-status.tsx
 msgid "Run history"
@@ -18300,8 +18300,8 @@ msgid "Sam can change only the records in {table} whose {field} is Sam."
 msgstr "Sam ne peut modifier que les enregistrements de {table} dont {field} est Sam."
 
 #: src/apps/access-view.tsx
-msgid "Sam can change the records in {table} only as one of the App's builders."
-msgstr "Sam ne peut modifier les enregistrements de {table} qu’en tant que créateur de l’App."
+msgid "Sam can change the records in {table} only as one of the app's builders."
+msgstr "Sam ne peut modifier les enregistrements de {table} qu’en tant que créateur de l’app."
 
 #: src/apps/access-view.tsx
 msgid "Sam sees a record in {table} as one of these: {who}."
@@ -18320,16 +18320,16 @@ msgid "Sam sees only the records in {table} whose {field} is Sam."
 msgstr "Sam ne voit que les enregistrements de {table} dont {field} est Sam."
 
 #: src/apps/access-view.tsx
-msgid "Sam sees the records in {table} only as one of the App's builders."
-msgstr "Sam ne voit les enregistrements de {table} qu’en tant que créateur de l’App."
+msgid "Sam sees the records in {table} only as one of the app's builders."
+msgstr "Sam ne voit les enregistrements de {table} qu’en tant que créateur de l’app."
 
 #: src/apps/access-view.tsx
-msgid "Sam, like everyone who uses the App, can change any record in {table}."
-msgstr "Sam, comme tous ceux qui utilisent l’App, peut modifier tout enregistrement de {table}."
+msgid "Sam, like everyone who uses the app, can change any record in {table}."
+msgstr "Sam, comme tous ceux qui utilisent l’app, peut modifier tout enregistrement de {table}."
 
 #: src/apps/access-view.tsx
-msgid "Sam, like everyone who uses the App, sees every record in {table}."
-msgstr "Sam, comme tous ceux qui utilisent l’App, voit tous les enregistrements de {table}."
+msgid "Sam, like everyone who uses the app, sees every record in {table}."
+msgstr "Sam, comme tous ceux qui utilisent l’app, voit tous les enregistrements de {table}."
 
 #: src/settings/backdrop-settings.tsx
 msgid "Sand"
@@ -18412,7 +18412,7 @@ msgid "Saved a memory in the Brain"
 msgstr "A enregistré un souvenir dans le Brain"
 
 #: src/activity/audit-words.ts
-msgid "Saved an App as a blueprint"
+msgid "Saved an app as a blueprint"
 msgstr "A enregistré une application comme blueprint"
 
 #: src/apps/app-data-model.tsx
@@ -18425,7 +18425,7 @@ msgid "Saved as a blueprint"
 msgstr "Enregistrée comme blueprint"
 
 #: src/activity/audit-words.ts
-msgid "Saved changes to an App"
+msgid "Saved changes to an app"
 msgstr "A enregistré des modifications d’une application"
 
 #: src/home/home-preferences-dialog.tsx
@@ -18533,7 +18533,7 @@ msgid "Score out of 100"
 msgstr "Note sur 100"
 
 #: src/activity/audit-words.ts
-msgid "Sealed a release of an App"
+msgid "Sealed a release of an app"
 msgstr "A scellé une version d’une application"
 
 #: src/apps/apps-overview.tsx
@@ -18668,7 +18668,7 @@ msgid "Search skills"
 msgstr "Rechercher des skills"
 
 #: src/apps/apps-overview.tsx
-msgid "Search the Apps"
+msgid "Search the apps"
 msgstr "Rechercher dans les applications"
 
 #: src/activity/audit-log.tsx
@@ -18704,8 +18704,8 @@ msgid "Searched live, nothing kept."
 msgstr "Cherché en direct, rien n'est gardé."
 
 #: src/chat/thread.tsx
-msgid "Searched the App's files for {text}"
-msgstr "{text} recherché dans les fichiers de l'App"
+msgid "Searched the app's files for {text}"
+msgstr "{text} recherché dans les fichiers de l'app"
 
 #: src/activity/audit-words.ts
 msgid "Searched the audit trail"
@@ -18733,8 +18733,8 @@ msgid "Searching"
 msgstr "Recherche"
 
 #: src/chat/thread.tsx
-msgid "Searching the App's files for {text}"
-msgstr "Recherche de {text} dans les fichiers de l'App"
+msgid "Searching the app's files for {text}"
+msgstr "Recherche de {text} dans les fichiers de l'app"
 
 #: src/chat/thread.tsx
 msgid "Searching the brain"
@@ -18961,7 +18961,7 @@ msgid "Sent a change from Grasp's admin"
 msgstr "A envoyé une modification depuis l’administration de Grasp"
 
 #: src/activity/audit-words.ts
-msgid "Sent a notification from an App"
+msgid "Sent a notification from an app"
 msgstr "A envoyé une notification depuis une application"
 
 #: src/activity/audit-words.ts
@@ -18973,7 +18973,7 @@ msgid "Sent a workflow an event"
 msgstr "A envoyé un événement à un workflow"
 
 #: src/activity/audit-words.ts
-msgid "Sent an App's event to a webhook"
+msgid "Sent an app's event to a webhook"
 msgstr "A envoyé un événement d'une application à un webhook"
 
 #: src/inbox/decision-confirmation.tsx
@@ -19002,7 +19002,7 @@ msgid "Set"
 msgstr "Défini"
 
 #: src/activity/audit-words.ts
-msgid "Set a link of an App's own"
+msgid "Set a link of an app's own"
 msgstr "A défini un lien propre à une application"
 
 #: src/activity/audit-words.ts
@@ -19188,8 +19188,8 @@ msgid "Shared apps"
 msgstr "Applications partagées"
 
 #: src/connections/scope-cards.tsx
-msgid "Shared in chats, Apps and workflows. You pick the teams and tools next."
-msgstr "Partagée dans les chats, Apps et workflows. Vous choisissez les équipes et les outils ensuite."
+msgid "Shared in chats, apps and workflows. You pick the teams and tools next."
+msgstr "Partagée dans les chats, apps et workflows. Vous choisissez les équipes et les outils ensuite."
 
 #: src/settings/stephen-settings.tsx
 msgid "Shared mailboxes, colleagues' calendars and the company's files."
@@ -19419,7 +19419,7 @@ msgid "Showing the first part of this run"
 msgstr "Affichage de la première partie de cette exécution"
 
 #: src/apps/app-settings.tsx
-msgid "Shown with the App. It opens the App to nobody: who may use it is who it is shared with."
+msgid "Shown with the app. It opens the app to nobody: who may use it is who it is shared with."
 msgstr "Affiché avec l’application. Cela ne la rend accessible à personne : seules les personnes avec qui elle est partagée peuvent l’utiliser."
 
 #: src/frame/ui-words.tsx
@@ -20489,7 +20489,7 @@ msgid "Stopped matching a directory group to a team"
 msgstr "A cessé d’associer un groupe de l’annuaire à une équipe"
 
 #: src/activity/audit-words.ts
-msgid "Stopped offering an App as a blueprint"
+msgid "Stopped offering an app as a blueprint"
 msgstr "A cessé de proposer une application comme blueprint"
 
 #: src/activity/audit-words.ts
@@ -20944,7 +20944,7 @@ msgid "Tell me again"
 msgstr "Racontez-le-moi encore"
 
 #: src/apps/app-access-requests.tsx
-msgid "Tells this access apart from the App's other access. Capital letters, digits and underscores, starting with a letter, such as CRM."
+msgid "Tells this access apart from the app's other access. Capital letters, digits and underscores, starting with a letter, such as CRM."
 msgstr "Distingue cet accès des autres accès de l’application. Majuscules, chiffres et tirets bas, en commençant par une lettre, par exemple CRM."
 
 #: src/brain/memory-words.tsx
@@ -21320,19 +21320,19 @@ msgid "The answer, and who gave it, are taken away for good. The question stays 
 msgstr "La réponse, et qui l’a donnée, sont retirées définitivement. La question reste fermée."
 
 #: src/apps/resource-bindings.tsx
-msgid "The App can no longer use it, and actions waiting on it are cancelled. Connect it again to use it."
+msgid "The app can no longer use it, and actions waiting on it are cancelled. Connect it again to use it."
 msgstr "L’application ne peut plus l’utiliser, et les actions qui l’attendent sont annulées. Reconnectez-le pour l’utiliser."
 
 #: src/apps/resource-bindings.tsx
-msgid "The App can't use this until an admin connects it."
+msgid "The app can't use this until an admin connects it."
 msgstr "L’application ne peut pas l’utiliser tant qu’un administrateur ne l’a pas connecté."
 
 #: src/error-words.ts
-msgid "The App changed since this preview opened. Reload the page."
+msgid "The app changed since this preview opened. Reload the page."
 msgstr "L’application a changé depuis l’ouverture de cet aperçu. Rechargez la page."
 
 #: src/chat/approvals.tsx
-msgid "The App changes waiting for you can't be shown right now."
+msgid "The app changes waiting for you can't be shown right now."
 msgstr "Les modifications d’applications qui vous attendent ne peuvent pas être affichées pour le moment."
 
 #: src/onboarding/sources-step.tsx
@@ -21340,56 +21340,56 @@ msgid "The app didn't connect"
 msgstr "L'app n'a pas été reliée"
 
 #: src/apps/resource-bindings.tsx
-msgid "The App has too many connectors to check them all on this page, so this binding wasn't checked. Its next request is checked as always."
+msgid "The app has too many connectors to check them all on this page, so this binding wasn't checked. Its next request is checked as always."
 msgstr "L’application a trop de connecteurs pour tous les vérifier sur cette page : cette liaison n'a donc pas été vérifiée. Sa prochaine requête est vérifiée comme toujours."
 
 #: src/error-words.ts
-msgid "The App ran into a problem with this change, so it may not have been made. Check the App."
+msgid "The app ran into a problem with this change, so it may not have been made. Check the app."
 msgstr "L’application a rencontré un problème avec cette modification, elle n’a donc peut-être pas été faite. Vérifiez l’application."
 
 #: src/apps/app-workflows.tsx
-msgid "The App starts no workflow of its own."
+msgid "The app starts no workflow of its own."
 msgstr "L’application ne lance aucun workflow qui lui soit propre."
 
 #: src/apps/resource-bindings.tsx
-msgid "The App's actions reach a model, a connector or the Brain only through a binding an admin approves here. Declaring one grants nothing, and revoking a binding stops the next request through it."
+msgid "The app's actions reach a model, a connector or the Brain only through a binding an admin approves here. Declaring one grants nothing, and revoking a binding stops the next request through it."
 msgstr "Les actions de l’application n'atteignent un modèle, un connecteur ou le Cerveau que par une liaison qu'un admin approuve ici. Déclarer une ressource n'accorde rien, et révoquer une liaison arrête la requête suivante qui passe par elle."
 
 #: src/apps/resource-bindings.tsx
-msgid "The App's actions reach a model, a connector or the Brain only through a binding an admin of your organization approves."
+msgid "The app's actions reach a model, a connector or the Brain only through a binding an admin of your organization approves."
 msgstr "Les actions de l’application n'atteignent un modèle, un connecteur ou le Cerveau que par une liaison qu'approuve un admin de votre organisation."
 
 #: src/apps/access-view.tsx
 #: src/apps/draft-changes.tsx
-msgid "the App's builders"
-msgstr "les builders de l’App"
+msgid "the app's builders"
+msgstr "les builders de l’app"
 
 #: src/apps/resource-bindings.tsx
-msgid "The App's current version declares no resource for its actions."
+msgid "The app's current version declares no resource for its actions."
 msgstr "La version actuelle de l’application ne déclare aucune ressource pour ses actions."
 
 #: src/error-words.ts
-msgid "The App's data changed while it was being published. Publish again in a moment."
+msgid "The app's data changed while it was being published. Publish again in a moment."
 msgstr "Les données de l’application ont changé pendant la publication. Publiez à nouveau dans un instant."
 
 #: src/apps/draft-changes.tsx
-msgid "The App's data stays as it is."
-msgstr "Les données de l’App restent telles quelles."
+msgid "The app's data stays as it is."
+msgstr "Les données de l’app restent telles quelles."
 
 #: src/apps/app-data.tsx
-msgid "The App's live version keeps no data."
+msgid "The app's live version keeps no data."
 msgstr "La version active de l’application ne conserve aucune donnée."
 
 #: src/apps/app-owner.tsx
-msgid "The App's owner couldn't be loaded."
+msgid "The app's owner couldn't be loaded."
 msgstr "Le propriétaire de l’application n’a pas pu être chargé."
 
 #: src/error-words.ts
-msgid "The App's pages are still being prepared. Try again in a moment."
+msgid "The app's pages are still being prepared. Try again in a moment."
 msgstr "Les pages de l’application sont encore en préparation. Réessayez dans un instant."
 
 #: src/error-words.ts
-msgid "The App's tests fail, so it wasn't published. Ask Grasp in the chat to fix them."
+msgid "The app's tests fail, so it wasn't published. Ask Grasp in the chat to fix them."
 msgstr "Les tests de l’application échouent : elle n’a donc pas été publiée. Demandez à Grasp dans le chat de les corriger."
 
 #: src/home/home-preferences-parts.tsx
@@ -21397,7 +21397,7 @@ msgid "The apps Grasp reads for you."
 msgstr "Les apps que Grasp lit pour vous."
 
 #: src/chat/builds.tsx
-msgid "The Apps this chat builds didn't load."
+msgid "The apps this chat builds didn't load."
 msgstr "Les applications que ce chat crée n’ont pas été chargées."
 
 #: src/activity/audit-log.tsx
@@ -21481,7 +21481,7 @@ msgid "The catalog of connectors couldn't be read, so this page shows only what 
 msgstr "Le catalogue des connecteurs n’a pas pu être lu : cette page ne montre donc que ce que vos comptes en disent."
 
 #: src/apps/app-workflows.tsx
-msgid "The change goes into the App's draft, which declares what the workflow's live version has. Once you publish the draft, the App starts that workflow's live version by this name. Starting it still takes the App's own permission on the workflow, which an admin grants."
+msgid "The change goes into the app's draft, which declares what the workflow's live version has. Once you publish the draft, the app starts that workflow's live version by this name. Starting it still takes the app's own permission on the workflow, which an admin grants."
 msgstr "La modification va dans le brouillon de l’application, qui déclare ce que contient la version en ligne du workflow. Une fois le brouillon publié, l’application lance la version en ligne de ce workflow sous ce nom. Pour le lancer, l’application a toujours besoin de sa propre autorisation sur le workflow, qu’un administrateur accorde."
 
 #: src/error-words.ts
@@ -21497,8 +21497,8 @@ msgid "The changes don't pass their checks yet. Ask Grasp in the chat to fix the
 msgstr "Les modifications ne passent pas encore leurs vérifications. Demandez à Grasp dans le chat de les corriger, puis publiez."
 
 #: src/apps/indexes-view.tsx
-msgid "The chat adds indexes as it writes the App’s queries."
-msgstr "Le chat ajoute des index en écrivant les requêtes de l’App."
+msgid "The chat adds indexes as it writes the app’s queries."
+msgstr "Le chat ajoute des index en écrivant les requêtes de l’app."
 
 #: src/chat/sidebar-chats.tsx
 msgid "The chat couldn't be archived. Try again."
@@ -21600,7 +21600,7 @@ msgid "The current secret stops working at once: the sender must sign with the n
 msgstr "Le secret actuel cesse aussitôt de fonctionner : l’expéditeur doit signer avec le nouveau, que vous ne voyez qu’une fois."
 
 #: src/apps/resource-bindings.tsx
-msgid "The current version of the App no longer uses these, so they do nothing for now."
+msgid "The current version of the app no longer uses these, so they do nothing for now."
 msgstr "La version actuelle de l’application ne les utilise plus : ils ne font donc rien pour l’instant."
 
 #: src/error-words.ts
@@ -22317,7 +22317,7 @@ msgid "They see it once you share it with them."
 msgstr "Ils le voient dès que vous le partagez avec eux."
 
 #: src/apps/app-data.tsx
-msgid "They show here as people use the App."
+msgid "They show here as people use the app."
 msgstr "Ils apparaissent ici à mesure que l’app est utilisée."
 
 #: src/brain/interviews.tsx
@@ -22478,7 +22478,7 @@ msgid "This AI model can't write an answer that long. Ask for a shorter answer, 
 msgstr "Ce modèle d’IA ne peut pas écrire une réponse aussi longue. Demandez une réponse plus courte, ou choisissez un autre modèle."
 
 #: src/error-words.ts
-msgid "This AI model can't write answers as long as this App needs. Choose another model."
+msgid "This AI model can't write answers as long as this app needs. Choose another model."
 msgstr "Ce modèle d’IA ne peut pas écrire des réponses aussi longues que cette application en a besoin. Choisissez un autre modèle."
 
 #: src/error-words.ts
@@ -22498,165 +22498,165 @@ msgid "This answer took too long, so it was stopped."
 msgstr "Cette réponse a pris trop de temps, elle a donc été arrêtée."
 
 #: src/error-words.ts
-msgid "This App already has the most connectors it can have. Remove one to add another."
+msgid "This app already has the most connectors it can have. Remove one to add another."
 msgstr "Cette application a déjà le nombre maximal de connecteurs. Retirez-en un pour en ajouter un autre."
 
 #: src/error-words.ts
-msgid "This App already has the most webhooks it can have. Remove one to add another."
+msgid "This app already has the most webhooks it can have. Remove one to add another."
 msgstr "Cette application a déjà le nombre maximal de webhooks. Retirez-en un pour en ajouter un autre."
 
 #: src/error-words.ts
-msgid "This App and its workflows are too large to export in one file."
+msgid "This app and its workflows are too large to export in one file."
 msgstr "Cette application et ses workflows sont trop volumineux pour être exportés dans un seul fichier."
 
 #: src/apps/resource-bindings.tsx
-msgid "This App can save memories in the Brain in its own name, which everyone who uses the App reads through it, and only through it, and it can take its own back."
+msgid "This app can save memories in the Brain in its own name, which everyone who uses the app reads through it, and only through it, and it can take its own back."
 msgstr "Cette application peut enregistrer des souvenirs dans le Cerveau en son propre nom, que tous ceux qui utilisent l’application lisent à travers elle, et seulement à travers elle, et elle peut retirer les siens."
 
 #: src/error-words.ts
-msgid "This App can't be shared with this person."
+msgid "This app can't be shared with this person."
 msgstr "Cette application ne peut pas être partagée avec cette personne."
 
 #: src/error-words.ts
-msgid "This App can't run right now. Try again in a few minutes."
+msgid "This app can't run right now. Try again in a few minutes."
 msgstr "Cette application ne peut pas fonctionner pour le moment. Réessayez dans quelques minutes."
 
 #: src/error-words.ts
-msgid "This App can't take this file."
+msgid "This app can't take this file."
 msgstr "Cette application ne peut pas accepter ce fichier."
 
 #: src/error-words.ts
-msgid "This App can't write to the Brain: it may hold data that not everyone in the company may see, or that came from people outside the company, and everyone in the company reads the Brain. To write to the Brain, use an App that holds neither."
+msgid "This app can't write to the Brain: it may hold data that not everyone in the company may see, or that came from people outside the company, and everyone in the company reads the Brain. To write to the Brain, use an app that holds neither."
 msgstr "Cette application ne peut pas écrire dans le Brain : elle peut contenir des données que tout le monde dans l’entreprise n’est pas autorisé à voir, ou qui viennent de personnes extérieures à l’entreprise, et tout le monde dans l’entreprise lit le Brain. Pour écrire dans le Brain, utilisez une application qui ne contient ni l’un ni l’autre."
 
 #: src/error-words.ts
-msgid "This App changed since you opened it. Reload the page."
+msgid "This app changed since you opened it. Reload the page."
 msgstr "Cette application a changé depuis que vous l’avez ouverte. Rechargez la page."
 
 #: src/apps/app-data.tsx
-msgid "This App changed. Reload to see its current version."
+msgid "This app changed. Reload to see its current version."
 msgstr "Cette application a changé. Rechargez pour voir sa version actuelle."
 
 #: src/apps/app-settings.tsx
-msgid "This App doesn't use a connection yet."
-msgstr "Cette App n'utilise encore aucune connexion."
+msgid "This app doesn't use a connection yet."
+msgstr "Cette app n'utilise encore aucune connexion."
 
 #: src/error-words.ts
-msgid "This App has errors, so it can't be published. Ask Grasp in the chat to fix them."
+msgid "This app has errors, so it can't be published. Ask Grasp in the chat to fix them."
 msgstr "Cette application contient des erreurs : elle ne peut donc pas être publiée. Demandez à Grasp dans le chat de les corriger."
 
 #: src/apps/app-workspace.tsx
-msgid "This App has no pages yet. Tell Grasp in the chat when you're ready to build them."
-msgstr "Cette App n'a pas encore de pages. Dites à Grasp dans le chat quand vous souhaitez les créer."
+msgid "This app has no pages yet. Tell Grasp in the chat when you're ready to build them."
+msgstr "Cette app n'a pas encore de pages. Dites à Grasp dans le chat quand vous souhaitez les créer."
 
 #: src/apps/app-page.tsx
-msgid "This App has nothing to open yet."
-msgstr "Cette App n'a encore rien à ouvrir."
+msgid "This app has nothing to open yet."
+msgstr "Cette app n'a encore rien à ouvrir."
 
 #: src/pages/frame-failure.tsx
-msgid "This App has to be published again after a Grasp update. Someone who builds it can do that."
+msgid "This app has to be published again after a Grasp update. Someone who builds it can do that."
 msgstr "Cette application doit être republiée après une mise à jour de Grasp. Une personne qui la crée peut le faire."
 
 #: src/error-words.ts
 #: src/pages/frame-failure.tsx
-msgid "This App hasn't been published yet."
+msgid "This app hasn't been published yet."
 msgstr "Cette application n’a pas encore été publiée."
 
 #: src/error-words.ts
-msgid "This App holds what looks like a password or key, so it can't be exported. Ask Grasp in the chat to remove it, then publish and export again."
+msgid "This app holds what looks like a password or key, so it can't be exported. Ask Grasp in the chat to remove it, then publish and export again."
 msgstr "Cette application contient ce qui ressemble à un mot de passe ou une clé : elle ne peut donc pas être exportée. Demandez à Grasp dans le chat de le retirer, puis publiez et exportez à nouveau."
 
 #: src/apps/app-page.tsx
 #: src/apps/app-workspace.tsx
-msgid "This App is archived"
-msgstr "Cette App est archivée"
+msgid "This app is archived"
+msgstr "Cette app est archivée"
 
 #: src/error-words.ts
-msgid "This App is archived. Someone who builds it can restore it."
+msgid "This app is archived. Someone who builds it can restore it."
 msgstr "Cette application est archivée. Une personne qui la crée peut la restaurer."
 
 #: src/error-words.ts
-msgid "This App is busy. Try again in a moment."
+msgid "This app is busy. Try again in a moment."
 msgstr "Cette application est occupée. Réessayez dans un instant."
 
 #: src/error-words.ts
-msgid "This App is still shutting down after it was archived. Try restoring it again in a few minutes."
+msgid "This app is still shutting down after it was archived. Try restoring it again in a few minutes."
 msgstr "Cette application est encore en cours d’arrêt après son archivage. Réessayez de la restaurer dans quelques minutes."
 
 #: src/error-words.ts
-msgid "This App isn't allowed to do that with this file."
+msgid "This app isn't allowed to do that with this file."
 msgstr "Cette application n’est pas autorisée à faire cela avec ce fichier."
 
 #: src/error-words.ts
-msgid "This App isn't allowed to open links to this site."
+msgid "This app isn't allowed to open links to this site."
 msgstr "Cette application n’est pas autorisée à ouvrir des liens vers ce site."
 
 #: src/error-words.ts
-msgid "This App keeps no records, so it keeps no files."
-msgstr "Cette App ne conserve aucun enregistrement, donc aucun fichier."
+msgid "This app keeps no records, so it keeps no files."
+msgstr "Cette app ne conserve aucun enregistrement, donc aucun fichier."
 
 #: src/error-words.ts
-msgid "This App keeps what people outside the company send it, through an email address or a webhook, so it can't be shared with a guest. It can still be shared with people in the company."
+msgid "This app keeps what people outside the company send it, through an email address or a webhook, so it can't be shared with a guest. It can still be shared with people in the company."
 msgstr "Cette application conserve ce que des personnes extérieures à l’entreprise lui envoient via une adresse e-mail ou un webhook : elle ne peut donc pas être partagée avec un invité. Elle peut toujours être partagée avec des personnes de l’entreprise."
 
 #: src/error-words.ts
-msgid "This App needed too much computing power and was stopped. Tell the person who built it."
+msgid "This app needed too much computing power and was stopped. Tell the person who built it."
 msgstr "Cette application a demandé trop de puissance de calcul et a été arrêtée. Prévenez la personne qui l’a créée."
 
 #: src/error-words.ts
-msgid "This App no longer exists, or it isn't shared with you."
+msgid "This app no longer exists, or it isn't shared with you."
 msgstr "Cette application n’existe plus ou n’est pas partagée avec vous."
 
 #: src/error-words.ts
-msgid "This App ran into a problem. Tell the person who built it."
+msgid "This app ran into a problem. Tell the person who built it."
 msgstr "Cette application a rencontré un problème. Prévenez la personne qui l’a créée."
 
 #: src/error-words.ts
-msgid "This App ran into a problem. Try again, and if it keeps happening, tell the person who built it."
+msgid "This app ran into a problem. Try again, and if it keeps happening, tell the person who built it."
 msgstr "Cette application a rencontré un problème. Réessayez, et si cela se reproduit, prévenez la personne qui l’a créée."
 
 #: src/error-words.ts
-msgid "This App reads company data, from a connection or the Brain, so it can't be shared with a guest."
+msgid "This app reads company data, from a connection or the Brain, so it can't be shared with a guest."
 msgstr "Cette application lit des données de l’entreprise, depuis une connexion ou le Brain : elle ne peut donc pas être partagée avec un invité."
 
 #: src/error-words.ts
-msgid "This App stopped responding, so Grasp can't tell whether the change was made. Check before you try again."
+msgid "This app stopped responding, so Grasp can't tell whether the change was made. Check before you try again."
 msgstr "Cette application ne répond plus : Grasp ne sait donc pas si la modification a été faite. Vérifiez avant de réessayer."
 
 #: src/error-words.ts
-msgid "This App test needs a sample answer for every AI call. Ask Grasp in the chat to add them."
+msgid "This app test needs a sample answer for every AI call. Ask Grasp in the chat to add them."
 msgstr "Ce test d’application a besoin d’une réponse d’exemple pour chaque appel à l’IA. Demandez à Grasp dans le chat de les ajouter."
 
 #: src/error-words.ts
-msgid "This App tried to show more data than fits on one page. Tell the person who built it."
+msgid "This app tried to show more data than fits on one page. Tell the person who built it."
 msgstr "Cette application a voulu afficher plus de données qu’une page ne peut en contenir. Prévenez la personne qui l’a créée."
 
 #: src/error-words.ts
-msgid "This App uses a workflow that was deleted or that you can't access. Ask Grasp in the chat to connect the App to a workflow again, then publish."
+msgid "This app uses a workflow that was deleted or that you can't access. Ask Grasp in the chat to connect the app to a workflow again, then publish."
 msgstr "Cette application utilise un workflow supprimé ou auquel vous n’avez pas accès. Demandez à Grasp dans le chat de reconnecter l’application à un workflow, puis publiez."
 
 #: src/error-words.ts
-msgid "This App uses code packages nobody has approved yet. Someone who builds the App can approve them in the chat."
+msgid "This app uses code packages nobody has approved yet. Someone who builds the app can approve them in the chat."
 msgstr "Cette application utilise des paquets de code que personne n’a encore approuvés. Une personne qui crée l’application peut les approuver dans le chat."
 
 #: src/error-words.ts
-msgid "This App uses data this person isn't allowed to see, such as someone else's mailbox, so it can't be shared with them."
+msgid "This app uses data this person isn't allowed to see, such as someone else's mailbox, so it can't be shared with them."
 msgstr "Cette application utilise des données que cette personne n’est pas autorisée à voir, comme la boîte mail de quelqu’un d’autre : elle ne peut donc pas être partagée avec elle."
 
 #: src/error-words.ts
-msgid "This App uses data you aren't allowed to see, so you can't open it. Ask the person who shared it."
+msgid "This app uses data you aren't allowed to see, so you can't open it. Ask the person who shared it."
 msgstr "Cette application utilise des données que vous n’êtes pas autorisé à voir : vous ne pouvez donc pas l’ouvrir. Demandez à la personne qui l’a partagée."
 
 #: src/error-words.ts
-msgid "This App would be too large. Ask Grasp in the chat to make it smaller."
+msgid "This app would be too large. Ask Grasp in the chat to make it smaller."
 msgstr "Cette application deviendrait trop volumineuse. Demandez à Grasp dans le chat de la réduire."
 
 #: src/error-words.ts
-msgid "This App's data isn't set up, so it can't be published. Contact Grasp support."
+msgid "This app's data isn't set up, so it can't be published. Contact Grasp support."
 msgstr "Les données de cette application ne sont pas configurées : elle ne peut donc pas être publiée. Contactez le support Grasp."
 
 #: src/error-words.ts
-msgid "This App's pages have errors. Ask Grasp in the chat to fix them."
+msgid "This app's pages have errors. Ask Grasp in the chat to fix them."
 msgstr "Les pages de cette application contiennent des erreurs. Demandez à Grasp dans le chat de les corriger."
 
 #: src/error-words.ts
@@ -22672,15 +22672,15 @@ msgid "This browser can’t use a microphone, which the interview needs. Contact
 msgstr "Ce navigateur ne peut pas utiliser de micro, or l’entretien en a besoin. Écrivez à info@joingrasp.com pour obtenir de l’aide."
 
 #: src/pages/frame-failure.tsx
-msgid "This browser is blocking what Apps need to open. Update it, or allow cookies for Grasp's Apps."
-msgstr "Ce navigateur bloque ce dont les Apps ont besoin pour s’ouvrir. Mettez-le à jour ou autorisez les cookies pour les Apps de Grasp."
+msgid "This browser is blocking what apps need to open. Update it, or allow cookies for Grasp's apps."
+msgstr "Ce navigateur bloque ce dont les apps ont besoin pour s’ouvrir. Mettez-le à jour ou autorisez les cookies pour les apps de Grasp."
 
 #: src/pages/frame-failure.tsx
 msgid "This browser is too old"
 msgstr "Ce navigateur est trop ancien"
 
 #: src/pages/frame-failure.tsx
-msgid "This browser is too old for App pages. Update it, or open this page in a current Chrome, Edge, Firefox or Safari."
+msgid "This browser is too old for app pages. Update it, or open this page in a current Chrome, Edge, Firefox or Safari."
 msgstr "Ce navigateur est trop ancien pour les pages d’applications. Mettez-le à jour ou ouvrez cette page dans une version récente de Chrome, Edge, Firefox ou Safari."
 
 #: src/brain/memory-document.tsx
@@ -22704,7 +22704,7 @@ msgid "This change may or may not have been made. Check before you ask for it ag
 msgstr "Cette modification a peut-être été faite, ou pas. Vérifiez avant de la redemander."
 
 #: src/error-words.ts
-msgid "This change to the App's data needs existing records to be updated first. Ask Grasp in the chat to handle it, then publish."
+msgid "This change to the app's data needs existing records to be updated first. Ask Grasp in the chat to handle it, then publish."
 msgstr "Cette modification des données de l’application nécessite d’abord de mettre à jour les enregistrements existants. Demandez à Grasp dans le chat de s’en occuper, puis publiez."
 
 #: src/error-words.ts
@@ -22712,11 +22712,11 @@ msgid "This change was already made with different content, so nothing changed."
 msgstr "Cette modification a déjà été faite avec un autre contenu, rien n’a donc changé."
 
 #: src/error-words.ts
-msgid "This change would break an App that uses this workflow. Ask Grasp in the chat to keep what the App needs."
+msgid "This change would break an app that uses this workflow. Ask Grasp in the chat to keep what the app needs."
 msgstr "Cette modification casserait une application qui utilise ce workflow. Demandez à Grasp dans le chat de conserver ce dont l’application a besoin."
 
 #: src/error-words.ts
-msgid "This change would break workflows that use this App. Ask Grasp in the chat to keep what they need."
+msgid "This change would break workflows that use this app. Ask Grasp in the chat to keep what they need."
 msgstr "Cette modification casserait des workflows qui utilisent cette application. Demandez à Grasp dans le chat de conserver ce dont ils ont besoin."
 
 #: src/settings/chat-accounts.tsx
@@ -22813,7 +22813,7 @@ msgid "This couldn't be exported. Try again."
 msgstr "Cela n’a pas pu être exporté. Réessayez."
 
 #: src/error-words.ts
-msgid "This data can't be deleted while an App still uses it."
+msgid "This data can't be deleted while an app still uses it."
 msgstr "Ces données ne peuvent pas être supprimées tant qu’une application les utilise."
 
 #: src/error-words.ts
@@ -22879,7 +22879,7 @@ msgid "This doesn't pass yet"
 msgstr "Ceci ne passe pas encore la vérification"
 
 #: src/error-words.ts
-msgid "This doesn't work in a preview: it can't use connections, other Apps, workflows or the Brain. Publish the App to try it."
+msgid "This doesn't work in a preview: it can't use connections, other apps, workflows or the Brain. Publish the app to try it."
 msgstr "Cela ne fonctionne pas dans un aperçu : il ne peut pas utiliser de connexions, d’autres applications, de workflows ni le Brain. Publiez l’application pour l’essayer."
 
 #: src/workflows/workflow-flow.tsx
@@ -23024,16 +23024,16 @@ msgid "This is no longer waiting for you: it was already confirmed or declined."
 msgstr "Ceci ne vous attend plus : cela a déjà été confirmé ou refusé."
 
 #: src/apps/app-workspace.tsx
-msgid "This is the App's real data. What you change here is real."
-msgstr "Ce sont les vraies données de l’App. Ce que vous modifiez ici est réellement modifié."
+msgid "This is the app's real data. What you change here is real."
+msgstr "Ce sont les vraies données de l’app. Ce que vous modifiez ici est réellement modifié."
 
 #: src/connections/connection-list.tsx
 msgid "This is the consent as Grasp words it now. The audit log keeps a hash of the exact text they were shown."
 msgstr "Voici le consentement tel que Grasp le formule aujourd’hui. Le journal d’audit conserve un hachage du texte exact qui a été affiché."
 
 #: src/apps/app-workspace.tsx
-msgid "This is your new App."
-msgstr "Voici votre nouvelle App."
+msgid "This is your new app."
+msgstr "Voici votre nouvelle app."
 
 #: src/error-words.ts
 msgid "This isn't a file Grasp can read."
@@ -23140,7 +23140,7 @@ msgid "This month’s limit of {limit} is reached: AI is stopped until next mont
 msgstr "La limite de {limit} de ce mois est atteinte : l’IA est arrêtée jusqu’au mois prochain, ou jusqu’à ce que vous passiez à vos propres clés."
 
 #: src/error-words.ts
-msgid "This name is still used by another workflow, a trigger, an App or a run that hasn't ended. You can free it up once nothing uses it."
+msgid "This name is still used by another workflow, a trigger, an app or a run that hasn't ended. You can free it up once nothing uses it."
 msgstr "Ce nom est encore utilisé par un autre workflow, un déclencheur, une application ou une exécution non terminée. Vous pourrez le libérer quand plus rien ne l’utilisera."
 
 #: src/brain/opportunities-page.tsx
@@ -23194,11 +23194,11 @@ msgstr "Cette page n’existe pas"
 
 #: src/error-words.ts
 #: src/pages/frame-failure.tsx
-msgid "This page doesn't exist in the App."
+msgid "This page doesn't exist in the app."
 msgstr "Cette page n’existe pas dans l’application."
 
 #: src/pages/frame-failure.tsx
-msgid "This page has errors. Ask someone who builds the App to fix them."
+msgid "This page has errors. Ask someone who builds the app to fix them."
 msgstr "Cette page contient des erreurs. Demandez à une personne qui crée l’application de les corriger."
 
 #: src/frame/page-states.tsx
@@ -23288,7 +23288,7 @@ msgid "This run can't wait for that event: Grasp already listens for as many eve
 msgstr "Cette exécution ne peut pas attendre cet événement : Grasp écoute déjà autant d'événements que possible. Demandez à un administrateur de supprimer les déclencheurs ou approbations que personne n'utilise, puis relancez-la."
 
 #: src/error-words.ts
-msgid "This run couldn't use the App it calls: the App isn't published, no longer has what the workflow uses, or the person it runs for can't open it."
+msgid "This run couldn't use the app it calls: the app isn't published, no longer has what the workflow uses, or the person it runs for can't open it."
 msgstr "Cette exécution n’a pas pu utiliser l’application qu’elle appelle : l’application n’est pas publiée, n’a plus ce que le workflow utilise, ou la personne pour qui elle s’exécute ne peut pas l’ouvrir."
 
 #: src/error-words.ts
@@ -23296,7 +23296,7 @@ msgid "This run ended too long ago, so its details are no longer kept."
 msgstr "Cette exécution s’est terminée il y a trop longtemps : ses détails ne sont plus conservés."
 
 #: src/error-words.ts
-msgid "This run failed because a step doesn't match the App or service it calls. Ask Grasp in the chat to fix the workflow."
+msgid "This run failed because a step doesn't match the app or service it calls. Ask Grasp in the chat to fix the workflow."
 msgstr "Cette exécution a échoué car une étape ne correspond pas à l’application ou au service qu’elle appelle. Demandez à Grasp dans le chat de corriger le workflow."
 
 #: src/error-words.ts
@@ -23312,7 +23312,7 @@ msgid "This run failed because a step's input is too complex. Ask Grasp in the c
 msgstr "Cette exécution a échoué car l’entrée d’une étape est trop complexe. Demandez à Grasp dans le chat de corriger le workflow."
 
 #: src/error-words.ts
-msgid "This run failed because the App it uses ran into a problem."
+msgid "This run failed because the app it uses ran into a problem."
 msgstr "Cette exécution a échoué car l’application qu’elle utilise a rencontré un problème."
 
 #: src/error-words.ts
@@ -23451,7 +23451,7 @@ msgid "This table has too many records to export. One export holds up to {export
 msgstr "Ce tableau contient trop d’enregistrements pour être exporté. Un export contient au plus {exportMax} enregistrements."
 
 #: src/error-words.ts
-msgid "This table is no longer in the App. Reload the page."
+msgid "This table is no longer in the app. Reload the page."
 msgstr "Ce tableau n’est plus dans l’application. Rechargez la page."
 
 #: src/error-words.ts
@@ -23479,7 +23479,7 @@ msgid "This test no longer exists, or you can't see it."
 msgstr "Ce test n’existe plus, ou vous ne pouvez pas le voir."
 
 #: src/error-words.ts
-msgid "This test run needs a sample answer for every App or service it calls. Add the missing ones, then start it again."
+msgid "This test run needs a sample answer for every app or service it calls. Add the missing ones, then start it again."
 msgstr "Cette exécution de test a besoin d’une réponse d’exemple pour chaque application ou service qu’elle appelle. Ajoutez celles qui manquent, puis relancez-la."
 
 #: src/error-words.ts
@@ -23544,40 +23544,40 @@ msgstr "Cette version ne peut pas s’ouvrir"
 
 #: src/error-words.ts
 #: src/pages/frame-failure.tsx
-msgid "This version of the App can't be opened. Someone who builds the App can publish it again."
+msgid "This version of the app can't be opened. Someone who builds the app can publish it again."
 msgstr "Cette version de l’application ne peut pas être ouverte. Une personne qui crée l’application peut la republier."
 
 #: src/error-words.ts
 #: src/pages/frame-failure.tsx
-msgid "This version of the App is damaged and can't be opened. Contact Grasp support."
+msgid "This version of the app is damaged and can't be opened. Contact Grasp support."
 msgstr "Cette version de l’application est endommagée et ne peut pas être ouverte. Contactez le support Grasp."
 
 #: src/error-words.ts
-msgid "This version of the App is no longer available. Someone who builds the App can publish it again."
+msgid "This version of the app is no longer available. Someone who builds the app can publish it again."
 msgstr "Cette version de l’application n’est plus disponible. Une personne qui crée l’application peut la republier."
 
 #: src/error-words.ts
-msgid "This version of the App isn't approved to use its data yet."
+msgid "This version of the app isn't approved to use its data yet."
 msgstr "Cette version de l’application n’est pas encore autorisée à utiliser ses données."
 
 #: src/error-words.ts
-msgid "This version of the App no longer exists."
+msgid "This version of the app no longer exists."
 msgstr "Cette version de l’application n’existe plus."
 
 #: src/pages/frame-failure.tsx
-msgid "This version of the App was turned off, so the page was stopped. Someone who builds it can publish another version from History."
+msgid "This version of the app was turned off, so the page was stopped. Someone who builds it can publish another version from History."
 msgstr "Cette version de l’application a été désactivée : la page a donc été arrêtée. Une personne qui la crée peut publier une autre version depuis Historique."
 
 #: src/error-words.ts
-msgid "This version of the App was turned off."
+msgid "This version of the app was turned off."
 msgstr "Cette version de l’application a été désactivée."
 
 #: src/pages/frame-failure.tsx
-msgid "This version of the App was turned off. Someone who builds it can publish another version from History."
+msgid "This version of the app was turned off. Someone who builds it can publish another version from History."
 msgstr "Cette version de l’application a été désactivée. Une personne qui la crée peut publier une autre version depuis Historique."
 
 #: src/error-words.ts
-msgid "This version of the App was turned off. Someone who builds it can publish another version."
+msgid "This version of the app was turned off. Someone who builds it can publish another version."
 msgstr "Cette version de l’application a été désactivée. Une personne qui la crée peut publier une autre version."
 
 #: src/error-words.ts
@@ -23876,7 +23876,7 @@ msgid "Too large."
 msgstr "Trop volumineux."
 
 #: src/error-words.ts
-msgid "Too many Apps are open in this tab. Close some, then try again."
+msgid "Too many apps are open in this tab. Close some, then try again."
 msgstr "Trop d’applications sont ouvertes dans cet onglet. Fermez-en quelques-unes, puis réessayez."
 
 #: src/error-words.ts
@@ -23921,7 +23921,7 @@ msgid "Took a step"
 msgstr "A effectué une étape"
 
 #: src/activity/audit-words.ts
-msgid "Took a workflow off an App"
+msgid "Took a workflow off an app"
 msgstr "A détaché un workflow d’une application"
 
 #: src/activity/audit-words.ts
@@ -23929,7 +23929,7 @@ msgid "Took away an answer to the Brain's question"
 msgstr "A retiré une réponse à une question du Brain"
 
 #: src/activity/audit-words.ts
-msgid "Took back an App's reach of a resource"
+msgid "Took back an app's reach of a resource"
 msgstr "A retiré à une application l’accès à une ressource"
 
 #: src/activity/audit-words.ts
@@ -24402,7 +24402,7 @@ msgid "Updated {date}"
 msgstr "Mis à jour le {date}"
 
 #: src/activity/audit-words.ts
-msgid "Updated an App's blueprint"
+msgid "Updated an app's blueprint"
 msgstr "A mis à jour le blueprint d’une application"
 
 #: src/activity/audit-words.ts
@@ -24415,7 +24415,7 @@ msgid "Updates"
 msgstr "Mises à jour"
 
 #: src/error-words.ts
-msgid "Updating the App's existing data failed, so nothing was published. Ask Grasp in the chat to fix it, then publish again."
+msgid "Updating the app's existing data failed, so nothing was published. Ask Grasp in the chat to fix it, then publish again."
 msgstr "La mise à jour des données existantes de l’application a échoué : rien n’a donc été publié. Demandez à Grasp dans le chat de corriger cela, puis publiez à nouveau."
 
 #: src/brain/upload-files-dialog.tsx
@@ -24575,8 +24575,8 @@ msgid "Used a workflow"
 msgstr "Un workflow utilisé"
 
 #: src/chat/thread.tsx
-msgid "Used an App"
-msgstr "Une App utilisée"
+msgid "Used an app"
+msgstr "Une app utilisée"
 
 #: src/connections/app/words.ts
 msgid "Used by"
@@ -24625,8 +24625,8 @@ msgid "Uses an app"
 msgstr "Utilise une app"
 
 #: src/settings/roles.ts
-msgid "Uses the Apps and workflows shared with them, and chats with Grasp."
-msgstr "Utilise les Apps et workflows partagés avec eux, et discute avec Grasp."
+msgid "Uses the apps and workflows shared with them, and chats with Grasp."
+msgstr "Utilise les apps et workflows partagés avec eux, et discute avec Grasp."
 
 #. A time zone
 #: src/settings/time-zone-field.tsx
@@ -25091,7 +25091,7 @@ msgid "Was {people}"
 msgstr "Auparavant : {people}"
 
 #: src/activity/audit-words.ts
-msgid "Was called by another App"
+msgid "Was called by another app"
 msgstr "A été appelée par une autre application"
 
 #: src/activity/audit-words.ts
@@ -25099,7 +25099,7 @@ msgid "Was refused a permission"
 msgstr "S’est vu refuser une autorisation"
 
 #: src/activity/audit-words.ts
-msgid "Was refused adding a member to an App"
+msgid "Was refused adding a member to an app"
 msgstr "N’a pas pu ajouter un membre à une application"
 
 #: src/activity/audit-words.ts
@@ -25269,8 +25269,8 @@ msgid "What <0/> changed"
 msgstr "Ce que <0/> a changé"
 
 #: src/apps/app-settings.tsx
-msgid "What a builder’s chat about this App starts with. Only its builders read and change it."
-msgstr "Ce par quoi commence la conversation d’un créateur sur cette App. Seuls ses créateurs les lisent et les modifient."
+msgid "What a builder’s chat about this app starts with. Only its builders read and change it."
+msgstr "Ce par quoi commence la conversation d’un créateur sur cette app. Seuls ses créateurs les lisent et les modifient."
 
 #: src/workflows/start-inputs.tsx
 msgid "What a run is given as it starts, by hand or by a trigger, as its live version asks for it."
@@ -25285,7 +25285,7 @@ msgid "What AI costs this month"
 msgstr "Ce que coûte l'IA ce mois-ci"
 
 #: src/settings/ai-spend.tsx
-msgid "What Apps spent couldn't be loaded, so it's left out here. {appsMissing}"
+msgid "What apps spent couldn't be loaded, so it's left out here. {appsMissing}"
 msgstr "Les dépenses des applications n’ont pas pu être chargées, elles ne figurent donc pas ici. {appsMissing}"
 
 #: src/onboarding/company-step.tsx
@@ -25551,7 +25551,7 @@ msgid "What should it do? Pick a starting point or say it in your own words."
 msgstr "Que doit-il faire ? Choisissez un point de départ ou dites-le avec vos mots."
 
 #: src/apps/app-start.tsx
-msgid "What should this App do?"
+msgid "What should this app do?"
 msgstr "Que doit faire cette app ?"
 
 #: src/agents/new-agent.tsx
@@ -25584,7 +25584,7 @@ msgid "What the AI does with what it reads, in plain words."
 msgstr "Ce que l’IA fait de ce qu’elle lit, en termes simples."
 
 #: src/apps/app-access-requests.tsx
-msgid "What the App may do with it"
+msgid "What the app may do with it"
 msgstr "Ce que l’application peut en faire"
 
 #: src/settings/erasures.tsx
@@ -25657,7 +25657,7 @@ msgid "What they see with the question, as JSON."
 msgstr "Ce qu’ils voient avec la question, en JSON."
 
 #: src/settings/erasures.tsx
-msgid "What they sent through App forms, and usage signals of their collections"
+msgid "What they sent through app forms, and usage signals of their collections"
 msgstr "Ce qu’ils ont envoyé via les formulaires des applications, et signaux d’utilisation de leurs collections"
 
 #: src/brain/brain-article/statements-by-kind.tsx
@@ -25943,7 +25943,7 @@ msgid "Where people reach him"
 msgstr "Où les personnes le joignent"
 
 #: src/apps/app-integrations.tsx
-msgid "Where the App’s data comes from. Those its code asks for are here by themselves; add any other it needs. Adding one connects nothing."
+msgid "Where the app’s data comes from. Those its code asks for are here by themselves; add any other it needs. Adding one connects nothing."
 msgstr "D’où viennent les données de l’application. Les sources demandées par son code apparaissent automatiquement ; ajoutez toute autre source dont elle a besoin. En ajouter une ne connecte rien."
 
 #: src/brain/thinking/shapes.ts
@@ -25984,8 +25984,8 @@ msgid "Which AI to use"
 msgstr "Quelle IA utiliser"
 
 #: src/routes/_shell.connectors.$integration.tsx
-msgid "Which Apps and agents hold permissions"
-msgstr "Quelles Apps et quels agents ont des autorisations"
+msgid "Which apps and agents hold permissions"
+msgstr "Quelles apps et quels agents ont des autorisations"
 
 #: src/agents/new-agent.tsx
 msgid "Which colours should it have?"
@@ -26081,7 +26081,7 @@ msgid "Who answers {alias}"
 msgstr "Qui répond à {alias}"
 
 #: src/apps/app-settings.tsx
-msgid "Who answers for the App: who is asked about it and decides what changes."
+msgid "Who answers for the app: who is asked about it and decides what changes."
 msgstr "Qui répond de l’application : à qui l’on pose les questions et qui décide de ce qui change."
 
 #: src/brain/brain.ts
@@ -26160,8 +26160,8 @@ msgid "Who may read it"
 msgstr "Qui peut le lire"
 
 #: src/connections/connection-audience.tsx
-msgid "Who may use {label} in their own chats, be given Apps that use it, and find in the Brain what came from it is decided inside Grasp, not by the permissions in {label}: choose a team if not everyone should have it. Their chats reach everything {label} reaches: to open only part of it, connect an account that reaches only that part, or have each person connect their own. An App's owner and admins can still open Apps that use it, whatever you choose."
-msgstr "Qui peut utiliser {label} dans ses propres chats, recevoir des Apps qui l’utilisent et trouver dans le Brain ce qui en vient se décide dans Grasp, pas par les droits dans {label} : choisissez une équipe si tout le monde ne doit pas y avoir accès. Leurs chats atteignent tout ce que {label} atteint : pour n’en ouvrir qu’une partie, connectez un compte qui n’atteint que cette partie, ou laissez chacun connecter le sien. Le propriétaire d’une App et les administrateurs peuvent toujours ouvrir les Apps qui l’utilisent, quel que soit votre choix."
+msgid "Who may use {label} in their own chats, be given apps that use it, and find in the Brain what came from it is decided inside Grasp, not by the permissions in {label}: choose a team if not everyone should have it. Their chats reach everything {label} reaches: to open only part of it, connect an account that reaches only that part, or have each person connect their own. An app's owner and admins can still open apps that use it, whatever you choose."
+msgstr "Qui peut utiliser {label} dans ses propres chats, recevoir des apps qui l’utilisent et trouver dans le Brain ce qui en vient se décide dans Grasp, pas par les droits dans {label} : choisissez une équipe si tout le monde ne doit pas y avoir accès. Leurs chats atteignent tout ce que {label} atteint : pour n’en ouvrir qu’une partie, connectez un compte qui n’atteint que cette partie, ou laissez chacun connecter le sien. Le propriétaire d’une app et les administrateurs peuvent toujours ouvrir les apps qui l’utilisent, quel que soit votre choix."
 
 #: src/connections/connection-audience.tsx
 msgid "Who may use {label} was changed in the meantime. This is who may use it now: choose again if you still want to change it."
@@ -26288,7 +26288,7 @@ msgid "Withdraw invitation"
 msgstr "Retirer l’invitation"
 
 #: src/activity/audit-words.ts
-msgid "Withdrew a held write to an App, as something its chat read was erased"
+msgid "Withdrew a held write to an app, as something its chat read was erased"
 msgstr "A retiré une modification retenue dans une application, car quelque chose que sa discussion avait lu a été effacé"
 
 #: src/activity/audit-words.ts
@@ -26417,8 +26417,8 @@ msgid "Workflow runs"
 msgstr "Exécutions des workflows"
 
 #: src/activity/audit-log.tsx
-msgid "Workflow runs of an App, in older events"
-msgstr "Exécutions des workflows d’une App, dans les événements plus anciens"
+msgid "Workflow runs of an app, in older events"
+msgstr "Exécutions des workflows d’une app, dans les événements plus anciens"
 
 #: src/brain/goals-editor.tsx
 #: src/chat/mentions.tsx
@@ -26452,7 +26452,7 @@ msgid "Workflows that serve {title}"
 msgstr "Workflows qui servent {title}"
 
 #: src/apps/app-workflows.tsx
-msgid "Workflows the App starts"
+msgid "Workflows the app starts"
 msgstr "Workflows que l’application lance"
 
 #: src/frame/ui-words.tsx
@@ -26753,11 +26753,11 @@ msgid "You can't confirm an answer right now. Reload the page to answer again."
 msgstr "Vous ne pouvez pas confirmer de réponse pour le moment. Rechargez la page pour répondre à nouveau."
 
 #: src/pages/frame-failure.tsx
-msgid "You can't open this App"
-msgstr "Vous ne pouvez pas ouvrir cette App"
+msgid "You can't open this app"
+msgstr "Vous ne pouvez pas ouvrir cette app"
 
 #: src/pages/frame-failure.tsx
-msgid "You can't open this App: your role doesn't allow it, or it uses data you aren't allowed to see."
+msgid "You can't open this app: your role doesn't allow it, or it uses data you aren't allowed to see."
 msgstr "Vous ne pouvez pas ouvrir cette application : votre rôle ne le permet pas, ou elle utilise des données que vous n’êtes pas autorisé à voir."
 
 #: src/brain/memory-document.tsx
@@ -26833,15 +26833,15 @@ msgid "You have no skills of your own yet."
 msgstr "Vous n'avez pas encore de skills à vous."
 
 #: src/error-words.ts
-msgid "You have too many App pages open. Close some, then try again."
+msgid "You have too many app pages open. Close some, then try again."
 msgstr "Vous avez trop de pages d’applications ouvertes. Fermez-en quelques-unes, puis réessayez."
 
 #: src/error-words.ts
-msgid "You have too many tasks running in this App. Wait for one to finish, or cancel one."
+msgid "You have too many tasks running in this app. Wait for one to finish, or cancel one."
 msgstr "Vous avez trop de tâches en cours dans cette application. Attendez qu’une se termine ou annulez-en une."
 
 #: src/error-words.ts
-msgid "You have too many tasks running in this App. Wait for one to finish."
+msgid "You have too many tasks running in this app. Wait for one to finish."
 msgstr "Vous avez trop de tâches en cours dans cette application. Attendez qu’une se termine."
 
 #: src/error-words.ts
@@ -26943,11 +26943,11 @@ msgid "Your access changed while this was running. Try again."
 msgstr "Votre accès a changé pendant l’opération. Réessayez."
 
 #: src/error-words.ts
-msgid "Your access to this App changed while this was running. Try again."
+msgid "Your access to this app changed while this was running. Try again."
 msgstr "Votre accès à cette application a changé pendant l’opération. Réessayez."
 
 #: src/error-words.ts
-msgid "Your access to this App changed, so what it shows is being updated."
+msgid "Your access to this app changed, so what it shows is being updated."
 msgstr "Votre accès à cette application a changé : son contenu est en cours de mise à jour."
 
 #: src/routes/waiting.tsx
@@ -27071,7 +27071,7 @@ msgid "Your company doesn't offer this connection. An admin can offer it."
 msgstr "Votre entreprise ne propose pas cette connexion. Un administrateur peut la proposer."
 
 #: src/apps/apps-overview.tsx
-msgid "Your company has no other Apps yet."
+msgid "Your company has no other apps yet."
 msgstr "Votre entreprise n’a pas encore d’autres applications."
 
 #: src/error-words.ts
@@ -27369,16 +27369,16 @@ msgstr "Vos déclencheurs ne reçoivent plus de nouveaux e-mails de {name}"
 
 #: src/pages/page-frame.tsx
 #: src/routes/apps.$app.draft.tsx
-msgid "Your version of the App"
-msgstr "Votre version de l’App"
+msgid "Your version of the app"
+msgstr "Votre version de l’app"
 
 #: src/apps/app-workspace.tsx
 msgid "Your version runs on test data that only its builders see."
-msgstr "Votre version fonctionne avec des données de test que seules les personnes qui créent l’App voient."
+msgstr "Votre version fonctionne avec des données de test que seules les personnes qui créent l’app voient."
 
 #: src/apps/app-workspace.tsx
-msgid "Your version runs on test data that only its builders see. What your team sees, under More, runs on the App's real data."
-msgstr "Votre version fonctionne avec des données de test que seules les personnes qui créent l’App voient. Ce que voit votre équipe, sous Plus, fonctionne avec les vraies données de l’App."
+msgid "Your version runs on test data that only its builders see. What your team sees, under More, runs on the app's real data."
+msgstr "Votre version fonctionne avec des données de test que seules les personnes qui créent l’app voient. Ce que voit votre équipe, sous Plus, fonctionne avec les vraies données de l’app."
 
 #: src/interview/start.tsx
 msgid "Your voice isn’t saved, only the text."

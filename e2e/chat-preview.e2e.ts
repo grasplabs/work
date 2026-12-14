@@ -156,7 +156,7 @@ test("an App's own chat writes its page and server code, and its workspace previ
     const page = await pageOf(builder);
     await page.goto(`/apps/${app.id}`);
     await expect(
-      page.getByRole("heading", { name: "What should this App do?" })
+      page.getByRole("heading", { name: "What should this app do?" })
     ).toBeVisible();
 
     // A version published elsewhere, from another tab: the App shows, as
@@ -496,7 +496,7 @@ test("an App's chat closes where the window has no room for it beside the App, w
   // Wider than a phone, too narrow for the App and its chat side by side.
   await page.setViewportSize({ width: 700, height: 800 });
   await page.goto(`/apps/${appId}`);
-  const app = page.getByRole("heading", { name: "What should this App do?" });
+  const app = page.getByRole("heading", { name: "What should this app do?" });
   await expect(app).toBeVisible();
 
   // Opened by the card's own button, it lies over the App; its Close and

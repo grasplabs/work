@@ -257,7 +257,7 @@ describe("The workflows an App starts, for its builders", () => {
       asked,
       listed: listed(),
       told: document.body.textContent?.includes(
-        "Changed in the draft: publish the App"
+        "Changed in the draft: publish the app"
       ),
     }).toStrictEqual({
       asked: [

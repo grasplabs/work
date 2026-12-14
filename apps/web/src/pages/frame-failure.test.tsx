@@ -109,7 +109,7 @@ describe("an App's frame whose page failed", () => {
       }
     );
     expect(host.querySelector("h2")?.textContent).toBe(
-      "You can't open this App"
+      "You can't open this app"
     );
     expect(button(host, "Fix with Grasp")).toBeUndefined();
   });
@@ -120,7 +120,7 @@ describe("an App's frame whose page failed", () => {
       "This version was turned off"
     );
     expect(host.querySelector('[role="alert"]')?.textContent).toContain(
-      "This version of the App was turned off, so the page was stopped. Someone who builds it can publish another version from History."
+      "This version of the app was turned off, so the page was stopped. Someone who builds it can publish another version from History."
     );
   });
 });

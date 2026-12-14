@@ -119,7 +119,7 @@ const NoPage = ({ archived }: { archived: boolean }) => {
         <Empty>
           <EmptyHeader>
             <EmptyMedia icon={ArchiveIcon} />
-            <EmptyTitle>{t`This App is archived`}</EmptyTitle>
+            <EmptyTitle>{t`This app is archived`}</EmptyTitle>
             <EmptyDescription>
               {t`It is kept as it was, and nobody works on it, until a builder restores it.`}
             </EmptyDescription>
@@ -130,7 +130,7 @@ const NoPage = ({ archived }: { archived: boolean }) => {
           <EmptyHeader>
             <EmptyMedia icon={AppWindowIcon} />
             <EmptyTitle>{t`No page yet`}</EmptyTitle>
-            <EmptyDescription>{t`This App has nothing to open yet.`}</EmptyDescription>
+            <EmptyDescription>{t`This app has nothing to open yet.`}</EmptyDescription>
           </EmptyHeader>
         </Empty>
       )}

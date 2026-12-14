@@ -152,7 +152,7 @@ const BindDialog = ({
         <DialogHeader>
           <DialogTitle>{t`Change what ${alias} starts`}</DialogTitle>
           <DialogDescription>
-            {t`The change goes into the App's draft, which declares what the workflow's live version has. Once you publish the draft, the App starts that workflow's live version by this name. Starting it still takes the App's own permission on the workflow, which an admin grants.`}
+            {t`The change goes into the app's draft, which declares what the workflow's live version has. Once you publish the draft, the app starts that workflow's live version by this name. Starting it still takes the app's own permission on the workflow, which an admin grants.`}
           </DialogDescription>
         </DialogHeader>
         <DialogBody>
@@ -227,26 +227,26 @@ const BindingsView = ({
   );
   return (
     <Card size="sm" asChild>
-      <section aria-label={t`Workflows the App starts`}>
+      <section aria-label={t`Workflows the app starts`}>
         <CardHeader>
-          <CardTitle level={3}>{t`Workflows the App starts`}</CardTitle>
+          <CardTitle level={3}>{t`Workflows the app starts`}</CardTitle>
         </CardHeader>
         <CardContent flush={bindings.length > 0 && !drafted}>
           <div {...stylex.props(styles.section)}>
             {drafted ? (
               <Text size="sm" color="muted">
-                {t`Changed in the draft: publish the App for it to start the new workflow.`}
+                {t`Changed in the draft: publish the app for it to start the new workflow.`}
               </Text>
             ) : null}
             {bindings.length === 0 ? (
               <Text size="sm" color="muted">
-                {t`The App starts no workflow of its own.`}
+                {t`The app starts no workflow of its own.`}
               </Text>
             ) : (
-              <Table aria-label={t`Workflows the App starts`} density="compact">
+              <Table aria-label={t`Workflows the app starts`} density="compact">
                 <TableHeader>
                   <TableRow>
-                    <TableHead>{t`Name in the App's code`}</TableHead>
+                    <TableHead>{t`Name in the app's code`}</TableHead>
                     <TableHead>{t`Workflow`}</TableHead>
                     <TableHead>{t`Bound`}</TableHead>
                     {changes ? <TableHead aria-label={t`Actions`} /> : null}

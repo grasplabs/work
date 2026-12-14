@@ -60,7 +60,7 @@ const HeldNotLoaded = ({
   return held === undefined ? null : (
     <PartNotLoaded
       page={held}
-      what={t`Which Apps and agents hold permissions`}
+      what={t`Which apps and agents hold permissions`}
     />
   );
 };

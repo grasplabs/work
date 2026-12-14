@@ -490,7 +490,7 @@ describe(AppSettings, () => {
     }).toStrictEqual({
       header: [
         "Link to Invoices",
-        "Opens the App for the workspace's members who may use it, while it is published.",
+        "Opens the app for the workspace's members who may use it, while it is published.",
       ],
       address: `${window.location.host}/`,
       actions: ["Cancel", "Save link"],
@@ -555,7 +555,7 @@ describe(AppSettings, () => {
     expect({
       general,
       resources: resources?.textContent.includes(
-        "The App can't use this until an admin connects it."
+        "The app can't use this until an admin connects it."
       ),
       ai: resources?.querySelector("h4")?.textContent,
     }).toStrictEqual({ general: true, resources: true, ai: "ai" });

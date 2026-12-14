@@ -323,7 +323,7 @@ const WidenDialog = ({
                 Everyone in the company will be able to use {label} in their own
                 chats, with everything it reaches, whatever their own
                 permissions there, change things through it once they confirm
-                each change, be given Apps that use it, and find in the Brain
+                each change, be given apps that use it, and find in the Brain
                 what came from it, including what was kept before. To open only
                 part of it, connect an account that reaches only that part, or
                 have each person connect their own. Choose a team if not
@@ -335,7 +335,7 @@ const WidenDialog = ({
                 Everyone in {team} will be able to use {label} in their own
                 chats, with everything it reaches, whatever their own
                 permissions there, change things through it once they confirm
-                each change, be given Apps that use it, and find in the Brain
+                each change, be given apps that use it, and find in the Brain
                 what came from it, including what was kept before. To open only
                 part of it, connect an account that reaches only that part, or
                 have each person connect their own.
@@ -346,7 +346,7 @@ const WidenDialog = ({
                 Everyone in this team will be able to use {label} in their own
                 chats, with everything it reaches, whatever their own
                 permissions there, change things through it once they confirm
-                each change, be given Apps that use it, and find in the Brain
+                each change, be given apps that use it, and find in the Brain
                 what came from it, including what was kept before. To open only
                 part of it, connect an account that reaches only that part, or
                 have each person connect their own.
@@ -555,7 +555,7 @@ export const AudienceChoice = ({
               <FieldLabel>{t`Open to`}</FieldLabel>
               <span {...stylex.props(styles.mark)}>
                 <InfoTip>
-                  {t`Who may use ${label} in their own chats, be given Apps that use it, and find in the Brain what came from it is decided inside Grasp, not by the permissions in ${label}: choose a team if not everyone should have it. Their chats reach everything ${label} reaches: to open only part of it, connect an account that reaches only that part, or have each person connect their own. An App's owner and admins can still open Apps that use it, whatever you choose.`}
+                  {t`Who may use ${label} in their own chats, be given apps that use it, and find in the Brain what came from it is decided inside Grasp, not by the permissions in ${label}: choose a team if not everyone should have it. Their chats reach everything ${label} reaches: to open only part of it, connect an account that reaches only that part, or have each person connect their own. An app's owner and admins can still open apps that use it, whatever you choose.`}
                 </InfoTip>
               </span>
             </div>

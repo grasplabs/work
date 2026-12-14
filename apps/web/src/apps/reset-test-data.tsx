@@ -62,7 +62,7 @@ export const ResetTestData = ({
           <AlertDialogHeader>
             <AlertDialogTitle>{t`Reset test data?`}</AlertDialogTitle>
             <AlertDialogDescription>
-              {t`Every test record goes, for everyone who builds this App. The App's live data isn't touched.`}
+              {t`Every test record goes, for everyone who builds this app. The app's live data isn't touched.`}
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>

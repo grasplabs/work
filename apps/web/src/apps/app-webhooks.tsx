@@ -242,7 +242,7 @@ const RemoveWebhook = ({
         <AlertDialogHeader>
           <AlertDialogTitle>{t`Remove the webhook to ${url}?`}</AlertDialogTitle>
           <AlertDialogDescription>
-            {t`Grasp stops sending the App's events there. Its secret can't be used again.`}
+            {t`Grasp stops sending the app's events there. Its secret can't be used again.`}
           </AlertDialogDescription>
         </AlertDialogHeader>
         <AlertDialogFooter>
@@ -383,7 +383,7 @@ export const AppWebhooks = ({
         <CardHeader>
           <WithInfo
             of="title"
-            info={t`Grasp sends this App's events to each address, signed with its secret. Until an admin approves an address, it gets IDs and the event only, never what someone sent in a form.`}
+            info={t`Grasp sends this app's events to each address, signed with its secret. Until an admin approves an address, it gets IDs and the event only, never what someone sent in a form.`}
           >
             <CardTitle level={3}>{t`Addresses`}</CardTitle>
           </WithInfo>

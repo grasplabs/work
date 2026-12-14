@@ -26,11 +26,11 @@ export const AppStart = ({ app }: { app: string }) => {
       composer={
         <Composer
           {...composer}
-          label={t`Describe the App`}
-          placeholder={t`An App that… (what it shows, and for whom)`}
+          label={t`Describe the app`}
+          placeholder={t`An app that… (what it shows, and for whom)`}
         />
       }
-      question={t`What should this App do?`}
+      question={t`What should this app do?`}
     />
   );
 };

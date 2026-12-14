@@ -95,10 +95,10 @@ const stateLabels: Readonly<Record<BindingState, MessageDescriptor>> = {
 /** Why a binding no longer serves its resource, by its state. */
 const stateReasons: Readonly<Partial<Record<BindingState, MessageDescriptor>>> =
   {
-    unbound: msg`The App can't use this until an admin connects it.`,
+    unbound: msg`The app can't use this until an admin connects it.`,
     contract_changed: msg`What it is bound to has changed since the binding was approved. Revoke it and approve it again once you've checked it still fits.`,
     grant_lost: msg`This no longer works: its access was withdrawn, or the AI model is no longer allowed.`,
-    unchecked: msg`The App has too many connectors to check them all on this page, so this binding wasn't checked. Its next request is checked as always.`,
+    unchecked: msg`The app has too many connectors to check them all on this page, so this binding wasn't checked. Its next request is checked as always.`,
   };
 
 const styles = stylex.create({
@@ -187,7 +187,7 @@ const Revoke = ({
         <AlertDialogHeader>
           <AlertDialogTitle>{t`Revoke the binding of ${alias}?`}</AlertDialogTitle>
           <AlertDialogDescription>
-            {t`The App can no longer use it, and actions waiting on it are cancelled. Connect it again to use it.`}
+            {t`The app can no longer use it, and actions waiting on it are cancelled. Connect it again to use it.`}
           </AlertDialogDescription>
         </AlertDialogHeader>
         <AlertDialogFooter>
@@ -309,7 +309,7 @@ const ResourcePart = ({
         // What approving the App's writes means, in plain words (core's
         // brain-app-writes.ts): who reads what it saves, and through what.
         <Text size="sm" color="muted">
-          {t`This App can save memories in the Brain in its own name, which everyone who uses the App reads through it, and only through it, and it can take its own back.`}
+          {t`This app can save memories in the Brain in its own name, which everyone who uses the app reads through it, and only through it, and it can take its own back.`}
         </Text>
       ) : null}
       {reason === undefined ? null : (
@@ -342,7 +342,7 @@ const Undeclared = ({
         <CardHeader>
           <WithInfo
             of="title"
-            info={t`The current version of the App no longer uses these, so they do nothing for now.`}
+            info={t`The current version of the app no longer uses these, so they do nothing for now.`}
           >
             <CardTitle level={3}>{t`No longer declared`}</CardTitle>
           </WithInfo>
@@ -430,8 +430,8 @@ export const ResourceBindings = ({
               of="title"
               info={
                 decides
-                  ? t`The App's actions reach a model, a connector or the Brain only through a binding an admin approves here. Declaring one grants nothing, and revoking a binding stops the next request through it.`
-                  : t`The App's actions reach a model, a connector or the Brain only through a binding an admin of your organization approves.`
+                  ? t`The app's actions reach a model, a connector or the Brain only through a binding an admin approves here. Declaring one grants nothing, and revoking a binding stops the next request through it.`
+                  : t`The app's actions reach a model, a connector or the Brain only through a binding an admin of your organization approves.`
               }
             >
               <CardTitle level={3}>{t`Resources`}</CardTitle>
@@ -453,7 +453,7 @@ export const ResourceBindings = ({
               ))}
               {version === null || resources.length === 0 ? (
                 <Text size="sm" color="muted">
-                  {t`The App's current version declares no resource for its actions.`}
+                  {t`The app's current version declares no resource for its actions.`}
                 </Text>
               ) : (
                 // One part each, with a line between them.

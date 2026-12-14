@@ -581,7 +581,7 @@ const CallUses = ({
     kind = t`Brain`;
     name = textOf(step.brain);
   } else if (step.app !== undefined) {
-    kind = t`Grasp App`;
+    kind = t`Grasp app`;
     name = app?.name ?? textOf(step.app);
   } else if (step.files !== undefined) {
     kind = t`Files`;

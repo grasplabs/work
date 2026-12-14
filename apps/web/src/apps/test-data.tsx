@@ -36,7 +36,7 @@ export const useAskForTestData = (): {
   return {
     onAsk: async () =>
       await chat.ask(
-        t`Add realistic test data to the App, a few records for each table, so I can try it.`
+        t`Add realistic test data to the app, a few records for each table, so I can try it.`
       ),
     unavailable:
       why?.why === "provider"

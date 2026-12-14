@@ -430,7 +430,7 @@ const WorkspaceBar = ({
               size="sm"
               tooltip={
                 team
-                  ? t`Your version runs on test data that only its builders see. What your team sees, under More, runs on the App's real data.`
+                  ? t`Your version runs on test data that only its builders see. What your team sees, under More, runs on the app's real data.`
                   : t`Your version runs on test data that only its builders see.`
               }
               variant="secondary"
@@ -550,7 +550,7 @@ const NoPagesYet = () => {
   const { t } = useLingui();
   return (
     <PreviewState icon={AppWindowIcon} title={t`No pages yet`}>
-      {t`This App has no pages yet. Tell Grasp in the chat when you're ready to build them.`}
+      {t`This app has no pages yet. Tell Grasp in the chat when you're ready to build them.`}
     </PreviewState>
   );
 };
@@ -702,7 +702,7 @@ const TeamViewBar = ({ app }: { app: string }) => {
     <Alert appearance="banner" icon={UsersIcon} style={styles.strip}>
       <AlertTitle>{t`What your team sees`}</AlertTitle>
       <AlertDescription>
-        {t`This is the App's real data. What you change here is real.`}
+        {t`This is the app's real data. What you change here is real.`}
       </AlertDescription>
       <AlertAction>
         <Button size="xs" variant="ghost" asChild>
@@ -744,7 +744,7 @@ const MadeTip = ({ app }: { app: string }) => {
         setShown(false);
       }}
     >
-      <AlertTitle>{t`This is your new App.`}</AlertTitle>
+      <AlertTitle>{t`This is your new app.`}</AlertTitle>
       <AlertDescription>
         <Trans>
           Only you see it. Tell Grasp in the chat what to change, then share it
@@ -883,7 +883,7 @@ const PreviewArea = ({
       failed.status === "failed" ? (failed.detail ?? failed.reason) : "";
     void chat.ask(
       fixQuestion(
-        t`My version of the App didn't start. Find out why and fix it:`,
+        t`My version of the app didn't start. Find out why and fix it:`,
         [{ at: path, line: null, message }]
       )
     );
@@ -1588,7 +1588,7 @@ const Archived = ({
               </Button>
             }
             icon={ArchiveIcon}
-            title={t`This App is archived`}
+            title={t`This app is archived`}
             variant={failure === undefined ? "default" : "destructive"}
           >
             {failure ?? <Trans>Restore it to change it again.</Trans>}

@@ -152,12 +152,12 @@ describe("App and workflow bindings on Home", () => {
     expect({
       title: document.body.textContent.includes("Approve what Orders reaches"),
       grant: document.body.textContent.includes(
-        "Nothing this App has access to can be used for this. Give the App the access it needs, or try again later."
+        "Nothing this app has access to can be used for this. Give the app the access it needs, or try again later."
       ),
       leads: [...document.querySelectorAll("a")]
         .filter(
           (link) =>
-            link.textContent.trim() === "Approve it on the App's settings"
+            link.textContent.trim() === "Approve it on the app's settings"
         )
         .map((link) => link.getAttribute("href")),
     }).toStrictEqual({

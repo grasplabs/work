@@ -511,7 +511,7 @@ const UpdateConfirmDialog = ({
     >
       <AlertDialogContent>
         <AlertDialogHeader>
-          <AlertDialogTitle>{t`A new version of this App is ready`}</AlertDialogTitle>
+          <AlertDialogTitle>{t`A new version of this app is ready`}</AlertDialogTitle>
           <AlertDialogDescription>
             {t`It has changes that aren't saved, or a change it hasn't heard back about. Save them first and it switches once they are, or switch now and lose what isn't saved.`}
           </AlertDialogDescription>
@@ -1127,7 +1127,7 @@ export const PreviewFrame = ({
         ...(point === undefined ? {} : { point }),
         ...(version === undefined ? {} : { version }),
       }}
-      title={t`Your version of the App`}
+      title={t`Your version of the app`}
       startWhy={startWhy}
       {...(onCalled === undefined ? {} : { onCalled })}
       {...(onPages === undefined ? {} : { onPages })}

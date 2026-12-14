@@ -103,7 +103,7 @@ const newApp = async (
 const counterPage = async (page: Page) => {
   // The live App's frame, or, in a builder's workspace, the draft's preview.
   const frame = page.frameLocator(
-    'iframe[title="App"], iframe[title="Your version of the App"]'
+    'iframe[title="App"], iframe[title="Your version of the app"]'
   );
   // The first open builds the page, which on a loaded machine takes a
   // while (pages.e2e.ts).
@@ -169,7 +169,7 @@ test("a builder finds an App in the list, opens it and uses its page with live d
   await nav.getByRole("link", { name: "Apps" }).click();
   // The tab open lists its Apps, a card each: the builder's own first.
   const cards = page.getByRole("tabpanel").getByRole("article");
-  const search = page.getByRole("searchbox", { name: "Search the Apps" });
+  const search = page.getByRole("searchbox", { name: "Search the apps" });
 
   // A search by name finds this run's Apps, one card each whatever their
   // pages, each saying where it stands as its status: Published or Draft.
@@ -211,7 +211,7 @@ test("a builder finds an App in the list, opens it and uses its page with live d
   // A builder sees the connections it uses; this one uses none.
   await sections.getByRole("link", { name: "Connections" }).click();
   await expect(
-    page.getByText("This App doesn't use a connection yet.")
+    page.getByText("This app doesn't use a connection yet.")
   ).toBeVisible();
   await sections.getByRole("link", { name: "Sharing" }).click();
   await expect(page.getByText("Created by you.")).toBeVisible();

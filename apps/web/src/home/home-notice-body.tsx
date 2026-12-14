@@ -43,7 +43,7 @@ const useOpenLabel = (kind: DetailedItem["kind"]): string => {
     return t`Open the connection`;
   }
   if (kind === "appMessage") {
-    return t`Open the App`;
+    return t`Open the app`;
   }
   return t`Open`;
 };

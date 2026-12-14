@@ -362,7 +362,7 @@ export const ScopeCards = ({
         name={name}
         onScope={onScope}
         people={3}
-        summary={t`Shared in chats, Apps and workflows. You pick the teams and tools next.`}
+        summary={t`Shared in chats, apps and workflows. You pick the teams and tools next.`}
         title={t`For the company`}
         value="shared"
       />

@@ -81,7 +81,7 @@ const areaLabels: Record<string, MessageDescriptor> = {
   channels: msg`Chat accounts, invitations and notifications`,
   connect: msg`Personal connections`,
   workspace: msg`Chats and drafts`,
-  apps: msg`What they sent through App forms, and usage signals of their collections`,
+  apps: msg`What they sent through app forms, and usage signals of their collections`,
   brain: msg`Personal Knowledge and memories`,
   runs: msg`Unfinished runs (stopped) and decision confirmations`,
   interview: msg`Onboarding interview`,
@@ -202,7 +202,7 @@ const WhatErasingDoes = ({ areas }: { areas: readonly string[] }) => {
     t`The audit trail`,
     t`Documents they or others shared with a team or the company stay, and their text can still name them.`,
     t`An admin can still delete a specific document.`,
-    t`Cards about them without the address they signed in with can remain. Those built from documents go when an admin deletes those documents, and those an App wrote go when that App’s data is reset.`,
+    t`Cards about them without the address they signed in with can remain. Those built from documents go when an admin deletes those documents, and those an app wrote go when that app’s data is reset.`,
   ];
   return (
     <div {...stylex.props(styles.columns)}>

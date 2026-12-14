@@ -729,7 +729,7 @@ describe(ChatThread, () => {
     await thread(answered, null, [], undefined, false);
 
     expect({ checking, otherwise: workingLine() }).toStrictEqual({
-      checking: "Checking the App…",
+      checking: "Checking the app…",
       otherwise: "Working on it",
     });
   });

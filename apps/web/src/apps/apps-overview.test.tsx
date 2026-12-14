@@ -306,7 +306,7 @@ const answer = async (label: string): Promise<void> => {
 /** Types `value` into the search, as React hears a person type. */
 const search = async (value: string): Promise<void> => {
   const box = document.querySelector<HTMLInputElement>(
-    'input[aria-label="Search the Apps"]'
+    'input[aria-label="Search the apps"]'
   );
   if (box === null) {
     throw new TypeError("No search");
@@ -640,7 +640,7 @@ describe(AppsOverview, () => {
     expect({
       found,
       none: cards(),
-      said: document.body.textContent.includes("No App is called “payroll”"),
+      said: document.body.textContent.includes("No app is called “payroll”"),
     }).toStrictEqual({
       found: ["Invoice archive", "Invoices"],
       none: [],
@@ -669,7 +669,7 @@ describe(AppsOverview, () => {
       destinations: links.map((link) => link.getAttribute("href")),
       calls,
     }).toStrictEqual({
-      heading: "Build your first App",
+      heading: "Build your first app",
       tabs: [],
       choices: [
         expect.stringContaining("Track invoice approvals"),
@@ -796,7 +796,7 @@ describe(AppsOverview, () => {
   it("tells a reader there are no Apps yet", async () => {
     await shown([], "user");
 
-    expect(document.body.textContent).toContain("No Apps yet");
+    expect(document.body.textContent).toContain("No apps yet");
   });
 
   it("offers New app as the gallery's first card to who builds, on their own and the company's Apps, not while searching", async () => {
@@ -823,7 +823,7 @@ describe(AppsOverview, () => {
     const company = {
       card: newAppCard(),
       said: document.body.textContent.includes(
-        "Your company has no other Apps yet."
+        "Your company has no other apps yet."
       ),
     };
     await showTab("My apps");

@@ -1072,7 +1072,7 @@ const newAppShown = () => ({
       each.closest("[inert]") === null
   ),
   fix: reachable("Fix with Grasp") !== undefined,
-  asks: says("What should this App do?"),
+  asks: says("What should this app do?"),
 });
 
 /** The bar's controls: each one's name, and where a link goes. */
@@ -1221,7 +1221,7 @@ describe(AppWorkspace, () => {
     );
     await settled();
     said.empty = {
-      asks: says("What should this App do?"),
+      asks: says("What should this app do?"),
       previews: untouched.asked.length,
     };
     takenDown();
@@ -1266,7 +1266,7 @@ describe(AppWorkspace, () => {
     );
     await settled();
     const pageless = {
-      asks: says("What should this App do?"),
+      asks: says("What should this app do?"),
       frame: document.querySelector("iframe") !== null,
     };
     // The agent writes a page: the preview tries the draft again.
@@ -1304,7 +1304,7 @@ describe(AppWorkspace, () => {
     );
     await settled();
     const box = document.querySelector(
-      '[role="textbox"][aria-label="Describe the App"]'
+      '[role="textbox"][aria-label="Describe the app"]'
     );
     if (box === null) {
       throw new Error("No box to say what the App should do");
@@ -1374,7 +1374,7 @@ describe(AppWorkspace, () => {
       link,
       back,
       // Said where it shows: what is changed there is the App's own.
-      real: says("This is the App's real data. What you change here is real."),
+      real: says("This is the app's real data. What you change here is real."),
     }).toStrictEqual({
       switch: null,
       nothingShared: undefined,
@@ -1939,7 +1939,7 @@ describe(AppWorkspace, () => {
       said,
       sent: sent.map(({ chatId, question }) => ({
         chatId,
-        asks: question.text.startsWith("My version of the App didn't start."),
+        asks: question.text.startsWith("My version of the app didn't start."),
         at: question.text.includes("- /: page.build_failed"),
       })),
       opens: core.asked.length,
@@ -2035,7 +2035,7 @@ describe(AppWorkspace, () => {
     const { calls, apps } = fakeApps({ archived: true });
     await opened(apps);
     const archived = {
-      says: says("This App is archived"),
+      says: says("This app is archived"),
       chat: [...document.querySelectorAll("button")].some(
         (each) => nameOf(each) === "Chat"
       ),
@@ -2186,7 +2186,7 @@ describe(AppWorkspace, () => {
       asked: core.asked.map((args) => args.filter((arg) => arg !== undefined)),
     }).toStrictEqual({
       frame: {
-        title: "Your version of the App",
+        title: "Your version of the app",
         sandbox: pageSandbox,
         // It may write to the clipboard, never read it.
         allow: "clipboard-write",
@@ -3158,7 +3158,7 @@ describe(AppWorkspace, () => {
     await press(publishButton());
     const slow = {
       said: says(
-        "The App's pages are still being prepared. Try again in a moment."
+        "The app's pages are still being prepared. Try again in a moment."
       ),
       problems: says("It can't be published yet"),
       publish: off(panelButton("Publish")),
@@ -3260,11 +3260,11 @@ describe(AppWorkspace, () => {
     expect({
       heading: access.includes("Who sees which rows"),
       invoices: access.includes(
-        "invoicesRead by whoever added the row and members of the team in teamChanged by the App's builders, of the rows they can read"
+        "invoicesRead by whoever added the row and members of the team in teamChanged by the app's builders, of the rows they can read"
       ),
       rates: access.includes("ratesChanged by the person in editor"),
       audit: access.includes(
-        "auditRead by everyone who uses the AppChanged by nobody"
+        "auditRead by everyone who uses the appChanged by nobody"
       ),
       // Row rules need no admin.
       nothingNew: access.includes("Nothing new: it needs no admin."),
@@ -3621,7 +3621,7 @@ describe(AppWorkspace, () => {
           each.closest("[inert]") === null
       ),
       fix: reachable("Fix with Grasp") !== undefined,
-      tip: says("This is your new App."),
+      tip: says("This is your new app."),
     }).toStrictEqual({
       building: true,
       calm: true,
@@ -3710,7 +3710,7 @@ describe(AppWorkspace, () => {
 
   it("says what to do next over a newly made App, once, until it is dismissed, and never over one its team has", async () => {
     markMade("invoice-desk");
-    const tip = "This is your new App.";
+    const tip = "This is your new app.";
     // Live already: its team sees it, and it says nothing of the kind.
     await opened(fakeApps().apps);
     await settled();
@@ -3735,7 +3735,7 @@ describe(AppWorkspace, () => {
 
   it("says what to do next over a newly made App as soon as it shows, while Grasp still works on it, so Grasp finishing moves nothing under the person", async () => {
     markMade("invoice-desk");
-    const tip = "This is your new App.";
+    const tip = "This is your new app.";
     const core = new PreviewingCore(undefined, deskOfVersion1);
     socketsTo(core);
     let send: ((update: ChatUpdate) => void) | undefined;
@@ -3957,7 +3957,7 @@ describe(AppWorkspace, () => {
       badge: says("Setting up"),
       notFound: says("This page doesn't exist"),
       fix: reachable("Fix with Grasp") !== undefined,
-      tip: says("This is your new App."),
+      tip: says("This is your new app."),
       previews: core.startedFor.length,
     };
 
@@ -4032,7 +4032,7 @@ describe(AppWorkspace, () => {
       noPages: says("No pages yet"),
       notFound: says("This page doesn't exist"),
       fix: reachable("Fix with Grasp") !== undefined,
-      tip: says("This is your new App."),
+      tip: says("This is your new app."),
       previews: core.startedFor.length,
     };
 

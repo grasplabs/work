@@ -303,7 +303,7 @@ const useFormLabel = (): ((form: OpportunityForm | null) => string) => {
       context: "what an opportunity could become",
     }),
     app: t({
-      message: "An App",
+      message: "An app",
       context: "what an opportunity could become",
     }),
     skill: t({
@@ -311,7 +311,7 @@ const useFormLabel = (): ((form: OpportunityForm | null) => string) => {
       context: "what an opportunity could become",
     }),
     change: t({
-      message: "A change to an existing App",
+      message: "A change to an existing app",
       context: "what an opportunity could become",
     }),
     connection: t({
@@ -609,7 +609,7 @@ const OpportunityAction = ({
           message: "Open",
           context: "opens the App that already covers an opportunity",
         })
-      : t`Open App`;
+      : t`Open app`;
     return (
       <Button aria-label={named} asChild size="sm" variant={variant}>
         <Link params={{ app: covers.app }} to="/apps/$app">
@@ -816,7 +816,7 @@ const OpportunityPanel = ({
         ) : null}
 
         {covers === null ? null : (
-          <SidePanelSection title={t`Existing App`}>
+          <SidePanelSection title={t`Existing app`}>
             <div {...stylex.props(styles.panelBody)}>
               <Text size="sm">
                 <Trans>

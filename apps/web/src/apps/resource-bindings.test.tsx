@@ -214,7 +214,7 @@ const press = async (name: string, within: ParentNode = document) => {
   });
 };
 
-const unbound = "The App can't use this until an admin connects it.";
+const unbound = "The app can't use this until an admin connects it.";
 
 describe("an App's declared resources", () => {
   afterEach(() => {
