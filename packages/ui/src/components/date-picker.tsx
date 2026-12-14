@@ -351,7 +351,8 @@ const styles = stylex.create({
     width: { default: size.datePickerRangePresets, [PHONE]: "100%" },
     flexShrink: 0,
   },
-  // A preset: a row the height of a small control, its words at the start, the tick at the end.
+  // A preset: a row the height of a small control, its words at the start at the regular weight, as
+  // a menu's rows are, the tick at the end.
   preset: {
     [iconVars.size]: size.iconSm,
     [iconVars.stroke]: size.iconStroke,
@@ -379,7 +380,7 @@ const styles = stylex.create({
     fontFamily: font.sans,
     fontSize: font.textSm,
     lineHeight: font.textSmLine,
-    fontWeight: font.weightMedium,
+    fontWeight: font.weightNormal,
     textAlign: "start",
     cursor: { default: "pointer", ":disabled": "not-allowed" },
     opacity: { default: 1, ":disabled": size.opacityDisabled },
