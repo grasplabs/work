@@ -8,11 +8,8 @@
 // every visit draws the same sketch), overshoot at its ends and a width that
 // swells with the pen's pressure and tapers where it lifts. It is painted as
 // a filled outline, the way a pen leaves ink, and drawn on by outlining only
-// the part the pen has reached. Coordinates are in a 500 × 300 box, the
-// canvas's own 5 : 3 frame.
-
-/** The sketch's box, in its own units. */
-export const sketchBox = { width: 500, height: 300 } as const;
+// the part the pen has reached. Coordinates are the sketch's own units; the
+// canvas shows the box `sketchBox` names, centred on the drawing.
 
 /** A point in the sketch's box. */
 export interface Point {
@@ -578,6 +575,34 @@ const orbRest: Point = { x: 418, y: 222 };
 
 /** How wide the Orb's box is, in the sketch's units. */
 export const orbSize = 82;
+
+/**
+ * The middle of the drawing's ink: the box the canvas shows is centred on
+ * it, so the drawing sits on the canvas's middle and the Orb, beside it,
+ * never shifts it.
+ */
+const inkMiddle: Point = (() => {
+  const points = sketchStrokes.flatMap((stroke) => stroke.points);
+  const xs = points.map((point) => point.x);
+  const ys = points.map((point) => point.y);
+  return {
+    x: (Math.min(...xs) + Math.max(...xs)) / 2,
+    y: (Math.min(...ys) + Math.max(...ys)) / 2,
+  };
+})();
+
+/**
+ * The box the canvas shows, in the sketch's units: 544 × 300 (its frame's
+ * aspect ratio and the Orb's share of its width in app-blueprint-canvas.tsx
+ * follow these numbers), centred on the drawing and wide enough on both
+ * sides for the Orb resting at its lower right.
+ */
+export const sketchBox = {
+  x: inkMiddle.x - 272,
+  y: inkMiddle.y - 150,
+  width: 544,
+  height: 300,
+} as const;
 
 /** Where the Orb looks once the sketch is done: the sketch's middle. */
 export const sketchMiddle: Point = {

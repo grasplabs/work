@@ -81,13 +81,14 @@ const styles = stylex.create({
         "radial-gradient(ellipse 75% 70% at 50% 50%, black 35%, transparent 100%)",
     },
   },
-  // The sketch's own 500 × 300 box (app-sketch.ts).
+  // The sketch's 544 × 300 box (`sketchBox`, app-sketch.ts), centred on
+  // the drawing, at 1.12 px a unit at most; narrower, it all scales down.
   frame: {
     position: "relative",
     width: "100%",
-    maxWidth: "35rem",
+    maxWidth: "38.08rem",
     flexShrink: 0,
-    aspectRatio: "5 / 3",
+    aspectRatio: "544 / 300",
     pointerEvents: "none",
   },
   drawing: {
@@ -98,12 +99,12 @@ const styles = stylex.create({
     height: "100%",
     overflow: "visible",
   },
-  // `orbSize` of the sketch's 500 units; moved by `translate`, in its own widths.
+  // `orbSize` of the box's 544 units; moved by `translate`, in its own widths.
   orb: {
     position: "absolute",
     insetInlineStart: 0,
     insetBlockStart: 0,
-    width: "16.4%",
+    width: "15.0735%",
     aspectRatio: "1",
   },
   fill: { width: "100%", height: "100%" },
@@ -162,8 +163,8 @@ const inks = stylex.create({
 const placeOrb = (box: HTMLElement, ms: number) => {
   const point = orbAt(ms);
   // Its Orb is centred at 50% 51% of its box.
-  const x = ((point.x - orbSize * 0.5) / orbSize) * 100;
-  const y = ((point.y - orbSize * 0.51) / orbSize) * 100;
+  const x = ((point.x - sketchBox.x - orbSize * 0.5) / orbSize) * 100;
+  const y = ((point.y - sketchBox.y - orbSize * 0.51) / orbSize) * 100;
   box.style.translate = `${x.toFixed(2)}% ${y.toFixed(2)}%`;
   const { opacity, scale } = orbShown(ms);
   box.style.opacity = opacity.toFixed(3);
@@ -174,8 +175,8 @@ const placeOrb = (box: HTMLElement, ms: number) => {
 const onScreen = (drawing: SVGSVGElement, point: Point) => {
   const box = drawing.getBoundingClientRect();
   return {
-    x: box.left + (point.x / sketchBox.width) * box.width,
-    y: box.top + (point.y / sketchBox.height) * box.height,
+    x: box.left + ((point.x - sketchBox.x) / sketchBox.width) * box.width,
+    y: box.top + ((point.y - sketchBox.y) / sketchBox.height) * box.height,
   };
 };
 
@@ -320,7 +321,7 @@ const AppSketch = () => {
     >
       <svg
         ref={drawing}
-        viewBox={`0 0 ${sketchBox.width} ${sketchBox.height}`}
+        viewBox={`${sketchBox.x} ${sketchBox.y} ${sketchBox.width} ${sketchBox.height}`}
         {...stylex.props(styles.drawing)}
       >
         {sketchStrokes.map((stroke, index) => (
