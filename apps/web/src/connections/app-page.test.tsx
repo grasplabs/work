@@ -15,14 +15,16 @@ import {
   createRouter,
   RouterProvider,
 } from "@tanstack/react-router";
-import { act } from "react";
+import { act, useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
 import type { Root } from "react-dom/client";
 import { afterEach, describe, expect, it } from "vite-plus/test";
 
+import { formatDate } from "../format.ts";
 import type { Loaded } from "../load-from-core.tsx";
 import { messages as dutch } from "../locales/nl/messages.po";
 import { IntegrationAppPage } from "./app-page.tsx";
+import type { Integration } from "./integrations.ts";
 import { integrationsOf } from "./integrations.ts";
 
 // An app's own page on the library's app page, letting an admin change
@@ -1009,7 +1011,7 @@ describe("changing what Grasp may do in a connected app", () => {
       disconnected,
     }).toStrictEqual({
       subtitle: "Composio·Other",
-      accessibleName: "Disconnect",
+      accessibleName: "Connected. Disconnect",
       visualLabels: "ConnectedDisconnect",
       alertTitle: "Disconnect HubSpot?",
       beforeConfirm: [],
@@ -1138,6 +1140,226 @@ describe("changing what Grasp may do in a connected app", () => {
       subtitle: "Built-in·Other·Needs you",
       action: null,
       status: null,
+    });
+  });
+
+  it("distinguishes multiple unnamed shared accounts by owner, date, company scope and short id through chooser and confirmation", async () => {
+    const first: ListedConnection = {
+      ...connection,
+      id: "conn-000001",
+      connectedBy: "u1",
+      connectedByName: "Ada",
+      accountName: null,
+      createdAt: "2026-10-01T00:00:00.000Z",
+    };
+    const second: ListedConnection = {
+      ...connection,
+      id: "conn-000002",
+      connectedBy: "u1",
+      connectedByName: "Ada",
+      accountName: null,
+      createdAt: "2026-10-01T00:00:00.000Z",
+    };
+    await shown(first, { more: [second], view: "overview" });
+    await press(document.querySelector('[data-slot="connected-action"]'));
+    const rows = [
+      ...document.querySelectorAll('[role="dialog"] [data-slot="item"]'),
+    ].map((row) => ({
+      text: wordsOf(row),
+      button: row.querySelector("button")?.getAttribute("aria-label"),
+    }));
+    const on = formatDate(first.createdAt);
+    await press(
+      document.querySelector(
+        `[role="dialog"] [aria-label="Disconnect HubSpot (You, ${on} · 000002)"]`
+      )
+    );
+    const alertTitle = document.querySelector(
+      '[role="alertdialog"] h2'
+    )?.textContent;
+    const confirm = [
+      ...document.querySelectorAll('[role="alertdialog"] button'),
+    ].find((each) => wordsOf(each) === "Disconnect");
+    await press(confirm);
+
+    expect({ rows, alertTitle, disconnected }).toStrictEqual({
+      rows: [
+        {
+          text: `HubSpot (000001)You, ${on} · For the company · 000001Disconnect`,
+          button: `Disconnect HubSpot (You, ${on} · 000001)`,
+        },
+        {
+          text: `HubSpot (000002)You, ${on} · For the company · 000002Disconnect`,
+          button: `Disconnect HubSpot (You, ${on} · 000002)`,
+        },
+      ],
+      alertTitle: `Disconnect HubSpot (You, ${on} · 000002)?`,
+      disconnected: ["conn-000002"],
+    });
+  });
+
+  it("closes disconnect confirmation cleanly without substituting another account when the selected account disappears, and resets when switching integrations", async () => {
+    const first: ListedConnection = {
+      ...connection,
+      id: "conn-1",
+      accountName: "first@acme.test",
+    };
+    const second: ListedConnection = {
+      ...connection,
+      id: "conn-2",
+      accountName: "second@acme.test",
+    };
+    const [hubspotBoth] = integrationsOf([entry], [first, second]);
+    const [hubspotOne] = integrationsOf([entry], [first]);
+    const [microsoftOne] = integrationsOf(
+      [
+        {
+          ...entry,
+          source: "native",
+          id: "microsoft",
+          suite: true,
+          name: "Microsoft 365",
+        },
+      ],
+      [
+        {
+          ...first,
+          source: "native",
+          provider: "microsoft",
+          suite: true,
+          name: "Microsoft 365",
+        },
+      ]
+    );
+    if (
+      hubspotBoth === undefined ||
+      hubspotOne === undefined ||
+      microsoftOne === undefined
+    ) {
+      throw new Error("Missing test integration");
+    }
+    const listeners = new Set<(next: Integration) => void>();
+    const push = async (next: Integration): Promise<void> => {
+      await act(async () => {
+        for (const notify of listeners) {
+          notify(next);
+        }
+        await Promise.resolve();
+      });
+      await settled();
+    };
+    const Host = () => {
+      const [current, setCurrent] = useState(hubspotBoth);
+      useEffect(() => {
+        listeners.add(setCurrent);
+        return () => {
+          listeners.delete(setCurrent);
+        };
+      }, []);
+      return (
+        <IntegrationAppPage
+          audiences={{
+            read: { state: "loading" },
+            onChanged: () => {
+              // No audiences needed here.
+            },
+          }}
+          blockable={undefined}
+          identity={person()}
+          integration={current}
+          tools={{ state: "ready", data: tools }}
+          uses={{ state: "ready", data: [] }}
+          view="overview"
+        />
+      );
+    };
+    const rootRoute = createRootRoute({ component: Host });
+    history = createMemoryHistory({ initialEntries: ["/"] });
+    const router = createRouter({
+      routeTree: rootRoute,
+      history,
+      context: {
+        core: {
+          withSession: async <T,>(
+            action: (session: {
+              connections: { disconnect: (id: string) => Promise<void> };
+            }) => Promise<T>
+          ): Promise<T> =>
+            await action({
+              connections: {
+                disconnect: async (id: string) => {
+                  disconnected.push(id);
+                  await Promise.resolve();
+                },
+              },
+            }),
+        },
+      },
+    });
+    const host = document.createElement("div");
+    document.body.append(host);
+    await act(async () => {
+      root = createRoot(host);
+      root.render(
+        <I18nProvider i18n={i18n}>
+          <RouterProvider router={router} />
+        </I18nProvider>
+      );
+      await router.load();
+    });
+    await settled();
+
+    // Pick conn-2 from the chooser to open its confirmation dialog.
+    await press(document.querySelector('[data-slot="connected-action"]'));
+    await press(
+      document.querySelector(
+        '[role="dialog"] [aria-label="Disconnect HubSpot (second@acme.test)"]'
+      )
+    );
+    const openedForSecond = document.querySelector(
+      '[role="alertdialog"] h2'
+    )?.textContent;
+
+    // conn-2 disappears while confirmation is open: closes without substituting conn-1.
+    await push(hubspotOne);
+    const afterRemoved = document.querySelector('[role="alertdialog"]');
+
+    // conn-2 returns later: neither confirmation nor chooser reopens unexpectedly.
+    await push(hubspotBoth);
+    const afterRestored = {
+      alert: document.querySelector('[role="alertdialog"]'),
+      dialog: document.querySelector('[role="dialog"]'),
+    };
+
+    // Open chooser with 2 accounts, drop to 1, then restore 2: chooser stays closed.
+    await press(document.querySelector('[data-slot="connected-action"]'));
+    await push(hubspotOne);
+    await push(hubspotBoth);
+    const afterChooserFluctuation = document.querySelector('[role="dialog"]');
+
+    // Open confirmation on HubSpot (single account, id "conn-1"), then switch to Microsoft 365 (also id "conn-1").
+    await push(hubspotOne);
+    await press(document.querySelector('[data-slot="connected-action"]'));
+    const openedForHubSpot = document.querySelector(
+      '[role="alertdialog"] h2'
+    )?.textContent;
+    await push(microsoftOne);
+    const afterSwitch = document.querySelector('[role="alertdialog"]');
+
+    expect({
+      openedForSecond,
+      afterRemoved,
+      afterRestored,
+      afterChooserFluctuation,
+      openedForHubSpot,
+      afterSwitch,
+    }).toStrictEqual({
+      openedForSecond: "Disconnect HubSpot (second@acme.test)?",
+      afterRemoved: null,
+      afterRestored: { alert: null, dialog: null },
+      afterChooserFluctuation: null,
+      openedForHubSpot: "Disconnect HubSpot (first@acme.test)?",
+      afterSwitch: null,
     });
   });
 });

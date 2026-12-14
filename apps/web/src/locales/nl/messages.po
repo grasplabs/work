@@ -1687,6 +1687,11 @@ msgctxt "when a workflow run started, and who started it"
 msgid "{started} · by {who}"
 msgstr "{started} · door {who}"
 
+#. Accessible name of the Connected button that disconnects on press: its current state and its action.
+#: src/connections/app-page.tsx
+msgid "{state}. {action}"
+msgstr "{state}. {action}"
+
 #: src/brain/brain.ts
 msgid "{statements, plural, one {# statement: {breakdown}} other {# statements: {breakdown}}}"
 msgstr "{statements, plural, one {# uitspraak: {breakdown}} other {# uitspraken: {breakdown}}}"
@@ -9651,6 +9656,7 @@ msgstr "Voor mensen van 18 jaar of ouder. Meedoen is vrijwillig. Grasp gebruikt 
 msgid "For schedules and the times Grasp shows"
 msgstr "Voor planningen en de tijden die Grasp toont"
 
+#: src/connections/app-page.tsx
 #: src/connections/scope-cards.tsx
 msgid "For the company"
 msgstr "Voor het bedrijf"
@@ -20236,6 +20242,7 @@ msgid "Someone it is no longer shared with"
 msgstr "Iemand met wie hij niet meer gedeeld is"
 
 #: src/connections/app-of.tsx
+#: src/connections/app-page.tsx
 msgid "Someone no longer here"
 msgstr "Iemand die er niet meer is"
 
@@ -27113,6 +27120,7 @@ msgid "Yesterday {time}"
 msgstr "Gisteren {time}"
 
 #: src/connections/app-of.tsx
+#: src/connections/app-page.tsx
 #: src/drafts/draft-history.tsx
 #: src/workflows/run-detail.tsx
 #: src/workflows/runs.tsx

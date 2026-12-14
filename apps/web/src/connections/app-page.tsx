@@ -1,9 +1,5 @@
 import type { BrainConnectedSource } from "@grasp-os/shared/brain-sources";
-import type {
-  CatalogTool,
-  ConnectorToolView,
-  ListedConnection,
-} from "@grasp-os/shared/connect";
+import type { CatalogTool, ConnectorToolView } from "@grasp-os/shared/connect";
 import { isAdmin } from "@grasp-os/shared/roles";
 import type { Identity } from "@grasp-os/shared/rpc";
 import type { ConnectionWorkflows } from "@grasp-os/shared/workflows";
@@ -37,6 +33,7 @@ import { Link } from "@tanstack/react-router";
 import { Fragment, useState } from "react";
 import type { ReactNode } from "react";
 
+import { formatDate } from "../format.ts";
 import { PartNotLoaded } from "../frame/part-not-loaded.tsx";
 import type { Loaded } from "../load-from-core.tsx";
 import { useAppActions } from "./app-actions.tsx";
@@ -94,6 +91,16 @@ const styles = stylex.create({
   back: { justifySelf: "start", marginInlineStart: `calc(-1 * ${space["3"]})` },
 });
 
+/** A short discriminator for an account when several share the same name, owner and date. */
+const shortIdOf = (id: string, siblings: readonly string[]): string => {
+  const short = id.length > 8 ? id.slice(-6) : id;
+  const collides = siblings.some(
+    (other) =>
+      other !== id && (other.length > 8 ? other.slice(-6) : other) === short
+  );
+  return collides ? id : short;
+};
+
 /**
  * Connected status pill in the head when every connection works: a calm green pill for people who
  * cannot disconnect, and an interactive Connected → Disconnect button when they can (opening the
@@ -111,13 +118,23 @@ const ConnectedControl = ({
   const { t } = useLingui();
   const words = useAppIntegrationWords();
   const [picking, setPicking] = useState(false);
-  const [chosen, setChosen] = useState<ListedConnection>();
+  const [chosenId, setChosenId] = useState<string | null>(null);
+  const removable =
+    state === "works"
+      ? integration.connections.filter((each) => mayDisconnect(each, identity))
+      : [];
+  const chosen =
+    chosenId === null ? undefined : removable.find(({ id }) => id === chosenId);
+  const chooserOpen = picking && removable.length > 1;
+  if (picking && removable.length <= 1) {
+    setPicking(false);
+  }
+  if (chosenId !== null && chosen === undefined) {
+    setChosenId(null);
+  }
   if (state !== "works") {
     return null;
   }
-  const removable = integration.connections.filter((each) =>
-    mayDisconnect(each, identity)
-  );
   const [first] = removable;
   if (first === undefined) {
     return (
@@ -127,22 +144,82 @@ const ConnectedControl = ({
       />
     );
   }
-  const target = chosen ?? first;
+  // Describe each removable account with who connected it, when and its scope, adding a short
+  // unique discriminator whenever multiple unnamed accounts share the same owner and date.
+  const entries = removable.map((connection) => {
+    const base = connectionLabel(connection, integration);
+    const title = connection.accountName ?? integration.name;
+    const by =
+      connection.connectedBy === identity.userId
+        ? t`You`
+        : (connection.connectedByName ?? t`Someone no longer here`);
+    const on = formatDate(connection.createdAt);
+    const scope =
+      connection.scope === "shared" ? t`For the company` : words.forYou;
+    const when = `${by}, ${on}`;
+    return { connection, base, title, when, scope };
+  });
+  const baseCounts = new Map<string, number>();
+  const whenCounts = new Map<string, string[]>();
+  for (const each of entries) {
+    baseCounts.set(each.base, (baseCounts.get(each.base) ?? 0) + 1);
+    const key = `${each.base}\0${each.when}`;
+    const ids = whenCounts.get(key) ?? [];
+    ids.push(each.connection.id);
+    whenCounts.set(key, ids);
+  }
+  const described = new Map(
+    entries.map((each) => {
+      const sameBase = (baseCounts.get(each.base) ?? 0) > 1;
+      const tiedIds = whenCounts.get(`${each.base}\0${each.when}`) ?? [];
+      const tag =
+        sameBase && tiedIds.length > 1
+          ? shortIdOf(each.connection.id, tiedIds)
+          : undefined;
+      let distinctLabel = each.base;
+      if (sameBase) {
+        distinctLabel =
+          tag === undefined
+            ? `${each.base} (${each.when})`
+            : `${each.base} (${each.when} · ${tag})`;
+      }
+      const detail =
+        tag === undefined
+          ? `${each.when} · ${each.scope}`
+          : `${each.when} · ${each.scope} · ${tag}`;
+      return [
+        each.connection.id,
+        {
+          connection: each.connection,
+          title: tag === undefined ? each.title : `${each.title} (${tag})`,
+          detail,
+          label: distinctLabel,
+        },
+      ];
+    })
+  );
+  const chosenEntry =
+    chosen === undefined ? undefined : described.get(chosen.id);
   return (
     <>
       <ConnectedButton
+        actionAriaLabel={t({
+          message: `${ph({ state: words.works })}. ${ph({ action: words.disconnect })}`,
+          comment:
+            "Accessible name of the Connected button that disconnects on press: its current state and its action.",
+        })}
         connectedLabel={words.works}
         disconnectLabel={words.disconnect}
         onDisconnect={() => {
           if (removable.length === 1) {
-            setChosen(first);
+            setChosenId(first.id);
           } else {
             setPicking(true);
           }
         }}
       />
       {removable.length > 1 ? (
-        <Dialog onOpenChange={setPicking} open={picking}>
+        <Dialog onOpenChange={setPicking} open={chooserOpen}>
           <DialogContent>
             <DialogHeader>
               <DialogTitle>
@@ -154,36 +231,36 @@ const ConnectedControl = ({
             </DialogHeader>
             <DialogBody>
               <ItemGroup aria-label={words.connectedAccounts(removable.length)}>
-                {removable.map((connection, index) => (
-                  <Fragment key={connection.id}>
-                    {index > 0 ? <ItemSeparator /> : null}
-                    <Item size="xs">
-                      <ItemContent>
-                        <ItemTitle>
-                          {connection.accountName ?? integration.name}
-                        </ItemTitle>
-                        <ItemDescription>
-                          {connection.scope === "shared"
-                            ? words.forEveryone
-                            : words.forYou}
-                        </ItemDescription>
-                      </ItemContent>
-                      <ItemActions>
-                        <Button
-                          aria-label={t`Disconnect ${ph({ label: connectionLabel(connection, integration) })}`}
-                          onClick={() => {
-                            setPicking(false);
-                            setChosen(connection);
-                          }}
-                          size="sm"
-                          variant="outline"
-                        >
-                          {words.disconnect}
-                        </Button>
-                      </ItemActions>
-                    </Item>
-                  </Fragment>
-                ))}
+                {removable.map((connection, index) => {
+                  const row = described.get(connection.id);
+                  if (row === undefined) {
+                    return null;
+                  }
+                  return (
+                    <Fragment key={connection.id}>
+                      {index > 0 ? <ItemSeparator /> : null}
+                      <Item size="xs">
+                        <ItemContent>
+                          <ItemTitle>{row.title}</ItemTitle>
+                          <ItemDescription>{row.detail}</ItemDescription>
+                        </ItemContent>
+                        <ItemActions>
+                          <Button
+                            aria-label={t`Disconnect ${ph({ label: row.label })}`}
+                            onClick={() => {
+                              setPicking(false);
+                              setChosenId(connection.id);
+                            }}
+                            size="sm"
+                            variant="outline"
+                          >
+                            {words.disconnect}
+                          </Button>
+                        </ItemActions>
+                      </Item>
+                    </Fragment>
+                  );
+                })}
               </ItemGroup>
             </DialogBody>
             <DialogFooter>
@@ -192,17 +269,19 @@ const ConnectedControl = ({
           </DialogContent>
         </Dialog>
       ) : null}
-      <DisconnectDialog
-        connection={target}
-        label={connectionLabel(target, integration)}
-        last={!integration.listed && integration.connections.length === 1}
-        onOpenChange={(open) => {
-          if (!open) {
-            setChosen(undefined);
-          }
-        }}
-        open={chosen !== undefined}
-      />
+      {chosenEntry === undefined ? null : (
+        <DisconnectDialog
+          connection={chosenEntry.connection}
+          label={chosenEntry.label}
+          last={!integration.listed && integration.connections.length === 1}
+          onOpenChange={(open) => {
+            if (!open) {
+              setChosenId(null);
+            }
+          }}
+          open
+        />
+      )}
     </>
   );
 };
@@ -478,6 +557,7 @@ export const IntegrationAppPage = ({
           <ConnectedControl
             identity={identity}
             integration={integration}
+            key={integration.key}
             state={app.connection?.state}
           />
         }

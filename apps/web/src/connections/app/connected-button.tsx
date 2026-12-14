@@ -27,6 +27,10 @@ const REDUCED = media.reducedMotion;
 // Keyboard focus only: a pointer press sets data-focus-pointer (packages/ui/src/lib/styles.ts), so
 // closing a confirmation dialog opened by a click never leaves the button stuck in its hover state.
 const KEY = ":focus-visible:not([data-focus-pointer])";
+// Sequence the outgoing fade before the incoming fade within motionVars.swap (120ms, 0s under
+// reduced motion) so Connected and Disconnect never ghost over each other.
+const SWAP_OUT = `calc(${motionVars.swap} * 0.45)`;
+const SWAP_IN = `calc(${motionVars.swap} * 0.55)`;
 
 const styles = stylex.create({
   pill: {
@@ -80,7 +84,7 @@ const styles = stylex.create({
       default: colors.successFill,
       ":hover": {
         default: null,
-        [HOVER]: `oklch(from ${colors.destructiveFill} calc(l + 0.06) c h)`,
+        [HOVER]: colors.destructiveFill,
       },
       [KEY]: colors.destructiveFill,
       ":active": {
@@ -194,7 +198,6 @@ const styles = stylex.create({
     maxWidth: "100%",
     whiteSpace: "nowrap",
     transitionProperty: "opacity, visibility",
-    transitionDuration: motionVars.swap,
     transitionTimingFunction: duration.ease,
   },
   restLayer: {
@@ -220,6 +223,30 @@ const styles = stylex.create({
       [stylex.when.ancestor(":active", connectedButtonMarker)]: {
         default: "hidden",
         [HOVER]: "hidden",
+      },
+    },
+    transitionDuration: {
+      default: SWAP_IN,
+      [stylex.when.ancestor(":hover", connectedButtonMarker)]: {
+        default: null,
+        [HOVER]: SWAP_OUT,
+      },
+      [stylex.when.ancestor(KEY, connectedButtonMarker)]: SWAP_OUT,
+      [stylex.when.ancestor(":active", connectedButtonMarker)]: {
+        default: SWAP_OUT,
+        [HOVER]: SWAP_OUT,
+      },
+    },
+    transitionDelay: {
+      default: SWAP_OUT,
+      [stylex.when.ancestor(":hover", connectedButtonMarker)]: {
+        default: null,
+        [HOVER]: "0s",
+      },
+      [stylex.when.ancestor(KEY, connectedButtonMarker)]: "0s",
+      [stylex.when.ancestor(":active", connectedButtonMarker)]: {
+        default: "0s",
+        [HOVER]: "0s",
       },
     },
   },
@@ -248,6 +275,30 @@ const styles = stylex.create({
         [HOVER]: "visible",
       },
     },
+    transitionDuration: {
+      default: SWAP_OUT,
+      [stylex.when.ancestor(":hover", connectedButtonMarker)]: {
+        default: null,
+        [HOVER]: SWAP_IN,
+      },
+      [stylex.when.ancestor(KEY, connectedButtonMarker)]: SWAP_IN,
+      [stylex.when.ancestor(":active", connectedButtonMarker)]: {
+        default: SWAP_IN,
+        [HOVER]: SWAP_IN,
+      },
+    },
+    transitionDelay: {
+      default: "0s",
+      [stylex.when.ancestor(":hover", connectedButtonMarker)]: {
+        default: null,
+        [HOVER]: SWAP_OUT,
+      },
+      [stylex.when.ancestor(KEY, connectedButtonMarker)]: SWAP_OUT,
+      [stylex.when.ancestor(":active", connectedButtonMarker)]: {
+        default: SWAP_OUT,
+        [HOVER]: SWAP_OUT,
+      },
+    },
   },
 });
 
@@ -256,6 +307,8 @@ export interface ConnectedButtonProps {
   connectedLabel: string;
   /** Hover and keyboard-focus label when disconnecting is allowed ("Disconnect"). */
   disconnectLabel: string;
+  /** Accessible name when interactive, containing both the state and action (WCAG 2.5.3). */
+  actionAriaLabel?: string;
   /** Opens the disconnect confirmation (or account chooser). Omitted when this person cannot disconnect. */
   onDisconnect?: () => void;
 }
@@ -267,6 +320,7 @@ export interface ConnectedButtonProps {
 export const ConnectedButton = ({
   connectedLabel,
   disconnectLabel,
+  actionAriaLabel,
   onDisconnect,
 }: ConnectedButtonProps) => {
   if (onDisconnect === undefined) {
@@ -284,7 +338,7 @@ export const ConnectedButton = ({
   }
   return (
     <button
-      aria-label={disconnectLabel}
+      aria-label={actionAriaLabel ?? `${connectedLabel}. ${disconnectLabel}`}
       data-slot="connected-action"
       onClick={onDisconnect}
       type="button"
