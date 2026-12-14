@@ -192,6 +192,7 @@ const builtIns = import.meta.glob<{
   default: {
     manifest: {
       name: string;
+      provider?: string;
       actions: Record<string, { description: string; readOnly: boolean }>;
     };
   };
@@ -202,7 +203,7 @@ describe("a built-in connector's tools", () => {
     const declaring = Object.values(builtIns)
       .map(({ default: { manifest } }) => manifest)
       .filter(({ actions }) => Object.keys(actions).length > 0);
-    const alike = declaring.flatMap(({ name, actions }) => {
+    const alike = declaring.flatMap(({ name, provider, actions }) => {
       const tools = chosenToolsOf(
         Object.entries(actions).map(([id, { description, readOnly }]) => ({
           name: id,
@@ -213,7 +214,8 @@ describe("a built-in connector's tools", () => {
           blocked: false,
           choice: null,
         })),
-        name,
+        // What the page passes: the integration's id, a suite's provider.
+        provider ?? name,
         false
       );
       const byLabel = Map.groupBy(tools, (each) =>
