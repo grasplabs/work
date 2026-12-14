@@ -24,33 +24,41 @@ describe("Research origin routing", () => {
     }
   });
 
-  it("isolates stages and indexes only public production pages", () => {
+  it("isolates stages and never marks a route indexable", () => {
     const staging = "https://research.staging.joingrasp.app";
     expect(visit("/interviews", staging)).toBeNull();
     expect(visit("/interviews", origin, "staging")).toBeNull();
     expect(visit("/interviews", staging, "staging")).toMatchObject({
-      indexable: false,
+      page: true,
     });
     for (const path of ["/interviews", "/methodology", "/privacy"]) {
       const route = visit(path);
-      expect(route).toMatchObject({ page: true, indexable: true });
+      expect(route).toMatchObject({ page: true });
+      expect(route).not.toHaveProperty("indexable");
       expect(route?.csp).toContain(
         "frame-src https://challenges.cloudflare.com"
       );
     }
   });
 
+  it("routes robots.txt on both hosts without Turnstile", () => {
+    for (const host of [origin, legacy]) {
+      const route = visit("/robots.txt", host);
+      expect(route).toMatchObject({
+        page: false,
+        privateLink: false,
+        url: { origin: host },
+      });
+      expect(route?.csp).not.toContain("challenges.cloudflare.com");
+    }
+  });
+
   it("keeps invitation pages private and excludes Turnstile", () => {
     const invite = visit(`/interviews/${id}`);
-    expect(invite).toMatchObject({
-      page: true,
-      privateLink: true,
-      indexable: false,
-    });
+    expect(invite).toMatchObject({ page: true, privateLink: true });
     expect(invite?.csp).toContain(`${origin}/assets/`);
     expect(invite?.csp).not.toContain("challenges.cloudflare.com");
     expect(visit("/interviews/invalid")).toBeNull();
-    expect(visit("/api/catalog")?.indexable).toBeFalsy();
   });
 
   it("keeps issued personal links and their sessions on the original host", () => {
@@ -58,7 +66,6 @@ describe("Research origin routing", () => {
       expect(visit(`${path}?i=${id}`, legacy)).toMatchObject({
         page: true,
         privateLink: true,
-        indexable: false,
         url: { origin: legacy },
       });
     }

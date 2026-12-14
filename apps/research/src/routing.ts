@@ -34,16 +34,17 @@ export const researchRoute = (request: Request, env: Settings) => {
   const privateLink = inviteOf(pathname, search) !== null;
   const api = pathname.startsWith("/api/");
   const asset = pathname.startsWith("/assets/");
+  const robots = pathname === "/robots.txt";
   const page = privateLink || routeOf(pathname).page !== "missing";
   // Issued links must keep their host-only session on the original host.
   if (legacy) {
     const issuedLink =
       privateLink &&
       (pathname === "/" || pathname === "/experiments/interview");
-    if (!issuedLink && !participantPaths.has(pathname) && !asset) {
+    if (!issuedLink && !robots && !participantPaths.has(pathname) && !asset) {
       return null;
     }
-  } else if (!page && !api && !asset && pathname !== "/") {
+  } else if (!page && !api && !asset && !robots && pathname !== "/") {
     return null;
   }
   const publicPage = page && !privateLink && pathname !== "/";
@@ -56,7 +57,6 @@ export const researchRoute = (request: Request, env: Settings) => {
     url,
     page,
     privateLink,
-    indexable: publicPage && env.STAGE === "production",
     ip: address.safeParse(request.headers.get("cf-connecting-ip")).data,
     csp: policy(directives),
   };
