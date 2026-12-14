@@ -1993,4 +1993,81 @@ describe("a person's Home brief", slow, () => {
       finalStates: [staysId],
     });
   });
+
+  it("keeps an aged brief row while its snooze is still running, and prunes it once the snooze has passed", async () => {
+    const me = await signedInApi(idp, "user");
+    const { id: gmail } = await connectorConnection([], me.userId);
+    const mine = "alice@acme.test";
+    await accountOf(gmail, { name: mine, email: mine, addresses: [] });
+    const fields = {
+      at: justNow(),
+      thread: "t-snoozed",
+      from: "bob@customer.test",
+      to: [mine],
+      subject: "Long snooze",
+      sent: false,
+      body: "Can you check this next month?",
+    };
+    await synced(me.userId, gmail, mailText(fields), message(fields));
+
+    let omit = false;
+    await briefing((requests) => {
+      const { threads } = dataOf(requests.at(-1));
+      return answering({
+        threads: omit
+          ? []
+          : threads.map(({ subject }, index) => ({
+              thread: index + 1,
+              text: `Reply on ${subject}`,
+            })),
+      });
+    });
+
+    await me.api.home.makeBrief();
+    const firstFeed = await me.api.waiting.list();
+    const snoozedId =
+      firstFeed.items.find((item) => item.kind === "brief")?.id ?? "";
+    const inFifteenDays = new Date(Date.now() + 15 * 24 * 60 * 60 * 1000);
+    await me.api.waiting.snooze({
+      itemId: snoozedId,
+      snoozeUntil: inFifteenDays.toISOString(),
+    });
+
+    const keptIdsInDb = async () => {
+      const rows = await env.DB.prepare(
+        "SELECT item_id FROM home_item_state WHERE user_id = ? ORDER BY item_id"
+      )
+        .bind(me.userId)
+        .all<{ item_id: string }>();
+      return rows.results.map(({ item_id }) => item_id);
+    };
+
+    // Age updated_at past the 14-day brief window while snooze_until is still in the future.
+    const pastWindow = Date.now() - homeBriefMailWindowMs - 24 * 60 * 60 * 1000;
+    await env.DB.prepare(
+      "UPDATE home_item_state SET updated_at = ? WHERE user_id = ? AND item_id = ?"
+    )
+      .bind(pastWindow, me.userId, snoozedId)
+      .run();
+
+    omit = true;
+    await me.api.home.makeBrief();
+    const whileSnoozeRuns = await keptIdsInDb();
+
+    // Once snooze_until has passed, publishing a brief without the entry prunes the row.
+    const expiredAt = Date.now() - 60 * 1000;
+    await env.DB.prepare(
+      "UPDATE home_item_state SET snooze_until = ? WHERE user_id = ? AND item_id = ?"
+    )
+      .bind(expiredAt, me.userId, snoozedId)
+      .run();
+
+    await me.api.home.makeBrief();
+    const afterSnoozePassed = await keptIdsInDb();
+
+    expect({ whileSnoozeRuns, afterSnoozePassed }).toStrictEqual({
+      whileSnoozeRuns: [snoozedId],
+      afterSnoozePassed: [],
+    });
+  });
 });

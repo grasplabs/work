@@ -21,7 +21,7 @@ import { connectionIdSchema } from "@grasp-os/shared/ids";
 import { errorFields, log } from "@grasp-os/shared/log";
 import type { Identity } from "@grasp-os/shared/rpc";
 import { waitingErrors } from "@grasp-os/shared/waiting";
-import { and, eq, lte, notInArray, sql } from "drizzle-orm";
+import { and, eq, isNull, lte, notInArray, or, sql } from "drizzle-orm";
 import type { SQL } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import type { z } from "zod";
@@ -195,13 +195,16 @@ const muteSourceNameOf = (
 };
 
 /**
- * Deletes `userId`'s D1 `home_item_state` rows for brief items that are both
- * absent from the just-published brief (`keptIds`) AND last updated at or
- * before the oldest moment a brief can still cover (`homeBriefMailWindowMs`,
- * which is also longer than the 2-day meeting horizon). Runs in one D1
- * statement keyed by `user_id` AFTER `Workspace.publishHomeBrief` commits the
- * new brief (and `#unlessErased` confirms the user wasn't erased), so:
- * - a lapsed, changed, or failed publish never removes dismissals;
+ * Deletes `userId`'s D1 `home_item_state` rows for brief items that are:
+ * - absent from the just-published brief (`keptIds`),
+ * - last updated at or before the oldest moment a brief can still cover
+ *   (`homeBriefMailWindowMs`, which also covers the 2-day meeting horizon), and
+ * - not currently snoozed (`snooze_until IS NULL OR snooze_until <= now`), so
+ *   a 30-day snooze still running is never pruned early.
+ *
+ * Runs in one D1 statement keyed by `user_id` AFTER `Workspace.publishHomeBrief`
+ * commits the new brief (and `#unlessErased` confirms the user wasn't erased), so:
+ * - a lapsed, changed, or failed publish never removes dismissals or snoozes;
  * - a dismissed thread omitted by the model for one brief stays dismissed if
  *   it reappears within the look-back window; and
  * - a late prune from an earlier run cannot delete fresh rows from a newer run.
@@ -209,22 +212,28 @@ const muteSourceNameOf = (
 const pruneBriefStates = async (
   env: Env,
   userId: string,
-  keptIds: readonly string[],
-  nowMs: number = Date.now()
+  keptIds: readonly string[]
 ): Promise<void> => {
   const db = drizzle(env.DB);
-  const cutoff = new Date(nowMs - homeBriefMailWindowMs);
+  const now = new Date();
+  const cutoff = new Date(now.getTime() - homeBriefMailWindowMs);
+  const notSnoozed = or(
+    isNull(homeItemState.snoozeUntil),
+    lte(homeItemState.snoozeUntil, now)
+  );
   const condition =
     keptIds.length === 0
       ? and(
           eq(homeItemState.userId, userId),
           sql`${homeItemState.itemId} LIKE 'brief:%'`,
-          lte(homeItemState.updatedAt, cutoff)
+          lte(homeItemState.updatedAt, cutoff),
+          notSnoozed
         )
       : and(
           eq(homeItemState.userId, userId),
           sql`${homeItemState.itemId} LIKE 'brief:%'`,
           lte(homeItemState.updatedAt, cutoff),
+          notSnoozed,
           notInArray(homeItemState.itemId, [...keptIds])
         );
   try {

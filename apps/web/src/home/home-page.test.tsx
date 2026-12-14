@@ -93,6 +93,11 @@ const statusSays = (text: string): boolean =>
   [...document.querySelectorAll('output, [role="status"]')].some((each) =>
     each.textContent.includes(text)
   );
+/** Accessible names of all buttons inside `within`, in DOM order. */
+const buttonNames = (within: ParentNode): string[] =>
+  [...within.querySelectorAll("button")].map(
+    (each) => each.getAttribute("aria-label") ?? each.textContent.trim()
+  );
 const chatBox = (): string =>
   document.querySelector('[role="textbox"]')?.textContent ?? "";
 /** Types `text` into the chat's box, in place of what it held, as a person would. */
@@ -1813,12 +1818,12 @@ describe("Home", () => {
       counts: counts(),
       attendees: meetCard.textContent.includes("Thomas, Sophie +1"),
       pending: meetCard.textContent.includes("Not answered"),
-      meetingMuteButton: buttonIn(meetCard, "Don't show similar"),
+      meetingButtons: buttonNames(meetCard),
       subject: mailCard.textContent.includes("Renewal contract"),
       snippet: mailCard.textContent.includes(
         "Can you send over the signed PDF before Friday?"
       ),
-      sendButton: buttonIn(mailCard, "Send"),
+      mailButtons: buttonNames(mailCard),
     };
 
     // Mark done on a brief item uses waiting.dismiss with kind "brief".
@@ -1837,10 +1842,23 @@ describe("Home", () => {
         counts: { home: 4, sidebar: 4 },
         attendees: true,
         pending: true,
-        meetingMuteButton: undefined,
+        meetingButtons: [
+          "Google Calendar (anna@acme.test)",
+          "Attendees: Thomas, Sophie +1",
+          "Ask in chat",
+          "Remind me later",
+          "Mark done",
+        ],
         subject: true,
         snippet: true,
-        sendButton: undefined,
+        mailButtons: [
+          "Gmail (anna@acme.test)",
+          "Don't show similar",
+          "Don't show similar",
+          "Ask in chat",
+          "Remind me later",
+          "Mark done",
+        ],
       },
       dismissed: [{ itemId: mail.id, kind: "brief" }],
     });

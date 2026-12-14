@@ -488,7 +488,10 @@ export const openHome = async ({
           throw homePreferencesErrors.create("home.mute_not_supported");
         }
         const clean = found.entry.text
-          .replaceAll(/[\p{Cc}\p{Cf}\u2028\u2029"'`“”‘’«»„‟‹›<>\\]/gu, " ")
+          .replaceAll(
+            /[\p{Cc}\p{Cf}\p{Pi}\p{Pf}\u2028\u2029"'`\u201A\u201E\u275B-\u2760\u300C-\u300F\u301D-\u301F\uFF02\uFF07\uFF40<>\\]/gu,
+            " "
+          )
           .replaceAll(/\s+/gu, " ")
           .trim();
         const rule =

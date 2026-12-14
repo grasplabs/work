@@ -2899,7 +2899,7 @@ msgstr "Jemanden zu einem Team hinzugefügt"
 
 #: src/home/home-card.tsx
 msgid "Added to Don't show me: {rule}"
-msgstr "Zu „Nicht anzeigen“ hinzugefügt: {rule}"
+msgstr "Zu Nicht anzeigen hinzugefügt: {rule}"
 
 #: src/brain/skill-doc-dialog.tsx
 msgid "Added to the company's skills, and since taken out of use."
