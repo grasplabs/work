@@ -18,13 +18,14 @@ import { formatDateTime } from "../format.ts";
 import { useCoreAction } from "../use-core-action.ts";
 import { arrival, CollapsibleSection } from "./collapsible-section.tsx";
 import type { HomeItem } from "./home-items.ts";
-import { listStyles } from "./home-later-styles.ts";
+import { listStyles } from "./home-list-styles.ts";
 import { HomeSourceBadge } from "./home-source-badge.tsx";
 
-// Under the greeting, one quiet pill for what waits for later ("2
-// later"), while something is put off. Pressed, it unfolds under the pill,
-// each with when it comes back and Bring back, which puts it back among
-// what waits now.
+// Under Home's list, on one row on the greeting's line, one quiet pill
+// each: Show all, while more wait than the list shows at first; and what
+// waits for later ("2 later"), while something is put off. Pressed,
+// what waits for later unfolds under the row, each with when it comes
+// back and Bring back, which puts it back among what waits now.
 
 /** What waits for later, each with Bring back. */
 const LaterList = ({
@@ -99,44 +100,69 @@ const LaterList = ({
   );
 };
 
-/** What waits for later, under its pill; none while nothing does. */
-export const HomeLater = ({
+/** The row under the list: Show all and what waits for later; none without either. */
+export const HomeListFoot = ({
+  more,
+  all,
+  onAll,
   later,
   onBack,
 }: {
+  /** Rows folded under Show all; none, no Show all. */
+  more: number;
+  all: boolean;
+  onAll: () => void;
   /** What waits for later, the soonest back first. */
   later: readonly HomeItem[];
   /** One was brought back: Home reads again. */
   onBack: (item: HomeItem) => Promise<void>;
 }) => {
+  const { t } = useLingui();
   const [open, setOpen] = useState(false);
   const count = later.length;
   // The last one brought back closes it, so the next one put off starts closed.
   if (count === 0 && open) {
     setOpen(false);
   }
-  if (count === 0) {
+  if (more === 0 && count === 0) {
     return null;
   }
   return (
     <>
       <div {...stylex.props(listStyles.listFoot)}>
-        <button
-          aria-expanded={open}
-          onClick={() => {
-            setOpen(!open);
-          }}
-          type="button"
-          {...stylex.props(listStyles.pill, arrival.fade, focusRing)}
-        >
-          <Icon icon={BellIcon} />
-          {plural(count, { one: "# later", other: "# later" })}
-          <span
-            {...stylex.props(listStyles.chevron, open && listStyles.turned)}
+        {more === 0 ? null : (
+          <button
+            aria-expanded={all}
+            onClick={onAll}
+            type="button"
+            {...stylex.props(listStyles.pill, focusRing)}
           >
-            <Icon icon={ChevronDownIcon} />
-          </span>
-        </button>
+            {all ? t`Show less` : t`Show all`}
+            <span
+              {...stylex.props(listStyles.chevron, all && listStyles.turned)}
+            >
+              <Icon icon={ChevronDownIcon} />
+            </span>
+          </button>
+        )}
+        {count === 0 ? null : (
+          <button
+            aria-expanded={open}
+            onClick={() => {
+              setOpen(!open);
+            }}
+            type="button"
+            {...stylex.props(listStyles.pill, arrival.fade, focusRing)}
+          >
+            <Icon icon={BellIcon} />
+            {plural(count, { one: "# later", other: "# later" })}
+            <span
+              {...stylex.props(listStyles.chevron, open && listStyles.turned)}
+            >
+              <Icon icon={ChevronDownIcon} />
+            </span>
+          </button>
+        )}
       </div>
       <CollapsibleSection open={open} style={listStyles.laterList}>
         <LaterList items={later} onBack={onBack} />

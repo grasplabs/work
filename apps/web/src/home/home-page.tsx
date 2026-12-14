@@ -5,7 +5,7 @@ import { Alert, AlertDescription } from "@grasp-os/ui/components/alert";
 import { visuallyHidden } from "@grasp-os/ui/lib/styles";
 import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import type { Integration } from "../connections/integrations.ts";
 import { keepRead } from "../frame/frame-read.ts";
@@ -17,24 +17,24 @@ import { useCore } from "../use-core.ts";
 import { useMinute } from "../use-minute.ts";
 import { useTabShown } from "../use-tab-shown.ts";
 import { FirstAccount } from "./first-account.tsx";
-import { HomeBriefSection } from "./home-brief.tsx";
-import type { BriefRead } from "./home-brief.tsx";
 import { HomeCard } from "./home-card.tsx";
 import { useDeparted } from "./home-departed.ts";
 import { HomeEmpty, HomeGreeting } from "./home-greeting.tsx";
 import { countOpenHomeItems } from "./home-items.ts";
-import { HomeLater } from "./home-later.tsx";
+import { HomeListFoot } from "./home-list-foot.tsx";
+import { HomeList, SHOWN_ROWS } from "./home-list.tsx";
+import { useLookedAt } from "./home-looked-at.ts";
 import { homeStyles } from "./home-styles.ts";
 
-// Home: the person's day and what waits on them, for every person, in two
-// columns. On the left the greeting, which says how many things wait, what
-// waits for later, and their day (home-brief.tsx); on the right a card for
-// each thing that waits, to act on in place, each shown once. A card the
-// person settles, puts off or marks done stays where it was for the rest
-// of the visit, saying what became of it, while Home reads again
-// (home-departed.ts). The count here and the sidebar's are the same read
-// (`countOpenHomeItems`). The facts sources disagree on wait in Brain's
-// Memories (To check), not on Home.
+// Home: what waits on the person, for every person, in two columns. On
+// the left the greeting, which says how many things wait, the list of
+// them, and under it Show all and what waits for later; on the right a
+// card each, in the same order, to act on in place. A card the person
+// settles, puts off or marks done stays where it was for the rest of the
+// visit, saying what became of it, while Home reads again
+// (home-departed.ts); the row of the card looked at stands out
+// (home-looked-at.ts). The count here and the sidebar's are the same read
+// (`countOpenHomeItems`).
 
 // The shared clock ticks each minute and when the tab becomes visible.
 // Only bring back due cards still open for this person. A full reload
@@ -105,20 +105,24 @@ const useReminders = (base: WaitingFeed, role: Role): WaitingFeed => {
 
 export const HomePage = ({
   read: loaded,
-  brief,
   suites,
   identity,
+  chosen,
 }: {
   read: WaitingRead;
-  /** The person's day, read with the page (`readBrief`). */
-  brief: BriefRead;
   suites: readonly Integration[];
   identity: Identity;
+  /** The card a row picked (`?item=`). */
+  chosen: string | undefined;
 }) => {
   const { t, i18n } = useLingui();
   const { role, name } = identity;
   const read = { ...loaded, feed: useReminders(loaded.feed, role) };
-  const { cards, outcomes, later, onOutcome, onBack, said } = useDeparted(read);
+  const stream = useRef<HTMLDivElement>(null);
+  const [all, setAll] = useState(false);
+  const { cards, rows, outcomes, later, onOutcome, onBack, said } =
+    useDeparted(read);
+  const { selected, flash, pick } = useLookedAt(stream, chosen);
   const notLoaded = read.notRead
     .map((part) => notLoadedText(part, i18n))
     .filter((text) => text !== undefined);
@@ -149,14 +153,25 @@ export const HomePage = ({
                 open={countOpenHomeItems(read.feed)}
                 complete={notLoaded.length === 0}
               />
-              <HomeBriefSection
-                first={brief}
-                identity={identity}
-                suites={suites}
+              {rows.length === 0 ? null : (
+                <HomeList
+                  all={all}
+                  onPick={pick}
+                  rows={rows}
+                  selected={selected}
+                />
+              )}
+              <HomeListFoot
+                all={all}
+                later={later}
+                more={Math.max(0, rows.length - SHOWN_ROWS)}
+                onAll={() => {
+                  setAll(!all);
+                }}
+                onBack={onBack}
               />
-              <HomeLater later={later} onBack={onBack} />
             </div>
-            <div {...stylex.props(homeStyles.cards)}>
+            <div ref={stream} {...stylex.props(homeStyles.cards)}>
               {notLoaded.length === 0 ? null : (
                 <Alert variant="warning">
                   <AlertDescription>{notLoaded.join(" ")}</AlertDescription>
@@ -170,6 +185,7 @@ export const HomePage = ({
                   {cards.map((item) => (
                     <HomeCard
                       directory={read.directory}
+                      flash={item.id === flash}
                       item={item}
                       key={item.id}
                       onOutcome={onOutcome}
