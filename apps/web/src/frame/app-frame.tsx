@@ -20,8 +20,7 @@ import { ChatEdge } from "../chat/chat-edge.tsx";
 import type { ChatPanels } from "../chat/chat-panel.tsx";
 import { ChatToggle } from "../chat/chat-toggle.tsx";
 import {
-  useChatEdgeAvailable,
-  useChatEdgeMode,
+  useChatEdge,
   useChatToggles,
   useShownPresence,
 } from "../chat/global-chat.tsx";
@@ -170,8 +169,7 @@ export const AppFrame = ({
   // replaces it so header actions align flush to the card's end.
   const { placements } = useShownPresence();
   const toggles = useChatToggles();
-  const edgeMode = useChatEdgeMode();
-  const edge = useChatEdgeAvailable();
+  const { mode: edgeMode, available: edge } = useChatEdge();
   const corner = toggles && !chatOver && !edgeMode;
   const chatBeside =
     corner &&

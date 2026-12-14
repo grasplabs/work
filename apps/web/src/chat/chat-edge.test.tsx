@@ -17,6 +17,7 @@ import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
 import { CoreConnection } from "../core-connection.ts";
 import { AppFrame } from "../frame/app-frame.tsx";
+import { TuneButton } from "../home/home-tune.tsx";
 import { coreStandIn } from "../test-core.ts";
 import {
   closeChat,
@@ -55,6 +56,15 @@ const matchesQuery = (
   return false;
 };
 
+interface FakeMediaList {
+  matches: boolean;
+  readonly media: string;
+  onchange: MediaQueryList["onchange"];
+  addEventListener: (type: string, listener: EventListener) => void;
+  removeEventListener: (type: string, listener: EventListener) => void;
+  dispatchEvent: (event: Event) => boolean;
+}
+
 const stubMatchMedia = ({
   narrow = false,
   fineHover = true,
@@ -62,29 +72,64 @@ const stubMatchMedia = ({
   narrow?: boolean;
   fineHover?: boolean;
 } = {}) => {
-  vi.stubGlobal(
-    "matchMedia",
-    vi.fn<
-      (
-        query: string
-      ) => Pick<
-        MediaQueryList,
-        | "matches"
-        | "media"
-        | "onchange"
-        | "addEventListener"
-        | "removeEventListener"
-        | "dispatchEvent"
-      >
-    >((query) => ({
-      matches: matchesQuery(query, narrow, fineHover),
+  const state = { narrow, fineHover };
+  const listeners = new Map<string, Set<EventListener>>();
+  const lists = new Map<string, FakeMediaList>();
+
+  const listFor = (query: string): FakeMediaList => {
+    const existing = lists.get(query);
+    if (existing !== undefined) {
+      return existing;
+    }
+    const queryListeners = new Set<EventListener>();
+    listeners.set(query, queryListeners);
+    const list: FakeMediaList = {
+      matches: matchesQuery(query, state.narrow, state.fineHover),
       media: query,
       onchange: null,
-      addEventListener: vi.fn<() => void>(),
-      removeEventListener: vi.fn<() => void>(),
-      dispatchEvent: vi.fn<() => boolean>(() => true),
-    }))
+      addEventListener: (type, listener) => {
+        if (type === "change") {
+          queryListeners.add(listener);
+        }
+      },
+      removeEventListener: (type, listener) => {
+        if (type === "change") {
+          queryListeners.delete(listener);
+        }
+      },
+      dispatchEvent: (event) => {
+        for (const listener of queryListeners) {
+          listener(event);
+        }
+        return true;
+      },
+    };
+    lists.set(query, list);
+    return list;
+  };
+
+  vi.stubGlobal(
+    "matchMedia",
+    vi.fn<(query: string) => FakeMediaList>((query) => listFor(query))
   );
+
+  return {
+    setViewport: (next: { narrow?: boolean; fineHover?: boolean }) => {
+      if (next.narrow !== undefined) {
+        state.narrow = next.narrow;
+      }
+      if (next.fineHover !== undefined) {
+        state.fineHover = next.fineHover;
+      }
+      for (const [query, list] of lists) {
+        const updated = matchesQuery(query, state.narrow, state.fineHover);
+        if (list.matches !== updated) {
+          list.matches = updated;
+          list.dispatchEvent(new Event("change"));
+        }
+      }
+    },
+  };
 };
 
 const stubCore = (): CoreConnection =>
@@ -154,12 +199,14 @@ const renderFrame = async ({
   entry = "/apps",
   narrow = false,
   fineHover = true,
+  withTune = false,
 }: {
   entry?: string;
   narrow?: boolean;
   fineHover?: boolean;
+  withTune?: boolean;
 } = {}) => {
-  stubMatchMedia({ narrow, fineHover });
+  const media = stubMatchMedia({ narrow, fineHover });
   const core = stubCore();
   const rootRoute = createRootRouteWithContext<{ core: CoreConnection }>()({
     component: Outlet,
@@ -173,6 +220,13 @@ const renderFrame = async ({
         <GlobalChatProvider>
           <AppFrame core={core} identity={identity}>
             <StateProbe />
+            {withTune ? (
+              <TuneButton
+                onOpen={() => {
+                  // No-op in test.
+                }}
+              />
+            ) : null}
             <Outlet />
           </AppFrame>
         </GlobalChatProvider>
@@ -207,7 +261,19 @@ const renderFrame = async ({
   await act(async () => {
     await Promise.resolve();
   });
+  return media;
 };
+
+const viewportSnapshot = () => ({
+  hasEdge: document.querySelector("[data-chat-edge]") !== null,
+  hasCorner:
+    document.querySelector(
+      '[data-slot="sidebar-inset"] [data-slot="chat-toggle"]'
+    ) !== null,
+  tuneClass: document.querySelector<HTMLButtonElement>(
+    '[aria-label="Tune Home"]'
+  )?.className,
+});
 
 const chatState = () => {
   const probe = document.querySelector<HTMLElement>(
@@ -389,6 +455,47 @@ describe("ChatEdge", () => {
       initial: { shortcut: "⌘J", focused: true },
       afterOpen: { open: "true", hasEdge: false },
       afterClose: { open: "false", hasEdge: true },
+    });
+  });
+
+  it("switches between ChatEdge, ChatToggle, and TuneButton offset on live MediaQueryList changes", async () => {
+    const media = await renderFrame({
+      entry: "/apps",
+      narrow: false,
+      fineHover: true,
+      withTune: true,
+    });
+
+    const desktop = viewportSnapshot();
+    await act(async () => {
+      media.setViewport({ narrow: true });
+      await Promise.resolve();
+    });
+    const narrow = viewportSnapshot();
+    await act(async () => {
+      media.setViewport({ narrow: false });
+      await Promise.resolve();
+    });
+    const backToDesktop = viewportSnapshot();
+
+    expect({
+      desktopEdge: desktop.hasEdge,
+      desktopCorner: desktop.hasCorner,
+      narrowEdge: narrow.hasEdge,
+      narrowCorner: narrow.hasCorner,
+      tuneChangedOnNarrow: narrow.tuneClass !== desktop.tuneClass,
+      backToDesktopMatches: backToDesktop.tuneClass === desktop.tuneClass,
+      backToDesktopEdge: backToDesktop.hasEdge,
+      backToDesktopCorner: backToDesktop.hasCorner,
+    }).toStrictEqual({
+      desktopEdge: true,
+      desktopCorner: false,
+      narrowEdge: false,
+      narrowCorner: true,
+      tuneChangedOnNarrow: true,
+      backToDesktopMatches: true,
+      backToDesktopEdge: true,
+      backToDesktopCorner: false,
     });
   });
 

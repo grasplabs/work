@@ -2,7 +2,7 @@ import { Button } from "@grasp-os/ui/components/button";
 import { Icon, PencilIcon } from "@grasp-os/ui/lib/icons";
 import { useLingui } from "@lingui/react/macro";
 
-import { useChatEdgeMode, useChatToggles } from "../chat/global-chat.tsx";
+import { useChatEdge, useChatToggles } from "../chat/global-chat.tsx";
 import { homeStyles } from "./home-styles.ts";
 
 /**
@@ -13,7 +13,7 @@ import { homeStyles } from "./home-styles.ts";
 export const TuneButton = ({ onOpen }: { onOpen: () => void }) => {
   const { t } = useLingui();
   const toggles = useChatToggles();
-  const edgeMode = useChatEdgeMode();
+  const { mode: edgeMode } = useChatEdge();
   const besideChat = toggles && !edgeMode;
   return (
     <Button

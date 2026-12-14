@@ -28,18 +28,19 @@ const gripTone = `light-dark(color-mix(in oklch, ${colors.foreground} 22%, trans
 
 // Rendered inside SidebarProvider's isolated stacking context (outside AppShellCard
 // and Panels' overflow: clip containers) so the clickable edge strip extends cleanly
-// across the outer right shell gutter all the way to the rightmost pixel of the window
-// while remaining strictly below dialogs, sheets, popovers, and toasts.
+// across the outer end shell gutter all the way to the window edge while remaining
+// strictly below dialogs, sheets, popovers, and toasts.
 const styles = stylex.create({
   trigger: {
     position: "fixed",
     insetBlock: 0,
-    right: 0,
-    // 16px inside the card + card border (lg+) + outer right shell gutter:
-    // stays clear of right-aligned header actions (24px inset) and Tune Home (18px inset).
+    insetInlineEnd: 0,
+    // 6px inside the card + card border (lg+) + outer end shell gutter (13px at lg+,
+    // 12px below lg): keeps the window's outer edge clickable while clearing 8px-inset
+    // panel controls (SidePanelHeader Close, CodeTabBar Download) and scrollbars.
     width: {
-      default: `calc(16px + ${size.sidebarCardGap})`,
-      [media.lg]: `calc(16px + ${size.sidebarCardGap} + ${size.hairline})`,
+      default: `calc(6px + ${size.sidebarCardGap})`,
+      [media.lg]: `calc(6px + ${size.sidebarCardGap} + ${size.hairline})`,
     },
     zIndex: 25,
     margin: 0,
@@ -58,30 +59,36 @@ const styles = stylex.create({
     transitionDuration: motionVars.popup,
     transitionTimingFunction: duration.ease,
   },
-  // Feather-soft curved-edge paper-mist gradient flush with the card's inner right edge.
+  // Feather-soft curved-edge paper-mist gradient flush with the card's inner end edge.
   mist: {
     insetBlock: {
       default: 0,
       [media.lg]: `calc(${size.sidebarCardGap} + ${size.hairline})`,
     },
-    right: cardEdgeOffset,
+    insetInlineEnd: cardEdgeOffset,
     width: "28px",
-    borderTopRightRadius: { default: 0, [media.lg]: cardInnerRadius },
-    borderBottomRightRadius: { default: 0, [media.lg]: cardInnerRadius },
+    borderStartEndRadius: { default: 0, [media.lg]: cardInnerRadius },
+    borderEndEndRadius: { default: 0, [media.lg]: cardInnerRadius },
     cornerShape: radius.shape,
-    backgroundImage: `linear-gradient(to left, ${mistEdgeTone}, ${mistMidTone} 54%, transparent)`,
+    backgroundImage: {
+      default: `linear-gradient(to left, ${mistEdgeTone}, ${mistMidTone} 54%, transparent)`,
+      ":dir(rtl)": `linear-gradient(to right, ${mistEdgeTone}, ${mistMidTone} 54%, transparent)`,
+    },
   },
-  // Delicate centered 3px x 32px soft rounded grip pill inside the card's right edge.
+  // Delicate centered 3px x 32px soft rounded grip pill inside the card's end edge.
   grip: {
-    top: "50%",
-    right: {
+    insetBlockStart: "50%",
+    insetInlineEnd: {
       default: `calc(${size.sidebarCardGap} + 6px)`,
       [media.lg]: `calc(${size.sidebarCardGap} + ${size.hairline} + 6px)`,
     },
     width: "3px",
     height: "32px",
     borderRadius: radius.full,
-    backgroundColor: gripTone,
+    backgroundColor: {
+      default: gripTone,
+      [media.forcedColors]: "CanvasText",
+    },
     transform: {
       default: "translate(2px, -50%) scaleY(0.84)",
       [stylex.when.ancestor(active)]: "translate(0, -50%) scaleY(1)",
@@ -94,8 +101,8 @@ const styles = stylex.create({
       default: "none",
       [stylex.when.ancestor(active)]: "auto",
     },
-    top: "50%",
-    right: {
+    insetBlockStart: "50%",
+    insetInlineEnd: {
       default: `calc(${size.sidebarCardGap} + 18px)`,
       [media.lg]: `calc(${size.sidebarCardGap} + ${size.hairline} + 18px)`,
     },
@@ -122,8 +129,28 @@ const styles = stylex.create({
     boxShadow: {
       default: shadow.sm,
       ":hover": shadow.md,
-      [stylex.when.ancestor(":focus-visible")]:
-        `0 0 0 2px ${colors.ring}, ${shadow.sm}`,
+    },
+    outlineWidth: {
+      default: 0,
+      [stylex.when.ancestor(":focus-visible")]: {
+        default: size.ringWidth,
+        [media.forcedColors]: `calc(2 * ${size.lineStrong})`,
+      },
+    },
+    outlineStyle: {
+      default: "none",
+      [stylex.when.ancestor(":focus-visible")]: "solid",
+    },
+    outlineColor: {
+      default: "transparent",
+      [stylex.when.ancestor(":focus-visible")]: {
+        default: colors.ring,
+        [media.forcedColors]: "Highlight",
+      },
+    },
+    outlineOffset: {
+      default: size.ringOffset,
+      [media.forcedColors]: size.ringOffsetMark,
     },
     fontFamily: font.sans,
     fontSize: font.textSm,
@@ -140,13 +167,14 @@ const styles = stylex.create({
     transitionProperty:
       "opacity, transform, background-color, border-color, box-shadow",
     transitionDuration: `${motionVars.popup}, ${motionVars.popup}, ${duration.hover}, ${duration.hover}, ${duration.hover}`,
-    // Bridge the narrow gap between the pill and the right-edge hit zone so moving onto it stays hovered.
+    // Bridge the 12px gap between the pill (18px inset) and the 6px inner hit zone
+    // with generous overlap so gliding from the edge onto the pill stays hovered.
     "::before": {
       content: '""',
       position: "absolute",
       insetBlock: "-6px",
-      left: "100%",
-      width: "12px",
+      insetInlineStart: "100%",
+      width: "20px",
     },
   },
   // Soft muted shortcut typography inside the pill (no boxy keycap rectangle).
@@ -164,7 +192,7 @@ const styles = stylex.create({
  * Right-edge chat opener for desktop viewports with a fine pointer:
  * reveals a soft curved-edge paper mist, grip, and Damsko `Chat` pill on hover
  * or keyboard focus, and opens the docked chat when clicking anywhere along the
- * right edge (including the outer shell gutter) or on the revealed pill.
+ * window's end edge (including the outer shell gutter) or on the revealed pill.
  */
 export const ChatEdge = () => {
   const { t } = useLingui();

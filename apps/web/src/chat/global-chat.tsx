@@ -472,25 +472,19 @@ export const useChatToggles = (): boolean => {
 
 /**
  * Whether this viewport and page open the chat from the right edge rather than
- * a top-right corner button: wide enough for docked chat with a fine pointer.
+ * a top-right corner button (`mode`), and whether the edge opener is shown now
+ * (`available`, only while closed). Uses a single `matchMedia` subscription.
  */
-export const useChatEdgeMode = (): boolean => {
+export const useChatEdge = (): { mode: boolean; available: boolean } => {
   const chat = use(GlobalChatContext);
   const hover = useMatches("(hover: hover) and (pointer: fine)");
-  return (
+  const mode =
     hover &&
     chat !== null &&
     chat.available &&
     chat.roomBeside &&
-    allows(chat.presence, "docked")
-  );
-};
-
-/** Only a closed chat on a page with room and a precise pointer opens from the edge. */
-export const useChatEdgeAvailable = (): boolean => {
-  const chat = use(GlobalChatContext);
-  const edgeMode = useChatEdgeMode();
-  return edgeMode && chat !== null && !chat.open;
+    allows(chat.presence, "docked");
+  return { mode, available: mode && !chat.open };
 };
 
 /** Whether anything in `waits` still waits for the person's decision (not already being sent or decided). */
