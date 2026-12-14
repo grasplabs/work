@@ -297,7 +297,7 @@ const rawOf = (
 
 export const gmailTools: Readonly<Record<string, ConnectorTool>> = {
   "gmail.users.messages.list": tool({
-    description: `Lists messages in a mailbox, newest first, with their metadata: those with every label in labelIds (a label ID from gmail.users.labels.list, or a system one such as INBOX or UNREAD) and matching q, a Gmail search such as 'from:billing has:attachment after:2026/09/01'. ${mailboxNamed}`,
+    description: `Lists the messages of a mailbox by its address, newest first, with their metadata: those with every label in labelIds (a label ID from gmail.users.labels.list, or a system one such as INBOX or UNREAD) and matching q, a Gmail search such as 'from:billing has:attachment after:2026/09/01'. ${mailboxNamed}`,
     args: {
       userId: userIdArg,
       labelIds: labelIdsArg,
@@ -331,7 +331,7 @@ export const gmailTools: Readonly<Record<string, ConnectorTool>> = {
   // no place. Its class is the list tool's, by the same declaration.
   "gmail.users.me.messages.list": tool({
     description:
-      "Lists messages in the connected account's own mailbox, newest first, with their metadata: those with every label in labelIds (a label ID from gmail.users.labels.list, or a system one such as INBOX or UNREAD) and matching q, a Gmail search such as 'from:billing has:attachment after:2026/09/01'.",
+      "Lists messages in the connected mailbox, the connected account's own, newest first, with their metadata: those with every label in labelIds (a label ID from gmail.users.labels.list, or a system one such as INBOX or UNREAD) and matching q, a Gmail search such as 'from:billing has:attachment after:2026/09/01'.",
     args: {
       labelIds: labelIdsArg,
       q: v.string().min(1).max(512).optional(),

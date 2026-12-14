@@ -338,7 +338,7 @@ const checkedEtag = async (
 export const calendarTools = {
   "users.calendarView.list": tool({
     description:
-      "Lists the events of a mailbox's calendar between startDateTime and endDateTime, recurring ones as their occurrences, earliest first, a page at a time, each with whether it is a Microsoft Teams meeting and its link. With isOnlineMeeting, only the Teams meetings the mailbox's person was in: online, held and not declined (in the person's own mailbox, what me.onlineMeetings.transcripts.content.getContent reads by its ID). Times are in UTC.",
+      "Lists the events of any mailbox's calendar between startDateTime and endDateTime, recurring ones as their occurrences, earliest first, a page at a time, each with whether it is a Microsoft Teams meeting and its link. With isOnlineMeeting, only the Teams meetings the mailbox's person was in: online, held and not declined (in the person's own mailbox, what me.onlineMeetings.transcripts.content.getContent reads by its ID). Times are in UTC.",
     readOnly: true,
     reach: "company",
     scopes: ["Calendars.Read.Shared"],
@@ -541,7 +541,7 @@ export const calendarTools = {
     },
   }),
   "me.calendarView.list": tool({
-    description: `Lists when the person's own calendar is taken between startDateTime and endDateTime, at most ${maxViewDays} days apart: each event's start and end, whether it is all day or cancelled, and how it shows their time (showAs; free and workingElsewhere leave it free), recurring ones as their occurrences, earliest first, a page at a time. What to read to find their free time; what an event is about is users.calendarView.list's. Times are in UTC.`,
+    description: `Lists the person's free and busy times, when their own calendar is taken between startDateTime and endDateTime, at most ${maxViewDays} days apart: each event's start and end, whether it is all day or cancelled, and how it shows their time (showAs; free and workingElsewhere leave it free), recurring ones as their occurrences, earliest first, a page at a time. What to read to find their free time; what an event is about is users.calendarView.list's. Times are in UTC.`,
     readOnly: true,
     // Free time needs no more: when the person's own events are and
     // whether they take their time. What an event is about, and the

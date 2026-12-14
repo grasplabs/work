@@ -287,7 +287,7 @@ export const todoTools = {
   }),
   "me.todo.lists.tasks.update": tool({
     description:
-      "Marks a task in one of the person's own Microsoft To Do lists as completed: the only status it sets. A list shared with them or by them is refused.",
+      "Marks a task as completed, in one of the person's own Microsoft To Do lists: the only status it sets. A list shared with them or by them is refused.",
     readOnly: false,
     reach: "own",
     scopes: ["Tasks.ReadWrite"],

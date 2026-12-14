@@ -272,7 +272,7 @@ const readAs = v.enum(["text", "base64"]);
 export const driveTools: Readonly<Record<string, ConnectorTool>> = {
   "drive.files.list": tool({
     description:
-      "Lists the files and folders of a shared drive that match q, Drive's search query: \"'<folder ID>' in parents\" for a folder's (the drive's own ID for its top folder), \"fullText contains 'invoice'\" to search by name and content, most relevant first. Trashed items are left out.",
+      "Lists shared drive files and folders: those of one shared drive that match q, Drive's search query: \"'<folder ID>' in parents\" for a folder's (the drive's own ID for its top folder), \"fullText contains 'invoice'\" to search by name and content, most relevant first. Trashed items are left out.",
     args: {
       driveId: driveIdArg,
       q: v.string().min(1).max(2048).optional(),
@@ -311,7 +311,7 @@ export const driveTools: Readonly<Record<string, ConnectorTool>> = {
   }),
   "drive.files.own.list": tool({
     description:
-      "Lists the files and folders the person owns in their own My Drive that match q, Drive's search query: \"name contains 'budget'\" to search by name, \"'<folder ID>' in parents\" for a folder's ('root' for the top of their My Drive), \"fullText contains 'invoice'\" to search by name and content. orderBy \"modifiedTime desc\" lists the most recently changed first (Drive sorts no fullText search). Answers metadata only. Files others own, shared with them, shared drives' files and trashed items are left out.",
+      "Lists My Drive files and folders: those the person owns in their own My Drive that match q, Drive's search query: \"name contains 'budget'\" to search by name, \"'<folder ID>' in parents\" for a folder's ('root' for the top of their My Drive), \"fullText contains 'invoice'\" to search by name and content. orderBy \"modifiedTime desc\" lists the most recently changed first (Drive sorts no fullText search). Answers metadata only. Files others own, shared with them, shared drives' files and trashed items are left out.",
     args: {
       q: v.string().min(1).max(2048).optional(),
       orderBy: v.string().min(1).max(256).optional(),
@@ -354,7 +354,7 @@ export const driveTools: Readonly<Record<string, ConnectorTool>> = {
   }),
   "drive.drives.list": tool({
     description:
-      "Lists the shared drives the person is a member of, each with its ID and name: the driveId drive.files.list and drive.files.get take.",
+      "Lists the person's shared drives, those they are a member of, each with its ID and name: the driveId drive.files.list and drive.files.get take.",
     args: {
       pageSize: v.number().integer().min(1).max(100).optional(),
       pageToken: v.string().min(1).max(4096).optional(),
@@ -440,7 +440,7 @@ export const driveTools: Readonly<Record<string, ConnectorTool>> = {
   }),
   "drive.changes.list": tool({
     description:
-      "Lists what changed in the files the person owns in their own My Drive since pageToken, a position in Drive's change feed, oldest first: each change's file as it is now (trashed: true once it is in the bin). Changes of files shared with them, of shared drives, and those Drive gives without their file are left out.",
+      "Lists what changed in My Drive, in the files the person owns there, since pageToken, a position in Drive's change feed, oldest first: each change's file as it is now (trashed: true once it is in the bin). Changes of files shared with them, of shared drives, and those Drive gives without their file are left out.",
     args: {
       pageToken: v.string().min(1).max(4096),
       pageSize: v.number().integer().min(1).max(100).optional(),
