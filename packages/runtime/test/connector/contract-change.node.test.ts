@@ -2181,6 +2181,34 @@ describe(contractBreaks, () => {
     ).toStrictEqual(["list output.v: may answer what it didn't"]);
   });
 
+  test("an enum and a union of as many constants are compared at once", () => {
+    const values = Array.from({ length: 9000 }, (_, index) => `e${index}`);
+    // 9,000 constants, as three unions of fifty of sixty each.
+    const constants: Schema = {
+      anyOf: Array.from({ length: 3 }, (_, outer) => ({
+        anyOf: Array.from({ length: 50 }, (__, middle) => ({
+          anyOf: Array.from({ length: 60 }, (___, inner) => ({
+            const: `e${outer * 3000 + middle * 60 + inner}`,
+          })),
+        })),
+      })),
+    };
+    const more = [
+      ...values,
+      ...Array.from({ length: 990 }, (_, index) => `f${index}`),
+    ];
+    expect(breaks(takes({ enum: values }), takes(constants))).toStrictEqual([]);
+    expect(breaks(answers(constants), answers({ enum: values }))).toStrictEqual(
+      []
+    );
+    expect(breaks(takes({ enum: more }), takes(constants))).toStrictEqual([
+      "list input.v: its members can't be told apart, so any change needs a new major",
+    ]);
+    expect(breaks(answers(constants), answers({ enum: more }))).toStrictEqual([
+      "list output.v: its members can't be told apart, so any change needs a new major",
+    ]);
+  });
+
   test("a constant null reads as null does", () => {
     expect(read({ const: null })).toStrictEqual(read(nothing));
     expect(read({ anyOf: [text(), { const: null }] })).toStrictEqual(

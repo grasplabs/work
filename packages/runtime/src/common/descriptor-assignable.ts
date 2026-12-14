@@ -88,18 +88,82 @@ const containerAssignable = (
   return undefined;
 };
 
+type Text = Extract<ValueDescriptor, { kind: "string" }>;
+
+/** Strings of one format and trim: their check but lengths, and lengths. */
+interface Lengths {
+  readonly shape: ValueDescriptor;
+  readonly trim: boolean;
+  readonly spans: [number, number][];
+}
+
+/** Whether a string checks more than its lengths: a format. */
+const formatted = (text: Text): boolean =>
+  text.email ||
+  text.datetime === true ||
+  text.date === true ||
+  text.url === true ||
+  text.segment === true;
+
+/** `spans` of lengths, sorted by their least and merged where they overlap. */
+const merged = (
+  spans: readonly (readonly [number, number])[]
+): [number, number][] => {
+  const apart: [number, number][] = [];
+  for (const [min, max] of spans.toSorted(([a], [b]) => a - b)) {
+    const last = apart.at(-1);
+    if (last !== undefined && min <= last[1]) {
+      last[1] = Math.max(last[1], max);
+    } else {
+      apart.push([min, max]);
+    }
+  }
+  return apart;
+};
+
+/** Whether `length` lies in one of `spans` (`merged`), by binary search. */
+const spanned = (
+  spans: readonly (readonly [number, number])[],
+  length: number
+): boolean => {
+  let low = 0;
+  let high = spans.length - 1;
+  let found: readonly [number, number] | undefined;
+  while (low <= high) {
+    const middle = Math.floor((low + high) / 2);
+    const span = spans[middle];
+    if (span !== undefined && span[0] <= length) {
+      found = span;
+      low = middle + 1;
+    } else {
+      high = middle - 1;
+    }
+  }
+  return found !== undefined && length <= found[1];
+};
+
 /**
  * Whether `to` accepts each of an enum's `values`, each a constant as a
- * literal is, so in a union any member may take it: an enum holding it, a
- * string, the constant it is, or any JSON. An enum's values are taken
- * from a set, never searched one by one.
+ * literal is, so in a union any member may take it: an enum holding it,
+ * the constant it is, a string, or any JSON. Each member of `to` is
+ * visited once and stops the walk once every value is taken: an enum or a
+ * constant takes its values from a set, and a string with no constraint
+ * or any JSON takes them all. Strings with constraints are grouped by
+ * what they check besides their lengths (trimmed or not, and one format:
+ * at most twelve groups), their lengths merged, so each value left is
+ * checked once per group, its length found by binary search: values
+ * times twelve, plus the members, never values times members.
  */
 const enumAssignable = (
   values: readonly string[],
   to: ValueDescriptor
 ): boolean => {
-  let left = new Set(values);
+  const left = new Set(values);
+  const groups = new Map<string, Lengths>();
   const take = (member: ValueDescriptor): void => {
+    if (left.size === 0) {
+      return;
+    }
     if (member.kind === "union") {
       for (const each of member.members) {
         take(each);
@@ -110,11 +174,43 @@ const enumAssignable = (
       for (const value of member.values) {
         left.delete(value);
       }
-    } else if (member.kind === "string" || member.kind === "literal") {
-      left = new Set([...left].filter((value) => !accepts(member, value)));
+    } else if (member.kind === "literal") {
+      if (typeof member.value === "string") {
+        left.delete(member.value);
+      }
+    } else if (member.kind === "string") {
+      const { min, max, ...unbounded } = member;
+      if (min === undefined && max === undefined && !formatted(member)) {
+        left.clear();
+        return;
+      }
+      const key = [
+        member.trim,
+        member.email,
+        member.datetime,
+        member.date,
+        member.url,
+        member.segment,
+      ].join(" ");
+      const fresh: Lengths = { shape: unbounded, trim: member.trim, spans: [] };
+      const group = groups.get(key) ?? fresh;
+      group.spans.push([min ?? 0, max ?? Number.POSITIVE_INFINITY]);
+      groups.set(key, group);
     }
+    // An App's own string kinds (`id`, `person`, `model`, `template`)
+    // take no value here, though a constant of one then that kind serves
+    // step by step: cautious, and no connector contract holds them.
   };
   take(to);
+  for (const { shape, trim, spans } of groups.values()) {
+    const lengths = merged(spans);
+    for (const value of left) {
+      const text = trim ? value.trim() : value;
+      if (spanned(lengths, text.length) && accepts(shape, value)) {
+        left.delete(value);
+      }
+    }
+  }
   return left.size === 0;
 };
 

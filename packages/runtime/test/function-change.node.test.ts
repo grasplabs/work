@@ -37,6 +37,9 @@ const nested = (field: AnySchema): Record<string, AnySchema> => ({
 
 const before = fn({ title: v.string().max(200) }, v.object({ id: v.string() }));
 
+/** A function taking `status` alone. */
+const taking = (status: AnySchema): FunctionManifest => fn({ status }, null);
+
 describe(functionBreak, () => {
   test("takes any JSON where a record ID was, and answers a shape where any JSON was", () => {
     expect([
@@ -162,6 +165,45 @@ describe(functionBreak, () => {
     ];
     for (const [read, answered] of answers) {
       expect(functionBreak(fn({}, read), fn({}, answered))).toBeUndefined();
+    }
+  });
+
+  test("takes an enum's values wherever a member of a union takes each, its lengths and format checked", () => {
+    const served: [AnySchema, AnySchema][] = [
+      [
+        v.enum(["ab", "abcdef", "a@b.io", "c"]),
+        v.union(
+          v.string().max(2),
+          v.string().min(5).max(9),
+          v.string().email(),
+          v.number()
+        ),
+      ],
+      // Trimmed, as a string that trims checks its lengths.
+      [v.enum([" ab "]), v.union(v.string().trim().max(2), v.number())],
+      // Strings that trim and strings that don't are checked apart.
+      [v.enum([" ab "]), v.union(v.string().max(2), v.string().trim().max(2))],
+      [v.enum(["ab"]), v.union(v.string(), v.number())],
+      [v.enum(["c", "d"]), v.union(v.literal("c"), v.enum(["d", "e"]))],
+    ];
+    for (const [was, now] of served) {
+      expect(functionBreak(taking(was), taking(now))).toBeUndefined();
+    }
+    const refused: [AnySchema, AnySchema][] = [
+      // A length between two a union's strings take.
+      [
+        v.enum(["ab", "abc"]),
+        v.union(v.string().max(2), v.string().min(4).max(9)),
+      ],
+      [v.enum([" ab "]), v.union(v.string().max(2), v.number())],
+      // No email, and longer than the other string takes.
+      [v.enum(["abc"]), v.union(v.string().email(), v.string().max(1))],
+      // A format is checked apart from the lengths of strings without it.
+      [v.enum(["abc"]), v.union(v.string().max(1), v.string().email())],
+      [v.enum(["c", "f"]), v.union(v.literal("c"), v.enum(["d", "e"]))],
+    ];
+    for (const [was, now] of refused) {
+      expect(functionBreak(taking(was), taking(now))).toMatch(/arguments/u);
     }
   });
 
