@@ -50,6 +50,7 @@ import { copyText } from "../copy.ts";
 import { ProcessTile } from "../workflows/business-process.tsx";
 import { RemoveAppDialog, removesApp } from "./app-remove.tsx";
 import { buildsApp, sharesApp } from "./app-role.ts";
+import { AppSilhouette } from "./app-silhouette.tsx";
 import { statusOf } from "./app-status.tsx";
 import { tileMarker } from "./app-tiles.stylex.ts";
 import type { Viewer } from "./apps-overview.tsx";
@@ -58,7 +59,8 @@ import type { AppsView } from "./kept-apps.ts";
 // The Apps on the Apps page (apps-overview.tsx), as a grid of tiles or a
 // list of one-line rows. A tile is a soft rounded ground with the App's
 // picture on it (the one core keeps of its current version, app-pictures.ts)
-// or, with none or one that won't load, its mark; its name, one line, under
+// or, with none or one that won't load, the silhouette of an App page
+// (app-silhouette.tsx), or its process's mark; its name, one line, under
 // it. A row is the same App small: its mark, its name and where
 // it stands. The whole tile or row opens the App (/apps/$app).
 //
@@ -239,7 +241,7 @@ const styles = stylex.create({
   },
 });
 
-/** The App's mark, while it has no picture: its process's, or an App's. */
+/** The App's mark on its row: its process's, or an App's. */
 const Mark = ({ overview }: { overview: AppOverview }) =>
   overview.app.process === null ? (
     <IconTile icon={AppWindowIcon} />
@@ -248,14 +250,19 @@ const Mark = ({ overview }: { overview: AppOverview }) =>
   );
 
 /**
- * What stands on the ground: the App's picture, or its mark while none is
- * kept or the one kept won't load (gone, or no longer the person's to see).
+ * What stands on the ground: the App's picture, or while none is kept or
+ * the one kept won't load (gone, or no longer the person's to see) its
+ * process's mark, or the silhouette of an App page.
  */
 const Shown = ({ overview }: { overview: AppOverview }) => {
   const [failed, setFailed] = useState<string>();
-  const { picture } = overview;
+  const { picture, app } = overview;
   if (picture === null || picture === failed) {
-    return <Mark overview={overview} />;
+    return app.process === null ? (
+      <AppSilhouette app={app} />
+    ) : (
+      <ProcessTile process={app.process} />
+    );
   }
   return (
     <img

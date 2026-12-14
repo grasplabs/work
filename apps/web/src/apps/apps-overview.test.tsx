@@ -21,6 +21,7 @@ import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
 import { navigation, readAheadFor } from "../navigation.ts";
 import { Route } from "../routes/_shell.apps.index.tsx";
+import { silhouetteOf } from "./app-silhouette.tsx";
 import { AppsOverview } from "./apps-overview.tsx";
 
 // The Apps page as people read it, from the Apps core lists
@@ -279,9 +280,12 @@ const search = async (value: string): Promise<void> => {
   });
 };
 
-/** The picture on the tile of `name`; null for its mark. */
+/** The picture on the tile of `name`, or which page its silhouette draws. */
 const pictureOf = (name: string) =>
-  placeOf(name).querySelector("img")?.getAttribute("src") ?? null;
+  placeOf(name).querySelector("img")?.getAttribute("src") ??
+  placeOf(name).querySelector<SVGElement>("[data-silhouette]")?.dataset
+    .silhouette ??
+  null;
 
 /** What each App's row or tile says. */
 const rows = () => places().map((place) => place.textContent);
@@ -351,14 +355,13 @@ describe(AppsOverview, () => {
     });
   });
 
-  it("shows the picture core keeps of an App on its tile, and its mark once that won't load", async () => {
+  it("shows the picture core keeps of an App on its tile, and the silhouette of its page without one or once it won't load", async () => {
     const pictured = appPicturePath("invoices", 3, "pic-1");
-    await shown([
-      overview("Invoices", "2026-10-01T08:00:00.000Z", true, {
-        picture: pictured,
-      }),
-      overview("Holidays", "2026-10-20T08:00:00.000Z", true),
-    ]);
+    const invoices = overview("Invoices", "2026-10-01T08:00:00.000Z", true, {
+      picture: pictured,
+    });
+    const holidays = overview("Holidays", "2026-10-20T08:00:00.000Z", true);
+    await shown([invoices, holidays]);
     const before = {
       invoices: pictureOf("Invoices"),
       holidays: pictureOf("Holidays"),
@@ -372,8 +375,11 @@ describe(AppsOverview, () => {
     });
 
     expect({ before, after: pictureOf("Invoices") }).toStrictEqual({
-      before: { invoices: pictured, holidays: null },
-      after: null,
+      before: {
+        invoices: pictured,
+        holidays: silhouetteOf(holidays.app),
+      },
+      after: silhouetteOf(invoices.app),
     });
   });
 
