@@ -237,7 +237,7 @@ const styles = stylex.create({
   endStatus: {
     display: "flex",
     alignItems: "center",
-    justifyContent: "flex-end",
+    justifyContent: "safe flex-end",
     flexGrow: { default: 1, [PHONE_BAR]: 0 },
     flexShrink: 1,
     flexBasis: { default: 0, [PHONE_BAR]: "auto" },

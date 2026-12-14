@@ -78,7 +78,7 @@ const styles = stylex.create({
     flexShrink: 1,
     flexBasis: 0,
     alignItems: "center",
-    justifyContent: "flex-end",
+    justifyContent: "safe flex-end",
     gap: space[2],
     minWidth: 0,
   },
