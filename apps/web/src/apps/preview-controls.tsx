@@ -1,8 +1,5 @@
 import { Button } from "@grasp-os/ui/components/button";
-import {
-  ButtonGroup,
-  ButtonGroupSeparator,
-} from "@grasp-os/ui/components/button-group";
+import { ButtonGroup } from "@grasp-os/ui/components/button-group";
 import {
   Command,
   CommandEmpty,
@@ -157,28 +154,35 @@ const styles = stylex.create({
   // drafts/share-with-team.tsx) until the bar is a phone's.
   group: {
     display: { default: "inline-flex", [`${BAR} (width < 30rem)`]: "none" },
-    // As wide as its controls: the name before it is cut instead.
-    maxWidth: "none",
+    alignItems: "center",
+    gap: space[1],
     flexShrink: 0,
+    minWidth: 0,
+    margin: 0,
+    padding: 0,
+    borderWidth: 0,
   },
-  // Joined controls have no gap to extend into. Keep the original target width.
+  // The center pill (Reload + page picker): as wide as its controls, so the
+  // App's name before it is cut first.
+  pill: { maxWidth: "none", flexShrink: 0 },
+  // Joined controls inside the pill have no gap to extend into. Keep the original target width.
   icon: { minWidth: size.controlSm },
   // A width in its menu: its device's icon before its name.
   width: { display: "inline-flex", alignItems: "center", gap: space[2] },
   // The page shown, by name, a long one cut at its end: one width whatever
-  // the page is called, so the group holds still as the preview moves
+  // the page is called, so the pill holds still as the preview moves
   // between pages; narrower where the bar is, as beside the docked chat,
-  // so the App's name before it keeps its words.
+  // so the App's name before it keeps its words. End margin balances the
+  // reload button on the pill's left so the name reads centered.
   name: {
     display: "block",
-    // The page picker gives up one step of padding on each side at xs.
-    marginInline: space[1],
+    marginInlineEnd: space[2],
     width: {
       default: `calc(2 * ${space[20]})`,
       [`${BAR} (width < 56rem)`]: space[24],
     },
     overflow: "hidden",
-    textAlign: "start",
+    textAlign: "center",
     textOverflow: "ellipsis",
     whiteSpace: "nowrap",
   },
@@ -328,7 +332,6 @@ const WidthChoice = ({ width }: { width: PreviewWidth }) => {
         <Button
           aria-label={t`Preview width: ${name}`}
           size="icon-xs"
-          style={styles.icon}
           variant="ghost"
         >
           <Icon icon={widthIcons[width]} />
@@ -524,7 +527,7 @@ const PageChoice = ({
           <Icon icon={ChevronDownIcon} />
         </Button>
       </PopoverTrigger>
-      <PopoverContent align="start" style={styles.pages}>
+      <PopoverContent align="center" style={styles.pages}>
         <Command
           filter={false}
           inputValue={typed}
@@ -551,7 +554,10 @@ const PageChoice = ({
   );
 };
 
-/** The preview's width, where it is, Reload and Open in a new tab, as one group. */
+/**
+ * The preview's controls: device width on the left, a pill with Reload and
+ * the page picker in the middle, and Open in a new tab on the right.
+ */
 export const PreviewControls = ({
   opens,
   pages,
@@ -562,25 +568,24 @@ export const PreviewControls = ({
 }: PreviewControlsProps) => {
   const { t } = useLingui();
   return (
-    <ButtonGroup aria-label={t`Preview`} style={styles.group}>
+    <fieldset aria-label={t`Preview`} {...stylex.props(styles.group)}>
       <WidthChoice width={width} />
-      <ButtonGroupSeparator />
-      <PageChoice at={at} onPage={onPage} pages={pages} />
-      <ButtonGroupSeparator />
-      <Button
-        aria-label={t`Reload`}
-        onClick={onReload}
-        size="icon-xs"
-        style={styles.icon}
-        variant="ghost"
-      >
-        <Icon icon={RefreshCwIcon} />
-      </Button>
+      <ButtonGroup style={styles.pill}>
+        <Button
+          aria-label={t`Reload`}
+          onClick={onReload}
+          size="icon-xs"
+          style={styles.icon}
+          variant="ghost"
+        >
+          <Icon icon={RefreshCwIcon} />
+        </Button>
+        <PageChoice at={at} onPage={onPage} pages={pages} />
+      </ButtonGroup>
       {opens === undefined ? null : (
         <Button
           aria-label={t`Open in a new tab`}
           size="icon-xs"
-          style={styles.icon}
           variant="ghost"
           asChild
         >
@@ -594,6 +599,6 @@ export const PreviewControls = ({
           </a>
         </Button>
       )}
-    </ButtonGroup>
+    </fieldset>
   );
 };

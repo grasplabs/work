@@ -42,7 +42,6 @@ import {
   SparklesIcon,
   TriangleAlertIcon,
   UploadIcon,
-  UsersIcon,
 } from "@grasp-os/ui/lib/icons";
 import { font, space } from "@grasp-os/ui/lib/tokens.stylex";
 import type { I18n } from "@lingui/core";
@@ -963,7 +962,7 @@ export const ShareWithTeam = ({
     status,
     variant:
       status === "loading" || status === "success" || (changed && !blocked)
-        ? "success"
+        ? "default"
         : "outline",
     tooltip: blocked ? t`Open Publish to see what’s holding it up.` : undefined,
   } as const;
@@ -979,12 +978,10 @@ export const ShareWithTeam = ({
             size="sm"
             variant="outline"
           >
-            <Icon icon={UsersIcon} />
             {t`Share`}
           </Button>
         )}
         <Button {...publishButton} size="sm">
-          <Icon icon={icon} />
           {t`Publish`}
         </Button>
       </span>

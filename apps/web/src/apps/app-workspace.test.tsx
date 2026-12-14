@@ -684,7 +684,7 @@ const shareWith = async (name: string): Promise<void> => {
 
 /** Whether `element` is the page's main action. */
 const highlighted = (element: HTMLElement): boolean =>
-  element.dataset.variant === "success";
+  element.dataset.variant === "default";
 
 /** Share, in the bar. */
 const shareButton = (): HTMLButtonElement => button("Share");
@@ -1129,8 +1129,7 @@ describe(AppWorkspace, () => {
       seen[role] = {
         name: document.querySelector("h1")?.textContent,
         controls:
-          document.querySelector('[role="group"][aria-label="Preview"]') !==
-          null,
+          document.querySelector('fieldset[aria-label="Preview"]') !== null,
         share: [...document.querySelectorAll("button")].some(
           (each) => nameOf(each) === "Publish"
         ),
@@ -1539,7 +1538,7 @@ describe(AppWorkspace, () => {
         // The bar's own controls, then the phone bar's "…".
         tab: [
           ...document.querySelectorAll<HTMLElement>(
-            '[role="group"][aria-label="Preview"] a'
+            'fieldset[aria-label="Preview"] a'
           ),
         ].map((link) => `${nameOf(link)} ${link.getAttribute("href") ?? ""}`),
         // oxlint-disable-next-line no-await-in-loop -- one page at a time
@@ -1574,7 +1573,7 @@ describe(AppWorkspace, () => {
       "tablet"
     );
     await settled();
-    const selector = '[role="group"][aria-label="Preview"] a';
+    const selector = 'fieldset[aria-label="Preview"] a';
     const initial = document.querySelector(selector)?.getAttribute("href");
 
     await act(async () => {
