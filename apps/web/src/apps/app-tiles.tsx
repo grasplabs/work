@@ -11,7 +11,6 @@ import {
 import { IconTile } from "@grasp-os/ui/components/icon-tile";
 import { toast } from "@grasp-os/ui/components/toast";
 import {
-  createTooltipHandle,
   Tooltip,
   TooltipContent,
   TooltipTrigger,
@@ -274,16 +273,16 @@ const Shown = ({ overview }: { overview: AppOverview }) => {
 };
 
 /**
- * Whether `element`'s words run past its box, watched ahead of any hover or
- * focus (as Damsko's `Text` and `PanelTitle` do), so the first look at a
- * cut name already shows it whole. Returns the clean-up.
+ * Whether `element`'s words run past its box, watched as Damsko's `Text`
+ * watches its own: kept up to date as the box changes size, and as its
+ * words change in a box that does not (a renamed App). Returns the clean-up.
  */
 const watchCut = (element: HTMLElement, setCut: (cut: boolean) => void) => {
   const sized = new ResizeObserver(() => {
     setCut(element.scrollWidth > element.clientWidth);
   });
-  // New words in a box of the same size (a renamed App): observed anew, the
-  // box is reported again after the next layout, and measured then.
+  // New words in a box of the same size: observed anew, the box is reported
+  // again after the next layout, and measured then.
   const worded = new MutationObserver(() => {
     sized.unobserve(element);
     sized.observe(element);
@@ -301,17 +300,9 @@ const watchCut = (element: HTMLElement, setCut: (cut: boolean) => void) => {
 };
 
 /**
- * What the name's tooltip describes the link by: nothing, as Damsko's `Text`
- * does, for it only repeats the name the link already says, which a screen
- * reader would otherwise read twice.
- */
-const repeatsName = "";
-
-/**
- * The App's name, a heading whose link opens the App. Cut to one line, its
- * whole name shows over it on hover and focus. The tooltip stands beside
- * the heading, joined to the link by its handle: kept in place while
- * closed, its words inside the heading would say the name twice.
+ * The App's name, a heading whose link opens the App, on one line. Cut, its
+ * whole name is the link's `title`, which the browser shows on its own:
+ * nothing drawn over the tile.
  */
 const NameLink = ({
   overview,
@@ -323,8 +314,6 @@ const NameLink = ({
   const { name, id } = overview.app;
   const [element, setElement] = useState<HTMLElement | null>(null);
   const [cut, setCut] = useState(false);
-  // oxlint-disable-next-line react/hook-use-state -- made once, never set
-  const [handle] = useState(() => createTooltipHandle());
   useEffect(
     () =>
       element === null || typeof ResizeObserver === "undefined"
@@ -333,27 +322,18 @@ const NameLink = ({
     [element]
   );
   return (
-    <>
-      <h3
-        {...stylex.props(styles.name, row ? styles.rowName : styles.tileName)}
+    <h3 {...stylex.props(styles.name, row ? styles.rowName : styles.tileName)}>
+      <Link
+        data-tile-link=""
+        params={{ app: id }}
+        ref={setElement}
+        title={cut ? name : undefined}
+        to="/apps/$app"
+        {...stylex.props(styles.link)}
       >
-        <TooltipTrigger asChild handle={handle}>
-          <Link
-            aria-describedby={repeatsName}
-            data-tile-link=""
-            params={{ app: id }}
-            ref={setElement}
-            to="/apps/$app"
-            {...stylex.props(styles.link)}
-          >
-            {name}
-          </Link>
-        </TooltipTrigger>
-      </h3>
-      <Tooltip disabled={!cut} handle={handle}>
-        <TooltipContent>{name}</TooltipContent>
-      </Tooltip>
-    </>
+        {name}
+      </Link>
+    </h3>
   );
 };
 
@@ -554,7 +534,8 @@ const AppMenu = ({
           <Button
             aria-label={t`More, ${name}`}
             size="icon-sm"
-            variant="outline"
+            tooltip={false}
+            variant="ghost"
           >
             <Icon icon={EllipsisIcon} />
           </Button>
@@ -597,7 +578,8 @@ const PinButton = ({
       aria-pressed={pinned}
       onClick={onPin}
       size="icon-sm"
-      variant="outline"
+      tooltip={false}
+      variant="ghost"
     >
       <Icon icon={pinned ? PinFilledIcon : PinIcon} />
     </Button>
