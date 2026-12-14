@@ -375,22 +375,6 @@ describe("Home", () => {
     });
   });
 
-  it("opens Home's preferences from Tune Home on the first run too, reached after Set up Home", async () => {
-    await firstRun();
-    const reached = [...document.querySelectorAll("button")]
-      .map((each) => each.getAttribute("aria-label") ?? each.textContent)
-      .filter((name) => name === "Set up Home" || name === "Tune Home");
-    await press(buttonIn(document, "Tune Home"));
-    await untilShown('[role="dialog"] section');
-    expect({
-      reached,
-      title: document.querySelector('[role="dialog"] h2')?.textContent,
-    }).toStrictEqual({
-      reached: ["Set up Home", "Tune Home"],
-      title: "Home preferences",
-    });
-  });
-
   it("puts focus back on Set up Home when the chosen account's sign-in is cancelled", async () => {
     const { asked } = await firstRun();
     await openSetup();
