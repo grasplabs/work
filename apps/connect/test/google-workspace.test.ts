@@ -1,7 +1,9 @@
 import { connectorManifestSchema } from "@grasp-os/runtime/connector";
+import type { CapabilityScope } from "@grasp-os/shared/capability";
 import type { CompanyToolClass } from "@grasp-os/shared/connect";
 import { sha256Hex } from "@grasp-os/shared/encoding";
 import { authoritySchema } from "@grasp-os/shared/permissions";
+import type { Authority } from "@grasp-os/shared/permissions";
 import { env, exports } from "cloudflare:workers";
 import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
@@ -21,7 +23,9 @@ import {
   connectAccount,
   mailboxAccount,
   outcome,
+  originOf,
   ownAccount,
+  remadeAs,
   signedAs,
   someone,
 } from "./connect.ts";
@@ -190,6 +194,16 @@ const alias = (name: string) => ({
   },
 });
 
+/** Claims without a list of mailboxes. */
+const unlisted = ({ mailboxes: _left, ...claims }: Record<string, unknown>) =>
+  claims;
+
+/** Claims with a list of the fixtures' shared mailbox. */
+const withList = (claims: Record<string, unknown>) => ({
+  ...claims,
+  mailboxes: [invoices],
+});
+
 describe("the Google Workspace connector's scoping", () => {
   it("binds every Gmail and Calendar route to its mailbox or calendar", () => {
     const routes = Object.entries(manifest.actions).flatMap(
@@ -327,7 +341,7 @@ describe("the Google Workspace connector's scoping", () => {
     await expect(own(invoices, [invoices])).resolves.toBe("ok");
   });
 
-  it("reads an agent's own mailbox with no shared mailbox pointed, while an App or a workflow run goes by its grant", async () => {
+  it("takes an agent's mail call only with its pointed mailboxes signed, an App's or workflow run's only without, each then going by what it holds", async () => {
     const connection = await connected();
     const { userId, email } = connection.person;
     const labels = (mailbox: string) => ({
@@ -335,13 +349,7 @@ describe("the Google Workspace connector's scoping", () => {
       action: "gmail.users.labels.list",
       input: { userId: mailbox },
     });
-    // With no shared mailbox pointed (`[]`), its own mailbox is read (its
-    // tool chosen for it, as for every agent's call here).
-    await expect(
-      outcome(callAs(agentFor(userId), labels(email), { mailboxes: [] }))
-    ).resolves.toBe("ok");
-    // An App and an independent workflow's run are signed no list: their
-    // grant, for the whole connection here, names what they reach.
+    const app = appFor(userId);
     const run = authoritySchema.parse({
       subject: { type: "workflow", workflowId: "workflow-mail" },
       onBehalfOf: userId,
@@ -355,10 +363,57 @@ describe("the Google Workspace connector's scoping", () => {
         runId: "run-1",
       },
     } as const;
+    // With no shared mailbox pointed (`[]`), an agent reads its own
+    // mailbox (its tool chosen for it, as for every agent's call here). An
+    // App and an independent workflow's run are signed no list: their
+    // grant, for the whole connection here, names what they reach.
     expect({
-      app: await outcome(callAs(appFor(userId), labels(invoices))),
+      agent: await outcome(
+        callAs(agentFor(userId), labels(email), { mailboxes: [] })
+      ),
+      app: await outcome(callAs(app, labels(invoices))),
       run: await outcome(callAs(run, labels(invoices), { origin: runOrigin })),
-    }).toStrictEqual({ app: "ok", run: "ok" });
+    }).toStrictEqual({ agent: "ok", app: "ok", run: "ok" });
+    const sent = google.sent.length;
+    // As a core that signed past the schema would make them, with the
+    // real key: an agent's without the list, an App's or run's with one.
+    // Connect refuses each before anything goes out, even for the agent's
+    // person's own mailbox.
+    const remade = async (
+      authority: Authority,
+      mailbox: string,
+      origin: CapabilityScope["origin"],
+      change: (claims: Record<string, unknown>) => Record<string, unknown>
+    ) =>
+      await outcome(
+        exports.default.call({
+          ...labels(mailbox),
+          capability: await remadeAs(
+            await signedAs(authority, {
+              origin,
+              classesOn: classesNow.classes,
+              ...labels(mailbox),
+            }),
+            change
+          ),
+        })
+      );
+    expect({
+      own: await remade(agentFor(userId), email, chatOrigin, unlisted),
+      further: await remade(agentFor(userId), invoices, chatOrigin, unlisted),
+      app: await remade(app, invoices, originOf(app), withList),
+      run: await remade(run, invoices, runOrigin, withList),
+    }).toStrictEqual({
+      own: "capability.invalid",
+      further: "capability.invalid",
+      app: "capability.invalid",
+      run: "capability.invalid",
+    });
+    expect(google.sent).toHaveLength(sent);
+    // The agent's own token, made again unchanged, is taken as signed.
+    await expect(
+      remade(agentFor(userId), email, chatOrigin, (claims) => claims)
+    ).resolves.toBe("ok");
   });
 
   it("lets a chat's agent reach a company connection's own mailbox at its address, never one it only sends as", async () => {

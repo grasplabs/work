@@ -167,13 +167,15 @@ export const capabilityClaimsSchema = z
      */
     decision: capabilityDecisionSchema.optional(),
     /**
-     * For an agent, and required for one: the shared mailboxes its company
+     * Required for an agent, and only for one: the shared mailboxes its company
      * pointed it at for the person it acts for, in lower case (core's
      * shared-mailboxes.ts). Its calls of every native mail tool, Google's
      * and Microsoft's, reach those and the connection's own mailbox, no
      * other (connect's mailboxes.ts); `[]` is no shared mailbox pointed, its
-     * own mailbox only. An App or independent workflow is signed none: the
-     * permission it acts under names what it reaches.
+     * own mailbox only. An App's or independent workflow's capability
+     * carries none, refused otherwise: the permission it acts under names
+     * what it reaches, and connect takes every address in the list as known
+     * (its audit event names it in plain).
      */
     mailboxes: z.array(z.string().min(1).max(254)).max(50).optional(),
     /**
@@ -202,10 +204,11 @@ export const capabilityClaimsSchema = z
   })
   .refine(
     ({ authority, mailboxes }) =>
-      authority.subject.type !== "agent" || mailboxes !== undefined,
+      (authority.subject.type === "agent") === (mailboxes !== undefined),
     {
       path: ["mailboxes"],
-      message: "An agent's capability names its pointed mailboxes",
+      message:
+        "An agent's capability names its pointed mailboxes; any other's none",
     }
   );
 export type CapabilityClaims = z.infer<typeof capabilityClaimsSchema>;
@@ -240,7 +243,7 @@ export interface CapabilityScope extends CapabilityCall {
   chatApp?: boolean | undefined;
   /** What a person decided of the call: signed, not compared. */
   decision?: CapabilityDecision | undefined;
-  /** Required for an agent: `CapabilityClaims.mailboxes`. */
+  /** Required for an agent, refused for any other: `CapabilityClaims.mailboxes`. */
   mailboxes?: readonly string[] | undefined;
   /** Only for a chat's agent: `CapabilityClaims.resources`. */
   resources?: readonly string[] | undefined;
