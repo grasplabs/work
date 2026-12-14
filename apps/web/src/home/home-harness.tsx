@@ -150,8 +150,7 @@ export const openHome = async ({
     | "reopen"
     | "approveBinding"
     | "brain.gap_invalid"
-    | "brain.gap_closed"
-    | "home.preferences_changed";
+    | "brain.gap_closed";
   /** The card picked by the address (`?item=`). */
   item?: string;
   /** What the person chose for Home, as core keeps it: saved once already. */
@@ -429,8 +428,8 @@ export const openHome = async ({
       setPreferences: async (next: HomePreferences, version: number) => {
         saves.push({ preferences: next, version });
         await (holdSaves ? held.promise : Promise.resolve(null));
-        if (refusing === "home.preferences_changed") {
-          refusing = undefined;
+        // As core: a save names the version kept, else another saved since.
+        if (version !== (unreadable ?? kept.version)) {
           throw homePreferencesErrors.create("home.preferences_changed");
         }
         kept = { preferences: next, version: version + 1 };
@@ -527,6 +526,14 @@ export const openHome = async ({
     /** Core offers `next` from now on, as once an admin connected a provider. */
     offer: (next: readonly string[]) => {
       offering = next;
+    },
+    /** Another window saves `next` as Home's choices, a version on. */
+    saveElsewhere: (next: z.input<typeof homePreferencesSchema>) => {
+      kept = {
+        preferences: homePreferencesSchema.parse(next),
+        version: (unreadable ?? kept.version) + 1,
+      };
+      unreadable = undefined;
     },
     /** Lets the reads of Home's choices held so far through, and what they read settle. */
     letReadsThrough: async () => {

@@ -13,20 +13,16 @@ import {
 import { Link as TextLink } from "@grasp-os/ui/components/link";
 import { Switch } from "@grasp-os/ui/components/switch";
 import { Text } from "@grasp-os/ui/components/text";
-import {
-  Tooltip,
-  TooltipContent,
-  TooltipTrigger,
-} from "@grasp-os/ui/components/tooltip";
 import { ArrowRightIcon, Icon, PlusIcon } from "@grasp-os/ui/lib/icons";
 import { space } from "@grasp-os/ui/lib/tokens.stylex";
 import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 import { Link } from "@tanstack/react-router";
 import { useId } from "react";
-import type { ReactElement, ReactNode } from "react";
+import type { ReactNode } from "react";
 
 import type { Integration } from "../connections/integrations.ts";
+import { Why } from "../why-tooltip.tsx";
 import { HomeSourceBadge } from "./home-source-badge.tsx";
 
 // The parts of Home's preferences (home-preferences-dialog.tsx): each a
@@ -57,26 +53,6 @@ const styles = stylex.create({
     whiteSpace: "nowrap",
   },
 });
-
-/**
- * Why `children` waits, as its tooltip, while `waiting`. Always there, so
- * the control is never drawn again (and its focus lost) as it starts or
- * stops waiting, as giving and taking a Button's own `tooltip` does.
- */
-export const WaitingTip = ({
-  waiting,
-  text,
-  children,
-}: {
-  waiting: boolean;
-  text: string;
-  children: ReactElement;
-}) => (
-  <Tooltip disabled={!waiting}>
-    <TooltipTrigger asChild>{children}</TooltipTrigger>
-    <TooltipContent>{text}</TooltipContent>
-  </Tooltip>
-);
 
 /** A connection the person may choose for Home, as its app is marked. */
 export interface HomeSourceConnection {
@@ -150,7 +126,7 @@ const ToConnectors = ({
 }) => {
   const { t } = useLingui();
   return (
-    <WaitingTip text={savingText} waiting={locked}>
+    <Why why={locked ? savingText : undefined}>
       <TextLink asChild style={styles.more} variant="plain">
         <Link
           aria-disabled={locked || undefined}
@@ -172,7 +148,7 @@ const ToConnectors = ({
           </span>
         </Link>
       </TextLink>
-    </WaitingTip>
+    </Why>
   );
 };
 
@@ -201,7 +177,7 @@ const Recommended = ({
             </ItemMedia>
             <Name>{name}</Name>
             <ItemActions>
-              <WaitingTip text={savingText} waiting={locked}>
+              <Why why={locked ? savingText : undefined}>
                 <Button
                   asChild
                   disabled={locked}
@@ -225,7 +201,7 @@ const Recommended = ({
                     {t({ message: "Connect", context: "connects an app" })}
                   </Link>
                 </Button>
-              </WaitingTip>
+              </Why>
             </ItemActions>
           </Item>
         ))}
@@ -240,12 +216,15 @@ const Switches = ({
   sources,
   enabled,
   locked,
+  savingText,
   onChange,
 }: {
   title: string;
   sources: readonly HomeSourceConnection[];
   enabled: readonly string[];
+  /** While the dialog saves: each switch holds, in reach, and says why. */
   locked: boolean;
+  savingText: string;
   onChange: (enabled: string[]) => void;
 }) => (
   <Card padding="none" variant="outline">
@@ -262,18 +241,20 @@ const Switches = ({
             </ItemMedia>
             <Name>{name}</Name>
             <ItemActions>
-              <Switch
-                aria-label={name}
-                checked={enabled.includes(id)}
-                disabled={locked}
-                onCheckedChange={(next) => {
-                  onChange(
-                    next
-                      ? [...enabled, id]
-                      : enabled.filter((each) => each !== id)
-                  );
-                }}
-              />
+              <Why why={locked ? savingText : undefined}>
+                <Switch
+                  aria-label={name}
+                  checked={enabled.includes(id)}
+                  onCheckedChange={(next) => {
+                    onChange(
+                      next
+                        ? [...enabled, id]
+                        : enabled.filter((each) => each !== id)
+                    );
+                  }}
+                  readOnly={locked}
+                />
+              </Why>
             </ItemActions>
           </Item>
         );
@@ -315,6 +296,7 @@ export const Sources = ({
           enabled={enabled}
           locked={locked}
           onChange={onChange}
+          savingText={savingText}
           sources={sources}
           title={title}
         />

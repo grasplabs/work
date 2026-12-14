@@ -26,11 +26,6 @@ import {
   SelectValue,
 } from "@grasp-os/ui/components/select";
 import {
-  Tooltip,
-  TooltipContent,
-  TooltipTrigger,
-} from "@grasp-os/ui/components/tooltip";
-import {
   BuildingIcon,
   Icon,
   LockIcon,
@@ -61,10 +56,11 @@ import { plural } from "@lingui/core/macro";
 import { Trans, useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 import { useId, useRef, useState } from "react";
-import type { DragEvent, ReactElement, ReactNode } from "react";
+import type { DragEvent, ReactNode } from "react";
 
 import { ErrorText } from "../error-text.tsx";
 import { formatBytes } from "../format.ts";
+import { Why } from "../why-tooltip.tsx";
 import { SourceMark, sourceFormat } from "./source-card/source-mark.tsx";
 
 // The Sources page's Import files (sources-page.tsx), also opened by files
@@ -388,25 +384,6 @@ const useProblemOf = () => {
     return undefined;
   };
 };
-
-/**
- * A control in Damsko's Tooltip, which says `why` it can't be used now on
- * hover and focus, and opens not at all while it can be. Always the same
- * tree, so the control is not drawn anew, and focus kept, as `why` comes
- * and goes.
- */
-const Why = ({
-  why,
-  children,
-}: {
-  why: string | undefined;
-  children: ReactElement;
-}) => (
-  <Tooltip disabled={why === undefined}>
-    <TooltipTrigger asChild>{children}</TooltipTrigger>
-    {why === undefined ? null : <TooltipContent>{why}</TooltipContent>}
-  </Tooltip>
-);
 
 /** One choice of readers, as a card with its radio. */
 const ReaderCard = ({

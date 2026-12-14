@@ -217,11 +217,8 @@ export const HomePage = ({
         onOpenChange={(open) => {
           setDialog((was) => ({ ...was, open }));
         }}
-        onSaved={(round) => {
-          // Only the opening that saved closes: a newer one stays open.
-          setDialog((was) =>
-            was.round === round ? { ...was, open: false } : was
-          );
+        onSaved={() => {
+          setDialog((was) => ({ ...was, open: false }));
           say(t`Your Home preferences are saved.`);
         }}
         open={dialog.open}

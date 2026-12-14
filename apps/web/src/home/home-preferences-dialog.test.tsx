@@ -33,7 +33,7 @@ const mailboxes = [
 ];
 
 /** A person with Gmail and Outlook, who chose Gmail and one topic to show. */
-const tuned = async (refuse?: "home.preferences_changed") =>
+const tuned = async () =>
   await openHome({
     items: [],
     accounts: [
@@ -50,7 +50,6 @@ const tuned = async (refuse?: "home.preferences_changed") =>
       focusRules: ["Board prep"],
       muteRules: [],
     },
-    refuse,
   });
 
 const dialog = (): HTMLElement => {
@@ -81,6 +80,17 @@ const usable = (control: HTMLElement | undefined): boolean =>
   !Object.hasOwn(control.dataset, "disabled") &&
   control.getAttribute("aria-disabled") !== "true" &&
   !(control instanceof HTMLInputElement && control.readOnly);
+
+/** What describes `control` (`aria-describedby`): its tooltip's words, if it has any. */
+const description = (control: HTMLElement | undefined): string =>
+  (control?.getAttribute("aria-describedby") ?? "")
+    .split(" ")
+    .map((id) => document.querySelector(`#${id}`)?.textContent ?? "")
+    .join("");
+
+/** What Home's live region says now: its one node. */
+const spoken = () =>
+  document.querySelector("output[aria-live]")?.firstElementChild;
 
 /** The dialog's corner cross. */
 const cross = () => buttonIn(dialog(), "Close");
@@ -247,10 +257,15 @@ describe("Home preferences", () => {
     });
   });
 
-  it("says a save another window overtook was refused, keeps the draft and every control, and saves it the next time", async () => {
-    const { asked } = await tuned("home.preferences_changed");
+  it("refuses every save after another window saved, keeps the draft and every control, and saves once opened again on the other window's choices", async () => {
+    const { asked, saveElsewhere } = await tuned();
     await openPreferences();
     await addTopic("Show me", "Customer escalations");
+    saveElsewhere({
+      enabledConnectionIds: ["connection-1"],
+      focusRules: ["Hiring"],
+      muteRules: [],
+    });
     await press(buttonIn(dialog(), "Save"));
     await untilShown('[role="dialog"] [role="alert"]');
     const refused = {
@@ -266,20 +281,64 @@ describe("Home preferences", () => {
       ].map(usable),
     };
     await press(buttonIn(dialog(), "Save"));
+    await untilShown('[role="dialog"] [role="alert"]');
+    const again = {
+      alert: dialog().querySelector('[role="alert"]')?.textContent,
+      show: topics("Show me"),
+    };
+    await press(buttonIn(dialog(), "Cancel"));
+    await untilGone('[role="dialog"]');
+    await openPreferences();
+    const reopened = { show: topics("Show me"), sources: switches() };
+    await press(buttonIn(dialog(), "Save"));
     await untilGone('[role="dialog"]');
     expect({
       refused,
-      saves: asked.saves.map(({ preferences }) => preferences.focusRules),
+      again,
+      reopened,
+      saves: asked.saves.map(({ version }) => version),
     }).toStrictEqual({
       refused: {
         alert: "Changed in another window. Open them again.",
         show: ["Board prep", "Customer escalations"],
         usable: [true, true, true, true, true, true],
       },
-      saves: [
-        ["Board prep", "Customer escalations"],
-        ["Board prep", "Customer escalations"],
+      again: {
+        alert: "Changed in another window. Open them again.",
+        show: ["Board prep", "Customer escalations"],
+      },
+      reopened: {
+        show: ["Hiring"],
+        sources: [
+          ["Gmail (ann@acme.test)", false],
+          ["Outlook (ann@acme.test)", true],
+        ],
+      },
+      saves: [1, 1, 2],
+    });
+  });
+
+  it("says a second save again in Home's live region, as a fresh node with the same words", async () => {
+    await tuned();
+    await openPreferences();
+    await press(buttonIn(dialog(), "Save"));
+    await untilGone('[role="dialog"]');
+    const first = spoken();
+    await openPreferences();
+    await press(buttonIn(dialog(), "Save"));
+    await untilGone('[role="dialog"]');
+    const second = spoken();
+    expect({
+      words: [first?.textContent, second?.textContent],
+      fresh: first !== second && first?.isConnected === false,
+      one: document.querySelector("output[aria-live]")?.childElementCount,
+    }).toStrictEqual({
+      words: [
+        "Your Home preferences are saved.",
+        "Your Home preferences are saved.",
       ],
+      fresh: true,
+      one: 1,
     });
   });
 
@@ -321,10 +380,21 @@ describe("Home preferences", () => {
     await press(buttonIn(dialog(), "Save"));
     await press(switchOf("Outlook (ann@acme.test)"));
     await press(buttonIn(dialog(), "Remove Board prep"));
+    const locked = [
+      switchOf("Gmail (ann@acme.test)"),
+      switchOf("Outlook (ann@acme.test)"),
+      buttonIn(dialog(), "Remove Board prep"),
+      field("Show me"),
+      field("Don't show me"),
+      buttonIn(dialog(), "Cancel"),
+      buttonIn(dialog(), "Save"),
+    ];
     const whileSaving = {
       cross: cross() !== undefined,
       show: topics("Show me"),
       sources: switches(),
+      why: locked.map(description),
+      inReach: locked.map((each) => each !== undefined && each.tabIndex >= 0),
     };
     await letSavesThrough();
     await untilGone('[role="dialog"]');
@@ -341,6 +411,8 @@ describe("Home preferences", () => {
           ["Gmail (ann@acme.test)", true],
           ["Outlook (ann@acme.test)", false],
         ],
+        why: Array.from({ length: 7 }, () => "Saving your preferences…"),
+        inReach: Array.from({ length: 7 }, () => true),
       },
       saves: 1,
     });

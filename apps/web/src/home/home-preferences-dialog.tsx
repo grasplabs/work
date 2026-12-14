@@ -36,11 +36,6 @@ import {
 import { Kbd } from "@grasp-os/ui/components/kbd";
 import { Separator } from "@grasp-os/ui/components/separator";
 import { Text } from "@grasp-os/ui/components/text";
-import {
-  Tooltip,
-  TooltipContent,
-  TooltipTrigger,
-} from "@grasp-os/ui/components/tooltip";
 import { EyeIcon, EyeOffIcon, Icon } from "@grasp-os/ui/lib/icons";
 import { media, space } from "@grasp-os/ui/lib/tokens.stylex";
 import { nothing } from "@grasp-os/ui/lib/utils";
@@ -55,7 +50,8 @@ import { ErrorText } from "../error-text.tsx";
 import { loadFromCore } from "../load-from-core.tsx";
 import { useCoreAction } from "../use-core-action.ts";
 import { useCore } from "../use-core.ts";
-import { Part, Sources, WaitingTip } from "./home-preferences-parts.tsx";
+import { Why } from "../why-tooltip.tsx";
+import { Part, Sources } from "./home-preferences-parts.tsx";
 import type { HomeSourceConnection } from "./home-preferences-parts.tsx";
 import { RulePills, ruleLooks } from "./home-rule-pills.tsx";
 
@@ -305,6 +301,8 @@ const Topics = ({
   const look = ruleLooks[list];
   const most = homePreferencesLimits.maxRulesPerList;
   const full = rules.length >= most;
+  // Why the field takes no more topics, while it is full.
+  const limit = full ? t`Remove a topic to add one.` : undefined;
   // The keyboard starts in the first field as the form comes, or on its
   // first pill's cross while the field takes no more.
   // Only as the form comes: not each time the list fills.
@@ -331,46 +329,41 @@ const Topics = ({
     >
       <InputGroup size="sm">
         {/* One field whether or not it is full, so it keeps focus as it fills. */}
-        <Tooltip disabled={!(full || locked)}>
-          <TooltipTrigger asChild>
-            <InputGroupInput
-              aria-label={title}
-              maxLength={homePreferencesLimits.maxRuleLength}
-              onKeyDown={(event) => {
-                if (event.key !== "Enter" || event.nativeEvent.isComposing) {
-                  return;
-                }
-                if (full || locked) {
-                  return;
-                }
-                event.preventDefault();
-                const rule = topicOf(typed);
-                if (rule === "") {
-                  // Nothing a topic holds: the field clears.
-                  setTyped("");
-                  return;
-                }
-                const known = rules.some(
-                  (each) => each.toLowerCase() === rule.toLowerCase()
-                );
-                if (!known) {
-                  onChange([...rules, rule]);
-                }
+        {/* While Save works, that says why; else that the field is full. */}
+        <Why why={locked ? savingText : limit}>
+          <InputGroupInput
+            aria-label={title}
+            maxLength={homePreferencesLimits.maxRuleLength}
+            onKeyDown={(event) => {
+              if (event.key !== "Enter" || event.nativeEvent.isComposing) {
+                return;
+              }
+              if (full || locked) {
+                return;
+              }
+              event.preventDefault();
+              const rule = topicOf(typed);
+              if (rule === "") {
+                // Nothing a topic holds: the field clears.
                 setTyped("");
-              }}
-              onValueChange={setTyped}
-              placeholder={placeholder}
-              readOnly={full || locked}
-              ref={field}
-              type="text"
-              value={typed}
-            />
-          </TooltipTrigger>
-          {/* While Save works, that says why; else that the field is full. */}
-          <TooltipContent>
-            {locked ? savingText : t`Remove a topic to add one.`}
-          </TooltipContent>
-        </Tooltip>
+                return;
+              }
+              const known = rules.some(
+                (each) => each.toLowerCase() === rule.toLowerCase()
+              );
+              if (!known) {
+                onChange([...rules, rule]);
+              }
+              setTyped("");
+            }}
+            onValueChange={setTyped}
+            placeholder={placeholder}
+            readOnly={full || locked}
+            ref={field}
+            type="text"
+            value={typed}
+          />
+        </Why>
         {/* Enter adds the topic: its key says so, where the field ends. */}
         <InputGroupAddon align="inline-end">
           <Kbd
@@ -383,6 +376,7 @@ const Topics = ({
       <RulePills
         list={list}
         locked={locked}
+        why={savingText}
         onRemove={(rule) => {
           onChange(rules.filter((each) => each !== rule));
           // The pill goes: the keyboard goes back to the field.
@@ -496,7 +490,7 @@ const PreferencesForm = ({
         </div>
       )}
       <DialogFooter>
-        <WaitingTip text={savingText} waiting={busy}>
+        <Why why={busy ? savingText : undefined}>
           <DialogClose asChild>
             <Button
               disabled={busy}
@@ -508,8 +502,8 @@ const PreferencesForm = ({
               {t`Cancel`}
             </Button>
           </DialogClose>
-        </WaitingTip>
-        <WaitingTip text={savingText} waiting={busy}>
+        </Why>
+        <Why why={busy ? savingText : undefined}>
           <Button
             onClick={() => {
               void save();
@@ -520,7 +514,7 @@ const PreferencesForm = ({
           >
             {t({ message: "Save", context: "applies Home's preferences" })}
           </Button>
-        </WaitingTip>
+        </Why>
       </DialogFooter>
     </>
   );
@@ -561,7 +555,7 @@ const NotReady = ({
                 </Text>
               </ItemContent>
               <ItemActions>
-                <WaitingTip text={t`Trying again…`} waiting={retrying}>
+                <Why why={retrying ? t`Trying again…` : undefined}>
                   <Button
                     onClick={again}
                     ref={button}
@@ -572,7 +566,7 @@ const NotReady = ({
                   >
                     {t`Try again`}
                   </Button>
-                </WaitingTip>
+                </Why>
               </ItemActions>
             </Item>
           ) : (
@@ -603,8 +597,8 @@ export const HomePreferencesDialog = ({
   /** How often it was opened: each opening reads afresh and starts a fresh draft. */
   round: number;
   onOpenChange: (open: boolean) => void;
-  /** Opening `round` saved. */
-  onSaved: (round: number) => void;
+  /** What this opening chose was saved. */
+  onSaved: () => void;
 }) => {
   const { t } = useLingui();
   const { read, retrying, readAgain } = usePreferencesRead(open, round);
@@ -645,9 +639,7 @@ export const HomePreferencesDialog = ({
             onClose={() => {
               change(false);
             }}
-            onSaved={() => {
-              onSaved(round);
-            }}
+            onSaved={onSaved}
             onSaving={setSaving}
             read={read}
           />

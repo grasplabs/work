@@ -94,8 +94,7 @@ export const homeStyles = stylex.create({
     margin: 0,
     textWrap: "balance",
   },
-  // The cards' column: that Home's preferences were just saved, and
-  // what couldn't be read, over the cards.
+  // The cards' column: what couldn't be read, over the cards.
   cards: {
     display: "flex",
     flexDirection: "column",

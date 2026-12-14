@@ -14,6 +14,8 @@ import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 import type { Ref } from "react";
 
+import { Why } from "../why-tooltip.tsx";
+
 // The topics in one of Home's preference lists, as pills: a label's pill,
 // tinted for its list (what Grasp looks for in green, what it leaves out
 // in red), its words cut short with an ellipsis where long, and its cross
@@ -55,13 +57,17 @@ const styles = stylex.create({
     color: "inherit",
     backgroundColor: {
       default: "transparent",
-      ":hover:not(:disabled)": {
+      ":hover:not([aria-disabled=true])": {
         default: null,
         [media.hover]: "color-mix(in oklab, currentColor 14%, transparent)",
       },
     },
-    opacity: { default: 0.75, ":hover:not(:disabled)": 1, ":disabled": 0.4 },
-    cursor: { default: "pointer", ":disabled": "default" },
+    opacity: {
+      default: 0.75,
+      ":hover:not([aria-disabled=true])": 1,
+      ":is([aria-disabled=true])": 0.4,
+    },
+    cursor: { default: "pointer", ":is([aria-disabled=true])": "default" },
     transitionProperty: "background-color, opacity",
     transitionDuration: motionVars.hover,
     transitionTimingFunction: duration.ease,
@@ -96,13 +102,18 @@ export const RulePills = ({
   rules,
   list,
   locked = false,
+  why,
   onRemove,
   ref,
 }: {
   rules: readonly string[];
   list: "show" | "hide";
-  /** While what holds them is being saved: no cross takes one away. */
+  /**
+   * While what holds them is being saved: no cross takes one away, each
+   * staying in reach to say why (`why`).
+   */
   locked?: boolean;
+  why?: string;
   onRemove: (rule: string) => void;
   /** The pills' row, to put the keyboard on its first cross. */
   ref?: Ref<HTMLDivElement>;
@@ -118,17 +129,21 @@ export const RulePills = ({
           <span title={rule} {...stylex.props(styles.words)}>
             {rule}
           </span>
-          <button
-            aria-label={t`Remove ${rule}`}
-            disabled={locked}
-            onClick={() => {
-              onRemove(rule);
-            }}
-            type="button"
-            {...stylex.props(styles.remove, focusRing)}
-          >
-            <Icon icon={XIcon} />
-          </button>
+          <Why why={locked ? why : undefined}>
+            <button
+              aria-disabled={locked || undefined}
+              aria-label={t`Remove ${rule}`}
+              onClick={() => {
+                if (!locked) {
+                  onRemove(rule);
+                }
+              }}
+              type="button"
+              {...stylex.props(styles.remove, focusRing)}
+            >
+              <Icon icon={XIcon} />
+            </button>
+          </Why>
         </span>
       ))}
     </div>
