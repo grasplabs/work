@@ -120,15 +120,12 @@ export const HomeCard = ({
   item,
   directory,
   outcome,
-  flash,
   onOutcome,
 }: {
   item: HomeItem;
   /** Who and what the read names, by ID. */
   directory: Directory;
   outcome: CardOutcome | undefined;
-  /** Its row was just picked: a ring for a moment. */
-  flash: boolean;
   /** It left what waits (or came back, `undefined`), saying `said`. */
   onOutcome: (
     item: HomeItem,
@@ -243,11 +240,7 @@ export const HomeCard = ({
     <Card asChild padding="none">
       <li
         data-home-item={itemId}
-        {...stylex.props(
-          cardStyles.card,
-          flash && cardStyles.flash,
-          arrival.rise
-        )}
+        {...stylex.props(cardStyles.card, arrival.rise)}
       >
         {/* Named by what to do while it waits; once it left, by that and what became of it. */}
         <section

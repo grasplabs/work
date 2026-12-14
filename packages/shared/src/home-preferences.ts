@@ -102,25 +102,37 @@ export interface HomePreferencesView {
   version: number;
 }
 
-// A person's Home brief: what the model made of what Grasp synced from the
-// connections they chose, for them alone, kept only in their own Workspace
-// object (core's home-brief.ts). Plain text: shown as text, never as
-// Markdown or HTML, and whatever it cites is one of the items core listed
-// for it, by core's own key.
+// A person's Home brief: their day, as the model made it of what Grasp
+// synced from the connections they chose (meetings, mail that waits for
+// their answer, anything else worth knowing), for them alone, kept only in
+// their own Workspace object (core's home-brief.ts). Plain text: shown as
+// text, never as Markdown or HTML, and whatever it cites is one of the
+// items core listed for it, by core's own key.
 
 /** The bounds of a brief, as the model is held to them. */
 export const homeBriefLimits = {
-  /** Longest summary, in characters. */
-  maxSummaryLength: 1200,
-  /** Most points. */
-  maxPoints: 12,
-  /** Longest point, in characters. */
-  maxPointLength: 400,
-  /** Most items one point cites. */
+  /** Most entries. */
+  maxEntries: 24,
+  /** Longest entry, in characters: one line. */
+  maxEntryLength: 160,
+  /** Most items one entry cites. */
   maxCitations: 8,
 } as const;
 
-/** An item a point cites: one core listed for the brief. */
+/**
+ * What a brief's entry is: a meeting, mail that waits for the person's
+ * answer, or anything else worth knowing.
+ */
+export const homeBriefKinds = ["meeting", "reply", "other"] as const;
+export type HomeBriefKind = (typeof homeBriefKinds)[number];
+
+/**
+ * The shape of a brief kept now. One of another shape is none, and the
+ * person makes it again.
+ */
+export const homeBriefFormat = 2;
+
+/** An item an entry cites: one core listed for the brief. */
 const citedSchema = z.strictObject({
   /** The Brain's key for it. */
   key: z.string().min(1),
@@ -141,21 +153,26 @@ const briefSourceSchema = z.strictObject({
   more: z.boolean(),
 });
 
+/** One line of a brief. */
+const briefEntrySchema = z.strictObject({
+  kind: z.enum(homeBriefKinds),
+  /** Who or what, in one plain line. */
+  text: z.string().min(1).max(homeBriefLimits.maxEntryLength),
+  /** When, ISO 8601 with its offset: a meeting's start; null if none. */
+  at: z.iso.datetime({ offset: true }).nullable(),
+  cites: z.array(citedSchema).max(homeBriefLimits.maxCitations),
+});
+export type HomeBriefEntry = z.output<typeof briefEntrySchema>;
+
 /** A person's Home brief. */
 export const homeBriefSchema = z.strictObject({
+  format: z.literal(homeBriefFormat),
   /** When it was made, ISO 8601. */
   madeAt: z.iso.datetime(),
   /** What it covers: items synced since then, ISO 8601. */
   since: z.iso.datetime(),
-  summary: z.string().max(homeBriefLimits.maxSummaryLength),
-  points: z
-    .array(
-      z.strictObject({
-        text: z.string().min(1).max(homeBriefLimits.maxPointLength),
-        cites: z.array(citedSchema).max(homeBriefLimits.maxCitations),
-      })
-    )
-    .max(homeBriefLimits.maxPoints),
+  /** Most important first. */
+  entries: z.array(briefEntrySchema).max(homeBriefLimits.maxEntries),
   /** Each chosen connection it read, in the order they were chosen. */
   sources: z.array(briefSourceSchema),
   /** How many chosen connections they can't use now, so it didn't read. */

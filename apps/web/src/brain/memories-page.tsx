@@ -46,8 +46,8 @@ import {
 } from "../frame/page-states.tsx";
 import { PillTabs } from "../frame/pill-tabs.tsx";
 import type { PillTab } from "../frame/pill-tabs.tsx";
-import type { ConflictHomeItem } from "../home/home-items.ts";
 import { ConflictBody } from "../inbox/conflict-detail.tsx";
+import type { ConflictItem } from "../inbox/conflicts.ts";
 import { conflictItemId } from "../inbox/conflicts.ts";
 import { conflictsFor } from "../inbox/sidebar-inbox.tsx";
 import { decidesRequests } from "../inbox/waiting.ts";
@@ -453,7 +453,7 @@ const ToCheck = ({
             const id = checkIdOf(fact);
             const asked = question(fact);
             const expanded = open === id;
-            const subject: ConflictHomeItem = {
+            const subject: ConflictItem = {
               kind: "conflict",
               id,
               at: "",

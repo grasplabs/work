@@ -56,8 +56,8 @@ import { ErrorText } from "../error-text.tsx";
 import { formatDate } from "../format.ts";
 import { downloadText } from "../frame/artifact-viewer/format.ts";
 import { NotLoadedState } from "../frame/page-states.tsx";
-import type { ConflictHomeItem } from "../home/home-items.ts";
 import { ConflictBody } from "../inbox/conflict-detail.tsx";
+import type { ConflictItem } from "../inbox/conflicts.ts";
 import { conflictItemId, isConflictFor } from "../inbox/conflicts.ts";
 import { useAsk, usePaged } from "./memories-asks.ts";
 import { ShowMore } from "./memories-show-more.tsx";
@@ -1061,7 +1061,7 @@ const conflictItemOf = (
   about: BrainEntityListed,
   you: boolean,
   { attribute, sides }: Dispute
-): ConflictHomeItem => ({
+): ConflictItem => ({
   kind: "conflict",
   id: conflictItemId(ref, attribute),
   at:

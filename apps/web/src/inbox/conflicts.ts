@@ -15,6 +15,21 @@ import type { Viewer } from "./waiting.ts";
 // for the person it is theirs to settle. Pure, so the Memories page links
 // to the same item the inbox lists.
 
+/**
+ * A fact sources disagree on that is the person's to settle, as Memories'
+ * To check draws it (brain/memories-page.tsx) on Home's decision body
+ * (conflict-detail.tsx).
+ */
+export interface ConflictItem {
+  kind: "conflict";
+  id: string;
+  at: string;
+  urgent: false;
+  fact: BrainContestedFact;
+  /** Whether what it is about is the person themselves, in their own store. */
+  you: boolean;
+}
+
 /** The inbox's item of the fact `attribute` of `entity`, as the address names it. */
 export const conflictItemId = (
   entity: BrainEntityRef,

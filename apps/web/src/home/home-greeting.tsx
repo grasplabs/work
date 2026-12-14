@@ -54,14 +54,11 @@ const useGreeting = (name: string | undefined) => {
   };
 };
 
-/** What waits now, in Grasp's voice, as two sentences. */
-const useSummary = (open: number): [string, string] => {
+/** What waits now, in Grasp's voice: one calm sentence when nothing does. */
+const useSummary = (open: number): [string, string?] => {
   const { t } = useLingui();
   if (open === 0) {
-    return [
-      t`There are no open tasks at the moment.`,
-      t`Come back later, or I'll let you know as soon as something needs you.`,
-    ];
+    return [t`There are no open tasks at the moment.`];
   }
   return [
     plural(open, {
@@ -100,9 +97,11 @@ export const HomeGreeting = ({
           <Text as="span" color="muted" size="lg">
             {now}
           </Text>
-          <Text as="span" color="muted" size="lg">
-            {next}
-          </Text>
+          {next === undefined ? null : (
+            <Text as="span" color="muted" size="lg">
+              {next}
+            </Text>
+          )}
         </p>
       ) : null}
     </div>
@@ -122,7 +121,7 @@ export const HomeEmpty = () => {
           {/* Home's own done mark, not the outlined check: the clear day
               reads as the cards' done. */}
           <EmptyMedia>
-            <CompletionCheckmark scale="md" />
+            <CompletionCheckmark />
           </EmptyMedia>
           <EmptyTitle level={2}>{t`You're all clear for today`}</EmptyTitle>
           <EmptyDescription>{t`New tasks will show up here.`}</EmptyDescription>
