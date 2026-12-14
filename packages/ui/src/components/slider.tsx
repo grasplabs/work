@@ -306,7 +306,7 @@ const styles = stylex.create({
   indicator: {
     height: "100%",
     borderRadius: radius.full,
-    backgroundColor: { default: colors.primary, [FORCED]: "Highlight" },
+    backgroundColor: { default: colors.progressBg, [FORCED]: "Highlight" },
   },
   // Upright, UI SDK sets the indicator's height; it fills the track's width.
   indicatorVertical: {

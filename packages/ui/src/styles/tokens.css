@@ -239,16 +239,16 @@
   /* The stroke of every icon, in the icon's own 24-unit grid: 1px at 16px. */
   --damsko-icon-stroke: 1.5;
   /* Controls: buttons. */
-  /* The main action's fill: Royal Cobalt in light and dark. */
-  --damsko-primary: light-dark(oklch(0.488 0.217 264.4), oklch(0.562 0.215 262.8));
-  /* action-fill under a pointer: one step deeper in both modes, keeping AA contrast with white ink. */
-  --damsko-primary-hover: light-dark(oklch(0.45 0.215 264.4), oklch(0.525 0.215 262.8));
+  /* The main action's fill: Royal Cobalt in light and dark, deep enough that white ink holds AA even under Button's hover lift and sheen. */
+  --damsko-primary: light-dark(oklch(0.445 0.215 264.4), oklch(0.535 0.215 262.8));
+  /* action-fill under a pointer: one step deeper in both modes (in light, Button itself lifts primary by +0.08 lightness while Bubble uses this token; in dark, both use this token). */
+  --damsko-primary-hover: light-dark(oklch(0.42 0.21 264.4), oklch(0.495 0.21 262.8));
   /* Words and icons on a deep fill: ink on a light ground, danger on any. */
   --damsko-primary-foreground-on-color: oklch(0.99 0.002 260);
   /* Words and icons on action-fill: white ink in both modes. */
   --damsko-primary-foreground: var(--damsko-primary-foreground-on-color);
   /* action-fill when the action cannot be taken: softened Royal Cobalt in both modes. */
-  --damsko-primary-disabled: light-dark(oklch(0.488 0.217 264.4 / 0.45), oklch(0.562 0.215 262.8 / 0.38));
+  --damsko-primary-disabled: light-dark(oklch(0.445 0.215 264.4 / 0.45), oklch(0.535 0.215 262.8 / 0.38));
   /* Words and icons on action-fill-disabled: translucent white ink in both modes. */
   --damsko-primary-foreground-disabled: light-dark(oklch(0.99 0.002 260 / 0.72), oklch(0.99 0.002 260 / 0.55));
   /* The quiet fill of an outline Button and a field: white on a light ground, a veil of white on a dark one. */
@@ -330,7 +330,7 @@
   --damsko-bevel-success-press: var(--damsko-bevel-success-face), 0 2px 6px -6px var(--damsko-success-glow), var(--damsko-button-shadow-active);
   /* Controls: pressed and failed. */
   /* action-fill while pressed: one step deeper than rest, so a press shows in the fill too. */
-  --damsko-primary-active: light-dark(oklch(0.42 0.205 264.4), oklch(0.49 0.205 262.8));
+  --damsko-primary-active: light-dark(oklch(0.39 0.2 264.4), oklch(0.455 0.2 262.8));
   /* danger-fill while pressed: one step deeper than rest. */
   --damsko-destructive-fill-active: oklch(0.46 0.165 28);
   /* The fill that crosses a danger button while it is held: the pressed red, and on a dark ground clearly deeper, so the hold reads beside the rest red. */
@@ -443,7 +443,7 @@
   /* How small the tick starts as it grows into the box. Dropped with reduced motion. */
   --damsko-checkbox-mark-from: 0.6;
   /* A checked box under a pointer: action-fill one step deeper, since a box has no bevel to lift. */
-  --damsko-checkbox-bg-hover: light-dark(oklch(0.45 0.215 264.4), oklch(0.525 0.215 262.8));
+  --damsko-checkbox-bg-hover: light-dark(oklch(0.42 0.21 264.4), oklch(0.495 0.21 262.8));
   /* Dialog: dialog. */
   /* The width of a dialog: room for a form's fields, and a short title on one line. */
   --damsko-dialog-width: 30rem;
@@ -630,8 +630,8 @@
   --damsko-progress-track: light-dark(oklch(0.29 0.006 260 / 0.12), oklch(0.96 0.003 260 / 0.16));
   /* The ground of a ring: what is still to do. A ring is small and reads by its whole round, so in dark its track reads at 3:1 against the page (at progress-track it all but vanished and only the arc showed). Light as progress-track. */
   --damsko-progress-ring-track: light-dark(oklch(0.29 0.006 260 / 0.12), oklch(0.96 0.003 260 / 0.42));
-  /* What is done: the first action's colour. */
-  --damsko-progress-bg: var(--damsko-primary);
+  /* What is done: Royal Cobalt on light, luminous sky-cobalt on dark so bars, rings, sliders and primary markers keep contrast against dark tracks and grounds. */
+  --damsko-progress-bg: light-dark(var(--damsko-primary), oklch(0.88 0.058 255));
   /* A ring beside words. */
   --damsko-progress-ring-sm: 14px;
   /* A ring in a row or a button's place. */

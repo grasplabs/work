@@ -95,6 +95,11 @@
     "since": "2026-11-28"
   },
   {
+    "path": "src/components/marker.tsx",
+    "reason": "Marker color=\"primary\" uses colors.progressBg so it keeps AA text contrast on dark grounds when a theme's primary action fill is a solid colour (Royal Cobalt) rather than near-white, while leaving pine and paper unchanged.",
+    "since": "2026-12-14"
+  },
+  {
     "path": "src/components/menubar.tsx",
     "reason": "The comment on its radio item says the chosen one carries a check, not a dot, as the shared menu (lib/menu.tsx) now draws it.",
     "since": "2026-12-11"
@@ -155,6 +160,11 @@
     "since": "2026-12-12"
   },
   {
+    "path": "src/components/slider.tsx",
+    "reason": "Slider's filled indicator uses colors.progressBg so it keeps >= 3:1 contrast against dark tracks when a theme's primary action fill is a solid colour (Royal Cobalt) rather than near-white, while leaving pine and paper unchanged.",
+    "since": "2026-12-14"
+  },
+  {
     "path": "src/components/tabs.tsx",
     "reason": "A tab’s close button has the same circular hover fill as other icon buttons.",
     "since": "2026-12-13"
@@ -211,7 +221,7 @@
   },
   {
     "path": "src/styles/themes.css",
-    "reason": "Switch the default evergreen theme primary action colour to Royal Cobalt in both light and dark modes (primary fill, hover, active, disabled, white primary foreground in both modes, cobalt bevel face, checkbox hover, and light ring-on-color; pine and paper themes untouched).",
+    "reason": "Switch the default evergreen theme primary action colour to Royal Cobalt in both light and dark modes (primary fill, hover, active, disabled, white primary foreground in both modes, cobalt bevel face, checkbox hover, light ring-on-color, and luminous dark sky-cobalt progress-bg for bars, rings, sliders and primary markers; pine and paper themes untouched).",
     "since": "2026-12-14"
   },
   {
@@ -226,7 +236,7 @@
   },
   {
     "path": "src/styles/tokens.css",
-    "reason": "Keep :root in lockstep with the evergreen theme's Royal Cobalt primary action colour in both light and dark modes (primary fill, hover, active, disabled, white primary foreground in both modes, cobalt bevel face, checkbox hover, and light ring-on-color).",
+    "reason": "Keep :root in lockstep with the evergreen theme's Royal Cobalt primary action colour in both light and dark modes (primary fill, hover, active, disabled, white primary foreground in both modes, cobalt bevel face, checkbox hover, light ring-on-color, and luminous dark sky-cobalt progress-bg for bars, rings, sliders and primary markers).",
     "since": "2026-12-14"
   }
 ]
