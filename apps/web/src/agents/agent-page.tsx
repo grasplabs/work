@@ -43,6 +43,7 @@ import { Text } from "@grasp-os/ui/components/text";
 import {
   Icon,
   CalendarIcon,
+  HistoryIcon,
   LayoutGridIcon,
   FileIcon,
   LockIcon,
@@ -53,12 +54,25 @@ import {
   PlayIcon,
   TrashIcon,
 } from "@grasp-os/ui/lib/icons";
-import { focusRingText, visuallyHidden } from "@grasp-os/ui/lib/styles";
-import { colors, font, media, space } from "@grasp-os/ui/lib/tokens.stylex";
+import {
+  focusRing,
+  focusRingText,
+  visuallyHidden,
+} from "@grasp-os/ui/lib/styles";
+import {
+  colors,
+  duration,
+  font,
+  media,
+  radius,
+  space,
+} from "@grasp-os/ui/lib/tokens.stylex";
+import { motionVars } from "@grasp-os/ui/lib/vars.stylex";
 import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 import { useNavigate } from "@tanstack/react-router";
 import { useEffect, useId, useRef, useState } from "react";
+import type { RefObject } from "react";
 
 import { modelName } from "../chat/composer.tsx";
 import { ErrorText } from "../error-text.tsx";
@@ -77,6 +91,10 @@ import {
 } from "../settings/stephen-audience.tsx";
 import { classNames, StephenSettings } from "../settings/stephen-settings.tsx";
 import type { AskableWorkflow } from "../settings/stephen-settings.tsx";
+import {
+  AgentActivityPanel,
+  useCanDockActivity,
+} from "./agent-activity-panel.tsx";
 import { AgentAppsPanel } from "./agent-apps-card.tsx";
 import type { AgentAppsShown } from "./agent-apps-card.tsx";
 import { AgentDocuments } from "./agent-documents.tsx";
@@ -84,6 +102,7 @@ import { AgentFailure } from "./agent-facts.tsx";
 import { AgentForm } from "./agent-form.tsx";
 import type { Typed } from "./agent-form.tsx";
 import { AgentLook } from "./agent-look.tsx";
+import { AgentOrbPicker } from "./agent-orb-picker.tsx";
 import { ShareAgent } from "./agent-share.tsx";
 import {
   StatusLine,
@@ -94,8 +113,6 @@ import {
 } from "./agent-status.tsx";
 import { AgentWakes } from "./agent-wakes.tsx";
 import { AgentsOff, AssistantSettingsNote } from "./agents-off.tsx";
-import { AgentOrb } from "./orb/agent-orb.tsx";
-import { paletteOf } from "./orb/palette.ts";
 import type { AgentTab } from "./tabs.tsx";
 import { forgetUnsaved } from "./unsaved-instructions.ts";
 import type { UnsavedInstructions } from "./unsaved-instructions.ts";
@@ -111,6 +128,18 @@ export interface FirstAgentAccess {
 }
 
 const styles = stylex.create({
+  page: { position: "relative" },
+  workspace: {
+    display: "flex",
+    alignItems: "flex-start",
+    gap: space[6],
+    minWidth: 0,
+    flexGrow: 1,
+  },
+  main: {
+    flexGrow: 1,
+    minWidth: 0,
+  },
   bar: {
     display: "flex",
     alignItems: "center",
@@ -121,9 +150,8 @@ const styles = stylex.create({
   actions: {
     display: "flex",
     alignItems: "center",
-    gap: space[2],
+    gap: space[1],
   },
-  scheduleText: { display: { default: "inline", [media.maxSm]: "none" } },
   column: {
     width: "100%",
     maxWidth: "42rem",
@@ -133,10 +161,12 @@ const styles = stylex.create({
     gridTemplateColumns: "minmax(0,1fr)",
     gap: space[6],
   },
-  identity: {
-    display: "grid",
-    gridTemplateColumns: "minmax(0,1fr)",
-    gap: space[3],
+  stage: {
+    display: "flex",
+    flexDirection: "column",
+    alignItems: "center",
+    textAlign: "center",
+    gap: space[2],
   },
   field: {
     width: "100%",
@@ -152,10 +182,59 @@ const styles = stylex.create({
     fontFamily: font.sans,
   },
   name: {
+    fontFamily: font.serif,
     fontSize: font.headingLg,
     lineHeight: font.headingLgLine,
-    fontWeight: font.weightMedium,
+    fontWeight: font.weightNormal,
     letterSpacing: font.trackingTitle,
+    textAlign: "center",
+  },
+  job: {
+    maxWidth: "min(34rem, 100%)",
+    margin: 0,
+    paddingBlock: space[1],
+    paddingInline: space[2],
+    borderWidth: 0,
+    borderRadius: radius.md,
+    cornerShape: radius.shape,
+    backgroundColor: {
+      default: "transparent",
+      ":hover:not(:disabled)": { default: null, [media.hover]: colors.muted },
+    },
+    color: {
+      default: colors.mutedForeground,
+      ":hover:not(:disabled)": {
+        default: null,
+        [media.hover]: colors.foreground,
+      },
+    },
+    fontFamily: font.sans,
+    fontSize: font.textSm,
+    lineHeight: font.textSmLine,
+    cursor: { default: "pointer", ":disabled": "default" },
+    overflow: "hidden",
+    textOverflow: "ellipsis",
+    whiteSpace: "nowrap",
+    transitionProperty: "background-color, color",
+    transitionDuration: motionVars.hover,
+    transitionTimingFunction: duration.ease,
+  },
+  statusPill: {
+    display: "inline-flex",
+    alignItems: "center",
+    maxWidth: "100%",
+    marginBlockStart: space[1],
+    paddingBlock: space[1],
+    paddingInline: space[3],
+    borderRadius: radius.full,
+    backgroundColor: colors.muted,
+  },
+  pills: {
+    display: "flex",
+    flexWrap: "wrap",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: space[2],
   },
   document: {
     fontSize: font.textBase,
@@ -171,15 +250,6 @@ const styles = stylex.create({
     fontSize: font.textSm,
     color: colors.mutedForeground,
   },
-  cards: {
-    display: "grid",
-    gridTemplateColumns: {
-      default: "repeat(2,minmax(0,1fr))",
-      [media.maxSm]: "minmax(0,1fr)",
-    },
-    gap: space[3],
-  },
-  card: { minWidth: 0, width: "100%" },
 });
 
 /** Whom an agent but the first answers and what it may do, a row each. */
@@ -517,6 +587,7 @@ const useEditor = (props: PageProps) => {
   const [title, setTitle] = useState<string>();
   const [panel, setPanel] = useState<"apps" | "documents" | "sharing">();
   const [action, setAction] = useState<"edit" | "delete">();
+  const [activityOpen, setActivityOpen] = useState(false);
   const setEditing = (open: boolean) => {
     setAction(open ? "edit" : undefined);
   };
@@ -629,12 +700,20 @@ const useEditor = (props: PageProps) => {
     setEditing,
     deleting: action === "delete",
     setDeleting,
+    activityOpen,
+    setActivityOpen,
   };
 };
 
 type Editor = ReturnType<typeof useEditor>;
 
-const AgentHeader = ({ editor }: { editor: Editor }) => {
+const AgentHeader = ({
+  editor,
+  activityButtonRef,
+}: {
+  editor: Editor;
+  activityButtonRef: RefObject<HTMLButtonElement | null>;
+}) => {
   const { t } = useLingui();
   const {
     agent,
@@ -644,7 +723,6 @@ const AgentHeader = ({ editor }: { editor: Editor }) => {
     savePage,
     own,
     labels,
-    show,
     can,
     setEditing,
     setPanel,
@@ -652,6 +730,8 @@ const AgentHeader = ({ editor }: { editor: Editor }) => {
     change,
     first,
     setDeleting,
+    activityOpen,
+    setActivityOpen,
   } = editor;
   return (
     <header {...stylex.props(styles.bar, calmPageStyles.heading)}>
@@ -662,7 +742,7 @@ const AgentHeader = ({ editor }: { editor: Editor }) => {
         {changed ? (
           <Button
             shape="pill"
-            size="sm"
+            size="xs"
             disabled={reason !== undefined}
             focusableWhenDisabled
             aria-label={t`Save`}
@@ -672,23 +752,20 @@ const AgentHeader = ({ editor }: { editor: Editor }) => {
             }}
           >{t`Save`}</Button>
         ) : null}
-        {own ? null : (
-          <Button
-            aria-label={labels.schedule}
-            variant="ghost"
-            size="sm"
-            shape="pill"
-            onClick={() => {
-              show("schedule");
-            }}
-          >
-            <Icon icon={CalendarIcon} />
-            <span {...stylex.props(styles.scheduleText)}>
-              {labels.schedule}
-            </span>
-          </Button>
-        )}
+        <Button
+          ref={activityButtonRef}
+          aria-label={t`Activity`}
+          aria-pressed={activityOpen}
+          variant="ghost"
+          size="icon-xs"
+          onClick={() => {
+            setActivityOpen(!activityOpen);
+          }}
+        >
+          <Icon icon={HistoryIcon} />
+        </Button>
         <DropdownMenuMore
+          size="icon-xs"
           aria-label={t`More for ${name}`}
           items={[
             {
@@ -747,6 +824,7 @@ const AgentColumn = ({ editor }: { editor: Editor }) => {
     on,
     value,
     can,
+    save,
     setTitle,
     failing,
     current,
@@ -766,12 +844,13 @@ const AgentColumn = ({ editor }: { editor: Editor }) => {
     model === null ? t`Model: picked in the chat` : t`Model: ${model}`;
   return (
     <div {...stylex.props(styles.column)}>
-      <div {...stylex.props(styles.identity)}>
-        <AgentOrb
-          palette={paletteOf(agent)}
-          size="sm"
-          live
-          state={on ? "idle" : "sleep"}
+      <div {...stylex.props(styles.stage)}>
+        <AgentOrbPicker
+          agent={agent}
+          first={first}
+          can={can}
+          on={on}
+          save={save}
         />
         <h1 {...stylex.props(visuallyHidden)}>{agent.name}</h1>
         <input
@@ -786,48 +865,49 @@ const AgentColumn = ({ editor }: { editor: Editor }) => {
             setTitle(event.currentTarget.value);
           }}
         />
-        <StatusLine agent={agent} failing={failing} wakes={wakes} />
-      </div>
-      <AgentsOff />
-      {current === undefined ? <AgentFailure>{failure}</AgentFailure> : null}
-      {failing === undefined ? null : (
-        <FailingAlert agent={agent} run={failing} />
-      )}
-      <div {...stylex.props(styles.label)}>
-        <Text color="muted" size="sm" truncate>
-          {agent.job || t`Settings`}
-        </Text>
-        <div {...stylex.props(styles.cards)}>
-          <Button
-            truncate
-            style={styles.card}
-            variant="outline"
-            disabled={!can}
-            focusableWhenDisabled
-            tooltip={can ? modelLabel : t`Saving…`}
-            onClick={() => {
-              setEditing(true);
-            }}
-          >
-            <Icon icon={SparklesIcon} />
-            {modelLabel}
-          </Button>
-          {own ? null : (
-            <Button
-              style={styles.card}
-              variant="outline"
-              onClick={() => {
-                show("access");
-              }}
-            >
-              <Icon icon={LockIcon} />
-              {labels.access}
-            </Button>
-          )}
+        <button
+          type="button"
+          disabled={!can}
+          onClick={() => {
+            setEditing(true);
+          }}
+          {...stylex.props(styles.job, focusRing)}
+        >
+          {agent.job || t`Add a short description`}
+        </button>
+        <div {...stylex.props(styles.statusPill)}>
+          <StatusLine agent={agent} failing={failing} wakes={wakes} />
         </div>
       </div>
-      <Separator decorative />
-      <div {...stylex.props(styles.actions)}>
+      <div {...stylex.props(styles.pills)}>
+        <Button
+          truncate
+          size="sm"
+          variant="outline"
+          shape="pill"
+          disabled={!can}
+          focusableWhenDisabled
+          tooltip={can ? modelLabel : t`Saving…`}
+          onClick={() => {
+            setEditing(true);
+          }}
+        >
+          <Icon icon={SparklesIcon} />
+          {modelLabel}
+        </Button>
+        {own ? null : (
+          <Button
+            size="sm"
+            variant="outline"
+            shape="pill"
+            onClick={() => {
+              show("access");
+            }}
+          >
+            <Icon icon={LockIcon} />
+            {t`Access & connections`}
+          </Button>
+        )}
         {first ? null : (
           <Button
             size="sm"
@@ -852,7 +932,26 @@ const AgentColumn = ({ editor }: { editor: Editor }) => {
           <Icon icon={FileIcon} />
           {labels.documents}
         </Button>
+        {own ? null : (
+          <Button
+            size="sm"
+            variant="outline"
+            shape="pill"
+            onClick={() => {
+              show("schedule");
+            }}
+          >
+            <Icon icon={CalendarIcon} />
+            {labels.schedule}
+          </Button>
+        )}
       </div>
+      <AgentsOff />
+      {current === undefined ? <AgentFailure>{failure}</AgentFailure> : null}
+      {failing === undefined ? null : (
+        <FailingAlert agent={agent} run={failing} />
+      )}
+      <Separator decorative />
       {instructions === undefined ? (
         <div {...stylex.props(styles.label)}>
           {t`Instructions`}
@@ -999,6 +1098,9 @@ const AgentDialog = ({ editor }: { editor: Editor }) => {
 
 export const AgentPage = (props: PageProps) => {
   const editor = useEditor(props);
+  const pageRef = useRef<HTMLDivElement>(null);
+  const activityButtonRef = useRef<HTMLButtonElement>(null);
+  const canDockActivity = useCanDockActivity(pageRef);
   const {
     agent,
     first,
@@ -1012,12 +1114,31 @@ export const AgentPage = (props: PageProps) => {
     deleting,
     remove,
     setDeleting,
+    wakes,
+    activityOpen,
+    setActivityOpen,
   } = editor;
   return (
     <CalmPage>
-      <div {...stylex.props(pageText.text)}>
-        <AgentHeader editor={editor} />
-        <AgentColumn editor={editor} />
+      <div
+        ref={pageRef}
+        data-slot="agent-page"
+        {...stylex.props(pageText.text, styles.page)}
+      >
+        <AgentHeader editor={editor} activityButtonRef={activityButtonRef} />
+        <div {...stylex.props(styles.workspace)}>
+          <div {...stylex.props(styles.main)}>
+            <AgentColumn editor={editor} />
+          </div>
+          <AgentActivityPanel
+            agent={agent}
+            wakes={wakes}
+            open={activityOpen}
+            docked={canDockActivity}
+            onOpenChange={setActivityOpen}
+            returnFocusTo={activityButtonRef}
+          />
+        </div>
         <EditAgent
           busy={editor.busy}
           agent={agent}

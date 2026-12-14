@@ -39,7 +39,7 @@ import { act } from "react";
 import type { ReactNode } from "react";
 import { createRoot } from "react-dom/client";
 import type { Root } from "react-dom/client";
-import { afterEach, describe, expect, it } from "vite-plus/test";
+import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
 import type { Loaded } from "../load-from-core.tsx";
 import { messages as dutch } from "../locales/nl/messages.po";
@@ -2263,5 +2263,281 @@ describe("an agent's page", () => {
       suggested: [true, "/connectors/composio%3Ahubspot"],
       asked: [["app", "agent-1", "native:google", true]],
     });
+  });
+
+  it("opens the Orb look popover to save a new palette immediately, and keeps the first agent's Orb fixed", async () => {
+    const fake = await withClaire();
+    const { asked } = fake;
+    await shown(fake, { agent: "Claire" });
+
+    await press(button("Change colours"));
+    const group = document.querySelector('fieldset[aria-label="Colours"]');
+    const choices = [...(group?.querySelectorAll("button") ?? [])].map(
+      (each) => each.getAttribute("aria-label") ?? ""
+    );
+    await press(button("Ocean"));
+
+    const afterPick = {
+      choices,
+      evergreenOffered: choices.includes("Evergreen"),
+      orbPalette: document.querySelector<HTMLElement>(
+        '[data-slot="agent-orb-trigger"] [data-slot="agent-orb"]'
+      )?.dataset.palette,
+      popoverOpen: document.querySelector('[data-slot="popover-content"]'),
+      asked: [...asked],
+    };
+
+    act(() => {
+      root?.unmount();
+      toast.dismiss();
+    });
+    document.body.replaceChildren();
+    await shown(fake, { agent: "Stephen" });
+
+    expect({
+      ...afterPick,
+      firstTrigger: document.querySelector('[data-slot="agent-orb-trigger"]'),
+      firstPalette: document.querySelector<HTMLElement>(
+        '[data-slot="agent-orb"]'
+      )?.dataset.palette,
+    }).toStrictEqual({
+      choices: [
+        "Meadow",
+        "Ember",
+        "Amber",
+        "Ocean",
+        "Moon",
+        "Dusk",
+        "Sage",
+        "Clay",
+      ],
+      evergreenOffered: false,
+      orbPalette: "ocean",
+      popoverOpen: null,
+      asked: [["change", "agent-1", { ...claire, face: faceOf("ocean") }]],
+      firstTrigger: null,
+      firstPalette: "evergreen",
+    });
+  });
+
+  it("toggles the Activity panel with a calm empty state or recent runs, and closes cleanly", async () => {
+    const fake = await withClaire();
+    await shown(fake, { agent: "Claire" });
+
+    expect(
+      document.querySelector('[data-slot="agent-activity-panel"]')
+    ).toBeNull();
+
+    await press(button("Activity"));
+    const emptyPanel = document.querySelector(
+      '[data-slot="agent-activity-panel"]'
+    )?.textContent;
+    expect(button("Activity").getAttribute("aria-pressed")).toBe("true");
+
+    await press(button("Close activity"));
+    const closedByButton = document.querySelector(
+      '[data-slot="agent-activity-panel"]'
+    );
+
+    const wake = await fake.connections.makeAgentWake("agent-1", {
+      cron: "0 9 * * 1-5",
+      personId: "user-anna",
+      opening: "Chase invoices.",
+    });
+    fake.fired(wake.id, "2026-11-12T08:00:00.000Z", "started");
+    await act(async () => {
+      await shownRouter?.invalidate({ sync: true });
+    });
+
+    await press(button("Activity"));
+    const withRuns = document.querySelector(
+      '[data-slot="agent-activity-panel"]'
+    )?.textContent;
+
+    await press(button("Activity"));
+    const closedByToggle = document.querySelector(
+      '[data-slot="agent-activity-panel"]'
+    );
+
+    expect({
+      emptyTitle: emptyPanel?.includes("No activity yet"),
+      emptyDetail: emptyPanel?.includes(
+        "As Claire works on tasks, updates will appear here."
+      ),
+      closedByButton,
+      ranOnSchedule: withRuns?.includes("Ran on its schedule"),
+      closedByToggle,
+      pressedAfterClose: button("Activity").getAttribute("aria-pressed"),
+    }).toStrictEqual({
+      emptyTitle: true,
+      emptyDetail: true,
+      closedByButton: null,
+      ranOnSchedule: true,
+      closedByToggle: null,
+      pressedAfterClose: "false",
+    });
+  });
+
+  it("reverts the Orb palette without nodding on a failed save, keeps unfocused swatches still, and disables the trigger while saving", async () => {
+    const fake = await withClaire();
+    const save = fake.connections.changeAgent;
+    const held = Promise.withResolvers<boolean>();
+    let failNext = true;
+    fake.connections.changeAgent = async (id, input) => {
+      if (failNext) {
+        await held.promise;
+        throw new Error("Could not save colours.");
+      }
+      await save(id, input);
+    };
+    await shown(fake, { agent: "Claire" });
+
+    await press(button("Change colours"));
+    const group = document.querySelector('fieldset[aria-label="Colours"]');
+    // PopoverContent focuses the first swatch on open; at most one swatch is live at a time.
+    const swatchesOnOpen = [
+      ...(group?.querySelectorAll<HTMLElement>('[data-slot="agent-orb"]') ??
+        []),
+    ];
+    const liveOnOpen = swatchesOnOpen.filter(
+      (orb) => orb.dataset.live !== undefined
+    ).length;
+    const stillOnOpen = swatchesOnOpen.length - liveOnOpen;
+    await act(async () => {
+      button("Ember").dispatchEvent(
+        new PointerEvent("pointerover", { bubbles: true })
+      );
+      await Promise.resolve();
+    });
+    const emberLiveOnHover =
+      button("Ember").querySelector<HTMLElement>('[data-slot="agent-orb"]')
+        ?.dataset.live !== undefined;
+    await press(button("Ember"));
+
+    // While the save is in flight, the trigger is disabled and cannot reopen the popover.
+    const triggerDuringSave = document.querySelector<HTMLButtonElement>(
+      '[data-slot="agent-orb-trigger"]'
+    );
+    const disabledWhileSaving = triggerDuringSave?.disabled;
+    if (triggerDuringSave !== null) {
+      await press(triggerDuringSave);
+    }
+    const popoverWhileDisabled = document.querySelector(
+      '[data-slot="popover-content"]'
+    );
+
+    // Reject the save: colour reverts to evergreen and no nod fires.
+    await act(async () => {
+      held.resolve(true);
+      await held.promise;
+    });
+    await settled();
+
+    const afterFailure = {
+      liveOnOpen,
+      stillOnOpen,
+      emberLiveOnHover,
+      disabledWhileSaving,
+      popoverWhileDisabled,
+      errorShown: document.body.textContent.includes("Could not save colours."),
+      paletteAfterFailure: document.querySelector<HTMLElement>(
+        '[data-slot="agent-orb-trigger"] [data-slot="agent-orb"]'
+      )?.dataset.palette,
+      nodsAfterFailure: document.querySelector<HTMLElement>(
+        '[data-slot="agent-orb-trigger"]'
+      )?.dataset.nods,
+    };
+
+    // A subsequent succeeding save updates the palette and nods once.
+    failNext = false;
+    await press(button("Change colours"));
+    await press(button("Ocean"));
+
+    expect({
+      ...afterFailure,
+      paletteAfterSuccess: document.querySelector<HTMLElement>(
+        '[data-slot="agent-orb-trigger"] [data-slot="agent-orb"]'
+      )?.dataset.palette,
+      nodsAfterSuccess: document.querySelector<HTMLElement>(
+        '[data-slot="agent-orb-trigger"]'
+      )?.dataset.nods,
+    }).toStrictEqual({
+      liveOnOpen: 1,
+      stillOnOpen: 7,
+      emberLiveOnHover: true,
+      disabledWhileSaving: true,
+      popoverWhileDisabled: null,
+      errorShown: true,
+      paletteAfterFailure: "evergreen",
+      nodsAfterFailure: "0",
+      paletteAfterSuccess: "ocean",
+      nodsAfterSuccess: "1",
+    });
+  });
+
+  it("closes the docked Activity panel on Escape returning focus to its trigger, without stealing Escape from an open dialog", async () => {
+    const fake = await withClaire();
+    await shown(fake, { agent: "Claire" });
+
+    await press(button("Activity"));
+    // Open Documents dialog while Activity is open: Escape closes the dialog only.
+    await press(button("Documents"));
+    await escapeDialog();
+    const activityAfterDialogEscape =
+      document.querySelector('[data-slot="agent-activity-panel"]') !== null;
+
+    // Focus inside the Activity panel and press Escape: closes panel and returns focus to Activity trigger.
+    const closeButton = button("Close activity");
+    await act(async () => {
+      closeButton.focus();
+      document.dispatchEvent(
+        new KeyboardEvent("keydown", { key: "Escape", bubbles: true })
+      );
+      await Promise.resolve();
+    });
+    await settled();
+
+    expect({
+      activityAfterDialogEscape,
+      activityAfterEscape: document.querySelector(
+        '[data-slot="agent-activity-panel"]'
+      ),
+      focusedBackOnTrigger: document.activeElement === button("Activity"),
+    }).toStrictEqual({
+      activityAfterDialogEscape: true,
+      activityAfterEscape: null,
+      focusedBackOnTrigger: true,
+    });
+  });
+
+  it("opens Activity in a Sheet instead of a docked card when the page container is narrow", async () => {
+    const fake = await withClaire();
+    const rectSpy = vi
+      .spyOn(HTMLElement.prototype, "getBoundingClientRect")
+      .mockImplementation(function mockRect(this: HTMLElement) {
+        return this.dataset.slot === "agent-page"
+          ? new DOMRect(0, 0, 720, 800)
+          : new DOMRect();
+      });
+    try {
+      await shown(fake, { agent: "Claire" });
+      await press(button("Activity"));
+      expect({
+        dockedCard: document.querySelector(
+          '[data-slot="agent-activity-panel"]'
+        ),
+        sheetTitle: document.querySelector('[data-slot="sheet-title"]')
+          ?.textContent,
+        sheetBody: document
+          .querySelector('[data-slot="sheet-body"]')
+          ?.textContent?.includes("No activity yet"),
+      }).toStrictEqual({
+        dockedCard: null,
+        sheetTitle: "Activity",
+        sheetBody: true,
+      });
+    } finally {
+      rectSpy.mockRestore();
+    }
   });
 });

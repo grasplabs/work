@@ -125,6 +125,10 @@ const runsOf = (wakes: readonly AgentWake[]): Run[] =>
     )
     .toSorted((a, b) => b.at.localeCompare(a.at));
 
+/** Whether any of the agent's schedules has recorded a run. */
+export const hasAgentRuns = (wakes: readonly AgentWake[]): boolean =>
+  runsOf(wakes).length > 0;
+
 /** How a run's row marks how it went: ran, didn't for a harmless reason, or failed. */
 const markOf = {
   started: { icon: CircleCheckIcon, look: styles.ok },
@@ -278,9 +282,11 @@ export const LastUpdated = ({
 export const RunHistory = ({
   agent,
   wakes,
+  showHeader = true,
 }: {
   agent: Agent;
   wakes: readonly AgentWake[];
+  showHeader?: boolean;
 }) => {
   const { t } = useLingui();
   const { moment } = useDates();
@@ -303,7 +309,9 @@ export const RunHistory = ({
   }
   return (
     <section {...stylex.props(styles.history)}>
-      <SectionHeader title={t`Run history`} variant="group" />
+      {showHeader ? (
+        <SectionHeader title={t`Run history`} variant="group" />
+      ) : null}
       {runs.length === 0 ? (
         <Empty align="start" size="sm">
           <EmptyHeader>

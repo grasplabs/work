@@ -2469,6 +2469,10 @@ msgctxt "who reaches a table's records"
 msgid "Access"
 msgstr "Acceso"
 
+#: src/agents/agent-page.tsx
+msgid "Access & connections"
+msgstr "Acceso y conexiones"
+
 #: src/drafts/share-access.tsx
 msgid "Access for {name}"
 msgstr "Acceso para {name}"
@@ -2550,6 +2554,8 @@ msgstr "Acciones para {who}"
 msgid "Actions for the version not shared yet"
 msgstr "Acciones para la versión aún no compartida"
 
+#: src/agents/agent-activity-panel.tsx
+#: src/agents/agent-page.tsx
 #: src/brain/interviews.tsx
 msgid "Activity"
 msgstr "Actividad"
@@ -2654,6 +2660,10 @@ msgstr "Añadir un lugar"
 #: src/settings/ai-providers.tsx
 msgid "Add a provider"
 msgstr "Añadir un proveedor"
+
+#: src/agents/agent-page.tsx
+msgid "Add a short description"
+msgstr "Añadir una descripción breve"
 
 #: src/settings/event-sources.tsx
 msgid "Add a source"
@@ -4009,6 +4019,10 @@ msgstr "Artículo"
 msgid "As"
 msgstr "Como"
 
+#: src/agents/agent-activity-panel.tsx
+msgid "As {name} works on tasks, updates will appear here."
+msgstr "A medida que {name} trabaje en tareas, las novedades aparecerán aquí."
+
 #: src/activity/audit-event.tsx
 msgid "As an export holds it"
 msgstr "Tal como lo contiene una exportación"
@@ -5039,6 +5053,10 @@ msgstr "Cambio {at} de {of}: {size}"
 msgid "Change {name}"
 msgstr "Cambiar {name}"
 
+#: src/agents/agent-orb-picker.tsx
+msgid "Change colours"
+msgstr "Cambiar colores"
+
 #: src/apps/app-workflows.tsx
 msgid "Change in the draft"
 msgstr "Cambiar en el borrador"
@@ -5802,6 +5820,10 @@ msgstr "Cerrar"
 msgid "Close {name}"
 msgstr "Cerrar {name}"
 
+#: src/agents/agent-activity-panel.tsx
+msgid "Close activity"
+msgstr "Cerrar actividad"
+
 #: src/brain/gap-actions.tsx
 msgid "Close it"
 msgstr "Cerrarla"
@@ -5872,6 +5894,7 @@ msgid "Colour"
 msgstr "Color"
 
 #: src/agents/agent-look.tsx
+#: src/agents/agent-orb-picker.tsx
 #: src/agents/new-agent.tsx
 #: src/frame/ui-words.tsx
 msgid "Colours"
@@ -12838,6 +12861,7 @@ msgid "London"
 msgstr "Londres"
 
 #: src/agents/agent-look.tsx
+#: src/agents/agent-orb-picker.tsx
 msgid "Look"
 msgstr "Aspecto"
 
@@ -13948,6 +13972,10 @@ msgstr "Sin {unit}"
 #: src/workflows/canvas/action-picker.tsx
 msgid "No action matches."
 msgstr "Ninguna acción coincide."
+
+#: src/agents/agent-activity-panel.tsx
+msgid "No activity yet"
+msgstr "Aún no hay actividad"
 
 #: src/settings/apps-address.tsx
 msgid "No address is set up for Apps yet, so no App can open. Whoever installed Grasp sets it up, with a DNS record and a certificate for it."
@@ -19346,7 +19374,6 @@ msgstr "Preparando"
 msgid "Setting up {name}…"
 msgstr "Preparando {name}…"
 
-#: src/agents/agent-page.tsx
 #: src/apps/app-page.tsx
 #: src/apps/app-tiles.tsx
 #: src/connections/app/words.ts
