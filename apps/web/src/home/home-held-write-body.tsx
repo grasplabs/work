@@ -19,24 +19,25 @@ import * as stylex from "@stylexjs/stylex";
 import { useId, useState } from "react";
 import type { ReactNode } from "react";
 
-import { SummaryList } from "../chat/approval-parts.tsx";
+import { DetailsToggle, SummaryList } from "../chat/approval-parts.tsx";
 import { draftOf } from "../chat/held-drafts.ts";
 import type { HeldDraft } from "../chat/held-drafts.ts";
 import { cutOf, summaryOf } from "../chat/held-summary.ts";
 import { HeldWriteDetails, useShown } from "../chat/held-writes.tsx";
 import {
+  formatDate,
   formatDateTime,
-  formatDay,
+  formatDraftEventTime,
+  formatDue,
   formatList,
-  formatSince,
+  formatTime,
 } from "../format.ts";
 import { useMinute } from "../use-minute.ts";
 import { HomeAnswers } from "./home-answers.tsx";
 import { cardStyles } from "./home-card-styles.ts";
 import type { CardAct } from "./home-card.tsx";
-import { formatDraftEventTime } from "./home-event-time.ts";
 import type { HomeItem } from "./home-items.ts";
-import { Details, useYesNo } from "./home-yes-no.tsx";
+import { useYesNo } from "./home-yes-no.tsx";
 
 // A held write on Home: states in one plain line who wants to do what where,
 // then draws the substance directly from the tool's own input (using the
@@ -167,18 +168,15 @@ const styles = stylex.create({
     containerType: "inline-size",
     minWidth: 0,
   },
+  detailsToggle: {
+    alignSelf: "flex-start",
+  },
 });
 
-/** Account named by the held write's connection (e.g. "ruben@acme.test"), if any. */
-const connectionAccountOf = (subject: HeldWriteItem): string | null => {
+/** Account named by `subject.source.account`, never parsed out of display labels. */
+const sourceAccountOf = (subject: HeldWriteItem): string | null => {
   const fromSource = subject.source?.account?.trim() ?? "";
-  if (fromSource !== "") {
-    return fromSource.toLowerCase();
-  }
-  const connectionName = subject.action.connectionName ?? "";
-  const match = /\((?<account>[^()]+)\)\s*$/u.exec(connectionName);
-  const fromName = match?.groups?.account?.trim() ?? "";
-  return fromName === "" ? null : fromName.toLowerCase();
+  return fromSource === "" ? null : fromSource.toLowerCase();
 };
 
 /** One icon-led row inside an event or task preview. */
@@ -256,38 +254,61 @@ const CutText = ({
   );
 };
 
-/** One plain line saying who asked to act where, and when. */
+/** Resolves whether a held write came from a chat, an app, or a workflow. */
+const askerKindOf = (subject: HeldWriteItem): "chat" | "app" | "workflow" => {
+  if (subject.askedBy !== undefined) {
+    return subject.askedBy.kind;
+  }
+  if (
+    subject.action.subject.type === "workflow" ||
+    subject.action.mode === "workflow"
+  ) {
+    return "workflow";
+  }
+  return subject.action.context.type === "chat" ? "chat" : "app";
+};
+
+/** One whole localized sentence saying who asked to act where, and when. */
 const useAskedLine = (subject: HeldWriteItem): string => {
   const { t } = useLingui();
   const now = useMinute();
   const { action, askedBy } = subject;
   const where = action.connectionName ?? action.connectionId;
-  const when = formatSince(action.requestedAt, now);
-  let kind: "chat" | "app" | "workflow";
-  if (askedBy !== undefined) {
-    ({ kind } = askedBy);
-  } else if (action.subject.type === "workflow" || action.mode === "workflow") {
-    kind = "workflow";
-  } else if (action.context.type === "chat") {
-    kind = "chat";
-  } else {
-    kind = "app";
-  }
+  const at = new Date(action.requestedAt);
+  const today = at.toDateString() === now.toDateString();
+  const time = formatTime(at);
+  const date = formatDate(at);
+  const kind = askerKindOf(subject);
   const trimmed = askedBy?.name?.trim() ?? "";
   const name = trimmed === "" ? null : trimmed;
   if (kind === "chat") {
-    return name === null
-      ? t`Asked in a chat on ${where}, ${when}.`
-      : t`Asked in chat ${name} on ${where}, ${when}.`;
+    if (name === null) {
+      return today
+        ? t`Asked in a chat on ${where} at ${time}.`
+        : t`Asked in a chat on ${where} on ${date} at ${time}.`;
+    }
+    return today
+      ? t`Asked in chat “${name}” on ${where} at ${time}.`
+      : t`Asked in chat “${name}” on ${where} on ${date} at ${time}.`;
   }
   if (kind === "workflow") {
-    return name === null
-      ? t`Asked by a workflow on ${where}, ${when}.`
-      : t`Asked by workflow ${name} on ${where}, ${when}.`;
+    if (name === null) {
+      return today
+        ? t`Asked by a workflow on ${where} at ${time}.`
+        : t`Asked by a workflow on ${where} on ${date} at ${time}.`;
+    }
+    return today
+      ? t`Asked by workflow “${name}” on ${where} at ${time}.`
+      : t`Asked by workflow “${name}” on ${where} on ${date} at ${time}.`;
   }
-  return name === null
-    ? t`Asked by an app on ${where}, ${when}.`
-    : t`Asked by app ${name} on ${where}, ${when}.`;
+  if (name === null) {
+    return today
+      ? t`Asked by an app on ${where} at ${time}.`
+      : t`Asked by an app on ${where} on ${date} at ${time}.`;
+  }
+  return today
+    ? t`Asked by app “${name}” on ${where} at ${time}.`
+    : t`Asked by app “${name}” on ${where} on ${date} at ${time}.`;
 };
 
 /** Structured preview of a held write that declares ActionShows (email, event, or task). */
@@ -386,12 +407,7 @@ const DraftSubstance = ({
       </div>
     );
   }
-  const due =
-    draft.due === undefined
-      ? undefined
-      : [formatDay(draft.due.day), draft.due.time]
-          .filter((part) => part !== undefined)
-          .join(" ");
+  const due = draft.due === undefined ? undefined : formatDue(draft.due, now);
   return (
     <div {...stylex.props(styles.eventStack)}>
       <p {...stylex.props(styles.eventTitle)}>{draft.title}</p>
@@ -472,6 +488,8 @@ export const HeldWriteBody = ({
   const shown = useShown(action);
   const unreadableId = useId();
   const unseenId = useId();
+  const detailsId = useId();
+  const [detailsOpen, setDetailsOpen] = useState(false);
   const unreadable = action.binding === "unreadable";
   let heldBy: string | undefined;
   if (unreadable) {
@@ -494,7 +512,7 @@ export const HeldWriteBody = ({
   const askedLine = useAskedLine(subject);
   const draft = draftOf(action);
   const shownByDraft = new Set(draft?.shown);
-  const account = draft === undefined ? null : connectionAccountOf(subject);
+  const account = draft === undefined ? null : sourceAccountOf(subject);
   const summary = summaryOf(
     action.input,
     action.description,
@@ -536,7 +554,12 @@ export const HeldWriteBody = ({
       )}
       {summary.rows.length === 0 ? null : (
         <div {...stylex.props(styles.summaryBox)}>
-          <SummaryList summary={summary} />
+          <SummaryList
+            onShowAll={(key) => {
+              shown.onShowAll(key);
+            }}
+            summary={summary}
+          />
         </div>
       )}
       {count === 0 ? null : (
@@ -553,9 +576,22 @@ export const HeldWriteBody = ({
           size="sm"
         >{t`Declined on its own at ${endsAt}.`}</Text>
       )}
-      <Details>
-        <HeldWriteDetails action={action} shown={shown} />
-      </Details>
+      <div {...stylex.props(styles.detailsToggle)}>
+        <DetailsToggle
+          controls={detailsId}
+          more={summary.more}
+          name={item.title}
+          onToggle={() => {
+            setDetailsOpen(!detailsOpen);
+          }}
+          open={detailsOpen}
+        />
+      </div>
+      {detailsOpen ? (
+        <div id={detailsId} {...stylex.props(cardStyles.parts)}>
+          <HeldWriteDetails action={action} shown={shown} />
+        </div>
+      ) : null}
       <HomeAnswers
         act={act}
         answers={answers}

@@ -419,9 +419,12 @@ const myResponseOf = (each: CalendarEvent): string => {
   return response === "none" ? "" : response;
 };
 
+/** Folds line breaks to spaces so no header value can forge another header line. */
+const oneLine = (value: string): string => value.replaceAll(/[\r\n]+/gu, " ");
+
 /** An event's text: its lines, then its body as text. */
 const textOf = (each: CalendarEvent, repeats: string): string => {
-  const lines = [
+  const lines: [string, string][] = [
     ["Subject", each.subject ?? ""],
     ["Start", whenOf(each.start)],
     ["End", whenOf(each.end)],
@@ -439,11 +442,15 @@ const textOf = (each: CalendarEvent, repeats: string): string => {
     ["Link", each.webLink ?? ""],
     ["Your response", myResponseOf(each)],
     ["Organizer", addressOf(each.organizer)],
-    ["Attendees", (each.attendees ?? []).map(attendeeOf).join(", ")],
-  ]
+    ...(each.attendees ?? []).map((person): [string, string] => [
+      "Attendee",
+      attendeeOf(person),
+    ]),
+  ];
+  const header = lines
     .filter(([, value]) => value !== "")
-    .map(([name, value]) => `${name}: ${value}`);
-  return `${lines.join("\n")}\n\n${each.body?.content ?? ""}`;
+    .map(([name, value]) => `${name}: ${oneLine(value)}`);
+  return `${header.join("\n")}\n\n${each.body?.content ?? ""}`;
 };
 
 /** Whether an entry says the event is gone: removed, or cancelled. */

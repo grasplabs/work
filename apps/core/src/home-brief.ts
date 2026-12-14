@@ -18,6 +18,8 @@ import type { ConnectionId } from "@grasp-os/shared/ids";
 import { modelErrors } from "@grasp-os/shared/models";
 import type { Identity } from "@grasp-os/shared/rpc";
 import type { SyncAbout } from "@grasp-os/shared/sync";
+import { defaultTreeAdapter, parse } from "parse5";
+import type { DefaultTreeAdapterTypes, TreeAdapter } from "parse5";
 import { z } from "zod";
 
 import { ownSyncedReaderAs } from "./brain-next.ts";
@@ -544,47 +546,74 @@ const headerOf = (text: string, label: string): string | undefined => {
     ?.slice(prefix.length);
 };
 
-/** Maps Google / Graph attendee response strings to our four card states. */
-const attendeeResponseOf = (raw: string | undefined): BriefAttendeeResponse => {
-  const lower = raw?.trim().toLowerCase() ?? "";
-  if (lower === "accepted") {
-    return "accepted";
-  }
-  if (lower === "tentative" || lower === "tentativelyaccepted") {
-    return "tentative";
-  }
-  if (lower === "declined") {
-    return "declined";
-  }
-  return "pending";
+/**
+ * Last header value for `label`: used for fields written after Title/Location
+ * so even a pre-fix stored item with a newline in its title cannot shadow them.
+ */
+const lastHeaderOf = (text: string, label: string): string | undefined => {
+  const prefix = `${label}: `;
+  return headerLinesOf(text)
+    .findLast((line) => line.startsWith(prefix))
+    ?.slice(prefix.length);
+};
+
+/** Known Google / Graph attendee response words (anything else is unknown, not pending). */
+const knownAttendeeStatus: Readonly<Record<string, BriefAttendeeResponse>> = {
+  organizer: "organizer",
+  accepted: "accepted",
+  tentative: "tentative",
+  tentativelyaccepted: "tentative",
+  declined: "declined",
+  needsaction: "pending",
+  notresponded: "pending",
 };
 
 /** Trailing `(responseStatus)` written by the calendar syncs after an attendee. */
 const trailingStatus = /\s*\((?<status>[A-Za-z]+)\)\s*$/u;
 
+/** Parses one attendee entry, stripping a trailing `(...)` only when it is a known status word. */
+const parseAttendee = (raw: string): BriefAttendee | null => {
+  const match = trailingStatus.exec(raw);
+  const statusKey = match?.groups?.status?.toLowerCase();
+  const mapped =
+    statusKey === undefined ? undefined : knownAttendeeStatus[statusKey];
+  const withoutStatus =
+    mapped === undefined || match === null
+      ? raw
+      : raw.slice(0, match.index).trim();
+  const name = personNameOf(withoutStatus, homeBriefLimits.maxAttendeeLength);
+  if (name === null) {
+    return null;
+  }
+  return { name, response: mapped ?? null };
+};
+
 /**
- * Cleaned attendees (display name + invitation answer) from a synced event's
- * `Attendees:` header line, deduplicated case-insensitively and capped at
- * `maxAttendees`.
+ * Cleaned attendees (display name + known invitation answer, or null when
+ * unreported) from one-per-line `Attendee:` headers (immune to commas in names),
+ * falling back to legacy comma-separated `Attendees:` for stored items.
  */
 const attendeesOf = (text: string): BriefAttendee[] => {
-  const raw = headerOf(text, "Attendees");
-  if (raw === undefined || raw.trim() === "") {
+  const lines = headerLinesOf(text);
+  const perLine = lines
+    .filter((line) => line.startsWith("Attendee: "))
+    .map((line) => line.slice("Attendee: ".length));
+  const rawParts =
+    perLine.length > 0
+      ? perLine
+      : (lastHeaderOf(text, "Attendees")?.split(",") ?? []);
+  if (rawParts.length === 0) {
     return [];
   }
   const seen = new Set<string>();
   const list: BriefAttendee[] = [];
-  for (const part of raw.split(",")) {
-    const match = trailingStatus.exec(part);
-    const status = match?.groups?.status;
-    const withoutStatus =
-      match === null ? part : part.slice(0, match.index).trim();
-    const name = personNameOf(withoutStatus, homeBriefLimits.maxAttendeeLength);
-    if (name !== null) {
-      const lower = name.toLowerCase();
+  for (const part of rawParts) {
+    const attendee = parseAttendee(part);
+    if (attendee !== null) {
+      const lower = attendee.name.toLowerCase();
       if (!seen.has(lower)) {
         seen.add(lower);
-        list.push({ name, response: attendeeResponseOf(status) });
+        list.push(attendee);
         if (list.length >= homeBriefLimits.maxAttendees) {
           break;
         }
@@ -596,7 +625,7 @@ const attendeesOf = (text: string): BriefAttendee[] => {
 
 /** Cleaned organizer display name from a synced event's `Organizer:` header. */
 const organizerOf = (text: string): string | null => {
-  const raw = headerOf(text, "Organizer");
+  const raw = lastHeaderOf(text, "Organizer");
   return raw === undefined
     ? null
     : personNameOf(raw, homeBriefLimits.maxOrganizerLength);
@@ -604,7 +633,7 @@ const organizerOf = (text: string): string | null => {
 
 /** The calendar owner's own standing from `Your response:` or `pending`. */
 const myResponseOf = (text: string, pending: boolean): BriefMyResponse => {
-  const raw = headerOf(text, "Your response")?.trim().toLowerCase() ?? "";
+  const raw = lastHeaderOf(text, "Your response")?.trim().toLowerCase() ?? "";
   if (raw === "organizer") {
     return "organizer";
   }
@@ -633,10 +662,14 @@ const videoHosts: ReadonlySet<string> = new Set([
   "meet.jit.si",
 ]);
 
-const isVideoHost = (host: string): boolean =>
-  videoHosts.has(host) ||
-  host.endsWith(".zoom.us") ||
-  host.endsWith(".webex.com");
+const isVideoUrl = (parsed: URL): boolean => {
+  const host = parsed.hostname.toLowerCase();
+  return (
+    videoHosts.has(host) ||
+    host.endsWith(".zoom.us") ||
+    host.endsWith(".webex.com")
+  );
+};
 
 const calendarHosts: ReadonlySet<string> = new Set([
   "calendar.google.com",
@@ -645,15 +678,26 @@ const calendarHosts: ReadonlySet<string> = new Set([
   "outlook.live.com",
 ]);
 
-const isCalendarHost = (host: string): boolean => calendarHosts.has(host);
+/**
+ * Calendar web URL allowlist: dedicated calendar hosts, plus Google's real
+ * `htmlLink` host (`www.google.com`) restricted strictly to `/calendar/` so
+ * redirectors such as `/url?q=` can never pass.
+ */
+const isCalendarUrl = (parsed: URL): boolean => {
+  const host = parsed.hostname.toLowerCase();
+  if (calendarHosts.has(host)) {
+    return true;
+  }
+  return host === "www.google.com" && parsed.pathname.startsWith("/calendar/");
+};
 
 /**
- * Validated HTTPS URL on an allowlisted host with no embedded credentials,
- * bounded to `maxUrlLength`, or null.
+ * Validated HTTPS URL matching `allowed` with no embedded credentials or
+ * non-default port, bounded to `maxUrlLength`, or null.
  */
 const safeUrlOn = (
   raw: string | undefined,
-  allowed: (host: string) => boolean
+  allowed: (parsed: URL) => boolean
 ): string | null => {
   if (raw === undefined) {
     return null;
@@ -669,7 +713,7 @@ const safeUrlOn = (
     parsed.username !== "" ||
     parsed.password !== "" ||
     parsed.port !== "" ||
-    !allowed(parsed.hostname.toLowerCase()) ||
+    !allowed(parsed) ||
     parsed.href.length > homeBriefLimits.maxUrlLength
   ) {
     return null;
@@ -679,14 +723,14 @@ const safeUrlOn = (
 
 /** Video call join link from `Video call:` or a bare video URL in `Location:`. */
 const joinUrlOf = (text: string): string | null =>
-  safeUrlOn(headerOf(text, "Video call"), isVideoHost) ??
-  safeUrlOn(headerOf(text, "Location"), isVideoHost);
+  safeUrlOn(lastHeaderOf(text, "Video call"), isVideoUrl) ??
+  safeUrlOn(headerOf(text, "Location"), isVideoUrl);
 
 /** Link to open the event in Google Calendar or Outlook, from `Link:`. */
 const eventUrlOf = (text: string): string | null =>
-  safeUrlOn(headerOf(text, "Link"), isCalendarHost);
+  safeUrlOn(lastHeaderOf(text, "Link"), isCalendarUrl);
 
-/** Physical room/location from `Location:`, omitting bare URLs and `joinUrl`. */
+/** Physical room/location from `Location:`, omitting http(s) URLs and `joinUrl`. */
 const locationOf = (text: string, joinUrl: string | null): string | null => {
   const raw = headerOf(text, "Location")?.trim();
   if (raw === undefined || raw === "") {
@@ -695,8 +739,12 @@ const locationOf = (text: string, joinUrl: string | null): string | null => {
   if (joinUrl !== null && raw === joinUrl) {
     return null;
   }
-  // If Location is just a URL (e.g. a video link), never echo it as a room.
-  if (URL.parse(raw) !== null || /^https?:\/\//iu.test(raw)) {
+  // Only drop http/https URLs so rooms like "HQ:Floor 3" are not misread as URI schemes.
+  const parsed = URL.parse(raw);
+  if (
+    parsed !== null &&
+    (parsed.protocol === "http:" || parsed.protocol === "https:")
+  ) {
     return null;
   }
   const clean = plainLine(raw, homeBriefLimits.maxLocationLength);
@@ -713,32 +761,166 @@ const eventBodyOf = (text: string): string => {
   return blank === -1 ? "" : text.slice(blank + 2);
 };
 
-/** Strips HTML tags and decodes common entities into plain text with newlines. */
-const stripHtml = (raw: string): string =>
-  raw
-    .replaceAll(/<(?:script|style)\b[^>]*>[\s\S]*?<\/(?:script|style)>/giu, " ")
-    .replaceAll(/<br\s*\/?>/giu, "\n")
-    .replaceAll(/<\/(?:p|div|li|tr|h[1-6])>/giu, "\n")
-    .replaceAll(/<[^>]+>/gu, " ")
-    .replaceAll("&nbsp;", " ")
-    .replaceAll("&lt;", "<")
-    .replaceAll("&gt;", ">")
-    .replaceAll("&quot;", '"')
-    .replaceAll("&#39;", "'")
-    .replaceAll("&apos;", "'")
-    .replaceAll("&amp;", "&");
+/** Most characters of a raw event description read before HTML/text cleaning. */
+const descriptionInputMax = homeBriefLimits.maxDescriptionLength * 8;
+
+/** Deepest HTML nesting accepted when reading a Google Calendar description. */
+const htmlMaxDepth = 128;
+
+/** Thrown when hostile HTML exceeds the linear element or depth bound. */
+class MarkupTooComplexError extends Error {
+  constructor() {
+    super("HTML markup exceeded safe bounds");
+    this.name = "MarkupTooComplexError";
+  }
+}
+
+type HtmlParent = DefaultTreeAdapterTypes.ParentNode;
+type HtmlChild = DefaultTreeAdapterTypes.ChildNode;
+type HtmlElement = DefaultTreeAdapterTypes.Element;
+
+/**
+ * Linear-bounded parse5 tree adapter (same principle as runtime/connector/html.ts)
+ * so hostile invites cannot trigger quadratic tree construction or deep stacks.
+ */
+const boundedHtmlTree = (
+  html: string
+): TreeAdapter<DefaultTreeAdapterTypes.DefaultTreeAdapterMap> => {
+  const limit = html.length + 16;
+  const templates = new WeakMap<object, HtmlElement>();
+  let elements = 0;
+  const count = (delta: number): void => {
+    elements += delta;
+    if (elements > limit) {
+      throw new MarkupTooComplexError();
+    }
+  };
+  const checkDepth = (parent: HtmlParent, node: HtmlChild): void => {
+    if (!("tagName" in node)) {
+      return;
+    }
+    let depth = 1;
+    for (
+      let at: HtmlParent | null = templates.get(parent) ?? parent;
+      at !== null && "tagName" in at;
+      at = templates.get(at.parentNode ?? {}) ?? at.parentNode
+    ) {
+      depth += 1;
+      if (depth > htmlMaxDepth) {
+        throw new MarkupTooComplexError();
+      }
+    }
+  };
+  return {
+    ...defaultTreeAdapter,
+    createElement: (tagName, namespaceURI, attrs) => {
+      count(1 + attrs.length);
+      return defaultTreeAdapter.createElement(tagName, namespaceURI, attrs);
+    },
+    appendChild: (parent, node) => {
+      checkDepth(parent, node);
+      defaultTreeAdapter.appendChild(parent, node);
+    },
+    insertBefore: (parent, node, before) => {
+      count(parent.childNodes.length);
+      checkDepth(parent, node);
+      defaultTreeAdapter.insertBefore(parent, node, before);
+    },
+    insertTextBefore: (parent, text, before) => {
+      count(parent.childNodes.length);
+      defaultTreeAdapter.insertTextBefore(parent, text, before);
+    },
+    adoptAttributes: (recipient, attrs) => {
+      count(recipient.attrs.length + attrs.length);
+      defaultTreeAdapter.adoptAttributes(recipient, attrs);
+    },
+    setTemplateContent: (template, content) => {
+      templates.set(content, template);
+      defaultTreeAdapter.setTemplateContent(template, content);
+    },
+  };
+};
+
+const htmlSkippedTags = new Set([
+  "script",
+  "style",
+  "noscript",
+  "template",
+  "head",
+  "title",
+]);
+const htmlBlockTags = new Set([
+  "p",
+  "div",
+  "li",
+  "tr",
+  "h1",
+  "h2",
+  "h3",
+  "h4",
+  "h5",
+  "h6",
+  "blockquote",
+  "pre",
+  "section",
+  "article",
+]);
+
+/** Walks a bounded parse5 node list into plain text with block/line breaks. */
+const collectHtmlText = (nodes: readonly HtmlChild[], out: string[]): void => {
+  for (const node of nodes) {
+    if ("value" in node) {
+      out.push(node.value);
+    } else if ("tagName" in node) {
+      const tag = node.tagName.toLowerCase();
+      if (htmlSkippedTags.has(tag)) {
+        continue;
+      }
+      if (tag === "br") {
+        out.push("\n");
+        continue;
+      }
+      const isBlock = htmlBlockTags.has(tag);
+      if (isBlock) {
+        out.push("\n");
+      }
+      collectHtmlText(node.childNodes, out);
+      if (isBlock) {
+        out.push("\n");
+      }
+    }
+  }
+};
+
+/** Parses bounded HTML from a Google Calendar description with parse5 into plain text. */
+const htmlToPlainText = (bounded: string): string => {
+  try {
+    const doc = parse(bounded, { treeAdapter: boundedHtmlTree(bounded) });
+    const out: string[] = [];
+    collectHtmlText(doc.childNodes, out);
+    return out.join("");
+  } catch (error) {
+    if (error instanceof MarkupTooComplexError) {
+      return "";
+    }
+    throw error;
+  }
+};
 
 /**
  * Cleaned plain-text description from a synced calendar event's body:
- * HTML stripped, vendor conferencing footers and link/phone clutter removed,
- * paragraph breaks preserved, bounded to `maxDescriptionLength`.
+ * cut to a safe bound first, parsed with parse5 only for Google events
+ * (`Title:` header; Outlook's `Subject:` body arrives as plain text),
+ * vendor conferencing footers and link/phone clutter removed, paragraph
+ * breaks preserved, bounded to `maxDescriptionLength`.
  */
 const eventDescriptionOf = (text: string): string | null => {
   const rawBody = eventBodyOf(text);
   if (rawBody.trim() === "") {
     return null;
   }
-  const plain = stripHtml(rawBody);
+  const bounded = rawBody.slice(0, descriptionInputMax);
+  const plain = text.startsWith("Title: ") ? htmlToPlainText(bounded) : bounded;
   const kept: string[] = [];
   for (const rawLine of plain.split(/\r?\n/u)) {
     const trimmed = rawLine.trim();

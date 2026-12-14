@@ -4204,20 +4204,36 @@ msgid "Asked by a former member"
 msgstr "Demandée par un ancien membre"
 
 #: src/home/home-held-write-body.tsx
-msgid "Asked by a workflow on {where}, {when}."
-msgstr "Demandé par un workflow sur {where}, {when}."
+msgid "Asked by a workflow on {where} at {time}."
+msgstr "Demandé par un workflow sur {where} à {time}."
 
 #: src/home/home-held-write-body.tsx
-msgid "Asked by an app on {where}, {when}."
-msgstr "Demandé par une app sur {where}, {when}."
+msgid "Asked by a workflow on {where} on {date} at {time}."
+msgstr "Demandé par un workflow sur {where} le {date} à {time}."
 
 #: src/home/home-held-write-body.tsx
-msgid "Asked by app {name} on {where}, {when}."
-msgstr "Demandé par l’app {name} sur {where}, {when}."
+msgid "Asked by an app on {where} at {time}."
+msgstr "Demandé par une app sur {where} à {time}."
 
 #: src/home/home-held-write-body.tsx
-msgid "Asked by workflow {name} on {where}, {when}."
-msgstr "Demandé par le workflow {name} sur {where}, {when}."
+msgid "Asked by an app on {where} on {date} at {time}."
+msgstr "Demandé par une app sur {where} le {date} à {time}."
+
+#: src/home/home-held-write-body.tsx
+msgid "Asked by app “{name}” on {where} at {time}."
+msgstr "Demandé par l’app « {name} » sur {where} à {time}."
+
+#: src/home/home-held-write-body.tsx
+msgid "Asked by app “{name}” on {where} on {date} at {time}."
+msgstr "Demandé par l’app « {name} » sur {where} le {date} à {time}."
+
+#: src/home/home-held-write-body.tsx
+msgid "Asked by workflow “{name}” on {where} at {time}."
+msgstr "Demandé par le workflow « {name} » sur {where} à {time}."
+
+#: src/home/home-held-write-body.tsx
+msgid "Asked by workflow “{name}” on {where} on {date} at {time}."
+msgstr "Demandé par le workflow « {name} » sur {where} le {date} à {time}."
 
 #: src/apps/app-access-requests.tsx
 msgid "Asked for"
@@ -4252,12 +4268,20 @@ msgid "Asked Grasp which Apps an agent needs"
 msgstr "A demandé à Grasp de quelles applications un agent a besoin"
 
 #: src/home/home-held-write-body.tsx
-msgid "Asked in a chat on {where}, {when}."
-msgstr "Demandé dans un chat sur {where}, {when}."
+msgid "Asked in a chat on {where} at {time}."
+msgstr "Demandé dans une discussion sur {where} à {time}."
 
 #: src/home/home-held-write-body.tsx
-msgid "Asked in chat {name} on {where}, {when}."
-msgstr "Demandé dans le chat {name} sur {where}, {when}."
+msgid "Asked in a chat on {where} on {date} at {time}."
+msgstr "Demandé dans une discussion sur {where} le {date} à {time}."
+
+#: src/home/home-held-write-body.tsx
+msgid "Asked in chat “{name}” on {where} at {time}."
+msgstr "Demandé dans la discussion « {name} » sur {where} à {time}."
+
+#: src/home/home-held-write-body.tsx
+msgid "Asked in chat “{name}” on {where} on {date} at {time}."
+msgstr "Demandé dans la discussion « {name} » sur {where} le {date} à {time}."
 
 #: src/home/home-decision-body.tsx
 msgid "Asked of {owner}. Everyone in the company reads your answer, with your name."
@@ -11212,7 +11236,7 @@ msgstr "Important"
 msgid "Imported rows into a table of an App"
 msgstr "A importé des lignes dans une table d’une application"
 
-#: src/home/home-event-time.ts
+#: src/format.ts
 msgctxt "how soon a meeting starts"
 msgid "in {minutes} min"
 msgstr "dans {minutes} min"
@@ -15069,7 +15093,7 @@ msgstr "maintenant"
 msgid "Now"
 msgstr "Maintenant"
 
-#: src/home/home-event-time.ts
+#: src/format.ts
 msgctxt "a meeting is happening now"
 msgid "Now"
 msgstr "Maintenant"
@@ -15850,15 +15874,6 @@ msgstr "Ou utilisez une liste du personnel."
 msgid "Or withdraw: nothing you said is used from now on, and you can still read it here."
 msgstr "Ou retirez-vous : rien de ce que vous avez dit n’est utilisé à partir de maintenant, et vous pouvez toujours le lire ici."
 
-#: src/home/home-brief-body.tsx
-msgid "Organised by {organizerName}"
-msgstr "Organisé par {organizerName}"
-
-#: src/home/home-brief-body.tsx
-msgctxt "who organised a calendar meeting"
-msgid "Organiser"
-msgstr "Organisateur"
-
 #: src/agents/tabs.tsx
 #: src/routes/_shell.settings.workspace.tsx
 #: src/settings/org-card.tsx
@@ -15881,6 +15896,15 @@ msgstr "Organiser"
 #: src/brain/organize-spaces-dialog.tsx
 msgid "Organize Brain spaces"
 msgstr "Organiser les espaces du Brain"
+
+#: src/home/home-brief-body.tsx
+msgid "Organized by {organizerName}"
+msgstr "Organisé par {organizerName}"
+
+#: src/home/home-brief-body.tsx
+msgctxt "who organized a calendar meeting"
+msgid "Organizer"
+msgstr "Organisateur"
 
 #. A time zone, by its city
 #: src/settings/time-zone-field.tsx
@@ -23936,10 +23960,6 @@ msgstr "Pertes de temps"
 msgid "Time zone"
 msgstr "Fuseau horaire"
 
-#: src/chat/draft-card.tsx
-msgid "Time zone: {zone}"
-msgstr "Fuseau horaire : {zone}"
-
 #: src/interview/countdown.tsx
 msgid "Time’s up"
 msgstr "Le temps est écoulé"
@@ -24020,7 +24040,7 @@ msgstr "Aujourd’hui"
 msgid "Today {time}"
 msgstr "Aujourd'hui {time}"
 
-#: src/home/home-event-time.ts
+#: src/format.ts
 msgctxt "a meeting's day and time"
 msgid "Today, {clockSpan}"
 msgstr "Aujourd’hui, {clockSpan}"
@@ -24058,7 +24078,7 @@ msgstr "Demain {time}"
 msgid "Tomorrow morning"
 msgstr "Demain matin"
 
-#: src/home/home-event-time.ts
+#: src/format.ts
 msgctxt "a meeting's day and time"
 msgid "Tomorrow, {clockSpan}"
 msgstr "Demain, {clockSpan}"

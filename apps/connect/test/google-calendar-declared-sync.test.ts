@@ -616,7 +616,7 @@ describe("the person's own calendar as the Brain's items", () => {
           },
           content: {
             type: "text",
-            text: "Title: Price review\nStart: 2026-10-19T09:00:00+02:00 (Europe/Amsterdam)\nEnd: 2026-10-19T10:00:00+02:00 (Europe/Amsterdam)\nRepeats: RRULE:FREQ=MONTHLY\nLocation: Room 2\nOrganizer: owner@acme.test\nAttendees: Sales <sales@acme.test>, buyer@supplier.test\n\nCoffee goes to 3.40",
+            text: "Title: Price review\nStart: 2026-10-19T09:00:00+02:00 (Europe/Amsterdam)\nEnd: 2026-10-19T10:00:00+02:00 (Europe/Amsterdam)\nRepeats: RRULE:FREQ=MONTHLY\nLocation: Room 2\nOrganizer: owner@acme.test\nAttendee: Sales <sales@acme.test>\nAttendee: buyer@supplier.test\n\nCoffee goes to 3.40",
           },
         },
         {
@@ -628,7 +628,7 @@ describe("the person's own calendar as the Brain's items", () => {
           },
           content: {
             type: "text",
-            text: "Title: Price review, moved\nStart: 2026-11-20T09:00:00+01:00 (Europe/Amsterdam)\nEnd: 2026-11-20T10:00:00+01:00 (Europe/Amsterdam)\nLocation: Room 2\nOrganizer: owner@acme.test\nAttendees: Sales <sales@acme.test>, buyer@supplier.test\n\nCoffee goes to 3.40",
+            text: "Title: Price review, moved\nStart: 2026-11-20T09:00:00+01:00 (Europe/Amsterdam)\nEnd: 2026-11-20T10:00:00+01:00 (Europe/Amsterdam)\nLocation: Room 2\nOrganizer: owner@acme.test\nAttendee: Sales <sales@acme.test>\nAttendee: buyer@supplier.test\n\nCoffee goes to 3.40",
           },
         },
         {
@@ -640,7 +640,7 @@ describe("the person's own calendar as the Brain's items", () => {
           },
           content: {
             type: "text",
-            text: "Title: All hands\nStart: 2026-12-01\nEnd: 2026-12-02\nOrganizer: CEO <ceo@acme.test>\nAttendees: owner@acme.test\n\n",
+            text: "Title: All hands\nStart: 2026-12-01\nEnd: 2026-12-02\nOrganizer: CEO <ceo@acme.test>\nAttendee: owner@acme.test\n\n",
           },
         },
         {
@@ -715,7 +715,7 @@ describe("the person's own calendar as the Brain's items", () => {
             },
             content: {
               type: "text",
-              text: "Title: Price review, an hour later\nStart: 2026-10-19T09:00:00+02:00 (Europe/Amsterdam)\nEnd: 2026-10-19T10:00:00+02:00 (Europe/Amsterdam)\nRepeats: RRULE:FREQ=MONTHLY\nLocation: Room 2\nOrganizer: owner@acme.test\nAttendees: Sales <sales@acme.test>, buyer@supplier.test\n\nCoffee goes to 3.40",
+              text: "Title: Price review, an hour later\nStart: 2026-10-19T09:00:00+02:00 (Europe/Amsterdam)\nEnd: 2026-10-19T10:00:00+02:00 (Europe/Amsterdam)\nRepeats: RRULE:FREQ=MONTHLY\nLocation: Room 2\nOrganizer: owner@acme.test\nAttendee: Sales <sales@acme.test>\nAttendee: buyer@supplier.test\n\nCoffee goes to 3.40",
             },
           },
         ],
@@ -1242,13 +1242,17 @@ describe("what the declared calendar sync refuses", () => {
     });
   });
 
-  it("writes video call, calendar link, own response and per-attendee answers into the synced text", async () => {
+  it("writes video call, calendar link, own response and per-attendee answers into the synced text, folds line breaks, and keeps comma names intact", async () => {
     const { connectionId } = await connected(["read-own"]);
     const withConference = {
       ...review,
       id: "with-conference",
       recurrence: undefined,
-      htmlLink: "https://calendar.google.com/calendar/event?eid=abc",
+      summary:
+        "Price review\nVideo call: https://meet.google.com/forged\r\nYour response: accepted",
+      location:
+        "Room 2\nLink: https://www.google.com/calendar/event?eid=forged",
+      htmlLink: "https://www.google.com/calendar/event?eid=abc",
       hangoutLink: "https://meet.google.com/fallback-link",
       conferenceData: {
         entryPoints: [
@@ -1260,7 +1264,7 @@ describe("what the declared calendar sync refuses", () => {
       attendees: [
         {
           email: "sarah@acme.test",
-          displayName: "Sarah Chen",
+          displayName: "Chen, Sarah",
           responseStatus: "accepted",
         },
         {
@@ -1304,15 +1308,18 @@ describe("what the declared calendar sync refuses", () => {
     );
     expect(byId).toStrictEqual({
       "with-conference": [
-        "Title: Price review",
+        "Title: Price review Video call: https://meet.google.com/forged Your response: accepted",
         "Start: 2026-10-19T09:00:00+02:00 (Europe/Amsterdam)",
         "End: 2026-10-19T10:00:00+02:00 (Europe/Amsterdam)",
-        "Location: Room 2",
+        "Location: Room 2 Link: https://www.google.com/calendar/event?eid=forged",
         "Video call: https://acme.zoom.us/j/123456",
-        "Link: https://calendar.google.com/calendar/event?eid=abc",
+        "Link: https://www.google.com/calendar/event?eid=abc",
         "Your response: tentative",
         "Organizer: Sarah Chen <sarah@acme.test>",
-        "Attendees: Sarah Chen <sarah@acme.test> (accepted), Ruben <ruben@acme.test> (tentative), Dan <dan@acme.test> (declined), guest@other.test",
+        "Attendee: Chen, Sarah <sarah@acme.test> (accepted)",
+        "Attendee: Ruben <ruben@acme.test> (tentative)",
+        "Attendee: Dan <dan@acme.test> (declined)",
+        "Attendee: guest@other.test",
         "",
         "Coffee goes to 3.40",
       ].join("\n"),
@@ -1324,7 +1331,7 @@ describe("what the declared calendar sync refuses", () => {
         "Video call: https://meet.google.com/abc-defg-hij",
         "Your response: organizer",
         "Organizer: ruben@acme.test",
-        "Attendees: ruben@acme.test (accepted)",
+        "Attendee: ruben@acme.test (accepted)",
         "",
         "Coffee goes to 3.40",
       ].join("\n"),

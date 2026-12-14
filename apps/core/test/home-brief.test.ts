@@ -874,9 +874,9 @@ describe("a person's Home brief", slow, () => {
         at: "2027-03-27T10:00:00.000Z",
         end: "2027-03-27T10:30:00.000Z",
         attendees: [
-          { name: "Thomas Vermeer", response: "pending" },
-          { name: "sophie bakker", response: "pending" },
-          { name: "hostile", response: "pending" },
+          { name: "Thomas Vermeer", response: null },
+          { name: "sophie bakker", response: null },
+          { name: "hostile", response: null },
         ],
         pending: false,
       },
@@ -885,7 +885,7 @@ describe("a person's Home brief", slow, () => {
         text: "Outlook sync",
         at: "2027-03-28T13:00:00.000Z",
         end: "2027-03-28T13:45:00.000Z",
-        attendees: [{ name: "Daan", response: "pending" }],
+        attendees: [{ name: "Daan", response: null }],
         pending: false,
       },
       {
@@ -2095,12 +2095,12 @@ describe("a person's Home brief", slow, () => {
       title: string,
       lines: string[],
       body = "",
-      pending = false
+      { pending = false, outlook = false } = {}
     ) => {
       const start = new Date(now.getTime() + offsetMin * 60 * 1000);
       const end = new Date(start.getTime() + 45 * 60 * 1000);
       const text = [
-        `Title: ${title}`,
+        `${outlook ? "Subject" : "Title"}: ${title}`,
         `Start: ${start.toISOString()}`,
         `End: ${end.toISOString()}`,
         ...lines,
@@ -2115,17 +2115,22 @@ describe("a person's Home brief", slow, () => {
       );
     };
 
-    // Clean meeting with room, Meet link, Google Calendar link, attendees with answers, HTML + footer body.
+    // Clean Google meeting: real www.google.com/calendar/ htmlLink, HQ:Floor 3 room,
+    // one-per-line Attendee headers (comma in name preserved), HTML + footer body.
     await addEvent(
       30,
       "Q4 planning",
       [
-        "Location: Room 2B",
+        "Location: HQ:Floor 3",
         "Video call: https://meet.google.com/abc-defg-hij",
-        "Link: https://calendar.google.com/calendar/event?eid=ok1",
+        "Link: https://www.google.com/calendar/event?eid=ok1",
         "Your response: tentative",
         "Organizer: Sarah Chen <sarah@acme.test>",
-        "Attendees: Sarah Chen <sarah@acme.test> (accepted), Dan <dan@acme.test> (declined), Priya <priya@acme.test> (tentative), guest@other.test (needsAction)",
+        "Attendee: Chen, Sarah <sarah@acme.test> (accepted)",
+        "Attendee: Dan <dan@acme.test> (declined)",
+        "Attendee: Priya <priya@acme.test> (tentative)",
+        "Attendee: Bob (Sales) <bob@acme.test>",
+        "Attendee: guest@other.test (needsAction)",
       ],
       [
         "<script>alert(1)</script><style>body{display:none}</style>",
@@ -2139,7 +2144,8 @@ describe("a person's Home brief", slow, () => {
       ].join("\n")
     );
 
-    // Outlook meeting with subdomain Zoom in Location (no Video call header) and Outlook webLink.
+    // Outlook meeting (Subject: header): body stays plain text (never HTML-stripped),
+    // legacy comma Attendees with organizer + missing/unknown statuses.
     await addEvent(
       60,
       "Customer call",
@@ -2147,56 +2153,26 @@ describe("a person's Home brief", slow, () => {
         "Location: https://acme.zoom.us/j/987654321",
         "Link: https://outlook.office365.com/owa/?itemid=ok2",
         "Your response: organizer",
+        "Attendees: Ann <ann@acme.test> (organizer), Legacy Person <old@acme.test>, Bob (Sales), Strange <s@acme.test> (custom)",
       ],
-      "Bring renewal numbers.\n\nMicrosoft Teams Need help?\nIgnored footer"
+      "Bring renewal numbers where a < b and c > d.\n\nMicrosoft Teams Need help?\nIgnored footer",
+      { outlook: true }
     );
 
-    // Hostile URLs: every single one must be refused (joinUrl: null, eventUrl: null).
-    const hostileCases: [string, string, string][] = [
-      [
-        "Lookalike hosts",
-        "https://meet.google.com.evil.test/abc",
-        "https://calendar.google.com.evil.test/event",
-      ],
-      [
-        "Suffix lookalike",
-        "https://evil-zoom.us/j/123",
-        "https://notoutlook.office.com/owa",
-      ],
-      [
-        "Plain HTTP",
-        "http://meet.google.com/abc-defg-hij",
-        "http://calendar.google.com/calendar/event?eid=1",
-      ],
-      [
-        "Embedded userinfo",
-        ["https://", "user", ":", "pass", "@meet.google.com/abc"].join(""),
-        ["https://", "evil.test", "@outlook.office.com/owa"].join(""),
-      ],
-      [
-        "Custom port",
-        "https://meet.google.com:8443/abc",
-        "https://calendar.google.com:8443/event",
-      ],
-      [
-        "Non-video link as Video call",
-        "https://evil.test/meeting",
-        "https://meet.google.com/abc-defg-hij",
-      ],
-      [
-        "Javascript scheme",
-        ["javascript", "alert(1)"].join(":"),
-        "data:text/html,<script>alert(1)</script>",
-      ],
-    ];
-    for (const [index, [label, badJoin, badEvent]] of hostileCases.entries()) {
-      // oxlint-disable-next-line no-await-in-loop -- kept one by one, in order
-      await addEvent(120 + index * 30, label, [
-        `Location: ${badJoin}`,
-        `Video call: ${badJoin}`,
-        `Link: ${badEvent}`,
-      ]);
-    }
+    // Hostile large unclosed-tag HTML body (300 KB of "<a ") and deeply nested markup:
+    // bounded before parse5 so it finishes fast without burning CPU.
+    await addEvent(
+      75,
+      "Hostile 300KB body",
+      [],
+      `<p>Real agenda item.</p>${"<a ".repeat(100_000)}`
+    );
+    await addEvent(
+      90,
+      "Hostile nested body",
+      [],
+      `${"<div>".repeat(200)}Deep${"</div>".repeat(200)}`
+    );
 
     const brief = await makeHomeBrief(
       env,
@@ -2213,15 +2189,8 @@ describe("a person's Home brief", slow, () => {
     );
     const q4 = byTitle.get("Q4 planning");
     const customer = byTitle.get("Customer call");
-    const hostileResults = hostileCases.map(([label]) => {
-      const entry = byTitle.get(label);
-      return {
-        label,
-        joinUrl: entry?.joinUrl,
-        eventUrl: entry?.eventUrl,
-        location: entry?.location,
-      };
-    });
+    const hostileBig = byTitle.get("Hostile 300KB body");
+    const hostileNested = byTitle.get("Hostile nested body");
 
     expect({
       q4: q4 && {
@@ -2238,20 +2207,23 @@ describe("a person's Home brief", slow, () => {
         location: customer.location,
         joinUrl: customer.joinUrl,
         eventUrl: customer.eventUrl,
+        attendees: customer.attendees,
         description: customer.description,
       },
-      hostileResults,
+      hostileBig: hostileBig?.description,
+      hostileNested: hostileNested?.description,
     }).toStrictEqual({
       q4: {
         organizer: "Sarah Chen",
         myResponse: "tentative",
-        location: "Room 2B",
+        location: "HQ:Floor 3",
         joinUrl: "https://meet.google.com/abc-defg-hij",
-        eventUrl: "https://calendar.google.com/calendar/event?eid=ok1",
+        eventUrl: "https://www.google.com/calendar/event?eid=ok1",
         attendees: [
-          { name: "Sarah Chen", response: "accepted" },
+          { name: "Chen, Sarah", response: "accepted" },
           { name: "Dan", response: "declined" },
           { name: "Priya", response: "tentative" },
+          { name: "Bob (Sales)", response: null },
           { name: "guest", response: "pending" },
         ],
         description:
@@ -2262,14 +2234,119 @@ describe("a person's Home brief", slow, () => {
         location: null,
         joinUrl: "https://acme.zoom.us/j/987654321",
         eventUrl: "https://outlook.office365.com/owa/?itemid=ok2",
-        description: "Bring renewal numbers.",
+        attendees: [
+          { name: "Ann", response: "organizer" },
+          { name: "Legacy Person", response: null },
+          { name: "Bob (Sales)", response: null },
+          { name: "Strange", response: null },
+        ],
+        description: "Bring renewal numbers where a < b and c > d.",
       },
-      hostileResults: hostileCases.map(([label]) => ({
+      hostileBig: "Real agenda item.",
+      hostileNested: null,
+    });
+  });
+
+  it("refuses hostile join and calendar event URLs across look-alikes, redirectors, userinfo, custom ports, and non-HTTPS schemes", async () => {
+    const me = await signedInApi(idp, "user");
+    const { id: cal } = await connectorConnection([], me.userId);
+    await worksIn("Europe/Amsterdam");
+    const now = new Date("2027-03-10T09:00:00Z");
+
+    const hostileCases: [string, string, string][] = [
+      [
+        "Lookalike hosts",
+        "https://meet.google.com.evil.test/abc",
+        "https://calendar.google.com.evil.test/event",
+      ],
+      [
+        "Google redirector",
+        "https://www.google.com/url?q=https://evil.test",
+        "https://www.google.com/url?q=https://evil.test",
+      ],
+      [
+        "Google non-calendar prefix",
+        "https://www.google.com/calendar-evil",
+        "https://www.google.com/calendar-evil",
+      ],
+      [
+        "Suffix lookalike",
+        "https://evil-zoom.us/j/123",
+        "https://notoutlook.office.com/owa",
+      ],
+      [
+        "Plain HTTP",
+        "http://meet.google.com/abc-defg-hij",
+        "http://www.google.com/calendar/event?eid=1",
+      ],
+      [
+        "Embedded userinfo",
+        ["https://", "user", ":", "pass", "@meet.google.com/abc"].join(""),
+        ["https://", "evil.test", "@outlook.office.com/owa"].join(""),
+      ],
+      [
+        "Custom port",
+        "https://meet.google.com:8443/abc",
+        "https://www.google.com:8443/calendar/event",
+      ],
+      [
+        "Non-video link as Video call",
+        "https://evil.test/meeting",
+        "https://meet.google.com/abc-defg-hij",
+      ],
+      [
+        "Javascript scheme",
+        ["javascript", "alert(1)"].join(":"),
+        "data:text/html,<script>alert(1)</script>",
+      ],
+    ];
+    for (const [index, [label, badJoin, badEvent]] of hostileCases.entries()) {
+      const start = new Date(now.getTime() + (30 + index * 30) * 60 * 1000);
+      const end = new Date(start.getTime() + 45 * 60 * 1000);
+      const text = [
+        `Title: ${label}`,
+        `Start: ${start.toISOString()}`,
+        `End: ${end.toISOString()}`,
+        `Location: ${badJoin}`,
+        `Video call: ${badJoin}`,
+        `Link: ${badEvent}`,
+        "",
+        "",
+      ].join("\n");
+      // oxlint-disable-next-line no-await-in-loop -- kept one by one, in order
+      await synced(me.userId, cal, text, event(start.toISOString(), label));
+    }
+
+    const brief = await makeHomeBrief(
+      env,
+      await me.api.whoami(),
+      reading([cal]),
+      usableAs([{ id: cal, account: null }]),
+      now
+    );
+
+    const byTitle = new Map(
+      brief.entries
+        .filter((entry) => entry.kind === "meeting")
+        .map((entry) => [entry.text, entry])
+    );
+    expect(
+      hostileCases.map(([label]) => {
+        const entry = byTitle.get(label);
+        return {
+          label,
+          joinUrl: entry?.joinUrl,
+          eventUrl: entry?.eventUrl,
+          location: entry?.location,
+        };
+      })
+    ).toStrictEqual(
+      hostileCases.map(([label]) => ({
         label,
         joinUrl: null,
         eventUrl: null,
         location: null,
-      })),
-    });
+      }))
+    );
   });
 });

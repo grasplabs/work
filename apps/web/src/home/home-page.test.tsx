@@ -2542,4 +2542,355 @@ describe("Home", () => {
       },
     });
   });
+
+  it("shows held-write substance inline (email with Bcc, event, task with Due, redundant account handling, Details more, and Show more unlocking Confirm)", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2026-11-17T09:00:00.000Z"));
+    try {
+      const emailHeld = {
+        ...heldWrite(
+          heldAction({
+            id: "hw-email",
+            connectionName: "Gmail (anna@acme.test)",
+            action: "gmail.users.messages.send",
+            requestedAt: "2026-11-17T08:30:00.000Z",
+            description: {
+              title: "Send an email",
+              complete: true,
+              fields: [
+                { input: "userId", label: "From", value: "anna@acme.test" },
+                { input: "to", label: "To", value: ["board@acme.test"] },
+                { input: "cc", label: "Cc", value: ["cfo@acme.test"] },
+                { input: "bcc", label: "Bcc", value: ["audit@acme.test"] },
+                { input: "subject", label: "Subject", value: "Q4 update" },
+                { input: "body", label: "Body", value: "Hello team." },
+              ],
+              shows: {
+                kind: "email",
+                to: ["to"],
+                cc: ["cc"],
+                bcc: ["bcc"],
+                subject: ["subject"],
+                body: ["body"],
+              },
+            },
+            input: JSON.stringify({
+              userId: "anna@acme.test",
+              to: ["board@acme.test"],
+              cc: ["cfo@acme.test"],
+              bcc: ["audit@acme.test"],
+              subject: "Q4 update",
+              body: "Hello team.",
+            }),
+          })
+        ),
+        source: {
+          id: "gmail",
+          name: "Gmail",
+          logo: null,
+          account: "anna@acme.test",
+        },
+        askedBy: { kind: "chat" as const, name: "Q4 wrap-up" },
+      };
+
+      // No source.account -> From is NOT hidden even if connectionName carries "(anna@acme.test)".
+      const noSourceEmail = {
+        ...emailHeld,
+        id: "heldWrite:hw-nosource",
+        source: undefined,
+        action: { ...emailHeld.action, id: "hw-nosource" },
+        askedBy: { kind: "chat" as const, name: null },
+      };
+
+      // Event approval on an earlier day (tests other-day asked line + shared range format).
+      const eventHeld = {
+        ...heldWrite(
+          heldAction({
+            id: "hw-event",
+            connectionName: "Google Calendar (anna@acme.test)",
+            action: "calendar.calendars.events.create",
+            requestedAt: "2026-11-15T14:05:00.000Z",
+            description: {
+              title: "Put an event in your calendar",
+              complete: true,
+              fields: [
+                {
+                  input: "calendarId",
+                  label: "Calendar",
+                  value: "anna@acme.test",
+                },
+                { input: "summary", label: "Title", value: "Kickoff" },
+                {
+                  input: "start",
+                  label: "Starts",
+                  value: "2026-11-19T14:00:00",
+                },
+                { input: "end", label: "Ends", value: "2026-11-19T14:45:00" },
+                { input: "location", label: "Where", value: "Room 2B" },
+              ],
+              shows: {
+                kind: "event",
+                title: ["summary"],
+                start: ["start", "dateTime"],
+                end: ["end", "dateTime"],
+                startTimeZone: ["start", "timeZone"],
+                endTimeZone: ["end", "timeZone"],
+                location: ["location"],
+              },
+            },
+            input: JSON.stringify({
+              calendarId: "anna@acme.test",
+              summary: "Kickoff",
+              start: {
+                dateTime: "2026-11-19T14:00:00",
+                timeZone: "Europe/Amsterdam",
+              },
+              end: {
+                dateTime: "2026-11-19T14:45:00",
+                timeZone: "Europe/Amsterdam",
+              },
+              location: "Room 2B",
+            }),
+          })
+        ),
+        source: {
+          id: "google-calendar",
+          name: "Google Calendar",
+          logo: null,
+          account: "anna@acme.test",
+        },
+        askedBy: { kind: "workflow" as const, name: null },
+      };
+
+      // Task approval with formatted Due time.
+      const taskHeld = {
+        ...heldWrite(
+          heldAction({
+            id: "hw-task",
+            connectionName: "Tasks (anna@acme.test)",
+            action: "tasks.create",
+            requestedAt: "2026-11-17T08:00:00.000Z",
+            description: {
+              title: "Add a task",
+              complete: true,
+              fields: [
+                { input: "title", label: "Title", value: "Send contract" },
+                { input: "due", label: "Due", value: "2026-11-20T09:30:00Z" },
+              ],
+              shows: { kind: "task", title: ["title"], due: ["due"] },
+            },
+            input: JSON.stringify({
+              title: "Send contract",
+              due: "2026-11-20T09:30:00Z",
+            }),
+          })
+        ),
+        askedBy: { kind: "app" as const, name: "Deal Desk" },
+      };
+
+      // 7-field generic write: 6 summary rows + "Details · 1 more", plus a long cut field
+      // where pressing "Show more" in SummaryList unlocks Confirm without opening Details.
+      const longNotes = Array.from(
+        { length: 16 },
+        (_, index) => `Line ${index + 1}: important rollout detail for Q4.`
+      ).join("\n");
+      const sevenFieldHeld = {
+        ...heldWrite(
+          heldAction({
+            id: "hw-seven",
+            connectionName: "Linear (Acme)",
+            action: "create_issue",
+            description: {
+              title: "Create an issue",
+              complete: true,
+              fields: [
+                { input: "f1", label: "Title", value: "Fix bug" },
+                { input: "f2", label: "Notes", value: longNotes },
+                { input: "f3", label: "Team", value: "Core" },
+                { input: "f4", label: "Priority", value: "High" },
+                { input: "f5", label: "Cycle", value: "Q4" },
+                { input: "f6", label: "Area", value: "Home" },
+                { input: "f7", label: "Estimate", value: "3" },
+              ],
+            },
+            input: JSON.stringify({
+              f1: "Fix bug",
+              f2: longNotes,
+              f3: "Core",
+              f4: "High",
+              f5: "Q4",
+              f6: "Home",
+              f7: "3",
+            }),
+          })
+        ),
+        askedBy: { kind: "app" as const, name: "Triage" },
+      };
+
+      await openHome({
+        items: [emailHeld, noSourceEmail, eventHeld, taskHeld, sevenFieldHeld],
+      });
+
+      const emailCard = card(emailHeld.id);
+      const noSourceCard = card(noSourceEmail.id);
+      const eventCard = card(eventHeld.id);
+      const taskCard = card(taskHeld.id);
+      const sevenCard = card(sevenFieldHeld.id);
+
+      const confirmBeforeShowMore = off(buttonIn(sevenCard, "Confirm"));
+      await press(buttonIn(sevenCard, "Show more"));
+      const confirmAfterShowMore = off(buttonIn(sevenCard, "Confirm"));
+
+      expect({
+        emailAsked:
+          /Asked in chat “Q4 wrap-up” on Gmail \(anna@acme\.test\) at /u.test(
+            emailCard.textContent
+          ),
+        emailShowsBcc: emailCard.textContent.includes("audit@acme.test"),
+        emailHidesRedundantFrom: !emailCard.textContent.includes("From"),
+        noSourceAsked: /Asked in a chat on Gmail \(anna@acme\.test\) at /u.test(
+          noSourceCard.textContent
+        ),
+        noSourceKeepsFrom: noSourceCard.textContent.includes("From"),
+        eventAskedOtherDay:
+          /Asked by a workflow on Google Calendar \(anna@acme\.test\) on .+ at /u.test(
+            eventCard.textContent
+          ),
+        eventTimeFormatted: /Thu, Nov 19, 2:00\s*–\s*2:45\sPM/u.test(
+          eventCard.textContent
+        ),
+        eventHidesRedundantCalendar:
+          !eventCard.textContent.includes("Calendaranna"),
+        taskAsked:
+          /Asked by app “Deal Desk” on Tasks \(anna@acme\.test\) at /u.test(
+            taskCard.textContent
+          ),
+        taskDueFormatted: /Due Nov 20, 9:30\sAM UTC/u.test(
+          taskCard.textContent
+        ),
+        sevenMoreLabel: sevenCard.textContent.includes("Details · 1 more"),
+        confirmBeforeShowMore,
+        confirmAfterShowMore,
+      }).toStrictEqual({
+        emailAsked: true,
+        emailShowsBcc: true,
+        emailHidesRedundantFrom: true,
+        noSourceAsked: true,
+        noSourceKeepsFrom: true,
+        eventAskedOtherDay: true,
+        eventTimeFormatted: true,
+        eventHidesRedundantCalendar: true,
+        taskAsked: true,
+        taskDueFormatted: true,
+        sevenMoreLabel: true,
+        confirmBeforeShowMore: true,
+        confirmAfterShowMore: false,
+      });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("shows Join only while today's meeting has not ended, renders Open in Google Calendar, expands long descriptions, and shows attendee answers in the peek without fake badges", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2026-11-17T09:00:00.000Z"));
+    try {
+      const longDescription = [
+        "First agenda line for the quarterly roadmap review.",
+        "Second agenda line covering enterprise customer priorities.",
+        "Third agenda line with staffing decisions.",
+        "Fourth agenda line hidden behind Show more until pressed.",
+      ].join("\n");
+
+      const upcomingToday = briefMeeting("1", "Upcoming today", {
+        start: "2026-11-17T10:30:00.000Z",
+        end: "2026-11-17T11:15:00.000Z",
+        organizer: "Sarah Chen",
+        attendees: [
+          { name: "Sarah Chen", response: "organizer" },
+          { name: "Tom Bakker", response: "accepted" },
+          { name: "Legacy Guest", response: null },
+          { name: "Dan", response: "declined" },
+        ],
+        joinUrl: "https://meet.google.com/abc-defg-hij",
+        eventUrl: "https://www.google.com/calendar/event?eid=real1",
+        description: longDescription,
+      });
+
+      const endedToday = briefMeeting("2", "Already ended today", {
+        start: "2026-11-17T07:00:00.000Z",
+        end: "2026-11-17T08:00:00.000Z",
+        joinUrl: "https://meet.google.com/ended-call",
+        eventUrl: "https://www.google.com/calendar/event?eid=ended1",
+      });
+
+      const tomorrowCall = briefMeeting("3", "Tomorrow video call", {
+        start: "2026-11-18T10:30:00.000Z",
+        end: "2026-11-18T11:15:00.000Z",
+        joinUrl: "https://meet.google.com/tomorrow-call",
+      });
+
+      await openHome({
+        items: [upcomingToday, endedToday, tomorrowCall],
+        brief: { canMake: true },
+      });
+
+      const upcomingCard = card(upcomingToday.id);
+      const endedCard = card(endedToday.id);
+      const tomorrowCard = card(tomorrowCall.id);
+
+      const hiddenBeforeExpand = !upcomingCard.textContent.includes(
+        "Fourth agenda line hidden behind Show more"
+      );
+      await press(buttonIn(upcomingCard, "Show more"));
+      const shownAfterExpand = upcomingCard.textContent.includes(
+        "Fourth agenda line hidden behind Show more"
+      );
+
+      // Focus the attendees pill to open the HoverCard peek and read per-person answers.
+      const pill = buttonIn(upcomingCard, "Attendees: Sarah, Tom +2");
+      pill?.focus();
+      await vi.waitFor(() => {
+        expect(document.body.textContent).toContain("Legacy Guest");
+      });
+      const peekList = document.querySelector('ul[aria-label="Who comes"]');
+      const peekRows = [...(peekList?.querySelectorAll("li") ?? [])].map(
+        (li) => li.textContent?.trim() ?? ""
+      );
+
+      const openLink = upcomingCard.querySelector(
+        'a[href="https://www.google.com/calendar/event?eid=real1"]'
+      );
+
+      expect({
+        upcomingHasJoin:
+          upcomingCard.querySelector(
+            'a[href="https://meet.google.com/abc-defg-hij"]'
+          )?.textContent ?? null,
+        endedHasJoin: endedCard.querySelector("a[href*='meet.google.com']"),
+        tomorrowHasJoin: tomorrowCard.querySelector(
+          "a[href*='meet.google.com']"
+        ),
+        openLinkText: openLink?.textContent ?? null,
+        hiddenBeforeExpand,
+        shownAfterExpand,
+        peekRows,
+      }).toStrictEqual({
+        upcomingHasJoin: "Join",
+        endedHasJoin: null,
+        tomorrowHasJoin: null,
+        openLinkText: "Open in Google Calendar (opens in a new tab)",
+        hiddenBeforeExpand: true,
+        shownAfterExpand: true,
+        peekRows: [
+          "SCSarah ChenOrganizer",
+          "TBTom BakkerAccepted",
+          "LGLegacy Guest",
+          "DDanDeclined",
+        ],
+      });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 });

@@ -49,12 +49,11 @@ import * as stylex from "@stylexjs/stylex";
 import { useState } from "react";
 import type { ReactNode } from "react";
 
-import { formatSince } from "../format.ts";
+import { formatMeetingTime, formatSince } from "../format.ts";
 import { useMinute } from "../use-minute.ts";
 import { Why } from "../why-tooltip.tsx";
 import { cardStyles } from "./home-card-styles.ts";
 import type { CardAct } from "./home-card.tsx";
-import { formatMeetingTime } from "./home-event-time.ts";
 import type { HomeItem } from "./home-items.ts";
 
 // The body of an item from the person's Home brief (meeting today or
@@ -293,7 +292,7 @@ const videoProviderOf = (joinUrl: string): string | undefined => {
 /** Calendar product name for a validated event link. */
 const calendarAppOf = (eventUrl: string): string => {
   const host = URL.parse(eventUrl)?.hostname.toLowerCase() ?? "";
-  if (host === "calendar.google.com") {
+  if (host === "calendar.google.com" || host === "www.google.com") {
     return "Google Calendar";
   }
   return "Outlook";
@@ -328,8 +327,12 @@ const DetailRow = ({
   </li>
 );
 
-/** Quiet status badge for an attendee's or owner's invitation answer. */
-const AnswerBadge = ({ response }: { response: BriefAttendeeResponse }) => {
+/** Quiet status badge for a known invitation answer (none for organizer or unknown). */
+const AnswerBadge = ({
+  response,
+}: {
+  response: Exclude<BriefAttendeeResponse, "organizer">;
+}) => {
   const { t } = useLingui();
   if (response === "accepted") {
     return (
@@ -400,14 +403,16 @@ const AttendeesPill = ({
             </Text>
             {organizerName !== null && myResponse !== "organizer" ? (
               <Text as="span" color="muted" size="xs">
-                {t`Organised by ${organizerName}`}
+                {t`Organized by ${organizerName}`}
               </Text>
             ) : null}
           </div>
           <ul aria-label={t`Who comes`} {...stylex.props(styles.peekList)}>
             {attendees.map(({ name, response }) => {
               const isOrg =
-                organizerLower !== "" && name.toLowerCase() === organizerLower;
+                response === "organizer" ||
+                (organizerLower !== "" &&
+                  name.toLowerCase() === organizerLower);
               return (
                 <li key={name} {...stylex.props(styles.peekPerson)}>
                   <span {...stylex.props(styles.peekIdentity)}>
@@ -421,14 +426,16 @@ const AttendeesPill = ({
                       {isOrg ? (
                         <Text as="span" color="muted" size="xs">
                           {t({
-                            message: "Organiser",
-                            context: "who organised a calendar meeting",
+                            message: "Organizer",
+                            context: "who organized a calendar meeting",
                           })}
                         </Text>
                       ) : null}
                     </span>
                   </span>
-                  <AnswerBadge response={response} />
+                  {response === null || response === "organizer" ? null : (
+                    <AnswerBadge response={response} />
+                  )}
                 </li>
               );
             })}
@@ -470,7 +477,7 @@ const DescriptionBlock = ({ text }: { text: string }) => {
 const PeopleRow = ({ entry }: { entry: MeetingEntry }) => {
   const { t } = useLingui();
   const organizerName = entry.organizer;
-  const ownAnswer: BriefAttendeeResponse | null =
+  const ownAnswer: Exclude<BriefAttendeeResponse, "organizer"> | null =
     entry.myResponse === "pending" ||
     entry.myResponse === "tentative" ||
     entry.myResponse === "declined"
@@ -500,7 +507,7 @@ const PeopleRow = ({ entry }: { entry: MeetingEntry }) => {
           )}
         >
           <Text as="span" color="muted" size="xs">
-            {t`Organised by ${organizerName}`}
+            {t`Organized by ${organizerName}`}
           </Text>
         </span>
       ) : null}
@@ -713,9 +720,9 @@ export const HomeBriefBody = ({
   const meetingTiming =
     entry.kind === "meeting"
       ? formatMeetingTime(entry.at, entry.end, now)
-      : { when: null, length: null, proximity: null, isToday: false };
+      : { when: null, length: null, proximity: null, canJoin: false };
   const joinHref =
-    entry.kind === "meeting" && meetingTiming.isToday && entry.joinUrl !== null
+    entry.kind === "meeting" && meetingTiming.canJoin && entry.joinUrl !== null
       ? entry.joinUrl
       : null;
   return (

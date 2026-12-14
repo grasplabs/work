@@ -914,9 +914,8 @@ describe("a step's held calls", () => {
         .filter((words) => words === "Add task" || words === "Create event"),
       due: values.has("2026-02-30"),
       utc: values.has("2027-01-08T14:00:00Z"),
-      // The input's own day, with its year, and wall-clock times, never
-      // moved to the reader's zone.
-      time: /Fri, Jan 8, 2027 · 14:00:30 → 3:00\sPM Time zone: Europe\/Amsterdam/u.test(
+      // The input's own day, with its year and non-zero seconds via formatRange.
+      time: /Fri, Jan 8, 2027, 2:00:30(?:\sPM)?\s*–\s*3:00:00\sPM/u.test(
         pageText()
       ),
       place: document.querySelector("[role=img][aria-label=Where]")
@@ -1043,26 +1042,24 @@ describe("a step's held calls", () => {
       ].map((each) => each.textContent),
       subject: text.includes("Invoice INV-7"),
       body: text.includes("The invoice is attached."),
-      // Times that name seconds and their fraction, as written, and the
-      // zone the input names, as that.
-      time: text.includes(
-        "Fri, Jan 8, 2027 · 14:00:00.0000000 → 15:00:00.0000000 Time zone: UTC"
-      ),
-      // Each time beside the offset it carries, the zone named apart.
-      offset: text.includes(
-        "Sat, Jan 9, 2027 · 10:00:00 +01:00 → 11:00:00 +01:00 Time zone: America/New_York"
-      ),
+      // Formatted via shared Intl.DateTimeFormat#formatRange (":00" seconds dropped).
+      time: /Fri, Jan 8, 2027, 2:00\s*–\s*3:00\sPM/u.test(text),
+      // Offset and differing time zone shown quietly beside the formatted range.
+      offset:
+        /Sat, Jan 9, 2027, 10:00\s*–\s*11:00\sAM \+01:00 · America\/New_York/u.test(
+          text
+        ),
       place: document.querySelector("[role=img][aria-label=Where]")
         ?.nextElementSibling?.textContent,
       invited: [
         ...(document.querySelector("[role=img][aria-label=Invited]")
           ?.nextElementSibling?.firstElementChild?.children ?? []),
       ].map((each) => each.textContent),
-      // Its days as the input writes them, the end day too.
-      allDay: text.includes("Tue, Jan 12, 2027 → Thu, Jan 14, 2027"),
+      // All-day range formatted via Intl.DateTimeFormat#formatRange.
+      allDay: /Tue, Jan 12\s*–\s*Thu, Jan 14, 2027/u.test(text),
       task: text.includes("Chase Kestrel"),
-      // Its time as written, beside its day.
-      due: text.includes("Due Jan 11, 2027 00:00:00.000Z"),
+      // Formatted due date and time via shared formatDue.
+      due: /Due Jan 11, 2027, 12:00\sAM UTC/u.test(text),
     }).toStrictEqual({
       drafts: [
         "Send",

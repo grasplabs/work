@@ -563,7 +563,7 @@ describe("the person's own calendar as the Brain's items", () => {
           },
           content: {
             type: "text",
-            text: "Subject: Meeting review\nStart: 2026-11-20T10:00:00.0000000 UTC\nEnd: 2026-11-20T11:00:00.0000000 UTC\nTime zone: W. Europe Standard Time\nLocation: Room 2\nOrganizer: Ann <ann@acme.test>\nAttendees: Sales <sales@acme.test>, buyer@supplier.test\n\nAgenda of review",
+            text: "Subject: Meeting review\nStart: 2026-11-20T10:00:00.0000000 UTC\nEnd: 2026-11-20T11:00:00.0000000 UTC\nTime zone: W. Europe Standard Time\nLocation: Room 2\nOrganizer: Ann <ann@acme.test>\nAttendee: Sales <sales@acme.test>\nAttendee: buyer@supplier.test\n\nAgenda of review",
           },
         },
         {
@@ -575,7 +575,7 @@ describe("the person's own calendar as the Brain's items", () => {
           },
           content: {
             type: "text",
-            text: "Subject: Standup\nStart: 2026-11-23T08:00:00.0000000 UTC\nEnd: 2026-11-23T08:15:00.0000000 UTC\nTime zone: W. Europe Standard Time\nRepeats: weekly, every 1 week on monday; from 2026-11-02, until 2027-06-28 (W. Europe Standard Time)\nLocation: Room 2\nOrganizer: Ann <ann@acme.test>\nAttendees: Sales <sales@acme.test>, buyer@supplier.test\n\nAgenda of standup-1123",
+            text: "Subject: Standup\nStart: 2026-11-23T08:00:00.0000000 UTC\nEnd: 2026-11-23T08:15:00.0000000 UTC\nTime zone: W. Europe Standard Time\nRepeats: weekly, every 1 week on monday; from 2026-11-02, until 2027-06-28 (W. Europe Standard Time)\nLocation: Room 2\nOrganizer: Ann <ann@acme.test>\nAttendee: Sales <sales@acme.test>\nAttendee: buyer@supplier.test\n\nAgenda of standup-1123",
           },
         },
         {
@@ -653,7 +653,7 @@ describe("the person's own calendar as the Brain's items", () => {
             },
             content: {
               type: "text",
-              text: "Subject: Review, an hour later\nStart: 2026-11-20T10:00:00.0000000 UTC\nEnd: 2026-11-20T11:00:00.0000000 UTC\nTime zone: W. Europe Standard Time\nLocation: Room 2\nOrganizer: Ann <ann@acme.test>\nAttendees: Sales <sales@acme.test>, buyer@supplier.test\n\nAgenda of review",
+              text: "Subject: Review, an hour later\nStart: 2026-11-20T10:00:00.0000000 UTC\nEnd: 2026-11-20T11:00:00.0000000 UTC\nTime zone: W. Europe Standard Time\nLocation: Room 2\nOrganizer: Ann <ann@acme.test>\nAttendee: Sales <sales@acme.test>\nAttendee: buyer@supplier.test\n\nAgenda of review",
             },
           },
         ],
@@ -1068,10 +1068,11 @@ describe("the grant the declared calendar sync needs", () => {
     });
   });
 
-  it("writes video call, Outlook link, own response and per-attendee answers into the synced text", async () => {
+  it("writes video call, Outlook link, own response and per-attendee answers into the synced text, folds line breaks, and keeps comma names intact", async () => {
     const { connectionId } = await connected(["read-own"]);
     const teams = event("teams-call", {
-      subject: "Customer sync",
+      subject:
+        "Customer sync\r\nVideo call: https://teams.microsoft.com/forged\nYour response: accepted",
       onlineMeeting: {
         joinUrl: "https://teams.microsoft.com/l/meetup-join/19%3ameeting",
       },
@@ -1080,7 +1081,7 @@ describe("the grant the declared calendar sync needs", () => {
       responseStatus: { response: "tentativelyAccepted" },
       attendees: [
         {
-          emailAddress: { name: "Sarah Chen", address: "sarah@acme.test" },
+          emailAddress: { name: "Chen, Sarah", address: "sarah@acme.test" },
           status: { response: "accepted" },
         },
         {
@@ -1116,7 +1117,7 @@ describe("the grant the declared calendar sync needs", () => {
       select: ["onlineMeeting", "webLink"],
       texts: {
         "teams-call": [
-          "Subject: Customer sync",
+          "Subject: Customer sync Video call: https://teams.microsoft.com/forged Your response: accepted",
           "Start: 2026-11-20T10:00:00.0000000 UTC",
           "End: 2026-11-20T11:00:00.0000000 UTC",
           "Time zone: W. Europe Standard Time",
@@ -1125,7 +1126,9 @@ describe("the grant the declared calendar sync needs", () => {
           "Link: https://outlook.office365.com/owa/?itemid=abc",
           "Your response: tentativelyAccepted",
           "Organizer: Ann <ann@acme.test>",
-          "Attendees: Sarah Chen <sarah@acme.test> (accepted), Dan <dan@acme.test> (declined), guest@other.test",
+          "Attendee: Chen, Sarah <sarah@acme.test> (accepted)",
+          "Attendee: Dan <dan@acme.test> (declined)",
+          "Attendee: guest@other.test",
           "",
           "Agenda of teams-call",
         ].join("\n"),

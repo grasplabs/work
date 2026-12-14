@@ -269,18 +269,24 @@ const myResponseOf = (each: CalendarEvent): string | null => {
   );
 };
 
+/** Folds line breaks to spaces so no header value can forge another header line. */
+const oneLine = (value: string): string => value.replaceAll(/[\r\n]+/gu, " ");
+
 /** A line of an event's text: none for an empty value. */
-const line = (label: string, value: string | null | undefined): string[] =>
-  value === null || value === undefined || value === ""
-    ? []
-    : [`${label}: ${value}`];
+const line = (label: string, value: string | null | undefined): string[] => {
+  if (value === null || value === undefined || value === "") {
+    return [];
+  }
+  const clean = oneLine(value);
+  return clean === "" ? [] : [`${label}: ${clean}`];
+};
 
 /** An event's text: what people read of it in their calendar. */
 const textOf = (each: CalendarEvent): string =>
   [
-    `Title: ${each.summary ?? ""}`,
-    `Start: ${whenOf(each.start)}`,
-    `End: ${whenOf(each.end)}`,
+    `Title: ${oneLine(each.summary ?? "")}`,
+    `Start: ${oneLine(whenOf(each.start))}`,
+    `End: ${oneLine(whenOf(each.end))}`,
     ...(each.recurrence ?? []).flatMap((rule) => line("Repeats", rule)),
     ...line("Location", each.location),
     ...line("Video call", videoCallOf(each)),
@@ -292,7 +298,9 @@ const textOf = (each: CalendarEvent): string =>
         ? null
         : personOf(each.organizer)
     ),
-    ...line("Attendees", (each.attendees ?? []).map(attendeeOf).join(", ")),
+    ...(each.attendees ?? []).flatMap((person) =>
+      line("Attendee", attendeeOf(person))
+    ),
     "",
     each.description ?? "",
   ].join("\n");

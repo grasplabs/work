@@ -10,13 +10,13 @@ import {
 } from "@grasp-os/ui/lib/icons";
 import type { IconData } from "@grasp-os/ui/lib/icons";
 import { colors, font, size, space } from "@grasp-os/ui/lib/tokens.stylex";
-import { i18n } from "@lingui/core";
 import { Trans, useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 import { useId } from "react";
 import type { ReactNode } from "react";
 
-import { formatDay } from "../format.ts";
+import { formatDraftEventTime, formatDue } from "../format.ts";
+import { useMinute } from "../use-minute.ts";
 import {
   DetailsPanel,
   Answers,
@@ -29,7 +29,7 @@ import {
 } from "./approval-parts.tsx";
 import type { CallDecision, CardCall } from "./approval-parts.tsx";
 import { FailureLine } from "./failure-line.tsx";
-import type { EventTime, HeldDraft } from "./held-drafts.ts";
+import type { HeldDraft } from "./held-drafts.ts";
 
 // A held call shown as the thing it makes, the look of Ruben's drafts
 // (Grasp UI's EmailDraft, EventDraft and TaskDraft): one shell for the
@@ -123,42 +123,6 @@ const styles = stylex.create({
 });
 
 /**
- * An event's time, as the page's language writes it: its day, its year
- * too (the value most easily wrong), then from and to, each in UTC, the
- * frame its wall-clock times are in (held-drafts.ts). A time that names
- * seconds is written as the input writes it, so none of it is left out,
- * and each time is followed by the offset it carries. All day, its days
- * alone, its end day the input's own.
- */
-const whenOf = (from: EventTime, to: EventTime, allDay: boolean): string => {
-  const day = new Intl.DateTimeFormat(i18n.locale, {
-    weekday: "short",
-    day: "numeric",
-    month: "short",
-    year: "numeric",
-    timeZone: "UTC",
-  });
-  const clock = new Intl.DateTimeFormat(i18n.locale, {
-    timeStyle: "short",
-    timeZone: "UTC",
-  });
-  const time = ({ at, written, offset }: EventTime): string =>
-    [written ?? clock.format(at), offset]
-      .filter((part) => part !== undefined)
-      .join(" ");
-  const sameDay =
-    from.at.toISOString().slice(0, 10) === to.at.toISOString().slice(0, 10);
-  if (allDay) {
-    return sameDay
-      ? day.format(from.at)
-      : `${day.format(from.at)} → ${day.format(to.at)}`;
-  }
-  return sameDay
-    ? `${day.format(from.at)} · ${time(from)} → ${time(to)}`
-    : `${day.format(from.at)} ${time(from)} → ${day.format(to.at)} ${time(to)}`;
-};
-
-/**
  * One of an event's or a task's lines, its mark beside it: named by
  * `label` where its words alone don't say what they are (a place), else
  * hidden from a screen reader.
@@ -204,6 +168,7 @@ const People = ({ name, people }: { name: string; people: string[] }) =>
 /** What the draft holds, by its kind. */
 const Body = ({ draft }: { draft: HeldDraft }) => {
   const { t } = useLingui();
+  const now = useMinute();
   if (draft.kind === "email") {
     return (
       <>
@@ -232,15 +197,21 @@ const Body = ({ draft }: { draft: HeldDraft }) => {
     );
   }
   if (draft.kind === "event") {
-    const zone = draft.timeZone;
+    const { when, zone } = formatDraftEventTime(
+      draft.start,
+      draft.end,
+      draft.allDay,
+      draft.timeZone,
+      now
+    );
     return (
       <ul {...stylex.props(styles.lines)}>
         <Line icon={ClockIcon}>
-          {whenOf(draft.start, draft.end, draft.allDay)}
+          {when}
           {zone === undefined ? null : (
             <Text as="span" color="muted" size="sm">
               {" "}
-              <Trans>Time zone: {zone}</Trans>
+              {zone}
             </Text>
           )}
         </Line>
@@ -276,13 +247,7 @@ const Body = ({ draft }: { draft: HeldDraft }) => {
       </ul>
     );
   }
-  // A time it names is shown as written, beside its day.
-  const due =
-    draft.due === undefined
-      ? undefined
-      : [formatDay(draft.due.day), draft.due.time]
-          .filter((part) => part !== undefined)
-          .join(" ");
+  const due = draft.due === undefined ? undefined : formatDue(draft.due, now);
   return draft.due === undefined && draft.notes === undefined ? null : (
     <ul {...stylex.props(styles.lines)}>
       {due === undefined ? null : (

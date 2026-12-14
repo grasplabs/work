@@ -5,7 +5,11 @@ import type {
 } from "@grasp-os/shared/home-preferences";
 import { appIdSchema, connectionIdSchema } from "@grasp-os/shared/ids";
 import type { Identity } from "@grasp-os/shared/rpc";
-import type { BriefItem, WaitingItem } from "@grasp-os/shared/waiting";
+import type {
+  BriefItem,
+  HeldWriteItem,
+  WaitingItem,
+} from "@grasp-os/shared/waiting";
 
 // What waits, in Home's tests (home-harness.tsx): a person, an admin, a
 // write held for the person's yes from a connection of no vendor Grasp
@@ -53,7 +57,7 @@ export const heldAction = (
 /** The held write `action`, as Home's feed lists it, from a connection of any vendor's. */
 export const heldWrite = (
   action: PendingAction = heldAction()
-): WaitingItem => ({
+): HeldWriteItem => ({
   kind: "heldWrite",
   id: `heldWrite:${action.id}`,
   at,

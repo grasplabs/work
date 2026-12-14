@@ -158,8 +158,9 @@ export const homeBriefLimits = {
  */
 export const homeBriefFormat = 5;
 
-/** An attendee's invitation answer on a meeting card. */
+/** An attendee's known invitation answer on a meeting card (null when unreported). */
 export const briefAttendeeResponseSchema = z.enum([
+  "organizer",
   "accepted",
   "tentative",
   "declined",
@@ -179,10 +180,10 @@ export const briefMyResponseSchema = z.enum([
 ]);
 export type BriefMyResponse = z.output<typeof briefMyResponseSchema>;
 
-/** One attendee on a meeting card: cleaned display name and invitation answer. */
+/** One attendee on a meeting card: cleaned display name and invitation answer (null when unknown). */
 export const briefAttendeeSchema = z.strictObject({
   name: z.string().min(1).max(homeBriefLimits.maxAttendeeLength),
-  response: briefAttendeeResponseSchema,
+  response: briefAttendeeResponseSchema.nullable(),
 });
 export type BriefAttendee = z.output<typeof briefAttendeeSchema>;
 
