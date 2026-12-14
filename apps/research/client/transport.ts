@@ -18,8 +18,15 @@ import type {
 import { readResearchMetrics } from "../../web/src/interview/research-metrics.ts";
 import type { ResearchInvite } from "../../web/src/interview/research.tsx";
 
-/** What claiming a private link answers: the interview's language and deadline, and who the participant plays. */
-export type Claimed = ResearchInvite & { persona?: PersonaBrief };
+/**
+ * What claiming a private link answers: the interview's language and
+ * deadline, who the participant plays, and whether taking part means being
+ * recorded (every interview agreed to under the recorded notice).
+ */
+export type Claimed = ResearchInvite & {
+  persona?: PersonaBrief;
+  recordingRequired: boolean;
+};
 
 /**
  * How often a live call's pass is renewed. The Worker holds a call for
@@ -214,7 +221,10 @@ export const labTransport = (
         { action: "participate", input: notice, record },
         "participate"
       ),
-    /** Deletes every recording and ends the yes to recording; the interview stays. */
+    /**
+     * Deletes every recording and ends the yes to recording. Where
+     * recording is required, that withdraws: the interview ends.
+     */
     removeRecording: async () =>
       await post<{ removed: true }>("/api/interview", {
         action: "removeRecording",
@@ -256,7 +266,7 @@ export const labTransport = (
   };
 };
 
-/** The published content and whether anyone may sign up, as the Worker lists them. */
+/** Whether anyone may sign up, and for whom, as the Worker lists it. */
 export const loadCatalog = async (): Promise<ResearchCatalog> => {
   const response = await fetch("/api/catalog", {
     signal: AbortSignal.timeout(30_000),

@@ -410,7 +410,7 @@ describe("one interview's measurements", () => {
         "Stephen v1 and Stephen v2",
         "Assigned at random",
         "Off, no audio kept",
-        "The participant didn’t opt in to audio recording.",
+        "The participant didn’t opt in to audio recording, which was optional when they agreed.",
         "Not allowed",
       ].filter((words) => !text.includes(words))
     ).toStrictEqual([]);

@@ -5,7 +5,6 @@ import type {
   LabResult,
   LabRow,
   PersonaVersion,
-  ResearchContent,
   ResearchSettings,
 } from "@grasp-os/shared/interview-lab";
 import { describe, expect, it } from "vite-plus/test";
@@ -39,18 +38,6 @@ const settings: ResearchSettings = {
   retentionDays: 90,
   dailyLimit: 100,
 };
-const interviewContent: ResearchContent = {
-  slug: "interview",
-  kind: "experiment",
-  title: "Voice interview",
-  description: "Talk about your work.",
-  body: "",
-  url: "",
-  minutes: 15,
-  featured: true,
-  published: true,
-};
-
 const row: LabRow = {
   id: "94787f3f-5e86-421d-8755-175f6df5fd89",
   name: "Maya",
@@ -139,12 +126,10 @@ const research =
     {
       rows = [],
       personas = [revisionTwo, revisionOne],
-      content = [interviewContent],
       current = settings,
     }: {
       rows?: LabRow[];
       personas?: PersonaVersion[];
-      content?: ResearchContent[];
       current?: ResearchSettings;
     },
     answer: (command: LabCommand) => LabResult | null = () => null
@@ -164,7 +149,7 @@ const research =
       };
     }
     if (command.action === "research") {
-      return { type: "research", personas, content, settings: current };
+      return { type: "research", personas, settings: current };
     }
     return { type: "done" };
   };
@@ -286,6 +271,12 @@ const factRow = (words: string) => {
 const topicText = (name: string) =>
   document.querySelector(`main section[aria-label="${name}"]`)?.textContent ??
   "";
+
+// The Recording column of the interview row with this name.
+const recordingCell = (name: string) =>
+  [...document.querySelectorAll("tr")]
+    .find((each) => each.textContent.includes(name))
+    ?.querySelectorAll("td, th")[4]?.textContent;
 
 // What the page shows that `expected` lists, so one assertion names every miss.
 const missing = (shown: string, expected: string[]) =>
@@ -624,12 +615,13 @@ describe("Research", () => {
   });
 
   it("creates a personal link from a name and the configured defaults, then discards it", async () => {
+    const link = `https://research.test/interviews/${row.id}#example`;
     const page = await openAdmin("/research/interviews", {
       manageInterview: research({}, (command) =>
         command.action === "create"
           ? {
               type: "created",
-              url: "https://interviews.test/#example",
+              url: link,
               id: row.id,
             }
           : null
@@ -653,11 +645,9 @@ describe("Research", () => {
     });
     expect(page.text()).toContain("Personal link ready");
     await press("Copy link");
-    await expect(navigator.clipboard.readText()).resolves.toBe(
-      "https://interviews.test/#example"
-    );
+    await expect(navigator.clipboard.readText()).resolves.toBe(link);
     await press("Done");
-    expect(page.html()).not.toContain("https://interviews.test/#example");
+    expect(page.html()).not.toContain(link);
   });
 
   it("filters interviews by persona and version and offers no invite while paused", async () => {
@@ -691,6 +681,91 @@ describe("Research", () => {
     await choose('select[aria-label="Filter by persona"]', "");
     await choose('select[aria-label="Filter by version"]', "Stephen v2");
     expect(page.main()).not.toContain("Maya");
+  });
+
+  it("says per interview whether recording is required and how much audio it kept", async () => {
+    await openAdmin("/research/interviews", {
+      manageInterview: research({
+        rows: [
+          {
+            ...row,
+            id: "a1000000-0000-4000-8000-000000000011",
+            name: "Ana",
+            recordingRequired: true,
+            recordedMs: 540_000,
+          },
+          { ...row, id: "a1000000-0000-4000-8000-000000000012", name: "Ben" },
+          {
+            ...row,
+            id: "a1000000-0000-4000-8000-000000000013",
+            name: "Cas",
+            recordingRequired: true,
+            status: "started",
+            completedAt: null,
+            recordedMs: 0,
+          },
+          {
+            ...row,
+            id: "a1000000-0000-4000-8000-000000000014",
+            name: "Dee",
+            recordingRequired: true,
+            status: "invited",
+            completedAt: null,
+          },
+        ],
+      }),
+    });
+    expect(["Ana", "Ben", "Cas", "Dee"].map(recordingCell)).toStrictEqual([
+      "Required · 9 min of audio",
+      "Optional · no audio kept",
+      "Required · no audio yet",
+      "Required",
+    ]);
+  });
+
+  it("keeps the transcript of an interview its participant ended by removing the required recording, and lets staff delete it", async () => {
+    const actions: string[] = [];
+    const page = await openAdmin(`/research/interviews?interview=${row.id}`, {
+      manageInterview: research({}, (command) => {
+        if (command.action === "read") {
+          return {
+            type: "detail",
+            interview: {
+              ...interview,
+              recordingRequired: true,
+              status: "started",
+              completedAt: null,
+              configuration: {
+                promptVersion: "prompt 3",
+                model: "model",
+                voice: "Ruth",
+                conversationSettings: "",
+                rubricRevision: "rubric 1",
+                activeVersions: ["Stephen v1"],
+                assignmentMode: "manual",
+                recordingEnabled: true,
+                trainingAllowed: false,
+              },
+            },
+          };
+        }
+        if (command.action === "delete") {
+          actions.push(command.action);
+          return { type: "done" };
+        }
+        return null;
+      }),
+    });
+    expect(
+      missing(page.main(), [
+        "Removed by the participant, which ended the interview",
+        "The transcript stays until the interview is deleted.",
+        "Who signs off?",
+      ])
+    ).toStrictEqual([]);
+    await press("Delete interview");
+    await press("Delete interview");
+    expect(actions).toStrictEqual(["delete"]);
   });
 
   it("shows personal suggestions alongside the participant’s facts without a persona score", async () => {
@@ -827,7 +902,7 @@ describe("Research", () => {
     expect(
       missing(page.main(), [
         "Enrollment closed",
-        "Configure email and Turnstile",
+        "Configure email, Turnstile and audio storage",
       ])
     ).toStrictEqual([]);
   });
@@ -894,49 +969,6 @@ describe("Research", () => {
     ]);
   });
 
-  it("starts a fresh draft after cancelling a new publication", async () => {
-    await openAdmin("/research/content", { manageInterview: research({}) });
-    await press("New content");
-    await type('input[name="slug"]', "a-survey");
-    await choose('select[name="kind"]', "survey");
-    await press("Cancel");
-    await press("New content");
-    expect({
-      slug: document.querySelector<HTMLInputElement>('input[name="slug"]')
-        ?.value,
-      kind: selectOf('select[name="kind"]').value,
-    }).toStrictEqual({ slug: "", kind: "paper" });
-  });
-
-  it("edits published content against what was read and keeps the interview's slug and kind", async () => {
-    const saved: LabCommand[] = [];
-    await openAdmin("/research/content", {
-      manageInterview: research({}, (command) => {
-        if (command.action === "saveContent") {
-          saved.push(command);
-          return { type: "done" };
-        }
-        return null;
-      }),
-    });
-    await press("Edit Voice interview");
-    expect({
-      slug: document
-        .querySelector('input[name="slug"]')
-        ?.hasAttribute("readonly"),
-      kind: selectOf('select[name="kind"]').disabled,
-    }).toStrictEqual({ slug: true, kind: true });
-    await type('input[name="title"]', "Talk to Stephen");
-    await press("Save");
-    expect(saved).toStrictEqual([
-      {
-        action: "saveContent",
-        content: { ...interviewContent, title: "Talk to Stephen" },
-        expected: interviewContent,
-      },
-    ]);
-  });
-
   it("recovers a failed read without offering an unconfigured interview", async () => {
     let available = false;
     const page = await openAdmin("/research/interviews", {
@@ -955,7 +987,6 @@ describe("Research", () => {
           : {
               type: "research",
               personas: [],
-              content: [],
               settings,
             };
       },

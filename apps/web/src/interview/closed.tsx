@@ -293,11 +293,15 @@ export const DeleteInterview = ({
   onDelete: () => void;
   /** Withdrawing instead, while they still take part. */
   onWithdraw?: () => void;
-  /** A research interview they agreed to record: deleting only the recordings instead. */
+  /**
+   * A research interview they agreed to record: deleting only the recordings instead. Where the
+   * interview needs recording, that ends their taking part.
+   */
   onRemoveRecording?: (() => void) | undefined;
 }) => {
   const { t } = useLingui();
   const research = useResearch();
+  const recordingRequired = research?.recordingRequired === true;
   const [asking, setAsking] = useState(false);
   return (
     <>
@@ -342,7 +346,9 @@ export const DeleteInterview = ({
             </AlertDialogDescription>
             {onRemoveRecording === undefined ? null : (
               <AlertDialogDescription>
-                {t`Or delete only the recordings: recording stops, and your interview stays.`}
+                {recordingRequired
+                  ? t`Or stop taking part: the conversation and recording stop, and Grasp deletes every recording. Your transcript stays until you delete your interview.`
+                  : t`Or delete only the recordings: recording stops, and your interview stays.`}
               </AlertDialogDescription>
             )}
             {research !== null || onWithdraw === undefined ? null : (
@@ -360,7 +366,9 @@ export const DeleteInterview = ({
             )}
             {onRemoveRecording === undefined ? null : (
               <AlertDialogAction onClick={onRemoveRecording} variant="outline">
-                {t`Delete recordings only`}
+                {recordingRequired
+                  ? t`Stop taking part instead`
+                  : t`Delete recordings only`}
               </AlertDialogAction>
             )}
             <AlertDialogAction onClick={onDelete} variant="destructive">

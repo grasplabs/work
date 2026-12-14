@@ -1,7 +1,7 @@
 import { useSyncExternalStore } from "react";
 import type { MouseEvent } from "react";
 
-// Moving between the portal's pages without loading it again: the address
+// Moving between the site's pages without loading it again: the address
 // changes through the History API, and a page that opens after such a move
 // puts focus on its title, so a screen reader starts reading there.
 
@@ -21,7 +21,7 @@ const subscribe = (notify: () => void) => {
 export const useAddress = (): string =>
   useSyncExternalStore(subscribe, () => location.pathname + location.search);
 
-/** Whether the page on screen was reached by a move inside the portal. */
+/** Whether the page on screen was reached by a move inside the site. */
 export const reachedByMove = (): boolean => navigated;
 
 export const go = (path: string): void => {
@@ -31,7 +31,7 @@ export const go = (path: string): void => {
   window.scrollTo({ top: 0 });
 };
 
-/** A link's own click, kept inside the portal unless the person asked for a new tab or window. */
+/** A link's own click, kept inside the site unless the person asked for a new tab or window. */
 export const follow = (event: MouseEvent<HTMLAnchorElement>): void => {
   if (
     event.button !== 0 ||

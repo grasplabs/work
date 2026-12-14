@@ -83,8 +83,14 @@ import {
   resumed,
   timeUpSecondsLeft,
 } from "./progress.ts";
-import { primeRecording } from "./research-audio.ts";
-import { RecordingSign, ResearchConsent, useResearch } from "./research.tsx";
+import { primeRecording, useRecordingStatus } from "./research-audio.ts";
+import {
+  RecordingHeld,
+  recordingHold,
+  RecordingSign,
+  ResearchConsent,
+  useResearch,
+} from "./research.tsx";
 import type { Research } from "./research.tsx";
 import { RoleAgain, RoleBriefing } from "./role.tsx";
 import { SoundCheck } from "./sound-check.tsx";
@@ -418,6 +424,34 @@ const Withdrawn = ({
 };
 
 /**
+ * They stopped the recording an interview needs, which ended their taking
+ * part: the recordings are deleted, the transcript stays until they
+ * delete the interview or it expires, and nothing resumes it.
+ */
+const LeftResearch = ({
+  until,
+  readOnly,
+}: {
+  until: string;
+  readOnly: boolean;
+}) => {
+  const { t } = useLingui();
+  return (
+    <Page>
+      <Words
+        line={
+          readOnly
+            ? t`Grasp deleted the recordings of your interview. Your transcript is kept until ${until}.`
+            : t`Grasp deleted the recordings of your interview. Your transcript is kept until ${until}, unless you delete your interview first.`
+        }
+        live
+        title={t`You stopped taking part`}
+      />
+    </Page>
+  );
+};
+
+/**
  * Whether they picked their language on this visit. A new language remounts the
  * whole page, so the pick lives outside it, or they would be asked again.
  */
@@ -620,6 +654,7 @@ const BeforeTalk = ({
           <ResearchConsent
             expiresAt={research.expiresAt}
             recordingAvailable={research.recording?.available === true}
+            recordingRequired={research.recordingRequired === true}
             asking={asking}
             refusal={refusal}
             onAgree={(record) => {
@@ -869,6 +904,8 @@ const endedAs = ({
   removingDeleted,
   withdrawn,
   removingWithdrawn,
+  left,
+  closes,
   closed,
   readOnly,
   feedback,
@@ -879,6 +916,9 @@ const endedAs = ({
   removingDeleted: boolean;
   withdrawn: boolean;
   removingWithdrawn: boolean;
+  /** They stopped the recording a research interview needs (`ResearchRecording.ended`). */
+  left: boolean;
+  closes: string;
   closed: boolean;
   readOnly: boolean;
   feedback: string | null;
@@ -889,6 +929,9 @@ const endedAs = ({
   }
   if (withdrawn) {
     return <Withdrawn readOnly={readOnly} removing={removingWithdrawn} />;
+  }
+  if (left) {
+    return <LeftResearch readOnly={readOnly} until={closes} />;
   }
   if (closed) {
     return <Over />;
@@ -1069,6 +1112,60 @@ const opensPaused = (progress: InterviewProgress): boolean =>
   !atEnd(progress) &&
   (inLab() || (progress.mode !== "type" && soundHeldBack()));
 
+/** Whether the link takes what they say on this page: still taking part, and not deleted or deleting. */
+const linkTakes = (
+  session: InterviewSession,
+  withdrawn: boolean,
+  tookPart: boolean,
+  deleted: "no" | "deleting" | "yes"
+): boolean => stillTakes(session, withdrawn || tookPart) && deleted === "no";
+
+/** They stopped the recording this research interview needs: their taking part is over. */
+const tookPartUntilStopped = (research: Research | null): boolean =>
+  research?.recording?.ended === true;
+
+/**
+ * An interview that needs recording never goes on unrecorded: while it
+ * doesn't record, the screen that says so and lets them try again, in
+ * place of the conversation, whose clock stops as on a pause. Trying again
+ * carries on from it. `held` is null while nothing holds it; `talking`,
+ * whether they are in the conversation now, all of it counted.
+ */
+const useHeldForRecording = (
+  progress: InterviewProgress,
+  deleting: boolean,
+  inTalkUnheld: boolean
+): { held: ReactNode; talking: boolean } => {
+  const recording = useResearch()?.recording;
+  const status = useRecordingStatus();
+  const hold =
+    deleting || progress.person === "completed"
+      ? null
+      : recordingHold(recording, status);
+  useEffect(() => {
+    if (hold !== null && inTalkUnheld) {
+      pauseNow();
+    }
+  }, [hold, inTalkUnheld]);
+  if (hold === null || recording === undefined) {
+    return { held: null, talking: inTalkUnheld };
+  }
+  const held = (
+    <RecordingHeld
+      hold={hold}
+      onRetry={() => {
+        // Held on its way, the conversation goes on from this press, as from a pause.
+        if (inTalkUnheld) {
+          pressedToTalk();
+          carryOn();
+        }
+      }}
+      recording={recording}
+    />
+  );
+  return { held, talking: false };
+};
+
 /** The interview on the link, held on this device. */
 export const InterviewPage = ({ session }: { session: InterviewSession }) => {
   const progress = useProgress();
@@ -1100,10 +1197,15 @@ export const InterviewPage = ({ session }: { session: InterviewSession }) => {
       ? formatDay(session.closes)
       : formatDateTime(research.expiresAt);
   const { readOnly } = session;
-  const talking = inTalkNow(
+  const tookPart = tookPartUntilStopped(research);
+  const { held, talking } = useHeldForRecording(
     progress,
-    stopped || gone !== null,
-    stillTakes(session, withdrawn) && deleted === "no"
+    deleted !== "no",
+    inTalkNow(
+      progress,
+      stopped || gone !== null,
+      linkTakes(session, withdrawn, tookPart, deleted)
+    )
   );
   const { guiding, asking } = useTalkingAt(progress, talking);
   const { left, timeUp } = useClock(progress, asking);
@@ -1180,6 +1282,8 @@ export const InterviewPage = ({ session }: { session: InterviewSession }) => {
     removingDeleted,
     withdrawn,
     removingWithdrawn: removing,
+    left: tookPart,
+    closes,
     closed: session.closed,
     readOnly,
     feedback,
@@ -1188,6 +1292,8 @@ export const InterviewPage = ({ session }: { session: InterviewSession }) => {
   let stage: ReactNode;
   if (ended !== null) {
     stage = ended;
+  } else if (held !== null) {
+    stage = held;
   } else if (gone !== null) {
     stage = <Gone closes={closes} how={gone} name={session.name} />;
   } else if (stopped) {

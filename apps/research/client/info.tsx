@@ -1,50 +1,12 @@
 import { Text } from "@grasp-os/ui/components/text";
-import { Trans, useLingui } from "@lingui/react/macro";
+import { useLingui } from "@lingui/react/macro";
 
 import type { InfoPage } from "./routes.ts";
-import { interviewPath } from "./routes.ts";
-import { Hero, PageLink, PageTitle, Prose, Section } from "./site.tsx";
+import { Hero, PageTitle, Prose, Section } from "./site.tsx";
 
 // The pages about the research itself. Each says only what the interview
 // does today: the providers, what is kept, for how long, and who reads it.
 // Keep them in step with the consent screen (web's interview/research.tsx).
-
-const About = () => {
-  const { t } = useLingui();
-  return (
-    <>
-      <Hero>
-        <PageTitle>{t`About Grasp Research`}</PageTitle>
-        <Text size="lg">
-          {t`Grasp builds AI that learns how a company works by talking with its people. Grasp Research is where we test that work in the open and share what we learn.`}
-        </Text>
-      </Hero>
-      <Section title={t`What you’ll find here`}>
-        <Prose>
-          <Text>
-            {t`Experiments you can take part in, and the studies, papers and other resources that come out of them. Each says what it is, how long it takes and what happens with what you share.`}
-          </Text>
-          <Text>
-            <Trans>
-              The first experiment is a spoken{" "}
-              <PageLink to={interviewPath} variant="underline">
-                interview with Stephen
-              </PageLink>
-              , Grasp’s AI interviewer.
-            </Trans>
-          </Text>
-        </Prose>
-      </Section>
-      <Section title={t`Contact`}>
-        <Prose>
-          <Text>
-            {t`Questions about the research, or about your own interview: info@joingrasp.com.`}
-          </Text>
-        </Prose>
-      </Section>
-    </>
-  );
-};
 
 const Methodology = () => {
   const { t } = useLingui();
@@ -75,7 +37,7 @@ const Methodology = () => {
             {t`For newer roles, an AI review estimates how closely the answers followed the role and its style, how each fact came up and whether Stephen’s notes match what was said. Only Grasp researchers see these estimates. They can be wrong and are never used to judge you.`}
           </Text>
           <Text>
-            {t`Grasp researchers use results, feedback and transcripts to compare interviewer versions over time. If the review can’t give a score, we leave it blank.`}
+            {t`Grasp researchers use results, feedback, transcripts and recordings to compare interviewer versions over time. If the review can’t give a score, we leave it blank.`}
           </Text>
         </Prose>
       </Section>
@@ -116,23 +78,26 @@ const Privacy = () => {
       <Section title={t`Recordings`}>
         <Prose>
           <Text>
-            {t`Grasp keeps no audio unless you choose to be recorded, a separate choice next to your agreement that is off until you turn it on. Grasp records both voices during the interview. Muting stops recording your microphone. Stephen’s voice is still recorded. The sound check, guide and pauses are excluded. A sign shows while recording is on.`}
+            {t`Taking part means being recorded: you agree to it with the rest of the interview. Grasp records both voices during the interview. Muting stops recording your microphone. Stephen’s voice is still recorded. The sound check, guide and pauses are excluded. A sign shows while recording is on.`}
           </Text>
           <Text>
             {t`Recordings are stored privately in the EU. Only Grasp researchers listen to them, to check the quality of the interview. They are never used to train AI models and never shared outside Grasp.`}
           </Text>
           <Text>
-            {t`You can stop recording at any time from your private link. That deletes every recording of your interview and records nothing more, while your interview stays. Deleting your interview deletes its recordings too.`}
+            {t`You can stop recording at any time from your private link. That withdraws you from the interview: it ends, and Grasp deletes every recording of it. Your transcript is kept until you delete your interview, at most until the date you saw when you agreed. Deleting your interview deletes its recordings too.`}
+          </Text>
+          <Text>
+            {t`If you agreed to your interview before recording became part of taking part, your choice stands: Grasp records only if you turned recording on, and stopping it deletes the recordings while your interview goes on.`}
           </Text>
         </Prose>
       </Section>
       <Section title={t`How long it’s kept`}>
         <Prose>
           <Text>
-            {t`Grasp keeps your interview, feedback, review notes, measurements and any recordings, and your email address if you gave one, for a fixed period of up to one year, then deletes them. You see the exact date before you agree. An invite nobody agrees to is deleted within 30 days.`}
+            {t`Grasp keeps your interview, feedback, review notes, measurements and recordings, and your email address if you gave one, for a fixed period of up to one year, then deletes them. You see the exact date before you agree. An invite nobody agrees to is deleted within 30 days.`}
           </Text>
           <Text>
-            {t`You can delete your interview at any time from your private link. That withdraws your consent. Backups may keep a copy for up to 30 days after deletion.`}
+            {t`You can delete your interview at any time from your private link, recordings and all. That withdraws your consent. Backups may keep a copy for up to 30 days after deletion.`}
           </Text>
         </Prose>
       </Section>
@@ -147,12 +112,5 @@ const Privacy = () => {
   );
 };
 
-export const Info = ({ name }: { name: InfoPage }) => {
-  if (name === "about") {
-    return <About />;
-  }
-  if (name === "methodology") {
-    return <Methodology />;
-  }
-  return <Privacy />;
-};
+export const Info = ({ name }: { name: InfoPage }) =>
+  name === "methodology" ? <Methodology /> : <Privacy />;

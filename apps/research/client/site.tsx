@@ -1,11 +1,9 @@
-import type { ResearchContent } from "@grasp-os/shared/interview-lab";
-import { Badge } from "@grasp-os/ui/components/badge";
 import { Heading } from "@grasp-os/ui/components/heading";
 import type { HeadingSize } from "@grasp-os/ui/components/heading";
 import { Link } from "@grasp-os/ui/components/link";
 import { Separator } from "@grasp-os/ui/components/separator";
 import { Text } from "@grasp-os/ui/components/text";
-import { ArrowLeftIcon, Icon } from "@grasp-os/ui/lib/icons";
+import { Icon } from "@grasp-os/ui/lib/icons";
 import {
   colors,
   font,
@@ -15,7 +13,6 @@ import {
   space,
 } from "@grasp-os/ui/lib/tokens.stylex";
 import { iconVars } from "@grasp-os/ui/lib/vars.stylex";
-import { plural } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 import { useEffect } from "react";
@@ -26,13 +23,13 @@ import { LightDarkButton } from "../../web/src/frame/light-dark-button.tsx";
 import { DitherOver } from "../../web/src/interview/frame.tsx";
 import { LanguagePicker } from "../../web/src/onboarding/language-picker.tsx";
 import { follow, reachedByMove } from "./router.ts";
-import { paragraphsOf } from "./routes.ts";
-import { kindWords } from "./words.ts";
+import { interviewPath } from "./routes.ts";
 
-// The portal's frame: Grasp's mark and the site's name at the top start,
+// The site's frame: Grasp's mark and the site's name at the top start,
 // the language and light or dark at the top end, as on the interview's own
-// screens (the same light or dark choice); one readable column; and a footer with the pages about the
-// research itself. The page scrolls as a document, so it prints as one.
+// screens (the same light or dark choice); one readable column; and a
+// footer with the sign-up and the pages about the research. The page
+// scrolls as a document, so it prints as one.
 
 /** The name of the site. A name, the same in every language. */
 export const siteName = "Grasp Research";
@@ -41,12 +38,6 @@ const siteWord = "Research";
 const PRINT = "@media print";
 
 const styles = stylex.create({
-  meta: {
-    display: "flex",
-    flexWrap: "wrap",
-    alignItems: "center",
-    gap: space["2"],
-  },
   site: {
     display: "flex",
     flexDirection: "column",
@@ -133,7 +124,7 @@ const styles = stylex.create({
   },
 });
 
-/** A link to another page of the portal, kept inside it. */
+/** A link to another page of the site, kept inside it. */
 export const PageLink = ({
   to,
   variant = "plain",
@@ -207,7 +198,12 @@ export const Site = ({ children }: { children: ReactNode }) => {
   return (
     <div {...stylex.props(styles.site)}>
       <header {...stylex.props(styles.bar)}>
-        <Link href="/" variant="plain" onClick={follow} aria-label={siteName}>
+        <Link
+          href={interviewPath}
+          variant="plain"
+          onClick={follow}
+          aria-label={siteName}
+        >
           <span {...stylex.props(styles.brand)}>
             <Icon icon={GraspLogo} />
             {siteWord}
@@ -223,8 +219,7 @@ export const Site = ({ children }: { children: ReactNode }) => {
         <Separator />
         <nav aria-label={t`About the research`}>
           <div {...stylex.props(styles.links)}>
-            <PageLink to="/">{t`All research`}</PageLink>
-            <PageLink to="/about">{t`About`}</PageLink>
+            <PageLink to={interviewPath}>{t`Take part`}</PageLink>
             <PageLink to="/methodology">{t`Methodology`}</PageLink>
             <PageLink to="/privacy">{t`Privacy`}</PageLink>
             <Link href="mailto:info@joingrasp.com" variant="plain">
@@ -237,53 +232,5 @@ export const Site = ({ children }: { children: ReactNode }) => {
         </Text>
       </footer>
     </div>
-  );
-};
-
-/** A piece's kind, and how long it takes when it says. */
-export const Meta = ({
-  content,
-  children,
-}: {
-  content: ResearchContent;
-  children?: ReactNode;
-}) => {
-  const { i18n } = useLingui();
-  return (
-    <div {...stylex.props(styles.meta)}>
-      <Badge variant="secondary">{i18n._(kindWords[content.kind].one)}</Badge>
-      {content.minutes > 0 ? (
-        <Text as="span" size="sm" color="muted">
-          {plural(content.minutes, {
-            one: "About # minute",
-            other: "About # minutes",
-          })}
-        </Text>
-      ) : null}
-      {children}
-    </div>
-  );
-};
-
-/** The way back to everything, at the top of a piece's page. */
-export const Back = () => {
-  const { t } = useLingui();
-  return (
-    <PageLink to="/">
-      <Icon icon={ArrowLeftIcon} />
-      {t`All research`}
-    </PageLink>
-  );
-};
-
-/** A piece's own words: plain text in paragraphs, never markup. */
-export const Body = ({ body }: { body: string }) => {
-  const paragraphs = paragraphsOf(body);
-  return paragraphs.length === 0 ? null : (
-    <Prose>
-      {paragraphs.map((paragraph) => (
-        <Text key={paragraph}>{paragraph}</Text>
-      ))}
-    </Prose>
   );
 };

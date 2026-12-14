@@ -148,20 +148,36 @@ export const wavOf = (base64: string): Blob | null => {
     : null;
 };
 
-/** What an interview's audio consent says, and what is kept of it. */
+/**
+ * What an interview's audio consent says, and what is kept of it. A new
+ * interview requires recording to take part; one whose participant
+ * accepted the earlier optional notice keeps that opt-in and its terms.
+ */
 export type RecordingState =
   /** Held before audio could be recorded: its record says nothing. */
   | { kind: "unknown" }
-  /** The participant didn't opt in, or opted out on a later notice. */
+  /** Optional recording the participant didn't opt in to. */
   | { kind: "declined" }
-  /** The participant opted in, then removed the recording. */
-  | { kind: "removed" }
-  | { kind: "kept"; consentedAt: number; session: Session };
+  /** Required, but the participant hasn't agreed to the current notice yet. */
+  | { kind: "awaiting" }
+  /**
+   * The participant removed the recording. A required one ended the
+   * interview: its transcript stays until it is deleted.
+   */
+  | { kind: "removed"; required: boolean }
+  | {
+      kind: "kept";
+      required: boolean;
+      consentedAt: number;
+      session: Session;
+    };
 
 export const recordingOf = (interview: LabDetail): RecordingState => {
+  const required = interview.recordingRequired === true;
   if (interview.recording !== undefined) {
     return {
       kind: "kept",
+      required,
       consentedAt: interview.recording.consentedAt,
       session: sessionOf(interview.recording.clips),
     };
@@ -171,9 +187,28 @@ export const recordingOf = (interview: LabDetail): RecordingState => {
   }
   // The configuration keeps the first opt-in; removing the recording
   // takes away only the consent and the audio.
-  return interview.configuration.recordingEnabled
-    ? { kind: "removed" }
-    : { kind: "declined" };
+  if (interview.configuration.recordingEnabled) {
+    return { kind: "removed", required };
+  }
+  return required ? { kind: "awaiting" } : { kind: "declined" };
+};
+
+/**
+ * How many timed transcript lines were saved near recorded audio, of how
+ * many could be: a rough sign of what the audio misses, never proof that
+ * it covers a line. Null when no line is timed.
+ */
+export const linesNearAudio = (
+  session: Session,
+  lineTimes: readonly (number | null)[],
+  lines: readonly { removed?: boolean }[]
+): { near: number; timed: number } | null => {
+  const timed = lineTimes.filter(
+    (time, line) => time !== null && lines[line]?.removed !== true
+  ).length;
+  return timed === 0
+    ? null
+    : { near: marksOf(session, lineTimes, lines).length, timed };
 };
 
 /** How the clips' channels were recorded, in words. */

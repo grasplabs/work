@@ -1,6 +1,6 @@
 /** The lab in the admin's local Worker tests and browser journeys. */
 export const labSettings = {
-  LAB_ORIGIN: "https://interviews.test",
+  LAB_ORIGIN: "https://research.test",
   LAB_AGENTS: JSON.stringify({
     recordingEnabled: false,
     providerRetentionDays: 30,

@@ -26,7 +26,10 @@ test("staff create a persona, issue one personal link for it, find the participa
   await dialog.getByLabel("Variant").selectOption("reserved");
   await dialog.getByLabel("Participant name").fill(name);
   await dialog.getByRole("button", { name: "Create link" }).click();
-  await expect(dialog.getByLabel("Personal link")).toHaveValue(/^https:\/\//u);
+  // The interview's own address, its token only in the fragment.
+  await expect(dialog.getByLabel("Personal link")).toHaveValue(
+    /^https:\/\/research\.test\/interviews\/[\da-f-]{36}#[\w-]{43}$/u
+  );
   await dialog.getByRole("button", { name: "Done" }).click();
   await page.getByRole("searchbox", { name: "Search interviews" }).fill(name);
   const participant = page.getByRole("link", { name: `Open ${name}` });

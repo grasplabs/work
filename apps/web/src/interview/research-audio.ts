@@ -32,10 +32,18 @@ export const useRecordingStatus = (): Status =>
 
 // Revocation invalidates even a setup still waiting for the worklet, and
 // completions from a previous consent can never change the next one's state.
+// A retry after a failure (`retryRecording`) is a consent of its own too.
 interface Consent {
   upload: Upload;
+  /**
+   * The interview can't go on without its audio: a capture that can't
+   * start or stops working fails it (status `failed`), and the page pauses.
+   */
+  required: boolean;
   pending: number;
   cancel?: () => void;
+  /** Ends the running capture as `stop` does: its last clip is sent. */
+  finish?: () => void;
   /**
    * The audio every capture under this consent runs in: one, as iOS Safari
    * starts an AudioContext only in a press (`primeRecording`), and a
@@ -63,16 +71,82 @@ const release = (owner: Consent) => {
   }
 };
 
+/** Told whenever a consent's uploads settle: what `recordingSaved` waits on. */
+const settled = new Set<() => void>();
+const tellSettled = () => {
+  for (const waiter of settled) {
+    waiter();
+  }
+};
+
 let consent: Consent | null = null;
-export const configureRecording = (upload: Upload | null): void => {
-  if (consent?.upload === upload) {
+/**
+ * Records with `upload` from now on, or nothing (null). `required`: the
+ * interview can't go on unrecorded (see `Consent.required`).
+ */
+export const configureRecording = (
+  upload: Upload | null,
+  required = false
+): void => {
+  if (consent && consent.upload === upload) {
+    consent.required = required;
     return;
   }
   if (consent) {
     release(consent);
   }
-  consent = upload && { upload, pending: 0 };
+  consent = upload && { upload, required, pending: 0 };
   publish(upload ? "ready" : "off");
+  tellSettled();
+};
+
+/** Whether the yes to recording holds that the interview isn't held without it. */
+export const recordingRequired = (): boolean => consent?.required === true;
+
+/**
+ * On their press to try again after the recording failed: a fresh start
+ * under the same yes. What the failed one still had in flight can no
+ * longer change it. The page then readies the audio (`primeRecording`).
+ */
+export const retryRecording = (): void => {
+  if (consent && status === "failed") {
+    const { upload, required } = consent;
+    release(consent);
+    consent = { upload, required, pending: 0 };
+    publish("ready");
+    tellSettled();
+  }
+};
+
+/**
+ * Before the interview counts as complete, once its capture stopped (a
+ * running one is stopped here): whether every clip was saved. Waits for
+ * the uploads still in flight; false once any failed. True whenever the
+ * recording isn't required, without waiting.
+ */
+export const recordingSaved = async (): Promise<boolean> => {
+  const owner = consent;
+  if (owner?.required !== true) {
+    return true;
+  }
+  owner.finish?.();
+  const done = () =>
+    owner !== consent || status === "failed" || owner.pending === 0;
+  if (!done()) {
+    const { promise, resolve } = Promise.withResolvers<null>();
+    const waiter = () => {
+      if (done()) {
+        resolve(null);
+      }
+    };
+    settled.add(waiter);
+    try {
+      await promise;
+    } finally {
+      settled.delete(waiter);
+    }
+  }
+  return owner === consent && status !== "failed";
 };
 
 /** The consent's audio, made and asked to run now; in a press, that is what lets it run. */
@@ -114,6 +188,7 @@ const fail = (owner: Consent) => {
   if (owner === consent) {
     release(owner);
     publish("failed");
+    tellSettled();
   }
 };
 
@@ -140,6 +215,7 @@ const saveClip = async (
     if (owner === consent && !owner.pending && status === "saving") {
       publish("ready");
     }
+    tellSettled();
   }
 };
 
@@ -170,13 +246,27 @@ const agentTrack = async (conversation: object) => {
   };
 };
 
+/**
+ * Records the conversation in stereo, them left and the agent right, under
+ * the consent there is; null without one, after a failure, or while
+ * another capture runs (which, when required, fails the recording).
+ * `failedNow` is told when this capture or its uploads fail.
+ */
 export const recordVoice = (
   conversation: object,
   pass: string,
-  initiallyMuted: boolean
+  initiallyMuted: boolean,
+  failedNow?: () => void
 ) => {
   const owner = consent;
-  if (!owner || status === "failed" || owner.cancel) {
+  if (!owner || status === "failed") {
+    return null;
+  }
+  if (owner.cancel) {
+    // Two conversations never share one recording: a required one can't tell whose audio it is.
+    if (owner.required) {
+      fail(owner);
+    }
     return null;
   }
   let context: AudioContext | undefined;
@@ -186,13 +276,23 @@ export const recordVoice = (
   // An intentional discard invalidates this call's outstanding uploads.
   // A normal stop still needs to report an unsaved final clip.
   let discarded = false;
-  const uploadFailed = () => {
-    if (!discarded) {
+  /** Fails the recording under this consent, if it still is the one there is. */
+  const lost = () => {
+    if (owner === consent) {
       fail(owner);
+      failedNow?.();
     }
   };
+  const uploadFailed = () => {
+    if (!discarded) {
+      lost();
+    }
+  };
+  /** Both channels run through the recorder: true at its first frames, false if it ends first. */
+  const started = Promise.withResolvers<boolean>();
   let muted = initiallyMuted;
   let clips: ReturnType<typeof stereoClips> | undefined;
+  let flowing = false;
   const lifetime = new AbortController();
   let waiting: number | undefined;
   let watchdog: number | undefined;
@@ -205,7 +305,9 @@ export const recordVoice = (
     remote?.disconnect();
     microphone?.disconnect();
     owner.cancel = undefined;
+    owner.finish = undefined;
     clips = undefined;
+    started.resolve(false);
     // The consent's audio stays for the next capture (a retry, Continue): released with it.
   };
   owner.cancel = cancel;
@@ -213,10 +315,21 @@ export const recordVoice = (
   const failed = () => {
     if (active()) {
       const last = clips;
-      fail(owner);
+      lost();
       last?.flush();
     }
   };
+  const stop = () => {
+    if (active()) {
+      const last = clips;
+      cancel();
+      last?.flush();
+      if (status !== "failed") {
+        publish(owner.pending ? "saving" : "ready");
+      }
+    }
+  };
+  owner.finish = stop;
   const heartbeat = () => {
     window.clearTimeout(watchdog);
     watchdog = window.setTimeout(failed, 10_000);
@@ -294,6 +407,12 @@ export const recordVoice = (
                 clips?.append(data[0], data[1]);
                 // oxlint-disable-next-line unicorn/require-post-message-target-origin -- a MessagePort takes no origin
                 node.port.postMessage(null);
+                if (!flowing) {
+                  // Said only once audio comes through, never while it is still being set up.
+                  flowing = true;
+                  publish("recording");
+                  started.resolve(true);
+                }
               }
             }
           );
@@ -301,9 +420,6 @@ export const recordVoice = (
           agent.connect(node, 0, 1);
           node.connect(audio.destination);
           mute(muted);
-          if (active()) {
-            publish("recording");
-          }
         } catch {
           failed();
         }
@@ -316,6 +432,7 @@ export const recordVoice = (
   })();
   return {
     mute,
+    started: started.promise,
     discard() {
       discarded = true;
       if (active()) {
@@ -323,15 +440,6 @@ export const recordVoice = (
         publish(owner.pending ? "saving" : "ready");
       }
     },
-    stop() {
-      if (active()) {
-        const last = clips;
-        cancel();
-        last?.flush();
-        if (status !== "failed") {
-          publish(owner.pending ? "saving" : "ready");
-        }
-      }
-    },
+    stop,
   };
 };

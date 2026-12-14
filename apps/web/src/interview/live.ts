@@ -18,7 +18,7 @@ import {
 } from "./api.ts";
 import type { Refused } from "./api.ts";
 import { beforeLeave } from "./kept.ts";
-import { recordVoice } from "./research-audio.ts";
+import { recordingRequired, recordVoice } from "./research-audio.ts";
 import { leadsIn, summaryChars } from "./summary-words.ts";
 
 // The interview held as one live conversation with Grasp's ElevenLabs
@@ -47,7 +47,10 @@ import { leadsIn, summaryChars } from "./summary-words.ts";
 //
 // Consented Research audio goes to its own private service (research-audio.ts). The SDK and the
 // audio transport it brings are loaded when a conversation begins, never
-// with the page: they are large, and only a talk needs them.
+// with the page: they are large, and only a talk needs them. Where the
+// recording is required, a spoken conversation is joined only once its
+// recording runs, and ends at once, quietly, when the recording fails: the
+// page pauses on the recorder's own failure, and nothing is said unrecorded.
 
 /** What the session says Stephen is doing. */
 export type LiveDoing =
@@ -726,6 +729,18 @@ export const joinAgent = async (
       // same hang-up before telling core to settle this conversation.
       await closing;
     };
+    if (!textOnly && recordingRequired()) {
+      // Recorded from the start, the microphone in it until the loop says it is held (`record`).
+      recording = recordVoice(conversation, join.pass, false, () => {
+        if (recordingRequired()) {
+          void close();
+        }
+      });
+      if ((await recording?.started) !== true) {
+        await close();
+        return null;
+      }
+    }
     // Long without a word or a key from them, however the turns went: it stops for now too.
     quietWatch = window.setInterval(() => {
       if (!closed && performance.now() - heardAt > quietMostMs) {
@@ -807,7 +822,11 @@ export const joinAgent = async (
       // A conversation without sound has no microphone to mute and no voice to hush.
       record: (muted) => {
         if (!closed && !textOnly && ending === null) {
-          recording ??= recordVoice(conversation, join.pass, muted);
+          if (recording) {
+            recording.mute(muted);
+          } else {
+            recording = recordVoice(conversation, join.pass, muted);
+          }
         }
       },
       setMuted: async (muted) => {

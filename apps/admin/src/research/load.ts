@@ -2,7 +2,6 @@ import type {
   LabResult,
   LabRow,
   PersonaVersion,
-  ResearchContent,
   ResearchSettings,
 } from "@grasp-os/shared/interview-lab";
 import { useRouter } from "@tanstack/react-router";
@@ -17,7 +16,6 @@ export interface ResearchData {
   enrollmentConfigured: boolean;
   /** Every persona revision, archived ones included, newest first per persona. */
   personas: PersonaVersion[];
-  content: ResearchContent[];
   settings: ResearchSettings;
 }
 export type Loaded =
@@ -69,7 +67,6 @@ export const loadResearch = async (signal: AbortSignal): Promise<Loaded> => {
       versions: list.versions,
       enrollmentConfigured: list.enrollmentConfigured,
       personas: research.personas,
-      content: research.content,
       settings: research.settings,
     },
   };

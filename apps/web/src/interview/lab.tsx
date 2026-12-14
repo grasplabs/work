@@ -18,8 +18,13 @@ import { Actions, Page, Words } from "./calm.tsx";
 import { Frame } from "./frame.tsx";
 import { holdSession, releaseInterview } from "./kept.ts";
 import { stopLoop } from "./loop.ts";
+import { hangUp } from "./mic.ts";
 import { enterResearchVisit, InterviewPage } from "./page.tsx";
-import { configureRecording } from "./research-audio.ts";
+import {
+  configureRecording,
+  primeRecording,
+  retryRecording,
+} from "./research-audio.ts";
 import { ResearchContext } from "./research.tsx";
 import type { ResearchInvite, ResearchRecording } from "./research.tsx";
 
@@ -139,27 +144,40 @@ export interface LabRecordingHost {
   discardVoice: (pass: string) => Promise<unknown>;
 }
 
+/** What the server says of their recording as the visit opens. */
+interface RecordingTerms {
+  available: boolean;
+  required: boolean;
+  /** They took part under the notice as it is now. */
+  participating: boolean;
+  consent: boolean;
+}
+
 /**
  * The recording of this visit: off until the server holds their yes, and
  * off at once on their first press to stop, before the server is asked.
+ * Where taking part needs it, their stop ends their taking part, and the
+ * server keeps that: taking part under the same notice with no recording
+ * is what it says on every later visit, and nothing resumes it.
  */
 const useRecording = (
   host: LabRecordingHost | undefined,
-  available: boolean,
-  consent: boolean,
+  { available, required, participating, consent }: RecordingTerms,
   notice: number
 ): ResearchRecording | undefined => {
   const [chosen, setChosen] = useState(consent);
+  const [ended, setEnded] = useState(required && participating && !consent);
+  const [stopping, setStopping] = useState(false);
   const [halted, setHalted] = useState(false);
   const [failed, setFailed] = useState<string | null>(null);
   // A stage that keeps no recordings records nothing, whatever was chosen before.
-  const on = host !== undefined && available && chosen && !halted;
+  const on = host !== undefined && available && chosen && !halted && !ended;
   useEffect(() => {
-    configureRecording(host !== undefined && on ? host.upload : null);
+    configureRecording(host !== undefined && on ? host.upload : null, required);
     return () => {
       configureRecording(null);
     };
-  }, [on, host]);
+  }, [on, host, required]);
   if (host === undefined) {
     return undefined;
   }
@@ -169,6 +187,9 @@ const useRecording = (
   };
   return {
     available,
+    required,
+    ended,
+    stopping,
     chosen,
     on,
     failed,
@@ -189,15 +210,34 @@ const useRecording = (
     },
     remove: async () => {
       halt();
+      if (required) {
+        // The conversation stops on this press, as the recording does: the page holds it
+        // while `stopping`, and the microphone goes now.
+        setStopping(true);
+        hangUp();
+      }
       try {
         await host.remove();
         setChosen(false);
+        setEnded(required);
         setFailed(null);
       } catch (error) {
         setFailed(failureText(error));
       }
     },
     halt,
+    retry: () => {
+      setHalted(false);
+      setFailed(null);
+      // Ready again before the press is over, not on the next render: a halted recording's
+      // upload is set again here, which the effect then finds in place.
+      if (available && chosen && !ended) {
+        configureRecording(host.upload, required);
+      }
+      retryRecording();
+      // On their press, so the browser lets its audio run.
+      primeRecording();
+    },
   };
 };
 
@@ -213,6 +253,7 @@ export const LabInterview = ({
   renderResults,
   participating = false,
   recordingAvailable = false,
+  recordingRequired = false,
   recordingConsent = false,
   recordingHost,
 }: ResearchInvite & {
@@ -222,11 +263,15 @@ export const LabInterview = ({
   recordingHost?: LabRecordingHost | undefined;
 }) => {
   const [attempt, setAttempt] = useState(0);
-  const notice = labNoticeFor(persona);
+  const notice = labNoticeFor(persona, recordingRequired);
   const recording = useRecording(
     recordingHost,
-    recordingAvailable,
-    recordingConsent,
+    {
+      available: recordingAvailable,
+      required: recordingRequired,
+      participating,
+      consent: recordingConsent,
+    },
     notice
   );
   return (
@@ -238,6 +283,7 @@ export const LabInterview = ({
         renderResults,
         participating,
         recordingAvailable,
+        recordingRequired,
         recordingConsent,
         recording,
       }}

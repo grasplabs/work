@@ -278,7 +278,7 @@ describe("playing an interview's recording", () => {
         "36 s in 4 clips",
         "Stereo: participant left, Stephen right",
         "Staff quality review only, never training",
-        "On, for staff quality review",
+        "On by opt-in, for staff quality review",
       ].filter((words) => !text().includes(words))
     ).toStrictEqual([]);
     const steps = [look(lab)];
@@ -421,6 +421,74 @@ describe("playing an interview's recording", () => {
     });
   });
 
+  it("says whether recording was required or opted in to, and never that the audio holds the whole interview", async () => {
+    const base = interview();
+    const lines = [
+      ...(base.progress?.lines ?? []),
+      { from: "stephen" as const, text: "Anything else?" },
+    ];
+    const cases = [
+      [
+        interview({
+          recordingRequired: true,
+          status: "started",
+          completedAt: null,
+          progress: base.progress && { ...base.progress, lines },
+          lineTimes: [start + 4000, start + 33_000, start + 120_000],
+        }),
+        [
+          "Required to take part",
+          "Agreed",
+          "36 s in 4 clips",
+          "10 min",
+          "Lines saved near audio2 of 3",
+          "The interview isn’t finished.",
+          "check the transcript for what the audio misses",
+        ],
+      ],
+      [
+        interview({}),
+        [
+          "Optional, opted in on an earlier notice",
+          "Opted in",
+          "On by opt-in, for staff quality review",
+        ],
+      ],
+      [
+        interview({ recordingRequired: true, recording: undefined }),
+        [
+          "Removed by the participant, which ended the interview",
+          "The transcript stays until the interview is deleted.",
+        ],
+      ],
+      [
+        interview({
+          recordingRequired: true,
+          recording: undefined,
+          configuration: configuration(false),
+        }),
+        [
+          "Required, not agreed yet",
+          "The participant hasn’t agreed to the current notice",
+        ],
+      ],
+    ] as const;
+    const missed: string[][] = [];
+    for (const [detail, words] of cases) {
+      // oxlint-disable-next-line no-await-in-loop -- one page at a time
+      const root = await show(detail);
+      const shown = text();
+      missed.push(words.filter((each) => !shown.includes(each)));
+      expect(shown).not.toMatch(/complete recording|whole conversation/iu);
+      // oxlint-disable-next-line no-await-in-loop -- one page at a time
+      await act(async () => {
+        root.unmount();
+        await Promise.resolve();
+      });
+    }
+    expect(missed).toStrictEqual([[], [], [], []]);
+  });
+
   it("says plainly when there is no audio to play", async () => {
     const cases = [
       [
@@ -432,7 +500,7 @@ describe("playing an interview's recording", () => {
           recording: undefined,
           configuration: configuration(false),
         }),
-        "The participant didn’t opt in to audio recording.",
+        "The participant didn’t opt in to audio recording, which was optional when they agreed.",
       ],
       [
         interview({ recording: { consentedAt: start, clips: [] } }),

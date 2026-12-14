@@ -30,7 +30,7 @@ import type { DataColumn, RowLook } from "../admin/data-rows.tsx";
 import { PageLoading } from "../admin/failure.tsx";
 import { PagePart, PartNote } from "../admin/page-part.tsx";
 import { AdminPage } from "../admin/page.tsx";
-import { formatDate } from "../admin/words.ts";
+import { duration, formatDate } from "../admin/words.ts";
 import { InterviewDetail } from "./detail.tsx";
 import { Invite } from "./invite.tsx";
 import { loadResearch, useRefresh } from "./load.ts";
@@ -57,6 +57,24 @@ const personaOf = (row: LabRow) =>
   row.persona === undefined
     ? "Own work"
     : `${row.personaName ?? "Persona"} · ${variantWords[row.persona.variant].label}`;
+
+// Whether recording is required or was opted in to, and how much audio is
+// kept: a length, never a promise that it holds the whole conversation.
+const recordingOf = (row: LabRow): string => {
+  const terms = row.recordingRequired === true ? "Required" : "Optional";
+  if (row.status === "invited" || row.status === "opened") {
+    return terms;
+  }
+  if (row.recordedMs === undefined) {
+    return `${terms} · no audio kept`;
+  }
+  if (row.recordedMs > 0) {
+    return `${terms} · ${duration(row.recordedMs)} of audio`;
+  }
+  return row.status === "started"
+    ? `${terms} · no audio yet`
+    : `${terms} · no audio`;
+};
 
 // Off-script interviews stay in every figure; the flag says which they are.
 const columns: DataColumn<LabRow>[] = [
@@ -86,6 +104,12 @@ const columns: DataColumn<LabRow>[] = [
         <Delivery row={row} />
       </span>
     ),
+  },
+  {
+    id: "recording",
+    head: "Recording",
+    cell: recordingOf,
+    wrap: true,
   },
   {
     id: "invited",

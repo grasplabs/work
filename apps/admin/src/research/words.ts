@@ -2,7 +2,6 @@ import type {
   LabRow,
   PersonaVariant,
   PersonaVersion,
-  ResearchContent,
   RoleFit,
   RoleReview,
 } from "@grasp-os/shared/interview-lab";
@@ -98,26 +97,6 @@ export const languages = {
   fr: "French",
   es: "Spanish",
 };
-
-export const contentKinds: Record<
-  ResearchContent["kind"],
-  { label: string; path: string }
-> = {
-  experiment: { label: "Experiment", path: "experiments" },
-  paper: { label: "Paper", path: "papers" },
-  study: { label: "Study", path: "studies" },
-  benchmark: { label: "Benchmark", path: "benchmarks" },
-  demo: { label: "Demo", path: "demos" },
-  survey: { label: "Survey", path: "surveys" },
-  dataset: { label: "Dataset", path: "datasets" },
-};
-
-/** Where published content appears on the public Research site. */
-export const contentPath = (content: Pick<ResearchContent, "kind" | "slug">) =>
-  `/${contentKinds[content.kind].path}/${content.slug}`;
-
-/** The slug the voice interview experiment keeps. */
-export const interviewSlug = "interview";
 
 /** One persona: its current revision, then every earlier one. */
 export interface Persona {
