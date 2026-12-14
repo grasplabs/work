@@ -13,7 +13,6 @@ import {
 } from "@grasp-os/ui/lib/icons";
 import type { IconData } from "@grasp-os/ui/lib/icons";
 import { colors, font, size, space } from "@grasp-os/ui/lib/tokens.stylex";
-import { i18n } from "@lingui/core";
 import { plural } from "@lingui/core/macro";
 import { Trans, useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
@@ -22,7 +21,7 @@ import type { ReactNode } from "react";
 
 import { SummaryList } from "../chat/approval-parts.tsx";
 import { draftOf } from "../chat/held-drafts.ts";
-import type { EventTime, HeldDraft } from "../chat/held-drafts.ts";
+import type { HeldDraft } from "../chat/held-drafts.ts";
 import { cutOf, summaryOf } from "../chat/held-summary.ts";
 import { HeldWriteDetails, useShown } from "../chat/held-writes.tsx";
 import {
@@ -35,6 +34,7 @@ import { useMinute } from "../use-minute.ts";
 import { HomeAnswers } from "./home-answers.tsx";
 import { cardStyles } from "./home-card-styles.ts";
 import type { CardAct } from "./home-card.tsx";
+import { formatDraftEventTime } from "./home-event-time.ts";
 import type { HomeItem } from "./home-items.ts";
 import { Details, useYesNo } from "./home-yes-no.tsx";
 
@@ -151,6 +151,12 @@ const styles = stylex.create({
     height: font.textSmLine,
     color: colors.mutedForeground,
   },
+  whenRow: {
+    display: "flex",
+    flexWrap: "wrap",
+    alignItems: "baseline",
+    columnGap: space["2"],
+  },
   notes: {
     paddingBlockStart: space["2"],
     borderBlockStartWidth: size.hairline,
@@ -163,33 +169,16 @@ const styles = stylex.create({
   },
 });
 
-/** Formatted event span from wall-clock EventTime pairs (same rules as draft-card.tsx). */
-const whenOf = (from: EventTime, to: EventTime, allDay: boolean): string => {
-  const day = new Intl.DateTimeFormat(i18n.locale, {
-    weekday: "short",
-    day: "numeric",
-    month: "short",
-    year: "numeric",
-    timeZone: "UTC",
-  });
-  const clock = new Intl.DateTimeFormat(i18n.locale, {
-    timeStyle: "short",
-    timeZone: "UTC",
-  });
-  const time = ({ at, written, offset }: EventTime): string =>
-    [written ?? clock.format(at), offset]
-      .filter((part) => part !== undefined)
-      .join(" ");
-  const sameDay =
-    from.at.toISOString().slice(0, 10) === to.at.toISOString().slice(0, 10);
-  if (allDay) {
-    return sameDay
-      ? day.format(from.at)
-      : `${day.format(from.at)} → ${day.format(to.at)}`;
+/** Account named by the held write's connection (e.g. "ruben@acme.test"), if any. */
+const connectionAccountOf = (subject: HeldWriteItem): string | null => {
+  const fromSource = subject.source?.account?.trim() ?? "";
+  if (fromSource !== "") {
+    return fromSource.toLowerCase();
   }
-  return sameDay
-    ? `${day.format(from.at)} · ${time(from)} → ${time(to)}`
-    : `${day.format(from.at)} ${time(from)} → ${day.format(to.at)} ${time(to)}`;
+  const connectionName = subject.action.connectionName ?? "";
+  const match = /\((?<account>[^()]+)\)\s*$/u.exec(connectionName);
+  const fromName = match?.groups?.account?.trim() ?? "";
+  return fromName === "" ? null : fromName.toLowerCase();
 };
 
 /** One icon-led row inside an event or task preview. */
@@ -304,9 +293,11 @@ const useAskedLine = (subject: HeldWriteItem): string => {
 /** Structured preview of a held write that declares ActionShows (email, event, or task). */
 const DraftSubstance = ({
   draft,
+  now,
   onExpandBody,
 }: {
   draft: HeldDraft;
+  now: Date;
   onExpandBody: () => void;
 }) => {
   const { t } = useLingui();
@@ -342,19 +333,26 @@ const DraftSubstance = ({
     );
   }
   if (draft.kind === "event") {
-    const zone = draft.timeZone;
+    const { when, zone } = formatDraftEventTime(
+      draft.start,
+      draft.end,
+      draft.allDay,
+      draft.timeZone,
+      now
+    );
     return (
       <div {...stylex.props(styles.eventStack)}>
         <p {...stylex.props(styles.eventTitle)}>{draft.title}</p>
         <ul {...stylex.props(styles.lines)}>
           <DetailLine icon={ClockIcon}>
-            {whenOf(draft.start, draft.end, draft.allDay)}
-            {zone === undefined ? null : (
-              <Text as="span" color="muted" size="sm">
-                {" "}
-                <Trans>Time zone: {zone}</Trans>
-              </Text>
-            )}
+            <span {...stylex.props(styles.whenRow)}>
+              <span>{when}</span>
+              {zone === undefined ? null : (
+                <Text as="span" color="muted" size="sm">
+                  {zone}
+                </Text>
+              )}
+            </span>
           </DetailLine>
           {draft.attendees.length === 0 ? null : (
             <DetailLine
@@ -492,11 +490,19 @@ export const HeldWriteBody = ({
     yesLabel: t`Confirm`,
     heldBy,
   });
+  const now = useMinute();
   const askedLine = useAskedLine(subject);
   const draft = draftOf(action);
   const shownByDraft = new Set(draft?.shown);
-  const summary = summaryOf(action.input, action.description, (key) =>
-    shownByDraft.has(key)
+  const account = draft === undefined ? null : connectionAccountOf(subject);
+  const summary = summaryOf(
+    action.input,
+    action.description,
+    (key, value) =>
+      shownByDraft.has(key) ||
+      (account !== null &&
+        typeof value === "string" &&
+        value.trim().toLowerCase() === account)
   );
   const bodyFieldKey =
     action.description?.shows?.kind === "email"
@@ -520,6 +526,7 @@ export const HeldWriteBody = ({
       {draft === undefined ? null : (
         <DraftSubstance
           draft={draft}
+          now={now}
           onExpandBody={() => {
             if (bodyFieldKey !== undefined) {
               shown.onShowAll(bodyFieldKey);

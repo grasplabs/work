@@ -668,6 +668,7 @@ const safeUrlOn = (
     parsed.protocol !== "https:" ||
     parsed.username !== "" ||
     parsed.password !== "" ||
+    parsed.port !== "" ||
     !allowed(parsed.hostname.toLowerCase()) ||
     parsed.href.length > homeBriefLimits.maxUrlLength
   ) {
@@ -720,12 +721,12 @@ const stripHtml = (raw: string): string =>
     .replaceAll(/<\/(?:p|div|li|tr|h[1-6])>/giu, "\n")
     .replaceAll(/<[^>]+>/gu, " ")
     .replaceAll("&nbsp;", " ")
-    .replaceAll("&amp;", "&")
     .replaceAll("&lt;", "<")
     .replaceAll("&gt;", ">")
     .replaceAll("&quot;", '"')
     .replaceAll("&#39;", "'")
-    .replaceAll("&apos;", "'");
+    .replaceAll("&apos;", "'")
+    .replaceAll("&amp;", "&");
 
 /**
  * Cleaned plain-text description from a synced calendar event's body:

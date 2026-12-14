@@ -1,13 +1,10 @@
 import type {
   BriefAttendee,
   BriefAttendeeResponse,
+  BriefMyResponse,
   HomeBriefEntry,
 } from "@grasp-os/shared/home-preferences";
-import {
-  Avatar,
-  AvatarFallback,
-  AvatarGroup,
-} from "@grasp-os/ui/components/avatar";
+import { Avatar, AvatarFallback } from "@grasp-os/ui/components/avatar";
 import { Badge } from "@grasp-os/ui/components/badge";
 import { Button } from "@grasp-os/ui/components/button";
 import { Card } from "@grasp-os/ui/components/card";
@@ -52,16 +49,12 @@ import * as stylex from "@stylexjs/stylex";
 import { useState } from "react";
 import type { ReactNode } from "react";
 
-import {
-  formatDateTime,
-  formatDuration,
-  formatSince,
-  formatTime,
-} from "../format.ts";
+import { formatSince } from "../format.ts";
 import { useMinute } from "../use-minute.ts";
 import { Why } from "../why-tooltip.tsx";
 import { cardStyles } from "./home-card-styles.ts";
 import type { CardAct } from "./home-card.tsx";
+import { formatMeetingTime } from "./home-event-time.ts";
 import type { HomeItem } from "./home-items.ts";
 
 // The body of an item from the person's Home brief (meeting today or
@@ -115,6 +108,28 @@ const styles = stylex.create({
     rowGap: space["1"],
     minWidth: 0,
   },
+  // Single-line rows (when, who) never wrap onto a second line; secondary
+  // detail drops via container query on narrow cards before anything truncates.
+  lineBodySingle: {
+    flexWrap: "nowrap",
+  },
+  inlineText: {
+    minWidth: 0,
+    overflow: "hidden",
+    whiteSpace: "nowrap",
+    textOverflow: "ellipsis",
+  },
+  noShrink: {
+    flexShrink: 0,
+  },
+  // Secondary row detail ("· 45m", inline "Organised by …") hides when the
+  // card is narrow (< 24rem), keeping the when and who rows on one line.
+  hideNarrow: {
+    display: {
+      default: "block",
+      "@container (width < 24rem)": "none",
+    },
+  },
   muted: { color: colors.mutedForeground },
   // Hairline-separated description context below the meeting's structured facts.
   context: {
@@ -148,15 +163,15 @@ const styles = stylex.create({
   centred: { alignSelf: "center" },
   lineFlex: { flexBasis: 0, flexGrow: 1, minWidth: 0 },
   block: { display: "block" },
-  // Attendees pill trigger: neutral tinted pill with avatar group leading.
+  // Attendees pill trigger: neutral tinted pill showing names + "+N" only.
   peopleButton: {
     display: "inline-flex",
     alignItems: "center",
-    gap: space["2"],
+    minWidth: 0,
+    maxWidth: "100%",
     height: size.badgeHeight,
     margin: 0,
-    paddingInlineStart: space["1"],
-    paddingInlineEnd: space["3"],
+    paddingInline: space["3"],
     borderWidth: 0,
     borderRadius: radius.full,
     backgroundColor: {
@@ -174,7 +189,7 @@ const styles = stylex.create({
     transitionTimingFunction: duration.ease,
   },
   peopleNames: {
-    maxWidth: "16rem",
+    minWidth: 0,
     overflow: "hidden",
     whiteSpace: "nowrap",
     textOverflow: "ellipsis",
@@ -188,9 +203,8 @@ const styles = stylex.create({
   },
   peekHead: {
     display: "flex",
-    alignItems: "center",
-    justifyContent: "space-between",
-    gap: space["2"],
+    flexDirection: "column",
+    gap: space["1"],
   },
   peekList: {
     display: "flex",
@@ -224,8 +238,6 @@ const styles = stylex.create({
   },
 });
 
-const minuteMs = 60_000;
-const soonMaxMinutes = 60;
 const descriptionCutLines = 3;
 const descriptionCutChars = 220;
 const lastPartWord = /\S+$/u;
@@ -291,10 +303,12 @@ const calendarAppOf = (eventUrl: string): string => {
 const DetailRow = ({
   icon,
   label,
+  singleLine = false,
   children,
 }: {
   icon: IconData;
   label?: string;
+  singleLine?: boolean;
   children: ReactNode;
 }) => (
   <li {...stylex.props(styles.line)}>
@@ -306,70 +320,13 @@ const DetailRow = ({
     >
       <Icon icon={icon} />
     </span>
-    <span {...stylex.props(styles.lineBody)}>{children}</span>
+    <span
+      {...stylex.props(styles.lineBody, singleLine && styles.lineBodySingle)}
+    >
+      {children}
+    </span>
   </li>
 );
-
-/** Meeting timing: formatted day/time, optional duration, proximity label, and whether it is today. */
-const useMeetingTiming = (entry: MeetingEntry | null, now: Date) => {
-  const { t } = useLingui();
-  if (entry === null || entry.at === null) {
-    return {
-      when: null,
-      length: null,
-      proximity: null,
-      isToday: false,
-    };
-  }
-  const start = new Date(entry.at);
-  const end = entry.end === null ? null : new Date(entry.end);
-  const tomorrow = new Date(now);
-  tomorrow.setDate(now.getDate() + 1);
-  const isToday = start.toDateString() === now.toDateString();
-  const isTomorrow = start.toDateString() === tomorrow.toDateString();
-  const startClock = formatTime(start);
-  const endClock = end === null ? null : formatTime(end);
-  const durationMs = end === null ? 0 : end.getTime() - start.getTime();
-  const length = durationMs > 0 ? formatDuration(durationMs, "narrow") : null;
-  const clockSpan =
-    endClock === null ? startClock : `${startClock} – ${endClock}`;
-  let when: string;
-  if (isToday) {
-    when = t({
-      message: `Today, ${clockSpan}`,
-      context: "a meeting's day and time",
-    });
-  } else if (isTomorrow) {
-    when = t({
-      message: `Tomorrow, ${clockSpan}`,
-      context: "a meeting's day and time",
-    });
-  } else {
-    when =
-      endClock === null
-        ? formatDateTime(start)
-        : `${formatDateTime(start)} – ${endClock}`;
-  }
-  const untilStartMs = start.getTime() - now.getTime();
-  const inProgress =
-    untilStartMs <= 0 && end !== null && now.getTime() < end.getTime();
-  let proximity: string | null = null;
-  if (inProgress) {
-    proximity = t({ message: "Now", context: "a meeting is happening now" });
-  } else if (untilStartMs > 0 && untilStartMs <= soonMaxMinutes * minuteMs) {
-    const minutes = Math.max(1, Math.round(untilStartMs / minuteMs));
-    proximity = t({
-      message: `in ${minutes} min`,
-      context: "how soon a meeting starts",
-    });
-  }
-  return {
-    when,
-    length,
-    proximity,
-    isToday: isToday || inProgress,
-  };
-};
 
 /** Quiet status badge for an attendee's or owner's invitation answer. */
 const AnswerBadge = ({ response }: { response: BriefAttendeeResponse }) => {
@@ -405,10 +362,12 @@ const AnswerBadge = ({ response }: { response: BriefAttendeeResponse }) => {
 /** First two attendee first names ("Sarah, Tom +1"); hovered or focused, all attendees with answers. */
 const AttendeesPill = ({
   attendees,
-  organizer,
+  organizer: organizerName,
+  myResponse,
 }: {
   attendees: readonly BriefAttendee[];
   organizer: string | null;
+  myResponse: BriefMyResponse | null;
 }) => {
   const { t } = useLingui();
   if (attendees.length === 0) {
@@ -421,7 +380,7 @@ const AttendeesPill = ({
   const names = first.join(", ");
   const summary = rest > 0 ? t`${names} +${rest}` : names;
   const count = attendees.length;
-  const organizerLower = organizer?.toLowerCase() ?? "";
+  const organizerLower = organizerName?.toLowerCase() ?? "";
   return (
     <HoverCard openDelay={150}>
       <HoverCardTrigger asChild variant="default">
@@ -430,11 +389,6 @@ const AttendeesPill = ({
           type="button"
           {...stylex.props(styles.peopleButton, focusRing)}
         >
-          <AvatarGroup
-            items={attendees.map(({ name }) => ({ name }))}
-            max={3}
-            size="2xs"
-          />
           <span {...stylex.props(styles.peopleNames)}>{summary}</span>
         </button>
       </HoverCardTrigger>
@@ -444,6 +398,11 @@ const AttendeesPill = ({
             <Text as="span" color="muted" size="xs">
               {plural(count, { one: "# person", other: "# people" })}
             </Text>
+            {organizerName !== null && myResponse !== "organizer" ? (
+              <Text as="span" color="muted" size="xs">
+                {t`Organised by ${organizerName}`}
+              </Text>
+            ) : null}
           </div>
           <ul aria-label={t`Who comes`} {...stylex.props(styles.peekList)}>
             {attendees.map(({ name, response }) => {
@@ -520,18 +479,36 @@ const PeopleRow = ({ entry }: { entry: MeetingEntry }) => {
   if (entry.attendees.length === 0 && organizerName === null) {
     return null;
   }
+  const hasPeek = entry.attendees.length > 0;
   return (
     <DetailRow
       icon={UsersIcon}
       label={t({ message: "Who comes", context: "a meeting's people" })}
+      singleLine
     >
-      <AttendeesPill attendees={entry.attendees} organizer={organizerName} />
+      <AttendeesPill
+        attendees={entry.attendees}
+        myResponse={entry.myResponse}
+        organizer={organizerName}
+      />
       {organizerName !== null && entry.myResponse !== "organizer" ? (
-        <Text as="span" color="muted" size="xs">
-          {t`Organised by ${organizerName}`}
-        </Text>
+        <span
+          {...stylex.props(
+            styles.inlineText,
+            styles.muted,
+            hasPeek && styles.hideNarrow
+          )}
+        >
+          <Text as="span" color="muted" size="xs">
+            {t`Organised by ${organizerName}`}
+          </Text>
+        </span>
       ) : null}
-      {ownAnswer === null ? null : <AnswerBadge response={ownAnswer} />}
+      {ownAnswer === null ? null : (
+        <span {...stylex.props(styles.noShrink)}>
+          <AnswerBadge response={ownAnswer} />
+        </span>
+      )}
     </DetailRow>
   );
 };
@@ -566,15 +543,25 @@ const MeetingDetails = ({
     <>
       <ul {...stylex.props(styles.lines)}>
         {when === null ? null : (
-          <DetailRow icon={ClockIcon}>
-            <span>{when}</span>
+          <DetailRow icon={ClockIcon} singleLine>
+            <span {...stylex.props(styles.inlineText)}>{when}</span>
             {length === null ? null : (
-              <span {...stylex.props(styles.muted)}>· {length}</span>
+              <span
+                {...stylex.props(
+                  styles.muted,
+                  styles.noShrink,
+                  styles.hideNarrow
+                )}
+              >
+                · {length}
+              </span>
             )}
             {proximity === null ? null : (
-              <Badge size="sm" variant="info">
-                {proximity}
-              </Badge>
+              <span {...stylex.props(styles.noShrink)}>
+                <Badge size="sm" variant="info">
+                  {proximity}
+                </Badge>
+              </span>
             )}
           </DetailRow>
         )}
@@ -723,10 +710,10 @@ export const HomeBriefBody = ({
     ? t`Your Don't show me list is full. Remove one in Home preferences.`
     : undefined;
   const disabled = act.busy || muteFull;
-  const meetingTiming = useMeetingTiming(
-    entry.kind === "meeting" ? entry : null,
-    now
-  );
+  const meetingTiming =
+    entry.kind === "meeting"
+      ? formatMeetingTime(entry.at, entry.end, now)
+      : { when: null, length: null, proximity: null, isToday: false };
   const joinHref =
     entry.kind === "meeting" && meetingTiming.isToday && entry.joinUrl !== null
       ? entry.joinUrl

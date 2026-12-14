@@ -1536,4 +1536,145 @@ describe("what waits", slow, () => {
       keptWhenFull: [],
     });
   });
+
+  it("resolves askedBy only from chats and apps the caller may read, never leaking another person's chat or private app", async () => {
+    const alice = await signedInApi(idp, "builder");
+    const bob = await signedInApi(idp, "builder");
+    const admin = await signedInApi(idp, "admin");
+    const { id: conn } = await connectorConnection([], alice.userId);
+    const connId = connectionIdSchema.parse(conn);
+
+    // Real held write from Alice's own chat, renamed so its title is checked end-to-end.
+    const { chat: aliceChat, permission } = await heldMail(alice, admin);
+    await admin.api.waiting.settle({
+      kind: "permissionRequest",
+      id: permission,
+      verdict: "grant",
+      reviewed: { version: null },
+    });
+    await aliceChat.ask("Send Ben the invoice.");
+    await alice.api.chats.rename(aliceChat.chat.id, "Q4 budget wrap-up");
+
+    // Bob's private chat and a removed chat of Alice's: neither title may ever resolve for Alice.
+    const bobChat = await chatOf(bob.userId, says("Done."));
+    await bob.api.chats.rename(bobChat.chat.id, "Bob's private salary review");
+    const removedChat = await chatOf(alice.userId, says("Done."));
+    await alice.api.chats.rename(removedChat.chat.id, "Removed draft");
+    await alice.api.chats.remove(removedChat.chat.id);
+
+    // Real apps: one Alice owns, one Bob owns privately.
+    const aliceApp = await alice.api.apps.create({ name: "Deal Desk" });
+    const bobApp = await bob.api.apps.create({ name: "Bob's Private Tool" });
+
+    const now = Date.now();
+    const seedPending = async (
+      id: string,
+      subjectType: "agent" | "app" | "workflow",
+      subjectId: string,
+      mode: "interactive" | "workflow",
+      context: Record<string, unknown>
+    ) => {
+      const json = JSON.stringify({ to: "ben@acme.test" });
+      await connectDb()
+        .prepare(
+          `INSERT INTO pending_actions (id, subject_type, subject_id, on_behalf_of, mode, connection_id, action, idempotency_key, input, input_hash, context, created_at)
+           VALUES (?, ?, ?, ?, ?, ?, 'mail.send', ?, ?, ?, ?, ?)`
+        )
+        .bind(
+          id,
+          subjectType,
+          subjectId,
+          alice.userId,
+          mode,
+          connId,
+          `idem-asked-${id}`,
+          json,
+          await sha256Hex(json),
+          JSON.stringify(context),
+          now
+        )
+        .run();
+    };
+
+    // Hostile cross-person chat reference and removed-chat reference in connectDb.
+    await seedPending(
+      "pa-bob-chat",
+      "agent",
+      aliceChat.agent.agentId,
+      "interactive",
+      {
+        type: "chat",
+        workspaceId: personalWorkspaceId(bob.userId),
+        chatId: bobChat.chat.id,
+      }
+    );
+    await seedPending(
+      "pa-removed-chat",
+      "agent",
+      aliceChat.agent.agentId,
+      "interactive",
+      {
+        type: "chat",
+        workspaceId: personalWorkspaceId(alice.userId),
+        chatId: removedChat.chat.id,
+      }
+    );
+    await seedPending("pa-own-app", "app", aliceApp.id, "interactive", {
+      type: "app",
+      appId: aliceApp.id,
+    });
+    await seedPending("pa-bob-app", "app", bobApp.id, "interactive", {
+      type: "app",
+      appId: bobApp.id,
+    });
+    await seedPending("pa-workflow", "workflow", "wf-nightly", "workflow", {
+      type: "app",
+      appId: aliceApp.id,
+    });
+
+    const held = await itemsOf(alice, "heldWrite");
+    const chatHeld = held.find(
+      ({ action }) =>
+        action.context.type === "chat" &&
+        action.context.chatId === aliceChat.chat.id
+    );
+    const byId = Object.fromEntries(
+      held.map(({ action, askedBy }) => [action.id, askedBy])
+    );
+
+    // Direct Workspace.chatTitles boundary: Alice's object returns only her active
+    // chat, and even calling Bob's object with Alice's userId returns nothing.
+    const ownTitles = await workspace(
+      env,
+      personalWorkspaceId(alice.userId)
+    ).chatTitles(alice.userId, [
+      aliceChat.chat.id,
+      bobChat.chat.id,
+      removedChat.chat.id,
+    ]);
+    const crossObjectTitles = await workspace(
+      env,
+      personalWorkspaceId(bob.userId)
+    ).chatTitles(alice.userId, [bobChat.chat.id]);
+
+    expect({
+      ownChat: chatHeld?.askedBy,
+      bobChatInFeed: byId["pa-bob-chat"],
+      removedChatInFeed: byId["pa-removed-chat"],
+      ownApp: byId["pa-own-app"],
+      bobApp: byId["pa-bob-app"],
+      workflow: byId["pa-workflow"],
+      ownTitles,
+      crossObjectTitles,
+    }).toStrictEqual({
+      ownChat: { kind: "chat", name: "Q4 budget wrap-up" },
+      bobChatInFeed: undefined,
+      removedChatInFeed: undefined,
+      ownApp: { kind: "app", name: "Deal Desk" },
+      bobApp: { kind: "app", name: null },
+      workflow: { kind: "workflow", name: null },
+      ownTitles: { [aliceChat.chat.id]: "Q4 budget wrap-up" },
+      crossObjectTitles: {},
+    });
+  });
 });

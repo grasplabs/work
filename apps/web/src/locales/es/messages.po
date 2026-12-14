@@ -11212,7 +11212,7 @@ msgstr "Importante"
 msgid "Imported rows into a table of an App"
 msgstr "Importó filas a una tabla de una aplicación"
 
-#: src/home/home-brief-body.tsx
+#: src/home/home-event-time.ts
 msgctxt "how soon a meeting starts"
 msgid "in {minutes} min"
 msgstr "en {minutes} min"
@@ -15069,7 +15069,7 @@ msgstr "ahora"
 msgid "Now"
 msgstr "Ahora"
 
-#: src/home/home-brief-body.tsx
+#: src/home/home-event-time.ts
 msgctxt "a meeting is happening now"
 msgid "Now"
 msgstr "Ahora"
@@ -23937,7 +23937,6 @@ msgid "Time zone"
 msgstr "Zona horaria"
 
 #: src/chat/draft-card.tsx
-#: src/home/home-held-write-body.tsx
 msgid "Time zone: {zone}"
 msgstr "Zona horaria: {zone}"
 
@@ -24021,7 +24020,7 @@ msgstr "Hoy"
 msgid "Today {time}"
 msgstr "Hoy {time}"
 
-#: src/home/home-brief-body.tsx
+#: src/home/home-event-time.ts
 msgctxt "a meeting's day and time"
 msgid "Today, {clockSpan}"
 msgstr "Hoy, {clockSpan}"
@@ -24059,7 +24058,7 @@ msgstr "Mañana {time}"
 msgid "Tomorrow morning"
 msgstr "Mañana por la mañana"
 
-#: src/home/home-brief-body.tsx
+#: src/home/home-event-time.ts
 msgctxt "a meeting's day and time"
 msgid "Tomorrow, {clockSpan}"
 msgstr "Mañana, {clockSpan}"

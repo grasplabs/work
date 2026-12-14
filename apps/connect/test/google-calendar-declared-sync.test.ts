@@ -87,7 +87,7 @@ const listedFields =
 
 /** What the declared sync asks of an event it reads by ID (calendar-items.ts). */
 const eventFields =
-  "id,status,etag,updated,summary,description,location,start,end,recurrence,recurringEventId,organizer(email,displayName,self),attendees(email,displayName,self,responseStatus)";
+  "id,status,etag,updated,summary,description,location,start,end,recurrence,recurringEventId,htmlLink,hangoutLink,conferenceData(entryPoints(entryPointType,uri)),organizer(email,displayName,self),attendees(email,displayName,self,responseStatus)";
 
 /** A page as Google answers `fields`, each event cut to those fields. */
 const answered = (page: CalendarPage, fields: string | null): Response => {
@@ -1239,6 +1239,95 @@ describe("what the declared calendar sync refuses", () => {
     await held(connectionId, ["review"]);
     await expect(contentOf(connectionId, ["review"])).rejects.toMatchObject({
       code: "sync.provider_failed",
+    });
+  });
+
+  it("writes video call, calendar link, own response and per-attendee answers into the synced text", async () => {
+    const { connectionId } = await connected(["read-own"]);
+    const withConference = {
+      ...review,
+      id: "with-conference",
+      recurrence: undefined,
+      htmlLink: "https://calendar.google.com/calendar/event?eid=abc",
+      hangoutLink: "https://meet.google.com/fallback-link",
+      conferenceData: {
+        entryPoints: [
+          { entryPointType: "phone", uri: "tel:+31201234567" },
+          { entryPointType: "video", uri: "https://acme.zoom.us/j/123456" },
+        ],
+      },
+      organizer: { email: "sarah@acme.test", displayName: "Sarah Chen" },
+      attendees: [
+        {
+          email: "sarah@acme.test",
+          displayName: "Sarah Chen",
+          responseStatus: "accepted",
+        },
+        {
+          email: "ruben@acme.test",
+          displayName: "Ruben",
+          self: true,
+          responseStatus: "tentative",
+        },
+        {
+          email: "dan@acme.test",
+          displayName: "Dan",
+          responseStatus: "declined",
+        },
+        { email: "guest@other.test" },
+      ],
+    };
+    const withHangout = {
+      ...review,
+      id: "with-hangout",
+      recurrence: undefined,
+      hangoutLink: "https://meet.google.com/abc-defg-hij",
+      conferenceData: {
+        entryPoints: [{ entryPointType: "phone", uri: "tel:+31201234567" }],
+      },
+      organizer: { email: "ruben@acme.test", self: true },
+      attendees: [
+        { email: "ruben@acme.test", self: true, responseStatus: "accepted" },
+      ],
+    };
+    publish({
+      "/": { items: [withConference, withHangout], nextSyncToken: "sync-1" },
+    });
+    const ids = [withConference.id, withHangout.id];
+    await held(connectionId, ids);
+    const read = await contentOf(connectionId, ids);
+    const byId = Object.fromEntries(
+      read.contents.map(({ id, content }) => [
+        id,
+        content && "text" in content ? content.text : null,
+      ])
+    );
+    expect(byId).toStrictEqual({
+      "with-conference": [
+        "Title: Price review",
+        "Start: 2026-10-19T09:00:00+02:00 (Europe/Amsterdam)",
+        "End: 2026-10-19T10:00:00+02:00 (Europe/Amsterdam)",
+        "Location: Room 2",
+        "Video call: https://acme.zoom.us/j/123456",
+        "Link: https://calendar.google.com/calendar/event?eid=abc",
+        "Your response: tentative",
+        "Organizer: Sarah Chen <sarah@acme.test>",
+        "Attendees: Sarah Chen <sarah@acme.test> (accepted), Ruben <ruben@acme.test> (tentative), Dan <dan@acme.test> (declined), guest@other.test",
+        "",
+        "Coffee goes to 3.40",
+      ].join("\n"),
+      "with-hangout": [
+        "Title: Price review",
+        "Start: 2026-10-19T09:00:00+02:00 (Europe/Amsterdam)",
+        "End: 2026-10-19T10:00:00+02:00 (Europe/Amsterdam)",
+        "Location: Room 2",
+        "Video call: https://meet.google.com/abc-defg-hij",
+        "Your response: organizer",
+        "Organizer: ruben@acme.test",
+        "Attendees: ruben@acme.test (accepted)",
+        "",
+        "Coffee goes to 3.40",
+      ].join("\n"),
     });
   });
 });

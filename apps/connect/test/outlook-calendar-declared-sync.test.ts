@@ -1067,4 +1067,80 @@ describe("the grant the declared calendar sync needs", () => {
       writes: false,
     });
   });
+
+  it("writes video call, Outlook link, own response and per-attendee answers into the synced text", async () => {
+    const { connectionId } = await connected(["read-own"]);
+    const teams = event("teams-call", {
+      subject: "Customer sync",
+      onlineMeeting: {
+        joinUrl: "https://teams.microsoft.com/l/meetup-join/19%3ameeting",
+      },
+      webLink: "https://outlook.office365.com/owa/?itemid=abc",
+      isOrganizer: false,
+      responseStatus: { response: "tentativelyAccepted" },
+      attendees: [
+        {
+          emailAddress: { name: "Sarah Chen", address: "sarah@acme.test" },
+          status: { response: "accepted" },
+        },
+        {
+          emailAddress: { name: "Dan", address: "dan@acme.test" },
+          status: { response: "declined" },
+        },
+        {
+          emailAddress: { address: "guest@other.test" },
+          status: { response: "none" },
+        },
+      ],
+    });
+    const own = event("own-event", {
+      subject: "Team planning",
+      isOrganizer: true,
+      responseStatus: { response: "organizer" },
+      attendees: [],
+    });
+    publish({ "": { events: [teams, own], end: "t1" } });
+    await held(connectionId, [teams.id, own.id]);
+    const before = sent.length;
+    const read = await contentOf(connectionId, [teams.id, own.id]);
+    const texts = textsOf(read.contents);
+    const select = new URL(
+      `https://${graphHost}${sent.slice(before)[0]?.path ?? ""}`
+    ).searchParams.get("$select");
+    expect({
+      select: select
+        ?.split(",")
+        .filter((f) => f === "onlineMeeting" || f === "webLink"),
+      texts,
+    }).toStrictEqual({
+      select: ["onlineMeeting", "webLink"],
+      texts: {
+        "teams-call": [
+          "Subject: Customer sync",
+          "Start: 2026-11-20T10:00:00.0000000 UTC",
+          "End: 2026-11-20T11:00:00.0000000 UTC",
+          "Time zone: W. Europe Standard Time",
+          "Location: Room 2",
+          "Video call: https://teams.microsoft.com/l/meetup-join/19%3ameeting",
+          "Link: https://outlook.office365.com/owa/?itemid=abc",
+          "Your response: tentativelyAccepted",
+          "Organizer: Ann <ann@acme.test>",
+          "Attendees: Sarah Chen <sarah@acme.test> (accepted), Dan <dan@acme.test> (declined), guest@other.test",
+          "",
+          "Agenda of teams-call",
+        ].join("\n"),
+        "own-event": [
+          "Subject: Team planning",
+          "Start: 2026-11-20T10:00:00.0000000 UTC",
+          "End: 2026-11-20T11:00:00.0000000 UTC",
+          "Time zone: W. Europe Standard Time",
+          "Location: Room 2",
+          "Your response: organizer",
+          "Organizer: Ann <ann@acme.test>",
+          "",
+          "Agenda of own-event",
+        ].join("\n"),
+      },
+    });
+  });
 });

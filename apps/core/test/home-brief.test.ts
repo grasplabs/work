@@ -484,8 +484,14 @@ describe("a person's Home brief", slow, () => {
       text,
       at,
       end: null,
+      organizer: null,
       attendees: [],
+      myResponse: pending ? "pending" : "accepted",
       pending,
+      location: null,
+      joinUrl: null,
+      eventUrl: null,
+      description: null,
       cites: [{ key: cite, connectionId: calendar }],
     });
     expect({
@@ -509,7 +515,10 @@ describe("a person's Home brief", slow, () => {
           "2027-03-27T14:00:00.000Z",
           true
         ),
-        meeting(orgMidnight, "Release", "2027-03-27T23:00:00.000Z"),
+        {
+          ...meeting(orgMidnight, "Release", "2027-03-27T23:00:00.000Z"),
+          description: "Start: 2027-03-28",
+        },
         meeting(utcMidnight, "Night deploy", "2027-03-28T00:00:00.000Z"),
         meeting(
           hostile,
@@ -864,7 +873,11 @@ describe("a person's Home brief", slow, () => {
         text: "Van Dijk renewal",
         at: "2027-03-27T10:00:00.000Z",
         end: "2027-03-27T10:30:00.000Z",
-        attendees: ["Thomas Vermeer", "sophie bakker", "hostile"],
+        attendees: [
+          { name: "Thomas Vermeer", response: "pending" },
+          { name: "sophie bakker", response: "pending" },
+          { name: "hostile", response: "pending" },
+        ],
         pending: false,
       },
       {
@@ -872,7 +885,7 @@ describe("a person's Home brief", slow, () => {
         text: "Outlook sync",
         at: "2027-03-28T13:00:00.000Z",
         end: "2027-03-28T13:45:00.000Z",
-        attendees: ["Daan"],
+        attendees: [{ name: "Daan", response: "pending" }],
         pending: false,
       },
       {
@@ -2068,6 +2081,195 @@ describe("a person's Home brief", slow, () => {
     expect({ whileSnoozeRuns, afterSnoozePassed }).toStrictEqual({
       whileSnoozeRuns: [snoozedId],
       afterSnoozePassed: [],
+    });
+  });
+
+  it("extracts meeting details from synced facts, refuses hostile join and event URLs, and strips HTML and footers from descriptions", async () => {
+    const me = await signedInApi(idp, "user");
+    const { id: cal } = await connectorConnection([], me.userId);
+    await worksIn("Europe/Amsterdam");
+    const now = new Date("2027-03-10T09:00:00Z");
+
+    const addEvent = async (
+      offsetMin: number,
+      title: string,
+      lines: string[],
+      body = "",
+      pending = false
+    ) => {
+      const start = new Date(now.getTime() + offsetMin * 60 * 1000);
+      const end = new Date(start.getTime() + 45 * 60 * 1000);
+      const text = [
+        `Title: ${title}`,
+        `Start: ${start.toISOString()}`,
+        `End: ${end.toISOString()}`,
+        ...lines,
+        "",
+        body,
+      ].join("\n");
+      await synced(
+        me.userId,
+        cal,
+        text,
+        event(start.toISOString(), title, pending)
+      );
+    };
+
+    // Clean meeting with room, Meet link, Google Calendar link, attendees with answers, HTML + footer body.
+    await addEvent(
+      30,
+      "Q4 planning",
+      [
+        "Location: Room 2B",
+        "Video call: https://meet.google.com/abc-defg-hij",
+        "Link: https://calendar.google.com/calendar/event?eid=ok1",
+        "Your response: tentative",
+        "Organizer: Sarah Chen <sarah@acme.test>",
+        "Attendees: Sarah Chen <sarah@acme.test> (accepted), Dan <dan@acme.test> (declined), Priya <priya@acme.test> (tentative), guest@other.test (needsAction)",
+      ],
+      [
+        "<script>alert(1)</script><style>body{display:none}</style>",
+        "<p>Review Q4 priorities &amp; hiring plan.<br/>Check &amp;lt;script&amp;gt; escaping.</p>",
+        '<p>See <a href="https://evil.test/phish">agenda notes</a></p>',
+        "https://evil.test/drop-this-line",
+        "Dial +31 20 123 4567 to join",
+        "-::~:~::~:~:~:~:~:~:~:~:~:~:~:~:~:~:~:~:~:~:~:~:~:~:~:~:~:~:~:~:~:~:~:~:~:~:~:~::~:~::-",
+        "Join with Google Meet",
+        "This footer line must never appear",
+      ].join("\n")
+    );
+
+    // Outlook meeting with subdomain Zoom in Location (no Video call header) and Outlook webLink.
+    await addEvent(
+      60,
+      "Customer call",
+      [
+        "Location: https://acme.zoom.us/j/987654321",
+        "Link: https://outlook.office365.com/owa/?itemid=ok2",
+        "Your response: organizer",
+      ],
+      "Bring renewal numbers.\n\nMicrosoft Teams Need help?\nIgnored footer"
+    );
+
+    // Hostile URLs: every single one must be refused (joinUrl: null, eventUrl: null).
+    const hostileCases: [string, string, string][] = [
+      [
+        "Lookalike hosts",
+        "https://meet.google.com.evil.test/abc",
+        "https://calendar.google.com.evil.test/event",
+      ],
+      [
+        "Suffix lookalike",
+        "https://evil-zoom.us/j/123",
+        "https://notoutlook.office.com/owa",
+      ],
+      [
+        "Plain HTTP",
+        "http://meet.google.com/abc-defg-hij",
+        "http://calendar.google.com/calendar/event?eid=1",
+      ],
+      [
+        "Embedded userinfo",
+        ["https://", "user", ":", "pass", "@meet.google.com/abc"].join(""),
+        ["https://", "evil.test", "@outlook.office.com/owa"].join(""),
+      ],
+      [
+        "Custom port",
+        "https://meet.google.com:8443/abc",
+        "https://calendar.google.com:8443/event",
+      ],
+      [
+        "Non-video link as Video call",
+        "https://evil.test/meeting",
+        "https://meet.google.com/abc-defg-hij",
+      ],
+      [
+        "Javascript scheme",
+        ["javascript", "alert(1)"].join(":"),
+        "data:text/html,<script>alert(1)</script>",
+      ],
+    ];
+    for (const [index, [label, badJoin, badEvent]] of hostileCases.entries()) {
+      // oxlint-disable-next-line no-await-in-loop -- kept one by one, in order
+      await addEvent(120 + index * 30, label, [
+        `Location: ${badJoin}`,
+        `Video call: ${badJoin}`,
+        `Link: ${badEvent}`,
+      ]);
+    }
+
+    const brief = await makeHomeBrief(
+      env,
+      await me.api.whoami(),
+      reading([cal]),
+      usableAs([{ id: cal, account: null }]),
+      now
+    );
+
+    const byTitle = new Map(
+      brief.entries
+        .filter((entry) => entry.kind === "meeting")
+        .map((entry) => [entry.text, entry])
+    );
+    const q4 = byTitle.get("Q4 planning");
+    const customer = byTitle.get("Customer call");
+    const hostileResults = hostileCases.map(([label]) => {
+      const entry = byTitle.get(label);
+      return {
+        label,
+        joinUrl: entry?.joinUrl,
+        eventUrl: entry?.eventUrl,
+        location: entry?.location,
+      };
+    });
+
+    expect({
+      q4: q4 && {
+        organizer: q4.organizer,
+        myResponse: q4.myResponse,
+        location: q4.location,
+        joinUrl: q4.joinUrl,
+        eventUrl: q4.eventUrl,
+        attendees: q4.attendees,
+        description: q4.description,
+      },
+      customer: customer && {
+        myResponse: customer.myResponse,
+        location: customer.location,
+        joinUrl: customer.joinUrl,
+        eventUrl: customer.eventUrl,
+        description: customer.description,
+      },
+      hostileResults,
+    }).toStrictEqual({
+      q4: {
+        organizer: "Sarah Chen",
+        myResponse: "tentative",
+        location: "Room 2B",
+        joinUrl: "https://meet.google.com/abc-defg-hij",
+        eventUrl: "https://calendar.google.com/calendar/event?eid=ok1",
+        attendees: [
+          { name: "Sarah Chen", response: "accepted" },
+          { name: "Dan", response: "declined" },
+          { name: "Priya", response: "tentative" },
+          { name: "guest", response: "pending" },
+        ],
+        description:
+          "Review Q4 priorities & hiring plan.\nCheck &lt;script&gt; escaping.\n\nSee agenda notes",
+      },
+      customer: {
+        myResponse: "organizer",
+        location: null,
+        joinUrl: "https://acme.zoom.us/j/987654321",
+        eventUrl: "https://outlook.office365.com/owa/?itemid=ok2",
+        description: "Bring renewal numbers.",
+      },
+      hostileResults: hostileCases.map(([label]) => ({
+        label,
+        joinUrl: null,
+        eventUrl: null,
+        location: null,
+      })),
     });
   });
 });
