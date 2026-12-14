@@ -203,7 +203,7 @@ const press = async (label: string): Promise<void> => {
     });
   }
 };
-const openRole = async () => {
+const openRole = async (role = persona) => {
   const fetchRequest = vi.fn<typeof fetch>(
     async () => await Promise.resolve(new Response(null, { status: 503 }))
   );
@@ -216,7 +216,7 @@ const openRole = async () => {
       await Promise.resolve({ notice, at: "2026-12-10T10:00:00Z" }),
     save: async () => await Promise.resolve({ saved: true, version: 2 }),
   });
-  await render(api, { persona });
+  await render(api, { persona: role });
   await press("English");
   return { asked, mic, fetchRequest };
 };
@@ -254,6 +254,18 @@ describe("lab participation", () => {
     history.replaceState(null, "", "/");
   });
 
+  it("discloses staff estimates and records the guided role notice only for guided roles", async () => {
+    const { asked } = await openRole({
+      ...persona,
+      factGuides: [{ topic: "workflow", depth: "operational" }],
+    });
+    expect(document.body.textContent).toContain(
+      "Only Grasp researchers see these estimates"
+    );
+    await press("I’m 18 or older and agree to take part");
+    expect(asked[1]).toStrictEqual({ method: "participate", args: [7] });
+  });
+
   it("explains participation and waits for consent before showing a role", async () => {
     const { asked } = await openRole();
     await vi.waitFor(() => {
@@ -262,6 +274,9 @@ describe("lab participation", () => {
     // Adults only, by their own statement: the agreement says so and no birth date is asked.
     expect(document.body.textContent).toMatch(
       /18 or older.*never to train AI models.*Grasp keeps no audio.*measurements contain no audio.*email address if you gave one.*30 days after deletion.*info@joingrasp\.com/su
+    );
+    expect(document.body.textContent).not.toContain(
+      "Only Grasp researchers see these estimates"
     );
     expect(document.querySelector("input")).toBeNull();
     expect(asked).toStrictEqual([{ method: "open", args: [] }]);

@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
 
 import {
@@ -15,7 +16,7 @@ import type {
   ResearchSettings,
 } from "@grasp-os/shared/interview-lab";
 
-import { seedPersonas } from "./personas.ts";
+import { legacyPersonaDigests, seedPersonas } from "./personas.ts";
 
 const interview: ResearchContent = {
   slug: "interview",
@@ -49,14 +50,41 @@ const revision = (
   createdAt: Date.now(),
 });
 
+const matchesOriginalSeed = ({
+  name,
+  title,
+  company,
+  team,
+  kind,
+  background,
+  facts,
+  version,
+  factGuides,
+}: PersonaVersion) => {
+  const digest = legacyPersonaDigests.get(name);
+  return (
+    version === 1 &&
+    factGuides === undefined &&
+    digest !== undefined &&
+    createHash("sha256")
+      .update(
+        JSON.stringify([name, title, company, team, kind, background, facts])
+      )
+      .digest("hex") === digest
+  );
+};
+
 export class ResearchCatalogStore {
   readonly #storage: DurableObjectStorage;
 
   constructor(storage: DurableObjectStorage) {
     this.#storage = storage;
     const { kv } = storage;
-    if (kv.get("content:interview") === undefined) {
-      storage.transactionSync(() => {
+    storage.transactionSync(() => {
+      if (kv.get("personaSeedVersion") !== undefined) {
+        return;
+      }
+      if (kv.get("content:interview") === undefined) {
         kv.put("content:interview", interview);
         kv.put<ResearchSettings>("settings", {
           paused: false,
@@ -66,10 +94,48 @@ export class ResearchCatalogStore {
           dailyLimit: 100,
         });
         for (const input of seedPersonas) {
-          const persona = revision(input);
-          kv.put(`persona:${persona.id}`, persona);
+          this.#savePersona(input);
         }
-      });
+      } else {
+        this.#upgradeSeeds();
+      }
+      kv.put("personaSeedVersion", 2);
+    });
+  }
+
+  #savePersona(input: PersonaInput, previous?: PersonaVersion) {
+    const { kv } = this.#storage;
+    const next = revision(input, previous);
+    if (previous) {
+      kv.put(`revision:${previous.id}:${previous.version}`, previous);
+    }
+    kv.put(`persona:${next.id}`, next);
+  }
+
+  #upgradeSeeds() {
+    // Random IDs carry no provenance. An exact copy is ambiguous even if
+    // the original was later archived or edited, so count its first revision too.
+    const candidates = new Map<string, PersonaVersion | null>();
+    for (const persona of this.#personas()) {
+      if (matchesOriginalSeed(persona)) {
+        candidates.set(
+          persona.name,
+          persona.archived || candidates.has(persona.name) ? null : persona
+        );
+      }
+    }
+    for (const [, past] of this.#storage.kv.list<PersonaVersion>({
+      prefix: "revision:",
+    })) {
+      if (matchesOriginalSeed(past)) {
+        candidates.delete(past.name);
+      }
+    }
+    for (const input of seedPersonas) {
+      const previous = candidates.get(input.name);
+      if (previous) {
+        this.#savePersona(input, previous);
+      }
     }
   }
 
@@ -181,11 +247,7 @@ export class ResearchCatalogStore {
         if (command.action === "archivePersona") {
           kv.put(`persona:${command.id}`, { ...previous, archived: true });
         } else {
-          const next = revision(command.persona, previous);
-          if (previous) {
-            kv.put(`revision:${previous.id}:${previous.version}`, previous);
-          }
-          kv.put(`persona:${next.id}`, next);
+          this.#savePersona(command.persona, previous);
         }
         return { type: "done" };
       });

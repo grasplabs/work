@@ -4,7 +4,7 @@ import { Button } from "@grasp-os/ui/components/button";
 import { Card, CardTitle } from "@grasp-os/ui/components/card";
 import { Heading } from "@grasp-os/ui/components/heading";
 import { Spinner } from "@grasp-os/ui/components/spinner";
-import { Stat } from "@grasp-os/ui/components/stat";
+import { Stat, StatGroup } from "@grasp-os/ui/components/stat";
 import { Text } from "@grasp-os/ui/components/text";
 import { ArrowLeftIcon, Icon } from "@grasp-os/ui/lib/icons";
 import {
@@ -34,9 +34,13 @@ import { workMap } from "./work-map.ts";
 // A participant's own results, once their interview is complete: a short
 // summary on the interview's thanks screen, and a report of its own to read
 // or print. Only what the review found: the score is left out while there is
-// none, and nothing is estimated in its place. Someone who talked about
-// their own work also gets the facts they approved as a map of that work;
-// the review's suggestions are marked as advice.
+// none, and nothing is estimated in its place. A fictional person whose facts
+// carry depths also gets the weighted score beside the raw one; an older
+// interview keeps its raw score alone. Both are about what the interviewer
+// captured. The review's estimates of how the role was played are staff's
+// alone and never reach this page. Someone who talked about their own work
+// also gets the facts they approved as a map of that work; the review's
+// suggestions are marked as advice.
 
 const PRINT = "@media print";
 
@@ -131,21 +135,47 @@ const styles = stylex.create({
   },
 });
 
-/** The review's score; for a fictional person, said to be about the interviewer, not the participant. */
-const Score = ({ score, fictional }: { score: number; fictional: boolean }) => {
+/**
+ * The review's score. For a fictional person it is said to be about the
+ * interviewer, not the participant; with the facts' depths, the weighted
+ * score stands beside the raw one, and its weights are named.
+ */
+const Score = ({
+  assessment: { score, weightedScore },
+  fictional,
+}: {
+  assessment: Assessment;
+  fictional: boolean;
+}) => {
   const { t } = useLingui();
+  if (score === null) {
+    return null;
+  }
+  if (!fictional || weightedScore === undefined) {
+    return (
+      <>
+        <Stat
+          label={t`Score out of 100`}
+          value={formatNumber(score)}
+          style={styles.score}
+        />
+        {fictional ? (
+          <Text size="sm" color="muted">
+            {t`This score is about how much the interviewer found out, not about you.`}
+          </Text>
+        ) : null}
+      </>
+    );
+  }
   return (
     <>
-      <Stat
-        label={t`Score out of 100`}
-        value={formatNumber(score)}
-        style={styles.score}
-      />
-      {fictional ? (
-        <Text size="sm" color="muted">
-          {t`This score is about how much the interviewer found out, not about you.`}
-        </Text>
-      ) : null}
+      <StatGroup aria-label={t`Scores out of 100`} columns={2}>
+        <Stat label={t`Raw score`} value={formatNumber(score)} />
+        <Stat label={t`Weighted score`} value={formatNumber(weightedScore)} />
+      </StatGroup>
+      <Text size="sm" color="muted">
+        {t`Both are out of 100 and measure what the interviewer captured, not you. The raw score counts every fact once. The weighted score counts surface facts 1×, facts about how the work runs 2× and hidden know-how 3×.`}
+      </Text>
     </>
   );
 };
@@ -224,9 +254,7 @@ const Loaded = ({
         </>
       ) : (
         <>
-          {results.score === null ? null : (
-            <Score score={results.score} fictional={persona !== undefined} />
-          )}
+          <Score assessment={results} fictional={persona !== undefined} />
           <Found assessment={results} fictional={persona !== undefined} />
           <Button
             onClick={() => {
@@ -420,9 +448,7 @@ export const Report = ({
         <Heading level={2} size="xs">
           {t`Result`}
         </Heading>
-        {assessment.score === null ? null : (
-          <Score score={assessment.score} fictional={fictional} />
-        )}
+        <Score assessment={assessment} fictional={fictional} />
         <Found assessment={assessment} fictional={fictional} />
       </section>
       {mapped ? (

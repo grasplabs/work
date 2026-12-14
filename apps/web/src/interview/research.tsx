@@ -131,7 +131,9 @@ const RecordChoice = ({
  * Privacy page in step with this. No voice requests until they agree.
  * Taking part is limited to adults by choice of this research; the button
  * is their own statement of age, so ask for no birth date. Recording is a
- * second, separate yes: unticked, and offered only where it is kept.
+ * second, separate yes: unticked, and offered only where it is kept. Someone
+ * playing a guided role also reads what Stephen is told of it and that the
+ * review's estimates of their play stay with researchers.
  */
 export const ResearchConsent = ({
   expiresAt,
@@ -149,6 +151,8 @@ export const ResearchConsent = ({
   const { t } = useLingui();
   const date = formatDateTime(expiresAt);
   const [record, setRecord] = useState(false);
+  // Only a guided role is reviewed for how it was played (labNoticeFor).
+  const role = useResearch()?.persona?.factGuides !== undefined;
   return (
     <Page wide>
       <Words
@@ -180,6 +184,18 @@ export const ResearchConsent = ({
           to your employer or the Brain.
         </Trans>
       </Text>
+      {role ? (
+        <Text>
+          <Trans>
+            You’ll play a fictional person. Stephen is told only who they are
+            and where they work, never their background or notes. After the
+            interview, an AI review estimates whether your answers followed the
+            role and its style, how each fact came up and whether Stephen’s
+            notes match what you said. Only Grasp researchers see these
+            estimates. They can be wrong and are never used to judge you.
+          </Trans>
+        </Text>
+      ) : null}
       <Text>
         <Trans>
           Everything, including your email address if you gave one, is deleted

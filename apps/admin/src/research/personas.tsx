@@ -48,7 +48,7 @@ import {
 } from "@grasp-os/ui/components/item";
 import { Text } from "@grasp-os/ui/components/text";
 import { ArchiveIcon, Icon, UsersIcon } from "@grasp-os/ui/lib/icons";
-import { colors, font, space } from "@grasp-os/ui/lib/tokens.stylex";
+import { space } from "@grasp-os/ui/lib/tokens.stylex";
 import * as stylex from "@stylexjs/stylex";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { useState } from "react";
@@ -60,6 +60,7 @@ import type { Loaded, ResearchData } from "./load.ts";
 import { requestLab } from "./manage.ts";
 import { ResearchLoad, ResearchPage, researchCrumb } from "./page.tsx";
 import { PersonaEditor } from "./persona-editor.tsx";
+import { PersonaFacts } from "./persona-facts.tsx";
 import { kindWords, personasOf, usedRevision, variantWords } from "./words.ts";
 import type { Persona } from "./words.ts";
 
@@ -79,15 +80,6 @@ const styles = stylex.create({
     gap: space["4"],
   },
   revision: { display: "grid", gap: space["4"], maxWidth: "48rem" },
-  facts: {
-    display: "grid",
-    gap: space["2"],
-    margin: 0,
-    paddingInlineStart: space["5"],
-    color: colors.foreground,
-    fontSize: font.textSm,
-    lineHeight: font.textSmLine,
-  },
   words: { whiteSpace: "pre-wrap", overflowWrap: "anywhere" },
 });
 
@@ -117,11 +109,7 @@ const Revision = ({ revision }: { revision: PersonaVersion }) => (
       <Text size="sm" weight="medium">
         {`Facts (${revision.facts.length})`}
       </Text>
-      <ol {...stylex.props(styles.facts)}>
-        {revision.facts.map((fact, index) => (
-          <li key={`${index}-${fact}`}>{fact}</li>
-        ))}
-      </ol>
+      <PersonaFacts persona={revision} />
     </div>
   </div>
 );

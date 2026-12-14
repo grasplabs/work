@@ -20,7 +20,18 @@ import {
   reviewProblemWords,
 } from "../admin/words.ts";
 import { summarize } from "./summary.ts";
-import { languages, revisionLabel, variantWords } from "./words.ts";
+import type { Summary } from "./summary.ts";
+import {
+  adherenceWords,
+  consistencyWords,
+  languages,
+  playedAsAssigned,
+  revealWords,
+  reveals,
+  revisionLabel,
+  rolePlayOf,
+  variantWords,
+} from "./words.ts";
 
 export type Device = ResearchMetrics["device"];
 type Locale = LabRow["locale"];
@@ -82,11 +93,24 @@ export interface Filters {
   device: string;
   /** A UTC month, "2026-12". */
   month: string;
+  /** `playedAsAssigned` keeps only persona interviews estimated as played as assigned. */
+  role: string;
 }
 
 /**
+ * Whether an interview passes the role filter: `playedAsAssigned` keeps
+ * only reviewed persona interviews estimated as played as assigned. Own
+ * work has no role to play, so it always passes.
+ */
+export const playsRole = (row: LabRow, role: string) =>
+  role !== playedAsAssigned ||
+  row.persona === undefined ||
+  rolePlayOf(row) === "assigned";
+
+/**
  * The interviews of one group that match the filters. The device is known
- * only for measured interviews, so choosing one leaves the rest out.
+ * only for measured interviews, so choosing one leaves the rest out; the
+ * role play only for reviewed ones, so choosing as assigned does too.
  */
 export const matching = (rows: readonly LabRow[], filters: Filters): LabRow[] =>
   rows.filter(
@@ -96,7 +120,9 @@ export const matching = (rows: readonly LabRow[], filters: Filters): LabRow[] =>
         row.persona?.variant === filters.variant) &&
       (filters.locale === anyValue || row.locale === filters.locale) &&
       (filters.device === anyValue || row.metrics?.device === filters.device) &&
-      (filters.month === anyValue || monthOf(row.createdAt) === filters.month)
+      (filters.month === anyValue ||
+        monthOf(row.createdAt) === filters.month) &&
+      playsRole(row, filters.role)
   );
 
 /** What one interviewer version's interviews in a group show. */
@@ -212,6 +238,142 @@ export interface MeasureGroup {
   measures: Measure[];
 }
 
+/** A cell's words on one line, its basis in brackets: for lists of figures. */
+export const cellText = ({ value, basis }: Cell): string =>
+  basis === undefined || basis === "" ? value : `${value} (${basis})`;
+
+const outOf100 = (score: number | null, scored: number, none: string): Cell =>
+  score === null
+    ? { value: none }
+    : { value: `${Math.round(score)} / 100`, basis: `${scored} scored` };
+
+/** The weighted score: deeper facts count more. Older revisions have none. */
+export const weightedCell = ({ weighted, weightedScored }: Summary): Cell =>
+  outOf100(weighted, weightedScored, "Not weighted");
+
+const noReviews: Cell = { value: "No role reviews" };
+const fitsCell = (
+  counts: Summary["roles"]["adherence"],
+  reviewed: number,
+  words: Record<keyof typeof counts, string>
+): Cell =>
+  reviewed === 0
+    ? noReviews
+    : {
+        value: `${counts.consistent} of ${reviewed}`,
+        basis: formatList(
+          (["mixed", "different", "unclear"] as const)
+            .filter((fit) => counts[fit] > 0)
+            .map((fit) => `${counts[fit]} ${words[fit].toLowerCase()}`)
+        ),
+      };
+
+/**
+ * The role-play estimates, the same in the variant matrix and the version
+ * comparison: how the role was played, how found facts first came up, and
+ * how well the participant's words support the interviewer's notes. Each
+ * says how many reviews or facts it rests on.
+ */
+export const roleRows: {
+  title: string;
+  rows: [string, (summary: Summary) => Cell][];
+}[] = [
+  {
+    title: "Role play, AI estimate",
+    rows: [
+      [
+        adherenceWords.consistent,
+        ({ roles }) =>
+          fitsCell(roles.adherence, roles.reviewed, adherenceWords),
+      ],
+      [
+        consistencyWords.consistent,
+        ({ roles }) =>
+          fitsCell(roles.consistency, roles.reviewed, consistencyWords),
+      ],
+    ],
+  },
+  {
+    title: "How found facts first came up, AI estimate",
+    rows: reveals.map((reveal) => [
+      revealWords[reveal],
+      ({ roles }) => {
+        const found = reveals.reduce(
+          (total, each) => total + roles.revealed[each],
+          0
+        );
+        if (roles.reviewed === 0) {
+          return noReviews;
+        }
+        return found === 0
+          ? { value: "No facts found" }
+          : {
+              value: formatPercent(roles.revealed[reveal] / found),
+              basis: `${roles.revealed[reveal]} of ${found}`,
+            };
+      },
+    ]),
+  },
+  {
+    title: "Interviewer’s notes, AI estimate",
+    rows: [
+      [
+        "Supported by the participant",
+        ({ roles }) => {
+          const checked = roles.supported + roles.unsupported;
+          if (roles.reviewed === 0) {
+            return noReviews;
+          }
+          return checked === 0
+            ? { value: "None checked" }
+            : {
+                value: formatPercent(roles.supported / checked),
+                basis: `${roles.supported} of ${checked} ${plural(checked, "note", "notes")}${roles.uncertain === 0 ? "" : `, ${roles.uncertain} uncertain left out`}`,
+              };
+        },
+      ],
+      [
+        "Possibly unsupported",
+        ({ roles }) => {
+          if (roles.reviewed === 0) {
+            return noReviews;
+          }
+          return roles.unsupported === 0
+            ? { value: "None", basis: `${roles.reviewed} reviewed` }
+            : {
+                value: `${roles.unsupported} ${plural(roles.unsupported, "note", "notes")}`,
+                basis: `in ${roles.flagged} of ${roles.reviewed} ${plural(roles.reviewed, "interview", "interviews")}`,
+              };
+        },
+      ],
+    ],
+  },
+];
+
+/**
+ * What leaving out or keeping off-script interviews means for the figures
+ * shown, from the interviews before the role filter.
+ */
+export const roleNote = (
+  rows: readonly LabRow[],
+  role: string
+): string | null => {
+  const persona = rows.filter((row) => row.persona !== undefined);
+  if (role === playedAsAssigned) {
+    const left = persona.filter((row) => rolePlayOf(row) !== "assigned");
+    const unreviewed = left.filter(
+      (row) => rolePlayOf(row) === "unreviewed"
+    ).length;
+    return left.length === 0
+      ? null
+      : `Filtering for interviews played as assigned left ${left.length} of ${persona.length} out${unreviewed === 0 ? "" : `, ${unreviewed} of them without a role review`}.`;
+  }
+  const off = persona.filter((row) => rolePlayOf(row) === "off").length;
+  return off === 0
+    ? null
+    : `${off} ${plural(off, "interview was", "interviews were")} off script according to the AI review. ${plural(off, "It stays", "They stay")} in these figures. Choose “Played as assigned only” to leave ${plural(off, "it", "them")} out.`;
+};
+
 const notMeasured: Cell = { value: "Not measured" };
 const ofMeasured = (figures: VersionFigures, value: string | null): Cell =>
   value === null
@@ -279,14 +441,10 @@ export const measuresOf = (
       measures: [
         ...(persona
           ? [
-              row("Persona facts found", ({ summary }) =>
-                summary.score === null
-                  ? { value: "No scores yet" }
-                  : {
-                      value: `${Math.round(summary.score)} / 100`,
-                      basis: `${summary.scored} scored`,
-                    }
+              row("Average raw score", ({ summary }) =>
+                outOf100(summary.score, summary.scored, "No scores yet")
               ),
+              row("Weighted score", ({ summary }) => weightedCell(summary)),
             ]
           : []),
         row("Participant rating", ({ summary }) =>
@@ -377,6 +535,14 @@ export const measuresOf = (
         }),
       ],
     },
+    ...(persona
+      ? roleRows.map(({ title, rows }) => ({
+          title,
+          measures: rows.map(([label, cell]) =>
+            row(label, (figures) => cell(figures.summary))
+          ),
+        }))
+      : []),
   ];
 };
 

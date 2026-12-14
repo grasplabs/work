@@ -1,4 +1,4 @@
-import { labNotice } from "@grasp-os/shared/interview-lab";
+import { labNoticeFor } from "@grasp-os/shared/interview-lab";
 import type {
   InterviewApi,
   InterviewParticipation,
@@ -57,10 +57,12 @@ export const LabWelcome = ({
 /** The bootstrap has already exchanged the private link for this browser's session. */
 const Participant = ({
   api,
+  notice,
   discardVoice,
   retry,
 }: {
   api: InterviewApi;
+  notice: number;
   discardVoice: LabRecordingHost["discardVoice"] | undefined;
   retry: () => void;
 }) => {
@@ -69,7 +71,7 @@ const Participant = ({
   useEffect(() => {
     let current = true;
     enterResearchVisit(api);
-    reachLab(api, labNotice, discardVoice);
+    reachLab(api, notice, discardVoice);
     const load = async (): Promise<void> => {
       const session = await openInterview();
       if (!current) {
@@ -96,7 +98,7 @@ const Participant = ({
       releaseInterview();
       leaveInterview();
     };
-  }, [api, discardVoice]);
+  }, [api, notice, discardVoice]);
   if (opened !== null && !isRefused(opened)) {
     return <InterviewPage session={opened} />;
   }
@@ -144,7 +146,8 @@ export interface LabRecordingHost {
 const useRecording = (
   host: LabRecordingHost | undefined,
   available: boolean,
-  consent: boolean
+  consent: boolean,
+  notice: number
 ): ResearchRecording | undefined => {
   const [chosen, setChosen] = useState(consent);
   const [halted, setHalted] = useState(false);
@@ -171,7 +174,7 @@ const useRecording = (
     failed,
     participate: async (record) => {
       try {
-        const answer = await host.participate(labNotice, record);
+        const answer = await host.participate(notice, record);
         setChosen(record);
         setHalted(false);
         return answer;
@@ -219,10 +222,12 @@ export const LabInterview = ({
   recordingHost?: LabRecordingHost | undefined;
 }) => {
   const [attempt, setAttempt] = useState(0);
+  const notice = labNoticeFor(persona);
   const recording = useRecording(
     recordingHost,
     recordingAvailable,
-    recordingConsent
+    recordingConsent,
+    notice
   );
   return (
     <ResearchContext
@@ -240,6 +245,7 @@ export const LabInterview = ({
       <Participant
         key={attempt}
         api={api}
+        notice={notice}
         discardVoice={recordingHost?.discardVoice}
         retry={() => {
           setAttempt((previous) => previous + 1);

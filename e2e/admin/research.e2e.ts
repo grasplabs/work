@@ -9,7 +9,10 @@ test("staff create a persona, issue one personal link for it, find the participa
   const editor = page.getByRole("dialog");
   await editor.getByLabel("Name").fill(persona);
   await editor.getByLabel("Background").fill("Runs the monthly close.");
-  await editor.getByLabel("Facts").fill("Closes the books on day five");
+  await editor.getByRole("button", { name: "Add fact" }).first().click();
+  await editor
+    .getByLabel("Fact", { exact: true })
+    .fill("Closes the books on day five");
   await editor.getByRole("button", { name: "Create persona" }).click();
   await expect(page.getByRole("link", { name: persona })).toBeVisible();
 

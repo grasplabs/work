@@ -85,7 +85,7 @@ const Steps = ({ labInviteDays }: { labInviteDays: number }) => {
     <ol {...stylex.props(styles.steps)}>
       <li>
         <Text>
-          {t`Choose who you’ll be: yourself, talking about your own work, or a fictional person whose background and facts you’re given.`}
+          {t`Talk about your own work or play a fictional role. We’ll give you a background, work notes and examples of how to answer.`}
         </Text>
       </li>
       <li>
@@ -179,9 +179,10 @@ export const InterviewExperiment = ({
           <Trans>
             ElevenLabs processes your voice and Mistral reviews the transcript.
             Grasp researchers read your interview to improve the interviewer;
-            nothing goes to your employer. Recording is optional, and you can
-            delete the recordings or your whole interview at any time. Read the
-            full{" "}
+            nothing goes to your employer. If you play a fictional person, an AI
+            review may also estimate how the role was played, for researchers
+            only. Recording is optional, and you can delete the recordings or
+            your whole interview at any time. Read the full{" "}
             <PageLink to="/privacy" variant="underline">
               privacy page
             </PageLink>

@@ -3,6 +3,8 @@ import type {
   PersonaVariant,
   PersonaVersion,
   ResearchContent,
+  RoleFit,
+  RoleReview,
 } from "@grasp-os/shared/interview-lab";
 
 /** How each variant of a persona behaves. All three share the same data. */
@@ -23,6 +25,69 @@ export const variantWords: Record<
     cue: "Drifts to side topics and needs help coming back to the question.",
   },
 };
+
+/**
+ * The role-play review's words. Every one is an AI estimate from the
+ * transcript, for staff only: people play a role in their own way, so it
+ * is a sign to check, never a judgment of the participant.
+ */
+export const estimateNote =
+  "AI estimates from the transcript, for staff only. People play a role in their own way: read these as signs to check, never as a judgment of the participant.";
+
+/** Whether the participant's manner matched the variant they were given. */
+export const adherenceWords: Record<RoleFit, string> = {
+  consistent: "Matched style",
+  mixed: "Partly as assigned",
+  different: "Played differently",
+  unclear: "Unclear",
+};
+/** Whether what the participant said fits the persona's background and facts. */
+export const consistencyWords: Record<RoleFit, string> = {
+  consistent: "Stayed in role",
+  mixed: "Partly in role",
+  different: "Contradicted the persona",
+  unclear: "Unclear",
+};
+
+export const reveals = [
+  "volunteered",
+  "prompted",
+  "probed",
+  "unclassified",
+] as const satisfies readonly (keyof RoleReview)[];
+export type Reveal = (typeof reveals)[number];
+/** How a found fact first came up. */
+export const revealWords: Record<Reveal, string> = {
+  volunteered: "Volunteered",
+  prompted: "On first question",
+  probed: "On follow-up",
+  unclassified: "Unclassified",
+};
+
+/**
+ * How an interview's role play went, by the estimate: as assigned (the
+ * manner and facts both matched the persona), off script (a
+ * different manner, or the persona contradicted), unsure in between, or
+ * unreviewed. Off-script interviews stay in every figure.
+ */
+export type RolePlay = "assigned" | "off" | "unsure" | "unreviewed";
+export const rolePlayOf = ({
+  roleReview,
+}: Pick<LabRow, "roleReview">): RolePlay => {
+  if (roleReview === undefined) {
+    return "unreviewed";
+  }
+  const { adherence, consistency } = roleReview;
+  if (adherence === "different" || consistency === "different") {
+    return "off";
+  }
+  return adherence === "consistent" && consistency === "consistent"
+    ? "assigned"
+    : "unsure";
+};
+
+/** The filter value that keeps only interviews played as assigned. */
+export const playedAsAssigned = "assigned";
 
 export const kindWords = { own: "Own work", lead: "Team lead" } as const;
 

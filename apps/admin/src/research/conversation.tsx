@@ -50,13 +50,19 @@ import {
   matching,
   measuresOf,
   monthsOf,
+  roleNote,
 } from "./comparison.ts";
 import type { Filters } from "./comparison.ts";
 import { readFromResearch, RecordingPlayer } from "./playback.tsx";
 import type { AskResearch, ReadClip } from "./playback.tsx";
 import { channelWords, leadMs, marksOf, recordingOf } from "./recording.ts";
 import type { RecordingState } from "./recording.ts";
-import { languages, variantWords } from "./words.ts";
+import {
+  estimateNote,
+  languages,
+  playedAsAssigned,
+  variantWords,
+} from "./words.ts";
 
 const styles = stylex.create({
   filters: {
@@ -114,6 +120,11 @@ const howMeasured = [
   "Interruptions: the participant starting to speak while the interviewer speaks, per 10 minutes measured. A rough sign only.",
   "Screen size is a rough category of the browser’s width, not the device itself.",
   "Discovery scores count only facts the interviewer noted and the participant approved unchanged. The participant’s browser supplies the notes. Check unusual scores against the conversation.",
+  "The raw score counts each fact once. The weighted score counts surface facts once, operational facts twice and hidden facts three times. Revisions without depths have no weighted score.",
+  `${estimateNote} Interviews without a role review are excluded from these estimates.`,
+  "“Played as assigned only” includes interviews where the AI found that both the speaking style and the facts matched the assigned role. A different style or a contradiction triggers the “Off script” flag.",
+  "The review estimates whether the participant volunteered each fact, shared it after a direct question or waited for a follow-up.",
+  "The review checks each distinct note against what the participant said. The accuracy figure excludes uncertain notes. Check possibly unsupported notes against the transcript.",
   "Corrections include facts the participant edited, took out or added during read-back.",
   "Audio kept: interviews whose participant opted in to audio recording and hasn’t removed it, and the length of audio kept. It is only for staff quality review, never used for training, and is deleted with the interview.",
   "Small groups vary a lot by chance. Compare versions only once each has a fair number of completed interviews.",
@@ -135,6 +146,7 @@ export const ConversationComparison = ({
     locale: anyValue,
     device: anyValue,
     month: anyValue,
+    role: anyValue,
   });
   // A refresh can take away the chosen group: the newest one stands in.
   const group =
@@ -151,7 +163,16 @@ export const ConversationComparison = ({
   };
   const inGroup = rows.filter((row) => groupOf(row) === group.key);
   const versions = compare(matching(rows, { ...filters, group: group.key }));
-  const limits = limitsOf(versions, filters, group.persona);
+  const role = group.persona
+    ? roleNote(
+        matching(rows, { ...filters, group: group.key, role: anyValue }),
+        filters.role
+      )
+    : null;
+  const limits = [
+    ...limitsOf(versions, filters, group.persona),
+    ...(role === null ? [] : [role]),
+  ];
   return (
     <PagePart
       title="Interviewer versions compared"
@@ -183,6 +204,19 @@ export const ConversationComparison = ({
               ...personaVariants.map(
                 (variant) => [variant, variantWords[variant].label] as const
               ),
+            ]}
+          />
+        ) : null}
+        {group.persona ? (
+          <Choice
+            label="Role play"
+            value={filters.role}
+            onChange={(value) => {
+              set({ role: value });
+            }}
+            options={[
+              [anyValue, "All interviews"],
+              [playedAsAssigned, "Played as assigned only"],
             ]}
           />
         ) : null}

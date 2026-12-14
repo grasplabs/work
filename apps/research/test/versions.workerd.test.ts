@@ -62,7 +62,7 @@ describe("interviewer versions", () => {
           ...metadata,
           assignmentMode: "manual",
           activeVersions: ["pilot"],
-          rubricRevision: "research-2",
+          rubricRevision: "research-3",
           recordingEnabled: false,
           trainingAllowed: false,
         },
@@ -72,6 +72,33 @@ describe("interviewer versions", () => {
     await expect(
       store.manage("staff", { action: "create", invite })
     ).resolves.toMatchObject({ type: "created" });
+  });
+
+  it("allows a rubric upgrade only for the same pinned interviewer", async () => {
+    const store = env.LAB.getByName("research");
+    await runInDurableObject(store, (_, state) => {
+      state.storage.kv.put("version:pilot", {
+        ...metadata,
+        agent: "agent_saved",
+        rubricRevision: "research-2",
+      });
+    });
+    await configure("different-voice");
+    await expect(
+      store.manage("staff", { action: "create", invite })
+    ).resolves.toMatchObject({ type: "error" });
+    await configure(metadata.voice);
+    const created = await store.manage("staff", { action: "create", invite });
+    if (created.type !== "created") {
+      throw new Error("Missing invitation");
+    }
+    await expect(
+      store.manage("staff", { action: "read", id: created.id })
+    ).resolves.toMatchObject({
+      interview: {
+        configuration: { ...metadata, rubricRevision: "research-3" },
+      },
+    });
   });
 
   it("keeps agent-only pins usable without attributing new metadata to them", async () => {

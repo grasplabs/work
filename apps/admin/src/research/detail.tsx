@@ -37,6 +37,8 @@ import type { DetailProps } from "./actions.tsx";
 import { ConversationDetails } from "./conversation.tsx";
 import { requestLab } from "./manage.ts";
 import { researchCrumb } from "./page.tsx";
+import { guidesOf, PersonaFacts } from "./persona-facts.tsx";
+import { RoleReviewPart } from "./role-review.tsx";
 import { Delivery, Status } from "./status.tsx";
 import { kindWords, languages, revisionLabel, variantWords } from "./words.ts";
 
@@ -364,12 +366,20 @@ const Assignment = ({ interview }: { interview: LabDetail }) => {
               {`${revisionLabel(personaVersion)} · ${[personaVersion.title, personaVersion.company].filter(Boolean).join(", ")}`}
             </AccordionTrigger>
             <AccordionContent>
-              <Text size="sm">
-                <span {...stylex.props(styles.words)}>
-                  {personaVersion.background}
-                </span>
-              </Text>
-              <FactList facts={personaVersion.facts} />
+              <div {...stylex.props(styles.stack)}>
+                <Text size="sm" weight="medium">
+                  Background
+                </Text>
+                <Text size="sm">
+                  <span {...stylex.props(styles.words)}>
+                    {personaVersion.background}
+                  </span>
+                </Text>
+                <Text size="sm" weight="medium">
+                  {`Facts · ${personaVersion.facts.length}`}
+                </Text>
+                <PersonaFacts persona={personaVersion} />
+              </div>
             </AccordionContent>
           </AccordionItem>
         </Accordion>
@@ -390,6 +400,11 @@ const AssessmentPart = ({ interview }: { interview: LabDetail }) => {
       </PagePart>
     ) : null;
   }
+  // Only revisions with fact depths are weighted; older ones keep the score.
+  const weighted =
+    assessment.weightedScore !== undefined ||
+    (interview.personaVersion !== undefined &&
+      guidesOf(interview.personaVersion) !== null);
   const lists = [
     ["Discovered", assessment.discovered, "Nothing discovered."],
     ["Missed", assessment.missed, "Nothing missed."],
@@ -406,7 +421,7 @@ const AssessmentPart = ({ interview }: { interview: LabDetail }) => {
         </PartNote>
       ) : (
         <>
-          <StatGroup aria-label="Persona results" columns={3}>
+          <StatGroup aria-label="Persona results" columns={weighted ? 4 : 3}>
             <Stat
               label="Score"
               value={
@@ -414,7 +429,19 @@ const AssessmentPart = ({ interview }: { interview: LabDetail }) => {
                   ? "No score"
                   : `${assessment.score} / 100`
               }
+              change="Each fact counts once"
             />
+            {weighted ? (
+              <Stat
+                label="Weighted score"
+                value={
+                  assessment.weightedScore === undefined
+                    ? "No score"
+                    : `${assessment.weightedScore} / 100`
+                }
+                change="Deeper facts count more"
+              />
+            ) : null}
             <Stat
               label="Discovered"
               value={String(assessment.discovered.length)}
@@ -541,6 +568,7 @@ export const InterviewDetail = ({ interview, refresh }: DetailProps) => {
                 )}
               </PagePart>
               <AssessmentPart interview={interview} />
+              <RoleReviewPart interview={interview} />
               <QualityReview interview={interview} refresh={refresh} />
             </>
           )}

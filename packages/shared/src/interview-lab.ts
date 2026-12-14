@@ -41,12 +41,66 @@ export const personaRefSchema = z.strictObject({
 });
 export type PersonaRef = z.infer<typeof personaRefSchema>;
 const text = z.string().trim().min(1);
-export const personaInputSchema = z.strictObject({
-  ...profile,
-  background: text.max(4000),
-  facts: z.array(text.max(500)).min(1).max(30),
+export const personaTopics = [
+  "responsibilities",
+  "workflow",
+  "tools",
+  "handoffs",
+  "exceptions",
+  "workarounds",
+  "knowledge",
+  "friction",
+  "improvements",
+] as const;
+export type PersonaTopic = (typeof personaTopics)[number];
+export const factDepths = ["surface", "operational", "hidden"] as const;
+export type FactDepth = (typeof factDepths)[number];
+export const factWeights = {
+  surface: 1,
+  operational: 2,
+  hidden: 3,
+} as const satisfies Record<FactDepth, number>;
+// These are editorial defaults. Staff can change the depth of any individual
+// fact in a new revision without changing what older interviews measure.
+export const topicDepths = {
+  responsibilities: "surface",
+  workflow: "operational",
+  tools: "surface",
+  handoffs: "operational",
+  exceptions: "hidden",
+  workarounds: "hidden",
+  knowledge: "hidden",
+  friction: "operational",
+  improvements: "operational",
+} as const satisfies Record<PersonaTopic, FactDepth>;
+
+export const maxPersonaFacts = 30;
+const factGuideSchema = z.strictObject({
+  topic: z.enum(personaTopics),
+  depth: z.enum(factDepths),
 });
+export type FactGuide = z.infer<typeof factGuideSchema>;
+
+// The grader references facts by their position in this immutable revision.
+// Older snapshots have no guides and keep their original, unweighted score.
+export const personaInputSchema = z
+  .strictObject({
+    ...profile,
+    background: text.max(4000),
+    facts: z.array(text.max(500)).min(1).max(maxPersonaFacts),
+    factGuides: z.array(factGuideSchema).max(maxPersonaFacts).optional(),
+  })
+  .refine(
+    ({ facts, factGuides }) =>
+      !factGuides || factGuides.length === facts.length,
+    { path: ["factGuides"], message: "Give every fact a topic and a level." }
+  );
 export type PersonaInput = z.infer<typeof personaInputSchema>;
+// Only guided roles add the private review of how the role was played.
+// Other interviews keep their original consent and recordings.
+export const labNoticeFor = (persona?: PersonaInput) =>
+  persona?.factGuides ? 7 : labNotice;
+
 export interface PersonaVersion extends PersonaInput {
   id: string;
   version: number;
@@ -137,6 +191,7 @@ export type PublicEnrollment = z.infer<typeof publicEnrollmentSchema>;
 export interface Assessment {
   work?: Pick<InterviewProgress["facts"][number], "tag" | "text">[];
   score: number | null;
+  weightedScore?: number;
   discovered: string[];
   missed: string[];
   suggestions: string[];
@@ -209,7 +264,30 @@ export interface LabRecording {
   consentedAt: number;
   clips: LabRecordingClip[];
 }
+// Staff-only estimates. Never use these to grade or screen a participant.
+export const roleFits = [
+  "consistent",
+  "mixed",
+  "different",
+  "unclear",
+] as const;
+export type RoleFit = (typeof roleFits)[number];
+export interface RoleReview {
+  adherence: RoleFit;
+  consistency: RoleFit;
+  // How each matched target first came up.
+  volunteered: number;
+  prompted: number;
+  probed: number;
+  unclassified: number;
+  // How well the participant's words support the interviewer's statements.
+  supported: number;
+  unsupported: number;
+  uncertain: number;
+}
 export interface LabRow extends LabInvite {
+  weightedScore?: number;
+  roleReview?: RoleReview;
   recordedMs?: number;
   metrics?: ResearchMetrics;
   email?: string;

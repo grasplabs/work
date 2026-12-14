@@ -1,16 +1,71 @@
-import type { LabRow } from "@grasp-os/shared/interview-lab";
+import type { LabRow, RoleFit } from "@grasp-os/shared/interview-lab";
 import { wentWell } from "@grasp-os/shared/interview-review";
 import type { ReviewProblem } from "@grasp-os/shared/interview-review";
 
-import { average } from "./words.ts";
+import { average, rolePlayOf } from "./words.ts";
+import type { Reveal } from "./words.ts";
+
+/**
+ * What the role-play reviews of a group of interviews estimate, summed.
+ * Only reviewed interviews count: a missing review is unknown, not zero.
+ */
+export interface RoleSummary {
+  reviewed: number;
+  adherence: Record<RoleFit, number>;
+  consistency: Record<RoleFit, number>;
+  /** Reviewed interviews played off script, still counted everywhere. */
+  off: number;
+  /** Found facts by how each first came up. */
+  revealed: Record<Reveal, number>;
+  /** The interviewer's distinct notes, checked against the participant's words. */
+  supported: number;
+  unsupported: number;
+  uncertain: number;
+  /** Reviewed interviews with at least one possibly unsupported note. */
+  flagged: number;
+}
+
+const fits = (values: readonly RoleFit[]): Record<RoleFit, number> => ({
+  consistent: values.filter((value) => value === "consistent").length,
+  mixed: values.filter((value) => value === "mixed").length,
+  different: values.filter((value) => value === "different").length,
+  unclear: values.filter((value) => value === "unclear").length,
+});
+
+export const summarizeRoles = (rows: readonly LabRow[]): RoleSummary => {
+  const reviews = rows.flatMap((row) =>
+    row.roleReview === undefined ? [] : [row.roleReview]
+  );
+  const total = (key: Reveal | "supported" | "unsupported" | "uncertain") =>
+    reviews.reduce((sum, review) => sum + review[key], 0);
+  return {
+    reviewed: reviews.length,
+    adherence: fits(reviews.map((review) => review.adherence)),
+    consistency: fits(reviews.map((review) => review.consistency)),
+    off: rows.filter((row) => rolePlayOf(row) === "off").length,
+    revealed: {
+      volunteered: total("volunteered"),
+      prompted: total("prompted"),
+      probed: total("probed"),
+      unclassified: total("unclassified"),
+    },
+    supported: total("supported"),
+    unsupported: total("unsupported"),
+    uncertain: total("uncertain"),
+    flagged: reviews.filter((review) => review.unsupported > 0).length,
+  };
+};
 
 /** What a group of interviews shows, from what was recorded for each. */
 export interface Summary {
   invited: number;
   completed: number;
-  /** Average score of the scored ones, 0 to 100. */
+  /** Average score of the scored ones, 0 to 100: each persona fact counts once. */
   score: number | null;
   scored: number;
+  /** Average weighted score, 0 to 100: deeper facts count more. Only revisions with fact depths have one. */
+  weighted: number | null;
+  weightedScored: number;
   rating: number | null;
   rated: number;
   reviewed: number;
@@ -21,6 +76,7 @@ export interface Summary {
   durationMs: number | null;
   /** Review problems, the most frequent first. */
   problems: [ReviewProblem, number][];
+  roles: RoleSummary;
 }
 
 export const summarize = (rows: readonly LabRow[]): Summary => {
@@ -30,6 +86,9 @@ export const summarize = (rows: readonly LabRow[]): Summary => {
   );
   const scores = rows.flatMap((row) =>
     row.score === undefined ? [] : [row.score]
+  );
+  const weighted = rows.flatMap((row) =>
+    row.weightedScore === undefined ? [] : [row.weightedScore]
   );
   const ratings = rows.flatMap((row) =>
     row.rating === null ? [] : [row.rating]
@@ -46,6 +105,8 @@ export const summarize = (rows: readonly LabRow[]): Summary => {
     completed: completed.length,
     score: average(scores),
     scored: scores.length,
+    weighted: average(weighted),
+    weightedScored: weighted.length,
     rating: average(ratings),
     rated: ratings.length,
     reviewed: reviews.length,
@@ -58,6 +119,7 @@ export const summarize = (rows: readonly LabRow[]): Summary => {
     facts: average(completed.map((row) => row.facts)),
     durationMs: average(timed.map((row) => row.durationMs)),
     problems: [...problems].toSorted((a, b) => b[1] - a[1]),
+    roles: summarizeRoles(rows),
   };
 };
 

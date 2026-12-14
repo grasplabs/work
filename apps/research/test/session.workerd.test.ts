@@ -1,5 +1,5 @@
 import { randomToken } from "@grasp-os/shared/encoding";
-import { labNotice } from "@grasp-os/shared/interview-lab";
+import { labNotice, labNoticeFor } from "@grasp-os/shared/interview-lab";
 import { factRevision } from "@grasp-os/shared/interview-links";
 import type { InterviewSave } from "@grasp-os/shared/interview-links";
 import {
@@ -91,8 +91,25 @@ const fromMessage = (message?: string) => {
 };
 
 const startRole = async () => {
+  const name = "Robin Day";
+  await manage({
+    action: "savePersona",
+    persona: {
+      name,
+      team: "Dispatch",
+      company: "Example",
+      title: "Dispatcher",
+      kind: "own",
+      background: "You plan local deliveries.",
+      facts: ["I plan the morning routes.", "I send late parcels by bike."],
+      factGuides: [
+        { topic: "responsibilities", depth: "surface" },
+        { topic: "exceptions", depth: "hidden" },
+      ],
+    },
+  });
   const { personas } = await research();
-  const [role] = personas;
+  const role = personas.find((item) => item.name === name);
   if (!role) {
     throw new Error("Missing persona");
   }
@@ -111,7 +128,7 @@ const startRole = async () => {
   await success(
     await post(browser, "interview", {
       action: "participate",
-      input: labNotice,
+      input: labNoticeFor(role),
     })
   );
   return { role, browser };
@@ -178,6 +195,50 @@ describe("Grasp Research sessions", () => {
     ).resolves.toMatchObject({ persona: { ...original, variant: "reserved" } });
     await expect(post(browser, "results", {})).resolves.toMatchObject({
       status: 409,
+    });
+  });
+
+  it("requires the role review disclosure on new guided invitations", async () => {
+    const {
+      personas: [role],
+    } = await research();
+    if (!role) {
+      throw new Error("Missing role");
+    }
+    const issued = await manage({
+      action: "create",
+      invite: {
+        ...invite,
+        persona: { id: role.id, version: role.version, variant: "open" },
+      },
+    });
+    if (issued.type !== "created") {
+      throw new Error("Missing invitation");
+    }
+    const browser = fromMessage(issued.url);
+    await success(await post(browser, "session", { token: browser.token }));
+    await refused(
+      await post(browser, "interview", {
+        action: "participate",
+        input: labNotice,
+      }),
+      "interview.notice_changed"
+    );
+    await refused(
+      await post(browser, "interview", openVoice),
+      "interview.not_participating"
+    );
+    await success(
+      await post(browser, "interview", {
+        action: "participate",
+        input: labNoticeFor(role),
+      })
+    );
+    await expect(
+      success(await post(browser, "session", {}))
+    ).resolves.toMatchObject({
+      participating: true,
+      recordingConsent: false,
     });
   });
 
@@ -621,7 +682,18 @@ describe("Grasp Research sessions", () => {
       understanding: "good",
       problems: ["cut_short"],
       findings: [],
-      matches: [{ target: 0, evidence: 0 }],
+      adherence: { rating: "unclear", lines: [] },
+      consistency: { rating: "consistent", lines: [1] },
+      accuracy: [{ evidence: 0, verdict: "supported", line: 1 }],
+      matches: [
+        {
+          target: 0,
+          evidence: 0,
+          discovery: "prompted",
+          answer: 1,
+          question: 0,
+        },
+      ],
     };
     const provider = vi.spyOn(globalThis, "fetch").mockImplementationOnce(
       providerResponse({
@@ -667,12 +739,28 @@ describe("Grasp Research sessions", () => {
       );
       vi.setSystemTime(Date.now() + 3000);
       await runDurableObjectAlarm(store);
-      const score = Math.round(100 / role.facts.length);
-      await expect(
-        success(await post(browser, "results", {}))
-      ).resolves.toMatchObject({ score, discovered: [text], pending: false });
+      const score = 50;
+      const weightedScore = 25;
+      const results = await success(await post(browser, "results", {}));
+      expect(results).toMatchObject({
+        score,
+        weightedScore,
+        discovered: [text],
+        pending: false,
+      });
+      expect(results).not.toHaveProperty("roleReview");
+      const summary = {
+        score,
+        weightedScore,
+        roleReview: {
+          adherence: "unclear",
+          consistency: "consistent",
+          prompted: 1,
+          supported: 1,
+        },
+      };
       await expect(manage({ action: "list" })).resolves.toMatchObject({
-        rows: [{ score }],
+        rows: [summary],
       });
       await success(
         await post(browser, "interview", {
@@ -686,6 +774,14 @@ describe("Grasp Research sessions", () => {
       await expect(
         success(await post(browser, "results", {}))
       ).resolves.toMatchObject({ score: null, discovered: [], pending: true });
+      const updated = await manage({ action: "read", id: browser.id });
+      if (updated.type !== "detail") {
+        throw new Error("Missing interview");
+      }
+      expect([
+        updated.interview.roleReview,
+        updated.interview.weightedScore,
+      ]).toStrictEqual([undefined, undefined]);
     } finally {
       provider.mockRestore();
       vi.useRealTimers();
