@@ -98,6 +98,8 @@ const eventFields = [
   "originalEndTimeZone",
   "seriesMasterId",
   "location",
+  "onlineMeeting",
+  "webLink",
   "organizer",
   "attendees",
 ].join(",");
@@ -156,6 +158,13 @@ const Address = v.object({
     .optional(),
 });
 
+const Attendee = Address.extend({
+  status: v
+    .object({ response: v.string().nullable().optional() })
+    .nullable()
+    .optional(),
+});
+
 /**
  * An event, as its content read reads it
  * (https://learn.microsoft.com/en-us/graph/api/resources/event?view=graph-rest-1.0).
@@ -185,8 +194,13 @@ const EventSchema = v.object({
     .object({ displayName: v.string().nullable().optional() })
     .nullable()
     .optional(),
+  onlineMeeting: v
+    .object({ joinUrl: v.string().nullable().optional() })
+    .nullable()
+    .optional(),
+  webLink: v.string().nullable().optional(),
   organizer: Address.nullable().optional(),
-  attendees: v.array(Address.nullable()).nullable().optional(),
+  attendees: v.array(Attendee.nullable()).nullable().optional(),
 });
 type CalendarEvent = Infer<typeof EventSchema>;
 
@@ -386,6 +400,25 @@ const repeatsOf = (recurrence: Recurrence): string => {
     .join("; ");
 };
 
+/** An attendee as an event names them, with their invitation response when present. */
+const attendeeOf = (person: Infer<typeof Attendee> | null): string => {
+  const label = addressOf(person);
+  const status = person?.status?.response ?? "";
+  if (label === "" || status === "" || status === "none") {
+    return label;
+  }
+  return `${label} (${status})`;
+};
+
+/** The calendar owner's own answer to the event, when Graph reports one. */
+const myResponseOf = (each: CalendarEvent): string => {
+  if (each.isOrganizer === true) {
+    return "organizer";
+  }
+  const response = each.responseStatus?.response ?? "";
+  return response === "none" ? "" : response;
+};
+
 /** An event's text: its lines, then its body as text. */
 const textOf = (each: CalendarEvent, repeats: string): string => {
   const lines = [
@@ -402,8 +435,11 @@ const textOf = (each: CalendarEvent, repeats: string): string => {
     ["Repeats", repeats],
     ["All day", each.isAllDay === true ? "yes" : ""],
     ["Location", each.location?.displayName ?? ""],
+    ["Video call", each.onlineMeeting?.joinUrl ?? ""],
+    ["Link", each.webLink ?? ""],
+    ["Your response", myResponseOf(each)],
     ["Organizer", addressOf(each.organizer)],
-    ["Attendees", (each.attendees ?? []).map(addressOf).join(", ")],
+    ["Attendees", (each.attendees ?? []).map(attendeeOf).join(", ")],
   ]
     .filter(([, value]) => value !== "")
     .map(([name, value]) => `${name}: ${value}`);

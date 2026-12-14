@@ -2431,6 +2431,11 @@ msgstr "Accepteren"
 msgid "Accepted"
 msgstr "Geaccepteerd"
 
+#: src/home/home-brief-body.tsx
+msgctxt "an invitation's answer"
+msgid "Accepted"
+msgstr "Geaccepteerd"
+
 #: src/agents/agent-page.tsx
 #: src/connections/connection-list.tsx
 #: src/drafts/share-with-team.tsx
@@ -4198,6 +4203,22 @@ msgstr "Gevraagd door {requester} op {date}"
 msgid "Asked by a former member"
 msgstr "Aangevraagd door een voormalig lid"
 
+#: src/home/home-held-write-body.tsx
+msgid "Asked by a workflow on {where}, {when}."
+msgstr "Aangevraagd door een workflow op {where}, {when}."
+
+#: src/home/home-held-write-body.tsx
+msgid "Asked by an app on {where}, {when}."
+msgstr "Aangevraagd door een app op {where}, {when}."
+
+#: src/home/home-held-write-body.tsx
+msgid "Asked by app {name} on {where}, {when}."
+msgstr "Aangevraagd door app {name} op {where}, {when}."
+
+#: src/home/home-held-write-body.tsx
+msgid "Asked by workflow {name} on {where}, {when}."
+msgstr "Aangevraagd door workflow {name} op {where}, {when}."
+
 #: src/apps/app-access-requests.tsx
 msgid "Asked for"
 msgstr "Doorgegeven"
@@ -4229,6 +4250,14 @@ msgstr "Om je akkoord gevraagd"
 #: src/activity/audit-words.ts
 msgid "Asked Grasp which Apps an agent needs"
 msgstr "Grasp gevraagd welke apps een agent nodig heeft"
+
+#: src/home/home-held-write-body.tsx
+msgid "Asked in a chat on {where}, {when}."
+msgstr "Aangevraagd in een chat op {where}, {when}."
+
+#: src/home/home-held-write-body.tsx
+msgid "Asked in chat {name} on {where}, {when}."
+msgstr "Aangevraagd in chat {name} op {where}, {when}."
 
 #: src/home/home-decision-body.tsx
 msgid "Asked of {owner}. Everyone in the company reads your answer, with your name."
@@ -4449,6 +4478,7 @@ msgid "Bayer grid"
 msgstr "Bayer met stippen"
 
 #: src/chat/draft-card.tsx
+#: src/home/home-held-write-body.tsx
 msgctxt "an email's field"
 msgid "Bcc"
 msgstr "Bcc"
@@ -4935,6 +4965,7 @@ msgid "Caution"
 msgstr "Let op"
 
 #: src/chat/draft-card.tsx
+#: src/home/home-held-write-body.tsx
 msgctxt "an email's field"
 msgid "Cc"
 msgstr "Cc"
@@ -6911,6 +6942,11 @@ msgstr "Weigeren: {what}"
 msgid "Declined"
 msgstr "Afgewezen"
 
+#: src/home/home-brief-body.tsx
+msgctxt "an invitation's answer"
+msgid "Declined"
+msgstr "Afgewezen"
+
 #: src/chat/approval-parts.tsx
 msgctxt "how a held call stands"
 msgid "Declined"
@@ -7975,6 +8011,7 @@ msgid "Dublin"
 msgstr "Dublin"
 
 #: src/chat/draft-card.tsx
+#: src/home/home-held-write-body.tsx
 msgid "Due {due}"
 msgstr "Uiterlijk {due}"
 
@@ -11175,6 +11212,11 @@ msgstr "Belangrijk"
 msgid "Imported rows into a table of an App"
 msgstr "Rijen in een tabel van een app geïmporteerd"
 
+#: src/home/home-brief-body.tsx
+msgctxt "how soon a meeting starts"
+msgid "in {minutes} min"
+msgstr "over {minutes} min"
+
 #: src/settings/directory-placement.tsx
 msgid "In {team} from the directory."
 msgstr "In {team} via de directory."
@@ -11387,6 +11429,7 @@ msgid "Invited"
 msgstr "Uitgenodigd"
 
 #: src/chat/draft-card.tsx
+#: src/home/home-held-write-body.tsx
 msgctxt "an event's guests"
 msgid "Invited"
 msgstr "Uitgenodigd"
@@ -11896,6 +11939,11 @@ msgstr "Functie"
 #: ../research/client/enroll.tsx
 msgid "Job title (optional)"
 msgstr "Functie (optioneel)"
+
+#: src/home/home-brief-body.tsx
+msgctxt "joins a video meeting"
+msgid "Join"
+msgstr "Deelnemen"
 
 #: src/activity/audit-words.ts
 msgid "Joined from the directory, writing to Stephen"
@@ -13010,6 +13058,11 @@ msgstr "Een directorygroep aan een team gekoppeld"
 msgctxt "thinking effort"
 msgid "Max"
 msgstr "Maximaal"
+
+#: src/home/home-brief-body.tsx
+msgctxt "an invitation's answer"
+msgid "Maybe"
+msgstr "Misschien"
 
 #: src/agents/agent-look.tsx
 msgid "Meadow"
@@ -15016,6 +15069,11 @@ msgstr "nu"
 msgid "Now"
 msgstr "Nu"
 
+#: src/home/home-brief-body.tsx
+msgctxt "a meeting is happening now"
+msgid "Now"
+msgstr "Nu"
+
 #: src/onboarding/leads-step.tsx
 msgid "Now for the people I’ll be talking to. Everyone from your staff list is already here. Untick anyone who shouldn’t take part, and mark who leads each team. I always start with the leads, so they hear about this before their team does. Someone missing? Add them by email."
 msgstr "Dan nu de mensen met wie ik ga praten. Iedereen uit je personeelslijst staat er al. Vink uit wie niet mee moet doen en geef per team de teamleiders aan. Ik begin altijd bij de teamleiders, zodat zij het eerder horen dan hun team. Mist er iemand? Voeg diegene toe met een e-mailadres."
@@ -15387,6 +15445,10 @@ msgstr "Alleen e-mails kunnen vergelijkbare berichten weglaten."
 msgid "Only me"
 msgstr "Alleen ik"
 
+#: src/home/home-brief-body.tsx
+msgid "Only on your calendar"
+msgstr "Alleen in je agenda"
+
 #: src/workflows/step-inspector.tsx
 msgid "Only run when…"
 msgstr "Alleen draaien als…"
@@ -15566,6 +15628,10 @@ msgstr "Externe link openen?"
 #: src/apps/app-workspace.tsx
 msgid "Open full page"
 msgstr "Volledige pagina openen"
+
+#: src/home/home-brief-body.tsx
+msgid "Open in {calendarApp}"
+msgstr "Openen in {calendarApp}"
 
 #: src/apps/app-tiles.tsx
 #: src/apps/preview-controls.tsx
@@ -15783,6 +15849,15 @@ msgstr "Of gebruik een personeelslijst."
 #: src/interview/closed.tsx
 msgid "Or withdraw: nothing you said is used from now on, and you can still read it here."
 msgstr "Of trek je terug: niets van wat je zei wordt nog gebruikt, en je kunt het hier nog steeds lezen."
+
+#: src/home/home-brief-body.tsx
+msgid "Organised by {organizerName}"
+msgstr "Georganiseerd door {organizerName}"
+
+#: src/home/home-brief-body.tsx
+msgctxt "who organised a calendar meeting"
+msgid "Organiser"
+msgstr "Organisator"
 
 #: src/agents/tabs.tsx
 #: src/routes/_shell.settings.workspace.tsx
@@ -19442,6 +19517,8 @@ msgstr "Sleutel tonen"
 #: src/chat/held-writes.tsx
 #: src/connections/app/words.ts
 #: src/frame/ui-words.tsx
+#: src/home/home-brief-body.tsx
+#: src/home/home-held-write-body.tsx
 #: src/home/home-list-foot.tsx
 #: src/routes/_shell.brain.$noteId.tsx
 msgid "Show less"
@@ -19458,6 +19535,8 @@ msgstr "Tonen"
 #: src/connections/app/words.ts
 #: src/drafts/draft-history.tsx
 #: src/frame/ui-words.tsx
+#: src/home/home-brief-body.tsx
+#: src/home/home-held-write-body.tsx
 #: src/onboarding/place-picker.tsx
 msgid "Show more"
 msgstr "Meer tonen"
@@ -20628,6 +20707,7 @@ msgid "Study"
 msgstr "Studie"
 
 #: src/chat/draft-card.tsx
+#: src/home/home-held-write-body.tsx
 msgctxt "an email's field"
 msgid "Subject"
 msgstr "Onderwerp"
@@ -23857,6 +23937,7 @@ msgid "Time zone"
 msgstr "Tijdzone"
 
 #: src/chat/draft-card.tsx
+#: src/home/home-held-write-body.tsx
 msgid "Time zone: {zone}"
 msgstr "Tijdzone: {zone}"
 
@@ -23883,6 +23964,7 @@ msgid "To"
 msgstr "Tot"
 
 #: src/chat/draft-card.tsx
+#: src/home/home-held-write-body.tsx
 msgctxt "an email's field"
 msgid "To"
 msgstr "Aan"
@@ -23941,8 +24023,8 @@ msgstr "Vandaag {time}"
 
 #: src/home/home-brief-body.tsx
 msgctxt "a meeting's day and time"
-msgid "Today, {time}"
-msgstr "Vandaag, {time}"
+msgid "Today, {clockSpan}"
+msgstr "Vandaag, {clockSpan}"
 
 #: src/agents/agent-templates.ts
 msgid "Today's calendar."
@@ -23979,8 +24061,8 @@ msgstr "Morgenochtend"
 
 #: src/home/home-brief-body.tsx
 msgctxt "a meeting's day and time"
-msgid "Tomorrow, {time}"
-msgstr "Morgen, {time}"
+msgid "Tomorrow, {clockSpan}"
+msgstr "Morgen, {clockSpan}"
 
 #: src/onboarding/documents-step.tsx
 msgid "Too large to read"
@@ -24878,6 +24960,11 @@ msgstr "Te beoordelen versie: {version}"
 #: src/drafts/draft-history.tsx
 msgid "Versions"
 msgstr "Versies"
+
+#: src/home/home-brief-body.tsx
+msgctxt "a meeting's video link"
+msgid "Video call"
+msgstr "Videogesprek"
 
 #. A time zone, by its city
 #: src/settings/time-zone-field.tsx
@@ -26036,7 +26123,13 @@ msgstr "Wanneer, in UTC"
 msgid "Where"
 msgstr "Waar"
 
+#: src/home/home-brief-body.tsx
+msgctxt "a meeting's place"
+msgid "Where"
+msgstr "Waar"
+
 #: src/chat/draft-card.tsx
+#: src/home/home-held-write-body.tsx
 msgctxt "an event's place"
 msgid "Where"
 msgstr "Locatie"
@@ -26252,6 +26345,11 @@ msgstr "Wie hem kan gebruiken"
 #: src/home/home-brief-body.tsx
 msgid "Who comes"
 msgstr "Wie er komt"
+
+#: src/home/home-brief-body.tsx
+msgctxt "a meeting's people"
+msgid "Who comes"
+msgstr "Wie komt er"
 
 #: src/workflows/step-inspector.tsx
 msgid "Who decides"

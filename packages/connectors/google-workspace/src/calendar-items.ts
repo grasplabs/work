@@ -78,7 +78,7 @@ const contentIds = 50;
  * https://developers.google.com/workspace/calendar/api/guides/performance
  */
 const eventFields =
-  "id,status,etag,updated,summary,description,location,start,end,recurrence,recurringEventId,organizer(email,displayName,self),attendees(email,displayName,self,responseStatus)";
+  "id,status,etag,updated,summary,description,location,start,end,recurrence,recurringEventId,htmlLink,hangoutLink,conferenceData(entryPoints(entryPointType,uri)),organizer(email,displayName,self),attendees(email,displayName,self,responseStatus)";
 
 /**
  * The content one read answers together, as JSON (`syncPageLimits
@@ -112,6 +112,11 @@ const Person = v.object({
   displayName: v.string().nullable().optional(),
 });
 
+const ConferenceEntryPoint = v.object({
+  entryPointType: v.string().nullable().optional(),
+  uri: v.string().nullable().optional(),
+});
+
 const EventSchema = v.object({
   id: v.string(),
   status: v.string().nullable().optional(),
@@ -120,6 +125,17 @@ const EventSchema = v.object({
   summary: v.string().nullable().optional(),
   description: v.string().nullable().optional(),
   location: v.string().nullable().optional(),
+  htmlLink: v.string().nullable().optional(),
+  hangoutLink: v.string().nullable().optional(),
+  conferenceData: v
+    .object({
+      entryPoints: v
+        .array(ConferenceEntryPoint.nullable())
+        .nullable()
+        .optional(),
+    })
+    .nullable()
+    .optional(),
   start: Time,
   end: Time,
   recurrence: v.array(v.string()).nullable().optional(),
@@ -218,6 +234,41 @@ const personOf = (person: Infer<typeof Person> | null): string => {
   return name === "" ? email : `${name} <${email}>`;
 };
 
+/** An attendee as an event names them, with their invitation answer when present. */
+const attendeeOf = (person: Infer<typeof Person> | null): string => {
+  const label = personOf(person);
+  const status = person?.responseStatus ?? "";
+  if (label === "" || status === "") {
+    return label;
+  }
+  return `${label} (${status})`;
+};
+
+/** The video call URL on an event, from conferenceData or hangoutLink. */
+const videoCallOf = (each: CalendarEvent): string | null => {
+  const video = each.conferenceData?.entryPoints?.find(
+    (entry) =>
+      entry?.entryPointType === "video" &&
+      typeof entry.uri === "string" &&
+      entry.uri !== ""
+  )?.uri;
+  if (video !== undefined && video !== null && video !== "") {
+    return video;
+  }
+  return each.hangoutLink ?? null;
+};
+
+/** The calendar owner's own answer to the event, when Google reports one. */
+const myResponseOf = (each: CalendarEvent): string | null => {
+  if (each.organizer?.self === true) {
+    return "organizer";
+  }
+  return (
+    each.attendees?.find((person) => person?.self === true)?.responseStatus ??
+    null
+  );
+};
+
 /** A line of an event's text: none for an empty value. */
 const line = (label: string, value: string | null | undefined): string[] =>
   value === null || value === undefined || value === ""
@@ -232,13 +283,16 @@ const textOf = (each: CalendarEvent): string =>
     `End: ${whenOf(each.end)}`,
     ...(each.recurrence ?? []).flatMap((rule) => line("Repeats", rule)),
     ...line("Location", each.location),
+    ...line("Video call", videoCallOf(each)),
+    ...line("Link", each.htmlLink),
+    ...line("Your response", myResponseOf(each)),
     ...line(
       "Organizer",
       each.organizer === null || each.organizer === undefined
         ? null
         : personOf(each.organizer)
     ),
-    ...line("Attendees", (each.attendees ?? []).map(personOf).join(", ")),
+    ...line("Attendees", (each.attendees ?? []).map(attendeeOf).join(", ")),
     "",
     each.description ?? "",
   ].join("\n");

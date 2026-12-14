@@ -1,4 +1,8 @@
 import type { PendingAction } from "@grasp-os/shared/connect";
+import type {
+  BriefAttendee,
+  BriefMyResponse,
+} from "@grasp-os/shared/home-preferences";
 import { appIdSchema, connectionIdSchema } from "@grasp-os/shared/ids";
 import type { Identity } from "@grasp-os/shared/rpc";
 import type { BriefItem, WaitingItem } from "@grasp-os/shared/waiting";
@@ -94,13 +98,29 @@ export const briefMeeting = (
   {
     start = "2026-11-17T10:00:00.000Z",
     end = "2026-11-17T10:30:00.000Z",
-    attendees = ["Thomas Vermeer", "Sophie Bakker", "Daan de Jong"],
+    organizer = "Thomas Vermeer",
+    attendees = [
+      { name: "Thomas Vermeer", response: "accepted" },
+      { name: "Sophie Bakker", response: "accepted" },
+      { name: "Daan de Jong", response: "tentative" },
+    ],
+    myResponse,
     pending = false,
+    location = null,
+    joinUrl = null,
+    eventUrl = null,
+    description = null,
   }: {
     start?: string;
     end?: string | null;
-    attendees?: string[];
+    organizer?: string | null;
+    attendees?: readonly (string | BriefAttendee)[];
+    myResponse?: BriefMyResponse;
     pending?: boolean;
+    location?: string | null;
+    joinUrl?: string | null;
+    eventUrl?: string | null;
+    description?: string | null;
   } = {}
 ): BriefItem => ({
   kind: "brief",
@@ -121,8 +141,16 @@ export const briefMeeting = (
     text: title,
     at: start,
     end,
-    attendees,
+    organizer,
+    attendees: attendees.map((each) =>
+      typeof each === "string" ? { name: each, response: "accepted" } : each
+    ),
+    myResponse: myResponse ?? (pending ? "pending" : "accepted"),
     pending,
+    location,
+    joinUrl,
+    eventUrl,
+    description,
     cites: [{ key: `sync:${briefConn}/1/${hexChar}`, connectionId: briefConn }],
   },
 });

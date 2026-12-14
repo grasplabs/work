@@ -6,6 +6,9 @@ import {
   homeBriefLimits,
 } from "@grasp-os/shared/home-preferences";
 import type {
+  BriefAttendee,
+  BriefAttendeeResponse,
+  BriefMyResponse,
   ChoosableConnection,
   HomeBrief,
   HomeBriefEntry,
@@ -533,33 +536,236 @@ const personNameOf = (raw: string, most: number): string | null => {
   return shownLine(trimmed, most);
 };
 
+/** Header value for `label` (`Label: value`) from a synced item's header lines. */
+const headerOf = (text: string, label: string): string | undefined => {
+  const prefix = `${label}: `;
+  return headerLinesOf(text)
+    .find((line) => line.startsWith(prefix))
+    ?.slice(prefix.length);
+};
+
+/** Maps Google / Graph attendee response strings to our four card states. */
+const attendeeResponseOf = (raw: string | undefined): BriefAttendeeResponse => {
+  const lower = raw?.trim().toLowerCase() ?? "";
+  if (lower === "accepted") {
+    return "accepted";
+  }
+  if (lower === "tentative" || lower === "tentativelyaccepted") {
+    return "tentative";
+  }
+  if (lower === "declined") {
+    return "declined";
+  }
+  return "pending";
+};
+
+/** Trailing `(responseStatus)` written by the calendar syncs after an attendee. */
+const trailingStatus = /\s*\((?<status>[A-Za-z]+)\)\s*$/u;
+
 /**
- * Cleaned attendee display names from a synced event's `Attendees:` header
- * line, deduplicated case-insensitively and capped at `maxAttendees`.
+ * Cleaned attendees (display name + invitation answer) from a synced event's
+ * `Attendees:` header line, deduplicated case-insensitively and capped at
+ * `maxAttendees`.
  */
-const attendeesOf = (text: string): string[] => {
-  const raw = headerLinesOf(text)
-    .find((line) => line.startsWith("Attendees: "))
-    ?.slice("Attendees: ".length);
+const attendeesOf = (text: string): BriefAttendee[] => {
+  const raw = headerOf(text, "Attendees");
   if (raw === undefined || raw.trim() === "") {
     return [];
   }
   const seen = new Set<string>();
-  const names: string[] = [];
+  const list: BriefAttendee[] = [];
   for (const part of raw.split(",")) {
-    const name = personNameOf(part, homeBriefLimits.maxAttendeeLength);
+    const match = trailingStatus.exec(part);
+    const status = match?.groups?.status;
+    const withoutStatus =
+      match === null ? part : part.slice(0, match.index).trim();
+    const name = personNameOf(withoutStatus, homeBriefLimits.maxAttendeeLength);
     if (name !== null) {
       const lower = name.toLowerCase();
       if (!seen.has(lower)) {
         seen.add(lower);
-        names.push(name);
-        if (names.length >= homeBriefLimits.maxAttendees) {
+        list.push({ name, response: attendeeResponseOf(status) });
+        if (list.length >= homeBriefLimits.maxAttendees) {
           break;
         }
       }
     }
   }
-  return names;
+  return list;
+};
+
+/** Cleaned organizer display name from a synced event's `Organizer:` header. */
+const organizerOf = (text: string): string | null => {
+  const raw = headerOf(text, "Organizer");
+  return raw === undefined
+    ? null
+    : personNameOf(raw, homeBriefLimits.maxOrganizerLength);
+};
+
+/** The calendar owner's own standing from `Your response:` or `pending`. */
+const myResponseOf = (text: string, pending: boolean): BriefMyResponse => {
+  const raw = headerOf(text, "Your response")?.trim().toLowerCase() ?? "";
+  if (raw === "organizer") {
+    return "organizer";
+  }
+  if (raw === "accepted") {
+    return "accepted";
+  }
+  if (raw === "tentative" || raw === "tentativelyaccepted") {
+    return "tentative";
+  }
+  if (raw === "declined") {
+    return "declined";
+  }
+  if (raw === "needsaction" || raw === "notresponded") {
+    return "pending";
+  }
+  return pending ? "pending" : "accepted";
+};
+
+const videoHosts: ReadonlySet<string> = new Set([
+  "meet.google.com",
+  "teams.microsoft.com",
+  "teams.live.com",
+  "zoom.us",
+  "webex.com",
+  "whereby.com",
+  "meet.jit.si",
+]);
+
+const isVideoHost = (host: string): boolean =>
+  videoHosts.has(host) ||
+  host.endsWith(".zoom.us") ||
+  host.endsWith(".webex.com");
+
+const calendarHosts: ReadonlySet<string> = new Set([
+  "calendar.google.com",
+  "outlook.office.com",
+  "outlook.office365.com",
+  "outlook.live.com",
+]);
+
+const isCalendarHost = (host: string): boolean => calendarHosts.has(host);
+
+/**
+ * Validated HTTPS URL on an allowlisted host with no embedded credentials,
+ * bounded to `maxUrlLength`, or null.
+ */
+const safeUrlOn = (
+  raw: string | undefined,
+  allowed: (host: string) => boolean
+): string | null => {
+  if (raw === undefined) {
+    return null;
+  }
+  const trimmed = raw.trim();
+  if (trimmed === "" || trimmed.length > homeBriefLimits.maxUrlLength) {
+    return null;
+  }
+  const parsed = URL.parse(trimmed);
+  if (
+    parsed === null ||
+    parsed.protocol !== "https:" ||
+    parsed.username !== "" ||
+    parsed.password !== "" ||
+    !allowed(parsed.hostname.toLowerCase()) ||
+    parsed.href.length > homeBriefLimits.maxUrlLength
+  ) {
+    return null;
+  }
+  return parsed.href;
+};
+
+/** Video call join link from `Video call:` or a bare video URL in `Location:`. */
+const joinUrlOf = (text: string): string | null =>
+  safeUrlOn(headerOf(text, "Video call"), isVideoHost) ??
+  safeUrlOn(headerOf(text, "Location"), isVideoHost);
+
+/** Link to open the event in Google Calendar or Outlook, from `Link:`. */
+const eventUrlOf = (text: string): string | null =>
+  safeUrlOn(headerOf(text, "Link"), isCalendarHost);
+
+/** Physical room/location from `Location:`, omitting bare URLs and `joinUrl`. */
+const locationOf = (text: string, joinUrl: string | null): string | null => {
+  const raw = headerOf(text, "Location")?.trim();
+  if (raw === undefined || raw === "") {
+    return null;
+  }
+  if (joinUrl !== null && raw === joinUrl) {
+    return null;
+  }
+  // If Location is just a URL (e.g. a video link), never echo it as a room.
+  if (URL.parse(raw) !== null || /^https?:\/\//iu.test(raw)) {
+    return null;
+  }
+  const clean = plainLine(raw, homeBriefLimits.maxLocationLength);
+  return clean.length > 0 && !namesAddress(clean) ? clean : null;
+};
+
+/** Lines that mark the start of vendor conferencing footers in calendar descriptions. */
+const vendorFooterStart =
+  /^(?:-::~:~|[_─—=-]{6,}|join with google meet|microsoft teams|join zoom meeting|get outlook for)/iu;
+
+/** Raw body of a synced calendar event (after its headers and the blank line). */
+const eventBodyOf = (text: string): string => {
+  const blank = text.indexOf("\n\n");
+  return blank === -1 ? "" : text.slice(blank + 2);
+};
+
+/** Strips HTML tags and decodes common entities into plain text with newlines. */
+const stripHtml = (raw: string): string =>
+  raw
+    .replaceAll(/<(?:script|style)\b[^>]*>[\s\S]*?<\/(?:script|style)>/giu, " ")
+    .replaceAll(/<br\s*\/?>/giu, "\n")
+    .replaceAll(/<\/(?:p|div|li|tr|h[1-6])>/giu, "\n")
+    .replaceAll(/<[^>]+>/gu, " ")
+    .replaceAll("&nbsp;", " ")
+    .replaceAll("&amp;", "&")
+    .replaceAll("&lt;", "<")
+    .replaceAll("&gt;", ">")
+    .replaceAll("&quot;", '"')
+    .replaceAll("&#39;", "'")
+    .replaceAll("&apos;", "'");
+
+/**
+ * Cleaned plain-text description from a synced calendar event's body:
+ * HTML stripped, vendor conferencing footers and link/phone clutter removed,
+ * paragraph breaks preserved, bounded to `maxDescriptionLength`.
+ */
+const eventDescriptionOf = (text: string): string | null => {
+  const rawBody = eventBodyOf(text);
+  if (rawBody.trim() === "") {
+    return null;
+  }
+  const plain = stripHtml(rawBody);
+  const kept: string[] = [];
+  for (const rawLine of plain.split(/\r?\n/u)) {
+    const trimmed = rawLine.trim();
+    if (vendorFooterStart.test(trimmed)) {
+      break;
+    }
+    if (trimmed === "") {
+      if (kept.length > 0 && kept.at(-1) !== "") {
+        kept.push("");
+      }
+      continue;
+    }
+    const cleaned = plainLine(trimmed, homeBriefLimits.maxDescriptionLength);
+    if (cleaned.length === 0 || namesAddress(cleaned)) {
+      continue;
+    }
+    kept.push(cleaned);
+  }
+  while (kept.at(-1) === "") {
+    kept.pop();
+  }
+  const joined = kept.join("\n").trim();
+  if (joined === "") {
+    return null;
+  }
+  return joined.length <= homeBriefLimits.maxDescriptionLength
+    ? joined
+    : `${joined.slice(0, homeBriefLimits.maxDescriptionLength - 1).trimEnd()}…`;
 };
 
 /** Cleaned display name of a synced message's sender, from `From:` or its address. */
@@ -705,14 +911,22 @@ const meetingsOf = async (
         text !== undefined
       ) {
         const startIso = new Date(about.at).toISOString();
+        const joinUrl = joinUrlOf(text.text);
+        const myResponse = myResponseOf(text.text, about.pending);
         entries.push({
           kind: "meeting",
           key: `event:${itemOf(source.source)}`,
           text: line,
           at: startIso,
           end: endOf(text.text, startIso),
+          organizer: organizerOf(text.text),
           attendees: attendeesOf(text.text),
+          myResponse,
           pending: about.pending,
+          location: locationOf(text.text, joinUrl),
+          joinUrl,
+          eventUrl: eventUrlOf(text.text),
+          description: eventDescriptionOf(text.text),
           cites: [{ key: citeKeyOf(source), connectionId: connection.id }],
         });
       }

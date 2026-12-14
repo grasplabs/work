@@ -136,6 +136,14 @@ export const homeBriefLimits = {
   maxAttendees: 20,
   /** Longest attendee display name, in characters. */
   maxAttendeeLength: 80,
+  /** Longest meeting organizer display name, in characters. */
+  maxOrganizerLength: 80,
+  /** Longest meeting location / room text, in characters. */
+  maxLocationLength: 160,
+  /** Longest cleaned meeting description kept on a brief entry, in characters. */
+  maxDescriptionLength: 600,
+  /** Longest safe meeting or calendar link kept on a brief entry, in characters. */
+  maxUrlLength: 512,
   /** Longest sender display name on a mail card, in characters. */
   maxSenderLength: 120,
   /** Longest subject on a mail card, in characters. */
@@ -148,7 +156,35 @@ export const homeBriefLimits = {
  * The shape of a brief kept now. One of another shape is none, and the
  * person makes it again.
  */
-export const homeBriefFormat = 4;
+export const homeBriefFormat = 5;
+
+/** An attendee's invitation answer on a meeting card. */
+export const briefAttendeeResponseSchema = z.enum([
+  "accepted",
+  "tentative",
+  "declined",
+  "pending",
+]);
+export type BriefAttendeeResponse = z.output<
+  typeof briefAttendeeResponseSchema
+>;
+
+/** The person's own standing on a meeting card. */
+export const briefMyResponseSchema = z.enum([
+  "organizer",
+  "accepted",
+  "tentative",
+  "declined",
+  "pending",
+]);
+export type BriefMyResponse = z.output<typeof briefMyResponseSchema>;
+
+/** One attendee on a meeting card: cleaned display name and invitation answer. */
+export const briefAttendeeSchema = z.strictObject({
+  name: z.string().min(1).max(homeBriefLimits.maxAttendeeLength),
+  response: briefAttendeeResponseSchema,
+});
+export type BriefAttendee = z.output<typeof briefAttendeeSchema>;
 
 /** An item an entry cites: one core listed for the brief. */
 const citedSchema = z.strictObject({
@@ -205,12 +241,34 @@ const briefEntrySchema = z.discriminatedUnion("kind", [
     kind: z.literal("meeting"),
     /** When the meeting ends (ISO 8601 with offset), or null when unknown. */
     end: z.iso.datetime({ offset: true }).nullable(),
-    /** Cleaned attendee display names, plain text, no addresses. */
-    attendees: z
-      .array(z.string().min(1).max(homeBriefLimits.maxAttendeeLength))
-      .max(homeBriefLimits.maxAttendees),
+    /** Cleaned display name of the organizer, plain text, or null. */
+    organizer: z
+      .string()
+      .min(1)
+      .max(homeBriefLimits.maxOrganizerLength)
+      .nullable(),
+    /** Cleaned attendee display names and their invitation answers. */
+    attendees: z.array(briefAttendeeSchema).max(homeBriefLimits.maxAttendees),
+    /** The person's own standing on this meeting. */
+    myResponse: briefMyResponseSchema,
     /** Whether the person has yet to answer the meeting's invitation. */
     pending: z.boolean(),
+    /** Physical room or place (plain text, not a raw URL), or null. */
+    location: z
+      .string()
+      .min(1)
+      .max(homeBriefLimits.maxLocationLength)
+      .nullable(),
+    /** Validated HTTPS video call link on a known conferencing host, or null. */
+    joinUrl: z.url().max(homeBriefLimits.maxUrlLength).nullable(),
+    /** Validated HTTPS link to open the event in Google Calendar or Outlook, or null. */
+    eventUrl: z.url().max(homeBriefLimits.maxUrlLength).nullable(),
+    /** Cleaned plain-text description (HTML and conferencing clutter stripped), or null. */
+    description: z
+      .string()
+      .min(1)
+      .max(homeBriefLimits.maxDescriptionLength)
+      .nullable(),
   }),
   z.strictObject({
     ...briefEntryBase,

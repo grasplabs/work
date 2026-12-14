@@ -2431,6 +2431,11 @@ msgstr "Accept"
 msgid "Accepted"
 msgstr "Accepted"
 
+#: src/home/home-brief-body.tsx
+msgctxt "an invitation's answer"
+msgid "Accepted"
+msgstr "Accepted"
+
 #: src/agents/agent-page.tsx
 #: src/connections/connection-list.tsx
 #: src/drafts/share-with-team.tsx
@@ -4198,6 +4203,22 @@ msgstr "Asked by {requester} on {date}"
 msgid "Asked by a former member"
 msgstr "Asked by a former member"
 
+#: src/home/home-held-write-body.tsx
+msgid "Asked by a workflow on {where}, {when}."
+msgstr "Asked by a workflow on {where}, {when}."
+
+#: src/home/home-held-write-body.tsx
+msgid "Asked by an app on {where}, {when}."
+msgstr "Asked by an app on {where}, {when}."
+
+#: src/home/home-held-write-body.tsx
+msgid "Asked by app {name} on {where}, {when}."
+msgstr "Asked by app {name} on {where}, {when}."
+
+#: src/home/home-held-write-body.tsx
+msgid "Asked by workflow {name} on {where}, {when}."
+msgstr "Asked by workflow {name} on {where}, {when}."
+
 #: src/apps/app-access-requests.tsx
 msgid "Asked for"
 msgstr "Asked for"
@@ -4229,6 +4250,14 @@ msgstr "Asked for your OK"
 #: src/activity/audit-words.ts
 msgid "Asked Grasp which Apps an agent needs"
 msgstr "Asked Grasp which Apps an agent needs"
+
+#: src/home/home-held-write-body.tsx
+msgid "Asked in a chat on {where}, {when}."
+msgstr "Asked in a chat on {where}, {when}."
+
+#: src/home/home-held-write-body.tsx
+msgid "Asked in chat {name} on {where}, {when}."
+msgstr "Asked in chat {name} on {where}, {when}."
 
 #: src/home/home-decision-body.tsx
 msgid "Asked of {owner}. Everyone in the company reads your answer, with your name."
@@ -4449,6 +4478,7 @@ msgid "Bayer grid"
 msgstr "Bayer grid"
 
 #: src/chat/draft-card.tsx
+#: src/home/home-held-write-body.tsx
 msgctxt "an email's field"
 msgid "Bcc"
 msgstr "Bcc"
@@ -4935,6 +4965,7 @@ msgid "Caution"
 msgstr "Caution"
 
 #: src/chat/draft-card.tsx
+#: src/home/home-held-write-body.tsx
 msgctxt "an email's field"
 msgid "Cc"
 msgstr "Cc"
@@ -6911,6 +6942,11 @@ msgstr "Decline: {what}"
 msgid "Declined"
 msgstr "Declined"
 
+#: src/home/home-brief-body.tsx
+msgctxt "an invitation's answer"
+msgid "Declined"
+msgstr "Declined"
+
 #: src/chat/approval-parts.tsx
 msgctxt "how a held call stands"
 msgid "Declined"
@@ -7975,6 +8011,7 @@ msgid "Dublin"
 msgstr "Dublin"
 
 #: src/chat/draft-card.tsx
+#: src/home/home-held-write-body.tsx
 msgid "Due {due}"
 msgstr "Due {due}"
 
@@ -11175,6 +11212,11 @@ msgstr "Important"
 msgid "Imported rows into a table of an App"
 msgstr "Imported rows into a table of an App"
 
+#: src/home/home-brief-body.tsx
+msgctxt "how soon a meeting starts"
+msgid "in {minutes} min"
+msgstr "in {minutes} min"
+
 #: src/settings/directory-placement.tsx
 msgid "In {team} from the directory."
 msgstr "In {team} from the directory."
@@ -11387,6 +11429,7 @@ msgid "Invited"
 msgstr "Invited"
 
 #: src/chat/draft-card.tsx
+#: src/home/home-held-write-body.tsx
 msgctxt "an event's guests"
 msgid "Invited"
 msgstr "Invited"
@@ -11896,6 +11939,11 @@ msgstr "Job title"
 #: ../research/client/enroll.tsx
 msgid "Job title (optional)"
 msgstr "Job title (optional)"
+
+#: src/home/home-brief-body.tsx
+msgctxt "joins a video meeting"
+msgid "Join"
+msgstr "Join"
 
 #: src/activity/audit-words.ts
 msgid "Joined from the directory, writing to Stephen"
@@ -13010,6 +13058,11 @@ msgstr "Matched a directory group to a team"
 msgctxt "thinking effort"
 msgid "Max"
 msgstr "Max"
+
+#: src/home/home-brief-body.tsx
+msgctxt "an invitation's answer"
+msgid "Maybe"
+msgstr "Maybe"
 
 #: src/agents/agent-look.tsx
 msgid "Meadow"
@@ -15016,6 +15069,11 @@ msgstr "now"
 msgid "Now"
 msgstr "Now"
 
+#: src/home/home-brief-body.tsx
+msgctxt "a meeting is happening now"
+msgid "Now"
+msgstr "Now"
+
 #: src/onboarding/leads-step.tsx
 msgid "Now for the people I’ll be talking to. Everyone from your staff list is already here. Untick anyone who shouldn’t take part, and mark who leads each team. I always start with the leads, so they hear about this before their team does. Someone missing? Add them by email."
 msgstr "Now for the people I’ll be talking to. Everyone from your staff list is already here. Untick anyone who shouldn’t take part, and mark who leads each team. I always start with the leads, so they hear about this before their team does. Someone missing? Add them by email."
@@ -15387,6 +15445,10 @@ msgstr "Only mail items can leave out similar ones."
 msgid "Only me"
 msgstr "Only me"
 
+#: src/home/home-brief-body.tsx
+msgid "Only on your calendar"
+msgstr "Only on your calendar"
+
 #: src/workflows/step-inspector.tsx
 msgid "Only run when…"
 msgstr "Only run when…"
@@ -15566,6 +15628,10 @@ msgstr "Open external link?"
 #: src/apps/app-workspace.tsx
 msgid "Open full page"
 msgstr "Open full page"
+
+#: src/home/home-brief-body.tsx
+msgid "Open in {calendarApp}"
+msgstr "Open in {calendarApp}"
 
 #: src/apps/app-tiles.tsx
 #: src/apps/preview-controls.tsx
@@ -15783,6 +15849,15 @@ msgstr "Or use a staff list."
 #: src/interview/closed.tsx
 msgid "Or withdraw: nothing you said is used from now on, and you can still read it here."
 msgstr "Or withdraw: nothing you said is used from now on, and you can still read it here."
+
+#: src/home/home-brief-body.tsx
+msgid "Organised by {organizerName}"
+msgstr "Organised by {organizerName}"
+
+#: src/home/home-brief-body.tsx
+msgctxt "who organised a calendar meeting"
+msgid "Organiser"
+msgstr "Organiser"
 
 #: src/agents/tabs.tsx
 #: src/routes/_shell.settings.workspace.tsx
@@ -19442,6 +19517,8 @@ msgstr "Show key"
 #: src/chat/held-writes.tsx
 #: src/connections/app/words.ts
 #: src/frame/ui-words.tsx
+#: src/home/home-brief-body.tsx
+#: src/home/home-held-write-body.tsx
 #: src/home/home-list-foot.tsx
 #: src/routes/_shell.brain.$noteId.tsx
 msgid "Show less"
@@ -19458,6 +19535,8 @@ msgstr "Show me"
 #: src/connections/app/words.ts
 #: src/drafts/draft-history.tsx
 #: src/frame/ui-words.tsx
+#: src/home/home-brief-body.tsx
+#: src/home/home-held-write-body.tsx
 #: src/onboarding/place-picker.tsx
 msgid "Show more"
 msgstr "Show more"
@@ -20628,6 +20707,7 @@ msgid "Study"
 msgstr "Study"
 
 #: src/chat/draft-card.tsx
+#: src/home/home-held-write-body.tsx
 msgctxt "an email's field"
 msgid "Subject"
 msgstr "Subject"
@@ -23857,6 +23937,7 @@ msgid "Time zone"
 msgstr "Time zone"
 
 #: src/chat/draft-card.tsx
+#: src/home/home-held-write-body.tsx
 msgid "Time zone: {zone}"
 msgstr "Time zone: {zone}"
 
@@ -23883,6 +23964,7 @@ msgid "To"
 msgstr "To"
 
 #: src/chat/draft-card.tsx
+#: src/home/home-held-write-body.tsx
 msgctxt "an email's field"
 msgid "To"
 msgstr "To"
@@ -23941,8 +24023,8 @@ msgstr "Today {time}"
 
 #: src/home/home-brief-body.tsx
 msgctxt "a meeting's day and time"
-msgid "Today, {time}"
-msgstr "Today, {time}"
+msgid "Today, {clockSpan}"
+msgstr "Today, {clockSpan}"
 
 #: src/agents/agent-templates.ts
 msgid "Today's calendar."
@@ -23979,8 +24061,8 @@ msgstr "Tomorrow morning"
 
 #: src/home/home-brief-body.tsx
 msgctxt "a meeting's day and time"
-msgid "Tomorrow, {time}"
-msgstr "Tomorrow, {time}"
+msgid "Tomorrow, {clockSpan}"
+msgstr "Tomorrow, {clockSpan}"
 
 #: src/onboarding/documents-step.tsx
 msgid "Too large to read"
@@ -24878,6 +24960,11 @@ msgstr "Version to review: {version}"
 #: src/drafts/draft-history.tsx
 msgid "Versions"
 msgstr "Versions"
+
+#: src/home/home-brief-body.tsx
+msgctxt "a meeting's video link"
+msgid "Video call"
+msgstr "Video call"
 
 #. A time zone, by its city
 #: src/settings/time-zone-field.tsx
@@ -26036,7 +26123,13 @@ msgstr "When, in UTC"
 msgid "Where"
 msgstr "Where"
 
+#: src/home/home-brief-body.tsx
+msgctxt "a meeting's place"
+msgid "Where"
+msgstr "Where"
+
 #: src/chat/draft-card.tsx
+#: src/home/home-held-write-body.tsx
 msgctxt "an event's place"
 msgid "Where"
 msgstr "Where"
@@ -26250,6 +26343,11 @@ msgid "Who can use it"
 msgstr "Who can use it"
 
 #: src/home/home-brief-body.tsx
+msgid "Who comes"
+msgstr "Who comes"
+
+#: src/home/home-brief-body.tsx
+msgctxt "a meeting's people"
 msgid "Who comes"
 msgstr "Who comes"
 
