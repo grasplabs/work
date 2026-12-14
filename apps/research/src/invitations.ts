@@ -4,7 +4,7 @@ import type { InterviewLocale } from "@grasp-os/shared/onboarding";
 import { boundedText } from "@grasp-os/shared/request-body";
 import { z } from "zod";
 
-import { originOf, readSecret } from "./settings.ts";
+import { originOf, readSecret, stageOf } from "./settings.ts";
 import type { Settings } from "./settings.ts";
 
 // A token issued to another host must never authorize a send. Keep the
@@ -153,31 +153,36 @@ export const reserveEmail = (
 const invitations = {
   en: {
     subject: "Your Grasp Research interview",
-    intro: "Use your personal link to start the voice interview.",
+    intro:
+      "Use your personal link to start the voice interview. To take part, you must agree to audio recording.",
     privacy:
       "Please keep this link private. If you weren’t expecting this invitation, you can ignore it.",
   },
   nl: {
     subject: "Je interview met Grasp Research",
-    intro: "Start het spraakinterview via je persoonlijke link.",
+    intro:
+      "Start het spraakinterview via je persoonlijke link. Om mee te doen, moet je toestemming geven voor een geluidsopname.",
     privacy:
       "Deel deze link met niemand. Als je deze uitnodiging niet verwachtte, kun je hem negeren.",
   },
   de: {
     subject: "Dein Interview mit Grasp Research",
-    intro: "Starte das Sprachinterview über deinen persönlichen Link.",
+    intro:
+      "Starte das Sprachinterview über deinen persönlichen Link. Um teilzunehmen, musst du der Tonaufnahme zustimmen.",
     privacy:
       "Gib diesen Link bitte nicht weiter. Falls du diese Einladung nicht erwartet hast, kannst du sie ignorieren.",
   },
   fr: {
     subject: "Votre entretien avec Grasp Research",
-    intro: "Utilisez votre lien personnel pour commencer l’entretien vocal.",
+    intro:
+      "Utilisez votre lien personnel pour commencer l’entretien vocal. Pour participer, vous devez accepter l’enregistrement audio.",
     privacy:
       "Ne partagez pas ce lien. Si vous n’attendiez pas cette invitation, vous pouvez l’ignorer.",
   },
   es: {
     subject: "Tu entrevista con Grasp Research",
-    intro: "Usa tu enlace personal para empezar la entrevista por voz.",
+    intro:
+      "Usa tu enlace personal para empezar la entrevista por voz. Para participar, debes aceptar la grabación de audio.",
     privacy:
       "No compartas este enlace. Si no esperabas esta invitación, puedes ignorarla.",
   },
@@ -193,9 +198,7 @@ export const sendInvitation = async (
   if (!env.RESEARCH_MAIL) {
     return false;
   }
-  const sender = platformMailSender(
-    env.STAGE === "staging" ? "staging" : "production"
-  );
+  const sender = platformMailSender(stageOf(env));
   const words = invitations[mail.locale];
   try {
     const { messageId } = await env.RESEARCH_MAIL.send({

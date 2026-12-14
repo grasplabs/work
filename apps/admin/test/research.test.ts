@@ -57,7 +57,19 @@ describe("Research", () => {
       throw new Error("Could not issue a lab invite");
     }
     const { id, url } = created;
-    expect(new URL(url).origin).toBe("https://interviews.test");
+    // The token travels in the fragment, so no server ever logs it.
+    const link = new URL(url);
+    expect({
+      origin: link.origin,
+      path: link.pathname,
+      query: link.search,
+      token: /^#[\w-]{43}$/u.test(link.hash),
+    }).toStrictEqual({
+      origin: "https://research.test",
+      path: `/interviews/${id}`,
+      query: "",
+      token: true,
+    });
     const read = { action: "read", id } as const;
     await expect(
       callServerFn(manageInterview, read, { email: null })

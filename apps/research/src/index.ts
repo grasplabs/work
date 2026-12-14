@@ -14,6 +14,7 @@ import { speechPath, speechRequestMaxBytes } from "@grasp-os/shared/voice";
 import { WorkerEntrypoint } from "cloudflare:workers";
 import { z } from "zod";
 
+import { interviewPath } from "../client/routes.ts";
 import { readUpload } from "./audio.ts";
 import { researchRoute } from "./routing.ts";
 import type { Settings } from "./settings.ts";
@@ -189,13 +190,16 @@ const serve = async (
   if (!["GET", "HEAD"].includes(request.method)) {
     return refusal(405);
   }
+  if (url.pathname === "/" && !route.privateLink) {
+    return Response.redirect(new URL(interviewPath, url).href, 302);
+  }
   const asset = await env.ASSETS.fetch(
     page
       ? new Request(new URL("/", request.url), { method: request.method })
       : request
   );
   const response = new Response(asset.body, asset);
-  if (page && url.searchParams.has("i") && cookieOf(request) === undefined) {
+  if (route.privateLink && cookieOf(request) === undefined) {
     response.headers.set(
       "set-cookie",
       sessionCookie(randomToken(), labInviteDays)

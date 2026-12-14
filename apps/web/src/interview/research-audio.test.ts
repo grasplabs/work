@@ -16,12 +16,63 @@ import { hangUp, reachMic } from "./mic.ts";
 import {
   configureRecording,
   primeRecording,
+  readyToRecord,
+  recordable,
+  recordingSaved,
   recordVoice,
+  retryRecording,
   useRecordingStatus,
 } from "./research-audio.ts";
 import { stereoClips } from "./research-wav.ts";
 
 const Indicator = () => useRecordingStatus();
+
+/** The recorder's status as a page shows it now. */
+const statusShown = () => {
+  const host = document.createElement("div");
+  const root = createRoot(host);
+  onTestFinished(() => {
+    root.unmount();
+  });
+  return () => {
+    flushSync(() => {
+      root.render(createElement(Indicator));
+    });
+    return host.textContent;
+  };
+};
+
+/** Each clip sent, by its conversation's pass, answered when the test says. */
+const heldUploads = () => {
+  const sent: { pass: string; saved: PromiseWithResolvers<null> }[] = [];
+  const upload = async (pass: string) => {
+    const saved = Promise.withResolvers<null>();
+    sent.push({ pass, saved });
+    await saved.promise;
+  };
+  /** Answers the clips of `pass`: saved, or refused. */
+  const answer = (pass: string, saved: boolean) => {
+    for (const clip of sent.filter((each) => each.pass === pass)) {
+      if (saved) {
+        clip.saved.resolve(null);
+      } else {
+        clip.saved.reject(new Error("Upload refused"));
+      }
+    }
+  };
+  return { sent, upload, answer };
+};
+
+/** Whether `promise` settled within a turn of the event loop, and with what. */
+const settledYet = async <T>(promise: Promise<T>) => {
+  const pending = Symbol("pending");
+  const turn = Promise.withResolvers<typeof pending>();
+  window.setTimeout(() => {
+    turn.resolve(pending);
+  }, 0);
+  const result = await Promise.race([promise, turn.promise]);
+  return result === pending ? "pending" : result;
+};
 
 /**
  * The browser's audio. Like iOS Safari's when `pressOnly`: a context runs only
@@ -133,6 +184,7 @@ const setup = async ({ pressOnly = false } = {}) => {
   };
   return {
     conversation: { connection },
+    remote,
     batch,
     connected: connected.promise,
     taps,
@@ -338,4 +390,204 @@ describe("Research voice recording", () => {
       next?.stop();
     }
   );
+
+  it("says a required recording runs only once audio comes through, and holds completion until its clips are saved", async () => {
+    const { conversation, batch, connected } = await setup();
+    const read = statusShown();
+    const { upload, answer } = heldUploads();
+    configureRecording(upload, true);
+    const recording = recordVoice(conversation, "pass", false);
+    await connected;
+    // Set up, but nothing came through yet: no claim of a recording.
+    const before = read();
+    batch();
+    const started = await recording?.started;
+    const during = read();
+    recording?.stop();
+    const saved = recordingSaved();
+    const unanswered = await settledYet(saved);
+    answer("pass", true);
+    expect({
+      before,
+      started,
+      during,
+      unanswered,
+      saved: await saved,
+      after: read(),
+    }).toStrictEqual({
+      before: "ready",
+      started: true,
+      during: "recording",
+      unanswered: "pending",
+      saved: true,
+      after: "ready",
+    });
+  });
+
+  it("stops a running required capture to save its last clip when asked whether all was saved", async () => {
+    const { conversation, batch, connected } = await setup();
+    const { sent, upload, answer } = heldUploads();
+    configureRecording(upload, true);
+    const recording = recordVoice(conversation, "pass", false);
+    await connected;
+    batch();
+    await recording?.started;
+    const saved = recordingSaved();
+    const asked = sent.map(({ pass }) => pass);
+    answer("pass", false);
+    expect({ asked, saved: await saved }).toStrictEqual({
+      asked: ["pass"],
+      saved: false,
+    });
+  });
+
+  it("fails a required recording whose agent voice ends, tells its conversation, and starts clean on a retry", async () => {
+    const { conversation, remote, batch, taps } = await setup();
+    const read = statusShown();
+    const { sent, upload, answer } = heldUploads();
+    configureRecording(upload, true);
+    const failures: string[] = [];
+    const first = recordVoice(conversation, "first", false, () => {
+      failures.push("first");
+    });
+    await vi.waitFor(() => {
+      expect(taps.connected).toBe(1);
+    });
+    batch();
+    await first?.started;
+    remote.dispatchEvent(new Event("ended"));
+    const failed = { status: read(), failures: [...failures] };
+    const savedThen = await recordingSaved();
+    // Nothing records on until they press to try again.
+    const unasked = recordVoice(conversation, "again", false);
+    retryRecording();
+    primeRecording();
+    const retried = read();
+    const second = recordVoice(conversation, "second", false, () => {
+      failures.push("second");
+    });
+    await vi.waitFor(() => {
+      expect(taps.connected).toBe(2);
+    });
+    batch();
+    const started = await second?.started;
+    // The failed capture's last clip, still in flight, can no longer fail the retry.
+    const inFlight = sent.map(({ pass }) => pass);
+    answer("first", false);
+    await settledYet(Promise.resolve());
+    const during = { status: read(), failures: [...failures] };
+    second?.stop();
+    const saved = recordingSaved();
+    answer("second", true);
+    expect({
+      failed,
+      savedThen,
+      unasked,
+      retried,
+      started,
+      inFlight,
+      during,
+      saved: await saved,
+    }).toStrictEqual({
+      failed: { status: "failed", failures: ["first"] },
+      savedThen: false,
+      unasked: null,
+      retried: "ready",
+      started: true,
+      inFlight: ["first"],
+      during: { status: "recording", failures: ["first"] },
+      saved: true,
+    });
+  });
+
+  it("fails a required capture that never gets the agent's voice, so no conversation goes on unrecorded", async () => {
+    await setup();
+    const read = statusShown();
+    const { upload } = heldUploads();
+    configureRecording(upload, true);
+    const failures: string[] = [];
+    const recording = recordVoice({}, "pass", false, () => {
+      failures.push("pass");
+    });
+    expect({
+      started: await recording?.started,
+      status: read(),
+      failures,
+    }).toStrictEqual({ started: false, status: "failed", failures: ["pass"] });
+  });
+
+  it("never completes a required recording of which no clip was ever kept, before or after a retry, and pauses on it", async () => {
+    const { conversation, batch, connected } = await setup();
+    const read = statusShown();
+    const { upload, answer } = heldUploads();
+    configureRecording(upload, true);
+    const recording = recordVoice(conversation, "pass", false);
+    await connected;
+    batch();
+    await recording?.started;
+    recording?.stop();
+    answer("pass", false);
+    const uploadFailed = await recordingSaved();
+    retryRecording();
+    const afterRetry = await recordingSaved();
+    const status = read();
+    configureRecording(null);
+    // Another visit kept audio of it already.
+    configureRecording(upload, true, true);
+    expect({
+      uploadFailed,
+      afterRetry,
+      status,
+      keptBefore: await recordingSaved(),
+    }).toStrictEqual({
+      uploadFailed: false,
+      afterRetry: false,
+      status: "failed",
+      keptBefore: true,
+    });
+  });
+
+  it("fails a required recording before a conversation opens where it can't start, and never one that isn't needed", async () => {
+    await setup();
+    const read = statusShown();
+    const { upload } = heldUploads();
+    configureRecording(upload);
+    // A browser without the processor a capture runs in.
+    vi.stubGlobal("AudioWorkletNode", null);
+    const optional = {
+      ready: readyToRecord(),
+      askedAhead: recordable(),
+      status: read(),
+    };
+    configureRecording(upload, true);
+    const noProcessor = { askedAhead: recordable(), ready: readyToRecord() };
+    expect({ optional, noProcessor, status: read() }).toStrictEqual({
+      optional: { ready: true, askedAhead: true, status: "ready" },
+      noProcessor: { askedAhead: false, ready: false },
+      status: "failed",
+    });
+  });
+
+  it("starts a required recording only with the microphone held", async () => {
+    await setup();
+    const { upload } = heldUploads();
+    configureRecording(upload, true);
+    const held = readyToRecord();
+    hangUp();
+    expect({ held, released: readyToRecord() }).toStrictEqual({
+      held: true,
+      released: false,
+    });
+  });
+
+  it("never holds completion for an optional recording, failed or not", async () => {
+    await setup();
+    const { upload } = heldUploads();
+    configureRecording(upload);
+    const recording = recordVoice({}, "pass", false);
+    expect({
+      started: await recording?.started,
+      saved: await recordingSaved(),
+    }).toStrictEqual({ started: false, saved: true });
+  });
 });

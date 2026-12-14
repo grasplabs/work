@@ -10,10 +10,11 @@ export type { ResearchMetrics } from "./research-metrics.ts";
 
 // The lab's staff interface. Only the private service binding accepts these
 // commands. A participant never sees a staff id, note or review.
-// Reserve the next revision for guided roles. Advance the base past both
-// revisions when changing the notice shared by all participants.
+// Keep earlier optional-recording agreements valid on existing interviews.
 export const labNotice = 6;
-const guidedRoleNotice = labNotice + 1;
+const guidedRoleNotice = 7;
+const recordedNotice = 8;
+const recordedRoleNotice = 9;
 // Compare changes across one annual cycle. Invites without consent lapse
 // sooner. Neither opening a link nor editing a transcript renews a deadline.
 export const labRetentionDays = 365;
@@ -101,8 +102,15 @@ export const personaInputSchema = z
 export type PersonaInput = z.infer<typeof personaInputSchema>;
 // Only guided roles add the private review of how the role was played.
 // Other interviews keep their original consent and recordings.
-export const labNoticeFor = (persona?: Pick<PersonaBrief, "factGuides">) =>
-  persona?.factGuides ? guidedRoleNotice : labNotice;
+export const labNoticeFor = (
+  persona?: Pick<PersonaBrief, "factGuides">,
+  recordingRequired = false
+) => {
+  if (recordingRequired) {
+    return persona?.factGuides ? recordedRoleNotice : recordedNotice;
+  }
+  return persona?.factGuides ? guidedRoleNotice : labNotice;
+};
 
 export interface PersonaVersion extends PersonaInput {
   id: string;
@@ -119,36 +127,6 @@ export interface PersonaBrief extends Omit<PersonaVersion, "factGuides"> {
   variant: PersonaVariant;
 }
 
-export const researchContentSchema = z
-  .strictObject({
-    slug: z
-      .string()
-      .max(100)
-      .regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/u),
-    kind: z.enum([
-      "experiment",
-      "paper",
-      "study",
-      "benchmark",
-      "demo",
-      "survey",
-      "dataset",
-    ]),
-    title: text.max(160),
-    description: text.max(500),
-    body: z.string().trim().max(50_000),
-    url: z.union([
-      z.literal(""),
-      z.url({ protocol: /^https$/u, hostname: z.regexes.domain }).max(2048),
-    ]),
-    minutes: z.int().min(0).max(1440),
-    featured: z.boolean(),
-    published: z.boolean(),
-  })
-  .refine(
-    (content) => content.slug !== "interview" || content.kind === "experiment"
-  );
-export type ResearchContent = z.infer<typeof researchContentSchema>;
 export const researchSettingsSchema = z.strictObject({
   paused: z.boolean(),
   publicRegistration: z.boolean(),
@@ -162,7 +140,6 @@ export const researchSettingsSchema = z.strictObject({
 export type ResearchSettings = z.infer<typeof researchSettingsSchema>;
 export interface ResearchCatalog {
   inviteDays: number;
-  content: ResearchContent[];
   personas: PersonaOption[];
   registrationOpen: boolean;
   turnstileSiteKey: string | null;
@@ -226,11 +203,6 @@ export const labCommandSchema = z.discriminatedUnion("action", [
     ),
   z.strictObject({ action: z.literal("archivePersona"), id, version }),
   z.strictObject({
-    action: z.literal("saveContent"),
-    content: researchContentSchema,
-    expected: researchContentSchema.nullable().optional(),
-  }),
-  z.strictObject({
     action: z.literal("settings"),
     settings: researchSettingsSchema,
     expected: researchSettingsSchema.optional(),
@@ -293,6 +265,7 @@ export interface LabRow extends LabInvite {
   weightedScore?: number;
   roleReview?: RoleReview;
   recordedMs?: number;
+  recordingRequired?: boolean;
   metrics?: ResearchMetrics;
   email?: string;
   delivery?: "pending" | "sent" | "failed";
@@ -344,7 +317,6 @@ export type LabResult =
   | {
       type: "research";
       personas: PersonaVersion[];
-      content: ResearchContent[];
       settings: ResearchSettings;
     }
   | { type: "delivery"; sent: number; failed: number }

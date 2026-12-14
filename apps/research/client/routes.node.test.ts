@@ -1,65 +1,22 @@
-import type { ResearchContent } from "@grasp-os/shared/interview-lab";
 import { describe, expect, it } from "vite-plus/test";
 
 import {
   anotherInterview,
-  contentKinds,
   interviewPath,
   inviteOf,
-  kindsIn,
-  ordered,
-  paragraphsOf,
-  pathOf,
   routeOf,
 } from "./routes.ts";
 
-const piece = (
-  kind: ResearchContent["kind"],
-  slug: string,
-  featured = false
-): ResearchContent => ({
-  slug,
-  kind,
-  title: slug,
-  description: slug,
-  body: "",
-  url: "",
-  minutes: 0,
-  featured,
-  published: true,
-});
+const id = "155131fc-435a-436b-a029-f3b218bcb5ac";
 
-describe("Research portal routes", () => {
-  it("leads every piece's address back to that piece", () => {
-    for (const kind of contentKinds) {
-      expect(routeOf(pathOf({ kind, slug: "first-look" }))).toStrictEqual({
-        page: "content",
-        kind,
-        slug: "first-look",
-      });
-    }
-    expect(pathOf({ kind: "study", slug: "teams" })).toBe("/studies/teams");
-    expect(routeOf(interviewPath)).toStrictEqual({
-      page: "content",
-      kind: "experiment",
-      slug: "interview",
+describe("Research site routes", () => {
+  it("opens the sign-up, an invitation and the information pages, with or without a trailing slash", () => {
+    expect(routeOf(interviewPath)).toStrictEqual({ page: "interviews" });
+    expect(routeOf("/interviews/")).toStrictEqual({ page: "interviews" });
+    expect(routeOf(`/interviews/${id}/`)).toStrictEqual({
+      page: "interview",
+      id,
     });
-  });
-
-  it("returns an earlier invitation to its stage’s public experiment", () => {
-    expect(anotherInterview("https://interviews.staging.joingrasp.app")).toBe(
-      "https://research.staging.joingrasp.com/experiments/interview"
-    );
-    expect(anotherInterview("https://interviews.joingrasp.app")).toBe(
-      "https://research.joingrasp.com/experiments/interview"
-    );
-    expect(anotherInterview("https://research.joingrasp.com")).toBe(
-      interviewPath
-    );
-  });
-
-  it("opens the home and information pages, with or without a trailing slash", () => {
-    expect(routeOf("/")).toStrictEqual({ page: "home" });
     expect(routeOf("/privacy/")).toStrictEqual({
       page: "info",
       name: "privacy",
@@ -72,39 +29,45 @@ describe("Research portal routes", () => {
 
   it("finds nothing at any other address", () => {
     for (const path of [
-      "/experiments",
-      "/experiment/interview",
-      "/papers/a/b",
-      "/about/team",
+      "/",
+      "/about",
+      "/experiments/interview",
+      "/papers/first-look",
+      "/interviews/not-an-id",
+      `/interviews/${id}/results`,
+      `/interview/${id}`,
       "/api/catalog",
     ]) {
       expect(routeOf(path)).toStrictEqual({ page: "missing" });
     }
   });
 
-  it("claims only a link that names an invitation", () => {
-    expect(inviteOf("?i=abc")).toBe("abc");
-    expect(inviteOf("?i=")).toBeNull();
-    expect(inviteOf("?kind=paper")).toBeNull();
+  it("opens an invitation from its own path or an issued link, and nothing else", () => {
+    expect(inviteOf(`/interviews/${id}`, "")).toBe(id);
+    expect(inviteOf(`/interviews/${id}`, "?i=other")).toBe(id);
+    expect(inviteOf("/", `?i=${id}`)).toBe(id);
+    expect(inviteOf("/experiments/interview", `?i=${id}`)).toBe(id);
+    for (const [path, search] of [
+      ["/", "?i="],
+      ["/", "?i=private"],
+      ["/", ""],
+      [interviewPath, `?i=${id}`],
+      ["/privacy", `?i=${id}`],
+      ["/interviews/not-an-id", ""],
+    ] as const) {
+      expect(inviteOf(path, search)).toBeNull();
+    }
   });
 
-  it("offers a filter only for the kinds that are published, featured pieces first", () => {
-    const content = [
-      piece("paper", "a"),
-      piece("experiment", "interview"),
-      piece("paper", "b", true),
-    ];
-    expect(kindsIn(content)).toStrictEqual(["experiment", "paper"]);
-    expect(ordered(content).map(({ slug }) => slug)).toStrictEqual([
-      "b",
-      "a",
-      "interview",
-    ]);
-  });
-
-  it("reads a body as plain paragraphs, markup and all", () => {
-    expect(
-      paragraphsOf("  First <b>line</b>\nsame paragraph\n\n \n\nSecond  ")
-    ).toStrictEqual(["First <b>line</b>\nsame paragraph", "Second"]);
+  it("leads an issued link to its stage’s own sign-up for another interview", () => {
+    expect(anotherInterview("https://interviews.staging.joingrasp.app")).toBe(
+      "https://research.staging.joingrasp.app/interviews"
+    );
+    expect(anotherInterview("https://interviews.joingrasp.app")).toBe(
+      "https://research.joingrasp.app/interviews"
+    );
+    expect(anotherInterview("https://research.joingrasp.app")).toBe(
+      interviewPath
+    );
   });
 });

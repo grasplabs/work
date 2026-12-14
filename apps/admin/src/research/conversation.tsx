@@ -3,8 +3,9 @@
  * measured and kept. The figures are estimates the participant's browser
  * worked out while they spoke, never from the audio, and from what each
  * interview recorded; the comparison stays within one group of interviews
- * (comparison.ts). An interview's audio, kept only with the participant's
- * separate opt-in, plays here for quality review (playback.tsx).
+ * (comparison.ts). An interview's audio plays here for quality review
+ * (playback.tsx): a new interview requires it to take part, an earlier
+ * one kept it only with the participant's separate opt-in.
  */
 import type { LabDetail, LabRow } from "@grasp-os/shared/interview-lab";
 import { personaVariants } from "@grasp-os/shared/interview-lab";
@@ -55,7 +56,13 @@ import {
 import type { Filters } from "./comparison.ts";
 import { readFromResearch, RecordingPlayer } from "./playback.tsx";
 import type { AskResearch, ReadClip } from "./playback.tsx";
-import { channelWords, leadMs, marksOf, recordingOf } from "./recording.ts";
+import {
+  channelWords,
+  leadMs,
+  linesNearAudio,
+  marksOf,
+  recordingOf,
+} from "./recording.ts";
 import type { RecordingState } from "./recording.ts";
 import {
   estimateNote,
@@ -126,7 +133,7 @@ const howMeasured = [
   "The review estimates whether the participant volunteered each fact, shared it after a direct question or waited for a follow-up.",
   "The review checks each distinct note against what the participant said. The accuracy figure excludes uncertain notes. Check possibly unsupported notes against the transcript.",
   "Corrections include facts the participant edited, took out or added during read-back.",
-  "Audio kept: interviews whose participant opted in to audio recording and hasn’t removed it, and the length of audio kept. It is only for staff quality review, never used for training, and is deleted with the interview.",
+  "Audio kept: interviews with audio saved, and the length kept. New interviews require recording to take part; earlier ones kept audio only with a separate opt-in. Audio has gaps, so its length is not the length of the conversation. It is only for staff quality review, never used for training, and is deleted with the interview.",
   "Small groups vary a lot by chance. Compare versions only once each has a fair number of completed interviews.",
 ];
 
@@ -421,11 +428,31 @@ const metricItems = (
   ];
 };
 
-const recordingWords: Record<RecordingState["kind"], string> = {
-  unknown: notRecorded,
-  declined: "Off, no audio kept",
-  removed: "Removed by the participant",
-  kept: "On, for staff quality review",
+const recordingWords = (recording: RecordingState): string => {
+  switch (recording.kind) {
+    case "unknown": {
+      return notRecorded;
+    }
+    case "declined": {
+      return "Off, no audio kept";
+    }
+    case "awaiting": {
+      return "Required, not agreed yet";
+    }
+    case "removed": {
+      return recording.required
+        ? "Removed by the participant, which ended the interview"
+        : "Removed by the participant";
+    }
+    case "kept": {
+      return recording.required
+        ? "Required to take part, for staff quality review"
+        : "On by opt-in, for staff quality review";
+    }
+    default: {
+      return recording satisfies never;
+    }
+  }
 };
 
 const configurationItems = (
@@ -436,12 +463,7 @@ const configurationItems = (
   // Training is never allowed (the type allows nothing else); an interview
   // from before its configuration was kept says nothing either way.
   const uses = [
-    item(
-      "recording",
-      "Audio recording",
-      recordingWords[recording.kind],
-      "uses"
-    ),
+    item("recording", "Audio recording", recordingWords(recording), "uses"),
     item(
       "training",
       "Use for training",
@@ -493,29 +515,59 @@ const configurationItems = (
   ];
 };
 
-const recordingNotes: Record<
-  Exclude<RecordingState["kind"], "kept">,
-  string
-> = {
-  unknown: "Held before audio could be recorded. No audio is kept.",
-  declined:
-    "The participant didn’t opt in to audio recording. No audio is kept.",
-  removed:
-    "The participant removed the recording. Its audio is deleted and nothing more is recorded.",
+const recordingNote = (
+  recording: Exclude<RecordingState, { kind: "kept" }>
+): string => {
+  switch (recording.kind) {
+    case "unknown": {
+      return "Held before audio could be recorded. No audio is kept.";
+    }
+    case "declined": {
+      return "The participant didn’t opt in to audio recording, which was optional when they agreed. No audio is kept.";
+    }
+    case "awaiting": {
+      return "Audio recording is required to take part. The participant hasn’t agreed to the current notice, so the interview can’t go on until they do. No audio is kept.";
+    }
+    case "removed": {
+      return recording.required
+        ? "The participant removed the recording, which ended the interview. Its audio is deleted and nothing more is recorded. The transcript stays until the interview is deleted."
+        : "The participant removed the recording. Its audio is deleted and nothing more is recorded.";
+    }
+    default: {
+      return recording satisfies never;
+    }
+  }
 };
 
+// Never promise the audio holds the whole conversation: say where it can't.
 const whenRecorded =
-  "Audio is recorded only while the participant talks with Stephen: not the sound check, the guide or pauses, nor after they leave. While they’re muted, their microphone isn’t recorded.";
+  "Audio is recorded only while the participant talks with Stephen: not the sound check, the guide or pauses, nor after they leave. While they’re muted, their microphone isn’t recorded. A dropped connection or a clip that didn’t upload leaves a gap, and at most an hour of audio is kept, so check the transcript for what the audio misses.";
+
+const unfinished =
+  "The interview isn’t finished. The audio holds only what was uploaded so far: the participant may have left early, or the last clips may still be on their way.";
 
 const keptItems = (
   interview: LabDetail,
   recording: Extract<RecordingState, { kind: "kept" }>
 ): KeyValueItem[] => {
   const { clips, total } = recording.session;
+  const near = linesNearAudio(
+    recording.session,
+    interview.lineTimes,
+    interview.progress?.lines ?? []
+  );
   return [
     item(
+      "terms",
+      "Recording",
+      recording.required
+        ? "Required to take part"
+        : "Optional, opted in on an earlier notice",
+      "consent"
+    ),
+    item(
       "consent",
-      "Opted in",
+      recording.required ? "Agreed" : "Opted in",
       `${formatTime(new Date(recording.consentedAt))} UTC`,
       "consent"
     ),
@@ -527,6 +579,22 @@ const keptItems = (
         : `${duration(total)} in ${clips.length} ${plural(clips.length, "clip", "clips")}`,
       "audio"
     ),
+    item(
+      "time",
+      "Time in the interview",
+      interview.durationMs === 0 ? "Not timed" : duration(interview.durationMs),
+      "audio"
+    ),
+    ...(near === null
+      ? []
+      : [
+          item(
+            "lines",
+            "Lines saved near audio",
+            `${near.near} of ${near.timed}`,
+            "audio"
+          ),
+        ]),
     ...(clips.length === 0
       ? []
       : [item("channels", "Channels", channelWords(clips), "audio")]),
@@ -560,7 +628,7 @@ const Recording = ({
         title="Recording"
         description="Private to Grasp staff, for quality review."
       >
-        <PartNote>{recordingNotes[recording.kind]}</PartNote>
+        <PartNote>{recordingNote(recording)}</PartNote>
       </PagePart>
     );
   }
@@ -581,6 +649,9 @@ const Recording = ({
         divided
         items={keptItems(interview, recording)}
       />
+      {interview.completedAt === null ? (
+        <PartNote>{unfinished}</PartNote>
+      ) : null}
       {session.clips.length === 0 ? (
         <PartNote>{`No audio kept. ${whenRecorded}`}</PartNote>
       ) : (
@@ -651,9 +722,9 @@ export const ConversationDetails = ({
         items={configurationItems(interview, recordingOf(interview))}
       />
       <PartNote>
-        Audio is kept only when the participant opts in separately, for staff
-        quality review, and is deleted with the interview. No interview is used
-        for training.
+        New interviews require audio recording to take part; earlier ones kept
+        audio only with a separate opt-in. Audio is for staff quality review and
+        is deleted with the interview. No interview is used for training.
       </PartNote>
     </PagePart>
   </>

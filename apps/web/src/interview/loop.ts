@@ -55,7 +55,7 @@ import {
   withSpoken,
   withoutStranger,
 } from "./progress.ts";
-import { primeRecording } from "./research-audio.ts";
+import { primeRecording, recordingSaved } from "./research-audio.ts";
 import {
   beginResearchMetrics,
   clearResearchMetrics,
@@ -1234,6 +1234,10 @@ export const useStoppedForNow = (): boolean =>
  */
 export const doneNow = async (): Promise<void> => {
   await leaving;
+  // A recording the interview needs is saved before it counts as done; a failed one holds the page.
+  if (!(await recordingSaved())) {
+    return;
+  }
   toldTimeUp = false;
   sumUpOnJoin = false;
   forgetCheckIns();
@@ -1284,8 +1288,17 @@ const toEnd = async (): Promise<void> => {
     if (!on || liveCount !== count + 1) {
       return;
     }
+    // A recording the interview needs is saved before it is agreed: its last clips are still on
+    // their way. One that failed holds the page (research.tsx), and the interview stays open.
+    const saved = await recordingSaved();
+    if (!on || liveCount !== count + 1) {
+      return;
+    }
     rest();
     show("idle", { line: "", said: null, sign: null });
+    if (!saved) {
+      return;
+    }
     // Agreed: back to add something later is a conversation of its own.
     toldTimeUp = false;
     sumUpOnJoin = false;

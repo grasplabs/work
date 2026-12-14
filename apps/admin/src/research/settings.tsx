@@ -30,7 +30,6 @@ import { PagePart, PartNote } from "../admin/page-part.tsx";
 import type { Loaded, ResearchData } from "./load.ts";
 import { requestLab } from "./manage.ts";
 import { ResearchLoad, ResearchPage } from "./page.tsx";
-import { interviewSlug } from "./words.ts";
 
 const styles = stylex.create({
   form: { display: "grid", gap: space["10"], maxWidth: "40rem" },
@@ -46,7 +45,6 @@ const styles = stylex.create({
 /** Why public enrollment is closed, or null when it's open. */
 export const closedBecause = (
   settings: ResearchSettings,
-  published: boolean,
   { versions, enrollmentConfigured }: ResearchData
 ): string | null => {
   if (!settings.publicRegistration) {
@@ -55,14 +53,11 @@ export const closedBecause = (
   if (settings.paused) {
     return "Research is paused.";
   }
-  if (!published) {
-    return "The interview experiment isn’t published.";
-  }
   if (!settings.versions.some((version) => versions.includes(version))) {
     return "Choose a configured interviewer version to open enrollment.";
   }
   if (!enrollmentConfigured) {
-    return "Configure email and Turnstile for this environment to open enrollment.";
+    return "Configure email, Turnstile and audio storage for this environment to open enrollment.";
   }
   return null;
 };
@@ -82,10 +77,7 @@ const SettingsForm = ({
   const unknown = read.versions.filter(
     (version) => !configured.includes(version)
   );
-  const published =
-    data.content.find((content) => content.slug === interviewSlug)?.published ??
-    false;
-  const closed = closedBecause(settings, published, data);
+  const closed = closedBecause(settings, data);
   const change = (next: Partial<ResearchSettings>) => {
     setSettings((now) => ({ ...now, ...next }));
   };
@@ -140,10 +132,11 @@ const SettingsForm = ({
               <FieldContent>
                 <FieldLabel>Public enrollment</FieldLabel>
                 <FieldDescription>
-                  Anyone can sign up by email. Before enabling this, verify the
-                  EU processing agreements, agent settings and retention limits.
-                  Run a graded staging interview and check recording playback
-                  and deletion on a phone.
+                  Anyone can sign up by email. Every new participant must agree
+                  to audio recording to take part. Before enabling this, verify
+                  the EU processing agreements, agent settings and retention
+                  limits. Run a graded staging interview and check recording
+                  playback and deletion on a phone.
                 </FieldDescription>
               </FieldContent>
               <Switch

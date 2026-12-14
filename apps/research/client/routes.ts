@@ -1,97 +1,78 @@
-import type { ResearchContent } from "@grasp-os/shared/interview-lab";
+import { clientDomain, interviewLabHost, stages } from "@grasp-os/shared/names";
+import { z } from "zod";
 
-import { stages } from "../edge/stages.ts";
+// The site's addresses, as plain paths the Worker serves the page on: the
+// sign-up at /interviews, an invitation's private page at /interviews/<id>
+// (its token in the fragment, never sent to the server), and the pages
+// about the research. The Worker serves a page only where `routeOf` finds
+// one or `inviteOf` finds an invitation.
 
-// The portal's addresses, as plain paths the Worker serves the page on. A
-// piece of content lives at /<its kind, plural>/<its slug>, the interview
-// experiment too (/experiments/interview), so one rule names them all.
+export const interviewPath = "/interviews";
 
-export type ContentKind = ResearchContent["kind"];
-
-export const contentKinds = [
-  "experiment",
-  "study",
-  "paper",
-  "benchmark",
-  "survey",
-  "dataset",
-  "demo",
-] as const satisfies readonly ContentKind[];
-
-const plurals: Record<ContentKind, string> = {
-  experiment: "experiments",
-  study: "studies",
-  paper: "papers",
-  benchmark: "benchmarks",
-  survey: "surveys",
-  dataset: "datasets",
-  demo: "demos",
-};
-
-export const infoPages = ["about", "methodology", "privacy"] as const;
+export const infoPages = ["methodology", "privacy"] as const;
 export type InfoPage = (typeof infoPages)[number];
 
 export type Route =
-  | { page: "home" }
+  | { page: "interviews" }
+  | { page: "interview"; id: string }
   | { page: "info"; name: InfoPage }
-  | { page: "content"; kind: ContentKind; slug: string }
   | { page: "missing" };
 
-export const interviewPath = "/experiments/interview";
-
-// Only old invitation pages use the upstream host. Return to the public
-// catalog without forwarding a private link's query or fragment.
-export const anotherInterview = (origin: string) => {
-  const stage = Object.values(stages).find((item) => item.upstream === origin);
-  return stage ? `https://${stage.domain}${interviewPath}` : interviewPath;
-};
-
-export const pathOf = ({
-  kind,
-  slug,
-}: Pick<ResearchContent, "kind" | "slug">): string =>
-  `/${plurals[kind]}/${slug}`;
+const invitation = z.uuid();
+const isInvitation = (id: string) => invitation.safeParse(id).success;
 
 const isInfo = (name: string): name is InfoPage =>
   infoPages.some((page) => page === name);
 
 export const routeOf = (pathname: string): Route => {
   const parts = pathname.split("/").filter((part) => part !== "");
-  if (parts.length === 0) {
-    return { page: "home" };
-  }
-  const [first = "", slug] = parts;
+  const [first = "", id = ""] = parts;
   if (parts.length === 1 && isInfo(first)) {
     return { page: "info", name: first };
   }
-  const kind = contentKinds.find((each) => plurals[each] === first);
-  if (parts.length === 2 && kind !== undefined && slug !== undefined) {
-    return { page: "content", kind, slug };
+  if (first !== interviewPath.slice(1)) {
+    return { page: "missing" };
+  }
+  if (parts.length === 1) {
+    return { page: "interviews" };
+  }
+  if (parts.length === 2 && isInvitation(id)) {
+    return { page: "interview", id };
   }
   return { page: "missing" };
 };
 
-/** Whether a visit carries a private invitation to claim: `?i=<id>`. */
-export const inviteOf = (search: string): string | null => {
+// Links mailed before /interviews/<id> carried the invitation as `?i=<id>`
+// at the root or the old experiment page, on the old host. Remove with the
+// old host in the first release of 2028, after the last 365-day
+// invitations expire (@grasp-os/shared/names' platformRoutes).
+const issuedPaths: ReadonlySet<string> = new Set([
+  "/",
+  "/experiments/interview",
+]);
+
+/** The invitation a visit opens: the id in its path, or in an issued link's `?i=`. Null for anything else. */
+export const inviteOf = (pathname: string, search: string): string | null => {
+  const route = routeOf(pathname);
+  if (route.page === "interview") {
+    return route.id;
+  }
   const id = new URLSearchParams(search).get("i");
-  return id === null || id === "" ? null : id;
+  return issuedPaths.has(pathname) && id !== null && isInvitation(id)
+    ? id
+    : null;
 };
 
-/** The kinds that have something to show, in the portal's order. */
-export const kindsIn = (content: readonly ResearchContent[]): ContentKind[] =>
-  contentKinds.filter((kind) => content.some((each) => each.kind === kind));
-
-/** Featured first, then as the catalog lists them. */
-export const ordered = (
-  content: readonly ResearchContent[]
-): ResearchContent[] =>
-  content.toSorted(
-    (left, right) => Number(right.featured) - Number(left.featured)
+/**
+ * Where to sign up for another interview. An issued link stays on the old
+ * host, which takes no sign-ups: that one leads to its stage's own site,
+ * without the private link's query or fragment.
+ */
+export const anotherInterview = (origin: string): string => {
+  const stage = stages.find(
+    (each) => origin === `https://interviews.${clientDomain(each)}`
   );
-
-/** Plain text in paragraphs: a blank line between two. Never markup. */
-export const paragraphsOf = (body: string): string[] =>
-  body
-    .split(/\n\s*\n/u)
-    .map((paragraph) => paragraph.trim())
-    .filter((paragraph) => paragraph !== "");
+  return stage === undefined
+    ? interviewPath
+    : `https://${interviewLabHost(stage)}${interviewPath}`;
+};

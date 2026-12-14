@@ -1,7 +1,6 @@
 import type {
   Assessment,
   ResearchCatalog,
-  ResearchContent,
 } from "@grasp-os/shared/interview-lab";
 import { interviewErrors } from "@grasp-os/shared/interview-links";
 import type { InterviewApi } from "@grasp-os/shared/interview-links";
@@ -11,7 +10,7 @@ import {
   AlertTitle,
 } from "@grasp-os/ui/components/alert";
 import { Text } from "@grasp-os/ui/components/text";
-import { ClockIcon, Icon, LockIcon, MicIcon } from "@grasp-os/ui/lib/icons";
+import { Icon, LockIcon, MicIcon } from "@grasp-os/ui/lib/icons";
 import type { IconData } from "@grasp-os/ui/lib/icons";
 import { colors, space } from "@grasp-os/ui/lib/tokens.stylex";
 import { iconVars } from "@grasp-os/ui/lib/vars.stylex";
@@ -26,21 +25,15 @@ import type { LabRecordingHost } from "../../web/src/interview/lab.tsx";
 import { voiceLost } from "../../web/src/interview/live.ts";
 import { Enroll } from "./enroll.tsx";
 import { Report, ResultsSummary } from "./results.tsx";
-import { Back, Body, Meta, PageLink, PageTitle, Section } from "./site.tsx";
+import { Hero, PageLink, PageTitle, Section, siteName } from "./site.tsx";
 import { labTransport } from "./transport.ts";
 import type { Claimed } from "./transport.ts";
 
-// The interview experiment: its page in the portal, where someone reads
-// what taking part means and signs up; and the private link's own screens,
-// which claim the invitation and hold the interview, full screen.
+// The interview: its sign-up page, where someone reads what taking part
+// means and asks for a link; and the private link's own screens, which
+// claim the invitation and hold the interview, full screen.
 
 const styles = stylex.create({
-  article: {
-    display: "flex",
-    flexDirection: "column",
-    alignItems: "flex-start",
-    gap: space["6"],
-  },
   facts: {
     display: "grid",
     gap: space["3"],
@@ -98,7 +91,7 @@ const Steps = ({ labInviteDays }: { labInviteDays: number }) => {
       </li>
       <li>
         <Text>
-          {t`Open it on a phone or computer with a microphone, in a quiet place. Read what happens with your interview, then agree to start.`}
+          {t`Open it on a phone or computer with a microphone, in a quiet place. Read what happens with your interview and its recording, then agree to start.`}
         </Text>
       </li>
       <li>
@@ -134,40 +127,28 @@ const TakePart = ({ catalog }: { catalog: ResearchCatalog }) => {
   );
 };
 
-/** The experiment's page in the portal. */
-export const InterviewExperiment = ({
-  content,
-  catalog,
-}: {
-  content: ResearchContent;
-  catalog: ResearchCatalog;
-}) => {
+/** The interview's sign-up page. */
+export const Interviews = ({ catalog }: { catalog: ResearchCatalog }) => {
   const { t } = useLingui();
-  const minutes =
-    content.minutes > 0
-      ? plural(content.minutes, {
-          one: "About # minute, at a time that suits you.",
-          other: "About # minutes, at a time that suits you.",
-        })
-      : null;
   return (
     <>
-      <article {...stylex.props(styles.article)}>
-        <Back />
-        <Meta content={content} />
-        <PageTitle>{content.title}</PageTitle>
-        <Text size="lg">{content.description}</Text>
+      <Hero>
+        <Text size="sm" weight="medium" color="muted">
+          {siteName}
+        </Text>
+        <PageTitle size="xl">{t`A spoken interview about your work`}</PageTitle>
+        <Text size="lg">
+          {t`Stephen, Grasp’s AI interviewer, asks how your work runs and notes what he learns. Each interview helps us make him better.`}
+        </Text>
         <ul {...stylex.props(styles.facts)}>
           <Fact icon={MicIcon}>
-            {t`Spoken only: you talk with Stephen, Grasp’s AI interviewer. Audio is saved only if you choose to be recorded.`}
+            {t`Spoken only, and recorded: taking part means Grasp records the conversation.`}
           </Fact>
-          {minutes === null ? null : <Fact icon={ClockIcon}>{minutes}</Fact>}
           <Fact icon={LockIcon}>
             {t`A private link, just for you, by email.`}
           </Fact>
         </ul>
-        <Body body={content.body} />
-      </article>
+      </Hero>
       <Section title={t`How it works`}>
         <Steps labInviteDays={catalog.inviteDays} />
       </Section>
@@ -178,11 +159,13 @@ export const InterviewExperiment = ({
         <Text>
           <Trans>
             ElevenLabs processes your voice and Mistral reviews the transcript.
-            Grasp researchers read your interview to improve the interviewer;
-            nothing goes to your employer. If you play a fictional person, an AI
-            review may also estimate how the role was played, for researchers
-            only. Recording is optional, and you can delete the recordings or
-            your whole interview at any time. Read the full{" "}
+            Grasp records the conversation. Grasp researchers read and listen to
+            your interview to improve the interviewer, never to train AI models,
+            and nothing goes to your employer. If you play a fictional person,
+            an AI review may also estimate how the role was played, for
+            researchers only. You can withdraw at any time from your private
+            link: that ends your interview and deletes its recordings. You can
+            also delete your whole interview. Read the full{" "}
             <PageLink to="/privacy" variant="underline">
               privacy page
             </PageLink>
@@ -223,9 +206,10 @@ const apiOf = ({
 });
 
 /**
- * A private link (`?i=<id>#<token>`): claimed only on an explicit press,
- * the token then dropped from the address. Without a token, or with a
- * damaged one, this browser's cookie resumes the interview it claimed.
+ * A private link (`/interviews/<id>#<token>`, or an issued link's
+ * `?i=<id>#<token>`): claimed only on an explicit press, the token then
+ * dropped from the address. Without a token, or with a damaged one, this
+ * browser's cookie resumes the interview it claimed.
  */
 export const privateLinkOf = (id: string): PrivateLink => {
   // A call the Worker no longer holds ends on the page too, as one that dropped.

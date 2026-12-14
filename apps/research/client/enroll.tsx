@@ -347,8 +347,9 @@ const SignUp = ({
       <Text size="sm" color="muted">
         <Trans>
           Grasp Research uses your address to send your link and keeps it no
-          longer than your interview. You decide whether to take part when you
-          open the link. Read more about{" "}
+          longer than your interview. Taking part means your interview is
+          recorded. You decide whether to take part when you open the link. Read
+          more about{" "}
           <PageLink to="/privacy" variant="underline">
             privacy
           </PageLink>

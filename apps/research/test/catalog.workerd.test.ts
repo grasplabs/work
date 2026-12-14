@@ -2,7 +2,6 @@ import {
   labCommandSchema,
   personaInputSchema,
   publicEnrollmentSchema,
-  researchContentSchema,
 } from "@grasp-os/shared/interview-lab";
 import type { PersonaVersion } from "@grasp-os/shared/interview-lab";
 import { runInDurableObject } from "cloudflare:test";
@@ -48,7 +47,7 @@ const openOriginalCatalog = (
   ...personas: PersonaVersion[]
 ) => {
   const { kv } = storage;
-  kv.delete("personaSeedVersion");
+  kv.delete("catalogVersion");
   for (const [key] of kv.list({ prefix: "persona:" })) {
     kv.delete(key);
   }
@@ -291,27 +290,6 @@ describe("Research catalog", () => {
     });
   });
 
-  it("rejects a second creation at an occupied slug", async () => {
-    await runDurableCatalog("slugs", (catalog) => {
-      const content = researchContentSchema.parse({
-        ...catalog.catalog().content[0],
-        slug: "work-study",
-        kind: "study",
-        published: false,
-      });
-      const create = labCommandSchema.parse({
-        action: "saveContent",
-        content,
-        expected: null,
-      });
-      expect(catalog.manage(create)).toStrictEqual({ type: "done" });
-      expect(catalog.manage(create)).toMatchObject({ type: "error" });
-      expect(catalog.catalog().content.map((item) => item.slug)).toStrictEqual([
-        "interview",
-      ]);
-    });
-  });
-
   it("rejects stale assignments, edits and archives after a revision", async () => {
     await runDurableCatalog("revisions", (catalog, storage) => {
       const { ref, edit } = assignment(catalog);
@@ -359,43 +337,42 @@ describe("Research catalog", () => {
     });
   });
 
-  it("keeps drafts private and rejects stale publication changes", async () => {
-    await runDurableCatalog("publication", (catalog, storage) => {
-      const original = researchContentSchema.parse(
-        catalog.catalog().content.find((item) => item.slug === "interview")
+  it.each([true, false, undefined])(
+    "preserves enrollment when publication was %s",
+    async (published) => {
+      await runDurableCatalog(
+        `publication-${published}`,
+        (catalog, storage) => {
+          const settings = {
+            ...catalog.settings(),
+            publicRegistration: true,
+            versions: ["Test"],
+            dailyLimit: 12,
+          };
+          storage.kv.delete("catalogVersion");
+          storage.kv.put("personaSeedVersion", 2);
+          storage.kv.put("settings", settings);
+          if (published !== undefined) {
+            storage.kv.put("content:interview", { published });
+            storage.kv.put("content:guide", { published });
+          }
+          const reopened = new ResearchCatalogStore(storage);
+          const expected = {
+            ...settings,
+            publicRegistration: published === true,
+          };
+          expect(reopened.settings()).toStrictEqual(expected);
+          expect([...storage.kv.list({ prefix: "content:" })]).toHaveLength(0);
+          expect(
+            reopened.manage({ action: "settings", expected, settings })
+          ).toStrictEqual({ type: "done" });
+          expect(new ResearchCatalogStore(storage).settings()).toStrictEqual(
+            settings
+          );
+        }
       );
-      const edit = labCommandSchema.parse({
-        action: "saveContent",
-        content: { ...original, published: false },
-        expected: original,
-      });
-      expect(catalog.manage(edit)).toStrictEqual({ type: "done" });
-      expect(catalog.manage(edit)).toMatchObject({ type: "error" });
-      const reopened = new ResearchCatalogStore(storage);
-      expect(reopened.published()).toBeFalsy();
-      expect(reopened.catalog()).toStrictEqual({ content: [], personas: [] });
-      expect(reopened.manage({ action: "research" })).toMatchObject({
-        content: [{ slug: "interview", published: false }],
-      });
-    });
-  });
-
-  it("protects the interview route and requires HTTPS resources", async () => {
-    await runDurableCatalog("validation", (catalog) => {
-      const original = researchContentSchema.parse(
-        catalog.catalog().content.find((item) => item.slug === "interview")
-      );
-      expect(
-        researchContentSchema.safeParse({ ...original, kind: "paper" }).success
-      ).toBeFalsy();
-      expect(
-        researchContentSchema.safeParse({
-          ...original,
-          url: "http://example.com",
-        }).success
-      ).toBeFalsy();
-    });
-  });
+    }
+  );
 
   it("persists a pause and rejects stale settings", async () => {
     await runDurableCatalog("settings", (catalog, storage) => {

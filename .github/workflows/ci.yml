@@ -1194,16 +1194,6 @@ jobs:
                   node ../../scripts/cf-deploy.ts --mode "$stage" --dry-run
               )
             done
-            # Check the marketing account proxy through the same artifact
-            # boundary as deploy-research, without its account credentials.
-            (cd apps/research/edge && vp build --mode "$stage")
-            tar -cf "$RUNNER_TEMP/research.tar" apps/research/edge/.cloudflare/output
-            node scripts/platform-artifact.ts "$RUNNER_TEMP/research.tar" --research-edge
-            (
-              cd apps/research/edge
-              node prepare.ts "$stage"
-              cf deploy --prebuilt --mode "$stage" --dry-run
-            )
           done
           (cd apps/router && wrangler deploy --dry-run --env staging)
           (cd apps/schemas && wrangler deploy --dry-run && wrangler deploy --dry-run --env staging)

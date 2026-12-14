@@ -524,7 +524,7 @@ export const InterviewDetail = ({ interview, refresh }: DetailProps) => {
           <PartNote>
             {interview.status === "revoked"
               ? "This link no longer works."
-              : "The transcript will appear here once the participant agrees and starts the interview."}
+              : "The transcript will appear here once the participant agrees, including to audio recording, and starts the interview."}
           </PartNote>
         </PagePart>
       ) : (

@@ -12,24 +12,10 @@ import type {
   PersonaRef,
   PersonaVersion,
   ResearchCatalog,
-  ResearchContent,
   ResearchSettings,
 } from "@grasp-os/shared/interview-lab";
 
 import { legacyPersonaDigests, seedPersonas } from "./personas.ts";
-
-const interview: ResearchContent = {
-  slug: "interview",
-  kind: "experiment",
-  title: "Work interview",
-  description:
-    "Help us learn how well an AI interviewer understands your work.",
-  body: "Talk about your own work or take on a fictional role. After the voice interview, check what the interviewer understood.",
-  minutes: 20,
-  url: "",
-  featured: true,
-  published: true,
-};
 
 const conflict = {
   type: "error",
@@ -81,11 +67,11 @@ export class ResearchCatalogStore {
     this.#storage = storage;
     const { kv } = storage;
     storage.transactionSync(() => {
-      if (kv.get("personaSeedVersion") !== undefined) {
+      if (kv.get("catalogVersion") === 3) {
         return;
       }
-      if (kv.get("content:interview") === undefined) {
-        kv.put("content:interview", interview);
+      const settings = kv.get<ResearchSettings>("settings");
+      if (settings === undefined) {
         kv.put<ResearchSettings>("settings", {
           paused: false,
           publicRegistration: false,
@@ -97,9 +83,19 @@ export class ResearchCatalogStore {
           this.#savePersona(input);
         }
       } else {
-        this.#upgradeSeeds();
+        if (kv.get("personaSeedVersion") === undefined) {
+          this.#upgradeSeeds();
+        }
+        // Publication used to gate enrollment independently of registration.
+        const interview = kv.get<{ published: boolean }>("content:interview");
+        if (settings.publicRegistration && interview?.published !== true) {
+          kv.put("settings", { ...settings, publicRegistration: false });
+        }
+        for (const [key] of kv.list({ prefix: "content:" })) {
+          kv.delete(key);
+        }
       }
-      kv.put("personaSeedVersion", 2);
+      kv.put("catalogVersion", 3);
     });
   }
 
@@ -147,39 +143,23 @@ export class ResearchCatalogStore {
     return settings;
   }
 
-  published(): boolean {
-    return (
-      this.#storage.kv.get<ResearchContent>("content:interview")?.published ===
-      true
-    );
-  }
-
-  #content() {
-    return [
-      ...this.#storage.kv.list<ResearchContent>({ prefix: "content:" }),
-    ].map(([, item]) => item);
-  }
-
   #personas() {
     return [
       ...this.#storage.kv.list<PersonaVersion>({ prefix: "persona:" }),
     ].map(([, persona]) => persona);
   }
 
-  catalog(): Pick<ResearchCatalog, "content" | "personas"> {
+  catalog(): Pick<ResearchCatalog, "personas"> {
     return {
-      content: this.#content().filter((item) => item.published),
-      personas: this.published()
-        ? this.#personas()
-            .filter((persona) => !persona.archived)
-            .map(({ id, version, name, title, company }) => ({
-              id,
-              version,
-              name,
-              title,
-              company,
-            }))
-        : [],
+      personas: this.#personas()
+        .filter((persona) => !persona.archived)
+        .map(({ id, version, name, title, company }) => ({
+          id,
+          version,
+          name,
+          title,
+          company,
+        })),
     };
   }
 
@@ -224,7 +204,6 @@ export class ResearchCatalogStore {
       return {
         type: "research",
         personas,
-        content: this.#content(),
         settings: this.settings(),
       };
     }
@@ -252,22 +231,15 @@ export class ResearchCatalogStore {
         return { type: "done" };
       });
     }
-    if (command.action === "saveContent" || command.action === "settings") {
+    if (command.action === "settings") {
       return this.#storage.transactionSync((): LabResult => {
-        const key =
-          command.action === "settings"
-            ? "settings"
-            : `content:${command.content.slug}`;
         if (
           command.expected !== undefined &&
-          !isDeepStrictEqual(command.expected, kv.get(key) ?? null)
+          !isDeepStrictEqual(command.expected, this.settings())
         ) {
           return conflict;
         }
-        kv.put(
-          key,
-          command.action === "settings" ? command.settings : command.content
-        );
+        kv.put("settings", command.settings);
         return { type: "done" };
       });
     }

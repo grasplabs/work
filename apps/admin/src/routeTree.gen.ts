@@ -19,7 +19,6 @@ import { Route as PlatformIndexRouteImport } from './routes/platform/index'
 import { Route as PlatformMaintenanceRouteImport } from './routes/platform/maintenance'
 import { Route as PlatformOffboardedRouteImport } from './routes/platform/offboarded'
 import { Route as ResearchIndexRouteImport } from './routes/research/index'
-import { Route as ResearchContentRouteImport } from './routes/research/content'
 import { Route as ResearchInterviewsRouteImport } from './routes/research/interviews'
 import { Route as ResearchPersonasRouteImport } from './routes/research/personas'
 import { Route as ResearchSettingsRouteImport } from './routes/research/settings'
@@ -90,11 +89,6 @@ const PlatformOffboardedRoute = PlatformOffboardedRouteImport.update({
 const ResearchIndexRoute = ResearchIndexRouteImport.update({
   id: '/research/',
   path: '/research/',
-  getParentRoute: () => rootRouteImport,
-} as any)
-const ResearchContentRoute = ResearchContentRouteImport.update({
-  id: '/research/content',
-  path: '/research/content',
   getParentRoute: () => rootRouteImport,
 } as any)
 const ResearchInterviewsRoute = ResearchInterviewsRouteImport.update({
@@ -229,7 +223,6 @@ export interface FileRoutesByFullPath {
   '/organizations/$clientId': typeof OrganizationsClientIdRouteWithChildren
   '/platform/maintenance': typeof PlatformMaintenanceRoute
   '/platform/offboarded': typeof PlatformOffboardedRoute
-  '/research/content': typeof ResearchContentRoute
   '/research/interviews': typeof ResearchInterviewsRoute
   '/research/personas': typeof ResearchPersonasRoute
   '/research/settings': typeof ResearchSettingsRoute
@@ -262,7 +255,6 @@ export interface FileRoutesByTo {
   '/new-organization': typeof NewOrganizationRoute
   '/platform/maintenance': typeof PlatformMaintenanceRoute
   '/platform/offboarded': typeof PlatformOffboardedRoute
-  '/research/content': typeof ResearchContentRoute
   '/research/interviews': typeof ResearchInterviewsRoute
   '/research/personas': typeof ResearchPersonasRoute
   '/research/settings': typeof ResearchSettingsRoute
@@ -296,7 +288,6 @@ export interface FileRoutesById {
   '/organizations/$clientId': typeof OrganizationsClientIdRouteWithChildren
   '/platform/maintenance': typeof PlatformMaintenanceRoute
   '/platform/offboarded': typeof PlatformOffboardedRoute
-  '/research/content': typeof ResearchContentRoute
   '/research/interviews': typeof ResearchInterviewsRoute
   '/research/personas': typeof ResearchPersonasRoute
   '/research/settings': typeof ResearchSettingsRoute
@@ -332,7 +323,6 @@ export interface FileRouteTypes {
     | '/organizations/$clientId'
     | '/platform/maintenance'
     | '/platform/offboarded'
-    | '/research/content'
     | '/research/interviews'
     | '/research/personas'
     | '/research/settings'
@@ -365,7 +355,6 @@ export interface FileRouteTypes {
     | '/new-organization'
     | '/platform/maintenance'
     | '/platform/offboarded'
-    | '/research/content'
     | '/research/interviews'
     | '/research/personas'
     | '/research/settings'
@@ -398,7 +387,6 @@ export interface FileRouteTypes {
     | '/organizations/$clientId'
     | '/platform/maintenance'
     | '/platform/offboarded'
-    | '/research/content'
     | '/research/interviews'
     | '/research/personas'
     | '/research/settings'
@@ -433,7 +421,6 @@ export interface RootRouteChildren {
   OrganizationsClientIdRoute: typeof OrganizationsClientIdRouteWithChildren
   PlatformMaintenanceRoute: typeof PlatformMaintenanceRoute
   PlatformOffboardedRoute: typeof PlatformOffboardedRoute
-  ResearchContentRoute: typeof ResearchContentRoute
   ResearchInterviewsRoute: typeof ResearchInterviewsRoute
   ResearchPersonasRoute: typeof ResearchPersonasRoute
   ResearchSettingsRoute: typeof ResearchSettingsRoute
@@ -513,13 +500,6 @@ declare module '@tanstack/react-router' {
       path: '/research'
       fullPath: '/research/'
       preLoaderRoute: typeof ResearchIndexRouteImport
-      parentRoute: typeof rootRouteImport
-    }
-    '/research/content': {
-      id: '/research/content'
-      path: '/research/content'
-      fullPath: '/research/content'
-      preLoaderRoute: typeof ResearchContentRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/research/interviews': {
@@ -741,7 +721,6 @@ const rootRouteChildren: RootRouteChildren = {
   OrganizationsClientIdRoute: OrganizationsClientIdRouteWithChildren,
   PlatformMaintenanceRoute: PlatformMaintenanceRoute,
   PlatformOffboardedRoute: PlatformOffboardedRoute,
-  ResearchContentRoute: ResearchContentRoute,
   ResearchInterviewsRoute: ResearchInterviewsRoute,
   ResearchPersonasRoute: ResearchPersonasRoute,
   ResearchSettingsRoute: ResearchSettingsRoute,

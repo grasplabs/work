@@ -1,8 +1,8 @@
 /**
  * Research's places, as tabs under each page's title: the results, the
- * interviews, the personas, the published content and the settings. Every
- * page reads the same data, says when Research is paused, and offers a
- * retry when the service can't be reached.
+ * interviews, the personas and the settings. Every page reads the same
+ * data, says when Research is paused, and offers a retry when the service
+ * can't be reached.
  */
 import {
   Alert,
@@ -32,7 +32,6 @@ const places = [
   { to: "/research", label: "Results" },
   { to: "/research/interviews", label: "Interviews" },
   { to: "/research/personas", label: "Personas" },
-  { to: "/research/content", label: "Content" },
   { to: "/research/settings", label: "Settings" },
 ] as const;
 

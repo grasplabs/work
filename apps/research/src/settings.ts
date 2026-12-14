@@ -1,6 +1,6 @@
 import type { AccessEnv } from "@grasp-os/shared/access-token";
+import { interviewLabHost } from "@grasp-os/shared/names";
 
-import { stages } from "../edge/stages.ts";
 import type { ProviderConfig } from "./providers.ts";
 
 // Research uses dedicated EU credentials, independently of tenant routing.
@@ -27,9 +27,9 @@ export interface Settings extends AccessEnv {
 }
 
 export const stageOf = (env: Settings) =>
-  env.STAGE === "staging" ? stages.staging : stages.production;
+  env.STAGE === "staging" ? "staging" : "production";
 export const originOf = (env: Settings): string =>
-  env.LAB_ORIGIN ?? `https://${stageOf(env).domain}`;
+  env.LAB_ORIGIN ?? `https://${interviewLabHost(stageOf(env))}`;
 
 export const readSecret = async (
   binding?: Secret

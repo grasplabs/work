@@ -1,12 +1,15 @@
 import { randomToken, toBase64 } from "@grasp-os/shared/encoding";
-import { labNotice } from "@grasp-os/shared/interview-lab";
+import {
+  labNotice as optionalNotice,
+  labNoticeFor,
+} from "@grasp-os/shared/interview-lab";
 import { factRevision } from "@grasp-os/shared/interview-links";
 import {
   reset,
   runDurableObjectAlarm,
   runInDurableObject,
 } from "cloudflare:test";
-import { env, exports } from "cloudflare:workers";
+import { env } from "cloudflare:workers";
 import {
   afterEach,
   beforeEach,
@@ -18,86 +21,37 @@ import {
 import { z } from "zod";
 
 import type { StudyInterview } from "../src/record.ts";
-import {
-  claim,
-  manage,
-  openVoice,
-  origin,
-  post,
-  providerResponse,
-  success,
-} from "./interview.ts";
-import type { Browser } from "./interview.ts";
+import { wave, join, upload } from "./audio.ts";
+import { claim, manage, openVoice, post, success } from "./interview.ts";
+
+const labNotice = labNoticeFor(undefined, true);
 
 const store = () => env.LAB.getByName("research");
-const wave = (channels = 2, samples = 1600) => {
-  const data = channels * 2 * samples;
-  const buffer = new Uint8Array(44 + data);
-  const header = new DataView(buffer.buffer);
-  const encoder = new TextEncoder();
-  buffer.set(encoder.encode("RIFF"));
-  header.setUint32(4, 36 + data, true);
-  buffer.set(encoder.encode("WAVEfmt "), 8);
-  header.setUint32(16, 16, true);
-  header.setUint16(20, 1, true);
-  header.setUint16(22, channels, true);
-  header.setUint32(24, 16_000, true);
-  header.setUint32(28, 32_000 * channels, true);
-  header.setUint16(32, 2 * channels, true);
-  header.setUint16(34, 16, true);
-  buffer.set(encoder.encode("data"), 36);
-  header.setUint32(40, data, true);
-  return buffer;
-};
-const join = async (browser: Browser) => {
-  vi.spyOn(globalThis, "fetch").mockImplementationOnce(
-    providerResponse({
-      token: "test-conversation",
-      conversation_id: "conv_test",
-    })
-  );
-  return z
-    .object({ pass: z.string() })
-    .parse(await success(await post(browser, "interview", openVoice))).pass;
-};
 const begin = async (record = true) => {
   const browser = await claim();
-  await success(
-    await post(browser, "interview", {
-      action: "participate",
-      input: labNotice,
-      record,
-    })
-  );
+  await (record
+    ? success(
+        await post(browser, "interview", {
+          action: "participate",
+          input: labNotice,
+          record: true,
+        })
+      )
+    : runInDurableObject(store(), (_, ctx) => {
+        const previous = ctx.storage.kv.get<StudyInterview>(browser.id);
+        if (!previous) {
+          throw new Error("Missing interview");
+        }
+        previous.notice = optionalNotice;
+        previous.state.consentAt = Date.now();
+        ctx.storage.kv.put(browser.id, previous);
+      }));
   return {
     ...browser,
     pass: await join(browser),
     clip: crypto.randomUUID(),
     at: Date.now(),
   };
-};
-const upload = async (
-  { id, cookie, pass, clip, at }: Awaited<ReturnType<typeof begin>>,
-  body: BodyInit = wave(),
-  extra: Record<string, string> = {}
-) => {
-  const response = await exports.default.fetch(`${origin}/api/audio`, {
-    method: "POST",
-    headers: {
-      origin,
-      cookie,
-      "x-interview-id": id,
-      "x-voice-pass": pass,
-      "x-clip-id": clip,
-      "x-clip-time": String(at),
-      "content-type": "audio/wav",
-      ...extra,
-    },
-    body,
-  });
-  expect(response.headers.get("cache-control")).toContain("no-store");
-  await response.arrayBuffer();
-  return response.status;
 };
 const objects = async () => {
   const result = await env.RESEARCH_AUDIO.list();
@@ -143,6 +97,26 @@ const eraseDuringTransfer = async (
   });
 };
 
+const fact = {
+  id: "f1",
+  tag: "step",
+  text: "Check orders",
+  record: "Check orders",
+} as const;
+const progress = {
+  person: "completed",
+  told: true,
+  mode: "talk",
+  lines: [{ from: "person", text: fact.text }],
+  facts: [fact],
+  phase: "steps",
+  wants: "end",
+  startedAt: 100,
+  confirmed: 0,
+  adding: false,
+  addedAt: 0,
+};
+
 describe("Research recordings", () => {
   beforeEach(reset);
   afterEach(() => {
@@ -154,10 +128,14 @@ describe("Research recordings", () => {
     const browser = await begin(false);
     await expect(
       success(await post(browser, "session", {}))
-    ).resolves.toMatchObject({ participating: true, recordingConsent: false });
+    ).resolves.toMatchObject({
+      participating: true,
+      recordingRequired: false,
+      recordingConsent: false,
+    });
     const stale = await post(browser, "interview", {
       action: "participate",
-      input: labNotice,
+      input: optionalNotice,
       record: true,
     });
     expect(stale.ok).toBeFalsy();
@@ -182,6 +160,29 @@ describe("Research recordings", () => {
     expect(refused.status).toBe(403);
     await refused.json();
     await expect(objects()).resolves.toBe(0);
+  });
+
+  it("refuses new calls and renewals if recording storage becomes unavailable", async () => {
+    const browser = await begin();
+    await bucket();
+    const renewal = await post(browser, "interview", {
+      action: "renewVoice",
+      input: browser.pass,
+    });
+    await expect(renewal.json()).resolves.toMatchObject({
+      code: "interview.voice_not_started",
+    });
+    await success(
+      await post(browser, "interview", {
+        action: "closeVoice",
+        input: browser.pass,
+      })
+    );
+    const joinAgain = await post(browser, "interview", openVoice);
+    await expect(joinAgain.json()).resolves.toMatchObject({
+      code: "interview.voice_not_started",
+    });
+    await success(await post(browser, "interview", { action: "delete" }));
   });
 
   it("binds uploads to the origin, browser and voice pass", async () => {
@@ -230,11 +231,35 @@ describe("Research recordings", () => {
     await expect(upload(browser, wave(2, 160_000))).resolves.toBe(204);
   });
 
+  it("rejects mono before reserving a required clip", async () => {
+    const browser = await begin();
+    await expect(upload(browser, wave(1))).resolves.toBe(400);
+    await expect(objects()).resolves.toBe(0);
+    await expect(upload(browser)).resolves.toBe(204);
+  });
+
+  it("retains mono upload and playback for optional recordings", async () => {
+    const browser = await begin();
+    const { id, clip } = browser;
+    await runInDurableObject(store(), (_, ctx) => {
+      const record = ctx.storage.kv.get<StudyInterview>(id);
+      if (!record) {
+        throw new Error("Missing interview");
+      }
+      record.notice = optionalNotice;
+      ctx.storage.kv.put(id, record);
+    });
+    await expect(upload(browser, wave(1))).resolves.toBe(204);
+    await expect(manage({ action: "audio", id, clip })).resolves.toMatchObject({
+      base64: toBase64(wave(1)),
+    });
+  });
+
   it("deduplicates identical retries and rejects conflicting bytes", async () => {
     const browser = await begin();
     await expect(upload(browser)).resolves.toBe(204);
     await expect(upload(browser)).resolves.toBe(204);
-    await expect(upload(browser, wave(1))).resolves.toBe(409);
+    await expect(upload(browser, wave(2, 1599))).resolves.toBe(409);
     await expect(objects()).resolves.toBe(1);
   });
 
@@ -249,6 +274,7 @@ describe("Research recordings", () => {
     });
     await expect(manage({ action: "read", id })).resolves.toMatchObject({
       interview: {
+        recordingRequired: true,
         recordedMs: 100,
         configuration: { recordingEnabled: true, trainingAllowed: false },
         access: [{ action: "read" }, { action: "audio" }, { action: "create" }],
@@ -266,38 +292,63 @@ describe("Research recordings", () => {
         },
       },
     });
+    // Back on the link, the page knows audio of the interview is kept already.
     await expect(
       success(await post(browser, "session", {}))
     ).resolves.toMatchObject({
       recordingConsent: true,
+      recorded: true,
     });
   });
 
-  it.each([false, true])(
-    "erases earlier clips when agreeing to a new notice with recording set to %s",
-    async (record) => {
-      const browser = await begin();
-      const { id, clip } = browser;
-      await expect(upload(browser)).resolves.toBe(204);
-      await runInDurableObject(store(), (_, ctx) => {
-        const previous = ctx.storage.kv.get<StudyInterview>(id);
-        if (!previous) {
-          throw new Error("Missing interview");
-        }
-        ctx.storage.kv.put(id, { ...previous, notice: labNotice - 1 });
+  it("preserves earlier optional consent and recordings on resume", async () => {
+    const browser = await begin();
+    const { id, clip } = browser;
+    await expect(upload(browser)).resolves.toBe(204);
+    await runInDurableObject(store(), (_, ctx) => {
+      const previous = ctx.storage.kv.get<StudyInterview>(id);
+      if (!previous) {
+        throw new Error("Missing interview");
+      }
+      ctx.storage.kv.put(id, { ...previous, notice: optionalNotice });
+    });
+    await expect(
+      success(await post(browser, "session", {}))
+    ).resolves.toMatchObject({
+      participating: true,
+      recordingRequired: false,
+      recordingConsent: true,
+    });
+    await success(
+      await post(browser, "interview", {
+        action: "participate",
+        input: optionalNotice,
+        record: true,
+      })
+    );
+    await expect(manage({ action: "audio", id, clip })).resolves.toMatchObject({
+      type: "audio",
+    });
+  });
+
+  it.each([{}, { record: false }, { record: true, input: optionalNotice }])(
+    "requires explicit consent to the new notice for %j",
+    async (choice) => {
+      const browser = await claim();
+      const response = await post(browser, "interview", {
+        action: "participate",
+        input: labNotice,
+        ...choice,
       });
-      await success(
-        await post(browser, "interview", {
-          action: "participate",
-          input: labNotice,
-          record,
-        })
-      );
+      expect(response.ok).toBeFalsy();
+      await response.json();
       await expect(
-        manage({ action: "audio", id, clip })
-      ).resolves.toMatchObject({ type: "error" });
-      await runDurableObjectAlarm(store());
-      await expect(objects()).resolves.toBe(0);
+        success(await post(browser, "session", {}))
+      ).resolves.toMatchObject({
+        participating: false,
+        recordingRequired: true,
+        recordingConsent: false,
+      });
     }
   );
 
@@ -316,6 +367,7 @@ describe("Research recordings", () => {
       success(await post(browser, "session", {}))
     ).resolves.toMatchObject({
       recordingConsent: false,
+      recorded: false,
     });
     await expect(manage({ action: "read", id })).resolves.toMatchObject({
       interview: {
@@ -323,8 +375,73 @@ describe("Research recordings", () => {
         status: "started",
       },
     });
+    await Promise.all(
+      [
+        openVoice,
+        { action: "renewVoice", input: browser.pass },
+        { action: "participate", input: labNotice, record: true },
+      ].map(async (request) => {
+        const response = await post(browser, "interview", request);
+        expect(response.ok).toBeFalsy();
+        await response.json();
+      })
+    );
     await runDurableObjectAlarm(store());
     await expect(objects()).resolves.toBe(0);
+  });
+
+  it("blocks speech and completion after required recording removal but allows deletion", async () => {
+    const browser = await begin();
+    await success(
+      await post(browser, "interview", { action: "removeRecording" })
+    );
+    const speech = await post(browser, "speech", {
+      interview: {},
+      language: "en",
+      text: "Hi",
+      stream: true,
+    });
+    expect(speech.status).toBe(403);
+    await speech.arrayBuffer();
+    const completion = await post(browser, "interview", {
+      action: "save",
+      input: { version: 0, progress },
+    });
+    await expect(completion.json()).resolves.toMatchObject({
+      code: "interview.withdrawn",
+    });
+    const revision = await factRevision(fact);
+    const refused = await Promise.all(
+      [
+        { action: "approve", input: [{ id: fact.id, revision }] },
+        { action: "giveFeedback", input: "Great" },
+      ].map(async (request) => {
+        const response = await post(browser, "interview", request);
+        return await response.json();
+      })
+    );
+    expect(refused).toMatchObject([
+      { code: "interview.withdrawn" },
+      { code: "interview.withdrawn" },
+    ]);
+    await expect(
+      success(await post(browser, "interview", { action: "delete" }))
+    ).resolves.toMatchObject({ deleted: true });
+  });
+
+  it("keeps an optional-recording interview going after its audio is removed", async () => {
+    const browser = await begin(false);
+    await success(
+      await post(browser, "interview", { action: "removeRecording" })
+    );
+    await expect(
+      success(
+        await post(browser, "interview", {
+          action: "giveFeedback",
+          input: "Great",
+        })
+      )
+    ).resolves.toMatchObject({ feedback: "Great" });
   });
 
   it("keeps a call exclusive through uploads and heartbeats until the hard deadline", async () => {
@@ -404,25 +521,7 @@ describe("Research recordings", () => {
 
   it("preserves completed writes during approval and rating hashes", async () => {
     const browser = await begin();
-    const fact = {
-      id: "f1",
-      tag: "step",
-      text: "Check orders",
-      record: "Check orders",
-    } as const;
-    const progress = {
-      person: "completed",
-      told: true,
-      mode: "talk",
-      lines: [{ from: "person", text: fact.text }],
-      facts: [fact],
-      phase: "steps",
-      wants: "end",
-      startedAt: 100,
-      confirmed: 0,
-      adding: false,
-      addedAt: 0,
-    };
+    await expect(upload(browser)).resolves.toBe(204);
     await success(
       await post(browser, "interview", {
         action: "save",
@@ -493,7 +592,7 @@ describe("Research recordings", () => {
         input: browser.pass,
       })
     );
-    await expect(upload(browser, wave(1))).resolves.toBe(204);
+    await expect(upload(browser)).resolves.toBe(204);
     const pass = await join(browser);
     await expect(upload(browser)).resolves.toBe(403);
     await success(

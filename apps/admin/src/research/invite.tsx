@@ -492,8 +492,8 @@ export const Invite = ({
               <DialogTitle>{title}</DialogTitle>
               <DialogDescription>
                 {email
-                  ? "Send each person a private invitation to the voice interview."
-                  : "Create a link you share yourself. Only the name is required."}
+                  ? "Send each person a private invitation to the voice interview. They must agree to audio recording to take part."
+                  : "Create a link you share yourself. Only the name is required. The participant must agree to audio recording to take part."}
               </DialogDescription>
             </DialogHeader>
             <form

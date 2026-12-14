@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import { labNotice } from "@grasp-os/shared/interview-lab";
+import { labNotice, labNoticeFor } from "@grasp-os/shared/interview-lab";
 import type { PersonaBrief } from "@grasp-os/shared/interview-lab";
 import type {
   InterviewApi,
@@ -14,10 +14,12 @@ import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
 import { formatDateTime } from "../format.ts";
 import { UiWords } from "../frame/ui-words.tsx";
+import { progressNow } from "./kept.ts";
 import { LabInterview, LabWelcome } from "./lab.tsx";
 import type { LabRecordingHost } from "./lab.tsx";
+import { doneNow } from "./loop.ts";
 import { freshProgress } from "./progress.ts";
-import { useRecordingStatus } from "./research-audio.ts";
+import { recordVoice, useRecordingStatus } from "./research-audio.ts";
 import { fakeInterview, refusedWith } from "./test-interview.ts";
 
 Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
@@ -82,7 +84,14 @@ const render = async (
     persona?: PersonaBrief;
     results?: string;
     participating?: boolean;
-    recording?: { host: LabRecordingHost; consent: boolean };
+    recording?: {
+      host: LabRecordingHost;
+      consent: boolean;
+      /** Being recorded is a condition of taking part. */
+      required?: boolean;
+      /** The stage keeps recordings; true unless said. */
+      available?: boolean;
+    };
   } = {}
 ): Promise<void> => {
   const host = document.createElement("div");
@@ -103,7 +112,10 @@ const render = async (
             }
             participating={extra.participating}
             recordingHost={recording?.host}
-            recordingAvailable={recording !== undefined}
+            recordingAvailable={
+              recording !== undefined && recording.available !== false
+            }
+            recordingRequired={recording?.required}
             recordingConsent={recording?.consent}
           />
           <RecorderProbe />
@@ -114,8 +126,8 @@ const render = async (
   });
 };
 
-/** The browser's audio: microphones it gives and the notes it plays, counted. */
-const audio = { notes: 0 };
+/** The browser's audio: microphones it gives, the notes it plays and the audio it closes, counted. */
+const audio = { notes: 0, closed: 0 };
 const FakeAudioContext = function FakeAudioContext() {
   const ramp = vi.fn<() => void>();
   return {
@@ -150,6 +162,7 @@ const FakeAudioContext = function FakeAudioContext() {
       await Promise.resolve();
     },
     close: async () => {
+      audio.closed += 1;
       await Promise.resolve();
     },
   };
@@ -641,5 +654,270 @@ describe("lab participation", () => {
     show(true);
     await press("Opening your conversation");
     expect(onOpen).toHaveBeenCalledOnce();
+  });
+});
+
+/** An interview under way, told and talking, as a returning participant's link opens it. */
+const underWay = {
+  ...session,
+  progress: {
+    ...freshProgress,
+    person: "progress" as const,
+    told: true,
+    mode: "talk" as const,
+    startedAt: 1,
+    lines: [
+      { from: "stephen" as const, text: "What fills your week?" },
+      { from: "person" as const, text: "Mostly route planning." },
+    ],
+  },
+};
+
+const agreeButton = (): HTMLButtonElement | undefined =>
+  [...document.querySelectorAll("button")].find((item) =>
+    item.textContent.includes("I’m 18 or older and agree to take part")
+  );
+
+describe("research that needs recording", () => {
+  afterEach(() => {
+    act(() => {
+      root?.unmount();
+    });
+    document.body.replaceChildren();
+    vi.unstubAllGlobals();
+    history.replaceState(null, "", "/");
+  });
+
+  it("takes part only after its own unticked yes to recording, on the recorded notice", async () => {
+    noNetwork();
+    browserMic({ given: true });
+    const host = recordingHost();
+    const { api, asked } = fakeInterview({
+      open: async () => await Promise.resolve(session),
+    });
+    await render(api, { recording: { host, consent: false, required: true } });
+    await press("English");
+    expect(document.body.textContent).toContain(
+      "This research records every interview, so you can only take part if you agree."
+    );
+    const box = document.querySelector('[role="checkbox"]');
+    expect({
+      ticked: box?.getAttribute("aria-checked"),
+      canAgree: agreeButton()?.disabled === false,
+      recorder: document.body.textContent.includes("recorder:off"),
+    }).toStrictEqual({ ticked: "false", canAgree: false, recorder: true });
+    await act(async () => {
+      box?.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+      await Promise.resolve();
+    });
+    await press("I’m 18 or older and agree to take part");
+    expect({
+      participate: host.participate.mock.calls,
+      asked: asked.map(({ method }) => method),
+      recorder: document.body.textContent.includes("recorder:ready"),
+      soundCheck: document.body.textContent.includes("Check your sound"),
+    }).toStrictEqual({
+      participate: [[labNoticeFor(undefined, true), true]],
+      asked: ["open"],
+      recorder: true,
+      soundCheck: true,
+    });
+  });
+
+  it("offers nothing to agree to where recording is needed but can't be kept", async () => {
+    noNetwork();
+    const host = recordingHost();
+    const { api } = fakeInterview({
+      open: async () => await Promise.resolve(session),
+    });
+    await render(api, {
+      recording: { host, consent: false, required: true, available: false },
+    });
+    await press("English");
+    expect({
+      unavailable: document.body.textContent.includes(
+        "This interview isn’t available right now"
+      ),
+      agree: agreeButton() === undefined,
+    }).toStrictEqual({ unavailable: true, agree: true });
+    expect(host.participate).not.toHaveBeenCalled();
+  });
+
+  it("keeps an earlier optional agreement going without recording", async () => {
+    noNetwork();
+    const host = recordingHost();
+    const { api } = fakeInterview({
+      open: async () => await Promise.resolve(session),
+    });
+    await render(api, {
+      participating: true,
+      recording: { host, consent: false, required: false },
+    });
+    await press("English");
+    expect(document.body.textContent).toContain("Test microphone");
+    expect(document.body.textContent).not.toContain("You stopped taking part");
+  });
+
+  it("ends taking part when its recording is stopped, keeps the transcript to delete, and never resumes it", async () => {
+    noNetwork();
+    browserMic({ given: true });
+    const host = recordingHost();
+    const { api, asked } = fakeInterview({
+      open: async () => await Promise.resolve(underWay),
+      save: async () => await Promise.resolve({ saved: true, version: 2 }),
+      delete: async () => await Promise.resolve({ deleted: true }),
+    });
+    await render(api, {
+      participating: true,
+      recording: { host, consent: true, required: true },
+    });
+    expect(document.body.textContent).toContain("recorder:ready");
+    await openDelete();
+    await press("Stop taking part instead");
+    expect(host.remove).toHaveBeenCalledOnce();
+    expect({
+      ended: document.body.textContent.includes("You stopped taking part"),
+      recorder: document.body.textContent.includes("recorder:off"),
+      carryOn: document.body.textContent.includes("Continue"),
+      deletable: offersDelete(),
+    }).toStrictEqual({
+      ended: true,
+      recorder: true,
+      carryOn: false,
+      deletable: true,
+    });
+    await openDelete();
+    expect(document.body.textContent).not.toContain("Stop taking part instead");
+    await press("Delete it");
+    expect({
+      deleteAsked: asked.some(({ method }) => method === "delete"),
+      deleted: document.body.textContent.includes(
+        "Your interview and any recordings have been deleted."
+      ),
+    }).toStrictEqual({ deleteAsked: true, deleted: true });
+  });
+
+  it("opens as ended for whoever stopped its recording before, with no way back in", async () => {
+    noNetwork();
+    const host = recordingHost();
+    const { api } = fakeInterview({
+      open: async () => await Promise.resolve(underWay),
+      save: async () => await Promise.resolve({ saved: true, version: 2 }),
+    });
+    await render(api, {
+      participating: true,
+      recording: { host, consent: false, required: true },
+    });
+    expect({
+      ended: document.body.textContent.includes("You stopped taking part"),
+      consent: document.querySelector('[role="checkbox"]'),
+      carryOn: document.body.textContent.includes("Continue"),
+      deletable: offersDelete(),
+      recorder: document.body.textContent.includes("recorder:off"),
+    }).toStrictEqual({
+      ended: true,
+      consent: null,
+      carryOn: false,
+      deletable: true,
+      recorder: true,
+    });
+    expect(host.participate).not.toHaveBeenCalled();
+  });
+
+  it("holds the conversation while its recording fails, completes nothing, and goes on after a press to try again", async () => {
+    noNetwork();
+    browserMic({ given: true });
+    const host = recordingHost();
+    const { api, asked } = fakeInterview({
+      open: async () => await Promise.resolve(underWay),
+      save: async () => await Promise.resolve({ saved: true, version: 2 }),
+    });
+    await render(api, {
+      participating: true,
+      recording: { host, consent: true, required: true },
+    });
+    // A capture that can't start (no worklet here) fails the recording.
+    await act(async () => {
+      recordVoice({}, "pass", false);
+      await Promise.resolve();
+    });
+    await vi.waitFor(() => {
+      expect(document.body.textContent).toContain("Recording stopped working");
+    });
+    expect(document.body.textContent).not.toContain("Continue");
+    // Saying they are done doesn't complete an interview whose recording failed.
+    await act(async () => {
+      await doneNow();
+    });
+    expect({
+      person: progressNow().person,
+      completedSaves: asked.filter(
+        ({ method, args }) =>
+          method === "save" &&
+          JSON.stringify(args).includes('"person":"completed"')
+      ).length,
+    }).toStrictEqual({ person: "incomplete", completedSaves: 0 });
+    await press("Try again");
+    expect({
+      held: document.body.textContent.includes("Recording stopped working"),
+      recorder: document.body.textContent.includes("recorder:ready"),
+      carryOn: document.body.textContent.includes("Continue"),
+    }).toStrictEqual({ held: false, recorder: true, carryOn: true });
+  });
+
+  it("pauses on the recording, rather than completes, when they say they are done and none of its audio was kept", async () => {
+    noNetwork();
+    browserMic({ given: true });
+    const host = recordingHost();
+    const { api, asked } = fakeInterview({
+      open: async () => await Promise.resolve(underWay),
+      save: async () => await Promise.resolve({ saved: true, version: 2 }),
+    });
+    await render(api, {
+      participating: true,
+      recording: { host, consent: true, required: true },
+    });
+    await act(async () => {
+      await doneNow();
+    });
+    expect({
+      held: document.body.textContent.includes("Recording stopped working"),
+      person: progressNow().person,
+      completedSaves: asked.filter(
+        ({ method, args }) =>
+          method === "save" &&
+          JSON.stringify(args).includes('"person":"completed"')
+      ).length,
+    }).toStrictEqual({ held: true, person: "incomplete", completedSaves: 0 });
+  });
+
+  it("keeps the audio readied by a press to try again after a delete that didn't go through", async () => {
+    noNetwork();
+    browserMic({ given: true });
+    const host = recordingHost();
+    const { api } = fakeInterview({
+      open: async () => await Promise.resolve(underWay),
+      save: async () => await Promise.resolve({ saved: true, version: 2 }),
+      delete: async () => {
+        await Promise.reject(refusedWith("interview.invalid"));
+        return { deleted: true };
+      },
+    });
+    await render(api, {
+      participating: true,
+      recording: { host, consent: true, required: true },
+    });
+    await openDelete();
+    await press("Delete it");
+    await vi.waitFor(() => {
+      expect(document.body.textContent).toContain("Recording stopped working");
+    });
+    const { closed } = audio;
+    await press("Try again");
+    expect({
+      closed: audio.closed - closed,
+      recorder: document.body.textContent.includes("recorder:ready"),
+      carryOn: document.body.textContent.includes("Continue"),
+    }).toStrictEqual({ closed: 0, recorder: true, carryOn: true });
   });
 });
