@@ -18,6 +18,7 @@ import {
   requestErrors,
 } from "@grasp-os/shared/errors";
 import { eventSourceErrors } from "@grasp-os/shared/event-sources";
+import { homePreferencesErrors } from "@grasp-os/shared/home-preferences";
 import { hrErrors } from "@grasp-os/shared/hr";
 import { hearErrors } from "@grasp-os/shared/interview-hear";
 import { interviewErrors } from "@grasp-os/shared/interview-links";
@@ -502,6 +503,16 @@ const settingsCodes: [string, string][] = [
     "hear.busy": true,
     "hear.unavailable": true,
     "hear.failed": true,
+  }),
+  ...personCodes(homePreferencesErrors, {
+    "home.invalid_preferences": true,
+    "home.connection_not_accessible": true,
+    "home.preferences_changed": true,
+    // Home's preferences open empty on it, and say so in their own line.
+    "home.preferences_unreadable": false,
+    // Only the brief's making gets these, and no page shows it yet.
+    "home.brief_running": false,
+    "home.brief_failed": false,
   }),
   ...personCodes(internalErrors, { "internal.unexpected": true }),
 ];

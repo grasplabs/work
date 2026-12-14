@@ -24,7 +24,9 @@ import { countOpenHomeItems } from "./home-items.ts";
 import { HomeListFoot } from "./home-list-foot.tsx";
 import { HomeList, SHOWN_ROWS } from "./home-list.tsx";
 import { useLookedAt } from "./home-looked-at.ts";
+import { HomePreferencesDialog } from "./home-preferences-dialog.tsx";
 import { homeStyles } from "./home-styles.ts";
+import { TuneButton } from "./home-tune.tsx";
 
 // Home: what waits on the person, for every person, in two columns. On
 // the left the greeting, which says how many things wait, the list of
@@ -33,8 +35,9 @@ import { homeStyles } from "./home-styles.ts";
 // settles, puts off or marks done stays where it was for the rest of the
 // visit, saying what became of it, while Home reads again
 // (home-departed.ts); the row of the card looked at stands out
-// (home-looked-at.ts). The count here and the sidebar's are the same read
-// (`countOpenHomeItems`).
+// (home-looked-at.ts). Tune Home stands at the card's end, beside the
+// chat's button, and opens Home's preferences (home-preferences-dialog.tsx).
+// The count here and the sidebar's are the same read (`countOpenHomeItems`).
 
 // The shared clock ticks each minute and when the tab becomes visible.
 // Only bring back due cards still open for this person. A full reload
@@ -120,7 +123,11 @@ export const HomePage = ({
   const read = { ...loaded, feed: useReminders(loaded.feed, role) };
   const stream = useRef<HTMLDivElement>(null);
   const [all, setAll] = useState(false);
-  const { cards, rows, outcomes, later, onOutcome, onBack, said } =
+  const [dialog, setDialog] = useState({ open: false, round: 0 });
+  const tune = () => {
+    setDialog(({ round }) => ({ open: true, round: round + 1 }));
+  };
+  const { cards, rows, outcomes, later, onOutcome, onBack, said, say } =
     useDeparted(read);
   const { selected, flash, pick } = useLookedAt(stream, chosen);
   const notLoaded = read.notRead
@@ -198,10 +205,25 @@ export const HomePage = ({
           </div>
         </div>
       </div>
-      {/* What was done with a card, for a screen reader: the card says it too. */}
+      {/* After the page, so the keyboard reaches it just before the chat's button. */}
+      <TuneButton onOpen={tune} />
+      {/* What was done with a card or Home's preferences, for a screen
+          reader: the card says it too. Each saying is a new node, so the
+          same words said again are heard again. */}
       <output aria-live="polite" {...stylex.props(visuallyHidden)}>
-        {said}
+        <span key={said.count}>{said.words}</span>
       </output>
+      <HomePreferencesDialog
+        onOpenChange={(open) => {
+          setDialog((was) => ({ ...was, open }));
+        }}
+        onSaved={() => {
+          setDialog((was) => ({ ...was, open: false }));
+          say(t`Your Home preferences are saved.`);
+        }}
+        open={dialog.open}
+        round={dialog.round}
+      />
     </div>
   );
 };

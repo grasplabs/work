@@ -24,12 +24,10 @@ export const homePreferencesLimits = {
 
 /** Why a call on a person's Home choices was refused. */
 export const homePreferencesErrors = defineErrorFamily({
-  "home.invalid_preferences":
-    "Home can't keep those choices. Check your topics and try again.",
+  "home.invalid_preferences": "Check your topics and save again.",
   "home.connection_not_accessible":
-    "One of those apps isn't one you can use anymore. Turn it off and save again.",
-  "home.preferences_changed":
-    "Your Home choices changed in another window. Open them again to see what was saved.",
+    "An app is no longer yours. Turn it off and save.",
+  "home.preferences_changed": "Changed in another window. Open them again.",
   // Kept choices that can't be read: never read as more than was chosen,
   // and carrying the version kept (`details.version`), so the person's
   // next save replaces them.

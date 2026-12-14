@@ -28,7 +28,11 @@ export const useDeparted = (read: WaitingRead) => {
   const { t } = useLingui();
   const router = useRouter();
   const [departed, setDeparted] = useState<Departed[]>([]);
-  const [said, setSaid] = useState("");
+  // What Home said last, and how often it spoke: the same words said again are a new saying.
+  const [said, setSaid] = useState({ words: "", count: 0 });
+  const say = (words: string) => {
+    setSaid(({ count }) => ({ words, count: count + 1 }));
+  };
   const { openItems, snoozedItems, dismissedItems } = homeItemsOf(read);
   const openIds = new Set(openItems.map(({ id }) => id));
   const setAside = new Map(
@@ -68,14 +72,14 @@ export const useDeparted = (read: WaitingRead) => {
       ...(outcome === undefined ? [] : [{ item, outcome, readAt }]),
     ]);
     await readAgain();
-    setSaid(words);
+    say(words);
   };
   /** One put off was brought back from under the list. */
   const onBack = async (item: HomeItem) => {
     setDeparted((was) => was.filter((left) => left.item.id !== item.id));
     await readAgain();
     const { title } = item;
-    setSaid(t`Back on Home: ${title}`);
+    say(t`Back on Home: ${title}`);
   };
   return {
     cards,
@@ -85,5 +89,6 @@ export const useDeparted = (read: WaitingRead) => {
     onOutcome,
     onBack,
     said,
+    say,
   };
 };
