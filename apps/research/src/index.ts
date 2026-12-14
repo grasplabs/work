@@ -190,6 +190,11 @@ const serve = async (
   if (!["GET", "HEAD"].includes(request.method)) {
     return refusal(405);
   }
+  if (url.pathname === "/robots.txt") {
+    return new Response("User-agent: *\nDisallow: /\n", {
+      headers: { "content-type": "text/plain; charset=utf-8" },
+    });
+  }
   if (url.pathname === "/" && !route.privateLink) {
     return Response.redirect(new URL(interviewPath, url).href, 302);
   }
@@ -228,9 +233,7 @@ export default {
     }
     headers.set("referrer-policy", "no-referrer");
     headers.set("x-content-type-options", "nosniff");
-    if (route?.indexable !== true || !answer.ok) {
-      headers.set("x-robots-tag", "noindex, nofollow");
-    }
+    headers.set("x-robots-tag", "noindex, nofollow");
     headers.set(
       "permissions-policy",
       "camera=(), microphone=(self), geolocation=()"
