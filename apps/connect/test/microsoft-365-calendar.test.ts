@@ -1,5 +1,4 @@
-import { signCapability } from "@grasp-os/shared/capability";
-import { env, exports } from "cloudflare:workers";
+import { exports } from "cloudflare:workers";
 import { describe, expect, it } from "vite-plus/test";
 import { z } from "zod";
 
@@ -11,6 +10,7 @@ import {
   connectAccount,
   outcome,
   ownAccount,
+  signedAs,
 } from "./connect.ts";
 import { ceo, invoices, eventId } from "./fixtures/graph.ts";
 import {
@@ -368,7 +368,7 @@ describe("the Microsoft 365 connector's calendar writes", () => {
       person,
       id: held?.id ?? "",
       inputHash: held?.inputHash ?? "",
-      capability: await signCapability(env.CAPABILITY_SIGNING_KEY, inChat, {
+      capability: await signedAs(inChat, {
         ...asked,
         origin: chatOrigin,
         classesOn: classesNow.classes,

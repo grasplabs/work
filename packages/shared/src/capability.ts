@@ -99,103 +99,118 @@ export const capabilityDecisionSchema = z.discriminatedUnion("kind", [
 export type CapabilityDecision = z.infer<typeof capabilityDecisionSchema>;
 
 /** What a capability says. Unknown fields make it invalid. */
-export const capabilityClaimsSchema = z.strictObject({
-  v: z.literal(1),
-  /** Only connect accepts it. */
-  aud: z.literal("connect"),
-  /** Unique per capability, so calls can be told apart in the audit log. */
-  jti: z.uuid(),
-  /** Issued and expires, in milliseconds since the epoch. */
-  iat: z.int().nonnegative(),
-  exp: z.int().nonnegative(),
-  authority: authoritySchema,
-  connectionId: connectionIdSchema,
-  /** The one resource in the connection it covers, or the whole connection. */
-  resource: identifierSchema.nullable(),
-  action: permissionActionSchema,
-  /** A side effect's key; connect stores its result under it. */
-  idempotencyKey: identifierSchema.nullable(),
-  /**
-   * The call comes from work that may only read (an App call through an
-   * export marked `read`): connect refuses every side effect of it, before
-   * holding or running one. Only the capability says it.
-   */
-  readOnly: z.boolean().default(false),
-  /**
-   * The call's input holds a value core keeps from people: a workflow's
-   * sensitive parameter, put in as a binding argument. Connect keeps none
-   * of its input under its key, so no listing of a call of unknown
-   * outcome shows it, and saying such a call didn't happen is refused, as
-   * for one whose input is no longer kept. Only the capability says it.
-   */
-  sensitive: z.boolean().default(false),
-  /**
-   * What core checks again if connect holds the call, or loses its
-   * answer, and the person decides it: the permission that allowed it and
-   * the context it came from.
-   */
-  origin: originSchema,
-  /**
-   * Where the call is made: the chat, App or run, for the audit log. A
-   * chat's agent is its workspace's, in every chat, so only this says
-   * which chat called.
-   */
-  context: workContextSchema.optional(),
-  /**
-   * When a side effect connect holds from this call ends unconfirmed, in
-   * milliseconds since the epoch: after it, connect declines it as
-   * expired, and a confirmation runs nothing. Core sets it for a chat on a
-   * chat platform, where a card scrolls away and its values may have moved
-   * on (midnight of the company's day); without it, a held side effect
-   * waits until it is decided. Only the capability says it.
-   */
-  heldUntil: z.int().nonnegative().optional(),
-  /**
-   * The call comes from a conversation in a chat app (Teams, Slack), which
-   * Grasp never shows as a chat: a side effect held from it is decided on
-   * its card there, and Grasp's own list of what waits leaves it out
-   * (`listPendingActions`). Only the capability says it.
-   */
-  chatApp: z.boolean().default(false),
-  /**
-   * Only on the capability core signs once a person decided a call that
-   * waits for them, from their own session, after checking its permission
-   * and context again (`CapabilityDecision`). Connect decides that call
-   * only with it, only as it says, and takes it nowhere else: a call or a
-   * held call's read with one is refused.
-   */
-  decision: capabilityDecisionSchema.optional(),
-  /**
-   * Only for a chat's agent: the shared mailboxes its company pointed it
-   * at for the person it acts for, in lower case (core's
-   * shared-mailboxes.ts). Its Microsoft 365 mail calls reach those and its
-   * person's own mailbox, no other; absent is none.
-   */
-  mailboxes: z.array(z.string().min(1).max(254)).max(50).optional(),
-  /**
-   * Only for a chat's agent, on a company app its company pointed it at
-   * within some of its resources (core's app-pointers.ts): its reads there
-   * may name only these. Absent is the whole app.
-   */
-  resources: z.array(identifierSchema).max(50).optional(),
-  /**
-   * Only for a chat's agent on a company app: the class core let the call
-   * through as (core's tool-classes.ts). Connect classes a connector's
-   * tool again from its server's list as it is at the call, and refuses
-   * the call (`connect.class_changed`) when the two differ; a Composio
-   * tool's class is the one core read.
-   */
-  toolClass: z.enum(toolClasses).optional(),
-  /**
-   * The classes on for anyone in the company (core's tool-classes.ts),
-   * whose rights a suite's consent asks for now, for every caller: connect
-   * marks a connection for reconnecting at a refusal only when its grant
-   * lacks a right of the call's class among these, which connecting again
-   * gives (tokens.ts `markIfGrantLacks`). Only core says it, so no caller
-   * can make a refusal disconnect someone.
-   */
-  classesOn: z.array(companyToolClassSchema).max(companyToolClasses.length),
-});
+export const capabilityClaimsSchema = z
+  .strictObject({
+    v: z.literal(1),
+    /** Only connect accepts it. */
+    aud: z.literal("connect"),
+    /** Unique per capability, so calls can be told apart in the audit log. */
+    jti: z.uuid(),
+    /** Issued and expires, in milliseconds since the epoch. */
+    iat: z.int().nonnegative(),
+    exp: z.int().nonnegative(),
+    authority: authoritySchema,
+    connectionId: connectionIdSchema,
+    /** The one resource in the connection it covers, or the whole connection. */
+    resource: identifierSchema.nullable(),
+    action: permissionActionSchema,
+    /** A side effect's key; connect stores its result under it. */
+    idempotencyKey: identifierSchema.nullable(),
+    /**
+     * The call comes from work that may only read (an App call through an
+     * export marked `read`): connect refuses every side effect of it, before
+     * holding or running one. Only the capability says it.
+     */
+    readOnly: z.boolean().default(false),
+    /**
+     * The call's input holds a value core keeps from people: a workflow's
+     * sensitive parameter, put in as a binding argument. Connect keeps none
+     * of its input under its key, so no listing of a call of unknown
+     * outcome shows it, and saying such a call didn't happen is refused, as
+     * for one whose input is no longer kept. Only the capability says it.
+     */
+    sensitive: z.boolean().default(false),
+    /**
+     * What core checks again if connect holds the call, or loses its
+     * answer, and the person decides it: the permission that allowed it and
+     * the context it came from.
+     */
+    origin: originSchema,
+    /**
+     * Where the call is made: the chat, App or run, for the audit log. A
+     * chat's agent is its workspace's, in every chat, so only this says
+     * which chat called.
+     */
+    context: workContextSchema.optional(),
+    /**
+     * When a side effect connect holds from this call ends unconfirmed, in
+     * milliseconds since the epoch: after it, connect declines it as
+     * expired, and a confirmation runs nothing. Core sets it for a chat on a
+     * chat platform, where a card scrolls away and its values may have moved
+     * on (midnight of the company's day); without it, a held side effect
+     * waits until it is decided. Only the capability says it.
+     */
+    heldUntil: z.int().nonnegative().optional(),
+    /**
+     * The call comes from a conversation in a chat app (Teams, Slack), which
+     * Grasp never shows as a chat: a side effect held from it is decided on
+     * its card there, and Grasp's own list of what waits leaves it out
+     * (`listPendingActions`). Only the capability says it.
+     */
+    chatApp: z.boolean().default(false),
+    /**
+     * Only on the capability core signs once a person decided a call that
+     * waits for them, from their own session, after checking its permission
+     * and context again (`CapabilityDecision`). Connect decides that call
+     * only with it, only as it says, and takes it nowhere else: a call or a
+     * held call's read with one is refused.
+     */
+    decision: capabilityDecisionSchema.optional(),
+    /**
+     * Required for an agent, and only for one: the shared mailboxes its company
+     * pointed it at for the person it acts for, in lower case (core's
+     * shared-mailboxes.ts). Its calls of every native mail tool, Google's
+     * and Microsoft's, reach those and the connection's own mailbox, no
+     * other (connect's mailboxes.ts); `[]` is no shared mailbox pointed, its
+     * own mailbox only. An App's or independent workflow's capability
+     * carries none, refused otherwise: the permission it acts under names
+     * what it reaches, and connect takes every address in the list as known
+     * (its audit event names it in plain).
+     */
+    mailboxes: z.array(z.string().min(1).max(254)).max(50).optional(),
+    /**
+     * Only for a chat's agent, on a company app its company pointed it at
+     * within some of its resources (core's app-pointers.ts): its reads there
+     * may name only these. Absent is the whole app.
+     */
+    resources: z.array(identifierSchema).max(50).optional(),
+    /**
+     * Only for a chat's agent on a company app: the class core let the call
+     * through as (core's tool-classes.ts). Connect classes a connector's
+     * tool again from its server's list as it is at the call, and refuses
+     * the call (`connect.class_changed`) when the two differ; a Composio
+     * tool's class is the one core read.
+     */
+    toolClass: z.enum(toolClasses).optional(),
+    /**
+     * The classes on for anyone in the company (core's tool-classes.ts),
+     * whose rights a suite's consent asks for now, for every caller: connect
+     * marks a connection for reconnecting at a refusal only when its grant
+     * lacks a right of the call's class among these, which connecting again
+     * gives (tokens.ts `markIfGrantLacks`). Only core says it, so no caller
+     * can make a refusal disconnect someone.
+     */
+    classesOn: z.array(companyToolClassSchema).max(companyToolClasses.length),
+  })
+  .refine(
+    ({ authority, mailboxes }) =>
+      (authority.subject.type === "agent") === (mailboxes !== undefined),
+    {
+      path: ["mailboxes"],
+      message:
+        "An agent's capability names its pointed mailboxes; any other's none",
+    }
+  );
 export type CapabilityClaims = z.infer<typeof capabilityClaimsSchema>;
 
 /** The one call a capability is for, as the call itself states it. */
@@ -228,7 +243,7 @@ export interface CapabilityScope extends CapabilityCall {
   chatApp?: boolean | undefined;
   /** What a person decided of the call: signed, not compared. */
   decision?: CapabilityDecision | undefined;
-  /** Only for a chat's agent: `CapabilityClaims.mailboxes`. */
+  /** Required for an agent, refused for any other: `CapabilityClaims.mailboxes`. */
   mailboxes?: readonly string[] | undefined;
   /** Only for a chat's agent: `CapabilityClaims.resources`. */
   resources?: readonly string[] | undefined;

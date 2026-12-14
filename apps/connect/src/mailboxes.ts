@@ -29,8 +29,11 @@ import type { McpTool } from "./mcp.ts";
 // `me`, passing for one; a held sort run, once confirmed, on a mailbox its
 // pointer no longer names.
 //
-// Apps and workflows aren't bound by it: their permissions name the
-// mailbox they may use as the call's resource.
+// Apps and independent workflows aren't held to it: each acts under a
+// permission an admin approved, either scoped to one mailbox, which the
+// call must name as its resource, or granted on the whole connection,
+// which reaches any mailbox its account may open (policy.ts
+// `checkResourceScope`).
 //
 // The call's `connection.call` event names the mailbox (GRA-2460), for
 // every caller of a native mail tool: the one the call named, read once
@@ -136,27 +139,22 @@ export const mailboxOfCall = (
  * neither the connection's own nor one its company pointed it at for its
  * person (`connect.mailbox_not_pointed`), and one that names no mailbox
  * by its address, such as an alias (`connect.mailbox_not_address`), as
- * `mailboxOfCall` read it. An agent's capability without the pointed
- * mailboxes is refused every mail call, its own mailbox too.
+ * `mailboxOfCall` read it.
  */
 export const requirePointedMailbox = (
-  claims: Pick<CapabilityClaims, "authority" | "mailboxes">,
+  claims: Pick<CapabilityClaims, "authority">,
   named: CallMailbox | undefined
 ): void => {
-  // Only an agent is held to pointers: an App's or independent
-  // workflow's permission names its mailbox as the call's resource, and
-  // core signs it no list.
-  if (claims.authority.subject.type !== "agent" || named === undefined) {
-    return;
-  }
-  // Core signs the list into every capability of an agent, an empty one
-  // when nothing is pointed (core's bindings.ts `capabilityFor`). One
-  // without it is a core path that left it out: refused, never read as
-  // "not held to any".
-  if (claims.mailboxes === undefined) {
-    throw connectErrors.create("connect.mailbox_not_pointed");
-  }
-  if (named.known) {
+  // Only an agent is held to pointers: an App or independent workflow
+  // goes by the permission it acts under, scoped to one mailbox (the
+  // call's resource) or granted on the whole connection, and core signs it
+  // no list. An agent's capability always carries the list, an empty one
+  // when nothing is pointed: the capability's schema refuses one without.
+  if (
+    claims.authority.subject.type !== "agent" ||
+    named === undefined ||
+    named.known
+  ) {
     return;
   }
   // Only an address is ever the connection's own or pointed at, so an

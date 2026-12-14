@@ -11,6 +11,7 @@ import {
 } from "../src/capability.ts";
 import type { CapabilityScope } from "../src/capability.ts";
 import { authoritySchema } from "../src/permissions.ts";
+import type { Authority } from "../src/permissions.ts";
 
 const key = "capability-test-key-of-32-characters-or-more";
 const now = Date.UTC(2026, 8, 25, 12);
@@ -61,6 +62,72 @@ const refusal = async (run: () => Promise<unknown>): Promise<string> => {
   }
 };
 
+const claimsSchema = z.record(z.string(), z.unknown());
+
+/**
+ * `token` with its claims changed by `change`, made again with `key` as
+ * `signCapability` makes one, past the schema it signs by.
+ */
+const madeAgain = async (
+  token: string,
+  change: (claims: Record<string, unknown>) => Record<string, unknown>
+): Promise<string> => {
+  const [payload = ""] = token.split(".");
+  const claims = claimsSchema.parse(
+    JSON.parse(Buffer.from(payload, "base64url").toString())
+  );
+  const remade = Buffer.from(JSON.stringify(change(claims))).toString(
+    "base64url"
+  );
+  const mac = await crypto.subtle.sign(
+    "HMAC",
+    await crypto.subtle.importKey(
+      "raw",
+      new TextEncoder().encode(key),
+      { name: "HMAC", hash: "SHA-256" },
+      false,
+      ["sign"]
+    ),
+    new TextEncoder().encode(`grasp-os capability v1\n${remade}`)
+  );
+  return `${remade}.${Buffer.from(mac).toString("base64url")}`;
+};
+
+/** Claims without a list of mailboxes. */
+const unlisted = ({ mailboxes: _left, ...claims }: Record<string, unknown>) =>
+  claims;
+
+/** Claims with a list of one mailbox. */
+const withList = (claims: Record<string, unknown>) => ({
+  ...claims,
+  mailboxes: ["finance@acme.test"],
+});
+
+/** The field signing `what` for `by` was refused on, or "made". */
+const signs = async (by: Authority, what: CapabilityScope) => {
+  try {
+    await signCapability(key, by, what, now);
+    return "made";
+  } catch (error) {
+    return error instanceof z.ZodError
+      ? error.issues.map(({ path }) => path.join(".")).join(", ")
+      : String(error);
+  }
+};
+
+/** What `run` gives for each of `authorities`, by its name. */
+const each = async (
+  authorities: Record<string, Authority>,
+  run: (by: Authority) => Promise<string>
+) =>
+  Object.fromEntries(
+    await Promise.all(
+      Object.entries(authorities).map(
+        async ([name, by]) => [name, await run(by)] as const
+      )
+    )
+  );
+
 describe("capabilities", () => {
   it("name who, for whom and how, for the one call they were made for", async () => {
     const token = await signCapability(key, authority, scope, now);
@@ -84,6 +151,86 @@ describe("capabilities", () => {
     await expect(
       signCapability(key, authority, withoutOrigin, now)
     ).rejects.toThrow(/origin/u);
+  });
+
+  it("name the shared mailboxes pointed at an agent, an empty list for none, and never any for an App or workflow", async () => {
+    // Connect holds an agent's mail calls to its own mailbox and these,
+    // and takes every listed address as known: an agent's capability
+    // without the list, or an App's or workflow's with one, is neither
+    // made nor accepted, even with the real key past the schema (as a
+    // core that signed past it would send).
+    const workflow = authoritySchema.parse({
+      subject: { type: "workflow", workflowId: "workflow-invoices" },
+      onBehalfOf: "user-anna",
+      mode: "workflow",
+    });
+    const agents = {
+      agentInChat: acting("agent", "interactive"),
+      agentInWorkflow: acting("agent", "workflow"),
+    };
+    const others = { app: authority, workflow };
+    const listed = { ...scope, mailboxes: ["finance@acme.test"] };
+    const remade = async (
+      by: Authority,
+      what: CapabilityScope,
+      change: (claims: Record<string, unknown>) => Record<string, unknown>
+    ) =>
+      await refusal(
+        async () =>
+          await verifyCapability(
+            [key],
+            await madeAgain(await signCapability(key, by, what, now), change),
+            scope,
+            now
+          )
+      );
+    expect({
+      signed: {
+        ...(await each(agents, async (by) => await signs(by, scope))),
+        ...(await each(others, async (by) => await signs(by, listed))),
+      },
+      verified: {
+        ...(await each(
+          agents,
+          async (by) => await remade(by, { ...scope, mailboxes: [] }, unlisted)
+        )),
+        ...(await each(
+          others,
+          async (by) => await remade(by, scope, withList)
+        )),
+      },
+      // Made again unchanged, each is taken as signed.
+      unchanged: {
+        ...(await each(
+          agents,
+          async (by) =>
+            await remade(by, { ...scope, mailboxes: [] }, (claims) => claims)
+        )),
+        ...(await each(
+          others,
+          async (by) => await remade(by, scope, (claims) => claims)
+        )),
+      },
+    }).toStrictEqual({
+      signed: {
+        agentInChat: "mailboxes",
+        agentInWorkflow: "mailboxes",
+        app: "mailboxes",
+        workflow: "mailboxes",
+      },
+      verified: {
+        agentInChat: "malformed",
+        agentInWorkflow: "malformed",
+        app: "malformed",
+        workflow: "malformed",
+      },
+      unchanged: {
+        agentInChat: "none",
+        agentInWorkflow: "none",
+        app: "none",
+        workflow: "none",
+      },
+    });
   });
 
   it("are refused when made with another key", async () => {
@@ -271,7 +418,16 @@ describe("capabilities", () => {
         async () =>
           await verifyCapability(
             [key],
-            await signCapability(key, by, { ...where, readOnly }, now),
+            await signCapability(
+              key,
+              by,
+              {
+                ...where,
+                readOnly,
+                ...(by.subject.type === "agent" ? { mailboxes: [] } : {}),
+              },
+              now
+            ),
             where,
             now
           )

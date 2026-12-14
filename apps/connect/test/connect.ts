@@ -16,6 +16,7 @@ import type {
   ToolChoice,
   connectCallSchema,
 } from "@grasp-os/shared/connect";
+import { fromBase64Url, toBase64Url } from "@grasp-os/shared/encoding";
 import { authoritySchema } from "@grasp-os/shared/permissions";
 import type { Authority } from "@grasp-os/shared/permissions";
 import { roleErrors } from "@grasp-os/shared/roles";
@@ -25,7 +26,7 @@ import { env, exports } from "cloudflare:workers";
 import { and, eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import { beforeEach } from "vite-plus/test";
-import type { z } from "zod";
+import { z } from "zod";
 
 import { nativeConnector } from "../src/bundled-connectors.ts";
 import { clockTasks, report } from "../src/clock.ts";
@@ -189,6 +190,39 @@ export const capabilityFor = async (
     key,
     now
   );
+
+const claimsRecordSchema = z.record(z.string(), z.unknown());
+
+/**
+ * `token` with its claims changed by `change`, made again with `key` as
+ * `signCapability` makes one, past the schema it signs by: a token a core
+ * that left the schema behind would send.
+ */
+export const remadeAs = async (
+  token: string,
+  change: (claims: Record<string, unknown>) => Record<string, unknown>,
+  key: string = env.CAPABILITY_SIGNING_KEY
+): Promise<string> => {
+  const [payload = ""] = token.split(".");
+  const claims = claimsRecordSchema.parse(
+    JSON.parse(new TextDecoder().decode(fromBase64Url(payload)))
+  );
+  const remade = toBase64Url(
+    new TextEncoder().encode(JSON.stringify(change(claims)))
+  );
+  const mac = await crypto.subtle.sign(
+    "HMAC",
+    await crypto.subtle.importKey(
+      "raw",
+      new TextEncoder().encode(key),
+      { name: "HMAC", hash: "SHA-256" },
+      false,
+      ["sign"]
+    ),
+    new TextEncoder().encode(`grasp-os capability v1\n${remade}`)
+  );
+  return `${remade}.${toBase64Url(new Uint8Array(mac))}`;
+};
 
 /**
  * What core signs into a capability besides the call itself; the origin
