@@ -352,14 +352,19 @@ export const releaseOfEntry = async (
   }
 };
 
-/** The sealed draft kept under `key`, if one is that loads. */
+/**
+ * The sealed draft kept under `key`, if one is that loads. With
+ * `throwOnError`, transient R2 I/O errors propagate rather than reading
+ * as a miss so callers don't wipe a valid kept build during an R2 hiccup.
+ */
 export const readSeal = async (
   env: Env,
   key: string,
-  seal: Pick<DraftSeal, "app" | "version">
+  seal: Pick<DraftSeal, "app" | "version">,
+  { throwOnError = false }: { throwOnError?: boolean } = {}
 ): Promise<{ text: string; release: Release } | undefined> => {
   // Never rewritten by a read: only the App's preview object writes it.
-  const text = await readCache(env, key, { refresh: false });
+  const text = await readCache(env, key, { refresh: false, throwOnError });
   if (text === undefined) {
     return undefined;
   }
@@ -379,7 +384,10 @@ export const holdSeal = async (env: Env, key: string): Promise<boolean> => {
     return false;
   }
   if (!isHeld(kept)) {
-    const text = await readCache(env, key, { refresh: false });
+    const text = await readCache(env, key, {
+      refresh: false,
+      throwOnError: true,
+    });
     if (text === undefined) {
       return false;
     }

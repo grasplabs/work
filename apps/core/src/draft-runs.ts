@@ -349,7 +349,12 @@ export const releaseOfRun = async (
 ): Promise<Release | undefined> => {
   const inR2 = sealedDrafts.has(run.seal)
     ? undefined
-    : await readSeal(env, run.seal, { app, version: run.version });
+    : await readSeal(
+        env,
+        run.seal,
+        { app, version: run.version },
+        { throwOnError: true }
+      );
   const release = sealedDrafts.get(run.seal) ?? inR2?.release;
   if (release !== undefined) {
     keepSealed(run.seal, release);

@@ -1964,4 +1964,65 @@ describe("the session client's files", () => {
       });
     }
   );
+
+  it("calls onRetryOutdated when a paginated list fails with app.preview_outdated on its first page or on Load More", async () => {
+    // 1) Initial-page failure.
+    const initialHost = listHost(["a", "b", "c"]);
+    initialHost.state.hold = "all";
+    let initialReopened = 0;
+    clientInternals(initialHost.client).onRetryOutdated(() => {
+      initialReopened += 1;
+    });
+    const initialList = listOf(initialHost, 2);
+    await vi.waitFor(() => {
+      expect(initialHost.asked).toHaveLength(1);
+    });
+    initialHost.refuse(() => true, "app.preview_outdated");
+    await vi.waitFor(() => {
+      expect(initialList.pager.snapshot.error?.code).toBe(
+        "app.preview_outdated"
+      );
+    });
+    const initialAskedBeforeRetry = initialHost.asked.length;
+    clientInternals(initialHost.client).retryFailed();
+    initialList.stop();
+
+    // 2) Load More failure (stored in `pager.failure` while page 1 succeeded).
+    const moreHost = listHost(["a", "b", "c", "d"]);
+    let moreReopened = 0;
+    clientInternals(moreHost.client).onRetryOutdated(() => {
+      moreReopened += 1;
+    });
+    const moreList = listOf(moreHost, 2);
+    await vi.waitFor(() => {
+      expect(moreList.titles()).toStrictEqual(["a", "b"]);
+    });
+    moreHost.state.hold = "cursors";
+    const loading = moreList.pager.loadMore();
+    await vi.waitFor(() => {
+      expect(moreHost.asked.some(({ cursor }) => cursor !== null)).toBeTruthy();
+    });
+    moreHost.refuse(({ cursor }) => cursor !== null, "app.preview_outdated");
+    await expect(loading).rejects.toMatchObject({
+      code: "app.preview_outdated",
+    });
+    await vi.waitFor(() => {
+      expect(moreList.pager.snapshot.error?.code).toBe("app.preview_outdated");
+    });
+    const moreAskedBeforeRetry = moreHost.asked.length;
+    clientInternals(moreHost.client).retryFailed();
+    moreList.stop();
+
+    expect({
+      initialReopened,
+      initialRetried: initialHost.asked.length - initialAskedBeforeRetry,
+      moreReopened,
+      moreRetried: moreHost.asked.length - moreAskedBeforeRetry,
+    }).toStrictEqual({
+      initialReopened: 1,
+      initialRetried: 0,
+      moreReopened: 1,
+      moreRetried: 0,
+    });
+  });
 });

@@ -2712,7 +2712,22 @@ export const Route = createFileRoute("/")({ component: Desk });
     const fromOldRelease = await apps.preview.open(app);
     const titlesAfterOldRelease = await titlesOf(builder, app);
 
-    // 3) Current format & release/contracts formats, but the server seal no
+    // 3) Current format & releaseFormat, but mismatched contractsFormat:
+    //    discarded immediately on open.
+    await runInDurableObject(previewOf(app), (_instance, state) => {
+      const kept = z
+        .looseObject({ contractsFormat: z.number() })
+        .parse(state.storage.kv.get("built"));
+      state.storage.kv.put("built", {
+        ...kept,
+        contractsFormat: kept.contractsFormat - 1,
+      });
+    });
+    await evictDurableObject(previewOf(app));
+    const fromOldContracts = await apps.preview.open(app);
+    const titlesAfterOldContracts = await titlesOf(builder, app);
+
+    // 4) Current format & release/contracts formats, but the server seal no
     //    longer loads in R2: invalidated in `#kept()` and rebuilt cleanly.
     await runInDurableObject(previewOf(app), (_instance, state) => {
       const kept = z
@@ -2739,6 +2754,10 @@ export const Route = createFileRoute("/")({ component: Desk });
         cold: fromOldRelease.cold,
         titles: titlesAfterOldRelease,
       },
+      fromOldContracts: {
+        cold: fromOldContracts.cold,
+        titles: titlesAfterOldContracts,
+      },
       fromMissingSeal: {
         cold: fromMissingSeal.cold,
         titles: titlesAfterMissingSeal,
@@ -2746,7 +2765,67 @@ export const Route = createFileRoute("/")({ component: Desk });
     }).toStrictEqual({
       fromOldFormat: { cold: true, titles: [] },
       fromOldRelease: { cold: true, titles: [] },
+      fromOldContracts: { cold: true, titles: [] },
       fromMissingSeal: { cold: true, titles: [] },
+    });
+  });
+
+  it("preserves the kept build when R2 throws transiently while verifying its server seal", async () => {
+    const builder = await signedInApi(idp, "builder");
+    const app = await notesApp(builder);
+    const { apps } = builder.api;
+
+    const first = await apps.preview.open(app);
+    const sealKey = await runInDurableObject(
+      previewOf(app),
+      (_instance, state) =>
+        z
+          .object({ run: z.object({ seal: z.string() }) })
+          .parse(state.storage.kv.get("built")).run.seal
+    );
+    await evictDurableObject(previewOf(app));
+
+    // A transient R2 I/O failure during `#kept()`'s seal verification must
+    // fail the open rather than wipe the valid kept build.
+    let failedDuringOutage = false;
+    await withR2(
+      {
+        get: async (key, done) => {
+          if (key === sealKey) {
+            throw new Error("R2 temporarily unreachable.");
+          }
+          return await done();
+        },
+      },
+      async () => {
+        try {
+          await apps.preview.open(app);
+        } catch {
+          failedDuringOutage = true;
+        }
+      }
+    );
+
+    const stillKept = await runInDurableObject(
+      previewOf(app),
+      (_instance, state) => state.storage.kv.get("built") !== undefined
+    );
+    // Once R2 recovers, the preserved build opens at once without rebuilding.
+    const recovered = await apps.preview.open(app);
+    const titles = await titlesOf(builder, app);
+
+    expect({
+      failedDuringOutage,
+      stillKept,
+      recoveredCold: recovered.cold,
+      sameArtifact: recovered.artifact === first.artifact,
+      titles,
+    }).toStrictEqual({
+      failedDuringOutage: true,
+      stillKept: true,
+      recoveredCold: undefined,
+      sameArtifact: true,
+      titles: [],
     });
   });
 });
