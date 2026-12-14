@@ -5393,6 +5393,7 @@ msgstr "Relance les factures impayées"
 msgid "Chases unpaid invoices and drafts the reminders."
 msgstr "Relance les factures impayées et rédige les rappels."
 
+#: src/chat/chat-edge.tsx
 #: src/chat/chat-page.tsx
 #: src/chat/chat-panel.tsx
 #: src/frame/app-sidebar.tsx
@@ -19692,6 +19693,7 @@ msgstr "Afficher les événements plus anciens"
 msgid "Show older versions"
 msgstr "Afficher les versions plus anciennes"
 
+#: src/chat/chat-edge.tsx
 #: src/chat/chat-toggle.tsx
 msgid "Show or hide the chat"
 msgstr "Afficher ou masquer le chat"

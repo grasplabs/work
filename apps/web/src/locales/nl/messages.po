@@ -5393,6 +5393,7 @@ msgstr "Volgt onbetaalde facturen op"
 msgid "Chases unpaid invoices and drafts the reminders."
 msgstr "Jaagt openstaande facturen na en schrijft de herinneringen voor."
 
+#: src/chat/chat-edge.tsx
 #: src/chat/chat-page.tsx
 #: src/chat/chat-panel.tsx
 #: src/frame/app-sidebar.tsx
@@ -19692,6 +19693,7 @@ msgstr "Oudere gebeurtenissen tonen"
 msgid "Show older versions"
 msgstr "Oudere versies tonen"
 
+#: src/chat/chat-edge.tsx
 #: src/chat/chat-toggle.tsx
 msgid "Show or hide the chat"
 msgstr "Chat tonen of verbergen"

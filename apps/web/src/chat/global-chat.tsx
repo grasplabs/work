@@ -73,8 +73,9 @@ const useMatches = (query: string): boolean =>
 
 // Grasp's one chat, on every page: the person's open chat
 // (active-chat.ts), so what is asked anywhere goes on there and shows in
-// their list, as on Chat. Closed, nothing of it shows but the page bar's
-// button that opens it (chat-toggle.tsx); open, a panel docked beside the
+// their list, as on Chat. Closed, only the opener shows
+// (chat-edge.tsx on desktop, chat-toggle.tsx on narrow or touch screens);
+// open, a panel docked beside the
 // page or floating over it (chat-panel.tsx, laid out by chat-layout.ts,
 // shown as chat-stage.ts says). The chat and what is typed
 // in its box are held here, once, for the whole shell, so they stay as the
@@ -467,6 +468,29 @@ export const useShownPresence = (): ChatPresence => {
 export const useChatToggles = (): boolean => {
   const chat = use(GlobalChatContext);
   return chat !== null && chat.available;
+};
+
+/**
+ * Whether this viewport and page open the chat from the right edge rather than
+ * a top-right corner button: wide enough for docked chat with a fine pointer.
+ */
+export const useChatEdgeMode = (): boolean => {
+  const chat = use(GlobalChatContext);
+  const hover = useMatches("(hover: hover) and (pointer: fine)");
+  return (
+    hover &&
+    chat !== null &&
+    chat.available &&
+    chat.roomBeside &&
+    allows(chat.presence, "docked")
+  );
+};
+
+/** Only a closed chat on a page with room and a precise pointer opens from the edge. */
+export const useChatEdgeAvailable = (): boolean => {
+  const chat = use(GlobalChatContext);
+  const edgeMode = useChatEdgeMode();
+  return edgeMode && chat !== null && !chat.open;
 };
 
 /** Whether anything in `waits` still waits for the person's decision (not already being sent or decided). */

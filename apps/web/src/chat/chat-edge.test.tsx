@@ -1,0 +1,403 @@
+// @vitest-environment happy-dom
+import type { Identity } from "@grasp-os/shared/rpc";
+import { i18n } from "@lingui/core";
+import { I18nProvider } from "@lingui/react";
+import {
+  createMemoryHistory,
+  createRootRouteWithContext,
+  createRoute,
+  createRouter,
+  Outlet,
+  RouterProvider,
+} from "@tanstack/react-router";
+import { act } from "react";
+import { createRoot } from "react-dom/client";
+import type { Root } from "react-dom/client";
+import { afterEach, describe, expect, it, vi } from "vite-plus/test";
+
+import { CoreConnection } from "../core-connection.ts";
+import { AppFrame } from "../frame/app-frame.tsx";
+import { coreStandIn } from "../test-core.ts";
+import {
+  closeChat,
+  openChat,
+  resetChatLayout,
+  useChatLayout,
+} from "./chat-layout.ts";
+import { chatPresence } from "./chat-presence.ts";
+import { GlobalChatProvider, useGlobalChat } from "./global-chat.tsx";
+
+Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
+
+let root: Root | undefined;
+
+const identity: Identity = {
+  userId: "me",
+  email: "me@acme.test",
+  name: "Me",
+  role: "admin",
+  teams: [],
+  staff: false,
+  expiresAt: "2099-01-01T00:00:00.000Z",
+};
+
+const matchesQuery = (
+  query: string,
+  narrow: boolean,
+  fineHover: boolean
+): boolean => {
+  if (query === "(max-width: 767px)") {
+    return narrow;
+  }
+  if (query === "(hover: hover) and (pointer: fine)") {
+    return fineHover;
+  }
+  return false;
+};
+
+const stubMatchMedia = ({
+  narrow = false,
+  fineHover = true,
+}: {
+  narrow?: boolean;
+  fineHover?: boolean;
+} = {}) => {
+  vi.stubGlobal(
+    "matchMedia",
+    vi.fn<
+      (
+        query: string
+      ) => Pick<
+        MediaQueryList,
+        | "matches"
+        | "media"
+        | "onchange"
+        | "addEventListener"
+        | "removeEventListener"
+        | "dispatchEvent"
+      >
+    >((query) => ({
+      matches: matchesQuery(query, narrow, fineHover),
+      media: query,
+      onchange: null,
+      addEventListener: vi.fn<() => void>(),
+      removeEventListener: vi.fn<() => void>(),
+      dispatchEvent: vi.fn<() => boolean>(() => true),
+    }))
+  );
+};
+
+const stubCore = (): CoreConnection =>
+  new CoreConnection({
+    onSessionEnded: () => {
+      // Nobody signs out here.
+    },
+    connect: () =>
+      coreStandIn({
+        authenticate: async () =>
+          await Promise.resolve(
+            new Proxy(
+              {},
+              {
+                get: (_, part) => {
+                  if (part === "whoami") {
+                    return async () => await Promise.resolve(identity);
+                  }
+                  if (part === "chats") {
+                    return {
+                      offered: async () =>
+                        await Promise.resolve({ models: [], efforts: {} }),
+                      watchList: async () =>
+                        await Promise.resolve({
+                          release: async () => {
+                            await Promise.resolve();
+                          },
+                          endedBy: async () => await Promise.resolve(null),
+                          [Symbol.dispose]: () => {
+                            // Nothing to dispose.
+                          },
+                        }),
+                    };
+                  }
+                  return new Proxy(
+                    {},
+                    {
+                      get: () => async () => {
+                        await Promise.resolve();
+                        throw new Error("Not in this test");
+                      },
+                    }
+                  );
+                },
+              }
+            )
+          ),
+      }).api,
+    watchPage: () => {
+      // No visibility transitions in this test.
+    },
+  });
+
+const StateProbe = () => {
+  const layout = useChatLayout();
+  const chat = useGlobalChat();
+  return (
+    <output
+      data-open={String(chat.open)}
+      data-placement={layout.placement}
+      data-testid="chat-state"
+    />
+  );
+};
+
+const renderFrame = async ({
+  entry = "/apps",
+  narrow = false,
+  fineHover = true,
+}: {
+  entry?: string;
+  narrow?: boolean;
+  fineHover?: boolean;
+} = {}) => {
+  stubMatchMedia({ narrow, fineHover });
+  const core = stubCore();
+  const rootRoute = createRootRouteWithContext<{ core: CoreConnection }>()({
+    component: Outlet,
+  });
+  const shellRoute = createRoute({
+    id: "_shell",
+    getParentRoute: () => rootRoute,
+    beforeLoad: () => ({ identity }),
+    component: () => (
+      <I18nProvider i18n={i18n}>
+        <GlobalChatProvider>
+          <AppFrame core={core} identity={identity}>
+            <StateProbe />
+            <Outlet />
+          </AppFrame>
+        </GlobalChatProvider>
+      </I18nProvider>
+    ),
+  });
+  const appsRoute = createRoute({
+    getParentRoute: () => shellRoute,
+    path: "/apps",
+    component: () => <h1>Apps</h1>,
+  });
+  const fullChatRoute = createRoute({
+    getParentRoute: () => shellRoute,
+    path: "/",
+    staticData: { chat: chatPresence.hidden },
+    component: () => <h1>Full-page chat</h1>,
+  });
+  const router = createRouter({
+    routeTree: rootRoute.addChildren([
+      shellRoute.addChildren([appsRoute, fullChatRoute]),
+    ]),
+    context: { core },
+    history: createMemoryHistory({ initialEntries: [entry] }),
+  });
+  const host = document.createElement("div");
+  document.body.append(host);
+  await act(async () => {
+    root = createRoot(host);
+    root.render(<RouterProvider router={router} />);
+    await router.load();
+  });
+  await act(async () => {
+    await Promise.resolve();
+  });
+};
+
+const chatState = () => {
+  const probe = document.querySelector<HTMLElement>(
+    '[data-testid="chat-state"]'
+  );
+  return {
+    open: probe?.dataset.open,
+    placement: probe?.dataset.placement,
+  };
+};
+
+describe("ChatEdge", () => {
+  afterEach(() => {
+    act(() => {
+      root?.unmount();
+    });
+    root = undefined;
+    document.body.replaceChildren();
+    resetChatLayout();
+    vi.restoreAllMocks();
+    vi.unstubAllGlobals();
+  });
+
+  it("renders the right-edge trigger instead of the top-right corner icon on desktop when chat is closed", async () => {
+    await renderFrame({ entry: "/apps", narrow: false, fineHover: true });
+    const toggles = document.querySelectorAll('[data-slot="chat-toggle"]');
+    const edge = document.querySelector<HTMLButtonElement>("[data-chat-edge]");
+    const pill = document.querySelector('[data-slot="chat-edge-pill"]');
+    const insideCard = document.querySelector(
+      '[data-slot="sidebar-inset"] [data-slot="chat-toggle"]'
+    );
+    expect({
+      toggleCount: toggles.length,
+      isEdgeButton: edge?.tagName === "BUTTON",
+      inShell: edge?.closest('[data-slot="sidebar-wrapper"]') !== null,
+      outsideCardClip: insideCard === null,
+      hasPill: pill !== null,
+      ariaLabel: edge?.getAttribute("aria-label"),
+      ariaExpanded: edge?.getAttribute("aria-expanded"),
+      ariaKeyshortcuts: edge?.getAttribute("aria-keyshortcuts"),
+    }).toStrictEqual({
+      toggleCount: 1,
+      isEdgeButton: true,
+      inShell: true,
+      outsideCardClip: true,
+      hasPill: true,
+      ariaLabel: "Show or hide the chat",
+      ariaExpanded: "false",
+      ariaKeyshortcuts: "Control+J Meta+J",
+    });
+  });
+
+  it("opens the docked chat panel when clicking the right-edge trigger strip itself", async () => {
+    openChat("floating");
+    closeChat();
+    await renderFrame({ entry: "/apps", narrow: false, fineHover: true });
+    const edge = document.querySelector<HTMLButtonElement>("[data-chat-edge]");
+    expect(edge).not.toBeNull();
+    expect(chatState()).toStrictEqual({ open: "false", placement: "floating" });
+
+    await act(async () => {
+      edge?.click();
+      await Promise.resolve();
+    });
+
+    expect(chatState()).toStrictEqual({ open: "true", placement: "docked" });
+    expect(document.querySelectorAll('[data-slot="chat-toggle"]')).toHaveLength(
+      0
+    );
+  });
+
+  it("opens the docked chat panel when clicking the revealed Chat pill", async () => {
+    await renderFrame({ entry: "/apps", narrow: false, fineHover: true });
+    const pill = document.querySelector<HTMLElement>(
+      '[data-slot="chat-edge-pill"]'
+    );
+    expect(pill).not.toBeNull();
+
+    await act(async () => {
+      pill?.click();
+      await Promise.resolve();
+    });
+
+    expect(chatState()).toStrictEqual({ open: "true", placement: "docked" });
+    expect(document.querySelector("[data-chat-edge]")).toBeNull();
+  });
+
+  it("hides cleanly while chat is open and reappears when chat closes", async () => {
+    openChat("docked");
+    await renderFrame({ entry: "/apps", narrow: false, fineHover: true });
+    expect(document.querySelector("[data-chat-edge]")).toBeNull();
+    expect(document.querySelectorAll('[data-slot="chat-toggle"]')).toHaveLength(
+      0
+    );
+
+    await act(async () => {
+      closeChat();
+      await Promise.resolve();
+    });
+    expect(document.querySelector("[data-chat-edge]")).not.toBeNull();
+  });
+
+  it("does not render on full-page chat routes where docked chat is unavailable", async () => {
+    await renderFrame({ entry: "/", narrow: false, fineHover: true });
+    expect(document.querySelector("[data-chat-edge]")).toBeNull();
+    expect(document.querySelectorAll('[data-slot="chat-toggle"]')).toHaveLength(
+      0
+    );
+  });
+
+  it("falls back to the corner ChatToggle on narrow or non-hover viewports", async () => {
+    await renderFrame({ entry: "/apps", narrow: true, fineHover: true });
+    expect(document.querySelector("[data-chat-edge]")).toBeNull();
+    expect(
+      document.querySelector(
+        '[data-slot="sidebar-inset"] [data-slot="chat-toggle"]'
+      )
+    ).not.toBeNull();
+
+    act(() => {
+      root?.unmount();
+    });
+    document.body.replaceChildren();
+
+    await renderFrame({ entry: "/apps", narrow: false, fineHover: false });
+    expect(document.querySelector("[data-chat-edge]")).toBeNull();
+    expect(
+      document.querySelector(
+        '[data-slot="sidebar-inset"] [data-slot="chat-toggle"]'
+      )
+    ).not.toBeNull();
+  });
+
+  it("supports keyboard focus, shortcut toggling, and Apple shortcut label", async () => {
+    vi.spyOn(navigator, "userAgent", "get").mockReturnValue(
+      "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)"
+    );
+    await renderFrame({ entry: "/apps", narrow: false, fineHover: true });
+    const edge = document.querySelector<HTMLButtonElement>("[data-chat-edge]");
+    edge?.focus();
+    const initial = {
+      shortcut: edge?.querySelector("kbd")?.textContent,
+      focused: document.activeElement === edge,
+    };
+
+    await act(async () => {
+      window.dispatchEvent(
+        new KeyboardEvent("keydown", {
+          key: "j",
+          metaKey: true,
+          bubbles: true,
+          cancelable: true,
+        })
+      );
+      await Promise.resolve();
+    });
+    const afterOpen = {
+      open: chatState().open,
+      hasEdge: document.querySelector("[data-chat-edge]") !== null,
+    };
+
+    await act(async () => {
+      window.dispatchEvent(
+        new KeyboardEvent("keydown", {
+          key: "j",
+          metaKey: true,
+          bubbles: true,
+          cancelable: true,
+        })
+      );
+      await Promise.resolve();
+    });
+    const afterClose = {
+      open: chatState().open,
+      hasEdge: document.querySelector("[data-chat-edge]") !== null,
+    };
+
+    expect({ initial, afterOpen, afterClose }).toStrictEqual({
+      initial: { shortcut: "⌘J", focused: true },
+      afterOpen: { open: "true", hasEdge: false },
+      afterClose: { open: "false", hasEdge: true },
+    });
+  });
+
+  it("shows Ctrl J on non-Apple platforms", async () => {
+    vi.spyOn(navigator, "userAgent", "get").mockReturnValue(
+      "Mozilla/5.0 (Windows NT 10.0; Win64; x64)"
+    );
+    await renderFrame({ entry: "/apps", narrow: false, fineHover: true });
+    const kbd = document.querySelector("[data-chat-edge] kbd");
+    expect(kbd?.textContent).toBe("Ctrl J");
+  });
+});
