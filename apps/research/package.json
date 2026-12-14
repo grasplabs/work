@@ -1,7 +1,7 @@
 {
   "name": "@grasp-os/research",
   "private": true,
-  "description": "Grasp Research hub and participant experiments",
+  "description": "Grasp Research voice interviews",
   "license": "AGPL-3.0-only",
   "type": "module",
   "scripts": {

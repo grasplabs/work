@@ -40,10 +40,21 @@ describe("router secret", () => {
         "Acme",
         "-acme",
         "interviews",
+        "research",
         "www",
         "api",
       ].map((id) => newClientIdSchema.safeParse(id).success)
-    ).toStrictEqual([true, true, false, false, false, false, false, false]);
+    ).toStrictEqual([
+      true,
+      true,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+    ]);
   });
 
   it("keys hostnames in lowercase, without their trailing dots", () => {

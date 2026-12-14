@@ -48,7 +48,7 @@ export const create = async (retentionDays = invite.retentionDays) => {
   const { id, url } = result;
   const token = new URL(url).hash.slice(1);
   expect(token).toBeTruthy();
-  expect(url).toBe(`${origin}/experiments/interview?i=${id}#${token}`);
+  expect(url).toBe(`${origin}/interviews/${id}#${token}`);
   return { id, token, cookie: `__Host-lab=${randomToken()}` };
 };
 

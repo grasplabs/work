@@ -210,7 +210,7 @@ describe("Research invitations", () => {
     const mail = {
       email,
       locale: "nl",
-      url: "https://research.test/experiments/interview?i=id#key",
+      url: "https://research.test/interviews/id#key",
       message: "Welkom <Alex>",
     } as const;
     await expect(sendInvitation(sender, mail)).resolves.toBeTruthy();
@@ -223,7 +223,9 @@ describe("Research invitations", () => {
       subject: "Je interview met Grasp Research",
       headers: { "Content-Language": "nl" },
     });
-    expect(send.mock.calls[0]?.[0].text).toContain(mail.url);
+    expect(send.mock.calls[0]?.[0].text).toContain(
+      `moet je toestemming geven voor een geluidsopname.\n\n${mail.url}`
+    );
     await expect(sendInvitation(sender, mail)).resolves.toBeFalsy();
     await expect(sendInvitation({}, mail)).resolves.toBeFalsy();
   });

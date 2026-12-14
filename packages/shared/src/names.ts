@@ -149,7 +149,7 @@ export const clientDomain = (stage: Stage): string =>
 
 /** The public interview host, separate from the staff pages. */
 export const interviewLabHost = (stage: Stage): string =>
-  `interviews.${clientDomain(stage)}`;
+  `research.${clientDomain(stage)}`;
 
 /** The admin's own hostname in `stage`. */
 export const adminHost = (stage: Stage): string =>
@@ -262,6 +262,11 @@ export const platformRoutes = (
   if (worker === "interview-lab") {
     return [
       { pattern: `${interviewLabHost(stage)}/*`, zone_name: platformZone },
+      // Retire old private links in the first release of 2028.
+      {
+        pattern: `interviews.${clientDomain(stage)}/*`,
+        zone_name: platformZone,
+      },
     ];
   }
   if (worker === "admin") {

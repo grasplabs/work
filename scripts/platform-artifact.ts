@@ -42,7 +42,6 @@ import path from "node:path";
 import { extract, list } from "tar";
 
 /** Each Worker's build output (Build Output Specification v1). */
-const edge = "apps/research/edge/.cloudflare/output";
 const workerOutputs = [
   "apps/deployer/.cloudflare/output",
   "apps/admin/.cloudflare/output",
@@ -65,19 +64,15 @@ type Kind = "file" | "directory" | "other";
  * and the directories that hold them. Nothing else (no other Worker, no
  * container).
  */
-type Build = "platform" | "research-edge";
-const allowed = (entry: string, kind: Kind, build: Build): boolean => {
-  const files: string[] = build === "platform" ? [builderAnswer] : [];
+const allowed = (entry: string, kind: Kind): boolean => {
+  const files: string[] = [builderAnswer];
   const directories: string[] = [];
-  const trees: string[] = build === "platform" ? [builderImage] : [];
-  for (const output of build === "platform" ? workerOutputs : [edge]) {
+  const trees: string[] = [builderImage];
+  for (const output of workerOutputs) {
     const worker = `${output}/v1/workers/default`;
     files.push(`${output}/v1/config.json`, `${worker}/worker.config.json`);
     directories.push(output, `${output}/v1`, `${output}/v1/workers`, worker);
-    trees.push(`${worker}/bundle`);
-    if (build === "platform") {
-      trees.push(`${worker}/assets`);
-    }
+    trees.push(`${worker}/bundle`, `${worker}/assets`);
   }
   // The directories that hold the outputs, which extracting them makes.
   directories.push(
@@ -109,7 +104,6 @@ const maxEntries = 20_000;
  * `linkpath`, or undefined when it is allowed.
  */
 const problemWith = (
-  build: Build,
   raw: string,
   kind: Kind,
   mode = 0,
@@ -133,9 +127,7 @@ const problemWith = (
   ) {
     return `${raw}: not a plain relative path`;
   }
-  return allowed(entry, kind, build)
-    ? undefined
-    : `${raw}: not what the build writes`;
+  return allowed(entry, kind) ? undefined : `${raw}: not what the build writes`;
 };
 
 /** A tar entry's kind, by node-tar's type. */
@@ -192,10 +184,8 @@ const refuse = (archive: string, problems: (string | undefined)[]): void => {
  */
 export const unpackPlatform = async (
   archive: string,
-  root: string,
-  build: Build = "platform"
+  root: string
 ): Promise<void> => {
-  const outputs = build === "platform" ? platformOutputs : [edge];
   // A plain tar, as the build writes it: the reader would decompress gzip
   // or zstd by their first bytes, with no bound on what comes out.
   const { size } = statSync(archive);
@@ -243,13 +233,7 @@ export const unpackPlatform = async (
   refuse(
     archive,
     entries.map((entry) =>
-      problemWith(
-        build,
-        entry.path,
-        kindOf(entry.type),
-        entry.mode,
-        entry.linkpath
-      )
+      problemWith(entry.path, kindOf(entry.type), entry.mode, entry.linkpath)
     )
   );
   const work = mkdtempSync(
@@ -259,19 +243,17 @@ export const unpackPlatform = async (
     await extract({ file: archive, cwd: work, strict: true });
     refuse(
       archive,
-      onDisk(work).map(([entry, kind, mode]) =>
-        problemWith(build, entry, kind, mode)
-      )
+      onDisk(work).map(([entry, kind, mode]) => problemWith(entry, kind, mode))
     );
     refuse(
       archive,
-      outputs.map((output) =>
+      platformOutputs.map((output) =>
         onDisk(work).some(([entry]) => entry === output)
           ? undefined
           : `${output}: missing`
       )
     );
-    for (const output of outputs) {
+    for (const output of platformOutputs) {
       const target = path.join(root, output);
       rmSync(target, { recursive: true, force: true });
       mkdirSync(path.dirname(target), { recursive: true });
@@ -292,9 +274,5 @@ if (import.meta.main) {
   if (archive === undefined) {
     throw new Error("Usage: node scripts/platform-artifact.ts <archive>");
   }
-  await unpackPlatform(
-    archive,
-    process.cwd(),
-    process.argv[3] === "--research-edge" ? "research-edge" : "platform"
-  );
+  await unpackPlatform(archive, process.cwd());
 }

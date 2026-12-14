@@ -1,3 +1,4 @@
+import { labNoticeFor } from "@grasp-os/shared/interview-lab";
 import type {
   LabDetail,
   LabInvite,
@@ -48,6 +49,15 @@ export interface StudyInterview {
   speechCharacters: number;
 }
 
+// Only an accepted optional notice carries forward its original terms.
+// Opening an invitation before the change did not establish consent.
+export const requiresRecording = (record: StudyInterview) =>
+  record.state.consentAt === null ||
+  record.notice !== labNoticeFor(record.personaVersion);
+
+export const noticeFor = (record: StudyInterview) =>
+  labNoticeFor(record.personaVersion, requiresRecording(record));
+
 const statusOf = (record: StudyInterview): LabRow["status"] => {
   if (record.revoked) {
     return "revoked";
@@ -82,6 +92,7 @@ export const rowOf = (
   ...record.invite,
   name: record.participantName ?? record.invite.name,
   metrics: record.metrics,
+  recordingRequired: requiresRecording(record),
   recordedMs: record.recordedMs,
   ...(record.email !== undefined && {
     email: record.email,

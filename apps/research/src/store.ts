@@ -5,7 +5,6 @@ import {
 } from "@grasp-os/shared/encoding";
 import {
   labInviteDays,
-  labNoticeFor,
   researchMetricsSchema,
 } from "@grasp-os/shared/interview-lab";
 import type {
@@ -54,7 +53,13 @@ import {
   joinInterview,
 } from "./providers.ts";
 import type { Interviewer } from "./providers.ts";
-import { detailOf, resultsOf, rowOf } from "./record.ts";
+import {
+  detailOf,
+  resultsOf,
+  rowOf,
+  noticeFor,
+  requiresRecording,
+} from "./record.ts";
 import type { StudyInterview } from "./record.ts";
 import { originOf, reviewConfig, voiceConfig } from "./settings.ts";
 import type { Settings } from "./settings.ts";
@@ -112,8 +117,7 @@ const reviewEnabled = (
   config: Awaited<ReturnType<typeof reviewConfig>>
 ) =>
   config.LAB_MISTRAL_KEY !== undefined &&
-  (!record.personaVersion?.factGuides ||
-    record.notice === labNoticeFor(record.personaVersion)) &&
+  (!record.personaVersion?.factGuides || record.notice === noticeFor(record)) &&
   matchesVersion(
     versionsOf(config).get(record.invite.version),
     record.agent,
@@ -130,7 +134,7 @@ const unavailable: LabResult = {
 };
 
 const invitationUrl = (env: Settings, id: string, token: string) =>
-  `${originOf(env)}/experiments/interview?i=${id}#${token}`;
+  `${originOf(env)}/interviews/${id}#${token}`;
 const newLink = async () => {
   const token = randomToken();
   return { token, invitation: await sha256Hex(token) };
@@ -250,8 +254,7 @@ export class InterviewLab extends DurableObject<Settings> {
     }
     if (
       consent &&
-      (record.notice !== labNoticeFor(record.personaVersion) ||
-        record.state.consentAt === null)
+      (record.notice !== noticeFor(record) || record.state.consentAt === null)
     ) {
       throw interviewErrors.create("interview.not_participating");
     }
@@ -299,7 +302,8 @@ export class InterviewLab extends DurableObject<Settings> {
         type: "list",
         rows,
         versions: this.#availableVersions(agents),
-        enrollmentConfigured: enrollment?.enabled === true,
+        enrollmentConfigured:
+          enrollment?.enabled === true && !!this.env.RESEARCH_AUDIO,
         before:
           page.length > pageSize ? (page[pageSize - 1]?.seq ?? null) : null,
       };
@@ -477,7 +481,7 @@ export class InterviewLab extends DurableObject<Settings> {
     if (
       settings.paused ||
       !settings.publicRegistration ||
-      !this.#catalog.published()
+      !this.env.RESEARCH_AUDIO
     ) {
       return [];
     }
@@ -685,7 +689,6 @@ export class InterviewLab extends DurableObject<Settings> {
     switch (command.action) {
       case "research":
       case "settings":
-      case "saveContent":
       case "savePersona":
       case "archivePersona": {
         const result = this.#catalog.manage(command);
@@ -829,10 +832,11 @@ export class InterviewLab extends DurableObject<Settings> {
     }
     return {
       locale: record.invite.locale,
-      participating: record.notice === labNoticeFor(record.personaVersion),
+      recordingRequired: requiresRecording(record),
+      participating: record.notice === noticeFor(record),
       recordingAvailable: this.env.RESEARCH_AUDIO !== undefined,
       recordingConsent:
-        record.notice === labNoticeFor(record.personaVersion) &&
+        record.notice === noticeFor(record) &&
         record.recordingConsent !== undefined,
       expiresAt: retainUntil(record),
       ...(record.personaVersion &&
@@ -852,9 +856,16 @@ export class InterviewLab extends DurableObject<Settings> {
     return resultsOf(this.#authorized(who, false), this.#reviewing === who.id);
   }
 
+  #canUseVoice(record: StudyInterview) {
+    return (
+      !requiresRecording(record) ||
+      (record.recordingConsent !== undefined && !!this.env.RESEARCH_AUDIO)
+    );
+  }
+
   #voiceSession(who: Participant) {
     const record = this.#authorized(who);
-    if (this.#catalog.settings().paused) {
+    if (this.#catalog.settings().paused || !this.#canUseVoice(record)) {
       throw interviewErrors.create("interview.voice_not_started");
     }
     return record;
@@ -928,6 +939,17 @@ export class InterviewLab extends DurableObject<Settings> {
     }
   }
 
+  #removeRecording(record: StudyInterview) {
+    if (requiresRecording(record)) {
+      record.voice = null;
+    }
+    record.recordingConsent = undefined;
+    record.recordedMs = undefined;
+    record.finalUpload = undefined;
+    this.#audio.remove(record.id);
+    this.#write(record);
+  }
+
   #discardVoice(record: StudyInterview, pass: string) {
     // Close can win the race. Both passes belong to the latest start,
     // and a retry must never revoke a later call.
@@ -948,7 +970,7 @@ export class InterviewLab extends DurableObject<Settings> {
       !record ||
       record.revoked ||
       record.session !== who.session ||
-      record.notice !== labNoticeFor(record.personaVersion) ||
+      record.notice !== noticeFor(record) ||
       record.recordingConsent === undefined ||
       (activeVoice(record, Date.now())?.pass !== pass &&
         !(
@@ -970,6 +992,9 @@ export class InterviewLab extends DurableObject<Settings> {
     const record = this.#recordingSession(who, pass);
     if (!record) {
       return 403;
+    }
+    if (requiresRecording(record) && clip.channels !== 2) {
+      return 400;
     }
     const key = this.#audio.reserve(who.id, record.voiceStarts, clip, digest);
     if (typeof key === "number") {
@@ -1075,6 +1100,18 @@ export class InterviewLab extends DurableObject<Settings> {
         progress: record.state.progress,
       };
     }
+    if (requiresRecording(record) && record.recordingConsent === undefined) {
+      throw interviewErrors.create("interview.withdrawn");
+    }
+    // A close can precede the last upload. Leave the version untouched so
+    // the same save can succeed once the first clip is durable.
+    if (
+      state.progress?.person === "completed" &&
+      requiresRecording(record) &&
+      (!this.env.RESEARCH_AUDIO || this.#audio.recordedMs(record.id) === 0)
+    ) {
+      throw interviewErrors.create("interview.voice_closing");
+    }
     record.state = state;
     if (metrics) {
       record.metrics = metrics;
@@ -1124,7 +1161,10 @@ export class InterviewLab extends DurableObject<Settings> {
     recordAudio: boolean
   ) {
     const { state } = record;
-    if (notice !== labNoticeFor(record.personaVersion)) {
+    if (
+      notice !== noticeFor(record) ||
+      (requiresRecording(record) && !recordAudio)
+    ) {
       throw interviewErrors.create("interview.notice_changed");
     }
     // A second tab with an earlier choice cannot silently switch recording
@@ -1135,10 +1175,10 @@ export class InterviewLab extends DurableObject<Settings> {
     ) {
       throw interviewErrors.create("interview.notice_changed");
     }
+    if (recordAudio && !this.env.RESEARCH_AUDIO) {
+      throw interviewErrors.create("interview.invalid");
+    }
     if (record.notice !== notice) {
-      if (recordAudio && !this.env.RESEARCH_AUDIO) {
-        throw interviewErrors.create("interview.invalid");
-      }
       // A new choice only covers future calls. Never make clips from
       // an earlier notice available under this consent.
       if (record.notice !== null) {
@@ -1182,10 +1222,7 @@ export class InterviewLab extends DurableObject<Settings> {
         const now = Date.now();
         switch (call.action) {
           case "open": {
-            if (
-              state.progress &&
-              record.notice !== labNoticeFor(record.personaVersion)
-            ) {
+            if (state.progress && record.notice !== noticeFor(record)) {
               state.progress.told = false;
             }
             return sessionOf(state, record.invite, retainUntil(record));
@@ -1194,11 +1231,7 @@ export class InterviewLab extends DurableObject<Settings> {
             return this.#participate(record, call.input, now, call.record);
           }
           case "removeRecording": {
-            record.recordingConsent = undefined;
-            record.recordedMs = undefined;
-            record.finalUpload = undefined;
-            this.#audio.remove(record.id);
-            this.#write(record);
+            this.#removeRecording(record);
             return { removed: true };
           }
           case "withdraw":
@@ -1220,7 +1253,10 @@ export class InterviewLab extends DurableObject<Settings> {
             return { feedback: state.feedback };
           }
           case "renewVoice": {
-            if (!renewVoice(record, call.input, now)) {
+            if (
+              !this.#canUseVoice(record) ||
+              !renewVoice(record, call.input, now)
+            ) {
               throw interviewErrors.create("interview.voice_not_started");
             }
             this.#write(record);

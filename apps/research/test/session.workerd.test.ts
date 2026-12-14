@@ -1,5 +1,5 @@
 import { randomToken } from "@grasp-os/shared/encoding";
-import { labNotice, labNoticeFor } from "@grasp-os/shared/interview-lab";
+import { labNoticeFor } from "@grasp-os/shared/interview-lab";
 import { factRevision } from "@grasp-os/shared/interview-links";
 import type { InterviewSave } from "@grasp-os/shared/interview-links";
 import {
@@ -12,6 +12,7 @@ import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import { z } from "zod";
 
 import type { StudyInterview } from "../src/record.ts";
+import { join, upload } from "./audio.ts";
 import {
   origin,
   invite,
@@ -23,6 +24,19 @@ import {
   claim,
   providerResponse,
 } from "./interview.ts";
+import type { Browser } from "./interview.ts";
+
+const labNotice = labNoticeFor(undefined, true);
+const closeCall = async (browser: Browser) => {
+  const pass = await join(browser);
+  await success(
+    await post(browser, "interview", { action: "closeVoice", input: pass })
+  );
+  return { ...browser, pass, at: Date.now(), clip: crypto.randomUUID() };
+};
+const recordCall = async (browser: Browser) => {
+  await expect(upload(await closeCall(browser))).resolves.toBe(204);
+};
 
 const save: InterviewSave = {
   version: 0,
@@ -59,11 +73,12 @@ const research = async () => {
   return result;
 };
 
-const mailbox = async (messageId = "test-message") => {
+const mailbox = async (messageId = "test-message", audioAvailable = true) => {
   const messages: string[] = [];
   await runInDurableObject(env.LAB.getByName("research"), (instance) => {
     Reflect.set(instance, "env", {
       ...env,
+      RESEARCH_AUDIO: audioAvailable ? env.RESEARCH_AUDIO : undefined,
       LAB_TURNSTILE_SECRET: "test-secret",
       LAB_TURNSTILE_SITE_KEY: "test-site",
       RESEARCH_MAIL: {
@@ -84,7 +99,7 @@ const fromMessage = (message?: string) => {
   }
   const url = new URL(link);
   return {
-    id: z.uuid().parse(url.searchParams.get("i")),
+    id: z.uuid().parse(url.pathname.split("/").at(-1)),
     token: url.hash.slice(1),
     cookie: `__Host-lab=${randomToken()}`,
   };
@@ -128,7 +143,8 @@ const startRole = async () => {
   await success(
     await post(browser, "interview", {
       action: "participate",
-      input: labNoticeFor(role),
+      record: true,
+      input: labNoticeFor(role, true),
     })
   );
   return { role, browser };
@@ -155,6 +171,8 @@ const scoredRole = async () => {
       },
     ],
   };
+  const { role, browser } = await startRole();
+  await recordCall(browser);
   const provider = vi.spyOn(globalThis, "fetch").mockImplementationOnce(
     providerResponse({
       choices: [
@@ -166,7 +184,6 @@ const scoredRole = async () => {
     })
   );
   try {
-    const { role, browser } = await startRole();
     const store = env.LAB.getByName("research");
     await runInDurableObject(store, (instance) => {
       Reflect.set(instance, "env", { ...env, LAB_MISTRAL_KEY: "test" });
@@ -306,6 +323,7 @@ describe("Grasp Research sessions", () => {
     await refused(
       await post(browser, "interview", {
         action: "participate",
+        record: true,
         input: labNotice,
       }),
       "interview.notice_changed"
@@ -317,14 +335,83 @@ describe("Grasp Research sessions", () => {
     await success(
       await post(browser, "interview", {
         action: "participate",
-        input: labNoticeFor(role),
+        record: true,
+        input: labNoticeFor(role, true),
       })
     );
     await expect(
       success(await post(browser, "session", {}))
     ).resolves.toMatchObject({
       participating: true,
+      recordingConsent: true,
+    });
+  });
+
+  it("prevents a stale page from completing after recording removal and permits full deletion", async () => {
+    const browser = await claim();
+    await success(
+      await post(browser, "interview", {
+        action: "participate",
+        input: labNotice,
+        record: true,
+      })
+    );
+    await recordCall(browser);
+    await success(
+      await post(browser, "interview", { action: "removeRecording" })
+    );
+    await refused(
+      await post(browser, "interview", {
+        action: "save",
+        input: { ...save, progress: { ...save.progress, person: "completed" } },
+      }),
+      "interview.withdrawn"
+    );
+    await expect(
+      manage({ action: "read", id: browser.id })
+    ).resolves.toMatchObject({
+      interview: {
+        recordingRequired: true,
+        status: "started",
+        completedAt: null,
+      },
+    });
+    await success(await post(browser, "interview", { action: "delete" }));
+    await refused(await post(browser, "session", {}));
+  });
+
+  it("lets a participant who accepted the earlier guided notice finish without recording", async () => {
+    const { role, browser } = await startRole();
+    await runInDurableObject(env.LAB.getByName("research"), (_, ctx) => {
+      const previous = ctx.storage.kv.get<StudyInterview>(browser.id);
+      if (!previous) {
+        throw new Error("Missing interview");
+      }
+      ctx.storage.kv.put(browser.id, {
+        ...previous,
+        notice: labNoticeFor(role),
+        recordingConsent: undefined,
+        recordedMs: undefined,
+        configuration: { ...previous.configuration, recordingEnabled: false },
+      });
+    });
+    await expect(
+      success(await post(browser, "session", {}))
+    ).resolves.toMatchObject({
+      participating: true,
+      recordingRequired: false,
       recordingConsent: false,
+    });
+    await success(
+      await post(browser, "interview", {
+        action: "save",
+        input: { ...save, progress: { ...save.progress, person: "completed" } },
+      })
+    );
+    await expect(
+      manage({ action: "read", id: browser.id })
+    ).resolves.toMatchObject({
+      interview: { recordingRequired: false, status: "completed" },
     });
   });
 
@@ -334,15 +421,21 @@ describe("Grasp Research sessions", () => {
     await success(
       await post(browser, "interview", {
         action: "participate",
+        record: true,
         input: labNotice,
       })
     );
-    await success(
-      await post(browser, "interview", {
-        action: "save",
-        input: { ...save, progress: { ...save.progress, person: "completed" } },
-      })
+    const finalClip = await closeCall(browser);
+    const completion = {
+      action: "save",
+      input: { ...save, progress: { ...save.progress, person: "completed" } },
+    };
+    await refused(
+      await post(browser, "interview", completion),
+      "interview.voice_closing"
     );
+    await expect(upload(finalClip)).resolves.toBe(204);
+    await success(await post(browser, "interview", completion));
     const assessment = await success(await post(browser, "results", {}));
     await expect(
       manage({ action: "read", id: browser.id })
@@ -406,6 +499,33 @@ describe("Grasp Research sessions", () => {
     });
     expect(JSON.stringify(publicData)).not.toContain(role.background);
     expect(JSON.stringify(publicData)).not.toContain("test-secret");
+  });
+
+  it("closes registration without recording storage even when verification and mail are configured", async () => {
+    await mailbox(undefined, false);
+    const { settings } = await research();
+    await manage({
+      action: "settings",
+      settings: {
+        ...settings,
+        publicRegistration: true,
+        versions: [invite.version],
+      },
+    });
+    const request = {
+      email: "test@example.com",
+      locale: "en",
+      role: "random",
+      turnstileToken: "valid",
+    };
+    await expect(manage({ action: "list" })).resolves.toMatchObject({
+      enrollmentConfigured: false,
+    });
+    await expect(catalog()).resolves.toMatchObject({
+      registrationOpen: false,
+      turnstileSiteKey: null,
+    });
+    await expect(enroll(request)).resolves.toMatchObject({ status: 503 });
   });
 
   it("leaves the last email for a valid choice when a role has been archived", async () => {
@@ -890,6 +1010,7 @@ describe("Grasp Research sessions", () => {
     await success(
       await post(browser, "interview", {
         action: "participate",
+        record: true,
         input: labNotice,
       })
     );
@@ -910,7 +1031,7 @@ describe("Grasp Research sessions", () => {
   });
 
   it("isolates the participant window and permits only the research workspace for conversation", async () => {
-    const page = await exports.default.fetch(`${origin}/`);
+    const page = await exports.default.fetch(`${origin}/interviews`);
     await page.body?.cancel();
     expect(page.headers.get("cross-origin-opener-policy")).toBe("same-origin");
     expect(page.headers.get("strict-transport-security")).toContain("max-age=");
@@ -922,9 +1043,7 @@ describe("Grasp Research sessions", () => {
 
   it("sets a protected browser cookie without claiming the invitation on a link preview", async () => {
     const { id, token } = await create();
-    const page = await exports.default.fetch(
-      `${origin}/experiments/interview?i=${id}`
-    );
+    const page = await exports.default.fetch(`${origin}/interviews/${id}`);
     await page.body?.cancel();
     const cookie = page.headers.get("set-cookie") ?? "";
     expect(cookie).toMatch(/^__Host-lab=[\w-]{43};/u);
@@ -965,6 +1084,7 @@ describe("Grasp Research sessions", () => {
         expiresAt: z.number(),
         participating: z.literal(false),
         recordingAvailable: z.literal(true),
+        recordingRequired: z.literal(true),
         recordingConsent: z.literal(false),
       })
       .parse(session);
@@ -1031,7 +1151,7 @@ describe("Grasp Research sessions", () => {
         "{",
         { action: "list" },
         { action: "read", id: browser.id },
-        { action: "participate", input: true },
+        { action: "participate", record: true, input: true },
       ].map(async (body) => {
         await refused(await post(browser, "interview", body));
       })
@@ -1064,6 +1184,7 @@ describe("Grasp Research sessions", () => {
     await refused(
       await post(browser, "interview", {
         action: "participate",
+        record: true,
         input: labNotice + 1,
       }),
       "interview.notice_changed"
@@ -1076,6 +1197,7 @@ describe("Grasp Research sessions", () => {
       success(
         await post(browser, "interview", {
           action: "participate",
+          record: true,
           input: labNotice,
         })
       )
@@ -1121,6 +1243,7 @@ describe("Grasp Research sessions", () => {
       await success(
         await post(browser, "interview", {
           action: "participate",
+          record: true,
           input: labNotice,
         })
       );
@@ -1129,6 +1252,7 @@ describe("Grasp Research sessions", () => {
       await refused(
         await post(opened, "interview", {
           action: "participate",
+          record: true,
           input: labNotice,
         })
       );
@@ -1159,9 +1283,11 @@ describe("Grasp Research sessions", () => {
       await success(
         await post(browser, "interview", {
           action: "participate",
+          record: true,
           input: labNotice,
         })
       );
+      await recordCall(browser);
       await success(
         await post(browser, "interview", {
           action: "save",
@@ -1201,9 +1327,11 @@ describe("Grasp Research sessions", () => {
       await success(
         await post(browser, "interview", {
           action: "participate",
+          record: true,
           input: labNotice,
         })
       );
+      await recordCall(browser);
       // Override only this instance's bindings. reset() discards it before the next test.
       await runInDurableObject(store, (instance) => {
         Reflect.set(instance, "env", {
@@ -1227,7 +1355,7 @@ describe("Grasp Research sessions", () => {
           const record = state.storage.kv.get<StudyInterview>(browser.id);
           return [record?.voiceStarts, record?.speechCharacters];
         })
-      ).resolves.toStrictEqual([0, 0]);
+      ).resolves.toStrictEqual([1, 0]);
       await success(
         await post(browser, "interview", {
           action: "save",
@@ -1254,6 +1382,7 @@ describe("Grasp Research sessions", () => {
     await success(
       await post(browser, "interview", {
         action: "participate",
+        record: true,
         input: labNotice,
       })
     );
@@ -1286,6 +1415,7 @@ describe("Grasp Research sessions", () => {
     await success(
       await post(browser, "interview", {
         action: "participate",
+        record: true,
         input: labNotice,
       })
     );
@@ -1313,6 +1443,7 @@ describe("Grasp Research sessions", () => {
     await success(
       await post(browser, "interview", {
         action: "participate",
+        record: true,
         input: labNotice,
       })
     );
@@ -1341,6 +1472,7 @@ describe("Grasp Research sessions", () => {
     await success(
       await post(browser, "interview", {
         action: "participate",
+        record: true,
         input: labNotice,
       })
     );
@@ -1458,6 +1590,7 @@ describe("Grasp Research sessions", () => {
       await success(
         await post(browser, "interview", {
           action: "participate",
+          record: true,
           input: labNotice,
         })
       );
