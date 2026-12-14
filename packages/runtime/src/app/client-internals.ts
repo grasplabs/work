@@ -42,6 +42,12 @@ export interface ClientInternals {
   /** Reads again every query that failed and is still read. */
   retryFailed: () => void;
   /**
+   * Registers what recovers an editable preview whose queries failed as
+   * `app.preview_outdated`: called by `retryFailed` in place of retrying
+   * on the dead frame.
+   */
+  onRetryOutdated: (recover: () => void) => void;
+  /**
    * `value`, a reference, as a call of `kind` sends it; or
    * `contract.invalid_request`.
    */

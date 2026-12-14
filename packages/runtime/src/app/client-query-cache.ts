@@ -135,6 +135,16 @@ export class QueryCache {
     return await this.#reader.readCurrent(entry);
   }
 
+  /** Whether any cached query currently holds a failure with `code`. */
+  hasFailed(code: string): boolean {
+    for (const entry of this.#queries.values()) {
+      if (entry.snapshot.error?.code === code) {
+        return true;
+      }
+    }
+    return false;
+  }
+
   /** The queries part of `ClientInternals.retryFailed`. */
   retryFailed(): void {
     for (const entry of this.#queries.values()) {

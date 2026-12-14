@@ -349,7 +349,12 @@ export const releaseOfRun = async (
 ): Promise<Release | undefined> => {
   const inR2 = sealedDrafts.has(run.seal)
     ? undefined
-    : await readSeal(env, run.seal, { app, version: run.version });
+    : await readSeal(
+        env,
+        run.seal,
+        { app, version: run.version },
+        { throwOnError: true }
+      );
   const release = sealedDrafts.get(run.seal) ?? inR2?.release;
   if (release !== undefined) {
     keepSealed(run.seal, release);
@@ -388,6 +393,17 @@ export const draftRunOf = async (
   }
   const release = await releaseOfRun(env, app, shown.run);
   if (release === undefined) {
+    try {
+      await appPreview(env, app).dropUnreadableRun(
+        shown.revision,
+        shown.run.seal
+      );
+    } catch (error) {
+      log.warn("preview.drop_unreadable_failed", {
+        appId: app,
+        ...errorFields(error),
+      });
+    }
     throw appErrors.create("app.preview_outdated");
   }
   await requireApprovedPackages(env, release);

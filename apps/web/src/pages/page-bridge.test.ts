@@ -993,4 +993,33 @@ describe("the page's bridge to a page", () => {
       broken: 0,
     });
   });
+
+  it("passes reopen to an editable preview target and ignores it when the target takes none", async () => {
+    const live = framed();
+    await live.page.reopen();
+    live.close();
+
+    let reopened = 0;
+    const core = coreStandIn();
+    const { port1, port2 } = new MessageChannel();
+    const close = openBridge(
+      port1,
+      {
+        ...core.target,
+        reopen: () => {
+          reopened += 1;
+        },
+      },
+      () => {
+        // Never breaks here.
+      }
+    );
+    const preview: RpcStub<PageBridge> = new RpcSession<PageBridge>(
+      portTransport(port2)
+    ).getRemoteMain();
+    await preview.reopen();
+    close();
+
+    expect(reopened).toBe(1);
+  });
 });

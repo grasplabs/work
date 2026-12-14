@@ -298,6 +298,16 @@ const refusedTables = (error: unknown, tables: readonly string[]): string[] => {
 const notBuiltError = (): Error =>
   new Error("The preview of the App's draft wasn't built.");
 
+/** Whether `current` is still the same kept build as `expected`. */
+const isSameKept = (
+  current: PreviewResult | undefined,
+  expected: Pick<PreviewResult, "artifact" | "revision" | "run">
+): boolean =>
+  current !== undefined &&
+  current.artifact === expected.artifact &&
+  current.revision === expected.revision &&
+  current.run?.seal === expected.run?.seal;
+
 /**
  * What a frame of the preview opens on (`AppPreview.opened`): the build
  * to run, and whether it is the draft as it is now (`current`), an earlier
@@ -372,6 +382,13 @@ export class AppPreview extends CoreObject {
   #reading: { revision: number; decided: Promise<null> } | undefined;
   /** The draft's seals running here, and its recent failures (draft-seals.ts). */
   readonly #seals = new DraftSeals();
+  /**
+   * The key of the kept build's server seal last confirmed readable in
+   * this object's life (`#kept`): avoids re-reading R2 on every open
+   * without touching the caller isolate's `sealedDrafts` cache (which
+   * would capture this object's own `withOwnObject` env proxy).
+   */
+  #verifiedSeal: string | undefined;
 
   /** The draft's builds for its frames (preview-results.ts). */
   readonly #results = new PreviewResults<Prepared>(
@@ -1545,7 +1562,14 @@ export class AppPreview extends CoreObject {
         kept?.run !== undefined &&
         !(await holdSeal(this.#env, kept.run.seal))
       ) {
-        this.#results.clearKept();
+        this.#dropKept(
+          {
+            artifact: kept.artifact,
+            revision: kept.revision,
+            seal: kept.run.seal,
+          },
+          false
+        );
       }
       const due = this.#results.dueDeletes(Date.now());
       if (due !== undefined) {
@@ -1561,6 +1585,49 @@ export class AppPreview extends CoreObject {
       this.#deleteRetryAt = Date.now() + deleteRetryMs;
       this.#wake();
     }
+  }
+
+  /**
+   * Lets go of the build kept only if the current kept build still matches
+   * `match` (compare-and-set across any awaited I/O): a newer build kept
+   * meanwhile is left untouched. Always clears `#verifiedSeal` when it drops.
+   */
+  #dropKept(
+    match: {
+      readonly artifact?: string;
+      readonly revision?: number;
+      readonly seal?: string | undefined;
+    },
+    dropVerdicts: boolean
+  ): void {
+    const current = this.#results.kept();
+    if (current === undefined) {
+      return;
+    }
+    if (match.artifact !== undefined && current.artifact !== match.artifact) {
+      return;
+    }
+    if (match.revision !== undefined && current.revision !== match.revision) {
+      return;
+    }
+    if ("seal" in match && current.run?.seal !== match.seal) {
+      return;
+    }
+    this.#verifiedSeal = undefined;
+    this.#results.clearKept();
+    if (dropVerdicts) {
+      this.#dropVerdicts();
+    }
+  }
+
+  /**
+   * Lets go of the build kept when it is still the one at `revision`
+   * running `seal` (`draftRunOf` found its sealed server code no longer
+   * loads): a newer build kept meanwhile is left untouched. Clears the
+   * verdicts too so the next open or prepare builds it again cleanly.
+   */
+  dropUnreadableRun(revision: number, seal: string): void {
+    this.#dropKept({ revision, seal }, true);
   }
 
   /**
@@ -2105,9 +2172,11 @@ export class AppPreview extends CoreObject {
    * builder's files of its packages, only while they are far from the
    * sweep; past that a refused draft stages it again, `#keepVersion`),
    * and every package graph it bundles still approved, as its frame's
-   * document checks (`bundlesRevoked`). Every way a kept build reaches a
+   * document checks (`bundlesRevoked`), and its sealed server code still
+   * loading (`readSeal`). Every way a kept build reaches a
    * frame reads it here. One that bundles a graph no longer approved
-   * (revoked, or replaced by a newer approval) is let go of, so the draft
+   * (revoked, or replaced by a newer approval), or whose server seal no
+   * longer loads, is let go of, so the draft
    * is built again, and none of it reaches a frame meanwhile. What a call
    * runs on (`run`, `testStore`) is the kept build as it is: a graph its
    * server code bundles that was revoked since refuses the call in
@@ -2123,8 +2192,39 @@ export class AppPreview extends CoreObject {
       return undefined;
     }
     if (await bundlesRevoked(this.#env, kept.graphs)) {
-      this.#results.clearKept();
-      this.#dropVerdicts();
+      this.#dropKept(
+        {
+          artifact: kept.artifact,
+          revision: kept.revision,
+          seal: kept.run?.seal,
+        },
+        true
+      );
+      return undefined;
+    }
+    if (kept.run !== undefined && this.#verifiedSeal !== kept.run.seal) {
+      const loaded = await readSeal(
+        this.#env,
+        kept.run.seal,
+        { app: this.#app, version: kept.run.version },
+        { throwOnError: true }
+      );
+      if (loaded === undefined) {
+        this.#dropKept(
+          {
+            artifact: kept.artifact,
+            revision: kept.revision,
+            seal: kept.run.seal,
+          },
+          true
+        );
+        return undefined;
+      }
+      if (!isSameKept(this.#results.kept(), kept)) {
+        return undefined;
+      }
+      this.#verifiedSeal = kept.run.seal;
+    } else if (!isSameKept(this.#results.kept(), kept)) {
       return undefined;
     }
     return kept;

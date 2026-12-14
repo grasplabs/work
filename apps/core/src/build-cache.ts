@@ -203,7 +203,10 @@ const refreshAfterMs = 7 * 24 * 60 * 60 * 1000;
 /**
  * The text kept under `key`, if core kept it: undefined for a miss, for
  * one of more than `maxBytes` (its body never read), for an entry whose
- * MAC doesn't hold (logged), and when R2 can't be read. An entry read
+ * MAC doesn't hold (logged), and when R2 can't be read (unless
+ * `throwOnError` is true, in which case R2 I/O errors propagate so
+ * callers don't mistake a transient R2 outage for a missing or corrupt
+ * entry). An entry read
  * past {@link refreshAfterMs} is written again, its age reset, unless
  * `refresh` is false: for an entry that only its maker may write (a
  * sealed draft, which its App's removal must leave none of), or one that
@@ -217,7 +220,13 @@ export const readCache = async (
     refresh = true,
     maxBytes = Number.POSITIVE_INFINITY,
     maxAgeMs = Number.POSITIVE_INFINITY,
-  }: { refresh?: boolean; maxBytes?: number; maxAgeMs?: number } = {}
+    throwOnError = false,
+  }: {
+    refresh?: boolean;
+    maxBytes?: number;
+    maxAgeMs?: number;
+    throwOnError?: boolean;
+  } = {}
 ): Promise<string | undefined> => {
   let object: R2ObjectBody | null;
   let text: string;
@@ -238,6 +247,9 @@ export const readCache = async (
     text = await object.text();
   } catch (error) {
     log.warn("build.cache_read_failed", { key, ...errorFields(error) });
+    if (throwOnError) {
+      throw error;
+    }
     return undefined;
   }
   if (!(await macHolds(env, signed(key, text), object.customMetadata?.mac))) {

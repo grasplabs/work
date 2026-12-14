@@ -592,6 +592,16 @@ export class Pagers {
     }
   }
 
+  /** Whether any paginated list currently holds a failure with `code`. */
+  hasFailed(code: string): boolean {
+    for (const pager of this.#pagers.values()) {
+      if (pager.failure?.code === code || pager.snapshot.error?.code === code) {
+        return true;
+      }
+    }
+    return false;
+  }
+
   /** Clears every list's Load More failure: the lists are tried again. */
   clearFailures(): void {
     for (const pager of this.#pagers.values()) {

@@ -213,6 +213,8 @@ export class GraspClient {
    * preview's draft changes.
    */
   #build: PageBuild;
+  /** What recovers an editable preview whose queries failed as `app.preview_outdated`. */
+  #onRetryOutdated: (() => void) | undefined;
 
   /**
    * The App's files: downloading and deleting them through a files
@@ -314,6 +316,9 @@ export class GraspClient {
         client.#pagers.subscribePager(pager, onChange),
       retryFailed: () => {
         client.#retryFailed();
+      },
+      onRetryOutdated: (recover) => {
+        client.#onRetryOutdated = recover;
       },
       readReference,
       stream: async (reference, args, options, events) =>
@@ -446,6 +451,14 @@ export class GraspClient {
 
   /** See `ClientInternals.retryFailed`. */
   #retryFailed(): void {
+    if (
+      this.#onRetryOutdated !== undefined &&
+      (this.#queries.hasFailed("app.preview_outdated") ||
+        this.#pagers.hasFailed("app.preview_outdated"))
+    ) {
+      this.#onRetryOutdated();
+      return;
+    }
     this.#pagers.clearFailures();
     this.#queries.retryFailed();
     this.#pagers.changedAll();

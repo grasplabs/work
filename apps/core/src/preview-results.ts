@@ -1,3 +1,5 @@
+import { contractsFormatVersion } from "@grasp-os/runtime/host";
+import { releaseFormatVersion } from "@grasp-os/shared/app-releases";
 import type { PreviewRefresh } from "@grasp-os/shared/chat";
 import { errorFields, log } from "@grasp-os/shared/log";
 
@@ -40,7 +42,7 @@ import { previewAccessMs } from "./page-frame.ts";
 // it either.
 
 /** Raised with each change of what a kept build holds: one of another format is none. */
-const previewResultFormat = 11;
+const previewResultFormat = 12;
 
 /** Where the object keeps the last build that built. */
 const resultKey = "built";
@@ -80,6 +82,14 @@ const modulesOf = (
 /** A build of the App's preview of its draft, as the object keeps it. */
 export interface PreviewResult {
   readonly format: typeof previewResultFormat;
+  /**
+   * The release and contracts formats (`releaseFormatVersion`,
+   * `contractsFormatVersion`) this build's server code (`run`) was sealed
+   * in: a release that raises either can no longer load an earlier build's
+   * seal, so that kept build is not handed out.
+   */
+  readonly releaseFormat: typeof releaseFormatVersion;
+  readonly contractsFormat: typeof contractsFormatVersion;
   /** The draft's revision it was built at. */
   readonly revision: number;
   /** Its frame's artifact, staged (page-frame.ts `previewFrame`). */
@@ -103,18 +113,25 @@ export interface PreviewResult {
   readonly kitEntries: number;
 }
 
-/** A build kept, in whichever format: earlier formats lack `assets` or `refresh.pages`. */
-type StoredResult = Omit<PreviewResult, "format" | "assets" | "refresh"> & {
+/** A build kept, in whichever format: earlier formats lack `assets`, `refresh.pages` or the release/contracts formats. */
+type StoredResult = Omit<
+  PreviewResult,
+  "format" | "releaseFormat" | "contractsFormat" | "assets" | "refresh"
+> & {
   readonly format: number;
+  readonly releaseFormat?: number;
+  readonly contractsFormat?: number;
   readonly assets?: readonly string[];
   readonly refresh: Omit<PreviewRefresh, "pages"> & {
     readonly pages?: readonly string[];
   };
 };
 
-/** Whether `kept` is of this format: only then is it handed out. */
+/** Whether `kept` is of this format and release/contracts formats: only then is it handed out. */
 const ofThisFormat = (kept: StoredResult): kept is PreviewResult =>
-  kept.format === previewResultFormat;
+  kept.format === previewResultFormat &&
+  kept.releaseFormat === releaseFormatVersion &&
+  kept.contractsFormat === contractsFormatVersion;
 
 /** Why the draft at one revision didn't build, and whether that is its own doing. */
 interface Failed {
@@ -208,7 +225,7 @@ export class PreviewResults<Said> {
    * both written in one transaction, so neither stands without the other.
    */
   keep(
-    result: Omit<PreviewResult, "format">,
+    result: Omit<PreviewResult, "format" | "releaseFormat" | "contractsFormat">,
     generation: number,
     from?: DraftState
   ): void {
@@ -216,7 +233,12 @@ export class PreviewResults<Said> {
       return;
     }
     this.#durable.transactionSync(() => {
-      this.#replace({ ...result, format: previewResultFormat });
+      this.#replace({
+        ...result,
+        format: previewResultFormat,
+        releaseFormat: releaseFormatVersion,
+        contractsFormat: contractsFormatVersion,
+      });
       if (from === undefined) {
         this.#storage.delete(keptFromKey);
       } else {

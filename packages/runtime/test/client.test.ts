@@ -1864,4 +1864,165 @@ describe("the session client's files", () => {
     await Promise.allSettled([third]);
     expect(clientInternals(client).fences()).toBe(2);
   });
+
+  it.each(["rejected", "snapshot"] as const)(
+    "calls onRetryOutdated when retrying queries that failed with app.preview_outdated (%s), never auto-looping, and retries normally for other errors",
+    async (delivery) => {
+      const makeClient = (code: string) => {
+        let watches = 0;
+        const transport: ClientTransport = {
+          call: async () => await Promise.reject(new Error("No calls here")),
+          watch: async (_request, onSnapshot) => {
+            watches += 1;
+            if (delivery === "rejected") {
+              throw Object.assign(new Error(code), { code });
+            }
+            onSnapshot({
+              revision: 1,
+              result: {
+                ok: false,
+                error: {
+                  code,
+                  message: code,
+                  category: "operational",
+                  retryable: code !== "app.preview_outdated",
+                  requestId: "req-1",
+                },
+              },
+            });
+            return await Promise.resolve({
+              release: () => {
+                // Released.
+              },
+            });
+          },
+        };
+        const client = new GraspClient(transport);
+        const internals = clientInternals(client);
+        let reopened = 0;
+        internals.onRetryOutdated(() => {
+          reopened += 1;
+        });
+        return {
+          internals,
+          watches: () => watches,
+          reopened: () => reopened,
+        };
+      };
+      const query = {
+        kind: "query",
+        name: "notes.list",
+        version: 1,
+        contract: "c1",
+      } as const;
+
+      // Outdated preview: never auto-loops; retryFailed triggers reopen even
+      // after the throwing component unmounted into an error boundary.
+      const outdated = makeClient("app.preview_outdated");
+      const entry = outdated.internals.entry(query, {});
+      const stop = outdated.internals.subscribe(entry, () => {
+        // Observed.
+      });
+      await vi.waitFor(() => {
+        expect(entry.snapshot.error?.code).toBe("app.preview_outdated");
+      });
+      stop();
+      const beforeRetry = {
+        reopened: outdated.reopened(),
+        watches: outdated.watches(),
+      };
+      outdated.internals.retryFailed();
+      const afterOutdatedRetry = {
+        reopened: outdated.reopened(),
+        watches: outdated.watches(),
+      };
+
+      // Another error retries in place without calling onRetryOutdated.
+      const other = makeClient("function.unreachable");
+      const otherEntry = other.internals.entry(query, {});
+      const stopOther = other.internals.subscribe(otherEntry, () => {
+        // Observed.
+      });
+      await vi.waitFor(() => {
+        expect(otherEntry.snapshot.error?.code).toBe("function.unreachable");
+      });
+      const watchesBeforeOtherRetry = other.watches();
+      other.internals.retryFailed();
+      await vi.waitFor(() => {
+        expect(other.watches()).toBeGreaterThan(watchesBeforeOtherRetry);
+      });
+      stopOther();
+
+      expect({
+        beforeRetry,
+        afterOutdatedRetry,
+        reopenedAfterOther: other.reopened(),
+      }).toStrictEqual({
+        beforeRetry: { reopened: 0, watches: 1 },
+        afterOutdatedRetry: { reopened: 1, watches: 1 },
+        reopenedAfterOther: 0,
+      });
+    }
+  );
+
+  it("calls onRetryOutdated when a paginated list fails with app.preview_outdated on its first page or on Load More", async () => {
+    // 1) Initial-page failure.
+    const initialHost = listHost(["a", "b", "c"]);
+    initialHost.state.hold = "all";
+    let initialReopened = 0;
+    clientInternals(initialHost.client).onRetryOutdated(() => {
+      initialReopened += 1;
+    });
+    const initialList = listOf(initialHost, 2);
+    await vi.waitFor(() => {
+      expect(initialHost.asked).toHaveLength(1);
+    });
+    initialHost.refuse(() => true, "app.preview_outdated");
+    await vi.waitFor(() => {
+      expect(initialList.pager.snapshot.error?.code).toBe(
+        "app.preview_outdated"
+      );
+    });
+    const initialAskedBeforeRetry = initialHost.asked.length;
+    clientInternals(initialHost.client).retryFailed();
+    initialList.stop();
+
+    // 2) Load More failure (stored in `pager.failure` while page 1 succeeded).
+    const moreHost = listHost(["a", "b", "c", "d"]);
+    let moreReopened = 0;
+    clientInternals(moreHost.client).onRetryOutdated(() => {
+      moreReopened += 1;
+    });
+    const moreList = listOf(moreHost, 2);
+    await vi.waitFor(() => {
+      expect(moreList.titles()).toStrictEqual(["a", "b"]);
+    });
+    moreHost.state.hold = "cursors";
+    const loading = moreList.pager.loadMore();
+    await vi.waitFor(() => {
+      expect(moreHost.asked.some(({ cursor }) => cursor !== null)).toBeTruthy();
+    });
+    moreHost.refuse(({ cursor }) => cursor !== null, "app.preview_outdated");
+    await expect(loading).rejects.toMatchObject({
+      code: "app.preview_outdated",
+    });
+    await vi.waitFor(() => {
+      expect(moreList.pager.snapshot.error?.code).toBe("app.preview_outdated");
+    });
+    const moreAskedBeforeRetry = moreHost.asked.length;
+    clientInternals(moreHost.client).retryFailed();
+    moreList.stop();
+
+    expect({
+      initialReopened,
+      initialRetried: initialHost.asked.length - initialAskedBeforeRetry,
+      moreReopened,
+      moreRetried: moreHost.asked.length - moreAskedBeforeRetry,
+    }).toStrictEqual({
+      initialReopened: 1,
+      initialRetried: 0,
+      moreReopened: 1,
+      moreRetried: 0,
+    });
+  });
 });

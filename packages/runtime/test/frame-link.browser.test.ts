@@ -649,4 +649,65 @@ describe("a frame's own link to its App", () => {
       });
     }
   );
+
+  it("tells the page of a live query error snapshot without calling it on a value snapshot", async () => {
+    const told: (string | null)[] = [];
+    const seen: unknown[] = [];
+    const socket: Pick<PageFrameApi, "call" | "watchQuery"> = {
+      call: async () => await Promise.resolve({}),
+      watchQuery: async (_request, onSnapshot) => {
+        await onSnapshot({ revision: 1, result: { ok: true, value: ["a"] } });
+        await onSnapshot({
+          revision: 2,
+          result: {
+            ok: false,
+            error: {
+              code: "app.preview_outdated",
+              message: "Outdated.",
+              category: "operational",
+              retryable: false,
+              requestId: "req-1",
+            },
+          },
+        });
+        return {
+          release: async () => {
+            await Promise.resolve();
+          },
+          endedBy: async () => await Promise.resolve(null),
+          [Symbol.dispose]: () => {
+            // Disposed.
+          },
+        };
+      },
+    };
+    const link: FrameLink = {
+      ...frameLink(mark, wordingPage),
+      live: async () =>
+        // SAFETY: the transport asks the socket for these two methods alone.
+        // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- see SAFETY
+        await Promise.resolve(socket as RpcStub<PageFrameApi>),
+    };
+    const transport = frameTransport(link, wordingPage, {
+      called: (code) => {
+        told.push(code);
+      },
+    });
+
+    const subscription = await transport.watch(
+      "{}",
+      (snapshot) => {
+        seen.push(snapshot);
+      },
+      () => {
+        // Not lost.
+      }
+    );
+    subscription.release();
+
+    expect({ told, snapshots: seen.length }).toStrictEqual({
+      told: ["app.preview_outdated"],
+      snapshots: 2,
+    });
+  });
 });

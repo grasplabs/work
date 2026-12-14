@@ -116,6 +116,13 @@ export interface PageBridge {
    * page's page never calls it.
    */
   refresh: (onLoad: (load: PreviewLoad) => Promise<PreviewApplied>) => void;
+  /**
+   * An App's editable preview frame alone: asks Grasp's page to open a
+   * fresh preview frame once this frame's build is out of date
+   * (`app.preview_outdated`) and the person clicked Try again. Ignored
+   * on a live page, on a read-only preview, or without the person's click.
+   */
+  reopen: () => void;
 }
 
 /**

@@ -74,6 +74,16 @@ const tabOn = () => {
             artifact: bundle.artifact,
             frame: bundle.frame,
             revision: 1,
+            refresh: {
+              revision: 1,
+              entry: "desk-1",
+              modules: { "desk-1": 10 },
+              css: "",
+              kit: [],
+              kitOpened: 0,
+              packages: {},
+              pages: ["/"],
+            },
           });
         },
         started: async () => {
@@ -143,7 +153,8 @@ const opening = (core: CoreConnection, preview = false) => {
           atRoot.location,
           onState,
           onOpened,
-          "opened"
+          "opened",
+          { latest: 1, built: undefined, listener: undefined }
         )
       : runPage(
           frame,
@@ -183,20 +194,22 @@ const opening = (core: CoreConnection, preview = false) => {
     return {
       load,
       start,
+      port: bridge,
       bridge: new RpcSession<PageBridge>(portTransport(bridge)).getRemoteMain(),
       ports: ports?.length ?? 0,
     };
   };
   const boot = async (): Promise<{
+    port: MessagePort;
     bridge: RpcStub<PageBridge>;
     ports: number;
   }> => {
-    const { load, start, bridge, ports } = await ready();
+    const { load, start, port, bridge, ports } = await ready();
     const { artifact, generation } = z
       .object({ artifact: z.string(), generation: z.string() })
       .parse(start);
     tell({ type: pageFrameMounted, load, artifact, generation });
-    return { bridge, ports };
+    return { port, bridge, ports };
   };
   return { frame, states, unloaded, ready, boot };
 };
@@ -275,6 +288,48 @@ describe("an App's page opening", () => {
       states: [{ status: "failed", reason: "forbidden" }],
       src: null,
       unloaded: [["about:blank"]],
+    });
+  });
+
+  it("reopens an editable preview over its bridge only after a trusted act in the frame, and at most once", async () => {
+    const tab = tabOn();
+    const draft = opening(tab.core, true);
+    await vi.waitFor(() => {
+      expect(draft.frame.getAttribute("src")).not.toBeNull();
+    });
+    const { port, bridge } = await draft.boot();
+    await vi.waitFor(() => {
+      expect(draft.states).toContainEqual({ status: "running" });
+    });
+
+    // Without a trusted click in the frame: ignored (never auto-loops).
+    await bridge.reopen();
+    const withoutClick = [...draft.states];
+
+    // A trusted click reported by the frame bootstrap on the port, then reopen.
+    port.postMessage(true);
+    await bridge.reopen();
+    const afterClick = [...draft.states];
+
+    // A second trusted click + reopen on the same frame does nothing.
+    port.postMessage(true);
+    await bridge.reopen();
+    const afterSecondClick = [...draft.states];
+
+    expect({
+      withoutClick,
+      afterClick,
+      afterSecondClick,
+    }).toStrictEqual({
+      withoutClick: [{ status: "running" }],
+      afterClick: [
+        { status: "running" },
+        { status: "updated", why: "retried" },
+      ],
+      afterSecondClick: [
+        { status: "running" },
+        { status: "updated", why: "retried" },
+      ],
     });
   });
 });

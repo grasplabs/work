@@ -116,10 +116,11 @@ export type PageState =
   | { status: "behind" }
   /**
    * Another version to show, or the App's preview starting afresh, for
-   * `why` (preview-updates.ts): `full` once its frame took what one frame
-   * takes.
+   * `why` (preview-updates.ts, or `"retried"` when the person clicked
+   * Try again on an outdated preview): `full` once its frame took what
+   * one frame takes.
    */
-  | { status: "updated"; full?: true; why?: PreviewReset }
+  | { status: "updated"; full?: true; why?: PreviewReset | "retried" }
   | { status: "signed-out" }
   /**
    * `detail`: what core or the browser said of it, for the technical
@@ -505,6 +506,8 @@ export interface PreviewFollow {
    */
   called: () => void;
   followUpdates: NonNullable<FrameTarget["followUpdates"]>;
+  /** Opens a fresh preview frame once the person clicked Try again on an outdated build. */
+  reopen?: () => void;
   /** The build of the page code the frame runs now (preview-updates.ts). */
   runningAt: () => PreviewAt;
 }
@@ -564,7 +567,12 @@ export const previewTarget = (
       }
       return follow?.runningAt() ?? shows;
     },
-    ...(follow === undefined ? {} : { followUpdates: follow.followUpdates }),
+    ...(follow === undefined
+      ? {}
+      : {
+          followUpdates: follow.followUpdates,
+          ...(follow.reopen === undefined ? {} : { reopen: follow.reopen }),
+        }),
     decide: refusedInPreview,
     openLink: refuseLinks,
     save: refusedInPreview,
@@ -1087,7 +1095,7 @@ export const previewPage = (
       // it, or it unshared from them), the tab's one subscription of the
       // App's version says so, and the frame stops, emptied, as a running
       // page does. Read-only too, of a checkpoint or a version.
-      connect: (link, bundle, refused, cleanups, { acted }) => {
+      connect: (link, bundle, refused, cleanups, { acted, take: clicked }) => {
         cleanups.push(
           link.followVersion(app, (push) => {
             const ending =
@@ -1139,12 +1147,21 @@ export const previewPage = (
           }
         );
         ({ health } = updates);
+        let reopened = false;
         const target = previewTarget(link, bundle, location, refused, acted, {
           problem: () => {
             updates.problem();
           },
           called: () => {
             listeners.called?.();
+          },
+          reopen: () => {
+            if (reopened || !clicked()) {
+              return;
+            }
+            reopened = true;
+            updates.close();
+            onState({ status: "updated", why: "retried" });
           },
           followUpdates: (toFrame) => {
             updates.follow(toFrame);
