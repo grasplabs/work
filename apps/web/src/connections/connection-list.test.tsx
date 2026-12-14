@@ -383,22 +383,25 @@ const asAdmin = async (
       // As core lists them: one with an audience or being erased.
       audiences: async () => {
         reads.audiences += 1;
+        // As core answers: what it held when the read was asked, however
+        // long the answer takes to arrive.
+        const { audience: heldAudience, erasing } = held;
         await held.answerOnce;
         if (held.refusingReads === true) {
           await Promise.resolve();
           throw new Error(refusal);
         }
         return await Promise.resolve(
-          held.audience.kind === "nobody" && !held.erasing
+          heldAudience.kind === "nobody" && !erasing
             ? []
             : [
                 {
                   connectionId: shown.id,
-                  audience: held.audience,
-                  erasing: held.erasing,
-                  changedBy: held.audience.kind === "nobody" ? null : "u2",
+                  audience: heldAudience,
+                  erasing,
+                  changedBy: heldAudience.kind === "nobody" ? null : "u2",
                   changedAt:
-                    held.audience.kind === "nobody"
+                    heldAudience.kind === "nobody"
                       ? null
                       : "2026-11-17T08:00:00.000Z",
                 },
