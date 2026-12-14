@@ -17,6 +17,18 @@ import type { OrbStamp } from "../agents/orb/stage.ts";
 import leftHandSrc from "../first-run-pictures/home/left.webp";
 import rightHandSrc from "../first-run-pictures/home/right.webp";
 import { shutterStyles } from "./home-done-shutter-styles.ts";
+import {
+  clearOrbPointer,
+  createOrbLife,
+  noteOrbPointer,
+  pointerToOrbGaze,
+  REST_GAZE_X,
+  REST_GAZE_Y,
+  REST_LIFE_FRAME,
+  setOrbButtonHover,
+  stepOrbLife,
+} from "./home-orb-life.ts";
+import type { OrbLifeFrame, OrbLifeState } from "./home-orb-life.ts";
 
 // Home's roller shutter empty state (Round 5 design):
 // - Empty Home arrival or just cleared the last task (`mode="closing"`):
@@ -26,7 +38,10 @@ import { shutterStyles } from "./home-done-shutter-styles.ts";
 //   bottom-right corner, turns back toward the person with a soft blink, and
 //   keeps its speech bubble visible above it while closed.
 // - Already settled (`mode="closed"`): closed in the corner pose with the
-//   speech bubble visible immediately.
+//   speech bubble visible immediately; while motion is allowed and the tab
+//   is visible, the Orb tracks the pointer smoothly, relaxes into curious
+//   idle glances, blinks organically with occasional double-blinks, and
+//   responds softly to hover.
 // - Pressing the settled Orb gives a playful poke/wiggle/squint reaction;
 //   pressing it four times within a rolling 3 s window triggers a tickled
 //   laugh reaction and switches the bubble to "Stop tickling me!" until 4 s
@@ -47,6 +62,7 @@ const WALK_END_MS = 3860;
 const OPEN_MS = durations.open;
 const POKE_MS = 460;
 const TICKLE_ANIM_MS = 920;
+const RETARGET_DECAY_MS = 120;
 const PIVOT = -10;
 
 /** Consecutive Orb presses within `TICKLE_WINDOW_MS` needed to trigger the tickle easter egg. */
@@ -240,10 +256,10 @@ type ReactionKind = "poke" | "tickle";
 interface ReactionState {
   kind: ReactionKind;
   dir: 1 | -1;
-  start: number | null;
   elapsed: number;
-  last: number;
   duration: number;
+  carry: ReactionDelta;
+  carryMix: number;
 }
 
 interface ReactionDelta {
@@ -298,6 +314,7 @@ const reactionDelta = (
   const hop2 = Math.sin(Math.PI * ease(u, 0.46, 0.92));
   const decay = (1 - u) ** 1.1;
   const smile = ease(u, 0.03, 0.15) * (1 - ease(u, 0.78, 1));
+  const squishIn = ease(u, 0, 0.07);
   return {
     dx: 0.38 * Math.sin(u * Math.PI * 4) * decay,
     dy:
@@ -307,7 +324,7 @@ const reactionDelta = (
       dir * 5.5 * Math.sin(u * Math.PI * 4) * decay,
     lift: 14 * hop1 ** 0.85 + 11 * hop2 ** 0.85,
     angle: dir * 16 * Math.sin(u * Math.PI * 5.5) * decay,
-    squish: 0.09 * Math.cos(u * Math.PI * 6) * decay,
+    squish: 0.09 * Math.cos(u * Math.PI * 6) * decay * squishIn,
     blink: 0,
     smile: 0.95 * smile,
   };
@@ -338,6 +355,11 @@ interface EngineState {
   targetX: number;
   orb: ReturnType<typeof orbMotion>;
   reaction: ReactionState | null;
+  life: OrbLifeState;
+  lifeFrame: OrbLifeFrame;
+  pendingPointer: { clientX: number; clientY: number; dirty: boolean };
+  idleLastNow: number | null;
+  still: boolean;
   rafId: number;
   origin: number | null;
   dark: boolean;
@@ -480,13 +502,19 @@ const drawOrb = (
   quiet: boolean,
   dt: number,
   alpha = 1,
-  smile = 0
+  smile = 0,
+  aperture = 1,
+  asym = 0
 ) => {
   orb.gaze({ x: dx, y: dy });
   const { rig, frame, t } = orb.step(dt, quiet);
   frame.blink = blink;
   if (smile > 0) {
     rig.gesture.smile = Math.max(rig.gesture.smile, smile);
+  }
+  if (!quiet) {
+    rig.gesture.eye *= aperture;
+    rig.gesture.asym += asym;
   }
   rig.stretch = [rig.stretch[0] * (1 + squish), rig.stretch[1] * (1 - squish)];
   rig.lift = 0;
@@ -601,6 +629,8 @@ const drawClosingPhase = (
 
 interface ComposedWalkPose extends WalkPose {
   smile: number;
+  aperture: number;
+  asym: number;
   quiet: boolean;
 }
 
@@ -615,33 +645,82 @@ const ZERO_DELTA: ReactionDelta = {
   smile: 0,
 };
 
+const reactionCarryWeight = (elapsed: number): number =>
+  (1 - clamp(elapsed / RETARGET_DECAY_MS)) ** 3;
+
+/** Current reaction delta with smooth cubic-out decay of any prior rapid-press pose. */
+const effectiveReactionDelta = (
+  reaction: ReactionState | null
+): ReactionDelta => {
+  if (reaction === null) {
+    return ZERO_DELTA;
+  }
+  const fresh = reactionDelta(
+    reaction.kind,
+    reaction.dir,
+    reaction.elapsed,
+    reaction.duration
+  );
+  const weight = reactionCarryWeight(reaction.elapsed);
+  if (weight <= 0.0001) {
+    return fresh;
+  }
+  const { carry } = reaction;
+  return {
+    dx: fresh.dx + carry.dx * weight,
+    dy: fresh.dy + carry.dy * weight,
+    offsetX: fresh.offsetX + carry.offsetX * weight,
+    lift: fresh.lift + carry.lift * weight,
+    angle: fresh.angle + carry.angle * weight,
+    squish: fresh.squish + carry.squish * weight,
+    blink: clamp(Math.max(fresh.blink, carry.blink * weight)),
+    smile: clamp(Math.max(fresh.smile, carry.smile * weight)),
+  };
+};
+
+const effectiveReactionMix = (reaction: ReactionState | null): number => {
+  if (reaction === null) {
+    return 0;
+  }
+  const freshMix = Math.sin(
+    Math.PI * clamp(reaction.elapsed / reaction.duration)
+  );
+  return Math.max(
+    freshMix,
+    reaction.carryMix * reactionCarryWeight(reaction.elapsed)
+  );
+};
+
 const composeWalkPose = (
   ms: number,
   targetX: number,
   done: boolean,
+  still: boolean,
+  lifeFrame: OrbLifeFrame,
   reaction: ReactionState | null
 ): ComposedWalkPose => {
   const base = walkPose(ms, targetX);
-  const delta =
-    reaction === null
-      ? ZERO_DELTA
-      : reactionDelta(
-          reaction.kind,
-          reaction.dir,
-          reaction.elapsed,
-          reaction.duration
-        );
+  const quiet = done && (still || document.hidden);
+  const alive = done && !quiet;
+  const life = alive ? lifeFrame : REST_LIFE_FRAME;
+  const delta = effectiveReactionDelta(reaction);
+  const reactionMix = effectiveReactionMix(reaction);
+  const gazeDx = alive ? mix(life.dx, base.dx, reactionMix * 0.6) : base.dx;
+  const gazeDy = alive ? mix(life.dy, base.dy, reactionMix * 0.6) : base.dy;
+  const idleBlink = alive ? life.blink : 0;
   return {
     orbX: base.orbX + delta.offsetX,
-    bodyY: base.bodyY - delta.lift,
+    bodyY: base.bodyY + life.bodyYOffset - delta.lift,
     lift: Math.max(0, base.lift + delta.lift),
-    angle: base.angle + delta.angle,
-    dx: clamp(base.dx + delta.dx, -1, 1),
-    dy: clamp(base.dy + delta.dy, -1, 1),
-    squish: base.squish + delta.squish,
-    blink: clamp(Math.max(base.blink, delta.blink)),
-    smile: delta.smile,
-    quiet: done && reaction === null,
+    angle: base.angle + life.angle + delta.angle,
+    dx: clamp(gazeDx + delta.dx, -1, 1),
+    dy: clamp(gazeDy + delta.dy, -1, 1),
+    squish: base.squish + life.squish + delta.squish,
+    blink: clamp(Math.max(base.blink, idleBlink, delta.blink)),
+    smile: Math.max(life.smile, delta.smile),
+    aperture: alive ? mix(life.aperture, 1, reactionMix) : 1,
+    asym: alive ? mix(life.asym, 0, reactionMix) : 0,
+    quiet,
   };
 };
 
@@ -663,7 +742,14 @@ const drawWalkPhase = (
           [RELEASE_MS, -20],
         ])
       : -20;
-  const p = composeWalkPose(ms, targetX, done, state.reaction);
+  const p = composeWalkPose(
+    ms,
+    targetX,
+    done,
+    state.still,
+    state.lifeFrame,
+    state.reaction
+  );
   state.curOrbX = p.orbX;
   state.scroll = 0;
   const orbInFront = ms >= 2785;
@@ -696,7 +782,9 @@ const drawWalkPhase = (
     p.quiet,
     dt,
     1,
-    p.smile
+    p.smile,
+    p.aperture,
+    p.asym
   );
   if (!orbInFront) {
     drawGrip(c, dark, 0, bailY);
@@ -835,6 +923,40 @@ const drawCanvasFrame = (
   }
 };
 
+const cancelEngineFrame = (state: EngineState): void => {
+  cancelAnimationFrame(state.rafId);
+  state.rafId = 0;
+  state.idleLastNow = null;
+};
+
+const prepareEngineForMode = (
+  state: EngineState,
+  mode: ShutterMode,
+  mobileShift: number
+): void => {
+  const fromClosing = state.mode === "closing";
+  const pastClose = state.time >= CLOSE_MS;
+  state.from = fromClosing ? state.ride : 1;
+  state.launchSwing = state.scroll;
+  state.openFromCorner = fromClosing ? pastClose : true;
+  state.openStartX = fromClosing && pastClose ? state.curOrbX : state.targetX;
+  state.mode = mode;
+  state.mobileShift = mode === "opening" ? mobileShift : 0;
+  state.time = 0;
+  state.last = 0;
+  state.origin = null;
+  if (mode !== "opening") {
+    state.orb = orbMotion(0.3, { externalBlink: true });
+    state.life = createOrbLife();
+    state.lifeFrame = REST_LIFE_FRAME;
+    state.pendingPointer.dirty = false;
+    if (mode === "closed") {
+      state.orb.gaze({ x: REST_GAZE_X, y: REST_GAZE_Y });
+      state.orb.step(0, true);
+    }
+  }
+};
+
 const shutterStateOf = (mode: ShutterMode, settled: boolean): ShutterMode => {
   if (mode === "opening") {
     return "opening";
@@ -911,6 +1033,7 @@ export const HomeDoneShutter = ({
   const drawRef = useRef<((ms: number, dtOverride?: number) => void) | null>(
     null
   );
+  const startIdleRef = useRef<(() => void) | null>(null);
   const triggerReactionRef = useRef<
     ((kind: ReactionKind, dir: 1 | -1) => void) | null
   >(null);
@@ -964,8 +1087,13 @@ export const HomeDoneShutter = ({
       K: 1,
       dpr: 2,
       targetX: 250,
-      orb: orbMotion(0.3),
+      orb: orbMotion(0.3, { externalBlink: true }),
       reaction: null,
+      life: createOrbLife(),
+      lifeFrame: REST_LIFE_FRAME,
+      pendingPointer: { clientX: 0, clientY: 0, dirty: false },
+      idleLastNow: null,
+      still: false,
       rafId: 0,
       origin: null,
       dark: isDarkDocument(),
@@ -1069,45 +1197,107 @@ export const HomeDoneShutter = ({
     };
     drawRef.current = draw;
 
-    const triggerReaction = (kind: ReactionKind, dir: 1 | -1) => {
-      cancelAnimationFrame(state.rafId);
-      state.rafId = 0;
-      const duration = kind === "tickle" ? TICKLE_ANIM_MS : POKE_MS;
-      const reaction: ReactionState = {
-        kind,
-        dir,
-        start: null,
-        elapsed: 0,
-        last: 0,
-        duration,
-      };
-      state.reaction = reaction;
-      draw(WALK_END_MS, 0);
-      const step = (now: number) => {
-        if (state.reaction !== reaction) {
+    const flushPendingPointer = () => {
+      if (!state.pendingPointer.dirty) {
+        return;
+      }
+      state.pendingPointer.dirty = false;
+      const rect = canvas.getBoundingClientRect();
+      if (!(rect.width > 0 && rect.height > 0)) {
+        return;
+      }
+      const scaleX = rect.width / state.W;
+      const scaleY = rect.height / state.H;
+      const orbScreenX =
+        rect.left + (state.W / 2 + state.targetX * state.K) * scaleX;
+      const orbScreenY = rect.top + (state.H - 51 * state.K) * scaleY;
+      noteOrbPointer(
+        state.life,
+        pointerToOrbGaze(
+          state.pendingPointer.clientX,
+          state.pendingPointer.clientY,
+          orbScreenX,
+          orbScreenY,
+          state.K * Math.min(scaleX, scaleY)
+        )
+      );
+    };
+
+    const startIdle = () => {
+      if (
+        state.rafId !== 0 ||
+        state.still ||
+        document.hidden ||
+        state.mode === "opening"
+      ) {
+        return;
+      }
+      state.idleLastNow = null;
+      const stepIdle = (now: number) => {
+        if (state.still || document.hidden || state.mode === "opening") {
+          state.rafId = 0;
+          state.idleLastNow = null;
           return;
         }
-        const start = reaction.start ?? now;
-        reaction.start = start;
-        const elapsed = Math.max(0, Math.min(duration, now - start));
-        const dt = Math.max(
-          0,
-          Math.min(0.045, (elapsed - reaction.last) / 1000)
+        const prevNow = state.idleLastNow;
+        state.idleLastNow = now;
+        const dt =
+          prevNow === null
+            ? 0
+            : Math.max(0, Math.min(0.045, (now - prevNow) / 1000));
+        flushPendingPointer();
+        state.lifeFrame = stepOrbLife(
+          state.life,
+          dt,
+          false,
+          state.orb.time + dt
         );
-        reaction.elapsed = elapsed;
-        reaction.last = elapsed;
-        draw(WALK_END_MS, dt);
-        if (elapsed < duration) {
-          state.rafId = requestAnimationFrame(step);
-        } else {
-          state.reaction = null;
-          state.rafId = 0;
-          draw(WALK_END_MS, 0);
+        if (state.reaction !== null) {
+          state.reaction.elapsed += dt * 1000;
+          if (state.reaction.elapsed >= state.reaction.duration) {
+            state.reaction = null;
+          }
         }
+        draw(WALK_END_MS, dt);
+        state.rafId = requestAnimationFrame(stepIdle);
       };
-      state.rafId = requestAnimationFrame(step);
+      state.rafId = requestAnimationFrame(stepIdle);
+    };
+    startIdleRef.current = startIdle;
+
+    const triggerReaction = (kind: ReactionKind, dir: 1 | -1) => {
+      const duration = kind === "tickle" ? TICKLE_ANIM_MS : POKE_MS;
+      const carry = effectiveReactionDelta(state.reaction);
+      const carryMix = effectiveReactionMix(state.reaction);
+      state.reaction = { kind, dir, elapsed: 0, duration, carry, carryMix };
+      draw(WALK_END_MS, 0);
+      if (state.rafId === 0) {
+        startIdle();
+      }
     };
     triggerReactionRef.current = triggerReaction;
+
+    const onPointerMove = (event: PointerEvent) => {
+      if (
+        event.pointerType === "touch" ||
+        state.still ||
+        document.hidden ||
+        state.mode === "opening" ||
+        state.time < WALK_END_MS
+      ) {
+        return;
+      }
+      state.pendingPointer.clientX = event.clientX;
+      state.pendingPointer.clientY = event.clientY;
+      state.pendingPointer.dirty = true;
+    };
+    const onPointerAway = () => {
+      state.pendingPointer.dirty = false;
+      clearOrbPointer(state.life);
+    };
+    window.addEventListener("pointermove", onPointerMove, { passive: true });
+    document.addEventListener("pointerleave", onPointerAway);
+    window.addEventListener("blur", onPointerAway);
 
     const repaint = () => {
       measure();
@@ -1130,7 +1320,7 @@ export const HomeDoneShutter = ({
       const next = isDarkDocument();
       if (next !== state.dark) {
         state.dark = next;
-        draw(state.time);
+        draw(state.time, 0);
       }
     });
     themeObserver.observe(document.documentElement, {
@@ -1139,17 +1329,29 @@ export const HomeDoneShutter = ({
     });
 
     const onVisibility = () => {
-      if (document.hidden && state.rafId !== 0) {
-        cancelAnimationFrame(state.rafId);
-        state.rafId = 0;
+      if (document.hidden) {
+        if (state.rafId !== 0) {
+          cancelAnimationFrame(state.rafId);
+          state.rafId = 0;
+        }
+        state.idleLastNow = null;
         state.reaction = null;
+        state.pendingPointer.dirty = false;
         if (state.mode === "opening") {
-          draw(OPEN_MS);
+          draw(OPEN_MS, 0);
           onOpenedRef.current?.();
-        } else {
-          draw(WALK_END_MS);
+        } else if (state.time < WALK_END_MS) {
+          draw(WALK_END_MS, 0);
           setSettled(true);
         }
+        return;
+      }
+      if (
+        !state.still &&
+        state.mode !== "opening" &&
+        state.time >= WALK_END_MS
+      ) {
+        startIdle();
       }
     };
     document.addEventListener("visibilitychange", onVisibility);
@@ -1159,8 +1361,12 @@ export const HomeDoneShutter = ({
     return () => {
       cancelAnimationFrame(state.rafId);
       state.rafId = 0;
+      state.idleLastNow = null;
       state.reaction = null;
       clearTimeout(cooldownTimerRef.current);
+      window.removeEventListener("pointermove", onPointerMove);
+      document.removeEventListener("pointerleave", onPointerAway);
+      window.removeEventListener("blur", onPointerAway);
       left.removeEventListener("load", onHandReady);
       right.removeEventListener("load", onHandReady);
       resizeObserver?.disconnect();
@@ -1170,6 +1376,7 @@ export const HomeDoneShutter = ({
       stamp?.dispose();
       kitRef.current = null;
       drawRef.current = null;
+      startIdleRef.current = null;
       triggerReactionRef.current = null;
       engineRef.current = null;
     };
@@ -1179,12 +1386,16 @@ export const HomeDoneShutter = ({
   useEffect(() => {
     const state = engineRef.current;
     const draw = drawRef.current;
-    if (state === null || draw === null) {
+    const startIdle = startIdleRef.current;
+    if (state === null || draw === null || startIdle === null) {
       return nothing;
     }
-    cancelAnimationFrame(state.rafId);
-    state.rafId = 0;
+    const stopFrame = () => {
+      cancelEngineFrame(state);
+    };
+    stopFrame();
     state.reaction = null;
+    state.still = still;
 
     const prevMode = state.mode;
     const prevTime = state.time;
@@ -1193,37 +1404,37 @@ export const HomeDoneShutter = ({
       pressTimesRef.current = [];
     }
 
-    // Already settled in this mode (e.g. reduced-motion toggled after landing): stay settled.
+    // Already settled in this mode (e.g. reduced-motion toggled after landing):
+    // stay settled, and run or stop the idle eye loop according to `still`.
     if (prevMode === mode && mode !== "opening" && prevTime >= WALK_END_MS) {
+      if (still || document.hidden) {
+        state.life = createOrbLife();
+        state.lifeFrame = REST_LIFE_FRAME;
+        state.pendingPointer.dirty = false;
+        draw(WALK_END_MS, 0);
+        return nothing;
+      }
       draw(WALK_END_MS, 0);
-      return nothing;
+      startIdle();
+      return stopFrame;
     }
 
-    state.from = prevMode === "closing" ? state.ride : 1;
-    state.launchSwing = state.scroll;
-    state.openFromCorner = prevMode === "closing" ? prevTime >= CLOSE_MS : true;
-    state.openStartX =
-      prevMode === "closing" && prevTime >= CLOSE_MS
-        ? state.curOrbX
-        : state.targetX;
-    state.mode = mode;
-    state.mobileShift = mode === "opening" ? mobileShift : 0;
-    state.time = 0;
-    state.last = 0;
-    state.origin = null;
+    prepareEngineForMode(state, mode, mobileShift);
 
-    if (mode !== "opening") {
-      state.orb = orbMotion(0.3);
-    }
-
-    if (mode === "closed" || still || document.hidden) {
+    if (still || document.hidden) {
       if (mode === "opening") {
-        draw(OPEN_MS);
+        draw(OPEN_MS, 0);
         onOpenedRef.current?.();
       } else {
-        draw(WALK_END_MS);
+        draw(WALK_END_MS, 0);
       }
       return nothing;
+    }
+
+    if (mode === "closed") {
+      draw(WALK_END_MS, 0);
+      startIdle();
+      return stopFrame;
     }
 
     const end = mode === "opening" ? OPEN_MS : WALK_END_MS;
@@ -1235,20 +1446,18 @@ export const HomeDoneShutter = ({
       draw(elapsed);
       if (elapsed < end) {
         state.rafId = requestAnimationFrame(step);
+        return;
+      }
+      state.rafId = 0;
+      if (mode === "opening") {
+        onOpenedRef.current?.();
       } else {
-        state.rafId = 0;
-        if (mode === "opening") {
-          onOpenedRef.current?.();
-        } else {
-          setSettled(true);
-        }
+        setSettled(true);
+        startIdle();
       }
     };
     state.rafId = requestAnimationFrame(step);
-    return () => {
-      cancelAnimationFrame(state.rafId);
-      state.rafId = 0;
-    };
+    return stopFrame;
   }, [mode, still, mobileShift]);
 
   const handleOrbPress = () => {
@@ -1278,6 +1487,13 @@ export const HomeDoneShutter = ({
 
     if (!still && !document.hidden) {
       triggerReactionRef.current?.(isTickle ? "tickle" : "poke", nextDir);
+    }
+  };
+
+  const handleOrbHover = (hovered: boolean) => {
+    const state = engineRef.current;
+    if (state !== null) {
+      setOrbButtonHover(state.life, hovered);
     }
   };
 
@@ -1318,7 +1534,21 @@ export const HomeDoneShutter = ({
           aria-describedby={tipOpen ? tipId : undefined}
           aria-label="Grasp"
           hidden={mode === "opening" || !settled}
+          onBlur={() => {
+            handleOrbHover(false);
+          }}
           onClick={handleOrbPress}
+          onFocus={() => {
+            handleOrbHover(true);
+          }}
+          onPointerEnter={(event) => {
+            if (event.pointerType !== "touch") {
+              handleOrbHover(true);
+            }
+          }}
+          onPointerLeave={() => {
+            handleOrbHover(false);
+          }}
           ref={orbHitRef}
           type="button"
           {...stylex.props(shutterStyles.orbHit)}

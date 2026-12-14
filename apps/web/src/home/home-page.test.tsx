@@ -208,6 +208,83 @@ const rows = () =>
       null,
   }));
 
+/** No-op placeholder for unused 2D canvas drawing operations in shutter tests. */
+const canvasNoop = (): void => {
+  // Only the software Orb pixel buffer is inspected.
+};
+
+interface PaintedStamp {
+  data: Uint8ClampedArray;
+  width: number;
+  height: number;
+}
+
+/** Height-to-width aspect ratio of the opaque Orb pixels in `stamp`. */
+const orbAspectOf = (stamp: PaintedStamp | null): number => {
+  if (stamp === null) {
+    return 0;
+  }
+  const { data, width, height } = stamp;
+  let minX = width;
+  let maxX = 0;
+  let minY = height;
+  let maxY = 0;
+  for (let y = 0; y < height; y += 1) {
+    for (let x = 0; x < width; x += 1) {
+      if ((data[(y * width + x) * 4 + 3] ?? 0) > 200) {
+        minX = Math.min(minX, x);
+        maxX = Math.max(maxX, x);
+        minY = Math.min(minY, y);
+        maxY = Math.max(maxY, y);
+      }
+    }
+  }
+  return maxX > minX ? (maxY - minY) / (maxX - minX) : 0;
+};
+
+/** Bright white eye pixel count and centroid in `stamp`. */
+const eyeStatsOf = (stamp: PaintedStamp | null) => {
+  if (stamp === null) {
+    return { count: 0, meanX: 0, meanY: 0 };
+  }
+  const { data, width, height } = stamp;
+  let count = 0;
+  let sumX = 0;
+  let sumY = 0;
+  for (let y = 0; y < height; y += 1) {
+    for (let x = 0; x < width; x += 1) {
+      const i = (y * width + x) * 4;
+      if (
+        (data[i] ?? 0) > 235 &&
+        (data[i + 1] ?? 0) > 235 &&
+        (data[i + 2] ?? 0) > 235 &&
+        (data[i + 3] ?? 0) > 200
+      ) {
+        count += 1;
+        sumX += x;
+        sumY += y;
+      }
+    }
+  }
+  return {
+    count,
+    meanX: count > 0 ? sumX / count : 0,
+    meanY: count > 0 ? sumY / count : 0,
+  };
+};
+
+/** Largest absolute step between adjacent values. */
+const maxStepOf = (values: readonly number[]): number => {
+  let best = 0;
+  for (let index = 1; index < values.length; index += 1) {
+    best = Math.max(
+      best,
+      Math.abs((values[index] ?? 0) - (values[index - 1] ?? 0))
+    );
+  }
+  return best;
+};
+
 /** The shutter empty-state container, if mounted. */
 const shutter = (): HTMLElement | null =>
   document.querySelector<HTMLElement>('[data-slot="home-done-shutter"]');
@@ -2667,6 +2744,345 @@ describe("Home", () => {
       afterCooldown: "I'll wait here for the next task.",
       tickledAgain: "Stop tickling me!",
     });
+  });
+
+  it("tracks the pointer, blinks organically, retargets presses smoothly without Math.random, pauses while hidden, and respects reduced motion toggles once settled", async () => {
+    const gradient = { addColorStop: canvasNoop };
+    let lastStamp: PaintedStamp | null = null;
+    let paintCount = 0;
+    let lastOrbY = 0;
+
+    const fakeContext = (canvas: HTMLCanvasElement) => {
+      let translateY = 0;
+      return {
+        canvas,
+        globalAlpha: 1,
+        globalCompositeOperation: "source-over",
+        fillStyle: "",
+        strokeStyle: "",
+        lineWidth: 1,
+        lineJoin: "round",
+        lineCap: "round",
+        shadowBlur: 0,
+        shadowOffsetY: 0,
+        shadowColor: "",
+        imageSmoothingQuality: "high",
+        save: canvasNoop,
+        restore: canvasNoop,
+        translate: (_x: number, y: number) => {
+          translateY = y;
+        },
+        scale: canvasNoop,
+        rotate: canvasNoop,
+        beginPath: canvasNoop,
+        rect: canvasNoop,
+        clip: canvasNoop,
+        roundRect: canvasNoop,
+        moveTo: canvasNoop,
+        lineTo: canvasNoop,
+        arc: canvasNoop,
+        fill: canvasNoop,
+        stroke: canvasNoop,
+        fillRect: canvasNoop,
+        clearRect: canvasNoop,
+        setTransform: canvasNoop,
+        drawImage: () => {
+          lastOrbY = translateY;
+        },
+        createRadialGradient: () => gradient,
+        createLinearGradient: () => gradient,
+        createImageData: (width: number, height: number) => ({
+          data: new Uint8ClampedArray(width * height * 4),
+          width,
+          height,
+        }),
+        putImageData: (image: PaintedStamp) => {
+          paintCount += 1;
+          lastStamp = image;
+        },
+      };
+    };
+
+    const orbAspect = () => orbAspectOf(lastStamp);
+    const eyeStats = () => eyeStatsOf(lastStamp);
+
+    const origGetContext = Object.getOwnPropertyDescriptor(
+      HTMLCanvasElement.prototype,
+      "getContext"
+    );
+    Object.defineProperty(HTMLCanvasElement.prototype, "getContext", {
+      configurable: true,
+      value(this: HTMLCanvasElement, kind: string) {
+        return kind === "2d" ? fakeContext(this) : null;
+      },
+    });
+
+    const randomSpy = vi.spyOn(Math, "random");
+    let nowMs = Date.parse(at);
+    const nowSpy = vi.spyOn(Date, "now").mockImplementation(() => nowMs);
+
+    let rafClock = 1000;
+    let nextRafId = 1;
+    const rafQueue = new Map<number, FrameRequestCallback>();
+    vi.stubGlobal("requestAnimationFrame", (next: FrameRequestCallback) => {
+      const id = nextRafId;
+      nextRafId += 1;
+      rafQueue.set(id, next);
+      return id;
+    });
+    vi.stubGlobal("cancelAnimationFrame", (id: number) => {
+      rafQueue.delete(id);
+    });
+    const stepFrames = (count: number, msPerFrame = 40) => {
+      for (let i = 0; i < count; i += 1) {
+        const due = [...rafQueue.values()];
+        rafQueue.clear();
+        rafClock += msPerFrame;
+        for (const run of due) {
+          run(rafClock);
+        }
+      }
+    };
+
+    // Start hidden so arrival settles immediately, then become visible to enter the alive idle loop.
+    let hidden = true;
+    const hiddenSpy = vi
+      .spyOn(document, "hidden", "get")
+      .mockImplementation(() => hidden);
+
+    let reduced = false;
+    const reducedListeners = new Set<(event: { matches: boolean }) => void>();
+    const origMatchMedia = window.matchMedia.bind(window);
+    vi.stubGlobal("matchMedia", (query: string) => {
+      const result = origMatchMedia(query);
+      if (query.includes("prefers-reduced-motion")) {
+        Object.defineProperty(result, "matches", {
+          configurable: true,
+          get: () => reduced,
+        });
+        Object.defineProperty(result, "addEventListener", {
+          value: (
+            _kind: string,
+            hear: (event: { matches: boolean }) => void
+          ) => {
+            reducedListeners.add(hear);
+          },
+        });
+        Object.defineProperty(result, "removeEventListener", {
+          value: (
+            _kind: string,
+            hear: (event: { matches: boolean }) => void
+          ) => {
+            reducedListeners.delete(hear);
+          },
+        });
+      }
+      return result;
+    });
+
+    const setReducedMotion = (next: boolean) => {
+      reduced = next;
+      act(() => {
+        for (const hear of reducedListeners) {
+          hear({ matches: next });
+        }
+      });
+    };
+
+    try {
+      await openHome({
+        items: [],
+        accounts: [{ scope: "personal", status: "active" }],
+      });
+
+      const canvas = shutter()?.querySelector<HTMLCanvasElement>("canvas");
+      const hit = shutter()?.querySelector<HTMLButtonElement>(
+        'button[aria-label="Grasp"]'
+      );
+      if (
+        canvas === null ||
+        canvas === undefined ||
+        hit === null ||
+        hit === undefined
+      ) {
+        throw new Error("Expected shutter canvas and Orb button");
+      }
+      let rectReads = 0;
+      Object.defineProperty(canvas, "getBoundingClientRect", {
+        configurable: true,
+        value: () => {
+          rectReads += 1;
+          return new DOMRect(0, 0, 616, 320);
+        },
+      });
+
+      const pendingWhileInitiallyHidden = rafQueue.size;
+      // Clear any one-time mount calls from the app shell so only shutter/Orb frames are counted.
+      randomSpy.mockClear();
+
+      // Tab becomes visible: alive idle rAF loop starts smoothly.
+      hidden = false;
+      act(() => {
+        document.dispatchEvent(new Event("visibilitychange"));
+      });
+      const pendingAfterVisible = rafQueue.size;
+
+      // Rapid pointermove events defer layout reads until the next animation frame.
+      const rectReadsBeforeBurst = rectReads;
+      for (const clientX of [100, 80, 60, 40, 20]) {
+        window.dispatchEvent(
+          new PointerEvent("pointermove", { clientX, clientY: 269 })
+        );
+      }
+      const rectReadsDuringBurst = rectReads - rectReadsBeforeBurst;
+      stepFrames(1);
+      const rectReadsAfterFrame = rectReads - rectReadsBeforeBurst;
+
+      // Pointer left vs right vs above shifts the actual painted white eye pixels.
+      stepFrames(11);
+      const lookingLeft = eyeStats();
+
+      window.dispatchEvent(
+        new PointerEvent("pointermove", { clientX: 610, clientY: 269 })
+      );
+      stepFrames(12);
+      const lookingRight = eyeStats();
+
+      window.dispatchEvent(
+        new PointerEvent("pointermove", { clientX: 558, clientY: 10 })
+      );
+      stepFrames(12);
+      const lookingUp = eyeStats();
+
+      // Step into the first deterministic blink (~3.75 s) and press right at mid-blink:
+      // eyelids must stay squashed with zero 1-frame pop-open, then reopen cleanly.
+      let blinkPeakCount = Number.POSITIVE_INFINITY;
+      let hitMidBlink = false;
+      for (let i = 0; i < 85; i += 1) {
+        stepFrames(1, 40);
+        const { count } = eyeStats();
+        if (count > 0 && count < blinkPeakCount) {
+          blinkPeakCount = count;
+        }
+        if (count > 0 && count < lookingRight.count * 0.4) {
+          hitMidBlink = true;
+          break;
+        }
+      }
+      await press(hit);
+      const countRightAfterMidBlinkPress = eyeStats().count;
+      // Advance 200 ms into that poke (mid-air lift), then trigger a rapid 2nd press:
+      // Orb must carry over its lifted height with zero snap back down.
+      nowMs += 200;
+      stepFrames(5, 40);
+      const orbYBeforeRapidPress = lastOrbY;
+      await press(hit);
+      const orbYAfterRapidPress = lastOrbY;
+      // Trigger presses 3 and 4 within the rolling window (entering the tickle reaction)
+      // and assert smooth squish aspect continuity across consecutive 16 ms frames.
+      nowMs += 32;
+      stepFrames(2, 16);
+      await press(hit);
+      nowMs += 32;
+      stepFrames(2, 16);
+      await press(hit);
+      const tickledBubbleOnFourth = shutterBubble()?.textContent.trim();
+      const tickleAspects = [orbAspect()];
+      for (let i = 0; i < 4; i += 1) {
+        stepFrames(1, 16);
+        tickleAspects.push(orbAspect());
+      }
+      const maxTickleAspectStep = maxStepOf(tickleAspects);
+      // Finish the tickle so eyes are open and settled again.
+      stepFrames(26, 40);
+      const afterPoke = eyeStats();
+
+      // Hiding the tab pauses rAF; returning after 30 s resumes with exact pre-hide pose.
+      const beforeHide = eyeStats();
+      hidden = true;
+      act(() => {
+        document.dispatchEvent(new Event("visibilitychange"));
+      });
+      const pendingWhenHidden = rafQueue.size;
+      const paintsBeforeHiddenStep = paintCount;
+      rafClock += 30_000;
+      stepFrames(5, 40);
+      const paintsWhileHidden = paintCount - paintsBeforeHiddenStep;
+
+      hidden = false;
+      act(() => {
+        document.dispatchEvent(new Event("visibilitychange"));
+      });
+      const pendingAfterResume = rafQueue.size;
+      stepFrames(1, 40);
+      const firstResumedFrame = eyeStats();
+      const resumedPainted = paintCount > paintsBeforeHiddenStep;
+
+      // Toggling reduced motion on halts continuous rAF; toggling off resumes it cleanly.
+      setReducedMotion(true);
+      const pendingWhenReduced = rafQueue.size;
+      setReducedMotion(false);
+      const pendingAfterUnreduced = rafQueue.size;
+
+      expect({
+        pendingWhileInitiallyHidden,
+        pendingAfterVisible,
+        rectReadsDuringBurst,
+        rectReadsAfterFrame,
+        shiftedRightOnPointer: lookingRight.meanX > lookingLeft.meanX + 3,
+        shiftedUpOnPointer: lookingUp.meanY < lookingRight.meanY - 2,
+        midBlinkPreservedOnPress:
+          hitMidBlink && countRightAfterMidBlinkPress <= blinkPeakCount * 1.15,
+        reopenedAfterPoke: afterPoke.count > blinkPeakCount * 1.8,
+        rapidPressNoVerticalSnap:
+          orbYBeforeRapidPress < -56 &&
+          Math.abs(orbYAfterRapidPress - orbYBeforeRapidPress) < 0.5,
+        tickledBubbleOnFourth,
+        tickleSquishSmoothAcross16ms: maxTickleAspectStep < 0.06,
+        pendingWhenHidden,
+        paintsWhileHidden,
+        pendingAfterResume,
+        resumedPainted,
+        resumePoseContinuous:
+          Math.abs(firstResumedFrame.count - beforeHide.count) <= 2 &&
+          Math.abs(firstResumedFrame.meanX - beforeHide.meanX) < 0.1 &&
+          Math.abs(firstResumedFrame.meanY - beforeHide.meanY) < 0.1,
+        pendingWhenReduced,
+        pendingAfterUnreduced,
+        mathRandomCalls: randomSpy.mock.calls.length,
+      }).toStrictEqual({
+        pendingWhileInitiallyHidden: 0,
+        pendingAfterVisible: 1,
+        rectReadsDuringBurst: 0,
+        rectReadsAfterFrame: 1,
+        shiftedRightOnPointer: true,
+        shiftedUpOnPointer: true,
+        midBlinkPreservedOnPress: true,
+        reopenedAfterPoke: true,
+        rapidPressNoVerticalSnap: true,
+        tickledBubbleOnFourth: "Stop tickling me!",
+        tickleSquishSmoothAcross16ms: true,
+        pendingWhenHidden: 0,
+        paintsWhileHidden: 0,
+        pendingAfterResume: 1,
+        resumedPainted: true,
+        resumePoseContinuous: true,
+        pendingWhenReduced: 0,
+        pendingAfterUnreduced: 1,
+        mathRandomCalls: 0,
+      });
+    } finally {
+      if (origGetContext !== undefined) {
+        Object.defineProperty(
+          HTMLCanvasElement.prototype,
+          "getContext",
+          origGetContext
+        );
+      }
+      nowSpy.mockRestore();
+      randomSpy.mockRestore();
+      hiddenSpy.mockRestore();
+    }
   });
 
   it("shows held-write substance inline (email with Bcc, event, task with Due, redundant account handling, Details more, and Show more unlocking Confirm)", async () => {
