@@ -298,7 +298,7 @@ const Question = ({
  * the page. The token is the page's own: it names the connector to the person, and core, which
  * takes mentions of Apps, workflows and people alone, is sent only its words (`chatMentionsOf`).
  */
-export const useAskAbout = (
+const useAskAbout = (
   integration: Pick<Integration, "key" | "name">
 ): ((question: string) => void) | undefined => {
   const ask = useAskInChat();

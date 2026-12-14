@@ -5699,6 +5699,10 @@ msgstr "Choisissez ce que Grasp peut faire dans {app}, puis saisissez sa clé."
 msgid "Choose what Grasp may do in {app}, then sign in there."
 msgstr "Choisissez ce que Grasp peut faire dans {app}, puis connectez-vous-y."
 
+#: src/connections/app-page.tsx
+msgid "Choose which account to disconnect."
+msgstr "Choisissez le compte à déconnecter."
+
 #: src/agents/new-agent.tsx
 msgid "Choose which workspace connections and permissions it may use."
 msgstr "Choisissez les connexions et autorisations de l'espace de travail qu'il peut utiliser."
@@ -7667,6 +7671,7 @@ msgstr "A abandonné un brouillon"
 msgid "Disconnect"
 msgstr "Déconnecter"
 
+#: src/connections/app-page.tsx
 #: src/connections/connection-list.tsx
 msgid "Disconnect {label}"
 msgstr "Déconnecter {label}"
@@ -24562,10 +24567,6 @@ msgstr "Essayer un autre rôle"
 #: src/brain/skill-doc-dialog.tsx
 msgid "Try in chat"
 msgstr "Essayer dans le chat"
-
-#: src/connections/app-page.tsx
-msgid "Try now"
-msgstr "Essayer maintenant"
 
 #: src/brain/brain-overview.tsx
 msgid "Try other words, or clear the search."

@@ -1,22 +1,47 @@
 import type { BrainConnectedSource } from "@grasp-os/shared/brain-sources";
-import type { CatalogTool, ConnectorToolView } from "@grasp-os/shared/connect";
+import type {
+  CatalogTool,
+  ConnectorToolView,
+  ListedConnection,
+} from "@grasp-os/shared/connect";
 import { isAdmin } from "@grasp-os/shared/roles";
 import type { Identity } from "@grasp-os/shared/rpc";
 import type { ConnectionWorkflows } from "@grasp-os/shared/workflows";
 import { Button } from "@grasp-os/ui/components/button";
+import {
+  Dialog,
+  DialogBody,
+  DialogClose,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@grasp-os/ui/components/dialog";
+import {
+  Item,
+  ItemActions,
+  ItemContent,
+  ItemDescription,
+  ItemGroup,
+  ItemSeparator,
+  ItemTitle,
+} from "@grasp-os/ui/components/item";
 import { toast } from "@grasp-os/ui/components/toast";
-import { ArrowLeftIcon, Icon, SparklesIcon } from "@grasp-os/ui/lib/icons";
+import { ArrowLeftIcon, Icon } from "@grasp-os/ui/lib/icons";
 import { space } from "@grasp-os/ui/lib/tokens.stylex";
+import { ph } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 import { Link } from "@tanstack/react-router";
-import { Fragment } from "react";
+import { Fragment, useState } from "react";
 import type { ReactNode } from "react";
 
 import { PartNotLoaded } from "../frame/part-not-loaded.tsx";
 import type { Loaded } from "../load-from-core.tsx";
 import { useAppActions } from "./app-actions.tsx";
 import { useAppOf } from "./app-of.tsx";
+import { ConnectedButton } from "./app/connected-button.tsx";
 import type { AppState, AppToolChoice } from "./app/model.ts";
 import { AppPage } from "./app/page.tsx";
 import { StateWord } from "./app/parts.tsx";
@@ -25,13 +50,16 @@ import { membersConnect, waitsForAdmin } from "./connect-dialog.tsx";
 import type { PageAudiences } from "./connection-audience.tsx";
 import {
   AccountActions,
+  DisconnectDialog,
+  mayDisconnect,
   StoppedNotice,
   stoppedBesideWorking,
 } from "./connection-list.tsx";
 import { useConnectionTools } from "./connection-tools.tsx";
-import { ConnectorHero, useAskAbout } from "./connector-hero.tsx";
+import { ConnectorHero } from "./connector-hero.tsx";
 import { ConnectorFacts, useConnectorMeta } from "./connector-information.tsx";
 import { FollowLinks } from "./follow-links.tsx";
+import { connectionLabel } from "./integrations.ts";
 import type { Integration } from "./integrations.ts";
 import {
   allowedOf,
@@ -43,11 +71,11 @@ import { useChange } from "./use-change.ts";
 
 // An app's own page, as its app page (app/page.tsx) draws it, in one column
 // and two views. Its overview (no `?tab=`): its head with where it comes
-// from, what it reaches and how it stands, and what can be done to it (Try
-// now starts a question in the chat, its name a mention token); three
-// questions to ask of it on a wash of its colour (connector-hero.tsx); what
-// it is for, the workflows that use it and a strip of its few facts
-// (connector-information.tsx). The sidebar leads back to
+// from, what it reaches and any warning state, and its actions (when healthy,
+// a green Connected pill that morphs to Disconnect on hover/focus when this
+// person may disconnect); three questions to ask of it on a wash of its
+// colour (connector-hero.tsx); what it is for, the workflows that use it and
+// a strip of its few facts (connector-information.tsx). The sidebar leads back to
 // Connectors, so the column has no way back of its own. Its settings
 // (`?tab=settings`, from Settings in the head), under the way back to the
 // overview: a row for each account (who connected it and when, who can use it, where
@@ -66,30 +94,120 @@ const styles = stylex.create({
   back: { justifySelf: "start", marginInlineStart: `calc(-1 * ${space["3"]})` },
 });
 
-/** Try now, where it works and the chat is on the page: its name in the chat's box, a token to go on from. */
-const TryNow = ({ integration }: { integration: Integration }) => {
+/**
+ * Connected status pill in the head when every connection works: a calm green pill for people who
+ * cannot disconnect, and an interactive Connected → Disconnect button when they can (opening the
+ * confirmation dialog directly for one removable account, or a chooser first when there are several).
+ */
+const ConnectedControl = ({
+  integration,
+  identity,
+  state,
+}: {
+  integration: Integration;
+  identity: Identity;
+  state: AppState | undefined;
+}) => {
   const { t } = useLingui();
-  const askAbout = useAskAbout(integration);
-  const works = integration.connections.some(
-    ({ status }) => status === "active"
-  );
-  if (askAbout === undefined || !works) {
+  const words = useAppIntegrationWords();
+  const [picking, setPicking] = useState(false);
+  const [chosen, setChosen] = useState<ListedConnection>();
+  if (state !== "works") {
     return null;
   }
+  const removable = integration.connections.filter((each) =>
+    mayDisconnect(each, identity)
+  );
+  const [first] = removable;
+  if (first === undefined) {
+    return (
+      <ConnectedButton
+        connectedLabel={words.works}
+        disconnectLabel={words.disconnect}
+      />
+    );
+  }
+  const target = chosen ?? first;
   return (
-    <Button
-      onClick={() => {
-        askAbout("");
-      }}
-      size="sm"
-    >
-      <Icon icon={SparklesIcon} />
-      {t`Try now`}
-    </Button>
+    <>
+      <ConnectedButton
+        connectedLabel={words.works}
+        disconnectLabel={words.disconnect}
+        onDisconnect={() => {
+          if (removable.length === 1) {
+            setChosen(first);
+          } else {
+            setPicking(true);
+          }
+        }}
+      />
+      {removable.length > 1 ? (
+        <Dialog onOpenChange={setPicking} open={picking}>
+          <DialogContent>
+            <DialogHeader>
+              <DialogTitle>
+                {t`Disconnect ${ph({ label: integration.name })}`}
+              </DialogTitle>
+              <DialogDescription>
+                {t`Choose which account to disconnect.`}
+              </DialogDescription>
+            </DialogHeader>
+            <DialogBody>
+              <ItemGroup aria-label={words.connectedAccounts(removable.length)}>
+                {removable.map((connection, index) => (
+                  <Fragment key={connection.id}>
+                    {index > 0 ? <ItemSeparator /> : null}
+                    <Item size="xs">
+                      <ItemContent>
+                        <ItemTitle>
+                          {connection.accountName ?? integration.name}
+                        </ItemTitle>
+                        <ItemDescription>
+                          {connection.scope === "shared"
+                            ? words.forEveryone
+                            : words.forYou}
+                        </ItemDescription>
+                      </ItemContent>
+                      <ItemActions>
+                        <Button
+                          aria-label={t`Disconnect ${ph({ label: connectionLabel(connection, integration) })}`}
+                          onClick={() => {
+                            setPicking(false);
+                            setChosen(connection);
+                          }}
+                          size="sm"
+                          variant="outline"
+                        >
+                          {words.disconnect}
+                        </Button>
+                      </ItemActions>
+                    </Item>
+                  </Fragment>
+                ))}
+              </ItemGroup>
+            </DialogBody>
+            <DialogFooter>
+              <DialogClose>{words.close}</DialogClose>
+            </DialogFooter>
+          </DialogContent>
+        </Dialog>
+      ) : null}
+      <DisconnectDialog
+        connection={target}
+        label={connectionLabel(target, integration)}
+        last={!integration.listed && integration.connections.length === 1}
+        onOpenChange={(open) => {
+          if (!open) {
+            setChosen(undefined);
+          }
+        }}
+        open={chosen !== undefined}
+      />
+    </>
   );
 };
 
-/** The line under an app's name: its facts, then how its connection stands, dot-separated. */
+/** The line under an app's name: its facts, plus any attention state (healthy "Connected" lives in the head action pill). */
 const ConnectorMetaLine = ({
   integration,
   state,
@@ -100,6 +218,7 @@ const ConnectorMetaLine = ({
 }) => {
   const words = useAppIntegrationWords();
   const metaOf = useConnectorMeta();
+  const showState = state !== undefined && state !== "works";
   return (
     <>
       {metaOf(integration).map((fact, index) => (
@@ -108,12 +227,12 @@ const ConnectorMetaLine = ({
           <span>{fact}</span>
         </Fragment>
       ))}
-      {state === undefined ? null : (
+      {showState ? (
         <>
           <span aria-hidden="true">·</span>
           <StateWord state={state} words={words} />
         </>
-      )}
+      ) : null}
     </>
   );
 };
@@ -355,7 +474,13 @@ export const IntegrationAppPage = ({
             state={app.connection?.state}
           />
         }
-        primary={<TryNow integration={integration} />}
+        primary={
+          <ConnectedControl
+            identity={identity}
+            integration={integration}
+            state={app.connection?.state}
+          />
+        }
         app={shown}
         editable={
           chosen === undefined

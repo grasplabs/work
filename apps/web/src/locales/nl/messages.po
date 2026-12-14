@@ -5699,6 +5699,10 @@ msgstr "Kies wat Grasp in {app} mag doen en vul daarna de sleutel in."
 msgid "Choose what Grasp may do in {app}, then sign in there."
 msgstr "Kies wat Grasp in {app} mag doen en meld je daarna daar aan."
 
+#: src/connections/app-page.tsx
+msgid "Choose which account to disconnect."
+msgstr "Kies welk account je wilt ontkoppelen."
+
 #: src/agents/new-agent.tsx
 msgid "Choose which workspace connections and permissions it may use."
 msgstr "Kies welke werkruimte-koppelingen en rechten hij mag gebruiken."
@@ -7667,6 +7671,7 @@ msgstr "Een concept weggegooid"
 msgid "Disconnect"
 msgstr "Ontkoppelen"
 
+#: src/connections/app-page.tsx
 #: src/connections/connection-list.tsx
 msgid "Disconnect {label}"
 msgstr "{label} ontkoppelen"
@@ -24562,10 +24567,6 @@ msgstr "Probeer een andere rol"
 #: src/brain/skill-doc-dialog.tsx
 msgid "Try in chat"
 msgstr "Probeer in chat"
-
-#: src/connections/app-page.tsx
-msgid "Try now"
-msgstr "Nu proberen"
 
 #: src/brain/brain-overview.tsx
 msgid "Try other words, or clear the search."
