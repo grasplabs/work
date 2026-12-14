@@ -91,8 +91,8 @@ import { PillTabs } from "../frame/pill-tabs.tsx";
 import { loadFromCore } from "../load-from-core.tsx";
 import type { Loaded } from "../load-from-core.tsx";
 
-// Connectors: what Grasp can reach, as one calm column. Its head says what
-// the page is for, with the search and Request app at its end (an admin's
+// Connectors: what Grasp can reach, as one calm column. Its head holds the
+// title, with the search and Request app at its end (an admin's
 // Add menu in its place: a connector by URL, or a request); under it the quiet pills that narrow it to what is
 // connected, what the company connects, or what each person connects
 // (`?show=`). Then what is connected (what needs someone first), the apps
@@ -137,7 +137,7 @@ const step = 80;
 const PHONE = "@container page-header (width < 40rem)";
 
 const styles = stylex.create({
-  // The column: the page's full width, so the connectors stand three or four to a line.
+  // The column: the page's full width, so the connectors stand one or two to a line.
   column: {
     display: "grid",
     gap: space["7"],
@@ -896,7 +896,6 @@ const Integrations = () => {
               </div>
             }
             breadcrumb={kind === undefined ? undefined : <BackToAll />}
-            description={t`Connect the tools your work runs on, so Grasp can read and act across them.`}
             size="sm"
             title={kind ?? t`Connectors`}
           />

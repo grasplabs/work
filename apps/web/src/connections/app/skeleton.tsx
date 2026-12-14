@@ -286,6 +286,7 @@ export const PageSkeletonIntegrations = ({
   >
     <PageHeader
       style={calmPageStyles.heading}
+      size="sm"
       title=""
       loadingLines={0}
       loading
