@@ -16,7 +16,7 @@ import { createWorkflowResource } from "../src/workflow-resources.ts";
 import { runEngine } from "../src/workflows/engine.ts";
 import { eventTypeKey } from "../src/workflows/event-envelopes.ts";
 import { admitRunEvent } from "../src/workflows/run-events.ts";
-import { readAnything } from "../src/workflows/run-evidence.ts";
+import { readAnythingOf } from "../src/workflows/run-evidence.ts";
 import type { HostedSealedRun } from "../src/workflows/sealed-run.ts";
 import { allEvents } from "./audit-events.ts";
 import { endLiveResourceRuns } from "./json-workflow-apps.ts";
@@ -548,9 +548,10 @@ describe("a workflow/1 event wait's generated code on the run host", () => {
     // A page's send of an App that holds no source.
     await admitRunEvent(env, event(fromTheApp, fromApp), app.id);
 
+    const read = await readAnythingOf(env, [fromOutside, fromTheApp]);
     expect({
-      outside: await readAnything(env, fromOutside),
-      app: await readAnything(env, fromTheApp),
+      outside: read.has(fromOutside),
+      app: read.has(fromTheApp),
     }).toStrictEqual({ outside: true, app: false });
   });
 

@@ -24,10 +24,11 @@ import type {
   EmbedReply,
   Embedders,
   ModelRole,
-  HandOvers,
+  HandOverResult,
   ModelTrouble,
   OverdueWork,
   ProposalSources,
+  SourceId,
   WorkErrorCode,
   WorkOverview,
   WorkPriority,
@@ -43,7 +44,8 @@ export { WorkError } from "./work-error.ts";
 // it; the store sets no alarm of its own.
 //
 // Items run in order of their class (`workPriorities`), oldest first,
-// 4 at once, at most 2 of one connection, never two of one kind and key
+// 4 at once (a kind that runs in pages, a page of it as one: `page`), at
+// most 2 of one connection, never two of one kind and key
 // (but for an item an erasure stopped, whose handler may still run on:
 // `stopWorkOn`); a
 // newer item of a kind and key replaces one waiting or parked. An item's
@@ -254,10 +256,10 @@ export interface WorkContext {
    */
   contextTokens: number | null;
   /**
-   * The host's side of hand-overs (contract.ts `HandOvers`): the shared
-   * store's tick only, as hand-overs are queued there alone.
+   * The host's side of hand-overs (`ItemHandOvers`): the shared store's
+   * tick only, as hand-overs are queued there alone.
    */
-  handOvers?: HandOvers;
+  handOvers?: ItemHandOvers;
   /**
    * The person whose own store this is, by its name; undefined in the
    * shared store. What an export of it may hold (exports.ts `ExportScope`).
@@ -296,6 +298,16 @@ export interface WorkContext {
 }
 
 /**
+ * The host's side of hand-overs as one item asks it, for its own source:
+ * the store sends the asks of a page's items to the host together
+ * (store.ts `pagedHandOvers`, contract.ts `HandOvers`). Throws for an
+ * item to try again.
+ */
+export interface ItemHandOvers {
+  handOver: (source: SourceId) => Promise<HandOverResult>;
+}
+
+/**
  * What a tick works with of its host: its model, its embedders, its
  * bucket and its side of hand-overs.
  */
@@ -305,7 +317,7 @@ export interface WorkHost {
   bucket: BrainBucket;
   contextTokens: number | null;
   /** The shared store's tick only (`WorkContext.handOvers`). */
-  handOvers?: HandOvers;
+  handOvers?: ItemHandOvers;
   /** A person's own store's tick only (`WorkContext.owner`). */
   owner?: string;
   /** A person's own store's alarm only (`WorkContext.proposalSources`). */
@@ -320,6 +332,17 @@ export interface WorkDefinition<Payload> {
   payload: z.ZodType<Payload>;
   /** How long one attempt may take: `workItemTimeMs`, or less. */
   timeLimitMs?: number;
+  /**
+   * Most items of this kind claimed together as one page (1, the
+   * default: one at a time), for a kind whose items each ask the host for
+   * the same few things, which a page asks once: a page takes one of the
+   * queue's 4 places. Only items of no connection, and never an
+   * interrupted one, which runs alone. Each item of a page is still its
+   * own: its own attempt, signal, time and outcome. They start in one
+   * turn, so what they ask the host in their first turn can go as one
+   * call (store.ts `pagedHandOvers`).
+   */
+  page?: number;
   /**
    * Does one item's work. It must be safe to run twice or more: an
    * attempt the object stopped in the middle of, that ran out of time, or
@@ -373,6 +396,7 @@ export class WorkWaitsError extends Error {
 /** A defined kind, its payload's type erased. */
 interface Runner {
   timeLimitMs: number;
+  page: number;
   run: (payload: unknown, context: WorkContext) => Promise<void>;
 }
 
@@ -387,18 +411,22 @@ const runners = new Map<string, Runner>();
 export const defineWork = <Payload>(
   definition: WorkDefinition<Payload>
 ): WorkDefinition<Payload> => {
-  const { kind, timeLimitMs = workItemTimeMs } = definition;
+  const { kind, timeLimitMs = workItemTimeMs, page = 1 } = definition;
   if (!kindPattern.test(kind) || kind.length > kindMaxLength) {
     throw new Error(`Not a kind of work: ${kind}`);
   }
   if (timeLimitMs <= 0 || timeLimitMs > workItemTimeMs) {
     throw new Error(`Not a time limit of work: ${timeLimitMs}`);
   }
+  if (!Number.isInteger(page) || page < 1) {
+    throw new Error(`Not a page of work: ${page}`);
+  }
   if (runners.has(kind)) {
     throw new Error(`Work of kind ${kind} is defined already`);
   }
   runners.set(kind, {
     timeLimitMs,
+    page,
     run: async (payload, context) => {
       const parsed = definition.payload.safeParse(payload);
       if (!parsed.success) {
@@ -699,6 +727,37 @@ LIMIT ?3`;
 const nextOfNoneSql = nextOf("none");
 const nextOfOneSql = nextOf("one");
 
+/**
+ * The first `?3` due items of kind `?2` and no connection, but those the
+ * JSON list `?4` names by ID: the rest of a page (`withPages`).
+ */
+const restOfPageSql = `
+SELECT ${claimedColumns} FROM work_items AS w
+WHERE ${waitingRow} AND connection IS NULL AND kind = ?2
+  AND not_before <= ?1 AND ${keyIdle}
+  AND id NOT IN (SELECT value FROM json_each(?4))
+ORDER BY priority, id
+LIMIT ?3`;
+
+/** How many items of `kind` one page holds (`WorkDefinition.page`). */
+const pageOf = (kind: string): number => runners.get(kind)?.page ?? 1;
+
+/**
+ * The queue's places `items` take: one each, but for a kind that runs in
+ * pages, as many as the full pages its items make (`page`).
+ */
+const placesOf = (items: Iterable<{ kind: string }>): number => {
+  const counts = new Map<string, number>();
+  for (const { kind } of items) {
+    counts.set(kind, (counts.get(kind) ?? 0) + 1);
+  }
+  let places = 0;
+  for (const [kind, each] of counts) {
+    places += Math.ceil(each / pageOf(kind));
+  }
+  return places;
+};
+
 /** A parked item that comes back by itself (rule 5), `?2` the most parks. */
 const returnsParked = "parked_at IS NOT NULL AND parks < ?2";
 
@@ -708,6 +767,7 @@ UPDATE work_items SET parked_at = NULL, attempts = 0, not_before = 0
 WHERE ${returnsParked} AND parked_at <= ?1`;
 
 interface RunningRow extends Record<string, SqlStorageValue> {
+  kind: string;
   connection: string | null;
   interrupted: number;
 }
@@ -807,6 +867,44 @@ const pick = (
 };
 
 /**
+ * `heads`, each of a kind that runs in pages (`page`) followed by more of
+ * its kind's due items of no connection, to fill its page: never one
+ * claimed already, nor one whose key a handler left running past its time
+ * holds.
+ */
+const withPages = (
+  storage: DurableObjectStorage,
+  state: WorkState,
+  now: number,
+  heads: readonly Claimed[]
+): Claimed[] => {
+  const taken = new Set(heads.map(({ id }) => id));
+  const claimed: Claimed[] = [];
+  for (const head of heads) {
+    claimed.push(head);
+    const page = pageOf(head.kind);
+    if (page > 1 && head.connection === null) {
+      const rest = storage.sql
+        .exec<Claimed>(
+          restOfPageSql,
+          now,
+          head.kind,
+          page - 1 + state.zombies.size,
+          JSON.stringify([...taken])
+        )
+        .toArray()
+        .filter((row) => !state.zombies.has(zombieOf(row)))
+        .slice(0, page - 1);
+      for (const row of rest) {
+        taken.add(row.id);
+        claimed.push(row);
+      }
+    }
+  }
+  return claimed;
+};
+
+/**
  * The cost of a claim: one index lookup per connection with items
  * waiting (`connectionsSql`, `pick`), whatever their backlogs. Measured
  * flat for one connection with 20,000 items; hundreds of connections with
@@ -831,7 +929,7 @@ const claim = (
   storage.sql.exec(returnParkedSql, now - workParkedMs, workParksMax);
   const running = storage.sql
     .exec<RunningRow>(
-      "SELECT connection, interrupted FROM work_items WHERE running = 1"
+      "SELECT kind, connection, interrupted FROM work_items WHERE running = 1"
     )
     .toArray();
   if (running.some(({ interrupted }) => interrupted === 1)) {
@@ -841,8 +939,14 @@ const claim = (
   let claimed: Claimed[] = [];
   if (alone === undefined || state.zombies.has(zombieOf(alone))) {
     // A handler left running past its time still holds its slot.
-    const free = workAtOnce - running.length - state.zombies.size;
-    claimed = pick(storage, state, now, free, running);
+    const free =
+      workAtOnce - placesOf(running) - placesOf(state.zombies.values());
+    claimed = withPages(
+      storage,
+      state,
+      now,
+      pick(storage, state, now, free, running)
+    );
   } else if (running.length === 0 && state.zombies.size === 0) {
     // Alone: not even beside a handler left running past its time.
     claimed = [alone];
@@ -1320,7 +1424,7 @@ const runItem = async (
     await handled;
     state.zombies.delete(zombie);
   })();
-  if (state.zombies.size >= workAtOnce) {
+  if (placesOf(state.zombies.values()) >= workAtOnce) {
     // Handlers that ignored their signal hold every slot. Their rows are
     // settled, and on disk before the restart lands: it ends them and
     // loses nothing.

@@ -38,6 +38,7 @@ import { brainHandOvers, personErasures } from "../src/db/core/schema.ts";
 import { statementsWithin } from "../src/db/d1.ts";
 import { inJurisdiction } from "../src/durable-objects.ts";
 import { shareWorkflowResource } from "../src/workflow-members.ts";
+import { countedWork } from "../src/workflows/clock-batch.ts";
 import { sweepWorkflowStartDetails } from "../src/workflows/retention.ts";
 import { allEvents, loggedEvents } from "./audit-events.ts";
 import { textOf } from "./brain-next-surfaces.ts";
@@ -167,14 +168,17 @@ const answerLostOnce = (
   return {
     lost,
     producers: {
-      attempt: async (source) => {
-        const attempt = await core.attempt(source);
+      attempt: async (sources) => {
+        const page = await core.attempt(sources);
         return {
-          ...attempt,
-          ended: async (outcome) => {
-            await attempt.ended(outcome);
-            if (!lost.has(source.id)) {
-              lost.add(source.id);
+          ...page,
+          ended: async (ends) => {
+            await page.ended(ends);
+            const answered = ends.flatMap(({ at }) => sources[at]?.id ?? []);
+            if (answered.some((id) => !lost.has(id))) {
+              for (const id of answered) {
+                lost.add(id);
+              }
               throw new Error("The answer was lost");
             }
           },
@@ -197,13 +201,13 @@ const betweenReadAndWrite = (
   const core = producersOf(into);
   let ran = false;
   return {
-    attempt: async (source) => {
-      const attempt = await core.attempt(source);
-      if (source.id === id && !ran) {
+    attempt: async (sources) => {
+      const page = await core.attempt(sources);
+      if (sources.some((source) => source.id === id) && !ran) {
         ran = true;
         await between();
       }
-      return attempt;
+      return page;
     },
   };
 };
@@ -324,6 +328,26 @@ const endedRun = async (
   const { runId } = await start(by, workflow.id);
   await ended(by, workflow.id, runId);
   return runId ?? "";
+};
+
+/** `count` runs of one new workflow `by` publishes, each ended: their ids. */
+const endedRuns = async (
+  by: Awaited<ReturnType<typeof builder>>,
+  count: number
+): Promise<string[]> => {
+  const workflow = await published(
+    by,
+    definitionOf([idleStep], { value: { status: word() } })
+  );
+  const ids: string[] = [];
+  for (let at = 0; at < count; at += 1) {
+    // oxlint-disable-next-line no-await-in-loop -- one run after the other
+    const { runId } = await start(by, workflow.id);
+    // oxlint-disable-next-line no-await-in-loop -- one run after the other
+    await ended(by, workflow.id, runId);
+    ids.push(runId ?? "");
+  }
+  return ids;
 };
 
 /** Puts the noted hand-overs on the Brain's queue, as the clock does. */
@@ -863,22 +887,25 @@ describe("how a hand-over fails closed", () => {
     const blank: Producers = {
       attempt: async (asked) => {
         await Promise.resolve();
-        reads.push(asked.id);
+        reads.push(...asked.map(({ id }) => id));
         return {
-          handed: {
-            kind: "source",
-            change: "v1",
-            text: " \n\t ",
-            whenTooLarge: "\n",
-            readers: { kind: "everyone" },
-          },
-          started: async () => {
+          handed: asked.map(() => ({
+            status: "fulfilled",
+            value: {
+              kind: "source",
+              change: "v1",
+              text: " \n\t ",
+              whenTooLarge: "\n",
+              readers: { kind: "everyone" },
+            },
+          })),
+          started: async (at) => {
             await Promise.resolve();
-            return true;
+            return at.map(() => true);
           },
-          ended: async (outcome) => {
+          ended: async (page) => {
             await Promise.resolve();
-            ends.push(outcome);
+            ends.push(...page.map(({ outcome }) => outcome));
           },
         };
       },
@@ -1134,9 +1161,12 @@ describe("how a hand-over fails closed", () => {
       env,
       later(),
       betweenReadAndWrite(env, missing, async () => {
-        const other = await producersOf(env).attempt(source);
-        if (other.handed.kind === "gone") {
-          await other.ended({ kind: "skipped", reason: other.handed.skipped });
+        const other = await producersOf(env).attempt([source]);
+        const [read] = other.handed;
+        if (read?.status === "fulfilled" && read.value.kind === "gone") {
+          await other.ended([
+            { at: 0, outcome: { kind: "skipped", reason: read.value.skipped } },
+          ]);
         }
       })
     );
@@ -1633,6 +1663,83 @@ describe("a hand-over whose note keeps failing", () => {
         },
         noted: { open: [refusedRun], unrelayed: [refusedRun] },
       },
+    });
+  });
+});
+
+/** One tick's queries, as D1 charges an invocation (drains at their most), handing `count` runs over. */
+const spentOn = async (count: number) => {
+  const runner = await builder();
+  const ids = await endedRuns(runner, count);
+  await relayNow();
+  const { counted, spent } = countedWork(env);
+  await tick(counted, later());
+  return {
+    spent: spent(),
+    ended: await Promise.all(ids.map(async (id) => await outcomesFor(id))),
+  };
+};
+
+describe("a page of hand-overs", () => {
+  it("hands a page of runs over in the database queries of the page, not a few of each run's", async () => {
+    // Nothing earlier left waiting: the ticks below count their own page.
+    await handOverNow();
+    const one = await spentOn(1);
+    const page = await spentOn(8);
+
+    expect({
+      ended: page.ended,
+      // Seven runs more cost fewer queries than seven: none of their own.
+      moreThanOne: page.spent - one.spent < 7,
+    }).toStrictEqual({
+      ended: page.ended.map(() => [
+        "brain.source.handover_started",
+        "brain.source.handed_over",
+      ]),
+      moreThanOne: true,
+    });
+  });
+
+  it("ends each run of a page on its own: one whose person's erasure began as the page was read is refused and its key closed, the other handed over", async () => {
+    const [keeps, leaves] = await Promise.all([builder(), builder()]);
+    const said = word();
+    const kept = await endedRun(keeps, said);
+    const erased = await endedRun(leaves, said);
+    await relayNow();
+    // Core's record of one person's erasure lands once the page read both
+    // runs, before it records their starts and adds them.
+    await tick(
+      {
+        ...env,
+        DB: racing(env.DB, auditWrite, async () => {
+          await erasureRecorded(leaves.userId);
+        }),
+      },
+      later()
+    );
+    const closed = await keyStatesOf(
+      { producer: "run", id: erased },
+      leaves.userId
+    );
+    const outcomes = {
+      kept: await outcomesFor(kept),
+      erased: await endingsFor(erased),
+    };
+    await Promise.allSettled([
+      erasePerson(env, { personId: leaves.userId, reason: "person_erased" }),
+    ]);
+
+    expect({
+      outcomes,
+      closed,
+      recalled: await recalled(keeps.userId, said),
+    }).toStrictEqual({
+      outcomes: {
+        kept: ["brain.source.handover_started", "brain.source.handed_over"],
+        erased: ["brain.source.handover_refused:erased"],
+      },
+      closed: { shared: "erased", own: "erased" },
+      recalled: [{ source: { producer: "run", id: kept }, version: 1 }],
     });
   });
 });

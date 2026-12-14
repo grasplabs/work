@@ -477,9 +477,9 @@ describe("erasing a source", { timeout: 120_000 }, () => {
         },
       },
       handOvers: {
-        handOver: async () => {
+        handOver: async (sources) => {
           await Promise.resolve();
-          return { kind: "nothing" };
+          return sources.map(() => ({ kind: "nothing" as const }));
         },
       },
       contextTokens: null,

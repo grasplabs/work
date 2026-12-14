@@ -1383,16 +1383,36 @@ export const handOverResultSchema = z.discriminatedUnion("kind", [
 ]);
 export type HandOverResult = z.infer<typeof handOverResultSchema>;
 
+/**
+ * Most hand-overs the host is asked for at once (`HandOvers.handOver`): a
+ * page of the queue's items, claimed together, so the host reads and
+ * writes what they need once a page rather than once each.
+ */
+export const handOversPerPage = 25;
+
+/**
+ * How the host answers for one source of a page: how it ended
+ * (`HandOverResult`), or `failed`, worth trying again (a store out of
+ * reach, an audit write that failed, the store restoring an export),
+ * which tries that item alone again.
+ */
+export const handOverAnswerSchema = z.discriminatedUnion("kind", [
+  ...handOverResultSchema.options,
+  z.strictObject({ kind: z.literal("failed") }),
+]);
+export type HandOverAnswer = z.infer<typeof handOverAnswerSchema>;
+
 /** The host's side of hand-overs, as the shared store's work uses it. */
 export interface HandOvers {
   /**
-   * Hands `source` over as the host's records hold it now, and says how
-   * it ended (`HandOverResult`). Throws only for a failure worth trying
-   * again (a store out of reach, an audit write that failed, the store
-   * restoring an export): never refused for a restore, which would settle
-   * it. Safe to repeat.
+   * Hands each of `sources` (a page: at most `handOversPerPage`, no key
+   * twice) over as the host's records hold it now, and answers for each,
+   * in their order (`HandOverAnswer`): how it ended, or `failed`. Never
+   * refused for a restore, which would settle it. Throws only for a
+   * failure of the whole page, which tries each of its items again. Safe
+   * to repeat.
    */
-  handOver: (source: SourceId) => Promise<HandOverResult>;
+  handOver: (sources: SourceId[]) => Promise<HandOverAnswer[]>;
 }
 
 /**

@@ -214,7 +214,7 @@ export const memoryEvidenceOfRuns = async (
  * from its kept state, where without any pin it would read as having read
  * nothing. No real pin names an empty source. It is kept and released as
  * the pins it replaced were (retention.ts), and counts as evidence like
- * them (`readAnything`).
+ * them (`readAnythingOf`).
  */
 export const erasedChatPin = {
   sourceId: "",
@@ -238,7 +238,7 @@ export const outsideTakenSql = (runs: SQL): SQL =>
       AND NOT EXISTS (SELECT 1 FROM ${triggerResources} WHERE ${triggerResources.id} = ${workflowStartReceipts.invokerId} AND ${triggerResources.kind} = 'schedule')))`;
 
 /**
- * Whether run `runId` keeps any evidence of what it read: a version its
+ * Of runs `runIds`, those that keep any evidence of what they read: a version its
  * recalls were handed, a memory its entity reads rested on (GRA-1985),
  * what the chat that started it had read (`runChatSources`), or so does a
  * run whose kept state it started from (`runStateWriters`, one hop); or
@@ -251,22 +251,25 @@ export const outsideTakenSql = (runs: SQL): SQL =>
  * state it starts from took such in (resource-runs.ts `runAdmitted`), so
  * the mark follows kept state from run to run however long the chain.
  * Its result may then carry a third party's words, which the Brain would
- * hand on to its person's chats as the company's own. One statement.
+ * hand on to its person's chats as the company's own. One statement
+ * however many, the list bound as one value.
  */
-export const readAnything = async (
+export const readAnythingOf = async (
   env: Env,
-  runId: string
-): Promise<boolean> => {
-  const [row] = await drizzle(env.DB).all<{ read: number }>(
-    sql`WITH read_by(id) AS (SELECT ${runId}
-        UNION SELECT writer_run_id FROM run_state_writers WHERE run_id = ${runId})
-      SELECT (EXISTS (SELECT 1 FROM run_brain_versions WHERE run_id IN (SELECT id FROM read_by))
-      OR EXISTS (SELECT 1 FROM run_brain_memories WHERE run_id IN (SELECT id FROM read_by))
-      OR EXISTS (SELECT 1 FROM run_chat_sources WHERE run_id IN (SELECT id FROM read_by))
-      OR EXISTS (SELECT 1 FROM ${workflowResourceRuns} WHERE ${workflowResourceRuns.id} = ${runId} AND ${workflowResourceRuns.capturedAt} IS NOT NULL)
-      OR ${outsideTakenSql(sql`SELECT id FROM read_by`)}) AS read`
+  runIds: readonly string[]
+): Promise<Set<string>> => {
+  // Each run itself and the runs whose kept state it started from.
+  const readBy = sql`SELECT runs.value
+    UNION SELECT writer_run_id FROM run_state_writers WHERE run_id = runs.value`;
+  const rows = await drizzle(env.DB).all<{ id: string }>(
+    sql`SELECT runs.value AS id FROM json_each(${JSON.stringify(runIds)}) AS runs
+      WHERE EXISTS (SELECT 1 FROM run_brain_versions WHERE run_id IN (${readBy}))
+      OR EXISTS (SELECT 1 FROM run_brain_memories WHERE run_id IN (${readBy}))
+      OR EXISTS (SELECT 1 FROM run_chat_sources WHERE run_id IN (${readBy}))
+      OR EXISTS (SELECT 1 FROM ${workflowResourceRuns} WHERE ${workflowResourceRuns.id} = runs.value AND ${workflowResourceRuns.capturedAt} IS NOT NULL)
+      OR ${outsideTakenSql(readBy)}`
   );
-  return row?.read === 1;
+  return new Set(rows.map(({ id }) => id));
 };
 
 /**
@@ -286,7 +289,7 @@ export const stateWritersOfRuns = async (env: Env, runIds: readonly string[]) =>
 /**
  * Marks run `runId` as one that kept a read through a connection in its
  * person's own Brain store (GRA-1828), before that read is written, so
- * `readAnything` holds for it from then on. Not a pin: what it kept is
+ * `readAnythingOf` holds for it from then on. Not a pin: what it kept is
  * that person's alone, and the checks of what a run read (resource-reads.ts)
  * read as the company. Throws when the mark isn't kept (an ended run's row
  * takes no change): the read is then kept nowhere.
@@ -319,7 +322,7 @@ export const outsideMarked = async (
 
 /**
  * Marks run `runId` as one that took in what came from outside the
- * company (`readAnything`): before a read through a connection is made,
+ * company (`readAnythingOf`): before a read through a connection is made,
  * and before an App's answer or an event from outside reaches it, so
  * the mark is kept before anything it brought can be. Set once, by this
  * act alone, on any run that hasn't ended (`unended`: a paused run too,

@@ -44,9 +44,9 @@ import { workAttemptsMax } from "../src/work.ts";
 
 /** No hand-overs: these tests hand nothing over. */
 const noHandOvers: HandOvers = {
-  handOver: async () => {
+  handOver: async (sources) => {
     await Promise.resolve();
-    return { kind: "nothing" };
+    return sources.map(() => ({ kind: "nothing" as const }));
   },
 };
 

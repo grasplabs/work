@@ -115,9 +115,9 @@ const quietAsk: AskModel = async () => {
 
 /** No side of hand-overs: a person's own store queues none. */
 const noHandOvers: HandOvers = {
-  handOver: async () => {
+  handOver: async (sources) => {
     await Promise.resolve();
-    return { kind: "nothing" };
+    return sources.map(() => ({ kind: "nothing" as const }));
   },
 };
 

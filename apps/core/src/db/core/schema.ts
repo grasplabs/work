@@ -4458,7 +4458,7 @@ export const workflowResourceRuns = sqliteTable(
      * When it first kept something it read through a connection in its
      * person's own Brain store (connection-capture.ts `captureRunRead`),
      * set before the Brain is written: such a run hands over only how it
-     * ended (run-evidence.ts `readAnything`), never a second copy that
+     * ended (run-evidence.ts `readAnythingOf`), never a second copy that
      * would outlive the capture's erasure. Null for a run that kept none.
      */
     capturedAt: timestamp("captured_at"),
@@ -4467,7 +4467,7 @@ export const workflowResourceRuns = sqliteTable(
      * (run-evidence.ts `markOutsideData`): a read through a connection,
      * an answer of an App that may hold such data, or an event from
      * outside. Set before what came in reaches the run; such a run hands
-     * over only how it ended (`readAnything`). Null for a run that took
+     * over only how it ended (`readAnythingOf`). Null for a run that took
      * in none.
      */
     outsideDataAt: timestamp("outside_data_at"),

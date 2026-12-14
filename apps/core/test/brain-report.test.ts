@@ -939,9 +939,9 @@ describe("the Brain's actions when the store throws", () => {
 /** The host's model, as the store's own tick asks it: it answers, and holds nothing. */
 /** No hand-overs: these tests hand nothing over. */
 const noHandOvers: HandOvers = {
-  handOver: async () => {
+  handOver: async (sources) => {
     await Promise.resolve();
-    return { kind: "nothing" };
+    return sources.map(() => ({ kind: "nothing" as const }));
   },
 };
 

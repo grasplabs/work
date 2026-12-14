@@ -29,8 +29,9 @@ import {
   exportRequestSchema,
   fileGraceMs,
   isInGroup,
+  handOverAnswerSchema,
   handOverRequestSchema,
-  handOverResultSchema,
+  handOversPerPage,
   isWholeKey,
   memoriesRequestSchema,
   newEventsSchema,
@@ -127,6 +128,7 @@ import type {
   ErasureLookup,
   ErasureStatus,
   HandOverRequest,
+  HandOverResult,
   HandOvers,
   WorkRequest,
   NewInstructions,
@@ -289,6 +291,7 @@ import {
   workOverview,
   workTick,
 } from "./work.ts";
+import type { ItemHandOvers } from "./work.ts";
 import { listWritten, retireWritten } from "./written.ts";
 
 /** What a person's own store's alarm works with (`BrainStore.alarmHost`). */
@@ -329,6 +332,71 @@ const checked = <T>(schema: z.ZodType<T>, input: unknown): T => {
     throw new Error(`The Brain refused it: ${z.prettifyError(result.error)}`);
   }
   return result.data;
+};
+
+/** One item's ask of a page (`pagedHandOvers`), and how it is answered. */
+interface PageAsk {
+  source: SourceId;
+  resolve: (result: HandOverResult) => void;
+  reject: (error: unknown) => void;
+}
+
+/**
+ * Asks `host` for the hand-overs of `asks`, as one page, and answers each:
+ * how it ended, or an error for an item the host failed (`failed`), or
+ * for every item of a page the host failed whole or answered with what
+ * isn't an answer for each: tried again.
+ */
+const askPage = async (
+  host: HandOvers,
+  asks: readonly PageAsk[]
+): Promise<void> => {
+  try {
+    const answers = checked(
+      handOverAnswerSchema.array().length(asks.length),
+      await host.handOver(asks.map(({ source }) => source))
+    );
+    for (const [at, ask] of asks.entries()) {
+      const answer = answers[at];
+      if (answer === undefined || answer.kind === "failed") {
+        ask.reject(new Error("The host failed this hand-over"));
+      } else {
+        ask.resolve(answer);
+      }
+    }
+  } catch (error) {
+    for (const ask of asks) {
+      ask.reject(error);
+    }
+  }
+};
+
+/**
+ * The host's side of hand-overs as the queue's items ask it, one source
+ * each (work.ts `ItemHandOvers`): what is asked in one turn, as a page's
+ * items ask as they start together (work.ts `WorkDefinition.page`), goes
+ * to the host as one page, at most `handOversPerPage` a call.
+ */
+const pagedHandOvers = (host: HandOvers): ItemHandOvers => {
+  let asked: PageAsk[] = [];
+  const send = () => {
+    const asks = asked;
+    asked = [];
+    for (let at = 0; at < asks.length; at += handOversPerPage) {
+      void askPage(host, asks.slice(at, at + handOversPerPage));
+    }
+  };
+  return {
+    handOver: async (source) => {
+      const { promise, resolve, reject } =
+        Promise.withResolvers<HandOverResult>();
+      if (asked.length === 0) {
+        queueMicrotask(send);
+      }
+      asked.push({ source, resolve, reject });
+      return await promise;
+    },
+  };
 };
 
 /** How long sweeping waits after a sweep that timed out or failed. */
@@ -1713,15 +1781,7 @@ export class BrainStore extends DurableObject<BrainStoreEnv> {
           : { proposalSources }),
         ...(handOvers === undefined || this.#kind.kind !== "shared"
           ? {}
-          : {
-              handOvers: {
-                handOver: async (source) =>
-                  checked(
-                    handOverResultSchema,
-                    await handOvers.handOver(source)
-                  ),
-              },
-            }),
+          : { handOvers: pagedHandOvers(handOvers) }),
       },
       tickAt
     );

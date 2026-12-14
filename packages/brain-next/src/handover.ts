@@ -1,6 +1,6 @@
 import { z } from "zod";
 
-import { sourceIdSchema } from "./contract.ts";
+import { handOversPerPage, sourceIdSchema } from "./contract.ts";
 import type {
   HandOverPriority,
   HandOverRequest,
@@ -14,7 +14,7 @@ import { defineWork, enqueueWork } from "./work.ts";
 // of adding, which picks the store its readers belong in, so nothing of it
 // is read or written here. The host's answer (`HandOverResult`: added,
 // nothing to add, or refused for good) settles the item as done; a host
-// that throws fails the attempt: it is tried again after the queue's
+// that fails it (or its whole page) fails the attempt: it is tried again after the queue's
 // backoff, and parked after too many failures, where staff see it. A newer
 // item of the same source, waiting, replaces an older one, and one source
 // never has two running.
@@ -30,6 +30,9 @@ const priorities = {
 const handOverWork = defineWork({
   kind: handOverKind,
   payload: z.strictObject({ source: sourceIdSchema }),
+  // A page's items ask the host together (store.ts `pagedHandOvers`), so
+  // it reads and writes what they need once a page.
+  page: handOversPerPage,
   run: async ({ source }, { handOvers, signal }) => {
     signal.throwIfAborted();
     if (handOvers === undefined) {

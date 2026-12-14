@@ -9,7 +9,6 @@ import { errorFields, log } from "@grasp-os/shared/log";
 import type { CodeSubject, WorkContext } from "@grasp-os/shared/permissions";
 import { workflowResourceErrors } from "@grasp-os/shared/workflow-resources";
 import { runOfStepKey } from "@grasp-os/shared/workflows";
-import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 
 import { readableMemoriesAs, readableVersionsAs } from "../brain-next.ts";
@@ -34,7 +33,7 @@ import {
   memoryEvidenceOfRuns,
   stateWritersOfRuns,
 } from "./run-evidence.ts";
-import { snapshotOf } from "./state-snapshots.ts";
+import { snapshotsOf } from "./state-snapshots.ts";
 
 // What a run read, checked before anything of the run leaves it: the
 // Brain's versions its recalls pinned (run-evidence.ts) and what the chat
@@ -501,9 +500,10 @@ export const requireEndedRunEvidenceReadable = async (
 };
 
 /**
- * Whether run `runId`, which froze as it started the state `stateHash`
- * names (null: none), has the runs that set its keys recorded
- * (`runStateWriters`), for a reader of what it returned or why it failed.
+ * Of `runs`, each with the state it froze as it started (`stateHash`,
+ * null: none), those without the runs that set its keys recorded
+ * (`runStateWriters`), for a reader of what it returned or why it failed:
+ * two statements however many.
  * An invariant, not a path for older rows: every key names the run that
  * set it (workflow-state.ts), the batch that admits a start or a test run
  * records each of them (workflow-starts.ts `writersAdmitted`), and they
@@ -512,29 +512,39 @@ export const requireEndedRunEvidenceReadable = async (
  * withheld as refused, and logged (GRA-1996). So is one whose snapshot
  * isn't stored.
  */
-const frozenWritersRecorded = async (
+const writersUnrecorded = async (
   env: Env,
-  runId: string,
-  stateHash: string | null
-): Promise<boolean> => {
-  if (stateHash === null) {
-    return true;
+  runs: readonly { runId: string; stateHash: string | null }[]
+): Promise<Set<string>> => {
+  const froze = runs.flatMap(({ runId, stateHash }) =>
+    stateHash === null ? [] : [{ runId, stateHash }]
+  );
+  if (froze.length === 0) {
+    return new Set();
   }
-  const [snapshot, writer] = await Promise.all([
-    snapshotOf(env, stateHash),
+  const [snapshots, writers] = await Promise.all([
+    snapshotsOf(env, [...new Set(froze.map(({ stateHash }) => stateHash))]),
     drizzle(env.DB)
-      .select({ runId: runStateWriters.runId })
+      .selectDistinct({ runId: runStateWriters.runId })
       .from(runStateWriters)
-      .where(eq(runStateWriters.runId, runId))
-      .limit(1)
-      .get(),
+      .where(
+        inList(
+          runStateWriters.runId,
+          froze.map(({ runId }) => runId)
+        )
+      ),
   ]);
-  const froze = snapshot === undefined || Object.keys(snapshot).length > 0;
-  if (!froze || writer !== undefined) {
-    return true;
+  const recorded = new Set(writers.map(({ runId }) => runId));
+  const unrecorded = new Set<string>();
+  for (const { runId, stateHash } of froze) {
+    const snapshot = snapshots.get(stateHash);
+    const keys = snapshot === undefined || Object.keys(snapshot).length > 0;
+    if (keys && !recorded.has(runId)) {
+      log.error("workflow.run_writers_unrecorded", { runId });
+      unrecorded.add(runId);
+    }
   }
-  log.error("workflow.run_writers_unrecorded", { runId });
-  return false;
+  return unrecorded;
 };
 
 /**
@@ -562,7 +572,7 @@ export const runEvidenceHolds = async (
  * Whether what ended run `run`, which froze as it started the state
  * `stateHash` names, returned or why it failed is withheld as
  * `brain.revoked`: the runs that set that state weren't recorded
- * (`frozenWritersRecorded`), or it may no longer read what it read
+ * (`writersUnrecorded`), or it may no longer read what it read
  * (`runEvidenceHolds`), its writers' evidence included. For the readers of
  * a run's and a test run's result (resource-runs.ts `resultOf`,
  * candidate-runs.ts `candidateRunFor`). Any other failure throws.
@@ -571,9 +581,41 @@ export const endedRunResultWithheld = async (
   env: Env,
   run: Pick<CallingRun, "runId" | "workflowId" | "principal">,
   stateHash: string | null
-): Promise<boolean> =>
-  !(await frozenWritersRecorded(env, run.runId, stateHash)) ||
-  !(await runEvidenceHolds(env, run));
+): Promise<boolean> => {
+  const unrecorded = await writersUnrecorded(env, [
+    { runId: run.runId, stateHash },
+  ]);
+  return unrecorded.has(run.runId) || !(await runEvidenceHolds(env, run));
+};
+
+/**
+ * `endedRunResultWithheld` for each of `runs` at once, by run ID: whether
+ * what it returned or why it failed is withheld, or why its check failed,
+ * that run's alone as the check records it (`evidenceChecked`), which a
+ * later check may settle. Their evidence is checked together; a check
+ * that fails whole throws.
+ */
+export const endedRunsResultWithheld = async (
+  env: Env,
+  runs: readonly (EvidenceRun & { stateHash: string | null })[]
+): Promise<Map<string, PromiseSettledResult<boolean>>> => {
+  const unrecorded = await writersUnrecorded(env, runs);
+  const rest = runs.filter(({ runId }) => !unrecorded.has(runId));
+  const { refused, failed }: Checked =
+    rest.length === 0
+      ? { refused: new Set(), failed: new Map() }
+      : await evidenceChecked(env, rest, true);
+  return new Map(
+    runs.map(({ runId }): [string, PromiseSettledResult<boolean>] => {
+      if (unrecorded.has(runId) || refused.has(runId)) {
+        return [runId, { status: "fulfilled", value: true }];
+      }
+      return failed.has(runId)
+        ? [runId, { status: "rejected", reason: failed.get(runId) }]
+        : [runId, { status: "fulfilled", value: false }];
+    })
+  );
+};
 
 /**
  * What checking a run's evidence came to for a reader: it holds; it was

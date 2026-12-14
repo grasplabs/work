@@ -494,14 +494,14 @@ const losingMidway = (
   return {
     raced: () => raced,
     producers: {
-      attempt: async (source) => {
-        const attempt = await core.attempt(source);
-        if (source.id === runId && !raced) {
+      attempt: async (sources) => {
+        const page = await core.attempt(sources);
+        if (sources.some((source) => source.id === runId) && !raced) {
           raced = true;
           await unshared(owner, id, user);
           await removeLostRunSources(env);
         }
-        return attempt;
+        return page;
       },
     },
   };
@@ -1019,20 +1019,20 @@ describe("a person's run results once they lose the workflow", () => {
     // Its add lands with the role held; before its ending batch, the role
     // is lost and the clock's task marks and completes the removal.
     const endingLate: Producers = {
-      attempt: async (source) => {
-        const attempt = await core.attempt(source);
-        if (source.id !== lateRun) {
-          return attempt;
+      attempt: async (sources) => {
+        const page = await core.attempt(sources);
+        if (sources.every((source) => source.id !== lateRun)) {
+          return page;
         }
         return {
-          ...attempt,
-          ended: async (ending) => {
+          ...page,
+          ended: async (ends) => {
             if (!marked) {
               marked = true;
               await unshared(owner, id, user);
               await removeLostRunSources(env);
             }
-            await attempt.ended(ending);
+            await page.ended(ends);
           },
         };
       },

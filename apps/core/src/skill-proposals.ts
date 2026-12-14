@@ -4,6 +4,7 @@ import { skillErrors } from "@grasp-os/shared/skills";
 import type { ListedSkill, SkillProposal } from "@grasp-os/shared/skills";
 import { and, desc, eq, inArray, isNotNull } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
+import type { DrizzleD1Database } from "drizzle-orm/d1";
 import { z } from "zod";
 
 import { runSource } from "./brain-next-origins.ts";
@@ -22,6 +23,7 @@ import {
   workflowResources,
   workflowStartReceipts,
 } from "./db/core/schema.ts";
+import { inList } from "./db/d1.ts";
 import { detailsRemoved } from "./workflows/retention.ts";
 
 // Skills proposed to a person from their own runs that keep succeeding
@@ -51,7 +53,7 @@ import { detailsRemoved } from "./workflows/retention.ts";
 //   core which runs as it runs (`proposalRunsFor`), among those that still
 //   have their details, so what retention erased is never among them.
 // - A model asked for nothing new: only once a run's hand-over to them
-//   landed (`proposeAfterRun`, from brain-sources.ts), and once per
+//   landed (`proposeAfterRuns`, from brain-sources.ts), and once per
 //   workflow version, as the store drafts a key once, open or settled.
 // - Which workflow a skill came from kept: a proposal's key is the SHA-256
 //   of its workflow and version, its basis is dropped once settled, and
@@ -83,22 +85,14 @@ interface StreakRun {
   version: number;
 }
 
-/**
- * `person`'s latest `proposalStreak` ended runs of `workflowId` that they
- * or their agent started, while they hold the workflow, read in one
- * statement, when every one of them completed, at one version, and
- * none had its details removed (`detailsRemoved`, run
- * retention's own rule: past the retention, or swept). The newest runs
- * being the latest ended, that is the latest ones that still have their
- * details, so what retention erases from the Brain, or is about to, is
- * never among them. Newest first; null otherwise, or with fewer.
- */
-const streakOf = async (
+/** The statement `streakOf` reads `person`'s runs of `workflowId` with. */
+const streakRead = (
   env: Env,
+  db: DrizzleD1Database,
   person: string,
   workflowId: string
-): Promise<StreakRun[] | null> => {
-  const runs = await drizzle(env.DB)
+) =>
+  db
     .select({
       id: workflowResourceRuns.id,
       workflow: workflowResourceRuns.workflowResourceId,
@@ -128,6 +122,11 @@ const streakOf = async (
     )
     .orderBy(desc(workflowResourceRuns.endedAt), desc(workflowResourceRuns.id))
     .limit(proposalStreak);
+
+/** The streak `streakOf` finds in `runs`, as `streakRead` read them. */
+const streakFrom = (
+  runs: Awaited<ReturnType<typeof streakRead>>
+): StreakRun[] | null => {
   const [newest] = runs;
   const holds =
     newest !== undefined &&
@@ -148,50 +147,101 @@ const streakOf = async (
     : null;
 };
 
+/**
+ * `person`'s latest `proposalStreak` ended runs of `workflowId` that they
+ * or their agent started, while they hold the workflow, read in one
+ * statement, when every one of them completed, at one version, and
+ * none had its details removed (`detailsRemoved`, run
+ * retention's own rule: past the retention, or swept). The newest runs
+ * being the latest ended, that is the latest ones that still have their
+ * details, so what retention erases from the Brain, or is about to, is
+ * never among them. Newest first; null otherwise, or with fewer.
+ */
+const streakOf = async (
+  env: Env,
+  person: string,
+  workflowId: string
+): Promise<StreakRun[] | null> =>
+  streakFrom(await streakRead(env, drizzle(env.DB), person, workflowId));
+
 /** What a draft is queued for: a workflow at a version, in core's own words. */
 const subjectOf = (workflow: string, version: number): string =>
   `${workflow}@${version}`;
 
 /**
- * After run `runId` was handed over to its person's own store: when it is
- * one of their streak of its workflow (`streakOf`), asks their own store
- * to draft a skill (once per workflow version), naming no run: the draft
- * asks which as it runs (`proposalRunsFor`). A failure is logged and
- * left: the next run of theirs that ends asks again.
+ * After runs `runIds` were handed over to their persons' own stores: for
+ * each person and workflow among them, when one of their runs is in that
+ * person's streak of it (`streakOf`), asks their own store to draft a
+ * skill (once per workflow version), naming no run: the draft asks which
+ * as it runs (`proposalRunsFor`). A failure is logged and left: the next
+ * run of theirs that ends asks again.
  */
-export const proposeAfterRun = async (
+export const proposeAfterRuns = async (
   env: Env,
-  runId: string
+  runIds: readonly string[]
 ): Promise<void> => {
+  let runs: { id: string; person: string; workflow: string }[];
   try {
-    const run = await drizzle(env.DB)
+    runs = await drizzle(env.DB)
       .select({
+        id: workflowResourceRuns.id,
         person: workflowResourceRuns.principalId,
         workflow: workflowResourceRuns.workflowResourceId,
       })
       .from(workflowResourceRuns)
-      .where(eq(workflowResourceRuns.id, runId))
-      .get();
-    if (run === undefined) {
-      return;
-    }
-    const streak = await streakOf(env, run.person, run.workflow);
-    const [newest] = streak ?? [];
-    if (
-      streak === null ||
-      newest === undefined ||
-      !streak.some(({ id }) => id === runId)
-    ) {
-      return;
-    }
-    await proposeOwnSkill(env, run.person, {
-      key: await sha256Of(`${newest.workflow}:${newest.version}`),
-      about: `Workflow "${newest.name}"`,
-      subject: subjectOf(newest.workflow, newest.version),
-    });
+      .where(inList(workflowResourceRuns.id, runIds));
   } catch (error) {
     log.warn("skills.proposal_unasked", errorFields(error));
+    return;
   }
+  const byStreak = new Map<
+    string,
+    { person: string; workflow: string; ids: Set<string> }
+  >();
+  for (const { id, person, workflow } of runs) {
+    const key = JSON.stringify([person, workflow]);
+    const streak = byStreak.get(key) ?? { person, workflow, ids: new Set() };
+    streak.ids.add(id);
+    byStreak.set(key, streak);
+  }
+  const pairs = [...byStreak.values()];
+  // Each person's streak of each workflow, read in one batch.
+  const db = drizzle(env.DB);
+  const [first, ...rest] = pairs.map(({ person, workflow }) =>
+    streakRead(env, db, person, workflow)
+  );
+  if (first === undefined) {
+    return;
+  }
+  let read: Awaited<ReturnType<typeof streakRead>>[];
+  try {
+    read = await db.batch([first, ...rest]);
+  } catch (error) {
+    log.warn("skills.proposal_unasked", errorFields(error));
+    return;
+  }
+  await Promise.all(
+    pairs.map(async ({ person, ids }, at) => {
+      try {
+        const streak = streakFrom(read[at] ?? []);
+        const [newest] = streak ?? [];
+        if (
+          streak === null ||
+          newest === undefined ||
+          !streak.some(({ id }) => ids.has(id))
+        ) {
+          return;
+        }
+        await proposeOwnSkill(env, person, {
+          key: await sha256Of(`${newest.workflow}:${newest.version}`),
+          about: `Workflow "${newest.name}"`,
+          subject: subjectOf(newest.workflow, newest.version),
+        });
+      } catch (error) {
+        log.warn("skills.proposal_unasked", errorFields(error));
+      }
+    })
+  );
 };
 
 /**
