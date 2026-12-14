@@ -12,6 +12,7 @@ import {
 import { iconVars, motionVars } from "@grasp-os/ui/lib/vars.stylex";
 import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
+import type { Ref } from "react";
 
 // The topics in one of Home's preference lists, as pills: a label's pill,
 // tinted for its list (what Grasp looks for in green, what it leaves out
@@ -94,18 +95,24 @@ export const ruleLooks = {
 export const RulePills = ({
   rules,
   list,
+  locked = false,
   onRemove,
+  ref,
 }: {
   rules: readonly string[];
   list: "show" | "hide";
+  /** While what holds them is being saved: no cross takes one away. */
+  locked?: boolean;
   onRemove: (rule: string) => void;
+  /** The pills' row, to put the keyboard on its first cross. */
+  ref?: Ref<HTMLDivElement>;
 }) => {
   const { t } = useLingui();
   if (rules.length === 0) {
     return null;
   }
   return (
-    <div {...stylex.props(styles.pills)}>
+    <div ref={ref} {...stylex.props(styles.pills)}>
       {rules.map((rule) => (
         <span key={rule} {...stylex.props(styles.pill, ruleLooks[list].pill)}>
           <span title={rule} {...stylex.props(styles.words)}>
@@ -113,6 +120,7 @@ export const RulePills = ({
           </span>
           <button
             aria-label={t`Remove ${rule}`}
+            disabled={locked}
             onClick={() => {
               onRemove(rule);
             }}

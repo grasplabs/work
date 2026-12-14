@@ -62,23 +62,16 @@ export const Part = ({
   title,
   line,
   mark,
-  busy = false,
   children,
 }: {
   title: string;
   line: string;
   mark?: ReactNode;
-  /** While what it holds is being read. */
-  busy?: boolean;
   children: ReactNode;
 }) => {
   const id = useId();
   return (
-    <section
-      aria-busy={busy || undefined}
-      aria-labelledby={id}
-      {...stylex.props(styles.part)}
-    >
+    <section aria-labelledby={id} {...stylex.props(styles.part)}>
       <div {...stylex.props(styles.said)}>
         <div {...stylex.props(styles.titled)}>
           {mark}
@@ -86,7 +79,7 @@ export const Part = ({
             {title}
           </Heading>
         </div>
-        <Text color="muted" size="sm" truncate>
+        <Text color="muted" size="sm">
           {line}
         </Text>
       </div>
@@ -117,15 +110,28 @@ const Name = ({ children }: { children: string }) => (
 const ToConnectors = ({
   onClose,
   adding,
+  locked,
 }: {
   onClose: () => void;
+  /** While the dialog saves: it stays, and so does the page. */
+  locked: boolean;
   /** Adds a source (a plus before it), else leads to every connector (an arrow after it). */
   adding: boolean;
 }) => {
   const { t } = useLingui();
   return (
     <TextLink asChild style={styles.more} variant="plain">
-      <Link onClick={onClose} to="/connectors">
+      <Link
+        aria-disabled={locked || undefined}
+        onClick={(event) => {
+          if (locked) {
+            event.preventDefault();
+            return;
+          }
+          onClose();
+        }}
+        to="/connectors"
+      >
         <span {...stylex.props(styles.moreRow)}>
           {adding ? <Icon icon={PlusIcon} /> : null}
           {adding
@@ -142,10 +148,12 @@ const ToConnectors = ({
 const Recommended = ({
   title,
   recommended,
+  locked,
   onClose,
 }: {
   title: string;
   recommended: readonly Integration[];
+  locked: boolean;
   onClose: () => void;
 }) => {
   const { t } = useLingui();
@@ -161,8 +169,15 @@ const Recommended = ({
             <ItemActions>
               <Button asChild size="xs" variant="outline">
                 <Link
+                  aria-disabled={locked || undefined}
                   aria-label={t`Connect ${name}`}
-                  onClick={onClose}
+                  onClick={(event) => {
+                    if (locked) {
+                      event.preventDefault();
+                      return;
+                    }
+                    onClose();
+                  }}
                   params={{ integration: key }}
                   to="/connectors/$integration"
                 >
@@ -182,11 +197,13 @@ const Switches = ({
   title,
   sources,
   enabled,
+  locked,
   onChange,
 }: {
   title: string;
   sources: readonly HomeSourceConnection[];
   enabled: readonly string[];
+  locked: boolean;
   onChange: (enabled: string[]) => void;
 }) => (
   <Card padding="none" variant="outline">
@@ -206,6 +223,7 @@ const Switches = ({
               <Switch
                 aria-label={name}
                 checked={enabled.includes(id)}
+                disabled={locked}
                 onCheckedChange={(next) => {
                   onChange(
                     next
@@ -231,12 +249,15 @@ export const Sources = ({
   sources,
   recommended,
   enabled,
+  locked,
   onChange,
   onClose,
 }: {
   sources: readonly HomeSourceConnection[];
   recommended: readonly Integration[];
   enabled: readonly string[];
+  /** While the dialog saves: nothing changes, and nothing leads out. */
+  locked: boolean;
   onChange: (enabled: string[]) => void;
   onClose: () => void;
 }) => {
@@ -247,11 +268,12 @@ export const Sources = ({
       <Part line={t`The apps Grasp reads for you.`} title={title}>
         <Switches
           enabled={enabled}
+          locked={locked}
           onChange={onChange}
           sources={sources}
           title={title}
         />
-        <ToConnectors adding onClose={onClose} />
+        <ToConnectors adding locked={locked} onClose={onClose} />
       </Part>
     );
   }
@@ -259,12 +281,13 @@ export const Sources = ({
     <Part line={t`Connect an app, and Grasp reads it for you.`} title={title}>
       {recommended.length === 0 ? null : (
         <Recommended
+          locked={locked}
           onClose={onClose}
           recommended={recommended}
           title={title}
         />
       )}
-      <ToConnectors adding={false} onClose={onClose} />
+      <ToConnectors adding={false} locked={locked} onClose={onClose} />
     </Part>
   );
 };

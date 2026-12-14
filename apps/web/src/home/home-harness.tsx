@@ -112,6 +112,8 @@ export const openHome = async ({
   unread = [],
   models,
   preferences = noHomePreferences,
+  unreadableAt,
+  holdSaves = false,
 }: {
   items: WaitingItem[];
   /** The models core offers the chat; `[]` while no AI provider is connected. Unread without. */
@@ -153,6 +155,10 @@ export const openHome = async ({
   item?: string;
   /** What the person chose for Home, as core keeps it: saved once already. */
   preferences?: z.input<typeof homePreferencesSchema>;
+  /** The saved choices can't be read, kept at this version, until a save replaces them. */
+  unreadableAt?: number;
+  /** Each save waits until the test lets it through (`letSavesThrough`). */
+  holdSaves?: boolean;
 }) => {
   let listed = items;
   const states = new Map<string, HomeItemStateEntry>(Object.entries(setAside));
@@ -185,6 +191,9 @@ export const openHome = async ({
     version: 1,
   };
   const saves: { preferences: HomePreferences; version: number }[] = [];
+  let unreadable = unreadableAt;
+  // The saves held, each let through when the test says.
+  let held = Promise.withResolvers<null>();
   const asked = {
     starts,
     saves,
@@ -376,7 +385,15 @@ export const openHome = async ({
       },
     },
     home: {
-      preferences: async () => await Promise.resolve(kept),
+      preferences: async () => {
+        await Promise.resolve();
+        if (unreadable !== undefined) {
+          throw homePreferencesErrors.create("home.preferences_unreadable", {
+            version: unreadable,
+          });
+        }
+        return kept;
+      },
       // Each active connection the person may choose, by its app's name.
       choosable: async () =>
         await Promise.resolve(
@@ -395,12 +412,13 @@ export const openHome = async ({
         ),
       setPreferences: async (next: HomePreferences, version: number) => {
         saves.push({ preferences: next, version });
-        await Promise.resolve();
+        await (holdSaves ? held.promise : Promise.resolve(null));
         if (refusing === "home.preferences_changed") {
           refusing = undefined;
           throw homePreferencesErrors.create("home.preferences_changed");
         }
         kept = { preferences: next, version: version + 1 };
+        unreadable = undefined;
         return kept;
       },
     },
@@ -493,6 +511,14 @@ export const openHome = async ({
     /** Core offers `next` from now on, as once an admin connected a provider. */
     offer: (next: readonly string[]) => {
       offering = next;
+    },
+    /** Lets the saves held so far through, and what core answers settle. */
+    letSavesThrough: async () => {
+      await act(async () => {
+        held.resolve(null);
+        held = Promise.withResolvers<null>();
+        await Promise.resolve();
+      });
     },
   };
 };

@@ -1120,8 +1120,8 @@ msgid "{more, plural, one {Show # more run} other {Show # more runs}}"
 msgstr "{more, plural, one {Show # more run} other {Show # more runs}}"
 
 #: src/home/home-preferences-dialog.tsx
-msgid "{most, plural, one {You can keep # topic here. Remove it to add another.} other {You can keep # topics here. Remove one to add another.}}"
-msgstr "{most, plural, one {You can keep # topic here. Remove it to add another.} other {You can keep # topics here. Remove one to add another.}}"
+msgid "{most, plural, one {At most # topic. Remove it first.} other {At most # topics. Remove one first.}}"
+msgstr "{most, plural, one {At most # topic. Remove it first.} other {At most # topics. Remove one first.}}"
 
 #: src/frame/ui-words.tsx
 msgid "{name} · {share}"
@@ -15215,8 +15215,8 @@ msgid "One of these code packages is known to be harmful, so Grasp blocks it. As
 msgstr "One of these code packages is known to be harmful, so Grasp blocks it. Ask Grasp in the chat to build this without it."
 
 #: src/error-words.ts
-msgid "One of those apps isn't one you can use anymore. Turn it off and try again."
-msgstr "One of those apps isn't one you can use anymore. Turn it off and try again."
+msgid "One of those apps isn't one you can use anymore. Turn it off and save again."
+msgstr "One of those apps isn't one you can use anymore. Turn it off and save again."
 
 #: src/connections/app/words.ts
 msgid "One rule for {app}, applied across every connection in your company."
@@ -24894,6 +24894,10 @@ msgstr "Wait for an event"
 msgid "Wait for the check that you’re a person to finish."
 msgstr "Wait for the check that you’re a person to finish."
 
+#: src/home/home-preferences-dialog.tsx
+msgid "Wait until your preferences are saved."
+msgstr "Wait until your preferences are saved."
+
 #: src/home/home-item-details.ts
 #: src/interview/words.ts
 #: src/workflows/workflow-diagram.tsx
@@ -27165,8 +27169,8 @@ msgid "Your export's files"
 msgstr "Your export's files"
 
 #: src/error-words.ts
-msgid "Your Home choices changed in another window. Cancel and open them again to see what was saved."
-msgstr "Your Home choices changed in another window. Cancel and open them again to see what was saved."
+msgid "Your Home choices changed in another window. Open them again to see what was saved."
+msgstr "Your Home choices changed in another window. Open them again to see what was saved."
 
 #: src/home/home-tune.tsx
 msgid "Your Home preferences are saved."
@@ -27285,6 +27289,10 @@ msgstr "Your role"
 #: src/workflows/activity-words.ts
 msgid "Your run of version {version} ended: {status}"
 msgstr "Your run of version {version} ended: {status}"
+
+#: src/home/home-preferences-dialog.tsx
+msgid "Your saved choices couldn't be read. Saving replaces them."
+msgstr "Your saved choices couldn't be read. Saving replaces them."
 
 #: src/pages/frame-failure.tsx
 msgid "Your session has ended"

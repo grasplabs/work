@@ -1120,8 +1120,8 @@ msgid "{more, plural, one {Show # more run} other {Show # more runs}}"
 msgstr "{more, plural, one {# weitere Ausführung zeigen} other {# weitere Ausführungen zeigen}}"
 
 #: src/home/home-preferences-dialog.tsx
-msgid "{most, plural, one {You can keep # topic here. Remove it to add another.} other {You can keep # topics here. Remove one to add another.}}"
-msgstr "{most, plural, one {Hier können Sie # Thema behalten. Entfernen Sie es, um ein anderes hinzuzufügen.} other {Hier können Sie # Themen behalten. Entfernen Sie eines, um ein weiteres hinzuzufügen.}}"
+msgid "{most, plural, one {At most # topic. Remove it first.} other {At most # topics. Remove one first.}}"
+msgstr "{most, plural, one {Höchstens # Thema. Erst entfernen.} other {Höchstens # Themen. Erst eines entfernen.}}"
 
 #: src/frame/ui-words.tsx
 msgid "{name} · {share}"
@@ -15215,8 +15215,8 @@ msgid "One of these code packages is known to be harmful, so Grasp blocks it. As
 msgstr "Eines dieser Code-Pakete ist als schädlich bekannt, daher blockiert Grasp es. Bitten Sie Grasp im Chat, es ohne dieses Paket zu bauen."
 
 #: src/error-words.ts
-msgid "One of those apps isn't one you can use anymore. Turn it off and try again."
-msgstr "Eine dieser Apps können Sie nicht mehr nutzen. Schalten Sie sie aus und versuchen Sie es erneut."
+msgid "One of those apps isn't one you can use anymore. Turn it off and save again."
+msgstr "Eine dieser Apps können Sie nicht mehr nutzen. Schalten Sie sie aus und speichern Sie erneut."
 
 #: src/connections/app/words.ts
 msgid "One rule for {app}, applied across every connection in your company."
@@ -19336,7 +19336,7 @@ msgstr "Weniger anzeigen"
 
 #: src/home/home-preferences-dialog.tsx
 msgid "Show me"
-msgstr "Zeig mir"
+msgstr "Anzeigen"
 
 #: src/brain/learned-section.tsx
 #: src/brain/memories-show-more.tsx
@@ -24894,6 +24894,10 @@ msgstr "Auf ein Ereignis warten"
 msgid "Wait for the check that you’re a person to finish."
 msgstr "Warte, bis die Prüfung, ob du ein Mensch bist, abgeschlossen ist."
 
+#: src/home/home-preferences-dialog.tsx
+msgid "Wait until your preferences are saved."
+msgstr "Warten Sie, bis Ihre Einstellungen gespeichert sind."
+
 #: src/home/home-item-details.ts
 #: src/interview/words.ts
 #: src/workflows/workflow-diagram.tsx
@@ -27165,8 +27169,8 @@ msgid "Your export's files"
 msgstr "Die Dateien Ihres Exports"
 
 #: src/error-words.ts
-msgid "Your Home choices changed in another window. Cancel and open them again to see what was saved."
-msgstr "Ihre Auswahl für die Startseite wurde in einem anderen Fenster geändert. Brechen Sie ab und öffnen Sie sie erneut, um zu sehen, was gespeichert wurde."
+msgid "Your Home choices changed in another window. Open them again to see what was saved."
+msgstr "Ihre Auswahl für die Startseite wurde in einem anderen Fenster geändert. Öffnen Sie sie erneut, um zu sehen, was gespeichert wurde."
 
 #: src/home/home-tune.tsx
 msgid "Your Home preferences are saved."
@@ -27285,6 +27289,10 @@ msgstr "Ihre Rolle"
 #: src/workflows/activity-words.ts
 msgid "Your run of version {version} ended: {status}"
 msgstr "Ihre Ausführung von Version {version} ist beendet: {status}"
+
+#: src/home/home-preferences-dialog.tsx
+msgid "Your saved choices couldn't be read. Saving replaces them."
+msgstr "Ihre gespeicherte Auswahl war nicht lesbar. Speichern ersetzt sie."
 
 #: src/pages/frame-failure.tsx
 msgid "Your session has ended"

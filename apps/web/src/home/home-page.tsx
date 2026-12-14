@@ -152,7 +152,6 @@ export const HomePage = ({
   }
   return (
     <div {...stylex.props(homeStyles.screen)}>
-      <TuneButton onOpen={tune} />
       <div {...stylex.props(homeStyles.pane)}>
         <div {...stylex.props(homeStyles.frame)}>
           <div {...stylex.props(homeStyles.page)}>
@@ -208,6 +207,8 @@ export const HomePage = ({
           </div>
         </div>
       </div>
+      {/* After the page, so the keyboard reaches it just before the chat's button. */}
+      <TuneButton onOpen={tune} />
       {/* What was done with a card, for a screen reader: the card says it too. */}
       <output aria-live="polite" {...stylex.props(visuallyHidden)}>
         {said}
@@ -216,8 +217,11 @@ export const HomePage = ({
         onOpenChange={(open) => {
           setDialog((was) => ({ ...was, open }));
         }}
-        onSaved={() => {
-          setDialog((was) => ({ ...was, open: false }));
+        onSaved={(round) => {
+          // Only the opening that saved closes: a newer one stays open.
+          setDialog((was) =>
+            was.round === round ? { ...was, open: false } : was
+          );
           setSaved(true);
         }}
         open={dialog.open}

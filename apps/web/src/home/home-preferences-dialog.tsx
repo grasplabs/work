@@ -1,9 +1,15 @@
 import type { CatalogEntry, ListedConnection } from "@grasp-os/shared/connect";
-import { homePreferencesLimits } from "@grasp-os/shared/home-preferences";
+import {
+  homePreferencesErrors,
+  homePreferencesLimits,
+  keptHomePreferencesVersionSchema,
+  noHomePreferences,
+} from "@grasp-os/shared/home-preferences";
 import type {
   ChoosableConnection,
   HomePreferencesView,
 } from "@grasp-os/shared/home-preferences";
+import { oneLineText } from "@grasp-os/shared/members";
 import { Button } from "@grasp-os/ui/components/button";
 import {
   Dialog,
@@ -57,13 +63,15 @@ import { RulePills, ruleLooks } from "./home-rule-pills.tsx";
 // and Cancel, Escape or the cross drop. Each opening reads what core keeps
 // (`home.preferences`, with its version, and `home.choosable`), and Save
 // names that version (`home.setPreferences`), so a window that read them
-// before another saved is refused and keeps its draft. Three parts, a
-// hairline between each, each a title and a short line: what Grasp looks
-// for first and what it leaves out, each a field that adds a topic on
-// Enter (its key at the field's end) and the topics as pills (Show me's in
-// green by an eye, Don't show me's in red by a crossed eye); then the
-// connections the person may choose, each on or off as core keeps it, or
-// the work accounts suggested to a person who uses none.
+// before another saved is refused and keeps its draft; saved choices core
+// can't read open empty, on the version core gives, so Save replaces them.
+// While Save works the dialog stays open and its draft stays as sent.
+// Three parts, a hairline between each, each a title and a short line:
+// what Grasp looks for first and what it leaves out, each a field that
+// adds a topic on Enter (its key at the field's end) and the topics as
+// pills (Show me's in green by an eye, Don't show me's in red by a crossed
+// eye); then the connections the person may choose, each on or off as core
+// keeps it, or the work accounts suggested to a person who uses none.
 
 const styles = stylex.create({
   // Wider than a form's dialog, so a topic stays on one line; the sheet on a phone.
@@ -88,6 +96,8 @@ const styles = stylex.create({
 /** What an opening read: the choices kept, the connections to choose from, and what to suggest. */
 interface Read {
   view: HomePreferencesView;
+  /** The saved choices couldn't be read: `view` is none, on the version kept. */
+  unreadable: boolean;
   sources: HomeSourceConnection[];
   /** The work accounts to suggest while the person has nothing to choose. */
   suites: Integration[];
@@ -122,6 +132,39 @@ const sourcesOf = (
 };
 
 /**
+ * The choices core keeps, and whether they could be read: ones it can't
+ * read come as none, on the version it gives for a save to replace them.
+ */
+const keptOrUnreadable = async (
+  read: () => Promise<HomePreferencesView>
+): Promise<{ view: HomePreferencesView; unreadable: boolean }> => {
+  try {
+    return { view: await read(), unreadable: false };
+  } catch (error) {
+    if (
+      homePreferencesErrors.codeOf(error) === "home.preferences_unreadable" &&
+      typeof error === "object" &&
+      error !== null &&
+      "details" in error &&
+      typeof error.details === "object" &&
+      error.details !== null &&
+      "version" in error.details
+    ) {
+      const version = keptHomePreferencesVersionSchema.safeParse(
+        error.details.version
+      );
+      if (version.success) {
+        return {
+          view: { preferences: noHomePreferences, version: version.data },
+          unreadable: true,
+        };
+      }
+    }
+    throw error;
+  }
+};
+
+/**
  * The choices kept and the connections to choose from, or that they
  * didn't load. The catalog and the person's connections only mark the
  * rows and suggest work accounts: without them the rows go unmarked.
@@ -129,18 +172,22 @@ const sourcesOf = (
 const readPreferences = async (
   core: CoreConnection
 ): Promise<Read | "failed"> => {
-  const [view, choosable, listed, catalog] = await Promise.all([
-    loadFromCore(core, async (session) => await session.home.preferences()),
+  const [kept, choosable, listed, catalog] = await Promise.all([
+    loadFromCore(
+      core,
+      async (session) =>
+        await keptOrUnreadable(async () => await session.home.preferences())
+    ),
     loadFromCore(core, async (session) => await session.home.choosable()),
     loadFromCore(core, async (session) => await session.connections.list()),
     loadFromCore(core, async (session) => await session.connections.catalog()),
   ]);
-  if (view.state !== "ready" || choosable.state !== "ready") {
+  if (kept.state !== "ready" || choosable.state !== "ready") {
     return "failed";
   }
   const entries = catalog.state === "ready" ? catalog.data.entries : [];
   return {
-    view: view.data,
+    ...kept.data,
     sources: sourcesOf(
       choosable.data,
       listed.state === "ready" ? listed.data : [],
@@ -159,8 +206,8 @@ interface Answer {
 
 /**
  * What the dialog shows, read afresh each opening (`round`) and each time
- * the person asks again: `undefined` while this opening's read is on its
- * way.
+ * the person asks again: `undefined` while this opening's first read is
+ * on its way; `retrying` while a read that failed is asked again.
  */
 const usePreferencesRead = (open: boolean, round: number) => {
   const core = useCore();
@@ -182,12 +229,12 @@ const usePreferencesRead = (open: boolean, round: number) => {
       left = true;
     };
   }, [open, round, attempt, core]);
-  const current =
-    answer?.round === round && answer.attempt === attempt
-      ? answer.read
-      : undefined;
+  const ours = answer?.round === round ? answer : undefined;
+  // A failed read stays shown while it is asked again, its button working.
+  const retrying = ours?.read === "failed" && ours.attempt !== attempt;
   return {
-    read: current,
+    read: ours?.attempt === attempt || retrying ? ours?.read : undefined,
+    retrying,
     readAgain: () => {
       setAttempt((count) => count + 1);
     },
@@ -202,6 +249,21 @@ interface Draft {
   enabled: string[];
 }
 
+/**
+ * A topic as typed or pasted, on one line as core keeps it
+ * (`oneLineText`): a tab or a line or paragraph break is a space, and
+ * each character no line holds (a control, a bidi control, a tag) goes.
+ */
+const characters = new Intl.Segmenter(undefined, { granularity: "grapheme" });
+const topicOf = (typed: string): string =>
+  Array.from(
+    characters.segment(typed.replaceAll(/[\t\u2028\u2029]+/gu, " ")),
+    ({ segment }) => segment
+  )
+    .filter((each) => oneLineText.test(each))
+    .join("")
+    .trim();
+
 /** Topics in one list: the field that adds one, then each as a pill with its cross. */
 const Topics = ({
   rules,
@@ -209,6 +271,8 @@ const Topics = ({
   title,
   line,
   placeholder,
+  locked,
+  first = false,
   onChange,
 }: {
   rules: readonly string[];
@@ -216,42 +280,33 @@ const Topics = ({
   title: string;
   line: string;
   placeholder: string;
+  /** While Save works: nothing changes. */
+  locked: boolean;
+  /** The form's first part: the keyboard starts here. */
+  first?: boolean;
   onChange: (rules: string[]) => void;
 }) => {
   const [typed, setTyped] = useState("");
   const { t } = useLingui();
   const field = useRef<HTMLInputElement>(null);
+  const pills = useRef<HTMLDivElement>(null);
   const look = ruleLooks[list];
   const most = homePreferencesLimits.maxRulesPerList;
   const full = rules.length >= most;
-  const input = (
-    <InputGroupInput
-      aria-label={title}
-      maxLength={homePreferencesLimits.maxRuleLength}
-      onKeyDown={(event) => {
-        if (event.key !== "Enter" || event.nativeEvent.isComposing) {
-          return;
-        }
-        const rule = typed.trim();
-        if (rule === "" || full) {
-          return;
-        }
-        event.preventDefault();
-        const known = rules.some(
-          (each) => each.toLowerCase() === rule.toLowerCase()
-        );
-        if (!known) {
-          onChange([...rules, rule]);
-        }
-        setTyped("");
-      }}
-      onValueChange={setTyped}
-      placeholder={placeholder}
-      readOnly={full}
-      ref={field}
-      value={typed}
-    />
-  );
+  // The keyboard starts in the first field as the form comes, or on its
+  // first pill's cross while the field takes no more.
+  // Only as the form comes: not each time the list fills.
+  const started = useRef(false);
+  useEffect(() => {
+    if (!first || started.current) {
+      return;
+    }
+    started.current = true;
+    const start = full
+      ? pills.current?.querySelector<HTMLElement>("button")
+      : field.current;
+    start?.focus();
+  }, [first, full]);
   return (
     <Part
       line={line}
@@ -263,17 +318,41 @@ const Topics = ({
       title={title}
     >
       <InputGroup size="sm">
-        {full ? (
-          // At its limit the field takes no more, and says why.
-          <Tooltip>
-            <TooltipTrigger asChild>{input}</TooltipTrigger>
-            <TooltipContent>
-              {t`${plural(most, { one: "You can keep # topic here. Remove it to add another.", other: "You can keep # topics here. Remove one to add another." })}`}
-            </TooltipContent>
-          </Tooltip>
-        ) : (
-          input
-        )}
+        {/* One field whether or not it is full, so it keeps focus as it fills. */}
+        <Tooltip disabled={!full}>
+          <TooltipTrigger asChild>
+            <InputGroupInput
+              aria-label={title}
+              maxLength={homePreferencesLimits.maxRuleLength}
+              onKeyDown={(event) => {
+                if (event.key !== "Enter" || event.nativeEvent.isComposing) {
+                  return;
+                }
+                const rule = topicOf(typed);
+                if (rule === "" || full || locked) {
+                  return;
+                }
+                event.preventDefault();
+                const known = rules.some(
+                  (each) => each.toLowerCase() === rule.toLowerCase()
+                );
+                if (!known) {
+                  onChange([...rules, rule]);
+                }
+                setTyped("");
+              }}
+              onValueChange={setTyped}
+              placeholder={placeholder}
+              readOnly={full || locked}
+              ref={field}
+              type="text"
+              value={typed}
+            />
+          </TooltipTrigger>
+          <TooltipContent>
+            {t`${plural(most, { one: "At most # topic. Remove it first.", other: "At most # topics. Remove one first." })}`}
+          </TooltipContent>
+        </Tooltip>
         {/* Enter adds the topic: its key says so, where the field ends. */}
         <InputGroupAddon align="inline-end">
           <Kbd
@@ -285,11 +364,13 @@ const Topics = ({
       </InputGroup>
       <RulePills
         list={list}
+        locked={locked}
         onRemove={(rule) => {
           onChange(rules.filter((each) => each !== rule));
           // The pill goes: the keyboard goes back to the field.
           field.current?.focus();
         }}
+        ref={pills}
         rules={rules}
       />
     </Part>
@@ -299,22 +380,31 @@ const Topics = ({
 /** The dialog's inside, on its own draft from what this opening read. */
 const PreferencesForm = ({
   read,
+  onSaving,
   onSaved,
   onClose,
 }: {
   read: Read;
+  /** Save started or ended: the dialog stays open meanwhile. */
+  onSaving: (saving: boolean) => void;
   onSaved: () => void;
   onClose: () => void;
 }) => {
   const { t } = useLingui();
   const { busy, failure, run } = useCoreAction();
   const { preferences, version } = read.view;
-  const [draft, setDraft] = useState<Draft>(() => ({
-    show: [...preferences.focusRules],
-    hide: [...preferences.muteRules],
-    enabled: [...preferences.enabledConnectionIds],
-  }));
+  const [draft, setDraft] = useState<Draft>(() => {
+    // Only a connection with a switch here is chosen: one the person can
+    // no longer use since core read the choices is not sent.
+    const shown = new Set(read.sources.map(({ id }) => id));
+    return {
+      show: [...preferences.focusRules],
+      hide: [...preferences.muteRules],
+      enabled: preferences.enabledConnectionIds.filter((id) => shown.has(id)),
+    };
+  });
   const save = async () => {
+    onSaving(true);
     const saved = await run(
       async (session) =>
         await session.home.setPreferences(
@@ -326,6 +416,7 @@ const PreferencesForm = ({
           version
         )
     );
+    onSaving(false);
     if (saved !== undefined) {
       onSaved();
     }
@@ -333,10 +424,17 @@ const PreferencesForm = ({
   return (
     <>
       <DialogBody>
+        {read.unreadable ? (
+          <Text color="muted" size="sm">
+            {t`Your saved choices couldn't be read. Saving replaces them.`}
+          </Text>
+        ) : null}
         <div {...stylex.props(styles.parts)}>
           <Topics
+            first
             line={t`Grasp looks for these first.`}
             list="show"
+            locked={busy}
             onChange={(show) => {
               setDraft((was) => ({ ...was, show }));
             }}
@@ -348,6 +446,7 @@ const PreferencesForm = ({
           <Topics
             line={t`Grasp leaves these out.`}
             list="hide"
+            locked={busy}
             onChange={(hide) => {
               setDraft((was) => ({ ...was, hide }));
             }}
@@ -358,6 +457,7 @@ const PreferencesForm = ({
           <Separator decorative />
           <Sources
             enabled={draft.enabled}
+            locked={busy}
             onChange={(enabled) => {
               setDraft((was) => ({ ...was, enabled }));
             }}
@@ -373,7 +473,17 @@ const PreferencesForm = ({
         )}
       </DialogBody>
       <DialogFooter>
-        <DialogClose>{t`Cancel`}</DialogClose>
+        <DialogClose asChild>
+          <Button
+            disabled={busy}
+            focusableWhenDisabled
+            size="sm"
+            tooltip={busy ? t`Wait until your preferences are saved.` : false}
+            variant="outline"
+          >
+            {t`Cancel`}
+          </Button>
+        </DialogClose>
         <Button
           onClick={() => {
             void save();
@@ -392,17 +502,30 @@ const PreferencesForm = ({
 /** While this opening's read is on its way, or after it failed: one row, and Cancel. */
 const NotReady = ({
   failed,
+  retrying,
   again,
 }: {
   failed: boolean;
+  /** The failed read is being asked again: its button waits, keeping focus. */
+  retrying: boolean;
   again: () => void;
 }) => {
   const { t } = useLingui();
   const title = t`Home preferences`;
+  const button = useRef<HTMLButtonElement>(null);
+  // The keyboard goes to Try again as the read fails.
+  useEffect(() => {
+    if (failed) {
+      button.current?.focus();
+    }
+  }, [failed]);
   return (
     <>
       <DialogBody>
-        <ItemGroup aria-busy={!failed || undefined} aria-label={title}>
+        <ItemGroup
+          aria-busy={!failed || retrying || undefined}
+          aria-label={title}
+        >
           {failed ? (
             <Item size="xs">
               <ItemContent style={styles.words}>
@@ -411,7 +534,13 @@ const NotReady = ({
                 </Text>
               </ItemContent>
               <ItemActions>
-                <Button onClick={again} size="xs" variant="ghost">
+                <Button
+                  onClick={again}
+                  ref={button}
+                  size="xs"
+                  status={retrying ? "loading" : "idle"}
+                  variant="ghost"
+                >
                   {t`Try again`}
                 </Button>
               </ItemActions>
@@ -444,25 +573,51 @@ export const HomePreferencesDialog = ({
   /** How often it was opened: each opening reads afresh and starts a fresh draft. */
   round: number;
   onOpenChange: (open: boolean) => void;
-  onSaved: () => void;
+  /** Opening `round` saved. */
+  onSaved: (round: number) => void;
 }) => {
   const { t } = useLingui();
-  const { read, readAgain } = usePreferencesRead(open, round);
+  const { read, retrying, readAgain } = usePreferencesRead(open, round);
+  const [saving, setSaving] = useState(false);
+  // Nothing closes the dialog while Save works: not Escape, the shade, the
+  // cross, Cancel, nor a link out of it.
+  const change = (next: boolean) => {
+    if (next || !saving) {
+      onOpenChange(next);
+    }
+  };
   return (
-    <Dialog onOpenChange={onOpenChange} open={open}>
+    <Dialog
+      dismissible={!saving}
+      onOpenChange={(next, details) => {
+        if (!next && saving) {
+          details.cancel();
+          return;
+        }
+        change(next);
+      }}
+      open={open}
+    >
       <DialogContent style={styles.popup}>
         <DialogHeader>
           <DialogTitle>{t`Home preferences`}</DialogTitle>
         </DialogHeader>
         {read === undefined || read === "failed" ? (
-          <NotReady again={readAgain} failed={read === "failed"} />
+          <NotReady
+            again={readAgain}
+            failed={read === "failed"}
+            retrying={retrying}
+          />
         ) : (
           <PreferencesForm
             key={round}
             onClose={() => {
-              onOpenChange(false);
+              change(false);
             }}
-            onSaved={onSaved}
+            onSaved={() => {
+              onSaved(round);
+            }}
+            onSaving={setSaving}
             read={read}
           />
         )}

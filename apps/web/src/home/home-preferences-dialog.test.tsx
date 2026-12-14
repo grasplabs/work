@@ -1,4 +1,5 @@
 // @vitest-environment happy-dom
+import { homePreferencesSchema } from "@grasp-os/shared/home-preferences";
 import { act } from "react";
 import { afterEach, describe, expect, it } from "vite-plus/test";
 
@@ -13,6 +14,21 @@ import { buttonIn, closeHome, openHome, press } from "./home-harness.tsx";
 // refused because another window saved since, the draft kept.
 
 Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
+
+/** Gmail and Outlook, the person's own. */
+const mailboxes = [
+  {
+    scope: "personal" as const,
+    status: "active" as const,
+    accountName: "ann@acme.test",
+  },
+  {
+    scope: "personal" as const,
+    status: "active" as const,
+    provider: "microsoft",
+    accountName: "ann@acme.test",
+  },
+];
 
 /** A person with Gmail and Outlook, who chose Gmail and one topic to show. */
 const tuned = async (refuse?: "home.preferences_changed") =>
@@ -107,13 +123,18 @@ const switchOf = (name: string): HTMLElement => {
   return found;
 };
 
-const escape = async () => {
+/** Presses Escape wherever the keyboard is. */
+const pressEscape = async () => {
   await act(async () => {
     document.activeElement?.dispatchEvent(
       new KeyboardEvent("keydown", { key: "Escape", bubbles: true })
     );
     await Promise.resolve();
   });
+};
+
+const escape = async () => {
+  await pressEscape();
   await untilGone('[role="dialog"]');
 };
 
@@ -133,6 +154,7 @@ describe("Home preferences", () => {
       show: topics("Show me"),
       hide: topics("Don't show me"),
       sources: switches(),
+      focus: document.activeElement === field("Show me"),
     }).toStrictEqual({
       title: "Home preferences",
       parts: ["Show me", "Don't show me", "Sources"],
@@ -142,6 +164,7 @@ describe("Home preferences", () => {
         ["Gmail (ann@acme.test)", true],
         ["Outlook (ann@acme.test)", false],
       ],
+      focus: true,
     });
   });
 
@@ -218,7 +241,7 @@ describe("Home preferences", () => {
       saves: asked.saves.length,
     }).toStrictEqual({
       alert:
-        "Your Home choices changed in another window. Cancel and open them again to see what was saved.",
+        "Your Home choices changed in another window. Open them again to see what was saved.",
       show: ["Board prep", "Customer escalations"],
       saves: 1,
     });
@@ -256,6 +279,136 @@ describe("Home preferences", () => {
         ],
       },
       saves: [],
+    });
+  });
+
+  it("sends only the sources it shows: a connection chosen before that has no switch now is left out", async () => {
+    const { asked } = await openHome({
+      items: [],
+      accounts: mailboxes,
+      preferences: {
+        enabledConnectionIds: ["connection-0", "connection-7"],
+        focusRules: [],
+        muteRules: [],
+      },
+    });
+    await openPreferences();
+    await press(buttonIn(dialog(), "Save"));
+    await untilGone('[role="dialog"]');
+    expect(
+      asked.saves.map(({ preferences }) => preferences.enabledConnectionIds)
+    ).toStrictEqual([["connection-0"]]);
+  });
+
+  it("keeps the keyboard in the field as the list fills to its 20 topics and as one goes again", async () => {
+    await openHome({
+      items: [],
+      accounts: mailboxes,
+      preferences: {
+        enabledConnectionIds: [],
+        focusRules: Array.from(
+          { length: 19 },
+          (_, index) => `Topic ${index + 1}`
+        ),
+        muteRules: [],
+      },
+    });
+    await openPreferences();
+    await addTopic("Show me", "Topic 20");
+    const filled = {
+      count: topics("Show me").length,
+      focus: document.activeElement === field("Show me"),
+    };
+    await press(buttonIn(dialog(), "Remove Topic 3"));
+    expect({
+      filled,
+      emptied: {
+        count: topics("Show me").length,
+        focus: document.activeElement === field("Show me"),
+      },
+    }).toStrictEqual({
+      filled: { count: 20, focus: true },
+      emptied: { count: 19, focus: true },
+    });
+  });
+
+  it("stays open while it saves, whatever asks it to close, and closes once core kept the choices", async () => {
+    const { asked, letSavesThrough } = await openHome({
+      items: [],
+      accounts: mailboxes,
+      holdSaves: true,
+    });
+    await openPreferences();
+    await addTopic("Show me", "Hiring");
+    await press(buttonIn(dialog(), "Save"));
+    await pressEscape();
+    await press(buttonIn(dialog(), "Cancel"));
+    const whileSaving = {
+      open: document.querySelector('[role="dialog"]') !== null,
+      field: field("Show me").readOnly,
+    };
+    await letSavesThrough();
+    await untilGone('[role="dialog"]');
+    expect({
+      whileSaving,
+      saves: asked.saves.map(({ preferences }) => preferences.focusRules),
+    }).toStrictEqual({
+      whileSaving: { open: true, field: true },
+      saves: [["Hiring"]],
+    });
+  });
+
+  it("puts a pasted topic on one line as core keeps it: a tab or a break is a space, a bidi control goes", async () => {
+    const { asked } = await tuned();
+    await openPreferences();
+    await addTopic("Show me", "Board\tdecks\u2028for\u202E Q3");
+    await press(buttonIn(dialog(), "Save"));
+    await untilGone('[role="dialog"]');
+    const sent = asked.saves[0]?.preferences;
+    expect({
+      show: sent?.focusRules,
+      accepted: homePreferencesSchema.safeParse(sent).success,
+    }).toStrictEqual({
+      show: ["Board prep", "Board decks for Q3"],
+      accepted: true,
+    });
+  });
+
+  it("opens empty on saved choices core can't read, says so, and saves over them on the version core gave", async () => {
+    const { asked } = await openHome({
+      items: [],
+      accounts: mailboxes,
+      unreadableAt: 4,
+    });
+    await openPreferences();
+    const shown = {
+      said: dialog().textContent.includes(
+        "Your saved choices couldn't be read. Saving replaces them."
+      ),
+      show: topics("Show me"),
+      sources: switches(),
+    };
+    await press(buttonIn(dialog(), "Save"));
+    await untilGone('[role="dialog"]');
+    expect({ shown, saves: asked.saves }).toStrictEqual({
+      shown: {
+        said: true,
+        show: [],
+        sources: [
+          ["Gmail (ann@acme.test)", false],
+          ["Outlook (ann@acme.test)", false],
+        ],
+      },
+      saves: [
+        {
+          preferences: {
+            enabledConnectionIds: [],
+            focusRules: [],
+            muteRules: [],
+          },
+          version: 4,
+        },
+      ],
     });
   });
 });
