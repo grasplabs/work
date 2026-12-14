@@ -1,5 +1,20 @@
 import * as stylex from "@stylexjs/stylex";
 
+import calendarShadow from "../first-run-pictures/home/calendar-shadow.webp";
+import calendar from "../first-run-pictures/home/calendar.webp";
+import ground from "../first-run-pictures/home/ground.webp";
+import left from "../first-run-pictures/home/left.webp";
+import line1 from "../first-run-pictures/home/line-1.webp";
+import line2 from "../first-run-pictures/home/line-2.webp";
+import line3 from "../first-run-pictures/home/line-3.webp";
+import mail from "../first-run-pictures/home/mail.webp";
+import replyArrow from "../first-run-pictures/home/reply-arrow.webp";
+import reply from "../first-run-pictures/home/reply.webp";
+import right from "../first-run-pictures/home/right.webp";
+import sideShadow from "../first-run-pictures/home/side-shadow.webp";
+import sorted from "../first-run-pictures/home/sorted.webp";
+import tick from "../first-run-pictures/home/tick.webp";
+import today from "../first-run-pictures/home/today.webp";
 import { SceneOrb, sceneStyles, useScenePlay } from "../first-run-scene.tsx";
 
 // Home's first run: a blank reply card, Evergreen rising behind it, an
@@ -35,6 +50,24 @@ const layers = [
   { name: "side-shadow", width: 350, height: 44 },
   { name: "ground", width: 832, height: 64 },
 ] as const;
+
+// Each layer's picture, by its name.
+const homePictures = {
+  tick,
+  left,
+  right,
+  "line-1": line1,
+  "line-2": line2,
+  "line-3": line3,
+  "reply-arrow": replyArrow,
+  reply,
+  today,
+  mail,
+  calendar,
+  "calendar-shadow": calendarShadow,
+  "side-shadow": sideShadow,
+  ground,
+} satisfies Record<(typeof layers)[number]["name"], string>;
 
 const boxes = stylex.create({
   tick: {
@@ -694,7 +727,7 @@ export const FirstHomeScene = () => {
       {still ? (
         <img
           alt=""
-          src="/first-run/home/sorted.webp"
+          src={sorted}
           width={920}
           height={504}
           {...stylex.props(sceneStyles.plate)}
@@ -704,7 +737,7 @@ export const FirstHomeScene = () => {
           <img
             key={name}
             alt=""
-            src={`/first-run/home/${name}.webp`}
+            src={homePictures[name]}
             width={width}
             height={height}
             // The tick lands last.

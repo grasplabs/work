@@ -1,8 +1,18 @@
 import { colors, media } from "@grasp-os/ui/lib/tokens.stylex";
+import { nothing } from "@grasp-os/ui/lib/utils";
+import { motionVars } from "@grasp-os/ui/lib/vars.stylex";
 import * as stylex from "@stylexjs/stylex";
 import { useEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
 
+import { whenDecoded } from "./first-run-pictures.ts";
+import badge from "./first-run-pictures/badge.webp";
+import bell from "./first-run-pictures/bell.webp";
+import calendar from "./first-run-pictures/calendar.webp";
+import chart from "./first-run-pictures/chart.webp";
+import chat from "./first-run-pictures/chat.webp";
+import envelope from "./first-run-pictures/envelope.webp";
+import files from "./first-run-pictures/files.webp";
 import { useTabShown } from "./use-tab-shown.ts";
 
 // Each layer drifts about its own resting place. The tilt is in the render.
@@ -35,6 +45,8 @@ const styles = stylex.create({
     width: "100%",
     height: { default: 232, [media.maxSm]: 178 },
     pointerEvents: "none",
+    // Decoration: never part of a selection, the page's Select all too.
+    userSelect: "none",
   },
   stage: {
     display: "grid",
@@ -60,6 +72,14 @@ const styles = stylex.create({
     animationPlayState: { default: "running", [media.reducedMotion]: "paused" },
   },
   paused: { animationPlayState: "paused" },
+  // The objects come in together once every one shown has decoded, or
+  // the wait is over, never one by one as each arrives.
+  arriving: { opacity: 0 },
+  arrived: {
+    opacity: 1,
+    transitionProperty: "opacity",
+    transitionDuration: motionVars.ui,
+  },
   arc: {
     display: "block",
     width: "100%",
@@ -123,19 +143,18 @@ const styles = stylex.create({
   art: { display: "block", width: "100%", height: "100%" },
 });
 
-// Each rendered work object, by what it stands for, and its picture in
-// public/first-run/.
-const marks = {
-  calendar: "calendar",
-  mail: "envelope",
-  report: "chart",
-  bell: "bell",
-  person: "badge",
-  chat: "chat",
-  files: "files",
+// Each rendered work object's picture, by what it stands for.
+const workPictures = {
+  calendar,
+  mail: envelope,
+  report: chart,
+  bell,
+  person: badge,
+  chat,
+  files,
 };
 
-export type MarkKind = keyof typeof marks;
+export type MarkKind = keyof typeof workPictures;
 
 // The objects that drift round the figure, each on its own path. The
 // document takes the upper left spot when there is no chat bubble. On
@@ -151,11 +170,13 @@ const objects = {
 
 export type ObjectKind = keyof typeof objects;
 
+/** A rendered work object: decoration, never selected or dragged away as an image. */
 export const WorkMark = ({ kind }: { kind: MarkKind }) => (
   <img
     alt=""
     aria-hidden="true"
-    src={`/first-run/${marks[kind]}.webp`}
+    draggable={false}
+    src={workPictures[kind]}
     width={256}
     height={256}
     {...stylex.props(styles.art)}
@@ -171,6 +192,7 @@ export const WorkObjects = ({
 }) => {
   const hero = useRef<HTMLDivElement>(null);
   const [visible, setVisible] = useState(false);
+  const [decoded, setDecoded] = useState(false);
   const shown = useTabShown();
   useEffect(() => {
     const element = hero.current;
@@ -182,6 +204,27 @@ export const WorkObjects = ({
     }
     return () => {
       observer.disconnect();
+    };
+  }, []);
+  useEffect(() => {
+    const element = hero.current;
+    if (element === null) {
+      return nothing;
+    }
+    const leave = new AbortController();
+    // Only the pictures shown: a phone hides two. One that can't decode,
+    // or hasn't by the deadline, shows as it is; the rest still come in.
+    whenDecoded(
+      [...element.querySelectorAll("img")].filter((image) =>
+        image.checkVisibility()
+      ),
+      leave.signal,
+      () => {
+        setDecoded(true);
+      }
+    );
+    return () => {
+      leave.abort();
     };
   }, []);
   return (
@@ -206,7 +249,8 @@ export const WorkObjects = ({
                 topLeft ? styles.chat : path,
                 extra && styles.wideOnly,
                 styles.drift,
-                (!visible || !shown) && styles.paused
+                (!visible || !shown) && styles.paused,
+                decoded ? styles.arrived : styles.arriving
               )}
             >
               <span {...stylex.props(styles.arc, !near && styles.distant)}>

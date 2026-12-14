@@ -297,7 +297,7 @@ const Row = ({
           onConnect();
         }}
         size="xs"
-        variant="ghost"
+        variant="outline"
       >
         {t`Connect`}
       </Button>
@@ -312,7 +312,7 @@ const Row = ({
           onConnect(stand.again);
         }}
         size="xs"
-        variant="ghost"
+        variant="outline"
       >
         {t`Sign in again`}
       </Button>
@@ -373,7 +373,7 @@ const NotLoaded = ({
             onClick={again}
             size="xs"
             status={busy ? "loading" : "idle"}
-            variant="ghost"
+            variant="outline"
           >
             {t`Try again`}
           </Button>

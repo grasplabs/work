@@ -9607,10 +9607,6 @@ msgstr "Functions"
 msgid "Gathers what to know before each meeting."
 msgstr "Gathers what to know before each meeting."
 
-#: src/agents/agent-empty.tsx
-msgid "Gathers what you need to know."
-msgstr "Gathers what you need to know."
-
 #: src/activity/audit-words.ts
 msgid "Gave consent for a connection"
 msgstr "Gave consent for a connection"
@@ -19928,10 +19924,6 @@ msgstr "Sort my unread Gmail by what needs me, and draft short replies to the th
 msgid "Sort the inbox"
 msgstr "Sort the inbox"
 
-#: src/agents/agent-empty.tsx
-msgid "Sorts mail and drafts replies."
-msgstr "Sorts mail and drafts replies."
-
 #: src/agents/agent-templates.ts
 msgid "Sorts new mail and drafts replies to what is urgent."
 msgstr "Sorts new mail and drafts replies to what is urgent."
@@ -20624,10 +20616,6 @@ msgstr "Summary"
 #: src/agents/agent-templates.ts
 msgid "Summary writer"
 msgstr "Summary writer"
-
-#: src/agents/agent-empty.tsx
-msgid "Sums up the week for your team."
-msgstr "Sums up the week for your team."
 
 #: src/agents/agent-templates.ts
 msgid "Sums up the week's work for the team."

@@ -4359,7 +4359,7 @@ msgstr "Terug op {back}"
 #: src/home/home-card.tsx
 #: src/home/home-departed.ts
 msgid "Back on Home: {title}"
-msgstr "Weer op Start: {title}"
+msgstr "Weer op Home: {title}"
 
 #: src/connections/app-page.tsx
 msgid "Back to {name}"
@@ -9607,10 +9607,6 @@ msgstr "Functies"
 msgid "Gathers what to know before each meeting."
 msgstr "Verzamelt wat je voor elke vergadering moet weten."
 
-#: src/agents/agent-empty.tsx
-msgid "Gathers what you need to know."
-msgstr "Verzamelt wat je vooraf moet weten."
-
 #: src/activity/audit-words.ts
 msgid "Gave consent for a connection"
 msgstr "Toestemming gegeven voor een verbinding"
@@ -10727,7 +10723,7 @@ msgstr "Bevat tot {most} gebeurtenissen. Grasp legt elke export vast in de audit
 #: src/frame/app-sidebar.tsx
 #: src/routes/_shell.inbox.tsx
 msgid "Home"
-msgstr "Start"
+msgstr "Home"
 
 #: src/apps/preview-controls.tsx
 msgctxt "an App's first page"
@@ -10736,7 +10732,7 @@ msgstr "Startpagina"
 
 #: src/home/home-preferences-dialog.tsx
 msgid "Home preferences"
-msgstr "Voorkeuren voor Startpagina"
+msgstr "Voorkeuren voor Home"
 
 #: src/workflows/step-inspector.tsx
 msgid "Hours"
@@ -15917,7 +15913,7 @@ msgstr "Parijs"
 
 #: src/inbox/read-waiting.ts
 msgid "Part of Home couldn't be loaded, so some items may be missing. Reload the page to try again."
-msgstr "Een deel van Start kon niet worden geladen, dus er kunnen items ontbreken. Laad de pagina opnieuw om het nog eens te proberen."
+msgstr "Een deel van Home kon niet worden geladen, dus er kunnen items ontbreken. Laad de pagina opnieuw om het nog eens te proberen."
 
 #: src/error-words.ts
 msgid "Part of the archived audit trail can't be read. Choose Check now under Integrity and archive to see where."
@@ -19054,7 +19050,7 @@ msgstr "Een schema voor een agent ingesteld"
 #: src/home/first-account.tsx
 #: src/home/home-setup.tsx
 msgid "Set up Home"
-msgstr "Startpagina instellen"
+msgstr "Home instellen"
 
 #: src/agents/agent-empty.tsx
 msgid "Set up your first agent"
@@ -19928,10 +19924,6 @@ msgstr "Sorteer mijn ongelezen Gmail op wat mij nodig heeft, en schrijf korte an
 msgid "Sort the inbox"
 msgstr "De inbox sorteren"
 
-#: src/agents/agent-empty.tsx
-msgid "Sorts mail and drafts replies."
-msgstr "Sorteert mail en stelt reacties op."
-
 #: src/agents/agent-templates.ts
 msgid "Sorts new mail and drafts replies to what is urgent."
 msgstr "Sorteert nieuwe mail en schrijft antwoorden voor op wat dringend is."
@@ -20624,10 +20616,6 @@ msgstr "Samenvatting"
 #: src/agents/agent-templates.ts
 msgid "Summary writer"
 msgstr "Samenvatter"
-
-#: src/agents/agent-empty.tsx
-msgid "Sums up the week for your team."
-msgstr "Vat de week samen voor je team."
 
 #: src/agents/agent-templates.ts
 msgid "Sums up the week's work for the team."
@@ -24132,7 +24120,7 @@ msgstr "Opnieuw proberen…"
 #: src/home/home-tune.tsx
 msgctxt "opens Home's preferences"
 msgid "Tune Home"
-msgstr "Startpagina afstemmen"
+msgstr "Home afstemmen"
 
 #: src/agents/agent-templates.ts
 msgid "Turn a full inbox into a short list of what needs a person today."
@@ -27175,7 +27163,7 @@ msgstr "De bestanden van je export"
 
 #: src/home/home-page.tsx
 msgid "Your Home preferences are saved."
-msgstr "Je voorkeuren voor de Startpagina zijn bewaard."
+msgstr "Je voorkeuren voor Home zijn bewaard."
 
 #: src/routes/_shell.settings.instructions.tsx
 msgid "Your instructions"

@@ -222,9 +222,9 @@ const scene = () =>
     ...document.querySelectorAll<HTMLImageElement>(
       "[data-slot='first-run-hero'] img"
     ),
-  ].map((image) => image.getAttribute("src"));
+  ].map((image) => image.getAttribute("src")?.replace(/^.*\//u, ""));
 
-const plate = ["/first-run/home/sorted.webp"];
+const plate = ["sorted.webp"];
 
 // The browser tells the scene it has come into view, when the test says.
 const observeScene = () => {
