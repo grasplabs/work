@@ -48,11 +48,17 @@ describe("First run", () => {
           </FirstRun>
         );
       });
-      expect(
-        host
-          .querySelector("[data-slot='first-run-hero']")
-          ?.getAttribute("aria-hidden")
-      ).toBe("true");
+      const hero = host.querySelector("[data-slot='first-run-hero']");
+      expect({
+        hidden: hero?.getAttribute("aria-hidden"),
+        // Its rendered objects are never dragged away as images.
+        dragged: [...(hero?.querySelectorAll("img") ?? [])].map((image) =>
+          image.getAttribute("draggable")
+        ),
+      }).toStrictEqual({
+        hidden: "true",
+        dragged: ["false", "false", "false", "false", "false"],
+      });
       expect(wordsOf(host)).toBe(
         "Plan the dayStart with the calendar.See today's agenda.StartSkip"
       );

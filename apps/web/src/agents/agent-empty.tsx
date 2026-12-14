@@ -7,7 +7,6 @@ import {
   EmptyTitle,
 } from "@grasp-os/ui/components/empty";
 import { Text } from "@grasp-os/ui/components/text";
-import { msg } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 import { Link } from "@tanstack/react-router";
@@ -23,19 +22,11 @@ const styles = stylex.create({
   full: { width: "100%" },
 });
 
-// The first-run rows share the starting points’ labels and add a short detail.
+// The first-run rows are the starting points’ labels, one line each.
 const examples = [
-  { key: "inbox", mark: "mail", detail: msg`Sorts mail and drafts replies.` },
-  {
-    key: "meetings",
-    mark: "calendar",
-    detail: msg`Gathers what you need to know.`,
-  },
-  {
-    key: "report",
-    mark: "report",
-    detail: msg`Sums up the week for your team.`,
-  },
+  { key: "inbox", mark: "mail" },
+  { key: "meetings", mark: "calendar" },
+  { key: "report", mark: "report" },
 ] as const;
 
 const tasks = agentTemplates.flatMap(({ key, label }) => {
@@ -125,14 +116,13 @@ export const EmptyAgents = ({
         ) : null
       }
     >
-      {tasks.map(({ key, label, detail, mark }) => (
+      {tasks.map(({ key, label, mark }) => (
         <li key={key}>
           <FirstRunTask
             to="/agents/new"
             search={{ template: key }}
             {...pageTransitionAs("agent-new")}
             label={i18n._(label)}
-            detail={i18n._(detail)}
             mark={<WorkMark kind={mark} />}
           />
         </li>

@@ -123,6 +123,8 @@ const styles = stylex.create({
     cornerShape: radius.shape,
     backgroundColor: colors.muted,
     color: colors.bodyForeground,
+    // Its rendered object is decoration: never part of a selection.
+    userSelect: "none",
   },
 });
 
@@ -134,7 +136,11 @@ const TaskLink = ({
 }: ComponentPropsWithRef<"a"> & {
   mark: ReactNode;
   label: string;
-  detail: string;
+  /**
+   * A second line under the label: the Apps' first run's alone, which
+   * another change takes away; a first run's row is one line.
+   */
+  detail?: string;
 }) => (
   <a
     {...props}
@@ -150,7 +156,9 @@ const TaskLink = ({
     </span>
     <span {...stylex.props(styles.words)}>
       <span {...stylex.props(styles.line, styles.label)}>{label}</span>
-      <span {...stylex.props(styles.line, styles.detail)}>{detail}</span>
+      {detail === undefined ? null : (
+        <span {...stylex.props(styles.line, styles.detail)}>{detail}</span>
+      )}
     </span>
   </a>
 );

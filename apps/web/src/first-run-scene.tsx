@@ -31,6 +31,8 @@ export const sceneStyles = stylex.create({
     position: "relative",
     isolation: "isolate",
     pointerEvents: "none",
+    // Decoration: never part of a selection, the page's Select all too.
+    userSelect: "none",
     animationPlayState: "paused",
   },
   running: { animationPlayState: "running" },

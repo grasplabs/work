@@ -1,8 +1,10 @@
-import { colors, media } from "@grasp-os/ui/lib/tokens.stylex";
+import { colors, duration, media } from "@grasp-os/ui/lib/tokens.stylex";
+import { nothing } from "@grasp-os/ui/lib/utils";
 import * as stylex from "@stylexjs/stylex";
 import { useEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
 
+import { pictureIn } from "./first-run-pictures.ts";
 import { useTabShown } from "./use-tab-shown.ts";
 
 // Each layer drifts about its own resting place. The tilt is in the render.
@@ -35,6 +37,8 @@ const styles = stylex.create({
     width: "100%",
     height: { default: 232, [media.maxSm]: 178 },
     pointerEvents: "none",
+    // Decoration: never part of a selection, the page's Select all too.
+    userSelect: "none",
   },
   stage: {
     display: "grid",
@@ -60,6 +64,14 @@ const styles = stylex.create({
     animationPlayState: { default: "running", [media.reducedMotion]: "paused" },
   },
   paused: { animationPlayState: "paused" },
+  // The objects come in together once every one has decoded, never one
+  // by one as each arrives.
+  arriving: { opacity: 0 },
+  arrived: {
+    opacity: 1,
+    transitionProperty: "opacity",
+    transitionDuration: duration.ui,
+  },
   arc: {
     display: "block",
     width: "100%",
@@ -123,8 +135,14 @@ const styles = stylex.create({
   art: { display: "block", width: "100%", height: "100%" },
 });
 
+const pictures = import.meta.glob<string>("./first-run-pictures/*.webp", {
+  eager: true,
+  query: "?url",
+  import: "default",
+});
+
 // Each rendered work object, by what it stands for, and its picture in
-// public/first-run/.
+// first-run-pictures/.
 const marks = {
   calendar: "calendar",
   mail: "envelope",
@@ -151,11 +169,13 @@ const objects = {
 
 export type ObjectKind = keyof typeof objects;
 
+/** A rendered work object: decoration, never selected or dragged away as an image. */
 export const WorkMark = ({ kind }: { kind: MarkKind }) => (
   <img
     alt=""
     aria-hidden="true"
-    src={`/first-run/${marks[kind]}.webp`}
+    draggable={false}
+    src={pictureIn(pictures, marks[kind])}
     width={256}
     height={256}
     {...stylex.props(styles.art)}
@@ -171,6 +191,7 @@ export const WorkObjects = ({
 }) => {
   const hero = useRef<HTMLDivElement>(null);
   const [visible, setVisible] = useState(false);
+  const [decoded, setDecoded] = useState(false);
   const shown = useTabShown();
   useEffect(() => {
     const element = hero.current;
@@ -182,6 +203,28 @@ export const WorkObjects = ({
     }
     return () => {
       observer.disconnect();
+    };
+  }, []);
+  useEffect(() => {
+    const element = hero.current;
+    if (element === null) {
+      return nothing;
+    }
+    let active = true;
+    const arrive = async () => {
+      // One that can't decode shows as it is: the rest still come in.
+      await Promise.allSettled(
+        [...element.querySelectorAll("img")].map(async (image) => {
+          await image.decode();
+        })
+      );
+      if (active) {
+        setDecoded(true);
+      }
+    };
+    void arrive();
+    return () => {
+      active = false;
     };
   }, []);
   return (
@@ -206,7 +249,8 @@ export const WorkObjects = ({
                 topLeft ? styles.chat : path,
                 extra && styles.wideOnly,
                 styles.drift,
-                (!visible || !shown) && styles.paused
+                (!visible || !shown) && styles.paused,
+                decoded ? styles.arrived : styles.arriving
               )}
             >
               <span {...stylex.props(styles.arc, !near && styles.distant)}>

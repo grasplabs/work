@@ -1,6 +1,13 @@
 import * as stylex from "@stylexjs/stylex";
 
+import { pictureIn } from "../first-run-pictures.ts";
 import { SceneOrb, sceneStyles, useScenePlay } from "../first-run-scene.tsx";
+
+const pictures = import.meta.glob<string>("../first-run-pictures/home/*.webp", {
+  eager: true,
+  query: "?url",
+  import: "default",
+});
 
 // Home's first run: a blank reply card, Evergreen rising behind it, an
 // envelope and the calendar arriving from the left onto one baseline, the
@@ -694,7 +701,7 @@ export const FirstHomeScene = () => {
       {still ? (
         <img
           alt=""
-          src="/first-run/home/sorted.webp"
+          src={pictureIn(pictures, "sorted")}
           width={920}
           height={504}
           {...stylex.props(sceneStyles.plate)}
@@ -704,7 +711,7 @@ export const FirstHomeScene = () => {
           <img
             key={name}
             alt=""
-            src={`/first-run/home/${name}.webp`}
+            src={pictureIn(pictures, name)}
             width={width}
             height={height}
             // The tick lands last.

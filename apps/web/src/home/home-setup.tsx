@@ -296,8 +296,9 @@ const Row = ({
         onClick={() => {
           onConnect();
         }}
+        shape="pill"
         size="xs"
-        variant="ghost"
+        variant="outline"
       >
         {t`Connect`}
       </Button>
@@ -311,8 +312,9 @@ const Row = ({
         onClick={() => {
           onConnect(stand.again);
         }}
+        shape="pill"
         size="xs"
-        variant="ghost"
+        variant="outline"
       >
         {t`Sign in again`}
       </Button>
@@ -371,9 +373,10 @@ const NotLoaded = ({
         <ItemActions>
           <Button
             onClick={again}
+            shape="pill"
             size="xs"
             status={busy ? "loading" : "idle"}
-            variant="ghost"
+            variant="outline"
           >
             {t`Try again`}
           </Button>

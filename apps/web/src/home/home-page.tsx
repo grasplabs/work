@@ -133,6 +133,30 @@ export const HomePage = ({
   const notLoaded = read.notRead
     .map((part) => notLoadedText(part, i18n))
     .filter((text) => text !== undefined);
+  // Tune Home and what it opens, the same on the first run as on the
+  // list: after the page, so the keyboard reaches it just before the
+  // chat's button. What was done with a card or Home's preferences is said
+  // for a screen reader too: the card says it as well. Each saying is a new
+  // node, so the same words said again are heard again.
+  const tuning = (
+    <>
+      <TuneButton onOpen={tune} />
+      <output aria-live="polite" {...stylex.props(visuallyHidden)}>
+        <span key={said.count}>{said.words}</span>
+      </output>
+      <HomePreferencesDialog
+        onOpenChange={(open) => {
+          setDialog((was) => ({ ...was, open }));
+        }}
+        onSaved={() => {
+          setDialog((was) => ({ ...was, open: false }));
+          say(t`Your Home preferences are saved.`);
+        }}
+        open={dialog.open}
+        round={dialog.round}
+      />
+    </>
+  );
   if (cards.length === 0 && suites.length > 0 && read.feed.items.length === 0) {
     return (
       <div {...stylex.props(homeStyles.screen)}>
@@ -146,6 +170,7 @@ export const HomePage = ({
             />
           </div>
         </div>
+        {tuning}
       </div>
     );
   }
@@ -205,25 +230,7 @@ export const HomePage = ({
           </div>
         </div>
       </div>
-      {/* After the page, so the keyboard reaches it just before the chat's button. */}
-      <TuneButton onOpen={tune} />
-      {/* What was done with a card or Home's preferences, for a screen
-          reader: the card says it too. Each saying is a new node, so the
-          same words said again are heard again. */}
-      <output aria-live="polite" {...stylex.props(visuallyHidden)}>
-        <span key={said.count}>{said.words}</span>
-      </output>
-      <HomePreferencesDialog
-        onOpenChange={(open) => {
-          setDialog((was) => ({ ...was, open }));
-        }}
-        onSaved={() => {
-          setDialog((was) => ({ ...was, open: false }));
-          say(t`Your Home preferences are saved.`);
-        }}
-        open={dialog.open}
-        round={dialog.round}
-      />
+      {tuning}
     </div>
   );
 };

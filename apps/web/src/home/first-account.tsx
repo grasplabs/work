@@ -45,6 +45,7 @@ export const FirstAccount = ({
         primary={
           <Button
             ref={button}
+            shape="pill"
             size="lg"
             onClick={() => {
               setHandedOn(false);

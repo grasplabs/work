@@ -222,9 +222,9 @@ const scene = () =>
     ...document.querySelectorAll<HTMLImageElement>(
       "[data-slot='first-run-hero'] img"
     ),
-  ].map((image) => image.getAttribute("src"));
+  ].map((image) => image.getAttribute("src")?.replace(/^.*\//u, ""));
 
-const plate = ["/first-run/home/sorted.webp"];
+const plate = ["sorted.webp"];
 
 // The browser tells the scene it has come into view, when the test says.
 const observeScene = () => {
@@ -372,6 +372,22 @@ describe("Home", () => {
       closed: { focus: "Set up Home", dialog: null },
       again: ["Work account", "Connectors"],
       starts: [],
+    });
+  });
+
+  it("opens Home's preferences from Tune Home on the first run too, reached after Set up Home", async () => {
+    await firstRun();
+    const reached = [...document.querySelectorAll("button")]
+      .map((each) => each.getAttribute("aria-label") ?? each.textContent)
+      .filter((name) => name === "Set up Home" || name === "Tune Home");
+    await press(buttonIn(document, "Tune Home"));
+    await untilShown('[role="dialog"] section');
+    expect({
+      reached,
+      title: document.querySelector('[role="dialog"] h2')?.textContent,
+    }).toStrictEqual({
+      reached: ["Set up Home", "Tune Home"],
+      title: "Home preferences",
     });
   });
 

@@ -4359,7 +4359,7 @@ msgstr "Zurück am {back}"
 #: src/home/home-card.tsx
 #: src/home/home-departed.ts
 msgid "Back on Home: {title}"
-msgstr "Wieder auf Start: {title}"
+msgstr "Wieder auf Home: {title}"
 
 #: src/connections/app-page.tsx
 msgid "Back to {name}"
@@ -9607,10 +9607,6 @@ msgstr "Funktionen"
 msgid "Gathers what to know before each meeting."
 msgstr "Sammelt, was vor jedem Meeting wichtig ist."
 
-#: src/agents/agent-empty.tsx
-msgid "Gathers what you need to know."
-msgstr "Sammelt Infos für dein Treffen."
-
 #: src/activity/audit-words.ts
 msgid "Gave consent for a connection"
 msgstr "Einer Verbindung zugestimmt"
@@ -10727,7 +10723,7 @@ msgstr "Enthält bis zu {most} Ereignisse. Grasp hält jeden Export im Audit-Tra
 #: src/frame/app-sidebar.tsx
 #: src/routes/_shell.inbox.tsx
 msgid "Home"
-msgstr "Start"
+msgstr "Home"
 
 #: src/apps/preview-controls.tsx
 msgctxt "an App's first page"
@@ -10736,7 +10732,7 @@ msgstr "Startseite"
 
 #: src/home/home-preferences-dialog.tsx
 msgid "Home preferences"
-msgstr "Einstellungen für die Startseite"
+msgstr "Einstellungen für Home"
 
 #: src/workflows/step-inspector.tsx
 msgid "Hours"
@@ -15917,7 +15913,7 @@ msgstr "Paris"
 
 #: src/inbox/read-waiting.ts
 msgid "Part of Home couldn't be loaded, so some items may be missing. Reload the page to try again."
-msgstr "Ein Teil von Start konnte nicht geladen werden, daher fehlen vielleicht einige Einträge. Lade die Seite neu, um es noch einmal zu versuchen."
+msgstr "Ein Teil von Home konnte nicht geladen werden, daher fehlen vielleicht einige Einträge. Lade die Seite neu, um es noch einmal zu versuchen."
 
 #: src/error-words.ts
 msgid "Part of the archived audit trail can't be read. Choose Check now under Integrity and archive to see where."
@@ -19054,7 +19050,7 @@ msgstr "Einen Zeitplan für einen Agenten eingerichtet"
 #: src/home/first-account.tsx
 #: src/home/home-setup.tsx
 msgid "Set up Home"
-msgstr "Start einrichten"
+msgstr "Home einrichten"
 
 #: src/agents/agent-empty.tsx
 msgid "Set up your first agent"
@@ -19928,10 +19924,6 @@ msgstr "Sortiere meine ungelesenen Gmail-Nachrichten danach, was mich braucht, u
 msgid "Sort the inbox"
 msgstr "Posteingang sortieren"
 
-#: src/agents/agent-empty.tsx
-msgid "Sorts mail and drafts replies."
-msgstr "Sortiert Mails und entwirft Antworten."
-
 #: src/agents/agent-templates.ts
 msgid "Sorts new mail and drafts replies to what is urgent."
 msgstr "Sortiert neue Post und entwirft Antworten auf Dringendes."
@@ -20624,10 +20616,6 @@ msgstr "Zusammenfassung"
 #: src/agents/agent-templates.ts
 msgid "Summary writer"
 msgstr "Zusammenfasser"
-
-#: src/agents/agent-empty.tsx
-msgid "Sums up the week for your team."
-msgstr "Fasst die Woche fürs Team zusammen."
 
 #: src/agents/agent-templates.ts
 msgid "Sums up the week's work for the team."
@@ -24132,7 +24120,7 @@ msgstr "Neuer Versuch…"
 #: src/home/home-tune.tsx
 msgctxt "opens Home's preferences"
 msgid "Tune Home"
-msgstr "Startseite anpassen"
+msgstr "Home anpassen"
 
 #: src/agents/agent-templates.ts
 msgid "Turn a full inbox into a short list of what needs a person today."
@@ -27171,7 +27159,7 @@ msgstr "Die Dateien Ihres Exports"
 
 #: src/home/home-page.tsx
 msgid "Your Home preferences are saved."
-msgstr "Ihre Einstellungen für die Startseite sind gespeichert."
+msgstr "Ihre Einstellungen für Home sind gespeichert."
 
 #: src/routes/_shell.settings.instructions.tsx
 msgid "Your instructions"
