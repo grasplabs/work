@@ -36,7 +36,11 @@ import type { AppState } from "./app/model.ts";
 import { useAppIntegrationWords } from "./app/words.ts";
 import { canConnect, ConnectDialog, waitsForAdmin } from "./connect-dialog.tsx";
 import { fixOf } from "./fix.ts";
-import { aboutOf } from "./integration-facts.ts";
+import {
+  aboutOf,
+  isNotOffered,
+  useNotOfferedTip,
+} from "./integration-facts.ts";
 import type { Integration } from "./integrations.ts";
 import { ProviderMark } from "./provider-mark.tsx";
 
@@ -45,10 +49,11 @@ import { ProviderMark } from "./provider-mark.tsx";
 // quiet control. The row opens the connector's own page. At its end: for a connected one, ⋯, which
 // opens it in the panel over the list; for one this person can connect, +, which opens the connect
 // dialog; for one an admin connects, a lock that says so. A word beside the name asks for attention
-// only where something needs someone, in amber. Rows stand one to four to a line by the page's
-// width, edgeless until the pointer lights one, their words on the section title's start; a line's
-// rows share its height, so the grid stays even. A kind shows its
-// first rows, then one line that names what follows and opens the kind whole.
+// only where something needs someone, in amber; one not offered is muted instead and says why on
+// hover or focus. Rows stand one to four to a line by the page's width, edgeless until the pointer
+// lights one, their words on the section title's start; a line's rows share its height, so the
+// grid stays even. A kind shows its first rows, then one line that names what follows and opens
+// the kind whole.
 
 /** How many rows a kind shows on the overview before its line that opens the rest. */
 export const rowsShown = 6;
@@ -99,6 +104,8 @@ const styles = stylex.create({
     transitionDuration: motionVars.hover,
     transitionTimingFunction: duration.ease,
   },
+  // One not offered has no trailing control, so its link covers the whole row for hover and focus.
+  rowMuted: { paddingInlineEnd: 0 },
   // The row's press: the mark and the words, the whole row but its end.
   open: {
     display: "flex",
@@ -114,7 +121,12 @@ const styles = stylex.create({
     outline: { default: "none", ":focus-visible": ring },
     outlineOffset: `calc(-1 * ${sizes.ringWidth})`,
   },
+  openMuted: { paddingInlineEnd: space["3"] },
+  mark: { display: "inline-flex", flexShrink: 0 },
+  // Muted inside the link, leaving the link's own focus ring at full strength.
+  markMuted: { opacity: sizes.opacityDisabled, filter: "grayscale(1)" },
   words: { display: "grid", flexGrow: 1, minWidth: 0 },
+  wordsMuted: { opacity: sizes.opacityDisabled },
   titleLine: {
     display: "flex",
     alignItems: "center",
@@ -140,7 +152,7 @@ const styles = stylex.create({
     lineHeight: font.textSmLine,
     color: colors.mutedForeground,
   },
-  // Beside the name: a dot and a word in amber where it needs someone, else a quiet word.
+  // Beside the name: a dot and a word in amber where it needs someone.
   note: {
     display: "inline-flex",
     alignItems: "center",
@@ -149,10 +161,9 @@ const styles = stylex.create({
     fontFamily: font.sans,
     fontSize: font.textXs,
     lineHeight: font.textXsLine,
-    color: colors.mutedForeground,
+    color: colors.warning,
     whiteSpace: "nowrap",
   },
-  attention: { color: colors.warning },
   dot: {
     width: "6px",
     height: "6px",
@@ -279,19 +290,19 @@ const styles = stylex.create({
   },
 });
 
-/** The word beside a row's name, where there is one: what it needs, or that it isn't offered. */
+/** The word beside a row's name, where something needs someone. */
 export const useNoteOf = (identity: Pick<Identity, "role" | "userId">) => {
   const { t } = useLingui();
   const words = useAppIntegrationWords();
   return (
     integration: Integration,
     state: AppState | undefined
-  ): { text: string; attention: boolean } | undefined => {
+  ): { text: string } | undefined => {
     if (state === "needs-you") {
-      return { text: words.needsYou, attention: true };
+      return { text: words.needsYou };
     }
     if (state === "sign-in") {
-      return { text: t`Needs sign-in`, attention: true };
+      return { text: t`Needs sign-in` };
     }
     if (state === "reconnect") {
       // One an admin connects again, which this person can't, waits for them.
@@ -300,11 +311,7 @@ export const useNoteOf = (identity: Pick<Identity, "role" | "userId">) => {
           fixOf(integration, identity) === "none"
             ? t`Waiting for an admin`
             : words.needsConnect,
-        attention: true,
       };
-    }
-    if (state === undefined && integration.listed && !integration.offered) {
-      return { text: t`Not offered`, attention: false };
     }
     return undefined;
   };
@@ -403,52 +410,69 @@ export const ConnectorRow = ({
 }) => {
   const appOf = useAppOf(identity);
   const noteOf = useNoteOf(identity);
+  const notOfferedTip = useNotOfferedTip(identity);
   const app = appOf(integration, { size: "default", uses });
   const note = noteOf(integration, app.connection?.state);
+  const notOffered = isNotOffered(integration);
   const line =
     fact ??
     aboutOf(integration) ??
     (integration.products === undefined
       ? undefined
       : formatList(integration.products));
-  return (
-    <div data-connector-row="" {...stylex.props(styles.row)}>
-      <Link
-        params={{ integration: integration.key }}
-        to="/connectors/$integration"
-        {...stylex.props(styles.open)}
-      >
+  const open = (
+    <Link
+      params={{ integration: integration.key }}
+      to="/connectors/$integration"
+      {...stylex.props(styles.open, notOffered && styles.openMuted)}
+    >
+      <span {...stylex.props(styles.mark, notOffered && styles.markMuted)}>
         <ProviderMark
           id={integration.id}
           logo={integration.logo}
           name={integration.name}
           size="default"
         />
-        <span {...stylex.props(styles.words)}>
-          <span {...stylex.props(styles.titleLine)}>
-            <span {...stylex.props(styles.title)}>{integration.name}</span>
-            {note === undefined ? null : (
-              <span
-                {...stylex.props(
-                  styles.note,
-                  note.attention && styles.attention
-                )}
-              >
-                {note.attention ? (
-                  <span aria-hidden="true" {...stylex.props(styles.dot)} />
-                ) : null}
-                {note.text}
-              </span>
-            )}
-          </span>
-          {line === undefined ? null : (
-            <span {...stylex.props(styles.description)}>{line}</span>
+      </span>
+      <span {...stylex.props(styles.words, notOffered && styles.wordsMuted)}>
+        <span {...stylex.props(styles.titleLine)}>
+          <span {...stylex.props(styles.title)}>{integration.name}</span>
+          {note === undefined ? null : (
+            <span {...stylex.props(styles.note)}>
+              <span aria-hidden="true" {...stylex.props(styles.dot)} />
+              {note.text}
+            </span>
           )}
         </span>
-      </Link>
-      <span {...stylex.props(styles.end)}>
-        <RowEnd identity={identity} integration={integration} onOpen={onOpen} />
+        {line === undefined ? null : (
+          <span {...stylex.props(styles.description)}>{line}</span>
+        )}
       </span>
+    </Link>
+  );
+  return (
+    <div
+      data-connector-row=""
+      data-not-offered={notOffered ? "" : undefined}
+      {...stylex.props(styles.row, notOffered && styles.rowMuted)}
+    >
+      {notOffered ? (
+        <Tooltip>
+          <TooltipTrigger asChild>{open}</TooltipTrigger>
+          <TooltipContent>{notOfferedTip}</TooltipContent>
+        </Tooltip>
+      ) : (
+        <>
+          {open}
+          <span {...stylex.props(styles.end)}>
+            <RowEnd
+              identity={identity}
+              integration={integration}
+              onOpen={onOpen}
+            />
+          </span>
+        </>
+      )}
     </div>
   );
 };

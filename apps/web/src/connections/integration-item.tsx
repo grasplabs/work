@@ -10,12 +10,20 @@ import {
   ItemTitle,
 } from "@grasp-os/ui/components/item";
 import { Link as TextLink } from "@grasp-os/ui/components/link";
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipTrigger,
+} from "@grasp-os/ui/components/tooltip";
+import { size as sizes } from "@grasp-os/ui/lib/tokens.stylex";
 import { useLingui } from "@lingui/react/macro";
+import * as stylex from "@stylexjs/stylex";
 import { Link } from "@tanstack/react-router";
 import { useState } from "react";
 
 import { canConnect, canReconnect, ConnectDialog } from "./connect-dialog.tsx";
 import { descriptionOf } from "./descriptions.ts";
+import { isNotOffered, useNotOfferedTip } from "./integration-facts.ts";
 import type { Integration } from "./integrations.ts";
 import { kindOf, stateOf } from "./integrations.ts";
 import { ProviderMark } from "./provider-mark.tsx";
@@ -28,7 +36,14 @@ import type { ConnectionUses } from "./workflows-using.tsx";
 // one thing this person can do about it now: Connect, Sign in again, or
 // Manage. Its sentence on what it does shows when its name is pointed at.
 
-/** Where an app stands, as a Badge: connected, to sign in to again, or not offered. */
+const styles = stylex.create({
+  mark: { display: "inline-flex", flexShrink: 0 },
+  // Muted inside the row, leaving focus rings at full strength.
+  markMuted: { opacity: sizes.opacityDisabled, filter: "grayscale(1)" },
+  muted: { opacity: sizes.opacityDisabled },
+});
+
+/** Where an app stands, as a Badge: connected, to sign in to again, or how it connects. */
 const StateBadge = ({ integration }: { integration: Integration }) => {
   const { t } = useLingui();
   const state = stateOf(integration);
@@ -42,7 +57,7 @@ const StateBadge = ({ integration }: { integration: Integration }) => {
     return <Badge variant="success">{t`Connected for you`}</Badge>;
   }
   if (integration.listed && !integration.offered) {
-    return <Badge>{t`Not offered`}</Badge>;
+    return null;
   }
   if (integration.login !== undefined) {
     return <Badge>{t`Connects with sign-in details`}</Badge>;
@@ -126,37 +141,63 @@ export const IntegrationItem = ({
   identity: Identity;
   /** Which workflows use each connection; left out where the page doesn't say. */
   uses?: ConnectionUses;
-}) => (
-  <Item size="sm">
-    <ItemMedia align="center">
-      <ProviderMark
-        id={integration.id}
-        logo={integration.logo}
-        name={integration.name}
-      />
-    </ItemMedia>
-    <ItemContent>
-      <ItemTitle>
-        <TextLink asChild>
-          <Link
-            params={{ integration: integration.key }}
-            title={descriptionOf(integration) ?? undefined}
-            to="/connectors/$integration"
-          >
-            {integration.name}
-          </Link>
-        </TextLink>
-      </ItemTitle>
-      <ItemDescription>
-        {kindOf(integration)}
-        {uses === undefined ? null : (
-          <UsedBy integration={integration} uses={uses} />
-        )}
-      </ItemDescription>
-    </ItemContent>
-    <ItemActions>
-      <StateBadge integration={integration} />
-      <ItemAction identity={identity} integration={integration} />
-    </ItemActions>
-  </Item>
-);
+}) => {
+  const notOffered = isNotOffered(integration);
+  const notOfferedTip = useNotOfferedTip(identity);
+  return (
+    <Item size="sm">
+      <ItemMedia align="center">
+        <span {...stylex.props(styles.mark, notOffered && styles.markMuted)}>
+          <ProviderMark
+            id={integration.id}
+            logo={integration.logo}
+            name={integration.name}
+          />
+        </span>
+      </ItemMedia>
+      <ItemContent>
+        <ItemTitle>
+          {notOffered ? (
+            <Tooltip>
+              <TooltipTrigger asChild>
+                <TextLink asChild>
+                  <Link
+                    params={{ integration: integration.key }}
+                    to="/connectors/$integration"
+                  >
+                    <span {...stylex.props(styles.muted)}>
+                      {integration.name}
+                    </span>
+                  </Link>
+                </TextLink>
+              </TooltipTrigger>
+              <TooltipContent>{notOfferedTip}</TooltipContent>
+            </Tooltip>
+          ) : (
+            <TextLink asChild>
+              <Link
+                params={{ integration: integration.key }}
+                title={descriptionOf(integration) ?? undefined}
+                to="/connectors/$integration"
+              >
+                {integration.name}
+              </Link>
+            </TextLink>
+          )}
+        </ItemTitle>
+        <ItemDescription>
+          <span {...stylex.props(notOffered && styles.muted)}>
+            {kindOf(integration)}
+            {uses === undefined ? null : (
+              <UsedBy integration={integration} uses={uses} />
+            )}
+          </span>
+        </ItemDescription>
+      </ItemContent>
+      <ItemActions>
+        <StateBadge integration={integration} />
+        <ItemAction identity={identity} integration={integration} />
+      </ItemActions>
+    </Item>
+  );
+};
