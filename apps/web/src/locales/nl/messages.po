@@ -25222,10 +25222,6 @@ msgid "Was refused approving packages that couldn't be checked"
 msgstr "Mocht pakketten die niet gecontroleerd konden worden niet goedkeuren"
 
 #: src/activity/audit-words.ts
-msgid "Was refused confirming a held action"
-msgstr "Mocht een tegengehouden actie niet bevestigen"
-
-#: src/activity/audit-words.ts
 msgid "Was refused creating a workflow"
 msgstr "Mocht geen workflow maken"
 
