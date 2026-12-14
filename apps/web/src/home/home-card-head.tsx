@@ -181,7 +181,10 @@ export const CardHead = ({
   const open = outcome === undefined;
   return (
     <div
-      onPointerEnter={() => {
+      onPointerEnter={(event) => {
+        if (event.pointerType === "touch") {
+          return;
+        }
         onHoverChange?.(true);
       }}
       onPointerLeave={() => {

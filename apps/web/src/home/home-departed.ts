@@ -41,7 +41,7 @@ interface Departed {
   stage: DepartStage;
   /** Remaining ms of `DEPART_HOLD_MS` before fade-out. */
   remainingMs: number;
-  /** Clock ms when the active hold countdown started, or null when paused / not in `done`. */
+  /** Clock ms when the active stage countdown started, or null when paused in `done`. */
   startedAt: number | null;
   /** True while pointer is over the done card, focus is inside it, or Undo is busy/errored. */
   paused: boolean;
@@ -109,6 +109,9 @@ export const useDeparted = (
     for (const entry of kept) {
       const { id } = entry.item;
       if (entry.stage === "striking") {
+        const elapsed =
+          entry.startedAt === null ? 0 : Math.max(0, clock() - entry.startedAt);
+        const wait = Math.max(0, DEPART_BEAT_MS - elapsed);
         timers.push(
           setTimeout(() => {
             const now = clock();
@@ -123,7 +126,7 @@ export const useDeparted = (
                   : each
               )
             );
-          }, DEPART_BEAT_MS)
+          }, wait)
         );
       } else if (
         entry.stage === "done" &&
@@ -134,16 +137,24 @@ export const useDeparted = (
         const wait = Math.max(0, entry.remainingMs - elapsed);
         timers.push(
           setTimeout(() => {
+            const now = clock();
             setDeparted((was) =>
               still
-                ? was.filter((each) => each.item.id !== id)
+                ? was.filter(
+                    (each) =>
+                      !(
+                        each.item.id === id &&
+                        each.stage === "done" &&
+                        !each.paused
+                      )
+                  )
                 : was.map((each) =>
-                    each.item.id === id && each.stage === "done"
+                    each.item.id === id && each.stage === "done" && !each.paused
                       ? {
                           ...each,
                           stage: "leaving",
                           remainingMs: 0,
-                          startedAt: null,
+                          startedAt: now,
                         }
                       : each
                   )
@@ -151,10 +162,13 @@ export const useDeparted = (
           }, wait)
         );
       } else if (entry.stage === "leaving") {
+        const elapsed =
+          entry.startedAt === null ? 0 : Math.max(0, clock() - entry.startedAt);
+        const wait = Math.max(0, DEPART_LEAVE_MS - elapsed);
         timers.push(
           setTimeout(() => {
             setDeparted((was) => was.filter((each) => each.item.id !== id));
-          }, DEPART_LEAVE_MS)
+          }, wait)
         );
       }
     }
@@ -199,7 +213,7 @@ export const useDeparted = (
               readAt,
               stage: still ? ("done" as const) : ("striking" as const),
               remainingMs: DEPART_HOLD_MS,
-              startedAt: still ? now : null,
+              startedAt: now,
               paused: false,
             },
           ]),
@@ -225,10 +239,11 @@ export const useDeparted = (
         }
         changed = true;
         if (held) {
+          if (each.stage !== "done") {
+            return { ...each, paused: true };
+          }
           const elapsed =
-            each.stage === "done" && each.startedAt !== null
-              ? Math.max(0, now - each.startedAt)
-              : 0;
+            each.startedAt === null ? 0 : Math.max(0, now - each.startedAt);
           return {
             ...each,
             paused: true,
@@ -239,7 +254,7 @@ export const useDeparted = (
         return {
           ...each,
           paused: false,
-          startedAt: each.stage === "done" ? now : null,
+          startedAt: each.stage === "done" ? now : each.startedAt,
         };
       });
       return changed ? next : was;

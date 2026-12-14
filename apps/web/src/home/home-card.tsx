@@ -124,6 +124,17 @@ const doneCall = (item: HomeItem) => {
     : undefined;
 };
 
+/** True when focus currently sits on a live (non-inert) descendant of `node`. */
+const hasLiveFocus = (node: HTMLElement | null): boolean => {
+  const { activeElement } = document;
+  return (
+    node !== null &&
+    activeElement instanceof Element &&
+    node.contains(activeElement) &&
+    activeElement.closest("[inert]") === null
+  );
+};
+
 /**
  * Tracks pointer vs keyboard interaction and focus inside a card without
  * attaching interactive listeners to non-interactive JSX elements.
@@ -140,9 +151,7 @@ const useCardInteraction = (
   const [wasActive, setWasActive] = useState(active);
   if (wasActive !== active) {
     setWasActive(active);
-    if (!active) {
-      setFocused(false);
-    }
+    setFocused(false);
   }
   useEffect(() => {
     const node = cardRef.current;
@@ -155,28 +164,44 @@ const useCardInteraction = (
     const onKeyDown = () => {
       byPointer.current = false;
     };
-    const onFocusIn = () => {
+    node.addEventListener("pointerdown", onPointerDown);
+    node.addEventListener("keydown", onKeyDown);
+    return () => {
+      node.removeEventListener("pointerdown", onPointerDown);
+      node.removeEventListener("keydown", onKeyDown);
+    };
+  }, [cardRef]);
+  useEffect(() => {
+    const node = cardRef.current;
+    if (!active || node === null) {
+      return nothing;
+    }
+    setFocused(hasLiveFocus(node));
+    const onFocusIn = (event: FocusEvent) => {
+      if (
+        event.target instanceof Element &&
+        event.target.closest("[inert]") !== null
+      ) {
+        return;
+      }
       setFocused(true);
     };
     const onFocusOut = (event: FocusEvent) => {
       if (!(
-        event.relatedTarget instanceof Node &&
-        node.contains(event.relatedTarget)
+        event.relatedTarget instanceof Element &&
+        node.contains(event.relatedTarget) &&
+        event.relatedTarget.closest("[inert]") === null
       )) {
         setFocused(false);
       }
     };
-    node.addEventListener("pointerdown", onPointerDown);
-    node.addEventListener("keydown", onKeyDown);
     node.addEventListener("focusin", onFocusIn);
     node.addEventListener("focusout", onFocusOut);
     return () => {
-      node.removeEventListener("pointerdown", onPointerDown);
-      node.removeEventListener("keydown", onKeyDown);
       node.removeEventListener("focusin", onFocusIn);
       node.removeEventListener("focusout", onFocusOut);
     };
-  }, [cardRef]);
+  }, [cardRef, active]);
   const held = active && (hovered || focused);
   useEffect(() => {
     onHold?.(itemId, held);
@@ -390,6 +415,7 @@ export const HomeCard = ({
     );
   };
   const undo = () => {
+    onHold?.(itemId, true);
     void attempt(
       async (session) => {
         if (outcome?.kind === "muted" && outcome.added) {

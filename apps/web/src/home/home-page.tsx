@@ -128,6 +128,8 @@ export const HomePage = ({
   const router = useRouter();
   const { role, name } = identity;
   const read = { ...loaded, feed: useReminders(loaded.feed, role) };
+  const leftCol = useRef<HTMLDivElement>(null);
+  const listRef = useRef<HTMLUListElement>(null);
   const stream = useRef<HTMLDivElement>(null);
   const [all, setAll] = useState(false);
   const [dialog, setDialog] = useState({ open: false, round: 0 });
@@ -163,7 +165,6 @@ export const HomePage = ({
     empty ? "closed" : null
   );
   const [mobileShift, setMobileShift] = useState(0);
-  const lastEmptyTop = useRef<number | null>(null);
   if (wasEmpty !== empty) {
     setWasEmpty(empty);
     if (empty) {
@@ -174,25 +175,31 @@ export const HomePage = ({
     }
   }
   useLayoutEffect(() => {
+    if (shutter !== "opening") {
+      return;
+    }
+    const leftEl = leftCol.current;
+    const listEl = listRef.current;
     const box = stream.current;
-    if (box === null) {
+    if (leftEl === null || listEl === null || box === null) {
       return;
     }
-    if (empty) {
-      lastEmptyTop.current = box.getBoundingClientRect().top;
+    const leftRect = leftEl.getBoundingClientRect();
+    const boxRect = box.getBoundingClientRect();
+    // Only single-column (stacked) layouts push the card column down when the list appears.
+    if (boxRect.top < leftRect.bottom - 1) {
       return;
     }
-    if (shutter === "opening" && lastEmptyTop.current !== null) {
-      const shift = Math.max(
-        0,
-        box.getBoundingClientRect().top - lastEmptyTop.current
-      );
-      lastEmptyTop.current = null;
-      if (shift > 0.5) {
-        setMobileShift(shift);
-      }
+    const introRect = leftEl.firstElementChild?.getBoundingClientRect();
+    const listRect = listEl.getBoundingClientRect();
+    const shift =
+      introRect === undefined
+        ? listRect.height
+        : Math.max(0, listRect.bottom - introRect.bottom);
+    if (shift > 0.5) {
+      setMobileShift(shift);
     }
-  }, [empty, shutter]);
+  }, [shutter]);
   if (firstRun) {
     return (
       <div {...stylex.props(homeStyles.screen)}>
@@ -214,7 +221,7 @@ export const HomePage = ({
       <div {...stylex.props(homeStyles.pane)}>
         <div {...stylex.props(homeStyles.frame)}>
           <div {...stylex.props(homeStyles.page)}>
-            <div {...stylex.props(homeStyles.left)}>
+            <div ref={leftCol} {...stylex.props(homeStyles.left)}>
               <HomeGreeting
                 brief={read.feed.brief}
                 complete={notLoaded.length === 0}
@@ -228,6 +235,7 @@ export const HomePage = ({
               {rows.length === 0 ? null : (
                 <HomeList
                   all={all}
+                  listRef={listRef}
                   onPick={pick}
                   rows={rows}
                   selected={selected}

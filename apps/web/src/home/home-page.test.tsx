@@ -1659,7 +1659,7 @@ describe("Home", () => {
     expect(text).not.toContain("There are no open tasks at the moment.");
   });
 
-  it("shows the closed shutter when clear, without promising notifications, with what waits for later and Bring back", async () => {
+  it("shows the closed shutter when clear, saying new tasks appear here, with what waits for later and Bring back", async () => {
     vi.useFakeTimers({ toFake: ["Date"] });
     vi.setSystemTime(at);
     const { asked } = await openHome({
@@ -1678,7 +1678,7 @@ describe("Home", () => {
       saysEmpty: document.body.textContent.includes(
         "There are no open tasks at the moment."
       ),
-      noPromise: !document.body.textContent.includes("I'll let you know"),
+      saysNext: document.body.textContent.includes("New tasks appear here."),
       counts: counts(),
     };
     await press(buttonIn(document.body, "1 later"));
@@ -1691,7 +1691,7 @@ describe("Home", () => {
       clear: {
         shutterState: "closed",
         saysEmpty: true,
-        noPromise: true,
+        saysNext: true,
         counts: { home: 0, sidebar: 0 },
       },
       reopened: [{ itemId: "appMessage:note-2" }],
@@ -2339,6 +2339,206 @@ describe("Home", () => {
         cards: [],
         shutterState: "closed",
         tipOpen: "false",
+      },
+    });
+  });
+
+  it("fades out a card muted with Don't show similar after 15 s even after pointer focusin and touch taps", async () => {
+    vi.useFakeTimers({
+      toFake: ["Date", "setTimeout", "clearTimeout"],
+    });
+    vi.setSystemTime(at);
+    const mail = briefReply("mute-focus", "Weekly digest");
+    const other = appMessage("note-2", "Contract renewal");
+    await openHome({ items: [mail, other], brief: { canMake: true } });
+
+    const muteBtn = buttonIn(card(mail.id), "Don't show similar");
+    if (muteBtn === undefined) {
+      throw new Error("Expected Don't show similar button");
+    }
+    act(() => {
+      muteBtn.dispatchEvent(
+        new PointerEvent("pointerdown", { bubbles: true, pointerType: "mouse" })
+      );
+      muteBtn.focus();
+      muteBtn.dispatchEvent(new FocusEvent("focusin", { bubbles: true }));
+    });
+    await press(muteBtn);
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(DEPART_BEAT_MS);
+    });
+    const settledStage = card(mail.id).dataset.homeCardStage;
+
+    // A touch pointerover on the done bar does not stick hover or pause fade-out.
+    const bar = card(mail.id).querySelector("section > div");
+    act(() => {
+      bar?.dispatchEvent(
+        new PointerEvent("pointerover", { bubbles: true, pointerType: "touch" })
+      );
+    });
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(DEPART_HOLD_MS);
+    });
+    const leavingStage = card(mail.id).dataset.homeCardStage;
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(DEPART_LEAVE_MS);
+    });
+
+    expect({
+      settledStage,
+      leavingStage,
+      remaining: order(),
+    }).toStrictEqual({
+      settledStage: "done",
+      leavingStage: "leaving",
+      remaining: [other.id],
+    });
+  });
+
+  it("keeps earlier striking and leaving timers on schedule when other cards are ticked mid-flight", async () => {
+    vi.useFakeTimers({
+      toFake: ["Date", "setTimeout", "clearTimeout"],
+    });
+    vi.setSystemTime(at);
+    const first = appMessage("note-1", "First notice");
+    const second = appMessage("note-2", "Second notice");
+    const third = appMessage("note-3", "Third notice");
+    await openHome({ items: [first, second, third] });
+
+    const halfBeat = Math.floor(DEPART_BEAT_MS / 2);
+    const halfLeave = Math.floor(DEPART_LEAVE_MS / 2);
+
+    await press(buttonIn(card(first.id), "Mark done"));
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(halfBeat);
+    });
+    await press(buttonIn(card(second.id), "Mark done"));
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(DEPART_BEAT_MS - halfBeat);
+    });
+    const afterFirstBeat = {
+      first: card(first.id).dataset.homeCardStage,
+      second: card(second.id).dataset.homeCardStage,
+    };
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(halfBeat);
+    });
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(DEPART_HOLD_MS - halfBeat);
+    });
+    const firstEnteredLeaving = card(first.id).dataset.homeCardStage;
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(halfLeave);
+    });
+    // Ticking a third card mid-leave must not reset the first card's leaving timer.
+    await press(buttonIn(card(third.id), "Mark done"));
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(DEPART_LEAVE_MS - halfLeave);
+    });
+
+    expect({
+      afterFirstBeat,
+      firstEnteredLeaving,
+      remainingAfterFirstLeave: order(),
+    }).toStrictEqual({
+      afterFirstBeat: { first: "done", second: "striking" },
+      firstEnteredLeaving: "leaving",
+      remainingAfterFirstLeave: [second.id, third.id],
+    });
+  });
+
+  it("settles the shutter cleanly when the last card fades while the tab is hidden, and toggles its tooltip on touch taps", async () => {
+    vi.useFakeTimers({
+      toFake: [
+        "Date",
+        "setTimeout",
+        "clearTimeout",
+        "requestAnimationFrame",
+        "cancelAnimationFrame",
+      ],
+    });
+    vi.setSystemTime(at);
+    const only = appMessage("note-1", "Invoices overdue");
+    await openHome({ items: [only] });
+
+    await press(buttonIn(card(only.id), "Mark done"));
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(DEPART_BEAT_MS);
+    });
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(DEPART_HOLD_MS);
+    });
+
+    vi.spyOn(document, "hidden", "get").mockReturnValue(true);
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(DEPART_LEAVE_MS);
+    });
+
+    const hit = shutter()?.querySelector<HTMLButtonElement>(
+      'button[aria-label="Grasp"]'
+    );
+    const tip = shutter()?.querySelector<HTMLElement>('[role="tooltip"]');
+    const settledHidden = {
+      shutterState: shutter()?.dataset.shutterState,
+      hitHidden: hit?.hidden,
+      tipOpen: tip?.dataset.open,
+      tipAriaHidden: tip?.getAttribute("aria-hidden"),
+    };
+
+    // Touch tap 1 opens the tooltip; touch tap 2 closes it again.
+    if (hit === null || hit === undefined) {
+      throw new Error("Expected shutter Orb button");
+    }
+    const tapOrb = async () => {
+      act(() => {
+        hit.dispatchEvent(
+          new PointerEvent("pointerover", {
+            bubbles: true,
+            pointerType: "touch",
+          })
+        );
+        hit.dispatchEvent(
+          new PointerEvent("pointerdown", {
+            bubbles: true,
+            pointerType: "touch",
+          })
+        );
+        hit.focus();
+      });
+      await press(hit);
+    };
+    await tapOrb();
+    const afterFirstTap = {
+      tipOpen: tip?.dataset.open,
+      tipAriaHidden: tip?.getAttribute("aria-hidden"),
+    };
+    await tapOrb();
+    const afterSecondTap = {
+      tipOpen: tip?.dataset.open,
+      tipAriaHidden: tip?.getAttribute("aria-hidden"),
+    };
+
+    expect({
+      settledHidden,
+      afterFirstTap,
+      afterSecondTap,
+    }).toStrictEqual({
+      settledHidden: {
+        shutterState: "closed",
+        hitHidden: false,
+        tipOpen: "false",
+        tipAriaHidden: "true",
+      },
+      afterFirstTap: {
+        tipOpen: "true",
+        tipAriaHidden: null,
+      },
+      afterSecondTap: {
+        tipOpen: "false",
+        tipAriaHidden: "true",
       },
     });
   });

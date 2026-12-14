@@ -13,6 +13,7 @@ import {
 import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 import { useLinkProps } from "@tanstack/react-router";
+import type { RefObject } from "react";
 
 import { arrival, CollapsibleSection } from "./collapsible-section.tsx";
 import { CompletionCheckmark } from "./completion-checkmark.tsx";
@@ -118,7 +119,10 @@ const HomeListRow = ({
           showChevron={false}
           size="sm"
         >
-          <a {...link} aria-current={selected ? "page" : undefined}>
+          <a
+            {...link}
+            aria-current={selected && !departed ? "page" : undefined}
+          >
             <ItemMedia>
               {departed ? (
                 <span {...stylex.props(listStyles.tick)}>
@@ -157,12 +161,15 @@ export const HomeList = ({
   selected,
   all,
   onPick,
+  listRef,
 }: {
   rows: readonly HomeRow[];
   /** The row whose card is looked at. */
   selected: string | undefined;
   all: boolean;
   onPick: (id: string) => void;
+  /** Ref to the list element, measured on single-column shutter openings. */
+  listRef?: RefObject<HTMLUListElement | null>;
 }) => {
   const { t } = useLingui();
   const row = (each: HomeRow) => (
@@ -177,6 +184,7 @@ export const HomeList = ({
   return (
     <ul
       aria-label={t`What waits on you`}
+      ref={listRef}
       // oxlint-disable-next-line jsx-a11y/no-redundant-roles -- Safari drops a list's role once its markers are hidden
       role="list"
       {...stylex.props(listStyles.list, listStyles.listOutset)}

@@ -142,9 +142,10 @@ export const shutterStyles = stylex.create({
     fontWeight: font.weightMedium,
     fontSize: font.textXs,
     lineHeight: font.textXsLine,
-    whiteSpace: "nowrap",
+    textWrap: "pretty",
+    overflowWrap: "anywhere",
     width: "max-content",
-    maxWidth: `min(${size.tooltipWidth}, calc(100% - ${space.popupGutter}))`,
+    maxWidth: `min(${size.tooltipWidth}, calc(100% - 2 * ${space.popupGutter}))`,
     opacity: 0,
     transform: {
       default: `scale(${size.popupFromScale})`,

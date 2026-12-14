@@ -739,7 +739,9 @@ export const HomeDoneShutter = ({
     onOpenedRef.current = onOpened;
   }, [onOpened]);
 
-  const [settled, setSettled] = useState(() => mode === "closed" || still);
+  const [settled, setSettled] = useState(
+    () => mode === "closed" || still || document.hidden
+  );
   const [introActive, setIntroActive] = useState(false);
   const [hovered, setHovered] = useState(false);
   const [focused, setFocused] = useState(false);
@@ -747,6 +749,7 @@ export const HomeDoneShutter = ({
   const introTimerRef = useRef<ReturnType<typeof setTimeout>>(undefined);
   const introHideTimerRef = useRef<ReturnType<typeof setTimeout>>(undefined);
   const hoverTimerRef = useRef<ReturnType<typeof setTimeout>>(undefined);
+  const pointerActiveRef = useRef(false);
 
   // Sync settled and tooltip state whenever `mode` or `still` changes.
   const [prevKey, setPrevKey] = useState(`${mode}:${String(still)}`);
@@ -760,7 +763,7 @@ export const HomeDoneShutter = ({
     if (mode === "opening") {
       setSettled(false);
     } else {
-      setSettled(mode === "closed" || still);
+      setSettled(mode === "closed" || still || document.hidden);
     }
   }
 
@@ -909,11 +912,12 @@ export const HomeDoneShutter = ({
       shade.style.opacity = String(opening ? 1 - climb : opacity);
       door.style.transform = `translate3d(0,${rail - H}px,0)`;
 
-      // On narrow single-column screens, counter-translate the bay while the
-      // arriving list row expands so the bottom rail rolls monotonically up.
+      // On narrow single-column screens, the arriving list pushes the card
+      // column down by `mobileShift` immediately; start shifted up by
+      // `-mobileShift` to cancel the jump and ease back to 0 as the door opens.
       if (opening && state.mobileShift > 0.5 && !done) {
-        const curH = state.mobileShift * ease(ms, 0, OPEN_MS);
-        bay.style.transform = `translate3d(0,${-curH}px,0)`;
+        const offset = state.mobileShift * (1 - ease(ms, 0, OPEN_MS));
+        bay.style.transform = `translate3d(0,${-offset}px,0)`;
       } else {
         bay.style.transform = "";
       }
@@ -1123,16 +1127,35 @@ export const HomeDoneShutter = ({
           aria-label="Grasp"
           hidden={mode === "opening" || !settled}
           onBlur={() => {
+            pointerActiveRef.current = false;
             setFocused(false);
             setTapped(false);
           }}
           onClick={() => {
+            pointerActiveRef.current = false;
             if (!settled || mode === "opening") {
               return;
             }
-            setTapped((was) => !was);
+            if (tipOpen) {
+              clearTimeout(introTimerRef.current);
+              clearTimeout(introHideTimerRef.current);
+              clearTimeout(hoverTimerRef.current);
+              hoverTimerRef.current = undefined;
+              setIntroActive(false);
+              setHovered(false);
+              setFocused(false);
+              setTapped(false);
+            } else {
+              clearTimeout(hoverTimerRef.current);
+              hoverTimerRef.current = undefined;
+              setTapped(true);
+            }
           }}
           onFocus={() => {
+            if (pointerActiveRef.current) {
+              pointerActiveRef.current = false;
+              return;
+            }
             if (!settled || mode === "opening") {
               return;
             }
@@ -1140,8 +1163,18 @@ export const HomeDoneShutter = ({
             hoverTimerRef.current = undefined;
             setFocused(true);
           }}
-          onPointerEnter={() => {
-            if (!settled || mode === "opening") {
+          onPointerCancel={() => {
+            pointerActiveRef.current = false;
+          }}
+          onPointerDown={() => {
+            pointerActiveRef.current = true;
+          }}
+          onPointerEnter={(event) => {
+            if (
+              event.pointerType === "touch" ||
+              !settled ||
+              mode === "opening"
+            ) {
               return;
             }
             clearTimeout(hoverTimerRef.current);
@@ -1154,6 +1187,7 @@ export const HomeDoneShutter = ({
             }, HOVER_DELAY_MS);
           }}
           onPointerLeave={() => {
+            pointerActiveRef.current = false;
             clearTimeout(hoverTimerRef.current);
             hoverTimerRef.current = undefined;
             setHovered(false);
@@ -1163,6 +1197,7 @@ export const HomeDoneShutter = ({
           {...stylex.props(shutterStyles.orbHit)}
         />
         <div
+          aria-hidden={!tipOpen || undefined}
           data-open={tipOpen ? "true" : "false"}
           id={tipId}
           ref={tipRef}
