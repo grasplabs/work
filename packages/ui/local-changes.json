@@ -45,14 +45,29 @@
     "since": "2026-12-13"
   },
   {
+    "path": "src/components/command.stylex.ts",
+    "reason": "Its list marker goes: a Command's rows take the regular weight of every menu's rows on their own, so they no longer read from the list whether one of them is the open one.",
+    "since": "2026-12-14"
+  },
+  {
     "path": "src/components/command.tsx",
     "reason": "In a Popover's panel a Command draws no surface of its own, as in CommandDialog's: one surface, not a box in a box. It marks itself data-slot=\"command\", by which the panel leaves out its padding. And a large CommandDialog (size=\"lg\"), a list read at length such as a product's window of chats, draws its rows at the interface's text size (a menu item's 14px in 36px rows) rather than text-xs, all at the regular weight, the current one said by aria-current alone, no row highlighted until an arrow, the pointer or typing picks one (autoHighlight only while there are words in the field); a wider gutter the search icon, an icon and the words without one share; group names with room above; the highlight's fill at once and fading as it leaves; the typed words marked in each row, with filter={false} too (UI SDK leaves those unmarked), at the medium weight; one line to a row; and the cut row and the foot's fade a Combobox has, its panel carrying listMarker.",
     "since": "2026-11-26"
   },
   {
+    "path": "src/components/command.tsx",
+    "reason": "Its rows at the regular weight, as every menu's rows and the sidebar's are, whether or not the list marks an open one; the open one (`current`) alone stays at the medium weight, the one row a menu draws heavier, so the weight still tells it apart. The matched words in a result keep the medium weight over their row.",
+    "since": "2026-12-14"
+  },
+  {
     "path": "src/components/context-menu.tsx",
     "reason": "The comment on its radio item says the chosen one carries a check, not a dot, as the shared menu (lib/menu.tsx) now draws it.",
     "since": "2026-12-11"
+  },
+  {
+    "path": "src/components/date-picker.tsx",
+    "reason": "A range's presets take the regular weight, as a menu's rows and the sidebar's do; the chosen one is said by its fill and its tick.",
+    "since": "2026-12-14"
   },
   {
     "path": "src/components/dropdown-menu.tsx",
@@ -173,6 +188,11 @@
     "path": "src/lib/menu.tsx",
     "reason": "A radio item in a menu takes an icon before its words (a model's maker's mark), its words then flush where an icon's row's words start rather than behind an empty gutter, and its chosen one carries a check, as a checked item does, not a dot. A submenu's trigger can be a choice too (onSelect: a click with a mouse or pen chooses it, hovering, a tap and the keys open its submenu), carry the chosen check (checked) and say what it holds now, quiet at its end (detail): a model whose submenu holds its thinking levels.",
     "since": "2026-12-11"
+  },
+  {
+    "path": "src/lib/styles.ts",
+    "reason": "Every menu's rows (menuStyles.item: dropdown, context menu, menubar, their checkbox, radio and submenu items) and every list's rows (listStyles.item: Command, Combobox) at the regular weight, as the sidebar's rows are, not the medium: a pop-up's choices read as the rest of the interface. A checked or chosen row is said by its tick, not its weight.",
+    "since": "2026-12-14"
   },
   {
     "path": "src/lib/tokens.stylex.ts",

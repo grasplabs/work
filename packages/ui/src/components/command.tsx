@@ -109,7 +109,7 @@ import { announce, className, isThenable } from "../lib/utils";
 import type { LayoutStyle } from "../lib/utils";
 import { iconVars, listMarker, motionVars } from "../lib/vars.stylex";
 import { Button } from "./button";
-import { commandMarker, commandRowMarker } from "./command.stylex";
+import { commandRowMarker } from "./command.stylex";
 import { Dialog, DialogTrigger, dialogStyles } from "./dialog";
 import { InPopoverContext } from "./popover";
 
@@ -405,22 +405,13 @@ const styles = stylex.create({
     animationIterationCount: "infinite",
   },
   error: { color: colors.destructive },
-  // The open one (`current`): its words heavier; a hairline in forced colours, where weight can be
-  // hard to tell.
+  // The open one (`current`): its words at the medium weight over the other rows' regular, the one
+  // row a menu draws heavier; a hairline in forced colours, where weight can be hard to tell.
   current: {
     fontWeight: font.weightMedium,
     outlineStyle: { default: "none", [FORCED]: "solid" },
     outlineWidth: { default: null, [FORCED]: size.hairline },
     outlineOffset: { default: null, [FORCED]: `calc(-1 * ${size.hairline})` },
-  },
-  // The other rows of a list that marks the open one: the regular weight. Read from the page itself
-  // (:has), so a list written as parts marks it as one given as `items` does.
-  notCurrent: {
-    fontWeight: {
-      default: font.weightMedium,
-      [stylex.when.ancestor(":has([aria-current=true])", commandMarker)]:
-        font.weightNormal,
-    },
   },
   // The words a search matched, in a result's second line: in the foreground colour at the medium
   // weight, no fill (in forced colours, the system's mark).
@@ -444,7 +435,6 @@ const styles = stylex.create({
   // fades as it leaves, as the palette goes; no row moves.
   largeItem: {
     paddingInline: space[3],
-    fontWeight: font.weightNormal,
     transitionProperty: "background-color",
     transitionDuration: {
       default: duration.searchClose,
@@ -1262,11 +1252,10 @@ export const CommandItem = ({
       className={(state: CommandItemState) =>
         className(
           listStyles.item,
-          // A list that marks the open one draws its rows at the regular weight, the open one at the
-          // medium: the weight alone tells it, the highlight the list's only fill.
-          styles.notCurrent,
           large && listStyles.menuItem,
           large && styles.largeItem,
+          // A list that marks the open one draws it at the medium weight over the rows' regular: the
+          // weight alone tells it, the highlight the list's only fill.
           current && !large && styles.current,
           large && listStyles.cut,
           state.highlighted && listStyles.itemHighlighted,
@@ -1542,7 +1531,6 @@ const CommandRoot = ({
       pendingAnnouncement={catalog.action.loading}
       data-slot="command"
       {...stylex.props(
-        commandMarker,
         styles.root,
         bare && styles.bare,
         fills && styles.fills,

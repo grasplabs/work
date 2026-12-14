@@ -761,7 +761,7 @@ export const listStyles = stylex.create({
     animationTimeline: { default: null, [SCROLLS]: "scroll(nearest)" },
   },
   // An item: an icon, its words, and something at the end (a tick, a key). 32px tall, words in
-  // text-xs medium, 44px on touch.
+  // text-xs at the regular weight, as the sidebar's rows are, 44px on touch.
   item: {
     display: "flex",
     alignItems: "center",
@@ -775,7 +775,7 @@ export const listStyles = stylex.create({
     color: colors.foreground,
     fontSize: { default: font.textXs, [COARSE]: font.textSm },
     lineHeight: font.textXsLine,
-    fontWeight: font.weightMedium,
+    fontWeight: font.weightNormal,
     cursor: "pointer",
     userSelect: "none",
     outline: "none",
@@ -947,8 +947,9 @@ export const menuStyles = stylex.create({
     },
     transitionTimingFunction: duration.ease,
   },
-  // An item: an icon, its words, and something at the end (keys, a tick, a spinner); 44px tall on a
-  // touch screen.
+  // An item: an icon, its words, and something at the end (keys, a tick, a spinner); its words at
+  // the regular weight, as the sidebar's rows are (a checked item says so by its tick, not its
+  // weight); 44px tall on a touch screen.
   item: {
     position: "relative",
     display: "flex",
@@ -960,7 +961,7 @@ export const menuStyles = stylex.create({
     borderRadius: ITEM_CORNER,
     cornerShape: radius.shape,
     color: colors.foreground,
-    fontWeight: font.weightMedium,
+    fontWeight: font.weightNormal,
     cursor: "pointer",
     userSelect: "none",
     outline: "none",
