@@ -15,7 +15,7 @@ import {
 import { act, useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
 import type { Root } from "react-dom/client";
-import { afterEach, describe, expect, it } from "vite-plus/test";
+import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
 import { AppCode } from "./app-code.tsx";
 
@@ -140,17 +140,34 @@ let moveDraft: (revision: number) => void = () => {
   throw new Error("No draft is shown");
 };
 
+/** Moves the live App on to `version`, as a publish or rollback does. */
+let moveVersion: (version: number) => void = () => {
+  throw new Error("No App is shown");
+};
+
 /** The Code view, with the App's draft at the revision it is at, if `building`. */
 const CodeOf = ({ app, building }: { app: ViewedApp; building: boolean }) => {
   const [revision, setRevision] = useState(revisionNow);
+  const [version, setVersion] = useState(app.currentVersion);
   useEffect(() => {
     moveDraft = (next) => {
       revisionNow = next;
       setRevision(next);
     };
+    moveVersion = (next) => {
+      setVersion(next);
+    };
   }, []);
+  const shownApp: ViewedApp = {
+    ...app,
+    currentVersion: version,
+    liveLabel: version === null ? null : `26.11.${version}`,
+  };
   return (
-    <AppCode app={app} building={building ? appDraft(revision) : undefined} />
+    <AppCode
+      app={shownApp}
+      building={building ? appDraft(revision) : undefined}
+    />
   );
 };
 
@@ -246,11 +263,84 @@ const codeShown = (): string =>
   document.querySelector('section[aria-label^="Code of"] code')?.textContent ??
   "";
 
-/** Where the open file is, as the head over its code says it. */
+/** Where the open file is, as the active tab over its code says it. */
 const pathShown = (): string | undefined =>
   document
-    .querySelector('section[aria-label^="Code of"] [title]')
+    .querySelector(
+      'section[aria-label^="Code of"] [role="tab"][aria-selected="true"] [title]'
+    )
     ?.textContent.trim();
+
+/** All open file tabs in the tab bar, left to right. */
+const tabsShown = (): string[] =>
+  [
+    ...document.querySelectorAll(
+      '[role="tablist"][aria-label="Open files"] [role="tab"] [data-slot="tab-path"]'
+    ),
+  ].map((each) => each.textContent?.trim() ?? "");
+
+/** The tab button for `path`. */
+const tabFor = (path: string): HTMLButtonElement | undefined =>
+  [
+    ...document.querySelectorAll<HTMLButtonElement>(
+      '[role="tablist"][aria-label="Open files"] [role="tab"]'
+    ),
+  ].find(
+    (each) => each.querySelector('[data-slot="tab-path"]')?.textContent === path
+  );
+
+/** The close button for open tab `path`. */
+const closeTabButton = (path: string): HTMLButtonElement | undefined =>
+  document.querySelector<HTMLButtonElement>(
+    `button[aria-label="Close ${path}"]`
+  ) ?? undefined;
+
+/** The file search input in the tree header. */
+const searchInput = (): HTMLInputElement => {
+  const input = document.querySelector<HTMLInputElement>(
+    'input[aria-label="Search files"]'
+  );
+  if (input === null) {
+    throw new Error("No file search input");
+  }
+  return input;
+};
+
+/** Focuses `target` and dispatches a keydown event as a keyboard user does. */
+const sendKey = async (
+  target: HTMLElement | undefined,
+  key: string
+): Promise<void> => {
+  if (target === undefined) {
+    throw new TypeError(`No target for ${key}`);
+  }
+  await act(async () => {
+    target.focus();
+    target.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true }));
+    await Promise.resolve();
+  });
+  await settled();
+};
+
+/** The open tab path that currently holds keyboard focus, if any. */
+const focusedTab = (): string | null =>
+  document.activeElement?.querySelector('[data-slot="tab-path"]')
+    ?.textContent ?? null;
+
+/** Sets the search input value as a person typing does. */
+const typeSearch = async (value: string): Promise<void> => {
+  const input = searchInput();
+  await act(async () => {
+    Reflect.getOwnPropertyDescriptor(
+      HTMLInputElement.prototype,
+      "value"
+    )?.set?.call(input, value);
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+    input.dispatchEvent(new Event("change", { bubbles: true }));
+    await Promise.resolve();
+  });
+  await settled();
+};
 
 /** The tree's folders and files as they stand, top to bottom. */
 const treeShown = (): string[] =>
@@ -392,6 +482,386 @@ describe("An App's Code", () => {
         "grasp.config.ts",
       ],
       open: "notes.ts",
+    });
+  });
+
+  it("opens files into tabs, switches between them, closes tabs cleanly, and lets you reopen after closing the last tab", async () => {
+    await shown("builder");
+    const initialTabs = tabsShown();
+
+    await press(named(entries, "inbox.tsx"));
+    await press(named(entries, "schema.ts"));
+    await expect.poll(codeShown).toContain("export const schema = {};");
+    const opened = {
+      tabs: tabsShown(),
+      active: pathShown(),
+      open: openInTree(),
+    };
+
+    // Clicking an already-open file activates its tab without duplicating it.
+    await press(named(entries, "inbox.tsx"));
+    const deduplicated = { tabs: tabsShown(), active: pathShown() };
+
+    // Clicking a tab directly switches to it.
+    await press(tabFor("grasp.config.ts"));
+    const switched = { active: pathShown(), open: openInTree() };
+
+    // Closing an inactive tab keeps the active tab intact.
+    await press(closeTabButton("schema.ts"));
+    const afterInactiveClose = { tabs: tabsShown(), active: pathShown() };
+
+    // Closing the active tab activates its neighbor.
+    await press(closeTabButton("grasp.config.ts"));
+    await expect.poll(codeShown).toContain("function Inbox()");
+    const afterActiveClose = { tabs: tabsShown(), active: pathShown() };
+
+    // Closing the last tab shows a calm prompt, and clicking a file opens it again.
+    await press(closeTabButton("src/routes/inbox.tsx"));
+    const afterLastClose = {
+      tabs: tabsShown(),
+      prompt: document.body.textContent.includes("No file open"),
+    };
+
+    await press(named(entries, "schema.ts"));
+    const reopened = { tabs: tabsShown(), active: pathShown() };
+
+    expect({
+      initialTabs,
+      opened,
+      deduplicated,
+      switched,
+      afterInactiveClose,
+      afterActiveClose,
+      afterLastClose,
+      reopened,
+    }).toStrictEqual({
+      initialTabs: ["grasp.config.ts"],
+      opened: {
+        tabs: ["grasp.config.ts", "src/routes/inbox.tsx", "schema.ts"],
+        active: "schema.ts",
+        open: "schema.ts",
+      },
+      deduplicated: {
+        tabs: ["grasp.config.ts", "src/routes/inbox.tsx", "schema.ts"],
+        active: "src/routes/inbox.tsx",
+      },
+      switched: {
+        active: "grasp.config.ts",
+        open: "grasp.config.ts",
+      },
+      afterInactiveClose: {
+        tabs: ["grasp.config.ts", "src/routes/inbox.tsx"],
+        active: "grasp.config.ts",
+      },
+      afterActiveClose: {
+        tabs: ["src/routes/inbox.tsx"],
+        active: "src/routes/inbox.tsx",
+      },
+      afterLastClose: {
+        tabs: [],
+        prompt: true,
+      },
+      reopened: {
+        tabs: ["schema.ts"],
+        active: "schema.ts",
+      },
+    });
+  });
+
+  it("drops a deleted file's tab when a draft revision removes it and does not resurrect it if recreated", async () => {
+    revisionNow = 2;
+    await shown("builder", 1, smallVersions, true);
+    await press(named(entries, "inbox.tsx"));
+    const beforeDelete = { tabs: tabsShown(), active: pathShown() };
+
+    // Revision 1 has no src/routes/inbox.tsx.
+    await act(async () => {
+      moveDraft(1);
+      await Promise.resolve();
+    });
+    await settled();
+    await settled();
+    const afterDelete = { tabs: tabsShown(), active: pathShown() };
+
+    // Revision 2 recreates src/routes/inbox.tsx: the pruned tab stays closed.
+    await act(async () => {
+      moveDraft(2);
+      await Promise.resolve();
+    });
+    await settled();
+    await settled();
+    const afterRecreate = { tabs: tabsShown(), active: pathShown() };
+
+    expect({ beforeDelete, afterDelete, afterRecreate }).toStrictEqual({
+      beforeDelete: {
+        tabs: ["grasp.config.ts", "src/routes/inbox.tsx"],
+        active: "src/routes/inbox.tsx",
+      },
+      afterDelete: {
+        tabs: ["grasp.config.ts"],
+        active: "grasp.config.ts",
+      },
+      afterRecreate: {
+        tabs: ["grasp.config.ts"],
+        active: "grasp.config.ts",
+      },
+    });
+  });
+
+  it("navigates open tabs with arrow/Home/End keys and moves focus cleanly on keyboard close", async () => {
+    await shown("builder");
+    await press(named(entries, "inbox.tsx"));
+    await press(named(entries, "schema.ts"));
+
+    await sendKey(tabFor("schema.ts"), "Home");
+    const afterHome = { active: pathShown(), focused: focusedTab() };
+
+    await sendKey(tabFor("grasp.config.ts"), "ArrowRight");
+    const afterRight = { active: pathShown(), focused: focusedTab() };
+
+    await sendKey(tabFor("src/routes/inbox.tsx"), "End");
+    const afterEnd = { active: pathShown(), focused: focusedTab() };
+
+    await sendKey(tabFor("schema.ts"), "ArrowLeft");
+    const afterLeft = { active: pathShown(), focused: focusedTab() };
+
+    // Pressing Delete closes the focused tab and moves focus to its neighbor.
+    await sendKey(tabFor("src/routes/inbox.tsx"), "Delete");
+    const afterDelete = {
+      tabs: tabsShown(),
+      active: pathShown(),
+      focused: focusedTab(),
+    };
+
+    // Closing the remaining tabs with Backspace/Delete moves focus to search input.
+    await sendKey(tabFor("schema.ts"), "Backspace");
+    await sendKey(tabFor("grasp.config.ts"), "Delete");
+    const afterLastClosed = {
+      tabs: tabsShown(),
+      focusedSearch: document.activeElement === searchInput(),
+    };
+
+    expect({
+      afterHome,
+      afterRight,
+      afterEnd,
+      afterLeft,
+      afterDelete,
+      afterLastClosed,
+    }).toStrictEqual({
+      afterHome: { active: "grasp.config.ts", focused: "grasp.config.ts" },
+      afterRight: {
+        active: "src/routes/inbox.tsx",
+        focused: "src/routes/inbox.tsx",
+      },
+      afterEnd: { active: "schema.ts", focused: "schema.ts" },
+      afterLeft: {
+        active: "src/routes/inbox.tsx",
+        focused: "src/routes/inbox.tsx",
+      },
+      afterDelete: {
+        tabs: ["grasp.config.ts", "schema.ts"],
+        active: "schema.ts",
+        focused: "schema.ts",
+      },
+      afterLastClosed: {
+        tabs: [],
+        focusedSearch: true,
+      },
+    });
+  });
+
+  it("resets open tabs cleanly when the live version changes", async () => {
+    await shown("builder", 2, smallVersions);
+    await press(named(entries, "inbox.tsx"));
+    await press(named(entries, "schema.ts"));
+    const onV2 = { tabs: tabsShown(), active: pathShown() };
+
+    await act(async () => {
+      moveVersion(1);
+      await Promise.resolve();
+    });
+    await settled();
+    await settled();
+    const onV1 = { tabs: tabsShown(), active: pathShown() };
+
+    expect({ onV2, onV1 }).toStrictEqual({
+      onV2: {
+        tabs: ["grasp.config.ts", "src/routes/inbox.tsx", "schema.ts"],
+        active: "schema.ts",
+      },
+      onV1: {
+        tabs: ["schema.ts"],
+        active: "schema.ts",
+      },
+    });
+  });
+
+  it("filters files by name or path and restores folds when cleared", async () => {
+    await shown("builder");
+    await press(named(entries, "src"));
+    expect(treeShown()).toStrictEqual(["src", "grasp.config.ts", "schema.ts"]);
+
+    await typeSearch("routes/inbox");
+    expect(treeShown()).toStrictEqual(["src", "routes", "inbox.tsx"]);
+
+    await typeSearch("does-not-exist");
+    expect(document.body.textContent).toContain("No matching files");
+
+    await act(async () => {
+      searchInput().dispatchEvent(
+        new KeyboardEvent("keydown", { key: "Escape", bubbles: true })
+      );
+      await Promise.resolve();
+    });
+    await settled();
+
+    expect(treeShown()).toStrictEqual(["src", "grasp.config.ts", "schema.ts"]);
+  });
+
+  it("collapses and expands all folders from the tree header", async () => {
+    await shown("builder", 2, {
+      2: {
+        "grasp.config.ts": appV2,
+        "server/a/deep.ts": schemaText,
+        "src/routes/inbox.tsx": inboxText,
+      },
+    });
+
+    const collapseAll = document.querySelector<HTMLButtonElement>(
+      'button[aria-label="Collapse all"]'
+    );
+    expect(collapseAll).not.toBeNull();
+    await press(collapseAll ?? undefined);
+
+    expect(treeShown()).toStrictEqual(["server", "src", "grasp.config.ts"]);
+
+    const expandAll = document.querySelector<HTMLButtonElement>(
+      'button[aria-label="Expand all"]'
+    );
+    expect(expandAll).not.toBeNull();
+    await press(expandAll ?? undefined);
+
+    expect(treeShown()).toStrictEqual([
+      "server",
+      "a",
+      "deep.ts",
+      "src",
+      "routes",
+      "inbox.tsx",
+      "grasp.config.ts",
+    ]);
+  });
+
+  it("copies and downloads the active file without showing a redundant language label", async () => {
+    const writeText = vi.fn<(text: string) => Promise<void>>(async () => {
+      await Promise.resolve();
+    });
+    Object.defineProperty(navigator, "clipboard", {
+      value: { writeText },
+      configurable: true,
+    });
+    const created: Blob[] = [];
+    const createObjectURL = vi
+      .spyOn(URL, "createObjectURL")
+      .mockImplementation((blob: Blob | MediaSource) => {
+        if (blob instanceof Blob) {
+          created.push(blob);
+        }
+        return "blob:code-download";
+      });
+    const revokeObjectURL = vi
+      .spyOn(URL, "revokeObjectURL")
+      .mockImplementation(() => {});
+    const downloads: string[] = [];
+    const anchorClick = vi
+      .spyOn(HTMLAnchorElement.prototype, "click")
+      .mockImplementation(function clicked(this: HTMLAnchorElement) {
+        downloads.push(this.download);
+      });
+
+    try {
+      await shown("builder");
+      await press(named(entries, "inbox.tsx"));
+
+      const tabBarText =
+        document.querySelector('[role="tablist"][aria-label="Open files"]')
+          ?.parentElement?.textContent ?? "";
+
+      await press(
+        document.querySelector<HTMLButtonElement>(
+          'button[aria-label="Copy"]'
+        ) ?? undefined
+      );
+      await press(
+        document.querySelector<HTMLButtonElement>(
+          'button[aria-label="Download"]'
+        ) ?? undefined
+      );
+
+      expect({
+        hasLanguageLabel: tabBarText.includes("TypeScript"),
+        copied: writeText.mock.calls,
+        downloads,
+        downloadedText: await created[0]?.text(),
+      }).toStrictEqual({
+        hasLanguageLabel: false,
+        copied: [[inboxText]],
+        downloads: ["inbox.tsx"],
+        downloadedText: inboxText,
+      });
+    } finally {
+      createObjectURL.mockRestore();
+      revokeObjectURL.mockRestore();
+      anchorClick.mockRestore();
+    }
+  });
+
+  it("renders single-line non-wrapping file entries with tooltips, file-kind marks, chevron-only folders, and safe basename extensions", async () => {
+    const longFile = "very-long-invoice-reconciliation-controller-service.tsx";
+    await shown("builder", 2, {
+      2: {
+        "grasp.config.ts": appV2,
+        [`src/routes/${longFile}`]: inboxText,
+        "data/settings.json": '{"ok":true}\n',
+        "v1.0/Makefile": "all:\n\techo ok\n",
+        "src/.gitignore": "dist\n",
+      },
+    });
+
+    const fileEntry = named(entries, longFile);
+    const fileLabel = fileEntry?.querySelector<HTMLElement>(
+      '[data-slot="tree-label"]'
+    );
+    const jsonEntry = named(entries, "settings.json");
+    const folderRow = named(entries, "src")?.querySelector(
+      ':scope > [data-slot="code-tree-row"]'
+    );
+
+    await press(named(entries, "Makefile"));
+    const makefileLanguage = document.querySelector<HTMLElement>(
+      'section[aria-label^="Code of"] code'
+    )?.dataset.language;
+
+    await press(named(entries, ".gitignore"));
+    const gitignoreLanguage = document.querySelector<HTMLElement>(
+      'section[aria-label^="Code of"] code'
+    )?.dataset.language;
+
+    expect({
+      longFileTitle: fileLabel?.getAttribute("title"),
+      tsxMark: fileEntry?.textContent.includes("TSX"),
+      jsonMark: jsonEntry?.textContent.includes("{}"),
+      folderSvgCount: folderRow?.querySelectorAll("svg").length,
+      makefileLanguage,
+      gitignoreLanguage,
+    }).toStrictEqual({
+      longFileTitle: longFile,
+      tsxMark: true,
+      jsonMark: true,
+      folderSvgCount: 1,
+      makefileLanguage: "text",
+      gitignoreLanguage: "text",
     });
   });
 });
